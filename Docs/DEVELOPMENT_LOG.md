@@ -2,6 +2,10 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-21 (20) — Slipline turns harder
+
+Olle found that the car turned too little. Cornering and grip are about 55% higher on asphalt, dirt and ice, and the steering reacts faster. `SliplineChecks` now models key taps of 0.1 s. The higher speeds showed two track problems: the car flew over a checkpoint on Cold Front, and landings after long jumps were too narrow. Both are corrected on Cold Front and Overhang. Records use `SLIPLINE2`, because old input gives a different run. The game ignores older records.
+
 ## 2026-12-21 (19) — Slipline, a time-attack racer
 
 Olle asked for a more advanced driving game in the style of an arcade time-attack racer. It is a separate client with its own name, tracks and look. Highland is unchanged.

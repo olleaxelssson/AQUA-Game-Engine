@@ -22,10 +22,13 @@ straight 40
 pitch 12 30
 rails off
 straight 10
+width 32
 jump 60 -6 -12
 pitch 0 40
 rails on
+straight 70
 checkpoint
+width 18
 surface ice
 right 90 160 25
 surface asphalt

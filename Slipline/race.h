@@ -18,7 +18,7 @@ struct Handling {
     float grip, turn, roll; // Side grip and cornering in m/s^2, rolling resistance.
 };
 inline Handling handling(Ground g) {
-    return g == Ground::Asphalt ? Handling{46, 37, .2f} : g == Ground::Dirt ? Handling{19, 27, 1.2f} : Handling{6, 15, 0};
+    return g == Ground::Asphalt ? Handling{72, 58, .2f} : g == Ground::Dirt ? Handling{30, 42, 1.2f} : Handling{10, 24, 0};
 }
 struct Car {
     Vec3 p, v, f{0, 0, 1}, u{0, 1, 0};
@@ -53,7 +53,7 @@ inline Run begin(const Track& track) {
 inline void drive(Run& run, const Track& track, Input in) {
     Car& c = run.car;
     float target = in.steer / 100.f;
-    c.steer += std::clamp(target - c.steer, -7 * tick, 7 * tick);
+    c.steer += std::clamp(target - c.steer, -12 * tick, 12 * tick);
     c.braking = in.brake;
     if (c.boost > 0)
         c.boost--;
@@ -229,6 +229,7 @@ inline std::optional<Record> aceRun(const Track& track) {
     record.splits = run.splits;
     return run.finished ? std::optional(record) : std::nullopt;
 }
+// Change the number in SLIPLINE2 when the handling changes: old input no longer gives the same run.
 // Records are run-length coded text: header, then "count steer gas flags" lines.
 inline void saveRecord(const Record& record, const Track& track, const std::filesystem::path& path) {
     std::filesystem::create_directories(path.parent_path());
@@ -237,7 +238,7 @@ inline void saveRecord(const Record& record, const Track& track, const std::file
     {
         std::ofstream f(temp);
         f.exceptions(std::ios::failbit | std::ios::badbit);
-        f << "SLIPLINE1 " << track.hash << " " << record.inputs.size() << "\n";
+        f << "SLIPLINE2 " << track.hash << " " << record.inputs.size() << "\n";
         for (size_t i = 0, k; i < record.inputs.size(); i = k) {
             auto a = record.inputs[i];
             for (k = i; k < record.inputs.size() && record.inputs[k] == a;)
@@ -253,7 +254,7 @@ inline std::optional<Record> loadRecord(const Track& track, const std::filesyste
     std::string magic;
     uint64_t hash;
     size_t count;
-    if (!(f >> magic >> hash >> count) || magic != "SLIPLINE1" || hash != track.hash || count > 120 * 3600)
+    if (!(f >> magic >> hash >> count) || magic != "SLIPLINE2" || hash != track.hash || count > 120 * 3600)
         return std::nullopt;
     Record record;
     for (size_t n; record.inputs.size() < count;) {

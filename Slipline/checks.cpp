@@ -144,9 +144,15 @@ int main(int argc, char** argv) {
             CHECK(ace->time > 15 && ace->time < 120)
             // A keyboard is enough: full left, straight or full right, and no part throttle.
             Run keys = begin(t);
+            int owed = 0, tap = 0;
             while (!keys.finished && keys.ticks < 120 * 120) {
                 auto in = autopilot(keys, t);
-                in.steer = int8_t(in.steer > 45 ? 100 : in.steer < -45 ? -100 : 0);
+                if (keys.ticks % 12 == 0) { // Taps of 0.1 s or longer that average out to the wanted steering.
+                    owed = std::clamp(owed + in.steer, -150, 150);
+                    tap = owed > 50 ? 100 : owed < -50 ? -100 : 0;
+                    owed -= tap;
+                }
+                in.steer = int8_t(tap);
                 step(keys, t, in);
             }
             std::cout << "  keys only: " << clockText(keys.time) << ", respawns " << keys.respawns << ", medal "

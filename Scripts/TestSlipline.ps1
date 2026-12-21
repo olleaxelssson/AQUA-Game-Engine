@@ -27,5 +27,5 @@ foreach($r in $runs){
 if(!$checks.WaitForExit(60000)){$checks.Kill();throw 'Checks did not finish'}
 if($checks.ExitCode){throw 'Checks failed'}
 $record=Get-Content "$out/records/1-breakwater.run" -TotalCount 1
-if($record -notmatch '^SLIPLINE1 \d+ \d+$'){throw 'The finished run was not saved'}
+if($record -notmatch '^SLIPLINE2 \d+ \d+$'){throw 'The finished run was not saved'}
 "Slipline passed. Pictures: $out"
