@@ -16,6 +16,8 @@
 #include <Jolt/Physics/Collision/BroadPhase/ObjectVsBroadPhaseLayerFilterMask.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/CollideShape.h>
+#include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 #include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/Character/CharacterVirtual.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
@@ -47,6 +49,13 @@ struct Registry {
 };
 void registerTypes() { static Registry registry; }
 JPH::Vec3 j(Vec3 v) { return {v.x, v.y, v.z}; }
+JPH::Quat turnOf(Vec3 rotation) {
+    Transform t;
+    t.rotation = rotation;
+    auto m = t.matrix();
+    auto col = [&](int i) { return JPH::Vec4(m.m[i], m.m[i + 1], m.m[i + 2], 0); };
+    return JPH::Mat44(col(0), col(4), col(8), JPH::Vec3::sZero()).GetQuaternion().Normalized();
+}
 JPH::RefConst<JPH::Shape> made(const JPH::ShapeSettings& settings, const Object& o) {
     auto result = settings.Create();
     if (result.HasError())
@@ -197,6 +206,48 @@ struct Physics::Data {
         JPH::Ref<JPH::TwoBodyConstraint> constraint;
     };
     std::vector<Link> links;
+    // Jolt reports each part of a shape, and the end of a contact when both bodies fall asleep. Callers want to know
+    // when two bodies touch, so this keeps a pair at rest until one of them is awake without contact.
+    struct Touch {
+        int points = 0, alone = 0; // alone: steps awake without contact.
+        bool told = false, trigger = false;
+    };
+    std::map<std::pair<size_t, size_t>, Touch> touches;
+    std::vector<Contact> events;
+    bool awake(size_t i) {
+        auto& api = system.GetBodyInterface();
+        return !api.IsAdded(ids[i]) || api.IsActive(ids[i]);
+    }
+    void collect() {
+        for (auto& e : std::exchange(listener.events, {})) {
+            auto& t = touches[{e.a, e.b}];
+            t.points += e.begin ? 1 : -1;
+            t.trigger = e.trigger;
+        }
+        for (auto it = touches.begin(); it != touches.end();) {
+            auto& [pair, t] = *it;
+            auto tell = [&](bool begin) { events.push_back({pair.first, pair.second, begin, t.trigger}); };
+            if (t.points > 0) {
+                t.alone = 0;
+                if (!std::exchange(t.told, true))
+                    tell(true);
+            } else if (!t.told || ((awake(pair.first) || awake(pair.second)) && ++t.alone > 1)) { // Contacts return one step after waking.
+                if (t.told)
+                    tell(false);
+                it = touches.erase(it);
+                continue;
+            }
+            ++it;
+        }
+    }
+    // What sleeps against a body that jumps or leaves must notice.
+    void wake(size_t index) {
+        auto& api = system.GetBodyInterface();
+        for (auto& [pair, t] : touches)
+            if (auto other = pair.first == index ? pair.second : pair.first; pair.first == index || pair.second == index)
+                if (level.objects[other].body == Body::Dynamic && api.IsAdded(ids[other]))
+                    api.ActivateBody(ids[other]);
+    }
     ~Data() {
         for (auto& l : links)
             system.RemoveConstraint(l.constraint);
@@ -237,18 +288,14 @@ Physics::Physics(const Level& level) {
         }
         bool moving = o.body == Body::Dynamic;
         bool sweeper = o.role == GameRole::Sweeper;
-        auto t = o.transform;
-        t.scale = {1, 1, 1};
-        auto m = t.matrix();
-        auto col = [&](int i) { return JPH::Vec4(m.m[i], m.m[i + 1], m.m[i + 2], 0); };
-        auto q = JPH::Mat44(col(0), col(4), col(8), JPH::Vec3::sZero()).GetQuaternion().Normalized();
-        JPH::BodyCreationSettings settings(shapeFor(o), j(t.position), q,
+        JPH::BodyCreationSettings settings(shapeFor(o), j(o.transform.position), turnOf(o.transform.rotation),
                                            moving ? JPH::EMotionType::Dynamic : sweeper ? JPH::EMotionType::Kinematic : JPH::EMotionType::Static,
                                            moving ? 1 : 0);
         settings.mFriction = o.friction;
         settings.mRestitution = o.bounce;
         settings.mObjectLayer = JPH::ObjectLayerPairFilterMask::sGetObjectLayer(uint16_t(1u << o.layer), o.collides);
         settings.mIsSensor = o.trigger;
+        settings.mAllowDynamicOrKinematic = !moving && !o.components.empty() && o.collider != Collider::Mesh; // For drive().
         if (joined)
             settings.mCollisionGroup = JPH::CollisionGroup(joined, 0, JPH::uint(d.ids.size()));
         if (moving) {
@@ -319,6 +366,7 @@ void Physics::step(float dt) {
         throw std::invalid_argument("Invalid physics step");
     if (data->system.Update(dt, 1, &data->temp, &data->jobs) != JPH::EPhysicsUpdateError::None)
         throw std::runtime_error("Physics capacity exceeded");
+    data->collect();
 }
 Vec3 Physics::position(size_t index) const {
     auto id=data->ids.at(index);
@@ -364,8 +412,7 @@ std::vector<Matrix> Physics::matrices() const {
     return out;
 }
 std::vector<Physics::Contact> Physics::contacts() {
-    std::lock_guard hold(data->listener.lock);
-    return std::exchange(data->listener.events, {});
+    return std::exchange(data->events, {});
 }
 std::optional<Physics::Hit> Physics::raycast(Vec3 from, Vec3 direction, float length, uint16_t layers) const {
     auto dir = j(direction);
@@ -404,9 +451,29 @@ void Physics::place(size_t index, Vec3 position) {
         throw std::invalid_argument("Expected a fixed body");
     auto& api = data->system.GetBodyInterface();
     api.SetPosition(id, j(position), JPH::EActivation::DontActivate);
+    data->wake(index);
     for (auto& l : data->links) // What hangs on it must follow, also when it sleeps.
         if (data->level.objects[l.object].joints[l.joint].to == int(index) && api.IsAdded(data->ids[l.object]))
             api.ActivateBody(data->ids[l.object]);
+}
+void Physics::drive(size_t index, Vec3 position, Vec3 rotation, float dt) {
+    auto& o = data->level.objects.at(index);
+    if (o.body == Body::Dynamic || (o.body == Body::Fixed && o.components.empty()) || !(dt > 0 && dt <= .05f))
+        throw std::invalid_argument("Expected a fixed object with components, or one without a body, and a valid time step");
+    o.transform.position = position, o.transform.rotation = rotation;
+    auto id = data->ids[index];
+    auto& api = data->system.GetBodyInterface();
+    if (id.IsInvalid())
+        return;
+    // shortcut: Jolt keeps mesh shapes static, so they jump from pose to pose and carry nothing; split the mesh into hulls when a game needs that.
+    if (o.collider == Collider::Mesh || !api.IsAdded(id)) {
+        api.SetPositionAndRotation(id, j(position), turnOf(rotation), JPH::EActivation::DontActivate);
+        data->wake(index);
+        return;
+    }
+    if (api.GetMotionType(id) == JPH::EMotionType::Static)
+        api.SetMotionType(id, JPH::EMotionType::Kinematic, JPH::EActivation::Activate);
+    api.MoveKinematic(id, j(position), turnOf(rotation), dt);
 }
 void Physics::enable(size_t index, bool on) {
     auto id = data->ids.at(index);
@@ -415,6 +482,7 @@ void Physics::enable(size_t index, bool on) {
     auto& api = data->system.GetBodyInterface();
     if (on == api.IsAdded(id))
         return;
+    data->wake(index);
     if (on)
         api.AddBody(id, data->level.objects[index].body == Body::Fixed ? JPH::EActivation::DontActivate : JPH::EActivation::Activate);
     else
@@ -475,6 +543,33 @@ Vec3 Character::feet() const {
 }
 void Character::place(Vec3 feet) { data->body->SetPosition(j(feet)); }
 bool Character::grounded() const { return data->body->GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround; }
+Vec3 Character::floorVelocity() const {
+    auto on = floor();
+    if (!on || data->world.level.objects[*on].body == Body::Dynamic) // A ball that rolls under the feet would throw it off.
+        return {};
+    data->body->UpdateGroundVelocity();
+    auto v = data->body->GetGroundVelocity();
+    return {v.GetX(), v.GetY(), v.GetZ()};
+}
+std::vector<size_t> Character::touching() const {
+    auto& w = data->world;
+    auto layer = JPH::ObjectLayerPairFilterMask::sGetObjectLayer(1, 0xffff);
+    struct Triggers : JPH::BodyFilter {
+        bool ShouldCollideLocked(const JPH::Body& body) const override { return body.IsSensor(); }
+    } triggers;
+    JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> found;
+    w.system.GetNarrowPhaseQuery().CollideShape(data->body->GetShape(), JPH::Vec3::sReplicate(1), data->body->GetCenterOfMassTransform(), {},
+                                                JPH::RVec3::sZero(), found, w.system.GetDefaultBroadPhaseLayerFilter(layer),
+                                                w.system.GetDefaultLayerFilter(layer), triggers);
+    std::vector<size_t> out;
+    for (auto& hit : found.mHits)
+        out.push_back(w.listener.objects.at(hit.mBodyID2.GetIndexAndSequenceNumber()));
+    if (auto on = floor())
+        out.push_back(*on);
+    std::sort(out.begin(), out.end());
+    out.erase(std::unique(out.begin(), out.end()), out.end());
+    return out;
+}
 std::optional<size_t> Character::floor() const {
     auto id = data->body->GetGroundBodyID();
     if (!grounded() || id.IsInvalid())

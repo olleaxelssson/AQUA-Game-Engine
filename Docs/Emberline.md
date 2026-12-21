@@ -13,11 +13,12 @@ Tove Halden is a lighthouse surveyor. Her brother Aksel went to the ruin at Skar
 | Jump, climb, reach for the next hold | Space | A |
 | Use | E | X |
 | Let go of a ledge | C | B |
-| Walk | Shift | Move the stick a little |
-| Skip a cutscene | Enter or Space | A |
-| Pause | Esc | Back |
-| Sound on or off | M | |
+| Walk | Shift | Move the stick a little, or LB |
+| Skip a cutscene | Enter or Space | Y or A |
+| Pause | Esc | Start or Back |
+| Sound on or off | M | Press the left stick |
 
+- To change the controls, see [Input.md](Input.md).
 - Jump at an edge to catch it. She holds on by herself.
 - On a wall, push up and she goes to a hold above. For a hold at the side, push to that side and press Space.
 - After a fall you continue from the last safe place.

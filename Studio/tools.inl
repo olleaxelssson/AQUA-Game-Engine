@@ -203,6 +203,59 @@
         }
         ui::TreePop();
     }
+    void componentFields(Object& o) {
+        for (size_t k = 0; k < o.components.size(); k++) {
+            auto& c = o.components[k];
+            auto* type = findComponent(c.type);
+            ui::PushID(int(k));
+            ui::SeparatorText(c.type.c_str());
+            if (type && !type->help.empty())
+                ui::SetItemTooltip("%s", type->help.c_str());
+            if (auto problem = componentProblem(o, c); !problem.empty())
+                ui::TextWrapped("%s", problem.c_str());
+            if (type)
+                for (auto& f : type->fields) {
+                    auto it = c.values.find(f.name);
+                    float value = it == c.values.end() ? f.value : it->second;
+                    ui::PushID(f.name.c_str());
+                    bool edited;
+                    if (f.whole && f.low == 0 && f.high == 1) {
+                        bool on = value > 0;
+                        edited = ui::Checkbox(f.name.c_str(), &on);
+                        value = on;
+                    } else {
+                        auto format = f.name + (f.whole ? "  %.0f" : "  %.2f");
+                        edited = ui::DragFloat("##value", &value, f.whole ? .1f : (f.high - f.low) > 1000 ? 1.f : .05f, f.low, f.high, format.c_str(),
+                                               ImGuiSliderFlags_AlwaysClamp);
+                    }
+                    if (edited)
+                        c.values[f.name] = f.whole ? std::round(value) : value;
+                    changed();
+                    if (!f.help.empty())
+                        ui::SetItemTooltip("%s", f.help.c_str());
+                    ui::PopID();
+                }
+            bool gone = ui::SmallButton("Remove component");
+            ui::PopID();
+            if (gone) {
+                history(level);
+                o.components.erase(o.components.begin() + k);
+                break;
+            }
+        }
+        if (o.components.size() < 8 && ui::BeginCombo("##add", "Add component")) {
+            for (auto& t : componentTypes()) {
+                auto problem = componentProblem(o, Component{t.name, {}});
+                if (ui::Selectable(t.name.c_str(), false, problem.empty() ? 0 : ImGuiSelectableFlags_Disabled)) {
+                    history(level);
+                    o.components.push_back({t.name, {}});
+                }
+                if (ui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                    ui::SetTooltip("%s%s%s", t.help.c_str(), problem.empty() ? "" : "\n", problem.c_str());
+            }
+            ui::EndCombo();
+        }
+    }
     std::vector<Physics::Contact> contacts;
     std::optional<Physics::Hit> hit;
     Vec3 impulse{1, 5, 0};
@@ -210,7 +263,7 @@
     float rayLength = 200;
     void physicsPanel() {
         if (sim) {
-            for (auto e : sim->contacts()) {
+            for (auto e : parts ? parts->contacts() : sim->contacts()) {
                 if (contacts.size() >= 128)
                     contacts.erase(contacts.begin());
                 contacts.push_back(e);

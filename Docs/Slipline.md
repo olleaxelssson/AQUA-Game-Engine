@@ -13,12 +13,13 @@ Select a track. Press Enter. The clock starts after the countdown. Go through ea
 | Steer | A, D or Left, Right | Left stick |
 | Go back to the last checkpoint | Enter | A |
 | Restart | R | Y |
-| Pause, then track list | Esc | B |
+| Pause, then track list | Esc | B or Start |
 | Next track, after the finish | N | X |
 | Change the ghost: your best, ace, off | G | Left shoulder |
 | Change the camera distance | C | Right shoulder |
-| Sound on or off | M | |
+| Sound on or off | M | Back |
 
+- To change the controls, see [Input.md](Input.md).
 - Brake and steer together to start a drift. Release the brake to stop the drift.
 - Yellow arrows on the road give a boost.
 - Dirt has less grip than asphalt. Ice has much less grip.

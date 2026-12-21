@@ -304,9 +304,18 @@ void Level::validate() const {
             if (j.to >= 0 && (objects[j.to].body == Body::None || objects[j.to].trigger))
                 throw std::runtime_error("A joint must lead to a solid body: " + o.name);
         }
+        if (o.components.size() > 8)
+            throw std::runtime_error("Use at most 8 components: " + o.name);
+        for (auto& c : o.components)
+            if (!validComponentName(c.type) || c.values.size() > 32 ||
+                std::any_of(c.values.begin(), c.values.end(), [](auto& v) { return !validComponentName(v.first) || !std::isfinite(v.second); }))
+                throw std::runtime_error("Invalid component on " + o.name);
         if (o.body != Body::None && o.model == "@sphere" && o.collider == Collider::Auto && (s.x != s.y || s.y != s.z))
             throw std::runtime_error("Sphere collider requires uniform scale");
     }
+}
+bool validComponentName(const std::string& name) {
+    return !name.empty() && name.size() <= 40 && std::all_of(name.begin(), name.end(), [](unsigned char c) { return c < 128 && (std::isalnum(c) || c == '_'); });
 }
 std::vector<Matrix> Level::matrices() const {
     validate();
@@ -612,6 +621,19 @@ void Level::save(const std::filesystem::path& path) const {
                 f << i << " " << int(j.type) << " " << j.to << " " << j.anchor << j.axis << j.limited << " " << j.low << " " << j.high
                   << " " << j.rope << "\n";
     }
+    size_t components = 0;
+    for (auto& o : objects)
+        components += o.components.size();
+    if (components) {
+        f << "COMPONENTS " << components << "\n";
+        for (size_t i = 0; i < objects.size(); i++)
+            for (auto& c : objects[i].components) {
+                f << i << " " << c.type << " " << c.values.size();
+                for (auto& [name, value] : c.values)
+                    f << " " << name << " " << value;
+                f << "\n";
+            }
+    }
     f.close();
     std::filesystem::rename(temp, path);
 }
@@ -729,6 +751,25 @@ Level Level::load(const std::filesystem::path& path) {
                 throw std::runtime_error("Invalid joints");
             j.type = BodyJoint::Type(type);
             level.objects[index].joints.push_back(j);
+        }
+        more = bool(f >> magic);
+    }
+    if (more && magic == "COMPONENTS") {
+        size_t n = 0, index = 0, values = 0;
+        if (!(f >> n) || n > level.objects.size() * 8)
+            throw std::runtime_error("Invalid components");
+        while (n--) {
+            Component c;
+            if (!(f >> index >> c.type >> values) || index >= level.objects.size() || values > 32)
+                throw std::runtime_error("Invalid components");
+            while (values--) {
+                std::string name;
+                float value = 0;
+                if (!(f >> name >> value))
+                    throw std::runtime_error("Invalid components");
+                c.values[name] = value;
+            }
+            level.objects[index].components.push_back(std::move(c));
         }
         more = bool(f >> magic);
     }

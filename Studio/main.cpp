@@ -5,6 +5,7 @@
 #include <dear-imgui/imgui_internal.h> // DockBuilder
 #include <format>
 #include <engine/studio.hpp>
+#include <engine/component.hpp>
 #include <engine/simulation.hpp>
 #include <engine/log.hpp>
 #include <engine/math.hpp>
@@ -234,7 +235,7 @@ struct Studio : entry::AppI {
                                         : documents() / "Engine Projects";
         std::snprintf(projectLocation, sizeof(projectLocation), "%s", location.string().c_str());
         if (scripted)
-            sim.emplace(level);
+            startSim();
         camera.target = {0, 1, 0};
         camera.fov = 47;
         camera.clear = 0x172230ff;
@@ -1821,6 +1822,10 @@ struct Studio : entry::AppI {
                 }
             }
         }
+        if (!sim && !level.objects.empty() && level.objects[selected].role == GameRole::None &&
+            ui::CollapsingHeader(std::format("Components ({})###components", level.objects[selected].components.size()).c_str(),
+                                 level.objects[selected].components.empty() ? 0 : ImGuiTreeNodeFlags_DefaultOpen))
+            componentFields(level.objects[selected]);
         if (ui::CollapsingHeader("Lighting", ImGuiTreeNodeFlags_DefaultOpen)) {
             ui::Checkbox("Sun shadows", &level.shadows);
             changed();
@@ -2201,11 +2206,7 @@ struct Studio : entry::AppI {
             orbit();
         auto shownCamera = walker ? walkCamera() : camera;
         if (sim && !paused && !course)
-            clock.advance(bx::toSeconds<double>(timer.getDeltaTime()) * timeScale, [&] {
-                if (walker)
-                    walkStep(float(clock.step));
-                sim->step(float(clock.step));
-            });
+            clock.advance(bx::toSeconds<double>(timer.getDeltaTime()) * timeScale, [&] { playStep(); });
         auto poses = sim ? sim->matrices() : level.matrices();
         if(motionPreview && !sim){
             std::vector<float> offset(poses.size());
@@ -2256,7 +2257,13 @@ struct Studio : entry::AppI {
         shareMaterials();
         updatePreviews();
         gpu->show(Lighting::View(renderView));
-        stats = gpu->render(level, poses, shownCamera, uint16_t(vw), uint16_t(vh), level.look, 1, UINT16_MAX, uint16_t(vx),
+        std::optional<Level> without; // What components hid.
+        if (parts && !parts->hidden().empty()) {
+            without = level;
+            for (auto i : parts->hidden())
+                without->objects[i].visible = false;
+        }
+        stats = gpu->render(without ? *without : level, poses, shownCamera, uint16_t(vw), uint16_t(vh), level.look, 1, UINT16_MAX, uint16_t(vx),
                             uint16_t(vy));
         if(check.course && check.frame==930 && !sim && !level.objects.empty())
             std::ofstream(engineRoot/"course-return.log")<<level.objects.front().driveSpeed<<" "<<level.objects.front().transform.position.z<<" "<<dirty()<<"\n";
@@ -2295,6 +2302,7 @@ struct Studio : entry::AppI {
     }
     int shutdown() override {
         stopWalking();
+        parts.reset();
         sim.reset(); // Tabs cannot switch during play.
         dragging = false;
         for (int i = 0; i < int(scenes.size()); i++) { // Ask about every tab with unsaved changes.

@@ -2,6 +2,50 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-21 (26) — Gameplay components
+
+Next roadmap item. Objects had no behaviour of their own outside time trials.
+
+### Changed
+
+- **Engine.** `Components` runs the behaviours of a level on its `Physics`. A program registers its own types. Ready types: Spin, Move, Switch, Push and Vanish. An error in a behaviour stops that component only, and is logged.
+- **Physics.** `Physics::drive` moves a fixed object and carries what stands on it. `Character::floorVelocity` and `touching` let a player ride platforms and work switches.
+- **Studio.** A Components section in the Inspector, `component` and `uncomponent` commands. Play, Step and walk mode run them. Hidden objects are not drawn.
+- **Files.** An optional `COMPONENTS` section after `JOINTS`.
+- **Bug fix.** `Physics::contacts` reported that two bodies separated when they came to rest, because Jolt ends the contact of sleeping bodies. A pair at rest now keeps touching. There is one event for each pair of bodies instead of one for each part of a shape. A body that sleeps against a moved or disabled one wakes.
+
+### Verified
+
+Engine tests 4/4. The core test covers a ball that sleeps on a trigger and a box that sleeps on a solid plate while they hold a lift up, a passenger, the way back, a player who rides, switches and falls through a vanishing platform, a turning group, a throw to its calculated height, a program's own type, errors, files and refused values. All ten script suites passed. A scene with all five types was inspected while editing (D3D11) and after 150 steps (D3D11, Vulkan, OpenGL).
+
+### Left
+
+- Time trials do not run components.
+- Studio knows the ready types only. It keeps other types in the file.
+- The scripted clicks do not operate the component fields. The commands are tested instead.
+- An exact mesh shape can move, but it carries nothing.
+
+## 2026-12-21 (25) — Input actions and controllers
+
+Next roadmap item. Each game had its own table of keys and controller buttons.
+
+### Changed
+
+- **Engine.** `engine::Actions` maps names to keys, buttons, sticks and triggers. It has no device code and no new dependency. `Runtime/host/entry_input.hpp` feeds it from the bgfx entry layer, which reads controllers through XInput.
+- **Games.** Slipline and Emberline use it. An optional `Controls.txt` in the game's folder changes the bindings. Hints on the screen name the keys or buttons of the device used last. Start pauses in both games, and Emberline's pause screen and ending accept A.
+- **Bug fix.** The entry layer reports stick up as negative. Emberline did not know this, so a controller walked the player backwards and turned the camera the wrong way up and down. The adapter now corrects the sign.
+- **Bug fix.** Slipline's engine sound ignored the trigger.
+
+### Verified
+
+Engine tests 4/4, with a new test for values, presses, opposite keys, labels, files and refused files. All ten script suites passed. A temporary build put fake stick, trigger and button values in the entry layer: the hints changed, the car drove, the player walked forward and the camera looked up. Changed and faulty `Controls.txt` files were inspected in both games.
+
+### Left
+
+- Not tested with a physical controller.
+- No rebinding screen, mouse buttons, second player or vibration.
+- Highland and Studio still read keys directly.
+
 ## 2026-12-21 (24) — Joints between bodies
 
 Next roadmap item, for doors, bridges, drawers and hanging objects.

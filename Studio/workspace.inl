@@ -80,6 +80,7 @@
         contacts.clear();
         if (sim) {
             stopWalking();
+            parts.reset();
             sim.reset();
             silence();
             if(course){
@@ -94,8 +95,7 @@
         } else if(playable() || campaign.menu){
             beginCampaign();
         } else {
-            sim.emplace(level);
-            clock = {};
+            startSim();
         }
     }
     void homeView() {
@@ -326,7 +326,7 @@
                     if (ui::Button("Step"))
                         pending = [this] {
                             paused = true;
-                            sim->step(float(clock.step));
+                            playStep();
                         };
                 }
                 if (!twoRows)

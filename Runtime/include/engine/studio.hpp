@@ -96,6 +96,13 @@ struct BodyJoint {
     Vec3 rope{0, 2, 0};       // From the anchor to the rope's other end at the start, in world directions.
     bool operator==(const BodyJoint&) const = default;
 };
+// Gameplay on an object. component.hpp has the types and runs them. A level keeps types that a program does not know.
+struct Component {
+    std::string type;
+    std::map<std::string, float> values; // A field that is not here has its type's default.
+    bool operator==(const Component&) const = default;
+};
+bool validComponentName(const std::string& name); // 1 to 40 letters, digits and underscores. Also for fields.
 struct Object {
     std::string name = "Box", model = "@box"; // An empty model makes a transform-only group.
     Transform transform;
@@ -109,6 +116,7 @@ struct Object {
     Body body = Body::None;
     Collider collider = Collider::Auto;
     std::vector<BodyJoint> joints; // At most 8, on Dynamic objects only.
+    std::vector<Component> components; // At most 8.
     float mass = 1, friction = .6f, bounce = .2f;
     bool visible = true, cast = true;
     int parent = -1;
@@ -267,7 +275,8 @@ class Physics {
         bool begin;   // false: the bodies separated (or left the trigger).
         bool trigger; // One of the two is a trigger.
     };
-    // Contacts that began or ended since the last call, in the order the steps found them.
+    // Contacts that began or ended since the last call, step by step. One event for each pair of bodies. A pair that
+    // comes to rest keeps touching.
     std::vector<Contact> contacts();
     // The current ends of every joint in world space, for drawing ropes.
     struct JointEnds {
@@ -277,6 +286,9 @@ class Physics {
     std::vector<JointEnds> joints() const;
     // Moves a Fixed body, for doors and lifts. A disabled body takes no part in collisions or ray casts.
     void place(size_t object, Vec3 position);
+    // Moves a Fixed object with components, or one without a body, to a pose (local to its parent) in the next step
+    // of `dt` seconds. It carries bodies that stand on it, except with an exact mesh shape. Call it before each step.
+    void drive(size_t object, Vec3 position, Vec3 rotation, float dt);
     void enable(size_t object, bool on);
 
   private:
@@ -296,6 +308,8 @@ class Character {
     void place(Vec3 feet); // Without collision checks on the way.
     bool grounded() const;
     std::optional<size_t> floor() const; // The object it stands on.
+    Vec3 floorVelocity() const;          // Of a driven platform, not a Dynamic body. Add it to the velocity for move() to ride along.
+    std::vector<size_t> touching() const; // The triggers it is in and the object it stands on.
 };
 class Lighting {
     struct Data;

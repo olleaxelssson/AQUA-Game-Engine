@@ -5,6 +5,7 @@
 #include "scene.h"
 #include "sound.h"
 #include <engine/log.hpp>
+#include "../Runtime/host/entry_input.hpp"
 using namespace slipline;
 namespace ui = ImGui;
 namespace {
@@ -34,7 +35,20 @@ class Slipline : public entry::AppI {
     uint32_t width = 0, height = 0, debug = 0, flags = BGFX_RESET_VSYNC;
     std::filesystem::path records = root / "Slipline/Records";
     std::vector<Entry> tracks;
-    std::vector<std::string> problems; // Track files that did not load.
+    std::vector<std::string> problems; // Files that did not load.
+    engine::Actions actions{R"(
+        steer    D Right A:-1 Left:-1 PadLeftX
+        gas      W Up PadTriggerR
+        brake    Space S Down PadTriggerL
+        choose   Down S Up:-1 W:-1 PadDown PadUp:-1 PadLeftY:-1
+        enter    Enter PadA
+        back     Esc PadB PadStart
+        restart  R PadY
+        next     N PadX
+        ghost    G PadShoulderL
+        camera   C PadShoulderR
+        sound    M PadBack
+    )"};
     int current = 0, countdown = 0, demo = -1, flash = 0;
     bool demoSaves = false, farCamera = false, respawnPressed = false, improved = false;
     Mode mode = Mode::Menu;
@@ -46,7 +60,6 @@ class Slipline : public entry::AppI {
     std::string message, splitText;
     ImU32 splitColor = cream;
     std::optional<double> previousBest;
-    std::map<int, bool> held;
     Vec3 eyeForward{0, 0, 1}, eyeUp{0, 1, 0};
     float fov = 62, spin = 0, ghostSpin = 0, menuAngle = 0;
     double seconds = 0;
@@ -77,6 +90,12 @@ class Slipline : public entry::AppI {
         for (int i = 1; i < argc; i++)
             sound->muted |= std::string(argv[i]) == "--screenshot"; // Captures are silent.
         imguiCreate();
+        try {
+            actions.load(root / "Slipline/Controls.txt");
+        } catch (const std::exception& e) {
+            engine::error("slipline", "{}", e.what());
+            problems.push_back(e.what());
+        }
         std::vector<std::filesystem::path> files;
         for (auto& e : std::filesystem::directory_iterator(root / "Slipline/Tracks"))
             if (e.path().extension() == ".track")
@@ -123,21 +142,11 @@ class Slipline : public entry::AppI {
         chase = rival == Rival::Off ? nullptr : &chaseCopy;
         mode = Mode::Race;
     }
-    bool pressed(entry::Key::Enum key) {
-        bool now = inputGetKeyState(key), was = std::exchange(held[key], now);
-        return now && !was;
-    }
     Input controls() {
-        using K = entry::Key;
-        auto down = [](K::Enum k) { return inputGetKeyState(k); };
-        auto axis = [](entry::GamepadAxis::Enum a) { return inputGetGamepadAxis({0}, a); };
         Input in;
-        int steer = 100 * (int(down(K::KeyD) || down(K::Right)) - int(down(K::KeyA) || down(K::Left)));
-        if (!steer)
-            steer = std::clamp(axis(entry::GamepadAxis::LeftX) * 100 / 32767, -100, 100);
-        in.steer = int8_t(steer);
-        in.gas = down(K::KeyW) || down(K::Up) ? 100 : uint8_t(std::clamp(axis(entry::GamepadAxis::RightZ) * 100 / 255, 0, 100));
-        in.brake = down(K::KeyS) || down(K::Down) || down(K::Space) || axis(entry::GamepadAxis::LeftZ) > 60;
+        in.steer = int8_t(std::lround(actions.value("steer") * 100));
+        in.gas = uint8_t(std::lround(std::max(0.f, actions.value("gas")) * 100));
+        in.brake = actions.value("brake") > .24f;
         in.respawn = std::exchange(respawnPressed, false);
         return in;
     }
@@ -199,25 +208,23 @@ class Slipline : public entry::AppI {
         }
     }
     void keys() {
-        using K = entry::Key;
-        bool enter = pressed(K::Return) | pressed(K::GamepadA), back = pressed(K::Esc) | pressed(K::GamepadB);
-        bool again = pressed(K::KeyR) | pressed(K::GamepadY), up = pressed(K::Up) | pressed(K::KeyW) | pressed(K::GamepadUp);
-        bool down = pressed(K::Down) | pressed(K::KeyS) | pressed(K::GamepadDown), next = pressed(K::KeyN) | pressed(K::GamepadX);
-        if (pressed(K::KeyM))
+        engine::readEntryInput(actions);
+        bool enter = actions.pressed("enter"), back = actions.pressed("back"), again = actions.pressed("restart");
+        if (actions.pressed("sound"))
             sound->muted = !sound->muted;
-        if (pressed(K::KeyC) | pressed(K::GamepadShoulderR))
+        if (actions.pressed("camera"))
             farCamera = !farCamera;
         if (tracks.empty())
             return;
-        if (pressed(K::KeyG) | pressed(K::GamepadShoulderL)) {
+        if (actions.pressed("ghost")) {
             rival = Rival((int(rival) + 1) % 3);
             if (mode == Mode::Race)
                 restart();
         }
         int count = int(tracks.size());
         if (mode == Mode::Menu) {
-            if (up || down)
-                choose((current + (down ? 1 : count - 1)) % count);
+            if (actions.pressed("choose"))
+                choose((current + (actions.value("choose") > 0 ? 1 : count - 1)) % count);
             if (enter)
                 restart();
         } else if (back && mode == Mode::Race) {
@@ -226,7 +233,7 @@ class Slipline : public entry::AppI {
             menu();
         } else if (again) {
             restart();
-        } else if (mode == Mode::Done && next) {
+        } else if (mode == Mode::Done && actions.pressed("next")) {
             choose((current + 1) % count);
             restart();
         } else if (enter && mode == Mode::Pause) {
@@ -291,6 +298,7 @@ class Slipline : public entry::AppI {
         if (m != Medal::None)
             draw->AddCircle({x * k, y * k}, r * .68f * k, IM_COL32(10, 14, 28, 140), 28, 1.5f * k);
     }
+    std::string named(const std::string& label, const char* action) { return label + "  (" + actions.label(action) + ")"; }
     bool button(const char* id, float x, float y, float w, float h, const char* label, bool strong = false) {
         ui::SetCursorScreenPos({x * k, y * k});
         bool hit = ui::InvisibleButton(id, {w * k, h * k});
@@ -334,12 +342,17 @@ class Slipline : public entry::AppI {
                 return restart();
         } else
             text(64, 150, 18, coral, "No tracks found in Slipline/Tracks");
-        text(64, 562, 15, soft, "Up, Down  choose     Enter  drive     Ctrl+Q  quit");
-        text(64, 584, 15, soft, "W, A, S, D or arrows  drive     Space  brake and drift");
-        text(64, 606, 15, soft, "Enter  checkpoint     R  restart     Esc  pause");
-        text(64, 628, 15, soft, "G  ghost     C  camera     M  sound");
+        auto both = [&](const char* a) {
+            auto less = actions.label(a, -1), more = actions.label(a);
+            return less == more ? more : less + ", " + more;
+        };
+        auto key = [&](const char* a) { return actions.label(a); };
+        text(64, 562, 15, soft, (both("choose") + "  choose     " + key("enter") + "  drive     Ctrl+Q  quit").c_str());
+        text(64, 584, 15, soft, (both("steer") + "  steer     " + key("gas") + "  gas     " + key("brake") + "  brake and drift").c_str());
+        text(64, 606, 15, soft, (key("enter") + "  checkpoint     " + key("restart") + "  restart     " + key("back") + "  pause").c_str());
+        text(64, 628, 15, soft, (key("ghost") + "  ghost     " + key("camera") + "  camera     " + key("sound") + "  sound").c_str());
         if (!problems.empty())
-            text(64, 654, 13, coral, (std::to_string(problems.size()) + " track file did not load: " + problems[0]).c_str());
+            text(64, 654, 13, coral, (std::to_string(problems.size()) + " file did not load: " + problems[0]).c_str());
         text(w - 24, 690, 13, soft, bgfx::getRendererName(bgfx::getRendererType()), 1);
     }
     void raceScreen(float w) {
@@ -376,11 +389,11 @@ class Slipline : public entry::AppI {
             draw->AddRectFilled({0, 0}, {w * k, 720 * k}, IM_COL32(8, 11, 24, 130));
             plate(w / 2 - 150, 220, 300, 262);
             text(w / 2, 234, 34, cream, "Paused", .5f);
-            if (button("resume", w / 2 - 126, 290, 252, 44, "Resume  (Enter)", true))
+            if (button("resume", w / 2 - 126, 290, 252, 44, named("Resume", "enter").c_str(), true))
                 mode = Mode::Race;
-            if (button("again", w / 2 - 126, 346, 252, 44, "Restart  (R)"))
+            if (button("again", w / 2 - 126, 346, 252, 44, named("Restart", "restart").c_str()))
                 return restart();
-            if (button("menu", w / 2 - 126, 402, 252, 44, "Track list  (Esc)"))
+            if (button("menu", w / 2 - 126, 402, 252, 44, named("Track list", "back").c_str()))
                 return menu();
         }
         if (mode == Mode::Done) {
@@ -406,13 +419,13 @@ class Slipline : public entry::AppI {
                 std::snprintf(line, sizeof(line), "Respawns: %d", run.respawns);
                 text(w / 2, 320, 15, soft, line, .5f);
             }
-            if (button("again", w / 2 - 206, 356, 130, 44, "Again  (R)", true))
+            if (button("again", w / 2 - 206, 356, 130, 44, named("Again", "restart").c_str(), true))
                 return restart();
-            if (button("next", w / 2 - 65, 356, 130, 44, "Next  (N)")) {
+            if (button("next", w / 2 - 65, 356, 130, 44, named("Next", "next").c_str())) {
                 choose((current + 1) % int(tracks.size()));
                 return restart();
             }
-            if (button("menu", w / 2 + 76, 356, 130, 44, "Tracks  (Esc)"))
+            if (button("menu", w / 2 + 76, 356, 130, 44, named("Tracks", "back").c_str()))
                 return menu();
             if (!message.empty())
                 text(w / 2, 420, 14, coral, message.c_str(), .5f);
@@ -468,7 +481,7 @@ class Slipline : public entry::AppI {
         imguiEndFrame();
         const Car& c = run.car;
         bool racing = mode == Mode::Race || mode == Mode::Done;
-        bool gas = demo > 0 || inputGetKeyState(entry::Key::KeyW) || inputGetKeyState(entry::Key::Up);
+        bool gas = demo > 0 || actions.value("gas") > .1f;
         sound->update({c.speed(), gas && !run.finished ? 1.f : 0.f, c.grounded ? std::min(1.f, std::abs(c.side) / 8) : 0.f, !c.grounded, c.boost > 0}, !racing);
         bgfx::frame();
         return true;

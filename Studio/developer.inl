@@ -245,6 +245,29 @@
         canvas()->PopClipRect();
     }
 
+    // --- Playing: the scene's components run on its physics. A time trial has rules of its own and no components.
+    std::optional<Components> parts; // Declared after sim, so it is destroyed first.
+    void startSim() {
+        sim.emplace(level);
+        parts.emplace(level, *sim);
+        clock = {};
+        size_t all = 0;
+        for (auto& o : level.objects)
+            all += o.components.size();
+        if (all)
+            info("studio", "{} of {} components run", parts->running(), all);
+        if (parts->running() < all)
+            message = std::format("{} components cannot run. See the console.", all - parts->running());
+    }
+    void playStep() {
+        if (walker)
+            walkStep(float(clock.step));
+        if (parts)
+            parts->step(float(clock.step), walker ? &*walker : nullptr);
+        else
+            sim->step(float(clock.step));
+    }
+
     // --- Walk mode: first person, inside the running simulation.
     std::optional<Character> walker; // Declared after sim, so it is destroyed first.
     Vec3 walkVelocity{}, walkStart{};
@@ -268,10 +291,8 @@
             from.y -= fall;
         else
             from = camera.target;
-        if (!sim) {
-            sim.emplace(level);
-            clock = {};
-        }
+        if (!sim)
+            startSim();
         paused = false;
         walkStart = from + Vec3{0, .1f, 0};
         walkVelocity = {};
@@ -295,7 +316,7 @@
             v.y = 6, ground = false;
         walkJump = false;
         walkVelocity = v;
-        walker->move(v, dt, ground);
+        walker->move(v + (ground ? walker->floorVelocity() : Vec3{}), dt, ground);
         if (walker->feet().y < walkStart.y - 60) { // Fell out of the level.
             walker->place(walkStart);
             walkVelocity = {};
@@ -642,6 +663,57 @@
                                 history(std::move(old));
                             print("Removed {} joints", n);
                         }};
+        c["component"] = {"component <type> [field value ...]", "Give the selection a component, or change its fields", 1,
+                          [this, editing](Words a) {
+                              editing();
+                              auto* type = findComponent(a[0]);
+                              if (!type) {
+                                  std::string names;
+                                  for (auto& t : componentTypes())
+                                      names += " " + t.name;
+                                  throw std::runtime_error("Use one of:" + names);
+                              }
+                              if (a.size() % 2 == 0)
+                                  throw std::runtime_error("Each field needs a value");
+                              auto next = level;
+                              int n = 0;
+                              for (int i : selection) {
+                                  auto& o = next.objects.at(i);
+                                  if (o.role != GameRole::None)
+                                      continue;
+                                  auto it = std::find_if(o.components.begin(), o.components.end(), [&](auto& p) { return p.type == a[0]; });
+                                  if (it == o.components.end())
+                                      it = o.components.insert(it, Component{a[0], {}});
+                                  for (size_t k = 1; k < a.size(); k += 2) {
+                                      auto f = std::find_if(type->fields.begin(), type->fields.end(), [&](auto& x) { return x.name == a[k]; });
+                                      if (f == type->fields.end())
+                                          throw std::runtime_error(a[0] + " has no field " + a[k]);
+                                      float v = number(a[k + 1]);
+                                      if (!(v >= f->low && v <= f->high))
+                                          throw std::runtime_error(std::format("{} is from {} to {}", f->name, f->low, f->high));
+                                      it->values[a[k]] = f->whole ? std::round(v) : v;
+                                  }
+                                  if (auto problem = componentProblem(o, *it); !problem.empty())
+                                      throw std::runtime_error(o.name + ": " + problem);
+                                  n++;
+                              }
+                              if (!n)
+                                  throw std::runtime_error("Select an object that is not a time trial object");
+                              next.validate();
+                              history(level);
+                              level = std::move(next);
+                              print("{} on {} objects", a[0], n);
+                          }};
+        c["uncomponent"] = {"uncomponent [type]", "Remove components from the selection", 0, [this, editing](Words a) {
+                                editing();
+                                auto old = level;
+                                size_t n = 0;
+                                for (int i : selection)
+                                    n += std::erase_if(level.objects.at(i).components, [&](auto& p) { return a.empty() || p.type == a[0]; });
+                                if (n)
+                                    history(std::move(old));
+                                print("Removed {} components", n);
+                            }};
         c["copy"] = {"copy", "Copy the selection", 0, [this, editing](Words) {
                          editing(), copyObjects();
                          print("{}", message);
@@ -674,7 +746,7 @@
                              throw std::runtime_error("Use 1 to 10000 steps");
                          paused = true;
                          for (int i = 0; i < int(n); i++)
-                             sim->step(float(clock.step));
+                             playStep();
                      }};
         c["walk"] = {"walk", "Walk through the scene", 0, [this](Words) { walk(); }};
         c["save"] = {"save", "Save the scene", 0, [this, editing](Words) {

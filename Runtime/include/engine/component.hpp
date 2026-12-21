@@ -1,0 +1,67 @@
+#pragma once
+// Gameplay on objects. A level stores each object's components: a type name and some numbers. A program registers the
+// types it has, and Components runs them on a Physics scene.
+#include "studio.hpp"
+#include <set>
+namespace engine {
+class Components;
+constexpr size_t player = SIZE_MAX; // "other" in touch(), for the Character given to Components::step.
+// The code of one component on one object. Destroyed when play stops.
+class Behaviour {
+  public:
+    virtual ~Behaviour() = default;
+    virtual void start() {}          // Once, before the first step. Every object of the level is ready.
+    virtual void update(float) {}    // Before each physics step, with its length in seconds.
+    virtual void touch(size_t, bool) {} // After a step: another body, or the player, came (true) or left (false).
+    // An exception from any of these is logged and stops this component only.
+
+  protected:
+    Components* world = nullptr; // Set before start().
+    size_t self = 0;             // The object's index in the level.
+    friend class Components;
+};
+struct ComponentType {
+    struct Field {
+        std::string name;
+        float value, low, high; // The default and the limits.
+        bool whole = false;     // Whole numbers only. A whole field from 0 to 1 is a switch.
+        std::string help;
+    };
+    // Still: the object is not Dynamic. Solid: it has a body or is a trigger.
+    enum class Needs : uint8_t { Nothing, Still, Solid };
+    std::string name, help; // The name has letters, digits and underscores.
+    std::vector<Field> fields;
+    Needs needs = Needs::Nothing;
+    std::function<std::unique_ptr<Behaviour>(const Component&)> make; // Gets a value for every field.
+};
+// Spin, Move, Switch, Push and Vanish, then the program's own. Call registerComponent before play, on the main thread.
+const std::vector<ComponentType>& componentTypes();
+void registerComponent(ComponentType type);
+const ComponentType* findComponent(const std::string& name); // Null when this program does not have it.
+// Why the component cannot run on the object. Empty when it can.
+std::string componentProblem(const Object& object, const Component& component);
+
+class Components {
+    struct Data;
+    std::unique_ptr<Data> data;
+
+  public:
+    // Components that cannot run are logged and left out. physics was made from the same level and must outlive this.
+    Components(const Level& level, Physics& physics);
+    ~Components();
+    void step(float seconds, const Character* walker = nullptr); // update, Physics::step, touch.
+    std::vector<Physics::Contact> contacts(); // Instead of Physics::contacts(), which step() empties.
+    size_t running() const;
+    // Objects that show(false) hid, with their descendants. Give the renderer a level with these invisible.
+    const std::set<size_t>& hidden() const;
+
+    // For behaviours.
+    const Object& object(size_t index) const; // The transform is local, and is the start pose for a Dynamic object.
+    Physics& physics();
+    void move(size_t object, Vec3 position, Vec3 rotation); // Not for Dynamic. Carries bodies that stand on it.
+    void show(size_t object, bool on); // Also takes its body out of the world.
+    // Channels connect components. A channel is on while at least one sender has it on. 0 is not a channel.
+    void send(int channel, bool on); // Each true needs one false later.
+    bool on(int channel) const;
+};
+} // namespace engine

@@ -6,6 +6,7 @@
 #include "sound.h"
 #include <engine/log.hpp>
 #include <engine/simulation.hpp>
+#include "../Runtime/host/entry_input.hpp"
 using namespace ember;
 namespace ui = ImGui;
 namespace {
@@ -26,10 +27,24 @@ class Emberline : public entry::AppI {
     entry::MouseState mouse{};
     uint32_t width = 0, height = 0, debug = 0, flags = BGFX_RESET_VSYNC;
     enum class Screen { Menu, Game, Pause } screen = Screen::Menu;
-    bool quit = false, bot = false, muted = false, pad = false;
+    bool quit = false, bot = false, muted = false;
     float jumpTo = 0; // Seconds of play to run before the first frame, for tests.
     Bot driver;
-    std::map<int, bool> held;
+    std::string problem; // Why the player's controls did not load.
+    Actions actions{R"(
+        ahead    W Up S:-1 Down:-1 PadLeftY
+        side     D Right A:-1 Left:-1 PadLeftX
+        turn     PadRightX
+        tilt     PadRightY
+        jump     Space PadA
+        use      E PadX
+        drop     C PadB
+        walk     Shift PadShoulderL
+        confirm  Enter PadA
+        skip     Enter PadY
+        pause    Esc PadStart PadBack
+        sound    M PadThumbL
+    )"};
     Input pressed;   // Presses since the last tick.
     float yaw = 0, pitch = .16f, reach = 3.3f, time = 0, idleLook = 9, shake = 0, objectiveAge = 0;
     Vec3 pivot;
@@ -57,6 +72,12 @@ class Emberline : public entry::AppI {
                 jumpTo = i + 1 < argc ? float(std::atof(argv[i + 1])) : 0;
             }
         }
+        try {
+            actions.load(root / "Emberline/Controls.txt");
+        } catch (const std::exception& e) {
+            error("emberline", "{}", e.what());
+            problem = e.what();
+        }
         imguiCreate();
         jobs.emplace();
         gpu.emplace(root / "Runtime/shaders");
@@ -78,14 +99,6 @@ class Emberline : public entry::AppI {
         pivot = world->feet;
         timer.reset();
     }
-    bool hit(std::initializer_list<entry::Key::Enum> keys) {
-        bool any = false;
-        for (auto k : keys) {
-            bool now = inputGetKeyState(k), was = std::exchange(held[k], now);
-            any |= now && !was;
-        }
-        return any;
-    }
     void start() {
         world.emplace(root / "Emberline/Data");
         objective.clear();
@@ -94,10 +107,9 @@ class Emberline : public entry::AppI {
         screen = Screen::Game;
     }
     void controls(float dt) {
-        using K = entry::Key;
-        bool jump = hit({K::Space, K::GamepadA}), use = hit({K::KeyE, K::GamepadX}), drop = hit({K::KeyC, K::GamepadB});
-        bool enter = hit({K::Return}), back = hit({K::Esc, K::GamepadBack});
-        if (hit({K::KeyM}))
+        readEntryInput(actions);
+        bool jump = actions.pressed("jump"), enter = actions.pressed("confirm"), back = actions.pressed("pause");
+        if (actions.pressed("sound"))
             muted = !muted;
         if (screen == Screen::Menu) {
             if (enter || jump)
@@ -117,23 +129,18 @@ class Emberline : public entry::AppI {
             return;
         }
         if (world->sequence()) {
-            if (enter || (jump && world->sceneTime > 1))
+            if (actions.pressed("skip") || (jump && world->sceneTime > 1))
                 world->skip();
             return;
         }
-        pressed.jump |= jump, pressed.use |= use, pressed.drop |= drop;
-        auto down = [](K::Enum k) { return inputGetKeyState(k); };
-        auto axis = [](entry::GamepadAxis::Enum a) { return inputGetGamepadAxis({0}, a) / 32767.f; };
-        float x = float(down(K::KeyD) || down(K::Right)) - float(down(K::KeyA) || down(K::Left)), z = float(down(K::KeyW) || down(K::Up)) - float(down(K::KeyS) || down(K::Down));
-        float px = axis(entry::GamepadAxis::LeftX), pz = axis(entry::GamepadAxis::LeftY);
-        if (!x && !z)
-            x = px, z = pz;
+        pressed.jump |= jump, pressed.use |= actions.pressed("use"), pressed.drop |= actions.pressed("drop");
+        float x = actions.value("side"), z = actions.value("ahead");
         Vec3 ahead = heading(yaw), right{ahead.z, 0, -ahead.x}, move = ahead * z + right * x;
         pressed.move = move * (1 / std::max(1.f, length(move)));
-        pressed.walk = inputGetModifiersState() & (entry::Modifier::LeftShift | entry::Modifier::RightShift);
+        pressed.walk = actions.down("walk");
         float look[3];
         inputGetMouse(look);
-        float rx = axis(entry::GamepadAxis::RightX), ry = axis(entry::GamepadAxis::RightY);
+        float rx = actions.value("turn"), ry = actions.value("tilt");
         float dx = (inputIsMouseLocked() ? look[0] * 2.6f : 0) + rx * dt * 2.8f, dy = (inputIsMouseLocked() ? look[1] * 1.7f : 0) - ry * dt * 1.8f;
         yaw = wrap(yaw + dx);
         pitch = std::clamp(pitch + dy, -.75f, 1.1f);
@@ -209,6 +216,16 @@ class Emberline : public entry::AppI {
             x += textWidth(one.c_str(), size) + gap;
         }
     }
+    std::string key(const char* action) { return actions.label(action); }
+    std::string sides() {
+        auto left = actions.label("side", -1), right = actions.label("side");
+        return left == right ? left : left + ", " + right;
+    }
+    std::string moveKeys() { // "WASD", or the name of the stick.
+        auto a = key("ahead"), b = actions.label("side", -1), c = actions.label("ahead", -1), d = key("side");
+        return a == c ? a : a.size() + b.size() + c.size() + d.size() == 4 ? a + b + c + d : a + ", " + b + ", " + c + ", " + d;
+    }
+    std::string lookKeys() { return actions.gamepad() ? key("turn") : "Mouse"; }
     bool button(const char* id, float x, float y, float w, const char* label) {
         ui::SetCursorScreenPos({(x - w / 2) * k, y * k});
         bool click = ui::InvisibleButton(id, {w * k, 40 * k}), over = ui::IsItemHovered();
@@ -235,14 +252,16 @@ class Emberline : public entry::AppI {
                 start();
             else if (button("quit", W / 2, 448, 220, "Quit"))
                 quit = true;
-            text(W / 2, 600, 16, soft, "WASD  move      Mouse  look      Space  jump, climb      E  use      C  let go      Shift  walk", .5f);
-            text(W / 2, 626, 16, soft, "Esc  pause      M  sound      A gamepad works too", .5f);
+            text(W / 2, 600, 16, soft, moveKeys() + "  move      " + lookKeys() + "  look      " + key("jump") + "  jump, climb      " + key("use") + "  use      " + key("drop") + "  let go      " + key("walk") + "  walk", .5f);
+            text(W / 2, 626, 16, soft, key("pause") + "  pause      " + key("sound") + "  sound" + (actions.gamepad() ? "" : "      A gamepad works too"), .5f);
+            if (!problem.empty())
+                text(W / 2, 660, 15, warm, "Your controls did not load. " + problem, .5f);
         } else {
             bool scene = w.sequence();
             cover(0, 720, w.black);
             if (scene) {
                 cover(0, 78, 1), cover(642, 720, 1);
-                text(W - 30, 690, 14, soft, "Enter  skip", 1, .6f);
+                text(W - 30, 690, 14, soft, key("skip") + "  skip", 1, .6f);
             }
             if (scene && w.title && w.titleTime < 5.2f)
                 spaced(W / 2, 300, 84, 18, paper, "EMBERLINE", std::min(w.titleTime / 1.2f, (5.2f - w.titleTime) / 1.2f));
@@ -261,11 +280,11 @@ class Emberline : public entry::AppI {
                 text(46, 36, 20, paper, objective, 0, a);
                 std::string hint;
                 if (int u = w.usable(); u >= 0)
-                    hint = u == 3 ? "E   Read" : "E   Turn the mirror";
+                    hint = key("use") + (u == 3 ? "   Read" : "   Turn the mirror");
                 else if (w.state == State::Hang)
-                    hint = w.ledges[w.ledge].top ? "Space   Climb up" : "Space   Reach higher      A, D + Space   Reach across      C   Let go";
+                    hint = w.ledges[w.ledge].top ? key("jump") + "   Climb up" : key("jump") + "   Reach higher      " + sides() + " + " + key("jump") + "   Reach across      " + key("drop") + "   Let go";
                 else if (w.feet.z < 13 && w.feet.y < 1 && w.deaths == 0)
-                    hint = w.feet.z > 9 ? "Space   Jump" : "WASD   Move      Mouse   Look";
+                    hint = w.feet.z > 9 ? key("jump") + "   Jump" : moveKeys() + "   Move      " + lookKeys() + "   Look";
                 else if (w.feet.z > 22 && w.feet.y < 1 && w.state == State::Ground)
                     hint = "Jump at a ledge to grab it";
                 if (!hint.empty())
@@ -275,7 +294,7 @@ class Emberline : public entry::AppI {
                 cover(0, 720, 1);
                 spaced(W / 2, 270, 46, 10, paper, "THE LANTERN STAIR", 1);
                 text(W / 2, 342, 19, soft, "The opening of Emberline ends here.", .5f);
-                text(W / 2, 420, 18, warm, "Enter   Back to the title", .5f);
+                text(W / 2, 420, 18, warm, key("confirm") + "   Back to the title", .5f);
             }
             if (screen == Screen::Pause) {
                 cover(0, 720, .55f);

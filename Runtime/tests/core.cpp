@@ -2,6 +2,8 @@
 #include <engine/course.hpp>
 #include <engine/animation.hpp>
 #include <engine/sequence.hpp>
+#include <engine/input.hpp>
+#include <engine/component.hpp>
 #include <engine/simulation.hpp>
 #include <engine/log.hpp>
 #include <engine/graph.hpp>
@@ -1167,6 +1169,184 @@ int run(int argc, char** argv) {
         CHECK(rejects([&] { again.save("test.sequence"); }) && Sequence::load("test.sequence").views[0].cut)
         std::filesystem::remove("test.sequence");
         std::cout << "Sequences passed\n";
+    }
+    {
+        // Gameplay components.
+        auto thing = [](const char* name, Vec3 at, Vec3 scale, Body body, std::vector<Component> parts = {}) {
+            Object o;
+            o.name = name;
+            o.transform.position = at, o.transform.scale = scale;
+            o.body = body;
+            o.components = std::move(parts);
+            return o;
+        };
+        auto near = [](Vec3 a, Vec3 b, float by = .03f) { return std::hypot(a.x - b.x, a.y - b.y, a.z - b.z) < by; };
+        auto at = [](const Matrix& m) { return Vec3{m.m[12], m.m[13], m.m[14]}; };
+        auto run = [](Components& parts, int steps, Character* who = nullptr) {
+            for (int i = 0; i < steps; i++) {
+                if (who)
+                    who->move(Vec3{0, who->grounded() ? 0.f : -3.f, 0} + who->floorVelocity(), 1 / 60.f);
+                parts.step(1 / 60.f, who);
+            }
+        };
+        {
+            // A ball on a plate lifts a box that sleeps on a platform. Without the ball the platform comes back.
+            Level l;
+            l.objects = {thing("Floor", {0, -.5f, 0}, {40, 1, 40}, Body::Fixed),
+                         thing("Lift", {0, .5f, 0}, {2, .2f, 2}, Body::Fixed, {{"Move", {{"x", 1}, {"y", 3}, {"seconds", 2}, {"channel", 4}}}}),
+                         thing("Box", {0, 1.1f, 0}, {1, 1, 1}, Body::Dynamic),
+                         thing("Plate", {8, .5f, 0}, {1, 1, 1}, Body::Fixed, {{"Switch", {{"channel", 4}}}}),
+                         thing("Ball", {8, 12, 0}, {.5f, .5f, .5f}, Body::Dynamic)};
+            l.objects[3].trigger = true;
+            l.objects[4].model = "@sphere";
+            Physics sim(l);
+            Components parts(l, sim);
+            CHECK(parts.running() == 2)
+            run(parts, 60);
+            CHECK(!parts.on(4) && near(at(sim.matrices()[1]), {0, .5f, 0}))
+            run(parts, 400); // The ball sleeps by then and still holds the plate down.
+            CHECK(parts.on(4) && near(at(sim.matrices()[1]), {1, 3.5f, 0}) && near(sim.position(2), {1, 4.1f, 0}, .1f))
+            sim.impulse(4, {5000, 0, 0});
+            run(parts, 200);
+            CHECK(!parts.on(4) && near(at(sim.matrices()[1]), {0, .5f, 0}) && near(sim.position(2), {0, 1.1f, 0}, .15f))
+            // The same with a solid plate.
+            l.objects[3].trigger = false;
+            l.objects[3].transform.scale.y = .2f;
+            l.objects[4].model = "@box";
+            Physics solid(l);
+            Components again(l, solid);
+            run(again, 500);
+            CHECK(again.on(4) && near(solid.position(2), {1, 4.1f, 0}, .1f))
+        }
+        {
+            // The player works a switch, rides, and falls through a platform that vanishes and comes back.
+            Level l;
+            l.objects = {thing("Ride", {0, 0, 0}, {2, .2f, 2}, Body::Fixed, {{"Move", {{"x", 4}, {"y", 0}, {"seconds", 2}, {"wait", 30}}}}),
+                         thing("Zone", {4, 1, 0}, {.5f, 1, .5f}, Body::Fixed, {{"Switch", {{"channel", 1}, {"stay", 1}}}}),
+                         thing("Trap", {20, 0, 0}, {2, .2f, 2}, Body::Fixed, {{"Vanish", {{"delay", .5f}, {"back", 1}}}}),
+                         thing("Flag", {0, 1, 0}, {1, 1, 1}, Body::None)};
+            l.objects[1].trigger = true;
+            l.objects[3].parent = 2;
+            Physics sim(l);
+            Components parts(l, sim);
+            Character who(sim, {0, .1f, 0});
+            run(parts, 60, &who);
+            CHECK(!parts.on(1) && who.feet().x > .5f && who.floor() == 0u)
+            run(parts, 120, &who);
+            CHECK(parts.on(1) && near(who.feet(), {4, .1f, 0}, .15f))
+            who.place({20, .15f, 0});
+            run(parts, 20, &who);
+            CHECK(parts.on(1) && parts.hidden().empty() && who.floor() == 2u)
+            run(parts, 25, &who);
+            CHECK(parts.hidden() == std::set<size_t>({2, 3}) && who.feet().y < 0)
+            run(parts, 60, &who);
+            CHECK(parts.hidden().empty() && sim.raycast({20, 5, 0}, {0, -1, 0}, 10)->object == 2)
+        }
+        {
+            // Spin turns a group with its child. Push throws a ball to a height of v^2 / 2g.
+            Level l;
+            l.objects = {thing("Hub", {0, 5, 0}, {1, 1, 1}, Body::None, {{"Spin", {{"y", 90}}}}), thing("Arm", {2, 0, 0}, {1, 1, 1}, Body::None),
+                         thing("Pad", {0, 0, 0}, {2, .2f, 2}, Body::Fixed, {{"Push", {{"y", 7}}}}), thing("Ball", {0, 2, 0}, {.5f, .5f, .5f}, Body::Dynamic),
+                         thing("Mixer", {9, 1, 0}, {4, .5f, .5f}, Body::Fixed, {{"Spin", {}}}), thing("Hit", {9, 1, 2}, {.5f, .5f, .5f}, Body::Dynamic),
+                         thing("Shelf", {9, .25f, 2}, {1, 1, 1}, Body::Fixed)};
+            l.objects[0].model.clear();
+            l.objects[1].parent = 0;
+            l.objects[3].bounce = l.objects[2].bounce = 0;
+            l.objects[3].mass = 5;
+            Physics sim(l);
+            Components parts(l, sim);
+            float top = 0;
+            for (int i = 0; i < 60; i++)
+                run(parts, 1), top = i > 40 ? std::max(top, sim.position(3).y) : 0;
+            CHECK(near(at(sim.matrices()[1]), {0, 5, -2}) || near(at(sim.matrices()[1]), {0, 5, 2}))
+            for (int i = 0; i < 60; i++)
+                run(parts, 1), top = std::max(top, sim.position(3).y);
+            CHECK(top > 2.6f && top < 3) // .35 + 2.5
+            CHECK(!near(sim.position(5), {9, 1, 2}, .2f)) // The arm hit it.
+        }
+        {
+            // A program's own type: the order of its callbacks, an error, and what the registry refuses.
+            static std::string story;
+            struct Diary : Behaviour {
+                float limit;
+                explicit Diary(const Component& c) : limit(c.values.at("limit")) { story += "made "; }
+                ~Diary() override { story += "gone "; }
+                void start() override { story += world->object(self).name + " "; }
+                void update(float) override {
+                    if (--limit < 0)
+                        throw std::runtime_error("limit");
+                    story += "u ";
+                }
+                void touch(size_t other, bool begin) override { story += (begin ? "+" : "-") + world->object(other).name + " "; }
+            };
+            ComponentType type{"Diary", "", {{"limit", 100, 0, 100, true}}, ComponentType::Needs::Nothing,
+                               [](const Component& c) -> std::unique_ptr<Behaviour> { return std::make_unique<Diary>(c); }};
+            registerComponent(type);
+            CHECK(rejects([&] { registerComponent(type); }))
+            type.name = "two words";
+            CHECK(rejects([&] { registerComponent(type); }))
+            type.name = "Other", type.fields[0].value = 101;
+            CHECK(rejects([&] { registerComponent(type); }))
+            Level l;
+            l.objects = {thing("Floor", {0, -.5f, 0}, {9, 1, 9}, Body::Fixed, {{"Diary", {{"limit", 2.4f}}}, {"Nowhere", {{"a", 1}}}}),
+                         thing("Box", {0, .5f, 0}, {1, 1, 1}, Body::Dynamic, {{"Spin", {}}})};
+            {
+                Physics sim(l);
+                Components parts(l, sim);
+                CHECK(parts.running() == 1 && !componentProblem(l.objects[1], l.objects[1].components[0]).empty())
+                run(parts, 5);
+                CHECK(parts.running() == 0)
+            }
+            CHECK(story == "made Floor u +Box u gone ")
+            // Files keep a type that this program does not have.
+            l.save("parts.level");
+            auto back = Level::load("parts.level");
+            CHECK(back.objects[0].components == l.objects[0].components && back.objects[1].components == l.objects[1].components)
+            savePrefab(l, 0, "part.prefab");
+            CHECK(loadPrefab("part.prefab")[0].components == l.objects[0].components)
+            std::ofstream("parts.level", std::ios::app) << "COMPONENTS 1 7 Spin 0\n";
+            CHECK(rejects([&] { Level::load("parts.level"); }))
+            std::filesystem::remove("parts.level"), std::filesystem::remove("part.prefab");
+            for (auto bad : {Component{"a b", {}}, Component{"Spin", {{"y", NAN}}}, Component{"Spin", {{"", 1}}}}) {
+                l.objects[0].components = {bad};
+                CHECK(rejects([&] { l.validate(); }))
+            }
+            l.objects[0].components.assign(9, {"Spin", {}});
+            CHECK(rejects([&] { l.validate(); }))
+        }
+        std::cout << "Components passed\n";
+    }
+    {
+        Actions a("steer D A:-1 PadLeftX # comment\n\njump Space PadA\ngas W PadTriggerR\n");
+        a.set(Button::D, 1), a.set(Button::Space, 1), a.update();
+        CHECK(a.value("steer") == 1 && a.pressed("jump") && a.down("jump") && !a.gamepad())
+        a.set(Button::A, 1), a.set(Button::PadLeftX, .4f), a.update();
+        CHECK(a.value("steer") == 0 && !a.pressed("jump") && a.down("jump")) // Opposite keys cancel, also with a stick.
+        a.set(Button::A, 0), a.set(Button::D, 0), a.set(Button::Space, 0), a.update();
+        CHECK(a.value("steer") == .4f && !a.down("steer") && a.released("jump") && a.gamepad())
+        CHECK(a.label("steer", -1) == "Left stick" && a.label("jump") == "A" && a.label("gas") == "RT" && a.label("gas", -1).empty())
+        a.set(Button::A, 1), a.update();
+        CHECK(a.value("steer") == -1 && a.down("steer") && a.label("steer", -1) == "A" && a.label("steer") == "D")
+        a.set(Button::W, NAN), a.update();
+        CHECK(a.value("gas") == 0)
+        auto file = std::filesystem::temp_directory_path() / "engine-controls-test.txt";
+        auto write = [&](const char* s) { std::ofstream(file) << s; };
+        write("jump Enter\n"), a.load(file), a.set(Button::Enter, 1), a.set(Button::Space, 1), a.update();
+        CHECK(a.pressed("jump") && a.label("jump") == "Enter" && a.label("steer") == "D")
+        for (auto bad : {"jump Banana\n", "jump\n", "jump Enter:2\n", "jump Enter:x\n", "jump Enter:\n", "jump Enter:nan\n",
+                         "fly Space\n", "jump Space\njump Enter\n", "jump None\n"}) {
+            write(bad);
+            bool refused = false;
+            try {
+                a.load(file);
+            } catch (const std::runtime_error&) {
+                refused = true;
+            }
+            CHECK(refused && a.label("jump") == "Enter")
+        }
+        std::filesystem::remove(file);
+        a.load(file); // No file is fine.
+        std::cout << "Input actions passed\n";
     }
     info("test", "value {}", 42);
     auto history = logHistory();

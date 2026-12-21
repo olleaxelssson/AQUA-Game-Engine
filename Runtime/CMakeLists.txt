@@ -10,7 +10,7 @@ if(NOT TARGET Jolt)
     set(OBJECT_LAYER_BITS 32) # 16 bits for an object's layer, 16 for the layers it collides with.
     add_subdirectory(../ThirdParty/JoltPhysics/Build jolt EXCLUDE_FROM_ALL)
 endif()
-add_library(EngineRuntime STATIC src/renderer.cpp src/scene.cpp src/assets.cpp src/physics.cpp src/lighting.cpp src/log.cpp src/gltf.cpp src/graph.cpp src/environment.cpp src/project.cpp src/animation.cpp src/sequence.cpp src/audio.cpp)
+add_library(EngineRuntime STATIC src/renderer.cpp src/scene.cpp src/assets.cpp src/physics.cpp src/lighting.cpp src/log.cpp src/gltf.cpp src/graph.cpp src/environment.cpp src/project.cpp src/animation.cpp src/sequence.cpp src/audio.cpp src/input.cpp src/component.cpp)
 target_include_directories(EngineRuntime PRIVATE ../ThirdParty/tinyobjloader "${BIMG_DIR}/3rdparty/stb" "${BGFX_DIR}/3rdparty/cgltf")
 add_library(Engine::Runtime ALIAS EngineRuntime)
 target_include_directories(EngineRuntime PUBLIC include)

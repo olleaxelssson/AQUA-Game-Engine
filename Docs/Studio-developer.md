@@ -66,6 +66,12 @@ Joints of the selected object show in yellow. **Developer → Overlays → Joint
 
 Commands: `joint hinge "Far post" -0.5 0 0`, `joint rope world`, `unjoint` and `body dynamic`. Names with spaces need quotation marks. An older build of Studio cannot open a level with joints.
 
+## Components
+
+A component gives an object behaviour in Play, such as a lift or a switch. Select the object and use **Components** in the Inspector. See [Components.md](Components.md).
+
+Commands: `component Move y 3 channel 1` adds a component to the selection or changes its fields. `uncomponent Move` removes it.
+
 ## Fog and look
 
 Expand **Rendering** in the Inspector. Exposure, bloom, FXAA, ambient occlusion and fog are saved in the level and support Undo. A level with default values has no extra data. Older levels load with the default values. A build of Studio from before this change cannot open a level with other values.

@@ -1,0 +1,279 @@
+#include <engine/component.hpp>
+#include <engine/log.hpp>
+#include <engine/math.hpp>
+#include <bx/math.h>
+namespace engine {
+namespace {
+using Needs = ComponentType::Needs;
+Vec3 vector(const Component& c) { return {c.values.at("x"), c.values.at("y"), c.values.at("z")}; }
+int channelOf(const Component& c) { return int(c.values.at("channel")); }
+struct Spin : Behaviour {
+    Vec3 rate;
+    int channel;
+    float angle = 0;
+    Matrix start0;
+    explicit Spin(const Component& c) : rate(vector(c) * (pi / 180)), channel(channelOf(c)) {}
+    void start() override {
+        Transform t;
+        t.rotation = world->object(self).transform.rotation;
+        start0 = t.matrix();
+    }
+    void update(float dt) override {
+        if (channel && !world->on(channel))
+            dt = 0;
+        angle = wrap(angle + length(rate) * dt);
+        Matrix turned, own = pose({}, Quat::axis(unit(rate), angle));
+        bx::mtxMul(turned.m, own.m, start0.m);
+        world->move(self, world->object(self).transform.position, decompose(turned).rotation);
+    }
+};
+struct Move : Behaviour {
+    Vec3 from, way;
+    float seconds, wait, waiting = 0, part = 0, direction = 1;
+    int channel;
+    explicit Move(const Component& c)
+        : way(vector(c)), seconds(c.values.at("seconds")), wait(c.values.at("wait")), channel(channelOf(c)) {}
+    void start() override { from = world->object(self).transform.position; }
+    void update(float dt) override {
+        if (channel)
+            direction = world->on(channel) ? 1.f : -1.f;
+        else if (waiting > 0)
+            waiting -= dt;
+        if (waiting <= 0)
+            part = std::clamp(part + direction * dt / seconds, 0.f, 1.f);
+        if (!channel && waiting <= 0 && part == (direction > 0 ? 1.f : 0.f))
+            direction = -direction, waiting = wait;
+        world->move(self, from + way * ease(part), world->object(self).transform.rotation);
+    }
+};
+struct Switch : Behaviour {
+    int channel, touching = 0;
+    bool stay, sent = false;
+    explicit Switch(const Component& c) : channel(channelOf(c)), stay(c.values.at("stay") > 0) {}
+    void touch(size_t other, bool begin) override {
+        if (other != player && world->object(other).body != Body::Dynamic)
+            return;
+        touching += begin ? 1 : -1;
+        if (bool on = touching > 0 || (stay && sent); on != sent)
+            world->send(channel, sent = on);
+    }
+};
+struct Push : Behaviour {
+    Vec3 speed;
+    explicit Push(const Component& c) : speed(vector(c)) {}
+    void touch(size_t other, bool begin) override {
+        if (!begin || other == player || world->object(other).body != Body::Dynamic)
+            return;
+        auto along = unit(speed);
+        world->physics().impulse(other, (speed - along * dot(world->physics().velocity(other), along)) * world->object(other).mass);
+    }
+};
+struct Vanish : Behaviour {
+    float delay, back, left = 0;
+    enum { Here, Going, Gone } state = Here;
+    explicit Vanish(const Component& c) : delay(c.values.at("delay")), back(c.values.at("back")) {}
+    void touch(size_t other, bool begin) override {
+        if (begin && state == Here && (other == player || world->object(other).body == Body::Dynamic))
+            state = Going, left = delay;
+    }
+    void update(float dt) override {
+        if (state == Here || (left -= dt) > 0)
+            return;
+        if (state == Going) {
+            world->show(self, false);
+            state = Gone, left = back > 0 ? back : INFINITY;
+        } else {
+            world->show(self, true);
+            state = Here;
+        }
+    }
+};
+template <class T> std::unique_ptr<Behaviour> create(const Component& c) { return std::make_unique<T>(c); }
+std::vector<ComponentType>& types() {
+    static const std::string way = "In the parent's directions. For a body: world directions.";
+    static ComponentType::Field needs{"channel", 0, 0, 64, true, "0: always. Else only while a Switch has this channel on."};
+    static std::vector<ComponentType> list{
+        {"Spin",
+         "Turns around its own directions",
+         {{"x", 0, -3600, 3600, false, "Degrees per second"}, {"y", 90, -3600, 3600, false, "Degrees per second"}, {"z", 0, -3600, 3600, false, "Degrees per second"}, needs},
+         Needs::Still,
+         create<Spin>},
+        {"Move",
+         "Goes to a point and back: platforms, lifts and sliding doors",
+         {{"x", 0, -1000, 1000, false, way}, {"y", 2, -1000, 1000, false, way}, {"z", 0, -1000, 1000, false, way},
+          {"seconds", 2, .1f, 600, false, "The time for one way"},
+          {"wait", 1, 0, 600, false, "The time at each end. Only without a channel."},
+          {"channel", 0, 0, 64, true, "0: always back and forth. Else it goes while a Switch has this channel on, and comes back after."}},
+         Needs::Still,
+         create<Move>},
+        {"Switch",
+         "Turns a channel on while a dynamic object or the player touches it",
+         {{"channel", 1, 1, 64, true, "Components with the same number react"}, {"stay", 0, 0, 1, true, "Stay on after the first touch"}},
+         Needs::Solid,
+         create<Switch>},
+        {"Push",
+         "Throws dynamic objects that touch it. The player is not thrown.",
+         {{"x", 0, -100, 100, false, "Speed in meters per second"}, {"y", 8, -100, 100, false, "Speed in meters per second"}, {"z", 0, -100, 100, false, "Speed in meters per second"}},
+         Needs::Solid,
+         create<Push>},
+        {"Vanish",
+         "Goes away after a dynamic object or the player touches it",
+         {{"delay", 0, 0, 600, false, "Seconds from the touch"}, {"back", 0, 0, 600, false, "Seconds until it comes back. 0: never."}},
+         Needs::Solid,
+         create<Vanish>},
+    };
+    return list;
+}
+} // namespace
+const std::vector<ComponentType>& componentTypes() { return types(); }
+const ComponentType* findComponent(const std::string& name) {
+    for (auto& t : types())
+        if (t.name == name)
+            return &t;
+    return nullptr;
+}
+void registerComponent(ComponentType type) {
+    if (!type.make || !validComponentName(type.name) || findComponent(type.name))
+        throw std::invalid_argument("A component type needs its own name and code: " + type.name);
+    std::set<std::string> names;
+    for (auto& f : type.fields)
+        if (!validComponentName(f.name) || !names.insert(f.name).second || !(f.low <= f.value && f.value <= f.high))
+            throw std::invalid_argument("Invalid field " + f.name + " of component " + type.name);
+    types().push_back(std::move(type));
+}
+std::string componentProblem(const Object& o, const Component& c) {
+    auto* type = findComponent(c.type);
+    if (!type)
+        return "This program has no component named " + c.type + ".";
+    if (type->needs == Needs::Still && o.body == Body::Dynamic)
+        return c.type + " does not work on a dynamic body.";
+    if (type->needs == Needs::Solid && o.body == Body::None)
+        return c.type + " needs a body or a trigger.";
+    return {};
+}
+struct Components::Data {
+    Level level;
+    Physics& physics;
+    struct Part {
+        std::string type;
+        size_t object;
+        std::unique_ptr<Behaviour> code; // Null after an error.
+    };
+    std::vector<Part> parts;
+    std::vector<std::vector<size_t>> of; // Parts of each object.
+    std::set<size_t> moving, hidden, off;
+    std::map<int, int> channels;
+    std::set<size_t> walked; // What the player touches.
+    std::vector<Physics::Contact> contacts;
+    template <class F> void run(Part& p, F call) {
+        if (!p.code)
+            return;
+        try {
+            call(*p.code);
+        } catch (const std::exception& e) {
+            error("components", "{} on {} stopped: {}", p.type, level.objects[p.object].name, e.what());
+            p.code.reset();
+        }
+    }
+    void touch(size_t object, size_t other, bool begin) {
+        for (auto i : of[object])
+            run(parts[i], [&](Behaviour& b) { b.touch(other, begin); });
+    }
+};
+Components::Components(const Level& level, Physics& physics) : data(new Data{level, physics}) {
+    auto& d = *data;
+    d.of.resize(level.objects.size());
+    for (size_t i = 0; i < level.objects.size(); i++)
+        for (auto& c : level.objects[i].components) {
+            auto problem = componentProblem(level.objects[i], c);
+            Component full = c;
+            std::unique_ptr<Behaviour> code;
+            if (problem.empty())
+                try {
+                    auto& type = *findComponent(c.type);
+                    full.values.clear();
+                    for (auto& f : type.fields) {
+                        auto it = c.values.find(f.name);
+                        float v = std::clamp(it == c.values.end() ? f.value : it->second, f.low, f.high);
+                        full.values[f.name] = f.whole ? std::round(v) : v;
+                    }
+                    code = type.make(full);
+                    if (!code)
+                        problem = c.type + " made nothing.";
+                } catch (const std::exception& e) {
+                    problem = e.what();
+                }
+            if (!problem.empty()) {
+                warn("components", "{}: {}", level.objects[i].name, problem);
+                continue;
+            }
+            code->world = this, code->self = i;
+            d.of[i].push_back(d.parts.size());
+            d.parts.push_back({c.type, i, std::move(code)});
+        }
+    for (auto& p : d.parts)
+        d.run(p, [](Behaviour& b) { b.start(); });
+}
+Components::~Components() = default;
+void Components::step(float dt, const Character* walker) {
+    auto& d = *data;
+    for (auto& p : d.parts)
+        d.run(p, [&](Behaviour& b) { b.update(dt); });
+    for (auto i : d.moving) // Also when it did not move: that stops the body.
+        d.physics.drive(i, d.level.objects[i].transform.position, d.level.objects[i].transform.rotation, dt);
+    d.physics.step(dt);
+    for (auto& e : d.physics.contacts()) {
+        d.contacts.push_back(e);
+        d.touch(e.a, e.b, e.begin), d.touch(e.b, e.a, e.begin);
+    }
+    std::set<size_t> walked;
+    if (walker)
+        for (auto i : walker->touching())
+            walked.insert(i);
+    auto old = std::exchange(d.walked, walked);
+    for (auto i : walked)
+        if (!old.contains(i))
+            d.touch(i, player, true);
+    for (auto i : old)
+        if (!walked.contains(i))
+            d.touch(i, player, false);
+}
+std::vector<Physics::Contact> Components::contacts() { return std::exchange(data->contacts, {}); }
+size_t Components::running() const {
+    return size_t(std::count_if(data->parts.begin(), data->parts.end(), [](auto& p) { return bool(p.code); }));
+}
+const std::set<size_t>& Components::hidden() const { return data->hidden; }
+const Object& Components::object(size_t index) const { return data->level.objects.at(index); }
+Physics& Components::physics() { return data->physics; }
+void Components::move(size_t index, Vec3 position, Vec3 rotation) {
+    auto& o = data->level.objects.at(index);
+    if (o.body == Body::Dynamic)
+        throw std::invalid_argument("Physics moves a dynamic body");
+    if (!std::isfinite(length(position)) || !std::isfinite(length(rotation)))
+        throw std::invalid_argument("Invalid position");
+    o.transform.position = position, o.transform.rotation = rotation;
+    data->moving.insert(index);
+}
+void Components::show(size_t index, bool on) {
+    auto& objects = data->level.objects;
+    if (objects.at(index).body != Body::None)
+        data->physics.enable(index, on);
+    if (on)
+        data->off.erase(index);
+    else
+        data->off.insert(index);
+    data->hidden.clear();
+    for (size_t i = 0; i < objects.size(); i++) // Parents come first.
+        if (data->off.contains(i) || (objects[i].parent >= 0 && data->hidden.contains(size_t(objects[i].parent))))
+            data->hidden.insert(i);
+}
+void Components::send(int channel, bool on) {
+    if (channel < 1)
+        throw std::invalid_argument("Use channel 1 or higher");
+    data->channels[channel] += on ? 1 : -1;
+}
+bool Components::on(int channel) const {
+    auto it = data->channels.find(channel);
+    return it != data->channels.end() && it->second > 0;
+}
+} // namespace engine
