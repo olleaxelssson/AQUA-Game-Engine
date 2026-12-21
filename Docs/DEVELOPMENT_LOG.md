@@ -2,6 +2,22 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-22 (29) — Firstlight, an incremental game
+
+### Changed
+
+- New client `Firstlight/`: rules, scene, sound and screen. It uses `Lighting`, `AudioStream`, `Actions` and `math.hpp`. The engine did not change.
+
+### Verified
+
+- FirstlightChecks: prices, bulk buying, milestones, surge, time away, dawn, damaged files and the pace of two nights.
+- TestFirstlight: a simulated mouse strikes, buys, catches the star and calls the dawn; the saved games have the results. Pictures inspected on Direct3D 11, Vulkan and OpenGL. The test found that only the first click counted; fixed.
+- By Olle's decision, only the suite of the game or editor being worked on runs.
+
+### Not verified
+
+- The sound by ear, the balance by a person, and nights after the second.
+
 ## 2026-12-21 (28) — Scripts, Inspector and big view
 
 ### Changed

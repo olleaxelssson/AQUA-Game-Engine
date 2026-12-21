@@ -1,0 +1,8 @@
+add_executable(Firstlight WIN32 EXCLUDE_FROM_ALL "${CMAKE_CURRENT_LIST_DIR}/main.cpp")
+target_link_libraries(Firstlight PRIVATE example-common Engine::Runtime)
+target_compile_features(Firstlight PRIVATE cxx_std_20)
+target_compile_definitions(Firstlight PRIVATE ENTRY_CONFIG_IMPLEMENT_MAIN=1 NOMINMAX _CRT_SECURE_NO_WARNINGS)
+target_link_options(Firstlight PRIVATE /ENTRY:mainCRTStartup)
+add_executable(FirstlightChecks EXCLUDE_FROM_ALL "${CMAKE_CURRENT_LIST_DIR}/checks.cpp")
+target_link_libraries(FirstlightChecks PRIVATE Engine::Runtime)
+target_compile_definitions(FirstlightChecks PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)

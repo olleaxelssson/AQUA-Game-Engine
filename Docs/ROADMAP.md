@@ -67,6 +67,7 @@ The Runtime library itself does not include bgfx example code. Only Studio and H
 | GPU profiling | Done | Studio's Performance panel shows the GPU time of each pass from bgfx timers, and records frames to CSV. |
 | Debug render views | Done | `Lighting::show`: base color, normals, roughness, metallic, occlusion, clay, cascades, depth, wireframe. GPU test on all three backends. |
 | Occlusion culling, automatic LOD | Planned | meshoptimizer is available in bgfx/3rdparty for LOD. |
+| Octahedral impostors | Planned | Not started. For distant trees and rocks on terrain, after automatic LOD. |
 | Frustum culling in `Lighting` | Done | Shares the clip-plane box test with `Renderer`. The color pass culls against the camera. The shadow pass culls casters against the sun volume. Studio shows the culled count. The GPU benefit was not measured. |
 
 ## 4. Scene editor
