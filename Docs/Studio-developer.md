@@ -39,6 +39,33 @@ Select an object with a body. In **Body and parent**, select its shape below the
 
 To see the shapes, select **Developer → Overlays → Colliders**. To set the shape of many objects, select them and run `collider hull` in the command line. An older build of Studio cannot open a level that uses these shapes.
 
+## Joints
+
+A joint holds a Dynamic object to another body or to the world. Doors, bridges, drawers and hanging lamps need them.
+
+1. Select the object. In **Body and parent**, set its body to **Dynamic**.
+2. Expand **Joints** and click **Add joint**.
+3. Select the type and the other body. Without another body, the joint holds the object in the world.
+4. Set the anchor. It is a point in the model: a box reaches from -0.5 to 0.5, so -0.5, 0, 0 is its left edge.
+5. Press Play.
+
+| Type | Movement |
+| --- | --- |
+| Weld | None. |
+| Ball | Turns freely around the anchor. |
+| Hinge | Turns around the axis. Limits are in degrees from the start pose. |
+| Slider | Moves along the axis. Limits are in meters from the start pose. |
+| Rope | Stays within the length of the rope. The three numbers go from the anchor to the other end. |
+
+Joints of the selected object show in yellow. **Developer → Overlays → Joints** shows all of them. An arc shows the limits of a hinge.
+
+- Two joined bodies pass through each other.
+- A bridge needs a joint from each plank to the one before it. The last plank needs a second joint to the far post.
+- If you delete the other body or remove its body setting, the joint is removed. Undo restores it.
+- A prefab keeps only its joints to the world.
+
+Commands: `joint hinge "Far post" -0.5 0 0`, `joint rope world`, `unjoint` and `body dynamic`. Names with spaces need quotation marks. An older build of Studio cannot open a level with joints.
+
 ## Fog and look
 
 Expand **Rendering** in the Inspector. Exposure, bloom, FXAA, ambient occlusion and fog are saved in the level and support Undo. A level with default values has no extra data. Older levels load with the default values. A build of Studio from before this change cannot open a level with other values.

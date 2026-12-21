@@ -82,6 +82,20 @@ enum class Body { None, Fixed, Dynamic };
 // bodies that are not triggers.
 enum class Collider : uint8_t { Auto, Box, Sphere, Capsule, Hull, Mesh, Count };
 enum class GameRole { None, Player, Pickup, Hazard, Finish, Sweeper, Shield, Boost, Checkpoint };
+// Holds a Dynamic object to another body or to the world. The two bodies do not collide with each other.
+struct BodyJoint {
+    // Weld: no movement. Ball: turns freely around the anchor. Hinge: turns around the axis. Slider: moves along the
+    // axis without turning. Rope: the anchor stays within the rope's length of its other end.
+    enum class Type : uint8_t { Weld, Ball, Hinge, Slider, Rope, Count };
+    Type type = Type::Ball;
+    int to = -1;              // Object index of the other body, before or after this one. -1: the world.
+    Vec3 anchor{};            // In the object's model space, so it follows the object's size.
+    Vec3 axis{0, 1, 0};       // Hinge and Slider, in the object's own directions.
+    bool limited = false;     // Hinge: radians from the start pose, low in [-pi, 0] and high in [0, pi].
+    float low = 0, high = 0;  // Slider: meters from the start pose, low <= 0 <= high.
+    Vec3 rope{0, 2, 0};       // From the anchor to the rope's other end at the start, in world directions.
+    bool operator==(const BodyJoint&) const = default;
+};
 struct Object {
     std::string name = "Box", model = "@box"; // An empty model makes a transform-only group.
     Transform transform;
@@ -90,10 +104,11 @@ struct Object {
     // material holds the file's values; Level::load reloads them and keeps these if the file is missing.
     std::string materialFile;
     // Set on the root of a prefab instance: the .prefab file. The root's descendants are the prefab's parts;
-    // Level::load rebuilds them from the file (refreshPrefabs) and keeps the root's name, transform and parent.
+    // Level::load rebuilds them from the file (refreshPrefabs) and keeps the root's name, transform, parent and joints.
     std::string prefab;
     Body body = Body::None;
     Collider collider = Collider::Auto;
+    std::vector<BodyJoint> joints; // At most 8, on Dynamic objects only.
     float mass = 1, friction = .6f, bounce = .2f;
     bool visible = true, cast = true;
     int parent = -1;
@@ -171,6 +186,9 @@ struct Level {
 void transformObjects(Level& level, const std::vector<int>& objects, const Matrix& delta);
 // Removes objects. Children of a removed object move to its nearest kept ancestor and keep their world pose.
 void removeObjects(Level& level, const std::vector<int>& objects);
+// Removes joints that an edited body can no longer have: from an object that is not Dynamic, or to one without a
+// solid body. Returns how many. Call it after a change of body or trigger.
+int removeInvalidJoints(Level& level);
 // Appends copies. A copied child of a copied parent links to the parent's copy. Returns the copies' indices.
 std::vector<int> duplicateObjects(Level& level, const std::vector<int>& objects);
 // Prefabs are level files with one root (index 0) and its descendants. savePrefab writes objects[root] and
@@ -251,6 +269,12 @@ class Physics {
     };
     // Contacts that began or ended since the last call, in the order the steps found them.
     std::vector<Contact> contacts();
+    // The current ends of every joint in world space, for drawing ropes.
+    struct JointEnds {
+        size_t object, joint; // The joint is objects[object].joints[joint].
+        Vec3 on, other;       // The end on the object, and the end on the other body or the world.
+    };
+    std::vector<JointEnds> joints() const;
     // Moves a Fixed body, for doors and lifts. A disabled body takes no part in collisions or ray casts.
     void place(size_t object, Vec3 position);
     void enable(size_t object, bool on);

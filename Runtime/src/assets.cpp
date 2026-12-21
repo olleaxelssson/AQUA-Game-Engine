@@ -291,6 +291,19 @@ void Level::validate() const {
             throw std::runtime_error("Unknown collision shape on " + o.name);
         if (o.collider == Collider::Mesh && (o.body == Body::Dynamic || o.trigger))
             throw std::runtime_error("An exact mesh shape needs a static body that is not a trigger: " + o.name);
+        if (!o.joints.empty() && (o.body != Body::Dynamic || o.joints.size() > 8))
+            throw std::runtime_error("Joints need a dynamic body, at most 8 for each: " + o.name);
+        for (auto& j : o.joints) {
+            bool turns = j.type == BodyJoint::Type::Hinge;
+            if (j.type >= BodyJoint::Type::Count || !good(j.anchor) || !good(j.axis) || !good(j.rope) || std::hypot(j.axis.x, j.axis.y, j.axis.z) < 1e-3f ||
+                std::hypot(j.rope.x, j.rope.y, j.rope.z) < .01f || !std::isfinite(j.low) || !std::isfinite(j.high) || j.low > 0 || j.high < 0 ||
+                (j.limited && j.low >= j.high) || (turns && (j.low < -3.1416f || j.high > 3.1416f)))
+                throw std::runtime_error("Invalid joint on " + o.name);
+            if (j.to < -1 || j.to >= int(objects.size()) || j.to == int(i))
+                throw std::runtime_error("A joint must lead to another object or the world: " + o.name);
+            if (j.to >= 0 && (objects[j.to].body == Body::None || objects[j.to].trigger))
+                throw std::runtime_error("A joint must lead to a solid body: " + o.name);
+        }
         if (o.body != Body::None && o.model == "@sphere" && o.collider == Collider::Auto && (s.x != s.y || s.y != s.z))
             throw std::runtime_error("Sphere collider requires uniform scale");
     }
@@ -589,6 +602,16 @@ void Level::save(const std::filesystem::path& path) const {
                 f << " " << i << " " << int(objects[i].collider);
         f << "\n";
     }
+    size_t joints = 0;
+    for (auto& o : objects)
+        joints += o.joints.size();
+    if (joints) {
+        f << "JOINTS " << joints << "\n";
+        for (size_t i = 0; i < objects.size(); i++)
+            for (auto& j : objects[i].joints)
+                f << i << " " << int(j.type) << " " << j.to << " " << j.anchor << j.axis << j.limited << " " << j.low << " " << j.high
+                  << " " << j.rope << "\n";
+    }
     f.close();
     std::filesystem::rename(temp, path);
 }
@@ -694,6 +717,21 @@ Level Level::load(const std::filesystem::path& path) {
         }
         more = bool(f >> magic);
     }
+    if (more && magic == "JOINTS") {
+        size_t n = 0, index = 0;
+        if (!(f >> n) || n > level.objects.size() * 8)
+            throw std::runtime_error("Invalid joints");
+        while (n--) {
+            BodyJoint j;
+            int type = 0;
+            if (!(f >> index >> type >> j.to >> j.anchor >> j.axis >> j.limited >> j.low >> j.high >> j.rope) ||
+                index >= level.objects.size() || type < 0 || type >= int(BodyJoint::Type::Count))
+                throw std::runtime_error("Invalid joints");
+            j.type = BodyJoint::Type(type);
+            level.objects[index].joints.push_back(j);
+        }
+        more = bool(f >> magic);
+    }
     if (more)
         throw std::runtime_error("Trailing data");
     for (auto& o : level.objects)
@@ -726,6 +764,7 @@ void savePrefab(const Level& level, int root, const std::filesystem::path& path)
         auto o = level.objects[i];
         o.parent = o.parent >= 0 && index[o.parent] >= 0 ? index[o.parent] : -1;
         o.prefab.clear();
+        std::erase_if(o.joints, [](auto& j) { return j.to >= 0; }); // Bodies are roots, so it leads outside the prefab.
         index[i] = int(prefab.objects.size());
         prefab.objects.push_back(std::move(o));
     }
@@ -773,6 +812,8 @@ void refreshPrefabs(Level& level, bool keepMissing) {
         root.transform = kept.transform;
         root.parent = kept.parent;
         root.prefab = kept.prefab;
+        root.joints = kept.joints;
+        removeInvalidJoints(level); // The file may have changed the body.
         int offset = int(level.objects.size()) - 1;
         for (size_t k = 1; k < parts.size(); k++) {
             auto o = parts[k];
@@ -804,7 +845,7 @@ Level previewLevel(const std::filesystem::path& file) {
     if (level.objects.empty())
         throw std::runtime_error("Nothing to show in " + file.filename().string());
     for (auto& o : level.objects)
-        o.body = Body::None; // A preview never simulates.
+        o.body = Body::None, o.joints.clear(); // A preview never simulates.
     level.shadows = false;
     level.validate();
     return level;

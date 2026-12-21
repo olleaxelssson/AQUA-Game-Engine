@@ -257,6 +257,194 @@ int run(int argc, char** argv) {
         std::cout << "Collision shapes passed\n";
     }
     {
+        // Joints.
+        using Type = BodyJoint::Type;
+        auto thing = [](const char* name, Vec3 at, Vec3 scale, Body body = Body::Dynamic) {
+            Object o;
+            o.name = name;
+            o.transform.position = at;
+            o.transform.scale = scale;
+            o.body = body;
+            return o;
+        };
+        auto joint = [](Type type, int to = -1, Vec3 anchor = {}) {
+            BodyJoint j;
+            j.type = type, j.to = to, j.anchor = anchor;
+            return j;
+        };
+        auto run = [](Physics& sim, int steps) {
+            for (int i = 0; i < steps; i++)
+                sim.step(1.f / 120);
+        };
+        auto near = [](Vec3 a, Vec3 b, float by = .02f) { return length(a - b) < by; };
+        {
+            // A pendulum keeps its distance to the pivot and swings through to the other side.
+            Level l;
+            l.objects = {thing("Bob", {2, 5, 0}, {.5f, .5f, .5f})};
+            l.objects[0].joints = {joint(Type::Ball, -1, {-4, 0, 0})}; // 2 m, in model space.
+            Physics sim(l);
+            float lowest = 5, farthest = 2;
+            for (int i = 0; i < 360; i++) {
+                run(sim, 1);
+                auto p = sim.position(0);
+                CHECK(std::abs(length(p - Vec3{0, 5, 0}) - 2) < .02f)
+                lowest = std::min(lowest, p.y), farthest = std::min(farthest, p.x);
+            }
+            auto ends = sim.joints();
+            CHECK(lowest < 3.05f && farthest < -1.5f && ends.size() == 1 && near(ends[0].on, {0, 5, 0}) && near(ends[0].other, {0, 5, 0}))
+        }
+        {
+            // A door opens to its limit on one side only and stays on its hinge.
+            Level l;
+            l.objects = {thing("Door", {.5f, 1, 0}, {1, 2, .1f})};
+            auto hinge = joint(Type::Hinge, -1, {-.5f, 0, 0});
+            hinge.limited = true, hinge.low = 0, hinge.high = 1.5f;
+            l.objects[0].joints = {hinge};
+            Physics open(l), shut(l);
+            open.impulse(0, {0, 0, -3});
+            shut.impulse(0, {0, 0, 3});
+            float widest = 0;
+            for (int i = 0; i < 240; i++) {
+                run(open, 1), run(shut, 1);
+                auto p = open.position(0);
+                widest = std::max(widest, std::atan2(-p.z, p.x));
+                CHECK(std::abs(p.y - 1) < .02f && std::abs(length(Vec3{p.x, 0, p.z}) - .5f) < .02f && shut.position(0).z < .03f)
+            }
+            CHECK(widest > 1.45f && widest < 1.55f)
+        }
+        {
+            // A drawer moves along its axis up to its limit, and gravity does not pull it down.
+            Level l;
+            l.objects = {thing("Drawer", {0, 1, 0}, {1, 1, 1})};
+            auto slider = joint(Type::Slider);
+            slider.axis = {1, 0, 0}, slider.limited = true, slider.high = 2;
+            l.objects[0].joints = {slider};
+            Physics sim(l);
+            sim.impulse(0, {5, 0, 0});
+            float reach = 0;
+            for (int i = 0; i < 240; i++)
+                run(sim, 1), reach = std::max(reach, sim.position(0).x);
+            CHECK(reach > 1.95f && reach < 2.05f && std::abs(sim.position(0).y - 1) < .02f && std::abs(sim.position(0).z) < .02f)
+        }
+        {
+            // A rope is slack until its length is used. Its other end follows a lift.
+            Level l;
+            l.objects = {thing("Lift", {0, 6, 0}, {1, .2f, 1}, Body::Fixed), thing("Lamp", {0, 4, 0}, {.4f, .4f, .4f})};
+            auto rope = joint(Type::Rope, 0);
+            l.objects[1].joints = {rope};
+            Physics sim(l);
+            run(sim, 240);
+            CHECK(near(sim.position(1), {0, 4, 0}))
+            sim.place(0, {0, 7, 0});
+            run(sim, 360);
+            CHECK(std::abs(sim.position(1).y - 5) < .05f)
+            sim.place(0, {0, 6, 0}); // Slack: it falls one meter, then hangs.
+            run(sim, 6);
+            CHECK(sim.position(1).y < 4.999f && sim.position(1).y > 4.5f)
+            run(sim, 480);
+            CHECK(std::abs(sim.position(1).y - 4) < .05f)
+            // Without its support it falls. The joint must not act on a body that is out of the world.
+            sim.enable(0, false);
+            run(sim, 120);
+            CHECK(sim.position(1).y < 1)
+            sim.enable(1, false);
+            sim.enable(0, true);
+            run(sim, 10);
+        }
+        {
+            // Welded boxes fall as one, overlap without pushing, and hit the floor together.
+            Level l;
+            l.objects = {thing("Floor", {0, -.5f, 0}, {20, 1, 20}, Body::Fixed), thing("Left", {0, 3, 0}, {1, 1, 1}),
+                         thing("Right", {.8f, 3, 0}, {1, 1, 1})};
+            l.objects[1].joints = {joint(Type::Weld, 2)}; // To a later object.
+            Physics sim(l);
+            run(sim, 30);
+            CHECK(sim.position(1).y < 2.9f)
+            run(sim, 330);
+            CHECK(std::abs(sim.position(1).y - .5f) < .03f && near(sim.position(2) - sim.position(1), {.8f, 0, 0}, .03f))
+            l.objects[1].joints.clear();
+            Physics loose(l);
+            run(loose, 360);
+            CHECK(length(loose.position(2) - loose.position(1)) > .95f) // Without the joint they push apart.
+        }
+        // A bridge between two posts: each plank holds the one before, and the last one also the far post.
+        Level bridge;
+        bridge.objects = {thing("Post", {-3, 3, 0}, {1, 1, 1}, Body::Fixed), thing("Far post", {3, 3, 0}, {1, 1, 1}, Body::Fixed)};
+        for (int i = 0; i < 5; i++) {
+            auto plank = thing("Plank", {float(i - 2), 3, 0}, {.9f, .1f, 1});
+            plank.joints = {joint(Type::Hinge, i ? i + 1 : 0, {-.5f / .9f, 0, 0})};
+            plank.joints[0].axis = {0, 0, 1};
+            bridge.objects.push_back(plank);
+        }
+        auto last = joint(Type::Hinge, 1, {.5f / .9f, 0, 0});
+        last.axis = {0, 0, 1};
+        bridge.objects[6].joints.push_back(last);
+        {
+            Physics sim(bridge);
+            run(sim, 240);
+            for (int i = 2; i < 7; i++)
+                CHECK(sim.position(i).y > 2.8f)
+            CHECK(sim.joints().size() == 6)
+        }
+        // Copies hold each other. Removing an object removes its joints and renumbers the rest.
+        auto copied = bridge;
+        auto made = duplicateObjects(copied, {2, 3});
+        CHECK(copied.objects[made[0]].joints[0].to == 0 && copied.objects[made[1]].joints[0].to == made[0])
+        auto cut = bridge;
+        removeObjects(cut, {0, 3});
+        CHECK(cut.objects.size() == 5 && cut.objects[1].joints.empty() && cut.objects[2].joints.empty() &&
+              cut.objects[3].joints[0].to == 2 && cut.objects[4].joints[0].to == 3 && cut.objects[4].joints[1].to == 0)
+        cut.validate();
+        // Files keep every value.
+        bridge.objects[4].collider = Collider::Hull;
+        auto& full = bridge.objects[5].joints[0];
+        full.type = Type::Rope, full.limited = true, full.low = -.25f, full.high = .5f, full.rope = {1, 2, 3};
+        bridge.save("joints.level");
+        auto back = Level::load("joints.level");
+        for (size_t i = 0; i < bridge.objects.size(); i++)
+            CHECK(back.objects[i].joints == bridge.objects[i].joints)
+        CHECK(back.objects[4].collider == Collider::Hull)
+        // Bad joints are refused.
+        for (int bad = 0; bad < 8; bad++) {
+            auto broken = bridge;
+            auto& j = broken.objects[2].joints[0];
+            if (bad == 0) j.to = 2;
+            if (bad == 1) j.to = 99;
+            if (bad == 2) j.axis = {};
+            if (bad == 3) j.limited = true;
+            if (bad == 4) j.high = 4;
+            if (bad == 5) j.rope = {};
+            if (bad == 6) broken.objects[2].body = Body::Fixed;
+            if (bad == 7) broken.objects[0].body = Body::None;
+            CHECK(rejects([&] { broken.validate(); }))
+            if (bad > 5) {
+                CHECK(removeInvalidJoints(broken) == 1)
+                broken.validate();
+            }
+        }
+        // A prefab keeps joints to the world only. An instance keeps its own.
+        {
+            auto scene = bridge;
+            scene.objects[2].joints.push_back(joint(Type::Ball));
+            savePrefab(scene, 2, "plank.prefab");
+            auto parts = loadPrefab("plank.prefab");
+            CHECK(parts.size() == 1 && parts[0].joints.size() == 1 && parts[0].joints[0].to == -1)
+            scene.objects[2].prefab = std::filesystem::absolute("plank.prefab").string();
+            refreshPrefabs(scene, false);
+            CHECK(scene.objects[2].joints.size() == 2)
+            Level still;
+            still.objects = {parts[0]};
+            still.objects[0].joints.clear();
+            still.objects[0].body = Body::Fixed;
+            still.save("plank.prefab");
+            refreshPrefabs(scene, false); // The plank is Fixed now, so it cannot have joints.
+            CHECK(scene.objects[2].joints.empty() && scene.objects[3].joints.size() == 1)
+            std::filesystem::remove("plank.prefab");
+        }
+        std::filesystem::remove("joints.level");
+        std::cout << "Joints passed\n";
+    }
+    {
         // Collision layers, triggers, contact events and ray casts.
         Level world;
         world.objects.clear();

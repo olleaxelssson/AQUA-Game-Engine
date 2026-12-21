@@ -156,7 +156,22 @@ void removeObjects(Level& level, const std::vector<int>& objects) {
         index[i] = int(kept.size());
         kept.push_back(std::move(o));
     }
+    for (auto& o : kept) {
+        std::erase_if(o.joints, [&](auto& j) { return j.to >= 0 && index[j.to] < 0; });
+        for (auto& j : o.joints)
+            if (j.to >= 0)
+                j.to = index[j.to];
+    }
     level.objects = std::move(kept);
+}
+int removeInvalidJoints(Level& level) {
+    size_t removed = 0;
+    for (auto& o : level.objects)
+        removed += std::erase_if(o.joints, [&](auto& j) {
+            return o.body != Body::Dynamic ||
+                   (j.to >= 0 && (level.objects.at(j.to).body == Body::None || level.objects[j.to].trigger));
+        });
+    return int(removed);
 }
 std::vector<int> duplicateObjects(Level& level, const std::vector<int>& objects) {
     std::set<int> listed(objects.begin(), objects.end());
@@ -170,6 +185,10 @@ std::vector<int> duplicateObjects(Level& level, const std::vector<int>& objects)
         copies.push_back(copyOf[i]);
         level.objects.push_back(std::move(o));
     }
+    for (int c : copies)
+        for (auto& j : level.objects[c].joints)
+            if (j.to >= 0 && copyOf[j.to] >= 0) // Copied together: the copies hold each other.
+                j.to = copyOf[j.to];
     return copies;
 }
 } // namespace engine

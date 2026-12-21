@@ -1788,10 +1788,8 @@ struct Studio : entry::AppI {
                         int body = int(o.body);
                         if (ui::Combo("##body", &body, "No body\0Static\0Dynamic\0")) {
                             history(level);
-                            o.body = Body(body);
-                            if(o.body!=Body::Fixed)o.trigger=false;
-                            if (o.body == Body::Dynamic && o.collider == Collider::Mesh)
-                                o.collider = Collider::Hull; // Moving bodies cannot use the exact mesh.
+                            setBody(o, Body(body));
+                            dropJoints();
                         }
                         if (body) {
                             collisionFields(o);
@@ -1801,6 +1799,8 @@ struct Studio : entry::AppI {
                             changed();
                             ui::SliderFloat("##bounce", &o.bounce, 0, 1, "Bounce %.2f");
                             changed();
+                            if (o.body == Body::Dynamic)
+                                jointFields(o);
                         }
                     }
                     if(o.role!=GameRole::None)ui::TextWrapped("Gameplay roles manage collision settings. Select None to edit the body.");

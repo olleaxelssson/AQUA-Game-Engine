@@ -11,6 +11,7 @@
 namespace engine {
 struct Vec3 {
     float x = 0, y = 0, z = 0;
+    bool operator==(const Vec3&) const = default;
 };
 struct Color {
     float r, g, b;

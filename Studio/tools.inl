@@ -99,6 +99,8 @@
         if (o.body == Body::Fixed) {
             if (ui::Checkbox("Trigger", &o.trigger) && o.collider == Collider::Mesh)
                 o.collider = Collider::Hull; // Triggers cannot use the exact mesh.
+            if (o.trigger)
+                dropJoints();
             changed();
             ui::SetItemTooltip("Track overlaps without solid contact");
         }
@@ -125,6 +127,81 @@
             }
             ui::TreePop();
         }
+    }
+    void jointFields(Object& o) {
+        if (!ui::TreeNode("##joints", "Joints (%d)", int(o.joints.size())))
+            return;
+        for (size_t k = 0; k < o.joints.size(); k++) {
+            auto& j = o.joints[k];
+            using Type = BodyJoint::Type;
+            ui::PushID(int(k));
+            int type = int(j.type);
+            if (ui::Combo("##type", &type, "Weld\0Ball\0Hinge\0Slider\0Rope\0")) {
+                history(level);
+                j.type = Type(type);
+                j.limited = false, j.low = j.high = 0; // Radians and meters do not mix.
+            }
+            if (ui::BeginCombo("##to", j.to < 0 ? "To the world" : ("To " + level.objects[j.to].name).c_str())) {
+                for (int i = -1; i < int(level.objects.size()); i++) {
+                    if (i == selected || (i >= 0 && (level.objects[i].body == Body::None || level.objects[i].trigger)))
+                        continue;
+                    ui::PushID(i);
+                    if (ui::Selectable(i < 0 ? "The world" : level.objects[i].name.c_str(), i == j.to) && i != j.to) {
+                        history(level);
+                        j.to = i;
+                    }
+                    ui::PopID();
+                }
+                ui::EndCombo();
+            }
+            ui::TextUnformatted("Anchor in the model");
+            ui::DragFloat3("##anchor", &j.anchor.x, .01f, -100, 100, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+            changed();
+            ui::SetItemTooltip("A box reaches from -0.5 to 0.5.");
+            if (j.type == Type::Hinge || j.type == Type::Slider) {
+                ui::TextUnformatted("Axis");
+                ui::DragFloat3("##axis", &j.axis.x, .01f, -1, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+                if (length(j.axis) < .01f)
+                    j.axis = {0, 1, 0};
+                changed();
+                ui::SetItemTooltip("In the object's own directions");
+                bool hinge = j.type == Type::Hinge;
+                if (ui::Checkbox("Limits", &j.limited) && j.limited && j.low >= j.high)
+                    j.low = hinge ? -pi / 2 : -1, j.high = hinge ? pi / 2 : 1;
+                changed();
+                if (j.limited) {
+                    float unit = hinge ? 180 / pi : 1, most = hinge ? 180.f : 100.f, range[] = {j.low * unit, j.high * unit};
+                    auto format = hinge ? "%.0f deg" : "%.2f m";
+                    if (ui::DragFloat2("##limits", range, hinge ? 1 : .01f, -most, most, format, ImGuiSliderFlags_AlwaysClamp)) {
+                        j.low = std::min(range[0], 0.f) / unit, j.high = std::max(range[1], 0.f) / unit;
+                        if (j.high - j.low < .01f)
+                            j.high = j.low + .01f > 0 ? j.low + .01f : 0, j.low = j.high - .01f;
+                    }
+                    changed();
+                }
+            }
+            if (j.type == Type::Rope) {
+                ui::TextUnformatted("Rope to its other end");
+                ui::DragFloat3("##rope", &j.rope.x, .02f, -100, 100, "%.2f m", ImGuiSliderFlags_AlwaysClamp);
+                if (length(j.rope) < .02f)
+                    j.rope = {0, .02f, 0};
+                changed();
+                ui::SetItemTooltip("In world directions. This is also the rope's length.");
+            }
+            bool gone = ui::SmallButton("Remove joint");
+            ui::Separator();
+            ui::PopID();
+            if (gone) {
+                history(level);
+                o.joints.erase(o.joints.begin() + k);
+                break;
+            }
+        }
+        if (o.joints.size() < 8 && ui::SmallButton("Add joint")) {
+            history(level);
+            o.joints.emplace_back();
+        }
+        ui::TreePop();
     }
     std::vector<Physics::Contact> contacts;
     std::optional<Physics::Hit> hit;

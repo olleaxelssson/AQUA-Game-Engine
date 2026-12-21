@@ -2,7 +2,7 @@
     bool commandOpen = false, performanceOpen = false, reportOpen = false;
     int renderView = 0;
     float timeScale = 1;
-    bool showGrid = false, showColliders = false, showBounds = false, showLights = false, showNames = false;
+    bool showGrid = false, showColliders = false, showJoints = false, showBounds = false, showLights = false, showNames = false;
     static constexpr const char* viewNames[] = {"Shaded",    "Base color", "Normals", "Roughness", "Metallic",
                                                 "Occlusion", "Clay",       "Shadow cascades", "Depth", "Wireframe"};
     static_assert(std::size(viewNames) == size_t(Lighting::View::Count));
@@ -102,6 +102,18 @@
         }
         return out;
     }
+    static constexpr const char* jointNames[] = {"weld", "ball", "hinge", "slider", "rope"};
+    static void setBody(Object& o, Body body) {
+        o.body = body;
+        if (body != Body::Fixed)
+            o.trigger = false;
+        if (body == Body::Dynamic && o.collider == Collider::Mesh)
+            o.collider = Collider::Hull; // Moving bodies cannot use the exact mesh.
+    }
+    void dropJoints() { // After a change of body or trigger.
+        if (int n = removeInvalidJoints(level))
+            message = std::format("Removed {} joints that need a dynamic object and a solid body", n);
+    }
     void setCollider(Object& o, Collider shape) {
         if (shape == Collider::Mesh && (o.body == Body::Dynamic || o.trigger))
             throw std::runtime_error("An exact mesh needs a static body that is not a trigger");
@@ -112,6 +124,55 @@
             if (!level.objects[i].visible)
                 return false;
         return true;
+    }
+    // Joints of the selection, or all with the overlay on. During simulation the ends come from the physics.
+    void jointLines(const std::vector<Matrix>& poses) {
+        std::vector<Physics::JointEnds> all;
+        if (sim)
+            all = sim->joints();
+        else
+            for (size_t i = 0; i < level.objects.size(); i++)
+                for (size_t k = 0; k < level.objects[i].joints.size(); k++) {
+                    auto& j = level.objects[i].joints[k];
+                    auto at = along(poses[i], j.anchor);
+                    all.push_back({i, k, at, j.type == BodyJoint::Type::Rope ? at + j.rope : at});
+                }
+        const auto color = IM_COL32(255, 240, 90, 255), faint = IM_COL32(255, 240, 90, 120);
+        for (auto& e : all) {
+            if (e.object >= level.objects.size() || e.joint >= level.objects[e.object].joints.size() ||
+                !(showJoints || selection.contains(int(e.object))))
+                continue;
+            auto& o = level.objects[e.object];
+            auto& j = o.joints[e.joint];
+            auto& pose = poses[e.object];
+            auto& s = o.transform.scale;
+            for (Vec3 way : {Vec3{.08f, 0, 0}, {0, .08f, 0}, {0, 0, .08f}})
+                line(e.on - way, e.on + way, color, 2.5f);
+            line(e.on, along(pose, {}), faint); // To the object that owns the joint.
+            if (j.to >= 0)
+                line(e.other, along(poses[j.to], {}), faint);
+            if (j.type == BodyJoint::Type::Rope)
+                line(e.on, e.other, color, 2.5f);
+            if (j.type != BodyJoint::Type::Hinge && j.type != BodyJoint::Type::Slider)
+                continue;
+            auto axis = unit(along(pose, {j.axis.x / s.x, j.axis.y / s.y, j.axis.z / s.z}, 0));
+            bool range = j.limited && !sim; // Limits count from the start pose.
+            if (j.type == BodyJoint::Type::Slider) {
+                line(e.on + axis * (range ? j.low : -.75f), e.on + axis * (range ? j.high : .75f), color, 2.5f);
+                continue;
+            }
+            line(e.on - axis * .5f, e.on + axis * .5f, color, 2.5f);
+            if (!range)
+                continue;
+            auto arm = along(pose, {}) - e.on;
+            arm = arm - axis * dot(arm, axis);
+            if (length(arm) < .05f)
+                arm = unit(cross(axis, std::abs(axis.y) > .9f ? Vec3{1, 0, 0} : Vec3{0, 1, 0})) * .5f;
+            auto turned = [&](float angle) { return e.on + arm * std::cos(angle) + cross(axis, arm) * std::sin(angle); };
+            line(e.on, turned(j.low), color), line(e.on, turned(j.high), color);
+            for (int k = 0; k < 24; k++)
+                line(turned(j.low + (j.high - j.low) * k / 24), turned(j.low + (j.high - j.low) * (k + 1) / 24), color);
+        }
     }
     void overlays(const std::vector<Matrix>& poses, const Camera& view) {
         aim(view);
@@ -153,6 +214,7 @@
             if (showNames && shown(i))
                 note(along(poses[i], {}), o.name, selection.contains(i) ? IM_COL32(255, 214, 92, 255) : IM_COL32(228, 234, 242, 255));
         }
+        jointLines(poses);
         if (showLights) {
             auto toSun = unit(level.sun);
             line(view.target, view.target + toSun * 3, IM_COL32(255, 225, 120, 255), 2.5f);
@@ -427,6 +489,7 @@
         session("view", &renderView, 0, float(std::size(viewNames) - 1), "Render view number, 0 is shaded");
         session("grid", &showGrid, 0, 1, "Floor grid overlay");
         session("colliders", &showColliders, 0, 1, "Collision shapes overlay");
+        session("joints", &showJoints, 0, 1, "Joints overlay");
         session("bounds", &showBounds, 0, 1, "Bounding boxes overlay");
         session("lights", &showLights, 0, 1, "Lights overlay");
         session("names", &showNames, 0, 1, "Object names overlay");
@@ -524,6 +587,61 @@
                              level = std::move(next);
                              print("{} bodies use {}", n, a[0]);
                          }};
+        c["body"] = {"body <none|static|dynamic>", "Set the body of the selected objects", 1, [this, editing](Words a) {
+                         editing();
+                         auto kind = a[0] == "none" ? Body::None : a[0] == "static" ? Body::Fixed : Body::Dynamic;
+                         if (kind == Body::Dynamic && a[0] != "dynamic")
+                             throw std::runtime_error("Unknown body " + a[0]);
+                         auto next = level;
+                         int n = 0;
+                         for (int i : selection)
+                             if (auto& o = next.objects.at(i); o.parent < 0 && !o.model.empty() && o.role == GameRole::None)
+                                 setBody(o, kind), n++;
+                         if (!n)
+                             throw std::runtime_error("Select an object with a model that is not a child or a gameplay object");
+                         int lost = removeInvalidJoints(next);
+                         next.validate();
+                         history(level);
+                         level = std::move(next);
+                         print("{} objects are {}{}", n, a[0], lost ? std::format(", {} joints removed", lost) : "");
+                     }};
+        c["joint"] = {"joint <weld|ball|hinge|slider|rope> [world|name] [x y z]", "Join the selection to a body, at a point of its model", 1,
+                      [this, editing](Words a) {
+                          editing();
+                          auto it = std::find(std::begin(jointNames), std::end(jointNames), a[0]);
+                          if (it == std::end(jointNames))
+                              throw std::runtime_error("Unknown joint " + a[0]);
+                          BodyJoint j;
+                          j.type = BodyJoint::Type(it - std::begin(jointNames));
+                          if (a.size() > 1 && a[1] != "world")
+                              j.to = objectNamed(a[1]);
+                          if (a.size() > 2) {
+                              if (a.size() != 5)
+                                  throw std::runtime_error("The point needs x, y and z");
+                              j.anchor = {number(a[2]), number(a[3]), number(a[4])};
+                          }
+                          auto next = level;
+                          int n = 0;
+                          for (int i : selection)
+                              if (auto& o = next.objects.at(i); o.body == Body::Dynamic && i != j.to)
+                                  o.joints.push_back(j), n++;
+                          if (!n)
+                              throw std::runtime_error("Select a dynamic object first");
+                          next.validate();
+                          history(level);
+                          level = std::move(next);
+                          print("Added {} joints", n);
+                      }};
+        c["unjoint"] = {"unjoint", "Remove the joints of the selection", 0, [this, editing](Words) {
+                            editing();
+                            auto old = level;
+                            size_t n = 0;
+                            for (int i : selection)
+                                n += level.objects.at(i).joints.size(), level.objects[i].joints.clear();
+                            if (n)
+                                history(std::move(old));
+                            print("Removed {} joints", n);
+                        }};
         c["copy"] = {"copy", "Copy the selection", 0, [this, editing](Words) {
                          editing(), copyObjects();
                          print("{}", message);
@@ -966,6 +1084,7 @@
             if (ui::BeginMenu("Overlays")) {
                 ui::MenuItem("Floor grid", nullptr, &showGrid);
                 ui::MenuItem("Colliders", nullptr, &showColliders);
+                ui::MenuItem("Joints", nullptr, &showJoints);
                 ui::MenuItem("Bounding boxes", nullptr, &showBounds);
                 ui::MenuItem("Lights", nullptr, &showLights);
                 ui::MenuItem("Names", nullptr, &showNames);

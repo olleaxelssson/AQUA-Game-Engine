@@ -34,6 +34,12 @@ select copper
 collider capsule
 select plinth
 collider mesh
+select ceramic
+joint rope plinth 0 0.5 0
+joint hinge
+undo
+unjoint
+undo
 report
 record 20
 save
@@ -46,9 +52,10 @@ cutscene opening.sequence
 $p=Start-Studio d3d11 developer 355 '--ui-test --developer-check'
 Wait-Studio $p developer
 $log="$root/Studio.log"
-foreach($line in 'fog = 0.02','fog_height = 12','view = 2','time_scale = 0.5','Selected Copper','Added Box','Dropped 1 objects','14 objects','Copied 1 objects','15 objects','New cutscene opening.sequence','Saved cutscene','Recording finished'){Expect $log $line}
+foreach($line in 'fog = 0.02','fog_height = 12','view = 2','time_scale = 0.5','Selected Copper','Added Box','Dropped 1 objects','14 objects','Added 1 joints','Removed 1 joints','Copied 1 objects','15 objects','New cutscene opening.sequence','Saved cutscene','Recording finished'){Expect $log $line}
 if(Select-String -Quiet '\[command\].*(Unknown|Usage|Not a number)' $log){throw 'A command failed'}
 if(!(Select-String -Quiet '^LOOK 1 .* 0\.0(2|1999999\d*) 0 12 0' "$root/Studio.level")){throw 'The level does not store the fog'}
+if(!(Select-String -Quiet '^JOINTS 1$' "$root/Studio.level") -or !(Select-String -Quiet '^4 4 1 0 0\.5 0 0 1 0 0 0 0 0 2 0\s*$' "$root/Studio.level")){throw 'The level does not store the joint'}
 if(!(Select-String -Quiet '^COLLIDERS 2 \d+ 5 \d+ 3\s*$' "$root/Studio.level")){throw 'The level does not store the collision shapes'}
 if((Select-String '"Box' "$root/Studio.level").Count -ne 4){throw 'Repeat, undo and redo did not leave four boxes'}
 if((Get-Content "$root/Studio.performance.csv").Count -ne 21){throw 'Expected 20 recorded frames'}

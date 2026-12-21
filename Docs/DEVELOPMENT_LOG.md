@@ -2,6 +2,27 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-21 (24) — Joints between bodies
+
+Next roadmap item, for doors, bridges, drawers and hanging objects.
+
+### Changed
+
+- **Engine.** `Object::joints` with five types, built on Jolt's constraints. An object can have several joints, because a bridge must hold at both ends. The type is named `BodyJoint`: `Joint` is a bone in `animation.hpp`. `place` wakes what hangs on a moved body, and `enable` switches its joints off and on. `removeInvalidJoints` cleans up after a body change.
+- **Files.** An optional `JOINTS` section after `COLLIDERS`.
+- **Studio.** Joint fields, `joint`, `unjoint` and `body` commands, and an overlay with anchors, axes, limits and ropes.
+
+### Verified
+
+Engine tests 4/4. The core test measures a pendulum, a door at its limits, a drawer, a slack and a tight rope on a moving support, a weld and a bridge with two ends. It also checks copies, deletion, prefabs, files and refused values. All ten script suites passed. A scene with a bridge, a door, a drawer and a lamp was inspected while editing (D3D11) and during simulation (Vulkan, OpenGL).
+
+### Left
+
+- No motors, springs or breaking joints.
+- Ropes show only in the overlay. They are straight and have no mass.
+- The scripted clicks do not operate the joint fields. The commands are tested instead.
+- In the worktree without `build/`, a new branch removes the demo data that Git tracks there. Copy `ThirdParty/bgfx/examples/runtime` into `build/cmake/bgfx` and run render.cmd before Test.ps1 and TestSwitch.ps1.
+
 ## 2026-12-21 (23) — Collision shapes
 
 Next roadmap item. All models collided as their bounding box, so nobody could walk through an arch or a door.

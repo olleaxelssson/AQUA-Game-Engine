@@ -19,6 +19,12 @@
 #include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/Character/CharacterVirtual.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <Jolt/Physics/Collision/GroupFilterTable.h>
+#include <Jolt/Physics/Constraints/DistanceConstraint.h>
+#include <Jolt/Physics/Constraints/FixedConstraint.h>
+#include <Jolt/Physics/Constraints/HingeConstraint.h>
+#include <Jolt/Physics/Constraints/PointConstraint.h>
+#include <Jolt/Physics/Constraints/SliderConstraint.h>
 #include <map>
 #include <mutex>
 #include <unordered_map>
@@ -186,7 +192,14 @@ struct Physics::Data {
     JPH::PhysicsSystem system;
     Listener listener;
     std::vector<JPH::BodyID> ids;
+    struct Link {
+        size_t object, joint;
+        JPH::Ref<JPH::TwoBodyConstraint> constraint;
+    };
+    std::vector<Link> links;
     ~Data() {
+        for (auto& l : links)
+            system.RemoveConstraint(l.constraint);
         auto& api = system.GetBodyInterface();
         for (auto id : ids)
             if (!id.IsInvalid()) {
@@ -208,6 +221,15 @@ Physics::Physics(const Level& level) {
     d.layers.ConfigureLayer(JPH::BroadPhaseLayer(0), 0xffff, 0);
     d.system.Init(2048, 0, 8192, 4096, d.layers, d.broad, d.pairs);
     d.system.SetContactListener(&d.listener);
+    // Bodies that a joint connects pass through each other.
+    JPH::Ref<JPH::GroupFilterTable> joined;
+    for (size_t i = 0; i < level.objects.size(); i++)
+        for (auto& link : level.objects[i].joints)
+            if (link.to >= 0) {
+                if (!joined)
+                    joined = new JPH::GroupFilterTable(JPH::uint(level.objects.size()));
+                joined->DisableCollision(JPH::uint(i), JPH::uint(link.to));
+            }
     for (auto& o : level.objects) {
         if (o.body == Body::None) {
             d.ids.emplace_back();
@@ -227,6 +249,8 @@ Physics::Physics(const Level& level) {
         settings.mRestitution = o.bounce;
         settings.mObjectLayer = JPH::ObjectLayerPairFilterMask::sGetObjectLayer(uint16_t(1u << o.layer), o.collides);
         settings.mIsSensor = o.trigger;
+        if (joined)
+            settings.mCollisionGroup = JPH::CollisionGroup(joined, 0, JPH::uint(d.ids.size()));
         if (moving) {
             settings.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
             settings.mMassPropertiesOverride.mMass = o.mass;
@@ -241,6 +265,53 @@ Physics::Physics(const Level& level) {
         if (o.trigger)
             d.listener.sensors[id.GetIndexAndSequenceNumber()] = true;
     }
+    auto body = [&](int i) -> JPH::Body& { // Nothing else uses the system yet.
+        return i < 0 ? JPH::Body::sFixedToWorld : *d.system.GetBodyLockInterfaceNoLock().TryGetBody(d.ids[i]);
+    };
+    for (size_t i = 0; i < level.objects.size(); i++)
+        for (size_t k = 0; k < level.objects[i].joints.size(); k++) {
+            auto& link = level.objects[i].joints[k];
+            auto &self = body(int(i)), &other = body(link.to);
+            auto at = self.GetPosition() + self.GetRotation() * (j(link.anchor) * j(level.objects[i].transform.scale));
+            auto axis = (self.GetRotation() * j(link.axis)).Normalized(), side = axis.GetNormalizedPerpendicular();
+            JPH::TwoBodyConstraint* made = nullptr;
+            // The other body comes first: Jolt solves a slider's turning from body 1, which should be the heavier one.
+            auto create = [&](const auto& settings) { made = settings.Create(other, self); };
+            if (link.type == BodyJoint::Type::Weld) {
+                JPH::FixedConstraintSettings s;
+                s.mPoint1 = s.mPoint2 = at;
+                create(s);
+            } else if (link.type == BodyJoint::Type::Ball) {
+                JPH::PointConstraintSettings s;
+                s.mPoint1 = s.mPoint2 = at;
+                create(s);
+            } else if (link.type == BodyJoint::Type::Hinge) {
+                JPH::HingeConstraintSettings s;
+                s.mPoint1 = s.mPoint2 = at;
+                s.mHingeAxis1 = s.mHingeAxis2 = axis;
+                s.mNormalAxis1 = s.mNormalAxis2 = side;
+                if (link.limited)
+                    s.mLimitsMin = std::max(link.low, -JPH::JPH_PI), s.mLimitsMax = std::min(link.high, JPH::JPH_PI);
+                create(s);
+            } else if (link.type == BodyJoint::Type::Slider) {
+                JPH::SliderConstraintSettings s;
+                s.mPoint1 = s.mPoint2 = at;
+                s.mSliderAxis1 = s.mSliderAxis2 = axis;
+                s.mNormalAxis1 = s.mNormalAxis2 = side;
+                if (link.limited)
+                    s.mLimitsMin = link.low, s.mLimitsMax = link.high;
+                create(s);
+            } else {
+                JPH::DistanceConstraintSettings s;
+                s.mPoint1 = at + j(link.rope);
+                s.mPoint2 = at;
+                s.mMinDistance = 0;
+                s.mMaxDistance = j(link.rope).Length();
+                create(s);
+            }
+            d.links.push_back({i, k, made});
+            d.system.AddConstraint(made);
+        }
 }
 Physics::~Physics() = default;
 void Physics::step(float dt) {
@@ -331,7 +402,11 @@ void Physics::place(size_t index, Vec3 position) {
     auto id = data->ids.at(index);
     if (id.IsInvalid() || data->level.objects[index].body != Body::Fixed)
         throw std::invalid_argument("Expected a fixed body");
-    data->system.GetBodyInterface().SetPosition(id, j(position), JPH::EActivation::DontActivate);
+    auto& api = data->system.GetBodyInterface();
+    api.SetPosition(id, j(position), JPH::EActivation::DontActivate);
+    for (auto& l : data->links) // What hangs on it must follow, also when it sleeps.
+        if (data->level.objects[l.object].joints[l.joint].to == int(index) && api.IsAdded(data->ids[l.object]))
+            api.ActivateBody(data->ids[l.object]);
 }
 void Physics::enable(size_t index, bool on) {
     auto id = data->ids.at(index);
@@ -344,6 +419,24 @@ void Physics::enable(size_t index, bool on) {
         api.AddBody(id, data->level.objects[index].body == Body::Fixed ? JPH::EActivation::DontActivate : JPH::EActivation::Activate);
     else
         api.RemoveBody(id);
+    for (auto& l : data->links) { // Jolt must not solve a joint with a body that is out of the system.
+        int to = data->level.objects[l.object].joints[l.joint].to;
+        l.constraint->SetEnabled(api.IsAdded(data->ids[l.object]) && (to < 0 || api.IsAdded(data->ids[to])));
+        if (to == int(index) && api.IsAdded(data->ids[l.object]))
+            api.ActivateBody(data->ids[l.object]); // It lost or regained its hold.
+    }
+}
+std::vector<Physics::JointEnds> Physics::joints() const {
+    std::vector<JointEnds> out;
+    for (auto& l : data->links) {
+        auto end = [](const JPH::Body& b, const JPH::Mat44& local) {
+            auto p = b.GetCenterOfMassTransform() * local.GetTranslation();
+            return Vec3{float(p.GetX()), float(p.GetY()), float(p.GetZ())};
+        };
+        auto& c = *l.constraint;
+        out.push_back({l.object, l.joint, end(*c.GetBody2(), c.GetConstraintToBody2Matrix()), end(*c.GetBody1(), c.GetConstraintToBody1Matrix())});
+    }
+    return out;
 }
 struct Character::Data {
     Physics::Data& world;
