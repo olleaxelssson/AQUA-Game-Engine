@@ -33,6 +33,7 @@ using namespace engine;
 namespace ui = ImGui;
 namespace fs = std::filesystem;
 #include "campaign.hpp"
+#include "shooter.hpp"
 namespace {
 Level starter() { return starterLevel("Runtime/assets"); }
 std::string pickFile(const char* filter, bool save = false, const char* defaultExtension = "level") {
@@ -208,6 +209,7 @@ struct Studio : entry::AppI {
             std::string arg = argv[i];
             hubTest |= arg == "--hub";
             autoPlay |= arg=="--play";
+            check.fps |= check.enabled && arg=="--fps-check";
             check.course |= check.enabled && arg=="--course-check";
             check.campaign |= check.enabled && arg=="--campaign-check";
             check.recoveryTest |= check.enabled && arg=="--recovery-check";
@@ -256,7 +258,8 @@ struct Studio : entry::AppI {
                     thumbnails = true;
             }
         applyScale();
-        if(autoPlay && project && (playable() || campaign.menu) && recovery.empty()){
+        if(autoPlay && project && tactical && recovery.empty()) startMatch();
+        else if(autoPlay && project && (playable() || campaign.menu) && recovery.empty()){
             try{beginCampaign(campaign.menu);}catch(const std::exception& e){message=e.what();}
         }
         timer.reset();
@@ -443,6 +446,7 @@ struct Studio : entry::AppI {
             recovery = autosavePath();
         browseDir = fs::exists(next.folder / "Assets") ? next.folder / "Assets" : next.folder;
         project = next;
+        readMatch();
         readCampaign();
         bestTime=0;
         roadLoaded=false;
@@ -616,11 +620,13 @@ struct Studio : entry::AppI {
             ui::SameLine();
             ui::RadioButton("Time trial",&starterTemplate,2);
             check.mark("time trial");
+            ui::SameLine(); ui::RadioButton("Tactical FPS",&starterTemplate,3);check.mark("fps template");
             auto target = fs::path(projectLocation) / projectName;
             ui::TextDisabled("Creates %s", target.string().c_str());
             if (ui::Button("Create")) {
                 try {
                     auto created=createProject(target, projectName, starterTemplate == 1, engineRoot / "Runtime/assets");
+                    if(starterTemplate==3){strike::harbor().save(created.folder/created.level);strike::Rules{}.save(created.folder);}
                     if(starterTemplate==2)fluxRun().save(created.folder/created.level);
                     info("studio", "Created project {}", target.string());
                     ui::CloseCurrentPopup();
@@ -1492,6 +1498,7 @@ struct Studio : entry::AppI {
     }
 #include "director.inl"
 #include "campaign.inl"
+#include "shooter.inl"
 #include "game.inl"
 #include "tools.inl"
 #include "developer.inl"
@@ -1708,7 +1715,7 @@ struct Studio : entry::AppI {
                         return;
                     }
                 }
-                rolePicker(o);
+                if(tactical) ui::TextDisabled("FPS roles in Tools > Match Designer"); else rolePicker(o);
                 ui::Checkbox("Visible", &o.visible);
                 changed();
                 if(ui::GetContentRegionAvail().x>193*scaleFactor())ui::SameLine();
@@ -2106,6 +2113,7 @@ struct Studio : entry::AppI {
                             (mouse.m_buttons[entry::MouseButton::Middle] ? IMGUI_MBUT_MIDDLE : 0),
                         mouse.m_mz, uint16_t(width), uint16_t(height));
         if(ui::GetIO().KeyCtrl && ui::IsKeyPressed(ImGuiKey_0,false))scalePercent=100;
+        if(battle){window.m_dropFile.clear(); matchFrame(); imguiEndFrame(); bgfx::frame();return true;}
         if(course && stopCourse)togglePlay();
         if(course){
             window.m_dropFile.clear();
@@ -2211,6 +2219,7 @@ struct Studio : entry::AppI {
             if(audition)silence();
         }
         campaignEditor();
+        matchPanel();
         // An asset dragged from Content and released over the 3D view imports like a dropped file.
         if (auto dropped = droppedAsset(false); dropped && ui::IsMouseReleased(0) &&
                                                 !ui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow)) {

@@ -76,6 +76,7 @@
         ui::SetCursorScreenPos({p.x + 26, p.y + 102 * scaleFactor()});
     }
     void togglePlay() {
+        if(tactical&&!sim){startMatch();return;}
         hit.reset();
         contacts.clear();
         if (sim) {
