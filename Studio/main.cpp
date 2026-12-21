@@ -7,12 +7,15 @@
 #include <engine/studio.hpp>
 #include <engine/simulation.hpp>
 #include <engine/log.hpp>
+#include <engine/math.hpp>
+#include <engine/sequence.hpp>
 #include <bx/math.h>
 #include <windows.h>
 #include <commdlg.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <algorithm>
+#include <array>
 #include <future>
 #include <map>
 #include <set>
@@ -74,7 +77,6 @@ struct Studio : entry::AppI {
     entry::MouseState mouse{};
     uint64_t revision = 0, savedRevision = 0, autosavedRevision = 0;
     size_t failures = 0;
-    PostSettings post;
     bool snap = false, resetLayout = false;
     char search[96] = "";
     std::string renaming; // Asset path whose Rename box is open.
@@ -208,6 +210,9 @@ struct Studio : entry::AppI {
             check.course |= check.enabled && arg=="--course-check";
             check.campaign |= check.enabled && arg=="--campaign-check";
             check.recoveryTest |= check.enabled && arg=="--recovery-check";
+            check.developer |= check.enabled && arg == "--developer-check";
+            if (arg == "--run" && i + 1 < argc)
+                startupCommands = fs::absolute(argv[++i]).string();
             check.director |= check.enabled && arg=="--director-check";
             check.author |= check.enabled && arg=="--campaign-author";
             if (automated && arg == "--compact")
@@ -726,6 +731,8 @@ struct Studio : entry::AppI {
                       (keep.size() == 1 ? " object" : " objects");
         } else if (ext == ".level")
             openScene(path); // A new tab, or the level's existing tab.
+        else if (ext == ".sequence")
+            openCut(path);
         else
             throw std::runtime_error("Unsupported file type " + ext);
     }
@@ -759,10 +766,35 @@ struct Studio : entry::AppI {
     }
     void shortcuts() {
         auto& io = ui::GetIO();
+        if (ui::IsKeyPressed(ImGuiKey_F2, false)) // Also while typing in it.
+            commandOpen ? void(commandOpen = false) : openCommands();
+        if (ui::IsKeyPressed(ImGuiKey_F4, false))
+            performanceOpen = !performanceOpen;
         if (io.WantTextInput || dragging || ui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup))
             return;
+        if (walker) { // The other keys walk.
+            if (ui::IsKeyPressed(ImGuiKey_Escape, false))
+                togglePlay();
+            return;
+        }
+        if (ui::IsMouseDown(1))
+            return; // Flying.
         bool ctrl = io.KeyCtrl;
-        if (ctrl && ui::IsKeyPressed(ImGuiKey_K,false))
+        if (cutFocused && cut && ctrl && ui::IsKeyPressed(ImGuiKey_S, false))
+            saveCut();
+        else if (cutFocused && ctrl && ui::IsKeyPressed(ImGuiKey_Z, false))
+            io.KeyShift ? cutTravel(cutRedo, cutUndo) : cutTravel(cutUndo, cutRedo);
+        else if (cutFocused && ctrl && ui::IsKeyPressed(ImGuiKey_Y, false))
+            cutTravel(cutRedo, cutUndo);
+        else if (cutFocused && cut && ui::IsKeyPressed(ImGuiKey_Delete, false))
+            removeKey();
+        else if (ctrl && ui::IsKeyPressed(ImGuiKey_C, false))
+            copyObjects();
+        else if (ctrl && ui::IsKeyPressed(ImGuiKey_V, false))
+            pasteObjects();
+        else if (ui::IsKeyPressed(ImGuiKey_End, false))
+            dropToFloor();
+        else if (ctrl && ui::IsKeyPressed(ImGuiKey_K,false))
             requestCommands = true;
         else if (ctrl && ui::IsKeyPressed(ImGuiKey_Space,false))
             immersive = !immersive;
@@ -1007,6 +1039,8 @@ struct Studio : entry::AppI {
             return "material";
         if (ext == ".prefab")
             return "prefab";
+        if (ext == ".sequence")
+            return "cutscene";
         return ext == ".level" ? "level" : nullptr;
     }
     // Image thumbnail for path, decoded on a worker. Invalid until ready, or when decoding failed.
@@ -1450,6 +1484,8 @@ struct Studio : entry::AppI {
 #include "campaign.inl"
 #include "game.inl"
 #include "tools.inl"
+#include "developer.inl"
+#include "timeline.inl"
 #include "workspace.inl"
     std::set<int> folded;
     int rowsShown = 0;
@@ -1881,17 +1917,36 @@ struct Studio : entry::AppI {
             }
         }
         if (ui::CollapsingHeader("Rendering")) {
-            ui::SliderFloat("##exposure", &post.exposure, .1f, 8, "Exposure  %.2f", ImGuiSliderFlags_Logarithmic);
-            ui::SliderFloat("##bloom", &post.bloom, 0, 1, "Bloom  %.2f");
-            ui::SliderFloat("##threshold", &post.threshold, 0, 8, "Bloom threshold  %.2f");
-            ui::Checkbox("FXAA", &post.antialias);
-            ui::Checkbox("Ambient occlusion", &post.ssao);
-            if (post.ssao) {
-                ui::SliderFloat("##aoRadius", &post.aoRadius, .1f, 3, "AO radius  %.2f m", ImGuiSliderFlags_AlwaysClamp);
-                ui::SliderFloat("##aoStrength", &post.aoStrength, 0, 4, "AO strength  %.2f", ImGuiSliderFlags_AlwaysClamp);
+            auto& look = level.look; // Saved in the level.
+            ui::SliderFloat("##exposure", &look.exposure, .1f, 8, "Exposure  %.2f", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+            changed();
+            ui::SliderFloat("##bloom", &look.bloom, 0, 1, "Bloom  %.2f", ImGuiSliderFlags_AlwaysClamp);
+            changed();
+            ui::SliderFloat("##threshold", &look.threshold, 0, 8, "Bloom threshold  %.2f", ImGuiSliderFlags_AlwaysClamp);
+            changed();
+            ui::Checkbox("FXAA", &look.antialias);
+            changed();
+            ui::Checkbox("Ambient occlusion", &look.ssao);
+            changed();
+            if (look.ssao) {
+                ui::SliderFloat("##aoRadius", &look.aoRadius, .1f, 3, "AO radius  %.2f m", ImGuiSliderFlags_AlwaysClamp);
+                changed();
+                ui::SliderFloat("##aoStrength", &look.aoStrength, 0, 4, "AO strength  %.2f", ImGuiSliderFlags_AlwaysClamp);
+                changed();
             }
-            ui::TextWrapped("Frame graph: %u passes, %u textures, %u views. Settings apply to this session.",
-                            stats.passes, stats.targets, stats.views);
+            ui::SliderFloat("##fog", &look.fog, 0, .3f, look.fog > 0 ? "Fog  %.4f / m" : "Fog  off",
+                            ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+            changed();
+            if (look.fog > 0) {
+                ui::DragFloat("##fogBase", &look.fogBase, .1f, -1000, 1000, "Fog base  %.1f m", ImGuiSliderFlags_AlwaysClamp);
+                changed();
+                ui::SliderFloat("##fogHeight", &look.fogHeight, .5f, 500, "Fog height  %.1f m",
+                                ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+                changed();
+                ui::SliderFloat("##fogSun", &look.fogSun, 0, 4, "Sun glow in fog  %.2f", ImGuiSliderFlags_AlwaysClamp);
+                changed();
+            }
+            ui::TextWrapped("Frame graph: %u passes, %u textures, %u views.", stats.passes, stats.targets, stats.views);
         }
         ui::PopItemWidth();
     }
@@ -1901,6 +1956,17 @@ struct Studio : entry::AppI {
             if (ui::IsMouseDragging(1)) {
                 angle -= io.MouseDelta.x * .009f;
                 elevation = std::clamp(elevation + io.MouseDelta.y * .009f, -1.47f, 1.47f);
+            }
+            if (ui::IsMouseDown(1) && !io.WantTextInput) { // Fly: hold the right button and use W A S D, Q and E.
+                auto down = [](ImGuiKey key) { return float(ui::IsKeyDown(key)); };
+                float c = std::cos(elevation);
+                Vec3 ahead{-std::sin(angle) * c, -std::sin(elevation), std::cos(angle) * c}, side{std::cos(angle), 0, std::sin(angle)};
+                Vec3 way = ahead * (down(ImGuiKey_W) - down(ImGuiKey_S)) + side * (down(ImGuiKey_D) - down(ImGuiKey_A)) +
+                           Vec3{0, down(ImGuiKey_E) - down(ImGuiKey_Q), 0};
+                if (length(way) > 0) {
+                    camera.target = camera.eye + ahead * distance; // Turn around the eye, not the target.
+                    camera.target += unit(way) * (io.KeyShift ? 24.f : 6.f) * io.DeltaTime;
+                }
             }
             if (ui::IsMouseDragging(2)) {
                 float dx = io.MouseDelta.x * distance / vh;
@@ -2060,6 +2126,7 @@ struct Studio : entry::AppI {
         try {
             shortcuts();
             dialogs();
+            cutDialog();
             autosave(bx::toSeconds<double>(timer.getDeltaTime()));
         } catch (const std::exception& e) {
             message = e.what();
@@ -2111,6 +2178,8 @@ struct Studio : entry::AppI {
         scaleSettings();
         physicsPanel();
         assetPanel();
+        developerPanels();
+        cutPanel();
         if(!campaignOpen || sim){
             motionPreview=motionPlaying=false;
             if(audition)silence();
@@ -2126,9 +2195,15 @@ struct Studio : entry::AppI {
                 error("studio", "{}", e.what());
             }
         }
-        orbit();
+        if (!walker)
+            orbit();
+        auto shownCamera = walker ? walkCamera() : camera;
         if (sim && !paused && !course)
-            clock.advance(bx::toSeconds<double>(timer.getDeltaTime()), [&] { sim->step(float(clock.step)); });
+            clock.advance(bx::toSeconds<double>(timer.getDeltaTime()) * timeScale, [&] {
+                if (walker)
+                    walkStep(float(clock.step));
+                sim->step(float(clock.step));
+            });
         auto poses = sim ? sim->matrices() : level.matrices();
         if(motionPreview && !sim){
             std::vector<float> offset(poses.size());
@@ -2139,8 +2214,19 @@ struct Studio : entry::AppI {
                 poses[i].m[12]+=offset[i];
             }
             pick(poses);
-        }else if (!gizmo(poses))
+        } else if (auto through = cutFrame(poses))
+            shownCamera = *through;
+        else if (!walker && !gizmo(poses))
             pick(poses);
+        overlays(poses, shownCamera);
+        if (check.developer && (check.frame == 322 || check.frame == 345))
+            std::ofstream(engineRoot / "fly.log", std::ios::app) << camera.eye.z << " " << length(camera.target - camera.eye) << "\n";
+        if (check.developer && (check.frame == 190 || check.frame == 239 || check.frame == 305 || check.frame == 320)) {
+            auto p = walker ? walker->feet() : Vec3{};
+            std::ofstream(engineRoot / "developer.log", std::ios::app)
+                << check.frame << " " << bool(sim) << " " << bool(walker) << " " << performanceOpen << " " << (cutTime > 0) << " "
+                << (length(p - walkStart)) << " " << p.y << "\n";
+        }
         reloadTimer += bx::toSeconds<double>(timer.getDeltaTime());
         if (reloadTimer >= 1) {
             reloadTimer = 0;
@@ -2160,13 +2246,15 @@ struct Studio : entry::AppI {
             requestedSky = sky;
             gpu->request(level, jobs);
         }
+        bgfx::setViewName(0, "Window");
         // View 0 clears the whole window. The scene uses views from 1 and lands in the viewport rectangle.
         bgfx::setViewRect(0, 0, 0, uint16_t(width), uint16_t(height));
         bgfx::setViewClear(0, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH, 0x0d1117ff);
         bgfx::touch(0);
         shareMaterials();
         updatePreviews();
-        stats = gpu->render(level, poses, camera, uint16_t(vw), uint16_t(vh), post, 1, UINT16_MAX, uint16_t(vx),
+        gpu->show(Lighting::View(renderView));
+        stats = gpu->render(level, poses, shownCamera, uint16_t(vw), uint16_t(vh), level.look, 1, UINT16_MAX, uint16_t(vx),
                             uint16_t(vy));
         if(check.course && check.frame==930 && !sim && !level.objects.empty())
             std::ofstream(engineRoot/"course-return.log")<<level.objects.front().driveSpeed<<" "<<level.objects.front().transform.position.z<<" "<<dirty()<<"\n";
@@ -2204,12 +2292,15 @@ struct Studio : entry::AppI {
         }
     }
     int shutdown() override {
+        stopWalking();
         sim.reset(); // Tabs cannot switch during play.
         dragging = false;
         for (int i = 0; i < int(scenes.size()); i++) { // Ask about every tab with unsaved changes.
             switchTo(i, false);
             exitScene();
         }
+        if (cutDirty() && !automated && MessageBoxA(nullptr, "Save changes to the cutscene?", "Studio", MB_YESNO | MB_ICONQUESTION) == IDYES)
+            attempt([this] { saveCut(); });
         info("studio", "Exit");
         gpu.reset();
         forgetCaches();

@@ -18,11 +18,13 @@ Start Studio.cmd from D:\Github\Engine. Open Settings in the project library or 
 | Debug physics | Press Play. Open Tools → Physics debugger. Cast a ray from the camera toward the center of the view. Choose a layer or all layers. Rays ignore triggers. Select a dynamic body to apply a custom impulse. Pause and Step to inspect contact and trigger events. |
 | Drive and edit traffic | Stop scene simulation. Open Tools → Highland driving. Use W/S to drive, A/D to steer and Space to brake. Edit daylight, trees, shadows and colors. Expand AI traffic to change a vehicle speed. This pauses driving. Press Drive to resume. The AI can adjust the speed again. |
 
+For the Developer menu, walk mode, fog and the cutscene editor, see [Studio-developer.md](Studio-developer.md).
+
 ## Save and return
 
 Use **Save road** before switching projects or quitting. Highland saves its own Highland.scene in the active project folder, or the engine folder when no project is open. Back to Studio returns to the level tabs. The driving workspace runs the existing procedural road and traffic simulation. Road geometry and vehicles are not ordinary .level objects.
 
-Use **Save** for level changes. UI scale and the renderer preference persist independently. Camera settings, VSync and post-processing are session controls. Low-level systems such as jobs, GPU allocation and frame-graph scheduling run automatically.
+Use **Save** for level changes. UI scale and the renderer preference persist independently. Post-processing and fog are saved in the level. Camera settings and VSync are session controls. Low-level systems such as jobs, GPU allocation and frame-graph scheduling run automatically.
 
 ## Verification
 

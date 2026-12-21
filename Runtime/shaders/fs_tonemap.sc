@@ -6,6 +6,11 @@ SAMPLER2D(s_tex0,0);
 SAMPLER2D(s_tex1,1);
 uniform vec4 u_post;
 void main(){
+    if(u_post.w>0.5){ // Debug view: already display values.
+        vec3 plain=saturate(texture2D(s_tex0,v_uv).rgb);
+        gl_FragColor=vec4(plain,dot(plain,vec3(0.299,0.587,0.114)));
+        return;
+    }
     vec3 x=(texture2D(s_tex0,v_uv).rgb+texture2D(s_tex1,v_uv).rgb*u_post.y)*u_post.z;
     x=saturate((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14)); // Narkowicz ACES approximation.
     vec3 c=pow(x,vec3_splat(1.0/2.2));

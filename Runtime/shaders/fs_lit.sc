@@ -17,7 +17,7 @@ uniform vec4 u_shadowInfo;   // x: y sign, y: homogeneous depth, w: 1 / cascade 
 uniform vec4 u_cascade;      // xyz: far depth of each cascade, w: shadows on
 uniform vec4 u_camForward;
 uniform mat4 u_cascadeVP[3];
-uniform vec4 u_lightCount;
+uniform vec4 u_lightCount;     // x lights, y Lighting::View
 uniform vec4 u_lightPos[16];   // xyz position, w type (0 directional, 1 point, 2 spot)
 uniform vec4 u_lightDir[16];   // xyz direction of travel, w range (0: unlimited)
 uniform vec4 u_lightColor[16]; // rgb color times intensity
@@ -67,6 +67,8 @@ void main(){
         tn.xy*=u_maps.x;
         n=normalize(t*tn.x+b*tn.y+n*tn.z);
     }
+    float view=u_lightCount.y;
+    if(view>5.5&&view<6.5){base=vec3_splat(0.5);rough=0.8;metal=0.0;} // Clay
     vec3 v=normalize(u_eyeRough.xyz-v_world);
     vec3 l=normalize(u_sunPower.xyz);
     float vis=1.0;
@@ -126,6 +128,21 @@ void main(){
         vec3 air=texture2DLod(s_env,equirect(normalize(vec3(ray.x,max(ray.y,0.02*dist),ray.z))),2.0).rgb;
         air+=vec3(1.0,0.72,0.45)*u_fog.w*pow(max(dot(-v,l),0.0),6.0);
         rgb=mix(rgb,air,saturate(amount));
+    }
+    if(view>0.5&&(view<5.5||view>6.5)){
+        // One input of the lighting, written as it should appear on screen.
+        float screenAo=texture2D(s_ao,gl_FragCoord.xy*u_viewTexel.xy).r;
+        if(view<1.5) rgb=pow(base,vec3_splat(1.0/2.2));
+        else if(view<2.5) rgb=n*0.5+0.5;
+        else if(view<3.5) rgb=vec3_splat(rough);
+        else if(view<4.5) rgb=vec3_splat(metal);
+        else if(view<5.5) rgb=vec3_splat(ao*screenAo);
+        else if(view<7.5){
+            vec3 band=u_cascade.w<0.5||depth>=u_cascade.z?vec3_splat(0.45):depth<u_cascade.x?vec3(0.9,0.35,0.3):depth<u_cascade.y?vec3(0.35,0.8,0.4):vec3(0.35,0.5,0.95);
+            rgb=band*(0.35+0.65*vis*max(dot(n,l),0.0));
+        }
+        else if(view<8.5) rgb=vec3_splat(exp(-depth*0.04));
+        else rgb=mix(vec3(0.45,0.9,0.85),pow(base,vec3_splat(1.0/2.2)),0.35);
     }
     if(u_maps.z>0.0)
         gl_FragColor=vec4(rgb,1.0); // Linear HDR for the post-processing chain.

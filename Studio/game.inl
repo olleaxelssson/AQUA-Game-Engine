@@ -174,9 +174,10 @@
         chase.fov = 57;
         chase.eye = {p[12] * .65f, 5.35f, p[14] - 8.25f};
         chase.target = {p[12] * .72f, .55f, p[14] + 4.2f};
-        PostSettings effects = post;
+        PostSettings effects = run.display.look;
         effects.bloom = .18f;
         gpu->poll();
+        gpu->show(Lighting::View::Shaded);
         stats = gpu->render(run.display, poses, chase, uint16_t(width), uint16_t(height), effects, 1);
         if (check.campaign && check.frame % 10 == 0)
             std::ofstream(engineRoot / "campaign.log", std::ios::app)

@@ -1,0 +1,944 @@
+    // Developer tools: command line, performance, scene report, render views, overlays and walk mode.
+    bool commandOpen = false, performanceOpen = false, reportOpen = false;
+    int renderView = 0;
+    float timeScale = 1;
+    bool showGrid = false, showColliders = false, showBounds = false, showLights = false, showNames = false;
+    static constexpr const char* viewNames[] = {"Shaded",    "Base color", "Normals", "Roughness", "Metallic",
+                                                "Occlusion", "Clay",       "Shadow cascades", "Depth", "Wireframe"};
+    static_assert(std::size(viewNames) == size_t(Lighting::View::Count));
+
+    // For actions started inside a window: an error becomes a message and the window still closes properly.
+    void attempt(const std::function<void()>& action) {
+        try {
+            if (action)
+                action();
+        } catch (const std::exception& e) {
+            message = e.what();
+            error("studio", "{}", e.what());
+        }
+    }
+    // First use: open a panel as a tab beside another panel. The layout file remembers later moves.
+    static void openBeside(const char* panel) {
+        if (auto* w = ui::FindWindowByName(panel); w && w->DockId)
+            ui::SetNextWindowDockID(w->DockId, ImGuiCond_FirstUseEver);
+    }
+    // --- Drawing over the 3D view. Lines are drawn on top of the scene, not hidden by it.
+    struct Lens { // Camera basis for projecting world points into the viewport.
+        Vec3 eye, right, up, forward;
+        float k;
+    } lens{};
+    void aim(const Camera& c) {
+        lens.eye = c.eye;
+        lens.forward = unit(c.target - c.eye);
+        lens.right = unit(cross(c.up, lens.forward), {1, 0, 0});
+        lens.up = cross(lens.forward, lens.right);
+        lens.k = vh * .5f / std::tan(c.fov * .5f * pi / 180);
+    }
+    static ImDrawList* canvas() { return ui::GetBackgroundDrawList(); }
+    void line(Vec3 a, Vec3 b, ImU32 color, float width = 1.5f) {
+        constexpr float close = .05f;
+        a = a - lens.eye, b = b - lens.eye;
+        float da = dot(a, lens.forward), db = dot(b, lens.forward);
+        if (da < close && db < close)
+            return;
+        if (da < close)
+            a = mix(a, b, (close - da) / (db - da));
+        else if (db < close)
+            b = mix(b, a, (close - db) / (da - db));
+        canvas()->AddLine(screenPoint(a), screenPoint(b), color, width * scaleFactor());
+    }
+    ImVec2 screenPoint(Vec3 fromEye) const {
+        float d = std::max(dot(fromEye, lens.forward), .04f);
+        return {vx + vw / 2 + dot(fromEye, lens.right) / d * lens.k, vy + vh / 2 - dot(fromEye, lens.up) / d * lens.k};
+    }
+    void note(Vec3 at, const std::string& text, ImU32 color) {
+        at = at - lens.eye;
+        if (dot(at, lens.forward) < .1f)
+            return;
+        auto p = screenPoint(at);
+        canvas()->AddText({p.x + 7, p.y + 1}, IM_COL32(0, 0, 0, 190), text.c_str());
+        canvas()->AddText({p.x + 6, p.y}, color, text.c_str());
+    }
+    void circle(Vec3 centre, Vec3 a, Vec3 b, ImU32 color) { // a and b: perpendicular radii.
+        constexpr int n = 32;
+        for (int i = 0; i < n; i++) {
+            float s = 2 * pi * i / n, t = 2 * pi * (i + 1) / n;
+            line(centre + a * std::cos(s) + b * std::sin(s), centre + a * std::cos(t) + b * std::sin(t), color);
+        }
+    }
+    static Vec3 along(const Matrix& m, Vec3 v, float w = 1) {
+        return {v.x * m.m[0] + v.y * m.m[4] + v.z * m.m[8] + w * m.m[12],
+                v.x * m.m[1] + v.y * m.m[5] + v.z * m.m[9] + w * m.m[13],
+                v.x * m.m[2] + v.y * m.m[6] + v.z * m.m[10] + w * m.m[14]};
+    }
+    void boxLines(const Matrix& m, Vec3 centre, Vec3 half, ImU32 color) {
+        auto corner = [&](int i) {
+            return along(m, centre + Vec3{i & 1 ? half.x : -half.x, i & 2 ? half.y : -half.y, i & 4 ? half.z : -half.z});
+        };
+        for (int i = 0; i < 8; i++)
+            for (int bit : {1, 2, 4})
+                if (!(i & bit))
+                    line(corner(i), corner(i | bit), color);
+    }
+    bool shown(int i) const {
+        for (; i >= 0; i = level.objects[i].parent)
+            if (!level.objects[i].visible)
+                return false;
+        return true;
+    }
+    void overlays(const std::vector<Matrix>& poses, const Camera& view) {
+        aim(view);
+        canvas()->PushClipRect({vx, vy}, {vx + vw, vy + vh});
+        if (showGrid) {
+            float x = std::round(view.target.x), z = std::round(view.target.z);
+            constexpr float reach = 20;
+            for (float i = -reach; i <= reach; i++) {
+                auto tint = [](float at) { return IM_COL32(180, 205, 225, std::fmod(at, 5.f) == 0 ? 90 : 38); };
+                line({x + i, 0, z - reach}, {x + i, 0, z + reach}, x + i == 0 ? IM_COL32(90, 140, 255, 220) : tint(x + i), 1);
+                line({x - reach, 0, z + i}, {x + reach, 0, z + i}, z + i == 0 ? IM_COL32(255, 95, 95, 220) : tint(z + i), 1);
+            }
+        }
+        for (int i = 0; i < int(level.objects.size()); i++) {
+            auto& o = level.objects[i];
+            auto info = gpu->mesh(o.model);
+            if (showBounds && info && shown(i))
+                boxLines(poses[i], info->center, info->extent,
+                         selection.contains(i) ? IM_COL32(255, 214, 92, 255) : IM_COL32(190, 200, 215, 110));
+            if (showColliders && o.body != Body::None) {
+                auto color = o.trigger ? IM_COL32(240, 110, 240, 255) : o.body == Body::Dynamic ? IM_COL32(255, 165, 70, 255) : IM_COL32(90, 235, 205, 255);
+                if (o.model == "@sphere") {
+                    Vec3 c = along(poses[i], {}), a = along(poses[i], {.5f, 0, 0}, 0), b = along(poses[i], {0, .5f, 0}, 0),
+                         d = along(poses[i], {0, 0, .5f}, 0);
+                    circle(c, a, b, color), circle(c, b, d, color), circle(c, a, d, color);
+                } else if (info) // Models collide as their bounding box.
+                    boxLines(poses[i], info->center, info->extent, color);
+            }
+            if (showNames && shown(i))
+                note(along(poses[i], {}), o.name, selection.contains(i) ? IM_COL32(255, 214, 92, 255) : IM_COL32(228, 234, 242, 255));
+        }
+        if (showLights) {
+            auto toSun = unit(level.sun);
+            line(view.target, view.target + toSun * 3, IM_COL32(255, 225, 120, 255), 2.5f);
+            note(view.target + toSun * 3, "Sun", IM_COL32(255, 225, 120, 255));
+            for (size_t i = 0; i < level.lights.size(); i++) {
+                auto& l = level.lights[i];
+                auto color = IM_COL32(int(l.color.r * 255), int(l.color.g * 255), int(l.color.b * 255), 255);
+                auto way = unit(l.direction, {0, -1, 0});
+                Vec3 side = unit(cross(std::abs(way.y) > .9f ? Vec3{1, 0, 0} : Vec3{0, 1, 0}, way)), over = cross(way, side);
+                float reach = l.range > 0 ? l.range : 2;
+                if (l.type == Light::Type::Point) {
+                    circle(l.position, {reach, 0, 0}, {0, reach, 0}, color);
+                    circle(l.position, {reach, 0, 0}, {0, 0, reach}, color);
+                    circle(l.position, {0, reach, 0}, {0, 0, reach}, color);
+                } else if (l.type == Light::Type::Spot) {
+                    float r = std::min(std::tan(l.outer), 20.f) * reach;
+                    circle(l.position + way * reach, side * r, over * r, color);
+                    for (Vec3 e : {side, -side, over, -over})
+                        line(l.position, l.position + way * reach + e * r, color);
+                } else
+                    line(l.position, l.position + way * 2, color, 2.5f);
+                note(l.position, std::format("Light {}", i + 1), color);
+            }
+        }
+        cutOverlay();
+        if (renderView) // A reminder that this is not the real picture.
+            canvas()->AddText({vx + 10, vy + 8}, IM_COL32(255, 203, 118, 255), std::format("View: {}", viewNames[renderView]).c_str());
+        canvas()->PopClipRect();
+    }
+
+    // --- Walk mode: first person, inside the running simulation.
+    std::optional<Character> walker; // Declared after sim, so it is destroyed first.
+    Vec3 walkVelocity{}, walkStart{};
+    float walkYaw = 0, walkPitch = 0;
+    bool walkJump = false;
+    void stopWalking() {
+        if (walker)
+            message = "Stopped walking";
+        walker.reset();
+    }
+    void walk() {
+        if (course || walker)
+            return;
+        if (std::none_of(level.objects.begin(), level.objects.end(), [](auto& o) { return o.body == Body::Fixed && !o.trigger; }))
+            throw std::runtime_error("Nothing to stand on. Set the floor's body to Static first.");
+        auto poses = sim ? sim->matrices() : level.matrices();
+        // Start where the view points, on the first surface below.
+        Vec3 from = camera.target + Vec3{0, 2, 0}, down{0, -1, 0};
+        float fall = 0;
+        if (gpu->pick(level, poses, from, down, &fall))
+            from.y -= fall;
+        else
+            from = camera.target;
+        if (!sim) {
+            sim.emplace(level);
+            clock = {};
+        }
+        paused = false;
+        walkStart = from + Vec3{0, .1f, 0};
+        walkVelocity = {};
+        auto look = camera.target - camera.eye;
+        walkYaw = yawOf(look), walkPitch = 0;
+        walker.emplace(*sim, walkStart);
+        message = "Walking. W A S D move, right drag looks, Shift runs, Space jumps, Esc stops.";
+    }
+    void walkStep(float dt) { // One physics step.
+        auto down = [](ImGuiKey key) { return float(ui::IsKeyDown(key)); };
+        bool typing = ui::GetIO().WantTextInput;
+        float ahead = typing ? 0 : down(ImGuiKey_W) - down(ImGuiKey_S), side = typing ? 0 : down(ImGuiKey_D) - down(ImGuiKey_A);
+        auto forward = heading(walkYaw);
+        Vec3 wish = forward * ahead + Vec3{forward.z, 0, -forward.x} * side;
+        if (length(wish) > 0)
+            wish = unit(wish) * (ui::GetIO().KeyShift ? 6.5f : 3.2f);
+        bool ground = walker->grounded();
+        auto v = mix(flat(walkVelocity), wish, approach(ground ? 12.f : 2.f, dt));
+        v.y = ground ? std::max(walkVelocity.y, 0.f) : walkVelocity.y - 18 * dt;
+        if (ground && walkJump)
+            v.y = 6, ground = false;
+        walkJump = false;
+        walkVelocity = v;
+        walker->move(v, dt, ground);
+        if (walker->feet().y < walkStart.y - 60) { // Fell out of the level.
+            walker->place(walkStart);
+            walkVelocity = {};
+        }
+    }
+    Camera walkCamera() {
+        auto& io = ui::GetIO();
+        if (!io.WantCaptureMouse && ui::IsMouseDragging(1, 0)) {
+            walkYaw += io.MouseDelta.x * .005f;
+            walkPitch = std::clamp(walkPitch - io.MouseDelta.y * .005f, -1.45f, 1.45f);
+        }
+        if (!io.WantTextInput && ui::IsKeyPressed(ImGuiKey_Space, false))
+            walkJump = true;
+        Camera c = camera;
+        c.eye = walker->feet() + Vec3{0, 1.6f, 0};
+        c.target = c.eye + heading(walkYaw) * std::cos(walkPitch) + Vec3{0, std::sin(walkPitch), 0};
+        c.fov = 70;
+        c.nearPlane = .05f;
+        return c;
+    }
+
+    // --- Arranging objects.
+    Level clipboard;
+    void copyObjects() {
+        if (sim || level.objects.empty())
+            return;
+        std::vector<int> others;
+        for (int i = 0; i < int(level.objects.size()); i++)
+            if (!selection.contains(i))
+                others.push_back(i);
+        clipboard = level;
+        removeObjects(clipboard, others);
+        message = std::format("Copied {} objects", clipboard.objects.size());
+    }
+    void pasteObjects() { // Also into another tab.
+        if (sim || clipboard.objects.empty())
+            return;
+        Level next = level;
+        int first = int(next.objects.size());
+        for (auto o : clipboard.objects) {
+            if (o.parent >= 0)
+                o.parent += first;
+            next.objects.push_back(std::move(o));
+        }
+        replace(std::move(next), first);
+        for (int i = first; i < int(level.objects.size()); i++)
+            selection.insert(i);
+        message = std::format("Pasted {} objects", clipboard.objects.size());
+    }
+    int arrayCount = 4;
+    Vec3 arrayStep{2, 0, 0};
+    void arrayObjects(int copies, Vec3 step) {
+        if (sim || level.objects.empty())
+            return;
+        Level next = level;
+        auto all = selection;
+        for (int k = 1; k <= copies; k++) {
+            auto made = duplicateObjects(next, chosen());
+            Matrix move = Transform{step * float(k)}.matrix();
+            transformObjects(next, made, move);
+            all.insert(made.begin(), made.end());
+        }
+        int keep = selected;
+        replace(std::move(next), keep);
+        selection = all;
+        message = std::format("Added {} copies", copies);
+    }
+    // Moves each selected object, with its children, down (or up) onto the surface below its centre.
+    void dropToFloor() {
+        if (sim || level.objects.empty())
+            return;
+        auto poses = level.matrices();
+        Level next = level, others = level;
+        std::map<int, std::vector<int>> groups; // Topmost selected object to its descendants and itself.
+        for (int i = 0; i < int(level.objects.size()); i++) {
+            int top = -1;
+            for (int p = i; p >= 0; p = level.objects[p].parent)
+                if (selection.contains(p))
+                    top = p;
+            if (top >= 0) {
+                groups[top].push_back(i);
+                others.objects[i].visible = false;
+            }
+        }
+        int moved = 0;
+        for (auto& [top, parts] : groups) {
+            Vec3 lo{INFINITY, INFINITY, INFINITY}, hi = lo * -1;
+            for (int i : parts)
+                if (auto info = gpu->mesh(level.objects[i].model))
+                    for (int c = 0; c < 8; c++) {
+                        auto& e = info->extent;
+                        auto p = along(poses[i], info->center + Vec3{c & 1 ? e.x : -e.x, c & 2 ? e.y : -e.y, c & 4 ? e.z : -e.z});
+                        lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+                        hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+                    }
+            float distance = 0;
+            auto centre = mix(lo, hi, .5f);
+            if (lo.x > hi.x || !gpu->pick(others, poses, centre, {0, -1, 0}, &distance))
+                continue; // No mesh, or nothing below.
+            transformObjects(next, {top}, Transform{{0, centre.y - distance - lo.y, 0}}.matrix());
+            moved++;
+        }
+        if (moved) {
+            history(level);
+            level = std::move(next);
+        }
+        message = moved ? std::format("Dropped {} objects", moved) : "Nothing below the selection";
+    }
+    void arrangeMenu() {
+        if (ui::Button("Arrange"))
+            ui::OpenPopup("Arrange objects");
+        check.mark("arrange");
+        std::function<void()> run;
+        if (ui::BeginPopup("Arrange objects")) {
+            if (ui::MenuItem("Copy", "Ctrl+C"))
+                run = [this] { copyObjects(); };
+            if (ui::MenuItem("Paste", "Ctrl+V", false, !clipboard.objects.empty()))
+                run = [this] { pasteObjects(); };
+            if (ui::MenuItem("Drop to floor", "End"))
+                run = [this] { dropToFloor(); };
+            check.mark("drop to floor");
+            ui::Separator();
+            ui::TextDisabled("Repeat selection");
+            ui::SliderInt("Copies", &arrayCount, 1, 50, "%d", ImGuiSliderFlags_AlwaysClamp);
+            ui::DragFloat3("Step", &arrayStep.x, .05f, -1000, 1000, "%.2f m", ImGuiSliderFlags_AlwaysClamp);
+            if (primary("Repeat")) {
+                run = [this] { arrayObjects(arrayCount, arrayStep); };
+                ui::CloseCurrentPopup();
+            }
+            check.mark("repeat");
+            ui::EndPopup();
+        }
+        attempt(run);
+    }
+
+    // --- Command line.
+    std::vector<std::string> typed; // Newest last.
+    int recall = -1;
+    char commandText[512]{};
+    size_t cleared = 0; // Log lines hidden by "clear".
+    bool focusCommand = false, commandTail = false;
+    template <class... A> static void print(std::format_string<A...> f, A&&... a) { info("command", f, std::forward<A>(a)...); }
+    struct Setting {
+        std::function<float()> get;
+        std::function<void(float)> set;
+        const char* help;
+    };
+    // Every value the command line can read and change. Level values can be undone.
+    std::map<std::string, Setting> settingsTable() {
+        std::map<std::string, Setting> out;
+        auto stored = [&](const char* name, auto member, const char* help) { // Saved in the level.
+            out[name] = {[this, member] { return float(member(level)); },
+                         [this, member](float v) {
+                             if (sim)
+                                 throw std::runtime_error("Stop the simulation before changing the scene");
+                             Level next = level;
+                             auto& target = member(next);
+                             target = std::remove_reference_t<decltype(target)>(v);
+                             next.validate();
+                             history(level);
+                             level = std::move(next);
+                         },
+                         help};
+        };
+        stored("exposure", [](Level& l) -> auto& { return l.look.exposure; }, "Scene brightness");
+        stored("bloom", [](Level& l) -> auto& { return l.look.bloom; }, "Glow strength, 0 is off");
+        stored("threshold", [](Level& l) -> auto& { return l.look.threshold; }, "Brightness where bloom starts");
+        stored("fxaa", [](Level& l) -> auto& { return l.look.antialias; }, "Smooth edges, 0 or 1");
+        stored("ssao", [](Level& l) -> auto& { return l.look.ssao; }, "Ambient occlusion, 0 or 1");
+        stored("ao_radius", [](Level& l) -> auto& { return l.look.aoRadius; }, "Occlusion radius in meters");
+        stored("ao_strength", [](Level& l) -> auto& { return l.look.aoStrength; }, "Occlusion strength");
+        stored("fog", [](Level& l) -> auto& { return l.look.fog; }, "Fog density for each meter, 0 is off");
+        stored("fog_base", [](Level& l) -> auto& { return l.look.fogBase; }, "Height of the densest fog");
+        stored("fog_height", [](Level& l) -> auto& { return l.look.fogHeight; }, "Meters until fog thins out");
+        stored("fog_sun", [](Level& l) -> auto& { return l.look.fogSun; }, "Sun glow in fog");
+        stored("sun", [](Level& l) -> auto& { return l.sunlight; }, "Sun strength");
+        stored("ambient", [](Level& l) -> auto& { return l.ambient; }, "Sky light on objects");
+        stored("shadows", [](Level& l) -> auto& { return l.shadows; }, "Sun shadows, 0 or 1");
+        stored("shadow_distance", [](Level& l) -> auto& { return l.shadowDistance; }, "Meters covered by shadows");
+        auto session = [&](const char* name, auto* value, float lo, float hi, const char* help) {
+            out[name] = {[value] { return float(*value); },
+                         [value, lo, hi](float v) {
+                             if (!(v >= lo && v <= hi))
+                                 throw std::runtime_error(std::format("Use a value from {} to {}", lo, hi));
+                             *value = std::remove_reference_t<decltype(*value)>(v);
+                         },
+                         help};
+        };
+        session("fov", &camera.fov, 15, 110, "Editor camera field of view");
+        session("time_scale", &timeScale, .05f, 4, "Simulation speed");
+        session("view", &renderView, 0, float(std::size(viewNames) - 1), "Render view number, 0 is shaded");
+        session("grid", &showGrid, 0, 1, "Floor grid overlay");
+        session("colliders", &showColliders, 0, 1, "Collision shapes overlay");
+        session("bounds", &showBounds, 0, 1, "Bounding boxes overlay");
+        session("lights", &showLights, 0, 1, "Lights overlay");
+        session("names", &showNames, 0, 1, "Object names overlay");
+        session("cut_preview", &cutPreview, 0, 1, "Look through the cutscene's camera");
+        session("cut_time", &cutTime, 0, 3600, "Cutscene playhead in seconds");
+        return out;
+    }
+    struct Command {
+        const char *usage, *help;
+        size_t least; // Arguments it needs.
+        std::function<void(const std::vector<std::string>&)> run;
+    };
+    static float number(const std::string& s) {
+        size_t used = 0;
+        float v = 0;
+        try {
+            v = std::stof(s, &used);
+        } catch (const std::exception&) {
+        }
+        if (!used || used != s.size() || !std::isfinite(v))
+            throw std::runtime_error("Not a number: " + s);
+        return v;
+    }
+    int objectNamed(const std::string& name) const {
+        auto same = [&](const std::string& other) {
+            return std::equal(name.begin(), name.end(), other.begin(), other.end(),
+                              [](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); });
+        };
+        for (int i = 0; i < int(level.objects.size()); i++)
+            if (same(level.objects[i].name))
+                return i;
+        throw std::runtime_error("No object is named " + name);
+    }
+    std::map<std::string, Command> commandTable() {
+        using Words = const std::vector<std::string>&;
+        auto editing = [this] {
+            if (sim)
+                throw std::runtime_error("Stop the simulation first");
+        };
+        std::map<std::string, Command> c;
+        c["help"] = {"help [name]", "List commands and settings", 0, [this](Words a) {
+                         auto commands = commandTable();
+                         auto settings = settingsTable();
+                         if (a.empty()) {
+                             for (auto& [name, x] : commands)
+                                 print("{:<24} {}", x.usage, x.help);
+                             for (auto& [name, x] : settings)
+                                 print("{:<24} {}", name + " [value]", x.help);
+                         } else if (auto it = commands.find(a[0]); it != commands.end())
+                             print("{}: {}", it->second.usage, it->second.help);
+                         else if (auto s = settings.find(a[0]); s != settings.end())
+                             print("{} = {}: {}", a[0], s->second.get(), s->second.help);
+                         else
+                             throw std::runtime_error("Unknown name " + a[0]);
+                     }};
+        c["clear"] = {"clear", "Empty this window", 0, [this](Words) { cleared = commandLines().size(); }};
+        c["select"] = {"select <name>", "Select an object by name", 1, [this](Words a) {
+                           select(objectNamed(a[0]));
+                           print("Selected {}", level.objects[selected].name);
+                       }};
+        c["focus"] = {"focus", "Look at the selected object", 0, [this](Words) { focus(); }};
+        c["goto"] = {"goto <x> <y> <z>", "Move the view to a point", 3, [this](Words a) {
+                         camera.target = {number(a[0]), number(a[1]), number(a[2])};
+                     }};
+        c["spawn"] = {"spawn <box|sphere|file>", "Add an object at the view target", 1, [this, editing](Words a) {
+                          editing();
+                          auto count = level.objects.size();
+                          if (a[0] == "box" || a[0] == "sphere")
+                              add("@" + a[0]);
+                          else
+                              importModel(a[0]);
+                          if (level.objects.size() > count && selected < int(level.objects.size())) {
+                              level.objects[selected].transform.position = camera.target;
+                              print("Added {}", level.objects[selected].name);
+                          }
+                      }};
+        c["delete"] = {"delete", "Delete the selection", 0, [this, editing](Words) { editing(), remove(); }};
+        c["drop"] = {"drop", "Drop the selection to the floor", 0, [this, editing](Words) {
+                         editing(), dropToFloor();
+                         print("{}", message);
+                     }};
+        c["copy"] = {"copy", "Copy the selection", 0, [this, editing](Words) {
+                         editing(), copyObjects();
+                         print("{}", message);
+                     }};
+        c["paste"] = {"paste", "Paste the copied objects, also in another tab", 0, [this, editing](Words) {
+                          editing(), pasteObjects();
+                          print("{} objects", level.objects.size());
+                      }};
+        c["repeat"] = {"repeat <n> <x> <y> <z>", "Copy the selection n times", 4, [this, editing](Words a) {
+                           editing();
+                           float n = number(a[0]);
+                           if (!(n >= 1 && n <= 1000))
+                               throw std::runtime_error("Use 1 to 1000 copies");
+                           arrayObjects(int(n), {number(a[1]), number(a[2]), number(a[3])});
+                           print("{} objects", level.objects.size());
+                       }};
+        c["play"] = {"play", "Start the simulation", 0, [this](Words) {
+                         if (!sim)
+                             togglePlay();
+                     }};
+        c["stop"] = {"stop", "Stop the simulation", 0, [this](Words) {
+                         if (sim)
+                             togglePlay();
+                     }};
+        c["step"] = {"step [n]", "Pause and advance n physics steps", 0, [this](Words a) {
+                         if (!sim || walker)
+                             throw std::runtime_error("Use play first");
+                         float n = a.empty() ? 1 : number(a[0]);
+                         if (!(n >= 1 && n <= 10000))
+                             throw std::runtime_error("Use 1 to 10000 steps");
+                         paused = true;
+                         for (int i = 0; i < int(n); i++)
+                             sim->step(float(clock.step));
+                     }};
+        c["walk"] = {"walk", "Walk through the scene", 0, [this](Words) { walk(); }};
+        c["save"] = {"save", "Save the scene", 0, [this, editing](Words) {
+                         editing(), save(file);
+                         print("{}", message);
+                     }};
+        c["undo"] = {"undo", "Undo the last change", 0, [this, editing](Words) { editing(), travel(undo, redo); }};
+        c["redo"] = {"redo", "Redo", 0, [this, editing](Words) { editing(), travel(redo, undo); }};
+        c["report"] = {"report", "Check the scene for problems", 0, [this](Words) {
+                           inspectScene();
+                           reportOpen = true;
+                           print("{} objects, {} triangles, {} problems", level.objects.size(), report.triangles, report.problems.size());
+                           for (auto& p : report.problems)
+                               print("{}", p.text);
+                       }};
+        c["performance"] = {"performance", "Show frame timings", 0, [this](Words) { performanceOpen = true; }};
+        c["record"] = {"record [frames]", "Write frame timings to a CSV file", 0, [this](Words a) {
+                           float n = a.empty() ? 600 : number(a[0]);
+                           if (!(n >= 1 && n <= 100000))
+                               throw std::runtime_error("Use 1 to 100000 frames");
+                           startRecording(int(n));
+                       }};
+        c["screenshot"] = {"screenshot [name]", "Save the window as a TGA image", 0, [this](Words a) { screenshot(a.empty() ? "" : a[0]); }};
+        c["cutscene"] = {"cutscene <file>", "Open a cutscene, or start a new one", 1, [this](Words a) {
+                             openCut(a[0]);
+                             print("{}", message);
+                         }};
+        c["run"] = {"run <file>", "Run the commands in a text file", 1, [this](Words a) {
+                        static int depth = 0;
+                        std::ifstream f(a[0]);
+                        if (!f)
+                            throw std::runtime_error("Cannot open " + a[0]);
+                        if (depth > 4)
+                            throw std::runtime_error("Command files nest too deeply");
+                        depth++;
+                        for (std::string row; std::getline(f, row);)
+                            if (!row.empty() && row[0] != '#' && !execute(row))
+                                break;
+                        depth--;
+                    }};
+        return c;
+    }
+    // Runs one line. Prints the result, or an error and returns false.
+    bool execute(const std::string& text) {
+        std::istringstream in(text);
+        std::vector<std::string> words;
+        for (std::string w; in >> std::quoted(w);)
+            words.push_back(w);
+        if (words.empty())
+            return true;
+        print("> {}", text);
+        commandTail = true;
+        try {
+            auto name = words[0];
+            words.erase(words.begin());
+            auto commands = commandTable();
+            auto settings = settingsTable();
+            if (auto it = commands.find(name); it != commands.end()) {
+                if (words.size() < it->second.least)
+                    throw std::runtime_error(std::string("Usage: ") + it->second.usage);
+                it->second.run(words);
+            } else if (auto s = settings.find(name); s != settings.end()) {
+                if (!words.empty())
+                    s->second.set(number(words[0]));
+                print("{} = {}", name, s->second.get());
+            } else
+                throw std::runtime_error("Unknown command " + name + ". Type help.");
+            return true;
+        } catch (const std::exception& e) {
+            error("command", "{}", e.what());
+            return false;
+        }
+    }
+    static std::vector<LogEntry> commandLines() {
+        auto all = logHistory();
+        std::erase_if(all, [](auto& e) { return e.channel != "command"; });
+        return all;
+    }
+    static int commandEdit(ImGuiInputTextCallbackData* data) {
+        auto& s = *static_cast<Studio*>(data->UserData);
+        auto put = [&](const std::string& text) {
+            data->DeleteChars(0, data->BufTextLen);
+            data->InsertChars(0, text.c_str());
+        };
+        if (data->EventFlag == ImGuiInputTextFlags_CallbackHistory && !s.typed.empty()) {
+            int last = int(s.typed.size()) - 1;
+            if (data->EventKey == ImGuiKey_UpArrow)
+                s.recall = s.recall < 0 ? last : std::max(0, s.recall - 1);
+            else if (s.recall >= 0)
+                s.recall = s.recall == last ? -1 : s.recall + 1;
+            put(s.recall < 0 ? "" : s.typed[s.recall]);
+        } else if (data->EventFlag == ImGuiInputTextFlags_CallbackCompletion) {
+            std::string start(data->Buf, data->BufTextLen), common;
+            std::vector<std::string> fits;
+            for (auto& [name, x] : s.commandTable())
+                if (name.starts_with(start))
+                    fits.push_back(name);
+            for (auto& [name, x] : s.settingsTable())
+                if (name.starts_with(start))
+                    fits.push_back(name);
+            if (fits.empty())
+                return 0;
+            common = fits[0];
+            for (auto& f : fits)
+                while (!f.starts_with(common))
+                    common.pop_back();
+            if (fits.size() == 1)
+                common += " ";
+            else {
+                std::string all;
+                for (auto& f : fits)
+                    all += f + "  ";
+                print("{}", all);
+                s.commandTail = true;
+            }
+            put(common);
+        }
+        return 0;
+    }
+    void commandPanel() {
+        if (!commandOpen)
+            return;
+        float s = scaleFactor();
+        openBeside("Console");
+        ui::SetNextWindowSize({520 * s, 260 * s}, ImGuiCond_FirstUseEver);
+        if (ui::Begin("Command line", &commandOpen)) {
+            auto lines = commandLines();
+            cleared = std::min(cleared, lines.size()); // The log drops its oldest lines.
+            ui::BeginChild("Output", {0, -ui::GetFrameHeightWithSpacing()});
+            ui::PushTextWrapPos(0);
+            if (lines.size() == cleared)
+                ui::TextDisabled("Type help and press Enter. Tab completes a name.");
+            for (size_t i = cleared; i < lines.size(); i++)
+                ui::TextColored(lines[i].severity == Severity::Error ? ImVec4{1, .42f, .38f, 1} : ImVec4{.8f, .86f, .92f, 1}, "%s",
+                                lines[i].text.c_str());
+            ui::PopTextWrapPos();
+            if (std::exchange(commandTail, false))
+                ui::SetScrollHereY(1);
+            ui::EndChild();
+            if (std::exchange(focusCommand, false))
+                ui::SetKeyboardFocusHere();
+            ui::SetNextItemWidth(-1);
+            if (ui::InputTextWithHint("##line", "Command", commandText, sizeof(commandText),
+                                      ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackHistory |
+                                          ImGuiInputTextFlags_CallbackCompletion,
+                                      commandEdit, this)) {
+                std::string text = commandText;
+                commandText[0] = 0;
+                recall = -1;
+                focusCommand = true;
+                if (!text.empty()) {
+                    typed.push_back(text);
+                    pendingCommand = text; // Runs outside this window, like a menu action.
+                }
+            }
+            check.mark("command line");
+        }
+        ui::End();
+        if (!pendingCommand.empty())
+            execute(std::exchange(pendingCommand, {}));
+    }
+    std::string pendingCommand, startupCommands; // startupCommands: the --run file.
+    void openCommands() {
+        commandOpen = focusCommand = true;
+    }
+    void screenshot(std::string name) {
+        if (name.find_first_of("/\\:*?\"<>|") != name.npos)
+            throw std::runtime_error("Use a file name without a folder");
+        auto folder = engineRoot / "Screenshots";
+        fs::create_directories(folder);
+        if (name.empty())
+            for (int i = 1; fs::exists(folder / ((name = std::format("shot-{:03}", i)) + ".tga")); i++) {
+            }
+        bgfx::requestScreenShot(BGFX_INVALID_HANDLE, (folder / name).string().c_str()); // Adds .tga.
+        message = "Saved Screenshots/" + name + ".tga";
+        info("studio", "{}", message);
+    }
+
+    // --- Performance.
+    std::array<float, 240> frameTimes{}, gpuTimes{};
+    int frameAt = 0;
+    std::ofstream recording;
+    int recordingLeft = 0;
+    void startRecording(int frames) {
+        auto path = engineRoot / "Studio.performance.csv";
+        recording = std::ofstream(path);
+        recording << "frame_ms,gpu_ms,draws,objects,culled\n";
+        if (!recording)
+            throw std::runtime_error("Cannot write " + path.string());
+        recordingLeft = frames;
+        print("Recording {} frames to {}", frames, path.string());
+    }
+    void measure() { // Once per frame.
+        auto* s = bgfx::getStats();
+        float cpu = float(bx::toMilliseconds<double>(timer.getDeltaTime()));
+        float gpuMs = s->gpuTimerFreq > 0 && s->gpuTimeEnd > s->gpuTimeBegin ? float(double(s->gpuTimeEnd - s->gpuTimeBegin) * 1000 / double(s->gpuTimerFreq)) : 0;
+        frameTimes[frameAt] = cpu;
+        gpuTimes[frameAt] = gpuMs;
+        frameAt = (frameAt + 1) % int(frameTimes.size());
+        if (recordingLeft > 0) {
+            recording << cpu << "," << gpuMs << "," << stats.draws << "," << stats.objects << "," << stats.culled << "\n";
+            if (--recordingLeft == 0) {
+                recording.close();
+                print("Recording finished");
+            }
+        }
+        uint32_t wanted = performanceOpen ? debug | BGFX_DEBUG_PROFILER : debug & ~uint32_t(BGFX_DEBUG_PROFILER);
+        if (wanted != debug)
+            bgfx::setDebug(debug = wanted); // GPU times for each pass cost a little, so only while shown.
+    }
+    void performancePanel() {
+        if (!performanceOpen)
+            return;
+        float s = scaleFactor();
+        openBeside("Inspector");
+        ui::SetNextWindowSize({380 * s, 470 * s}, ImGuiCond_FirstUseEver);
+        if (ui::Begin("Performance", &performanceOpen)) {
+            auto graph = [&](const char* id, const char* name, const std::array<float, 240>& values) {
+                float sum = 0, worst = 0;
+                int n = 0;
+                for (float v : values)
+                    if (v > 0)
+                        sum += v, worst = std::max(worst, v), n++;
+                auto text = n ? std::format("{}  {:.2f} ms, worst {:.2f}", name, sum / n, worst) : std::string(name) + "   not reported";
+                ui::TextUnformatted(text.c_str());
+                ui::PlotLines(id, values.data(), int(values.size()), frameAt, nullptr, 0, std::max(worst, 1.f), {-1, 46 * s});
+            };
+            title("FRAME");
+            graph("##cpu", "Frame", frameTimes);
+            graph("##gpu", "GPU", gpuTimes);
+            auto* b = bgfx::getStats();
+            uint32_t triangles = b->numPrims[bgfx::Topology::TriList];
+            ui::TextWrapped("%u draws   %u triangles   %u objects   %u culled", b->numDraw, triangles, stats.objects, stats.culled);
+            ui::TextWrapped("%u passes   %u targets   %d textures   %d buffers", stats.passes, stats.targets, int(b->numTextures),
+                     int(b->numVertexBuffers));
+            if (recordingLeft > 0)
+                ui::TextDisabled("Recording: %d frames left", recordingLeft);
+            else if (ui::Button("Record 600 frames"))
+                attempt([this] { startRecording(600); });
+            check.mark("record");
+            title("GPU PASSES");
+            if (b->gpuTimerFreq > 0 && ui::BeginTable("passes", 2, ImGuiTableFlags_RowBg)) {
+                ui::TableSetupColumn("Pass", ImGuiTableColumnFlags_WidthStretch);
+                ui::TableSetupColumn("ms", ImGuiTableColumnFlags_WidthFixed, 60 * s);
+                for (int i = 0; i < b->numViewStats; i++) {
+                    auto& v = b->viewStats[i];
+                    ui::TableNextRow();
+                    ui::TableNextColumn();
+                    ui::TextUnformatted(v.name[0] ? v.name : "Unnamed");
+                    ui::TableNextColumn();
+                    ui::Text("%.3f", double(v.gpuTimeEnd - v.gpuTimeBegin) * 1000 / double(b->gpuTimerFreq));
+                }
+                ui::EndTable();
+            }
+            title("CPU SECTIONS");
+            for (auto& sample : profileResults())
+                ui::Text("%-18s %7.3f ms  %u calls", sample.name.c_str(), sample.milliseconds, sample.calls);
+        }
+        ui::End();
+    }
+
+    // --- Scene report.
+    struct Report {
+        struct Row {
+            std::string model;
+            size_t uses, triangles;
+        };
+        struct Problem {
+            std::string text;
+            int object; // -1: not about one object.
+        };
+        std::vector<Row> rows; // Most triangles in total first.
+        std::vector<Problem> problems;
+        size_t triangles = 0, textures = 0, bodies = 0;
+    } report;
+    void inspectScene() {
+        report = {};
+        std::map<std::string, size_t> uses;
+        std::set<std::string> textures;
+        std::map<std::string, int> places;
+        auto poses = level.matrices();
+        auto failed = gpu->failures();
+        std::vector<bool> parents(level.objects.size());
+        for (auto& o : level.objects)
+            if (o.parent >= 0)
+                parents[o.parent] = true;
+        auto problem = [&](int i, const std::string& what) {
+            report.problems.push_back({level.objects[i].name + ": " + what, i});
+        };
+        for (int i = 0; i < int(level.objects.size()); i++) {
+            auto& o = level.objects[i];
+            auto& p = poses[i].m;
+            report.bodies += o.body != Body::None;
+            if (o.model.empty()) {
+                if (!parents[i])
+                    problem(i, "an empty group");
+                continue;
+            }
+            uses[o.model]++;
+            if (failed.contains(o.model))
+                problem(i, "the model did not load");
+            for (auto* key : {&o.material.texture, &o.material.surface, &o.material.normal, &o.material.occlusion, &o.material.emission})
+                if (!key->empty()) {
+                    textures.insert(*key);
+                    if (failed.contains(*key))
+                        problem(i, "a texture did not load");
+                }
+            if (!o.materialFile.empty() && !fs::exists(o.materialFile))
+                problem(i, "the material file is missing");
+            if (!o.prefab.empty() && !fs::exists(o.prefab))
+                problem(i, "the prefab file is missing");
+            if (p[13] < -500)
+                problem(i, "far below the scene");
+            auto place = o.model;
+            for (int k = 0; k < 16; k++)
+                place += std::format(" {:.3f}", p[k]);
+            if (auto [it, fresh] = places.try_emplace(place, i); !fresh)
+                problem(i, "in the same place as " + level.objects[it->second].name);
+        }
+        for (size_t i = 0; i < level.lights.size(); i++)
+            if (level.lights[i].intensity <= 0)
+                report.problems.push_back({std::format("Light {}: has no intensity", i + 1), -1});
+        for (auto& [model, n] : uses) {
+            auto info = gpu->mesh(model);
+            size_t each = info ? info->triangles : 0;
+            report.rows.push_back({model, n, each});
+            report.triangles += each * n;
+        }
+        std::sort(report.rows.begin(), report.rows.end(), [](auto& a, auto& b) { return a.uses * a.triangles > b.uses * b.triangles; });
+        report.textures = textures.size();
+    }
+    void reportPanel() {
+        if (!reportOpen)
+            return;
+        float s = scaleFactor();
+        openBeside("Inspector");
+        ui::SetNextWindowSize({420 * s, 400 * s}, ImGuiCond_FirstUseEver);
+        if (ui::Begin("Scene report", &reportOpen)) {
+            if (primary("Check again"))
+                inspectScene();
+            title("CONTENTS");
+            ui::TextWrapped("%zu objects   %zu triangles   %zu textures", level.objects.size(), report.triangles, report.textures);
+            ui::Text("%zu bodies   %zu of 16 lights", report.bodies, level.lights.size());
+            title("PROBLEMS");
+            if (report.problems.empty())
+                ui::TextDisabled("None found");
+            for (size_t i = 0; i < report.problems.size(); i++) {
+                auto& p = report.problems[i];
+                ui::PushID(int(i));
+                if (ui::Selectable(p.text.c_str()) && p.object >= 0 && p.object < int(level.objects.size())) {
+                    select(p.object);
+                    focus();
+                }
+                ui::PopID();
+            }
+            title("MODELS");
+            if (ui::BeginTable("models", 3, ImGuiTableFlags_RowBg)) {
+                ui::TableSetupColumn("Model", ImGuiTableColumnFlags_WidthStretch);
+                ui::TableSetupColumn("Uses", ImGuiTableColumnFlags_WidthFixed, 45 * s);
+                ui::TableSetupColumn("Triangles", ImGuiTableColumnFlags_WidthFixed, 80 * s);
+                ui::TableHeadersRow();
+                for (auto& row : report.rows) {
+                    ui::TableNextRow();
+                    ui::TableNextColumn();
+                    ui::TextUnformatted(row.model[0] == '@' ? row.model.c_str() + 1 : fs::path(row.model).filename().string().c_str());
+                    ui::TableNextColumn();
+                    ui::Text("%zu", row.uses);
+                    ui::TableNextColumn();
+                    ui::Text("%zu", row.uses * row.triangles);
+                }
+                ui::EndTable();
+            }
+        }
+        ui::End();
+    }
+
+    void developerMenu() {
+        if (ui::Button("Developer"))
+            ui::OpenPopup("Developer menu");
+        check.mark("developer");
+        std::function<void()> run;
+        if (ui::BeginPopup("Developer menu")) {
+            if (ui::MenuItem("Command line", "F2", commandOpen))
+                commandOpen ? void(commandOpen = false) : openCommands();
+            check.mark("open command line");
+            if (ui::MenuItem("Performance", "F4", performanceOpen))
+                performanceOpen = !performanceOpen;
+            check.mark("open performance");
+            if (ui::MenuItem("Scene report", nullptr, reportOpen))
+                run = [this] {
+                    inspectScene();
+                    reportOpen = !reportOpen;
+                };
+            check.mark("open report");
+            if (ui::MenuItem("Take screenshot"))
+                run = [this] { screenshot(""); };
+            ui::Separator();
+            if (ui::BeginMenu("Render view")) {
+                for (int i = 0; i < int(std::size(viewNames)); i++)
+                    if (ui::MenuItem(viewNames[i], nullptr, renderView == i))
+                        renderView = i;
+                ui::EndMenu();
+            }
+            if (ui::BeginMenu("Overlays")) {
+                ui::MenuItem("Floor grid", nullptr, &showGrid);
+                ui::MenuItem("Colliders", nullptr, &showColliders);
+                ui::MenuItem("Bounding boxes", nullptr, &showBounds);
+                ui::MenuItem("Lights", nullptr, &showLights);
+                ui::MenuItem("Names", nullptr, &showNames);
+                ui::EndMenu();
+            }
+            if (ui::BeginMenu("Simulation speed")) {
+                for (float speed : {.1f, .25f, .5f, 1.f, 2.f, 4.f})
+                    if (ui::MenuItem(std::format("{}x", speed).c_str(), nullptr, timeScale == speed))
+                        timeScale = speed;
+                ui::EndMenu();
+            }
+            ui::Separator();
+            if (ui::MenuItem(walker ? "Stop walking" : "Walk in scene", walker ? "Esc" : nullptr))
+                run = [this] { walker ? togglePlay() : walk(); };
+            check.mark("walk");
+            ui::EndPopup();
+        }
+        attempt(run);
+    }
+    void developerPanels() {
+        if (!startupCommands.empty() && (automated || !gpu->pending())) {
+            auto path = std::exchange(startupCommands, {});
+            attempt([&] {
+                gpu->prepare(level, jobs); // Automated runs: the result must not depend on loading time.
+                commandTable().at("run").run({path});
+            });
+        }
+        measure();
+        commandPanel();
+        performancePanel();
+        reportPanel();
+    }

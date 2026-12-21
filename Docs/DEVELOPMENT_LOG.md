@@ -2,6 +2,29 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-21 (22) — Studio: developer tools and a cutscene editor
+
+Olle asked for the next stage of the editor: more features, capabilities and developer menus. Studio could not yet use fog, cutscenes or the walking character that the engine gained for Emberline.
+
+### Changed
+
+- **Developer menu.** Command line, performance panel with GPU time for each pass, scene report, render views, overlays, simulation speed, walk mode and screenshots. `--run file` runs commands at start.
+- **Cutscene editor.** Edits `.sequence` files on a timeline with a preview.
+- **Editing.** Fly camera, copy and paste between tabs, drop to floor, repeat.
+- **Look saved in the level.** Exposure, bloom, FXAA, ambient occlusion and fog were session settings. `Level::look` stores them in a `LOOK` line after the asset table, only when they differ from the defaults, so existing files do not change.
+- **Engine.** `Lighting::show`, `Lighting::mesh`, a distance from `pick`, `PostSettings::validate`, and `Sequence::text`, `sort` and `save`.
+- **Guide.** [Studio-developer.md](Studio-developer.md).
+
+### Verified
+
+Engine tests 4/4 (core, D3D11, Vulkan, OpenGL), with new checks for the look, sequence round trips and all ten render views. New TestDeveloper drives the tools with clicks and keys. TestStudio, TestCourse, TestCampaign, TestDirector, TestWorld, TestSlipline, TestEmberline, Test and TestSwitch passed. Pictures were inspected at 1280 x 720, 960 x 600 and 150% scale, and render views on the three APIs.
+
+### Left
+
+- Overlays draw over the scene and are not hidden by it.
+- Studio moves actors but does not play their character clips.
+- Running the engine's test programs at the same time fails, because they share a temporary file. CTest runs them in sequence by default.
+
 ## 2026-12-21 (21) — Emberline, the opening of a story adventure
 
 Olle asked for a 3D story game in the genre of cinematic climbing adventures, starting with one section, and for the engine to gain what the game needs. Characters, story, place and look are original.

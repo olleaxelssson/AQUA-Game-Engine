@@ -41,17 +41,17 @@ class Sequence {
     std::vector<std::string> events(float from, float to) const;
     float length() const { return end; }
 
-  private:
+    // The timeline itself, for editors. Keep each list in order of time (sort does it) and start views with a cut.
     struct View {
         float time;
-        bool cut;
+        bool cut; // shot, not move.
         Vec3 eye, look;
         float fov;
     };
     struct Mark {
         float time;
         Vec3 position;
-        float yaw;
+        float yaw; // Radians.
         std::string clip;
     };
     float end = 0;
@@ -60,5 +60,10 @@ class Sequence {
     std::vector<Line> lines;
     std::vector<std::pair<float, float>> fades;
     std::vector<std::pair<float, std::string>> cues;
+    std::vector<std::pair<float, std::string>> notes; // Comments, with the time of the row after them. -1: before length.
+    void sort();
+    std::string text() const; // The file format above, in order of time.
+    // Writes text() after checking that it loads again. Throws, and keeps the old file, when it does not.
+    void save(const std::filesystem::path& file) const;
 };
 } // namespace engine

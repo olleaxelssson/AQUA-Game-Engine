@@ -108,7 +108,10 @@ void exercise(const char* root, std::filesystem::path runtime) {
                 count++;
         return count;
     };
-    CHECK(light.pick(level, sim.matrices(), {0, 3, -4}, {0, 0, 1}) == 1);
+    float reach = 0;
+    CHECK(light.pick(level, sim.matrices(), {0, 3, -4}, {0, 0, 1}, &reach) == 1 && reach > 0 && reach < 4);
+    auto box = light.mesh("@box");
+    CHECK(box && box->triangles == 12 && box->extent.x == .5f && !light.mesh("absent"));
     CHECK(!light.pick(level, sim.matrices(), {0, 5, -4}, {0, 0, 1}));
     auto falling = capture();
     for (int i = 0; i < 300; i++)
@@ -283,6 +286,27 @@ void exercise(const char* root, std::filesystem::path runtime) {
             }
             std::cout << "offset viewport lit pixels left/right " << leftLit << " " << rightLit << "\n";
             CHECK(leftLit == 0 && rightLit > size_t(sizePx * sizePx / 2 * 9 / 10));
+        }
+        {
+            // Debug views: each differs from the shaded frame and from the others, and leaves the next frame alone.
+            using V = Lighting::View;
+            Stats s;
+            std::vector<std::vector<unsigned char>> seen{withAo};
+            for (int v = 1; v < int(V::Count); v++) {
+                light.show(V(v));
+                seen.push_back(frame(post, s));
+                CHECK(s.objects == 3);
+            }
+            light.show(V::Shaded);
+            for (size_t a = 0; a < seen.size(); a++)
+                for (size_t b = 0; b < a; b++) {
+                    auto n = changed(seen[a], seen[b]);
+                    if (n < 200)
+                        std::cout << "views " << b << " and " << a << " differ in " << n << " pixels\n";
+                    CHECK(n >= 200);
+                }
+            auto after = frame(post, s);
+            CHECK(changed(withAo, after) == 0);
         }
         Stats defaults; // Studio's settings: SSAO, bloom and FXAA together.
         frame(PostSettings{}, defaults);

@@ -1,0 +1,76 @@
+# Studio's developer tools and cutscene editor, driven through the UI, then render views on each graphics API.
+$EngineRoot=Split-Path $PSScriptRoot -Parent
+$ErrorActionPreference='Stop'
+$root=Join-Path $EngineRoot ('build/studio-checks/'+[guid]::NewGuid().ToString('N'))
+New-Item "$root/Runtime" -ItemType Directory -Force | Out-Null
+Copy-Item "$EngineRoot/Runtime/shaders","$EngineRoot/Runtime/assets" "$root/Runtime" -Recurse
+New-Item "$root/.studio-test" -ItemType File | Out-Null
+Write-Output $root
+function Start-Studio($api,$name,$frame,$flags){
+    Start-Process "$EngineRoot/build/cmake/bgfx/Studio.exe" -WorkingDirectory $root -WindowStyle Hidden -PassThru -ArgumentList "--$api --screenshot $name --screenshot-frame $frame $flags"
+}
+function Wait-Studio($p,$name){
+    if(!$p.WaitForExit(40000) -or $p.ExitCode -ne 0){throw "Studio failed: $name"}
+    if((Get-Item "$root/$name.tga").Length -lt 1000000){throw "Incomplete $name capture"}
+}
+function Expect($path,$text){ if(!(Select-String -Quiet -SimpleMatch $text $path)){throw "$path has no: $text"} }
+@'
+# Settings
+fog 0.02
+fog_height 12
+fog
+view 2
+view 0
+time_scale 0.5
+time_scale 1
+# Objects
+select copper
+spawn box
+drop
+repeat 3 2 0 0
+undo
+redo
+report
+record 20
+save
+copy
+paste
+undo
+screenshot proof
+cutscene opening.sequence
+'@ | Set-Content "$root/commands.txt" -Encoding ascii
+$p=Start-Studio d3d11 developer 355 '--ui-test --developer-check'
+Wait-Studio $p developer
+$log="$root/Studio.log"
+foreach($line in 'fog = 0.02','fog_height = 12','view = 2','time_scale = 0.5','Selected Copper','Added Box','Dropped 1 objects','14 objects','Copied 1 objects','15 objects','New cutscene opening.sequence','Saved cutscene','Recording finished'){Expect $log $line}
+if(Select-String -Quiet '\[command\].*(Unknown|Usage|Not a number)' $log){throw 'A command failed'}
+if(!(Select-String -Quiet '^LOOK 1 .* 0\.0(2|1999999\d*) 0 12 0' "$root/Studio.level")){throw 'The level does not store the fog'}
+if((Select-String '"Box' "$root/Studio.level").Count -ne 4){throw 'Repeat, undo and redo did not leave four boxes'}
+if((Get-Content "$root/Studio.performance.csv").Count -ne 21){throw 'Expected 20 recorded frames'}
+if((Get-Item "$root/Screenshots/proof.tga").Length -lt 1000000){throw 'No screenshot'}
+$cut="$root/opening.sequence"
+foreach($line in 'length 10','shot 0 eye','fade 0 0','mark 0 actor at'){Expect $cut $line}
+if([double](Select-String '^say (\S+) 2 Speaker New line$' $cut).Matches[0].Groups[1].Value -lt 1){throw 'Dragging did not move the line'}
+# Frame, playing, walking, performance panel, cutscene moved, meters walked, height of the feet.
+$rows=Get-Content "$root/developer.log" | ForEach-Object {,($_ -split ' ')}
+if(($rows | ForEach-Object {$_[0..4] -join ' '}) -join ',' -ne '190 0 0 0 1,239 1 1 1 1,305 1 1 1 1,320 0 0 1 1'){throw "Unexpected state: $(Get-Content "$root/developer.log")"}
+if([double]$rows[2][5] -lt .3){throw 'Walking did not move'}
+# It starts on top of the ball under the view target (2.8 m) and walks off onto the plinth or floor.
+if([double]$rows[1][6] -lt 2.5 -or [double]$rows[2][6] -gt 2 -or [double]$rows[2][6] -lt -.1){throw 'The walker did not stand on the scene'}
+# Flying moves the eye forward and keeps its distance to the target.
+$fly=Get-Content "$root/fly.log" | ForEach-Object {,($_ -split ' ')}
+if([double]$fly[1][0]-[double]$fly[0][0] -lt .5 -or [math]::Abs([double]$fly[1][1]-[double]$fly[0][1]) -gt .01){throw "The fly camera did not work: $(Get-Content "$root/fly.log")"}
+# A bad command reports its reason and stops the file.
+"fog banana`nfog 0.1" | Set-Content "$root/bad.txt" -Encoding ascii
+$views=@{shaded='0';normals='2';clay='6';wireframe='9'}
+foreach($name in $views.Keys){"view $($views[$name])`ngrid 1`ncolliders 1`nlights 1" | Set-Content "$root/$name.txt" -Encoding ascii}
+foreach($set in @(@('d3d11','shaded'),@('d3d11','normals'),@('d3d11','wireframe')),@(@('vk','shaded'),@('vk','normals'),@('vk','wireframe')),@(@('gl','shaded'),@('gl','normals'),@('gl','wireframe'))){
+    $running=foreach($s in $set){,@((Start-Studio $s[0] "$($s[0])-$($s[1])" 90 "--run $($s[1]).txt"),"$($s[0])-$($s[1])")}
+    foreach($r in $running){Wait-Studio $r[0] $r[1]}
+    $hash=foreach($r in $running){(Get-FileHash "$root/$($r[1]).tga").Hash}
+    if(($hash | Sort-Object -Unique).Count -ne 3){throw "Render views look the same: $($set[0][0])"}
+}
+Wait-Studio (Start-Studio d3d11 bad 60 '--run bad.txt') bad
+Expect $log 'Not a number: banana'
+if(Select-String -Quiet -SimpleMatch 'fog = 0.1' $log){throw 'The file went on after an error'}
+'Developer menu, command line, settings, undo, drop, repeat, report, recording, screenshot, copy, paste, cutscene editing, playback, fly camera, walk mode and render views passed'

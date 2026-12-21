@@ -233,7 +233,17 @@ std::vector<LitVertex> readModel(const std::string& path) {
     return out;
 }
 static bool good(Vec3 v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
+void PostSettings::validate() const {
+    auto in = [](float v, float lo, float hi) { return v >= lo && v <= hi; }; // Also false for NaN.
+    if (!(exposure > 0 && in(exposure, 0, 100) && in(bloom, 0, 10) && in(threshold, 0, 1000)))
+        throw std::invalid_argument("Invalid post settings");
+    if (!(aoRadius > 0 && in(aoRadius, 0, 10) && in(aoStrength, 0, 4)))
+        throw std::invalid_argument("Invalid ambient occlusion settings");
+    if (!(in(fog, 0, 10) && in(fogBase, -1e5f, 1e5f) && fogHeight > 0 && in(fogHeight, 0, 1e5f) && in(fogSun, 0, 100)))
+        throw std::invalid_argument("Invalid fog");
+}
 void Level::validate() const {
+    look.validate();
     auto color = [](Color c) { return c.r >= 0 && c.r <= 1 && c.g >= 0 && c.g <= 1 && c.b >= 0 && c.b <= 1; };
     if (objects.size() > 1024 || !good(sun) || sun.y < .01f || !(sunlight >= 0 && sunlight <= 100) ||
         !(shadowDistance >= 1 && shadowDistance <= 5000) || lights.size() > 16 || !(ambient >= 0 && ambient <= 16) ||
@@ -564,6 +574,10 @@ void Level::save(const std::filesystem::path& path) const {
         f << "\n";
     }
     links.write(f); // LEVEL8 and later: the asset ID table.
+    if (look != PostSettings{})
+        f << "LOOK " << look.exposure << " " << look.bloom << " " << look.threshold << " " << look.antialias << " "
+          << look.ssao << " " << look.aoRadius << " " << look.aoStrength << " " << look.fog << " " << look.fogBase
+          << " " << look.fogHeight << " " << look.fogSun << "\n";
     f.close();
     std::filesystem::rename(temp, path);
 }
@@ -648,8 +662,12 @@ Level Level::load(const std::filesystem::path& path) {
         for (auto& o : level.objects)
             mapFiles(o, relink);
     }
-    if (f >> magic)
-        throw std::runtime_error("Trailing data");
+    if (f >> magic) {
+        auto& k = level.look;
+        if (magic != "LOOK" || !(f >> k.exposure >> k.bloom >> k.threshold >> k.antialias >> k.ssao >> k.aoRadius >>
+                                 k.aoStrength >> k.fog >> k.fogBase >> k.fogHeight >> k.fogSun) || f >> magic)
+            throw std::runtime_error("Trailing data");
+    }
     for (auto& o : level.objects)
         if (!o.materialFile.empty()) {
             try {

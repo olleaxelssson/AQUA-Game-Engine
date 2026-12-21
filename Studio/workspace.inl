@@ -79,6 +79,7 @@
         hit.reset();
         contacts.clear();
         if (sim) {
+            stopWalking();
             sim.reset();
             silence();
             if(course){
@@ -142,6 +143,16 @@
         addCommand("Physics debugger", "", [this] { physicsOpen = true; });
         if(project && !sim)addCommand("Campaign and sound","",[this]{campaignOpen=true;});
         addCommand("Asset inspector", "", [this] { assetsOpen = true; });
+        addCommand("Command line", "F2", [this] { openCommands(); });
+        addCommand("Performance", "F4", [this] { performanceOpen = true; });
+        addCommand("Scene report", "", [this] {
+            inspectScene();
+            reportOpen = true;
+        });
+        addCommand("Take screenshot", "", [this] { screenshot(""); });
+        addCommand("Cutscene editor", "", [this] { cutOpen = true; });
+        if (!course && !walker)
+            addCommand("Walk in scene", "", [this] { walk(); });
         if (!sim) {
             addCommand("Highland driving", "", [this] { enterRoad(); });
             addCommand("Create group", "", [this] { add(""); });
@@ -159,6 +170,10 @@
             addCommand("Open scene", "", [this] { openDialog(); });
             addCommand("Import model", "", [this] { importDialog(); });
             addCommand("Projects", "", [this] { showHub(); });
+            addCommand("Copy objects", "Ctrl+C", [this] { copyObjects(); });
+            addCommand("Paste objects", "Ctrl+V", [this] { pasteObjects(); });
+            addCommand("Repeat selection", "", [this] { arrayObjects(arrayCount, arrayStep); });
+            addCommand("Drop to floor", "End", [this] { dropToFloor(); });
             addCommand("Toggle snapping", "", [this] { snap = !snap; });
             addCommand("Select tool", "Q", [this] { tool = 0; });
             addCommand("Move tool", "W", [this] { tool = 1; });
@@ -319,6 +334,8 @@
                 else if (vp->Size.x <= 750 * scaleFactor())
                     ui::SameLine();
                 toolMenu();
+                ui::SameLine();
+                developerMenu();
                 float buttons = ui::CalcTextSize(compact ? "Find" : "Commands   Ctrl+K").x +
                                 ui::CalcTextSize(immersive ? "Restore" : "Maximize").x +
                                 4 * ui::GetStyle().FramePadding.x + ui::GetStyle().ItemSpacing.x + 10;
@@ -369,7 +386,8 @@
     }
     void toolsRow() {
         if (sim) {
-            ui::TextColored(rgb(0xffcb76), "Simulation   /   %s", paused ? "Paused" : "Running");
+            ui::TextColored(rgb(0xffcb76), "Simulation   /   %s%s", paused ? "Paused" : "Running",
+                            timeScale == 1 ? "" : std::format("   /   {}x speed", timeScale).c_str());
             return;
         }
         const char* labels[] = {"Select", "Move", "Rotate", "Scale"};
@@ -426,5 +444,9 @@
                     resetLayout = true;
                 ui::EndPopup();
             }
+            ui::SameLine();
+        }
+        if (ui::GetContentRegionAvail().x > 70 * scaleFactor()) { // Its actions are also commands and keys.
+            arrangeMenu();
         }
     }

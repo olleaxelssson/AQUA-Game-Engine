@@ -125,6 +125,22 @@ struct Light {
     Color color = 0xffac68;
     float intensity = 22, range = 0, inner = .35f, outer = .5f;
 };
+// Post-processing and fog for Lighting::render. Level::look stores a scene's own.
+struct PostSettings {
+    float exposure = 1;    // Multiplies scene light before tone mapping.
+    float bloom = .06f;    // Bloom strength. 0 removes the bloom passes from the frame graph.
+    float threshold = 1.2f; // Linear brightness where bloom starts.
+    bool antialias = true; // FXAA after tone mapping.
+    bool ssao = true;      // Screen-space ambient occlusion. Adds a depth prepass, an AO pass and a blur.
+    float aoRadius = .6f;  // Sample radius in meters.
+    float aoStrength = 1.2f;
+    // Fog takes the environment's colour in the view direction. Density per meter at fogBase; it thins out upwards
+    // by a factor e every fogHeight meters. 0 switches it off.
+    float fog = 0, fogBase = 0, fogHeight = 30;
+    float fogSun = 0; // Extra glow around the sun.
+    void validate() const; // Throws when a value is out of range.
+    bool operator==(const PostSettings&) const = default;
+};
 struct Level {
     std::vector<Object> objects;
     // The sun is the shadowed directional light. Its shadows use cascades out to shadowDistance.
@@ -138,6 +154,7 @@ struct Level {
     std::string environment;
     Color zenith = 0x3d6db5, horizon = 0xb9cde6, ground = 0x4a4540;
     float ambient = .4f;
+    PostSettings look; // Pass it to Lighting::render. Files store it only when it differs from the defaults.
     void validate() const;
     std::vector<Matrix> matrices() const;
     void save(const std::filesystem::path& path) const;
@@ -248,20 +265,6 @@ class Character {
     bool grounded() const;
     std::optional<size_t> floor() const; // The object it stands on.
 };
-// Post-processing for Lighting::render. Studio keeps these per session. They are not saved in levels.
-struct PostSettings {
-    float exposure = 1;    // Multiplies scene light before tone mapping.
-    float bloom = .06f;    // Bloom strength. 0 removes the bloom passes from the frame graph.
-    float threshold = 1.2f; // Linear brightness where bloom starts.
-    bool antialias = true; // FXAA after tone mapping.
-    bool ssao = true;      // Screen-space ambient occlusion. Adds a depth prepass, an AO pass and a blur.
-    float aoRadius = .6f;  // Sample radius in meters.
-    float aoStrength = 1.2f;
-    // Fog takes the environment's colour in the view direction. Density per meter at fogBase; it thins out upwards
-    // by a factor e every fogHeight meters. 0 switches it off.
-    float fog = 0, fogBase = 0, fogHeight = 30;
-    float fogSun = 0; // Extra glow around the sun.
-};
 class Lighting {
     struct Data;
     std::unique_ptr<Data> data;
@@ -273,6 +276,12 @@ class Lighting {
                     Mode mode = Mode::Color, uint16_t ao = UINT16_MAX);
 
   public:
+    // What render() shows. The views after Shaded show one input of the lighting, for finding faults. Clay lights
+    // every surface as the same grey. Wireframe draws triangle edges.
+    enum class View : uint8_t {
+        Shaded, BaseColor, Normals, Roughness, Metallic, Occlusion, Clay, Cascades, Depth, Wireframe, Count
+    };
+    void show(View view);
     explicit Lighting(const std::filesystem::path& shaders);
     ~Lighting();
     // Starts background loads for assets the level uses and is missing, and frees assets it no longer
@@ -295,7 +304,14 @@ class Lighting {
     std::map<std::string, std::string> failures() const; // Key to error message.
     // request, wait for every load, poll. Throws the first failure. For tools and tests.
     void prepare(const Level& level, Jobs& jobs);
-    std::optional<size_t> pick(const Level& level, std::span<const Matrix> poses, Vec3 eye, Vec3 ray) const;
+    std::optional<size_t> pick(const Level& level, std::span<const Matrix> poses, Vec3 eye, Vec3 ray,
+                               float* distance = nullptr) const; // In lengths of ray.
+    // A loaded mesh. No value while it loads.
+    struct MeshInfo {
+        Vec3 center, extent; // Local bounding box. extent is half its size.
+        size_t triangles;
+    };
+    std::optional<MeshInfo> mesh(const std::string& key) const;
     // Uses four consecutive views: three sun shadow cascades, then color into the view's own framebuffer.
     // Tone mapping happens in the material shader. Use render for the HDR path.
     Stats draw(const Level& level, std::span<const Matrix> poses, const Camera& camera, uint16_t width,

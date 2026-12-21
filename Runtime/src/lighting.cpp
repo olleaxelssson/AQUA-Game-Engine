@@ -58,6 +58,10 @@ struct Lighting::Data {
     bgfx::FrameBufferHandle shadow = BGFX_INVALID_HANDLE; // Atlas of three cascades side by side.
     Matrix cascadeVP[3];
     float splits[3]{};
+    View show = View::Shaded; // Set by show().
+    View view = View::Shaded; // Of the frame being rendered. draw() is always shaded.
+    bgfx::IndexBufferHandle edges = BGFX_INVALID_HANDLE; // Triangle list to line list, shared by all meshes.
+    uint32_t edgeVertices = 0;
     float fog[4]{0, 0, 1, 0}; // Of the frame being rendered. draw() has none.
     bgfx::VertexLayout layout;
     std::map<std::string, bgfx::UniformHandle> uniform;
@@ -73,6 +77,24 @@ struct Lighting::Data {
             return bgfx::setVertexBuffer(0, m->second);
         auto& m = dynamics.at(key);
         bgfx::setVertexBuffer(0, m.buffer, 0, m.count);
+    }
+    // Binds the edges of the mesh's triangles for drawing as lines.
+    void bindEdges(const std::string& key) {
+        auto dynamic = dynamics.find(key);
+        auto count = dynamic != dynamics.end() ? dynamic->second.count : uint32_t(triangles.at(key).size());
+        if (count > edgeVertices) {
+            if (bgfx::isValid(edges))
+                bgfx::destroy(edges);
+            edgeVertices = count;
+            auto* memory = bgfx::alloc(count * 2 * sizeof(uint32_t));
+            auto* out = reinterpret_cast<uint32_t*>(memory->data);
+            for (uint32_t i = 0; i < count; i++) {
+                *out++ = i;
+                *out++ = i % 3 == 2 ? i - 2 : i + 1;
+            }
+            edges = bgfx::createIndexBuffer(memory, BGFX_BUFFER_INDEX32);
+        }
+        bgfx::setIndexBuffer(edges, 0, count * 2);
     }
     std::map<std::string, std::vector<LitVertex>> triangles;
     std::map<std::string, Bounds> bounds;
@@ -106,6 +128,8 @@ struct Lighting::Data {
         for (auto t : {env, flatEnv})
             if (bgfx::isValid(t))
                 bgfx::destroy(t);
+        if (bgfx::isValid(edges))
+            bgfx::destroy(edges);
         if (bgfx::isValid(screen))
             bgfx::destroy(screen);
         // Jobs reference no Lighting state, so pending futures can be dropped without waiting.
@@ -444,6 +468,20 @@ size_t Lighting::reload(const Level& level, Jobs& jobs) {
 size_t Lighting::pending() const {
     return data->meshJobs.size() + data->imageJobs.size() + (data->envJob.valid() ? 1 : 0);
 }
+void Lighting::show(View view) {
+    if (view >= View::Count)
+        throw std::invalid_argument("Unknown view");
+    data->show = view;
+}
+std::optional<Lighting::MeshInfo> Lighting::mesh(const std::string& key) const {
+    auto box = data->bounds.find(key);
+    if (box == data->bounds.end())
+        return {};
+    auto &c = box->second.center, &e = box->second.extent;
+    auto moving = data->dynamics.find(key);
+    auto vertices = moving != data->dynamics.end() ? moving->second.count : data->triangles.at(key).size();
+    return MeshInfo{{c[0], c[1], c[2]}, {e[0], e[1], e[2]}, vertices / 3};
+}
 std::map<std::string, std::string> Lighting::failures() const { return data->failed; }
 void Lighting::prepare(const Level& level, Jobs& jobs) {
     ENGINE_PROFILE("Prepare assets");
@@ -460,7 +498,7 @@ void Lighting::prepare(const Level& level, Jobs& jobs) {
             throw std::runtime_error(message);
 }
 std::optional<size_t> Lighting::pick(const Level& level, std::span<const Matrix> poses, Vec3 eye,
-                                     Vec3 ray) const {
+                                     Vec3 ray, float* distance) const {
     if (poses.size() != level.objects.size())
         throw std::invalid_argument("Invalid pose count");
     level.validate();
@@ -504,6 +542,8 @@ std::optional<size_t> Lighting::pick(const Level& level, std::span<const Matrix>
             }
         }
     }
+    if (found && distance)
+        *distance = closest;
     return found;
 }
 Stats Lighting::draw(const Level& level, std::span<const Matrix> poses, const Camera& cam, uint16_t w,
@@ -511,6 +551,7 @@ Stats Lighting::draw(const Level& level, std::span<const Matrix> poses, const Ca
     if (!w || !h || first + 3 >= bgfx::getCaps()->limits.maxViews)
         throw std::invalid_argument("Invalid lighting viewport");
     data->fog[0] = 0;
+    data->view = View::Shaded;
     auto casters = drawShadows(level, poses, cam, float(w) / h, first);
     auto stats = drawColor(level, poses, cam, w, h, uint16_t(first + 3), clear, false, UINT16_MAX);
     stats.draws += casters;
@@ -693,7 +734,10 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             stats.objects++;
             continue;
         }
-        bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A |
+        const bool wire = d.view == View::Wireframe;
+        if (wire)
+            d.bindEdges(o.model);
+        bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | (wire ? BGFX_STATE_PT_LINES : 0) |
                        (mode == Mode::AfterDepth ? BGFX_STATE_DEPTH_TEST_LEQUAL
                                                  : BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS));
         bgfx::setUniform(u.at("u_cascadeVP"), d.cascadeVP, 3);
@@ -701,7 +745,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         bgfx::setUniform(u.at("u_lightDir"), dir, 16);
         bgfx::setUniform(u.at("u_lightColor"), rgb, 16);
         bgfx::setUniform(u.at("u_lightCone"), cone, 16);
-        vec4("u_lightCount", float(lights), 0, 0, 0);
+        vec4("u_lightCount", float(lights), float(int(d.view)), 0, 0);
         vec4("u_cascade", d.splits[0], d.splits[1], d.splits[2], level.shadows ? 1.f : 0.f);
         vec4("u_camForward", forward.x, forward.y, forward.z, 0);
         vec4("u_eyeRough", cam.eye.x, cam.eye.y, cam.eye.z, m.roughness);
@@ -730,7 +774,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         stats.draws++;
         stats.objects++;
     }
-    if (linear && mode != Mode::Depth) {
+    if (linear && mode != Mode::Depth && (d.view == View::Shaded || d.view == View::Clay)) {
         // The environment behind everything: drawn on the far plane where nothing else wrote depth.
         bgfx::setVertexBuffer(0, d.screen);
         bgfx::setTexture(0, u.at("s_env"), environment);
@@ -740,16 +784,20 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
     return stats;
 }
 Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const Camera& cam, uint16_t w,
-                       uint16_t h, const PostSettings& post, uint16_t first, uint16_t output, uint16_t x,
+                       uint16_t h, const PostSettings& settings, uint16_t first, uint16_t output, uint16_t x,
                        uint16_t y) {
     ENGINE_PROFILE("Render frame");
-    if (!w || !h || !(post.exposure > 0 && post.exposure <= 100 && post.bloom >= 0 && post.bloom <= 10 &&
-                      post.threshold >= 0 && post.threshold <= 1000))
-        throw std::invalid_argument("Invalid render size or post settings");
-    if (post.ssao && !(post.aoRadius > 0 && post.aoRadius <= 10 && post.aoStrength >= 0 && post.aoStrength <= 4))
-        throw std::invalid_argument("Invalid ambient occlusion settings");
-    if (!(post.fog >= 0 && post.fog < 10 && post.fogHeight > 0))
-        throw std::invalid_argument("Invalid fog");
+    if (!w || !h)
+        throw std::invalid_argument("Invalid render size");
+    settings.validate();
+    auto post = settings;
+    data->view = data->show;
+    // The plain views show stored values: no light, so no bloom, exposure or tone mapping.
+    const bool raw = data->view != View::Shaded && data->view != View::Clay;
+    if (raw)
+        post.bloom = 0;
+    if (data->view == View::Wireframe)
+        post.ssao = false; // Its depth prepass would hide the edges.
     auto& d = *data;
     auto& u = d.uniform;
     const float fog[] = {post.fog, post.fogBase, 1 / post.fogHeight, post.fogSun};
@@ -779,7 +827,7 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
         bgfx::setViewRect(c.view, final ? x : 0, final ? y : 0, ow, oh); // Only the output is offset.
         bgfx::setViewClear(c.view, BGFX_CLEAR_NONE);
         vec4("u_texel", 1.f / source.width, 1.f / source.height, 0, 0);
-        vec4("u_post", post.threshold, post.bloom, post.exposure, 0);
+        vec4("u_post", post.threshold, post.bloom, post.exposure, raw ? 1.f : 0.f);
         for (size_t i = 0; i < inputs.size(); i++)
             bgfx::setTexture(uint8_t(i), u.at(i ? "s_tex1" : "s_tex0"), {c.texture(inputs[i])}, sampler);
         bgfx::setVertexBuffer(0, d.screen);

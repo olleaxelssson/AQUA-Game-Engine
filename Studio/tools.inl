@@ -371,6 +371,9 @@
             check.mark("physics debugger");
             if (ui::MenuItem("Asset inspector", nullptr, assetsOpen))
                 assetsOpen = !assetsOpen;
+            if (ui::MenuItem("Cutscene editor", nullptr, cutOpen))
+                cutOpen = !cutOpen;
+            check.mark("cutscene editor");
             if(ui::MenuItem("Campaign and sound",nullptr,campaignOpen,project.has_value()&&!sim))campaignOpen=!campaignOpen;
             check.mark("campaign");
             if (ui::MenuItem("Highland driving", nullptr, false, !sim && !dragging))

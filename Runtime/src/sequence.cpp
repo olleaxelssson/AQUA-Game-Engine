@@ -1,4 +1,5 @@
 #include <engine/sequence.hpp>
+#include <format>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
@@ -16,10 +17,15 @@ Sequence Sequence::parse(const std::string& text, const std::string& file) {
     int number = 0;
     auto fail = [&](const std::string& why) { throw std::runtime_error(file + " line " + std::to_string(number) + ": " + why); };
     std::istringstream input(text);
+    std::vector<std::string> waiting; // Comments since the last row.
     for (std::string row; std::getline(input, row);) {
         number++;
-        if (auto hash = row.find('#'); hash != row.npos)
+        if (auto hash = row.find('#'); hash != row.npos) {
+            auto from = row.find_first_not_of(" \t#", hash), to = row.find_last_not_of(" \t\r");
+            if (from != row.npos && from <= to)
+                waiting.push_back(row.substr(from, to - from + 1));
             row.erase(hash);
+        }
         while (!row.empty() && (row.back() == '\r' || row.back() == ' '))
             row.pop_back();
         std::istringstream in(row);
@@ -33,6 +39,9 @@ Sequence Sequence::parse(const std::string& text, const std::string& file) {
             fail("Start the file with length");
         if (word != "length" && time > s.end)
             fail("The time is after the end");
+        for (auto& note : waiting)
+            s.notes.push_back({word == "length" ? -1 : time, note});
+        waiting.clear();
         auto later = [&](auto& list, auto get) {
             if (!list.empty() && get(list.back()) > time)
                 fail("Write the " + word + " lines in order of time");
@@ -102,7 +111,55 @@ Sequence Sequence::parse(const std::string& text, const std::string& file) {
     }
     if (!(s.end > 0))
         fail("The sequence has no length");
+    for (auto& note : waiting)
+        s.notes.push_back({s.end, note});
     return s;
+}
+void Sequence::sort() {
+    auto by = [](auto& list, auto time) {
+        std::stable_sort(list.begin(), list.end(), [&](auto& a, auto& b) { return time(a) < time(b); });
+    };
+    by(views, [](auto& v) { return v.time; });
+    for (auto& [name, list] : marks)
+        by(list, [](auto& m) { return m.time; });
+    by(lines, [](auto& l) { return l.start; });
+    by(fades, [](auto& f) { return f.first; });
+    by(cues, [](auto& c) { return c.first; });
+    by(notes, [](auto& n) { return n.first; });
+}
+std::string Sequence::text() const {
+    std::vector<std::pair<float, std::string>> rows;
+    auto at = [](Vec3 v) { return std::format("{:.6g} {:.6g} {:.6g}", v.x, v.y, v.z); };
+    for (auto& [time, note] : notes)
+        rows.push_back({time, "# " + note});
+    rows.push_back({-.5f, std::format("length {:.6g}", end)});
+    for (auto& [time, black] : fades)
+        rows.push_back({time, std::format("fade {:.6g} {:.6g}", time, black)});
+    for (auto& v : views)
+        rows.push_back({v.time, std::format("{} {:.6g} eye {} look {} fov {:.6g}", v.cut ? "shot" : "move", v.time, at(v.eye), at(v.look), v.fov)});
+    for (auto& [name, list] : marks)
+        for (auto& m : list)
+            rows.push_back({m.time, std::format("mark {:.6g} {} at {} face {:.6g} play {}", m.time, name, at(m.position), m.yaw * 180 / pi, m.clip)});
+    for (auto& l : lines)
+        rows.push_back({l.start, std::format("say {:.6g} {:.6g} {} {}", l.start, l.length, l.speaker, l.text)});
+    for (auto& [time, name] : cues)
+        rows.push_back({time, std::format("event {:.6g} {}", time, name)});
+    std::stable_sort(rows.begin(), rows.end(), [](auto& a, auto& b) { return a.first < b.first; });
+    std::string out;
+    for (auto& [time, row] : rows)
+        out += row + "\n";
+    return out;
+}
+void Sequence::save(const std::filesystem::path& file) const {
+    auto content = text();
+    parse(content, file.filename().string());
+    auto temp = file;
+    temp += ".tmp";
+    std::ofstream f(temp);
+    f.exceptions(std::ios::failbit | std::ios::badbit);
+    f << content;
+    f.close();
+    std::filesystem::rename(temp, file);
 }
 Sequence::Frame Sequence::sample(float time) const {
     Frame out;

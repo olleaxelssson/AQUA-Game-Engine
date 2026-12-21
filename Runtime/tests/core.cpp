@@ -475,6 +475,24 @@ int run(int argc, char** argv) {
         CHECK(header.starts_with("LEVEL9") && header.ends_with("\"sky.hdr\"") && back.ambient == .7f &&
               std::abs(back.zenith.b - float(0x30) / 255) < 1e-6f &&
               std::filesystem::path(back.environment) == std::filesystem::absolute("sky.hdr").lexically_normal())
+        // The look is stored only when it differs from the defaults.
+        CHECK(back.look == PostSettings{})
+        skyLevel.save("look.level");
+        std::ifstream plain("look.level");
+        std::string words((std::istreambuf_iterator<char>(plain)), {});
+        plain.close();
+        CHECK(words.find("LOOK") == words.npos)
+        skyLevel.look.fog = .02f;
+        skyLevel.look.exposure = 1.5f;
+        skyLevel.look.antialias = false;
+        skyLevel.save("look.level");
+        CHECK(Level::load("look.level").look == skyLevel.look)
+        std::ofstream("look.level", std::ios::app) << "more\n";
+        CHECK(rejects([&] { Level::load("look.level"); }))
+        std::filesystem::remove("look.level");
+        skyLevel.look.fogHeight = 0;
+        CHECK(rejects([&] { skyLevel.validate(); }))
+        skyLevel.look = {};
         std::cout << "Environment passed\n";
     }
     {
@@ -847,6 +865,23 @@ int run(int argc, char** argv) {
         CHECK(q.sample(1.5f).line && q.sample(1.5f).line->text == "Hello there" && !q.sample(3.5f).line)
         CHECK(q.events(-1, 0).size() == 1 && q.events(0, 3).size() == 1 && q.events(3, 10).empty())
         CHECK(rejects([&] { Sequence::parse("length 5\nevent 9 late\n"); }) && rejects([&] { Sequence::parse("shot 0 eye 0 0 0\n"); }))
+        // Editing: the text form loads back to the same timeline and keeps comments.
+        auto file = Sequence::parse("# Opening\n" + q.text() + "# The end\n");
+        auto again = Sequence::parse(file.text());
+        CHECK(again.text() == file.text() && again.views.size() == file.views.size() && again.notes.size() == file.notes.size() && !file.notes.empty())
+        for (float t = 0; t < file.length(); t += .37f) {
+            auto x = file.sample(t), y = again.sample(t);
+            CHECK(length(x.camera->eye - y.camera->eye) < 1e-3f && x.black == y.black && (x.line ? x.line->text : "") == (y.line ? y.line->text : "") &&
+                  x.actors.size() == y.actors.size())
+        }
+        again.views.push_back({3, true, {1, 2, 3}, {0, 0, 0}, 50});
+        again.sort();
+        CHECK(again.sample(3).camera->eye.z == 3)
+        again.save("test.sequence");
+        CHECK(Sequence::load("test.sequence").text() == again.text())
+        again.views[0].cut = false; // Not loadable: the file must keep its old content.
+        CHECK(rejects([&] { again.save("test.sequence"); }) && Sequence::load("test.sequence").views[0].cut)
+        std::filesystem::remove("test.sequence");
         std::cout << "Sequences passed\n";
     }
     info("test", "value {}", 42);

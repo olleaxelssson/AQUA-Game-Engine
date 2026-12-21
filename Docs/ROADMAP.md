@@ -40,8 +40,8 @@ The Runtime library itself does not include bgfx example code. Only Studio and H
 | Textures made in code, changing meshes | Done | `Lighting::setImage` (with mipmaps) and `Lighting::updateMesh` for CPU-skinned characters. |
 | Character controller | Done | `Character` on Jolt `CharacterVirtual`: steps, slopes, walls. `Physics::place` and `enable` move or remove fixed bodies. |
 | Skeletal animation | Done | `engine/animation.hpp`: text clips, blending, two-bone reach, CPU skinning. Open: import of skinned glTF, GPU skinning. |
-| In-engine cutscenes | Done | `engine/sequence.hpp`: cameras, actor marks, lines, fades and events from a text file. Open: a timeline in Studio. |
-| Height fog | Done | `PostSettings::fog`. Off by default. Open: controls in Studio. |
+| In-engine cutscenes | Done | `engine/sequence.hpp`: cameras, actor marks, lines, fades and events from a text file. Studio has a timeline editor; `Sequence::text` and `save` write the file. Open: playing character clips in Studio. |
+| Height fog | Done | `PostSettings::fog`. Off by default. Studio edits it and levels store it (`Level::look`). |
 | Audio stream | Done | `engine/audio.hpp`, Windows only. Open: Slipline and Studio still have their own output code. |
 | OBJ import | Done | Unchanged. OBJ data is not converted from right-handed to left-handed space, so OBJ models appear mirrored on Z. Fixing it changes existing levels. |
 | glTF 2.0 and GLB import | Done | cgltf 1.15 from bgfx/3rdparty. Meshes, primitives, node hierarchy, TRS and matrix transforms, base color, metallic-roughness, normal, occlusion and emissive textures, embedded and external images. |
@@ -64,7 +64,9 @@ The Runtime library itself does not include bgfx example code. Only Studio and H
 | HDR target, bloom, tone mapping, anti-aliasing | Done | `Lighting::render`: RGBA16F scene target, threshold prefilter and a 5-level bloom chain, ACES fit with exposure, FXAA. GPU tests check each on all three backends. `Lighting::draw` keeps the old in-shader tone mapping for hosts that composite into their own target. |
 | SSAO | Done | Graph passes: depth prepass (shares `vs_lit`, so the scene draws with LEQUAL over identical depth), half-resolution AO from depth with normals from position derivatives (12 samples, per-pixel rotation), 4×4 blur, then the scene applies AO to ambient light only. Studio toggles it and sets radius and strength. GPU test: SSAO only darkens pixels on all three backends. The prepass doubles geometry draws. No bilateral (depth-aware) blur, so AO can bleed slightly across silhouettes. |
 | Render graph | Partial | `engine/graph.hpp` `FrameGraph`: declared reads and writes, in-place modify (a pass that reads and writes a resource), dead-pass culling, transient texture aliasing, consecutive bgfx views. CPU tests cover culling, ordering, aliasing and errors. The sun cascades are their own pass that writes an imported atlas, which the scene pass reads. Highland's `Renderer` does not use the graph. |
-| GPU profiling, occlusion culling, automatic LOD | Planned | meshoptimizer is available in bgfx/3rdparty for LOD. |
+| GPU profiling | Done | Studio's Performance panel shows the GPU time of each pass from bgfx timers, and records frames to CSV. |
+| Debug render views | Done | `Lighting::show`: base color, normals, roughness, metallic, occlusion, clay, cascades, depth, wireframe. GPU test on all three backends. |
+| Occlusion culling, automatic LOD | Planned | meshoptimizer is available in bgfx/3rdparty for LOD. |
 | Frustum culling in `Lighting` | Done | Shares the clip-plane box test with `Renderer`. The color pass culls against the camera. The shadow pass culls casters against the sun volume. Studio shows the culled count. The GPU benefit was not measured. |
 
 ## 4. Scene editor
@@ -84,6 +86,8 @@ The Runtime library itself does not include bgfx example code. Only Studio and H
 | Prefabs | Built | `.prefab` files are level files with one root and its descendants (`savePrefab`, `loadPrefab`). An instance root records its file (`Object::prefab`, LEVEL7). `Level::load` rebuilds every instance's parts from its file (`refreshPrefabs`) and keeps the root's name, transform and parent. A missing file keeps the saved parts. Studio: place from Content (at the orbit target), Save as prefab..., Apply (writes the instance and updates all instances), Unlink. Limits: edits to an instance's parts are lost on reload (no per-part overrides), nested prefabs are not linked, and Apply cannot be undone in the file. Core test and TestStudio (placement) cover it; Apply and Save as prefab... have no UI test. |
 | Model previews | Done | Content rows for models (OBJ, glTF, GLB), prefabs and materials (on a sphere) show 64 px renders. Engine `previewLevel` and `previewCamera` (bounds framing) build the scene on a worker; a separate `Lighting` loads and renders one preview at a time into its own framebuffer (views 200+), so the open level's assets are not evicted. OpenGL targets are flipped when drawn. Core test and TestStudio (log check) cover it; frames inspected on all three backends. Previews are not refreshed when a file changes. |
 | Multiple scenes | Built | Scene tabs above the toolbar. Each tab keeps its level, file, undo and redo, selection, camera and saved state; the active one lives in Studio's members and the others are stashed. "+" opens an empty tab; a .level from Content or a drop opens in a new tab (or shows its tab). Closing an unsaved tab uses the Save / Don't save / Cancel prompt; middle click closes. Tabs are locked during play. Background tabs autosave, and exit asks about every unsaved tab. TestStudio covers new tab, switch back and close without saving; the exit prompts for several tabs are not tested (automated runs skip them). |
+| Developer tools | Done | Command line, performance, scene report, render views, overlays, simulation speed, walk mode, screenshots. See [Studio-developer.md](Studio-developer.md). TestDeveloper covers them; the overlays and most render views were checked in pictures. |
+| Cutscene editor | Built | Timeline with drag, fields, undo, preview and camera path. TestDeveloper covers add, drag, undo, save and play. Keys cannot be selected in groups or copied. |
 | Projects and project hub | Built | A project is a folder with `project.engine` (PROJECT1: name, start level), `Assets/{Models,Textures,Materials,Prefabs}` and `Levels/` (sample assets are sorted by `assetFolder` and copied with `copyAssets`, which keeps IDs and rewrites references between the copies) (engine `Project`, `createProject`, recent list `readRecent`/`writeRecent`/`touchRecent`; core test "Projects"). Studio starts in a hub: recent projects with last-opened time, New project (name, location with folder picker, sample scene or empty), Add existing, Show in Explorer, Remove from list, missing folders flagged; `--project <folder>` skips it. The engine folder (shaders, layout, `Studio.projects`, logs) is fixed at launch; the open project is the working folder. TestStudio covers create, reopen and remove. Not yet: per-project settings, project templates beyond the sample, rename or delete of a project from the hub. |
 
 ## 5. Physics and gameplay
@@ -91,8 +95,8 @@ The Runtime library itself does not include bgfx example code. Only Studio and H
 | Item | Status |
 |---|---|
 | Capsule, convex hull and static mesh colliders | Planned |
-| Collision layers, triggers, raycasts and events | Done | Engine API, covered by the core test "Collision layers, triggers, contact events and ray casts". `Object::layer` (0–15) and `Object::collides` (mask) use Jolt's `ObjectLayerPairFilterMask` (Jolt built with 32-bit object layers); `Object::trigger` makes a Fixed body a sensor. `Physics::contacts()` returns begin and end events (solid and trigger) since the last call; `Physics::raycast(from, direction, length, layers)` returns object, point, normal and distance, skipping triggers. Saved in LEVEL9; older levels load with layer 0, all layers, no trigger. Not in Studio's Inspector yet. One broad phase layer for all bodies (`shortcut:` in physics.cpp). |
-| Character controller | Planned |
+| Collision layers, triggers, raycasts and events | Done | Engine API, covered by the core test "Collision layers, triggers, contact events and ray casts". `Object::layer` (0–15) and `Object::collides` (mask) use Jolt's `ObjectLayerPairFilterMask` (Jolt built with 32-bit object layers); `Object::trigger` makes a Fixed body a sensor. `Physics::contacts()` returns begin and end events (solid and trigger) since the last call; `Physics::raycast(from, direction, length, layers)` returns object, point, normal and distance, skipping triggers. Saved in LEVEL9; older levels load with layer 0, all layers, no trigger. Studio edits them under Body and parent. One broad phase layer for all bodies (`shortcut:` in physics.cpp). |
+| Character controller | Done | `Character` (section 1). Studio's walk mode uses it. |
 | Constraints and joints | Planned |
 | Gameplay components and lifecycle callbacks | Planned |
 | Input action mapping and controllers | Planned |
@@ -105,7 +109,7 @@ The Runtime library itself does not include bgfx example code. Only Studio and H
 | World partition with asynchronous regions and persistent object state | Planned | Generalize from Highland. |
 | Terrain, sculpting, painting | Planned | |
 | Vegetation and foliage instancing | Planned | |
-| Time of day, weather, fog, sky | Planned | |
+| Time of day, weather | Planned | |
 
 ## 7. Audio, animation and scripting
 

@@ -8,8 +8,9 @@
 struct EditorCheck {
     int frame = 0;
     bool director = false, recoveryTest = false;
-    bool course = false, campaign = false, author = false;
+    bool course = false, campaign = false, author = false, developer = false;
     float marbleX = 0, marbleZ = 0, targetX = 0;
+    ImVec2 grip{};
     int clearedAt = 0, stage = 0;
     bool won = false;
     bool enabled = false, hub = false; // hub: the project hub schedule instead of the editor one.
@@ -45,6 +46,51 @@ struct EditorCheck {
             int t = frame - at;
             m.m_buttons[button] = t == 1 || t == 2 || (twice && (t == 4 || t == 5));
         };
+        if (developer) {
+            using K = entry::Key;
+            auto type = [&](int start, const std::string& value) {
+                if (frame >= start && frame < start + int(value.size())) {
+                    const uint8_t ch[4] = {uint8_t(value[frame - start]), 0, 0, 0};
+                    inputChar(1, ch);
+                }
+            };
+            for (auto k : {K::KeyW, K::Esc, K::F4, K::End})
+                inputSetKeyState(k, 0, false);
+            // The command line runs a file of commands. It opens a new cutscene at the end.
+            click(20, "developer");
+            click(30, "open command line");
+            type(42, "run commands.txt");
+            inputSetKeyState(K::Return, 0, frame == 62);
+            // Cutscene editor.
+            click(80, "+ Speech");
+            click(90, "+ Fade");
+            click(100, "+ Actor mark");
+            click(110, "cut undo");
+            click(120, "cut redo");
+            click(130, "cut save");
+            click(140, "cut play");
+            click(150, "cut play"); // Now labelled Pause.
+            if (frame == 158)
+                grip = where["first line"];
+            if (frame >= 158 && frame < 176) { // Drag the spoken line to a later time.
+                m.m_mx = int(grip.x) + std::clamp(frame - 161, 0, 10) * 12;
+                m.m_my = int(grip.y);
+                m.m_buttons[entry::MouseButton::Left] = frame >= 160 && frame < 174;
+            }
+            click(180, "cut save");
+            // Panels by key, then walk forward and stop with Escape.
+            inputSetKeyState(K::F4, 0, frame == 200);
+            click(210, "developer");
+            click(220, "walk");
+            inputSetKeyState(K::KeyW, 0, frame >= 240 && frame < 300);
+            inputSetKeyState(K::Esc, 0, frame == 310);
+            if (frame > 322 && frame < 340) { // Fly: right button and W over the 3D view.
+                m.m_mx = 600, m.m_my = 250;
+                m.m_buttons[entry::MouseButton::Right] = frame > 323;
+                inputSetKeyState(K::KeyW, 0, frame > 324);
+            }
+            return;
+        }
         if (director) {
             click(8, "tools");
             click(18, "campaign");

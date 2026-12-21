@@ -1,0 +1,49 @@
+# Studio developer tools and cutscenes
+
+Start Studio.cmd and open a project. The **Developer** button is in the top bar. The cutscene editor is in **Tools**.
+
+## Developer menu
+
+| Task | Control |
+| --- | --- |
+| Run commands | Press **F2**. Type **help** and press Enter. Tab completes a name. Up and Down show earlier commands. |
+| Measure the frame | Press **F4**. The panel shows frame and GPU time, the GPU time of each pass and the CPU sections. **Record 600 frames** writes Studio.performance.csv in the engine folder. |
+| Find problems in a scene | Select **Scene report**. Click a problem to select its object. The report lists missing files, assets that did not load, duplicates in one place, empty groups and the triangles of each model. |
+| See one input of the lighting | Select **Render view**: base color, normals, roughness, metallic, occlusion, clay, shadow cascades, depth or wireframe. A label in the view shows the active mode. |
+| See hidden things | Select **Overlays**: floor grid, colliders, bounding boxes, lights and names. Overlays draw on top of the scene. |
+| Slow the simulation down | Select **Simulation speed**. |
+| Walk through the scene | Select **Walk in scene**. Use W, A, S and D. Hold the right button to look. Shift runs and Space jumps. Esc stops. Set the floor's body to Static first. |
+| Take a picture | Select **Take screenshot**. The file goes to the Screenshots folder in the engine folder. |
+
+Type a setting name to read it, or a name and a value to change it, for example `fog 0.02`. Changes to the scene support Undo. To run the same commands again, write them in a text file and type `run file.txt`. Studio also runs a file at start: `Studio.cmd --run file.txt`. A file stops at its first error.
+
+## Move and arrange
+
+| Task | Control |
+| --- | --- |
+| Fly | Hold the right mouse button in the view. Use W, A, S and D, and Q and E for down and up. Shift is faster. |
+| Copy between scenes | Press Ctrl+C. Change to another tab. Press Ctrl+V. |
+| Put objects on the floor | Select them and press End. |
+| Make a row | Select **Arrange**. Set Copies and Step. Click Repeat. |
+
+## Fog and look
+
+Expand **Rendering** in the Inspector. Exposure, bloom, FXAA, ambient occlusion and fog are saved in the level and support Undo. A level with default values has no extra data. Older levels load with the default values. A build of Studio from before this change cannot open a level with other values.
+
+## Cutscene editor
+
+A cutscene is a `.sequence` text file. The format is in Runtime/include/engine/sequence.hpp.
+
+1. Open **Tools → Cutscene editor**. Click **New**, or double-click a `.sequence` file in Content. A new cutscene starts from the current view.
+2. Move the view. Click the ruler to set the time. Click **+ Camera** to add a shot there.
+3. Select the shot. To make the camera travel, select **Move here from the previous view**. **Set from view** stores the current view in it.
+4. Type an actor name and click **+ Actor mark**. An object at the top level of the scene with the same name moves with the marks in the preview. The clip name is for the game. Studio does not play character animation.
+5. Add speech, fades and events. Drag an entry to change its time. Press Delete to remove it.
+6. Click **Play** to look through the camera. Clear **Preview** to see the camera path and the actors in the scene.
+7. Click **Save**. Studio checks that the file loads again before it replaces the old one. Comments stay in the file. Rows are written in order of time.
+
+The cutscene has its own Undo and Redo, separate from the scene.
+
+## Verification
+
+Run Scripts/TestDeveloper.ps1. It operates the panels with clicks and keys in an isolated folder, then compares render views on Direct3D 11, Vulkan and OpenGL.
