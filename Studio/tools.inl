@@ -1,5 +1,8 @@
     ImGuiStyle originalStyle;
-    int scalePercent = 100, appliedScale = 0;
+    int scalePercent = 100, appliedScale = 0, normalScale = 100;
+    static constexpr int smallest = 30, largest = 150;
+    bool bigView = false;                    // Small panels at the edges and nearly the whole window for the 3D view.
+    std::string normalLayout, restoreLayout; // Of the panels before the big view, and what to load before the next frame.
     bool worldAxes = false;
     bool settingsOpen = false, physicsOpen = false, assetsOpen = false, roadOpen = false;
     bool roadPaused = false, roadLoaded = false;
@@ -17,30 +20,67 @@
         style = originalStyle;
         style.ScaleAllSizes(scaleFactor());
         style.FontScaleMain = scaleFactor();
+        // Panels keep their size in letters, so the 3D view gets the space that small panels leave.
+        if (appliedScale && !resetLayout && restoreLayout.empty())
+            resizePanels(ui::DockContextFindNodeByID(ui::GetCurrentContext(), dockId), float(scalePercent) / appliedScale);
         appliedScale = scalePercent;
     }
+    ImGuiID dockId = 0;
+    static void resizePanels(ImGuiDockNode* n, float k) {
+        if (!n || !n->IsSplitNode())
+            return;
+        for (int i : {0, 1}) {
+            auto *side = n->ChildNodes[i], *rest = n->ChildNodes[1 - i];
+            if (!rest->HasCentralNodeChild && !rest->IsCentralNode())
+                continue;
+            int axis = n->SplitAxis;
+            side->SizeRef[axis] = std::clamp(side->Size[axis] * k, 20.f, std::max(20.f, n->Size[axis] * .45f));
+            resizePanels(rest, k);
+        }
+    }
+    void setBigView(bool on) {
+        if (on == bigView)
+            return;
+        bigView = on;
+        immersive = false;
+        if (on) {
+            normalLayout = ui::SaveIniSettingsToMemory();
+            normalScale = scalePercent;
+            scalePercent = std::min(scalePercent, 60);
+            resetLayout = true;
+        } else {
+            scalePercent = normalScale;
+            restoreLayout = std::exchange(normalLayout, {});
+            resetLayout = restoreLayout.empty(); // Studio started in the big view.
+        }
+    }
+    void zoomUi(int steps) { scalePercent = std::clamp(scalePercent + steps * 10, smallest, largest); }
     void scaleSettings() {
         if (!settingsOpen)
             return;
         auto* vp = ui::GetMainViewport();
         ui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Always, {.5f, .5f});
         ui::SetNextWindowSize(
-            {std::min(vp->Size.x - 16, 410 * scaleFactor()), std::min(vp->Size.y - 32, 466 * scaleFactor())});
+            {std::min(vp->Size.x - 16, 410 * scaleFactor()), std::min(vp->Size.y - 32, 496 * scaleFactor())});
         if (ui::Begin("Editor Settings", &settingsOpen,
                       ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings)) {
             title("INTERFACE");
             ui::Text("UI scale    %d%%", scalePercent);
             ui::SetNextItemWidth(-1);
-            ui::SliderInt("##scalePercent", &scalePercent, 80, 150, "%d%%", ImGuiSliderFlags_AlwaysClamp);
-            for (int n : {80, 100, 125, 150}) {
-                if (n != 80)
+            ui::SliderInt("##scalePercent", &scalePercent, smallest, largest, "%d%%", ImGuiSliderFlags_AlwaysClamp);
+            for (int n : {40, 60, 80, 100, 125, 150}) {
+                if (n != 40)
                     ui::SameLine();
                 auto label = std::to_string(n) + "%";
                 if (ui::Button(label.c_str()))
                     scalePercent = n;
                 check.mark("scale" + std::to_string(n));
             }
-            ui::TextDisabled("Ctrl+0 restores 100%%");
+            ui::TextDisabled("Ctrl - and Ctrl +, or Ctrl and the wheel. Ctrl+0: 100%%");
+            bool big = bigView;
+            if (ui::Checkbox("Big 3D view", &big))
+                setBigView(big);
+            ui::SetItemTooltip("Small panels at the edges, and the 3D view in the rest of the window");
             ui::Spacing();
             title("VIEWPORT");
             ui::SetNextItemWidth(-1);
@@ -73,7 +113,7 @@
     void persistScale() {
         if (!automated || check.enabled) {
             std::ofstream out(engineRoot / "Studio.scale");
-            if (!(out << scalePercent << '\n'))
+            if (!(out << scalePercent << (bigView ? " " + std::to_string(normalScale) : "") << '\n'))
                 message = "Could not save Studio.scale";
         }
     }
@@ -203,59 +243,6 @@
             o.joints.emplace_back();
         }
         ui::TreePop();
-    }
-    void componentFields(Object& o) {
-        for (size_t k = 0; k < o.components.size(); k++) {
-            auto& c = o.components[k];
-            auto* type = findComponent(c.type);
-            ui::PushID(int(k));
-            ui::SeparatorText(c.type.c_str());
-            if (type && !type->help.empty())
-                ui::SetItemTooltip("%s", type->help.c_str());
-            if (auto problem = componentProblem(o, c); !problem.empty())
-                ui::TextWrapped("%s", problem.c_str());
-            if (type)
-                for (auto& f : type->fields) {
-                    auto it = c.values.find(f.name);
-                    float value = it == c.values.end() ? f.value : it->second;
-                    ui::PushID(f.name.c_str());
-                    bool edited;
-                    if (f.whole && f.low == 0 && f.high == 1) {
-                        bool on = value > 0;
-                        edited = ui::Checkbox(f.name.c_str(), &on);
-                        value = on;
-                    } else {
-                        auto format = f.name + (f.whole ? "  %.0f" : "  %.2f");
-                        edited = ui::DragFloat("##value", &value, f.whole ? .1f : (f.high - f.low) > 1000 ? 1.f : .05f, f.low, f.high, format.c_str(),
-                                               ImGuiSliderFlags_AlwaysClamp);
-                    }
-                    if (edited)
-                        c.values[f.name] = f.whole ? std::round(value) : value;
-                    changed();
-                    if (!f.help.empty())
-                        ui::SetItemTooltip("%s", f.help.c_str());
-                    ui::PopID();
-                }
-            bool gone = ui::SmallButton("Remove component");
-            ui::PopID();
-            if (gone) {
-                history(level);
-                o.components.erase(o.components.begin() + k);
-                break;
-            }
-        }
-        if (o.components.size() < 8 && ui::BeginCombo("##add", "Add component")) {
-            for (auto& t : componentTypes()) {
-                auto problem = componentProblem(o, Component{t.name, {}});
-                if (ui::Selectable(t.name.c_str(), false, problem.empty() ? 0 : ImGuiSelectableFlags_Disabled)) {
-                    history(level);
-                    o.components.push_back({t.name, {}});
-                }
-                if (ui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                    ui::SetTooltip("%s%s%s", t.help.c_str(), problem.empty() ? "" : "\n", problem.c_str());
-            }
-            ui::EndCombo();
-        }
     }
     std::vector<Physics::Contact> contacts;
     std::optional<Physics::Hit> hit;

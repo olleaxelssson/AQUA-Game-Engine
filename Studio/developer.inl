@@ -517,6 +517,8 @@
                          },
                          help};
         };
+        session("ui_scale", &scalePercent, float(smallest), float(largest), "Interface size in percent");
+        out["big_view"] = {[this] { return float(bigView); }, [this](float v) { setBigView(v > 0); }, "Small panels and a big 3D view, 0 or 1"};
         session("fov", &camera.fov, 15, 110, "Editor camera field of view");
         session("time_scale", &timeScale, .05f, 4, "Simulation speed");
         session("view", &renderView, 0, float(std::size(viewNames) - 1), "Render view number, 0 is shaded");
@@ -716,6 +718,11 @@
                               level = std::move(next);
                               print("{} on {} objects", a[0], n);
                           }};
+        c["script"] = {"script <name>", "Make a C++ script and add it to the selection", 1, [this, editing](Words a) {
+                           editing();
+                           newScript(a[0]);
+                           print("{}", message);
+                       }};
         c["uncomponent"] = {"uncomponent [type]", "Remove components from the selection", 0, [this, editing](Words a) {
                                 editing();
                                 auto old = level;

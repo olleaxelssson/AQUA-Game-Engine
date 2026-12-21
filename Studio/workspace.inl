@@ -139,6 +139,11 @@
         };
         addCommand(immersive ? "Restore panels" : "Maximize viewport", "Ctrl+Space",
                    [this] { immersive = !immersive; });
+        addCommand(bigView ? "Normal view" : "Big view", "", [this] { setBigView(!bigView); });
+        addCommand("Smaller interface", "Ctrl -", [this] { zoomUi(-1); });
+        addCommand("Larger interface", "Ctrl +", [this] { zoomUi(1); });
+        if (!sim)
+            addCommand("Build scripts", "", [this] { rebuildAsked = true; });
         addCommand("Editor settings", "", [this] { settingsOpen = true; });
         addCommand("Physics debugger", "", [this] { physicsOpen = true; });
         if(project && !sim)addCommand("Campaign and sound","",[this]{campaignOpen=true;});
@@ -316,7 +321,7 @@
                 else if (vp->Size.x > 750 * scaleFactor())
                     ui::SameLine(0, 20);
                 ui::BeginDisabled(dragging);
-                if (primary(sim ? "Stop" : "Play", {68, 0}))
+                if (primary(sim ? "Stop" : "Play", {68 * scaleFactor(), 0}))
                     pending = [this] { togglePlay(); };
                 check.mark("Play");
                 if (sim) {
@@ -338,12 +343,17 @@
                 ui::SameLine();
                 developerMenu();
                 float buttons = ui::CalcTextSize(compact ? "Find" : "Commands   Ctrl+K").x +
-                                ui::CalcTextSize(immersive ? "Restore" : "Maximize").x +
-                                4 * ui::GetStyle().FramePadding.x + ui::GetStyle().ItemSpacing.x + 10;
+                                ui::CalcTextSize(immersive ? "Restore" : "Maximize").x + ui::CalcTextSize("Big view").x +
+                                6 * ui::GetStyle().FramePadding.x + 2 * ui::GetStyle().ItemSpacing.x + 10;
                 ui::SameLine(std::max(ui::GetItemRectMax().x + 10, vp->Size.x - buttons));
                 if (ui::Button(compact ? "Find" : "Commands   Ctrl+K"))
                     requestCommands = true;
                 check.mark("commands");
+                ui::SameLine();
+                if (bigView ? primary("Big view") : ui::Button("Big view"))
+                    setBigView(!bigView);
+                check.mark("big view");
+                ui::SetItemTooltip("Small panels at the edges, and the 3D view in the rest of the window");
                 ui::SameLine();
                 if (ui::Button(immersive ? "Restore" : "Maximize"))
                     immersive = !immersive;

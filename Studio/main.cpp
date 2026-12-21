@@ -204,6 +204,7 @@ struct Studio : entry::AppI {
             recovery = autosavePath();
         recent = readRecent(recentFile);
         bool hubTest = false, autoPlay=false;
+        std::string toOpen;
         for (int i = 1; i < argc; i++) {
             std::string arg = argv[i];
             hubTest |= arg == "--hub";
@@ -212,8 +213,12 @@ struct Studio : entry::AppI {
             check.campaign |= check.enabled && arg=="--campaign-check";
             check.recoveryTest |= check.enabled && arg=="--recovery-check";
             check.developer |= check.enabled && arg == "--developer-check";
+            check.components |= check.enabled && arg == "--component-check";
+            check.stopBig |= arg == "--stop-big";
             check.terrain |= check.enabled && arg == "--terrain-check";
-            if (arg == "--run" && i + 1 < argc)
+            if (arg == "--open" && i + 1 < argc)
+                toOpen = fs::absolute(argv[++i]).string();
+            else if (arg == "--run" && i + 1 < argc)
                 startupCommands = fs::absolute(argv[++i]).string();
             check.director |= check.enabled && arg=="--director-check";
             check.author |= check.enabled && arg=="--campaign-author";
@@ -228,7 +233,15 @@ struct Studio : entry::AppI {
                     hub = true;
                 }
         }
-        if (!project && (!automated || hubTest))
+        if (!toOpen.empty() && !hub)
+            try {
+                if (fs::absolute(file).lexically_normal() != fs::path(toOpen).lexically_normal())
+                    open(fs::proximate(toOpen).generic_string());
+            } catch (const std::exception& e) {
+                message = e.what();
+                error("studio", "Cannot open {}: {}", toOpen, e.what());
+            }
+        if (!project && toOpen.empty() && (!automated || hubTest))
             hub = true; // Studio starts in the hub unless a project was named.
         check.hub = hubTest;
         auto location = !recent.empty() ? recent[0].folder.parent_path()
@@ -242,9 +255,14 @@ struct Studio : entry::AppI {
         camera.clear = 0x172230ff;
         workspaceStyle();
         originalStyle = ui::GetStyle();
-        int pref = 100;
-        if ((!automated || (check.enabled && check.hub)) && (std::ifstream(engineRoot / "Studio.scale") >> pref))
-            scalePercent = std::clamp(pref, 80, 150);
+        int pref = 100, before = 0;
+        std::ifstream scaleFile(engineRoot / "Studio.scale");
+        if ((!automated || (check.enabled && check.hub)) && (scaleFile >> pref))
+            scalePercent = std::clamp(pref, smallest, largest);
+        if (!automated && scaleFile >> before) // A second number: the scale to go back to from the big view.
+            bigView = true, normalScale = std::clamp(before, smallest, largest);
+        for (auto& problem : scriptProblems())
+            error("scripts", "{}", problem);
         if (automated)
             for (int i = 1; i < argc; ++i) {
                 auto arg = std::string(argv[i]);
@@ -992,25 +1010,31 @@ struct Studio : entry::AppI {
         if (!(ui::GetIO().ConfigFlags & ImGuiConfigFlags_DockingEnable))
             return; // DockBuilder needs docking; without it the panels float.
         auto* vp = ui::GetMainViewport();
-        ImGuiID id = ui::GetID("StudioDock");
+        ImGuiID id = dockId = ui::GetID("StudioDock");
         if (immersive) {
             ui::DockSpaceOverViewport(id,vp,ImGuiDockNodeFlags_KeepAliveOnly | ImGuiDockNodeFlags_PassthruCentralNode);
             vx=vp->WorkPos.x; vy=vp->WorkPos.y;
             vw=vp->WorkSize.x; vh=vp->WorkSize.y;
             return;
         }
-        if (resetLayout || !ui::DockBuilderGetNode(id)) {
+        if ((resetLayout && appliedScale == scalePercent) || !ui::DockBuilderGetNode(id)) { // A new scale applies next frame.
             resetLayout = false;
             ui::DockBuilderRemoveNode(id);
             ui::DockBuilderAddNode(id, ImGuiDockNodeFlags_DockSpace | ImGuiDockNodeFlags_PassthruCentralNode);
             ui::DockBuilderSetNodeSize(id, vp->WorkSize);
             ImGuiID centre = id;
-            auto left = ui::DockBuilderSplitNode(centre, ImGuiDir_Left, .18f, nullptr, &centre);
-            auto right = ui::DockBuilderSplitNode(centre, ImGuiDir_Right, .27f, nullptr, &centre);
-            auto bottom = ui::DockBuilderSplitNode(centre, ImGuiDir_Down, .35f, nullptr, &centre);
-            auto top = ui::DockBuilderSplitNode(centre, ImGuiDir_Up, std::clamp(84.f*scaleFactor()/(vp->WorkSize.y*.65f),.1f,.33f), nullptr, &centre);
-            ImGuiID console = 0;
-            auto browser = ui::DockBuilderSplitNode(bottom, ImGuiDir_Left, .5f, nullptr, &console);
+            // Panels have a size in letters and a largest share, so the 3D view gets the rest of a large window.
+            const float s = scaleFactor(), w = vp->WorkSize.x, h = vp->WorkSize.y;
+            auto left = ui::DockBuilderSplitNode(centre, ImGuiDir_Left, std::min(.18f, 250 * s / w), nullptr, &centre);
+            auto right = ui::DockBuilderSplitNode(centre, ImGuiDir_Right, std::min(.27f, 330 * s / (w * .82f)), nullptr, &centre);
+            ImGuiID browser = 0, console = 0;
+            if (bigView)
+                console = browser = ui::DockBuilderSplitNode(left, ImGuiDir_Down, .45f, nullptr, &left);
+            else {
+                auto bottom = ui::DockBuilderSplitNode(centre, ImGuiDir_Down, std::min(.35f, 260 * s / h), nullptr, &centre);
+                browser = ui::DockBuilderSplitNode(bottom, ImGuiDir_Left, .5f, nullptr, &console);
+            }
+            auto top = ui::DockBuilderSplitNode(centre, ImGuiDir_Up, std::clamp(84.f*s/(h*(bigView ? 1 : .65f)),.03f,.33f), nullptr, &centre);
             ui::DockBuilderDockWindow("Scene", left);
             ui::DockBuilderDockWindow("Inspector", right);
             ui::DockBuilderDockWindow("Content", browser);
@@ -1496,6 +1520,7 @@ struct Studio : entry::AppI {
 #include "tools.inl"
 #include "developer.inl"
 #include "terrain.inl"
+#include "components.inl"
 #include "timeline.inl"
 #include "workspace.inl"
     std::set<int> folded;
@@ -1714,6 +1739,7 @@ struct Studio : entry::AppI {
                 if(ui::GetContentRegionAvail().x>193*scaleFactor())ui::SameLine();
                 ui::Checkbox("Cast shadow", &o.cast);
                 changed();
+                if (ui::CollapsingHeader("Transform", ImGuiTreeNodeFlags_DefaultOpen)) {
                 vectorFields("Position",t.position.x,t.position.y,t.position.z,.025f);
                 vectorFields("Rotation (rad)",t.rotation.x,t.rotation.y,t.rotation.z,.015f);
                 if (o.model == "@sphere") {
@@ -1724,6 +1750,7 @@ struct Studio : entry::AppI {
                     changed();
                 } else
                     vectorFields("Scale",t.scale.x,t.scale.y,t.scale.z,.02f,true);
+                }
                 if (ui::CollapsingHeader("Material", ImGuiTreeNodeFlags_DefaultOpen)) {
                     auto& m = o.material;
                     if (!o.materialFile.empty()) {
@@ -1797,6 +1824,8 @@ struct Studio : entry::AppI {
                         return;
                     }
                 }
+                if (std::exchange(showBody, false))
+                    ui::SetNextItemOpen(true);
                 if (ui::CollapsingHeader("Body and parent")) {
                     if (o.role==GameRole::None && o.parent < 0 && !o.model.empty()) {
                         int body = int(o.body);
@@ -1835,11 +1864,11 @@ struct Studio : entry::AppI {
                 }
             }
         }
-        if (!sim && !level.objects.empty() && level.objects[selected].role == GameRole::None &&
-            ui::CollapsingHeader(std::format("Components ({})###components", level.objects[selected].components.size()).c_str(),
-                                 level.objects[selected].components.empty() ? 0 : ImGuiTreeNodeFlags_DefaultOpen))
-            componentFields(level.objects[selected]);
-        if (ui::CollapsingHeader("Lighting", ImGuiTreeNodeFlags_DefaultOpen)) {
+        if (!sim && !level.objects.empty() && level.objects[selected].role == GameRole::None)
+            componentFields();
+        ui::Spacing();
+        title("SCENE");
+        if (ui::CollapsingHeader("Lighting")) {
             ui::Checkbox("Sun shadows", &level.shadows);
             changed();
             ui::Text("Sun direction");
@@ -2081,7 +2110,7 @@ struct Studio : entry::AppI {
                 select(int(*hit), ui::GetIO().KeyCtrl);
     }
     bool update() override {
-        if (entry::processWindowEvents(window, debug, resetFlags))
+        if (entry::processWindowEvents(window, debug, resetFlags) || quitting)
             return false;
         if (window.m_width) {
             width = window.m_width;
@@ -2099,13 +2128,26 @@ struct Studio : entry::AppI {
             applyScale();
             persistScale();
         }
+        if (!restoreLayout.empty()) {
+            ui::LoadIniSettingsFromMemory(restoreLayout.data(), restoreLayout.size());
+            restoreLayout.clear();
+        }
         check.input(mouse);
         imguiBeginFrame(mouse.m_mx, mouse.m_my,
                         (mouse.m_buttons[entry::MouseButton::Left] ? IMGUI_MBUT_LEFT : 0) |
                             (mouse.m_buttons[entry::MouseButton::Right] ? IMGUI_MBUT_RIGHT : 0) |
                             (mouse.m_buttons[entry::MouseButton::Middle] ? IMGUI_MBUT_MIDDLE : 0),
                         mouse.m_mz, uint16_t(width), uint16_t(height));
-        if(ui::GetIO().KeyCtrl && ui::IsKeyPressed(ImGuiKey_0,false))scalePercent=100;
+        if (auto& io = ui::GetIO(); io.KeyCtrl) {
+            if (ui::IsKeyPressed(ImGuiKey_0, false))
+                scalePercent = 100;
+            if (ui::IsKeyPressed(ImGuiKey_Minus) || ui::IsKeyPressed(ImGuiKey_KeypadSubtract))
+                zoomUi(-1);
+            if (ui::IsKeyPressed(ImGuiKey_Equal) || ui::IsKeyPressed(ImGuiKey_KeypadAdd))
+                zoomUi(1);
+            if (io.WantCaptureMouse && io.MouseWheel != 0) // Over a panel. Over the 3D view the wheel moves the camera.
+                zoomUi(io.MouseWheel > 0 ? 1 : -1);
+        }
         if(course && stopCourse)togglePlay();
         if(course){
             window.m_dropFile.clear();
@@ -2152,6 +2194,7 @@ struct Studio : entry::AppI {
             shortcuts();
             dialogs();
             cutDialog();
+            rebuildDialog();
             autosave(bx::toSeconds<double>(timer.getDeltaTime()));
         } catch (const std::exception& e) {
             message = e.what();

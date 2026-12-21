@@ -68,9 +68,9 @@ Commands: `joint hinge "Far post" -0.5 0 0`, `joint rope world`, `unjoint` and `
 
 ## Components
 
-A component gives an object behaviour in Play, such as a lift or a switch. Select the object and use **Components** in the Inspector. See [Components.md](Components.md).
+A component gives an object behaviour in Play, such as a lift or a switch. Select the object and click **Add component** in the Inspector. The same list makes a new C++ script. See [Components.md](Components.md).
 
-Commands: `component Move y 3 channel 1` adds a component to the selection or changes its fields. `uncomponent Move` removes it.
+Commands: `component Move y 3 channel 1` adds a component to the selection or changes its fields. `uncomponent Move` removes it. `script Bounce` makes a script and adds it.
 
 ## Fog and look
 

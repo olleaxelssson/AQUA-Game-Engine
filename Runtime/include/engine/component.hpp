@@ -38,6 +38,15 @@ struct ComponentType {
 const std::vector<ComponentType>& componentTypes();
 void registerComponent(ComponentType type);
 const ComponentType* findComponent(const std::string& name); // Null when this program does not have it.
+template <class T> std::unique_ptr<Behaviour> makeBehaviour(const Component& c) { return std::make_unique<T>(c); }
+// Registers a type when the program starts: one global in each file of GameScripts. A fault does not stop the program;
+// scriptProblems has the reason.
+struct Script {
+    explicit Script(ComponentType type) noexcept;
+};
+const std::vector<std::string>& scriptProblems();
+// The text of a new script file with a type of this name.
+std::string scriptTemplate(const std::string& name);
 // Why the component cannot run on the object. Empty when it can.
 std::string componentProblem(const Object& object, const Component& component);
 

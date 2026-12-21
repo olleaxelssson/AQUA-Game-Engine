@@ -2,6 +2,28 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-21 (28) — Scripts, Inspector and big view
+
+### Changed
+
+- **Engine.** `Script` registers a component type from one global in a source file and never throws; `scriptProblems()` has the reasons. `makeBehaviour<T>` and `scriptTemplate(name)`.
+- **Scripts.** `GameScripts/*.cpp` is compiled into Studio. `Scripts/RebuildStudio.cmd` waits for Studio to close, builds it and opens it with the same scene. New option `Studio.exe --open <level>`.
+- **Inspector.** One header for each component with a menu, a searchable Add component list with components, scripts and bodies, and a new script from the typed name. Transform is a header. Lighting and Rendering moved to a SCENE part and start closed.
+- **Interface size.** 30% to 150% (was 80% to 150%). Panels keep their size in letters, so the 3D view gets the space.
+- **Big view.** Small panels at the edges, and a way back to the earlier layout.
+
+### Verified
+
+- Core test: the text of a new script is compiled into the test program and moves an object. A double name is reported, not thrown.
+- TestDeveloper finds a component with Enter, removes it, adds the shipped script, makes a new script, saves, and goes into the big view and back.
+- RebuildStudio.cmd with a real closing Studio: the new one was open after 9 s and knew the new script. With a broken script, the window showed the file and line and Studio opened again.
+- All ten suites and four CTest runs pass. Pictures of the list, the 40% size and the big view inspected on Direct3D 11.
+
+### Not verified
+
+- The Build and reopen button by a person. The test ran the script that it starts.
+- The menu entries Copy, Paste, Move up, Move down and Reset, and Ctrl with the wheel.
+
 ## 2026-12-21 (27) — Terrain
 
 ### Changed

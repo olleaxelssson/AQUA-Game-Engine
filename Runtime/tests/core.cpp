@@ -1287,6 +1287,26 @@ int run(int argc, char** argv) {
             CHECK(rejects([&] { registerComponent(type); }))
             type.name = "Other", type.fields[0].value = 101;
             CHECK(rejects([&] { registerComponent(type); }))
+            size_t faults = scriptProblems().size();
+            type.name = "Spin", type.fields[0].value = 1;
+            Script taken(type); // Must not throw: scripts register before main.
+            CHECK(scriptProblems().size() == faults + 1 && scriptProblems().back().find("Spin") != std::string::npos)
+            type.name = "FromFile";
+            Script good(type);
+            CHECK(scriptProblems().size() == faults + 1 && findComponent("FromFile"))
+            CHECK(scriptTemplate("Bounce").find("Script script({\"Bounce\",") != std::string::npos && rejects([] { scriptTemplate("two words"); }))
+            {
+                std::ifstream file(assets / "../tests/script.cpp"); // Compiled into this program, so a new script compiles and runs.
+                std::string sample((std::istreambuf_iterator<char>(file)), {});
+                CHECK(sample == scriptTemplate("Sample"))
+                Level l;
+                l.objects = {thing("Lift", {0, 3, 0}, {1, 1, 1}, Body::Fixed, {{"Sample", {{"height", 1}}}})};
+                Physics sim(l);
+                Components parts(l, sim);
+                for (int i = 0; i < 60; i++) // A quarter of a round.
+                    parts.step(1 / 120.f);
+                CHECK(parts.running() == 1 && std::abs(sim.position(0).y - 4) < .05f)
+            }
             Level l;
             l.objects = {thing("Floor", {0, -.5f, 0}, {9, 1, 9}, Body::Fixed, {{"Diary", {{"limit", 2.4f}}}, {"Nowhere", {{"a", 1}}}}),
                          thing("Box", {0, .5f, 0}, {1, 1, 1}, Body::Dynamic, {{"Spin", {}}})};

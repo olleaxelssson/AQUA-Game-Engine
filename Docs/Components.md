@@ -5,7 +5,7 @@ A component gives an object behaviour while the scene plays. An object can have 
 ## Make a lift with a switch
 
 1. Add a box for the lift. In **Body and parent**, set its body to **Static**.
-2. In **Components**, click **Add component** and select **Move**. Set `y` to 3 and `channel` to 1.
+2. In the Inspector, click **Add component** and select **Move**. Set `y` to 3 and `channel` to 1.
 3. Add a second box for the plate. Set its body to **Static**.
 4. Give the plate a **Switch**. Set its `channel` to 1.
 5. Select **Developer → Walk in scene** and step on the plate. The lift goes up. It comes down when you step off.
@@ -30,7 +30,30 @@ A dynamic object on the plate also holds the switch.
 - Time trials do not run components.
 - An older build of Studio cannot open a level with components.
 
-## Write your own type
+## Components in the Inspector
+
+- **Add component** opens a list with search. Press Enter to take the first match. **Rigid body**, **Static collider** and **Trigger** set the body of the object.
+- If more objects are selected, a component goes to each object that can have it. The physics entries change one object.
+- The **...** button on a component has Reset, Copy, Paste, Move up, Move down, Edit script and Remove.
+
+## Make a script
+
+A script is a C++ file in `GameScripts/` that makes one component type.
+
+1. Select an object and click **Add component**.
+2. Type a new name, for example `Bounce`, and select **New script Bounce**. Studio makes `GameScripts/Bounce.cpp`, adds it to the object and opens the file.
+3. Write your code and save the file. The new file is a full example that moves the object up and down.
+4. Click **Build scripts** on the component, then **Build and reopen**. Studio saves the scene and closes. A window shows the build. Then Studio opens with the same scene.
+5. Click **Play**.
+
+- If the build fails, the window shows the file and the line. Press a key to open Studio without the change.
+- An object keeps a script that is not built. It does nothing until the build is complete.
+- To delete a script, remove it from the objects, delete the file and build again.
+- Fields hold numbers. A whole number from 0 to 1 is a check box.
+- The command `script Bounce` does step 2.
+- The build needs the Visual Studio build tools, as `Scripts/BuildStudio.cmd` does.
+
+## Write a type in your own program
 
 ```cpp
 #include <engine/component.hpp>
@@ -50,4 +73,4 @@ engine::registerComponent({"Alarm", "Rings after a touch", {{"seconds", 3, 0, 60
 3. Call `Components::step` in place of `Physics::step`.
 4. Do not draw the objects in `Components::hidden`.
 
-In a behaviour, `world` has `move`, `show`, `send`, `on`, `object` and `physics`. `self` is the object's index. An error stops that component only, and goes to the log. Studio does not have the types of your program: it shows a message and keeps them in the file.
+In a behaviour, `world` has `move`, `show`, `send`, `on`, `object` and `physics`. `self` is the object's index. An error stops that component only, and goes to the log. Studio does not have the types of your program: it shows a message and keeps them in the file. To have a type in both, put it in `GameScripts/` and add the file to your program too.

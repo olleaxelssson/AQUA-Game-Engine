@@ -105,6 +105,18 @@ foreach($line in 'Added terrain','Made hills','Painted by slope','Layer 1 uses',
 if(!(Select-String -Quiet 'Runtime/assets/grid.ppm" 6 ' "$root/Studio.level")){throw 'The level does not store the layer texture'}
 Wait-Studio (Start-Studio d3d11 heavy 60 '--run heavy.txt') heavy
 Expect $log 'Terrain cannot be dynamic'
+# Components in the Inspector: find, remove, a built script and a new script. Then the big view, and back.
+Remove-Item "$root/Studio.level"
+New-Item "$root/GameScripts" -ItemType Directory | Out-Null
+Copy-Item "$EngineRoot/GameScripts/Hover.cpp" "$root/GameScripts"
+(Get-Item "$root/GameScripts/Hover.cpp").LastWriteTime='2026-01-01' # Older than the build: no build notice.
+$a=Start-Studio d3d11 components 200 '--ui-test --component-check'
+if(!$a.WaitForExit(40000) -or $a.ExitCode -ne 0){throw 'Studio failed: components'}
+if(!(Select-String -Quiet '^\d+ Hover 0\s*$' "$root/Studio.level") -or !(Select-String -Quiet '^\d+ Bounce 0\s*$' "$root/Studio.level")){throw 'The level does not store the scripts'}
+if(Select-String -Quiet '^\d+ Spin ' "$root/Studio.level"){throw 'Remove did not remove the component'}
+if(!(Select-String -Quiet -SimpleMatch 'Script script({"Bounce",' "$root/GameScripts/Bounce.cpp")){throw 'No script file'}
+if(!(Select-String -Quiet '\[scripts\] Made .*Bounce.cpp' $log)){throw 'The log has no new script'}
+Wait-Studio (Start-Studio d3d11 big 150 '--ui-test --component-check --stop-big') big
 $views=@{shaded='0';normals='2';clay='6';wireframe='9'}
 foreach($name in $views.Keys){"view $($views[$name])`ngrid 1`ncolliders 1`nlights 1" | Set-Content "$root/$name.txt" -Encoding ascii}
 foreach($set in @(@('d3d11','shaded'),@('d3d11','normals'),@('d3d11','wireframe')),@(@('vk','shaded'),@('vk','normals'),@('vk','wireframe')),@(@('gl','shaded'),@('gl','normals'),@('gl','wireframe'))){
@@ -120,4 +132,4 @@ Wait-Studio (Start-Studio d3d11 limits 60 '--run limits.txt') limits
 Expect $log 'seconds is from 0.1 to 600'
 Wait-Studio (Start-Studio d3d11 exact 60 '--run exact.txt') exact
 Expect $log 'An exact mesh needs a static body'
-'Developer menu, command line, settings, undo, drop, repeat, report, recording, screenshot, copy, paste, cutscene editing, playback, fly camera, walk mode, terrain and render views passed'
+'Developer menu, command line, settings, undo, drop, repeat, report, recording, screenshot, copy, paste, cutscene editing, playback, fly camera, walk mode, terrain, scripts, big view and render views passed'

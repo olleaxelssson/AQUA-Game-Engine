@@ -10,6 +10,7 @@ See [Docs/ROADMAP.md](Docs/ROADMAP.md) for the status of every engine system and
 |---|---|
 | `Runtime/` | The engine library (Engine::Runtime): `include/`, `src/`, `shaders/`, sample `assets/` and `tests/`. |
 | `Studio/` | The editor and its project hub. Start it with **Studio.cmd**. |
+| `GameScripts/` | Your C++ scripts for objects. Studio makes and builds them. See [Docs/Components.md](Docs/Components.md). |
 | `Highland/` | The driving test client. Start it with **Highland.cmd**. |
 | `Slipline/` | The time-attack racer. Start it with **Slipline.cmd**. See [Docs/Slipline.md](Docs/Slipline.md). |
 | `Emberline/` | The story adventure, opening section. Start it with **Emberline.cmd**. See [Docs/Emberline.md](Docs/Emberline.md). |

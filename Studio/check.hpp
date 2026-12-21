@@ -8,11 +8,11 @@
 struct EditorCheck {
     int frame = 0;
     bool director = false, recoveryTest = false;
-    bool course = false, campaign = false, author = false, developer = false, terrain = false;
+    bool course = false, campaign = false, author = false, developer = false, terrain = false, components = false;
     float marbleX = 0, marbleZ = 0, targetX = 0;
     ImVec2 grip{};
     int clearedAt = 0, stage = 0;
-    bool won = false;
+    bool won = false, stopBig = false; // stopBig: end the component check in the big view.
     bool enabled = false, hub = false; // hub: the project hub schedule instead of the editor one.
     std::string log = "ui.log";
     std::map<std::string, ImVec2> where; // Centre of each marked widget in the last frame it was drawn.
@@ -89,6 +89,32 @@ struct EditorCheck {
                 m.m_buttons[entry::MouseButton::Right] = frame > 323;
                 inputSetKeyState(K::KeyW, 0, frame > 324);
             }
+            return;
+        }
+        if (components) {
+            using K = entry::Key;
+            auto type = [&](int start, const std::string& value) {
+                if (frame >= start && frame < start + int(value.size())) {
+                    const uint8_t ch[4] = {uint8_t(value[frame - start]), 0, 0, 0};
+                    inputChar(1, ch);
+                }
+            };
+            // Find Spin with Enter, remove it, add the built script, make a new one, then the big view and its way back.
+            click(8, "row:1");
+            click(18, "add component");
+            type(28, "spi");
+            click(48, "menu:Spin");
+            click(58, "component remove");
+            click(70, "add component");
+            type(80, "hover");
+            click(100, "add component");
+            type(110, "Bounce");
+            inputSetKeyState(K::Return, 0, frame == 36 || frame == 90 || frame == 120);
+            click(130, "Save");
+            click(140, "big view");
+            if (stopBig)
+                return;
+            click(160, "big view");
             return;
         }
         if (terrain) {

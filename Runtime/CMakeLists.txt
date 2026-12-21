@@ -22,7 +22,7 @@ if(WIN32)
 endif()
 
 if(ENGINE_TESTS)
-    add_executable(CoreTests tests/core.cpp)
+    add_executable(CoreTests tests/core.cpp tests/script.cpp)
     target_link_libraries(CoreTests PRIVATE Engine::Runtime)
     add_test(NAME core COMMAND CoreTests "${CMAKE_CURRENT_SOURCE_DIR}/assets")
     if(WIN32)

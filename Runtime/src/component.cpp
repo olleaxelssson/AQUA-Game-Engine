@@ -88,7 +88,10 @@ struct Vanish : Behaviour {
         }
     }
 };
-template <class T> std::unique_ptr<Behaviour> create(const Component& c) { return std::make_unique<T>(c); }
+std::vector<std::string>& problems() {
+    static std::vector<std::string> list; // In a function: scripts register before main.
+    return list;
+}
 std::vector<ComponentType>& types() {
     static const std::string way = "In the parent's directions. For a body: world directions.";
     static ComponentType::Field needs{"channel", 0, 0, 64, true, "0: always. Else only while a Switch has this channel on."};
@@ -97,7 +100,7 @@ std::vector<ComponentType>& types() {
          "Turns around its own directions",
          {{"x", 0, -3600, 3600, false, "Degrees per second"}, {"y", 90, -3600, 3600, false, "Degrees per second"}, {"z", 0, -3600, 3600, false, "Degrees per second"}, needs},
          Needs::Still,
-         create<Spin>},
+         makeBehaviour<Spin>},
         {"Move",
          "Goes to a point and back: platforms, lifts and sliding doors",
          {{"x", 0, -1000, 1000, false, way}, {"y", 2, -1000, 1000, false, way}, {"z", 0, -1000, 1000, false, way},
@@ -105,22 +108,22 @@ std::vector<ComponentType>& types() {
           {"wait", 1, 0, 600, false, "The time at each end. Only without a channel."},
           {"channel", 0, 0, 64, true, "0: always back and forth. Else it goes while a Switch has this channel on, and comes back after."}},
          Needs::Still,
-         create<Move>},
+         makeBehaviour<Move>},
         {"Switch",
          "Turns a channel on while a dynamic object or the player touches it",
          {{"channel", 1, 1, 64, true, "Components with the same number react"}, {"stay", 0, 0, 1, true, "Stay on after the first touch"}},
          Needs::Solid,
-         create<Switch>},
+         makeBehaviour<Switch>},
         {"Push",
          "Throws dynamic objects that touch it. The player is not thrown.",
          {{"x", 0, -100, 100, false, "Speed in meters per second"}, {"y", 8, -100, 100, false, "Speed in meters per second"}, {"z", 0, -100, 100, false, "Speed in meters per second"}},
          Needs::Solid,
-         create<Push>},
+         makeBehaviour<Push>},
         {"Vanish",
          "Goes away after a dynamic object or the player touches it",
          {{"delay", 0, 0, 600, false, "Seconds from the touch"}, {"back", 0, 0, 600, false, "Seconds until it comes back. 0: never."}},
          Needs::Solid,
-         create<Vanish>},
+         makeBehaviour<Vanish>},
     };
     return list;
 }
@@ -140,6 +143,48 @@ void registerComponent(ComponentType type) {
         if (!validComponentName(f.name) || !names.insert(f.name).second || !(f.low <= f.value && f.value <= f.high))
             throw std::invalid_argument("Invalid field " + f.name + " of component " + type.name);
     types().push_back(std::move(type));
+}
+Script::Script(ComponentType type) noexcept {
+    auto name = type.name;
+    try {
+        registerComponent(std::move(type));
+    } catch (const std::exception& e) {
+        problems().push_back("Script " + name + " is left out. " + e.what());
+    }
+}
+const std::vector<std::string>& scriptProblems() { return problems(); }
+std::string scriptTemplate(const std::string& name) {
+    if (!validComponentName(name))
+        throw std::invalid_argument("Use letters, digits and underscores for a script name");
+    std::string text = R"(#include <engine/component.hpp>
+#include <engine/math.hpp>
+using namespace engine;
+namespace {
+struct Code : Behaviour {
+    float height, seconds, time = 0;
+    Vec3 home;
+    explicit Code(const Component& c) : height(c.values.at("height")), seconds(c.values.at("seconds")) {}
+    void start() override { // Once, when play starts.
+        home = world->object(self).transform.position;
+    }
+    void update(float dt) override { // 120 times each second.
+        time += dt;
+        float up = height * std::sin(time / seconds * 2 * pi);
+        world->move(self, home + Vec3{0, up, 0}, world->object(self).transform.rotation);
+    }
+    void touch(size_t other, bool began) override { // Something came or left. other can be player.
+    }
+};
+Script script({"NAME",
+               "Goes up and down",
+               {// Name, start value, lowest, highest, whole numbers only, help.
+                {"height", .5f, -100, 100, false, "Meters up and down from the start"},
+                {"seconds", 2, .1f, 600, false, "The time for one round"}},
+               ComponentType::Needs::Still,
+               makeBehaviour<Code>});
+} // namespace
+)";
+    return text.replace(text.find("NAME"), 4, name);
 }
 std::string componentProblem(const Object& o, const Component& c) {
     auto* type = findComponent(c.type);

@@ -1,0 +1,271 @@
+    // Components in the Inspector: one header for each, a menu, and Add component with search. A script is a C++ file in
+    // GameScripts that registers a component type. Studio writes it, and RebuildStudio.cmd compiles it into Studio.
+    char componentQuery[41]{};
+    std::optional<Component> copiedComponent;
+    std::vector<std::string> scriptFiles; // Names in GameScripts. Read when the Add component list opens.
+    bool rebuildAsked = false, quitting = false, showBody = false; // showBody: open the Body section.
+    fs::path scriptFile(const std::string& name) const { return engineRoot / "GameScripts" / (name + ".cpp"); }
+    // The file is new or changed since this Studio was built.
+    bool needsBuild(const std::string& name) const {
+        std::error_code ec;
+        auto changedAt = fs::last_write_time(scriptFile(name), ec);
+        if (ec)
+            return false;
+        static const auto built = [] {
+            wchar_t path[MAX_PATH]{};
+            GetModuleFileNameW(nullptr, path, MAX_PATH);
+            std::error_code none;
+            return fs::last_write_time(path, none);
+        }();
+        return !findComponent(name) || changedAt > built;
+    }
+    void editScript(const std::string& name) {
+        auto path = scriptFile(name).wstring();
+        if (automated)
+            return;
+        if (reinterpret_cast<intptr_t>(ShellExecuteW(nullptr, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) <= 32)
+            ShellExecuteW(nullptr, L"open", L"notepad.exe", (L"\"" + path + L"\"").c_str(), nullptr, SW_SHOWNORMAL); // No program for .cpp files.
+    }
+    // Adds the component to every selected object that can have it.
+    void addComponent(const std::string& type) {
+        auto next = level;
+        int n = 0;
+        std::string reason = "Select an object first";
+        for (int i : selection) {
+            if (i < 0 || i >= int(next.objects.size()))
+                continue;
+            auto& o = next.objects[i];
+            Component c{type, {}};
+            if (o.role != GameRole::None)
+                reason = "Gameplay objects cannot have components";
+            else if (o.components.size() >= 8)
+                reason = "An object can have 8 components";
+            else if (auto problem = findComponent(type) ? componentProblem(o, c) : ""; !problem.empty())
+                reason = problem;
+            else
+                o.components.push_back(c), n++;
+        }
+        if (!n)
+            throw std::runtime_error(reason);
+        next.validate();
+        history(level);
+        level = std::move(next);
+        message = std::format("Added {} to {} object{}", type, n, n == 1 ? "" : "s");
+    }
+    void newScript(const std::string& name) {
+        auto path = scriptFile(name);
+        if (!validComponentName(name) || std::isdigit(uint8_t(name[0])))
+            throw std::runtime_error("Use letters, digits and underscores, and start with a letter");
+        if (findComponent(name) || fs::exists(path))
+            throw std::runtime_error("There is already a component named " + name);
+        auto text = scriptTemplate(name);
+        addComponent(name); // First: without an object for it, no file is made.
+        fs::create_directories(path.parent_path());
+        std::ofstream out(path);
+        if (!(out << text) || !out.flush())
+            throw std::runtime_error("Cannot write " + path.string());
+        message = "Made script " + name + ". Build scripts to run it.";
+        info("scripts", "Made {}", path.string());
+        editScript(name);
+    }
+    // Saves, closes Studio, and starts the script that builds it and opens it again.
+    void buildScripts() {
+        auto tool = engineRoot / "Scripts" / "RebuildStudio.cmd";
+        if (automated || sim)
+            throw std::runtime_error("Stop the simulation first");
+        if (!fs::exists(tool))
+            throw std::runtime_error("Missing " + tool.string());
+        for (int i = 0; i < int(scenes.size()); i++)
+            if (i != active && scenes[i].dirty())
+                throw std::runtime_error("Save or close this tab first: " + fs::path(scenes[i].file).filename().string());
+        if (dirty())
+            save(file);
+        auto args = std::to_wstring(GetCurrentProcessId()) + L" \"" + fs::absolute(file).wstring() + L"\"";
+        if (project)
+            args += L" \"" + project->folder.wstring() + L"\"";
+        if (reinterpret_cast<intptr_t>(ShellExecuteW(nullptr, L"open", tool.wstring().c_str(), args.c_str(), engineRoot.wstring().c_str(), SW_SHOWNORMAL)) <= 32)
+            throw std::runtime_error("Cannot start " + tool.string());
+        quitting = true;
+    }
+    void rebuildDialog() {
+        if (std::exchange(rebuildAsked, false))
+            ui::OpenPopup("Build scripts");
+        if (!ui::BeginPopupModal("Build scripts", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+            return;
+        ui::TextUnformatted("Studio saves the scene and closes. A window shows the build.\nThen Studio opens again with the same scene.");
+        if (primary("Build and reopen")) {
+            ui::CloseCurrentPopup();
+            attempt([&] { buildScripts(); });
+        }
+        ui::SameLine();
+        if (ui::Button("Cancel") || ui::IsKeyPressed(ImGuiKey_Escape, false))
+            ui::CloseCurrentPopup();
+        ui::EndPopup();
+    }
+    void componentValue(Component& c, const ComponentType::Field& f, float label) {
+        auto it = c.values.find(f.name);
+        float value = it == c.values.end() ? f.value : it->second;
+        ui::PushID(f.name.c_str());
+        ui::AlignTextToFramePadding();
+        ui::TextUnformatted(f.name.c_str());
+        if (!f.help.empty())
+            ui::SetItemTooltip("%s", f.help.c_str());
+        ui::SameLine(label);
+        bool edited;
+        if (f.whole && f.low == 0 && f.high == 1) {
+            bool on = value > 0;
+            edited = ui::Checkbox("##value", &on);
+            value = on;
+        } else {
+            ui::SetNextItemWidth(-1);
+            edited = ui::DragFloat("##value", &value, f.whole ? .1f : (f.high - f.low) > 1000 ? 1.f : .05f, f.low, f.high, f.whole ? "%.0f" : "%.2f",
+                                   ImGuiSliderFlags_AlwaysClamp);
+        }
+        if (edited)
+            c.values[f.name] = f.whole ? std::round(value) : value;
+        changed();
+        if (!f.help.empty())
+            ui::SetItemTooltip("%s", f.help.c_str());
+        ui::PopID();
+    }
+    void componentFields() {
+        auto& o = level.objects[selected];
+        std::function<void(std::vector<Component>&)> edit; // After the loop: it changes the list.
+        for (size_t k = 0; k < o.components.size(); k++) {
+            auto& c = o.components[k];
+            auto* type = findComponent(c.type);
+            bool script = fs::exists(scriptFile(c.type));
+            ui::PushID(int(k));
+            float right = ui::GetCursorPosX() + ui::GetContentRegionAvail().x;
+            bool open = ui::CollapsingHeader(c.type.c_str(), ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap);
+            if (type && !type->help.empty())
+                ui::SetItemTooltip("%s", type->help.c_str());
+            ui::OpenPopupOnItemClick("component menu", ImGuiPopupFlags_MouseButtonRight);
+            ui::SameLine(right - ui::CalcTextSize("...").x - 2 * ui::GetStyle().FramePadding.x);
+            if (ui::SmallButton("..."))
+                ui::OpenPopup("component menu");
+            check.mark("menu:" + c.type);
+            if (ui::BeginPopup("component menu")) {
+                if (ui::MenuItem("Reset"))
+                    edit = [k](auto& list) { list[k].values.clear(); };
+                if (ui::MenuItem("Copy"))
+                    copiedComponent = c;
+                if (ui::MenuItem("Paste values", nullptr, false, copiedComponent && copiedComponent->type == c.type))
+                    edit = [this, k](auto& list) { list[k] = *copiedComponent; };
+                if (ui::MenuItem("Paste as new", nullptr, false, copiedComponent && o.components.size() < 8))
+                    edit = [this](auto& list) { list.push_back(*copiedComponent); };
+                if (ui::MenuItem("Move up", nullptr, false, k > 0))
+                    edit = [k](auto& list) { std::swap(list[k], list[k - 1]); };
+                if (ui::MenuItem("Move down", nullptr, false, k + 1 < o.components.size()))
+                    edit = [k](auto& list) { std::swap(list[k], list[k + 1]); };
+                if (script && ui::MenuItem("Edit script"))
+                    editScript(c.type);
+                ui::Separator();
+                if (ui::MenuItem("Remove"))
+                    edit = [k](auto& list) { list.erase(list.begin() + k); };
+                check.mark("component remove");
+                ui::EndPopup();
+            }
+            if (open) {
+                if (script && needsBuild(c.type)) {
+                    ui::TextWrapped(type ? "The script changed after the last build." : "New script. Build it to run it.");
+                    if (ui::Button("Build scripts"))
+                        rebuildAsked = true;
+                    ui::SameLine();
+                    if (ui::Button("Edit"))
+                        editScript(c.type);
+                } else if (auto problem = componentProblem(o, c); !problem.empty())
+                    ui::TextWrapped("%s", problem.c_str());
+                if (type) {
+                    float label = 0;
+                    for (auto& f : type->fields)
+                        label = std::max(label, ui::CalcTextSize(f.name.c_str()).x);
+                    label = std::min(label + 16 * scaleFactor() + ui::GetCursorPosX(), right * .5f);
+                    for (auto& f : type->fields)
+                        componentValue(c, f, label);
+                }
+            }
+            ui::PopID();
+        }
+        if (edit) {
+            auto old = level;
+            edit(o.components);
+            history(std::move(old));
+        }
+        ui::Spacing();
+        ui::BeginDisabled(o.components.size() >= 8);
+        if (primary("Add component", {-1, 0})) {
+            componentQuery[0] = 0;
+            scriptFiles.clear();
+            std::error_code ec;
+            for (auto& e : fs::directory_iterator(engineRoot / "GameScripts", ec))
+                if (e.path().extension() == ".cpp" && validComponentName(e.path().stem().string()))
+                    scriptFiles.push_back(e.path().stem().string());
+            std::sort(scriptFiles.begin(), scriptFiles.end());
+            ui::OpenPopup("Add component list");
+        }
+        check.mark("add component");
+        ui::EndDisabled();
+        componentList();
+    }
+    void componentList() {
+        ui::SetNextWindowSize({300 * scaleFactor(), 0});
+        if (!ui::BeginPopup("Add component list"))
+            return;
+        if (ui::IsWindowAppearing())
+            ui::SetKeyboardFocusHere();
+        ui::SetNextItemWidth(-1);
+        bool enter = ui::InputTextWithHint("##find component", "Find, or name a new script", componentQuery, sizeof(componentQuery),
+                                           ImGuiInputTextFlags_EnterReturnsTrue);
+        auto& o = level.objects[selected];
+        std::function<void()> pick; // Enter takes the first entry that can be used.
+        const char* group = nullptr;
+        auto entry = [&](const char* in, const std::string& name, const std::string& help, const std::string& problem, std::function<void()> run) {
+            if (!matches(name, componentQuery))
+                return;
+            if (group != in)
+                ui::SeparatorText(group = in);
+            bool chosen = ui::Selectable(name.c_str(), false, problem.empty() ? 0 : ImGuiSelectableFlags_Disabled);
+            if (ui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ui::SetTooltip("%s%s%s", help.c_str(), problem.empty() ? "" : "\n", problem.c_str());
+            if (chosen || (enter && !pick && problem.empty() && *componentQuery))
+                pick = std::move(run);
+        };
+        auto body = [&](const char* name, const char* help, Body kind, bool trigger) {
+            std::string problem = o.model.empty() ? "A group has no shape." : o.parent >= 0 ? "An object with a parent cannot have a body." : o.terrain && (trigger || kind == Body::Dynamic) ? "Terrain can only be static." : "";
+            entry("Physics", name, help, problem, [this, kind, trigger] {
+                auto next = level;
+                auto& target = next.objects.at(selected);
+                setBody(target, kind);
+                target.trigger = trigger;
+                if (trigger && target.collider == Collider::Mesh)
+                    target.collider = Collider::Hull; // Triggers cannot use the exact mesh.
+                removeInvalidJoints(next);
+                next.validate();
+                history(level);
+                level = std::move(next);
+                showBody = true;
+            });
+        };
+        auto isScript = [&](const std::string& name) { return std::binary_search(scriptFiles.begin(), scriptFiles.end(), name); };
+        for (bool scripts : {false, true})
+            for (auto& t : componentTypes())
+                if (isScript(t.name) == scripts)
+                    entry(scripts ? "Scripts" : "Gameplay", t.name, t.help, componentProblem(o, {t.name, {}}), [this, name = t.name] { addComponent(name); });
+        for (auto& name : scriptFiles)
+            if (!findComponent(name))
+                entry("Scripts", name, "Not built yet", "", [this, name] { addComponent(name); });
+        body("Rigid body", "Falls, rolls and gets pushed", Body::Dynamic, false);
+        body("Static collider", "Solid and does not move by itself", Body::Fixed, false);
+        body("Trigger", "Notices what enters it, and is not solid", Body::Fixed, true);
+        std::string name = componentQuery;
+        if (validComponentName(name) && !std::isdigit(uint8_t(name[0])) && !findComponent(name) && !fs::exists(scriptFile(name)))
+            entry("New", "New script " + name, "Makes GameScripts/" + name + ".cpp and adds it to the object", "", [this, name] { newScript(name); });
+        else if (name.empty())
+            ui::TextDisabled("Type a name to make a new script");
+        if (pick) {
+            attempt(pick);
+            ui::CloseCurrentPopup();
+        }
+        ui::EndPopup();
+    }
