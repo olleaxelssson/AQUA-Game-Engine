@@ -2,6 +2,28 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-22 (30) — Levels of detail and octahedral impostors
+
+### Changed
+
+- **Engine.** `src/detail.cpp` (`withDetail`) makes up to seven simpler versions of each mesh from a file. `Lighting` picks one for each object from its error on the screen (`Lighting::detail`). `Object::impostor` turns on octahedral impostors in `Lighting::render`. New shaders `bake`, `impostor` and `farpass`; `lit.sh` lights meshes, terrain and impostors with the same code. `Stats` has `triangles` and `impostors`.
+- **Level format.** An optional `IMPOSTORS` section at the end. Other files do not change.
+- **Studio.** Impostor when far in the Inspector, commands `impostor` and `detail`, and the count in Performance.
+- **Library.** Three source files of meshoptimizer 1.3 (MIT), already in the pinned bgfx.
+
+### Verified
+
+- Core test: the levels of a terrain mesh shrink, and their measured distance from the full shape agrees with the reported error. A level with an impostor saves and loads.
+- New DetailTests on Direct3D 11, Vulkan and OpenGL: a forest in full, with levels and with impostors. GPU time on Direct3D 11 goes from 11.9 to 3.0 to 1.8 ms. Table in [Distance-detail.md](Distance-detail.md). A changed texture makes the impostor again.
+- Pictures inspected from the ground and from above, and normals. The view from above showed half buried rocks that were cut too low, because an impostor was flat in the depth buffer. It now writes real depth.
+- RenderTests on the three APIs, TestStudio and TestDeveloper pass. The component check now closes the Transform header first, because the new checkbox moved the button out of the window.
+
+### Not verified
+
+- The change from mesh to impostor while the camera moves, by eye. It does not fade.
+- Glowing and metal impostors in a picture. Models from artists with leaf cards.
+- The games: no suite ran, by Olle's decision. Their models from files now use levels of detail.
+
 ## 2026-12-22 (29) — Firstlight, an incremental game
 
 ### Changed

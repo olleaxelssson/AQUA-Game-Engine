@@ -1,0 +1,42 @@
+#include "internal.hpp"
+#include <meshoptimizer.h>
+namespace engine {
+DetailedMesh withDetail(std::vector<LitVertex> mesh) {
+    DetailedMesh out{std::move(mesh), {}};
+    auto full = uint32_t(out.vertices.size());
+    out.levels.push_back({0, full, 0});
+    if (full < 128 * 3) // Too small to gain from fewer triangles.
+        return out;
+    // Tangents are left out: they differ for each triangle and would keep every edge apart.
+    constexpr size_t shared = offsetof(LitVertex, tangent);
+    meshopt_Stream stream{out.vertices.data(), shared, sizeof(LitVertex)};
+    std::vector<unsigned> index(full);
+    std::vector<LitVertex> points(meshopt_generateVertexRemapMulti(index.data(), nullptr, full, full, &stream, 1));
+    for (uint32_t i = 0; i < full; i++)
+        points[index[i]] = out.vertices[i];
+    float lo[2]{INFINITY, INFINITY}, hi[2]{-INFINITY, -INFINITY};
+    for (auto& p : points) {
+        lo[0] = std::min(lo[0], p.u), hi[0] = std::max(hi[0], p.u);
+        lo[1] = std::min(lo[1], p.v), hi[1] = std::max(hi[1], p.v);
+    }
+    // How much a wrong normal or texture position counts against a wrong shape. A repeating texture has larger
+    // coordinates, so they are measured against their range.
+    const float weights[] = {.2f, .2f, .2f, .2f / std::max(hi[0] - lo[0], .001f), .2f / std::max(hi[1] - lo[1], .001f)};
+    float error = 0;
+    while (index.size() >= 128 * 3 && out.levels.size() < 8) {
+        std::vector<unsigned> fewer(index.size());
+        float added = 0;
+        fewer.resize(meshopt_simplifyWithAttributes(fewer.data(), index.data(), index.size(), &points[0].pos.x, points.size(), sizeof(LitVertex),
+                                                    &points[0].normal.x, sizeof(LitVertex), weights, 5, nullptr, index.size() / 6 * 3, FLT_MAX,
+                                                    meshopt_SimplifyErrorAbsolute | meshopt_SimplifyPermissive | meshopt_SimplifyPrune, &added));
+        if (fewer.empty() || fewer.size() > index.size() * 4 / 5)
+            break;
+        error += added; // Each level starts from the one before.
+        index = std::move(fewer);
+        out.levels.push_back({uint32_t(out.vertices.size()), uint32_t(index.size()), error});
+        for (auto i : index)
+            out.vertices.push_back(points[i]);
+    }
+    return out;
+}
+} // namespace engine

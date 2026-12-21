@@ -24,6 +24,9 @@ uniform vec4 u_lightCone[16];  // x cos inner, y cos outer
 uniform vec4 u_emissive;
 uniform vec4 u_maps;
 uniform vec4 u_fog;   // x density, y base height, z 1 / height falloff, w sun glow
+#ifdef IMPOSTOR
+#include "impostor_sample.sh"
+#endif
 #ifdef GROUND // Terrain: four layers mixed by a weight texture over the whole field.
 SAMPLER2D(s_weights,8);
 SAMPLER2D(s_layer0,9);
@@ -78,15 +81,28 @@ vec2 envBrdf(float rough,float nv){
     return vec2(-1.04,1.04)*a+r.zw;
 }
 void main(){
+#ifdef IMPOSTOR
+    Far far=impostor(v_grid,v_world,v_norm);
+    vec3 world=farWorld(far,v_col0,v_col1,v_col2);
+    // A little closer than the prepass wrote, because two shaders can round differently.
+    gl_FragDepth=farDepth(mix(world,u_eyeRough.xyz,0.0005));
+    vec3 base=pow(far.base.rgb,vec3_splat(2.2))*v_tint.rgb;
+    vec3 orm=far.surface.rgb;
+    float rough=v_tint.w*orm.g;
+    vec3 glow=far.emission.rgb;
+    vec3 k=far.normal.rgb*2.0-1.0;
+    vec3 n=cross(v_col1.xyz,v_col2.xyz)*k.x+cross(v_col2.xyz,v_col0.xyz)*k.y+cross(v_col0.xyz,v_col1.xyz)*k.z;
+    n=normalize(n*(dot(v_col0.xyz,cross(v_col1.xyz,v_col2.xyz))<0.0?-1.0:1.0)+vec3(0.0,1e-9,0.0));
+#else
+    vec3 world=v_world;
 #ifdef GROUND
     vec3 base=ground(v_uv)*u_tintMetal.rgb;
 #else
     vec3 base=pow(texture2D(s_base,v_uv).rgb,vec3_splat(2.2))*u_tintMetal.rgb;
 #endif
-    vec3 orm=texture2D(s_surface,v_uv).rgb;
+    vec3 orm=vec3(texture2D(s_occlusion,v_uv).r,texture2D(s_surface,v_uv).gb);
     float rough=u_eyeRough.w*orm.g;
-    float metal=u_tintMetal.w*orm.b;
-    float ao=mix(1.0,texture2D(s_occlusion,v_uv).r,u_maps.y);
+    vec3 glow=texture2D(s_emission,v_uv).rgb;
     vec3 n=normalize(v_norm);
     vec3 t=v_tangent.xyz-n*dot(n,v_tangent.xyz);
     if(dot(t,t)>1e-8){
@@ -96,15 +112,18 @@ void main(){
         tn.xy*=u_maps.x;
         n=normalize(t*tn.x+b*tn.y+n*tn.z);
     }
+#endif
+    float metal=u_tintMetal.w*orm.b;
+    float ao=mix(1.0,orm.r,u_maps.y);
     float view=u_lightCount.y;
     if(view>5.5&&view<6.5){base=vec3_splat(0.5);rough=0.8;metal=0.0;} // Clay
-    vec3 v=normalize(u_eyeRough.xyz-v_world);
+    vec3 v=normalize(u_eyeRough.xyz-world);
     vec3 l=normalize(u_sunPower.xyz);
     float vis=1.0;
-    float depth=dot(v_world-u_eyeRough.xyz,u_camForward.xyz);
+    float depth=dot(world-u_eyeRough.xyz,u_camForward.xyz);
     if(u_cascade.w>0.0 && depth<u_cascade.z){
         int c=depth<u_cascade.x?0:(depth<u_cascade.y?1:2);
-        vec4 p=mul(u_cascadeVP[c],vec4(v_world,1.0));
+        vec4 p=mul(u_cascadeVP[c],vec4(world,1.0));
         vec3 q=p.xyz/p.w;
         vec2 uv=vec2(q.x,q.y*u_shadowInfo.x)*0.5+0.5;
         float z=mix(q.z,0.5*q.z+0.5,u_shadowInfo.y);
@@ -130,7 +149,7 @@ void main(){
         vec3 L=-normalize(D.xyz);
         float att=1.0;
         if(P.w>0.5){
-            vec3 delta=P.xyz-v_world;
+            vec3 delta=P.xyz-world;
             float d2=max(dot(delta,delta),1e-8);
             L=delta*inversesqrt(d2);
             att=1.0/max(d2,0.25);
@@ -145,11 +164,11 @@ void main(){
         }
         rgb+=brdf(n,v,L,base,metal,rough)*u_lightColor[i].rgb*att;
     }
-    rgb+=pow(texture2D(s_emission,v_uv).rgb,vec3_splat(2.2))*u_emissive.rgb;
+    rgb+=pow(glow,vec3_splat(2.2))*u_emissive.rgb;
     rgb=max(rgb,vec3_splat(0.0));
     if(u_fog.x>0.0){
         // Exponential height fog, integrated along the view ray.
-        vec3 ray=v_world-u_eyeRough.xyz;
+        vec3 ray=world-u_eyeRough.xyz;
         float dist=length(ray);
         float rise=ray.y*u_fog.z;
         float mean=abs(rise)>0.001?(1.0-exp(-rise))/rise:1.0;

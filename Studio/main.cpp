@@ -1746,7 +1746,15 @@ struct Studio : entry::AppI {
                 if(ui::GetContentRegionAvail().x>193*scaleFactor())ui::SameLine();
                 ui::Checkbox("Cast shadow", &o.cast);
                 changed();
-                if (ui::CollapsingHeader("Transform", ImGuiTreeNodeFlags_DefaultOpen)) {
+                if (!o.terrain && !o.model.empty()) {
+                    ui::Checkbox("Impostor when far", &o.impostor);
+                    if (ui::IsItemHovered())
+                        ui::SetTooltip("Far away, draw pictures of the object in place of its mesh.\nFor trees and rocks that repeat. Uses about 23 MB for each model.");
+                    changed();
+                }
+                bool placing = ui::CollapsingHeader("Transform", ImGuiTreeNodeFlags_DefaultOpen);
+                check.mark("transform");
+                if (placing) {
                 vectorFields("Position",t.position.x,t.position.y,t.position.z,.025f);
                 vectorFields("Rotation (rad)",t.rotation.x,t.rotation.y,t.rotation.z,.015f);
                 if (o.model == "@sphere") {
@@ -2328,6 +2336,7 @@ struct Studio : entry::AppI {
         shareMaterials();
         updatePreviews();
         gpu->show(Lighting::View(renderView));
+        gpu->detail(detailError);
         std::optional<Level> without; // What components hid.
         if (parts && !parts->hidden().empty()) {
             without = level;

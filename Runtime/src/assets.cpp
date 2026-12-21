@@ -670,6 +670,13 @@ void Level::save(const std::filesystem::path& path) const {
             f << "\n";
         }
     }
+    if (auto n = std::count_if(objects.begin(), objects.end(), [](auto& o) { return o.impostor; })) {
+        f << "IMPOSTORS " << n;
+        for (size_t i = 0; i < objects.size(); i++)
+            if (objects[i].impostor)
+                f << " " << i;
+        f << "\n";
+    }
     f.close();
     std::filesystem::rename(temp, path);
 }
@@ -834,6 +841,17 @@ Level Level::load(const std::filesystem::path& path) {
             o.terrain = std::move(t);
             mapTerrain(o, local);
             mapTerrain(o, links.relinker(local, path));
+        }
+        more = bool(f >> magic);
+    }
+    if (more && magic == "IMPOSTORS") {
+        size_t n = 0, index = 0;
+        if (!(f >> n) || n > level.objects.size())
+            throw std::runtime_error("Invalid impostors");
+        while (n--) {
+            if (!(f >> index) || index >= level.objects.size())
+                throw std::runtime_error("Invalid impostors");
+            level.objects[index].impostor = true;
         }
         more = bool(f >> magic);
     }

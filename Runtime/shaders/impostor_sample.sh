@@ -1,0 +1,57 @@
+#include "impostor.sh"
+struct Far { vec4 base; vec4 normal; vec4 surface; vec4 emission; vec3 at; };
+vec2 frameUv(vec2 cell,vec2 q){return (cell+0.5+clamp(q,-1.0,1.0)*vec2(1.0,u_atlas.z)*0.5*u_atlas.y)/u_atlas.x;}
+void addFrame(inout Far s,vec2 cell,float weight,vec3 p,vec3 ray,float lod){
+    vec3 f=octDir(cell/(u_atlas.x-1.0));
+    vec3 r=rightOf(f);
+    vec3 u=cross(f,r);
+    float along=min(dot(ray,f),-0.2);
+    vec3 q=p-ray*(dot(p,f)/along);
+    vec2 uv=frameUv(cell,vec2(dot(q,r),dot(q,u)));
+    float cover=texture2DLod(s_base,uv,lod).a;
+    if(cover>0.02) q+=ray*((texture2DLod(s_normal,uv,lod).a/cover*2.0-1.0)/along);
+    vec2 xy=vec2(dot(q,r),dot(q,u));
+    if(max(abs(xy.x),abs(xy.y))>1.0) return;
+    uv=frameUv(cell,xy);
+    vec4 base=texture2DLod(s_base,uv,lod);
+    s.base+=base*weight;
+    s.at+=q*base.a*weight;
+#ifndef COVER_ONLY
+    s.normal+=texture2DLod(s_normal,uv,lod)*weight;
+    s.surface+=texture2DLod(s_surface,uv,lod)*weight;
+    s.emission+=texture2DLod(s_emission,uv,lod)*weight;
+#endif
+}
+// Values are stored times their coverage, so empty pixels do not darken the edges.
+Far impostor(vec4 grid,vec3 p,vec3 toward){
+    Far s;
+    s.base=s.normal=s.surface=s.emission=vec4_splat(0.0);
+    s.at=vec3_splat(0.0);
+    vec3 dx=dFdx(p),dy=dFdy(p);
+    // The empty border of a picture is wide enough for two mipmap steps.
+    float lod=clamp(0.5*log2(max(max(dot(dx,dx),dot(dy,dy))*u_atlas.w*u_atlas.w,0.0001)),0.0,2.0);
+    vec3 ray=normalize(toward);
+    vec2 cell=floor(grid.xy+0.5);
+    vec2 k=grid.zw;
+    addFrame(s,cell,min(1.0-k.x,1.0-k.y),p,ray,lod);
+    addFrame(s,cell+(k.x>k.y?vec2(1.0,0.0):vec2(0.0,1.0)),abs(k.x-k.y),p,ray,lod);
+    addFrame(s,cell+vec2(1.0,1.0),min(k.x,k.y),p,ray,lod);
+    if(s.base.a<0.5) discard;
+    float scale=1.0/s.base.a;
+    s.base*=scale;
+    s.normal*=scale;
+    s.surface*=scale;
+    s.emission*=scale;
+    s.at*=scale;
+    return s;
+}
+vec3 farWorld(Far s,vec4 a,vec4 b,vec4 c){
+    vec3 o=u_impostor.xyz+s.at*u_impostor.w;
+    return a.xyz*o.x+b.xyz*o.y+c.xyz*o.z+vec3(a.w,b.w,c.w);
+}
+// The real depth, so the ground cuts a half buried rock where it cuts the mesh.
+float farDepth(vec3 world){
+    vec4 q=mul(u_viewProj,vec4(world,1.0));
+    float z=q.z/q.w;
+    return mix(z,z*0.5+0.5,u_shadowInfo.y);
+}

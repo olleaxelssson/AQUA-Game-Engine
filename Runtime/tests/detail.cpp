@@ -1,0 +1,219 @@
+// A forest on a hill, drawn in full, with levels of detail, and with impostors. Checks that the pictures agree and that
+// the work drops, and prints the times. DetailTests <d3d11|vk|gl> <Runtime folder> [folder for pictures]
+#include <bgfx/bgfx.h>
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <engine/studio.hpp>
+#include <fstream>
+#include <iostream>
+#include <windows.h>
+using namespace engine;
+#define CHECK(x)                                                                                                       \
+    if (!(x))                                                                                                          \
+    throw std::runtime_error(#x)
+namespace {
+constexpr uint16_t W = 1280, H = 720;
+constexpr float pi = 3.14159265f;
+// A closed surface around the y axis: rings of points from bottom to top.
+void lathe(std::vector<LitVertex>& out, int around, int rings, float v0, float v1, auto at) {
+    for (int k = 0; k < rings; k++)
+        for (int i = 0; i < around; i++) {
+            auto point = [&](int a, int b) {
+                float u = float(a) / around, t = float(b) / rings;
+                auto p = at(u * 2 * pi, t), q = at(u * 2 * pi + .01f, t), r = at(u * 2 * pi, t + .01f);
+                Vec3 s{q.x - p.x, q.y - p.y, q.z - p.z}, w{r.x - p.x, r.y - p.y, r.z - p.z};
+                Vec3 n{w.y * s.z - w.z * s.y, w.z * s.x - w.x * s.z, w.x * s.y - w.y * s.x};
+                float l = std::max(1e-9f, std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z));
+                return LitVertex{p, {n.x / l, n.y / l, n.z / l}, u * 3, v0 + (v1 - v0) * t, {1, 0, 0, 1}};
+            };
+            auto a = point(i, k), b = point(i + 1, k), c = point(i + 1, k + 1), d = point(i, k + 1);
+            out.insert(out.end(), {a, c, b, a, d, c});
+        }
+}
+std::vector<LitVertex> tree() {
+    std::vector<LitVertex> v;
+    lathe(v, 16, 8, 0, .24f, [](float a, float t) { float r = .28f - .16f * t; return Vec3{r * std::cos(a), 2.4f * t, r * std::sin(a)}; });
+    for (int k = 0; k < 4; k++) { // Skirts of branches.
+        float low = 1.5f + k * 1.15f, wide = 1.9f - k * .38f;
+        lathe(v, 48, 16, .27f, 1, [=](float a, float t) {
+            float r = (wide * (1 - t) + .02f) * (1 + .16f * std::sin(a * 9 + k) * (1 - t) + .05f * std::sin(a * 23 + t * 19));
+            return Vec3{r * std::cos(a), low + 1.9f * t - .3f * (1 - t) * std::abs(std::sin(a * 4.5f)), r * std::sin(a)};
+        });
+    }
+    return v;
+}
+std::vector<LitVertex> rock() {
+    std::vector<LitVertex> v;
+    lathe(v, 64, 40, 0, 1, [](float a, float t) {
+        float b = t * pi, r = 1 + .13f * std::sin(a * 3 + 2 * b) * std::sin(b) + .07f * std::sin(a * 7 + b * 5) * std::sin(b);
+        return Vec3{1.3f * r * std::sin(b) * std::cos(a), -.7f * r * std::cos(b), r * std::sin(b) * std::sin(a)};
+    });
+    return v;
+}
+Image paint(auto color) {
+    Image image;
+    image.width = image.height = 64;
+    for (int y = 0; y < 64; y++)
+        for (int x = 0; x < 64; x++) {
+            Vec3 c = color(x, y);
+            for (float f : {c.x, c.y, c.z, 1.f})
+                image.pixels.push_back(uint8_t(std::clamp(f, 0.f, 1.f) * 255));
+        }
+    return image;
+}
+struct Shot {
+    std::vector<unsigned char> pixels;
+    Stats stats;
+    double cpu = 0, gpu = 0;
+};
+void exercise(const std::filesystem::path& runtime, const std::string& name, const std::filesystem::path& folder) {
+    Lighting light(runtime / "shaders");
+    Jobs jobs;
+    auto begin = std::chrono::steady_clock::now();
+    light.setMesh("@tree", tree(), true);
+    light.setMesh("@rock", rock(), true);
+    std::cout << "levels made in " << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count() << " ms\n";
+    for (auto key : {"@tree", "@rock"}) {
+        auto info = light.mesh(key);
+        CHECK(info && info->levels.size() >= 3 && info->levels[0].triangles == info->triangles);
+        std::cout << key;
+        for (auto& l : info->levels)
+            std::cout << "  " << l.triangles << " (" << l.error << ")";
+        std::cout << "\n";
+    }
+    light.setImage("@bark", paint([](int x, int y) {
+        float n = .8f + .2f * std::sin(x * 1.1f + y * .4f);
+        return y < 16 ? Vec3{.42f * n, .29f * n, .2f * n} : Vec3{.23f * n, .42f * n + .05f * ((x * 7 + y * 3) % 5), .2f * n};
+    }));
+    light.setImage("@stone", paint([](int x, int y) { float n = .5f + .1f * std::sin(x * .5f) * std::cos(y * .9f); return Vec3{n, n, n * .95f}; }));
+    Level forest;
+    forest.lights.clear();
+    Object field;
+    field.name = "Field", field.model = "@terrain", field.material.roughness = 1, field.material.metallic = 0;
+    Terrain t(128, 512);
+    t.apply({.x = 30, .z = 150, .radius = 130, .amount = 28});
+    t.apply({.x = -120, .z = 60, .radius = 80, .amount = 14});
+    field.terrain = std::make_shared<Terrain>(t);
+    forest.objects = {field};
+    uint32_t seed = 7;
+    auto random = [&] { return float((seed = seed * 1664525 + 1013904223) >> 8) / float(1 << 24); };
+    for (int i = 0; i < 1000; i++) {
+        Object o;
+        const bool stone = i % 6 == 5;
+        float x = random() * 400 - 200, z = random() * 440 - 200, s = .7f + random() * .9f;
+        if (std::abs(x) < 9 && z < -120)
+            x += 24; // Open ground before the camera.
+        auto y = t.raycast({x, 200, z}, {0, -1, 0});
+        CHECK(y);
+        o.model = stone ? "@rock" : "@tree";
+        o.transform.position = {x, 200 - *y, z};
+        o.transform.rotation = {stone ? random() * .6f : 0, random() * 6.28f, 0};
+        o.transform.scale = {s, s * (.8f + random() * .5f), stone ? s * 1.5f : s}; // Uneven on purpose.
+        o.material.texture = stone ? "@stone" : "@bark";
+        float shade = .6f + random() * .4f;
+        o.material.color = {shade, .9f, shade * .9f};
+        o.material.metallic = 0, o.material.roughness = .85f;
+        o.impostor = true;
+        forest.objects.push_back(o);
+    }
+    light.prepare(forest, jobs);
+    auto poses = forest.matrices();
+    Camera cam;
+    cam.eye = {0, 12, -225};
+    cam.target = {0, 8, -100};
+    cam.farPlane = 900;
+    auto rt = bgfx::createTexture2D(W, H, false, 1, bgfx::TextureFormat::RGBA8, BGFX_TEXTURE_RT);
+    auto fb = bgfx::createFrameBuffer(1, &rt, true);
+    auto cpu = bgfx::createTexture2D(W, H, false, 1, bgfx::TextureFormat::RGBA8, BGFX_TEXTURE_BLIT_DST | BGFX_TEXTURE_READ_BACK);
+    auto shoot = [&](float detail, bool pictures, const char* file, int frames = 40) {
+        for (auto& o : forest.objects)
+            o.impostor = pictures && !o.terrain;
+        light.detail(detail);
+        Shot s;
+        PostSettings post;
+        std::vector<double> gpu, submit;
+        for (int i = 0; i < frames; i++) {
+            auto begin = std::chrono::steady_clock::now();
+            s.stats = light.render(forest, poses, cam, W, H, post, 0, fb.idx);
+            submit.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count());
+            if (i == frames - 1)
+                bgfx::blit(200, {.handle = cpu}, {.handle = rt});
+            else
+                bgfx::frame();
+            auto b = bgfx::getStats();
+            gpu.push_back(double(b->gpuTimeEnd - b->gpuTimeBegin) * 1000 / double(b->gpuTimerFreq));
+        }
+        auto middle = [](std::vector<double>& v) { std::sort(v.begin(), v.end()); return v[v.size() / 2]; };
+        s.gpu = middle(gpu), s.cpu = middle(submit);
+        s.pixels.resize(size_t(W) * H * 4);
+        auto ready = bgfx::read({.handle = cpu}, s.pixels.data());
+        for (int i = 0; bgfx::frame() < ready; i++)
+            CHECK(i < 12);
+        if (!folder.empty()) {
+            std::ofstream out(folder / (name + "-" + file + ".ppm"), std::ios::binary);
+            out << "P6 " << W << " " << H << " 255\n";
+            for (size_t i = 0; i < s.pixels.size(); i += 4)
+                out.write(reinterpret_cast<char*>(&s.pixels[i]), 3);
+        }
+        std::cout << file << ": " << s.stats.draws << " draws, " << s.stats.triangles << " triangles, " << s.stats.impostors << " impostors, "
+                  << s.gpu << " ms GPU, " << s.cpu << " ms to submit\n";
+        return s;
+    };
+    auto differ = [](const Shot& a, const Shot& b) { // Mean difference of a channel, 0 to 255.
+        double sum = 0;
+        for (size_t i = 0; i < a.pixels.size(); i++)
+            if (i % 4 != 3)
+                sum += std::abs(int(a.pixels[i]) - int(b.pixels[i]));
+        return sum / (double(W) * H * 3);
+    };
+    auto full = shoot(0, true, "full"), levels = shoot(1, false, "levels"), flat = shoot(1, true, "impostors");
+    double a = differ(full, levels), b = differ(full, flat);
+    std::cout << "mean difference from full: levels " << a << ", impostors " << b << "\n";
+    CHECK(full.stats.objects == levels.stats.objects && full.stats.objects == flat.stats.objects && !flat.stats.dropped);
+    CHECK(!full.stats.impostors && !levels.stats.impostors && flat.stats.impostors > 400);
+    CHECK(levels.stats.triangles * 3 < full.stats.triangles && flat.stats.triangles * 2 < levels.stats.triangles);
+    CHECK(flat.stats.draws * 2 < levels.stats.draws);
+    CHECK(a < 3 && b < 6);
+    light.setImage("@bark", paint([](int, int) { return Vec3{.9f, .1f, .1f}; }));
+    auto autumn = shoot(1, true, "autumn", 5); // The impostors must follow the new texture.
+    CHECK(autumn.stats.impostors == flat.stats.impostors && differ(autumn, flat) > 3);
+    if (!folder.empty()) {
+        light.show(Lighting::View::Normals);
+        shoot(0, true, "normals-full", 3), shoot(1, true, "normals-impostors", 3);
+        light.show(Lighting::View::Shaded);
+        cam.eye = {40, 120, -120}, cam.target = {20, 0, 0};
+        shoot(0, true, "above-full", 3), shoot(1, true, "above-impostors", 3);
+    }
+    bgfx::destroy(cpu);
+    bgfx::destroy(fb);
+}
+} // namespace
+int main(int argc, char** argv) {
+    if (argc != 3 && argc != 4)
+        return 1;
+    HWND hwnd = CreateWindowW(L"STATIC", L"Engine detail test", WS_OVERLAPPEDWINDOW, 0, 0, 320, 240, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (!hwnd)
+        return 2;
+    std::string api = argv[1];
+    auto type = api == "vk" ? bgfx::RendererType::Vulkan : api == "gl" ? bgfx::RendererType::OpenGL : bgfx::RendererType::Direct3D11;
+    bgfx::renderFrame();
+    bgfx::Init init;
+    init.type = type;
+    init.swapChain.nwh = hwnd;
+    init.swapChain.width = 320;
+    init.swapChain.height = 240;
+    if (!bgfx::init(init))
+        return 3;
+    int result = 0;
+    try {
+        CHECK(bgfx::getRendererType() == type);
+        exercise(argv[2], api, argc == 4 ? argv[3] : "");
+    } catch (const std::exception& e) {
+        std::cerr << e.what() << "\n";
+        result = 4;
+    }
+    bgfx::shutdown();
+    DestroyWindow(hwnd);
+    return result;
+}

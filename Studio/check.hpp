@@ -100,9 +100,10 @@ struct EditorCheck {
                     inputChar(1, ch);
                 }
             };
-            // Find Spin with Enter, remove it, add the built script, make a new one, then the big view and its way back.
+            // Make room, find Spin with Enter, remove it, add the built script, make a new one, then the big view and back.
             click(8, "row:1");
-            click(18, "add component");
+            click(13, "transform");
+            click(19, "add component");
             type(28, "spi");
             click(48, "menu:Spin");
             click(58, "component remove");

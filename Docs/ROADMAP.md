@@ -66,8 +66,9 @@ The Runtime library itself does not include bgfx example code. Only Studio and H
 | Render graph | Partial | `engine/graph.hpp` `FrameGraph`: declared reads and writes, in-place modify (a pass that reads and writes a resource), dead-pass culling, transient texture aliasing, consecutive bgfx views. CPU tests cover culling, ordering, aliasing and errors. The sun cascades are their own pass that writes an imported atlas, which the scene pass reads. Highland's `Renderer` does not use the graph. |
 | GPU profiling | Done | Studio's Performance panel shows the GPU time of each pass from bgfx timers, and records frames to CSV. |
 | Debug render views | Done | `Lighting::show`: base color, normals, roughness, metallic, occlusion, clay, cascades, depth, wireframe. GPU test on all three backends. |
-| Occlusion culling, automatic LOD | Planned | meshoptimizer is available in bgfx/3rdparty for LOD. |
-| Octahedral impostors | Planned | Not started. For distant trees and rocks on terrain, after automatic LOD. |
+| Automatic levels of detail | Done | `withDetail` simplifies meshes on the load job with meshoptimizer 1.3 (bgfx/3rdparty). The level is chosen from the error on the screen. See [Distance-detail.md](Distance-detail.md). |
+| Occlusion culling | Planned | |
+| Octahedral impostors | Done | `Object::impostor`. 13 x 13 views with normals, depth, surface and emission, three views mixed with parallax, real depth, one instanced draw for each mesh and textures. See [Distance-detail.md](Distance-detail.md). Open: a fade between mesh and impostor. |
 | Frustum culling in `Lighting` | Done | Shares the clip-plane box test with `Renderer`. The color pass culls against the camera. The shadow pass culls casters against the sun volume. Studio shows the culled count. The GPU benefit was not measured. |
 
 ## 4. Scene editor
@@ -109,7 +110,7 @@ The Runtime library itself does not include bgfx example code. Only Studio and H
 | Reusable cell window | Partial | `CellWindow` in `engine/simulation.hpp`. Synchronous. |
 | World partition with asynchronous regions and persistent object state | Planned | Generalize from Highland. |
 | Terrain, sculpting, painting | Done | [Terrain.md](Terrain.md). One field has at most 256 x 256 cells. No levels of detail, caves or holes. |
-| Vegetation and foliage instancing | Planned | |
+| Vegetation and foliage instancing | Planned | Impostors are ready for the distance. A level holds at most 1,024 objects, so plants need their own storage. |
 | Time of day, weather | Planned | |
 
 ## 7. Audio, animation and scripting

@@ -122,6 +122,9 @@ struct Object {
     std::vector<Component> components; // At most 8.
     float mass = 1, friction = .6f, bounce = .2f;
     bool visible = true, cast = true;
+    // Far away, Lighting::render draws pictures of the object made from many directions. All such objects with the same
+    // mesh and textures are one draw. For trees, rocks and buildings that are seen from a distance.
+    bool impostor = false;
     int parent = -1;
     // Collision layer 0 to 15, and the layers this body collides with (bit n = layer n). Two bodies collide
     // only when each one's mask includes the other's layer. Ray casts filter by layer too.
@@ -314,6 +317,16 @@ class Character {
     Vec3 floorVelocity() const;          // Of a driven platform, not a Dynamic body. Add it to the velocity for move() to ride along.
     std::vector<size_t> touching() const; // The triggers it is in and the object it stands on.
 };
+// A mesh followed by versions with fewer triangles, all in one list. A small mesh has only the full version.
+struct DetailedMesh {
+    std::vector<LitVertex> vertices;
+    struct Level {
+        uint32_t first, count; // Vertices.
+        float error;           // The largest distance from the full mesh, in the mesh's own units.
+    };
+    std::vector<Level> levels;
+};
+DetailedMesh withDetail(std::vector<LitVertex> mesh);
 class Lighting {
     struct Data;
     std::unique_ptr<Data> data;
@@ -331,6 +344,9 @@ class Lighting {
         Shaded, BaseColor, Normals, Roughness, Metallic, Occlusion, Clay, Cascades, Depth, Wireframe, Count
     };
     void show(View view);
+    // The error on the screen that far objects may have, in pixels. Default 1. 0 draws every mesh in full. It also moves
+    // the distance where Object::impostor takes over: at 1, where the object is 72 pixels wide.
+    void detail(float pixels);
     explicit Lighting(const std::filesystem::path& shaders);
     ~Lighting();
     // Starts background loads for assets the level uses and is missing, and frees assets it no longer
@@ -338,7 +354,8 @@ class Lighting {
     void request(const Level& level, Jobs& jobs);
     // Adds or replaces a mesh made in code. Use a key that starts with '@' as an Object::model. Call before the
     // request for the level that uses it: request frees meshes the level does not use.
-    void setMesh(const std::string& key, std::vector<LitVertex> triangles);
+    // detail also makes the versions with fewer triangles that meshes from files get. That takes time, so load first.
+    void setMesh(const std::string& key, std::vector<LitVertex> triangles, bool detail = false);
     // Replaces the vertices of a mesh each frame, for skinned characters. The first call for a key sets its largest size.
     void updateMesh(const std::string& key, std::span<const LitVertex> triangles);
     // Adds or replaces a texture made in code, with mipmaps. Keys work as in setMesh.
@@ -359,6 +376,11 @@ class Lighting {
     struct MeshInfo {
         Vec3 center, extent; // Local bounding box. extent is half its size.
         size_t triangles;
+        struct Level {
+            uint32_t triangles;
+            float error; // The largest distance from the full mesh, in the mesh's own units.
+        };
+        std::vector<Level> levels; // The full mesh first. Empty for a mesh from updateMesh.
     };
     std::optional<MeshInfo> mesh(const std::string& key) const;
     // Uses four consecutive views: three sun shadow cascades, then color into the view's own framebuffer.

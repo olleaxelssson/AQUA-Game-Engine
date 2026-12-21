@@ -1,3 +1,4 @@
+#include <cstring>
 #include <engine/studio.hpp>
 #include <engine/course.hpp>
 #include <engine/animation.hpp>
@@ -1421,8 +1422,12 @@ int run(int argc, char** argv) {
             CHECK(walker.grounded() && std::abs(walker.feet().y - (t.height((walker.feet().x - 5) / 1.5f, (walker.feet().z - 2) / 1.25f) * 2 - 3)) < .3f)
         }
         auto file = std::filesystem::temp_directory_path() / "engine-terrain-test.level";
+        world.objects.push_back({});
+        world.objects.push_back({});
+        world.objects.back().impostor = true;
         world.save(file);
         auto back = Level::load(file);
+        CHECK(back.objects.size() == 3 && back.objects[2].impostor && !back.objects[1].impostor && !back.objects[0].impostor)
         auto& r = *back.objects.at(0).terrain;
         CHECK(r.heights == t.heights && r.weights == t.weights && r.size == t.size && std::filesystem::path(r.layers[1].texture).filename() == "missing-ground.ppm" &&
               std::filesystem::path(r.layers[1].texture).is_absolute() && r.layers[0] == t.layers[0])
@@ -1448,6 +1453,26 @@ int run(int argc, char** argv) {
             CHECK(refuses([&] { bad.save(file); }))
         }
         std::cout << "Terrain passed\n";
+        // Fewer triangles: the ground is a height field, so its distance from the full shape can be measured.
+        auto ground = t.mesh();
+        auto less = withDetail(ground);
+        CHECK(less.levels.size() >= 4 && less.levels[0].first == 0 && less.levels[0].count == ground.size() && less.levels[0].error == 0)
+        CHECK(std::memcmp(less.vertices.data(), ground.data(), ground.size() * sizeof(LitVertex)) == 0)
+        uint32_t end = less.levels[0].count;
+        for (size_t k = 1; k < less.levels.size(); k++) {
+            auto& l = less.levels[k];
+            CHECK(l.first == end && l.count % 3 == 0 && l.count * 5 <= less.levels[k - 1].count * 4 && l.error >= less.levels[k - 1].error)
+            end += l.count;
+            float worst = 0;
+            for (uint32_t i = l.first; i < end; i += 3) {
+                auto a = less.vertices[i].pos, b = less.vertices[i + 1].pos, c = less.vertices[i + 2].pos;
+                worst = std::max(worst, std::abs(t.height((a.x + b.x + c.x) / 3, (a.z + b.z + c.z) / 3) - (a.y + b.y + c.y) / 3));
+            }
+            std::cout << "  " << l.count / 3 << " triangles, error " << l.error << ", measured " << worst << "\n";
+            CHECK(worst <= l.error * 2 + .01f)
+        }
+        CHECK(end == less.vertices.size() && withDetail(readModel("@box")).levels.size() == 1)
+        std::cout << "Levels of detail passed\n";
     }
     info("test", "value {}", 42);
     auto history = logHistory();

@@ -51,7 +51,7 @@ Include **engine/studio.hpp** and link **Engine::Runtime**. The editor uses the 
 
 ## Dependencies and checks
 
-The managed source trees are ThirdParty/JoltPhysics v5.3.0 (MIT) and ThirdParty/tinyobjloader v2.0.0rc13 (MIT). Their license files remain in place. The image loader uses the existing bimg/3rdparty/stb/stb_image.h. The glTF importer uses cgltf 1.15 (MIT) from bgfx/3rdparty/cgltf, pinned with bgfx. Runtime/assets/make_beacon.py regenerates the beacon sample. The editor uses the existing bgfx example host, Dear ImGui and ImGuizmo. The two starter assets are in Runtime/assets.
+The managed source trees are ThirdParty/JoltPhysics v5.3.0 (MIT) and ThirdParty/tinyobjloader v2.0.0rc13 (MIT). Their license files remain in place. The image loader uses the existing bimg/3rdparty/stb/stb_image.h. The glTF importer uses cgltf 1.15 (MIT) from bgfx/3rdparty/cgltf, pinned with bgfx. Levels of detail use meshoptimizer 1.3 (MIT) from bgfx/3rdparty/meshoptimizer. Runtime/assets/make_beacon.py regenerates the beacon sample. The editor uses the existing bgfx example host, Dear ImGui and ImGuizmo. The two starter assets are in Runtime/assets.
 
 The 12 shader binaries are included. After shader changes run Runtime/shaders/compile.ps1. The script expects shaderc.exe under build/bgfx.cmake/bin. If the build folder was cleared, extract the bin folder from bgfx.cmake.binary.windows.v1.178.9699-627.zip into build/bgfx.cmake. The archive SHA-256 is 4DB855AD58B06BEAEC7E6361380272598245040652350580FDB70AF212B4BD3C.
 

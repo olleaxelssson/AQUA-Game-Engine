@@ -97,3 +97,7 @@ Run Scripts/TestDeveloper.ps1. It operates the panels with clicks and keys in an
 ## Terrain
 
 Use **Tools → Terrain** to add, sculpt and paint ground. See [Terrain.md](Terrain.md).
+
+## Detail at a distance
+
+Use `detail` and `impostor` to control how far objects are drawn. See [Distance-detail.md](Distance-detail.md).

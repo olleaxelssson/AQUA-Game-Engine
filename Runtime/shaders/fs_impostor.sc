@@ -1,0 +1,3 @@
+$input v_world, v_norm, v_grid, v_tint, v_col0, v_col1, v_col2
+#define IMPOSTOR 1
+#include "lit.sh"

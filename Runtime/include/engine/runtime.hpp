@@ -49,6 +49,7 @@ struct Surface {
 };
 struct Stats {
     uint32_t queued = 0, culled = 0, objects = 0, draws = 0, dropped = 0;
+    uint32_t triangles = 0, impostors = 0; // In the color pass. impostors counts objects.
     uint32_t loading = 0; // Objects skipped because their mesh is not uploaded.
     uint32_t passes = 0, culledPasses = 0, targets = 0, views = 0; // Frame graph, from Lighting::render.
 };

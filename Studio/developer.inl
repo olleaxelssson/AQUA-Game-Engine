@@ -1,6 +1,7 @@
     // Developer tools: command line, performance, scene report, render views, overlays and walk mode.
     bool commandOpen = false, performanceOpen = false, reportOpen = false;
     int renderView = 0;
+    float detailError = 1; // Pixels. See Lighting::detail.
     float timeScale = 1;
     bool showGrid = false, showColliders = false, showJoints = false, showBounds = false, showLights = false, showNames = false;
     static constexpr const char* viewNames[] = {"Shaded",    "Base color", "Normals", "Roughness", "Metallic",
@@ -522,6 +523,7 @@
         session("fov", &camera.fov, 15, 110, "Editor camera field of view");
         session("time_scale", &timeScale, .05f, 4, "Simulation speed");
         session("view", &renderView, 0, float(std::size(viewNames) - 1), "Render view number, 0 is shaded");
+        session("detail", &detailError, 0, 100, "Error of far objects in pixels, 0 draws all in full");
         session("grid", &showGrid, 0, 1, "Floor grid overlay");
         session("colliders", &showColliders, 0, 1, "Collision shapes overlay");
         session("joints", &showJoints, 0, 1, "Joints overlay");
@@ -621,6 +623,21 @@
                              history(level);
                              level = std::move(next);
                              print("{} bodies use {}", n, a[0]);
+                         }};
+        c["impostor"] = {"impostor <0|1>", "Draw the selected objects as pictures when they are far away", 1, [this, editing](Words a) {
+                             editing();
+                             if (a[0] != "0" && a[0] != "1")
+                                 throw std::runtime_error("Use 0 or 1");
+                             auto next = level;
+                             int n = 0;
+                             for (int i : selection)
+                                 if (auto& o = next.objects.at(i); !o.terrain && !o.model.empty())
+                                     o.impostor = a[0] == "1", n++;
+                             if (!n)
+                                 throw std::runtime_error("Select an object with a model first");
+                             history(level);
+                             level = std::move(next);
+                             print("Impostors {} for {} objects", a[0] == "1" ? "on" : "off", n);
                          }};
         c["body"] = {"body <none|static|dynamic>", "Set the body of the selected objects", 1, [this, editing](Words a) {
                          editing();
@@ -1052,6 +1069,7 @@
             auto* b = bgfx::getStats();
             uint32_t triangles = b->numPrims[bgfx::Topology::TriList];
             ui::TextWrapped("%u draws   %u triangles   %u objects   %u culled", b->numDraw, triangles, stats.objects, stats.culled);
+            ui::TextWrapped("%u impostors", stats.impostors);
             ui::TextWrapped("%u passes   %u targets   %d textures   %d buffers", stats.passes, stats.targets, int(b->numTextures),
                      int(b->numVertexBuffers));
             if (recordingLeft > 0)
