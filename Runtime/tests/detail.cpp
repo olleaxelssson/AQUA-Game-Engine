@@ -1,10 +1,10 @@
 // A forest on a hill, drawn in full, with levels of detail, and with impostors. Checks that the pictures agree and that
-// the work drops, and prints the times. DetailTests <d3d11|vk|gl> <Runtime folder> [folder for pictures]
+// the work drops, and prints the times. DetailTests <d3d11|vk|gl> <Runtime folder> [folder for pictures] [Forest.level]
 #include <bgfx/bgfx.h>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <engine/studio.hpp>
+#include <engine/component.hpp>
 #include <fstream>
 #include <iostream>
 #include <windows.h>
@@ -67,9 +67,7 @@ struct Shot {
     Stats stats;
     double cpu = 0, gpu = 0;
 };
-void exercise(const std::filesystem::path& runtime, const std::string& name, const std::filesystem::path& folder) {
-    Lighting light(runtime / "shaders");
-    Jobs jobs;
+Level syntheticForest(Lighting& light) {
     auto begin = std::chrono::steady_clock::now();
     light.setMesh("@tree", tree(), true);
     light.setMesh("@rock", rock(), true);
@@ -117,32 +115,62 @@ void exercise(const std::filesystem::path& runtime, const std::string& name, con
         o.impostor = true;
         forest.objects.push_back(o);
     }
+    return forest;
+}
+void exercise(const std::filesystem::path& runtime, const std::string& name, const std::filesystem::path& folder, const std::filesystem::path& scene) {
+    Lighting light(runtime / "shaders");
+    Jobs jobs;
+    Level forest = scene.empty() ? syntheticForest(light) : Level::load(scene);
     light.prepare(forest, jobs);
     auto poses = forest.matrices();
     Camera cam;
     cam.eye = {0, 12, -225};
     cam.target = {0, 8, -100};
     cam.farPlane = 900;
+    if (!scene.empty()) {
+        cam.eye = {0, 7, -13};
+        cam.target = {0, 3, 25};
+        for (auto& o : forest.objects)
+            if (o.model.ends_with("tree.glb#mesh0.0")) {
+                auto info = light.mesh(o.model);
+                CHECK(info);
+                std::cout << o.name << " levels:";
+                for (auto& l : info->levels)
+                    std::cout << " " << l.triangles;
+                std::cout << "\n";
+                break;
+            }
+    }
     auto rt = bgfx::createTexture2D(W, H, false, 1, bgfx::TextureFormat::RGBA8, BGFX_TEXTURE_RT);
     auto fb = bgfx::createFrameBuffer(1, &rt, true);
     auto cpu = bgfx::createTexture2D(W, H, false, 1, bgfx::TextureFormat::RGBA8, BGFX_TEXTURE_BLIT_DST | BGFX_TEXTURE_READ_BACK);
+    Components* animation = nullptr;
+    Physics* simulation = nullptr;
     auto shoot = [&](float detail, bool pictures, const char* file, int frames = 40) {
         for (auto& o : forest.objects)
-            o.impostor = pictures && !o.terrain;
+            o.impostor = pictures && !o.terrain && o.model != "@box";
         light.detail(detail);
         Shot s;
         PostSettings post;
         std::vector<double> gpu, submit;
-        for (int i = 0; i < frames; i++) {
+        // Let asynchronous GPU timings settle after switching modes and baking the atlases.
+        for (int i = scene.empty() ? 0 : -40; i < frames; i++) {
             auto begin = std::chrono::steady_clock::now();
+            if (animation) {
+                for (int tick = 0; tick < 4; ++tick)
+                    animation->step(1.f / 120);
+                poses = simulation->matrices();
+            }
             s.stats = light.render(forest, poses, cam, W, H, post, 0, fb.idx);
-            submit.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count());
+            if (i >= 0)
+                submit.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count());
             if (i == frames - 1)
                 bgfx::blit(200, {.handle = cpu}, {.handle = rt});
             else
                 bgfx::frame();
             auto b = bgfx::getStats();
-            gpu.push_back(double(b->gpuTimeEnd - b->gpuTimeBegin) * 1000 / double(b->gpuTimerFreq));
+            if (i >= 0)
+                gpu.push_back(double(b->gpuTimeEnd - b->gpuTimeBegin) * 1000 / double(b->gpuTimerFreq));
         }
         auto middle = [](std::vector<double>& v) { std::sort(v.begin(), v.end()); return v[v.size() / 2]; };
         s.gpu = middle(gpu), s.cpu = middle(submit);
@@ -171,6 +199,42 @@ void exercise(const std::filesystem::path& runtime, const std::string& name, con
     double a = differ(full, levels), b = differ(full, flat);
     std::cout << "mean difference from full: levels " << a << ", impostors " << b << "\n";
     CHECK(full.stats.objects == levels.stats.objects && full.stats.objects == flat.stats.objects && !flat.stats.dropped);
+    if (!scene.empty()) {
+        CHECK(!full.stats.impostors && !levels.stats.impostors && flat.stats.impostors > 0);
+        CHECK(a < 3 && b < 6 && flat.stats.draws < levels.stats.draws);
+        CHECK(levels.stats.triangles < full.stats.triangles && flat.stats.triangles < levels.stats.triangles);
+        Physics physics(forest);
+        Components wind(forest, physics);
+        CHECK(wind.running() > 0);
+        for (int tick = 0; tick < 120; ++tick)
+            wind.step(1.f / 120);
+        auto rest = poses;
+        poses = physics.matrices();
+        size_t trees = 0, branches = 0;
+        for (size_t i = 0; i < poses.size(); ++i) {
+            auto& o = forest.objects[i];
+            auto changed = [&](int start, int end) {
+                for (int j = start; j < end; ++j)
+                    if (std::abs(poses[i].m[j] - rest[i].m[j]) > .00001f)
+                        return true;
+                return false;
+            };
+            if (o.parent < 0)
+                CHECK(!changed(12, 15));
+            if (o.components.empty()) {
+                CHECK(!changed(0, 16));
+            } else if (changed(0, 12))
+                (o.parent < 0 ? trees : branches)++;
+        }
+        animation = &wind;
+        simulation = &physics;
+        auto gust = shoot(1, true, "wind");
+        std::cout << trees << " trees and " << branches << " branches moved, image change " << differ(flat, gust) << "\n";
+        CHECK(trees && branches && trees + branches == wind.running() && differ(flat, gust) > .01);
+        bgfx::destroy(cpu);
+        bgfx::destroy(fb);
+        return;
+    }
     CHECK(!full.stats.impostors && !levels.stats.impostors && flat.stats.impostors > 400);
     CHECK(levels.stats.triangles * 3 < full.stats.triangles && flat.stats.triangles * 2 < levels.stats.triangles);
     CHECK(flat.stats.draws * 2 < levels.stats.draws);
@@ -190,7 +254,7 @@ void exercise(const std::filesystem::path& runtime, const std::string& name, con
 }
 } // namespace
 int main(int argc, char** argv) {
-    if (argc != 3 && argc != 4)
+    if (argc < 3 || argc > 5)
         return 1;
     HWND hwnd = CreateWindowW(L"STATIC", L"Engine detail test", WS_OVERLAPPEDWINDOW, 0, 0, 320, 240, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
     if (!hwnd)
@@ -208,7 +272,7 @@ int main(int argc, char** argv) {
     int result = 0;
     try {
         CHECK(bgfx::getRendererType() == type);
-        exercise(argv[2], api, argc == 4 ? argv[3] : "");
+        exercise(argv[2], api, argc >= 4 ? argv[3] : "", argc == 5 ? argv[4] : "");
     } catch (const std::exception& e) {
         std::cerr << e.what() << "\n";
         result = 4;

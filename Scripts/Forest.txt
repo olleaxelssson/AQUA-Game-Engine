@@ -1,0 +1,3 @@
+big_view 1
+goto 0 2 3
+play
