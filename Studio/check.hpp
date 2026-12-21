@@ -8,6 +8,7 @@
 struct EditorCheck {
     int frame = 0;
     bool director = false, recoveryTest = false;
+    bool fps=false;
     bool course = false, campaign = false, author = false, developer = false, terrain = false, components = false;
     float marbleX = 0, marbleZ = 0, targetX = 0;
     ImVec2 grip{};
@@ -135,6 +136,26 @@ struct EditorCheck {
             click(160, "terrain layer 3");
             stroke(170, 700, 250);
             click(220, "Save");
+            return;
+        }
+        if (fps) {
+            click(5, "new project");
+            if (frame >= 12 && frame < 22) {
+                const uint8_t c[4] = {uint8_t("Breakwater"[frame - 12]), 0, 0, 0};
+                inputChar(1, c);
+            }
+            click(24, "fps template");
+            click(33, "create project");
+            click(47, "tools");
+            click(58, "match tools");
+            click(70, "save match");
+            click(81, "test match");
+            click(94, "deploy");
+            if(frame>=124&&frame<=131)m.m_buttons[entry::MouseButton::Left]=true;
+            inputSetKeyState(entry::Key::KeyW,0,frame>=134&&frame<161);
+            inputSetKeyState(entry::Key::KeyR,0,frame==151);
+            inputSetKeyState(entry::Key::KeyP,0,frame==170||frame==190);
+            inputSetKeyState(entry::Key::F1,0,frame==275);
             return;
         }
         if (director) {
