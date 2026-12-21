@@ -161,6 +161,102 @@ int run(int argc, char** argv) {
     }
     std::cout << "Asset jobs, scene files, collisions, parenting and impulses passed\n";
     {
+        // Collision shapes. The arch is 4 m wide and 3 m high, with an opening 2 m wide and 2 m high.
+        std::ofstream obj("arch.obj");
+        int base = 0;
+        auto block = [&](Vec3 lo, Vec3 hi) {
+            for (int i = 0; i < 8; i++)
+                obj << "v " << (i & 1 ? hi.x : lo.x) << " " << (i & 2 ? hi.y : lo.y) << " " << (i & 4 ? hi.z : lo.z) << "\n";
+            for (auto f : {std::array{1, 3, 4, 2}, {5, 6, 8, 7}, {1, 2, 6, 5}, {3, 7, 8, 4}, {1, 5, 7, 3}, {2, 4, 8, 6}})
+                obj << "f " << base + f[0] << " " << base + f[1] << " " << base + f[2] << " " << base + f[3] << "\n";
+            base += 8;
+        };
+        block({-2, 0, -.5f}, {-1, 2, .5f});
+        block({1, 0, -.5f}, {2, 2, .5f});
+        block({-2, 2, -.5f}, {2, 3, .5f});
+        obj.close();
+        Level world;
+        Object floor, arch;
+        floor.body = arch.body = Body::Fixed;
+        floor.transform.scale = {20, 1, 20};
+        floor.transform.position.y = -.5f;
+        arch.model = std::filesystem::absolute("arch.obj").string();
+        world.objects = {floor, arch};
+        auto hits = [&](Collider c, Vec3 from, Vec3 way) {
+            world.objects[1].collider = c;
+            auto hit = Physics(world).raycast(from, way, 20);
+            return hit && hit->object == 1 ? hit->distance : -1;
+        };
+        const Vec3 front{0, 1, -5}, ahead{0, 0, 1};
+        CHECK(std::abs(hits(Collider::Auto, front, ahead) - 4.5f) < .02f && std::abs(hits(Collider::Hull, front, ahead) - 4.5f) < .02f)
+        CHECK(hits(Collider::Mesh, front, ahead) == -1)                                       // Through the opening.
+        CHECK(std::abs(hits(Collider::Mesh, {1.5f, 1, -5}, ahead) - 4.5f) < .001f)             // Into a pillar.
+        CHECK(std::abs(hits(Collider::Sphere, front + Vec3{0, .5f, 0}, ahead) - 3) < .02f)     // Radius 2, centre 1.5 m up.
+        CHECK(std::abs(hits(Collider::Capsule, {0, 1.5f, -5}, ahead) - 3.5f) < .02f)            // Lies along X, radius 1.5.
+        CHECK(hits(Collider::Box, {-1.95f, 5, 0}, {0, -1, 0}) > 0 && hits(Collider::Capsule, {-1.95f, 5, 0}, {0, -1, 0}) > 2.5f)
+        // A person walks through the exact shape and is stopped by the box.
+        for (auto c : {Collider::Auto, Collider::Mesh}) {
+            world.objects[1].collider = c;
+            Physics sim(world);
+            Character person(sim, {0, 0, -3});
+            for (int i = 0; i < 240; i++)
+                person.move({0, -1, 3}, 1.f / 120);
+            CHECK(c == Collider::Mesh ? person.feet().z > 2.5f : person.feet().z < -.7f)
+        }
+        // A ball lands on the exact shape: the outer side of the triangles is solid.
+        {
+            Object ball;
+            ball.model = "@sphere";
+            ball.body = Body::Dynamic;
+            ball.transform.position = {0, 5, 0};
+            auto scene = world;
+            scene.objects.push_back(ball);
+            Object crystal;
+            crystal.model = (assets / "crystal.obj").string();
+            crystal.body = Body::Dynamic;
+            crystal.collider = Collider::Hull;
+            crystal.transform.position = {6, 3, 0};
+            scene.objects.push_back(crystal);
+            Physics sim(scene);
+            for (int i = 0; i < 360; i++)
+                sim.step(1.f / 120);
+            CHECK(std::abs(sim.position(2).y - 3.5f) < .03f && sim.position(3).y > .1f && sim.position(3).y < 2)
+        }
+        // Outlines: a box has 12 edges, and flat faces of the hull show no inner edges.
+        world.objects[1].collider = Collider::Box;
+        CHECK(colliderEdges(world.objects[1]).size() == 24)
+        world.objects[1].collider = Collider::Hull;
+        CHECK(colliderEdges(world.objects[1]).size() == 24)
+        world.objects[1].collider = Collider::Mesh;
+        CHECK(colliderEdges(world.objects[1]).size() > 48)
+        world.objects[1].collider = Collider::Capsule;
+        float left = 0, top = 0;
+        for (auto p : colliderEdges(world.objects[1]))
+            left = std::min(left, p.x), top = std::max(top, p.y);
+        CHECK(std::abs(left + 2) < .02f && std::abs(top - 3) < .02f)
+        // Files keep the shape. A level without special shapes has no extra section.
+        world.objects[1].collider = Collider::Mesh;
+        world.look.fog = .1f;
+        world.save("shapes.level");
+        auto back = Level::load("shapes.level");
+        CHECK(back.objects[1].collider == Collider::Mesh && back.objects[0].collider == Collider::Auto && back.look == world.look)
+        std::ofstream("shapes.level", std::ios::app) << "COLLIDERS 1 9 1\n";
+        CHECK(rejects([&] { Level::load("shapes.level"); }))
+        world.objects[1].collider = Collider::Auto;
+        world.save("shapes.level");
+        std::ifstream plain("shapes.level");
+        std::string words((std::istreambuf_iterator<char>(plain)), {});
+        plain.close();
+        CHECK(words.find("COLLIDERS") == words.npos)
+        world.objects[1].collider = Collider::Mesh;
+        world.objects[1].body = Body::Dynamic;
+        CHECK(rejects([&] { world.validate(); }))
+        std::filesystem::remove("shapes.level");
+        std::filesystem::remove("arch.obj");
+        std::filesystem::remove("arch.obj.meta");
+        std::cout << "Collision shapes passed\n";
+    }
+    {
         // Collision layers, triggers, contact events and ray casts.
         Level world;
         world.objects.clear();

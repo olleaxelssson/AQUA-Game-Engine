@@ -80,6 +80,33 @@
                 if (!(i & bit))
                     line(corner(i), corner(i | bit), color);
     }
+    // Outlines of the real collision shapes, in the object's scaled space. Made once for each model, shape and size.
+    struct Outline {
+        std::vector<Vec3> points;
+        std::string error;
+    };
+    static constexpr const char* shapeNames[] = {"auto", "box", "sphere", "capsule", "hull", "mesh"};
+    std::map<std::string, Outline> outlines;
+    const Outline& outline(const Object& o) {
+        auto& s = o.transform.scale;
+        auto key = std::format("{} {} {} {} {}", int(o.collider), s.x, s.y, s.z, o.model);
+        if (auto it = outlines.find(key); it != outlines.end())
+            return it->second;
+        if (outlines.size() > 256) // Dragging a size makes a new outline each frame.
+            outlines.clear();
+        auto& out = outlines[key];
+        try {
+            out.points = colliderEdges(o); // shortcut: on the UI thread, move to a job if large models make it wait.
+        } catch (const std::exception& e) {
+            out.error = e.what();
+        }
+        return out;
+    }
+    void setCollider(Object& o, Collider shape) {
+        if (shape == Collider::Mesh && (o.body == Body::Dynamic || o.trigger))
+            throw std::runtime_error("An exact mesh needs a static body that is not a trigger");
+        o.collider = shape;
+    }
     bool shown(int i) const {
         for (; i >= 0; i = level.objects[i].parent)
             if (!level.objects[i].visible)
@@ -106,12 +133,22 @@
                          selection.contains(i) ? IM_COL32(255, 214, 92, 255) : IM_COL32(190, 200, 215, 110));
             if (showColliders && o.body != Body::None) {
                 auto color = o.trigger ? IM_COL32(240, 110, 240, 255) : o.body == Body::Dynamic ? IM_COL32(255, 165, 70, 255) : IM_COL32(90, 235, 205, 255);
-                if (o.model == "@sphere") {
+                if (o.model == "@sphere" && o.collider == Collider::Auto) {
                     Vec3 c = along(poses[i], {}), a = along(poses[i], {.5f, 0, 0}, 0), b = along(poses[i], {0, .5f, 0}, 0),
                          d = along(poses[i], {0, 0, .5f}, 0);
                     circle(c, a, b, color), circle(c, b, d, color), circle(c, a, d, color);
-                } else if (info) // Models collide as their bounding box.
-                    boxLines(poses[i], info->center, info->extent, color);
+                } else if (o.collider == Collider::Auto) {
+                    if (info)
+                        boxLines(poses[i], info->center, info->extent, color);
+                } else {
+                    auto& s = o.transform.scale;
+                    auto& points = outline(o).points;
+                    // shortcut: draws every nth edge of very detailed shapes, use a line mesh if that looks too thin.
+                    size_t step = 1 + points.size() / 2 / 6000;
+                    auto at = [&](Vec3 p) { return along(poses[i], {p.x / s.x, p.y / s.y, p.z / s.z}); };
+                    for (size_t k = 0; k + 1 < points.size(); k += 2 * step)
+                        line(at(points[k]), at(points[k + 1]), color);
+                }
             }
             if (showNames && shown(i))
                 note(along(poses[i], {}), o.name, selection.contains(i) ? IM_COL32(255, 214, 92, 255) : IM_COL32(228, 234, 242, 255));
@@ -471,6 +508,22 @@
                          editing(), dropToFloor();
                          print("{}", message);
                      }};
+        c["collider"] = {"collider <auto|box|sphere|capsule|hull|mesh>", "Set the collision shape of the selected bodies", 1, [this, editing](Words a) {
+                             editing();
+                             auto it = std::find(std::begin(shapeNames), std::end(shapeNames), a[0]);
+                             if (it == std::end(shapeNames))
+                                 throw std::runtime_error("Unknown shape " + a[0]);
+                             auto next = level;
+                             int n = 0;
+                             for (int i : selection)
+                                 if (auto& o = next.objects.at(i); o.body != Body::None)
+                                     setCollider(o, Collider(it - std::begin(shapeNames))), n++;
+                             if (!n)
+                                 throw std::runtime_error("Select an object with a body first");
+                             history(level);
+                             level = std::move(next);
+                             print("{} bodies use {}", n, a[0]);
+                         }};
         c["copy"] = {"copy", "Copy the selection", 0, [this, editing](Words) {
                          editing(), copyObjects();
                          print("{}", message);
@@ -803,6 +856,9 @@
                 continue;
             }
             uses[o.model]++;
+            if (o.body != Body::None && o.collider != Collider::Auto)
+                if (auto& e = outline(o).error; !e.empty())
+                    problem(i, e);
             if (failed.contains(o.model))
                 problem(i, "the model did not load");
             for (auto* key : {&o.material.texture, &o.material.surface, &o.material.normal, &o.material.occlusion, &o.material.emission})

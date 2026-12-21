@@ -18,6 +18,7 @@
                 o.trigger = o.role != GameRole::Player;
                 o.body = o.trigger ? Body::Fixed : Body::Dynamic;
                 o.visible = true;
+                o.collider = Collider::Auto;
                 o.transform.scale.x = std::max(.05f, o.transform.scale.x);
                 o.transform.scale.y = std::max(.05f, o.transform.scale.y);
                 o.transform.scale.z = std::max(.05f, o.transform.scale.z);

@@ -287,7 +287,11 @@ void Level::validate() const {
               o.material.metallic <= 1) ||
             int(o.body) < 0 || int(o.body) > 2)
             throw std::runtime_error("Invalid object " + o.name);
-        if (o.body != Body::None && o.model == "@sphere" && (s.x != s.y || s.y != s.z))
+        if (o.collider >= Collider::Count)
+            throw std::runtime_error("Unknown collision shape on " + o.name);
+        if (o.collider == Collider::Mesh && (o.body == Body::Dynamic || o.trigger))
+            throw std::runtime_error("An exact mesh shape needs a static body that is not a trigger: " + o.name);
+        if (o.body != Body::None && o.model == "@sphere" && o.collider == Collider::Auto && (s.x != s.y || s.y != s.z))
             throw std::runtime_error("Sphere collider requires uniform scale");
     }
 }
@@ -578,6 +582,13 @@ void Level::save(const std::filesystem::path& path) const {
         f << "LOOK " << look.exposure << " " << look.bloom << " " << look.threshold << " " << look.antialias << " "
           << look.ssao << " " << look.aoRadius << " " << look.aoStrength << " " << look.fog << " " << look.fogBase
           << " " << look.fogHeight << " " << look.fogSun << "\n";
+    if (auto n = std::count_if(objects.begin(), objects.end(), [](auto& o) { return o.collider != Collider::Auto; })) {
+        f << "COLLIDERS " << n;
+        for (size_t i = 0; i < objects.size(); i++)
+            if (objects[i].collider != Collider::Auto)
+                f << " " << i << " " << int(objects[i].collider);
+        f << "\n";
+    }
     f.close();
     std::filesystem::rename(temp, path);
 }
@@ -662,12 +673,29 @@ Level Level::load(const std::filesystem::path& path) {
         for (auto& o : level.objects)
             mapFiles(o, relink);
     }
-    if (f >> magic) {
+    // Optional sections after the table, in this order.
+    bool more = bool(f >> magic);
+    if (more && magic == "LOOK") {
         auto& k = level.look;
-        if (magic != "LOOK" || !(f >> k.exposure >> k.bloom >> k.threshold >> k.antialias >> k.ssao >> k.aoRadius >>
-                                 k.aoStrength >> k.fog >> k.fogBase >> k.fogHeight >> k.fogSun) || f >> magic)
-            throw std::runtime_error("Trailing data");
+        if (!(f >> k.exposure >> k.bloom >> k.threshold >> k.antialias >> k.ssao >> k.aoRadius >> k.aoStrength >> k.fog >>
+              k.fogBase >> k.fogHeight >> k.fogSun))
+            throw std::runtime_error("Invalid look");
+        more = bool(f >> magic);
     }
+    if (more && magic == "COLLIDERS") {
+        size_t n = 0, index = 0;
+        int kind = 0;
+        if (!(f >> n) || n > level.objects.size())
+            throw std::runtime_error("Invalid collision shapes");
+        while (n--) {
+            if (!(f >> index >> kind) || index >= level.objects.size() || kind < 0 || kind >= int(Collider::Count))
+                throw std::runtime_error("Invalid collision shapes");
+            level.objects[index].collider = Collider(kind);
+        }
+        more = bool(f >> magic);
+    }
+    if (more)
+        throw std::runtime_error("Trailing data");
     for (auto& o : level.objects)
         if (!o.materialFile.empty()) {
             try {

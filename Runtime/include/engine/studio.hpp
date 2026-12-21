@@ -77,6 +77,10 @@ void copyAssets(const std::vector<std::pair<std::filesystem::path, std::filesyst
 Material loadMaterial(const std::filesystem::path& path);
 void saveMaterial(const Material& material, const std::filesystem::path& path);
 enum class Body { None, Fixed, Dynamic };
+// The shape a body collides with. Auto: a sphere for @sphere, else the model's bounding box. Capsule follows the
+// longest side of the bounding box. Hull wraps the model without hollows. Mesh is the exact triangles, for Fixed
+// bodies that are not triggers.
+enum class Collider : uint8_t { Auto, Box, Sphere, Capsule, Hull, Mesh, Count };
 enum class GameRole { None, Player, Pickup, Hazard, Finish, Sweeper, Shield, Boost, Checkpoint };
 struct Object {
     std::string name = "Box", model = "@box"; // An empty model makes a transform-only group.
@@ -89,6 +93,7 @@ struct Object {
     // Level::load rebuilds them from the file (refreshPrefabs) and keeps the root's name, transform and parent.
     std::string prefab;
     Body body = Body::None;
+    Collider collider = Collider::Auto;
     float mass = 1, friction = .6f, bounce = .2f;
     bool visible = true, cast = true;
     int parent = -1;
@@ -215,6 +220,9 @@ void refreshPrefabs(Level& level, bool keepMissing);
 std::vector<Object> importGltf(const std::string& path);
 // Frees parsed glTF files kept for the current load batch. Lighting::prepare and Physics call it.
 void releaseImports();
+// The outline of the shape Physics makes for the object's body: pairs of points, scaled, but not yet turned or
+// moved by the object's transform. Reads the model file. Throws when the shape cannot be made.
+std::vector<Vec3> colliderEdges(const Object& object);
 class Physics {
     struct Data;
     std::unique_ptr<Data> data;

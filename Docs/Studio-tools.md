@@ -14,7 +14,7 @@ Start Studio.cmd from D:\Github\Engine. Open Settings in the project library or 
 | Choose a startup level | Save a level in the open project. Use File → Set as startup scene. The choice changes project.engine. |
 | Edit surfaces | Expand Material → PBR maps. Choose or drop a normal, packed metallic/roughness, occlusion or emission image. Edit the strengths and emissive color. The packed map uses green for roughness and blue for metallic. Save the scene to save linked material changes. |
 | Edit lights and post-processing | Expand Lighting for sun, shadows, additional lights and the HDR environment. Rendering controls exposure, bloom, FXAA and ambient occlusion. Console → Profiler shows timing information. |
-| Set collisions | Under Body and parent, give a root mesh a static or dynamic body. Set its layer and its 16-bit collision mask. Enable Trigger on static bodies for overlap events. Only static bodies support triggers. |
+| Set collisions | Under Body and parent, give a root mesh a static or dynamic body. Select its collision shape. Set its layer and its 16-bit collision mask. Enable Trigger on static bodies for overlap events. Only static bodies support triggers. |
 | Debug physics | Press Play. Open Tools → Physics debugger. Cast a ray from the camera toward the center of the view. Choose a layer or all layers. Rays ignore triggers. Select a dynamic body to apply a custom impulse. Pause and Step to inspect contact and trigger events. |
 | Drive and edit traffic | Stop scene simulation. Open Tools → Highland driving. Use W/S to drive, A/D to steer and Space to brake. Edit daylight, trees, shadows and colors. Expand AI traffic to change a vehicle speed. This pauses driving. Press Drive to resume. The AI can adjust the speed again. |
 

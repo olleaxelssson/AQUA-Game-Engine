@@ -2,6 +2,26 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-21 (23) — Collision shapes
+
+Next roadmap item. All models collided as their bounding box, so nobody could walk through an arch or a door.
+
+### Changed
+
+- **Engine.** `Object::collider` selects box, sphere, capsule, convex hull or exact mesh. `colliderEdges` returns the outline of the shape. `Collider::Auto` keeps the old behavior.
+- **Files.** An optional `COLLIDERS` section after `LOOK`. Unknown text after the known sections is still an error.
+- **Studio.** Shape picker in the Inspector, `collider` command, true outlines in the overlay, and shape errors in the scene report. A change to Dynamic or Trigger replaces the exact mesh with a hull, because Jolt cannot move an exact mesh.
+
+### Verified
+
+Built from an empty build folder in a separate worktree. Engine tests 4/4. TestDeveloper (now sets and saves shapes), TestStudio, TestCourse, TestCampaign, TestDirector, TestWorld, TestSlipline, TestEmberline, Test and TestSwitch passed. A picture with a box, a capsule, a hull and an exact mesh on the same arch was inspected on the three APIs.
+
+### Left
+
+- Each body builds its own shape. Many copies of a detailed model make the start of a simulation slower. This was not measured.
+- Mesh triangles are solid from the side that their normals point to.
+- The emulated clicks do not operate the shape picker. The `collider` command is tested instead.
+
 ## 2026-12-21 (22) — Studio: developer tools and a cutscene editor
 
 Olle asked for the next stage of the editor: more features, capabilities and developer menus. Studio could not yet use fog, cutscenes or the walking character that the engine gained for Emberline.

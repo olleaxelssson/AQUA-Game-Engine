@@ -78,12 +78,27 @@
         }
     }
     void collisionFields(Object& o) {
+        const char* shapes[] = {"Automatic shape", "Box", "Sphere", "Capsule", "Convex hull", "Exact mesh"};
+        if (ui::BeginCombo("##collider", shapes[int(o.collider)])) {
+            for (int i = 0; i < int(Collider::Count); i++) {
+                bool exact = Collider(i) == Collider::Mesh, allowed = !exact || (o.body == Body::Fixed && !o.trigger);
+                if (ui::Selectable(shapes[i], i == int(o.collider), allowed ? 0 : ImGuiSelectableFlags_Disabled) && i != int(o.collider)) {
+                    history(level);
+                    setCollider(o, Collider(i));
+                }
+                if (exact)
+                    ui::SetItemTooltip("Follows every triangle. Only for static bodies that are not triggers.");
+            }
+            ui::EndCombo();
+        }
+        ui::SetItemTooltip("The shape that collides. Developer > Overlays > Colliders shows it.");
         int layer = o.layer;
         if (ui::SliderInt("##layer", &layer, 0, 15, "Layer  %d", ImGuiSliderFlags_AlwaysClamp))
             o.layer = uint8_t(layer);
         changed();
         if (o.body == Body::Fixed) {
-            ui::Checkbox("Trigger", &o.trigger);
+            if (ui::Checkbox("Trigger", &o.trigger) && o.collider == Collider::Mesh)
+                o.collider = Collider::Hull; // Triggers cannot use the exact mesh.
             changed();
             ui::SetItemTooltip("Track overlaps without solid contact");
         }

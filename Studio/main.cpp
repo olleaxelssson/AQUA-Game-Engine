@@ -1790,6 +1790,8 @@ struct Studio : entry::AppI {
                             history(level);
                             o.body = Body(body);
                             if(o.body!=Body::Fixed)o.trigger=false;
+                            if (o.body == Body::Dynamic && o.collider == Collider::Mesh)
+                                o.collider = Collider::Hull; // Moving bodies cannot use the exact mesh.
                         }
                         if (body) {
                             collisionFields(o);
@@ -2231,7 +2233,7 @@ struct Studio : entry::AppI {
         if (reloadTimer >= 1) {
             reloadTimer = 0;
             if (auto n = gpu->reload(level, jobs))
-                message = "Reloading " + std::to_string(n) + " changed assets";
+                outlines.clear(), message = "Reloading " + std::to_string(n) + " changed assets";
         }
         gpu->poll();
         if (auto failed = gpu->failures().size(); failed != failures) {

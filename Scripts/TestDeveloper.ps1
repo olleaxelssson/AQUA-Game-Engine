@@ -30,6 +30,10 @@ drop
 repeat 3 2 0 0
 undo
 redo
+select copper
+collider capsule
+select plinth
+collider mesh
 report
 record 20
 save
@@ -45,6 +49,7 @@ $log="$root/Studio.log"
 foreach($line in 'fog = 0.02','fog_height = 12','view = 2','time_scale = 0.5','Selected Copper','Added Box','Dropped 1 objects','14 objects','Copied 1 objects','15 objects','New cutscene opening.sequence','Saved cutscene','Recording finished'){Expect $log $line}
 if(Select-String -Quiet '\[command\].*(Unknown|Usage|Not a number)' $log){throw 'A command failed'}
 if(!(Select-String -Quiet '^LOOK 1 .* 0\.0(2|1999999\d*) 0 12 0' "$root/Studio.level")){throw 'The level does not store the fog'}
+if(!(Select-String -Quiet '^COLLIDERS 2 \d+ 5 \d+ 3\s*$' "$root/Studio.level")){throw 'The level does not store the collision shapes'}
 if((Select-String '"Box' "$root/Studio.level").Count -ne 4){throw 'Repeat, undo and redo did not leave four boxes'}
 if((Get-Content "$root/Studio.performance.csv").Count -ne 21){throw 'Expected 20 recorded frames'}
 if((Get-Item "$root/Screenshots/proof.tga").Length -lt 1000000){throw 'No screenshot'}
@@ -62,6 +67,7 @@ $fly=Get-Content "$root/fly.log" | ForEach-Object {,($_ -split ' ')}
 if([double]$fly[1][0]-[double]$fly[0][0] -lt .5 -or [math]::Abs([double]$fly[1][1]-[double]$fly[0][1]) -gt .01){throw "The fly camera did not work: $(Get-Content "$root/fly.log")"}
 # A bad command reports its reason and stops the file.
 "fog banana`nfog 0.1" | Set-Content "$root/bad.txt" -Encoding ascii
+"select copper`ncollider mesh" | Set-Content "$root/exact.txt" -Encoding ascii
 $views=@{shaded='0';normals='2';clay='6';wireframe='9'}
 foreach($name in $views.Keys){"view $($views[$name])`ngrid 1`ncolliders 1`nlights 1" | Set-Content "$root/$name.txt" -Encoding ascii}
 foreach($set in @(@('d3d11','shaded'),@('d3d11','normals'),@('d3d11','wireframe')),@(@('vk','shaded'),@('vk','normals'),@('vk','wireframe')),@(@('gl','shaded'),@('gl','normals'),@('gl','wireframe'))){
@@ -73,4 +79,6 @@ foreach($set in @(@('d3d11','shaded'),@('d3d11','normals'),@('d3d11','wireframe'
 Wait-Studio (Start-Studio d3d11 bad 60 '--run bad.txt') bad
 Expect $log 'Not a number: banana'
 if(Select-String -Quiet -SimpleMatch 'fog = 0.1' $log){throw 'The file went on after an error'}
+Wait-Studio (Start-Studio d3d11 exact 60 '--run exact.txt') exact
+Expect $log 'An exact mesh needs a static body'
 'Developer menu, command line, settings, undo, drop, repeat, report, recording, screenshot, copy, paste, cutscene editing, playback, fly camera, walk mode and render views passed'

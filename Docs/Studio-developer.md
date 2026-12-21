@@ -26,6 +26,19 @@ Type a setting name to read it, or a name and a value to change it, for example 
 | Put objects on the floor | Select them and press End. |
 | Make a row | Select **Arrange**. Set Copies and Step. Click Repeat. |
 
+## Collision shapes
+
+Select an object with a body. In **Body and parent**, select its shape below the body type.
+
+| Shape | Use |
+| --- | --- |
+| Automatic shape | A ball for a sphere, a box around all other models. |
+| Box, Sphere, Capsule | Simple shapes around the model. The capsule follows the longest side. |
+| Convex hull | Wraps the model tightly but closes hollows. Use it for moving objects with an irregular form. |
+| Exact mesh | Follows each triangle. Use it for arches, rooms and terrain. The body must be Static and not a trigger. |
+
+To see the shapes, select **Developer → Overlays → Colliders**. To set the shape of many objects, select them and run `collider hull` in the command line. An older build of Studio cannot open a level that uses these shapes.
+
 ## Fog and look
 
 Expand **Rendering** in the Inspector. Exposure, bloom, FXAA, ambient occlusion and fog are saved in the level and support Undo. A level with default values has no extra data. Older levels load with the default values. A build of Studio from before this change cannot open a level with other values.

@@ -9,6 +9,8 @@
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
+#include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
+#include <Jolt/Physics/Collision/Shape/MeshShape.h>
 #include <Jolt/Physics/Collision/ObjectLayerPairFilterMask.h>
 #include <Jolt/Physics/Collision/BroadPhase/BroadPhaseLayerInterfaceMask.h>
 #include <Jolt/Physics/Collision/BroadPhase/ObjectVsBroadPhaseLayerFilterMask.h>
@@ -17,6 +19,7 @@
 #include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/Character/CharacterVirtual.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <map>
 #include <mutex>
 #include <unordered_map>
 #include <bx/math.h>
@@ -36,24 +39,120 @@ struct Registry {
         JPH::Factory::sInstance = nullptr;
     }
 };
+void registerTypes() { static Registry registry; }
 JPH::Vec3 j(Vec3 v) { return {v.x, v.y, v.z}; }
+JPH::RefConst<JPH::Shape> made(const JPH::ShapeSettings& settings, const Object& o) {
+    auto result = settings.Create();
+    if (result.HasError())
+        throw std::runtime_error("No collision shape for " + o.name + ": " + result.GetError().c_str());
+    return result.Get();
+}
 JPH::RefConst<JPH::Shape> shapeFor(const Object& o) {
     auto scale = j(o.transform.scale);
-    if (o.model == "@sphere")
-        return new JPH::SphereShape(scale.GetX() * .5f);
-    if (o.model == "@box")
-        return new JPH::BoxShape(scale * .5f, .01f);
+    auto kind = o.collider;
+    if (kind == Collider::Auto) {
+        if (o.model == "@sphere")
+            return new JPH::SphereShape(scale.GetX() * .5f);
+        if (o.model == "@box")
+            return new JPH::BoxShape(scale * .5f, .01f);
+        kind = Collider::Box;
+    }
     auto vertices = readModel(o.model);
+    if (kind == Collider::Hull) {
+        JPH::Array<JPH::Vec3> points;
+        for (auto& v : vertices)
+            points.push_back(j(v.pos) * scale);
+        return made(JPH::ConvexHullShapeSettings(points, .01f), o);
+    }
+    if (kind == Collider::Mesh) {
+        JPH::TriangleList triangles;
+        for (size_t i = 0; i + 2 < vertices.size(); i += 3) {
+            JPH::Vec3 p[3], out = JPH::Vec3::sZero();
+            for (int k = 0; k < 3; k++)
+                p[k] = j(vertices[i + k].pos) * scale, out += j(vertices[i + k].normal) / scale;
+            if ((p[1] - p[0]).Cross(p[2] - p[0]).Dot(out) < 0) // Jolt collides with the counterclockwise side only.
+                std::swap(p[1], p[2]);
+            triangles.push_back(JPH::Triangle(p[0], p[1], p[2]));
+        }
+        return made(JPH::MeshShapeSettings(triangles), o);
+    }
     auto lo = j(vertices.front().pos), hi = lo;
     for (auto& v : vertices) {
         lo = JPH::Vec3::sMin(lo, j(v.pos));
         hi = JPH::Vec3::sMax(hi, j(v.pos));
     }
     auto half = JPH::Vec3::sMax((hi - lo) * scale * .5f, JPH::Vec3::sReplicate(.025f));
-    return new JPH::RotatedTranslatedShape((hi + lo) * scale * .5f, JPH::Quat::sIdentity(),
-                                           new JPH::BoxShape(half, .01f));
+    auto centre = (hi + lo) * scale * .5f;
+    auto turn = JPH::Quat::sIdentity();
+    JPH::RefConst<JPH::Shape> shape;
+    if (kind == Collider::Box)
+        shape = new JPH::BoxShape(half, .01f);
+    else if (kind == Collider::Sphere)
+        shape = new JPH::SphereShape(half.ReduceMax());
+    else {
+        int axis = half.GetHighestComponentIndex();
+        float radius = std::max(half[(axis + 1) % 3], half[(axis + 2) % 3]), straight = half[axis] - radius;
+        if (straight > 1e-3f)
+            shape = new JPH::CapsuleShape(straight, radius);
+        else
+            shape = new JPH::SphereShape(half[axis]);
+        if (axis != 1) // Jolt's capsules stand along Y.
+            turn = JPH::Quat::sFromTo(JPH::Vec3::sAxisY(), axis == 0 ? JPH::Vec3::sAxisX() : JPH::Vec3::sAxisZ());
+    }
+    return new JPH::RotatedTranslatedShape(centre, turn, shape);
 }
 } // namespace
+std::vector<Vec3> colliderEdges(const Object& object) {
+    struct Release {
+        ~Release() { releaseImports(); }
+    } release;
+    registerTypes();
+    auto shape = shapeFor(object);
+    // Jolt lists triangles for the inner shape only.
+    auto offset = JPH::Vec3::sZero();
+    auto turn = JPH::Quat::sIdentity();
+    if (shape->GetSubType() == JPH::EShapeSubType::RotatedTranslated) {
+        auto outer = shape;
+        auto& moved = static_cast<const JPH::RotatedTranslatedShape&>(*outer);
+        offset = moved.GetPosition(), turn = moved.GetRotation();
+        shape = moved.GetInnerShape();
+    }
+    // An edge matters where the surface bends or ends. Edges inside a flat face are left out.
+    struct Edge {
+        Vec3 a, b;
+        JPH::Vec3 normal;
+        int uses = 0;
+        bool sharp = false;
+    };
+    using Key = std::array<int, 3>;
+    std::map<std::pair<Key, Key>, Edge> edges;
+    auto key = [](const JPH::Float3& p) { return Key{int(std::lround(p.x * 2000)), int(std::lround(p.y * 2000)), int(std::lround(p.z * 2000))}; };
+    JPH::Shape::GetTrianglesContext context;
+    shape->GetTrianglesStart(context, JPH::AABox::sBiggest(), offset + turn * shape->GetCenterOfMass(), turn, JPH::Vec3::sReplicate(1));
+    constexpr int batch = 256;
+    std::vector<JPH::Float3> points(batch * 3);
+    while (int n = shape->GetTrianglesNext(context, batch, points.data()))
+        for (int t = 0; t < n; t++) {
+            auto* p = &points[t * 3];
+            auto normal = (JPH::Vec3(p[1]) - JPH::Vec3(p[0])).Cross(JPH::Vec3(p[2]) - JPH::Vec3(p[0])).NormalizedOr(JPH::Vec3::sZero());
+            for (int k = 0; k < 3; k++) {
+                auto &a = p[k], &b = p[(k + 1) % 3];
+                auto ka = key(a), kb = key(b);
+                if (ka == kb)
+                    continue;
+                auto& e = edges[std::minmax(ka, kb)];
+                if (e.uses++)
+                    e.sharp |= std::abs(e.normal.Dot(normal)) < .999f;
+                else
+                    e.a = {a.x, a.y, a.z}, e.b = {b.x, b.y, b.z}, e.normal = normal;
+            }
+        }
+    std::vector<Vec3> out;
+    for (auto& [k, e] : edges)
+        if (e.sharp || e.uses == 1)
+            out.insert(out.end(), {e.a, e.b});
+    return out;
+}
 // Records contact begin and end events. Jolt calls it from its worker threads during step().
 struct Listener : JPH::ContactListener {
     std::mutex lock;
@@ -102,7 +201,7 @@ Physics::Physics(const Level& level) {
         ~Release() { releaseImports(); }
     } release;
     level.validate();
-    static Registry registry;
+    registerTypes();
     data = std::make_unique<Data>();
     auto& d = *data;
     d.level = level;

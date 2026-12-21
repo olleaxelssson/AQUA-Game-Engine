@@ -94,7 +94,7 @@ The Runtime library itself does not include bgfx example code. Only Studio and H
 
 | Item | Status |
 |---|---|
-| Capsule, convex hull and static mesh colliders | Planned |
+| Capsule, convex hull and static mesh colliders | Done | `Object::collider`: automatic, box, sphere, capsule, hull, exact mesh. Exact mesh is for static bodies that are not triggers. Levels store it in an optional `COLLIDERS` section, so other files do not change. Core test: rays, a walk through an arch, landing, outlines, file round trip. Studio has a picker, a `collider` command and a true outline in the Colliders overlay (`colliderEdges`). Open: compound shapes, and one shape shared by equal objects. |
 | Collision layers, triggers, raycasts and events | Done | Engine API, covered by the core test "Collision layers, triggers, contact events and ray casts". `Object::layer` (0–15) and `Object::collides` (mask) use Jolt's `ObjectLayerPairFilterMask` (Jolt built with 32-bit object layers); `Object::trigger` makes a Fixed body a sensor. `Physics::contacts()` returns begin and end events (solid and trigger) since the last call; `Physics::raycast(from, direction, length, layers)` returns object, point, normal and distance, skipping triggers. Saved in LEVEL9; older levels load with layer 0, all layers, no trigger. Studio edits them under Body and parent. One broad phase layer for all bodies (`shortcut:` in physics.cpp). |
 | Character controller | Done | `Character` (section 1). Studio's walk mode uses it. |
 | Constraints and joints | Planned |
