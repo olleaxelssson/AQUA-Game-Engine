@@ -1,0 +1,101 @@
+     0.000 info    [studio] Starting on Direct3D 11
+     0.263 info    [assets] Uploaded 6 meshes and 3 images
+     0.263 info    [assets] Imported 5 objects from D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Runtime\assets\beacon.glb
+     0.267 info    [assets] Uploaded 3 meshes and 3 images
+     0.272 info    [assets] Imported 5 objects from D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Runtime\assets\beacon.gltf
+     0.279 info    [assets] Uploaded 0 meshes and 1 images
+     0.339 info    [assets] Built environment sky
+     0.347 info    [assets] Built environment sky
+     0.347 info    [studio] Rendered preview beacon.glb
+     0.349 info    [assets] Uploaded 3 meshes and 3 images
+     0.349 info    [studio] Rendered preview beacon.gltf
+     0.352 info    [assets] Uploaded 1 meshes and 0 images
+     0.352 info    [studio] Rendered preview crystal.obj
+     0.370 info    [studio] Saved Studio.level
+     0.467 info    [assets] Uploaded 1 meshes and 0 images
+     0.467 info    [studio] Rendered preview steel-crate.prefab
+     0.468 info    [assets] Uploaded 1 meshes and 0 images
+     0.468 info    [studio] Rendered preview steel.material
+     0.485 info    [studio] Saved Studio.level
+     0.535 info    [studio] Saved Studio.level
+     0.557 info    [studio] Deleted steel.material, used by: Runtime/assets/crate.prefab, Studio.level, the open level
+     0.572 info    [assets] Uploaded 1 meshes and 0 images
+     0.578 info    [assets] Uploaded 5 meshes and 3 images
+     0.588 info    [studio] Closed Untitled 1.level
+     0.589 info    [assets] Uploaded 5 meshes and 3 images
+     0.614 info    [studio] Exit
+     0.000 info    [studio] Starting on Direct3D 11
+     0.244 warning [assets] Grid floor: Not a material file: D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Runtime\assets\steel.material. Using the values saved in the level.
+     0.244 warning [assets] Plinth: Not a material file: D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Runtime\assets\steel.material. Using the values saved in the level.
+     0.244 warning [assets] Crystal: Not a material file: D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Runtime\assets\steel.material. Using the values saved in the level.
+     0.244 warning [assets] Steel crate: Not a material file: D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Runtime\assets\steel.material. Using the values saved in the level.
+     0.244 warning [assets] Lid: Not a material file: D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Runtime\assets\steel.material. Using the values saved in the level.
+     0.244 warning [assets] Steel crate: Not a material file: D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Runtime\assets\steel.material. Using the values saved in the level.
+     0.245 warning [assets] Lid: Not a material file: D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Runtime\assets\steel.material. Using the values saved in the level.
+     0.470 info    [assets] Imported 5 objects from D:/Github/Engine/build/studio-checks/aa487a2de472476f90b2c68efefc4c6a/Projects/Test Game/Assets/beacon.glb
+     0.478 info    [studio] Created project D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Projects\Test Game
+     0.488 info    [studio] Opened project Test Game (D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Projects\Test Game)
+     0.490 info    [assets] Imported 5 objects from D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Projects\Test Game\Assets\beacon.glb
+     0.491 info    [assets] Built environment sky
+     0.491 info    [assets] Uploaded 6 meshes and 3 images
+     0.492 warning [assets] Steel crate: Not a material file: D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Projects\Test Game\Assets\steel.material. Using the values saved in the level.
+     0.492 warning [assets] Lid: Not a material file: D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Projects\Test Game\Assets\steel.material. Using the values saved in the level.
+     0.494 info    [assets] Uploaded 3 meshes and 3 images
+     0.499 info    [assets] Uploaded 0 meshes and 1 images
+     0.500 info    [assets] Imported 5 objects from D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Projects\Test Game\Assets\beacon.gltf
+     0.512 info    [assets] Imported 5 objects from D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Projects\Test Game\Assets\beacon.gltf
+     0.512 info    [assets] Imported 5 objects from D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Projects\Test Game\Assets\beacon.glb
+     0.512 warning [assets] Steel crate: Not a material file: D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Projects\Test Game\Assets\steel.material. Using the values saved in the level.
+     0.512 warning [assets] Lid: Not a material file: D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Projects\Test Game\Assets\steel.material. Using the values saved in the level.
+     0.521 info    [studio] Opened project Test Game (D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Projects\Test Game)
+     0.521 info    [assets] Imported 5 objects from D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Projects\Test Game\Assets\beacon.glb
+     0.521 info    [assets] Imported 5 objects from D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Projects\Test Game\Assets\beacon.gltf
+     0.522 warning [assets] Steel crate: Not a material file: D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Projects\Test Game\Assets\steel.material. Using the values saved in the level.
+     0.522 warning [assets] Lid: Not a material file: D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Projects\Test Game\Assets\steel.material. Using the values saved in the level.
+     0.532 info    [assets] Imported 5 objects from D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Projects\Test Game\Assets\beacon.glb
+     0.532 info    [assets] Imported 5 objects from D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Projects\Test Game\Assets\beacon.gltf
+     0.533 warning [assets] Steel crate: Not a material file: D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Projects\Test Game\Assets\steel.material. Using the values saved in the level.
+     0.533 warning [assets] Lid: Not a material file: D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Projects\Test Game\Assets\steel.material. Using the values saved in the level.
+     0.540 info    [studio] Removed D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Projects\Test Game from the project list
+     0.562 info    [studio] Exit
+     0.000 info    [studio] Starting on Vulkan
+     0.426 warning [assets] Grid floor: Not a material file: D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Runtime\assets\steel.material. Using the values saved in the level.
+     0.427 warning [assets] Plinth: Not a material file: D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Runtime\assets\steel.material. Using the values saved in the level.
+     0.427 warning [assets] Crystal: Not a material file: D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Runtime\assets\steel.material. Using the values saved in the level.
+     0.427 warning [assets] Steel crate: Not a material file: D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Runtime\assets\steel.material. Using the values saved in the level.
+     0.427 warning [assets] Lid: Not a material file: D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Runtime\assets\steel.material. Using the values saved in the level.
+     0.427 warning [assets] Steel crate: Not a material file: D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Runtime\assets\steel.material. Using the values saved in the level.
+     0.427 warning [assets] Lid: Not a material file: D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Runtime\assets\steel.material. Using the values saved in the level.
+     0.429 info    [assets] Imported 5 objects from D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Runtime\assets\beacon.glb
+     0.429 info    [assets] Imported 5 objects from D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Runtime\assets\beacon.gltf
+     0.429 info    [assets] Uploaded 6 meshes and 3 images
+     0.429 warning [assets] Steel crate: Not a material file: D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Runtime\assets\steel.material. Using the values saved in the level.
+     0.430 warning [assets] Lid: Not a material file: D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Runtime\assets\steel.material. Using the values saved in the level.
+     0.432 info    [assets] Uploaded 3 meshes and 3 images
+     0.496 info    [assets] Built environment sky
+     0.515 info    [assets] Built environment sky
+     0.515 info    [studio] Rendered preview beacon.glb
+     0.520 info    [assets] Uploaded 3 meshes and 3 images
+     0.520 info    [studio] Rendered preview beacon.gltf
+     0.521 info    [assets] Uploaded 1 meshes and 0 images
+     0.521 info    [studio] Rendered preview crate.prefab
+     0.522 info    [assets] Uploaded 1 meshes and 0 images
+     0.522 info    [studio] Rendered preview crystal.obj
+     0.649 info    [studio] Exit
+     0.000 info    [studio] Starting on OpenGL 4.3
+     0.315 info    [assets] Imported 5 objects from D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Runtime\assets\beacon.glb
+     0.315 info    [assets] Uploaded 6 meshes and 4 images
+     0.315 info    [assets] Imported 5 objects from D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Runtime\assets\beacon.gltf
+     0.316 warning [assets] Steel crate: Not a material file: D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Runtime\assets\steel.material. Using the values saved in the level.
+     0.316 warning [assets] Lid: Not a material file: D:\Github\Engine\build\studio-checks\aa487a2de472476f90b2c68efefc4c6a\Runtime\assets\steel.material. Using the values saved in the level.
+     0.320 info    [assets] Uploaded 3 meshes and 3 images
+     0.390 info    [assets] Built environment sky
+     0.397 info    [assets] Built environment sky
+     0.397 info    [studio] Rendered preview beacon.glb
+     0.399 info    [assets] Uploaded 3 meshes and 3 images
+     0.400 info    [studio] Rendered preview beacon.gltf
+     0.403 info    [assets] Uploaded 1 meshes and 0 images
+     0.403 info    [studio] Rendered preview crate.prefab
+     0.406 info    [assets] Uploaded 1 meshes and 0 images
+     0.406 info    [studio] Rendered preview crystal.obj
+     0.849 info    [studio] Exit

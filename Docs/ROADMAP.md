@@ -1,0 +1,118 @@
+# Engine roadmap
+
+Status values: **Done** (implemented and covered by an automated test), **Built** (implemented and compiled, checked only by hand or not at all), **Partial** (works with stated limits), **Planned**, **Blocked** (needs a decision or a missing dependency). Update a line when its status changes. Record the work itself in [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md).
+
+Highland (Highland/) is a test client. Studio (Studio/) is the editor. Neither defines engine architecture. Engine::Runtime must build and run without either.
+
+## Audit, 2026-12-21
+
+Verified by reading every Runtime source file and running BuildEngine.cmd (4 of 4 CTest cases pass).
+
+| Area | Actual state | Weakness |
+|---|---|---|
+| Scene | `engine::Scene` has generational entity slots and a parent hierarchy. `engine::Level` is a separate flat object list with parent indices. | Two scene models. No components. `Level::matrices()` builds a throwaway Scene and validates the whole level on every call. Studio calls it several times per frame. |
+| Rendering | `Renderer` draws instanced vertex-colored meshes with frustum culling (Highland, GPU tests). `Lighting` draws GGX objects with one sun shadow map and one point light (Studio). | `Lighting` has one draw per object, no culling (its `culled` stat is always 0), a fixed 24 m shadow area, and tone mapping in the material shader. No HDR target, no post-processing, no normal maps. |
+| Assets | OBJ (one mesh per file), PNG, JPEG, BMP, TGA and PPM. Decoding runs on job workers. | `Lighting::prepare` waits for the jobs on the render thread. Assets are identified by path strings. Studio stores absolute paths from the file dialog. MTL materials are ignored. No cache, IDs or hot reload. |
+| Physics | Jolt 5.3.0 boxes and spheres. Imported meshes use a bounding box. | No capsule, hull or mesh collider. No layers, triggers, raycasts or events. |
+| Editor | Fixed three-panel layout, gizmos, picking, undo and redo, play mode, OBJ and texture import. | Depends on the bgfx example host (`example-common`, entry, ImGui wrapper). No shortcuts, multi-selection, autosave or unsaved-change guard. Rotation is entered in radians. |
+| Core | Worker pool, fixed clock, cell window. | No logging, assertions, error reporting or profiler. |
+| Missing | Audio, animation, scripting, input mapping, terrain, packaging and a standalone runtime. | |
+
+The Runtime library itself does not include bgfx example code. Only Studio and Highland use the example host.
+
+## 1. Engine architecture
+
+| Item | Status | Notes |
+|---|---|---|
+| Structured logging with levels, file output and an in-memory history | Done | `engine/log.hpp`. Studio writes Studio.log in its working folder and shows the history in its console. |
+| Assertions and error reporting | Done | `ENGINE_ASSERT` logs the expression and location and throws `engine::AssertionError`. |
+| CPU profiling scopes | Done | `ENGINE_PROFILE("name")` records per-frame timings. Studio shows them. |
+| Shared transform decomposition | Done | `engine::decompose` turns a matrix into position, Euler rotation and scale. The glTF importer and the Studio gizmo use it. |
+| Modules: Core, Graphics, Physics, Assets, Scene, Audio, Input, Editor | Partial | Source is split by file. All of it is still in one static library. Split into libraries when a second consumer needs only part of it. |
+| One scene model | Planned | Replace `Level` objects with entities in `Scene` and give `Scene` components. Keep the LEVEL format readable. |
+| Remove the editor dependency on the bgfx example host | Planned | Needs a small window and input layer (SDL3 or GLFW) and a direct ImGui backend. |
+
+## 2. Asset pipeline
+
+| Item | Status | Notes |
+|---|---|---|
+| OBJ import | Done | Unchanged. OBJ data is not converted from right-handed to left-handed space, so OBJ models appear mirrored on Z. Fixing it changes existing levels. |
+| glTF 2.0 and GLB import | Done | cgltf 1.15 from bgfx/3rdparty. Meshes, primitives, node hierarchy, TRS and matrix transforms, base color, metallic-roughness, normal, occlusion and emissive textures, embedded and external images. |
+| Shared parse during a load batch | Done | One parse per glTF file per `Lighting::prepare`. |
+| Non-blocking loading | Done | `Lighting::request` starts jobs and returns. `poll` uploads finished results each frame. Objects without an uploaded mesh are skipped (`Stats::loading`). Missing textures use 1×1 stand-ins. Failures are logged and listed by `failures()`. `prepare` remains as a blocking wrapper. Studio uses request and poll. |
+| Persistent asset IDs, dependency tracking, cache | Partial | Stable IDs done: each referenced file has a `<file>.meta` sidecar (ASSET1 + random 128-bit ID, created on first save). Levels (LEVEL8), prefabs and materials (MATERIAL2) store an ID table, and a reference to a missing file is found again by ID under the nearest common folder. Paths stay relative to the referencing file. Studio's Rename moves the sidecar and repoints open references. Sample assets have committed sidecars. Lighting keeps one GPU copy per asset key and frees unused ones. Dependency queries: `assetDependencies(file)` lists a level's, prefab's or material's direct references (prefab parts and material-file textures belong to those files); `findDependents(root, file)` scans for users (core test). Studio's Delete uses it. Persistent dependency index and import cache: planned. |
+| File watching and hot reload | Done | `Lighting::reload` compares file times recorded when each load started. Studio checks once per second. Broken files are reported and recover when fixed. Polling, not ReadDirectoryChangesW, so it behaves the same on exFAT. |
+| Thumbnails, drag-and-drop import | Partial | Drag-and-drop of OBJ, glTF, GLB, image and level files into Studio is Built (not exercised by a test). Thumbnails are planned. |
+| Skins, animations, morph targets, cameras and lights from glTF | Planned | The importer ignores them and logs a warning. |
+
+## 3. Rendering
+
+| Item | Status | Notes |
+|---|---|---|
+| Normal, metallic-roughness, occlusion and emissive maps | Done | Tangents come from the file or are computed per triangle (no MikkTSpace welding). GPU tests check emission and normal maps on all three backends. Metallic-roughness and occlusion maps have no separate pixel test. |
+| Image-based lighting, HDR environments | Done | `Level::environment` (equirectangular Radiance .hdr or LDR image) or a procedural sky from zenith, horizon and ground colors. `buildEnvironment` runs on a job: a 9-level prefiltered radiance chain (256 × 128, Phong lobe of equal GGX width per roughness) and 9 irradiance SH coefficients. `fs_lit` uses SH diffuse plus split-sum specular with Karis's analytic environment BRDF, scaled by `Level::ambient` and AO. The HDR path draws the environment as the background. Saved in LEVEL5. Core tests check SH and mips against a uniform HDR file; GPU tests check ambient and file environments on all three backends. No hot reload of the environment file, no rotation, equirect seam not filtered across mips. |
+| Multiple directional, point and spot lights | Done | `Level::lights`: up to 16 unshadowed lights with color, intensity, smooth range falloff and spot cones. Saved in LEVEL4. LEVEL1 to LEVEL3 files load their point light as the first entry. Studio edits the list. GPU tests check each type, range and cone on all three backends. One loop in the forward shader; no clustered or tiled culling yet, so cost grows with lights times pixels. |
+| Shadows for point and spot lights | Planned | Needs cube or atlas shadow maps per light. |
+| Cascaded shadow maps | Done | Three sun cascades in a 3072 × 1024 atlas, split 75% logarithmic up to `Level::shadowDistance`, fitted to bounding spheres and snapped to texels to stop shimmer. 3×3 PCF, bias grows per cascade. Casters are culled per cascade. GPU test checks that shadows end at the shadow distance. No blending between cascades, so a seam can show at a split. |
+| HDR target, bloom, tone mapping, anti-aliasing | Done | `Lighting::render`: RGBA16F scene target, threshold prefilter and a 5-level bloom chain, ACES fit with exposure, FXAA. GPU tests check each on all three backends. `Lighting::draw` keeps the old in-shader tone mapping for hosts that composite into their own target. |
+| SSAO | Done | Graph passes: depth prepass (shares `vs_lit`, so the scene draws with LEQUAL over identical depth), half-resolution AO from depth with normals from position derivatives (12 samples, per-pixel rotation), 4×4 blur, then the scene applies AO to ambient light only. Studio toggles it and sets radius and strength. GPU test: SSAO only darkens pixels on all three backends. The prepass doubles geometry draws. No bilateral (depth-aware) blur, so AO can bleed slightly across silhouettes. |
+| Render graph | Partial | `engine/graph.hpp` `FrameGraph`: declared reads and writes, in-place modify (a pass that reads and writes a resource), dead-pass culling, transient texture aliasing, consecutive bgfx views. CPU tests cover culling, ordering, aliasing and errors. The sun cascades are their own pass that writes an imported atlas, which the scene pass reads. Highland's `Renderer` does not use the graph. |
+| GPU profiling, occlusion culling, automatic LOD | Planned | meshoptimizer is available in bgfx/3rdparty for LOD. |
+| Frustum culling in `Lighting` | Done | Shares the clip-plane box test with `Renderer`. The color pass culls against the camera. The shadow pass culls casters against the sun volume. Studio shows the culled count. The GPU benefit was not measured. |
+
+## 4. Scene editor
+
+| Item | Status | Notes |
+|---|---|---|
+| Keyboard shortcuts | Built | Ctrl+S, Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y, Ctrl+D, Delete, F, Q/W/E/R. TestStudio presses Ctrl+D, Delete, Ctrl+S and Enter through entry's input layer. |
+| Unsaved-change protection | Built | Title marker `*`. Save / Don't save / Cancel before New, Starter, Open and dropped levels. On exit the host has already closed the window, so Studio writes the recovery file, then asks Yes/No in a message box. Automated runs skip the prompt. |
+| Autosave and crash recovery | Built | Writes `<level>.autosave` every 60 s when there are unsaved changes. On start, offers Recover or Discard when the autosave is newer than the level. |
+| Console and profiler panels | Done | Visible in TestStudio captures. CPU scopes: Frame, Lighting draw, Prepare assets, Read model, Decode image. |
+| Dockable layout | Done | Scene, Inspector, Toolbar, Content and Console dock around a transparent centre. The default layout comes from DockBuilder; Reset layout rebuilds it; users' layouts persist in `Studio.layout.ini` (automated runs ignore it). The 3D view renders into the centre's rectangle (`Lighting::render` x/y offset), and picking, orbit and the gizmo use the same rectangle. GPU test checks the offset on all three backends. |
+| Content browser | Partial | Lists folders and supported files under the working folder with type tags. Double click imports (TestStudio covers it). Drag onto the 3D view imports; drag onto Material's Texture button sets the texture (not covered by a test). Search filters by name, case-insensitive, through subfolders (TestStudio types into it). Images and environments show 64 px thumbnails decoded on worker threads (engine `thumbnail()`, core test). Right-click Rename... moves the file with its .meta and updates open references (TestStudio covers it). Right-click Delete... lists the saved files and open level that use the asset, then moves the file and its .meta to the Recycle Bin (automated runs delete permanently; TestStudio covers it). Thumbnails and previews are not refreshed when a file changes. |
+| Snapping | Built | Toolbar Snap with move (m), rotate (degrees) and scale steps, passed to ImGuizmo. Ctrl inverts it while dragging. Not covered by a test. |
+| Multiple selection | Done | Ctrl-click toggles and Shift-click selects a range, in the hierarchy and (Ctrl) in the 3D view. Clone, Delete and the gizmo act on the whole selection; the Inspector edits the primary object. Engine functions `transformObjects`, `removeObjects` and `duplicateObjects` keep world poses and parent links (core test). TestStudio covers Ctrl/Shift clicks, Ctrl+D and Delete. Group gizmo drags have no automated test. |
+| Keyboard input in Studio | Done | Fixed: bgfx.cmake built example-common without `USE_ENTRY=1` (upstream GENie sets it), so ImGui never received keys, text or modifiers. Shortcuts and text fields had not worked. |
+| Reusable materials | Done | `.material` files (MATERIAL2 with an asset ID table; MATERIAL1 still loads; texture paths relative to the file). Objects link to one with `Object::materialFile` (LEVEL6). Level::load reloads linked files and keeps the stored values if a file is missing. In Studio, double-click or drop a material in Content to link the selection. Save as material... creates one, and Detach unlinks. Edits to a linked material reach every object using it and are written when the level is saved. Core test and TestStudio cover it. |
+| Prefabs | Built | `.prefab` files are level files with one root and its descendants (`savePrefab`, `loadPrefab`). An instance root records its file (`Object::prefab`, LEVEL7). `Level::load` rebuilds every instance's parts from its file (`refreshPrefabs`) and keeps the root's name, transform and parent. A missing file keeps the saved parts. Studio: place from Content (at the orbit target), Save as prefab..., Apply (writes the instance and updates all instances), Unlink. Limits: edits to an instance's parts are lost on reload (no per-part overrides), nested prefabs are not linked, and Apply cannot be undone in the file. Core test and TestStudio (placement) cover it; Apply and Save as prefab... have no UI test. |
+| Model previews | Done | Content rows for models (OBJ, glTF, GLB), prefabs and materials (on a sphere) show 64 px renders. Engine `previewLevel` and `previewCamera` (bounds framing) build the scene on a worker; a separate `Lighting` loads and renders one preview at a time into its own framebuffer (views 200+), so the open level's assets are not evicted. OpenGL targets are flipped when drawn. Core test and TestStudio (log check) cover it; frames inspected on all three backends. Previews are not refreshed when a file changes. |
+| Multiple scenes | Built | Scene tabs above the toolbar. Each tab keeps its level, file, undo and redo, selection, camera and saved state; the active one lives in Studio's members and the others are stashed. "+" opens an empty tab; a .level from Content or a drop opens in a new tab (or shows its tab). Closing an unsaved tab uses the Save / Don't save / Cancel prompt; middle click closes. Tabs are locked during play. Background tabs autosave, and exit asks about every unsaved tab. TestStudio covers new tab, switch back and close without saving; the exit prompts for several tabs are not tested (automated runs skip them). |
+| Projects and project hub | Built | A project is a folder with `project.engine` (PROJECT1: name, start level), `Assets/{Models,Textures,Materials,Prefabs}` and `Levels/` (sample assets are sorted by `assetFolder` and copied with `copyAssets`, which keeps IDs and rewrites references between the copies) (engine `Project`, `createProject`, recent list `readRecent`/`writeRecent`/`touchRecent`; core test "Projects"). Studio starts in a hub: recent projects with last-opened time, New project (name, location with folder picker, sample scene or empty), Add existing, Show in Explorer, Remove from list, missing folders flagged; `--project <folder>` skips it. The engine folder (shaders, layout, `Studio.projects`, logs) is fixed at launch; the open project is the working folder. TestStudio covers create, reopen and remove. Not yet: per-project settings, project templates beyond the sample, rename or delete of a project from the hub. |
+
+## 5. Physics and gameplay
+
+| Item | Status |
+|---|---|
+| Capsule, convex hull and static mesh colliders | Planned |
+| Collision layers, triggers, raycasts and events | Done | Engine API, covered by the core test "Collision layers, triggers, contact events and ray casts". `Object::layer` (0–15) and `Object::collides` (mask) use Jolt's `ObjectLayerPairFilterMask` (Jolt built with 32-bit object layers); `Object::trigger` makes a Fixed body a sensor. `Physics::contacts()` returns begin and end events (solid and trigger) since the last call; `Physics::raycast(from, direction, length, layers)` returns object, point, normal and distance, skipping triggers. Saved in LEVEL9; older levels load with layer 0, all layers, no trigger. Not in Studio's Inspector yet. One broad phase layer for all bodies (`shortcut:` in physics.cpp). |
+| Character controller | Planned |
+| Constraints and joints | Planned |
+| Gameplay components and lifecycle callbacks | Planned |
+| Input action mapping and controllers | Planned |
+
+## 6. World and environment
+
+| Item | Status | Notes |
+|---|---|---|
+| Reusable cell window | Partial | `CellWindow` in `engine/simulation.hpp`. Synchronous. |
+| World partition with asynchronous regions and persistent object state | Planned | Generalize from Highland. |
+| Terrain, sculpting, painting | Planned | |
+| Vegetation and foliage instancing | Planned | |
+| Time of day, weather, fog, sky | Planned | |
+
+## 7. Audio, animation and scripting
+
+| Item | Status | Notes |
+|---|---|---|
+| Spatial audio | Planned | Candidate: miniaudio (public domain or MIT-0). |
+| Skeletal animation, blending, state machines | Planned | Candidate: ozz-animation (MIT). glTF skins come first. |
+| Scripting with reload | Planned | Candidate: Lua 5.4 (MIT) with sol2 (MIT). |
+| Reflection for scripts and editor | Planned | |
+
+## 8. Build and distribution
+
+| Item | Status |
+|---|---|
+| Standalone runtime without Studio | Planned |
+| Asset packaging and project configuration | Planned |
+| Windows export from the editor | Planned |

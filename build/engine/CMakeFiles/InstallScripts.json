@@ -1,0 +1,13 @@
+{
+	"InstallScripts" : 
+	[
+		"D:/Github/Engine/build/engine/cmake_install.cmake",
+		"D:/Github/Engine/build/engine/deps/cmake_install.cmake",
+		"D:/Github/Engine/build/engine/deps/cmake/bx/cmake_install.cmake",
+		"D:/Github/Engine/build/engine/deps/cmake/bimg/cmake_install.cmake",
+		"D:/Github/Engine/build/engine/deps/cmake/bgfx/cmake_install.cmake",
+		"D:/Github/Engine/build/engine/Runtime/cmake_install.cmake",
+		"D:/Github/Engine/build/engine/Runtime/jolt/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

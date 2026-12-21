@@ -1,0 +1,14 @@
+     0.001 info    [studio] Starting on Direct3D 11
+     0.249 info    [assets] Uploaded 6 meshes and 3 images
+     0.263 info    [assets] Uploaded 0 meshes and 1 images
+     0.315 info    [studio] Saved Studio.level
+     0.370 info    [assets] Built environment sky
+     0.412 info    [studio] Exit
+     0.000 info    [studio] Starting on Vulkan
+     0.371 info    [assets] Uploaded 6 meshes and 4 images
+     0.452 info    [assets] Built environment sky
+     0.452 info    [studio] Exit
+     0.000 info    [studio] Starting on OpenGL 4.3
+     0.278 info    [assets] Uploaded 6 meshes and 4 images
+     0.350 info    [assets] Built environment sky
+     0.491 info    [studio] Exit

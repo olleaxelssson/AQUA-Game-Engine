@@ -1,0 +1,26 @@
+     0.001 info    [studio] Starting on OpenGL 4.3
+     0.706 info    [assets] Uploaded 5 meshes and 3 images
+     0.706 info    [assets] Imported 5 objects from D:\Github\Engine\build\studio-checks\studiofinal-455\Runtime\assets\beacon.glb
+     0.714 info    [assets] Imported 5 objects from D:\Github\Engine\build\studio-checks\studiofinal-455\Runtime\assets\beacon.gltf
+     0.913 info    [assets] Built environment sky
+     0.913 info    [assets] Uploaded 1 meshes and 1 images
+     0.915 info    [assets] Built environment sky
+     0.915 info    [assets] Uploaded 3 meshes and 3 images
+     0.915 info    [studio] Rendered preview beacon.glb
+     0.933 info    [assets] Uploaded 3 meshes and 3 images
+     0.933 info    [studio] Rendered preview beacon.gltf
+     0.942 info    [assets] Uploaded 1 meshes and 0 images
+     0.942 info    [studio] Rendered preview crystal.obj
+     0.945 info    [assets] Uploaded 1 meshes and 0 images
+     0.945 info    [studio] Rendered preview steel-crate.prefab
+     1.234 info    [studio] Saved Studio.level
+     1.403 info    [assets] Uploaded 1 meshes and 0 images
+     1.403 info    [studio] Rendered preview steel.material
+     1.434 info    [studio] Saved Studio.level
+     1.516 info    [studio] Saved Studio.level
+     1.553 info    [studio] Deleted steel.material, used by: Runtime/assets/crate.prefab, Studio.level, the open level
+     1.578 info    [assets] Uploaded 1 meshes and 0 images
+     1.585 info    [assets] Uploaded 5 meshes and 3 images
+     1.601 info    [studio] Closed Untitled 1.level
+     1.603 info    [assets] Uploaded 5 meshes and 3 images
+     1.989 info    [studio] Exit

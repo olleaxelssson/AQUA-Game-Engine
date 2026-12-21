@@ -1,0 +1,13 @@
+add_executable(Highland WIN32 EXCLUDE_FROM_ALL "${CMAKE_CURRENT_LIST_DIR}/main.cpp")
+target_link_libraries(Highland PRIVATE example-common Engine::Runtime)
+target_compile_features(Highland PRIVATE cxx_std_20)
+target_compile_definitions(Highland PRIVATE ENTRY_CONFIG_IMPLEMENT_MAIN=1 NOMINMAX _CRT_SECURE_NO_WARNINGS)
+target_link_options(Highland PRIVATE /ENTRY:mainCRTStartup)
+foreach(format dxbc glsl spirv)
+    foreach(stage vs fs)
+        configure_file("${BGFX_DIR}/examples/runtime/shaders/${format}/${stage}_instancing.bin"
+            "${CMAKE_CURRENT_BINARY_DIR}/shaders/${format}/${stage}_instancing.bin" COPYONLY)
+    endforeach()
+endforeach()
+add_executable(WorldChecks EXCLUDE_FROM_ALL "${CMAKE_CURRENT_LIST_DIR}/checks.cpp")
+target_link_libraries(WorldChecks PRIVATE Engine::Runtime)

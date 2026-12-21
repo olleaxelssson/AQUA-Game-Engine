@@ -1,0 +1,175 @@
+#include <bx/math.h>
+#include <engine/runtime.hpp>
+#include <engine/studio.hpp>
+#include <set>
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+namespace engine {
+Matrix Transform::matrix() const {
+    Matrix result;
+    bx::mtxSRT(result.m, scale.x, scale.y, scale.z, rotation.x, rotation.y, rotation.z, position.x,
+               position.y, position.z);
+    return result;
+}
+Transform decompose(const Matrix& matrix) {
+    float p[16];
+    std::copy(std::begin(matrix.m), std::end(matrix.m), p);
+    auto length = [&](int i) { return std::sqrt(p[i] * p[i] + p[i + 1] * p[i + 1] + p[i + 2] * p[i + 2]); };
+    Vec3 scale{length(0), length(4), length(8)};
+    for (int row = 0; row < 3; row++) {
+        float s = (&scale.x)[row];
+        if (s > 1e-12f)
+            for (int c = 0; c < 3; c++)
+                p[row * 4 + c] /= s;
+    }
+    float det = p[0] * (p[5] * p[10] - p[6] * p[9]) - p[1] * (p[4] * p[10] - p[6] * p[8]) +
+                p[2] * (p[4] * p[9] - p[5] * p[8]);
+    if (det < 0) // shortcut: mirroring is dropped because Level requires positive scale.
+        for (int c = 0; c < 3; c++)
+            p[c] = -p[c];
+    Transform t;
+    t.position = {p[12], p[13], p[14]};
+    t.scale = scale;
+    t.rotation = {std::atan2(p[9], p[10]), std::asin(std::clamp(-p[8], -1.f, 1.f)), std::atan2(p[4], p[0])};
+    return t;
+}
+bool Scene::alive(Entity e) const {
+    return e.index < slots.size() && slots[e.index].active && slots[e.index].generation == e.generation;
+}
+const Scene::Slot& Scene::checked(Entity e) const {
+    if (!alive(e))
+        throw std::out_of_range("Stale scene entity");
+    return slots[e.index];
+}
+Node& Scene::get(Entity e) {
+    checked(e);
+    return slots[e.index].node;
+}
+const Node& Scene::get(Entity e) const { return checked(e).node; }
+Entity Scene::create(Node node) {
+    uint32_t i = uint32_t(slots.size());
+    if (freeList.empty())
+        slots.emplace_back();
+    else {
+        i = freeList.back();
+        freeList.pop_back();
+    }
+    Slot& s = slots[i];
+    s.node = node;
+    s.parent = {};
+    s.active = true;
+    return {i, s.generation};
+}
+bool Scene::erase(Entity e) {
+    if (!alive(e))
+        return false;
+    // Children become roots and keep their local transforms.
+    for (auto& s : slots)
+        if (s.active && s.parent == e)
+            s.parent = {};
+    auto& dead = slots[e.index];
+    dead.active = false;
+    if (++dead.generation != 0)
+        freeList.push_back(e.index);
+    return true;
+}
+bool Scene::reparent(Entity child, Entity parent) {
+    if (!alive(child) || (parent != Entity{} && !alive(parent)))
+        return false;
+    for (Entity p = parent; p != Entity{}; p = checked(p).parent)
+        if (p == child)
+            return false;
+    slots[child.index].parent = parent;
+    return true;
+}
+Matrix Scene::world(Entity e) const {
+    Matrix result = checked(e).node.local.matrix();
+    for (Entity p = checked(e).parent; p != Entity{}; p = checked(p).parent) {
+        Matrix next;
+        bx::mtxMul(next.m, result.m, checked(p).node.local.matrix().m);
+        result = next;
+    }
+    return result;
+}
+void Scene::enqueue(Renderer& r) const {
+    for (uint32_t i = 0; i < slots.size(); ++i) {
+        const auto& s = slots[i];
+        if (!s.active || !s.node.visible || !s.node.surface)
+            continue;
+        Entity p = s.parent;
+        while (p != Entity{} && checked(p).node.visible)
+            p = checked(p).parent;
+        if (p == Entity{})
+            r.enqueue(*s.node.surface, world({i, s.generation}));
+    }
+}
+namespace {
+Matrix mul(const Matrix& a, const Matrix& b) {
+    Matrix r;
+    bx::mtxMul(r.m, a.m, b.m);
+    return r;
+}
+Matrix inverse(const Matrix& a) {
+    Matrix r;
+    bx::mtxInverse(r.m, a.m);
+    return r;
+}
+// Local transform that puts an object at world under parent (or at the root when parent is -1).
+Transform localFor(const Matrix& world, int parent, const std::vector<Matrix>& poses) {
+    return decompose(parent < 0 ? world : mul(world, inverse(poses[parent])));
+}
+} // namespace
+void transformObjects(Level& level, const std::vector<int>& objects, const Matrix& delta) {
+    std::set<int> listed(objects.begin(), objects.end());
+    auto poses = level.matrices();
+    for (int i : listed) {
+        bool moved = false; // Moves with a listed ancestor already.
+        for (int p = level.objects.at(i).parent; p >= 0 && !moved; p = level.objects[p].parent)
+            moved = listed.contains(p);
+        if (moved)
+            continue;
+        auto& o = level.objects[i];
+        auto t = localFor(mul(poses[i], delta), o.parent, poses);
+        auto clamp = [](float v) { return std::clamp(v, .05f, 100.f); };
+        t.scale = {clamp(t.scale.x), clamp(t.scale.y), clamp(t.scale.z)};
+        if (o.model == "@sphere") // Spheres stay round.
+            t.scale.y = t.scale.z = t.scale.x;
+        o.transform = t;
+    }
+}
+void removeObjects(Level& level, const std::vector<int>& objects) {
+    std::set<int> removed(objects.begin(), objects.end());
+    auto poses = level.matrices();
+    std::vector<int> index(level.objects.size(), -1);
+    std::vector<Object> kept;
+    for (int i = 0; i < int(level.objects.size()); i++) {
+        if (removed.contains(i))
+            continue;
+        auto o = level.objects[i];
+        int p = o.parent;
+        while (p >= 0 && removed.contains(p))
+            p = level.objects[p].parent;
+        if (p != o.parent)
+            o.transform = localFor(poses[i], p, poses);
+        o.parent = p < 0 ? -1 : index[p];
+        index[i] = int(kept.size());
+        kept.push_back(std::move(o));
+    }
+    level.objects = std::move(kept);
+}
+std::vector<int> duplicateObjects(Level& level, const std::vector<int>& objects) {
+    std::set<int> listed(objects.begin(), objects.end());
+    std::vector<int> copyOf(level.objects.size(), -1), copies;
+    for (int i : listed) { // Ascending, so a parent is copied before its children.
+        auto o = level.objects.at(i);
+        if (o.parent >= 0 && copyOf[o.parent] >= 0)
+            o.parent = copyOf[o.parent];
+        o.name += " copy";
+        copyOf[i] = int(level.objects.size());
+        copies.push_back(copyOf[i]);
+        level.objects.push_back(std::move(o));
+    }
+    return copies;
+}
+} // namespace engine

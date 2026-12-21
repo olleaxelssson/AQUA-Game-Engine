@@ -1,0 +1,238 @@
+**********************************************************************
+** Visual Studio 2026 Developer Command Prompt v18.3.2
+** Copyright (c) 2026 Microsoft Corporation
+**********************************************************************
+[vcvarsall.bat] Environment initialized for: 'x64'
+CMake Warning at cmake/version.cmake:35 (message):
+  Cannot count bgfx revisions in D:/Github/Engine/bgfx (shallow clone?);
+  using D:/Github/Engine/bgfx/src/version.h
+Call Stack (most recent call first):
+  CMakeLists.txt:184 (include)
+
+
+-- Configuring done (0.6s)
+-- Generating done (13.9s)
+-- Build files have been written to: D:/Github/Engine/build
+[0/2] Re-checking globbed directories...
+[1/2] Re-running CMake...
+CMake Warning at cmake/version.cmake:35 (message):
+  Cannot count bgfx revisions in D:/Github/Engine/bgfx (shallow clone?);
+  using D:/Github/Engine/bgfx/src/version.h
+Call Stack (most recent call first):
+  CMakeLists.txt:184 (include)
+
+
+-- Configuring done (0.5s)
+-- Generating done (0.6s)
+-- Build files have been written to: D:/Github/Engine/build
+[0/4] Re-checking globbed directories...
+[1/138] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\bx\src\allocator.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[2/138] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\bx\src\blockstorage.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[3/138] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\bx\src\crtnone.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[4/138] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\bx\src\base64.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[5/138] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\bx\src\bx.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[6/138] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\bx\src\debug.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[7/138] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\bx\src\bounds.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[8/138] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\bx\src\bitarray.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[9/138] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\bx\src\commandline.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[10/138] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\bx\src\blk.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[11/138] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\bx\src\dtoa.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[12/138] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\bx\src\literal-parser.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[13/138] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\bx\src\mutex.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[14/138] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\bx\src\hash.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[15/138] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\bx\src\easing.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[16/138] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\bx\src\filepath.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[17/138] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\bx\src\handletable.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[18/138] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\bx\src\os.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[19/138] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\bx\src\scanner.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[20/138] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\bx\src\math.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[21/138] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\bx\src\semaphore.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[22/138] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\bx\src\file.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[23/138] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\bx\src\hashmap.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[24/138] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\bx\src\heap.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[25/138] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\bx\src\sort.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[26/138] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\bx\src\storageblk.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[27/138] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\bx\src\superluminal.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[28/138] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\bx\src\settings.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[29/138] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\bx\src\timer.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[30/138] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\bx\src\sharedspanallocator.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[31/138] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\bx\src\stringpool.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[32/138] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\bx\src\thread.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[33/138] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\bx\src\url.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[34/138] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\bx\src\string.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[35/138] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\bx\src\process.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[36/138] Building CXX object cmake\bimg\CMakeFiles\bimg.dir\D_\Github\Engine\bimg\3rdparty\astc-encoder\source\astcenc_symbolic_physical.cpp.obj
+[37/138] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\bx\src\threadspanallocator.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[38/138] Building CXX object cmake\bimg\CMakeFiles\bimg_decode.dir\D_\Github\Engine\bimg\3rdparty\simple-svg\src\ssvg_builder.cpp.obj
+[39/138] Building CXX object cmake\bimg\CMakeFiles\bimg_decode.dir\D_\Github\Engine\bimg\3rdparty\simple-svg\src\ssvg.cpp.obj
+[40/138] Linking CXX static library cmake\bx\bx.lib
+[41/138] Building CXX object cmake\bimg\CMakeFiles\bimg_decode.dir\D_\Github\Engine\bimg\3rdparty\simple-svg\src\ssvg_flatten.cpp.obj
+[42/138] Building CXX object cmake\bimg\CMakeFiles\bimg_decode.dir\D_\Github\Engine\bimg\3rdparty\simple-svg\src\ssvg_writer.cpp.obj
+[43/138] Building CXX object cmake\bimg\CMakeFiles\bimg.dir\D_\Github\Engine\bimg\src\image_encode_wic.cpp.obj
+[44/138] Building CXX object cmake\bimg\CMakeFiles\bimg_decode.dir\D_\Github\Engine\bimg\3rdparty\simple-svg\src\ssvg_parser.cpp.obj
+[45/138] Building CXX object cmake\bimg\CMakeFiles\bimg.dir\D_\Github\Engine\bimg\src\image.cpp.obj
+[46/138] Building CXX object cmake\bimg\CMakeFiles\bimg_decode.dir\D_\Github\Engine\bimg\src\image_decode_wic.cpp.obj
+[47/138] Building CXX object cmake\bimg\CMakeFiles\bimg_decode.dir\D_\Github\Engine\bimg\src\image_decode_svg.cpp.obj
+[48/138] Building CXX object cmake\bimg\CMakeFiles\bimg_decode.dir\D_\Github\Engine\bimg\src\image_decode_lut.cpp.obj
+[49/138] Building C object cmake\bimg\CMakeFiles\bimg_decode.dir\D_\Github\Engine\bimg\3rdparty\dav1d\dav1d-bitdepth-8.c.obj
+[50/138] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\bgfx\src\debug_renderdoc.cpp.obj
+[51/138] Building C object cmake\bimg\CMakeFiles\bimg_decode.dir\D_\Github\Engine\bimg\3rdparty\dav1d\dav1d-bitdepth-16.c.obj
+[52/138] Building C object cmake\bimg\CMakeFiles\bimg_decode.dir\D_\Github\Engine\bimg\3rdparty\libavif\libavif-amalgamated.c.obj
+[53/138] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\bgfx\src\glcontext_html5.cpp.obj
+[54/138] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\bgfx\src\glcontext_egl.cpp.obj
+[55/138] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\bgfx\src\nvapi.cpp.obj
+[56/138] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\bgfx\src\dxgi.cpp.obj
+[57/138] Building CXX object cmake\bimg\CMakeFiles\bimg.dir\D_\Github\Engine\bimg\3rdparty\astc-encoder\astcenc-amalgamated.cpp.obj
+[58/138] Building C object cmake\bimg\CMakeFiles\bimg_decode.dir\D_\Github\Engine\bimg\3rdparty\dav1d\dav1d-amalgamated.c.obj
+[59/138] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\bgfx\src\renderer_agc.cpp.obj
+[60/138] Linking CXX static library cmake\bimg\bimg.lib
+[61/138] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\bgfx\src\renderer_gnm.cpp.obj
+[62/138] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\bgfx\src\renderer_noop.cpp.obj
+[63/138] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\bgfx\src\renderer_mtl.cpp.obj
+[64/138] Building CXX object cmake\bimg\CMakeFiles\bimg_decode.dir\D_\Github\Engine\bimg\src\image_decode.cpp.obj
+[65/138] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\bgfx\src\renderer_nvn.cpp.obj
+[66/138] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\bgfx\src\bgfx.cpp.obj
+[67/138] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\bgfx\src\topology.cpp.obj
+[68/138] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\bgfx\src\shader.cpp.obj
+[69/138] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\bgfx\src\vertexlayout.cpp.obj
+[70/138] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\bgfx\src\renderer_gl.cpp.obj
+[71/138] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\bgfx\src\video_mtl.cpp.obj
+[72/138] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\bgfx\src\renderer_d3d11.cpp.obj
+[73/138] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\bgfx\src\video_mediacodec.cpp.obj
+[74/138] Linking CXX static library cmake\bimg\bimg_decode.lib
+[75/138] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\bgfx\src\video_d3d11.cpp.obj
+[76/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\examples\common\debugdraw\debugdraw.cpp.obj
+[77/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\examples\common\entry\dialog.cpp.obj
+[78/138] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\bgfx\src\renderer_d3d12.cpp.obj
+[79/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\examples\common\entry\cmd.cpp.obj
+[80/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\examples\common\entry\entry_glfw.cpp.obj
+[81/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\examples\common\entry\entry_android.cpp.obj
+[82/138] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\bgfx\src\video_d3d12.cpp.obj
+[83/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\examples\common\entry\entry_html5.cpp.obj
+[84/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\examples\common\entry\entry.cpp.obj
+[85/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\examples\common\entry\entry_noop.cpp.obj
+[86/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\examples\common\entry\entry_sdl.cpp.obj
+[87/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\examples\common\entry\entry_x11.cpp.obj
+[88/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\examples\common\font\utf8.cpp.obj
+[89/138] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\bgfx\src\renderer_webgpu.cpp.obj
+[90/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\examples\common\entry\input.cpp.obj
+[91/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\examples\common\font\font_manager.cpp.obj
+[92/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\examples\common\font\text_buffer_manager.cpp.obj
+[93/138] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\bgfx\src\renderer_vk.cpp.obj
+[94/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\examples\common\nanovg\nanovg.cpp.obj
+[95/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\examples\common\font\text_metrics.cpp.obj
+[96/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\examples\common\entry\entry_windows.cpp.obj
+[97/138] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\bgfx\src\video_vk.cpp.obj
+[98/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\examples\common\nanovg\nanovg_bgfx.cpp.obj
+[99/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\examples\common\camera.cpp.obj
+[100/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\examples\common\cube_atlas.cpp.obj
+[101/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\examples\common\ps\particle_system.cpp.obj
+[102/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\3rdparty\meshoptimizer\src\allocator.cpp.obj
+[103/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\examples\common\bgfx_utils.cpp.obj
+[104/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\examples\common\example-glue.cpp.obj
+[105/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\3rdparty\meshoptimizer\src\indexanalyzer.cpp.obj
+[106/138] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\bgfx\src\glcontext_wgl.cpp.obj
+[107/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\3rdparty\meshoptimizer\src\indexcodec.cpp.obj
+[108/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\3rdparty\meshoptimizer\src\clusterizer.cpp.obj
+[109/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\3rdparty\meshoptimizer\src\indexgenerator.cpp.obj
+[110/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\examples\common\imgui\imgui.cpp.obj
+[111/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\3rdparty\meshoptimizer\src\meshletcodec.cpp.obj
+[112/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\3rdparty\meshoptimizer\src\meshletutils.cpp.obj
+[113/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\3rdparty\dear-imgui\imgui_draw.cpp.obj
+[114/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\3rdparty\meshoptimizer\src\opacitymap.cpp.obj
+[115/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\3rdparty\meshoptimizer\src\overdrawoptimizer.cpp.obj
+[116/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\3rdparty\meshoptimizer\src\quantization.cpp.obj
+[117/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\3rdparty\meshoptimizer\src\partition.cpp.obj
+[118/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\3rdparty\meshoptimizer\src\rasterizer.cpp.obj
+[119/138] Linking CXX static library cmake\bgfx\bgfx.lib
+[120/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\3rdparty\dear-imgui\imgui_tables.cpp.obj
+[121/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\3rdparty\dear-imgui\imgui_demo.cpp.obj
+[122/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\3rdparty\meshoptimizer\src\remesher.cpp.obj
+[123/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\3rdparty\meshoptimizer\src\spatialorder.cpp.obj
+[124/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\3rdparty\meshoptimizer\src\stripifier.cpp.obj
+[125/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\3rdparty\meshoptimizer\src\vcacheoptimizer.cpp.obj
+[126/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\3rdparty\meshoptimizer\src\tangentspace.cpp.obj
+[127/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\3rdparty\meshoptimizer\src\vfetchoptimizer.cpp.obj
+[128/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\3rdparty\meshoptimizer\src\vertexfilter.cpp.obj
+[129/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\3rdparty\meshoptimizer\src\vertexcodec.cpp.obj
+[130/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\3rdparty\meshoptimizer\src\simplifier.cpp.obj
+[131/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\3rdparty\dear-imgui\imgui_widgets.cpp.obj
+[132/138] Building CXX object cmake\bgfx\CMakeFiles\example-01-cubes.dir\D_\Github\Engine\bgfx\examples\01-cubes\cubes.cpp.obj
+[133/138] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\3rdparty\dear-imgui\imgui.cpp.obj
+[134/138] Linking CXX static library cmake\bgfx\example-common.lib
+[135/138] Linking CXX executable cmake\bgfx\example-01-cubes.exe
+[0/2] Re-checking globbed directories...
+[1/3] Building CXX object cmake\bgfx\CMakeFiles\example-18-ibl.dir\D_\Github\Engine\bgfx\examples\18-ibl\ibl.cpp.obj
+[2/3] Linking CXX executable cmake\bgfx\example-18-ibl.exe

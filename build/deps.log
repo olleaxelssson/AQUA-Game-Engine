@@ -1,0 +1,169 @@
+**********************************************************************
+** Visual Studio 2026 Developer Command Prompt v18.3.2
+** Copyright (c) 2026 Microsoft Corporation
+**********************************************************************
+[vcvarsall.bat] Environment initialized for: 'x64'
+-- The C compiler identification is MSVC 19.50.35725.0
+-- The CXX compiler identification is MSVC 19.50.35725.0
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: C:/Program Files (x86)/Microsoft Visual Studio/18/BuildTools/VC/Tools/MSVC/14.50.35717/bin/Hostx64/x64/cl.exe - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: C:/Program Files (x86)/Microsoft Visual Studio/18/BuildTools/VC/Tools/MSVC/14.50.35717/bin/Hostx64/x64/cl.exe - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+CMake Warning at bgfx.cmake/cmake/version.cmake:35 (message):
+  Cannot count bgfx revisions in D:/Github/Engine/bgfx (shallow clone?);
+  using D:/Github/Engine/bgfx/src/version.h
+Call Stack (most recent call first):
+  bgfx.cmake/CMakeLists.txt:184 (include)
+
+
+-- Performing Test flag_supported
+-- Performing Test flag_supported - Failed
+-- Configuring done (3.1s)
+-- Generating done (1.7s)
+-- Build files have been written to: D:/Github/Engine/build-engine
+[1/68] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\allocator.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[2/68] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\base64.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[3/68] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\bx.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[4/68] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\blockstorage.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[5/68] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\crtnone.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[6/68] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\bounds.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[7/68] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\commandline.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[8/68] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\bitarray.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[9/68] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\blk.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[10/68] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\easing.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[11/68] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\dtoa.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[12/68] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\debug.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[13/68] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\filepath.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[14/68] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\literal-parser.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[15/68] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\hash.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[16/68] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\handletable.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[17/68] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\file.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[18/68] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\scanner.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[19/68] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\mutex.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[20/68] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\os.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[21/68] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\math.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[22/68] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\hashmap.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[23/68] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\semaphore.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[24/68] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\heap.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[25/68] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\sort.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[26/68] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\storageblk.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[27/68] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\settings.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[28/68] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\string.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[29/68] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\sharedspanallocator.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[30/68] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\process.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[31/68] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\superluminal.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[32/68] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\timer.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[33/68] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\stringpool.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[34/68] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\url.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[35/68] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\thread.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[36/68] Building CXX object deps\cmake\bimg\CMakeFiles\bimg.dir\__\__\__\bimg\3rdparty\astc-encoder\source\astcenc_symbolic_physical.cpp.obj
+[37/68] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\threadspanallocator.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[38/68] Linking CXX static library deps\cmake\bx\bx.lib
+[39/68] Building CXX object deps\cmake\bimg\CMakeFiles\bimg.dir\__\__\__\bimg\src\image_encode_wic.cpp.obj
+[40/68] Building CXX object deps\cmake\bimg\CMakeFiles\bimg.dir\__\__\__\bimg\src\image.cpp.obj
+[41/68] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\debug_renderdoc.cpp.obj
+[42/68] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\glcontext_egl.cpp.obj
+[43/68] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\glcontext_html5.cpp.obj
+[44/68] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\dxgi.cpp.obj
+[45/68] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\renderer_agc.cpp.obj
+[46/68] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\nvapi.cpp.obj
+[47/68] Building CXX object deps\cmake\bimg\CMakeFiles\bimg.dir\__\__\__\bimg\3rdparty\astc-encoder\astcenc-amalgamated.cpp.obj
+[48/68] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\bgfx.cpp.obj
+[49/68] Linking CXX static library deps\cmake\bimg\bimg.lib
+[50/68] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\renderer_mtl.cpp.obj
+[51/68] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\renderer_gnm.cpp.obj
+[52/68] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\renderer_noop.cpp.obj
+[53/68] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\renderer_nvn.cpp.obj
+[54/68] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\topology.cpp.obj
+[55/68] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\renderer_d3d11.cpp.obj
+[56/68] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\shader.cpp.obj
+[57/68] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\renderer_gl.cpp.obj
+[58/68] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\vertexlayout.cpp.obj
+[59/68] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\video_mtl.cpp.obj
+[60/68] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\renderer_d3d12.cpp.obj
+[61/68] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\video_mediacodec.cpp.obj
+[62/68] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\renderer_vk.cpp.obj
+[63/68] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\video_d3d11.cpp.obj
+[64/68] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\renderer_webgpu.cpp.obj
+[65/68] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\video_d3d12.cpp.obj
+[66/68] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\glcontext_wgl.cpp.obj
+[67/68] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\video_vk.cpp.obj
+[68/68] Linking CXX static library deps\cmake\bgfx\bgfx.lib

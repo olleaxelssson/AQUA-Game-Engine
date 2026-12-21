@@ -1,0 +1,39 @@
+#pragma once
+// Private to Engine::Runtime.
+#include <engine/studio.hpp>
+#include <bx/math.h>
+#include <cmath>
+namespace engine {
+std::vector<LitVertex> readGltfPrimitive(const std::string& key); // "<file>#mesh<M>.<P>"
+std::vector<uint8_t> readGltfImage(const std::string& key);       // "<file>#image<I>"
+struct Bounds {
+    float center[3], extent[3];
+};
+inline Bounds boundsOf(std::span<const LitVertex> v) {
+    Vec3 lo = v.front().pos, hi = lo;
+    for (auto& p : v) {
+        lo = {std::min(lo.x, p.pos.x), std::min(lo.y, p.pos.y), std::min(lo.z, p.pos.z)};
+        hi = {std::max(hi.x, p.pos.x), std::max(hi.y, p.pos.y), std::max(hi.z, p.pos.z)};
+    }
+    return {{(lo.x + hi.x) / 2, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2}, {(hi.x - lo.x) / 2, (hi.y - lo.y) / 2, (hi.z - lo.z) / 2}};
+}
+// Test the transformed box against each clip plane without dividing by w.
+inline bool outside(const Bounds& bounds, const Matrix& model, const Matrix& vp, bool homogeneous) {
+    float m[16];
+    bx::mtxMul(m, model.m, vp.m);
+    for (int axis = 0; axis < 3; ++axis)
+        for (int sign : {-1, 1}) {
+            float w = axis == 2 && sign == 1 && !homogeneous ? 0.f : 1.f;
+            float maximum = w * m[15] + sign * m[12 + axis];
+            for (int i = 0; i < 3; i++) {
+                float a = w * m[4 * i + 3] + sign * m[4 * i + axis];
+                maximum += a * bounds.center[i] + std::abs(a) * bounds.extent[i];
+            }
+            if (maximum < 0)
+                return true;
+        }
+    return false;
+}
+// Linear RGB floats from a Radiance .hdr or an LDR image (gamma 2.2 removed). Throws on failure.
+std::vector<float> readRadiance(const std::string& file, int& width, int& height);
+} // namespace engine

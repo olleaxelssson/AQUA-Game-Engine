@@ -1,0 +1,10 @@
+     0.000 info    [studio] Starting on Direct3D 11
+     0.244 info    [assets] Uploaded 6 meshes and 6 images
+     0.270 info    [studio] Saved Studio.level
+     0.353 info    [studio] Exit
+     0.000 info    [studio] Starting on Vulkan
+     0.349 info    [assets] Uploaded 6 meshes and 6 images
+     0.407 info    [studio] Exit
+     0.000 info    [studio] Starting on OpenGL 4.3
+     0.275 info    [assets] Uploaded 6 meshes and 6 images
+     0.440 info    [studio] Exit

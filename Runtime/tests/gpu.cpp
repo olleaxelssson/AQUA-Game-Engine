@@ -1,0 +1,416 @@
+#include <bgfx/bgfx.h>
+#include <engine/studio.hpp>
+#include <fstream>
+#include <iostream>
+#include <stdexcept>
+#include <windows.h>
+using namespace engine;
+#define CHECK(x)                                                                                             \
+    if (!(x))                                                                                                \
+    throw std::runtime_error(#x)
+constexpr uint16_t sizePx = 128;
+void exercise(const char* root, std::filesystem::path runtime) {
+    Renderer renderer(root);
+    Vertex triangles[] = {{-1, -1, 0, ~0u}, {1, -1, 0, ~0u}, {0, 1, 0, ~0u}};
+    bool invalid = false;
+    try {
+        renderer.upload(std::span(triangles, 2));
+    } catch (const std::invalid_argument&) {
+        invalid = true;
+    }
+    CHECK(invalid);
+    auto custom = renderer.upload(triangles);
+    CHECK(!renderer.release(Box));
+    Scene scene;
+    auto group = scene.create();
+    scene.get(group).local.position.x = .5f;
+    auto item = scene.create();
+    scene.get(item).surface = Surface{custom, 0x24ee46};
+    scene.get(item).local.position.x = -.5f;
+    CHECK(scene.reparent(item, group));
+    for (float x : {-1.6f, 1.6f, 500.f}) {
+        auto cube = scene.create();
+        scene.get(cube).surface = Surface{Box, 0xf31419};
+        scene.get(cube).local.position.x = x;
+    }
+    auto hidden = scene.create();
+    scene.get(hidden).visible = false;
+    auto child = scene.create();
+    scene.get(child).surface = Surface{};
+    CHECK(scene.reparent(child, hidden));
+    auto behind = scene.create();
+    scene.get(behind).surface = Surface{};
+    scene.get(behind).local.position.z = -10;
+    auto rt = bgfx::createTexture2D(sizePx, sizePx, false, 1, bgfx::TextureFormat::RGBA8, BGFX_TEXTURE_RT);
+    auto depth = bgfx::createTexture2D(sizePx, sizePx, false, 1, bgfx::TextureFormat::D32F, BGFX_TEXTURE_RT);
+    bgfx::TextureHandle attachments[] = {rt, depth};
+    auto fb = bgfx::createFrameBuffer(2, attachments, true);
+    auto cpu = bgfx::createTexture2D(sizePx, sizePx, false, 1, bgfx::TextureFormat::RGBA8,
+                                     BGFX_TEXTURE_BLIT_DST | BGFX_TEXTURE_READ_BACK);
+    for (int i = 0; i < 4; i++)
+        bgfx::setViewFrameBuffer(i, fb);
+    scene.enqueue(renderer);
+    CHECK(!renderer.release(custom));
+    Camera camera;
+    camera.clear = 0x101010ff;
+    bool rejected = false;
+    try {
+        renderer.submit(0, sizePx, camera);
+    } catch (const std::invalid_argument&) {
+        rejected = true;
+    }
+    CHECK(rejected);
+    auto stats = renderer.submit(sizePx, sizePx, camera);
+    CHECK(stats.queued == 5 && stats.culled == 2 && stats.draws == 2 && stats.objects == 3 && !stats.dropped);
+    std::vector<unsigned char> pixels(sizePx * sizePx * 4); // Heap: the test keeps many frames.
+    bgfx::blit(4, {.handle = cpu}, {.handle = rt});
+    uint32_t ready = bgfx::read({.handle = cpu}, pixels.data());
+    for (int i = 0; i < 12; i++)
+        if (bgfx::frame() >= ready)
+            break;
+    CHECK(renderer.release(custom) && !renderer.release(custom));
+    CHECK(renderer.submit(sizePx, sizePx, camera).queued == 0);
+    bgfx::frame();
+    Lighting light(runtime / "shaders");
+    Jobs jobs;
+    Level level;
+    Object floor;
+    floor.transform.scale = {10, .4f, 10};
+    floor.transform.position.y = -.2f;
+    floor.body = Body::Fixed;
+    floor.material.texture = (runtime / "assets/grid.ppm").string();
+    Object crystal;
+    crystal.model = (runtime / "assets/crystal.obj").string();
+    crystal.body = Body::Dynamic;
+    crystal.transform.position.y = 3;
+    level.objects = {floor, crystal};
+    light.prepare(level, jobs);
+    Physics sim(level);
+    Camera c;
+    c.eye = {1, 3, -5};
+    c.target = {0, 1, 0};
+    auto capture = [&] {
+        auto poses = sim.matrices();
+        auto stats = light.draw(level, poses, c, sizePx, sizePx);
+        CHECK(stats.objects == 2 && (level.shadows ? stats.draws >= 4 : stats.draws == 2));
+        std::vector<unsigned char> result(sizePx * sizePx * 4); // Heap: the test keeps many frames.
+        bgfx::blit(4, {.handle = cpu}, {.handle = rt});
+        auto completion = bgfx::read({.handle = cpu}, result.data());
+        for (int i = 0; i < 12; i++)
+            if (bgfx::frame() >= completion)
+                return result;
+        throw std::runtime_error("GPU timeout");
+    };
+    auto changed = [](auto& a, auto& b) {
+        size_t count = 0;
+        for (size_t i = 0; i < a.size(); i += 4)
+            if (std::abs(int(a[i]) - int(b[i])) > 4)
+                count++;
+        return count;
+    };
+    CHECK(light.pick(level, sim.matrices(), {0, 3, -4}, {0, 0, 1}) == 1);
+    CHECK(!light.pick(level, sim.matrices(), {0, 5, -4}, {0, 0, 1}));
+    auto falling = capture();
+    for (int i = 0; i < 300; i++)
+        sim.step(1.f / 120);
+    auto settled = capture();
+    level.shadows = false;
+    auto unshadowed = capture();
+    level.lights[0].intensity = 0;
+    auto unlit = capture();
+    level.objects[1].material.metallic = 1;
+    level.objects[1].material.roughness = .15f;
+    auto metal = capture();
+    level.objects[0].material.texture.clear();
+    light.prepare(level, jobs);
+    auto plain = capture();
+    std::cout << "changed pixels physics/shadow/light/metal/texture " << changed(falling, settled) << " "
+              << changed(settled, unshadowed) << " " << changed(unshadowed, unlit) << " "
+              << changed(unlit, metal) << " " << changed(metal, plain) << "\n";
+    CHECK(changed(falling, settled) > 50 && changed(settled, unshadowed) > 10 &&
+          changed(unshadowed, unlit) > 100 && changed(unlit, metal) > 30 && changed(metal, plain) > 100);
+    {
+        // Light list: each light type adds light, a short range removes it, and the spot cone limits it.
+        // A shadow distance shorter than the camera's distance to the crystal removes its shadow.
+        auto saved = level;
+        level.sunlight = 0;
+        level.shadows = false;
+        level.lights.clear();
+        auto dark = capture();
+        Light sky;
+        sky.type = Light::Type::Directional;
+        sky.direction = {.3f, -1, .2f};
+        sky.intensity = 2;
+        level.lights = {sky};
+        auto directional = capture();
+        Light bulb;
+        bulb.position = {0, 2.5f, 0};
+        bulb.intensity = 20;
+        level.lights = {bulb};
+        auto point = capture();
+        level.lights[0].range = .5f; // Ends above the crystal and floor.
+        auto shortRange = capture();
+        Light spot = bulb;
+        spot.type = Light::Type::Spot;
+        spot.position = {0, 4, 0};
+        spot.direction = {0, -1, 0};
+        spot.inner = .1f;
+        spot.outer = .2f;
+        level.lights = {spot};
+        auto narrow = capture();
+        level.lights[0].inner = .9f;
+        level.lights[0].outer = 1.2f;
+        auto wide = capture();
+        level = saved;
+        level.shadows = true;
+        auto shadowed = capture();
+        level.shadowDistance = 2;
+        auto clipped = capture();
+        level.shadows = false;
+        level.shadowDistance = 60;
+        auto off = capture();
+        CHECK(changed(shadowed, off) > 10); // Shadows are present inside the distance.
+        level = saved;
+        std::cout << "changed pixels directional/point/range/cone/distance " << changed(dark, directional) << " "
+                  << changed(dark, point) << " " << changed(dark, shortRange) << " " << changed(narrow, wide) << " "
+                  << changed(shadowed, clipped) << "\n";
+        CHECK(changed(dark, directional) > 1000 && changed(dark, point) > 300 && changed(dark, shortRange) < 20 &&
+              changed(narrow, wide) > 300 && changed(shadowed, clipped) > 10);
+    }
+    // Render both APIs to the same target, retaining the first pass color and depth.
+    for (int view = 0; view < 4; ++view)
+        bgfx::setViewFrameBuffer(view, fb);
+    renderer.enqueue({Box, 0xff0000}, Transform{{0, 2, 0}}.matrix());
+    CHECK(renderer.submit(sizePx, sizePx, c).objects == 1);
+    bgfx::setViewFrameBuffer(7, fb); // Views 4 to 6 are the shadow cascades. View 7 is color.
+    CHECK(light.draw(level, sim.matrices(), c, sizePx, sizePx, 4, false).objects == 2);
+    std::vector<unsigned char> composite(sizePx * sizePx * 4); // Heap: the test keeps many frames.
+    bgfx::blit(8, {.handle = cpu}, {.handle = rt});
+    auto finish = bgfx::read({.handle = cpu}, composite.data());
+    for (int i = 0; i < 12; i++)
+        if (bgfx::frame() >= finish)
+            break;
+    int legacyRed = 0;
+    for (size_t i = 0; i < composite.size(); i += 4)
+        legacyRed += composite[i] > 100 && composite[i + 1] < 8 && composite[i + 2] < 8;
+    CHECK(legacyRed > 50 && changed(composite, plain) > 50);
+    // glTF materials: emission and normal maps must each change the image.
+    Level beacon;
+    beacon.objects = importGltf((runtime / "assets/beacon.glb").string());
+    beacon.shadows = false;
+    light.prepare(beacon, jobs);
+    Camera bc;
+    bc.eye = {1.4f, 1.5f, -2};
+    bc.target = {0, .6f, 0};
+    auto shot = [&] {
+        CHECK(light.draw(beacon, beacon.matrices(), bc, sizePx, sizePx).objects == 3);
+        std::vector<unsigned char> result(sizePx * sizePx * 4); // Heap: the test keeps many frames.
+        bgfx::blit(4, {.handle = cpu}, {.handle = rt});
+        auto completion = bgfx::read({.handle = cpu}, result.data());
+        for (int i = 0; i < 12; i++)
+            if (bgfx::frame() >= completion)
+                return result;
+        throw std::runtime_error("GPU timeout");
+    };
+    auto glowing = shot();
+    for (auto& o : beacon.objects)
+        o.material.emissive = 0x000000;
+    auto dark = shot();
+    beacon.objects[1].material.normalScale = 0;
+    auto flat = shot();
+    std::cout << "changed pixels emission/normal map " << changed(glowing, dark) << " " << changed(dark, flat)
+              << "\n";
+    CHECK(changed(glowing, dark) > 100 && changed(dark, flat) > 30);
+    {
+        // HDR frame graph: bloom, exposure and FXAA each change the image. The sky keeps the clear color.
+        auto frame = [&](PostSettings post, Stats& stats) {
+            stats = light.render(beacon, beacon.matrices(), bc, sizePx, sizePx, post, 10, fb.idx);
+            std::vector<unsigned char> result(sizePx * sizePx * 4); // Heap: the test keeps many frames.
+            bgfx::blit(60, {.handle = cpu}, {.handle = rt});
+            auto completion = bgfx::read({.handle = cpu}, result.data());
+            for (int i = 0; i < 12; i++)
+                if (bgfx::frame() >= completion)
+                    return result;
+            throw std::runtime_error("GPU timeout");
+        };
+        Stats full, plain, bright, sharp;
+        PostSettings post;
+        post.ssao = false; // Checked separately below.
+        post.threshold = .5f;
+        post.bloom = .6f;
+        auto bloomed = frame(post, full);
+        CHECK(full.objects == 3 && full.passes == 11 && full.views == 13 && full.targets >= 5);
+        post.bloom = 0;
+        auto noBloom = frame(post, plain);
+        CHECK(plain.passes == 4 && plain.views == 6 && plain.targets == 3);
+        post.exposure = 2;
+        auto brighter = frame(post, bright);
+        post.exposure = 1;
+        post.antialias = false;
+        auto aliased = frame(post, sharp);
+        CHECK(sharp.passes == 3);
+        std::cout << "changed pixels bloom/exposure/fxaa " << changed(bloomed, noBloom) << " "
+                  << changed(noBloom, brighter) << " " << changed(noBloom, aliased) << "\n";
+        CHECK(changed(bloomed, noBloom) > 200 && changed(noBloom, brighter) > 1000 && changed(noBloom, aliased) > 20);
+        // SSAO only darkens: it adds three passes, and no pixel gets brighter.
+        Stats occluded;
+        post.ssao = true;
+        auto withAo = frame(post, occluded);
+        size_t darker = 0, lighter = 0;
+        for (size_t i = 0; i < withAo.size(); i += 4) {
+            int delta = int(withAo[i]) + withAo[i + 1] + withAo[i + 2] - aliased[i] - aliased[i + 1] - aliased[i + 2];
+            darker += delta < -6;
+            lighter += delta > 6;
+        }
+        std::cout << "SSAO darker/brighter pixels " << darker << " " << lighter << "\n";
+        CHECK(occluded.passes == 6 && occluded.views == 8 && occluded.objects == 3 && darker > 200 && lighter < 20);
+        {
+            // Editor viewport: the final image lands at an offset. The left half keeps the black clear.
+            bgfx::setViewFrameBuffer(9, fb);
+            bgfx::setViewRect(9, 0, 0, sizePx, sizePx);
+            bgfx::setViewClear(9, BGFX_CLEAR_COLOR, 0x000000ff);
+            bgfx::touch(9);
+            light.render(beacon, beacon.matrices(), bc, sizePx / 2, sizePx, post, 10, fb.idx, sizePx / 2, 0);
+            std::vector<unsigned char> half(sizePx * sizePx * 4);
+            bgfx::blit(60, {.handle = cpu}, {.handle = rt});
+            auto done = bgfx::read({.handle = cpu}, half.data());
+            for (int i = 0; i < 12 && bgfx::frame() < done; i++) {
+            }
+            size_t leftLit = 0, rightLit = 0;
+            for (size_t i = 0; i < half.size(); i += 4) {
+                bool lit = half[i] + half[i + 1] + half[i + 2] > 0;
+                ((i / 4) % sizePx < sizePx / 2 ? leftLit : rightLit) += lit;
+            }
+            std::cout << "offset viewport lit pixels left/right " << leftLit << " " << rightLit << "\n";
+            CHECK(leftLit == 0 && rightLit > size_t(sizePx * sizePx / 2 * 9 / 10));
+        }
+        Stats defaults; // Studio's settings: SSAO, bloom and FXAA together.
+        frame(PostSettings{}, defaults);
+        CHECK(defaults.passes == 14 && defaults.objects == 3);
+        post.ssao = false;
+        // The top-left corner shows the environment's blue sky. OpenGL reads rows bottom-up.
+        auto sky = &aliased[bgfx::getCaps()->originBottomLeft ? aliased.size() - sizePx * 4 : 0];
+        CHECK(sky[2] > sky[0] + 20);
+        // Image-based lighting: the ambient scale and the environment image each change the lit objects.
+        Stats ibl;
+        beacon.ambient = 0;
+        light.prepare(beacon, jobs);
+        auto noAmbient = frame(post, ibl);
+        beacon.ambient = .4f;
+        beacon.environment = (runtime / "assets/grid.ppm").string();
+        light.prepare(beacon, jobs);
+        auto grid = frame(post, ibl);
+        beacon.environment.clear();
+        light.prepare(beacon, jobs);
+        std::cout << "changed pixels ambient/environment " << changed(aliased, noAmbient) << " "
+                  << changed(aliased, grid) << "\n";
+        CHECK(changed(aliased, noAmbient) > 500 && changed(aliased, grid) > 2000 && light.failures().empty());
+    }
+    {
+        // Frustum culling: a box behind the camera is skipped in the color pass.
+        Object behind;
+        behind.transform.position = {0, 0, -60};
+        beacon.objects.push_back(behind);
+        light.prepare(beacon, jobs);
+        auto culled = light.draw(beacon, beacon.matrices(), bc, sizePx, sizePx);
+        CHECK(culled.queued == 4 && culled.objects == 3 && culled.culled == 1 && culled.draws == 3);
+        bgfx::frame();
+        beacon.objects.pop_back();
+    }
+    {
+        // Background loading: nothing is drawn before poll uploads it, then everything is.
+        Lighting fresh(runtime / "shaders");
+        fresh.request(beacon, jobs);
+        auto before = fresh.draw(beacon, beacon.matrices(), bc, sizePx, sizePx);
+        CHECK(before.objects == 0 && before.loading == 3);
+        bgfx::frame();
+        for (int i = 0; i < 2000 && fresh.poll(); i++)
+            Sleep(1);
+        CHECK(!fresh.pending() && fresh.failures().empty());
+        auto after = fresh.draw(beacon, beacon.matrices(), bc, sizePx, sizePx);
+        CHECK(after.objects == 3 && after.loading == 0);
+        bgfx::frame();
+        Object missing;
+        missing.model = "absent-model.obj";
+        beacon.objects.push_back(missing);
+        fresh.request(beacon, jobs);
+        for (int i = 0; i < 2000 && fresh.poll(); i++)
+            Sleep(1);
+        CHECK(fresh.failures().contains("absent-model.obj"));
+        auto partial = fresh.draw(beacon, beacon.matrices(), bc, sizePx, sizePx);
+        CHECK(partial.objects == 3 && partial.loading == 1);
+        bgfx::frame();
+        bool threw = false;
+        try {
+            fresh.prepare(beacon, jobs);
+        } catch (const std::runtime_error&) {
+            threw = true;
+        }
+        CHECK(threw);
+        beacon.objects.pop_back();
+        // Hot reload: a changed file is reloaded, a broken one is reported, a fixed one recovers.
+        namespace fs = std::filesystem;
+        auto texture = fs::absolute("reload-check.ppm");
+        fs::copy_file(runtime / "assets/grid.ppm", texture, fs::copy_options::overwrite_existing);
+        beacon.objects[1].material.texture = texture.string();
+        fresh.prepare(beacon, jobs);
+        CHECK(fresh.failures().empty() && fresh.reload(beacon, jobs) == 0);
+        int bump = 0;
+        auto rewrite = [&](std::string bytes) {
+            std::ofstream(texture, std::ios::binary) << bytes;
+            fs::last_write_time(texture, fs::last_write_time(texture) + std::chrono::seconds(++bump * 5));
+            CHECK(fresh.reload(beacon, jobs) == 1);
+            for (int i = 0; i < 2000 && fresh.poll(); i++)
+                Sleep(1);
+        };
+        rewrite(std::string("P6 1 1 255\n") + std::string("\xff\0\0", 3));
+        CHECK(fresh.failures().empty());
+        rewrite("not an image");
+        CHECK(fresh.failures().contains(texture.string()));
+        CHECK(fresh.draw(beacon, beacon.matrices(), bc, sizePx, sizePx).objects == 3); // Falls back to white.
+        bgfx::frame();
+        rewrite(std::string("P6 1 1 255\n") + std::string("\0\xff\0", 3));
+        CHECK(fresh.failures().empty() && !fresh.pending());
+        fs::remove(texture);
+    }
+    bgfx::destroy(cpu);
+    bgfx::destroy(fb);
+    int green = 0, red = 0;
+    for (size_t i = 0; i < pixels.size(); i += 4) {
+        green += pixels[i + 1] > 200 && pixels[i] < 80;
+        red += pixels[i] > 110 && pixels[i + 1] < 50;
+    }
+    std::cout << bgfx::getRendererName(bgfx::getRendererType()) << " green=" << green << " red=" << red
+              << "\n";
+    CHECK(green > 300 && red > 300);
+}
+int main(int argc, char** argv) {
+    if (argc != 4)
+        return 1;
+    HWND hwnd = CreateWindowW(L"STATIC", L"Engine renderer test", WS_OVERLAPPEDWINDOW, 0, 0, 320, 240,
+                              nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (!hwnd)
+        return 2;
+    std::string api = argv[1];
+    auto type = api == "vk" ? bgfx::RendererType::Vulkan
+                            : api == "gl" ? bgfx::RendererType::OpenGL : bgfx::RendererType::Direct3D11;
+    bgfx::renderFrame();
+    bgfx::Init init;
+    init.type = type;
+    init.swapChain.nwh = hwnd;
+    init.swapChain.width = 320;
+    init.swapChain.height = 240;
+    if (!bgfx::init(init))
+        return 3;
+    int result = 0;
+    try {
+        CHECK(bgfx::getRendererType() == type);
+        exercise(argv[2], argv[3]);
+    } catch (const std::exception& e) {
+        std::cerr << e.what() << "\n";
+        result = 4;
+    }
+    bgfx::shutdown();
+    DestroyWindow(hwnd);
+    return result;
+}

@@ -1,0 +1,537 @@
+# Development log
+
+Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
+
+## 2026-12-21 (18) — Collision layers, triggers, contact events and ray casts
+
+Olle asked to continue the roadmap without changing the UI. Engine work only. The Phase 2 import cache waits: the samples are 267 B to 6.6 KB, so there is no slow import to measure.
+
+### Changed
+
+- **`Object` fields.**
+  - `layer` is 0 to 15.
+  - `collides` is a 16-bit mask of the layers the object collides with. A pair collides only when each one's mask includes the other's layer.
+  - `trigger` makes the object a sensor. A trigger must be a Fixed body; `validate` rejects other bodies.
+- **Level format.** LEVEL9 appends `layer collides trigger` to each object record. LEVEL4 to LEVEL8 still load, with the defaults (layer 0, all layers, not a trigger).
+- **Physics.**
+  - Jolt's table filters were replaced by its mask filters (`ObjectLayerPairFilterMask`, `BroadPhaseLayerInterfaceMask`, `ObjectVsBroadPhaseLayerFilterMask`). Runtime/CMakeLists sets Jolt's `OBJECT_LAYER_BITS 32`: 16 bits for the group and 16 for the mask.
+  - A `ContactListener` records begin and end events under a mutex. `Physics::contacts()` drains them. Pairs are ordered `a < b`, with a flag when a trigger is involved.
+  - `Physics::raycast(from, direction, length, layers)` uses the narrow-phase query, with a layer filter and a body filter that skips sensors. The normal faces the ray. A zero direction or a bad length throws.
+
+### Verified
+
+- `Scripts\BuildEngine.cmd`: 4 of 4. The new core test builds a floor, a box that lands on it, a box on layer 2 that ignores layer 0 and falls through, and a box that falls through a trigger and lands. It checks:
+  - the resting heights;
+  - begin events for both landings, and begin and end events for the trigger;
+  - no event for the ignored pair, and that `contacts()` drains;
+  - ray hits (floor top at distance 3 with an upward normal, the box's left face with a −X normal);
+  - misses for a filtered layer and a short ray;
+  - the LEVEL9 round trip, and the errors for a zero ray and a Dynamic trigger.
+- `Scripts\BuildWorld.cmd`, TestStudio (including play and simulation), TestWorld, Test and TestSwitch pass.
+
+### Not verified
+
+- Behaviour with many bodies; there is one broad-phase layer for all bodies. Studio has no controls for these fields yet. A level saved now (LEVEL9) does not open in older builds.
+
+### Notes for the next session
+
+- Engine-only candidates: capsule, convex hull and mesh colliders; a character controller on the ray and contact API; joints. The Inspector fields for layer, mask and trigger wait until UI work is allowed again.
+
+## 2026-12-21 (17) — Repository layout and typed project folders
+
+### Changed
+
+- **Repository.** The top level now holds only the folders below plus `Studio.cmd`, `Highland.cmd`, `README.md` and `CMakeLists.txt`. Entries before this one use the old paths.
+
+  | New place | Old place |
+  |---|---|
+  | `Studio/` | `Runtime/editor/` |
+  | `Highland/` | `World/` |
+  | `ThirdParty/` | `bgfx`, `bx`, `bimg`, `bgfx.cmake`, `tinyrenderer` from the root; `JoltPhysics`, `tinyobjloader` from `Runtime/thirdparty` |
+  | `Scripts/` | every build and test script from the root |
+  | `Docs/` | `ROADMAP.md`, `DEVELOPMENT_LOG.md` and `Runtime/STUDIO.md` (now `Docs/Studio.md`) |
+  | `build/engine` | `build-engine` (removed, rebuilt) |
+  | `build/logs` | the old root `*.log` files |
+
+  - `Runtime/assets` and `Runtime/shaders` stay put, because saved levels store paths to them.
+  - Scripts now `cd` to the parent of `Scripts/`, and PowerShell scripts use `$EngineRoot`, so they run from any folder.
+  - The bgfx.cmake hook includes `../../Runtime`, `Studio/Studio.cmake` and `Highland/Highland.cmake`. `compile.ps1` uses `ThirdParty/bgfx/src`.
+- **Projects.** New projects get `Assets/Models`, `Assets/Textures`, `Assets/Materials`, `Assets/Prefabs` and `Levels`. The engine functions:
+  - `assetFolder(file)` maps an extension to its folder.
+  - `copyAssets(copies)` copies files with their `.meta` IDs and rewrites references between the copies, so the sample prefab points at `../Materials/steel.material`.
+  - `starterLevel(models, textures)` takes the two folders. The one-folder overload remains.
+- **Test reliability.** Under `--ui-test`, the Delete dialog waits for its user scan. After a cold rebuild the scan was slower than the fixed click frame, so the click hit a disabled button.
+
+### Verified
+
+- `Scripts\build.cmd` (full rebuild from cleared caches: bgfx, demos, CPU renderer, Highland, Studio) and `Scripts\BuildEngine.cmd` (fresh `build/engine`, 4 of 4).
+- The core test "Projects" now covers typed folders, ID copies and the rewritten prefab reference.
+- TestStudio, TestWorld, Test and TestSwitch pass from `Scripts/`.
+- The hub test expects 0 loose files at `Assets` and checks `Assets/Models/beacon.glb`, `Assets/Textures/grid.ppm` and `Assets/Prefabs/crate.prefab`.
+- Inspected Content in a new project: Materials/, Models/, Prefabs/, Textures/.
+
+### Not verified
+
+- Old local layouts: a `Studio.layout.ini` or `Highland.scene` in the root is unaffected. External shortcuts to the old script paths will break.
+
+## 2026-12-21 (16) — Projects and the project hub
+
+### Changed
+
+- **Engine (`src/project.cpp`).**
+  - `Project` reads and writes `project.engine`: `PROJECT1`, the quoted name, and the quoted start level, which must stay inside the folder.
+  - `createProject` refuses folders that are not empty and names with path characters. It makes `Assets/` and `Levels/`. The sample template copies the engine's sample assets, with their `.meta` IDs, and saves the starter scene, so the project stands alone.
+  - The recent list (`RECENT1`, folder, name, time) is written atomically through a `.tmp` file.
+  - `starterLevel(assets)` moved from Studio to the engine.
+- **Studio.**
+  - `engineRoot` is the start folder. Shaders, `Studio.layout.ini`, `Studio.projects` and `ui.log` resolve against it. Opening a project makes its folder the working folder, so Content, saving and level paths are the project's.
+  - Studio starts in the hub unless `--project <folder>` names one. The hub lists recent projects, newest first, with the time last opened. Missing folders show in red.
+  - A row's right-click menu: Open, Show in Explorer, Remove from list. Remove changes only the list.
+  - New project...: name, location (Browse... uses `SHBrowseForFolderW`, now linking ole32), and the sample scene or an empty level.
+  - The editor's new "Projects" button returns to the hub. It refuses while a tab has unsaved changes and names those tabs.
+  - "Continue without a project" (or "Back to editor") keeps the old engine-folder workflow.
+- **Fixes on the way.**
+  - The start level is loaded after the folder change, so its relative asset paths resolve inside the project. It is restored if loading fails.
+  - Content's thumbnail, preview and usage workers now capture absolute paths when they start, and are drained before any folder change.
+  - The thumbnail and preview caches are cleared on switch, because their keys are project-relative.
+- **Tests.**
+  - Core test "Projects": sample and empty templates, start-level paths inside the project, refusals (folder not empty, bad name, missing file, start level outside the project), and the recent list round trip.
+  - TestStudio runs a hub schedule (`--hub`): New project "Test Game", Create, Projects, reopen, Projects, right-click, Remove from list. Expected `4 14 0 0 0 0 0,34 10 0 0 1 5 0,46 10 0 0 0 1 1,60 10 0 0 1 5 0,90 10 0 0 0 0 1`. The script also checks the project files, that the level has no `Runtime/assets` paths, and the emptied list.
+
+### Verified
+
+- BuildEngine (4 of 4), BuildWorld, TestStudio, TestWorld, Test and TestSwitch pass. No stray files in the repository or `Runtime/assets`.
+- Inspected these frames: the empty hub, the list with one project, the New project dialog, and the editor in the new project (Main.level tab, Content at Assets, textured floor).
+
+### Not verified
+
+- The folder picker, Add existing... and Show in Explorer open native dialogs that automated runs do not click. A non-ASCII project path goes through `std::filesystem::path::string()` in places, which uses the ANSI code page on Windows.
+
+### Notes for the next session
+
+- Possible follow-ups: per-project settings (default level, environment), renaming or deleting a project from the hub. Phase 2: persistent dependency index and import cache.
+
+## 2026-12-21 (15) — Scene tabs
+
+### Changed
+
+- **Studio state.**
+  - The active scene stays in Studio's existing members, so every feature works on it unchanged.
+  - Other open scenes are `Scene` records holding the level, undo and redo, file, selection, revision counters and camera. `switchTo` stashes the active scene and restores the chosen one, then requests its assets.
+- **Tab bar.**
+  - The tab bar is the first row of the Toolbar window. The default layout's top split grew from 13% to 19% for it. Existing `Studio.layout.ini` files keep the old height until Reset layout.
+  - Tabs show `*` and ImGui's unsaved dot. "+" opens an empty "Untitled N.level". Tabs are disabled during play and while the gizmo drags.
+  - ImGui applies a tab selection made in code one frame late. Studio forces the selection for two frames (`selectTab`). Without that, a new tab switched straight back to the old one.
+- **Opening and closing.**
+  - A `.level` from Content or a dropped `.level` opens in a new tab, or shows its existing tab. Open... still replaces the current tab after the unsaved-changes prompt.
+  - Closing a tab (its x, or a middle click) activates it, then runs the usual Save / Don't save / Cancel prompt. Closing the last tab leaves an empty scene.
+- **Safety.** Autosave also writes background tabs with unsaved changes to `<file>.autosave`. On exit, Studio stops play and walks every tab with the existing recovery-save and question.
+- **UI test.** Five new steps: "+", "+ Box", the Studio.level tab, a middle click on "Untitled 1.level", and Don't save. Expected log lines run through `290 14 1 0 1 0 5`, and the script requires "Closed Untitled 1.level" in Studio.log. The harness can middle-click. The screenshot moved to frame 290.
+
+### Verified
+
+- BuildWorld.cmd, TestStudio (0 objects in the new tab, 1 after + Box, 14 with selection and material links back on Studio.level, closed after the prompt), TestWorld, Test, TestSwitch and BuildEngine (4 of 4) pass.
+- Inspected D3D11 (tab row with close button and "+", toolbar below it) and OpenGL in play (tabs shown disabled).
+
+### Not verified
+
+- Exit prompts for several unsaved tabs and background autosave: automated runs skip both. Both reuse the single-scene code, called once per tab.
+
+### Notes for the next session
+
+- Phase 4 remaining: projects (split the engine's resource folder from the project's content root). Phase 2: persistent dependency index and import cache.
+
+## 2026-12-21 (14) — Dependency queries, Delete in Content
+
+### Changed
+
+- **Engine.**
+  - `assetDependencies(file)` returns the files that a `.level`, `.prefab` or `.material` refers to directly. An instance refers to its prefab file, not the prefab's parts. An object with a material file refers to that file, not its textures.
+  - `findDependents(root, file)` scans levels, prefabs and materials under `root` and returns those that refer to the file. Files that fail to load are skipped with a warning.
+- **Studio.** In Content, right-click a file and choose Delete...
+  - The dialog finds users on a worker thread. While it searches, it shows "Checking which files use it..." and Delete is disabled.
+  - It then lists up to 8 users, one per line, plus "the open level" when it uses the file.
+  - Delete moves the file and its `.meta` to the Recycle Bin with `SHFileOperationW` and `FOF_ALLOWUNDO` (Studio now links shell32). Automated runs delete permanently, so tests leave nothing in the bin.
+  - The asset's cached thumbnail or preview is released.
+- **UI test.** Right-clicks `steel.material`, chooses Delete..., confirms, and expects 0 listed files at frame 245. The script checks that the file and its `.meta` are gone, and that Studio.log names the users: `Runtime/assets/crate.prefab, Studio.level, the open level`.
+
+### Verified
+
+- BuildEngine.cmd: 4 of 4, with a new core test "Dependencies" (prefab instance, material file, reverse lookups).
+- BuildWorld.cmd, TestStudio, TestWorld, Test and TestSwitch pass. The repository's sample assets are unchanged.
+- Inspected the dialog in extra runs captured at frames 232 (still searching, Delete disabled) and 236 (three users listed as bullets). An earlier single-line list was replaced because it made the dialog too wide.
+
+### Not verified
+
+- The Recycle Bin path itself: automated runs use permanent delete by design. The scan cost on large projects was not measured (one full scan per Delete).
+
+### Notes for the next session
+
+- Phase 4 remaining: multiple scenes and projects. Phase 2: persistent dependency index, import cache.
+
+## 2026-12-21 (13) — Rendered previews, roadmap table repair
+
+### Changed
+
+- **ROADMAP.md repair.** 112 blank lines sat between table rows, so most tables did not render as tables. Removed them, and fixed two stale rows (keyboard shortcuts test, material format).
+- **Engine.**
+  - `previewLevel(file)` builds a one-asset level: an OBJ, a glTF or GLB file, a prefab, or a material on a sphere. Bodies are off and shadows are off.
+  - `previewCamera(level, fov)` frames the visible objects' mesh bounds from above and to the side.
+- **Studio.**
+  - Content rows for models, prefabs and materials show a rendered 64 px preview, drawn at 32 px. Worker threads build the scenes, at most three at a time.
+  - A second `Lighting` instance loads one preview's assets at a time, then renders it once with SSAO and bloom off. Each preview goes into its own framebuffer, at views 200 and up.
+  - On backends with a bottom-left origin (OpenGL), the preview is drawn with flipped UVs.
+  - Preview framebuffers and the second `Lighting` are destroyed before bgfx shuts down.
+- **UI test.** TestStudio requires "Rendered preview crystal.obj" and "Rendered preview steel.material" in Studio.log.
+
+### Verified
+
+- BuildEngine.cmd: 4 of 4, with a new core test "Previews" (OBJ framing, material sphere, prefab and GLB scenes, an image refused).
+- BuildWorld.cmd, TestStudio, TestWorld, Test and TestSwitch pass. No new `.meta` files in the repository.
+- Inspected D3D11 (steel material sphere), Vulkan and OpenGL (beacon, crate and crystal previews). The OpenGL and Vulkan icons match in orientation, compared zoomed side by side.
+
+### Not verified
+
+- Cost with many models: one preview loads per frame cycle and its framebuffer is never freed, as with image thumbnails (marked `shortcut:`).
+
+### Notes for the next session
+
+- Phase 4 remaining: multiple scenes and projects, delete in Content. Phase 2: dependency graph and import cache.
+
+## 2026-12-21 (12) — Stable asset IDs and rename
+
+### Changed
+
+- **Engine.**
+  - `assetId(file)` reads or creates `<file>.meta` (`ASSET1 <32 hex>`, random 128 bits).
+  - `findAssets(root)` maps IDs to files, skipping dot folders and stopping after 200,000 entries.
+  - `moveAsset(from, to)` moves a file and its sidecar.
+- **Formats.**
+  - Level saves (LEVEL8, which prefabs also use) and material saves (MATERIAL2) record the ID of every referenced file in a trailing `ASSETS` table.
+  - On load, a reference whose file is missing is looked up by ID. The scan starts at the nearest folder that contains both the referencing file and the old path, and is cached per load.
+  - The level loader now loads linked material files and rebuilds prefabs after relinking. Older versions still load.
+- **Studio.** In Content, right-click a file and choose Rename... The new name must keep the extension. The file moves with its `.meta`, and references in the open level (models, textures, environment, material files, prefabs, glTF `#` keys) point to the new path.
+- **Sample assets.** Committed `.meta` files for every file in `Runtime/assets`, so IDs are the same on every clone. Before this, a core test created two of them in the repository on its first run.
+- **UI test.** The harness can right-click. New steps: right-click `steel-crate.prefab`, choose Rename..., type `crate.prefab` over the selected name, press Enter, then Ctrl+S. The script checks that the saved level names `Runtime/assets/crate.prefab` and not `steel-crate`, and that the `.meta` moved. The screenshot moved to frame 215.
+
+### Verified
+
+- BuildEngine.cmd: 4 of 4. The core test "Asset IDs" covers:
+  - a model moved with `moveAsset` and a texture folder moved by hand, which are found on reload, including through a linked material file;
+  - a file whose `.meta` was taken away, which stays unresolved;
+  - ID stability, `findAssets` results, and rejection of an invalid sidecar.
+- BuildWorld.cmd, TestStudio, TestWorld, Test and TestSwitch pass. After the rename, `crate.prefab.meta` kept the committed ID. Inspected D3D11: "Prefab crate.prefab" on the instance.
+
+### Not verified
+
+- Scan cost on large projects: each load scans at most once per folder, but nothing was measured. Two files with the same ID (a copied .meta) resolve to whichever the scan meets last.
+
+### Notes for the next session
+
+- Saving a level now writes `.meta` files next to every asset it references, including assets outside the project folder.
+- Phase 4 remaining: model previews, multiple scenes, delete in Content. Phase 2: dependency graph and import cache.
+
+## 2026-12-21 (11) — Prefabs
+
+### Changed
+
+- **Engine.**
+  - `savePrefab(level, root, path)` writes an object and its descendants as a level file, with the root at the origin.
+  - `loadPrefab` returns the objects and requires exactly one root. A depth guard stops a prefab that names itself.
+  - `Object::prefab` marks an instance root. The level format is now LEVEL7: each record ends with the quoted prefab path. Older versions still load.
+  - `refreshPrefabs(level, keepMissing)` rebuilds each instance's parts from its file, and `Level::load` calls it. The root keeps its name, transform and parent and takes everything else from the prefab. Rebuilt parts move to the end of the object list, and nested prefab links are cleared.
+- **Studio.**
+  - A `.prefab` in Content places an instance at the orbit target.
+  - The Inspector shows Apply and Unlink for an instance, and Save as prefab... for any other object. Apply writes the instance to its file and rebuilds every instance in the level.
+- **Sample content.** `Runtime/assets/steel-crate.prefab`, a crate and lid that both use `steel.material`.
+- **UI test.** Double-clicks the crate in Content (frame 162) and expects 14 objects and 5 objects using steel.material. Earlier log lines now list 6 files. The screenshot moved to frame 175.
+
+### Verified
+
+- BuildEngine.cmd: 4 of 4. The core test "Prefabs" saves a crate, places two instances, edits the prefab and reloads (both lids updated, root positions and the renamed root kept). It also covers the missing-file fallback, the strict mode error and the two-root rejection. The header check now expects LEVEL7.
+- BuildWorld.cmd, TestStudio, TestWorld, Test and TestSwitch pass. Inspected D3D11: Apply and Unlink with the prefab name, and "steel.material, 5 objects". The prefab row was reordered after the first capture clipped Unlink.
+
+### Not verified
+
+- Apply and Save as prefab... in the running editor (Apply rewrites a file, and Save as prefab... opens the Windows dialog).
+
+### Notes for the next session
+
+- Phase 4 remaining: model previews, stable asset IDs (also Phase 2), multiple scenes, per-part prefab overrides.
+
+## 2026-12-21 (10) — Reusable material files
+
+### Changed
+
+- **Engine.**
+  - `loadMaterial` and `saveMaterial` read and write MATERIAL1 files, with texture paths relative to the file. Loading checks the values with the same rules as a level, plus metallic and roughness in 0..1.
+  - `Object::materialFile` links an object to a file. The level format is now LEVEL6: each object record ends with the quoted, level-relative material path. LEVEL1 to LEVEL5 still load.
+  - `Level::load` replaces a linked object's material with the file's values. If the file is missing or invalid, it logs a warning and keeps the values stored in the level.
+- **Studio.**
+  - A `.material` in Content (double click, or drop on the 3D view) links every selected object.
+  - The Material section shows the file and how many objects use it, with Detach. Unlinked objects get Save as material..., which writes a file and links the selection.
+  - Each frame, the primary object's material is copied to all objects linked to the same file.
+  - Save writes each linked material file before the level. Autosave does not write material files, so a crash loses unsaved material edits on recovery: the file's older values win.
+- **Sample content.** `Runtime/assets/steel.material`.
+- **UI test.** Searches "steel", double-clicks the material to link the three selected objects, and presses Ctrl+S. Every log line has a seventh column, the linked-object count. The script also checks that the saved Studio.level refers to steel.material. The screenshot moved to frame 160.
+
+### Verified
+
+- BuildEngine.cmd: 4 of 4. The core test "Material files" covers the round trip, a level picking up an edited file, the fallback when the file is deleted, and an invalid file being rejected. The old LEVEL5 header check now expects LEVEL6.
+- BuildWorld.cmd, TestStudio, TestWorld, Test and TestSwitch pass. Inspected D3D11: "steel.material, 3 objects" and Detach in the Inspector; floor, plinth and crystal render as metal.
+
+### Not verified
+
+- Save as material... (Windows dialog) and Detach have no automated test.
+
+### Notes for the next session
+
+- Phase 4 remaining: prefabs, model previews, stable asset IDs (also Phase 2), multiple scenes. Consider having autosave keep pending material values.
+
+## 2026-12-21 (9) — Content search and thumbnails
+
+### Changed
+
+- **Engine.** `thumbnail(image, size)` in `assets.cpp` returns a box-filtered copy whose longer side is at most `size`.
+- **Search.** Content has a search box. A query matches file names case-insensitively in the current folder and below (at most 2,000 results). Results show their path relative to the current folder.
+- **Thumbnails.** Image and environment rows show a 64 px thumbnail at 32 px. At most five decodes run at once on worker threads, and only for rows in view. The upload to bgfx happens on the main thread. Textures are destroyed before bgfx shuts down. Each row is one Selectable, with the icon and labels drawn on the window draw list. Moving the cursor after the row raised ImGui's "extend boundaries" error.
+- **UI test.** Clicks the search box, types "grid" through entry's character input, and expects one listed file at frame 145. Every log line now ends with the listed-file count.
+
+### Verified
+
+- BuildEngine.cmd: 4 of 4, with a new core test "Thumbnails" (averaging, no upscaling, a tall image keeps its aspect ratio).
+- BuildWorld.cmd, TestStudio, TestWorld, Test and TestSwitch pass.
+- Inspected D3D11 (search "grid", one row with its thumbnail) and OpenGL (full list, grid.ppm thumbnail). No ImGui warnings.
+
+### Not verified
+
+- Thumbnails for .hdr files: no .hdr file is in the test assets. Behaviour with thousands of images, because the cache has no eviction (marked `shortcut:` in `main.cpp`).
+
+### Notes for the next session
+
+- Phase 4 remaining: prefabs, reusable material assets, stable asset IDs (also Phase 2), multiple scenes, model thumbnails.
+
+## 2026-12-21 (8) — Multiple selection, keyboard input fix
+
+### Changed
+
+- **Keyboard input (bug fix).** bgfx.cmake builds `example-common` without `USE_ENTRY=1`, which upstream's GENie build defines. Without it the ImGui wrapper never forwarded keys, typed characters or modifiers, and left docking off. So Studio's shortcuts (Ctrl+S/Z/Y/D, Delete, Q/W/E/R, F) and text fields such as object names never worked. `bgfx.cmake/cmake/bgfx/examples.cmake` now defines it for the common library, and the docking workaround in Studio is removed.
+- **Engine.** `transformObjects`, `removeObjects` and `duplicateObjects` in `scene.cpp` (declared in `studio.hpp`):
+  - `transformObjects` applies a world-space change and skips objects whose ancestor is also listed.
+  - `removeObjects` re-parents children of a removed object to the nearest kept ancestor and keeps their world pose.
+  - `duplicateObjects` links a copied child to its copied parent.
+- **Studio.** `selected` is now the primary object, and `selection` holds every selected object. Click selects one, Ctrl toggles, Shift selects a range in the hierarchy, and Ctrl-click in the 3D view adds. Clone and Delete act on the selection. When more than one object is selected, a gizmo drag applies the primary's change, `inverse(old) * new`, to all of them, so the group turns and scales about the primary's pivot. The Inspector shows how many are selected and edits the primary.
+- **UI test.** `EditorCheck` presses keys and modifiers through entry's input layer (`inputSetKeyState`; modifiers only count while a key is down, so `Key::None` carries them). New steps: click, Ctrl-click, Ctrl+D, Delete, click, Shift-click, Ctrl-click to remove. The log now has a fifth column, the selection size. The screenshot moved to frame 127.
+
+### Verified
+
+- BuildEngine.cmd: 4 of 4. Core test "Multi-object edits": group move with a listed child, quarter turn, remove of a middle parent keeping the grandchild's world position, duplicate of a parent and child.
+- BuildWorld.cmd, TestStudio (expected log through `127 12 1 0 3`), TestWorld, Test and TestSwitch pass.
+- Inspected the D3D11 capture: three rows highlighted, "3 selected. Fields edit Crystal." in the Inspector, and the gizmo on the crystal.
+
+### Not verified
+
+- A group gizmo drag in the running editor: only the engine function behind it is tested. Typing into a text field was not exercised, although it now receives characters through the same path as the tested keys.
+
+### Notes for the next session
+
+- Phase 4 remaining: Content thumbnails and search, prefabs, reusable material assets, stable asset IDs (also Phase 2), multiple scenes.
+
+## 2026-12-21 (7) — Dockable Studio, content browser, snapping
+
+### Changed
+
+- **Docking.** Studio's fixed panels are now dockable windows named Scene, Inspector, Toolbar, Content and Console. They dock over a dock space with a transparent centre.
+  - `layout()` builds the default layout with DockBuilder when no layout exists, or when the user clicks Reset layout.
+  - Layouts persist in `Studio.layout.ini`. Automated runs never read or write it.
+  - bgfx's ImGui wrapper sets its config flags only when built with `USE_ENTRY`, so docking was off. Studio now enables `ImGuiConfigFlags_DockingEnable` itself, and `layout()` skips DockBuilder if docking is off. Without that, DockBuilderAddNode dereferenced a null node.
+- **Viewport rectangle.** `Lighting::render` takes x and y for the final image. Studio passes the dock centre's rectangle, uses views from 1, and clears the whole window on view 0. Camera aspect, picking rays, orbit panning and the ImGuizmo rectangle use the same rectangle.
+- **Content browser.** Shows folders and model, image, environment and level files under the working folder, starting in `Runtime/assets`. Double click imports through the same path as a dropped file. Items drag as a `STUDIO_ASSET` payload: drop on the 3D view to import, or on Material's Texture... button to set the texture.
+- **Snapping.** The toolbar's Snap checkbox has move, rotate and scale steps, passed to `ImGuizmo::Manipulate`. Ctrl inverts it while dragging.
+- **UI test.** `EditorCheck` no longer clicks fixed coordinates. Studio marks widgets by name (`check.mark`), and the test clicks their recorded centres, so layout changes do not break it. A new step double-clicks `crystal.obj` in Content and expects 12 objects at frame 85. Studio exits three frames after the frame-85 screenshot, so later checks never run.
+- **Symbols.** The Studio target now builds with `/Zi` and links with `/DEBUG /OPT:REF /OPT:ICF`, so the bx crash handler prints function names. That is how the docking crash was found.
+
+### Verified
+
+- BuildEngine.cmd: 4 of 4. A new GPU test renders into the right half of a target cleared to black. On D3D11, Vulkan and OpenGL, the left half had 0 lit pixels and the right half had 8,192 of 8,192.
+- BuildWorld.cmd, TestStudio (all UI steps including the content import), TestWorld, Test and TestSwitch pass.
+- Inspected the D3D11, Vulkan and OpenGL captures. The panels are docked with tabs, and the scene is centred in the viewport rectangle with the correct aspect ratio. The gizmo sits on the selected crystal, and Content lists the four assets with type tags.
+
+### Not verified
+
+- Dragging panels and splitters, persistence of `Studio.layout.ini` across runs, drag-and-drop from Content, and snapping were not exercised by a test (only by code review). The render targets are recreated whenever the viewport size changes, for example during a splitter drag. The cost of that was not measured.
+
+### Notes for the next session
+
+- Phase 4 remaining: multiple selection (selection is one index everywhere), thumbnails and search in Content, prefabs and reusable material assets, stable asset IDs (also Phase 2), multiple scenes.
+
+## 2026-12-21 (6) — Image-based lighting and sky background
+
+### Changed
+
+- **Environment.** New `src/environment.cpp` with `buildEnvironment(file, zenith, horizon, ground)`. The source is a file through the new `readRadiance` in assets.cpp (stb `loadf`; LDR files are converted to linear light), or a procedural gradient sky. It returns:
+  - a 9-level equirectangular radiance chain, 256 × 128 down to 1 × 1, where level k is prefiltered for roughness min(k/5, 1) with a Phong lobe of equal GGX width, convolved from a 64 × 32 copy, with only rows inside the lobe visited;
+  - irradiance as 9 spherical-harmonic coefficients with the basis and cosine-lobe constants folded in.
+  The method follows the split-sum approach (Karis 2013) and Ramamoorthi and Hanrahan (2001). No code was copied.
+- **Lighting.** `request` starts the environment build on a job, like other assets. `poll` uploads it as an RGBA16F mip chain. Until it arrives, a flat stand-in matches the old constant ambient. `prepare` waits for it. Failures are reported through `failures()`.
+- **Shading.** `fs_lit` replaces `base × 0.095` with SH diffuse plus prefiltered specular, using `texture2DLod` at roughness × 5 and Karis's 2014 analytic environment BRDF. The result is scaled by `Level::ambient` (default 0.4), material AO and SSAO.
+- **Sky.** In the HDR path, `vs_sky`/`fs_sky` draw the environment on the far plane (LEQUAL), using bgfx's `u_invViewProj`. `draw` keeps the camera clear color.
+- **LEVEL5.** The LEVEL4 header gains ambient, three sky colors and a quoted environment path, relative to the level file. LEVEL1 to LEVEL4 still load.
+- **Studio.** Lighting section: environment name, an Ambient slider, Zenith, Horizon and Ground colors, Environment... (a file dialog) and Use sky. Dropping a .hdr file sets the environment. Studio requests a rebuild once no control is active and the settings differ from the last request, which also covers undo and redo.
+
+### Fixed during the session
+
+- **Vulkan stack overflow** (0xC00000FD before any output). The GPU test held about 25 frame captures of 64 KB each as `std::array` values on the stack. Captures are now heap vectors. After the fix, 4 repeated runs per backend passed.
+- **OpenGL sky check.** The test read pixel 0 as the top-left. OpenGL reads rows bottom-up, so the test now picks the row by `originBottomLeft`.
+- **Link error.** stb is compiled with `STB_IMAGE_STATIC` in assets.cpp, so environment decoding goes through `readRadiance` there.
+
+### Verified
+
+- BuildEngine.cmd: 4 of 4.
+  - Core: the default sky gives more than twice the blue irradiance from above as from below, and 9 mips. A uniform RGBE file of 4.0156 (stb's half-step decode) gives irradiance π L within 0.05 and radiance L at levels 0 and 4. A missing file throws. LEVEL5 keeps a relative environment path, ambient and colors.
+  - GPU, identical on all three backends within a few pixels: the background is blue. Ambient 0 versus 0.4 changes 3,842 pixels. A grid image as environment changes about 16,170.
+- BuildWorld.cmd built Studio, Highland and WorldChecks. TestStudio, TestWorld, Test and TestSwitch pass. Studio saves LEVEL5.
+- Inspected the Vulkan and OpenGL captures: the copper spheres reflect the blue sky above and the dark ground below, the background shows the horizon color, and the environment panel labels fit.
+
+### Not verified
+
+- A real HDR photo environment (none is in the repository; licensing for one is still to be decided). Hot reload of the environment file. The Environment... and Use sky buttons were not clicked by a test.
+
+### Notes for the next session
+
+- Earlier pixel counts moved slightly (for example bloom 2,520 → about 7,130) because the background is now a sky gradient instead of a flat color.
+- Rendering phase status: frame graph, HDR, bloom, ACES, FXAA, lights, CSM, SSAO and IBL are done. The remaining rendering items are optional polish: clustered lights, local-light shadows, a depth-aware AO blur, TAA. The next phase is probably Phase 4 (editor: docking, asset browser with stable IDs) or Phase 5 (gameplay: components and scripting hooks).
+
+## 2026-12-21 (5) — SSAO through the frame graph
+
+### Changed
+
+- **Frame graph.** A pass may read and write the same resource. That modifies the resource in place and orders the pass after the earlier writer. A second plain writer still throws.
+- **SSAO.** `PostSettings::ssao` (on by default), `aoRadius` (0.6 m) and `aoStrength` (1.2). When on, `Lighting::render` adds three passes:
+  - A depth prepass with `vs_lit` and an empty fragment shader, so the scene pass can test LEQUAL against identical depth and clear only color.
+  - `fs_ssao` at half resolution, which rebuilds view-space positions from depth and normals from their screen derivatives, then takes 12 hemisphere samples rotated per pixel.
+  - A 4×4 box blur.
+  `fs_lit` multiplies only the ambient term by the AO (`s_ao`, sampler 6; a white texture when off and in `draw`). The approach follows the Crytek and Alchemy AO papers and LearnOpenGL's description. No code was copied.
+- **Studio.** The Rendering section has an Ambient occlusion checkbox with radius and strength.
+- **Diagnostics.** A graph pass that reads a resource without a texture throws with the pass and resource names.
+
+### Fixed during the session
+
+- A crash in Studio only (`invalid vector subscript`). The SSAO pass callbacks captured block-local variables by reference, but the callbacks run after `compile()`, when those variables no longer exist. The GPU test happened to read stale stack values that still worked. A new GPU test now renders with the default settings (SSAO, bloom and FXAA together).
+
+### Verified
+
+- BuildEngine.cmd: 4 of 4.
+  - Core: a modify pass compiles to 2 live passes with separate slots, and a second plain writer throws.
+  - GPU on D3D11, Vulkan and OpenGL: SSAO adds 3 passes (6 passes and 8 views without bloom or FXAA). It darkens 323 to 330 pixels and brightens none. The default settings give 14 passes.
+- BuildWorld.cmd, TestStudio, TestWorld, Test and TestSwitch pass. I inspected the D3D11 and OpenGL Studio captures: contact darkening at the plinth base and under the objects, and no halos.
+- **Cost.** OpenGL Studio went from about 850 to 730 FPS in the hidden 1280 × 720 window, so roughly 0.2 ms. This is a single-frame reading, not a benchmark.
+
+### Not verified
+
+- AO in motion, and at large depth ranges. The Studio AO controls were not clicked by a test.
+
+### Notes for the next session
+
+- Next steps: image-based lighting (a sky or environment cubemap with prefiltered specular, which replaces the constant 0.095 ambient); a depth-aware blur; clustered light culling; point and spot light shadows; stable asset IDs. Rendering is now far enough along that the Phase 4 editor work (dockable panels, asset browser) or Phase 5 gameplay would also be reasonable next.
+
+## 2026-12-21 (4) — Light list, cascaded sun shadows, LEVEL4
+
+### Changed
+
+- **Lights.** `Level::lights` replaces `lamp`, `lampColor` and `brightness`. A `Light` has a type (directional, point or spot), position, direction of travel, color, intensity, range (0 means unlimited; otherwise a smooth inverse-square window as in glTF KHR_lights_punctual and UE4) and inner and outer cone half-angles. At most 16. Validation rejects zero directions, inner > outer and bad numbers. `fs_lit` loops over uniform arrays. `vs_lit` no longer computes the old point light vector.
+- **Cascaded shadows.** `Lighting::drawShadows` renders three sun cascades into one 3072 × 1024 atlas (views first to first+2). Split distances mix 75% logarithmic and 25% linear up to `Level::shadowDistance` (default 60 m). Each cascade fits the bounding sphere of its frustum slice, rounded to 1/16 m, and snaps the projection to whole texels so shadows do not shimmer when the camera moves. The shader picks the cascade by view depth and filters 3×3 samples. This follows the common practice described in Microsoft's "Cascaded Shadow Maps" article and Valient's stable CSM talk. No code was copied.
+- **Graph.** The cascades are now their own frame graph pass ("Sun cascades", 3 views) that writes an imported atlas, which the scene pass reads. `Lighting::draw` now uses 4 views (3 cascades + color).
+- **LEVEL4.** The header has the sun, sun strength, shadow distance, shadow flag and light count, followed by one line per light. LEVEL1 to LEVEL3 still load: their point light becomes the first entry.
+- **Studio.** The Lighting section has a shadow distance slider and a light list: type, position, direction, color, intensity, range, cone angles, Remove and + Light. Edits are undoable.
+
+### Verified
+
+- BuildEngine.cmd: 4 of 4. Core: LEVEL4 round trip with a spot light and shadow distance, and three invalid-light cases. GPU on D3D11, Vulkan and OpenGL, identical counts: directional light alone changed 8,951 pixels, a point light 8,820, the same point light with a 0.5 m range 0, wide versus narrow spot cone 8,681, and a 2 m shadow distance removed 372 shadow pixels. Earlier image checks unchanged except physics/shadow (2,090 and 364 versus 2,113 and 376) because the shadow technique changed.
+- BuildWorld.cmd built Studio, Highland and WorldChecks. TestStudio, TestWorld, Test and TestSwitch pass. Studio saves LEVEL4. Inspected D3D11 and Vulkan captures: soft sun shadows under the spheres and plinth, point light unchanged, light list visible in the inspector.
+
+### Not verified
+
+- The + Light button and type changes in Studio were not clicked by an automated test. A seam at the cascade splits was not checked from a moving camera. Performance with 16 lights was not measured.
+
+### Notes for the next session
+
+- Studio's draw count now includes one draw per caster per cascade (33 in the starter scene, was 18).
+- Next steps: SSAO as a graph pass reading depth; image-based lighting; clustered light culling if light counts grow; point and spot light shadows; stable asset IDs.
+
+## 2026-12-21 (3) — Frame graph and HDR post-processing
+
+### Changed
+
+- **Frame graph.** New `Runtime/include/engine/graph.hpp` and `src/graph.cpp`. Passes declare reads and writes. Each created resource has one writer, declared before its readers. `compile()` keeps passes that an output depends on, keeps declaration order, assigns transient textures to slots that are reused after their last read, and counts bgfx views. The graph is API-independent. `Lighting::render` turns slots into bgfx textures (pooled, recreated only when a slot's size or format changes) and caches framebuffers by attachment set.
+- **HDR pipeline.** `Lighting::render(level, poses, camera, w, h, PostSettings, firstView, framebuffer)` runs: shadow and scene into RGBA16F and D32F (2 views), bloom prefilter and up to 4 more downsamples to an 8-pixel minimum, tent upsamples back to half size, ACES tone mapping with exposure and bloom strength, then FXAA. Bloom strength 0 removes the bloom passes. FXAA off makes tone mapping write the output directly. `fs_lit` writes linear light when `u_maps.z` is 1. The HDR clear color inverts ACES and gamma, so the background shows the camera's sRGB clear color at exposure 1. New shaders: vs_screen, fs_bright, fs_down, fs_up, fs_tonemap, fs_fxaa (compile.ps1 builds them).
+- **Stats.** Added `passes`, `culledPasses`, `targets` and `views`.
+- **Studio.** Draws with `render`. The inspector's Rendering section sets exposure, bloom, threshold and FXAA for the session and shows the graph's pass, texture and view counts.
+
+### Verified
+
+- BuildEngine.cmd: 4 of 4. The core test builds a bloom graph and checks execution order, the culled debug pass, 7 views, 6 slots, the 3-pass graph without bloom, 2-slot ping-pong aliasing and the error for reading an unwritten resource. On D3D11, Vulkan and OpenGL the GPU test renders the beacon through the graph: 10 passes and 11 views with bloom, 3 passes without, 2 without FXAA. Bloom changed 2,520 pixels, exposure ×2 changed all 16,384 and FXAA changed 647, identical on every backend. The sky pixel matched 0x829cc6 within 3.
+- BuildWorld.cmd built Studio, Highland and WorldChecks. TestStudio, TestWorld, Test and TestSwitch pass. Inspected the D3D11 and OpenGL Studio captures: ACES contrast, bloom on the highlights and the emissive caps, unchanged sky.
+- **Cost.** In the hidden 1280 × 720 test windows Studio went from about 1,900 to 1,000 FPS (D3D11) and 1,550 to 850 FPS (OpenGL). That is roughly 0.5 ms for the HDR, bloom and FXAA chain. These are single-frame counter readings, not a controlled benchmark.
+
+### Not verified
+
+- Window resizing in Studio (targets are recreated when the slot sizes change, but no test resizes). Post settings are not saved in levels.
+
+### Notes for the next session
+
+- **Look.** ACES with exposure 1 is brighter than the old Reinhard path. The starter floor is close to white. Consider exposure about 0.8 or a darker floor when tuning the look.
+- **Next steps.** Make the shadow map a graph resource. Multiple directional, point and spot lights (a light list in Level, a LEVEL4 format). Cascaded shadows. SSAO as a graph pass that reads depth. Stable asset IDs are still open.
+
+## 2026-12-21 (2) — Non-blocking loading, portable levels, hot reload, culling
+
+### Changed
+
+- **Background loading.** `Lighting::prepare` is now `request` (start jobs, prune unused assets, return) plus `poll` (upload finished jobs on the render thread, log failures). `pending()` and `failures()` report state. `prepare` waits and throws the first failure for tools and tests. `draw` skips objects whose mesh is not uploaded and counts them in `Stats::loading`. It substitutes the always-resident white and flat-normal textures for images still loading or failed. The parsed-glTF cache is released when a batch finishes. Studio calls `request` on every level change and `poll` each frame, and shows "Loading N assets".
+- **Portable levels.** Saving writes LEVEL3, which stores asset paths relative to the level file (glTF `#mesh` and `#image` suffixes and `@` built-ins are kept). Loading LEVEL3 resolves them against the level folder. LEVEL1 and LEVEL2 paths keep their working-folder meaning.
+- **Hot reload.** `Lighting` records each asset file's time when its load starts. `reload(level, jobs)` drops changed assets, including failed ones, and requests them again. Studio calls it once per second.
+- **Culling.** `Bounds` and `outside` moved from renderer.cpp to src/internal.hpp. `Lighting::draw` culls the color pass against the camera and shadow casters against the sun's orthographic volume. Studio shows the culled count.
+- **Tests.** The core test catches exceptions and prints them instead of aborting.
+
+### Verified
+
+- BuildEngine.cmd: 4 of 4. The core test saves a level with absolute paths, checks the file holds `assets/crystal.obj` and `assets/beacon.glb#image0` with no drive letters, renames the folder and loads, reads and decodes from the new place. The GPU tests (D3D11, Vulkan, OpenGL) check that nothing draws before `poll` and all 3 beacon meshes draw after it. A missing model is reported, skipped and makes `prepare` throw. A box behind the camera is culled (queued 4, drawn 3, culled 1). For hot reload, a changed texture reloads, a corrupted one is reported and drawn with the white stand-in, and a fixed one recovers. Earlier pixel counts are unchanged, so culling removed nothing visible.
+- BuildWorld.cmd built Studio, Highland and WorldChecks. TestStudio, TestWorld, Test and TestSwitch pass. TestStudio's Vulkan run reloads the LEVEL3 file saved by the D3D11 run. The frame shows the full scene with 0 culled and 18 draws.
+
+### Not verified
+
+- Hot reload and loading indicators in a manual Studio session. GPU time saved by culling. Large asset sets.
+
+### Notes for the next session
+
+- **Drive format.** D: is exFAT. `std::filesystem::equivalent` fails there with "The parameter is incorrect". Compare paths with `absolute(...).lexically_normal()`.
+- **Next steps.** Stable asset IDs with sidecar metadata, then the rendering foundation: an HDR target with tone mapping moved out of fs_lit, a small pass graph over bgfx views, then multiple lights and cascaded shadows.
+
+## 2026-12-21 — Core diagnostics, glTF import, material maps, Studio safety
+
+### Changed
+
+- **Core.** New `Runtime/include/engine/log.hpp` and `src/log.cpp`. They add `info`, `warn` and `error` with channels, a 512-entry in-memory history and an optional file sink. `ENGINE_ASSERT` throws `AssertionError`. `ENGINE_PROFILE` scopes publish per-frame totals through `profileFrame()` and `profileResults()`.
+- **Transforms.** `engine::decompose(Matrix)` inverts `Transform::matrix()` (bx Euler order). The glTF importer and the Studio gizmo use it.
+- **glTF 2.0 and GLB.** `src/gltf.cpp` uses cgltf 1.15 from `bgfx/3rdparty/cgltf` (MIT, already pinned with bgfx). `importGltf(path)` returns objects in parent-before-child order. Model keys are `<file>#mesh<M>.<P>`. Image keys are `<file>#image<I>` for embedded images or a resolved file path for external ones. Multi-primitive meshes become a group with one child per primitive. Nodes without a mesh become groups (empty `model`). glTF is right-handed, so the importer mirrors Z on vertices and node matrices, flips tangent handedness and reverses winding. Parsed files are shared by concurrent jobs. `releaseImports()` clears the cache at the end of `Lighting::prepare` and `Physics` construction.
+- **Materials.** `Material` gained `surface` (metallic-roughness), `normal`, `occlusion`, `emission`, `emissive`, `normalScale` and `occlusionStrength`. `LitVertex` gained a tangent. `fs_lit.sc` does TBN normal mapping, multiplies metallic and roughness by the map, applies occlusion to the ambient term and adds emission before tone mapping. The shaders were recompiled for dxbc, spirv and glsl with Runtime/shaders/compile.ps1.
+- **Level format.** Saving writes LEVEL2 with the new material fields. LEVEL1 files still load. Scale limits for objects without a body widened to 0.0001–10000 because glTF files commonly use 0.01. Bodies keep 0.05–1000. A group cannot have a body.
+- **Studio.** Added Import model (OBJ, glTF, GLB). You can drop models, textures (applied to the selection) and levels on the window. Added shortcuts, the unsaved-change marker and prompt, autosave every 60 s, a recovery prompt on start, an exit prompt, and console and profiler panels. Studio.log is written in the working folder. Studio switched from `entry::processEvents` to `entry::processWindowEvents` to receive dropped files. The starter scene now includes Runtime/assets/beacon.glb.
+- **Assets.** `Runtime/assets/make_beacon.py` writes `beacon.gltf` (data URIs) and `beacon.glb` (binary chunk) from the standard library.
+
+### Verified
+
+- BuildEngine.cmd: 4 of 4 CTest cases pass. The core test checks the decompose round trip, both beacon files (hierarchy, quaternion and matrix nodes, 0.01 scale, materials, embedded images, file tangents and computed tangents), out-of-range references, a hand-written LEVEL1 file, a LEVEL2 round trip, logging, assertions and profiling.
+- GPU tests on Direct3D 11, Vulkan and OpenGL produce identical pixel counts. Emission changes 866 pixels and the normal map changes 2,359 of 16,384. The existing physics, shadow, light, metal and texture checks are unchanged (2113, 376, 7459, 462 and 8604).
+- BuildStudio.cmd and BuildWorld.cmd build without errors. TestStudio.ps1 passes with the updated counts (the starter scene has 10 objects) and checks that the saved level references `beacon.glb#mesh1.0`. TestWorld.ps1, Test.ps1 and TestSwitch.ps1 pass.
+- Inspected the Studio captures on all three backends. The beacon renders with checker albedo, bump normals, metal stripes and emissive caps. The console shows import and save messages. Studio reported 1,300–2,800 FPS with 9 objects and 18 draws on the test machine (NVIDIA, 1280 × 720, hidden window).
+
+### Not verified
+
+- Keyboard shortcuts, drag-and-drop, the unsaved-change dialogs, autosave and recovery were not exercised by an automated test or by hand. EditorCheck injects mouse input only.
+- No large or third-party glTF files were tested. Khronos sample models are not in the repository.
+
+### Notes for the next session
+
+- **Agent shell.** This agent environment sets `NoDefaultCurrentDirectoryInExePath=1`, so `cmd` does not run `.cmd` or `.exe` files from the current folder. Run `Remove-Item Env:\NoDefaultCurrentDirectoryInExePath` before Test.ps1 and the launchers, and call build scripts by absolute path.
+- **Next in dependency order.** Non-blocking `Lighting::prepare` (upload finished jobs each frame and draw what is ready), then persistent asset IDs with project-relative paths. Studio stores absolute paths from the file dialog, which blocks packaging. After that, frustum culling in `Lighting` and an HDR target with post-processing as the first render-graph passes.

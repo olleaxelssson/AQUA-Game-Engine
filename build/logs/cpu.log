@@ -1,0 +1,40 @@
+**********************************************************************
+** Visual Studio 2026 Developer Command Prompt v18.3.2
+** Copyright (c) 2026 Microsoft Corporation
+**********************************************************************
+[vcvarsall.bat] Environment initialized for: 'x64'
+-- The CXX compiler identification is MSVC 19.50.35725.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: C:/Program Files (x86)/Microsoft Visual Studio/18/BuildTools/VC/Tools/MSVC/14.50.35717/bin/Hostx64/x64/cl.exe - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Configuring done (1.3s)
+-- Generating done (0.1s)
+-- Build files have been written to: D:/Github/Engine/build/cpu
+[1/5] Building CXX object CMakeFiles\tinyrenderer.dir\tgaimage.cpp.obj
+[2/5] Building CXX object CMakeFiles\tinyrenderer.dir\our_gl.cpp.obj
+[3/5] Building CXX object CMakeFiles\tinyrenderer.dir\model.cpp.obj
+[4/5] Building CXX object CMakeFiles\tinyrenderer.dir\main.cpp.obj
+[5/5] Linking CXX executable tinyrenderer.exe
+# v# 1874 f# 3550
+2048x2048/24
+texture file ..\..\..\tinyrenderer\obj\boggie\body_diffuse.tga loading ok
+2048x2048/24
+texture file ..\..\..\tinyrenderer\obj\boggie\body_nm_tangent.tga loading ok
+2048x2048/24
+texture file ..\..\..\tinyrenderer\obj\boggie\body_spec.tga loading ok
+# v# 463 f# 896
+1024x1024/24
+texture file ..\..\..\tinyrenderer\obj\boggie\head_diffuse.tga loading ok
+1024x1024/24
+texture file ..\..\..\tinyrenderer\obj\boggie\head_nm_tangent.tga loading ok
+1024x1024/24
+texture file ..\..\..\tinyrenderer\obj\boggie\head_spec.tga loading ok
+# v# 1286 f# 2520
+256x256/24
+texture file ..\..\..\tinyrenderer\obj\boggie\eyes_diffuse.tga loading ok
+256x256/24
+texture file ..\..\..\tinyrenderer\obj\boggie\eyes_nm_tangent.tga loading ok
+256x256/24
+texture file ..\..\..\tinyrenderer\obj\boggie\eyes_spec.tga loading ok

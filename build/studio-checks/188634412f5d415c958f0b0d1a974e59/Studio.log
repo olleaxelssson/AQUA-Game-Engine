@@ -1,0 +1,18 @@
+     0.000 info    [studio] Starting on Direct3D 11
+     0.409 info    [assets] Imported 5 objects from D:/Github/Engine/build/studio-checks/188634412f5d415c958f0b0d1a974e59/Projects/Test Game/Assets/beacon.glb
+     0.421 info    [studio] Created project D:\Github\Engine\build\studio-checks\188634412f5d415c958f0b0d1a974e59\Projects\Test Game
+     0.429 info    [studio] Opened project Test Game (D:\Github\Engine\build\studio-checks\188634412f5d415c958f0b0d1a974e59\Projects\Test Game)
+     0.430 info    [assets] Imported 5 objects from Assets/beacon.glb
+     0.431 info    [assets] Built environment sky
+     0.431 info    [assets] Uploaded 6 meshes and 3 images
+     0.434 info    [assets] Uploaded 3 meshes and 3 images
+     0.437 info    [assets] Uploaded 0 meshes and 1 images
+     0.438 info    [assets] Imported 5 objects from Assets/beacon.gltf
+     0.456 info    [assets] Imported 5 objects from Projects/Test Game/Assets/beacon.glb
+     0.470 info    [studio] Opened project Test Game (D:\Github\Engine\build\studio-checks\188634412f5d415c958f0b0d1a974e59\Projects\Test Game)
+     0.470 info    [assets] Imported 5 objects from Assets/beacon.gltf
+     0.470 info    [assets] Imported 5 objects from Assets/beacon.glb
+     0.472 info    [assets] Uploaded 3 meshes and 3 images
+     0.484 info    [assets] Imported 5 objects from Projects/Test Game/Assets/beacon.glb
+     0.495 info    [studio] Removed D:\Github\Engine\build\studio-checks\188634412f5d415c958f0b0d1a974e59\Projects\Test Game from the project list
+     0.521 info    [studio] Exit

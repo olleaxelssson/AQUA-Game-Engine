@@ -1,0 +1,16 @@
+     0.001 info    [studio] Starting on Direct3D 11
+     0.330 info    [assets] Imported 5 objects from D:\Github\Engine\build\studio-checks\inspect-332\Runtime\assets\beacon.glb
+     0.331 info    [assets] Uploaded 6 meshes and 3 images
+     0.337 info    [assets] Uploaded 3 meshes and 3 images
+     0.351 info    [assets] Imported 5 objects from D:\Github\Engine\build\studio-checks\inspect-332\Runtime\assets\beacon.gltf
+     0.353 info    [assets] Uploaded 0 meshes and 1 images
+     0.482 info    [assets] Built environment sky
+     0.482 info    [studio] Rendered preview beacon.glb
+     0.490 info    [assets] Uploaded 3 meshes and 3 images
+     0.490 info    [studio] Rendered preview beacon.gltf
+     0.495 info    [assets] Built environment sky
+     0.495 info    [assets] Uploaded 1 meshes and 0 images
+     0.495 info    [studio] Rendered preview crystal.obj
+     0.497 info    [assets] Uploaded 1 meshes and 0 images
+     0.497 info    [studio] Rendered preview steel-crate.prefab
+     0.892 info    [studio] Exit

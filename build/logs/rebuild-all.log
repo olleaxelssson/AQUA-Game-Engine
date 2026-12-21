@@ -1,0 +1,439 @@
+﻿**********************************************************************
+** Visual Studio 2026 Developer Command Prompt v18.3.2
+** Copyright (c) 2026 Microsoft Corporation
+**********************************************************************
+[vcvarsall.bat] Environment initialized for: 'x64'
+-- The C compiler identification is MSVC 19.50.35725.0
+-- The CXX compiler identification is MSVC 19.50.35725.0
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: C:/Program Files (x86)/Microsoft Visual Studio/18/BuildTools/VC/Tools/MSVC/14.50.35717/bin/Hostx64/x64/cl.exe - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: C:/Program Files (x86)/Microsoft Visual Studio/18/BuildTools/VC/Tools/MSVC/14.50.35717/bin/Hostx64/x64/cl.exe - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+cmd : CMake Warning at cmake/version.cmake:35 (message):
+At line:3 char:1
++ cmd /c "D:\Github\Engine\Scripts\build.cmd" > build\logs\rebuild-all. ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (CMake Warning a...e:35 (message)::String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  Cannot count bgfx revisions in D:/Github/Engine/ThirdParty/bgfx (shallow
+  clone?); using D:/Github/Engine/ThirdParty/bgfx/src/version.h
+Call Stack (most recent call first):
+  CMakeLists.txt:184 (include)
+
+
+-- Performing Test flag_supported
+-- Performing Test flag_supported - Failed
+-- Configuring done (5.0s)
+-- Generating done (9.7s)
+-- Build files have been written to: D:/Github/Engine/build
+[0/2] Re-checking globbed directories...
+[1/136] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\ThirdParty\bx\src\allocator.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[2/136] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\ThirdParty\bx\src\crtnone.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[3/136] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\ThirdParty\bx\src\blockstorage.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[4/136] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\ThirdParty\bx\src\base64.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[5/136] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\ThirdParty\bx\src\bx.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[6/136] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\ThirdParty\bx\src\debug.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[7/136] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\ThirdParty\bx\src\commandline.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[8/136] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\ThirdParty\bx\src\bounds.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[9/136] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\ThirdParty\bx\src\dtoa.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[10/136] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\ThirdParty\bx\src\bitarray.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[11/136] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\ThirdParty\bx\src\blk.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[12/136] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\ThirdParty\bx\src\literal-parser.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[13/136] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\ThirdParty\bx\src\easing.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[14/136] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\ThirdParty\bx\src\mutex.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[15/136] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\ThirdParty\bx\src\hash.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[16/136] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\ThirdParty\bx\src\handletable.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[17/136] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\ThirdParty\bx\src\filepath.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[18/136] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\ThirdParty\bx\src\os.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[19/136] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\ThirdParty\bx\src\scanner.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[20/136] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\ThirdParty\bx\src\math.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[21/136] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\ThirdParty\bx\src\semaphore.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[22/136] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\ThirdParty\bx\src\file.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[23/136] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\ThirdParty\bx\src\hashmap.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[24/136] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\ThirdParty\bx\src\heap.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[25/136] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\ThirdParty\bx\src\sort.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[26/136] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\ThirdParty\bx\src\storageblk.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[27/136] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\ThirdParty\bx\src\settings.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[28/136] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\ThirdParty\bx\src\timer.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[29/136] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\ThirdParty\bx\src\superluminal.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[30/136] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\ThirdParty\bx\src\sharedspanallocator.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[31/136] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\ThirdParty\bx\src\thread.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[32/136] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\ThirdParty\bx\src\stringpool.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[33/136] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\ThirdParty\bx\src\string.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[34/136] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\ThirdParty\bx\src\url.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[35/136] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\ThirdParty\bx\src\process.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[36/136] Building CXX object cmake\bimg\CMakeFiles\bimg.dir\D_\Github\Engine\ThirdParty\bimg\3rdparty\astc-encoder\source\astcenc_symbolic_physical.cpp.obj
+[37/136] Building CXX object cmake\bx\CMakeFiles\bx.dir\D_\Github\Engine\ThirdParty\bx\src\threadspanallocator.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[38/136] Building CXX object cmake\bimg\CMakeFiles\bimg_decode.dir\D_\Github\Engine\ThirdParty\bimg\3rdparty\simple-svg\src\ssvg_builder.cpp.obj
+[39/136] Building CXX object cmake\bimg\CMakeFiles\bimg_decode.dir\D_\Github\Engine\ThirdParty\bimg\3rdparty\simple-svg\src\ssvg_flatten.cpp.obj
+[40/136] Building CXX object cmake\bimg\CMakeFiles\bimg_decode.dir\D_\Github\Engine\ThirdParty\bimg\3rdparty\simple-svg\src\ssvg.cpp.obj
+[41/136] Building CXX object cmake\bimg\CMakeFiles\bimg_decode.dir\D_\Github\Engine\ThirdParty\bimg\3rdparty\simple-svg\src\ssvg_writer.cpp.obj
+[42/136] Building CXX object cmake\bimg\CMakeFiles\bimg.dir\D_\Github\Engine\ThirdParty\bimg\src\image_encode_wic.cpp.obj
+[43/136] Linking CXX static library cmake\bx\bx.lib
+[44/136] Building CXX object cmake\bimg\CMakeFiles\bimg.dir\D_\Github\Engine\ThirdParty\bimg\src\image.cpp.obj
+[45/136] Building CXX object cmake\bimg\CMakeFiles\bimg_decode.dir\D_\Github\Engine\ThirdParty\bimg\3rdparty\simple-svg\src\ssvg_parser.cpp.obj
+[46/136] Building CXX object cmake\bimg\CMakeFiles\bimg_decode.dir\D_\Github\Engine\ThirdParty\bimg\src\image_decode_wic.cpp.obj
+[47/136] Building C object cmake\bimg\CMakeFiles\bimg_decode.dir\D_\Github\Engine\ThirdParty\bimg\3rdparty\dav1d\dav1d-bitdepth-16.c.obj
+[48/136] Building CXX object cmake\bimg\CMakeFiles\bimg_decode.dir\D_\Github\Engine\ThirdParty\bimg\src\image_decode_svg.cpp.obj
+[49/136] Building C object cmake\bimg\CMakeFiles\bimg_decode.dir\D_\Github\Engine\ThirdParty\bimg\3rdparty\dav1d\dav1d-bitdepth-8.c.obj
+[50/136] Building CXX object cmake\bimg\CMakeFiles\bimg_decode.dir\D_\Github\Engine\ThirdParty\bimg\src\image_decode_lut.cpp.obj
+[51/136] Building C object cmake\bimg\CMakeFiles\bimg_decode.dir\D_\Github\Engine\ThirdParty\bimg\3rdparty\libavif\libavif-amalgamated.c.obj
+[52/136] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\ThirdParty\bgfx\src\debug_renderdoc.cpp.obj
+[53/136] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\ThirdParty\bgfx\src\glcontext_egl.cpp.obj
+[54/136] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\ThirdParty\bgfx\src\glcontext_html5.cpp.obj
+[55/136] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\ThirdParty\bgfx\src\nvapi.cpp.obj
+[56/136] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\ThirdParty\bgfx\src\dxgi.cpp.obj
+[57/136] Building C object cmake\bimg\CMakeFiles\bimg_decode.dir\D_\Github\Engine\ThirdParty\bimg\3rdparty\dav1d\dav1d-amalgamated.c.obj
+[58/136] Building CXX object cmake\bimg\CMakeFiles\bimg.dir\D_\Github\Engine\ThirdParty\bimg\3rdparty\astc-encoder\astcenc-amalgamated.cpp.obj
+[59/136] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\ThirdParty\bgfx\src\renderer_agc.cpp.obj
+[60/136] Linking CXX static library cmake\bimg\bimg.lib
+[61/136] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\ThirdParty\bgfx\src\renderer_gnm.cpp.obj
+[62/136] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\ThirdParty\bgfx\src\renderer_mtl.cpp.obj
+[63/136] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\ThirdParty\bgfx\src\bgfx.cpp.obj
+[64/136] Building CXX object cmake\bimg\CMakeFiles\bimg_decode.dir\D_\Github\Engine\ThirdParty\bimg\src\image_decode.cpp.obj
+[65/136] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\ThirdParty\bgfx\src\renderer_noop.cpp.obj
+[66/136] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\ThirdParty\bgfx\src\renderer_nvn.cpp.obj
+[67/136] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\ThirdParty\bgfx\src\shader.cpp.obj
+[68/136] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\ThirdParty\bgfx\src\vertexlayout.cpp.obj
+[69/136] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\ThirdParty\bgfx\src\topology.cpp.obj
+[70/136] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\ThirdParty\bgfx\src\renderer_d3d11.cpp.obj
+[71/136] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\ThirdParty\bgfx\src\video_mtl.cpp.obj
+[72/136] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\ThirdParty\bgfx\src\renderer_gl.cpp.obj
+[73/136] Linking CXX static library cmake\bimg\bimg_decode.lib
+[74/136] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\ThirdParty\bgfx\src\video_mediacodec.cpp.obj
+[75/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\examples\common\debugdraw\debugdraw.cpp.obj
+[76/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\examples\common\entry\dialog.cpp.obj
+[77/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\examples\common\entry\cmd.cpp.obj
+[78/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\examples\common\entry\entry_glfw.cpp.obj
+[79/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\examples\common\entry\entry_android.cpp.obj
+[80/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\examples\common\entry\entry.cpp.obj
+[81/136] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\ThirdParty\bgfx\src\renderer_d3d12.cpp.obj
+[82/136] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\ThirdParty\bgfx\src\video_d3d11.cpp.obj
+[83/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\examples\common\entry\entry_html5.cpp.obj
+[84/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\examples\common\entry\entry_noop.cpp.obj
+[85/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\examples\common\entry\entry_sdl.cpp.obj
+[86/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\examples\common\entry\entry_x11.cpp.obj
+[87/136] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\ThirdParty\bgfx\src\renderer_webgpu.cpp.obj
+[88/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\examples\common\font\utf8.cpp.obj
+[89/136] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\ThirdParty\bgfx\src\renderer_vk.cpp.obj
+[90/136] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\ThirdParty\bgfx\src\video_d3d12.cpp.obj
+[91/136] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\ThirdParty\bgfx\src\video_vk.cpp.obj
+[92/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\examples\common\entry\input.cpp.obj
+[93/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\examples\common\entry\entry_windows.cpp.obj
+[94/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\examples\common\font\text_metrics.cpp.obj
+[95/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\examples\common\nanovg\nanovg.cpp.obj
+[96/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\examples\common\font\text_buffer_manager.cpp.obj
+[97/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\examples\common\font\font_manager.cpp.obj
+[98/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\examples\common\nanovg\nanovg_bgfx.cpp.obj
+[99/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\examples\common\camera.cpp.obj
+[100/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\examples\common\ps\particle_system.cpp.obj
+[101/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\examples\common\cube_atlas.cpp.obj
+[102/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\examples\common\bgfx_utils.cpp.obj
+[103/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\examples\common\example-glue.cpp.obj
+[104/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\3rdparty\meshoptimizer\src\allocator.cpp.obj
+[105/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\3rdparty\meshoptimizer\src\indexanalyzer.cpp.obj
+[106/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\3rdparty\meshoptimizer\src\clusterizer.cpp.obj
+[107/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\3rdparty\meshoptimizer\src\indexcodec.cpp.obj
+[108/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\3rdparty\dear-imgui\imgui_draw.cpp.obj
+[109/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\3rdparty\meshoptimizer\src\indexgenerator.cpp.obj
+[110/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\3rdparty\meshoptimizer\src\meshletcodec.cpp.obj
+[111/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\3rdparty\meshoptimizer\src\opacitymap.cpp.obj
+[112/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\3rdparty\meshoptimizer\src\overdrawoptimizer.cpp.obj
+[113/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\3rdparty\meshoptimizer\src\meshletutils.cpp.obj
+[114/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\3rdparty\meshoptimizer\src\quantization.cpp.obj
+[115/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\3rdparty\meshoptimizer\src\partition.cpp.obj
+[116/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\3rdparty\meshoptimizer\src\rasterizer.cpp.obj
+[117/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\3rdparty\dear-imgui\imgui_tables.cpp.obj
+[118/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\3rdparty\meshoptimizer\src\remesher.cpp.obj
+[119/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\3rdparty\meshoptimizer\src\spatialorder.cpp.obj
+[120/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\examples\common\imgui\imgui.cpp.obj
+[121/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\3rdparty\meshoptimizer\src\stripifier.cpp.obj
+[122/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\3rdparty\meshoptimizer\src\vcacheoptimizer.cpp.obj
+[123/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\3rdparty\meshoptimizer\src\tangentspace.cpp.obj
+[124/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\3rdparty\meshoptimizer\src\vfetchoptimizer.cpp.obj
+[125/136] Building CXX object cmake\bgfx\CMakeFiles\bgfx.dir\D_\Github\Engine\ThirdParty\bgfx\src\glcontext_wgl.cpp.obj
+[126/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\3rdparty\meshoptimizer\src\vertexcodec.cpp.obj
+[127/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\3rdparty\meshoptimizer\src\vertexfilter.cpp.obj
+[128/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\3rdparty\meshoptimizer\src\simplifier.cpp.obj
+[129/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\3rdparty\dear-imgui\imgui_demo.cpp.obj
+[130/136] Linking CXX static library cmake\bgfx\bgfx.lib
+[131/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\3rdparty\dear-imgui\imgui_widgets.cpp.obj
+[132/136] Building CXX object cmake\bgfx\CMakeFiles\example-01-cubes.dir\D_\Github\Engine\ThirdParty\bgfx\examples\01-cubes\cubes.cpp.obj
+[133/136] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\ThirdParty\bgfx\3rdparty\dear-imgui\imgui.cpp.obj
+[134/136] Linking CXX static library cmake\bgfx\example-common.lib
+[135/136] Linking CXX executable cmake\bgfx\example-01-cubes.exe
+[0/2] Re-checking globbed directories...
+[1/3] Building CXX object cmake\bgfx\CMakeFiles\example-18-ibl.dir\D_\Github\Engine\ThirdParty\bgfx\examples\18-ibl\ibl.cpp.obj
+[2/3] Linking CXX executable cmake\bgfx\example-18-ibl.exe
+**********************************************************************
+** Visual Studio 2026 Developer Command Prompt v18.3.2
+** Copyright (c) 2026 Microsoft Corporation
+**********************************************************************
+[vcvarsall.bat] Environment initialized for: 'x64'
+-- The CXX compiler identification is MSVC 19.50.35725.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: C:/Program Files (x86)/Microsoft Visual Studio/18/BuildTools/VC/Tools/MSVC/14.50.35717/bin/Hostx64/x64/cl.exe - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Configuring done (1.6s)
+-- Generating done (0.1s)
+-- Build files have been written to: D:/Github/Engine/build/cpu
+[1/5] Building CXX object CMakeFiles\tinyrenderer.dir\tgaimage.cpp.obj
+[2/5] Building CXX object CMakeFiles\tinyrenderer.dir\our_gl.cpp.obj
+[3/5] Building CXX object CMakeFiles\tinyrenderer.dir\main.cpp.obj
+[4/5] Building CXX object CMakeFiles\tinyrenderer.dir\model.cpp.obj
+[5/5] Linking CXX executable tinyrenderer.exe
+# v# 1874 f# 3550
+2048x2048/24
+texture file ..\..\..\ThirdParty\tinyrenderer\obj\boggie\body_diffuse.tga loading ok
+2048x2048/24
+texture file ..\..\..\ThirdParty\tinyrenderer\obj\boggie\body_nm_tangent.tga loading ok
+2048x2048/24
+texture file ..\..\..\ThirdParty\tinyrenderer\obj\boggie\body_spec.tga loading ok
+# v# 463 f# 896
+1024x1024/24
+texture file ..\..\..\ThirdParty\tinyrenderer\obj\boggie\head_diffuse.tga loading ok
+1024x1024/24
+texture file ..\..\..\ThirdParty\tinyrenderer\obj\boggie\head_nm_tangent.tga loading ok
+1024x1024/24
+texture file ..\..\..\ThirdParty\tinyrenderer\obj\boggie\head_spec.tga loading ok
+# v# 1286 f# 2520
+256x256/24
+texture file ..\..\..\ThirdParty\tinyrenderer\obj\boggie\eyes_diffuse.tga loading ok
+256x256/24
+texture file ..\..\..\ThirdParty\tinyrenderer\obj\boggie\eyes_nm_tangent.tga loading ok
+256x256/24
+texture file ..\..\..\ThirdParty\tinyrenderer\obj\boggie\eyes_spec.tga loading ok
+[0/2] Re-checking globbed directories...
+[1/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\cmake_pch.cxx.obj
+[2/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\AABBTree\AABBTreeBuilder.cpp.obj
+[3/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Core\Color.cpp.obj
+[4/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Core\Factory.cpp.obj
+[5/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Core\IssueReporting.cpp.obj
+[6/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Core\JobSystemSingleThreaded.cpp.obj
+[7/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Core\JobSystemThreadPool.cpp.obj
+[8/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Core\JobSystemWithBarrier.cpp.obj
+[9/153] Building CXX object Runtime\CMakeFiles\EngineRuntime.dir\src\log.cpp.obj
+[10/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Core\LinearCurve.cpp.obj
+[11/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Core\Memory.cpp.obj
+[12/153] Building CXX object Runtime\CMakeFiles\EngineRuntime.dir\src\scene.cpp.obj
+[13/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Core\RTTI.cpp.obj
+[14/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Core\Semaphore.cpp.obj
+[15/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Core\StringTools.cpp.obj
+[16/153] Building CXX object Runtime\CMakeFiles\EngineRuntime.dir\src\renderer.cpp.obj
+[17/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Core\Profiler.cpp.obj
+[18/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Geometry\ConvexHullBuilder2D.cpp.obj
+[19/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Core\TickCounter.cpp.obj
+[20/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Geometry\Indexify.cpp.obj
+[21/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Math\Vec3.cpp.obj
+[22/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Geometry\OrientedBox.cpp.obj
+[23/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\ObjectStream\SerializableObject.cpp.obj
+[24/153] Building CXX object Runtime\CMakeFiles\EngineRuntime.dir\src\physics.cpp.obj
+[25/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Geometry\ConvexHullBuilder.cpp.obj
+[26/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Body\Body.cpp.obj
+[27/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Body\MassProperties.cpp.obj
+[28/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Body\BodyCreationSettings.cpp.obj
+[29/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Body\MotionProperties.cpp.obj
+[30/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Body\BodyInterface.cpp.obj
+[31/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Character\CharacterBase.cpp.obj
+[32/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Body\BodyManager.cpp.obj
+[33/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\BroadPhase\BroadPhase.cpp.obj
+[34/153] Building CXX object Runtime\CMakeFiles\EngineRuntime.dir\src\gltf.cpp.obj
+[35/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Character\Character.cpp.obj
+[36/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\BroadPhase\BroadPhaseBruteForce.cpp.obj
+[37/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\BroadPhase\BroadPhaseQuadTree.cpp.obj
+[38/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\CastSphereVsTriangles.cpp.obj
+[39/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\CollideSphereVsTriangles.cpp.obj
+[40/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\CollisionDispatch.cpp.obj
+[41/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\CollisionGroup.cpp.obj
+[42/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\CastConvexVsTriangles.cpp.obj
+[43/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\BroadPhase\QuadTree.cpp.obj
+[44/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\GroupFilter.cpp.obj
+[45/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Character\CharacterVirtual.cpp.obj
+[46/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\EstimateCollisionResponse.cpp.obj
+[47/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\GroupFilterTable.cpp.obj
+[48/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\CollideConvexVsTriangles.cpp.obj
+[49/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\NarrowPhaseStats.cpp.obj
+[50/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\ManifoldBetweenTwoFaces.cpp.obj
+[51/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\PhysicsMaterialSimple.cpp.obj
+[52/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\PhysicsMaterial.cpp.obj
+[53/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\NarrowPhaseQuery.cpp.obj
+[54/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\Shape\BoxShape.cpp.obj
+[55/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\Shape\CapsuleShape.cpp.obj
+[56/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\Shape\DecoratedShape.cpp.obj
+[57/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\Shape\CompoundShape.cpp.obj
+[58/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\Shape\CylinderShape.cpp.obj
+[59/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\Shape\EmptyShape.cpp.obj
+[60/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\Shape\OffsetCenterOfMassShape.cpp.obj
+[61/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\Shape\ConvexShape.cpp.obj
+[62/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\Shape\PlaneShape.cpp.obj
+[63/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\Shape\ConvexHullShape.cpp.obj
+[64/153] Building CXX object Runtime\CMakeFiles\EngineRuntime.dir\src\lighting.cpp.obj
+[65/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\Shape\RotatedTranslatedShape.cpp.obj
+[66/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\Shape\ScaledShape.cpp.obj
+[67/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\Shape\MutableCompoundShape.cpp.obj
+[68/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\Shape\SphereShape.cpp.obj
+[69/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\Shape\Shape.cpp.obj
+[70/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\Shape\TaperedCapsuleShape.cpp.obj
+[71/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\Shape\TaperedCylinderShape.cpp.obj
+[72/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\Shape\TriangleShape.cpp.obj
+[73/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\TransformedShape.cpp.obj
+[74/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Constraints\Constraint.cpp.obj
+[75/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Constraints\ConstraintManager.cpp.obj
+[76/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Constraints\ConeConstraint.cpp.obj
+[77/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Constraints\DistanceConstraint.cpp.obj
+[78/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\Shape\StaticCompoundShape.cpp.obj
+[79/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Constraints\FixedConstraint.cpp.obj
+[80/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Constraints\GearConstraint.cpp.obj
+[81/153] Building CXX object Runtime\CMakeFiles\EngineRuntime.dir\src\assets.cpp.obj
+[82/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Constraints\MotorSettings.cpp.obj
+[83/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Constraints\PathConstraintPath.cpp.obj
+[84/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Constraints\HingeConstraint.cpp.obj
+[85/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Constraints\PathConstraint.cpp.obj
+[86/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Constraints\PointConstraint.cpp.obj
+[87/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Constraints\PathConstraintPathHermite.cpp.obj
+[88/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Constraints\SpringSettings.cpp.obj
+[89/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Constraints\PulleyConstraint.cpp.obj
+[90/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Constraints\RackAndPinionConstraint.cpp.obj
+[91/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\DeterminismLog.cpp.obj
+[92/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Constraints\TwoBodyConstraint.cpp.obj
+[93/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Constraints\SliderConstraint.cpp.obj
+[94/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\IslandBuilder.cpp.obj
+[95/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\Shape\HeightFieldShape.cpp.obj
+[96/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Constraints\SwingTwistConstraint.cpp.obj
+[97/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Constraints\SixDOFConstraint.cpp.obj
+[98/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\PhysicsUpdateContext.cpp.obj
+[99/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\LargeIslandSplitter.cpp.obj
+[100/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\SoftBody\SoftBodyCreationSettings.cpp.obj
+[101/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\SoftBody\SoftBodyShape.cpp.obj
+[102/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\PhysicsScene.cpp.obj
+[103/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\StateRecorderImpl.cpp.obj
+[104/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Constraints\ContactConstraintManager.cpp.obj
+[105/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\SoftBody\SoftBodyMotionProperties.cpp.obj
+[106/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Vehicle\VehicleAntiRollBar.cpp.obj
+[107/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Ragdoll\Ragdoll.cpp.obj
+[108/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Vehicle\VehicleController.cpp.obj
+[109/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Vehicle\MotorcycleController.cpp.obj
+[110/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Vehicle\VehicleCollisionTester.cpp.obj
+[111/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Vehicle\VehicleDifferential.cpp.obj
+[112/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Vehicle\TrackedVehicleController.cpp.obj
+[113/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Vehicle\VehicleTrack.cpp.obj
+[114/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Vehicle\VehicleEngine.cpp.obj
+[115/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Vehicle\VehicleTransmission.cpp.obj
+[116/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Vehicle\VehicleConstraint.cpp.obj
+[117/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Collision\Shape\MeshShape.cpp.obj
+[118/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Vehicle\Wheel.cpp.obj
+[119/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\PhysicsSystem.cpp.obj
+[120/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\RegisterTypes.cpp.obj
+[121/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Renderer\DebugRendererSimple.cpp.obj
+[122/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\SoftBody\SoftBodySharedSettings.cpp.obj
+[123/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Renderer\DebugRendererRecorder.cpp.obj
+[124/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Skeleton\Skeleton.cpp.obj
+[125/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Skeleton\SkeletalAnimation.cpp.obj
+[126/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Renderer\DebugRendererPlayback.cpp.obj
+[127/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\TriangleSplitter\TriangleSplitter.cpp.obj
+[128/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Skeleton\SkeletonMapper.cpp.obj
+[129/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\TriangleSplitter\TriangleSplitterMean.cpp.obj
+[130/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\ObjectStream\ObjectStream.cpp.obj
+[131/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\TriangleSplitter\TriangleSplitterBinning.cpp.obj
+[132/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Skeleton\SkeletonPose.cpp.obj
+[133/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Physics\Vehicle\WheeledVehicleController.cpp.obj
+[134/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\ObjectStream\ObjectStreamBinaryIn.cpp.obj
+[135/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\ObjectStream\ObjectStreamBinaryOut.cpp.obj
+[136/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\ObjectStream\TypeDeclarations.cpp.obj
+[137/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\ObjectStream\ObjectStreamTextOut.cpp.obj
+[138/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\ObjectStream\ObjectStreamOut.cpp.obj
+[139/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\ObjectStream\ObjectStreamTextIn.cpp.obj
+[140/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\Renderer\DebugRenderer.cpp.obj
+[141/153] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\D_\Github\Engine\ThirdParty\JoltPhysics\Jolt\ObjectStream\ObjectStreamIn.cpp.obj
+[142/153] Linking CXX static library Runtime\jolt\Jolt.lib
+[143/153] Building CXX object Runtime\CMakeFiles\EngineRuntime.dir\src\graph.cpp.obj
+[144/153] Building CXX object cmake\bgfx\CMakeFiles\WorldChecks.dir\D_\Github\Engine\Highland\checks.cpp.obj
+[145/153] Building CXX object Runtime\CMakeFiles\EngineRuntime.dir\src\environment.cpp.obj
+[146/153] Building CXX object cmake\bgfx\CMakeFiles\Highland.dir\D_\Github\Engine\Highland\main.cpp.obj
+[147/153] Building CXX object Runtime\CMakeFiles\EngineRuntime.dir\src\project.cpp.obj
+[148/153] Linking CXX static library Runtime\EngineRuntime.lib
+[149/153] Linking CXX executable cmake\bgfx\WorldChecks.exe
+[150/153] Linking CXX executable cmake\bgfx\Highland.exe
+[151/153] Building CXX object cmake\bgfx\CMakeFiles\Studio.dir\D_\Github\Engine\Studio\main.cpp.obj
+[152/153] Linking CXX executable cmake\bgfx\Studio.exe

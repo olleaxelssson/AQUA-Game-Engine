@@ -1,0 +1,23 @@
+
+--- ASSERT ---
+
+Exception Handler(-1): Unknown signal? Exception Code e06d7363
+
+Callstack (10):
+	 #: File ---                                                                           Line  PC ---            Function ---
+	 0: <Unknown?>                                                                           -1    0x7ffa307056ca  RaiseException+0x89
+	 1: <Unknown?>                                                                           -1    0x7ffa1c9025e4  <Unknown?>
+	 2: <Unknown?>                                                                           -1    0x7ffa330771e6  RtlCaptureContext2+0x4a5
+	 3: <Unknown?>                                                                           -1    0x7ff679c60aa5  <Unknown?>
+	 4: <Unknown?>                                                                           -1    0x7ff679c661bf  <Unknown?>
+	 5: <Unknown?>                                                                           -1    0x7ff679c61082  <Unknown?>
+	 6: <Unknown?>                                                                           -1    0x7ff679c6594e  <Unknown?>
+	 7: <Unknown?>                                                                           -1    0x7ff679c63ff1  <Unknown?>
+	 8: <Unknown?>                                                                           -1    0x7ffa30e7dda7  BaseThreadInitThunk+0x16
+	 9: <Unknown?>                                                                           -1    0x7ffa33019c6c  RtlUserThreadStart+0x2b
+
+Build info:
+	Compiler: MSVC 17.0, CPU: x86, Arch: 64-bit, OS: Windows, CRT: MSVC C Runtime, C++: C++20, Date: Dec 21 2026, Time: 13:30:59
+
+--- END ---
+

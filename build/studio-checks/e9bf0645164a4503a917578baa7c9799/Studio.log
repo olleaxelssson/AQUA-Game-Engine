@@ -1,0 +1,52 @@
+     0.001 info    [studio] Starting on Direct3D 11
+     0.242 info    [assets] Imported 5 objects from Runtime/assets/beacon.glb
+     0.242 info    [assets] Uploaded 5 meshes and 3 images
+     0.248 info    [assets] Uploaded 1 meshes and 0 images
+     0.248 info    [assets] Uploaded 3 meshes and 3 images
+     0.250 info    [assets] Imported 5 objects from Runtime/assets/beacon.gltf
+     0.254 info    [assets] Uploaded 0 meshes and 1 images
+     0.288 info    [studio] Saved Studio.level
+     0.315 info    [assets] Built environment sky
+     0.325 info    [assets] Built environment sky
+     0.325 info    [studio] Rendered preview beacon.glb
+     0.327 info    [assets] Uploaded 3 meshes and 3 images
+     0.327 info    [studio] Rendered preview beacon.gltf
+     0.328 info    [assets] Uploaded 1 meshes and 0 images
+     0.328 info    [studio] Rendered preview crystal.obj
+     0.380 info    [assets] Uploaded 1 meshes and 0 images
+     0.380 info    [studio] Rendered preview steel-crate.prefab
+     0.381 info    [assets] Uploaded 1 meshes and 0 images
+     0.381 info    [studio] Rendered preview steel.material
+     0.396 info    [studio] Saved Studio.level
+     0.437 info    [studio] Saved Studio.level
+     0.463 info    [studio] Exit
+     0.000 info    [studio] Starting on Vulkan
+     0.366 info    [assets] Uploaded 6 meshes and 3 images
+     0.366 info    [assets] Imported 5 objects from Runtime/assets/beacon.gltf
+     0.367 info    [assets] Imported 5 objects from Runtime/assets/beacon.glb
+     0.369 info    [assets] Uploaded 3 meshes and 3 images
+     0.436 info    [assets] Built environment sky
+     0.442 info    [assets] Built environment sky
+     0.442 info    [studio] Rendered preview beacon.glb
+     0.678 info    [assets] Uploaded 3 meshes and 3 images
+     0.678 info    [studio] Rendered preview beacon.gltf
+     0.680 info    [assets] Uploaded 1 meshes and 0 images
+     0.680 info    [studio] Rendered preview crate.prefab
+     0.680 info    [assets] Uploaded 1 meshes and 0 images
+     0.681 info    [studio] Rendered preview crystal.obj
+     0.758 info    [studio] Exit
+     0.000 info    [studio] Starting on OpenGL 4.3
+     0.285 info    [assets] Imported 5 objects from Runtime/assets/beacon.glb
+     0.285 info    [assets] Uploaded 6 meshes and 4 images
+     0.285 info    [assets] Imported 5 objects from Runtime/assets/beacon.gltf
+     0.289 info    [assets] Uploaded 3 meshes and 3 images
+     0.357 info    [assets] Built environment sky
+     0.360 info    [assets] Built environment sky
+     0.360 info    [studio] Rendered preview beacon.glb
+     0.362 info    [assets] Uploaded 3 meshes and 3 images
+     0.362 info    [studio] Rendered preview beacon.gltf
+     0.365 info    [assets] Uploaded 1 meshes and 0 images
+     0.365 info    [studio] Rendered preview crate.prefab
+     0.368 info    [assets] Uploaded 1 meshes and 0 images
+     0.368 info    [studio] Rendered preview crystal.obj
+     0.648 info    [studio] Exit

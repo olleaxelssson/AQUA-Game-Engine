@@ -1,0 +1,10 @@
+     0.001 info    [studio] Starting on Direct3D 11
+     0.252 info    [assets] Uploaded 6 meshes and 3 images
+     0.000 info    [studio] Starting on Direct3D 11
+     0.234 info    [assets] Uploaded 6 meshes and 4 images
+     0.000 info    [studio] Starting on Direct3D 11
+     0.236 info    [assets] Uploaded 6 meshes and 4 images
+     0.236 error   [debug] render 1280x720: invalid vector subscript
+     0.000 info    [studio] Starting on Direct3D 11
+     0.241 info    [assets] Uploaded 6 meshes and 4 images
+     0.241 error   [debug] render 1280x720: invalid vector subscript

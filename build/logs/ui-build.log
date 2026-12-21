@@ -1,0 +1,18 @@
+**********************************************************************
+** Visual Studio 2026 Developer Command Prompt v18.3.2
+** Copyright (c) 2026 Microsoft Corporation
+**********************************************************************
+[vcvarsall.bat] Environment initialized for: 'x64'
+CMake Warning at cmake/version.cmake:35 (message):
+  Cannot count bgfx revisions in D:/Github/Engine/ThirdParty/bgfx (shallow
+  clone?); using D:/Github/Engine/ThirdParty/bgfx/src/version.h
+Call Stack (most recent call first):
+  CMakeLists.txt:184 (include)
+
+
+-- Configuring done (0.9s)
+-- Generating done (0.7s)
+-- Build files have been written to: D:/Github/Engine/build
+[0/2] Re-checking globbed directories...
+[1/3] Building CXX object cmake\bgfx\CMakeFiles\Studio.dir\D_\Github\Engine\Studio\main.cpp.obj
+[2/3] Linking CXX executable cmake\bgfx\Studio.exe

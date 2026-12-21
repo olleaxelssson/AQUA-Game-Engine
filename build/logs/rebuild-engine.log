@@ -1,0 +1,339 @@
+﻿**********************************************************************
+** Visual Studio 2026 Developer Command Prompt v18.3.2
+** Copyright (c) 2026 Microsoft Corporation
+**********************************************************************
+[vcvarsall.bat] Environment initialized for: 'x64'
+-- The C compiler identification is MSVC 19.50.35725.0
+-- The CXX compiler identification is MSVC 19.50.35725.0
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: C:/Program Files (x86)/Microsoft Visual Studio/18/BuildTools/VC/Tools/MSVC/14.50.35717/bin/Hostx64/x64/cl.exe - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: C:/Program Files (x86)/Microsoft Visual Studio/18/BuildTools/VC/Tools/MSVC/14.50.35717/bin/Hostx64/x64/cl.exe - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+cmd : CMake Warning at ThirdParty/bgfx.cmake/cmake/version.cmake:35 (message):
+At line:4 char:1
++ cmd /c "D:\Github\Engine\Scripts\BuildEngine.cmd" > build\logs\rebuil ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (CMake Warning a...e:35 (message)::String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  Cannot count bgfx revisions in D:/Github/Engine/ThirdParty/bgfx (shallow
+  clone?); using D:/Github/Engine/ThirdParty/bgfx/src/version.h
+Call Stack (most recent call first):
+  ThirdParty/bgfx.cmake/CMakeLists.txt:184 (include)
+
+
+-- Performing Test flag_supported
+-- Performing Test flag_supported - Failed
+-- Configuring done (3.3s)
+-- Generating done (2.5s)
+-- Build files have been written to: D:/Github/Engine/build/engine
+[1/218] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\allocator.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[2/218] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\base64.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[3/218] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\blockstorage.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[4/218] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\bx.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[5/218] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\crtnone.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[6/218] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\bounds.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[7/218] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\commandline.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[8/218] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\bitarray.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[9/218] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\blk.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[10/218] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\dtoa.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[11/218] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\debug.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[12/218] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\easing.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[13/218] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\hash.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[14/218] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\filepath.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[15/218] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\literal-parser.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[16/218] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\handletable.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[17/218] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\scanner.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[18/218] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\mutex.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[19/218] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\file.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[20/218] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\os.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[21/218] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\hashmap.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[22/218] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\math.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[23/218] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\semaphore.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[24/218] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\heap.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[25/218] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\sort.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[26/218] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\storageblk.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[27/218] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\settings.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[28/218] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\string.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[29/218] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\process.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[30/218] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\sharedspanallocator.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[31/218] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\superluminal.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[32/218] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\timer.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[33/218] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\stringpool.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[34/218] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\thread.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[35/218] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\url.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[36/218] Building CXX object deps\cmake\bimg\CMakeFiles\bimg.dir\__\__\__\bimg\3rdparty\astc-encoder\source\astcenc_symbolic_physical.cpp.obj
+[37/218] Building CXX object deps\cmake\bx\CMakeFiles\bx.dir\__\__\__\bx\src\threadspanallocator.cpp.obj
+cl : Command line warning D9025 : overriding '/EHs' with '/EHs-'
+cl : Command line warning D9025 : overriding '/EHc' with '/EHc-'
+[38/218] Linking CXX static library deps\cmake\bx\bx.lib
+[39/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\cmake_pch.cxx.obj
+[40/218] Building CXX object deps\cmake\bimg\CMakeFiles\bimg.dir\__\__\__\bimg\src\image_encode_wic.cpp.obj
+[41/218] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\debug_renderdoc.cpp.obj
+[42/218] Building CXX object deps\cmake\bimg\CMakeFiles\bimg.dir\__\__\__\bimg\src\image.cpp.obj
+[43/218] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\glcontext_html5.cpp.obj
+[44/218] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\glcontext_egl.cpp.obj
+[45/218] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\dxgi.cpp.obj
+[46/218] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\renderer_agc.cpp.obj
+[47/218] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\nvapi.cpp.obj
+[48/218] Building CXX object deps\cmake\bimg\CMakeFiles\bimg.dir\__\__\__\bimg\3rdparty\astc-encoder\astcenc-amalgamated.cpp.obj
+[49/218] Linking CXX static library deps\cmake\bimg\bimg.lib
+[50/218] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\renderer_mtl.cpp.obj
+[51/218] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\renderer_gnm.cpp.obj
+[52/218] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\bgfx.cpp.obj
+[53/218] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\renderer_noop.cpp.obj
+[54/218] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\renderer_nvn.cpp.obj
+[55/218] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\topology.cpp.obj
+[56/218] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\shader.cpp.obj
+[57/218] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\renderer_gl.cpp.obj
+[58/218] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\renderer_d3d11.cpp.obj
+[59/218] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\vertexlayout.cpp.obj
+[60/218] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\video_mtl.cpp.obj
+[61/218] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\renderer_d3d12.cpp.obj
+[62/218] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\video_mediacodec.cpp.obj
+[63/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\AABBTree\AABBTreeBuilder.cpp.obj
+[64/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Core\Color.cpp.obj
+[65/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Core\IssueReporting.cpp.obj
+[66/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Core\Factory.cpp.obj
+[67/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Core\JobSystemSingleThreaded.cpp.obj
+[68/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Core\JobSystemWithBarrier.cpp.obj
+[69/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Core\JobSystemThreadPool.cpp.obj
+[70/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Core\Memory.cpp.obj
+[71/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Core\LinearCurve.cpp.obj
+[72/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Core\RTTI.cpp.obj
+[73/218] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\video_d3d11.cpp.obj
+[74/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Core\Semaphore.cpp.obj
+[75/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Core\StringTools.cpp.obj
+[76/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Core\Profiler.cpp.obj
+[77/218] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\renderer_webgpu.cpp.obj
+[78/218] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\renderer_vk.cpp.obj
+[79/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Core\TickCounter.cpp.obj
+[80/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Geometry\ConvexHullBuilder2D.cpp.obj
+[81/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Geometry\Indexify.cpp.obj
+[82/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Math\Vec3.cpp.obj
+[83/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Geometry\OrientedBox.cpp.obj
+[84/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\ObjectStream\SerializableObject.cpp.obj
+[85/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Geometry\ConvexHullBuilder.cpp.obj
+[86/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Body\MassProperties.cpp.obj
+[87/218] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\video_d3d12.cpp.obj
+[88/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Body\Body.cpp.obj
+[89/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Body\BodyCreationSettings.cpp.obj
+[90/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Body\MotionProperties.cpp.obj
+[91/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Body\BodyInterface.cpp.obj
+[92/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Body\BodyManager.cpp.obj
+[93/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\BroadPhase\BroadPhase.cpp.obj
+[94/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Character\CharacterBase.cpp.obj
+[95/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\BroadPhase\BroadPhaseBruteForce.cpp.obj
+[96/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Character\Character.cpp.obj
+[97/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\BroadPhase\BroadPhaseQuadTree.cpp.obj
+[98/218] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\video_vk.cpp.obj
+[99/218] Building CXX object deps\cmake\bgfx\CMakeFiles\bgfx.dir\__\__\__\bgfx\src\glcontext_wgl.cpp.obj
+[100/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\CollisionDispatch.cpp.obj
+[101/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\CollideSphereVsTriangles.cpp.obj
+[102/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\CastSphereVsTriangles.cpp.obj
+[103/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\CollisionGroup.cpp.obj
+[104/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\GroupFilter.cpp.obj
+[105/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\GroupFilterTable.cpp.obj
+[106/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\CastConvexVsTriangles.cpp.obj
+[107/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Character\CharacterVirtual.cpp.obj
+[108/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\EstimateCollisionResponse.cpp.obj
+[109/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\BroadPhase\QuadTree.cpp.obj
+[110/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\NarrowPhaseStats.cpp.obj
+[111/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\PhysicsMaterial.cpp.obj
+[112/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\CollideConvexVsTriangles.cpp.obj
+[113/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\PhysicsMaterialSimple.cpp.obj
+[114/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\ManifoldBetweenTwoFaces.cpp.obj
+[115/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\Shape\BoxShape.cpp.obj
+[116/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\NarrowPhaseQuery.cpp.obj
+[117/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\Shape\DecoratedShape.cpp.obj
+[118/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\Shape\CapsuleShape.cpp.obj
+[119/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\Shape\CylinderShape.cpp.obj
+[120/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\Shape\CompoundShape.cpp.obj
+[121/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\Shape\EmptyShape.cpp.obj
+[122/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\Shape\OffsetCenterOfMassShape.cpp.obj
+[123/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\Shape\RotatedTranslatedShape.cpp.obj
+[124/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\Shape\ScaledShape.cpp.obj
+[125/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\Shape\PlaneShape.cpp.obj
+[126/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\Shape\SphereShape.cpp.obj
+[127/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\Shape\ConvexShape.cpp.obj
+[128/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\Shape\ConvexHullShape.cpp.obj
+[129/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\Shape\Shape.cpp.obj
+[130/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\Shape\MutableCompoundShape.cpp.obj
+[131/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\TransformedShape.cpp.obj
+[132/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\Shape\TaperedCylinderShape.cpp.obj
+[133/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\Shape\TriangleShape.cpp.obj
+[134/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\Shape\TaperedCapsuleShape.cpp.obj
+[135/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Constraints\Constraint.cpp.obj
+[136/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Constraints\ConeConstraint.cpp.obj
+[137/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Constraints\ConstraintManager.cpp.obj
+[138/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Constraints\DistanceConstraint.cpp.obj
+[139/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Constraints\GearConstraint.cpp.obj
+[140/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Constraints\FixedConstraint.cpp.obj
+[141/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Constraints\MotorSettings.cpp.obj
+[142/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\Shape\StaticCompoundShape.cpp.obj
+[143/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Constraints\HingeConstraint.cpp.obj
+[144/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Constraints\PathConstraintPath.cpp.obj
+[145/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Constraints\PathConstraintPathHermite.cpp.obj
+[146/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Constraints\PointConstraint.cpp.obj
+[147/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Constraints\RackAndPinionConstraint.cpp.obj
+[148/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Constraints\PulleyConstraint.cpp.obj
+[149/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Constraints\PathConstraint.cpp.obj
+[150/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Constraints\SpringSettings.cpp.obj
+[151/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\DeterminismLog.cpp.obj
+[152/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Constraints\TwoBodyConstraint.cpp.obj
+[153/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Constraints\SliderConstraint.cpp.obj
+[154/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\IslandBuilder.cpp.obj
+[155/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Constraints\SixDOFConstraint.cpp.obj
+[156/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Constraints\SwingTwistConstraint.cpp.obj
+[157/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\Shape\HeightFieldShape.cpp.obj
+[158/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\LargeIslandSplitter.cpp.obj
+[159/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\PhysicsUpdateContext.cpp.obj
+[160/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\SoftBody\SoftBodyCreationSettings.cpp.obj
+[161/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\SoftBody\SoftBodyShape.cpp.obj
+[162/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\StateRecorderImpl.cpp.obj
+[163/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Constraints\ContactConstraintManager.cpp.obj
+[164/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\PhysicsScene.cpp.obj
+[165/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\SoftBody\SoftBodyMotionProperties.cpp.obj
+[166/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Vehicle\VehicleAntiRollBar.cpp.obj
+[167/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Ragdoll\Ragdoll.cpp.obj
+[168/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Vehicle\VehicleController.cpp.obj
+[169/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Vehicle\MotorcycleController.cpp.obj
+[170/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Vehicle\VehicleCollisionTester.cpp.obj
+[171/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Vehicle\TrackedVehicleController.cpp.obj
+[172/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Vehicle\VehicleDifferential.cpp.obj
+[173/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Vehicle\VehicleTrack.cpp.obj
+[174/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Vehicle\VehicleEngine.cpp.obj
+[175/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Vehicle\VehicleTransmission.cpp.obj
+[176/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Vehicle\VehicleConstraint.cpp.obj
+[177/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Vehicle\Wheel.cpp.obj
+[178/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\RegisterTypes.cpp.obj
+[179/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\PhysicsSystem.cpp.obj
+[180/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Collision\Shape\MeshShape.cpp.obj
+[181/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Renderer\DebugRendererSimple.cpp.obj
+[182/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\SoftBody\SoftBodySharedSettings.cpp.obj
+[183/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Renderer\DebugRendererRecorder.cpp.obj
+[184/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Renderer\DebugRendererPlayback.cpp.obj
+[185/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Skeleton\Skeleton.cpp.obj
+[186/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Physics\Vehicle\WheeledVehicleController.cpp.obj
+[187/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\TriangleSplitter\TriangleSplitter.cpp.obj
+[188/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Skeleton\SkeletalAnimation.cpp.obj
+[189/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Skeleton\SkeletonMapper.cpp.obj
+[190/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\TriangleSplitter\TriangleSplitterMean.cpp.obj
+[191/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\ObjectStream\ObjectStream.cpp.obj
+[192/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\TriangleSplitter\TriangleSplitterBinning.cpp.obj
+[193/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Skeleton\SkeletonPose.cpp.obj
+[194/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\Renderer\DebugRenderer.cpp.obj
+[195/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\ObjectStream\ObjectStreamBinaryOut.cpp.obj
+[196/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\ObjectStream\ObjectStreamBinaryIn.cpp.obj
+[197/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\ObjectStream\ObjectStreamTextOut.cpp.obj
+[198/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\ObjectStream\ObjectStreamTextIn.cpp.obj
+[199/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\ObjectStream\TypeDeclarations.cpp.obj
+[200/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\ObjectStream\ObjectStreamOut.cpp.obj
+[201/218] Linking CXX static library deps\cmake\bgfx\bgfx.lib
+[202/218] Building CXX object Runtime\jolt\CMakeFiles\Jolt.dir\__\Jolt\ObjectStream\ObjectStreamIn.cpp.obj
+[203/218] Building CXX object Runtime\CMakeFiles\EngineRuntime.dir\src\graph.cpp.obj
+[204/218] Building CXX object Runtime\CMakeFiles\EngineRuntime.dir\src\log.cpp.obj
+[205/218] Building CXX object Runtime\CMakeFiles\EngineRuntime.dir\src\scene.cpp.obj
+[206/218] Building CXX object Runtime\CMakeFiles\EngineRuntime.dir\src\renderer.cpp.obj
+[207/218] Linking CXX static library Runtime\jolt\Jolt.lib
+[208/218] Building CXX object Runtime\CMakeFiles\EngineRuntime.dir\src\physics.cpp.obj
+[209/218] Building CXX object Runtime\CMakeFiles\EngineRuntime.dir\src\gltf.cpp.obj
+[210/218] Building CXX object Runtime\CMakeFiles\EngineRuntime.dir\src\environment.cpp.obj
+[211/218] Building CXX object Runtime\CMakeFiles\EngineRuntime.dir\src\lighting.cpp.obj
+[212/218] Building CXX object Runtime\CMakeFiles\EngineRuntime.dir\src\project.cpp.obj
+[213/218] Building CXX object Runtime\CMakeFiles\RenderTests.dir\tests\gpu.cpp.obj
+[214/218] Building CXX object Runtime\CMakeFiles\EngineRuntime.dir\src\assets.cpp.obj
+[215/218] Linking CXX static library Runtime\EngineRuntime.lib
+[216/218] Linking CXX executable Runtime\RenderTests.exe
+[217/218] Building CXX object Runtime\CMakeFiles\CoreTests.dir\tests\core.cpp.obj
+D:\Github\Engine\Runtime\tests\core.cpp(648) : warning C4715: 'run': not all control paths return a value
+[218/218] Linking CXX executable Runtime\CoreTests.exe
+Test project D:/Github/Engine/build/engine
+    Start 1: core
+1/4 Test #1: core .............................   Passed    1.35 sec
+    Start 2: gpu-d3d11
+2/4 Test #2: gpu-d3d11 ........................   Passed    0.74 sec
+    Start 3: gpu-vk
+3/4 Test #3: gpu-vk ...........................   Passed    0.97 sec
+    Start 4: gpu-gl
+4/4 Test #4: gpu-gl ...........................   Passed    0.85 sec
+
+100% tests passed, 0 tests failed out of 4
+
+Total Test time (real) =   4.08 sec

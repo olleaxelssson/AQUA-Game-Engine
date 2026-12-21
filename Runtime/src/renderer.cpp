@@ -1,0 +1,228 @@
+#include "internal.hpp"
+#include <algorithm>
+#include <bgfx/bgfx.h>
+#include <bx/math.h>
+#include <cmath>
+#include <engine/runtime.hpp>
+#include <fstream>
+#include <map>
+#include <stdexcept>
+
+namespace engine {
+namespace {
+constexpr int layers = int(Layer::Count);
+struct Instance {
+    Matrix model;
+    float tint[4];
+};
+static_assert(sizeof(Instance) == 80);
+struct Geometry {
+    bgfx::VertexBufferHandle buffer = BGFX_INVALID_HANDLE;
+    Bounds bounds{};
+    std::array<std::vector<Instance>, layers> batches;
+};
+const char* format() {
+    switch (bgfx::getRendererType()) {
+    case bgfx::RendererType::Direct3D11:
+        return "dxbc";
+    case bgfx::RendererType::Direct3D12:
+        return "dxil";
+    case bgfx::RendererType::OpenGL:
+        return "glsl";
+    case bgfx::RendererType::Vulkan:
+        return "spirv";
+    case bgfx::RendererType::Metal:
+        return "metal";
+    case bgfx::RendererType::OpenGLES:
+        return "essl";
+    default:
+        throw std::runtime_error("No instancing shaders for this backend");
+    }
+}
+std::vector<char> readShader(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary | std::ios::ate);
+    auto n = in.tellg();
+    if (n <= 0 || n > 16 * 1024 * 1024)
+        throw std::runtime_error("Missing or invalid shader " + file.string());
+    std::vector<char> bytes(static_cast<size_t>(n));
+    in.seekg(0);
+    if (!in.read(bytes.data(), n))
+        throw std::runtime_error("Incomplete shader " + file.string());
+    return bytes;
+}
+} // namespace
+struct Renderer::Data {
+    bgfx::ProgramHandle program = BGFX_INVALID_HANDLE;
+    bgfx::VertexLayout layout;
+    std::map<Mesh, Geometry> geometry;
+    uint32_t next = 0;
+    ~Data() {
+        for (auto& [key, g] : geometry)
+            if (bgfx::isValid(g.buffer))
+                bgfx::destroy(g.buffer);
+        if (bgfx::isValid(program))
+            bgfx::destroy(program);
+    }
+};
+Renderer::~Renderer() = default;
+Mesh Renderer::upload(std::span<const Vertex> vertices) {
+    if (vertices.empty() || vertices.size() % 3 || vertices.size() > UINT32_MAX / sizeof(Vertex))
+        throw std::invalid_argument("Expected a triangle list");
+    float lo[3] = {INFINITY, INFINITY, INFINITY}, hi[3] = {-INFINITY, -INFINITY, -INFINITY};
+    for (auto& v : vertices) {
+        float p[] = {v.x, v.y, v.z};
+        for (int i = 0; i < 3; i++) {
+            if (!std::isfinite(p[i]))
+                throw std::invalid_argument("Invalid vertex");
+            lo[i] = std::min(lo[i], p[i]);
+            hi[i] = std::max(hi[i], p[i]);
+        }
+    }
+    if (data->next == UINT32_MAX)
+        throw std::overflow_error("Mesh ID space exhausted");
+    Mesh id = Mesh(data->next);
+    auto& geo = data->geometry[id];
+    for (int i = 0; i < 3; i++) {
+        geo.bounds.center[i] = .5f * lo[i] + .5f * hi[i];
+        geo.bounds.extent[i] = .5f * hi[i] - .5f * lo[i];
+    }
+    geo.buffer =
+        bgfx::createVertexBuffer(bgfx::copy(vertices.data(), uint32_t(vertices.size_bytes())), data->layout);
+    if (!bgfx::isValid(geo.buffer)) {
+        data->geometry.erase(id);
+        throw std::runtime_error("Vertex upload failed");
+    }
+    ++data->next;
+    return id;
+}
+bool Renderer::release(Mesh id) {
+    auto it = data->geometry.find(id);
+    if (id < FirstCustom || it == data->geometry.end())
+        return false;
+    for (auto& batch : it->second.batches)
+        if (!batch.empty())
+            return false;
+    bgfx::destroy(it->second.buffer);
+    data->geometry.erase(it);
+    return true;
+}
+Renderer::Renderer(const std::filesystem::path& root) : data(std::make_unique<Data>()) {
+    auto dir = root / format();
+    auto vs = readShader(dir / "vs_instancing.bin"), fs = readShader(dir / "fs_instancing.bin");
+    auto vertex = bgfx::createShader(bgfx::copy(vs.data(), uint32_t(vs.size())));
+    auto fragment = bgfx::createShader(bgfx::copy(fs.data(), uint32_t(fs.size())));
+    if (bgfx::isValid(vertex) && bgfx::isValid(fragment))
+        data->program = bgfx::createProgram(vertex, fragment, false);
+    if (bgfx::isValid(vertex))
+        bgfx::destroy(vertex);
+    if (bgfx::isValid(fragment))
+        bgfx::destroy(fragment);
+    if (!bgfx::isValid(data->program))
+        throw std::runtime_error("Cannot link instancing shaders");
+    auto& layout = data->layout;
+    layout.begin()
+        .add(bgfx::Attrib::Position, 3, bgfx::AttribType::Float)
+        .add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Uint8, true)
+        .end();
+    std::vector<Vertex> verts;
+    auto builtin = [&](Mesh expected) {
+        if (upload(verts) != expected)
+            throw std::logic_error("Built-in mesh ordering");
+        verts.clear();
+    };
+    auto quad = [&](Vertex a, Vertex b, Vertex c, Vertex d) {
+        verts.insert(verts.end(), {a, b, c, a, c, d});
+    };
+    for (int axis = 0; axis < 3; axis++)
+        for (int sign : {-1, 1}) {
+            Vertex v[4];
+            unsigned shade = axis == 1 ? (sign > 0 ? 255 : 105) : axis == 0 ? (sign > 0 ? 218 : 146) : 187;
+            for (int i = 0; i < 4; i++) {
+                float p[3];
+                p[axis] = sign * .5f;
+                p[(axis + 1) % 3] = (i == 1 || i == 2) ? .5f : -.5f;
+                p[(axis + 2) % 3] = i >= 2 ? .5f : -.5f;
+                v[i] = {p[0], p[1], p[2], 0xff000000u + shade * 0x010101};
+            }
+            quad(v[0], v[1], v[2], v[3]);
+        }
+    builtin(Box);
+    for (int i = 0; i < 7; i++) {
+        float a = i * 6.283185f / 7, b = (i + 1) * 6.283185f / 7;
+        unsigned color = 0xff000000u + unsigned(186 + 60 * std::cos(a)) * 0x010101;
+        verts.insert(
+            verts.end(),
+            {{0, 1, 0, color}, {std::cos(a), 0, std::sin(a), color}, {std::cos(b), 0, std::sin(b), color}});
+    }
+    builtin(Peak);
+    for (int i = 0; i < 48; i++) {
+        float a = i * 6.283185f / 48, b = (i + 1) * 6.283185f / 48;
+        verts.insert(
+            verts.end(),
+            {{0, 0, 0, ~0u}, {std::cos(a), std::sin(a), 0, ~0u}, {std::cos(b), std::sin(b), 0, ~0u}});
+    }
+    builtin(Disc);
+    quad({-1, 0, 0, 0xffffffff}, {1, 0, 0, 0xffffffff}, {1, 1, 0, 0xffffa455}, {-1, 1, 0, 0xffffa455});
+    builtin(Sky);
+}
+void Renderer::enqueue(Surface s, const Matrix& model) {
+    if (int(s.layer) >= layers)
+        throw std::invalid_argument("Invalid layer");
+    data->geometry.at(s.mesh).batches[int(s.layer)].push_back({model, {s.tint.r, s.tint.g, s.tint.b, 1}});
+}
+Stats Renderer::submit(uint16_t width, uint16_t height, const Camera& cam, uint16_t first) {
+    if (!width || !height ||
+        !(cam.nearPlane > 0 && cam.farPlane > cam.nearPlane && cam.fov > 0 && cam.fov < 180) ||
+        first + layers > bgfx::getCaps()->limits.maxViews)
+        throw std::invalid_argument("Invalid camera or viewport");
+    auto finite = [](Vec3 v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); };
+    if (!finite(cam.eye) || !finite(cam.target) || !finite(cam.up) || !std::isfinite(cam.farPlane))
+        throw std::invalid_argument("Non-finite camera");
+    const auto vec = [](Vec3 v) { return bx::Vec3{v.x, v.y, v.z}; };
+    auto direction = bx::sub(vec(cam.target), vec(cam.eye));
+    if (!(bx::length(bx::cross(direction, vec(cam.up))) > 1e-6f))
+        throw std::invalid_argument("Invalid camera orientation");
+    bool homogeneous = bgfx::getCaps()->homogeneousDepth;
+    Matrix view, proj, vp;
+    bx::mtxLookAt(view.m, vec(cam.eye), vec(cam.target), vec(cam.up));
+    bx::mtxProj(proj.m, cam.fov, float(width) / height, cam.nearPlane, cam.farPlane, homogeneous);
+    bx::mtxMul(vp.m, view.m, proj.m);
+    Stats stats;
+    const char* names[] = {"Background", "Opaque", "Shadows", "Detail"};
+    for (int p = 0; p < layers; p++) {
+        auto id = uint16_t(first + p);
+        bgfx::setViewName(id, names[p]);
+        bgfx::setViewRect(id, 0, 0, width, height);
+        bgfx::setViewTransform(id, view.m, proj.m);
+        bgfx::setViewClear(id, p ? BGFX_CLEAR_NONE : BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH, cam.clear, 1);
+        if (!p)
+            bgfx::touch(id);
+        for (auto& [key, g] : data->geometry) {
+            auto& batch = g.batches[p];
+            if (batch.empty())
+                continue;
+            stats.queued += uint32_t(batch.size());
+            stats.culled += uint32_t(std::erase_if(
+                batch, [&](const Instance& i) { return outside(g.bounds, i.model, vp, homogeneous); }));
+            if (batch.empty())
+                continue;
+            uint32_t n = bgfx::getAvailInstanceDataBuffer(uint32_t(batch.size()), sizeof(Instance));
+            stats.dropped += uint32_t(batch.size()) - n;
+            if (n) {
+                bgfx::InstanceDataBuffer instances;
+                bgfx::allocInstanceDataBuffer(&instances, n, sizeof(Instance));
+                bx::memCopy(instances.data, batch.data(), n * sizeof(Instance));
+                bgfx::setInstanceDataBuffer(&instances);
+                bgfx::setVertexBuffer(0, g.buffer);
+                bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS |
+                               BGFX_STATE_MSAA);
+                bgfx::submit(id, data->program);
+                stats.objects += n;
+                ++stats.draws;
+            }
+            batch.clear();
+        }
+    }
+    return stats;
+}
+} // namespace engine

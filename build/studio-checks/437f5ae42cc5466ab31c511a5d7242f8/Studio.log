@@ -1,0 +1,22 @@
+     0.000 info    [studio] Starting on Direct3D 11
+     0.281 info    [assets] Uploaded 5 meshes and 3 images
+     0.281 info    [assets] Imported 5 objects from Runtime/assets/beacon.glb
+     0.286 info    [assets] Imported 5 objects from Runtime/assets/beacon.gltf
+     0.287 info    [assets] Uploaded 1 meshes and 0 images
+     0.287 info    [assets] Uploaded 3 meshes and 3 images
+     0.293 info    [assets] Uploaded 0 meshes and 1 images
+     0.321 info    [studio] Saved Studio.level
+     0.354 info    [assets] Built environment sky
+     0.357 info    [assets] Built environment sky
+     0.357 info    [studio] Rendered preview beacon.glb
+     0.359 info    [assets] Uploaded 3 meshes and 3 images
+     0.359 info    [studio] Rendered preview beacon.gltf
+     0.360 info    [assets] Uploaded 1 meshes and 0 images
+     0.360 info    [studio] Rendered preview crystal.obj
+     0.407 info    [assets] Uploaded 1 meshes and 0 images
+     0.407 info    [studio] Rendered preview steel-crate.prefab
+     0.409 info    [assets] Uploaded 1 meshes and 0 images
+     0.409 info    [studio] Rendered preview steel.material
+     0.424 info    [studio] Saved Studio.level
+     0.466 info    [studio] Saved Studio.level
+     0.501 info    [studio] Exit

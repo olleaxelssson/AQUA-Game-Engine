@@ -1,0 +1,839 @@
+#include "internal.hpp"
+#include <engine/log.hpp>
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <iomanip>
+#include <random>
+#include <stdexcept>
+#define TINYOBJLOADER_IMPLEMENTATION
+#include <tiny_obj_loader.h>
+#define STB_IMAGE_STATIC
+#define STB_IMAGE_IMPLEMENTATION
+#define STBI_MAX_DIMENSIONS 8192
+#include <stb_image.h>
+namespace engine {
+Jobs::Jobs(unsigned count) {
+    if (!count || count > 64)
+        throw std::invalid_argument("Invalid worker count");
+    try {
+        for (unsigned i = 0; i < count; i++)
+            pool.emplace_back([this] {
+                while (true) {
+                    std::function<void()> job;
+                    {
+                        std::unique_lock guard(lock);
+                        signal.wait(guard, [this] { return stopping || !queue.empty(); });
+                        if (stopping && queue.empty())
+                            return;
+                        job = std::move(queue.front());
+                        queue.pop_front();
+                    }
+                    job();
+                }
+            });
+    } catch (...) {
+        {
+            std::lock_guard guard(lock);
+            stopping = true;
+        }
+        signal.notify_all();
+        for (auto& worker : pool)
+            worker.join();
+        throw;
+    }
+}
+Jobs::~Jobs() {
+    {
+        std::lock_guard guard(lock);
+        stopping = true;
+    }
+    signal.notify_all();
+    for (auto& worker : pool)
+        worker.join();
+}
+Image readImage(const std::string& path) {
+    ENGINE_PROFILE("Decode image");
+    if (path.empty())
+        return {1, 1, {255, 255, 255, 255}};
+    if (path == "@normal")
+        return {1, 1, {128, 128, 255, 255}};
+    int w, h, n;
+    unsigned char* decoded = nullptr;
+    if (path.find('#') != path.npos) {
+        auto bytes = readGltfImage(path);
+        if (bytes.size() > INT32_MAX)
+            throw std::runtime_error("Image too large: " + path);
+        decoded = stbi_load_from_memory(bytes.data(), int(bytes.size()), &w, &h, &n, 4);
+    } else
+        decoded = stbi_load(path.c_str(), &w, &h, &n, 4);
+    std::unique_ptr<unsigned char, decltype(&stbi_image_free)> ptr(decoded, stbi_image_free);
+    if (!ptr)
+        throw std::runtime_error("Cannot decode " + path);
+    return {w, h, {ptr.get(), ptr.get() + size_t(w) * h * 4}};
+}
+Image thumbnail(const Image& image, int size) {
+    int longest = std::max(image.width, image.height);
+    if (longest <= size)
+        return image;
+    Image out{std::max(1, image.width * size / longest), std::max(1, image.height * size / longest), {}};
+    out.pixels.resize(size_t(out.width) * out.height * 4);
+    for (int y = 0; y < out.height; y++)
+        for (int x = 0; x < out.width; x++) {
+            int x0 = x * image.width / out.width, x1 = std::max(x0 + 1, (x + 1) * image.width / out.width);
+            int y0 = y * image.height / out.height, y1 = std::max(y0 + 1, (y + 1) * image.height / out.height);
+            for (int c = 0; c < 4; c++) {
+                uint32_t sum = 0;
+                for (int sy = y0; sy < y1; sy++)
+                    for (int sx = x0; sx < x1; sx++)
+                        sum += image.pixels[(size_t(sy) * image.width + sx) * 4 + c];
+                out.pixels[(size_t(y) * out.width + x) * 4 + c] = uint8_t(sum / ((x1 - x0) * (y1 - y0)));
+            }
+        }
+    return out;
+}
+std::vector<float> readRadiance(const std::string& file, int& w, int& h) {
+    std::ifstream f(std::filesystem::path(file), std::ios::binary);
+    std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(f)), {});
+    if (!f.good() && !f.eof())
+        throw std::runtime_error("Cannot read " + file);
+    int n;
+    // LDR images are converted to linear light with gamma 2.2. Radiance HDR files stay linear.
+    std::unique_ptr<float, decltype(&stbi_image_free)> pixels(
+        stbi_loadf_from_memory(bytes.data(), int(bytes.size()), &w, &h, &n, 3), stbi_image_free);
+    if (!pixels)
+        throw std::runtime_error("Cannot decode " + file);
+    return {pixels.get(), pixels.get() + size_t(w) * h * 3};
+}
+static Vec3 sub(Vec3 a, Vec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+static Vec3 normal(Vec3 a, Vec3 b) {
+    Vec3 n{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+    float len = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
+    if (!(len > 1e-10f))
+        return {};
+    return {n.x / len, n.y / len, n.z / len};
+}
+// Per-triangle tangents from UV derivatives, orthogonalized against each vertex normal.
+// shortcut: no MikkTSpace welding, so normal maps baked with smooth tangents show faint seams on curved
+// OBJ meshes. glTF files that ship TANGENT data are exact.
+static void computeTangents(std::vector<LitVertex>& out) {
+    for (size_t i = 0; i + 2 < out.size(); i += 3) {
+        auto& a = out[i];
+        auto& b = out[i + 1];
+        auto& c = out[i + 2];
+        if (a.tangent[0] || a.tangent[1] || a.tangent[2])
+            continue;
+        Vec3 e1 = sub(b.pos, a.pos), e2 = sub(c.pos, a.pos);
+        float du1 = b.u - a.u, dv1 = b.v - a.v, du2 = c.u - a.u, dv2 = c.v - a.v;
+        float det = du1 * dv2 - du2 * dv1;
+        float r = std::abs(det) > 1e-12f ? 1 / det : 0;
+        Vec3 t{(e1.x * dv2 - e2.x * dv1) * r, (e1.y * dv2 - e2.y * dv1) * r, (e1.z * dv2 - e2.z * dv1) * r};
+        Vec3 bt{(e2.x * du1 - e1.x * du2) * r, (e2.y * du1 - e1.y * du2) * r, (e2.z * du1 - e1.z * du2) * r};
+        for (auto* v : {&a, &b, &c}) {
+            auto n = v->normal;
+            float d = n.x * t.x + n.y * t.y + n.z * t.z;
+            Vec3 o{t.x - n.x * d, t.y - n.y * d, t.z - n.z * d};
+            float len = std::sqrt(o.x * o.x + o.y * o.y + o.z * o.z);
+            if (!(len > 1e-8f)) { // No usable UVs: any axis perpendicular to the normal.
+                o = std::abs(n.x) < .9f ? Vec3{0, -n.z, n.y} : Vec3{n.z, 0, -n.x};
+                len = std::sqrt(o.x * o.x + o.y * o.y + o.z * o.z);
+            }
+            Vec3 cr{n.y * o.z - n.z * o.y, n.z * o.x - n.x * o.z, n.x * o.y - n.y * o.x};
+            float w = cr.x * bt.x + cr.y * bt.y + cr.z * bt.z < 0 ? -1.f : 1.f;
+            v->tangent[0] = o.x / len;
+            v->tangent[1] = o.y / len;
+            v->tangent[2] = o.z / len;
+            v->tangent[3] = w;
+        }
+    }
+}
+std::vector<LitVertex> readModel(const std::string& path) {
+    ENGINE_PROFILE("Read model");
+    std::vector<LitVertex> out;
+    if (path.find('#') != path.npos) {
+        out = readGltfPrimitive(path);
+        std::vector<LitVertex> kept;
+        kept.reserve(out.size());
+        for (size_t i = 0; i + 2 < out.size(); i += 3) {
+            Vec3 n = normal(sub(out[i + 1].pos, out[i].pos), sub(out[i + 2].pos, out[i].pos));
+            if (!n.x && !n.y && !n.z)
+                continue;
+            for (int j = 0; j < 3; j++) {
+                auto v = out[i + j];
+                if (!v.normal.x && !v.normal.y && !v.normal.z)
+                    v.normal = n;
+                if (!std::isfinite(v.pos.x + v.pos.y + v.pos.z + v.u + v.v + v.normal.x + v.normal.y +
+                                   v.normal.z + v.tangent[0] + v.tangent[1] + v.tangent[2] + v.tangent[3]))
+                    throw std::runtime_error("Invalid geometry");
+                kept.push_back(v);
+            }
+        }
+        out = std::move(kept);
+    } else if (path == "@box") {
+        for (int i = 0; i < 3; i++)
+            for (int sign : {-1, 1})
+                for (int corner : {0, 1, 2, 0, 2, 3}) {
+                    float p[3]{}, n[3]{};
+                    float u = corner == 1 || corner == 2 ? 1.f : 0.f, v = corner >= 2 ? 1.f : 0.f;
+                    p[i] = .5f * sign;
+                    n[i] = float(sign);
+                    p[(i + 1) % 3] = u - .5f;
+                    p[(i + 2) % 3] = v - .5f;
+                    out.push_back({{p[0], p[1], p[2]}, {n[0], n[1], n[2]}, u, v});
+                }
+    } else if (path == "@sphere") {
+        for (int i = 0; i < 48; i++)
+            for (int j = 0; j < 24; j++)
+                for (int k : {0, 1, 2, 0, 2, 3}) {
+                    float u = (i + int(k == 1 || k == 2)) / 48.f, v = (j + int(k >= 2)) / 24.f;
+                    float a = u * 6.2831853f, b = v * 3.14159265f;
+                    Vec3 n{std::cos(a) * std::sin(b), std::cos(b), std::sin(a) * std::sin(b)};
+                    out.push_back({{n.x * .5f, n.y * .5f, n.z * .5f}, n, u, v});
+                }
+    } else {
+        tinyobj::ObjReader reader;
+        if (!reader.ParseFromFile(path))
+            throw std::runtime_error("OBJ read failed: " + path);
+        auto& a = reader.GetAttrib();
+        auto get = [](auto& values, int i) {
+            return Vec3{values.at(3ull * i), values.at(3ull * i + 1), values.at(3ull * i + 2)};
+        };
+        for (auto& shape : reader.GetShapes()) {
+            auto& indices = shape.mesh.indices;
+            for (size_t i = 0; i + 2 < indices.size(); i += 3) {
+                LitVertex t[3]{};
+                for (int j = 0; j < 3; j++) {
+                    auto idx = indices[i + j];
+                    t[j].pos = get(a.vertices, idx.vertex_index);
+                    if (idx.normal_index >= 0)
+                        t[j].normal = get(a.normals, idx.normal_index);
+                    if (idx.texcoord_index >= 0) {
+                        t[j].u = a.texcoords.at(2ull * idx.texcoord_index);
+                        t[j].v = 1 - a.texcoords.at(2ull * idx.texcoord_index + 1);
+                    }
+                }
+                Vec3 n = normal(sub(t[1].pos, t[0].pos), sub(t[2].pos, t[0].pos));
+                if (!n.x && !n.y && !n.z)
+                    continue;
+                for (auto& vertex : t) {
+                    if (!vertex.normal.x && !vertex.normal.y && !vertex.normal.z)
+                        vertex.normal = n;
+                    auto p = vertex.pos;
+                    if (!std::isfinite(p.x + p.y + p.z + vertex.u + vertex.v + vertex.normal.x +
+                                       vertex.normal.y + vertex.normal.z))
+                        throw std::runtime_error("Invalid geometry");
+                    out.push_back(vertex);
+                }
+            }
+        }
+    }
+    if (out.empty() || out.size() > 12000000)
+        throw std::runtime_error("Invalid model size");
+    computeTangents(out);
+    return out;
+}
+static bool good(Vec3 v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
+void Level::validate() const {
+    auto color = [](Color c) { return c.r >= 0 && c.r <= 1 && c.g >= 0 && c.g <= 1 && c.b >= 0 && c.b <= 1; };
+    if (objects.size() > 1024 || !good(sun) || sun.y < .01f || !(sunlight >= 0 && sunlight <= 100) ||
+        !(shadowDistance >= 1 && shadowDistance <= 5000) || lights.size() > 16 || !(ambient >= 0 && ambient <= 16) ||
+        !color(zenith) || !color(horizon) || !color(ground))
+        throw std::runtime_error("Invalid lighting or scene size");
+    for (auto& l : lights) {
+        auto d = l.direction;
+        bool aimed = l.type == Light::Type::Point || d.x * d.x + d.y * d.y + d.z * d.z > 1e-8f;
+        if (!color(l.color) || !good(l.position) || !good(d) || !aimed || int(l.type) > 2 ||
+            !(l.intensity >= 0 && l.intensity <= 100000 && l.range >= 0 && l.range <= 100000 && l.inner >= 0 &&
+              l.inner <= l.outer && l.outer <= 1.56f))
+            throw std::runtime_error("Invalid light");
+    }
+    for (size_t i = 0; i < objects.size(); i++) {
+        auto& o = objects[i];
+        auto& t = o.transform;
+        auto s = t.scale;
+        auto& mat = o.material;
+        auto e = mat.emissive;
+        if (!color(mat.color) || !(e.r >= 0 && e.g >= 0 && e.b >= 0 && e.r + e.g + e.b <= 3000) ||
+            !(mat.normalScale >= -10 && mat.normalScale <= 10 && mat.occlusionStrength >= 0 &&
+              mat.occlusionStrength <= 1))
+            throw std::runtime_error("Invalid material on " + o.name);
+        if (o.layer > 15 || (o.trigger && o.body != Body::Fixed))
+            throw std::runtime_error("Use layer 0 to 15. A trigger must be a Fixed body: " + o.name);
+        if (o.model.empty() && o.body != Body::None)
+            throw std::runtime_error("A group has no shape for a physics body: " + o.name);
+        if (o.parent < -1 || o.parent >= int(i) || (o.parent >= 0 && o.body != Body::None))
+            throw std::runtime_error("Use an earlier parent. Physics bodies must be roots.");
+        if (!good(t.position) || !good(t.rotation) || !good(s) || std::min({s.x, s.y, s.z}) < (o.body == Body::None ? 1e-4f : .05f) ||
+            std::max({s.x, s.y, s.z}) > (o.body == Body::None ? 1e4f : 1000) ||
+            !(o.mass > 0 && o.mass <= 100000 && o.friction >= 0 && o.friction <= 2 && o.bounce >= 0 &&
+              o.bounce <= 1) ||
+            !(o.material.roughness >= 0 && o.material.roughness <= 1 && o.material.metallic >= 0 &&
+              o.material.metallic <= 1) ||
+            int(o.body) < 0 || int(o.body) > 2)
+            throw std::runtime_error("Invalid object " + o.name);
+        if (o.body != Body::None && o.model == "@sphere" && (s.x != s.y || s.y != s.z))
+            throw std::runtime_error("Sphere collider requires uniform scale");
+    }
+}
+std::vector<Matrix> Level::matrices() const {
+    validate();
+    Scene scene;
+    std::vector<Entity> ids;
+    std::vector<Matrix> poses;
+    for (auto& o : objects) {
+        auto id = scene.create({o.transform});
+        if (o.parent >= 0)
+            scene.reparent(id, ids.at(o.parent));
+        ids.push_back(id);
+        poses.push_back(scene.world(id));
+    }
+    return poses;
+}
+static auto& operator<<(std::ostream& f, Vec3 v) { return f << v.x << " " << v.y << " " << v.z << " "; }
+static auto& operator>>(std::istream& f, Vec3& v) { return f >> v.x >> v.y >> v.z; }
+static auto& operator<<(std::ostream& f, Color c) { return f << c.r << " " << c.g << " " << c.b << " "; }
+static auto& operator>>(std::istream& f, Color& c) { return f >> c.r >> c.g >> c.b; }
+// Applies fn to the file part of an asset key. Keeps "@" built-ins and glTF "#mesh" and "#image" suffixes.
+template <class Fn> static std::string mapFile(const std::string& key, Fn fn) {
+    if (key.empty() || key[0] == '@')
+        return key;
+    auto hash = key.rfind('#');
+    if (hash == key.npos || (key.compare(hash + 1, 4, "mesh") && key.compare(hash + 1, 5, "image")))
+        hash = key.size();
+    return fn(std::filesystem::path(key.substr(0, hash))) + key.substr(hash);
+}
+template <class Fn> static void mapFiles(Material& m, Fn fn) {
+    for (auto* key : {&m.texture, &m.surface, &m.normal, &m.occlusion, &m.emission})
+        *key = mapFile(*key, fn);
+}
+template <class Fn> static void mapFiles(Object& o, Fn fn) {
+    o.model = mapFile(o.model, fn);
+    mapFiles(o.material, fn);
+    for (auto* file : {&o.materialFile, &o.prefab})
+        if (!file->empty())
+            *file = fn(*file);
+}
+// Path helpers for files that store paths relative to themselves.
+static auto relativeTo(const std::filesystem::path& file) {
+    return [dir = std::filesystem::absolute(file).parent_path()](const std::filesystem::path& p) {
+        return std::filesystem::absolute(p).lexically_proximate(dir).generic_string();
+    };
+}
+static auto resolvedFrom(const std::filesystem::path& file) {
+    return [dir = std::filesystem::absolute(file).parent_path()](const std::filesystem::path& p) {
+        return p.is_absolute() ? p.string() : (dir / p).lexically_normal().string();
+    };
+}
+std::string assetId(const std::filesystem::path& file) {
+    auto meta = file;
+    meta += ".meta";
+    std::string magic, id;
+    if (std::ifstream in(meta); in >> magic >> id) {
+        if (magic != "ASSET1" || id.size() != 32 || id.find_first_not_of("0123456789abcdef") != id.npos)
+            throw std::runtime_error("Invalid asset metadata: " + meta.string());
+        return id;
+    }
+    if (!std::filesystem::is_regular_file(file))
+        throw std::runtime_error("No asset at " + file.string());
+    std::random_device random;
+    char hex[33];
+    for (int i = 0; i < 4; i++)
+        snprintf(hex + i * 8, 9, "%08x", unsigned(random()));
+    std::ofstream out(meta);
+    out.exceptions(std::ios::failbit | std::ios::badbit);
+    out << "ASSET1 " << hex << "\n";
+    return hex;
+}
+std::map<std::string, std::filesystem::path> findAssets(const std::filesystem::path& root) {
+    namespace fs = std::filesystem;
+    std::map<std::string, fs::path> found;
+    std::error_code ec;
+    size_t visited = 0;
+    for (auto it = fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied, ec);
+         !ec && it != fs::recursive_directory_iterator() && ++visited < 200000; it.increment(ec)) {
+        auto name = it->path().filename().string();
+        if (name.starts_with(".")) {
+            it.disable_recursion_pending();
+            continue;
+        }
+        if (it->path().extension() != ".meta")
+            continue;
+        auto asset = it->path();
+        asset.replace_extension();
+        try {
+            if (fs::is_regular_file(asset))
+                found[assetId(asset)] = fs::absolute(asset).lexically_normal();
+        } catch (const std::exception& e) {
+            warn("assets", "{}", e.what());
+        }
+    }
+    return found;
+}
+void copyAssets(const std::vector<std::pair<std::filesystem::path, std::filesystem::path>>& copies) {
+    namespace fs = std::filesystem;
+    std::map<fs::path, fs::path> moved;
+    for (auto& [from, to] : copies)
+        moved[fs::absolute(from).lexically_normal()] = fs::absolute(to).lexically_normal();
+    auto follow = [&](const fs::path& p) {
+        auto it = moved.find(fs::absolute(p).lexically_normal());
+        return it == moved.end() ? p.string() : it->second.string();
+    };
+    for (auto& [from, to] : copies) {
+        fs::create_directories(fs::absolute(to).parent_path());
+        auto ext = from.extension().string();
+        std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+        if (ext == ".material") {
+            auto m = loadMaterial(from); // Paths come back resolved, so they can be looked up.
+            mapFiles(m, follow);
+            saveMaterial(m, to);
+        } else if (ext == ".level" || ext == ".prefab") {
+            auto level = Level::load(from);
+            level.environment = mapFile(level.environment, follow);
+            for (auto& o : level.objects)
+                mapFiles(o, follow);
+            level.save(to);
+        } else
+            fs::copy_file(from, to);
+        auto meta = fs::path(from.string() + ".meta");
+        if (fs::exists(meta)) // The copy keeps the ID: a project starts as a copy of the samples.
+            fs::copy_file(meta, to.string() + ".meta", fs::copy_options::overwrite_existing);
+    }
+}
+void moveAsset(const std::filesystem::path& from, const std::filesystem::path& to) {
+    namespace fs = std::filesystem;
+    if (fs::exists(to))
+        throw std::runtime_error("Already exists: " + to.string());
+    assetId(from); // Give it an ID first, so references saved earlier can find it.
+    auto fromMeta = from, toMeta = to;
+    fromMeta += ".meta";
+    toMeta += ".meta";
+    fs::rename(from, to);
+    fs::rename(fromMeta, toMeta);
+}
+namespace {
+// The ID table stored after a level's objects or a material's fields.
+struct AssetLinks {
+    std::map<std::string, std::string> ids; // Stored (relative) path to ID.
+    std::map<std::filesystem::path, std::map<std::string, std::filesystem::path>> scans;
+    // Wraps a save-side path mapper: records the ID of each existing file it maps.
+    template <class Fn> auto recorder(Fn relative) {
+        return [this, relative](const std::filesystem::path& p) {
+            std::string stored = relative(p);
+            std::error_code ec;
+            if (std::filesystem::is_regular_file(p, ec)) {
+                try {
+                    ids[stored] = assetId(p);
+                } catch (const std::exception& e) { // Read-only folder: the reference keeps its path only.
+                    warn("assets", "No asset ID for {}: {}", p.string(), e.what());
+                }
+            }
+            return stored;
+        };
+    }
+    void write(std::ostream& f) const {
+        f << "ASSETS " << ids.size() << "\n";
+        for (auto& [stored, id] : ids)
+            f << std::quoted(stored) << " " << id << "\n";
+    }
+    void read(std::istream& f) {
+        std::string word;
+        size_t count;
+        if (!(f >> word >> count) || word != "ASSETS" || count > 100000)
+            throw std::runtime_error("Invalid asset table");
+        for (size_t i = 0; i < count; i++) {
+            std::string stored, id;
+            if (!(f >> std::quoted(stored) >> id))
+                throw std::runtime_error("Invalid asset table");
+            ids[stored] = id;
+        }
+    }
+    // Load-side mapper for resolved paths: a missing file is looked up by ID under the nearest folder that
+    // holds both the referencing file and the old location.
+    template <class Fn> auto relinker(Fn resolve, const std::filesystem::path& owner) {
+        std::map<std::string, std::string> byPath;
+        for (auto& [stored, id] : ids)
+            byPath[std::filesystem::path(resolve(stored)).lexically_normal().string()] = id;
+        auto home = std::filesystem::absolute(owner).parent_path();
+        return [this, byPath, home](const std::filesystem::path& p) -> std::string {
+            namespace fs = std::filesystem;
+            std::error_code ec;
+            auto it = byPath.find(p.lexically_normal().string());
+            if (it == byPath.end() || fs::exists(p, ec))
+                return p.string();
+            auto root = home;
+            while (root.has_relative_path() && p.lexically_normal().lexically_relative(root).string().starts_with(".."))
+                root = root.parent_path();
+            auto& scan = scans.try_emplace(root).first->second;
+            if (scan.empty())
+                scan = findAssets(root);
+            auto found = scan.find(it->second);
+            if (found == scan.end())
+                return p.string();
+            info("assets", "Found moved asset {} at {}", p.filename().string(), found->second.string());
+            return found->second.string();
+        };
+    }
+};
+} // namespace
+static std::ostream& writeMaterial(std::ostream& f, const Material& m) {
+    return f << std::quoted(m.texture) << " " << m.color << m.metallic << " " << m.roughness << " "
+             << std::quoted(m.surface) << " " << std::quoted(m.normal) << " " << std::quoted(m.occlusion) << " "
+             << std::quoted(m.emission) << " " << m.emissive << m.normalScale << " " << m.occlusionStrength;
+}
+Material loadMaterial(const std::filesystem::path& path) {
+    std::ifstream f(path);
+    std::string version, extra;
+    Material m;
+    if (!(f >> version) || (version != "MATERIAL1" && version != "MATERIAL2"))
+        throw std::runtime_error("Not a material file: " + path.string());
+    AssetLinks links;
+    if (!(f >> std::quoted(m.texture) >> m.color >> m.metallic >> m.roughness >> std::quoted(m.surface) >>
+          std::quoted(m.normal) >> std::quoted(m.occlusion) >> std::quoted(m.emission) >> m.emissive >>
+          m.normalScale >> m.occlusionStrength))
+        throw std::runtime_error("Invalid material file: " + path.string());
+    if (version == "MATERIAL2")
+        links.read(f);
+    if (f >> extra)
+        throw std::runtime_error("Invalid material file: " + path.string());
+    if (!(m.metallic >= 0 && m.metallic <= 1 && m.roughness >= 0 && m.roughness <= 1))
+        throw std::runtime_error("Invalid material file: " + path.string());
+    Level check; // Shares the level's value checks.
+    check.objects.push_back({.material = m});
+    check.validate();
+    mapFiles(m, resolvedFrom(path));
+    mapFiles(m, links.relinker(resolvedFrom(path), path));
+    return m;
+}
+void saveMaterial(const Material& material, const std::filesystem::path& path) {
+    auto stored = material;
+    AssetLinks links;
+    mapFiles(stored, links.recorder(relativeTo(path)));
+    auto temp = path;
+    temp += ".tmp";
+    {
+        std::ofstream f(temp);
+        f.exceptions(std::ios::failbit | std::ios::badbit);
+        f << std::setprecision(9) << "MATERIAL2\n";
+        writeMaterial(f, stored) << "\n";
+        links.write(f);
+    }
+    std::filesystem::rename(temp, path);
+}
+void Level::save(const std::filesystem::path& path) const {
+    validate();
+    // LEVEL3 stores asset paths relative to the level file, so a project folder can move.
+    auto dir = std::filesystem::absolute(path).parent_path();
+    AssetLinks links;
+    auto relative = links.recorder([&](const std::filesystem::path& p) {
+        return std::filesystem::absolute(p).lexically_proximate(dir).generic_string();
+    });
+    auto temp = path;
+    temp += ".tmp";
+    std::ofstream f(temp);
+    f.exceptions(std::ios::failbit | std::ios::badbit);
+    f << std::setprecision(9) << "LEVEL9 " << objects.size() << " " << sun << sunlight << " " << shadowDistance
+      << " " << shadows << " " << lights.size() << " " << ambient << " " << zenith << horizon << ground
+      << std::quoted(mapFile(environment, relative)) << "\n";
+    for (auto& l : lights)
+        f << int(l.type) << " " << l.position << l.direction << l.color << l.intensity << " " << l.range << " "
+          << l.inner << " " << l.outer << "\n";
+    for (auto stored : objects) {
+        mapFiles(stored, relative);
+        auto& o = stored;
+        auto& t = o.transform;
+        auto& m = o.material;
+        f << std::quoted(o.name) << " " << std::quoted(o.model) << " " << std::quoted(m.texture) << " "
+          << t.position << t.rotation << t.scale << m.color << m.metallic << " " << m.roughness << " "
+          << int(o.body) << " " << o.mass << " " << o.friction << " " << o.bounce << " " << o.visible << " "
+          << o.cast << " " << o.parent << " " << std::quoted(m.surface) << " " << std::quoted(m.normal) << " "
+          << std::quoted(m.occlusion) << " " << std::quoted(m.emission) << " " << m.emissive << m.normalScale
+          << " " << m.occlusionStrength << " " << std::quoted(o.materialFile) << " " << std::quoted(o.prefab)
+          << " " << int(o.layer) << " " << o.collides << " " << o.trigger << "\n";
+    }
+    links.write(f); // LEVEL8 and later: the asset ID table.
+    f.close();
+    std::filesystem::rename(temp, path);
+}
+Level Level::load(const std::filesystem::path& path) {
+    Level level;
+    std::ifstream f(path);
+    std::string magic, version;
+    size_t count;
+    if (!(f >> version >> count) || count > 1024)
+        throw std::runtime_error("Invalid level");
+    level.lights.clear();
+    auto local = [&](const std::filesystem::path& p) {
+        return p.is_absolute() ? p.string()
+                               : (std::filesystem::absolute(path).parent_path() / p).lexically_normal().string();
+    };
+    // LEVEL6 adds each object's material file, LEVEL7 its prefab file, LEVEL8 the asset ID table, LEVEL9
+    // collision layers and triggers.
+    bool layered = version == "LEVEL9", tabled = version == "LEVEL8" || layered;
+    bool modern = version == "LEVEL5" || version == "LEVEL6" || version == "LEVEL7" || tabled;
+    bool linked = version == "LEVEL7" || tabled;
+    if (version == "LEVEL4" || modern) {
+        size_t lights = 0;
+        if (!(f >> level.sun >> level.sunlight >> level.shadowDistance >> level.shadows >> lights) || lights > 16 ||
+            (modern && !(f >> level.ambient >> level.zenith >> level.horizon >> level.ground >>
+                                      std::quoted(level.environment))))
+            throw std::runtime_error("Invalid level header");
+        level.environment = mapFile(level.environment, local);
+        level.lights.resize(lights);
+        for (auto& l : level.lights) {
+            int type;
+            if (!(f >> type >> l.position >> l.direction >> l.color >> l.intensity >> l.range >> l.inner >> l.outer))
+                throw std::runtime_error("Invalid light record");
+            l.type = Light::Type(type);
+        }
+    } else if (version == "LEVEL1" || version == "LEVEL2" || version == "LEVEL3") {
+        Light lamp; // Older formats had one point light.
+        if (!(f >> level.sun >> lamp.position >> lamp.color >> level.sunlight >> lamp.intensity >> level.shadows))
+            throw std::runtime_error("Invalid level header");
+        level.lights.push_back(lamp);
+    } else
+        throw std::runtime_error("Unknown level version " + version);
+    level.objects.resize(count);
+    for (auto& o : level.objects) {
+        int body;
+        auto& t = o.transform;
+        auto& m = o.material;
+        if (!(f >> std::quoted(o.name) >> std::quoted(o.model) >> std::quoted(m.texture) >> t.position >>
+              t.rotation >> t.scale >> m.color >> m.metallic >> m.roughness >> body >> o.mass >> o.friction >>
+              o.bounce >> o.visible >> o.cast >> o.parent) ||
+            (version != "LEVEL1" && !(f >> std::quoted(m.surface) >> std::quoted(m.normal) >>
+                                      std::quoted(m.occlusion) >> std::quoted(m.emission) >> m.emissive >>
+                                      m.normalScale >> m.occlusionStrength)) ||
+            ((version == "LEVEL6" || linked) && !(f >> std::quoted(o.materialFile))) ||
+            (linked && !(f >> std::quoted(o.prefab))))
+            throw std::runtime_error("Invalid object record");
+        if (layered) {
+            int layer;
+            if (!(f >> layer >> o.collides >> o.trigger) || layer < 0 || layer > 15)
+                throw std::runtime_error("Invalid collision layer");
+            o.layer = uint8_t(layer);
+        }
+        o.body = Body(body);
+        // LEVEL1 and LEVEL2 paths are relative to the working folder and stay as written.
+        if (version != "LEVEL1" && version != "LEVEL2")
+            mapFiles(o, local);
+    }
+    if (tabled) { // Find files that moved since the save.
+        AssetLinks links;
+        links.read(f);
+        auto relink = links.relinker(local, path);
+        level.environment = mapFile(level.environment, relink);
+        for (auto& o : level.objects)
+            mapFiles(o, relink);
+    }
+    if (f >> magic)
+        throw std::runtime_error("Trailing data");
+    for (auto& o : level.objects)
+        if (!o.materialFile.empty()) {
+            try {
+                o.material = loadMaterial(o.materialFile);
+            } catch (const std::exception& e) { // Keep the stored copy so the level still opens.
+                warn("assets", "{}: {}. Using the values saved in the level.", o.name, e.what());
+            }
+        }
+    level.validate();
+    refreshPrefabs(level, true);
+    return level;
+}
+static std::vector<int> subtree(const Level& level, int root) { // root first, then descendants in order.
+    std::vector<int> ids{root};
+    std::vector<bool> inside(level.objects.size());
+    inside.at(root) = true;
+    for (int i = root + 1; i < int(level.objects.size()); i++)
+        if (int p = level.objects[i].parent; p >= 0 && inside[p]) {
+            inside[i] = true;
+            ids.push_back(i);
+        }
+    return ids;
+}
+void savePrefab(const Level& level, int root, const std::filesystem::path& path) {
+    Level prefab;
+    std::vector<int> index(level.objects.size(), -1);
+    for (int i : subtree(level, root)) {
+        auto o = level.objects[i];
+        o.parent = o.parent >= 0 && index[o.parent] >= 0 ? index[o.parent] : -1;
+        o.prefab.clear();
+        index[i] = int(prefab.objects.size());
+        prefab.objects.push_back(std::move(o));
+    }
+    prefab.objects[0].transform.position = {};
+    prefab.lights.clear();
+    prefab.save(path);
+}
+std::vector<Object> loadPrefab(const std::filesystem::path& path) {
+    static thread_local int depth = 0; // A hand-edited prefab could name itself.
+    if (depth > 8)
+        throw std::runtime_error("Prefabs nest too deeply: " + path.string());
+    ++depth;
+    struct Leave {
+        ~Leave() { --depth; }
+    } leave;
+    auto objects = Level::load(path).objects;
+    if (objects.empty() || objects[0].parent != -1 ||
+        std::any_of(objects.begin() + 1, objects.end(), [](auto& o) { return o.parent < 0; }))
+        throw std::runtime_error("A prefab needs exactly one root object: " + path.string());
+    for (auto& o : objects)
+        o.prefab.clear();
+    return objects;
+}
+void refreshPrefabs(Level& level, bool keepMissing) {
+    // shortcut: parts are rebuilt whole, so edits made to an instance's parts are lost on reload; add
+    // per-part overrides if users need them.
+    for (int i = 0; i < int(level.objects.size()); i++) {
+        if (level.objects[i].prefab.empty())
+            continue;
+        std::vector<Object> parts;
+        try {
+            parts = loadPrefab(level.objects[i].prefab);
+        } catch (const std::exception& e) {
+            if (!keepMissing)
+                throw;
+            warn("assets", "{}: {}. Keeping the saved parts.", level.objects[i].name, e.what());
+            continue;
+        }
+        auto ids = subtree(level, i);
+        removeObjects(level, {ids.begin() + 1, ids.end()}); // Descendants follow i, so i stays valid.
+        auto& root = level.objects[i];
+        auto kept = root;
+        root = parts[0];
+        root.name = kept.name;
+        root.transform = kept.transform;
+        root.parent = kept.parent;
+        root.prefab = kept.prefab;
+        int offset = int(level.objects.size()) - 1;
+        for (size_t k = 1; k < parts.size(); k++) {
+            auto o = parts[k];
+            o.parent = o.parent == 0 ? i : o.parent + offset;
+            level.objects.push_back(std::move(o));
+        }
+    }
+    level.validate();
+}
+Level previewLevel(const std::filesystem::path& file) {
+    auto ext = file.extension().string();
+    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+    Level level;
+    if (ext == ".obj") {
+        Object o;
+        o.model = file.string();
+        level.objects.push_back(o);
+    } else if (ext == ".gltf" || ext == ".glb")
+        level.objects = importGltf(file.string());
+    else if (ext == ".prefab")
+        level.objects = loadPrefab(file);
+    else if (ext == ".material") {
+        Object ball;
+        ball.model = "@sphere";
+        ball.material = loadMaterial(file);
+        level.objects.push_back(ball);
+    } else
+        throw std::runtime_error("No preview for " + file.filename().string());
+    if (level.objects.empty())
+        throw std::runtime_error("Nothing to show in " + file.filename().string());
+    for (auto& o : level.objects)
+        o.body = Body::None; // A preview never simulates.
+    level.shadows = false;
+    level.validate();
+    return level;
+}
+Camera previewCamera(const Level& level, float fov) {
+    Vec3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
+    auto poses = level.matrices();
+    for (size_t i = 0; i < level.objects.size(); i++) {
+        auto& o = level.objects[i];
+        if (o.model.empty() || !o.visible)
+            continue;
+        auto& m = poses[i].m;
+        for (auto& v : readModel(o.model)) { // Row vectors: world = local * M.
+            auto p = v.pos;
+            Vec3 w{p.x * m[0] + p.y * m[4] + p.z * m[8] + m[12], p.x * m[1] + p.y * m[5] + p.z * m[9] + m[13],
+                   p.x * m[2] + p.y * m[6] + p.z * m[10] + m[14]};
+            lo = {std::min(lo.x, w.x), std::min(lo.y, w.y), std::min(lo.z, w.z)};
+            hi = {std::max(hi.x, w.x), std::max(hi.y, w.y), std::max(hi.z, w.z)};
+        }
+    }
+    if (lo.x > hi.x)
+        throw std::runtime_error("Nothing visible to frame");
+    Vec3 centre{(lo.x + hi.x) / 2, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2};
+    float dx = hi.x - lo.x, dy = hi.y - lo.y, dz = hi.z - lo.z;
+    float radius = std::max(.01f, std::sqrt(dx * dx + dy * dy + dz * dz) / 2);
+    float distance = radius / std::sin(fov * .5f * 3.14159265f / 180) * 1.05f; // The bounding sphere fits.
+    Vec3 dir{.55f, .45f, -.7f}; // Unit length: from the front-right and above.
+    float len = std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+    Camera c;
+    c.fov = fov;
+    c.target = centre;
+    c.eye = {centre.x + dir.x / len * distance, centre.y + dir.y / len * distance, centre.z + dir.z / len * distance};
+    c.nearPlane = std::max(.001f, distance - radius * 1.5f);
+    c.farPlane = distance + radius * 1.5f;
+    return c;
+}
+std::vector<std::filesystem::path> assetDependencies(const std::filesystem::path& file) {
+    namespace fs = std::filesystem;
+    auto ext = file.extension().string();
+    std::vector<fs::path> found;
+    auto add = [&](const fs::path& p) {
+        auto clean = fs::absolute(p).lexically_normal();
+        if (std::find(found.begin(), found.end(), clean) == found.end())
+            found.push_back(clean);
+        return p.string();
+    };
+    if (ext == ".material") {
+        auto m = loadMaterial(file);
+        mapFiles(m, add);
+    } else if (ext == ".level" || ext == ".prefab") {
+        auto level = Level::load(file);
+        mapFile(level.environment, add);
+        // Only direct references: an instance refers to its prefab, whose parts come from that file, and an
+        // object with a material file refers to the file rather than to its textures.
+        std::vector<bool> fromPrefab(level.objects.size());
+        for (size_t i = 0; i < level.objects.size(); i++) {
+            auto& o = level.objects[i];
+            if (o.parent >= 0 && (fromPrefab[o.parent] || !level.objects[o.parent].prefab.empty()))
+                fromPrefab[i] = true;
+            if (fromPrefab[i])
+                continue;
+            if (!o.prefab.empty()) {
+                add(o.prefab);
+                continue;
+            }
+            o.model = mapFile(o.model, add);
+            if (!o.materialFile.empty())
+                add(o.materialFile);
+            else
+                mapFiles(o.material, add);
+        }
+    }
+    return found;
+}
+std::vector<std::filesystem::path> findDependents(const std::filesystem::path& root, const std::filesystem::path& file) {
+    namespace fs = std::filesystem;
+    auto target = fs::absolute(file).lexically_normal();
+    std::vector<fs::path> users;
+    std::error_code ec;
+    size_t visited = 0;
+    for (auto it = fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied, ec);
+         !ec && it != fs::recursive_directory_iterator() && ++visited < 200000; it.increment(ec)) {
+        if (it->path().filename().string().starts_with(".")) {
+            it.disable_recursion_pending();
+            continue;
+        }
+        auto ext = it->path().extension().string();
+        if (ext != ".level" && ext != ".prefab" && ext != ".material")
+            continue;
+        try {
+            auto deps = assetDependencies(it->path());
+            if (std::find(deps.begin(), deps.end(), target) != deps.end())
+                users.push_back(fs::absolute(it->path()).lexically_normal());
+        } catch (const std::exception& e) {
+            warn("assets", "Skipped {} while finding users: {}", it->path().string(), e.what());
+        }
+    }
+    std::sort(users.begin(), users.end());
+    return users;
+}
+} // namespace engine

@@ -1,0 +1,11 @@
+**********************************************************************
+** Visual Studio 2026 Developer Command Prompt v18.3.2
+** Copyright (c) 2026 Microsoft Corporation
+**********************************************************************
+[vcvarsall.bat] Environment initialized for: 'x64'
+[0/2] Re-checking globbed directories...
+[1/6] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\examples\common\entry\entry.cpp.obj
+[2/6] Building CXX object cmake\bgfx\CMakeFiles\example-common.dir\D_\Github\Engine\bgfx\examples\common\entry\entry_windows.cpp.obj
+[3/6] Linking CXX static library cmake\bgfx\example-common.lib
+[4/6] Linking CXX executable cmake\bgfx\example-01-cubes.exe
+[5/6] Linking CXX executable cmake\bgfx\example-18-ibl.exe

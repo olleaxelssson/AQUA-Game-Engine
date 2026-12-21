@@ -1,0 +1,102 @@
+Start testing: Dec 21 20:05 W. Europe Standard Time
+----------------------------------------------------------
+1/4 Testing: core
+1/4 Test: core
+Command: "D:/Github/Engine/build/engine/Runtime/CoreTests.exe" "D:/Github/Engine/Runtime/assets"
+Directory: D:/Github/Engine/build/engine/Runtime
+"core" start time: Dec 21 20:05 W. Europe Standard Time
+Output:
+----------------------------------------------------------
+Asset jobs, scene files, collisions, parenting and impulses passed
+Collision layers, triggers, contact events and ray casts passed
+Scene hierarchy, lifetime, timing and residency passed
+glTF and GLB import, transform decomposition and level versions passed
+Frame graph culling, ordering and aliasing passed
+Environment passed
+Multi-object edits passed
+Thumbnails passed
+Material files passed
+Prefabs passed
+Asset IDs passed
+Previews passed
+Dependencies passed
+Projects passed
+Logging, assertions and profiling passed
+<end of output>
+Test time =   1.44 sec
+----------------------------------------------------------
+Test Passed.
+"core" end time: Dec 21 20:05 W. Europe Standard Time
+"core" time elapsed: 00:00:01
+----------------------------------------------------------
+
+2/4 Testing: gpu-d3d11
+2/4 Test: gpu-d3d11
+Command: "D:/Github/Engine/build/engine/Runtime/RenderTests.exe" "d3d11" "D:/Github/Engine/ThirdParty/bgfx/examples/runtime/shaders" "D:/Github/Engine/Runtime"
+Directory: D:/Github/Engine/build/engine/Runtime
+"gpu-d3d11" start time: Dec 21 20:05 W. Europe Standard Time
+Output:
+----------------------------------------------------------
+changed pixels physics/shadow/light/metal/texture 2020 364 7573 553 8576
+changed pixels directional/point/range/cone/distance 9149 8870 0 8683 376
+changed pixels emission/normal map 866 2910
+changed pixels bloom/exposure/fxaa 7129 16384 671
+SSAO darker/brighter pixels 357 0
+offset viewport lit pixels left/right 0 8192
+changed pixels ambient/environment 3842 16166
+Direct3D 11 green=1058 red=1584
+<end of output>
+Test time =   0.76 sec
+----------------------------------------------------------
+Test Passed.
+"gpu-d3d11" end time: Dec 21 20:05 W. Europe Standard Time
+"gpu-d3d11" time elapsed: 00:00:00
+----------------------------------------------------------
+
+3/4 Testing: gpu-vk
+3/4 Test: gpu-vk
+Command: "D:/Github/Engine/build/engine/Runtime/RenderTests.exe" "vk" "D:/Github/Engine/ThirdParty/bgfx/examples/runtime/shaders" "D:/Github/Engine/Runtime"
+Directory: D:/Github/Engine/build/engine/Runtime
+"gpu-vk" start time: Dec 21 20:05 W. Europe Standard Time
+Output:
+----------------------------------------------------------
+changed pixels physics/shadow/light/metal/texture 2022 364 7573 553 8579
+changed pixels directional/point/range/cone/distance 9149 8870 0 8683 376
+changed pixels emission/normal map 866 2898
+changed pixels bloom/exposure/fxaa 7135 16384 674
+SSAO darker/brighter pixels 355 0
+offset viewport lit pixels left/right 0 8192
+changed pixels ambient/environment 3842 16162
+Vulkan green=1058 red=1584
+<end of output>
+Test time =   0.76 sec
+----------------------------------------------------------
+Test Passed.
+"gpu-vk" end time: Dec 21 20:05 W. Europe Standard Time
+"gpu-vk" time elapsed: 00:00:00
+----------------------------------------------------------
+
+4/4 Testing: gpu-gl
+4/4 Test: gpu-gl
+Command: "D:/Github/Engine/build/engine/Runtime/RenderTests.exe" "gl" "D:/Github/Engine/ThirdParty/bgfx/examples/runtime/shaders" "D:/Github/Engine/Runtime"
+Directory: D:/Github/Engine/build/engine/Runtime
+"gpu-gl" start time: Dec 21 20:05 W. Europe Standard Time
+Output:
+----------------------------------------------------------
+changed pixels physics/shadow/light/metal/texture 2020 364 7573 553 8576
+changed pixels directional/point/range/cone/distance 9149 8870 0 8683 376
+changed pixels emission/normal map 866 2910
+changed pixels bloom/exposure/fxaa 7128 16384 671
+SSAO darker/brighter pixels 372 0
+offset viewport lit pixels left/right 0 8192
+changed pixels ambient/environment 3842 16185
+OpenGL 4.3 green=1058 red=1584
+<end of output>
+Test time =   0.70 sec
+----------------------------------------------------------
+Test Passed.
+"gpu-gl" end time: Dec 21 20:05 W. Europe Standard Time
+"gpu-gl" time elapsed: 00:00:00
+----------------------------------------------------------
+
+End testing: Dec 21 20:05 W. Europe Standard Time

@@ -1,0 +1,50 @@
+**********************************************************************
+** Visual Studio 2026 Developer Command Prompt v18.3.2
+** Copyright (c) 2026 Microsoft Corporation
+**********************************************************************
+[vcvarsall.bat] Environment initialized for: 'x64'
+CMake Warning at cmake/version.cmake:35 (message):
+  Cannot count bgfx revisions in D:/Github/Engine/bgfx (shallow clone?);
+  using D:/Github/Engine/bgfx/src/version.h
+Call Stack (most recent call first):
+  CMakeLists.txt:184 (include)
+
+
+-- Configuring done (0.5s)
+-- Generating done (0.5s)
+-- Build files have been written to: D:/Github/Engine/build
+[0/2] Re-checking globbed directories...
+[1/3] Building CXX object cmake\bgfx\CMakeFiles\example-01-cubes.dir\D_\Github\Engine\bgfx\examples\01-cubes\cubes.cpp.obj
+[2/3] Linking CXX executable cmake\bgfx\example-01-cubes.exe
+[0/2] Re-checking globbed directories...
+ninja: no work to do.
+**********************************************************************
+** Visual Studio 2026 Developer Command Prompt v18.3.2
+** Copyright (c) 2026 Microsoft Corporation
+**********************************************************************
+[vcvarsall.bat] Environment initialized for: 'x64'
+-- Configuring done (0.0s)
+-- Generating done (0.0s)
+-- Build files have been written to: D:/Github/Engine/build/cpu
+ninja: no work to do.
+# v# 1874 f# 3550
+2048x2048/24
+texture file ..\..\..\tinyrenderer\obj\boggie\body_diffuse.tga loading ok
+2048x2048/24
+texture file ..\..\..\tinyrenderer\obj\boggie\body_nm_tangent.tga loading ok
+2048x2048/24
+texture file ..\..\..\tinyrenderer\obj\boggie\body_spec.tga loading ok
+# v# 463 f# 896
+1024x1024/24
+texture file ..\..\..\tinyrenderer\obj\boggie\head_diffuse.tga loading ok
+1024x1024/24
+texture file ..\..\..\tinyrenderer\obj\boggie\head_nm_tangent.tga loading ok
+1024x1024/24
+texture file ..\..\..\tinyrenderer\obj\boggie\head_spec.tga loading ok
+# v# 1286 f# 2520
+256x256/24
+texture file ..\..\..\tinyrenderer\obj\boggie\eyes_diffuse.tga loading ok
+256x256/24
+texture file ..\..\..\tinyrenderer\obj\boggie\eyes_nm_tangent.tga loading ok
+256x256/24
+texture file ..\..\..\tinyrenderer\obj\boggie\eyes_spec.tga loading ok

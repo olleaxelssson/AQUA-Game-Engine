@@ -1,0 +1,393 @@
+    ImGuiStyle originalStyle;
+    int scalePercent = 100, appliedScale = 0;
+    bool worldAxes = false;
+    bool settingsOpen = false, physicsOpen = false, assetsOpen = false, roadOpen = false;
+    bool roadPaused = false, roadLoaded = false;
+    std::string roadStatus;
+    highland::Scene roadScene;
+    highland::Clock roadClock;
+    highland::Stream roadStream;
+    highland::Renderer roadRenderer;
+    highland::Recording replay;
+    float scaleFactor() const { return scalePercent * .01f; }
+    void applyScale() {
+        if (appliedScale == scalePercent)
+            return;
+        auto& style = ui::GetStyle();
+        style = originalStyle;
+        style.ScaleAllSizes(scaleFactor());
+        style.FontScaleMain = scaleFactor();
+        appliedScale = scalePercent;
+    }
+    void scaleSettings() {
+        if (!settingsOpen)
+            return;
+        auto* vp = ui::GetMainViewport();
+        ui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Always, {.5f, .5f});
+        ui::SetNextWindowSize(
+            {std::min(vp->Size.x - 16, 410 * scaleFactor()), std::min(vp->Size.y - 32, 466 * scaleFactor())});
+        if (ui::Begin("Editor Settings", &settingsOpen,
+                      ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings)) {
+            title("INTERFACE");
+            ui::Text("UI scale    %d%%", scalePercent);
+            ui::SetNextItemWidth(-1);
+            ui::SliderInt("##scalePercent", &scalePercent, 80, 150, "%d%%", ImGuiSliderFlags_AlwaysClamp);
+            for (int n : {80, 100, 125, 150}) {
+                if (n != 80)
+                    ui::SameLine();
+                auto label = std::to_string(n) + "%";
+                if (ui::Button(label.c_str()))
+                    scalePercent = n;
+                check.mark("scale" + std::to_string(n));
+            }
+            ui::TextDisabled("Ctrl+0 restores 100%%");
+            ui::Spacing();
+            title("VIEWPORT");
+            ui::SetNextItemWidth(-1);
+            ui::SliderFloat("##fov", &camera.fov, 15, 110, "Field of view  %.0f deg", ImGuiSliderFlags_AlwaysClamp);
+            ui::SetNextItemWidth(-1);
+            ui::SliderFloat("##near", &camera.nearPlane, .01f, 5.f, "Near plane  %.2f m",
+                            ImGuiSliderFlags_AlwaysClamp);
+            ui::SetNextItemWidth(-1);
+            ui::SliderFloat("##far", &camera.farPlane, 10, 5000, "Far plane  %.0f m", ImGuiSliderFlags_AlwaysClamp);
+            bool vsync = (resetFlags & BGFX_RESET_VSYNC) != 0;
+            if (ui::Checkbox("VSync", &vsync)) {
+                resetFlags ^= BGFX_RESET_VSYNC;
+                // processWindowEvents applies the new swap chain flags next frame.
+            }
+            ui::TextDisabled("Renderer on next launch");
+            ui::SetNextItemWidth(-1);
+            if (ui::Combo("##backend", &preferredApi, "Direct3D 11\0Vulkan\0OpenGL\0") && !automated)
+                std::ofstream(engineRoot / "Studio.renderer") << preferredApi;
+            if (ui::Button("Reset layout")) {
+                immersive = false;
+                resetLayout = true;
+            }
+            ui::SameLine();
+            if (primary("Done"))
+                settingsOpen = false;
+            check.mark("settings done");
+        }
+        ui::End();
+    }
+    void persistScale() {
+        if (!automated || check.enabled) {
+            std::ofstream out(engineRoot / "Studio.scale");
+            if (!(out << scalePercent << '\n'))
+                message = "Could not save Studio.scale";
+        }
+    }
+    void collisionFields(Object& o) {
+        int layer = o.layer;
+        if (ui::SliderInt("##layer", &layer, 0, 15, "Layer  %d", ImGuiSliderFlags_AlwaysClamp))
+            o.layer = uint8_t(layer);
+        changed();
+        if (o.body == Body::Fixed) {
+            ui::Checkbox("Trigger", &o.trigger);
+            changed();
+            ui::SetItemTooltip("Track overlaps without solid contact");
+        }
+        if (ui::TreeNode("Collision mask")) {
+            if (ui::SmallButton("All")) {
+                history(level);
+                o.collides = 0xffff;
+            }
+            ui::SameLine();
+            if (ui::SmallButton("None")) {
+                history(level);
+                o.collides = 0;
+            }
+            for (int i = 0; i < 16; ++i) {
+                if (i % 4)
+                    ui::SameLine();
+                bool yes = (o.collides & (1 << i)) != 0;
+                auto label = std::to_string(i);
+                if (yes ? primary(label.c_str(), {33 * scaleFactor(), 0})
+                        : ui::Button(label.c_str(), {33 * scaleFactor(), 0})) {
+                    history(level);
+                    o.collides ^= uint16_t(1 << i);
+                }
+            }
+            ui::TreePop();
+        }
+    }
+    std::vector<Physics::Contact> contacts;
+    std::optional<Physics::Hit> hit;
+    Vec3 impulse{1, 5, 0};
+    int rayLayer = -1;
+    float rayLength = 200;
+    void physicsPanel() {
+        if (sim) {
+            for (auto e : sim->contacts()) {
+                if (contacts.size() >= 128)
+                    contacts.erase(contacts.begin());
+                contacts.push_back(e);
+            }
+        }
+        if (!physicsOpen)
+            return;
+        ui::SetNextWindowSize({390 * scaleFactor(), 430 * scaleFactor()}, ImGuiCond_FirstUseEver);
+        if (ui::Begin("Physics debugger", &physicsOpen)) {
+            if (!sim)
+                ui::TextWrapped("Press Play to inspect collisions. Set layers and triggers under Body and parent.");
+            else {
+                title("CAMERA RAY");
+                ui::SliderFloat("Length", &rayLength, 1, 1000, "%.1f m", ImGuiSliderFlags_AlwaysClamp);
+                ui::SliderInt("Layer", &rayLayer, -1, 15, rayLayer < 0 ? "All" : "%d", ImGuiSliderFlags_AlwaysClamp);
+                if (primary("Cast and select")) {
+                    Vec3 d{camera.target.x - camera.eye.x, camera.target.y - camera.eye.y,
+                           camera.target.z - camera.eye.z};
+                    hit = sim->raycast(camera.eye, d, rayLength, rayLayer < 0 ? 0xffff : uint16_t(1 << rayLayer));
+                    if (hit)
+                        select(int(hit->object));
+                }
+                check.mark("ray");
+                if (hit) {
+                    ui::Text("%s   %.2f m", level.objects[hit->object].name.c_str(), hit->distance);
+                    ui::Text("Point   %.2f  %.2f  %.2f", hit->point.x, hit->point.y, hit->point.z);
+                    ui::Text("Normal  %.2f  %.2f  %.2f", hit->normal.x, hit->normal.y, hit->normal.z);
+                } else
+                    ui::TextDisabled("No solid hit");
+                if (!level.objects.empty() && level.objects[selected].body == Body::Dynamic) {
+                    ui::DragFloat3("Impulse", &impulse.x, .1f, -1000, 1000, "%.1f", ImGuiSliderFlags_AlwaysClamp);
+                    if (ui::Button("Apply impulse"))
+                        sim->impulse(selected, impulse);
+                }
+                title("RECENT CONTACTS");
+                if (ui::SmallButton("Clear"))
+                    contacts.clear();
+                ui::SameLine();
+                ui::TextDisabled("%zu / 128", contacts.size());
+                for (auto it = contacts.rbegin(); it != contacts.rend(); ++it)
+                    ui::TextWrapped("%s %s   %s / %s", it->trigger ? "Trigger" : "Contact",
+                                    it->begin ? "begin" : "end", level.objects[it->a].name.c_str(),
+                                    level.objects[it->b].name.c_str());
+            }
+        }
+        ui::End();
+    }
+    std::string inspectAsset;
+    std::vector<std::string> dependencies;
+    void assetPanel() {
+        if (!assetsOpen)
+            return;
+        ui::SetNextWindowSize({420 * scaleFactor(), 330 * scaleFactor()}, ImGuiCond_FirstUseEver);
+        if (ui::Begin("Asset inspector", &assetsOpen)) {
+            title("RESOURCE STREAMING");
+            ui::Text("%zu pending    %u skipped", gpu->pending(), stats.loading);
+            if (ui::Button("Reload changes"))
+                gpu->reload(level, jobs);
+            for (auto& [key, why] : gpu->failures())
+                ui::TextWrapped("%s  %s", key.c_str(), why.c_str());
+            title("DEPENDENCIES");
+            if (inspectAsset.empty())
+                ui::TextWrapped("Right-click a file in Content and select Inspect dependencies.");
+            else {
+                ui::TextWrapped("%s", inspectAsset.c_str());
+                for (auto& d : dependencies)
+                    ui::TextWrapped("%s", d.c_str());
+            }
+        }
+        ui::End();
+    }
+    bool maps(Material& m) {
+        if (!ui::TreeNode("PBR maps"))
+            return false;
+        ui::TreePop();
+        ui::TextDisabled("Emissive color");
+        ui::ColorEdit3("##emissive", &m.emissive.r, ImGuiColorEditFlags_Float | ImGuiColorEditFlags_HDR);
+        m.emissive.r = std::clamp(m.emissive.r, 0.f, 1000.f);
+        m.emissive.g = std::clamp(m.emissive.g, 0.f, 1000.f);
+        m.emissive.b = std::clamp(m.emissive.b, 0.f, 1000.f);
+        changed();
+        ui::SliderFloat("##normalStrength", &m.normalScale, 0, 4, "Normal  %.2f", ImGuiSliderFlags_AlwaysClamp);
+        changed();
+        ui::SliderFloat("##aoMap", &m.occlusionStrength, 0, 1, "Occlusion  %.2f", ImGuiSliderFlags_AlwaysClamp);
+        changed();
+        for (auto [name, slot] : {std::pair{"Normal map", &Material::normal},
+                                  {"Metal / rough", &Material::surface},
+                                  {"Occlusion", &Material::occlusion},
+                                  {"Emission", &Material::emission}}) {
+            ui::PushID(name);
+            bool browse = ui::Button(name);
+            std::optional<std::string> next;
+            if (ui::BeginDragDropTarget()) {
+                auto tex = droppedAsset(true);
+                ui::EndDragDropTarget();
+                if (tex && assetKind(extension(*tex)) && std::string(assetKind(extension(*tex))) == "image")
+                    next = *tex;
+            }
+            ui::SameLine();
+            if (ui::SmallButton("Clear"))
+                next = "";
+            ui::PopID();
+            if (!(m.*slot).empty())
+                ui::TextWrapped("%s", (m.*slot).c_str());
+            if (browse) {
+                auto f = pickFile(images);
+                if (!f.empty())
+                    next = f;
+            }
+            if (next) {
+                Level copy = level;
+                copy.objects[selected].material.*slot = *next;
+                replace(std::move(copy), selected);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void enterRoad() {
+        if (!roadRenderer.gpu) {
+            try {
+                wchar_t exe[32768]{};
+                GetModuleFileNameW(nullptr, exe, 32768);
+                roadRenderer.gpu.emplace(fs::path(exe).parent_path() / "shaders");
+            } catch (const std::exception& e) {
+                message = e.what();
+                return;
+            }
+        }
+        if (!roadLoaded) {
+            roadScene = highland::Scene{};
+            roadStatus = "New road scene";
+            if (fs::exists("Highland.scene"))
+                roadStatus =
+                    highland::load(roadScene, "Highland.scene") ? "Loaded Highland.scene" : "Invalid Highland.scene";
+            replay.begin(roadScene.car);
+            roadClock = {};
+            roadLoaded = true;
+            roadPaused = false;
+        }
+        roadOpen = true;
+    }
+    void roadView() {
+        ui::DockSpaceOverViewport(ui::GetID("StudioDock"), ui::GetMainViewport(),
+                                  ImGuiDockNodeFlags_KeepAliveOnly | ImGuiDockNodeFlags_PassthruCentralNode);
+        entry::setWindowTitle(entry::kDefaultWindowHandle, "Highland - Studio");
+        auto& car = roadScene.car;
+        ui::SetNextWindowPos({12, 12}, ImGuiCond_Appearing);
+        ui::SetNextWindowSize(
+            {std::min(width - 24.f, 318 * scaleFactor()), std::min(height - 24.f, 612 * scaleFactor())},
+            ImGuiCond_Appearing);
+        if (ui::Begin("Highland", nullptr, ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings)) {
+            if (primary("Back to Studio"))
+                roadOpen = false;
+            check.mark("road back");
+            ui::SameLine();
+            if (ui::Button(roadPaused ? "Drive" : "Pause"))
+                roadPaused = !roadPaused;
+            ui::SameLine();
+            if (ui::Button("Reset")) {
+                bool assist = car.assist;
+                car = {};
+                car.assist = assist;
+                replay.begin(car);
+                roadPaused = false;
+            }
+            ui::Text("%.0f km/h    %.1f m    %.0f FPS", car.motor.speed * 3.6f, car.pos.z, ui::GetIO().Framerate);
+            ui::TextDisabled("W/S  Drive   A/D  Steer   Space  Brake");
+            if (ui::Checkbox("Driving assist", &car.assist))
+                replay.begin(car);
+            ui::SameLine();
+            if (ui::Button("Replay")) {
+                replay.replay(car);
+                roadPaused = false;
+            }
+            if (replay.playing)
+                ui::Text("Replay  %.1f s", replay.cursor * highland::tick);
+            title("WORLD");
+            ui::SliderFloat("Daylight", &roadScene.light, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+            ui::SliderFloat("Forest", &roadScene.density, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+            ui::Checkbox("Contact shadows", &roadScene.shadows);
+            ui::ColorEdit3("Paint", roadScene.paint.rgb);
+            ui::ColorEdit3("Pines", roadScene.pine.rgb);
+            ui::ColorEdit3("Asphalt", roadScene.road.rgb);
+            if (ui::Button("Save road"))
+                roadStatus = highland::save(roadScene, "Highland.scene") ? "Saved Highland.scene" : "Save failed";
+            check.mark("road save");
+            ui::SameLine();
+            if (ui::Button("Load road")) {
+                if (highland::load(roadScene, "Highland.scene")) {
+                    replay.begin(car);
+                    roadStatus = "Loaded Highland.scene";
+                } else
+                    roadStatus = "Load failed";
+            }
+            ui::TextDisabled("%s", roadStatus.c_str());
+            title("SIMULATION");
+            ui::Text("%zu traffic cars   %zu cells", car.traffic.size(), roadStream.cells.size());
+            ui::Text("Steer %+.1f deg    %+.2f g", car.motor.steer * 57.29578f, car.motor.sideG);
+            ui::Text("Accel %+.1f m/s^2    Impacts %d", car.motor.accel, car.impacts);
+            ui::Text("%s    %s", std::abs(car.pos.x) > highland::shoulder ? "Gravel" : "Asphalt",
+                     car.motor.braking ? "Braking"
+                     : car.limiting    ? "Following"
+                                       : "");
+            ui::Text("%u objects   %u draws", roadRenderer.stats.objects, roadRenderer.stats.draws);
+            if (ui::CollapsingHeader("AI traffic")) {
+                for (int i = 0; i < highland::fleetSize; i++) {
+                    ui::PushID(i);
+                    auto& a = car.traffic[i];
+                    ui::Text("%02d   %+.1f m", i, a.z - car.pos.z);
+                    if (ui::SliderFloat("m/s", &a.speed, 0, 60, "%.1f", ImGuiSliderFlags_AlwaysClamp)) {
+                        roadPaused = true;
+                        replay.begin(car);
+                    }
+                    ui::PopID();
+                }
+            }
+        }
+        ui::End();
+        auto down = [](ImGuiKey key) { return int(ui::IsKeyDown(key)); };
+        highland::Input u{down(ImGuiKey_W) - down(ImGuiKey_S), down(ImGuiKey_D) - down(ImGuiKey_A),
+                          bool(down(ImGuiKey_Space))};
+        if (ui::GetIO().WantTextInput)
+            u = {};
+        if (!roadPaused)
+            roadClock.advance(bx::toSeconds<double>(timer.getDeltaTime()), [&] {
+                if (roadPaused)
+                    return;
+                bool playing = replay.playing;
+                replay.run(car, u);
+                if (playing && !replay.playing)
+                    roadPaused = true;
+            });
+        roadStream.update(car.pos.z);
+        // Studio uses the same view IDs for shadow maps and post-process targets.
+        // Highland submits every layer directly to the swap chain.
+        for (uint16_t i = 0; i < uint16_t(engine::Layer::Count); ++i)
+            bgfx::setViewFrameBuffer(i, BGFX_INVALID_HANDLE);
+        highland::compose(roadRenderer, roadScene, roadStream);
+        roadRenderer.submit(uint16_t(width), uint16_t(height), car.pos.x, car.pos.z);
+    }
+    void toolMenu() {
+        if (ui::Button("Tools"))
+            ui::OpenPopup("Tools menu");
+        check.mark("tools");
+        if (ui::BeginPopup("Tools menu")) {
+            if (ui::MenuItem("Physics debugger", nullptr, physicsOpen))
+                physicsOpen = !physicsOpen;
+            check.mark("physics debugger");
+            if (ui::MenuItem("Asset inspector", nullptr, assetsOpen))
+                assetsOpen = !assetsOpen;
+            if(ui::MenuItem("Campaign and sound",nullptr,campaignOpen,project.has_value()&&!sim))campaignOpen=!campaignOpen;
+            check.mark("campaign");
+            if (ui::MenuItem("Highland driving", nullptr, false, !sim && !dragging))
+                enterRoad();
+            check.mark("drive");
+            if (ui::MenuItem("Content grid", nullptr, thumbnails))
+                thumbnails = !thumbnails;
+            if (ui::MenuItem("World axes", nullptr, worldAxes))
+                worldAxes = !worldAxes;
+            if (ui::MenuItem("Reset layout")) {
+                immersive = false;
+                resetLayout = true;
+            }
+            ui::EndPopup();
+        }
+        ui::SameLine();
+        if (ui::Button("Settings"))
+            settingsOpen = true;
+        check.mark("settings");
+    }

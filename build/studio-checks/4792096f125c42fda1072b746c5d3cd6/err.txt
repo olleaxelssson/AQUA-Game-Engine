@@ -1,0 +1,21 @@
+
+--- ASSERT ---
+
+Exception Handler(-1): Access violation. Exception Code c0000005
+
+Callstack (8):
+	 #: File ---                                                                           Line  PC ---            Function ---
+	 0: <Unknown?>                                                                           -1    0x7ff681d7bf15  ImGui::DockBuilderAddNode
+	 1: D:/Github/Engine/Runtime/editor/main.cpp                                            975    0x7ff681d675bc  `anonymous namespace'::Studio::update
+	 2: <Unknown?>                                                                           -1    0x7ff681d6de3f  entry::runApp
+	 3: D:/Github/Engine/Runtime/editor/main.cpp                                           1111    0x7ff681d68b82  _main_
+	 4: <Unknown?>                                                                           -1    0x7ff681d6d5ce  entry::main
+	 5: <Unknown?>                                                                           -1    0x7ff681d6bc71  entry::MainThreadEntry::threadFunc
+	 6: <Unknown?>                                                                           -1    0x7ffa30e7dda7  BaseThreadInitThunk+0x16
+	 7: <Unknown?>                                                                           -1    0x7ffa33019c6c  RtlUserThreadStart+0x2b
+
+Build info:
+	Compiler: MSVC 17.0, CPU: x86, Arch: 64-bit, OS: Windows, CRT: MSVC C Runtime, C++: C++20, Date: Dec 21 2026, Time: 13:30:59
+
+--- END ---
+

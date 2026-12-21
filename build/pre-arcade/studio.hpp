@@ -1,0 +1,276 @@
+#pragma once
+#include "runtime.hpp"
+#include <condition_variable>
+#include <thread>
+#include <mutex>
+#include <future>
+#include <functional>
+#include <map>
+#include <string>
+namespace engine {
+class Jobs {
+    std::mutex lock;
+    std::condition_variable signal;
+    std::deque<std::function<void()>> queue;
+    bool stopping = false;
+    std::vector<std::thread> pool;
+
+  public:
+    explicit Jobs(unsigned count = 3);
+    ~Jobs();
+    template <class F> auto run(F fn) {
+        auto t = std::make_shared<std::packaged_task<std::invoke_result_t<F>()>>(std::move(fn));
+        auto future = t->get_future();
+        {
+            std::lock_guard guard(lock);
+            if (stopping)
+                throw std::runtime_error("Worker pool stopped");
+            queue.emplace_back([t] { (*t)(); });
+        }
+        signal.notify_one();
+        return future;
+    }
+};
+struct LitVertex {
+    Vec3 pos, normal;
+    float u = 0, v = 0;
+    float tangent[4]{}; // xyz and handedness. Computed from UVs when the source has none.
+};
+struct Image {
+    int width, height;
+    std::vector<uint8_t> pixels;
+};
+// Model keys: "@box", "@sphere", an OBJ path, or "<file.gltf|file.glb>#mesh<M>.<P>" for one glTF primitive.
+// Image keys: a file path, "@normal" (flat normal), or "<file>#image<I>" for an embedded glTF image.
+std::vector<LitVertex> readModel(const std::string& path);
+Image readImage(const std::string& path);
+// Box-filtered copy whose longer side is at most size pixels. Smaller images are returned unchanged.
+Image thumbnail(const Image& image, int size);
+// glTF metallic-roughness material. Texture strings are image keys. Empty means none.
+struct Material {
+    Color color = 0xffffff;
+    float metallic = .1f, roughness = .45f;
+    std::string texture;           // Base color, sRGB.
+    std::string surface;           // Roughness in green, metallic in blue, linear.
+    std::string normal;            // Tangent-space normal map.
+    std::string occlusion;         // Ambient occlusion in red.
+    std::string emission;          // Emissive color, sRGB.
+    Color emissive = 0x000000;     // Linear emissive factor. Values above 1 are allowed.
+    float normalScale = 1, occlusionStrength = 1;
+};
+// Stable asset IDs. Each referenced file gets a sidecar "<file>.meta" holding a random 128-bit ID, created the
+// first time a level, prefab or material that uses it is saved. Those files store an ID table, so a reference
+// to a missing file is found again by ID when the file was renamed or moved together with its .meta.
+std::string assetId(const std::filesystem::path& file);                              // Reads or creates.
+std::map<std::string, std::filesystem::path> findAssets(const std::filesystem::path& root); // ID to file.
+// Dependency queries. assetDependencies lists the files a .level, .prefab or .material refers to (absolute,
+// normalized, without glTF "#" suffixes); other files have none. findDependents lists the levels, prefabs
+// and materials under root that refer to file directly. Files that fail to load are skipped with a warning.
+std::vector<std::filesystem::path> assetDependencies(const std::filesystem::path& file);
+std::vector<std::filesystem::path> findDependents(const std::filesystem::path& root, const std::filesystem::path& file);
+// Renames or moves an asset together with its .meta sidecar.
+void moveAsset(const std::filesystem::path& from, const std::filesystem::path& to);
+// Copies files (source to destination) with their .meta IDs. Levels, prefabs and materials among them are
+// rewritten so references to other copied files point at the copies. Destination folders are created.
+void copyAssets(const std::vector<std::pair<std::filesystem::path, std::filesystem::path>>& copies);
+// MATERIAL2 text files (MATERIAL1 still loads). Texture paths are stored relative to the material file. Both throw on failure.
+Material loadMaterial(const std::filesystem::path& path);
+void saveMaterial(const Material& material, const std::filesystem::path& path);
+enum class Body { None, Fixed, Dynamic };
+enum class GameRole { None, Player, Pickup, Hazard, Finish };
+struct Object {
+    std::string name = "Box", model = "@box"; // An empty model makes a transform-only group.
+    Transform transform;
+    Material material;
+    // A .material file shared with other objects. Empty: the material belongs to this object alone.
+    // material holds the file's values; Level::load reloads them and keeps these if the file is missing.
+    std::string materialFile;
+    // Set on the root of a prefab instance: the .prefab file. The root's descendants are the prefab's parts;
+    // Level::load rebuilds them from the file (refreshPrefabs) and keeps the root's name, transform and parent.
+    std::string prefab;
+    Body body = Body::None;
+    float mass = 1, friction = .6f, bounce = .2f;
+    bool visible = true, cast = true;
+    int parent = -1;
+    // Collision layer 0 to 15, and the layers this body collides with (bit n = layer n). Two bodies collide
+    // only when each one's mask includes the other's layer. Ray casts filter by layer too.
+    uint8_t layer = 0;
+    uint16_t collides = 0xffff;
+    // A trigger is a Fixed body that others pass through. Physics::contacts() reports who enters and leaves.
+    bool trigger = false;
+    GameRole role = GameRole::None;
+    float driveSpeed = 10, response = 11;
+};
+// Image-based lighting data. Linear radiance, equirectangular (v = 0 is +Y, u = 0.5 looks along +X).
+// mips[k] is prefiltered for roughness min(k / 5, 1). sh holds irradiance spherical harmonics with the
+// basis constants folded in: E(n) = sh0 + sh1 y + sh2 z + sh3 x + sh4 xy + sh5 yz + sh6 (3z^2 - 1) + sh7 xz
+// + sh8 (x^2 - y^2).
+struct Environment {
+    struct Mip {
+        int width, height;
+        std::vector<float> rgba;
+    };
+    std::vector<Mip> mips;
+    float sh[9][3]{};
+};
+// file: an image path, or empty for a procedural sky. Takes about 0.1 to 0.3 s. Run it on a job.
+Environment buildEnvironment(const std::string& file, Color zenith, Color horizon, Color ground);
+// An unshadowed light. Point and spot lights fall off with inverse square distance. A positive range
+// fades them smoothly to zero at that distance. Cone angles are half-angles in radians.
+struct Light {
+    enum class Type : uint8_t { Directional, Point, Spot };
+    Type type = Type::Point;
+    Vec3 position{-2, 3, -2}, direction{0, -1, 0}; // Direction the light travels.
+    Color color = 0xffac68;
+    float intensity = 22, range = 0, inner = .35f, outer = .5f;
+};
+struct Level {
+    std::vector<Object> objects;
+    // The sun is the shadowed directional light. Its shadows use cascades out to shadowDistance.
+    Vec3 sun{.55f, 1, .4f};
+    float sunlight = 3.4f, shadowDistance = 60;
+    bool shadows = true;
+    std::vector<Light> lights{Light{}}; // Unshadowed extra lights. At most 16.
+    // Image-based lighting. environment is an equirectangular image (Radiance .hdr, or LDR treated as sRGB).
+    // Empty: a sky from the zenith, horizon and ground colors. ambient scales the environment's light on
+    // objects. The HDR background shows the environment unscaled.
+    std::string environment;
+    Color zenith = 0x3d6db5, horizon = 0xb9cde6, ground = 0x4a4540;
+    float ambient = .4f;
+    void validate() const;
+    std::vector<Matrix> matrices() const;
+    void save(const std::filesystem::path& path) const;
+    static Level load(const std::filesystem::path& path);
+};
+// Editing operations on several objects. Indices must be valid; duplicates and order do not matter.
+// Applies a world-space change (row vectors: world' = world * delta). An object whose ancestor is also
+// listed moves with that ancestor and is skipped.
+void transformObjects(Level& level, const std::vector<int>& objects, const Matrix& delta);
+// Removes objects. Children of a removed object move to its nearest kept ancestor and keep their world pose.
+void removeObjects(Level& level, const std::vector<int>& objects);
+// Appends copies. A copied child of a copied parent links to the parent's copy. Returns the copies' indices.
+std::vector<int> duplicateObjects(Level& level, const std::vector<int>& objects);
+// Prefabs are level files with one root (index 0) and its descendants. savePrefab writes objects[root] and
+// its descendants, with the root at the origin and no prefab link. loadPrefab returns them like importGltf.
+void savePrefab(const Level& level, int root, const std::filesystem::path& path);
+std::vector<Object> loadPrefab(const std::filesystem::path& path);
+// Thumbnail scenes for editors. previewLevel shows one file: a model (OBJ, glTF, GLB), a prefab, or a
+// material on a sphere; it throws for other files. previewCamera frames the visible objects from above and
+// to the side, using their mesh bounds. Both decode files: call them on a worker thread.
+Level previewLevel(const std::filesystem::path& file);
+Camera previewCamera(const Level& level, float fov = 30);
+// The sample scene: a floor, a plinth, spheres, the crystal and the glTF beacon. The engine's samples share
+// one folder; a project keeps models and textures apart.
+Level starterLevel(const std::filesystem::path& models, const std::filesystem::path& textures);
+inline Level starterLevel(const std::filesystem::path& assets) { return starterLevel(assets, assets); }
+// The project subfolder for a file type: "Models", "Textures", "Materials", "Prefabs" or "Levels"; "" for others.
+std::string assetFolder(const std::filesystem::path& file);
+// A project is a folder with "project.engine": its name and the start level, relative to the folder.
+struct Project {
+    std::string name;
+    std::string level = "Levels/Main.level";
+    std::filesystem::path folder; // Absolute.
+    static Project load(const std::filesystem::path& folder);
+    void save() const;
+};
+// Makes Assets/{Models,Textures,Materials,Prefabs} and Levels, a start level and the project file in an empty
+// or new folder. starter sorts engineAssets into those folders (copyAssets) and saves the sample scene;
+// otherwise the level is empty.
+Project createProject(const std::filesystem::path& folder, const std::string& name, bool starter,
+                      const std::filesystem::path& engineAssets);
+// Recently opened projects, newest first (RECENT1 text file). A missing file reads as an empty list.
+struct RecentProject {
+    std::filesystem::path folder;
+    std::string name;
+    int64_t opened = 0; // Seconds since 1970.
+};
+std::vector<RecentProject> readRecent(const std::filesystem::path& file);
+void writeRecent(const std::filesystem::path& file, const std::vector<RecentProject>& list);
+// Moves project to the front with the current time.
+std::vector<RecentProject> touchRecent(std::vector<RecentProject> list, const Project& project);
+// Rebuilds every prefab instance's parts from its file. Rebuilt parts move to the end of the object list.
+// With keepMissing, an instance whose file cannot be read keeps its parts and a warning is logged;
+// otherwise the error is thrown. Prefabs inside prefabs are not linked: nested links are cleared.
+void refreshPrefabs(Level& level, bool keepMissing);
+// Reads a .gltf or .glb file into objects with parent indices relative to the returned list.
+// Parents come before children. Append to Level::objects and offset parent indices.
+std::vector<Object> importGltf(const std::string& path);
+// Frees parsed glTF files kept for the current load batch. Lighting::prepare and Physics call it.
+void releaseImports();
+class Physics {
+    struct Data;
+    std::unique_ptr<Data> data;
+
+  public:
+    explicit Physics(const Level& level);
+    ~Physics();
+    void step(float seconds);
+    void impulse(size_t object, Vec3 impulse);
+    Vec3 velocity(size_t object) const;
+    std::vector<Matrix> matrices() const;
+    struct Hit {
+        size_t object;      // Index in the level.
+        Vec3 point, normal; // World space. The normal faces the ray.
+        float distance;
+    };
+    // The nearest body along the ray, from `from` for `length` meters in `direction` (any length, not zero).
+    // Only bodies on a layer in `layers` count. Triggers are skipped.
+    std::optional<Hit> raycast(Vec3 from, Vec3 direction, float length, uint16_t layers = 0xffff) const;
+    struct Contact {
+        size_t a, b;  // Object indices, a < b.
+        bool begin;   // false: the bodies separated (or left the trigger).
+        bool trigger; // One of the two is a trigger.
+    };
+    // Contacts that began or ended since the last call, in the order the steps found them.
+    std::vector<Contact> contacts();
+};
+// Post-processing for Lighting::render. Studio keeps these per session. They are not saved in levels.
+struct PostSettings {
+    float exposure = 1;    // Multiplies scene light before tone mapping.
+    float bloom = .06f;    // Bloom strength. 0 removes the bloom passes from the frame graph.
+    float threshold = 1.2f; // Linear brightness where bloom starts.
+    bool antialias = true; // FXAA after tone mapping.
+    bool ssao = true;      // Screen-space ambient occlusion. Adds a depth prepass, an AO pass and a blur.
+    float aoRadius = .6f;  // Sample radius in meters.
+    float aoStrength = 1.2f;
+};
+class Lighting {
+    struct Data;
+    std::unique_ptr<Data> data;
+    uint32_t drawShadows(const Level& level, std::span<const Matrix> poses, const Camera& camera, float aspect,
+                         uint16_t view);
+    enum class Mode : uint8_t { Color, Depth, AfterDepth }; // AfterDepth: color over a prepass's depth.
+    Stats drawColor(const Level& level, std::span<const Matrix> poses, const Camera& camera, uint16_t width,
+                    uint16_t height, uint16_t view, bool clear, bool linear, uint16_t framebuffer,
+                    Mode mode = Mode::Color, uint16_t ao = UINT16_MAX);
+
+  public:
+    explicit Lighting(const std::filesystem::path& shaders);
+    ~Lighting();
+    // Starts background loads for assets the level uses and is missing, and frees assets it no longer
+    // uses. Returns at once. Validates the level. Call on the render thread.
+    void request(const Level& level, Jobs& jobs);
+    // Uploads finished loads. Call once per frame on the render thread. Returns the loads still running.
+    // A failed asset is logged and listed by failures(). Its object is not drawn until a later request.
+    size_t poll();
+    // Hot reload: drops assets whose source file changed since its load started and requests them again,
+    // including earlier failures. Returns the number of assets reloaded. Call about once per second.
+    size_t reload(const Level& level, Jobs& jobs);
+    size_t pending() const;
+    std::map<std::string, std::string> failures() const; // Key to error message.
+    // request, wait for every load, poll. Throws the first failure. For tools and tests.
+    void prepare(const Level& level, Jobs& jobs);
+    std::optional<size_t> pick(const Level& level, std::span<const Matrix> poses, Vec3 eye, Vec3 ray) const;
+    // Uses four consecutive views: three sun shadow cascades, then color into the view's own framebuffer.
+    // Tone mapping happens in the material shader. Use render for the HDR path.
+    Stats draw(const Level& level, std::span<const Matrix> poses, const Camera& camera, uint16_t width,
+               uint16_t height, uint16_t view = 0, bool clear = true);
+    // HDR frame through a FrameGraph: shadow and scene, bloom, ACES tone mapping and FXAA. Uses consecutive
+    // views from firstView (Stats::views reports how many). framebuffer is a bgfx framebuffer index for the
+    // final image. UINT16_MAX means the backbuffer. x and y place the final image inside it, for an editor
+    // viewport. Scene targets are width x height either way.
+    Stats render(const Level& level, std::span<const Matrix> poses, const Camera& camera, uint16_t width,
+                 uint16_t height, const PostSettings& post, uint16_t firstView = 0, uint16_t framebuffer = UINT16_MAX,
+                 uint16_t x = 0, uint16_t y = 0);
+};
+} // namespace engine
