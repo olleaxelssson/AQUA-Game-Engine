@@ -1,4 +1,6 @@
-# C++ graphics workspace
+# AQUA Engine
+
+**AQUA** stands for **Axelsson Quantum Unified Architecture**. This C++20 game engine includes a [reusable runtime](Runtime/README.md) and the [Studio editor](Docs/Studio.md).
 
 ## Status and history
 

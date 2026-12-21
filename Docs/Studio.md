@@ -1,4 +1,6 @@
-# Studio and the engine runtime
+# Studio and the AQUA Engine runtime
+
+Studio is the level editor for [AQUA Engine](../README.md) (Axelsson Quantum Unified Architecture).
 
 Open **Studio.cmd** from D:\Github\Engine. The default backend is Direct3D 11. Run **Studio.cmd --vk** or **Studio.cmd --gl** to select another backend. Save first and reopen the same level. Use **BuildStudio.cmd** to rebuild the editor. **BuildEngine.cmd** builds and tests the reusable library independently. **BuildWorld.cmd** builds the editor, Highland and its simulation checks.
 

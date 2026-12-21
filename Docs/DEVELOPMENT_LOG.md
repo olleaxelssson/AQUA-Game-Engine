@@ -1,6 +1,10 @@
-# Development log
+# AQUA Engine development log
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
+
+## 2026-12-22 — Engine name
+
+The project is now called **AQUA Engine**. AQUA stands for **Axelsson Quantum Unified Architecture**. The CMake target remains `Engine::Runtime`.
 
 ## 2026-12-22 (30) — Levels of detail and octahedral impostors
 

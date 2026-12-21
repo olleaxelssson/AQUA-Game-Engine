@@ -1,4 +1,6 @@
-# Engine roadmap
+# AQUA Engine roadmap
+
+[AQUA](../README.md) stands for **Axelsson Quantum Unified Architecture**.
 
 Status values: **Done** (implemented and covered by an automated test), **Built** (implemented and compiled, checked only by hand or not at all), **Partial** (works with stated limits), **Planned**, **Blocked** (needs a decision or a missing dependency). Update a line when its status changes. Record the work itself in [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md).
 

@@ -1,4 +1,6 @@
-# Engine runtime
+# AQUA Engine runtime
+
+`Engine::Runtime` is the C++20 library for [AQUA Engine](../README.md) (Axelsson Quantum Unified Architecture).
 
 Run **Scripts\BuildEngine.cmd** in D:\Github\Engine. It builds the C++20 static library in build/engine/Runtime and runs CTest. This build uses the local bgfx, bx and bimg trees. It does not build Highland or the bgfx examples. The Windows GPU tests require a graphics session. See [Studio and the engine runtime](../Docs/Studio.md) for materials, lights, asset jobs, scene files, the editor and Jolt physics.
 
