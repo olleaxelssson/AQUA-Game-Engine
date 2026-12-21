@@ -2,7 +2,7 @@
 
 Status values: **Done** (implemented and covered by an automated test), **Built** (implemented and compiled, checked only by hand or not at all), **Partial** (works with stated limits), **Planned**, **Blocked** (needs a decision or a missing dependency). Update a line when its status changes. Record the work itself in [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md).
 
-Highland (Highland/) is a test client. Studio (Studio/) is the editor. Neither defines engine architecture. Engine::Runtime must build and run without either.
+Highland (Highland/) and Slipline (Slipline/) are test clients. Studio (Studio/) is the editor. Neither defines engine architecture. Engine::Runtime must build and run without either.
 
 ## Audit, 2026-12-21
 
@@ -36,6 +36,7 @@ The Runtime library itself does not include bgfx example code. Only Studio and H
 
 | Item | Status | Notes |
 |---|---|---|
+| Meshes made in code | Done | `Lighting::setMesh` adds or replaces a mesh under an `@name` key. Slipline builds its roads, cars and scenery with it. |
 | OBJ import | Done | Unchanged. OBJ data is not converted from right-handed to left-handed space, so OBJ models appear mirrored on Z. Fixing it changes existing levels. |
 | glTF 2.0 and GLB import | Done | cgltf 1.15 from bgfx/3rdparty. Meshes, primitives, node hierarchy, TRS and matrix transforms, base color, metallic-roughness, normal, occlusion and emissive textures, embedded and external images. |
 | Shared parse during a load batch | Done | One parse per glTF file per `Lighting::prepare`. |

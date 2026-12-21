@@ -244,6 +244,19 @@ void Lighting::request(const Level& level, Jobs& jobs) {
         });
     }
 }
+void Lighting::setMesh(const std::string& key, std::vector<LitVertex> v) {
+    if (key.size() < 2 || key[0] != '@' || key == "@box" || key == "@sphere" || v.empty() || v.size() % 3)
+        throw std::invalid_argument("A mesh made in code needs whole triangles and its own @ name: " + key);
+    auto& d = *data;
+    auto h = bgfx::createVertexBuffer(bgfx::copy(v.data(), uint32_t(v.size() * sizeof(LitVertex))), d.layout);
+    if (!bgfx::isValid(h))
+        throw std::runtime_error("Mesh upload failed: " + key);
+    if (auto old = d.models.find(key); old != d.models.end())
+        bgfx::destroy(old->second);
+    d.models[key] = h;
+    d.bounds[key] = boundsOf(v);
+    d.triangles[key] = std::move(v);
+}
 size_t Lighting::poll() {
     ENGINE_PROFILE("Upload assets");
     auto& d = *data;

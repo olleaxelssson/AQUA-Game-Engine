@@ -253,6 +253,9 @@ class Lighting {
     // Starts background loads for assets the level uses and is missing, and frees assets it no longer
     // uses. Returns at once. Validates the level. Call on the render thread.
     void request(const Level& level, Jobs& jobs);
+    // Adds or replaces a mesh made in code. Use a key that starts with '@' as an Object::model. Call before the
+    // request for the level that uses it: request frees meshes the level does not use.
+    void setMesh(const std::string& key, std::vector<LitVertex> triangles);
     // Uploads finished loads. Call once per frame on the render thread. Returns the loads still running.
     // A failed asset is logged and listed by failures(). Its object is not drawn until a later request.
     size_t poll();

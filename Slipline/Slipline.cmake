@@ -1,0 +1,8 @@
+add_executable(Slipline WIN32 EXCLUDE_FROM_ALL "${CMAKE_CURRENT_LIST_DIR}/main.cpp")
+target_link_libraries(Slipline PRIVATE example-common Engine::Runtime winmm)
+target_compile_features(Slipline PRIVATE cxx_std_20)
+target_compile_definitions(Slipline PRIVATE ENTRY_CONFIG_IMPLEMENT_MAIN=1 NOMINMAX _CRT_SECURE_NO_WARNINGS)
+target_link_options(Slipline PRIVATE /ENTRY:mainCRTStartup)
+add_executable(SliplineChecks EXCLUDE_FROM_ALL "${CMAKE_CURRENT_LIST_DIR}/checks.cpp")
+target_link_libraries(SliplineChecks PRIVATE Engine::Runtime)
+target_compile_definitions(SliplineChecks PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)

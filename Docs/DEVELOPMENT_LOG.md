@@ -2,6 +2,29 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-21 (19) — Slipline, a time-attack racer
+
+Olle asked for a more advanced driving game in the style of an arcade time-attack racer. It is a separate client with its own name, tracks and look. Highland is unchanged.
+
+### Changed
+
+- **Slipline.** Five tracks from text files, with loops, jumps, banks, boosts, dirt and ice. Medals, checkpoints, ghosts, saved records, keyboard and gamepad input, streamed synthesized sound. See [Slipline.md](Slipline.md).
+- **Car model.** A kinematic model on a sampled road frame, at 120 Hz. It does not use Jolt: records are input lists, so each run must replay exactly.
+- **Engine.** `Lighting::setMesh` adds meshes made in code. Before, the lit renderer loaded meshes from files only.
+
+### Verified
+
+- `SliplineChecks`: track file errors, loop contact and falling, jumps, surface order, drift, rails, boost, respawn. For each track: no self-crossing, a clean autopilot run, an identical replay, a clean run with keyboard-only steering, and record save, reload and rejection.
+- `TestSlipline.ps1`: a finished run with its saved record, and pictures on D3D11, Vulkan and OpenGL.
+- Key messages sent to the window: track selection, driving, pause, and the automatic respawn.
+- BuildEngine (4 of 4), TestStudio, TestCourse, TestCampaign, TestDirector, TestWorld, TestSwitch and Test pass.
+
+### Left
+
+- Not tested: a physical gamepad, and the sound by ear. The handling needs tuning by a person.
+- Ambient occlusion is off in Slipline. Its half-size depth makes stripes on distant surfaces.
+- Cars do not touch each other. Records are local.
+
 ## 2026-12-21 (18) — Collision layers, triggers, contact events and ray casts
 
 Olle asked to continue the roadmap without changing the UI. Engine work only. The Phase 2 import cache waits: the samples are 267 B to 6.6 KB, so there is no slow import to measure.
