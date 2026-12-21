@@ -291,6 +291,10 @@ void Level::validate() const {
             throw std::runtime_error("Unknown collision shape on " + o.name);
         if (o.collider == Collider::Mesh && (o.body == Body::Dynamic || o.trigger))
             throw std::runtime_error("An exact mesh shape needs a static body that is not a trigger: " + o.name);
+        if ((o.model == "@terrain") != bool(o.terrain))
+            throw std::runtime_error("The model @terrain needs a terrain, and a terrain needs that model: " + o.name);
+        if (o.terrain && (o.body == Body::Dynamic || o.trigger || o.collider != Collider::Auto))
+            throw std::runtime_error("Terrain needs a static body with the automatic shape, or no body: " + o.name);
         if (!o.joints.empty() && (o.body != Body::Dynamic || o.joints.size() > 8))
             throw std::runtime_error("Joints need a dynamic body, at most 8 for each: " + o.name);
         for (auto& j : o.joints) {
@@ -348,8 +352,18 @@ template <class Fn> static void mapFiles(Material& m, Fn fn) {
     for (auto* key : {&m.texture, &m.surface, &m.normal, &m.occlusion, &m.emission})
         *key = mapFile(*key, fn);
 }
+template <class Fn> static void mapTerrain(Object& o, Fn fn) {
+    if (!o.terrain)
+        return;
+    auto copy = std::make_shared<Terrain>(*o.terrain);
+    for (auto& l : copy->layers)
+        l.texture = mapFile(l.texture, fn);
+    if (copy->layers != o.terrain->layers)
+        o.terrain = std::move(copy);
+}
 template <class Fn> static void mapFiles(Object& o, Fn fn) {
     o.model = mapFile(o.model, fn);
+    mapTerrain(o, fn);
     mapFiles(o.material, fn);
     for (auto* file : {&o.materialFile, &o.prefab})
         if (!file->empty())
@@ -634,6 +648,28 @@ void Level::save(const std::filesystem::path& path) const {
                 f << "\n";
             }
     }
+    if (auto n = std::count_if(objects.begin(), objects.end(), [](auto& o) { return bool(o.terrain); })) {
+        f << "TERRAIN " << n << "\n";
+        for (size_t i = 0; i < objects.size(); i++) {
+            auto stored = objects[i];
+            if (!stored.terrain)
+                continue;
+            mapTerrain(stored, relative);
+            auto& t = *stored.terrain;
+            t.validate();
+            f << i << " " << t.cells << " " << t.size;
+            for (auto& l : t.layers)
+                f << " " << l.color << std::quoted(l.texture) << " " << l.tile;
+            for (size_t k = 0; k < t.heights.size(); k++)
+                f << (k % size_t(t.cells + 1) ? " " : "\n") << t.heights[k];
+            for (size_t k = 0; k < t.weights.size(); k++) {
+                f << (k % size_t(t.cells + 1) ? " " : "\n");
+                for (int c = 1; c < 4; c++) // The first is what the others leave of 255.
+                    f << int(t.weights[k][c]) << (c < 3 ? " " : "");
+            }
+            f << "\n";
+        }
+    }
     f.close();
     std::filesystem::rename(temp, path);
 }
@@ -710,8 +746,8 @@ Level Level::load(const std::filesystem::path& path) {
         if (version != "LEVEL1" && version != "LEVEL2")
             mapFiles(o, local);
     }
+    AssetLinks links;
     if (tabled) { // Find files that moved since the save.
-        AssetLinks links;
         links.read(f);
         auto relink = links.relinker(local, path);
         level.environment = mapFile(level.environment, relink);
@@ -770,6 +806,34 @@ Level Level::load(const std::filesystem::path& path) {
                 c.values[name] = value;
             }
             level.objects[index].components.push_back(std::move(c));
+        }
+        more = bool(f >> magic);
+    }
+    if (more && magic == "TERRAIN") {
+        size_t n = 0, index = 0;
+        if (!(f >> n) || n > level.objects.size())
+            throw std::runtime_error("Invalid terrain");
+        while (n--) {
+            int cells = 0;
+            float size = 0;
+            if (!(f >> index >> cells >> size) || index >= level.objects.size() || level.objects[index].terrain)
+                throw std::runtime_error("Invalid terrain");
+            auto t = std::make_shared<Terrain>(cells, size); // Refuses sizes that it does not support.
+            for (auto& l : t->layers)
+                f >> l.color >> std::quoted(l.texture) >> l.tile;
+            for (auto& h : t->heights)
+                f >> h;
+            for (auto& w : t->weights) {
+                int a = 0, b = 0, c = 0;
+                if (!(f >> a >> b >> c) || std::min({a, b, c}) < 0 || std::max({a, b, c}) > 255 || a + b + c > 255)
+                    throw std::runtime_error("Invalid terrain");
+                w = {uint8_t(255 - a - b - c), uint8_t(a), uint8_t(b), uint8_t(c)};
+            }
+            t->validate();
+            auto& o = level.objects[index];
+            o.terrain = std::move(t);
+            mapTerrain(o, local);
+            mapTerrain(o, links.relinker(local, path));
         }
         more = bool(f >> magic);
     }
@@ -899,7 +963,7 @@ Camera previewCamera(const Level& level, float fov) {
         if (o.model.empty() || !o.visible)
             continue;
         auto& m = poses[i].m;
-        for (auto& v : readModel(o.model)) { // Row vectors: world = local * M.
+        for (auto& v : readMesh(o)) { // Row vectors: world = local * M.
             auto p = v.pos;
             Vec3 w{p.x * m[0] + p.y * m[4] + p.z * m[8] + m[12], p.x * m[1] + p.y * m[5] + p.z * m[9] + m[13],
                    p.x * m[2] + p.y * m[6] + p.z * m[10] + m[14]};
@@ -953,6 +1017,7 @@ std::vector<std::filesystem::path> assetDependencies(const std::filesystem::path
                 continue;
             }
             o.model = mapFile(o.model, add);
+            mapTerrain(o, add);
             if (!o.materialFile.empty())
                 add(o.materialFile);
             else

@@ -1348,6 +1348,87 @@ int run(int argc, char** argv) {
         a.load(file); // No file is fine.
         std::cout << "Input actions passed\n";
     }
+    {
+        Terrain t(32, 64);
+        CHECK(t.height(3, -7) == 0 && t.mesh().size() == 32 * 32 * 6)
+        t.apply({.x = 10, .z = 4, .radius = 8, .amount = 5});
+        CHECK(std::abs(t.height(10, 4) - 5) < 1e-4f && t.height(-10, 4) == 0 && t.height(19, 4) == 0)
+        t.apply({.kind = Terrain::Brush::Kind::Flatten, .x = 10, .z = 4, .radius = 3, .amount = 1, .height = 2});
+        CHECK(std::abs(t.height(10, 4) - 2) < 1e-4f)
+        float before = t.height(10, 6);
+        t.apply({.kind = Terrain::Brush::Kind::Smooth, .x = 10, .z = 6, .radius = 6, .amount = 1});
+        CHECK(t.height(10, 6) != before)
+        for (int i = 0; i < 400; i++) // Weak strokes must also finish.
+            t.apply({.kind = Terrain::Brush::Kind::Paint, .x = -20, .z = -20, .radius = 5, .amount = .02f, .layer = 2});
+        auto painted = t.weights[size_t(6) * 33 + 6];
+        CHECK(painted[2] == 255 && painted[0] == 0 && t.weights[size_t(16) * 33 + 16][0] == 255)
+        t.validate();
+        t.hills(7, 12, 40), t.paintBySlope(), t.validate();
+        auto again = Terrain(32, 64);
+        again.hills(7, 12, 40);
+        CHECK(again.heights == t.heights && *std::max_element(t.heights.begin(), t.heights.end()) > 4)
+        // The ray, the height, the triangles and the physics shape must agree.
+        Level world;
+        world.lights.clear();
+        Object o;
+        o.name = "Land", o.model = "@terrain", o.body = Body::Fixed;
+        o.transform.position = {5, -3, 2}, o.transform.scale = {1.5f, 2, 1.25f};
+        t.layers[1].texture = "missing-ground.ppm";
+        o.terrain = std::make_shared<Terrain>(t);
+        world.objects = {o};
+        {
+            Physics physics(world);
+            auto mesh = t.mesh();
+            for (int i = 0; i < 300; i++) {
+                float x = std::fmod(i * 7.313f, 62.f) - 31, z = std::fmod(i * 3.717f, 62.f) - 31, h = t.height(x, z);
+                auto ray = t.raycast({x, 100, z}, {0, -1, 0});
+                CHECK(ray && std::abs(100 - *ray - h) < 1e-3f)
+                auto hit = physics.raycast({5 + x * 1.5f, 60, 2 + z * 1.25f}, {0, -1, 0}, 200);
+                CHECK(hit && std::abs(hit->point.y - (h * 2 - 3)) < .03f && hit->normal.y > .2f)
+                Vec3 eye{-40, 30, -35}, way{x + 40, h - 30, z + 35};
+                auto slanted = t.raycast(eye, way); // Meets the point, or a hill in front of it.
+                CHECK(slanted && *slanted < 1.001f)
+                CHECK(std::abs(eye.y + way.y * *slanted - t.height(eye.x + way.x * *slanted, eye.z + way.z * *slanted)) < .01f)
+            }
+            for (size_t i = 0; i < mesh.size(); i += 3) {
+                auto a = mesh[i].pos, b = mesh[i + 1].pos, c = mesh[i + 2].pos;
+                CHECK(std::abs(t.height((a.x + b.x + c.x) / 3, (a.z + b.z + c.z) / 3) - (a.y + b.y + c.y) / 3) < 1e-3f)
+            }
+            CHECK(!t.raycast({0, 100, 0}, {0, 1, 0}) && !t.raycast({100, 100, 0}, {0, -1, 0}))
+            Character walker(physics, {5, 40, 2});
+            for (int i = 0; i < 600; i++)
+                walker.move({0, walker.grounded() ? -1.f : -12.f, 0}, 1 / 60.f);
+            CHECK(walker.grounded() && std::abs(walker.feet().y - (t.height((walker.feet().x - 5) / 1.5f, (walker.feet().z - 2) / 1.25f) * 2 - 3)) < .3f)
+        }
+        auto file = std::filesystem::temp_directory_path() / "engine-terrain-test.level";
+        world.save(file);
+        auto back = Level::load(file);
+        auto& r = *back.objects.at(0).terrain;
+        CHECK(r.heights == t.heights && r.weights == t.weights && r.size == t.size && std::filesystem::path(r.layers[1].texture).filename() == "missing-ground.ppm" &&
+              std::filesystem::path(r.layers[1].texture).is_absolute() && r.layers[0] == t.layers[0])
+        std::filesystem::remove(file);
+        auto refuses = [](auto fn) {
+            try {
+                fn();
+            } catch (const std::exception&) {
+                return true;
+            }
+            return false;
+        };
+        CHECK(refuses([] { Terrain(33, 64); }) && refuses([] { Terrain(32, 1); }))
+        for (int i = 0; i < 5; i++) {
+            auto bad = world;
+            auto& b = bad.objects[0];
+            auto damaged = t;
+            if (i == 0) b.terrain = nullptr;
+            if (i == 1) b.model = "@box";
+            if (i == 2) b.body = Body::Dynamic;
+            if (i == 3) b.trigger = true;
+            if (i == 4) damaged.heights[5] = NAN, b.terrain = std::make_shared<Terrain>(damaged);
+            CHECK(refuses([&] { bad.save(file); }))
+        }
+        std::cout << "Terrain passed\n";
+    }
     info("test", "value {}", 42);
     auto history = logHistory();
     CHECK(!history.empty() && history.back().text == "value 42" && history.back().channel == "test")

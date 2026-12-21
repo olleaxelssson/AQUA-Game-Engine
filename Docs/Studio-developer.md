@@ -35,7 +35,7 @@ Select an object with a body. In **Body and parent**, select its shape below the
 | Automatic shape | A ball for a sphere, a box around all other models. |
 | Box, Sphere, Capsule | Simple shapes around the model. The capsule follows the longest side. |
 | Convex hull | Wraps the model tightly but closes hollows. Use it for moving objects with an irregular form. |
-| Exact mesh | Follows each triangle. Use it for arches, rooms and terrain. The body must be Static and not a trigger. |
+| Exact mesh | Follows each triangle. Use it for arches, rooms and caves. The body must be Static and not a trigger. |
 
 To see the shapes, select **Developer → Overlays → Colliders**. To set the shape of many objects, select them and run `collider hull` in the command line. An older build of Studio cannot open a level that uses these shapes.
 
@@ -93,3 +93,7 @@ The cutscene has its own Undo and Redo, separate from the scene.
 ## Verification
 
 Run Scripts/TestDeveloper.ps1. It operates the panels with clicks and keys in an isolated folder, then compares render views on Direct3D 11, Vulkan and OpenGL.
+
+## Terrain
+
+Use **Tools → Terrain** to add, sculpt and paint ground. See [Terrain.md](Terrain.md).

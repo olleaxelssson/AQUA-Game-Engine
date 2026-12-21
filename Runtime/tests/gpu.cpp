@@ -397,6 +397,55 @@ void exercise(const char* root, std::filesystem::path runtime) {
         CHECK(fresh.failures().empty() && !fresh.pending());
         fs::remove(texture);
     }
+    {
+        // Terrain: heights, layers and textures change the picture, and a changed part looks like a full upload.
+        Level field;
+        field.lights.clear();
+        Object o;
+        o.model = "@terrain", o.material.roughness = 1, o.material.metallic = 0;
+        Terrain t(64, 64);
+        o.terrain = std::make_shared<Terrain>(t);
+        field.objects = {o};
+        Camera above;
+        above.eye = {0, 55, -35};
+        light.prepare(field, jobs);
+        auto look = [&](Lighting& l, uint32_t* parts = nullptr) {
+            auto s = l.draw(field, field.matrices(), above, sizePx, sizePx);
+            if (parts)
+                *parts = s.queued;
+            std::vector<unsigned char> result(sizePx * sizePx * 4);
+            bgfx::blit(4, {.handle = cpu}, {.handle = rt});
+            auto completion = bgfx::read({.handle = cpu}, result.data());
+            for (int i = 0; i < 12; i++)
+                if (bgfx::frame() >= completion)
+                    return result;
+            throw std::runtime_error("GPU timeout");
+        };
+        uint32_t parts = 0;
+        auto level0 = look(light, &parts);
+        CHECK(parts == 4);
+        t.apply({.x = 0, .z = 2, .radius = 14, .amount = 9});
+        field.objects[0].terrain = std::make_shared<Terrain>(t);
+        auto hill = look(light);
+        t.apply({.kind = Terrain::Brush::Kind::Paint, .x = 8, .z = 0, .radius = 14, .amount = 1, .layer = 3});
+        field.objects[0].terrain = std::make_shared<Terrain>(t);
+        auto painted = look(light);
+        t.layers[0].texture = (runtime / "assets/grid.ppm").string(), t.layers[0].color = 0xffffff;
+        field.objects[0].terrain = std::make_shared<Terrain>(t);
+        light.prepare(field, jobs);
+        auto textured = look(light);
+        Lighting whole(runtime / "shaders");
+        whole.prepare(field, jobs);
+        auto complete = look(whole);
+        std::cout << "changed pixels terrain hill/paint/texture " << changed(level0, hill) << " " << changed(hill, painted) << " "
+                  << changed(painted, textured) << "\n";
+        CHECK(changed(level0, hill) > 300 && changed(hill, painted) > 300 && changed(painted, textured) > 2000);
+        CHECK(changed(textured, complete) == 0);
+        float reach = 0;
+        CHECK(light.pick(field, field.matrices(), {0, 50, 2}, {0, -1, 0}, &reach) == 0 && std::abs(reach - 41) < .01f);
+        field.objects.clear();
+        look(light); // Frees the terrain.
+    }
     bgfx::destroy(cpu);
     bgfx::destroy(fb);
     int green = 0, red = 0;

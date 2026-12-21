@@ -16,7 +16,7 @@ Verified by reading every Runtime source file and running BuildEngine.cmd (4 of 
 | Physics | Jolt 5.3.0 boxes and spheres. Imported meshes use a bounding box. | No capsule, hull or mesh collider. No layers, triggers, raycasts or events. |
 | Editor | Fixed three-panel layout, gizmos, picking, undo and redo, play mode, OBJ and texture import. | Depends on the bgfx example host (`example-common`, entry, ImGui wrapper). No shortcuts, multi-selection, autosave or unsaved-change guard. Rotation is entered in radians. |
 | Core | Worker pool, fixed clock, cell window. | No logging, assertions, error reporting or profiler. |
-| Missing | Audio, animation, scripting, input mapping, terrain, packaging and a standalone runtime. | |
+| Missing | Audio, animation, scripting, input mapping, packaging and a standalone runtime. | |
 
 The Runtime library itself does not include bgfx example code. Only Studio and Highland use the example host.
 
@@ -107,7 +107,7 @@ The Runtime library itself does not include bgfx example code. Only Studio and H
 |---|---|---|
 | Reusable cell window | Partial | `CellWindow` in `engine/simulation.hpp`. Synchronous. |
 | World partition with asynchronous regions and persistent object state | Planned | Generalize from Highland. |
-| Terrain, sculpting, painting | Planned | |
+| Terrain, sculpting, painting | Done | [Terrain.md](Terrain.md). One field has at most 256 x 256 cells. No levels of detail, caves or holes. |
 | Vegetation and foliage instancing | Planned | |
 | Time of day, weather | Planned | |
 

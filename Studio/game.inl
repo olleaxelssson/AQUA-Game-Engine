@@ -7,7 +7,7 @@
                            [](auto& o) { return o.role != GameRole::None; });
     }
     void rolePicker(Object& o) {
-        if (o.model.empty() || o.parent >= 0)
+        if (o.model.empty() || o.terrain || o.parent >= 0)
             return;
         int role = int(o.role);
         if (ui::Combo("##gameRole", &role,

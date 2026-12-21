@@ -11,6 +11,7 @@
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
+#include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
 #include <Jolt/Physics/Collision/ObjectLayerPairFilterMask.h>
 #include <Jolt/Physics/Collision/BroadPhase/BroadPhaseLayerInterfaceMask.h>
 #include <Jolt/Physics/Collision/BroadPhase/ObjectVsBroadPhaseLayerFilterMask.h>
@@ -65,6 +66,12 @@ JPH::RefConst<JPH::Shape> made(const JPH::ShapeSettings& settings, const Object&
 JPH::RefConst<JPH::Shape> shapeFor(const Object& o) {
     auto scale = j(o.transform.scale);
     auto kind = o.collider;
+    if (auto& t = o.terrain) {
+        t->validate();
+        float step = t->size / t->cells;
+        return made(JPH::HeightFieldShapeSettings(t->heights.data(), JPH::Vec3(-t->size / 2, 0, -t->size / 2) * scale,
+                                                  JPH::Vec3(step, 1, step) * scale, JPH::uint32(t->cells + 1)), o);
+    }
     if (kind == Collider::Auto) {
         if (o.model == "@sphere")
             return new JPH::SphereShape(scale.GetX() * .5f);
@@ -295,7 +302,7 @@ Physics::Physics(const Level& level) {
         settings.mRestitution = o.bounce;
         settings.mObjectLayer = JPH::ObjectLayerPairFilterMask::sGetObjectLayer(uint16_t(1u << o.layer), o.collides);
         settings.mIsSensor = o.trigger;
-        settings.mAllowDynamicOrKinematic = !moving && !o.components.empty() && o.collider != Collider::Mesh; // For drive().
+        settings.mAllowDynamicOrKinematic = !moving && !o.components.empty() && o.collider != Collider::Mesh && !o.terrain; // For drive().
         if (joined)
             settings.mCollisionGroup = JPH::CollisionGroup(joined, 0, JPH::uint(d.ids.size()));
         if (moving) {
@@ -465,8 +472,8 @@ void Physics::drive(size_t index, Vec3 position, Vec3 rotation, float dt) {
     auto& api = data->system.GetBodyInterface();
     if (id.IsInvalid())
         return;
-    // shortcut: Jolt keeps mesh shapes static, so they jump from pose to pose and carry nothing; split the mesh into hulls when a game needs that.
-    if (o.collider == Collider::Mesh || !api.IsAdded(id)) {
+    // shortcut: Jolt keeps mesh and terrain shapes static, so they jump from pose to pose and carry nothing; split the mesh into hulls when a game needs that.
+    if (o.collider == Collider::Mesh || o.terrain || !api.IsAdded(id)) {
         api.SetPositionAndRotation(id, j(position), turnOf(rotation), JPH::EActivation::DontActivate);
         data->wake(index);
         return;

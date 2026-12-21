@@ -104,6 +104,8 @@
     }
     static constexpr const char* jointNames[] = {"weld", "ball", "hinge", "slider", "rope"};
     static void setBody(Object& o, Body body) {
+        if (o.terrain && body == Body::Dynamic)
+            throw std::runtime_error("Terrain cannot be dynamic");
         o.body = body;
         if (body != Body::Fixed)
             o.trigger = false;
@@ -117,6 +119,8 @@
     void setCollider(Object& o, Collider shape) {
         if (shape == Collider::Mesh && (o.body == Body::Dynamic || o.trigger))
             throw std::runtime_error("An exact mesh needs a static body that is not a trigger");
+        if (o.terrain && shape != Collider::Auto)
+            throw std::runtime_error("Terrain collides with its own surface");
         o.collider = shape;
     }
     bool shown(int i) const {
@@ -174,6 +178,14 @@
                 line(turned(j.low + (j.high - j.low) * k / 24), turned(j.low + (j.high - j.low) * (k + 1) / 24), color);
         }
     }
+    // The size of an object's mesh, also of a terrain. No value while it loads.
+    std::optional<Lighting::MeshInfo> meshOf(const Object& o) const {
+        if (!o.terrain)
+            return gpu->mesh(o.model);
+        auto& t = *o.terrain;
+        auto [lo, hi] = std::minmax_element(t.heights.begin(), t.heights.end());
+        return Lighting::MeshInfo{{0, (*lo + *hi) / 2, 0}, {t.size / 2, (*hi - *lo) / 2, t.size / 2}, size_t(t.cells) * t.cells * 2};
+    }
     void overlays(const std::vector<Matrix>& poses, const Camera& view) {
         aim(view);
         canvas()->PushClipRect({vx, vy}, {vx + vw, vy + vh});
@@ -188,11 +200,11 @@
         }
         for (int i = 0; i < int(level.objects.size()); i++) {
             auto& o = level.objects[i];
-            auto info = gpu->mesh(o.model);
+            auto info = (showBounds || showColliders) ? meshOf(o) : std::nullopt;
             if (showBounds && info && shown(i))
                 boxLines(poses[i], info->center, info->extent,
                          selection.contains(i) ? IM_COL32(255, 214, 92, 255) : IM_COL32(190, 200, 215, 110));
-            if (showColliders && o.body != Body::None) {
+            if (showColliders && o.body != Body::None && !o.terrain) { // Terrain collides where it is drawn.
                 auto color = o.trigger ? IM_COL32(240, 110, 240, 255) : o.body == Body::Dynamic ? IM_COL32(255, 165, 70, 255) : IM_COL32(90, 235, 205, 255);
                 if (o.model == "@sphere" && o.collider == Collider::Auto) {
                     Vec3 c = along(poses[i], {}), a = along(poses[i], {.5f, 0, 0}, 0), b = along(poses[i], {0, .5f, 0}, 0),
@@ -405,7 +417,7 @@
         for (auto& [top, parts] : groups) {
             Vec3 lo{INFINITY, INFINITY, INFINITY}, hi = lo * -1;
             for (int i : parts)
-                if (auto info = gpu->mesh(level.objects[i].model))
+                if (auto info = meshOf(level.objects[i]))
                     for (int c = 0; c < 8; c++) {
                         auto& e = info->extent;
                         auto p = along(poses[i], info->center + Vec3{c & 1 ? e.x : -e.x, c & 2 ? e.y : -e.y, c & 4 ? e.z : -e.z});
@@ -714,6 +726,59 @@
                                     history(std::move(old));
                                 print("Removed {} components", n);
                             }};
+        c["terrain"] = {"terrain [cells] [meters]", "Add a flat terrain", 0, [this, editing](Words a) {
+                            editing();
+                            addTerrain(a.empty() ? 128 : int(number(a[0])), a.size() > 1 ? number(a[1]) : 128);
+                            print("Added terrain");
+                        }};
+        c["sculpt"] = {"sculpt <raise|lower|smooth|flatten|paint> <x> <z> <radius> <amount> [height|layer 1-4]",
+                       "Use a terrain brush once, in the terrain's own meters", 5, [this, editing](Words a) {
+                           editing();
+                           int tool = 0;
+                           for (std::string name = a[0]; tool < int(Tool::Count); tool++) {
+                               std::string known = toolNames[tool];
+                               known[0] = char(std::tolower(known[0]));
+                               if (known == name)
+                                   break;
+                           }
+                           if (tool == int(Tool::Count))
+                               throw std::runtime_error("Unknown brush " + a[0]);
+                           float last = a.size() > 5 ? number(a[5]) : tool == int(Tool::Paint) ? 1 : 0;
+                           if (tool == int(Tool::Paint) && !(last >= 1 && last <= 4))
+                               throw std::runtime_error("Use layer 1 to 4");
+                           auto brush = brushFor(Tool(tool), number(a[1]), number(a[2]), number(a[3]), number(a[4]), last, tool == int(Tool::Paint) ? int(last) - 1 : 0);
+                           editTerrain([&](Terrain& t) { t.apply(brush); });
+                           print("Terrain height {:.2f}", selectedTerrain()->height(brush.x, brush.z));
+                       }};
+        c["hills"] = {"hills <seed> <height> <width>", "Replace the heights of the terrain with hills", 3, [this, editing](Words a) {
+                          editing();
+                          float seed = number(a[0]), top = number(a[1]), width = number(a[2]);
+                          if (!(seed >= 0 && seed <= 1e6f))
+                              throw std::runtime_error("Use a seed from 0 to 1000000");
+                          editTerrain([&](Terrain& t) { t.hills(uint32_t(seed), top, width); });
+                          print("Made hills");
+                      }};
+        c["slopes"] = {"slopes", "Paint the terrain by slope and height", 0, [this, editing](Words) {
+                           editing();
+                           editTerrain([](Terrain& t) { t.paintBySlope(); });
+                           print("Painted by slope");
+                       }};
+        c["layer"] = {"layer <1-4> <texture|none> [meters]", "Set the texture of a terrain layer", 2, [this, editing](Words a) {
+                          editing();
+                          float n = number(a[0]);
+                          if (!(n >= 1 && n <= 4))
+                              throw std::runtime_error("Use layer 1 to 4");
+                          if (a[1] != "none" && !fs::is_regular_file(a[1]))
+                              throw std::runtime_error("No file " + a[1]);
+                          editTerrain([&](Terrain& t) {
+                              auto& l = t.layers[size_t(n) - 1];
+                              l.texture = a[1] == "none" ? "" : a[1];
+                              if (a.size() > 2)
+                                  l.tile = number(a[2]);
+                          });
+                          gpu->request(level, jobs);
+                          print("Layer {} uses {}", int(n), a[1]);
+                      }};
         c["copy"] = {"copy", "Copy the selection", 0, [this, editing](Words) {
                          editing(), copyObjects();
                          print("{}", message);
@@ -1075,6 +1140,11 @@
         for (auto& [model, n] : uses) {
             auto info = gpu->mesh(model);
             size_t each = info ? info->triangles : 0;
+            if (model == "@terrain") { // They can differ in size: the mean.
+                for (auto& o : level.objects)
+                    each += o.terrain ? meshOf(o)->triangles : 0;
+                each /= n;
+            }
             report.rows.push_back({model, n, each});
             report.triangles += each * n;
         }

@@ -83,6 +83,28 @@ if([double]$fly[1][0]-[double]$fly[0][0] -lt .5 -or [math]::Abs([double]$fly[1][
 "fog banana`nfog 0.1" | Set-Content "$root/bad.txt" -Encoding ascii
 "select plinth`ncomponent Switch channel 3`ncomponent Move seconds 0" | Set-Content "$root/limits.txt" -Encoding ascii
 "select copper`ncollider mesh" | Set-Content "$root/exact.txt" -Encoding ascii
+# Terrain: brushes with the mouse, then commands. One of two raised hills is undone.
+@'
+select terrain
+body dynamic
+'@ | Set-Content "$root/heavy.txt" -Encoding ascii
+"terrain 64 100`nhills 3 20 40`nslopes`nlayer 1 Runtime/assets/grid.ppm 6`nsculpt flatten 0 0 14 1 9`nsculpt paint 0 0 10 1 2`nsave" | Set-Content "$root/land.txt" -Encoding ascii
+Remove-Item "$root/Studio.level"
+Wait-Studio (Start-Studio d3d11 brushes 240 '--ui-test --terrain-check') brushes
+$lines=Get-Content "$root/Studio.level"
+$from=[array]::IndexOf($lines,'TERRAIN 1')+2
+$heights=$lines[$from..($from+128)] | ForEach-Object {$_ -split ' '} | ForEach-Object {[double]$_}
+$raised=($heights | Where-Object {$_ -gt .01}).Count
+if($heights.Count -ne 16641 -or $raised -lt 150 -or $raised -gt 750){throw "Expected one raised hill: $raised points"}
+$painted=0
+foreach($line in $lines[($from+129)..($from+257)]){$v=$line -split ' '; for($i=1;$i -lt $v.Count;$i+=3){if([int]$v[$i] -gt 100){$painted++}}}
+if($painted -lt 50){throw "The brush painted $painted points"}
+Remove-Item "$root/Studio.level"
+Wait-Studio (Start-Studio d3d11 land 60 '--run land.txt') land
+foreach($line in 'Added terrain','Made hills','Painted by slope','Layer 1 uses','Terrain height 9.00'){Expect $log $line}
+if(!(Select-String -Quiet 'Runtime/assets/grid.ppm" 6 ' "$root/Studio.level")){throw 'The level does not store the layer texture'}
+Wait-Studio (Start-Studio d3d11 heavy 60 '--run heavy.txt') heavy
+Expect $log 'Terrain cannot be dynamic'
 $views=@{shaded='0';normals='2';clay='6';wireframe='9'}
 foreach($name in $views.Keys){"view $($views[$name])`ngrid 1`ncolliders 1`nlights 1" | Set-Content "$root/$name.txt" -Encoding ascii}
 foreach($set in @(@('d3d11','shaded'),@('d3d11','normals'),@('d3d11','wireframe')),@(@('vk','shaded'),@('vk','normals'),@('vk','wireframe')),@(@('gl','shaded'),@('gl','normals'),@('gl','wireframe'))){
@@ -98,4 +120,4 @@ Wait-Studio (Start-Studio d3d11 limits 60 '--run limits.txt') limits
 Expect $log 'seconds is from 0.1 to 600'
 Wait-Studio (Start-Studio d3d11 exact 60 '--run exact.txt') exact
 Expect $log 'An exact mesh needs a static body'
-'Developer menu, command line, settings, undo, drop, repeat, report, recording, screenshot, copy, paste, cutscene editing, playback, fly camera, walk mode and render views passed'
+'Developer menu, command line, settings, undo, drop, repeat, report, recording, screenshot, copy, paste, cutscene editing, playback, fly camera, walk mode, terrain and render views passed'

@@ -1,0 +1,181 @@
+#include <engine/studio.hpp>
+#include <engine/math.hpp>
+namespace engine {
+namespace {
+constexpr float highest = 4000;
+float hash(int x, int z, uint32_t seed) {
+    uint32_t h = uint32_t(x) * 374761393u + uint32_t(z) * 668265263u + seed * 2246822519u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    return float((h ^ (h >> 16)) & 0xffffff) / 0xffffff;
+}
+float noise(float x, float z, uint32_t seed) { // 0 to 1, smooth.
+    float fx = std::floor(x), fz = std::floor(z);
+    int i = int(fx), k = int(fz);
+    float u = ease(x - fx), v = ease(z - fz);
+    return mix(mix(hash(i, k, seed), hash(i + 1, k, seed), u), mix(hash(i, k + 1, seed), hash(i + 1, k + 1, seed), u), v);
+}
+} // namespace
+Terrain::Terrain(int n, float meters) : cells(n), size(meters) {
+    if ((n != 32 && n != 64 && n != 128 && n != 256) || !(meters >= 8 && meters <= 4096))
+        throw std::invalid_argument("Use 32, 64, 128 or 256 cells and 8 to 4096 meters");
+    heights.assign(size_t(n + 1) * (n + 1), 0);
+    weights.assign(heights.size(), {255, 0, 0, 0});
+    layers[0].color = {.13f, .19f, .06f};
+    layers[1].color = {.23f, .15f, .08f};
+    layers[2].color = {.24f, .23f, .22f};
+    layers[3].color = {.55f, .44f, .27f};
+}
+void Terrain::validate() const {
+    if ((cells != 32 && cells != 64 && cells != 128 && cells != 256) || !(size >= 8 && size <= 4096) ||
+        heights.size() != size_t(cells + 1) * (cells + 1) || weights.size() != heights.size())
+        throw std::runtime_error("Invalid terrain size");
+    for (float h : heights)
+        if (!(std::abs(h) <= highest))
+            throw std::runtime_error("Terrain heights go from -4000 to 4000 meters");
+    for (auto& w : weights)
+        if (w[0] + w[1] + w[2] + w[3] != 255)
+            throw std::runtime_error("Invalid terrain layers");
+    for (auto& l : layers)
+        if (!(l.tile >= .05f && l.tile <= 1000) || !(std::min({l.color.r, l.color.g, l.color.b}) >= 0) || !std::isfinite(l.color.r + l.color.g + l.color.b))
+            throw std::runtime_error("Invalid terrain layer");
+}
+float Terrain::height(float x, float z) const {
+    float k = cells / size;
+    x = std::clamp((x + size / 2) * k, 0.f, float(cells)), z = std::clamp((z + size / 2) * k, 0.f, float(cells));
+    int i = std::min(int(x), cells - 1), j = std::min(int(z), cells - 1);
+    float u = x - i, v = z - j;
+    auto* p = &heights[size_t(j) * (cells + 1) + i];
+    float a = p[0], b = p[1], c = p[cells + 1], d = p[cells + 2];
+    return v >= u ? a + (d - c) * u + (c - a) * v : a + (b - a) * u + (d - b) * v; // Jolt splits cells the same way.
+}
+std::optional<float> Terrain::raycast(Vec3 eye, Vec3 ray) const {
+    // In grid units along x and z. Walks the cells under the ray and meets the two planes of each.
+    float k = cells / size, ox = (eye.x + size / 2) * k, oz = (eye.z + size / 2) * k, dx = ray.x * k, dz = ray.z * k;
+    float from = 0, to = INFINITY;
+    for (auto [o, d] : {std::pair{ox, dx}, std::pair{oz, dz}}) {
+        if (std::abs(d) < 1e-9f) {
+            if (o < 0 || o > cells)
+                return {};
+            continue;
+        }
+        float a = -o / d, b = (cells - o) / d;
+        from = std::max(from, std::min(a, b)), to = std::min(to, std::max(a, b));
+    }
+    if (!(from <= to))
+        return {};
+    auto cell = [&](float o, float d) { return std::clamp(int(std::floor(o + d * from + (d > 0 ? 1e-4f : d < 0 ? -1e-4f : 0))), 0, cells - 1); };
+    int i = cell(ox, dx), j = cell(oz, dz);
+    for (int guard = 0; guard < 2 * cells + 4; guard++) {
+        auto* p = &heights[size_t(j) * (cells + 1) + i];
+        float a = p[0], b = p[1], c = p[cells + 1], d = p[cells + 2], best = INFINITY;
+        for (bool second : {false, true}) {
+            // Height = a + sx * u + sz * v inside this triangle.
+            float sx = second ? b - a : d - c, sz = second ? d - b : c - a;
+            float slope = ray.y - sx * dx - sz * dz;
+            if (std::abs(slope) < 1e-9f)
+                continue;
+            float t = (a + sx * (ox - i) + sz * (oz - j) - eye.y) / slope, u = ox + dx * t - i, v = oz + dz * t - j;
+            constexpr float e = 1e-3f;
+            if (t > 0 && t < best && u >= -e && v >= -e && u <= 1 + e && v <= 1 + e && (second ? u >= v - e : v >= u - e))
+                best = t;
+        }
+        if (best < INFINITY)
+            return best;
+        float nx = dx > 0 ? (i + 1 - ox) / dx : dx < 0 ? (i - ox) / dx : INFINITY, nz = dz > 0 ? (j + 1 - oz) / dz : dz < 0 ? (j - oz) / dz : INFINITY;
+        if (nx <= nz)
+            i += dx > 0 ? 1 : -1;
+        else
+            j += dz > 0 ? 1 : -1;
+        if (std::min(nx, nz) == INFINITY || i < 0 || j < 0 || i >= cells || j >= cells)
+            return {};
+    }
+    return {};
+}
+std::vector<LitVertex> Terrain::mesh(int x0, int z0, int width, int depth) const {
+    if (x0 < 0 || z0 < 0 || width < 1 || depth < 1 || x0 + width > cells || z0 + depth > cells)
+        throw std::invalid_argument("Outside the terrain");
+    float step = size / cells;
+    auto at = [&](int x, int z) { return heights[size_t(std::clamp(z, 0, cells)) * (cells + 1) + std::clamp(x, 0, cells)]; };
+    std::vector<LitVertex> points;
+    points.reserve(size_t(width + 1) * (depth + 1));
+    for (int z = z0; z <= z0 + depth; z++)
+        for (int x = x0; x <= x0 + width; x++) {
+            LitVertex v{};
+            v.pos = {x * step - size / 2, at(x, z), z * step - size / 2};
+            v.normal = unit(Vec3{at(x - 1, z) - at(x + 1, z), 2 * step, at(x, z - 1) - at(x, z + 1)});
+            v.u = float(x) / cells, v.v = float(z) / cells;
+            points.push_back(v);
+        }
+    std::vector<LitVertex> out;
+    out.reserve(size_t(width) * depth * 6);
+    for (int z = 0; z < depth; z++)
+        for (int x = 0; x < width; x++) {
+            size_t a = size_t(z) * (width + 1) + x, c = a + width + 1;
+            for (auto i : {a, c, c + 1, a, c + 1, a + 1})
+                out.push_back(points[i]);
+        }
+    return out;
+}
+std::vector<LitVertex> Terrain::mesh() const { return mesh(0, 0, cells, cells); }
+void Terrain::apply(const Brush& b) {
+    if (!(b.radius > 0) || !std::isfinite(b.x + b.z + b.amount + b.height + b.radius) || b.layer < 0 || b.layer > 3)
+        throw std::invalid_argument("Invalid terrain brush");
+    float step = size / cells;
+    auto low = [&](float p) { return std::clamp(int(std::ceil((p - b.radius + size / 2) / step)), 0, cells); };
+    auto high = [&](float p) { return std::clamp(int(std::floor((p + b.radius + size / 2) / step)), 0, cells); };
+    auto old = b.kind == Brush::Kind::Smooth ? heights : std::vector<float>{};
+    for (int z = low(b.z); z <= high(b.z); z++)
+        for (int x = low(b.x); x <= high(b.x); x++) {
+            float dx = x * step - size / 2 - b.x, dz = z * step - size / 2 - b.z, d = (dx * dx + dz * dz) / (b.radius * b.radius);
+            if (d >= 1)
+                continue;
+            float force = (1 - d) * (1 - d) * b.amount, part = std::clamp(force, 0.f, 1.f);
+            size_t i = size_t(z) * (cells + 1) + x;
+            if (b.kind == Brush::Kind::Raise)
+                heights[i] = std::clamp(heights[i] + force, -highest, highest);
+            else if (b.kind == Brush::Kind::Flatten)
+                heights[i] = mix(heights[i], std::clamp(b.height, -highest, highest), part);
+            else if (b.kind == Brush::Kind::Smooth) {
+                float sum = 0;
+                for (int j = -1; j <= 1; j++)
+                    for (int k = -1; k <= 1; k++)
+                        sum += old[size_t(std::clamp(z + j, 0, cells)) * (cells + 1) + std::clamp(x + k, 0, cells)];
+                heights[i] = mix(heights[i], sum / 9, part);
+            } else {
+                auto& w = weights[i];
+                int rest = 0;
+                for (int k = 0; k < 4; k++)
+                    if (k != b.layer)
+                        rest += w[k] = uint8_t(w[k] * (1 - part)); // Rounds down, so weak strokes also finish.
+                w[b.layer] = uint8_t(255 - rest);
+            }
+        }
+}
+void Terrain::hills(uint32_t seed, float top, float width) {
+    if (!(std::abs(top) <= highest / 2) || !(width >= 1 && width <= 100000))
+        throw std::invalid_argument("Invalid hills");
+    float step = size / cells;
+    for (int z = 0; z <= cells; z++)
+        for (int x = 0; x <= cells; x++) {
+            float sum = 0, force = 1, all = 0, f = 1 / width;
+            for (uint32_t o = 0; o < 5 && step * f < .5f; o++, f *= 2.03f, force *= .38f)
+                sum += force * noise(x * step * f + 17.3f * o, z * step * f - 9.1f * o, seed + o), all += force;
+            float h = all > 0 ? sum / all : 0;
+            heights[size_t(z) * (cells + 1) + x] = top * h * h * (3 - 2 * h);
+        }
+}
+void Terrain::paintBySlope() {
+    float step = size / cells, bottom = *std::min_element(heights.begin(), heights.end()), top = *std::max_element(heights.begin(), heights.end());
+    auto at = [&](int x, int z) { return heights[size_t(std::clamp(z, 0, cells)) * (cells + 1) + std::clamp(x, 0, cells)]; };
+    for (int z = 0; z <= cells; z++)
+        for (int x = 0; x <= cells; x++) {
+            float slope = std::hypot(at(x + 1, z) - at(x - 1, z), at(x, z + 1) - at(x, z - 1)) / (2 * step);
+            float spot = noise(x * step / 7, z * step / 7, 99) - .5f;
+            float rock = ease((slope + spot * .2f - .62f) / .2f), earth = ease((slope + spot * .25f - .36f) / .2f) * (1 - rock);
+            float sand = top - bottom > 1 ? ease((.12f - (at(x, z) - bottom) / (top - bottom) + spot * .06f) / .07f) * (1 - rock - earth) : 0;
+            auto& w = weights[size_t(z) * (cells + 1) + x];
+            w[1] = uint8_t(earth * 255), w[2] = uint8_t(rock * 255), w[3] = uint8_t(std::max(sand, 0.f) * 255);
+            w[0] = uint8_t(255 - std::min(255, w[1] + w[2] + w[3]));
+        }
+}
+} // namespace engine

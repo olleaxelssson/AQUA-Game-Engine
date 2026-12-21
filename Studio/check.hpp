@@ -8,7 +8,7 @@
 struct EditorCheck {
     int frame = 0;
     bool director = false, recoveryTest = false;
-    bool course = false, campaign = false, author = false, developer = false;
+    bool course = false, campaign = false, author = false, developer = false, terrain = false;
     float marbleX = 0, marbleZ = 0, targetX = 0;
     ImVec2 grip{};
     int clearedAt = 0, stage = 0;
@@ -89,6 +89,26 @@ struct EditorCheck {
                 m.m_buttons[entry::MouseButton::Right] = frame > 323;
                 inputSetKeyState(K::KeyW, 0, frame > 324);
             }
+            return;
+        }
+        if (terrain) {
+            // Add terrain, raise two hills with a held button, undo the second, paint, then save.
+            click(8, "tools");
+            click(18, "terrain");
+            click(28, "add terrain");
+            click(40, "terrain Raise");
+            auto stroke = [&](int from, int x, int y) {
+                if (frame >= from && frame < from + 40) {
+                    m.m_mx = x + std::clamp(frame - from - 4, 0, 30), m.m_my = y;
+                    m.m_buttons[entry::MouseButton::Left] = frame > from + 2 && frame < from + 37;
+                }
+            };
+            stroke(50, 760, 330);
+            stroke(100, 450, 330);
+            click(150, "Undo");
+            click(160, "terrain layer 3");
+            stroke(170, 700, 250);
+            click(220, "Save");
             return;
         }
         if (director) {

@@ -6,6 +6,8 @@
 namespace engine {
 std::vector<LitVertex> readGltfPrimitive(const std::string& key); // "<file>#mesh<M>.<P>"
 std::vector<uint8_t> readGltfImage(const std::string& key);       // "<file>#image<I>"
+// The triangles of an object, also of a terrain.
+inline std::vector<LitVertex> readMesh(const Object& o) { return o.terrain ? o.terrain->mesh() : readModel(o.model); }
 struct Bounds {
     float center[3], extent[3];
 };

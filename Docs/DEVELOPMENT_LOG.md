@@ -2,6 +2,29 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-21 (27) — Terrain
+
+### Changed
+
+- **Engine.** `Terrain` (`terrain.hpp`) has heights, four layer weights, brushes, noise hills, paint by slope, height lookup and a ray cast. `Object::terrain` holds one, with the model `@terrain`. Levels store it in an optional `TERRAIN` section.
+- **Physics.** A terrain body is a Jolt height field. The drawn triangles have the same diagonals, so objects touch the surface that you see.
+- **Rendering.** `Lighting` draws the field in parts of 32 x 32 cells and uploads only the parts that changed. `fs_ground` shares its lighting with `fs_lit` through `lit.sh`; the compiled `fs_lit` did not change.
+- **Textures.** Image files now get mipmaps. Without them, repeated ground textures flicker at a distance. Distant textures on other objects are smoother too.
+- **Studio.** Terrain window with brushes, layers and hills. Commands `terrain`, `sculpt`, `hills`, `slopes` and `layer`.
+
+### Verified
+
+- Core test: height, ray cast, triangles and Jolt agree at 300 points (3 cm for the scaled shape). Brushes, a walking character, a file round trip and refused values.
+- GPU tests on Direct3D 11, Vulkan and OpenGL: a hill, paint and a texture change the picture. A partial upload gives the same picture as a full upload.
+- TestDeveloper paints and raises with a simulated mouse, and checks undo and the saved file.
+- All ten suites and four CTest runs pass. Pictures inspected on the three APIs.
+- One stroke on 256 x 256 cells at 1280 x 720: each frame stayed at 16.7 ms (VSync on).
+
+### Not verified
+
+- Sculpting by a person. Layer textures by drag and drop. Very large fields in a game.
+- Saving a level with a 256-cell field takes about 0.1 s, also for autosave. This is an estimate from the log times.
+
 ## 2026-12-21 (26) — Gameplay components
 
 Next roadmap item. Objects had no behaviour of their own outside time trials.

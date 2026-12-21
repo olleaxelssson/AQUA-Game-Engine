@@ -1,0 +1,180 @@
+#include <bgfx_shader.sh>
+SAMPLER2D(s_base,0);
+SAMPLER2D(s_depth,1);
+SAMPLER2D(s_normal,2);
+SAMPLER2D(s_surface,3);
+SAMPLER2D(s_occlusion,4);
+SAMPLER2D(s_emission,5);
+SAMPLER2D(s_ao,6); // Screen-space AO, white when off.
+SAMPLER2D(s_env,7); // Prefiltered equirectangular radiance. Mip k is roughness k/5.
+uniform vec4 u_sh[9]; // Irradiance spherical harmonics (see Environment in studio.hpp).
+uniform vec4 u_env;   // x ambient scale
+uniform vec4 u_tintMetal;
+uniform vec4 u_eyeRough;
+uniform vec4 u_sunPower;
+uniform vec4 u_shadowInfo;   // x: y sign, y: homogeneous depth, w: 1 / cascade resolution
+uniform vec4 u_cascade;      // xyz: far depth of each cascade, w: shadows on
+uniform vec4 u_camForward;
+uniform mat4 u_cascadeVP[3];
+uniform vec4 u_lightCount;     // x lights, y Lighting::View
+uniform vec4 u_lightPos[16];   // xyz position, w type (0 directional, 1 point, 2 spot)
+uniform vec4 u_lightDir[16];   // xyz direction of travel, w range (0: unlimited)
+uniform vec4 u_lightColor[16]; // rgb color times intensity
+uniform vec4 u_lightCone[16];  // x cos inner, y cos outer
+uniform vec4 u_emissive;
+uniform vec4 u_maps;
+uniform vec4 u_fog;   // x density, y base height, z 1 / height falloff, w sun glow
+#ifdef GROUND // Terrain: four layers mixed by a weight texture over the whole field.
+SAMPLER2D(s_weights,8);
+SAMPLER2D(s_layer0,9);
+SAMPLER2D(s_layer1,10);
+SAMPLER2D(s_layer2,11);
+SAMPLER2D(s_layer3,12);
+uniform vec4 u_ground;   // x cells, y meters
+uniform vec4 u_layer[4]; // rgb color, w copies of the texture over the field
+float spot(vec2 p){
+    vec2 i=floor(p),f=fract(p);
+    f=f*f*(3.0-2.0*f);
+    vec4 h=fract(sin(vec4(dot(i,vec2(127.1,311.7)),dot(i+vec2(1.0,0.0),vec2(127.1,311.7)),dot(i+vec2(0.0,1.0),vec2(127.1,311.7)),dot(i+vec2(1.0,1.0),vec2(127.1,311.7))))*43758.55);
+    return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y);
+}
+vec3 ground(vec2 uv){
+    vec4 w=texture2D(s_weights,(uv*u_ground.x+0.5)/(u_ground.x+1.0));
+    w/=max(dot(w,vec4_splat(1.0)),0.001);
+    vec3 c=pow(texture2D(s_layer0,uv*u_layer[0].w).rgb,vec3_splat(2.2))*u_layer[0].rgb*w.x
+          +pow(texture2D(s_layer1,uv*u_layer[1].w).rgb,vec3_splat(2.2))*u_layer[1].rgb*w.y
+          +pow(texture2D(s_layer2,uv*u_layer[2].w).rgb,vec3_splat(2.2))*u_layer[2].rgb*w.z
+          +pow(texture2D(s_layer3,uv*u_layer[3].w).rgb,vec3_splat(2.2))*u_layer[3].rgb*w.w;
+    // Uneven brightness at three sizes hides the repeats and gives plain colors some texture.
+    vec2 m=uv*u_ground.y;
+    return c*(0.7+0.6*(0.45*spot(m*0.11)+0.3*spot(m*0.83)+0.25*spot(m*4.7)));
+}
+#endif
+
+vec3 brdf(vec3 n,vec3 v,vec3 l,vec3 albedo,float metal,float rough){
+    vec3 h=normalize(v+l);
+    float nv=max(dot(n,v),0.001);
+    float nl=max(dot(n,l),0.0);
+    float nh=max(dot(n,h),0.0);
+    float r=max(rough,0.08);
+    float a2=r*r*r*r;
+    float d=nh*nh*(a2-1.0)+1.0;
+    float D=a2/(3.141593*d*d);
+    float k=(r+1.0)*(r+1.0)*0.125;
+    float G=nv/(nv*(1.0-k)+k)*nl/(nl*(1.0-k)+k);
+    vec3 f0=mix(vec3_splat(0.04),albedo,metal);
+    vec3 F=f0+(1.0-f0)*pow(1.0-saturate(dot(v,h)),5.0);
+    return nl*((1.0-F)*(1.0-metal)*albedo/3.141593 + F*(D*G/max(4.0*nv*nl,0.0001)));
+}
+vec2 equirect(vec3 d){return vec2(atan2(d.z,d.x)*0.1591549+0.5,acos(clamp(d.y,-1.0,1.0))*0.3183099);}
+vec3 irradiance(vec3 n){
+    return u_sh[0].rgb+u_sh[1].rgb*n.y+u_sh[2].rgb*n.z+u_sh[3].rgb*n.x+u_sh[4].rgb*(n.x*n.y)+u_sh[5].rgb*(n.y*n.z)
+          +u_sh[6].rgb*(3.0*n.z*n.z-1.0)+u_sh[7].rgb*(n.x*n.z)+u_sh[8].rgb*(n.x*n.x-n.y*n.y);
+}
+// Environment BRDF fit for the split-sum approximation (Karis, "Physically Based Shading on Mobile", 2014).
+vec2 envBrdf(float rough,float nv){
+    vec4 r=rough*vec4(-1.0,-0.0275,-0.572,0.022)+vec4(1.0,0.0425,1.04,-0.04);
+    float a=min(r.x*r.x,exp2(-9.28*nv))*r.x+r.y;
+    return vec2(-1.04,1.04)*a+r.zw;
+}
+void main(){
+#ifdef GROUND
+    vec3 base=ground(v_uv)*u_tintMetal.rgb;
+#else
+    vec3 base=pow(texture2D(s_base,v_uv).rgb,vec3_splat(2.2))*u_tintMetal.rgb;
+#endif
+    vec3 orm=texture2D(s_surface,v_uv).rgb;
+    float rough=u_eyeRough.w*orm.g;
+    float metal=u_tintMetal.w*orm.b;
+    float ao=mix(1.0,texture2D(s_occlusion,v_uv).r,u_maps.y);
+    vec3 n=normalize(v_norm);
+    vec3 t=v_tangent.xyz-n*dot(n,v_tangent.xyz);
+    if(dot(t,t)>1e-8){
+        t=normalize(t);
+        vec3 b=cross(n,t)*v_tangent.w;
+        vec3 tn=texture2D(s_normal,v_uv).xyz*2.0-1.0;
+        tn.xy*=u_maps.x;
+        n=normalize(t*tn.x+b*tn.y+n*tn.z);
+    }
+    float view=u_lightCount.y;
+    if(view>5.5&&view<6.5){base=vec3_splat(0.5);rough=0.8;metal=0.0;} // Clay
+    vec3 v=normalize(u_eyeRough.xyz-v_world);
+    vec3 l=normalize(u_sunPower.xyz);
+    float vis=1.0;
+    float depth=dot(v_world-u_eyeRough.xyz,u_camForward.xyz);
+    if(u_cascade.w>0.0 && depth<u_cascade.z){
+        int c=depth<u_cascade.x?0:(depth<u_cascade.y?1:2);
+        vec4 p=mul(u_cascadeVP[c],vec4(v_world,1.0));
+        vec3 q=p.xyz/p.w;
+        vec2 uv=vec2(q.x,q.y*u_shadowInfo.x)*0.5+0.5;
+        float z=mix(q.z,0.5*q.z+0.5,u_shadowInfo.y);
+        if(max(abs(q.x),abs(q.y))<0.98 && z>0.0 && z<1.0){
+            uv.x=(uv.x+float(c))/3.0;
+            float bias=(0.0006+0.002*(1.0-saturate(dot(n,l))))*(1.0+float(c));
+            for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
+                vec2 o=vec2(float(i)*u_shadowInfo.w/3.0,float(j)*u_shadowInfo.w);
+                vis-=step(texture2D(s_depth,uv+o).r+bias,z)/9.0;
+            }
+        }
+    }
+    vec3 f0=mix(vec3_splat(0.04),base,metal);
+    vec2 ab=envBrdf(rough,max(dot(n,v),0.001));
+    vec3 specular=texture2DLod(s_env,equirect(reflect(-v,n)),rough*5.0).rgb*(f0*ab.x+ab.y);
+    vec3 diffuse=max(irradiance(n),vec3_splat(0.0))*base*(1.0-metal)/3.141593;
+    vec3 ambient=(diffuse+specular)*u_env.x*ao*texture2D(s_ao,gl_FragCoord.xy*u_viewTexel.xy).r;
+    vec3 rgb=ambient+brdf(n,v,l,base,metal,rough)*u_sunPower.w*vis;
+    for(int i=0;i<16;i++){
+        if(float(i)>=u_lightCount.x) break;
+        vec4 P=u_lightPos[i];
+        vec4 D=u_lightDir[i];
+        vec3 L=-normalize(D.xyz);
+        float att=1.0;
+        if(P.w>0.5){
+            vec3 delta=P.xyz-v_world;
+            float d2=max(dot(delta,delta),1e-8);
+            L=delta*inversesqrt(d2);
+            att=1.0/max(d2,0.25);
+            if(D.w>0.0){
+                float f=saturate(1.0-pow(sqrt(d2)/D.w,4.0));
+                att*=f*f;
+            }
+            if(P.w>1.5){
+                vec4 K=u_lightCone[i];
+                att*=saturate((dot(-L,normalize(D.xyz))-K.y)/max(K.x-K.y,0.0001));
+            }
+        }
+        rgb+=brdf(n,v,L,base,metal,rough)*u_lightColor[i].rgb*att;
+    }
+    rgb+=pow(texture2D(s_emission,v_uv).rgb,vec3_splat(2.2))*u_emissive.rgb;
+    rgb=max(rgb,vec3_splat(0.0));
+    if(u_fog.x>0.0){
+        // Exponential height fog, integrated along the view ray.
+        vec3 ray=v_world-u_eyeRough.xyz;
+        float dist=length(ray);
+        float rise=ray.y*u_fog.z;
+        float mean=abs(rise)>0.001?(1.0-exp(-rise))/rise:1.0;
+        float amount=1.0-exp(-u_fog.x*exp(-(u_eyeRough.y-u_fog.y)*u_fog.z)*mean*dist);
+        vec3 air=texture2DLod(s_env,equirect(normalize(vec3(ray.x,max(ray.y,0.02*dist),ray.z))),2.0).rgb;
+        air+=vec3(1.0,0.72,0.45)*u_fog.w*pow(max(dot(-v,l),0.0),6.0);
+        rgb=mix(rgb,air,saturate(amount));
+    }
+    if(view>0.5&&(view<5.5||view>6.5)){
+        // One input of the lighting, written as it should appear on screen.
+        float screenAo=texture2D(s_ao,gl_FragCoord.xy*u_viewTexel.xy).r;
+        if(view<1.5) rgb=pow(base,vec3_splat(1.0/2.2));
+        else if(view<2.5) rgb=n*0.5+0.5;
+        else if(view<3.5) rgb=vec3_splat(rough);
+        else if(view<4.5) rgb=vec3_splat(metal);
+        else if(view<5.5) rgb=vec3_splat(ao*screenAo);
+        else if(view<7.5){
+            vec3 band=u_cascade.w<0.5||depth>=u_cascade.z?vec3_splat(0.45):depth<u_cascade.x?vec3(0.9,0.35,0.3):depth<u_cascade.y?vec3(0.35,0.8,0.4):vec3(0.35,0.5,0.95);
+            rgb=band*(0.35+0.65*vis*max(dot(n,l),0.0));
+        }
+        else if(view<8.5) rgb=vec3_splat(exp(-depth*0.04));
+        else rgb=mix(vec3(0.45,0.9,0.85),pow(base,vec3_splat(1.0/2.2)),0.35);
+    }
+    if(u_maps.z>0.0)
+        gl_FragColor=vec4(rgb,1.0); // Linear HDR for the post-processing chain.
+    else
+        gl_FragColor=vec4(pow(rgb/(rgb+1.0),vec3_splat(1.0/2.2)),1.0);
+}

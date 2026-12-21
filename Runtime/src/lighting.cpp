@@ -40,10 +40,29 @@ bgfx::ProgramHandle program(const std::filesystem::path& path, std::string name,
     return h;
 }
 bx::Vec3 vec(Vec3 v) { return {v.x, v.y, v.z}; }
+// The image followed by its mipmaps, each half the size of the one before, as bgfx expects them.
+Image mipmaps(Image image) {
+    int w = image.width, h = image.height;
+    for (size_t from = 0; w > 1 || h > 1;) {
+        int nw = std::max(1, w / 2), nh = std::max(1, h / 2);
+        size_t to = image.pixels.size();
+        image.pixels.resize(to + size_t(nw) * nh * 4);
+        auto* p = image.pixels.data();
+        for (int y = 0; y < nh; y++)
+            for (int x = 0; x < nw; x++)
+                for (int c = 0; c < 4; c++) {
+                    int x1 = std::min(2 * x + 1, w - 1), y1 = std::min(2 * y + 1, h - 1);
+                    auto at = [&](int sx, int sy) { return int(p[from + (size_t(sy) * w + sx) * 4 + c]); };
+                    p[to + (size_t(y) * nw + x) * 4 + c] = uint8_t((at(2 * x * (w > 1), 2 * y * (h > 1)) + at(x1, 2 * y * (h > 1)) + at(2 * x * (w > 1), y1) + at(x1, y1) + 2) / 4);
+                }
+        from = to, w = nw, h = nh;
+    }
+    return image;
+}
 } // namespace
 struct Lighting::Data {
     bgfx::ProgramHandle lit = BGFX_INVALID_HANDLE, depth = BGFX_INVALID_HANDLE;
-    bgfx::ProgramHandle prepass = BGFX_INVALID_HANDLE, sky = BGFX_INVALID_HANDLE;
+    bgfx::ProgramHandle prepass = BGFX_INVALID_HANDLE, sky = BGFX_INVALID_HANDLE, ground = BGFX_INVALID_HANDLE;
     // Image-based lighting. envKey names the uploaded environment; envJobKey the one being built.
     bgfx::TextureHandle env = BGFX_INVALID_HANDLE, flatEnv = BGFX_INVALID_HANDLE;
     float sh[9][4]{};
@@ -78,10 +97,82 @@ struct Lighting::Data {
         auto& m = dynamics.at(key);
         bgfx::setVertexBuffer(0, m.buffer, 0, m.count);
     }
-    // Binds the edges of the mesh's triangles for drawing as lines.
-    void bindEdges(const std::string& key) {
+    uint32_t vertices(const std::string& key) const {
         auto dynamic = dynamics.find(key);
-        auto count = dynamic != dynamics.end() ? dynamic->second.count : uint32_t(triangles.at(key).size());
+        return dynamic != dynamics.end() ? dynamic->second.count : uint32_t(triangles.at(key).size());
+    }
+    // The uploaded terrain of each object index, in square parts. Compared with the level before each frame, and
+    // only the parts that differ are uploaded again.
+    static constexpr int part = 32;
+    struct Ground {
+        std::shared_ptr<const Terrain> shown;
+        struct Part {
+            bgfx::DynamicVertexBufferHandle buffer;
+            Bounds bounds;
+        };
+        std::vector<Part> parts;
+        bgfx::TextureHandle weights = BGFX_INVALID_HANDLE;
+    };
+    std::map<size_t, Ground> grounds;
+    static void release(Ground& g) {
+        for (auto& p : g.parts)
+            bgfx::destroy(p.buffer);
+        if (bgfx::isValid(g.weights))
+            bgfx::destroy(g.weights);
+        g = {};
+    }
+    void updateGrounds(const Level& level) {
+        std::erase_if(grounds, [&](auto& g) {
+            if (g.first < level.objects.size() && level.objects[g.first].terrain)
+                return false;
+            release(g.second);
+            return true;
+        });
+        for (size_t i = 0; i < level.objects.size(); i++) {
+            auto& t = level.objects[i].terrain;
+            if (!t)
+                continue;
+            auto& g = grounds[i];
+            if (g.shown == t)
+                continue;
+            ENGINE_PROFILE("Upload terrain");
+            t->validate();
+            int side = t->cells / part, row = t->cells + 1;
+            if (g.shown && (g.shown->cells != t->cells || g.shown->size != t->size))
+                release(g);
+            bool fresh = !g.shown;
+            for (int z = 0; z < side; z++)
+                for (int x = 0; x < side; x++) {
+                    if (!fresh) { // Normals also use the points one step outside.
+                        bool same = true;
+                        int x0 = std::max(0, x * part - 1), x1 = std::min(row, (x + 1) * part + 2);
+                        for (int k = std::max(0, z * part - 1); k < std::min(row, (z + 1) * part + 2) && same; k++)
+                            same = std::equal(&t->heights[size_t(k) * row + x0], &t->heights[size_t(k) * row + x0] + (x1 - x0), &g.shown->heights[size_t(k) * row + x0]);
+                        if (same)
+                            continue;
+                    }
+                    auto v = t->mesh(x * part, z * part, part, part);
+                    if (fresh) {
+                        auto h = bgfx::createDynamicVertexBuffer(uint32_t(v.size()), layout);
+                        if (!bgfx::isValid(h))
+                            throw std::runtime_error("Terrain upload failed");
+                        g.parts.push_back({h, {}});
+                    }
+                    auto& p = g.parts[size_t(z) * side + x];
+                    p.bounds = boundsOf(v);
+                    bgfx::update(p.buffer, 0, bgfx::copy(v.data(), uint32_t(v.size() * sizeof(LitVertex))));
+                }
+            if (fresh)
+                g.weights = bgfx::createTexture2D(uint16_t(row), uint16_t(row), false, 1, bgfx::TextureFormat::RGBA8, BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP);
+            if (!bgfx::isValid(g.weights))
+                throw std::runtime_error("Terrain upload failed");
+            if (fresh || g.shown->weights != t->weights)
+                bgfx::updateTexture2D(g.weights, 0, 0, 0, 0, uint16_t(row), uint16_t(row), bgfx::copy(t->weights.data(), uint32_t(t->weights.size() * 4)));
+            g.shown = t;
+        }
+    }
+    // Binds the edges of the mesh's triangles for drawing as lines.
+    void bindEdges(uint32_t count) {
         if (count > edgeVertices) {
             if (bgfx::isValid(edges))
                 bgfx::destroy(edges);
@@ -122,7 +213,9 @@ struct Lighting::Data {
         releaseTargets();
         for (auto& [key, p] : post)
             bgfx::destroy(p);
-        for (auto h : {prepass, sky})
+        for (auto& [key, g] : grounds)
+            release(g);
+        for (auto h : {prepass, sky, ground})
             if (bgfx::isValid(h))
                 bgfx::destroy(h);
         for (auto t : {env, flatEnv})
@@ -161,6 +254,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     d.depth = program(root, "depth");
     d.prepass = program(root, "prepass", "lit");
     d.sky = program(root, "sky");
+    d.ground = program(root, "ground", "lit");
     uint16_t flat[4] = {bx::halfFromFloat(.237f), bx::halfFromFloat(.237f), bx::halfFromFloat(.237f),
                         bx::halfFromFloat(1)};
     d.flatEnv = bgfx::createTexture2D(1, 1, false, 1, bgfx::TextureFormat::RGBA16F, 0, bgfx::copy(flat, sizeof(flat)));
@@ -188,15 +282,16 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
         .add(bgfx::Attrib::Tangent, 4, bgfx::AttribType::Float)
         .end();
     static_assert(sizeof(LitVertex) == 12 * sizeof(float));
-    for (auto key : {"s_base", "s_depth", "s_normal", "s_surface", "s_occlusion", "s_emission", "s_tex0", "s_tex1", "s_ao", "s_env"})
+    for (auto key : {"s_base", "s_depth", "s_normal", "s_surface", "s_occlusion", "s_emission", "s_tex0", "s_tex1", "s_ao", "s_env", "s_weights", "s_layer0", "s_layer1", "s_layer2", "s_layer3"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Sampler);
     d.uniform["u_normalMtx"] = bgfx::createUniform("u_normalMtx", bgfx::UniformType::Mat4);
     d.uniform["u_cascadeVP"] = bgfx::createUniform("u_cascadeVP", bgfx::UniformType::Mat4, 3);
+    d.uniform["u_layer"] = bgfx::createUniform("u_layer", bgfx::UniformType::Vec4, 4);
     d.uniform["u_sh"] = bgfx::createUniform("u_sh", bgfx::UniformType::Vec4, 9);
     for (auto key : {"u_lightPos", "u_lightDir", "u_lightColor", "u_lightCone"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4, 16);
     for (auto key : {"u_tintMetal", "u_eyeRough", "u_sunPower", "u_lightCount", "u_cascade", "u_camForward", "u_shadowInfo", "u_emissive",
-                     "u_maps", "u_post", "u_texel", "u_depthProj", "u_ssao", "u_env", "u_fog"})
+                     "u_maps", "u_post", "u_texel", "u_depthProj", "u_ssao", "u_env", "u_fog", "u_ground"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4);
     auto flags = BGFX_TEXTURE_RT | BGFX_SAMPLER_MIN_POINT | BGFX_SAMPLER_MAG_POINT | BGFX_SAMPLER_U_CLAMP |
                  BGFX_SAMPLER_V_CLAMP;
@@ -236,7 +331,10 @@ void Lighting::request(const Level& level, Jobs& jobs) {
     auto& d = *data;
     std::set<std::string> meshes, images{"", "@normal"};
     for (auto& o : level.objects) {
-        if (!o.model.empty())
+        if (o.terrain)
+            for (auto& l : o.terrain->layers)
+                images.insert(l.texture);
+        else if (!o.model.empty())
             meshes.insert(o.model);
         auto& m = o.material;
         for (auto* key : {&m.texture, &m.surface, &m.normal, &m.occlusion, &m.emission})
@@ -252,7 +350,7 @@ void Lighting::request(const Level& level, Jobs& jobs) {
         if (!d.images.contains(key) && !d.imageJobs.contains(key)) {
             d.failed.erase(key);
             d.stamps[key] = stamp(key);
-            d.imageJobs.emplace(key, jobs.run([key] { return readImage(key); }));
+            d.imageJobs.emplace(key, jobs.run([key] { return mipmaps(readImage(key)); }));
         }
     auto prune = [](auto& cache, auto& keep) {
         for (auto it = cache.begin(); it != cache.end();) {
@@ -323,14 +421,7 @@ void Lighting::setImage(const std::string& key, const Image& image) {
     if (key.size() < 2 || key[0] != '@' || key == "@normal" || image.width < 1 || image.height < 1 ||
         image.pixels.size() != size_t(image.width) * image.height * 4)
         throw std::invalid_argument("An image made in code needs RGBA pixels and its own @ name: " + key);
-    std::vector<uint8_t> bytes;
-    for (Image level = image;;) {
-        bytes.insert(bytes.end(), level.pixels.begin(), level.pixels.end());
-        int longest = std::max(level.width, level.height);
-        if (longest == 1)
-            break;
-        level = thumbnail(level, longest / 2);
-    }
+    auto bytes = mipmaps(image).pixels;
     auto h = bgfx::createTexture2D(uint16_t(image.width), uint16_t(image.height), true, 1, bgfx::TextureFormat::RGBA8,
                                    BGFX_SAMPLER_MIN_ANISOTROPIC | BGFX_SAMPLER_MAG_ANISOTROPIC,
                                    bgfx::copy(bytes.data(), uint32_t(bytes.size())));
@@ -388,7 +479,7 @@ size_t Lighting::poll() {
                 continue;
             if (img.width < 1 || img.height < 1 || uint32_t(img.width) > limit || uint32_t(img.height) > limit)
                 throw std::runtime_error("Texture size unsupported by this GPU: " + key);
-            auto h = bgfx::createTexture2D(uint16_t(img.width), uint16_t(img.height), false, 1,
+            auto h = bgfx::createTexture2D(uint16_t(img.width), uint16_t(img.height), true, 1,
                                            bgfx::TextureFormat::RGBA8, 0,
                                            bgfx::copy(img.pixels.data(), uint32_t(img.pixels.size())));
             if (!bgfx::isValid(h))
@@ -512,13 +603,19 @@ std::optional<size_t> Lighting::pick(const Level& level, std::span<const Matrix>
                 break;
             }
         }
-        if (!shown || !data->triangles.contains(level.objects[i].model))
+        auto& terrain = level.objects[i].terrain;
+        if (!shown || (!terrain && !data->triangles.contains(level.objects[i].model)))
             continue;
         Matrix inverse;
         bx::mtxInverse(inverse.m, poses[i].m);
         auto origin = bx::mul(vec(eye), inverse.m);
         // Keep the inverse-transformed ray unnormalized so distances compare across scales.
         auto direction = bx::sub(bx::mul(bx::add(vec(eye), vec(ray)), inverse.m), origin);
+        if (terrain) {
+            if (auto hit = terrain->raycast({origin.x, origin.y, origin.z}, {direction.x, direction.y, direction.z}); hit && *hit < closest)
+                found = i, closest = *hit;
+            continue;
+        }
         auto& mesh = data->triangles.at(level.objects[i].model); // Loaded meshes only, checked above.
         for (size_t t = 0; t < mesh.size(); t += 3) {
             auto a = vec(mesh[t].pos);
@@ -552,6 +649,7 @@ Stats Lighting::draw(const Level& level, std::span<const Matrix> poses, const Ca
         throw std::invalid_argument("Invalid lighting viewport");
     data->fog[0] = 0;
     data->view = View::Shaded;
+    data->updateGrounds(level);
     auto casters = drawShadows(level, poses, cam, float(w) / h, first);
     auto stats = drawColor(level, poses, cam, w, h, uint16_t(first + 3), clear, false, UINT16_MAX);
     stats.draws += casters;
@@ -628,18 +726,24 @@ uint32_t Lighting::drawShadows(const Level& level, std::span<const Matrix> poses
     for (size_t i = 0; i < poses.size(); i++) {
         auto& o = level.objects[i];
         visible.push_back(o.visible && (o.parent < 0 || visible.at(o.parent)));
-        if (!visible.back() || !o.cast || !d.loaded(o.model))
+        if (!visible.back() || !o.cast || (!o.terrain && !d.loaded(o.model)))
             continue;
-        auto& box = d.bounds.at(o.model);
-        for (uint16_t c = 0; c < 3; c++) {
-            if (outside(box, poses[i], d.cascadeVP[c], caps->homogeneousDepth))
-                continue;
-            bgfx::setTransform(poses[i].m);
-            d.bind(o.model);
-            bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS);
-            bgfx::submit(uint16_t(first + c), d.depth);
-            draws++;
-        }
+        auto submit = [&](const Bounds& box, auto bind) {
+            for (uint16_t c = 0; c < 3; c++) {
+                if (outside(box, poses[i], d.cascadeVP[c], caps->homogeneousDepth))
+                    continue;
+                bgfx::setTransform(poses[i].m);
+                bind();
+                bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS);
+                bgfx::submit(uint16_t(first + c), d.depth);
+                draws++;
+            }
+        };
+        if (o.terrain)
+            for (auto& p : d.grounds.at(i).parts)
+                submit(p.bounds, [&] { bgfx::setVertexBuffer(0, p.buffer); });
+        else
+            submit(d.bounds.at(o.model), [&] { d.bind(o.model); });
     }
     return draws;
 }
@@ -711,68 +815,89 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         visible.push_back(o.visible && (o.parent < 0 || visible.at(o.parent)));
         if (!visible.back() || o.model.empty())
             continue;
-        if (!d.loaded(o.model)) {
+        if (!o.terrain && !d.loaded(o.model)) {
             stats.loading++; // Still loading or failed. Draw it once its mesh arrives.
             continue;
         }
-        stats.queued++;
-        if (outside(d.bounds.at(o.model), poses[i], cameraVP, caps->homogeneousDepth)) {
-            stats.culled++;
-            continue;
-        }
-        bgfx::setTransform(poses[i].m);
-        d.bind(o.model);
-        auto& m = o.material;
-        Matrix inverse, normal;
-        bx::mtxInverse(inverse.m, poses[i].m);
-        bx::mtxTranspose(normal.m, inverse.m);
-        bgfx::setUniform(u.at("u_normalMtx"), normal.m);
-        if (mode == Mode::Depth) {
-            bgfx::setState(BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS);
-            bgfx::submit(color, d.prepass);
+        auto submit = [&](const Bounds& box, uint32_t vertices, auto bind) {
+            stats.queued++;
+            if (outside(box, poses[i], cameraVP, caps->homogeneousDepth)) {
+                stats.culled++;
+                return;
+            }
+            bgfx::setTransform(poses[i].m);
+            bind();
+            auto& m = o.material;
+            Matrix inverse, normal;
+            bx::mtxInverse(inverse.m, poses[i].m);
+            bx::mtxTranspose(normal.m, inverse.m);
+            bgfx::setUniform(u.at("u_normalMtx"), normal.m);
+            if (mode == Mode::Depth) {
+                bgfx::setState(BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS);
+                bgfx::submit(color, d.prepass);
+                stats.draws++;
+                stats.objects++;
+                return;
+            }
+            const bool wire = d.view == View::Wireframe;
+            if (wire)
+                d.bindEdges(vertices);
+            bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | (wire ? BGFX_STATE_PT_LINES : 0) |
+                           (mode == Mode::AfterDepth ? BGFX_STATE_DEPTH_TEST_LEQUAL
+                                                     : BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS));
+            bgfx::setUniform(u.at("u_cascadeVP"), d.cascadeVP, 3);
+            bgfx::setUniform(u.at("u_lightPos"), pos, 16);
+            bgfx::setUniform(u.at("u_lightDir"), dir, 16);
+            bgfx::setUniform(u.at("u_lightColor"), rgb, 16);
+            bgfx::setUniform(u.at("u_lightCone"), cone, 16);
+            vec4("u_lightCount", float(lights), float(int(d.view)), 0, 0);
+            vec4("u_cascade", d.splits[0], d.splits[1], d.splits[2], level.shadows ? 1.f : 0.f);
+            vec4("u_camForward", forward.x, forward.y, forward.z, 0);
+            vec4("u_eyeRough", cam.eye.x, cam.eye.y, cam.eye.z, m.roughness);
+            vec4("u_tintMetal", m.color.r, m.color.g, m.color.b, m.metallic);
+            vec4("u_sunPower", sun.x, sun.y, sun.z, level.sunlight);
+            vec4("u_shadowInfo", caps->originBottomLeft ? 1.f : -1.f, caps->homogeneousDepth ? 1.f : 0.f, 0,
+                 1.f / resolution);
+            vec4("u_emissive", m.emissive.r, m.emissive.g, m.emissive.b, 0);
+            vec4("u_maps", m.normalScale, m.occlusionStrength, linear ? 1.f : 0.f, 0);
+            auto image = [&](const std::string& key, const char* fallback) {
+                auto it = d.images.find(key);
+                return it != d.images.end() ? it->second : d.images.at(fallback);
+            };
+            bgfx::setTexture(0, u.at("s_base"), image(m.texture, ""));
+            bgfx::setTexture(1, u.at("s_depth"), bgfx::getTexture(d.shadow));
+            bgfx::setTexture(2, u.at("s_normal"), image(normalKey(m), "@normal"));
+            bgfx::setTexture(3, u.at("s_surface"), image(m.surface, ""));
+            bgfx::setTexture(4, u.at("s_occlusion"), image(m.occlusion, ""));
+            bgfx::setTexture(5, u.at("s_emission"), image(m.emission, ""));
+            bgfx::setTexture(6, u.at("s_ao"), ao == UINT16_MAX ? d.images.at("") : bgfx::TextureHandle{ao});
+            bgfx::setTexture(7, u.at("s_env"), environment);
+            bgfx::setUniform(u.at("u_sh"), d.sh, 9);
+            vec4("u_env", level.ambient, 0, 0, 0);
+            vec4("u_fog", d.fog[0], d.fog[1], d.fog[2], d.fog[3]);
+            if (o.terrain) {
+                auto& t = *o.terrain;
+                constexpr uint32_t sharp = BGFX_SAMPLER_MIN_ANISOTROPIC | BGFX_SAMPLER_MAG_ANISOTROPIC;
+                float layers[4][4];
+                for (int k = 0; k < 4; k++) {
+                    auto& l = t.layers[k];
+                    float v[4] = {l.color.r, l.color.g, l.color.b, t.size / l.tile};
+                    std::copy(v, v + 4, layers[k]);
+                    bgfx::setTexture(uint8_t(9 + k), u.at("s_layer" + std::to_string(k)), image(l.texture, ""), sharp);
+                }
+                bgfx::setTexture(8, u.at("s_weights"), d.grounds.at(i).weights);
+                bgfx::setUniform(u.at("u_layer"), layers, 4);
+                vec4("u_ground", float(t.cells), t.size, 0, 0);
+            }
+            bgfx::submit(color, o.terrain ? d.ground : d.lit);
             stats.draws++;
             stats.objects++;
-            continue;
-        }
-        const bool wire = d.view == View::Wireframe;
-        if (wire)
-            d.bindEdges(o.model);
-        bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | (wire ? BGFX_STATE_PT_LINES : 0) |
-                       (mode == Mode::AfterDepth ? BGFX_STATE_DEPTH_TEST_LEQUAL
-                                                 : BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS));
-        bgfx::setUniform(u.at("u_cascadeVP"), d.cascadeVP, 3);
-        bgfx::setUniform(u.at("u_lightPos"), pos, 16);
-        bgfx::setUniform(u.at("u_lightDir"), dir, 16);
-        bgfx::setUniform(u.at("u_lightColor"), rgb, 16);
-        bgfx::setUniform(u.at("u_lightCone"), cone, 16);
-        vec4("u_lightCount", float(lights), float(int(d.view)), 0, 0);
-        vec4("u_cascade", d.splits[0], d.splits[1], d.splits[2], level.shadows ? 1.f : 0.f);
-        vec4("u_camForward", forward.x, forward.y, forward.z, 0);
-        vec4("u_eyeRough", cam.eye.x, cam.eye.y, cam.eye.z, m.roughness);
-        vec4("u_tintMetal", m.color.r, m.color.g, m.color.b, m.metallic);
-        vec4("u_sunPower", sun.x, sun.y, sun.z, level.sunlight);
-        vec4("u_shadowInfo", caps->originBottomLeft ? 1.f : -1.f, caps->homogeneousDepth ? 1.f : 0.f, 0,
-             1.f / resolution);
-        vec4("u_emissive", m.emissive.r, m.emissive.g, m.emissive.b, 0);
-        vec4("u_maps", m.normalScale, m.occlusionStrength, linear ? 1.f : 0.f, 0);
-        auto image = [&](const std::string& key, const char* fallback) {
-            auto it = d.images.find(key);
-            return it != d.images.end() ? it->second : d.images.at(fallback);
         };
-        bgfx::setTexture(0, u.at("s_base"), image(m.texture, ""));
-        bgfx::setTexture(1, u.at("s_depth"), bgfx::getTexture(d.shadow));
-        bgfx::setTexture(2, u.at("s_normal"), image(normalKey(m), "@normal"));
-        bgfx::setTexture(3, u.at("s_surface"), image(m.surface, ""));
-        bgfx::setTexture(4, u.at("s_occlusion"), image(m.occlusion, ""));
-        bgfx::setTexture(5, u.at("s_emission"), image(m.emission, ""));
-        bgfx::setTexture(6, u.at("s_ao"), ao == UINT16_MAX ? d.images.at("") : bgfx::TextureHandle{ao});
-        bgfx::setTexture(7, u.at("s_env"), environment);
-        bgfx::setUniform(u.at("u_sh"), d.sh, 9);
-        vec4("u_env", level.ambient, 0, 0, 0);
-        vec4("u_fog", d.fog[0], d.fog[1], d.fog[2], d.fog[3]);
-        bgfx::submit(color, d.lit);
-        stats.draws++;
-        stats.objects++;
+        if (o.terrain)
+            for (auto& p : d.grounds.at(i).parts)
+                submit(p.bounds, Data::part * Data::part * 6, [&] { bgfx::setVertexBuffer(0, p.buffer); });
+        else
+            submit(d.bounds.at(o.model), d.vertices(o.model), [&] { d.bind(o.model); });
     }
     if (linear && mode != Mode::Depth && (d.view == View::Shaded || d.view == View::Clay)) {
         // The environment behind everything: drawn on the far plane where nothing else wrote depth.
@@ -792,6 +917,7 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
     settings.validate();
     auto post = settings;
     data->view = data->show;
+    data->updateGrounds(level);
     // The plain views show stored values: no light, so no bloom, exposure or tone mapping.
     const bool raw = data->view != View::Shaded && data->view != View::Clay;
     if (raw)

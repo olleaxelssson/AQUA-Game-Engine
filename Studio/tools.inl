@@ -79,7 +79,7 @@
     }
     void collisionFields(Object& o) {
         const char* shapes[] = {"Automatic shape", "Box", "Sphere", "Capsule", "Convex hull", "Exact mesh"};
-        if (ui::BeginCombo("##collider", shapes[int(o.collider)])) {
+        if (!o.terrain && ui::BeginCombo("##collider", shapes[int(o.collider)])) {
             for (int i = 0; i < int(Collider::Count); i++) {
                 bool exact = Collider(i) == Collider::Mesh, allowed = !exact || (o.body == Body::Fixed && !o.trigger);
                 if (ui::Selectable(shapes[i], i == int(o.collider), allowed ? 0 : ImGuiSelectableFlags_Disabled) && i != int(o.collider)) {
@@ -91,12 +91,13 @@
             }
             ui::EndCombo();
         }
-        ui::SetItemTooltip("The shape that collides. Developer > Overlays > Colliders shows it.");
+        if (!o.terrain)
+            ui::SetItemTooltip("The shape that collides. Developer > Overlays > Colliders shows it.");
         int layer = o.layer;
         if (ui::SliderInt("##layer", &layer, 0, 15, "Layer  %d", ImGuiSliderFlags_AlwaysClamp))
             o.layer = uint8_t(layer);
         changed();
-        if (o.body == Body::Fixed) {
+        if (o.body == Body::Fixed && !o.terrain) {
             if (ui::Checkbox("Trigger", &o.trigger) && o.collider == Collider::Mesh)
                 o.collider = Collider::Hull; // Triggers cannot use the exact mesh.
             if (o.trigger)
@@ -519,6 +520,9 @@
             if (ui::MenuItem("Cutscene editor", nullptr, cutOpen))
                 cutOpen = !cutOpen;
             check.mark("cutscene editor");
+            if (ui::MenuItem("Terrain", nullptr, terrainOpen))
+                terrainOpen = !terrainOpen;
+            check.mark("terrain");
             if(ui::MenuItem("Campaign and sound",nullptr,campaignOpen,project.has_value()&&!sim))campaignOpen=!campaignOpen;
             check.mark("campaign");
             if (ui::MenuItem("Highland driving", nullptr, false, !sim && !dragging))

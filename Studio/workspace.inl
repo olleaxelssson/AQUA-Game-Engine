@@ -152,7 +152,8 @@
         addCommand("Take screenshot", "", [this] { screenshot(""); });
         addCommand("Cutscene editor", "", [this] { cutOpen = true; });
         if (!course && !walker)
-            addCommand("Walk in scene", "", [this] { walk(); });
+            addCommand("Terrain", "", [this] { terrainOpen = true; });
+        addCommand("Walk in scene", "", [this] { walk(); });
         if (!sim) {
             addCommand("Highland driving", "", [this] { enterRoad(); });
             addCommand("Create group", "", [this] { add(""); });

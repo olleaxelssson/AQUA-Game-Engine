@@ -212,6 +212,7 @@ struct Studio : entry::AppI {
             check.campaign |= check.enabled && arg=="--campaign-check";
             check.recoveryTest |= check.enabled && arg=="--recovery-check";
             check.developer |= check.enabled && arg == "--developer-check";
+            check.terrain |= check.enabled && arg == "--terrain-check";
             if (arg == "--run" && i + 1 < argc)
                 startupCommands = fs::absolute(argv[++i]).string();
             check.director |= check.enabled && arg=="--director-check";
@@ -763,7 +764,7 @@ struct Studio : entry::AppI {
             return;
         auto m = (sim ? sim->matrices() : level.matrices())[selected];
         camera.target = {m.m[12], m.m[13], m.m[14]};
-        distance = 6;
+        distance = selectedTerrain() ? std::min(150.f, selectedTerrain()->size * .8f) : 6;
     }
     void shortcuts() {
         auto& io = ui::GetIO();
@@ -1108,6 +1109,12 @@ struct Studio : entry::AppI {
             for (auto* key : {&o.model, &m.texture, &m.surface, &m.normal, &m.occlusion, &m.emission,
                               &o.materialFile, &o.prefab})
                 repoint(*key);
+            if (o.terrain) {
+                auto copy = std::make_shared<Terrain>(*o.terrain);
+                for (auto& l : copy->layers)
+                    repoint(l.texture);
+                o.terrain = std::move(copy);
+            }
         }
         auto keep = selection;
         replace(std::move(next), selected);
@@ -1144,6 +1151,8 @@ struct Studio : entry::AppI {
                               &o.materialFile, &o.prefab})
                 if (uses(*key))
                     return true;
+            if (o.terrain && std::any_of(o.terrain->layers.begin(), o.terrain->layers.end(), [&](auto& l) { return uses(l.texture); }))
+                return true;
         }
         return false;
     }
@@ -1486,6 +1495,7 @@ struct Studio : entry::AppI {
 #include "game.inl"
 #include "tools.inl"
 #include "developer.inl"
+#include "terrain.inl"
 #include "timeline.inl"
 #include "workspace.inl"
     std::set<int> folded;
@@ -1752,9 +1762,11 @@ struct Studio : entry::AppI {
                     changed();
                     ui::SliderFloat("##rough", &m.roughness, .08f, 1, "Roughness  %.2f");
                     changed();
-                    if(maps(m)){ui::PopItemWidth();return;}
-                    bool pickTexture = ui::Button("Texture...");
-                    if (ui::BeginDragDropTarget()) {
+                    if (!o.terrain && maps(m)) { ui::PopItemWidth(); return; }
+                    if (o.terrain && ui::Button("Sculpt and paint..."))
+                        terrainOpen = true;
+                    bool pickTexture = !o.terrain && ui::Button("Texture...");
+                    if (!o.terrain && ui::BeginDragDropTarget()) {
                         auto tex = droppedAsset(true);
                         ui::EndDragDropTarget();
                         if (tex && std::string(assetKind(extension(*tex)) ? assetKind(extension(*tex)) : "") == "image") {
@@ -1775,8 +1787,9 @@ struct Studio : entry::AppI {
                             return;
                         }
                     }
-                    ui::SameLine();
-                    if (ui::Button("Clear")) {
+                    if (!o.terrain)
+                        ui::SameLine();
+                    if (!o.terrain && ui::Button("Clear")) {
                         Level next = level;
                         next.objects[selected].material.texture = "";
                         replace(std::move(next), selected);
@@ -1787,7 +1800,7 @@ struct Studio : entry::AppI {
                 if (ui::CollapsingHeader("Body and parent")) {
                     if (o.role==GameRole::None && o.parent < 0 && !o.model.empty()) {
                         int body = int(o.body);
-                        if (ui::Combo("##body", &body, "No body\0Static\0Dynamic\0")) {
+                        if (ui::Combo("##body", &body, o.terrain ? "No body\0Static\0" : "No body\0Static\0Dynamic\0")) {
                             history(level);
                             setBody(o, Body(body));
                             dropJoints();
@@ -2048,10 +2061,11 @@ struct Studio : entry::AppI {
         }
         return ImGuizmo::IsOver() || ImGuizmo::IsUsing();
     }
-    void pick(const std::vector<Matrix>& poses) {
+    // From the camera through the mouse. None when the mouse is outside the 3D view or over a panel.
+    std::optional<Vec3> mouseRay() const {
         float px = mouse.m_mx - vx, py = mouse.m_my - vy;
-        if (ui::GetIO().WantCaptureMouse || !ui::IsMouseClicked(0) || px < 0 || py < 0 || px >= vw || py >= vh)
-            return;
+        if (ui::GetIO().WantCaptureMouse || px < 0 || py < 0 || px >= vw || py >= vh)
+            return {};
         auto vec = [](Vec3 v) { return bx::Vec3{v.x, v.y, v.z}; };
         auto eye = vec(camera.eye);
         auto forward = bx::normalize(bx::sub(vec(camera.target), eye));
@@ -2059,8 +2073,12 @@ struct Studio : entry::AppI {
         auto up = bx::cross(forward, right);
         float k = std::tan(camera.fov * .008726646f);
         auto ray = bx::add(forward, bx::add(bx::mul(right, (2 * px - vw) / vh * k), bx::mul(up, (1 - 2 * py / vh) * k)));
-        if (auto hit = gpu->pick(level, poses, camera.eye, {ray.x, ray.y, ray.z}))
-            select(int(*hit), ui::GetIO().KeyCtrl);
+        return Vec3{ray.x, ray.y, ray.z};
+    }
+    void pick(const std::vector<Matrix>& poses) {
+        if (auto ray = ui::IsMouseClicked(0) ? mouseRay() : std::nullopt)
+            if (auto hit = gpu->pick(level, poses, camera.eye, *ray))
+                select(int(*hit), ui::GetIO().KeyCtrl);
     }
     bool update() override {
         if (entry::processWindowEvents(window, debug, resetFlags))
@@ -2185,6 +2203,7 @@ struct Studio : entry::AppI {
         scaleSettings();
         physicsPanel();
         assetPanel();
+        terrainPanel();
         developerPanels();
         cutPanel();
         if(!campaignOpen || sim){
@@ -2219,7 +2238,7 @@ struct Studio : entry::AppI {
             pick(poses);
         } else if (auto through = cutFrame(poses))
             shownCamera = *through;
-        else if (!walker && !gizmo(poses))
+        else if (!walker && !sculpt(poses, float(bx::toSeconds<double>(timer.getDeltaTime()))) && !gizmo(poses))
             pick(poses);
         overlays(poses, shownCamera);
         if (check.developer && (check.frame == 322 || check.frame == 345))

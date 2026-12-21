@@ -1,5 +1,6 @@
 #pragma once
 #include "runtime.hpp"
+#include "terrain.hpp"
 #include <condition_variable>
 #include <thread>
 #include <mutex>
@@ -105,6 +106,8 @@ struct Component {
 bool validComponentName(const std::string& name); // 1 to 40 letters, digits and underscores. Also for fields.
 struct Object {
     std::string name = "Box", model = "@box"; // An empty model makes a transform-only group.
+    // With the model "@terrain", and only then. The object can be Fixed or have no body, with the Auto shape.
+    std::shared_ptr<const Terrain> terrain;
     Transform transform;
     Material material;
     // A .material file shared with other objects. Empty: the material belongs to this object alone.
@@ -352,7 +355,7 @@ class Lighting {
     void prepare(const Level& level, Jobs& jobs);
     std::optional<size_t> pick(const Level& level, std::span<const Matrix> poses, Vec3 eye, Vec3 ray,
                                float* distance = nullptr) const; // In lengths of ray.
-    // A loaded mesh. No value while it loads.
+    // A loaded mesh. No value while it loads, and none for terrain.
     struct MeshInfo {
         Vec3 center, extent; // Local bounding box. extent is half its size.
         size_t triangles;
