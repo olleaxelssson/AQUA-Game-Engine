@@ -12,8 +12,9 @@ See [Docs/ROADMAP.md](Docs/ROADMAP.md) for the status of every engine system and
 | `Studio/` | The editor and its project hub. Start it with **Studio.cmd**. |
 | `Highland/` | The driving test client. Start it with **Highland.cmd**. |
 | `Slipline/` | The time-attack racer. Start it with **Slipline.cmd**. See [Docs/Slipline.md](Docs/Slipline.md). |
+| `Emberline/` | The story adventure, opening section. Start it with **Emberline.cmd**. See [Docs/Emberline.md](Docs/Emberline.md). |
 | `ThirdParty/` | External source trees: bgfx, bx, bimg, bgfx.cmake (with local changes), tinyrenderer, JoltPhysics, tinyobjloader. |
-| `Scripts/` | Build and test scripts: BuildEngine.cmd, BuildStudio.cmd, BuildWorld.cmd, build.cmd, TestStudio.ps1, TestWorld.ps1, TestSlipline.ps1, Test.ps1, TestSwitch.ps1, and the demo launchers. |
+| `Scripts/` | Build and test scripts: BuildEngine.cmd, BuildStudio.cmd, BuildWorld.cmd, build.cmd, TestStudio.ps1, TestWorld.ps1, TestSlipline.ps1, TestEmberline.ps1, Test.ps1, TestSwitch.ps1, and the demo launchers. |
 | `Docs/` | Roadmap, development log and the Studio guide. |
 | `build/` | Generated: compiled programs (`build/cmake/bgfx`), the engine build (`build/engine`), test captures and logs (`build/logs`). Safe to delete; the scripts recreate it, except `build/bgfx.cmake/bin/shaderc.exe` (see Docs/Studio.md). |
 
@@ -52,7 +53,7 @@ Open **Highland.cmd**. For a direct start on another renderer, run **Highland.cm
 
 Highland/driving.h defines the curved road, a 120 Hz bicycle model and 12 simulated drivers. The station coordinate measures progress along the world Z axis. Road slope and curvature convert vehicle speed into station changes. The renderer uses the same centerline and normal for the chase camera, road strips, cars, trees and rails.
 
-The 1,480 kg car uses an axle-level tire model with limited combined grip, longitudinal load transfer, drag, rolling resistance and speed-sensitive steering. At low speed and in reverse it uses rolling steering geometry. Contact resolution approximates bodies in road coordinates. The handling is uncalibrated. There is no independent wheel suspension, damage or tire temperature model. Traffic recycles beyond the visible area and cannot overtake. Sections generate synchronously out to 100 km in each direction. The scene uses flat shading and geometric contact shadows. The pass order is fixed. It does not implement a general render graph, disk streaming, a full rigid-body simulator, multiplayer or proprietary engine code. Highland/Highland.cmake defines the client targets. The end of ThirdParty/bgfx.cmake/cmake/bgfx/examples.cmake includes that file, Studio/Studio.cmake and Slipline/Slipline.cmake. Preserve these local changes on updates.
+The 1,480 kg car uses an axle-level tire model with limited combined grip, longitudinal load transfer, drag, rolling resistance and speed-sensitive steering. At low speed and in reverse it uses rolling steering geometry. Contact resolution approximates bodies in road coordinates. The handling is uncalibrated. There is no independent wheel suspension, damage or tire temperature model. Traffic recycles beyond the visible area and cannot overtake. Sections generate synchronously out to 100 km in each direction. The scene uses flat shading and geometric contact shadows. The pass order is fixed. It does not implement a general render graph, disk streaming, a full rigid-body simulator, multiplayer or proprietary engine code. Highland/Highland.cmake defines the client targets. The end of ThirdParty/bgfx.cmake/cmake/bgfx/examples.cmake includes that file, Studio/Studio.cmake, Slipline/Slipline.cmake and Emberline/Emberline.cmake. Preserve these local changes on updates.
 
 ## Original demos
 

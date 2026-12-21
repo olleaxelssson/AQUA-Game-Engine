@@ -15,6 +15,8 @@
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Body/BodyLock.h>
+#include <Jolt/Physics/Character/CharacterVirtual.h>
+#include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <mutex>
 #include <unordered_map>
 #include <bx/math.h>
@@ -89,7 +91,8 @@ struct Physics::Data {
         auto& api = system.GetBodyInterface();
         for (auto id : ids)
             if (!id.IsInvalid()) {
-                api.RemoveBody(id);
+                if (api.IsAdded(id)) // enable(id, false) already took it out.
+                    api.RemoveBody(id);
                 api.DestroyBody(id);
             }
     }
@@ -224,5 +227,66 @@ std::optional<Physics::Hit> Physics::raycast(Vec3 from, Vec3 direction, float le
                {point.GetX(), point.GetY(), point.GetZ()},
                {normal.GetX(), normal.GetY(), normal.GetZ()},
                result.mFraction * length};
+}
+void Physics::place(size_t index, Vec3 position) {
+    auto id = data->ids.at(index);
+    if (id.IsInvalid() || data->level.objects[index].body != Body::Fixed)
+        throw std::invalid_argument("Expected a fixed body");
+    data->system.GetBodyInterface().SetPosition(id, j(position), JPH::EActivation::DontActivate);
+}
+void Physics::enable(size_t index, bool on) {
+    auto id = data->ids.at(index);
+    if (id.IsInvalid())
+        throw std::invalid_argument("Expected a body");
+    auto& api = data->system.GetBodyInterface();
+    if (on == api.IsAdded(id))
+        return;
+    if (on)
+        api.AddBody(id, data->level.objects[index].body == Body::Fixed ? JPH::EActivation::DontActivate : JPH::EActivation::Activate);
+    else
+        api.RemoveBody(id);
+}
+struct Character::Data {
+    Physics::Data& world;
+    JPH::Ref<JPH::CharacterVirtual> body;
+};
+Character::Character(Physics& physics, Vec3 feet, float radius, float height) {
+    if (!(radius > .05f && height > 2 * radius))
+        throw std::invalid_argument("Invalid character size");
+    JPH::CharacterVirtualSettings s;
+    s.mShape = new JPH::RotatedTranslatedShape({0, height / 2, 0}, JPH::Quat::sIdentity(),
+                                               new JPH::CapsuleShape(height / 2 - radius, radius));
+    s.mMaxSlopeAngle = JPH::DegreesToRadians(50);
+    s.mSupportingVolume = JPH::Plane(JPH::Vec3::sAxisY(), -radius); // Only its lower end can stand on something.
+    data = std::make_unique<Data>(*physics.data, new JPH::CharacterVirtual(&s, j(feet), JPH::Quat::sIdentity(), &physics.data->system));
+}
+Character::~Character() = default;
+void Character::move(Vec3 velocity, float dt, bool stick) {
+    if (!(dt > 0 && dt <= .05f))
+        throw std::invalid_argument("Invalid character step");
+    auto& w = data->world;
+    auto layer = JPH::ObjectLayerPairFilterMask::sGetObjectLayer(1, 0xffff);
+    struct Solid : JPH::BodyFilter {
+        bool ShouldCollideLocked(const JPH::Body& body) const override { return !body.IsSensor(); }
+    } solid;
+    JPH::CharacterVirtual::ExtendedUpdateSettings s;
+    s.mWalkStairsStepUp = {0, .35f, 0};
+    if (!stick)
+        s.mStickToFloorStepDown = JPH::Vec3::sZero(), s.mWalkStairsStepUp = JPH::Vec3::sZero();
+    data->body->SetLinearVelocity(j(velocity));
+    data->body->ExtendedUpdate(dt, {0, -9.81f, 0}, s, w.system.GetDefaultBroadPhaseLayerFilter(layer),
+                               w.system.GetDefaultLayerFilter(layer), solid, {}, w.temp);
+}
+Vec3 Character::feet() const {
+    auto p = data->body->GetPosition();
+    return {float(p.GetX()), float(p.GetY()), float(p.GetZ())};
+}
+void Character::place(Vec3 feet) { data->body->SetPosition(j(feet)); }
+bool Character::grounded() const { return data->body->GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround; }
+std::optional<size_t> Character::floor() const {
+    auto id = data->body->GetGroundBodyID();
+    if (!grounded() || id.IsInvalid())
+        return std::nullopt;
+    return data->world.listener.objects.at(id.GetIndexAndSequenceNumber());
 }
 } // namespace engine

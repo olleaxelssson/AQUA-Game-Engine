@@ -34,5 +34,7 @@ void main(){
         float range=smoothstep(0.0,1.0,u_ssao.x/max(abs(p.z-scene),0.0001));
         occlusion+=(scene<s.z-0.02*u_ssao.x?1.0:0.0)*range;
     }
-    gl_FragColor=vec4_splat(saturate(1.0-occlusion/12.0*u_ssao.y));
+    // Far away the half-size depth is too coarse for the radius and shows stripes, so the effect ends there.
+    float near=1.0-smoothstep(25.0,60.0,p.z);
+    gl_FragColor=vec4_splat(saturate(1.0-occlusion/12.0*u_ssao.y*near));
 }

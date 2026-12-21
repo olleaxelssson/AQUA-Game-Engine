@@ -1,0 +1,30 @@
+# Opening cutscene. Format: Runtime/include/engine/sequence.hpp
+length 29
+fade 0 1
+fade 2.5 0
+# The coast.
+shot 0 eye 46 12 -26 look 0 6 40 fov 42
+move 8 eye 30 7 -14 look 0 6 44 fov 42
+event 2.6 title
+say 3 4.2 Juno Tide turns in twenty minutes, Tove. Then I have to pull the boat off the rocks.
+# Tove walks in.
+shot 8 eye 2.6 1.1 -7.6 look -0.2 1.3 0 fov 46
+move 13.5 eye 2.2 1.7 -4.6 look 0 1.6 6 fov 46
+mark 0 tove at 0 0 -5.5 face 0 play idle
+mark 8 tove at 0 0 -5.5 face 0 play idle
+mark 13 tove at 0 0 1.5 face 0 play walk
+mark 14 tove at 0 0 1.5 face 0 play idle
+say 8.4 4.6 Tove Aksel never needed twenty minutes. He needed a week and something to climb.
+# Close, on the radio.
+shot 13.5 eye 1.15 1.62 3.35 look -0.12 1.46 1.5 fov 34
+move 21 eye 0.8 1.6 3.25 look -0.08 1.48 1.5 fov 31
+mark 15 tove at 0 0 1.5 face 20 play radio
+mark 21 tove at 0 0 1.5 face 20 play radio
+say 13.9 3.4 Juno Three weeks without a call. Maybe he does not want to be found.
+say 17.6 3.2 Tove Then he should not have lit the tower.
+# The light above the ruin.
+shot 21 eye 1.3 1.75 -1.6 look 0.2 5.5 30 fov 50
+move 28 eye 0.9 1.9 -1.1 look 0.2 12 60 fov 38
+mark 22 tove at 0 0 1.5 face 0 play idle
+mark 29 tove at 0 0 1.5 face 0 play idle
+say 21.6 5.4 Tove There. The same light as in his drawings. It has not burned for two hundred years.

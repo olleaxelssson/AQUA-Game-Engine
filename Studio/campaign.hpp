@@ -186,6 +186,7 @@ inline fs::path exportAudio(const Campaign& config) {
     }
     return output;
 }
+inline bool muted = false; // Automated runs submit silence.
 struct Voice {
     HWAVEOUT device = nullptr;
     WAVEHDR header{};
@@ -211,6 +212,8 @@ struct Voice {
         if (!release())
             return false;
         samples = std::move(data);
+        if (muted)
+            std::fill(samples.begin(), samples.end(), short(0));
         header = {};
         if (loop) {
             header.dwFlags = WHDR_BEGINLOOP | WHDR_ENDLOOP;

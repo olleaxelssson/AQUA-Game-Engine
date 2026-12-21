@@ -1,0 +1,8 @@
+add_executable(Emberline WIN32 EXCLUDE_FROM_ALL "${CMAKE_CURRENT_LIST_DIR}/main.cpp")
+target_link_libraries(Emberline PRIVATE example-common Engine::Runtime)
+target_compile_features(Emberline PRIVATE cxx_std_20)
+target_compile_definitions(Emberline PRIVATE ENTRY_CONFIG_IMPLEMENT_MAIN=1 NOMINMAX _CRT_SECURE_NO_WARNINGS)
+target_link_options(Emberline PRIVATE /ENTRY:mainCRTStartup)
+add_executable(EmberlineChecks EXCLUDE_FROM_ALL "${CMAKE_CURRENT_LIST_DIR}/checks.cpp")
+target_link_libraries(EmberlineChecks PRIVATE Engine::Runtime)
+target_compile_definitions(EmberlineChecks PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)

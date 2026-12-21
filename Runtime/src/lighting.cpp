@@ -58,9 +58,22 @@ struct Lighting::Data {
     bgfx::FrameBufferHandle shadow = BGFX_INVALID_HANDLE; // Atlas of three cascades side by side.
     Matrix cascadeVP[3];
     float splits[3]{};
+    float fog[4]{0, 0, 1, 0}; // Of the frame being rendered. draw() has none.
     bgfx::VertexLayout layout;
     std::map<std::string, bgfx::UniformHandle> uniform;
     std::map<std::string, bgfx::VertexBufferHandle> models;
+    struct Dynamic {
+        bgfx::DynamicVertexBufferHandle buffer;
+        uint32_t capacity, count;
+    };
+    std::map<std::string, Dynamic> dynamics; // Meshes from updateMesh. The others are in models.
+    bool loaded(const std::string& key) const { return models.contains(key) || dynamics.contains(key); }
+    void bind(const std::string& key) const {
+        if (auto m = models.find(key); m != models.end())
+            return bgfx::setVertexBuffer(0, m->second);
+        auto& m = dynamics.at(key);
+        bgfx::setVertexBuffer(0, m.buffer, 0, m.count);
+    }
     std::map<std::string, std::vector<LitVertex>> triangles;
     std::map<std::string, Bounds> bounds;
     std::map<std::string, bgfx::TextureHandle> images;
@@ -98,6 +111,8 @@ struct Lighting::Data {
         // Jobs reference no Lighting state, so pending futures can be dropped without waiting.
         for (auto& [key, v] : models)
             bgfx::destroy(v);
+        for (auto& [key, v] : dynamics)
+            bgfx::destroy(v.buffer);
         for (auto& [key, v] : images)
             bgfx::destroy(v);
         for (auto& [key, v] : uniform)
@@ -157,7 +172,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     for (auto key : {"u_lightPos", "u_lightDir", "u_lightColor", "u_lightCone"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4, 16);
     for (auto key : {"u_tintMetal", "u_eyeRough", "u_sunPower", "u_lightCount", "u_cascade", "u_camForward", "u_shadowInfo", "u_emissive",
-                     "u_maps", "u_post", "u_texel", "u_depthProj", "u_ssao", "u_env"})
+                     "u_maps", "u_post", "u_texel", "u_depthProj", "u_ssao", "u_env", "u_fog"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4);
     auto flags = BGFX_TEXTURE_RT | BGFX_SAMPLER_MIN_POINT | BGFX_SAMPLER_MAG_POINT | BGFX_SAMPLER_U_CLAMP |
                  BGFX_SAMPLER_V_CLAMP;
@@ -204,7 +219,7 @@ void Lighting::request(const Level& level, Jobs& jobs) {
             images.insert(*key);
     }
     for (auto& key : meshes)
-        if (!d.models.contains(key) && !d.meshJobs.contains(key)) {
+        if (!d.loaded(key) && !d.meshJobs.contains(key)) {
             d.failed.erase(key); // A new request retries an earlier failure.
             d.stamps[key] = stamp(key);
             d.meshJobs.emplace(key, jobs.run([key] { return readModel(key); }));
@@ -228,6 +243,12 @@ void Lighting::request(const Level& level, Jobs& jobs) {
     std::erase_if(d.triangles, [&](auto& p) { return !meshes.contains(p.first); });
     std::erase_if(d.bounds, [&](auto& p) { return !meshes.contains(p.first); });
     prune(d.models, meshes);
+    std::erase_if(d.dynamics, [&](auto& p) {
+        if (meshes.contains(p.first))
+            return false;
+        bgfx::destroy(p.second.buffer);
+        return true;
+    });
     prune(d.images, images);
     std::erase_if(d.stamps, [&](auto& p) { return !meshes.contains(p.first) && !images.contains(p.first); });
     std::erase_if(d.failed, [&](auto& p) { return !meshes.contains(p.first) && !images.contains(p.first); });
@@ -256,6 +277,44 @@ void Lighting::setMesh(const std::string& key, std::vector<LitVertex> v) {
     d.models[key] = h;
     d.bounds[key] = boundsOf(v);
     d.triangles[key] = std::move(v);
+}
+void Lighting::updateMesh(const std::string& key, std::span<const LitVertex> v) {
+    auto& d = *data;
+    if (key.size() < 2 || key[0] != '@' || d.models.contains(key) || v.empty() || v.size() % 3)
+        throw std::invalid_argument("A changing mesh needs whole triangles and its own @ name: " + key);
+    auto it = d.dynamics.find(key);
+    if (it == d.dynamics.end()) {
+        auto h = bgfx::createDynamicVertexBuffer(uint32_t(v.size()), d.layout);
+        if (!bgfx::isValid(h))
+            throw std::runtime_error("Mesh upload failed: " + key);
+        it = d.dynamics.emplace(key, Data::Dynamic{h, uint32_t(v.size()), 0}).first;
+    }
+    if (v.size() > it->second.capacity)
+        throw std::invalid_argument("The mesh grew past its first size: " + key);
+    it->second.count = uint32_t(v.size());
+    bgfx::update(it->second.buffer, 0, bgfx::copy(v.data(), uint32_t(v.size_bytes())));
+    d.bounds[key] = boundsOf({v.begin(), v.end()});
+}
+void Lighting::setImage(const std::string& key, const Image& image) {
+    if (key.size() < 2 || key[0] != '@' || key == "@normal" || image.width < 1 || image.height < 1 ||
+        image.pixels.size() != size_t(image.width) * image.height * 4)
+        throw std::invalid_argument("An image made in code needs RGBA pixels and its own @ name: " + key);
+    std::vector<uint8_t> bytes;
+    for (Image level = image;;) {
+        bytes.insert(bytes.end(), level.pixels.begin(), level.pixels.end());
+        int longest = std::max(level.width, level.height);
+        if (longest == 1)
+            break;
+        level = thumbnail(level, longest / 2);
+    }
+    auto h = bgfx::createTexture2D(uint16_t(image.width), uint16_t(image.height), true, 1, bgfx::TextureFormat::RGBA8,
+                                   BGFX_SAMPLER_MIN_ANISOTROPIC | BGFX_SAMPLER_MAG_ANISOTROPIC,
+                                   bgfx::copy(bytes.data(), uint32_t(bytes.size())));
+    if (!bgfx::isValid(h))
+        throw std::runtime_error("Texture upload failed: " + key);
+    if (auto old = data->images.find(key); old != data->images.end())
+        bgfx::destroy(old->second);
+    data->images[key] = h;
 }
 size_t Lighting::poll() {
     ENGINE_PROFILE("Upload assets");
@@ -451,6 +510,7 @@ Stats Lighting::draw(const Level& level, std::span<const Matrix> poses, const Ca
                      uint16_t h, uint16_t first, bool clear) {
     if (!w || !h || first + 3 >= bgfx::getCaps()->limits.maxViews)
         throw std::invalid_argument("Invalid lighting viewport");
+    data->fog[0] = 0;
     auto casters = drawShadows(level, poses, cam, float(w) / h, first);
     auto stats = drawColor(level, poses, cam, w, h, uint16_t(first + 3), clear, false, UINT16_MAX);
     stats.draws += casters;
@@ -527,15 +587,14 @@ uint32_t Lighting::drawShadows(const Level& level, std::span<const Matrix> poses
     for (size_t i = 0; i < poses.size(); i++) {
         auto& o = level.objects[i];
         visible.push_back(o.visible && (o.parent < 0 || visible.at(o.parent)));
-        auto model = d.models.find(o.model);
-        if (!visible.back() || !o.cast || model == d.models.end())
+        if (!visible.back() || !o.cast || !d.loaded(o.model))
             continue;
         auto& box = d.bounds.at(o.model);
         for (uint16_t c = 0; c < 3; c++) {
             if (outside(box, poses[i], d.cascadeVP[c], caps->homogeneousDepth))
                 continue;
             bgfx::setTransform(poses[i].m);
-            bgfx::setVertexBuffer(0, model->second);
+            d.bind(o.model);
             bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS);
             bgfx::submit(uint16_t(first + c), d.depth);
             draws++;
@@ -611,8 +670,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         visible.push_back(o.visible && (o.parent < 0 || visible.at(o.parent)));
         if (!visible.back() || o.model.empty())
             continue;
-        auto model = d.models.find(o.model);
-        if (model == d.models.end()) {
+        if (!d.loaded(o.model)) {
             stats.loading++; // Still loading or failed. Draw it once its mesh arrives.
             continue;
         }
@@ -622,7 +680,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             continue;
         }
         bgfx::setTransform(poses[i].m);
-        bgfx::setVertexBuffer(0, model->second);
+        d.bind(o.model);
         auto& m = o.material;
         Matrix inverse, normal;
         bx::mtxInverse(inverse.m, poses[i].m);
@@ -667,6 +725,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         bgfx::setTexture(7, u.at("s_env"), environment);
         bgfx::setUniform(u.at("u_sh"), d.sh, 9);
         vec4("u_env", level.ambient, 0, 0, 0);
+        vec4("u_fog", d.fog[0], d.fog[1], d.fog[2], d.fog[3]);
         bgfx::submit(color, d.lit);
         stats.draws++;
         stats.objects++;
@@ -689,8 +748,12 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
         throw std::invalid_argument("Invalid render size or post settings");
     if (post.ssao && !(post.aoRadius > 0 && post.aoRadius <= 10 && post.aoStrength >= 0 && post.aoStrength <= 4))
         throw std::invalid_argument("Invalid ambient occlusion settings");
+    if (!(post.fog >= 0 && post.fog < 10 && post.fogHeight > 0))
+        throw std::invalid_argument("Invalid fog");
     auto& d = *data;
     auto& u = d.uniform;
+    const float fog[] = {post.fog, post.fogBase, 1 / post.fogHeight, post.fogSun};
+    std::copy(fog, fog + 4, d.fog);
     FrameGraph g;
     using F = TextureFormat;
     auto out = g.import("Output");

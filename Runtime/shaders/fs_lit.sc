@@ -24,6 +24,7 @@ uniform vec4 u_lightColor[16]; // rgb color times intensity
 uniform vec4 u_lightCone[16];  // x cos inner, y cos outer
 uniform vec4 u_emissive;
 uniform vec4 u_maps;
+uniform vec4 u_fog;   // x density, y base height, z 1 / height falloff, w sun glow
 
 vec3 brdf(vec3 n,vec3 v,vec3 l,vec3 albedo,float metal,float rough){
     vec3 h=normalize(v+l);
@@ -115,6 +116,17 @@ void main(){
     }
     rgb+=pow(texture2D(s_emission,v_uv).rgb,vec3_splat(2.2))*u_emissive.rgb;
     rgb=max(rgb,vec3_splat(0.0));
+    if(u_fog.x>0.0){
+        // Exponential height fog, integrated along the view ray.
+        vec3 ray=v_world-u_eyeRough.xyz;
+        float dist=length(ray);
+        float rise=ray.y*u_fog.z;
+        float mean=abs(rise)>0.001?(1.0-exp(-rise))/rise:1.0;
+        float amount=1.0-exp(-u_fog.x*exp(-(u_eyeRough.y-u_fog.y)*u_fog.z)*mean*dist);
+        vec3 air=texture2DLod(s_env,equirect(normalize(vec3(ray.x,max(ray.y,0.02*dist),ray.z))),2.0).rgb;
+        air+=vec3(1.0,0.72,0.45)*u_fog.w*pow(max(dot(-v,l),0.0),6.0);
+        rgb=mix(rgb,air,saturate(amount));
+    }
     if(u_maps.z>0.0)
         gl_FragColor=vec4(rgb,1.0); // Linear HDR for the post-processing chain.
     else

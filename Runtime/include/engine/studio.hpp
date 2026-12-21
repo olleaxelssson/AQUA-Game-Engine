@@ -226,6 +226,27 @@ class Physics {
     };
     // Contacts that began or ended since the last call, in the order the steps found them.
     std::vector<Contact> contacts();
+    // Moves a Fixed body, for doors and lifts. A disabled body takes no part in collisions or ray casts.
+    void place(size_t object, Vec3 position);
+    void enable(size_t object, bool on);
+
+  private:
+    friend class Character;
+};
+// A capsule that walks: it slides along walls, climbs steps up to 0.35 m, stays on slopes up to 50 degrees and is
+// blocked by the bodies of a Physics scene. The scene must outlive it. The game owns gravity and jumping.
+class Character {
+    struct Data;
+    std::unique_ptr<Data> data;
+
+  public:
+    Character(Physics& physics, Vec3 feet, float radius = .3f, float height = 1.75f);
+    ~Character();
+    void move(Vec3 velocity, float seconds, bool stickToFloor = true); // seconds up to 0.05.
+    Vec3 feet() const;
+    void place(Vec3 feet); // Without collision checks on the way.
+    bool grounded() const;
+    std::optional<size_t> floor() const; // The object it stands on.
 };
 // Post-processing for Lighting::render. Studio keeps these per session. They are not saved in levels.
 struct PostSettings {
@@ -236,6 +257,10 @@ struct PostSettings {
     bool ssao = true;      // Screen-space ambient occlusion. Adds a depth prepass, an AO pass and a blur.
     float aoRadius = .6f;  // Sample radius in meters.
     float aoStrength = 1.2f;
+    // Fog takes the environment's colour in the view direction. Density per meter at fogBase; it thins out upwards
+    // by a factor e every fogHeight meters. 0 switches it off.
+    float fog = 0, fogBase = 0, fogHeight = 30;
+    float fogSun = 0; // Extra glow around the sun.
 };
 class Lighting {
     struct Data;
@@ -256,6 +281,10 @@ class Lighting {
     // Adds or replaces a mesh made in code. Use a key that starts with '@' as an Object::model. Call before the
     // request for the level that uses it: request frees meshes the level does not use.
     void setMesh(const std::string& key, std::vector<LitVertex> triangles);
+    // Replaces the vertices of a mesh each frame, for skinned characters. The first call for a key sets its largest size.
+    void updateMesh(const std::string& key, std::span<const LitVertex> triangles);
+    // Adds or replaces a texture made in code, with mipmaps. Keys work as in setMesh.
+    void setImage(const std::string& key, const Image& image);
     // Uploads finished loads. Call once per frame on the render thread. Returns the loads still running.
     // A failed asset is logged and listed by failures(). Its object is not drawn until a later request.
     size_t poll();

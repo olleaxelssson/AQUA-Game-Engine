@@ -1,5 +1,7 @@
 #include <engine/studio.hpp>
 #include <engine/course.hpp>
+#include <engine/animation.hpp>
+#include <engine/sequence.hpp>
 #include <engine/simulation.hpp>
 #include <engine/log.hpp>
 #include <engine/graph.hpp>
@@ -11,7 +13,16 @@ using namespace engine;
         std::cerr << "Failed line " << __LINE__ << " " << #x << "\n";                                        \
         return 1;                                                                                            \
     }
+static bool rejects(auto action) {
+    try {
+        action();
+    } catch (const std::exception&) {
+        return true;
+    }
+    return false;
+}
 int run(int argc, char** argv) {
+    std::cout << std::unitbuf; // Shows the last passed block when a test crashes.
     CHECK(argc == 2)
     std::filesystem::path assets = argv[1];
     {
@@ -764,6 +775,79 @@ int run(int argc, char** argv) {
         CHECK(readRecent(root / "missing.txt").empty())
         fs::remove_all(root);
         std::cout << "Projects passed\n";
+    }
+    {
+        // Character: falls to the floor, climbs a step, stops at a wall, loses a floor that is switched off.
+        Level l;
+        auto box = [&](Vec3 p, Vec3 s) {
+            Object o;
+            o.body = Body::Fixed;
+            o.transform.position = p;
+            o.transform.scale = s;
+            l.objects.push_back(o);
+        };
+        box({0, -.5f, 0}, {20, 1, 20});
+        box({0, .15f, 4}, {4, .3f, 4});
+        box({0, 2, 8}, {10, 4, 1});
+        Physics physics(l);
+        Character c(physics, {0, 1, 0});
+        auto walk = [&](Vec3 v, int ticks) {
+            for (int i = 0; i < ticks; i++) {
+                c.move({v.x, c.grounded() ? v.y : -4, v.z}, 1.f / 60);
+                physics.step(1.f / 60);
+            }
+        };
+        walk({}, 60);
+        CHECK(c.grounded() && c.floor() == 0u && std::abs(c.feet().y) < .05f)
+        walk({0, 0, 3}, 60);
+        CHECK(c.floor() == 1u && std::abs(c.feet().y - .3f) < .05f)
+        walk({0, 0, 3}, 180);
+        CHECK(c.feet().z > 7 && c.feet().z < 7.25f && c.feet().y < .1f)
+        physics.enable(2, false);
+        walk({0, 0, 3}, 60);
+        CHECK(c.feet().z > 9)
+        physics.enable(0, false);
+        walk({}, 60);
+        CHECK(!c.grounded() && c.feet().y < -2)
+        physics.place(1, {50, 0, 0});
+        CHECK(physics.raycast({50, 5, 0}, {0, -1, 0}, 10)->object == 1u)
+        std::cout << "Character controller passed\n";
+    }
+    {
+        Skeleton s{{{"hip", -1, {0, 1, 0}}, {"l_knee", 0, {0, -.5f, 0}}, {"l_foot", 1, {0, -.5f, 0}}}};
+        auto clips = Clip::parse("clip swing 2 loop\nkey 0\nhip 0 0 0\nkey 1\nhip 90 0 0\nclip once 1\nkey 0\nroot 0 0 0\nkey 1\nroot 0 2 0\n");
+        CHECK(clips.size() == 2)
+        auto w = solve(s, clips["swing"].sample(s, 1));
+        CHECK(length(w.points[2] - Vec3{0, 1, -1}) < 1e-3f) // A quarter turn swings the leg back.
+        CHECK(length(solve(s, clips["swing"].sample(s, 3)).points[2] - w.points[2]) < 1e-3f)
+        CHECK(std::abs(clips["once"].sample(s, 9).root.y - 2) < 1e-4f && std::abs(clips["once"].sample(s, .5f).root.y - 1) < 1e-3f)
+        Pose p = Pose::rest(s);
+        reach(s, p, {3, 0, 0}, Quat::euler({0, 40, 0}), 2, {3.2f, .4f, .3f}, {0, 0, 1});
+        w = solve(s, p, {3, 0, 0}, Quat::euler({0, 40, 0}));
+        CHECK(length(w.points[2] - Vec3{3.2f, .4f, .3f}) < 2e-3f && w.points[1].z > .1f)
+        Skin skin{{LitVertex{{0, 0, 0}, {0, 0, 1}}}, {{2, 0, 0, 0}}, {{1, 0, 0, 0}}};
+        std::vector<LitVertex> out;
+        deform(skin, solve(s, Pose::rest(s)), w, out);
+        CHECK(length(out[0].pos - w.points[2]) < 1e-4f)
+        auto mirrored = Clip::parse("clip walk 1 loop mirror\nkey 0\nl_knee 40 5 0\n")["walk"];
+        CHECK(mirrored.tracks.at("r_knee")[0].time == .5f && mirrored.tracks.at("r_knee")[0].value.y == -5)
+        CHECK(rejects([&] { Clip::parse("clip a 1\nkey 2\n"); }) && rejects([&] { Clip::parse("clip a 1\n"); }))
+        std::cout << "Animation passed\n";
+    }
+    {
+        auto q = Sequence::parse("length 10\nfade 0 1\nfade 2 0\nshot 0 eye 0 0 0 look 0 0 1 fov 40\nmove 4 eye 8 0 0 look 0 0 1 fov 60\n"
+                                 "shot 5 eye 0 9 0 look 0 0 1 fov 30\nmark 0 a at 0 0 0 face 0 play idle\nmark 4 a at 4 0 0 face 90 play walk\n"
+                                 "mark 6 a at 4 0 0 face 90 play idle\nsay 1 2 Ann Hello there\nevent 0 begin\nevent 3 bang\n");
+        CHECK(q.length() == 10 && q.sample(0).black == 1 && std::abs(q.sample(1).black - .5f) < 1e-4f && q.sample(3).black == 0)
+        CHECK(std::abs(q.sample(2).camera->eye.x - 4) < 1e-3f && std::abs(q.sample(4.9f).camera->eye.x - 8) < 1e-3f)
+        CHECK(q.sample(5).camera->eye.y == 9 && q.sample(5).shot == 1 && q.sample(2).shot == 0)
+        auto a = q.sample(2).actors.at("a");
+        CHECK(std::abs(a.position.x - 2) < 1e-4f && a.clip == "walk" && a.before == "idle" && std::abs(a.yaw - pi / 2) < 1e-3f)
+        CHECK(q.sample(7).actors.at("a").clip == "idle")
+        CHECK(q.sample(1.5f).line && q.sample(1.5f).line->text == "Hello there" && !q.sample(3.5f).line)
+        CHECK(q.events(-1, 0).size() == 1 && q.events(0, 3).size() == 1 && q.events(3, 10).empty())
+        CHECK(rejects([&] { Sequence::parse("length 5\nevent 9 late\n"); }) && rejects([&] { Sequence::parse("shot 0 eye 0 0 0\n"); }))
+        std::cout << "Sequences passed\n";
     }
     info("test", "value {}", 42);
     auto history = logHistory();

@@ -1,0 +1,44 @@
+# Closing cutscene of the section.
+length 37
+fade 0 0
+# Tove comes in from the daylight.
+shot 0 eye 1.6 7.7 108 look 0 8.4 95 fov 46
+move 6 eye 1.1 8.1 106.5 look 0 8.3 97 fov 42
+mark 0 tove at 0 7 95.5 face 0 play idle
+mark 5.5 tove at 0 7 102 face 0 play walk
+mark 7 tove at 0.75 7 103.1 face 50 play walk
+say 1 3.2 Tove No dust. Someone keeps this place.
+# Aksel's lantern.
+shot 7 eye 3.3 7.75 104.9 look 1.1 7.5 103.5 fov 40
+move 14 eye 2.9 7.6 105.1 look 1.1 7.6 103.4 fov 34
+mark 13.6 tove at 0.75 7 103.1 face 50 play kneel
+say 9.4 3.6 Tove His lantern. It is still warm.
+event 13.8 light1
+# The stair.
+shot 14 eye 0.3 8.9 101.2 look 0.4 7.6 112 fov 50
+move 18.5 eye 0.1 9.8 102.6 look 0.1 5.4 116 fov 52
+move 25 eye 0 13 109 look 0 -8 140 fov 58
+mark 14.4 tove at 0.75 7 103.1 face 50 play kneel
+mark 15.6 tove at 0.4 7 104.4 face 0 play walk
+mark 19 tove at 0 7 107.5 face 0 play walk
+mark 20 tove at 0 7 107.5 face 0 play idle
+event 15.5 light2
+event 16 rumble
+event 16.7 light3
+event 17.8 light4
+event 18.8 light5
+event 19.7 light6
+event 20.5 light7
+say 18.4 4 Juno Tove? You are breaking up. Tove, the tide...
+# A light far below.
+shot 25 eye 0.95 8.55 109.4 look -0.1 8.35 107.4 fov 32
+move 30 eye 0.75 8.52 109.1 look -0.05 8.4 107.4 fov 28
+mark 37 tove at 0 7 107.5 face 0 play idle
+event 25.2 stranger
+say 26.4 2.2 Tove Aksel?
+shot 30 eye 0.7 11.2 109.4 look 0.4 -12 147 fov 34
+move 35.5 eye 0.5 10.4 110.6 look 0.5 -13.4 148 fov 19
+say 31.4 3.8 Voice You should have stayed on the boat, little sister.
+event 35.6 dark
+fade 35.4 0
+fade 35.7 1

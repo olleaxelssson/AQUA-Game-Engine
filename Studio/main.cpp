@@ -174,6 +174,7 @@ struct Studio : entry::AppI {
             std::string arg = argv[i];
             scripted |= arg == "--simulate";
             automated |= arg == "--screenshot" || arg == "--simulate" || arg == "--ui-test";
+            arcade::muted = automated;
         }
         for (int i = 1; i < argc; i++)
             if (std::string(argv[i]) == "--ui-test" && fs::exists(".studio-test"))

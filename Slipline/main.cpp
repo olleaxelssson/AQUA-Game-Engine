@@ -74,6 +74,8 @@ class Slipline : public entry::AppI {
         jobs.emplace();
         gpu.emplace(root / "Runtime/shaders");
         sound.emplace();
+        for (int i = 1; i < argc; i++)
+            sound->muted |= std::string(argv[i]) == "--screenshot"; // Captures are silent.
         imguiCreate();
         std::vector<std::filesystem::path> files;
         for (auto& e : std::filesystem::directory_iterator(root / "Slipline/Tracks"))

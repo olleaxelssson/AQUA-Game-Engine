@@ -1,0 +1,184 @@
+#include <engine/animation.hpp>
+#include <fstream>
+#include <sstream>
+#include <stdexcept>
+namespace engine {
+int Skeleton::find(const std::string& name) const {
+    for (size_t i = 0; i < joints.size(); i++)
+        if (joints[i].name == name)
+            return int(i);
+    throw std::runtime_error("No joint named " + name);
+}
+Pose blend(const Pose& a, const Pose& b, float t) {
+    if (a.turns.size() != b.turns.size())
+        throw std::invalid_argument("Poses of different skeletons");
+    Pose out = a;
+    for (size_t i = 0; i < out.turns.size(); i++)
+        out.turns[i] = slerp(a.turns[i], b.turns[i], t);
+    out.root = mix(a.root, b.root, t);
+    return out;
+}
+WorldPose solve(const Skeleton& s, const Pose& pose, Vec3 position, Quat turn) {
+    WorldPose out;
+    for (size_t i = 0; i < s.joints.size(); i++) {
+        auto& j = s.joints[i];
+        Quat q = j.parent < 0 ? turn : out.turns[j.parent];
+        Vec3 p = j.parent < 0 ? position : out.points[j.parent];
+        out.points.push_back(p + q.rotate(j.offset + (j.parent < 0 ? pose.root : Vec3{})));
+        out.turns.push_back(q * pose.turns[i]);
+    }
+    return out;
+}
+void reach(const Skeleton& s, Pose& pose, Vec3 position, Quat turn, int end, Vec3 target, Vec3 pole, float weight) {
+    int middle = s.joints.at(end).parent, upper = middle < 0 ? -1 : s.joints[middle].parent;
+    if (upper < 0)
+        throw std::invalid_argument("reach needs two joints above the end");
+    auto w = solve(s, pose, position, turn);
+    Vec3 a = w.points[upper];
+    float l1 = length(s.joints[middle].offset), l2 = length(s.joints[end].offset);
+    Vec3 to = target - a;
+    float d = std::clamp(length(to), std::abs(l1 - l2) + .001f, l1 + l2 - .001f);
+    Vec3 along = unit(to, {0, -1, 0});
+    Vec3 side = unit(pole - along * dot(pole, along), unit(cross(along, {.3f, .1f, .9f})));
+    float cosine = std::clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1.f, 1.f);
+    Vec3 joint = a + along * (l1 * cosine) + side * (l1 * std::sqrt(1 - cosine * cosine));
+    Quat above = s.joints[upper].parent < 0 ? turn : w.turns[s.joints[upper].parent];
+    // Turn each bone the short way from where it points now, which keeps its twist.
+    Quat q1 = unit(Quat::between(unit(w.points[middle] - a), unit(joint - a)) * w.turns[upper]);
+    Quat q2 = unit(q1 * pose.turns[middle]);
+    q2 = unit(Quat::between(unit(q2.rotate(s.joints[end].offset)), unit(a + along * d - joint)) * q2);
+    pose.turns[upper] = slerp(pose.turns[upper], unit(above.inverse() * q1), weight);
+    pose.turns[middle] = slerp(pose.turns[middle], unit(q1.inverse() * q2), weight);
+}
+Pose Clip::sample(const Skeleton& s, float time) const {
+    Pose out = Pose::rest(s);
+    time = loop ? time - std::floor(time / length) * length : std::clamp(time, 0.f, length);
+    for (auto& [joint, keys] : tracks) {
+        int n = int(keys.size()), i = 0;
+        while (i < n && keys[i].time <= time)
+            i++;
+        // Four keys around the time. A loop continues past its ends.
+        auto at = [&](int k) {
+            if (!loop)
+                return keys[std::clamp(k, 0, n - 1)];
+            int turns = k < 0 ? -1 : k / n;
+            Key key = keys[k - turns * n];
+            key.time += turns * length;
+            return key;
+        };
+        Key a = at(i - 1), b = at(i), before = i - 2 >= -n || !loop ? at(i - 2) : a, after = at(i + 1);
+        Vec3 v = a.value;
+        if (float span = b.time - a.time; span > 1e-5f) {
+            float t = (time - a.time) / span, t2 = t * t, t3 = t2 * t;
+            auto slope = [&](Key p, Key q) { return q.time - p.time > 1e-5f ? (q.value - p.value) * (span / (q.time - p.time)) : Vec3{}; };
+            Vec3 m0 = slope(before, b), m1 = slope(a, after);
+            if (!loop) { // Rest at the ends.
+                m0 = i <= 1 ? Vec3{} : m0;
+                m1 = i >= n - 1 ? Vec3{} : m1;
+            }
+            v = a.value * (2 * t3 - 3 * t2 + 1) + m0 * (t3 - 2 * t2 + t) + b.value * (3 * t2 - 2 * t3) + m1 * (t3 - t2);
+        }
+        if (joint == "root")
+            out.root = v;
+        else
+            out.turns[s.find(joint)] = Quat::euler(v);
+    }
+    return out;
+}
+std::map<std::string, Clip> Clip::load(const std::filesystem::path& file) {
+    std::ifstream f(file);
+    if (!f)
+        throw std::runtime_error("Cannot open " + file.string());
+    std::stringstream text;
+    text << f.rdbuf();
+    return parse(text.str(), file.string());
+}
+std::map<std::string, Clip> Clip::parse(const std::string& text, const std::string& file) {
+    std::map<std::string, Clip> out;
+    Clip* clip = nullptr;
+    bool mirrored = false;
+    float time = -1;
+    int number = 0;
+    auto fail = [&](const std::string& why) { throw std::runtime_error(file + " line " + std::to_string(number) + ": " + why); };
+    auto finish = [&] {
+        if (!clip)
+            return;
+        if (clip->tracks.empty())
+            fail("Clip " + clip->name + " has no keys");
+        if (mirrored) {
+            auto first = clip->tracks;
+            for (auto& [joint, keys] : first) {
+                std::string other = joint;
+                bool root = joint == "root";
+                if (joint.starts_with("l_") || joint.starts_with("r_"))
+                    other[0] = joint[0] == 'l' ? 'r' : 'l';
+                for (auto& k : keys) {
+                    Vec3 v = root ? Vec3{-k.value.x, k.value.y, k.value.z} : Vec3{k.value.x, -k.value.y, -k.value.z};
+                    clip->tracks[other].push_back({k.time + clip->length / 2, v});
+                }
+            }
+        }
+    };
+    std::istringstream lines(text);
+    for (std::string line; std::getline(lines, line);) {
+        number++;
+        if (auto hash = line.find('#'); hash != line.npos)
+            line.erase(hash);
+        std::istringstream in(line);
+        std::string word, extra;
+        if (!(in >> word))
+            continue;
+        if (word == "clip") {
+            finish();
+            Clip next;
+            if (!(in >> next.name >> next.length) || !(next.length > 0 && next.length < 600) || out.contains(next.name))
+                fail("Expected clip, a new name and a length in seconds");
+            mirrored = false;
+            while (in >> extra)
+                if (extra == "loop")
+                    next.loop = true;
+                else if (extra == "mirror")
+                    mirrored = true;
+                else
+                    fail("Unexpected " + extra);
+            clip = &(out[next.name] = next);
+            time = -1;
+        } else if (word == "key") {
+            float t;
+            if (!clip || !(in >> t) || !(t > time) || t > clip->length || t < 0 || (mirrored && t >= clip->length / 2))
+                fail("Expected a later time inside the clip");
+            time = t;
+        } else {
+            Vec3 v;
+            if (!clip || time < 0 || !(in >> v.x >> v.y >> v.z) || in >> extra)
+                fail("Expected a joint and three numbers after a key");
+            clip->tracks[word].push_back({time, v});
+        }
+    }
+    finish();
+    return out;
+}
+void deform(const Skin& skin, const WorldPose& bind, const WorldPose& now, std::vector<LitVertex>& out) {
+    size_t n = bind.turns.size();
+    std::vector<Quat> turn(n);
+    std::vector<Vec3> move(n);
+    for (size_t j = 0; j < n; j++) {
+        turn[j] = now.turns[j] * bind.turns[j].inverse();
+        move[j] = now.points[j] - turn[j].rotate(bind.points[j]);
+    }
+    out = skin.vertices;
+    for (size_t i = 0; i < out.size(); i++) {
+        Vec3 p{}, normal{};
+        for (int k = 0; k < 4; k++) {
+            float w = skin.weights[i][k];
+            if (w <= 0)
+                continue;
+            int j = skin.joints[i][k];
+            p += (turn[j].rotate(out[i].pos) + move[j]) * w;
+            normal += turn[j].rotate(out[i].normal) * w;
+        }
+        out[i].pos = p;
+        out[i].normal = unit(normal, {0, 1, 0});
+    }
+}
+} // namespace engine

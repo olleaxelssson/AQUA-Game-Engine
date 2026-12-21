@@ -2,6 +2,25 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-21 (21) — Emberline, the opening of a story adventure
+
+Olle asked for a 3D story game in the genre of cinematic climbing adventures, starting with one section, and for the engine to gain what the game needs. Characters, story, place and look are original.
+
+### Changed
+
+- **Emberline.** Opening cutscene, a jump, a climbing wall, a bridge that falls behind the player, a light and mirror puzzle, closing cutscene. Checkpoints, subtitles, objectives, keyboard, mouse and gamepad. See [Emberline.md](Emberline.md).
+- **Engine.** Character controller, skeletal animation with reach, cutscene sequences, height fog, an audio stream, textures made in code and meshes that change each frame. Fixed bodies can move or be switched off. All have core tests except the audio stream, fog and textures, which the game's pictures cover.
+- **SSAO** fades out from 25 to 60 m. Its half-size depth made stripes on distant surfaces.
+- **Silent captures.** Emberline, Slipline and automated Studio runs make no sound when they take pictures. Olle asked for this.
+
+### Verified
+
+Engine tests 4/4 (core, D3D11, Vulkan, OpenGL). TestStudio, TestCourse, TestCampaign, TestDirector, TestWorld, TestSlipline, TestEmberline, Test and TestSwitch passed. The bot finishes the section in 115 s without a fall. It also finishes after a fall with the bridge. Pictures of each part were inspected; the three APIs were each used for some of them. Posted key presses started the game, skipped the cutscene, walked and paused. On this computer at 1280 x 720 with D3D11, the first pictures came about 2 s after start, and frames took 14.3 ms with vertical sync in three places.
+
+### Left
+
+Not tested: a physical gamepad, mouse look by hand, sound by ear, and the feel of the movement with a person.
+
 ## 2026-12-21 (20) — Slipline turns harder
 
 Olle found that the car turned too little. Cornering and grip are about 55% higher on asphalt, dirt and ice, and the steering reacts faster. `SliplineChecks` now models key taps of 0.1 s. The higher speeds showed two track problems: the car flew over a checkpoint on Cold Front, and landings after long jumps were too narrow. Both are corrected on Cold Front and Overhang. Records use `SLIPLINE2`, because old input gives a different run. The game ignores older records.
