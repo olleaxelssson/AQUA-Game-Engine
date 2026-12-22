@@ -347,6 +347,10 @@ struct DetailedMesh {
     std::vector<Level> levels;
 };
 DetailedMesh withDetail(std::vector<LitVertex> mesh);
+struct GrassSettings {
+    int density = 100; // Percent of authored blades.
+    float height = 1, width = 1;
+};
 class Lighting {
     struct Data;
     std::unique_ptr<Data> data;
@@ -368,6 +372,8 @@ class Lighting {
     void detail(float pixels);
     // Draw only the first N plants of each terrain, in saved order, including their shadows.
     void plantLimit(size_t count);
+    void grass(GrassSettings settings, float seconds, bool wind);
+    bool hasGrass() const;
     explicit Lighting(const std::filesystem::path& shaders);
     ~Lighting();
     // Starts background loads for assets the level uses and is missing, and frees assets it no longer

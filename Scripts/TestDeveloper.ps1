@@ -16,6 +16,12 @@ function Wait-Studio($p,$name){
 function Expect($path,$text){ if(!(Select-String -Quiet -SimpleMatch $text $path)){throw "$path has no: $text"} }
 Wait-Studio (Start-Studio d3d11 forest 75 "--ui-test --forest-check --open Runtime/assets/Forest.level --run `"$EngineRoot/Scripts/Forest.txt`"") forest
 $counts=Get-Content "$root/forest.log"
+$grass=Get-Content "$root/grass.log"
+$values=$grass[1] -split ' '
+if($grass[0] -ne '100 1 1' -or $grass[2] -ne '100 1 1' -or [math]::Abs([int]$values[0]-50) -gt 2 -or
+   [math]::Abs([double]$values[1]-1.625) -gt .05 -or [math]::Abs([double]$values[2]-1.625) -gt .05){
+    throw "Grass sliders or reset failed. Got $grass"
+}
 if($counts[0] -ne '390 1 0' -or $counts[1] -notmatch '^([45]\d{3}) 1 0$' -or [math]::Abs([int]$Matches[1]-5000) -gt 100){
     throw "Expected a live tree count change without level edits. Got $counts"
 }

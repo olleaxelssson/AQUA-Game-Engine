@@ -126,6 +126,7 @@ struct Studio : entry::AppI {
         Camera camera;
         float angle = .32f, elevation = .38f, distance = 10;
         int plantLimit = int(Terrain::mostPlants);
+        GrassSettings grass;
         bool dirty() const { return revision != savedRevision; }
     };
     std::vector<Scene> scenes{Scene{}};
@@ -293,7 +294,7 @@ struct Studio : entry::AppI {
     }
     Scene stash() {
         return {scenes[active].id, std::move(level), std::move(undo), std::move(redo), file, selected, selection,
-                revision, savedRevision, autosavedRevision, camera, angle, elevation, distance, plantLimit};
+                revision, savedRevision, autosavedRevision, camera, angle, elevation, distance, plantLimit, grass};
     }
     void restore(Scene scene, bool load = true) {
         folded.clear();
@@ -312,6 +313,7 @@ struct Studio : entry::AppI {
         elevation = scene.elevation;
         distance = scene.distance;
         plantLimit = scene.plantLimit;
+        grass = scene.grass;
         if (load)
             gpu->request(level, jobs);
     }
@@ -2342,6 +2344,9 @@ struct Studio : entry::AppI {
         gpu->show(Lighting::View(renderView));
         gpu->detail(detailError);
         gpu->plantLimit(plantLimit);
+        gpu->grass(grass, float(windSeconds), sim.has_value());
+        if (check.forest && (check.frame == 40 || check.frame == 65 || check.frame == 73))
+            std::ofstream(engineRoot / "grass.log", std::ios::app) << grass.density << " " << grass.height << " " << grass.width << "\n";
         if (check.forest && (check.frame == 40 || check.frame == 65))
             std::ofstream(engineRoot / "forest.log", std::ios::app) << plantLimit << " " << bool(sim) << " " << dirty() << "\n";
         std::optional<Level> without; // What components hid.

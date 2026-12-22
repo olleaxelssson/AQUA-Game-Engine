@@ -147,6 +147,8 @@ void exercise(const std::filesystem::path& runtime, const std::string& name, con
     auto cpu = bgfx::createTexture2D(W, H, false, 1, bgfx::TextureFormat::RGBA8, BGFX_TEXTURE_BLIT_DST | BGFX_TEXTURE_READ_BACK);
     Components* animation = nullptr;
     Physics* simulation = nullptr;
+    GrassSettings grass;
+    bool sway = false;
     std::vector<size_t> impostorObjects;
     for (size_t i = 0; i < forest.objects.size(); ++i)
         if (forest.objects[i].impostor)
@@ -161,6 +163,8 @@ void exercise(const std::filesystem::path& runtime, const std::string& name, con
         // Let asynchronous GPU timings settle after switching modes and baking the atlases.
         for (int i = frames < 40 ? 0 : -40; i < frames; i++) {
             auto begin = std::chrono::steady_clock::now();
+            if (sway)
+                light.grass(grass, (i + 40) / 30.f, true);
             if (animation) {
                 for (int tick = 0; tick < 4; ++tick)
                     animation->step(1.f / 120);
@@ -219,6 +223,29 @@ void exercise(const std::filesystem::path& runtime, const std::string& name, con
         CHECK(differ(bare, flat) > 1 && differ(flat, dense) > .01);
         light.plantLimit(390);
         CHECK(differ(flat, shoot(1, true, "restored", 5)) < .01);
+        // Keep tree poses fixed to isolate the blade motion and cost.
+        CHECK(light.hasGrass());
+        sway = true;
+        grass.density = 0;
+        auto none = shoot(1, true, "grass-off");
+        grass.density = 50;
+        auto sparse = shoot(1, true, "grass-half");
+        grass.density = 100;
+        auto moving = shoot(1, true, "grass-wind");
+        CHECK(none.stats.triangles < sparse.stats.triangles && sparse.stats.triangles < moving.stats.triangles);
+        CHECK(moving.stats.triangles == flat.stats.triangles && differ(flat, moving) > .01);
+        grass.height = 2;
+        auto tall = shoot(1, true, "grass-tall");
+        grass.height = 1;
+        grass.width = 2;
+        auto wide = shoot(1, true, "grass-wide");
+        CHECK(differ(moving, tall) > .01 && differ(moving, wide) > .01);
+        grass = {};
+        light.grass(grass, 1, true);
+        sway = false;
+        auto paused = shoot(1, true, "grass-paused", 5);
+        CHECK(differ(moving, paused) > .01 && differ(paused, shoot(1, true, "grass-held", 5)) < .01);
+        sway = true;
         Physics physics(forest);
         Components wind(forest, physics);
         CHECK(wind.running() > 0);

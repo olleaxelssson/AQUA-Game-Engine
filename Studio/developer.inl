@@ -3,6 +3,8 @@
     int renderView = 0;
     float detailError = 1; // Pixels. See Lighting::detail.
     int plantLimit = int(Terrain::mostPlants);
+    GrassSettings grass;
+    double windSeconds = 0;
     float timeScale = 1;
     bool showGrid = false, showColliders = false, showJoints = false, showBounds = false, showLights = false, showNames = false;
     static constexpr const char* viewNames[] = {"Shaded",    "Base color", "Normals", "Roughness", "Metallic",
@@ -262,6 +264,7 @@
     // --- Playing: the scene's components run on its physics. A time trial has rules of its own and no components.
     std::optional<Components> parts; // Declared after sim, so it is destroyed first.
     void startSim() {
+        windSeconds = 0;
         sim.emplace(level);
         parts.emplace(level, *sim);
         clock = {};
@@ -274,6 +277,7 @@
             message = std::format("{} components cannot run. See the console.", all - parts->running());
     }
     void playStep() {
+        windSeconds += clock.step;
         if (walker)
             walkStep(float(clock.step));
         if (parts)
@@ -1109,6 +1113,21 @@
                     plantLimit = count == maximum ? int(Terrain::mostPlants) : count;
                 check.mark("plant limit");
                 ui::SetItemTooltip("Limit plants before culling. Ctrl-click to type an exact count. Saved placements stay unchanged.");
+            }
+            if (gpu->hasGrass()) {
+                title("GRASS");
+                ui::SetNextItemWidth(-1);
+                ui::SliderInt("##density", &grass.density, 0, 100, "Density  %d%%", ImGuiSliderFlags_AlwaysClamp);
+                check.mark("grass density");
+                ui::SetNextItemWidth(-1);
+                ui::SliderFloat("##height", &grass.height, .25f, 3, "Height  %.2fx", ImGuiSliderFlags_AlwaysClamp);
+                check.mark("grass height");
+                ui::SetNextItemWidth(-1);
+                ui::SliderFloat("##width", &grass.width, .25f, 3, "Width  %.2fx", ImGuiSliderFlags_AlwaysClamp);
+                check.mark("grass width");
+                if (ui::Button("Reset grass"))
+                    grass = {};
+                check.mark("reset grass");
             }
             auto graph = [&](const char* id, const char* name, const std::array<float, 240>& values) {
                 float sum = 0, worst = 0;

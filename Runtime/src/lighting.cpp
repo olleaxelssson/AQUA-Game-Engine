@@ -79,6 +79,38 @@ struct Sides {
         return true;
     }
 };
+// The Blender grass patch has five triangles per blade, with three pairs of edges and a tip.
+// Keep the original width offset and a stable blade rank through mesh simplification.
+// Other meshes, including a replacement with incompatible topology, use ordinary lighting.
+bool grassPatch(const std::string& key, std::span<const LitVertex> v) {
+    if (std::filesystem::path(key).filename() != "grass.glb#mesh0.0" || v.empty() || v.size() % 15)
+        return false;
+    for (size_t i = 0; i < v.size(); i += 15) {
+        auto b = v.data() + i;
+        if (b[0].pos != b[3].pos || b[1].pos != b[5].pos || b[4].pos != b[6].pos ||
+            b[6].pos != b[9].pos || b[7].pos != b[11].pos || b[10].pos != b[12].pos ||
+            b[7].pos != b[14].pos || b[0].v != b[2].v || b[0].v <= b[13].v)
+            return false;
+    }
+    return true;
+}
+DetailedMesh loadDetailed(const std::string& key) {
+    auto v = readModel(key);
+    if (!grassPatch(key, v))
+        return withDetail(std::move(v));
+    for (size_t i = 0; i < v.size(); i += 15) {
+        auto b = v.data() + i;
+        // Corners after conversion from glTF winding. Each edge shares a centre with its opposite.
+        constexpr int opposite[] = {2,4,0,2,1,4,1,10,4,1,7,10,7,13,10};
+        for (int j = 0; j < 15; ++j) {
+            auto& other = b[opposite[j]].pos;
+            b[j].tangent[0] = (b[j].pos.x - other.x) * .5f;
+            b[j].tangent[1] = (b[j].pos.z - other.z) * .5f;
+            b[j].tangent[2] = float(i) / float(v.size());
+        }
+    }
+    return withDetail(std::move(v));
+}
 struct Instance { // i_data0 to 4 of the shaders.
     float matrix[16], tint[4];
 };
@@ -193,6 +225,7 @@ struct Lighting::Data {
     struct Shape { // Of a mesh in models.
         std::vector<DetailedMesh::Level> levels;
         float radius; // Around the center of its bounds.
+        std::vector<std::array<uint32_t, 101>> grassCounts; // Prefix lengths by LOD and density.
     };
     std::map<std::string, Shape> shapes;
     struct Impostor {
@@ -205,6 +238,8 @@ struct Lighting::Data {
     bgfx::TextureHandle bakeDepth = BGFX_INVALID_HANDLE; // Shared by the targets of all impostors.
     bgfx::VertexBufferHandle quad = BGFX_INVALID_HANDLE;
     float detail = 1; // Set by detail().
+    GrassSettings grass;
+    float grassUniform[4] = {1, 1, 0, 0};
     size_t plantLimit = Terrain::mostPlants;
     // Meshes that differ only in place, tint and roughness are one draw.
     struct Look {
@@ -242,6 +277,27 @@ struct Lighting::Data {
     }
     void upload(const std::string& key, DetailedMesh mesh) {
         auto& v = mesh.vertices;
+        Shape shape{};
+        if (grassPatch(key, std::span(v).first(mesh.levels[0].count))) {
+            // Each LOD drops different blades. Order triangles once so the slider changes only the draw range.
+            for (auto& l : mesh.levels) {
+                auto& counts = shape.grassCounts.emplace_back();
+                auto first = v.begin() + l.first;
+                auto bucket = [](const LitVertex& p) { return std::clamp(int(p.tangent[2] * 100), 0, 99); };
+                for (uint32_t j = 0; j < l.count; j += 3)
+                    counts[bucket(first[j]) + 1] += 3;
+                for (size_t j = 1; j < counts.size(); ++j)
+                    counts[j] += counts[j - 1];
+                auto next = counts;
+                std::vector<LitVertex> ordered(l.count);
+                for (uint32_t j = 0; j < l.count; j += 3) {
+                    auto& at = next[bucket(first[j])];
+                    std::copy_n(first + j, 3, ordered.begin() + at);
+                    at += 3;
+                }
+                std::copy(ordered.begin(), ordered.end(), first);
+            }
+        }
         auto h = bgfx::createVertexBuffer(bgfx::copy(v.data(), uint32_t(v.size() * sizeof(LitVertex))), layout);
         if (!bgfx::isValid(h))
             throw std::runtime_error("Mesh upload failed: " + key);
@@ -253,7 +309,14 @@ struct Lighting::Data {
         float radius = 0;
         for (auto& p : v)
             radius = std::max(radius, bx::length(bx::sub(vec(p.pos), {box.center[0], box.center[1], box.center[2]})));
-        shapes[key] = {std::move(mesh.levels), radius};
+        shape.levels = std::move(mesh.levels);
+        shape.radius = radius;
+        if (!shape.grassCounts.empty()) {
+            box.extent[0] += .5f;
+            box.extent[1] += .8f;
+            box.extent[2] += .5f;
+        }
+        shapes[key] = std::move(shape);
         triangles[key] = std::move(v);
         forget(key);
     }
@@ -285,7 +348,7 @@ struct Lighting::Data {
         std::vector<const Impostor*> made(poses.size());
         auto pickImpostor = [&](size_t i, const Shape& s, float scale, float distance) -> const Impostor* {
             auto& o = level.objects[i];
-            if (!far || !o.impostor || detail <= 0 || s.radius <= 0 || 2 * s.radius * scale * perMeter > detail * used * picture * distance)
+            if (!s.grassCounts.empty() || !far || !o.impostor || detail <= 0 || s.radius <= 0 || 2 * s.radius * scale * perMeter > detail * used * picture * distance)
                 return nullptr;
             if (!known[i]) { // Thousands of plants ask for the same object.
                 known[i] = true;
@@ -311,6 +374,8 @@ struct Lighting::Data {
             float scale = largestScale(poses[i]);
             float distance = bx::length(bx::sub(bx::mul(bx::Vec3{box.center[0], box.center[1], box.center[2]}, poses[i].m), vec(cam.eye)));
             int n = pickLevel(s->second, scale, distance);
+            if (!s->second.grassCounts.empty() && !grass.density)
+                continue;
             counted.queued++;
             if (outside(box, poses[i], cameraVP, homogeneous))
                 counted.culled++;
@@ -504,14 +569,17 @@ struct Lighting::Data {
     void bind(const std::string& key, uint8_t level) const {
         if (auto m = models.find(key); m != models.end()) {
             auto& l = shapes.at(key).levels.at(level);
-            return bgfx::setVertexBuffer(0, m->second, l.first, l.count);
+            return bgfx::setVertexBuffer(0, m->second, l.first, vertices(key, level));
         }
         auto& m = dynamics.at(key);
         bgfx::setVertexBuffer(0, m.buffer, 0, m.count);
     }
     uint32_t vertices(const std::string& key, uint8_t level) const {
         auto dynamic = dynamics.find(key);
-        return dynamic != dynamics.end() ? dynamic->second.count : shapes.at(key).levels.at(level).count;
+        if (dynamic != dynamics.end())
+            return dynamic->second.count;
+        auto& s = shapes.at(key);
+        return s.grassCounts.empty() ? s.levels.at(level).count : s.grassCounts.at(level)[grass.density];
     }
     // The uploaded terrain of each object index, in square parts. Compared with the level before each frame, and
     // only the parts that differ are uploaded again.
@@ -719,6 +787,9 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     d.extra["depth"] = program(root, "farpass", "impostor");
     d.extra["many"] = program(root, "lit", "many");
     d.extra["many depth"] = program(root, "prepass", "many");
+    d.extra["grass"] = program(root, "lit", "grass");
+    d.extra["grass depth"] = program(root, "prepass", "grass");
+    d.extra["grass shadow"] = program(root, "depth", "grassdepth");
     d.extra["many shadow"] = program(root, "depth", "manydepth");
     // One triangle covering the screen. UVs follow the backend's texture origin.
     d.screenLayout.begin()
@@ -752,7 +823,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     for (auto key : {"u_lightPos", "u_lightDir", "u_lightColor", "u_lightCone"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4, 16);
     for (auto key : {"u_tintMetal", "u_eyeRough", "u_sunPower", "u_lightCount", "u_cascade", "u_camForward", "u_shadowInfo", "u_emissive",
-                     "u_maps", "u_post", "u_texel", "u_depthProj", "u_ssao", "u_env", "u_fog", "u_ground", "u_impostor", "u_atlas", "u_frame"})
+                     "u_maps", "u_post", "u_texel", "u_depthProj", "u_ssao", "u_env", "u_fog", "u_ground", "u_grass", "u_impostor", "u_atlas", "u_frame"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4);
     auto flags = BGFX_TEXTURE_RT | BGFX_SAMPLER_MIN_POINT | BGFX_SAMPLER_MAG_POINT | BGFX_SAMPLER_U_CLAMP |
                  BGFX_SAMPLER_V_CLAMP;
@@ -805,7 +876,7 @@ void Lighting::request(const Level& level, Jobs& jobs) {
         if (!d.loaded(key) && !d.meshJobs.contains(key)) {
             d.failed.erase(key); // A new request retries an earlier failure.
             d.stamps[key] = stamp(key);
-            d.meshJobs.emplace(key, jobs.run([key] { return withDetail(readModel(key)); }));
+            d.meshJobs.emplace(key, jobs.run([key] { return loadDetailed(key); }));
         }
     for (auto& key : images)
         if (!d.images.contains(key) && !d.imageJobs.contains(key)) {
@@ -1029,6 +1100,19 @@ void Lighting::detail(float pixels) {
         throw std::invalid_argument("Detail is an error from 0 to 100 pixels");
     data->detail = pixels;
 }
+void Lighting::grass(GrassSettings settings, float seconds, bool wind) {
+    if (settings.density < 0 || settings.density > 100 || !(settings.height >= .25f && settings.height <= 3) ||
+        !(settings.width >= .25f && settings.width <= 3) || !std::isfinite(seconds))
+        throw std::invalid_argument("Invalid grass settings");
+    data->grass = settings;
+    data->grassUniform[0] = settings.height;
+    data->grassUniform[1] = settings.width;
+    data->grassUniform[2] = seconds;
+    data->grassUniform[3] = wind ? 1.f : 0.f;
+}
+bool Lighting::hasGrass() const {
+    return std::any_of(data->shapes.begin(), data->shapes.end(), [](auto& p) { return !p.second.grassCounts.empty(); });
+}
 void Lighting::plantLimit(size_t count) {
     data->plantLimit = count;
 }
@@ -1175,14 +1259,19 @@ uint32_t Lighting::drawShadows(const Level& level, std::span<const Matrix> poses
         for (auto& [look, copies] : d.casters[c]) {
             if (copies.empty()) // A plant looked this draw up but does not cast here.
                 continue;
-            const bool one = copies.size() == 1;
+            const bool blades = !d.shapes.at(*look.model).grassCounts.empty();
+            if (blades && !d.vertices(*look.model, uint8_t(look.level)))
+                continue;
+            const bool one = copies.size() == 1 && !blades;
             if (one)
                 bgfx::setTransform(copies[0].matrix);
             else if (!d.setInstances(copies))
                 continue;
             d.bind(*look.model, uint8_t(look.level));
             bgfx::setState(state);
-            bgfx::submit(uint16_t(first + c), one ? d.depth : d.extra.at("many shadow"));
+            if (blades)
+                bgfx::setUniform(d.uniform.at("u_grass"), d.grassUniform);
+            bgfx::submit(uint16_t(first + c), one ? d.depth : d.extra.at(blades ? "grass shadow" : "many shadow"));
             draws++;
         }
     return draws;
@@ -1353,7 +1442,10 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
     const bool depth = mode == Mode::Depth;
     for (auto& [look, copies] : d.seen) {
         auto& m = *look.material;
-        const bool flat = look.impostor, one = copies.size() == 1 && !flat;
+        const bool blades = !d.shapes.at(*look.model).grassCounts.empty();
+        if (blades && !d.vertices(*look.model, uint8_t(look.level)))
+            continue;
+        const bool flat = look.impostor, one = copies.size() == 1 && !flat && !blades;
         uint32_t count = one ? 1 : d.setInstances(copies);
         stats.dropped += uint32_t(copies.size()) - count;
         if (!count)
@@ -1395,7 +1487,11 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
                 vec4("u_tintMetal", copies[0].tint[0], copies[0].tint[1], copies[0].tint[2], m.metallic);
         }
         bgfx::setState(depth ? BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS : lit | (wire ? BGFX_STATE_PT_LINES : 0));
-        bgfx::submit(color, flat ? d.extra.at(depth ? "depth" : "color") : one ? (depth ? d.prepass : d.lit) : d.extra.at(depth ? "many depth" : "many"));
+        if (blades) {
+            bgfx::setUniform(u.at("u_grass"), d.grassUniform);
+            bgfx::submit(color, d.extra.at(depth ? "grass depth" : "grass"));
+        } else
+            bgfx::submit(color, flat ? d.extra.at(depth ? "depth" : "color") : one ? (depth ? d.prepass : d.lit) : d.extra.at(depth ? "many depth" : "many"));
         stats.draws++;
         stats.objects += count;
         stats.impostors += flat ? count : 0;

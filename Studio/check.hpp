@@ -50,6 +50,10 @@ struct EditorCheck {
         };
         if (forest) {
             click(45, "plant limit");
+            click(50, "grass density");
+            click(55, "grass height");
+            click(60, "grass width");
+            click(67, "reset grass");
             return;
         }
         if (developer) {
