@@ -2,6 +2,11 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-22 (38) — AQUA links its files by itself
+
+- A double-click on an `.aqua` file asked for a program, because the link needed a click in Settings. AQUA now makes the link when it starts, and repairs it when the linked AQUA.exe is gone. It keeps a link to another program. Automated runs do not touch it.
+- Verified: TestLaunch covers a new link, a missing program and another program, under a separate registry key.
+
 ## 2026-12-22 (37) — The other findings of the review
 
 - `Project::save` writes a temporary file first, so a save that fails keeps the old project file.

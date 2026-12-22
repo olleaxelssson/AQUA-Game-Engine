@@ -29,11 +29,43 @@ inline void startGame(const std::string& name, const std::vector<std::string>& o
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
 }
+// Makes this program open both file types for the current user. classes is a key under HKEY_CURRENT_USER.
+inline void linkFiles(const std::wstring& classes = L"Software\\Classes\\") {
+    auto set = [&](const std::wstring& key, const std::wstring& value) {
+        if (RegSetKeyValueW(HKEY_CURRENT_USER, (classes + key).c_str(), nullptr, REG_SZ, value.c_str(), DWORD((value.size() + 1) * sizeof(wchar_t))))
+            throw std::runtime_error("Windows did not accept the file link");
+    };
+    for (auto [type, id, name] : {std::tuple{L".aqua", L"AQUA.Launch", L"AQUA launcher"}, {L".aqua-proj", L"AQUA.Project", L"AQUA project"}}) {
+        set(id, name);
+        set(std::wstring(id) + L"\\shell\\open\\command", L"\"" + program().wstring() + L"\" \"%1\"");
+        set(type, id);
+    }
+    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+}
+// Links the files if nothing opens them, or if the linked AQUA.exe is gone. Keeps the link to another copy or program.
+inline void keepLinked(const std::wstring& classes = L"Software\\Classes\\") {
+    auto get = [&](const std::wstring& key) {
+        wchar_t value[2048]{};
+        DWORD size = sizeof(value);
+        return RegGetValueW(HKEY_CURRENT_USER, (classes + key).c_str(), nullptr, RRF_RT_REG_SZ, nullptr, value, &size) ? std::wstring() : std::wstring(value);
+    };
+    for (std::wstring type : {L".aqua", L".aqua-proj"}) {
+        auto id = get(type);
+        auto command = get(id + L"\\shell\\open\\command"); // "<program>" "%1"
+        std::error_code ec;
+        if (id.empty() || (id.starts_with(L"AQUA.") && !fs::exists(command.substr(std::min<size_t>(1, command.size()), command.find(L'"', 1) - 1), ec)))
+            return linkFiles(classes);
+    }
+}
 // Replaces a file in the first argument with the options it stands for. Starts the game and exits for a game's file.
 inline std::vector<std::string> arguments(int argc, char** argv) {
     std::vector<std::string> out(argv, argv + argc);
     if (argc < 2)
         return out;
+    if (out[1] == "--link-files") { // For TestLaunch: a key other than the real one.
+        keepLinked(argc > 2 ? fs::path(argv[2]).wstring() : L"Software\\Classes\\");
+        ExitProcess(0);
+    }
     fs::path file = argv[1];
     std::vector<std::string> rest(argv + 2, argv + argc);
     auto type = file.extension().string();
@@ -58,18 +90,5 @@ inline std::vector<std::string> arguments(int argc, char** argv) {
         return out;
     out.insert(out.end(), rest.begin(), rest.end());
     return out;
-}
-// Makes this program open both file types for the current user. classes is a key under HKEY_CURRENT_USER.
-inline void linkFiles(const std::wstring& classes = L"Software\\Classes\\") {
-    auto set = [&](const std::wstring& key, const std::wstring& value) {
-        if (RegSetKeyValueW(HKEY_CURRENT_USER, (classes + key).c_str(), nullptr, REG_SZ, value.c_str(), DWORD((value.size() + 1) * sizeof(wchar_t))))
-            throw std::runtime_error("Windows did not accept the file link");
-    };
-    for (auto [type, id, name] : {std::tuple{L".aqua", L"AQUA.Launch", L"AQUA launcher"}, {L".aqua-proj", L"AQUA.Project", L"AQUA project"}}) {
-        set(id, name);
-        set(std::wstring(id) + L"\\shell\\open\\command", L"\"" + program().wstring() + L"\" \"%1\"");
-        set(type, id);
-    }
-    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
 }
 } // namespace launch

@@ -23,7 +23,7 @@ See [Docs/ROADMAP.md](Docs/ROADMAP.md) for the status of every engine system and
 | `Docs/` | Roadmap, development log and the Studio guide. |
 | `build/` | Generated: compiled programs (`build/cmake/bgfx`), the engine build (`build/engine`), test captures and logs (`build/logs`). Safe to delete; the scripts recreate it, except `build/bgfx.cmake/bin/shaderc.exe` (see Docs/Studio.md). |
 
-The `.aqua` files start the games and the editor. To open them with a double-click, start **AQUA.exe**, select **Settings** and click **Open .aqua files with AQUA** once. See [Docs/Aqua-files.md](Docs/Aqua-files.md).
+The `.aqua` files start the games and the editor. To open them with a double-click, start **AQUA.exe** once. See [Docs/Aqua-files.md](Docs/Aqua-files.md).
 
 The scripts work from any folder. For example, run `Scripts\BuildStudio.cmd`, or `powershell -File Scripts\TestStudio.ps1`.
 

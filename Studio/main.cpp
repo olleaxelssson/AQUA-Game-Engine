@@ -221,6 +221,12 @@ struct Studio : entry::AppI {
         for (int i = 1; i < argc; i++)
             if (std::string(argv[i]) == "--ui-test" && fs::exists(".studio-test"))
                 check.enabled = true;
+        if (!automated)
+            try {
+                launch::keepLinked();
+            } catch (const std::exception& e) {
+                warn("studio", "{}", e.what());
+            }
         // Users keep their panel layout. Automated runs always start from the default layout.
         ui::GetIO().IniFilename = automated ? nullptr : layoutFile.c_str();
         check.log = (engineRoot / "ui.log").string();

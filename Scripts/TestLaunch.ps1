@@ -45,4 +45,19 @@ Remove-Item $picture
 "AQUA1`ngame `"Missing`"" | Set-Content "$root/missing.aqua" -Encoding ascii
 'text' | Set-Content "$root/text.aqua" -Encoding ascii
 foreach($bad in 'outside.aqua','missing.aqua','text.aqua','none.aqua'){Open-File $bad refused 1}
-'Project file, play, level with commands, earlier project, game and refused files passed'
+# The link in Windows, under a key of its own: made, kept for another program, and repaired when AQUA.exe moved.
+$key='Software\AQUA-test-'+[guid]::NewGuid().ToString('N')
+function Set-Links{$p=Start-Process "$engine/AQUA.exe" -PassThru -Wait -ArgumentList "--link-files $key\";if($p.ExitCode){throw 'Linking failed'}}
+function Get-Link($name){(Get-Item "HKCU:\$key\$name").GetValue('')}
+$command="`"$engine\AQUA.exe`" `"%1`""
+try{
+    Set-Links
+    foreach($type in '.aqua','.aqua-proj'){if((Get-Link "$(Get-Link $type)\shell\open\command") -ne $command){throw "$type is not linked"}}
+    Set-Item "HKCU:\$key\AQUA.Launch\shell\open\command" '"C:\gone\AQUA.exe" "%1"'
+    Set-Links
+    if((Get-Link 'AQUA.Launch\shell\open\command') -ne $command){throw 'The link to a missing AQUA.exe was not repaired'}
+    Set-Item "HKCU:\$key\.aqua" 'Other.Program'
+    Set-Links
+    if((Get-Link '.aqua') -ne 'Other.Program'){throw 'The link to another program was replaced'}
+}finally{Remove-Item "HKCU:\$key" -Recurse -ErrorAction SilentlyContinue}
+'Windows link, project file, play, level with commands, earlier project, game and refused files passed'

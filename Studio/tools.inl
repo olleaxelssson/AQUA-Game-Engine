@@ -108,7 +108,7 @@
                 } catch (const std::exception& e) {
                     filesLinked = e.what();
                 }
-            ui::SetItemTooltip("Windows then starts AQUA when you double-click an .aqua or .aqua-proj file.\nClick again after you move the engine folder.");
+            ui::SetItemTooltip("Windows then starts AQUA when you double-click an .aqua or .aqua-proj file.\nAQUA does this by itself unless another program has the link.");
             if (ui::Button("Reset layout")) {
                 immersive = false;
                 resetLayout = true;

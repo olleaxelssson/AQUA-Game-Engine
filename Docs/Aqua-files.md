@@ -9,10 +9,11 @@ AQUA has two file types of its own. Both are text files.
 
 ## Open them with a double-click
 
-1. Start **AQUA.exe** and select **Settings**.
-2. Click **Open .aqua files with AQUA**.
+Start **AQUA.exe** once. It links both file types to itself for your Windows user. If you move the engine folder, start it once again.
 
-Do this once, and again if you move the engine folder. It applies to your Windows user only. Without it, drag the file onto **AQUA.exe**, or write `AQUA.exe "Play Flux Run.aqua"` at a command prompt. Options can follow the file, for example `--vk`.
+AQUA does not replace a link to another program, or to another copy of AQUA. To replace it, select **Settings** and click **Open .aqua files with AQUA**.
+
+A launcher with `game` starts the game, not the editor. You can also drag a file onto **AQUA.exe**, or write `AQUA.exe "Play Flux Run.aqua"` at a command prompt. Options can follow the file, for example `--vk`.
 
 ## Write a launcher
 
