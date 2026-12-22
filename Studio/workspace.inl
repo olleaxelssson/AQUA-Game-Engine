@@ -160,6 +160,9 @@
         });
         addCommand("Take screenshot", "", [this] { screenshot(""); });
         addCommand("Cutscene editor", "", [this] { cutOpen = true; });
+        addCommand("Animator", "", [this] { animOpen = true; });
+        addCommand("Pixel art", "", [this] { artOpen = true; });
+        addCommand("Scripts", "", [this] { scriptsOpen = true; });
         if (!course && !walker)
             addCommand("Terrain", "", [this] { terrainOpen = true; });
         addCommand("Walk in scene", "", [this] { walk(); });

@@ -1,0 +1,4 @@
+// The first one is the icon of AQUA.exe. launch.hpp gives the others to .aqua and .aqua-proj files by their numbers.
+1 ICON "../Docs/Brand/AQUA.ico"
+2 ICON "../Docs/Brand/Launch.ico"
+3 ICON "../Docs/Brand/Project.ico"

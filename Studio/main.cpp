@@ -10,8 +10,11 @@
 #include <engine/log.hpp>
 #include <engine/math.hpp>
 #include <engine/sequence.hpp>
+#include <engine/keyframes.hpp>
 #include <engine/animation.hpp>
 #include <engine/world.hpp>
+#include <bimg/bimg.h>
+#include <bx/file.h>
 #include <bx/math.h>
 #include <windows.h>
 #include <commdlg.h>
@@ -270,6 +273,9 @@ struct Studio : entry::AppI {
         // Users keep their panel layout. Automated runs always start from the default layout.
         ui::GetIO().IniFilename = automated ? nullptr : layoutFile.c_str();
         check.log = (engineRoot / "ui.log").string();
+        if (auto icon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1))) // icons.rc
+            for (WPARAM size : {ICON_BIG, ICON_SMALL})
+                PostMessageW(HWND(init.swapChain.nwh), WM_SETICON, size, LPARAM(icon));
         gpu.emplace(engineRoot / "Runtime/shaders");
         gpu->request(level, jobs);
         if (!scripted && fs::exists(file)) {
@@ -306,6 +312,7 @@ struct Studio : entry::AppI {
             check.tabs |= check.enabled && arg == "--tabs-check";
             check.assets |= check.enabled && arg == "--assets-check";
             check.undo |= check.enabled && arg == "--undo-check";
+            check.create |= check.enabled && arg == "--create-check";
             check.tree |= check.enabled && arg == "--tree-check";
             if (arg == "--open" && i + 1 < argc)
                 toOpen = fs::absolute(argv[++i]).string();
@@ -878,6 +885,8 @@ struct Studio : entry::AppI {
             openScene(path); // A new tab, or the level's existing tab.
         else if (ext == ".sequence")
             openCut(path);
+        else if (ext == ".anim")
+            useAnimation(path), animOpen = true;
         else if (assetFolder(path) == "Audio")
             setSound(path);
         else
@@ -956,7 +965,15 @@ struct Studio : entry::AppI {
         if (ui::IsMouseDown(1))
             return; // Flying.
         bool ctrl = io.KeyCtrl;
-        if (cutFocused && cut && ctrl && ui::IsKeyPressed(ImGuiKey_S, false))
+        const bool undoKey = ctrl && ui::IsKeyPressed(ImGuiKey_Z, false) && !io.KeyShift;
+        const bool redoKey = ctrl && (ui::IsKeyPressed(ImGuiKey_Y, false) || (io.KeyShift && ui::IsKeyPressed(ImGuiKey_Z, false)));
+        if (animFocused && !animPath.empty() && (undoKey || redoKey))
+            undoKey ? animTravel(animUndo, animRedo) : animTravel(animRedo, animUndo);
+        else if (artFocused && !artPath.empty() && (undoKey || redoKey))
+            undoKey ? artTravel(artUndo, artRedo) : artTravel(artRedo, artUndo);
+        else if ((animFocused || artFocused) && ui::IsKeyPressed(ImGuiKey_Delete, false)) // Not the object behind the panel.
+            return;
+        else if (cutFocused && cut && ctrl && ui::IsKeyPressed(ImGuiKey_S, false))
             saveCut();
         else if (cutFocused && ctrl && ui::IsKeyPressed(ImGuiKey_Z, false))
             io.KeyShift ? cutTravel(cutRedo, cutUndo) : cutTravel(cutUndo, cutRedo);
@@ -1225,6 +1242,8 @@ struct Studio : entry::AppI {
             return "prefab";
         if (ext == ".sequence")
             return "cutscene";
+        if (ext == ".anim")
+            return "animation";
         if (assetFolder("a" + ext) == "Audio")
             return "sound";
         return ext == ".level" ? "level" : nullptr;
@@ -1635,6 +1654,9 @@ struct Studio : entry::AppI {
                     snprintf(newName, sizeof(newName), "%s", f.filename().string().c_str());
                 }
                 check.mark("rename");
+                if (std::string(kind) == "image" && ui::MenuItem("Edit pixels"))
+                    attempt([&] { openArt(path); });
+                check.mark("edit pixels");
                 if (ui::MenuItem("Delete...")) {
                     deleting = path;
                     knownUsers.clear();
@@ -1710,10 +1732,28 @@ struct Studio : entry::AppI {
     void add(std::string model) {
         Level next = level;
         Object o;
-        o.name = model == "@box" ? "Box" : model == "@sphere" ? "Sphere" : fs::path(model).stem().string();
-        if(model.empty())o.name="Group";
+        const bool picture = extension(model) == ".png";
+        auto* shape = findShape(model);
+        o.name = shape ? shape->name : model.empty() ? "Group" : fs::path(model).stem().string();
         o.model = model;
         o.transform.position = {0, 3.8f, 0};
+        if (picture)
+            o.material.texture = model, o.material.metallic = 0, o.material.roughness = 1;
+        if (shape || picture) { // On the ground where the view points, next to what is there already.
+            float low = 0;
+            for (auto& v : readModel(model))
+                low = std::min(low, v.pos.y);
+            const auto poses = level.matrices();
+            const auto prop = [](const Object& other) { // Another new shape, not a floor or a wall.
+                auto& s = other.transform.scale;
+                return (findShape(other.model) || extension(other.model) == ".png") && std::max({s.x, s.y, s.z}) < 3;
+            };
+            Vec3 place = camera.target;
+            for (size_t i = 0; i < poses.size(); i++)
+                if (auto& m = poses[i].m; prop(level.objects[i]) && std::hypot(m[12] - place.x, m[14] - place.z) < 1.1f)
+                    place.x = m[12] + 1.3f, i = size_t(-1); // Each step goes right, so this ends.
+            o.transform.position = surfaceBelow(level, poses, place) - Vec3{0, low, 0};
+        }
         next.objects.push_back(o);
         replace(std::move(next), int(level.objects.size()));
     }
@@ -1726,164 +1766,10 @@ struct Studio : entry::AppI {
 #include "terrain.inl"
 #include "components.inl"
 #include "timeline.inl"
+#include "animator.inl"
+#include "pixels.inl"
+#include "hierarchy.inl"
 #include "workspace.inl"
-    std::set<int> folded;
-    int rowsShown = 0;
-    void hierarchy() {
-        ui::TextColored(rgb(0x75ecda), "HIERARCHY");
-        ui::SameLine();
-        ui::TextDisabled("%zu", level.objects.size());
-        if (!sim) {
-            if (ui::Button("+ Box"))
-                add("@box");
-            check.mark("+ Box");
-            ui::SameLine();
-            if (ui::Button("+ Ball"))
-                add("@sphere");
-            if (ui::GetContentRegionAvail().x > 175 * scaleFactor()) {
-                ui::SameLine();
-                if (ui::Button("Group"))
-                    add("");
-            }
-            if (ui::Button("Import model...", {-1, 0}))
-                importDialog();
-        }
-        ui::SetNextItemWidth(*sceneFilter ? -34.f : -1.f);
-        ui::InputTextWithHint("##objects", "Find object...", sceneFilter, sizeof(sceneFilter));
-        check.mark("find object");
-        if (*sceneFilter) {
-            ui::SameLine();
-            if (ui::Button("X##clear"))
-                sceneFilter[0] = 0;
-            check.mark("clear search");
-        }
-        float room = ui::GetContentRegionAvail().y - 3 * ui::GetFrameHeightWithSpacing() - 10;
-        ui::BeginChild("Objects", {0, std::max(80.f, room)}, ImGuiChildFlags_Borders);
-        // A parent always precedes its children in a validated Level. Display depth-first
-        // without changing any indices used by physics, prefabs or the Inspector.
-        const int root = int(level.objects.size());
-        std::vector<std::vector<int>> children(root + 1);
-        for (int i = 0; i < root; ++i) {
-            int p = level.objects[i].parent;
-            children[p < 0 ? root : p].push_back(i);
-        }
-        std::vector<std::pair<int, int>> stack{{root, -1}};
-        std::vector<std::pair<int, int>> rows;
-        while (!stack.empty()) {
-            auto [i, depth] = stack.back();
-            stack.pop_back();
-            if (i != root && matches(level.objects[i].name, sceneFilter))
-                rows.emplace_back(i, depth);
-            if (!*sceneFilter && folded.contains(i))
-                continue;
-            for (auto it = children[i].rbegin(); it != children[i].rend(); ++it)
-                stack.emplace_back(*it, depth + 1);
-        }
-        std::optional<std::pair<int, int>> dropped; // The object and its new parent.
-        int shown = int(rows.size());
-        int anchor = -1;
-        for (int k = 0; k < shown; ++k)
-            if (rows[k].first == selected)
-                anchor = k;
-        ImGuiListClipper inView;
-        inView.Begin(shown);
-        while (inView.Step())
-        for (int k = inView.DisplayStart; k < inView.DisplayEnd; ++k) {
-            auto [i, depth] = rows[k];
-            auto& o = level.objects[i];
-            ui::PushID(i);
-            float indent = std::min(depth * 12.f * scaleFactor(), ui::GetContentRegionAvail().x * .35f);
-            float x = ui::GetCursorPosX() + indent;
-            ui::SetCursorPosX(x);
-            float row = ui::GetTextLineHeight();
-            if (!children[i].empty() && !*sceneFilter) {
-                if (ui::SmallButton(folded.contains(i) ? ">" : "v")) {
-                    if (!folded.erase(i))
-                        folded.insert(i);
-                }
-                ui::SameLine();
-            }
-            ui::SetCursorPosX(x + row + 8);
-            float space = ui::GetContentRegionAvail().x;
-            bool toggle = space > row * 4 && !sim && !o.model.empty();
-            float len = std::max(16.f, space - (toggle ? row + 8 : 0));
-            if (ui::Selectable((o.name + "###object").c_str(), selection.contains(i), 0, {len, row})) {
-                if (ui::GetIO().KeyShift && anchor >= 0 && !*sceneFilter) {
-                    for (int t = std::min(anchor, k); t <= std::max(anchor, k); ++t)
-                        selection.insert(rows[t].first);
-                    selected = i;
-                } else
-                    select(i, ui::GetIO().KeyCtrl, false);
-            }
-            if (ui::IsItemHovered() && ui::IsMouseDoubleClicked(0)) {
-                select(i);
-                focus();
-            }
-            check.mark("row:" + std::to_string(i));
-            if (!sim && ui::BeginDragDropSource()) {
-                ui::SetDragDropPayload("STUDIO_ROW", &i, sizeof i);
-                ui::Text("%s", o.name.c_str());
-                ui::EndDragDropSource();
-            }
-            if (ui::BeginDragDropTarget()) {
-                if (auto* p = ui::AcceptDragDropPayload("STUDIO_ROW"))
-                    dropped = {*static_cast<const int*>(p->Data), i};
-                ui::EndDragDropTarget();
-            }
-            ui::SetItemTooltip("%s   /   Double-click to focus", o.name.c_str());
-            if (toggle) {
-                ui::SameLine(0, 4);
-                if (ui::InvisibleButton("visibility", {row, row})) {
-                    history(level);
-                    o.visible = !o.visible;
-                }
-                auto a = ui::GetItemRectMin();
-                auto b = ui::GetItemRectMax();
-                auto* draw = ui::GetWindowDrawList();
-                ImVec2 center{a.x + row * .5f, a.y + row * .5f};
-                auto c = ui::GetColorU32(ui::IsItemHovered() ? rgb(0x75ecda) : rgb(0x94a9bb));
-                draw->AddEllipse(center, {row * .44f, row * .26f}, c);
-                if (o.visible)
-                    draw->AddCircleFilled(center, row * .13f, c);
-                else
-                    draw->AddLine({a.x, b.y - 2}, {b.x, a.y + 2}, c, 1.5f);
-                ui::SetItemTooltip(o.visible ? "Hide object" : "Show object");
-            }
-            ui::PopID();
-        }
-        rowsShown = shown;
-        if (!shown)
-            ui::TextDisabled(*sceneFilter ? "No matches" : "Empty scene");
-        if (ui::GetDragDropPayload() && ui::GetDragDropPayload()->IsDataType("STUDIO_ROW")) { // Below the rows: no parent.
-            ui::Dummy({ui::GetContentRegionAvail().x, std::max(ui::GetTextLineHeight(), ui::GetContentRegionAvail().y)});
-            check.mark("no parent");
-            if (ui::BeginDragDropTarget()) {
-                if (auto* p = ui::AcceptDragDropPayload("STUDIO_ROW"))
-                    dropped = {*static_cast<const int*>(p->Data), -1};
-                ui::EndDragDropTarget();
-            }
-        }
-        ui::EndChild();
-        if (dropped)
-            reparent(selection.contains(dropped->first) ? chosen() : std::vector{dropped->first}, dropped->second);
-        ui::TextDisabled("%d shown    %zu selected", shown, selection.size());
-        if (!sim && !level.objects.empty()) {
-            if (ui::Button("Clone"))
-                duplicate();
-            check.mark("Clone");
-            ui::SameLine();
-            if (ui::Button("Delete"))
-                remove();
-        }
-        if (ui::Button("Home"))
-            homeView();
-        ui::SetItemTooltip("Right drag to orbit, middle drag to pan, scroll to zoom");
-        if (!level.objects.empty()) {
-            ui::SameLine();
-            if (ui::Button("Focus"))
-                focus();
-        }
-    }
     void vectorFields(const char* label, float& x, float& y, float& z, float speed, bool scale = false) {
         ui::TextUnformatted(label);
         ui::PushID(label);
@@ -2287,7 +2173,8 @@ struct Studio : entry::AppI {
                       camera.target.z - std::cos(angle) * d};
     }
     bool gizmo(std::vector<Matrix>& poses) {
-        if (sim || tool == 0 || poses.empty() || !level.objects[selected].visible)
+        auto recorded = animPose();
+        if (sim || tool == 0 || poses.empty() || !level.objects[selected].visible || (recorded && !animRecording) || animPlaying)
             return false;
         Matrix view, projection;
         auto& e = camera.eye;
@@ -2303,6 +2190,18 @@ struct Studio : entry::AppI {
         bool snapping = snap != ui::GetIO().KeyCtrl;
         if (ImGuizmo::Manipulate(view.m, projection.m, operation, worldAxes && tool!=3 ? ImGuizmo::WORLD : ImGuizmo::LOCAL, local.m, nullptr,
                                  snapping ? steps : nullptr)) {
+            if (recorded) { // The object keeps its place in the scene, and the animation gets a key.
+                if (int p = level.objects[selected].parent; p >= 0) {
+                    Matrix inv, global = local;
+                    bx::mtxInverse(inv.m, poses[p].m);
+                    bx::mtxMul(local.m, global.m, inv.m);
+                }
+                auto next = decompose(local);
+                (tool == 1 ? recorded->position : tool == 2 ? recorded->rotation : recorded->scale) = tool == 1 ? next.position : tool == 2 ? next.rotation : next.scale;
+                animChange();
+                animKey = int(anim.set(level.objects[selected].transform, animTime, *recorded));
+                return true;
+            }
             if (!dragging) {
                 dragStart = level;
                 dragging = true;
@@ -2348,9 +2247,9 @@ struct Studio : entry::AppI {
         return ImGuizmo::IsOver() || ImGuizmo::IsUsing();
     }
     // From the camera through the mouse. None when the mouse is outside the 3D view or over a panel.
-    std::optional<Vec3> mouseRay() const {
+    std::optional<Vec3> mouseRay(bool carrying = false) const { // carrying: something from a panel.
         float px = mouse.m_mx - vx, py = mouse.m_my - vy;
-        if (ui::GetIO().WantCaptureMouse || px < 0 || py < 0 || px >= vw || py >= vh)
+        if ((ui::GetIO().WantCaptureMouse && !carrying) || px < 0 || py < 0 || px >= vw || py >= vh)
             return {};
         auto vec = [](Vec3 v) { return bx::Vec3{v.x, v.y, v.z}; };
         auto eye = vec(camera.eye);
@@ -2507,6 +2406,9 @@ struct Studio : entry::AppI {
         terrainPanel();
         developerPanels();
         cutPanel();
+        animatorPanel();
+        pixelPanel();
+        scriptPanel();
         if(!campaignOpen || sim){
             motionPreview=motionPlaying=false;
             if(audition)silence();
@@ -2523,6 +2425,11 @@ struct Studio : entry::AppI {
                 error("studio", "{}", e.what());
             }
         }
+        // A script from the Scripts panel goes to the object under the mouse.
+        if (auto script = droppedScript(false); script && ui::IsMouseReleased(0) && !ui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow) && !sim)
+            if (auto ray = mouseRay(true))
+                if (auto hit = gpu->pick(level, level.matrices(), camera.eye, *ray))
+                    attempt([&] { addScript(int(*hit), *script); });
         if (!walker)
             orbit();
         auto shownCamera = walker ? walkCamera() : camera;
@@ -2559,6 +2466,15 @@ struct Studio : entry::AppI {
                     auto t = o.transform;
                     t.position = sweepPosition(o, previewTime);
                     return t.matrix();
+                });
+            else if (auto shown = animPose())
+                placeObjects(level.objects, poses, [&](size_t i) -> std::optional<Matrix> {
+                    if (int(i) != selected)
+                        return {};
+                    Matrix out = shown->matrix(), own = out;
+                    if (int p = level.objects[i].parent; p >= 0)
+                        bx::mtxMul(out.m, own.m, poses[p].m);
+                    return out;
                 });
             else
                 placeObjects(level.objects, poses);
@@ -2645,6 +2561,7 @@ struct Studio : entry::AppI {
             std::ofstream(engineRoot/"ray.log")<<bool(hit)<<" "<<!contacts.empty()<<"\n";
         if(check.enabled && !check.course && !check.campaign && check.frame==530)
             std::ofstream(engineRoot/"tools.log")<<appliedScale<<" "<<physicsOpen<<" "<<roadLoaded<<" "<<bool(sim)<<" "<<level.objects.size()<<"\n";
+        check.where["view"] = {vx + vw / 2, vy + vh / 2};
         check.workspace(immersive,rowsShown,tool,vw);
         check.verify(int(level.objects.size()), tool, sim.has_value(), int(selection.size()), contentShown,
                      int(std::count_if(level.objects.begin(), level.objects.end(),

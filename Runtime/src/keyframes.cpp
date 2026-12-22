@@ -1,0 +1,111 @@
+#include <engine/keyframes.hpp>
+#include <format>
+#include <fstream>
+#include <sstream>
+#include <stdexcept>
+namespace engine {
+static constexpr const char* ways[]{"smooth", "straight", "hold"}; // As Way.
+Keyframes::Key Keyframes::sample(float time) const {
+    if (keys.empty())
+        return {time};
+    size_t next = 0;
+    while (next < keys.size() && keys[next].time <= time)
+        next++;
+    Key out = keys[next ? next - 1 : 0];
+    if (next && next < keys.size() && out.way != Way::Hold) {
+        auto& to = keys[next];
+        float t = (time - out.time) / (to.time - out.time);
+        if (out.way == Way::Smooth)
+            t = ease(t);
+        out.move = mix(out.move, to.move, t), out.turn = mix(out.turn, to.turn, t), out.scale = mix(out.scale, to.scale, t);
+    }
+    out.time = time;
+    return out;
+}
+Transform Keyframes::pose(const Transform& home, float time) const {
+    auto k = sample(time);
+    return {home.position + k.move, home.rotation + k.turn, {home.scale.x * k.scale.x, home.scale.y * k.scale.y, home.scale.z * k.scale.z}};
+}
+size_t Keyframes::set(const Transform& home, float time, const Transform& pose) {
+    time = std::clamp(time, 0.f, length);
+    Key k = sample(time);
+    auto near = [](float angle, float before) { return before + wrap(angle - before); }; // Not a round the other way.
+    k.move = pose.position - home.position;
+    auto turn = pose.rotation - home.rotation;
+    k.turn = {near(turn.x, k.turn.x), near(turn.y, k.turn.y), near(turn.z, k.turn.z)};
+    k.scale = {pose.scale.x / home.scale.x, pose.scale.y / home.scale.y, pose.scale.z / home.scale.z};
+    size_t at = 0;
+    while (at < keys.size() && keys[at].time < time - .005f)
+        at++;
+    if (at < keys.size() && keys[at].time <= time + .005f)
+        k.time = keys[at].time, keys[at] = k;
+    else
+        keys.insert(keys.begin() + at, k);
+    return at;
+}
+std::string Keyframes::text() const {
+    std::string out = std::format("length {:.6g}\n", length);
+    auto at = [](Vec3 v) { return std::format("{:.6g} {:.6g} {:.6g}", v.x, v.y, v.z); };
+    for (auto& k : keys)
+        out += std::format("key {:.6g} move {} turn {} scale {} {}\n", k.time, at(k.move), at(k.turn * (180 / pi)), at(k.scale), ways[size_t(k.way)]);
+    return out;
+}
+Keyframes Keyframes::parse(const std::string& text, const std::string& file) {
+    Keyframes out;
+    out.length = 0;
+    int number = 0;
+    auto fail = [&](const std::string& why) { throw std::runtime_error(file + " line " + std::to_string(number) + ": " + why); };
+    std::istringstream input(text);
+    for (std::string row; std::getline(input, row);) {
+        number++;
+        std::istringstream in(row.substr(0, row.find('#')));
+        std::string word, move, turn, scale, way;
+        if (!(in >> word))
+            continue;
+        if (word == "length") {
+            if (out.length || !(in >> out.length) || !(out.length >= .1f && out.length <= 3600))
+                fail("Expected one length from 0.1 to 3600 seconds");
+        } else if (word == "key") {
+            Key k;
+            if (!(in >> k.time >> move >> k.move.x >> k.move.y >> k.move.z >> turn >> k.turn.x >> k.turn.y >> k.turn.z >> scale >> k.scale.x >> k.scale.y >> k.scale.z >> way) ||
+                move != "move" || turn != "turn" || scale != "scale")
+                fail("Expected key, a time, move, turn and scale with three numbers each, and the way to the next key");
+            auto found = std::find(std::begin(ways), std::end(ways), way);
+            if (found == std::end(ways))
+                fail("Expected smooth, straight or hold");
+            k.way = Way(found - std::begin(ways));
+            k.turn = k.turn * (pi / 180);
+            if (!(k.time >= 0 && k.time <= out.length) || (!out.keys.empty() && k.time <= out.keys.back().time))
+                fail("Write the keys in order of time, after length");
+            if (std::min({k.scale.x, k.scale.y, k.scale.z}) <= 0 || !std::isfinite(engine::length(k.move) + engine::length(k.turn) + engine::length(k.scale)))
+                fail("A scale must be more than 0");
+            out.keys.push_back(k);
+        } else
+            fail("Unknown command " + word);
+        if (in >> word)
+            fail("Unexpected " + word);
+    }
+    if (!out.length)
+        fail("The animation has no length");
+    return out;
+}
+Keyframes Keyframes::load(const std::filesystem::path& file) {
+    std::ifstream f(file);
+    if (!f)
+        throw std::runtime_error("Cannot open " + file.string());
+    std::stringstream text;
+    text << f.rdbuf();
+    return parse(text.str(), file.string());
+}
+void Keyframes::save(const std::filesystem::path& file) const {
+    auto content = text();
+    parse(content, file.filename().string());
+    auto temp = file;
+    temp += ".tmp";
+    std::ofstream f(temp);
+    f.exceptions(std::ios::failbit | std::ios::badbit);
+    f << content;
+    f.close();
+    std::filesystem::rename(temp, file);
+}
+} // namespace engine

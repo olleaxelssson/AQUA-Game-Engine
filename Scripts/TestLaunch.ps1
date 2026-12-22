@@ -53,6 +53,16 @@ $command="`"$engine\AQUA.exe`" `"%1`""
 try{
     Set-Links
     foreach($type in '.aqua','.aqua-proj'){if((Get-Link "$(Get-Link $type)\shell\open\command") -ne $command){throw "$type is not linked"}}
+    # Each type has a picture of its own in AQUA.exe. A link from before the pictures gets them.
+    Add-Type -Name Icons -Namespace Test -MemberDefinition '[DllImport("shell32.dll",CharSet=CharSet.Unicode)] public static extern uint ExtractIconEx(string file,int index,IntPtr[] large,IntPtr[] small,uint count);'
+    foreach($id in 'AQUA.Launch','AQUA.Project'){
+        $icon=Get-Link "$id\DefaultIcon"
+        if($icon -notmatch '^"(.+)",(-\d)$' -or [Test.Icons]::ExtractIconEx($Matches[1],[int]$Matches[2],[IntPtr[]]::new(1),$null,1) -ne 1){throw "$id has no picture: $icon"}
+    }
+    if([Test.Icons]::ExtractIconEx("$engine\AQUA.exe",-1,$null,$null,0) -ne 3){throw 'AQUA.exe has no icons'}
+    Remove-Item "HKCU:\$key\AQUA.Project\DefaultIcon"
+    Set-Links
+    if(!(Get-Link 'AQUA.Project\DefaultIcon')){throw 'An earlier link got no picture'}
     Set-Item "HKCU:\$key\AQUA.Launch\shell\open\command" '"C:\gone\AQUA.exe" "%1"'
     Set-Links
     if((Get-Link 'AQUA.Launch\shell\open\command') -ne $command){throw 'The link to a missing AQUA.exe was not repaired'}

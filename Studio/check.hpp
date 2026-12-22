@@ -11,7 +11,7 @@ struct EditorCheck {
     bool director = false, recoveryTest = false;
     bool fps=false;
     bool forest = false;
-    bool course = false, campaign = false, author = false, developer = false, terrain = false, components = false, autosave = false, stopRecover = false, tabs = false, undo = false, tree = false, assets = false;
+    bool course = false, campaign = false, author = false, developer = false, terrain = false, components = false, autosave = false, stopRecover = false, tabs = false, undo = false, tree = false, create = false, assets = false;
     float marbleX = 0, marbleZ = 0, targetX = 0;
     ImVec2 grip{};
     int clearedAt = 0, stage = 0;
@@ -185,6 +185,37 @@ struct EditorCheck {
             drag(156, "row:3", where["no parent"]);
             click(200, "Undo");
             click(212, "Save");
+            return;
+        }
+        if (create) {
+            // Two shapes, a script on each by dragging, an animation of the bean, and a picture that becomes an object.
+            click(10, "+ Bean");
+            click(22, "+ Ring");
+            click(34, "row:2");
+            click(44, "Focus");
+            click(54, "tools");
+            click(64, "scripts");
+            drag(76, "script:Door", where["row:3"]);
+            drag(112, "script:Blink", where["view"]);
+            click(148, "tools");
+            click(158, "scripts"); // Closes it.
+            click(168, "row:2");
+            click(178, "tools");
+            click(188, "animator");
+            click(200, "animate object");
+            drag(216, "view", {where["view"].x + 90, where["view"].y});
+            click(252, "anim play");
+            click(262, "tools");
+            click(272, "pixel art");
+            click(284, "art new");
+            click(296, "swatch 8");
+            drag(308, "canvas", {where["canvas"].x + 60, where["canvas"].y - 60});
+            click(344, "swatch 18");
+            click(354, "brush Fill");
+            click(364, "canvas");
+            click(376, "art undo");
+            click(388, "art add");
+            click(400, "Save");
             return;
         }
         if (assets) {

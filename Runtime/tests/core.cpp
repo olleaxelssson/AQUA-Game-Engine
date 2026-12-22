@@ -6,6 +6,7 @@
 #include "../../Studio/course.hpp"
 #include <engine/animation.hpp>
 #include <engine/sequence.hpp>
+#include <engine/keyframes.hpp>
 #include <engine/input.hpp>
 #include <engine/component.hpp>
 #include <engine/world.hpp>
@@ -2215,6 +2216,102 @@ int run(int argc, char** argv) {
             l.save("film-test.level");
             CHECK(assetDependencies("film-test.level").size() == 1)
             std::filesystem::remove("film-test.level"), std::filesystem::remove("film-test.level.meta"), std::filesystem::remove("film-test.sequence"), std::filesystem::remove("film-test.sequence.meta");
+        }
+        {
+            // Built-in shapes: closed bounds, normals that point out, and a body that rests on the floor.
+            for (auto& s : builtInShapes) {
+                auto mesh = readModel(s.model);
+                Vec3 lo{9, 9, 9}, hi{-9, -9, -9};
+                for (auto& v : mesh) {
+                    lo = {std::min(lo.x, v.pos.x), std::min(lo.y, v.pos.y), std::min(lo.z, v.pos.z)};
+                    hi = {std::max(hi.x, v.pos.x), std::max(hi.y, v.pos.y), std::max(hi.z, v.pos.z)};
+                    CHECK(std::abs(length(v.normal) - 1) < .001f)
+                }
+                CHECK(near(hi, -lo) && hi.x == .5f)
+                for (auto& v : mesh) // A little way out along the normal is not deeper in the shape.
+                    CHECK(std::string(s.model) == "@ring" || dot(v.normal, v.pos - Vec3{0, s.model == std::string("@pyramid") || s.model == std::string("@ramp") ? -.2f : 0, s.model == std::string("@ramp") ? .2f : 0}) > -.51f)
+                Level l;
+                l.objects = {thing("Floor", {0, -.5f, 0}, {40, 1, 40}, Body::Fixed), thing(s.name, {0, hi.y + .3f, 0}, {1, 1, 1}, Body::Dynamic)};
+                l.objects[1].model = s.model;
+                Physics sim(l);
+                for (int i = 0; i < 300; i++)
+                    sim.step(1 / 60.f);
+                float y = sim.position(1).y;
+                CHECK(y > -.01f && y < 1.2f)
+            }
+            Level l; // A ramp has a slope, and a cone has a point.
+            l.objects = {thing("Ramp", {0, .5f, 0}, {1, 1, 1}, Body::Fixed)};
+            l.objects[0].model = "@ramp";
+            auto high = Physics(l).raycast({0, 5, .4f}, {0, -1, 0}, 10), low = Physics(l).raycast({0, 5, -.4f}, {0, -1, 0}, 10);
+            CHECK(high && low && std::abs(low->distance - high->distance - .8f) < .05f)
+            // A picture becomes blocks: 2 x 1 pixels, one of them clear.
+            const unsigned char png[]{137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 2, 0, 0, 0, 1, 8, 6, 0, 0, 0, 244, 34, 127, 138, 0, 0, 0, 17, 73, 68, 65, 84, 120, 156, 99, 248, 207, 192, 240, 159, 129, 129, 129, 1, 0, 12, 252, 1, 255, 253, 45, 119, 109, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130};
+            std::ofstream("dots.png", std::ios::binary).write(reinterpret_cast<const char*>(png), sizeof(png));
+            auto dots = readModel("dots.png");
+            CHECK(dots.size() == 36) // One block.
+            for (auto& v : dots)
+                CHECK(v.pos.x <= 0 && v.u == .25f)
+            std::filesystem::remove("dots.png");
+        }
+        {
+            // Keyframes: text, ways between keys, setting a key, and the component.
+            auto k = Keyframes::parse("length 2 # two\nkey 0 move 0 0 0 turn 0 0 0 scale 1 1 1 straight\nkey 1 move 2 0 0 turn 0 90 0 scale 2 1 1 hold\nkey 2 move 0 0 0 turn 0 360 0 scale 1 1 1 smooth\n");
+            CHECK(Keyframes::parse(k.text()).text() == k.text())
+            CHECK(near(k.sample(.5f).move, {1, 0, 0}) && k.sample(1.9f).move.x == 2 && std::abs(k.sample(5).turn.y - 2 * pi) < .001f)
+            Transform home{{1, 1, 1}, {0, .5f, 0}, {2, 2, 2}};
+            auto p = k.pose(home, 1);
+            CHECK(near(p.position, {3, 1, 1}) && near(p.scale, {4, 2, 2}))
+            CHECK(k.set(home, 1.5f, {{1, 4, 1}, {0, .5f + pi / 2, 0}, {2, 2, 2}}) == 2 && k.keys.size() == 4 && near(k.sample(1.5f).move, {0, 3, 0}))
+            CHECK(k.set(home, 1.503f, home) == 2 && k.keys.size() == 4 && near(k.keys[2].move, {}))
+            for (auto bad : {"key 0 move 0 0 0 turn 0 0 0 scale 1 1 1 hold", "length 0", "length 1\nkey 2 move 0 0 0 turn 0 0 0 scale 1 1 1 hold", "length 1\nkey 0 move 0 0 0 turn 0 0 0 scale 0 1 1 hold", "length 1\nkey 0 move 0 0 0 turn 0 0 0 scale 1 1 1 fast", "length 1 2"})
+                CHECK(rejects([&] { Keyframes::parse(bad); }))
+            Keyframes::parse("length 1\nkey 0 move 0 0 0 turn 0 0 0 scale 1 1 1 straight\nkey 1 move 0 4 0 turn 0 0 0 scale 3 1 1 straight\n").save("lift.anim");
+            Level l;
+            l.objects = {thing("Loop", {0, 0, 0}, {1, 1, 1}, Body::None, {{"Animator", {}, "lift.anim"}}), thing("Once", {5, 0, 0}, {1, 1, 1}, Body::Fixed, {{"Animator", {{"loop", 0}, {"channel", 3}}, "lift.anim"}})};
+            Physics sim(l);
+            Components parts(sim);
+            CHECK(parts.running() == 2)
+            run(parts, 90);
+            CHECK(std::abs(parts.object(0).transform.position.y - 2) < .1f && std::abs(parts.object(0).transform.scale.x - 2) < .1f && parts.object(1).transform.position.y == 0)
+            parts.send(3, true), run(parts, 90);
+            CHECK(std::abs(parts.object(1).transform.position.y - 4) < .01f && std::abs(sim.matrices()[1].m[0] - 3) < .01f)
+            parts.send(3, false), run(parts, 30);
+            CHECK(std::abs(parts.object(1).transform.position.y - 2) < .1f)
+            l.save("lift.level");
+            CHECK(assetDependencies("lift.level").size() == 1)
+            for (auto file : {"lift.level", "lift.level.meta", "lift.anim", "lift.anim.meta"})
+                std::filesystem::remove(file);
+        }
+        {
+            // The scripts that come with the engine, with a player and without one.
+            Level l;
+            l.objects = {thing("Floor", {0, -.5f, 0}, {80, 1, 80}, Body::Fixed),
+                         thing("Follow", {0, 1, 8}, {1, 1, 1}, Body::None, {{"Follow", {}}}),
+                         thing("Look", {5, 1, 0}, {1, 1, 1}, Body::None, {{"LookAt", {}}}),
+                         thing("Orbit", {10, 1, 0}, {1, 1, 1}, Body::None, {{"Orbit", {}}}),
+                         thing("Pulse", {12, 1, 0}, {1, 1, 1}, Body::None, {{"Pulse", {{"size", 2}}}}),
+                         thing("Shake", {14, 1, 0}, {1, 1, 1}, Body::None, {{"Shake", {}}}),
+                         thing("Blink", {16, 1, 0}, {1, 1, 1}, Body::Fixed, {{"Blink", {}}}),
+                         thing("Coin", {.5f, 0, 0}, {1, 1, 1}, Body::None, {{"Collect", {{"channel", 7}, {"need", 2}}}}),
+                         thing("Coin", {-20, 1, 0}, {1, 1, 1}, Body::Dynamic, {{"Collect", {{"channel", 7}, {"need", 2}}}}),
+                         thing("Door", {0, 1, -2}, {1, 2, .2f}, Body::Fixed, {{"Door", {}}}),
+                         thing("Timer", {}, {1, 1, 1}, Body::None, {{"Timer", {{"seconds", 1}, {"lasts", .5f}, {"channel", 9}}}})};
+            l.objects[7].parent = 5, l.objects[7].transform.position = {-13.5f, 0, 0}; // Under a parent: the place counts, not the numbers.
+            Physics sim(l);
+            Components parts(sim);
+            CHECK(parts.running() == 10)
+            run(parts, 75);
+            CHECK(near(parts.object(1).transform.position, {0, 1, 8}) && parts.object(9).transform.position.y == 1 && parts.hidden() == std::set<size_t>{6})
+            CHECK(parts.object(4).transform.scale.x > 1 && parts.object(4).transform.scale.x < 2 && std::abs(length(parts.object(3).transform.position - Vec3{10, 1, 0}) - 2) < .01f)
+            CHECK(parts.on(9) && length(parts.object(5).transform.position - Vec3{14, 1, 0}) < .1f)
+            Character walker(sim, {0, 0, 0});
+            run(parts, 300, &walker);
+            CHECK(std::abs(parts.object(1).transform.position.z - 1.5f) < .05f && !parts.on(9))
+            CHECK(std::abs(wrap(parts.object(2).transform.rotation.y - pi / 2)) < .05f) // It looks to -X.
+            CHECK(std::abs(parts.object(9).transform.position.y - 3.5f) < .01f && parts.hidden().contains(7) && parts.kept("taken 7") == 1 && !parts.on(7))
+            walker.place({-20, 0, 0});
+            run(parts, 60, &walker);
+            CHECK(parts.on(7) && parts.kept("taken 7") == 2 && parts.object(9).transform.position.y == 1)
         }
         std::cout << "Components passed\n";
         {

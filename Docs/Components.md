@@ -23,6 +23,7 @@ A dynamic object on the plate also holds the switch.
 | Vanish | Goes away after a touch | `delay`, `back` to return after some seconds. 0: never |
 | Animate | Plays a clip of an imported character | See **Animate a character** below |
 | Walk | Makes an imported character stand, walk and run as fast as it moves | `stand`, `walk` and `run`: the numbers of the clips. `run` -1: none. `jump`: the clip in the air, for an Avatar. -1: none. `pace` and `sprint`: the speed in meters per second that fits the walk and the run clip. `fade`, `face`: turn to where it goes |
+| Animator | Moves, turns and scales the object with keys from a file. See **Animate an object** in [Studio-tools.md](Studio-tools.md) | `anim`: the file. `loop`, `speed`, `channel` |
 | Avatar | The player is this object, seen from behind | `distance` from the camera, `height` where the camera looks, in meters |
 | Cutscene | Plays a cutscene | `sequence`: the file. `channel` 0: when play starts. `once`: not again when the player comes back |
 | Exit | Takes the player to another level | `level`, `start` for the place to arrive |
@@ -122,6 +123,29 @@ A level can have 8,192 objects. A large world is one level that loads others aro
 - **Add component** opens a list with search. Press Enter to take the first match. **Rigid body**, **Static collider** and **Trigger** set the body of the object.
 - If more objects are selected, a component goes to each object that can have it. The physics entries change one object.
 - The **...** button on a component has Reset, Copy, Paste, Move up, Move down, Edit script and Remove.
+
+## Use a ready-made script
+
+1. Select **Tools → Scripts**.
+2. Drag a script to an object in the 3D view or in the hierarchy. Or double-click it to add it to the selection.
+3. Change its fields in the Inspector. Point at a field to read what it does.
+4. Click **Play**.
+
+| Script | Use | Fields |
+|---|---|---|
+| Hover | Goes up and down | `height`, `seconds` |
+| Wind | Sways like a plant | `degrees`, `seconds`, `phase` |
+| Follow | Walks after the player | `speed`, `sees`, `stop` |
+| LookAt | Turns to the player | `sees`, `speed` |
+| Orbit | Goes around its place | `radius`, `seconds`, `channel` |
+| Pulse | Gets larger and smaller | `size`, `seconds`, `channel` |
+| Shake | Shakes in its place | `strength`, `speed`, `channel` |
+| Blink | Comes and goes | `shown`, `away`, `later` |
+| Collect | The player takes it. When enough are taken, it turns a channel on | `reach`, `channel`, `need` |
+| Door | Opens when the player is near | `near`, `turn`, `up`, `aside`, `seconds` |
+| Timer | Turns a channel on after some time | `seconds`, `lasts`, `again`, `channel` |
+
+These scripts are in `GameScripts/`. Right-click one and select **Edit script** to change it, then build the scripts. A change applies to all objects that use the script.
 
 ## Make a script
 

@@ -1158,7 +1158,7 @@ void Lighting::sky(const Level& level, Jobs& jobs) {
 }
 void Lighting::air(const Air& air) { data->air = air; }
 void Lighting::setMesh(const std::string& key, std::vector<LitVertex> v, bool detail) {
-    if (key.size() < 2 || key[0] != '@' || key == "@box" || key == "@sphere" || v.empty() || v.size() % 3)
+    if (key.size() < 2 || key[0] != '@' || findShape(key) || v.empty() || v.size() % 3)
         throw std::invalid_argument("A mesh made in code needs whole triangles and its own @ name: " + key);
     auto count = uint32_t(v.size());
     data->upload(key, detail ? withDetail(std::move(v)) : DetailedMesh{std::move(v), {{0, count, 0}}});
@@ -1238,7 +1238,8 @@ size_t Lighting::poll() {
             if (img.width < 1 || img.height < 1 || uint32_t(img.width) > limit || uint32_t(img.height) > limit)
                 throw std::runtime_error("Texture size unsupported by this GPU: " + key);
             auto h = bgfx::createTexture2D(uint16_t(img.width), uint16_t(img.height), true, 1,
-                                           bgfx::TextureFormat::RGBA8, 0,
+                                           bgfx::TextureFormat::RGBA8,
+                                           std::max(img.width, img.height) <= 64 ? BGFX_SAMPLER_MAG_POINT : 0, // Pixel art stays sharp.
                                            bgfx::copy(img.pixels.data(), uint32_t(img.pixels.size())));
             if (!bgfx::isValid(h))
                 throw std::runtime_error("Texture upload failed: " + key);

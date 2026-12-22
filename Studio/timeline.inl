@@ -254,6 +254,19 @@
         if (ui::Button("Delete entry"))
             removeKey();
     }
+    // Seconds and lines behind a timeline that begins at p and has its times from p.x + label on.
+    void ruler(ImVec2 p, float label, float span, float high, float end) {
+        const float s = scaleFactor();
+        auto* draw = ui::GetWindowDrawList();
+        float every = 1; // Seconds between ruler numbers: 1, 2, 5, 10, 20...
+        for (int k = 0; every / end * span < 40 * s; k++)
+            every *= k % 3 == 1 ? 2.5f : 2;
+        for (float t = 0; t <= end + 1e-3f; t += every) {
+            const float x = p.x + label + t / end * span;
+            draw->AddLine({x, p.y}, {x, p.y + high}, IM_COL32(52, 64, 78, 255));
+            draw->AddText({x + 3, p.y + 3 * s}, IM_COL32(161, 175, 191, 255), std::format("{:g}", t).c_str());
+        }
+    }
     // The tracks. Click an entry to select it and drag it to another time. Click the ruler to move the playhead.
     void timeline(const Sequence& start) {
         float s = scaleFactor(), row = ui::GetTextLineHeight() + 8 * s, label = 90 * s;
@@ -266,13 +279,7 @@
         auto at = [&](float px) { return std::clamp((px - p.x - label) / span * c.end, 0.f, c.end); };
         ui::PushClipRect(p, {p.x + width, p.y + rows * row}, true);
         draw->AddRectFilled(p, {p.x + width, p.y + rows * row}, IM_COL32(16, 21, 28, 255), 3);
-        float every = 1; // Seconds between ruler numbers: 1, 2, 5, 10, 20...
-        for (int k = 0; every / c.end * span < 40 * s; k++)
-            every *= k % 3 == 1 ? 2.5f : 2;
-        for (float t = 0; t <= c.end + 1e-3f; t += every) {
-            draw->AddLine({x(t), p.y}, {x(t), p.y + rows * row}, IM_COL32(52, 64, 78, 255));
-            draw->AddText({x(t) + 3, p.y + 3 * s}, IM_COL32(161, 175, 191, 255), std::format("{:g}", t).c_str());
-        }
+        ruler(p, label, span, rows * row, c.end);
         ui::SetCursorScreenPos({p.x + label, p.y});
         ui::InvisibleButton("ruler", {span + 12 * s, row});
         if (ui::IsItemActive())

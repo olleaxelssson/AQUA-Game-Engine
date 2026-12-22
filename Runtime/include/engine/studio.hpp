@@ -41,7 +41,19 @@ struct Image {
     int width, height;
     std::vector<uint8_t> pixels;
 };
-// Model keys: "@box", "@sphere", an OBJ path, or "<file.gltf|file.glb>#mesh<M>.<P>" for one glTF primitive.
+// The shapes that need no file. Each fits in a cube of 1 m, but the bean is 2 m tall. Circle and Square stand up and show a picture.
+struct BuiltInShape {
+    const char *name, *model;
+};
+inline constexpr BuiltInShape builtInShapes[]{{"Box", "@box"},   {"Sphere", "@sphere"},   {"Bean", "@bean"}, {"Cylinder", "@cylinder"}, {"Cone", "@cone"},
+                                              {"Pyramid", "@pyramid"}, {"Ramp", "@ramp"}, {"Ring", "@ring"}, {"Circle", "@circle"},     {"Square", "@square"}};
+inline const BuiltInShape* findShape(const std::string& model) {
+    for (auto& s : builtInShapes)
+        if (s.model == model)
+            return &s;
+    return nullptr;
+}
+// Model keys: one of the shapes above, a PNG up to 128 x 128 (each pixel that is not clear becomes a small block), an OBJ path, or "<file.gltf|file.glb>#mesh<M>.<P>" for one glTF primitive.
 // "#pose<N>.<P>" is a primitive of node N that follows bones, in the space of the file's scene. See RigSkin.
 // Image keys: a file path, "@normal" (flat normal), or "<file>#image<I>" for an embedded glTF image.
 std::vector<LitVertex> readModel(const std::string& path);
@@ -83,7 +95,7 @@ void copyAssets(const std::vector<std::pair<std::filesystem::path, std::filesyst
 Material loadMaterial(const std::filesystem::path& path);
 void saveMaterial(const Material& material, const std::filesystem::path& path);
 enum class Body { None, Fixed, Dynamic };
-// The shape a body collides with. Auto: a sphere for @sphere, else the model's bounding box. Capsule follows the
+// The shape a body collides with. Auto: a sphere for @sphere, a capsule for @bean, a hull for the other built-in shapes, else the model's bounding box. Capsule follows the
 // longest side of the bounding box. Hull wraps the model without hollows. Mesh is the exact triangles, for Fixed
 // bodies that are not triggers.
 enum class Collider : uint8_t { Auto, Box, Sphere, Capsule, Hull, Mesh, Count };

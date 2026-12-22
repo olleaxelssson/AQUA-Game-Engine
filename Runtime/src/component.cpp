@@ -1,4 +1,5 @@
 #include <engine/animation.hpp>
+#include <engine/keyframes.hpp>
 #include <engine/log.hpp>
 #include <engine/math.hpp>
 #include <bx/math.h>
@@ -326,6 +327,28 @@ struct Break : Behaviour {
             world->physics().unjoin(self);
     }
 };
+struct Animator : Behaviour {
+    Keyframes keys;
+    Transform home;
+    float speed, time = 0;
+    bool loop;
+    int channel;
+    explicit Animator(const Component& c) : speed(c.values.at("speed")), loop(c.values.at("loop") > 0), channel(channelOf(c)) {
+        if (c.file.empty())
+            throw std::runtime_error("Choose the .anim file of the Animator.");
+        keys = Keyframes::load(c.file);
+    }
+    void start() override { home = world->object(self).transform, update(0); }
+    void update(float dt) override {
+        const bool on = !channel || world->on(channel);
+        time += dt * speed * (on ? 1 : loop ? 0 : -1);
+        time = loop ? std::fmod(time, keys.length) : std::clamp(time, 0.f, keys.length);
+        auto t = keys.pose(home, time);
+        world->move(self, t.position, t.rotation), world->resize(self, t.scale);
+    }
+    std::vector<float> save() const override { return {time}; }
+    void load(const std::vector<float>& v) override { time = v.at(0), update(0); }
+};
 struct Region : Behaviour { // Regions does the work.
     explicit Region(const Component& c) {
         if (c.file.empty())
@@ -466,6 +489,14 @@ std::vector<ComponentType>& types() {
          {{"force", 500, 0, 1e7f, false, "Newton. A thing that hangs still pulls with 10 for each kilogram, and a jerk with much more."}},
          Needs::Joined,
          makeBehaviour<Break>},
+        {"Animator",
+         "Plays an animation made in Tools > Animator",
+         {{"loop", 1, 0, 1, true, "Again and again. Off: once"},
+          {"speed", 1, 0, 100, false, "1: as it was made"},
+          {"channel", 0, 0, 64, true, "0: always. Else it plays while this channel is on. Without loop it goes back when the channel is off."}},
+         Needs::Still,
+         makeBehaviour<Animator>,
+         ".anim"},
     };
     return list;
 }
@@ -891,6 +922,7 @@ bool Components::acts(size_t object) const { return data->actors.contains(object
 void Components::skip() { data->skip = true; }
 bool Components::skipped() const { return data->skip; }
 void Components::follow(size_t object, float distance, float height) { data->follow = {object, distance, height}; }
+const Character* Components::walker() const { return data->walker; }
 const Character* Components::walkerOf(size_t object) const { return data->follow && data->follow->object == object ? data->walker : nullptr; }
 std::vector<Physics::Contact> Components::contacts() { return std::exchange(data->contacts, {}); }
 size_t Components::running() const {
@@ -898,6 +930,17 @@ size_t Components::running() const {
 }
 const std::set<size_t>& Components::hidden() const { return data->hidden; }
 const Object& Components::object(size_t index) const { return data->level.objects.at(index); }
+Vec3 Components::position(size_t index) const {
+    auto& o = object(index);
+    if (o.body == Body::Dynamic)
+        return data->physics.position(index);
+    Matrix m = o.transform.matrix();
+    for (int p = o.parent; p >= 0; p = data->level.objects[p].parent) {
+        Matrix own = m, above = data->level.objects[p].transform.matrix();
+        bx::mtxMul(m.m, own.m, above.m);
+    }
+    return {m.m[12], m.m[13], m.m[14]};
+}
 std::vector<size_t> Components::find(const std::string& name) const {
     std::vector<size_t> out;
     for (size_t i = 0; i < data->level.objects.size(); i++)
@@ -913,6 +956,15 @@ void Components::move(size_t index, Vec3 position, Vec3 rotation) {
     if (!std::isfinite(length(position)) || !std::isfinite(length(rotation)))
         throw std::invalid_argument("Invalid position");
     o.transform.position = position, o.transform.rotation = rotation;
+    data->moving.insert(index);
+}
+void Components::resize(size_t index, Vec3 s) {
+    auto& o = data->level.objects.at(index);
+    if (o.body == Body::Dynamic)
+        throw std::invalid_argument("Physics moves a dynamic body");
+    if (!std::isfinite(length(s)) || std::min({s.x, s.y, s.z}) <= 0)
+        throw std::invalid_argument("Invalid scale");
+    o.transform.scale = s; // shortcut: the collider keeps its size; give the body a new shape when a game needs it to grow.
     data->moving.insert(index);
 }
 void Components::show(size_t index, bool on) {

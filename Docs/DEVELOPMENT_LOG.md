@@ -2,6 +2,19 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-22 (57) — Animator, pixel art, ten shapes, ready-made scripts, a new hierarchy and the logo
+
+- **Ten shapes** (`builtInShapes`): box, sphere, bean, cylinder, cone, pyramid, ramp, ring, circle and square. They are made in code. A new shape stands on the ground beside the others. The command `spawn` knows them all.
+- **Animator.** `engine/keyframes.hpp` reads and writes `.anim` files, and the component Animator plays them in AQUA and in exported games. The panel records what the gizmo does. The object's own place in the level does not change.
+- **Pixel art.** The panel saves PNG files. A PNG is also a model: each pixel that is not clear becomes a block. This was selected because the shaders cannot leave out clear pixels. Pictures up to 64 pixels are drawn with sharp pixels, also in earlier levels.
+- **Nine scripts** in `GameScripts/`: Follow, LookAt, Orbit, Pulse, Shake, Blink, Collect, Door and Timer. **Tools → Scripts** lists them, and dragging one to an object adds it. New for scripts: `Components::position`, `resize` and `walker`.
+- **Hierarchy.** A picture for each kind of object, lines from parents to children, a menu with the right button, and the number of components. The code moved to `Studio/hierarchy.inl`.
+- **Logo.** `AQUA.exe`, its window, and `.aqua` and `.aqua-proj` files have icons, made by `Scripts/MakeIcons.ps1`. An earlier link gets its icon when AQUA starts.
+- New `Scripts/TestCreate.ps1`: does all of this with the mouse, exports the scene, and compares the game on Direct3D 11, Vulkan and OpenGL.
+- Verified: core tests, TestCreate, TestLaunch, the 13 other suites of AQUA, RenderTests and DetailTests on the three graphics APIs. Pictures of the panels and of the game were looked at.
+- Not verified: how the icons look in Windows Explorer, and the scripts in a real game (each has a core test).
+- Known limits: a collision shape does not follow the scale of an animation. A picture used as a texture on a shape shows clear pixels black.
+
 ## 2026-12-22 (56) — Cutscenes in games, a player seen from behind, the evening in the editor
 
 - **Cutscene.** A component that plays a `.sequence` file in AQUA and in exported games. It moves and animates the objects that have the names of the actors. Events with a number as name turn on a channel. The player stands still and can skip. The place in the cutscene is part of the saved progress.

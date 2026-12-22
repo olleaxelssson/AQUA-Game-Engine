@@ -1,0 +1,72 @@
+# Makes things as a creator does, with the mouse: spawns shapes, drops scripts on them, records an animation and draws a picture.
+# Then an exported game must show the same scene on each graphics API, and the ten shapes must all load.
+$EngineRoot=Split-Path $PSScriptRoot -Parent
+$ErrorActionPreference='Stop'
+. "$PSScriptRoot/Picture.ps1"
+$root=Join-Path $EngineRoot ('build/studio-checks/'+[guid]::NewGuid().ToString('N'))
+Write-Output $root
+New-Item "$root/Game/Levels" -ItemType Directory -Force | Out-Null
+$ground='"Ground" "@box" "" 0 -0.5 0 0 0 0 40 1 40 0.35 0.4 0.37 0 0.8 1 1 0.5 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0'
+$start='"Player start" "@box" "" 1.3 0.1 -6 0 0 0 1 1 1 1 1 1 0 0.8 0 1 0.5 0.2 0 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0'
+[IO.File]::WriteAllText("$root/Game/Levels/Room.level","LEVEL9 2 0.55 1 -0.4 3.4 60 1 0 0.4 0.24 0.43 0.71 0.73 0.8 0.9 0.29 0.27 0.25 `"`"`n$ground`n$start`nASSETS 0`n")
+[IO.File]::WriteAllText("$root/Game/Game.aqua-proj","PROJECT1 `"Room`" `"Levels/Room.level`"`n")
+function Start-Studio($run,$game,$commands,$shot,$more=''){
+    New-Item "$root/$run/Runtime","$root/$run/build/cmake/bgfx","$root/$run/ThirdParty" -ItemType Directory | Out-Null
+    Copy-Item "$game" "$root/$run/Game" -Recurse
+    Copy-Item "$EngineRoot/Runtime/shaders","$EngineRoot/Runtime/assets" "$root/$run/Runtime" -Recurse
+    Copy-Item "$EngineRoot/GameScripts" "$root/$run" -Recurse
+    if($run -eq 'export'){
+        Copy-Item "$EngineRoot/build/cmake/bgfx/Player.exe","$EngineRoot/build/cmake/bgfx/redist" "$root/$run/build/cmake/bgfx" -Recurse
+        foreach($license in Get-Item "$EngineRoot/ThirdParty/*/LICENSE*","$EngineRoot/ThirdParty/bgfx/3rdparty/*/LICENSE*","$EngineRoot/ThirdParty/bimg/3rdparty/*/LICENSE*","$EngineRoot/ThirdParty/bimg/3rdparty/tinyexr/deps/miniz/LICENSE*"){
+            $to="$root/$run"+$license.FullName.Substring($EngineRoot.Length)
+            New-Item (Split-Path $to) -ItemType Directory -Force | Out-Null
+            Copy-Item $license.FullName $to
+        }
+    }
+    New-Item "$root/$run/.studio-test" -ItemType File | Out-Null # Lets --ui-test move the mouse.
+    Set-Content "$root/$run/commands.txt" $commands -Encoding ascii
+    $p=Start-Process "$EngineRoot/AQUA.exe" -WorkingDirectory "$root/$run" -WindowStyle Hidden -PassThru -ArgumentList "--d3d11 --project Game/Game.aqua-proj --open Levels/Room.level --screenshot $run --screenshot-frame $shot --run ../commands.txt $more"
+    $null=$p.Handle
+    @{name=$run;process=$p}
+}
+function Wait-All($runs){
+    foreach($r in $runs){if(!$r.process.WaitForExit(60000)){$runs | ForEach-Object {if(!$_.process.HasExited){$_.process.Kill()}};throw "$($r.name) did not finish"}}
+    foreach($r in $runs){if($r.process.ExitCode){throw "$($r.name) failed"}}
+}
+$shapes='box','sphere','bean','cylinder','cone','pyramid','ramp','ring','circle','square'
+Wait-All @(Start-Studio 'make' "$root/Game" 'help' 420 '--ui-test --create-check')
+$level=Get-Content "$root/make/Game/Levels/Room.level" -Raw
+foreach($part in '"Bean" "@bean"','"Ring" "@ring"','"Picture" "../Pictures/Picture.png"','(?m)^2 Blink ','(?m)^3 Door ','(?m)^2 Animator ','"../Animations/Bean\.anim"'){
+    if($level -notmatch $part){throw "The level has no $part"}
+}
+# Recording made a key at one second that moves the bean, and left the bean itself in its place.
+$keys=@(Get-Content "$root/make/Game/Animations/Bean.anim" | Where-Object {$_ -match '^key '})
+if($keys.Count -ne 2 -or $keys[1] -notmatch '^key 1 move (\S+) (\S+) (\S+) ' -or [Math]::Abs([float]$Matches[1])+[Math]::Abs([float]$Matches[2])+[Math]::Abs([float]$Matches[3]) -lt .1){throw "Wrong keys: $keys"}
+# A red line from the middle to a corner. The fill was undone.
+Add-Type -AssemblyName System.Drawing
+$picture=[Drawing.Bitmap]::new("$root/make/Game/Pictures/Picture.png")
+$red=0;$other=0
+foreach($y in 0..($picture.Height-1)){foreach($x in 0..($picture.Width-1)){$c=$picture.GetPixel($x,$y);if($c.A){if($c.R -gt 200 -and $c.G -lt 120){$red++}else{$other++}}}}
+$size=$picture.Width
+$picture.Dispose()
+if($size -ne 16 -or $red -lt 3 -or $red -gt 12 -or $other){throw "Wrong picture: $size wide, $red red, $other other pixels"}
+$x=-5.2
+$row=foreach($shape in $shapes){"goto $x 1 3";"spawn $shape";$x+=1.3} # Behind what was made.
+Wait-All @(Start-Studio 'export' "$root/make/Game" (@($row)+'save','export "../out/Room" "Room"') 40)
+$names=Get-Content "$root/export/Game/Levels/Room.level" | Select-Object -Skip 6 -First 10 | ForEach-Object {($_ -split '"')[1].ToLower()}
+if("$names" -ne "$shapes"){throw "Wrong shapes: $names"}
+$games=foreach($run in 'd3d11 100','vk 100','gl 100','d3d11 160'){
+    $api,$frame=$run -split ' '
+    $name="game-$api-$frame"
+    New-Item "$root/$name" -ItemType Directory | Out-Null
+    $p=Start-Process "$root/export/out/Room/Room.exe" "--$api --screenshot $name --screenshot-frame $frame" -WorkingDirectory "$root/$name" -WindowStyle Hidden -PassThru
+    $null=$p.Handle
+    @{name=$name;process=$p}
+}
+Wait-All $games
+$views=foreach($g in $games){,[Picture]::Middle("$root/$($g.name)/$($g.name).tga",0,0,0,0)}
+$moved=[Picture]::Differ($views[0],$views[3])
+if($moved -lt .1){throw "Nothing moves in the game: $moved"}
+$others=[Picture]::Differ($views[0],$views[1]),[Picture]::Differ($views[0],$views[2])
+if(($others | Measure-Object -Maximum).Maximum -gt .5){throw "The games do not agree: $others"}
+'Ten shapes, scripts by dragging, a recorded animation, pixel art and the exported game passed. Differences, 0 to 255: Vulkan {0:n2}, OpenGL {1:n2}, later {2:n2}' -f $others[0],$others[1],$moved

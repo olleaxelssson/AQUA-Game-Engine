@@ -167,6 +167,80 @@ void computeTangents(std::vector<LitVertex>& out) {
             out[i].tangent[0] = s.x / len, out[i].tangent[1] = s.y / len, out[i].tangent[2] = s.z / len;
     }
 }
+// One side of a box: the direction (axis i, sign) and the corners.
+static void side(std::vector<LitVertex>& out, Vec3 lo, Vec3 hi, int i, int sign, std::optional<std::pair<float, float>> uv = {}) {
+    const float a[] = {lo.x, lo.y, lo.z}, b[] = {hi.x, hi.y, hi.z};
+    for (int corner : {0, 1, 2, 0, 2, 3}) {
+        float p[3]{}, n[3]{};
+        float u = corner == 1 || corner == 2 ? 1.f : 0.f, v = corner >= 2 ? 1.f : 0.f;
+        p[i] = sign > 0 ? b[i] : a[i];
+        n[i] = float(sign);
+        p[(i + 1) % 3] = u > 0 ? b[(i + 1) % 3] : a[(i + 1) % 3];
+        p[(i + 2) % 3] = v > 0 ? b[(i + 2) % 3] : a[(i + 2) % 3];
+        out.push_back({{p[0], p[1], p[2]}, {n[0], n[1], n[2]}, uv ? uv->first : u, uv ? uv->second : v});
+    }
+}
+// A shape turned around the Y axis. Each row is a radius and a height, from the top down, with its normal. Two rows in one
+// place make a sharp edge.
+struct Row {
+    float r, y, nr, ny;
+};
+static void turned(std::vector<LitVertex>& out, const std::vector<Row>& rows) {
+    constexpr int sides = 48;
+    for (size_t j = 0; j + 1 < rows.size(); j++) {
+        if (rows[j].r == rows[j + 1].r && rows[j].y == rows[j + 1].y)
+            continue;
+        for (int i = 0; i < sides; i++)
+            for (int k : {0, 1, 2, 0, 2, 3}) {
+                auto& row = rows[j + size_t(k >= 2)];
+                float u = float(i + int(k == 1 || k == 2)) / sides, a = u * 6.2831853f, v = float(j + size_t(k >= 2)) / float(rows.size() - 1);
+                Vec3 p{std::cos(a) * row.r, row.y, std::sin(a) * row.r};
+                if (!rows[j].nr && !rows[j + 1].nr) // A flat end shows the picture straight.
+                    u = .5f + (row.ny < 0 ? p.x : -p.x), v = .5f - p.z;
+                out.push_back({p, {std::cos(a) * row.nr, row.ny, std::sin(a) * row.nr}, u, v});
+            }
+    }
+}
+static void flatSides(std::vector<LitVertex>& out, const std::vector<Vec3>& points, const std::vector<std::vector<int>>& sides) {
+    Vec3 middle;
+    for (auto& p : points)
+        middle = {middle.x + p.x / points.size(), middle.y + p.y / points.size(), middle.z + p.z / points.size()};
+    for (auto& s : sides) {
+        auto a = points[s[0]], out0 = sub(a, middle);
+        auto n = normal(sub(points[s[1]], a), sub(points[s[2]], a));
+        if (n.x * out0.x + n.y * out0.y + n.z * out0.z < 0)
+            n = {-n.x, -n.y, -n.z};
+        const float u[] = {0, 1, s.size() == 3 ? .5f : 1, 0}, v[] = {1, 1, 0, 0};
+        for (size_t k = 1; k + 1 < s.size(); k++)
+            for (size_t c : {size_t(0), k, k + 1})
+                out.push_back({points[s[c]], n, u[c], v[c]});
+    }
+}
+// A picture as a thing that stands up: a small block for each pixel that is not clear. The long side is 1 m.
+static void blocks(std::vector<LitVertex>& out, const std::string& path) {
+    auto image = readImage(path);
+    const int w = image.width, h = image.height;
+    if (std::max(w, h) > 128)
+        throw std::runtime_error("A picture that becomes an object can have 128 x 128 pixels at most: " + path);
+    auto solid = [&](int x, int y) { return x >= 0 && y >= 0 && x < w && y < h && image.pixels[(size_t(y) * w + x) * 4 + 3] >= 128; };
+    const float s = 1.f / std::max(w, h);
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            if (!solid(x, y))
+                continue;
+            Vec3 lo{(x - w * .5f) * s, (h * .5f - y - 1) * s, -s / 2}, hi{lo.x + s, lo.y + s, s / 2};
+            std::pair uv{(x + .5f) / w, (y + .5f) / h};
+            for (int sign : {-1, 1}) {
+                side(out, lo, hi, 2, sign, uv);
+                if (!solid(x + sign, y))
+                    side(out, lo, hi, 0, sign, uv);
+                if (!solid(x, y - sign))
+                    side(out, lo, hi, 1, sign, uv);
+            }
+        }
+    if (out.empty())
+        throw std::runtime_error("The picture has no pixels to show: " + path);
+}
 std::vector<LitVertex> readModel(const std::string& path) {
     ENGINE_PROFILE("Read model");
     std::vector<LitVertex> out;
@@ -192,15 +266,7 @@ std::vector<LitVertex> readModel(const std::string& path) {
     } else if (path == "@box") {
         for (int i = 0; i < 3; i++)
             for (int sign : {-1, 1})
-                for (int corner : {0, 1, 2, 0, 2, 3}) {
-                    float p[3]{}, n[3]{};
-                    float u = corner == 1 || corner == 2 ? 1.f : 0.f, v = corner >= 2 ? 1.f : 0.f;
-                    p[i] = .5f * sign;
-                    n[i] = float(sign);
-                    p[(i + 1) % 3] = u - .5f;
-                    p[(i + 2) % 3] = v - .5f;
-                    out.push_back({{p[0], p[1], p[2]}, {n[0], n[1], n[2]}, u, v});
-                }
+                side(out, {-.5f, -.5f, -.5f}, {.5f, .5f, .5f}, i, sign);
     } else if (path == "@sphere") {
         for (int i = 0; i < 48; i++)
             for (int j = 0; j < 24; j++)
@@ -210,6 +276,43 @@ std::vector<LitVertex> readModel(const std::string& path) {
                     Vec3 n{std::cos(a) * std::sin(b), std::cos(b), std::sin(a) * std::sin(b)};
                     out.push_back({{n.x * .5f, n.y * .5f, n.z * .5f}, n, u, v});
                 }
+    } else if (path == "@bean") {
+        std::vector<Row> rows;
+        for (int j = 0; j <= 25; j++) { // Half a sphere, the straight part, and the other half.
+            float a = (j - int(j > 12)) / 24.f * 3.14159265f, n = std::sin(a), y = j == 12 || j == 13 ? 0 : std::cos(a);
+            rows.push_back({n * .5f, y * .5f + (j > 12 ? -.5f : .5f), n, y});
+        }
+        turned(out, rows);
+    } else if (path == "@cylinder" || path == "@circle") {
+        const float y = path == "@circle" ? .02f : .5f;
+        turned(out, {{0, y, 0, 1}, {.5f, y, 0, 1}, {.5f, y, 1, 0}, {.5f, -y, 1, 0}, {.5f, -y, 0, -1}, {0, -y, 0, -1}});
+        if (path == "@circle") // It stands up.
+            for (auto& v : out)
+                std::swap(v.pos.y, v.pos.z), std::swap(v.normal.y, v.normal.z);
+    } else if (path == "@cone") {
+        turned(out, {{0, .5f, .8944272f, .4472136f}, {.5f, -.5f, .8944272f, .4472136f}, {.5f, -.5f, 0, -1}, {0, -.5f, 0, -1}});
+    } else if (path == "@ring") {
+        std::vector<Row> rows;
+        for (int j = 0; j <= 24; j++) {
+            float a = j / 24.f * 6.2831853f;
+            rows.push_back({.35f + .15f * std::sin(a), .15f * std::cos(a), std::sin(a), std::cos(a)});
+        }
+        turned(out, rows);
+    } else if (path == "@square") {
+        for (int i = 0; i < 3; i++)
+            for (int sign : {-1, 1})
+                side(out, {-.5f, -.5f, -.02f}, {.5f, .5f, .02f}, i, sign);
+        for (auto& v : out)
+            if (v.normal.z)
+                v.u = .5f - v.pos.x * v.normal.z, v.v = .5f - v.pos.y;
+    } else if (path == "@pyramid") {
+        flatSides(out, {{-.5f, -.5f, -.5f}, {.5f, -.5f, -.5f}, {.5f, -.5f, .5f}, {-.5f, -.5f, .5f}, {0, .5f, 0}},
+                  {{0, 1, 2, 3}, {0, 1, 4}, {1, 2, 4}, {2, 3, 4}, {3, 0, 4}});
+    } else if (path == "@ramp") {
+        flatSides(out, {{-.5f, -.5f, -.5f}, {.5f, -.5f, -.5f}, {.5f, -.5f, .5f}, {-.5f, -.5f, .5f}, {-.5f, .5f, .5f}, {.5f, .5f, .5f}},
+                  {{0, 1, 2, 3}, {3, 2, 5, 4}, {0, 1, 5, 4}, {0, 3, 4}, {1, 2, 5}});
+    } else if (path.ends_with(".png") || path.ends_with(".PNG")) {
+        blocks(out, path);
     } else {
         tinyobj::ObjReader reader;
         if (!reader.ParseFromFile(path))

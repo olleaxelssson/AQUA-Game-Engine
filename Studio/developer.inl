@@ -257,6 +257,7 @@
             }
         }
         cutOverlay();
+        animPath3d();
         if (renderView) // A reminder that this is not the real picture.
             canvas()->AddText({vx + 10, vy + 8}, IM_COL32(255, 203, 118, 255), std::format("View: {}", viewNames[renderView]).c_str());
         canvas()->PopClipRect();
@@ -673,10 +674,10 @@
                            exportTo(a[0], a.size() > 1 ? a[1] : gameName());
                            print("{}", message);
                        }};
-        c["spawn"] = {"spawn <box|sphere|file>", "Add an object at the view target", 1, [this, editing](Words a) {
+        c["spawn"] = {"spawn <box|sphere|bean|cylinder|cone|pyramid|ramp|ring|circle|square|file>", "Add an object at the view target", 1, [this, editing](Words a) {
                           editing();
                           auto count = level.objects.size();
-                          if (a[0] == "box" || a[0] == "sphere")
+                          if (findShape("@" + a[0]))
                               add("@" + a[0]);
                           else
                               importModel(a[0]);

@@ -132,7 +132,8 @@ JPH::RefConst<JPH::Shape> shapeFor(const Object& o, const Level* level = nullptr
             return new JPH::SphereShape(scale.GetX() * .5f);
         if (o.model == "@box")
             return new JPH::BoxShape(scale * .5f, .01f);
-        kind = Collider::Box;
+        const bool flat = o.model == "@circle" || o.model == "@square";
+        kind = o.model == "@bean" ? Collider::Capsule : findShape(o.model) && !flat ? Collider::Hull : Collider::Box;
     }
     auto vertices = readModel(o.model);
     if (kind == Collider::Hull) {

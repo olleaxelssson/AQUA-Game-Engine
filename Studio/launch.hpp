@@ -35,14 +35,15 @@ inline void linkFiles(const std::wstring& classes = L"Software\\Classes\\") {
         if (RegSetKeyValueW(HKEY_CURRENT_USER, (classes + key).c_str(), nullptr, REG_SZ, value.c_str(), DWORD((value.size() + 1) * sizeof(wchar_t))))
             throw std::runtime_error("Windows did not accept the file link");
     };
-    for (auto [type, id, name] : {std::tuple{L".aqua", L"AQUA.Launch", L"AQUA launcher"}, {L".aqua-proj", L"AQUA.Project", L"AQUA project"}}) {
+    for (auto [type, id, name, icon] : {std::tuple{L".aqua", L"AQUA.Launch", L"AQUA launcher", L"-2"}, {L".aqua-proj", L"AQUA.Project", L"AQUA project", L"-3"}}) {
         set(id, name);
+        set(std::wstring(id) + L"\\DefaultIcon", L"\"" + program().wstring() + L"\"," + icon); // A number in icons.rc.
         set(std::wstring(id) + L"\\shell\\open\\command", L"\"" + program().wstring() + L"\" \"%1\"");
         set(type, id);
     }
     SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
 }
-// Links the files if nothing opens them, or if the linked AQUA.exe is gone. Keeps the link to another copy or program.
+// Links the files if nothing opens them, if the linked AQUA.exe is gone, or if its link has no icon yet. Keeps the link to another copy or program.
 inline void keepLinked(const std::wstring& classes = L"Software\\Classes\\") {
     auto get = [&](const std::wstring& key) {
         wchar_t value[2048]{};
@@ -53,7 +54,8 @@ inline void keepLinked(const std::wstring& classes = L"Software\\Classes\\") {
         auto id = get(type);
         auto command = get(id + L"\\shell\\open\\command"); // "<program>" "%1"
         std::error_code ec;
-        if (id.empty() || (id.starts_with(L"AQUA.") && !fs::exists(command.substr(std::min<size_t>(1, command.size()), command.find(L'"', 1) - 1), ec)))
+        fs::path linked = command.substr(std::min<size_t>(1, command.size()), command.find(L'"', 1) - 1);
+        if (id.empty() || (id.starts_with(L"AQUA.") && (!fs::exists(linked, ec) || (linked == program() && get(id + L"\\DefaultIcon").empty()))))
             return linkFiles(classes);
     }
 }

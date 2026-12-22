@@ -18,6 +18,27 @@ Start AQUA.exe from D:\Github\Engine. Open Settings in the project library or on
 | Debug physics | Press Play. Open Tools → Physics debugger. Cast a ray from the camera toward the center of the view. Choose a layer or all layers. Rays ignore triggers. Select a dynamic body to apply a custom impulse. Pause and Step to inspect contact and trigger events. |
 | Drive and edit traffic | Stop scene simulation. Open Tools → Highland driving. Use W/S to drive, A/D to steer and Space to brake. Edit daylight, trees, shadows and colors. Expand AI traffic to change a vehicle speed. This pauses driving. Press Drive to resume. The AI can adjust the speed again. |
 
+## Animate an object
+
+1. Select an object. Select **Tools → Animator** and click **Animate**. This makes an `.anim` file in the folder `Animations` and adds the component Animator.
+2. Click the ruler to set the time. **Recording** is on, so each change in the 3D view with Move, Rotate or Scale makes a key at that time.
+3. Drag a key to change its time. Click it to type its values, or to select how it goes to the next key.
+4. Click **Play** in the panel to look at it. Click **Recording** to stop recording. The object keeps its own place in the scene.
+
+- Each change is saved in the file at once. The panel has its own Undo and Redo.
+- The values in a key are relative to the object's place, so more objects can use one file. Drag the `.anim` file from Content to the 3D view to give it to the selected object. A copy of an object uses the same file.
+- An object with a Dynamic body cannot have an Animator. The size of a collision shape does not change with the scale.
+- The format is in Runtime/include/engine/keyframes.hpp.
+
+## Draw pixel art
+
+1. Select **Tools → Pixel art**. Select 8, 16, 32 or 64 pixels and click **New**. This makes a PNG file in the folder `Pictures`.
+2. Draw with **Pencil**, **Eraser** and **Fill**. **Pick**, or a click with Alt, takes a color from the picture. **Mirror** draws the same on the other side.
+3. Click **Add to scene** to make an object: each pixel becomes a small block, and clear pixels are left out. Click **Use on selected object** to use the picture as a texture.
+
+- Each stroke is saved at once, and the scene shows it after about a second.
+- To change a picture that you have, right-click it in Content and select **Edit pixels**. It can have 64 × 64 pixels at most. A picture that is not a PNG opens as a new PNG copy.
+
 For the Developer menu, walk mode, fog and the cutscene editor, see [Studio-developer.md](Studio-developer.md).
 
 ## Save and return

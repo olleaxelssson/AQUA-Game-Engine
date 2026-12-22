@@ -50,6 +50,68 @@
         level = std::move(next);
         message = std::format("Added {} to {} object{}", type, n, n == 1 ? "" : "s");
     }
+    // Scripts panel: ready-made behaviour to drop on an object in the 3D view or in the Hierarchy.
+    bool scriptsOpen = false;
+    char scriptQuery[41]{};
+    static std::optional<std::string> droppedScript(bool accept) {
+        auto* p = accept ? ui::AcceptDragDropPayload("STUDIO_SCRIPT") : ui::GetDragDropPayload();
+        if (!p || !p->IsDataType("STUDIO_SCRIPT"))
+            return {};
+        return std::string(static_cast<const char*>(p->Data), size_t(p->DataSize));
+    }
+    void addScript(int object, const std::string& type) {
+        if (!selection.contains(object))
+            select(object);
+        addComponent(type);
+        message = type + " on " + level.objects[object].name;
+    }
+    void scriptPanel() {
+        if (!scriptsOpen)
+            return;
+        const float s = scaleFactor();
+        ui::SetNextWindowPos({vx + 12 * s, vy + 12 * s}, ImGuiCond_FirstUseEver);
+        ui::SetNextWindowSize({330 * s, 420 * s}, ImGuiCond_FirstUseEver);
+        if (ui::Begin("Scripts", &scriptsOpen)) {
+            ui::TextWrapped("Drag one to an object, or double-click to add it to the selection.");
+            ui::SetNextItemWidth(-1);
+            ui::InputTextWithHint("##find script", "Find script...", scriptQuery, sizeof(scriptQuery));
+            ui::BeginChild("list");
+            auto list = [&](const char* title, bool files) {
+                ui::SeparatorText(title);
+                for (auto& t : componentTypes()) {
+                    if (fs::exists(scriptFile(t.name)) != files)
+                        continue;
+                    if (!matches(t.name + " " + t.help, scriptQuery))
+                        continue;
+                    ui::PushID(t.name.c_str());
+                    const float wide = ui::GetContentRegionAvail().x, high = ui::CalcTextSize(t.help.c_str(), nullptr, false, wide - 12 * s).y + ui::GetTextLineHeight() + 9 * s;
+                    ui::Selectable("##script", false, ImGuiSelectableFlags_AllowDoubleClick, {wide, high});
+                    check.mark("script:" + t.name);
+                    if (!sim && ui::IsItemHovered() && ui::IsMouseDoubleClicked(0))
+                        attempt([&] { addComponent(t.name); });
+                    if (!sim && ui::BeginDragDropSource()) {
+                        ui::SetDragDropPayload("STUDIO_SCRIPT", t.name.data(), t.name.size());
+                        ui::Text("%s", t.name.c_str());
+                        ui::EndDragDropSource();
+                    }
+                    if (files && ui::BeginPopupContextItem("script menu")) {
+                        if (ui::MenuItem("Edit script"))
+                            editScript(t.name);
+                        ui::EndPopup();
+                    }
+                    auto a = ui::GetItemRectMin();
+                    auto* d = ui::GetWindowDrawList();
+                    d->AddText({a.x + 6 * s, a.y + 3 * s}, ui::GetColorU32(rgb(0x75ecda)), t.name.c_str());
+                    d->AddText(nullptr, 0, {a.x + 6 * s, a.y + 4 * s + ui::GetTextLineHeight()}, ui::GetColorU32(ImGuiCol_TextDisabled), t.help.c_str(), nullptr, wide - 12 * s);
+                    ui::PopID();
+                }
+            };
+            list("Scripts you can open and change", true);
+            list("Built in", false);
+            ui::EndChild();
+        }
+        ui::End();
+    }
     void newScript(const std::string& name) {
         auto path = scriptFile(name);
         if (!validComponentName(name) || std::isdigit(uint8_t(name[0])))

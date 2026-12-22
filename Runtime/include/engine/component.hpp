@@ -40,7 +40,7 @@ struct ComponentType {
     std::function<std::unique_ptr<Behaviour>(const Component&)> make; // Gets a value for every field.
     std::string file; // The type of Component::file, such as ".level". Empty: it uses no file.
 };
-// Spin, Move, Switch, Push, Vanish, Animate, Walk, Avatar, Cutscene, Exit, Remember, Region, Day, Weather, Motor, Spring and Break, then the program's own. Call registerComponent before play, on the main thread.
+// Spin, Move, Switch, Push, Vanish, Animate, Walk, Avatar, Cutscene, Exit, Remember, Region, Day, Weather, Motor, Spring, Break and Animator, then the program's own. Call registerComponent before play, on the main thread.
 const std::vector<ComponentType>& componentTypes();
 void registerComponent(ComponentType type);
 const ComponentType* findComponent(const std::string& name); // Null when this program does not have it.
@@ -126,9 +126,11 @@ class Components {
 
     // For behaviours.
     const Object& object(size_t index) const; // The transform is local, and is the start pose for a Dynamic object.
+    Vec3 position(size_t object) const; // In the world, also for an object with a parent and for a Dynamic one.
     std::vector<size_t> find(const std::string& name) const; // Every object with this name.
     Physics& physics();
     void move(size_t object, Vec3 position, Vec3 rotation); // Not for Dynamic. Carries bodies that stand on it.
+    void resize(size_t object, Vec3 scale); // Not for Dynamic. Its body keeps the size from the level.
     void show(size_t object, bool on); // Also takes its body out of the world.
     void play(size_t object, float volume = 1); // Starts the object's SoundSource, whatever its Start is.
     // Clips of an imported character: the object, or one below it, has the mesh. Blends from what plays now. Calling it
@@ -139,6 +141,7 @@ class Components {
     bool acts(size_t object) const; // In the cutscene that plays: nothing else should move or animate it.
     bool skipped() const;
     void follow(size_t object, float distance, float height); // The player is this object, seen from behind.
+    const Character* walker() const;                          // During update, the player. Null when nobody walks.
     const Character* walkerOf(size_t object) const;           // During update, when the player is this object. Else null.
     // Ends this level. The rest of the level starts anew when the player comes back.
     void leave(const std::string& level, int start = 0);

@@ -517,6 +517,15 @@
             if (ui::MenuItem("Cutscene editor", nullptr, cutOpen))
                 cutOpen = !cutOpen;
             check.mark("cutscene editor");
+            if (ui::MenuItem("Animator", nullptr, animOpen))
+                animOpen = !animOpen;
+            check.mark("animator");
+            if (ui::MenuItem("Pixel art", nullptr, artOpen))
+                artOpen = !artOpen;
+            check.mark("pixel art");
+            if (ui::MenuItem("Scripts", nullptr, scriptsOpen))
+                scriptsOpen = !scriptsOpen;
+            check.mark("scripts");
             if (ui::MenuItem("Terrain", nullptr, terrainOpen))
                 terrainOpen = !terrainOpen;
             check.mark("terrain");
