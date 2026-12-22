@@ -177,23 +177,22 @@
     void colliderParts(Object& o) {
         ui::Checkbox("Show colliders", &showColliders);
         if (o.customShape) {
+            shapeButton(0);
             partFields(*o.customShape);
             if (ui::SmallButton("Restore automatic fit")) {
                 history(level);
                 o.customShape.reset();
+                finishShapeEdit();
             }
         } else if (o.collider <= Collider::Capsule && ui::SmallButton("Edit shape")) {
-            history(level);
-            if (o.collider == Collider::Auto)
-                o.collider = o.model == "@sphere" ? Collider::Sphere : o.model == "@bean" ? Collider::Capsule : Collider::Box;
-            o.customShape = fittedPart(o, o.collider);
-            showColliders = true;
+            editPrimary(o);
         }
         for (size_t i = 0; i < o.colliders.size(); ++i) {
             auto& p = o.colliders[i];
             ui::PushID(int(i));
             bool remove = false;
             if (ui::TreeNode("##part", "%s %d  /  %s", p.trigger ? "Trigger" : "Collider", int(i + 1), shapeNames[int(p.kind)])) {
+                shapeButton(int(i + 1));
                 int type = int(p.kind) - 1;
                 if (ui::Combo("##type", &type, "Box\0Sphere\0Capsule\0")) {
                     history(level);
@@ -212,6 +211,7 @@
             if (remove) {
                 history(level);
                 o.colliders.erase(o.colliders.begin() + i);
+                finishShapeEdit();
                 break;
             }
         }
@@ -220,14 +220,14 @@
             history(level);
             o.colliders.push_back(fittedPart(o, Collider::Box));
             o.colliders.back().trigger = o.trigger;
-            showColliders = true;
+            editShape(int(o.colliders.size()));
         }
         ui::SameLine();
         if (ui::SmallButton("Add trigger")) {
             history(level);
             o.colliders.push_back(fittedPart(o, Collider::Sphere));
             o.colliders.back().trigger = true;
-            showColliders = true;
+            editShape(int(o.colliders.size()));
         }
         check.mark("add trigger");
         ui::EndDisabled();

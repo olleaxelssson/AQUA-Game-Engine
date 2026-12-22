@@ -10,6 +10,19 @@ A component gives an object behaviour while the scene plays. An object can have 
 4. Click **Add trigger**. Expand its row and increase the radius to cover the interaction area. Leave **Primary trigger** off so the trunk stays solid. Turn on **Show colliders** to see trigger volumes in pink.
 5. Add **Switch** to respond to a touch. Save the level. Walk into the zone and check that the trunk blocks you.
 
+### Use the viewport handles
+
+Click **Edit shape** for a fitted box, sphere or capsule. For an existing shape, expand its row and click **Edit in viewport**. AQUA highlights the active shape in yellow. Use the list at the top left of the viewport to switch between overlapping shapes and triggers.
+
+| Key | Action |
+|---|---|
+| W | Drag an arrow to move the center. Drag the middle handle to move across the view. |
+| E | Drag a ring to rotate a box or capsule. A sphere looks the same at every angle. |
+| R | Drag an axis to resize a box. For a capsule, X and Z set the radius and Y sets the total height. For a sphere, each axis sets the radius. Drag the center to scale uniformly. |
+| Esc | Finish editing and return to the model. You can also click **Done**. |
+
+Use **Local** or **World** for movement and rotation. Resize always uses the shape's local axes. Hold Ctrl to invert snapping during a drag. Ctrl+Z undoes one drag. Ctrl+Y restores it.
+
 Each body can have one primary shape and 15 extra shapes. These use no behaviour slots. A manually edited shape uses meters relative to the object origin. Its size stays fixed when the visual model changes scale. The capsule axis is local Y before rotation. Each shape shares the body's collision layers. Terrain retains its own collision system.
 
 An extra trigger follows the body without changing its mass or blocking raycasts. It detects the walking player and body pairs with at least one dynamic body. Each zone tracks overlap at the end of each physics step. A very fast object can cross a thin zone between steps.

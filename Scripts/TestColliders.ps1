@@ -1,4 +1,4 @@
-# Add a capsule and a pass-through volume through the AQUA Inspector. Reopen the result.
+# Drag the capsule and trigger handles in AQUA. Reopen the result.
 $ErrorActionPreference = 'Stop'
 $engine = Split-Path $PSScriptRoot -Parent
 $root = Join-Path $engine ('build/studio-checks/' + [guid]::NewGuid().ToString('N'))
@@ -7,17 +7,30 @@ New-Item "$root/Runtime","$root/GameScripts" -ItemType Directory -Force | Out-Nu
 Copy-Item "$engine/Runtime/shaders","$engine/Runtime/assets" "$root/Runtime" -Recurse
 New-Item "$root/.studio-test" -ItemType File | Out-Null
 function Invoke-ColliderCheck($name, $flags) {
-    $p = Start-Process "$engine/AQUA.exe" -WorkingDirectory $root -WindowStyle Hidden -PassThru -ArgumentList "--d3d11 --screenshot $name --screenshot-frame 105 $flags"
+    $p = Start-Process "$engine/AQUA.exe" -WorkingDirectory $root -WindowStyle Hidden -PassThru -ArgumentList "--d3d11 --screenshot $name --screenshot-frame 285 $flags"
     if (!$p.WaitForExit(60000) -or $p.ExitCode -ne 0) { throw "AQUA failed during $name" }
     if ((Get-Item "$root/$name.tga").Length -lt 1000000) { throw "Incomplete capture during $name" }
 }
 Invoke-ColliderCheck edit '--ui-test --collider-check'
 function Test-SavedShapes {
     $scene = Get-Content "$root/Studio.level" -Raw
-    if ($scene -notmatch '(?m)^SHAPES 2\s+1 [01] 3 0 [^\r\n]+\s+1 0 2 1 ') { throw 'Expected a solid capsule and an independent sphere trigger' }
+    if ($scene -notmatch '(?m)^SHAPES 3\s+1 1 1 0 [^\r\n]+\s+1 0 3 0 [^\r\n]+\s+1 0 2 1 ') { throw 'Expected a primary box, a solid capsule and an independent sphere trigger' }
+    $rows = ($scene -split '(?m)^SHAPES 3\r?\n')[1] -split '\r?\n'
+    $box = [double[]]($rows[0].Trim() -split '\s+')
+    $capsule = [double[]]($rows[1].Trim() -split '\s+')
+    $trigger = [double[]]($rows[2].Trim() -split '\s+')
+    if ([Math]::Abs($box[4]) -lt .1 -or [Math]::Abs($box[9]) -lt 1 -or $box[10] -lt 3) { throw 'The primary box handles did not change all three properties' }
+    if ([Math]::Abs($capsule[4]) -lt .1 -or [Math]::Abs($trigger[4]) -lt .1) { throw 'Move did not change both centers' }
+    if ([Math]::Abs($capsule[9] - 90) -lt 1 -and [Math]::Abs($capsule[8]) -lt 1) { throw 'Rotate did not turn the capsule' }
+    if ($capsule[10] -lt 1.4 -or $capsule[11] -lt 2.8 -or $trigger[10] -lt 1.4) { throw 'Scale did not resize both shapes' }
+    $model = (($scene -split '\r?\n' | Where-Object { $_ -like '"Plinth"*' }) -split ' ')
+    $expected = 0,.38,0,0,0,0,2.5,.76,2.5
+    for ($i = 0; $i -lt 9; $i++) {
+        if ([Math]::Abs([double]$model[3 + $i] - $expected[$i]) -gt .001) { throw 'The model moved with the collider' }
+    }
 }
 Test-SavedShapes
 Set-Content "$root/check.txt" @('colliders 1','save') -Encoding ascii
 Invoke-ColliderCheck reopen '--open Studio.level --run check.txt'
 Test-SavedShapes
-Write-Output 'AQUA collider Inspector and scene round trip passed'
+Write-Output 'AQUA collider viewport move, rotate, scale and scene round trip passed'

@@ -215,17 +215,18 @@
                          selection.contains(i) ? IM_COL32(255, 214, 92, 255) : IM_COL32(190, 200, 215, 110));
             if (showColliders && o.body != Body::None && !o.terrain) { // Terrain collides where it is drawn.
                 auto color = o.trigger ? IM_COL32(240, 110, 240, 255) : o.body == Body::Dynamic ? IM_COL32(255, 165, 70, 255) : IM_COL32(90, 235, 205, 255);
+                constexpr auto activeColor = IM_COL32(255, 215, 72, 255);
+                int slot = 0;
                 for (auto& p : o.colliders) {
-                    Object part;
-                    part.collider = p.kind;
-                    part.customShape = p;
-                    auto s = o.transform.scale;
-                    auto at = [&](Vec3 v) { return along(poses[i], {v.x / s.x, v.y / s.y, v.z / s.z}); };
-                    auto& points = outline(part).points;
-                    for (size_t k = 0; k + 1 < points.size(); k += 2)
-                        line(at(points[k]), at(points[k + 1]), p.trigger ? IM_COL32(240, 110, 240, 255) : color);
+                    ++slot;
+                    bool highlight = i == shapeOwner && slot == shapeSlot;
+                    shapeLines(poses[i], o.transform.scale, p, highlight ? activeColor : p.trigger ? IM_COL32(240, 110, 240, 255) : color);
                 }
-                if (o.model == "@sphere" && o.collider == Collider::Auto) {
+                if (i == shapeOwner && shapeSlot == 0)
+                    color = activeColor;
+                if (o.customShape)
+                    shapeLines(poses[i], o.transform.scale, *o.customShape, color);
+                else if (o.model == "@sphere" && o.collider == Collider::Auto) {
                     Vec3 c = along(poses[i], {}), a = along(poses[i], {.5f, 0, 0}, 0), b = along(poses[i], {0, .5f, 0}, 0),
                          d = along(poses[i], {0, 0, .5f}, 0);
                     circle(c, a, b, color), circle(c, b, d, color), circle(c, a, d, color);

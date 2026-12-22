@@ -267,8 +267,37 @@ struct EditorCheck {
                 inputChar(1, ch);
             }
             inputSetKeyState(entry::Key::Return, 0, frame == 48);
-            click(60, "add trigger");
-            click(76, "Save");
+            // Exercise the real viewport handles on the capsule, then on a separate trigger.
+            auto dragShape = [&](int start, bool turn = false) {
+                if (frame < start || frame > start + 11)
+                    return;
+                if (frame == start)
+                    grip = where["shape center"];
+                float t = float(std::clamp(frame - start - 2, 0, 7)) / 7;
+                float r = where["shape ring"].x;
+                m.m_mx = int(grip.x + (turn ? r * std::cos(t) : 36 * t));
+                m.m_my = int(grip.y + (turn ? r * std::sin(t) : 0));
+                m.m_buttons[entry::MouseButton::Left] = frame >= start + 2 && frame <= start + 9;
+            };
+            dragShape(56);
+            click(70, "Rotate");
+            dragShape(78, true);
+            click(92, "Scale");
+            dragShape(100);
+            click(114, "Undo");
+            click(122, "Redo");
+            click(132, "add trigger");
+            dragShape(142);
+            click(156, "Scale");
+            dragShape(164);
+            click(180, "shape selector");
+            click(190, "edit primary");
+            dragShape(200);
+            click(214, "Rotate");
+            dragShape(222, true);
+            click(236, "Scale");
+            dragShape(244);
+            click(260, "Save");
             return;
         }
         if (components) {

@@ -490,7 +490,8 @@
                 next.validate();
                 history(level);
                 level = std::move(next);
-                showColliders = showBody = true;
+                showBody = true;
+                editShape(int(level.objects[selected].colliders.size()));
             });
         };
         if (o.body == Body::None)

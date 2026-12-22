@@ -398,6 +398,7 @@ struct Studio : entry::AppI {
                 revision, savedRevision, autosavedRevision, camera, angle, elevation, distance, plantLimit, grass};
     }
     void restore(Scene scene, bool load = true) {
+        finishShapeEdit();
         folded.clear();
         sceneFilter[0]=0;
         level = std::move(scene.level);
@@ -958,6 +959,10 @@ struct Studio : entry::AppI {
             performanceOpen = !performanceOpen;
         if (io.WantTextInput || dragging || ui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup))
             return;
+        if (shapeSlot >= 0 && ui::IsKeyPressed(ImGuiKey_Escape, false)) {
+            finishShapeEdit();
+            return;
+        }
         if (walker) { // The other keys walk.
             if (ui::IsKeyPressed(ImGuiKey_Escape, false))
                 togglePlay();
@@ -1137,6 +1142,7 @@ struct Studio : entry::AppI {
     }
     Level frameStart;
     void replace(Level next, int index) {
+        finishShapeEdit();
         folded.clear();
         sceneFilter[0]=0;
         gpu->request(next, jobs);
@@ -1146,6 +1152,8 @@ struct Studio : entry::AppI {
     }
     // Plain click selects one object. add (Ctrl) toggles one. range (Shift) adds the rows from the primary.
     void select(int i, bool add = false, bool range = false) {
+        if (i != selected || add || range)
+            finishShapeEdit();
         if (range)
             for (int j = std::min(i, selected); j <= std::max(i, selected); j++)
                 selection.insert(j);
@@ -1762,6 +1770,7 @@ struct Studio : entry::AppI {
 #include "campaign.inl"
 #include "shooter.inl"
 #include "game.inl"
+#include "collider_edit.inl"
 #include "tools.inl"
 #include "developer.inl"
 #include "terrain.inl"
@@ -2175,7 +2184,11 @@ struct Studio : entry::AppI {
     }
     bool gizmo(std::vector<Matrix>& poses) {
         auto recorded = animPose();
-        if (sim || tool == 0 || poses.empty() || !level.objects[selected].visible || (recorded && !animRecording) || animPlaying)
+        if (sim || poses.empty() || recorded || animPlaying)
+            finishShapeEdit();
+        else
+            shapePalette(level.objects[selected]);
+        if (sim || tool == 0 || poses.empty() || (!level.objects[selected].visible && shapeSlot < 0) || (recorded && !animRecording) || animPlaying)
             return false;
         Matrix view, projection;
         auto& e = camera.eye;
@@ -2189,6 +2202,9 @@ struct Studio : entry::AppI {
         // Snap steps: meters, degrees or scale factor. Ctrl inverts the Snap setting while dragging.
         float step = tool == 1 ? snapMove : tool == 2 ? snapAngle : snapScale, steps[3] = {step, step, step};
         bool snapping = snap != ui::GetIO().KeyCtrl;
+        auto& target = level.objects[selected];
+        if (auto* part = partAt(target, shapeSlot))
+            return shapeGizmo(target, *part, view, projection, operation, snapping ? steps : nullptr);
         if (ImGuizmo::Manipulate(view.m, projection.m, operation, worldAxes && tool!=3 ? ImGuizmo::WORLD : ImGuizmo::LOCAL, local.m, nullptr,
                                  snapping ? steps : nullptr)) {
             if (recorded) { // The object keeps its place in the scene, and the animation gets a key.
