@@ -1851,6 +1851,46 @@ int run(int argc, char** argv) {
             auto rope = sim.joints();
             CHECK(rope.size() == 1 && near(rope[0].other, {105, 8, -5}, .05f) && length(rope[0].on - rope[0].other) < 2.05f) // It hangs where it hung.
             CHECK(sim.raycast({100, 9, 5}, {0, -1, 0}, 50) && near(sim.position(2), guestAt, .1f))
+            {
+                // The player stops in region B, while A with its changes and the guest is away, and goes on in a new program.
+                sim.impulse(2, {0, .1f, 0}), run(parts, 60);
+                crateAt = sim.position(crate), guestAt = sim.position(2);
+                world.update({160, 0, 0}), world.update({-100, 0, 0}, true);
+                run(parts, 30);
+                Progress p{.game = "1", .level = "a \"b\".level", .feet = {1, 2, 3}, .home = {4, 5, 6}, .yaw = .5f, .kept = {{"gold coins", 7.f}}};
+                std::vector<size_t> own{0, 1, 2, 3, 4};
+                for (auto i : own)
+                    p.own.poses.push_back(sim.pose(i));
+                p.own.memory = parts.memory(own), p.regions = world.remember();
+                const size_t had = parts.running();
+                p.save("world-test/new/p.txt");
+                CHECK(parts.running() == had && !fs::exists("world-test/new/p.txt.new"))
+                auto back = Progress::load("world-test/new/p.txt");
+                CHECK(back.game == "1" && back.level == p.level && near(back.feet, {1, 2, 3}) && near(back.home, {4, 5, 6}) && back.yaw == .5f && back.kept == p.kept && back.regions.size() == 3)
+                Level l2;
+                l2.objects.assign(l.objects.begin(), l.objects.begin() + 5);
+                Physics sim2(l2);
+                placeBodies(sim2, l2, own, back.own.poses);
+                Components parts2(l2, sim2, back.kept, &back.own.memory);
+                Sounds sounds2(l2, false);
+                Regions world2(l2, sim2, parts2, sounds2, jobs);
+                world2.restore(back.regions);
+                CHECK(parts2.on(9) && parts2.on(11) && parts2.kept("gold coins") == 7) // Channels of a region that is away.
+                run(parts2, 200);
+                CHECK(near(sim2.position(2), guestAt, .02f)) // Its floor is not there, and it did not fall.
+                CHECK(world2.update({100, 0, 0}, true) && near(sim2.position(crate), crateAt, .02f) && sim2.position(lift).y > 4)
+                CHECK(parts2.hidden() == std::set<size_t>({coin, coin + 1})) // Vanished for ever, which is endless in the file.
+                run(parts2, 60);
+                CHECK(parts2.on(9) && parts2.on(11) && near(sim2.position(2), guestAt, .1f))
+                back.regions.pop_back();
+                CHECK(rejects([&] { world2.restore(back.regions); }))
+                auto text = readText("world-test/new/p.txt");
+                for (size_t cut : {size_t(0), size_t(5), text.size() / 3, text.size() / 2, text.size() - 5}) {
+                    std::ofstream("world-test/new/cut.txt") << text.substr(0, cut);
+                    CHECK(rejects([] { Progress::load("world-test/new/cut.txt"); }))
+                }
+                CHECK(world.update({160, 0, 0}) && world.update({100, 0, 0}, true))
+            }
             sim.impulse(2, {0, 4, 0}), run(parts, 5);
             CHECK(sim.position(2).y > guestAt.y + .1f) // The guest is awake again.
             world.update({0, 0, 900}, true);

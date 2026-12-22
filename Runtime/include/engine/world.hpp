@@ -2,6 +2,24 @@
 // Larger worlds: loads the levels of Region components while the player comes near, and takes them out again.
 #include "sound.hpp"
 namespace engine {
+// Where a player stopped, in a text file (PROGRESS1). It has no level: only what changed since the level's start.
+struct Progress {
+    struct Part { // The level itself, or one of its regions.
+        std::vector<Physics::Pose> poses; // Of each object. Empty: the player has not been there.
+        Components::Memory memory;
+        std::pair<Vec3, Vec3> ground{}; // Of a region: what stands there must not fall while it is away.
+    };
+    std::string game, level; // Game::stamp, and the level's file name.
+    Vec3 feet{}, home{};     // home: where the player came into the level.
+    float yaw = 0;
+    std::map<std::string, float> kept;
+    Part own;
+    std::vector<Part> regions; // In the order of the Region components.
+    void save(const std::filesystem::path& file) const; // The earlier file stays when this fails.
+    static Progress load(const std::filesystem::path& file); // Throws for a file that is not complete.
+};
+// Before the Components: puts the bodies of these objects, which can move, where they were.
+void placeBodies(Physics& physics, const Level& level, const std::vector<size_t>& objects, const std::vector<Physics::Pose>& poses);
 // A region's objects join the running level, moved by the position of the object with the Region component. Its lights, sky
 // and own regions are not used. What moved, vanished or was switched stays so for as long as this object lives.
 // Object indexes stay the same while a region is loaded. After it, they are empty groups that later regions use again.
@@ -16,6 +34,8 @@ class Regions {
     // Between steps, once each frame. at: the player. Returns true when level changed: call Lighting::request.
     // wait: load everything in reach now, for the start of a level.
     bool update(Vec3 at, bool wait = false);
+    std::vector<Progress::Part> remember() const;
+    void restore(const std::vector<Progress::Part>& parts); // Before the first update.
     size_t loaded() const;
     size_t waits() const; // How often the player was too fast, so that the game had to wait for a region.
 };

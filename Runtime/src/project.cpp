@@ -221,7 +221,7 @@ Game Game::load(const fs::path& data) {
     Game g;
     if (!(f >> magic) || magic != "GAME1")
         throw std::runtime_error("No game in " + data.string());
-    if (!(f >> std::quoted(g.name) >> g.start.x >> g.start.y >> g.start.z >> g.yaw) || (f >> extra))
+    if (!(f >> std::quoted(g.name) >> g.start.x >> g.start.y >> g.start.z >> g.yaw >> g.stamp) || (f >> extra))
         throw std::runtime_error("Invalid file " + (data / "game.txt").string());
     checkName(g.name);
     return g;
@@ -301,14 +301,21 @@ void exportGame(Level level, const Game& game, const fs::path& engine, const fs:
     fs::create_directories(folder);
     fs::remove_all(fresh); // Left by an export that failed.
     try {
+        std::vector<std::string> files;
+        for (auto& l : levels)
+            files.push_back(l.first);
         packLevels(std::move(levels), fresh);
         fs::create_directories(fresh / "shaders");
         for (auto api : {"dxbc", "glsl", "spirv"})
             fs::copy(engine / "Runtime/shaders" / api, fresh / "shaders" / api, fs::copy_options::recursive);
+        uint64_t stamp = 14695981039346656037u; // FNV-1a. Not for safety: only to notice other levels.
+        for (auto& name : files)
+            for (unsigned char c : readText(fresh / name))
+                stamp = (stamp ^ c) * 1099511628211u;
         std::ofstream f(fresh / "game.txt");
         f.exceptions(std::ios::failbit | std::ios::badbit);
         f << std::setprecision(9) << "GAME1\n" << std::quoted(game.name) << "\n"
-          << game.start.x << " " << game.start.y << " " << game.start.z << " " << game.yaw << "\n";
+          << game.start.x << " " << game.start.y << " " << game.start.z << " " << game.yaw << "\n" << stamp << "\n";
         f.close();
         writeLicenses(engine / "ThirdParty", folder / "Licenses.txt");
         // Fails while the game runs, before the old data goes.

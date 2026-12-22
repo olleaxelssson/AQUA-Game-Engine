@@ -46,7 +46,7 @@ A dynamic object on the plate also holds the switch.
 - For more than one entrance, name the objects `Player start 2`, `Player start 3` and so on. Set `start` of the Exit to that number.
 - A level starts anew each time the player enters it. Add **Remember** to keep a door open or a switch on: give it the channel of the Switch, in each level that uses the channel.
 - A script can keep any number for the next level: `world->keep("coins", 5)` and `world->kept("coins")`. `world->leave(file, start)` goes to a level.
-- The game keeps these values only while it runs.
+- An exported game saves these values with the player's progress, see [Export.md](Export.md). AQUA forgets them at **Stop**.
 
 ## Make a large world from regions
 
@@ -59,12 +59,12 @@ A level can have 1,024 objects. A large world is one level that loads others aro
 5. Save. Select **Developer → Walk in scene**. **Export game...** includes all the regions.
 
 - You see the regions only during play.
-- A region goes when the player is 1.25 times the distance away. When it comes back, objects are where they were, and what vanished or was switched on stays so. A new level or a new start of the game forgets this.
+- A region goes when the player is 1.25 times the distance away. When it comes back, objects are where they were, and what vanished or was switched on stays so. An exported game saves this too. It forgets it when the player goes to another level.
 - While a region is away, its switches keep their channels on. Objects of the world level that stand in it wait.
 - An object belongs to its region. If the player pushes it into the next region, it still goes with its own.
 - Regions do not use their own lights, sky, turn or size, and cannot have regions of their own.
 - All loaded parts together can have 1,024 objects. If a part does not fit or its file is missing, the console says so.
-- A script that must remember something: override `save` to give its numbers, and `load` to take them back.
+- A script that must remember something: override `save` to give its numbers, and `load` to take them back. Exported games use the same for their saved progress, in all levels. A script without them begins anew.
 
 ## Make a day, a night and rain
 

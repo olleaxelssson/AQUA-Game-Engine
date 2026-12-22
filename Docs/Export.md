@@ -25,9 +25,18 @@ The command `export <folder> [name]` does the same.
 | Mouse | Right stick | Look |
 | Shift | Left stick button or left trigger | Run |
 | Space | A | Jump |
-| Esc | Start | Menu: Resume, Controls, Full screen, Quit |
+| Esc | Start | Menu: Resume, Controls, Full screen, New game, Quit |
 
 Players can choose other keys in the menu, under **Controls**. The game saves them in `%APPDATA%\<name>\Controls.txt`, in the format of [Input.md](Input.md).
+
+The game saves by itself, and goes on at the same place the next time. It saves when the menu opens, at the entrance to another level, once each minute, and when the player quits. **New game** in the menu begins again.
+
+- The file is `%APPDATA%\<name>\Progress.txt`. There is one for each game and each Windows user.
+- It has the level, the place of the player, the kept values, and what moved, vanished or was switched, also in regions.
+- If you export again with changed levels, players begin at the start of the game. The kept values stay.
+- If the file is damaged, the game begins at the start and renames the file to `Progress.txt.broken`.
+- If a game stops with an error each time it starts, delete `Progress.txt`.
+- A script that must remember something needs `save` and `load`, see [Components.md](Components.md).
 
 A player who falls 60 m below the start goes back to the start. Start the program with `--vk` or `--gl` to use Vulkan or OpenGL.
 
@@ -42,7 +51,7 @@ A player who falls 60 m below the start goes back to the start. Start the progra
 
 ## Limits
 
-- It is always first person. The game does not save progress.
+- It is always first person. There is one saved place, and the player cannot choose when to save.
 - Time trials, Breakwater and cutscenes are parts of Studio and are not in the game.
 - Windows can show a warning when others open the program, because it has no signature.
 - The files are not packed or encrypted. Their names stay the same.

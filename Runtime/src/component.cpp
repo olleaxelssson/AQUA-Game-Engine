@@ -393,12 +393,18 @@ struct Components::Data {
             run(parts[i], [&](Behaviour& b) { b.touch(other, begin); });
     }
 };
-Components::Components(const Level& level, Physics& physics, std::map<std::string, float> kept) : data(new Data{level, physics}) {
+Components::Components(const Level& level, Physics& physics, std::map<std::string, float> kept, const Memory* memory) : data(new Data{level, physics}) {
     data->kept = std::move(kept);
     std::vector<size_t> all(level.objects.size());
     for (size_t i = 0; i < all.size(); i++)
         all[i] = i;
-    add(all, level);
+    if (memory)
+        hold(*memory);
+    add(all, level, memory);
+}
+void Components::hold(const Memory& memory) {
+    for (auto& [channel, count] : memory.sent)
+        data->channels[channel] += count;
 }
 void Components::add(const std::vector<size_t>& at, const Level& level, const Memory* memory) {
     auto& d = *data;
@@ -451,7 +457,13 @@ void Components::add(const std::vector<size_t>& at, const Level& level, const Me
         }
         for (size_t k = first; k < d.parts.size() && k - first < memory->saved.size(); k++)
             if (auto& values = memory->saved[k - first]; !values.empty())
-                d.run(d.parts[k], [&](Behaviour& b) { b.load(values); });
+                d.run(d.parts[k], [&](Behaviour& b) {
+                    try {
+                        b.load(values);
+                    } catch (const std::exception& e) { // From another version of a script.
+                        warn("components", "{} begins anew: {}", d.level.objects[d.parts[k].object].name, e.what());
+                    }
+                });
         for (auto n : memory->hidden)
             show(at.at(n), false);
         d.owed.push_back({4, memory->sent});
@@ -460,6 +472,25 @@ void Components::add(const std::vector<size_t>& at, const Level& level, const Me
     if (!d.rigs.empty())
         releaseImports();
 }
+Components::Memory Components::memory(const std::vector<size_t>& at) {
+    auto& d = *data;
+    Memory out;
+    for (size_t n = 0; n < at.size(); n++) {
+        auto i = at[n];
+        if (d.moving.contains(i))
+            out.moved[n] = d.level.objects[i].transform;
+        if (d.off.contains(i))
+            out.hidden.insert(n);
+        for (auto k : d.of[i]) {
+            auto& values = out.saved.emplace_back();
+            d.run(d.parts[k], [&](Behaviour& b) { values = b.save(); });
+        }
+        if (auto sent = d.sent.find(i); sent != d.sent.end())
+            for (auto& [channel, count] : sent->second)
+                out.sent[channel] += count;
+    }
+    return out;
+}
 Components::Memory Components::remove(const std::vector<size_t>& at) {
     auto& d = *data;
     const std::set<size_t> gone(at.begin(), at.end());
@@ -467,19 +498,9 @@ Components::Memory Components::remove(const std::vector<size_t>& at) {
         for (auto [object, other] : {std::pair{e.a, e.b}, {e.b, e.a}})
             if (!gone.contains(object))
                 d.touch(object, other, e.begin);
-    Memory out;
-    for (size_t n = 0; n < at.size(); n++) {
-        auto i = at[n];
-        if (d.moving.erase(i))
-            out.moved[n] = d.level.objects[i].transform;
-        if (d.off.erase(i))
-            out.hidden.insert(n);
-        for (auto k : d.of[i]) {
-            auto& values = out.saved.emplace_back();
-            d.run(d.parts[k], [&](Behaviour& b) { values = b.save(); });
-        }
-        for (auto& [channel, count] : d.sent[i])
-            out.sent[channel] += count;
+    auto out = memory(at);
+    for (auto i : at) {
+        d.moving.erase(i), d.off.erase(i);
         d.sent.erase(i), d.motions.erase(i), d.rigs.erase(i), d.waiting.erase(i), d.walked.erase(i);
         d.level.objects[i] = {.name = "(empty)", .model = ""};
     }

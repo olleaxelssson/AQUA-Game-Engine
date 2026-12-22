@@ -118,7 +118,7 @@ Use the [runtime tests](../Scripts/BuildEngine.cmd) for engine changes. Check ed
 | Item | Status | Notes |
 |---|---|---|
 | Reusable cell window | Partial | `CellWindow` in `engine/simulation.hpp`. Synchronous. |
-| World partition with asynchronous regions and persistent object state | Built | `Regions` in `engine/world.hpp` and the Region component, see [Components.md](Components.md). Open: regions in the editor view, distant stand-ins, saving the state to a file, more than 1,024 objects at once. |
+| World partition with asynchronous regions and persistent object state | Built | `Regions` in `engine/world.hpp` and the Region component, see [Components.md](Components.md). Open: regions in the editor view, distant stand-ins, more than 1,024 objects at once. |
 | Terrain, sculpting, painting | Done | [Terrain.md](Terrain.md). One field has at most 256 x 256 cells. No levels of detail, caves or holes. |
 | Vegetation and foliage instancing | Built | Plants are stored in the terrain (`Terrain::kinds`, `Terrain::plants`, up to 200,000) and copy an object of the level with its children. Brush, fill and commands in Studio. Equal meshes share one instanced draw in the depth, color and shadow passes, also for normal objects. See [Terrain.md](Terrain.md). Open: collision with plants, wind for each plant, choosing plants on the GPU. |
 | Time of day, weather | Built | The components Day and Weather, see [Components.md](Components.md). Sun, moon, stars, sky colors, rain and snow that stay out of buildings. Open: clouds, wet surfaces, time of day in the editor view. |
@@ -140,6 +140,7 @@ Use the [runtime tests](../Scripts/BuildEngine.cmd) for engine changes. Check ed
 | Item | Status |
 |---|---|
 | Standalone runtime without Studio | Done | `Player` runs one level in first person with physics, components and scripts. Open: more levels, other cameras, cutscenes. |
+| Saved progress in exported games | Done | `engine::Progress` in `engine/world.hpp`: level, place, kept values and changed objects, also in regions. A core test and TestLevels cover it. See [Export.md](Export.md). Open: several saved games, playing characters' clips, the state of levels that the player left. |
 | Asset packaging and project configuration | Partial | `packLevel` copies the files that a level uses. Open: one packed file, window and quality settings, an icon. |
 | Windows export from the editor | Done | File, Export game. The folder has the C++ runtime and the licenses. See [Export.md](Export.md). Open: a signature. |
 

@@ -29,6 +29,11 @@ bool hasRegions(const Level& level) {
         return std::any_of(o.components.begin(), o.components.end(), [](auto& c) { return c.type == "Region" && !c.file.empty(); });
     });
 }
+void placeBodies(Physics& physics, const Level& level, const std::vector<size_t>& at, const std::vector<Physics::Pose>& poses) {
+    for (size_t i = 0; i < poses.size(); i++)
+        if (auto& o = level.objects.at(at.at(i)); o.body == Body::Dynamic || (o.body == Body::Fixed && !o.components.empty()))
+            physics.pose(at[i], poses[i]);
+}
 struct Regions::Data {
     Level& level;
     Physics& physics;
@@ -67,9 +72,7 @@ struct Regions::Data {
         if (r.memory && r.poses.size() != count) // The file changed.
             r.memory.reset(), r.poses.clear();
         physics.add(r.slots, level, &fresh.shapes);
-        for (size_t i = 0; i < r.poses.size(); i++)
-            if (auto& o = level.objects[r.slots[i]]; o.body == Body::Dynamic || (o.body == Body::Fixed && !o.components.empty()))
-                physics.pose(r.slots[i], r.poses[i]);
+        placeBodies(physics, level, r.slots, r.poses);
         parts.add(r.slots, level, r.memory ? &*r.memory : nullptr);
         sounds.add(r.slots, level, fresh.clips);
         r.ground = physics.ground(r.slots);
@@ -163,6 +166,31 @@ bool Regions::update(Vec3 at, bool wait) {
     if (changed)
         d.hold();
     return changed;
+}
+std::vector<Progress::Part> Regions::remember() const {
+    std::vector<Progress::Part> out;
+    for (auto& r : data->regions) {
+        auto& part = out.emplace_back();
+        if (r.slots.empty()) {
+            if (r.memory)
+                part = {r.poses, *r.memory, r.ground};
+            continue;
+        }
+        for (auto i : r.slots)
+            part.poses.push_back(data->physics.pose(i));
+        part.memory = data->parts.memory(r.slots), part.ground = r.ground;
+    }
+    return out;
+}
+void Regions::restore(const std::vector<Progress::Part>& parts) {
+    if (parts.size() != data->regions.size())
+        throw std::runtime_error("The progress is of another world");
+    for (size_t k = 0; k < parts.size(); k++)
+        if (!parts[k].poses.empty()) {
+            data->regions[k].poses = parts[k].poses, data->regions[k].memory = parts[k].memory, data->regions[k].ground = parts[k].ground;
+            data->parts.hold(parts[k].memory);
+        }
+    data->hold();
 }
 size_t Regions::loaded() const {
     return size_t(std::count_if(data->regions.begin(), data->regions.end(), [](auto& r) { return !r.slots.empty(); }));

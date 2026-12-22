@@ -98,6 +98,13 @@ class Player : public entry::AppI {
     const Choice* waiting = nullptr;  // For the next key.
     std::string problem;              // With the controls file.
     Vec3 home{};                      // Where the player came into the level.
+    fs::path progress;                // Where the player stopped. Empty: a test that does not ask for it.
+    std::string levelFile, notSaved;  // notSaved: why the progress is not saved.
+    size_t own = 0;                   // Objects of the level itself. Those of regions come after them.
+    float unsaved = 0;                // Seconds.
+    std::future<void> saving;
+    bool wasPaused = false, again = false; // again: begin a new game in the next frame.
+    bool asking = false;              // About a new game.
     std::map<std::string, ImVec2> where; // The centre of each button, for --ui-test.
 
   public:
@@ -105,9 +112,11 @@ class Player : public entry::AppI {
     void init(int32_t argc, const char* const* argv, uint32_t w, uint32_t h) override {
         Args args(argc, argv);
         width = w, height = h;
+        bool keeps = false;
         for (int i = 1; i < argc; i++) {
             automated |= std::string(argv[i]) == "--screenshot";
             test |= std::string(argv[i]) == "--ui-test";
+            keeps |= std::string(argv[i]) == "--progress"; // For tests: also with --screenshot.
             if (std::string(argv[i]) == "--route" && i + 1 < argc) {
                 std::ifstream points(argv[i + 1]);
                 for (Vec3 p{}; points >> p.x >> p.z >> p.y;) // y: meters per second.
@@ -141,13 +150,72 @@ class Player : public entry::AppI {
             }
             jobs.emplace();
             gpu.emplace(data / "shaders");
-            auto first = Level::load(data / "game.level");
-            playerStart(first); // Hides the marks.
-            enter(std::move(first), game.start, game.yaw, {});
+            if (!automated || keeps)
+                progress = controls.parent_path() / "Progress.txt";
+            if (progress.empty() || !fs::exists(progress) || !goOn())
+                begin({});
             mouse.open();
         });
     }
-    void enter(Level next, Vec3 feet, float look, std::map<std::string, float> kept) {
+    void begin(std::map<std::string, float> kept) { // The first level.
+        auto first = Level::load(here() / "data/game.level");
+        playerStart(first); // Hides the marks.
+        levelFile = "game.level";
+        enter(std::move(first), game.start, game.yaw, std::move(kept));
+    }
+    bool goOn() { // Where the player stopped. A file that does not work must not keep the game from starting.
+        try {
+            auto p = Progress::load(progress);
+            if (p.game != game.stamp) { // An update has other levels: places and numbers of objects mean nothing now.
+                info("player", "The levels are new since the last time. The game begins at the start, with the kept values.");
+                begin(std::move(p.kept));
+                return true;
+            }
+            if (fs::path(p.level).filename() != p.level)
+                throw std::runtime_error("Not a level of this game: " + p.level);
+            auto next = Level::load(here() / "data" / p.level);
+            playerStart(next);
+            if (p.own.poses.size() != next.objects.size())
+                throw std::runtime_error("The progress is of another level");
+            levelFile = p.level;
+            enter(std::move(next), p.feet, p.yaw, p.kept, &p);
+            home = p.home;
+            info("player", "Going on in {}", p.level);
+            return true;
+        } catch (const std::exception& e) {
+            auto aside = progress;
+            aside += ".broken";
+            std::error_code ignored;
+            fs::rename(progress, aside, ignored);
+            error("player", "{}. The game begins at the start. The old file is now {}", e.what(), aside.string());
+            return false;
+        }
+    }
+    void saveProgress() {
+        unsaved = 0;
+        if (progress.empty() || !body)
+            return;
+        saved();
+        std::vector<size_t> all(own);
+        Progress p{.game = game.stamp, .level = levelFile, .feet = body->feet(), .home = home, .yaw = yaw, .kept = parts->kept()};
+        for (size_t i = 0; i < own; i++)
+            all[i] = i, p.own.poses.push_back(physics->pose(i));
+        p.own.memory = parts->memory(all);
+        p.regions = regions->remember();
+        saving = jobs->run([p = std::move(p), file = progress] { p.save(file); }); // A file can take 20 ms.
+    }
+    void saved() { // Waits for the file.
+        if (!saving.valid())
+            return;
+        try {
+            saving.get();
+            notSaved.clear();
+        } catch (const std::exception& e) {
+            notSaved = std::string("Your progress is not saved: ") + e.what();
+            warn("player", "{}", notSaved);
+        }
+    }
+    void enter(Level next, Vec3 feet, float look, std::map<std::string, float> kept, const Progress* from = nullptr) {
         body.reset();
         regions.reset();
         sounds.reset();
@@ -156,9 +224,18 @@ class Player : public entry::AppI {
         level = std::move(next);
         animations.emplace();
         physics.emplace(level);
-        parts.emplace(level, *physics, std::move(kept));
+        own = level.objects.size();
+        if (from) {
+            std::vector<size_t> all(own);
+            for (size_t i = 0; i < own; i++)
+                all[i] = i;
+            placeBodies(*physics, level, all, from->own.poses);
+        }
+        parts.emplace(level, *physics, std::move(kept), from ? &from->own.memory : nullptr);
         sounds.emplace(level, !automated);
         regions.emplace(level, *physics, *parts, *sounds, *jobs);
+        if (from)
+            regions->restore(from->regions);
         regions->update(feet, true);
         if (automated)
             gpu->prepare(level, *jobs);
@@ -186,8 +263,10 @@ class Player : public entry::AppI {
         if (!start)
             throw std::runtime_error(fs::path(exit.level).filename().string() + " has no Player start " + std::to_string(exit.start));
         info("player", "Entering {}", exit.level);
+        levelFile = fs::path(exit.level).filename().string();
         enter(std::move(next), start->position, start->yaw, std::move(kept));
         body->place(home = physics->standing(start->position));
+        saveProgress();
     }
     template <class Fn> void attempt(Fn fn, const char* title = "The game cannot start") {
         try {
@@ -277,14 +356,27 @@ class Player : public entry::AppI {
             ui::End();
             return;
         }
+        if (asking) {
+            ui::TextUnformatted("Begin again? This game's progress is lost.");
+            if (button("Begin again"))
+                asking = paused = false, again = true;
+            if (button("Back##new game", "Keep my progress"))
+                asking = false;
+            ui::End();
+            return;
+        }
         if (ui::Button("Resume", {220, 0}))
             paused = false;
         if (button("Controls"))
             choosing = true;
         if (ui::Button("Full screen", {220, 0}))
             entry::toggleFullscreen(entry::kDefaultWindowHandle);
+        if (!progress.empty() && button("New game"))
+            asking = true;
         if (ui::Button("Quit", {220, 0}))
             quit = true;
+        if (!notSaved.empty())
+            ui::TextWrapped("%s", notSaved.c_str());
         ui::End();
     }
     bool update() override {
@@ -299,17 +391,21 @@ class Player : public entry::AppI {
     bool play() {
         if (failed || quit || entry::processEvents(width, height, debug, flags, &pointer))
             return false;
+        if (std::exchange(again, false)) {
+            begin({});
+            saveProgress();
+        }
         timer.frame();
         float dt = std::min(.1f, bx::toSeconds<float>(timer.getDeltaTime()));
         const auto began = std::chrono::steady_clock::now();
         loading &= gpu->poll() > 0;
         const bool ready = !loading;
-        if (test && ready) { // Forward from the start, then the menu, a new key for Forward, and on with that key.
+        if (test && ready) { // Forward from the start, then the menu, a new key for Forward, on with that key, and a new game.
             inputSetKeyState(entry::Key::KeyW, 0, frame >= 30 && frame < 90);
-            inputSetKeyState(entry::Key::Esc, 0, frame == 150 || frame == 230);
-            inputSetKeyState(entry::Key::KeyI, 0, frame == 210 || frame >= 240);
+            inputSetKeyState(entry::Key::Esc, 0, frame == 150 || frame == 230 || frame == 350);
+            inputSetKeyState(entry::Key::KeyI, 0, frame == 210 || (frame >= 240 && frame < 350));
             pointer.m_buttons[entry::MouseButton::Left] = false;
-            for (auto [at, name] : {std::pair{170, "Controls"}, {190, "Forward"}, {220, "Close controls"}})
+            for (auto [at, name] : {std::pair{170, "Controls"}, {190, "Forward"}, {220, "Close controls"}, {360, "New game"}, {372, "Begin again"}})
                 if (frame >= at && frame < at + 6 && where.contains(name)) {
                     pointer.m_mx = int32_t(where[name].x), pointer.m_my = int32_t(where[name].y);
                     pointer.m_buttons[entry::MouseButton::Left] = frame == at + 2 || frame == at + 3;
@@ -327,7 +423,12 @@ class Player : public entry::AppI {
         if (std::exchange(focused, front) && !front && !test && !automated)
             paused = true;
         if (!rebind() && actions.pressed("menu"))
-            paused = !paused, choosing = false;
+            paused = !paused, choosing = asking = false;
+        if ((paused && !std::exchange(wasPaused, paused)) || unsaved > 60)
+            saveProgress();
+        if (saving.valid() && saving.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+            saved();
+        wasPaused = paused;
         if (bool lock = focused && !paused && !test; lock != locked)
             entry::setMouseLock(entry::kDefaultWindowHandle, locked = lock);
         auto turn = mouse.moved();
@@ -338,6 +439,7 @@ class Player : public entry::AppI {
             pitch = std::clamp(pitch, -1.45f, 1.45f);
             jump |= actions.pressed("jump");
             clock.advance(dt, [&] { step(float(clock.step)); });
+            unsaved += dt;
             follow();
             if (regions->update(body->feet()))
                 gpu->request(level, *jobs);
@@ -377,6 +479,9 @@ class Player : public entry::AppI {
         return true;
     }
     int shutdown() override {
+        if (!failed)
+            saveProgress();
+        saved();
         body.reset();
         regions.reset();
         sounds.reset();

@@ -13,7 +13,8 @@ class Behaviour {
     virtual void start() {}          // Once, before the first step. Every object of the level is ready.
     virtual void update(float) {}    // Before each physics step, with its length in seconds.
     virtual void touch(size_t, bool) {} // After a step: another body, or the player, came (true) or left (false).
-    // For a Region that goes away and comes back, see world.hpp. load gets the values of save, after start.
+    // For a Region that goes away and comes back, and for a player who goes on later, see world.hpp. load gets the values of
+    // save, after start.
     virtual std::vector<float> save() const { return {}; }
     virtual void load(const std::vector<float>&) {}
     // An exception from any of these is logged and stops this component only.
@@ -72,8 +73,9 @@ class Components {
 
   public:
     // Components that cannot run are logged and left out. physics was made from the same level and must outlive this.
-    // kept: from the level before, see keep().
-    Components(const Level& level, Physics& physics, std::map<std::string, float> kept = {});
+    // kept: from the level before, see keep(). memory: goes on where memory() was; first give the bodies their poses.
+    struct Memory;
+    Components(const Level& level, Physics& physics, std::map<std::string, float> kept = {}, const Memory* memory = nullptr);
     ~Components();
     void step(float seconds, const Character* walker = nullptr); // update, Physics::step, touch.
     // Sets the sun, sky, fog and lights of the level to this moment, for Lighting::sky and render. Lights with a channel that
@@ -88,6 +90,8 @@ class Components {
     };
     void add(const std::vector<size_t>& objects, const Level& level, const Memory* memory = nullptr);
     Memory remove(const std::vector<size_t>& objects); // After Physics::remove. Its channels stay on until it is back.
+    Memory memory(const std::vector<size_t>& objects);  // The same, but the objects stay.
+    void hold(const Memory& memory);                    // Turns its channels on until add gets it.
     std::vector<Physics::Contact> contacts(); // Instead of Physics::contacts(), which step() empties.
     size_t running() const;
     // Objects that show(false) hid, with their descendants. Give the renderer a level with these invisible.

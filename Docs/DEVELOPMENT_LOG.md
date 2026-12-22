@@ -2,6 +2,19 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-22 (52) — Exported games save progress
+
+- An exported game goes on where the player stopped: level, place, kept values, and what moved, vanished or was switched, also in regions. The menu has **New game**, with a question first.
+- `engine::Progress` (`Runtime/src/progress.cpp`) is a text file, PROGRESS1. It uses what regions already remember: body poses and `Components::Memory`, with `Behaviour::save` and `load`. `Components::memory` gives it without removing the objects.
+- `game.txt` has a new last value, a number made from the level files. With other levels, the game begins at the start and keeps only the kept values. A `game.txt` from before does not work with the new program. Each export writes both, so this is only for copies made by hand.
+- The file is written next to the old one and then renamed. A damaged file is renamed to `Progress.txt.broken`.
+- Objects that stand in a region that is away do not fall after a restart: the file has the ground of each region. The core test fails without this.
+- A script whose `load` fails begins anew. Before, it stopped, also in regions.
+- **Time.** Writing on the main thread took frames of about 20 ms. A job writes now. In a hidden window on Direct3D 11, 333 objects, one save each second, the worst frame of the program is 2.2 ms with saving and 2.7 ms without.
+- Tests with `--screenshot` save only with `--progress`.
+- Verified: core test for a world that goes on in new physics, with a region that is away, and for cut files. TestLevels restarts the exported game, uses New game, a damaged file and other levels, on Direct3D 11, Vulkan and OpenGL. A game that was stopped by force kept its last timed save. TestExport, TestRegions, TestParents and TestWeather pass.
+- Known limits: one saved place for each game. Characters begin their clips anew. A level that the player left begins anew, as before.
+
 ## 2026-12-22 (51) — One scene for editing, playing and games
 
 - Roadmap milestone 1. The rule that places a child under its parent existed twice, in `Level::matrices` and in `Physics::matrices`. Both now use `placeObjects`.

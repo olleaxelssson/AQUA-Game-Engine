@@ -1,4 +1,4 @@
-# A project with two levels: goes through an exit in AQUA and back with Stop, then exports the game and plays it with a changed key.
+# A project with two levels: goes through an exit in AQUA and back with Stop, then exports the game, plays it with a changed key and goes on after a restart.
 $EngineRoot=Split-Path $PSScriptRoot -Parent
 $ErrorActionPreference='Stop'
 $root=Join-Path $EngineRoot ('build/studio-checks/'+[guid]::NewGuid().ToString('N'))
@@ -52,11 +52,11 @@ if(Test-Path "$root/out/Broken"){throw 'A refused export left files'}
 $away=Join-Path $env:TEMP "engine levels $PID"
 Move-Item "$root/out/Two Levels" $away
 Rename-Item "$root/Game" 'Gone' # The game must not use the project.
-function Start-Game($api,$run){
+function Start-Game($api,$run,$frames=400,$more='--progress'){
     $cwd="$root/$api"
     New-Item $cwd -ItemType Directory -Force | Out-Null
     Remove-Item "$cwd/levels.log" -ErrorAction SilentlyContinue
-    $p=Start-Process "$away/Two Levels.exe" "--$api --ui-test --screenshot $run --screenshot-frame 400" -WorkingDirectory $cwd -WindowStyle Hidden -PassThru
+    $p=Start-Process "$away/Two Levels.exe" "--$api --ui-test --screenshot $run --screenshot-frame $frames $more" -WorkingDirectory $cwd -WindowStyle Hidden -PassThru
     $null=$p.Handle
     @{name="$api $run";cwd=$cwd;process=$p}
 }
@@ -69,7 +69,7 @@ function Read-Game($r){
     $rows
 }
 try{
-    $games='d3d11','vk','gl' | ForEach-Object {Start-Game $_ 'first'}
+    $games='d3d11','vk','gl' | ForEach-Object {Start-Game $_ 'first' 345}
     $games | ForEach-Object {$null=$_.process.WaitForExit(40000)}
     foreach($r in $games){
         $rows=Read-Game $r
@@ -79,9 +79,35 @@ try{
         if($rows[220][7] -ne 'I'){throw "$($r.name) did not change the key: $($rows[220])"}
         if($c[5] -ne '5' -or $c[6] -ne '1'){throw "$($r.name) did not go back with the new key: $c"}
     }
+    # After a restart the player stands where the game ended, with the kept value. Then New game in the menu.
+    $ends=@{}
+    $games=foreach($r in $games){
+        $api=$r.name.Split(' ')[0]
+        $ends[$api]=[IO.File]::ReadAllLines("$($r.cwd)/Progress.txt")
+        if($ends[$api][1] -notmatch '"game.level"' -or $ends[$api][-1] -ne 'END'){throw "$api did not save: $($ends[$api][1])"}
+        if($api -eq 'vk'){Copy-Item "$($r.cwd)/Progress.txt" "$root/kept.txt"}
+        Start-Game $api 'on' 420
+    }
+    $games | ForEach-Object {$null=$_.process.WaitForExit(40000)}
+    foreach($r in $games){
+        $rows=Read-Game $r
+        $feet=$ends[$r.name.Split(' ')[0]][2] -split ' '
+        $a=$rows[20];$n=$rows[400]
+        if([math]::Abs([double]$a[1]-[double]$feet[0]) -gt .05 -or [math]::Abs([double]$a[3]-[double]$feet[2]) -gt .05 -or $a[6] -ne '1'){throw "$($r.name) did not go on at $feet : $a"}
+        if([math]::Abs([double]$a[3]+6) -lt .3){throw "$($r.name) ended at the start, so this shows nothing"}
+        if([math]::Abs([double]$n[1]) -gt .05 -or [math]::Abs([double]$n[3]+6) -gt .05 -or $n[6] -ne '0'){throw "New game did nothing in $($r.name): $n"}
+    }
+    # A damaged file is set aside. A game with other levels begins at the start, with the kept value.
+    Set-Content "$root/d3d11/Progress.txt" ((Get-Content "$root/kept.txt" -Raw).Substring(0,200))
+    [IO.File]::WriteAllText("$root/vk/Progress.txt",([IO.File]::ReadAllText("$root/kept.txt") -replace '(?<=^PROGRESS1\s+)"\d+"','"1"'))
+    $cut=Start-Game 'd3d11' 'cut' 60; $new=Start-Game 'vk' 'new' 60
+    $cut,$new | ForEach-Object {$null=$_.process.WaitForExit(40000)}
+    $c=(Read-Game $cut)[20];$n=(Read-Game $new)[20]
+    if($c[3] -ne '-6' -or $c[6] -ne '0' -or !(Test-Path "$root/d3d11/Progress.txt.broken")){throw "A damaged file: $c"}
+    if($n[3] -ne '-6' -or $n[6] -ne '1'){throw "Other levels: $n"}
     # The key stays after a restart, so W does nothing. A broken file gives the default keys.
     Set-Content "$root/vk/Controls.txt" 'jump Banana'
-    $again=Start-Game 'd3d11' 'again'; $broken=Start-Game 'vk' 'broken'
+    $again=Start-Game 'd3d11' 'again' 400 ''; $broken=Start-Game 'vk' 'broken' 400 ''
     $again,$broken | ForEach-Object {$null=$_.process.WaitForExit(40000)}
     $rows=Read-Game $again
     if($rows[20][7] -ne 'I' -or $rows[140][5] -ne '5' -or [math]::Abs([double]$rows[140][3]+6) -gt .1){throw "The new key did not stay: $($rows[140])"}
@@ -89,4 +115,4 @@ try{
 }finally{
     Remove-Item -LiteralPath $away -Recurse -Force
 }
-'Exits in AQUA, Stop, saving, an export with two levels from the startup scene, a missing start, a remembered channel, a changed key that stays after a restart and a broken controls file passed on Direct3D 11, Vulkan and OpenGL'
+'Exits in AQUA, Stop, saving, an export with two levels from the startup scene, a missing start, a remembered channel, a changed key that stays after a restart, a broken controls file, going on after a restart, New game, damaged progress and progress of other levels passed on Direct3D 11, Vulkan and OpenGL'

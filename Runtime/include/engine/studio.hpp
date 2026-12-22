@@ -314,6 +314,7 @@ struct Game {
     Vec3 start{};  // Where the player's feet begin, and the way they look.
     float yaw = 0;
     std::filesystem::path file; // For exportGame: the level's own file, so that exits of other levels can lead back.
+    std::string stamp;          // From load. Changes when an export has other levels.
     static Game load(const std::filesystem::path& data);
 };
 // Copies all that the game needs into folder, with every level that its exits lead to. engine is the engine's own folder, with a built Player. The level needs no
