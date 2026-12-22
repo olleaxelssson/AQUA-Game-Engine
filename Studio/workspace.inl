@@ -8,25 +8,37 @@
     void workspaceStyle() {
         auto& s = ui::GetStyle();
         s.WindowPadding = {10, 9};
-        s.FramePadding = {6, 3};
+        s.FramePadding = {8, 5.4f};
         s.ItemSpacing = {6, 5};
+        s.FontSizeBase = 15.2f; // Letters of 13 pixels. The size of ImGui counts the space above and below them.
+        s.WindowMenuButtonPosition = ImGuiDir_None;
+        s.DockingSeparatorSize = 1;
+        s.GrabMinSize = 3;
         s.FrameRounding = s.GrabRounding = s.TabRounding = 3;
         s.PopupRounding = s.WindowRounding = 6;
-        s.ScrollbarSize = 11;
+        s.ScrollbarSize = 10;
         auto* c = s.Colors;
         c[ImGuiCol_Text] = rgb(0xe4eaf2);
+        c[ImGuiCol_ScrollbarBg] = {};
+        c[ImGuiCol_ModalWindowDimBg] = {.04f, .05f, .07f, .65f};
+        c[ImGuiCol_NavCursor] = rgb(0x63e1cf);
+        c[ImGuiCol_ScrollbarGrab] = rgb(0x34404e);
+        c[ImGuiCol_ScrollbarGrabHovered] = rgb(0x385566);
+        c[ImGuiCol_ScrollbarGrabActive] = rgb(0x21696d);
         c[ImGuiCol_TextDisabled] = rgb(0xa1afbf);
         c[ImGuiCol_WindowBg] = rgb(0x191f28);
         c[ImGuiCol_PopupBg] = rgb(0x222b37);
         c[ImGuiCol_Border] = c[ImGuiCol_Separator] = rgb(0x34404e);
         c[ImGuiCol_DockingEmptyBg] = c[ImGuiCol_TitleBg] = c[ImGuiCol_TitleBgActive] = c[ImGuiCol_FrameBg] =
             c[ImGuiCol_Tab] = c[ImGuiCol_TabDimmed] = rgb(0x10151c);
-        c[ImGuiCol_TabDimmedSelected] = c[ImGuiCol_Button] = c[ImGuiCol_TableHeaderBg] = rgb(0x303b4b);
-        c[ImGuiCol_Header] = c[ImGuiCol_TabSelected] = rgb(0x215157);
+        c[ImGuiCol_TabSelected] = c[ImGuiCol_TabDimmedSelected] = rgb(0x191f28); // As the panel below it.
+        c[ImGuiCol_UnsavedMarker] = rgb(0xffcb76);
+        c[ImGuiCol_Button] = c[ImGuiCol_TableHeaderBg] = rgb(0x303b4b);
+        c[ImGuiCol_Header] = rgb(0x215157);
         c[ImGuiCol_ButtonHovered] = c[ImGuiCol_HeaderHovered] = c[ImGuiCol_TabHovered] = c[ImGuiCol_FrameBgHovered] =
             rgb(0x385566);
         c[ImGuiCol_ButtonActive] = c[ImGuiCol_HeaderActive] = c[ImGuiCol_FrameBgActive] = rgb(0x21696d);
-        c[ImGuiCol_TabSelectedOverline] = c[ImGuiCol_SliderGrab] = c[ImGuiCol_CheckMark] =
+        c[ImGuiCol_TabSelectedOverline] = c[ImGuiCol_TabDimmedSelectedOverline] = c[ImGuiCol_SliderGrab] = c[ImGuiCol_CheckMark] =
             c[ImGuiCol_SeparatorHovered] = rgb(0x63e1cf);
         c[ImGuiCol_SliderGrabActive] = rgb(0xb2fff1);
     }
@@ -243,24 +255,28 @@
     void workspaceBars() {
         auto vp = ui::GetMainViewport();
         auto flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking;
-        ui::PushStyleVar(ImGuiStyleVar_WindowPadding, {10, 6});
-        bool twoRows = vp->Size.x < 940 * scaleFactor();
+        const float s = scaleFactor();
+        ui::PushStyleVar(ImGuiStyleVar_WindowPadding, {12 * s, 9 * s});
+        ui::PushStyleColor(ImGuiCol_WindowBg, rgb(0x10151c));
+        bool twoRows = vp->Size.x < 900 * s;
         if (ui::BeginViewportSideBar("##workspace", vp, ImGuiDir_Up,
-                                     ui::GetFrameHeight() + 12 + (twoRows ? ui::GetFrameHeightWithSpacing() : 0),
+                                     ui::GetFrameHeight() + 18 * s + (twoRows ? ui::GetFrameHeightWithSpacing() : 0),
                                      flags)) {
-            bool compact = vp->Size.x < 1190 * scaleFactor();
+            bool compact = vp->Size.x < 1120 * s;
             auto p = ui::GetCursorScreenPos();
-            cube(ui::GetWindowDrawList(), p.x + 10, p.y + ui::GetFrameHeight() / 2, 9);
-            ui::Dummy({20, 1});
+            cube(ui::GetWindowDrawList(), p.x + 10 * s, p.y + ui::GetFrameHeight() / 2, 9 * s);
+            ui::Dummy({20 * s, 1});
             ui::SameLine();
             if (!compact) {
                 ui::AlignTextToFramePadding();
-                ui::TextColored(rgb(0x75ecda), "AQUA");
-                ui::SameLine(0, 18);
+                ui::PushFont(strong, 0);
+                ui::TextColored(rgb(0x63e1cf), "AQUA");
+                ui::PopFont();
+                ui::SameLine(0, 16 * s);
             }
             try {
                 ui::BeginDisabled(sim.has_value() || dragging);
-                if (ui::Button("File"))
+                if (flatButton("File"))
                     ui::OpenPopup("File actions");
                 std::function<void()> pending;
                 if (ui::BeginPopup("File actions")) {
@@ -316,69 +332,79 @@
                     ui::EndPopup();
                 }
                 ui::SameLine();
-                if (ui::Button("Projects"))
+                if (flatButton("Projects"))
                     pending = [this] { showHub(); };
                 check.mark("projects");
                 ui::SameLine();
-                if (ui::Button("Save"))
+                if (button("##save", "save"))
                     pending = [this] { save(file); };
                 check.mark("Save");
-                ui::SameLine(0, 14);
+                ui::SetItemTooltip("Save   Ctrl+S");
+                barLine();
                 ui::BeginDisabled(undo.empty());
-                if (ui::Button("Undo"))
+                if (button("##undo", "undo"))
                     pending = [this] { travel(undo, redo); };
                 check.mark("Undo");
+                ui::SetItemTooltip("Undo   Ctrl+Z");
                 ui::EndDisabled();
                 ui::SameLine();
                 ui::BeginDisabled(redo.empty());
-                if (ui::Button("Redo"))
+                if (button("##redo", "redo"))
                     pending = [this] { travel(redo, undo); };
                 check.mark("Redo");
+                ui::SetItemTooltip("Redo   Ctrl+Y");
                 ui::EndDisabled();
                 ui::EndDisabled();
+                // The width of the group at the right end, to keep Play clear of it.
+                const float right = vp->Size.x - 12 * s - ui::CalcTextSize("ToolsDeveloper").x - 4 * ui::GetFrameHeight() - (compact ? 72 : 236) * s;
                 if (!twoRows)
                     ui::SameLine(std::max(ui::GetItemRectMax().x + 12,
-                                          vp->Size.x * .46f - (sim ? 92.f : 36.f) * scaleFactor()));
+                                          std::min(vp->Size.x / 2 - (sim ? 110.f : 44.f) * s, right - (sim ? 232.f : 100.f) * s)));
                 else if (vp->Size.x > 750 * scaleFactor())
                     ui::SameLine(0, 20);
                 ui::BeginDisabled(dragging);
-                if (primary(sim ? "Stop" : "Play", {68 * scaleFactor(), 0}))
+                if (button(sim ? "Stop" : "Play", sim ? "stop" : "play", Look::Primary, 88))
                     pending = [this] { togglePlay(); };
                 check.mark("Play");
                 if (sim) {
                     ui::SameLine();
-                    if (ui::Button(paused ? "Resume" : "Pause"))
+                    if (button(paused ? "Continue" : "Pause", paused ? "play" : "pause", Look::Filled, 96))
                         paused = !paused;
                     ui::SameLine();
-                    if (ui::Button("Step"))
+                    if (button("##step", "step", Look::Filled))
                         pending = [this] {
                             paused = true;
                             playStep();
                         };
+                    ui::SetItemTooltip("One step");
                 }
                 if (!twoRows)
-                    ui::SameLine(0, 14);
+                    ui::SameLine(std::max(ui::GetItemRectMax().x - vp->Pos.x + 12 * s, right));
                 else if (vp->Size.x <= 750 * scaleFactor())
                     ui::SameLine();
                 toolMenu();
                 ui::SameLine();
                 developerMenu();
-                float buttons = ui::CalcTextSize(compact ? "Find" : "Commands   Ctrl+K").x +
-                                ui::CalcTextSize(immersive ? "Restore" : "Maximize").x + ui::CalcTextSize("Big view").x +
-                                6 * ui::GetStyle().FramePadding.x + 2 * ui::GetStyle().ItemSpacing.x + 10;
-                ui::SameLine(std::max(ui::GetItemRectMax().x + 10, vp->Size.x - buttons));
-                if (ui::Button(compact ? "Find" : "Commands   Ctrl+K"))
+                barLine();
+                if (compact ? button("##find", "search") : searchCommand())
                     requestCommands = true;
                 check.mark("commands");
+                ui::SetItemTooltip("Find a command   Ctrl+K");
                 ui::SameLine();
-                if (bigView ? primary("Big view") : ui::Button("Big view"))
+                if (button("##settings", "settings"))
+                    settingsOpen = true;
+                check.mark("settings");
+                ui::SetItemTooltip("Settings of the editor");
+                ui::SameLine();
+                if (button("##big view", "panels", bigView ? Look::On : Look::Flat))
                     setBigView(!bigView);
                 check.mark("big view");
-                ui::SetItemTooltip("Small panels at the edges, and the 3D view in the rest of the window");
+                ui::SetItemTooltip("Big view: small panels at the edges, and the 3D view in the rest of the window");
                 ui::SameLine();
-                if (ui::Button(immersive ? "Restore" : "Maximize"))
+                if (button("##maximize", "maximize", immersive ? Look::On : Look::Flat))
                     immersive = !immersive;
-                ui::SetItemTooltip("Toggle viewport only   Ctrl+Space");
+                check.mark("maximize");
+                ui::SetItemTooltip("Only the 3D view   Ctrl+Space");
                 ui::EndDisabled();
                 if (pending)
                     pending();
@@ -389,13 +415,17 @@
             }
         }
         ui::End();
-        if (ui::BeginViewportSideBar("##status", vp, ImGuiDir_Down, ui::GetTextLineHeight() + 12, flags)) {
-            ui::TextColored(sim ? rgb(0xffcb76) : rgb(0x75ecda), "%s",
+        if (ui::BeginViewportSideBar("##status", vp, ImGuiDir_Down, std::floor(26 * s), flags)) {
+            ui::PushFont(nullptr, ui::GetStyle().FontSizeBase * 11 / 13);
+            ui::SetCursorPosY(std::floor((26 * s - ui::GetTextLineHeight()) / 2));
+            ui::TextColored(sim ? rgb(0xffcb76) : rgb(0x63e1cf), "%s",
                             sim ? (paused ? "PAUSED" : "PLAYING") : "EDIT");
-            ui::SameLine(0, 18);
-            ui::TextDisabled("%s", dirty() ? "Modified" : "Unchanged");
-            ui::SameLine(0, 18);
-            float right = vp->Size.x - (vp->Size.x > 1000 * scaleFactor() ? 400 : 100) * scaleFactor();
+            ui::SameLine(0, 12 * s);
+            ui::TextDisabled("%s", dirty() ? "Not saved" : "Saved");
+            ui::SameLine(0, 12 * s);
+            auto numbers = vp->Size.x > 1000 * s ? std::format("{}   {} objects   {} culled   {} draws", bgfx::getRendererName(bgfx::getRendererType()), stats.objects, stats.culled, stats.draws) : "";
+            auto speed = std::format("{:.0f} FPS", ui::GetIO().Framerate);
+            float right = vp->Size.x - 24 * s - ui::CalcTextSize(numbers.c_str()).x - ui::CalcTextSize(speed.c_str()).x;
             auto pos = ui::GetCursorScreenPos();
             ui::PushClipRect(pos, {right - 10, pos.y + ui::GetTextLineHeight()}, true);
             if (auto loading = gpu->pending())
@@ -405,15 +435,13 @@
             ui::PopClipRect();
             ui::SetItemTooltip("%s", message.c_str());
             ui::SameLine(right);
-            if (vp->Size.x > 1000 * scaleFactor()) {
-                ui::TextDisabled("%s   /   %u objects   %u culled   %u draws",
-                                 bgfx::getRendererName(bgfx::getRendererType()), stats.objects, stats.culled,
-                                 stats.draws);
-                ui::SameLine(vp->Size.x - 85 * scaleFactor());
-            }
-            ui::Text("%.0f FPS", ui::GetIO().Framerate);
+            ui::TextDisabled("%s", numbers.c_str());
+            ui::SameLine(0, 12 * s);
+            ui::TextUnformatted(speed.c_str());
+            ui::PopFont();
         }
         ui::End();
+        ui::PopStyleColor();
         ui::PopStyleVar();
     }
     std::string gameName() const { return project ? project->name : fs::path(file).stem().string(); }
@@ -444,45 +472,80 @@
         exportGame(scene, game, engineRoot, folder);
         message = "Exported " + (folder / (name + ".exe")).string() + ", which begins in " + first.filename().string();
     }
+    // A button that looks like a search box: it opens the list of commands.
+    bool searchCommand() {
+        const float s = scaleFactor();
+        ui::PushStyleColor(ImGuiCol_Button, rgb(0x191f28));
+        ui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1);
+        const bool hit = ui::Button("##commands", {190 * s, 0});
+        ui::PopStyleVar();
+        ui::PopStyleColor();
+        const auto a = ui::GetItemRectMin(), b = ui::GetItemRectMax();
+        const float middle = (a.y + b.y) / 2, y = std::floor(middle - ui::GetTextLineHeight() / 2), keys = ui::CalcTextSize("Ctrl+K").x;
+        auto* d = ui::GetWindowDrawList();
+        icon(d, {a.x + 15 * s, middle}, "search", ui::GetColorU32(ImGuiCol_Text), 14 * s);
+        d->AddText({a.x + 28 * s, y}, ui::GetColorU32(ImGuiCol_TextDisabled), "Find a command");
+        d->AddText({b.x - keys - 8 * s, y}, ui::GetColorU32(rgb(0x6b7a8c)), "Ctrl+K");
+        return hit;
+    }
     void toolsRow() {
+        const float s = scaleFactor(), end = ui::GetWindowWidth() - 10 * s;
         if (sim) {
-            ui::TextColored(rgb(0xffcb76), "Simulation   /   %s%s", paused ? "Paused" : "Running",
-                            timeScale == 1 ? "" : std::format("   /   {}x speed", timeScale).c_str());
+            ui::AlignTextToFramePadding();
+            ui::TextColored(rgb(0xffcb76), "Simulation / %s%s", paused ? "Paused" : "Running",
+                            timeScale == 1 ? "" : std::format(" / {}x speed", timeScale).c_str());
+            const char* help = walker ? "Esc stops the game" : course ? "F1 stops the game" : "";
+            ui::SameLine(end - ui::CalcTextSize(help).x);
+            if (*help && ui::GetCursorPosX() > 220 * s)
+                ui::TextDisabled("%s", help);
             return;
         }
         const char* labels[] = {"Select", "Move", "Rotate", "Scale"};
+        const char* icons[] = {"select", "move", "rotate", "scale"};
         const char* keys[] = {"Q", "W", "E", "R"};
         for (int i = 0; i < 4; i++) {
             if (i)
-                ui::SameLine(0, 3);
-            if (tool == i ? primary(labels[i]) : ui::Button(labels[i]))
+                ui::SameLine(0, 4 * s);
+            if (button(std::string("##") + labels[i], icons[i], tool == i ? Look::On : Look::Flat))
                 tool = i;
             check.mark(labels[i]);
             ui::SetItemTooltip("%s   %s", labels[i], keys[i]);
         }
-        ui::SameLine(0, 12);
-        ui::Checkbox("Snap", &snap);
-        ui::SetItemTooltip("Hold Ctrl while dragging to invert");
-        ui::SameLine();
-        if (ui::Button("..."))
+        barLine();
+        if (button("##snap", "magnet", snap ? Look::On : Look::Flat))
+            snap = !snap;
+        check.mark("snap");
+        ui::SetItemTooltip("Snap to steps. Hold Ctrl while dragging to invert");
+        ui::SameLine(0, 4 * s);
+        if (flatButton((tool == 2 ? std::format("{:.0f}\u00b0", snapAngle) : tool == 3 ? std::format("{:.2f} x", snapScale) : std::format("{:.2f} m", snapMove)).append("###step").c_str()))
             ui::OpenPopup("Snap settings");
-        ui::SetItemTooltip("Snap settings");
+        check.mark("snap settings");
+        ui::SetItemTooltip("The steps of Snap");
         if (ui::BeginPopup("Snap settings")) {
             ui::DragFloat("Move", &snapMove, .05f, .01f, 10, "%.2f m", ImGuiSliderFlags_AlwaysClamp);
             ui::DragFloat("Rotate", &snapAngle, 1, 1, 90, "%.0f deg", ImGuiSliderFlags_AlwaysClamp);
             ui::DragFloat("Scale", &snapScale, .01f, .01f, 1, "%.2f x", ImGuiSliderFlags_AlwaysClamp);
             ui::EndPopup();
         }
-        ui::SameLine();
-        if (ui::GetContentRegionAvail().x > 78 * scaleFactor()) {
-            if (ui::Button(worldAxes ? "World" : "Local"))
+        ui::SameLine(0, 4 * s);
+        const float room = end - ui::GetCursorPosX();
+        if (room > 78 * s) {
+            if (button(worldAxes ? "World" : "Local", worldAxes ? "globe" : "cube"))
                 worldAxes = !worldAxes;
             ui::SetItemTooltip("Move and rotate in local or world space. Scale uses local axes.");
-            ui::SameLine();
+            ui::SameLine(0, 4 * s);
         }
-        if (ui::GetContentRegionAvail().x > 70 * scaleFactor()) {
-            if (ui::Button("View"))
+        // At the right end. In a narrow view the rest is in the menus and on keys.
+        const char* view = level.plane == Plane::None ? "Perspective" : "2D view";
+        const float eye = ui::GetFrameHeight(), arrange = ui::CalcTextSize("Arrange").x + 42 * s, camera = ui::CalcTextSize(view).x + 42 * s;
+        const float left = ui::GetCursorPosX();
+        const int count = left + eye + arrange + camera < end ? 3 : left + eye + arrange < end ? 2 : left + eye < end ? 1 : 0;
+        if (count)
+            ui::SetCursorPosX(end - eye - (count > 1 ? arrange : 0) - (count > 2 ? camera : 0));
+        if (count > 2) {
+            if (button(view, "camera"))
                 ui::OpenPopup("Camera views");
+            check.mark("camera views");
             if (ui::BeginPopup("Camera views")) {
                 if (ui::MenuItem("Perspective"))
                     homeView();
@@ -504,9 +567,20 @@
                     resetLayout = true;
                 ui::EndPopup();
             }
-            ui::SameLine();
+            ui::SameLine(0, 4 * s);
         }
-        if (ui::GetContentRegionAvail().x > 70 * scaleFactor()) { // Its actions are also commands and keys.
+        if (count > 1) { // Its actions are also commands and keys.
             arrangeMenu();
+            ui::SameLine(0, 4 * s);
+        }
+        if (count) {
+            if (button("##overlays", "eye"))
+                ui::OpenPopup("Overlays");
+            check.mark("overlays");
+            ui::SetItemTooltip("What the view shows over the scene");
+            if (ui::BeginPopup("Overlays")) {
+                overlayItems();
+                ui::EndPopup();
+            }
         }
     }

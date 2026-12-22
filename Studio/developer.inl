@@ -563,7 +563,7 @@
         message = moved ? std::format("Dropped {} objects", moved) : "Nothing below the selection";
     }
     void arrangeMenu() {
-        if (ui::Button("Arrange"))
+        if (button("Arrange", "layers"))
             ui::OpenPopup("Arrange objects");
         check.mark("arrange");
         std::function<void()> run;
@@ -1579,8 +1579,19 @@
         ui::End();
     }
 
+    void overlayItems() {
+        ui::MenuItem("Floor grid", nullptr, &showGrid);
+        ui::MenuItem("Colliders", nullptr, &showColliders);
+        ui::MenuItem("Joints", nullptr, &showJoints);
+        ui::MenuItem("Bounding boxes", nullptr, &showBounds);
+        ui::MenuItem("Walkable floor and routes", nullptr, &showWalkable);
+        ui::MenuItem("Lights", nullptr, &showLights);
+        ui::MenuItem("Names", nullptr, &showNames);
+        ui::MenuItem("Time and weather", nullptr, &showAir);
+        ui::SetItemTooltip("The hour of Day and the rain or snow of Weather, as play begins");
+    }
     void developerMenu() {
-        if (ui::Button("Developer"))
+        if (flatButton("Developer"))
             ui::OpenPopup("Developer menu");
         check.mark("developer");
         std::function<void()> run;
@@ -1607,15 +1618,7 @@
                 ui::EndMenu();
             }
             if (ui::BeginMenu("Overlays")) {
-                ui::MenuItem("Floor grid", nullptr, &showGrid);
-                ui::MenuItem("Colliders", nullptr, &showColliders);
-                ui::MenuItem("Joints", nullptr, &showJoints);
-                ui::MenuItem("Bounding boxes", nullptr, &showBounds);
-                ui::MenuItem("Walkable floor and routes", nullptr, &showWalkable);
-                ui::MenuItem("Lights", nullptr, &showLights);
-                ui::MenuItem("Names", nullptr, &showNames);
-                ui::MenuItem("Time and weather", nullptr, &showAir);
-                ui::SetItemTooltip("The hour of Day and the rain or snow of Weather, as play begins");
+                overlayItems();
                 ui::EndMenu();
             }
             if (ui::BeginMenu("Simulation speed")) {

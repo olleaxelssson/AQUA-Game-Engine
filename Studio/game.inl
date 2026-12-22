@@ -12,8 +12,9 @@
         if (o.customShape || !o.colliders.empty())
             return; // Course roles require the original automatic shape.
         int role = int(o.role);
+        field("Gameplay role");
         if (ui::Combo("##gameRole", &role,
-                      "Gameplay  /  None\0Player\0Pickup\0Hazard\0Finish\0Sweeper\0Shield\0Boost\0Checkpoint\0")) {
+                      "None\0Player\0Pickup\0Hazard\0Finish\0Sweeper\0Shield\0Boost\0Checkpoint\0")) {
             history(level);
             o.role = GameRole(role);
             if (role) {
@@ -48,9 +49,9 @@
                 o.driveSpeed = 16;
                 o.response = 23;
             }
-            ui::SliderFloat("##speed", &o.driveSpeed, 1, 30, "Speed  %.1f m/s", ImGuiSliderFlags_AlwaysClamp);
+            slider("##speed", &o.driveSpeed, 1, 30, "Speed  %.1f m/s", ImGuiSliderFlags_AlwaysClamp);
             changed();
-            ui::SliderFloat("##gain", &o.response, 1, 40, "Response  %.1f", ImGuiSliderFlags_AlwaysClamp);
+            slider("##gain", &o.response, 1, 40, "Response  %.1f", ImGuiSliderFlags_AlwaysClamp);
             changed();
         }
     }

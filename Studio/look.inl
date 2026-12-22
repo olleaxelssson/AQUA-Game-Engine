@@ -1,0 +1,195 @@
+    // How the editor looks: line icons, buttons, rows of the Inspector and section headers.
+    ImFont* strong = nullptr; // A heavier copy of the text font, for names and headers.
+    void addStrongFont() {
+        auto* fonts = ui::GetIO().Fonts;
+        ImFontConfig config;
+        config.FontData = fonts->Sources[0].FontData;
+        config.FontDataSize = fonts->Sources[0].FontDataSize;
+        config.FontDataOwnedByAtlas = false;
+        config.SizePixels = fonts->Sources[0].SizePixels;
+        config.RasterizerMultiply = 1.9f;
+        strong = fonts->AddFont(&config);
+    }
+    static void icon(ImDrawList* d, ImVec2 centre, std::string_view name, ImU32 color, float size) {
+        struct Step {
+            char kind;
+            ImVec2 p[3];
+        };
+        static const auto icons = [] {
+            std::map<std::string_view, std::vector<Step>> all;
+            for (auto& [name, path] : iconPaths)
+                for (const char* at = path; *at;) {
+                    if (*at == ' ') {
+                        ++at;
+                        continue;
+                    }
+                    Step step{*at++};
+                    for (int i = 0; i < (step.kind == 'C' ? 3 : step.kind == 'Z' ? 0 : 1); i++) {
+                        char* end;
+                        step.p[i].x = std::strtof(at, &end);
+                        step.p[i].y = std::strtof(end, &end);
+                        at = end;
+                    }
+                    all[name].push_back(step);
+                }
+            return all;
+        }();
+        const float k = size / 16, width = std::max(1.f, 1.33f * k);
+        auto at = [&](ImVec2 p) { return ImVec2{centre.x + (p.x - 8) * k, centre.y + (p.y - 8) * k}; };
+        for (auto& [kind, p] : icons.at(name)) {
+            if (kind == 'M' && !d->_Path.empty())
+                d->PathStroke(color, width);
+            if (kind == 'Z')
+                d->PathStroke(color, width, ImDrawFlags_Closed);
+            else if (kind == 'C')
+                d->PathBezierCubicCurveTo(at(p[0]), at(p[1]), at(p[2]));
+            else
+                d->PathLineTo(at(p[0]));
+        }
+        if (!d->_Path.empty())
+            d->PathStroke(color, width);
+    }
+    enum class Look { Flat, Filled, On, Primary };
+    // A button with an icon before its text. "##name" shows the icon alone, so give it a tooltip.
+    bool button(const std::string& label, std::string_view picture, Look look = Look::Flat, float wide = 0) {
+        const float s = scaleFactor(), high = ui::GetFrameHeight(), gap = 6 * s;
+        const bool bare = label.starts_with("##");
+        const float text = bare ? 0 : ui::CalcTextSize(label.c_str()).x, inside = 16 * s + (bare ? 0 : gap + text);
+        const unsigned back = look == Look::Primary ? 0x63e1cf : look == Look::On ? 0x215157 : 0x303b4b;
+        ui::PushStyleColor(ImGuiCol_Button, look == Look::Flat ? ImVec4{} : rgb(back));
+        ui::PushStyleColor(ImGuiCol_ButtonHovered, rgb(look == Look::Primary ? 0x94f4e3 : 0x385566));
+        ui::PushStyleColor(ImGuiCol_ButtonActive, rgb(look == Look::Primary ? 0x48bfaf : 0x21696d));
+        const bool hit = ui::Button((bare ? label : "##" + label).c_str(), {wide ? wide * s : bare ? high : inside + 16 * s, high});
+        ui::PopStyleColor(3);
+        const auto a = ui::GetItemRectMin(), b = ui::GetItemRectMax();
+        const auto ink = ui::GetColorU32(rgb(look == Look::Primary ? 0x092527 : look == Look::On ? 0x63e1cf : 0xe4eaf2));
+        const float x = std::floor((a.x + b.x - inside) / 2), y = (a.y + b.y) / 2;
+        icon(ui::GetWindowDrawList(), {x + 8 * s, y}, picture, ink, 16 * s);
+        if (!bare)
+            ui::GetWindowDrawList()->AddText({x + 16 * s + gap, std::floor(y - ui::GetTextLineHeight() / 2)}, ink, label.c_str());
+        return hit;
+    }
+    static bool flatButton(const char* label) {
+        ui::PushStyleColor(ImGuiCol_Button, ImVec4{});
+        const bool hit = ui::Button(label);
+        ui::PopStyleColor();
+        return hit;
+    }
+    // One of some pages: teal when it shows.
+    static bool page(const char* label, bool on) {
+        ui::PushStyleColor(ImGuiCol_Button, on ? rgb(0x215157) : ImVec4{});
+        ui::PushStyleColor(ImGuiCol_Text, rgb(on ? 0x63e1cf : 0xe4eaf2));
+        const bool hit = ui::Button(label);
+        ui::PopStyleColor(2);
+        return hit;
+    }
+    // A thin line between the groups of a bar.
+    void barLine() {
+        ui::SameLine(0, 6 * scaleFactor());
+        const auto p = ui::GetCursorScreenPos();
+        const float high = ui::GetFrameHeight(), inset = high * .18f;
+        ui::GetWindowDrawList()->AddLine({p.x, p.y + inset}, {p.x, p.y + high - inset}, ui::GetColorU32(ImGuiCol_Border));
+        ui::Dummy({1, high});
+        ui::SameLine(0, 6 * scaleFactor());
+    }
+    bool searchBox(const char* id, const char* hint, char* text, size_t size) {
+        const float s = scaleFactor();
+        ui::PushStyleVar(ImGuiStyleVar_FramePadding, {28 * s, ui::GetStyle().FramePadding.y});
+        const bool edited = ui::InputTextWithHint(id, hint, text, size);
+        ui::PopStyleVar();
+        const auto a = ui::GetItemRectMin(), b = ui::GetItemRectMax();
+        icon(ui::GetWindowDrawList(), {a.x + 15 * s, (a.y + b.y) / 2}, "search", ui::GetColorU32(ImGuiCol_Text), 14 * s);
+        return edited;
+    }
+    // A row of the Inspector: its name at the left, and the next item in the rest of the row.
+    static void field(const char* name) {
+        const float left = ui::GetCursorStartPos().x, right = ui::GetCursorPosX() + ui::GetContentRegionAvail().x;
+        const float column = std::floor(left + (right - left) * .37f);
+        const auto p = ui::GetCursorScreenPos();
+        ui::AlignTextToFramePadding();
+        ui::PushClipRect(p, {p.x + column - ui::GetCursorPosX() - 4, p.y + ui::GetFrameHeight()}, true);
+        ui::TextDisabled("%s", name);
+        ui::PopClipRect();
+        ui::SameLine(column);
+        ui::SetNextItemWidth(-1);
+    }
+    // "Name  %.2f m" becomes the name of the row and the format of its value.
+    static const char* named(const char* format) {
+        const char* gap = std::strstr(format, "  ");
+        if (!gap)
+            return format;
+        field(std::string(format, gap).c_str());
+        return gap + std::strspn(gap, " ");
+    }
+    static bool tick(const char* label, bool* on) {
+        const float s = ui::GetStyle().FontScaleMain, drop = std::floor((ui::GetFrameHeight() - ui::GetTextLineHeight() - 2 * s) / 2);
+        if (!ui::GetCurrentWindow()->DC.IsSameLine) // A second box in the row is at the height of the first.
+            ui::SetCursorPosY(ui::GetCursorPosY() + drop);
+        ui::PushStyleVar(ImGuiStyleVar_FramePadding, {3 * s, s});
+        ui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1);
+        ui::PushStyleColor(ImGuiCol_FrameBg, rgb(*on ? 0x215157 : 0x10151c));
+        ui::PushStyleColor(ImGuiCol_Border, rgb(*on ? 0x63e1cf : 0x34404e));
+        const bool edited = ui::Checkbox(label, on);
+        ui::PopStyleColor(2);
+        ui::PopStyleVar(2);
+        return edited;
+    }
+    // A slider that fills up to its value.
+    static bool filled(const char* id, ImGuiDataType type, void* value, const void* low, const void* high, const char* format, ImGuiSliderFlags flags) {
+        format = named(format);
+        const bool typing = ui::TempInputIsActive(ui::GetID(id));
+        for (auto c : {ImGuiCol_SliderGrab, ImGuiCol_SliderGrabActive, ImGuiCol_Text})
+            ui::PushStyleColor(c, c == ImGuiCol_Text && typing ? ui::GetStyleColorVec4(c) : ImVec4{});
+        const bool edited = ui::SliderScalar(id, type, value, low, high, format, flags);
+        ui::PopStyleColor(3);
+        if (typing || !ui::IsItemVisible())
+            return edited;
+        const auto a = ui::GetItemRectMin(), b = ui::GetItemRectMax();
+        const float round = ui::GetStyle().FrameRounding, edge = std::max(2.f, 3 * ui::GetStyle().FontScaleMain);
+        ImRect grab;
+        ui::SliderBehavior({a, b}, 1, type, value, low, high, format, flags, &grab); // Item 1 is never active: only the place of the grab.
+        const float x = std::clamp((grab.Min.x + grab.Max.x) / 2, a.x, b.x - edge);
+        auto* d = ui::GetWindowDrawList();
+        d->AddRectFilled(a, {x + edge, b.y}, ui::GetColorU32(rgb(0x215157)), round);
+        d->AddRectFilled({x, a.y}, {x + edge, b.y}, ui::GetColorU32(rgb(0x63e1cf)), round / 2);
+        char text[64];
+        ui::DataTypeFormatString(text, sizeof(text), type, value, format);
+        const float wide = ui::CalcTextSize(text).x, gap = 8 * ui::GetStyle().FontScaleMain;
+        float left = b.x - wide - gap;
+        if (x + edge > left - gap / 2 && x < b.x - gap / 2) // The edge would go through the number.
+            left = x - wide - gap;
+        d->AddText({std::max(left, a.x + 6), a.y + ui::GetStyle().FramePadding.y}, ui::GetColorU32(ImGuiCol_Text), text);
+        return edited;
+    }
+    static bool slider(const char* id, float* v, float low, float high, const char* format, ImGuiSliderFlags flags = 0) {
+        return filled(id, ImGuiDataType_Float, v, &low, &high, format, flags);
+    }
+    static bool slider(const char* id, int* v, int low, int high, const char* format, ImGuiSliderFlags flags = 0) {
+        return filled(id, ImGuiDataType_S32, v, &low, &high, format, flags);
+    }
+    static bool drag(const char* id, float* v, float speed, float low, float high, const char* format, ImGuiSliderFlags flags = 0) {
+        format = named(format);
+        return ui::DragFloat(id, v, speed, low, high, format, flags);
+    }
+    // A header that folds what is below it, with a line above.
+    bool section(const char* name, bool open = false, ImGuiTreeNodeFlags flags = 0) {
+        const float s = scaleFactor();
+        auto* d = ui::GetWindowDrawList();
+        ui::SetCursorPosY(ui::GetCursorPosY() + 3 * s); // No item here: it would take the SetNextItemOpen of the caller.
+        const auto p = ui::GetCursorScreenPos();
+        d->AddLine({ui::GetWindowPos().x, p.y - 3 * s}, {ui::GetWindowPos().x + ui::GetWindowWidth(), p.y - 3 * s}, ui::GetColorU32(ImGuiCol_Border));
+        for (auto c : {ImGuiCol_Header, ImGuiCol_HeaderHovered, ImGuiCol_HeaderActive, ImGuiCol_Text})
+            ui::PushStyleColor(c, ImVec4{});
+        const bool shown = ui::CollapsingHeader(name, flags | (open ? ImGuiTreeNodeFlags_DefaultOpen : 0));
+        ui::PopStyleColor(4);
+        const float middle = p.y + ui::GetFrameHeight() / 2;
+        const bool lit = shown || ui::IsItemHovered();
+        icon(d, {p.x + 6 * s, middle}, shown ? "down" : "right", ui::GetColorU32(rgb(lit ? 0x63e1cf : 0xa1afbf)), 12 * s);
+        d->AddText(strong, ui::GetFontSize(), {p.x + 20 * s, std::floor(middle - ui::GetTextLineHeight() / 2)}, ui::GetColorU32(ImGuiCol_Text), name);
+        return shown;
+    }
+    // The button at the right end of a section header.
+    bool moreButton(const char* id, float right) {
+        ui::SameLine(right - ui::GetFrameHeight());
+        return button(id, "more");
+    }

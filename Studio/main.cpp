@@ -38,6 +38,7 @@
 #include "../Runtime/host/interface.hpp"
 #include "../Runtime/host/poses.hpp"
 #include "check.hpp"
+#include "icons.hpp"
 #include "flux.hpp"
 #include "launch.hpp"
 #include "../Highland/scene.h"
@@ -272,6 +273,7 @@ struct Studio : entry::AppI {
         if (!bgfx::init(init))
             std::abort();
         imguiCreate();
+        addStrongFont();
         for (int i = 1; i < argc; i++) {
             std::string arg = argv[i];
             scripted |= arg == "--simulate";
@@ -507,7 +509,7 @@ struct Studio : entry::AppI {
             bool isActive = i == active;
             auto name = fs::path(isActive ? file : scenes[i].file).filename().string();
             bool unsaved = isActive ? dirty() : scenes[i].dirty();
-            auto label = name + (unsaved ? " *" : "") + "###scene" + std::to_string(scenes[i].id);
+            auto label = name + "###scene" + std::to_string(scenes[i].id);
             bool open = true;
             auto flags = selectTab > 0 && isActive ? ImGuiTabItemFlags_SetSelected : 0;
             if (unsaved)
@@ -1222,43 +1224,41 @@ struct Studio : entry::AppI {
     bool issuesOnly = false;
     void console() {
         ui::Begin("Console", nullptr, ImGuiWindowFlags_NoCollapse);
-        if (showConsole ? primary("Log") : ui::Button("Log"))
-            showConsole = !showConsole;
+        if (page("Log", showConsole && !issuesOnly))
+            showConsole = true, showProfiler = issuesOnly = false;
         ui::SameLine();
-        if (showProfiler ? primary("Profiler") : ui::Button("Profiler"))
-            showProfiler = !showProfiler;
-        if (showConsole) {
-            if(ui::GetContentRegionAvail().x>190*scaleFactor())ui::SameLine();
-            if (issuesOnly ? primary("Issues") : ui::Button("Issues"))
-                issuesOnly = !issuesOnly;
-            ui::SetItemTooltip("Only warnings and errors");
-        }
-        ui::Separator();
-        if (showProfiler) {
+        if (page("Profiler", showProfiler))
+            showConsole = false, showProfiler = true;
+        ui::SameLine();
+        if (page("Issues", showConsole && issuesOnly))
+            showConsole = issuesOnly = true, showProfiler = false;
+        ui::SetItemTooltip("Only warnings and errors");
+        ui::BeginChild("Log");
+        ui::PushFont(ImGui::Font::Mono, 14);
+        const float letter = ui::CalcTextSize("0").x;
+        if (showProfiler)
             for (auto& sample : profileResults())
                 ui::Text("%-18s %7.3f ms  %u calls", sample.name.c_str(), sample.milliseconds, sample.calls);
-            ui::Separator();
-        }
         if (showConsole) {
-            ui::BeginChild("Log");
             bool any = false;
             ui::PushTextWrapPos(0);
             for (auto& entry : logHistory()) {
                 if (issuesOnly && entry.severity < Severity::Warning)
                     continue;
                 any = true;
-                ImVec4 tint = entry.severity == Severity::Error     ? ImVec4{1, .42f, .38f, 1}
-                              : entry.severity == Severity::Warning ? ImVec4{1, .78f, .35f, 1}
-                                                                    : ImVec4{.72f, .78f, .84f, 1};
-                ui::TextColored(tint, "%8.2f [%s] %s", entry.seconds, entry.channel.c_str(), entry.text.c_str());
+                ui::TextDisabled("%7.2f %s", entry.seconds, entry.channel.c_str());
+                if (const float column = std::max(18.f, 9.f + entry.channel.size()) * letter; ui::GetContentRegionAvail().x > column + 20 * letter)
+                    ui::SameLine(column); // Else the text goes below.
+                ui::TextColored(rgb(entry.severity == Severity::Error ? 0xff7366 : entry.severity == Severity::Warning ? 0xffcb76 : 0xe4eaf2), "%s", entry.text.c_str());
             }
             ui::PopTextWrapPos();
             if (!any)
                 ui::TextDisabled(issuesOnly ? "No warnings or errors" : "No messages");
             if (ui::GetScrollY() >= ui::GetScrollMaxY())
                 ui::SetScrollHereY(1);
-            ui::EndChild();
         }
+        ui::PopFont();
+        ui::EndChild();
         ui::End();
     }
     void changed() {
@@ -1314,6 +1314,8 @@ struct Studio : entry::AppI {
     }
     // Dock space over the window. Its transparent centre shows the 3D view. Without a saved layout
     // (Studio.layout.ini), or after Reset layout, the panels go to their default places.
+    float tabHeight() const { return std::floor(30 * scaleFactor()); }
+    float barHeight() const { return tabHeight() + std::floor(38 * scaleFactor()); }
     void layout() {
         vx = vy = 0;
         vw = float(width);
@@ -1336,8 +1338,8 @@ struct Studio : entry::AppI {
             ImGuiID centre = id;
             // Panels have a size in letters and a largest share, so the 3D view gets the rest of a large window.
             const float s = scaleFactor(), w = vp->WorkSize.x, h = vp->WorkSize.y;
-            auto left = ui::DockBuilderSplitNode(centre, ImGuiDir_Left, std::min(.18f, 250 * s / w), nullptr, &centre);
-            auto right = ui::DockBuilderSplitNode(centre, ImGuiDir_Right, std::min(.27f, 330 * s / (w * .82f)), nullptr, &centre);
+            auto left = ui::DockBuilderSplitNode(centre, ImGuiDir_Left, std::min(.18f, 256 * s / w), nullptr, &centre);
+            auto right = ui::DockBuilderSplitNode(centre, ImGuiDir_Right, std::min(.27f, 304 * s / (w - std::min(.18f * w, 256 * s))), nullptr, &centre);
             ImGuiID browser = 0, console = 0;
             if (bigView)
                 console = browser = ui::DockBuilderSplitNode(left, ImGuiDir_Down, .45f, nullptr, &left);
@@ -1345,7 +1347,7 @@ struct Studio : entry::AppI {
                 auto bottom = ui::DockBuilderSplitNode(centre, ImGuiDir_Down, std::min(.35f, 260 * s / h), nullptr, &centre);
                 browser = ui::DockBuilderSplitNode(bottom, ImGuiDir_Left, .5f, nullptr, &console);
             }
-            auto top = ui::DockBuilderSplitNode(centre, ImGuiDir_Up, std::clamp(84.f*s/(h*(bigView ? 1 : .65f)),.03f,.33f), nullptr, &centre);
+            auto top = ui::DockBuilderSplitNode(centre, ImGuiDir_Up, .1f, nullptr, &centre);
             ui::DockBuilderDockWindow("Scene", left);
             ui::DockBuilderDockWindow("Inspector", right);
             ui::DockBuilderDockWindow("Content", browser);
@@ -1355,7 +1357,13 @@ struct Studio : entry::AppI {
                 node->LocalFlags |= ImGuiDockNodeFlags_NoTabBar;
             ui::DockBuilderFinish(id);
         }
+        if (auto* bar = ui::FindWindowByName("Toolbar"); bar && bar->DockNode) { // Always as high as its two rows, also with a saved layout.
+            bar->DockNode->SizeRef.y = barHeight();
+            bar->DockNode->SetLocalFlags(bar->DockNode->LocalFlags | ImGuiDockNodeFlags_NoResizeY);
+        }
+        ui::PushStyleVar(ImGuiStyleVar_FramePadding, {12 * scaleFactor(), (tabHeight() - ui::GetTextLineHeight()) / 2});
         ui::DockSpaceOverViewport(id, vp, ImGuiDockNodeFlags_PassthruCentralNode);
+        ui::PopStyleVar();
         if (auto* centre = ui::DockBuilderGetCentralNode(id); centre && centre->Size.x >= 16 && centre->Size.y >= 16) {
             vx = std::floor(centre->Pos.x - vp->Pos.x);
             vy = std::floor(centre->Pos.y - vp->Pos.y);
@@ -1699,23 +1707,29 @@ struct Studio : entry::AppI {
         if (!fs::is_directory(browseDir, ec))
             browseDir = root;
         auto shown = browseDir.lexically_proximate(root).generic_string();
-        if (browseDir.lexically_normal() != root.lexically_normal()) {
-            if (ui::SmallButton("Up"))
-                browseDir = browseDir.parent_path();
-            ui::SameLine();
-        }
-        if (ui::SmallButton(thumbnails ? "List" : "Grid"))
-            thumbnails = !thumbnails;
+        const bool inside = browseDir.lexically_normal() != root.lexically_normal();
+        ui::BeginDisabled(!inside);
+        if (button("##up", "undo", Look::Filled))
+            browseDir = browseDir.parent_path();
+        ui::SetItemTooltip("The folder above");
+        ui::EndDisabled();
         ui::SameLine();
-        if (ui::GetContentRegionAvail().x > ui::CalcTextSize(shown.c_str()).x + 155) {
-            ui::TextDisabled("%s", shown == "." ? "Project" : shown.c_str());
+        const float searchWide = std::clamp(ui::GetContentRegionAvail().x * .45f, 90 * scaleFactor(), 220 * scaleFactor());
+        const float searchAt = ui::GetCursorPosX() + ui::GetContentRegionAvail().x - searchWide - ui::GetFrameHeight() - ui::GetStyle().ItemSpacing.x;
+        if (ui::GetCursorPosX() + ui::CalcTextSize(shown.c_str()).x + 10 < searchAt) {
+            ui::AlignTextToFramePadding();
+            ui::TextUnformatted(shown == "." ? "Project" : shown.c_str());
             ui::SameLine();
         }
-        ui::SetNextItemWidth(-1);
-        ui::InputTextWithHint("##search", "Search assets...", search, sizeof(search));
+        ui::SetCursorPosX(std::max(ui::GetCursorPosX(), searchAt));
+        ui::SetNextItemWidth(searchWide);
+        searchBox("##search", "Search assets...", search, sizeof(search));
         check.mark("search");
         ui::SetItemTooltip("Search %s and subfolders", browseDir.string().c_str());
-        ui::Separator();
+        ui::SameLine();
+        if (button("##grid", thumbnails ? "list" : "tiles", Look::Filled))
+            thumbnails = !thumbnails;
+        ui::SetItemTooltip(thumbnails ? "Show a list" : "Show large pictures");
         // Case-insensitive match on the file name. A query searches subfolders too.
         std::string query = search;
         auto lower = [](std::string v) {
@@ -1761,11 +1775,17 @@ struct Studio : entry::AppI {
         contentShown = int(files.size());
         ui::BeginChild("##assets");
         std::optional<fs::path> enter;
-        float icon = (thumbnails ? 64.f : 32.f) * scaleFactor();
+        const float s = scaleFactor(), icon = (thumbnails ? 64.f : 28.f) * s;
         float cell = 112 * scaleFactor();
         int column = 0, columns = std::max(1, int(ui::GetContentRegionAvail().x / cell));
         for (auto& f : folders) {
-            ui::Selectable((f.filename().string() + "/").c_str(), false, ImGuiSelectableFlags_AllowDoubleClick);
+            auto name = f.filename().string();
+            ui::Selectable(("##folder" + name).c_str(), false, ImGuiSelectableFlags_AllowDoubleClick, {0, 28 * s});
+            const auto a = ui::GetItemRectMin(), b = ui::GetItemRectMax();
+            const float middle = (a.y + b.y) / 2, y = std::floor(middle - ui::GetTextLineHeight() / 2);
+            auto* draw = ui::GetWindowDrawList();
+            this->icon(draw, {a.x + 18 * s, middle}, "folder", ui::GetColorU32(ImGuiCol_TextDisabled), 16 * s);
+            draw->AddText({a.x + 36 * s, y}, ui::GetColorU32(ImGuiCol_Text), name.c_str());
             if (ui::IsItemHovered() && ui::IsMouseDoubleClicked(0))
                 enter = f;
         }
@@ -1834,13 +1854,16 @@ struct Studio : entry::AppI {
             auto origin = thumbnails ? ImVec2{(a.x + b.x - icon) * .5f, a.y + 3} : a;
             if (thumbnails)
                 draw->AddRectFilled(origin, {origin.x + icon, origin.y + icon}, IM_COL32(13, 17, 26, 160), 4);
-            if (bgfx::isValid(texture))
+            const float inset = thumbnails ? 0 : 3 * s; // Rows of a list touch, so their pictures are smaller.
+            if (!bgfx::isValid(texture))
+                this->icon(draw, {origin.x + icon / 2 + (thumbnails ? 0 : 4 * s), origin.y + icon / 2}, image ? "image" : type == "sound" ? "sound" : type == "material" ? "layers" : type == "model" || type == "prefab" ? "cube" : "file", ui::GetColorU32(ImGuiCol_TextDisabled), (thumbnails ? 28 : 16) * s);
+            else
                 // Render targets read bottom-up where the origin is bottom left (OpenGL).
-                draw->AddImage(ImGui::toId(texture, IMGUI_FLAGS_ALPHA_BLEND, 0), origin,
-                               {origin.x + icon, origin.y + icon},
+                draw->AddImage(ImGui::toId(texture, IMGUI_FLAGS_ALPHA_BLEND, 0), {origin.x + inset + (thumbnails ? 0 : 4 * s), origin.y + inset},
+                               {origin.x + icon - inset + (thumbnails ? 0 : 4 * s), origin.y + icon - inset},
                                {0, rendered && bgfx::getCaps()->originBottomLeft ? 1.f : 0.f},
                                {1, rendered && bgfx::getCaps()->originBottomLeft ? 0.f : 1.f});
-            float textY = a.y + (icon - ui::GetTextLineHeight()) / 2, kindX = std::max(a.x + icon + 40, b.x - 90);
+            float textY = a.y + (icon - ui::GetTextLineHeight()) / 2, kindX = std::max(a.x + icon + 40, b.x - ui::CalcTextSize(kind).x - 10 * s);
             if (thumbnails)
                 textY = origin.y + icon + 2;
             bool showKind = !thumbnails && b.x - a.x > 275 * scaleFactor();
@@ -1848,7 +1871,7 @@ struct Studio : entry::AppI {
                 kindX = b.x;
             ui::SetItemTooltip("%s  /  %s", path.c_str(), kind);
             draw->PushClipRect(a, {kindX - 8, b.y}, true);
-            draw->AddText({thumbnails ? a.x + 4 : a.x + icon + 8, textY}, ui::GetColorU32(ImGuiCol_Text),
+            draw->AddText({thumbnails ? a.x + 4 : a.x + 36 * s, textY}, ui::GetColorU32(ImGuiCol_Text),
                           name.c_str());
             draw->PopClipRect();
             if (showKind)
@@ -1916,10 +1939,11 @@ struct Studio : entry::AppI {
 #include "timeline.inl"
 #include "animator.inl"
 #include "pixels.inl"
+#include "look.inl"
 #include "hierarchy.inl"
 #include "workspace.inl"
-    void vectorFields(const char* label, float& x, float& y, float& z, float speed, bool scale = false) {
-        ui::TextUnformatted(label);
+    void vectorFields(const char* mark, const char* label, float& x, float& y, float& z, float speed, bool scale = false) {
+        field(label);
         ui::PushID(label);
         float* fields[] = {&x, &y, &z};
         const char* names[] = {"X", "Y", "Z"};
@@ -1931,9 +1955,9 @@ struct Studio : entry::AppI {
             ui::PushID(i);
             ui::SetNextItemWidth(width);
             ui::DragFloat("##value", fields[i], speed, scale ? .05f : 0.f, scale ? 100.f : 0.f,
-                          scale ? "%.2f" : "%.3f", scale ? ImGuiSliderFlags_AlwaysClamp : 0);
+                          scale ? "%.2f" : "%.2f", scale ? ImGuiSliderFlags_AlwaysClamp : 0);
             changed();
-            check.mark(std::string(label) + names[i]);
+            check.mark(std::string(mark) + names[i]);
             auto a = ui::GetItemRectMin();
             auto b = ui::GetItemRectMax();
             ui::GetWindowDrawList()->AddLine({a.x + 2, a.y + 3}, {a.x + 2, b.y - 3}, ui::GetColorU32(rgb(colors[i])),
@@ -1951,122 +1975,152 @@ struct Studio : entry::AppI {
             if (selection.size() > 1)
                 ui::TextDisabled("%d selected. Fields edit %s.", int(selection.size()), o.name.c_str());
             if (sim) {
+                ui::PushFont(strong, 0);
                 ui::TextUnformatted(o.name.c_str());
+                ui::PopFont();
+                ui::TextDisabled("Stop the game to change this object.");
                 if (o.body == Body::Dynamic && ui::Button("Apply impulse"))
                     sim->impulse(selected, {1, 5, 0});
             } else {
+                icon(ui::GetWindowDrawList(), {ui::GetCursorScreenPos().x + 8 * scaleFactor(), ui::GetCursorScreenPos().y + ui::GetFrameHeight() / 2}, kindOf(o).first, ui::GetColorU32(rgb(kindOf(o).second)), 16 * scaleFactor());
+                ui::SetCursorPosX(ui::GetCursorPosX() + 24 * scaleFactor());
                 char name[192];
                 snprintf(name, sizeof(name), "%s", o.name.c_str());
+                ui::SetNextItemWidth(-ui::GetFrameHeight() - ui::GetStyle().ItemSpacing.x);
                 if (ui::InputText("##name", name, sizeof(name)))
                     o.name = name;
                 changed();
+                ui::SameLine();
+                if (button("##object menu", "more", Look::Filled))
+                    ui::OpenPopup("Object menu");
+                check.mark("object menu");
+                std::function<void()> run; // After the popup: it replaces the scene.
+                if (ui::BeginPopup("Object menu")) {
+                    if (o.prefab.empty()) {
+                        if (ui::MenuItem("Save as prefab..."))
+                            run = [this] {
+                                auto path = pickFile(prefabs, true, "prefab");
+                                if (path.empty())
+                                    return;
+                                savePrefab(level, selected, path);
+                                Level next = level;
+                                next.objects[selected].prefab = fs::absolute(path).lexically_normal().string();
+                                replace(std::move(next), selected);
+                                message = "Saved prefab " + fs::path(path).filename().string();
+                            };
+                    } else {
+                        if (ui::MenuItem("Apply to prefab"))
+                            run = [this] { // Writes this instance to the file and updates all instances.
+                                auto& o = level.objects[selected];
+                                savePrefab(level, selected, o.prefab);
+                                Level next = level;
+                                refreshPrefabs(next, false);
+                                auto key = std::pair{o.name, o.prefab};
+                                int found = selected;
+                                for (int i = 0; i < int(next.objects.size()); i++)
+                                    if (std::pair{next.objects[i].name, next.objects[i].prefab} == key)
+                                        found = i;
+                                replace(std::move(next), found);
+                                message = "Applied to " + fs::path(key.second).filename().string();
+                            };
+                        if (ui::MenuItem("Unlink from prefab"))
+                            run = [this] {
+                                Level next = level;
+                                next.objects[selected].prefab.clear();
+                                replace(std::move(next), selected);
+                            };
+                    }
+                    ui::EndPopup();
+                }
+                if (run) {
+                    run();
+                    ui::PopItemWidth();
+                    return;
+                }
                 if (!o.prefab.empty()) {
-                    if (ui::SmallButton("Apply")) { // Writes this instance to the file and updates all instances.
-                        savePrefab(level, selected, o.prefab);
-                        Level next = level;
-                        refreshPrefabs(next, false);
-                        auto key = std::pair{o.name, o.prefab};
-                        int found = selected;
-                        for (int i = 0; i < int(next.objects.size()); i++)
-                            if (std::pair{next.objects[i].name, next.objects[i].prefab} == key)
-                                found = i;
-                        replace(std::move(next), found);
-                        message = "Applied to " + fs::path(key.second).filename().string();
-                        ui::PopItemWidth();
-                        return;
-                    }
-                    ui::SameLine();
-                    if (ui::SmallButton("Unlink")) {
-                        Level next = level;
-                        next.objects[selected].prefab.clear();
-                        replace(std::move(next), selected);
-                        ui::PopItemWidth();
-                        return;
-                    }
-                    ui::SameLine(); // Buttons first, so a long file name clips instead of them.
-                    ui::TextDisabled("Prefab %s", fs::path(o.prefab).filename().string().c_str());
-                } else if (ui::SmallButton("Save as prefab...")) {
-                    auto path = pickFile(prefabs, true, "prefab");
-                    if (!path.empty()) {
-                        savePrefab(level, selected, path);
-                        Level next = level;
-                        next.objects[selected].prefab = fs::absolute(path).lexically_normal().string();
-                        replace(std::move(next), selected);
-                        message = "Saved prefab " + fs::path(path).filename().string();
-                        ui::PopItemWidth();
-                        return;
-                    }
+                    field("Prefab");
+                    ui::TextUnformatted(fs::path(o.prefab).filename().string().c_str());
+                    ui::SetItemTooltip("%s", o.prefab.c_str());
                 }
                 if(tactical) ui::TextDisabled("FPS roles in Tools > Match Designer"); else rolePicker(o);
-                ui::Checkbox("Visible", &o.visible);
+                tick("Visible", &o.visible);
                 changed();
                 if(ui::GetContentRegionAvail().x>193*scaleFactor())ui::SameLine();
-                ui::Checkbox("Cast shadow", &o.cast);
+                tick("Cast shadow", &o.cast);
                 changed();
                 if (!o.terrain && !o.model.empty() && o.details.empty()) {
-                    ui::Checkbox("Impostor when far", &o.impostor);
+                    tick("Impostor when far", &o.impostor);
                     if (ui::IsItemHovered())
                         ui::SetTooltip("Far away, draw pictures of the object in place of its mesh.\nFor trees and rocks that repeat. Uses about 23 MB for each model.");
                     changed();
                 }
-                bool placing = ui::CollapsingHeader("Transform", ImGuiTreeNodeFlags_DefaultOpen);
+                bool placing = section("Transform", true);
                 check.mark("transform");
                 if (placing) {
-                vectorFields("Position",t.position.x,t.position.y,t.position.z,.025f);
-                vectorFields("Rotation (rad)",t.rotation.x,t.rotation.y,t.rotation.z,.015f);
+                vectorFields("Position","Position (m)",t.position.x,t.position.y,t.position.z,.025f);
+                vectorFields("Rotation","Rotation (rad)",t.rotation.x,t.rotation.y,t.rotation.z,.015f);
                 if (o.model == "@sphere") {
-                    ui::TextUnformatted("Scale");
+                    field("Scale");
                     if (ui::DragFloat("##scale", &t.scale.x, .02f, .05f, 100, "%.2f",
                                       ImGuiSliderFlags_AlwaysClamp))
                         t.scale.z = t.scale.y = t.scale.x;
                     changed();
                 } else
-                    vectorFields("Scale",t.scale.x,t.scale.y,t.scale.z,.02f,true);
+                    vectorFields("Scale","Scale",t.scale.x,t.scale.y,t.scale.z,.02f,true);
                 }
-                bool lookShown = ui::CollapsingHeader("Material", ImGuiTreeNodeFlags_DefaultOpen);
+                const float right = ui::GetCursorPosX() + ui::GetContentRegionAvail().x;
+                bool lookShown = section("Material", true, ImGuiTreeNodeFlags_AllowOverlap);
                 check.mark("material");
-                if (lookShown) {
-                    auto& m = o.material;
-                    if (!o.materialFile.empty()) {
-                        int users = int(std::count_if(level.objects.begin(), level.objects.end(),
-                                                      [&](auto& x) { return x.materialFile == o.materialFile; }));
-                        ui::TextDisabled("%s, %d %s", fs::path(o.materialFile).filename().string().c_str(), users,
-                                         users == 1 ? "object" : "objects");
-                        ui::SameLine();
-                        if (ui::SmallButton("Detach")) { // The selection keeps its values as its own material.
+                if (moreButton("##material menu", right))
+                    ui::OpenPopup("Material menu");
+                check.mark("material menu");
+                if (ui::BeginPopup("Material menu")) {
+                    if (o.materialFile.empty()) {
+                        if (ui::MenuItem("Save as material..."))
+                            run = [this] {
+                                auto path = pickFile(materials, true, "material");
+                                if (path.empty())
+                                    return;
+                                shareMaterial(level.objects[selected].material, path);
+                                importModel(path); // Links every selected object to the new file.
+                            };
+                    } else if (ui::MenuItem("Detach from the file"))
+                        run = [this] { // The selection keeps its values as its own material.
                             Level next = level;
                             auto keep = selection;
                             for (int i : chosen())
                                 next.objects[i].materialFile.clear();
                             replace(std::move(next), selected);
                             selection = keep;
-                            ui::PopItemWidth();
-                            return;
-                        }
-                    } else if (ui::SmallButton("Save as material...")) {
-                        auto path = pickFile(materials, true, "material");
-                        if (!path.empty()) {
-                            try {
-                                shareMaterial(m, path);
-                                importModel(path); // Links every selected object to the new file.
-                            } catch (const std::exception& e) {
-                                message = e.what();
-                                error("studio", "Cannot save material {}: {}", path, e.what());
-                            }
-                            ui::PopItemWidth();
-                            return;
-                        }
+                        };
+                    ui::EndPopup();
+                }
+                if (run) {
+                    attempt(run);
+                    ui::PopItemWidth();
+                    return;
+                }
+                if (lookShown) {
+                    auto& m = o.material;
+                    if (!o.materialFile.empty()) {
+                        int users = int(std::count_if(level.objects.begin(), level.objects.end(),
+                                                      [&](auto& x) { return x.materialFile == o.materialFile; }));
+                        field("File");
+                        ui::Text("%s, %d %s", fs::path(o.materialFile).filename().string().c_str(), users,
+                                 users == 1 ? "object" : "objects");
                     }
+                    field("Color");
                     ui::ColorEdit3("##tint", &m.color.r);
                     changed();
-                    ui::SliderFloat("##metal", &m.metallic, 0, 1, "Metallic  %.2f", ImGuiSliderFlags_AlwaysClamp);
+                    slider("##metal", &m.metallic, 0, 1, "Metallic  %.2f", ImGuiSliderFlags_AlwaysClamp);
                     changed();
-                    ui::SliderFloat("##rough", &m.roughness, .08f, 1, "Roughness  %.2f", ImGuiSliderFlags_AlwaysClamp);
+                    slider("##rough", &m.roughness, .08f, 1, "Roughness  %.2f", ImGuiSliderFlags_AlwaysClamp);
                     changed();
-                    if (!o.terrain && maps(m)) { ui::PopItemWidth(); return; }
                     if (o.terrain && ui::Button("Sculpt and paint..."))
                         terrainOpen = true;
-                    bool pickTexture = !o.terrain && ui::Button("Texture...");
+                    if (!o.terrain)
+                        field("Texture");
+                    bool pickTexture = !o.terrain && ui::Button(m.texture.empty() ? "Choose..." : fs::path(m.texture).filename().string().c_str());
                     check.mark("texture");
                     if (!o.terrain && ui::BeginDragDropTarget()) {
                         auto tex = droppedAsset(true);
@@ -2089,9 +2143,9 @@ struct Studio : entry::AppI {
                             return;
                         }
                     }
-                    if (!o.terrain)
+                    if (!o.terrain && !m.texture.empty())
                         ui::SameLine();
-                    if (!o.terrain && ui::Button("Clear")) {
+                    if (!o.terrain && !m.texture.empty() && flatButton("Clear")) {
                         Level next = level;
                         next.objects[selected].material.texture = "";
                         replace(std::move(next), selected);
@@ -2099,13 +2153,15 @@ struct Studio : entry::AppI {
                         return;
                     }
                 }
+                if (!o.terrain && maps(o.material)) { ui::PopItemWidth(); return; }
                 if (std::exchange(showBody, false))
                     ui::SetNextItemOpen(true);
-                bool bodyShown = ui::CollapsingHeader("Body and parent");
+                bool bodyShown = section("Body and parent");
                 check.mark("body");
                 if (bodyShown) {
                     if (o.role==GameRole::None && o.parent < 0 && !o.model.empty()) {
                         int body = int(o.body);
+                        field("Body");
                         if (ui::Combo("##body", &body, o.terrain ? "No body\0Static\0" : "No body\0Static\0Dynamic\0")) {
                             history(level);
                             setBody(o, Body(body));
@@ -2113,20 +2169,22 @@ struct Studio : entry::AppI {
                         }
                         if (body) {
                             collisionFields(o);
-                            ui::SliderFloat("##mass", &o.mass, .1f, 100, "Mass %.1f kg", ImGuiSliderFlags_AlwaysClamp);
+                            slider("##mass", &o.mass, .1f, 100, "Mass  %.1f kg", ImGuiSliderFlags_AlwaysClamp);
                             check.mark("mass");
                             changed();
                             physicsFields(o);
-                            ui::SliderFloat("##friction", &o.friction, 0, 2, "Friction %.2f", ImGuiSliderFlags_AlwaysClamp);
+                            slider("##friction", &o.friction, 0, 2, "Friction  %.2f", ImGuiSliderFlags_AlwaysClamp);
                             check.mark("friction");
                             changed();
-                            ui::SliderFloat("##bounce", &o.bounce, 0, 1, "Bounce %.2f", ImGuiSliderFlags_AlwaysClamp);
+                            slider("##bounce", &o.bounce, 0, 1, "Bounce  %.2f", ImGuiSliderFlags_AlwaysClamp);
                             changed();
                             if (o.body == Body::Dynamic)
                                 jointFields(o);
                         }
                     }
                     if(o.role!=GameRole::None)ui::TextWrapped("Gameplay roles manage collision settings. Select None to edit the body.");
+                    if (o.body == Body::None)
+                        field("Parent");
                     bool parents = o.body == Body::None && ui::BeginCombo("##parent", o.parent == -1 ? "Root" : level.objects[o.parent].name.c_str());
                     check.mark("parent");
                     if (parents) {
@@ -2153,21 +2211,21 @@ struct Studio : entry::AppI {
             detailFields(level.objects[selected]);
         if (!sim && !level.objects.empty() && level.objects[selected].role == GameRole::None)
             soundFields(), componentFields();
-        ui::Spacing();
-        title("SCENE");
-        planeField();
-        if (ui::CollapsingHeader("Lighting")) {
-            ui::Checkbox("Sun shadows", &level.shadows);
+        if (section("Scene", true))
+            planeField();
+        if (section("Lighting")) {
+            tick("Sun shadows", &level.shadows);
             changed();
-            ui::Text("Sun direction");
+            field("Sun direction");
             if (ui::DragFloat3("##sun", &level.sun.x, .015f, -5, 5))
                 level.sun.y = std::max(level.sun.y, .05f);
             changed();
-            ui::SliderFloat("##power", &level.sunlight, 0, 10, "Sun  %.2f", ImGuiSliderFlags_AlwaysClamp);
+            slider("##power", &level.sunlight, 0, 10, "Sun  %.2f", ImGuiSliderFlags_AlwaysClamp);
             changed();
+            field("Sun color");
             ui::ColorEdit3("##suncolor", &level.sunColor.r);
             changed();
-            ui::SliderFloat("##distance", &level.shadowDistance, 5, 500, "Shadow distance  %.0f m",
+            slider("##distance", &level.shadowDistance, 5, 500, "Shadow distance  %.0f m",
                             ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
             changed();
             const char* types[] = {"Directional", "Point", "Spot"};
@@ -2189,52 +2247,55 @@ struct Studio : entry::AppI {
                     break;
                 }
                 if (l.type != Light::Type::Directional) {
+                    field("Position");
                     ui::DragFloat3("##position", &l.position.x, .05f);
                     changed();
                 }
                 if (l.type != Light::Type::Point) {
+                    field("Direction");
                     ui::DragFloat3("##direction", &l.direction.x, .015f, -1, 1);
                     changed();
                     if (std::abs(l.direction.x) + std::abs(l.direction.y) + std::abs(l.direction.z) < 1e-3f)
                         l.direction = {0, -1, 0}; // A light needs a direction.
                 }
+                field("Color");
                 ui::ColorEdit3("##color", &l.color.r);
                 changed();
-                ui::SliderFloat("##intensity", &l.intensity, 0, l.type == Light::Type::Directional ? 10.f : 200.f,
+                slider("##intensity", &l.intensity, 0, l.type == Light::Type::Directional ? 10.f : 200.f,
                                 "Intensity  %.2f", ImGuiSliderFlags_AlwaysClamp);
                 changed();
                 if (l.type != Light::Type::Directional) {
-                    ui::SliderFloat("##range", &l.range, 0, 100, l.range > 0 ? "Range  %.1f m" : "Range  unlimited",
+                    slider("##range", &l.range, 0, 100, l.range > 0 ? "Range  %.1f m" : "Range  unlimited",
                                     ImGuiSliderFlags_AlwaysClamp);
                     changed();
                 }
                 if (l.type == Light::Type::Spot) {
-                    ui::SliderAngle("##outer", &l.outer, 1, 89, "Outer cone  %.0f deg");
+                    ui::SliderAngle("##outer", &l.outer, 1, 89, named("Outer cone  %.0f deg"));
                     changed();
-                    ui::SliderAngle("##inner", &l.inner, 0, 89, "Inner cone  %.0f deg");
+                    ui::SliderAngle("##inner", &l.inner, 0, 89, named("Inner cone  %.0f deg"));
                     changed();
                     l.inner = std::min(l.inner, l.outer);
                 }
                 if (l.type != Light::Type::Directional) {
-                    ui::Checkbox("Shadows", &l.shadows);
+                    tick("Shadows", &l.shadows);
                     ui::SetItemTooltip("The nearest lights in view get shadows: 16 spots, or 2 points and 4 spots.");
                     changed();
                 }
-                ui::SliderInt("##channel", &l.channel, 0, 64, l.channel ? "On with channel  %d" : "Always on", ImGuiSliderFlags_AlwaysClamp);
+                slider("##channel", &l.channel, 0, 64, l.channel ? "On with  channel %d" : "On with  always", ImGuiSliderFlags_AlwaysClamp);
                 ui::SetItemTooltip("While the scene plays, a Switch or a Day component can turn the light on.");
                 changed();
                 ui::PopID();
             }
             ui::Separator();
-            ui::Text("Environment: %s", level.environment.empty() ? "sky colors"
-                                                                   : fs::path(level.environment).filename().string().c_str());
-            ui::SliderFloat("##ambient", &level.ambient, 0, 4, "Ambient  %.2f", ImGuiSliderFlags_AlwaysClamp);
+            field("Environment");
+            ui::TextUnformatted(level.environment.empty() ? "Sky colors" : fs::path(level.environment).filename().string().c_str());
+            slider("##ambient", &level.ambient, 0, 4, "Ambient  %.2f", ImGuiSliderFlags_AlwaysClamp);
             changed();
             if (level.environment.empty()) {
                 // The environment is rebuilt on a job when no control is active (see frame()).
                 for (auto [label, c] : {std::pair{"Zenith", &level.zenith}, {"Horizon", &level.horizon},
                                         {"Ground", &level.ground}}) {
-                    ui::TextUnformatted(label);
+                    field(label);
                     ui::ColorEdit3((std::string("##") + label).c_str(), &c->r);
                     changed();
                 }
@@ -2263,34 +2324,34 @@ struct Studio : entry::AppI {
                 level.lights.push_back(l);
             }
         }
-        if (ui::CollapsingHeader("Rendering")) {
+        if (section("Rendering")) {
             auto& look = level.look; // Saved in the level.
-            ui::SliderFloat("##exposure", &look.exposure, .1f, 8, "Exposure  %.2f", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+            slider("##exposure", &look.exposure, .1f, 8, "Exposure  %.2f", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
             changed();
-            ui::SliderFloat("##bloom", &look.bloom, 0, 1, "Bloom  %.2f", ImGuiSliderFlags_AlwaysClamp);
+            slider("##bloom", &look.bloom, 0, 1, "Bloom  %.2f", ImGuiSliderFlags_AlwaysClamp);
             changed();
-            ui::SliderFloat("##threshold", &look.threshold, 0, 8, "Bloom threshold  %.2f", ImGuiSliderFlags_AlwaysClamp);
+            slider("##threshold", &look.threshold, 0, 8, "Bloom threshold  %.2f", ImGuiSliderFlags_AlwaysClamp);
             changed();
-            ui::Checkbox("FXAA", &look.antialias);
+            tick("FXAA", &look.antialias);
             changed();
-            ui::Checkbox("Ambient occlusion", &look.ssao);
+            tick("Ambient occlusion", &look.ssao);
             changed();
             if (look.ssao) {
-                ui::SliderFloat("##aoRadius", &look.aoRadius, .1f, 3, "AO radius  %.2f m", ImGuiSliderFlags_AlwaysClamp);
+                slider("##aoRadius", &look.aoRadius, .1f, 3, "AO radius  %.2f m", ImGuiSliderFlags_AlwaysClamp);
                 changed();
-                ui::SliderFloat("##aoStrength", &look.aoStrength, 0, 4, "AO strength  %.2f", ImGuiSliderFlags_AlwaysClamp);
+                slider("##aoStrength", &look.aoStrength, 0, 4, "AO strength  %.2f", ImGuiSliderFlags_AlwaysClamp);
                 changed();
             }
-            ui::SliderFloat("##fog", &look.fog, 0, .3f, look.fog > 0 ? "Fog  %.4f / m" : "Fog  off",
+            slider("##fog", &look.fog, 0, .3f, look.fog > 0 ? "Fog  %.4f / m" : "Fog  off",
                             ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
             changed();
             if (look.fog > 0) {
-                ui::DragFloat("##fogBase", &look.fogBase, .1f, -1000, 1000, "Fog base  %.1f m", ImGuiSliderFlags_AlwaysClamp);
+                drag("##fogBase", &look.fogBase, .1f, -1000, 1000, "Fog base  %.1f m", ImGuiSliderFlags_AlwaysClamp);
                 changed();
-                ui::SliderFloat("##fogHeight", &look.fogHeight, .5f, 500, "Fog height  %.1f m",
+                slider("##fogHeight", &look.fogHeight, .5f, 500, "Fog height  %.1f m",
                                 ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
                 changed();
-                ui::SliderFloat("##fogSun", &look.fogSun, 0, 4, "Sun glow in fog  %.2f", ImGuiSliderFlags_AlwaysClamp);
+                slider("##fogSun", &look.fogSun, 0, 4, "Sun glow in fog  %.2f", ImGuiSliderFlags_AlwaysClamp);
                 changed();
             }
             ui::TextWrapped("Frame graph: %u passes, %u textures, %u views.", stats.passes, stats.targets, stats.views);
@@ -2554,14 +2615,17 @@ struct Studio : entry::AppI {
                 ui::PopItemWidth();
             }
             ui::End();
-            ui::PushStyleVar(ImGuiStyleVar_WindowPadding,{6,3});
-            ui::PushStyleVar(ImGuiStyleVar_FramePadding,{5,2});
-            ui::PushStyleVar(ImGuiStyleVar_ItemSpacing,{5,3});
-            ui::Begin("Toolbar", nullptr, docked | ImGuiWindowFlags_HorizontalScrollbar);
+            ui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{});
+            ui::Begin("Toolbar", nullptr, docked | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+            ui::PopStyleVar();
+            const auto bar = ui::GetWindowPos();
+            ui::GetWindowDrawList()->AddRectFilled(bar, {bar.x + ui::GetWindowWidth(), bar.y + tabHeight()}, ui::GetColorU32(ImGuiCol_TitleBg));
+            ui::PushStyleVar(ImGuiStyleVar_FramePadding, {12 * scaleFactor(), (tabHeight() - ui::GetTextLineHeight()) / 2});
             sceneTabs();
+            ui::PopStyleVar();
+            ui::SetCursorPos({10 * scaleFactor(), tabHeight() + 6 * scaleFactor()});
             toolsRow();
             ui::End();
-            ui::PopStyleVar(3);
             ui::Begin("Content", nullptr, docked);
             try {
                 content();

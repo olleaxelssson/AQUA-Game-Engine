@@ -186,7 +186,7 @@
     void componentText(Component& c, float label) {
         ui::PushID("text");
         ui::AlignTextToFramePadding();
-        ui::TextUnformatted(c.type == "Slider" ? "name" : c.type == "Agent" ? "goal" : "text");
+        ui::TextDisabled("%s", c.type == "Slider" ? "name" : c.type == "Agent" ? "goal" : "text");
         ui::SameLine(label);
         ui::SetNextItemWidth(-1);
         char text[1001];
@@ -203,7 +203,7 @@
     void componentFile(Component& c, const std::string& type, float label) {
         ui::PushID("file");
         ui::AlignTextToFramePadding();
-        ui::TextUnformatted(type.c_str() + 1);
+        ui::TextDisabled("%s", type.c_str() + 1);
         ui::SameLine(label);
         ui::SetNextItemWidth(-1);
         if (ui::BeginCombo("##file", c.file.empty() ? "Choose..." : fs::path(c.file).filename().string().c_str())) {
@@ -238,7 +238,7 @@
         }
         ui::PushID(f->name.c_str());
         ui::AlignTextToFramePadding();
-        ui::TextUnformatted(f->name == "red" ? "color" : (f->name.substr(0, f->name.size() - 3) + "color").c_str());
+        ui::TextDisabled("%s", f->name == "red" ? "color" : (f->name.substr(0, f->name.size() - 3) + "color").c_str());
         ui::SameLine(label);
         ui::SetNextItemWidth(-1);
         if (ui::ColorEdit3("##value", v, ImGuiColorEditFlags_NoInputs))
@@ -281,7 +281,7 @@
         float value = it == c.values.end() ? f.value : it->second;
         ui::PushID(f.name.c_str());
         ui::AlignTextToFramePadding();
-        ui::TextUnformatted(f.name.c_str());
+        ui::TextDisabled("%s", f.name.c_str());
         if (!f.help.empty())
             ui::SetItemTooltip("%s", f.help.c_str());
         ui::SameLine(label);
@@ -304,7 +304,7 @@
             }
         } else if (f.whole && f.low == 0 && f.high == 1) {
             bool on = value > 0;
-            edited = ui::Checkbox("##value", &on);
+            edited = tick("##value", &on);
             value = on;
         } else if (f.choices) {
             int chosen = int(value);
@@ -338,7 +338,7 @@
     }
     void soundFields() {
         auto& s = level.objects[selected].sound;
-        if (s.file.empty() || !ui::CollapsingHeader("Sound", ImGuiTreeNodeFlags_DefaultOpen))
+        if (s.file.empty() || !section("Sound", true))
             return;
         ui::PushID("sound");
         std::string file = s.file; // set after the widgets, because it replaces the level.
@@ -370,7 +370,8 @@
         ui::SetItemTooltip("%s", s.file.c_str());
         ui::SetNextItemWidth(-1);
         int start = int(s.start);
-        if (ui::Combo("##start", &start, "Plays from the start\0Plays when something hits it\0Plays with a channel\0Plays when a script says so\0")) {
+        field("Plays");
+        if (ui::Combo("##start", &start, "From the start\0When something hits it\0With a channel\0When a script says so\0")) {
             history(level);
             s.start = SoundSource::Start(start);
         }
@@ -378,25 +379,25 @@
             ui::TextWrapped("It needs a body or a trigger.");
         if (s.start == SoundSource::Start::Channel) {
             ui::SetNextItemWidth(-1);
-            ui::SliderInt("##channel", &s.channel, 1, 64, "Channel  %d", ImGuiSliderFlags_AlwaysClamp);
+            slider("##channel", &s.channel, 1, 64, "Channel  %d", ImGuiSliderFlags_AlwaysClamp);
             changed();
             ui::SetItemTooltip("A Switch with this number starts it");
         }
         if (s.start != SoundSource::Start::Touch) {
-            ui::Checkbox("Loop", &s.loop);
+            tick("Loop", &s.loop);
             changed();
         }
         ui::SetNextItemWidth(-1);
-        ui::SliderFloat("##volume", &s.volume, 0, 1, "Volume  %.2f", ImGuiSliderFlags_AlwaysClamp);
+        slider("##volume", &s.volume, 0, 1, "Volume  %.2f", ImGuiSliderFlags_AlwaysClamp);
         changed();
         bool everywhere = s.reach <= 0;
-        if (ui::Checkbox("Same everywhere", &everywhere))
+        if (tick("Same everywhere", &everywhere))
             s.reach = everywhere ? 0.f : 20.f;
         changed();
         ui::SetItemTooltip("For music and wind. Else the sound comes from the object.");
         if (!everywhere) {
             ui::SetNextItemWidth(-1);
-            ui::DragFloat("##reach", &s.reach, .2f, .5f, 10000, "Silent at  %.1f m", ImGuiSliderFlags_AlwaysClamp);
+            drag("##reach", &s.reach, .2f, .5f, 10000, "Silent at  %.1f m", ImGuiSliderFlags_AlwaysClamp);
             changed();
         }
         ui::PopID();
@@ -418,12 +419,11 @@
             bool script = fs::exists(scriptFile(c.type));
             ui::PushID(int(k));
             float right = ui::GetCursorPosX() + ui::GetContentRegionAvail().x;
-            bool open = ui::CollapsingHeader(c.type.c_str(), ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap);
+            bool open = section(c.type.c_str(), true, ImGuiTreeNodeFlags_AllowOverlap);
             if (type && !type->help.empty())
                 ui::SetItemTooltip("%s", type->help.c_str());
             ui::OpenPopupOnItemClick("component menu", ImGuiPopupFlags_MouseButtonRight);
-            ui::SameLine(right - ui::CalcTextSize("...").x - 2 * ui::GetStyle().FramePadding.x);
-            if (ui::SmallButton("..."))
+            if (moreButton("##menu", right))
                 ui::OpenPopup("component menu");
             check.mark("menu:" + c.type);
             if (ui::BeginPopup("component menu")) {
@@ -465,13 +465,13 @@
                         label = std::max(label, ui::CalcTextSize(f.name.c_str()).x);
                     if (!type->file.empty())
                         label = std::max(label, ui::CalcTextSize(type->file.c_str()).x);
-                    label = std::min(label + 16 * scaleFactor() + ui::GetCursorPosX(), right * .5f);
+                    label = std::clamp(label + 16 * scaleFactor() + ui::GetCursorPosX(), right * .38f, right * .5f);
                     if (!type->file.empty())
                         componentFile(c, type->file, label);
                     if (type->text)
                         componentText(c, label);
                     if (c.type == "Navigation") {
-                        ui::Checkbox("Show the walkable floor", &showWalkable);
+                        tick("Show the walkable floor", &showWalkable);
                         check.mark("show walkable");
                         if (showWalkable && !walkProblem.empty())
                             ui::TextWrapped("%s", walkProblem.c_str());
@@ -492,8 +492,7 @@
             history(std::move(old));
         }
         ui::Spacing();
-
-        if (primary("Add component", {-1, 0})) {
+        if (button("Add component", "plus", Look::Filled, ui::GetContentRegionAvail().x / scaleFactor())) {
             componentQuery[0] = 0;
             scriptFiles.clear();
             std::error_code ec;

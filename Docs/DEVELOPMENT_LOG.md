@@ -2,6 +2,18 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-22 (62) — Return to the hub, and the new look of the main editor
+
+- When you open or create a project in the hub, the X of the window closes the project and shows the hub. AQUA asks about each tab with unsaved changes. Cancel keeps the project open. A project from `--project` or a double-click closes AQUA as before. TestStudio covers Save, Don't save and Cancel with two changed tabs.
+- The main editor follows the Figma file "AQUA Editor UI": top bar, scene tabs, view bar, object list, Inspector, Content, Console and status bar.
+- `Studio/icons.hpp` holds the line icons as paths from the Figma file. `Studio/look.inl` draws them, and holds the shared buttons, rows, sliders, check boxes and section headers. No font or library was added. The heavier letters are the same Roboto file, drawn darker.
+- 100% now means letters of 13 pixels, as in the design. Earlier it was 15.
+- Prefab actions are in the menu beside the object's name. Save as material and Detach are in the menu of the Material header. PBR maps is a section.
+- Log, Profiler and Issues are pages: one shows at a time.
+- A section header must not add an item before `CollapsingHeader`, because that takes the `SetNextItemOpen` of the caller. TestColliders found this.
+- Passed: TestStudio, TestTabs, TestParents, TestColliders, TestDeveloper, TestCreate, TestRecovery, TestWeather and TestLaunch. Pictures at 100%, 150% and in the big view were inspected.
+- Not done: the hub, tool windows, dialogs and menus have the new colors and text size, but not their new layouts. The arrow of a list box and the red, green and blue marks of a color are still those of Dear ImGui.
+
 ## 2026-12-22 (61) — Story editor
 
 **Tools > Story** edits a graph of steps, in the way of articy, and games run it.

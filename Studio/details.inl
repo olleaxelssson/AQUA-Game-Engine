@@ -10,7 +10,7 @@
             shownDetail = -1;
             return;
         }
-        const bool open = ui::CollapsingHeader("Detail group", o.details.empty() ? 0 : ImGuiTreeNodeFlags_DefaultOpen);
+        const bool open = section("Detail group", !o.details.empty());
         check.mark("detail group");
         if (!open || o.details.empty())
             shownDetail = -1;
@@ -25,7 +25,7 @@
             ui::TextWrapped("Now %.1f %% of the picture's height: %s", now.size * 100, now.step ? std::format("step {}", now.step).c_str() : "the object itself");
             auto show = [&](int step) {
                 bool on = shownDetail == step;
-                if (ui::Checkbox("Show", &on))
+                if (tick("Show", &on))
                     shownDetail = on ? step : -1;
                 check.mark("show detail " + std::to_string(step));
                 ui::SetItemTooltip("Draw this in the 3D view at any distance");
@@ -49,11 +49,12 @@
                 bool remove = ui::SmallButton("Remove");
                 float percent = s.below * 100;
                 const float most = k ? o.details[k - 1].below * 99.9f : 1000, least = k + 1 < o.details.size() ? o.details[k + 1].below * 100.1f : .01f;
-                if (ui::DragFloat("##below", &percent, std::max(.01f, percent * .01f), least, most, "Below  %.2f %% of the height", ImGuiSliderFlags_AlwaysClamp))
+                if (drag("##below", &percent, std::max(.01f, percent * .01f), least, most, "Below  %.2f %% of the height", ImGuiSliderFlags_AlwaysClamp))
                     s.below = percent / 100;
                 check.mark("detail below " + std::to_string(k + 1));
                 changed();
                 int kind = int(s.show);
+                field("Draws");
                 if (ui::Combo("##show", &kind, "Mesh\0Impostor\0Nothing\0")) {
                     history(level);
                     s.show = DetailStep::Show(kind);
@@ -64,6 +65,7 @@
                     ui::TextDisabled("Pictures of the object, 2 triangles. About 23 MB.");
                 if (s.show == DetailStep::Show::Mesh) {
                     std::string model = s.model;
+                    field("Mesh");
                     if (ui::BeginCombo("##model", model.empty() ? "Own mesh" : fs::path(model).filename().string().c_str())) {
                         if (ui::Selectable("Own mesh", model.empty()))
                             model.clear();
@@ -93,7 +95,7 @@
                     }
                     if (auto mesh = s.model.empty() ? info : gpu->mesh(s.model)) {
                         if (mesh->levels.size() > 1) {
-                            ui::SliderInt("##level", &s.level, 0, int(mesh->levels.size()) - 1, s.level ? "At least simplified  %d" : "Simplified by itself", ImGuiSliderFlags_AlwaysClamp);
+                            slider("##level", &s.level, 0, int(mesh->levels.size()) - 1, s.level ? "At least simplified  %d" : "Simplified by itself", ImGuiSliderFlags_AlwaysClamp);
                             changed();
                         }
                         ui::TextDisabled("Up to %u triangles", triangles(*mesh, s.level));
@@ -109,7 +111,7 @@
             }
             ui::Separator();
             float band = o.detailBand * 100;
-            if (ui::SliderFloat("##band", &band, 0, 50, "Steadiness  %.0f %%", ImGuiSliderFlags_AlwaysClamp))
+            if (slider("##band", &band, 0, 50, "Steadiness  %.0f %%", ImGuiSliderFlags_AlwaysClamp))
                 o.detailBand = band / 100;
             changed();
             ui::SetItemTooltip("How far past a limit the size must go before the step changes. 0 can flicker.");

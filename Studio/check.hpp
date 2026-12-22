@@ -154,6 +154,7 @@ struct EditorCheck {
             // Type a position and a mass that a scene cannot have.
             click(138, "PositionX", false, ctrl);
             type(148, "1e39");
+            click(157, "material"); // Makes room for the body.
             click(164, "transform");
             click(174, "body");
             click(184, "mass", false, ctrl);

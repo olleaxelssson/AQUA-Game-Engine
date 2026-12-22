@@ -3,7 +3,7 @@
     Level newScene() const { return level.plane == Plane::None ? Level{} : flatLevel(level.plane); } // Of the same kind as this one.
     void planeField() {
         int plane = int(level.plane);
-        ui::SetNextItemWidth(-1);
+        field("Kind");
         if (ui::Combo("##plane", &plane, "3D level\0002D level, from the side\0002D level, from above\0")) {
             history(level);
             level.plane = Plane(plane);

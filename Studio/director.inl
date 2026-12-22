@@ -206,21 +206,21 @@
     }
     void courseFields(Object& o) {
         if (o.role == GameRole::Sweeper) {
-            ui::SliderFloat("##travel", &o.travel, 0, 12, "Travel +/- %.1f m", ImGuiSliderFlags_AlwaysClamp);
+            slider("##travel", &o.travel, 0, 12, "Travel  +/- %.1f m", ImGuiSliderFlags_AlwaysClamp);
             changed();
-            ui::SliderFloat("##period", &o.period, .5f, 15, "Period %.2f s", ImGuiSliderFlags_AlwaysClamp);
+            slider("##period", &o.period, .5f, 15, "Period  %.2f s", ImGuiSliderFlags_AlwaysClamp);
             changed();
-            ui::SliderFloat("##phase", &o.phase, 0, 1, "Phase %.2f", ImGuiSliderFlags_AlwaysClamp);
+            slider("##phase", &o.phase, 0, 1, "Phase  %.2f", ImGuiSliderFlags_AlwaysClamp);
             changed();
         } else if (o.role == GameRole::Boost || o.role == GameRole::Shield) {
-            ui::SliderFloat("##duration", &o.duration, .25f, 20, "Duration %.2f s", ImGuiSliderFlags_AlwaysClamp);
+            slider("##duration", &o.duration, .25f, 20, "Duration  %.2f s", ImGuiSliderFlags_AlwaysClamp);
             changed();
             if (o.role == GameRole::Boost) {
-                ui::SliderFloat("##boost", &o.boost, 1, 3, "Speed %.2fx", ImGuiSliderFlags_AlwaysClamp);
+                slider("##boost", &o.boost, 1, 3, "Speed  %.2fx", ImGuiSliderFlags_AlwaysClamp);
                 changed();
             }
         } else if (o.role == GameRole::Checkpoint) {
-            ui::SliderFloat("##penalty", &o.penalty, 0, 30, "Penalty %.1f s", ImGuiSliderFlags_AlwaysClamp);
+            slider("##penalty", &o.penalty, 0, 30, "Penalty  %.1f s", ImGuiSliderFlags_AlwaysClamp);
             changed();
         }
     }

@@ -68,7 +68,7 @@ function Start-Game($name,$from,$api){
     @{name=$name;process=$p}
 }
 Wait-All @((Start-Game 'game-d3d11' 'export' 'd3d11'),(Start-Game 'game-vk' 'export' 'vk'),(Start-Game 'game-gl' 'export' 'gl'),(Start-Game 'apart' 'exportapart' 'd3d11'))
-function Read-View($run){[Picture]::Middle("$root/$run/Game/$run.tga",232,122,763,314)} # The 3D view of AQUA.
+function Read-View($run){[Picture]::Middle("$root/$run/Game/$run.tga",232,112,763,328)} # The 3D view of AQUA.
 $still=[Picture]::Differ((Read-View 'before'),(Read-View 'after'))
 $game=[Picture]::Middle("$root/game-d3d11/game-d3d11.tga",0,0,0,0)
 $play=[Picture]::Differ($game,(Read-View 'play'))

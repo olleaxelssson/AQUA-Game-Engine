@@ -151,31 +151,31 @@
     }
     void partFields(ColliderPart& p) {
         constexpr auto clamp = ImGuiSliderFlags_AlwaysClamp;
-        ui::TextDisabled("Local center (m)");
+        field("Center (m)");
         ui::DragFloat3("##center", &p.center.x, .01f, -10000, 10000, "%.3f", clamp);
         changed();
         if (p.kind != Collider::Sphere) {
-            ui::TextDisabled("Rotation (degrees)");
+            field("Turn (deg)");
             ui::DragFloat3("##turn", &p.rotation.x, .5f, -360, 360, "%.1f", clamp);
             changed();
         }
         if (p.kind == Collider::Box) {
-            ui::TextDisabled("Size (m)");
+            field("Size (m)");
             ui::DragFloat3("##size", &p.size.x, .01f, .01f, 10000, "%.3f", clamp);
             changed();
         } else {
-            ui::DragFloat("Radius", &p.size.x, .01f, .01f, 5000, "%.3f m", clamp);
+            drag("##radius", &p.size.x, .01f, .01f, 5000, "Radius  %.3f m", clamp);
             if (p.kind == Collider::Capsule)
                 p.size.y = std::max(p.size.y, 2 * p.size.x);
             changed();
             if (p.kind == Collider::Capsule) {
-                ui::DragFloat("Height", &p.size.y, .01f, 2 * p.size.x, 10000, "%.3f m", clamp);
+                drag("##height", &p.size.y, .01f, 2 * p.size.x, 10000, "Height  %.3f m", clamp);
                 changed();
             }
         }
     }
     void colliderParts(Object& o) {
-        ui::Checkbox("Show colliders", &showColliders);
+        tick("Show colliders", &showColliders);
         if (o.customShape) {
             shapeButton(0);
             partFields(*o.customShape);
@@ -200,7 +200,7 @@
                     p.size = fittedPart(o, p.kind).size;
                 }
                 ui::BeginDisabled(o.trigger);
-                ui::Checkbox("Trigger", &p.trigger);
+                tick("Trigger", &p.trigger);
                 changed();
                 ui::EndDisabled();
                 partFields(p);
@@ -256,6 +256,8 @@
     }
     void collisionFields(Object& o) {
         const char* shapes[] = {"Automatic shape", "Box", "Sphere", "Capsule", "Convex hull", "Exact mesh"};
+        if (!o.terrain)
+            field("Shape");
         if (!o.terrain && ui::BeginCombo("##collider", shapes[int(o.collider)])) {
             for (int i = 0; i < int(Collider::Count); i++) {
                 bool exact = Collider(i) == Collider::Mesh, allowed = !exact || (o.body == Body::Fixed && !o.trigger);
@@ -273,12 +275,12 @@
         if (!o.terrain)
             colliderParts(o);
         int layer = o.layer;
-        if (ui::SliderInt("##layer", &layer, 0, 15, "Layer  %d", ImGuiSliderFlags_AlwaysClamp))
+        if (slider("##layer", &layer, 0, 15, "Layer  %d", ImGuiSliderFlags_AlwaysClamp))
             o.layer = uint8_t(layer);
         changed();
         if (o.body == Body::Fixed && !o.terrain) {
             ui::BeginDisabled(std::any_of(o.colliders.begin(), o.colliders.end(), [](auto& p) { return !p.trigger; }));
-            if (ui::Checkbox("Primary trigger", &o.trigger) && o.collider == Collider::Mesh)
+            if (tick("Primary trigger", &o.trigger) && o.collider == Collider::Mesh)
                 o.collider = Collider::Hull; // Triggers cannot use the exact mesh.
             if (o.trigger)
                 dropJoints();
@@ -317,10 +319,7 @@
             const bool turns = k >= 3;
             const float unit = turns ? 180 / pi : 1, most = turns ? 180.f : 100.f;
             ui::PushID(100 + k);
-            ui::AlignTextToFramePadding();
-            ui::TextUnformatted(names[k]);
-            ui::SameLine(100 * scaleFactor());
-            ui::SetNextItemWidth(-1);
+            field(names[k]);
             int mode = int(a.mode);
             if (ui::Combo("##mode", &mode, "Locked\0Limited\0Free\0")) {
                 history(level);
@@ -348,16 +347,16 @@
                 if (a.drive != JointAxis::Drive::None) {
                     const bool speed = a.drive == JointAxis::Drive::Speed;
                     float target = a.target * unit;
-                    if (ui::DragFloat("##target", &target, turns ? 1 : .01f, -3600, 3600, speed ? turns ? "Speed  %.0f deg/s" : "Speed  %.2f m/s" : turns ? "Place  %.0f deg" : "Place  %.2f m", ImGuiSliderFlags_AlwaysClamp))
+                    if (drag("##target", &target, turns ? 1 : .01f, -3600, 3600, speed ? turns ? "Speed  %.0f deg/s" : "Speed  %.2f m/s" : turns ? "Place  %.0f deg" : "Place  %.2f m", ImGuiSliderFlags_AlwaysClamp))
                         a.target = target / unit;
                     check.mark(std::string("target ") + names[k]);
                     changed();
-                    ui::DragFloat("##force", &a.force, 5, 0, 1e6f, turns ? "At most %.0f Nm" : "At most %.0f N", ImGuiSliderFlags_AlwaysClamp);
+                    drag("##force", &a.force, 5, 0, 1e6f, turns ? "At most  %.0f Nm" : "At most  %.0f N", ImGuiSliderFlags_AlwaysClamp);
                     changed();
                     if (!speed) {
-                        ui::DragFloat("##bounces", &a.bounces, .02f, .05f, 60, "Swings %.2f times a second", ImGuiSliderFlags_AlwaysClamp);
+                        drag("##bounces", &a.bounces, .02f, .05f, 60, "Swings  %.2f times a second", ImGuiSliderFlags_AlwaysClamp);
                         changed();
-                        ui::DragFloat("##damping", &a.damping, .01f, 0, 100, "Damping %.2f", ImGuiSliderFlags_AlwaysClamp);
+                        drag("##damping", &a.damping, .01f, 0, 100, "Damping  %.2f", ImGuiSliderFlags_AlwaysClamp);
                         changed();
                     }
                 }
@@ -375,12 +374,14 @@
             using Type = BodyJoint::Type;
             ui::PushID(int(k));
             int type = int(j.type);
+            field("Type");
             if (ui::Combo("##type", &type, "Weld\0Ball\0Hinge\0Slider\0Rope\0Configurable\0")) {
                 history(level);
                 j.type = Type(type);
                 j.limited = false, j.low = j.high = 0; // Radians and meters do not mix.
             }
-            if (ui::BeginCombo("##to", j.to < 0 ? "To the world" : ("To " + level.objects[j.to].name).c_str())) {
+            field("Connects to");
+            if (ui::BeginCombo("##to", j.to < 0 ? "The world" : level.objects[j.to].name.c_str())) {
                 for (int i = -1; i < int(level.objects.size()); i++) {
                     if (i == selected || (i >= 0 && (level.objects[i].body == Body::None || level.objects[i].trigger)))
                         continue;
@@ -393,19 +394,19 @@
                 }
                 ui::EndCombo();
             }
-            ui::TextUnformatted("Anchor in the model");
+            field("Anchor (model)");
             ui::DragFloat3("##anchor", &j.anchor.x, .01f, -100, 100, "%.2f", ImGuiSliderFlags_AlwaysClamp);
             changed();
             ui::SetItemTooltip("A box reaches from -0.5 to 0.5.");
             if (j.type == Type::Hinge || j.type == Type::Slider) {
-                ui::TextUnformatted("Axis");
+                field("Axis");
                 ui::DragFloat3("##axis", &j.axis.x, .01f, -1, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
                 if (length(j.axis) < .01f)
                     j.axis = {0, 1, 0};
                 changed();
                 ui::SetItemTooltip("In the object's own directions");
                 bool hinge = j.type == Type::Hinge;
-                if (ui::Checkbox("Limits", &j.limited) && j.limited && j.low >= j.high)
+                if (tick("Limits", &j.limited) && j.limited && j.low >= j.high)
                     j.low = hinge ? -pi / 2 : -1, j.high = hinge ? pi / 2 : 1;
                 changed();
                 if (j.limited) {
@@ -422,7 +423,7 @@
             if (j.type == Type::Configurable)
                 axisFields(j);
             if (j.type == Type::Rope) {
-                ui::TextUnformatted("Rope to its other end");
+                field("To its end");
                 ui::DragFloat3("##rope", &j.rope.x, .02f, -100, 100, "%.2f m", ImGuiSliderFlags_AlwaysClamp);
                 if (length(j.rope) < .02f)
                     j.rope = {0, .02f, 0};
@@ -524,25 +525,27 @@
         ui::End();
     }
     bool maps(Material& m) {
-        if (!ui::TreeNode("PBR maps"))
+        if (!section("PBR maps"))
             return false;
-        ui::TreePop();
-        ui::TextDisabled("Emissive color");
+        field("Emissive");
         ui::ColorEdit3("##emissive", &m.emissive.r, ImGuiColorEditFlags_Float | ImGuiColorEditFlags_HDR);
         m.emissive.r = std::clamp(m.emissive.r, 0.f, 1000.f);
         m.emissive.g = std::clamp(m.emissive.g, 0.f, 1000.f);
         m.emissive.b = std::clamp(m.emissive.b, 0.f, 1000.f);
         changed();
-        ui::SliderFloat("##normalStrength", &m.normalScale, 0, 4, "Normal  %.2f", ImGuiSliderFlags_AlwaysClamp);
+        slider("##normalStrength", &m.normalScale, 0, 4, "Normal  %.2f", ImGuiSliderFlags_AlwaysClamp);
         changed();
-        ui::SliderFloat("##aoMap", &m.occlusionStrength, 0, 1, "Occlusion  %.2f", ImGuiSliderFlags_AlwaysClamp);
+        slider("##aoMap", &m.occlusionStrength, 0, 1, "Occlusion  %.2f", ImGuiSliderFlags_AlwaysClamp);
         changed();
         for (auto [name, slot] : {std::pair{"Normal map", &Material::normal},
                                   {"Metal / rough", &Material::surface},
                                   {"Occlusion", &Material::occlusion},
                                   {"Emission", &Material::emission}}) {
             ui::PushID(name);
-            bool browse = ui::Button(name);
+            field(name);
+            bool browse = ui::Button((m.*slot).empty() ? "Choose..." : fs::path(m.*slot).filename().string().c_str());
+            if (!(m.*slot).empty())
+                ui::SetItemTooltip("%s", (m.*slot).c_str());
             std::optional<std::string> next;
             if (ui::BeginDragDropTarget()) {
                 auto tex = droppedAsset(true);
@@ -550,12 +553,12 @@
                 if (tex && assetKind(extension(*tex)) && std::string(assetKind(extension(*tex))) == "image")
                     next = *tex;
             }
-            ui::SameLine();
-            if (ui::SmallButton("Clear"))
-                next = "";
+            if (!(m.*slot).empty()) {
+                ui::SameLine();
+                if (flatButton("Clear"))
+                    next = "";
+            }
             ui::PopID();
-            if (!(m.*slot).empty())
-                ui::TextWrapped("%s", (m.*slot).c_str());
             if (browse) {
                 auto f = pickFile(images);
                 if (!f.empty())
@@ -695,7 +698,7 @@
         roadRenderer.submit(uint16_t(width), uint16_t(height), car.pos.x, car.pos.z);
     }
     void toolMenu() {
-        if (ui::Button("Tools"))
+        if (flatButton("Tools"))
             ui::OpenPopup("Tools menu");
         check.mark("tools");
         if (ui::BeginPopup("Tools menu")) {
@@ -742,8 +745,4 @@
             }
             ui::EndPopup();
         }
-        ui::SameLine();
-        if (ui::Button("Settings"))
-            settingsOpen = true;
-        check.mark("settings");
     }

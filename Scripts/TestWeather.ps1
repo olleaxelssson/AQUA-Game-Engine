@@ -68,7 +68,7 @@ $night=[Picture]::Middle("$root/night-d3d11/night-d3d11.tga",0,0,0,0)
 $noon=[Picture]::Middle("$root/noon/noon.tga",0,0,0,0)
 $dusk=[Picture]::Middle("$root/dusk/dusk.tga",0,0,0,0)
 if(!([Picture]::Mean($noon) -gt [Picture]::Mean($dusk)*1.5 -and [Picture]::Mean($dusk) -gt [Picture]::Mean($night)*1.3)){throw "Evening does not get darker: $([Picture]::Mean($noon)), $([Picture]::Mean($dusk)), $([Picture]::Mean($night))"}
-$others=@{'night-vk'=[Picture]::Middle("$root/night-vk/night-vk.tga",0,0,0,0);'night-gl'=[Picture]::Middle("$root/night-gl/night-gl.tga",0,0,0,0);'AQUA'=[Picture]::Middle("$root/play/Game/play.tga",232,122,763,314)}
+$others=@{'night-vk'=[Picture]::Middle("$root/night-vk/night-vk.tga",0,0,0,0);'night-gl'=[Picture]::Middle("$root/night-gl/night-gl.tga",0,0,0,0);'AQUA'=[Picture]::Middle("$root/play/Game/play.tga",232,112,763,328)}
 $differences=foreach($name in $others.Keys){
     $by=[Picture]::Differ($night,$others[$name])
     if($by -gt 4){throw "$name shows another night: $by"}
