@@ -110,8 +110,20 @@ JPH::RefConst<JPH::Shape> trunksOf(const Object& o, const Level& level) {
         return made(JPH::RotatedTranslatedShapeSettings(all.mSubShapes[0].mPosition, all.mSubShapes[0].mRotation, all.mSubShapes[0].mShapePtr), o);
     return made(all, o);
 }
-// level: for the solid plants of a terrain.
-JPH::RefConst<JPH::Shape> shapeFor(const Object& o, const Level* level = nullptr) {
+JPH::Quat partTurn(const ColliderPart& p) {
+    return turnOf(p.rotation * (pi / 180.f));
+}
+JPH::RefConst<JPH::Shape> primitive(const ColliderPart& p) {
+    auto s = p.size;
+    if (p.kind == Collider::Box)
+        return new JPH::BoxShape(j(s) * .5f, .004f);
+    if (p.kind == Collider::Capsule && s.y > 2 * s.x)
+        return new JPH::CapsuleShape(s.y * .5f - s.x, s.x);
+    return new JPH::SphereShape(s.x);
+}
+JPH::RefConst<JPH::Shape> primaryShape(const Object& o, const Level* level = nullptr) {
+    if (auto& p = o.customShape)
+        return new JPH::RotatedTranslatedShape(j(p->center), partTurn(*p), primitive(*p));
     auto scale = j(o.transform.scale);
     auto kind = o.collider;
     if (auto& t = o.terrain) {
@@ -179,13 +191,24 @@ JPH::RefConst<JPH::Shape> shapeFor(const Object& o, const Level* level = nullptr
     }
     return new JPH::RotatedTranslatedShape(centre, turn, shape);
 }
+JPH::RefConst<JPH::Shape> shapeFor(const Object& o, const Level* level) {
+    auto first = primaryShape(o, level);
+    if (std::none_of(o.colliders.begin(), o.colliders.end(), [](auto& p) { return !p.trigger; }))
+        return first;
+    JPH::StaticCompoundShapeSettings parts;
+    parts.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), first);
+    for (auto& p : o.colliders)
+        if (!p.trigger)
+            parts.AddShape(j(p.center), partTurn(p), primitive(p));
+    return made(parts, o);
+}
 } // namespace
 std::vector<Vec3> colliderEdges(const Object& object) {
     struct Release {
         ~Release() { releaseImports(); }
     } release;
     registerTypes();
-    auto shape = shapeFor(object);
+    auto shape = primaryShape(object);
     // Jolt lists triangles for the inner shape only.
     auto offset = JPH::Vec3::sZero();
     auto turn = JPH::Quat::sIdentity();
@@ -285,6 +308,47 @@ struct Physics::Data {
     };
     std::map<std::pair<size_t, size_t>, Touch> touches;
     std::vector<Contact> events;
+    // Query sensors at the final body pose. They never affect inertia, solid contacts or raycasts.
+    struct Sensor {
+        size_t owner, slot;
+        JPH::RefConst<JPH::Shape> shape;
+        std::set<size_t> inside;
+        JPH::RMat44 pose(Data& d) const {
+            auto& p = d.level.objects[owner].colliders[slot - 1];
+            return d.system.GetBodyInterface().GetWorldTransform(d.ids[owner]) *
+                   JPH::RMat44::sRotationTranslation(partTurn(p), j(p.center));
+        }
+        Contact event(size_t other, bool begin) const {
+            return {std::min(owner, other), std::max(owner, other), begin, true, 0, owner, slot};
+        }
+    };
+    std::vector<Sensor> sensors;
+    void overlaps() {
+        auto& api = system.GetBodyInterface();
+        for (auto& s : sensors) {
+            std::set<size_t> now;
+            auto id = ids[s.owner];
+            if (api.IsAdded(id)) {
+                auto layer = api.GetObjectLayer(id);
+                JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> hits;
+                system.GetNarrowPhaseQuery().CollideShape(s.shape, JPH::Vec3::sReplicate(1), s.pose(*this), {},
+                    JPH::RVec3::sZero(), hits, system.GetDefaultBroadPhaseLayerFilter(layer), system.GetDefaultLayerFilter(layer),
+                    JPH::IgnoreSingleBodyFilter(id));
+                for (auto& hit : hits.mHits) {
+                    auto other = listener.objects.at(hit.mBodyID2.GetIndexAndSequenceNumber());
+                    if (level.objects[s.owner].body == Body::Dynamic || level.objects[other].body == Body::Dynamic)
+                        now.insert(other);
+                }
+            }
+            for (auto i : now)
+                if (!s.inside.contains(i))
+                    events.push_back(s.event(i, true));
+            for (auto i : s.inside)
+                if (!now.contains(i))
+                    events.push_back(s.event(i, false));
+            s.inside.swap(now);
+        }
+    }
     bool awake(size_t i) {
         auto& api = system.GetBodyInterface();
         return !api.IsAdded(ids[i]) || api.IsActive(ids[i]);
@@ -404,6 +468,9 @@ void Physics::add(const std::vector<size_t>& at, const Level& level, const Shape
         if (id.IsInvalid())
             throw std::runtime_error("Cannot create body");
         d.ids[at[n]] = id;
+        for (size_t k = 0; k < o.colliders.size(); ++k)
+            if (o.colliders[k].trigger)
+                d.sensors.push_back({at[n], k + 1, primitive(o.colliders[k]), {}});
         d.listener.objects[id.GetIndexAndSequenceNumber()] = at[n];
         if (o.trigger)
             d.listener.sensors[id.GetIndexAndSequenceNumber()] = true;
@@ -467,6 +534,16 @@ void Physics::detachBodies(const std::vector<size_t>& at) {
     auto& d = *data;
     auto& api = d.system.GetBodyInterface();
     const std::set<size_t> gone(at.begin(), at.end());
+    std::erase_if(d.sensors, [&](auto& s) {
+        bool removed = gone.contains(s.owner);
+        std::erase_if(s.inside, [&](size_t i) {
+            if (!removed && !gone.contains(i))
+                return false;
+            d.events.push_back(s.event(i, false));
+            return true;
+        });
+        return removed;
+    });
     std::erase_if(d.links, [&](auto& l) {
         if (!gone.contains(l.object))
             return false;
@@ -527,6 +604,7 @@ void Physics::step(float dt) {
         throw std::runtime_error("Physics capacity exceeded");
     data->last = dt;
     data->collect();
+    data->overlaps();
 }
 Vec3 Physics::position(size_t index) const {
     auto id=data->ids.at(index);
@@ -800,6 +878,13 @@ Vec3 Character::floorVelocity() const {
     return {v.GetX(), v.GetY(), v.GetZ()};
 }
 std::vector<size_t> Character::touching() const {
+    std::vector<size_t> out;
+    for (auto& contact : contactSlots())
+        if (out.empty() || out.back() != contact.first)
+            out.push_back(contact.first);
+    return out;
+}
+std::vector<std::pair<size_t, size_t>> Character::contactSlots() const {
     auto& w = data->world;
     auto layer = JPH::ObjectLayerPairFilterMask::sGetObjectLayer(1, 0xffff);
     struct Triggers : JPH::BodyFilter {
@@ -809,11 +894,24 @@ std::vector<size_t> Character::touching() const {
     w.system.GetNarrowPhaseQuery().CollideShape(data->body->GetShape(), JPH::Vec3::sReplicate(1), data->body->GetCenterOfMassTransform(), {},
                                                 JPH::RVec3::sZero(), found, w.system.GetDefaultBroadPhaseLayerFilter(layer),
                                                 w.system.GetDefaultLayerFilter(layer), triggers);
-    std::vector<size_t> out;
+    std::vector<std::pair<size_t, size_t>> out;
     for (auto& hit : found.mHits)
-        out.push_back(w.listener.objects.at(hit.mBodyID2.GetIndexAndSequenceNumber()));
+        out.emplace_back(w.listener.objects.at(hit.mBodyID2.GetIndexAndSequenceNumber()), 0);
+    for (auto& s : w.sensors) {
+        auto id = w.ids[s.owner];
+        auto& api = w.system.GetBodyInterface();
+        if (!api.IsAdded(id) || !w.pairs.ShouldCollide(layer, api.GetObjectLayer(id)))
+            continue;
+        auto pose = s.pose(w);
+        JPH::TransformedShape volume(pose.GetTranslation(), pose.GetQuaternion(), s.shape, id);
+        JPH::AnyHitCollisionCollector<JPH::CollideShapeCollector> hit;
+        volume.CollideShape(data->body->GetShape(), JPH::Vec3::sReplicate(1), data->body->GetCenterOfMassTransform(), {},
+                            JPH::RVec3::sZero(), hit);
+        if (hit.HadHit())
+            out.emplace_back(s.owner, s.slot);
+    }
     if (auto on = floor())
-        out.push_back(*on);
+        out.emplace_back(*on, 0);
     std::sort(out.begin(), out.end());
     out.erase(std::unique(out.begin(), out.end()), out.end());
     return out;

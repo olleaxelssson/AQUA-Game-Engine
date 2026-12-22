@@ -410,6 +410,16 @@ void Level::validate() const {
               o.material.metallic <= 1) ||
             int(o.body) < 0 || int(o.body) > 2)
             throw std::runtime_error("Invalid object " + o.name);
+        auto validPart = [](const ColliderPart& p) {
+            auto s = p.size;
+            return p.kind >= Collider::Box && p.kind <= Collider::Capsule && good(p.center) && good(p.rotation) && good(s) &&
+                s.x >= .01f && s.y >= .01f && s.z >= .01f && std::max({s.x,s.y,s.z}) <= 10000 &&
+                (p.kind != Collider::Capsule || s.y >= 2 * s.x);
+        };
+        if (o.colliders.size() > 15 || (o.terrain && (o.customShape || !o.colliders.empty())) ||
+            (o.customShape && (!validPart(*o.customShape) || o.customShape->kind != o.collider || o.customShape->trigger)) ||
+            std::any_of(o.colliders.begin(), o.colliders.end(), [&](auto& p) { return !validPart(p) || (o.trigger && !p.trigger); }))
+            throw std::runtime_error("Invalid collider component on " + o.name);
         if (o.collider >= Collider::Count)
             throw std::runtime_error("Unknown collision shape on " + o.name);
         if (o.collider == Collider::Mesh && (o.body == Body::Dynamic || o.trigger))
@@ -762,6 +772,21 @@ void Level::save(const std::filesystem::path& path) const {
                 f << " " << i << " " << int(objects[i].collider);
         f << "\n";
     }
+    size_t parts = 0;
+    for (auto& o : objects)
+        parts += o.customShape.has_value() + o.colliders.size();
+    if (parts) {
+        f << "SHAPES " << parts << "\n";
+        for (size_t i = 0; i < objects.size(); ++i) {
+            auto write = [&](const ColliderPart& p, bool primary) {
+                f << i << " " << primary << " " << int(p.kind) << " " << p.trigger << " " << p.center << p.rotation << p.size << "\n";
+            };
+            if (objects[i].customShape)
+                write(*objects[i].customShape, true);
+            for (auto& p : objects[i].colliders)
+                write(p, false);
+        }
+    }
     size_t joints = 0;
     for (auto& o : objects)
         joints += o.joints.size();
@@ -958,6 +983,28 @@ Level Level::load(const std::filesystem::path& path, bool asSaved) {
             if (!(f >> index >> kind) || index >= level.objects.size() || kind < 0 || kind >= int(Collider::Count))
                 throw std::runtime_error("Invalid collision shapes");
             level.objects[index].collider = Collider(kind);
+        }
+        more = bool(f >> magic);
+    }
+    if (more && magic == "SHAPES") {
+        size_t n, index;
+        if (!(f >> n) || n > level.objects.size() * 16)
+            throw std::runtime_error("Invalid collider count");
+        while (n--) {
+            ColliderPart p;
+            int kind;
+            bool primary;
+            if (!(f >> index >> primary >> kind >> p.trigger >> p.center >> p.rotation >> p.size) ||
+                index >= level.objects.size() || kind < int(Collider::Box) || kind > int(Collider::Capsule))
+                throw std::runtime_error("Invalid collider component");
+            p.kind = Collider(kind);
+            auto& o = level.objects[index];
+            if (primary) {
+                if (o.customShape)
+                    throw std::runtime_error("Duplicate primary collider");
+                o.customShape = p;
+            } else
+                o.colliders.push_back(p);
         }
         more = bool(f >> magic);
     }

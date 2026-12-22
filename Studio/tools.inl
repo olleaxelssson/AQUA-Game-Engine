@@ -127,6 +127,111 @@
                 message = "Could not save Studio.scale";
         }
     }
+    ColliderPart fittedPart(const Object& o, Collider kind) const {
+        ColliderPart p;
+        p.kind = kind;
+        auto s = o.transform.scale;
+        if (auto info = meshOf(o)) {
+            auto c = info->center, e = info->extent;
+            p.center = {c.x*s.x, c.y*s.y, c.z*s.z};
+            s = {2*e.x*s.x, 2*e.y*s.y, 2*e.z*s.z};
+        }
+        s = {std::clamp(s.x, .05f, 10000.f), std::clamp(s.y, .05f, 10000.f), std::clamp(s.z, .05f, 10000.f)};
+        if (kind == Collider::Sphere)
+            s.x = std::max({s.x, s.y, s.z}) * .5f;
+        if (kind == Collider::Capsule) {
+            if (s.x > s.y && s.x >= s.z)
+                std::swap(s.x, s.y), p.rotation.z = 90;
+            else if (s.z > s.y)
+                std::swap(s.z, s.y), p.rotation.x = 90;
+            s.x = std::max(s.x, s.z) * .5f;
+        }
+        p.size = s;
+        return p;
+    }
+    void partFields(ColliderPart& p) {
+        constexpr auto clamp = ImGuiSliderFlags_AlwaysClamp;
+        ui::TextDisabled("Local center (m)");
+        ui::DragFloat3("##center", &p.center.x, .01f, -10000, 10000, "%.3f", clamp);
+        changed();
+        if (p.kind != Collider::Sphere) {
+            ui::TextDisabled("Rotation (degrees)");
+            ui::DragFloat3("##turn", &p.rotation.x, .5f, -360, 360, "%.1f", clamp);
+            changed();
+        }
+        if (p.kind == Collider::Box) {
+            ui::TextDisabled("Size (m)");
+            ui::DragFloat3("##size", &p.size.x, .01f, .01f, 10000, "%.3f", clamp);
+            changed();
+        } else {
+            ui::DragFloat("Radius", &p.size.x, .01f, .01f, 5000, "%.3f m", clamp);
+            if (p.kind == Collider::Capsule)
+                p.size.y = std::max(p.size.y, 2 * p.size.x);
+            changed();
+            if (p.kind == Collider::Capsule) {
+                ui::DragFloat("Height", &p.size.y, .01f, 2 * p.size.x, 10000, "%.3f m", clamp);
+                changed();
+            }
+        }
+    }
+    void colliderParts(Object& o) {
+        ui::Checkbox("Show colliders", &showColliders);
+        if (o.customShape) {
+            partFields(*o.customShape);
+            if (ui::SmallButton("Restore automatic fit")) {
+                history(level);
+                o.customShape.reset();
+            }
+        } else if (o.collider <= Collider::Capsule && ui::SmallButton("Edit shape")) {
+            history(level);
+            if (o.collider == Collider::Auto)
+                o.collider = o.model == "@sphere" ? Collider::Sphere : o.model == "@bean" ? Collider::Capsule : Collider::Box;
+            o.customShape = fittedPart(o, o.collider);
+            showColliders = true;
+        }
+        for (size_t i = 0; i < o.colliders.size(); ++i) {
+            auto& p = o.colliders[i];
+            ui::PushID(int(i));
+            bool remove = false;
+            if (ui::TreeNode("##part", "%s %d  /  %s", p.trigger ? "Trigger" : "Collider", int(i + 1), shapeNames[int(p.kind)])) {
+                int type = int(p.kind) - 1;
+                if (ui::Combo("##type", &type, "Box\0Sphere\0Capsule\0")) {
+                    history(level);
+                    p.kind = Collider(type + 1);
+                    p.size = fittedPart(o, p.kind).size;
+                }
+                ui::BeginDisabled(o.trigger);
+                ui::Checkbox("Trigger", &p.trigger);
+                changed();
+                ui::EndDisabled();
+                partFields(p);
+                remove = ui::SmallButton("Remove shape");
+                ui::TreePop();
+            }
+            ui::PopID();
+            if (remove) {
+                history(level);
+                o.colliders.erase(o.colliders.begin() + i);
+                break;
+            }
+        }
+        ui::BeginDisabled(o.colliders.size() >= 15);
+        if (ui::SmallButton("Add collider")) {
+            history(level);
+            o.colliders.push_back(fittedPart(o, Collider::Box));
+            o.colliders.back().trigger = o.trigger;
+            showColliders = true;
+        }
+        ui::SameLine();
+        if (ui::SmallButton("Add trigger")) {
+            history(level);
+            o.colliders.push_back(fittedPart(o, Collider::Sphere));
+            o.colliders.back().trigger = true;
+            showColliders = true;
+        }
+        check.mark("add trigger");
+        ui::EndDisabled();
+    }
     void collisionFields(Object& o) {
         const char* shapes[] = {"Automatic shape", "Box", "Sphere", "Capsule", "Convex hull", "Exact mesh"};
         if (!o.terrain && ui::BeginCombo("##collider", shapes[int(o.collider)])) {
@@ -143,17 +248,21 @@
         }
         if (!o.terrain)
             ui::SetItemTooltip("The shape that collides. Developer > Overlays > Colliders shows it.");
+        if (!o.terrain)
+            colliderParts(o);
         int layer = o.layer;
         if (ui::SliderInt("##layer", &layer, 0, 15, "Layer  %d", ImGuiSliderFlags_AlwaysClamp))
             o.layer = uint8_t(layer);
         changed();
         if (o.body == Body::Fixed && !o.terrain) {
-            if (ui::Checkbox("Trigger", &o.trigger) && o.collider == Collider::Mesh)
+            ui::BeginDisabled(std::any_of(o.colliders.begin(), o.colliders.end(), [](auto& p) { return !p.trigger; }));
+            if (ui::Checkbox("Primary trigger", &o.trigger) && o.collider == Collider::Mesh)
                 o.collider = Collider::Hull; // Triggers cannot use the exact mesh.
             if (o.trigger)
                 dropJoints();
             changed();
-            ui::SetItemTooltip("Track overlaps without solid contact");
+            ui::SetItemTooltip("Make the primary shape passable. Use Add trigger to keep it solid.");
+            ui::EndDisabled();
         }
         if (ui::TreeNode("Collision mask")) {
             if (ui::SmallButton("All")) {

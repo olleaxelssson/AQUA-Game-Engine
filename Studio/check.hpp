@@ -9,7 +9,7 @@
 struct EditorCheck {
     int frame = 0;
     bool director = false, recoveryTest = false;
-    bool fps=false;
+    bool fps=false, colliderCheck=false;
     bool forest = false;
     bool course = false, campaign = false, author = false, developer = false, terrain = false, components = false, autosave = false, stopRecover = false, tabs = false, undo = false, tree = false, create = false, assets = false;
     float marbleX = 0, marbleZ = 0, targetX = 0;
@@ -255,6 +255,20 @@ struct EditorCheck {
             click(146, "tools");
             click(156, "campaign");
             click(168, "enable menu");
+            return;
+        }
+        if (colliderCheck) {
+            click(8, "row:1");
+            click(13, "transform");
+            click(19, "add component");
+            const std::string query = "capsule collider";
+            if (frame >= 28 && frame < 28 + int(query.size())) {
+                const uint8_t ch[4] = {uint8_t(query[frame - 28]), 0, 0, 0};
+                inputChar(1, ch);
+            }
+            inputSetKeyState(entry::Key::Return, 0, frame == 48);
+            click(60, "add trigger");
+            click(76, "Save");
             return;
         }
         if (components) {

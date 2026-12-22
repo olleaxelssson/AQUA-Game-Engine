@@ -614,7 +614,7 @@ struct Components::Data {
             if (off.contains(i) || (level.objects[i].parent >= 0 && hidden.contains(size_t(level.objects[i].parent))))
                 hidden.insert(i);
     }
-    std::set<size_t> walked; // What the player touches.
+    std::set<std::pair<size_t, size_t>> walked; // Object and sensor slot.
     std::vector<Physics::Contact> contacts;
     std::vector<Heard> heard;
     std::map<std::string, float> kept;
@@ -659,9 +659,9 @@ struct Components::Data {
         }
         sender = before;
     }
-    void touch(size_t object, size_t other, bool begin) {
+    void touch(size_t object, size_t other, bool begin, size_t slot = 0) {
         for (auto i : of[object])
-            run(parts[i], [&](Behaviour& b) { b.touch(other, begin); });
+            run(parts[i], [&](Behaviour& b) { slot ? b.sensor(slot, other, begin) : b.touch(other, begin); });
     }
 };
 Components::Components(const Level&, Physics& physics, std::map<std::string, float> kept, const Memory* memory)
@@ -778,13 +778,14 @@ Components::Memory Components::remove(const std::vector<size_t>& at) {
     for (auto& e : d.physics.contacts()) // The end of what they touched.
         for (auto [object, other] : {std::pair{e.a, e.b}, {e.b, e.a}})
             if (!gone.contains(object))
-                d.touch(object, other, e.begin);
+                d.touch(object, other, e.begin, object == e.sensorOwner ? e.sensorSlot : 0);
     auto out = memory(at);
     for (auto i : at) {
         d.moving.erase(i), d.off.erase(i);
-        d.sent.erase(i), d.motions.erase(i), d.rigs.erase(i), d.waiting.erase(i), d.walked.erase(i);
+        d.sent.erase(i), d.motions.erase(i), d.rigs.erase(i), d.waiting.erase(i);
         d.level.objects[i] = {.name = "(empty)", .model = ""};
     }
+    std::erase_if(d.walked, [&](auto& p) { return gone.contains(p.first); });
     std::erase_if(d.heard, [&](auto& h) { return gone.contains(h.object); });
     std::erase_if(d.contacts, [&](auto& c) { return gone.contains(c.a) || gone.contains(c.b); });
     std::erase_if(d.parts, [&](auto& p) { return gone.contains(p.object); });
@@ -837,19 +838,20 @@ void Components::step(float dt, const Character* walker) {
         if (e.begin && (e.trigger || e.speed > .3f)) // Slower: it only settles.
             for (auto i : {e.a, e.b})
                 d.hit(i, e.trigger ? 1.f : std::min(1.f, e.speed / 5));
-        d.touch(e.a, e.b, e.begin), d.touch(e.b, e.a, e.begin);
+        d.touch(e.a, e.b, e.begin, e.a == e.sensorOwner ? e.sensorSlot : 0);
+        d.touch(e.b, e.a, e.begin, e.b == e.sensorOwner ? e.sensorSlot : 0);
     }
-    std::set<size_t> walked;
+    decltype(d.walked) walked;
     if (walker)
-        for (auto i : walker->touching())
+        for (auto i : walker->contactSlots())
             walked.insert(i);
     auto old = std::exchange(d.walked, walked);
     for (auto i : walked)
         if (!old.contains(i))
-            d.touch(i, player, true), d.hit(i, 1);
+            d.touch(i.first, player, true, i.second), d.hit(i.first, 1);
     for (auto i : old)
         if (!walked.contains(i))
-            d.touch(i, player, false);
+            d.touch(i.first, player, false, i.second);
     std::erase_if(d.owed, [&](auto& o) {
         if (--o.steps > 0)
             return false;

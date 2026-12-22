@@ -9,6 +9,8 @@
     void rolePicker(Object& o) {
         if (o.model.empty() || o.terrain || o.parent >= 0)
             return;
+        if (o.customShape || !o.colliders.empty())
+            return; // Course roles require the original automatic shape.
         int role = int(o.role);
         if (ui::Combo("##gameRole", &role,
                       "Gameplay  /  None\0Player\0Pickup\0Hazard\0Finish\0Sweeper\0Shield\0Boost\0Checkpoint\0")) {

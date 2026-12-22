@@ -233,6 +233,72 @@ int run(int argc, char** argv) {
         std::cout << "Shared edit and simulation hierarchy passed\n";
     }
     {
+        Level scene;
+        Object gate, ball;
+        gate.body = Body::Fixed;
+        gate.collider = Collider::Box;
+        gate.customShape = ColliderPart{Collider::Box, {-2, 0, 0}, {}, {1, 4, 1}};
+        gate.colliders = {{Collider::Capsule, {2, 0, 0}, {}, {.5f, 4, 1}},
+                          {Collider::Sphere, {}, {}, {1, 1, 1}, true},
+                          {Collider::Box, {}, {0, 90, 0}, {8, 4, 3}, true}};
+        ball.body = Body::Dynamic;
+        ball.transform.scale = {.5f, .5f, .5f};
+        scene.objects = {gate, ball};
+        savePrefab(scene, 0, "compound.prefab");
+        auto prefab = loadPrefab("compound.prefab");
+        std::filesystem::remove("compound.prefab");
+        CHECK(prefab.size() == 1 && prefab[0].customShape && prefab[0].colliders.size() == 3 && prefab[0].colliders[2].trigger)
+        scene.save("compound.level");
+        auto loaded = Level::load("compound.level");
+        std::filesystem::remove("compound.level");
+        auto& root = loaded.objects[0];
+        CHECK(root.customShape && root.customShape->center.x == -2 && root.colliders.size() == 3)
+        CHECK(root.colliders[2].rotation.y == 90 && root.colliders[1].trigger)
+        Physics sim(loaded);
+        auto ray = [&](float x) { return sim.raycast({x, 1, -6}, {0, 0, 1}, 12); };
+        CHECK(!ray(0) && ray(-2) && ray(2) && std::abs(ray(2)->distance - 5.5f) < .02f)
+        Character person(sim, {0, 0, 2});
+        CHECK(person.touching() == std::vector<size_t>{0})
+        CHECK(person.contactSlots().size() == 1 && person.contactSlots().front().second == 3)
+        person.place({0, 0, 0});
+        CHECK(person.contactSlots().size() == 2 && person.touching().size() == 1)
+        auto step = [&]() { sim.step(1.f / 120); return sim.contacts(); };
+        auto events = step();
+        CHECK(events.size() == 2 && events[0].begin && events[0].trigger && events[0].sensorOwner == 0 &&
+              events[0].sensorSlot == 2 && events[1].sensorSlot == 3)
+        CHECK(step().empty())
+        auto pose = sim.pose(1);
+        pose.position.z = 3.9f; // Near the end of the box rotated by 90 degrees.
+        sim.pose(1, pose);
+        events = step();
+        CHECK(events.size() == 1 && !events.front().begin && events.front().sensorSlot == 2)
+        sim.enable(0, false);
+        events = step();
+        CHECK(events.size() == 1 && !events.front().begin && events.front().sensorSlot == 3 && person.touching().empty())
+        sim.enable(0, true);
+        CHECK(step().size() == 1)
+        pose.position = {-1.3f, 0, 0};
+        sim.pose(1, pose);
+        events = step();
+        CHECK(std::any_of(events.begin(), events.end(), [](auto& e) { return e.begin && !e.trigger; }))
+        // Move the entire compound. Both solids and the two sensors must follow the dynamic root.
+        scene.objects[0].body = Body::Dynamic;
+        scene.objects[1].body = Body::Fixed;
+        Physics moving(scene);
+        moving.step(1.f / 120);
+        CHECK(moving.contacts().size() == 2)
+        auto shifted = moving.pose(0);
+        shifted.position.x = 10;
+        moving.pose(0, shifted);
+        moving.step(1.f / 120);
+        auto ends = moving.contacts();
+        CHECK(ends.size() == 2 && !ends[0].begin && !ends[1].begin)
+        CHECK(moving.raycast({8, 1, -6}, {0, 0, 1}, 12) && moving.raycast({12, 1, -6}, {0, 0, 1}, 12))
+        root.colliders[0].size.y = .1f;
+        CHECK(rejects([&] { loaded.validate(); }))
+        std::cout << "Compound shapes and independent sensors passed\n";
+    }
+    {
         // Collision shapes. The arch is 4 m wide and 3 m high, with an opening 2 m wide and 2 m high.
         std::ofstream obj("arch.obj");
         int base = 0;

@@ -409,7 +409,7 @@
             history(std::move(old));
         }
         ui::Spacing();
-        ui::BeginDisabled(o.components.size() >= 8);
+
         if (primary("Add component", {-1, 0})) {
             componentQuery[0] = 0;
             scriptFiles.clear();
@@ -421,7 +421,6 @@
             ui::OpenPopup("Add component list");
         }
         check.mark("add component");
-        ui::EndDisabled();
         componentList();
     }
     void componentList() {
@@ -441,10 +440,11 @@
                 return;
             if (group != in)
                 ui::SeparatorText(group = in);
-            bool chosen = ui::Selectable(name.c_str(), false, problem.empty() ? 0 : ImGuiSelectableFlags_Disabled);
+            bool full = o.components.size() >= 8 && (std::string_view(in) == "Gameplay" || std::string_view(in) == "Scripts" || std::string_view(in) == "New");
+            bool chosen = ui::Selectable(name.c_str(), false, problem.empty() && !full ? 0 : ImGuiSelectableFlags_Disabled);
             if (ui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
                 ui::SetTooltip("%s%s%s", help.c_str(), problem.empty() ? "" : "\n", problem.c_str());
-            if (chosen || (enter && !pick && problem.empty() && *componentQuery))
+            if (chosen || (enter && !pick && !full && problem.empty() && *componentQuery))
                 pick = std::move(run);
         };
         auto body = [&](const char* name, const char* help, Body kind, bool trigger) {
@@ -473,7 +473,33 @@
                 entry("Scripts", name, "Not built yet", "", [this, name] { addComponent(name); });
         body("Rigid body", "Falls, rolls and gets pushed", Body::Dynamic, false);
         body("Static collider", "Solid and does not move by itself", Body::Fixed, false);
-        body("Trigger", "Notices what enters it, and is not solid", Body::Fixed, true);
+        auto addShape = [&](const char* name, Collider kind, bool trigger) {
+            std::string problem = o.model.empty() || o.parent >= 0 || o.terrain || o.role != GameRole::None ? "Select a root model without a course role." :
+                o.colliders.size() >= 15 ? "This body already has 16 shapes." : o.trigger && !trigger ? "Turn off Primary trigger first." : "";
+            entry("Physics", name, trigger ? "Add an independent pass-through zone" : "Add a solid shape to this body", problem, [this, kind, trigger] {
+                auto next = level;
+                auto& target = next.objects.at(selected);
+                auto part = fittedPart(target, kind);
+                part.trigger = trigger;
+                if (target.body == Body::None && !trigger) {
+                    setBody(target, Body::Fixed);
+                    target.collider = kind;
+                    target.customShape = part;
+                } else
+                    target.colliders.push_back(part);
+                next.validate();
+                history(level);
+                level = std::move(next);
+                showColliders = showBody = true;
+            });
+        };
+        if (o.body == Body::None)
+            body("Trigger", "Notices what enters it, and is not solid", Body::Fixed, true);
+        else
+            addShape("Trigger", Collider::Sphere, true);
+        addShape("Box collider", Collider::Box, false);
+        addShape("Sphere collider", Collider::Sphere, false);
+        addShape("Capsule collider", Collider::Capsule, false);
         entry("Audio", "Sound", "Plays a sound file from this object", o.sound.file.empty() ? "" : "The object already has a sound. Use a child object for one more.",
               [this] {
                   if (auto file = pickFile(soundFiles); !file.empty())

@@ -2,6 +2,22 @@
 
 A component gives an object behaviour while the scene plays. An object can have up to eight.
 
+## Edit colliders in AQUA
+
+1. Select a root model in the hierarchy. Open **Body and parent**. Set **Static** for a tree or **Dynamic** for a prop that can fall.
+2. Select **Capsule** for the main shape of a tree. Click **Edit shape**. Set the center, rotation, radius and height to fit the trunk. Height includes both caps. Use **Restore automatic fit** to follow the model size again.
+3. Click **Add collider**. Expand the new row. Select **Capsule** and adjust it to fit a branch. Both shapes move as one body. You can also search for **Box collider**, **Sphere collider** or **Capsule collider** under **Add component**.
+4. Click **Add trigger**. Expand its row and increase the radius to cover the interaction area. Leave **Primary trigger** off so the trunk stays solid. Turn on **Show colliders** to see trigger volumes in pink.
+5. Add **Switch** to respond to a touch. Save the level. Walk into the zone and check that the trunk blocks you.
+
+Each body can have one primary shape and 15 extra shapes. These use no behaviour slots. A manually edited shape uses meters relative to the object origin. Its size stays fixed when the visual model changes scale. The capsule axis is local Y before rotation. Each shape shares the body's collision layers. Terrain retains its own collision system.
+
+An extra trigger follows the body without changing its mass or blocking raycasts. It detects the walking player and body pairs with at least one dynamic body. Each zone tracks overlap at the end of each physics step. A very fast object can cross a thin zone between steps.
+
+In a C++ behaviour, override `void sensor(size_t slot, size_t other, bool begin)` to respond to a specific extra trigger. The slot is the row number in **Body and parent**, starting at 1. Removing a row renumbers later rows. The walking player uses `engine::player`. The default handler calls `touch(other, begin)`. A script can receive a separate solid contact while the trigger is active.
+
+Existing levels keep automatic fitting until you edit a shape. Use an updated AQUA and Player to open levels with the new shape records.
+
 ## Make a lift with a switch
 
 1. Add a box for the lift. In **Body and parent**, set its body to **Static**.

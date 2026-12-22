@@ -135,6 +135,13 @@ struct SoundSource {
     bool operator==(const SoundSource&) const = default;
 };
 bool validComponentName(const std::string& name); // 1 to 40 letters, digits and underscores. Also for fields.
+// Primitive measurements in metres in the body's frame, independent of visual scale.
+// For spheres and capsules size.x is the radius, size.y is total capsule height.
+struct ColliderPart {
+    Collider kind = Collider::Box;
+    Vec3 center{}, rotation{}, size{1, 1, 1};
+    bool trigger = false;
+};
 struct Object {
     std::string name = "Box", model = "@box"; // An empty model makes a transform-only group.
     // With the model "@terrain", and only then. The object can be Fixed or have no body, with the Auto shape.
@@ -149,6 +156,8 @@ struct Object {
     std::string prefab;
     Body body = Body::None;
     Collider collider = Collider::Auto;
+    std::optional<ColliderPart> customShape; // Overrides the fitted primary primitive.
+    std::vector<ColliderPart> colliders; // Additional solids and independent sensors.
     std::vector<BodyJoint> joints; // At most 8, on Dynamic objects only.
     std::vector<Component> components; // At most 8.
     SoundSource sound;
@@ -415,8 +424,10 @@ class Physics {
         bool begin;   // false: the bodies separated (or left the trigger).
         bool trigger; // One of the two is a trigger.
         float speed = 0; // How fast the bodies came together at begin, in meters per second.
+        size_t sensorOwner = size_t(-1), sensorSlot = 0;
     };
-    // Contacts that began or ended since the last call, step by step. One event for each pair of bodies. A pair that
+    // Extra sensors report independent events. The slot is one-based, zero for ordinary contacts.
+    // Contacts that began or ended since the last call, step by step. One event per body pair and sensor slot. A pair that
     // comes to rest keeps touching.
     std::vector<Contact> contacts();
     // The current ends of every joint in world space, for drawing ropes.
@@ -459,6 +470,7 @@ class Character {
     bool grounded() const;
     std::optional<size_t> floor() const; // The object it stands on.
     Vec3 floorVelocity() const;          // Of a driven platform, not a Dynamic body. Add it to the velocity for move() to ride along.
+    std::vector<std::pair<size_t, size_t>> contactSlots() const; // Object and extra sensor slot, zero for floor or primary.
     std::vector<size_t> touching() const; // The triggers it is in and the object it stands on.
 };
 // One step of walking: eases towards wish (m/s, level), falls, and jumps from the ground. Moves the body and returns the

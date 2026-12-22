@@ -305,6 +305,7 @@ struct Studio : entry::AppI {
             check.developer |= check.enabled && arg == "--developer-check";
             check.forest |= check.enabled && arg == "--forest-check";
             check.components |= check.enabled && arg == "--component-check";
+            check.colliderCheck |= check.enabled && arg == "--collider-check";
             check.stopRecover |= arg == "--stop-recover";
             check.stopBig |= arg == "--stop-big";
             check.terrain |= check.enabled && arg == "--terrain-check";

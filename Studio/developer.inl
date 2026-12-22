@@ -95,6 +95,9 @@
     const Outline& outline(const Object& o) {
         auto& s = o.transform.scale;
         auto key = std::format("{} {} {} {} {}", int(o.collider), s.x, s.y, s.z, o.model);
+        if (auto& p = o.customShape)
+            key += std::format(" {} {} {} {} {} {} {} {} {}", p->center.x, p->center.y, p->center.z,
+                               p->rotation.x, p->rotation.y, p->rotation.z, p->size.x, p->size.y, p->size.z);
         if (auto it = outlines.find(key); it != outlines.end())
             return it->second;
         if (outlines.size() > 256) // Dragging a size makes a new outline each frame.
@@ -126,6 +129,7 @@
             throw std::runtime_error("An exact mesh needs a static body that is not a trigger");
         if (o.terrain && shape != Collider::Auto)
             throw std::runtime_error("Terrain collides with its own surface");
+        o.customShape.reset();
         o.collider = shape;
     }
     bool shown(int i) const {
@@ -211,6 +215,16 @@
                          selection.contains(i) ? IM_COL32(255, 214, 92, 255) : IM_COL32(190, 200, 215, 110));
             if (showColliders && o.body != Body::None && !o.terrain) { // Terrain collides where it is drawn.
                 auto color = o.trigger ? IM_COL32(240, 110, 240, 255) : o.body == Body::Dynamic ? IM_COL32(255, 165, 70, 255) : IM_COL32(90, 235, 205, 255);
+                for (auto& p : o.colliders) {
+                    Object part;
+                    part.collider = p.kind;
+                    part.customShape = p;
+                    auto s = o.transform.scale;
+                    auto at = [&](Vec3 v) { return along(poses[i], {v.x / s.x, v.y / s.y, v.z / s.z}); };
+                    auto& points = outline(part).points;
+                    for (size_t k = 0; k + 1 < points.size(); k += 2)
+                        line(at(points[k]), at(points[k + 1]), p.trigger ? IM_COL32(240, 110, 240, 255) : color);
+                }
                 if (o.model == "@sphere" && o.collider == Collider::Auto) {
                     Vec3 c = along(poses[i], {}), a = along(poses[i], {.5f, 0, 0}, 0), b = along(poses[i], {0, .5f, 0}, 0),
                          d = along(poses[i], {0, 0, .5f}, 0);

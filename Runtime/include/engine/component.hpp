@@ -14,6 +14,8 @@ class Behaviour {
     virtual void start() {}          // Once, before the first step. Every object of the level is ready.
     virtual void update(float) {}    // Before each physics step, with its length in seconds.
     virtual void touch(size_t, bool) {} // After a step: another body, or the player, came (true) or left (false).
+    // Extra trigger on this object. Default to the usual touch behaviour for existing scripts.
+    virtual void sensor(size_t /*slot*/, size_t other, bool begin) { touch(other, begin); }
     // For a Region that goes away and comes back, and for a player who goes on later, see world.hpp. load gets the values of
     // save, after start.
     virtual std::vector<float> save() const { return {}; }
