@@ -104,6 +104,7 @@ class Player : public entry::AppI {
     Level level;
     std::optional<Animations> animations;
     std::optional<Physics> physics;
+    std::vector<Matrix> places;
     std::optional<Components> parts; // Declared after physics, so they are destroyed first.
     std::optional<Sounds> sounds;
     std::optional<Regions> regions;
@@ -282,7 +283,7 @@ class Player : public entry::AppI {
                 all[i] = i;
             placeBodies(*physics, level, all, from->own.poses);
         }
-        parts.emplace(level, *physics, std::move(kept), from ? &from->own.memory : nullptr);
+        parts.emplace(*physics, std::move(kept), from ? &from->own.memory : nullptr);
         sounds.emplace(level, !automated);
         sounds->volume(settings.sound);
         regions.emplace(level, *physics, *parts, *sounds, *jobs);
@@ -542,7 +543,7 @@ class Player : public entry::AppI {
         camera.eye = body->feet() + Vec3{0, 1.6f, 0};
         camera.target = camera.eye + heading(yaw) * std::cos(pitch) + Vec3{0, std::sin(pitch), 0};
         camera.fov = settings.view, camera.nearPlane = .05f;
-        auto places = physics->matrices();
+        physics->matrices(places);
         if (ready)
             sounds->update(*parts, places, camera, paused);
         auto shown = animations->shown(*gpu, level, parts->motions(), parts->hidden());

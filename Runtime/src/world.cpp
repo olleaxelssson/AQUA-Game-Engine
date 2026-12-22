@@ -83,7 +83,6 @@ struct Regions::Data {
         for (auto i : r.slots)
             r.poses.push_back(physics.pose(i));
         std::vector<size_t> gone = std::exchange(r.slots, {});
-        physics.remove(gone); // First: what it touched hears that it left.
         r.memory = parts.remove(gone);
         sounds.remove(gone);
         for (auto i : gone) {

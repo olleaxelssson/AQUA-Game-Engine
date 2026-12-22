@@ -2,6 +2,14 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-22 (54) — Shared objects during Play
+
+Studio and Player now construct components from the physics session. Both use the same live objects for local transforms. The original level stays separate so Stop can restore it. Studio motion preview also uses `placeObjects`. Both applications reuse the matrix array across frames.
+
+For streamed regions, [Components::remove](Components.md#object-state-during-play) now detaches the bodies and delivers contact ends before saving script data and clearing the objects. Code that calls this method directly must omit the earlier call to `Physics::remove`. The level and save formats are unchanged.
+
+The new core test reproduced a stale child transform after `Physics::drive` and passed after the change. It also checks reparenting, save and reload, matrix storage reuse, hiding descendants and restoring a region. Rebuilt Studio and Player. TestParents, TestRegions and TestLevels passed on Direct3D 11, Vulkan and OpenGL.
+
 ## 2026-12-22 (53) — Settings and icon for games, solid plants, motors, springs and breaking joints
 
 - **Settings.** Exported games have a Settings menu: sound, mouse speed, field of view, quality, screen's rate, full screen. They are in `Settings.txt` beside the controls. New: `Sounds::volume`.

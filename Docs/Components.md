@@ -127,12 +127,18 @@ engine::registerComponent({"Alarm", "Rings after a touch", {{"seconds", 3, 0, 60
 ```
 
 1. Register the type before you make `Components`.
-2. Make a `Physics` and a `Components` from the same level.
+2. Create `Physics physics(level);` and then `Components parts(physics);`. Keep physics alive until you destroy the components.
 3. Call `Components::step` in place of `Physics::step`.
 4. Do not draw the objects in `Components::hidden`.
 5. For regions, make `Regions` (`engine/world.hpp`) and call its `update` once each frame, between steps.
 6. Each frame, call `Components::light` with the level that you draw. Give its result to `Lighting::air`, and call `Lighting::sky`.
 7. After a step, look at `Components::leaving`. `Player/main.cpp` shows how to load the next level.
+
+### Object state during Play
+
+Studio and Player keep an editable or loaded level separate from the running simulation. Physics owns the runtime copy. Components read and change the objects in this copy. Use `parts.object(i)` for the local transform. For the current world transforms, including dynamic bodies, pass a reusable `std::vector<Matrix>` to `physics.matrices(poses)`. Each call replaces the previous frame.
+
+`Regions` manages the lifetime of streamed objects. If you unload them yourself, call `parts.remove(indices)` once. It detaches the bodies, sends the last contact events and saves script state before it clears the objects. Calling `physics.remove(indices)` first clears the data that the scripts need. To reload, call `physics.add` before `parts.add` and pass the saved memory to `parts.add`.
 
 In a behaviour, `world` has `move`, `show`, `leave`, `keep`, `kept`, `play` (the sound of an object, see [Sound.md](Sound.md)), `send`, `on`, `object` and `physics`. `self` is the object's index. An error stops that component only, and goes to the log. Studio does not have the types of your program: it shows a message and keeps them in the file. To have a type in both, put it in `GameScripts/` and add the file to your program too.
 

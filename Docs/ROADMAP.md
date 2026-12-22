@@ -41,7 +41,7 @@ Use the [runtime tests](../Scripts/BuildEngine.cmd) for engine changes. Check ed
 | CPU profiling scopes | Done | `ENGINE_PROFILE("name")` records per-frame timings. Studio shows them. |
 | Shared transform decomposition | Done | `engine::decompose` turns a matrix into position, Euler rotation and scale. The glTF importer and the Studio gizmo use it. |
 | Modules: Core, Graphics, Physics, Assets, Scene, Audio, Input, Editor | Partial | Source is split by file. All of it is still in one static library. Split into libraries when a second consumer needs only part of it. |
-| One scene model | Done | `Level` is the scene of AQUA and of games. `placeObjects` places children for editing and for physics. `reparentObjects`, `appendObjects` and `mapReferences` keep references right. `Scene` stays for programs that build a scene in code, such as Highland. Replacing the objects of `Level` by entities was considered and not done: it changes every part of AQUA and adds nothing for users. |
+| One scene model | Done | Studio and Player use `Level`. Editing, motion preview and physics evaluate the hierarchy with `placeObjects`. Physics and components share the [running objects](Components.md#object-state-during-play). `reparentObjects`, `appendObjects` and `mapReferences` update references. Programs that create their own entities, including Highland, still use `Scene`. |
 | Remove the editor dependency on the bgfx example host | Planned | Needs a small window and input layer (SDL3 or GLFW) and a direct ImGui backend. |
 
 ## 2. Asset pipeline

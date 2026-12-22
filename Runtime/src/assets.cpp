@@ -349,8 +349,13 @@ bool validComponentName(const std::string& name) {
     return !name.empty() && name.size() <= 40 && std::all_of(name.begin(), name.end(), [](unsigned char c) { return c < 128 && (std::isalnum(c) || c == '_'); });
 }
 std::vector<Matrix> Level::matrices() const {
+    std::vector<Matrix> out;
+    matrices(out);
+    return out;
+}
+void Level::matrices(std::vector<Matrix>& out) const {
     validate();
-    return placeObjects(objects);
+    placeObjects(objects, out);
 }
 static auto& operator<<(std::ostream& f, Vec3 v) { return f << v.x << " " << v.y << " " << v.z << " "; }
 static auto& operator>>(std::istream& f, Vec3& v) { return f >> v.x >> v.y >> v.z; }

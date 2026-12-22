@@ -223,6 +223,7 @@ struct Level {
     PostSettings look; // Pass it to Lighting::render. Files store it only when it differs from the defaults.
     void validate() const;
     std::vector<Matrix> matrices() const;
+    void matrices(std::vector<Matrix>& out) const; // Reuse storage between frames.
     void save(const std::filesystem::path& path) const;
     // asSaved: keep the copies of shared materials and prefabs that the level holds, and do not read their files. For an
     // autosave, which can hold changes that those files do not have yet.
@@ -231,6 +232,7 @@ struct Level {
 // Where each object is in the world. An object follows its parent, which comes before it in the list. body gives the pose of
 // an object that physics moves. Level::matrices and Physics::matrices both use this, so editing and playing agree.
 std::vector<Matrix> placeObjects(const std::vector<Object>& objects, const std::function<std::optional<Matrix>(size_t)>& body = {});
+void placeObjects(const std::vector<Object>& objects, std::vector<Matrix>& out, const std::function<std::optional<Matrix>(size_t)>& body = {});
 // Changes the object indexes that an object refers to: its parent, its joints and its plants. See mapPlants.
 void mapReferences(Object& object, const std::function<int(int)>& fn);
 // Adds objects whose references count from the start of their own list. Returns the index of the first.
@@ -351,6 +353,10 @@ void releaseImports();
 // moved by the object's transform. Reads the model file. Throws when the shape cannot be made.
 std::vector<Vec3> colliderEdges(const Object& object);
 class Physics {
+    friend class Components;
+    // The play session owns one mutable level. Scripts access it only through Components.
+    Level& liveLevel();
+    void detachBodies(const std::vector<size_t>& objects);
     struct Data;
     std::unique_ptr<Data> data;
 
@@ -364,7 +370,8 @@ class Physics {
     };
     static Shapes shapes(const Level& level);
     void add(const std::vector<size_t>& objects, const Level& level, const Shapes* shapes = nullptr);
-    void remove(const std::vector<size_t>& objects); // They become empty groups.
+    // For physics alone. When scripts are running use Components::remove, which also saves their state.
+    void remove(const std::vector<size_t>& objects);
     struct Pose {
         Vec3 position;
         std::array<float, 4> rotation; // A quaternion.
@@ -380,6 +387,7 @@ class Physics {
     Vec3 position(size_t object) const;
     void moveSensor(size_t object, Vec3 target, float dt);
     std::vector<Matrix> matrices() const;
+    void matrices(std::vector<Matrix>& out) const; // Reuse storage between frames.
     struct Hit {
         size_t object;      // Index in the level.
         Vec3 point, normal; // World space. The normal faces the ray.
