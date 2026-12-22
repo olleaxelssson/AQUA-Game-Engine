@@ -210,6 +210,12 @@ struct Components::Data {
     std::map<int, int> channels;
     std::set<size_t> walked; // What the player touches.
     std::vector<Physics::Contact> contacts;
+    std::vector<Heard> heard;
+    std::map<size_t, bool> waiting; // Objects whose sound follows a channel, and if it was on.
+    void hit(size_t object, float volume) {
+        if (auto& s = level.objects[object].sound; !s.file.empty() && s.start == SoundSource::Start::Touch)
+            heard.push_back({object, volume});
+    }
     template <class F> void run(Part& p, F call) {
         if (!p.code)
             return;
@@ -256,6 +262,11 @@ Components::Components(const Level& level, Physics& physics) : data(new Data{lev
             d.of[i].push_back(d.parts.size());
             d.parts.push_back({c.type, i, std::move(code)});
         }
+    for (size_t i = 0; i < level.objects.size(); i++)
+        if (auto& s = level.objects[i].sound; !s.file.empty() && s.start == SoundSource::Start::Play)
+            d.heard.push_back({i, 1});
+        else if (!s.file.empty() && s.start == SoundSource::Start::Channel)
+            d.waiting[i] = false;
     for (auto& p : d.parts)
         d.run(p, [](Behaviour& b) { b.start(); });
 }
@@ -269,6 +280,9 @@ void Components::step(float dt, const Character* walker) {
     d.physics.step(dt);
     for (auto& e : d.physics.contacts()) {
         d.contacts.push_back(e);
+        if (e.begin && (e.trigger || e.speed > .3f)) // Slower: it only settles.
+            for (auto i : {e.a, e.b})
+                d.hit(i, e.trigger ? 1.f : std::min(1.f, e.speed / 5));
         d.touch(e.a, e.b, e.begin), d.touch(e.b, e.a, e.begin);
     }
     std::set<size_t> walked;
@@ -278,10 +292,22 @@ void Components::step(float dt, const Character* walker) {
     auto old = std::exchange(d.walked, walked);
     for (auto i : walked)
         if (!old.contains(i))
-            d.touch(i, player, true);
+            d.touch(i, player, true), d.hit(i, 1);
     for (auto i : old)
         if (!walked.contains(i))
             d.touch(i, player, false);
+    for (auto& [i, was] : d.waiting)
+        if (auto& s = d.level.objects[i].sound; on(s.channel) != was) {
+            was = !was;
+            if (was || s.loop)
+                d.heard.push_back({i, was ? 1.f : 0.f});
+        }
+}
+std::vector<Components::Heard> Components::sounds() { return std::exchange(data->heard, {}); }
+void Components::play(size_t object, float volume) {
+    if (data->level.objects.at(object).sound.file.empty())
+        throw std::invalid_argument("The object has no sound: " + data->level.objects[object].name);
+    data->heard.push_back({object, std::clamp(volume, 0.f, 1.f)});
 }
 std::vector<Physics::Contact> Components::contacts() { return std::exchange(data->contacts, {}); }
 size_t Components::running() const {

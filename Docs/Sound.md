@@ -1,0 +1,41 @@
+# Sound
+
+An object can make a sound while the scene plays. The sound is quieter far away, and comes from the left or right of the view. It works in the editor and in exported games.
+
+## Add a sound
+
+1. Select an object.
+2. Click **Add component** and select **Sound**. Choose a `.wav` file. You can also double-click a `.wav` file in **Content**.
+3. In the **Sound** section, select when it plays.
+4. Click **Listen** to hear the file.
+5. Click **Play** to hear it in the scene.
+
+The folder `Runtime/assets` has two sounds to try: `hum.wav` for a loop and `knock.wav` for a hit.
+
+| Setting | Use |
+|---|---|
+| Plays from the start | For machines, water and music |
+| Plays when something hits it | For balls, doors and pickups. A harder hit is louder. The object needs a body or a trigger. The player starts it when they step on the object or enter the trigger. |
+| Plays with a channel | A **Switch** component with the same channel number starts it |
+| Plays when a script says so | For your own scripts: `world->play(self)` |
+| Loop | Repeats. With a channel, it stops when the channel goes off. |
+| Volume | 0 to 1 |
+| Same everywhere | For music and wind. The distance and direction have no effect. |
+| Silent at | The distance where you do not hear it |
+
+The command `sound <file.wav|none> [play|touch|channel|script] [volume] [reach] [loop 0|1] [channel]` does the same.
+
+## Limits
+
+- Only `.wav` files: PCM of 8 to 32 bits or 32-bit float, with 1 or 2 channels. Convert MP3 and OGG files first.
+- One sound for each object. Use a child object for one more.
+- A new hit on the same object cuts its last sound short.
+- Walls do not make a sound quieter.
+- A sound from an object plays in mono. With **Same everywhere**, it keeps its stereo.
+- Time trials and Breakwater have their own sounds and do not play these.
+- Windows only.
+- An older build of AQUA cannot open a level with sounds.
+
+## In your own program
+
+Make `engine::Sounds` (`engine/sound.hpp`) from the same level as `Components`. Call `Sounds::update` once each frame with the camera. `Runtime/src/audio.cpp` reads and mixes the sounds.

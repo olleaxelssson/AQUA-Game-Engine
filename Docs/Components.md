@@ -73,4 +73,4 @@ engine::registerComponent({"Alarm", "Rings after a touch", {{"seconds", 3, 0, 60
 3. Call `Components::step` in place of `Physics::step`.
 4. Do not draw the objects in `Components::hidden`.
 
-In a behaviour, `world` has `move`, `show`, `send`, `on`, `object` and `physics`. `self` is the object's index. An error stops that component only, and goes to the log. Studio does not have the types of your program: it shows a message and keeps them in the file. To have a type in both, put it in `GameScripts/` and add the file to your program too.
+In a behaviour, `world` has `move`, `show`, `play` (the sound of an object, see [Sound.md](Sound.md)), `send`, `on`, `object` and `physics`. `self` is the object's index. An error stops that component only, and goes to the log. Studio does not have the types of your program: it shows a message and keeps them in the file. To have a type in both, put it in `GameScripts/` and add the file to your program too.

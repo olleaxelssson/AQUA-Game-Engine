@@ -2,6 +2,16 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-22 (35) — Sounds in the scene
+
+- **Engine.** `Object::sound` stores a `.wav` file and its settings. Levels save it in an optional `SOUNDS` section, and prefabs, asset IDs, project copies and exports include the file. `Components` reports what starts a sound. `Sounds` reads the files, places them around the camera and mixes them. A limit keeps many loud sounds from distorting.
+- **Physics.** `Physics::Contact::speed` is the speed at which two bodies came together.
+- **Editor.** A Sound section in the Inspector, Sound in Add component, `.wav` files in Content, and the command `sound`. Exported games play sounds.
+- `hum.wav` and `knock.wav` are made for this engine with a short program, so they have no license terms.
+- miniaudio was considered. The engine already had an audio output, and the mixer is small, so there is no new dependency. MP3 and OGG would change that.
+- Verified: a core test for file formats, distance, direction, pause, hit strength, channels, the limit, and level, prefab and export files. TestStudio, TestDeveloper and TestExport. The other games compile.
+- Not verified: nobody has listened to it. Automated runs are silent, so the tests check the mixed numbers and not the speakers.
+
 ## 2026-12-22 (34) — AQUA's own file types
 
 - A project file is now `<name>.aqua-proj`. `project.engine` still opens and is converted at that time. `Project::load` takes the folder or the file.

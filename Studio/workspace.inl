@@ -81,6 +81,7 @@
         contacts.clear();
         if (sim) {
             stopWalking();
+            sounds.reset();
             parts.reset();
             sim.reset();
             silence();

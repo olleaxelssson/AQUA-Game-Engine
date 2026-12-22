@@ -318,6 +318,9 @@ void Level::validate() const {
             if (!validComponentName(c.type) || c.values.size() > 32 ||
                 std::any_of(c.values.begin(), c.values.end(), [](auto& v) { return !validComponentName(v.first) || !std::isfinite(v.second); }))
                 throw std::runtime_error("Invalid component on " + o.name);
+        if (o.sound.start >= SoundSource::Start::Count || !(o.sound.volume >= 0 && o.sound.volume <= 1) || !(o.sound.reach >= 0 && o.sound.reach <= 10000) ||
+            o.sound.channel < 1 || o.sound.channel > 64)
+            throw std::runtime_error("Invalid sound on " + o.name);
         if (o.body != Body::None && o.model == "@sphere" && o.collider == Collider::Auto && (s.x != s.y || s.y != s.z))
             throw std::runtime_error("Sphere collider requires uniform scale");
     }
@@ -369,7 +372,7 @@ template <class Fn> static void mapFiles(Object& o, Fn fn) {
     o.model = mapFile(o.model, fn);
     mapTerrain(o, fn);
     mapFiles(o.material, fn);
-    for (auto* file : {&o.materialFile, &o.prefab})
+    for (auto* file : {&o.materialFile, &o.prefab, &o.sound.file})
         if (!file->empty())
             *file = fn(*file);
 }
@@ -694,6 +697,12 @@ void Level::save(const std::filesystem::path& path) const {
                 f << p.kind << " " << p.x << " " << p.z << " " << p.turn << " " << p.size << "\n";
         }
     }
+    if (auto n = std::count_if(objects.begin(), objects.end(), [](auto& o) { return !o.sound.file.empty(); })) {
+        f << "SOUNDS " << n << "\n";
+        for (size_t i = 0; i < objects.size(); i++)
+            if (auto& s = objects[i].sound; !s.file.empty())
+                f << i << " " << std::quoted(relative(s.file)) << " " << int(s.start) << " " << s.loop << " " << s.channel << " " << s.volume << " " << s.reach << "\n";
+    }
     f.close();
     std::filesystem::rename(temp, path);
 }
@@ -890,6 +899,22 @@ Level Level::load(const std::filesystem::path& path) {
                 throw std::runtime_error("Invalid plants");
             t->validate();
             level.objects[index].terrain = std::move(t);
+        }
+        more = bool(f >> magic);
+    }
+    if (more && magic == "SOUNDS") {
+        size_t n = 0, index = 0;
+        int start = 0;
+        if (!(f >> n) || n > level.objects.size())
+            throw std::runtime_error("Invalid sounds");
+        while (n--) {
+            SoundSource s;
+            if (!(f >> index >> std::quoted(s.file) >> start >> s.loop >> s.channel >> s.volume >> s.reach) || index >= level.objects.size() ||
+                s.file.empty() || start < 0 || start >= int(SoundSource::Start::Count))
+                throw std::runtime_error("Invalid sounds");
+            s.start = SoundSource::Start(start);
+            s.file = links.relinker(local, path)(local(s.file));
+            level.objects[index].sound = std::move(s);
         }
         more = bool(f >> magic);
     }
@@ -1119,6 +1144,8 @@ std::vector<std::filesystem::path> assetDependencies(const std::filesystem::path
             }
             o.model = mapFile(o.model, add);
             mapTerrain(o, add);
+            if (!o.sound.file.empty())
+                add(o.sound.file);
             if (!o.materialFile.empty())
                 add(o.materialFile);
             else

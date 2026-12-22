@@ -9,6 +9,7 @@
 #include <engine/log.hpp>
 #include <engine/math.hpp>
 #include <engine/simulation.hpp>
+#include <engine/sound.hpp>
 #include "../Runtime/host/entry_input.hpp"
 #include <fstream>
 #include <windows.h>
@@ -59,6 +60,7 @@ class Player : public entry::AppI {
     std::set<size_t> hidden;
     std::optional<Physics> physics;
     std::optional<Components> parts; // Declared after physics, so they are destroyed first.
+    std::optional<Sounds> sounds;
     std::optional<Character> body;
     Vec3 velocity{};
     float yaw = 0, pitch = 0;
@@ -113,6 +115,7 @@ class Player : public entry::AppI {
                 gpu->request(level, *jobs);
             physics.emplace(level);
             parts.emplace(level, *physics);
+            sounds.emplace(level, !automated);
             body.emplace(*physics, game.start);
             yaw = game.yaw;
             mouse.open();
@@ -164,7 +167,7 @@ class Player : public entry::AppI {
             inputSetKeyState(entry::Key::Esc, 0, frame == 150);
             if (frame == 25 || frame == 120 || frame == 160)
                 std::ofstream("player.log", std::ios::app) << frame << " " << body->feet().x << " " << body->feet().y << " " << body->feet().z << " "
-                                                           << body->grounded() << " " << parts->running() << " " << paused << "\n";
+                                                           << body->grounded() << " " << parts->running() << " " << paused << " " << sounds->playing() << "\n";
         }
         frame += ready;
         readEntryInput(actions);
@@ -197,7 +200,10 @@ class Player : public entry::AppI {
         camera.eye = body->feet() + Vec3{0, 1.6f, 0};
         camera.target = camera.eye + heading(yaw) * std::cos(pitch) + Vec3{0, std::sin(pitch), 0};
         camera.fov = 70, camera.nearPlane = .05f;
-        gpu->render(shown, physics->matrices(), camera, uint16_t(width), uint16_t(height), level.look);
+        auto places = physics->matrices();
+        if (ready)
+            sounds->update(*parts, places, camera, paused);
+        gpu->render(shown, places, camera, uint16_t(width), uint16_t(height), level.look);
         imguiBeginFrame(pointer.m_mx, pointer.m_my, paused && pointer.m_buttons[entry::MouseButton::Left] ? IMGUI_MBUT_LEFT : 0, pointer.m_mz, uint16_t(width),
                         uint16_t(height));
         if (!ready)
@@ -210,6 +216,7 @@ class Player : public entry::AppI {
     }
     int shutdown() override {
         body.reset();
+        sounds.reset();
         parts.reset();
         physics.reset();
         imguiDestroy();

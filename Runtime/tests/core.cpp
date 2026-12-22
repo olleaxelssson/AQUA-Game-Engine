@@ -5,6 +5,7 @@
 #include <engine/sequence.hpp>
 #include <engine/input.hpp>
 #include <engine/component.hpp>
+#include <engine/sound.hpp>
 #include <engine/simulation.hpp>
 #include <engine/log.hpp>
 #include <engine/graph.hpp>
@@ -1407,6 +1408,165 @@ int run(int argc, char** argv) {
             CHECK(rejects([&] { l.validate(); }))
         }
         std::cout << "Components passed\n";
+        {
+            // Sounds: files, where they come from, what starts them, and levels.
+            namespace fs = std::filesystem;
+            auto wav = [](const char* name, int channels, int rate, int bits, int frames, auto value) {
+                std::string d;
+                auto put = [&](uint32_t v, int bytes) {
+                    for (int i = 0; i < bytes; i++)
+                        d += char(v >> (8 * i));
+                };
+                const int size = frames * channels * bits / 8;
+                d += "RIFF", put(uint32_t(36 + size), 4), d += "WAVEfmt ", put(16, 4), put(1, 2), put(uint32_t(channels), 2), put(uint32_t(rate), 4);
+                put(uint32_t(rate * channels * bits / 8), 4), put(uint32_t(channels * bits / 8), 2), put(uint32_t(bits), 2), d += "data", put(uint32_t(size), 4);
+                for (int i = 0; i < frames; i++)
+                    for (int c = 0; c < channels; c++)
+                        put(uint32_t(int64_t(value(i, c) * double(1u << (bits - 1)))) + (bits == 8 ? 128 : 0), bits / 8);
+                std::ofstream(name, std::ios::binary) << d;
+                return d;
+            };
+            auto flat = [](int, int) { return .5; };
+            auto whole = wav("tone.wav", 1, 44100, 16, 44100, flat);
+            CHECK(loadSound("tone.wav").samples.size() == 88200 && std::abs(loadSound("tone.wav").samples[999] - 16384) < 3)
+            for (int bits : {8, 24, 32}) {
+                wav("other.wav", 2, 22050, bits, 1000, [](int, int c) { return c ? -.25 : .5; });
+                auto clip = loadSound("other.wav");
+                CHECK(clip.samples.size() == 4000 && std::abs(clip.samples[2000] - 16384) < 200 && std::abs(clip.samples[2001] + 8192) < 200)
+            }
+            for (auto bad : {std::string(), std::string("RIFF"), whole.substr(0, 30), whole.substr(0, 44), "x" + whole}) {
+                std::ofstream("bad.wav", std::ios::binary) << bad;
+                CHECK(rejects([] { loadSound("bad.wav"); }))
+            }
+            std::ofstream("bad.wav", std::ios::binary) << whole.substr(0, 1044); // Cut short: plays what is there.
+            CHECK(loadSound("bad.wav").samples.size() == 1000)
+
+            Level l;
+            l.objects = {thing("Floor", {0, -.5f, 0}, {40, 1, 40}, Body::Fixed, {}), thing("Radio", {10, 1, 0}, {1, 1, 1}, Body::None, {}),
+                         thing("Ball", {-5, 3, 0}, {1, 1, 1}, Body::Dynamic, {}), thing("Plate", {-5, .1f, 6}, {2, .2f, 2}, Body::Fixed, {{"Switch", {{"channel", 7}}}}),
+                         thing("Bell", {0, 1, 0}, {1, 1, 1}, Body::None, {})};
+            for (auto& o : l.objects)
+                o.sound.file = "tone.wav";
+            l.objects[0].sound.file.clear();
+            l.objects[1].sound.loop = true;
+            l.objects[2].sound.start = SoundSource::Start::Touch;
+            l.objects[3].sound.file.clear();
+            l.objects[4].sound = {"tone.wav", SoundSource::Start::Channel, true, 7, .5f, 0};
+            struct Ears {
+                float left = 0, right = 0;
+            };
+            Camera ear;
+            ear.eye = {0, 1, 0}, ear.target = {0, 1, 1};
+            auto hear = [&](Sounds& s) { // The second block: the first one fades to the new place.
+                std::vector<float> out(1470);
+                s.mix(out.data(), 735);
+                std::fill(out.begin(), out.end(), 0.f);
+                s.mix(out.data(), 735);
+                return Ears{std::abs(out[1000]), std::abs(out[1001])};
+            };
+            {
+                Physics sim(l);
+                Components parts(l, sim);
+                Sounds sounds(l, false);
+                sounds.update(parts, sim.matrices(), ear);
+                CHECK(sounds.playing() == 1)
+                auto side = hear(sounds); // 10 m to the right, of 20.
+                CHECK(side.right > .1f && side.left < .001f)
+                ear.target = {1, 1, 0}; // Now it is ahead.
+                sounds.update(parts, sim.matrices(), ear);
+                auto ahead = hear(sounds);
+                CHECK(std::abs(ahead.left - ahead.right) < .001f && std::abs(ahead.left - .125f) < .003f)
+                ear.eye.x = 5;
+                sounds.update(parts, sim.matrices(), ear);
+                CHECK(hear(sounds).left > ahead.left * 2)
+                ear.eye.x = -11;
+                sounds.update(parts, sim.matrices(), ear);
+                CHECK(hear(sounds).left == 0 && sounds.playing() == 1)
+                ear.eye.x = 5;
+                sounds.update(parts, sim.matrices(), ear, true);
+                CHECK(hear(sounds).left == 0 && sounds.playing() == 1) // Paused.
+                sounds.update(parts, sim.matrices(), ear);
+                CHECK(hear(sounds).left > .1f)
+            }
+            {
+                Physics sim(l);
+                Components parts(l, sim);
+                int first = -1;
+                float force = 0;
+                parts.sounds();
+                for (int i = 0; i < 360; i++) {
+                    parts.step(1 / 120.f);
+                    for (auto& e : parts.sounds())
+                        if (e.object == 2 && first < 0)
+                            first = i, force = e.volume;
+                }
+                CHECK(first > 60 && first < 100 && force == 1) // Falls 2.5 m: 7 m/s.
+                sim.impulse(2, {0, 1.6f * l.objects[2].mass, 0}); // A small hop makes a softer sound.
+                force = 0;
+                for (int i = 0; i < 120; i++) {
+                    parts.step(1 / 120.f);
+                    for (auto& e : parts.sounds())
+                        force = std::max(force, e.volume);
+                }
+                CHECK(force > .15f && force < .5f)
+                Sounds sounds(l, false);
+                Character walker(sim, {-5, .3f, 6});
+                std::string story;
+                for (int i = 0; i < 60; i++) {
+                    walker.move({0, -1, 0}, 1 / 120.f);
+                    parts.step(1 / 120.f, &walker);
+                    for (auto& e : parts.sounds())
+                        story += std::to_string(e.object) + (e.volume > 0 ? "+ " : "- "), sounds.play(e.object, e.volume);
+                    if (i == 30) {
+                        CHECK(sounds.playing() == 1 && std::abs(hear(sounds).left - .25f) < .005f)
+                        walker.place({20, .3f, 0});
+                    }
+                }
+                hear(sounds);
+                CHECK(story == "4+ 4- " && sounds.playing() == 0)
+                parts.play(1);
+                CHECK(parts.sounds().size() == 1 && rejects([&] { parts.play(0); }))
+            }
+            { // Many loud sounds stay below the limit, and a missing file leaves only that sound out.
+                Level many;
+                for (int i = 0; i < 8; i++)
+                    many.objects.push_back(thing("Loud", {}, {1, 1, 1}, Body::None, {})), many.objects.back().sound = {"tone.wav", {}, false, 1, 1, 0};
+                many.objects[0].sound.file = "missing.wav";
+                Physics sim(many);
+                Components parts(many, sim);
+                Sounds sounds(many, false);
+                sounds.update(parts, sim.matrices(), ear);
+                CHECK(sounds.playing() == 7 && hear(sounds).left < 1)
+                std::vector<float> out(88200);
+                sounds.mix(out.data(), 44100);
+                CHECK(sounds.playing() == 0) // Each played once.
+            }
+            fs::create_directories("sound-test/a");
+            fs::copy_file("tone.wav", "sound-test/a/tone.wav", fs::copy_options::overwrite_existing);
+            l.objects[1].sound.file = l.objects[2].sound.file = l.objects[4].sound.file = "sound-test/a/tone.wav";
+            l.save("sound-test/s.level");
+            auto back = Level::load("sound-test/s.level");
+            CHECK(back.objects[4].sound.start == SoundSource::Start::Channel && back.objects[4].sound.loop && back.objects[4].sound.channel == 7 &&
+                  back.objects[4].sound.volume == .5f && back.objects[4].sound.reach == 0 && back.objects[0].sound == SoundSource{})
+            CHECK(fs::path(back.objects[1].sound.file).lexically_normal() == fs::absolute("sound-test/a/tone.wav").lexically_normal())
+            CHECK(assetDependencies("sound-test/s.level").size() == 1 && assetFolder("x.WAV") == "Audio")
+            moveAsset("sound-test/a/tone.wav", "sound-test/moved.wav"); // Found again by its ID.
+            back = Level::load("sound-test/s.level");
+            CHECK(fs::exists(back.objects[2].sound.file))
+            savePrefab(back, 2, "sound-test/p.prefab");
+            CHECK(loadPrefab("sound-test/p.prefab")[0].sound == back.objects[2].sound)
+            CHECK(packLevel(back, "sound-test/game") == 1 && Level::load("sound-test/game/game.level").objects[4].sound.file.find("game") != std::string::npos)
+            std::ofstream("sound-test/s.level", std::ios::app) << "SOUNDS 1\n9 \"x.wav\" 0 0 1 1 1\n";
+            CHECK(rejects([] { Level::load("sound-test/s.level"); }))
+            l.objects[1].sound.volume = NAN;
+            CHECK(rejects([&] { l.validate(); }))
+            fs::remove_all("sound-test");
+            for (auto f : {"tone.wav", "other.wav", "bad.wav"})
+                fs::remove(f);
+            for (auto f : {"hum.wav", "knock.wav"}) // The samples in the engine.
+                CHECK(loadSound(assets / f).samples.size() > 10000)
+            std::cout << "Sounds passed\n";
+        }
     }
     {
         Actions a("steer D A:-1 PadLeftX # comment\n\njump Space PadA\ngas W PadTriggerR\n");

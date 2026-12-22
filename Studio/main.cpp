@@ -10,6 +10,7 @@
 #include <engine/log.hpp>
 #include <engine/math.hpp>
 #include <engine/sequence.hpp>
+#include <engine/sound.hpp>
 #include <bx/math.h>
 #include <windows.h>
 #include <commdlg.h>
@@ -56,6 +57,7 @@ const char* materials = "Material\0*.material\0";
 const char* prefabs = "Prefab\0*.prefab\0";
 const char* models = "Models (OBJ, glTF, GLB)\0*.obj;*.gltf;*.glb\0";
 const char* images = "Texture\0*.png;*.jpg;*.jpeg;*.bmp;*.tga;*.ppm\0";
+const char* soundFiles = "Sound\0*.wav\0";
 const char* environments = "Equirectangular environment\0*.hdr;*.png;*.jpg;*.jpeg;*.bmp;*.tga;*.ppm\0";
 std::string extension(const std::string& path) {
     auto e = fs::path(path).extension().string();
@@ -793,6 +795,8 @@ struct Studio : entry::AppI {
             openScene(path); // A new tab, or the level's existing tab.
         else if (ext == ".sequence")
             openCut(path);
+        else if (ext == ".wav")
+            setSound(path);
         else
             throw std::runtime_error("Unsupported file type " + ext);
     }
@@ -1107,6 +1111,8 @@ struct Studio : entry::AppI {
             return "prefab";
         if (ext == ".sequence")
             return "cutscene";
+        if (ext == ".wav")
+            return "sound";
         return ext == ".level" ? "level" : nullptr;
     }
     // Image thumbnail for path, decoded on a worker. Invalid until ready, or when decoding failed.
@@ -1914,7 +1920,7 @@ struct Studio : entry::AppI {
             }
         }
         if (!sim && !level.objects.empty() && level.objects[selected].role == GameRole::None)
-            componentFields();
+            soundFields(), componentFields();
         ui::Spacing();
         title("SCENE");
         if (ui::CollapsingHeader("Lighting")) {
@@ -2377,6 +2383,8 @@ struct Studio : entry::AppI {
             std::ofstream(engineRoot / "grass.log", std::ios::app) << grass.density << " " << grass.height << " " << grass.width << "\n";
         if (check.forest && (check.frame == 40 || check.frame == 65))
             std::ofstream(engineRoot / "forest.log", std::ios::app) << plantLimit << " " << bool(sim) << " " << dirty() << "\n";
+        if (sounds && parts)
+            sounds->update(*parts, poses, shownCamera, paused);
         std::optional<Level> without; // What components hid.
         if (parts && !parts->hidden().empty()) {
             without = level;
@@ -2422,6 +2430,8 @@ struct Studio : entry::AppI {
     }
     int shutdown() override {
         stopWalking();
+        heard.reset();
+        sounds.reset();
         parts.reset();
         sim.reset(); // Tabs cannot switch during play.
         dragging = false;

@@ -181,14 +181,16 @@ struct Listener : JPH::ContactListener {
     std::mutex lock;
     std::unordered_map<JPH::uint32, size_t> objects; // Body ID to object index. Fixed after construction.
     std::vector<Physics::Contact> events;
-    void add(JPH::BodyID a, JPH::BodyID b, bool begin, bool trigger) {
+    void add(JPH::BodyID a, JPH::BodyID b, bool begin, bool trigger, float speed = 0) {
         auto i = objects.at(a.GetIndexAndSequenceNumber()), k = objects.at(b.GetIndexAndSequenceNumber());
         std::lock_guard hold(lock);
-        events.push_back({std::min(i, k), std::max(i, k), begin, trigger});
+        events.push_back({std::min(i, k), std::max(i, k), begin, trigger, speed});
     }
-    void OnContactAdded(const JPH::Body& a, const JPH::Body& b, const JPH::ContactManifold&,
+    void OnContactAdded(const JPH::Body& a, const JPH::Body& b, const JPH::ContactManifold& where,
                         JPH::ContactSettings&) override {
-        add(a.GetID(), b.GetID(), true, a.IsSensor() || b.IsSensor());
+        auto point = where.GetWorldSpaceContactPointOn1(0); // The velocities are from before the bodies push each other.
+        float speed = (a.GetPointVelocity(point) - b.GetPointVelocity(point)).Dot(where.mWorldSpaceNormal); // The normal goes from a to b.
+        add(a.GetID(), b.GetID(), true, a.IsSensor() || b.IsSensor(), std::max(speed, 0.f));
     }
     void OnContactRemoved(const JPH::SubShapeIDPair& pair) override {
         add(pair.GetBody1ID(), pair.GetBody2ID(), false, sensors.contains(pair.GetBody1ID().GetIndexAndSequenceNumber()) ||
@@ -219,6 +221,7 @@ struct Physics::Data {
     struct Touch {
         int points = 0, alone = 0; // alone: steps awake without contact.
         bool told = false, trigger = false;
+        float speed = 0;
     };
     std::map<std::pair<size_t, size_t>, Touch> touches;
     std::vector<Contact> events;
@@ -231,10 +234,11 @@ struct Physics::Data {
             auto& t = touches[{e.a, e.b}];
             t.points += e.begin ? 1 : -1;
             t.trigger = e.trigger;
+            t.speed = std::max(t.speed, e.speed);
         }
         for (auto it = touches.begin(); it != touches.end();) {
             auto& [pair, t] = *it;
-            auto tell = [&](bool begin) { events.push_back({pair.first, pair.second, begin, t.trigger}); };
+            auto tell = [&](bool begin) { events.push_back({pair.first, pair.second, begin, t.trigger, begin ? t.speed : 0}); };
             if (t.points > 0) {
                 t.alone = 0;
                 if (!std::exchange(t.told, true))

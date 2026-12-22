@@ -64,11 +64,19 @@ class Components {
     // Objects that show(false) hid, with their descendants. Give the renderer a level with these invisible.
     const std::set<size_t>& hidden() const;
 
+    // Sounds that began since the last call, for Sounds::update. Volume 0 ends a loop.
+    struct Heard {
+        size_t object;
+        float volume;
+    };
+    std::vector<Heard> sounds();
+
     // For behaviours.
     const Object& object(size_t index) const; // The transform is local, and is the start pose for a Dynamic object.
     Physics& physics();
     void move(size_t object, Vec3 position, Vec3 rotation); // Not for Dynamic. Carries bodies that stand on it.
     void show(size_t object, bool on); // Also takes its body out of the world.
+    void play(size_t object, float volume = 1); // Starts the object's SoundSource, whatever its Start is.
     // Channels connect components. A channel is on while at least one sender has it on. 0 is not a channel.
     void send(int channel, bool on); // Each true needs one false later.
     bool on(int channel) const;

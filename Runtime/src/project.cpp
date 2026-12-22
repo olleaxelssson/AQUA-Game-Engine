@@ -12,7 +12,7 @@ std::string assetFolder(const std::filesystem::path& file) {
     auto ext = file.extension().string();
     std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return char(std::tolower(c)); });
     for (auto [type, exts] : {std::pair{"Models", ".obj .gltf .glb .bin"}, {"Textures", ".png .jpg .jpeg .tga .bmp .ppm .hdr"},
-                              {"Materials", ".material"}, {"Prefabs", ".prefab"}, {"Levels", ".level"}})
+                              {"Materials", ".material"}, {"Prefabs", ".prefab"}, {"Audio", ".wav"}, {"Levels", ".level"}})
         if (!ext.empty() && (std::string(" ") + exts + " ").find(" " + ext + " ") != std::string::npos)
             return type;
     return "";
@@ -141,7 +141,7 @@ Project createProject(const fs::path& folder, const std::string& name, bool star
     std::error_code ec;
     if (fs::exists(folder) && !fs::is_empty(folder, ec))
         throw std::runtime_error("Choose an empty or new folder: " + folder.string());
-    for (auto sub : {"Assets/Models", "Assets/Textures", "Assets/Materials", "Assets/Prefabs", "Levels"})
+    for (auto sub : {"Assets/Models", "Assets/Textures", "Assets/Materials", "Assets/Prefabs", "Assets/Audio", "Levels"})
         fs::create_directories(folder / sub);
     Project p;
     p.name = name;

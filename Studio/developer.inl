@@ -263,10 +263,14 @@
 
     // --- Playing: the scene's components run on its physics. A time trial has rules of its own and no components.
     std::optional<Components> parts; // Declared after sim, so it is destroyed first.
+    std::optional<Sounds> sounds;    // While the scene plays.
+    std::optional<Sounds> heard;     // Listen in the Inspector.
     void startSim() {
         windSeconds = 0;
+        heard.reset();
         sim.emplace(level);
         parts.emplace(level, *sim);
+        sounds.emplace(level, !automated);
         clock = {};
         size_t all = 0;
         for (auto& o : level.objects)
@@ -737,6 +741,36 @@
                               level = std::move(next);
                               print("{} on {} objects", a[0], n);
                           }};
+        c["sound"] = {"sound <file.wav|none> [play|touch|channel|script] [volume] [reach] [loop 0|1] [channel]", "Set the sound of the selection", 1,
+                      [this, editing](Words a) {
+                          editing();
+                          SoundSource s;
+                          if (a[0] != "none")
+                              s.file = a[0];
+                          if (a.size() > 1) {
+                              auto it = std::find(std::begin(soundStarts), std::end(soundStarts), a[1]);
+                              if (it == std::end(soundStarts))
+                                  throw std::runtime_error("Use play, touch, channel or script");
+                              s.start = SoundSource::Start(it - std::begin(soundStarts));
+                          }
+                          if (a.size() > 2)
+                              s.volume = number(a[2]);
+                          if (a.size() > 3)
+                              s.reach = number(a[3]);
+                          if (a.size() > 4)
+                              s.loop = number(a[4]) > 0;
+                          if (a.size() > 5)
+                              s.channel = int(number(a[5]));
+                          if (!s.file.empty())
+                              loadSound(s.file); // Refuses what it cannot play.
+                          auto next = level;
+                          for (int i : selection)
+                              next.objects.at(i).sound = s;
+                          next.validate();
+                          history(level);
+                          level = std::move(next);
+                          print("{} on {} objects", s.file.empty() ? "No sound" : "Sound " + fs::path(s.file).filename().string(), selection.size());
+                      }};
         c["script"] = {"script <name>", "Make a C++ script and add it to the selection", 1, [this, editing](Words a) {
                            editing();
                            newScript(a[0]);

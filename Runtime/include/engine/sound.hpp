@@ -1,0 +1,28 @@
+#pragma once
+// Plays the sounds that a level's objects make (see engine::SoundSource).
+#include "audio.hpp"
+#include "component.hpp"
+#include <filesystem>
+namespace engine {
+// A decoded sound: left and right samples in turn, at AudioStream::rate.
+struct SoundClip {
+    std::vector<short> samples;
+};
+// Reads a .wav file with 1 or 2 channels: whole numbers of 8 to 32 bits, or 32-bit decimals. Throws for other files.
+SoundClip loadSound(const std::filesystem::path& file);
+// Plays the sounds of a level's objects around the camera: quieter with distance, and to the left or right. Make one with
+// the Components. A sound that cannot be read is logged and left out.
+class Sounds {
+    struct Data;
+    std::unique_ptr<Data> data;
+
+  public:
+    explicit Sounds(const Level& level, bool audible = true); // false: no audio device, for automated runs.
+    ~Sounds();
+    // Once each frame. places: the objects' world matrices, from Physics::matrices.
+    void update(Components& world, const std::vector<Matrix>& places, const Camera& ear, bool paused = false);
+    void play(size_t object, float volume = 1); // From the beginning. 0 fades it out.
+    size_t playing() const;
+    void mix(float* samples, int frames); // Adds to the samples. The audio device calls it.
+};
+} // namespace engine

@@ -43,6 +43,6 @@ A player who falls 60 m below the start goes back to the start. Start the progra
 - Time trials, Breakwater and cutscenes are parts of Studio and are not in the game.
 - Windows can show a warning when others open the program, because it has no signature.
 - The files are not packed or encrypted. Their names stay the same.
-- The program uses the standard icon, and has no sound.
+- The program uses the standard icon.
 
 `Player/main.cpp` is the program. `exportGame` and `packLevel` in the engine make the folder. To check them, run `Scripts/TestExport.ps1`.

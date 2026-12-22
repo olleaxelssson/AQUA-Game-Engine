@@ -23,7 +23,7 @@ try{
         if(!$p.WaitForExit(40000) -or $p.ExitCode){throw "Studio failed: $run"}
     }
     # A script and a moving object in the level, a marked start, and the export twice: the second replaces the first.
-    Invoke-Studio 'prepare' "select plinth`ncomponent Hover height 0.2`ngoto 3 1 -4`nspawn box`nsave"
+    Invoke-Studio 'prepare' "select plinth`ncomponent Hover height 0.2`nsound Runtime/assets/hum.wav play 1 0 1`ngoto 3 1 -4`nspawn box`nsave"
     $level=[IO.File]::ReadAllText("$root/Studio.level")
     $at=$level.LastIndexOf('"Box')
     if($at -lt 0){throw 'No box in the level'}
@@ -34,7 +34,7 @@ try{
     if(!(Select-String -Quiet -SimpleMatch 'has other files in it' "$root/Studio.log")){throw 'Exported over a folder with other files'}
     if((Get-Content "$root/mine/diary.txt") -ne 'Keep me' -or @(Get-ChildItem "$root/mine").Count -ne 1){throw 'Export changed another folder'}
     $made=Get-ChildItem "$root/out/$name" -Recurse -File
-    foreach($need in "$name.exe",'Licenses.txt','game.level','game.txt','vcruntime140.dll','msvcp140.dll'){if($made.Name -notcontains $need){throw "The game has no $need"}}
+    foreach($need in "$name.exe",'Licenses.txt','game.level','game.txt','hum.wav','vcruntime140.dll','msvcp140.dll'){if($made.Name -notcontains $need){throw "The game has no $need"}}
     if(Test-Path "$root/out/$name/data.new"){throw 'The export left its working folder'}
     if(Select-String -Quiet ':[/\\]' "$root/out/$name/data/game.level"){throw 'The level names a folder of this computer'}
     Move-Item "$root/out/$name" $away
@@ -57,15 +57,16 @@ try{
         if($r.process.ExitCode){throw "$api failed: $(Get-Content "$($r.cwd)/player-error.txt" -ErrorAction SilentlyContinue)"}
         $colors=[IO.File]::ReadAllBytes("$($r.cwd)/$api.tga") | Select-Object -Skip 2000 -First 400000 | Group-Object -NoElement
         if($colors.Count -lt 60){throw "$api picture is blank"}
-        # Frame, feet, on the ground, components that run, menu.
+        # Frame, feet, on the ground, components that run, menu, sounds that play.
         $rows=Get-Content "$($r.cwd)/player.log" | ForEach-Object {,($_ -split ' ')}
         $from=$rows[0]; $to=$rows[1]
         if([math]::Abs([double]$from[1]-3) -gt .1 -or [math]::Abs([double]$from[3]+4) -gt .1){throw "$api starts at $from"}
         $walked=[math]::Sqrt([math]::Pow([double]$to[1]-[double]$from[1],2)+[math]::Pow([double]$to[3]-[double]$from[3],2))
         if($walked -lt 1.5 -or $walked -gt 4 -or [double]$to[3]-[double]$from[3] -lt $walked*.95){throw "$api walked $walked m, from $from to $to"}
+        if($to[7] -ne '1'){throw "$api plays no sound: $to"}
         if($from[4] -ne '1' -or $from[5] -ne '1'){throw "$api is not on the ground, or its script does not run: $from"}
     }
 }finally{
     if(Test-Path $away){Remove-Item -LiteralPath $away -Recurse -Force}
 }
-'Export from Studio, replace an export, refuse a folder in use, own C++ runtime, folder with another alphabet, start point, walking and a script passed on Direct3D 11, Vulkan and OpenGL'
+'Export from Studio, replace an export, refuse a folder in use, own C++ runtime, folder with another alphabet, start point, walking, a script and a sound passed on Direct3D 11, Vulkan and OpenGL'

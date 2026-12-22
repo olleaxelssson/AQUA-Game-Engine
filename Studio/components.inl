@@ -128,6 +128,91 @@
             ui::SetItemTooltip("%s", f.help.c_str());
         ui::PopID();
     }
+    static constexpr const char* soundStarts[]{"play", "touch", "channel", "script"}; // As SoundSource::Start.
+    void setSound(const std::string& path) { // On the selected objects. Keeps their other settings.
+        if (level.objects.empty())
+            throw std::runtime_error("Select an object before adding a sound");
+        loadSound(path); // Refuses what it cannot play.
+        auto next = level;
+        for (int i : chosen())
+            next.objects.at(i).sound.file = path;
+        history(level);
+        level = std::move(next);
+        message = "Sound " + fs::path(path).filename().string();
+    }
+    void soundFields() {
+        auto& s = level.objects[selected].sound;
+        if (s.file.empty() || !ui::CollapsingHeader("Sound", ImGuiTreeNodeFlags_DefaultOpen))
+            return;
+        ui::PushID("sound");
+        std::string file = s.file; // set after the widgets, because it replaces the level.
+        bool remove = false, pick = ui::Button("File...");
+        if (ui::BeginDragDropTarget()) {
+            auto asset = droppedAsset(true);
+            ui::EndDragDropTarget();
+            if (asset && extension(*asset) == ".wav")
+                file = *asset;
+        }
+        ui::SameLine();
+        if (ui::Button(heard && heard->playing() ? "Stop" : "Listen"))
+            attempt([&] {
+                if (heard && heard->playing()) {
+                    heard.reset();
+                    return;
+                }
+                Level one;
+                one.objects.emplace_back().sound = s;
+                one.objects[0].sound.reach = 0, one.objects[0].sound.loop = false;
+                loadSound(s.file); // Says why, when it cannot.
+                heard.emplace(one, !automated);
+                heard->play(0);
+            });
+        check.mark("listen");
+        ui::SameLine();
+        remove = ui::Button("Remove");
+        ui::TextWrapped("%s", fs::path(s.file).filename().string().c_str());
+        ui::SetItemTooltip("%s", s.file.c_str());
+        ui::SetNextItemWidth(-1);
+        int start = int(s.start);
+        if (ui::Combo("##start", &start, "Plays from the start\0Plays when something hits it\0Plays with a channel\0Plays when a script says so\0")) {
+            history(level);
+            s.start = SoundSource::Start(start);
+        }
+        if (s.start == SoundSource::Start::Touch && level.objects[selected].body == Body::None)
+            ui::TextWrapped("It needs a body or a trigger.");
+        if (s.start == SoundSource::Start::Channel) {
+            ui::SetNextItemWidth(-1);
+            ui::SliderInt("##channel", &s.channel, 1, 64, "Channel  %d", ImGuiSliderFlags_AlwaysClamp);
+            changed();
+            ui::SetItemTooltip("A Switch with this number starts it");
+        }
+        if (s.start != SoundSource::Start::Touch) {
+            ui::Checkbox("Loop", &s.loop);
+            changed();
+        }
+        ui::SetNextItemWidth(-1);
+        ui::SliderFloat("##volume", &s.volume, 0, 1, "Volume  %.2f", ImGuiSliderFlags_AlwaysClamp);
+        changed();
+        bool everywhere = s.reach <= 0;
+        if (ui::Checkbox("Same everywhere", &everywhere))
+            s.reach = everywhere ? 0.f : 20.f;
+        changed();
+        ui::SetItemTooltip("For music and wind. Else the sound comes from the object.");
+        if (!everywhere) {
+            ui::SetNextItemWidth(-1);
+            ui::DragFloat("##reach", &s.reach, .2f, .5f, 10000, "Silent at  %.1f m", ImGuiSliderFlags_AlwaysClamp);
+            changed();
+        }
+        ui::PopID();
+        if (pick)
+            if (auto chosenFile = pickFile(soundFiles); !chosenFile.empty())
+                file = chosenFile;
+        if (remove) {
+            history(level);
+            level.objects[selected].sound = {};
+        } else if (file != s.file)
+            attempt([&] { setSound(file); });
+    }
     void componentFields() {
         auto& o = level.objects[selected];
         std::function<void(std::vector<Component>&)> edit; // After the loop: it changes the list.
@@ -258,6 +343,11 @@
         body("Rigid body", "Falls, rolls and gets pushed", Body::Dynamic, false);
         body("Static collider", "Solid and does not move by itself", Body::Fixed, false);
         body("Trigger", "Notices what enters it, and is not solid", Body::Fixed, true);
+        entry("Audio", "Sound", "Plays a .wav file from this object", o.sound.file.empty() ? "" : "The object already has a sound. Use a child object for one more.",
+              [this] {
+                  if (auto file = pickFile(soundFiles); !file.empty())
+                      setSound(file);
+              });
         std::string name = componentQuery;
         if (validComponentName(name) && !std::isdigit(uint8_t(name[0])) && !findComponent(name) && !fs::exists(scriptFile(name)))
             entry("New", "New script " + name, "Makes GameScripts/" + name + ".cpp and adds it to the object", "", [this, name] { newScript(name); });

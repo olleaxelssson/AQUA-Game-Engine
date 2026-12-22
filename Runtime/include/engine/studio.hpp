@@ -103,6 +103,19 @@ struct Component {
     std::map<std::string, float> values; // A field that is not here has its type's default.
     bool operator==(const Component&) const = default;
 };
+// A sound that an object makes while the scene plays. sound.hpp plays it.
+struct SoundSource {
+    // Play: from the start. Touch: when something hits or enters the object, louder for a harder hit. Channel: when a
+    // component turns the channel on. Script: only Components::play.
+    enum class Start : uint8_t { Play, Touch, Channel, Script, Count };
+    std::string file; // A .wav file. Empty: no sound.
+    Start start = Start::Play;
+    bool loop = false; // Until play stops, or until the channel goes off. Not with Touch.
+    int channel = 1;   // 1 to 64, for Start::Channel.
+    float volume = 1;  // 0 to 1.
+    float reach = 20;  // Meters to silence. 0: equally loud everywhere, for music.
+    bool operator==(const SoundSource&) const = default;
+};
 bool validComponentName(const std::string& name); // 1 to 40 letters, digits and underscores. Also for fields.
 struct Object {
     std::string name = "Box", model = "@box"; // An empty model makes a transform-only group.
@@ -120,6 +133,7 @@ struct Object {
     Collider collider = Collider::Auto;
     std::vector<BodyJoint> joints; // At most 8, on Dynamic objects only.
     std::vector<Component> components; // At most 8.
+    SoundSource sound;
     float mass = 1, friction = .6f, bounce = .2f;
     bool visible = true, cast = true;
     // Far away, Lighting::render draws pictures of the object made from many directions. All such objects with the same
@@ -220,7 +234,7 @@ Camera previewCamera(const Level& level, float fov = 30);
 // one folder; a project keeps models and textures apart.
 Level starterLevel(const std::filesystem::path& models, const std::filesystem::path& textures);
 inline Level starterLevel(const std::filesystem::path& assets) { return starterLevel(assets, assets); }
-// The project subfolder for a file type: "Models", "Textures", "Materials", "Prefabs" or "Levels"; "" for others.
+// The project subfolder for a file type: "Models", "Textures", "Materials", "Prefabs", "Audio" or "Levels"; "" for others.
 std::string assetFolder(const std::filesystem::path& file);
 // A project is a folder with "<name>.aqua-proj": its name and the start level, relative to the folder. load takes the
 // folder or the file. It also reads "project.engine", the earlier name, and save replaces that file.
@@ -242,7 +256,7 @@ struct Launch {
     bool play = false;
     static Launch load(const std::filesystem::path& file);
 };
-// Makes Assets/{Models,Textures,Materials,Prefabs} and Levels, a start level and the project file in an empty
+// Makes Assets/{Models,Textures,Materials,Prefabs,Audio} and Levels, a start level and the project file in an empty
 // or new folder. starter sorts engineAssets into those folders (copyAssets) and saves the sample scene;
 // otherwise the level is empty.
 Project createProject(const std::filesystem::path& folder, const std::string& name, bool starter,
@@ -309,6 +323,7 @@ class Physics {
         size_t a, b;  // Object indices, a < b.
         bool begin;   // false: the bodies separated (or left the trigger).
         bool trigger; // One of the two is a trigger.
+        float speed = 0; // How fast the bodies came together at begin, in meters per second.
     };
     // Contacts that began or ended since the last call, step by step. One event for each pair of bodies. A pair that
     // comes to rest keeps touching.

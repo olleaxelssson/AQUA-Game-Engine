@@ -57,6 +57,7 @@ component Move y 0.5
 component Spin
 uncomponent Spin
 impostor 1
+sound Runtime/assets/hum.wav channel 0.5 12 1 2
 detail 2
 select ceramic
 report
@@ -77,6 +78,7 @@ if(!(Select-String -Quiet '^LOOK 1 .* 0\.0(2|1999999\d*) 0 12 0' "$root/Studio.l
 if(!(Select-String -Quiet '^JOINTS 1$' "$root/Studio.level") -or !(Select-String -Quiet '^4 4 1 0 0\.5 0 0 1 0 0 0 0 0 2 0\s*$' "$root/Studio.level")){throw 'The level does not store the joint'}
 if(!(Select-String -Quiet '^COLLIDERS 2 \d+ 5 \d+ 3\s*$' "$root/Studio.level")){throw 'The level does not store the collision shapes'}
 if(!(Select-String -Quiet '^COMPONENTS 1$' "$root/Studio.level") -or !(Select-String -Quiet '^\d+ Move 3 channel 2 x 1 y 0\.5\s*$' "$root/Studio.level")){throw 'The level does not store the component'}
+if(!(Select-String -Quiet '^SOUNDS 1$' "$root/Studio.level") -or !(Select-String -Quiet '^\d+ "Runtime/assets/hum.wav" 2 1 2 0\.5 12\s*$' "$root/Studio.level")){throw 'The level does not store the sound'}
 if(!(Select-String -Quiet '^IMPOSTORS 1 \d+\s*$' "$root/Studio.level")){throw 'The level does not store the impostor'}
 if((Select-String '"Box' "$root/Studio.level").Count -ne 4){throw 'Repeat, undo and redo did not leave four boxes'}
 if((Get-Content "$root/Studio.performance.csv").Count -ne 21){throw 'Expected 20 recorded frames'}
@@ -150,6 +152,9 @@ Expect $log 'Not a number: banana'
 if(Select-String -Quiet -SimpleMatch 'fog = 0.1' $log){throw 'The file went on after an error'}
 Wait-Studio (Start-Studio d3d11 limits 60 '--run limits.txt') limits
 Expect $log 'seconds is from 0.1 to 600'
+"select copper`nsound Runtime/assets/crystal.obj" | Set-Content "$root/noise.txt" -Encoding ascii
+Wait-Studio (Start-Studio d3d11 noise 60 '--run noise.txt') noise
+Expect $log 'not a .wav file'
 Wait-Studio (Start-Studio d3d11 exact 60 '--run exact.txt') exact
 Expect $log 'An exact mesh needs a static body'
-'Developer menu, command line, settings, undo, drop, repeat, report, recording, screenshot, copy, paste, cutscene editing, playback, fly camera, walk mode, terrain, scripts, big view and render views passed'
+'Developer menu, command line, settings, sound, undo, drop, repeat, report, recording, screenshot, copy, paste, cutscene editing, playback, fly camera, walk mode, terrain, scripts, big view and render views passed'

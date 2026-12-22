@@ -119,7 +119,7 @@ The Runtime library itself does not include bgfx example code. Only Studio and H
 
 | Item | Status | Notes |
 |---|---|---|
-| Spatial audio | Planned | Candidate: miniaudio (public domain or MIT-0). |
+| Spatial audio | Done | `Object::sound` and `engine::Sounds`: distance, left and right, start on play, touch, channel or script, in the editor and in exported games. See [Sound.md](Sound.md). Open: MP3 and OGG (miniaudio is a candidate), walls that muffle, more than one sound for each object. |
 | Skeletal animation, blending, state machines | Planned | Candidate: ozz-animation (MIT). glTF skins come first. |
 | Scripting with reload | Partial | C++ only, by Olle's decision on 2026-12-21. A script change builds and reopens Studio. Open: load changed scripts without a restart. |
 | Reflection for scripts and editor | Planned | |
@@ -128,6 +128,6 @@ The Runtime library itself does not include bgfx example code. Only Studio and H
 
 | Item | Status |
 |---|---|
-| Standalone runtime without Studio | Done: `Player` runs one level in first person with physics, components and scripts. Open: more levels, other cameras, sound, cutscenes. |
+| Standalone runtime without Studio | Done: `Player` runs one level in first person with physics, components and scripts. Open: more levels, other cameras, cutscenes. |
 | Asset packaging and project configuration | Partial: `packLevel` copies the files that a level uses. Open: one packed file, window and quality settings, an icon. |
 | Windows export from the editor | Done: File, Export game. The folder has the C++ runtime and the licenses. See [Export.md](Export.md). Open: a signature. |
