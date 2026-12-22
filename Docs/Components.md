@@ -21,14 +21,29 @@ A dynamic object on the plate also holds the switch.
 | Switch | Turns a channel on while something touches it | `channel`, `stay` to stay on after the first touch |
 | Push | Throws dynamic objects | `x` `y` `z` in meters per second |
 | Vanish | Goes away after a touch | `delay`, `back` to return after some seconds. 0: never |
+| Animate | Plays a clip of an imported character | See **Animate a character** below |
+| Exit | Takes the player to another level | `level`, `start` for the place to arrive |
+| Remember | Keeps a channel on after it was on once, also in other levels | `channel` |
 
 - A channel is a number that connects components. With channel 0, Spin and Move always run.
-- Spin and Move need an object that is not Dynamic. Switch, Push and Vanish need a body or a trigger.
+- Spin and Move need an object that is not Dynamic. Switch, Push, Vanish and Exit need a body or a trigger.
 - A lift that goes fast and stops suddenly throws what stands on it.
 - Move and Spin also work on groups. The children follow.
 - An exact mesh shape can move, but it carries nothing.
 - Time trials do not run components.
 - An older build of Studio cannot open a level with components.
+
+## Go to another level
+
+1. In the second level, add an object with the name `Player start`. Turn it to set the direction (its +Z side). Save the level.
+2. In the first level, add a box for the gate. Set its body to **Trigger**.
+3. Add an **Exit**. Set `level` to the second level.
+4. Save the scene. Select **Developer → Walk in scene** and walk into the gate. AQUA shows the second level. **Stop** brings back your scene.
+
+- For more than one entrance, name the objects `Player start 2`, `Player start 3` and so on. Set `start` of the Exit to that number.
+- A level starts anew each time the player enters it. Add **Remember** to keep a door open or a switch on: give it the channel of the Switch, in each level that uses the channel.
+- A script can keep any number for the next level: `world->keep("coins", 5)` and `world->kept("coins")`. `world->leave(file, start)` goes to a level.
+- The game keeps these values only while it runs.
 
 ## Components in the Inspector
 
@@ -49,7 +64,7 @@ A script is a C++ file in `GameScripts/` that makes one component type.
 - If the build fails, the window shows the file and the line. Press a key to open Studio without the change.
 - An object keeps a script that is not built. It does nothing until the build is complete.
 - To delete a script, remove it from the objects, delete the file and build again.
-- Fields hold numbers. A whole number from 0 to 1 is a check box.
+- Fields hold numbers. A type can also use one file: set `ComponentType::file` to its extension and read `Component::file`. A whole number from 0 to 1 is a check box.
 - The command `script Bounce` does step 2.
 - The build needs the Visual Studio build tools, as `Scripts/BuildStudio.cmd` does.
 
@@ -72,8 +87,9 @@ engine::registerComponent({"Alarm", "Rings after a touch", {{"seconds", 3, 0, 60
 2. Make a `Physics` and a `Components` from the same level.
 3. Call `Components::step` in place of `Physics::step`.
 4. Do not draw the objects in `Components::hidden`.
+5. After a step, look at `Components::leaving`. `Player/main.cpp` shows how to load the next level.
 
-In a behaviour, `world` has `move`, `show`, `play` (the sound of an object, see [Sound.md](Sound.md)), `send`, `on`, `object` and `physics`. `self` is the object's index. An error stops that component only, and goes to the log. Studio does not have the types of your program: it shows a message and keeps them in the file. To have a type in both, put it in `GameScripts/` and add the file to your program too.
+In a behaviour, `world` has `move`, `show`, `leave`, `keep`, `kept`, `play` (the sound of an object, see [Sound.md](Sound.md)), `send`, `on`, `object` and `physics`. `self` is the object's index. An error stops that component only, and goes to the log. Studio does not have the types of your program: it shows a message and keeps them in the file. To have a type in both, put it in `GameScripts/` and add the file to your program too.
 
 ## Animate a character
 

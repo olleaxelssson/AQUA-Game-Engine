@@ -267,12 +267,57 @@
     std::optional<Sounds> sounds;    // While the scene plays.
     std::optional<Animations> animations{std::in_place};
     std::optional<Sounds> heard;     // Listen in the Inspector.
-    void startSim() {
+    // Play goes to other levels through exits. Stop brings back the open scene, as it was.
+    struct Home {
+        Level level;
+        std::vector<Level> undo, redo;
+        std::set<int> selection;
+        int selected;
+        uint64_t revision;
+    };
+    std::optional<Home> playHome;
+    void backHome() {
+        if (!playHome)
+            return;
+        level = std::move(playHome->level), undo = std::move(playHome->undo), redo = std::move(playHome->redo);
+        selection = std::move(playHome->selection), selected = playHome->selected, revision = playHome->revision;
+        playHome.reset();
+        frameStart = level;
+        gpu->request(level, jobs);
+    }
+    void followExit() { // Between steps, when an exit asked for another level.
+        if (!parts || !parts->leaving())
+            return;
+        auto exit = *parts->leaving();
+        auto kept = parts->kept();
+        auto path = [](const fs::path& p) { return fs::weakly_canonical(fs::absolute(p)); };
+        auto next = path(exit.level) == path(file) ? (playHome ? playHome->level : level) : Level::load(exit.level);
+        auto name = fs::path(exit.level).filename().string();
+        auto start = playerStart(next, exit.start);
+        if (!start)
+            throw std::runtime_error(name + " needs an object named Player start" + (exit.start > 1 ? " " + std::to_string(exit.start) : ""));
+        walker.reset();
+        sounds.reset();
+        parts.reset();
+        if (!playHome)
+            playHome = Home{level, undo, redo, selection, selected, revision};
+        level = std::move(next);
+        frameStart = level;
+        select(0);
+        gpu->request(level, jobs);
+        startSim(std::move(kept));
+        walkStart = sim->standing(start->position);
+        walkVelocity = {}, walkYaw = start->yaw, walkPitch = 0;
+        walker.emplace(*sim, walkStart);
+        message = "Entered " + name;
+        info("studio", "{}", message);
+    }
+    void startSim(std::map<std::string, float> kept = {}) {
         windSeconds = 0;
         heard.reset();
         animations.emplace(); // Reads the files again.
         sim.emplace(level);
-        parts.emplace(level, *sim);
+        parts.emplace(level, *sim, std::move(kept));
         sounds.emplace(level, !automated);
         clock = {};
         size_t all = 0;
@@ -725,6 +770,12 @@
                                   if (it == o.components.end())
                                       it = o.components.insert(it, Component{a[0], {}});
                                   for (size_t k = 1; k < a.size(); k += 2) {
+                                      if (!type->file.empty() && a[k] == type->file.substr(1)) { // Exit level Levels/Cave.level
+                                          if (!fs::is_regular_file(a[k + 1]))
+                                              throw std::runtime_error("No file " + a[k + 1]);
+                                          it->file = fs::absolute(a[k + 1]).lexically_normal().string();
+                                          continue;
+                                      }
                                       auto f = std::find_if(type->fields.begin(), type->fields.end(), [&](auto& x) { return x.name == a[k]; });
                                       if (f == type->fields.end())
                                           throw std::runtime_error(a[0] + " has no field " + a[k]);
@@ -1067,6 +1118,8 @@
             execute(std::exchange(pendingCommand, {}));
     }
     std::string pendingCommand, startupCommands; // startupCommands: the --run file.
+    std::string laterCommands; // The --then file, for tests: runs laterIn frames after --run, and play goes in fixed steps.
+    int laterIn = 0;
     void openCommands() {
         commandOpen = focusCommand = true;
     }
@@ -1398,6 +1451,9 @@
                 gpu->prepare(level, jobs); // Automated runs: the result must not depend on loading time.
                 commandTable().at("run").run({path});
             });
+        } else if (startupCommands.empty() && !laterCommands.empty() && --laterIn <= 0) {
+            auto path = std::exchange(laterCommands, {});
+            attempt([&] { commandTable().at("run").run({path}); });
         }
         measure();
         commandPanel();

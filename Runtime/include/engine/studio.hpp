@@ -106,6 +106,7 @@ struct BodyJoint {
 struct Component {
     std::string type;
     std::map<std::string, float> values; // A field that is not here has its type's default.
+    std::string file;                    // For a type that uses one, such as the level of an Exit.
     bool operator==(const Component&) const = default;
 };
 // A sound that an object makes while the scene plays. sound.hpp plays it.
@@ -275,19 +276,29 @@ Project createProject(const std::filesystem::path& folder, const std::string& na
                       const std::filesystem::path& engineAssets);
 // A game that runs without Studio: the Player program under the game's name, beside a "data" folder with one level, its
 // files and the shaders.
+// The objects named "Player start", "Player start 2" and so on mark where players begin and the way they look.
+struct PlayerStart {
+    Vec3 position;
+    float yaw = 0;
+};
+// Hides all the marks of the level and gives one of them. number: 0 or 1 is the one without a number.
+std::optional<PlayerStart> playerStart(Level& level, int number = 0);
 struct Game {
     std::string name;
     Vec3 start{};  // Where the player's feet begin, and the way they look.
     float yaw = 0;
+    std::filesystem::path file; // For exportGame: the level's own file, so that exits of other levels can lead back.
     static Game load(const std::filesystem::path& data);
 };
-// Copies all that the game needs into folder. engine is the engine's own folder, with a built Player. The level needs no
+// Copies all that the game needs into folder, with every level that its exits lead to. engine is the engine's own folder, with a built Player. The level needs no
 // file on disk. An earlier export there is replaced, but another folder with files in it is refused. The old data
 // stays when the export fails.
 void exportGame(Level level, const Game& game, const std::filesystem::path& engine, const std::filesystem::path& folder);
 // Copies every file the level uses into folder/assets and writes the level to folder/game.level without links to
 // prefabs and material files. Throws when a file is missing. Returns the number of files.
 size_t packLevel(Level level, const std::filesystem::path& folder);
+// The same for more levels, each with its file name. They share the assets. Paths to levels stay as they are.
+size_t packLevels(std::vector<std::pair<std::string, Level>> levels, const std::filesystem::path& folder);
 // Recently opened projects, newest first (RECENT1 text file). A missing file reads as an empty list.
 struct RecentProject {
     std::filesystem::path folder;
@@ -332,6 +343,7 @@ class Physics {
     // The nearest body along the ray, from `from` for `length` meters in `direction` (any length, not zero).
     // Only bodies on a layer in `layers` count. Triggers are skipped.
     std::optional<Hit> raycast(Vec3 from, Vec3 direction, float length, uint16_t layers = 0xffff) const;
+    Vec3 standing(Vec3 at) const; // Just above the first body below the point. The point itself when there is none.
     struct Contact {
         size_t a, b;  // Object indices, a < b.
         bool begin;   // false: the bodies separated (or left the trigger).

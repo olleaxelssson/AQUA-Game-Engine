@@ -39,6 +39,12 @@ class Actions {
     // The name on the key or button for a direction of the action, on the device used last. Empty if it has none there.
     std::string label(const std::string& action, int direction = 1) const;
 
+    // For a menu where players choose their own keys. Save text() to a file for load.
+    Button pushed() const { return fresh; } // The key or button that went down in the last update. None for sticks and triggers.
+    // The only key, or controller button, for this direction of the action. Sticks and the other device stay.
+    void bind(const std::string& action, int direction, Button button);
+    std::string text() const;
+
   private:
     struct Binding {
         Button button;
@@ -55,5 +61,6 @@ class Actions {
     Table actions;
     float state[size_t(Button::Count)]{}, last[size_t(Button::Count)]{};
     bool pad = false;
+    Button fresh = Button::None;
 };
 } // namespace engine

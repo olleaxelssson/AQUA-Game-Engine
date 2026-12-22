@@ -2,6 +2,19 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-22 (48) — Games with several levels
+
+- Roadmap milestone 4. New components: Exit goes to another level, Remember keeps a channel on. `Components::keep` and `kept` hold numbers that go along to the next level.
+- A component can now have a file (`Component::file`). Scenes save it in a new last part, `FILES`, only when it is used. Older versions of AQUA cannot open such a scene. Renames, prefabs and asset IDs follow the file like all others.
+- In AQUA, walking goes through exits. Stop brings back the open scene with its undo steps. Saving is refused while another level plays.
+- Export begins in the startup scene of the project and packs every level that an exit can reach. It refuses an exit to a level without the right start, and names both. Before, the export used the open scene, also in a project.
+- `playerStart` in the engine finds the marks. AQUA, the export and the player share it.
+- The player's menu has Controls. `Actions` gained `pushed`, `bind` and `text`.
+- `AQUA.exe --then <frames> <file>` runs commands later, with play in fixed steps. It is for tests.
+- Verified: CoreTests, and the new TestLevels: exits, Stop and saving in AQUA, then a moved export with the project gone, on Direct3D 11, Vulkan and OpenGL: to the second level, a changed key, back with it, the value kept, the key after a restart, and a broken controls file. TestStudio, TestTabs, TestExport, TestDeveloper, TestCharacter, TestAssets, TestDirector and TestRecovery pass.
+- Not verified: a computer without AQUA, a controller in the Controls menu, and the level list in the Inspector with real clicks.
+- Left: the game does not save progress. A new level loads at once, without a loading screen, so a large one can stop the picture for a moment. Two actions can have the same key.
+
 ## 2026-12-22 (47) — Animated characters from glTF
 
 - Roadmap milestone 3. A glTF file with a skin becomes one object with its parts below it. Its parts have the model name `<file>#pose<N>.<P>`, so scenes, prefabs, asset IDs and exports keep working without a new file version.

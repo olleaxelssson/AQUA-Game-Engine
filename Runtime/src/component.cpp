@@ -103,6 +103,33 @@ struct Animate : Behaviour {
     }
     void update(float) override { world->animate(self, names[channel && world->on(channel) ? other : clip], fade, speed); }
 };
+struct Exit : Behaviour {
+    std::string level;
+    int number;
+    float age = 0;
+    explicit Exit(const Component& c) : level(c.file), number(int(c.values.at("start"))) {
+        if (level.empty())
+            throw std::runtime_error("Choose the level that Exit leads to.");
+    }
+    void update(float dt) override { age += dt; }
+    void touch(size_t other, bool begin) override {
+        if (begin && other == player && age > .1f) // Not for a player who arrives in it.
+            world->leave(level, number);
+    }
+};
+struct Remember : Behaviour {
+    int channel;
+    std::string name;
+    explicit Remember(const Component& c) : channel(channelOf(c)), name("channel " + std::to_string(channel)) {}
+    void start() override {
+        if (world->kept(name) > 0)
+            world->send(channel, true);
+    }
+    void update(float) override {
+        if (world->on(channel))
+            world->keep(name, 1);
+    }
+};
 std::vector<std::string>& problems() {
     static std::vector<std::string> list; // In a function: scripts register before main.
     return list;
@@ -148,6 +175,17 @@ std::vector<ComponentType>& types() {
           {"speed", 1, 0, 10, false, "1: as it was made"}},
          Needs::Nothing,
          makeBehaviour<Animate>},
+        {"Exit",
+         "Takes the player who touches it to another level",
+         {{"start", 0, 0, 99, true, "Where the player arrives. 0: the object named Player start. 2: Player start 2."}},
+         Needs::Solid,
+         makeBehaviour<Exit>,
+         ".level"},
+        {"Remember",
+         "Keeps a channel on in every level that has this, after it was on once",
+         {{"channel", 1, 1, 64, true, "Turned on by a Switch"}},
+         Needs::Nothing,
+         makeBehaviour<Remember>},
     };
     return list;
 }
@@ -235,6 +273,8 @@ struct Components::Data {
     std::set<size_t> walked; // What the player touches.
     std::vector<Physics::Contact> contacts;
     std::vector<Heard> heard;
+    std::map<std::string, float> kept;
+    std::optional<Exit> leaving;
     std::map<size_t, Motion> motions;
     std::map<size_t, std::shared_ptr<const Rig>> rigs; // Of the animated objects.
     const Rig& rig(size_t object) {
@@ -268,8 +308,9 @@ struct Components::Data {
             run(parts[i], [&](Behaviour& b) { b.touch(other, begin); });
     }
 };
-Components::Components(const Level& level, Physics& physics) : data(new Data{level, physics}) {
+Components::Components(const Level& level, Physics& physics, std::map<std::string, float> kept) : data(new Data{level, physics}) {
     auto& d = *data;
+    d.kept = std::move(kept);
     d.of.resize(level.objects.size());
     for (size_t i = 0; i < level.objects.size(); i++)
         for (auto& c : level.objects[i].components) {
@@ -358,6 +399,21 @@ void Components::play(size_t object, float volume) {
     if (data->level.objects.at(object).sound.file.empty())
         throw std::invalid_argument("The object has no sound: " + data->level.objects[object].name);
     data->heard.push_back({object, std::clamp(volume, 0.f, 1.f)});
+}
+const std::optional<Components::Exit>& Components::leaving() const { return data->leaving; }
+void Components::leave(const std::string& level, int start) {
+    if (!data->leaving)
+        data->leaving = {level, start};
+}
+const std::map<std::string, float>& Components::kept() const { return data->kept; }
+void Components::keep(const std::string& name, float value) {
+    if (!std::isfinite(value))
+        throw std::invalid_argument("Invalid value to keep: " + name);
+    data->kept[name] = value;
+}
+float Components::kept(const std::string& name, float otherwise) const {
+    auto it = data->kept.find(name);
+    return it == data->kept.end() ? otherwise : it->second;
 }
 const std::map<size_t, Motion>& Components::motions() const { return data->motions; }
 std::vector<std::string> Components::clips(size_t object) const {

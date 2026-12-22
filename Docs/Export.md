@@ -1,6 +1,6 @@
 # Export a game
 
-Studio can make a game for Windows from the open scene. The game runs on a computer without Studio.
+Studio can make a game for Windows from the open scene, or from a project with more levels. The game runs on a computer without Studio.
 
 ## Make the game
 
@@ -14,7 +14,8 @@ The command `export <folder> [name]` does the same.
 
 - To update the game, export to the same place again. Studio replaces the old files. Close the game first.
 - Studio does not write to a folder that has other files in it.
-- Studio exports the scene as you see it, also when it is not saved.
+- In a project, the game begins in the startup scene: **File → Set as startup scene**. The export has every level that an Exit leads to, see [Components.md](Components.md).
+- Studio exports the open scene as you see it, also when it is not saved, if the game begins there. Save the other scenes first.
 
 ## Play
 
@@ -24,7 +25,9 @@ The command `export <folder> [name]` does the same.
 | Mouse | Right stick | Look |
 | Shift | Left stick button or left trigger | Run |
 | Space | A | Jump |
-| Esc | Start | Menu: Resume, Full screen, Quit |
+| Esc | Start | Menu: Resume, Controls, Full screen, Quit |
+
+Players can choose other keys in the menu, under **Controls**. The game saves them in `%APPDATA%\<name>\Controls.txt`, in the format of [Input.md](Input.md).
 
 A player who falls 60 m below the start goes back to the start. Start the program with `--vk` or `--gl` to use Vulkan or OpenGL.
 
@@ -33,16 +36,16 @@ A player who falls 60 m below the start goes back to the start. Start the progra
 | File | Contents |
 |---|---|
 | `<name>.exe` | The program, with your scripts |
-| `data/` | The level, only the files that it uses, and the shaders |
+| `data/` | The levels, only the files that they use, and the shaders |
 | `*.dll` | The C++ runtime from Microsoft, which not all computers have |
 | `Licenses.txt` | The licenses of the libraries. Keep it with the game |
 
 ## Limits
 
-- One level for each game. It is always first person.
+- It is always first person. The game does not save progress.
 - Time trials, Breakwater and cutscenes are parts of Studio and are not in the game.
 - Windows can show a warning when others open the program, because it has no signature.
 - The files are not packed or encrypted. Their names stay the same.
 - The program uses the standard icon.
 
-`Player/main.cpp` is the program. `exportGame` and `packLevel` in the engine make the folder. To check them, run `Scripts/TestExport.ps1`.
+`Player/main.cpp` is the program. `exportGame` and `packLevels` in the engine make the folder. To check them, run `Scripts/TestExport.ps1` and `Scripts/TestLevels.ps1`.

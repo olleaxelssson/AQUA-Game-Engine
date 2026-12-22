@@ -393,6 +393,9 @@ template <class Fn> static void mapFiles(Object& o, Fn fn) {
     for (auto* file : {&o.materialFile, &o.prefab, &o.sound.file})
         if (!file->empty())
             *file = fn(*file);
+    for (auto& c : o.components)
+        if (!c.file.empty())
+            c.file = fn(c.file);
 }
 void mapFiles(Level& level, const std::function<std::string(const std::filesystem::path&)>& fn) {
     level.environment = mapFile(level.environment, fn);
@@ -732,6 +735,16 @@ void Level::save(const std::filesystem::path& path) const {
             if (auto& s = objects[i].sound; !s.file.empty())
                 f << i << " " << std::quoted(relative(s.file)) << " " << int(s.start) << " " << s.loop << " " << s.channel << " " << s.volume << " " << s.reach << "\n";
     }
+    size_t files = 0;
+    for (auto& o : objects)
+        files += size_t(std::count_if(o.components.begin(), o.components.end(), [](auto& c) { return !c.file.empty(); }));
+    if (files) {
+        f << "FILES " << files << "\n";
+        for (size_t i = 0; i < objects.size(); i++)
+            for (size_t k = 0; k < objects[i].components.size(); k++)
+                if (auto& file = objects[i].components[k].file; !file.empty())
+                    f << i << " " << k << " " << std::quoted(relative(file)) << "\n";
+    }
     f.close();
     std::filesystem::rename(temp, path);
 }
@@ -944,6 +957,18 @@ Level Level::load(const std::filesystem::path& path, bool asSaved) {
         }
         more = bool(f >> magic);
     }
+    if (more && magic == "FILES") {
+        size_t n = 0, index = 0, k = 0;
+        if (!(f >> n) || n > level.objects.size() * 8)
+            throw std::runtime_error("Invalid component files");
+        while (n--) {
+            std::string file;
+            if (!(f >> index >> k >> std::quoted(file)) || index >= level.objects.size() || k >= level.objects[index].components.size() || file.empty())
+                throw std::runtime_error("Invalid component files");
+            level.objects[index].components[k].file = links.relinker(local, path)(local(file));
+        }
+        more = bool(f >> magic);
+    }
     if (more)
         throw std::runtime_error("Trailing data");
     if (asSaved) {
@@ -1139,6 +1164,11 @@ Camera previewCamera(const Level& level, float fov) {
     return c;
 }
 size_t packLevel(Level level, const std::filesystem::path& folder) {
+    std::vector<std::pair<std::string, Level>> one;
+    one.emplace_back("game.level", std::move(level));
+    return packLevels(std::move(one), folder);
+}
+size_t packLevels(std::vector<std::pair<std::string, Level>> levels, const std::filesystem::path& folder) {
     namespace fs = std::filesystem;
     std::map<fs::path, std::string> packed;
     auto copy = [](const fs::path& from, const fs::path& to) {
@@ -1148,6 +1178,8 @@ size_t packLevel(Level level, const std::filesystem::path& folder) {
             throw std::runtime_error("Cannot copy " + from.string() + ": " + ec.message());
     };
     auto pack = [&](const fs::path& p) {
+        if (extensionOf(p) == ".level")
+            return p.string();
         auto from = fs::absolute(p).lexically_normal();
         auto& to = packed[from];
         if (to.empty()) {
@@ -1166,14 +1198,18 @@ size_t packLevel(Level level, const std::filesystem::path& folder) {
         }
         return to;
     };
-    for (auto& o : level.objects)
-        o.prefab.clear(), o.materialFile.clear(); // The level holds their contents.
-    mapFiles(level, pack);
-    releaseImports();
     fs::create_directories(folder);
-    level.save(folder / "game.level");
+    for (auto& [name, level] : levels) {
+        for (auto& o : level.objects)
+            o.prefab.clear(), o.materialFile.clear(); // The level holds their contents.
+        mapFiles(level, pack);
+        level.save(folder / name);
+    }
+    releaseImports();
     for (auto& [from, to] : packed) // Saving gives IDs to files, for editors.
         fs::remove(to + ".meta");
+    for (auto& [name, level] : levels)
+        fs::remove(folder / (name + ".meta"));
     return packed.size();
 }
 std::vector<std::filesystem::path> assetDependencies(const std::filesystem::path& file) {
@@ -1213,6 +1249,9 @@ std::vector<std::filesystem::path> assetDependencies(const std::filesystem::path
             mapTerrain(o, add);
             if (!o.sound.file.empty())
                 add(o.sound.file);
+            for (auto& c : o.components)
+                if (!c.file.empty())
+                    add(c.file);
             if (!o.materialFile.empty())
                 add(o.materialFile);
             else

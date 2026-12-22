@@ -19,7 +19,7 @@ The order below is a recommendation. The numbered sections that follow track imp
 | 1 | Shared scene and components | Studio and Player resolve the same hierarchy and component data. Reparent, duplicate, delete, undo and reload preserve references. Existing levels and prefabs still load. |
 | 2 | Reliable asset updates (done, `Scripts/TestAssets.ps1`) | Change a texture used by a material and a prefab. The open scene and Content previews refresh, unrelated imports remain cached, and a project restart preserves the result. Test drag-and-drop and missing files. |
 | 3 | Animated characters (done, `Scripts/TestCharacter.ps1`) | Import a skinned GLB with idle and walk clips. Blend between them from a C++ component, preview a clip on the timeline and play it in a Windows export. Check the bind pose against the existing CPU animation code. |
-| 4 | Playable multi-level projects | Start in the configured level, rebind an input, trigger a scene change and keep the intended player state. Repeat in an exported build on a machine without Studio. |
+| 4 | Playable multi-level projects (done, `Scripts/TestLevels.ps1`, but not yet tried on a computer without Studio) | Start in the configured level, rebind an input, trigger a scene change and keep the intended player state. Repeat in an exported build on a machine without Studio. |
 | 5 | Larger worlds | Stream regions while the player moves. Unload a modified region and return to it. Verify saved changes, collision and memory use, and measure frame times at region boundaries. |
 | 6 | Lighting, weather and sound | Run a day-to-night transition with local shadows and spatial sound. Verify the same scene in Studio and Player, and compare GPU costs on Direct3D 11, Vulkan and OpenGL. |
 

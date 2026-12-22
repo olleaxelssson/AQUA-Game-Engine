@@ -120,6 +120,37 @@
                 }
         return nullptr;
     }
+    std::vector<std::string> fileChoices; // While the list is open.
+    void componentFile(Component& c, const std::string& type, float label) {
+        ui::PushID("file");
+        ui::AlignTextToFramePadding();
+        ui::TextUnformatted(type.c_str() + 1);
+        ui::SameLine(label);
+        ui::SetNextItemWidth(-1);
+        if (ui::BeginCombo("##file", c.file.empty() ? "Choose..." : fs::path(c.file).filename().string().c_str())) {
+            auto base = project ? project->folder : fs::absolute(file).parent_path();
+            if (ui::IsWindowAppearing()) {
+                fileChoices.clear();
+                std::error_code ec;
+                int visited = 0;
+                for (fs::recursive_directory_iterator it(base, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end && ++visited < 20000; it.increment(ec))
+                    if (it->path().filename().string().starts_with("."))
+                        it.disable_recursion_pending();
+                    else if (extension(it->path().string()) == type)
+                        fileChoices.push_back(it->path().lexically_normal().string());
+                std::sort(fileChoices.begin(), fileChoices.end());
+            }
+            for (auto& path : fileChoices)
+                if (ui::Selectable(fs::path(path).lexically_relative(base).generic_string().c_str(), path == c.file) && path != c.file) {
+                    history(level);
+                    c.file = path;
+                }
+            ui::EndCombo();
+        }
+        if (!c.file.empty())
+            ui::SetItemTooltip("%s", c.file.c_str());
+        ui::PopID();
+    }
     void componentValue(Component& c, const ComponentType::Field& f, float label) {
         auto it = c.values.find(f.name);
         float value = it == c.values.end() ? f.value : it->second;
@@ -299,7 +330,11 @@
                     float label = 0;
                     for (auto& f : type->fields)
                         label = std::max(label, ui::CalcTextSize(f.name.c_str()).x);
+                    if (!type->file.empty())
+                        label = std::max(label, ui::CalcTextSize(type->file.c_str()).x);
                     label = std::min(label + 16 * scaleFactor() + ui::GetCursorPosX(), right * .5f);
+                    if (!type->file.empty())
+                        componentFile(c, type->file, label);
                     for (auto& f : type->fields)
                         componentValue(c, f, label);
                 }

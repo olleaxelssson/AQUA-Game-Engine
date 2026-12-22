@@ -427,6 +427,11 @@ std::vector<Matrix> Physics::matrices() const {
 std::vector<Physics::Contact> Physics::contacts() {
     return std::exchange(data->events, {});
 }
+Vec3 Physics::standing(Vec3 at) const {
+    if (auto floor = raycast({at.x, at.y + 1, at.z}, {0, -1, 0}, 1000))
+        at = floor->point;
+    return {at.x, at.y + .1f, at.z};
+}
 std::optional<Physics::Hit> Physics::raycast(Vec3 from, Vec3 direction, float length, uint16_t layers) const {
     auto dir = j(direction);
     if (!(length > 0 && length < 1e6f) || dir.IsNaN() || !(dir.Length() > 1e-6f))

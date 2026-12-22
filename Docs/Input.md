@@ -32,6 +32,10 @@ The mouse always turns the camera in Emberline.
 - Controller buttons: `PadA` `PadB` `PadX` `PadY` `PadShoulderL` `PadShoulderR` `PadThumbL` `PadThumbR` `PadUp` `PadDown` `PadLeft` `PadRight` `PadBack` `PadStart`.
 - Sticks and triggers: `PadLeftX` `PadLeftY` `PadRightX` `PadRightY` `PadTriggerL` `PadTriggerR`. Right and up are positive.
 
+## Let players choose keys
+
+Call `bind(action, direction, pushed())` after an update in which a key went down, and save `text()` to the player's file. `Player/main.cpp` has a menu for it.
+
 ## Use it in a program
 
 Make an `Actions` with the default bindings, in the same format as the file. Call `load` with the player's file. Call `readEntryInput(actions)` from `Runtime/host/entry_input.hpp` once for each frame, after `processEvents`. Then read `value`, `down`, `pressed` or `released`, and show `label` in hints. A host without the bgfx entry layer calls `set` and `update` itself.

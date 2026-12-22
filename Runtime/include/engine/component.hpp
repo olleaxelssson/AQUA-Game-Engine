@@ -33,8 +33,9 @@ struct ComponentType {
     std::vector<Field> fields;
     Needs needs = Needs::Nothing;
     std::function<std::unique_ptr<Behaviour>(const Component&)> make; // Gets a value for every field.
+    std::string file; // The type of Component::file, such as ".level". Empty: it uses no file.
 };
-// Spin, Move, Switch, Push and Vanish, then the program's own. Call registerComponent before play, on the main thread.
+// Spin, Move, Switch, Push, Vanish, Animate, Exit and Remember, then the program's own. Call registerComponent before play, on the main thread.
 const std::vector<ComponentType>& componentTypes();
 void registerComponent(ComponentType type);
 const ComponentType* findComponent(const std::string& name); // Null when this program does not have it.
@@ -68,7 +69,8 @@ class Components {
 
   public:
     // Components that cannot run are logged and left out. physics was made from the same level and must outlive this.
-    Components(const Level& level, Physics& physics);
+    // kept: from the level before, see keep().
+    Components(const Level& level, Physics& physics, std::map<std::string, float> kept = {});
     ~Components();
     void step(float seconds, const Character* walker = nullptr); // update, Physics::step, touch.
     std::vector<Physics::Contact> contacts(); // Instead of Physics::contacts(), which step() empties.
@@ -82,7 +84,14 @@ class Components {
         float volume;
     };
     std::vector<Heard> sounds();
-    const std::map<size_t, Motion>& motions() const; // By object, for Animations::update.
+    const std::map<size_t, Motion>& motions() const; // By object, for Animations::shown.
+    // The level to go to, after a step. Load it, make its Physics, and give kept() to its Components.
+    struct Exit {
+        std::string level; // A file.
+        int start;         // For playerStart.
+    };
+    const std::optional<Exit>& leaving() const;
+    const std::map<std::string, float>& kept() const;
 
     // For behaviours.
     const Object& object(size_t index) const; // The transform is local, and is the start pose for a Dynamic object.
@@ -94,6 +103,11 @@ class Components {
     // again with the clip that plays only sets the speed.
     void animate(size_t object, const std::string& clip, float fade = .25f, float speed = 1, bool loop = true);
     std::vector<std::string> clips(size_t object) const;
+    // Ends this level. The rest of the level starts anew when the player comes back.
+    void leave(const std::string& level, int start = 0);
+    // Numbers that go along to the next level: health, coins, a key.
+    void keep(const std::string& name, float value);
+    float kept(const std::string& name, float otherwise = 0) const;
     // Channels connect components. A channel is on while at least one sender has it on. 0 is not a channel.
     void send(int channel, bool on); // Each true needs one false later.
     bool on(int channel) const;

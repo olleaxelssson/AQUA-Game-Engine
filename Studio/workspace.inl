@@ -84,6 +84,7 @@
             sounds.reset();
             parts.reset();
             sim.reset();
+            backHome();
             silence();
             if(course){
                 course.reset();
@@ -301,7 +302,7 @@
                             }
                         };
                     check.mark("export game");
-                    ui::SetItemTooltip("Make a folder with this scene as a program that runs without AQUA");
+                    ui::SetItemTooltip("Make a program that runs without AQUA. In a project, it begins in the startup scene.");
                     if (ui::MenuItem("Import model..."))
                         pending = [this] { importDialog(); };
                     ui::EndPopup();
@@ -410,26 +411,28 @@
     std::string gameName() const { return project ? project->name : fs::path(file).stem().string(); }
     // The player starts at the object named "Player start", which the game does not show, or else where the view points.
     void exportTo(const fs::path& folder, const std::string& name) {
-        if (std::none_of(level.objects.begin(), level.objects.end(), [](auto& o) { return o.body == Body::Fixed && !o.trigger; }))
-            throw std::runtime_error("Nothing to stand on. Set the floor's body to Static first.");
-        for (auto& o : level.objects)
-            for (auto& c : o.components)
-                if (!findComponent(c.type))
-                    throw std::runtime_error(o.name + " has the script " + c.type + ", which is not built. Build scripts first.");
-        Level scene = level;
-        Vec3 at = camera.target;
-        Game game{name, {}, yawOf(camera.target - camera.eye)};
-        auto poses = scene.matrices();
-        for (size_t i = 0; i < scene.objects.size(); i++)
-            if (scene.objects[i].name == "Player start") {
-                scene.objects[i].visible = false, scene.objects[i].body = Body::None;
-                auto& m = poses[i].m;
-                at = {m[12], m[13], m[14]}, game.yaw = yawOf({m[8], 0, m[10]});
-                break;
-            }
-        game.start = surfaceBelow(scene, poses, at) + Vec3{0, .1f, 0};
+        // A project begins in its startup scene. Other levels come from their files, so those must be saved.
+        for (int i = 0; i < int(scenes.size()); i++)
+            if (i != active && scenes[i].dirty())
+                throw std::runtime_error("Save or close this tab first: " + fs::path(scenes[i].file).filename().string());
+        auto same = [](const fs::path& a, const fs::path& b) { return fs::weakly_canonical(fs::absolute(a)) == fs::weakly_canonical(fs::absolute(b)); };
+        auto first = project ? project->folder / project->level : fs::path(file);
+        bool open = same(first, file) || !fs::exists(first);
+        if (open)
+            first = file;
+        else if (dirty())
+            throw std::runtime_error("Save this scene first. The game begins in " + project->level + ".");
+        Level scene = open ? level : Level::load(first);
+        Game game{name, {}, yawOf(camera.target - camera.eye), first};
+        if (auto start = playerStart(scene)) {
+            game.yaw = start->yaw;
+            game.start = open ? surfaceBelow(scene, scene.matrices(), start->position) + Vec3{0, .1f, 0} : Physics(scene).standing(start->position);
+        } else if (open)
+            game.start = surfaceBelow(scene, scene.matrices(), camera.target) + Vec3{0, .1f, 0};
+        else
+            throw std::runtime_error(project->level + " needs an object named Player start, because the game begins there.");
         exportGame(scene, game, engineRoot, folder);
-        message = "Exported " + (folder / (name + ".exe")).string();
+        message = "Exported " + (folder / (name + ".exe")).string() + ", which begins in " + first.filename().string();
     }
     void toolsRow() {
         if (sim) {

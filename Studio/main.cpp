@@ -309,6 +309,8 @@ struct Studio : entry::AppI {
                 toOpen = fs::absolute(argv[++i]).string();
             else if (arg == "--run" && i + 1 < argc)
                 startupCommands = fs::absolute(argv[++i]).string();
+            else if (arg == "--then" && i + 2 < argc)
+                laterIn = std::atoi(argv[++i]), laterCommands = fs::absolute(argv[++i]).string();
             check.director |= check.enabled && arg=="--director-check";
             check.author |= check.enabled && arg=="--campaign-author";
             if (automated && arg == "--compact")
@@ -795,6 +797,8 @@ struct Studio : entry::AppI {
             }
     }
     void save(const std::string& path) {
+        if (playHome) // The level on the screen is another file.
+            throw std::runtime_error("Stop the simulation first");
         std::set<std::string> written; // Shared material files are saved with the level.
         for (auto& o : level.objects)
             if (!o.materialFile.empty() && written.insert(o.materialFile).second)
@@ -1033,7 +1037,7 @@ struct Studio : entry::AppI {
         if (!dirty() || autosavedRevision == revision)
             return;
         try {
-            level.save(autosavePath());
+            (playHome ? playHome->level : level).save(autosavePath());
             autosavedRevision = revision;
             info("studio", "Autosaved {}", autosavePath());
         } catch (const std::exception& e) {
@@ -2459,9 +2463,12 @@ struct Studio : entry::AppI {
         auto shownCamera = walker ? walkCamera() : camera;
         if (sim && !paused && !course)
             try {
-                clock.advance(bx::toSeconds<double>(timer.getDeltaTime()) * timeScale, [&] { playStep(); });
+                clock.advance(laterCommands.empty() ? bx::toSeconds<double>(timer.getDeltaTime()) * timeScale : 1. / 60., [&] { playStep(); });
+                followExit();
             } catch (const std::exception& e) { // Stop play, and keep the editor and the scene.
-                togglePlay();
+                if (sim)
+                    togglePlay();
+                backHome(); // The physics of another level can fail.
                 message = std::string("Play stopped: ") + e.what();
                 error("studio", "{}", message);
             }
@@ -2603,6 +2610,7 @@ struct Studio : entry::AppI {
         sounds.reset();
         parts.reset();
         sim.reset(); // Tabs cannot switch during play.
+        backHome();
         dragging = false;
         for (int i = 0; i < int(scenes.size()); i++) { // Ask about every tab with unsaved changes.
             switchTo(i, false);

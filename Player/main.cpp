@@ -1,4 +1,4 @@
-// Runs a level without Studio: first person, with the level's physics and components. Studio's Export game copies this
+// Runs a game's levels without Studio: first person, with their physics and components. Studio's Export game copies this
 // program beside a "data" folder (see engine::exportGame), and gives it the name of the game.
 #include "common.h"
 #include "bgfx_utils.h"
@@ -22,6 +22,20 @@ fs::path here() {
     GetModuleFileNameW(nullptr, path, DWORD(std::size(path)));
     return fs::path(path).parent_path();
 }
+constexpr const char* defaults = R"(
+    ahead  W Up S:-1 Down:-1 PadLeftY
+    side   D Right A:-1 Left:-1 PadLeftX
+    turn   PadRightX
+    tilt   PadRightY
+    run    Shift PadThumbL PadTriggerL
+    jump   Space PadA
+    menu   Esc PadStart
+)";
+struct Choice { // A row of the Controls menu.
+    const char *label, *action;
+    int direction;
+};
+constexpr Choice choices[]{{"Forward", "ahead", 1}, {"Back", "ahead", -1}, {"Left", "side", -1}, {"Right", "side", 1}, {"Run", "run", 1}, {"Jump", "jump", 1}};
 // Mouse movement straight from the device. The host's locked mouse keeps only the last movement of each frame.
 class RawMouse {
     HWND window = nullptr;
@@ -57,7 +71,7 @@ class Player : public entry::AppI {
     std::optional<Jobs> jobs;
     Game game;
     Level level;
-    Animations animations;
+    std::optional<Animations> animations;
     std::optional<Physics> physics;
     std::optional<Components> parts; // Declared after physics, so they are destroyed first.
     std::optional<Sounds> sounds;
@@ -71,15 +85,13 @@ class Player : public entry::AppI {
     RawMouse mouse;
     entry::MouseState pointer{};
     uint32_t width = 0, height = 0, debug = 0, flags = BGFX_RESET_VSYNC;
-    Actions actions{R"(
-        ahead  W Up S:-1 Down:-1 PadLeftY
-        side   D Right A:-1 Left:-1 PadLeftX
-        turn   PadRightX
-        tilt   PadRightY
-        run    Shift PadThumbL PadTriggerL
-        jump   Space PadA
-        menu   Esc PadStart
-    )"};
+    Actions actions{defaults};
+    fs::path controls; // The player's own keys. Not in the game's folder, which can be read-only.
+    bool choosing = false;            // The Controls menu is open.
+    const Choice* waiting = nullptr;  // For the next key.
+    std::string problem;              // With the controls file.
+    Vec3 home{};                      // Where the player came into the level.
+    std::map<std::string, ImVec2> where; // The centre of each button, for --ui-test.
 
   public:
     Player(const char* n, const char* d, const char* url) : AppI(n, d, url) {}
@@ -106,20 +118,52 @@ class Player : public entry::AppI {
             entry::setWindowTitle(entry::kDefaultWindowHandle, game.name.c_str());
             for (auto& problem : scriptProblems())
                 error("player", "{}", problem);
-            level = Level::load(data / "game.level");
+            auto folder = _wgetenv(L"APPDATA");
+            controls = automated || !folder ? fs::path("Controls.txt") : fs::path(folder) / game.name / "Controls.txt";
+            try {
+                actions.load(controls);
+            } catch (const std::exception& e) {
+                problem = e.what();
+                warn("player", "{}", problem);
+            }
             jobs.emplace();
             gpu.emplace(data / "shaders");
-            if (automated)
-                gpu->prepare(level, *jobs);
-            else
-                gpu->request(level, *jobs);
-            physics.emplace(level);
-            parts.emplace(level, *physics);
-            sounds.emplace(level, !automated);
-            body.emplace(*physics, game.start);
-            yaw = game.yaw;
+            auto first = Level::load(data / "game.level");
+            playerStart(first); // Hides the marks.
+            enter(std::move(first), game.start, game.yaw, {});
             mouse.open();
         });
+    }
+    void enter(Level next, Vec3 feet, float look, std::map<std::string, float> kept) {
+        body.reset();
+        sounds.reset();
+        parts.reset();
+        physics.reset();
+        level = std::move(next);
+        animations.emplace();
+        if (automated)
+            gpu->prepare(level, *jobs);
+        else
+            gpu->request(level, *jobs);
+        physics.emplace(level);
+        parts.emplace(level, *physics, std::move(kept));
+        sounds.emplace(level, !automated);
+        body.emplace(*physics, home = feet);
+        velocity = {}, yaw = look, jump = false;
+        clock = {};
+    }
+    void follow() { // To the next level, when an exit asked for it.
+        if (!parts->leaving())
+            return;
+        auto exit = *parts->leaving();
+        auto kept = parts->kept();
+        auto next = Level::load(exit.level);
+        auto start = playerStart(next, exit.start);
+        if (!start)
+            throw std::runtime_error(fs::path(exit.level).filename().string() + " has no Player start " + std::to_string(exit.start));
+        info("player", "Entering {}", exit.level);
+        enter(std::move(next), start->position, start->yaw, std::move(kept));
+        body->place(home = physics->standing(start->position));
     }
     template <class Fn> void attempt(Fn fn, const char* title = "The game cannot start") {
         try {
@@ -141,18 +185,72 @@ class Player : public entry::AppI {
         if (length(wish) > 1)
             wish = unit(wish);
         velocity = walk(*body, velocity, wish * (actions.down("run") ? 6.5f : 3.2f), std::exchange(jump, false), dt);
-        if (body->feet().y < game.start.y - 60) { // Fell out of the level.
-            body->place(game.start);
+        if (body->feet().y < home.y - 60) { // Fell out of the level.
+            body->place(home);
             velocity = {};
         }
         parts->step(dt, &*body);
         parts->contacts(); // Empties the list. Nothing here uses it.
     }
+    bool button(const char* name, const char* id = nullptr) {
+        bool clicked = ui::Button((std::string(name) + "###" + (id ? id : name)).c_str(), {220, 0});
+        auto a = ui::GetItemRectMin(), b = ui::GetItemRectMax();
+        where[id ? id : name] = {(a.x + b.x) / 2, (a.y + b.y) / 2};
+        return clicked;
+    }
+    void controlsMenu() {
+        for (auto& c : choices) {
+            ui::AlignTextToFramePadding();
+            ui::TextUnformatted(c.label);
+            ui::SameLine(110);
+            auto key = actions.label(c.action, c.direction);
+            if (button(waiting == &c ? "Press a key" : key.empty() ? "None" : key.c_str(), c.label))
+                waiting = &c;
+        }
+        if (button("Default controls")) {
+            actions = Actions(defaults);
+            saveControls();
+        }
+        if (button("Back##controls", "Close controls"))
+            choosing = false, waiting = nullptr;
+        if (!problem.empty())
+            ui::TextWrapped("%s", problem.c_str());
+    }
+    void saveControls() { // The new keys work also when they cannot be saved.
+        problem.clear();
+        std::error_code ignored;
+        if (controls.has_parent_path())
+            fs::create_directories(controls.parent_path(), ignored);
+        std::ofstream out(controls);
+        if (!(out << actions.text()) || !out.flush())
+            problem = "These controls are not saved: cannot write " + controls.string();
+    }
+    // The next key goes to the chosen row. True while the menu uses the keys.
+    bool rebind() {
+        if (!waiting)
+            return false;
+        auto key = actions.pushed();
+        if (key == Button::None)
+            return true;
+        if (!actions.pressed("menu")) { // That one keeps its key, so that players can always get here.
+            actions.bind(waiting->action, waiting->direction, key);
+            saveControls();
+        }
+        waiting = nullptr;
+        return true;
+    }
     void menu() {
         ui::SetNextWindowPos({width * .5f, height * .5f}, 0, {.5f, .5f});
         ui::Begin(game.name.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+        if (choosing) {
+            controlsMenu();
+            ui::End();
+            return;
+        }
         if (ui::Button("Resume", {220, 0}))
             paused = false;
+        if (button("Controls"))
+            choosing = true;
         if (ui::Button("Full screen", {220, 0}))
             entry::toggleFullscreen(entry::kDefaultWindowHandle);
         if (ui::Button("Quit", {220, 0}))
@@ -170,9 +268,19 @@ class Player : public entry::AppI {
         timer.frame();
         float dt = std::min(.1f, bx::toSeconds<float>(timer.getDeltaTime()));
         const bool ready = !gpu->poll();
-        if (test && ready) { // Forward from the start, then the menu.
+        if (test && ready) { // Forward from the start, then the menu, a new key for Forward, and on with that key.
             inputSetKeyState(entry::Key::KeyW, 0, frame >= 30 && frame < 90);
-            inputSetKeyState(entry::Key::Esc, 0, frame == 150);
+            inputSetKeyState(entry::Key::Esc, 0, frame == 150 || frame == 230);
+            inputSetKeyState(entry::Key::KeyI, 0, frame == 210 || frame >= 240);
+            pointer.m_buttons[entry::MouseButton::Left] = false;
+            for (auto [at, name] : {std::pair{170, "Controls"}, {190, "Forward"}, {220, "Close controls"}})
+                if (frame >= at && frame < at + 6 && where.contains(name)) {
+                    pointer.m_mx = int32_t(where[name].x), pointer.m_my = int32_t(where[name].y);
+                    pointer.m_buttons[entry::MouseButton::Left] = frame == at + 2 || frame == at + 3;
+                }
+            if (frame % 20 == 0)
+                std::ofstream("levels.log", std::ios::app) << frame << " " << body->feet().x << " " << body->feet().y << " " << body->feet().z << " " << yaw << " "
+                                                           << level.objects.size() << " " << parts->kept().size() << " " << actions.label("ahead") << "\n";
             if (frame == 25 || frame == 120 || frame == 160)
                 std::ofstream("player.log", std::ios::app) << frame << " " << body->feet().x << " " << body->feet().y << " " << body->feet().z << " "
                                                            << body->grounded() << " " << parts->running() << " " << paused << " " << sounds->playing() << "\n";
@@ -182,8 +290,8 @@ class Player : public entry::AppI {
         bool front = GetForegroundWindow() == HWND(entry::getNativeWindowHandle(entry::kDefaultWindowHandle));
         if (std::exchange(focused, front) && !front && !test)
             paused = true;
-        if (actions.pressed("menu"))
-            paused = !paused;
+        if (!rebind() && actions.pressed("menu"))
+            paused = !paused, choosing = false;
         if (bool lock = focused && !paused && !test; lock != locked)
             entry::setMouseLock(entry::kDefaultWindowHandle, locked = lock);
         auto turn = mouse.moved();
@@ -194,6 +302,7 @@ class Player : public entry::AppI {
             pitch = std::clamp(pitch, -1.45f, 1.45f);
             jump |= actions.pressed("jump");
             clock.advance(dt, [&] { step(float(clock.step)); });
+            follow();
         }
         if (!width || !height) { // Minimized.
             bgfx::frame();
@@ -206,7 +315,7 @@ class Player : public entry::AppI {
         auto places = physics->matrices();
         if (ready)
             sounds->update(*parts, places, camera, paused);
-        auto shown = animations.shown(*gpu, level, parts->motions(), parts->hidden());
+        auto shown = animations->shown(*gpu, level, parts->motions(), parts->hidden());
         gpu->render(shown ? *shown : level, places, camera, uint16_t(width), uint16_t(height), level.look);
         imguiBeginFrame(pointer.m_mx, pointer.m_my, paused && pointer.m_buttons[entry::MouseButton::Left] ? IMGUI_MBUT_LEFT : 0, pointer.m_mz, uint16_t(width),
                         uint16_t(height));

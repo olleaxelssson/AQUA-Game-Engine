@@ -1,7 +1,8 @@
 // Projects for editors: the project file, new-project templates and the recent-projects list.
 #include "internal.hpp"
+#include <engine/component.hpp>
 #include <engine/log.hpp>
-#include <engine/studio.hpp>
+#include <engine/math.hpp>
 #include <algorithm>
 #include <chrono>
 #include <fstream>
@@ -201,6 +202,23 @@ Project createProject(const fs::path& folder, const std::string& name, bool star
     p.save();
     return p;
 }
+std::optional<PlayerStart> playerStart(Level& level, int number) {
+    std::optional<PlayerStart> found;
+    auto wanted = number > 1 ? "Player start " + std::to_string(number) : "Player start";
+    auto poses = level.matrices();
+    for (size_t i = 0; i < level.objects.size(); i++) {
+        auto& o = level.objects[i];
+        if (o.name != "Player start" && !o.name.starts_with("Player start "))
+            continue;
+        o.visible = false, o.body = Body::None, o.trigger = false;
+        o.joints.clear(), o.components.clear();
+        auto& m = poses[i].m;
+        if (o.name == wanted && !found)
+            found = {{m[12], m[13], m[14]}, yawOf({m[8], 0, m[10]})};
+    }
+    removeInvalidJoints(level);
+    return found;
+}
 Game Game::load(const fs::path& data) {
     std::istringstream f(readText(data / "game.txt"));
     std::string magic, extra;
@@ -236,17 +254,52 @@ static void writeLicenses(const fs::path& libraries, const fs::path& file) {
 }
 void exportGame(Level level, const Game& game, const fs::path& engine, const fs::path& folder) {
     checkName(game.name);
-    level.validate();
     auto bin = engine / "build/cmake/bgfx";
     if (!fs::exists(bin / "Player.exe"))
         throw std::runtime_error("Player.exe is not built. Run Scripts/BuildStudio.cmd.");
     const auto data = folder / "data", fresh = folder / "data.new";
     if (fs::exists(folder) && !fs::is_empty(folder) && !fs::exists(data / "game.txt") && !fs::exists(fresh))
         throw std::runtime_error("This folder has other files in it: " + folder.string());
+    std::vector<std::pair<std::string, Level>> levels;
+    levels.emplace_back("game.level", std::move(level));
+    auto place = [](const fs::path& p) { return fs::weakly_canonical(fs::absolute(p)); };
+    std::map<fs::path, std::string> names;
+    if (!game.file.empty())
+        names[place(game.file)] = "game.level";
+    for (size_t k = 0; k < levels.size(); k++) { // Grows while exits lead to more.
+        auto from = levels[k].second; // A copy: the list moves.
+        auto where = k ? "The level " + levels[k].first : std::string("The first level");
+        for (auto& [path, name] : names)
+            if (name == levels[k].first)
+                where = path.filename().string();
+        from.validate();
+        if (std::none_of(from.objects.begin(), from.objects.end(), [](auto& o) { return o.body == Body::Fixed && !o.trigger; }))
+            throw std::runtime_error("Nothing to stand on in " + where + ". Set the floor's body to Static first.");
+        for (auto& o : from.objects)
+            for (auto& c : o.components) {
+                if (!findComponent(c.type))
+                    throw std::runtime_error(o.name + " in " + where + " has the script " + c.type + ", which is not built. Build scripts first.");
+                if (extensionOf(c.file) != ".level")
+                    continue;
+                auto target = place(c.file);
+                auto& name = names[target];
+                if (name.empty()) {
+                    name = "level" + std::to_string(levels.size()) + ".level";
+                    levels.emplace_back(name, Level::load(target));
+                }
+                int number = c.values.contains("start") ? int(c.values.at("start")) : 0;
+                auto to = std::find_if(levels.begin(), levels.end(), [&](auto& l) { return l.first == name; })->second;
+                if (!playerStart(to, number))
+                    throw std::runtime_error(target.filename().string() + " needs an object named Player start" + (number > 1 ? " " + std::to_string(number) : "") +
+                                             ", because " + o.name + " in " + where + " leads there.");
+                c.file = (fresh / name).string();
+            }
+        levels[k].second = std::move(from);
+    }
     fs::create_directories(folder);
     fs::remove_all(fresh); // Left by an export that failed.
     try {
-        packLevel(std::move(level), fresh);
+        packLevels(std::move(levels), fresh);
         fs::create_directories(fresh / "shaders");
         for (auto api : {"dxbc", "glsl", "spirv"})
             fs::copy(engine / "Runtime/shaders" / api, fresh / "shaders" / api, fs::copy_options::recursive);

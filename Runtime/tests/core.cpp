@@ -1692,6 +1692,59 @@ int run(int argc, char** argv) {
             l.objects[0].components.assign(9, {"Spin", {}});
             CHECK(rejects([&] { l.validate(); }))
         }
+        {
+            // An exit and what goes along with the player: a remembered channel and a script's own value.
+            namespace fs = std::filesystem;
+            fs::create_directories("exit-test/sub");
+            Level cave;
+            cave.objects = {thing("Floor", {0, -.5f, 0}, {9, 1, 9}, Body::Fixed), thing("Player start", {1, 0, 0}, {1, 1, 1}, Body::Fixed),
+                            thing("Player start 2", {2, 0, 3}, {1, 1, 1}, Body::Fixed, {{"Remember", {}}}), thing("Memory", {}, {1, 1, 1}, Body::None, {{"Remember", {{"channel", 3}}}})};
+            cave.objects[2].transform.rotation.y = 1;
+            cave.save("exit-test/sub/cave.level");
+            Level l;
+            l.objects = {thing("Floor", {0, -.5f, 0}, {9, 1, 9}, Body::Fixed), thing("Gate", {0, 1, 4}, {2, 2, 2}, Body::Fixed, {{"Exit", {{"start", 2}}, "exit-test/sub/cave.level"}}),
+                         thing("Plate", {0, .1f, 0}, {2, .2f, 2}, Body::Fixed, {{"Switch", {{"channel", 3}}}, {"Remember", {{"channel", 3}}}}),
+                         thing("Lost", {0, 1, -4}, {1, 1, 1}, Body::Fixed, {{"Exit", {}}})};
+            l.objects[1].trigger = l.objects[2].trigger = true;
+            l.save("exit-test/main.level");
+            l = Level::load("exit-test/main.level");
+            CHECK(l.objects[1].components[0].file == fs::absolute("exit-test/sub/cave.level").string() && l.objects[2].components[1].file.empty())
+            CHECK(assetDependencies("exit-test/main.level").size() == 1)
+            Physics sim(l);
+            Components parts(l, sim, {{"coins", 7.f}});
+            CHECK(parts.running() == 3) // An exit without a level does not run.
+            Character who(sim, {0, .1f, 0});
+            run(parts, 30, &who);
+            CHECK(!parts.leaving() && parts.kept().size() == 2 && parts.kept("coins") == 7 && parts.kept("lives", 3) == 3)
+            who.place({0, .1f, 4});
+            run(parts, 5, &who);
+            CHECK(parts.leaving() && parts.leaving()->start == 2)
+            auto next = Level::load(parts.leaving()->level);
+            CHECK(!playerStart(next, 5))
+            auto start = playerStart(next, 2);
+            CHECK(start && near(start->position, {2, 0, 3}) && std::abs(start->yaw + 1) < .01f && near(playerStart(next)->position, {1, 0, 0}))
+            CHECK(next.objects[1].body == Body::None && !next.objects[2].visible && next.objects[2].components.empty())
+            Physics after(next);
+            Components arrived(next, after, parts.kept());
+            CHECK(arrived.on(3) && arrived.kept("coins") == 7)
+            {
+                Physics again(l); // A player who arrives inside an exit stays.
+                Components back(l, again);
+                Character inside(again, {0, .1f, 4});
+                run(back, 60, &inside);
+                CHECK(!back.leaving())
+            }
+            std::vector<std::pair<std::string, Level>> both;
+            l.objects[1].components[0].file = fs::absolute("exit-test/game/level1.level").string();
+            l.objects.pop_back();
+            both.emplace_back("game.level", l), both.emplace_back("level1.level", cave);
+            CHECK(packLevels(both, "exit-test/game") == 0)
+            fs::rename("exit-test/game", "exit-test/moved");
+            CHECK(fs::exists(Level::load("exit-test/moved/game.level").objects[1].components[0].file))
+            std::ofstream("exit-test/main.level", std::ios::app) << "FILES 1\n1 4 \"x\"\n";
+            CHECK(rejects([] { Level::load("exit-test/main.level"); }))
+            fs::remove_all("exit-test");
+        }
         std::cout << "Components passed\n";
         {
             // Sounds: files, where they come from, what starts them, and levels.
@@ -1880,6 +1933,27 @@ int run(int argc, char** argv) {
                 refused = true;
             }
             CHECK(refused && a.label("jump") == "Enter")
+        }
+        // A player's own keys, saved and read again. The stick stays.
+        a.bind("steer", -1, Button::J), a.bind("steer", 1, Button::L), a.bind("jump", 1, Button::PadX);
+        write(a.text().c_str());
+        Actions b("steer D A:-1 PadLeftX\njump Space\ngas W PadTriggerR\n");
+        b.load(file);
+        CHECK(b.text() == a.text() && b.label("steer") == "L" && b.label("steer", -1) == "J" && b.label("jump") == "Enter")
+        b.set(Button::J, 1), b.set(Button::D, 1), b.update();
+        CHECK(b.value("steer") == -1 && b.pushed() != Button::None)
+        b.update();
+        CHECK(b.pushed() == Button::None)
+        b.bind("steer", 1, Button::J); // The other way loses this key.
+        CHECK(b.label("steer") == "J" && b.label("steer", -1).empty())
+        for (auto bad : {Button::None, Button::PadLeftX}) {
+            bool refused = false;
+            try {
+                b.bind("jump", 1, bad);
+            } catch (const std::invalid_argument&) {
+                refused = true;
+            }
+            CHECK(refused)
         }
         std::filesystem::remove(file);
         a.load(file); // No file is fine.

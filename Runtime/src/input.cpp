@@ -86,9 +86,13 @@ void Actions::set(Button button, float value) {
     state[size_t(button)] = std::isfinite(value) ? std::clamp(value, -1.f, 1.f) : 0;
 }
 void Actions::update() {
+    fresh = Button::None;
     for (size_t i = 1; i < size_t(Button::Count); i++) {
-        if (std::abs(state[i]) > .3f && std::abs(last[i]) <= .3f)
+        if (std::abs(state[i]) > .3f && std::abs(last[i]) <= .3f) {
             pad = onPad(Button(i));
+            if (!analog(Button(i)))
+                fresh = Button(i);
+        }
         last[i] = state[i];
     }
     for (auto& [name, a] : actions) {
@@ -119,5 +123,26 @@ std::string Actions::label(const std::string& action, int direction) const {
         if (onPad(b.button) == pad && (b.scale * direction > 0 || (analog(b.button) && b.button < Button::PadTriggerL)))
             return names[size_t(b.button)].label;
     return {};
+}
+void Actions::bind(const std::string& action, int direction, Button button) {
+    if (button == Button::None || button >= Button::Count || analog(button))
+        throw std::invalid_argument("Use a key or a button for " + action);
+    auto& list = const_cast<Action&>(find(action)).bindings;
+    std::erase_if(list, [&](auto& b) { return onPad(b.button) == onPad(button) && !analog(b.button) && b.scale * direction > 0; });
+    std::erase_if(list, [&](auto& b) { return b.button == button; }); // Not both ways at once.
+    list.insert(list.begin(), {button, direction < 0 ? -1.f : 1.f}); // First, so that label shows it before a stick.
+}
+std::string Actions::text() const {
+    std::ostringstream out;
+    for (auto& [name, action] : actions) {
+        out << name;
+        for (auto& b : action.bindings) {
+            out << " " << names[size_t(b.button)].id;
+            if (b.scale != 1)
+                out << ":" << b.scale;
+        }
+        out << "\n";
+    }
+    return out.str();
 }
 } // namespace engine
