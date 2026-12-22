@@ -208,6 +208,7 @@ struct Studio : entry::AppI {
     Jobs jobs;
     std::optional<Lighting> gpu;
     std::optional<Physics> sim;
+    std::vector<Matrix> framePoses;
     FixedClock<> clock;
     FrameTime timer;
     Level level = starter(), before;
@@ -2310,7 +2311,7 @@ struct Studio : entry::AppI {
                 bx::mtxInverse(inv.m, poses[selected].m);
                 bx::mtxMul(delta.m, inv.m, local.m);
                 transformObjects(level, chosen(), delta);
-                poses = level.matrices();
+                level.matrices(poses);
                 return true;
             }
             auto& o = level.objects[selected];
@@ -2337,7 +2338,7 @@ struct Studio : entry::AppI {
                 }
                 t.scale = allowedScale(o, t.scale);
             }
-            poses = level.matrices();
+            level.matrices(poses);
         }
         if (dragging && !ui::IsMouseDown(0)) {
             history(std::move(dragStart));
@@ -2537,23 +2538,31 @@ struct Studio : entry::AppI {
                 message = std::string("Play stopped: ") + e.what();
                 error("studio", "{}", message);
             }
-        if (!sim)
+        auto& poses = framePoses;
+        if (sim)
+            sim->matrices(poses);
+        else {
             try {
                 level.validate();
-            } catch (const std::exception& e) { // A typed value the scene cannot have, such as an endless number.
+            } catch (const std::exception& e) {
                 level = frameStart;
+                level.validate();
                 message = std::string("Not changed: ") + e.what();
                 warn("studio", "{}", message);
             }
-        auto poses = sim ? sim->matrices() : level.matrices();
-        if(motionPreview && !sim){
-            std::vector<float> offset(poses.size());
-            for(size_t i=0;i<poses.size();i++){
-                auto& obj=level.objects[i];
-                if(obj.role==GameRole::Sweeper)offset[i]=sweepPosition(obj,previewTime).x-obj.transform.position.x;
-                else if(obj.parent>=0)offset[i]=offset[obj.parent];
-                poses[i].m[12]+=offset[i];
-            }
+            if (motionPreview)
+                placeObjects(level.objects, poses, [&](size_t i) -> std::optional<Matrix> {
+                    auto& o = level.objects[i];
+                    if (o.role != GameRole::Sweeper)
+                        return {};
+                    auto t = o.transform;
+                    t.position = sweepPosition(o, previewTime);
+                    return t.matrix();
+                });
+            else
+                placeObjects(level.objects, poses);
+        }
+        if (motionPreview && !sim) {
             pick(poses);
         } else if (auto through = cutFrame(poses))
             shownCamera = *through;

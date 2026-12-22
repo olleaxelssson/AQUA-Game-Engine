@@ -72,9 +72,11 @@ class Components {
     std::unique_ptr<Data> data;
 
   public:
-    // Components that cannot run are logged and left out. physics was made from the same level and must outlive this.
+    // Physics owns the live level and must outlive Components. Invalid components are logged and skipped.
     // kept: from the level before, see keep(). memory: goes on where memory() was; first give the bodies their poses.
     struct Memory;
+    explicit Components(Physics& physics, std::map<std::string, float> kept = {}, const Memory* memory = nullptr);
+    // Compatibility for callers that also pass the authored level.
     Components(const Level& level, Physics& physics, std::map<std::string, float> kept = {}, const Memory* memory = nullptr);
     ~Components();
     void step(float seconds, const Character* walker = nullptr); // update, Physics::step, touch.
@@ -89,7 +91,8 @@ class Components {
         std::map<int, int> sent;               // Channels that it left on.
     };
     void add(const std::vector<size_t>& objects, const Level& level, const Memory* memory = nullptr);
-    Memory remove(const std::vector<size_t>& objects); // After Physics::remove. Its channels stay on until it is back.
+    // Detach bodies, deliver contact ends, save scripts, then empty the slots. Channels stay on until reload.
+    Memory remove(const std::vector<size_t>& objects);
     Memory memory(const std::vector<size_t>& objects);  // The same, but the objects stay.
     void hold(const Memory& memory);                    // Turns its channels on until add gets it.
     std::vector<Physics::Contact> contacts(); // Instead of Physics::contacts(), which step() empties.

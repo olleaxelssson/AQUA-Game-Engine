@@ -168,6 +168,70 @@ int run(int argc, char** argv) {
     }
     std::cout << "Asset jobs, scene files, collisions, parenting and impulses passed\n";
     {
+        Level authored;
+        authored.objects.resize(4);
+        authored.objects[0].transform.position = {2, 0, 0};
+        authored.objects[1].transform.position = {0, 8, 0};
+        authored.objects[1].body = Body::Fixed;
+        authored.objects[2].parent = 0;
+        authored.objects[2].transform.position = {1, 0, 0};
+        authored.objects[3].parent = 2;
+        authored.objects[3].transform.position = {0, 0, 3};
+        authored.save("hierarchy.level");
+        auto edit = Level::load("hierarchy.level");
+        std::vector<Matrix> frame;
+        edit.matrices(frame);
+        CHECK(frame[3].m[12] == 3 && frame[3].m[14] == 3)
+        edit.objects[0].transform.position.x = 6;
+        edit.matrices(frame);
+        CHECK(frame[3].m[12] == 7)
+        auto remap = reparentObjects(edit, {2}, 1);
+        CHECK(remap[2] == 2 && remap[3] == 3)
+        edit.matrices(frame);
+        CHECK(frame[3].m[12] == 7 && frame[3].m[13] == 0)
+        edit.objects[1].transform.position.y += 2;
+        edit.matrices(frame);
+        CHECK(frame[3].m[12] == 7 && frame[3].m[13] == 2)
+        edit.save("hierarchy.level");
+        auto saved = Level::load("hierarchy.level");
+        std::filesystem::remove("hierarchy.level");
+        for (auto* source : {&edit, &saved}) {
+            Physics play(*source);
+            Components scripts(play);
+            std::vector<Matrix> running;
+            play.matrices(running);
+            CHECK(running.size() == frame.size())
+            for (size_t i = 0; i < frame.size(); ++i)
+                for (int j = 0; j < 16; ++j)
+                    CHECK(std::abs(frame[i].m[j] - running[i].m[j]) < .0001f)
+            play.drive(2, {5, 0, 0}, {}, 1.f / 120);
+            CHECK(scripts.object(2).transform.position.x == 5)
+            play.place(1, {0, 10, 0});
+            CHECK(scripts.object(1).transform.position.y == 10)
+            auto storage = running.data();
+            scripts.move(2, {4, 0, 0}, {});
+            scripts.step(1.f / 120);
+            play.matrices(running);
+            CHECK(running.data() == storage)
+            CHECK(running[3].m[12] == 4 && running[3].m[13] == 10 && running[3].m[14] == 3)
+            scripts.show(2, false);
+            CHECK(scripts.hidden().contains(3) && source->objects[3].visible)
+            scripts.show(3, false);
+            scripts.show(2, true);
+            CHECK(!scripts.hidden().contains(2) && scripts.hidden().contains(3))
+            scripts.show(3, true);
+            CHECK(scripts.hidden().empty() && source->matrices()[3].m[12] == 7)
+            std::vector<size_t> region{2, 3};
+            auto memory = scripts.remove(region);
+            CHECK(memory.moved.at(0).position.x == 4 && scripts.object(2).model.empty())
+            play.add(region, *source);
+            scripts.add(region, *source, &memory);
+            play.matrices(running);
+            CHECK(running[3].m[12] == 4 && running[3].m[14] == 3)
+        }
+        std::cout << "Shared edit and simulation hierarchy passed\n";
+    }
+    {
         // Collision shapes. The arch is 4 m wide and 3 m high, with an opening 2 m wide and 2 m high.
         std::ofstream obj("arch.obj");
         int base = 0;

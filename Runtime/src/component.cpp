@@ -431,7 +431,7 @@ std::string componentProblem(const Object& o, const Component& c) {
     return {};
 }
 struct Components::Data {
-    Level level;
+    Level& level;
     Physics& physics;
     struct Part {
         std::string type;
@@ -497,7 +497,11 @@ struct Components::Data {
             run(parts[i], [&](Behaviour& b) { b.touch(other, begin); });
     }
 };
-Components::Components(const Level& level, Physics& physics, std::map<std::string, float> kept, const Memory* memory) : data(new Data{level, physics}) {
+Components::Components(const Level&, Physics& physics, std::map<std::string, float> kept, const Memory* memory)
+    : Components(physics, std::move(kept), memory) {}
+Components::Components(Physics& physics, std::map<std::string, float> kept, const Memory* memory)
+    : data(new Data{physics.liveLevel(), physics}) {
+    auto& level = data->level;
     data->kept = std::move(kept);
     std::vector<size_t> all(level.objects.size());
     for (size_t i = 0; i < all.size(); i++)
@@ -510,14 +514,15 @@ void Components::hold(const Memory& memory) {
     for (auto& [channel, count] : memory.sent)
         data->channels[channel] += count;
 }
-void Components::add(const std::vector<size_t>& at, const Level& level, const Memory* memory) {
+void Components::add(const std::vector<size_t>& at, const Level& source, const Memory* memory) {
     auto& d = *data;
-    d.level.objects.resize(level.objects.size());
+    const auto& level = d.level;
+    if (source.objects.size() != level.objects.size())
+        throw std::invalid_argument("Add region bodies before their components");
     d.of.resize(level.objects.size());
     const size_t first = d.parts.size();
     for (auto i : at) {
-        d.level.objects[i] = level.objects[i];
-        for (auto& c : level.objects[i].components) {
+        for (auto& c : level.objects.at(i).components) {
             auto problem = componentProblem(level.objects[i], c);
             Component full = c;
             std::unique_ptr<Behaviour> code;
@@ -597,6 +602,8 @@ Components::Memory Components::memory(const std::vector<size_t>& at) {
 }
 Components::Memory Components::remove(const std::vector<size_t>& at) {
     auto& d = *data;
+    // Scripts need their transforms and fields through the final touch and save callbacks.
+    d.physics.detachBodies(at);
     const std::set<size_t> gone(at.begin(), at.end());
     for (auto& e : d.physics.contacts()) // The end of what they touched.
         for (auto [object, other] : {std::pair{e.a, e.b}, {e.b, e.a}})

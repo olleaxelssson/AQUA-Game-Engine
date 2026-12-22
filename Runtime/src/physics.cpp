@@ -359,7 +359,7 @@ Physics::Physics(const Level& level) {
     std::vector<size_t> all(level.objects.size());
     std::iota(all.begin(), all.end(), size_t(0));
     d.level = level;
-    add(all, level);
+    add(all, d.level);
 }
 void Physics::add(const std::vector<size_t>& at, const Level& level, const Shapes* shapes) {
     auto& d = *data;
@@ -376,7 +376,9 @@ void Physics::add(const std::vector<size_t>& at, const Level& level, const Shape
                 joined->DisableCollision(place(int(i)), place(link.to));
             }
     for (size_t n = 0; n < at.size(); n++) {
-        auto& o = d.level.objects[at[n]] = level.objects[at[n]];
+        auto& o = d.level.objects[at[n]];
+        if (&d.level != &level)
+            o = level.objects[at[n]];
         if (o.body == Body::None)
             continue;
         bool moving = o.body == Body::Dynamic;
@@ -454,7 +456,13 @@ void Physics::add(const std::vector<size_t>& at, const Level& level, const Shape
         }
 }
 Physics::~Physics() = default;
+Level& Physics::liveLevel() { return data->level; }
 void Physics::remove(const std::vector<size_t>& at) {
+    detachBodies(at);
+    for (auto i : at)
+        data->level.objects[i] = {.name = "(empty)", .model = ""};
+}
+void Physics::detachBodies(const std::vector<size_t>& at) {
     auto& d = *data;
     auto& api = d.system.GetBodyInterface();
     const std::set<size_t> gone(at.begin(), at.end());
@@ -482,7 +490,6 @@ void Physics::remove(const std::vector<size_t>& at) {
             api.DestroyBody(id);
             d.listener.objects.erase(id.GetIndexAndSequenceNumber()), d.listener.sensors.erase(id.GetIndexAndSequenceNumber());
         }
-        d.level.objects[i] = {.name = "(empty)", .model = ""};
     }
 }
 Physics::Pose Physics::pose(size_t index) const {
@@ -545,7 +552,12 @@ void Physics::impulse(size_t index, Vec3 v) {
     data->system.GetBodyInterface().AddImpulse(data->ids.at(index), j(v));
 }
 std::vector<Matrix> Physics::matrices() const {
-    return placeObjects(data->level.objects, [&](size_t i) -> std::optional<Matrix> {
+    std::vector<Matrix> out;
+    matrices(out);
+    return out;
+}
+void Physics::matrices(std::vector<Matrix>& out) const {
+    placeObjects(data->level.objects, out, [&](size_t i) -> std::optional<Matrix> {
         if (data->ids[i].IsInvalid())
             return {};
         auto pose = data->system.GetBodyInterface().GetWorldTransform(data->ids[i]);
@@ -603,6 +615,7 @@ void Physics::place(size_t index, Vec3 position) {
         throw std::invalid_argument("Expected a fixed body");
     auto& api = data->system.GetBodyInterface();
     api.SetPosition(id, j(position), JPH::EActivation::DontActivate);
+    data->level.objects[index].transform.position = position;
     data->wake(index);
     for (auto& l : data->links) // What hangs on it must follow, also when it sleeps.
         if (data->level.objects[l.object].joints[l.joint].to == int(index) && api.IsAdded(data->ids[l.object]))

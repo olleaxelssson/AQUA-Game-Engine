@@ -341,7 +341,7 @@
         heard.reset();
         animations.emplace(); // Reads the files again.
         sim.emplace(level);
-        parts.emplace(level, *sim, std::move(kept));
+        parts.emplace(*sim, std::move(kept));
         sounds.emplace(level, !automated);
         if (hasRegions(level)) {
             rememberHome();

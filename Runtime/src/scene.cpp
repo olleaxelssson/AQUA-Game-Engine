@@ -129,6 +129,11 @@ void mapPlants(Object& o, const std::function<int(int)>& fn) {
 }
 std::vector<Matrix> placeObjects(const std::vector<Object>& objects, const std::function<std::optional<Matrix>(size_t)>& body) {
     std::vector<Matrix> out;
+    placeObjects(objects, out, body);
+    return out;
+}
+void placeObjects(const std::vector<Object>& objects, std::vector<Matrix>& out, const std::function<std::optional<Matrix>(size_t)>& body) {
+    out.clear();
     out.reserve(objects.size());
     for (size_t i = 0; i < objects.size(); i++) {
         auto& o = objects[i];
@@ -137,7 +142,6 @@ std::vector<Matrix> placeObjects(const std::vector<Object>& objects, const std::
         else
             out.push_back(o.parent < 0 ? o.transform.matrix() : mul(o.transform.matrix(), out.at(o.parent)));
     }
-    return out;
 }
 void mapReferences(Object& o, const std::function<int(int)>& fn) {
     if (o.parent >= 0)
