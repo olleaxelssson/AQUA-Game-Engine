@@ -485,23 +485,18 @@ void Physics::impulse(size_t index, Vec3 v) {
     data->system.GetBodyInterface().AddImpulse(data->ids.at(index), j(v));
 }
 std::vector<Matrix> Physics::matrices() const {
-    std::vector<Matrix> out;
-    for (size_t i = 0; i < data->ids.size(); i++) {
-        auto& o = data->level.objects[i];
-        Matrix m = o.transform.matrix();
-        if (!data->ids[i].IsInvalid()) {
-            auto pose = data->system.GetBodyInterface().GetWorldTransform(data->ids[i]);
-            float s[] = {o.transform.scale.x, o.transform.scale.y, o.transform.scale.z, 1};
-            for (int c = 0; c < 4; c++)
-                for (int r = 0; r < 4; r++)
-                    m.m[4 * c + r] = pose.GetColumn4(c)[r] * s[c];
-        } else if (o.parent >= 0) {
-            auto local = m;
-            bx::mtxMul(m.m, local.m, out.at(o.parent).m);
-        }
-        out.push_back(m);
-    }
-    return out;
+    return placeObjects(data->level.objects, [&](size_t i) -> std::optional<Matrix> {
+        if (data->ids[i].IsInvalid())
+            return {};
+        auto pose = data->system.GetBodyInterface().GetWorldTransform(data->ids[i]);
+        auto scale = data->level.objects[i].transform.scale;
+        float s[] = {scale.x, scale.y, scale.z, 1};
+        Matrix m;
+        for (int c = 0; c < 4; c++)
+            for (int r = 0; r < 4; r++)
+                m.m[4 * c + r] = pose.GetColumn4(c)[r] * s[c];
+        return m;
+    });
 }
 std::vector<Physics::Contact> Physics::contacts() {
     return std::exchange(data->events, {});

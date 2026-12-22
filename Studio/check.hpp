@@ -11,7 +11,7 @@ struct EditorCheck {
     bool director = false, recoveryTest = false;
     bool fps=false;
     bool forest = false;
-    bool course = false, campaign = false, author = false, developer = false, terrain = false, components = false, autosave = false, stopRecover = false, tabs = false, undo = false, assets = false;
+    bool course = false, campaign = false, author = false, developer = false, terrain = false, components = false, autosave = false, stopRecover = false, tabs = false, undo = false, tree = false, assets = false;
     float marbleX = 0, marbleZ = 0, targetX = 0;
     ImVec2 grip{};
     int clearedAt = 0, stage = 0;
@@ -162,6 +162,31 @@ struct EditorCheck {
             click(254, "Save");
             return;
         }
+        auto drag = [&](int from, const char* what, ImVec2 to) {
+            if (frame < from || frame > from + 30 || !where.contains(what))
+                return;
+            if (frame == from)
+                grip = where[what];
+            float t = std::clamp((frame - from - 5) / 15.f, 0.f, 1.f);
+            m.m_mx = int(grip.x + (to.x - grip.x) * t), m.m_my = int(grip.y + (to.y - grip.y) * t);
+            m.m_buttons[entry::MouseButton::Left] = frame > from + 2 && frame < from + 28;
+        };
+        if (tree) {
+            // The cup goes to the table, which is later in the list, and the arm to the cup. The menu takes the arm out, Undo
+            // puts it back, and dragging it below the rows takes it out again before the last Undo.
+            drag(10, "row:1", where["row:3"]);
+            drag(50, "row:3", where["row:2"]);
+            click(90, "row:3");
+            click(100, "transform");
+            click(110, "body");
+            click(120, "parent");
+            click(132, "parent:-1");
+            click(144, "Undo");
+            drag(156, "row:3", where["no parent"]);
+            click(200, "Undo");
+            click(212, "Save");
+            return;
+        }
         if (assets) {
             // Files change while AQUA runs: another picture, no picture, and the picture again.
             namespace fs = std::filesystem;
@@ -172,15 +197,6 @@ struct EditorCheck {
             if (frame == 900)
                 fs::rename("away.ppm", "Assets/T.ppm");
             // Drag a prefab to the 3D view and a picture to the Texture button of the new object.
-            auto drag = [&](int from, const char* what, ImVec2 to) {
-                if (frame < from || frame > from + 30 || !where.contains(what))
-                    return;
-                if (frame == from)
-                    grip = where[what];
-                float t = std::clamp((frame - from - 5) / 15.f, 0.f, 1.f);
-                m.m_mx = int(grip.x + (to.x - grip.x) * t), m.m_my = int(grip.y + (to.y - grip.y) * t);
-                m.m_buttons[entry::MouseButton::Left] = frame > from + 2 && frame < from + 28;
-            };
             drag(1200, "asset:B.prefab", {640, 300});
             click(1240, "+ Box");
             drag(1262, "asset:U.ppm", where["texture"]);

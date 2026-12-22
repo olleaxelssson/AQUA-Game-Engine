@@ -350,17 +350,7 @@ bool validComponentName(const std::string& name) {
 }
 std::vector<Matrix> Level::matrices() const {
     validate();
-    Scene scene;
-    std::vector<Entity> ids;
-    std::vector<Matrix> poses;
-    for (auto& o : objects) {
-        auto id = scene.create({o.transform});
-        if (o.parent >= 0)
-            scene.reparent(id, ids.at(o.parent));
-        ids.push_back(id);
-        poses.push_back(scene.world(id));
-    }
-    return poses;
+    return placeObjects(objects);
 }
 static auto& operator<<(std::ostream& f, Vec3 v) { return f << v.x << " " << v.y << " " << v.z << " "; }
 static auto& operator>>(std::istream& f, Vec3& v) { return f >> v.x >> v.y >> v.z; }
@@ -1103,10 +1093,8 @@ void refreshPrefabs(Level& level, bool keepMissing) {
         removeInvalidJoints(level); // The file may have changed the body.
         int offset = int(level.objects.size()) - 1;
         for (size_t k = 1; k < parts.size(); k++) {
-            auto o = parts[k];
-            o.parent = o.parent == 0 ? i : o.parent + offset;
-            mapPlants(o, [&](int k) { return k == 0 ? i : k + offset; });
-            level.objects.push_back(std::move(o));
+            mapReferences(parts[k], [&](int k) { return k == 0 ? i : k + offset; });
+            level.objects.push_back(std::move(parts[k]));
         }
         mapPlants(level.objects[i], [&](int k) { return k == 0 ? i : k + offset; });
         size_t n = 0;

@@ -127,6 +127,80 @@ void mapPlants(Object& o, const std::function<int(int)>& fn) {
     next->remap(fn);
     o.terrain = std::move(next);
 }
+std::vector<Matrix> placeObjects(const std::vector<Object>& objects, const std::function<std::optional<Matrix>(size_t)>& body) {
+    std::vector<Matrix> out;
+    out.reserve(objects.size());
+    for (size_t i = 0; i < objects.size(); i++) {
+        auto& o = objects[i];
+        if (auto pose = body ? body(i) : std::nullopt)
+            out.push_back(*pose);
+        else
+            out.push_back(o.parent < 0 ? o.transform.matrix() : mul(o.transform.matrix(), out.at(o.parent)));
+    }
+    return out;
+}
+void mapReferences(Object& o, const std::function<int(int)>& fn) {
+    if (o.parent >= 0)
+        o.parent = fn(o.parent);
+    for (auto& j : o.joints)
+        if (j.to >= 0)
+            j.to = fn(j.to);
+    mapPlants(o, fn);
+}
+int appendObjects(Level& level, std::vector<Object> objects) {
+    int first = int(level.objects.size());
+    for (auto& o : objects) {
+        mapReferences(o, [&](int k) { return k + first; });
+        level.objects.push_back(std::move(o));
+    }
+    return first;
+}
+// Without the objects that move with a listed ancestor already.
+static std::vector<int> topmost(const Level& level, const std::vector<int>& objects) {
+    std::set<int> listed(objects.begin(), objects.end());
+    std::vector<int> tops;
+    for (int i : listed) {
+        int p = level.objects.at(i).parent;
+        while (p >= 0 && !listed.contains(p))
+            p = level.objects[p].parent;
+        if (p < 0)
+            tops.push_back(i);
+    }
+    return tops;
+}
+std::vector<int> reparentObjects(Level& level, const std::vector<int>& objects, int parent) {
+    auto tops = topmost(level, objects);
+    for (int p = parent; p >= 0; p = level.objects.at(p).parent)
+        if (std::binary_search(tops.begin(), tops.end(), p))
+            throw std::runtime_error("An object cannot be inside itself: " + level.objects[p].name);
+    auto poses = level.matrices();
+    for (int i : tops)
+        if (parent >= 0 && level.objects[i].body != Body::None)
+            throw std::runtime_error("A physics body cannot have a parent. Set its body to None first: " + level.objects[i].name);
+    for (int i : tops) {
+        auto& o = level.objects[i];
+        if (o.parent == parent)
+            continue;
+        o.transform = localFor(poses[i], parent, poses);
+        o.transform.scale = allowedScale(o, o.transform.scale);
+        o.parent = parent;
+    }
+    std::vector<int> index(level.objects.size(), -1);
+    std::vector<Object> ordered;
+    for (int i = 0; i < int(index.size()); i++) {
+        std::vector<int> chain;
+        for (int k = i; k >= 0 && index[k] < 0; k = level.objects[k].parent)
+            chain.push_back(k);
+        for (; !chain.empty(); chain.pop_back()) {
+            index[chain.back()] = int(ordered.size());
+            ordered.push_back(level.objects[chain.back()]);
+        }
+    }
+    for (auto& o : ordered)
+        mapReferences(o, [&](int k) { return index[k]; });
+    level.objects = std::move(ordered);
+    return index;
+}
 Vec3 allowedScale(const Object& o, Vec3 s) {
     const bool body = o.body != Body::None;
     auto clamp = [&](float v) { return std::clamp(v, body ? .05f : 1e-4f, body ? 1000.f : 1e4f); };
@@ -136,14 +210,8 @@ Vec3 allowedScale(const Object& o, Vec3 s) {
     return s;
 }
 void transformObjects(Level& level, const std::vector<int>& objects, const Matrix& delta) {
-    std::set<int> listed(objects.begin(), objects.end());
     auto poses = level.matrices();
-    for (int i : listed) {
-        bool moved = false; // Moves with a listed ancestor already.
-        for (int p = level.objects.at(i).parent; p >= 0 && !moved; p = level.objects[p].parent)
-            moved = listed.contains(p);
-        if (moved)
-            continue;
+    for (int i : topmost(level, objects)) {
         auto& o = level.objects[i];
         auto t = localFor(mul(poses[i], delta), o.parent, poses);
         t.scale = allowedScale(o, t.scale);
@@ -189,21 +257,15 @@ int removeInvalidJoints(Level& level) {
 std::vector<int> duplicateObjects(Level& level, const std::vector<int>& objects) {
     std::set<int> listed(objects.begin(), objects.end());
     std::vector<int> copyOf(level.objects.size(), -1), copies;
-    for (int i : listed) { // Ascending, so a parent is copied before its children.
+    for (int i : listed) {
         auto o = level.objects.at(i);
-        if (o.parent >= 0 && copyOf[o.parent] >= 0)
-            o.parent = copyOf[o.parent];
         o.name += " copy";
         copyOf[i] = int(level.objects.size());
         copies.push_back(copyOf[i]);
         level.objects.push_back(std::move(o));
     }
-    for (int c : copies) {
-        for (auto& j : level.objects[c].joints)
-            if (j.to >= 0 && copyOf[j.to] >= 0) // Copied together: the copies hold each other.
-                j.to = copyOf[j.to];
-        mapPlants(level.objects[c], [&](int k) { return copyOf[k] >= 0 ? copyOf[k] : k; });
-    }
+    for (int c : copies) // What is copied together stays together.
+        mapReferences(level.objects[c], [&](int k) { return copyOf[k] >= 0 ? copyOf[k] : k; });
     return copies;
 }
 } // namespace engine

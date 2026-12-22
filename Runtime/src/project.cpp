@@ -86,12 +86,7 @@ Level starterLevel(const std::filesystem::path& models, const std::filesystem::p
         auto beacon = importGltf((assets / "beacon.glb").generic_string());
         beacon[0].transform.position = {-3.4f, 0, 2.3f};
         beacon[0].transform.scale = {1.25f, 1.25f, 1.25f};
-        int offset = int(l.objects.size());
-        for (auto& o : beacon) {
-            if (o.parent >= 0)
-                o.parent += offset;
-            l.objects.push_back(o);
-        }
+        appendObjects(l, std::move(beacon));
     } catch (const std::exception& e) {
         warn("assets", "Starter scene without the glTF sample: {}", e.what());
     }

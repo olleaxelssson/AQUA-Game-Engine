@@ -60,13 +60,9 @@ struct Regions::Data {
                 r.slots.push_back(level.objects.size()), level.objects.emplace_back();
             else
                 r.slots.push_back(open.extract(open.begin()).value());
-        auto moved = [&](int k) { return k < 0 ? k : int(r.slots[size_t(k)]); };
         for (size_t i = 0; i < count; i++) {
             auto& o = level.objects[r.slots[i]] = std::move(fresh.level.objects[i]);
-            o.parent = moved(o.parent);
-            for (auto& j : o.joints)
-                j.to = moved(j.to);
-            mapPlants(o, moved);
+            mapReferences(o, [&](int k) { return int(r.slots[size_t(k)]); });
         }
         if (r.memory && r.poses.size() != count) // The file changed.
             r.memory.reset(), r.poses.clear();

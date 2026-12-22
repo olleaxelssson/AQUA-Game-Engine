@@ -304,6 +304,7 @@ struct Studio : entry::AppI {
             check.tabs |= check.enabled && arg == "--tabs-check";
             check.assets |= check.enabled && arg == "--assets-check";
             check.undo |= check.enabled && arg == "--undo-check";
+            check.tree |= check.enabled && arg == "--tree-check";
             if (arg == "--open" && i + 1 < argc)
                 toOpen = fs::absolute(argv[++i]).string();
             else if (arg == "--run" && i + 1 < argc)
@@ -827,13 +828,8 @@ struct Studio : entry::AppI {
         auto ext = extension(path);
         if (ext == ".gltf" || ext == ".glb") {
             Level next = level;
-            int offset = int(next.objects.size());
-            for (auto o : importGltf(path)) {
-                if (o.parent >= 0)
-                    o.parent += offset;
-                next.objects.push_back(std::move(o));
-            }
-            replace(std::move(next), offset);
+            int first = appendObjects(next, importGltf(path));
+            replace(std::move(next), first);
             message = "Imported " + fs::path(path).filename().string();
         } else if (ext == ".obj")
             add(path);
@@ -854,14 +850,8 @@ struct Studio : entry::AppI {
             parts[0].prefab = fs::absolute(path).lexically_normal().string();
             parts[0].transform.position = camera.target;
             Level next = level;
-            int offset = int(next.objects.size());
-            for (auto o : parts) {
-                if (o.parent >= 0)
-                    o.parent += offset;
-                mapPlants(o, [&](int k) { return k + offset; });
-                next.objects.push_back(std::move(o));
-            }
-            replace(std::move(next), offset);
+            int first = appendObjects(next, std::move(parts));
+            replace(std::move(next), first);
             message = "Placed " + fs::path(path).filename().string();
         } else if (ext == ".material") {
             if (level.objects.empty())
@@ -898,6 +888,35 @@ struct Studio : entry::AppI {
         int primary = copies[std::find(ids.begin(), ids.end(), selected) - ids.begin()];
         replace(std::move(next), primary);
         selection = {copies.begin(), copies.end()};
+    }
+    void reparent(const std::vector<int>& ids, int parent) {
+        if (sim || level.objects.empty())
+            return;
+        Level next = level;
+        std::vector<int> index;
+        try {
+            index = reparentObjects(next, ids, parent);
+            next.validate();
+        } catch (const std::exception& e) {
+            message = e.what();
+            return;
+        }
+        message = parent < 0 ? "Moved out of its parent" : "Moved into " + level.objects[parent].name;
+        for (int p = parent; p >= 0; p = level.objects[p].parent)
+            if (!level.objects[p].prefab.empty()) {
+                message += ". Click Apply on " + level.objects[p].name + ", or its prefab file removes this when the scene opens again.";
+                break;
+            }
+        auto moved = [&](const std::set<int>& from) {
+            std::set<int> to;
+            for (int i : from)
+                to.insert(index[i]);
+            return to;
+        };
+        auto chosenNow = moved(selection), foldedNow = moved(folded);
+        replace(std::move(next), index[selected]);
+        selection = chosenNow, folded = foldedNow;
+        folded.erase(parent < 0 ? -1 : index[parent]);
     }
     void remove() {
         if (sim || level.objects.empty())
@@ -1753,6 +1772,7 @@ struct Studio : entry::AppI {
             for (auto it = children[i].rbegin(); it != children[i].rend(); ++it)
                 stack.emplace_back(*it, depth + 1);
         }
+        std::optional<std::pair<int, int>> dropped; // The object and its new parent.
         int shown = int(rows.size());
         int anchor = -1;
         for (int k = 0; k < shown; ++k)
@@ -1790,6 +1810,16 @@ struct Studio : entry::AppI {
                 focus();
             }
             check.mark("row:" + std::to_string(i));
+            if (!sim && ui::BeginDragDropSource()) {
+                ui::SetDragDropPayload("STUDIO_ROW", &i, sizeof i);
+                ui::Text("%s", o.name.c_str());
+                ui::EndDragDropSource();
+            }
+            if (ui::BeginDragDropTarget()) {
+                if (auto* p = ui::AcceptDragDropPayload("STUDIO_ROW"))
+                    dropped = {*static_cast<const int*>(p->Data), i};
+                ui::EndDragDropTarget();
+            }
             ui::SetItemTooltip("%s   /   Double-click to focus", o.name.c_str());
             if (toggle) {
                 ui::SameLine(0, 4);
@@ -1814,7 +1844,18 @@ struct Studio : entry::AppI {
         rowsShown = shown;
         if (!shown)
             ui::TextDisabled(*sceneFilter ? "No matches" : "Empty scene");
+        if (ui::GetDragDropPayload() && ui::GetDragDropPayload()->IsDataType("STUDIO_ROW")) { // Below the rows: no parent.
+            ui::Dummy({ui::GetContentRegionAvail().x, std::max(ui::GetTextLineHeight(), ui::GetContentRegionAvail().y)});
+            check.mark("no parent");
+            if (ui::BeginDragDropTarget()) {
+                if (auto* p = ui::AcceptDragDropPayload("STUDIO_ROW"))
+                    dropped = {*static_cast<const int*>(p->Data), -1};
+                ui::EndDragDropTarget();
+            }
+        }
         ui::EndChild();
+        if (dropped)
+            reparent(selection.contains(dropped->first) ? chosen() : std::vector{dropped->first}, dropped->second);
         ui::TextDisabled("%d shown    %zu selected", shown, selection.size());
         if (!sim && !level.objects.empty()) {
             if (ui::Button("Clone"))
@@ -2038,19 +2079,24 @@ struct Studio : entry::AppI {
                         }
                     }
                     if(o.role!=GameRole::None)ui::TextWrapped("Gameplay roles manage collision settings. Select None to edit the body.");
-                    if (o.body == Body::None &&
-                        ui::BeginCombo("##parent",
-                                       o.parent == -1 ? "Root" : level.objects[o.parent].name.c_str())) {
-                        for (int i = -1; i < selected; i++) {
+                    bool parents = o.body == Body::None && ui::BeginCombo("##parent", o.parent == -1 ? "Root" : level.objects[o.parent].name.c_str());
+                    check.mark("parent");
+                    if (parents) {
+                        std::optional<int> wanted;
+                        std::vector<bool> inside(level.objects.size()); // The object and what it holds.
+                        for (int i = -1; i < int(level.objects.size()); i++) {
+                            if (i >= 0 && (inside[i] = i == selected || (level.objects[i].parent >= 0 && inside[level.objects[i].parent])))
+                                continue;
                             ui::PushID(i);
                             if (ui::Selectable(i < 0 ? "Root" : level.objects[i].name.c_str(),
-                                               i == o.parent)) {
-                                history(level);
-                                o.parent = i;
-                            }
+                                               i == o.parent))
+                                wanted = i;
+                            check.mark("parent:" + std::to_string(i));
                             ui::PopID();
                         }
                         ui::EndCombo();
+                        if (wanted)
+                            reparent({selected}, *wanted); // Last: o is another object after this.
                     }
                 }
             }

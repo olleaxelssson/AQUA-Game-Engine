@@ -837,6 +837,50 @@ int run(int argc, char** argv) {
         CHECK(g.objects[2].transform.scale.x == g.objects[2].transform.scale.y && allowedScale(g.objects[2], {1e-3f, 1, 1}).z == .05f)
         g.validate();
         std::cout << "Multi-object edits passed\n";
+        // Another parent, also one that is later in the list. Edit mode, a file and play agree about the places.
+        Level t;
+        for (auto name : {"Floor", "Cup", "Arm", "Table", "Ball", "Weight"}) {
+            t.objects.emplace_back().name = name;
+            t.objects.back().transform.position = {float(t.objects.size()), 2, 1};
+        }
+        t.objects[0].body = Body::Fixed;
+        t.objects[4].body = t.objects[5].body = Body::Dynamic;
+        t.objects[4].joints = {{.to = 5}};
+        t.objects[3].model = "", t.objects[3].transform.rotation = {.2f, 1, 0}, t.objects[3].transform.scale = {2, 2, 2};
+        t.objects[1].components = {{"Move", {{"x", 3}, {"seconds", 1}}}};
+        auto find = [](const Level& l, const std::string& name) {
+            return int(std::find_if(l.objects.begin(), l.objects.end(), [&](auto& o) { return o.name == name; }) - l.objects.begin());
+        };
+        auto same = [&](const Level& one, const std::vector<Matrix>& p, const Level& two, const std::vector<Matrix>& q) {
+            for (size_t i = 0; i < p.size(); i++)
+                for (int k = 0; k < 16; k++)
+                    if (std::abs(p[i].m[k] - q[find(two, one.objects[i].name)].m[k]) > 1e-3f)
+                        return false;
+            return p.size() == q.size();
+        };
+        const auto start = t;
+        auto index = reparentObjects(t, {1}, 3);
+        CHECK(index == std::vector<int>({0, 2, 3, 1, 4, 5}) && t.objects[1].name == "Table" && t.objects[2].parent == 1 && t.objects[4].joints[0].to == 5)
+        CHECK(same(start, start.matrices(), t, t.matrices()))
+        reparentObjects(t, {find(t, "Arm")}, find(t, "Cup"));
+        CHECK(same(start, start.matrices(), t, t.matrices()))
+        const auto nested = t;
+        CHECK(rejects([&] { reparentObjects(t, {find(t, "Table")}, find(t, "Arm")); }) && rejects([&] { reparentObjects(t, {1}, 1); }) &&
+              rejects([&] { reparentObjects(t, {find(t, "Ball")}, 1); }) && same(nested, nested.matrices(), t, t.matrices()))
+        transformObjects(t, {1}, shift);
+        CHECK(near({t.matrices()[find(t, "Arm")].m[12], 0, t.matrices()[find(t, "Arm")].m[14]}, {3, 0, 6}))
+        t.save("parents.level");
+        auto opened = Level::load("parents.level");
+        CHECK(same(t, t.matrices(), opened, opened.matrices()) && opened.objects[find(opened, "Cup")].components == start.objects[1].components)
+        CHECK(same(opened, opened.matrices(), opened, Physics(opened).matrices()))
+        reparentObjects(opened, {find(opened, "Cup"), find(opened, "Arm")}, -1); // The arm stays on the cup.
+        CHECK(opened.objects[find(opened, "Cup")].parent == -1 && opened.objects[find(opened, "Arm")].parent == find(opened, "Cup") &&
+              same(t, t.matrices(), opened, opened.matrices()))
+        // Objects from another scene refer to each other, not to what was here.
+        int first = appendObjects(opened, start.objects);
+        CHECK(first == 6 && opened.objects[10].joints[0].to == 11)
+        opened.validate();
+        std::cout << "Parents passed\n";
     }
     {
         // Thumbnails: a 4 x 2 image of black and white columns pairs averages to grey at 2 x 1.

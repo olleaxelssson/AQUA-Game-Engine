@@ -446,13 +446,7 @@
         if (sim || clipboard.objects.empty())
             return;
         Level next = level;
-        int first = int(next.objects.size());
-        for (auto o : clipboard.objects) {
-            if (o.parent >= 0)
-                o.parent += first;
-            mapPlants(o, [&](int k) { return k + first; });
-            next.objects.push_back(std::move(o));
-        }
+        int first = appendObjects(next, clipboard.objects);
         replace(std::move(next), first);
         for (int i = first; i < int(level.objects.size()); i++)
             selection.insert(i);
@@ -692,6 +686,12 @@
                           }
                       }};
         c["delete"] = {"delete", "Delete the selection", 0, [this, editing](Words) { editing(), remove(); }};
+        c["parent"] = {"parent <name|none>", "Put the selection in another object. It stays where it is", 1, [this, editing](Words a) {
+                           editing();
+                           reparent(chosen(), a[0] == "none" ? -1 : objectNamed(a[0]));
+                           print("{}", message);
+                       }};
+        c["duplicate"] = {"duplicate", "Copy the selection next to it", 0, [this, editing](Words) { editing(), duplicate(); }};
         c["drop"] = {"drop", "Drop the selection to the floor", 0, [this, editing](Words) {
                          editing(), dropToFloor();
                          print("{}", message);

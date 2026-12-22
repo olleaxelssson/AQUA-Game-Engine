@@ -228,6 +228,17 @@ struct Level {
     // autosave, which can hold changes that those files do not have yet.
     static Level load(const std::filesystem::path& path, bool asSaved = false);
 };
+// Where each object is in the world. An object follows its parent, which comes before it in the list. body gives the pose of
+// an object that physics moves. Level::matrices and Physics::matrices both use this, so editing and playing agree.
+std::vector<Matrix> placeObjects(const std::vector<Object>& objects, const std::function<std::optional<Matrix>(size_t)>& body = {});
+// Changes the object indexes that an object refers to: its parent, its joints and its plants. See mapPlants.
+void mapReferences(Object& object, const std::function<int(int)>& fn);
+// Adds objects whose references count from the start of their own list. Returns the index of the first.
+int appendObjects(Level& level, std::vector<Object> objects);
+// Gives objects another parent, or none with -1. They stay where they are in the world, but a turned object under an
+// unevenly scaled parent can change shape. An object whose own parent is listed too stays with it. Throws for a physics body,
+// and for a parent inside the object. Parents must come first, so the order can change: returns the new index of each object.
+std::vector<int> reparentObjects(Level& level, const std::vector<int>& objects, int parent);
 // Sets the sun, sky and fog of the level to those of base in this air. The sun rises at +X and goes down at -X. With an hour,
 // the sky comes from the colors, not from an environment image.
 void setAir(Level& level, const Level& base, const Air& air);

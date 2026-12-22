@@ -8,15 +8,13 @@ Highland (Highland/), Slipline (Slipline/) and Emberline (Emberline/) are test c
 
 ## Overall plan
 
-**Proposed next milestone — one scene model for Studio and Player.** AQUA can already edit, play and export a single level. Today `Level::matrices()` builds a temporary `Scene` each time it evaluates the hierarchy. Sharing that work gives the editor, physics and animation one place to resolve an object's transform.
-
-**First change.** Add a test that loads a parent and child from a level, moves the parent, reparents the child, then saves and reopens the level. Compare world transforms in edit mode, Play and Player. Use this test to move hierarchy evaluation into a shared runtime scene while keeping existing level files readable.
+All six milestones are built. The next work comes from the open items in the lists below.
 
 The order below is a recommendation. The numbered sections that follow track implementation status by system.
 
 | Order | Milestone | Completion check |
 |---|---|---|
-| 1 | Shared scene and components | Studio and Player resolve the same hierarchy and component data. Reparent, duplicate, delete, undo and reload preserve references. Existing levels and prefabs still load. |
+| 1 | Shared scene and components (done, `Scripts/TestParents.ps1`) | Studio and Player resolve the same hierarchy and component data. Reparent, duplicate, delete, undo and reload preserve references. Existing levels and prefabs still load. |
 | 2 | Reliable asset updates (done, `Scripts/TestAssets.ps1`) | Change a texture used by a material and a prefab. The open scene and Content previews refresh, unrelated imports remain cached, and a project restart preserves the result. Test drag-and-drop and missing files. |
 | 3 | Animated characters (done, `Scripts/TestCharacter.ps1`) | Import a skinned GLB with idle and walk clips. Blend between them from a C++ component, preview a clip on the timeline and play it in a Windows export. Check the bind pose against the existing CPU animation code. |
 | 4 | Playable multi-level projects (done, `Scripts/TestLevels.ps1`, but not yet tried on a computer without Studio) | Start in the configured level, rebind an input, trigger a scene change and keep the intended player state. Repeat in an exported build on a machine without Studio. |
@@ -43,7 +41,7 @@ Use the [runtime tests](../Scripts/BuildEngine.cmd) for engine changes. Check ed
 | CPU profiling scopes | Done | `ENGINE_PROFILE("name")` records per-frame timings. Studio shows them. |
 | Shared transform decomposition | Done | `engine::decompose` turns a matrix into position, Euler rotation and scale. The glTF importer and the Studio gizmo use it. |
 | Modules: Core, Graphics, Physics, Assets, Scene, Audio, Input, Editor | Partial | Source is split by file. All of it is still in one static library. Split into libraries when a second consumer needs only part of it. |
-| One scene model | Planned | Replace `Level` objects with entities in `Scene` and give `Scene` components. Keep the LEVEL format readable. |
+| One scene model | Done | `Level` is the scene of AQUA and of games. `placeObjects` places children for editing and for physics. `reparentObjects`, `appendObjects` and `mapReferences` keep references right. `Scene` stays for programs that build a scene in code, such as Highland. Replacing the objects of `Level` by entities was considered and not done: it changes every part of AQUA and adds nothing for users. |
 | Remove the editor dependency on the bgfx example host | Planned | Needs a small window and input layer (SDL3 or GLFW) and a direct ImGui backend. |
 
 ## 2. Asset pipeline

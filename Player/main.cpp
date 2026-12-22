@@ -324,7 +324,7 @@ class Player : public entry::AppI {
         frame += ready;
         readEntryInput(actions);
         bool front = GetForegroundWindow() == HWND(entry::getNativeWindowHandle(entry::kDefaultWindowHandle));
-        if (std::exchange(focused, front) && !front && !test)
+        if (std::exchange(focused, front) && !front && !test && !automated)
             paused = true;
         if (!rebind() && actions.pressed("menu"))
             paused = !paused, choosing = false;

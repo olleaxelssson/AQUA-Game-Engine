@@ -2,6 +2,17 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-22 (51) — One scene for editing, playing and games
+
+- Roadmap milestone 1. The rule that places a child under its parent existed twice, in `Level::matrices` and in `Physics::matrices`. Both now use `placeObjects`.
+- **Parents.** `reparentObjects` gives objects another parent and keeps their place in the world. Before, the menu offered only objects that were made earlier, and the object jumped. In AQUA: drag rows in the hierarchy, use the menu, or the commands `parent <name|none>` and `duplicate`.
+- **References.** `mapReferences` renumbers the parent, joints and plants of an object. Paste, import, prefabs, copies and regions use it. Paste did not renumber joints before, so pasted joints could hold the wrong object.
+- **Games in tests do not pause themselves.** A game pauses when another window comes in front. With several tests at once, TestRegions waited forever on OpenGL for this reason. Games with `--screenshot` now go on.
+- `Scripts/Picture.ps1` has the picture comparison of TestWeather, now also for TestParents.
+- Not done, on purpose: `Level` objects do not become entities of `Scene`. See the roadmap.
+- Verified: core test for parents (later parent, parent inside itself, file, physics, joints, components). TestParents drags rows in AQUA, uses the menu, undo and reload, and compares AQUA with an exported game on Direct3D 11, Vulkan and OpenGL. GPU tests on the three APIs and all eleven other suites pass.
+- Known limits: a turned object under an unevenly scaled parent can change shape. The paste of joints is tested in the engine, not with the keys in AQUA.
+
 ## 2026-12-22 (50) — Day and night, weather, shadows of lamps
 
 - Roadmap milestone 6. The components Day and Weather set `engine::Air`. `Components::light` turns it into the sun, sky, fog and lamps of the moment (`setAir`), in AQUA and in exported games.
