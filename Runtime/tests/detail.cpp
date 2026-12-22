@@ -236,6 +236,14 @@ void exercise(const std::filesystem::path& runtime, const std::string& name, con
                 sum += std::abs(int(a.pixels[i]) - int(b.pixels[i]));
         return sum / (double(W) * H * 3);
     };
+    auto checkOcclusion = [&](const Shot& culled) {
+        light.impostorOcclusion(false);
+        auto reference = shoot(1, true, "unculled", 5);
+        light.impostorOcclusion(true);
+        CHECK(culled.stats.passes == reference.stats.passes + 1);
+        CHECK(culled.stats.triangles == reference.stats.triangles);
+        CHECK(culled.pixels == reference.pixels);
+    };
     auto full = shoot(0, true, "full"), levels = shoot(1, false, "levels"), flat = shoot(1, true, "impostors");
     double a = differ(full, levels), b = differ(full, flat);
     std::cout << "mean difference from full: levels " << a << ", impostors " << b << "\n";
@@ -262,6 +270,7 @@ void exercise(const std::filesystem::path& runtime, const std::string& name, con
         auto half = shoot(1, true, "5000-trees");
         light.plantLimit(10000);
         auto dense = shoot(1, true, "10000-trees");
+        checkOcclusion(dense);
         CHECK(!half.stats.dropped && !dense.stats.dropped);
         CHECK(bare.stats.objects < flat.stats.objects && flat.stats.objects < half.stats.objects && half.stats.objects < dense.stats.objects);
         CHECK(differ(bare, flat) > 1 && differ(flat, dense) > .01);
@@ -386,6 +395,7 @@ void exercise(const std::filesystem::path& runtime, const std::string& name, con
         forest.objects[0].terrain = std::make_shared<Terrain>(t);
         poses = forest.matrices();
         auto many = shoot(1, true, "plants");
+        checkOcclusion(many);
         CHECK(many.stats.objects > 8000 && many.stats.impostors > 4000 && many.stats.draws < 150 && !many.stats.dropped);
         if (!folder.empty()) {
             auto old = cam;

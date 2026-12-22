@@ -5,6 +5,7 @@
 #include <fstream>
 #include <sstream>
 #include <iomanip>
+#include <meshoptimizer.h>
 #include <random>
 #include <stdexcept>
 #define TINYOBJLOADER_IMPLEMENTATION
@@ -114,10 +115,11 @@ static Vec3 normal(Vec3 a, Vec3 b) {
         return {};
     return {n.x / len, n.y / len, n.z / len};
 }
-// Per-triangle tangents from UV derivatives, orthogonalized against each vertex normal.
-// shortcut: no MikkTSpace welding, so normal maps baked with smooth tangents show faint seams on curved
-// OBJ meshes. glTF files that ship TANGENT data are exact.
+// Tangents from UV derivatives, orthogonalized against each vertex normal. Triangles that share a corner share the
+// mean tangent, so normal maps have no seams there and the GPU shades the corner once.
+// shortcut: the mean has no angle weights as in MikkTSpace. glTF files that ship TANGENT data are exact.
 static void computeTangents(std::vector<LitVertex>& out) {
+    std::vector<bool> made(out.size());
     for (size_t i = 0; i + 2 < out.size(); i += 3) {
         auto& a = out[i];
         auto& b = out[i + 1];
@@ -145,7 +147,24 @@ static void computeTangents(std::vector<LitVertex>& out) {
             v->tangent[1] = o.y / len;
             v->tangent[2] = o.z / len;
             v->tangent[3] = w;
+            made[v - out.data()] = true;
         }
+    }
+    if (out.empty())
+        return;
+    const meshopt_Stream same[]{{out.data(), offsetof(LitVertex, tangent), sizeof(LitVertex)}, {&out[0].tangent[3], sizeof(float), sizeof(LitVertex)}};
+    std::vector<unsigned> corner(out.size());
+    std::vector<Vec3> sum(meshopt_generateVertexRemapMulti(corner.data(), nullptr, out.size(), out.size(), same, 2));
+    for (size_t i = 0; i < out.size(); i++)
+        if (made[i]) {
+            auto& s = sum[corner[i]];
+            s = {s.x + out[i].tangent[0], s.y + out[i].tangent[1], s.z + out[i].tangent[2]};
+        }
+    for (size_t i = 0; i < out.size(); i++) {
+        auto& s = sum[corner[i]];
+        float len = std::sqrt(s.x * s.x + s.y * s.y + s.z * s.z);
+        if (made[i] && len > 1e-4f) // Opposite tangents have no mean.
+            out[i].tangent[0] = s.x / len, out[i].tangent[1] = s.y / len, out[i].tangent[2] = s.z / len;
     }
 }
 std::vector<LitVertex> readModel(const std::string& path) {

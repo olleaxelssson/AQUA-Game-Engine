@@ -13,7 +13,9 @@ void main(){
     vec3 f=normalize(eye);
     vec3 r=rightOf(f);
     vec3 p=(r*a_position.x+cross(f,r)*a_position.y)*(dist/sqrt(dist*dist-1.0));
-    vec3 o=u_impostor.xyz+p*u_impostor.w;
+    // The quad stands before the whole object, on the same view rays, so its own depth can hide it but never too early.
+    float away=length(eye);
+    vec3 o=u_impostor.xyz+(eye+(p-eye)*max(1.0-1.1/away,0.1))*u_impostor.w;
     vec2 g=octGrid(f)*(u_atlas.x-1.0);
     vec2 cell=min(floor(g),vec2_splat(u_atlas.x-2.0));
     v_grid=vec4(cell,g-cell);

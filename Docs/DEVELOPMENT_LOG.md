@@ -2,6 +2,15 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-22 (44) — Cheaper trees, near and far
+
+- **Impostors.** The scene pass does not light the hidden pixels of an impostor. Its quad stands before the object, so the GPU can reject it early, and `fs_farlit` compares each pixel with a copy of the prepass depth. Lighting them went from about 1 ms to almost nothing.
+- **One method.** Another version of this work compared the nearest point of an object with the farthest depth of each 4 × 4 tile. It reached 159 FPS on Direct3D 11 and 140 on Vulkan. The copy of the full depth is faster, so only that one stays. From the other version come `Lighting::impostorOcclusion`, the test that the picture is identical with it on and off, and the new plan in the roadmap.
+- **Tangents.** `computeTangents` gives triangles that share a corner the mean tangent. Before, each triangle had its own, so the GPU shaded almost every corner of a full mesh again. The tree has 48,584 corners instead of 79,472. A ball with a normal map differs by at most 11 of 255 from before, without faults.
+- Verified on an RTX 3050 OEM at 1280 × 720 with 10,000 trees: 150 to about 200 FPS on Direct3D 11, 130 to about 180 on Vulkan, 157 on OpenGL. In 30 frames on each API, at most 10 pixels of a frame differ by more than 16 of 255 from before. A new core test for the corners. CoreTests, DetailTests and RenderTests on all three APIs, TestStudio, TestDeveloper, TestExport and TestCanopy.
+- Tried without gain: a vertex cache order for the triangles.
+- Left: 300 FPS needs 3.3 ms, and the passes take about 4.8. The largest are the scene (1.5), the depth prepass (1.3) and the far sun cascade (1.1).
+
 ## 2026-12-22 (43) — Earlier impostors, coarser shadow meshes
 
 - An impostor replaces a mesh at twice the earlier size on screen (`stretch` in lighting.cpp). At three times, trees looked blurred.

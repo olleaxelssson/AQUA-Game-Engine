@@ -1,4 +1,7 @@
+#include <array>
+#include <bit>
 #include <cstring>
+#include <set>
 #include <engine/studio.hpp>
 #include "../../Studio/course.hpp"
 #include <engine/animation.hpp>
@@ -588,6 +591,12 @@ int run(int argc, char** argv) {
         auto lamp = readModel(parts[3].model);
         CHECK(lamp.size() == 36 && std::abs(lamp[0].tangent[0] * lamp[0].tangent[0] + lamp[0].tangent[1] * lamp[0].tangent[1] +
                                             lamp[0].tangent[2] * lamp[0].tangent[2] - 1) < 1e-4f)
+        // Triangles that meet share their tangents, also when the file has none. Else every corner is drawn again.
+        auto smooth = readModel((assets / "tree.glb#mesh0.0").string());
+        std::set<std::array<float, 12>> corners;
+        for (auto& v : smooth)
+            corners.insert(std::bit_cast<std::array<float, 12>>(v));
+        CHECK(corners.size() < smooth.size() * 2 / 3)
         auto image = readImage(stone.normal);
         CHECK(image.width == 32 && image.height == 32 && image.pixels.size() == 32 * 32 * 4)
         Level imported;

@@ -2,25 +2,37 @@
 
 [AQUA](../README.md) stands for **Axelsson Quantum Unified Architecture**.
 
-Status values: **Done** (implemented and covered by an automated test), **Built** (implemented and compiled, checked only by hand or not at all), **Partial** (works with stated limits), **Planned**, **Blocked** (needs a decision or a missing dependency). Update a line when its status changes. Record the work itself in [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md).
+**Done** means automated tests cover the feature. **Built** means it compiles and some behavior still needs verification. **Partial** means part of the feature works. **Planned** means work has yet to start. **Blocked** means a decision or dependency is missing.
 
 Highland (Highland/), Slipline (Slipline/) and Emberline (Emberline/) are test clients. Studio (Studio/) is the editor. Neither defines engine architecture. Engine::Runtime must build and run without either.
 
-## Audit, 2026-12-21
+## Overall plan
 
-Verified by reading every Runtime source file and running BuildEngine.cmd (4 of 4 CTest cases pass).
+**Proposed next milestone — one scene model for Studio and Player.** AQUA can already edit, play and export a single level. Today `Level::matrices()` builds a temporary `Scene` each time it evaluates the hierarchy. Sharing that work gives the editor, physics and animation one place to resolve an object's transform.
 
-| Area | Actual state | Weakness |
+**First change.** Add a test that loads a parent and child from a level, moves the parent, reparents the child, then saves and reopens the level. Compare world transforms in edit mode, Play and Player. Use this test to move hierarchy evaluation into a shared runtime scene while keeping existing level files readable.
+
+The order below is a recommendation. The numbered sections that follow track implementation status by system.
+
+| Order | Milestone | Completion check |
 |---|---|---|
-| Scene | `engine::Scene` has generational entity slots and a parent hierarchy. `engine::Level` is a separate flat object list with parent indices. | Two scene models. No components. `Level::matrices()` builds a throwaway Scene and validates the whole level on every call. Studio calls it several times per frame. |
-| Rendering | `Renderer` draws instanced vertex-colored meshes with frustum culling (Highland, GPU tests). `Lighting` draws GGX objects with one sun shadow map and one point light (Studio). | `Lighting` has one draw per object, no culling (its `culled` stat is always 0), a fixed 24 m shadow area, and tone mapping in the material shader. No HDR target, no post-processing, no normal maps. |
-| Assets | OBJ (one mesh per file), PNG, JPEG, BMP, TGA and PPM. Decoding runs on job workers. | `Lighting::prepare` waits for the jobs on the render thread. Assets are identified by path strings. Studio stores absolute paths from the file dialog. MTL materials are ignored. No cache, IDs or hot reload. |
-| Physics | Jolt 5.3.0 boxes and spheres. Imported meshes use a bounding box. | No capsule, hull or mesh collider. No layers, triggers, raycasts or events. |
-| Editor | Fixed three-panel layout, gizmos, picking, undo and redo, play mode, OBJ and texture import. | Depends on the bgfx example host (`example-common`, entry, ImGui wrapper). No shortcuts, multi-selection, autosave or unsaved-change guard. Rotation is entered in radians. |
-| Core | Worker pool, fixed clock, cell window. | No logging, assertions, error reporting or profiler. |
-| Missing | Audio, animation, scripting, input mapping, packaging and a standalone runtime. | |
+| 1 | Shared scene and components | Studio and Player resolve the same hierarchy and component data. Reparent, duplicate, delete, undo and reload preserve references. Existing levels and prefabs still load. |
+| 2 | Reliable asset updates | Change a texture used by a material and a prefab. The open scene and Content previews refresh, unrelated imports remain cached, and a project restart preserves the result. Test drag-and-drop and missing files. |
+| 3 | Animated characters | Import a skinned GLB with idle and walk clips. Blend between them from a C++ component, preview a clip on the timeline and play it in a Windows export. Check the bind pose against the existing CPU animation code. |
+| 4 | Playable multi-level projects | Start in the configured level, rebind an input, trigger a scene change and keep the intended player state. Repeat in an exported build on a machine without Studio. |
+| 5 | Larger worlds | Stream regions while the player moves. Unload a modified region and return to it. Verify saved changes, collision and memory use, and measure frame times at region boundaries. |
+| 6 | Lighting, weather and sound | Run a day-to-night transition with local shadows and spatial sound. Verify the same scene in Studio and Player, and compare GPU costs on Direct3D 11, Vulkan and OpenGL. |
 
-The Runtime library itself does not include bgfx example code. Only Studio and Highland use the example host.
+### Work that can proceed alongside these milestones
+
+- **Architecture.** Separate the editor window and input code from the bgfx example host. Split runtime libraries when a second consumer needs a smaller dependency set.
+- **Gameplay tools.** Start with typed component fields and shared Inspector metadata. Preserve unknown components when saving. Keep the existing C++ rebuild path available while testing live reload.
+- **Rendering.** Continue whole-object occlusion, mesh-to-impostor transitions and shadow profiling. Track the 300 FPS target for 10,000 trees separately with [Canopy](../Projects/Canopy/README.md). Compare the same camera path, resolution, renderer and quality settings.
+- **Distribution.** Keep folder export working as project settings, packed assets and signing are added. Check exports with [TestExport](../Scripts/TestExport.ps1).
+
+### How to verify progress
+
+Use the [runtime tests](../Scripts/BuildEngine.cmd) for engine changes. Check editor workflows with [TestStudio](../Scripts/TestStudio.ps1), [TestTabs](../Scripts/TestTabs.ps1) and [TestRecovery](../Scripts/TestRecovery.ps1). For a milestone that crosses systems, run its completion check in both Studio and the exported game. Record results in the [development log](DEVELOPMENT_LOG.md).
 
 ## 1. Engine architecture
 
@@ -40,19 +52,15 @@ The Runtime library itself does not include bgfx example code. Only Studio and H
 |---|---|---|
 | Meshes made in code | Done | `Lighting::setMesh` adds or replaces a mesh under an `@name` key. Slipline builds its roads, cars and scenery with it. |
 | Textures made in code, changing meshes | Done | `Lighting::setImage` (with mipmaps) and `Lighting::updateMesh` for CPU-skinned characters. |
-| Character controller | Done | `Character` on Jolt `CharacterVirtual`: steps, slopes, walls. `Physics::place` and `enable` move or remove fixed bodies. |
-| Skeletal animation | Done | `engine/animation.hpp`: text clips, blending, two-bone reach, CPU skinning. Open: import of skinned glTF, GPU skinning. |
-| In-engine cutscenes | Done | `engine/sequence.hpp`: cameras, actor marks, lines, fades and events from a text file. Studio has a timeline editor; `Sequence::text` and `save` write the file. Open: playing character clips in Studio. |
-| Height fog | Done | `PostSettings::fog`. Off by default. Studio edits it and levels store it (`Level::look`). |
-| Audio stream | Done | `engine/audio.hpp`, Windows only. Open: Slipline and Studio still have their own output code. |
 | OBJ import | Done | Unchanged. OBJ data is not converted from right-handed to left-handed space, so OBJ models appear mirrored on Z. Fixing it changes existing levels. |
 | glTF 2.0 and GLB import | Done | cgltf 1.15 from bgfx/3rdparty. Meshes, primitives, node hierarchy, TRS and matrix transforms, base color, metallic-roughness, normal, occlusion and emissive textures, embedded and external images. |
 | Shared parse during a load batch | Done | One parse per glTF file per `Lighting::prepare`. |
 | Non-blocking loading | Done | `Lighting::request` starts jobs and returns. `poll` uploads finished results each frame. Objects without an uploaded mesh are skipped (`Stats::loading`). Missing textures use 1×1 stand-ins. Failures are logged and listed by `failures()`. `prepare` remains as a blocking wrapper. Studio uses request and poll. |
-| Persistent asset IDs, dependency tracking, cache | Partial | Stable IDs done: each referenced file has a `<file>.meta` sidecar (ASSET1 + random 128-bit ID, created on first save). Levels (LEVEL8), prefabs and materials (MATERIAL2) store an ID table, and a reference to a missing file is found again by ID under the nearest common folder. Paths stay relative to the referencing file. Studio's Rename moves the sidecar and repoints open references. Sample assets have committed sidecars. Lighting keeps one GPU copy per asset key and frees unused ones. Dependency queries: `assetDependencies(file)` lists a level's, prefab's or material's direct references (prefab parts and material-file textures belong to those files); `findDependents(root, file)` scans for users (core test). Studio's Delete uses it. Persistent dependency index and import cache: planned. |
+| Persistent asset IDs, dependency tracking, cache | Partial | Stable IDs done: each referenced file has a `<file>.meta` sidecar (ASSET1 + random 128-bit ID, created on first save). Levels (LEVEL8 and later), prefabs and materials (MATERIAL2) store an ID table, and a reference to a missing file is found again by ID under the nearest common folder. Paths stay relative to the referencing file. Studio's Rename moves the sidecar and repoints open references. Sample assets have committed sidecars. Lighting keeps one GPU copy per asset key and frees unused ones. Dependency queries: `assetDependencies(file)` lists a level's, prefab's or material's direct references (prefab parts and material-file textures belong to those files); `findDependents(root, file)` scans for users (core test). Studio's Delete uses it. Persistent dependency index and import cache: planned. |
 | File watching and hot reload | Done | `Lighting::reload` compares file times recorded when each load started. Studio checks once per second. Broken files are reported and recover when fixed. Polling, not ReadDirectoryChangesW, so it behaves the same on exFAT. |
-| Thumbnails, drag-and-drop import | Partial | Drag-and-drop of OBJ, glTF, GLB, image and level files into Studio is Built (not exercised by a test). Thumbnails are planned. |
-| Skins, animations, morph targets, cameras and lights from glTF | Planned | The importer ignores them and logs a warning. |
+| Image thumbnails and drag-and-drop import | Partial | Studio generates thumbnails on worker threads. Refresh after source changes and automated checks for drag-and-drop are still open. See the Content browser in section 4. |
+| glTF skins and animation clips | Planned | Map joints, inverse bind matrices, vertex weights and animation channels to the runtime animation API. |
+| glTF morph targets, cameras and lights | Planned | Mesh import currently leaves these out. |
 
 ## 3. Rendering
 
@@ -66,11 +74,12 @@ The Runtime library itself does not include bgfx example code. Only Studio and H
 | Cascaded shadow maps | Done | Three sun cascades in a 3072 × 1024 atlas, split 75% logarithmic up to `Level::shadowDistance`, fitted to bounding spheres and snapped to texels to stop shimmer. 3×3 PCF, bias grows per cascade. Casters are culled per cascade. GPU test checks that shadows end at the shadow distance. No blending between cascades, so a seam can show at a split. |
 | HDR target, bloom, tone mapping, anti-aliasing | Done | `Lighting::render`: RGBA16F scene target, threshold prefilter and a 5-level bloom chain, ACES fit with exposure, FXAA. GPU tests check each on all three backends. `Lighting::draw` keeps the old in-shader tone mapping for hosts that composite into their own target. |
 | SSAO | Done | Graph passes: depth prepass (shares `vs_lit`, so the scene draws with LEQUAL over identical depth), half-resolution AO from depth with normals from position derivatives (12 samples, per-pixel rotation), 4×4 blur, then the scene applies AO to ambient light only. Studio toggles it and sets radius and strength. GPU test: SSAO only darkens pixels on all three backends. The prepass doubles geometry draws. No bilateral (depth-aware) blur, so AO can bleed slightly across silhouettes. |
+| Height fog | Done | `PostSettings::fog`. Off by default. Studio edits it and levels store it (`Level::look`). |
 | Render graph | Partial | `engine/graph.hpp` `FrameGraph`: declared reads and writes, in-place modify (a pass that reads and writes a resource), dead-pass culling, transient texture aliasing, consecutive bgfx views. CPU tests cover culling, ordering, aliasing and errors. The sun cascades are their own pass that writes an imported atlas, which the scene pass reads. Highland's `Renderer` does not use the graph. |
 | GPU profiling | Done | Studio's Performance panel shows the GPU time of each pass from bgfx timers, and records frames to CSV. |
 | Debug render views | Done | `Lighting::show`: base color, normals, roughness, metallic, occlusion, clay, cascades, depth, wireframe. GPU test on all three backends. |
 | Automatic levels of detail | Done | `withDetail` simplifies meshes on the load job with meshoptimizer 1.3 (bgfx/3rdparty). The level is chosen from the error on the screen. See [Distance-detail.md](Distance-detail.md). |
-| Occlusion culling | Planned | |
+| Occlusion culling | Partial | [Impostor occlusion](Distance-detail.md#impostor-occlusion) skips hidden pixels with the SSAO depth prepass. Whole-object and mesh occlusion remain open. |
 | Octahedral impostors | Done | `Object::impostor`. 13 x 13 views with normals, depth, surface and emission, three views mixed with parallax, real depth, one instanced draw for each mesh and textures. See [Distance-detail.md](Distance-detail.md). Open: a fade between mesh and impostor. |
 | Frustum culling in `Lighting` | Done | Shares the clip-plane box test with `Renderer`. The color pass culls against the camera. The shadow pass culls casters against the sun volume. Studio shows the culled count. The GPU benefit was not measured. |
 
@@ -101,7 +110,7 @@ The Runtime library itself does not include bgfx example code. Only Studio and H
 |---|---|
 | Capsule, convex hull and static mesh colliders | Done | `Object::collider`: automatic, box, sphere, capsule, hull, exact mesh. Exact mesh is for static bodies that are not triggers. Levels store it in an optional `COLLIDERS` section, so other files do not change. Core test: rays, a walk through an arch, landing, outlines, file round trip. Studio has a picker, a `collider` command and a true outline in the Colliders overlay (`colliderEdges`). Open: compound shapes, and one shape shared by equal objects. |
 | Collision layers, triggers, raycasts and events | Done | Engine API, covered by the core test "Collision layers, triggers, contact events and ray casts". `Object::layer` (0–15) and `Object::collides` (mask) use Jolt's `ObjectLayerPairFilterMask` (Jolt built with 32-bit object layers); `Object::trigger` makes a Fixed body a sensor. `Physics::contacts()` returns begin and end events (solid and trigger) since the last call; `Physics::raycast(from, direction, length, layers)` returns object, point, normal and distance, skipping triggers. Saved in LEVEL9; older levels load with layer 0, all layers, no trigger. Studio edits them under Body and parent. One broad phase layer for all bodies (`shortcut:` in physics.cpp). |
-| Character controller | Done | `Character` (section 1). Studio's walk mode uses it. |
+| Character controller | Done | Studio walk mode uses Jolt `CharacterVirtual` for steps, slopes and walls. `Physics::place` and `enable` move or remove fixed bodies. |
 | Constraints and joints | Done | `Object::joints` (`BodyJoint`): weld, ball, hinge and slider with limits, rope. To another body or the world, up to 8 for each Dynamic object. Joined bodies do not collide. Levels store them in an optional `JOINTS` section. Copy, remove, paste and prefabs keep the links correct (core test). `Physics::joints()` gives the ends for drawing. Studio has fields, commands and an overlay. Open: motors, springs, breaking, ropes that bend or are visible in a game. |
 | Gameplay components and lifecycle callbacks | Done | `component.hpp`: `Behaviour` with `start`, `update` and `touch`, a type registry for a program's own types, and channels between objects. Ready types: Spin, Move, Switch, Push, Vanish. Levels store them in an optional `COMPONENTS` section and keep unknown types. Studio has fields and commands and runs them in Play and in walk mode. See [Components.md](Components.md). Scripts are C++ files in `GameScripts/`: Studio makes them, attaches them and builds itself again. Open: time trials do not run components, fields hold numbers only, types that a game registers in its own code are not visible in Studio. |
 | Input action mapping and controllers | Built | `engine::Actions` (`input.hpp`): named actions with keys, buttons, sticks and triggers, a text file for a player's own bindings, and labels for the device in use. Slipline and Emberline use it. See [Input.md](Input.md). Open: a physical controller has not been tested, no rebinding screen, no mouse buttons, one player, no vibration. Highland and Studio still read keys directly. |
@@ -121,7 +130,10 @@ The Runtime library itself does not include bgfx example code. Only Studio and H
 | Item | Status | Notes |
 |---|---|---|
 | Spatial audio | Done | `Object::sound` and `engine::Sounds`: distance, left and right, start on play, touch, channel or script, in the editor and in exported games. See [Sound.md](Sound.md). Open: MP3 and OGG (miniaudio is a candidate), walls that muffle, more than one sound for each object. |
-| Skeletal animation, blending, state machines | Planned | Candidate: ozz-animation (MIT). glTF skins come first. |
+| Audio stream | Done | `engine/audio.hpp`, Windows only. Open: Slipline and Studio still have their own output code. |
+| Skeletal animation | Done | `engine/animation.hpp`: text clips, blending, two-bone reach, CPU skinning. Open: import of skinned glTF, GPU skinning. |
+| In-engine cutscenes | Done | `engine/sequence.hpp`: cameras, actor marks, lines, fades and events from a text file. Studio has a timeline editor; `Sequence::text` and `save` write the file. Open: playing character clips in Studio. |
+| Animation state machines | Planned | Use imported clips and the existing pose blending API to drive transitions from gameplay. |
 | Scripting with reload | Partial | C++ only, by Olle's decision on 2026-12-21. A script change builds and reopens Studio. Open: load changed scripts without a restart. |
 | Reflection for scripts and editor | Planned | |
 
@@ -129,6 +141,25 @@ The Runtime library itself does not include bgfx example code. Only Studio and H
 
 | Item | Status |
 |---|---|
-| Standalone runtime without Studio | Done: `Player` runs one level in first person with physics, components and scripts. Open: more levels, other cameras, cutscenes. |
-| Asset packaging and project configuration | Partial: `packLevel` copies the files that a level uses. Open: one packed file, window and quality settings, an icon. |
-| Windows export from the editor | Done: File, Export game. The folder has the C++ runtime and the licenses. See [Export.md](Export.md). Open: a signature. |
+| Standalone runtime without Studio | Done | `Player` runs one level in first person with physics, components and scripts. Open: more levels, other cameras, cutscenes. |
+| Asset packaging and project configuration | Partial | `packLevel` copies the files that a level uses. Open: one packed file, window and quality settings, an icon. |
+| Windows export from the editor | Done | File, Export game. The folder has the C++ runtime and the licenses. See [Export.md](Export.md). Open: a signature. |
+
+## Audit, 2026-12-21
+
+This snapshot records the initial audit. The sections above supersede it for current status.
+
+
+Verified by reading every Runtime source file and running BuildEngine.cmd (4 of 4 CTest cases pass).
+
+| Area | Actual state | Weakness |
+|---|---|---|
+| Scene | `engine::Scene` has generational entity slots and a parent hierarchy. `engine::Level` is a separate flat object list with parent indices. | Two scene models. No components. `Level::matrices()` builds a throwaway Scene and validates the whole level on every call. Studio calls it several times per frame. |
+| Rendering | `Renderer` draws instanced vertex-colored meshes with frustum culling (Highland, GPU tests). `Lighting` draws GGX objects with one sun shadow map and one point light (Studio). | `Lighting` has one draw per object, no culling (its `culled` stat is always 0), a fixed 24 m shadow area, and tone mapping in the material shader. No HDR target, no post-processing, no normal maps. |
+| Assets | OBJ (one mesh per file), PNG, JPEG, BMP, TGA and PPM. Decoding runs on job workers. | `Lighting::prepare` waits for the jobs on the render thread. Assets are identified by path strings. Studio stores absolute paths from the file dialog. MTL materials are ignored. No cache, IDs or hot reload. |
+| Physics | Jolt 5.3.0 boxes and spheres. Imported meshes use a bounding box. | No capsule, hull or mesh collider. No layers, triggers, raycasts or events. |
+| Editor | Fixed three-panel layout, gizmos, picking, undo and redo, play mode, OBJ and texture import. | Depends on the bgfx example host (`example-common`, entry, ImGui wrapper). No shortcuts, multi-selection, autosave or unsaved-change guard. Rotation is entered in radians. |
+| Core | Worker pool, fixed clock, cell window. | No logging, assertions, error reporting or profiler. |
+| Missing | Audio, animation, scripting, input mapping, packaging and a standalone runtime. | |
+
+The Runtime library itself does not include bgfx example code. Only Studio and Highland use the example host.

@@ -397,7 +397,7 @@ class Lighting {
     enum class Mode : uint8_t { Color, Depth, AfterDepth }; // AfterDepth: color over a prepass's depth.
     Stats drawColor(const Level& level, std::span<const Matrix> poses, const Camera& camera, uint16_t width,
                     uint16_t height, uint16_t view, bool clear, bool linear, uint16_t framebuffer,
-                    Mode mode = Mode::Color, uint16_t ao = UINT16_MAX);
+                    Mode mode = Mode::Color, uint16_t ao = UINT16_MAX, uint16_t nearest = UINT16_MAX);
 
   public:
     // What render() shows. The views after Shaded show one input of the lighting, for finding faults. Clay lights
@@ -407,8 +407,10 @@ class Lighting {
     };
     void show(View view);
     // The error on the screen that far objects may have, in pixels. Default 1. 0 draws every mesh in full. It also moves
-    // the distance where Object::impostor takes over: at 1, where the object is 72 pixels wide.
+    // the distance where Object::impostor takes over: at 1, where the object is 144 pixels wide.
     void detail(float pixels);
+    // Use the depth prepass to skip hidden impostor pixels. On by default. The picture is the same when off.
+    void impostorOcclusion(bool enabled);
     // Keep material and terrain maps at mip zero within this radius. Zero restores automatic filtering.
     void fullTextureDistance(float meters);
     // Draw only the first N plants of each terrain, in saved order, including their shadows.

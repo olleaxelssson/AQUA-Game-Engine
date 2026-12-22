@@ -320,6 +320,7 @@ struct Lighting::Data {
     std::map<std::string, Impostor> impostors;
     bgfx::TextureHandle bakeDepth = BGFX_INVALID_HANDLE; // Shared by the targets of all impostors.
     bgfx::VertexBufferHandle quad = BGFX_INVALID_HANDLE;
+    bool occludeImpostors = true;
     float detail = 1; // Set by detail().
     float textureDistance = 0;
     GrassSettings grass;
@@ -920,10 +921,11 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
                         bx::halfFromFloat(1)};
     d.flatEnv = bgfx::createTexture2D(1, 1, false, 1, bgfx::TextureFormat::RGBA16F, 0, bgfx::copy(flat, sizeof(flat)));
     d.flatLighting();
-    for (auto name : {"bright", "down", "up", "tonemap", "fxaa", "ssao", "blur"})
+    for (auto name : {"bright", "down", "up", "tonemap", "fxaa", "ssao", "blur", "copy"})
         d.post[name] = program(root, name, "screen");
     d.extra["bake"] = program(root, "bake");
     d.extra["color"] = program(root, "impostor");
+    d.extra["color after depth"] = program(root, "farlit", "impostor");
     d.extra["depth"] = program(root, "farpass", "impostor");
     d.extra["many"] = program(root, "lit", "many");
     d.extra["many depth"] = program(root, "prepass", "many");
@@ -954,7 +956,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
         .add(bgfx::Attrib::Tangent, 4, bgfx::AttribType::Float)
         .end();
     static_assert(sizeof(LitVertex) == 12 * sizeof(float));
-    for (auto key : {"s_base", "s_depth", "s_normal", "s_surface", "s_occlusion", "s_emission", "s_tex0", "s_tex1", "s_ao", "s_env", "s_weights", "s_layer0", "s_layer1", "s_layer2", "s_layer3"})
+    for (auto key : {"s_base", "s_depth", "s_normal", "s_surface", "s_occlusion", "s_emission", "s_tex0", "s_tex1", "s_visible", "s_ao", "s_env", "s_weights", "s_layer0", "s_layer1", "s_layer2", "s_layer3"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Sampler);
     d.uniform["u_normalMtx"] = bgfx::createUniform("u_normalMtx", bgfx::UniformType::Mat4);
     d.uniform["u_cascadeVP"] = bgfx::createUniform("u_cascadeVP", bgfx::UniformType::Mat4, 3);
@@ -1235,6 +1237,9 @@ void Lighting::show(View view) {
         throw std::invalid_argument("Unknown view");
     data->show = view;
 }
+void Lighting::impostorOcclusion(bool enabled) {
+    data->occludeImpostors = enabled;
+}
 void Lighting::detail(float pixels) {
     if (!(pixels >= 0 && pixels <= 100))
         throw std::invalid_argument("Detail is an error from 0 to 100 pixels");
@@ -1423,7 +1428,7 @@ uint32_t Lighting::drawShadows(const Level& level, std::span<const Matrix> poses
 }
 Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, const Camera& cam, uint16_t w,
                           uint16_t h, uint16_t color, bool clear, bool linear, uint16_t framebuffer, Mode mode,
-                          uint16_t ao) {
+                          uint16_t ao, uint16_t nearest) {
     ENGINE_PROFILE("Lighting draw");
     if (poses.size() != level.objects.size() || !w || !h || color >= bgfx::getCaps()->limits.maxViews)
         throw std::invalid_argument("Invalid lighting viewport or transform count");
@@ -1609,6 +1614,8 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             if (!depth) {
                 bgfx::setTexture(3, u.at("s_surface"), picked.maps[2]);
                 bgfx::setTexture(5, u.at("s_emission"), picked.maps[3]);
+                if (nearest != UINT16_MAX)
+                    bgfx::setTexture(8, u.at("s_visible"), {nearest}, BGFX_SAMPLER_POINT | BGFX_SAMPLER_UVW_CLAMP);
             }
         } else {
             d.bind(*look.model, uint8_t(look.level), depth);
@@ -1636,7 +1643,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             bgfx::setUniform(u.at("u_grass"), d.grassUniform);
             bgfx::submit(color, d.extra.at(depth ? "grass depth" : "grass"));
         } else
-            bgfx::submit(color, flat ? d.extra.at(depth ? "depth" : "color") : one ? (depth ? d.prepass : d.lit) : d.extra.at(depth ? "many depth" : "many"));
+            bgfx::submit(color, flat ? d.extra.at(depth ? "depth" : nearest != UINT16_MAX ? "color after depth" : "color") : one ? (depth ? d.prepass : d.lit) : d.extra.at(depth ? "many depth" : "many"));
         stats.draws++;
         stats.objects += count;
         stats.impostors += flat ? count : 0;
@@ -1729,9 +1736,18 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
         g.pass("AO blur", {raw}, {blurred}, [&, half, raw](const FrameGraph::Context& c) {
             screen(c, "AO blur", "blur", half.width, half.height, {raw}, half);
         });
-        g.pass("Scene", {atlas, blurred, depth}, {hdr, depth}, [&, blurred](const FrameGraph::Context& c) {
+        // Impostors compare with a copy of the depth, because the depth buffer itself is in use.
+        std::vector<FrameGraph::Resource> inputs{atlas, blurred, depth};
+        const bool far = d.occludeImpostors && std::any_of(d.seen.begin(), d.seen.end(), [](auto& batch) { return batch.first.impostor; });
+        if (far) {
+            inputs.push_back(g.create("Nearest depth", {w, h, F::R32F}));
+            g.pass("Nearest depth", {depth}, {inputs.back()}, [&, depth](const FrameGraph::Context& c) {
+                screen(c, "Nearest depth", "copy", w, h, {depth}, {w, h}, clamp | BGFX_SAMPLER_POINT);
+            });
+        }
+        g.pass("Scene", inputs, {hdr, depth}, [&, blurred, far, nearest = inputs.back()](const FrameGraph::Context& c) {
             stats = drawColor(level, poses, cam, w, h, c.view, true, true, c.framebuffer, Mode::AfterDepth,
-                              c.texture(blurred));
+                              c.texture(blurred), far ? c.texture(nearest) : UINT16_MAX);
             stats.draws += prepass.draws;
         });
     } else
@@ -1790,6 +1806,7 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
         d.releaseTargets();
         for (auto& desc : plan.slots) {
             auto format = desc.format == F::D32F      ? bgfx::TextureFormat::D32F
+                          : desc.format == F::R32F    ? bgfx::TextureFormat::R32F
                           : desc.format == F::RGBA16F ? bgfx::TextureFormat::RGBA16F
                                                       : bgfx::TextureFormat::RGBA8;
             auto t = bgfx::createTexture2D(desc.width, desc.height, false, 1, format, BGFX_TEXTURE_RT | clamp);

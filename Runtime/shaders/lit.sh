@@ -26,6 +26,9 @@ uniform vec4 u_maps; // w: full texture radius in meters, zero uses automatic mi
 uniform vec4 u_fog;   // x density, y base height, z 1 / height falloff, w sun glow
 #ifdef IMPOSTOR
 #include "impostor_sample.sh"
+#ifdef AFTER_DEPTH
+SAMPLER2D(s_visible,8); // The depth that the prepass wrote.
+#endif
 #endif
 #ifdef GROUND // Terrain: four layers mixed by a weight texture over the whole field.
 SAMPLER2D(s_weights,8);
@@ -85,7 +88,13 @@ void main(){
     Far far=impostor(v_grid,v_world,v_norm);
     vec3 world=farWorld(far,v_col0,v_col1,v_col2);
     // Ten steps of a float closer than the prepass wrote, because two shaders can round differently.
-    gl_FragDepth=farDepth(world)-0.0000006;
+    float near=farDepth(world)-0.0000006;
+#ifdef AFTER_DEPTH
+    // Not written to the depth buffer: then the GPU rejects a quad behind other things before it runs this shader.
+    if(near>texture2DLod(s_visible,gl_FragCoord.xy*u_viewTexel.xy,0.0).r) discard;
+#else
+    gl_FragDepth=near;
+#endif
     vec3 base=pow(far.base.rgb,vec3_splat(2.2))*v_tint.rgb;
     vec3 orm=far.surface.rgb;
     float rough=v_tint.w*orm.g;

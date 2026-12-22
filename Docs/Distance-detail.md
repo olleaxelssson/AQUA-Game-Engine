@@ -21,10 +21,16 @@ Use impostors for objects that repeat and that you see from a distance, such as 
 
 For many objects, select them and run `impostor 1` in the command line. In code, set `Object::impostor`.
 
-- An impostor replaces the mesh when the object is less than 72 pixels wide.
+- At the default LOD error, an impostor can replace a mesh when its projected bounding sphere is at most 144 pixels wide.
 - Objects can have different positions, scales, colors and roughness and stay in one draw.
 - Each combination of mesh and textures uses about 23 MB of graphics memory. Do not use impostors for objects that occur one time.
 - The engine makes one set of pictures in each frame. It makes the set again when the mesh or a texture changes.
+
+## Impostor occlusion
+
+With screen-space ambient occlusion (SSAO) on, the engine already draws a depth map. The engine copies it and skips the lighting of each impostor pixel that is behind the copied depth. The GPU also rejects parts of an impostor before it reads the pictures, if the whole object is behind other things. Gaps in foliage keep the background visible.
+
+This reduces shading work. The triangle and object counts stay the same. In Canopy, check the **Nearest depth** and **Metallic roughness** rows in `passes.csv`. Use `Lighting::impostorOcclusion(false)` for a reference image. The setting is on by default.
 
 ## Settings
 

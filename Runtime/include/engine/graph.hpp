@@ -9,7 +9,7 @@
 #include <vector>
 
 namespace engine {
-enum class TextureFormat : uint8_t { RGBA8, RGBA16F, D32F };
+enum class TextureFormat : uint8_t { RGBA8, RGBA16F, D32F, R32F };
 struct TextureDesc {
     uint16_t width = 0, height = 0;
     TextureFormat format = TextureFormat::RGBA8;
