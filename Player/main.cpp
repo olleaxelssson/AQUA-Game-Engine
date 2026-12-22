@@ -81,6 +81,7 @@ class Player : public entry::AppI {
     bool loading = true; // Everything that the start of a level needs. Regions load while the game goes on.
     std::vector<Vec3> route; // For --route: the player goes from point to point, and route.log gets the time of each frame.
     size_t routeAt = 0;
+    Air air;
     std::optional<Character> body;
     Vec3 velocity{};
     float yaw = 0, pitch = 0;
@@ -109,7 +110,7 @@ class Player : public entry::AppI {
             test |= std::string(argv[i]) == "--ui-test";
             if (std::string(argv[i]) == "--route" && i + 1 < argc) {
                 std::ifstream points(argv[i + 1]);
-                for (Vec3 p{}; points >> p.x >> p.z;)
+                for (Vec3 p{}; points >> p.x >> p.z >> p.y;) // y: meters per second.
                     route.push_back(p);
                 flags = 0; // No waiting for the screen.
             }
@@ -164,9 +165,16 @@ class Player : public entry::AppI {
         else
             gpu->request(level, *jobs);
         loading = true;
+        followAir();
         body.emplace(*physics, home = feet);
         velocity = {}, yaw = look, jump = false;
         clock = {};
+    }
+    void followAir() { // The sun, the sky and the lamps of this moment.
+        auto now = parts->light(level);
+        gpu->air(air = now.value_or(Air{}));
+        if (now)
+            gpu->sky(level, *jobs);
     }
     void follow() { // To the next level, when an exit asked for it.
         if (!parts->leaving())
@@ -203,7 +211,7 @@ class Player : public entry::AppI {
         wish = wish * (actions.down("run") ? 6.5f : 3.2f);
         if (routeAt < route.size()) {
             auto way = flat(route[routeAt] - body->feet());
-            wish = unit(way) * 60, yaw = yawOf(way);
+            wish = unit(way) * route[routeAt].y, yaw = yawOf(way);
             routeAt += length(way) < 2;
         }
         velocity = walk(*body, velocity, wish, std::exchange(jump, false), dt);
@@ -284,6 +292,10 @@ class Player : public entry::AppI {
         attempt([&] { more = play(); }, "The game stopped");
         return more;
     }
+    static double gpuTime() { // Milliseconds, of a frame some frames ago.
+        auto s = bgfx::getStats();
+        return s->gpuTimerFreq > 0 ? double(s->gpuTimeEnd - s->gpuTimeBegin) * 1000 / double(s->gpuTimerFreq) : 0;
+    }
     bool play() {
         if (failed || quit || entry::processEvents(width, height, debug, flags, &pointer))
             return false;
@@ -329,6 +341,7 @@ class Player : public entry::AppI {
             follow();
             if (regions->update(body->feet()))
                 gpu->request(level, *jobs);
+            followAir();
         }
         if (!width || !height) { // Minimized.
             bgfx::frame();
@@ -358,7 +371,7 @@ class Player : public entry::AppI {
             std::ofstream("route.log", std::ios::app)
                 << frame << " " << spent << " " << std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - began).count() << " " << body->feet().x << " " << body->feet().y
                 << " " << body->feet().z << " " << regions->loaded() << " " << regions->waits() << " " << level.objects.size() << " " << memory.WorkingSetSize / 1048576 << " "
-                << bgfx::getStats()->numVertexBuffers << " " << parts->hidden().size() << " " << routeAt << "\n";
+                << bgfx::getStats()->numVertexBuffers << " " << parts->hidden().size() << " " << routeAt << " " << gpuTime() << " " << sounds->playing() << " " << air.hour << " " << air.rain << "\n";
             quit |= routeAt == route.size();
         }
         return true;

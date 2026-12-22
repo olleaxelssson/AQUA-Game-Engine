@@ -25,6 +25,8 @@ A dynamic object on the plate also holds the switch.
 | Exit | Takes the player to another level | `level`, `start` for the place to arrive |
 | Remember | Keeps a channel on after it was on once, also in other levels | `channel` |
 | Region | Loads another level around it while the player is near | `level`, `distance` in meters |
+| Day | Moves the sun and the moon and changes the sky | `hour` at the start, `minutes` for 24 hours, `channel` that is on at night |
+| Weather | Rain or snow, with a grey sky and fog | `rain` and `snow` from 0 to 1, `channel`, `fade` in seconds |
 
 - A channel is a number that connects components. With channel 0, Spin and Move always run.
 - Spin and Move need an object that is not Dynamic. Switch, Push, Vanish and Exit need a body or a trigger.
@@ -63,6 +65,23 @@ A level can have 1,024 objects. A large world is one level that loads others aro
 - Regions do not use their own lights, sky, turn or size, and cannot have regions of their own.
 - All loaded parts together can have 1,024 objects. If a part does not fit or its file is missing, the console says so.
 - A script that must remember something: override `save` to give its numbers, and `load` to take them back.
+
+## Make a day, a night and rain
+
+1. Click **Group** and add a **Day** to the group. Set `minutes` to the length of 24 hours and `channel` to 7.
+2. In the Inspector, open **Lighting**. Click **+ Light** and move the light to a street lamp.
+3. Select **Shadows**. Set the channel of the light to 7. Now it is on from 18 to 6 o'clock.
+4. If the lamp has a model around the light, clear **Cast shadow** on that model.
+5. For a sound of the night, set the sound of an object to start with channel 7, and select loop.
+6. Add a **Weather** to the group. With `channel` 0 it always rains.
+7. Select **Developer → Walk in scene**. **Stop** brings back your own sun and sky.
+
+- The sun rises at +X and goes down at -X. The sky, sun color and strength that you set are those of the day.
+- With Day, the sky comes from the sky colors, not from an environment image.
+- A Point light needs 6 shadow maps and a Spot light 1. There are 16, and rain or snow uses one. The nearest lights in view get them.
+- Terrain plants cast no shadows from lamps. A Directional light in the list has no shadows; only the sun has.
+- Rain stops at objects that cast shadows, up to 20 m from the camera. It has no sound and does not make surfaces wet. Add the sound yourself.
+- Each level begins at its own `hour`.
 
 ## Components in the Inspector
 
@@ -107,7 +126,8 @@ engine::registerComponent({"Alarm", "Rings after a touch", {{"seconds", 3, 0, 60
 3. Call `Components::step` in place of `Physics::step`.
 4. Do not draw the objects in `Components::hidden`.
 5. For regions, make `Regions` (`engine/world.hpp`) and call its `update` once each frame, between steps.
-6. After a step, look at `Components::leaving`. `Player/main.cpp` shows how to load the next level.
+6. Each frame, call `Components::light` with the level that you draw. Give its result to `Lighting::air`, and call `Lighting::sky`.
+7. After a step, look at `Components::leaving`. `Player/main.cpp` shows how to load the next level.
 
 In a behaviour, `world` has `move`, `show`, `leave`, `keep`, `kept`, `play` (the sound of an object, see [Sound.md](Sound.md)), `send`, `on`, `object` and `physics`. `self` is the object's index. An error stops that component only, and goes to the log. Studio does not have the types of your program: it shows a message and keeps them in the file. To have a type in both, put it in `GameScripts/` and add the file to your program too.
 

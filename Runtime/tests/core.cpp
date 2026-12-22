@@ -1814,6 +1814,39 @@ int run(int argc, char** argv) {
             releaseImports();
             fs::remove_all("world-test");
         }
+        {
+            // A day of 24 seconds: the sun rises at +X, the moon follows, the night channel turns on a lamp, and rain comes with a channel.
+            Level l;
+            l.objects = {thing("Sky", {}, {1, 1, 1}, Body::None, {{"Day", {{"hour", 12}, {"minutes", .4f}, {"channel", 7}}}, {"Weather", {{"channel", 7}, {"fade", 1}, {"rain", .5f}}}})};
+            l.lights = {{.intensity = 9, .shadows = true, .channel = 7}, {.intensity = 5}};
+            l.sunColor = 0xfff0e0;
+            l.save("sky-test.level");
+            auto back = Level::load("sky-test.level");
+            CHECK(back.lights[0].shadows && back.lights[0].channel == 7 && !back.lights[1].shadows && std::abs(back.sunColor.b - 224 / 255.f) < 1e-5f)
+            auto bad = l;
+            bad.lights[0].channel = 65;
+            CHECK(rejects([&] { bad.validate(); }))
+            std::filesystem::remove("sky-test.level");
+            Physics sim(l);
+            Components parts(l, sim);
+            auto now = l;
+            auto air = parts.light(now);
+            now.validate();
+            CHECK(air && air->hour == 12 && air->rain == 0 && now.sun.y > .9f && now.sunlight == l.sunlight && now.lights[0].intensity == 0 && now.lights[1].intensity == 5)
+            run(parts, 60 * 5); // 17:00
+            parts.light(now);
+            CHECK(now.sun.x < -.9f && now.sunlight <= l.sunlight && now.sunColor.b < .8f && now.lights[0].intensity == 0)
+            run(parts, 60 * 7); // 24:00
+            air = parts.light(now);
+            now.validate();
+            CHECK(now.sun.y > .9f && now.sunlight < .3f && now.zenith.b < .3f && now.lights[0].intensity == 9 && parts.on(7) && std::abs(air->rain - .5f) < 1e-4f && now.look.fog > 0)
+            run(parts, 60 * 8); // 8:00
+            air = parts.light(now);
+            CHECK(now.sun.x > 0 && now.lights[0].intensity == 0 && air->rain == 0 && now.look.fog == l.look.fog && std::abs(air->hour - 8) < .05f)
+            l.objects.clear(), l.lights.pop_back(), l.lights[0].channel = 0;
+            Physics none(l);
+            CHECK(!Components(l, none).light(now))
+        }
         std::cout << "Components passed\n";
         {
             // Sounds: files, where they come from, what starts them, and levels.

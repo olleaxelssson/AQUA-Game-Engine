@@ -59,7 +59,7 @@ $after=[IO.File]::ReadAllText("$root/Game/Levels/World.level")
 if($after.Split("`n")[0] -notmatch '^LEVEL9 10 ' -or $after -match 'Stone'){throw 'Playing changed the scene'}
 $log=Invoke-Studio 'export' 'export "../out/Long World" "Long World"' ''
 if(@(Get-ChildItem "$root/out/Long World/data" -Filter *.level).Count -ne 10){throw "The export does not have all regions: $log"}
-Set-Content "$root/route.txt" "0 900`n0 0" -Encoding ascii
+Set-Content "$root/route.txt" "0 900 60`n0 0 60" -Encoding ascii
 $runs=foreach($api in 'd3d11','vk','gl'){
     New-Item "$root/$api" -ItemType Directory | Out-Null
     $p=Start-Process "$root/out/Long World/Long World.exe" "--$api --route ../route.txt --screenshot $api --screenshot-frame 1000000" -WorkingDirectory "$root/$api" -WindowStyle $(if($Visible){'Normal'}else{'Hidden'}) -PassThru

@@ -1,4 +1,5 @@
 #include <bgfx/bgfx.h>
+#include <engine/math.hpp>
 #include <engine/studio.hpp>
 #include <fstream>
 #include <iostream>
@@ -241,6 +242,77 @@ void exercise(const char* root, std::filesystem::path runtime) {
     std::cout << "changed pixels emission/normal map " << changed(glowing, dark) << " " << changed(dark, flat)
               << "\n";
     CHECK(changed(glowing, dark) > 100 && changed(dark, flat) > 30);
+    {
+        // Lamp shadows: in each direction from the light, a block darkens the middle of the wall behind it and not the corner.
+        PostSettings post;
+        post.ssao = post.antialias = false, post.bloom = 0;
+        Level room;
+        room.zenith = room.horizon = room.ground = 0x000000;
+        room.sunlight = 0;
+        light.air({});
+        Stats stats;
+        auto view = [&](const Camera& cam) {
+            light.prepare(room, jobs);
+            stats = light.render(room, room.matrices(), cam, sizePx, sizePx, post, 10, fb.idx);
+            std::vector<unsigned char> result(sizePx * sizePx * 4);
+            bgfx::blit(60, {.handle = cpu}, {.handle = rt});
+            auto completion = bgfx::read({.handle = cpu}, result.data());
+            for (int i = 0; i < 12; i++)
+                if (bgfx::frame() >= completion)
+                    return result;
+            throw std::runtime_error("GPU timeout");
+        };
+        auto level = [&](auto& p, float x, float y) { return int(p[(size_t(y * sizePx) * sizePx + size_t(x * sizePx)) * 4]); };
+        const Vec3 at{5, 3, -7};
+        for (bool spot : {false, true})
+            for (Vec3 way : {Vec3{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}, {.6f, -.8f, 0}, {.7071f, 0, .7071f}}) {
+                Object block, wall;
+                block.transform.position = at + way * 2, block.transform.scale = {.6f, .6f, .6f};
+                wall.transform.position = at + way * 6, wall.transform.scale = {4, 4, 4};
+                const float grown = std::max({std::abs(way.x), std::abs(way.y), std::abs(way.z)}) < .9f ? 3.f : 1.f; // A corner of the box points at the lamp.
+                wall.transform.scale = wall.transform.scale * grown, wall.transform.position = at + way * (4 + 2 * grown * 1.4142f * (grown > 1 ? 1 : .7071f));
+                room.objects = {block, wall};
+                Light lamp{.type = spot ? Light::Type::Spot : Light::Type::Point, .position = at, .direction = way, .color = 0xffffff, .intensity = 60, .range = 30, .inner = 1.1f, .outer = 1.2f, .shadows = true};
+                Light first{.position = at + way * 2.8f, .color = 0xffffff, .intensity = .001f, .range = 1, .shadows = true}; // Nearer: it takes the first maps.
+                room.lights = {lamp, first};
+                Camera cam;
+                cam.eye = at + way * 2.8f, cam.target = at + way * 4;
+                cam.up = std::abs(way.y) > .7f ? Vec3{0, 0, 1} : Vec3{0, 1, 0};
+                cam.fov = 100;
+                auto on = view(cam);
+                CHECK(stats.passes == 4 && stats.views == 5 + (spot ? 7 : 12));
+                room.lights[0].shadows = false;
+                auto off = view(cam);
+                int middle = level(on, .5f, .5f), before = level(off, .5f, .5f), edge = level(on, .04f, .04f), edgeBefore = level(off, .04f, .04f);
+                std::cout << "lamp " << spot << " toward " << way.x << " " << way.y << " " << way.z << ": middle " << before << " to " << middle << ", corner " << edgeBefore << " to " << edge << "\n";
+                CHECK(before > 60 && middle < 8 && std::abs(edge - edgeBefore) < 6 && (grown > 1 || edge > 30));
+            }
+        // Rain falls in the open and not under a roof. At night the sky has stars.
+        Object ground, roof;
+        ground.transform.scale = {60, .2f, 60};
+        roof.transform.position = {0, 6, 0}, roof.transform.scale = {60, .2f, 60};
+        room.objects = {ground, roof};
+        room.lights.clear();
+        room.zenith = room.horizon = 0x8090a0;
+        Camera cam;
+        cam.eye = {0, 1.7f, 0}, cam.target = {0, 1.8f, 5}, cam.fov = 70;
+        auto rainy = [&](float height, Air air) {
+            room.objects[1].transform.position.y = height;
+            light.air({});
+            auto dry = view(cam);
+            light.air(air);
+            auto wet = view(cam);
+            light.air({});
+            return changed(dry, wet);
+        };
+        Air rain{.rain = 1, .seconds = 3}, snow{.snow = 1, .seconds = 3}, night{.hour = 0};
+        auto open = rainy(-9, rain), covered = rainy(6, rain), flakes = rainy(-9, snow), dryFlakes = rainy(6, snow);
+        cam.target = {0, 5, 5};
+        auto stars = rainy(-9, night);
+        std::cout << "rain/under a roof/snow/under a roof/stars " << open << " " << covered << " " << flakes << " " << dryFlakes << " " << stars << "\n";
+        CHECK(open > 50 && covered == 0 && flakes > 20 && dryFlakes == 0 && stars > 5);
+        light.prepare(beacon, jobs);
+    }
     {
         // HDR frame graph: bloom, exposure and FXAA each change the image. The sky keeps the clear color.
         auto frame = [&](PostSettings post, Stats& stats) {

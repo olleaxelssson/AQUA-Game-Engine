@@ -128,6 +128,36 @@ struct Exit : Behaviour {
             world->leave(level, number);
     }
 };
+struct Day : Behaviour {
+    float hour, minutes;
+    int channel;
+    bool night = false;
+    explicit Day(const Component& c) : hour(c.values.at("hour")), minutes(c.values.at("minutes")), channel(channelOf(c)) {}
+    void start() override { update(0); }
+    void update(float dt) override {
+        if (minutes > 0)
+            hour = std::fmod(hour + dt * 24 / (minutes * 60), 24.f);
+        world->air().hour = hour;
+        if (bool dark = sunHeight(hour) < 0; channel && dark != night)
+            world->send(channel, night = dark);
+    }
+    std::vector<float> save() const override { return {hour}; }
+    void load(const std::vector<float>& v) override { hour = v.at(0), update(0); }
+};
+struct Weather : Behaviour {
+    float rain, snow, fade, part = 0;
+    int channel;
+    explicit Weather(const Component& c) : rain(c.values.at("rain")), snow(c.values.at("snow")), fade(c.values.at("fade")), channel(channelOf(c)) {}
+    void start() override { part = !channel, update(0); }
+    void update(float dt) override {
+        const bool on = !channel || world->on(channel);
+        part = fade > 0 ? std::clamp(part + (on ? dt : -dt) / fade, 0.f, 1.f) : float(on);
+        auto& air = world->air();
+        air.rain = std::max(air.rain, rain * part), air.snow = std::max(air.snow, snow * part);
+    }
+    std::vector<float> save() const override { return {part}; }
+    void load(const std::vector<float>& v) override { part = v.at(0); }
+};
 struct Region : Behaviour { // Regions does the work.
     explicit Region(const Component& c) {
         if (c.file.empty())
@@ -209,6 +239,21 @@ std::vector<ComponentType>& types() {
          Needs::Nothing,
          makeBehaviour<Region>,
          ".level"},
+        {"Day",
+         "Moves the sun and the moon and changes the sky colors",
+         {{"hour", 9, 0, 24, false, "The time when play starts"},
+          {"minutes", 20, 0, 1440, false, "Length of 24 hours. 0: the time stands still"},
+          {"channel", 0, 0, 64, true, "On from 18 to 6 o'clock, for lights and sounds of the night. 0: none"}},
+         Needs::Nothing,
+         makeBehaviour<Day>},
+        {"Weather",
+         "Rain or snow, with a grey sky and fog",
+         {{"rain", 1, 0, 1, false, "How much"},
+          {"snow", 0, 0, 1, false, "How much"},
+          {"channel", 0, 0, 64, true, "Only while this channel is on. 0: always"},
+          {"fade", 8, 0, 600, false, "Seconds to come and to go"}},
+         Needs::Nothing,
+         makeBehaviour<Weather>},
     };
     return list;
 }
@@ -300,6 +345,8 @@ struct Components::Data {
         std::map<int, int> sent;
     };
     std::vector<Owed> owed;
+    Air air;
+    bool aired = false; // Something uses air().
     void findHidden() {
         hidden.clear();
         for (size_t i = 0; i < level.objects.size(); i++) // Parents come first.
@@ -456,8 +503,24 @@ void Motion::step(float dt) {
         layers.erase(layers.begin(), top.base() - 1);
 }
 Components::~Components() = default;
+Air& Components::air() {
+    data->aired = true;
+    return data->air;
+}
+std::optional<Air> Components::light(Level& level) const {
+    auto& base = data->level; // The scene's own values.
+    if (!data->aired && std::none_of(base.lights.begin(), base.lights.end(), [](auto& l) { return l.channel; }))
+        return {};
+    setAir(level, base, data->air);
+    level.lights = base.lights;
+    for (auto& l : level.lights)
+        if (l.channel && !on(l.channel))
+            l.intensity = 0;
+    return data->air;
+}
 void Components::step(float dt, const Character* walker) {
     auto& d = *data;
+    d.air.rain = d.air.snow = 0, d.air.seconds += dt;
     for (auto& p : d.parts)
         d.run(p, [&](Behaviour& b) { b.update(dt); });
     for (auto& [i, motion] : d.motions)

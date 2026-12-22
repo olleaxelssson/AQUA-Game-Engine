@@ -267,14 +267,14 @@ void Level::validate() const {
     auto color = [](Color c) { return c.r >= 0 && c.r <= 1 && c.g >= 0 && c.g <= 1 && c.b >= 0 && c.b <= 1; };
     if (objects.size() > 1024 || !good(sun) || sun.y < .01f || !(sunlight >= 0 && sunlight <= 100) ||
         !(shadowDistance >= 1 && shadowDistance <= 5000) || lights.size() > 16 || !(ambient >= 0 && ambient <= 16) ||
-        !color(zenith) || !color(horizon) || !color(ground))
+        !color(zenith) || !color(horizon) || !color(ground) || !color(sunColor))
         throw std::runtime_error("Invalid lighting or scene size");
     for (auto& l : lights) {
         auto d = l.direction;
         bool aimed = l.type == Light::Type::Point || d.x * d.x + d.y * d.y + d.z * d.z > 1e-8f;
         if (!color(l.color) || !good(l.position) || !good(d) || !aimed || int(l.type) > 2 ||
             !(l.intensity >= 0 && l.intensity <= 100000 && l.range >= 0 && l.range <= 100000 && l.inner >= 0 &&
-              l.inner <= l.outer && l.outer <= 1.56f))
+              l.inner <= l.outer && l.outer <= 1.56f && l.channel >= 0 && l.channel <= 64))
             throw std::runtime_error("Invalid light");
     }
     for (size_t i = 0; i < objects.size(); i++) {
@@ -745,6 +745,14 @@ void Level::save(const std::filesystem::path& path) const {
                 if (auto& file = objects[i].components[k].file; !file.empty())
                     f << i << " " << k << " " << std::quoted(relative(file)) << "\n";
     }
+    auto special = [](const Light& l) { return l.shadows || l.channel; };
+    auto lamps = std::count_if(lights.begin(), lights.end(), special);
+    if (lamps || sunColor.r != 1 || sunColor.g != 1 || sunColor.b != 1) {
+        f << "LAMPS " << sunColor << lamps << "\n";
+        for (size_t i = 0; i < lights.size(); i++)
+            if (special(lights[i]))
+                f << i << " " << lights[i].shadows << " " << lights[i].channel << "\n";
+    }
     f.close();
     std::filesystem::rename(temp, path);
 }
@@ -966,6 +974,16 @@ Level Level::load(const std::filesystem::path& path, bool asSaved) {
             if (!(f >> index >> k >> std::quoted(file)) || index >= level.objects.size() || k >= level.objects[index].components.size() || file.empty())
                 throw std::runtime_error("Invalid component files");
             level.objects[index].components[k].file = links.relinker(local, path)(local(file));
+        }
+        more = bool(f >> magic);
+    }
+    if (more && magic == "LAMPS") {
+        size_t n = 0, index = 0;
+        if (!(f >> level.sunColor >> n) || n > level.lights.size())
+            throw std::runtime_error("Invalid lamps");
+        while (n--) {
+            if (!(f >> index) || index >= level.lights.size() || !(f >> level.lights[index].shadows >> level.lights[index].channel))
+                throw std::runtime_error("Invalid lamps");
         }
         more = bool(f >> magic);
     }

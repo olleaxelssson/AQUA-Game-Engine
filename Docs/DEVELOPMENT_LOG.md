@@ -2,6 +2,21 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-22 (50) — Day and night, weather, shadows of lamps
+
+- Roadmap milestone 6. The components Day and Weather set `engine::Air`. `Components::light` turns it into the sun, sky, fog and lamps of the moment (`setAir`), in AQUA and in exported games.
+- **Lamp shadows.** `Light::shadows` for Point and Spot. The renderer has one atlas of 16 maps, made at the first use. The nearest lights in view get maps.
+- **Lights with a channel** are on while the channel is on. Day turns a channel on at night, so lamps and sounds follow it.
+- **Sky.** A sky from colors is built for one column and copied around, because it is the same in all directions. One is built at a time, and the last one shows until the next is ready.
+- **Rain and snow** are 12,000 drops in a box that repeats around the camera. A shadow map from above keeps them out of buildings. Lamps light them.
+- `Level::sunColor`. Levels store lamp shadows, channels and the sun color in an optional section LAMPS. An older build cannot open such a level.
+- The sun's shadows had stripes on the ground at a very low sun. The bias grows now below about 14 degrees. Higher suns are not changed.
+- Studio command `turn <degrees>`. In route files for `Player.exe --route`, each point has a speed now.
+- Measured in a visible window, 1280 x 720, Release, median graphics card time without and with one lamp with shadows and full rain: Direct3D 11 0.57 and 0.72 ms, Vulkan 0.62 and 0.78 ms, OpenGL 1.05 and 1.24 ms. With 900 boxes and all 16 maps, mean, without and with lamp shadows: 0.73 and 1.09 ms, 0.80 and 1.23 ms, 1.27 and 1.76 ms, and about 0.3 to 0.4 ms more for the program.
+- OpenGL has one frame of about 80 ms a second after the game starts. It is not known if it is new: milestone 5 also had one slow OpenGL frame (88 ms), but at the start. The cause is not known.
+- Verified: core test for a whole day and the file format. GPU tests on the three APIs for lamp shadows in eight directions, rain and snow under a roof, and stars. TestWeather compares pictures of the same night: the three APIs are equal, and AQUA differs by 2 of 255. All ten suites of AQUA pass.
+- Not verified: how the sound is heard (tests are silent and count the playing sounds), and weather on a large terrain with many plants.
+
 ## 2026-12-22 (49) — Large worlds from regions
 
 - Roadmap milestone 5. The Region component loads the objects of another level while the player is near. `Regions` (`engine/world.hpp`) does it, in AQUA and in exported games.

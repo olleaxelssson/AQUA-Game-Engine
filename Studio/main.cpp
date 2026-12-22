@@ -152,7 +152,6 @@ struct Studio : entry::AppI {
     float vx = 0, vy = 0, vw = 1, vh = 1; // 3D viewport: the dock space's central area, in window pixels.
     float snapMove = .25f, snapAngle = 15, snapScale = .1f;
     fs::path browseDir = fs::absolute(fs::exists("Runtime/assets") ? "Runtime/assets" : ".");
-    std::string requestedSky; // Environment settings of the last request.
     double autosaveTimer = 0, reloadTimer = 0;
     bool automated = false, showConsole = true, showProfiler = false;
     std::function<void()> pendingAction;
@@ -2069,6 +2068,8 @@ struct Studio : entry::AppI {
             changed();
             ui::SliderFloat("##power", &level.sunlight, 0, 10, "Sun  %.2f", ImGuiSliderFlags_AlwaysClamp);
             changed();
+            ui::ColorEdit3("##suncolor", &level.sunColor.r);
+            changed();
             ui::SliderFloat("##distance", &level.shadowDistance, 5, 500, "Shadow distance  %.0f m",
                             ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
             changed();
@@ -2117,6 +2118,14 @@ struct Studio : entry::AppI {
                     changed();
                     l.inner = std::min(l.inner, l.outer);
                 }
+                if (l.type != Light::Type::Directional) {
+                    ui::Checkbox("Shadows", &l.shadows);
+                    ui::SetItemTooltip("The nearest lights in view get shadows: 16 spots, or 2 points and 4 spots.");
+                    changed();
+                }
+                ui::SliderInt("##channel", &l.channel, 0, 64, l.channel ? "On with channel  %d" : "Always on", ImGuiSliderFlags_AlwaysClamp);
+                ui::SetItemTooltip("While the scene plays, a Switch or a Day component can turn the light on.");
+                changed();
                 ui::PopID();
             }
             ui::Separator();
@@ -2466,6 +2475,7 @@ struct Studio : entry::AppI {
                 clock.advance(laterCommands.empty() ? bx::toSeconds<double>(timer.getDeltaTime()) * timeScale : 1. / 60., [&] { playStep(); });
                 followExit();
                 followRegions();
+                followAir();
             } catch (const std::exception& e) { // Stop play, and keep the editor and the scene.
                 if (sim)
                     togglePlay();
@@ -2516,13 +2526,8 @@ struct Studio : entry::AppI {
             if (failed)
                 message = std::to_string(failed) + " assets failed to load. See the console.";
         }
-        auto sky = std::format("{}|{} {} {}|{} {} {}|{} {} {}", level.environment, level.zenith.r, level.zenith.g,
-                               level.zenith.b, level.horizon.r, level.horizon.g, level.horizon.b, level.ground.r,
-                               level.ground.g, level.ground.b);
-        if (sky != requestedSky && !ui::IsAnyItemActive()) {
-            requestedSky = sky;
-            gpu->request(level, jobs);
-        }
+        if (parts || !ui::IsAnyItemActive()) // While editing, not at each move of a slider.
+            gpu->sky(level, jobs);
         bgfx::setViewName(0, "Window");
         // View 0 clears the whole window. The scene uses views from 1 and lands in the viewport rectangle.
         bgfx::setViewRect(0, 0, 0, uint16_t(width), uint16_t(height));
@@ -2536,6 +2541,7 @@ struct Studio : entry::AppI {
         if (check.forest && (check.frame == 40 || check.frame == 65 || check.frame == 73))
             std::ofstream(engineRoot / "texture.log", std::ios::app) << textureDistance << "\n";
         gpu->plantLimit(plantLimit);
+        gpu->air(sim ? playAir : Air{});
         gpu->grass(grass, float(windSeconds), sim.has_value());
         if (check.forest && (check.frame == 40 || check.frame == 65 || check.frame == 73))
             std::ofstream(engineRoot / "grass.log", std::ios::app) << grass.density << " " << grass.height << " " << grass.width << "\n";

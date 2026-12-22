@@ -11,7 +11,10 @@ uniform vec4 u_sh[9]; // Irradiance spherical harmonics (see Environment in stud
 uniform vec4 u_env;   // x ambient scale
 uniform vec4 u_tintMetal;
 uniform vec4 u_eyeRough;
-uniform vec4 u_sunPower;
+uniform vec4 u_sunPower; // xyz toward the sun
+uniform vec4 u_sunColor; // rgb times intensity
+SAMPLER2D(s_lamps,13);    // 4 x 4 shadow maps of the lights below.
+uniform mat4 u_lampVP[16];
 uniform vec4 u_shadowInfo;   // x: y sign, y: homogeneous depth, w: 1 / cascade resolution
 uniform vec4 u_cascade;      // xyz: far depth of each cascade, w: shadows on
 uniform vec4 u_camForward;
@@ -20,7 +23,7 @@ uniform vec4 u_lightCount;     // x lights, y Lighting::View
 uniform vec4 u_lightPos[16];   // xyz position, w type (0 directional, 1 point, 2 spot)
 uniform vec4 u_lightDir[16];   // xyz direction of travel, w range (0: unlimited)
 uniform vec4 u_lightColor[16]; // rgb color times intensity
-uniform vec4 u_lightCone[16];  // x cos inner, y cos outer
+uniform vec4 u_lightCone[16];  // x cos inner, y cos outer, z first shadow map + 1 (0: none), w reach of the shadows
 uniform vec4 u_emissive;
 uniform vec4 u_maps; // w: full texture radius in meters, zero uses automatic mip selection
 uniform vec4 u_fog;   // x density, y base height, z 1 / height falloff, w sun glow
@@ -83,6 +86,30 @@ vec2 envBrdf(float rough,float nv){
     float a=min(r.x*r.x,exp2(-9.28*nv))*r.x+r.y;
     return vec2(-1.04,1.04)*a+r.zw;
 }
+// The part of the light that arrives, 0 to 1. P and D: the light's position and direction, K: its cone.
+float lampShadow(vec3 world,vec3 n,vec4 P,vec4 D,vec4 K){
+    vec3 away=world-P.xyz;
+    vec3 a=abs(away);
+    float map=K.z-1.0, wide=1.0, dist=max(a.x,max(a.y,a.z));
+    if(P.w<1.5) map+=a.x>=a.y&&a.x>=a.z?(away.x>0.0?0.0:1.0):(a.y>=a.z?(away.y>0.0?2.0:3.0):(away.z>0.0?4.0:5.0));
+    else{
+        dist=max(dot(away,D.xyz),0.0);
+        wide=sqrt(max(1.0-K.y*K.y,0.0001))/max(K.y,0.01);
+    }
+    float texel=2.0*wide*dist/512.0; // Meters.
+    vec4 q=mul(u_lampVP[int(map+0.5)],vec4(world+n*texel*1.5,1.0));
+    if(q.w<=0.1) return 1.0;
+    vec2 uv=clamp(vec2(q.x,q.y*u_shadowInfo.x)/q.w*0.5+0.5,0.003,0.997);
+    float row=floor(map/4.0+0.01);
+    uv=(uv+vec2(map-4.0*row,u_shadowInfo.x>0.0?3.0-row:row))*0.25;
+    float vis=1.0;
+    for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
+        float z=texture2DLod(s_lamps,uv+vec2(float(i),float(j))/2048.0,0.0).r;
+        float nearest=0.1*K.w/(K.w-z*(K.w-0.1)); // Back to meters.
+        vis-=step(nearest+0.01+texel,q.w)/9.0;
+    }
+    return vis;
+}
 void main(){
 #ifdef IMPOSTOR
     Far far=impostor(v_grid,v_world,v_norm);
@@ -143,7 +170,8 @@ void main(){
         float z=mix(q.z,0.5*q.z+0.5,u_shadowInfo.y);
         if(max(abs(q.x),abs(q.y))<0.98 && z>0.0 && z<1.0){
             uv.x=(uv.x+float(c))/3.0;
-            float bias=(0.0006+0.002*(1.0-saturate(dot(n,l))))*(1.0+float(c));
+            float slope=max(dot(n,l),0.02);
+            float bias=(0.0006+0.002*(1.0-saturate(slope)))*(1.0+float(c))*max(1.0,0.25*sqrt(1.0-slope*slope)/slope); // More for a low sun.
             for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
                 vec2 o=vec2(float(i)*u_shadowInfo.w/3.0,float(j)*u_shadowInfo.w);
                 vis-=step(texture2D(s_depth,uv+o).r+bias,z)/9.0;
@@ -155,7 +183,7 @@ void main(){
     vec3 specular=texture2DLod(s_env,equirect(reflect(-v,n)),rough*5.0).rgb*(f0*ab.x+ab.y);
     vec3 diffuse=max(irradiance(n),vec3_splat(0.0))*base*(1.0-metal)/3.141593;
     vec3 ambient=(diffuse+specular)*u_env.x*ao*texture2D(s_ao,gl_FragCoord.xy*u_viewTexel.xy).r;
-    vec3 rgb=ambient+brdf(n,v,l,base,metal,rough)*u_sunPower.w*vis;
+    vec3 rgb=ambient+brdf(n,v,l,base,metal,rough)*u_sunColor.rgb*vis;
     for(int i=0;i<16;i++){
         if(float(i)>=u_lightCount.x) break;
         vec4 P=u_lightPos[i];
@@ -171,10 +199,11 @@ void main(){
                 float f=saturate(1.0-pow(sqrt(d2)/D.w,4.0));
                 att*=f*f;
             }
+            vec4 K=u_lightCone[i];
             if(P.w>1.5){
-                vec4 K=u_lightCone[i];
                 att*=saturate((dot(-L,normalize(D.xyz))-K.y)/max(K.x-K.y,0.0001));
             }
+            if(K.z>0.5&&att>0.0) att*=lampShadow(world,n,P,D,K);
         }
         rgb+=brdf(n,v,L,base,metal,rough)*u_lightColor[i].rgb*att;
     }

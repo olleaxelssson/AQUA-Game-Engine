@@ -294,6 +294,19 @@
         if (regions && regions->update(walker ? walker->feet() : camera.eye, wait))
             gpu->request(level, jobs), frameStart = level;
     }
+    Air playAir;
+    void followAir() { // The sun, the sky and the lamps of this moment. Stop brings back the scene's own.
+        if (!parts)
+            return;
+        Level now = {.sun = level.sun};
+        auto air = parts->light(now);
+        playAir = air.value_or(Air{});
+        if (!air)
+            return;
+        rememberHome();
+        for (auto* l : {&level, &frameStart})
+            parts->light(*l);
+    }
     void followExit() { // Between steps, when an exit asked for another level.
         if (!parts || !parts->leaving())
             return;
@@ -324,6 +337,7 @@
     // at: where the player begins, else at the camera.
     void startSim(std::map<std::string, float> kept = {}, std::optional<Vec3> at = {}) {
         windSeconds = 0;
+        playAir = {};
         heard.reset();
         animations.emplace(); // Reads the files again.
         sim.emplace(level);
@@ -656,6 +670,10 @@
         c["focus"] = {"focus", "Look at the selected object", 0, [this](Words) { focus(); }};
         c["goto"] = {"goto <x> <y> <z>", "Move the view to a point", 3, [this](Words a) {
                          camera.target = {number(a[0]), number(a[1]), number(a[2])};
+                     }};
+        c["turn"] = {"turn <degrees>", "Look this way: 0 is +Z, 90 is +X", 1, [this](Words a) {
+                         auto look = camera.target - camera.eye;
+                         camera.eye = camera.target - heading(number(a[0]) * .01745329f) * length(flat(look)) - Vec3{0, look.y, 0};
                      }};
         c["export"] = {"export <folder> [name]", "Make a game that runs without AQUA", 1, [this](Words a) {
                            exportTo(a[0], a.size() > 1 ? a[1] : gameName());

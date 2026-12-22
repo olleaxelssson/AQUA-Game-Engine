@@ -9,6 +9,7 @@
 #include <future>
 #include <cstring>
 #include <map>
+#include <random>
 #include <set>
 #include <tuple>
 namespace engine {
@@ -254,7 +255,7 @@ void cascades(const Level& level, const Camera& cam, float aspect, bool homogene
 } // namespace
 struct Lighting::Data {
     bgfx::ProgramHandle lit = BGFX_INVALID_HANDLE, depth = BGFX_INVALID_HANDLE;
-    bgfx::ProgramHandle prepass = BGFX_INVALID_HANDLE, sky = BGFX_INVALID_HANDLE, ground = BGFX_INVALID_HANDLE;
+    bgfx::ProgramHandle prepass = BGFX_INVALID_HANDLE, sky = BGFX_INVALID_HANDLE, ground = BGFX_INVALID_HANDLE, falling = BGFX_INVALID_HANDLE;
     // Image-based lighting. envKey names the uploaded environment; envJobKey the one being built.
     bgfx::TextureHandle env = BGFX_INVALID_HANDLE, flatEnv = BGFX_INVALID_HANDLE;
     float sh[9][4]{};
@@ -345,6 +346,76 @@ struct Lighting::Data {
     using Batches = std::map<Look, std::vector<Instance>>;
     // The frame being rendered: what the camera sees and what casts into each cascade. Without terrain and dynamic meshes.
     Batches seen, casters[3];
+    // Shadow maps of lights beside the sun, and the view from above that keeps rain out of buildings: squares in one atlas.
+    static constexpr int lampSide = 4, lampMaps = lampSide * lampSide, lampSize = 512;
+    static constexpr float lampNear = .1f;
+    bgfx::FrameBufferHandle lampShadow = BGFX_INVALID_HANDLE; // Made at the first use.
+    std::vector<Matrix> lampVP;
+    std::vector<Batches> lampCasters;
+    int lampFirst[16]{};    // The first map of each light, plus 1. 0: no shadows.
+    float lampReach[16]{};  // Meters.
+    int roof = -1;          // The map for rain.
+    std::vector<bool> shown; // Objects that are visible, with their parents.
+    Air air;
+    bgfx::VertexBufferHandle drops = BGFX_INVALID_HANDLE;
+    static constexpr int mostDrops = 12000;
+    static constexpr float rainWidth = 24, roofWidth = 40; // Meters around the camera.
+    Jobs* jobs = nullptr; // Of the last request.
+    void startSky(const Level& level) {
+        failed.erase(wantedEnv);
+        envJobKey = wantedEnv;
+        envJob = jobs->run([file = level.environment, z = level.zenith, h = level.horizon, g = level.ground] { return buildEnvironment(file, z, h, g); });
+        nextSky.reset();
+    }
+    std::optional<Level> nextSky; // Waits for the sky that is being built. Only its environment and colors are set.
+    bool builds() const { return envJob.valid() && !(envJobKey.starts_with("@sky") && bgfx::isValid(env)); } // Something to wait for.
+    void placeLamps(const Level& level, bool on, const Camera& cam, const Matrix& cameraVP, bool homogeneous) {
+        lampVP.clear(), lampCasters.clear(), roof = -1;
+        std::fill(lampFirst, lampFirst + 16, 0);
+        if (!on)
+            return;
+        auto add = [&](const Matrix& view, const Matrix& proj) { bx::mtxMul(lampVP.emplace_back().m, view.m, proj.m); };
+        if (air.rain > 0 || air.snow > 0) {
+            Matrix view, proj;
+            auto eye = vec(cam.eye);
+            roof = 0;
+            bx::mtxLookAt(view.m, bx::add(eye, {0, 60, 0}), eye, {0, 0, 1});
+            bx::mtxOrtho(proj.m, -roofWidth / 2, roofWidth / 2, -roofWidth / 2, roofWidth / 2, 0, 100, 0, homogeneous);
+            add(view, proj);
+        }
+        std::vector<std::pair<float, size_t>> order;
+        for (size_t i = 0; i < std::min<size_t>(level.lights.size(), 16); i++) {
+            auto& l = level.lights[i];
+            if (!l.shadows || l.intensity <= 0 || l.type == Light::Type::Directional)
+                continue;
+            // Without a range: to where the light is weaker than 0.01.
+            lampReach[i] = std::clamp(l.range > 0 ? l.range : 10 * std::sqrt(l.intensity * std::max({l.color.r, l.color.g, l.color.b})), 1.f, 200.f);
+            Bounds box{};
+            std::fill(box.extent, box.extent + 3, lampReach[i]);
+            Matrix place = Transform{l.position}.matrix();
+            if (!outside(box, place, cameraVP, homogeneous))
+                order.push_back({bx::length(bx::sub(vec(l.position), vec(cam.eye))), i});
+        }
+        std::sort(order.begin(), order.end());
+        for (auto [away, i] : order) {
+            auto& l = level.lights[i];
+            const bool point = l.type == Light::Type::Point;
+            if (lampVP.size() + (point ? 6 : 1) > lampMaps)
+                continue;
+            lampFirst[i] = int(lampVP.size()) + 1;
+            Matrix view, proj;
+            // A little wider than the light, so that the soft edge never reads the neighbor's map.
+            float half = point ? std::atan(1 + 6.f / lampSize) : std::min(l.outer + .02f, 1.5f);
+            bx::mtxProj(proj.m, bx::toDeg(half * 2), 1, lampNear, lampReach[i], homogeneous);
+            const bx::Vec3 ways[] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+            for (int k = 0; k < (point ? 6 : 1); k++) {
+                auto way = point ? ways[k] : bx::normalize(vec(l.direction));
+                bx::mtxLookAt(view.m, vec(l.position), bx::add(vec(l.position), way), std::abs(way.y) > .99f ? bx::Vec3{0, 0, 1} : bx::Vec3{0, 1, 0});
+                add(view, proj);
+            }
+        }
+        lampCasters.resize(lampVP.size());
+    }
     Stats counted; // Of seen.
     void release(Impostor& i) {
         bgfx::destroy(i.target);
@@ -447,6 +518,7 @@ struct Lighting::Data {
         bx::mtxLookAt(view.m, vec(cam.eye), vec(cam.target), vec(cam.up));
         bx::mtxProj(proj.m, cam.fov, float(width) / height, cam.nearPlane, cam.farPlane, homogeneous);
         bx::mtxMul(cameraVP.m, view.m, proj.m);
+        placeLamps(level, far, cam, cameraVP, homogeneous);
         const float perMeter = height / (2 * std::tan(bx::toRad(cam.fov) / 2)); // Pixels one meter fills at 1 m.
         const Sides camera(cameraVP, homogeneous);
         auto sun = bx::normalize(vec(level.sun));
@@ -509,7 +581,11 @@ struct Lighting::Data {
                     if (!outside(box, poses[i], cascadeVP[c], homogeneous) &&
                         receivers[c].reaches(center, bx::length({box.extent[0], box.extent[1], box.extent[2]}) * scale))
                         casters[c][{&s->first, pickShadow(s->second, n, scale, c)}].push_back(instance(poses[i].m, o.material));
+            for (size_t k = 0; k < lampVP.size() && o.cast; k++)
+                if (!outside(box, poses[i], lampVP[k], homogeneous))
+                    lampCasters[k][{&s->first, n}].push_back(instance(poses[i].m, o.material));
         }
+        shown = visible;
         const Sides suns[3] = {{cascadeVP[0], homogeneous}, {cascadeVP[1], homogeneous}, {cascadeVP[2], homogeneous}};
         for (auto& [i, ground] : grounds)
             if (visible[i] && !ground.roots.empty())
@@ -875,7 +951,7 @@ struct Lighting::Data {
             bgfx::destroy(p);
         for (auto& [key, i] : impostors)
             release(i);
-        for (auto h : {prepass, sky, ground})
+        for (auto h : {prepass, sky, ground, falling})
             if (bgfx::isValid(h))
                 bgfx::destroy(h);
         if (bgfx::isValid(quad))
@@ -899,6 +975,10 @@ struct Lighting::Data {
                 bgfx::destroy(v);
         if (bgfx::isValid(shadow))
             bgfx::destroy(shadow);
+        if (bgfx::isValid(lampShadow))
+            bgfx::destroy(lampShadow);
+        if (bgfx::isValid(drops))
+            bgfx::destroy(drops);
         if (bgfx::isValid(lit))
             bgfx::destroy(lit);
         if (bgfx::isValid(depth))
@@ -916,6 +996,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     d.depth = program(root, "depth");
     d.prepass = program(root, "prepass", "lit");
     d.sky = program(root, "sky");
+    d.falling = program(root, "falling");
     d.ground = program(root, "ground", "lit");
     uint16_t flat[4] = {bx::halfFromFloat(.237f), bx::halfFromFloat(.237f), bx::halfFromFloat(.237f),
                         bx::halfFromFloat(1)};
@@ -956,16 +1037,17 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
         .add(bgfx::Attrib::Tangent, 4, bgfx::AttribType::Float)
         .end();
     static_assert(sizeof(LitVertex) == 12 * sizeof(float));
-    for (auto key : {"s_base", "s_depth", "s_normal", "s_surface", "s_occlusion", "s_emission", "s_tex0", "s_tex1", "s_visible", "s_ao", "s_env", "s_weights", "s_layer0", "s_layer1", "s_layer2", "s_layer3"})
+    for (auto key : {"s_base", "s_depth", "s_normal", "s_surface", "s_occlusion", "s_emission", "s_tex0", "s_tex1", "s_visible", "s_ao", "s_env", "s_weights", "s_layer0", "s_layer1", "s_layer2", "s_layer3", "s_lamps"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Sampler);
     d.uniform["u_normalMtx"] = bgfx::createUniform("u_normalMtx", bgfx::UniformType::Mat4);
     d.uniform["u_cascadeVP"] = bgfx::createUniform("u_cascadeVP", bgfx::UniformType::Mat4, 3);
+    d.uniform["u_lampVP"] = bgfx::createUniform("u_lampVP", bgfx::UniformType::Mat4, Data::lampMaps);
     d.uniform["u_layer"] = bgfx::createUniform("u_layer", bgfx::UniformType::Vec4, 4);
     d.uniform["u_sh"] = bgfx::createUniform("u_sh", bgfx::UniformType::Vec4, 9);
     for (auto key : {"u_lightPos", "u_lightDir", "u_lightColor", "u_lightCone"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4, 16);
     for (auto key : {"u_tintMetal", "u_eyeRough", "u_sunPower", "u_lightCount", "u_cascade", "u_camForward", "u_shadowInfo", "u_emissive",
-                     "u_maps", "u_post", "u_texel", "u_depthProj", "u_ssao", "u_env", "u_fog", "u_ground", "u_grass", "u_impostor", "u_atlas", "u_frame"})
+                     "u_maps", "u_post", "u_texel", "u_depthProj", "u_ssao", "u_env", "u_fog", "u_ground", "u_grass", "u_impostor", "u_atlas", "u_frame", "u_sunColor", "u_drop", "u_fall"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4);
     auto flags = BGFX_TEXTURE_RT | BGFX_SAMPLER_MIN_POINT | BGFX_SAMPLER_MAG_POINT | BGFX_SAMPLER_U_CLAMP |
                  BGFX_SAMPLER_V_CLAMP;
@@ -1055,17 +1137,26 @@ void Lighting::request(const Level& level, Jobs& jobs) {
     std::erase_if(d.failed, [&](auto& p) { return !meshes.contains(p.first) && !images.contains(p.first); });
     d.wantedMeshes = std::move(meshes);
     d.wantedImages = std::move(images);
-    auto c = [](Color k) { return std::format("{} {} {} ", k.r, k.g, k.b); };
-    d.wantedEnv = level.environment.empty() ? "@sky " + c(level.zenith) + c(level.horizon) + c(level.ground)
-                                            : level.environment;
-    if (d.wantedEnv != d.envKey && d.wantedEnv != d.envJobKey) {
-        d.failed.erase(d.wantedEnv);
-        d.envJobKey = d.wantedEnv;
-        d.envJob = jobs.run([file = level.environment, z = level.zenith, h = level.horizon, g = level.ground] {
-            return buildEnvironment(file, z, h, g);
-        });
-    }
+    sky(level, jobs);
 }
+void Lighting::sky(const Level& level, Jobs& jobs) {
+    auto& d = *data;
+    d.jobs = &jobs;
+    auto c = [](Color k) { return std::format("{:.3f} {:.3f} {:.3f} ", k.r, k.g, k.b); };
+    auto key = level.environment.empty() ? "@sky " + c(level.zenith) + c(level.horizon) + c(level.ground) : level.environment;
+    if (key == d.wantedEnv && (key == d.envKey || d.envJob.valid()))
+        return;
+    d.wantedEnv = key;
+    d.nextSky.reset();
+    if (key == d.envKey || key == d.envJobKey)
+        return;
+    if (d.envJob.valid() && key.starts_with("@sky") && d.envJobKey.starts_with("@sky")) { // Show that one first: a sky that always changes would never be ready.
+        d.nextSky.emplace();
+        d.nextSky->zenith = level.zenith, d.nextSky->horizon = level.horizon, d.nextSky->ground = level.ground;
+    } else
+        d.startSky(level);
+}
+void Lighting::air(const Air& air) { data->air = air; }
 void Lighting::setMesh(const std::string& key, std::vector<LitVertex> v, bool detail) {
     if (key.size() < 2 || key[0] != '@' || key == "@box" || key == "@sphere" || v.empty() || v.size() % 3)
         throw std::invalid_argument("A mesh made in code needs whole triangles and its own @ name: " + key);
@@ -1164,7 +1255,7 @@ size_t Lighting::poll() {
         finished = true;
         try {
             auto e = d.envJob.get();
-            if (key == d.wantedEnv) {
+            if (key == d.wantedEnv || d.nextSky) {
                 std::vector<uint16_t> halves;
                 for (auto& mip : e.mips)
                     for (float f : mip.rgba)
@@ -1182,7 +1273,8 @@ size_t Lighting::poll() {
                     for (int c = 0; c < 3; c++)
                         d.sh[k][c] = e.sh[k][c];
                 d.envKey = key;
-                info("assets", "Built environment {}", key.starts_with("@sky") ? "sky" : key);
+                if (!key.starts_with("@sky"))
+                    info("assets", "Built environment {}", key);
             }
         } catch (const std::exception& e) {
             d.failed[key] = e.what();
@@ -1193,12 +1285,14 @@ size_t Lighting::poll() {
             d.flatLighting();
             error("assets", "{}", e.what());
         }
+        if (d.nextSky)
+            d.startSky(Level(*d.nextSky));
     }
     if (meshes || images)
         info("assets", "Uploaded {} meshes and {} images", meshes, images);
     if (finished && d.meshJobs.empty() && d.imageJobs.empty())
         releaseImports(); // The batch is done. Free the parsed glTF files.
-    return d.meshJobs.size() + d.imageJobs.size() + (d.envJob.valid() ? 1 : 0);
+    return d.meshJobs.size() + d.imageJobs.size() + d.builds();
 }
 size_t Lighting::reload(const Level& level, Jobs& jobs) {
     ENGINE_PROFILE("Check asset files");
@@ -1227,7 +1321,7 @@ size_t Lighting::reload(const Level& level, Jobs& jobs) {
     return changed;
 }
 size_t Lighting::pending() const {
-    return data->meshJobs.size() + data->imageJobs.size() + (data->envJob.valid() ? 1 : 0);
+    return data->meshJobs.size() + data->imageJobs.size() + data->builds();
 }
 void Lighting::show(View view) {
     if (view >= View::Count)
@@ -1284,9 +1378,11 @@ void Lighting::prepare(const Level& level, Jobs& jobs) {
         job.wait();
     for (auto& [key, job] : data->imageJobs)
         job.wait();
-    if (data->envJob.valid())
-        data->envJob.wait();
-    poll();
+    do { // A sky that waits for another starts in poll.
+        if (data->envJob.valid())
+            data->envJob.wait();
+        poll();
+    } while (data->envJob.valid());
     for (auto& [key, message] : data->failed)
         if (data->wantedMeshes.contains(key) || data->wantedImages.contains(key) || key == data->wantedEnv)
             throw std::runtime_error(message);
@@ -1364,7 +1460,6 @@ uint32_t Lighting::drawShadows(const Level& level, std::span<const Matrix> poses
     if (poses.size() != level.objects.size())
         throw std::invalid_argument("Invalid transform count");
     auto& d = *data;
-    auto caps = bgfx::getCaps();
     uint32_t draws = 0;
     for (uint16_t c = 0; c < 3; c++) {
         auto view = uint16_t(first + c);
@@ -1376,25 +1471,55 @@ uint32_t Lighting::drawShadows(const Level& level, std::span<const Matrix> poses
         bgfx::setViewTransform(view, identity.m, d.cascadeVP[c].m);
         bgfx::touch(view);
     }
-    if (!level.shadows)
-        return 0;
+    if (level.shadows)
+        for (uint16_t c = 0; c < 3; c++)
+            draws += drawCasters(level, poses, uint16_t(first + c), c);
+    return draws;
+}
+uint32_t Lighting::drawLamps(const Level& level, std::span<const Matrix> poses, uint16_t first) {
+    ENGINE_PROFILE("Lamp shadows");
+    auto& d = *data;
+    if (!bgfx::isValid(d.lampShadow)) {
+        constexpr auto flags = BGFX_TEXTURE_RT | BGFX_SAMPLER_POINT | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;
+        constexpr auto side = uint16_t(Data::lampSide * Data::lampSize);
+        bgfx::TextureHandle targets[] = {bgfx::createTexture2D(side, side, false, 1, bgfx::TextureFormat::R32F, flags),
+                                         bgfx::createTexture2D(side, side, false, 1, bgfx::TextureFormat::D32F, flags)};
+        d.lampShadow = bgfx::createFrameBuffer(2, targets, true);
+        if (!bgfx::isValid(d.lampShadow))
+            throw std::runtime_error("Lamp shadow framebuffer unavailable");
+    }
+    uint32_t draws = 0;
+    Matrix identity;
+    for (size_t k = 0; k < d.lampVP.size(); k++) {
+        auto view = uint16_t(first + k);
+        bgfx::setViewName(view, int(k) == d.roof ? "Rain cover" : "Lamp shadow");
+        bgfx::setViewRect(view, uint16_t(k % Data::lampSide * Data::lampSize), uint16_t(k / Data::lampSide * Data::lampSize), Data::lampSize, Data::lampSize);
+        bgfx::setViewFrameBuffer(view, d.lampShadow);
+        bgfx::setViewClear(view, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH, 0xffffffff, 1);
+        bgfx::setViewTransform(view, identity.m, d.lampVP[k].m);
+        bgfx::touch(view);
+        draws += drawCasters(level, poses, view, 3 + k);
+    }
+    return draws;
+}
+// map: a sun cascade, or 3 and up for the lamps.
+uint32_t Lighting::drawCasters(const Level& level, std::span<const Matrix> poses, uint16_t view, size_t map) {
+    auto& d = *data;
+    auto& vp = map < 3 ? d.cascadeVP[map] : d.lampVP.at(map - 3);
+    uint32_t draws = 0;
     constexpr uint64_t state = BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS;
-    std::vector<bool> visible;
     for (size_t i = 0; i < poses.size(); i++) {
         auto& o = level.objects[i];
-        visible.push_back(o.visible && (o.parent < 0 || visible.at(o.parent)));
-        if (!visible.back() || !o.cast || (!o.terrain && !d.dynamics.contains(o.model)))
+        if (!d.shown[i] || !o.cast || (!o.terrain && !d.dynamics.contains(o.model)))
             continue; // The others are in casters.
         auto submit = [&](const Bounds& box, auto bind) {
-            for (uint16_t c = 0; c < 3; c++) {
-                if (outside(box, poses[i], d.cascadeVP[c], caps->homogeneousDepth))
-                    continue;
-                bgfx::setTransform(poses[i].m);
-                bind();
-                bgfx::setState(state);
-                bgfx::submit(uint16_t(first + c), d.depth);
-                draws++;
-            }
+            if (outside(box, poses[i], vp, bgfx::getCaps()->homogeneousDepth))
+                return;
+            bgfx::setTransform(poses[i].m);
+            bind();
+            bgfx::setState(state);
+            bgfx::submit(view, d.depth);
+            draws++;
         };
         if (o.terrain)
             for (auto& p : d.grounds.at(i).parts)
@@ -1402,26 +1527,72 @@ uint32_t Lighting::drawShadows(const Level& level, std::span<const Matrix> poses
         else
             submit(d.bounds.at(o.model), [&] { d.bind(o.model, 0); });
     }
-    for (uint16_t c = 0; c < 3; c++)
-        for (auto& [look, copies] : d.casters[c]) {
-            if (copies.empty()) // A plant looked this draw up but does not cast here.
-                continue;
-            const bool blades = !d.shapes.at(*look.model).grassCounts.empty();
-            if (blades && !d.vertices(*look.model, uint8_t(look.level)))
-                continue;
-            const bool one = copies.size() == 1 && !blades;
-            if (one)
-                bgfx::setTransform(copies[0].matrix);
-            else if (!d.setInstances(copies))
-                continue;
-            d.bind(*look.model, uint8_t(look.level), true);
-            bgfx::setState(state);
-            if (blades)
-                bgfx::setUniform(d.uniform.at("u_grass"), d.grassUniform);
-            bgfx::submit(uint16_t(first + c), one ? d.depth : d.extra.at(blades ? "grass shadow" : "many shadow"));
-            draws++;
-        }
+    for (auto& [look, copies] : map < 3 ? d.casters[map] : d.lampCasters.at(map - 3)) {
+        if (copies.empty()) // A plant looked this draw up but does not cast here.
+            continue;
+        const bool blades = !d.shapes.at(*look.model).grassCounts.empty();
+        if (blades && !d.vertices(*look.model, uint8_t(look.level)))
+            continue;
+        const bool one = copies.size() == 1 && !blades;
+        if (one)
+            bgfx::setTransform(copies[0].matrix);
+        else if (!d.setInstances(copies))
+            continue;
+        d.bind(*look.model, uint8_t(look.level), true);
+        bgfx::setState(state);
+        if (blades)
+            bgfx::setUniform(d.uniform.at("u_grass"), d.grassUniform);
+        bgfx::submit(view, one ? d.depth : d.extra.at(blades ? "grass shadow" : "many shadow"));
+        draws++;
+    }
     return draws;
+}
+void Lighting::drawFalling(const Level& level, const Camera& cam, uint16_t view, const std::function<void()>& lights) {
+    auto& d = *data;
+    if (!bgfx::isValid(d.drops)) {
+        auto* memory = bgfx::alloc(Data::mostDrops * 6 * 5 * sizeof(float));
+        auto* out = reinterpret_cast<float*>(memory->data);
+        std::minstd_rand random(7);
+        auto next = [&] { return float(random() % 65536) / 65536; };
+        for (int i = 0; i < Data::mostDrops; i++) {
+            float at[] = {next(), next(), next()};
+            for (auto [u, v] : {std::pair{0.f, 0.f}, {1.f, 0.f}, {1.f, 1.f}, {0.f, 0.f}, {1.f, 1.f}, {0.f, 1.f}})
+                out = std::copy(at, at + 3, out), *out++ = u, *out++ = v;
+        }
+        d.drops = bgfx::createVertexBuffer(memory, d.screenLayout);
+    }
+    auto set = [&](const char* key, float a, float b, float c, float e) {
+        float v[] = {a, b, c, e};
+        bgfx::setUniform(d.uniform.at(key), v);
+    };
+    auto caps = bgfx::getCaps();
+    for (bool snow : {false, true}) {
+        const float amount = snow ? d.air.snow : d.air.rain;
+        const auto count = uint32_t(std::clamp(amount, 0.f, 1.f) * Data::mostDrops);
+        if (!count)
+            continue;
+        const Vec3 speed = snow ? Vec3{.5f, -1.3f, .2f} : Vec3{1, -9, .4f};
+        auto part = [&](float v, float eye) { // In doubles, so that the drops stay smooth after hours of play.
+            double x = (v * d.air.seconds - eye) / Data::rainWidth;
+            return float(x - std::floor(x));
+        };
+        set("u_drop", part(speed.x, cam.eye.x), part(speed.y, cam.eye.y), part(speed.z, cam.eye.z), snow ? 1.f : 0.f);
+        set("u_fall", speed.x, speed.y, speed.z, float(std::fmod(d.air.seconds, 2 * 3.14159265358979 * 100)));
+        set("u_eyeRough", cam.eye.x, cam.eye.y, cam.eye.z, Data::rainWidth);
+        // Drops have the light of the sky around them, and a little of the sun.
+        float c[3];
+        const float sun[] = {level.sunColor.r, level.sunColor.g, level.sunColor.b};
+        for (int i = 0; i < 3; i++)
+            c[i] = d.sh[0][i] / 3.14159f * (snow ? 1.2f : 1.5f) + sun[i] * level.sunlight * .06f;
+        set("u_tintMetal", c[0], c[1], c[2], snow ? .85f : .3f);
+        set("u_shadowInfo", caps->originBottomLeft ? 1.f : -1.f, caps->homogeneousDepth ? 1.f : 0.f, 0, float(Data::lampSide));
+        lights();
+        bgfx::setUniform(d.uniform.at("u_lampVP"), d.lampVP.data(), 1); // The roof map is the first.
+        bgfx::setTexture(13, d.uniform.at("s_lamps"), bgfx::getTexture(d.lampShadow));
+        bgfx::setVertexBuffer(0, d.drops, 0, count * 6);
+        bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_DEPTH_TEST_LEQUAL | BGFX_STATE_BLEND_ALPHA);
+        bgfx::submit(view, d.falling);
+    }
 }
 Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, const Camera& cam, uint16_t w,
                           uint16_t h, uint16_t color, bool clear, bool linear, uint16_t framebuffer, Mode mode,
@@ -1476,7 +1647,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         float p[4] = {l.position.x, l.position.y, l.position.z, float(int(l.type))};
         float q[4] = {n.x, n.y, n.z, l.range};
         float c[4] = {l.color.r * l.intensity, l.color.g * l.intensity, l.color.b * l.intensity, 0};
-        float k[4] = {std::cos(l.inner), std::cos(l.outer), 0, 0};
+        float k[4] = {std::cos(l.inner), std::cos(l.outer), float(d.lampFirst[i]), d.lampReach[i]};
         std::copy(p, p + 4, pos[i]);
         std::copy(q, q + 4, dir[i]);
         std::copy(c, c + 4, rgb[i]);
@@ -1485,19 +1656,23 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
     auto forward = bx::normalize(bx::sub(focus, vec(cam.eye)));
     auto environment = bgfx::isValid(d.env) ? d.env : d.flatEnv;
     Stats stats = d.counted;
-    // What every lit draw needs, apart from the object's own values.
-    auto lighting = [&](const Material& m) {
-        bgfx::setUniform(u.at("u_cascadeVP"), d.cascadeVP, 3);
+    auto lamplight = [&] {
         bgfx::setUniform(u.at("u_lightPos"), pos, 16);
         bgfx::setUniform(u.at("u_lightDir"), dir, 16);
         bgfx::setUniform(u.at("u_lightColor"), rgb, 16);
         bgfx::setUniform(u.at("u_lightCone"), cone, 16);
         vec4("u_lightCount", float(lights), float(int(d.view)), 0, 0);
+    };
+    // What every lit draw needs, apart from the object's own values.
+    auto lighting = [&](const Material& m) {
+        bgfx::setUniform(u.at("u_cascadeVP"), d.cascadeVP, 3);
+        lamplight();
         vec4("u_cascade", d.splits[0], d.splits[1], d.splits[2], level.shadows ? 1.f : 0.f);
         vec4("u_camForward", forward.x, forward.y, forward.z, 0);
         vec4("u_eyeRough", cam.eye.x, cam.eye.y, cam.eye.z, m.roughness);
         vec4("u_tintMetal", m.color.r, m.color.g, m.color.b, m.metallic);
-        vec4("u_sunPower", sun.x, sun.y, sun.z, level.sunlight);
+        vec4("u_sunPower", sun.x, sun.y, sun.z, 0);
+        vec4("u_sunColor", level.sunColor.r * level.sunlight, level.sunColor.g * level.sunlight, level.sunColor.b * level.sunlight, 0);
         vec4("u_shadowInfo", caps->originBottomLeft ? 1.f : -1.f, caps->homogeneousDepth ? 1.f : 0.f, 0,
              1.f / resolution);
         vec4("u_emissive", m.emissive.r, m.emissive.g, m.emissive.b, 0);
@@ -1505,6 +1680,10 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         bgfx::setTexture(1, u.at("s_depth"), bgfx::getTexture(d.shadow));
         bgfx::setTexture(6, u.at("s_ao"), ao == UINT16_MAX ? d.images.at("") : bgfx::TextureHandle{ao});
         bgfx::setTexture(7, u.at("s_env"), environment);
+        const bool lamps = !d.lampVP.empty();
+        if (lamps)
+            bgfx::setUniform(u.at("u_lampVP"), d.lampVP.data(), uint16_t(d.lampVP.size()));
+        bgfx::setTexture(13, u.at("s_lamps"), lamps ? bgfx::getTexture(d.lampShadow) : d.images.at(""));
         bgfx::setUniform(u.at("u_sh"), d.sh, 9);
         vec4("u_env", level.ambient, 0, 0, 0);
         vec4("u_fog", d.fog[0], d.fog[1], d.fog[2], d.fog[3]);
@@ -1651,7 +1830,15 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         bgfx::setVertexBuffer(0, d.screen);
         bgfx::setTexture(0, u.at("s_env"), environment);
         bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_DEPTH_TEST_LEQUAL);
+        // The sun or the moon, then the stars. Clouds hide both.
+        const float clear = 1 - std::max(d.air.rain, d.air.snow), height = d.air.hour < 0 ? 1.f : sunHeight(d.air.hour);
+        vec4("u_sunPower", sun.x, sun.y, sun.z, d.air.hour < 0 ? 0.f : clear * std::clamp(std::abs(height) * 12, 0.f, 1.f) * (height < 0 ? 2.f : 40.f));
+        vec4("u_sunColor", level.sunColor.r, level.sunColor.g, level.sunColor.b, clear * std::clamp(-height * 4, 0.f, 1.f));
         bgfx::submit(color, d.sky);
+        if (d.roof >= 0) {
+            drawFalling(level, cam, color, lamplight);
+            stats.draws += (d.air.rain > 0) + (d.air.snow > 0);
+        }
     }
     return stats;
 }
@@ -1690,8 +1877,13 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
         g.output(made);
     }
     g.pass("Sun cascades", {}, {atlas}, [&](const FrameGraph::Context& c) {
-        casters = drawShadows(level, poses, c.view);
+        casters += drawShadows(level, poses, c.view);
     }, 3);
+    auto lamps = g.import("Lamp shadow atlas");
+    if (!d.lampVP.empty())
+        g.pass("Lamp shadows", {}, {lamps}, [&](const FrameGraph::Context& c) {
+            casters += drawLamps(level, poses, c.view);
+        }, uint16_t(d.lampVP.size()));
     auto vec4 = [&](const char* key, float a, float b, float c, float f) {
         float values[] = {a, b, c, f};
         bgfx::setUniform(u.at(key), values);
@@ -1734,7 +1926,7 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
             screen(c, "AO blur", "blur", half.width, half.height, {raw}, half);
         });
         // Impostors compare with a copy of the depth, because the depth buffer itself is in use.
-        std::vector<FrameGraph::Resource> inputs{atlas, blurred, depth};
+        std::vector<FrameGraph::Resource> inputs{atlas, lamps, blurred, depth};
         const bool far = d.occludeImpostors && std::any_of(d.seen.begin(), d.seen.end(), [](auto& batch) { return batch.first.impostor; });
         if (far) {
             inputs.push_back(g.create("Nearest depth", {w, h, F::R32F}));
@@ -1748,7 +1940,7 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
             stats.draws += prepass.draws;
         });
     } else
-        g.pass("Scene", {atlas}, {hdr, depth}, [&](const FrameGraph::Context& c) {
+        g.pass("Scene", {atlas, lamps}, {hdr, depth}, [&](const FrameGraph::Context& c) {
             stats = drawColor(level, poses, cam, w, h, c.view, true, true, c.framebuffer);
         });
     std::vector<FrameGraph::Resource> tonemapInputs{hdr};

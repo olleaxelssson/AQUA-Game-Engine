@@ -122,7 +122,7 @@ Environment buildEnvironment(const std::string& file, Color zenith, Color horizo
                 float centre = (y + .5f) / h * pi;
                 int first = std::max(0, int((centre - reach) / pi * small.height) - 1);
                 int last = std::min(small.height - 1, int((centre + reach) / pi * small.height) + 1);
-                for (int x = 0; x < w; x++) {
+                for (int x = 0; x < (file.empty() ? 1 : w); x++) { // The sky colors are the same all the way round.
                     float r[3];
                     direction((x + .5f) / w, (y + .5f) / h, r);
                     double sum[3]{}, total = 0;
@@ -140,6 +140,8 @@ Environment buildEnvironment(const std::string& file, Color zenith, Color horizo
                     for (int k = 0; k < 3; k++)
                         out.rgb[(size_t(y) * w + x) * 3 + k] = total > 0 ? float(sum[k] / total) : 0;
                 }
+                for (int i = 3; file.empty() && i < w * 3; i++)
+                    out.rgb[size_t(y) * w * 3 + i] = out.rgb[size_t(y) * w * 3 + i - 3];
             }
         }
         Environment::Mip mip{w, h, {}};
@@ -149,5 +151,37 @@ Environment buildEnvironment(const std::string& file, Color zenith, Color horizo
         env.mips.push_back(std::move(mip));
     }
     return env;
+}
+float sunHeight(float hour) { return std::sin((hour - 6) / 12 * pi); }
+void setAir(Level& level, const Level& base, const Air& air) {
+    auto smooth = [](float a, float b, float x) {
+        x = std::clamp((x - a) / (b - a), 0.f, 1.f);
+        return x * x * (3 - 2 * x);
+    };
+    level.sun = base.sun, level.sunlight = base.sunlight, level.sunColor = base.sunColor, level.environment = base.environment;
+    level.zenith = base.zenith, level.horizon = base.horizon, level.ground = base.ground, level.ambient = base.ambient;
+    level.look.fog = base.look.fog, level.look.fogSun = base.look.fogSun;
+    if (air.hour >= 0) {
+        const float height = sunHeight(air.hour), along = std::cos((air.hour - 6) / 12 * pi), side = height < 0 ? -1.f : 1.f;
+        const float day = smooth(-.15f, .3f, height), dusk = 1 - smooth(0, .4f, std::abs(height));
+        level.sun = {along * side, std::max(height * side, .03f), .35f}; // At night the moon stands across from the sun.
+        // Neither shines when it touches the horizon, so the change from one to the other does not show.
+        level.sunlight *= smooth(0, .2f, height * side) * (height < 0 ? .06f : 1.f);
+        level.sunColor = height < 0 ? Color(0x9fb8ff) : mix(base.sunColor, Color(0xff8a3c), dusk);
+        level.zenith = mix(mix(Color(0x0c1226), base.zenith, day), Color(0x3b4a86), dusk * .35f);
+        level.horizon = mix(mix(Color(0x1b2440), base.horizon, day), Color(0xf0894a), dusk * .65f);
+        level.ground = mix(Color(0x0d0f16), base.ground, day);
+        level.environment.clear();
+        level.look.fogSun *= day;
+    }
+    if (const float cloud = std::clamp(std::max(air.rain, air.snow), 0.f, 1.f); cloud > 0) {
+        for (auto* c : {&level.zenith, &level.horizon}) {
+            float grey = (level.zenith.r + level.zenith.g + level.zenith.b + level.horizon.r + level.horizon.g + level.horizon.b) / 6 * .85f;
+            *c = mix(*c, Color{grey, grey, grey * 1.04f}, cloud * .85f);
+        }
+        level.sunlight *= 1 - .85f * cloud;
+        level.look.fogSun *= 1 - cloud;
+        level.look.fog = std::min(10.f, level.look.fog + .004f * air.rain + .01f * air.snow);
+    }
 }
 } // namespace engine

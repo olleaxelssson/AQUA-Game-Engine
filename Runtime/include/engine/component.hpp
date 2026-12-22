@@ -38,7 +38,7 @@ struct ComponentType {
     std::function<std::unique_ptr<Behaviour>(const Component&)> make; // Gets a value for every field.
     std::string file; // The type of Component::file, such as ".level". Empty: it uses no file.
 };
-// Spin, Move, Switch, Push, Vanish, Animate, Exit, Remember and Region, then the program's own. Call registerComponent before play, on the main thread.
+// Spin, Move, Switch, Push, Vanish, Animate, Exit, Remember, Region, Day and Weather, then the program's own. Call registerComponent before play, on the main thread.
 const std::vector<ComponentType>& componentTypes();
 void registerComponent(ComponentType type);
 const ComponentType* findComponent(const std::string& name); // Null when this program does not have it.
@@ -76,6 +76,9 @@ class Components {
     Components(const Level& level, Physics& physics, std::map<std::string, float> kept = {});
     ~Components();
     void step(float seconds, const Character* walker = nullptr); // update, Physics::step, touch.
+    // Sets the sun, sky, fog and lights of the level to this moment, for Lighting::sky and render. Lights with a channel that
+    // is off get no intensity. Give the result to Lighting::air. No value, and no change, when the scene has none of this.
+    std::optional<Air> light(Level& level) const;
     // Parts of a level that come and go, see Regions and Physics::add.
     struct Memory {
         std::map<size_t, Transform> moved; // By the place in the list of objects.
@@ -120,6 +123,8 @@ class Components {
     // Numbers that go along to the next level: health, coins, a key.
     void keep(const std::string& name, float value);
     float kept(const std::string& name, float otherwise = 0) const;
+    // The time of day and the weather. rain and snow are 0 again before each step; set them in update.
+    Air& air();
     // Channels connect components. A channel is on while at least one sender has it on. 0 is not a channel.
     void send(int channel, bool on); // Each true needs one false later.
     bool on(int channel) const;

@@ -170,7 +170,7 @@ struct Environment {
 };
 // file: an image path, or empty for a procedural sky. Takes about 0.1 to 0.3 s. Run it on a job.
 Environment buildEnvironment(const std::string& file, Color zenith, Color horizon, Color ground);
-// An unshadowed light. Point and spot lights fall off with inverse square distance. A positive range
+// A light beside the sun. Point and spot lights fall off with inverse square distance. A positive range
 // fades them smoothly to zero at that distance. Cone angles are half-angles in radians.
 struct Light {
     enum class Type : uint8_t { Directional, Point, Spot };
@@ -178,6 +178,10 @@ struct Light {
     Vec3 position{-2, 3, -2}, direction{0, -1, 0}; // Direction the light travels.
     Color color = 0xffac68;
     float intensity = 22, range = 0, inner = .35f, outer = .5f;
+    // Point and Spot. A Point light needs 6 of the 16 shadow maps and a Spot 1; the nearest lights in view get them. Plants
+    // cast no such shadows, and Lighting::draw has none.
+    bool shadows = false;
+    int channel = 0; // 1 to 64: while the scene plays, on only while components have this channel on. See Components::light.
 };
 // Post-processing and fog for Lighting::render. Level::look stores a scene's own.
 struct PostSettings {
@@ -195,13 +199,21 @@ struct PostSettings {
     void validate() const; // Throws when a value is out of range.
     bool operator==(const PostSettings&) const = default;
 };
+// Time of day and weather while a scene plays. The components Day and Weather set it.
+struct Air {
+    float hour = -1;          // 0 to 24. Negative: the level's own sun and sky stay.
+    float rain = 0, snow = 0; // 0 to 1.
+    double seconds = 0;       // Moves the drops.
+};
+float sunHeight(float hour); // 1 at noon, 0 at 6 and 18, -1 at midnight.
 struct Level {
     std::vector<Object> objects;
     // The sun is the shadowed directional light. Its shadows use cascades out to shadowDistance.
     Vec3 sun{.55f, 1, .4f};
     float sunlight = 3.4f, shadowDistance = 60;
     bool shadows = true;
-    std::vector<Light> lights{Light{}}; // Unshadowed extra lights. At most 16.
+    Color sunColor = 0xffffff;
+    std::vector<Light> lights{Light{}}; // Extra lights. At most 16.
     // Image-based lighting. environment is an equirectangular image (Radiance .hdr, or LDR treated as sRGB).
     // Empty: a sky from the zenith, horizon and ground colors. ambient scales the environment's light on
     // objects. The HDR background shows the environment unscaled.
@@ -216,6 +228,9 @@ struct Level {
     // autosave, which can hold changes that those files do not have yet.
     static Level load(const std::filesystem::path& path, bool asSaved = false);
 };
+// Sets the sun, sky and fog of the level to those of base in this air. The sun rises at +X and goes down at -X. With an hour,
+// the sky comes from the colors, not from an environment image.
+void setAir(Level& level, const Level& base, const Air& air);
 // Editing operations on several objects. Indices must be valid; duplicates and order do not matter.
 // The nearest scale that Level::validate accepts for the object. Balls with a body stay round.
 Vec3 allowedScale(const Object& object, Vec3 scale);
@@ -424,6 +439,9 @@ class Lighting {
     struct Data;
     std::unique_ptr<Data> data;
     uint32_t drawShadows(const Level& level, std::span<const Matrix> poses, uint16_t view);
+    uint32_t drawLamps(const Level& level, std::span<const Matrix> poses, uint16_t view);
+    uint32_t drawCasters(const Level& level, std::span<const Matrix> poses, uint16_t view, size_t map);
+    void drawFalling(const Level& level, const Camera& camera, uint16_t view, const std::function<void()>& lights);
     enum class Mode : uint8_t { Color, Depth, AfterDepth }; // AfterDepth: color over a prepass's depth.
     Stats drawColor(const Level& level, std::span<const Matrix> poses, const Camera& camera, uint16_t width,
                     uint16_t height, uint16_t view, bool clear, bool linear, uint16_t framebuffer,
@@ -446,6 +464,11 @@ class Lighting {
     // Draw only the first N plants of each terrain, in saved order, including their shadows.
     void plantLimit(size_t count);
     void grass(GrassSettings settings, float seconds, bool wind);
+    // For render: the sun or moon and the stars in the sky, and falling rain and snow. Objects that cast shadows keep it out.
+    void air(const Air& air);
+    // The environment part of request, for a sky that changes while the scene plays. Cheap when nothing changed. One sky is
+    // built at a time, and poll starts the next, so jobs must live as long as poll is called.
+    void sky(const Level& level, Jobs& jobs);
     bool hasGrass() const;
     explicit Lighting(const std::filesystem::path& shaders);
     ~Lighting();
