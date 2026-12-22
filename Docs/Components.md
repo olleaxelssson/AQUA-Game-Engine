@@ -22,6 +22,7 @@ A dynamic object on the plate also holds the switch.
 | Push | Throws dynamic objects | `x` `y` `z` in meters per second |
 | Vanish | Goes away after a touch | `delay`, `back` to return after some seconds. 0: never |
 | Animate | Plays a clip of an imported character | See **Animate a character** below |
+| Walk | Makes an imported character stand, walk and run as fast as it moves | `stand`, `walk` and `run`: the numbers of the clips. `run` -1: none. `pace` and `sprint`: the speed in meters per second that fits the walk and the run clip. `fade`, `face`: turn to where it goes |
 | Exit | Takes the player to another level | `level`, `start` for the place to arrive |
 | Remember | Keeps a channel on after it was on once, also in other levels | `channel` |
 | Region | Loads another level around it while the player is near | `level`, `distance` in meters |
@@ -55,7 +56,7 @@ A dynamic object on the plate also holds the switch.
 
 ## Make a large world from regions
 
-A level can have 1,024 objects. A large world is one level that loads others around the player.
+A level can have 8,192 objects. A large world is one level that loads others around the player.
 
 1. Make a level for each part of the world. Build each part around the point 0, 0, 0. Save them.
 2. Make the world level. Set its sun, sky and lights. Add the `Player start`.
@@ -68,7 +69,7 @@ A level can have 1,024 objects. A large world is one level that loads others aro
 - While a region is away, its switches keep their channels on. Objects of the world level that stand in it wait.
 - An object belongs to its region. If the player pushes it into the next region, it still goes with its own.
 - Regions do not use their own lights, sky, turn or size, and cannot have regions of their own.
-- All loaded parts together can have 1,024 objects. If a part does not fit or its file is missing, the console says so.
+- All loaded parts together can have 8,192 objects. If a part does not fit or its file is missing, the console says so.
 - A script that must remember something: override `save` to give its numbers, and `load` to take them back. Exported games use the same for their saved progress, in all levels. A script without them begins anew.
 
 ## Make a day, a night and rain
@@ -139,6 +140,7 @@ In a behaviour, `world` has `move`, `show`, `leave`, `keep`, `kept`, `play` (the
 ## Animate a character
 
 1. Import a glTF file with bones and clips. The object at the top gets the Animate component.
-2. To blend between two clips without code, set `other` and `channel`. The other clip plays while a Switch has that channel on.
-3. To choose clips in a script, remove Animate and call `world->animate(self, "walk")`. The engine blends from the clip that plays now. `world->clips(self)` gives the names.
-4. In your own program, draw the level that `Animations::shown` returns. It also hides the objects in `Components::hidden`.
+2. For a character that moves, remove Animate and add **Walk** to the object that moves, such as one with a Move component. If the feet slide, change `pace`. Walk does not turn a dynamic body. It has no clips for a jump or a fall.
+3. To blend between two clips without code, set `other` and `channel`. The other clip plays while a Switch has that channel on.
+4. To choose clips in a script, remove Animate and call `world->animate(self, "walk")`. The engine blends from the clip that plays now. `world->clips(self)` gives the names.
+5. In your own program, draw the level that `Animations::shown` returns. It also hides the objects in `Components::hidden`.

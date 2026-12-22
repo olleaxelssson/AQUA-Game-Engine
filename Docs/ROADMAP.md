@@ -118,7 +118,7 @@ Use the [runtime tests](../Scripts/BuildEngine.cmd) for engine changes. Check ed
 | Item | Status | Notes |
 |---|---|---|
 | Reusable cell window | Partial | `CellWindow` in `engine/simulation.hpp`. Synchronous. |
-| World partition with asynchronous regions and persistent object state | Built | `Regions` in `engine/world.hpp` and the Region component, see [Components.md](Components.md). Open: regions in the editor view, distant stand-ins, more than 1,024 objects at once. |
+| World partition with asynchronous regions and persistent object state | Built | `Regions` in `engine/world.hpp` and the Region component, see [Components.md](Components.md). Open: regions in the editor view, distant stand-ins, more than 8,192 objects at once. |
 | Terrain, sculpting, painting | Done | [Terrain.md](Terrain.md). One field has at most 256 x 256 cells. No levels of detail, caves or holes. |
 | Vegetation and foliage instancing | Built | Plants are stored in the terrain (`Terrain::kinds`, `Terrain::plants`, up to 200,000) and copy an object of the level with its children. Brush, fill and commands in Studio. Equal meshes share one instanced draw in the depth, color and shadow passes, also for normal objects. See [Terrain.md](Terrain.md). `Terrain::Kind::trunk` makes plants solid (core test, TestPhysics; 100,000 take 32 ms at the start of Play). Open: wind for each plant, choosing plants on the GPU. |
 | Time of day, weather | Built | The components Day and Weather, see [Components.md](Components.md). Sun, moon, stars, sky colors, rain and snow that stay out of buildings. Open: clouds, wet surfaces, time of day in the editor view. |
@@ -127,11 +127,11 @@ Use the [runtime tests](../Scripts/BuildEngine.cmd) for engine changes. Check ed
 
 | Item | Status | Notes |
 |---|---|---|
-| Spatial audio | Done | `Object::sound` and `engine::Sounds`: distance, left and right, start on play, touch, channel or script, in the editor and in exported games. See [Sound.md](Sound.md). Open: MP3 and OGG (miniaudio is a candidate), walls that muffle, more than one sound for each object. |
+| Spatial audio | Done | `Object::sound` and `engine::Sounds`: distance, left and right, start on play, touch, channel or script, in the editor and in exported games. See [Sound.md](Sound.md). WAV, and MP3, M4A and FLAC with the decoders of Windows. Open: OGG, playing long music from the disk, walls that muffle, more than one sound for each object. |
 | Audio stream | Done | `engine/audio.hpp`, Windows only. Open: Slipline and Studio still have their own output code. |
 | Skeletal animation | Done | `engine/animation.hpp`: text clips, blending, two-bone reach, CPU skinning. `Components::animate` plays and blends the clips of imported characters. Open: GPU skinning. 50 characters of 916 triangles take 4.3 ms on the CPU. |
 | In-engine cutscenes | Done | `engine/sequence.hpp`: cameras, actor marks, lines, fades and events from a text file. Studio has a timeline editor; `Sequence::text` and `save` write the file. Open: playing character clips in Studio. |
-| Animation state machines | Planned | Use imported clips and the existing pose blending API to drive transitions from gameplay. |
+| Animation state machines | Partial | The component Walk changes between standing, walking and running with the speed of the object (core test, TestCharacter). Open: states and changes that the user makes, jump and fall. |
 | Scripting with reload | Partial | C++ only, by Olle's decision on 2026-12-21. A script change builds and reopens Studio. Open: load changed scripts without a restart. |
 | Reflection for scripts and editor | Planned | |
 

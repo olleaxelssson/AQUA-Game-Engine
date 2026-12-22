@@ -413,7 +413,7 @@ struct EditorCheck {
         click(29, "Save");
         click(35, "Play");
         click(65, "Play");                    // Now labelled Stop.
-        click(75, "asset:crystal.obj", true); // Content browser: double click imports.
+        click(75, "asset:branch.glb", true);  // Content browser: double click imports.
         // Hold a key (with modifiers) on frames at + 1 and at + 2.
         auto key = [&](int at, entry::Key::Enum k, uint8_t mods) {
             if (frame == at + 1 || frame == at + 2)

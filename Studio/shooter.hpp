@@ -498,7 +498,7 @@ struct Round {
             scene.objects.push_back(o);
             local.push_back(o.transform.matrix());
         };
-        if (scene.objects.size() + bots.size() * 18 + 60 > 1024)
+        if (scene.objects.size() + bots.size() * 18 + 60 > maxObjects)
             throw std::runtime_error("Leave space for guards and weapons");
         actors = gun = poses.size();
         local = poses;

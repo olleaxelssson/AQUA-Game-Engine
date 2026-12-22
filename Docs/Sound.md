@@ -5,12 +5,12 @@ An object can make a sound while the scene plays. The sound is quieter far away,
 ## Add a sound
 
 1. Select an object.
-2. Click **Add component** and select **Sound**. Choose a `.wav` file. You can also double-click a `.wav` file in **Content**.
+2. Click **Add component** and select **Sound**. Choose a `.wav`, `.mp3`, `.m4a` or `.flac` file. You can also double-click the file in **Content**.
 3. In the **Sound** section, select when it plays.
 4. Click **Listen** to hear the file.
 5. Click **Play** to hear it in the scene.
 
-The folder `Runtime/assets` has two sounds to try: `hum.wav` for a loop and `knock.wav` for a hit.
+The folder `Runtime/assets` has three sounds to try: `hum.wav` for a loop, `knock.wav` for a hit and `chime.mp3`.
 
 | Setting | Use |
 |---|---|
@@ -23,11 +23,14 @@ The folder `Runtime/assets` has two sounds to try: `hum.wav` for a loop and `kno
 | Same everywhere | For music and wind. The distance and direction have no effect. |
 | Silent at | The distance where you do not hear it |
 
-The command `sound <file.wav|none> [play|touch|channel|script] [volume] [reach] [loop 0|1] [channel]` does the same.
+The command `sound <file|none> [play|touch|channel|script] [volume] [reach] [loop 0|1] [channel]` does the same.
 
 ## Limits
 
-- Only `.wav` files: PCM of 8 to 32 bits or 32-bit float, with 1 or 2 channels. Convert MP3 and OGG files first.
+- 1 or 2 channels. A `.wav` file must have PCM of 8 to 32 bits or 32-bit float. Convert OGG files first.
+- For a loop without a gap, use `.wav` or `.flac`. The other types add a short silence.
+- Windows reads the compressed files. Windows N needs the Media Feature Pack from Microsoft for them. Without it, the game runs, but these sounds are silent.
+- AQUA reads the whole file before Play starts. A song of 3 minutes takes about 0.5 s as MP3 and 0.2 s as `.wav`, and 32 MB of memory. The longest sound is about 19 minutes.
 - One sound for each object. Use a child object for one more.
 - A new hit on the same object cuts its last sound short.
 - Walls do not make a sound quieter.

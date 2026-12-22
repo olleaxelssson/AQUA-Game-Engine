@@ -58,8 +58,8 @@ struct Regions::Data {
     void enter(Region& r) {
         auto fresh = r.job.get();
         const size_t count = fresh.level.objects.size();
-        if (count > open.size() + 1024 - level.objects.size())
-            throw std::runtime_error("a world can have 1024 objects at once");
+        if (count > open.size() + maxObjects - level.objects.size())
+            throw std::runtime_error(std::format("a world can have {} objects at once", maxObjects));
         for (size_t i = 0; i < count; i++) // Rising, so that parents stay before their children.
             if (open.empty())
                 r.slots.push_back(level.objects.size()), level.objects.emplace_back();

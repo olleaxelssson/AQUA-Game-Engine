@@ -215,7 +215,7 @@
         if (ui::BeginDragDropTarget()) {
             auto asset = droppedAsset(true);
             ui::EndDragDropTarget();
-            if (asset && extension(*asset) == ".wav")
+            if (asset && assetFolder(*asset) == "Audio")
                 file = *asset;
         }
         ui::SameLine();
@@ -412,7 +412,7 @@
         body("Rigid body", "Falls, rolls and gets pushed", Body::Dynamic, false);
         body("Static collider", "Solid and does not move by itself", Body::Fixed, false);
         body("Trigger", "Notices what enters it, and is not solid", Body::Fixed, true);
-        entry("Audio", "Sound", "Plays a .wav file from this object", o.sound.file.empty() ? "" : "The object already has a sound. Use a child object for one more.",
+        entry("Audio", "Sound", "Plays a sound file from this object", o.sound.file.empty() ? "" : "The object already has a sound. Use a child object for one more.",
               [this] {
                   if (auto file = pickFile(soundFiles); !file.empty())
                       setSound(file);

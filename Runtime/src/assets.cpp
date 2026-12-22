@@ -265,7 +265,7 @@ void PostSettings::validate() const {
 void Level::validate() const {
     look.validate();
     auto color = [](Color c) { return c.r >= 0 && c.r <= 1 && c.g >= 0 && c.g <= 1 && c.b >= 0 && c.b <= 1; };
-    if (objects.size() > 1024 || !good(sun) || sun.y < .01f || !(sunlight >= 0 && sunlight <= 100) ||
+    if (objects.size() > maxObjects || !good(sun) || sun.y < .01f || !(sunlight >= 0 && sunlight <= 100) ||
         !(shadowDistance >= 1 && shadowDistance <= 5000) || lights.size() > 16 || !(ambient >= 0 && ambient <= 16) ||
         !color(zenith) || !color(horizon) || !color(ground) || !color(sunColor))
         throw std::runtime_error("Invalid lighting or scene size");
@@ -759,7 +759,7 @@ Level Level::load(const std::filesystem::path& path, bool asSaved) {
     std::istringstream f(readText(path));
     std::string magic, version;
     size_t count;
-    if (!(f >> version >> count) || count > 1024)
+    if (!(f >> version >> count) || count > maxObjects)
         throw std::runtime_error("Invalid level");
     level.lights.clear();
     auto local = resolvedFrom(path);

@@ -71,8 +71,8 @@ foreach($api in 'd3d11','vk','gl'){
     if($walk -lt 150 -or $walk -lt $idle*2){throw "$api does not play the walk"}
     if($blend -lt 300 -or $step -lt $blend*1.5){throw "$api does not blend from idle to walk on the timeline"}
 }
-# The exported game finds the character and plays it.
-Wait-Studio @(Start-Studio 'd3d11' 'export' 'scene.level' "${walks}save`nexport out/Walk Walk")
+# The exported game finds the character, and its clip follows its movement.
+Wait-Studio @(Start-Studio 'd3d11' 'export' 'scene.level' "select walker`nuncomponent Animate`ncomponent Move x 2 y 0 seconds 2`ncomponent Walk pace 1`nsave`nexport out/Walk Walk")
 if(!(Test-Path "$root/out/Walk/Walk.exe")){throw "Nothing exported: $(Get-Content "$root/Studio.log" -Tail 5)"}
 if(!(Get-ChildItem "$root/out/Walk/data" -Recurse -Filter walker.glb)){throw 'The game has no walker.glb'}
 $games=foreach($api in 'd3d11','vk','gl'){foreach($frame in 30,45){

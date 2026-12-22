@@ -20,7 +20,7 @@ target_compile_features(EngineRuntime PUBLIC cxx_std_20)
 target_link_libraries(EngineRuntime PRIVATE bgfx bx Jolt)
 target_compile_definitions(EngineRuntime PRIVATE NOMINMAX)
 if(WIN32)
-    target_link_libraries(EngineRuntime PRIVATE winmm)
+    target_link_libraries(EngineRuntime PRIVATE winmm mfuuid)
 endif()
 
 if(ENGINE_TESTS)

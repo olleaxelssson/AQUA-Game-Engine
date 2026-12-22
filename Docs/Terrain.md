@@ -19,7 +19,7 @@ A terrain is a square field of heights with four painted layers. Objects collide
 
 ## Plants
 
-A terrain can have up to 200,000 plants: copies of a few objects that stand on the ground. They follow the heights when you change them. They do not count against the limit of 1,024 objects in a level.
+A terrain can have up to 200,000 plants: copies of a few objects that stand on the ground. They follow the heights when you change them. They do not count against the limit of 8,192 objects in a level.
 
 1. Add an object, for example a tree. Set its material. Turn on **Impostor when far** in the Inspector if it is large.
 2. Select the terrain. In the Terrain window, open **Add a plant...** and select the object. A terrain has at most 16 different plants.

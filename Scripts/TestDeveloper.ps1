@@ -159,7 +159,7 @@ Wait-Studio (Start-Studio d3d11 limits 60 '--run limits.txt') limits
 Expect $log 'seconds is from 0.1 to 600'
 "select copper`nsound Runtime/assets/crystal.obj" | Set-Content "$root/noise.txt" -Encoding ascii
 Wait-Studio (Start-Studio d3d11 noise 60 '--run noise.txt') noise
-Expect $log 'not a .wav file'
+Expect $log 'not a sound'
 Wait-Studio (Start-Studio d3d11 exact 60 '--run exact.txt') exact
 Expect $log 'An exact mesh needs a static body'
 'Developer menu, command line, settings, sound, undo, drop, repeat, report, recording, screenshot, copy, paste, cutscene editing, playback, fly camera, walk mode, terrain, scripts, big view and render views passed'

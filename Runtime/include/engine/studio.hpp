@@ -114,7 +114,7 @@ struct SoundSource {
     // Play: from the start. Touch: when something hits or enters the object, louder for a harder hit. Channel: when a
     // component turns the channel on. Script: only Components::play.
     enum class Start : uint8_t { Play, Touch, Channel, Script, Count };
-    std::string file; // A .wav file. Empty: no sound.
+    std::string file; // See loadSound. Empty: no sound.
     Start start = Start::Play;
     bool loop = false; // Until play stops, or until the channel goes off. Not with Touch.
     int channel = 1;   // 1 to 64, for Start::Channel.
@@ -206,6 +206,7 @@ struct Air {
     double seconds = 0;       // Moves the drops.
 };
 float sunHeight(float hour); // 1 at noon, 0 at 6 and 18, -1 at midnight.
+constexpr size_t maxObjects = 8192; // Of a level, and of a world with its loaded regions.
 struct Level {
     std::vector<Object> objects;
     // The sun is the shadowed directional light. Its shadows use cascades out to shadowDistance.

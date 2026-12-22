@@ -114,6 +114,43 @@ struct Animate : Behaviour {
     }
     void update(float) override { world->animate(self, names[channel && world->on(channel) ? other : clip], fade, speed); }
 };
+struct Walk : Behaviour {
+    size_t stand, walk;
+    int run;
+    float pace, sprint, fade, speed = 0;
+    bool face;
+    enum { Stands, Walks, Runs } state = Stands;
+    std::optional<Vec3> last;
+    std::vector<std::string> names;
+    explicit Walk(const Component& c)
+        : stand(size_t(c.values.at("stand"))), walk(size_t(c.values.at("walk"))), run(int(c.values.at("run"))), pace(c.values.at("pace")),
+          sprint(c.values.at("sprint")), fade(c.values.at("fade")), face(c.values.at("face") > 0) {}
+    void start() override {
+        names = world->clips(self);
+        if (std::max({int(stand), int(walk), run}) >= int(names.size()))
+            throw std::runtime_error(names.empty() ? "no clips in the object or below it" : "it has only " + std::to_string(names.size()) + " clips, and the first is 0");
+        if (run >= 0 && sprint <= pace)
+            throw std::runtime_error("sprint must be faster than pace");
+        world->animate(self, names[stand], fade);
+    }
+    void update(float dt) override {
+        auto& o = world->object(self);
+        auto at = o.body == Body::Dynamic ? world->physics().position(self) : o.transform.position;
+        auto way = (at - last.value_or(at)) * (1 / dt);
+        last = at, way.y = 0;
+        speed = mix(speed, length(way), std::min(1.f, dt * 10)); // Over 0.1 s: a body shakes a little.
+        // A state ends below the speed where it begins, so that it does not flicker.
+        const float middle = (pace + sprint) / 2;
+        state = run >= 0 && speed > middle * (state == Runs ? .9f : 1.1f) ? Runs : speed > pace * (state == Stands ? .15f : .08f) ? Walks : Stands;
+        // The feet follow the ground.
+        world->animate(self, names[state == Runs ? size_t(run) : state == Walks ? walk : stand], fade,
+                       state == Stands ? 1 : std::clamp(speed / (state == Runs ? sprint : pace), .3f, 3.f));
+        if (face && state != Stands && o.body != Body::Dynamic && length(way) > pace * .08f) {
+            const float yaw = o.transform.rotation.y;
+            world->move(self, o.transform.position, {0, yaw + wrap(-std::atan2(way.x, way.z) - yaw) * std::min(1.f, dt * 10), 0}); // bx turns the other way.
+        }
+    }
+};
 struct Exit : Behaviour {
     std::string level;
     int number;
@@ -257,6 +294,17 @@ std::vector<ComponentType>& types() {
           {"speed", 1, 0, 10, false, "1: as it was made"}},
          Needs::Nothing,
          makeBehaviour<Animate>},
+        {"Walk",
+         "Stands, walks and runs as fast as the object moves. Put it on the object that moves.",
+         {{"stand", 0, 0, 255, true, "The number of the clip in the file, from 0"},
+          {"walk", 1, 0, 255, true, "The number of the clip"},
+          {"run", -1, -1, 255, true, "The number of the clip. -1: it has none"},
+          {"pace", 1.5f, .1f, 50, false, "Meters per second that fit the walk clip"},
+          {"sprint", 4, .1f, 100, false, "Meters per second that fit the run clip"},
+          {"fade", .25f, 0, 10, false, "Seconds to blend from one clip to the other"},
+          {"face", 1, 0, 1, true, "Turn to where it goes. Not for a dynamic body"}},
+         Needs::Nothing,
+         makeBehaviour<Walk>},
         {"Exit",
          "Takes the player who touches it to another level",
          {{"start", 0, 0, 99, true, "Where the player arrives. 0: the object named Player start. 2: Player start 2."}},

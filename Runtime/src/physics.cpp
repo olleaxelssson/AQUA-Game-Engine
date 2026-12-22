@@ -353,7 +353,7 @@ Physics::Physics(const Level& level) {
     data = std::make_unique<Data>();
     auto& d = *data;
     d.layers.ConfigureLayer(JPH::BroadPhaseLayer(0), 0xffff, 0);
-    d.system.Init(2048, 0, 65536, 32768, // Bodies, mutexes, pairs, contacts: a full level of boxes edge to edge has 13,000 pairs.
+    d.system.Init(maxObjects + 1024, 0, 16 * maxObjects, 8 * maxObjects, // Bodies, mutexes, pairs, contacts: a box between others has 13 pairs.
                   d.layers, d.broad, d.pairs);
     d.system.SetContactListener(&d.listener);
     std::vector<size_t> all(level.objects.size());

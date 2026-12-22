@@ -829,7 +829,7 @@
                               level = std::move(next);
                               print("{} on {} objects", a[0], n);
                           }};
-        c["sound"] = {"sound <file.wav|none> [play|touch|channel|script] [volume] [reach] [loop 0|1] [channel]", "Set the sound of the selection", 1,
+        c["sound"] = {"sound <file|none> [play|touch|channel|script] [volume] [reach] [loop 0|1] [channel]", "Set the sound of the selection", 1,
                       [this, editing](Words a) {
                           editing();
                           SoundSource s;

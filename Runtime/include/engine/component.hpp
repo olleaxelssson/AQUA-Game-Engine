@@ -39,7 +39,7 @@ struct ComponentType {
     std::function<std::unique_ptr<Behaviour>(const Component&)> make; // Gets a value for every field.
     std::string file; // The type of Component::file, such as ".level". Empty: it uses no file.
 };
-// Spin, Move, Switch, Push, Vanish, Animate, Exit, Remember, Region, Day, Weather, Motor, Spring and Break, then the program's own. Call registerComponent before play, on the main thread.
+// Spin, Move, Switch, Push, Vanish, Animate, Walk, Exit, Remember, Region, Day, Weather, Motor, Spring and Break, then the program's own. Call registerComponent before play, on the main thread.
 const std::vector<ComponentType>& componentTypes();
 void registerComponent(ComponentType type);
 const ComponentType* findComponent(const std::string& name); // Null when this program does not have it.

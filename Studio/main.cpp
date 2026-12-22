@@ -58,7 +58,7 @@ const char* materials = "Material\0*.material\0";
 const char* prefabs = "Prefab\0*.prefab\0";
 const char* models = "Models (OBJ, glTF, GLB)\0*.obj;*.gltf;*.glb\0";
 const char* images = "Texture\0*.png;*.jpg;*.jpeg;*.bmp;*.tga;*.ppm\0";
-const char* soundFiles = "Sound\0*.wav\0";
+const char* soundFiles = "Sound\0*.wav;*.mp3;*.m4a;*.flac\0";
 const char* environments = "Equirectangular environment\0*.hdr;*.png;*.jpg;*.jpeg;*.bmp;*.tga;*.ppm\0";
 std::string extension(const std::string& path) {
     auto e = fs::path(path).extension().string();
@@ -372,8 +372,13 @@ struct Studio : entry::AppI {
         timer.reset();
     }
     void history(Level old) {
-        if (undo.size() >= 80)
+        size_t kept = old.objects.size(); // A full scene takes about 8 MB.
+        for (auto& l : undo)
+            kept += l.objects.size();
+        while (undo.size() >= 80 || (!undo.empty() && kept > 20 * maxObjects)) {
+            kept -= undo.front().objects.size();
             undo.erase(undo.begin());
+        }
         undo.push_back(std::move(old));
         redo.clear();
         ++revision;
@@ -871,7 +876,7 @@ struct Studio : entry::AppI {
             openScene(path); // A new tab, or the level's existing tab.
         else if (ext == ".sequence")
             openCut(path);
-        else if (ext == ".wav")
+        else if (assetFolder(path) == "Audio")
             setSound(path);
         else
             throw std::runtime_error("Unsupported file type " + ext);
@@ -1218,7 +1223,7 @@ struct Studio : entry::AppI {
             return "prefab";
         if (ext == ".sequence")
             return "cutscene";
-        if (ext == ".wav")
+        if (assetFolder("a" + ext) == "Audio")
             return "sound";
         return ext == ".level" ? "level" : nullptr;
     }
@@ -1778,7 +1783,10 @@ struct Studio : entry::AppI {
         for (int k = 0; k < shown; ++k)
             if (rows[k].first == selected)
                 anchor = k;
-        for (int k = 0; k < shown; ++k) {
+        ImGuiListClipper inView;
+        inView.Begin(shown);
+        while (inView.Step())
+        for (int k = inView.DisplayStart; k < inView.DisplayEnd; ++k) {
             auto [i, depth] = rows[k];
             auto& o = level.objects[i];
             ui::PushID(i);

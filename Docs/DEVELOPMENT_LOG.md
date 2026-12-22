@@ -2,6 +2,16 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-22 (54) — MP3 sounds, characters that walk by themselves, 8,192 objects
+
+- **Sounds.** `loadSound` reads .mp3, .m4a and .flac through Media Foundation, which is part of Windows, so there is no new library. It loads the system's files by name when a sound needs them, so programs also start on Windows N. OGG was left out: its decoder is an optional part of Windows, and a game could be silent on another computer. `chime.mp3` is made for this engine.
+- **Walk.** A component that measures how fast its object moves. It selects the stand, walk or run clip, plays it at the speed of the feet, and turns the object. A state ends at a lower speed than it begins, so it does not flicker.
+- **8,192 objects** (`maxObjects`) in a level, and in a world with its loaded regions. It was 1,024. Older builds cannot open a larger level.
+- Measured with 8,192 objects (820 dynamic boxes, Direct3D 11, hidden window): one frame of AQUA took 13.5 ms, of which 7 ms were rows of the object list that nobody sees. Now the list draws only the rows in view, and the frame takes 4.5 ms. An exported game takes 5.7 ms for each frame, with physics. A save takes 0.14 s.
+- Undo keeps fewer steps in scenes with more than 2,048 objects: about 20 in a full scene. 80 steps would need more than 500 MB.
+- Verified: core tests, TestStudio, TestAssets, TestExport (its sound is now an MP3), TestDeveloper, TestCharacter (its game now uses Walk), TestParents, TestRecovery, TestRegions and TestTabs.
+- Not verified: Windows N, how the sounds sound (tests are silent), and a pile of thousands of moving bodies.
+
 ## 2026-12-22 (53) — Settings and icon for games, solid plants, motors, springs and breaking joints
 
 - **Settings.** Exported games have a Settings menu: sound, mouse speed, field of view, quality, screen's rate, full screen. They are in `Settings.txt` beside the controls. New: `Sounds::volume`.

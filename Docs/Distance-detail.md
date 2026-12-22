@@ -66,6 +66,6 @@ The mean difference from the full picture is less than 1 of 255. To repeat this,
 - The change from mesh to impostor is immediate. It does not fade.
 - `Lighting::draw` does not use impostors. `Lighting::render` does.
 - Shadows of impostors come from the mesh, with levels of detail.
-- A level holds at most 1,024 objects. For more, use plants: see [Terrain.md](Terrain.md).
+- A level holds at most 8,192 objects. For more, use plants: see [Terrain.md](Terrain.md).
 - An impostor less than about 45 pixels wide uses only the nearest of its pictures.
 - An older build of Studio cannot open a level with impostors.

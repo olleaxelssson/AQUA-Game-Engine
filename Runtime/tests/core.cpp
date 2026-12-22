@@ -1030,7 +1030,7 @@ int run(int argc, char** argv) {
         source.objects = {crate, lid};
         savePrefab(source, 0, "prefab-test/crate.prefab");
         Level full, nested;
-        for (int i = 0; i < 512; i++)
+        for (size_t i = 0; i < maxObjects / 2; i++)
             put(full, "prefab-test/crate.prefab", -1);
         full.save("prefab-test/full.level");
         nested.objects = {other};
@@ -1039,7 +1039,7 @@ int run(int argc, char** argv) {
         source.objects = {crate, lid, lid};
         source.objects[0].body = Body::Fixed;
         savePrefab(source, 0, "prefab-test/crate.prefab");
-        CHECK(Level::load("prefab-test/full.level").objects.size() == 1024)
+        CHECK(Level::load("prefab-test/full.level").objects.size() == maxObjects)
         CHECK(Level::load("prefab-test/nested.level").objects.size() == 3)
         fs::remove_all("prefab-test");
         std::cout << "Prefabs passed\n";
@@ -1535,6 +1535,63 @@ int run(int argc, char** argv) {
         CHECK(parts.motions().at(0).layers[0].clip == "idle")
         CHECK(rejects([&] { parts.animate(0, "run"); }) && rejects([&] { parts.animate(4, "idle"); }))
         CHECK(rejects([&] { RigSkin::load(file + "#pose0.0"); }) && rejects([&] { RigSkin::load(file + "#pose99.0"); }))
+        // Walk: the clip and its speed follow the object, which turns to where it goes.
+        auto actor = [&](std::map<std::string, float> walk, std::map<std::string, float> move) {
+            Level l = loaded;
+            l.objects[0].transform = {};
+            l.objects[0].components = {{"Move", std::move(move)}, {"Walk", std::move(walk)}};
+            return l;
+        };
+        {
+            auto l = actor({}, {{"x", 6}, {"y", 0}, {"seconds", 4}, {"wait", 2}});
+            Physics sim(l);
+            Components act(l, sim);
+            std::string story;
+            for (int i = 0; i < 120 * 11; i++) {
+                act.step(1 / 120.f);
+                auto& top = act.motions().at(0).layers.back();
+                if (story.empty() || !story.ends_with(top.clip + " "))
+                    story += top.clip + " ";
+                if (i == 240) // Halfway it is fastest.
+                    CHECK(top.clip == "walk" && top.speed > 1.2f && std::abs(act.object(0).transform.rotation.y + pi / 2) < .05f)
+                if (i == 120 * 8)
+                    CHECK(std::abs(act.object(0).transform.rotation.y - pi / 2) < .05f)
+            }
+            CHECK(story == "idle walk idle walk idle " && std::abs(act.object(0).transform.position.y) < 1e-4f)
+        }
+        {
+            auto l = actor({{"stand", 1}, {"walk", 1}, {"run", 0}, {"pace", 1}, {"sprint", 3}, {"face", 0}}, {{"x", 0}, {"y", 0}, {"z", 12}, {"seconds", 4}});
+            Physics sim(l);
+            Components act(l, sim);
+            bool ran = false;
+            for (int i = 0; i < 480; i++) {
+                act.step(1 / 120.f);
+                ran |= act.motions().at(0).layers.back().clip == "idle";
+            }
+            CHECK(ran && act.motions().at(0).layers.back().clip == "walk" && act.object(0).transform.rotation.y == 0)
+        }
+        for (auto wrong : {std::map<std::string, float>{{"walk", 9}}, {{"run", 1}, {"pace", 5}, {"sprint", 4}}}) {
+            auto l = actor(wrong, {});
+            Physics sim(l);
+            CHECK(Components(l, sim).running() == 1)
+        }
+        { // A body that rolls takes its character along.
+            Level l = loaded;
+            l.objects[0].model = "@sphere", l.objects[0].body = Body::Dynamic, l.objects[0].transform = {{0, .5f, 0}};
+            l.objects[0].components = {{"Walk", {}}};
+            Object floor;
+            floor.model = "@box", floor.body = Body::Fixed, floor.transform = {{0, -.5f, 0}, {}, {60, 1, 60}};
+            l.objects.push_back(floor);
+            Physics sim(l);
+            Components act(l, sim);
+            for (int i = 0; i < 60; i++)
+                act.step(1 / 120.f);
+            CHECK(act.motions().at(0).layers.back().clip == "idle")
+            sim.impulse(0, {2 * l.objects[0].mass, 0, 0});
+            for (int i = 0; i < 60; i++)
+                act.step(1 / 120.f);
+            CHECK(act.motions().at(0).layers.back().clip == "walk")
+        }
         std::cout << "glTF character passed\n";
     }
     {
@@ -2182,6 +2239,20 @@ int run(int argc, char** argv) {
                 fs::remove(f);
             for (auto f : {"hum.wav", "knock.wav"}) // The samples in the engine.
                 CHECK(loadSound(assets / f).samples.size() > 10000)
+            // Compressed files: four notes in 2 s, the right side half as loud. On another thread, as in a job.
+            for (auto file : {assets / "chime.mp3", assets / "../tests/chime.m4a", assets / "../tests/chime.flac"}) {
+                auto clip = std::async(std::launch::async, [&] { return loadSound(file); }).get();
+                double left = 0, right = 0;
+                for (size_t i = 0; i < clip.samples.size(); i += 2)
+                    left += std::abs(clip.samples[i]), right += std::abs(clip.samples[i + 1]);
+                CHECK(std::abs(double(clip.samples.size()) / 88200 - 2) < .1 && left / double(clip.samples.size()) > 300 && std::abs(right / left - .5) < .03)
+            }
+            for (auto f : {"noise.mp3", "noise.flac", "empty.m4a", "noise.ogg"}) {
+                std::ofstream(f, std::ios::binary) << (f[0] == 'e' ? "" : "This is a text.");
+                CHECK(rejects([&] { loadSound(f); }))
+                fs::remove(f);
+            }
+            CHECK(rejects([] { loadSound("missing.mp3"); }))
             std::cout << "Sounds passed\n";
         }
     }
