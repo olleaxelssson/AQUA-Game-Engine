@@ -2,6 +2,11 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-23 (65) — Cylinders roll again
+
+- The drawn cylinder went from 48 to 20 sides, and its physics body used the same points. It stayed still on slopes of 5 to 12 degrees. A `@cylinder` with equal X and Z scale now gets Jolt's round `CylinderShape` (`primaryShape` in `src/physics.cpp`). With unequal scales, or with the collision shape set to Hull, it still uses the drawn points.
+- Core test: a lying cylinder rolls down 5 degrees. It fails without the change.
+
 ## 2026-12-22 (64) — Tool windows in the new look
 
 - All tool windows follow the page Tools of the Figma file: Story, Animator, Cutscene, Tiles, Terrain, Scripts, Physics debugger, Asset inspector, Command line, Performance, Scene report, Pixel art, Campaign and sound, Match Designer and Highland.

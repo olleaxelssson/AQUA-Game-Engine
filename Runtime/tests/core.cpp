@@ -2320,6 +2320,14 @@ int run(int argc, char** argv) {
             l.objects[0].model = "@ramp";
             auto high = Physics(l).raycast({0, 5, .4f}, {0, -1, 0}, 10), low = Physics(l).raycast({0, 5, -.4f}, {0, -1, 0}, 10);
             CHECK(high && low && std::abs(low->distance - high->distance - .8f) < .05f)
+            // A lying cylinder rolls down 5 degrees, whatever the number of sides that are drawn.
+            l.objects = {thing("Slope", {}, {60, 1, 10}, Body::Fixed), thing("Barrel", {0, 1.02f, 0}, {1, 1, 1}, Body::Dynamic)};
+            l.objects[0].transform.rotation = {0, 0, 5 * pi / 180}, l.objects[1].transform.rotation = {pi / 2, 0, 0};
+            l.objects[1].model = "@cylinder";
+            Physics slope(l);
+            for (int i = 0; i < 600; i++)
+                slope.step(1.f / 120);
+            CHECK(std::abs(slope.position(1).x) > 2)
             // A picture becomes blocks: 2 x 1 pixels, one of them clear.
             const unsigned char png[]{137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 2, 0, 0, 0, 1, 8, 6, 0, 0, 0, 244, 34, 127, 138, 0, 0, 0, 17, 73, 68, 65, 84, 120, 156, 99, 248, 207, 192, 240, 159, 129, 129, 129, 1, 0, 12, 252, 1, 255, 253, 45, 119, 109, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130};
             std::ofstream("dots.png", std::ios::binary).write(reinterpret_cast<const char*>(png), sizeof(png));

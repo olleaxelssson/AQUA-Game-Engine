@@ -158,6 +158,8 @@ JPH::RefConst<JPH::Shape> primaryShape(const Object& o, const Level* level = nul
             return new JPH::SphereShape(scale.GetX() * .5f);
         if (o.model == "@box")
             return new JPH::BoxShape(scale * .5f, .01f);
+        if (o.model == "@cylinder" && scale.GetX() == scale.GetZ()) // Round, so it rolls: the drawn one has flat sides.
+            return new JPH::CylinderShape(scale.GetY() * .5f, scale.GetX() * .5f, .01f);
         const bool flat = o.model == "@circle" || o.model == "@square";
         kind = o.model == "@bean" ? Collider::Capsule : findShape(o.model) && !flat ? Collider::Hull : Collider::Box;
     }
