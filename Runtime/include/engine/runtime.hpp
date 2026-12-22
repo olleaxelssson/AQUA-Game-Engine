@@ -36,7 +36,9 @@ struct Camera {
     Vec3 eye{0, 0, -5}, target{}, up{0, 1, 0};
     float fov = 58, nearPlane = .1f, farPlane = 1800;
     uint32_t clear = 0x829cc6ff;
+    float ortho = 0; // Meters from the lower to the upper edge of a flat view, without perspective. 0: use fov.
 };
+void lens(float* matrix, const Camera& camera, float aspect, bool homogeneous); // Its projection.
 struct Vertex {
     float x, y, z;
     uint32_t abgr;

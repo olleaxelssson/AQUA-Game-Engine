@@ -459,7 +459,7 @@ void Level::validate() const {
         if (o.components.size() > 8)
             throw std::runtime_error("Use at most 8 components: " + o.name);
         for (auto& c : o.components)
-            if (!validComponentName(c.type) || c.values.size() > 32 || c.text.size() > 1000 ||
+            if (!validComponentName(c.type) || c.values.size() > 32 || c.text.size() > (c.type == "Tiles" ? 1u << 20 : 1000u) ||
                 std::any_of(c.values.begin(), c.values.end(), [](auto& v) { return !validComponentName(v.first) || !std::isfinite(v.second); }))
                 throw std::runtime_error("Invalid component on " + o.name);
         if (o.sound.start >= SoundSource::Start::Count || !(o.sound.volume >= 0 && o.sound.volume <= 1) || !(o.sound.reach >= 0 && o.sound.reach <= 10000) ||
@@ -955,6 +955,8 @@ void Level::save(const std::filesystem::path& path) const {
             if (!objects[i].physicsFile.empty())
                 f << i << " " << std::quoted(relative(objects[i].physicsFile)) << "\n";
     }
+    if (plane != Plane::None)
+        f << "PLANE " << int(plane) << "\n";
     f.close();
     std::filesystem::rename(temp, path);
 }
@@ -1283,6 +1285,13 @@ Level Level::load(const std::filesystem::path& path, bool asSaved) {
                 throw std::runtime_error("Invalid physics materials");
             level.objects[index].physicsFile = links.relinker(local, path)(local(file));
         }
+        more = bool(f >> magic);
+    }
+    if (more && magic == "PLANE") {
+        int plane = 0;
+        if (!(f >> plane) || plane < 1 || plane >= int(Plane::Count))
+            throw std::runtime_error("Invalid plane");
+        level.plane = Plane(plane);
         more = bool(f >> magic);
     }
     if (more)

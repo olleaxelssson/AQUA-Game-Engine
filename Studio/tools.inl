@@ -707,6 +707,9 @@
             if (ui::MenuItem("Cutscene editor", nullptr, cutOpen))
                 cutOpen = !cutOpen;
             check.mark("cutscene editor");
+            if (ui::MenuItem("Story", nullptr, storyOpen))
+                storyOpen = !storyOpen;
+            check.mark("story");
             if (ui::MenuItem("Animator", nullptr, animOpen))
                 animOpen = !animOpen;
             check.mark("animator");
@@ -719,6 +722,9 @@
             if (ui::MenuItem("Terrain", nullptr, terrainOpen))
                 terrainOpen = !terrainOpen;
             check.mark("terrain");
+            if (ui::MenuItem("Tiles", nullptr, tilesOpen))
+                tilesOpen = !tilesOpen;
+            check.mark("tiles");
             if(ui::MenuItem("Campaign and sound",nullptr,campaignOpen,project.has_value()&&!sim))campaignOpen=!campaignOpen;
             check.mark("campaign");
             if(ui::MenuItem("Match Designer",nullptr,matchOpen,project.has_value()&&!sim))matchOpen=!matchOpen;

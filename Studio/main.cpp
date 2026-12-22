@@ -6,6 +6,8 @@
 #include <format>
 #include <engine/studio.hpp>
 #include <engine/component.hpp>
+#include <engine/flat.hpp>
+#include <engine/story.hpp>
 #include <engine/navigation.hpp>
 #include <engine/simulation.hpp>
 #include <engine/log.hpp>
@@ -101,7 +103,8 @@ struct Studio : entry::AppI {
     std::optional<Project> project;
     std::string hubMessage;
     char projectName[65] = "My Project", projectLocation[1024] = "";
-    int starterTemplate = 1;
+    int starterTemplate = 1, flatTemplate = 1;
+    bool flatProject = false;
     uint32_t width = 0, height = 0, debug = 0, resetFlags = 0;
     entry::WindowState window;
     entry::MouseState mouse{};
@@ -508,7 +511,7 @@ struct Studio : entry::AppI {
                 close = i;
         }
         if (ui::TabItemButton("+", ImGuiTabItemFlags_Trailing | ImGuiTabItemFlags_NoTooltip))
-            addScene({}, freeName("Untitled", 1, false), 0);
+            addScene(newScene(), freeName("Untitled", 1, false), 0);
         check.mark("new tab");
         ui::EndDisabled();
         ui::EndTabBar();
@@ -751,20 +754,43 @@ struct Studio : entry::AppI {
                 if (!chosen.empty())
                     std::snprintf(projectLocation, sizeof(projectLocation), "%s", chosen.c_str());
             }
-            ui::RadioButton("Sample scene", &starterTemplate, 1);
-            ui::SameLine();
-            ui::RadioButton("Empty", &starterTemplate, 0);
-            ui::SameLine();
-            ui::RadioButton("Time trial",&starterTemplate,2);
-            check.mark("time trial");
-            ui::SameLine(); ui::RadioButton("Tactical FPS",&starterTemplate,3);check.mark("fps template");
+            for (bool flat : {false, true}) {
+                if (flat)
+                    ui::SameLine();
+                const ImVec2 size{210, 0};
+                if (flatProject == flat ? primary(flat ? "2D game" : "3D game", size) : ui::Button(flat ? "2D game" : "3D game", size))
+                    flatProject = flat;
+                check.mark(flat ? "2d game" : "3d game");
+            }
+            if (flatProject) {
+                ui::RadioButton("Platformer", &flatTemplate, 1);
+                ui::SameLine();
+                ui::RadioButton("From above", &flatTemplate, 2);
+                check.mark("above template");
+                ui::SameLine();
+                ui::RadioButton("Empty##2d", &flatTemplate, 0);
+                check.mark("empty 2d");
+            } else {
+                ui::RadioButton("Sample scene", &starterTemplate, 1);
+                ui::SameLine();
+                ui::RadioButton("Empty", &starterTemplate, 0);
+                ui::SameLine();
+                ui::RadioButton("Time trial", &starterTemplate, 2);
+                check.mark("time trial");
+                ui::SameLine();
+                ui::RadioButton("Tactical FPS", &starterTemplate, 3);
+                check.mark("fps template");
+            }
             auto target = fs::path(projectLocation) / projectName;
             ui::TextDisabled("Creates %s", target.string().c_str());
             if (ui::Button("Create")) {
                 try {
-                    auto created=createProject(target, projectName, starterTemplate == 1, engineRoot / "Runtime/assets");
-                    if(starterTemplate==3){strike::harbor().save(created.folder/created.level);strike::Rules{}.save(created.folder);}
-                    if(starterTemplate==2)fluxRun().save(created.folder/created.level);
+                    const fs::path start = flatProject && flatTemplate ? engineRoot / "Runtime/assets/flat" / (flatTemplate == 1 ? "Platformer.level" : "Above.level") : fs::path();
+                    auto created=createProject(target, projectName, !flatProject && starterTemplate == 1, engineRoot / "Runtime/assets", start);
+                    if (flatProject && !flatTemplate)
+                        flatLevel(Plane::Side).save(created.folder / created.level);
+                    if(!flatProject && starterTemplate==3){strike::harbor().save(created.folder/created.level);strike::Rules{}.save(created.folder);}
+                    if(!flatProject && starterTemplate==2)fluxRun().save(created.folder/created.level);
                     info("studio", "Created project {}", target.string());
                     ui::CloseCurrentPopup();
                     openProject(target);
@@ -860,6 +886,14 @@ struct Studio : entry::AppI {
         message = "Opened " + file;
         info("studio", "Opened {}", file);
     }
+    void setTexture(const std::string& path) {
+        if (level.objects.empty())
+            throw std::runtime_error("Select an object before dropping a texture");
+        Level next = level;
+        next.objects[selected].material.texture = path;
+        replace(std::move(next), selected);
+        message = "Applied " + fs::path(path).filename().string();
+    }
     void importModel(const std::string& path) {
         auto ext = extension(path);
         if (ext == ".gltf" || ext == ".glb") {
@@ -870,12 +904,9 @@ struct Studio : entry::AppI {
         } else if (ext == ".obj")
             add(path);
         else if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp" || ext == ".tga" || ext == ".ppm") {
-            if (level.objects.empty())
-                throw std::runtime_error("Select an object before dropping a texture");
-            Level next = level;
-            next.objects[selected].material.texture = path;
-            replace(std::move(next), selected);
-            message = "Applied " + fs::path(path).filename().string();
+            if (level.plane != Plane::None)
+                return addFlat("Sprite", path);
+            setTexture(path);
         } else if (ext == ".hdr") {
             Level next = level;
             next.environment = path;
@@ -920,6 +951,8 @@ struct Studio : entry::AppI {
             openCut(path);
         else if (ext == ".anim")
             useAnimation(path), animOpen = true;
+        else if (ext == ".story")
+            useStory(path);
         else if (assetFolder(path) == "Audio")
             setSound(path);
         else
@@ -1008,6 +1041,10 @@ struct Studio : entry::AppI {
             undoKey ? animTravel(animUndo, animRedo) : animTravel(animRedo, animUndo);
         else if (artFocused && !artPath.empty() && (undoKey || redoKey))
             undoKey ? artTravel(artUndo, artRedo) : artTravel(artRedo, artUndo);
+        else if (storyFocused && !storyPath.empty() && !sim && (undoKey || redoKey))
+            undoKey ? storyTravel(storyUndo, storyRedo) : storyTravel(storyRedo, storyUndo);
+        else if (storyFocused && !sim && ui::IsKeyPressed(ImGuiKey_Delete, false))
+            removeStep();
         else if ((animFocused || artFocused) && ui::IsKeyPressed(ImGuiKey_Delete, false)) // Not the object behind the panel.
             return;
         else if (cutFocused && cut && ctrl && ui::IsKeyPressed(ImGuiKey_S, false))
@@ -1286,6 +1323,8 @@ struct Studio : entry::AppI {
             return "cutscene";
         if (ext == ".anim")
             return "animation";
+        if (ext == ".story")
+            return "story";
         if (assetFolder("a" + ext) == "Audio")
             return "sound";
         return ext == ".level" ? "level" : nullptr;
@@ -1772,6 +1811,8 @@ struct Studio : entry::AppI {
         return std::string(static_cast<const char*>(p->Data), size_t(p->DataSize));
     }
     void add(std::string model) {
+        if (level.plane != Plane::None && extension(model) == ".png")
+            return addFlat("Sprite", model);
         Level next = level;
         Object o;
         const bool picture = extension(model) == ".png";
@@ -1810,6 +1851,8 @@ struct Studio : entry::AppI {
 #include "components.inl"
 #include "details.inl"
 #include "screens.inl"
+#include "flat.inl"
+#include "story.inl"
 #include "walking.inl"
 #include "timeline.inl"
 #include "animator.inl"
@@ -2053,6 +2096,7 @@ struct Studio : entry::AppI {
             soundFields(), componentFields();
         ui::Spacing();
         title("SCENE");
+        planeField();
         if (ui::CollapsingHeader("Lighting")) {
             ui::Checkbox("Sun shadows", &level.shadows);
             changed();
@@ -2196,6 +2240,9 @@ struct Studio : entry::AppI {
     }
     void orbit() {
         auto& io = ui::GetIO();
+        if (level.plane != Plane::None)
+            return flatView();
+        camera.ortho = 0;
         if (!io.WantCaptureMouse) {
             if (ui::IsMouseDragging(1)) {
                 angle -= io.MouseDelta.x * .009f;
@@ -2236,10 +2283,12 @@ struct Studio : entry::AppI {
         auto& e = camera.eye;
         auto& c = camera.target;
         bx::mtxLookAt(view.m, {e.x, e.y, e.z}, {c.x, c.y, c.z});
-        bx::mtxProj(projection.m, camera.fov, vw / vh, camera.nearPlane, camera.farPlane,
-                    bgfx::getCaps()->homogeneousDepth);
+        engine::lens(projection.m, camera, vw / vh, bgfx::getCaps()->homogeneousDepth);
         ImGuizmo::SetRect(vx, vy, vw, vh);
-        auto operation = tool == 1 ? ImGuizmo::TRANSLATE : tool == 2 ? ImGuizmo::ROTATE : ImGuizmo::SCALE;
+        const bool flat = level.plane != Plane::None; // Then objects stay in their plane.
+        ImGuizmo::SetOrthographic(flat);
+        auto operation = tool == 1 ? (flat ? ImGuizmo::TRANSLATE_X | ImGuizmo::TRANSLATE_Y : ImGuizmo::TRANSLATE) : tool == 2 ? (flat ? ImGuizmo::ROTATE_Z : ImGuizmo::ROTATE)
+                                                                                                                   : (flat ? ImGuizmo::SCALE_X | ImGuizmo::SCALE_Y : ImGuizmo::SCALE);
         auto local = poses[selected];
         // Snap steps: meters, degrees or scale factor. Ctrl inverts the Snap setting while dragging.
         float step = tool == 1 ? snapMove : tool == 2 ? snapAngle : snapScale, steps[3] = {step, step, step};
@@ -2316,6 +2365,8 @@ struct Studio : entry::AppI {
         auto right = bx::normalize(bx::cross(vec(camera.up), forward));
         auto up = bx::cross(forward, right);
         float k = std::tan(camera.fov * .008726646f);
+        if (camera.ortho > 0) // To the point under the mouse in the plane of the level: straight ahead but for a hair.
+            k = camera.ortho / 2 / length(camera.target - camera.eye);
         auto ray = bx::add(forward, bx::add(bx::mul(right, (2 * px - vw) / vh * k), bx::mul(up, (1 - 2 * py / vh) * k)));
         return Vec3{ray.x, ray.y, ray.z};
     }
@@ -2463,9 +2514,11 @@ struct Studio : entry::AppI {
         physicsPanel();
         assetPanel();
         terrainPanel();
+        tilesPanel();
         developerPanels();
         cutPanel();
         animatorPanel();
+        storyPanel();
         pixelPanel();
         scriptPanel();
         if(!campaignOpen || sim){
@@ -2543,7 +2596,7 @@ struct Studio : entry::AppI {
             pick(poses);
         } else if (auto through = cutFrame(poses))
             shownCamera = *through;
-        else if (!walker && !(sim && screens.menu()) && !sculpt(poses, float(bx::toSeconds<double>(timer.getDeltaTime()))) && !gizmo(poses))
+        else if (!walker && !(sim && screens.menu()) && !pickForStory(poses) && !sculpt(poses, float(bx::toSeconds<double>(timer.getDeltaTime()))) && !paintTiles(poses) && !gizmo(poses))
             pick(poses);
         if (parts)
             if (parts->film()) {
@@ -2565,7 +2618,7 @@ struct Studio : entry::AppI {
         if (reloadTimer >= 1) {
             reloadTimer = 0;
             if (auto n = gpu->reload(level, jobs))
-                outlines.clear(), animations.emplace(), clipNames.clear(), message = "Reloading " + std::to_string(n) + " changed assets";
+                outlines.clear(), pictureSizes.clear(), animations.emplace(), clipNames.clear(), message = "Reloading " + std::to_string(n) + " changed assets";
         }
         gpu->poll();
         if (auto failed = gpu->failures().size(); failed != failures) {
@@ -2615,6 +2668,7 @@ struct Studio : entry::AppI {
             sounds->update(*parts, poses, shownCamera, paused);
         auto acting = std::exchange(cutMotions, {});
         auto without = parts ? animations->shown(*gpu, level, parts->motions(), parts->hidden()) : animations->shown(*gpu, level, acting);
+        gpu->sprites(parts ? parts->pictures(poses, shownCamera, vw / vh) : sprites(level, poses, shownCamera, vw / vh));
         stats = gpu->render(without ? *without : level, poses, shownCamera, uint16_t(vw), uint16_t(vh), level.look, 1, UINT16_MAX, uint16_t(vx),
                             uint16_t(vy));
         if(check.course && check.frame==930 && !sim && !level.objects.empty())

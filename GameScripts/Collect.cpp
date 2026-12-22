@@ -14,7 +14,8 @@ struct Code : Behaviour {
     }
     void update(float) override {
         auto* walker = world->walker();
-        if (taken || !walker || length(world->position(self) - (walker->feet() + Vec3{0, .9f, 0})) > reach + .9f)
+        const float half = world->plane() == Plane::None ? .9f : world->plane() == Plane::Side ? .5f : 0; // From the feet to the middle of the player.
+        if (taken || !walker || length(world->position(self) - (walker->feet() + Vec3{0, half, 0})) > reach + std::max(half, .5f))
             return;
         take();
         if (!world->object(self).sound.file.empty())

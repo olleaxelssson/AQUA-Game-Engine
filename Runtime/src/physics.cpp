@@ -1,3 +1,4 @@
+#include <engine/flat.hpp>
 #include <engine/math.hpp>
 #include <engine/studio.hpp>
 #include <Jolt/Jolt.h>
@@ -8,6 +9,7 @@
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Collision/Shape/EmptyShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
@@ -125,6 +127,15 @@ JPH::RefConst<JPH::Shape> primitive(const ColliderPart& p) {
     return new JPH::SphereShape(s.x);
 }
 JPH::RefConst<JPH::Shape> primaryShape(const Object& o, const Level* level = nullptr) {
+    if (auto* tiles = findComponent(o, "Tiles")) {
+        const auto s = j(o.transform.scale);
+        JPH::StaticCompoundShapeSettings parts;
+        for (auto& b : TileMap(tiles->text).boxes())
+            parts.AddShape(JPH::Vec3(b.x + b.width * .5f, b.y + b.height * .5f, 0) * s, JPH::Quat::sIdentity(), new JPH::BoxShape(JPH::Vec3(b.width * .5f, b.height * .5f, .5f) * s, .01f));
+        if (parts.mSubShapes.empty())
+            return new JPH::EmptyShape;
+        return parts.mSubShapes.size() == 1 ? made(JPH::RotatedTranslatedShapeSettings(parts.mSubShapes[0].mPosition, JPH::Quat::sIdentity(), parts.mSubShapes[0].mShapePtr), o) : made(parts, o);
+    }
     if (auto& p = o.customShape)
         return new JPH::RotatedTranslatedShape(j(p->center), partTurn(*p), primitive(*p));
     auto scale = j(o.transform.scale);
@@ -210,6 +221,16 @@ std::vector<Vec3> colliderEdges(const Object& object) {
     struct Release {
         ~Release() { releaseImports(); }
     } release;
+    if (auto* tiles = findComponent(object, "Tiles")) { // The front of each box.
+        std::vector<Vec3> out;
+        const auto s = object.transform.scale;
+        for (auto& b : TileMap(tiles->text).boxes()) {
+            const Vec3 p[]{{b.x * s.x, b.y * s.y, 0}, {(b.x + b.width) * s.x, b.y * s.y, 0}, {(b.x + b.width) * s.x, (b.y + b.height) * s.y, 0}, {b.x * s.x, (b.y + b.height) * s.y, 0}};
+            for (int k = 0; k < 4; k++)
+                out.push_back(p[k]), out.push_back(p[(k + 1) % 4]);
+        }
+        return out;
+    }
     registerTypes();
     auto shape = primaryShape(object);
     // Jolt lists triangles for the inner shape only.
@@ -467,6 +488,12 @@ void Physics::add(const std::vector<size_t>& at, const Level& level, const Shape
             settings.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
             settings.mMassPropertiesOverride.mMass = o.mass;
             settings.mMotionQuality = JPH::EMotionQuality::LinearCast;
+            if (d.level.plane != Plane::None) {
+                settings.mAllowedDOFs = JPH::EAllowedDOFs::TranslationX | JPH::EAllowedDOFs::TranslationY | JPH::EAllowedDOFs::RotationZ;
+                settings.mEnhancedInternalEdgeRemoval = true; // Things slide over the seams of tiles.
+            }
+            if (d.level.plane == Plane::Above) // The ground below slows them down.
+                settings.mGravityFactor = 0, settings.mLinearDamping = settings.mAngularDamping = 4;
         }
         auto id = d.system.GetBodyInterface().CreateAndAddBody(
             settings, (moving || sweeper) ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);
@@ -686,6 +713,8 @@ std::vector<Physics::Contact> Physics::contacts() {
     return std::exchange(data->events, {});
 }
 Vec3 Physics::standing(Vec3 at) const {
+    if (data->level.plane != Plane::None)
+        return at;
     if (auto floor = raycast({at.x, at.y + 1, at.z}, {0, -1, 0}, 1000))
         at = floor->point;
     return {at.x, at.y + .1f, at.z};
@@ -992,12 +1021,13 @@ struct Character::Data {
     Physics::Data& world;
     JPH::Ref<JPH::CharacterVirtual> body;
 };
-Character::Character(Physics& physics, Vec3 feet, float radius, float height) {
-    if (!(radius > .05f && height > 2 * radius))
+Character::Character(Physics& physics, Vec3 feet, float radius, float height, bool box) {
+    if (!(radius > .05f && height > (box ? .1f : 2 * radius)))
         throw std::invalid_argument("Invalid character size");
     JPH::CharacterVirtualSettings s;
     s.mShape = new JPH::RotatedTranslatedShape({0, height / 2, 0}, JPH::Quat::sIdentity(),
-                                               new JPH::CapsuleShape(height / 2 - radius, radius));
+                                               box ? static_cast<JPH::Shape*>(new JPH::BoxShape({radius, height / 2, radius}, .02f)) : new JPH::CapsuleShape(height / 2 - radius, radius));
+    s.mEnhancedInternalEdgeRemoval = box;
     s.mMaxSlopeAngle = JPH::DegreesToRadians(50);
     s.mSupportingVolume = JPH::Plane(JPH::Vec3::sAxisY(), -radius); // Only its lower end can stand on something.
     data = std::make_unique<Data>(*physics.data, new JPH::CharacterVirtual(&s, j(feet), JPH::Quat::sIdentity(), &physics.data->system));

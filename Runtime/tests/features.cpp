@@ -2,9 +2,11 @@
 #include <chrono>
 #include <engine/animation.hpp>
 #include <engine/component.hpp>
+#include <engine/flat.hpp>
 #include <engine/interface.hpp>
 #include <engine/navigation.hpp>
 #include <engine/math.hpp>
+#include <engine/story.hpp>
 #include <engine/studio.hpp>
 #include <engine/terrain.hpp>
 #include <fstream>
@@ -583,9 +585,266 @@ static int navigation() {
     std::cout << "100 x 100 m: " << field->size() << " cells in " << made << " ms, a way across in " << found << " ms\nNavigation passed\n";
     return 0;
 }
+static int stories() {
+    using Kind = Story::Kind;
+    // The file: all kinds, quotes and lines come back, and wrong files are refused.
+    Story s;
+    for (int k = 0; k < int(Kind::Count); k++)
+        s.add(Kind(k), float(k) * 10, -5);
+    s.find(2)->text = "Say \"go\"\nnow {coins}", s.find(1)->ways[0].to = 2, s.find(3)->ways[1].to = 8;
+    CHECK(Story::parse(s.text()).text() == s.text() && s.nodes.size() == 8 && s.find(3)->ways.size() == 2)
+    s.remove(8);
+    CHECK(!s.find(8) && s.find(3)->ways[1].to == 0 && s.add(Kind::Say, 0, 0).id == 8)
+    for (auto text : {"", "story 2\n", "story 1\n", "story 1\nnode 1 start 0 0 0 0 \"\" \"\"\n", "story 1\nnode 1 start 0 0 0 0 \"\" \"\"\nway 7 \"\"\n",
+                      "story 1\nnode 1 start 0 0 0 0 \"\" \"\"\nway 0 \"\"\nnode 1 say 0 0 0 0 \"\" \"\"\nway 0 \"\"\n", "story 1\nnode 1 start 0 0 0 0 \"\" \"\"\nway 0 \"\"\nnode 2 wait 0 0 1 99 \"\" \"\"\nway 0 \"\"\n"})
+        CHECK(rejects([&] { Story::parse(text); }))
+    // A game: words, an answer, a goal that is a checkpoint, a number, a channel, an object that hides.
+    Story t;
+    for (auto kind : {Kind::Start, Kind::Say, Kind::Choose, Kind::Goal, Kind::Change, Kind::Check, Kind::Change, Kind::Object, Kind::Wait, Kind::Say})
+        t.add(kind, 0, 0);
+    auto to = [&](int from, int way, int next) { t.find(from)->ways[way].to = next; };
+    to(1, 0, 2), to(2, 0, 3), to(3, 0, 10), to(3, 1, 4), to(4, 0, 5), to(5, 0, 6), to(6, 0, 7), to(6, 1, 10), to(7, 0, 8), to(8, 0, 9), to(9, 0, 10);
+    t.find(2)->object = "Mira", t.find(2)->text = "Hello";
+    t.find(4)->object = "Place", t.find(4)->text = "Go there";
+    t.find(5)->mode = 1, t.find(5)->value = 5, t.find(6)->value = 5;
+    t.find(7)->mode = 2, t.find(7)->value = 3;
+    t.find(8)->mode = 1, t.find(8)->object = "Lamp";
+    t.find(9)->value = .5f, t.find(10)->text = "End";
+    const auto file = fs::absolute("feature-test.story").string();
+    t.save(file);
+    Level l;
+    l.objects = {thing("Floor", {0, -.5f, 0}, {40, 1, 40}, Body::Fixed), thing("Lamp", {0, 5, 0}, {1, 1, 1}, Body::None), thing("Place", {5, 0, 0}, {1, 1, 1}, Body::None),
+                 thing("Tale", {}, {1, 1, 1}, Body::None, {{"Story", {}, file}})};
+    CHECK(storyProblem(t, *t.find(4), l).empty() && !storyProblem(t, *t.find(3), l).size())
+    t.find(4)->object = "Moon";
+    CHECK(storyProblem(t, *t.find(4), l) == "No object named Moon")
+    Physics physics(l);
+    Character walker(physics, {0, 0, 0});
+    Interface screen;
+    auto play = [&](Components& parts, int steps, ScreenInput in = {}) {
+        std::vector<ScreenShape> shapes;
+        for (int i = 0; i < steps; i++) {
+            shapes = screen.frame(parts.controls(), [&](size_t k) { return parts.object(k).parent; }, parts.kept(), i ? ScreenInput{} : in, 1280, 720);
+            parts.step(1 / 60.f, &walker);
+        }
+        return shapes;
+    };
+    auto says = [](const std::vector<ScreenShape>& shapes, const std::string& words) {
+        return std::any_of(shapes.begin(), shapes.end(), [&](auto& s) { return s.text.starts_with(words); });
+    };
+    Components::Memory memory;
+    std::map<std::string, float> kept;
+    {
+        Components parts(physics);
+        auto shapes = play(parts, 3);
+        CHECK(screen.menu() && says(shapes, "Mira") && says(shapes, "Hello") && says(shapes, "Continue") && parts.kept("story Tale") == 2)
+        for (auto& p : screen.places())
+            CHECK(p.x >= 0 && p.y >= 0 && p.x + p.w <= 1280 && p.y + p.h <= 720)
+        shapes = play(parts, 3, {.accept = true});
+        CHECK(says(shapes, "Yes") && says(shapes, "No"))
+        play(parts, 2, {.along = 1});
+        shapes = play(parts, 3, {.accept = true});
+        CHECK(!screen.menu() && says(shapes, "Go there   5 m") && parts.kept("story Tale") == 4 && !parts.checkpoint())
+        std::vector<size_t> all{0, 1, 2, 3};
+        memory = parts.memory(all), kept = parts.kept();
+    }
+    {
+        Components parts(physics, kept, &memory); // It goes on where it was.
+        CHECK(says(play(parts, 2), "Go there") && parts.kept("story Tale") == 4)
+        walker.place({4.5f, 0, 0});
+        for (int i = 0; i < 10; i++)
+            walker.move({0, -1, 0}, 1 / 60.f), play(parts, 1);
+        CHECK(parts.checkpoint() && parts.checkpoint()->x > 4 && parts.kept("coins") == 5 && parts.on(3) && parts.controls().empty())
+        CHECK(parts.hidden().contains(1))
+        CHECK(says(play(parts, 40), "End"))
+        play(parts, 3, {.accept = true});
+        CHECK(parts.kept("story Tale") == -1 && !screen.menu() && parts.on(3))
+        Components again(physics, parts.kept());
+        play(again, 3);
+        CHECK(!screen.menu() && again.kept("coins") == 5) // once
+    }
+    // A story that never waits stops with an error, and the game goes on.
+    Story round;
+    round.add(Kind::Start, 0, 0).ways[0].to = 2;
+    round.add(Kind::Change, 0, 0).ways[0].to = 2;
+    round.save(file);
+    Components parts(physics);
+    play(parts, 3);
+    CHECK(parts.controls().empty())
+    fs::remove(file);
+    std::cout << "Stories passed\n";
+    return 0;
+}
+static int flatLevels() {
+    TileMap map;
+    CHECK(map.text().empty() || TileMap(map.text()).boxes().empty())
+    for (int x = -3; x < 5; x++)
+        map.set(x, -1, 1), map.set(x, -2, 4095);
+    map.set(2, 3, 70), map.set(9, 9, 5), map.set(9, 9, 0);
+    const TileMap again(map.text());
+    CHECK(again.at(-3, -1) == 1 && again.at(4, -2) == 4095 && again.at(2, 3) == 70 && !again.at(5, -1) && !again.at(9, 9) && !again.at(-1000, 1000))
+    CHECK(again.width == 8 && again.height == 6 && again.left == -3 && again.bottom == -2 && again.text() == map.text())
+    int covered = 0;
+    for (auto& b : again.boxes())
+        covered += b.width * b.height;
+    CHECK(covered == 17 && again.boxes().size() == 2)
+    CHECK(rejects([] { TileMap("0 0 5000 5000 00"); }) && rejects([] { TileMap("0 0 2 1 00"); }) && rejects([] { TileMap("0 0 1 1 0*"); }) && rejects([] { TileMap("x"); }))
+    CHECK(rejects([&] { map.set(1 << 20, 0, 1); }) && map.text() == again.text())
+
+    // A floor of tiles from x = 0 to 20 with a wall at 15, and a player, a ball and a box.
+    TileMap floor;
+    for (int x = 0; x < 20; x++)
+        floor.set(x, -1, 1);
+    for (int y = 0; y < 6; y++)
+        floor.set(15, y, 1);
+    auto make = [&](Plane plane) {
+        auto level = flatLevel(plane);
+        level.objects.push_back(thing("Ground", {}, {1, 1, 1}, Body::Fixed, {{"Tiles", {{"columns", 8}}, "", floor.text()}}));
+        level.objects.push_back(thing("Player", {3, .5f, 0}, {1, 1, 1}, Body::None, {{"Sprite", {{"columns", 8}, {"face", 1}}}, {"SpriteAnimation", {{"first", 2}, {"last", 5}, {"when", 2}}}, {"Player2D", {}}, {"Camera2D", {{"right", 20}}}}));
+        level.objects.push_back(thing("Box", {8, 3, 0}, {1, 1, 1}, Body::Dynamic, {{"Sprite", {}}}));
+        level.objects.back().transform.rotation = {0, 0, .4f};
+        for (auto& o : level.objects)
+            o.model = "@square";
+        return level;
+    };
+    auto level = make(Plane::Side);
+    const auto file = fs::temp_directory_path() / "aqua-flat.level";
+    level.save(file);
+    const auto loaded = Level::load(file);
+    CHECK(loaded.plane == Plane::Side && loaded.objects[0].components[0].text == floor.text())
+    level.plane = Plane::None, level.save(file);
+    CHECK(Level::load(file).plane == Plane::None)
+    level.plane = Plane::Side;
+    fs::remove(file);
+
+    auto marks = level;
+    auto start = playerStart(marks);
+    CHECK(start && std::abs(start->position.x - 3) < .001f && std::abs(start->position.y) < .01f)
+    Physics physics(level);
+    Components parts(physics);
+    FlatPlayer player(level);
+    std::optional<Character> body;
+    player.enter(body, physics, physics.standing(start->position));
+    Vec3 velocity{};
+    float top = 0;
+    auto go = [&](int steps, float side, float ahead, bool jump, bool held) {
+        for (int i = 0; i < steps; i++) {
+            velocity = player.walk(*body, velocity, side, ahead, false, jump && !i, held, 1 / 120.f);
+            physics.step(1 / 120.f), parts.step(1 / 120.f, &*body);
+            top = std::max(top, body->feet().y);
+        }
+    };
+    go(60, 0, 0, false, false);
+    CHECK(body->grounded() && std::abs(body->feet().y) < .05f)
+    go(10, 0, 0, false, false), go(90, 0, 0, true, true);
+    CHECK(top > 2.9f && top < 3.7f)
+    top = 0, go(90, 0, 0, true, false);
+    CHECK(top > .3f && top < 2.5f) // A short press.
+    go(120, 1, 0, false, false);
+    CHECK(body->feet().x > 6 && std::abs(body->feet().z) < .001f && std::abs(body->feet().y) < .05f)
+    auto poses = physics.matrices();
+    CHECK(std::abs(poses[1].m[12] - body->feet().x) < .1f)
+    const auto camera = *parts.view(&*body, 0, 0, 70, 1.f);
+    CHECK(camera.ortho > 0 && camera.target.x >= 5.9f && camera.target.x <= 14.1f)
+    auto pictures = parts.pictures(poses, camera, 1.f);
+    CHECK(pictures.size() == 3)
+    CHECK(std::abs(physics.matrices()[2].m[14]) < .001f && std::abs(std::abs(poses[2].m[10]) - 1) < .001f) // The box stays in the plane, and turns only in it.
+    CHECK(poses[2].m[13] > .3f && poses[2].m[13] < 1.2f)
+    go(900, 1, 0, false, false);
+    CHECK(body->feet().x < 15 && body->feet().x > 9) // The wall holds the player, and the box the player pushes.
+
+    auto over = make(Plane::Above);
+    Physics field(over);
+    Components others(field);
+    FlatPlayer walker(over);
+    walker.enter(body, field, {3, 2, 0});
+    velocity = {};
+    for (int i = 0; i < 120; i++) {
+        velocity = walker.walk(*body, velocity, 0, 1, false, true, true, 1 / 120.f);
+        field.step(1 / 120.f), others.step(1 / 120.f, &*body);
+    }
+    CHECK(body->feet().y > 5 && std::abs(body->feet().x - 3) < .01f && std::abs(field.matrices()[2].m[13] - 3) < .01f) // Nothing falls.
+    for (int i = 0; i < 300; i++)
+        velocity = walker.walk(*body, velocity, 0, -1, false, false, false, 1 / 120.f);
+    CHECK(body->feet().y > -.1f && body->feet().y < 1.f) // The tiles hold the player here also.
+
+    // Hurt and Checkpoint tell the program.
+    auto trap = make(Plane::Side);
+    trap.objects.push_back(thing("Spikes", {6, .5f, 0}, {1, 1, 1}, Body::Fixed, {{"Hurt", {}}}));
+    trap.objects.push_back(thing("Flag", {4.5f, .5f, 0}, {1, 1, 1}, Body::Fixed, {{"Checkpoint", {}}}));
+    trap.objects[3].trigger = trap.objects[4].trigger = true;
+    Physics danger(trap);
+    Components told(danger);
+    FlatPlayer runner(trap);
+    runner.enter(body, danger, {3, 0, 0});
+    velocity = {};
+    bool back = false;
+    for (int i = 0; i < 240 && !back; i++) {
+        velocity = runner.walk(*body, velocity, 1, 0, false, false, false, 1 / 120.f);
+        danger.step(1 / 120.f), told.step(1 / 120.f, &*body);
+        back = told.sentBack();
+    }
+    CHECK(back && !told.sentBack() && told.checkpoint() && told.checkpoint()->x > 3.5f && told.checkpoint()->x < 5.5f)
+    std::cout << "2D passed\n";
+    return 0;
+}
+// Plays the two games that a new 2D project can begin with, to the end.
+static int flatGames(const fs::path& assets) {
+    struct Way {
+        float x, y;             // y: from above only.
+        bool jump = false;
+        std::string wait = {};  // First wait until this object is at x between low and high.
+        float low = 0, high = 0;
+    };
+    const std::vector<Way> side{{5, 0}, {7.5f, 0, true}, {8.7f, 0}, {12.5f, 0, true}, {14.5f, 0}, {19, 0, true}, {20.3f, 0}, {22, 0, true}, {23.9f, 0}, {24, 0, true}, {26.5f, 0}, {28.5f, 0, true}, {30.3f, 0},
+                                {32.7f, 0, false, "Lift", 32.4f, 32.6f}, {38, 0, true, "Lift", 35.4f, 35.6f}, {40, 0, false, "Slime", 43.5f, 45}, {42.5f, 0, true}, {43.7f, 0}, {48, 0, true}, {58, 0}};
+    const std::vector<Way> above{{0, 8.5f}, {1.5f, 8.5f}, {-10.5f, 8.5f}, {-10.5f, -5.5f}, {-8.5f, -5.5f}, {-8.5f, -.5f}, {10.5f, -.5f}, {10.5f, -7.5f}, {10.5f, -.5f}, {7.5f, -.5f}, {7.5f, 5.5f}};
+    for (const char* name : {"Platformer", "Above"}) {
+        const auto level = Level::load(assets / "flat" / (std::string(name) + ".level"));
+        auto marks = level;
+        Physics physics(level);
+        Components parts(physics);
+        FlatPlayer player(level);
+        std::optional<Character> body;
+        player.enter(body, physics, physics.standing(playerStart(marks)->position));
+        Vec3 velocity{};
+        const bool falls = level.plane == Plane::Side;
+        auto& ways = falls ? side : above;
+        size_t leg = 0;
+        int step = 0, air = -1; // Since the jump.
+        for (; leg < ways.size() && step < 120 * 90; step++) {
+            auto& way = ways[leg];
+            const auto feet = body->feet();
+            bool go = true;
+            if (air < 0 && !way.wait.empty()) {
+                const auto at = std::find_if(level.objects.begin(), level.objects.end(), [&](auto& o) { return o.name == way.wait; }) - level.objects.begin();
+                const float x = physics.matrices()[at].m[12];
+                go = x > way.low && x < way.high;
+            }
+            if (go && air < 0 && (body->grounded() || !falls))
+                air = 0;
+            const float dx = way.x - feet.x, dy = way.y - feet.y;
+            auto toward = [&](float d) { return air < 0 || std::abs(d) < .05f ? 0.f : std::clamp(d * 4, -1.f, 1.f); };
+            velocity = player.walk(*body, velocity, toward(dx), falls ? 0 : toward(dy), false, way.jump && !air, way.jump, 1 / 120.f);
+            physics.step(1 / 120.f), parts.step(1 / 120.f, &*body);
+            if (parts.sentBack() || body->feet().y < player.bottom) {
+                std::cerr << name << ": lost on the way to " << way.x << " at " << body->feet().x << " " << body->feet().y << "\n";
+                return 1;
+            }
+            if (air >= 0 && ++air > 5 && std::abs(dx) < .2f && (falls ? body->grounded() : std::abs(dy) < .2f))
+                leg++, air = -1;
+        }
+        if (leg < ways.size() || !parts.on(1) || !parts.on(2)) {
+            std::cerr << name << ": stuck on the way to " << ways[std::min(leg, ways.size() - 1)].x << " at " << body->feet().x << " " << body->feet().y << ", coins " << parts.kept("taken 1") << "\n";
+            return 1;
+        }
+        std::cout << name << " can be won in " << step / 120 << " s\n";
+    }
+    return 0;
+}
 int main(int argc, char** argv) {
     try {
-        return physicsMaterials() || detailGroups() || particles() || configurableJoints() || ragdoll(argc > 1 ? argv[1] : "Runtime/assets") || screens() || navigation();
+        return physicsMaterials() || detailGroups() || particles() || configurableJoints() || ragdoll(argc > 1 ? argv[1] : "Runtime/assets") || screens() || navigation() || stories() || flatLevels() || flatGames(argc > 1 ? argv[1] : "Runtime/assets");
     } catch (const std::exception& e) {
         std::cerr << "Unexpected exception: " << e.what() << "\n";
         return 1;

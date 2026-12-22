@@ -1,0 +1,326 @@
+#include <engine/interface.hpp>
+#include <engine/log.hpp>
+#include <engine/math.hpp>
+#include <engine/story.hpp>
+#include <algorithm>
+#include <format>
+#include <fstream>
+#include <iomanip>
+#include <sstream>
+namespace engine {
+using Kind = Story::Kind;
+static constexpr const char* names[]{"start", "say", "choose", "goal", "wait", "check", "change", "object"}; // As Kind.
+static constexpr int modeCounts[]{1, 1, 1, 2, 3, 3, 4, 4};
+const char* Story::modes(Kind kind) {
+    switch (kind) {
+    case Kind::Wait: return "Some seconds\0Until a channel is on\0Until a channel is off\0";
+    case Kind::Check: return "A number is at least\0A number is less than\0A channel is on\0";
+    case Kind::Change: return "Set a number\0Add to a number\0Turn a channel on\0Turn it off again\0";
+    case Kind::Object: return "Show it\0Hide it\0Play its sound\0Play a clip\0";
+    default: return nullptr;
+    }
+}
+bool Story::channel(const Node& n) { return (n.kind == Kind::Wait && n.mode > 0) || ((n.kind == Kind::Check || n.kind == Kind::Change) && n.mode >= 2); }
+Story::Node* Story::find(int id) {
+    auto it = std::find_if(nodes.begin(), nodes.end(), [&](auto& n) { return n.id == id; });
+    return it == nodes.end() ? nullptr : &*it;
+}
+Story::Node& Story::add(Kind kind, float x, float y) {
+    Node n;
+    for (auto& other : nodes)
+        n.id = std::max(n.id, other.id);
+    n.id++, n.kind = kind, n.x = x, n.y = y;
+    n.ways.resize(kind == Kind::Check || kind == Kind::Choose ? 2 : 1);
+    if (kind == Kind::Choose)
+        n.ways[0].text = "Yes", n.ways[1].text = "No";
+    if (kind == Kind::Goal)
+        n.value = 1.5f, n.mode = 1;
+    if (kind == Kind::Wait || kind == Kind::Check || kind == Kind::Change)
+        n.value = 1;
+    if (kind == Kind::Check || kind == Kind::Change)
+        n.text = "coins";
+    return nodes.emplace_back(std::move(n));
+}
+void Story::remove(int id) {
+    std::erase_if(nodes, [&](auto& n) { return n.id == id; });
+    for (auto& n : nodes)
+        for (auto& w : n.ways)
+            if (w.to == id)
+                w.to = 0;
+}
+std::string Story::text() const {
+    std::ostringstream out;
+    out << "story 1\n";
+    for (auto& n : nodes) {
+        out << std::format("node {} {} {:.6g} {:.6g} {} {:.6g} ", n.id, names[size_t(n.kind)], n.x, n.y, n.mode, n.value) << std::quoted(n.object) << " " << std::quoted(n.text) << "\n";
+        for (auto& w : n.ways)
+            out << "way " << w.to << " " << std::quoted(w.text) << "\n";
+    }
+    return out.str();
+}
+Story Story::parse(const std::string& text, const std::string& file) {
+    Story out;
+    std::istringstream in(text);
+    auto fail = [&](const std::string& why) { throw std::runtime_error(file + ": " + why); };
+    std::string word, kind;
+    int version = 0;
+    if (!(in >> word >> version) || word != "story" || version != 1)
+        fail("this is not a story, or it needs a later AQUA");
+    while (in >> word) {
+        if (word == "node") {
+            Node n;
+            if (!(in >> n.id >> kind >> n.x >> n.y >> n.mode >> n.value >> std::quoted(n.object) >> std::quoted(n.text)))
+                fail(std::format("a wrong step after {} steps", out.nodes.size()));
+            auto it = std::find(std::begin(names), std::end(names), kind);
+            if (it == std::end(names))
+                fail("unknown step " + kind);
+            n.kind = Kind(it - std::begin(names));
+            if (n.id < 1 || n.id > 1'000'000 || out.find(n.id))
+                fail(std::format("the number {} is wrong or used twice", n.id));
+            if (n.mode < 0 || n.mode >= modeCounts[size_t(n.kind)] || (channel(n) && (n.value < 1 || n.value > 64)) || (n.kind == Kind::Goal && !(n.value > 0)))
+                fail(std::format("step {} has a wrong value", n.id));
+            out.nodes.push_back(std::move(n));
+        } else if (word == "way" && !out.nodes.empty()) {
+            Way w;
+            if (!(in >> w.to >> std::quoted(w.text)))
+                fail(std::format("step {} has a wrong way", out.nodes.back().id));
+            out.nodes.back().ways.push_back(std::move(w));
+        } else
+            fail("unknown word " + word);
+    }
+    if (std::count_if(out.nodes.begin(), out.nodes.end(), [](auto& n) { return n.kind == Kind::Start; }) != 1)
+        fail("a story has one start");
+    for (auto& n : out.nodes) {
+        const size_t least = n.kind == Kind::Check ? 2 : 1, most = n.kind == Kind::Choose ? answers : least;
+        if (n.ways.size() < least || n.ways.size() > most)
+            fail(std::format("step {} has a wrong number of ways", n.id));
+        for (auto& w : n.ways)
+            if (w.to && !out.find(w.to))
+                fail(std::format("step {} goes to {}, which is not there", n.id, w.to));
+    }
+    return out;
+}
+Story Story::load(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    if (!in)
+        throw std::runtime_error("Cannot open " + file.string());
+    std::ostringstream all;
+    all << in.rdbuf();
+    return parse(all.str(), file.filename().string());
+}
+void Story::save(const std::filesystem::path& file) const {
+    const auto out = text();
+    parse(out, file.filename().string());
+    auto fresh = file;
+    fresh += ".tmp";
+    {
+        std::ofstream to(fresh, std::ios::binary);
+        if (!(to << out) || !to.flush())
+            throw std::runtime_error("Cannot write " + fresh.string());
+    }
+    std::filesystem::rename(fresh, file);
+}
+std::string storyProblem(const Story& story, const Story::Node& n, const Level& level) {
+    auto object = [&]() -> std::string {
+        if (n.object.empty())
+            return n.kind == Kind::Goal ? "Choose a place" : "Choose an object";
+        auto it = std::find_if(level.objects.begin(), level.objects.end(), [&](auto& o) { return o.name == n.object; });
+        if (it == level.objects.end())
+            return "No object named " + n.object;
+        return n.kind == Kind::Object && n.mode == 2 && it->sound.file.empty() ? n.object + " has no sound" : "";
+    };
+    switch (n.kind) {
+    case Kind::Start: return n.ways[0].to ? "" : "Add the first step";
+    case Kind::Say: return n.text.empty() ? "Write the words" : "";
+    case Kind::Choose: return std::any_of(n.ways.begin(), n.ways.end(), [](auto& w) { return w.text.empty(); }) ? "An answer has no words" : "";
+    case Kind::Goal: return object();
+    case Kind::Object: return n.mode == 3 && n.text.empty() ? "Write the name of the clip" : object();
+    case Kind::Check:
+    case Kind::Change: return !Story::channel(n) && n.text.empty() ? "Write the name of the number" : "";
+    default: return "";
+    }
+}
+namespace {
+Control part(const char* type, std::string text, std::map<std::string, float> values) {
+    Component c{type, {}};
+    for (auto& f : findComponent(type)->fields)
+        c.values[f.name] = f.value;
+    for (auto& [name, value] : values)
+        c.values.at(name) = value;
+    c.text = std::move(text);
+    Control out(c);
+    out.loose = true;
+    return out;
+}
+struct Teller : Behaviour { // Runs a Story.
+    Story story;
+    std::string name;
+    int channel, now = 0; // now: the step that waits. 0: none.
+    bool once, begun = false;
+    float left = 0;
+    std::set<int> held;           // Channels that this story turned on.
+    std::vector<Control> shown;   // Its part of the screen.
+    size_t first = 0;             // Of the buttons in it.
+    explicit Teller(const Component& c) : channel(int(c.values.at("channel"))), once(c.values.at("once") > 0) {
+        if (c.file.empty())
+            throw std::runtime_error("Choose the .story file, or make one in Tools > Story.");
+        story = Story::load(c.file);
+    }
+    void start() override { name = "story " + world->object(self).name; }
+    void update(float dt) override {
+        if (!begun) { // Not in start(): load() comes after that.
+            if (channel && !world->on(channel))
+                return;
+            begun = true;
+            if (!once || world->kept(name) >= 0)
+                go(std::find_if(story.nodes.begin(), story.nodes.end(), [](auto& n) { return n.kind == Kind::Start; })->ways[0].to);
+            return;
+        }
+        auto* n = story.find(now);
+        if (!n) {
+            if (!once && channel && !world->on(channel))
+                begun = false; // Again when the channel goes on the next time: somebody to talk to.
+            return;
+        }
+        switch (n->kind) {
+        case Kind::Say:
+        case Kind::Choose:
+            for (size_t k = first; k < shown.size(); k++)
+                if (shown[k].clicks)
+                    return go(n->ways[k - first].to);
+            break;
+        case Kind::Goal: {
+            auto* walker = world->walker();
+            const auto places = world->find(n->object);
+            if (!walker || places.empty())
+                break;
+            const auto way = world->position(places[0]) - walker->feet();
+            const float far = length(world->ground(way));
+            const bool above = world->plane() == Plane::Above;
+            if (far <= n->value && (above || std::abs(way.y) <= std::max(n->value, 2.5f)) && (!n->mode || above || walker->grounded())) {
+                if (n->mode)
+                    world->checkpoint(walker->feet());
+                return go(n->ways[0].to);
+            }
+            if (!shown.empty())
+                shown.back().settings.text = std::format("{}   {:.0f} m", n->text, far);
+            break;
+        }
+        case Kind::Wait:
+            if (n->mode ? world->on(int(n->value)) == (n->mode == 1) : (left -= dt) <= 0)
+                go(n->ways[0].to);
+            break;
+        default: break;
+        }
+    }
+    void go(int to) { // Does each step until one that waits.
+        for (int steps = 0;; steps++) {
+            now = to, shown.clear();
+            auto* n = story.find(to);
+            world->keep(name, n ? float(to) : -1.f);
+            if (!n || enter(*n))
+                return;
+            if (steps == 1000)
+                throw std::runtime_error("the story goes round without a step that waits");
+            to = n->ways[n->kind == Kind::Check && !holds(*n)].to;
+        }
+    }
+    bool holds(const Story::Node& n) const {
+        if (n.mode == 2)
+            return world->on(int(n.value));
+        return (world->kept(n.text) >= n.value) == (n.mode == 0);
+    }
+    bool enter(const Story::Node& n) { // True: it waits.
+        switch (n.kind) {
+        case Kind::Say:
+        case Kind::Choose: talk(n); return true;
+        case Kind::Wait: left = n.value; return true;
+        case Kind::Goal:
+            if (world->find(n.object).empty()) {
+                warn("story", "{}: no place named {}", name, n.object);
+                return false; // The story does not stop here for ever.
+            }
+            if (!n.text.empty()) {
+                shown.push_back(part("Canvas", "", {{"order", 40}}));
+                shown.push_back(part("Image", "", {{"anchor_y", 0}, {"y", 16}, {"width", std::min(1200.f, 140 + 13.f * float(n.text.size()))}, {"height", 44}, {"red", .05f}, {"green", .07f}, {"blue", .1f}, {"opacity", .7f}, {"corner", 8}}));
+                shown.push_back(part("Text", n.text, {{"anchor_y", 0}, {"y", 16}, {"width", 1200}, {"height", 44}, {"size", 24}, {"align", 1}}));
+            }
+            return true;
+        case Kind::Change:
+            if (n.mode < 2)
+                world->keep(n.text, n.value + (n.mode ? world->kept(n.text) : 0));
+            else if (const int c = int(n.value); n.mode == 2 ? held.insert(c).second : held.erase(c) > 0)
+                world->send(c, n.mode == 2);
+            return false;
+        case Kind::Object: {
+            const auto all = world->find(n.object);
+            if (all.empty())
+                warn("story", "{}: no object named {}", name, n.object);
+            for (auto i : all)
+                if (n.mode < 2)
+                    world->show(i, n.mode == 0);
+                else if (n.mode == 3)
+                    world->animate(i, n.text);
+                else if (world->object(i).sound.file.empty())
+                    warn("story", "{}: {} has no sound", name, n.object);
+                else
+                    world->play(i);
+            return false;
+        }
+        default: return false;
+        }
+    }
+    void talk(const Story::Node& n) {
+        // Lines of about 74 letters.
+        int lines = n.text.empty() ? 0 : 1;
+        for (size_t i = 0, along = 0; i < n.text.size(); i++)
+            if (n.text[i] == '\n' || ++along > 74)
+                lines++, along = 0;
+        const bool asks = n.kind == Kind::Choose;
+        const float words = 30.f * float(lines), top = n.object.empty() ? 14.f : 46.f, buttons = asks ? 44.f * float(n.ways.size()) : 44.f, high = top + words + buttons + 20;
+        // In units of a 1280 x 720 screen. from: under the upper edge of the box.
+        auto at = [&](float from, float h) { return std::map<std::string, float>{{"anchor_y", 1}, {"y", from + h - high - 24}, {"width", 860}, {"height", h}}; };
+        auto with = [](std::map<std::string, float> a, std::map<std::string, float> b) { return b.merge(a), b; };
+        shown.push_back(part("Canvas", "", {{"menu", 1}, {"order", 50}}));
+        shown.push_back(part("Image", "", with(at(0, high), {{"width", 900}, {"red", .05f}, {"green", .07f}, {"blue", .1f}, {"opacity", .9f}, {"corner", 12}})));
+        if (!n.object.empty())
+            shown.push_back(part("Text", n.object, with(at(12, 30), {{"size", 24}, {"red", .46f}, {"green", .93f}, {"blue", .85f}})));
+        if (lines)
+            shown.push_back(part("Text", n.text, with(at(top, words), {{"size", 24}})));
+        first = shown.size();
+        if (asks)
+            for (size_t k = 0; k < n.ways.size(); k++)
+                shown.push_back(part("Button", n.ways[k].text, with(at(top + words + 10 + 44 * float(k), 38), {{"size", 22}})));
+        else
+            shown.push_back(part("Button", "Continue", with(at(top + words + 10, 38), {{"width", 150}, {"x", 355}, {"size", 20}})));
+    }
+    std::vector<Control*> screen() override {
+        std::vector<Control*> out;
+        for (auto& c : shown)
+            out.push_back(&c);
+        return out;
+    }
+    std::vector<float> save() const override {
+        std::vector<float> out{float(begun), float(now), left};
+        out.insert(out.end(), held.begin(), held.end());
+        return out;
+    }
+    void load(const std::vector<float>& v) override {
+        begun = v.at(0) > 0, now = int(v.at(1));
+        for (size_t k = 3; k < v.size(); k++)
+            if (held.insert(int(v[k])).second)
+                world->send(int(v[k]), true);
+        if (auto* n = story.find(now); n && enter(*n)) // It waited there, so this changes nothing in the level.
+            left = v.at(2);
+    }
+};
+} // namespace
+std::vector<ComponentType> storyTypes() {
+    return {{"Story",
+             "Tells a story with dialogue, answers and goals. Edit it in Tools > Story",
+             {{"channel", 0, 0, 64, true, "0: when play starts. Else when this channel is on."}, {"once", 1, 0, 1, true, "Not again after its end, also when the player comes back to this level. Off, with a channel: each time that the channel goes on"}},
+             ComponentType::Needs::Nothing,
+             makeBehaviour<Teller>,
+             ".story"}};
+}
+} // namespace engine

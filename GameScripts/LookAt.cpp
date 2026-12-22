@@ -15,10 +15,13 @@ struct Code : Behaviour {
         if (!walker)
             return;
         auto t = world->object(self).transform;
-        auto way = flat(walker->feet() - t.position);
+        const bool deep = world->plane() == Plane::None;
+        auto way = walker->feet() - t.position;
+        way = deep ? flat(way) : Vec3{way.x, way.y, 0};
         if (length(way) > sees || length(way) < .01f)
             return;
-        t.rotation.y += std::clamp(wrap(-std::atan2(way.x, way.z) - t.rotation.y), -speed * dt, speed * dt);
+        auto& angle = deep ? t.rotation.y : t.rotation.z; // In 2D its right side looks at the player.
+        angle += std::clamp(wrap(-(deep ? std::atan2(way.x, way.z) : std::atan2(way.y, way.x)) - angle), -speed * dt, speed * dt);
         world->move(self, t.position, t.rotation);
     }
 };

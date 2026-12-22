@@ -284,7 +284,7 @@ void Sounds::update(Components& world, const std::vector<Matrix>& places, const 
         for (auto& [i, v] : data->voices) {
             if (v.sound.reach > 0) {
                 auto& m = places.at(i).m;
-                Vec3 way = Vec3{m[12], m[13], m[14]} - ear.eye;
+                Vec3 way = Vec3{m[12], m[13], m[14]} - (ear.ortho > 0 ? ear.target : ear.eye); // A flat view hears from its middle.
                 float far0 = length(way), loud = std::clamp(1 - far0 / v.sound.reach, 0.f, 1.f);
                 float side = far0 > 1e-3f ? dot(way, right) / std::max(far0, 1.f) : 0; // Within a meter it moves to the middle.
                 v.wanted[0] = loud * loud * std::cos((side + 1) * pi / 4) * 1.4142f;

@@ -20,7 +20,7 @@
                     in.x = io.MousePos.x - vx, in.y = io.MousePos.y - vy, in.down = ui::IsMouseDown(0);
                 auto key = [&](ImGuiKey k) { return int(!io.WantTextInput && ui::IsKeyPressed(k, false)); };
                 in.across = key(ImGuiKey_RightArrow) - key(ImGuiKey_LeftArrow), in.along = key(ImGuiKey_DownArrow) - key(ImGuiKey_UpArrow);
-                in.accept = key(ImGuiKey_Enter), in.back = key(ImGuiKey_Escape), in.screen = key(ImGuiKey_Tab);
+                in.accept = key(ImGuiKey_Enter) | key(ImGuiKey_Space), in.back = key(ImGuiKey_Escape), in.screen = key(ImGuiKey_Tab);
             }
         } else {
             drafts = sim ? decltype(drafts){} : controlsOf(level);
@@ -41,7 +41,7 @@
         canvas()->PushClipRect({float(vx), float(vy)}, {float(vx + vw), float(vy + vh)});
         drawInterface(*canvas(), shapes, *gpu, float(vx), float(vy));
         for (auto& p : screens.places()) {
-            check.where["screen " + level.objects[p.object].name] = {vx + p.x + p.w / 2, vy + p.y + p.h / 2};
+            check.where["screen " + (p.control->loose ? p.control->settings.text : level.objects[p.object].name)] = {vx + p.x + p.w / 2, vy + p.y + p.h / 2};
             if (!sim && int(p.object) == selected)
                 canvas()->AddRect({vx + p.x, vy + p.y}, {vx + p.x + p.w, vy + p.y + p.h}, 0xffdce676, 0, 2);
         }

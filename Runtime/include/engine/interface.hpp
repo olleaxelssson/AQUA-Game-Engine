@@ -14,6 +14,7 @@ struct Control {
     bool changed = false;
     // Canvas: open is by its key or from the start, powered is by its channel, and closed hides it until that goes off.
     bool open = false, powered = false, closed = false;
+    bool loose = false; // Not of an object in the level. It belongs to the loose Canvas before it.
     explicit Control(const Component& full);
     float of(const char* field) const { return settings.values.at(field); }
     bool shown() const { return open || (powered && !closed); }

@@ -2,6 +2,37 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-22 (61) — Story editor
+
+**Tools > Story** edits a graph of steps, in the way of articy, and games run it.
+
+- **File.** `.story` is a text file with steps and ways between them (`engine/story.hpp`). A wrong file gives an error and is never written over. Steps name objects, as Agent and cutscenes do.
+- **Component.** Story runs the graph to the next step that waits. The place in the graph is a kept number (`story <object>`) and is also in the saved state of the component. A graph that never waits stops with an error.
+- **Screen.** Dialogue and goals are controls of `Interface`, so the mouse, the keys and a gamepad work in AQUA and in games without new code there. New for that: `Behaviour::screen()` gives controls that belong to no object (`Control::loose`).
+- **AQUA.** Our own canvas with ImGui draw lists, without a new library: add, move, connect, delete, zoom, undo, problems in red, and the running step in yellow. Objects and new places are chosen in the 3D or 2D view, and goals show there as rings. The code is in `Studio/story.inl`.
+- **Play.** A 3D level with a Story starts with the player at **Player start**. Space also accepts in menus in AQUA, as in games.
+- **Tests.** `Runtime/tests/features.cpp`: the file, wrong files, dialogue, an answer, a goal, a checkpoint, saving in the middle, `once`, an endless graph. `Scripts/TestFeatures.ps1`: the level Story is edited with the mouse (a new place, a new step, words, undo), and the exported game is played to the end with the keys and with the mouse.
+- Verified: feature and core tests, RenderTests and DetailTests on three graphics APIs, the 15 suites of AQUA, TestColliders, and the ten example levels. The Story window, dialogue, goals and rings were looked at in pictures. A connection was pulled from pin to step with simulated input.
+- Not verified: a person using the window or a gamepad, pulling a connection with a real mouse, stories inside a Region, and very large graphs.
+- Known limits: no voice file or portrait for a line, no translations, no step to another level, no notes or groups in the graph, one step selected at a time. A renamed object must be chosen again.
+
+## 2026-12-22 (60) — 2D games
+
+**New project** now begins with the choice of a 3D or a 2D game. A 2D level is a normal level with one more optional section, `PLANE` (1: from the side, 2: from above). So undo, prefabs, components, scripts, menus, saving and export are the same code.
+
+- **Pictures.** Sprite and Tiles take the place of the object's model. `Lighting::sprites` draws them by layer, one instanced draw for each run of the same sheet. A 2D view has no perspective (`Camera::ortho`), sky, ambient occlusion or tone curve, so a picture keeps its colors.
+- **Tiles.** `TileMap` (`engine/flat.hpp`) keeps the map in the text of the component, up to 262,144 cells. Physics joins solid cells to large boxes, so a body does not catch on the seams.
+- **Physics.** Jolt, with dynamic bodies held in the plane. From above there is no gravity.
+- **Player.** `FlatPlayer` is used by AQUA and by games: short and high jumps, double jumps, and a jump shortly after an edge or shortly before the ground.
+- **AQUA.** A flat view with a grid and the frame of the camera, handles in the plane, a sheet to click pictures in, and the Tiles panel (paint, erase, box, fill, pick) with one undo step for each stroke. The code is in `Studio/flat.inl`.
+- **New for all levels.** Hurt and Checkpoint. Collect, Door, Follow and LookAt know 2D levels (`Components::ground`).
+- **Starts.** Platformer and From above, made by `Scripts/Make2D.py`. They are also example levels.
+- **Tests.** `Runtime/tests/features.cpp` checks maps, movement and the plane, and a bot plays both starts to the end. `Scripts/TestFeatures.ps1` edits, saves and exports both levels, and makes a new project of each kind with the mouse.
+- **Forest benchmark** (Direct3D 11, 1280 x 720, the build from before entry 58 and this one, three runs each in mixed order, median frame time at 10,000 trees): 4.99 to 5.03 ms before and 5.06 to 5.17 ms after. That is about 2 % more, close to the difference between runs. The cause was not looked for.
+- Verified: feature and core tests, RenderTests and DetailTests on three graphics APIs, the 15 suites of AQUA, TestColliders, and the nine example levels. The places in AQUA and in exported games agree to 0.0000 m, and the three APIs draw the 2D levels alike. The New project window, the Tiles panel, the handles and both games were looked at in pictures.
+- Not verified: a person playing with keys or a gamepad, zoom and pan with a real mouse, the Fill and Pick tools, LookAt, Follow and Door in 2D, and the speed of very large maps.
+- Known limits: no 2D lights, slopes, platforms to jump through or tiles that choose their own edges. No rain or snow in 2D. Particles are drawn over all sprites. Previews of prefabs do not show sprites. The last picture of a sheet with 64 x 64 pictures cannot be painted.
+
 ## 2026-12-22 (59) — Navigation
 
 The last open point of [AQUA-Next-Steps.md](AQUA-Next-Steps.md). The code is our own, without a new library. The method follows Recast (zlib license), and `navigation.hpp` says so.

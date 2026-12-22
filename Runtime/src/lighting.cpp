@@ -1,4 +1,5 @@
 #include "internal.hpp"
+#include <engine/flat.hpp>
 #include <engine/log.hpp>
 #include <engine/graph.hpp>
 #include <bgfx/bgfx.h>
@@ -368,6 +369,7 @@ struct Lighting::Data {
     std::vector<bool> shown; // Objects that are visible, with their parents.
     Air air;
     std::vector<Particles> particles;
+    std::vector<Sprites> sprites;
     bgfx::VertexBufferHandle drops = BGFX_INVALID_HANDLE;
     static constexpr int mostDrops = 12000;
     static constexpr float rainWidth = 24, roofWidth = 40; // Meters around the camera.
@@ -527,10 +529,11 @@ struct Lighting::Data {
         cascades(level, cam, float(width) / height, homogeneous, cascadeVP, splits);
         Matrix view, proj, cameraVP;
         bx::mtxLookAt(view.m, vec(cam.eye), vec(cam.target), vec(cam.up));
-        bx::mtxProj(proj.m, cam.fov, float(width) / height, cam.nearPlane, cam.farPlane, homogeneous);
+        lens(proj.m, cam, float(width) / height, homogeneous);
         bx::mtxMul(cameraVP.m, view.m, proj.m);
         placeLamps(level, far, cam, cameraVP, homogeneous);
-        const float perMeter = height / (2 * std::tan(bx::toRad(cam.fov) / 2)); // Pixels one meter fills at 1 m.
+        // Pixels one meter fills at 1 m. A flat view shows all as large as at its target.
+        const float perMeter = cam.ortho > 0 ? height * length(cam.target - cam.eye) / cam.ortho : height / (2 * std::tan(bx::toRad(cam.fov) / 2));
         const Sides camera(cameraVP, homogeneous);
         auto sun = bx::normalize(vec(level.sun));
         Receivers receivers[3] = {{camera, cam, sun, cam.nearPlane, splits[0], cascadeVP[0]},
@@ -600,7 +603,7 @@ struct Lighting::Data {
             auto& o = level.objects[i];
             visible.push_back(o.visible && (o.parent < 0 || visible.at(o.parent)));
             auto s = shapes.find(o.model);
-            if (!visible.back() || o.terrain || s == shapes.end())
+            if (!visible.back() || o.terrain || s == shapes.end() || findPicture(o))
                 continue;
             auto& box = bounds.at(o.model);
             float scale = largestScale(poses[i]);
@@ -1052,6 +1055,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     for (auto name : {"bright", "down", "up", "tonemap", "fxaa", "ssao", "blur", "copy"})
         d.post[name] = program(root, name, "screen");
     d.extra["particles"] = program(root, "particles");
+    d.extra["sprite"] = program(root, "sprite");
     d.extra["bake"] = program(root, "bake");
     d.extra["color"] = program(root, "impostor");
     d.extra["color after depth"] = program(root, "farlit", "impostor");
@@ -1216,6 +1220,7 @@ uint16_t Lighting::pictureOf(const std::string& file) const {
     return it == data->images.end() ? UINT16_MAX : it->second.idx;
 }
 void Lighting::particles(std::vector<Particles> emitters) { data->particles = std::move(emitters); }
+void Lighting::sprites(std::vector<Sprites> pictures) { data->sprites = std::move(pictures); }
 void Lighting::setMesh(const std::string& key, std::vector<LitVertex> v, bool detail) {
     if (key.size() < 2 || key[0] != '@' || findShape(key) || v.empty() || v.size() % 3)
         throw std::invalid_argument("A mesh made in code needs whole triangles and its own @ name: " + key);
@@ -1472,6 +1477,12 @@ std::optional<size_t> Lighting::pick(const Level& level, std::span<const Matrix>
         auto origin = bx::mul(vec(eye), inverse.m);
         // Keep the inverse-transformed ray unnormalized so distances compare across scales.
         auto direction = bx::sub(bx::mul(bx::add(vec(eye), vec(ray)), inverse.m), origin);
+        if (auto* picture = findPicture(level.objects[i])) { // As they cover each other, see drawColor.
+            const float layer = valueOf(*picture, "layer", 0) * (level.plane == Plane::None ? 0 : 1);
+            if (auto hit = hitPicture(level.objects[i], *picture, {origin.x, origin.y, origin.z}, {direction.x, direction.y, direction.z}); hit && *hit - layer <= closest)
+                found = i, closest = *hit - layer;
+            continue;
+        }
         if (terrain) {
             if (auto hit = terrain->raycast({origin.x, origin.y, origin.z}, {direction.x, direction.y, direction.z}); hit && *hit < closest)
                 found = i, closest = *hit;
@@ -1669,7 +1680,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
     Matrix view, proj;
     auto focus = vec(cam.target);
     bx::mtxLookAt(view.m, vec(cam.eye), focus, vec(cam.up));
-    bx::mtxProj(proj.m, cam.fov, float(w) / h, cam.nearPlane, cam.farPlane, caps->homogeneousDepth);
+    lens(proj.m, cam, float(w) / h, caps->homogeneousDepth);
     Matrix cameraVP;
     bx::mtxMul(cameraVP.m, view.m, proj.m);
     bgfx::setViewName(color, mode == Mode::Depth ? "Depth prepass" : "Metallic roughness");
@@ -1687,6 +1698,10 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
                       float((cam.clear >> 8) & 255) / 255, 1};
         for (int i = 0; i < 3; i++) {
             float y = std::min(std::pow(c[i], 2.2f), .999f); // Inverse gamma, then inverse ACES fit.
+            if (cam.ortho > 0) { // It has no tone mapping.
+                c[i] = y;
+                continue;
+            }
             float a = 2.43f * y - 2.51f, b = .59f * y - .03f, k = .14f * y;
             c[i] = a ? (-b - std::sqrt(std::max(b * b - 4 * a * k, 0.f))) / (2 * a) : 0;
         }
@@ -1888,18 +1903,46 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         stats.triangles += vertices / 3 * count;
     }
     if (linear && mode != Mode::Depth && (d.view == View::Shaded || d.view == View::Clay)) {
-        // The environment behind everything: drawn on the far plane where nothing else wrote depth.
-        bgfx::setVertexBuffer(0, d.screen);
-        bgfx::setTexture(0, u.at("s_env"), environment);
-        bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_DEPTH_TEST_LEQUAL);
-        // The sun or the moon, then the stars. Clouds hide both.
-        const float clear = 1 - std::max(d.air.rain, d.air.snow), height = d.air.hour < 0 ? 1.f : sunHeight(d.air.hour);
-        vec4("u_sunPower", sun.x, sun.y, sun.z, d.air.hour < 0 ? 0.f : clear * std::clamp(std::abs(height) * 12, 0.f, 1.f) * (height < 0 ? 2.f : 40.f));
-        vec4("u_sunColor", level.sunColor.r, level.sunColor.g, level.sunColor.b, clear * std::clamp(-height * 4, 0.f, 1.f));
-        bgfx::submit(color, d.sky);
-        if (d.roof >= 0) {
-            drawFalling(level, cam, color, lamplight);
-            stats.draws += (d.air.rain > 0) + (d.air.snow > 0);
+        if (cam.ortho <= 0) { // The environment behind everything: drawn on the far plane where nothing else wrote depth.
+            bgfx::setVertexBuffer(0, d.screen);
+            bgfx::setTexture(0, u.at("s_env"), environment);
+            bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_DEPTH_TEST_LEQUAL);
+            // The sun or the moon, then the stars. Clouds hide both.
+            const float clear = 1 - std::max(d.air.rain, d.air.snow), height = d.air.hour < 0 ? 1.f : sunHeight(d.air.hour);
+            vec4("u_sunPower", sun.x, sun.y, sun.z, d.air.hour < 0 ? 0.f : clear * std::clamp(std::abs(height) * 12, 0.f, 1.f) * (height < 0 ? 2.f : 40.f));
+            vec4("u_sunColor", level.sunColor.r, level.sunColor.g, level.sunColor.b, clear * std::clamp(-height * 4, 0.f, 1.f));
+            bgfx::submit(color, d.sky);
+            if (d.roof >= 0) {
+                drawFalling(level, cam, color, lamplight);
+                stats.draws += (d.air.rain > 0) + (d.air.snow > 0);
+            }
+        }
+        auto way = [&](const Sprites& s) { return dot(s.all.front().at - cam.eye, Vec3{forward.x, forward.y, forward.z}); };
+        std::stable_sort(d.sprites.begin(), d.sprites.end(), [&](auto& a, auto& b) { return a.layer != b.layer ? a.layer < b.layer : way(a) > way(b); });
+        std::vector<Instance> pictures;
+        for (size_t k = 0; k < d.sprites.size();) {
+            auto& of = d.sprites[k];
+            pictures.clear();
+            for (; k < d.sprites.size() && d.sprites[k].texture == of.texture && d.sprites[k].smooth == of.smooth; k++) {
+                auto& s = d.sprites[k];
+                // In a flat view, 3D shapes stand between the layers.
+                const float nearer = cam.ortho > 0 ? float(s.layer) : 0;
+                for (auto& one : s.all) {
+                    float v[]{one.at.x - forward.x * nearer, one.at.y - forward.y * nearer, one.at.z - forward.z * nearer, 0, one.right.x, one.right.y, one.right.z, 0, one.up.x, one.up.y, one.up.z, 0};
+                    auto& i = pictures.emplace_back();
+                    std::copy(v, v + 12, i.matrix), std::copy(one.rect, one.rect + 4, i.matrix + 12);
+                    i.tint[0] = s.color.r, i.tint[1] = s.color.g, i.tint[2] = s.color.b, i.tint[3] = s.opacity;
+                }
+            }
+            const auto count = d.setInstances(pictures);
+            stats.dropped += uint32_t(pictures.size()) - count;
+            if (!count)
+                continue;
+            bgfx::setTexture(0, u.at("s_base"), image(of.texture, ""), of.smooth ? 0 : BGFX_SAMPLER_MAG_POINT);
+            bgfx::setVertexBuffer(0, d.quad);
+            bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_DEPTH_TEST_LEQUAL | BGFX_STATE_BLEND_ALPHA);
+            bgfx::submit(color, d.extra.at("sprite"));
+            stats.draws++, stats.objects += count, stats.triangles += count * 2;
         }
         // Particles, far ones first. shortcut: no fog, no shadow and a hard line where they cut a surface; when big smoke shows it.
         struct Far {
@@ -1962,7 +2005,7 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
     const bool raw = data->view != View::Shaded && data->view != View::Clay;
     if (raw)
         post.bloom = 0;
-    if (data->view == View::Wireframe)
+    if (data->view == View::Wireframe || cam.ortho > 0)
         post.ssao = false; // Its depth prepass would hide the edges.
     auto& d = *data;
     auto& u = d.uniform;
@@ -2004,7 +2047,7 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
         bgfx::setViewRect(c.view, final ? x : 0, final ? y : 0, ow, oh); // Only the output is offset.
         bgfx::setViewClear(c.view, BGFX_CLEAR_NONE);
         vec4("u_texel", 1.f / source.width, 1.f / source.height, 0, 0);
-        vec4("u_post", post.threshold, post.bloom, post.exposure, raw ? 1.f : 0.f);
+        vec4("u_post", post.threshold, post.bloom, post.exposure, raw ? 1.f : cam.ortho > 0 ? 2.f : 0.f);
         for (size_t i = 0; i < inputs.size(); i++)
             bgfx::setTexture(uint8_t(i), u.at(i ? "s_tex1" : "s_tex0"), {c.texture(inputs[i])}, sampler);
         bgfx::setVertexBuffer(0, d.screen);

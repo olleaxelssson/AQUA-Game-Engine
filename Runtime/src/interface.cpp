@@ -72,8 +72,13 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
     };
     std::map<size_t, Box> boxes; // Of the first control on each object. Those below are inside it.
     std::map<size_t, Control*> first;
-    for (auto& [object, c] : controls)
+    std::map<size_t, int> loose; // The canvas of each.
+    int canvas = -1;
+    for (auto& [object, c] : controls) {
         first.emplace(object, c);
+        if (c->loose)
+            c->kind == Kind::Canvas ? canvas = int(object) : loose[object] = canvas;
+    }
     std::function<const Box&(size_t)> boxOf;
     auto inside = [&](size_t object, const Control& c) {
         Box out;
@@ -81,7 +86,7 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
             const float scale = std::min(width / c.of("width"), height / c.of("height"));
             return Box{const_cast<Control*>(&c), 0, 0, width, height, scale, {object}};
         }
-        int above = parent(object);
+        int above = c.loose ? loose.at(object) : parent(object);
         while (above >= 0 && !first.contains(size_t(above)))
             above = parent(size_t(above));
         if (above < 0)

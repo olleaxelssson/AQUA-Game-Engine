@@ -1,6 +1,6 @@
 // Projects for editors: the project file, new-project templates and the recent-projects list.
 #include "internal.hpp"
-#include <engine/component.hpp>
+#include <engine/flat.hpp>
 #include <engine/log.hpp>
 #include <engine/math.hpp>
 #include <engine/world.hpp>
@@ -173,7 +173,7 @@ Launch Launch::load(const fs::path& file) {
         throw std::runtime_error("play needs a project in " + file.string());
     return l;
 }
-Project createProject(const fs::path& folder, const std::string& name, bool starter, const fs::path& engineAssets) {
+Project createProject(const fs::path& folder, const std::string& name, bool starter, const fs::path& engineAssets, const fs::path& start) {
     checkName(name);
     std::error_code ec;
     if (fs::exists(folder) && !fs::is_empty(folder, ec))
@@ -194,7 +194,15 @@ Project createProject(const fs::path& folder, const std::string& name, bool star
         copyAssets(copies);
         level = starterLevel(p.folder / "Assets/Models", p.folder / "Assets/Textures");
     }
-    level.save(p.folder / p.level);
+    if (start.empty())
+        level.save(p.folder / p.level);
+    else {
+        std::vector<std::pair<fs::path, fs::path>> copies{{start, p.folder / p.level}};
+        for (auto& e : fs::directory_iterator(start.parent_path()))
+            if (auto type = assetFolder(e.path()); e.is_regular_file() && !type.empty() && type != "Levels")
+                copies.push_back({e.path(), p.folder / "Assets" / type / e.path().filename()});
+        copyAssets(copies);
+    }
     p.save();
     return p;
 }
@@ -213,6 +221,10 @@ std::optional<PlayerStart> playerStart(Level& level, int number) {
             found = {{m[12], m[13], m[14]}, yawOf({m[8], 0, m[10]})};
     }
     removeInvalidJoints(level);
+    if (level.plane != Plane::None && number <= 1 && !found) // A 2D player begins where its object is.
+        for (size_t i = 0; i < level.objects.size() && !found; i++)
+            if (auto* c = findComponent(level.objects[i], "Player2D"))
+                found = {{poses[i].m[12], poses[i].m[13] - overFeet(level.objects[i], *c, level.plane), 0}};
     return found;
 }
 Game Game::load(const fs::path& data) {

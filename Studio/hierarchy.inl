@@ -2,6 +2,8 @@
     std::set<int> folded;
     int rowsShown = 0;
     static std::string kindOf(const Object& o) {
+        if (auto* c = findPicture(o))
+            return c->type == "Tiles" ? "tiles" : findComponent(o, "Player2D") ? "start" : "picture";
         if (o.terrain)
             return "terrain";
         if (findShape(o.model))
@@ -53,6 +55,9 @@
         } else if (kind == "@square") {
             d->AddRectFilled(at(-.75f, -.75f), at(.75f, .75f), tint(shape, .35f));
             d->AddRect(at(-.75f, -.75f), at(.75f, .75f), tint(0xa3ffeb), 0, r * .2f);
+        } else if (kind == "tiles") {
+            for (int i = 0; i < 4; i++)
+                d->AddRectFilled(at(i % 2 ? .06f : -.9f, i / 2 ? .06f : -.9f), at(i % 2 ? .9f : -.06f, i / 2 ? .9f : -.06f), tint(i % 3 ? 0x63e1cf : 0xa3ffeb, i % 3 ? .7f : 1), r * .12f);
         } else if (kind == "group") {
             d->AddRectFilled(at(-.9f, -.7f), at(0, 0), tint(0xe0b85c, .75f), r * .2f);
             d->AddRectFilled(at(-.9f, -.4f), at(.9f, .75f), tint(0xe0b85c), r * .2f);
@@ -103,6 +108,12 @@
             ui::SetItemTooltip("%s", help);
         };
         ui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {gap, gap});
+        if (level.plane != Plane::None) {
+            cell("Sprite", "picture", "Sprite: a flat picture", [this] { addFlat("Sprite"); });
+            cell("Tiles", "tiles", "Tiles: a map to paint", [this] { addFlat("Tiles"), tilesOpen = true; });
+            cell("Player", "start", "Player: moves with the keys, and the view follows", [this] { addFlat("Player"); });
+            n = columns; // The shapes begin a new row.
+        }
         for (auto& s : builtInShapes)
             cell(s.name, s.model, s.name, [this, &s] { add(s.model); });
         cell("Group", "group", "Group: holds other objects", [this] { add(""); });

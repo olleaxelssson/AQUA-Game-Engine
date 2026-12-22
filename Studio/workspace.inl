@@ -100,10 +100,12 @@
             beginCampaign();
         } else {
             startSim();
+            if (level.plane == Plane::None ? hasStory() : std::any_of(level.objects.begin(), level.objects.end(), [](auto& o) { return findComponent(o, "Player2D"); }))
+                attempt([&] { walk(); });
         }
     }
     void homeView() {
-        camera.target = {0, 1, 0};
+        camera.target = {0, level.plane == Plane::None ? 1.f : 0.f, 0};
         angle = .32f;
         elevation = .38f;
         distance = 10;
@@ -161,10 +163,12 @@
         addCommand("Take screenshot", "", [this] { screenshot(""); });
         addCommand("Cutscene editor", "", [this] { cutOpen = true; });
         addCommand("Animator", "", [this] { animOpen = true; });
+        addCommand("Story", "", [this] { storyOpen = true; });
         addCommand("Pixel art", "", [this] { artOpen = true; });
         addCommand("Scripts", "", [this] { scriptsOpen = true; });
         if (!course && !walker)
             addCommand("Terrain", "", [this] { terrainOpen = true; });
+            addCommand("Tiles", "", [this] { tilesOpen = true; });
         addCommand("Walk in scene", "", [this] { walk(); });
         if (!sim) {
             addCommand("Highland driving", "", [this] { enterRoad(); });
@@ -263,7 +267,7 @@
                     if (ui::MenuItem("New scene"))
                         pending = [this] {
                             guard([this] {
-                                replace({}, 0);
+                                replace(newScene(), 0);
                                 markSaved(freeName("Untitled", 0, true));
                             });
                         };

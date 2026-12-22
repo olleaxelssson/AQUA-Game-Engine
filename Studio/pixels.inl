@@ -188,11 +188,11 @@
         if (primary("Add to scene", {-1, 0}))
             attempt([&] { add(path); });
         check.mark("art add");
-        ui::SetItemTooltip("A new object: each pixel becomes a small block, and clear pixels are left out");
+        ui::SetItemTooltip(level.plane == Plane::None ? "A new object: each pixel becomes a small block, and clear pixels are left out" : "A new sprite");
         ui::EndDisabled();
         ui::BeginDisabled(sim.has_value() || level.objects.empty());
         if (ui::Button("Use on selected object", {-1, 0}))
-            attempt([&] { importModel(path); });
+            attempt([&] { setTexture(path); });
         check.mark("art use");
         ui::SetItemTooltip("As its texture. Clear pixels are black there.");
         ui::EndDisabled();

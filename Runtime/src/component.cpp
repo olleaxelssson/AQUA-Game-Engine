@@ -1,4 +1,5 @@
 #include <engine/animation.hpp>
+#include <engine/flat.hpp>
 #include <engine/keyframes.hpp>
 #include <engine/log.hpp>
 #include <engine/math.hpp>
@@ -9,6 +10,8 @@ namespace engine {
 std::unique_ptr<Behaviour> makeRagdoll(const Component& c); // ragdoll.cpp
 std::vector<ComponentType> screenTypes();                   // interface.cpp
 std::vector<ComponentType> walkTypes();                     // navigation.cpp
+std::vector<ComponentType> flatTypes();                     // flat.cpp
+std::vector<ComponentType> storyTypes();                    // story.cpp
 namespace {
 using Needs = ComponentType::Needs;
 Vec3 vector(const Component& c) { return {c.values.at("x"), c.values.at("y"), c.values.at("z")}; }
@@ -359,6 +362,25 @@ struct Region : Behaviour { // Regions does the work.
             throw std::runtime_error("Choose the level that Region loads.");
     }
 };
+struct Hurt : Behaviour {
+    explicit Hurt(const Component&) {}
+    void touch(size_t other, bool begin) override {
+        if (other == player && begin)
+            world->sendBack();
+    }
+};
+struct Checkpoint : Behaviour {
+    explicit Checkpoint(const Component&) {}
+    bool in = false;
+    void touch(size_t other, bool begin) override {
+        if (other == player)
+            in = begin;
+    }
+    void update(float) override { // Where the player stands, not in the air above it.
+        if (auto* walker = world->walker(); in && walker && (walker->grounded() || world->plane() == Plane::Above))
+            world->checkpoint(walker->feet()), in = false;
+    }
+};
 struct Remember : Behaviour {
     int channel;
     std::string name;
@@ -462,6 +484,8 @@ std::vector<ComponentType>& types() {
          Needs::Solid,
          makeBehaviour<Exit>,
          ".level"},
+        {"Hurt", "Sends the player who touches it back to the start, or to the last Checkpoint", {}, Needs::Solid, makeBehaviour<Hurt>},
+        {"Checkpoint", "The player who touched it comes back here", {}, Needs::Solid, makeBehaviour<Checkpoint>},
         {"Remember",
          "Keeps a channel on in every level that has this, after it was on once",
          {{"channel", 1, 1, 64, true, "Turned on by a Switch"}},
@@ -553,7 +577,7 @@ std::vector<ComponentType>& types() {
          Needs::Nothing,
          makeRagdoll},
     };
-    static const bool more = (std::ranges::move(walkTypes(), std::back_inserter(list)), std::ranges::move(screenTypes(), std::back_inserter(list)), true);
+    static const bool more = (std::ranges::move(walkTypes(), std::back_inserter(list)), std::ranges::move(screenTypes(), std::back_inserter(list)), std::ranges::move(flatTypes(), std::back_inserter(list)), std::ranges::move(storyTypes(), std::back_inserter(list)), true);
     (void)more;
     return list;
 }
@@ -677,6 +701,8 @@ struct Components::Data {
     std::vector<Heard> heard;
     std::map<std::string, float> kept;
     std::optional<Exit> leaving;
+    std::optional<Vec3> checkpoint;
+    bool back = false;
     std::optional<Sequence::Frame> film; // Its line points into the Cutscene.
     std::set<size_t> actors;
     bool skip = false;
@@ -685,6 +711,7 @@ struct Components::Data {
         float distance, height;
     };
     std::optional<Follow> follow;
+    std::optional<FlatView> flat;
     const Character* walker = nullptr; // Only during a step.
     std::map<size_t, Motion> motions;
     std::map<size_t, std::shared_ptr<const Rig>> rigs; // Of the animated objects.
@@ -935,6 +962,10 @@ void Components::leave(const std::string& level, int start) {
     if (!data->leaving)
         data->leaving = {level, start};
 }
+void Components::sendBack() { data->back = true; }
+void Components::checkpoint(Vec3 feet) { data->checkpoint = feet; }
+const std::optional<Vec3>& Components::checkpoint() const { return data->checkpoint; }
+bool Components::sentBack() { return std::exchange(data->back, false); }
 const std::map<std::string, float>& Components::kept() const { return data->kept; }
 void Components::keep(const std::string& name, float value) {
     if (!std::isfinite(value))
@@ -956,6 +987,9 @@ std::vector<Particles> Components::particles() const {
             });
     return out;
 }
+std::vector<Sprites> Components::pictures(std::span<const Matrix> poses, const Camera& camera, float aspect) const {
+    return sprites(data->level, poses, camera, aspect, data->hidden);
+}
 std::vector<std::pair<size_t, Control*>> Components::controls() const {
     std::vector<std::pair<size_t, Control*>> out;
     for (auto& p : data->parts)
@@ -963,6 +997,11 @@ std::vector<std::pair<size_t, Control*>> Components::controls() const {
             if (auto* c = p.code->control())
                 out.emplace_back(p.object, c);
     std::stable_sort(out.begin(), out.end(), [](auto& a, auto& b) { return a.first < b.first; });
+    size_t next = data->level.objects.size();
+    for (auto& p : data->parts)
+        if (p.code && !data->hidden.contains(p.object))
+            for (auto* c : p.code->screen())
+                out.emplace_back(next++, c);
     return out;
 }
 void Components::hold(size_t object, std::vector<Matrix> nodes) {
@@ -982,10 +1021,20 @@ void Components::animate(size_t object, const std::string& clip, float fade, flo
         layers.push_back({clip, speed, fade, loop, 0, layers.empty() ? 1.f : 0.f});
     layers.back().speed = speed;
 }
-std::optional<Camera> Components::view(const Character* walker, float yaw, float pitch, float fov) const {
+std::optional<Camera> Components::view(const Character* walker, float yaw, float pitch, float fov, float aspect) const {
     auto& d = *data;
     if (d.film && d.film->camera)
         return d.film->camera;
+    if (d.level.plane != Plane::None) {
+        const auto& view = look();
+        Camera out;
+        out.target = (d.flat || !walker ? view : FlatView{walker->feet()}).centre(aspect);
+        out.eye = out.target - Vec3{0, 0, 200}, out.farPlane = 400, out.ortho = view.size;
+        out.clear = 255;
+        for (int k = 0; k < 3; k++)
+            out.clear |= uint32_t(std::lround(std::clamp((&view.back.r)[k], 0.f, 1.f) * 255)) << (24 - 8 * k);
+        return out;
+    }
     if (!walker)
         return {};
     auto look = heading(yaw) * std::cos(pitch) + Vec3{0, std::sin(pitch), 0};
@@ -1004,6 +1053,22 @@ bool Components::acts(size_t object) const { return data->actors.contains(object
 void Components::skip() { data->skip = true; }
 bool Components::skipped() const { return data->skip; }
 void Components::follow(size_t object, float distance, float height) { data->follow = {object, distance, height}; }
+void Components::set(size_t object, const std::string& type, const std::string& field, float value) {
+    for (auto& c : data->level.objects.at(object).components)
+        if (c.type == type)
+            return void(c.values[field] = value);
+    throw std::invalid_argument(data->level.objects[object].name + " has no " + type);
+}
+Plane Components::plane() const { return data->level.plane; }
+Vec3 Components::ground(Vec3 way) const {
+    const auto kind = plane();
+    return {way.x, kind == Plane::Above ? way.y : 0, kind == Plane::None ? way.z : 0};
+}
+void Components::look(const FlatView& view) { data->flat = view; }
+const FlatView& Components::look() const {
+    static const FlatView none;
+    return data->flat ? *data->flat : none;
+}
 const Character* Components::walker() const { return data->walker; }
 const Character* Components::walkerOf(size_t object) const { return data->follow && data->follow->object == object ? data->walker : nullptr; }
 std::vector<Physics::Contact> Components::contacts() { return std::exchange(data->contacts, {}); }

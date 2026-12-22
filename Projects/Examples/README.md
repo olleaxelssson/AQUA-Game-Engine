@@ -11,5 +11,8 @@ Small levels that show one feature each. Open `Examples.aqua-proj` in AQUA, open
 | Ragdoll | Characters that go from animation to physics | The ball touches an invisible zone, and that turns channel 1 on |
 | Navigation | Characters that find their way, a closed door and a jump | Step on the blue plate: the door opens, and the courier can take the short way. Select **Walkable floor** and turn on **Show the walkable floor** |
 | Settings | A settings menu made of components | Press Tab. Use the mouse, or the arrow keys and Enter |
+| Platformer | A 2D game from the side: tiles, animated sprites, a lift, a checkpoint, coins and a gate | A and D, Space. Open **Tools > Tiles** and paint on **Ground** |
+| Above | A 2D game from above: walls, crates to push, coins that open a house | W, A, S and D |
+| Story | A story with dialogue, answers, two goals on the map, a gate and a number | Open **Tools > Story** and add a step, then **Play** |
 
 `Scripts\TestFeatures.ps1` opens each level in AQUA, changes it with commands and with the mouse, exports it, and compares the game with AQUA on Direct3D 11, Vulkan and OpenGL. `-Only Joints,Settings` selects levels.

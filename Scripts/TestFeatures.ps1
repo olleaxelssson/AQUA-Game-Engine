@@ -41,6 +41,18 @@ $features=@(
       clicked='(?m)^PHYSICS 8$'
       has='(?m)^PHYSICS 9$','(?m)^6 "../Assets/Materials/Ice.physics"$'
       moves={param($p) $p['Ice box'][2] -lt 5 -and $p['Wood box'][2] -lt 5 -and $p['Rubber box'][2] -gt 7 -and $p['Rubber ball'][1] -gt $p['Ice ball'][1]+.3}}
+    @{name='Platformer';frame=200;edit='select Player','component Player2D jump 4';has='(?m) Player2D .*jump 4 ','(?m)^PLANE 1$'
+      click='Ground';clicks='tools|tiles|tiles Box|slide:view|tiles Erase|slide:view|Undo|Save'
+      clicked='(?m)^PLANE 1$','(?m)^\d+ 0 "-1 -4 .*010101'
+      moves={param($p) [Math]::Abs($p['Player'][0]-3) -lt .1 -and [Math]::Abs($p['Player'][1]-.5) -lt .1 -and $p['Lift'][0] -gt 33 -and [Math]::Abs($p['Crate 2'][1]-1.5) -lt .05}}
+    @{name='Above';frame=200;edit='select "Crate 1"','component Sprite layer 2';has='(?m) Sprite .*layer 2','(?m)^PLANE 2$'
+      click='Player';clicks='transform|material|slide:value speed|Undo|slide:value jump|Save'
+      clicked='(?m) Player2D .*jump .*speed 5 '
+      moves={param($p) [Math]::Abs($p['Player'][1]) -lt .1 -and [Math]::Abs($p['Crate 1'][1]+3) -lt .01 -and $p['Slime'][1] -lt 4}}
+    @{name='Story';frame=60;edit='select Story','component Story once 0';has='(?m) Story 1 once 0$','(?m)^11 0 "../Stories/Gate.story"$'
+      click='Story';clicks='tools|story|story show all|story step 5|story New place on the map|view|story show all|story step 7|story + Say|story Words|type:Hello|story + Wait|story undo|Save'
+      clicked='(?m)^"Place 1" "" "" -0\.8'
+      moves={param($p) [Math]::Abs($p['Gate'][1]-1.5) -lt .01}} # Nobody answers.
 )
 if($Only){$features=@($features | Where-Object {$_.name -in $Only})}
 function Wait-All($runs){
@@ -143,6 +155,50 @@ if($features.name -contains 'Settings'){ # The menu with the keys, and with the 
         $sound=[float]::Parse(($kept -replace '(?s)^.*?sound (\S+).*$','$1'),[Globalization.CultureInfo]::InvariantCulture)
         if([Math]::Abs($sound-$r.sound) -gt .02){throw "$($r.name): the sound is $sound"}
         "$($r.name): $(if($r.click){'mouse'}else{'keys'}) passed"
+    }
+}
+if($features.name -contains 'Story'){ # What the mouse did to the graph, and the exported story to its end with the keys and with the mouse.
+    $made=(Get-Content "$root/Story-clicks/Projects/Examples/Stories/Gate.story" -Raw) -replace "`r"
+    foreach($part in 'node 5 goal \S+ \S+ 1 1\.5 "Place 1"','node 7 .*\nway 15 ""','node 15 say \S+ \S+ 0 0 "Mira" "Hello\n?"\nway 9 ""\n$'){if($made -notmatch $part){throw "Story: the graph made with the mouse has no $part"}}
+    $runs=@(
+        @{api='d3d11';press='Enter|Down|Enter|Enter'}
+        @{api='vk';press='0.777,0.918|0.5,0.918|0.777,0.918'})
+    foreach($r in $runs){
+        $r.cwd="$root/Story/end-$($r.api)";$r.name="Story end $($r.api)"
+        New-Item $r.cwd -ItemType Directory | Out-Null
+        Set-Content "$($r.cwd)/route.txt" '0 13 3','0 40 0.001' -Encoding ascii
+        $r.process=Start-Process "$root/Story/out/Story.exe" "--$($r.api) --route route.txt --press `"$($r.press)`" --poses 560 --screenshot picture --screenshot-frame 580" -WorkingDirectory $r.cwd -WindowStyle Hidden -PassThru
+        $null=$r.process.Handle
+    }
+    Wait-All $runs
+    foreach($r in $runs){
+        $gate=(Read-Poses "$($r.cwd)/poses.txt")['Gate'][1]
+        if([Math]::Abs($gate-4.4) -gt .01){throw "$($r.name): the gate is at $gate"}
+        "$($r.name) passed"
+    }
+}
+if($features.name -contains 'Platformer'){ # New project > 2D game, with each of its starts, and played at once.
+    $runs=@(
+        @{name='New platformer';clicks='';plane=1;has='Hero.png','Tiles.png','Far hills.png'}
+        @{name='New game from above';clicks='above template|';plane=2;has='Hero.png','Tiles.png'}
+        @{name='New empty 2D game';clicks='empty 2d|';plane=1;has=@()})
+    foreach($r in $runs){
+        $r.cwd="$root/$($r.name)"
+        New-Item "$($r.cwd)/Runtime" -ItemType Directory | Out-Null
+        New-Item "$($r.cwd)/.studio-test" -ItemType File | Out-Null
+        Copy-Item "$EngineRoot/Runtime/shaders","$EngineRoot/Runtime/assets" "$($r.cwd)/Runtime" -Recurse
+        $clicks="new project|2d game|$($r.clicks)create project|tools|tools|Play"
+        $r.process=Start-Process $studio -WorkingDirectory $r.cwd -WindowStyle Hidden -PassThru -ArgumentList "--d3d11 --hub --ui-test --screenshot aqua --screenshot-frame 130 --clicks `"$clicks`""
+        $null=$r.process.Handle
+    }
+    Wait-All $runs
+    foreach($r in $runs){
+        $game="$($r.cwd)/Projects/My Project"
+        $made=Get-Content "$game/Levels/Main.level" -Raw
+        if($made -notmatch "(?m)^PLANE $($r.plane)" -or $made -match 'Runtime/assets'){throw "$($r.name): the level is wrong"}
+        foreach($f in $r.has){if(!(Test-Path "$game/Assets/Textures/$f") -or $made -notmatch [regex]::Escape($f)){throw "$($r.name): no $f"}}
+        if((Get-Content "$($r.cwd)/Studio.log" -Raw) -match ' error +\[.*'){throw "$($r.name): $($Matches[0])"}
+        "$($r.name) passed"
     }
 }
 "$($features.Count) example levels passed in AQUA and in exported games on Direct3D 11, Vulkan and OpenGL"

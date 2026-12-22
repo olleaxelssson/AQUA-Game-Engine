@@ -5,6 +5,7 @@
 #include "entry/input.h"
 #include "imgui/imgui.h"
 #include <engine/animation.hpp>
+#include <engine/flat.hpp>
 #include <engine/input.hpp>
 #include <engine/log.hpp>
 #include <engine/math.hpp>
@@ -120,6 +121,7 @@ class Player : public entry::AppI {
     int posesAt = 0; // For --poses: each frame is 1/60 s, and poses.txt gets the places of the objects in this frame.
     Air air;
     std::optional<Character> body;
+    std::optional<FlatPlayer> flatly; // In a 2D level.
     Vec3 velocity{};
     float yaw = 0, pitch = 0;
     bool jump = false, paused = false, focused = false, locked = false, quit = false, automated = false, test = false, failed = false;
@@ -317,7 +319,11 @@ class Player : public entry::AppI {
             gpu->request(level, *jobs);
         loading = true;
         followAir();
-        body.emplace(*physics, home = feet);
+        flatly.reset();
+        if (level.plane != Plane::None)
+            flatly.emplace(level), flatly->enter(body, *physics, home = feet);
+        else
+            body.emplace(*physics, home = feet);
         velocity = {}, yaw = look, jump = false;
         clock = {};
     }
@@ -391,12 +397,18 @@ class Player : public entry::AppI {
             if (std::exchange(jump, false))
                 parts->skip();
         }
-        velocity = walk(*body, velocity, wish, std::exchange(jump, false), dt);
-        if (body->feet().y < home.y - 60) { // Fell out of the level.
+        const bool still = screens.menu() || parts->film(), jumps = std::exchange(jump, false);
+        velocity = flatly ? flatly->walk(*body, velocity, still ? 0 : actions.value("side"), still ? 0 : actions.value("ahead"), actions.down("run"), jumps, actions.down("jump"), dt)
+                          : walk(*body, velocity, wish, jumps, dt);
+        if (body->feet().y < (flatly ? flatly->bottom : home.y - 60)) // Fell out of the level.
+            parts->sendBack();
+        parts->step(dt, &*body);
+        if (auto& reached = parts->checkpoint())
+            home = *reached;
+        if (parts->sentBack()) {
             body->place(home);
             velocity = {};
         }
-        parts->step(dt, &*body);
         parts->contacts(); // Empties the list. Nothing here uses it.
     }
     bool button(const char* name, const char* id = nullptr) {
@@ -592,7 +604,7 @@ class Player : public entry::AppI {
         if (saving.valid() && saving.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
             saved();
         wasPaused = paused;
-        if (bool lock = focused && !paused && !test && !screens.menu(); lock != locked)
+        if (bool lock = focused && !flatly && !paused && !test && !screens.menu(); lock != locked)
             entry::setMouseLock(entry::kDefaultWindowHandle, locked = lock);
         auto turn = mouse.moved();
         if (ready && !paused) {
@@ -615,8 +627,10 @@ class Player : public entry::AppI {
             bgfx::frame();
             return true;
         }
-        const Camera camera = *parts->view(&*body, yaw, pitch, settings.view);
+        const float aspect = float(width) / height;
+        const Camera camera = *parts->view(&*body, yaw, pitch, settings.view, aspect);
         physics->matrices(places);
+        gpu->sprites(parts->pictures(places, camera, aspect));
         if (posesAt && frame == posesAt)
             writePoses("poses.txt", level, places);
         if (ready)

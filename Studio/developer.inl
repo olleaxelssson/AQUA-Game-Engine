@@ -31,13 +31,15 @@
     struct Lens { // Camera basis for projecting world points into the viewport.
         Vec3 eye, right, up, forward;
         float k;
+        bool flat; // Without perspective.
     } lens{};
     void aim(const Camera& c) {
         lens.eye = c.eye;
         lens.forward = unit(c.target - c.eye);
         lens.right = unit(cross(c.up, lens.forward), {1, 0, 0});
         lens.up = cross(lens.forward, lens.right);
-        lens.k = vh * .5f / std::tan(c.fov * .5f * pi / 180);
+        lens.flat = c.ortho > 0;
+        lens.k = lens.flat ? vh / c.ortho : vh * .5f / std::tan(c.fov * .5f * pi / 180);
     }
     static ImDrawList* canvas() { return ui::GetBackgroundDrawList(); }
     void line(Vec3 a, Vec3 b, ImU32 color, float width = 1.5f) {
@@ -53,7 +55,7 @@
         canvas()->AddLine(screenPoint(a), screenPoint(b), color, width * scaleFactor());
     }
     ImVec2 screenPoint(Vec3 fromEye) const {
-        float d = std::max(dot(fromEye, lens.forward), .04f);
+        float d = lens.flat ? 1 : std::max(dot(fromEye, lens.forward), .04f);
         return {vx + vw / 2 + dot(fromEye, lens.right) / d * lens.k, vy + vh / 2 - dot(fromEye, lens.up) / d * lens.k};
     }
     void note(Vec3 at, const std::string& text, ImU32 color) {
@@ -98,6 +100,8 @@
         if (auto& p = o.customShape)
             key += std::format(" {} {} {} {} {} {} {} {} {}", p->center.x, p->center.y, p->center.z,
                                p->rotation.x, p->rotation.y, p->rotation.z, p->size.x, p->size.y, p->size.z);
+        if (auto* tiles = findComponent(o, "Tiles"))
+            key += tiles->text;
         if (auto it = outlines.find(key); it != outlines.end())
             return it->second;
         if (outlines.size() > 256) // Dragging a size makes a new outline each frame.
@@ -203,7 +207,9 @@
     void overlays(const std::vector<Matrix>& poses, const Camera& view) {
         aim(view);
         canvas()->PushClipRect({vx, vy}, {vx + vw, vy + vh});
-        if (showGrid) {
+        if (level.plane != Plane::None)
+            flatOverlay(poses);
+        else if (showGrid) {
             float x = std::round(view.target.x), z = std::round(view.target.z);
             constexpr float reach = 20;
             for (float i = -reach; i <= reach; i++) {
@@ -279,6 +285,7 @@
         }
         cutOverlay();
         animPath3d();
+        storyMap(poses);
         if (renderView) // A reminder that this is not the real picture.
             canvas()->AddText({vx + 10, vy + 8}, IM_COL32(255, 203, 118, 255), std::format("View: {}", viewNames[renderView]).c_str());
         canvas()->PopClipRect();
@@ -352,7 +359,11 @@
         startSim(std::move(kept), start->position);
         walkStart = sim->standing(start->position);
         walkVelocity = {}, walkYaw = start->yaw, walkPitch = 0;
-        walker.emplace(*sim, walkStart);
+        flatWalker.reset();
+        if (level.plane != Plane::None)
+            flatWalker.emplace(level), flatWalker->enter(walker, *sim, walkStart);
+        else
+            walker.emplace(*sim, walkStart);
         message = "Entered " + name;
         info("studio", "{}", message);
     }
@@ -384,13 +395,18 @@
         windSeconds += clock.step;
         if (walker)
             walkStep(float(clock.step));
-        if (parts)
+        if (parts) {
             parts->step(float(clock.step), walker ? &*walker : nullptr);
-        else
+            if (auto& reached = parts->checkpoint())
+                walkStart = *reached;
+            if (parts->sentBack() && walker)
+                walker->place(walkStart), walkVelocity = {};
+        } else
             sim->step(float(clock.step));
     }
 
     // --- Walk mode: first person, inside the running simulation.
+    std::optional<FlatPlayer> flatWalker; // In a 2D level.
     std::optional<Character> walker; // Declared after sim, so it is destroyed first.
     Vec3 walkVelocity{}, walkStart{};
     float walkYaw = 0, walkPitch = 0;
@@ -401,6 +417,8 @@
         walker.reset();
     }
     Vec3 surfaceBelow(const Level& scene, const std::vector<Matrix>& poses, Vec3 at) {
+        if (scene.plane != Plane::None)
+            return {at.x, at.y, 0};
         Vec3 from = at + Vec3{0, 2, 0};
         float fall = 0;
         return gpu->pick(scene, poses, from, {0, -1, 0}, &fall) ? from - Vec3{0, fall, 0} : at;
@@ -408,16 +426,26 @@
     void walk() {
         if (course || walker)
             return;
-        if (!hasRegions(level) && std::none_of(level.objects.begin(), level.objects.end(), [](auto& o) { return o.body == Body::Fixed && !o.trigger; }))
+        if (level.plane == Plane::None && !hasRegions(level) && std::none_of(level.objects.begin(), level.objects.end(), [](auto& o) { return o.body == Body::Fixed && !o.trigger; }))
             throw std::runtime_error("Nothing to stand on. Set the floor's body to Static first.");
         Vec3 from = surfaceBelow(level, sim ? sim->matrices() : level.matrices(), camera.target); // Where the view points.
+        std::optional<float> yaw; // A story begins where the game does.
+        if (level.plane != Plane::None || hasStory())
+            if (auto marks = level; auto start = playerStart(marks))
+                from = start->position, yaw = start->yaw;
         if (!sim)
             startSim({}, camera.target);
         paused = false;
-        walkStart = regions ? sim->standing(camera.target) : from + Vec3{0, .1f, 0};
+        walkStart = regions ? sim->standing(camera.target) : level.plane == Plane::None ? from + Vec3{0, .1f, 0} : from;
         walkVelocity = {};
         auto look = camera.target - camera.eye;
-        walkYaw = yawOf(look), walkPitch = 0;
+        walkYaw = yaw.value_or(yawOf(look)), walkPitch = 0;
+        flatWalker.reset();
+        if (level.plane != Plane::None) {
+            flatWalker.emplace(level), flatWalker->enter(walker, *sim, walkStart);
+            message = level.plane == Plane::Side ? "Playing. A and D move, Shift runs, Space jumps, Esc stops." : "Playing. W A S D move, Shift runs, Esc stops.";
+            return;
+        }
         walker.emplace(*sim, walkStart);
         message = "Walking. W A S D move, right drag looks, Shift runs, Space jumps, Esc stops.";
     }
@@ -430,12 +458,12 @@
         if (length(wish) > 0)
             wish = unit(wish) * (ui::GetIO().KeyShift ? 6.5f : 3.2f);
         if (parts->film() || screens.menu())
-            wish = {};
-        walkVelocity = engine::walk(*walker, walkVelocity, wish, std::exchange(walkJump, false), dt);
-        if (walker->feet().y < walkStart.y - 60) { // Fell out of the level.
-            walker->place(walkStart);
-            walkVelocity = {};
-        }
+            wish = {}, ahead = side = 0;
+        const bool jumps = std::exchange(walkJump, false);
+        walkVelocity = flatWalker ? flatWalker->walk(*walker, walkVelocity, side, ahead, ui::GetIO().KeyShift, jumps, ui::IsKeyDown(ImGuiKey_Space), dt)
+                                  : engine::walk(*walker, walkVelocity, wish, jumps, dt);
+        if (walker->feet().y < (flatWalker ? flatWalker->bottom : walkStart.y - 60)) // Fell out of the level.
+            parts->sendBack();
     }
     Camera walkCamera() {
         auto& io = ui::GetIO();
@@ -446,8 +474,9 @@
         }
         if (!io.WantTextInput && !screens.menu() && ui::IsKeyPressed(ImGuiKey_Space, false))
             parts->film() ? parts->skip() : void(walkJump = true);
-        auto c = *parts->view(&*walker, walkYaw, walkPitch, playSetting("setting.view", 70));
-        c.farPlane = camera.farPlane;
+        auto c = *parts->view(&*walker, walkYaw, walkPitch, playSetting("setting.view", 70), vw / vh);
+        if (!flatWalker)
+            c.farPlane = camera.farPlane;
         return c;
     }
 
@@ -1101,7 +1130,7 @@
                              togglePlay();
                      }};
         c["step"] = {"step [n]", "Pause and advance n physics steps", 0, [this](Words a) {
-                         if (!sim || walker)
+                         if (!sim || (walker && !flatWalker && !hasStory()))
                              throw std::runtime_error("Use play first");
                          float n = a.empty() ? 1 : number(a[0]);
                          if (!(n >= 1 && n <= 10000))

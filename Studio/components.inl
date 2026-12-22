@@ -306,6 +306,11 @@
             bool on = value > 0;
             edited = ui::Checkbox("##value", &on);
             value = on;
+        } else if (f.choices) {
+            int chosen = int(value);
+            ui::SetNextItemWidth(-1);
+            edited = ui::Combo("##value", &chosen, f.choices);
+            value = float(chosen);
         } else {
             ui::SetNextItemWidth(-1);
             edited = ui::DragFloat("##value", &value, f.whole ? .1f : (f.high - f.low) > 1000 ? 1.f : .05f, f.low, f.high, f.whole ? "%.0f" : "%.2f",
@@ -476,6 +481,7 @@
                             componentColor(c, &type->fields[i], label), i += 2;
                         else
                             componentValue(c, type->fields[i], label);
+                    pictureFields(o, c);
                 }
             }
             ui::PopID();

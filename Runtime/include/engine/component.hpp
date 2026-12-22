@@ -23,6 +23,7 @@ class Behaviour {
     virtual void load(const std::vector<float>&) {}
     virtual const Particles* particles() { return nullptr; } // To draw now.
     virtual struct Control* control() { return nullptr; }    // Of a screen, see interface.hpp.
+    virtual std::vector<struct Control*> screen() { return {}; } // Of its own, without objects: a Canvas and then its parts, all loose.
     // An exception from any of these is logged and stops this component only.
 
   protected:
@@ -58,6 +59,7 @@ struct ComponentType {
         float value, low, high; // The default and the limits.
         bool whole = false;     // Whole numbers only. A whole field from 0 to 1 is a switch.
         std::string help;
+        const char* choices = nullptr; // Names for 0, 1 and so on, each with a \0 behind it.
     };
     // Still: the object is not Dynamic. Solid: it has a body or is a trigger. Joined: it has a joint.
     enum class Needs : uint8_t { Nothing, Still, Solid, Joined };
@@ -97,6 +99,14 @@ struct Motion {
     std::vector<Layer> layers;
     std::vector<Matrix> nodes; // Not empty: a ragdoll holds the bones here, see Rig::solve.
     void step(float seconds);
+};
+
+// How the view of a 2D level lies, from a Camera2D.
+struct FlatView {
+    Vec3 at;
+    float size = 12, left = 0, right = 0, bottom = 0, top = 0;
+    Color back{.42f, .68f, .92f};
+    Vec3 centre(float aspect) const; // Inside the edges.
 };
 
 class Components {
@@ -139,11 +149,13 @@ class Components {
     };
     std::vector<Heard> sounds();
     std::vector<Particles> particles() const; // Of the objects that show, for Lighting::particles.
-    std::vector<std::pair<size_t, Control*>> controls() const; // Of the objects that show, for Interface.
+    std::vector<Sprites> pictures(std::span<const Matrix> poses, const Camera& camera, float aspect) const; // For Lighting::sprites.
+    std::vector<std::pair<size_t, Control*>> controls() const; // Of the objects that show, for Interface. Loose ones have numbers after the last object.
     const std::map<size_t, Motion>& motions() const; // By object, for Animations::shown.
     // Where to look from: the cutscene that plays, behind the object with an Avatar, or the eyes of the walker. fov is not for
     // cutscenes. Nothing without a walker or a cutscene.
-    std::optional<Camera> view(const Character* walker, float yaw, float pitch, float fov) const;
+    // A 2D level always has one. aspect is for that: the width of the picture through its height.
+    std::optional<Camera> view(const Character* walker, float yaw, float pitch, float fov, float aspect = 16 / 9.f) const;
     // The cutscene that plays, until the next step or remove(). Draw its line and black, see host/film.hpp, and let the player stand still.
     const std::optional<Sequence::Frame>& film() const;
     void skip(); // The cutscene goes to its end in the next step.
@@ -175,11 +187,21 @@ class Components {
     void film(std::optional<Sequence::Frame> frame, std::set<size_t> actors = {});
     bool acts(size_t object) const; // In the cutscene that plays: nothing else should move or animate it.
     bool skipped() const;
+    void set(size_t object, const std::string& type, const std::string& field, float value); // Of its component, for the pictures.
+    Plane plane() const;
+    Vec3 ground(Vec3 way) const; // The part of a way that a walker can go: level in 3D, to the sides in 2D from the side, and all of x and y from above.
+    void look(const FlatView& view);
+    const FlatView& look() const;
     void follow(size_t object, float distance, float height); // The player is this object, seen from behind.
     const Character* walker() const;                          // During update, the player. Null when nobody walks.
     const Character* walkerOf(size_t object) const;           // During update, when the player is this object. Else null.
     // Ends this level. The rest of the level starts anew when the player comes back.
     void leave(const std::string& level, int start = 0);
+    void sendBack();             // The player goes to the start, or to the last checkpoint.
+    void checkpoint(Vec3 feet);
+    // For the program that has the Character: after each step, put the player at its start if sentBack, which is a checkpoint after that.
+    const std::optional<Vec3>& checkpoint() const;
+    bool sentBack();
     // Numbers that go along to the next level: health, coins, a key.
     void keep(const std::string& name, float value);
     float kept(const std::string& name, float otherwise = 0) const;

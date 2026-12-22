@@ -165,6 +165,12 @@ Renderer::Renderer(const std::filesystem::path& root) : data(std::make_unique<Da
     quad({-1, 0, 0, 0xffffffff}, {1, 0, 0, 0xffffffff}, {1, 1, 0, 0xffffa455}, {-1, 1, 0, 0xffffa455});
     builtin(Sky);
 }
+void lens(float* out, const Camera& cam, float aspect, bool homogeneous) {
+    if (cam.ortho > 0)
+        bx::mtxOrtho(out, -cam.ortho * aspect / 2, cam.ortho * aspect / 2, -cam.ortho / 2, cam.ortho / 2, cam.nearPlane, cam.farPlane, 0, homogeneous);
+    else
+        bx::mtxProj(out, cam.fov, aspect, cam.nearPlane, cam.farPlane, homogeneous);
+}
 void Renderer::enqueue(Surface s, const Matrix& model) {
     if (int(s.layer) >= layers)
         throw std::invalid_argument("Invalid layer");

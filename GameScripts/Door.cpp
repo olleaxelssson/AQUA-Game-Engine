@@ -11,7 +11,7 @@ struct Code : Behaviour {
     void start() override { home = world->object(self).transform, place = world->position(self); }
     void update(float dt) override {
         auto* walker = world->walker();
-        const bool open = walker && length(flat(walker->feet() - place)) < near;
+        const bool open = walker && length(world->ground(walker->feet() - place)) < near;
         part = std::clamp(part + (open ? dt : -dt) / seconds, 0.f, 1.f);
         auto right = Vec3{std::cos(home.rotation.y), 0, -std::sin(home.rotation.y)} * aside;
         world->move(self, home.position + (right + Vec3{0, up, 0}) * ease(part), home.rotation + Vec3{0, turn * ease(part), 0});

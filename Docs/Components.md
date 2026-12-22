@@ -67,6 +67,7 @@ A dynamic object on the plate also holds the switch.
 | Ragdoll | An imported character falls with loose limbs | See **Let a character fall** below |
 | Navigation, Agent, Obstacle, Link | Characters find their way around walls and closed doors | See **Let a character find its way** below |
 | Canvas, Image, Text, Button, Slider, Toggle | Menus and scores over the picture | See **Make a menu** below |
+| Story | Dialogue, answers, goals on the map, and what they change | See **Write a story** below |
 
 - A channel is a number that connects components. With channel 0, Spin and Move always run.
 - Spin and Move need an object that is not Dynamic. Switch, Push, Vanish and Exit need a body or a trigger.
@@ -259,6 +260,58 @@ AQUA makes one body for each bone that has enough skin. Small parts, such as fin
 - During Play, the overlay shows each route: yellow goes to the goal, red ends before it.
 - Agents do not avoid each other.
 - A script gets a route with `world->navigation()->route(from, to)`. Include `<engine/navigation.hpp>`.
+
+## Make a 2D game
+
+1. In the project library, click **New project** and select **2D game**. Begin with **Platformer**, **From above** or **Empty**. For an existing level, change **3D level** to a 2D level under **SCENE** in the Inspector.
+2. In the view, drag with the right button to move and turn the wheel to zoom. The Move, Rotate and Scale handles stay in the plane.
+3. Drop a picture on the view to make a sprite. You can also use the pink button above the hierarchy, or **Tools > Pixel art**.
+4. If the picture is a sheet, set `columns` and `rows` of the **Sprite**, click **Size from the picture**, and click the part of the sheet that you want.
+5. To animate, add **SpriteAnimation** and drag over its pictures on the sheet. Add one for each `when`: Stands, Moves, Rises, Falls.
+6. To paint a level, open **Tools > Tiles**. Click **New tiles**, choose a picture, and cut it into tiles. Select one or more tiles and paint in the view. Shift erases, Alt takes a tile from the map. **Solid** lets things stand on the tiles. Use a second Tiles object for plants and backgrounds.
+7. Add the player with the red flag above the hierarchy, and click **Play**. A and D, or W, A, S and D from above, move the player. Shift runs and Space jumps.
+
+| Type | Use | Fields |
+|---|---|---|
+| Sprite | A flat picture with clear parts | `layer`: higher ones cover lower ones. `columns`, `rows` and `frame` for a sheet. `face` mirrors it when it moves left. `repeat_x`, `repeat_y` for a background |
+| SpriteAnimation | Plays pictures of the sheet | `first`, `last`, `speed`, `loop`, `when`, `channel` |
+| Tiles | A painted map | `layer`, `columns`, `rows`, `opacity`, `smooth` |
+| Player2D | The player | `speed`, `run`, `jump` in meters, `jumps` (2 for a double jump), `gravity`, `width`, `height` |
+| Camera2D | The view follows this object | `size` in meters, `smooth`, `left`, `right`, `bottom` and `top` as edges, and the color behind everything |
+| Parallax | Moves with the view, like far hills | `x` and `y`: 0 stays, 1 goes along |
+| Hurt, Checkpoint | Sends the player back, and sets the place to come back to. Also in 3D | Use them on a trigger |
+
+- All other components work too: Move for a lift, Switch and channels, Collect for coins, Canvas for a score. Dynamic bodies stay in the plane. From above, nothing falls.
+- Sprites have no light or shadow. All tiles are full squares: there are no slopes and no platforms that you can jump through from below.
+- `Scripts/Make2D.py` draws the pictures and makes the levels of the two starts. They are our own work.
+
+## Write a story
+
+A story is a graph of steps in a `.story` file. The example is the level `Story` in `Projects/Examples`.
+
+1. Open **Tools > Story** and click **New story**. This makes the file in `Stories/` and an object with the component **Story**.
+2. Click a button such as **+ Say** to add a step after the selected step. You can also pull the round pin at the right side of a step to a free place, and select the kind.
+3. To connect two steps, pull the pin of the first step to the second step. To remove the connection, click the pin and select **No next step**.
+4. Select a step and change it at the right side of the window.
+5. For an object or a place, click **Click it on the map** and then click the object in the 3D view. For a goal, **New place on the map** makes an empty object where you click. Move it later with the usual handles.
+6. Click **Play**. The yellow step is the one that waits now.
+
+| Step | Use |
+|---|---|
+| Say | A person says something. `{coins}` shows the kept number coins |
+| Choose | A question with one to six answers. Each answer has its own next step |
+| Goal | The player must go to a place. The screen shows the words and the distance. **Checkpoint**: the player comes back here after a fall |
+| Wait | Some seconds, or until a channel is on or off: a Switch, a Collect, a Button |
+| Check | Goes to **Yes** or **No**: a kept number, or a channel |
+| Change | Sets a kept number or adds to it, or turns a channel on or off: Move, Door, Cutscene, lights |
+| Object | Shows or hides an object, plays its sound, or plays a clip of a character |
+
+- The story begins with the game. To begin it later, set `channel` of the component Story, and turn that channel on with a Switch.
+- `once`: the story does not run again after its end. Turn it off and set a channel for a person who talks each time.
+- The player answers with the mouse, or with the arrow keys and Enter, or with a gamepad. The player stands still during dialogue. The game does not pause.
+- Each change saves the file at once. The window has its own **Undo** and **Redo**, also Ctrl+Z and Ctrl+Y while you work in it. A new place belongs to the level, so the usual Undo removes it.
+- A red step has a problem, such as an object that is not in this level. Steps find objects by name: if you rename an object, choose it again.
+- Drag the background to move the graph, and turn the wheel to zoom.
 
 ## Make a menu
 

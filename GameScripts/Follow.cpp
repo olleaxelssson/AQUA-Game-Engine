@@ -15,11 +15,12 @@ struct Code : Behaviour {
         if (!walker)
             return;
         auto t = world->object(self).transform;
-        auto way = flat(walker->feet() - t.position); // It keeps its height.
+        auto way = world->ground(walker->feet() - t.position); // It keeps its height.
         const float far = length(way);
         if (far > sees || far < .01f)
             return;
-        t.rotation.y = -std::atan2(way.x, way.z);
+        if (world->plane() == Plane::None) // In 2D the Sprite can mirror itself: face.
+            t.rotation.y = -std::atan2(way.x, way.z);
         world->move(self, t.position + unit(way) * std::clamp(far - stop, 0.f, speed * dt), t.rotation);
     }
 };

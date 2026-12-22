@@ -273,7 +273,22 @@ struct Particles {
     float stretch = 0;   // Seconds of its way that a particle is drawn along.
     std::vector<One> all;
 };
+// The pictures of one object, see sprites() in flat.hpp. Higher layers cover lower ones, then nearer ones cover farther ones.
+struct Sprites {
+    struct One {
+        Vec3 at, right, up; // The middle, and from edge to edge.
+        float rect[4];      // The part of the texture: left, top, width and height, 0 to 1. A width below 0 mirrors it.
+    };
+    std::string texture; // Empty: white.
+    Color color = 0xffffff;
+    float opacity = 1;
+    int layer = 0;
+    bool smooth = false; // Else its pixels stay sharp.
+    std::vector<One> all;
+};
 float sunHeight(float hour); // 1 at noon, 0 at 6 and 18, -1 at midnight.
+// A 2D level lies in the plane z = 0 and is seen along +Z. Dynamic bodies stay in it. Side: they fall down. Above: they do not fall.
+enum class Plane : uint8_t { None, Side, Above, Count };
 constexpr size_t maxObjects = 8192; // Of a level, and of a world with its loaded regions.
 struct Level {
     std::vector<Object> objects;
@@ -289,6 +304,7 @@ struct Level {
     std::string environment;
     Color zenith = 0x3d6db5, horizon = 0xb9cde6, ground = 0x4a4540;
     float ambient = .4f;
+    Plane plane = Plane::None;
     PostSettings look; // Pass it to Lighting::render. Files store it only when it differs from the defaults.
     void validate() const;
     std::vector<Matrix> matrices() const;
@@ -368,9 +384,9 @@ struct Launch {
 };
 // Makes Assets/{Models,Textures,Materials,Prefabs,Audio} and Levels, a start level and the project file in an empty
 // or new folder. starter sorts engineAssets into those folders (copyAssets) and saves the sample scene;
-// otherwise the level is empty.
+// otherwise the level is empty. start: a level to begin with instead, which is copied with the files beside it.
 Project createProject(const std::filesystem::path& folder, const std::string& name, bool starter,
-                      const std::filesystem::path& engineAssets);
+                      const std::filesystem::path& engineAssets, const std::filesystem::path& start = {});
 // A game that runs without Studio: the Player program under the game's name, beside a "data" folder with one level, its
 // files and the shaders.
 // The objects named "Player start", "Player start 2" and so on mark where players begin and the way they look.
@@ -543,7 +559,7 @@ class Character {
     std::unique_ptr<Data> data;
 
   public:
-    Character(Physics& physics, Vec3 feet, float radius = .3f, float height = 1.75f);
+    Character(Physics& physics, Vec3 feet, float radius = .3f, float height = 1.75f, bool box = false); // box: with flat feet, for 2D.
     ~Character();
     void move(Vec3 velocity, float seconds, bool stickToFloor = true); // seconds up to 0.05.
     Vec3 feet() const;
@@ -612,6 +628,7 @@ class Lighting {
     void air(const Air& air);
     static constexpr size_t mostParticles = 16384; // In a picture. The nearest stay; Stats::dropped has the others.
     void particles(std::vector<Particles> emitters); // Until the next call.
+    void sprites(std::vector<Sprites> pictures);      // The same.
     uint16_t pictureOf(const std::string& file) const; // The texture of a component's picture. UINT16_MAX: not there.
     // The environment part of request, for a sky that changes while the scene plays. Cheap when nothing changed. One sky is
     // built at a time, and poll starts the next, so jobs must live as long as poll is called.
