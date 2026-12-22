@@ -49,11 +49,13 @@ struct EditorCheck {
             m.m_buttons[button] = t == 1 || t == 2 || (twice && (t == 4 || t == 5));
         };
         if (forest) {
+            click(41, "full textures");
             click(45, "plant limit");
             click(50, "grass density");
             click(55, "grass height");
             click(60, "grass width");
-            click(67, "reset grass");
+            click(66, "reset grass");
+            click(70, "auto textures");
             return;
         }
         if (developer) {

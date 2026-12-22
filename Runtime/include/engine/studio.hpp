@@ -403,6 +403,8 @@ class Lighting {
     // The error on the screen that far objects may have, in pixels. Default 1. 0 draws every mesh in full. It also moves
     // the distance where Object::impostor takes over: at 1, where the object is 72 pixels wide.
     void detail(float pixels);
+    // Keep material and terrain maps at mip zero within this radius. Zero restores automatic filtering.
+    void fullTextureDistance(float meters);
     // Draw only the first N plants of each terrain, in saved order, including their shadows.
     void plantLimit(size_t count);
     void grass(GrassSettings settings, float seconds, bool wind);

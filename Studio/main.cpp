@@ -2390,6 +2390,9 @@ struct Studio : entry::AppI {
         updatePreviews();
         gpu->show(Lighting::View(renderView));
         gpu->detail(detailError);
+        gpu->fullTextureDistance(textureDistance);
+        if (check.forest && (check.frame == 40 || check.frame == 65 || check.frame == 73))
+            std::ofstream(engineRoot / "texture.log", std::ios::app) << textureDistance << "\n";
         gpu->plantLimit(plantLimit);
         gpu->grass(grass, float(windSeconds), sim.has_value());
         if (check.forest && (check.frame == 40 || check.frame == 65 || check.frame == 73))

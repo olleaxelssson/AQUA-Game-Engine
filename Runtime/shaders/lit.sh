@@ -22,7 +22,7 @@ uniform vec4 u_lightDir[16];   // xyz direction of travel, w range (0: unlimited
 uniform vec4 u_lightColor[16]; // rgb color times intensity
 uniform vec4 u_lightCone[16];  // x cos inner, y cos outer
 uniform vec4 u_emissive;
-uniform vec4 u_maps;
+uniform vec4 u_maps; // w: full texture radius in meters, zero uses automatic mip selection
 uniform vec4 u_fog;   // x density, y base height, z 1 / height falloff, w sun glow
 #ifdef IMPOSTOR
 #include "impostor_sample.sh"
@@ -41,13 +41,13 @@ float spot(vec2 p){
     vec4 h=fract(sin(vec4(dot(i,vec2(127.1,311.7)),dot(i+vec2(1.0,0.0),vec2(127.1,311.7)),dot(i+vec2(0.0,1.0),vec2(127.1,311.7)),dot(i+vec2(1.0,1.0),vec2(127.1,311.7))))*43758.55);
     return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y);
 }
-vec3 ground(vec2 uv){
+vec3 ground(vec2 uv, vec2 dx, vec2 dy){
     vec4 w=texture2D(s_weights,(uv*u_ground.x+0.5)/(u_ground.x+1.0));
     w/=max(dot(w,vec4_splat(1.0)),0.001);
-    vec3 c=pow(texture2D(s_layer0,uv*u_layer[0].w).rgb,vec3_splat(2.2))*u_layer[0].rgb*w.x
-          +pow(texture2D(s_layer1,uv*u_layer[1].w).rgb,vec3_splat(2.2))*u_layer[1].rgb*w.y
-          +pow(texture2D(s_layer2,uv*u_layer[2].w).rgb,vec3_splat(2.2))*u_layer[2].rgb*w.z
-          +pow(texture2D(s_layer3,uv*u_layer[3].w).rgb,vec3_splat(2.2))*u_layer[3].rgb*w.w;
+    vec3 c=pow(texture2DGrad(s_layer0,uv*u_layer[0].w,dx*u_layer[0].w,dy*u_layer[0].w).rgb,vec3_splat(2.2))*u_layer[0].rgb*w.x
+          +pow(texture2DGrad(s_layer1,uv*u_layer[1].w,dx*u_layer[1].w,dy*u_layer[1].w).rgb,vec3_splat(2.2))*u_layer[1].rgb*w.y
+          +pow(texture2DGrad(s_layer2,uv*u_layer[2].w,dx*u_layer[2].w,dy*u_layer[2].w).rgb,vec3_splat(2.2))*u_layer[2].rgb*w.z
+          +pow(texture2DGrad(s_layer3,uv*u_layer[3].w,dx*u_layer[3].w,dy*u_layer[3].w).rgb,vec3_splat(2.2))*u_layer[3].rgb*w.w;
     // Uneven brightness at three sizes hides the repeats and gives plain colors some texture.
     vec2 m=uv*u_ground.y;
     return c*(0.7+0.6*(0.45*spot(m*0.11)+0.3*spot(m*0.83)+0.25*spot(m*4.7)));
@@ -95,20 +95,25 @@ void main(){
     n=normalize(n*(dot(v_col0.xyz,cross(v_col1.xyz,v_col2.xyz))<0.0?-1.0:1.0)+vec3(0.0,1e-9,0.0));
 #else
     vec3 world=v_world;
+    // A zero footprint selects mip 0. Restore the normal screen footprint gradually
+    // over the next 25% of the radius, keeping anisotropic filtering on the terrain.
+    float radius=u_maps.w;
+    float footprint=radius>0.0?smoothstep(radius,radius+max(1.0,0.25*radius),length(u_eyeRough.xyz-world)):1.0;
+    vec2 dx=dFdx(v_uv)*footprint, dy=dFdy(v_uv)*footprint;
 #ifdef GROUND
-    vec3 base=ground(v_uv)*v_tint.rgb;
+    vec3 base=ground(v_uv,dx,dy)*v_tint.rgb;
 #else
-    vec3 base=pow(texture2D(s_base,v_uv).rgb,vec3_splat(2.2))*v_tint.rgb;
+    vec3 base=pow(texture2DGrad(s_base,v_uv,dx,dy).rgb,vec3_splat(2.2))*v_tint.rgb;
 #endif
-    vec3 orm=vec3(texture2D(s_occlusion,v_uv).r,texture2D(s_surface,v_uv).gb);
+    vec3 orm=vec3(texture2DGrad(s_occlusion,v_uv,dx,dy).r,texture2DGrad(s_surface,v_uv,dx,dy).gb);
     float rough=v_tint.w*orm.g;
-    vec3 glow=texture2D(s_emission,v_uv).rgb;
+    vec3 glow=texture2DGrad(s_emission,v_uv,dx,dy).rgb;
     vec3 n=normalize(v_norm);
     vec3 t=v_tangent.xyz-n*dot(n,v_tangent.xyz);
     if(dot(t,t)>1e-8){
         t=normalize(t);
         vec3 b=cross(n,t)*v_tangent.w;
-        vec3 tn=texture2D(s_normal,v_uv).xyz*2.0-1.0;
+        vec3 tn=texture2DGrad(s_normal,v_uv,dx,dy).xyz*2.0-1.0;
         tn.xy*=u_maps.x;
         n=normalize(t*tn.x+b*tn.y+n*tn.z);
     }

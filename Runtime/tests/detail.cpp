@@ -244,6 +244,12 @@ void exercise(const std::filesystem::path& runtime, const std::string& name, con
         CHECK(!full.stats.impostors && !levels.stats.impostors && flat.stats.impostors > 0);
         CHECK(a < 3 && b < 6 && flat.stats.triangles < levels.stats.triangles);
         CHECK(levels.stats.triangles < full.stats.triangles && flat.stats.triangles < levels.stats.triangles);
+        light.fullTextureDistance(1);
+        CHECK(differ(flat, shoot(1, true, "textures-near", 5)) < .01);
+        light.fullTextureDistance(50);
+        auto sharp = shoot(1, true, "textures-50m");
+        CHECK(sharp.stats.triangles == flat.stats.triangles && differ(flat, sharp) > .1);
+        light.fullTextureDistance(0);
         light.plantLimit(0);
         auto bare = shoot(1, true, "no-trees");
         light.plantLimit(5000);

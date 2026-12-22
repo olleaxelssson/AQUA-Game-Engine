@@ -2,6 +2,7 @@
     bool commandOpen = false, performanceOpen = false, reportOpen = false;
     int renderView = 0;
     float detailError = 1; // Pixels. See Lighting::detail.
+    float textureDistance = 0;
     int plantLimit = int(Terrain::mostPlants);
     GrassSettings grass;
     double windSeconds = 0;
@@ -1130,6 +1131,13 @@
             ui::SameLine();
             if (ui::Button("Default (1 px)"))
                 detailError = 1;
+            ui::SetNextItemWidth(-1);
+            ui::SliderFloat("##fullTextures", &textureDistance, 0, 200, "Full textures  %.1f m", ImGuiSliderFlags_AlwaysClamp);
+            check.mark("full textures");
+            ui::SetItemTooltip("Use full-resolution textures within this distance. 0 m = automatic.\nLong distances can cause shimmer. Ctrl-click to type meters.");
+            if (ui::Button("Auto textures"))
+                textureDistance = 0;
+            check.mark("auto textures");
             int maximum = 0, fields = 0;
             const char* field = nullptr;
             for (auto& o : level.objects)

@@ -10,6 +10,12 @@ The slider limits the number of placements before camera and distance culling. I
 
 The limit applies to each terrain in the current tab. It does not change the saved level or remove plants. The command `plant_limit 390` restores the launcher setting.
 
+## Texture distance
+
+In **F4 → Level of detail**, drag **Full textures** to choose a camera radius from 0 to 200 m. Ctrl-click to enter meters. Choose **Auto textures** or 0 m to restore automatic mip selection. The setting lasts for this editor session.
+
+Within the radius, material maps and terrain layers use their highest resolution. Filtering returns gradually to automatic over the next 25% of the radius (at least 1 m). Long distances can cause shimmer. This control does not change texture memory, mesh LOD or the resolution of baked impostors.
+
 ## Grass
 
 The terrain uses the seamless texture `Runtime/assets/grass-ground.png`. Around the starting camera, 195 copies of `grass.glb` add curved blades. Each patch covers about 4 × 4 m. The mesh contains 2,304 blades and an embedded texture. Edit the source in `Runtime/assets/grass.blend`.
@@ -25,7 +31,24 @@ Open **Performance** with **F4** and find **Grass**. Ctrl-click any slider to en
 | Width | 0.25–3 times the original blade width. Patch spacing stays fixed. |
 | Reset grass | Restores 100% density, 1× height and 1× width. |
 
-These settings apply to the current tab and do not change the level file. The renderer recognizes the supplied `grass.glb` mesh by its file name and five-triangle blade layout. A different layout uses ordinary mesh rendering.
+These settings apply to the current tab and do not change the level file. The renderer recognizes the supplied `grass.glb` mesh by its file name and blade layout of two, three or five triangles. A different layout uses ordinary mesh rendering.
+
+## Rebuild the runtime meshes
+
+The original Blender files retain the full geometry. From the repository root, run Blender 5.1 with the export script. The last argument is the output folder. The command replaces the four runtime GLBs.
+
+```powershell
+& "C:/Program Files/Blender Foundation/Blender 5.1/blender.exe" -b --factory-startup --python-exit-code 1 -P Scripts/OptimizeNature.py -- Runtime/assets
+```
+
+| Mesh | Source triangles | Runtime triangles |
+|---|---:|---:|
+| Tree | 69,708 | 27,148 |
+| Branch | 4,300 | 1,640 |
+| Stone | 5,120 | 1,024 |
+| Grass patch | 11,520 | 4,608 |
+
+The script retains every leaf and blade. It uses two triangles per leaf and blade, tapers the smallest twigs and reduces stone faces. Individual outlines are more angular at close range. It expects the original mesh topology and face order. Keep the four asset names and their metadata files.
 
 ## Edit the trees
 
@@ -44,7 +67,11 @@ build/engine/Runtime/DetailTests.exe d3d11 Runtime build/forest Runtime/assets/F
 
 The benchmark uses a fixed overview camera at 1280 × 720, default post-processing and 40 warm-up frames followed by 40 measured frames per mode. It saves PPM images. It compares detail modes at 390 trees, changes the tree count with LOD and impostors active, then checks that the original image returns at 390. A separate wind test advances four 120 Hz steps per rendered frame.
 
-Local D3D11 results with LOD error 1 px and impostors enabled. Each value is the median of three runs. Wind is off for the tree count comparison.
+At 390 trees, the optimized meshes reduced the full-detail frame from 30,466,588 to 11,714,976 triangles. With 1 px LOD and impostors, the count fell from 4,281,444 to 3,066,892. In one local D3D11 test, automatic filtering took 8.66 ms GPU and a 50 m texture radius took 9.83 ms. Both used the same triangle count.
+
+### Baseline before mesh optimization
+
+Local D3D11 results with the original meshes, LOD error 1 px and impostors enabled. Each value is the median of three runs. Wind is off for the tree count comparison.
 
 | Trees before culling | Draws | Triangles | Median GPU ms |
 |---:|---:|---:|---:|

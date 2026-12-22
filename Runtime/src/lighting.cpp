@@ -79,31 +79,50 @@ struct Sides {
         return true;
     }
 };
-// The Blender grass patch has five triangles per blade, with three pairs of edges and a tip.
-// Keep the original width offset and a stable blade rank through mesh simplification.
-// Other meshes, including a replacement with incompatible topology, use ordinary lighting.
-bool grassPatch(const std::string& key, std::span<const LitVertex> v) {
-    if (std::filesystem::path(key).filename() != "grass.glb#mesh0.0" || v.empty() || v.size() % 15)
-        return false;
-    for (size_t i = 0; i < v.size(); i += 15) {
-        auto b = v.data() + i;
-        if (b[0].pos != b[3].pos || b[1].pos != b[5].pos || b[4].pos != b[6].pos ||
-            b[6].pos != b[9].pos || b[7].pos != b[11].pos || b[10].pos != b[12].pos ||
-            b[7].pos != b[14].pos || b[0].v != b[2].v || b[0].v <= b[13].v)
-            return false;
+// Validate the two-triangle blade and older strips with one or two quads after
+// glTF winding conversion before using the tangent channel for blade data.
+size_t bladeStride(const std::string& key, std::span<const LitVertex> v) {
+    if (std::filesystem::path(key).filename() != "grass.glb#mesh0.0" || v.empty())
+        return 0;
+    if (v.size() % 6 == 0) {
+        bool valid = true;
+        for (size_t i = 0; valid && i < v.size(); i += 6) {
+            auto b = v.data() + i;
+            valid = b[1].pos == b[3].pos && b[2].pos == b[5].pos && b[1].v == b[2].v &&
+                    b[0].v > b[1].v && b[1].v > b[4].v;
+        }
+        if (valid)
+            return 6;
     }
-    return true;
+    for (size_t stride : {9u, 15u}) {
+        if (v.size() % stride)
+            continue;
+        bool valid = true;
+        for (size_t i = 0; valid && i < v.size(); i += stride) {
+            for (size_t j = 0; valid && j + 3 < stride; j += 6) {
+                auto b = v.data() + i + j;
+                valid = b[0].pos == b[3].pos && b[1].pos == b[5].pos && b[4].pos == b[6].pos &&
+                        b[1].pos == b[8].pos && b[0].v == b[2].v && b[0].v > b[1].v;
+            }
+        }
+        if (valid)
+            return stride;
+    }
+    return 0;
 }
 DetailedMesh loadDetailed(const std::string& key) {
     auto v = readModel(key);
-    if (!grassPatch(key, v))
+    auto stride = bladeStride(key, v);
+    if (!stride)
         return withDetail(std::move(v));
-    for (size_t i = 0; i < v.size(); i += 15) {
+    for (size_t i = 0; i < v.size(); i += stride) {
         auto b = v.data() + i;
-        // Corners after conversion from glTF winding. Each edge shares a centre with its opposite.
-        constexpr int opposite[] = {2,4,0,2,1,4,1,10,4,1,7,10,7,13,10};
-        for (int j = 0; j < 15; ++j) {
-            auto& other = b[opposite[j]].pos;
+        // Pair each corner with the opposite edge. The tip has zero width.
+        constexpr int compact[] = {0, 2, 1, 5, 4, 3};
+        constexpr int strip[] = {2, 4, 0, 2, 1, 4, 1, 10, 4, 1, 7, 10, 7, 13, 10};
+        auto opposite = stride == 6 ? compact : strip;
+        for (size_t j = 0; j < stride; ++j) {
+            auto& other = b[j == stride - 2 ? j : opposite[j]].pos;
             b[j].tangent[0] = (b[j].pos.x - other.x) * .5f;
             b[j].tangent[1] = (b[j].pos.z - other.z) * .5f;
             b[j].tangent[2] = float(i) / float(v.size());
@@ -238,6 +257,7 @@ struct Lighting::Data {
     bgfx::TextureHandle bakeDepth = BGFX_INVALID_HANDLE; // Shared by the targets of all impostors.
     bgfx::VertexBufferHandle quad = BGFX_INVALID_HANDLE;
     float detail = 1; // Set by detail().
+    float textureDistance = 0;
     GrassSettings grass;
     float grassUniform[4] = {1, 1, 0, 0};
     size_t plantLimit = Terrain::mostPlants;
@@ -278,7 +298,7 @@ struct Lighting::Data {
     void upload(const std::string& key, DetailedMesh mesh) {
         auto& v = mesh.vertices;
         Shape shape{};
-        if (grassPatch(key, std::span(v).first(mesh.levels[0].count))) {
+        if (bladeStride(key, std::span(v).first(mesh.levels[0].count))) {
             // Each LOD drops different blades. Order triangles once so the slider changes only the draw range.
             for (auto& l : mesh.levels) {
                 auto& counts = shape.grassCounts.emplace_back();
@@ -1113,6 +1133,11 @@ void Lighting::grass(GrassSettings settings, float seconds, bool wind) {
 bool Lighting::hasGrass() const {
     return std::any_of(data->shapes.begin(), data->shapes.end(), [](auto& p) { return !p.second.grassCounts.empty(); });
 }
+void Lighting::fullTextureDistance(float meters) {
+    if (!(meters >= 0 && std::isfinite(meters)))
+        throw std::invalid_argument("Texture distance must be finite and nonnegative");
+    data->textureDistance = meters;
+}
 void Lighting::plantLimit(size_t count) {
     data->plantLimit = count;
 }
@@ -1354,7 +1379,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         vec4("u_shadowInfo", caps->originBottomLeft ? 1.f : -1.f, caps->homogeneousDepth ? 1.f : 0.f, 0,
              1.f / resolution);
         vec4("u_emissive", m.emissive.r, m.emissive.g, m.emissive.b, 0);
-        vec4("u_maps", m.normalScale, m.occlusionStrength, linear ? 1.f : 0.f, 0);
+        vec4("u_maps", m.normalScale, m.occlusionStrength, linear ? 1.f : 0.f, d.textureDistance);
         bgfx::setTexture(1, u.at("s_depth"), bgfx::getTexture(d.shadow));
         bgfx::setTexture(6, u.at("s_ao"), ao == UINT16_MAX ? d.images.at("") : bgfx::TextureHandle{ao});
         bgfx::setTexture(7, u.at("s_env"), environment);
