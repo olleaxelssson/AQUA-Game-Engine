@@ -4,7 +4,7 @@ setlocal
 title Build scripts
 echo Waiting for Studio to close...
 :wait
-"%SystemRoot%\System32\tasklist.exe" /fi "PID eq %~1" /fi "IMAGENAME eq Studio.exe" 2>nul | "%SystemRoot%\System32\find.exe" /i "Studio.exe" >nul
+"%SystemRoot%\System32\tasklist.exe" /fi "PID eq %~1" /fi "IMAGENAME eq AQUA.exe" 2>nul | "%SystemRoot%\System32\find.exe" /i "AQUA.exe" >nul
 if not errorlevel 1 (
   "%SystemRoot%\System32\ping.exe" -n 2 127.0.0.1 >nul
   goto wait
@@ -18,7 +18,7 @@ if errorlevel 1 (
 )
 cd /d "%~dp0.."
 if "%~3"=="" (
-  start "" "build\cmake\bgfx\Studio.exe" --open "%~2"
+  start "" ".\AQUA.exe" --open "%~2"
 ) else (
-  start "" "build\cmake\bgfx\Studio.exe" --project "%~3" --open "%~2"
+  start "" ".\AQUA.exe" --project "%~3" --open "%~2"
 )

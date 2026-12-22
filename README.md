@@ -11,7 +11,7 @@ See [Docs/ROADMAP.md](Docs/ROADMAP.md) for the status of every engine system and
 | Folder | Contents |
 |---|---|
 | `Runtime/` | The engine library (Engine::Runtime): `include/`, `src/`, `shaders/`, sample `assets/` and `tests/`. |
-| `Studio/` | The editor and its project hub. Start it with **Studio.cmd**. |
+| `Studio/` | The editor and its project hub. It builds to **AQUA.exe** in this folder. Double-click it to start. |
 | `Player/` | The program that Studio copies when it exports a game. See [Docs/Export.md](Docs/Export.md). |
 | `GameScripts/` | Your C++ scripts for objects. Studio makes and builds them. See [Docs/Components.md](Docs/Components.md). |
 | `Highland/` | The driving test client. Start it with **Highland.cmd**. |
@@ -27,7 +27,7 @@ The scripts work from any folder. For example, run `Scripts\BuildStudio.cmd`, or
 
 ## Studio scene editor
 
-Open **Studio.cmd**. Select an object, edit its material or collider and press Play. Import OBJ, glTF or GLB models with Import model or by dropping them on the window. Run **Scripts\BuildStudio.cmd** to rebuild. See [Studio and the engine runtime](Docs/Studio.md) for controls, imports, tests and limitations. Studio.level and Highland.scene use separate formats.
+Open **AQUA.exe**, or **Studio.cmd** for the same with options. Select an object, edit its material or collider and press Play. Import OBJ, glTF or GLB models with Import model or by dropping them on the window. Run **Scripts\BuildStudio.cmd** to rebuild. See [Studio and the engine runtime](Docs/Studio.md) for controls, imports, tests and limitations. Studio.level and Highland.scene use separate formats.
 
 ## Reusable C++ engine
 

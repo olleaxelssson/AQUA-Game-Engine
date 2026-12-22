@@ -4,6 +4,9 @@ add_executable(Studio WIN32 EXCLUDE_FROM_ALL "${CMAKE_CURRENT_LIST_DIR}/main.cpp
 target_link_libraries(Studio PRIVATE example-common Engine::Runtime comdlg32 shell32 ole32 winmm)
 target_compile_definitions(Studio PRIVATE ENTRY_CONFIG_IMPLEMENT_MAIN=1 NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_link_options(Studio PRIVATE /ENTRY:mainCRTStartup)
+# The editor is AQUA.exe in the engine's folder, so that a double-click starts it.
+get_filename_component(ENGINE_FOLDER "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
+set_target_properties(Studio PROPERTIES OUTPUT_NAME AQUA RUNTIME_OUTPUT_DIRECTORY "${ENGINE_FOLDER}" PDB_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/cmake/bgfx")
 # Symbols for crash call stacks in release builds.
 target_compile_options(Studio PRIVATE /Zi)
 target_link_options(Studio PRIVATE /DEBUG /OPT:REF /OPT:ICF)

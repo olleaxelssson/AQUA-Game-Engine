@@ -65,7 +65,14 @@ struct Studio : entry::AppI {
     using AppI::AppI;
     // The engine's own files (shaders, sample assets, layout, logs) stay where Studio started. A project
     // becomes the working folder, so Content and level paths are the project's.
-    const fs::path engineRoot = fs::current_path();
+    const fs::path engineRoot = [] {
+        if (!fs::exists("Runtime/shaders")) { // Started from another folder: use the program's own.
+            wchar_t path[32768]{};
+            GetModuleFileNameW(nullptr, path, DWORD(std::size(path)));
+            fs::current_path(fs::path(path).parent_path());
+        }
+        return fs::current_path();
+    }();
     std::string layoutFile = (engineRoot / "Studio.layout.ini").string();
     fs::path recentFile = engineRoot / "Studio.projects";
     bool hub = false;
@@ -2187,7 +2194,7 @@ struct Studio : entry::AppI {
         }
         if (hub) {
             window.m_dropFile.clear();
-            entry::setWindowTitle(entry::kDefaultWindowHandle, "Projects - Studio");
+            entry::setWindowTitle(entry::kDefaultWindowHandle, "Projects - AQUA");
             if(check.enabled && check.frame==4)
                 std::ofstream(engineRoot/"scale.log")<<appliedScale<<"\n";
             hubScreen();
@@ -2224,7 +2231,7 @@ struct Studio : entry::AppI {
         }
         entry::setWindowTitle(entry::kDefaultWindowHandle,
                               (fs::path(file).filename().string() + (dirty() ? " *" : "") +
-                               (project ? " - " + project->name : "") + " - Studio")
+                               (project ? " - " + project->name : "") + " - AQUA")
                                   .c_str());
         workspaceBars();
         layout();
@@ -2380,11 +2387,11 @@ struct Studio : entry::AppI {
                 error("studio", "Recovery save failed: {}", e.what());
             }
             auto question = "Save changes to " + file + "?";
-            if (MessageBoxA(nullptr, question.c_str(), "Studio", MB_YESNO | MB_ICONQUESTION) == IDYES) {
+            if (MessageBoxA(nullptr, question.c_str(), "AQUA", MB_YESNO | MB_ICONQUESTION) == IDYES) {
                 try {
                     save(file);
                 } catch (const std::exception& e) {
-                    MessageBoxA(nullptr, e.what(), "Studio could not save", MB_OK | MB_ICONERROR);
+                    MessageBoxA(nullptr, e.what(), "AQUA could not save", MB_OK | MB_ICONERROR);
                 }
             } else {
                 std::error_code ignored;
@@ -2401,7 +2408,7 @@ struct Studio : entry::AppI {
             switchTo(i, false);
             exitScene();
         }
-        if (cutDirty() && !automated && MessageBoxA(nullptr, "Save changes to the cutscene?", "Studio", MB_YESNO | MB_ICONQUESTION) == IDYES)
+        if (cutDirty() && !automated && MessageBoxA(nullptr, "Save changes to the cutscene?", "AQUA", MB_YESNO | MB_ICONQUESTION) == IDYES)
             attempt([this] { saveCut(); });
         info("studio", "Exit");
         gpu.reset();
@@ -2414,5 +2421,5 @@ struct Studio : entry::AppI {
     }
 };
 } // namespace
-ENTRY_IMPLEMENT_MAIN(Studio, "Studio", "Engine scene editor", "");
+ENTRY_IMPLEMENT_MAIN(Studio, "AQUA", "Engine scene editor", "");
 

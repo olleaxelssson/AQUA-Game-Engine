@@ -7,7 +7,7 @@ Copy-Item "$EngineRoot/Runtime/shaders","$EngineRoot/Runtime/assets" "$root/Runt
 New-Item "$root/.studio-test" -ItemType File | Out-Null
 Write-Output $root
 function Start-Studio($api,$name,$frame,$flags){
-    Start-Process "$EngineRoot/build/cmake/bgfx/Studio.exe" -WorkingDirectory $root -WindowStyle Hidden -PassThru -ArgumentList "--$api --screenshot $name --screenshot-frame $frame $flags"
+    Start-Process "$EngineRoot/AQUA.exe" -WorkingDirectory $root -WindowStyle Hidden -PassThru -ArgumentList "--$api --screenshot $name --screenshot-frame $frame $flags"
 }
 function Wait-Studio($p,$name){
     if(!$p.WaitForExit(40000) -or $p.ExitCode -ne 0){throw "Studio failed: $name"}

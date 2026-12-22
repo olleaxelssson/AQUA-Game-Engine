@@ -13,6 +13,9 @@
 !/build/bgfx.cmake/bin/texturec.exe
 !/build/bgfx.cmake/bin/texturev.exe
 
+# The built editor
+/AQUA.exe
+
 # Per-user Studio state
 /Studio.layout.ini
 /Studio.log

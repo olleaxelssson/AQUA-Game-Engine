@@ -245,7 +245,7 @@
             ui::SameLine();
             if (!compact) {
                 ui::AlignTextToFramePadding();
-                ui::TextColored(rgb(0x75ecda), "STUDIO");
+                ui::TextColored(rgb(0x75ecda), "AQUA");
                 ui::SameLine(0, 18);
             }
             try {
@@ -300,7 +300,7 @@
                             }
                         };
                     check.mark("export game");
-                    ui::SetItemTooltip("Make a folder with this scene as a program that runs without Studio");
+                    ui::SetItemTooltip("Make a folder with this scene as a program that runs without AQUA");
                     if (ui::MenuItem("Import model..."))
                         pending = [this] { importDialog(); };
                     ui::EndPopup();

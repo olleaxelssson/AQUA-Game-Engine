@@ -376,7 +376,7 @@
             try {
                 wchar_t exe[32768]{};
                 GetModuleFileNameW(nullptr, exe, 32768);
-                roadRenderer.gpu.emplace(fs::path(exe).parent_path() / "shaders");
+                roadRenderer.gpu.emplace(fs::path(exe).parent_path() / "build/cmake/bgfx/shaders");
             } catch (const std::exception& e) {
                 message = e.what();
                 return;
@@ -398,14 +398,14 @@
     void roadView() {
         ui::DockSpaceOverViewport(ui::GetID("StudioDock"), ui::GetMainViewport(),
                                   ImGuiDockNodeFlags_KeepAliveOnly | ImGuiDockNodeFlags_PassthruCentralNode);
-        entry::setWindowTitle(entry::kDefaultWindowHandle, "Highland - Studio");
+        entry::setWindowTitle(entry::kDefaultWindowHandle, "Highland - AQUA");
         auto& car = roadScene.car;
         ui::SetNextWindowPos({12, 12}, ImGuiCond_Appearing);
         ui::SetNextWindowSize(
             {std::min(width - 24.f, 318 * scaleFactor()), std::min(height - 24.f, 612 * scaleFactor())},
             ImGuiCond_Appearing);
         if (ui::Begin("Highland", nullptr, ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings)) {
-            if (primary("Back to Studio"))
+            if (primary("Back to AQUA"))
                 roadOpen = false;
             check.mark("road back");
             ui::SameLine();

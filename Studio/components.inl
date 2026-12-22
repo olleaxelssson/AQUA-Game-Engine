@@ -92,7 +92,7 @@
             ui::OpenPopup("Build scripts");
         if (!ui::BeginPopupModal("Build scripts", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
             return;
-        ui::TextUnformatted("Studio saves the scene and closes. A window shows the build.\nThen Studio opens again with the same scene.");
+        ui::TextUnformatted("AQUA saves the scene and closes. A window shows the build.\nThen AQUA opens again with the same scene.");
         if (primary("Build and reopen")) {
             ui::CloseCurrentPopup();
             attempt([&] { buildScripts(); });

@@ -5,7 +5,7 @@ New-Item "$root/Runtime" -ItemType Directory -Force | Out-Null
 Copy-Item "$EngineRoot/Runtime/shaders","$EngineRoot/Runtime/assets" "$root/Runtime" -Recurse
 New-Item "$root/.studio-test" -ItemType File | Out-Null
 function Invoke-StudioCheck($api,$flags,$name=$api,$frame=290){
-    $p=Start-Process "$EngineRoot/build/cmake/bgfx/Studio.exe" -WorkingDirectory $root -WindowStyle Hidden -PassThru -ArgumentList "--$api --screenshot $name --screenshot-frame $frame $flags"
+    $p=Start-Process "$EngineRoot/AQUA.exe" -WorkingDirectory $root -WindowStyle Hidden -PassThru -ArgumentList "--$api --screenshot $name --screenshot-frame $frame $flags"
     if(!$p.WaitForExit(20000) -or $p.ExitCode -ne 0){throw "Studio failed on $api"}
     if((Get-Item "$root/$name.tga").Length -lt 1000000){throw "Incomplete $name capture"}
 }

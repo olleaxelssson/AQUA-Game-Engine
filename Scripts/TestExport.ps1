@@ -19,7 +19,7 @@ Write-Output $root
 try{
     function Invoke-Studio($run,$text){
         Set-Content "$root/$run.txt" $text -Encoding ascii
-        $p=Start-Process "$EngineRoot/build/cmake/bgfx/Studio.exe" -WorkingDirectory $root -WindowStyle Hidden -PassThru -ArgumentList "--d3d11 --screenshot $run --screenshot-frame 60 --run $run.txt"
+        $p=Start-Process "$EngineRoot/AQUA.exe" -WorkingDirectory $root -WindowStyle Hidden -PassThru -ArgumentList "--d3d11 --screenshot $run --screenshot-frame 60 --run $run.txt"
         if(!$p.WaitForExit(40000) -or $p.ExitCode){throw "Studio failed: $run"}
     }
     # A script and a moving object in the level, a marked start, and the export twice: the second replaces the first.

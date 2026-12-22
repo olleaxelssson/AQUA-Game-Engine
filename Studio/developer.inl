@@ -589,7 +589,7 @@
         c["goto"] = {"goto <x> <y> <z>", "Move the view to a point", 3, [this](Words a) {
                          camera.target = {number(a[0]), number(a[1]), number(a[2])};
                      }};
-        c["export"] = {"export <folder> [name]", "Make a game that runs without Studio", 1, [this](Words a) {
+        c["export"] = {"export <folder> [name]", "Make a game that runs without AQUA", 1, [this](Words a) {
                            exportTo(a[0], a.size() > 1 ? a[1] : gameName());
                            print("{}", message);
                        }};

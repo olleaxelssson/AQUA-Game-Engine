@@ -5,7 +5,7 @@ New-Item "$root/Runtime" -ItemType Directory -Force | Out-Null
 Copy-Item "$engine/Runtime/shaders","$engine/Runtime/assets" "$root/Runtime" -Recurse
 New-Item "$root/.studio-test" -ItemType File | Out-Null
 Write-Output $root
-$p=Start-Process "$engine/build/cmake/bgfx/Studio.exe" -WorkingDirectory $root -WindowStyle Hidden -PassThru -ArgumentList '--d3d11 --ui-test --hub --course-check --screenshot editor --screenshot-frame 938'
+$p=Start-Process "$engine/AQUA.exe" -WorkingDirectory $root -WindowStyle Hidden -PassThru -ArgumentList '--d3d11 --ui-test --hub --course-check --screenshot editor --screenshot-frame 938'
 if(!$p.WaitForExit(60000) -or $p.ExitCode -ne 0){throw 'Course playtest failed'}
 $run=Get-Content "$root/course.log"
 foreach($state in '^100 0 0 ','^270 2 1 ','^310 1 0 ','^900 3 6 '){

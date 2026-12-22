@@ -9,7 +9,7 @@ Copy-Item "$engine/Projects/Flux Run/Levels/Main.level" "$game/Levels"
 New-Item "$root/.studio-test" -ItemType File | Out-Null
 Write-Output $root
 function Invoke-CampaignTest($name,$frame,$flags){
-    $p=Start-Process "$engine/build/cmake/bgfx/Studio.exe" -WorkingDirectory $root -WindowStyle Hidden -PassThru -ArgumentList ('--d3d11 --ui-test --project "Projects/Flux Run" --screenshot '+$name+' --screenshot-frame '+$frame+' '+$flags)
+    $p=Start-Process "$engine/AQUA.exe" -WorkingDirectory $root -WindowStyle Hidden -PassThru -ArgumentList ('--d3d11 --ui-test --project "Projects/Flux Run" --screenshot '+$name+' --screenshot-frame '+$frame+' '+$flags)
     if(!$p.WaitForExit(90000) -or $p.ExitCode -ne 0){throw "$name failed"}
 }
 Invoke-CampaignTest menu 158 '--campaign-author'

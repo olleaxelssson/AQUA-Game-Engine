@@ -5,7 +5,7 @@ New-Item "$root/Runtime" -ItemType Directory -Force | Out-Null
 Copy-Item "$engine/Runtime/shaders","$engine/Runtime/assets" "$root/Runtime" -Recurse
 New-Item "$root/.studio-test" -ItemType File | Out-Null
 Write-Output $root
-$p=Start-Process "$engine/build/cmake/bgfx/Studio.exe" -WorkingDirectory $root -WindowStyle Hidden -PassThru -ArgumentList '--d3d11 --ui-test --hub --fps-check --screenshot editor --screenshot-frame 290'
+$p=Start-Process "$engine/AQUA.exe" -WorkingDirectory $root -WindowStyle Hidden -PassThru -ArgumentList '--d3d11 --ui-test --hub --fps-check --screenshot editor --screenshot-frame 290'
 if(!$p.WaitForExit(60000) -or $p.ExitCode -ne 0){throw 'Shooter playtest failed'}
 $run=Get-Content "$root/fps.log"
 foreach($state in '^saved$','^upload$','^elimination$','^sidearm$','^timeout$','^defeat$','^110 0 24 -14 ','^130 1 22 -14 ','^160 1 22 -11','^170 .* 1$','^190 .* 0$','^270 1 24 -11','^exit 0$'){

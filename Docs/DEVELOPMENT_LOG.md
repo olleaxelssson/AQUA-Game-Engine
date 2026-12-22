@@ -2,6 +2,14 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-22 (33) — The editor is AQUA.exe
+
+- The Studio target now builds `AQUA.exe` in the engine folder, in place of `build/cmake/bgfx/Studio.exe`. The window, the top bar and the messages say AQUA. The launchers, `RebuildStudio.cmd` and the tests use the new file.
+- Highland inside the editor reads its shaders from `build/cmake/bgfx/shaders`, because they are no longer beside the program. TestStudio found this.
+- It finds the engine folder also when it starts from another working folder.
+- The source folder, the scripts, the CMake target and files such as `Studio.level` and `Studio.layout.ini` keep their names, so settings stay.
+- Verified: TestStudio, TestDeveloper and TestExport, a start from another folder, and a picture. The rebuild from Studio and the suites for Flux Run and Breakwater did not run.
+
 ## 2026-12-22 (32) — Games that run without Studio
 
 ### Changed
