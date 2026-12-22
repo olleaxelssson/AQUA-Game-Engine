@@ -1,7 +1,8 @@
 #pragma once
-// Skeletal animation: clips from text files, blending, two-bone reach (inverse kinematics) and CPU skinning.
+// Skeletal animation: clips from text files, blending, two-bone reach (inverse kinematics) and CPU skinning. Also the
+// characters of glTF files, which have their own bones and clips.
+#include <engine/component.hpp>
 #include <engine/math.hpp>
-#include <engine/studio.hpp>
 #include <map>
 #include <string>
 namespace engine {
@@ -53,4 +54,57 @@ struct Skin {
 };
 // Moves vertices from the bind pose to the current one. out keeps its memory between calls.
 void deform(const Skin& skin, const WorldPose& bind, const WorldPose& now, std::vector<LitVertex>& out);
+
+// The nodes and clips of a glTF file, in glTF's own space. Nodes can also move and change size, so this is not a Skeleton.
+struct Rig {
+    struct Node {
+        Vec3 move;
+        Quat turn;
+        Vec3 scale{1, 1, 1};
+    };
+    enum class Part : uint8_t { Move, Turn, Scale };
+    struct Track {
+        size_t node;
+        Part part;
+        bool step, cubic;
+        std::vector<float> times;
+        std::vector<Quat> values; // One for each time. cubic: three, the value between its tangents. w is unused for Move and Scale.
+    };
+    struct Clip {
+        std::string name; // Without spaces, so that a cutscene can name it.
+        float length = 0;
+        std::vector<Track> tracks;
+    };
+    std::vector<Node> rest;
+    std::vector<int> parents;
+    std::vector<size_t> order; // Parents first.
+    std::vector<Clip> clips;
+    static std::shared_ptr<const Rig> load(const std::string& file); // Also takes a model key of the file.
+    const Clip* find(const std::string& name) const;                 // Null when missing.
+    std::vector<Matrix> solve(const Motion& motion = {}) const;      // Each node in the scene. Skips clips it does not have.
+};
+// The model "<file>#pose<N>.<P>": a primitive that follows bones. importGltf makes objects with it.
+struct RigSkin {
+    std::vector<LitVertex> vertices;
+    std::vector<std::array<uint16_t, 4>> joints; // In nodes and binds.
+    std::vector<std::array<float, 4>> weights;   // Each sums to 1.
+    std::vector<size_t> nodes;
+    std::vector<Matrix> binds;
+    static RigSkin load(const std::string& key);
+};
+inline bool isRigModel(const std::string& model) { return model.find("#pose") != model.npos; }
+void deform(const RigSkin& skin, const std::vector<Matrix>& nodes, std::vector<LitVertex>& out);
+// Draws the characters of a level in their poses.
+class Animations {
+    struct Data;
+    std::unique_ptr<Data> data;
+
+  public:
+    Animations();
+    ~Animations();
+    // Once each frame. The level to draw instead of this one: an object with a motion, and those below it, have their
+    // mesh in that pose, and hidden objects are invisible. Nothing when there is no difference.
+    // shortcut: on the CPU and one thread, move to the GPU for crowds.
+    std::optional<Level> shown(Lighting& gpu, const Level& level, const std::map<size_t, Motion>& motions, const std::set<size_t>& hidden = {});
+};
 } // namespace engine

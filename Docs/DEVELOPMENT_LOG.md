@@ -2,6 +2,19 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-22 (47) — Animated characters from glTF
+
+- Roadmap milestone 3. A glTF file with a skin becomes one object with its parts below it. Its parts have the model name `<file>#pose<N>.<P>`, so scenes, prefabs, asset IDs and exports keep working without a new file version.
+- `Rig` holds the nodes and clips (linear, step and cubic keys), `RigSkin` the vertices with their bones, and `Animations` makes the meshes for each frame. AQUA, the player and the timeline use the same code. This is separate from `Skeleton`, because glTF bones also move, change size and sit below scaled nodes.
+- `Components::animate` blends from what plays now, also in the middle of a blend. The Animate component does it without code, and the Inspector shows the names of the clips.
+- A cutscene actor with the name of the object plays the clip of its mark and blends from the clip before it.
+- The rule for the endings of asset names is now in one place (`fileEnd`). The export test found that it was in two.
+- New sample: Runtime/assets/walker.glb, made by make_walker.py.
+- Verified: CoreTests compares the figure with Blender 5.1's import of the same file (0.1 mm) and with the older skinning code, and checks that blends do not jump. The new TestCharacter plays the clips in AQUA, on the timeline and in an exported game on Direct3D 11, Vulkan and OpenGL. TestStudio, TestTabs, TestDirector, TestDeveloper, TestExport, TestAssets and TestRecovery pass.
+- Measured: 50 characters of 916 triangles take 4.3 ms on the CPU each frame (Release, Direct3D 11, 1280 x 720).
+- Not verified: characters from other tools than make_walker.py, and the Animate menus with real clicks.
+- Left: bones move on the CPU, so detailed crowds are slow. Clips without a skin, morph targets and root motion are not imported. Clicking a character while it plays uses its rest pose, and its collision shape does not follow the clip.
+
 ## 2026-12-22 (46) — Pictures in Content follow the files
 
 - Roadmap milestone 2. A thumbnail or preview remembers the files it shows and their times (`Sources` in Studio/main.cpp). A row in view checks them once a second and makes the picture again after a change. The old picture stays until the new one is ready. Files that nothing changed are not loaded again.

@@ -118,7 +118,7 @@ static Vec3 normal(Vec3 a, Vec3 b) {
 // Tangents from UV derivatives, orthogonalized against each vertex normal. Triangles that share a corner share the
 // mean tangent, so normal maps have no seams there and the GPU shades the corner once.
 // shortcut: the mean has no angle weights as in MikkTSpace. glTF files that ship TANGENT data are exact.
-static void computeTangents(std::vector<LitVertex>& out) {
+void computeTangents(std::vector<LitVertex>& out) {
     std::vector<bool> made(out.size());
     for (size_t i = 0; i + 2 < out.size(); i += 3) {
         auto& a = out[i];
@@ -366,13 +366,11 @@ static auto& operator<<(std::ostream& f, Vec3 v) { return f << v.x << " " << v.y
 static auto& operator>>(std::istream& f, Vec3& v) { return f >> v.x >> v.y >> v.z; }
 static auto& operator<<(std::ostream& f, Color c) { return f << c.r << " " << c.g << " " << c.b << " "; }
 static auto& operator>>(std::istream& f, Color& c) { return f >> c.r >> c.g >> c.b; }
-// Applies fn to the file part of an asset key. Keeps "@" built-ins and glTF "#mesh" and "#image" suffixes.
+// Applies fn to the file part of an asset key. Keeps "@" built-ins and glTF suffixes.
 template <class Fn> static std::string mapFile(const std::string& key, Fn fn) {
     if (key.empty() || key[0] == '@')
         return key;
-    auto hash = key.rfind('#');
-    if (hash == key.npos || (key.compare(hash + 1, 4, "mesh") && key.compare(hash + 1, 5, "image")))
-        hash = key.size();
+    auto hash = fileEnd(key);
     return fn(std::filesystem::path(key.substr(0, hash))) + key.substr(hash);
 }
 template <class Fn> static void mapFiles(Material& m, Fn fn) {

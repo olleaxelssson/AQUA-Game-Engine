@@ -1,4 +1,6 @@
 #include <engine/animation.hpp>
+#include <engine/log.hpp>
+#include <bx/math.h>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
@@ -180,5 +182,143 @@ void deform(const Skin& skin, const WorldPose& bind, const WorldPose& now, std::
         out[i].pos = p;
         out[i].normal = unit(normal, {0, 1, 0});
     }
+}
+const Rig::Clip* Rig::find(const std::string& name) const {
+    for (auto& c : clips)
+        if (c.name == name)
+            return &c;
+    return nullptr;
+}
+static Quat sample(const Rig::Track& t, float time) {
+    size_t n = t.times.size(), b = size_t(std::upper_bound(t.times.begin(), t.times.end(), time) - t.times.begin());
+    size_t a = b ? b - 1 : 0;
+    b = std::min(b, n - 1);
+    auto value = [&](size_t k) { return t.values[t.cubic ? k * 3 + 1 : k]; };
+    float span = t.times[b] - t.times[a];
+    if (a == b || t.step || span <= 0)
+        return value(a);
+    float s = (time - t.times[a]) / span;
+    Quat p = value(a), q = value(b);
+    if (!t.cubic)
+        return t.part == Rig::Part::Turn ? slerp(p, q, s) : Quat{mix(p.x, q.x, s), mix(p.y, q.y, s), mix(p.z, q.z, s), 0};
+    Quat out = t.values[a * 3 + 2], in = t.values[b * 3];
+    float s2 = s * s, s3 = s2 * s, k0 = 2 * s3 - 3 * s2 + 1, k1 = (s3 - 2 * s2 + s) * span, k2 = 3 * s2 - 2 * s3, k3 = (s3 - s2) * span;
+    auto axis = [&](float Quat::*m) { return p.*m * k0 + out.*m * k1 + q.*m * k2 + in.*m * k3; };
+    return {axis(&Quat::x), axis(&Quat::y), axis(&Quat::z), axis(&Quat::w)};
+}
+std::vector<Matrix> Rig::solve(const Motion& motion) const {
+    auto now = rest;
+    bool first = true;
+    for (auto& layer : motion.layers) {
+        auto* clip = find(layer.clip);
+        if (!clip)
+            continue;
+        float time = layer.loop && clip->length > 0 ? layer.time - std::floor(layer.time / clip->length) * clip->length : layer.time;
+        auto next = rest; // A bone without keys in this clip goes back to rest.
+        for (auto& t : clip->tracks) {
+            auto v = sample(t, time);
+            auto& n = next[t.node];
+            if (t.part == Part::Turn)
+                n.turn = unit(v);
+            else
+                (t.part == Part::Move ? n.move : n.scale) = {v.x, v.y, v.z};
+        }
+        float w = std::exchange(first, false) ? 1 : ease(layer.weight);
+        for (size_t i = 0; i < now.size(); i++)
+            now[i] = {mix(now[i].move, next[i].move, w), slerp(now[i].turn, next[i].turn, w), mix(now[i].scale, next[i].scale, w)};
+    }
+    std::vector<Matrix> out(now.size());
+    for (auto i : order) {
+        auto local = engine::pose(now[i].move, now[i].turn, now[i].scale);
+        if (parents[i] < 0)
+            out[i] = local;
+        else
+            bx::mtxMul(out[i].m, local.m, out[parents[i]].m);
+    }
+    return out;
+}
+void deform(const RigSkin& skin, const std::vector<Matrix>& nodes, std::vector<LitVertex>& out) {
+    std::vector<Matrix> bones(skin.nodes.size());
+    for (size_t j = 0; j < bones.size(); j++) {
+        bx::mtxMul(bones[j].m, skin.binds[j].m, nodes[skin.nodes[j]].m);
+        for (int i : {2, 6, 8, 9, 11, 14}) // The vertices have their Z mirrored.
+            bones[j].m[i] = -bones[j].m[i];
+    }
+    out = skin.vertices;
+    for (size_t i = 0; i < out.size(); i++) {
+        float m[15]{};
+        for (int k = 0; k < 4; k++)
+            if (float w = skin.weights[i][k]; w != 0)
+                for (int e = 0; e < 15; e++)
+                    m[e] += bones[skin.joints[i][k]].m[e] * w;
+        auto turn = [&](Vec3 v) {
+            return Vec3{v.x * m[0] + v.y * m[4] + v.z * m[8], v.x * m[1] + v.y * m[5] + v.z * m[9], v.x * m[2] + v.y * m[6] + v.z * m[10]};
+        };
+        auto& v = out[i];
+        v.pos = turn(v.pos) + Vec3{m[12], m[13], m[14]};
+        v.normal = unit(turn(v.normal), {0, 1, 0}); // shortcut: a bone with uneven scale tilts normals, use the inverse then.
+        auto t = unit(turn({v.tangent[0], v.tangent[1], v.tangent[2]}), {1, 0, 0});
+        v.tangent[0] = t.x, v.tangent[1] = t.y, v.tangent[2] = t.z;
+    }
+}
+struct Animations::Data {
+    std::map<std::string, std::shared_ptr<const Rig>> rigs; // By file. Null after an error.
+    std::map<std::string, RigSkin> skins;                   // By model.
+    std::vector<LitVertex> posed;
+};
+Animations::Animations() : data(new Data) {}
+Animations::~Animations() = default;
+std::optional<Level> Animations::shown(Lighting& gpu, const Level& level, const std::map<size_t, Motion>& motions, const std::set<size_t>& hidden) {
+    if (motions.empty() && hidden.empty())
+        return {};
+    ENGINE_PROFILE("Animate");
+    std::optional<Level> out = level;
+    auto& shown = *out;
+    for (auto i : hidden)
+        shown.objects[i].visible = false;
+    bool loaded = false;
+    std::map<std::pair<size_t, const Rig*>, std::vector<Matrix>> poses;
+    for (size_t i = 0; i < shown.objects.size(); i++) {
+        auto& o = shown.objects[i];
+        if (!isRigModel(o.model))
+            continue;
+        bool visible = true;
+        auto motion = motions.end();
+        for (int k = int(i); k >= 0; k = shown.objects[k].parent) {
+            visible &= shown.objects[k].visible;
+            if (motion == motions.end())
+                motion = motions.find(size_t(k));
+        }
+        if (!visible || motion == motions.end())
+            continue;
+        auto file = o.model.substr(0, o.model.rfind('#'));
+        auto [rig, fresh] = data->rigs.try_emplace(file);
+        try {
+            if (fresh)
+                loaded = true, rig->second = Rig::load(file);
+            if (!rig->second)
+                continue;
+            if (!data->skins.contains(o.model))
+                loaded = true, data->skins[o.model] = RigSkin::load(o.model);
+        } catch (const std::exception& e) {
+            rig->second = nullptr;
+            error("animation", "{} does not move. {}", o.name, e.what());
+            continue;
+        }
+        auto& skin = data->skins.at(o.model);
+        if (skin.vertices.empty())
+            continue;
+        auto [pose, unsolved] = poses.try_emplace({motion->first, rig->second.get()});
+        if (unsolved)
+            pose->second = rig->second->solve(motion->second);
+        deform(skin, pose->second, data->posed);
+        auto key = "@pose " + std::to_string(i) + " " + o.model;
+        gpu.updateMesh(key, data->posed);
+        o.model = key;
+        o.impostor = false;
+    }
+    if (loaded)
+        releaseImports();
+    return out;
 }
 } // namespace engine

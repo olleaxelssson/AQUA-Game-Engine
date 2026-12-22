@@ -987,10 +987,7 @@ std::string normalKey(const Material& m) { return m.normal.empty() ? "@normal" :
 std::filesystem::path sourceFile(const std::string& key) {
     if (key.empty() || key[0] == '@')
         return {};
-    auto hash = key.rfind('#');
-    if (hash != key.npos && (!key.compare(hash + 1, 4, "mesh") || !key.compare(hash + 1, 5, "image")))
-        return key.substr(0, hash);
-    return key;
+    return key.substr(0, fileEnd(key));
 }
 std::filesystem::file_time_type stamp(const std::string& key) {
     std::error_code ec;

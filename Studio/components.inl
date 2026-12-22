@@ -102,6 +102,24 @@
             ui::CloseCurrentPopup();
         ui::EndPopup();
     }
+    std::map<std::string, std::vector<std::string>> clipNames; // By file.
+    const std::vector<std::string>* clipsBelow(int object) {
+        for (int i = object; i < int(level.objects.size()); i++)
+            for (int k = i; k >= 0 && isRigModel(level.objects[i].model); k = level.objects[k].parent)
+                if (k == object) {
+                    auto [names, fresh] = clipNames.try_emplace(level.objects[i].model.substr(0, level.objects[i].model.rfind('#')));
+                    if (fresh)
+                        try {
+                            auto rig = Rig::load(names->first); // Outside the loop, which would not keep it.
+                            for (auto& clip : rig->clips)
+                                names->second.push_back(clip.name);
+                        } catch (const std::exception& e) {
+                            error("studio", "{}", e.what());
+                        }
+                    return &names->second;
+                }
+        return nullptr;
+    }
     void componentValue(Component& c, const ComponentType::Field& f, float label) {
         auto it = c.values.find(f.name);
         float value = it == c.values.end() ? f.value : it->second;
@@ -112,7 +130,23 @@
             ui::SetItemTooltip("%s", f.help.c_str());
         ui::SameLine(label);
         bool edited;
-        if (f.whole && f.low == 0 && f.high == 1) {
+        auto* clips = c.type == "Animate" && (f.name == "clip" || f.name == "other") ? clipsBelow(selected) : nullptr;
+        if (clips && !clips->empty()) {
+            int chosen = int(value);
+            ui::SetNextItemWidth(-1);
+            edited = false;
+            if (ui::BeginCombo("##value", chosen < int(clips->size()) ? (*clips)[chosen].c_str() : "Missing clip")) {
+                for (int i = 0; i < int(clips->size()); i++) {
+                    ui::PushID(i);
+                    if (ui::Selectable((*clips)[i].c_str(), i == chosen) && i != chosen) {
+                        history(level);
+                        c.values[f.name] = float(i);
+                    }
+                    ui::PopID();
+                }
+                ui::EndCombo();
+            }
+        } else if (f.whole && f.low == 0 && f.high == 1) {
             bool on = value > 0;
             edited = ui::Checkbox("##value", &on);
             value = on;

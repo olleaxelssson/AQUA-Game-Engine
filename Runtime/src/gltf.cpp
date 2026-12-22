@@ -1,5 +1,6 @@
 // glTF 2.0 and GLB import through cgltf 1.15 (bgfx/3rdparty/cgltf, MIT).
 #include "internal.hpp"
+#include <engine/animation.hpp>
 #include <engine/log.hpp>
 #include <bx/math.h>
 #define CGLTF_IMPLEMENTATION
@@ -100,25 +101,31 @@ Material material(const Gltf& g, const cgltf_material* m) {
                     std::max(m->emissive_factor[2] * strength, 0.f)};
     return out;
 }
-} // namespace
-
-void releaseImports() {
-    std::lock_guard guard(cacheLock);
-    cache.clear();
+bool isJoint(const cgltf_data& d, const cgltf_node* node) {
+    for (size_t s = 0; s < d.skins_count; s++)
+        for (size_t j = 0; j < d.skins[s].joints_count; j++)
+            if (d.skins[s].joints[j] == node)
+                return true;
+    return false;
 }
-
-std::vector<LitVertex> readGltfPrimitive(const std::string& key) {
-    auto [file, part] = split(key);
-    unsigned m = 0, p = 0;
-    if (std::sscanf(part.c_str(), "mesh%u.%u", &m, &p) != 2)
-        throw std::runtime_error("Invalid glTF mesh reference: " + key);
-    auto g = open(file);
-    if (m >= g->data->meshes_count || p >= g->data->meshes[m].primitives_count)
-        throw std::runtime_error("glTF mesh reference out of range: " + key);
-    auto& prim = g->data->meshes[m].primitives[p];
+// A mesh that bones move: with a skin, or held by a joint.
+bool follows(const cgltf_data& d, const cgltf_node* node) {
+    if (!node->mesh)
+        return false;
+    for (auto* n = node; n && !node->skin; n = n->parent)
+        if (isJoint(d, n))
+            return true;
+    return node->skin;
+}
+Matrix mirrored(Matrix m) { // Mirror Z: S * M * S with S = diag(1, 1, -1).
+    for (int i : {2, 6, 8, 9, 11, 14})
+        m.m[i] = -m.m[i];
+    return m;
+}
+std::vector<LitVertex> geometry(const cgltf_primitive& prim, const std::string& key, RigSkin* skin = nullptr) {
     if (prim.type != cgltf_primitive_type_triangles)
         throw std::runtime_error("Only triangle primitives are supported: " + key);
-    const cgltf_accessor *pos = nullptr, *nrm = nullptr, *uv = nullptr, *tan = nullptr;
+    const cgltf_accessor *pos = nullptr, *nrm = nullptr, *uv = nullptr, *tan = nullptr, *joints = nullptr, *weights = nullptr;
     for (size_t i = 0; i < prim.attributes_count; i++) {
         auto& a = prim.attributes[i];
         if (a.type == cgltf_attribute_type_position)
@@ -129,6 +136,10 @@ std::vector<LitVertex> readGltfPrimitive(const std::string& key) {
             uv = a.data;
         else if (a.type == cgltf_attribute_type_tangent)
             tan = a.data;
+        else if (a.type == cgltf_attribute_type_joints && a.index == 0)
+            joints = a.data;
+        else if (a.type == cgltf_attribute_type_weights && a.index == 0)
+            weights = a.data;
     }
     if (!pos)
         throw std::runtime_error("glTF primitive has no positions: " + key);
@@ -136,6 +147,8 @@ std::vector<LitVertex> readGltfPrimitive(const std::string& key) {
     if (count % 3 || count > 12000000)
         throw std::runtime_error("Invalid glTF index count: " + key);
     std::vector<LitVertex> out(count);
+    if (skin)
+        skin->joints.resize(count), skin->weights.resize(count, {1, 0, 0, 0});
     for (size_t i = 0; i < count; i++) {
         size_t index = prim.indices ? cgltf_accessor_read_index(prim.indices, i) : i;
         if (index >= pos->count)
@@ -157,10 +170,141 @@ std::vector<LitVertex> readGltfPrimitive(const std::string& key) {
         v.normal.z = -v.normal.z;
         v.tangent[2] = -v.tangent[2];
         v.tangent[3] = -v.tangent[3];
+        if (skin && joints && weights) {
+            cgltf_uint j[4]{};
+            auto& w = skin->weights[i];
+            cgltf_accessor_read_uint(joints, index, j, 4);
+            cgltf_accessor_read_float(weights, index, w.data(), 4);
+            float sum = w[0] + w[1] + w[2] + w[3];
+            for (int k = 0; k < 4; k++) {
+                if (w[k] != 0 && j[k] >= skin->nodes.size())
+                    throw std::runtime_error("glTF joint out of range: " + key);
+                skin->joints[i][k] = w[k] != 0 ? uint16_t(j[k]) : uint16_t(0);
+                w[k] = sum > 1e-6f ? w[k] / sum : k == 0;
+            }
+        }
     }
-    for (size_t i = 0; i + 2 < count; i += 3) // Mirroring reverses the winding.
+    for (size_t i = 0; i + 2 < count; i += 3) { // Mirroring reverses the winding.
         std::swap(out[i + 1], out[i + 2]);
+        if (skin)
+            std::swap(skin->joints[i + 1], skin->joints[i + 2]), std::swap(skin->weights[i + 1], skin->weights[i + 2]);
+    }
     return out;
+}
+} // namespace
+
+RigSkin RigSkin::load(const std::string& key) {
+    auto [file, part] = split(key);
+    unsigned n = 0, p = 0;
+    if (std::sscanf(part.c_str(), "pose%u.%u", &n, &p) != 2)
+        throw std::runtime_error("Invalid glTF pose reference: " + key);
+    auto g = open(file);
+    auto& d = *g->data;
+    if (n >= d.nodes_count || !d.nodes[n].mesh || p >= d.nodes[n].mesh->primitives_count)
+        throw std::runtime_error("glTF pose reference out of range: " + key);
+    RigSkin out;
+    if (auto* skin = d.nodes[n].skin)
+        for (size_t j = 0; j < skin->joints_count; j++) {
+            out.nodes.push_back(cgltf_node_index(&d, skin->joints[j]));
+            auto& bind = out.binds.emplace_back();
+            if (skin->inverse_bind_matrices)
+                cgltf_accessor_read_float(skin->inverse_bind_matrices, j, bind.m, 16);
+        }
+    else
+        out.nodes = {n}, out.binds.resize(1);
+    out.vertices = geometry(d.nodes[n].mesh->primitives[p], key, &out);
+    auto& v = out.vertices;
+    for (size_t i = 0; i + 2 < v.size(); i += 3)
+        for (int k = 0; k < 3; k++)
+            if (length(v[i + k].normal) < 1e-6f)
+                v[i + k].normal = unit(cross(v[i + 1].pos - v[i].pos, v[i + 2].pos - v[i].pos), {0, 1, 0});
+    computeTangents(v);
+    return out;
+}
+std::shared_ptr<const Rig> Rig::load(const std::string& path) {
+    auto g = open(path.substr(0, path.rfind('#')));
+    auto& d = *g->data;
+    auto out = std::make_shared<Rig>();
+    for (size_t i = 0; i < d.nodes_count; i++) {
+        auto& n = d.nodes[i];
+        auto& node = out->rest.emplace_back();
+        out->parents.push_back(n.parent ? int(cgltf_node_index(&d, n.parent)) : -1);
+        if (n.has_matrix) { // Joints with a clip have no matrix.
+            Matrix local;
+            std::copy_n(n.matrix, 16, local.m);
+            auto t = decompose(local);
+            auto turn = Transform{{}, t.rotation}.matrix();
+            Vec3 z{turn.m[8], turn.m[9], turn.m[10]};
+            auto q = Quat::between({0, 0, 1}, unit(z));
+            Vec3 x{turn.m[0], turn.m[1], turn.m[2]}, from = q.rotate({1, 0, 0});
+            float angle = std::atan2(dot(cross(from, x), z), dot(from, x));
+            node = {t.position, unit(Quat::axis(unit(z), angle) * q), t.scale};
+        } else {
+            if (n.has_translation)
+                node.move = {n.translation[0], n.translation[1], n.translation[2]};
+            if (n.has_rotation)
+                node.turn = unit(Quat{n.rotation[0], n.rotation[1], n.rotation[2], n.rotation[3]});
+            if (n.has_scale)
+                node.scale = {n.scale[0], n.scale[1], n.scale[2]};
+        }
+    }
+    std::vector<std::vector<size_t>> children(d.nodes_count);
+    for (size_t i = 0; i < d.nodes_count; i++)
+        if (int parent = out->parents[i]; parent < 0)
+            out->order.push_back(i);
+        else
+            children[parent].push_back(i);
+    for (size_t k = 0; k < out->order.size(); k++)
+        for (auto child : std::vector(children[out->order[k]]))
+            out->order.push_back(child);
+    for (size_t a = 0; a < d.animations_count; a++) {
+        auto& from = d.animations[a];
+        auto& clip = out->clips.emplace_back();
+        clip.name = from.name && *from.name ? from.name : "clip" + std::to_string(a);
+        std::replace_if(clip.name.begin(), clip.name.end(), [](unsigned char c) { return std::isspace(c); }, '_');
+        for (size_t c = 0; c < from.channels_count; c++) {
+            auto& channel = from.channels[c];
+            auto path = channel.target_path;
+            if (!channel.target_node || (path != cgltf_animation_path_type_translation && path != cgltf_animation_path_type_rotation && path != cgltf_animation_path_type_scale)) {
+                warn("assets", "{}: clip {} changes something other than its bones, which is not supported", g->file, clip.name);
+                continue;
+            }
+            auto& s = *channel.sampler;
+            Track t{cgltf_node_index(&d, channel.target_node),
+                    path == cgltf_animation_path_type_translation ? Part::Move : path == cgltf_animation_path_type_rotation ? Part::Turn : Part::Scale,
+                    s.interpolation == cgltf_interpolation_type_step, s.interpolation == cgltf_interpolation_type_cubic_spline, {}, {}};
+            t.times.resize(s.input->count), t.values.resize(s.output->count);
+            for (size_t k = 0; k < t.times.size(); k++)
+                cgltf_accessor_read_float(s.input, k, &t.times[k], 1);
+            for (size_t k = 0; k < t.values.size(); k++)
+                cgltf_accessor_read_float(s.output, k, &t.values[k].x, t.part == Part::Turn ? 4 : 3);
+            if (t.times.empty() || t.values.size() != t.times.size() * (t.cubic ? 3 : 1) || !std::is_sorted(t.times.begin(), t.times.end()))
+                throw std::runtime_error("Invalid keys in clip " + clip.name + ": " + g->file);
+            clip.length = std::max(clip.length, t.times.back());
+            clip.tracks.push_back(std::move(t));
+        }
+    }
+    return out;
+}
+void releaseImports() {
+    std::lock_guard guard(cacheLock);
+    cache.clear();
+}
+
+std::vector<LitVertex> readGltfPrimitive(const std::string& key) {
+    if (isRigModel(key)) {
+        std::vector<LitVertex> out;
+        deform(RigSkin::load(key), Rig::load(key)->solve(), out);
+        return out;
+    }
+    auto [file, part] = split(key);
+    unsigned m = 0, p = 0;
+    if (std::sscanf(part.c_str(), "mesh%u.%u", &m, &p) != 2)
+        throw std::runtime_error("Invalid glTF mesh reference: " + key);
+    auto g = open(file);
+    if (m >= g->data->meshes_count || p >= g->data->meshes[m].primitives_count)
+        throw std::runtime_error("glTF mesh reference out of range: " + key);
+    return geometry(g->data->meshes[m].primitives[p], key);
 }
 
 std::vector<std::string> gltfBuffers(const std::string& path) {
@@ -210,38 +354,65 @@ std::vector<uint8_t> readGltfImage(const std::string& key) {
 std::vector<Object> importGltf(const std::string& file) {
     auto g = open(file);
     auto& d = *g->data;
-    if (d.skins_count || d.animations_count || d.cameras_count || d.lights_count)
-        warn("assets", "{}: skins, animations, cameras and lights are not imported yet", file);
+    if ((d.animations_count && !d.skins_count) || d.cameras_count || d.lights_count)
+        warn("assets", "{}: animations without a skin, cameras and lights are not imported yet", file);
     std::vector<Object> out;
-    auto visit = [&](auto& self, const cgltf_node* node, int parent) -> void {
+    int top = -1;
+    if (d.skins_count) { // A character: one object to move and animate, with its parts below it.
         Object o;
-        o.name = node->name && *node->name ? node->name : "Node " + std::to_string(cgltf_node_index(&d, node));
+        o.name = std::filesystem::path(file).stem().string();
         o.model.clear();
-        o.parent = parent;
-        Matrix local;
-        cgltf_node_transform_local(node, local.m);
-        for (int i : {2, 6, 8, 9, 11, 14}) // Mirror Z: S * M * S with S = diag(1, 1, -1).
-            local.m[i] = -local.m[i];
-        o.transform = decompose(local);
-        auto mesh = node->mesh;
-        size_t index = mesh ? cgltf_mesh_index(&d, mesh) : 0;
-        if (mesh && mesh->primitives_count == 1 && mesh->primitives[0].type == cgltf_primitive_type_triangles) {
-            o.model = std::format("{}#mesh{}.0", file, index);
-            o.material = material(*g, mesh->primitives[0].material);
-        }
-        int self_index = int(out.size());
+        o.parent = -1;
+        if (d.animations_count)
+            o.components.push_back({"Animate", {}});
         out.push_back(o);
-        if (mesh && mesh->primitives_count > 1)
+        o.name = "Model";
+        o.components.clear();
+        o.parent = 0;
+        o.transform.rotation.y = pi; // glTF faces +Z, which is -Z after the mirror. The engine's forward is +Z.
+        out.push_back(o);
+        top = 1;
+    }
+    auto still = [&](auto& self, const cgltf_node* node) -> bool { // Something in it is an ordinary object.
+        if (node->mesh ? !follows(d, node) : !d.skins_count)
+            return true;
+        for (size_t c = 0; c < node->children_count; c++)
+            if (self(self, node->children[c]))
+                return true;
+        return false;
+    };
+    auto visit = [&](auto& self, const cgltf_node* node, int parent) -> void {
+        std::string name = node->name && *node->name ? node->name : "Node " + std::to_string(cgltf_node_index(&d, node));
+        auto mesh = node->mesh;
+        bool bones = follows(d, node);
+        auto model = bones ? std::format("{}#pose{}", file, cgltf_node_index(&d, node)) : std::format("{}#mesh{}", file, mesh ? cgltf_mesh_index(&d, mesh) : 0);
+        int self_index = parent;
+        if (!bones && still(still, node)) {
+            Object o;
+            o.name = name;
+            o.model.clear();
+            o.parent = parent;
+            Matrix local;
+            cgltf_node_transform_local(node, local.m);
+            o.transform = decompose(mirrored(local));
+            if (mesh && mesh->primitives_count == 1 && mesh->primitives[0].type == cgltf_primitive_type_triangles) {
+                o.model = model + ".0";
+                o.material = material(*g, mesh->primitives[0].material);
+            }
+            self_index = int(out.size());
+            out.push_back(o);
+        }
+        if (mesh && (bones || mesh->primitives_count > 1))
             for (size_t p = 0; p < mesh->primitives_count; p++) {
                 if (mesh->primitives[p].type != cgltf_primitive_type_triangles) {
                     warn("assets", "{}: skipped a non-triangle primitive", file);
                     continue;
                 }
                 Object part;
-                part.name = std::format("{} part {}", o.name, p);
-                part.model = std::format("{}#mesh{}.{}", file, index, p);
+                part.name = mesh->primitives_count > 1 ? std::format("{} part {}", name, p) : name;
+                part.model = std::format("{}.{}", model, p);
                 part.material = material(*g, mesh->primitives[p].material);
-                part.parent = self_index;
+                part.parent = bones ? top : self_index; // Bones place it in the scene, not the nodes above it.
                 out.push_back(part);
             }
         for (size_t c = 0; c < node->children_count; c++)
@@ -250,11 +421,11 @@ std::vector<Object> importGltf(const std::string& file) {
     auto scene = d.scene ? d.scene : d.scenes_count ? &d.scenes[0] : nullptr;
     if (scene)
         for (size_t i = 0; i < scene->nodes_count; i++)
-            visit(visit, scene->nodes[i], -1);
+            visit(visit, scene->nodes[i], top);
     else
         for (size_t i = 0; i < d.nodes_count; i++)
             if (!d.nodes[i].parent)
-                visit(visit, &d.nodes[i], -1);
+                visit(visit, &d.nodes[i], top);
     if (out.empty())
         throw std::runtime_error("glTF file has no nodes: " + file);
     info("assets", "Imported {} objects from {}", out.size(), file);

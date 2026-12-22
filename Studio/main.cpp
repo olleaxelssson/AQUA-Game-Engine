@@ -10,6 +10,7 @@
 #include <engine/log.hpp>
 #include <engine/math.hpp>
 #include <engine/sequence.hpp>
+#include <engine/animation.hpp>
 #include <engine/sound.hpp>
 #include <bx/math.h>
 #include <windows.h>
@@ -2499,7 +2500,7 @@ struct Studio : entry::AppI {
         if (reloadTimer >= 1) {
             reloadTimer = 0;
             if (auto n = gpu->reload(level, jobs))
-                outlines.clear(), message = "Reloading " + std::to_string(n) + " changed assets";
+                outlines.clear(), animations.emplace(), clipNames.clear(), message = "Reloading " + std::to_string(n) + " changed assets";
         }
         gpu->poll();
         if (auto failed = gpu->failures().size(); failed != failures) {
@@ -2534,12 +2535,8 @@ struct Studio : entry::AppI {
             std::ofstream(engineRoot / "forest.log", std::ios::app) << plantLimit << " " << bool(sim) << " " << dirty() << "\n";
         if (sounds && parts)
             sounds->update(*parts, poses, shownCamera, paused);
-        std::optional<Level> without; // What components hid.
-        if (parts && !parts->hidden().empty()) {
-            without = level;
-            for (auto i : parts->hidden())
-                without->objects[i].visible = false;
-        }
+        auto acting = std::exchange(cutMotions, {});
+        auto without = parts ? animations->shown(*gpu, level, parts->motions(), parts->hidden()) : animations->shown(*gpu, level, acting);
         stats = gpu->render(without ? *without : level, poses, shownCamera, uint16_t(vw), uint16_t(vh), level.look, 1, UINT16_MAX, uint16_t(vx),
                             uint16_t(vy));
         if(check.course && check.frame==930 && !sim && !level.objects.empty())

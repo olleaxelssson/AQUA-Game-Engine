@@ -18,7 +18,7 @@ The order below is a recommendation. The numbered sections that follow track imp
 |---|---|---|
 | 1 | Shared scene and components | Studio and Player resolve the same hierarchy and component data. Reparent, duplicate, delete, undo and reload preserve references. Existing levels and prefabs still load. |
 | 2 | Reliable asset updates (done, `Scripts/TestAssets.ps1`) | Change a texture used by a material and a prefab. The open scene and Content previews refresh, unrelated imports remain cached, and a project restart preserves the result. Test drag-and-drop and missing files. |
-| 3 | Animated characters | Import a skinned GLB with idle and walk clips. Blend between them from a C++ component, preview a clip on the timeline and play it in a Windows export. Check the bind pose against the existing CPU animation code. |
+| 3 | Animated characters (done, `Scripts/TestCharacter.ps1`) | Import a skinned GLB with idle and walk clips. Blend between them from a C++ component, preview a clip on the timeline and play it in a Windows export. Check the bind pose against the existing CPU animation code. |
 | 4 | Playable multi-level projects | Start in the configured level, rebind an input, trigger a scene change and keep the intended player state. Repeat in an exported build on a machine without Studio. |
 | 5 | Larger worlds | Stream regions while the player moves. Unload a modified region and return to it. Verify saved changes, collision and memory use, and measure frame times at region boundaries. |
 | 6 | Lighting, weather and sound | Run a day-to-night transition with local shadows and spatial sound. Verify the same scene in Studio and Player, and compare GPU costs on Direct3D 11, Vulkan and OpenGL. |
@@ -59,7 +59,7 @@ Use the [runtime tests](../Scripts/BuildEngine.cmd) for engine changes. Check ed
 | Persistent asset IDs, dependency tracking, cache | Partial | Stable IDs done: each referenced file has a `<file>.meta` sidecar (ASSET1 + random 128-bit ID, created on first save). Levels (LEVEL8 and later), prefabs and materials (MATERIAL2) store an ID table, and a reference to a missing file is found again by ID under the nearest common folder. Paths stay relative to the referencing file. Studio's Rename moves the sidecar and repoints open references. Sample assets have committed sidecars. Lighting keeps one GPU copy per asset key and frees unused ones. Dependency queries: `assetDependencies(file)` lists a level's, prefab's or material's direct references (prefab parts and material-file textures belong to those files); `findDependents(root, file)` scans for users (core test). Studio's Delete uses it. Persistent dependency index and import cache: planned. |
 | File watching and hot reload | Done | `Lighting::reload` compares file times recorded when each load started. Studio checks once per second. Broken files are reported and recover when fixed. Polling, not ReadDirectoryChangesW, so it behaves the same on exFAT. |
 | Image thumbnails and drag-and-drop import | Done | Studio generates thumbnails on worker threads and makes them again when a file changes. TestAssets drags a prefab to the 3D view and a texture to the Texture button. A file dropped from Windows Explorer has no automated test. |
-| glTF skins and animation clips | Planned | Map joints, inverse bind matrices, vertex weights and animation channels to the runtime animation API. |
+| glTF skins and animation clips | Done | `engine::Rig` and `RigSkin` in `engine/animation.hpp`. Positions match Blender 5.1 to 0.1 mm (CoreTests). Open: clips without a skin, morph targets, more than four bones for a vertex. |
 | glTF morph targets, cameras and lights | Planned | Mesh import currently leaves these out. |
 
 ## 3. Rendering
@@ -131,7 +131,7 @@ Use the [runtime tests](../Scripts/BuildEngine.cmd) for engine changes. Check ed
 |---|---|---|
 | Spatial audio | Done | `Object::sound` and `engine::Sounds`: distance, left and right, start on play, touch, channel or script, in the editor and in exported games. See [Sound.md](Sound.md). Open: MP3 and OGG (miniaudio is a candidate), walls that muffle, more than one sound for each object. |
 | Audio stream | Done | `engine/audio.hpp`, Windows only. Open: Slipline and Studio still have their own output code. |
-| Skeletal animation | Done | `engine/animation.hpp`: text clips, blending, two-bone reach, CPU skinning. Open: import of skinned glTF, GPU skinning. |
+| Skeletal animation | Done | `engine/animation.hpp`: text clips, blending, two-bone reach, CPU skinning. `Components::animate` plays and blends the clips of imported characters. Open: GPU skinning. 50 characters of 916 triangles take 4.3 ms on the CPU. |
 | In-engine cutscenes | Done | `engine/sequence.hpp`: cameras, actor marks, lines, fades and events from a text file. Studio has a timeline editor; `Sequence::text` and `save` write the file. Open: playing character clips in Studio. |
 | Animation state machines | Planned | Use imported clips and the existing pose blending API to drive transitions from gameplay. |
 | Scripting with reload | Partial | C++ only, by Olle's decision on 2026-12-21. A script change builds and reopens Studio. Open: load changed scripts without a restart. |

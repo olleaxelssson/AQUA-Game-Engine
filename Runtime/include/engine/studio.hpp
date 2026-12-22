@@ -42,6 +42,7 @@ struct Image {
     std::vector<uint8_t> pixels;
 };
 // Model keys: "@box", "@sphere", an OBJ path, or "<file.gltf|file.glb>#mesh<M>.<P>" for one glTF primitive.
+// "#pose<N>.<P>" is a primitive of node N that follows bones, in the space of the file's scene. See RigSkin.
 // Image keys: a file path, "@normal" (flat normal), or "<file>#image<I>" for an embedded glTF image.
 std::vector<LitVertex> readModel(const std::string& path);
 Image readImage(const std::string& path);

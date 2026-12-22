@@ -265,10 +265,12 @@
     // --- Playing: the scene's components run on its physics. A time trial has rules of its own and no components.
     std::optional<Components> parts; // Declared after sim, so it is destroyed first.
     std::optional<Sounds> sounds;    // While the scene plays.
+    std::optional<Animations> animations{std::in_place};
     std::optional<Sounds> heard;     // Listen in the Inspector.
     void startSim() {
         windSeconds = 0;
         heard.reset();
+        animations.emplace(); // Reads the files again.
         sim.emplace(level);
         parts.emplace(level, *sim);
         sounds.emplace(level, !automated);

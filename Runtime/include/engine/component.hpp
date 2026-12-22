@@ -50,6 +50,18 @@ std::string scriptTemplate(const std::string& name);
 // Why the component cannot run on the object. Empty when it can.
 std::string componentProblem(const Object& object, const Component& component);
 
+// The clips that an object plays. A later layer covers the ones before it as its weight goes to 1.
+struct Motion {
+    struct Layer {
+        std::string clip;
+        float speed = 1, fade = 0; // fade: seconds until the layer covers the others.
+        bool loop = true;
+        float time = 0, weight = 1;
+    };
+    std::vector<Layer> layers;
+    void step(float seconds);
+};
+
 class Components {
     struct Data;
     std::unique_ptr<Data> data;
@@ -70,6 +82,7 @@ class Components {
         float volume;
     };
     std::vector<Heard> sounds();
+    const std::map<size_t, Motion>& motions() const; // By object, for Animations::update.
 
     // For behaviours.
     const Object& object(size_t index) const; // The transform is local, and is the start pose for a Dynamic object.
@@ -77,6 +90,10 @@ class Components {
     void move(size_t object, Vec3 position, Vec3 rotation); // Not for Dynamic. Carries bodies that stand on it.
     void show(size_t object, bool on); // Also takes its body out of the world.
     void play(size_t object, float volume = 1); // Starts the object's SoundSource, whatever its Start is.
+    // Clips of an imported character: the object, or one below it, has the mesh. Blends from what plays now. Calling it
+    // again with the clip that plays only sets the speed.
+    void animate(size_t object, const std::string& clip, float fade = .25f, float speed = 1, bool loop = true);
+    std::vector<std::string> clips(size_t object) const;
     // Channels connect components. A channel is on while at least one sender has it on. 0 is not a channel.
     void send(int channel, bool on); // Each true needs one false later.
     bool on(int channel) const;

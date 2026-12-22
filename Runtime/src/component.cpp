@@ -1,4 +1,4 @@
-#include <engine/component.hpp>
+#include <engine/animation.hpp>
 #include <engine/log.hpp>
 #include <engine/math.hpp>
 #include <bx/math.h>
@@ -88,6 +88,21 @@ struct Vanish : Behaviour {
         }
     }
 };
+struct Animate : Behaviour {
+    size_t clip, other;
+    int channel;
+    float fade, speed;
+    std::vector<std::string> names;
+    explicit Animate(const Component& c)
+        : clip(size_t(c.values.at("clip"))), other(size_t(c.values.at("other"))), channel(channelOf(c)), fade(c.values.at("fade")), speed(c.values.at("speed")) {}
+    void start() override {
+        names = world->clips(self);
+        if (std::max(clip, channel ? other : 0) >= names.size())
+            throw std::runtime_error(names.empty() ? "no clips in the object or below it" : "it has only " + std::to_string(names.size()) + " clips, and the first is 0");
+        update(0);
+    }
+    void update(float) override { world->animate(self, names[channel && world->on(channel) ? other : clip], fade, speed); }
+};
 std::vector<std::string>& problems() {
     static std::vector<std::string> list; // In a function: scripts register before main.
     return list;
@@ -124,6 +139,15 @@ std::vector<ComponentType>& types() {
          {{"delay", 0, 0, 600, false, "Seconds from the touch"}, {"back", 0, 0, 600, false, "Seconds until it comes back. 0: never."}},
          Needs::Solid,
          makeBehaviour<Vanish>},
+        {"Animate",
+         "Plays a clip of an imported character",
+         {{"clip", 0, 0, 255, true, "The number of the clip in the file, from 0"},
+          {"other", 0, 0, 255, true, "The clip while the channel is on"},
+          {"channel", 0, 0, 64, true, "0: always the first clip. Else the other one plays while a Switch has this channel on."},
+          {"fade", .25f, 0, 10, false, "Seconds to blend from one clip to the other"},
+          {"speed", 1, 0, 10, false, "1: as it was made"}},
+         Needs::Nothing,
+         makeBehaviour<Animate>},
     };
     return list;
 }
@@ -211,6 +235,19 @@ struct Components::Data {
     std::set<size_t> walked; // What the player touches.
     std::vector<Physics::Contact> contacts;
     std::vector<Heard> heard;
+    std::map<size_t, Motion> motions;
+    std::map<size_t, std::shared_ptr<const Rig>> rigs; // Of the animated objects.
+    const Rig& rig(size_t object) {
+        auto& found = rigs[object];
+        for (size_t i = 0; i < level.objects.size() && !found; i++)
+            if (isRigModel(level.objects[i].model))
+                for (int k = int(i); k >= 0 && !found; k = level.objects[k].parent)
+                    if (size_t(k) == object)
+                        found = Rig::load(level.objects[i].model);
+        if (!found)
+            found = std::make_shared<Rig>();
+        return *found;
+    }
     std::map<size_t, bool> waiting; // Objects whose sound follows a channel, and if it was on.
     void hit(size_t object, float volume) {
         if (auto& s = level.objects[object].sound; !s.file.empty() && s.start == SoundSource::Start::Touch)
@@ -269,12 +306,25 @@ Components::Components(const Level& level, Physics& physics) : data(new Data{lev
             d.waiting[i] = false;
     for (auto& p : d.parts)
         d.run(p, [](Behaviour& b) { b.start(); });
+    if (!d.rigs.empty())
+        releaseImports();
+}
+void Motion::step(float dt) {
+    for (auto& l : layers) {
+        l.time += dt * l.speed;
+        l.weight = l.fade > 0 ? std::min(1.f, l.weight + dt / l.fade) : 1;
+    }
+    auto top = std::find_if(layers.rbegin(), layers.rend(), [](auto& l) { return l.weight >= 1; });
+    if (top != layers.rend())
+        layers.erase(layers.begin(), top.base() - 1);
 }
 Components::~Components() = default;
 void Components::step(float dt, const Character* walker) {
     auto& d = *data;
     for (auto& p : d.parts)
         d.run(p, [&](Behaviour& b) { b.update(dt); });
+    for (auto& [i, motion] : d.motions)
+        motion.step(dt);
     for (auto i : d.moving) // Also when it did not move: that stops the body.
         d.physics.drive(i, d.level.objects[i].transform.position, d.level.objects[i].transform.rotation, dt);
     d.physics.step(dt);
@@ -308,6 +358,21 @@ void Components::play(size_t object, float volume) {
     if (data->level.objects.at(object).sound.file.empty())
         throw std::invalid_argument("The object has no sound: " + data->level.objects[object].name);
     data->heard.push_back({object, std::clamp(volume, 0.f, 1.f)});
+}
+const std::map<size_t, Motion>& Components::motions() const { return data->motions; }
+std::vector<std::string> Components::clips(size_t object) const {
+    std::vector<std::string> out;
+    for (auto& c : data->rig(object).clips)
+        out.push_back(c.name);
+    return out;
+}
+void Components::animate(size_t object, const std::string& clip, float fade, float speed, bool loop) {
+    if (!std::isfinite(speed) || !std::isfinite(fade) || !data->rig(object).find(clip))
+        throw std::invalid_argument(data->level.objects.at(object).name + " has no clip " + clip);
+    auto& layers = data->motions[object].layers;
+    if (layers.empty() || layers.back().clip != clip)
+        layers.push_back({clip, speed, fade, loop, 0, layers.empty() ? 1.f : 0.f});
+    layers.back().speed = speed;
 }
 std::vector<Physics::Contact> Components::contacts() { return std::exchange(data->contacts, {}); }
 size_t Components::running() const {

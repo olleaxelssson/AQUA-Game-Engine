@@ -22,6 +22,7 @@ class Sequence {
         std::string clip;
         float clipTime = 0; // Since this clip started.
         std::string before; // The clip it follows, for a blend at its start. Empty for the first.
+        float beforeTime = 0; // Since that one started.
     };
     struct Line {
         float start, length;

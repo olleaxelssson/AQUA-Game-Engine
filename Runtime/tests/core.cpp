@@ -1386,6 +1386,113 @@ int run(int argc, char** argv) {
         CHECK(rejects([&] { Clip::parse("clip a 1\nkey 2\n"); }) && rejects([&] { Clip::parse("clip a 1\n"); }))
         std::cout << "Animation passed\n";
     }
+    { // A character from a glTF file.
+        auto file = (assets / "walker.glb").string();
+        Level level;
+        level.objects = importGltf(file);
+        CHECK(level.objects.size() == 4 && level.objects[0].name == "walker" && level.objects[0].components.size() == 1 && level.objects[0].model.empty())
+        CHECK(level.objects[2].model.ends_with("walker.glb#pose1.0") && level.objects[3].model.ends_with("#pose1.1") && level.objects[3].material.color.r == .75f)
+        auto rig = Rig::load(file);
+        CHECK(rig->clips.size() == 2 && rig->clips[0].name == "idle" && rig->find("walk") && rig->find("walk")->length == 1 && !rig->find("run"))
+        RigSkin skins[]{RigSkin::load(level.objects[2].model), RigSkin::load(level.objects[3].model)};
+        auto posed = [&](const Motion& m) {
+            std::vector<LitVertex> all, one;
+            for (auto& s : skins)
+                deform(s, rig->solve(m), one), all.insert(all.end(), one.begin(), one.end());
+            return all;
+        };
+        // Lowest corner, highest corner and mean from Blender 5.1's import of the same file, in glTF's space.
+        struct {
+            const char* clip;
+            float time;
+            Vec3 low, high, mean;
+        } blender[]{{"idle", 0, {-.275f, -.004f, -.12f}, {.275f, 1.756f, .17f}, {.00276f, .94415f, .01306f}},
+                    {"idle", .6f, {-.275f, -.00024f, -.12f}, {.275f, 1.76128f, .17f}, {.00357f, .94769f, .01523f}},
+                    {"walk", .3f, {-.27495f, .00133f, -.64618f}, {.27495f, 1.71414f, .41927f}, {-.00019f, .93633f, -.00793f}},
+                    {"walk", 2.6f, {-.27498f, -.00485f, -.59916f}, {.27499f, 1.736f, .40616f}, {.00448f, .95077f, -.00614f}}};
+        for (auto& b : blender) {
+            auto v = posed({{{b.clip, 1, 0, true, b.time, 1}}});
+            CHECK(v.size() == 2748)
+            Vec3 low{9, 9, 9}, high{-9, -9, -9}, sum{};
+            for (auto& p : v) {
+                Vec3 q{p.pos.x, p.pos.y, -p.pos.z};
+                low = {std::min(low.x, q.x), std::min(low.y, q.y), std::min(low.z, q.z)}, high = {std::max(high.x, q.x), std::max(high.y, q.y), std::max(high.z, q.z)};
+                sum += q;
+                CHECK(std::abs(length(p.normal) - 1) < 1e-4f)
+            }
+            CHECK(length(low - b.low) < 1e-4f && length(high - b.high) < 1e-4f && length(sum * (1.f / float(v.size())) - b.mean) < 1e-4f)
+        }
+        // The same bones as a Skeleton, moved by the other skinning code.
+        {
+            auto rest = rig->solve();
+            Motion quarter{{{"walk", 1, 0, true, .25f, 1}}};
+            auto now = rig->solve(quarter);
+            auto at = [](const Matrix& m) { return Vec3{m.m[12], m.m[13], m.m[14]}; };
+            Skeleton s;
+            auto& nodes = skins[0].nodes;
+            for (auto n : nodes) {
+                auto parent = std::find(nodes.begin(), nodes.end(), size_t(rig->parents[n]));
+                bool root = parent == nodes.end();
+                s.joints.push_back({"", root ? -1 : int(parent - nodes.begin()), root ? at(rest[n]) : at(rest[n]) - at(rest[*parent])});
+            }
+            auto pose = Pose::rest(s);
+            pose.root = at(now[nodes[0]]) - at(rest[nodes[0]]);
+            for (auto& t : rig->find("walk")->tracks)
+                if (t.part == Rig::Part::Turn) {
+                    size_t j = size_t(std::find(nodes.begin(), nodes.end(), t.node) - nodes.begin());
+                    pose.turns[j] = j ? t.values[6] : Quat::axis({1, 0, 0}, -pi / 2) * t.values[6];
+                }
+            Skin skin{skins[0].vertices, {}, skins[0].weights};
+            for (auto& v : skin.vertices)
+                v.pos.z *= -1, v.normal.z *= -1;
+            for (auto& j : skins[0].joints)
+                skin.joints.push_back({uint8_t(j[0]), uint8_t(j[1]), uint8_t(j[2]), uint8_t(j[3])});
+            std::vector<LitVertex> a, b;
+            for (bool moving : {false, true}) {
+                deform(skins[0], moving ? now : rest, a);
+                deform(skin, solve(s, Pose::rest(s)), solve(s, moving ? pose : Pose::rest(s)), b);
+                for (size_t i = 0; i < a.size(); i++)
+                    CHECK(length(a[i].pos - Vec3{b[i].pos.x, b[i].pos.y, -b[i].pos.z}) < 1e-4f && (moving || length(a[i].pos - skins[0].vertices[i].pos) < 1e-4f))
+            }
+        }
+        Rig small;
+        small.rest.resize(1), small.parents = {-1}, small.order = {0};
+        small.clips = {{"curve", 2, {{0, Rig::Part::Move, false, true, {0, 2}, {{}, {0}, {1}, {-1}, {4}, {}}}}}, {"step", 2, {{0, Rig::Part::Move, true, false, {0, 1, 2}, {{0}, {5}, {9}}}}}};
+        auto x = [&](const char* clip, float time, bool loop) { return small.solve({{{clip, 1, 0, loop, time, 1}}})[0].m[12]; };
+        CHECK(std::abs(x("curve", 1, true) - 2.5f) < 1e-4f && x("curve", 9, false) == 4 && x("step", .9f, true) == 0 && x("step", 1.5f, true) == 5 && x("step", 3.5f, true) == 5)
+        // Components blend without a jump, also when a clip starts in the middle of a blend.
+        Object button;
+        button.name = "Button", button.body = Body::Fixed;
+        level.objects.push_back(button);
+        level.objects[0].components[0].values = {{"other", 1.f}, {"channel", 3.f}, {"fade", .5f}};
+        level.save("walker.level");
+        auto loaded = Level::load("walker.level");
+        std::filesystem::remove("walker.level");
+        std::set<std::string> files;
+        mapFiles(loaded, [&](const std::filesystem::path& f) { files.insert(f.filename().string()); return f.string(); });
+        CHECK(files == std::set<std::string>{"walker.glb"})
+        CHECK(isRigModel(loaded.objects[2].model) && loaded.objects[0].components == level.objects[0].components)
+        Physics physics(loaded);
+        Components parts(loaded, physics);
+        CHECK(parts.running() == 1 && parts.clips(0) == std::vector<std::string>({"idle", "walk"}) && parts.clips(4).empty())
+        auto before = posed(parts.motions().at(0));
+        for (int i = 0; i < 360; i++) {
+            if (i == 60 || i == 90)
+                parts.send(3, i == 60);
+            parts.step(1.f / 120);
+            auto now = posed(parts.motions().at(0));
+            for (size_t k = 0; k < now.size(); k++)
+                CHECK(length(now[k].pos - before[k].pos) < .04f)
+            before = now;
+            auto& layers = parts.motions().at(0).layers;
+            for (auto [at, count] : {std::pair{59, 1u}, {75, 2u}, {100, 3u}, {135, 2u}, {155, 1u}}) // The covered ones go away.
+                CHECK(i != at || layers.size() == count)
+        }
+        CHECK(parts.motions().at(0).layers[0].clip == "idle")
+        CHECK(rejects([&] { parts.animate(0, "run"); }) && rejects([&] { parts.animate(4, "idle"); }))
+        CHECK(rejects([&] { RigSkin::load(file + "#pose0.0"); }) && rejects([&] { RigSkin::load(file + "#pose99.0"); }))
+        std::cout << "glTF character passed\n";
+    }
     {
         auto q = Sequence::parse("length 10\nfade 0 1\nfade 2 0\nshot 0 eye 0 0 0 look 0 0 1 fov 40\nmove 4 eye 8 0 0 look 0 0 1 fov 60\n"
                                  "shot 5 eye 0 9 0 look 0 0 1 fov 30\nmark 0 a at 0 0 0 face 0 play idle\nmark 4 a at 4 0 0 face 90 play walk\n"

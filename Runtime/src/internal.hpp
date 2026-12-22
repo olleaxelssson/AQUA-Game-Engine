@@ -6,9 +6,15 @@
 #include <cctype>
 #include <cmath>
 namespace engine {
-std::vector<LitVertex> readGltfPrimitive(const std::string& key); // "<file>#mesh<M>.<P>"
+std::vector<LitVertex> readGltfPrimitive(const std::string& key); // "<file>#mesh<M>.<P>", or "#pose<N>.<P>" at rest
+void computeTangents(std::vector<LitVertex>& triangles); // Where there are none.
 std::vector<std::string> gltfBuffers(const std::string& path);    // The files with its geometry, relative to it.
 std::vector<uint8_t> readGltfImage(const std::string& key);       // "<file>#image<I>"
+// Where the file part of an asset key ends: at glTF's "#mesh", "#pose" or "#image", else at the end of the key.
+inline size_t fileEnd(const std::string& key) {
+    auto hash = key.rfind('#');
+    return hash != key.npos && (!key.compare(hash + 1, 4, "mesh") || !key.compare(hash + 1, 4, "pose") || !key.compare(hash + 1, 5, "image")) ? hash : key.size();
+}
 // The type of a file in lower case: ".png", also for "A.PNG".
 inline std::string extensionOf(const std::filesystem::path& file) {
     auto ext = file.extension().string();

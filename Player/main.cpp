@@ -4,7 +4,7 @@
 #include "bgfx_utils.h"
 #include "entry/input.h"
 #include "imgui/imgui.h"
-#include <engine/component.hpp>
+#include <engine/animation.hpp>
 #include <engine/input.hpp>
 #include <engine/log.hpp>
 #include <engine/math.hpp>
@@ -56,8 +56,8 @@ class Player : public entry::AppI {
     std::optional<Lighting> gpu;
     std::optional<Jobs> jobs;
     Game game;
-    Level level, shown; // shown: without the objects that components hid.
-    std::set<size_t> hidden;
+    Level level;
+    Animations animations;
     std::optional<Physics> physics;
     std::optional<Components> parts; // Declared after physics, so they are destroyed first.
     std::optional<Sounds> sounds;
@@ -106,7 +106,7 @@ class Player : public entry::AppI {
             entry::setWindowTitle(entry::kDefaultWindowHandle, game.name.c_str());
             for (auto& problem : scriptProblems())
                 error("player", "{}", problem);
-            level = shown = Level::load(data / "game.level");
+            level = Level::load(data / "game.level");
             jobs.emplace();
             gpu.emplace(data / "shaders");
             if (automated)
@@ -194,11 +194,6 @@ class Player : public entry::AppI {
             pitch = std::clamp(pitch, -1.45f, 1.45f);
             jump |= actions.pressed("jump");
             clock.advance(dt, [&] { step(float(clock.step)); });
-            if (hidden != parts->hidden()) {
-                hidden = parts->hidden(), shown = level;
-                for (auto i : hidden)
-                    shown.objects[i].visible = false;
-            }
         }
         if (!width || !height) { // Minimized.
             bgfx::frame();
@@ -211,7 +206,8 @@ class Player : public entry::AppI {
         auto places = physics->matrices();
         if (ready)
             sounds->update(*parts, places, camera, paused);
-        gpu->render(shown, places, camera, uint16_t(width), uint16_t(height), level.look);
+        auto shown = animations.shown(*gpu, level, parts->motions(), parts->hidden());
+        gpu->render(shown ? *shown : level, places, camera, uint16_t(width), uint16_t(height), level.look);
         imguiBeginFrame(pointer.m_mx, pointer.m_my, paused && pointer.m_buttons[entry::MouseButton::Left] ? IMGUI_MBUT_LEFT : 0, pointer.m_mz, uint16_t(width),
                         uint16_t(height));
         if (!ready)

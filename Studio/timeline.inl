@@ -13,6 +13,7 @@
     CutKey cutKey;
     bool cutOpen = false, cutPlaying = false, cutPreview = false, cutFocused = false, cutPathShown = true;
     float cutTime = 0;
+    std::map<size_t, Motion> cutMotions; // The actors' clips in this frame.
     char cutActor[48] = "actor";
     std::function<void()> cutNext; // Waits for the answer about unsaved changes.
     static constexpr const char* sequences = "Cutscene\0*.sequence\0";
@@ -516,12 +517,19 @@
         auto frame = cut->sample(cutTime);
         Level posed = level;
         bool moved = false;
-        for (auto& o : posed.objects)
+        for (size_t i = 0; i < posed.objects.size(); i++) {
+            auto& o = posed.objects[i];
             if (auto actor = frame.actors.find(o.name); actor != frame.actors.end() && o.parent < 0) {
                 o.transform.position = actor->second.position;
                 o.transform.rotation = {0, -actor->second.yaw, 0}; // bx turns the other way.
                 moved = true;
+                auto& a = actor->second;
+                auto& layers = cutMotions[i].layers;
+                if (!a.before.empty())
+                    layers.push_back({a.before, 1, 0, true, a.beforeTime, 1});
+                layers.push_back({a.clip, 1, 0, true, a.clipTime, layers.empty() ? 1 : std::min(1.f, a.clipTime / .25f)});
             }
+        }
         if (moved)
             poses = posed.matrices();
         auto view = camera;

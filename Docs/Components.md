@@ -74,3 +74,10 @@ engine::registerComponent({"Alarm", "Rings after a touch", {{"seconds", 3, 0, 60
 4. Do not draw the objects in `Components::hidden`.
 
 In a behaviour, `world` has `move`, `show`, `play` (the sound of an object, see [Sound.md](Sound.md)), `send`, `on`, `object` and `physics`. `self` is the object's index. An error stops that component only, and goes to the log. Studio does not have the types of your program: it shows a message and keeps them in the file. To have a type in both, put it in `GameScripts/` and add the file to your program too.
+
+## Animate a character
+
+1. Import a glTF file with bones and clips. The object at the top gets the Animate component.
+2. To blend between two clips without code, set `other` and `channel`. The other clip plays while a Switch has that channel on.
+3. To choose clips in a script, remove Animate and call `world->animate(self, "walk")`. The engine blends from the clip that plays now. `world->clips(self)` gives the names.
+4. In your own program, draw the level that `Animations::shown` returns. It also hides the objects in `Components::hidden`.

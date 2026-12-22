@@ -205,8 +205,13 @@ Sequence::Frame Sequence::sample(float time) const {
         while (first > 0 && list[first - 1].clip == to.clip)
             first--;
         a.clipTime = time - (first ? list[first - 1].time : 0);
-        if (first)
+        if (first) {
             a.before = list[first - 1].clip;
+            size_t earlier = first - 1;
+            while (earlier > 0 && list[earlier - 1].clip == a.before)
+                earlier--;
+            a.beforeTime = time - (earlier ? list[earlier - 1].time : 0);
+        }
         out.actors[name] = a;
     }
     for (auto& l : lines)
