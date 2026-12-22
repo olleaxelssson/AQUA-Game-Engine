@@ -14,6 +14,11 @@ function Wait-Studio($p,$name){
     if((Get-Item "$root/$name.tga").Length -lt 1000000){throw "Incomplete $name capture"}
 }
 function Expect($path,$text){ if(!(Select-String -Quiet -SimpleMatch $text $path)){throw "$path has no: $text"} }
+Wait-Studio (Start-Studio d3d11 forest 75 "--ui-test --forest-check --open Runtime/assets/Forest.level --run `"$EngineRoot/Scripts/Forest.txt`"") forest
+$counts=Get-Content "$root/forest.log"
+if($counts[0] -ne '390 1 0' -or $counts[1] -notmatch '^([45]\d{3}) 1 0$' -or [math]::Abs([int]$Matches[1]-5000) -gt 100){
+    throw "Expected a live tree count change without level edits. Got $counts"
+}
 @'
 # Settings
 fog 0.02

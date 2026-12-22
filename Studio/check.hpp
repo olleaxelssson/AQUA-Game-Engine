@@ -9,6 +9,7 @@ struct EditorCheck {
     int frame = 0;
     bool director = false, recoveryTest = false;
     bool fps=false;
+    bool forest = false;
     bool course = false, campaign = false, author = false, developer = false, terrain = false, components = false;
     float marbleX = 0, marbleZ = 0, targetX = 0;
     ImVec2 grip{};
@@ -47,6 +48,10 @@ struct EditorCheck {
             int t = frame - at;
             m.m_buttons[button] = t == 1 || t == 2 || (twice && (t == 4 || t == 5));
         };
+        if (forest) {
+            click(45, "plant limit");
+            return;
+        }
         if (developer) {
             using K = entry::Key;
             auto type = [&](int start, const std::string& value) {

@@ -125,6 +125,7 @@ struct Studio : entry::AppI {
         uint64_t revision = 0, savedRevision = 0, autosavedRevision = 0;
         Camera camera;
         float angle = .32f, elevation = .38f, distance = 10;
+        int plantLimit = int(Terrain::mostPlants);
         bool dirty() const { return revision != savedRevision; }
     };
     std::vector<Scene> scenes{Scene{}};
@@ -215,6 +216,7 @@ struct Studio : entry::AppI {
             check.campaign |= check.enabled && arg=="--campaign-check";
             check.recoveryTest |= check.enabled && arg=="--recovery-check";
             check.developer |= check.enabled && arg == "--developer-check";
+            check.forest |= check.enabled && arg == "--forest-check";
             check.components |= check.enabled && arg == "--component-check";
             check.stopBig |= arg == "--stop-big";
             check.terrain |= check.enabled && arg == "--terrain-check";
@@ -291,7 +293,7 @@ struct Studio : entry::AppI {
     }
     Scene stash() {
         return {scenes[active].id, std::move(level), std::move(undo), std::move(redo), file, selected, selection,
-                revision, savedRevision, autosavedRevision, camera, angle, elevation, distance};
+                revision, savedRevision, autosavedRevision, camera, angle, elevation, distance, plantLimit};
     }
     void restore(Scene scene, bool load = true) {
         folded.clear();
@@ -309,6 +311,7 @@ struct Studio : entry::AppI {
         angle = scene.angle;
         elevation = scene.elevation;
         distance = scene.distance;
+        plantLimit = scene.plantLimit;
         if (load)
             gpu->request(level, jobs);
     }
@@ -2338,6 +2341,9 @@ struct Studio : entry::AppI {
         updatePreviews();
         gpu->show(Lighting::View(renderView));
         gpu->detail(detailError);
+        gpu->plantLimit(plantLimit);
+        if (check.forest && (check.frame == 40 || check.frame == 65))
+            std::ofstream(engineRoot / "forest.log", std::ios::app) << plantLimit << " " << bool(sim) << " " << dirty() << "\n";
         std::optional<Level> without; // What components hid.
         if (parts && !parts->hidden().empty()) {
             without = level;

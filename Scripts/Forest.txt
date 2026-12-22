@@ -1,3 +1,5 @@
 big_view 1
 goto 0 2 3
+plant_limit 390
 play
+performance

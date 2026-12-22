@@ -128,6 +128,7 @@ void exercise(const std::filesystem::path& runtime, const std::string& name, con
     cam.target = {0, 8, -100};
     cam.farPlane = 900;
     if (!scene.empty()) {
+        light.plantLimit(390);
         cam.eye = {0, 7, -13};
         cam.target = {0, 3, 25};
         for (auto& o : forest.objects)
@@ -146,9 +147,13 @@ void exercise(const std::filesystem::path& runtime, const std::string& name, con
     auto cpu = bgfx::createTexture2D(W, H, false, 1, bgfx::TextureFormat::RGBA8, BGFX_TEXTURE_BLIT_DST | BGFX_TEXTURE_READ_BACK);
     Components* animation = nullptr;
     Physics* simulation = nullptr;
+    std::vector<size_t> impostorObjects;
+    for (size_t i = 0; i < forest.objects.size(); ++i)
+        if (forest.objects[i].impostor)
+            impostorObjects.push_back(i);
     auto shoot = [&](float detail, bool pictures, const char* file, int frames = 40) {
-        for (auto& o : forest.objects)
-            o.impostor = pictures && !o.terrain && o.model != "@box";
+        for (auto i : impostorObjects)
+            forest.objects[i].impostor = pictures;
         light.detail(detail);
         Shot s;
         PostSettings post;
@@ -203,6 +208,17 @@ void exercise(const std::filesystem::path& runtime, const std::string& name, con
         CHECK(!full.stats.impostors && !levels.stats.impostors && flat.stats.impostors > 0);
         CHECK(a < 3 && b < 6 && flat.stats.triangles < levels.stats.triangles);
         CHECK(levels.stats.triangles < full.stats.triangles && flat.stats.triangles < levels.stats.triangles);
+        light.plantLimit(0);
+        auto bare = shoot(1, true, "no-trees");
+        light.plantLimit(5000);
+        auto half = shoot(1, true, "5000-trees");
+        light.plantLimit(10000);
+        auto dense = shoot(1, true, "10000-trees");
+        CHECK(!half.stats.dropped && !dense.stats.dropped);
+        CHECK(bare.stats.objects < flat.stats.objects && flat.stats.objects < half.stats.objects && half.stats.objects < dense.stats.objects);
+        CHECK(differ(bare, flat) > 1 && differ(flat, dense) > .01);
+        light.plantLimit(390);
+        CHECK(differ(flat, shoot(1, true, "restored", 5)) < .01);
         Physics physics(forest);
         Components wind(forest, physics);
         CHECK(wind.running() > 0);
@@ -229,7 +245,7 @@ void exercise(const std::filesystem::path& runtime, const std::string& name, con
         animation = &wind;
         simulation = &physics;
         auto gust = shoot(1, true, "wind");
-        std::cout << trees << " trees and " << branches << " branches moved, image change " << differ(flat, gust) << "\n";
+        std::cout << trees << " tree templates and " << branches << " branches moved, image change " << differ(flat, gust) << "\n";
         CHECK(trees && branches && trees + branches == wind.running() && differ(flat, gust) > .01);
         bgfx::destroy(cpu);
         bgfx::destroy(fb);

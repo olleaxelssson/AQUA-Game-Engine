@@ -2,6 +2,7 @@
     bool commandOpen = false, performanceOpen = false, reportOpen = false;
     int renderView = 0;
     float detailError = 1; // Pixels. See Lighting::detail.
+    int plantLimit = int(Terrain::mostPlants);
     float timeScale = 1;
     bool showGrid = false, showColliders = false, showJoints = false, showBounds = false, showLights = false, showNames = false;
     static constexpr const char* viewNames[] = {"Shaded",    "Base color", "Normals", "Roughness", "Metallic",
@@ -516,6 +517,7 @@
         session("time_scale", &timeScale, .05f, 4, "Simulation speed");
         session("view", &renderView, 0, float(std::size(viewNames) - 1), "Render view number, 0 is shaded");
         session("detail", &detailError, 0, 100, "Error of far objects in pixels, 0 draws all in full");
+        session("plant_limit", &plantLimit, 0, float(Terrain::mostPlants), "Maximum plants per terrain for this view");
         session("grid", &showGrid, 0, 1, "Floor grid overlay");
         session("colliders", &showColliders, 0, 1, "Collision shapes overlay");
         session("joints", &showJoints, 0, 1, "Joints overlay");
@@ -1090,6 +1092,24 @@
             ui::SameLine();
             if (ui::Button("Default (1 px)"))
                 detailError = 1;
+            int maximum = 0, fields = 0;
+            const char* field = nullptr;
+            for (auto& o : level.objects)
+                if (o.terrain && !o.terrain->plants.empty()) {
+                    maximum = std::max(maximum, int(o.terrain->plants.size()));
+                    field = o.name.c_str();
+                    ++fields;
+                }
+            if (maximum) {
+                title("VEGETATION");
+                int count = std::min(plantLimit, maximum);
+                ui::TextWrapped("%s  %d / %d", fields == 1 ? field : "Plants per terrain", count, maximum);
+                ui::SetNextItemWidth(-1);
+                if (ui::SliderInt("##plantLimit", &count, 0, maximum, "%d", ImGuiSliderFlags_AlwaysClamp))
+                    plantLimit = count == maximum ? int(Terrain::mostPlants) : count;
+                check.mark("plant limit");
+                ui::SetItemTooltip("Limit plants before culling. Ctrl-click to type an exact count. Saved placements stay unchanged.");
+            }
             auto graph = [&](const char* id, const char* name, const std::array<float, 240>& values) {
                 float sum = 0, worst = 0;
                 int n = 0;
