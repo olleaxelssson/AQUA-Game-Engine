@@ -1,6 +1,6 @@
 #include <cstring>
 #include <engine/studio.hpp>
-#include <engine/course.hpp>
+#include "../../Studio/course.hpp"
 #include <engine/animation.hpp>
 #include <engine/sequence.hpp>
 #include <engine/input.hpp>
@@ -1124,6 +1124,12 @@ int run(int argc, char** argv) {
         CHECK(users.size() == 2 && has(users, root / "tiled.material") && has(users, root / "levels/scene.level"))
         CHECK(findDependents(root, root / "rock.obj") == std::vector<fs::path>{root / "rock.prefab"})
         CHECK(assetDependencies(root / "rock.obj").empty())
+        fs::copy_file(root / "tiled.material", root / "LOUD.MATERIAL");
+        CHECK(assetDependencies(root / "LOUD.MATERIAL").size() == 1 && findDependents(root, root / "tiles.ppm").size() == 3)
+        // A .gltf uses the files that hold its geometry.
+        std::ofstream(root / "my rock.bin") << "data";
+        std::ofstream(root / "model.gltf") << R"({"asset":{"version":"2.0"},"buffers":[{"uri":"my%20rock.bin","byteLength":4}]})";
+        CHECK(findDependents(root, root / "my rock.bin") == std::vector<fs::path>{root / "model.gltf"})
         fs::remove_all(root);
         std::cout << "Dependencies passed\n";
         // A packed level stands alone: its files move with it, and nothing points at where they came from.
@@ -1213,6 +1219,22 @@ int run(int argc, char** argv) {
         CHECK(refused([&] { createProject(root / "Bad", "a/b", false, assets); }))
         CHECK(refused([&] { Project::load(root); }))
         CHECK(Project::load(game.file).folder == game.folder && Project::load(root / "My Game").file == game.file)
+        { // A save that fails keeps the old file. A folder in the way stands for a full disk.
+            auto project = Project::load(root / "My Game");
+            fs::create_directory(project.file.string() + ".tmp");
+            project.level = "Levels/Other.level";
+            bool failed = false;
+            try {
+                project.save();
+            } catch (const std::exception&) {
+                failed = true;
+            }
+            CHECK(failed && Project::load(root / "My Game").level != "Levels/Other.level")
+            fs::remove(project.file.string() + ".tmp");
+            project.level = Project::load(root / "My Game").level;
+            project.save();
+            CHECK(!fs::exists(project.file.string() + ".tmp") && Project::load(root / "My Game").level == project.level)
+        }
         { // A project from before .aqua-proj opens, and saving renames its file.
             fs::rename(empty.file, root / "Blank/project.engine");
             auto old = Project::load(root / "Blank");

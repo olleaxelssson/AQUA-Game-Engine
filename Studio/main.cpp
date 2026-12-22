@@ -1253,7 +1253,7 @@ struct Studio : entry::AppI {
             if (levelUses(deleting))
                 usedBy += std::string(usedBy.empty() ? "" : ", ") + "the open level";
             if (usedBy.empty())
-                ui::TextDisabled("No saved level, prefab or material uses it.");
+                ui::TextDisabled("No saved level, prefab, material or model uses it.");
             else {
                 ui::TextColored({1, .75f, .35f, 1}, "Used by:");
                 std::vector<std::string> names;

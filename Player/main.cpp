@@ -146,6 +146,7 @@ class Player : public entry::AppI {
             velocity = {};
         }
         parts->step(dt, &*body);
+        parts->contacts(); // Empties the list. Nothing here uses it.
     }
     void menu() {
         ui::SetNextWindowPos({width * .5f, height * .5f}, 0, {.5f, .5f});

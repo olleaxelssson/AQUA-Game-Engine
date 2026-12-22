@@ -2,6 +2,16 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-22 (37) — The other findings of the review
+
+- `Project::save` writes a temporary file first, so a save that fails keeps the old project file.
+- `assetDependencies` and `findDependents` include `.gltf` models and the `.bin` files with their geometry. Pictures beside a `.gltf` are not included, because the engine cannot read those.
+- File types count in upper case too: `extensionOf` replaces the copies of that code.
+- The rules of the driving game moved from the engine to `Studio/course.hpp`. The game fields of `Object` stay for now, because saved levels have them. They can go when these objects become components.
+- The Player empties the list of contacts after each step. Before, it grew for as long as the game ran.
+- `Level::save` and `Level::load` use the shared path helpers.
+- Verified: core tests for the project file, upper case and `.gltf` (they fail on the old code), TestStudio, TestDeveloper, TestExport, TestLaunch, TestRecovery and DetailTests on Direct3D 11. The list of contacts has no test. The game suites did not run.
+
 ## 2026-12-22 (36) — Seven fixes from a review
 
 - **Autosave.** Opening a level deleted its autosave before AQUA could offer it. Now a project, Open and a tab all offer a newer autosave. Only Save, Don't save, Discard and closing the tab remove it.

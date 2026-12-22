@@ -64,9 +64,9 @@ struct Material {
 // to a missing file is found again by ID when the file was renamed or moved together with its .meta.
 std::string assetId(const std::filesystem::path& file);                              // Reads or creates.
 std::map<std::string, std::filesystem::path> findAssets(const std::filesystem::path& root); // ID to file.
-// Dependency queries. assetDependencies lists the files a .level, .prefab or .material refers to (absolute,
-// normalized, without glTF "#" suffixes); other files have none. findDependents lists the levels, prefabs
-// and materials under root that refer to file directly. Files that fail to load are skipped with a warning.
+// Dependency queries. assetDependencies lists the files a .level, .prefab, .material or .gltf refers to (absolute,
+// normalized, without glTF "#" suffixes); other files have none. findDependents lists the levels, prefabs,
+// materials and .gltf models under root that refer to file directly. Files that fail to load are skipped with a warning.
 std::vector<std::filesystem::path> assetDependencies(const std::filesystem::path& file);
 std::vector<std::filesystem::path> findDependents(const std::filesystem::path& root, const std::filesystem::path& file);
 // Renames or moves an asset together with its .meta sidecar.

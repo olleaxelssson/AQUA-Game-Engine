@@ -2,11 +2,19 @@
 // Private to Engine::Runtime.
 #include <engine/studio.hpp>
 #include <bx/math.h>
+#include <algorithm>
+#include <cctype>
 #include <cmath>
 namespace engine {
 std::vector<LitVertex> readGltfPrimitive(const std::string& key); // "<file>#mesh<M>.<P>"
 std::vector<std::string> gltfBuffers(const std::string& path);    // The files with its geometry, relative to it.
 std::vector<uint8_t> readGltfImage(const std::string& key);       // "<file>#image<I>"
+// The type of a file in lower case: ".png", also for "A.PNG".
+inline std::string extensionOf(const std::filesystem::path& file) {
+    auto ext = file.extension().string();
+    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+    return ext;
+}
 // The triangles of an object, also of a terrain.
 inline std::vector<LitVertex> readMesh(const Object& o) { return o.terrain ? o.terrain->mesh() : readModel(o.model); }
 struct Bounds {

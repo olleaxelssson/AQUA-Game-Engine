@@ -448,8 +448,7 @@ void copyAssets(const std::vector<std::pair<std::filesystem::path, std::filesyst
     };
     for (auto& [from, to] : copies) {
         fs::create_directories(fs::absolute(to).parent_path());
-        auto ext = from.extension().string();
-        std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+        auto ext = extensionOf(from);
         if (ext == ".material") {
             auto m = loadMaterial(from); // Paths come back resolved, so they can be looked up.
             mapFiles(m, follow);
@@ -590,11 +589,8 @@ void saveMaterial(const Material& material, const std::filesystem::path& path) {
 void Level::save(const std::filesystem::path& path) const {
     validate();
     // LEVEL3 stores asset paths relative to the level file, so a project folder can move.
-    auto dir = std::filesystem::absolute(path).parent_path();
     AssetLinks links;
-    auto relative = links.recorder([&](const std::filesystem::path& p) {
-        return std::filesystem::absolute(p).lexically_proximate(dir).generic_string();
-    });
+    auto relative = links.recorder(relativeTo(path));
     auto temp = path;
     temp += ".tmp";
     std::ofstream f(temp);
@@ -719,10 +715,7 @@ Level Level::load(const std::filesystem::path& path) {
     if (!(f >> version >> count) || count > 1024)
         throw std::runtime_error("Invalid level");
     level.lights.clear();
-    auto local = [&](const std::filesystem::path& p) {
-        return p.is_absolute() ? p.string()
-                               : (std::filesystem::absolute(path).parent_path() / p).lexically_normal().string();
-    };
+    auto local = resolvedFrom(path);
     // LEVEL6 adds each object's material file, LEVEL7 its prefab file, LEVEL8 the asset ID table, LEVEL9
     // collision layers and triggers.
     bool layered = version == "LEVEL9" || version == "LEVEL10" || version == "LEVEL11", tabled = version == "LEVEL8" || layered;
@@ -1056,8 +1049,7 @@ void refreshPrefabs(Level& level, bool keepMissing) {
     level.validate();
 }
 Level previewLevel(const std::filesystem::path& file) {
-    auto ext = file.extension().string();
-    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+    auto ext = extensionOf(file);
     Level level;
     if (ext == ".obj") {
         Object o;
@@ -1130,8 +1122,7 @@ size_t packLevel(Level level, const std::filesystem::path& folder) {
             // A folder for each file: names stay the same, and none can clash.
             auto place = folder / "assets" / std::to_string(packed.size()) / from.filename();
             copy(from, place);
-            auto ext = from.extension().string();
-            std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+            auto ext = extensionOf(from);
             if (ext == ".gltf")
                 for (auto& name : gltfBuffers(from.string())) {
                     auto beside = fs::path(name).lexically_normal();
@@ -1155,7 +1146,7 @@ size_t packLevel(Level level, const std::filesystem::path& folder) {
 }
 std::vector<std::filesystem::path> assetDependencies(const std::filesystem::path& file) {
     namespace fs = std::filesystem;
-    auto ext = file.extension().string();
+    auto ext = extensionOf(file);
     std::vector<fs::path> found;
     auto add = [&](const fs::path& p) {
         auto clean = fs::absolute(p).lexically_normal();
@@ -1163,7 +1154,11 @@ std::vector<std::filesystem::path> assetDependencies(const std::filesystem::path
             found.push_back(clean);
         return p.string();
     };
-    if (ext == ".material") {
+    if (ext == ".gltf") {
+        for (auto& name : gltfBuffers(file.string()))
+            add(file.parent_path() / name);
+        releaseImports();
+    } else if (ext == ".material") {
         auto m = loadMaterial(file);
         mapFiles(m, add);
     } else if (ext == ".level" || ext == ".prefab") {
@@ -1206,8 +1201,8 @@ std::vector<std::filesystem::path> findDependents(const std::filesystem::path& r
             it.disable_recursion_pending();
             continue;
         }
-        auto ext = it->path().extension().string();
-        if (ext != ".level" && ext != ".prefab" && ext != ".material")
+        auto ext = extensionOf(it->path());
+        if (ext != ".level" && ext != ".prefab" && ext != ".material" && ext != ".gltf")
             continue;
         try {
             auto deps = assetDependencies(it->path());

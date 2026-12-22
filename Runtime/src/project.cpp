@@ -1,4 +1,5 @@
 // Projects for editors: the project file, new-project templates and the recent-projects list.
+#include "internal.hpp"
 #include <engine/log.hpp>
 #include <engine/studio.hpp>
 #include <algorithm>
@@ -9,8 +10,7 @@
 namespace engine {
 namespace fs = std::filesystem;
 std::string assetFolder(const std::filesystem::path& file) {
-    auto ext = file.extension().string();
-    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+    auto ext = extensionOf(file);
     for (auto [type, exts] : {std::pair{"Models", ".obj .gltf .glb .bin"}, {"Textures", ".png .jpg .jpeg .tga .bmp .ppm .hdr"},
                               {"Materials", ".material"}, {"Prefabs", ".prefab"}, {"Audio", ".wav"}, {"Levels", ".level"}})
         if (!ext.empty() && (std::string(" ") + exts + " ").find(" " + ext + " ") != std::string::npos)
@@ -93,10 +93,13 @@ Project Project::load(const fs::path& path) {
 void Project::save() {
     checkName(name);
     auto target = file.extension() == ".aqua-proj" ? file : folder / (name + ".aqua-proj");
-    std::ofstream f(target);
+    auto temp = target;
+    temp += ".tmp"; // The old file stays whole until the new one is complete.
+    std::ofstream f(temp);
     f.exceptions(std::ios::failbit | std::ios::badbit);
     f << "PROJECT1\n" << std::quoted(name) << "\n" << std::quoted(level) << "\n";
     f.close();
+    fs::rename(temp, target);
     file = target;
     fs::remove(folder / "project.engine"); // Only after the new file is complete.
 }
