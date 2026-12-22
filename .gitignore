@@ -18,3 +18,7 @@
 /Studio.log
 /Studio.projects
 /Studio.scale
+/Studio.performance.csv
+
+# Local game progress
+/Firstlight/Saves/

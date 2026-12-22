@@ -348,6 +348,8 @@ class Lighting {
     // The error on the screen that far objects may have, in pixels. Default 1. 0 draws every mesh in full. It also moves
     // the distance where Object::impostor takes over: at 1, where the object is 72 pixels wide.
     void detail(float pixels);
+    // Draw only the first N plants of each terrain, in saved order, including their shadows.
+    void plantLimit(size_t count);
     explicit Lighting(const std::filesystem::path& shaders);
     ~Lighting();
     // Starts background loads for assets the level uses and is missing, and frees assets it no longer

@@ -1,10 +1,26 @@
 # Forest performance test
 
-Open **Forest.cmd** to start Studio and play the wind animation. Press F4 to see performance. Use F2 and enter `detail 0` for full meshes or `detail 1` for automatic detail. Stop playback to edit the level.
+Open **Forest.cmd**. Studio starts playback with 390 trees and opens **Performance**. Press **F4** to toggle the panel.
 
-The scene contains 390 scaled trees, 215 extra branches, 165 stones and a flat floor. Scale a tree to resize all its children. Duplicate a Branch child, rotate it around local Y and change its scale to vary the canopy. The origin of branch.glb is the attachment point. For a new branch, set the tree as its parent and start at local position (-0.045, 1.29, 0.05).
+1. Under **Vegetation**, drag the **Trees** slider from 0 to 10,000. Ctrl-click to enter an exact number.
+2. Keep the camera and **LOD error** fixed. Wait for the GPU graph to settle after each change.
+3. Compare the GPU time, frame time, triangles and impostors. To compare detail settings, keep the tree count fixed. Full detail can be slow at high counts.
 
-Wind rotates the mesh around its origin. Branches inherit trunk motion and sway independently. Adjust degrees, seconds and phase in the Inspector. Individual leaves are rigid. The scene tests rendering and animation and has no collision bodies.
+The slider limits the number of placements before camera and distance culling. It includes the branches and shadows of each tree. The 165 stones stay in place. The first 390 placements use the original tree positions. Higher counts extend the forest across a 512 m square. Returning to a count restores the same trees. Opening the level directly shows all 10,000 placements.
+
+The limit applies to each terrain in the current tab. It does not change the saved level or remove plants. The command `plant_limit 390` restores the launcher setting.
+
+## Grass
+
+The terrain uses the seamless texture `Runtime/assets/grass-ground.png`. Around the starting camera, 195 copies of `grass.glb` add curved blades. Each patch covers about 4 × 4 m. The mesh contains 2,304 blades and an embedded texture. Edit the source in `Runtime/assets/grass.blend`.
+
+Hide **Grass patches** in the hierarchy to compare the ground with and without blades. The patches use mesh LOD and receive shadows. They stay in place when you change the tree count. They do not follow terrain edits or sway in the wind.
+
+## Edit the trees
+
+Stop playback. The terrain uses 12 hidden tree templates with different heights, colors and branch layouts. Select a template to change all its copies. Duplicate a Branch child, rotate it around local Y and change its scale to vary the canopy. The origin of branch.glb is the attachment point.
+
+Each template has its own Wind settings. Copies of the same template share the motion. Branches inherit trunk motion and sway independently. Adjust degrees, seconds and phase in the Inspector. Individual leaves are rigid. The scene tests rendering and animation and has no collision bodies.
 
 ## Repeat the benchmark
 
@@ -15,13 +31,13 @@ New-Item -ItemType Directory -Force build/forest
 build/engine/Runtime/DetailTests.exe d3d11 Runtime build/forest Runtime/assets/Forest.level
 ```
 
-The benchmark uses a fixed overview camera at 1280 × 720, default post-processing and 40 warm-up frames followed by 40 measured frames per mode. It saves PPM images. The first three modes use identical poses. Wind advances four 120 Hz steps per rendered frame. The CPU measurement includes simulation and matrix updates in this mode. Compare GPU time separately from editor FPS.
+The benchmark uses a fixed overview camera at 1280 × 720, default post-processing and 40 warm-up frames followed by 40 measured frames per mode. It saves PPM images. It compares detail modes at 390 trees, changes the tree count with LOD and impostors active, then checks that the original image returns at 390. A separate wind test advances four 120 Hz steps per rendered frame.
 
-| Mode | Draws | Triangles in final frame | Median GPU ms |
-|---|---:|---:|---:|
-| Full | 2296 | 28,955,432 | 65.90 |
-| Mesh LOD | 2296 | 6,626,458 | 16.86 |
-| LOD and impostors | 1108 | 3,991,228 | 13.73 |
-| LOD, impostors and wind | 1111 | 4,008,648 | 12.91 |
+Local D3D11 results with LOD error 1 px, impostors enabled and wind paused. GPU time varies with the camera and machine load.
 
-Local D3D11 run on 2026-12-22. GPU time varies between runs. The animated view changes visibility and detail selection. The result does not establish that wind improves performance.
+| Trees before culling | Draws | Triangles | Median GPU ms |
+|---:|---:|---:|---:|
+| 0 | 38 | 330,290 | 1.27 |
+| 390 | 87 | 4,281,444 | 16.90 |
+| 5,000 | 92 | 4,912,470 | 30.25 |
+| 10,000 | 92 | 5,877,042 | 34.63 |

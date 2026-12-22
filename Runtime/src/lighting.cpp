@@ -205,6 +205,7 @@ struct Lighting::Data {
     bgfx::TextureHandle bakeDepth = BGFX_INVALID_HANDLE; // Shared by the targets of all impostors.
     bgfx::VertexBufferHandle quad = BGFX_INVALID_HANDLE;
     float detail = 1; // Set by detail().
+    size_t plantLimit = Terrain::mostPlants;
     // Meshes that differ only in place, tint and roughness are one draw.
     struct Look {
         const std::string* model;
@@ -381,6 +382,8 @@ struct Lighting::Data {
                 continue;
             for (uint32_t i = square.first; i < square.first + square.count; i++) {
                 auto& r = ground.roots[i];
+                if (r.index >= plantLimit)
+                    continue;
                 auto& kind = kinds[r.kind];
                 auto at = bx::mul(vec(r.at), pose.m);
                 float away = bx::length(bx::sub(at, eye)), size = r.size * std::min(1.f, (kind.distance - away) / (kind.distance * .15f));
@@ -526,6 +529,7 @@ struct Lighting::Data {
             Vec3 at;
             float turn, size;
             int kind;
+            uint32_t index; // Original placement order, before spatial sorting.
         };
         struct Square {
             uint32_t first, count;
@@ -547,7 +551,7 @@ struct Lighting::Data {
                 bx::Vec3 lo{INFINITY, INFINITY, INFINITY}, hi{-INFINITY, -INFINITY, -INFINITY};
                 for (; i < order.size() && order[i].first == order[from].first; i++) {
                     auto& p = t.plants[order[i].second];
-                    roots.push_back({{p.x, t.height(p.x, p.z), p.z}, p.turn, p.size, p.kind});
+                    roots.push_back({{p.x, t.height(p.x, p.z), p.z}, p.turn, p.size, p.kind, order[i].second});
                     lo = bx::min(lo, vec(roots.back().at)), hi = bx::max(hi, vec(roots.back().at));
                 }
                 squares.push_back({uint32_t(from), uint32_t(i - from), bx::mul(bx::add(lo, hi), .5f), bx::length(bx::sub(hi, lo)) / 2});
@@ -1024,6 +1028,9 @@ void Lighting::detail(float pixels) {
     if (!(pixels >= 0 && pixels <= 100))
         throw std::invalid_argument("Detail is an error from 0 to 100 pixels");
     data->detail = pixels;
+}
+void Lighting::plantLimit(size_t count) {
+    data->plantLimit = count;
 }
 std::optional<Lighting::MeshInfo> Lighting::mesh(const std::string& key) const {
     auto box = data->bounds.find(key);
