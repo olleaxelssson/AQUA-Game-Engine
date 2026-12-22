@@ -3,6 +3,7 @@
 #include <engine/graph.hpp>
 #include <bgfx/bgfx.h>
 #include <bx/math.h>
+#include <meshoptimizer.h>
 #include <format>
 #include <fstream>
 #include <future>
@@ -76,6 +77,45 @@ struct Sides {
         for (auto& s : side)
             if (s[0] * p.x + s[1] * p.y + s[2] * p.z + s[3] < -radius)
                 return false;
+        return true;
+    }
+};
+// A sun atlas tile encloses much more than its camera slice. A caster can only
+// matter if a ray from its bounding sphere away from the sun can enter that slice.
+struct Receivers {
+    Sides slice;
+    float slope[6], padding;
+    Receivers(const Sides& camera, const Camera& cam, bx::Vec3 sun, float from, float to, const Matrix& vp)
+        : slice(camera) {
+        auto eye = vec(cam.eye);
+        auto forward = bx::normalize(bx::sub(vec(cam.target), eye));
+        for (int i : {4, 5}) {
+            auto n = bx::mul(forward, i == 4 ? -1.f : 1.f);
+            auto& plane = slice.side[i];
+            plane[0] = n.x, plane[1] = n.y, plane[2] = n.z;
+            plane[3] = (i == 4 ? to : -from) - bx::dot(n, eye);
+        }
+        for (int i = 0; i < 6; ++i) {
+            auto& p = slice.side[i];
+            slope[i] = -bx::dot(sun, {p[0], p[1], p[2]});
+        }
+        // Three texels cover the shadow filter footprint and rounding.
+        padding = 6.f / (resolution * bx::length({vp.m[0], vp.m[4], vp.m[8]}));
+    }
+    bool reaches(bx::Vec3 center, float radius) const {
+        float enter = 0, leave = INFINITY;
+        for (int i = 0; i < 6; ++i) {
+            auto& p = slice.side[i];
+            float gap = bx::dot(center, {p[0], p[1], p[2]}) + p[3] + radius + padding;
+            if (slope[i] > 0)
+                enter = std::max(enter, -gap / slope[i]);
+            else if (slope[i] < 0)
+                leave = std::min(leave, -gap / slope[i]);
+            else if (gap < 0)
+                return false;
+            if (enter > leave)
+                return false;
+        }
         return true;
     }
 };
@@ -241,7 +281,30 @@ struct Lighting::Data {
         uint32_t capacity, count;
     };
     std::map<std::string, Dynamic> dynamics; // Meshes from updateMesh. The others are in models.
+    struct Indices {
+        bgfx::IndexBufferHandle solid = BGFX_INVALID_HANDLE, lines = BGFX_INVALID_HANDLE;
+        bgfx::IndexBufferHandle positions = BGFX_INVALID_HANDLE;
+        std::vector<unsigned> order;
+        static bgfx::IndexBufferHandle make(const std::vector<unsigned>& indices, size_t points) {
+            if (points > UINT16_MAX)
+                return bgfx::createIndexBuffer(bgfx::copy(indices.data(), uint32_t(indices.size() * sizeof(unsigned))), BGFX_BUFFER_INDEX32);
+            auto* memory = bgfx::alloc(uint32_t(indices.size() * sizeof(uint16_t)));
+            auto* out = reinterpret_cast<uint16_t*>(memory->data);
+            for (auto i : indices)
+                *out++ = uint16_t(i);
+            return bgfx::createIndexBuffer(memory);
+        }
+        ~Indices() {
+            if (bgfx::isValid(positions))
+                bgfx::destroy(positions);
+            if (bgfx::isValid(solid))
+                bgfx::destroy(solid);
+            if (bgfx::isValid(lines))
+                bgfx::destroy(lines);
+        }
+    };
     struct Shape { // Of a mesh in models.
+        std::unique_ptr<Indices> indices;
         std::vector<DetailedMesh::Level> levels;
         float radius; // Around the center of its bounds.
         std::vector<std::array<uint32_t, 101>> grassCounts; // Prefix lengths by LOD and density.
@@ -318,7 +381,33 @@ struct Lighting::Data {
                 std::copy(ordered.begin(), ordered.end(), first);
             }
         }
-        auto h = bgfx::createVertexBuffer(bgfx::copy(v.data(), uint32_t(v.size() * sizeof(LitVertex))), layout);
+        // Preserve triangle order, all vertex attributes and every LOD/density range.
+        // Only share bit-identical vertices so seams and blade animation stay intact.
+        std::vector<LitVertex> compact;
+        if (v.size() >= 384) {
+            std::vector<unsigned> order(v.size());
+            size_t unique = meshopt_generateVertexRemap(order.data(), nullptr, v.size(), v.data(), v.size(), sizeof(LitVertex));
+            if (unique < v.size() * 9 / 10) {
+                auto indexed = std::make_unique<Indices>();
+                indexed->solid = Indices::make(order, unique);
+                if (bgfx::isValid(indexed->solid)) {
+                    compact.resize(unique);
+                    meshopt_remapVertexBuffer(compact.data(), v.data(), v.size(), sizeof(LitVertex), order.data());
+                    // Only position affects rigid depth. Grass also needs its UV and bend data.
+                    if (shape.grassCounts.empty()) {
+                        std::vector<unsigned> depth(order.size());
+                        meshopt_generateShadowIndexBuffer(depth.data(), order.data(), order.size(), compact.data(),
+                                                          compact.size(), sizeof(Vec3), sizeof(LitVertex));
+                        if (depth != order)
+                            indexed->positions = Indices::make(depth, unique);
+                    }
+                    indexed->order = std::move(order);
+                    shape.indices = std::move(indexed);
+                }
+            }
+        }
+        auto& upload = compact.empty() ? v : compact;
+        auto h = bgfx::createVertexBuffer(bgfx::copy(upload.data(), uint32_t(upload.size() * sizeof(LitVertex))), layout);
         if (!bgfx::isValid(h))
             throw std::runtime_error("Mesh upload failed: " + key);
         if (auto old = models.find(key); old != models.end())
@@ -357,6 +446,11 @@ struct Lighting::Data {
         bx::mtxProj(proj.m, cam.fov, float(width) / height, cam.nearPlane, cam.farPlane, homogeneous);
         bx::mtxMul(cameraVP.m, view.m, proj.m);
         const float perMeter = height / (2 * std::tan(bx::toRad(cam.fov) / 2)); // Pixels one meter fills at 1 m.
+        const Sides camera(cameraVP, homogeneous);
+        auto sun = bx::normalize(vec(level.sun));
+        Receivers receivers[3] = {{camera, cam, sun, cam.nearPlane, splits[0], cascadeVP[0]},
+                                  {camera, cam, sun, splits[0], splits[1], cascadeVP[1]},
+                                  {camera, cam, sun, splits[1], splits[2], cascadeVP[2]}};
         auto pickLevel = [&](const Shape& s, float scale, float distance) {
             float allowed = detail * std::max(distance - s.radius * scale, cam.nearPlane) / (perMeter * scale); // Error in the mesh's own units.
             int n = 0;
@@ -392,7 +486,8 @@ struct Lighting::Data {
                 continue;
             auto& box = bounds.at(o.model);
             float scale = largestScale(poses[i]);
-            float distance = bx::length(bx::sub(bx::mul(bx::Vec3{box.center[0], box.center[1], box.center[2]}, poses[i].m), vec(cam.eye)));
+            auto center = bx::mul(bx::Vec3{box.center[0], box.center[1], box.center[2]}, poses[i].m);
+            float distance = bx::length(bx::sub(center, vec(cam.eye)));
             int n = pickLevel(s->second, scale, distance);
             if (!s->second.grassCounts.empty() && !grass.density)
                 continue;
@@ -403,17 +498,18 @@ struct Lighting::Data {
                 seen[{&s->first, n, pickImpostor(i, s->second, scale, distance), &o.material}].push_back(instance(poses[i].m, o.material));
             if (level.shadows && o.cast)
                 for (int c = 0; c < 3; c++)
-                    if (!outside(box, poses[i], cascadeVP[c], homogeneous))
+                    if (!outside(box, poses[i], cascadeVP[c], homogeneous) &&
+                        receivers[c].reaches(center, bx::length({box.extent[0], box.extent[1], box.extent[2]}) * scale))
                         casters[c][{&s->first, n}].push_back(instance(poses[i].m, o.material));
         }
-        const Sides camera(cameraVP, homogeneous), suns[3] = {{cascadeVP[0], homogeneous}, {cascadeVP[1], homogeneous}, {cascadeVP[2], homogeneous}};
+        const Sides suns[3] = {{cascadeVP[0], homogeneous}, {cascadeVP[1], homogeneous}, {cascadeVP[2], homogeneous}};
         for (auto& [i, ground] : grounds)
             if (visible[i] && !ground.roots.empty())
-                gatherPlants(level, poses, i, ground, vec(cam.eye), camera, suns, pickLevel, pickImpostor);
+                gatherPlants(level, poses, i, ground, vec(cam.eye), camera, suns, receivers, pickLevel, pickImpostor);
         return wanted;
     }
     void gatherPlants(const Level& level, std::span<const Matrix> poses, size_t terrain, const auto& ground, bx::Vec3 eye, const Sides& camera,
-                      const Sides (&suns)[3], auto& pickLevel, auto& pickImpostor) {
+                      const Sides (&suns)[3], const Receivers (&receivers)[3], auto& pickLevel, auto& pickImpostor) {
         struct Part { // An object that is copied, seen from the root of the plant.
             size_t object;
             const std::string* model;
@@ -485,7 +581,7 @@ struct Lighting::Data {
                     auto& o = level.objects[p.object];
                     bool sun[3]{}, any = false;
                     for (int n = 0; n < 3 && casts && o.cast; n++)
-                        any |= sun[n] = inSun[n] && suns[n].sees(center, wide);
+                        any |= sun[n] = inSun[n] && suns[n].sees(center, wide) && receivers[n].reaches(center, wide);
                     counted.queued += inView, counted.culled += inView && !shown;
                     if (!shown && !any)
                         continue;
@@ -586,9 +682,14 @@ struct Lighting::Data {
     }
     std::map<std::string, bgfx::ProgramHandle> extra; // Programs for impostors and for many copies in one draw.
     bool loaded(const std::string& key) const { return models.contains(key) || dynamics.contains(key); }
-    void bind(const std::string& key, uint8_t level) const {
+    void bind(const std::string& key, uint8_t level, bool depthOnly = false) const {
         if (auto m = models.find(key); m != models.end()) {
             auto& l = shapes.at(key).levels.at(level);
+            if (auto& index = shapes.at(key).indices) {
+                bgfx::setVertexBuffer(0, m->second);
+                auto buffer = depthOnly && bgfx::isValid(index->positions) ? index->positions : index->solid;
+                return bgfx::setIndexBuffer(buffer, l.first, vertices(key, level));
+            }
             return bgfx::setVertexBuffer(0, m->second, l.first, vertices(key, level));
         }
         auto& m = dynamics.at(key);
@@ -707,7 +808,20 @@ struct Lighting::Data {
         }
     }
     // Binds the edges of the mesh's triangles for drawing as lines.
-    void bindEdges(uint32_t count) {
+    void bindEdges(uint32_t count, const Shape* shape = nullptr, int level = 0) {
+        if (shape && shape->indices) {
+            auto& index = *shape->indices;
+            if (!bgfx::isValid(index.lines)) {
+                auto* memory = bgfx::alloc(uint32_t(index.order.size() * 2 * sizeof(unsigned)));
+                auto* out = reinterpret_cast<unsigned*>(memory->data);
+                for (size_t i = 0; i < index.order.size(); ++i) {
+                    *out++ = index.order[i];
+                    *out++ = index.order[i % 3 == 2 ? i - 2 : i + 1];
+                }
+                index.lines = bgfx::createIndexBuffer(memory, BGFX_BUFFER_INDEX32);
+            }
+            return bgfx::setIndexBuffer(index.lines, shape->levels.at(level).first * 2, count * 2);
+        }
         if (count > edgeVertices) {
             if (bgfx::isValid(edges))
                 bgfx::destroy(edges);
@@ -1292,7 +1406,7 @@ uint32_t Lighting::drawShadows(const Level& level, std::span<const Matrix> poses
                 bgfx::setTransform(copies[0].matrix);
             else if (!d.setInstances(copies))
                 continue;
-            d.bind(*look.model, uint8_t(look.level));
+            d.bind(*look.model, uint8_t(look.level), true);
             bgfx::setState(state);
             if (blades)
                 bgfx::setUniform(d.uniform.at("u_grass"), d.grassUniform);
@@ -1491,7 +1605,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
                 bgfx::setTexture(5, u.at("s_emission"), picked.maps[3]);
             }
         } else {
-            d.bind(*look.model, uint8_t(look.level));
+            d.bind(*look.model, uint8_t(look.level), depth);
             vertices = d.vertices(*look.model, uint8_t(look.level));
             if (!depth)
                 textures(m);
@@ -1505,7 +1619,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         }
         const bool wire = !depth && !flat && d.view == View::Wireframe;
         if (wire)
-            d.bindEdges(vertices);
+            d.bindEdges(vertices, &d.shapes.at(*look.model), look.level);
         if (!depth) {
             lighting(m);
             if (one) // A single plant has its own shade.

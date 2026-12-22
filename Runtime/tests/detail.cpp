@@ -240,6 +240,12 @@ void exercise(const std::filesystem::path& runtime, const std::string& name, con
     double a = differ(full, levels), b = differ(full, flat);
     std::cout << "mean difference from full: levels " << a << ", impostors " << b << "\n";
     CHECK(full.stats.objects == levels.stats.objects && full.stats.objects == flat.stats.objects && !flat.stats.dropped);
+    // Wireframe builds its own edge indices from the same LOD ranges.
+    light.show(Lighting::View::Wireframe);
+    auto wire = shoot(1, true, "wire", 3);
+    CHECK(!wire.stats.impostors && wire.stats.triangles == levels.stats.triangles && !wire.stats.dropped);
+    CHECK(differ(levels, wire) > .01);
+    light.show(Lighting::View::Shaded);
     if (!scene.empty()) {
         CHECK(!full.stats.impostors && !levels.stats.impostors && flat.stats.impostors > 0);
         CHECK(a < 3 && b < 6 && flat.stats.triangles < levels.stats.triangles);

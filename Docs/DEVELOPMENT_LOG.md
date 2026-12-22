@@ -2,6 +2,12 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-22 (42) — Forest rendering
+
+The renderer shares identical vertices and reuses positions across seams for rigid depth draws. Each sun cascade skips casters whose projected shadows cannot reach its camera slice. The scene, LOD settings and camera path are unchanged.
+
+All six GPU and detail tests passed on Direct3D 11, Vulkan and OpenGL, including the new offscreen caster and wireframe checks. Canopy frame 735 matched the original Direct3D 11 image outside the live overlay. On an RTX 3050 OEM at 1280 × 720, the paired 10,000-tree Vulkan run went from 49.2 to 88.4 FPS. The paired Direct3D 11 runs stayed near 33 FPS across all loads. The 300 FPS target remains open.
+
 ## 2026-12-22 (41) — The other findings of the second review
 
 - **Missing files.** AQUA no longer searches a whole drive for a moved file, and searches a folder once for each level or material file, also when it finds nothing. If the level and the old place share only the drive, it searches the folder of the level.

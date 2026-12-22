@@ -85,6 +85,23 @@ void exercise(const char* root, std::filesystem::path runtime) {
     crystal.transform.position.y = 3;
     level.objects = {floor, crystal};
     light.prepare(level, jobs);
+    {
+        // A box above the camera can still shadow the floor ahead. Behind the
+        // camera it remains inside the atlas, but its shadow misses every slice.
+        Level probe;
+        probe.sun = {0, 1, 0};
+        probe.objects = {Object{}};
+        Camera camera;
+        auto cast = [&](float z) {
+            probe.objects[0].transform.position = {0, 10, z};
+            auto stats = light.draw(probe, probe.matrices(), camera, sizePx, sizePx);
+            bgfx::frame();
+            CHECK(stats.objects == 0);
+            return stats.draws;
+        };
+        CHECK(cast(0) > 0);
+        CHECK(cast(-10) == 0);
+    }
     Physics sim(level);
     Camera c;
     c.eye = {1, 3, -5};
