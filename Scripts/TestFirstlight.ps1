@@ -20,16 +20,19 @@ foreach($r in $runs){
 # Three games from the same start: one ends at once, one runs in its window, and one runs minimized.
 Add-Type -Namespace Win -Name Api -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr window, int how); [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr window);'
 $idle=foreach($name in 'start','shown','minimized'){
-    $frames=if($name -eq 'start'){5}else{1000000} # The option also mutes the game.
-    $p=Start-Process "$bin/Firstlight.exe" "--d3d11 --play 9 --save `"$out/$name.txt`" --screenshot idle-$name-$PID --screenshot-frame $frames" -WorkingDirectory $bin -PassThru
+    $frames=if($name -eq 'start'){5}else{1000000} # The option also mutes the game. Its frames take real time.
+    $p=Start-Process "$bin/Firstlight.exe" "--d3d11 --play 9 --save `"$out/$name.txt`" --screenshot idle-$name-$PID --screenshot-frame $frames --fixed-fps 0" -WorkingDirectory $bin -PassThru
     $null=$p.Handle
     $p
 }
 try{
-    for($i=0;$i -lt 100 -and !$idle[2].MainWindowHandle;$i++){Start-Sleep -Milliseconds 50;$idle[2].Refresh()}
-    $window=$idle[2].MainWindowHandle
-    for($i=0;$i -lt 40 -and ![Win.Api]::IsIconic($window);$i++){$null=[Win.Api]::ShowWindowAsync($window,6);Start-Sleep -Milliseconds 50} # The game can still be opening it.
-    Start-Sleep 8
+    $until=(Get-Date).AddSeconds(8)
+    while((Get-Date) -lt $until){ # The window opens late, and shows itself again while the game starts.
+        $idle[2].Refresh()
+        $window=$idle[2].MainWindowHandle
+        if(![Win.Api]::IsIconic($window)){$null=[Win.Api]::ShowWindowAsync($window,6)}
+        Start-Sleep -Milliseconds 50
+    }
     if(![Win.Api]::IsIconic($window)){throw 'The window did not minimize'}
     foreach($p in $idle[1,2]){$p.Refresh();$null=$p.CloseMainWindow()}
     foreach($p in $idle){if(!$p.WaitForExit(20000)){throw 'An idle game did not close'}}
