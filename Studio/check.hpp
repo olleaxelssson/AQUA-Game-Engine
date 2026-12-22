@@ -17,7 +17,7 @@ struct EditorCheck {
     int clearedAt = 0, stage = 0;
     bool won = false, stopBig = false; // stopBig: end the component check in the big view.
     bool enabled = false, hub = false; // hub: the project hub schedule instead of the editor one.
-    std::vector<std::string> steps; // From --clicks a|b|c: the marks to click, ten frames apart. "slide:<mark>" drags to the right, "type:<text>" types and presses Enter, "key:Tab" presses Tab.
+    std::vector<std::string> steps; // From --clicks a|b|c: the marks to click, ten frames apart. "slide:<mark>" drags to the right, "type:<text>" types and presses Enter, "key:Tab" presses Tab, "close window" does what the X of the window does.
     std::string log = "ui.log";
     std::map<std::string, ImVec2> where; // Centre of each marked widget in the last frame it was drawn.
     void mark(const std::string& name) {
@@ -29,6 +29,7 @@ struct EditorCheck {
                 ImGui::SetScrollHereY(); // The next step finds it in view.
         }
     }
+    static void closeWindow() { PostMessageW(HWND(entry::getNativeWindowHandle(entry::kDefaultWindowHandle)), WM_CLOSE, 0, 0); }
     void input(entry::MouseState& m) {
         if (!enabled)
             return;
@@ -275,7 +276,10 @@ struct EditorCheck {
                 inputSetKeyState(entry::Key::Return, 0, frame == now + 5);
             } else if (s == "key:Tab")
                 inputSetKeyState(entry::Key::Tab, 0, frame > now && frame < now + 5);
-            else if (!s.starts_with("slide:"))
+            else if (s == "close window") {
+                if (frame == now)
+                    closeWindow();
+            } else if (!s.starts_with("slide:"))
                 click(now, s.c_str());
             else if (auto it = where.find(s.substr(6)); it != where.end() && frame < now + 9) {
                 m.m_mx = int(it->second.x) + std::max(0, frame - now - 2) * 8, m.m_my = int(it->second.y);
@@ -492,7 +496,7 @@ struct EditorCheck {
             return;
         }
         if (hub) {
-            // New project "Test Game" from the sample, back to the hub, reopen it, then remove it from the list.
+            // New project "Test Game" from the sample, back to the hub, reopen it, close the window, then remove it from the list.
             click(5, "new project");
             if (frame >= 12 && frame < 21) {
                 const uint8_t ch[4] = {uint8_t("Test Game"[frame - 12]), 0, 0, 0};
@@ -501,7 +505,8 @@ struct EditorCheck {
             click(24, "create project");
             click(40, "projects");
             click(50, "project:Test Game");
-            click(64, "projects");
+            if (frame == 64)
+                closeWindow(); // Back to the hub.
             click(72, "project:Test Game", false, 0, entry::MouseButton::Right);
             click(78, "remove project");
             return;

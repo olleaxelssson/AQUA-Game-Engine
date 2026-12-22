@@ -30,11 +30,11 @@ if((Test-Path "$root/Runtime/assets/steel.material") -or (Test-Path "$root/Runti
 if(!(Select-String -Quiet -SimpleMatch 'Deleted steel.material, used by: Runtime/assets/crate.prefab, Studio.level, the open level' "$root/Studio.log")){throw 'Delete did not list the users'}
 if(!(Select-String -Quiet -SimpleMatch 'Closed Untitled 1.level' "$root/Studio.log")){throw 'Scene tab did not close'}
 foreach($asset in 'crystal.obj','steel.material'){if(!(Select-String -Quiet -SimpleMatch "Rendered preview $asset" "$root/Studio.log")){throw "No preview for $asset"}}
-# Project hub: create "Test Game" from the sample, return to the hub, reopen it, remove it from the list.
+# Project hub: create "Test Game" from the sample, return to the hub, reopen it, close the window, remove it from the list.
 Remove-Item "$root/ui.log"
 Invoke-StudioCheck d3d11 '--ui-test --hub' hub 90
 $hub=(Get-Content "$root/ui.log") -join ','
-if($hub -ne '4 14 0 0 0 0 0,34 10 0 0 1 0 0,46 10 0 0 0 1 1,60 10 0 0 1 0 0,90 10 0 0 0 0 1'){throw "Unexpected hub state $hub"}
+if($hub -ne '4 14 0 0 0 0 0,34 10 0 0 1 0 0,46 10 0 0 0 1 1,60 10 0 0 1 0 0,90 14 0 0 0 0 0'){throw "Unexpected hub state $hub"}
 if((Get-Content "$root/scale.log") -ne '125'){throw 'UI scale did not survive relaunch'}
 $game="$root/Projects/Test Game"
 foreach($f in 'Test Game.aqua-proj','Levels/Main.level','Assets/Models/beacon.glb','Assets/Models/crystal.obj.meta','Assets/Textures/grid.ppm','Assets/Prefabs/crate.prefab'){if(!(Test-Path "$game/$f")){throw "New project has no $f"}}
@@ -42,6 +42,24 @@ if((Get-Content "$game/Test Game.aqua-proj") -join ' ' -ne 'PROJECT1 "Test Game"
 if(Select-String -Quiet -SimpleMatch 'Runtime/assets' "$game/Levels/Main.level"){throw 'Project level points outside the project'}
 if((Get-Content "$root/Studio.projects") -join ' ' -ne 'RECENT1'){throw 'Project was not removed from the list'}
 if((Select-String -SimpleMatch 'Opened project Test Game' "$root/Studio.log").Count -ne 2){throw 'Project did not open twice'}
+if(!(Select-String -Quiet -SimpleMatch 'Closed project Test Game' "$root/Studio.log")){throw 'Closing the window did not close the project'}
+# Closing the window with unsaved work in two tabs asks for each. Every answer, also Cancel after the first tab.
+$closed=foreach($r in @{name='save';clicks='save changes|save changes';closed=$true;boxes=2},@{name='drop';clicks="Don't save|Don't save";closed=$true;boxes=0},@{name='cancel';clicks="save changes|keep open";closed=$false;boxes=1}){
+    $r.cwd="$root/$($r.name)"
+    New-Item "$($r.cwd)/Runtime" -ItemType Directory | Out-Null
+    New-Item "$($r.cwd)/.studio-test" -ItemType File | Out-Null
+    Copy-Item "$EngineRoot/Runtime/shaders","$EngineRoot/Runtime/assets" "$($r.cwd)/Runtime" -Recurse
+    $r.process=Start-Process "$EngineRoot/AQUA.exe" -WorkingDirectory $r.cwd -WindowStyle Hidden -PassThru -ArgumentList "--d3d11 --hub --ui-test --screenshot aqua --screenshot-frame 110 --clicks `"new project|create project|+ Box|new tab|+ Box|close window|$($r.clicks)`""
+    $null=$r.process.Handle
+    $r
+}
+foreach($r in $closed){
+    if(!$r.process.WaitForExit(30000) -or $r.process.ExitCode -ne 0){throw "Close, $($r.name): AQUA failed"}
+    $log=Get-Content "$($r.cwd)/Studio.log" -Raw
+    if($log -match ' error ' -or ($log -match 'Closed project') -ne $r.closed){throw "Close, $($r.name): $log"}
+    $boxes=@(Get-ChildItem "$($r.cwd)/Projects/My Project" -Recurse -Filter *.level | Select-String -Pattern '"Box"' ).Count
+    if($boxes -ne $r.boxes){throw "Close, $($r.name): $boxes levels have the box"}
+}
 Invoke-StudioCheck vk ''
 Invoke-StudioCheck gl '--simulate'
 'Studio edit, undo, redo, move tool, save, play, stop, content import, multiple selection, shortcuts, content search, shared material, prefab placement, asset rename, asset delete, scene tabs, UI scaling, Highland round trip, raycast, contacts, command palette, viewport restore, hierarchy search, project hub, previews, reload and simulation passed'

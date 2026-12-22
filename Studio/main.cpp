@@ -25,6 +25,7 @@
 #include <shlobj.h>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <future>
 #include <map>
 #include <set>
@@ -98,7 +99,16 @@ struct Studio : entry::AppI {
     }();
     std::string layoutFile = (engineRoot / "Studio.layout.ini").string();
     fs::path recentFile = engineRoot / "Studio.projects";
-    bool hub = false;
+    bool hub = false, fromHub = false; // fromHub: closing the window closes the project and shows the hub again.
+    static inline std::atomic<bool> closing, toHub; // Shared with the window's thread.
+    static inline WNDPROC hostWindow = nullptr;
+    static LRESULT CALLBACK windowMessage(HWND window, UINT id, WPARAM w, LPARAM l) {
+        if (id == WM_CLOSE && toHub) {
+            closing = true;
+            return 0;
+        }
+        return CallWindowProcW(hostWindow, window, id, w, l);
+    }
     std::vector<RecentProject> recent;
     std::optional<Project> project;
     std::string hubMessage;
@@ -283,6 +293,7 @@ struct Studio : entry::AppI {
         if (auto icon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1))) // icons.rc
             for (WPARAM size : {ICON_BIG, ICON_SMALL})
                 PostMessageW(HWND(init.swapChain.nwh), WM_SETICON, size, LPARAM(icon));
+        hostWindow = WNDPROC(SetWindowLongPtrW(HWND(init.swapChain.nwh), GWLP_WNDPROC, LONG_PTR(windowMessage)));
         gpu.emplace(engineRoot / "Runtime/shaders");
         gpu->request(level, jobs);
         if (!scripted && fs::exists(file)) {
@@ -592,7 +603,7 @@ struct Studio : entry::AppI {
         dependencies.clear();
         recent = touchRecent(readRecent(recentFile), next);
         writeRecent(recentFile, recent);
-        hub = false;
+        fromHub |= std::exchange(hub, false);
         hubMessage.clear();
         if (playable()) {
             angle = 0;
@@ -624,6 +635,52 @@ struct Studio : entry::AppI {
         forgetCaches();
         fs::current_path(engineRoot); // The hub belongs to no project.
         hub = true;
+    }
+    // Asks about unsaved work, one tab at a time, then shows the hub without a project. Cancel keeps the project open.
+    void closeProject() {
+        if (auto window = HWND(entry::getNativeWindowHandle(entry::kDefaultWindowHandle)); IsIconic(window))
+            ShowWindowAsync(window, SW_RESTORE); // The questions must be seen.
+        dragging = roadOpen = false;
+        if (battle) {
+            battle.reset();
+            silence();
+            gpu->request(level, jobs);
+        }
+        if (sim)
+            togglePlay();
+        if (cutDirty())
+            return guardCut([this] { cut.reset(), closing = true; });
+        for (int i = 0; i < int(scenes.size()); i++)
+            if (i == active ? dirty() : scenes[i].dirty()) {
+                switchTo(i);
+                return guard([this] { closeActive(), closing = true; });
+            }
+        showHub();
+        if (!hub)
+            return;
+        info("studio", "Closed project {}", project->name);
+        project.reset();
+        cut.reset();
+        cutOpen = artOpen = tactical = matchOpen = fromHub = false;
+        rules = savedRules = {};
+        readCampaign();
+        savedCampaign = campaign;
+        scenes = {Scene{}};
+        active = 0;
+        browseDir = fs::absolute("Runtime/assets");
+        Level loose = starter(); // The engine folder's own level, for work without a project, as after a start.
+        std::string name = "Studio.level";
+        if (fs::exists(name))
+            try {
+                loose = Level::load(name);
+            } catch (const std::exception& e) {
+                error("studio", "Cannot open {}: {}", name, e.what());
+                name = freeName("Recovered", 0, true);
+            }
+        replace(std::move(loose), 0);
+        undo.clear();
+        markSaved(name);
+        recovery = unsavedWork(file);
     }
     void hubScreen() {
         auto& io = ui::GetIO();
@@ -1121,6 +1178,7 @@ struct Studio : entry::AppI {
                 save(file);
                 finish();
             }
+            check.mark("save changes");
             ui::SameLine();
             if (ui::Button("Don't save")) {
                 savedRevision = revision;
@@ -1133,6 +1191,7 @@ struct Studio : entry::AppI {
                 pendingAction = nullptr;
                 ui::CloseCurrentPopup();
             }
+            check.mark("keep open");
             ui::EndPopup();
         }
     }
@@ -2378,6 +2437,9 @@ struct Studio : entry::AppI {
     bool update() override {
         if (entry::processWindowEvents(window, debug, resetFlags) || quitting)
             return false;
+        toHub = fromHub && !hub;
+        if (closing.exchange(false))
+            closeProject();
         if (window.m_width) {
             width = window.m_width;
             height = window.m_height;
