@@ -2,6 +2,14 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-22 (46) — Pictures in Content follow the files
+
+- Roadmap milestone 2. A thumbnail or preview remembers the files it shows and their times (`Sources` in Studio/main.cpp). A row in view checks them once a second and makes the picture again after a change. The old picture stays until the new one is ready. Files that nothing changed are not loaded again.
+- A missing texture shows white, and the picture recovers when the file comes back. The open scene already did this.
+- Verified: the new TestAssets changes, removes and returns a texture that a material, a prefab and the scene use, on Direct3D 11, Vulkan and OpenGL. It also drags a prefab and a texture from Content, saves and starts again. It fails when the check is off. TestStudio, TestTabs, TestDeveloper, TestRecovery and TestCampaign pass.
+- Not verified: a changed model or glTF buffer, and a file dropped from Windows Explorer.
+- Left: a .material or .prefab file that another program changes updates its preview, but not the objects in the open scene. An environment file is not loaded again.
+
 ## 2026-12-22 (45) — Fixes from the audit of the whole repository
 
 - **Undo.** Opening a scene in the same tab clears the undo steps, so Undo and Save cannot write the earlier scene into the new file. Renaming an asset changes its name in the undo steps of all tabs too, and is no undo step of its own.

@@ -109,23 +109,45 @@ struct Studio : entry::AppI {
     std::vector<fs::path> knownUsers;
     char newName[256] = "";
     int contentShown = 0; // Files listed in Content last frame, for the UI test.
+    // The files that a picture in Content shows, with their times when it was made. Content makes it again after a change.
+    struct Sources {
+        std::map<std::string, fs::file_time_type> files;
+        double checkAt = 0;
+        static fs::file_time_type time(const std::string& file) {
+            std::error_code ec;
+            auto t = fs::last_write_time(file, ec);
+            return ec ? fs::file_time_type{} : t; // A missing file has a time of its own, so its return is a change too.
+        }
+        bool changed() { // Looks at most once a second.
+            if (ui::GetTime() < checkAt)
+                return false;
+            checkAt = ui::GetTime() + 1;
+            return std::any_of(files.begin(), files.end(), [](auto& f) { return time(f.first) != f.second; });
+        }
+    };
     struct Thumb {
+        Sources sources;
         std::future<Image> job;
         bgfx::TextureHandle texture = BGFX_INVALID_HANDLE;
     };
-    // shortcut: thumbnails are never evicted or refreshed when a file changes; add an LRU and mtime key if
-    // projects grow past a few thousand images.
+    // shortcut: thumbnails are never evicted; add an LRU if projects grow past a few thousand images.
     std::map<std::string, Thumb> thumbs;
     // Rendered previews for models, prefabs and materials. A separate Lighting keeps preview assets from
     // evicting the open level's. One preview loads and renders at a time.
+    struct PreviewScene {
+        Level level;
+        Camera camera;
+        std::map<std::string, fs::file_time_type> files;
+    };
     struct Preview {
-        std::future<std::pair<Level, Camera>> job;
+        Sources sources;
+        std::future<PreviewScene> job;
         bgfx::FrameBufferHandle target = BGFX_INVALID_HANDLE;
     };
-    std::map<std::string, Preview> previews; // shortcut: never evicted or refreshed, like thumbs.
+    std::map<std::string, Preview> previews; // shortcut: never evicted, like thumbs.
     std::optional<Lighting> previewGpu;
     std::string previewing;
-    std::pair<Level, Camera> previewScene;
+    PreviewScene previewScene;
     float vx = 0, vy = 0, vw = 1, vh = 1; // 3D viewport: the dock space's central area, in window pixels.
     float snapMove = .25f, snapAngle = 15, snapScale = .1f;
     fs::path browseDir = fs::absolute(fs::exists("Runtime/assets") ? "Runtime/assets" : ".");
@@ -280,6 +302,7 @@ struct Studio : entry::AppI {
             check.terrain |= check.enabled && arg == "--terrain-check";
             check.autosave |= check.enabled && arg == "--autosave-check";
             check.tabs |= check.enabled && arg == "--tabs-check";
+            check.assets |= check.enabled && arg == "--assets-check";
             check.undo |= check.enabled && arg == "--undo-check";
             if (arg == "--open" && i + 1 < argc)
                 toOpen = fs::absolute(argv[++i]).string();
@@ -1180,19 +1203,24 @@ struct Studio : entry::AppI {
     bgfx::TextureHandle thumbnailFor(const std::string& path) {
         auto [it, added] = thumbs.try_emplace(path);
         auto& t = it->second;
-        if (added) {
+        if (added || (!t.job.valid() && t.sources.changed())) {
             int running = 0;
             for (auto& [p, other] : thumbs)
                 running += other.job.valid();
             if (running > 4) { // Start at most a few decodes at a time; retry next frame.
-                thumbs.erase(it);
-                return BGFX_INVALID_HANDLE;
+                t.sources.checkAt = 0;
+                if (added)
+                    thumbs.erase(it);
+                return added ? bgfx::TextureHandle BGFX_INVALID_HANDLE : t.texture;
             }
-            t.job = std::async(std::launch::async, [file = fs::absolute(path).string()] {
-                return thumbnail(readImage(file), 64);
-            });
+            auto file = fs::absolute(path).string();
+            t.sources.files = {{file, Sources::time(file)}};
+            t.job = std::async(std::launch::async, [file] { return thumbnail(readImage(file), 64); });
         }
         if (t.job.valid() && t.job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            if (bgfx::isValid(t.texture))
+                bgfx::destroy(t.texture);
+            t.texture = BGFX_INVALID_HANDLE;
             try {
                 auto image = t.job.get();
                 t.texture = bgfx::createTexture2D(uint16_t(image.width), uint16_t(image.height), false, 1,
@@ -1394,20 +1422,45 @@ struct Studio : entry::AppI {
     }
     bgfx::TextureHandle previewFor(const std::string& path) {
         auto [it, added] = previews.try_emplace(path);
-        if (added) {
+        auto& p = it->second;
+        auto shown = [&] { return bgfx::isValid(p.target) ? bgfx::getTexture(p.target) : bgfx::TextureHandle BGFX_INVALID_HANDLE; };
+        if (added || (!p.job.valid() && path != previewing && p.sources.changed())) {
             int running = 0;
-            for (auto& [p, other] : previews)
+            for (auto& [name, other] : previews)
                 running += other.job.valid();
             if (running > 2) { // A few scene builds at a time; retry next frame.
+                p.sources.checkAt = 0;
+                if (!added)
+                    return shown();
                 previews.erase(it);
                 return BGFX_INVALID_HANDLE;
             }
-            it->second.job = std::async(std::launch::async, [file = fs::absolute(path)] {
-                auto scene = previewLevel(file);
-                return std::pair{scene, previewCamera(scene)};
+            auto file = fs::absolute(path).string();
+            p.sources.files.try_emplace(file);
+            for (auto& [name, time] : p.sources.files) // Before reading: a change during the load counts as one.
+                time = Sources::time(name);
+            p.job = std::async(std::launch::async, [file, known = p.sources.files] {
+                releaseImports(); // Not the glTF file as it was.
+                PreviewScene scene{previewLevel(file)};
+                auto use = [&](const fs::path& used) {
+                    auto name = used.string();
+                    auto old = known.find(name);
+                    scene.files.emplace(name, old == known.end() ? Sources::time(name) : old->second);
+                    return name;
+                };
+                use(file);
+                auto copy = scene.level;
+                mapFiles(copy, use);
+                auto files = scene.files;
+                for (auto& [name, time] : files)
+                    if (extension(name) == ".gltf")
+                        for (auto& buffer : assetDependencies(name))
+                            use(buffer);
+                scene.camera = previewCamera(scene.level);
+                return scene;
             });
         }
-        return bgfx::isValid(it->second.target) ? bgfx::getTexture(it->second.target) : bgfx::TextureHandle BGFX_INVALID_HANDLE;
+        return shown();
     }
     // Once per frame: start the next ready preview's loads, or render the one whose loads finished.
     void updatePreviews() {
@@ -1422,9 +1475,14 @@ struct Studio : entry::AppI {
                     continue;
                 try {
                     previewScene = p.job.get();
-                    previewGpu->request(previewScene.first, jobs);
+                    p.sources.files = previewScene.files;
+                    previewGpu->request(previewScene.level, jobs);
+                    previewGpu->reload(previewScene.level, jobs); // Files that it still has from an earlier preview.
                     previewing = path;
                 } catch (const std::exception& e) {
+                    if (bgfx::isValid(p.target))
+                        bgfx::destroy(p.target);
+                    p.target = BGFX_INVALID_HANDLE;
                     warn("studio", "No preview for {}: {}", path, e.what());
                 }
                 break;
@@ -1432,13 +1490,15 @@ struct Studio : entry::AppI {
         } else if (previewGpu->pending() == 0) {
             constexpr uint16_t size = 64;
             auto& p = previews[previewing];
+            if (bgfx::isValid(p.target))
+                bgfx::destroy(p.target);
             p.target = bgfx::createFrameBuffer(size, size, bgfx::TextureFormat::RGBA8,
                                                BGFX_TEXTURE_RT | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP);
             PostSettings post;
             post.ssao = false;
             post.bloom = 0;
-            auto& [scene, camera] = previewScene;
-            previewGpu->render(scene, scene.matrices(), camera, size, size, post, 200, p.target.idx);
+            auto& scene = previewScene.level;
+            previewGpu->render(scene, scene.matrices(), previewScene.camera, size, size, post, 200, p.target.idx);
             info("studio", "Rendered preview {}", fs::path(previewing).filename().string());
             previewing.clear();
         }
@@ -1916,6 +1976,7 @@ struct Studio : entry::AppI {
                     if (o.terrain && ui::Button("Sculpt and paint..."))
                         terrainOpen = true;
                     bool pickTexture = !o.terrain && ui::Button("Texture...");
+                    check.mark("texture");
                     if (!o.terrain && ui::BeginDragDropTarget()) {
                         auto tex = droppedAsset(true);
                         ui::EndDragDropTarget();
