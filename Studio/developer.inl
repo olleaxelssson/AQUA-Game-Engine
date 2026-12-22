@@ -911,12 +911,12 @@
                            editTerrain([](Terrain& t) { t.paintBySlope(); });
                            print("Painted by slope");
                        }};
-        c["plants"] = {"plants <object> [spacing] [smallest] [largest] [steepest] [distance]", "Let the terrain have copies of an object as plants", 1,
+        c["plants"] = {"plants <object> [spacing] [smallest] [largest] [steepest] [distance] [trunk]", "Let the terrain have copies of an object as plants", 1,
                        [this, editing](Words a) {
                            editing();
                            Terrain::Kind k{objectNamed(a[0])};
-                           float* fields[] = {&k.spacing, &k.smallest, &k.largest, &k.steep, &k.distance};
-                           for (size_t i = 1; i < a.size() && i < 6; i++)
+                           float* fields[] = {&k.spacing, &k.smallest, &k.largest, &k.steep, &k.distance, &k.trunk};
+                           for (size_t i = 1; i < a.size() && i < 7; i++)
                                *fields[i - 1] = number(a[i]);
                            addKind(k);
                            print("Plant {} is {}", brushKind + 1, a[0]);

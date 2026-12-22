@@ -13,6 +13,8 @@
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
 #include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
+#include <Jolt/Physics/Collision/Shape/CylinderShape.h>
+#include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 #include <Jolt/Physics/Collision/ObjectLayerPairFilterMask.h>
 #include <Jolt/Physics/Collision/BroadPhase/BroadPhaseLayerInterfaceMask.h>
 #include <Jolt/Physics/Collision/BroadPhase/ObjectVsBroadPhaseLayerFilterMask.h>
@@ -66,14 +68,64 @@ JPH::RefConst<JPH::Shape> made(const JPH::ShapeSettings& settings, const Object&
         throw std::runtime_error("No collision shape for " + o.name + ": " + result.GetError().c_str());
     return result.Get();
 }
-JPH::RefConst<JPH::Shape> shapeFor(const Object& o) {
+// Upright cylinders where the terrain's solid plants stand. Null when it has none.
+JPH::RefConst<JPH::Shape> trunksOf(const Object& o, const Level& level) {
+    auto& t = *o.terrain;
+    std::vector<std::pair<float, float>> ends(t.kinds.size()); // The lowest and highest point of a plant of size 1.
+    std::vector<Matrix> poses;
+    for (size_t k = 0; k < t.kinds.size(); k++) {
+        if (t.kinds[k].trunk <= 0)
+            continue;
+        if (poses.empty())
+            poses = level.matrices();
+        auto root = size_t(t.kinds[k].object);
+        auto& [low, high] = ends[k] = {INFINITY, -INFINITY};
+        std::vector<bool> inside(level.objects.size());
+        for (size_t i = root; i < inside.size(); i++) { // The parts that the renderer draws.
+            auto& part = level.objects[i];
+            inside[i] = i == root || (part.parent >= 0 && inside[part.parent] && part.visible);
+            if (!inside[i] || part.terrain || part.model.empty())
+                continue;
+            auto& m = poses[i].m;
+            for (auto& v : readModel(part.model)) {
+                float y = v.pos.x * m[1] + v.pos.y * m[5] + v.pos.z * m[9] + m[13] - poses[root].m[13];
+                low = std::min(low, y), high = std::max(high, y);
+            }
+        }
+    }
+    JPH::StaticCompoundShapeSettings all;
+    const auto upright = turnOf(o.transform.rotation).Conjugated(); // Plants stand up also on a turned terrain.
+    auto scale = j(o.transform.scale);
+    for (auto& p : t.plants) {
+        auto [low, high] = ends[size_t(p.kind)];
+        const float radius = t.kinds[size_t(p.kind)].trunk * p.size, half = (high - low) / 2 * p.size;
+        if (!(radius > .01f && half > .01f))
+            continue;
+        all.AddShape(JPH::Vec3(p.x, t.height(p.x, p.z), p.z) * scale + upright * JPH::Vec3(0, (low + high) / 2 * p.size, 0), upright,
+                     new JPH::CylinderShape(half, radius, std::min({.05f, radius / 2, half / 2})));
+    }
+    if (all.mSubShapes.empty())
+        return nullptr;
+    if (all.mSubShapes.size() == 1) // A compound needs two.
+        return made(JPH::RotatedTranslatedShapeSettings(all.mSubShapes[0].mPosition, all.mSubShapes[0].mRotation, all.mSubShapes[0].mShapePtr), o);
+    return made(all, o);
+}
+// level: for the solid plants of a terrain.
+JPH::RefConst<JPH::Shape> shapeFor(const Object& o, const Level* level = nullptr) {
     auto scale = j(o.transform.scale);
     auto kind = o.collider;
     if (auto& t = o.terrain) {
         t->validate();
         float step = t->size / t->cells;
-        return made(JPH::HeightFieldShapeSettings(t->heights.data(), JPH::Vec3(-t->size / 2, 0, -t->size / 2) * scale,
+        auto ground = made(JPH::HeightFieldShapeSettings(t->heights.data(), JPH::Vec3(-t->size / 2, 0, -t->size / 2) * scale,
                                                   JPH::Vec3(step, 1, step) * scale, JPH::uint32(t->cells + 1)), o);
+        auto trunks = level ? trunksOf(o, *level) : nullptr;
+        if (!trunks)
+            return ground;
+        JPH::StaticCompoundShapeSettings both; // One in the other: all in one list has too many parts for Jolt's numbers.
+        both.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), ground);
+        both.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), trunks);
+        return made(both, o);
     }
     if (kind == Collider::Auto) {
         if (o.model == "@sphere")
@@ -221,6 +273,7 @@ struct Physics::Data {
         JPH::Ref<JPH::TwoBodyConstraint> constraint;
     };
     std::vector<Link> links;
+    float last = 1 / 120.f; // Seconds of the last step.
     JPH::uint groups = 0; // Of joined bodies.
     // Jolt reports each part of a shape, and the end of a contact when both bodies fall asleep. Callers want to know
     // when two bodies touch, so this keeps a pair at rest until one of them is awake without contact.
@@ -258,6 +311,12 @@ struct Physics::Data {
             ++it;
         }
     }
+    void stir(const Link& l) { // Both ends of a joint that changed.
+        auto& api = system.GetBodyInterface();
+        for (auto* b : {l.constraint->GetBody1(), l.constraint->GetBody2()})
+            if (b->IsDynamic() && api.IsAdded(b->GetID()))
+                api.ActivateBody(b->GetID());
+    }
     // What sleeps against a body that jumps or leaves must notice.
     void wake(size_t index) {
         auto& api = system.GetBodyInterface();
@@ -282,7 +341,7 @@ Physics::Shapes Physics::shapes(const Level& level) {
     registerTypes();
     Shapes out;
     for (auto& o : level.objects)
-        out.list.push_back(o.body == Body::None ? nullptr : std::make_shared<JPH::RefConst<JPH::Shape>>(shapeFor(o)));
+        out.list.push_back(o.body == Body::None ? nullptr : std::make_shared<JPH::RefConst<JPH::Shape>>(shapeFor(o, &level)));
     return out;
 }
 Physics::Physics(const Level& level) {
@@ -322,7 +381,7 @@ void Physics::add(const std::vector<size_t>& at, const Level& level, const Shape
             continue;
         bool moving = o.body == Body::Dynamic;
         bool sweeper = o.role == GameRole::Sweeper;
-        JPH::BodyCreationSettings settings(shapes ? *std::static_pointer_cast<const JPH::RefConst<JPH::Shape>>(shapes->list.at(n)) : shapeFor(o), j(o.transform.position), turnOf(o.transform.rotation),
+        JPH::BodyCreationSettings settings(shapes ? *std::static_pointer_cast<const JPH::RefConst<JPH::Shape>>(shapes->list.at(n)) : shapeFor(o, &level), j(o.transform.position), turnOf(o.transform.rotation),
                                            moving ? JPH::EMotionType::Dynamic : sweeper ? JPH::EMotionType::Kinematic : JPH::EMotionType::Static,
                                            moving ? 1 : 0);
         settings.mFriction = o.friction;
@@ -458,6 +517,7 @@ void Physics::step(float dt) {
         throw std::invalid_argument("Invalid physics step");
     if (data->system.Update(dt, 1, &data->temp, &data->jobs) != JPH::EPhysicsUpdateError::None)
         throw std::runtime_error("Physics capacity exceeded");
+    data->last = dt;
     data->collect();
 }
 Vec3 Physics::position(size_t index) const {
@@ -597,6 +657,76 @@ std::vector<Physics::JointEnds> Physics::joints() const {
         out.push_back({l.object, l.joint, end(*c.GetBody2(), c.GetConstraintToBody2Matrix()), end(*c.GetBody1(), c.GetConstraintToBody1Matrix())});
     }
     return out;
+}
+void Physics::motor(size_t object, float turn, float slide, float force) {
+    if (!std::isfinite(turn) || !std::isfinite(slide) || !(force >= 0))
+        throw std::invalid_argument("Invalid motor");
+    for (auto& l : data->links) {
+        if (l.object != object)
+            continue;
+        if (l.constraint->GetSubType() == JPH::EConstraintSubType::Hinge) {
+            auto& c = static_cast<JPH::HingeConstraint&>(*l.constraint);
+            c.GetMotorSettings().SetTorqueLimit(force);
+            c.SetTargetAngularVelocity(turn), c.SetMotorState(JPH::EMotorState::Velocity);
+        } else if (l.constraint->GetSubType() == JPH::EConstraintSubType::Slider) {
+            auto& c = static_cast<JPH::SliderConstraint&>(*l.constraint);
+            c.GetMotorSettings().SetForceLimit(force);
+            c.SetTargetVelocity(slide), c.SetMotorState(JPH::EMotorState::Velocity);
+        }
+        data->stir(l);
+    }
+}
+void Physics::spring(size_t object, float bounces, float damping) {
+    if (!(bounces > 0 && bounces <= 60) || !(damping >= 0 && damping <= 100))
+        throw std::invalid_argument("Invalid spring");
+    const JPH::SpringSettings how(JPH::ESpringMode::FrequencyAndDamping, bounces, damping);
+    for (auto& l : data->links) {
+        if (l.object != object)
+            continue;
+        if (l.constraint->GetSubType() == JPH::EConstraintSubType::Hinge) {
+            auto& c = static_cast<JPH::HingeConstraint&>(*l.constraint);
+            c.GetMotorSettings() = {}, c.GetMotorSettings().mSpringSettings = how;
+            c.SetTargetAngle(0), c.SetMotorState(JPH::EMotorState::Position);
+        } else if (l.constraint->GetSubType() == JPH::EConstraintSubType::Slider) {
+            auto& c = static_cast<JPH::SliderConstraint&>(*l.constraint);
+            c.GetMotorSettings() = {}, c.GetMotorSettings().mSpringSettings = how;
+            c.SetTargetPosition(0), c.SetMotorState(JPH::EMotorState::Position);
+        } else if (l.constraint->GetSubType() == JPH::EConstraintSubType::Distance)
+            static_cast<JPH::DistanceConstraint&>(*l.constraint).SetLimitsSpringSettings(how);
+        data->stir(l);
+    }
+}
+float Physics::strain(size_t object) const {
+    float most = 0;
+    for (auto& l : data->links) {
+        if (l.object != object || !l.constraint->IsActive()) // What sleeps keeps old numbers.
+            continue;
+        float pull = 0; // Newton seconds.
+        switch (l.constraint->GetSubType()) {
+        case JPH::EConstraintSubType::Fixed: pull = static_cast<JPH::FixedConstraint&>(*l.constraint).GetTotalLambdaPosition().Length(); break;
+        case JPH::EConstraintSubType::Point: pull = static_cast<JPH::PointConstraint&>(*l.constraint).GetTotalLambdaPosition().Length(); break;
+        case JPH::EConstraintSubType::Hinge: pull = static_cast<JPH::HingeConstraint&>(*l.constraint).GetTotalLambdaPosition().Length(); break;
+        case JPH::EConstraintSubType::Distance: pull = std::abs(static_cast<JPH::DistanceConstraint&>(*l.constraint).GetTotalLambdaPosition()); break;
+        case JPH::EConstraintSubType::Slider: {
+            auto& c = static_cast<JPH::SliderConstraint&>(*l.constraint);
+            auto across = c.GetTotalLambdaPosition();
+            pull = std::hypot(across[0], across[1], c.GetTotalLambdaPositionLimits() + c.GetTotalLambdaMotor());
+            break;
+        }
+        default: break;
+        }
+        most = std::max(most, pull / data->last);
+    }
+    return most;
+}
+void Physics::unjoin(size_t object) {
+    std::erase_if(data->links, [&](auto& l) {
+        if (l.object != object)
+            return false;
+        data->stir(l);
+        data->system.RemoveConstraint(l.constraint);
+        return true;
+    });
 }
 struct Character::Data {
     Physics::Data& world;

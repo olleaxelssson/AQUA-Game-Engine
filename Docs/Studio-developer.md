@@ -60,6 +60,7 @@ A joint holds a Dynamic object to another body or to the world. Doors, bridges, 
 Joints of the selected object show in yellow. **Developer → Overlays → Joints** shows all of them. An arc shows the limits of a hinge.
 
 - Two joined bodies pass through each other.
+- For a motor, a spring or a joint that breaks, add the component **Motor**, **Spring** or **Break** to the same object. See [Components.md](Components.md).
 - A bridge needs a joint from each plank to the one before it. The last plank needs a second joint to the far post.
 - If you delete the other body or remove its body setting, the joint is removed. Undo restores it.
 - A prefab keeps only its joints to the world.

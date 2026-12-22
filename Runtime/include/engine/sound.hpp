@@ -27,6 +27,7 @@ class Sounds {
     void remove(const std::vector<size_t>& objects);
     // Once each frame. places: the objects' world matrices, from Physics::matrices.
     void update(Components& world, const std::vector<Matrix>& places, const Camera& ear, bool paused = false);
+    void volume(float volume); // Of everything, 0 to 1.
     void play(size_t object, float volume = 1); // From the beginning. 0 fades it out.
     size_t playing() const;
     void mix(float* samples, int frames); // Adds to the samples. The audio device calls it.

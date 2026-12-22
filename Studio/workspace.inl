@@ -425,6 +425,8 @@
             throw std::runtime_error("Save this scene first. The game begins in " + project->level + ".");
         Level scene = open ? level : Level::load(first);
         Game game{name, {}, yawOf(camera.target - camera.eye), first};
+        if (project && fs::exists(project->folder / "Icon.png"))
+            game.icon = project->folder / "Icon.png";
         if (auto start = playerStart(scene)) {
             game.yaw = start->yaw;
             game.start = open ? surfaceBelow(scene, scene.matrices(), start->position) + Vec3{0, .1f, 0} : Physics(scene).standing(start->position);

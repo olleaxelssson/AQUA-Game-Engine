@@ -33,6 +33,35 @@ constexpr const char* defaults = R"(
     jump   Space PadA
     menu   Esc PadStart
 )";
+struct Settings { // Of the player, in Settings.txt.
+    float sound = 1, mouse = 1, view = 70;
+    bool best = true, sync = true, full = false; // best: as the game was made.
+    void load(const fs::path& file) {
+        std::ifstream f(file);
+        float v;
+        for (std::string name; f >> name >> v;)
+            if (name == "sound")
+                sound = std::clamp(v, 0.f, 1.f);
+            else if (name == "mouse")
+                mouse = std::clamp(v, .1f, 4.f);
+            else if (name == "view")
+                view = std::clamp(v, 50.f, 110.f);
+            else if (name == "quality")
+                best = v != 0;
+            else if (name == "sync")
+                sync = v != 0;
+            else if (name == "full")
+                full = v != 0;
+    }
+    bool save(const fs::path& file) const {
+        std::error_code ignored;
+        if (file.has_parent_path())
+            fs::create_directories(file.parent_path(), ignored);
+        std::ofstream f(file);
+        f << "sound " << sound << "\nmouse " << mouse << "\nview " << view << "\nquality " << best << "\nsync " << sync << "\nfull " << full << "\n";
+        return bool(f.flush());
+    }
+};
 struct Choice { // A row of the Controls menu.
     const char *label, *action;
     int direction;
@@ -94,7 +123,9 @@ class Player : public entry::AppI {
     uint32_t width = 0, height = 0, debug = 0, flags = BGFX_RESET_VSYNC;
     Actions actions{defaults};
     fs::path controls; // The player's own keys. Not in the game's folder, which can be read-only.
+    Settings settings;
     bool choosing = false;            // The Controls menu is open.
+    bool setting = false;             // The Settings menu is open.
     const Choice* waiting = nullptr;  // For the next key.
     std::string problem;              // With the controls file.
     Vec3 home{};                      // Where the player came into the level.
@@ -150,12 +181,32 @@ class Player : public entry::AppI {
             }
             jobs.emplace();
             gpu.emplace(data / "shaders");
+            auto window = HWND(entry::getNativeWindowHandle(entry::kDefaultWindowHandle));
+            if (auto icon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1)))
+                for (WPARAM size : {ICON_BIG, ICON_SMALL})
+                    PostMessageW(window, WM_SETICON, size, LPARAM(icon));
+            settings.load(controls.parent_path() / "Settings.txt");
+            apply();
+            if (settings.full && !automated)
+                entry::toggleFullscreen(entry::kDefaultWindowHandle);
             if (!automated || keeps)
                 progress = controls.parent_path() / "Progress.txt";
             if (progress.empty() || !fs::exists(progress) || !goOn())
                 begin({});
             mouse.open();
         });
+    }
+    void apply() {
+        flags = settings.sync && route.empty() ? BGFX_RESET_VSYNC : 0;
+        gpu->detail(settings.best ? 1.f : 4.f);
+        if (sounds)
+            sounds->volume(settings.sound);
+    }
+    PostSettings look() const {
+        auto l = level.look;
+        if (!settings.best)
+            l.ssao = l.antialias = false, l.bloom = 0;
+        return l;
     }
     void begin(std::map<std::string, float> kept) { // The first level.
         auto first = Level::load(here() / "data/game.level");
@@ -233,6 +284,7 @@ class Player : public entry::AppI {
         }
         parts.emplace(level, *physics, std::move(kept), from ? &from->own.memory : nullptr);
         sounds.emplace(level, !automated);
+        sounds->volume(settings.sound);
         regions.emplace(level, *physics, *parts, *sounds, *jobs);
         if (from)
             regions->restore(from->regions);
@@ -325,6 +377,38 @@ class Player : public entry::AppI {
         if (!problem.empty())
             ui::TextWrapped("%s", problem.c_str());
     }
+    void settingsMenu() {
+        auto old = settings;
+        bool done = false;
+        auto slider = [&](const char* name, const char* id, float& v, float low, float high, float shown, const char* format) {
+            float x = v * shown;
+            ui::SetNextItemWidth(220);
+            if (ui::SliderFloat((std::string(name) + "###" + id).c_str(), &x, low * shown, high * shown, format, ImGuiSliderFlags_AlwaysClamp))
+                v = x / shown;
+            done |= ui::IsItemDeactivatedAfterEdit();
+            auto a = ui::GetItemRectMin();
+            where[id] = {a.x + 110, a.y + ui::GetFrameHeight() / 2};
+        };
+        slider("Sound", "Sound", settings.sound, 0, 1, 100, "%.0f %%");
+        slider("Mouse speed", "Mouse", settings.mouse, .1f, 4, 100, "%.0f %%");
+        slider("Field of view", "View", settings.view, 50, 110, 1, "%.0f degrees");
+        if (button(settings.best ? "Quality: High" : "Quality: Low", "Quality"))
+            settings.best = !settings.best;
+        if (button(settings.sync ? "Follow the screen's rate: On" : "Follow the screen's rate: Off", "Sync"))
+            settings.sync = !settings.sync;
+        if (button(settings.full ? "Full screen: On" : "Full screen: Off", "Full")) {
+            settings.full = !settings.full;
+            entry::toggleFullscreen(entry::kDefaultWindowHandle);
+        }
+        done |= old.best != settings.best || old.sync != settings.sync || old.full != settings.full;
+        apply();
+        if (done)
+            problem = settings.save(controls.parent_path() / "Settings.txt") ? "" : "These settings are not saved.";
+        if (button("Back##settings", "Close settings"))
+            setting = false;
+        if (!problem.empty())
+            ui::TextWrapped("%s", problem.c_str());
+    }
     void saveControls() { // The new keys work also when they cannot be saved.
         problem.clear();
         std::error_code ignored;
@@ -356,6 +440,11 @@ class Player : public entry::AppI {
             ui::End();
             return;
         }
+        if (setting) {
+            settingsMenu();
+            ui::End();
+            return;
+        }
         if (asking) {
             ui::TextUnformatted("Begin again? This game's progress is lost.");
             if (button("Begin again"))
@@ -369,8 +458,8 @@ class Player : public entry::AppI {
             paused = false;
         if (button("Controls"))
             choosing = true;
-        if (ui::Button("Full screen", {220, 0}))
-            entry::toggleFullscreen(entry::kDefaultWindowHandle);
+        if (button("Settings"))
+            setting = true;
         if (!progress.empty() && button("New game"))
             asking = true;
         if (ui::Button("Quit", {220, 0}))
@@ -400,12 +489,12 @@ class Player : public entry::AppI {
         const auto began = std::chrono::steady_clock::now();
         loading &= gpu->poll() > 0;
         const bool ready = !loading;
-        if (test && ready) { // Forward from the start, then the menu, a new key for Forward, on with that key, and a new game.
+        if (test && ready) { // Forward from the start, then the menu, a new key for Forward, on with that key, a new game, and the settings.
             inputSetKeyState(entry::Key::KeyW, 0, frame >= 30 && frame < 90);
-            inputSetKeyState(entry::Key::Esc, 0, frame == 150 || frame == 230 || frame == 350);
+            inputSetKeyState(entry::Key::Esc, 0, frame == 150 || frame == 230 || frame == 350 || frame == 430);
             inputSetKeyState(entry::Key::KeyI, 0, frame == 210 || (frame >= 240 && frame < 350));
             pointer.m_buttons[entry::MouseButton::Left] = false;
-            for (auto [at, name] : {std::pair{170, "Controls"}, {190, "Forward"}, {220, "Close controls"}, {360, "New game"}, {372, "Begin again"}})
+            for (auto [at, name] : {std::pair{170, "Controls"}, {190, "Forward"}, {220, "Close controls"}, {360, "New game"}, {372, "Begin again"}, {440, "Settings"}, {450, "Sound"}, {460, "Quality"}, {470, "Sync"}, {480, "Close settings"}})
                 if (frame >= at && frame < at + 6 && where.contains(name)) {
                     pointer.m_mx = int32_t(where[name].x), pointer.m_my = int32_t(where[name].y);
                     pointer.m_buttons[entry::MouseButton::Left] = frame == at + 2 || frame == at + 3;
@@ -423,7 +512,7 @@ class Player : public entry::AppI {
         if (std::exchange(focused, front) && !front && !test && !automated)
             paused = true;
         if (!rebind() && actions.pressed("menu"))
-            paused = !paused, choosing = asking = false;
+            paused = !paused, choosing = setting = asking = false;
         if ((paused && !std::exchange(wasPaused, paused)) || unsaved > 60)
             saveProgress();
         if (saving.valid() && saving.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
@@ -434,7 +523,7 @@ class Player : public entry::AppI {
         auto turn = mouse.moved();
         if (ready && !paused) {
             if (locked)
-                yaw += turn.x * .0022f, pitch -= turn.y * .0022f;
+                yaw += turn.x * .0022f * settings.mouse, pitch -= turn.y * .0022f * settings.mouse;
             yaw += actions.value("turn") * 2.6f * dt, pitch += actions.value("tilt") * 2 * dt;
             pitch = std::clamp(pitch, -1.45f, 1.45f);
             jump |= actions.pressed("jump");
@@ -452,12 +541,12 @@ class Player : public entry::AppI {
         Camera camera;
         camera.eye = body->feet() + Vec3{0, 1.6f, 0};
         camera.target = camera.eye + heading(yaw) * std::cos(pitch) + Vec3{0, std::sin(pitch), 0};
-        camera.fov = 70, camera.nearPlane = .05f;
+        camera.fov = settings.view, camera.nearPlane = .05f;
         auto places = physics->matrices();
         if (ready)
             sounds->update(*parts, places, camera, paused);
         auto shown = animations->shown(*gpu, level, parts->motions(), parts->hidden());
-        gpu->render(shown ? *shown : level, places, camera, uint16_t(width), uint16_t(height), level.look);
+        gpu->render(shown ? *shown : level, places, camera, uint16_t(width), uint16_t(height), look());
         imguiBeginFrame(pointer.m_mx, pointer.m_my, paused && pointer.m_buttons[entry::MouseButton::Left] ? IMGUI_MBUT_LEFT : 0, pointer.m_mz, uint16_t(width),
                         uint16_t(height));
         if (!ready)

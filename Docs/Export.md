@@ -7,8 +7,9 @@ Studio can make a game for Windows from the open scene, or from a project with m
 1. Set the body of the floor to **Static**.
 2. Set the start. Add an object and give it the name `Player start`. Turn it to set the direction (its +Z side). The game does not show this object. Without it, the player starts where the view points.
 3. If the scene has scripts, click **Build scripts** first.
-4. Select **File → Export game...** and choose a folder. Studio makes a folder with the name of the project or scene, and opens it.
-5. Double-click the program to try the game. To share it, send the full folder, for example as a zip file.
+4. For your own icon, put a square picture with the name `Icon.png` in the project's folder, 256 x 256 pixels or more.
+5. Select **File → Export game...** and choose a folder. Studio makes a folder with the name of the project or scene, and opens it.
+6. Double-click the program to try the game. To share it, send the full folder, for example as a zip file.
 
 The command `export <folder> [name]` does the same.
 
@@ -25,9 +26,11 @@ The command `export <folder> [name]` does the same.
 | Mouse | Right stick | Look |
 | Shift | Left stick button or left trigger | Run |
 | Space | A | Jump |
-| Esc | Start | Menu: Resume, Controls, Full screen, New game, Quit |
+| Esc | Start | Menu: Resume, Controls, Settings, New game, Quit |
 
 Players can choose other keys in the menu, under **Controls**. The game saves them in `%APPDATA%\<name>\Controls.txt`, in the format of [Input.md](Input.md).
+
+**Settings** has the sound, the speed of the mouse, the field of view, the quality, the screen's rate and full screen. The game saves them in `Settings.txt`, in the same folder. **Quality: Low** has no ambient occlusion, no bloom and no smoothing, and shows distant models with fewer triangles.
 
 The game saves by itself, and goes on at the same place the next time. It saves when the menu opens, at the entrance to another level, once each minute, and when the player quits. **New game** in the menu begins again.
 
@@ -55,6 +58,6 @@ A player who falls 60 m below the start goes back to the start. Start the progra
 - Time trials, Breakwater and cutscenes are parts of Studio and are not in the game.
 - Windows can show a warning when others open the program, because it has no signature.
 - The files are not packed or encrypted. Their names stay the same.
-- The program uses the standard icon.
+- An icon needs a project. A single scene gets the standard icon. Windows can show an old icon for some time after a new export.
 
 `Player/main.cpp` is the program. `exportGame` and `packLevels` in the engine make the folder. To check them, run `Scripts/TestExport.ps1` and `Scripts/TestLevels.ps1`.

@@ -45,13 +45,14 @@ struct Terrain {
     void hills(uint32_t seed, float height, float width);
     void paintBySlope(); // Rock on steep ground, earth below it, sand in the lowest places, grass elsewhere.
     // Plants: many copies of a few objects, standing on the ground. They follow the heights. They are not objects of the
-    // level, so they do not count against its limit, and nothing collides with them.
+    // level, so they do not count against its limit. Only their trunks are solid.
     struct Kind {
         int object = -1;               // Index in the level of the object that is copied, with its children. It can be hidden.
         float spacing = 3;             // Meters to the next plant of this kind.
         float smallest = .8f, largest = 1.25f; // Limits of the size, times the size of the object.
         float steep = .7f;             // The steepest ground, height for each meter.
         float distance = 400;          // Not drawn farther away. Plants shrink in the last part.
+        float trunk = 0;               // Meters: the radius of the solid part, for plants of size 1, as high as the object. 0: nothing collides.
         bool operator==(const Kind&) const = default;
     };
     struct Plant {

@@ -226,6 +226,54 @@ Game Game::load(const fs::path& data) {
     checkName(g.name);
     return g;
 }
+// Puts a picture into a program file as its icon, resource 1.
+static void setIcon(const fs::path& program, Image image) {
+    const int side = std::max(image.width, image.height); // Clear edges make it square.
+    Image square{side, side, std::vector<uint8_t>(size_t(side) * side * 4)};
+    for (int y = 0; y < image.height; y++)
+        std::copy_n(&image.pixels[size_t(y) * image.width * 4], size_t(image.width) * 4,
+                    &square.pixels[(size_t(y + (side - image.height) / 2) * side + (side - image.width) / 2) * 4]);
+    std::string list;
+    std::vector<std::string> pictures;
+    auto put = [](std::string& to, uint32_t v, int bytes) {
+        for (int i = 0; i < bytes; i++)
+            to += char(v >> i * 8);
+    };
+    int last = 0;
+    for (int size : {256, 48, 32, 16}) {
+        auto t = thumbnail(square, size);
+        if (t.width == std::exchange(last, t.width)) // The picture is smaller than this size.
+            continue;
+        const uint32_t w = uint32_t(t.width), mask = (w + 31) / 32 * 4;
+        std::string p; // A bitmap from the bottom up, and an empty mask: the pixels have their own transparency.
+        put(p, 40, 4), put(p, w, 4), put(p, w * 2, 4), put(p, 1, 2), put(p, 32, 2);
+        for (int i = 0; i < 6; i++)
+            put(p, 0, 4);
+        for (uint32_t y = w; y--;)
+            for (uint32_t x = 0; x < w; x++) {
+                auto* c = &t.pixels[(size_t(y) * w + x) * 4];
+                p += {char(c[2]), char(c[1]), char(c[0]), char(c[3])};
+            }
+        p.append(mask * w, '\0');
+        put(list, w & 255, 1), put(list, w & 255, 1), put(list, 0, 2), put(list, 1, 2), put(list, 32, 2);
+        put(list, uint32_t(p.size()), 4), put(list, uint32_t(pictures.size() + 1), 2);
+        pictures.push_back(std::move(p));
+    }
+    std::string group;
+    put(group, 0, 2), put(group, 1, 2), put(group, uint32_t(pictures.size()), 2), group += list;
+    for (int tries = 0;; tries++) { // A virus scanner can hold a new program for a moment.
+        HANDLE h = BeginUpdateResourceW(program.c_str(), FALSE);
+        bool good = h != nullptr;
+        for (size_t i = 0; good && i < pictures.size(); i++)
+            good = UpdateResourceW(h, MAKEINTRESOURCEW(3), MAKEINTRESOURCEW(i + 1), 0, pictures[i].data(), DWORD(pictures[i].size())); // RT_ICON
+        good = good && UpdateResourceW(h, MAKEINTRESOURCEW(14), MAKEINTRESOURCEW(1), 0, group.data(), DWORD(group.size())); // RT_GROUP_ICON
+        if (h && EndUpdateResourceW(h, !good) && good)
+            return;
+        if (tries == 20)
+            throw std::runtime_error("Cannot put the icon into " + program.string());
+        Sleep(100);
+    }
+}
 // The licenses ask that their text goes with every copy of the program.
 static void writeLicenses(const fs::path& libraries, const fs::path& file) {
     std::ofstream out(file, std::ios::binary);
@@ -254,6 +302,9 @@ void exportGame(Level level, const Game& game, const fs::path& engine, const fs:
     if (!fs::exists(bin / "Player.exe"))
         throw std::runtime_error("Player.exe is not built. Run Scripts/BuildStudio.cmd.");
     const auto data = folder / "data", fresh = folder / "data.new";
+    std::optional<Image> icon;
+    if (!game.icon.empty())
+        icon = readImage(game.icon.string());
     if (fs::exists(folder) && !fs::is_empty(folder) && !fs::exists(data / "game.txt") && !fs::exists(fresh))
         throw std::runtime_error("This folder has other files in it: " + folder.string());
     std::vector<std::pair<std::string, Level>> levels;
@@ -320,6 +371,8 @@ void exportGame(Level level, const Game& game, const fs::path& engine, const fs:
         writeLicenses(engine / "ThirdParty", folder / "Licenses.txt");
         // Fails while the game runs, before the old data goes.
         fs::copy_file(bin / "Player.exe", folder / (game.name + ".exe"), fs::copy_options::overwrite_existing);
+        if (icon)
+            setIcon(folder / (game.name + ".exe"), std::move(*icon));
         for (auto& dll : fs::directory_iterator(bin / "redist")) // The C++ runtime, which not every computer has.
             fs::copy_file(dll.path(), folder / dll.path().filename(), fs::copy_options::overwrite_existing);
     } catch (...) {

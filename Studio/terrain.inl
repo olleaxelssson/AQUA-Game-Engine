@@ -232,6 +232,10 @@
         ui::SetItemTooltip("Times the size of the object. It applies to new plants.");
         field("##steep", kind.steep, .05f, 10, "Steepest ground  %.2f", "Height for each meter. 1 is a slope of 45 degrees.");
         field("##far", kind.distance, 5, 10000, "Drawn to  %.0f m", "Plants shrink away at this distance");
+        if (ui::DragFloat("##trunk", &kind.trunk, .01f, 0, 50, kind.trunk > 0 ? "Solid trunk  %.2f m" : "Not solid", ImGuiSliderFlags_AlwaysClamp))
+            store();
+        changed();
+        ui::SetItemTooltip("Radius of the part that stops players and objects, for a plant of size 1. It is as high as the plant. 0: they go through.");
         if (ui::Button("Fill terrain"))
             attempt([&] { editTerrain([&](Terrain& next) { next.plant(brushKind, 0, 0, next.size, 2, plantSeed++); }); });
         check.mark("fill plants");

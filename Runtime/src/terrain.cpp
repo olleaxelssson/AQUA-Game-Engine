@@ -43,7 +43,7 @@ void Terrain::validate() const {
         throw std::runtime_error("A terrain has at most 16 kinds of plants and 200000 plants");
     for (auto& k : kinds)
         if (k.object < 0 || !(k.spacing >= .05f && k.spacing <= 1000) || !(k.smallest >= .01f && k.smallest <= k.largest && k.largest <= 100) ||
-            !(k.steep >= 0 && k.steep <= 100) || !(k.distance >= 1 && k.distance <= 10000))
+            !(k.steep >= 0 && k.steep <= 100) || !(k.distance >= 1 && k.distance <= 10000) || !(k.trunk >= 0 && k.trunk <= 50))
             throw std::runtime_error("Invalid kind of plant");
     for (auto& p : plants)
         if (p.kind < 0 || p.kind >= int(kinds.size()) || !(std::abs(p.x) <= size && std::abs(p.z) <= size) || !(p.size > 0 && p.size <= 100) || !std::isfinite(p.turn))

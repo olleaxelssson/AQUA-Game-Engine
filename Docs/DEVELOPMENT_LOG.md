@@ -2,6 +2,17 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-22 (53) — Settings and icon for games, solid plants, motors, springs and breaking joints
+
+- **Settings.** Exported games have a Settings menu: sound, mouse speed, field of view, quality, screen's rate, full screen. They are in `Settings.txt` beside the controls. New: `Sounds::volume`.
+- **Quality** has two steps. A middle step without ambient occlusion only was tried and removed, because it saved nothing. Median graphics card time in one scene (Long World of TestRegions, Direct3D 11, hidden window): High 0.69 ms, Low 0.52 ms.
+- **Icon.** The export puts `Icon.png` of the project's folder into the program as four bitmap sizes (`setIcon` in project.cpp), and the game's window uses it.
+- **Solid plants.** `Terrain::Kind::trunk` is a radius. Each plant gets an upright cylinder, in one compound shape with the ground, so contacts and rays report the terrain. The leaves stay soft, which works for all tree models. 100,000 plants take 32 ms when Play starts, and a step with a walking player 0.008 ms. Levels have the optional section TRUNKS.
+- **Joints.** The components Motor, Spring and Break use `Physics::motor`, `spring`, `strain` and `unjoin`. As components they have channels, fields, copies and saved progress, and the level format did not change.
+- New `Scripts/TestPhysics.ps1`: makes a wood, a motor and a rope that breaks with commands in AQUA, exports, and walks into the wood in the game.
+- Verified: core tests, TestPhysics and TestLevels on Direct3D 11, Vulkan and OpenGL, TestDeveloper, and the ten other suites of AQUA.
+- Not verified: starting in full screen, and how the volume sounds (tests are silent).
+
 ## 2026-12-22 (52) — Exported games save progress
 
 - An exported game goes on where the player stopped: level, place, kept values, and what moved, vanished or was switched, also in regions. The menu has **New game**, with a question first.

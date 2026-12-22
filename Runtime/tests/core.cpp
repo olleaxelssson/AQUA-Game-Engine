@@ -1737,6 +1737,99 @@ int run(int argc, char** argv) {
             CHECK(rejects([&] { l.validate(); }))
         }
         {
+            // Motors, springs and breaking joints. The axis of a hinge or slider is Y.
+            using Type = BodyJoint::Type;
+            auto held = [&](Type type, std::vector<Component> with, float mass = 2) {
+                Level l;
+                l.objects = {thing("Arm", {0, 5, 0}, {2, .2f, .2f}, Body::Dynamic, std::move(with)), thing("Plate", {50, 0, 0}, {1, 1, 1}, Body::Fixed, {{"Switch", {{"channel", 4}}}}),
+                             thing("Key", {50, 8, 0}, {.5f, .5f, .5f}, Body::Dynamic)};
+                l.objects[1].trigger = true, l.objects[0].mass = mass;
+                l.objects[0].joints = {{.type = type}};
+                return l;
+            };
+            auto angle = [](Physics& sim) { auto m = sim.matrices()[0]; return std::atan2(-m.m[2], m.m[0]); };
+            {
+                auto l = held(Type::Hinge, {{"Motor", {{"turn", 90}, {"channel", 4}, {"back", 1}}}});
+                l.objects[0].joints[0].limited = true, l.objects[0].joints[0].low = -.5f, l.objects[0].joints[0].high = 1;
+                l.save("motor.level");
+                l = Level::load("motor.level");
+                std::filesystem::remove("motor.level");
+                Physics sim(l);
+                Components parts(l, sim);
+                CHECK(parts.running() == 2)
+                run(parts, 12); // 0.2 s. The channel is off: back.
+                CHECK(std::abs(std::abs(angle(sim)) - .314f) < .03f)
+                const float sign = angle(sim) < 0 ? 1.f : -1.f; // Of the picture's angle against the joint's.
+                run(parts, 60);
+                CHECK(std::abs(angle(sim) * sign + .5f) < .03f)
+                Component same = l.objects[0].components[0];
+                same.values["channel"] = 0;
+                l.objects[0].components = {same};
+                Physics other(l);
+                Components on(l, other);
+                run(on, 30);
+                CHECK(std::abs(angle(other) * sign - .785f) < .04f)
+                run(on, 600); // Against the limit, until it sleeps.
+                CHECK(std::abs(angle(other) * sign - 1) < .03f)
+            }
+            {
+                auto l = held(Type::Slider, {{"Motor", {{"slide", 2}, {"force", 200}}}});
+                Physics sim(l);
+                Components parts(l, sim);
+                run(parts, 60);
+                CHECK(std::abs(sim.position(0).y - 7) < .1f)
+                l.objects[0].mass = 50; // 490 N of weight, more than the motor's 200.
+                Physics heavy(l);
+                Components weak(l, heavy);
+                run(weak, 60);
+                CHECK(heavy.position(0).y < 4.5f)
+            }
+            {
+                auto l = held(Type::Hinge, {{"Spring", {{"bounces", 1}, {"damping", 1}}}});
+                Physics sim(l);
+                Components parts(l, sim);
+                auto pushed = sim.pose(0);
+                pushed.spin = {0, 6, 0};
+                sim.pose(0, pushed), sim.impulse(0, {}), run(parts, 10); // v / (e 2 pi f) = .35
+                CHECK(std::abs(angle(sim)) > .3f)
+                run(parts, 360);
+                CHECK(std::abs(angle(sim)) < .03f)
+                l = held(Type::Rope, {{"Spring", {{"bounces", 1}, {"damping", 1}}}});
+                Physics elastic(l);
+                Components hung(l, elastic);
+                run(hung, 600);
+                CHECK(std::abs(5 - elastic.position(0).y - 9.81f / (4 * pi * pi)) < .03f) // g / (2 pi f)^2
+            }
+            {
+                // It hangs with 20 N. A jerk breaks it, and it stays broken after a load.
+                auto l = held(Type::Rope, {{"Break", {{"force", 60}}}});
+                Physics sim(l);
+                Components parts(l, sim);
+                run(parts, 15); // Before it sleeps.
+                CHECK(std::abs(sim.strain(0) - 2 * 9.81f) < 1 && sim.joints().size() == 1 && std::abs(sim.position(0).y - 5) < .02f)
+                sim.impulse(0, {0, -4, 0}), run(parts, 60);
+                CHECK(sim.joints().empty() && sim.position(0).y < 4 && sim.strain(0) == 0)
+                auto memory = parts.memory({0, 1, 2});
+                Physics later(l);
+                Components again(l, later, {}, &memory);
+                CHECK(later.joints().empty())
+                l.objects[0].mass = 7; // Too heavy from the start: 69 N.
+                for (auto type : {Type::Weld, Type::Ball, Type::Hinge, Type::Slider, Type::Rope}) {
+                    l.objects[0].joints[0].type = type, l.objects[0].joints[0].axis = {1, 0, 0};
+                    for (float force : {60.f, 80.f}) {
+                        l.objects[0].components[0].values["force"] = force;
+                        Physics s(l);
+                        Components p(l, s);
+                        run(p, 60);
+                        CHECK(s.joints().empty() == (force == 60))
+                    }
+                }
+                l.objects[0].joints.clear();
+                Physics loose(l);
+                CHECK(Components(l, loose).running() == 1) // Only the switch.
+            }
+        }
+        {
             // An exit and what goes along with the player: a remembered channel and a script's own value.
             namespace fs = std::filesystem;
             fs::create_directories("exit-test/sub");
@@ -2267,7 +2360,7 @@ int run(int argc, char** argv) {
             for (auto& p : left.plants)
                 CHECK(p.kind == 0 && p.size == 1)
             loaded.save(file);
-            for (int i = 0; i < 5; i++) {
+            for (int i = 0; i < 6; i++) {
                 auto bad = garden;
                 auto t = land;
                 if (i == 0) t.kinds[0].object = 0;
@@ -2275,9 +2368,64 @@ int run(int argc, char** argv) {
                 if (i == 2) t.plants[0].kind = 2;
                 if (i == 3) t.plants[0].x = NAN;
                 if (i == 4) t.kinds[0].spacing = 0;
+                if (i == 5) t.kinds[0].trunk = -1;
                 bad.objects[0].terrain = std::make_shared<Terrain>(t);
                 CHECK(refuses([&] { bad.save(file); }))
             }
+            std::filesystem::remove(file);
+            // Solid plants: a tree of size 2 with a wide crown, on a turned terrain. Its trunk stops, its crown does not.
+            Level wood;
+            wood.objects.resize(4);
+            auto &field = wood.objects[0], &tree = wood.objects[1], &crown = wood.objects[2], &ball = wood.objects[3];
+            field.name = "Land", field.model = "@terrain", field.body = Body::Fixed, field.transform.position = {0, 5, 0}, field.transform.rotation.y = -1.5708f;
+            tree.name = "Tree", tree.visible = false, tree.transform = {.position = {90, 7, 0}, .scale = {.3f, 2, .3f}};
+            crown.name = "Crown", crown.parent = 1, crown.transform = {.position = {0, .5f, 0}, .scale = {10, .5f, 10}};
+            ball.name = "Ball", ball.model = "@sphere", ball.body = Body::Dynamic, ball.transform = {.position = {-1.7f, 6, -10}, .scale = {.5f, .5f, .5f}};
+            Terrain flatland(32, 64);
+            flatland.kinds = {{1, 3}, {1, 3}};
+            flatland.plants = {{10, 0, 0, 2, 0}, {-10, 0, 0, 2, 1}}; // The terrain's +X is the world's -Z after the turn.
+            auto until = [&](float trunk, float start) -> float { // Where a walk along the world's Z ends.
+                flatland.kinds[0].trunk = trunk;
+                wood.objects[0].terrain = std::make_shared<Terrain>(flatland);
+                wood.save(file);
+                auto l = Level::load(file);
+                CHECK(l.objects[0].terrain->kinds == flatland.kinds)
+                Physics sim(l);
+                Character who(sim, {0, 5.05f, start});
+                for (int i = 0; i < 600; i++)
+                    who.move({0, -1, 1.5f}, 1 / 120.f);
+                CHECK(std::abs(who.feet().y - 5) < .1f)
+                return who.feet().z;
+            };
+            CHECK(std::abs(until(0, -14) + 6.5f) < .1f)                   // Through it.
+            CHECK(std::abs(until(.25f, -14) - (-10 - .5f - .3f)) < .1f) // Stopped by a trunk of .25 x 2, and by nothing at the crown's edge.
+            CHECK(std::abs(until(.25f, 7) - 14.5f) < .1f)                 // The other kind is not solid.
+            {
+                Physics sim(wood);
+                auto hit = sim.raycast({-5, 6, -10}, {1, 0, 0}, 20), over = sim.raycast({-5, 9.8f, -10}, {1, 0, 0}, 20);
+                CHECK(!over && hit && hit->object == 3)
+                hit = sim.raycast({5, 7.9f, -10}, {-1, 0, 0}, 20); // Bounds: from -2 to 3 for size 2.
+                CHECK(hit && hit->object == 0 && std::abs(hit->point.x - .5f) < .02f && hit->normal.x > .99f)
+                sim.impulse(3, {4, 0, 0});
+                for (int i = 0; i < 240; i++)
+                    sim.step(1 / 120.f);
+                CHECK(sim.position(3).x < -.7f && sim.position(3).y > 5.2f)
+            }
+            // Many: the time matters, because each Play makes the shape.
+            flatland = Terrain(256, 1000);
+            flatland.kinds = {{1, .1f}};
+            flatland.kinds[0].trunk = .2f;
+            for (int i = 0; i < 100000; i++)
+                flatland.plants.push_back({float(i % 400) * 2 - 400, float(i / 400) * 2 - 250, 0, 1, 0});
+            wood.objects[0].terrain = std::make_shared<Terrain>(flatland);
+            auto began = std::chrono::steady_clock::now();
+            Physics sim(wood);
+            std::cout << "  100000 solid plants: " << std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - began).count() << " ms";
+            began = std::chrono::steady_clock::now();
+            Character who(sim, {.9f, 5.05f, .9f});
+            for (int i = 0; i < 1200; i++)
+                who.move({1, -1, .3f}, 1 / 120.f), sim.step(1 / 120.f);
+            std::cout << ", a step " << std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - began).count() / 1200 << " ms\n";
             std::filesystem::remove(file);
         }
         std::cout << "Terrain passed\n";

@@ -24,10 +24,12 @@ A terrain can have up to 200,000 plants: copies of a few objects that stand on t
 1. Add an object, for example a tree. Set its material. Turn on **Impostor when far** in the Inspector if it is large.
 2. Select the terrain. In the Terrain window, open **Add a plant...** and select the object. A terrain has at most 16 different plants.
 3. Set the spacing, the sizes and the steepest ground.
-4. Hold the left mouse button and move over the terrain. Hold Shift to remove plants. Or click **Fill terrain**.
-5. To hide the object itself, click its eye in the Scene panel. Its plants stay.
+4. To make the plants stop players and objects, set **Solid trunk** to the radius of the trunk in meters. 0: everything goes through.
+5. Hold the left mouse button and move over the terrain. Hold Shift to remove plants. Or click **Fill terrain**.
+6. To hide the object itself, click its eye in the Scene panel. Its plants stay.
 
 - The children of the object are part of the plant.
+- A solid trunk is an upright cylinder, as high as the plant. It grows with the size of each plant. Branches and leaves are not solid.
 - A change to the object changes all its plants.
 - **Drawn to** is the distance where the plants stop. They shrink in the last 15% of it. Use a short distance for grass.
 - If you delete the object, its plants also go away. Undo brings them back.
@@ -43,7 +45,7 @@ A terrain can have up to 200,000 plants: copies of a few objects that stand on t
 | `sculpt raise 10 -5 8 3` | Raise at x 10, z -5, with a radius of 8 m, by 3 m |
 | `sculpt flatten 0 0 12 1 4` | Flatten fully to a height of 4 m |
 | `sculpt paint 0 0 12 1 2` | Paint fully with layer 2 |
-| `plants Tree 4 0.7 1.4 0.5 600` | Use the object Tree as a plant: 4 m apart, 0.7 to 1.4 times its size, on slopes to 0.5, drawn to 600 m |
+| `plants Tree 4 0.7 1.4 0.5 600 0.3` | Use the object Tree as a plant: 4 m apart, 0.7 to 1.4 times its size, on slopes to 0.5, drawn to 600 m, with a solid trunk of 0.3 m |
 | `plant 1 0 0 50 2 7` | Plant number 1 in a circle of 50 m, with density 2 and seed 7 |
 | `unplant all 0 0 10` | Remove all plants in a circle of 10 m |
 | `layer 1 grass.png 4` | Set the texture of layer 1. `none` removes it |
@@ -56,7 +58,8 @@ A terrain can have up to 200,000 plants: copies of a few objects that stand on t
 - The whole field is drawn with full detail at each distance.
 - The heights are in the level file. A field with 256 cells adds about 1.2 MB.
 - An older build of Studio cannot open a level with terrain or plants.
-- Nothing collides with plants. Use objects for the trees that must stop a player.
+- A solid trunk always stands straight up, and **Overlays → Colliders** does not show it.
+- An older build of Studio cannot open a level with solid plants.
 - All plants of one kind move together when a script turns their object.
 - The size of a plant does not change its spacing.
 - 100,000 plants add about 4 MB to the level file.

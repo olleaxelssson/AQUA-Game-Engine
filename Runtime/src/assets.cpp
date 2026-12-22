@@ -719,6 +719,14 @@ void Level::save(const std::filesystem::path& path) const {
                 f << p.kind << " " << p.x << " " << p.z << " " << p.turn << " " << p.size << "\n";
         }
     }
+    std::ostringstream trunks;
+    size_t solid = 0;
+    for (size_t i = 0; i < objects.size(); i++)
+        for (size_t k = 0; objects[i].terrain && k < objects[i].terrain->kinds.size(); k++)
+            if (float r = objects[i].terrain->kinds[k].trunk; r > 0)
+                trunks << i << " " << k << " " << r << "\n", solid++;
+    if (solid)
+        f << "TRUNKS " << solid << "\n" << trunks.str();
     if (auto n = std::count_if(objects.begin(), objects.end(), [](auto& o) { return !o.sound.file.empty(); })) {
         f << "SOUNDS " << n << "\n";
         for (size_t i = 0; i < objects.size(); i++)
@@ -934,6 +942,21 @@ Level Level::load(const std::filesystem::path& path, bool asSaved) {
                 f >> p.kind >> p.x >> p.z >> p.turn >> p.size;
             if (!f)
                 throw std::runtime_error("Invalid plants");
+            t->validate();
+            level.objects[index].terrain = std::move(t);
+        }
+        more = bool(f >> magic);
+    }
+    if (more && magic == "TRUNKS") {
+        size_t n = 0, index = 0, kind = 0;
+        float radius = 0;
+        if (!(f >> n) || n > level.objects.size() * Terrain::mostKinds)
+            throw std::runtime_error("Invalid trunks");
+        while (n--) {
+            if (!(f >> index >> kind >> radius) || index >= level.objects.size() || !level.objects[index].terrain || kind >= level.objects[index].terrain->kinds.size())
+                throw std::runtime_error("Invalid trunks");
+            auto t = std::make_shared<Terrain>(*level.objects[index].terrain);
+            t->kinds[kind].trunk = radius;
             t->validate();
             level.objects[index].terrain = std::move(t);
         }

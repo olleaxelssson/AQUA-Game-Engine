@@ -149,7 +149,7 @@ struct Sounds::Data {
     mutable std::mutex lock;
     std::map<size_t, Voice> voices; // By object. shortcut: one voice each, so a new hit cuts the last one short.
     bool paused = false, audible = false;
-    float limit = 1;
+    float limit = 1, volume = 1;
     std::vector<float> sum;
     std::optional<AudioStream> stream; // Last: its thread uses the rest.
 };
@@ -240,6 +240,10 @@ size_t Sounds::playing() const {
     std::lock_guard hold(data->lock);
     return size_t(std::count_if(data->voices.begin(), data->voices.end(), [](auto& v) { return v.second.on; }));
 }
+void Sounds::volume(float volume) {
+    std::lock_guard hold(data->lock);
+    data->volume = std::clamp(volume, 0.f, 1.f);
+}
 void Sounds::mix(float* samples, int frames) {
     std::lock_guard hold(data->lock);
     auto& sum = data->sum;
@@ -253,7 +257,7 @@ void Sounds::mix(float* samples, int frames) {
             continue; // It stays where it is.
         float goal[2], step[2];
         for (int c : {0, 1}) // Reaches the new loudness at the end of the block, without a click.
-            goal[c] = quiet ? 0 : v.wanted[c] * v.force * v.sound.volume, step[c] = (goal[c] - v.now[c]) / float(frames);
+            goal[c] = quiet ? 0 : v.wanted[c] * v.force * v.sound.volume * data->volume, step[c] = (goal[c] - v.now[c]) / float(frames);
         for (int k = 0; k < frames && v.on; k++) {
             float left = float(s[v.at * 2]) / 32768, right = float(s[v.at * 2 + 1]) / 32768;
             if (v.sound.reach > 0) // A place in the world has one ear's worth of sound, not a stereo width.

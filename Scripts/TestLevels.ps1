@@ -18,6 +18,10 @@ function Save-Level($name,$objects){
 # In Main the player walks +Z over the plate and through the gate. In Cave the player looks at +X, where a gate leads back.
 Save-Level 'Main' @(@('Floor','0 -0.5 0','0','30 1 30',0),@('Player start','0 0 -6','0','1 1 1',0),@('Plate','0 0.5 -5','0','1 1 0.4',1),@('Gate','0 1 -3.6','0','2 2 0.4',1),@('Trap','8 1 0','0','1 2 1',1))
 Save-Level 'Cave' @(@('Floor','0 -0.5 0','0','30 1 30',0),@('Player start 2','5 0 5','-1.5708','1 1 1',0),@('Way back','10 1 5','0','0.4 2 2',1))
+Add-Type -AssemblyName System.Drawing
+$picture=New-Object Drawing.Bitmap 200,100
+[Drawing.Graphics]::FromImage($picture).Clear([Drawing.Color]::FromArgb(255,250,20,90))
+$picture.Save("$root/Game/Icon.png")
 [IO.File]::WriteAllText("$root/Game/Game.aqua-proj","PROJECT1 `"Two Levels`" `"Levels/Main.level`"`n")
 function Invoke-Studio($run,$level,$commands,$then){
     Set-Content "$root/$run.txt" $commands -Encoding ascii
@@ -44,6 +48,9 @@ if($log -notmatch 'begins in Main.level'){throw "Nothing exported: $log"}
 $made=(Get-ChildItem "$root/out/Two Levels/data" -Filter *.level).Name -join ' '
 if($made -ne 'game.level level1.level'){throw "The game has the levels $made"}
 if(Select-String -Quiet ':[/\\]' "$root/out/Two Levels/data/*.level"){throw 'A level names a folder of this computer'}
+$icon=[Drawing.Icon]::ExtractAssociatedIcon("$root/out/Two Levels/Two Levels.exe").ToBitmap()
+$middle=$icon.GetPixel($icon.Width/2,$icon.Height/2)
+if([math]::Abs($middle.R-250)+[math]::Abs($middle.G-20)+[math]::Abs($middle.B-90) -gt 6 -or $icon.GetPixel($icon.Width/2,1).A){throw "The game does not have the project's icon: $middle"}
 # An exit to a level without that start is refused, by name.
 [IO.File]::WriteAllText("$root/Game/Levels/Main.level",$main.Replace('Exit 1 start 2','Exit 1 start 4'))
 $log=Invoke-Studio 'refuse' 'Main' 'export "../out/Broken" "Broken"' ''
@@ -86,7 +93,7 @@ try{
         $ends[$api]=[IO.File]::ReadAllLines("$($r.cwd)/Progress.txt")
         if($ends[$api][1] -notmatch '"game.level"' -or $ends[$api][-1] -ne 'END'){throw "$api did not save: $($ends[$api][1])"}
         if($api -eq 'vk'){Copy-Item "$($r.cwd)/Progress.txt" "$root/kept.txt"}
-        Start-Game $api 'on' 420
+        Start-Game $api 'on' 495
     }
     $games | ForEach-Object {$null=$_.process.WaitForExit(40000)}
     foreach($r in $games){
@@ -96,6 +103,8 @@ try{
         if([math]::Abs([double]$a[1]-[double]$feet[0]) -gt .05 -or [math]::Abs([double]$a[3]-[double]$feet[2]) -gt .05 -or $a[6] -ne '1'){throw "$($r.name) did not go on at $feet : $a"}
         if([math]::Abs([double]$a[3]+6) -lt .3){throw "$($r.name) ended at the start, so this shows nothing"}
         if([math]::Abs([double]$n[1]) -gt .05 -or [math]::Abs([double]$n[3]+6) -gt .05 -or $n[6] -ne '0'){throw "New game did nothing in $($r.name): $n"}
+        $set=Get-Content "$($r.cwd)/Settings.txt" -Raw
+        if($set -notmatch 'sound 0\.(49|5)' -or $set -notmatch 'quality 0' -or $set -notmatch 'sync 0'){throw "$($r.name) did not save the settings: $set"}
     }
     # A damaged file is set aside. A game with other levels begins at the start, with the kept value.
     Set-Content "$root/d3d11/Progress.txt" ((Get-Content "$root/kept.txt" -Raw).Substring(0,200))
@@ -115,4 +124,4 @@ try{
 }finally{
     Remove-Item -LiteralPath $away -Recurse -Force
 }
-'Exits in AQUA, Stop, saving, an export with two levels from the startup scene, a missing start, a remembered channel, a changed key that stays after a restart, a broken controls file, going on after a restart, New game, damaged progress and progress of other levels passed on Direct3D 11, Vulkan and OpenGL'
+'Exits in AQUA, Stop, saving, an export with two levels from the startup scene, a missing start, a remembered channel, a changed key that stays after a restart, a broken controls file, going on after a restart, New game, damaged progress, progress of other levels, the settings menu and the icon passed on Direct3D 11, Vulkan and OpenGL'

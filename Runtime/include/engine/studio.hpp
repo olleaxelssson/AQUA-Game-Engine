@@ -314,6 +314,7 @@ struct Game {
     Vec3 start{};  // Where the player's feet begin, and the way they look.
     float yaw = 0;
     std::filesystem::path file; // For exportGame: the level's own file, so that exits of other levels can lead back.
+    std::filesystem::path icon; // For exportGame: a picture. Empty: the standard icon.
     std::string stamp;          // From load. Changes when an export has other levels.
     static Game load(const std::filesystem::path& data);
 };
@@ -403,6 +404,15 @@ class Physics {
         Vec3 on, other;       // The end on the object, and the end on the other body or the world.
     };
     std::vector<JointEnds> joints() const;
+    // These act on all joints that the object itself has.
+    // Hinges turn with `turn` radians and sliders move with `slide` meters each second, along the axis, and hold still at 0.
+    // force: the most that the motor can do, in newton meters for a hinge and newton for a slider.
+    void motor(size_t object, float turn, float slide, float force);
+    // Hinges and sliders go back to their start, and ropes stretch. bounces: how often each second. damping: 1 stops without
+    // swinging. An object has a motor or a spring: the last call counts.
+    void spring(size_t object, float bounces, float damping);
+    float strain(size_t object) const; // The strongest pull on one joint in the last step, in newton.
+    void unjoin(size_t object);        // Removes them. The bodies still pass through each other.
     // Moves a Fixed body, for doors and lifts. A disabled body takes no part in collisions or ray casts.
     void place(size_t object, Vec3 position);
     // Moves a Fixed object with components, or one without a body, to a pose (local to its parent) in the next step

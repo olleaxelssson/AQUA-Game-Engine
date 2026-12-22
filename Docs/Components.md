@@ -27,9 +27,14 @@ A dynamic object on the plate also holds the switch.
 | Region | Loads another level around it while the player is near | `level`, `distance` in meters |
 | Day | Moves the sun and the moon and changes the sky | `hour` at the start, `minutes` for 24 hours, `channel` that is on at night |
 | Weather | Rain or snow, with a grey sky and fog | `rain` and `snow` from 0 to 1, `channel`, `fade` in seconds |
+| Motor | Turns hinges and moves sliders | `turn` in degrees per second for a hinge, `slide` in meters per second for a slider, `force`, `channel`, `back` to run back while the channel is off |
+| Spring | Pulls hinges and sliders back to the start, and makes ropes stretch | `bounces` each second, `damping`: 1 stops without swinging |
+| Break | Lets go of the joints when the pull is too strong | `force` in newton. A thing that hangs still pulls with about 10 for each kilogram |
 
 - A channel is a number that connects components. With channel 0, Spin and Move always run.
 - Spin and Move need an object that is not Dynamic. Switch, Push, Vanish and Exit need a body or a trigger.
+- Motor, Spring and Break need a joint on the same object. They act on all joints that the object has. See **Joints** in [Studio-developer.md](Studio-developer.md).
+- Use a Motor or a Spring on one object, not both. After a Break, the two bodies still pass through each other.
 - A lift that goes fast and stops suddenly throws what stands on it.
 - Move and Spin also work on groups. The children follow.
 - An exact mesh shape can move, but it carries nothing.

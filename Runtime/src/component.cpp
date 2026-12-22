@@ -158,6 +158,41 @@ struct Weather : Behaviour {
     std::vector<float> save() const override { return {part}; }
     void load(const std::vector<float>& v) override { part = v.at(0); }
 };
+struct Motor : Behaviour {
+    float turn, slide, force;
+    int channel;
+    bool back, was = false;
+    explicit Motor(const Component& c)
+        : turn(c.values.at("turn") * pi / 180), slide(c.values.at("slide")), force(c.values.at("force")), channel(channelOf(c)), back(c.values.at("back") > 0) {}
+    void run(bool on) {
+        const float way = on ? 1.f : back ? -1.f : 0.f;
+        world->physics().motor(self, turn * way, slide * way, force);
+    }
+    void start() override { run(was = !channel || world->on(channel)); }
+    void update(float) override {
+        if (bool on = !channel || world->on(channel); on != was)
+            run(was = on);
+    }
+};
+struct Spring : Behaviour {
+    float bounces, damping;
+    explicit Spring(const Component& c) : bounces(c.values.at("bounces")), damping(c.values.at("damping")) {}
+    void start() override { world->physics().spring(self, bounces, damping); }
+};
+struct Break : Behaviour {
+    float force;
+    bool broken = false;
+    explicit Break(const Component& c) : force(c.values.at("force")) {}
+    void update(float) override { // The force of the step before.
+        if (!broken && world->physics().strain(self) > force)
+            world->physics().unjoin(self), broken = true;
+    }
+    std::vector<float> save() const override { return {float(broken)}; }
+    void load(const std::vector<float>& v) override {
+        if ((broken = v.at(0) > 0))
+            world->physics().unjoin(self);
+    }
+};
 struct Region : Behaviour { // Regions does the work.
     explicit Region(const Component& c) {
         if (c.file.empty())
@@ -254,6 +289,25 @@ std::vector<ComponentType>& types() {
           {"fade", 8, 0, 600, false, "Seconds to come and to go"}},
          Needs::Nothing,
          makeBehaviour<Weather>},
+        {"Motor",
+         "Turns the hinges and moves the sliders of this object",
+         {{"turn", 45, -3600, 3600, false, "Hinge: degrees per second around its axis"},
+          {"slide", 1, -100, 100, false, "Slider: meters per second along its axis"},
+          {"force", 1000, 0, 1e7f, false, "The most it can do: newton for a slider, newton meters for a hinge. Heavy things need more."},
+          {"channel", 0, 0, 64, true, "0: always. Else only while a Switch has this channel on."},
+          {"back", 0, 0, 1, true, "Run back while the channel is off. Else it holds still."}},
+         Needs::Joined,
+         makeBehaviour<Motor>},
+        {"Spring",
+         "Pulls hinges and sliders back to where they were, and makes ropes stretch",
+         {{"bounces", 2, .05f, 30, false, "How often each second. More is stiffer."}, {"damping", .3f, 0, 10, false, "0 swings long. 1 stops without swinging."}},
+         Needs::Joined,
+         makeBehaviour<Spring>},
+        {"Break",
+         "Lets go of this object's joints when the pull is too strong",
+         {{"force", 500, 0, 1e7f, false, "Newton. A thing that hangs still pulls with 10 for each kilogram, and a jerk with much more."}},
+         Needs::Joined,
+         makeBehaviour<Break>},
     };
     return list;
 }
@@ -324,6 +378,8 @@ std::string componentProblem(const Object& o, const Component& c) {
         return c.type + " does not work on a dynamic body.";
     if (type->needs == Needs::Solid && o.body == Body::None)
         return c.type + " needs a body or a trigger.";
+    if (type->needs == Needs::Joined && o.joints.empty())
+        return c.type + " needs a joint. Set the body to Dynamic and add one under Joints.";
     return {};
 }
 struct Components::Data {

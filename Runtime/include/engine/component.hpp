@@ -31,15 +31,15 @@ struct ComponentType {
         bool whole = false;     // Whole numbers only. A whole field from 0 to 1 is a switch.
         std::string help;
     };
-    // Still: the object is not Dynamic. Solid: it has a body or is a trigger.
-    enum class Needs : uint8_t { Nothing, Still, Solid };
+    // Still: the object is not Dynamic. Solid: it has a body or is a trigger. Joined: it has a joint.
+    enum class Needs : uint8_t { Nothing, Still, Solid, Joined };
     std::string name, help; // The name has letters, digits and underscores.
     std::vector<Field> fields;
     Needs needs = Needs::Nothing;
     std::function<std::unique_ptr<Behaviour>(const Component&)> make; // Gets a value for every field.
     std::string file; // The type of Component::file, such as ".level". Empty: it uses no file.
 };
-// Spin, Move, Switch, Push, Vanish, Animate, Exit, Remember, Region, Day and Weather, then the program's own. Call registerComponent before play, on the main thread.
+// Spin, Move, Switch, Push, Vanish, Animate, Exit, Remember, Region, Day, Weather, Motor, Spring and Break, then the program's own. Call registerComponent before play, on the main thread.
 const std::vector<ComponentType>& componentTypes();
 void registerComponent(ComponentType type);
 const ComponentType* findComponent(const std::string& name); // Null when this program does not have it.
