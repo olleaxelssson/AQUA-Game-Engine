@@ -323,6 +323,9 @@ struct Lighting::Data {
     bgfx::VertexBufferHandle quad = BGFX_INVALID_HANDLE;
     bool occludeImpostors = true;
     float detail = 1; // Set by detail().
+    std::vector<Detail> details; // Of the last frame, for objects with a detail group.
+    std::map<std::pair<size_t, size_t>, std::vector<uint8_t>> plantDetails; // By terrain and object: the step of each plant.
+    std::optional<std::pair<size_t, int>> forced;
     float textureDistance = 0;
     GrassSettings grass;
     float grassUniform[4] = {1, 1, 0, 0};
@@ -343,6 +346,13 @@ struct Lighting::Data {
             return rest(*material) < rest(*o.material);
         }
     };
+    struct Choice { // How to draw one object in this frame.
+        const std::string* model;
+        const Shape* shape;
+        int level = 0;
+        const Impostor* flat = nullptr;
+        bool none = false;
+    };
     using Batches = std::map<Look, std::vector<Instance>>;
     // The frame being rendered: what the camera sees and what casts into each cascade. Without terrain and dynamic meshes.
     Batches seen, casters[3];
@@ -357,6 +367,7 @@ struct Lighting::Data {
     int roof = -1;          // The map for rain.
     std::vector<bool> shown; // Objects that are visible, with their parents.
     Air air;
+    std::vector<Particles> particles;
     bgfx::VertexBufferHandle drops = BGFX_INVALID_HANDLE;
     static constexpr int mostDrops = 12000;
     static constexpr float rainWidth = 24, roofWidth = 40; // Meters around the camera.
@@ -540,9 +551,11 @@ struct Lighting::Data {
         auto pickShadow = [&](const Shape& s, int n, float scale, int c) { return coarser(s, n, texel[c] / scale); };
         std::vector<bool> known(poses.size());
         std::vector<const Impostor*> made(poses.size());
-        auto pickImpostor = [&](size_t i, const Shape& s, float scale, float distance) -> const Impostor* {
+        auto pickImpostor = [&](size_t i, const Shape& s, float scale, float distance, bool wants = false) -> const Impostor* {
             auto& o = level.objects[i];
-            if (!s.grassCounts.empty() || !far || !o.impostor || detail <= 0 || s.radius <= 0 || 2 * s.radius * scale * perMeter > detail * stretch * used * picture * distance)
+            if (!s.grassCounts.empty() || !far || s.radius <= 0)
+                return nullptr;
+            if (!wants && (!o.impostor || detail <= 0 || 2 * s.radius * scale * perMeter > detail * stretch * used * picture * distance))
                 return nullptr;
             if (!known[i]) { // Thousands of plants ask for the same object.
                 known[i] = true;
@@ -557,6 +570,31 @@ struct Lighting::Data {
                 wanted = i;
             return nullptr;
         };
+        details.resize(poses.size());
+        std::erase_if(plantDetails, [&](auto& p) { return p.first.first >= poses.size() || p.first.second >= poses.size() || level.objects[p.first.second].details.empty(); });
+        // What to draw for an object, or for a plant that copies it. step: its answer in the frame before.
+        auto choose = [&](size_t i, const std::string* model, const Shape* shape, float scale, float distance, int& step, float* size = nullptr) {
+            auto& o = level.objects[i];
+            Choice c{model, shape};
+            auto high = [&] { return 2 * shape->radius * scale * perMeter / (height * std::max(distance, cam.nearPlane)); };
+            if (size)
+                *size = high();
+            if (o.details.empty() || (detail <= 0 && !(forced && forced->first == i))) {
+                c.level = pickLevel(*shape, scale, distance);
+                c.flat = o.details.empty() ? pickImpostor(i, *shape, scale, distance) : nullptr;
+                return c;
+            }
+            step = forced && forced->first == i ? std::clamp(forced->second, 0, int(o.details.size())) : pickDetail(o.details, high() / detail, step, o.detailBand);
+            auto* s = step ? &o.details[step - 1] : nullptr;
+            c.none = s && s->show == DetailStep::Show::Nothing;
+            if (s && s->show == DetailStep::Show::Impostor)
+                c.flat = pickImpostor(i, *shape, scale, distance, true);
+            else if (s && !s->model.empty())
+                if (auto other = shapes.find(s->model); other != shapes.end()) // Until it has loaded: the object's own mesh.
+                    c.model = &other->first, c.shape = &other->second;
+            c.level = std::max(pickLevel(*c.shape, scale, distance), s ? std::min(s->level, int(c.shape->levels.size()) - 1) : 0);
+            return c;
+        };
         std::vector<bool> visible;
         for (size_t i = 0; i < poses.size(); i++) {
             auto& o = level.objects[i];
@@ -568,32 +606,32 @@ struct Lighting::Data {
             float scale = largestScale(poses[i]);
             auto center = bx::mul(bx::Vec3{box.center[0], box.center[1], box.center[2]}, poses[i].m);
             float distance = bx::length(bx::sub(center, vec(cam.eye)));
-            int n = pickLevel(s->second, scale, distance);
-            if (!s->second.grassCounts.empty() && !grass.density)
+            auto pick = choose(i, &s->first, &s->second, scale, distance, details[i].step, &details[i].size);
+            if (pick.none || (!pick.shape->grassCounts.empty() && !grass.density))
                 continue;
             counted.queued++;
             if (outside(box, poses[i], cameraVP, homogeneous))
                 counted.culled++;
             else
-                seen[{&s->first, n, pickImpostor(i, s->second, scale, distance), &o.material}].push_back(instance(poses[i].m, o.material));
+                seen[{pick.model, pick.level, pick.flat, &o.material}].push_back(instance(poses[i].m, o.material));
             if (level.shadows && o.cast)
                 for (int c = 0; c < 3; c++)
                     if (!outside(box, poses[i], cascadeVP[c], homogeneous) &&
                         receivers[c].reaches(center, bx::length({box.extent[0], box.extent[1], box.extent[2]}) * scale))
-                        casters[c][{&s->first, pickShadow(s->second, n, scale, c)}].push_back(instance(poses[i].m, o.material));
+                        casters[c][{pick.model, pickShadow(*pick.shape, pick.level, scale, c)}].push_back(instance(poses[i].m, o.material));
             for (size_t k = 0; k < lampVP.size() && o.cast; k++)
                 if (!outside(box, poses[i], lampVP[k], homogeneous))
-                    lampCasters[k][{&s->first, n}].push_back(instance(poses[i].m, o.material));
+                    lampCasters[k][{pick.model, pick.level}].push_back(instance(poses[i].m, o.material));
         }
         shown = visible;
         const Sides suns[3] = {{cascadeVP[0], homogeneous}, {cascadeVP[1], homogeneous}, {cascadeVP[2], homogeneous}};
         for (auto& [i, ground] : grounds)
             if (visible[i] && !ground.roots.empty())
-                gatherPlants(level, poses, i, ground, vec(cam.eye), camera, suns, receivers, pickLevel, pickShadow, pickImpostor);
+                gatherPlants(level, poses, i, ground, vec(cam.eye), camera, suns, receivers, choose, pickShadow);
         return wanted;
     }
     void gatherPlants(const Level& level, std::span<const Matrix> poses, size_t terrain, const auto& ground, bx::Vec3 eye, const Sides& camera,
-                      const Sides (&suns)[3], const Receivers (&receivers)[3], auto& pickLevel, auto& pickShadow, auto& pickImpostor) {
+                      const Sides (&suns)[3], const Receivers (&receivers)[3], auto& choose, auto& pickShadow) {
         struct Part { // An object that is copied, seen from the root of the plant.
             size_t object;
             const std::string* model;
@@ -605,6 +643,8 @@ struct Lighting::Data {
             Look look{};
             std::vector<Instance>* seen = nullptr;
             int casting[3]{-1, -1, -1};
+            const std::string* castModel[3]{};
+            std::vector<uint8_t>* steps = nullptr; // Of each plant, when the object has a detail group.
             std::vector<Instance>* casts[3]{};
         };
         auto& kinds = level.objects[terrain].terrain->kinds;
@@ -627,6 +667,8 @@ struct Lighting::Data {
                 p.center = bx::mul(bx::Vec3{c[0], c[1], c[2]}, p.matrix.m);
                 p.scale = largestScale(p.matrix), p.radius = p.scale * s->second.radius;
                 reach[k] = std::max(reach[k], (bx::length(p.center) + p.radius));
+                if (!o.details.empty())
+                    p.steps = &plantDetails[{terrain, i}], p.steps->resize(ground.roots.size());
                 parts[k].push_back(std::move(p));
             }
             farthest = std::max(farthest, kinds[k].distance);
@@ -670,7 +712,12 @@ struct Lighting::Data {
                     if (!shown && !any)
                         continue;
                     float distance = bx::length(bx::sub(center, eye));
-                    int n = pickLevel(*p.shape, p.scale * size, distance);
+                    int step = p.steps ? (*p.steps)[i] : 0;
+                    auto pick = choose(p.object, p.model, p.shape, p.scale * size, distance, step);
+                    if (p.steps)
+                        (*p.steps)[i] = uint8_t(step);
+                    if (pick.none)
+                        continue;
                     float matrix[16];
                     for (int k = 0; k < 4; k++) {
                         auto v = place(p.matrix.m[4 * k], p.matrix.m[4 * k + 1], p.matrix.m[4 * k + 2]);
@@ -679,16 +726,16 @@ struct Lighting::Data {
                     matrix[12] += at.x, matrix[13] += at.y, matrix[14] += at.z;
                     auto drawn = instance(matrix, o.material, shade);
                     if (shown) {
-                        Look look{p.model, n, pickImpostor(p.object, *p.shape, p.scale * size, distance), &o.material};
-                        if (!p.seen || look.level != p.look.level || look.impostor != p.look.impostor)
+                        Look look{pick.model, pick.level, pick.flat, &o.material};
+                        if (!p.seen || look.level != p.look.level || look.impostor != p.look.impostor || look.model != p.look.model)
                             p.look = look, p.seen = &seen[look];
                         p.seen->push_back(drawn);
                     }
                     for (int k = 0; k < 3; k++) {
                         if (!sun[k])
                             continue;
-                        if (int m = pickShadow(*p.shape, n, p.scale * size, k); p.casting[k] != m)
-                            p.casting[k] = m, p.casts[k] = &casters[k][{p.model, m}];
+                        if (int m = pickShadow(*pick.shape, pick.level, p.scale * size, k); p.casting[k] != m || p.castModel[k] != pick.model)
+                            p.casting[k] = m, p.castModel[k] = pick.model, p.casts[k] = &casters[k][{pick.model, m}];
                         p.casts[k]->push_back(drawn);
                     }
                 }
@@ -1004,6 +1051,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     d.flatLighting();
     for (auto name : {"bright", "down", "up", "tonemap", "fxaa", "ssao", "blur", "copy"})
         d.post[name] = program(root, name, "screen");
+    d.extra["particles"] = program(root, "particles");
     d.extra["bake"] = program(root, "bake");
     d.extra["color"] = program(root, "impostor");
     d.extra["color after depth"] = program(root, "farlit", "impostor");
@@ -1089,9 +1137,15 @@ void Lighting::request(const Level& level, Jobs& jobs) {
                 images.insert(l.texture);
         else if (!o.model.empty())
             meshes.insert(o.model);
+        for (auto& s : o.details)
+            if (!s.model.empty())
+                meshes.insert(s.model);
         auto& m = o.material;
         for (auto* key : {&m.texture, &m.surface, &m.normal, &m.occlusion, &m.emission})
             images.insert(*key);
+        for (auto& c : o.components)
+            if (c.file.ends_with(".png"))
+                images.insert(c.file); // Of particles and screens.
     }
     for (auto& key : meshes)
         if (!d.loaded(key) && !d.meshJobs.contains(key)) {
@@ -1157,6 +1211,11 @@ void Lighting::sky(const Level& level, Jobs& jobs) {
         d.startSky(level);
 }
 void Lighting::air(const Air& air) { data->air = air; }
+uint16_t Lighting::pictureOf(const std::string& file) const {
+    auto it = data->images.find(file);
+    return it == data->images.end() ? UINT16_MAX : it->second.idx;
+}
+void Lighting::particles(std::vector<Particles> emitters) { data->particles = std::move(emitters); }
 void Lighting::setMesh(const std::string& key, std::vector<LitVertex> v, bool detail) {
     if (key.size() < 2 || key[0] != '@' || findShape(key) || v.empty() || v.size() % 3)
         throw std::invalid_argument("A mesh made in code needs whole triangles and its own @ name: " + key);
@@ -1337,6 +1396,8 @@ void Lighting::detail(float pixels) {
         throw std::invalid_argument("Detail is an error from 0 to 100 pixels");
     data->detail = pixels;
 }
+Lighting::Detail Lighting::detailOf(size_t object) const { return object < data->details.size() ? data->details[object] : Detail{}; }
+void Lighting::forceDetail(std::optional<std::pair<size_t, int>> step) { data->forced = step; }
 void Lighting::grass(GrassSettings settings, float seconds, bool wind) {
     if (settings.density < 0 || settings.density > 100 || !(settings.height >= .25f && settings.height <= 3) ||
         !(settings.width >= .25f && settings.width <= 3) || !std::isfinite(seconds))
@@ -1839,6 +1900,50 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         if (d.roof >= 0) {
             drawFalling(level, cam, color, lamplight);
             stats.draws += (d.air.rain > 0) + (d.air.snow > 0);
+        }
+        // Particles, far ones first. shortcut: no fog, no shadow and a hard line where they cut a surface; when big smoke shows it.
+        struct Far {
+            float distance;
+            const Particles* of;
+            const Particles::One* one;
+        };
+        std::vector<Far> order;
+        for (auto& p : d.particles)
+            for (auto& one : p.all)
+                if (float z = bx::dot(bx::sub(vec(one.position), vec(cam.eye)), forward); z > -one.size && one.opacity > 0)
+                    order.push_back({z, &p, &one});
+        std::sort(order.begin(), order.end(), [](auto& a, auto& b) { return a.distance < b.distance; });
+        if (order.size() > mostParticles)
+            stats.dropped += uint32_t(order.size() - mostParticles), order.resize(mostParticles);
+        std::vector<Instance> copies;
+        for (size_t end = order.size(); end;) {
+            auto& of = *order[end - 1].of;
+            copies.clear();
+            for (; end && (order[end - 1].of == &of || (order[end - 1].of->texture == of.texture && order[end - 1].of->glow == of.glow)); end--) {
+                auto& one = *order[end - 1].one;
+                const float pull = order[end - 1].of->stretch;
+                Instance& i = copies.emplace_back();
+                float v[]{one.position.x, one.position.y, one.position.z, one.size, one.color.r, one.color.g, one.color.b, one.opacity,
+                          one.velocity.x * pull, one.velocity.y * pull, one.velocity.z * pull, one.angle};
+                std::copy(v, v + 12, i.matrix);
+            }
+            const auto count = d.setInstances(copies);
+            stats.dropped += uint32_t(copies.size()) - count;
+            if (!count)
+                continue;
+            float sky[3];
+            const float direct[]{level.sunColor.r, level.sunColor.g, level.sunColor.b};
+            for (int i = 0; i < 3; i++)
+                sky[i] = d.sh[0][i] / 3.14159f * level.ambient + direct[i] * level.sunlight * .25f; // The sun shines through it.
+            vec4("u_tintMetal", sky[0], sky[1], sky[2], 0);
+            vec4("u_eyeRough", cam.eye.x, cam.eye.y, cam.eye.z, 0);
+            vec4("u_drop", of.glow, of.texture.empty() ? 0.f : 1.f, 0, 0);
+            lamplight();
+            bgfx::setTexture(0, u.at("s_base"), image(of.texture, ""), BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP);
+            bgfx::setVertexBuffer(0, d.quad);
+            bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_DEPTH_TEST_LEQUAL | BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_ONE, BGFX_STATE_BLEND_INV_SRC_ALPHA));
+            bgfx::submit(color, d.extra.at("particles"));
+            stats.draws++, stats.objects += count, stats.triangles += count * 2;
         }
     }
     return stats;

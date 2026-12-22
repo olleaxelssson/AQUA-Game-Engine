@@ -1,0 +1,328 @@
+#include <engine/interface.hpp>
+#include <algorithm>
+#include <cmath>
+#include <format>
+namespace engine {
+static constexpr const char* kinds[]{"Canvas", "Image", "Text", "Button", "Slider", "Toggle"};
+std::optional<Control::Kind> controlKind(const std::string& name) {
+    auto it = std::find(std::begin(kinds), std::end(kinds), name);
+    return it == std::end(kinds) ? std::nullopt : std::optional(Control::Kind(it - std::begin(kinds)));
+}
+Control::Control(const Component& full) : kind(*controlKind(full.type)), settings(full) {
+    if (kind == Kind::Canvas)
+        open = of("channel") == 0 && of("key") == 0;
+    if (kind == Kind::Slider)
+        value = std::clamp(of("value"), std::min(of("low"), of("high")), std::max(of("low"), of("high")));
+    if (kind == Kind::Toggle)
+        value = of("on");
+}
+std::vector<std::pair<size_t, Control>> controlsOf(const Level& level) {
+    std::vector<std::pair<size_t, Control>> out;
+    for (size_t i = 0; i < level.objects.size(); i++)
+        for (auto& c : level.objects[i].components)
+            if (controlKind(c.type)) {
+                auto full = c;
+                for (auto& f : findComponent(c.type)->fields)
+                    full.values[f.name] = std::clamp(c.values.contains(f.name) ? c.values.at(f.name) : f.value, f.low, f.high);
+                out.emplace_back(i, Control(full));
+            }
+    return out;
+}
+bool hasSlider(const Level& level, const std::string& name) {
+    return std::any_of(level.objects.begin(), level.objects.end(), [&](auto& o) {
+        return std::any_of(o.components.begin(), o.components.end(), [&](auto& c) { return c.type == "Slider" && c.text == name; });
+    });
+}
+std::string fillText(const std::string& text, const std::map<std::string, float>& kept) {
+    std::string out;
+    for (size_t at = 0; at < text.size();) {
+        auto end = text[at] == '{' ? text.find('}', at) : text.npos;
+        if (end == text.npos) {
+            out += text[at++];
+            continue;
+        }
+        auto name = text.substr(at + 1, end - at - 1);
+        const bool percent = name.ends_with('%');
+        if (percent)
+            name.pop_back();
+        auto it = kept.find(name);
+        const float v = it == kept.end() ? 0 : it->second;
+        out += percent ? std::format("{:.0f}%", v * 100) : std::format("{:g}", std::round(double(v) * 100) / 100);
+        at = end + 1;
+    }
+    return out;
+}
+size_t Interface::focused() const {
+    for (auto& p : shown)
+        if (focus && p.control == focus)
+            return p.object;
+    return SIZE_MAX;
+}
+std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::function<int(size_t)>& parent, const std::map<std::string, float>& kept,
+                                          const ScreenInput& in, float width, float height) {
+    using Kind = Control::Kind;
+    for (auto& [object, c] : controls)
+        if (in.screen && c->kind == Kind::Canvas && c->of("key") > 0)
+            c->shown() ? void((c->open = false, c->closed = true)) : void(c->open = true);
+    // The place of each control: its canvas, its box, and the objects from the canvas down to it for the order.
+    struct Box {
+        Control* canvas = nullptr;
+        float x = 0, y = 0, w = 0, h = 0, scale = 1;
+        std::vector<size_t> path;
+    };
+    std::map<size_t, Box> boxes; // Of the first control on each object. Those below are inside it.
+    std::map<size_t, Control*> first;
+    for (auto& [object, c] : controls)
+        first.emplace(object, c);
+    std::function<const Box&(size_t)> boxOf;
+    auto inside = [&](size_t object, const Control& c) {
+        Box out;
+        if (c.kind == Kind::Canvas) {
+            const float scale = std::min(width / c.of("width"), height / c.of("height"));
+            return Box{const_cast<Control*>(&c), 0, 0, width, height, scale, {object}};
+        }
+        int above = parent(object);
+        while (above >= 0 && !first.contains(size_t(above)))
+            above = parent(size_t(above));
+        if (above < 0)
+            return out;
+        auto& p = boxOf(size_t(above));
+        if (!p.canvas)
+            return out;
+        out = p;
+        auto span = [&](float from, float size, const char* fill, const char* own, const char* anchor, const char* offset, float& at, float& length) {
+            const bool fills = c.of(fill) > 0;
+            length = fills ? std::max(0.f, size - 2 * c.of(own) * p.scale) : c.of(own) * p.scale;
+            at = from + c.of(offset) * p.scale + (fills ? c.of(own) * p.scale : c.of(anchor) * (size - length));
+        };
+        span(p.x, p.w, "fill_x", "width", "anchor_x", "x", out.x, out.w);
+        span(p.y, p.h, "fill_y", "height", "anchor_y", "y", out.y, out.h);
+        out.path.push_back(object);
+        return out;
+    };
+    boxOf = [&](size_t object) -> const Box& {
+        if (auto it = boxes.find(object); it != boxes.end())
+            return it->second;
+        auto made = inside(object, *first.at(object));
+        return boxes[object] = std::move(made);
+    };
+    std::vector<std::pair<Box, Place>> all;
+    for (auto& [object, c] : controls)
+        if (auto b = first[object] == c ? boxOf(object) : inside(object, *c); b.canvas && b.canvas->shown())
+            all.push_back({b, {object, c, b.x, b.y, b.w, b.h, b.scale}});
+    std::stable_sort(all.begin(), all.end(), [](auto& a, auto& b) {
+        const float x = a.first.canvas->of("order"), y = b.first.canvas->of("order");
+        return x != y ? x < y : a.first.path < b.first.path;
+    });
+    shown.clear();
+    top = nullptr;
+    for (auto& [b, p] : all) {
+        shown.push_back(p);
+        if (b.canvas->of("menu") > 0)
+            top = b.canvas;
+    }
+    closable = top && (top->of("channel") > 0 || top->of("key") > 0);
+    // Only the menu in front takes input.
+    std::vector<Place*> list;
+    for (size_t i = 0; i < all.size(); i++)
+        if (all[i].first.canvas == top && top && shown[i].control->kind >= Kind::Button)
+            list.push_back(&shown[i]);
+    auto has = [&](Control* c) { return std::any_of(list.begin(), list.end(), [&](auto* p) { return p->control == c; }); };
+    Place* over = nullptr;
+    for (auto* p : list)
+        if (in.x >= p->x && in.x < p->x + p->w && in.y >= p->y && in.y < p->y + p->h)
+            over = p;
+    std::stable_sort(list.begin(), list.end(), [](auto* a, auto* b) { return a->y != b->y ? a->y < b->y : a->x < b->x; });
+    if (!has(active))
+        active = nullptr;
+    if (!has(focus))
+        focus = list.empty() ? nullptr : list.front()->control;
+    if (over && !active && (in.x != lastX || in.y != lastY || in.down))
+        focus = over->control;
+    lastX = in.x, lastY = in.y;
+    if (in.down && !wasDown)
+        active = over ? over->control : nullptr;
+    auto click = [&](Control& c) {
+        if (c.kind == Kind::Slider)
+            return;
+        c.clicks++;
+        if (c.kind == Kind::Toggle)
+            c.value = c.value > 0 ? 0.f : 1.f;
+        else if (c.of("closes") > 0)
+            top->open = false, top->closed = true;
+    };
+    auto slide = [&](Control& c, float to) {
+        const float low = std::min(c.of("low"), c.of("high")), high = std::max(c.of("low"), c.of("high"));
+        to = std::clamp(to, low, high);
+        c.changed |= to != c.value, c.value = to;
+    };
+    auto step = [&](int by) {
+        auto it = std::find_if(list.begin(), list.end(), [&](auto* p) { return p->control == focus; });
+        if (it != list.end())
+            focus = list[size_t(it - list.begin() + by + int(list.size())) % list.size()]->control;
+    };
+    if (active && active->kind == Kind::Slider && in.down)
+        for (auto* p : list)
+            if (p->control == active && p->w > 0)
+                slide(*active, active->of("low") + (in.x - p->x) / p->w * (active->of("high") - active->of("low")));
+    if (!in.down && wasDown) {
+        if (active && over && over->control == active)
+            click(*active);
+        active = nullptr;
+    }
+    wasDown = in.down;
+    if (in.along)
+        step(in.along);
+    if (in.across && focus)
+        focus->kind == Kind::Slider ? slide(*focus, focus->value + in.across * (focus->of("high") - focus->of("low")) * .05f) : step(in.across);
+    if (in.accept && focus)
+        click(*focus);
+    if (in.back && closable)
+        top->open = false, top->closed = true;
+
+    std::vector<ScreenShape> out;
+    for (auto& p : shown) {
+        auto& c = *p.control;
+        if (c.kind == Kind::Canvas)
+            continue;
+        const Color color{c.of("red"), c.of("green"), c.of("blue")};
+        const float opacity = c.of("opacity"), line = 2 * p.scale;
+        const bool lit = &c == focus, held = &c == active;
+        auto box = [&](float x, float y, float w, float h, Color k, float alpha, float corner) {
+            out.push_back({ScreenShape::Kind::Box, x, y, w, h, k, alpha, corner * p.scale});
+        };
+        auto ring = [&](float x, float y, float w, float h) {
+            if (lit)
+                out.push_back({ScreenShape::Kind::Line, x - line, y - line, w + 2 * line, h + 2 * line, {1, 1, 1}, .9f, line});
+        };
+        auto words = [&](float x, float w, int align, Color k) {
+            out.push_back({ScreenShape::Kind::Text, x, p.y, w, p.h, k, opacity, c.of("size") * p.scale, align, fillText(c.settings.text, kept)});
+        };
+        switch (c.kind) {
+        case Kind::Image:
+            if (c.settings.file.empty())
+                box(p.x, p.y, p.w, p.h, color, opacity, c.of("corner"));
+            else
+                out.push_back({ScreenShape::Kind::Picture, p.x, p.y, p.w, p.h, color, opacity, 0, 0, c.settings.file});
+            break;
+        case Kind::Text: words(p.x, p.w, int(c.of("align")), color); break;
+        case Kind::Button: {
+            const float more = held ? -.08f : lit ? .1f : 0;
+            auto shade = [&](float v) { return std::clamp(v + more, 0.f, 1.f); };
+            box(p.x, p.y, p.w, p.h, {shade(color.r), shade(color.g), shade(color.b)}, opacity, 6);
+            ring(p.x, p.y, p.w, p.h);
+            const bool light = color.r * .3f + color.g * .6f + color.b * .1f > .6f;
+            words(p.x, p.w, 1, light ? Color{0, 0, 0} : Color{1, 1, 1});
+            break;
+        }
+        case Kind::Slider: {
+            const float range = c.of("high") - c.of("low"), part = range != 0 ? (c.value - c.of("low")) / range : 0, thick = p.h * .3f;
+            box(p.x, p.y + (p.h - thick) / 2, p.w, thick, {.2f, .22f, .26f}, opacity, 3);
+            box(p.x, p.y + (p.h - thick) / 2, p.w * part, thick, color, opacity, 3);
+            const float knob = p.h * .5f, at = p.x + part * p.w - knob / 2;
+            box(at, p.y, knob, p.h, {1, 1, 1}, opacity, 4);
+            ring(at, p.y, knob, p.h);
+            break;
+        }
+        case Kind::Toggle:
+            box(p.x, p.y, p.h, p.h, c.value > 0 ? color : Color{.2f, .22f, .26f}, opacity, 4);
+            if (c.value > 0)
+                box(p.x + p.h * .3f, p.y + p.h * .3f, p.h * .4f, p.h * .4f, {1, 1, 1}, opacity, 2);
+            ring(p.x, p.y, p.h, p.h);
+            words(p.x + p.h * 1.4f, std::max(0.f, p.w - p.h * 1.4f), 0, {1, 1, 1});
+            break;
+        default: break;
+        }
+    }
+    return out;
+}
+namespace {
+struct Screen : Behaviour {
+    Control c;
+    int channel;
+    bool sends = false; // Holds its channel on.
+    explicit Screen(const Component& full) : c(full), channel(full.values.contains("channel") ? int(full.values.at("channel")) : 0) {}
+    void hold(bool on) {
+        if (channel && on != sends)
+            world->send(channel, sends = on);
+    }
+    void start() override {
+        if (c.kind == Control::Kind::Toggle)
+            hold(c.value > 0);
+        if (c.kind == Control::Kind::Slider && !c.settings.text.empty())
+            c.value = world->kept(c.settings.text, c.value), world->keep(c.settings.text, c.value);
+    }
+    void update(float) override {
+        const int clicks = std::exchange(c.clicks, 0);
+        switch (c.kind) {
+        case Control::Kind::Canvas:
+            c.powered = channel && world->on(channel);
+            c.closed &= c.powered;
+            break;
+        case Control::Kind::Button:
+            hold(c.of("stays") > 0 ? sends != (clicks % 2 == 1) : clicks > 0); // Else on for one step.
+            break;
+        case Control::Kind::Toggle: hold(c.value > 0); break;
+        case Control::Kind::Slider:
+            if (c.settings.text.empty())
+                break;
+            if (std::exchange(c.changed, false))
+                world->keep(c.settings.text, c.value);
+            else
+                c.value = world->kept(c.settings.text, c.value); // Something else can change it too.
+            break;
+        default: break;
+        }
+    }
+    Control* control() override { return &c; }
+    std::vector<float> save() const override { return {c.value, float(c.open), float(c.closed), float(sends)}; }
+    void load(const std::vector<float>& v) override {
+        if (c.kind == Control::Kind::Toggle)
+            c.value = v.at(0);
+        c.open = v.at(1) > 0, c.closed = v.at(2) > 0;
+        if (c.kind == Control::Kind::Button && c.of("stays") > 0)
+            hold(v.at(3) > 0);
+    }
+};
+} // namespace
+std::vector<ComponentType> screenTypes() {
+    using Fields = std::vector<ComponentType::Field>;
+    auto with = [](float w, float h, Fields own, Color color = {1, 1, 1}) {
+        Fields all{{"anchor_x", .5f, 0, 1, false, "The place in the parent: 0 is its left side, 1 its right side"},
+                   {"anchor_y", .5f, 0, 1, false, "The place in the parent: 0 is its top, 1 its bottom"},
+                   {"x", 0, -10000, 10000, false, "To the right of that place, in units of the Canvas"},
+                   {"y", 0, -10000, 10000, false, "Down from that place, in units of the Canvas"},
+                   {"width", w, 0, 10000, false, "In units of the Canvas. With fill_x: the space at each side."},
+                   {"height", h, 0, 10000, false, "In units of the Canvas. With fill_y: the space above and below."},
+                   {"fill_x", 0, 0, 1, true, "As wide as the parent"},
+                   {"fill_y", 0, 0, 1, true, "As high as the parent"},
+                   {"red", color.r, 0, 1, false, ""}, {"green", color.g, 0, 1, false, ""}, {"blue", color.b, 0, 1, false, ""},
+                   {"opacity", 1, 0, 1, false, ""}};
+        all.insert(all.end(), own.begin(), own.end());
+        return all;
+    };
+    const ComponentType::Field size{"size", 24, 4, 400, false, "The height of the letters, in units of the Canvas"};
+    const Color blue{.13f, .45f, .62f};
+    auto make = makeBehaviour<Screen>;
+    using Needs = ComponentType::Needs;
+    return {{"Canvas", "A screen over the picture. Objects below it can have an Image, Text, Button, Slider or Toggle.",
+             {{"width", 1280, 100, 10000, false, "Units across a window of the same shape. All below it grows and shrinks with the window."},
+              {"height", 720, 100, 10000, false, "Units down"},
+              {"channel", 0, 0, 64, true, "Shows while this channel is on. 0 and no key: always."},
+              {"key", 0, 0, 1, true, "Tab, or Back on a gamepad, opens and closes it"},
+              {"menu", 0, 0, 1, true, "The player stands still and uses it with the mouse, the arrow keys, Enter or a gamepad. Esc closes it."},
+              {"order", 0, -100, 100, true, "Those with a higher number are in front"}},
+             Needs::Nothing, make, ""},
+            {"Image", "A picture, or a colored box without a file. Below a Canvas.", with(400, 300, {{"corner", 0, 0, 1000, false, "Round corners, for a box"}}), Needs::Nothing, make, ".png"},
+            {"Text", "Words. {coins} shows the kept number coins, and {setting.sound%} shows one in percent. Below a Canvas.",
+             with(400, 40, {size, {"align", 0, 0, 2, true, "0 left, 1 middle, 2 right"}}), Needs::Nothing, make, "", true},
+            {"Button", "Turns a channel on when the player clicks it. In a Canvas with menu on.",
+             with(240, 48, {size, {"channel", 0, 0, 64, true, "Goes on"}, {"stays", 0, 0, 1, true, "On until the next click. Else only for a moment."},
+                            {"closes", 0, 0, 1, true, "Also closes the menu"}}, blue), Needs::Nothing, make, "", true},
+            {"Slider", "Changes the kept number with the name in its text. setting.sound, setting.mouse and setting.view are settings of the game. In a Canvas with menu on.",
+             with(240, 28, {{"low", 0, -10000, 10000, false, "At the left end"}, {"high", 1, -10000, 10000, false, "At the right end"}, {"value", .5f, -10000, 10000, false, "When nothing kept the number yet"}}, blue),
+             Needs::Nothing, make, "", true},
+            {"Toggle", "Keeps a channel on or off. In a Canvas with menu on.",
+             with(240, 32, {size, {"channel", 0, 0, 64, true, "On while this is on"}, {"on", 0, 0, 1, true, "From the start"}}, blue), Needs::Nothing, make, "", true}};
+}
+} // namespace engine

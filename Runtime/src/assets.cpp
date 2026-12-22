@@ -410,6 +410,12 @@ void Level::validate() const {
               o.material.metallic <= 1) ||
             int(o.body) < 0 || int(o.body) > 2)
             throw std::runtime_error("Invalid object " + o.name);
+        for (size_t k = 0; k < o.details.size(); k++)
+            if (auto& s = o.details[k]; k >= 7 || s.show >= DetailStep::Show::Count || !(s.below > 0 && s.below <= 10) || (k && s.below >= o.details[k - 1].below) ||
+                s.level < 0 || s.level > 15 || s.model == "@terrain")
+                throw std::runtime_error("Invalid detail group on " + o.name + ": each step needs a smaller size than the one before");
+        if (!(o.detailBand >= 0 && o.detailBand <= .5f))
+            throw std::runtime_error("Invalid detail group on " + o.name);
         auto validPart = [](const ColliderPart& p) {
             auto s = p.size;
             return p.kind >= Collider::Box && p.kind <= Collider::Capsule && good(p.center) && good(p.rotation) && good(s) &&
@@ -438,7 +444,12 @@ void Level::validate() const {
             bool turns = j.type == BodyJoint::Type::Hinge;
             if (j.type >= BodyJoint::Type::Count || !good(j.anchor) || !good(j.axis) || !good(j.rope) || std::hypot(j.axis.x, j.axis.y, j.axis.z) < 1e-3f ||
                 std::hypot(j.rope.x, j.rope.y, j.rope.z) < .01f || !std::isfinite(j.low) || !std::isfinite(j.high) || j.low > 0 || j.high < 0 ||
-                (j.limited && j.low >= j.high) || (turns && (j.low < -3.1416f || j.high > 3.1416f)))
+                (j.limited && j.low >= j.high) || (turns && (j.low < -3.1416f || j.high > 3.1416f)) ||
+                std::any_of(j.axes.begin(), j.axes.end(), [&](auto& a) {
+                    return a.mode >= JointAxis::Mode::Count || a.drive >= JointAxis::Drive::Count || !(a.low <= 0 && a.high >= 0 && a.low >= -1e4f && a.high <= 1e4f) ||
+                           (a.mode == JointAxis::Mode::Limited && a.low >= a.high) || (&a - j.axes.data() >= 3 && (a.low < -3.1416f || a.high > 3.1416f)) ||
+                           !std::isfinite(a.target) || !(a.force >= 0 && a.force <= 1e9f) || !(a.bounces > 0 && a.bounces <= 60) || !(a.damping >= 0 && a.damping <= 100);
+                }))
                 throw std::runtime_error("Invalid joint on " + o.name);
             if (j.to < -1 || j.to >= int(objects.size()) || j.to == int(i))
                 throw std::runtime_error("A joint must lead to another object or the world: " + o.name);
@@ -448,7 +459,7 @@ void Level::validate() const {
         if (o.components.size() > 8)
             throw std::runtime_error("Use at most 8 components: " + o.name);
         for (auto& c : o.components)
-            if (!validComponentName(c.type) || c.values.size() > 32 ||
+            if (!validComponentName(c.type) || c.values.size() > 32 || c.text.size() > 1000 ||
                 std::any_of(c.values.begin(), c.values.end(), [](auto& v) { return !validComponentName(v.first) || !std::isfinite(v.second); }))
                 throw std::runtime_error("Invalid component on " + o.name);
         if (o.sound.start >= SoundSource::Start::Count || !(o.sound.volume >= 0 && o.sound.volume <= 1) || !(o.sound.reach >= 0 && o.sound.reach <= 10000) ||
@@ -496,9 +507,11 @@ template <class Fn> static void mapTerrain(Object& o, Fn fn) {
 }
 template <class Fn> static void mapFiles(Object& o, Fn fn) {
     o.model = mapFile(o.model, fn);
+    for (auto& s : o.details)
+        s.model = mapFile(s.model, fn);
     mapTerrain(o, fn);
     mapFiles(o.material, fn);
-    for (auto* file : {&o.materialFile, &o.prefab, &o.sound.file})
+    for (auto* file : {&o.materialFile, &o.physicsFile, &o.prefab, &o.sound.file})
         if (!file->empty())
             *file = fn(*file);
     for (auto& c : o.components)
@@ -725,6 +738,24 @@ void saveMaterial(const Material& material, const std::filesystem::path& path) {
     }
     std::filesystem::rename(temp, path);
 }
+PhysicsMaterial loadPhysicsMaterial(const std::filesystem::path& path) {
+    std::istringstream f(readText(path));
+    std::string version, extra;
+    PhysicsMaterial m;
+    if (!(f >> version >> m.friction >> m.bounce) || version != "PHYSICS1" || f >> extra || !(m.friction >= 0 && m.friction <= 2 && m.bounce >= 0 && m.bounce <= 1))
+        throw std::runtime_error("Invalid physics material file: " + path.string());
+    return m;
+}
+void savePhysicsMaterial(const PhysicsMaterial& m, const std::filesystem::path& path) {
+    auto temp = path;
+    temp += ".tmp";
+    {
+        std::ofstream f(temp);
+        f.exceptions(std::ios::failbit | std::ios::badbit);
+        f << std::setprecision(9) << "PHYSICS1\n" << m.friction << " " << m.bounce << "\n";
+    }
+    std::filesystem::rename(temp, path);
+}
 void Level::save(const std::filesystem::path& path) const {
     validate();
     // LEVEL3 stores asset paths relative to the level file, so a project folder can move.
@@ -876,6 +907,16 @@ void Level::save(const std::filesystem::path& path) const {
                 if (auto& file = objects[i].components[k].file; !file.empty())
                     f << i << " " << k << " " << std::quoted(relative(file)) << "\n";
     }
+    size_t texts = 0;
+    for (auto& o : objects)
+        texts += size_t(std::count_if(o.components.begin(), o.components.end(), [](auto& c) { return !c.text.empty(); }));
+    if (texts) {
+        f << "TEXTS " << texts << "\n";
+        for (size_t i = 0; i < objects.size(); i++)
+            for (size_t k = 0; k < objects[i].components.size(); k++)
+                if (auto& text = objects[i].components[k].text; !text.empty())
+                    f << i << " " << k << " " << std::quoted(text) << "\n";
+    }
     auto special = [](const Light& l) { return l.shadows || l.channel; };
     auto lamps = std::count_if(lights.begin(), lights.end(), special);
     if (lamps || sunColor.r != 1 || sunColor.g != 1 || sunColor.b != 1) {
@@ -883,6 +924,36 @@ void Level::save(const std::filesystem::path& path) const {
         for (size_t i = 0; i < lights.size(); i++)
             if (special(lights[i]))
                 f << i << " " << lights[i].shadows << " " << lights[i].channel << "\n";
+    }
+    std::string axes;
+    size_t configured = 0;
+    for (size_t i = 0; i < objects.size(); i++)
+        for (size_t k = 0; k < objects[i].joints.size(); k++) {
+            auto& j = objects[i].joints[k];
+            if (j.type != BodyJoint::Type::Configurable)
+                continue;
+            configured++, axes += std::format("{} {}", i, k);
+            for (auto& a : j.axes)
+                axes += std::format("  {} {} {} {} {} {} {} {}", int(a.mode), a.low, a.high, int(a.drive), a.target, a.force, a.bounces, a.damping);
+            axes += "\n";
+        }
+    if (configured)
+        f << "AXES " << configured << "\n" << axes;
+    if (auto n = std::count_if(objects.begin(), objects.end(), [](auto& o) { return !o.details.empty(); })) {
+        f << "DETAILS " << n << "\n";
+        for (size_t i = 0; i < objects.size(); i++) {
+            if (objects[i].details.empty())
+                continue;
+            f << i << " " << objects[i].detailBand << " " << objects[i].details.size() << "\n";
+            for (auto& s : objects[i].details)
+                f << int(s.show) << " " << s.below << " " << s.level << " " << std::quoted(mapFile(s.model, relative)) << "\n";
+        }
+    }
+    if (auto n = std::count_if(objects.begin(), objects.end(), [](auto& o) { return !o.physicsFile.empty(); })) {
+        f << "PHYSICS " << n << "\n";
+        for (size_t i = 0; i < objects.size(); i++)
+            if (!objects[i].physicsFile.empty())
+                f << i << " " << std::quoted(relative(objects[i].physicsFile)) << "\n";
     }
     f.close();
     std::filesystem::rename(temp, path);
@@ -1145,6 +1216,18 @@ Level Level::load(const std::filesystem::path& path, bool asSaved) {
         }
         more = bool(f >> magic);
     }
+    if (more && magic == "TEXTS") {
+        size_t n = 0, index = 0, k = 0;
+        if (!(f >> n) || n > level.objects.size() * 8)
+            throw std::runtime_error("Invalid component texts");
+        while (n--) {
+            std::string text;
+            if (!(f >> index >> k >> std::quoted(text)) || index >= level.objects.size() || k >= level.objects[index].components.size() || text.empty())
+                throw std::runtime_error("Invalid component texts");
+            level.objects[index].components[k].text = text;
+        }
+        more = bool(f >> magic);
+    }
     if (more && magic == "LAMPS") {
         size_t n = 0, index = 0;
         if (!(f >> level.sunColor >> n) || n > level.lights.size())
@@ -1155,6 +1238,53 @@ Level Level::load(const std::filesystem::path& path, bool asSaved) {
         }
         more = bool(f >> magic);
     }
+    if (more && magic == "AXES") {
+        size_t n = 0, index = 0, k = 0;
+        if (!(f >> n) || n > level.objects.size() * 8)
+            throw std::runtime_error("Invalid joint axes");
+        while (n--) {
+            if (!(f >> index >> k) || index >= level.objects.size() || k >= level.objects[index].joints.size())
+                throw std::runtime_error("Invalid joint axes");
+            for (auto& a : level.objects[index].joints[k].axes) {
+                int mode = 0, drive = 0;
+                if (!(f >> mode >> a.low >> a.high >> drive >> a.target >> a.force >> a.bounces >> a.damping) || mode < 0 || mode >= int(JointAxis::Mode::Count) || drive < 0 || drive >= int(JointAxis::Drive::Count))
+                    throw std::runtime_error("Invalid joint axes");
+                a.mode = JointAxis::Mode(mode), a.drive = JointAxis::Drive(drive);
+            }
+        }
+        more = bool(f >> magic);
+    }
+    if (more && magic == "DETAILS") {
+        size_t n = 0, index = 0, steps = 0;
+        if (!(f >> n) || n > level.objects.size())
+            throw std::runtime_error("Invalid detail groups");
+        while (n--) {
+            if (!(f >> index) || index >= level.objects.size() || !(f >> level.objects[index].detailBand >> steps) || steps > 7 || !level.objects[index].details.empty())
+                throw std::runtime_error("Invalid detail groups");
+            while (steps--) {
+                DetailStep s;
+                int show = 0;
+                if (!(f >> show >> s.below >> s.level >> std::quoted(s.model)) || show < 0 || show >= int(DetailStep::Show::Count))
+                    throw std::runtime_error("Invalid detail groups");
+                s.show = DetailStep::Show(show);
+                s.model = mapFile(mapFile(s.model, local), links.relinker(local, path));
+                level.objects[index].details.push_back(std::move(s));
+            }
+        }
+        more = bool(f >> magic);
+    }
+    if (more && magic == "PHYSICS") {
+        size_t n = 0, index = 0;
+        if (!(f >> n) || n > level.objects.size())
+            throw std::runtime_error("Invalid physics materials");
+        while (n--) {
+            std::string file;
+            if (!(f >> index >> std::quoted(file)) || index >= level.objects.size() || file.empty())
+                throw std::runtime_error("Invalid physics materials");
+            level.objects[index].physicsFile = links.relinker(local, path)(local(file));
+        }
+        more = bool(f >> magic);
+    }
     if (more)
         throw std::runtime_error("Trailing data");
     if (asSaved) {
@@ -1162,12 +1292,13 @@ Level Level::load(const std::filesystem::path& path, bool asSaved) {
         return level;
     }
     for (auto& o : level.objects)
-        if (!o.materialFile.empty()) {
-            try {
+        try { // On failure, keep the stored copy so the level still opens.
+            if (!o.physicsFile.empty())
+                o.use(loadPhysicsMaterial(o.physicsFile));
+            if (!o.materialFile.empty())
                 o.material = loadMaterial(o.materialFile);
-            } catch (const std::exception& e) { // Keep the stored copy so the level still opens.
-                warn("assets", "{}: {}. Using the values saved in the level.", o.name, e.what());
-            }
+        } catch (const std::exception& e) {
+            warn("assets", "{}: {}. Using the values saved in the level.", o.name, e.what());
         }
     level.validate();
     auto saved = level;
@@ -1385,7 +1516,7 @@ size_t packLevels(std::vector<std::pair<std::string, Level>> levels, const std::
     fs::create_directories(folder);
     for (auto& [name, level] : levels) {
         for (auto& o : level.objects)
-            o.prefab.clear(), o.materialFile.clear(); // The level holds their contents.
+            o.prefab.clear(), o.materialFile.clear(), o.physicsFile.clear(); // The level holds their contents.
         mapFiles(level, pack);
         level.save(folder / name);
     }
@@ -1430,12 +1561,16 @@ std::vector<std::filesystem::path> assetDependencies(const std::filesystem::path
                 continue;
             }
             o.model = mapFile(o.model, add);
+            for (auto& s : o.details)
+                mapFile(s.model, add);
             mapTerrain(o, add);
             if (!o.sound.file.empty())
                 add(o.sound.file);
             for (auto& c : o.components)
                 if (!c.file.empty())
                     add(c.file);
+            if (!o.physicsFile.empty())
+                add(o.physicsFile);
             if (!o.materialFile.empty())
                 add(o.materialFile);
             else

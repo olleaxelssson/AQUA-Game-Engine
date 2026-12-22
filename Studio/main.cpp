@@ -6,6 +6,7 @@
 #include <format>
 #include <engine/studio.hpp>
 #include <engine/component.hpp>
+#include <engine/navigation.hpp>
 #include <engine/simulation.hpp>
 #include <engine/log.hpp>
 #include <engine/math.hpp>
@@ -31,6 +32,8 @@
 #include <cmath>
 #include <fstream>
 #include "../Runtime/host/film.hpp"
+#include "../Runtime/host/interface.hpp"
+#include "../Runtime/host/poses.hpp"
 #include "check.hpp"
 #include "flux.hpp"
 #include "launch.hpp"
@@ -59,6 +62,7 @@ std::string pickFile(const char* filter, bool save = false, const char* defaultE
 }
 const char* levels = "Engine scene\0*.level\0";
 const char* materials = "Material\0*.material\0";
+const char* physicsFiles = "Physics material\0*.physics\0";
 const char* prefabs = "Prefab\0*.prefab\0";
 const char* models = "Models (OBJ, glTF, GLB)\0*.obj;*.gltf;*.glb\0";
 const char* images = "Texture\0*.png;*.jpg;*.jpeg;*.bmp;*.tga;*.ppm\0";
@@ -306,6 +310,9 @@ struct Studio : entry::AppI {
             check.forest |= check.enabled && arg == "--forest-check";
             check.components |= check.enabled && arg == "--component-check";
             check.colliderCheck |= check.enabled && arg == "--collider-check";
+            if (arg == "--clicks" && i + 1 < argc)
+                for (std::istringstream list(argv[i + 1]); list.good();)
+                    std::getline(list, check.steps.emplace_back(), '|');
             check.stopRecover |= arg == "--stop-recover";
             check.stopBig |= arg == "--stop-big";
             check.terrain |= check.enabled && arg == "--terrain-check";
@@ -781,28 +788,38 @@ struct Studio : entry::AppI {
         file = path;
         savedRevision = revision;
     }
-    // Copies the primary's material to every object linked to the same file, so edits are shared.
+    // Copies the primary's materials to every object linked to the same file, so edits are shared.
     void shareMaterials() {
-        if (sim || level.objects.empty() || level.objects[selected].materialFile.empty())
+        if (sim || level.objects.empty())
             return;
         auto& source = level.objects[selected];
-        for (auto& o : level.objects)
-            if (&o != &source && o.materialFile == source.materialFile)
+        for (auto& o : level.objects) {
+            if (&o != &source && !o.materialFile.empty() && o.materialFile == source.materialFile)
                 o.material = source.material;
+            if (&o != &source && !o.physicsFile.empty() && o.physicsFile == source.physicsFile)
+                o.use({source.friction, source.bounce});
+        }
     }
     // Writes a shared material when it differs from its file, and gives it to the other tabs, also in their undo steps:
     // saving one of them later must not write the earlier values back.
     void shareMaterial(const Material& material, const std::string& path) {
+        shareFile(material, path, loadMaterial, saveMaterial, &Object::materialFile, [](Object& o, auto& m) { o.material = m; });
+    }
+    void sharePhysics(const PhysicsMaterial& material, const std::string& path) {
+        shareFile(material, path, loadPhysicsMaterial, savePhysicsMaterial, &Object::physicsFile, [](Object& o, auto& m) { o.use(m); });
+    }
+    template <class T, class Use>
+    void shareFile(const T& value, const std::string& path, T (*load)(const fs::path&), void (*save)(const T&, const fs::path&), std::string Object::*link, Use use) {
         try {
-            if (loadMaterial(path) == material)
+            if (load(path) == value)
                 return;
         } catch (const std::exception&) { // No file yet, or a bad one: write it.
         }
-        saveMaterial(material, path);
+        save(value, path);
         auto give = [&](Level& other) {
             for (auto& o : other.objects)
-                if (!o.materialFile.empty() && samePath(o.materialFile, path))
-                    o.material = material;
+                if (!(o.*link).empty() && samePath(o.*link, path))
+                    use(o, value);
         };
         for (int i = 0; i < int(scenes.size()); i++)
             if (i != active) {
@@ -819,6 +836,9 @@ struct Studio : entry::AppI {
         for (auto& o : level.objects)
             if (!o.materialFile.empty() && written.insert(o.materialFile).second)
                 shareMaterial(o.material, o.materialFile);
+        for (auto& o : level.objects)
+            if (!o.physicsFile.empty() && written.insert(o.physicsFile).second)
+                sharePhysics({o.friction, o.bounce}, o.physicsFile);
         level.save(path);
         dropAutosave(); // Of the earlier name, after Save as.
         markSaved(path);
@@ -883,6 +903,17 @@ struct Studio : entry::AppI {
             selection = keep;
             message = "Applied " + fs::path(path).filename().string() + " to " + std::to_string(keep.size()) +
                       (keep.size() == 1 ? " object" : " objects");
+        } else if (ext == ".physics") {
+            auto material = loadPhysicsMaterial(path);
+            auto ids = chosen();
+            std::erase_if(ids, [&](int i) { return level.objects[i].body == Body::None; });
+            if (ids.empty())
+                throw std::runtime_error("Select an object with a body before applying a physics material");
+            history(level);
+            for (int i : ids) // In place: the Inspector holds a reference to the object.
+                level.objects[i].use(material), level.objects[i].physicsFile = fs::absolute(path).lexically_normal().string();
+            auto n = ids.size();
+            message = std::format("Applied {} to {} object{}", fs::path(path).filename().string(), n, n == 1 ? "" : "s");
         } else if (ext == ".level")
             openScene(path); // A new tab, or the level's existing tab.
         else if (ext == ".sequence")
@@ -1247,6 +1278,8 @@ struct Studio : entry::AppI {
             return "environment";
         if (ext == ".material")
             return "material";
+        if (ext == ".physics")
+            return "physics";
         if (ext == ".prefab")
             return "prefab";
         if (ext == ".sequence")
@@ -1775,6 +1808,9 @@ struct Studio : entry::AppI {
 #include "developer.inl"
 #include "terrain.inl"
 #include "components.inl"
+#include "details.inl"
+#include "screens.inl"
+#include "walking.inl"
 #include "timeline.inl"
 #include "animator.inl"
 #include "pixels.inl"
@@ -1865,7 +1901,7 @@ struct Studio : entry::AppI {
                 if(ui::GetContentRegionAvail().x>193*scaleFactor())ui::SameLine();
                 ui::Checkbox("Cast shadow", &o.cast);
                 changed();
-                if (!o.terrain && !o.model.empty()) {
+                if (!o.terrain && !o.model.empty() && o.details.empty()) {
                     ui::Checkbox("Impostor when far", &o.impostor);
                     if (ui::IsItemHovered())
                         ui::SetTooltip("Far away, draw pictures of the object in place of its mesh.\nFor trees and rocks that repeat. Uses about 23 MB for each model.");
@@ -1885,7 +1921,9 @@ struct Studio : entry::AppI {
                 } else
                     vectorFields("Scale",t.scale.x,t.scale.y,t.scale.z,.02f,true);
                 }
-                if (ui::CollapsingHeader("Material", ImGuiTreeNodeFlags_DefaultOpen)) {
+                bool lookShown = ui::CollapsingHeader("Material", ImGuiTreeNodeFlags_DefaultOpen);
+                check.mark("material");
+                if (lookShown) {
                     auto& m = o.material;
                     if (!o.materialFile.empty()) {
                         int users = int(std::count_if(level.objects.begin(), level.objects.end(),
@@ -1976,7 +2014,9 @@ struct Studio : entry::AppI {
                             ui::SliderFloat("##mass", &o.mass, .1f, 100, "Mass %.1f kg", ImGuiSliderFlags_AlwaysClamp);
                             check.mark("mass");
                             changed();
+                            physicsFields(o);
                             ui::SliderFloat("##friction", &o.friction, 0, 2, "Friction %.2f", ImGuiSliderFlags_AlwaysClamp);
+                            check.mark("friction");
                             changed();
                             ui::SliderFloat("##bounce", &o.bounce, 0, 1, "Bounce %.2f", ImGuiSliderFlags_AlwaysClamp);
                             changed();
@@ -2007,6 +2047,8 @@ struct Studio : entry::AppI {
                 }
             }
         }
+        if (!sim && !level.objects.empty())
+            detailFields(level.objects[selected]);
         if (!sim && !level.objects.empty() && level.objects[selected].role == GameRole::None)
             soundFields(), componentFields();
         ui::Spacing();
@@ -2447,6 +2489,7 @@ struct Studio : entry::AppI {
             if (auto ray = mouseRay(true))
                 if (auto hit = gpu->pick(level, level.matrices(), camera.eye, *ray))
                     attempt([&] { addScript(int(*hit), *script); });
+        screenFrame();
         if (!walker)
             orbit();
         auto shownCamera = walker ? walkCamera() : camera;
@@ -2500,7 +2543,7 @@ struct Studio : entry::AppI {
             pick(poses);
         } else if (auto through = cutFrame(poses))
             shownCamera = *through;
-        else if (!walker && !sculpt(poses, float(bx::toSeconds<double>(timer.getDeltaTime()))) && !gizmo(poses))
+        else if (!walker && !(sim && screens.menu()) && !sculpt(poses, float(bx::toSeconds<double>(timer.getDeltaTime()))) && !gizmo(poses))
             pick(poses);
         if (parts)
             if (parts->film()) {
@@ -2556,11 +2599,13 @@ struct Studio : entry::AppI {
         updatePreviews();
         gpu->show(Lighting::View(renderView));
         gpu->detail(detailError);
+        gpu->forceDetail(sim || shownDetail < 0 ? std::nullopt : std::optional{std::pair{size_t(selected), shownDetail}});
         gpu->fullTextureDistance(textureDistance);
         if (check.forest && (check.frame == 40 || check.frame == 65 || check.frame == 73))
             std::ofstream(engineRoot / "texture.log", std::ios::app) << textureDistance << "\n";
         gpu->plantLimit(plantLimit);
         gpu->air(air);
+        showParticles(poses);
         gpu->grass(grass, float(windSeconds), sim.has_value());
         if (check.forest && (check.frame == 40 || check.frame == 65 || check.frame == 73))
             std::ofstream(engineRoot / "grass.log", std::ios::app) << grass.density << " " << grass.height << " " << grass.width << "\n";

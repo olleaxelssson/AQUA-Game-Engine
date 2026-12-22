@@ -207,6 +207,8 @@ static Quat sample(const Rig::Track& t, float time) {
     return {axis(&Quat::x), axis(&Quat::y), axis(&Quat::z), axis(&Quat::w)};
 }
 std::vector<Matrix> Rig::solve(const Motion& motion) const {
+    if (motion.nodes.size() == rest.size())
+        return motion.nodes;
     auto now = rest;
     bool first = true;
     for (auto& layer : motion.layers) {

@@ -1,0 +1,15 @@
+# Examples
+
+Small levels that show one feature each. Open `Examples.aqua-proj` in AQUA, open a level from `Levels/` and click **Play**.
+
+| Level | Shows | Try |
+|---|---|---|
+| Materials | Physics materials: friction and bounce shared by many objects | Change `Assets/Materials/*.physics` in the Inspector |
+| Detail | Detail groups: a simpler mesh, an impostor or nothing when an object is small on the screen | Open **Detail group** and select a step to see it |
+| Particles | Smoke, sparks and a fountain | Select one: it also runs while you edit |
+| Joints | Configurable joints: a driven carousel, a platform on a spring, a cart that a motor pulls, a hanging arm | **Body and parent > Joints** |
+| Ragdoll | Characters that go from animation to physics | The ball touches an invisible zone, and that turns channel 1 on |
+| Navigation | Characters that find their way, a closed door and a jump | Step on the blue plate: the door opens, and the courier can take the short way. Select **Walkable floor** and turn on **Show the walkable floor** |
+| Settings | A settings menu made of components | Press Tab. Use the mouse, or the arrow keys and Enter |
+
+`Scripts\TestFeatures.ps1` opens each level in AQUA, changes it with commands and with the mouse, exports it, and compares the game with AQUA on Direct3D 11, Vulkan and OpenGL. `-Only Joints,Settings` selects levels.

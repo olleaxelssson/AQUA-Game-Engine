@@ -1,6 +1,12 @@
 #include "internal.hpp"
 #include <meshoptimizer.h>
 namespace engine {
+int pickDetail(const std::vector<DetailStep>& steps, float size, int last, float band) {
+    int step = 0;
+    while (step < int(steps.size()) && size < steps[step].below * (step < last ? 1 + band : 1 - band))
+        step++;
+    return step;
+}
 DetailedMesh withDetail(std::vector<LitVertex> mesh) {
     DetailedMesh out{std::move(mesh), {}};
     auto full = uint32_t(out.vertices.size());

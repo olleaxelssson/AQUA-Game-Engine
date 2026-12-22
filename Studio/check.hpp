@@ -17,12 +17,16 @@ struct EditorCheck {
     int clearedAt = 0, stage = 0;
     bool won = false, stopBig = false; // stopBig: end the component check in the big view.
     bool enabled = false, hub = false; // hub: the project hub schedule instead of the editor one.
+    std::vector<std::string> steps; // From --clicks a|b|c: the marks to click, ten frames apart. "slide:<mark>" drags to the right, "type:<text>" types and presses Enter, "key:Tab" presses Tab.
     std::string log = "ui.log";
     std::map<std::string, ImVec2> where; // Centre of each marked widget in the last frame it was drawn.
     void mark(const std::string& name) {
         if (enabled) {
             auto a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-            where[name] = {(a.x + b.x) / 2, (a.y + b.y) / 2};
+            auto mid = where[name] = {(a.x + b.x) / 2, (a.y + b.y) / 2};
+            if (size_t next = size_t(std::max(0, frame - 3)) / 10; next < steps.size() && steps[next].ends_with(name) &&
+                !ImGui::IsRectVisible(mid, {mid.x + 1, mid.y + 1}))
+                ImGui::SetScrollHereY(); // The next step finds it in view.
         }
     }
     void input(entry::MouseState& m) {
@@ -255,6 +259,28 @@ struct EditorCheck {
             click(146, "tools");
             click(156, "campaign");
             click(168, "enable menu");
+            return;
+        }
+        if (!steps.empty()) {
+            size_t at = size_t(std::max(0, frame - 8)) / 10;
+            if (at >= steps.size())
+                return;
+            const int now = int(at) * 10 + 8;
+            if (auto& s = steps[at]; s.starts_with("type:")) {
+                if (frame == now)
+                    for (char c : s.substr(5)) {
+                        const uint8_t ch[4] = {uint8_t(c), 0, 0, 0};
+                        inputChar(1, ch);
+                    }
+                inputSetKeyState(entry::Key::Return, 0, frame == now + 5);
+            } else if (s == "key:Tab")
+                inputSetKeyState(entry::Key::Tab, 0, frame > now && frame < now + 5);
+            else if (!s.starts_with("slide:"))
+                click(now, s.c_str());
+            else if (auto it = where.find(s.substr(6)); it != where.end() && frame < now + 9) {
+                m.m_mx = int(it->second.x) + std::max(0, frame - now - 2) * 8, m.m_my = int(it->second.y);
+                m.m_buttons[entry::MouseButton::Left] = frame > now + 1 && frame < now + 8;
+            }
             return;
         }
         if (colliderCheck) {

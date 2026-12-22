@@ -63,6 +63,10 @@ A dynamic object on the plate also holds the switch.
 | Motor | Turns hinges and moves sliders | `turn` in degrees per second for a hinge, `slide` in meters per second for a slider, `force`, `channel`, `back` to run back while the channel is off |
 | Spring | Pulls hinges and sliders back to the start, and makes ropes stretch | `bounces` each second, `damping`: 1 stops without swinging |
 | Break | Lets go of the joints when the pull is too strong | `force` in newton. A thing that hangs still pulls with about 10 for each kilogram |
+| Particles | Smoke, sparks, water | See **Make particles** below |
+| Ragdoll | An imported character falls with loose limbs | See **Let a character fall** below |
+| Navigation, Agent, Obstacle, Link | Characters find their way around walls and closed doors | See **Let a character find its way** below |
+| Canvas, Image, Text, Button, Slider, Toggle | Menus and scores over the picture | See **Make a menu** below |
 
 - A channel is a number that connects components. With channel 0, Spin and Move always run.
 - Spin and Move need an object that is not Dynamic. Switch, Push, Vanish and Exit need a body or a trigger.
@@ -223,6 +227,51 @@ Studio and Player keep an editable or loaded level separate from the running sim
 `Regions` manages the lifetime of streamed objects. If you unload them yourself, call `parts.remove(indices)` once. It detaches the bodies, sends the last contact events and saves script state before it clears the objects. Calling `physics.remove(indices)` first clears the data that the scripts need. To reload, call `physics.add` before `parts.add` and pass the saved memory to `parts.add`.
 
 In a behaviour, `world` has `move`, `show`, `find` (objects by name), `leave`, `keep`, `kept`, `play` (the sound of an object, see [Sound.md](Sound.md)), `send`, `on`, `object` and `physics`. `self` is the object's index. An error stops that component only, and goes to the log. Studio does not have the types of your program: it shows a message and keeps them in the file. To have a type in both, put it in `GameScripts/` and add the file to your program too.
+
+## Make particles
+
+1. Add **Particles** to an object. Particles leave along the object's own Y direction. The preview runs while the object is selected.
+2. Set `rate` and `life`. Together they give the number of particles. `most` is the limit.
+3. Set the size, the color and the opacity at the start and at the end. Set a `.png` file for a soft shape.
+4. To start them from a Switch, set `channel`.
+
+One picture has at most 16,384 particles, and the nearest ones stay. Particles have no fog and no shadow, and they show a hard line where they meet a surface.
+
+## Let a character fall
+
+1. Add **Ragdoll** to the object that has the character below it, together with Animate or Walk.
+2. Set `channel`. While that channel is on, the bodies move the bones. When it goes off, the clips continue at once.
+3. For a fall after a hit, set `touch` and give the object a body.
+4. Keep `stiffness` at 0 for loose limbs. With a few newton meters, a character that stands straight stays up.
+
+AQUA makes one body for each bone that has enough skin. Small parts, such as fingers, follow the bone above them. All bones have the same `bend` and `twist` limits. A saved game does not keep the pose of a fallen character.
+
+## Let a character find its way
+
+1. Make an empty object in the middle of the level and add **Navigation**. Set `width`, `height` and `depth` so that the area contains all floors. Turn on **Show the walkable floor**. Characters can walk on the blue parts.
+2. If a doorway has no blue floor, make `radius` or `cell` smaller. The area uses the static bodies that are there when play starts.
+3. Add **Agent** to the object that moves. It must have no parent. Set `goal` to the name of an object, or to `player`. Add **Walk** for an imported character.
+4. Add **Obstacle** to each door, lift or crate that moves. Agents take another way while it blocks theirs.
+5. For a gap or a ladder, add **Link** to an object at one end. `x`, `y` and `z` go from there to the other end. The green line shows it.
+
+- An agent that cannot reach its goal goes to the nearest place that it can reach. It continues when a way opens.
+- `arrived` turns a channel on at the goal. `channel` lets the agent walk only while that channel is on.
+- During Play, the overlay shows each route: yellow goes to the goal, red ends before it.
+- Agents do not avoid each other.
+- A script gets a route with `world->navigation()->route(from, to)`. Include `<engine/navigation.hpp>`.
+
+## Make a menu
+
+1. Make an empty object and add **Canvas**. Its `width` and `height` are the units for all that is in it. The picture grows and shrinks with the window.
+2. Make objects below it, and add Image, Text, Button, Slider or Toggle. Each one is placed in its parent: `anchor_x` 0 is the left side, 0.5 the middle, 1 the right side. `x` and `y` move it from there. `fill_x` and `fill_y` make it as large as the parent.
+3. For a menu, turn on `menu`. The mouse is free and the player stands still. Turn on `key` to open and close it with Tab, or set `channel` to open it from a Switch.
+4. Connect it to the game. A Button and a Toggle turn a channel on. A Slider changes the kept number with its name, and scripts read it with `world->kept("name")`.
+5. To show a number, write its name in braces in a text: `{coins}`, or `{setting.sound%}` for percent.
+
+- The names `setting.sound`, `setting.mouse` and `setting.view` are the player's own settings. The game saves them.
+- The arrow keys or the left stick move the selection and change sliders. Enter or A clicks. Esc or B closes a menu that has a key or a channel.
+- Without `menu`, a Canvas only shows things. Only the menu in front takes input. The game does not pause.
+- Select an object of a closed menu to see the menu while you edit. Change places in the Inspector: you cannot drag them in the picture.
 
 ## Animate a character
 

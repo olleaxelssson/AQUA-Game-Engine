@@ -13,3 +13,5 @@ Resizing restarts measurement. Wait for the results screen before exiting. **R**
 Compare runs at the same resolution and renderer with other GPU workloads closed. Average FPS uses the total elapsed time. The p99 time shows how slow the slowest 1% of frames were at the threshold. Lower is better.
 
 Run `powershell -File Scripts\TestCanopy.ps1` from the engine root for an automated Direct3D 11 run and log checks. Pass `-Run Projects/Canopy/Results/<folder>` to verify an existing run. The test fails when Grove is less than 1.3 times as fast as Full mesh: then a frame limit or another program held the run back. Close other programs that use the GPU and run it again.
+
+For comparisons, run `Canopy.exe --d3d11 --auto-exit` with `--detail-groups` (trees become impostors below 20 % of the picture's height) or `--particles` (ten clouds of 500 particles).

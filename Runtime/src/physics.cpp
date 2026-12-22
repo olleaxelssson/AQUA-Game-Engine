@@ -30,7 +30,10 @@
 #include <Jolt/Physics/Constraints/FixedConstraint.h>
 #include <Jolt/Physics/Constraints/HingeConstraint.h>
 #include <Jolt/Physics/Constraints/PointConstraint.h>
+#include <Jolt/Physics/Constraints/SixDOFConstraint.h>
 #include <Jolt/Physics/Constraints/SliderConstraint.h>
+#include <Jolt/Physics/Constraints/SwingTwistConstraint.h>
+#include <Jolt/Physics/Ragdoll/Ragdoll.h>
 #include <map>
 #include <mutex>
 #include <numeric>
@@ -264,6 +267,8 @@ struct Listener : JPH::ContactListener {
         if (first == objects.end() || second == objects.end()) // Physics::remove took one out, and has told about it.
             return;
         auto i = first->second, k = second->second;
+        if (i == k) // Two bones of one character.
+            return;
         std::lock_guard hold(lock);
         events.push_back({std::min(i, k), std::max(i, k), begin, trigger, speed});
     }
@@ -511,6 +516,34 @@ void Physics::add(const std::vector<size_t>& at, const Level& level, const Shape
                 if (link.limited)
                     s.mLimitsMin = link.low, s.mLimitsMax = link.high;
                 create(s);
+            } else if (link.type == BodyJoint::Type::Configurable) {
+                using Axis = JPH::SixDOFConstraintSettings::EAxis;
+                JPH::SixDOFConstraintSettings s;
+                s.mPosition1 = s.mPosition2 = at;
+                s.mAxisX1 = s.mAxisX2 = self.GetRotation().RotateAxisX();
+                s.mAxisY1 = s.mAxisY2 = self.GetRotation().RotateAxisY();
+                s.mSwingType = JPH::ESwingType::Pyramid; // For limits that differ on the two sides.
+                for (int k = 0; k < 6; k++) {
+                    auto& a = link.axes[k];
+                    if (a.mode == JointAxis::Mode::Locked)
+                        s.MakeFixedAxis(Axis(k));
+                    else if (a.mode == JointAxis::Mode::Limited)
+                        s.SetLimitedAxis(Axis(k), k < 3 ? a.low : std::max(a.low, -JPH::JPH_PI), k < 3 ? a.high : std::min(a.high, JPH::JPH_PI));
+                    s.mMotorSettings[k] = {a.bounces, a.damping, a.force, a.force};
+                }
+                create(s);
+                auto& c = static_cast<JPH::SixDOFConstraint&>(*made);
+                float place[6]{}, speed[6]{};
+                for (int k = 0; k < 6; k++) {
+                    auto& a = link.axes[k];
+                    if (a.mode == JointAxis::Mode::Locked || a.drive == JointAxis::Drive::None)
+                        continue;
+                    const bool goes = a.drive == JointAxis::Drive::Position;
+                    (goes ? place : speed)[k] = a.target;
+                    c.SetMotorState(Axis(k), goes ? JPH::EMotorState::Position : JPH::EMotorState::Velocity);
+                }
+                c.SetTargetPositionCS({place[0], place[1], place[2]}), c.SetTargetVelocityCS({speed[0], speed[1], speed[2]});
+                c.SetTargetOrientationCS(JPH::Quat::sEulerAngles({place[3], place[4], place[5]})), c.SetTargetAngularVelocityCS({speed[3], speed[4], speed[5]});
             } else {
                 JPH::DistanceConstraintSettings s;
                 s.mPoint1 = at + j(link.rope);
@@ -657,7 +690,44 @@ Vec3 Physics::standing(Vec3 at) const {
         at = floor->point;
     return {at.x, at.y + .1f, at.z};
 }
-std::optional<Physics::Hit> Physics::raycast(Vec3 from, Vec3 direction, float length, uint16_t layers) const {
+std::vector<Physics::Surface> Physics::surfaces(Vec3 low, Vec3 high, const std::function<bool(size_t)>& use) const {
+    struct Used : JPH::BodyFilter {
+        const Data* d;
+        const std::function<bool(size_t)>* use;
+        bool ShouldCollideLocked(const JPH::Body& b) const override {
+            auto it = d->listener.objects.find(b.GetID().GetIndexAndSequenceNumber());
+            return it != d->listener.objects.end() && !b.IsSensor() && (*use)(it->second);
+        }
+    } filter;
+    filter.d = data.get(), filter.use = &use;
+    JPH::AllHitCollisionCollector<JPH::TransformedShapeCollector> found;
+    const JPH::AABox bounds(j(low), j(high));
+    data->system.GetNarrowPhaseQuery().CollectTransformedShapes(bounds, found, {}, {}, filter);
+    std::vector<Surface> out;
+    for (auto& shape : found.mHits) {
+        auto& s = out.emplace_back(Surface{{}, shape.mShape->GetType() == JPH::EShapeType::Convex});
+        JPH::Shape::GetTrianglesContext context;
+        shape.GetTrianglesStart(context, bounds, JPH::RVec3::sZero());
+        JPH::Float3 corners[3 * 256];
+        while (int n = shape.GetTrianglesNext(context, 256, corners))
+            for (int k = 0; k < 3 * n; k++)
+                s.triangles.push_back({corners[k].x, corners[k].y, corners[k].z});
+    }
+    return out;
+}
+std::optional<Physics::Box> Physics::box(size_t object) const {
+    auto id = data->ids.at(object);
+    auto& api = data->system.GetBodyInterface();
+    if (id.IsInvalid() || !api.IsAdded(id))
+        return std::nullopt;
+    auto shape = api.GetTransformedShape(id);
+    auto local = shape.mShape->GetLocalBounds();
+    auto pose = shape.GetCenterOfMassTransform();
+    auto v = [](JPH::Vec3 p) { return Vec3{p.GetX(), p.GetY(), p.GetZ()}; };
+    auto half = local.GetExtent();
+    return Box{v(pose * local.GetCenter()), {v(pose.GetAxisX() * half.GetX()), v(pose.GetAxisY() * half.GetY()), v(pose.GetAxisZ() * half.GetZ())}};
+}
+std::optional<Physics::Hit> Physics::raycast(Vec3 from, Vec3 direction, float length, uint16_t layers, size_t without) const {
     auto dir = j(direction);
     if (!(length > 0 && length < 1e6f) || dir.IsNaN() || !(dir.Length() > 1e-6f))
         throw std::invalid_argument("Invalid ray");
@@ -670,8 +740,12 @@ std::optional<Physics::Hit> Physics::raycast(Vec3 from, Vec3 direction, float le
     } layerFilter;
     layerFilter.mask = layers;
     struct Solid : JPH::BodyFilter {
+        JPH::BodyID without;
+        bool ShouldCollide(const JPH::BodyID& id) const override { return id != without; }
         bool ShouldCollideLocked(const JPH::Body& body) const override { return !body.IsSensor(); }
     } bodyFilter;
+    if (without < data->ids.size())
+        bodyFilter.without = data->ids[without];
     JPH::RRayCast ray{j(from), dir * length};
     JPH::RayCastResult result;
     if (!data->system.GetNarrowPhaseQuery().CastRay(ray, result, {}, layerFilter, bodyFilter))
@@ -805,6 +879,11 @@ float Physics::strain(size_t object) const {
             pull = std::hypot(across[0], across[1], c.GetTotalLambdaPositionLimits() + c.GetTotalLambdaMotor());
             break;
         }
+        case JPH::EConstraintSubType::SixDOF: {
+            auto& c = static_cast<JPH::SixDOFConstraint&>(*l.constraint);
+            pull = (c.GetTotalLambdaPosition() + c.GetTotalLambdaMotorTranslation()).Length();
+            break;
+        }
         default: break;
         }
         most = std::max(most, pull / data->last);
@@ -819,6 +898,95 @@ void Physics::unjoin(size_t object) {
         data->system.RemoveConstraint(l.constraint);
         return true;
     });
+}
+struct Ragdoll::Data {
+    Physics::Data& world;
+    JPH::Ref<JPH::Ragdoll> bodies;
+    std::vector<JPH::Vec3> at;
+};
+static JPH::Mat44 rigid(const Matrix& m) {
+    auto col = [&](int i) { return JPH::Vec4(m.m[i], m.m[i + 1], m.m[i + 2], 0); };
+    auto turn = JPH::Mat44(col(0), col(4), col(8), JPH::Vec4(0, 0, 0, 1)).GetQuaternion().Normalized();
+    return JPH::Mat44::sRotationTranslation(turn, {m.m[12], m.m[13], m.m[14]});
+}
+Ragdoll::Ragdoll(Physics& physics, size_t object, const std::vector<Bone>& bones, const Settings& how) {
+    auto& w = *physics.data;
+    auto& o = w.level.objects.at(object);
+    if (bones.empty() || bones.size() > 64 || !(how.mass > 0) || !(how.bend >= 0 && how.bend <= bx::kPi) || !(how.twist >= 0 && how.twist <= bx::kPi) || !(how.stiffness >= 0))
+        throw std::invalid_argument("Invalid ragdoll");
+    JPH::Ref<JPH::RagdollSettings> all = new JPH::RagdollSettings;
+    all->mSkeleton = new JPH::Skeleton;
+    JPH::Array<JPH::Mat44> rest, start;
+    std::vector<JPH::Vec3> at;
+    float volume = 0;
+    for (size_t i = 0; i < bones.size(); i++) {
+        auto& b = bones[i];
+        if ((b.parent < 0) != (i == 0) || b.parent >= int(i) || b.points.empty())
+            throw std::invalid_argument("Invalid ragdoll");
+        all->mSkeleton->AddJoint(std::to_string(i), b.parent);
+        at.push_back(j(b.at));
+        JPH::Array<JPH::Vec3> points;
+        auto lo = JPH::Vec3::sReplicate(FLT_MAX), hi = -lo, middle = JPH::Vec3::sZero();
+        for (auto& p : b.points)
+            points.push_back(j(p) - at[i]), lo = JPH::Vec3::sMin(lo, points.back()), hi = JPH::Vec3::sMax(hi, points.back()), middle += points.back() / float(b.points.size());
+        JPH::RagdollSettings::Part part;
+        JPH::RefConst<JPH::Shape> shape;
+        if (auto hull = JPH::ConvexHullShapeSettings(points, .01f).Create(); hull.IsValid())
+            shape = hull.Get();
+        else // Flat.
+            shape = new JPH::RotatedTranslatedShape((lo + hi) / 2, JPH::Quat::sIdentity(), new JPH::BoxShape(JPH::Vec3::sMax((hi - lo) / 2, JPH::Vec3::sReplicate(.02f)), .01f));
+        part.SetShape(shape);
+        volume += shape->GetVolume();
+        part.mPosition = at[i];
+        part.mMotionType = JPH::EMotionType::Dynamic;
+        part.mMotionQuality = JPH::EMotionQuality::LinearCast;
+        part.mObjectLayer = JPH::ObjectLayerPairFilterMask::sGetObjectLayer(uint16_t(1u << o.layer), o.collides);
+        part.mFriction = o.friction, part.mRestitution = 0;
+        part.mAngularDamping = .2f;
+        if (b.parent >= 0) {
+            auto* s = new JPH::SwingTwistConstraintSettings;
+            s->mPosition1 = s->mPosition2 = at[i];
+            s->mTwistAxis1 = s->mTwistAxis2 = middle.NormalizedOr(-JPH::Vec3::sAxisY());
+            s->mPlaneAxis1 = s->mPlaneAxis2 = s->mTwistAxis1.GetNormalizedPerpendicular();
+            s->mNormalHalfConeAngle = s->mPlaneHalfConeAngle = how.bend;
+            s->mTwistMinAngle = -how.twist, s->mTwistMaxAngle = how.twist;
+            s->mMaxFrictionTorque = how.stiffness;
+            part.mToParent = s;
+        }
+        all->mParts.push_back(part);
+        rest.push_back(JPH::Mat44::sTranslation(at[i]));
+        start.push_back(rigid(b.now) * rest.back());
+    }
+    for (auto& p : all->mParts) {
+        p.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
+        p.mMassPropertiesOverride.mMass = std::max(how.mass * p.GetShape()->GetVolume() / volume, how.mass * .005f);
+    }
+    all->Stabilize();
+    all->DisableParentChildCollisions(rest.data());
+    data = std::make_unique<Data>(w, all->CreateRagdoll(w.groups + 1, 0, &w.system), std::move(at));
+    if (!data->bodies)
+        throw std::runtime_error("Too many bodies for a ragdoll");
+    w.groups++;
+    auto& d = *data;
+    d.bodies->SetPose(JPH::RVec3::sZero(), start.data());
+    for (auto& id : d.bodies->GetBodyIDs())
+        w.listener.objects[id.GetIndexAndSequenceNumber()] = object;
+    d.bodies->AddToPhysicsSystem(JPH::EActivation::Activate);
+    d.bodies->SetLinearVelocity(j(how.velocity));
+}
+Ragdoll::~Ragdoll() {
+    if (data) // The IDs stay in the list, so that the ends of its contacts are told in the next step.
+        data->bodies->RemoveFromPhysicsSystem();
+}
+std::vector<Matrix> Ragdoll::now() const {
+    std::vector<Matrix> out;
+    for (size_t i = 0; i < data->at.size(); i++) {
+        auto m = data->world.system.GetBodyInterface().GetWorldTransform(data->bodies->GetBodyID(int(i))) * JPH::Mat44::sTranslation(-data->at[i]);
+        for (int c = 0; c < 4; c++)
+            for (int r = 0; r < 4; r++)
+                (c + r ? out.back() : out.emplace_back()).m[4 * c + r] = m.GetColumn4(c)[r];
+    }
+    return out;
 }
 struct Character::Data {
     Physics::Data& world;

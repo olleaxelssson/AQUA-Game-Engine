@@ -2,6 +2,35 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-22 (59) — Navigation
+
+The last open point of [AQUA-Next-Steps.md](AQUA-Next-Steps.md). The code is our own, without a new library. The method follows Recast (zlib license), and `navigation.hpp` says so.
+
+- **Map.** `WalkMap` (`engine/navigation.hpp`) cuts the triangles of the static bodies into columns of cells. It keeps the floors that are not too steep, have enough room above, and are far enough from walls and edges. Floors above each other work. `Physics::surfaces` gives the triangles, so the map agrees with what collides.
+- **Routes.** A* on the cells, then straight lines where the way is free. If the goal cannot be reached, the route ends at the nearest place.
+- **Components.** Navigation (the area), Agent (walks to an object or to the player), Obstacle (a door, a lift or a crate that moves) and Link (a jump or a ladder, with a channel). Scripts use `world->navigation()->route(from, to)`.
+- **AQUA.** **Show the walkable floor** in the Inspector, or **Developer > Overlays > Walkable floor and routes**. Command `walkable`.
+- **Tests.** `Runtime/tests/features.cpp`: a closed doorway and the other way round, a door that opens and closes while the agent walks, a goal that moves, stairs, slopes, a low ceiling, two floors, terrain, a link, a loose crate, the player as goal. `Scripts/TestFeatures.ps1` has the level Navigation.
+- **Time** (one run, CPU): an area of 100 x 100 m with 300 blocks and 138,004 cells takes about 0.1 s to build, once at the start. A route across it takes 7 to 14 ms. While the test suites used the computer, the build took 0.22 s.
+- Known limits: agents do not avoid each other. The map is built once, so new static bodies need an Obstacle. A Link is crossed in a straight line, without a jump clip. A route search runs in the frame that needs it, at most five times each second for each agent.
+- Verified: feature, core, RenderTests and DetailTests (three graphics APIs), the 15 suites of AQUA, TestColliders, and the seven example levels.
+- Not verified: many agents at the same time, Navigation inside a Region, and saved progress with an agent under way.
+
+## 2026-12-22 (58) — Physics materials, detail groups, particles, configurable joints, ragdolls and menus
+
+The list is [AQUA-Next-Steps.md](AQUA-Next-Steps.md). Navigation is entry 59. New example levels are in `Projects/Examples`.
+
+- **Physics materials.** `.physics` files with friction and bounce, linked by `Object::physicsFile` (optional section `PHYSICS`).
+- **Detail groups.** `Object::details`: up to 7 steps by the height on the screen, each with a mesh, an impostor or nothing, and a band against flicker (section `DETAILS`). Objects without steps use the old settings.
+- **Particles.** The component Particles, `Emitter` and `Lighting::particles`. Drawn after the sky as one instanced draw for each texture.
+- **Configurable joint.** `BodyJoint::Type::Configurable` with six `JointAxis` (section `AXES`), on Jolt's `SixDOFConstraint`. Each axis is locked, limited or free, and can have a drive. Command `axis`.
+- **Ragdoll.** The component Ragdoll and `engine::Ragdoll`, on Jolt's `Ragdoll`. The bodies are hulls of the skin that follows each bone. They start in the pose of the clip.
+- **Menus.** `engine/interface.hpp`: Canvas, Image, Text, Button, Slider and Toggle. `Interface` does the layout, the focus and the input, for AQUA and for Player. `Component::text` is new (section `TEXTS`). `Runtime/host/interface.hpp` draws with ImGui, which both programs already had.
+- **Tests.** `Runtime/tests/features.cpp` and `Scripts/TestFeatures.ps1`. AQUA has `--clicks`, and Player has `--press`, `--size` and `--poses`, all for tests.
+- **Forest benchmark** (Direct3D 11, 1280 x 720, 10,000 trees, original and new build in turns): 5.25 to 5.73 ms before and 5.31 to 5.65 ms after, with the same 68.06 draws and 1,754,910 triangles. Detail groups (`--detail-groups`) draw 9 % fewer triangles (1,596,920) in the same time. Ten clouds with about 4,300 visible particles (`--particles`) cost 0.36 ms and one draw.
+- Known limits: AQUA before this version cannot open levels that use the new sections. Particles have no fog, shadow or soft edges. Scripts cannot change the drive of a joint. All bones of a ragdoll have the same limits, and it does not blend back to a clip. Menu parts are placed with numbers in the Inspector.
+- Not verified: a gamepad in a menu, menus inside a Region, ragdolls of characters other than `walker.glb`, and the forest benchmark on Vulkan and OpenGL.
+
 ## 2026-12-22 (57) — Animator, pixel art, ten shapes, ready-made scripts, a new hierarchy and the logo
 
 - **Ten shapes** (`builtInShapes`): box, sphere, bean, cylinder, cone, pyramid, ramp, ring, circle and square. They are made in code. A new shape stands on the ground beside the others. The command `spawn` knows them all.

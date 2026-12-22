@@ -232,6 +232,28 @@
         check.mark("add trigger");
         ui::EndDisabled();
     }
+    // The physics material: values of this object, or of a .physics file that all its users share.
+    void physicsFields(Object& o) {
+        if (o.physicsFile.empty()) {
+            if (ui::SmallButton("Save as physics material..."))
+                if (auto path = pickFile(physicsFiles, true, "physics"); !path.empty())
+                    attempt([&] {
+                        sharePhysics({o.friction, o.bounce}, path);
+                        importModel(path); // Links every selected body to the file.
+                    });
+        } else {
+            auto users = std::count_if(level.objects.begin(), level.objects.end(), [&](auto& x) { return x.physicsFile == o.physicsFile; });
+            ui::TextDisabled("%s, %d %s", fs::path(o.physicsFile).filename().string().c_str(), int(users), users == 1 ? "object" : "objects");
+            ui::SetItemTooltip("Friction and bounce change for all of them. Save writes the file.");
+            ui::SameLine();
+            if (ui::SmallButton("Detach##physics")) {
+                history(level);
+                for (int i : chosen())
+                    level.objects[i].physicsFile.clear();
+            }
+            check.mark("detach physics");
+        }
+    }
     void collisionFields(Object& o) {
         const char* shapes[] = {"Automatic shape", "Box", "Sphere", "Capsule", "Convex hull", "Exact mesh"};
         if (!o.terrain && ui::BeginCombo("##collider", shapes[int(o.collider)])) {
@@ -288,15 +310,72 @@
             ui::TreePop();
         }
     }
+    void axisFields(BodyJoint& j) { // Of a Configurable joint.
+        const char* names[]{"Move x", "Move y", "Move z", "Turn x", "Turn y", "Turn z"};
+        for (int k = 0; k < 6; k++) {
+            auto& a = j.axes[k];
+            const bool turns = k >= 3;
+            const float unit = turns ? 180 / pi : 1, most = turns ? 180.f : 100.f;
+            ui::PushID(100 + k);
+            ui::AlignTextToFramePadding();
+            ui::TextUnformatted(names[k]);
+            ui::SameLine(100 * scaleFactor());
+            ui::SetNextItemWidth(-1);
+            int mode = int(a.mode);
+            if (ui::Combo("##mode", &mode, "Locked\0Limited\0Free\0")) {
+                history(level);
+                a.mode = JointAxis::Mode(mode);
+                if (a.mode == JointAxis::Mode::Limited && a.low >= a.high)
+                    a.low = turns ? -pi / 4 : -1, a.high = -a.low;
+            }
+            check.mark(std::string("axis ") + names[k]);
+            if (a.mode == JointAxis::Mode::Limited) {
+                float range[]{a.low * unit, a.high * unit};
+                if (ui::DragFloat2("##limits", range, turns ? 1 : .01f, -most, most, turns ? "%.0f deg" : "%.2f m", ImGuiSliderFlags_AlwaysClamp)) {
+                    a.low = std::min(range[0], 0.f) / unit, a.high = std::max(range[1], 0.f) / unit;
+                    if (a.high - a.low < .01f)
+                        a.high = a.low + .01f > 0 ? a.low + .01f : 0, a.low = a.high - .01f;
+                }
+                check.mark(std::string("limits ") + names[k]);
+                changed();
+            }
+            if (a.mode != JointAxis::Mode::Locked) {
+                int drive = int(a.drive);
+                if (ui::Combo("##drive", &drive, "No drive\0Pull to a place\0Keep a speed\0")) {
+                    history(level);
+                    a.drive = JointAxis::Drive(drive);
+                }
+                if (a.drive != JointAxis::Drive::None) {
+                    const bool speed = a.drive == JointAxis::Drive::Speed;
+                    float target = a.target * unit;
+                    if (ui::DragFloat("##target", &target, turns ? 1 : .01f, -3600, 3600, speed ? turns ? "Speed  %.0f deg/s" : "Speed  %.2f m/s" : turns ? "Place  %.0f deg" : "Place  %.2f m", ImGuiSliderFlags_AlwaysClamp))
+                        a.target = target / unit;
+                    check.mark(std::string("target ") + names[k]);
+                    changed();
+                    ui::DragFloat("##force", &a.force, 5, 0, 1e6f, turns ? "At most %.0f Nm" : "At most %.0f N", ImGuiSliderFlags_AlwaysClamp);
+                    changed();
+                    if (!speed) {
+                        ui::DragFloat("##bounces", &a.bounces, .02f, .05f, 60, "Swings %.2f times a second", ImGuiSliderFlags_AlwaysClamp);
+                        changed();
+                        ui::DragFloat("##damping", &a.damping, .01f, 0, 100, "Damping %.2f", ImGuiSliderFlags_AlwaysClamp);
+                        changed();
+                    }
+                }
+            }
+            ui::PopID();
+        }
+    }
     void jointFields(Object& o) {
-        if (!ui::TreeNode("##joints", "Joints (%d)", int(o.joints.size())))
+        bool jointsShown = ui::TreeNode("##joints", "Joints (%d)", int(o.joints.size()));
+        check.mark("joints");
+        if (!jointsShown)
             return;
         for (size_t k = 0; k < o.joints.size(); k++) {
             auto& j = o.joints[k];
             using Type = BodyJoint::Type;
             ui::PushID(int(k));
             int type = int(j.type);
-            if (ui::Combo("##type", &type, "Weld\0Ball\0Hinge\0Slider\0Rope\0")) {
+            if (ui::Combo("##type", &type, "Weld\0Ball\0Hinge\0Slider\0Rope\0Configurable\0")) {
                 history(level);
                 j.type = Type(type);
                 j.limited = false, j.low = j.high = 0; // Radians and meters do not mix.
@@ -340,6 +419,8 @@
                     changed();
                 }
             }
+            if (j.type == Type::Configurable)
+                axisFields(j);
             if (j.type == Type::Rope) {
                 ui::TextUnformatted("Rope to its other end");
                 ui::DragFloat3("##rope", &j.rope.x, .02f, -100, 100, "%.2f m", ImGuiSliderFlags_AlwaysClamp);

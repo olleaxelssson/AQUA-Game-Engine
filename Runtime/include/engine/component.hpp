@@ -3,6 +3,7 @@
 // types it has, and Components runs them on a Physics scene.
 #include "sequence.hpp"
 #include "studio.hpp"
+#include <random>
 #include <set>
 namespace engine {
 class Components;
@@ -20,12 +21,36 @@ class Behaviour {
     // save, after start.
     virtual std::vector<float> save() const { return {}; }
     virtual void load(const std::vector<float>&) {}
+    virtual const Particles* particles() { return nullptr; } // To draw now.
+    virtual struct Control* control() { return nullptr; }    // Of a screen, see interface.hpp.
     // An exception from any of these is logged and stops this component only.
 
   protected:
     Components* world = nullptr; // Set before start().
     size_t self = 0;             // The object's index in the level.
     friend class Components;
+};
+// The particles of one Particles component, which has a value for every field. AQUA also uses it to show them while nothing plays.
+class Emitter {
+    struct One {
+        Vec3 position, velocity;
+        float age, life, size, angle, turn;
+    };
+    std::vector<One> all;
+    std::minstd_rand random;
+    float rate, life, speed, cone, radius, gravity, drag, size, grow, vary, turn, opacity, endOpacity, seconds, owed = 0;
+    Color from{1, 1, 1}, to{1, 1, 1};
+    int burst;
+    size_t most;
+    bool loop, was = false;
+    Particles shown;
+
+  public:
+    float time = 0; // Since it went on.
+    explicit Emitter(const Component& c, unsigned seed = 0);
+    void step(float seconds, const Matrix& pose, bool on = true); // Off: no new ones. The others live on.
+    const Particles& particles();
+    void resume(float at) { was = true, time = at; } // Without the burst of the start.
 };
 struct ComponentType {
     struct Field {
@@ -41,8 +66,9 @@ struct ComponentType {
     Needs needs = Needs::Nothing;
     std::function<std::unique_ptr<Behaviour>(const Component&)> make; // Gets a value for every field.
     std::string file; // The type of Component::file, such as ".level". Empty: it uses no file.
+    bool text = false; // It uses Component::text.
 };
-// Spin, Move, Switch, Push, Vanish, Animate, Walk, Avatar, Cutscene, Exit, Remember, Region, Day, Weather, Motor, Spring, Break and Animator, then the program's own. Call registerComponent before play, on the main thread.
+// Spin, Move, Switch, Push, Vanish, Animate, Walk, Avatar, Cutscene, Exit, Remember, Region, Day, Weather, Motor, Spring, Break, Animator, Particles, Ragdoll and those of interface.hpp and navigation.hpp, then the program's own. Call registerComponent before play, on the main thread.
 const std::vector<ComponentType>& componentTypes();
 void registerComponent(ComponentType type);
 const ComponentType* findComponent(const std::string& name); // Null when this program does not have it.
@@ -69,6 +95,7 @@ struct Motion {
         float time = 0, weight = 1;
     };
     std::vector<Layer> layers;
+    std::vector<Matrix> nodes; // Not empty: a ragdoll holds the bones here, see Rig::solve.
     void step(float seconds);
 };
 
@@ -111,6 +138,8 @@ class Components {
         float volume;
     };
     std::vector<Heard> sounds();
+    std::vector<Particles> particles() const; // Of the objects that show, for Lighting::particles.
+    std::vector<std::pair<size_t, Control*>> controls() const; // Of the objects that show, for Interface.
     const std::map<size_t, Motion>& motions() const; // By object, for Animations::shown.
     // Where to look from: the cutscene that plays, behind the object with an Avatar, or the eyes of the walker. fov is not for
     // cutscenes. Nothing without a walker or a cutscene.
@@ -129,8 +158,11 @@ class Components {
     // For behaviours.
     const Object& object(size_t index) const; // The transform is local, and is the start pose for a Dynamic object.
     Vec3 position(size_t object) const; // In the world, also for an object with a parent and for a Dynamic one.
+    Matrix pose(size_t object) const;   // The same, with its turn and scale.
+    size_t size() const; // Objects in the scene.
     std::vector<size_t> find(const std::string& name) const; // Every object with this name.
     Physics& physics();
+    const std::shared_ptr<class Navigation>& navigation() const; // See navigation.hpp.
     void move(size_t object, Vec3 position, Vec3 rotation); // Not for Dynamic. Carries bodies that stand on it.
     void resize(size_t object, Vec3 scale); // Not for Dynamic. Its body keeps the size from the level.
     void show(size_t object, bool on); // Also takes its body out of the world.
@@ -139,6 +171,7 @@ class Components {
     // again with the clip that plays only sets the speed.
     void animate(size_t object, const std::string& clip, float fade = .25f, float speed = 1, bool loop = true);
     std::vector<std::string> clips(size_t object) const;
+    void hold(size_t object, std::vector<Matrix> nodes); // Bones in the rig's scene, in place of its clips. Empty: the clips again.
     void film(std::optional<Sequence::Frame> frame, std::set<size_t> actors = {});
     bool acts(size_t object) const; // In the cutscene that plays: nothing else should move or animate it.
     bool skipped() const;

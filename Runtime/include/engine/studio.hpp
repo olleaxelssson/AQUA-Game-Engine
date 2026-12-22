@@ -94,6 +94,13 @@ void copyAssets(const std::vector<std::pair<std::filesystem::path, std::filesyst
 // MATERIAL2 text files (MATERIAL1 still loads). Texture paths are stored relative to the material file. Both throw on failure.
 Material loadMaterial(const std::filesystem::path& path);
 void saveMaterial(const Material& material, const std::filesystem::path& path);
+// How a body slides and bounces, shared by many objects. Two bodies that touch: friction is sqrt(a * b), the higher bounce counts.
+struct PhysicsMaterial {
+    float friction = .6f, bounce = .2f; // 0 to 2, and 0 to 1.
+    bool operator==(const PhysicsMaterial&) const = default;
+};
+PhysicsMaterial loadPhysicsMaterial(const std::filesystem::path& path); // A PHYSICS1 text file. Both throw on failure.
+void savePhysicsMaterial(const PhysicsMaterial& material, const std::filesystem::path& path);
 enum class Body { None, Fixed, Dynamic };
 // The shape a body collides with. Auto: a sphere for @sphere, a capsule for @bean, a hull for the other built-in shapes, else the model's bounding box. Capsule follows the
 // longest side of the bounding box. Hull wraps the model without hollows. Mesh is the exact triangles, for Fixed
@@ -101,10 +108,20 @@ enum class Body { None, Fixed, Dynamic };
 enum class Collider : uint8_t { Auto, Box, Sphere, Capsule, Hull, Mesh, Count };
 enum class GameRole { None, Player, Pickup, Hazard, Finish, Sweeper, Shield, Boost, Checkpoint };
 // Holds a Dynamic object to another body or to the world. The two bodies do not collide with each other.
+// One of the six ways that a Configurable joint can move: along x, y and z, then around them.
+struct JointAxis {
+    enum class Mode : uint8_t { Locked, Limited, Free, Count } mode = Mode::Locked;
+    float low = 0, high = 0; // Limited: meters or radians from the start pose, low <= 0 <= high.
+    // Position: a spring pulls to `target`, in meters or radians. Speed: a motor keeps `target` each second.
+    enum class Drive : uint8_t { None, Position, Speed, Count } drive = Drive::None;
+    float target = 0, force = 1000; // The most it can do: newton, or newton meters around an axis.
+    float bounces = 2, damping = 1; // Position: how often it swings each second. damping: 1 stops without swinging.
+    bool operator==(const JointAxis&) const = default;
+};
 struct BodyJoint {
     // Weld: no movement. Ball: turns freely around the anchor. Hinge: turns around the axis. Slider: moves along the
-    // axis without turning. Rope: the anchor stays within the rope's length of its other end.
-    enum class Type : uint8_t { Weld, Ball, Hinge, Slider, Rope, Count };
+    // axis without turning. Rope: the anchor stays within the rope's length of its other end. Configurable: see axes.
+    enum class Type : uint8_t { Weld, Ball, Hinge, Slider, Rope, Configurable, Count };
     Type type = Type::Ball;
     int to = -1;              // Object index of the other body, before or after this one. -1: the world.
     Vec3 anchor{};            // In the object's model space, so it follows the object's size.
@@ -112,6 +129,7 @@ struct BodyJoint {
     bool limited = false;     // Hinge: radians from the start pose, low in [-pi, 0] and high in [0, pi].
     float low = 0, high = 0;  // Slider: meters from the start pose, low <= 0 <= high.
     Vec3 rope{0, 2, 0};       // From the anchor to the rope's other end at the start, in world directions.
+    std::array<JointAxis, 6> axes; // Configurable, in the object's own directions.
     bool operator==(const BodyJoint&) const = default;
 };
 // Gameplay on an object. component.hpp has the types and runs them. A level keeps types that a program does not know.
@@ -119,6 +137,7 @@ struct Component {
     std::string type;
     std::map<std::string, float> values; // A field that is not here has its type's default.
     std::string file;                    // For a type that uses one, such as the level of an Exit.
+    std::string text;                    // The same, such as the words of a Button.
     bool operator==(const Component&) const = default;
 };
 // A sound that an object makes while the scene plays. sound.hpp plays it.
@@ -134,6 +153,17 @@ struct SoundSource {
     float reach = 20;  // Meters to silence. 0: equally loud everywhere, for music.
     bool operator==(const SoundSource&) const = default;
 };
+// One step of an object's detail group: how to draw it while it fills less than `below` of the picture's height.
+struct DetailStep {
+    enum class Show { Mesh, Impostor, Nothing, Count } show = Show::Mesh;
+    float below = .25f; // Each step is smaller than the one before.
+    int level = 0;      // Mesh: at least this simplified form of it. 0: the one that detail() picks.
+    std::string model;  // Mesh: another model. Empty: the object's own.
+    bool operator==(const DetailStep&) const = default;
+};
+// The step for a size on the screen: 0 is the object itself, k is steps[k - 1]. last is the answer before this one. The size
+// must pass a limit by the part `band` before the answer changes, so that an object at a limit does not flicker.
+int pickDetail(const std::vector<DetailStep>& steps, float size, int last, float band);
 bool validComponentName(const std::string& name); // 1 to 40 letters, digits and underscores. Also for fields.
 // Primitive measurements in metres in the body's frame, independent of visual scale.
 // For spheres and capsules size.x is the radius, size.y is total capsule height.
@@ -151,6 +181,7 @@ struct Object {
     // A .material file shared with other objects. Empty: the material belongs to this object alone.
     // material holds the file's values; Level::load reloads them and keeps these if the file is missing.
     std::string materialFile;
+    std::string physicsFile; // The same for a .physics file, with friction and bounce.
     // Set on the root of a prefab instance: the .prefab file. The root's descendants are the prefab's parts;
     // Level::load rebuilds them from the file (refreshPrefabs) and keeps the root's name, transform, parent and joints.
     std::string prefab;
@@ -166,6 +197,9 @@ struct Object {
     // Far away, Lighting::render draws pictures of the object made from many directions. All such objects with the same
     // mesh and textures are one draw. For trees, rocks and buildings that are seen from a distance.
     bool impostor = false;
+    // A detail group, at most 7 steps. With steps, they decide instead of `impostor`.
+    std::vector<DetailStep> details;
+    float detailBand = .1f; // 0 to 0.5. See pickDetail.
     int parent = -1;
     // Collision layer 0 to 15, and the layers this body collides with (bit n = layer n). Two bodies collide
     // only when each one's mask includes the other's layer. Ray casts filter by layer too.
@@ -176,6 +210,7 @@ struct Object {
     GameRole role = GameRole::None;
     float driveSpeed = 10, response = 11;
     float travel = 3, period = 3, phase = 0, duration = 4, boost = 1.4f, penalty = 2;
+    void use(const PhysicsMaterial& m) { friction = m.friction, bounce = m.bounce; }
 };
 // Image-based lighting data. Linear radiance, equirectangular (v = 0 is +Y, u = 0.5 looks along +X).
 // mips[k] is prefiltered for roughness min(k / 5, 1). sh holds irradiance spherical harmonics with the
@@ -225,6 +260,18 @@ struct Air {
     float hour = -1;          // 0 to 24. Negative: the level's own sun and sky stay.
     float rain = 0, snow = 0; // 0 to 1.
     double seconds = 0;       // Moves the drops.
+};
+// What one emitter shows, see Emitter in component.hpp.
+struct Particles {
+    struct One {
+        Vec3 position, velocity;
+        Color color;
+        float opacity, size, angle; // Meters across, radians.
+    };
+    std::string texture; // Empty: a soft dot.
+    float glow = 0;      // 0: the scene lights it, and it covers what is behind. More: it shines, and adds to what is behind.
+    float stretch = 0;   // Seconds of its way that a particle is drawn along.
+    std::vector<One> all;
 };
 float sunHeight(float hour); // 1 at noon, 0 at 6 and 18, -1 at midnight.
 constexpr size_t maxObjects = 8192; // Of a level, and of a world with its loaded regions.
@@ -376,6 +423,7 @@ void releaseImports();
 std::vector<Vec3> colliderEdges(const Object& object);
 class Physics {
     friend class Components;
+    friend class Ragdoll;
     // The play session owns one mutable level. Scripts access it only through Components.
     Level& liveLevel();
     void detachBodies(const std::vector<size_t>& objects);
@@ -417,7 +465,19 @@ class Physics {
     };
     // The nearest body along the ray, from `from` for `length` meters in `direction` (any length, not zero).
     // Only bodies on a layer in `layers` count. Triggers are skipped.
-    std::optional<Hit> raycast(Vec3 from, Vec3 direction, float length, uint16_t layers = 0xffff) const;
+    // `without` is an object that the ray goes through.
+    std::optional<Hit> raycast(Vec3 from, Vec3 direction, float length, uint16_t layers = 0xffff, size_t without = SIZE_MAX) const;
+    // The bodies in a box as triangles, for WalkMap. Each part of a body is one Surface.
+    struct Surface {
+        std::vector<Vec3> triangles; // Three corners each.
+        bool solid;                  // Closed and convex.
+    };
+    std::vector<Surface> surfaces(Vec3 low, Vec3 high, const std::function<bool(size_t object)>& use) const;
+    struct Box {
+        Vec3 center;
+        std::array<Vec3, 3> axes; // From the center to the middle of three sides.
+    };
+    std::optional<Box> box(size_t object) const; // Around its body now. Nothing without one, or when it is disabled.
     Vec3 standing(Vec3 at) const; // Just above the first body below the point. The point itself when there is none.
     struct Contact {
         size_t a, b;  // Object indices, a < b.
@@ -454,6 +514,27 @@ class Physics {
 
   private:
     friend class Character;
+};
+// Bodies for the bones of a character, joined at their ends. component.hpp has the Ragdoll component, which makes one from
+// a model. The Physics must outlive it.
+class Ragdoll {
+    struct Data;
+    std::unique_ptr<Data> data;
+
+  public:
+    struct Bone {
+        int parent;               // Earlier in the list. -1: the first one only.
+        Vec3 at;                  // Its joint, in the world, with the character at rest.
+        std::vector<Vec3> points; // Its skin, in the same pose.
+        Matrix now;               // Moves and turns it from there to where it is when it begins to fall.
+    };
+    struct Settings {
+        float mass = 70, bend = .9f, twist = .35f, stiffness = 0; // Kilogram for all, radians from rest, newton meters.
+        Vec3 velocity{};
+    };
+    Ragdoll(Physics& physics, size_t object, const std::vector<Bone>& bones, const Settings& settings); // Contacts and rays report the object.
+    ~Ragdoll();
+    std::vector<Matrix> now() const; // As Bone::now, for each.
 };
 // A capsule that walks: it slides along walls, climbs steps up to 0.35 m, stays on slopes up to 50 degrees and is
 // blocked by the bodies of a Physics scene. The scene must outlive it. The game owns gravity and jumping.
@@ -511,7 +592,15 @@ class Lighting {
     void show(View view);
     // The error on the screen that far objects may have, in pixels. Default 1. 0 draws every mesh in full. It also moves
     // the distance where Object::impostor takes over: at 1, where the object is 144 pixels wide.
+    // The limits of detail groups grow with it, and 0 turns the groups off.
     void detail(float pixels);
+    // What the last render picked for an object with a detail group: its part of the picture's height, and the step.
+    struct Detail {
+        float size = 0;
+        int step = 0;
+    };
+    Detail detailOf(size_t object) const;
+    void forceDetail(std::optional<std::pair<size_t, int>> step); // Draws one object with this step at any distance.
     // Use the depth prepass to skip hidden impostor pixels. On by default. The picture is the same when off.
     void impostorOcclusion(bool enabled);
     // Keep material and terrain maps at mip zero within this radius. Zero restores automatic filtering.
@@ -521,6 +610,9 @@ class Lighting {
     void grass(GrassSettings settings, float seconds, bool wind);
     // For render: the sun or moon and the stars in the sky, and falling rain and snow. Objects that cast shadows keep it out.
     void air(const Air& air);
+    static constexpr size_t mostParticles = 16384; // In a picture. The nearest stay; Stats::dropped has the others.
+    void particles(std::vector<Particles> emitters); // Until the next call.
+    uint16_t pictureOf(const std::string& file) const; // The texture of a component's picture. UINT16_MAX: not there.
     // The environment part of request, for a sky that changes while the scene plays. Cheap when nothing changed. One sky is
     // built at a time, and poll starts the next, so jobs must live as long as poll is called.
     void sky(const Level& level, Jobs& jobs);

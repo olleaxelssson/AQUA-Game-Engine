@@ -39,7 +39,7 @@ class Canopy : public entry::AppI {
     uint32_t width = 0, height = 0, debug = 0, flags = 0;
     uint32_t runWidth = 0, runHeight = 0;
     int stage = 0, tick = 0, drain = 0;
-    bool automatic = false, done = false;
+    bool automatic = false, groups = false, smoke = false, done = false;
     Clock::time_point previous;
     std::vector<Frame> frames;
     std::map<uint32_t, double> timings;
@@ -77,6 +77,7 @@ class Canopy : public entry::AppI {
         engine::Camera camera;
         camera.eye = {1.5f * std::sin(6.283185f * u), 7 - 4 * u, -13 + 36 * u};
         camera.target = {0, 3, 25 + 36 * u};
+        gpu->particles(wind->particles());
         gpu->grass({}, (tick + warmup) / 60.f, true);
         return gpu->render(level, physics->matrices(), camera, uint16_t(width), uint16_t(height), level.look);
     }
@@ -211,7 +212,7 @@ public:
     using AppI::AppI;
     void init(int32_t argc, const char* const* argv, uint32_t w, uint32_t h) override {
         for (int i = 1; i < argc; ++i)
-            automatic |= std::string_view(argv[i]) == "--auto-exit";
+            automatic |= std::string_view(argv[i]) == "--auto-exit", groups |= std::string_view(argv[i]) == "--detail-groups", smoke |= std::string_view(argv[i]) == "--particles";
         Args args(argc, argv);
         bgfx::Init init;
         init.type = args.m_type;
@@ -228,6 +229,17 @@ public:
             auto project = engine::Project::load(root / "Projects/Canopy");
             results = project.folder / "Results";
             level = engine::Level::load(project.folder / project.level);
+            if (groups) // Limits where the automatic detail gives its pictures: 144 of 720 pixels. To compare the two.
+                for (auto& o : level.objects)
+                    if (o.impostor)
+                        o.details = {{engine::DetailStep::Show::Impostor, .2f}};
+            if (smoke) // Ten clouds beside the path, 5,000 particles in all.
+                for (int i = 0; i < 10; ++i) {
+                    auto& o = level.objects.emplace_back();
+                    o.name = "Smoke", o.model.clear(), o.body = engine::Body::None;
+                    o.transform.position = {i % 2 ? 5.f : -5.f, 0, float(i * 6)};
+                    o.components = {{"Particles", {{"rate", 500}, {"burst", 500}, {"life", 60}, {"speed", .3f}, {"most", 500}, {"size", 1.5f}, {"radius", 2}, {"opacity", .2f}, {"vary", .5f}}}};
+                }
             jobs.emplace();
             gpu.emplace(root / "Runtime/shaders");
             gpu->prepare(level, *jobs);

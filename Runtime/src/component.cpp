@@ -2,9 +2,13 @@
 #include <engine/keyframes.hpp>
 #include <engine/log.hpp>
 #include <engine/math.hpp>
+#include <engine/navigation.hpp>
 #include <bx/math.h>
 #include <charconv>
 namespace engine {
+std::unique_ptr<Behaviour> makeRagdoll(const Component& c); // ragdoll.cpp
+std::vector<ComponentType> screenTypes();                   // interface.cpp
+std::vector<ComponentType> walkTypes();                     // navigation.cpp
 namespace {
 using Needs = ComponentType::Needs;
 Vec3 vector(const Component& c) { return {c.values.at("x"), c.values.at("y"), c.values.at("z")}; }
@@ -372,6 +376,20 @@ std::vector<std::string>& problems() {
     static std::vector<std::string> list; // In a function: scripts register before main.
     return list;
 }
+struct ParticleSource : Behaviour {
+    Emitter emitter;
+    Component settings;
+    int channel;
+    explicit ParticleSource(const Component& c) : emitter(c), settings(c), channel(channelOf(c)) {}
+    void start() override { emitter = Emitter(settings, unsigned(self)); } // Two of the same differ.
+    void update(float dt) override { emitter.step(dt, world->pose(self), !channel || world->on(channel)); }
+    const Particles* particles() override { return &emitter.particles(); }
+    std::vector<float> save() const override { return {emitter.time}; }
+    void load(const std::vector<float>& v) override {
+        if (v.at(0) > 0)
+            emitter.resume(v[0]);
+    }
+};
 std::vector<ComponentType>& types() {
     static const std::string way = "In the parent's directions. For a body: world directions.";
     static ComponentType::Field needs{"channel", 0, 0, 64, true, "0: always. Else only while a Switch has this channel on."};
@@ -497,7 +515,46 @@ std::vector<ComponentType>& types() {
          Needs::Still,
          makeBehaviour<Animator>,
          ".anim"},
+        {"Particles",
+         "Smoke, sparks, dust and fire. They leave along the object's up direction.",
+         {{"rate", 20, 0, 2000, false, "New ones each second"},
+          {"burst", 0, 0, 5000, true, "New ones at once when it starts, and at each loop"},
+          {"loop", 1, 0, 1, true, "Goes on and on. Off: stops after the seconds below"},
+          {"seconds", 2, .05f, 600, false, "Length of a loop, or of the whole when loop is off"},
+          {"life", 2, .05f, 60, false, "Seconds until a particle is gone"},
+          {"speed", 1.5f, 0, 100, false, "Meters per second at the start"},
+          {"cone", 15, 0, 180, false, "Degrees from the up direction. 180: to all sides"},
+          {"radius", 0, 0, 100, false, "Meters around the object where they begin"},
+          {"gravity", 0, -50, 50, false, "Meters per second squared, down. 9.81 for sparks and drops. Below 0: rises"},
+          {"drag", 0, 0, 20, false, "How fast the air stops them"},
+          {"size", .3f, .005f, 50, false, "Meters across"},
+          {"grow", 1, 0, 50, false, "The size at the end, times the size at the start"},
+          {"stretch", 0, 0, 1, false, "Draws a streak of this many seconds along its way"},
+          {"turn", 0, -720, 720, false, "Degrees per second"},
+          {"vary", .3f, 0, 1, false, "How much life, speed, size and turn differ"},
+          {"red", 1, 0, 1, false, "Color at the start"}, {"green", 1, 0, 1, false, "Color at the start"}, {"blue", 1, 0, 1, false, "Color at the start"},
+          {"opacity", .6f, 0, 1, false, "At the start"},
+          {"end_red", 1, 0, 1, false, "Color at the end"}, {"end_green", 1, 0, 1, false, "Color at the end"}, {"end_blue", 1, 0, 1, false, "Color at the end"},
+          {"end_opacity", 0, 0, 1, false, "At the end"},
+          {"glow", 0, 0, 50, false, "0: lit by the scene. More: it shines, and adds to what is behind"},
+          {"most", 500, 1, 5000, true, "No new ones while there are this many"},
+          needs},
+         Needs::Nothing,
+         makeBehaviour<ParticleSource>,
+         ".png"},
+        {"Ragdoll",
+         "An imported character falls as a body with loose limbs. Put it on the object with its Walk or Animate.",
+         {{"channel", 0, 0, 64, true, "0: when play starts. Else while a Switch has this channel on; after that its clips go on."},
+          {"touch", 0, 0, 1, true, "Also when a dynamic object or the player touches this object. It needs a body."},
+          {"mass", 70, .1f, 10000, false, "Kilogram, for all of it"},
+          {"bend", 50, 0, 180, false, "Degrees that each bone can bend from its rest pose"},
+          {"twist", 20, 0, 180, false, "Degrees that each bone can turn around itself"},
+          {"stiffness", 0, 0, 10000, false, "Newton meters that hold the joints. With a few, a character that stands straight stays up."}},
+         Needs::Nothing,
+         makeRagdoll},
     };
+    static const bool more = (std::ranges::move(walkTypes(), std::back_inserter(list)), std::ranges::move(screenTypes(), std::back_inserter(list)), true);
+    (void)more;
     return list;
 }
 } // namespace
@@ -597,6 +654,7 @@ struct Components::Data {
     };
     std::vector<Part> parts;
     std::vector<std::vector<size_t>> of; // Parts of each object.
+    std::shared_ptr<Navigation> walks = std::make_shared<Navigation>();
     std::set<size_t> moving, hidden, off;
     std::map<int, int> channels;
     std::map<size_t, std::map<int, int>> sent; // Channels by the object that turned them on.
@@ -888,6 +946,28 @@ float Components::kept(const std::string& name, float otherwise) const {
     return it == data->kept.end() ? otherwise : it->second;
 }
 const std::map<size_t, Motion>& Components::motions() const { return data->motions; }
+std::vector<Particles> Components::particles() const {
+    std::vector<Particles> out;
+    for (auto& p : data->parts)
+        if (!data->hidden.contains(p.object))
+            data->run(p, [&](Behaviour& b) {
+                if (auto* now = b.particles(); now && !now->all.empty())
+                    out.push_back(*now);
+            });
+    return out;
+}
+std::vector<std::pair<size_t, Control*>> Components::controls() const {
+    std::vector<std::pair<size_t, Control*>> out;
+    for (auto& p : data->parts)
+        if (p.code && !data->hidden.contains(p.object))
+            if (auto* c = p.code->control())
+                out.emplace_back(p.object, c);
+    std::stable_sort(out.begin(), out.end(), [](auto& a, auto& b) { return a.first < b.first; });
+    return out;
+}
+void Components::hold(size_t object, std::vector<Matrix> nodes) {
+    data->motions[object].nodes = std::move(nodes);
+}
 std::vector<std::string> Components::clips(size_t object) const {
     std::vector<std::string> out;
     for (auto& c : data->rig(object).clips)
@@ -933,16 +1013,26 @@ size_t Components::running() const {
 const std::set<size_t>& Components::hidden() const { return data->hidden; }
 const Object& Components::object(size_t index) const { return data->level.objects.at(index); }
 Vec3 Components::position(size_t index) const {
-    auto& o = object(index);
-    if (o.body == Body::Dynamic)
+    if (object(index).body == Body::Dynamic)
         return data->physics.position(index);
+    auto m = pose(index);
+    return {m.m[12], m.m[13], m.m[14]};
+}
+Matrix Components::pose(size_t index) const {
+    auto& o = object(index);
+    if (o.body == Body::Dynamic) {
+        auto body = data->physics.pose(index);
+        return engine::pose(body.position, {body.rotation[0], body.rotation[1], body.rotation[2], body.rotation[3]});
+    }
     Matrix m = o.transform.matrix();
     for (int p = o.parent; p >= 0; p = data->level.objects[p].parent) {
         Matrix own = m, above = data->level.objects[p].transform.matrix();
         bx::mtxMul(m.m, own.m, above.m);
     }
-    return {m.m[12], m.m[13], m.m[14]};
+    return m;
 }
+const std::shared_ptr<Navigation>& Components::navigation() const { return data->walks; }
+size_t Components::size() const { return data->level.objects.size(); }
 std::vector<size_t> Components::find(const std::string& name) const {
     std::vector<size_t> out;
     for (size_t i = 0; i < data->level.objects.size(); i++)

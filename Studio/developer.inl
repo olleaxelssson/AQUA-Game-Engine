@@ -110,7 +110,7 @@
         }
         return out;
     }
-    static constexpr const char* jointNames[] = {"weld", "ball", "hinge", "slider", "rope"};
+    static constexpr const char* jointNames[] = {"weld", "ball", "hinge", "slider", "rope", "configurable"};
     static void setBody(Object& o, Body body) {
         if (o.terrain && body == Body::Dynamic)
             throw std::runtime_error("Terrain cannot be dynamic");
@@ -166,6 +166,11 @@
                 line(e.other, along(poses[j.to], {}), faint);
             if (j.type == BodyJoint::Type::Rope)
                 line(e.on, e.other, color, 2.5f);
+            for (int k = 0; k < 3 && j.type == BodyJoint::Type::Configurable; k++) { // Where it can go. The turns have no lines.
+                auto way = unit(along(pose, {k == 0 ? 1.f : 0.f, k == 1 ? 1.f : 0.f, k == 2 ? 1.f : 0.f}, 0));
+                if (auto& a = j.axes[k]; a.mode != JointAxis::Mode::Locked)
+                    line(e.on + way * (a.mode == JointAxis::Mode::Limited && !sim ? a.low : -.5f), e.on + way * (a.mode == JointAxis::Mode::Limited && !sim ? a.high : .5f), color, 2.5f);
+            }
             if (j.type != BodyJoint::Type::Hinge && j.type != BodyJoint::Type::Slider)
                 continue;
             auto axis = unit(along(pose, {j.axis.x / s.x, j.axis.y / s.y, j.axis.z / s.z}, 0));
@@ -247,6 +252,7 @@
                 note(along(poses[i], {}), o.name, selection.contains(i) ? IM_COL32(255, 214, 92, 255) : IM_COL32(228, 234, 242, 255));
         }
         jointLines(poses);
+        walkLines(poses);
         if (showLights) {
             auto toSun = unit(level.sun);
             line(view.target, view.target + toSun * 3, IM_COL32(255, 225, 120, 255), 2.5f);
@@ -423,7 +429,7 @@
         Vec3 wish = forward * ahead + Vec3{forward.z, 0, -forward.x} * side;
         if (length(wish) > 0)
             wish = unit(wish) * (ui::GetIO().KeyShift ? 6.5f : 3.2f);
-        if (parts->film())
+        if (parts->film() || screens.menu())
             wish = {};
         walkVelocity = engine::walk(*walker, walkVelocity, wish, std::exchange(walkJump, false), dt);
         if (walker->feet().y < walkStart.y - 60) { // Fell out of the level.
@@ -433,13 +439,14 @@
     }
     Camera walkCamera() {
         auto& io = ui::GetIO();
-        if (!io.WantCaptureMouse && ui::IsMouseDragging(1, 0)) {
-            walkYaw += io.MouseDelta.x * .005f;
-            walkPitch = std::clamp(walkPitch - io.MouseDelta.y * .005f, -1.45f, 1.45f);
+        if (!io.WantCaptureMouse && !screens.menu() && ui::IsMouseDragging(1, 0)) {
+            const float speed = .005f * playSetting("setting.mouse", 1);
+            walkYaw += io.MouseDelta.x * speed;
+            walkPitch = std::clamp(walkPitch - io.MouseDelta.y * speed, -1.45f, 1.45f);
         }
-        if (!io.WantTextInput && ui::IsKeyPressed(ImGuiKey_Space, false))
+        if (!io.WantTextInput && !screens.menu() && ui::IsKeyPressed(ImGuiKey_Space, false))
             parts->film() ? parts->skip() : void(walkJump = true);
-        auto c = *parts->view(&*walker, walkYaw, walkPitch, 70);
+        auto c = *parts->view(&*walker, walkYaw, walkPitch, playSetting("setting.view", 70));
         c.farPlane = camera.farPlane;
         return c;
     }
@@ -614,6 +621,7 @@
         session("detail", &detailError, 0, 100, "Error of far objects in pixels, 0 draws all in full");
         session("plant_limit", &plantLimit, 0, float(Terrain::mostPlants), "Maximum plants per terrain for this view");
         session("grid", &showGrid, 0, 1, "Floor grid overlay");
+        session("walkable", &showWalkable, 0, 1, "Walkable floor and routes overlay");
         session("colliders", &showColliders, 0, 1, "Collision shapes overlay");
         session("joints", &showJoints, 0, 1, "Joints overlay");
         session("bounds", &showBounds, 0, 1, "Bounding boxes overlay");
@@ -728,6 +736,60 @@
                              level = std::move(next);
                              print("{} bodies use {}", n, a[0]);
                          }};
+        c["physics"] = {"physics <friction> <bounce> [file.physics]", "Set how the selected bodies slide and bounce. With a file, they share it", 2, [this, editing](Words a) {
+                            editing();
+                            PhysicsMaterial m{number(a[0]), number(a[1])};
+                            if (a.size() > 2) {
+                                sharePhysics(m, fs::absolute(a[2]).lexically_normal().string());
+                                importModel(a[2]);
+                                return print("{}", message);
+                            }
+                            auto next = level;
+                            int n = 0;
+                            for (int i : selection)
+                                if (auto& o = next.objects.at(i); o.body != Body::None)
+                                    o.use(m), n++;
+                            if (!n)
+                                throw std::runtime_error("Select an object with a body first");
+                            next.validate();
+                            history(level);
+                            level = std::move(next);
+                            print("{} bodies: friction {}, bounce {}", n, m.friction, m.bounce);
+                        }};
+        c["lod"] = {"lod <none|percent> [impostor|nothing|mesh|file] [simplified]", "Add a step to the detail group of the selection: how to draw it below this part of the picture's height", 1, [this, editing](Words a) {
+                        editing();
+                        DetailStep s;
+                        if (a[0] != "none") {
+                            s.below = number(a[0]) / 100;
+                            const std::string show = a.size() > 1 ? a[1] : "mesh";
+                            if (show == "impostor" || show == "nothing")
+                                s.show = show == "impostor" ? DetailStep::Show::Impostor : DetailStep::Show::Nothing;
+                            else if (show != "mesh") {
+                                if (!findShape(show) && !fs::is_regular_file(show))
+                                    throw std::runtime_error("No model " + show);
+                                s.model = findShape(show) ? show : fs::absolute(show).lexically_normal().string();
+                            }
+                            if (a.size() > 2)
+                                s.level = int(number(a[2]));
+                        }
+                        auto next = level;
+                        int n = 0;
+                        for (int i : selection)
+                            if (auto& o = next.objects.at(i); !o.terrain && !o.model.empty()) {
+                                if (a[0] == "none")
+                                    o.details.clear();
+                                else
+                                    o.details.push_back(s);
+                                n++;
+                            }
+                        if (!n)
+                            throw std::runtime_error("Select an object with a model first");
+                        next.validate();
+                        gpu->request(next, jobs);
+                        history(level);
+                        level = std::move(next);
+                        print("{} objects have {} steps", n, level.objects[selected].details.size());
+                    }};
         c["impostor"] = {"impostor <0|1>", "Draw the selected objects as pictures when they are far away", 1, [this, editing](Words a) {
                              editing();
                              if (a[0] != "0" && a[0] != "1")
@@ -761,7 +823,7 @@
                          level = std::move(next);
                          print("{} objects are {}{}", n, a[0], lost ? std::format(", {} joints removed", lost) : "");
                      }};
-        c["joint"] = {"joint <weld|ball|hinge|slider|rope> [world|name] [x y z]", "Join the selection to a body, at a point of its model", 1,
+        c["joint"] = {"joint <weld|ball|hinge|slider|rope|configurable> [world|name] [x y z]", "Join the selection to a body, at a point of its model", 1,
                       [this, editing](Words a) {
                           editing();
                           auto it = std::find(std::begin(jointNames), std::end(jointNames), a[0]);
@@ -788,6 +850,43 @@
                           level = std::move(next);
                           print("Added {} joints", n);
                       }};
+        c["axis"] = {"axis <move|turn> <x|y|z> <locked|free|low high> [position|speed] [target] [force] [bounces] [damping]", "Set an axis of the selection's last configurable joint. Meters or degrees.", 3,
+                     [this, editing](Words a) {
+                         editing();
+                         const bool turn = a[0] == "turn";
+                         if ((!turn && a[0] != "move") || a[1].size() != 1 || a[1][0] < 'x' || a[1][0] > 'z')
+                             throw std::runtime_error("Name the axis: move x or turn z");
+                         const float unit = turn ? pi / 180 : 1;
+                         JointAxis axis;
+                         size_t at = 3;
+                         if (a[2] == "free")
+                             axis.mode = JointAxis::Mode::Free;
+                         else if (a[2] != "locked") {
+                             if (a.size() < 4)
+                                 throw std::runtime_error("A limit needs low and high");
+                             axis.mode = JointAxis::Mode::Limited, axis.low = number(a[2]) * unit, axis.high = number(a[3]) * unit, at = 4;
+                         }
+                         if (a.size() > at) {
+                             if (a[at] != "position" && a[at] != "speed")
+                                 throw std::runtime_error("A drive is position or speed");
+                             axis.drive = a[at] == "speed" ? JointAxis::Drive::Speed : JointAxis::Drive::Position;
+                             float* values[]{&axis.target, &axis.force, &axis.bounces, &axis.damping};
+                             for (size_t k = 0; k < 4 && at + 1 + k < a.size(); k++)
+                                 *values[k] = number(a[at + 1 + k]);
+                             axis.target *= unit;
+                         }
+                         auto next = level;
+                         int n = 0;
+                         for (int i : selection)
+                             if (auto& j = next.objects.at(i).joints; !j.empty() && j.back().type == BodyJoint::Type::Configurable)
+                                 j.back().axes[(turn ? 3 : 0) + a[1][0] - 'x'] = axis, n++;
+                         if (!n)
+                             throw std::runtime_error("Select an object with a configurable joint first");
+                         next.validate();
+                         history(level);
+                         level = std::move(next);
+                         print("Changed {} joints", n);
+                     }};
         c["unjoint"] = {"unjoint", "Remove the joints of the selection", 0, [this, editing](Words) {
                             editing();
                             auto old = level;
@@ -824,6 +923,10 @@
                                           if (!fs::is_regular_file(a[k + 1]))
                                               throw std::runtime_error("No file " + a[k + 1]);
                                           it->file = fs::absolute(a[k + 1]).lexically_normal().string();
+                                          continue;
+                                      }
+                                      if (type->text && a[k] == "text") {
+                                          it->text = a[k + 1];
                                           continue;
                                       }
                                       auto f = std::find_if(type->fields.begin(), type->fields.end(), [&](auto& x) { return x.name == a[k]; });
@@ -1007,6 +1110,7 @@
                          for (int i = 0; i < int(n); i++)
                              playStep();
                      }};
+        c["poses"] = {"poses <file>", "Write where the objects are", 1, [this](Words a) { writePoses(a[0], level, sim ? sim->matrices() : level.matrices()); }};
         c["walk"] = {"walk", "Walk through the scene", 0, [this](Words) { walk(); }};
         c["save"] = {"save", "Save the scene", 0, [this, editing](Words) {
                          editing(), save(file);
@@ -1372,6 +1476,8 @@
                 }
             if (!o.materialFile.empty() && !fs::exists(o.materialFile))
                 problem(i, "the material file is missing");
+            if (!o.physicsFile.empty() && !fs::exists(o.physicsFile))
+                problem(i, "the physics material file is missing");
             if (!o.prefab.empty() && !fs::exists(o.prefab))
                 problem(i, "the prefab file is missing");
             if (p[13] < -500)
@@ -1476,6 +1582,7 @@
                 ui::MenuItem("Colliders", nullptr, &showColliders);
                 ui::MenuItem("Joints", nullptr, &showJoints);
                 ui::MenuItem("Bounding boxes", nullptr, &showBounds);
+                ui::MenuItem("Walkable floor and routes", nullptr, &showWalkable);
                 ui::MenuItem("Lights", nullptr, &showLights);
                 ui::MenuItem("Names", nullptr, &showNames);
                 ui::MenuItem("Time and weather", nullptr, &showAir);

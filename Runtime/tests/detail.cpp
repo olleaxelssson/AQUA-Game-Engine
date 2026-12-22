@@ -117,6 +117,85 @@ Level syntheticForest(Lighting& light) {
     }
     return forest;
 }
+// Detail groups: big and small objects at two fields of view, a step for each kind, hysteresis, plants, and off at detail 0.
+void groups(Lighting& light, Jobs& jobs) {
+    auto rt = bgfx::createTexture2D(320, 240, false, 1, bgfx::TextureFormat::RGBA8, BGFX_TEXTURE_RT);
+    auto fb = bgfx::createFrameBuffer(1, &rt, true);
+    Level l;
+    l.shadows = false;
+    for (float scale : {1.f, 10.f}) { // Ten times as large at ten times the distance looks the same.
+        auto& o = l.objects.emplace_back();
+        o.model = "@rock", o.material.texture = "@stone";
+        o.transform.position = {scale > 1 ? 12.f : -1.2f, 0, 0}, o.transform.scale = {scale, scale, scale};
+        o.details = {{DetailStep::Show::Mesh, .5f, 2}, {DetailStep::Show::Mesh, .2f, 0, "@box"}, {DetailStep::Show::Impostor, .1f}, {DetailStep::Show::Nothing, .02f}};
+    }
+    light.prepare(l, jobs);
+    light.detail(1);
+    Camera cam;
+    cam.farPlane = 20000;
+    auto look = [&](size_t object, float size, float fov = 60) { // Puts the camera where the object fills this part of the height.
+        cam.fov = fov, cam.target = l.objects[object].transform.position;
+        Stats stats;
+        cam.eye = cam.target;
+        cam.eye.z -= 100; // To learn the size.
+        light.render(l, l.matrices(), cam, 320, 240, {}, 0, fb.idx), bgfx::frame();
+        cam.eye.z = cam.target.z - 100 * light.detailOf(object).size / size;
+        for (int i = 0; i < 2; i++) // The second one has the impostor.
+            stats = light.render(l, l.matrices(), cam, 320, 240, {}, 0, fb.idx), bgfx::frame();
+        CHECK(std::abs(light.detailOf(object).size - size) < size * .08f); // Its middle is not quite at its origin.
+        return stats;
+    };
+    for (float fov : {25.f, 60.f, 100.f})
+        for (size_t object : {0, 1}) {
+            l.objects[1 - object].visible = false;
+            for (auto [size, step] : {std::pair{.8f, 0}, {.3f, 1}, {.15f, 2}, {.05f, 3}, {.01f, 4}}) {
+                auto stats = look(object, size, fov);
+                CHECK(light.detailOf(object).step == step);
+                CHECK(step < 2 ? stats.triangles > 12 && stats.triangles <= light.mesh("@rock")->levels[step ? 2 : 0].triangles : stats.triangles == (step == 2 ? 12 : step == 3 ? 2 : 0));
+                CHECK(stats.impostors == (step == 3));
+            }
+            l.objects[1 - object].visible = true;
+        }
+    // Hysteresis: the same size at a limit gives the step that it came from.
+    l.objects[1].visible = false;
+    look(0, .3f);
+    auto place = [&](float size) { // Without the look from far away, which would be a jump.
+        cam.eye.z = cam.target.z - (cam.target.z - cam.eye.z) * light.detailOf(0).size / size;
+        light.render(l, l.matrices(), cam, 320, 240, {}, 0, fb.idx), bgfx::frame();
+        return light.detailOf(0).step;
+    };
+    CHECK(place(.21f) == 1 && place(.19f) == 1 && place(.17f) == 2 && place(.19f) == 2 && place(.21f) == 2 && place(.23f) == 1);
+    // The preview of the editor, and full detail.
+    light.forceDetail(std::pair{size_t(0), 2});
+    CHECK(place(.6f) == 2);
+    light.forceDetail({});
+    CHECK(place(.6f) == 0);
+    light.detail(0);
+    look(0, .01f);
+    CHECK(light.render(l, l.matrices(), cam, 320, 240, {}, 0, fb.idx).triangles == light.mesh("@rock")->triangles);
+    light.detail(1);
+    // Plants follow the group of the object that they copy.
+    Level woods = syntheticForest(light); // The rocks above let its images go.
+    woods.objects.resize(2);
+    woods.objects[1].visible = false;
+    Terrain t(128, 512);
+    t.kinds = {{1, 6, 1, 1, 2, 2000}};
+    t.plant(0, 0, 0, 200, 1, 5);
+    woods.objects[0].terrain = std::make_shared<Terrain>(t);
+    cam = {}, cam.eye = {0, 30, -300}, cam.target = {0, 0, 0}, cam.farPlane = 2000;
+    auto trees = [&](std::vector<DetailStep> steps) {
+        woods.objects[1].details = std::move(steps);
+        light.prepare(woods, jobs);
+        Stats stats;
+        for (int i = 0; i < 3; i++)
+            stats = light.render(woods, woods.matrices(), cam, 320, 240, {}, 0, fb.idx), bgfx::frame();
+        return stats;
+    };
+    auto all = trees({}), gone = trees({{DetailStep::Show::Nothing, .5f}}), flat = trees({{DetailStep::Show::Impostor, .5f}});
+    CHECK(gone.objects + 100 < all.objects && flat.objects == all.objects && flat.impostors + gone.objects == all.objects);
+    bgfx::destroy(fb);
+    std::cout << "Detail groups passed\n";
+}
 // Another scene, or a resized terrain, at the same place in the object list must draw its own plants.
 void terrainChange(Lighting& light, Jobs& jobs, const Level& forest) {
     auto rt = bgfx::createTexture2D(320, 240, false, 1, bgfx::TextureFormat::RGBA8, BGFX_TEXTURE_RT);
@@ -150,6 +229,7 @@ void exercise(const std::filesystem::path& runtime, const std::string& name, con
     if (scene.empty()) {
         Lighting other(runtime / "shaders");
         terrainChange(other, jobs, syntheticForest(other));
+        syntheticForest(other), groups(other, jobs);
     }
     Lighting light(runtime / "shaders");
     Level forest = scene.empty() ? syntheticForest(light) : Level::load(scene);

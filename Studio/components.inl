@@ -183,6 +183,23 @@
         return nullptr;
     }
     std::vector<std::string> fileChoices; // While the list is open.
+    void componentText(Component& c, float label) {
+        ui::PushID("text");
+        ui::AlignTextToFramePadding();
+        ui::TextUnformatted(c.type == "Slider" ? "name" : c.type == "Agent" ? "goal" : "text");
+        ui::SameLine(label);
+        ui::SetNextItemWidth(-1);
+        char text[1001];
+        snprintf(text, sizeof(text), "%s", c.text.c_str());
+        const float lines = 1 + float(std::min<ptrdiff_t>(std::count(c.text.begin(), c.text.end(), '\n'), 4));
+        if (c.type == "Slider" || c.type == "Agent" ? ui::InputText("##value", text, sizeof(text))
+                               : ui::InputTextMultiline("##value", text, sizeof(text), {-1, lines * ui::GetTextLineHeight() + 2 * ui::GetStyle().FramePadding.y}, ImGuiInputTextFlags_CtrlEnterForNewLine))
+            c.text = text;
+        changed();
+        check.mark("text " + c.type);
+        ui::SetItemTooltip(c.type == "Agent" ? "The name of an object, or player" : c.type == "Slider" ? "The kept number that it changes, such as setting.sound" : "{coins} shows the kept number coins. Ctrl+Enter begins a line.");
+        ui::PopID();
+    }
     void componentFile(Component& c, const std::string& type, float label) {
         ui::PushID("file");
         ui::AlignTextToFramePadding();
@@ -212,6 +229,52 @@
         if (!c.file.empty())
             ui::SetItemTooltip("%s", c.file.c_str());
         ui::PopID();
+    }
+    void componentColor(Component& c, const ComponentType::Field* f, float label) { // Three fields: red, green and blue.
+        float v[3];
+        for (int k = 0; k < 3; k++) {
+            auto it = c.values.find(f[k].name);
+            v[k] = it == c.values.end() ? f[k].value : it->second;
+        }
+        ui::PushID(f->name.c_str());
+        ui::AlignTextToFramePadding();
+        ui::TextUnformatted(f->name == "red" ? "color" : (f->name.substr(0, f->name.size() - 3) + "color").c_str());
+        ui::SameLine(label);
+        ui::SetNextItemWidth(-1);
+        if (ui::ColorEdit3("##value", v, ImGuiColorEditFlags_NoInputs))
+            for (int k = 0; k < 3; k++)
+                c.values[f[k].name] = v[k];
+        check.mark("color " + f->name);
+        changed();
+        if (!f->help.empty())
+            ui::SetItemTooltip("%s", f->help.c_str());
+        ui::PopID();
+    }
+    // The particles of the selected object while nothing plays.
+    std::vector<std::pair<Component, Emitter>> emitters;
+    int previewed = -1;
+    void showParticles(std::span<const Matrix> poses) {
+        if (parts)
+            return emitters.clear(), gpu->particles(parts->particles());
+        std::vector<Component> now;
+        if (!sim && selected < int(level.objects.size()))
+            for (auto c : level.objects[selected].components)
+                if (auto* type = findComponent(c.type); type && c.type == "Particles") {
+                    for (auto& f : type->fields)
+                        c.values.emplace(f.name, f.value);
+                    now.push_back(std::move(c));
+                }
+        if (std::exchange(previewed, selected) != selected || !std::equal(now.begin(), now.end(), emitters.begin(), emitters.end(), [](auto& a, auto& b) { return a == b.first; })) {
+            emitters.clear();
+            for (auto& c : now)
+                emitters.emplace_back(c, Emitter(c, unsigned(selected)));
+        }
+        std::vector<Particles> out;
+        for (auto& [c, emitter] : emitters) {
+            emitter.step(std::min(ui::GetIO().DeltaTime, .05f), poses[selected]);
+            out.push_back(emitter.particles());
+        }
+        gpu->particles(std::move(out));
     }
     void componentValue(Component& c, const ComponentType::Field& f, float label) {
         auto it = c.values.find(f.name);
@@ -253,6 +316,7 @@
         changed();
         if (!f.help.empty())
             ui::SetItemTooltip("%s", f.help.c_str());
+        check.mark("value " + f.name);
         ui::PopID();
     }
     static constexpr const char* soundStarts[]{"play", "touch", "channel", "script"}; // As SoundSource::Start.
@@ -388,6 +452,8 @@
                         editScript(c.type);
                 } else if (auto problem = componentProblem(o, c); !problem.empty())
                     ui::TextWrapped("%s", problem.c_str());
+                else if (controlKind(c.type) && canvasOf(selected) < 0)
+                    ui::TextWrapped("Put this object below one with a Canvas to see it.");
                 if (type) {
                     float label = 0;
                     for (auto& f : type->fields)
@@ -397,8 +463,19 @@
                     label = std::min(label + 16 * scaleFactor() + ui::GetCursorPosX(), right * .5f);
                     if (!type->file.empty())
                         componentFile(c, type->file, label);
-                    for (auto& f : type->fields)
-                        componentValue(c, f, label);
+                    if (type->text)
+                        componentText(c, label);
+                    if (c.type == "Navigation") {
+                        ui::Checkbox("Show the walkable floor", &showWalkable);
+                        check.mark("show walkable");
+                        if (showWalkable && !walkProblem.empty())
+                            ui::TextWrapped("%s", walkProblem.c_str());
+                    }
+                    for (size_t i = 0; i < type->fields.size(); i++)
+                        if (i + 2 < type->fields.size() && type->fields[i].name.ends_with("red") && type->fields[i + 2].name.ends_with("blue"))
+                            componentColor(c, &type->fields[i], label), i += 2;
+                        else
+                            componentValue(c, type->fields[i], label);
                 }
             }
             ui::PopID();
@@ -467,7 +544,7 @@
         for (bool scripts : {false, true})
             for (auto& t : componentTypes())
                 if (isScript(t.name) == scripts)
-                    entry(scripts ? "Scripts" : "Gameplay", t.name, t.help, componentProblem(o, {t.name, {}}), [this, name = t.name] { addComponent(name); });
+                    entry(scripts ? "Scripts" : controlKind(t.name) ? "Screens" : "Gameplay", t.name, t.help, componentProblem(o, {t.name, {}}), [this, name = t.name] { addComponent(name); });
         for (auto& name : scriptFiles)
             if (!findComponent(name))
                 entry("Scripts", name, "Not built yet", "", [this, name] { addComponent(name); });

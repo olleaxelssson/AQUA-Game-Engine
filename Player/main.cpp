@@ -12,6 +12,8 @@
 #include <engine/world.hpp>
 #include "../Runtime/host/entry_input.hpp"
 #include "../Runtime/host/film.hpp"
+#include "../Runtime/host/interface.hpp"
+#include "../Runtime/host/poses.hpp"
 #include <chrono>
 #include <fstream>
 #include <windows.h>
@@ -33,6 +35,9 @@ constexpr const char* defaults = R"(
     run    Shift PadThumbL PadTriggerL
     jump   Space PadA
     menu   Esc PadStart
+    accept Enter Space PadA
+    back   Esc PadB
+    screen Tab PadBack
 )";
 struct Settings { // Of the player, in Settings.txt.
     float sound = 1, mouse = 1, view = 70;
@@ -112,6 +117,7 @@ class Player : public entry::AppI {
     bool loading = true; // Everything that the start of a level needs. Regions load while the game goes on.
     std::vector<Vec3> route; // For --route: the player goes from point to point, and route.log gets the time of each frame.
     size_t routeAt = 0;
+    int posesAt = 0; // For --poses: each frame is 1/60 s, and poses.txt gets the places of the objects in this frame.
     Air air;
     std::optional<Character> body;
     Vec3 velocity{};
@@ -138,6 +144,10 @@ class Player : public entry::AppI {
     std::future<void> saving;
     bool wasPaused = false, again = false; // again: begin a new game in the next frame.
     bool asking = false;              // About a new game.
+    Interface screens;                // Of the level.
+    std::vector<ScreenShape> shapes;
+    float along = 0, across = 0;      // The movement keys in the frame before.
+    std::vector<std::string> presses; // --press, for tests: keys, and x,y to click there in parts of the window. 20 frames apart.
     std::map<std::string, ImVec2> where; // The centre of each button, for --ui-test.
 
   public:
@@ -150,6 +160,13 @@ class Player : public entry::AppI {
             automated |= std::string(argv[i]) == "--screenshot";
             test |= std::string(argv[i]) == "--ui-test";
             keeps |= std::string(argv[i]) == "--progress"; // For tests: also with --screenshot.
+            if (std::string(argv[i]) == "--poses" && i + 1 < argc)
+                posesAt = std::atoi(argv[i + 1]);
+            if (std::string(argv[i]) == "--press" && i + 1 < argc)
+                for (std::istringstream list(argv[i + 1]); list.good();)
+                    std::getline(list, presses.emplace_back(), '|');
+            if (std::string(argv[i]) == "--size" && i + 2 < argc)
+                entry::setWindowSize(entry::kDefaultWindowHandle, uint32_t(std::atoi(argv[i + 1])), uint32_t(std::atoi(argv[i + 2])));
             if (std::string(argv[i]) == "--route" && i + 1 < argc) {
                 std::ifstream points(argv[i + 1]);
                 for (Vec3 p{}; points >> p.x >> p.z >> p.y;) // y: meters per second.
@@ -284,6 +301,9 @@ class Player : public entry::AppI {
                 all[i] = i;
             placeBodies(*physics, level, all, from->own.poses);
         }
+        for (auto [name, value] : levelSettings()) // A Slider can change them.
+            if (hasSlider(level, name))
+                kept[name] = *value;
         parts.emplace(*physics, std::move(kept), from ? &from->own.memory : nullptr);
         sounds.emplace(level, !automated);
         sounds->volume(settings.sound);
@@ -301,9 +321,26 @@ class Player : public entry::AppI {
         velocity = {}, yaw = look, jump = false;
         clock = {};
     }
+    std::array<std::pair<const char*, float*>, 3> levelSettings() {
+        return {{{"setting.sound", &settings.sound}, {"setting.mouse", &settings.mouse}, {"setting.view", &settings.view}}};
+    }
+    void followSliders() { // Settings that a screen of the level changed.
+        bool changes = false;
+        for (auto [name, value] : levelSettings())
+            if (auto it = parts->kept().find(name); it != parts->kept().end() && it->second != *value)
+                *value = it->second, changes = true;
+        settings.sound = std::clamp(settings.sound, 0.f, 1.f), settings.mouse = std::clamp(settings.mouse, .1f, 4.f), settings.view = std::clamp(settings.view, 50.f, 110.f);
+        unsavedSettings |= changes;
+        if (changes)
+            apply();
+        if (unsavedSettings && !pointer.m_buttons[entry::MouseButton::Left]) // Not at each move of the mouse.
+            unsavedSettings = false, settings.save(controls.parent_path() / "Settings.txt");
+    }
+    bool unsavedSettings = false;
     void followAir() { // The sun, the sky and the lamps of this moment.
         auto now = parts->light(level);
         gpu->air(air = now.value_or(Air{}));
+        gpu->particles(parts->particles());
         if (now)
             gpu->sky(level, *jobs);
     }
@@ -347,6 +384,8 @@ class Player : public entry::AppI {
             wish = unit(way) * route[routeAt].y, yaw = yawOf(way);
             routeAt += length(way) < 2;
         }
+        if (screens.menu())
+            wish = {}, jump = false;
         if (parts->film()) {
             wish = {};
             if (std::exchange(jump, false))
@@ -407,6 +446,9 @@ class Player : public entry::AppI {
             settings.full = !settings.full;
             entry::toggleFullscreen(entry::kDefaultWindowHandle);
         }
+        for (auto [name, value] : levelSettings())
+            if (parts->kept().contains(name))
+                parts->keep(name, *value);
         done |= old.best != settings.best || old.sync != settings.sync || old.full != settings.full;
         apply();
         if (done)
@@ -492,7 +534,7 @@ class Player : public entry::AppI {
             saveProgress();
         }
         timer.frame();
-        float dt = std::min(.1f, bx::toSeconds<float>(timer.getDeltaTime()));
+        float dt = posesAt ? 1 / 60.f : std::min(.1f, bx::toSeconds<float>(timer.getDeltaTime()));
         const auto began = std::chrono::steady_clock::now();
         loading &= gpu->poll() > 0;
         const bool ready = !loading;
@@ -513,23 +555,48 @@ class Player : public entry::AppI {
                 std::ofstream("player.log", std::ios::app) << frame << " " << body->feet().x << " " << body->feet().y << " " << body->feet().z << " "
                                                            << body->grounded() << " " << parts->running() << " " << paused << " " << sounds->playing() << "\n";
         }
+        if (!presses.empty() && ready) {
+            const int at = (frame - 30) / 20, part = (frame - 30) % 20;
+            using K = entry::Key;
+            const std::pair<const char*, K::Enum> keys[]{{"Tab", K::Tab}, {"Up", K::Up}, {"Down", K::Down}, {"Left", K::Left}, {"Right", K::Right}, {"Enter", K::Return}, {"Esc", K::Esc}};
+            for (auto [name, key] : keys)
+                inputSetKeyState(key, 0, frame >= 30 && at < int(presses.size()) && part < 5 && presses[at] == name);
+            pointer.m_buttons[entry::MouseButton::Left] = false;
+            float x, y;
+            if (frame >= 30 && at < int(presses.size()) && sscanf(presses[at].c_str(), "%f,%f", &x, &y) == 2)
+                pointer.m_mx = int32_t(x * width), pointer.m_my = int32_t(y * height), pointer.m_buttons[entry::MouseButton::Left] = part >= 3 && part < 8;
+        }
         frame += ready;
         readEntryInput(actions);
         bool front = GetForegroundWindow() == HWND(entry::getNativeWindowHandle(entry::kDefaultWindowHandle));
         if (std::exchange(focused, front) && !front && !test && !automated)
             paused = true;
-        if (!rebind() && actions.pressed("menu"))
+        bool screenClosed = false;
+        if (ready && !paused) {
+            auto edge = [&](const char* name, float& before) {
+                const float now = actions.value(name) > .5f ? 1.f : actions.value(name) < -.5f ? -1.f : 0.f;
+                return now != std::exchange(before, now) ? int(now) : 0;
+            };
+            ScreenInput in{float(pointer.m_mx), float(pointer.m_my), pointer.m_buttons[entry::MouseButton::Left] != 0};
+            in.along = -edge("ahead", along), in.across = edge("side", across);
+            in.accept = actions.pressed("accept"), in.back = actions.pressed("back"), in.screen = actions.pressed("screen");
+            screenClosed = in.back && screens.closes(); // This press of Esc is for the screen.
+            auto controlList = parts->controls();
+            shapes = controlList.empty() ? (screens = {}, std::vector<ScreenShape>{})
+                                         : screens.frame(controlList, [&](size_t i) { return level.objects[i].parent; }, parts->kept(), in, float(width), float(height));
+        }
+        if (!rebind() && actions.pressed("menu") && !screenClosed)
             paused = !paused, choosing = setting = asking = false;
         if ((paused && !std::exchange(wasPaused, paused)) || unsaved > 60)
             saveProgress();
         if (saving.valid() && saving.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
             saved();
         wasPaused = paused;
-        if (bool lock = focused && !paused && !test; lock != locked)
+        if (bool lock = focused && !paused && !test && !screens.menu(); lock != locked)
             entry::setMouseLock(entry::kDefaultWindowHandle, locked = lock);
         auto turn = mouse.moved();
         if (ready && !paused) {
-            if (!parts->film()) {
+            if (!parts->film() && !screens.menu()) {
                 if (locked)
                     yaw += turn.x * .0022f * settings.mouse, pitch -= turn.y * .0022f * settings.mouse;
                 yaw += actions.value("turn") * 2.6f * dt, pitch += actions.value("tilt") * 2 * dt;
@@ -538,6 +605,7 @@ class Player : public entry::AppI {
             jump |= actions.pressed("jump");
             clock.advance(dt, [&] { step(float(clock.step)); });
             unsaved += dt;
+            followSliders();
             follow();
             if (regions->update(body->feet()))
                 gpu->request(level, *jobs);
@@ -549,6 +617,8 @@ class Player : public entry::AppI {
         }
         const Camera camera = *parts->view(&*body, yaw, pitch, settings.view);
         physics->matrices(places);
+        if (posesAt && frame == posesAt)
+            writePoses("poses.txt", level, places);
         if (ready)
             sounds->update(*parts, places, camera, paused);
         auto shown = animations->shown(*gpu, level, parts->motions(), parts->hidden());
@@ -557,6 +627,7 @@ class Player : public entry::AppI {
                         uint16_t(height));
         if (!ready)
             ui::GetForegroundDrawList()->AddText({24, height - 40.f}, IM_COL32(255, 255, 255, 220), "Loading...");
+        drawInterface(*ui::GetBackgroundDrawList(), shapes, *gpu, 0, 0);
         if (parts->film())
             drawFilm(*ui::GetBackgroundDrawList(), *parts->film(), 0, 0, float(width), float(height), "Skip: " + actions.label("jump", 1));
         if (paused)
