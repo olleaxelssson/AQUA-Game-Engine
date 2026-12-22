@@ -291,6 +291,16 @@
                             message = "Startup scene: " + next.level;
                         };
                     }
+                    if (ui::MenuItem("Export game..."))
+                        pending = [this] {
+                            if (auto folder = pickFolder(L"Choose where to put the game's folder"); !folder.empty()) {
+                                auto to = fs::path(folder) / gameName();
+                                exportTo(to, gameName());
+                                ShellExecuteW(nullptr, L"open", to.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                            }
+                        };
+                    check.mark("export game");
+                    ui::SetItemTooltip("Make a folder with this scene as a program that runs without Studio");
                     if (ui::MenuItem("Import model..."))
                         pending = [this] { importDialog(); };
                     ui::EndPopup();
@@ -395,6 +405,30 @@
         }
         ui::End();
         ui::PopStyleVar();
+    }
+    std::string gameName() const { return project ? project->name : fs::path(file).stem().string(); }
+    // The player starts at the object named "Player start", which the game does not show, or else where the view points.
+    void exportTo(const fs::path& folder, const std::string& name) {
+        if (std::none_of(level.objects.begin(), level.objects.end(), [](auto& o) { return o.body == Body::Fixed && !o.trigger; }))
+            throw std::runtime_error("Nothing to stand on. Set the floor's body to Static first.");
+        for (auto& o : level.objects)
+            for (auto& c : o.components)
+                if (!findComponent(c.type))
+                    throw std::runtime_error(o.name + " has the script " + c.type + ", which is not built. Build scripts first.");
+        Level scene = level;
+        Vec3 at = camera.target;
+        Game game{name, {}, yawOf(camera.target - camera.eye)};
+        auto poses = scene.matrices();
+        for (size_t i = 0; i < scene.objects.size(); i++)
+            if (scene.objects[i].name == "Player start") {
+                scene.objects[i].visible = false, scene.objects[i].body = Body::None;
+                auto& m = poses[i].m;
+                at = {m[12], m[13], m[14]}, game.yaw = yawOf({m[8], 0, m[10]});
+                break;
+            }
+        game.start = surfaceBelow(scene, poses, at) + Vec3{0, .1f, 0};
+        exportGame(scene, game, engineRoot, folder);
+        message = "Exported " + (folder / (name + ".exe")).string();
     }
     void toolsRow() {
         if (sim) {

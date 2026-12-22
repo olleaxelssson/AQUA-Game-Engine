@@ -163,6 +163,18 @@ std::vector<LitVertex> readGltfPrimitive(const std::string& key) {
     return out;
 }
 
+std::vector<std::string> gltfBuffers(const std::string& path) {
+    auto g = open(path);
+    std::vector<std::string> files;
+    for (size_t i = 0; i < g->data->buffers_count; i++)
+        if (auto* uri = g->data->buffers[i].uri; uri && std::string_view(uri).substr(0, 5) != "data:") {
+            std::string name = uri;
+            cgltf_decode_uri(name.data());
+            name.resize(std::strlen(name.c_str()));
+            files.push_back(std::move(name));
+        }
+    return files;
+}
 std::vector<uint8_t> readGltfImage(const std::string& key) {
     auto [file, part] = split(key);
     unsigned i = 0;

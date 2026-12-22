@@ -108,6 +108,74 @@ Project createProject(const fs::path& folder, const std::string& name, bool star
     p.save();
     return p;
 }
+Game Game::load(const fs::path& data) {
+    std::ifstream f(data / "game.txt");
+    std::string magic, extra;
+    Game g;
+    if (!(f >> magic) || magic != "GAME1")
+        throw std::runtime_error("No game in " + data.string());
+    if (!(f >> std::quoted(g.name) >> g.start.x >> g.start.y >> g.start.z >> g.yaw) || (f >> extra))
+        throw std::runtime_error("Invalid file " + (data / "game.txt").string());
+    checkName(g.name);
+    return g;
+}
+// The licenses ask that their text goes with every copy of the program.
+static void writeLicenses(const fs::path& libraries, const fs::path& file) {
+    std::ofstream out(file, std::ios::binary);
+    out.exceptions(std::ios::failbit | std::ios::badbit);
+    out << "This program contains the libraries below. Its interface fonts are Droid Sans and Roboto (Apache License 2.0,\n"
+           "https://www.apache.org/licenses/LICENSE-2.0), Font Awesome (SIL Open Font License 1.1, https://openfontlicense.org)\n"
+           "and Kenney Icon Font (CC0).\n";
+    for (auto [name, path] : {std::pair{"bgfx", "bgfx/LICENSE"}, {"bx", "bx/LICENSE"}, {"bimg", "bimg/LICENSE"}, {"Jolt Physics", "JoltPhysics/LICENSE"},
+                              {"tinyobjloader", "tinyobjloader/LICENSE"}, {"Dear ImGui", "bgfx/3rdparty/dear-imgui/LICENSE.txt"},
+                              {"meshoptimizer", "bgfx/3rdparty/meshoptimizer/LICENSE.md"}, {"cgltf", "bgfx/3rdparty/cgltf/LICENSE"},
+                              {"stb", "bgfx/3rdparty/stb/LICENSE"}, {"IconFontCppHeaders", "bgfx/3rdparty/iconfontheaders/LICENSE"},
+                              {"DirectX-Headers", "bgfx/3rdparty/directx-headers/LICENSE"}, {"LodePNG", "bimg/3rdparty/lodepng/LICENSE"},
+                              {"TinyEXR", "bimg/3rdparty/tinyexr/LICENSE"}, {"miniz", "bimg/3rdparty/tinyexr/deps/miniz/LICENSE"},
+                              {"libsquish", "bimg/3rdparty/libsquish/LICENSE"}, {"etc1", "bimg/3rdparty/etc1/LICENSE"},
+                              {"astc-encoder", "bimg/3rdparty/astc-encoder/LICENSE.txt"}, {"simplewebp", "bimg/3rdparty/simplewebp/LICENSE.md"},
+                              {"dav1d", "bimg/3rdparty/dav1d/LICENSE"}, {"libavif", "bimg/3rdparty/libavif/LICENSE"}}) {
+        std::ifstream in(libraries / path, std::ios::binary);
+        if (!in)
+            throw std::runtime_error("No license file " + (libraries / path).string());
+        out << "\n\n==== " << name << " ====\n\n" << in.rdbuf();
+    }
+}
+void exportGame(Level level, const Game& game, const fs::path& engine, const fs::path& folder) {
+    checkName(game.name);
+    level.validate();
+    auto bin = engine / "build/cmake/bgfx";
+    if (!fs::exists(bin / "Player.exe"))
+        throw std::runtime_error("Player.exe is not built. Run Scripts/BuildStudio.cmd.");
+    const auto data = folder / "data", fresh = folder / "data.new";
+    if (fs::exists(folder) && !fs::is_empty(folder) && !fs::exists(data / "game.txt") && !fs::exists(fresh))
+        throw std::runtime_error("This folder has other files in it: " + folder.string());
+    fs::create_directories(folder);
+    fs::remove_all(fresh); // Left by an export that failed.
+    try {
+        packLevel(std::move(level), fresh);
+        fs::create_directories(fresh / "shaders");
+        for (auto api : {"dxbc", "glsl", "spirv"})
+            fs::copy(engine / "Runtime/shaders" / api, fresh / "shaders" / api, fs::copy_options::recursive);
+        std::ofstream f(fresh / "game.txt");
+        f.exceptions(std::ios::failbit | std::ios::badbit);
+        f << std::setprecision(9) << "GAME1\n" << std::quoted(game.name) << "\n"
+          << game.start.x << " " << game.start.y << " " << game.start.z << " " << game.yaw << "\n";
+        f.close();
+        writeLicenses(engine / "ThirdParty", folder / "Licenses.txt");
+        // Fails while the game runs, before the old data goes.
+        fs::copy_file(bin / "Player.exe", folder / (game.name + ".exe"), fs::copy_options::overwrite_existing);
+        for (auto& dll : fs::directory_iterator(bin / "redist")) // The C++ runtime, which not every computer has.
+            fs::copy_file(dll.path(), folder / dll.path().filename(), fs::copy_options::overwrite_existing);
+    } catch (...) {
+        std::error_code ec;
+        fs::remove_all(fresh, ec);
+        throw;
+    }
+    fs::remove_all(data);
+    fs::rename(fresh, data);
+    info("project", "Exported {} to {}", game.name, folder.string());
+}
 std::vector<RecentProject> readRecent(const fs::path& file) {
     std::vector<RecentProject> list;
     std::ifstream f(file);

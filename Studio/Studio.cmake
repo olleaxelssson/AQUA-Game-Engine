@@ -7,3 +7,14 @@ target_link_options(Studio PRIVATE /ENTRY:mainCRTStartup)
 # Symbols for crash call stacks in release builds.
 target_compile_options(Studio PRIVATE /Zi)
 target_link_options(Studio PRIVATE /DEBUG /OPT:REF /OPT:ICF)
+# Runs a level without Studio. Studio copies it when it exports a game, so both have the same scripts.
+add_executable(Player WIN32 EXCLUDE_FROM_ALL "${CMAKE_CURRENT_LIST_DIR}/../Player/main.cpp" "${CMAKE_CURRENT_LIST_DIR}/../Player/player.manifest" ${GAME_SCRIPTS})
+target_link_libraries(Player PRIVATE example-common Engine::Runtime)
+target_compile_definitions(Player PRIVATE ENTRY_CONFIG_IMPLEMENT_MAIN=1 NOMINMAX _CRT_SECURE_NO_WARNINGS)
+target_link_options(Player PRIVATE /ENTRY:mainCRTStartup)
+set(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP TRUE)
+include(InstallRequiredSystemLibraries)
+add_custom_command(TARGET Player POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:Player>/redist"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS} "$<TARGET_FILE_DIR:Player>/redist" VERBATIM)
+add_dependencies(Studio Player)

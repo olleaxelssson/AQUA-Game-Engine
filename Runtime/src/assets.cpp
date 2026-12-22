@@ -1047,6 +1047,47 @@ Camera previewCamera(const Level& level, float fov) {
     c.farPlane = distance + radius * 1.5f;
     return c;
 }
+size_t packLevel(Level level, const std::filesystem::path& folder) {
+    namespace fs = std::filesystem;
+    std::map<fs::path, std::string> packed;
+    auto copy = [](const fs::path& from, const fs::path& to) {
+        std::error_code ec;
+        fs::create_directories(to.parent_path());
+        if (!fs::copy_file(from, to, fs::copy_options::overwrite_existing, ec))
+            throw std::runtime_error("Cannot copy " + from.string() + ": " + ec.message());
+    };
+    auto pack = [&](const fs::path& p) {
+        auto from = fs::absolute(p).lexically_normal();
+        auto& to = packed[from];
+        if (to.empty()) {
+            // A folder for each file: names stay the same, and none can clash.
+            auto place = folder / "assets" / std::to_string(packed.size()) / from.filename();
+            copy(from, place);
+            auto ext = from.extension().string();
+            std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+            if (ext == ".gltf")
+                for (auto& name : gltfBuffers(from.string())) {
+                    auto beside = fs::path(name).lexically_normal();
+                    if (beside.is_absolute() || beside.generic_string().starts_with(".."))
+                        throw std::runtime_error("Keep " + name + " in the folder of " + from.string());
+                    copy(from.parent_path() / beside, place.parent_path() / beside);
+                }
+            to = place.string();
+        }
+        return to;
+    };
+    level.environment = mapFile(level.environment, pack);
+    for (auto& o : level.objects) {
+        o.prefab.clear(), o.materialFile.clear(); // The level holds their contents.
+        mapFiles(o, pack);
+    }
+    releaseImports();
+    fs::create_directories(folder);
+    level.save(folder / "game.level");
+    for (auto& [from, to] : packed) // Saving gives IDs to files, for editors.
+        fs::remove(to + ".meta");
+    return packed.size();
+}
 std::vector<std::filesystem::path> assetDependencies(const std::filesystem::path& file) {
     namespace fs = std::filesystem;
     auto ext = file.extension().string();

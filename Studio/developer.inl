@@ -291,19 +291,17 @@
             message = "Stopped walking";
         walker.reset();
     }
+    Vec3 surfaceBelow(const Level& scene, const std::vector<Matrix>& poses, Vec3 at) {
+        Vec3 from = at + Vec3{0, 2, 0};
+        float fall = 0;
+        return gpu->pick(scene, poses, from, {0, -1, 0}, &fall) ? from - Vec3{0, fall, 0} : at;
+    }
     void walk() {
         if (course || walker)
             return;
         if (std::none_of(level.objects.begin(), level.objects.end(), [](auto& o) { return o.body == Body::Fixed && !o.trigger; }))
             throw std::runtime_error("Nothing to stand on. Set the floor's body to Static first.");
-        auto poses = sim ? sim->matrices() : level.matrices();
-        // Start where the view points, on the first surface below.
-        Vec3 from = camera.target + Vec3{0, 2, 0}, down{0, -1, 0};
-        float fall = 0;
-        if (gpu->pick(level, poses, from, down, &fall))
-            from.y -= fall;
-        else
-            from = camera.target;
+        Vec3 from = surfaceBelow(level, sim ? sim->matrices() : level.matrices(), camera.target); // Where the view points.
         if (!sim)
             startSim();
         paused = false;
@@ -322,14 +320,7 @@
         Vec3 wish = forward * ahead + Vec3{forward.z, 0, -forward.x} * side;
         if (length(wish) > 0)
             wish = unit(wish) * (ui::GetIO().KeyShift ? 6.5f : 3.2f);
-        bool ground = walker->grounded();
-        auto v = mix(flat(walkVelocity), wish, approach(ground ? 12.f : 2.f, dt));
-        v.y = ground ? std::max(walkVelocity.y, 0.f) : walkVelocity.y - 18 * dt;
-        if (ground && walkJump)
-            v.y = 6, ground = false;
-        walkJump = false;
-        walkVelocity = v;
-        walker->move(v + (ground ? walker->floorVelocity() : Vec3{}), dt, ground);
+        walkVelocity = engine::walk(*walker, walkVelocity, wish, std::exchange(walkJump, false), dt);
         if (walker->feet().y < walkStart.y - 60) { // Fell out of the level.
             walker->place(walkStart);
             walkVelocity = {};
@@ -592,6 +583,10 @@
         c["goto"] = {"goto <x> <y> <z>", "Move the view to a point", 3, [this](Words a) {
                          camera.target = {number(a[0]), number(a[1]), number(a[2])};
                      }};
+        c["export"] = {"export <folder> [name]", "Make a game that runs without Studio", 1, [this](Words a) {
+                           exportTo(a[0], a.size() > 1 ? a[1] : gameName());
+                           print("{}", message);
+                       }};
         c["spawn"] = {"spawn <box|sphere|file>", "Add an object at the view target", 1, [this, editing](Words a) {
                           editing();
                           auto count = level.objects.size();

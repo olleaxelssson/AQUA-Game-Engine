@@ -128,6 +128,6 @@ The Runtime library itself does not include bgfx example code. Only Studio and H
 
 | Item | Status |
 |---|---|
-| Standalone runtime without Studio | Planned |
-| Asset packaging and project configuration | Planned |
-| Windows export from the editor | Planned |
+| Standalone runtime without Studio | Done: `Player` runs one level in first person with physics, components and scripts. Open: more levels, other cameras, sound, cutscenes. |
+| Asset packaging and project configuration | Partial: `packLevel` copies the files that a level uses. Open: one packed file, window and quality settings, an icon. |
+| Windows export from the editor | Done: File, Export game. The folder has the C++ runtime and the licenses. See [Export.md](Export.md). Open: a signature. |

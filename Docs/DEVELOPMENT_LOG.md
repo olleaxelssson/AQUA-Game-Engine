@@ -2,6 +2,26 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-22 (32) — Games that run without Studio
+
+### Changed
+
+- **Player.** A new program that runs one level in first person, with its physics, components and the scripts of `GameScripts`. Keyboard, mouse and controller, a menu, full screen. It builds with Studio.
+- **Engine.** `packLevel` copies the files that a level uses, also the geometry files of a glTF model, and writes a level without links to other files. `exportGame` adds the program, the shaders, the C++ runtime and the licenses. `walk` has the walking step that Studio and the player now share.
+- **Studio.** File, Export game..., and the command `export`.
+
+### Verified
+
+- Core test: a packed level still loads after its source files are deleted and the folder is moved. Two files with the same name stay apart. A missing file stops the export.
+- New TestExport: exports twice, refuses a folder with other files, moves the game to a folder with Cyrillic and Chinese letters and plays it on Direct3D 11, Vulkan and OpenGL. The game starts at the marker, walks in its direction, runs a script and loads the C++ runtime from its own folder.
+- TestStudio and TestDeveloper (walk mode uses the shared step). Pictures of the game and its menu inspected.
+
+### Not verified
+
+- Looking with the mouse, a controller and full screen by hand. The test cannot use the real mouse.
+- The folder window behind Export game... The command uses the same code after that step.
+- A computer without Visual Studio.
+
 ## 2026-12-22 (31) — Plants on terrain and shared draws
 
 ### Changed

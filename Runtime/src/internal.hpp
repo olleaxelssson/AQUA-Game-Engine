@@ -5,6 +5,7 @@
 #include <cmath>
 namespace engine {
 std::vector<LitVertex> readGltfPrimitive(const std::string& key); // "<file>#mesh<M>.<P>"
+std::vector<std::string> gltfBuffers(const std::string& path);    // The files with its geometry, relative to it.
 std::vector<uint8_t> readGltfImage(const std::string& key);       // "<file>#image<I>"
 // The triangles of an object, also of a terrain.
 inline std::vector<LitVertex> readMesh(const Object& o) { return o.terrain ? o.terrain->mesh() : readModel(o.model); }

@@ -6,7 +6,7 @@ Open **Studio.cmd** from D:\Github\Engine. The default backend is Direct3D 11. R
 
 ## Workspace
 
-Use **Ctrl+K** or Commands (Find on smaller windows) to search common actions. Use arrows and Enter to run a command. **Ctrl+Space** maximizes or restores the viewport. File holds New scene, Starter scene, Open scene, Save as and Import model. Play and Stop remain available with panels hidden.
+Use **Ctrl+K** or Commands (Find on smaller windows) to search common actions. Use arrows and Enter to run a command. **Ctrl+Space** maximizes or restores the viewport. File holds New scene, Starter scene, Open scene, Save as, Export game and Import model. See [Export.md](Export.md) to make a game that runs without Studio. Play and Stop remain available with panels hidden.
 
 Search the hierarchy by object name and double-click to focus. Filtering keeps the current selection, including hidden objects. Clear the filter with X before Shift-selecting a range. The three dots beside Snap open its settings. In Console, Issues shows only warnings and errors.
 

@@ -1,3 +1,4 @@
+#include <engine/math.hpp>
 #include <engine/studio.hpp>
 #include <Jolt/Jolt.h>
 #include <Jolt/RegisterTypes.h>
@@ -550,6 +551,15 @@ Vec3 Character::feet() const {
 }
 void Character::place(Vec3 feet) { data->body->SetPosition(j(feet)); }
 bool Character::grounded() const { return data->body->GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround; }
+Vec3 walk(Character& body, Vec3 velocity, Vec3 wish, bool jump, float dt) {
+    bool ground = body.grounded();
+    auto v = mix(flat(velocity), wish, approach(ground ? 12.f : 2.f, dt));
+    v.y = ground ? std::max(velocity.y, 0.f) : velocity.y - 18 * dt;
+    if (ground && jump)
+        v.y = 6, ground = false;
+    body.move(v + (ground ? body.floorVelocity() : Vec3{}), dt, ground);
+    return v;
+}
 Vec3 Character::floorVelocity() const {
     auto on = floor();
     if (!on || data->world.level.objects[*on].body == Body::Dynamic) // A ball that rolls under the feet would throw it off.

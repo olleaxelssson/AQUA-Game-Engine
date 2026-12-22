@@ -235,6 +235,21 @@ struct Project {
 // otherwise the level is empty.
 Project createProject(const std::filesystem::path& folder, const std::string& name, bool starter,
                       const std::filesystem::path& engineAssets);
+// A game that runs without Studio: the Player program under the game's name, beside a "data" folder with one level, its
+// files and the shaders.
+struct Game {
+    std::string name;
+    Vec3 start{};  // Where the player's feet begin, and the way they look.
+    float yaw = 0;
+    static Game load(const std::filesystem::path& data);
+};
+// Copies all that the game needs into folder. engine is the engine's own folder, with a built Player. The level needs no
+// file on disk. An earlier export there is replaced, but another folder with files in it is refused. The old data
+// stays when the export fails.
+void exportGame(Level level, const Game& game, const std::filesystem::path& engine, const std::filesystem::path& folder);
+// Copies every file the level uses into folder/assets and writes the level to folder/game.level without links to
+// prefabs and material files. Throws when a file is missing. Returns the number of files.
+size_t packLevel(Level level, const std::filesystem::path& folder);
 // Recently opened projects, newest first (RECENT1 text file). A missing file reads as an empty list.
 struct RecentProject {
     std::filesystem::path folder;
@@ -319,6 +334,9 @@ class Character {
     Vec3 floorVelocity() const;          // Of a driven platform, not a Dynamic body. Add it to the velocity for move() to ride along.
     std::vector<size_t> touching() const; // The triggers it is in and the object it stands on.
 };
+// One step of walking: eases towards wish (m/s, level), falls, and jumps from the ground. Moves the body and returns the
+// velocity for the next step.
+Vec3 walk(Character& body, Vec3 velocity, Vec3 wish, bool jump, float seconds);
 // A mesh followed by versions with fewer triangles, all in one list. A small mesh has only the full version.
 struct DetailedMesh {
     std::vector<LitVertex> vertices;

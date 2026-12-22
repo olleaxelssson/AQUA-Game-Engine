@@ -1031,6 +1031,55 @@ int run(int argc, char** argv) {
         CHECK(assetDependencies(root / "rock.obj").empty())
         fs::remove_all(root);
         std::cout << "Dependencies passed\n";
+        // A packed level stands alone: its files move with it, and nothing points at where they came from.
+        {
+            namespace fs = std::filesystem;
+            auto base = fs::temp_directory_path() / "engine-pack-test";
+            fs::remove_all(base);
+            fs::create_directories(base / "from/one"), fs::create_directories(base / "from/two");
+            std::ofstream(base / "from/one/a.ppm") << "one";
+            std::ofstream(base / "from/two/a.ppm") << "two"; // The same name as another file.
+            const float triangle[9]{0, 0, 0, 1, 0, 0, 0, 1, 0};
+            std::ofstream(base / "from/geometry.bin", std::ios::binary).write(reinterpret_cast<const char*>(triangle), sizeof(triangle));
+            std::ofstream(base / "from/part.gltf")
+                << R"({"asset":{"version":"2.0"},"buffers":[{"uri":"geometry.bin","byteLength":36}],"bufferViews":[{"buffer":0,"byteLength":36}],)"
+                << R"("accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]}],)"
+                << R"("meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],"nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}],"scene":0})";
+            Material shared;
+            shared.texture = (base / "from/two/a.ppm").string(), shared.roughness = .25f;
+            saveMaterial(shared, base / "from/shared.material");
+            Level level;
+            level.objects.resize(3);
+            level.objects[0].material.texture = (base / "from/one/a.ppm").string();
+            level.objects[1].material = shared, level.objects[1].materialFile = (base / "from/shared.material").string();
+            level.objects[2].model = (base / "from/part.gltf").string() + "#mesh0.0";
+            CHECK(packLevel(level, base / "to") == 3)
+            fs::remove_all(base / "from");
+            fs::rename(base / "to", base / "moved");
+            auto back = Level::load(base / "moved/game.level");
+            auto text = [](const std::string& file) {
+                std::string s;
+                std::ifstream(file) >> s;
+                return s;
+            };
+            CHECK(text(back.objects[0].material.texture) == "one" && text(back.objects[1].material.texture) == "two")
+            CHECK(back.objects[1].materialFile.empty() && back.objects[1].material.roughness == .25f)
+            CHECK(readModel(back.objects[2].model).size() == 3)
+            std::ifstream saved(base / "moved/game.level");
+            std::string all{std::istreambuf_iterator<char>(saved), {}};
+            saved.close();
+            CHECK(all.find("from") == all.npos && all.find(":/") == all.npos && all.find(":\\") == all.npos)
+            bool failed = false;
+            try {
+                packLevel(level, base / "again"); // Its files are gone.
+            } catch (const std::exception&) {
+                failed = true;
+            }
+            CHECK(failed)
+            releaseImports();
+            fs::remove_all(base);
+            std::cout << "Packed level passed\n";
+        }
     }
     {
         // Projects: templates, the project file and the recent list.

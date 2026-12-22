@@ -414,10 +414,10 @@ struct Studio : entry::AppI {
         CoTaskMemFree(path);
         return result;
     }
-    static std::string pickFolder() {
+    static std::string pickFolder(const wchar_t* title = L"Choose where to create the project") {
         CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
         BROWSEINFOW info{};
-        info.lpszTitle = L"Choose where to create the project";
+        info.lpszTitle = title;
         info.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
         auto item = SHBrowseForFolderW(&info);
         wchar_t path[MAX_PATH]{};
