@@ -76,13 +76,27 @@
         if (ui::InputText(label, text, sizeof(text)))
             value = text;
     }
+    void stagePicture(const std::string& path, ImVec2 a, ImVec2 b) { // A new picture after each save.
+        std::error_code none;
+        const auto saved = fs::last_write_time(path, none).time_since_epoch().count();
+        const auto key = std::format("stage:{}:{}", saved, path);
+        if (!previews.contains(key))
+            std::erase_if(previews, [&](auto& old) { // Pictures of earlier saves. One that is still loading stays until the next save.
+                if (!old.first.starts_with("stage:") || !old.first.ends_with(":" + path) || old.second.job.valid() || old.first == previewing)
+                    return false;
+                if (bgfx::isValid(old.second.target))
+                    bgfx::destroy(old.second.target);
+                return true;
+            });
+        levelPicture(key, [path = fs::absolute(path).string()] { return Level::load(path); }, a, b);
+    }
     void campaignEditor() {
         if (!campaignOpen || !project || sim)
             return;
         ui::SetNextWindowSize(
             {std::min(width - 18.f, 640 * scaleFactor()), std::min(height - 24.f, 590 * scaleFactor())},
             ImGuiCond_FirstUseEver);
-        if (ui::Begin("Campaign", &campaignOpen)) {
+        if (ui::Begin("Campaign and sound###Campaign", &campaignOpen)) {
             std::function<void()> action;
             if (primary("Save campaign"))
                 action = [this] { saveCampaign(); };
@@ -91,22 +105,17 @@
             if (ui::Button("Preview menu"))
                 action = [this] { beginCampaign(true); };
             check.mark("preview menu");
-            if (ui::GetContentRegionAvail().x > 160 * scaleFactor())
-                ui::SameLine();
-            ui::Checkbox("Start with menu", &campaign.menu);
+            atRight(tickWide("Start with menu"));
+            tick("Start with menu", &campaign.menu);
             check.mark("enable menu");
             if (!campaignStatus.empty())
                 ui::TextWrapped("%s", campaignStatus.c_str());
-            if (ui::BeginTabBar("Campaign pages")) {
+            if (ui::BeginTabBar("Campaign pages", ImGuiTabBarFlags_DrawSelectedOverline)) {
                 if (ui::BeginTabItem("Levels")) {
-                    title("CREATE A COURSE");
-                    for (int i = 1; i <= 3; i++) {
-                        if (i > 1)
-                            ui::SameLine();
-                        if (ui::Button(i == 1 ? "+ Solar Rift" : i == 2 ? "+ Glacial Drift" : "+ Violet Orbit"))
-                            action = [this, i] { generateStage(i); };
-                        check.mark("generate" + std::to_string(i));
-                    }
+                    const float s = scaleFactor(), row = std::floor(52 * s);
+                    ui::AlignTextToFramePadding();
+                    title("Play order");
+                    atRight(wideOf("Add saved level...") + ui::GetStyle().ItemSpacing.x + wideOf("Add this scene"));
                     if (ui::Button("Add saved level..."))
                         action = [this] {
                             auto path = pickFile(levels);
@@ -114,87 +123,131 @@
                                 appendStage(path);
                         };
                     ui::SameLine();
-                    if (ui::Button("Add current scene"))
+                    if (ui::Button("Add this scene"))
                         action = [this] {
                             if (dirty())
                                 throw std::runtime_error("Save the scene first");
                             appendStage(file);
                         };
-                    ui::TextDisabled("Remove keeps the file. Open edits the level in a scene tab.");
-                    title("PLAY ORDER");
                     int n = int(campaign.stages.size());
                     for (int i = 0; i < n; ++i) {
                         auto& stage = campaign.stages[i];
                         ui::PushID(i);
-                        ui::Text("%02d", i + 1);
-                        ui::SameLine();
-                        ui::SetNextItemWidth(std::max(115.f, ui::GetContentRegionAvail().x - 298 * scaleFactor()));
+                        const auto a = ui::GetCursorScreenPos();
+                        const auto at = ui::GetCursorPos();
+                        const float wide = ui::GetContentRegionAvail().x, high = ui::GetFrameHeight(), y = at.y + (row - high) / 2, gap = ui::GetStyle().ItemSpacing.x;
+                        ui::GetWindowDrawList()->AddRectFilled(a, {a.x + wide, a.y + row}, ui::GetColorU32(rgb(0x10151c)), 3 * s);
+                        ui::SetCursorPos({at.x + 8 * s, y});
+                        ui::AlignTextToFramePadding();
+                        ui::TextDisabled("%02d", i + 1);
+                        if (const ImVec2 from{a.x + 38 * s, a.y + 8 * s}, to{from.x + 64 * s, from.y + 36 * s}; ui::IsRectVisible(from, to))
+                            stagePicture(stage.path, from, to);
+                        ui::SetCursorPos({at.x + 112 * s, y});
+                        ui::SetNextItemWidth(std::max(60 * s, wide - 126 * s - 3 * (high + gap)));
                         editLabel("##name", stage.name);
                         ui::SetItemTooltip("%s", stage.path.c_str());
-                        ui::SameLine();
-                        if (ui::Button("Open"))
+                        ui::SetCursorPos({at.x + wide - 6 * s - 3 * high - 2 * gap, y});
+                        if (button("##open", "file"))
                             action = [this, i] {
                                 openScene(campaign.stages[i].path);
                                 campaignOpen = false;
                             };
-                        ui::SameLine();
-                        if (ui::Button("Up") && i > 0)
-                            action = [this, i] { std::swap(campaign.stages[i], campaign.stages[i - 1]); };
-                        ui::SameLine();
-                        if (ui::Button("Down") && i + 1 < n)
-                            action = [this, i] { std::swap(campaign.stages[i], campaign.stages[i + 1]); };
-                        ui::SameLine();
-                        if (ui::Button("Remove"))
+                        ui::SetItemTooltip("Open this level in a scene tab");
+                        ui::SetCursorPos({at.x + wide - 6 * s - 2 * high - gap, y});
+                        if (button("##order", "down"))
+                            ui::OpenPopup("order");
+                        ui::SetItemTooltip("Change the order");
+                        if (Menu menu("order", Menu::Below, 120); menu) {
+                            if (ui::MenuItem("Move up", nullptr, false, i > 0))
+                                action = [this, i] { std::swap(campaign.stages[i], campaign.stages[i - 1]); };
+                            if (ui::MenuItem("Move down", nullptr, false, i + 1 < n))
+                                action = [this, i] { std::swap(campaign.stages[i], campaign.stages[i + 1]); };
+                        }
+                        ui::SetCursorPos({at.x + wide - 6 * s - high, y});
+                        if (button("##remove", "trash"))
                             action = [this, i] { campaign.stages.erase(campaign.stages.begin() + i); };
+                        ui::SetItemTooltip("Remove from the campaign. The file stays.");
+                        ui::SetCursorPos(at);
+                        ui::Dummy({wide, row});
                         ui::PopID();
+                    }
+                    hint("Remove keeps the file.");
+                    ui::Spacing();
+                    title("Make a new course");
+                    for (int i = 1; i <= 3; i++) {
+                        const char* name = i == 1 ? "Solar Rift" : i == 2 ? "Glacial Drift" : "Violet Orbit";
+                        if (i > 1)
+                            flow(wideOf(name, true));
+                        if (button(name, "plus", Look::Filled))
+                            action = [this, i] { generateStage(i); };
+                        check.mark("generate" + std::to_string(i));
                     }
                     ui::EndTabItem();
                 }
-                if (ui::BeginTabItem("Menu")) {
-                    title("MAIN MENU");
-                    editLabel("Title", campaign.title);
-                    editLabel("Tagline", campaign.subtitle);
-                    ui::ColorEdit3("Accent", campaign.accent);
-                    ui::TextWrapped(
-                        "The selected level supplies the 3D backdrop. Use Levels to edit the stage names.");
+                const bool menuPage = ui::BeginTabItem("Menu");
+                check.mark("menu page");
+                if (menuPage) {
+                    field("Title", .24f);
+                    editLabel("##Title", campaign.title);
+                    field("Tagline", .24f);
+                    editLabel("##Tagline", campaign.subtitle);
+                    field("Accent", .24f);
+                    ui::ColorEdit3("##Accent", campaign.accent);
+                    hint("The selected level supplies the 3D backdrop. Use Levels to edit the stage names.");
+                    if (!campaign.stages.empty()) {
+                        const float s = scaleFactor(), wide = std::min(ui::GetContentRegionAvail().x, 460 * s);
+                        const auto a = ui::GetCursorScreenPos();
+                        const ImVec2 b{a.x + wide, a.y + wide * 150 / 264};
+                        stagePicture(campaign.stages[0].path, a, b);
+                        auto* d = ui::GetWindowDrawList();
+                        d->PushClipRect(a, b, true);
+                        d->AddText(strong, ui::GetFontSize() * 2, {a.x + 20 * s, b.y - 74 * s}, ui::GetColorU32(ImVec4{campaign.accent[0], campaign.accent[1], campaign.accent[2], 1}), campaign.title.c_str());
+                        d->AddText({a.x + 20 * s, b.y - 38 * s}, ui::GetColorU32(ImGuiCol_Text), campaign.subtitle.c_str());
+                        d->PopClipRect();
+                        ui::Dummy({b.x - a.x, b.y - a.y});
+                    }
                     ui::EndTabItem();
                 }
                 bool audioPage = ui::BeginTabItem("Sound");
                 check.mark("sound page");
                 if (audioPage) {
-                    ui::SliderFloat("Master", &campaign.volume, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+                    slider("##Master", &campaign.volume, 0, 1, "Master  %.2f", ImGuiSliderFlags_AlwaysClamp);
                     if (ui::Button("Export WAVs"))
                         action = [this] {
                             campaignStatus =
                                 "Exported active cues to " + arcade::exportAudio(campaign).generic_string();
                         };
                     check.mark("export wav");
-                    ui::SameLine();
-                    ui::TextDisabled("44.1 kHz   /   mono   /   16 bit");
+                    atRight(ui::CalcTextSize("44.1 kHz, mono, 16 bit").x);
+                    ui::AlignTextToFramePadding();
+                    ui::TextDisabled("44.1 kHz, mono, 16 bit");
                     if (soundError)
                         ui::TextWrapped("No audio device available.");
                     if (ui::BeginTable("Sound settings", 5, ImGuiTableFlags_RowBg)) {
-                        for (auto name : {"Event", "Sound", "Pitch", "Gain", "Listen"})
+                        for (auto name : {"Event", "Sound", "Pitch", "Gain"})
                             ui::TableSetupColumn(name);
-                        ui::TableHeadersRow();
+                        ui::TableSetupColumn("##listen", ImGuiTableColumnFlags_WidthFixed, ui::GetFrameHeight());
+                        tableHead();
                         for (int i = 0; i < arcade::Count; i++) {
                             auto& c = campaign.cues[i];
                             ui::PushID(i);
                             ui::TableNextRow();
                             ui::TableNextColumn();
+                            ui::AlignTextToFramePadding();
                             ui::TextUnformatted(arcade::names[i]);
                             ui::TableNextColumn();
                             ui::SetNextItemWidth(-1);
                             ui::Combo("##tone", &c.tone, arcade::tones, 9);
                             ui::TableNextColumn();
                             ui::SetNextItemWidth(-1);
-                            ui::SliderFloat("##pitch", &c.pitch, .5f, 2, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+                            slider("##pitch", &c.pitch, .5f, 2, "%.2f", ImGuiSliderFlags_AlwaysClamp);
                             ui::TableNextColumn();
                             ui::SetNextItemWidth(-1);
-                            ui::SliderFloat("##gain", &c.gain, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+                            slider("##gain", &c.gain, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
                             ui::TableNextColumn();
-                            if (ui::SmallButton("Preview"))
+                            if (button("##Listen", "sound"))
                                 cue(arcade::Event(i));
+                            ui::SetItemTooltip("Listen");
                             if (i == 2)
                                 check.mark("hear pickup");
                             ui::PopID();

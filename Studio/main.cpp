@@ -1119,8 +1119,9 @@ struct Studio : entry::AppI {
         select(std::clamp(selected, 0, std::max(0, int(level.objects.size()) - 1)));
     }
     void title(const char* name) {
-        ui::TextColored({.36f, .86f, .83f, 1}, "%s", name);
-        ui::Separator();
+        ui::PushFont(strong, 0);
+        ui::TextUnformatted(name);
+        ui::PopFont();
     }
     // Dock space over the window. Its transparent centre shows the 3D view. Without a saved layout
     // (Studio.layout.ini), or after Reset layout, the panels go to their default places.
@@ -1639,19 +1640,9 @@ struct Studio : entry::AppI {
                 if (std::string(kind) == "image" && ui::MenuItem("Edit pixels"))
                     attempt([&] { openArt(path); });
                 check.mark("edit pixels");
-                if (ui::MenuItem("Inspect dependencies")) {
-                    assetsOpen = true;
-                    inspectAsset = path;
-                    dependencies.clear();
-                    try {
-                        for (auto& d : assetDependencies(path))
-                            dependencies.push_back(d.string());
-                        if (dependencies.empty())
-                            dependencies.push_back("No direct references");
-                    } catch (const std::exception& e) {
-                        dependencies.push_back(e.what());
-                    }
-                }
+                if (ui::MenuItem("Inspect dependencies"))
+                    inspect(path);
+                check.mark("inspect asset");
                 ui::Separator();
                 if (dangerItem("Delete...")) {
                     deleting = path;
@@ -1765,30 +1756,12 @@ struct Studio : entry::AppI {
 #include "hub.inl"
 #include "hierarchy.inl"
 #include "workspace.inl"
-    void vectorFields(const char* mark, const char* label, float& x, float& y, float& z, float speed, bool scale = false) {
-        field(label);
-        ui::PushID(label);
-        float* fields[] = {&x, &y, &z};
-        const char* names[] = {"X", "Y", "Z"};
-        unsigned colors[] = {0xff9090, 0x82ddb1, 0x87beff};
-        float width = std::floor((ui::GetContentRegionAvail().x - 2 * ui::GetStyle().ItemSpacing.x) / 3);
-        for (int i = 0; i < 3; i++) {
-            if (i)
-                ui::SameLine();
-            ui::PushID(i);
-            ui::SetNextItemWidth(width);
-            ui::DragFloat("##value", fields[i], speed, scale ? .05f : 0.f, scale ? 100.f : 0.f,
-                          scale ? "%.2f" : "%.2f", scale ? ImGuiSliderFlags_AlwaysClamp : 0);
+    void vectorFields(const char* mark, const char* label, Vec3& v, float speed, bool scale = false) {
+        axes(label, &v.x, speed, scale ? .05f : 0, scale ? 100.f : 0, "%.2f", [&](int i) {
             changed();
-            check.mark(std::string(mark) + names[i]);
-            auto a = ui::GetItemRectMin();
-            auto b = ui::GetItemRectMax();
-            ui::GetWindowDrawList()->AddLine({a.x + 2, a.y + 3}, {a.x + 2, b.y - 3}, ui::GetColorU32(rgb(colors[i])),
-                                             2);
-            ui::SetItemTooltip("%s  /  %s", label, names[i]);
-            ui::PopID();
-        }
-        ui::PopID();
+            check.mark(std::string(mark) + "XYZ"[i]);
+            ui::SetItemTooltip("%s  /  %c", label, "XYZ"[i]);
+        });
     }
     void inspector() {
         ui::PushItemWidth(-1);
@@ -1879,8 +1852,8 @@ struct Studio : entry::AppI {
                 bool placing = section("Transform", true);
                 check.mark("transform");
                 if (placing) {
-                vectorFields("Position","Position (m)",t.position.x,t.position.y,t.position.z,.025f);
-                vectorFields("Rotation","Rotation (rad)",t.rotation.x,t.rotation.y,t.rotation.z,.015f);
+                vectorFields("Position", "Position (m)", t.position, .025f);
+                vectorFields("Rotation", "Rotation (rad)", t.rotation, .015f);
                 if (o.model == "@sphere") {
                     field("Scale");
                     if (ui::DragFloat("##scale", &t.scale.x, .02f, .05f, 100, "%.2f",
@@ -1888,7 +1861,7 @@ struct Studio : entry::AppI {
                         t.scale.z = t.scale.y = t.scale.x;
                     changed();
                 } else
-                    vectorFields("Scale","Scale",t.scale.x,t.scale.y,t.scale.z,.02f,true);
+                    vectorFields("Scale", "Scale", t.scale, .02f, true);
                 }
                 const float right = ui::GetCursorPosX() + ui::GetContentRegionAvail().x;
                 bool lookShown = section("Material", true, ImGuiTreeNodeFlags_AllowOverlap);

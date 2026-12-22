@@ -6,7 +6,7 @@
     enum class Brush { Pencil, Eraser, Fill, Pick } brush = Brush::Pencil;
     std::array<uint8_t, 4> artColor{0xff, 0x5d, 0x5d, 255};
     int artSize = 16;
-    bool artOpen = false, artFocused = false, artGrid = true, artMirror = false, artStroke = false;
+    bool artOpen = false, artFocused = false, artGrid = true, artMirror = false, artStroke = false, artClear = false; // artClear: the right mouse button draws.
     int artX = 0, artY = 0; // The last pixel of the stroke.
     void artSave() {
         auto temp = artPath + ".tmp";
@@ -51,7 +51,7 @@
     void artPut(int x, int y) {
         for (int k = 0; k <= int(artMirror); k++) {
             std::array<uint8_t, 4> clear{};
-            std::copy_n((brush == Brush::Eraser ? clear : artColor).data(), 4, artPixel(k ? art.width - 1 - x : x, y));
+            std::copy_n((brush == Brush::Eraser || artClear ? clear : artColor).data(), 4, artPixel(k ? art.width - 1 - x : x, y));
         }
     }
     void artFill(int x, int y) {
@@ -76,12 +76,13 @@
         auto p = ui::GetCursorScreenPos();
         p = {std::floor(p.x + std::max(0.f, (room.x - size.x) / 2)), std::floor(p.y)};
         ui::SetCursorScreenPos(p);
-        ui::InvisibleButton("canvas", size);
+        ui::InvisibleButton("canvas", size, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
         check.mark("canvas");
         const auto mouseAt = ui::GetIO().MousePos;
         const int x = std::clamp(int(std::floor((mouseAt.x - p.x) / cell)), 0, art.width - 1), y = std::clamp(int(std::floor((mouseAt.y - p.y) / cell)), 0, art.height - 1);
         if (ui::IsItemActivated()) {
-            if (brush == Brush::Pick || ui::GetIO().KeyAlt) {
+            artClear = ui::IsMouseDown(1);
+            if (!artClear && (brush == Brush::Pick || ui::GetIO().KeyAlt)) {
                 if (artPixel(x, y)[3])
                     std::copy_n(artPixel(x, y), 4, artColor.data()), artColor[3] = 255;
                 brush = Brush::Pencil;
@@ -90,11 +91,11 @@
                 if (artUndo.size() > 100)
                     artUndo.erase(artUndo.begin());
                 artX = x, artY = y;
-                if (brush == Brush::Fill)
+                if (brush == Brush::Fill && !artClear)
                     artFill(x, y);
             }
         }
-        if (artStroke && ui::IsItemActive() && brush != Brush::Fill) { // A line, because the mouse can jump over pixels.
+        if (artStroke && ui::IsItemActive() && (brush != Brush::Fill || artClear)) { // A line, because the mouse can jump over pixels.
             const int steps = std::max({std::abs(x - artX), std::abs(y - artY), 1});
             for (int k = 0; k <= steps; k++)
                 artPut(artX + int(std::lround(float(x - artX) * k / steps)), artY + int(std::lround(float(y - artY) * k / steps)));
@@ -130,17 +131,29 @@
     }
     void artTools() {
         const float s = scaleFactor();
-        const char* names[]{"Pencil", "Eraser", "Fill", "Pick"};
-        const char* helps[]{"Draw", "Make pixels clear", "Fill an area of one color", "Take a color from the picture. Or hold Alt."};
-        const float half = (ui::GetContentRegionAvail().x - ui::GetStyle().ItemSpacing.x) / 2;
+        const char *names[]{"Pencil", "Eraser", "Fill", "Pick"}, *pictures[]{"brush", "eraser", "bucket", "dropper"};
+        const char* helps[]{"Draw. The right mouse button makes pixels clear.", "Make pixels clear", "Fill an area of one color", "Take a color from the picture. Or hold Alt."};
         for (int i = 0; i < 4; i++) {
-            if (i % 2)
+            if (i)
                 ui::SameLine();
-            if (brush == Brush(i) ? primary(names[i], {half, 0}) : ui::Button(names[i], {half, 0}))
+            if (button(std::string("##") + names[i], pictures[i], brush == Brush(i) ? Look::On : Look::Filled))
                 brush = Brush(i);
             check.mark(std::string("brush ") + names[i]);
-            ui::SetItemTooltip("%s", helps[i]);
+            ui::SetItemTooltip("%s: %s", names[i], helps[i]);
         }
+        atRight(2 * ui::GetFrameHeight() + ui::GetStyle().ItemSpacing.x);
+        ui::BeginDisabled(artUndo.empty());
+        if (button("##Undo", "undo"))
+            attempt([&] { artTravel(artUndo, artRedo); });
+        check.mark("art undo");
+        ui::SetItemTooltip("Undo");
+        ui::EndDisabled();
+        ui::SameLine();
+        ui::BeginDisabled(artRedo.empty());
+        if (button("##Redo", "redo"))
+            attempt([&] { artTravel(artRedo, artUndo); });
+        ui::SetItemTooltip("Redo");
+        ui::EndDisabled();
         float rgbNow[]{artColor[0] / 255.f, artColor[1] / 255.f, artColor[2] / 255.f};
         ui::SetNextItemWidth(-1);
         if (ui::ColorEdit3("##color", rgbNow, ImGuiColorEditFlags_DisplayHex))
@@ -168,20 +181,9 @@
             ui::PopID();
         }
         ui::PopStyleVar();
-        ui::Checkbox("Grid", &artGrid);
-        ui::SameLine();
-        ui::Checkbox("Mirror", &artMirror);
+        tick("Grid", &artGrid);
+        tick("Mirror", &artMirror);
         ui::SetItemTooltip("Draw the same on the other side");
-        ui::BeginDisabled(artUndo.empty());
-        if (ui::Button("Undo", {half, 0}))
-            attempt([&] { artTravel(artUndo, artRedo); });
-        check.mark("art undo");
-        ui::EndDisabled();
-        ui::SameLine();
-        ui::BeginDisabled(artRedo.empty());
-        if (ui::Button("Redo", {half, 0}))
-            attempt([&] { artTravel(artRedo, artUndo); });
-        ui::EndDisabled();
         const bool empty = std::none_of(art.pixels.begin(), art.pixels.end(), [k = 0](uint8_t v) mutable { return k++ % 4 == 3 && v >= 128; });
         const auto path = fs::path(artPath).lexically_proximate(fs::current_path()).generic_string();
         ui::BeginDisabled(empty || sim.has_value());
@@ -196,6 +198,7 @@
         check.mark("art use");
         ui::SetItemTooltip("As its texture. Clear pixels are black there.");
         ui::EndDisabled();
+        hint("Left: draw. Right: make clear. Alt: take a color.");
     }
     void pixelPanel() {
         artFocused = false;
@@ -203,27 +206,30 @@
             return;
         const float s = scaleFactor();
         ui::SetNextWindowPos({vx + 20 * s, vy + 20 * s}, ImGuiCond_FirstUseEver);
-        ui::SetNextWindowSize({600 * s, 440 * s}, ImGuiCond_FirstUseEver);
+        ui::SetNextWindowSize({680 * s, 510 * s}, ImGuiCond_FirstUseEver);
         const auto name = artPath.empty() ? std::string("Pixel art") : fs::path(artPath).filename().string() + " - Pixel art";
         if (ui::Begin((name + "###Pixel art").c_str(), &artOpen)) {
             artFocused = ui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
-            if (ui::Button("New"))
+            if (button("New", "plus", Look::Filled))
                 attempt([&] { newArt(); });
             check.mark("art new");
+            ui::SameLine();
+            ui::AlignTextToFramePadding();
+            ui::TextDisabled("Size");
             for (int n : {8, 16, 32, 64}) {
                 ui::SameLine();
                 ui::RadioButton(std::to_string(n).c_str(), &artSize, n);
                 check.mark("art size " + std::to_string(n));
                 ui::SetItemTooltip("Pixels on each side of the next new picture");
             }
-            ui::SameLine();
+            atRight(wideOf("Open..."));
             if (ui::Button("Open..."))
                 if (auto path = pickFile(images); !path.empty())
                     attempt([&] { openArt(path); });
             if (artPath.empty())
                 ui::TextWrapped("Draw a small picture. Use it as the texture of an object, or add it to the scene as an object of blocks. It saves itself.");
             else {
-                ui::BeginChild("art tools", {170 * s, 0});
+                ui::BeginChild("art tools", {228 * s, 0});
                 artTools();
                 ui::EndChild();
                 if (!artPath.empty()) {

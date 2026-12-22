@@ -48,8 +48,9 @@ $picture=[Drawing.Bitmap]::new("$root/make/Game/Pictures/Picture.png")
 $red=0;$other=0
 foreach($y in 0..($picture.Height-1)){foreach($x in 0..($picture.Width-1)){$c=$picture.GetPixel($x,$y);if($c.A){if($c.R -gt 200 -and $c.G -lt 120){$red++}else{$other++}}}}
 $size=$picture.Width
+$cleared=$picture.GetPixel($size/2,$size/2).A -eq 0
 $picture.Dispose()
-if($size -ne 16 -or $red -lt 3 -or $red -gt 12 -or $other){throw "Wrong picture: $size wide, $red red, $other other pixels"}
+if($size -ne 16 -or !$cleared -or $red -lt 3 -or $red -gt 12 -or $other){throw "Wrong picture: $size wide, $red red, $other other pixels"}
 $x=-5.2
 $row=foreach($shape in $shapes){"goto $x 1 3";"spawn $shape";$x+=1.3} # Behind what was made.
 Wait-All @(Start-Studio 'export' "$root/make/Game" (@($row)+'save','export "../out/Room" "Room"') 40)

@@ -2,6 +2,18 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-22 (64) — Tool windows in the new look
+
+- All tool windows follow the page Tools of the Figma file: Story, Animator, Cutscene, Tiles, Terrain, Scripts, Physics debugger, Asset inspector, Command line, Performance, Scene report, Pixel art, Campaign and sound, Match Designer and Highland.
+- Tiles, Scripts, Physics debugger and Asset inspector now open as a tab beside the Inspector. Story, Animator and Cutscene float over the bottom panels and stay inside the window at 150%.
+- `look.inl` has the shared parts: `flow` and `atRight` wrap a toolbar, `axes` is the row of three numbers that the Inspector also uses, and `listRow`, `headTrash`, `hint` and `tableHead`.
+- New: the right mouse button makes pixels clear in Pixel art, the Asset inspector shows which objects of the level use a file, and the campaign shows a picture of each level and of its menu. A picture is new after each save of the level.
+- Performance puts the long tables last. **Back to normal** sets the detail and the textures back.
+- `--clicks` has the step `right:<mark>`.
+- A review found that a cutscene's length was hidden while an entry was selected, that "Used by" selected the first object with a name, and that a damaged file showed as one without references. These are fixed. TestDeveloper checks the first two.
+- Passed: TestStudio, TestTabs, TestParents, TestColliders, TestDeveloper, TestCreate (new: the right mouse button), TestRecovery, TestWeather, TestLaunch, TestAssets, TestDirector, TestCampaign, TestShooter, and TestFeatures for Story and Platformer. A picture of each window was inspected at 100%, and of Story, Cutscene and Campaign at 150%.
+- Not done: the play screens of the design. Story, Animator and Cutscene are not docked tabs, because one tab across both bottom panels would move the panels of the user.
+
 ## 2026-12-22 (63) — Hub, dialogs and menus in the new look
 
 - `Studio/hub.inl` holds the hub, moved out of `main.cpp`: top bar, banner, list with pictures, empty list, search without a result, and New project with a picture for each template.

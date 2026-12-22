@@ -17,7 +17,7 @@ struct EditorCheck {
     int clearedAt = 0, stage = 0;
     bool won = false, stopBig = false; // stopBig: end the component check in the big view.
     bool enabled = false, hub = false; // hub: the project hub schedule instead of the editor one.
-    std::vector<std::string> steps; // From --clicks a|b|c: the marks to click, ten frames apart. "slide:<mark>" drags to the right, "type:<text>" types and presses Enter, "key:Tab" presses Tab, "close window" does what the X of the window does.
+    std::vector<std::string> steps; // From --clicks a|b|c: the marks to click, ten frames apart. "slide:<mark>" drags to the right, "type:<text>" types and presses Enter, "right:<mark>" clicks the right button, "key:Tab" presses Tab, "close window" does what the X of the window does.
     std::string log = "ui.log";
     std::map<std::string, ImVec2> where; // Centre of each marked widget in the last frame it was drawn.
     void mark(const std::string& name) {
@@ -215,13 +215,14 @@ struct EditorCheck {
             click(272, "pixel art");
             click(284, "art new");
             click(296, "swatch 8");
-            drag(308, "canvas", {where["canvas"].x + 60, where["canvas"].y - 60});
+            drag(308, "canvas", {where["canvas"].x + 110, where["canvas"].y - 110});
             click(344, "swatch 18");
             click(354, "brush Fill");
             click(364, "canvas");
             click(376, "art undo");
-            click(388, "art add");
-            click(400, "Save");
+            click(388, "canvas", false, 0, entry::MouseButton::Right); // Clears the first pixel of the line.
+            click(400, "art add");
+            click(412, "Save");
             return;
         }
         if (assets) {
@@ -280,7 +281,9 @@ struct EditorCheck {
             else if (s == "close window") {
                 if (frame == now)
                     closeWindow();
-            } else if (!s.starts_with("slide:"))
+            } else if (s.starts_with("right:"))
+                click(now, s.substr(6).c_str(), false, 0, entry::MouseButton::Right);
+            else if (!s.starts_with("slide:"))
                 click(now, s.c_str());
             else if (auto it = where.find(s.substr(6)); it != where.end() && frame < now + 9) {
                 m.m_mx = int(it->second.x) + std::max(0, frame - now - 2) * 8, m.m_my = int(it->second.y);

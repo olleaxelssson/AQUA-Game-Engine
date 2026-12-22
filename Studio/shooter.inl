@@ -45,9 +45,13 @@
     void matchPanel() {
         if (!matchOpen || !project || sim)
             return;
-        ui::SetNextWindowSize({442, 545}, ImGuiCond_FirstUseEver);
+        ui::SetNextWindowSize({442 * scaleFactor(), 545 * scaleFactor()}, ImGuiCond_FirstUseEver);
         if (ui::Begin("Match Designer", &matchOpen)) {
             try {
+                if (button("Test match", "play", Look::Primary))
+                    startMatch();
+                check.mark("test match");
+                ui::SameLine();
                 if (ui::Button("Save match")) {
                     strike::Round verify(level, rules);
                     save(file);
@@ -97,10 +101,6 @@
                 }
                 check.mark("save match");
                 ui::SameLine();
-                if (ui::Button("Test match"))
-                    startMatch();
-                check.mark("test match");
-                ui::SameLine();
                 if (ui::Button("Validate")) {
                     strike::Round verify(level, rules);
                     matchNote = "Spawn and uplink paths verified.";
@@ -108,63 +108,73 @@
                 if (!tactical)
                     ui::TextWrapped(
                         "Save match enables FPS Play for this project. Start with a flat floor at Y = 0.");
-                ui::TextWrapped("%s", matchNote.c_str());
-                if (ui::BeginTabBar("match")) {
+                if (!matchNote.empty())
+                    hint(matchNote);
+                if (ui::BeginTabBar("match", ImGuiTabBarFlags_DrawSelectedOverline)) {
                     if (ui::BeginTabItem("Arena")) {
-                        ui::TextWrapped("Add at scene origin, then move in the viewport. Keep the bracketed tag when "
-                                        "renaming. Fixed bodies use their box bounds. Rotate around Y only.");
+                        const float each = (ui::GetContentRegionAvail().x - 3 * ui::GetStyle().ItemSpacing.x) / 4 / scaleFactor();
+                        int starts = 0, sites = 0, guards = 0;
                         for (int k = 1; k <= 4; k++) {
                             if (k > 1)
                                 ui::SameLine();
-                            if (ui::Button(k == 1 ? "+ Start" : k == 2 ? "+ Guard" : k == 3 ? "+ Site" : "+ Cover")) {
+                            if (button(k == 1 ? "Start" : k == 2 ? "Guard" : k == 3 ? "Site" : "Cover", "plus", Look::Filled, each)) {
                                 auto next = level;
                                 next.objects.push_back(strike::marker(k, {0, k == 3 ? .02f : k == 4 ? 1.f : .9f, 0}));
                                 replace(std::move(next), int(level.objects.size()));
                             }
                         }
-                        ui::Separator();
-                        ui::TextDisabled("Select a marker to focus it");
                         for (int i = 0; i < int(level.objects.size()); i++) {
                             auto& o = level.objects[i];
                             int k = strike::kind(o);
                             if (!k || k == 4)
                                 continue;
                             ui::PushID(i);
-                            auto p = o.transform.position;
-                            if (ui::Selectable(std::format("{}     {:.1f}  /  {:.1f}", o.name, p.x, p.z).c_str(),
-                                               selected == i)) {
+                            (k == 1 ? starts : k == 2 ? guards : sites)++;
+                            const auto p = o.transform.position;
+                            const bool hit = ui::Selectable("##marker", selected == i, 0, {0, ui::GetFrameHeight()});
+                            const auto a = ui::GetItemRectMin(), b = ui::GetItemRectMax();
+                            const float s = scaleFactor(), y = a.y + ui::GetStyle().FramePadding.y;
+                            const auto place = std::format("{:.1f} / {:.1f}", p.x, p.z);
+                            auto* d = ui::GetWindowDrawList();
+                            icon(d, {a.x + 14 * s, (a.y + b.y) / 2}, k == 1 ? "flag" : k == 2 ? "person" : "focus", ui::GetColorU32(rgb(k == 1 ? 0x63e1cf : k == 2 ? 0xff7066 : 0xffcb76)), 14 * s);
+                            d->AddText({a.x + 28 * s, y}, ui::GetColorU32(ImGuiCol_Text), o.name.c_str());
+                            d->AddText({b.x - 8 * s - ui::CalcTextSize(place.c_str()).x, y}, ui::GetColorU32(ImGuiCol_TextDisabled), place.c_str());
+                            if (hit) {
                                 select(i);
                                 focus();
                             }
                             ui::PopID();
                         }
-                        ui::TextWrapped("One Start, one Site, up to 12 Guards. Start yaw sets facing. Site X/Z scale "
-                                        "sets upload area. Keep play inside +/-40 m.");
+                        ui::Spacing();
+                        ui::TextColored(rgb(starts == 1 && sites == 1 && guards >= 1 && guards <= 12 ? 0xe4eaf2 : 0xffcb76), "%d of 1 start, %d of 1 site, %d guards (1 to 12)", starts, sites, guards);
+                        hint("New parts appear at the scene origin: move them in the view. Keep the tag in brackets when you rename one. "
+                             "Fixed bodies use their box bounds. Keep play inside 40 m, and rotate around Y only. "
+                             "The yaw of the start is where the player looks. The X and Z scale of the site is the upload area.");
                         ui::EndTabItem();
                     }
                     if (ui::BeginTabItem("Rules")) {
-                        ui::SliderInt("First to", &rules.wins, 1, 12, "%d", ImGuiSliderFlags_AlwaysClamp);
-                        ui::SliderInt("Round seconds", &rules.seconds, 15, 300, "%d", ImGuiSliderFlags_AlwaysClamp);
-                        ui::SliderFloat("Upload seconds", &rules.upload, 1, 40, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-                        ui::SliderInt("Player HP", &rules.health, 1, 500, "%d", ImGuiSliderFlags_AlwaysClamp);
-                        ui::SliderInt("Guard damage", &rules.damage, 1, 100, "%d", ImGuiSliderFlags_AlwaysClamp);
-                        ui::SliderFloat("Reaction (s)", &rules.reaction, .1f, 4, "%.2f",
-                                        ImGuiSliderFlags_AlwaysClamp);
-                        ui::SliderFloat("Sensitivity", &rules.sensitivity, .1f, 4, "%.2f",
-                                        ImGuiSliderFlags_AlwaysClamp);
-                        ui::SliderFloat("Volume", &rules.volume, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+                        slider("##First to", &rules.wins, 1, 12, "First to  %d rounds", ImGuiSliderFlags_AlwaysClamp);
+                        slider("##Round", &rules.seconds, 15, 300, "Round  %d s", ImGuiSliderFlags_AlwaysClamp);
+                        slider("##Upload", &rules.upload, 1, 40, "Upload  %.2f s", ImGuiSliderFlags_AlwaysClamp);
+                        slider("##Health", &rules.health, 1, 500, "Player health  %d", ImGuiSliderFlags_AlwaysClamp);
+                        slider("##Damage", &rules.damage, 1, 100, "Guard damage  %d", ImGuiSliderFlags_AlwaysClamp);
+                        slider("##Reaction", &rules.reaction, .1f, 4, "Reaction  %.2f s", ImGuiSliderFlags_AlwaysClamp);
+                        slider("##Sensitivity", &rules.sensitivity, .1f, 4, "Mouse speed  %.2f", ImGuiSliderFlags_AlwaysClamp);
+                        slider("##Volume", &rules.volume, 0, 1, "Volume  %.2f", ImGuiSliderFlags_AlwaysClamp);
                         ui::EndTabItem();
                     }
-                    if (ui::BeginTabItem("Loadout")) {
+                    const bool guns = ui::BeginTabItem("Loadout");
+                    check.mark("loadout page");
+                    if (guns) {
                         for (int i : {0, 1}) {
                             ui::PushID(i);
                             auto& g = rules.guns[i];
-                            ui::TextUnformatted(i ? "02    KESTREL  /  SIDEARM" : "01    VESPER  /  CARBINE");
-                            ui::SliderInt("Magazine", &g.mag, 1, 100, "%d", ImGuiSliderFlags_AlwaysClamp);
-                            ui::SliderInt("Damage", &g.damage, 1, 200, "%d", ImGuiSliderFlags_AlwaysClamp);
-                            ui::SliderFloat("Rate (RPM)", &g.rpm, 60, 1200, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-                            ui::SliderFloat("Recoil", &g.kick, 0, 5, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-                            ui::SliderFloat("Reload (s)", &g.reload, .2f, 5, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+                            hint(i ? "2   Kestrel, sidearm" : "1   Vesper, carbine", 0x63e1cf);
+                            slider("##Magazine", &g.mag, 1, 100, "Magazine  %d", ImGuiSliderFlags_AlwaysClamp);
+                            slider("##Damage", &g.damage, 1, 200, "Damage  %d", ImGuiSliderFlags_AlwaysClamp);
+                            slider("##Rate", &g.rpm, 60, 1200, "Rate  %.0f RPM", ImGuiSliderFlags_AlwaysClamp);
+                            slider("##Recoil", &g.kick, 0, 5, "Recoil  %.2f", ImGuiSliderFlags_AlwaysClamp);
+                            slider("##Reload", &g.reload, .2f, 5, "Reload  %.2f s", ImGuiSliderFlags_AlwaysClamp);
                             ui::PopID();
                         }
                         ui::EndTabItem();

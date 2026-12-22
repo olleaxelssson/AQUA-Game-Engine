@@ -1270,23 +1270,22 @@
             auto lines = commandLines();
             cleared = std::min(cleared, lines.size()); // The log drops its oldest lines.
             ui::BeginChild("Output", {0, -ui::GetFrameHeightWithSpacing()});
+            ui::PushFont(ImGui::Font::Mono, 14);
             ui::PushTextWrapPos(0);
             if (lines.size() == cleared)
                 ui::TextDisabled("Type help and press Enter. Tab completes a name.");
             for (size_t i = cleared; i < lines.size(); i++)
-                ui::TextColored(lines[i].severity == Severity::Error ? ImVec4{1, .42f, .38f, 1} : ImVec4{.8f, .86f, .92f, 1}, "%s",
-                                lines[i].text.c_str());
+                ui::TextColored(rgb(lines[i].severity == Severity::Error ? 0xff7066 : lines[i].text.starts_with("> ") ? 0xe4eaf2 : 0xa1afbf), "%s", lines[i].text.c_str());
             ui::PopTextWrapPos();
+            ui::PopFont();
             if (std::exchange(commandTail, false))
                 ui::SetScrollHereY(1);
             ui::EndChild();
             if (std::exchange(focusCommand, false))
                 ui::SetKeyboardFocusHere();
             ui::SetNextItemWidth(-1);
-            if (ui::InputTextWithHint("##line", "Command", commandText, sizeof(commandText),
-                                      ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackHistory |
-                                          ImGuiInputTextFlags_CallbackCompletion,
-                                      commandEdit, this)) {
+            if (searchBox("##line", "Command", commandText, sizeof(commandText),
+                          ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackHistory | ImGuiInputTextFlags_CallbackCompletion, "terminal", commandEdit)) {
                 std::string text = commandText;
                 commandText[0] = 0;
                 recall = -1;
@@ -1360,85 +1359,73 @@
         openBeside("Inspector");
         ui::SetNextWindowSize({380 * s, 470 * s}, ImGuiCond_FirstUseEver);
         if (ui::Begin("Performance", &performanceOpen)) {
-            title("LEVEL OF DETAIL");
-            ui::SetNextItemWidth(-1);
-            ui::SliderFloat("##detail", &detailError, 0, 100, "LOD error  %.2f px",
-                            ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
-            check.mark("LOD error");
-            ui::SetItemTooltip("Drag left for more detail. Higher values simplify meshes sooner.\nCtrl-click to enter a value.");
-            if (ui::Button("Full detail"))
-                detailError = 0;
-            ui::SameLine();
-            if (ui::Button("Default (1 px)"))
-                detailError = 1;
-            ui::SetNextItemWidth(-1);
-            ui::SliderFloat("##fullTextures", &textureDistance, 0, 200, "Full textures  %.1f m", ImGuiSliderFlags_AlwaysClamp);
-            check.mark("full textures");
-            ui::SetItemTooltip("Use full-resolution textures within this distance. 0 m = automatic.\nLong distances can cause shimmer. Ctrl-click to type meters.");
-            if (ui::Button("Auto textures"))
-                textureDistance = 0;
-            check.mark("auto textures");
-            int maximum = 0, fields = 0;
-            const char* field = nullptr;
-            for (auto& o : level.objects)
-                if (o.terrain && !o.terrain->plants.empty()) {
-                    maximum = std::max(maximum, int(o.terrain->plants.size()));
-                    field = o.name.c_str();
-                    ++fields;
-                }
-            if (maximum) {
-                title("VEGETATION");
-                int count = std::min(plantLimit, maximum);
-                ui::TextWrapped("%s  %d / %d", fields == 1 ? field : "Plants per terrain", count, maximum);
-                ui::SetNextItemWidth(-1);
-                if (ui::SliderInt("##plantLimit", &count, 0, maximum, "%d", ImGuiSliderFlags_AlwaysClamp))
-                    plantLimit = count == maximum ? int(Terrain::mostPlants) : count;
-                check.mark("plant limit");
-                ui::SetItemTooltip("Limit plants before culling. Ctrl-click to type an exact count. Saved placements stay unchanged.");
-            }
-            if (gpu->hasGrass()) {
-                title("GRASS");
-                ui::SetNextItemWidth(-1);
-                ui::SliderInt("##density", &grass.density, 0, 100, "Density  %d%%", ImGuiSliderFlags_AlwaysClamp);
-                check.mark("grass density");
-                ui::SetNextItemWidth(-1);
-                ui::SliderFloat("##height", &grass.height, .25f, 3, "Height  %.2fx", ImGuiSliderFlags_AlwaysClamp);
-                check.mark("grass height");
-                ui::SetNextItemWidth(-1);
-                ui::SliderFloat("##width", &grass.width, .25f, 3, "Width  %.2fx", ImGuiSliderFlags_AlwaysClamp);
-                check.mark("grass width");
-                if (ui::Button("Reset grass"))
-                    grass = {};
-                check.mark("reset grass");
-            }
-            auto graph = [&](const char* id, const char* name, const std::array<float, 240>& values) {
+            auto graph = [&](const char* id, const char* name, const std::array<float, 240>& values, unsigned color) {
                 float sum = 0, worst = 0;
                 int n = 0;
                 for (float v : values)
                     if (v > 0)
                         sum += v, worst = std::max(worst, v), n++;
-                auto text = n ? std::format("{}  {:.2f} ms, worst {:.2f}", name, sum / n, worst) : std::string(name) + "   not reported";
+                ui::TextUnformatted(name);
+                const auto text = n ? std::format("{:.2f} ms, worst {:.2f}", sum / n, worst) : std::string("not reported");
+                atRight(ui::CalcTextSize(text.c_str()).x);
                 ui::TextUnformatted(text.c_str());
-                ui::PlotLines(id, values.data(), int(values.size()), frameAt, nullptr, 0, std::max(worst, 1.f), {-1, 46 * s});
+                ui::PushStyleColor(ImGuiCol_PlotLines, rgb(color));
+                ui::PlotLines(id, values.data(), int(values.size()), frameAt, nullptr, 0, std::max(worst, 1.f), {-1, 40 * s});
+                ui::PopStyleColor();
             };
-            title("FRAME");
-            graph("##cpu", "Frame", frameTimes);
-            graph("##gpu", "GPU", gpuTimes);
             auto* b = bgfx::getStats();
-            uint32_t triangles = b->numPrims[bgfx::Topology::TriList];
-            ui::TextWrapped("%u draws   %u triangles   %u objects   %u culled", b->numDraw, triangles, stats.objects, stats.culled);
-            ui::TextWrapped("%u impostors", stats.impostors);
-            ui::TextWrapped("%u passes   %u targets   %d textures   %d buffers", stats.passes, stats.targets, int(b->numTextures),
-                     int(b->numVertexBuffers));
-            if (recordingLeft > 0)
-                ui::TextDisabled("Recording: %d frames left", recordingLeft);
-            else if (ui::Button("Record 600 frames"))
-                attempt([this] { startRecording(600); });
-            check.mark("record");
-            title("GPU PASSES");
-            if (b->gpuTimerFreq > 0 && ui::BeginTable("passes", 2, ImGuiTableFlags_RowBg)) {
+            if (section("Frame", true)) {
+                graph("##cpu", "Frame", frameTimes, 0x63e1cf);
+                graph("##gpu", "GPU", gpuTimes, 0xffcb76);
+                hint(std::format("{} draws, {} triangles, {} objects, {} culled, {} impostors", b->numDraw, b->numPrims[bgfx::Topology::TriList], stats.objects, stats.culled, stats.impostors));
+                hint(std::format("{} passes, {} targets, {} textures, {} buffers", stats.passes, stats.targets, b->numTextures, b->numVertexBuffers));
+                if (recordingLeft > 0)
+                    ui::TextDisabled("Recording: %d frames left", recordingLeft);
+                else if (button("Record 600 frames", "chart", Look::Filled, ui::GetContentRegionAvail().x / s))
+                    attempt([this] { startRecording(600); });
+                check.mark("record");
+            }
+            if (section("Level of detail", true)) {
+                slider("##detail", &detailError, 0, 100, "LOD error  %.2f px", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+                check.mark("LOD error");
+                ui::SetItemTooltip("Drag left for more detail. Higher values simplify meshes sooner.\nCtrl-click to enter a value.");
+                slider("##fullTextures", &textureDistance, 0, 200, textureDistance > 0 ? "Full textures  %.1f m" : "Full textures  Automatic", ImGuiSliderFlags_AlwaysClamp);
+                check.mark("full textures");
+                ui::SetItemTooltip("Use full-resolution textures within this distance. 0 m = automatic.\nLong distances can cause shimmer. Ctrl-click to type meters.");
+                if (ui::Button("Full detail"))
+                    detailError = 0;
+                ui::SameLine();
+                if (flatButton("Back to normal"))
+                    detailError = 1, textureDistance = 0;
+                check.mark("auto textures");
+                ui::SetItemTooltip("LOD error 1 px, automatic textures");
+            }
+            int maximum = 0;
+            for (auto& o : level.objects)
+                if (o.terrain)
+                    maximum = std::max(maximum, int(o.terrain->plants.size()));
+            if (maximum && section("Vegetation", true)) {
+                int count = std::min(plantLimit, maximum);
+                if (slider("##plantLimit", &count, 0, maximum, "Plants  %d", ImGuiSliderFlags_AlwaysClamp))
+                    plantLimit = count == maximum ? int(Terrain::mostPlants) : count;
+                check.mark("plant limit");
+                ui::SetItemTooltip("The most plants of each terrain, before culling. Ctrl-click to type an exact count. Saved placements stay unchanged.");
+            }
+            if (gpu->hasGrass() && section("Grass", true)) {
+                slider("##density", &grass.density, 0, 100, "Density  %d %%", ImGuiSliderFlags_AlwaysClamp);
+                check.mark("grass density");
+                slider("##height", &grass.height, .25f, 3, "Height  %.2f x", ImGuiSliderFlags_AlwaysClamp);
+                check.mark("grass height");
+                slider("##width", &grass.width, .25f, 3, "Width  %.2f x", ImGuiSliderFlags_AlwaysClamp);
+                check.mark("grass width");
+                if (ui::Button("Reset grass"))
+                    grass = {};
+                check.mark("reset grass");
+            }
+            if (b->gpuTimerFreq > 0 && section("GPU passes", true) && ui::BeginTable("passes", 2, ImGuiTableFlags_RowBg)) {
                 ui::TableSetupColumn("Pass", ImGuiTableColumnFlags_WidthStretch);
                 ui::TableSetupColumn("ms", ImGuiTableColumnFlags_WidthFixed, 60 * s);
+                tableHead();
                 for (int i = 0; i < b->numViewStats; i++) {
                     auto& v = b->viewStats[i];
                     ui::TableNextRow();
@@ -1449,9 +1436,22 @@
                 }
                 ui::EndTable();
             }
-            title("CPU SECTIONS");
-            for (auto& sample : profileResults())
-                ui::Text("%-18s %7.3f ms  %u calls", sample.name.c_str(), sample.milliseconds, sample.calls);
+            if (section("CPU sections", true) && ui::BeginTable("sections", 3, ImGuiTableFlags_RowBg)) {
+                ui::TableSetupColumn("Section", ImGuiTableColumnFlags_WidthStretch);
+                ui::TableSetupColumn("ms", ImGuiTableColumnFlags_WidthFixed, 60 * s);
+                ui::TableSetupColumn("Calls", ImGuiTableColumnFlags_WidthFixed, 45 * s);
+                tableHead();
+                for (auto& sample : profileResults()) {
+                    ui::TableNextRow();
+                    ui::TableNextColumn();
+                    ui::TextUnformatted(sample.name.c_str());
+                    ui::TableNextColumn();
+                    ui::Text("%.3f", sample.milliseconds);
+                    ui::TableNextColumn();
+                    ui::Text("%u", sample.calls);
+                }
+                ui::EndTable();
+            }
         }
         ui::End();
     }
@@ -1536,6 +1536,12 @@
         std::sort(report.rows.begin(), report.rows.end(), [](auto& a, auto& b) { return a.uses * a.triangles > b.uses * b.triangles; });
         report.textures = textures.size();
     }
+    static std::string spaced(size_t n) { // 2 100 000
+        auto text = std::to_string(n);
+        for (int at = int(text.size()) - 3; at > 0; at -= 3)
+            text.insert(size_t(at), " ");
+        return text;
+    }
     void reportPanel() {
         if (!reportOpen)
             return;
@@ -1543,29 +1549,52 @@
         openBeside("Inspector");
         ui::SetNextWindowSize({420 * s, 400 * s}, ImGuiCond_FirstUseEver);
         if (ui::Begin("Scene report", &reportOpen)) {
-            if (primary("Check again"))
-                inspectScene();
-            title("CONTENTS");
-            ui::TextWrapped("%zu objects   %zu triangles   %zu textures", level.objects.size(), report.triangles, report.textures);
-            ui::Text("%zu bodies   %zu of 16 lights", report.bodies, level.lights.size());
-            title("PROBLEMS");
-            if (report.problems.empty())
-                ui::TextDisabled("None found");
-            for (size_t i = 0; i < report.problems.size(); i++) {
-                auto& p = report.problems[i];
-                ui::PushID(int(i));
-                if (ui::Selectable(p.text.c_str()) && p.object >= 0 && p.object < int(level.objects.size())) {
-                    select(p.object);
-                    focus();
+            if (section("Contents", true)) {
+                if (ui::BeginTable("contents", 2, ImGuiTableFlags_RowBg)) {
+                    for (auto& [name, value] : {std::pair{"Objects", spaced(level.objects.size())}, {"Triangles", spaced(report.triangles)}, {"Textures", spaced(report.textures)},
+                                                {"Bodies", spaced(report.bodies)}, {"Lights", std::format("{} of 16", level.lights.size())}}) {
+                        ui::TableNextRow();
+                        ui::TableNextColumn();
+                        ui::TextUnformatted(name);
+                        ui::TableNextColumn();
+                        ui::TextUnformatted(value.c_str());
+                    }
+                    ui::EndTable();
                 }
-                ui::PopID();
+                if (button("Check again", "rotate", Look::Filled, ui::GetContentRegionAvail().x / s))
+                    inspectScene();
             }
-            title("MODELS");
-            if (ui::BeginTable("models", 3, ImGuiTableFlags_RowBg)) {
+            if (section(std::format("Problems ({})###Problems", report.problems.size()).c_str(), true)) {
+                for (size_t i = 0; i < report.problems.size(); i++) {
+                    auto& p = report.problems[i];
+                    ui::PushID(int(i));
+                    if (listRow("##problem", false, 45 * s) && p.object >= 0 && p.object < int(level.objects.size())) {
+                        select(p.object);
+                        focus();
+                    }
+                    ui::SetItemTooltip("%s", p.text.c_str());
+                    if (ui::IsItemVisible()) {
+                        const auto a = ui::GetItemRectMin(), z = ui::GetItemRectMax();
+                        const auto cut = p.text.rfind(": ");
+                        const bool bad = p.text.ends_with("did not load") || p.text.ends_with("is missing");
+                        auto* d = ui::GetWindowDrawList();
+                        d->PushClipRect(a, {z.x - 24 * s, z.y}, true);
+                        icon(d, {a.x + 15 * s, a.y + 14 * s}, "warning", ui::GetColorU32(rgb(bad ? 0xff7066 : 0xffcb76)), 14 * s);
+                        d->AddText({a.x + 30 * s, a.y + 6 * s}, ui::GetColorU32(ImGuiCol_Text), p.text.c_str(), p.text.c_str() + (cut == std::string::npos ? p.text.size() : cut));
+                        if (cut != std::string::npos)
+                            d->AddText(nullptr, ui::GetFontSize() * 11 / 13, {a.x + 30 * s, a.y + 25 * s}, ui::GetColorU32(ImGuiCol_TextDisabled), p.text.c_str() + cut + 2);
+                        d->PopClipRect();
+                        icon(d, {z.x - 13 * s, a.y + 14 * s}, "right", ui::GetColorU32(ImGuiCol_Text), 12 * s);
+                    }
+                    ui::PopID();
+                }
+                hint(report.problems.empty() ? "None found." : "Click a problem to select the object.");
+            }
+            if (section("Models", true) && ui::BeginTable("models", 3, ImGuiTableFlags_RowBg)) {
                 ui::TableSetupColumn("Model", ImGuiTableColumnFlags_WidthStretch);
                 ui::TableSetupColumn("Uses", ImGuiTableColumnFlags_WidthFixed, 45 * s);
                 ui::TableSetupColumn("Triangles", ImGuiTableColumnFlags_WidthFixed, 80 * s);
-                ui::TableHeadersRow();
+                tableHead();
                 for (auto& row : report.rows) {
                     ui::TableNextRow();
                     ui::TableNextColumn();
@@ -1573,7 +1602,7 @@
                     ui::TableNextColumn();
                     ui::Text("%zu", row.uses);
                     ui::TableNextColumn();
-                    ui::Text("%zu", row.uses * row.triangles);
+                    ui::TextUnformatted(spaced(row.uses * row.triangles).c_str());
                 }
                 ui::EndTable();
             }

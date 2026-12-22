@@ -53,18 +53,16 @@
         }
     }
     void musicPage() {
-        ui::Checkbox("Background music", &campaign.musicEnabled);
+        tick("Background music", &campaign.musicEnabled);
         check.mark("enable music");
-        ui::SameLine();
-        ui::SetNextItemWidth(-1);
-        ui::SliderFloat("##level", &campaign.musicVolume, 0, 1, "Volume  %.2f", ImGuiSliderFlags_AlwaysClamp);
+        slider("##level", &campaign.musicVolume, 0, 1, "Volume  %.2f", ImGuiSliderFlags_AlwaysClamp);
         if (!campaign.musicEnabled && audition)
             silence();
         ui::SetNextItemWidth(154 * scaleFactor());
         if (ui::Combo("##score", &scoreIndex, arcade::tracks, 4))
             silence();
         ui::SameLine();
-        if (primary(audition ? "Stop" : "Listen")) {
+        if (button(audition ? "Stop" : "Listen", audition ? "stop" : "sound", Look::Filled)) {
             if (audition)
                 silence();
             else
@@ -86,8 +84,8 @@
             }
         }
         check.mark("export loop");
-        ui::SameLine();
-        if (ui::Button("Reset track"))
+        flow(wideOf("Reset track"));
+        if (flatButton("Reset track"))
             campaign.scores[scoreIndex] = arcade::preset(scoreIndex);
         if (ui::Button("Export soundtrack")) {
             try {
@@ -105,15 +103,13 @@
         }
         check.mark("export soundtrack");
         ui::SameLine();
-        ui::TextDisabled("%.1f s   /   4 bars", 960.f / campaign.scores[scoreIndex].bpm);
+        ui::AlignTextToFramePadding();
+        ui::TextDisabled("%.1f s, 4 bars", 960.f / campaign.scores[scoreIndex].bpm);
         auto& score = campaign.scores[scoreIndex];
 
-        ui::SetNextItemWidth(ui::GetContentRegionAvail().x * .47f);
-        ui::SliderInt("##tempo", &score.bpm, 80, 180, "%d BPM", ImGuiSliderFlags_AlwaysClamp);
-        ui::SameLine();
-        ui::SetNextItemWidth(-1);
-        ui::SliderInt("##key", &score.key, -12, 12, "Key  %+d st", ImGuiSliderFlags_AlwaysClamp);
-        title("MELODY    /    16 STEPS");
+        slider("##tempo", &score.bpm, 80, 180, "Tempo  %d BPM", ImGuiSliderFlags_AlwaysClamp);
+        slider("##key", &score.key, -12, 12, "Key  %+d", ImGuiSliderFlags_AlwaysClamp);
+        ui::TextDisabled("Melody, 16 steps");
         auto origin = ui::GetCursorScreenPos();
         auto* draw = ui::GetWindowDrawList();
         float dx = std::max(5.f, (ui::GetContentRegionAvail().x - 32) / 16), dy = 20 * scaleFactor();
@@ -132,11 +128,13 @@
                 bool on = score.pattern[col] == 6 - row;
                 if (ui::InvisibleButton("note", {dx - 3, dy - 3}))
                     score.pattern[col] = on ? 0 : 6 - row;
+                const bool under = 6 - row < score.pattern[col]; // The notes stand as bars.
                 draw->AddRectFilled(a, b,
-                                    ui::GetColorU32(rgb(on              ? 0x5de4cb
-                                                        : col == cursor ? 0x427882
-                                                        : col % 4 == 0  ? 0x374554
-                                                                        : 0x273342)),
+                                    ui::GetColorU32(rgb(on              ? 0x63e1cf
+                                                        : under         ? 0x215157
+                                                        : col == cursor ? 0x385566
+                                                        : col % 4 == 0  ? 0x1d2530
+                                                                        : 0x10151c)),
                                     3);
                 if (ui::IsItemHovered())
                     draw->AddRect(a, b, IM_COL32_WHITE, 3);
@@ -144,30 +142,23 @@
             }
         }
         ui::SetCursorScreenPos({origin.x, origin.y + 6 * dy});
-        float w = ui::GetContentRegionAvail().x / 3 - 6;
-        ui::SetNextItemWidth(w);
-        ui::SliderFloat("##lead", &score.lead, 0, 1, "Lead %.2f", ImGuiSliderFlags_AlwaysClamp);
-        ui::SameLine();
-        ui::SetNextItemWidth(w);
-        ui::SliderFloat("##bass", &score.bass, 0, 1, "Bass %.2f", ImGuiSliderFlags_AlwaysClamp);
-        ui::SameLine();
-        ui::SetNextItemWidth(w);
-        ui::SliderFloat("##drums", &score.drums, 0, 1, "Drums %.2f", ImGuiSliderFlags_AlwaysClamp);
+        slider("##lead", &score.lead, 0, 1, "Lead  %.2f", ImGuiSliderFlags_AlwaysClamp);
+        slider("##bass", &score.bass, 0, 1, "Bass  %.2f", ImGuiSliderFlags_AlwaysClamp);
+        slider("##drums", &score.drums, 0, 1, "Drums  %.2f", ImGuiSliderFlags_AlwaysClamp);
         if (audition && (lastScore != score || lastGain != campaign.musicVolume) && !ui::IsMouseDown(0))
             playMusic(scoreIndex, true);
-        title("COURSE SOUNDTRACK");
+        ui::Spacing();
+        title("Music of each course");
         for (int i = 0; i < int(campaign.stages.size()); i++) {
             auto& stage = campaign.stages[i];
             ui::PushID(i);
-            ui::SetNextItemWidth(185 * scaleFactor());
+            field(stage.name.c_str());
             if (ui::BeginCombo("##assignment", stage.track < 0 ? "Off" : arcade::tracks[stage.track])) {
                 for (int j = -1; j < 4; j++)
                     if (ui::Selectable(j < 0 ? "Off" : arcade::tracks[j], j == stage.track))
                         stage.track = j;
                 ui::EndCombo();
             }
-            ui::SameLine();
-            ui::TextUnformatted(stage.name.c_str());
             ui::PopID();
         }
         ui::TextDisabled("%s", musicStatus.c_str());
@@ -225,14 +216,14 @@
         }
     }
     void coursePage(std::function<void()>& action) {
-        ui::TextDisabled("Active scene    %s%s", fs::path(file).filename().string().c_str(), dirty() ? "   *" : "");
+        ui::TextDisabled("Scene: %s%s", fs::path(file).filename().string().c_str(), dirty() ? " *" : "");
         for (int i = 0; i < int(campaign.stages.size()); i++) {
-            if (i % 4)
-                ui::SameLine();
             auto& stage = campaign.stages[i];
+            if (i)
+                flow(wideOf(stage.name.c_str()));
             ui::PushID(i);
             bool current = fs::absolute(file).lexically_normal() == fs::absolute(stage.path).lexically_normal();
-            if (current ? primary(stage.name.c_str()) : ui::Button(stage.name.c_str()))
+            if (choice(stage.name.c_str(), current))
                 action = [this, i] {
                     openScene(campaign.stages[i].path);
                     motionPreview = motionPlaying = false;
@@ -241,12 +232,13 @@
             check.mark("edit" + std::to_string(i));
             ui::PopID();
         }
-        title("PLACE AT CAMERA TARGET");
+        ui::Spacing();
+        title("Add in front of the camera");
         for (auto role : {GameRole::Sweeper, GameRole::Shield, GameRole::Boost, GameRole::Checkpoint}) {
-            if (role != GameRole::Sweeper)
-                ui::SameLine();
             auto obj = courseObject(role, camera.target);
-            if (ui::Button(("+ " + obj.name).c_str()))
+            if (role != GameRole::Sweeper)
+                flow(wideOf(obj.name.c_str(), true));
+            if (button(obj.name, "plus", Look::Filled))
                 action = [this, obj] {
                     Level next = level;
                     next.objects.push_back(obj);
@@ -263,7 +255,7 @@
                 special.push_back(i);
         }
         ui::BeginDisabled(!special.empty() || cores.size() < 6);
-        if (ui::Button("Populate from gates"))
+        if (ui::Button("Fill from the gates"))
             action = [this, cores] {
                 Level next = level;
                 addCourseKit(next, cores);
@@ -272,15 +264,16 @@
         check.mark("populate");
         ui::SetItemTooltip("Add a starter layout to an unmodified six-gate or longer Flux Run course");
         ui::EndDisabled();
-        ui::SameLine();
-        if (primary("Save level"))
+        atRight(wideOf("Save level"));
+        if (ui::Button("Save level"))
             action = [this] {
                 save(file);
                 campaignStatus = "Saved " + fs::path(file).filename().string();
             };
         check.mark("save active");
-        title("MOTION PREVIEW");
-        if (ui::Button(motionPlaying ? "Pause" : "Animate")) {
+        ui::Spacing();
+        title("Preview");
+        if (button(motionPlaying ? "Pause" : "Animate", motionPlaying ? "pause" : "play", Look::Filled)) {
             motionPreview = true;
             motionPlaying = !motionPlaying;
         }
@@ -292,19 +285,19 @@
         }
         ui::SameLine();
         ui::SetNextItemWidth(-1);
-        if (ui::SliderFloat("##time", &previewTime, 0, 12, "%.2f seconds", ImGuiSliderFlags_AlwaysClamp)) {
+        if (slider("##time", &previewTime, 0, 12, "%.2f seconds", ImGuiSliderFlags_AlwaysClamp)) {
             motionPreview = true;
             motionPlaying = false;
         }
         if (motionPlaying)
             previewTime = std::fmod(previewTime + ui::GetIO().DeltaTime, 12.f);
-        ui::TextDisabled("Select a component to tune it in the Inspector.");
+        hint("Select a part to tune it in the Inspector.");
         ui::BeginChild("components");
         for (int i : special) {
             auto& o = level.objects[i];
             ui::PushID(i);
             float position = o.role == GameRole::Sweeper ? sweepPosition(o, previewTime).x : o.transform.position.x;
-            if (ui::Selectable(std::format("{}    /    Z {:.1f}", o.name, o.transform.position.z).c_str(),
+            if (ui::Selectable(std::format("{}, Z {:.1f}", o.name, o.transform.position.z).c_str(),
                                i == selected, {}, {0, 23})) {
                 select(i);
                 focus();

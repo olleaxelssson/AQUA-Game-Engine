@@ -75,13 +75,67 @@
         ui::PopStyleColor();
         return hit;
     }
-    // One of some pages: teal when it shows.
-    static bool page(const char* label, bool on) {
-        ui::PushStyleColor(ImGuiCol_Button, on ? rgb(0x215157) : ImVec4{});
+    // One of some pages or tools: teal when it is chosen.
+    static bool page(const char* label, bool on, ImVec4 off = {}) {
+        ui::PushStyleColor(ImGuiCol_Button, on ? rgb(0x215157) : off);
         ui::PushStyleColor(ImGuiCol_Text, rgb(on ? 0x63e1cf : 0xe4eaf2));
         const bool hit = ui::Button(label);
         ui::PopStyleColor(2);
         return hit;
+    }
+    static bool choice(const char* label, bool on) { return page(label, on, rgb(0x303b4b)); }
+    static float wideOf(const char* label, bool picture = false) { // Of a button.
+        return ui::CalcTextSize(label).x + (picture ? 38 * ui::GetStyle().FontScaleMain : 2 * ui::GetStyle().FramePadding.x);
+    }
+    static float tickWide(const char* label) { return ui::CalcTextSize(label).x + ui::GetTextLineHeight() + 12 * ui::GetStyle().FontScaleMain; }
+    // The next item goes in the row of the last one when it has room there.
+    static bool flow(float wide) {
+        const bool fits = ui::GetItemRectMax().x + ui::GetStyle().ItemSpacing.x + wide <= ui::GetCursorScreenPos().x + ui::GetContentRegionAvail().x;
+        if (fits)
+            ui::SameLine();
+        return fits;
+    }
+    static void atRight(float wide) { // The same, at the right end.
+        const float right = ui::GetCursorPosX() + ui::GetContentRegionAvail().x;
+        if (flow(wide))
+            ui::SetCursorPosX(right - wide);
+    }
+    void hint(const std::string& text, unsigned color = 0xa1afbf) const {
+        ui::PushTextWrapPos(0);
+        smallText(text.c_str(), color);
+        ui::PopTextWrapPos();
+    }
+    static void tableHead() { // Small names without a box.
+        ui::PushStyleColor(ImGuiCol_TableHeaderBg, ImVec4{});
+        ui::PushStyleColor(ImGuiCol_Text, ui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+        ui::PushFont(nullptr, ui::GetStyle().FontSizeBase * 11 / 13);
+        ui::TableHeadersRow();
+        ui::PopFont();
+        ui::PopStyleColor(2);
+    }
+    // The name of what a side panel shows, and a button that deletes it.
+    bool headTrash(const char* name, bool can = true) {
+        ui::AlignTextToFramePadding();
+        ui::PushFont(strong, 0);
+        ui::TextUnformatted(name);
+        ui::PopFont();
+        if (!can)
+            return false;
+        atRight(ui::GetFrameHeight());
+        const bool hit = button("##delete", "trash");
+        ui::SetItemTooltip("Delete");
+        return hit;
+    }
+    // A row of a list. Put other items on it with rowItem.
+    static bool listRow(const char* id, bool on, float high = 0) {
+        high = high ? high : ui::GetFrameHeight();
+        const auto a = ui::GetCursorScreenPos();
+        ui::GetWindowDrawList()->AddRectFilled(a, {a.x + ui::GetContentRegionAvail().x, a.y + high}, ui::GetColorU32(ImGuiCol_FrameBg), ui::GetStyle().FrameRounding);
+        ui::SetNextItemAllowOverlap();
+        return ui::Selectable(id, on, ImGuiSelectableFlags(ImGuiSelectableFlags_NoPadWithHalfSpacing), {0, high});
+    }
+    static void rowItem(float x) { // From the left end of the row, or from the right one below 0.
+        ui::SameLine(x < 0 ? ui::GetCursorPosX() + ui::GetContentRegionAvail().x + x : ui::GetCursorStartPos().x + x);
     }
     // A thin line between the groups of a bar.
     void barLine() {
@@ -92,13 +146,13 @@
         ui::Dummy({1, high});
         ui::SameLine(0, 6 * scaleFactor());
     }
-    bool searchBox(const char* id, const char* hint, char* text, size_t size, ImGuiInputTextFlags flags = 0) {
+    bool searchBox(const char* id, const char* hint, char* text, size_t size, ImGuiInputTextFlags flags = 0, const char* picture = "search", ImGuiInputTextCallback call = nullptr) {
         const float s = scaleFactor();
         ui::PushStyleVar(ImGuiStyleVar_FramePadding, {28 * s, ui::GetStyle().FramePadding.y});
-        const bool edited = ui::InputTextWithHint(id, hint, text, size, flags);
+        const bool edited = ui::InputTextWithHint(id, hint, text, size, flags, call, this);
         ui::PopStyleVar();
         const auto a = ui::GetItemRectMin(), b = ui::GetItemRectMax();
-        icon(ui::GetWindowDrawList(), {a.x + 15 * s, (a.y + b.y) / 2}, "search", ui::GetColorU32(ImGuiCol_Text), 14 * s);
+        icon(ui::GetWindowDrawList(), {a.x + 15 * s, (a.y + b.y) / 2}, picture, ui::GetColorU32(ImGuiCol_Text), 14 * s);
         return edited;
     }
     // A row of the Inspector: its name at the left, and the next item in the rest of the row.
@@ -113,6 +167,28 @@
         ui::SameLine(column);
         ui::SetNextItemWidth(-1);
     }
+    // A row of three numbers with the colors of the axes. each: after every number.
+    static bool axes(const char* name, float* v, float speed, float low = 0, float high = 0, const char* format = "%.2f", const std::function<void(int)>& each = {}) {
+        field(name);
+        ui::PushID(name);
+        bool edited = false;
+        const float width = std::floor((ui::GetContentRegionAvail().x - 2 * ui::GetStyle().ItemSpacing.x) / 3);
+        for (int i = 0; i < 3; i++) {
+            if (i)
+                ui::SameLine();
+            ui::PushID(i);
+            ui::SetNextItemWidth(width);
+            edited |= ui::DragFloat("##value", v + i, speed, low, high, format, low < high ? ImGuiSliderFlags_AlwaysClamp : 0);
+            const auto a = ui::GetItemRectMin(), b = ui::GetItemRectMax();
+            static constexpr unsigned colors[]{0xff9090, 0x82ddb1, 0x87beff};
+            ui::GetWindowDrawList()->AddLine({a.x + 2, a.y + 3}, {a.x + 2, b.y - 3}, ui::GetColorU32(rgb(colors[i])), 2);
+            if (each)
+                each(i);
+            ui::PopID();
+        }
+        ui::PopID();
+        return edited;
+    }
     // "Name  %.2f m" becomes the name of the row and the format of its value.
     static const char* named(const char* format) {
         const char* gap = std::strstr(format, "  ");
@@ -123,13 +199,16 @@
     }
     static bool tick(const char* label, bool* on) {
         const float s = ui::GetStyle().FontScaleMain, drop = std::floor((ui::GetFrameHeight() - ui::GetTextLineHeight() - 2 * s) / 2);
-        if (!ui::GetCurrentWindow()->DC.IsSameLine) // A second box in the row is at the height of the first.
-            ui::SetCursorPosY(ui::GetCursorPosY() + drop);
+        auto& at = ui::GetCurrentWindow()->DC;
+        const bool first = !at.IsSameLine;
+        ui::SetCursorPosY(ui::GetCursorPosY() + drop);
         ui::PushStyleVar(ImGuiStyleVar_FramePadding, {3 * s, s});
         ui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1);
         ui::PushStyleColor(ImGuiCol_FrameBg, rgb(*on ? 0x215157 : 0x10151c));
         ui::PushStyleColor(ImGuiCol_Border, rgb(*on ? 0x63e1cf : 0x34404e));
         const bool edited = ui::Checkbox(label, on);
+        if (first) // The next item of the row starts at the top of the row.
+            at.CursorPosPrevLine.y -= drop;
         ui::PopStyleColor(2);
         ui::PopStyleVar(2);
         return edited;
@@ -185,7 +264,7 @@
         const float middle = p.y + ui::GetFrameHeight() / 2;
         const bool lit = shown || ui::IsItemHovered();
         icon(d, {p.x + 6 * s, middle}, shown ? "down" : "right", ui::GetColorU32(rgb(lit ? 0x63e1cf : 0xa1afbf)), 12 * s);
-        d->AddText(strong, ui::GetFontSize(), {p.x + 20 * s, std::floor(middle - ui::GetTextLineHeight() / 2)}, ui::GetColorU32(ImGuiCol_Text), name);
+        d->AddText(strong, ui::GetFontSize(), {p.x + 20 * s, std::floor(middle - ui::GetTextLineHeight() / 2)}, ui::GetColorU32(ImGuiCol_Text), name, ui::FindRenderedTextEnd(name));
         return shown;
     }
     // The button at the right end of a section header.

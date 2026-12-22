@@ -81,10 +81,10 @@ Expand **Rendering** in the Inspector. Exposure, bloom, FXAA, ambient occlusion 
 
 A cutscene is a `.sequence` text file. The format is in Runtime/include/engine/sequence.hpp.
 
-1. Open **Tools → Cutscene editor**. Click **New**, or double-click a `.sequence` file in Content. A new cutscene starts from the current view.
+1. Open **Tools → Cutscene editor**. Click **New cutscene**, or double-click a `.sequence` file in Content. A new cutscene starts from the current view.
 2. Move the view. Click the ruler to set the time. Click **+ Camera** to add a shot there.
-3. Select the shot. To make the camera travel, select **Move here from the previous view**. **Set from view** stores the current view in it.
-4. Type an actor name and click **+ Actor mark**. An object at the top level of the scene with the same name moves with the marks in the preview. If the object has bones, it plays the clip that the mark names.
+3. Select the shot. To make the camera travel, select **Move from the last view**. **Set from view** stores the current view in it.
+4. Type an actor name and click **Actor mark**. An object at the top level of the scene with the same name moves with the marks in the preview. If the object has bones, it plays the clip that the mark names.
 5. Add speech, fades and events. Drag an entry to change its time. Press Delete to remove it.
 6. Click **Play** to look through the camera. Clear **Preview** to see the camera path and the actors in the scene.
 7. Click **Save**. Studio checks that the file loads again before it replaces the old one. Comments stay in the file. Rows are written in order of time.

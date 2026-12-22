@@ -115,6 +115,7 @@
         return true;
     }
     void layerFields(const Terrain& t) {
+        const float side = ui::GetFrameHeight(), gap = ui::GetStyle().ItemSpacing.x;
         for (int i = 0; i < 4; i++) {
             ui::PushID(i);
             auto layer = t.layers[i];
@@ -123,25 +124,31 @@
                 next->layers[i] = layer;
                 level.objects[selected].terrain = std::move(next);
             };
-            if (ui::RadioButton(layerNames[i], brushTool == Tool::Paint && brushLayer == i))
+            if (listRow("##layer", brushTool == Tool::Paint && brushLayer == i))
                 brushTool = Tool::Paint, brushLayer = i, sculpting = true;
             check.mark("terrain layer " + std::to_string(i + 1));
             ui::SetItemTooltip("Paint with this layer");
-            ui::SameLine();
+            rowItem(0);
             if (ui::ColorEdit3("##color", &layer.color.r, ImGuiColorEditFlags_NoInputs))
                 store();
             changed();
             ui::SetItemTooltip("Color. It multiplies the texture.");
-            ui::SameLine();
-            ui::SetNextItemWidth(72 * scaleFactor());
+            rowItem(side + gap);
+            ui::AlignTextToFramePadding();
+            const auto name = layer.texture.empty() ? "Layer " + std::string(layerNames[i]) : fs::path(layer.texture).stem().string();
+            ui::PushClipRect(ui::GetCursorScreenPos(), {ui::GetCursorScreenPos().x + ui::GetContentRegionAvail().x - 2 * side - 66 * scaleFactor(), ui::GetCursorScreenPos().y + side}, true);
+            ui::TextUnformatted(name.c_str());
+            ui::PopClipRect();
+            rowItem(-2 * side - 60 * scaleFactor());
+            ui::SetNextItemWidth(60 * scaleFactor());
             if (ui::DragFloat("##tile", &layer.tile, .05f, .05f, 1000, "%.2f m", ImGuiSliderFlags_AlwaysClamp))
                 store();
             changed();
             ui::SetItemTooltip("Meters that one copy of the texture covers");
             ui::SameLine();
             std::optional<std::string> file;
-            bool browse = ui::Button(layer.texture.empty() ? "Texture..." : fs::path(layer.texture).filename().string().c_str(),
-                                     {layer.texture.empty() ? -1.f : -24 * scaleFactor(), 0}); // Room for the x.
+            bool browse = button("##texture", "image");
+            ui::SetItemTooltip("%s", layer.texture.empty() ? "Choose a texture, or drag one here" : layer.texture.c_str());
             if (ui::BeginDragDropTarget()) {
                 auto tex = droppedAsset(true);
                 ui::EndDragDropTarget();
@@ -150,7 +157,7 @@
             }
             if (!layer.texture.empty()) {
                 ui::SameLine();
-                if (ui::SmallButton("x"))
+                if (button("##no texture", "close"))
                     file = "";
                 ui::SetItemTooltip("Remove the texture");
             }
@@ -167,19 +174,28 @@
     }
     void plantFields(const Terrain& t) {
         if (t.kinds.empty())
-            ui::TextWrapped("Choose an object. The brush then puts copies of it on the ground.");
+            hint("Choose an object. The brush then puts copies of it on the ground.");
         int gone = -1;
-        const float right = ui::GetCursorPosX() + ui::GetContentRegionAvail().x - 20 * scaleFactor();
+        const float s = scaleFactor();
         for (int i = 0; i < int(t.kinds.size()); i++) {
             ui::PushID(i);
-            if (ui::RadioButton(level.objects[t.kinds[i].object].name.c_str(), brushKind == i && (brushTool == Tool::Plant || brushTool == Tool::Unplant))) {
+            if (listRow("##plant", brushKind == i && (brushTool == Tool::Plant || brushTool == Tool::Unplant))) {
                 brushKind = i, sculpting = true;
                 if (brushTool != Tool::Unplant)
                     brushTool = Tool::Plant;
             }
             check.mark("plant " + std::to_string(i + 1));
-            ui::SameLine(right);
-            if (ui::SmallButton("x"))
+            const auto a = ui::GetItemRectMin(), b = ui::GetItemRectMax();
+            const auto size = std::format("{:.1f} to {:.1f}", t.kinds[i].smallest, t.kinds[i].largest);
+            auto* d = ui::GetWindowDrawList();
+            const float y = a.y + ui::GetStyle().FramePadding.y, right = b.x - ui::GetFrameHeight() - 6 * s - ui::CalcTextSize(size.c_str()).x;
+            icon(d, {a.x + 14 * s, (a.y + b.y) / 2}, "tree", ui::GetColorU32(rgb(0x63e1cf)), 14 * s);
+            d->PushClipRect(a, {right - 6 * s, b.y}, true);
+            d->AddText({a.x + 28 * s, y}, ui::GetColorU32(ImGuiCol_Text), level.objects[t.kinds[i].object].name.c_str());
+            d->PopClipRect();
+            d->AddText({right, y}, ui::GetColorU32(ImGuiCol_TextDisabled), size.c_str());
+            rowItem(-ui::GetFrameHeight());
+            if (button("##remove", "trash"))
                 gone = i;
             ui::SetItemTooltip("Remove this plant and all its copies");
             ui::PopID();
@@ -213,26 +229,22 @@
             next->kinds[brushKind] = kind;
             level.objects[selected].terrain = std::move(next);
         };
-        auto field = [&](const char* id, float& v, float low, float high, const char* format, const char* help) {
-            if (ui::SliderFloat(id, &v, low, high, format, ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_Logarithmic))
+        auto row = [&](const char* id, float& v, float low, float high, const char* format, const char* help) {
+            if (slider(id, &v, low, high, format, ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_Logarithmic))
                 store();
             changed();
             ui::SetItemTooltip("%s", help);
         };
-        if (ui::RadioButton("Plant", brushTool == Tool::Plant))
-            brushTool = Tool::Plant, sculpting = true;
-        ui::SameLine(110 * scaleFactor());
-        if (ui::RadioButton("Remove", brushTool == Tool::Unplant))
-            brushTool = Tool::Unplant, sculpting = true;
-        check.mark("terrain Unplant");
-        field("##spacing", kind.spacing, .1f, 100, "Spacing  %.1f m", "The shortest distance between two of these plants. It applies to new ones.");
-        if (ui::DragFloatRange2("##sizes", &kind.smallest, &kind.largest, .01f, .05f, 20, "Size from %.2f", "to %.2f", ImGuiSliderFlags_AlwaysClamp))
+        row("##spacing", kind.spacing, .1f, 100, "Space between  %.1f m", "The shortest distance between two of these plants. It applies to new ones.");
+        field("Size");
+        if (ui::DragFloatRange2("##sizes", &kind.smallest, &kind.largest, .01f, .05f, 20, "%.2f", "to %.2f", ImGuiSliderFlags_AlwaysClamp))
             store();
         changed();
         ui::SetItemTooltip("Times the size of the object. It applies to new plants.");
-        field("##steep", kind.steep, .05f, 10, "Steepest ground  %.2f", "Height for each meter. 1 is a slope of 45 degrees.");
-        field("##far", kind.distance, 5, 10000, "Drawn to  %.0f m", "Plants shrink away at this distance");
-        if (ui::DragFloat("##trunk", &kind.trunk, .01f, 0, 50, kind.trunk > 0 ? "Solid trunk  %.2f m" : "Not solid", ImGuiSliderFlags_AlwaysClamp))
+        row("##steep", kind.steep, .05f, 10, "Steepest  %.2f", "Height for each meter. 1 is a slope of 45 degrees.");
+        row("##far", kind.distance, 5, 10000, "Seen to  %.0f m", "Plants shrink away at this distance");
+        field("Solid trunk");
+        if (ui::DragFloat("##trunk", &kind.trunk, .01f, 0, 50, kind.trunk > 0 ? "%.2f m" : "Not solid", ImGuiSliderFlags_AlwaysClamp))
             store();
         changed();
         ui::SetItemTooltip("Radius of the part that stops players and objects, for a plant of size 1. It is as high as the plant. 0: they go through.");
@@ -244,8 +256,7 @@
         if (ui::Button("Remove all"))
             attempt([&] { editTerrain([&](Terrain& next) { next.clear(brushKind, 0, 0, next.size); }); });
         now = selectedTerrain();
-        ui::TextDisabled("%d of these, %d plants in total", int(std::count_if(now->plants.begin(), now->plants.end(), [&](auto& p) { return p.kind == brushKind; })),
-                         int(now->plants.size()));
+        hint(std::format("{} of these, {} plants in total", std::count_if(now->plants.begin(), now->plants.end(), [&](auto& p) { return p.kind == brushKind; }), now->plants.size()));
     }
     void terrainPanel() {
         terrainShown = false;
@@ -259,52 +270,56 @@
             if (sim)
                 ui::TextWrapped("Stop the simulation to change the terrain.");
             else if (!t) {
-                ui::TextWrapped("Select a terrain, or add one.");
+                title("No terrain is selected");
+                ui::TextWrapped("Add one, then raise hills and plant trees with a brush.");
+                field("Cells");
                 if (ui::BeginCombo("##cells", std::format("{} x {} cells", newCells, newCells).c_str())) {
                     for (int n : {32, 64, 128, 256})
                         if (ui::Selectable(std::format("{} x {} cells", n, n).c_str(), n == newCells))
                             newCells = n;
                     ui::EndCombo();
                 }
-                ui::SliderFloat("##size", &newSize, 8, 4096, "%.0f m on each side", ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_Logarithmic);
-                ui::TextDisabled("One cell is %.2f m", newSize / newCells);
-                if (primary("Add terrain"))
+                slider("##size", &newSize, 8, 4096, "Each side  %.0f m", ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_Logarithmic);
+                hint(std::format("One cell is {:.2f} m", newSize / newCells));
+                if (button("Add terrain", "mountain", Look::Primary, ui::GetContentRegionAvail().x / scaleFactor()))
                     addTerrain(newCells, newSize);
                 check.mark("add terrain");
             } else {
-                ui::TextDisabled("%s   %d x %d cells, %.0f m", level.objects[selected].name.c_str(), t->cells, t->cells, t->size);
-                ui::Checkbox("Brush in the 3D view", &sculpting);
+                hint(std::format("{}: {} x {} cells, {:.0f} m", level.objects[selected].name, t->cells, t->cells, t->size));
+                tick("Brush in the 3D view", &sculpting);
                 ui::SetItemTooltip("Off: click to select and use the move, rotate and scale tools");
-                for (int i = 0; i < int(Tool::Paint); i++) {
-                    if (i % 2)
-                        ui::SameLine(110 * scaleFactor());
-                    if (ui::RadioButton(toolNames[i], int(brushTool) == i))
+                for (int i = 0; i < int(std::size(toolNames)); i++) {
+                    if (i)
+                        flow(wideOf(toolNames[i]));
+                    if (choice(toolNames[i], int(brushTool) == i))
                         brushTool = Tool(i), sculpting = true;
-                    check.mark(std::string("terrain ") + toolNames[i]);
+                    check.mark(std::string("terrain ") + (Tool(i) == Tool::Unplant ? "Unplant" : toolNames[i]));
                 }
-                ui::SliderFloat("##brush", &brushSize, .5f, std::max(20.f, t->size / 4), "Size  %.1f m", ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_Logarithmic);
-                ui::SliderFloat("##force", &brushForce, .02f, 1, "Strength  %.2f", ImGuiSliderFlags_AlwaysClamp);
-                ui::TextDisabled("%s", brushTool == Tool::Flatten                                  ? "Levels to the height where you press"
-                                       : brushTool == Tool::Plant || brushTool == Tool::Unplant ? "Shift swaps Plant and Remove"
-                                                                                                : "Shift swaps Raise and Lower");
-                title("LAYERS");
-                layerFields(*t);
-                title("PLANTS");
-                plantFields(*t);
-                title("GENERATE");
-                ui::InputInt("##seed", &hillSeed);
-                ui::SetItemTooltip("Seed: each number gives other hills");
-                ui::SliderFloat("##top", &hillTop, .5f, 500, "Height  %.1f m", ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_Logarithmic);
-                ui::SliderFloat("##width", &hillWidth, 2, 1000, "Hill width  %.0f m", ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_Logarithmic);
-                if (ui::Button("Make hills"))
-                    attempt([&] { editTerrain([&](Terrain& next) { next.hills(uint32_t(hillSeed), hillTop, hillWidth); }); });
-                check.mark("make hills");
-                ui::SetItemTooltip("Replaces the heights. Undo brings them back.");
-                ui::SameLine();
-                if (ui::Button("Paint by slope"))
-                    attempt([&] { editTerrain([](Terrain& next) { next.paintBySlope(); }); });
-                check.mark("paint by slope");
-                ui::SetItemTooltip("Layer 3 on steep ground, layer 2 below it, layer 4 in the lowest places, layer 1 elsewhere");
+                slider("##brush", &brushSize, .5f, std::max(20.f, t->size / 4), "Size  %.1f m", ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_Logarithmic);
+                slider("##force", &brushForce, .02f, 1, "Strength  %.2f", ImGuiSliderFlags_AlwaysClamp);
+                hint(brushTool == Tool::Flatten                                ? "Levels to the height where you press."
+                     : brushTool == Tool::Plant || brushTool == Tool::Unplant ? "Shift swaps Plant and Remove."
+                                                                              : "Shift swaps Raise and Lower.");
+                if (section("Layers", true))
+                    layerFields(*t);
+                if (section("Plants", true))
+                    plantFields(*t);
+                if (section("Make hills", true)) {
+                    field("Seed");
+                    ui::InputInt("##seed", &hillSeed);
+                    ui::SetItemTooltip("Each number gives other hills");
+                    slider("##top", &hillTop, .5f, 500, "Height  %.1f m", ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_Logarithmic);
+                    slider("##width", &hillWidth, 2, 1000, "Width  %.0f m", ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_Logarithmic);
+                    if (ui::Button("Make hills"))
+                        attempt([&] { editTerrain([&](Terrain& next) { next.hills(uint32_t(hillSeed), hillTop, hillWidth); }); });
+                    check.mark("make hills");
+                    ui::SetItemTooltip("Replaces the heights. Undo brings them back.");
+                    flow(wideOf("Paint by slope"));
+                    if (ui::Button("Paint by slope"))
+                        attempt([&] { editTerrain([](Terrain& next) { next.paintBySlope(); }); });
+                    check.mark("paint by slope");
+                    ui::SetItemTooltip("Layer 3 on steep ground, layer 2 below it, layer 4 in the lowest places, layer 1 elsewhere");
+                }
             }
             ui::PopItemWidth();
         }

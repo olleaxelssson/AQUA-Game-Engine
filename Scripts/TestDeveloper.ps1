@@ -90,6 +90,26 @@ if((Get-Item "$root/Screenshots/proof.tga").Length -lt 1000000){throw 'No screen
 $cut="$root/opening.sequence"
 foreach($line in 'length 10','shot 0 eye','fade 0 0','mark 0 actor at'){Expect $cut $line}
 if([double](Select-String '^say (\S+) 2 Speaker New line$' $cut).Matches[0].Groups[1].Value -lt 1){throw 'Dragging did not move the line'}
+# The length of a cutscene can change while an entry is selected. "Used by" selects the object of its row, also when more have the same name.
+$level=(Get-Content "$EngineRoot/Projects/Examples/Levels/Particles.level" -Raw) -replace '(?m)^"(Ground|Smoke)" ','"Twin" '
+$runs=foreach($r in @{name='length';flags='';commands='cutscene long.sequence';clicks='+ Camera|slide:cut length|cut save'},
+        @{name='users';flags='--project Projects/Examples/Examples.aqua-proj --open Levels/Particles.level';commands='select Anvil';clicks='right:asset:Puff.png|inspect asset|user 4|developer|open command line|command line|type:delete|Save'}){
+    $r.cwd="$root/$($r.name)"
+    New-Item "$($r.cwd)/Runtime","$($r.cwd)/Projects" -ItemType Directory | Out-Null
+    New-Item "$($r.cwd)/.studio-test" -ItemType File | Out-Null
+    Copy-Item "$EngineRoot/Runtime/shaders","$EngineRoot/Runtime/assets" "$($r.cwd)/Runtime" -Recurse
+    Copy-Item "$EngineRoot/Projects/Examples" "$($r.cwd)/Projects" -Recurse
+    [IO.File]::WriteAllText("$($r.cwd)/Projects/Examples/Levels/Particles.level",$level)
+    [IO.File]::WriteAllText("$($r.cwd)/commands.txt",$r.commands)
+    $r.process=Start-Process "$EngineRoot/AQUA.exe" -WorkingDirectory $r.cwd -WindowStyle Hidden -PassThru -ArgumentList "--d3d11 --ui-test --screenshot aqua --screenshot-frame 110 $($r.flags) --run `"$($r.cwd)/commands.txt`" --clicks `"$($r.clicks)`""
+    $null=$r.process.Handle
+    $r
+}
+foreach($r in $runs){if(!$r.process.WaitForExit(30000) -or $r.process.ExitCode){throw "AQUA failed: $($r.name)"}}
+$length=[double](Select-String '^length (\S+)$' "$root/length/long.sequence").Matches[0].Groups[1].Value
+if($length -le 10.5){throw "The length did not change with an entry selected: $length"}
+$left=Get-Content "$root/users/Projects/Examples/Levels/Particles.level" -Raw
+if($left -notmatch '(?m)^"Twin" "@box"' -or $left -match '(?m)^"Twin" ""'){throw 'Used by selected another object with the same name'}
 # Frame, playing, walking, performance panel, cutscene moved, meters walked, height of the feet, LOD error.
 $rows=Get-Content "$root/developer.log" | ForEach-Object {,($_ -split ' ')}
 if($rows[0][7] -ne '2' -or [math]::Abs([double]$rows[1][7] - 1) -gt .15){throw 'The Performance slider did not change the LOD error from 2 to about 1 pixel'}

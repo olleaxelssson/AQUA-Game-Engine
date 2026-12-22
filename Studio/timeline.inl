@@ -191,10 +191,20 @@
     }
     void keyFields(const Sequence& start) {
         auto done = [&] { cutChanged(start); };
-        ui::PushItemWidth(-110 * scaleFactor());
+        auto each = [&](int) { done(); };
+        const auto name = cutKey.track == Track::View   ? std::format("Camera, view {}", cutKey.index + 1)
+                          : cutKey.track == Track::Mark ? std::format("{}, mark {}", cutKey.actor, cutKey.index + 1)
+                          : cutKey.track == Track::Line ? "Speech"
+                          : cutKey.track == Track::Fade ? "Fade"
+                                                        : "Event";
+        const bool gone = headTrash(name.c_str());
+        check.mark("cut delete");
+        if (gone)
+            return removeKey();
         float t = *keyTime(cutKey);
         // The list is sorted when the edit ends, so that the field keeps its entry while it moves.
-        if (ui::DragFloat("Time", &t, .02f, 0, cut->end, "%.2f s", ImGuiSliderFlags_AlwaysClamp))
+        field("Time");
+        if (ui::DragFloat("##Time", &t, .02f, 0, cut->end, "%.2f s", ImGuiSliderFlags_AlwaysClamp))
             *keyTime(cutKey) = t;
         bool moved = ui::IsItemDeactivatedAfterEdit();
         done();
@@ -203,12 +213,12 @@
             auto& v = cut->views[cutKey.index];
             ui::BeginDisabled(!cutKey.index);
             bool smooth = !v.cut;
-            if (ui::Checkbox("Move here from the previous view", &smooth))
+            if (tick("Move from the last view", &smooth))
                 cutHistory(start), v.cut = !smooth;
             ui::EndDisabled();
-            ui::DragFloat3("Camera", &v.eye.x, .05f), done();
-            ui::DragFloat3("Look at", &v.look.x, .05f), done();
-            ui::SliderFloat("Field of view", &v.fov, 5, 120, "%.0f deg", ImGuiSliderFlags_AlwaysClamp), done();
+            axes("Camera", &v.eye.x, .05f, 0, 0, "%.2f", each);
+            axes("Look at", &v.look.x, .05f, 0, 0, "%.2f", each);
+            slider("##fov", &v.fov, 5, 120, "View angle  %.0f deg", ImGuiSliderFlags_AlwaysClamp), done();
             if (ui::Button("Set from view")) {
                 cutHistory(start);
                 v.eye = camera.eye, v.look = camera.target, v.fov = std::clamp(camera.fov, 5.f, 120.f);
@@ -228,10 +238,14 @@
         }
         case Track::Mark: {
             auto& m = cut->marks[cutKey.actor][cutKey.index];
-            ui::DragFloat3("Position", &m.position.x, .05f), done();
-            ui::SliderAngle("Faces", &m.yaw, -180, 180), done();
-            textField("Clip", m.clip, true), done();
-            if (ui::Button("Move to view target")) {
+            axes("Position", &m.position.x, .05f, 0, 0, "%.2f", each);
+            float degrees = m.yaw * 180 / pi;
+            if (slider("##Faces", &degrees, -180, 180, "Faces  %.0f deg"))
+                m.yaw = degrees * pi / 180;
+            done();
+            field("Clip");
+            textField("##Clip", m.clip, true), done();
+            if (button("Move to view target", "focus", Look::Filled)) {
                 cutHistory(start);
                 m.position = camera.target;
             }
@@ -239,20 +253,22 @@
         }
         case Track::Line: {
             auto& l = cut->lines[cutKey.index];
-            ui::DragFloat("Length", &l.length, .02f, .1f, 60, "%.2f s", ImGuiSliderFlags_AlwaysClamp), done();
-            textField("Speaker", l.speaker, true), done();
-            textField("Words", l.text, false), done();
+            drag("##Length", &l.length, .02f, .1f, 60, "Length  %.2f s", ImGuiSliderFlags_AlwaysClamp), done();
+            field("Speaker");
+            textField("##Speaker", l.speaker, true), done();
+            field("Words");
+            textField("##Words", l.text, false), done();
             break;
         }
-        case Track::Fade: ui::SliderFloat("Black", &cut->fades[cutKey.index].second, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp), done(); break;
-        case Track::Cue: textField("Name", cut->cues[cutKey.index].second, true), done(); break;
+        case Track::Fade: slider("##Black", &cut->fades[cutKey.index].second, 0, 1, "Black  %.2f", ImGuiSliderFlags_AlwaysClamp), done(); break;
+        case Track::Cue:
+            field("Name");
+            textField("##Name", cut->cues[cutKey.index].second, true), done();
+            break;
         default: break;
         }
-        ui::PopItemWidth();
         if (moved)
             settle();
-        if (ui::Button("Delete entry"))
-            removeKey();
     }
     // Seconds and lines behind a timeline that begins at p and has its times from p.x + label on.
     void ruler(ImVec2 p, float label, float span, float high, float end) {
@@ -264,7 +280,9 @@
         for (float t = 0; t <= end + 1e-3f; t += every) {
             const float x = p.x + label + t / end * span;
             draw->AddLine({x, p.y}, {x, p.y + high}, IM_COL32(52, 64, 78, 255));
-            draw->AddText({x + 3, p.y + 3 * s}, IM_COL32(161, 175, 191, 255), std::format("{:g}", t).c_str());
+            const auto text = std::format("{:g} s", t);
+            const float wide = ui::CalcTextSize(text.c_str()).x + 3; // The last one can be left of its line.
+            draw->AddText({x + 3 + wide > draw->GetClipRectMax().x ? x - wide : x + 3, p.y + 3 * s}, IM_COL32(161, 175, 191, 255), text.c_str());
         }
     }
     // The tracks. Click an entry to select it and drag it to another time. Click the ruler to move the playhead.
@@ -318,7 +336,7 @@
             auto edge = cutKey == key ? IM_COL32(255, 255, 255, 255) : IM_COL32(0, 0, 0, 160);
             if (diamond) {
                 float r = 5.5f * s;
-                draw->AddQuadFilled({left - r, middle}, {left, middle - r}, {left + r, middle}, {left, middle + r}, color);
+                draw->AddQuadFilled({left - r, middle}, {left, middle - r}, {left + r, middle}, {left, middle + r}, cutKey == key ? IM_COL32_WHITE : color);
                 draw->AddQuad({left - r, middle}, {left, middle - r}, {left + r, middle}, {left, middle + r}, edge, 1.5f);
             } else {
                 draw->AddRectFilled({left, y + 2}, {right, y + row - 2}, color, 3);
@@ -350,12 +368,12 @@
         for (auto& [name, list] : c.marks) {
             heading(name.c_str());
             for (int i = 0; i < int(list.size()); i++)
-                entry({Track::Mark, name, i}, list[i].time, list[i].time, IM_COL32(140, 180, 255, 255), list[i].clip, true);
+                entry({Track::Mark, name, i}, list[i].time, list[i].time, IM_COL32(255, 203, 118, 255), list[i].clip, true);
             y += row;
         }
         heading("Speech");
         for (int i = 0; i < int(c.lines.size()); i++)
-            entry({Track::Line, "", i}, c.lines[i].start, std::min(c.end, c.lines[i].start + c.lines[i].length), IM_COL32(200, 170, 255, 255),
+            entry({Track::Line, "", i}, c.lines[i].start, std::min(c.end, c.lines[i].start + c.lines[i].length), IM_COL32(155, 107, 224, 255),
                   c.lines[i].speaker + ": " + c.lines[i].text, false);
         y += row;
         heading("Fade");
@@ -364,7 +382,7 @@
         y += row;
         heading("Events");
         for (int i = 0; i < int(c.cues.size()); i++)
-            entry({Track::Cue, "", i}, c.cues[i].first, c.cues[i].first, IM_COL32(255, 130, 150, 255), c.cues[i].second, true);
+            entry({Track::Cue, "", i}, c.cues[i].first, c.cues[i].first, IM_COL32(255, 203, 118, 255), c.cues[i].second, true);
         float now = x(cutTime);
         draw->AddLine({now, p.y}, {now, p.y + rows * row}, IM_COL32(255, 255, 255, 230), 1.5f);
         draw->AddTriangleFilled({now - 5 * s, p.y}, {now + 5 * s, p.y}, {now, p.y + 7 * s}, IM_COL32(255, 255, 255, 255));
@@ -386,47 +404,62 @@
         // Wide and low, over the bottom panels, so that the 3D view stays free.
         float bottom = ui::GetMainViewport()->WorkPos.y + ui::GetMainViewport()->WorkSize.y, high = std::max(bottom - vy - vh, 300 * s);
         ui::SetNextWindowPos({vx, bottom - high}, ImGuiCond_FirstUseEver);
-        ui::SetNextWindowSize({std::max(560 * s, vw), high}, ImGuiCond_FirstUseEver);
+        ui::SetNextWindowSize({std::min(std::max(560 * s, vw), width - vx), high}, ImGuiCond_FirstUseEver);
         std::string name = cutPath.empty() ? "New cutscene" : fs::path(cutPath).filename().string();
         if (ui::Begin((name + (cutDirty() ? " *" : "") + " - Cutscene###Cutscene").c_str(), &cutOpen)) {
             cutFocused = ui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
             std::function<void()> run;
-            if (ui::Button("New"))
-                run = [this] { guardCut([this] { showCut(blankCut(), "", ""); }); };
-            check.mark("cut new");
-            ui::SameLine();
-            if (ui::Button("Open..."))
-                run = [this] {
-                    if (auto path = pickFile(sequences); !path.empty())
-                        openCut(path);
-                };
+            // Actions run at the end, because they can replace the cutscene.
+            const auto open = [this] {
+                if (auto path = pickFile(sequences); !path.empty())
+                    openCut(path);
+            };
             if (!cut) {
-                attempt(run);
+                title("No cutscene is open");
                 ui::TextWrapped("A cutscene moves the camera and actors along a timeline. Start a new one from the current view, or open a .sequence file.");
+                if (primary("New cutscene"))
+                    run = [this] { showCut(blankCut(), "", ""); };
+                check.mark("cut new");
+                ui::SameLine();
+                if (ui::Button("Open..."))
+                    run = open;
+                attempt(run);
                 ui::End();
                 return;
             }
+            if (flatButton("File"))
+                ui::OpenPopup("cut file");
+            check.mark("cut file");
+            if (Menu menu("cut file"); menu) {
+                if (ui::MenuItem("New"))
+                    run = [this] { guardCut([this] { showCut(blankCut(), "", ""); }); };
+                check.mark("cut new");
+                if (ui::MenuItem("Open..."))
+                    run = open;
+                if (ui::MenuItem("Save as..."))
+                    run = [this] { saveCut(true); };
+            }
             ui::SameLine();
-            if (ui::Button("Save"))
+            if (button("##Save", "save"))
                 run = [this] { saveCut(); };
             check.mark("cut save");
-            ui::SameLine();
-            if (ui::Button("Save as..."))
-                run = [this] { saveCut(true); };
+            ui::SetItemTooltip("Save");
             ui::SameLine();
             ui::BeginDisabled(cutUndo.empty());
-            if (ui::Button("Undo"))
+            if (button("##Undo", "undo"))
                 run = [this] { cutTravel(cutUndo, cutRedo); };
             check.mark("cut undo");
+            ui::SetItemTooltip("Undo");
             ui::EndDisabled();
             ui::SameLine();
             ui::BeginDisabled(cutRedo.empty());
-            if (ui::Button("Redo"))
+            if (button("##Redo", "redo"))
                 run = [this] { cutTravel(cutRedo, cutUndo); };
             check.mark("cut redo");
+            ui::SetItemTooltip("Redo");
             ui::EndDisabled();
-            ui::SameLine(0, 16);
-            if (primary(cutPlaying ? "Pause" : "Play", {60 * s, 0})) {
+            ui::SameLine();
+            if (button(cutPlaying ? "Pause" : "Play", cutPlaying ? "pause" : "play", Look::Filled)) {
                 cutPlaying = !cutPlaying;
                 if (cutPlaying) {
                     cutPreview = true;
@@ -435,50 +468,62 @@
                 }
             }
             check.mark("cut play");
-            ui::SameLine();
-            ui::Checkbox("Preview", &cutPreview);
-            check.mark("cut preview");
-            ui::SetItemTooltip("Look through the cutscene's camera");
-            ui::SameLine();
-            ui::Checkbox("Path", &cutPathShown);
-            ui::SetItemTooltip("Draw the camera's path and the actors in the scene");
-            ui::SameLine();
-            ui::Text("%.2f /", cutTime);
-            ui::SameLine();
             const Sequence start = *cut;
-            ui::SetNextItemWidth(80 * s);
-            float last = 0; // The end cannot pass an entry.
+            flow(ui::CalcTextSize("+").x + wideOf("Camera"));
+            ui::AlignTextToFramePadding();
+            ui::TextDisabled("+");
+            auto plus = [&](const char* label, Track track) {
+                flow(wideOf(label));
+                if (ui::Button(label))
+                    run = [this, track] { addKey(track); };
+                check.mark(std::string("+ ") + label);
+            };
+            plus("Camera", Track::View);
+            plus("Speech", Track::Line);
+            plus("Fade", Track::Fade);
+            plus("Event", Track::Cue);
+            ui::BeginDisabled(!*cutActor);
+            plus("Actor mark", Track::Mark);
+            ui::EndDisabled();
+            flow(90 * s);
+            ui::SetNextItemWidth(90 * s);
+            ui::InputTextWithHint("##actor", "Actor name", cutActor, sizeof(cutActor), ImGuiInputTextFlags_CharsNoBlank);
+            check.mark("actor name");
+            ui::SetItemTooltip("The next actor mark is for this object. It moves with its marks.");
+            const auto now = std::format("{:.2f} of", cutTime);
+            atRight(ui::CalcTextSize(now.c_str()).x + 75 * s + tickWide("Preview") + tickWide("Path") + 3 * ui::GetStyle().ItemSpacing.x);
+            ui::AlignTextToFramePadding();
+            ui::TextDisabled("%s", now.c_str());
+            ui::SameLine();
+            ui::SetNextItemWidth(75 * s);
+            float last = .5f; // The end cannot pass an entry.
             for (auto& v : cut->views) last = std::max(last, v.time);
             for (auto& [actor, list] : cut->marks) for (auto& m : list) last = std::max(last, m.time);
             for (auto& l : cut->lines) last = std::max(last, l.start);
             for (auto& f : cut->fades) last = std::max(last, f.first);
             for (auto& e : cut->cues) last = std::max(last, e.first);
-            ui::DragFloat("##length", &cut->end, .05f, std::max(last, .5f), 3600, "%.2f s", ImGuiSliderFlags_AlwaysClamp);
+            ui::DragFloat("##length", &cut->end, .05f, last, 3600, "%.2f s", ImGuiSliderFlags_AlwaysClamp);
+            check.mark("cut length");
             cutChanged(start);
             ui::SetItemTooltip("Length");
+            ui::SameLine();
+            tick("Preview", &cutPreview);
+            check.mark("cut preview");
+            ui::SetItemTooltip("Look through the cutscene's camera");
+            ui::SameLine();
+            tick("Path", &cutPathShown);
+            ui::SetItemTooltip("Draw the camera's path and the actors in the scene");
             cutTime = std::min(cutTime, cut->end);
-            auto plus = [&](const char* label, Track track) {
-                if (ui::Button(label))
-                    run = [this, track] { addKey(track); };
-                check.mark(label);
-                ui::SameLine();
-            };
-            plus("+ Camera", Track::View);
-            plus("+ Speech", Track::Line);
-            plus("+ Fade", Track::Fade);
-            plus("+ Event", Track::Cue);
-            ui::BeginDisabled(!*cutActor);
-            plus("+ Actor mark", Track::Mark);
-            ui::EndDisabled();
-            ui::SetNextItemWidth(120 * s);
-            ui::InputTextWithHint("##actor", "Actor name", cutActor, sizeof(cutActor), ImGuiInputTextFlags_CharsNoBlank);
-            check.mark("actor name");
-            ui::SetItemTooltip("An object in the scene with this name moves with the marks");
+            ui::BeginChild("tracks", {std::max(ui::GetContentRegionAvail().x - 268 * s - ui::GetStyle().ItemSpacing.x, 100.f), 0});
             timeline(start);
+            ui::EndChild();
+            ui::SameLine();
+            ui::BeginChild("entry", {0, 0});
             if (cutKey.track != Track::None)
                 keyFields(start);
             else
-                ui::TextDisabled("Select an entry to edit it, or drag it to another time.");
+                hint("Select an entry to edit it, or drag it to another time.");
+            ui::EndChild();
             if (!cutNext && run)
                 attempt(run);
         }

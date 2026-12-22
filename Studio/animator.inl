@@ -150,31 +150,32 @@
         }
         auto k = anim.keys[animKey];
         bool edited = false;
-        const float third = (ui::GetContentRegionAvail().x - 2 * ui::GetStyle().ItemSpacing.x) / 3;
         Vec3 degrees = k.turn * (180 / pi);
         int way = int(k.way);
-        ui::PushItemWidth(third);
-        edited |= ui::DragFloat3("##move", &k.move.x, .02f, 0, 0, "%.2f m");
-        ui::SetItemTooltip("Move: meters from its own place");
-        ui::SameLine();
-        if (ui::DragFloat3("##turn", &degrees.x, 1, 0, 0, "%.0f deg"))
+        const float half = (ui::GetContentRegionAvail().x - 2 * ui::GetStyle().ItemSpacing.x) / 2, high = 2 * ui::GetFrameHeightWithSpacing();
+        ui::BeginChild("move and turn", {half, high});
+        edited |= axes("Move (m)", &k.move.x, .02f, 0, 0, "%.2f", [](int) { ui::SetItemTooltip("Meters from its own place"); });
+        if (axes("Turn (deg)", &degrees.x, 1, 0, 0, "%.0f", [](int) { ui::SetItemTooltip("Degrees from its own direction. 360 is one round."); }))
             k.turn = degrees * (pi / 180), edited = true;
-        ui::SetItemTooltip("Turn: degrees from its own direction. 360 is one round.");
-        ui::SameLine();
-        edited |= ui::DragFloat3("##scale", &k.scale.x, .01f, .01f, 100, "%.2f x", ImGuiSliderFlags_AlwaysClamp);
-        ui::SetItemTooltip("Scale: 1 is its own size");
-        ui::PopItemWidth();
-        ui::SetNextItemWidth(200 * scaleFactor());
-        if (ui::Combo("##way", &way, "Smooth to the next key\0Straight to the next key\0Hold, then jump\0"))
+        ui::EndChild();
+        ui::SameLine(0, 2 * ui::GetStyle().ItemSpacing.x);
+        ui::BeginChild("scale and way", {0, high});
+        edited |= axes("Scale", &k.scale.x, .01f, .01f, 100, "%.2f", [](int) { ui::SetItemTooltip("1 is its own size"); });
+        field("To the next");
+        ui::SetNextItemWidth(-wideOf("Delete key") - ui::GetStyle().ItemSpacing.x);
+        if (ui::Combo("##way", &way, "Smooth\0Straight\0Hold, then jump\0"))
             k.way = Keyframes::Way(way), edited = true;
         if (edited)
             animChange(), anim.keys[animKey] = k;
         ui::SameLine();
         ui::BeginDisabled(anim.keys.size() < 2);
-        if (ui::Button("Delete key"))
+        if (flatButton("Delete key"))
             animChange(), anim.keys.erase(anim.keys.begin() + animKey), animKey = -1;
         check.mark("anim delete");
         ui::EndDisabled();
+        ui::EndChild();
+        if (animRecording)
+            hint("Recording: move, turn or scale the object in the view to set this key.");
     }
     void animatorPanel() {
         animFocused = animScrub = false;
@@ -184,7 +185,7 @@
         const float s = scaleFactor();
         float bottom = ui::GetMainViewport()->WorkPos.y + ui::GetMainViewport()->WorkSize.y, high = std::max(bottom - vy - vh, 215 * s);
         ui::SetNextWindowPos({vx, bottom - high}, ImGuiCond_FirstUseEver); // Over the bottom panels, so that the 3D view stays free.
-        ui::SetNextWindowSize({std::max(560 * s, vw), high}, ImGuiCond_FirstUseEver);
+        ui::SetNextWindowSize({std::min(std::max(560 * s, vw), width - vx), high}, ImGuiCond_FirstUseEver);
         if (ui::Begin("Animator", &animOpen)) {
             animFocused = ui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
             if (sim)
@@ -207,7 +208,7 @@
                     if (animTime >= anim.length)
                         animTime = loop ? std::fmod(animTime, anim.length) : anim.length, animPlaying = loop;
                 }
-                if (primary(animPlaying ? "Pause" : "Play", {60 * s, 0})) {
+                if (button(animPlaying ? "Pause" : "Play", animPlaying ? "pause" : "play", Look::Filled)) {
                     animPlaying = !animPlaying;
                     if (animTime >= anim.length)
                         animTime = 0;
@@ -215,7 +216,7 @@
                 check.mark("anim play");
                 ui::SameLine();
                 if (animRecording)
-                    ui::PushStyleColor(ImGuiCol_Button, rgb(0xb93a48));
+                    ui::PushStyleColor(ImGuiCol_Button, rgb(0xa8323e));
                 const bool was = animRecording;
                 if (ui::Button(was ? "Recording" : "Record"))
                     was ? void(animRecording = false) : record();
@@ -224,7 +225,7 @@
                 check.mark("anim record");
                 ui::SetItemTooltip("While it is on, moving the object in the 3D view makes keys. The object keeps its own place in the scene.");
                 ui::SameLine();
-                if (ui::Button("+ Key")) {
+                if (button("Key", "plus", Look::Filled)) {
                     animChange();
                     auto& home = level.objects[selected].transform;
                     animKey = int(anim.set(home, animTime, anim.pose(home, animTime)));
@@ -232,24 +233,27 @@
                 check.mark("anim add");
                 ui::SameLine();
                 ui::BeginDisabled(animUndo.empty());
-                if (ui::Button("Undo"))
+                if (button("##Undo", "undo"))
                     attempt([&] { animTravel(animUndo, animRedo); });
                 check.mark("anim undo");
+                ui::SetItemTooltip("Undo");
                 ui::EndDisabled();
                 ui::SameLine();
                 ui::BeginDisabled(animRedo.empty());
-                if (ui::Button("Redo"))
+                if (button("##Redo", "redo"))
                     attempt([&] { animTravel(animRedo, animUndo); });
+                ui::SetItemTooltip("Redo");
                 ui::EndDisabled();
-                ui::SameLine();
+                const auto now = std::format("{:.2f} of", animTime), name = fs::path(animPath).filename().string();
+                atRight(tickWide("Loop") + ui::CalcTextSize((now + name).c_str()).x + 75 * s + 3 * ui::GetStyle().ItemSpacing.x);
                 bool again = loop;
-                if (ui::Checkbox("Loop", &again)) {
+                if (tick("Loop", &again)) {
                     history(level);
                     c->values["loop"] = again;
                 }
                 ui::SameLine();
                 ui::AlignTextToFramePadding();
-                ui::Text("%.2f /", animTime);
+                ui::TextDisabled("%s", now.c_str());
                 ui::SameLine();
                 ui::SetNextItemWidth(75 * s);
                 float length = anim.length;
@@ -257,7 +261,8 @@
                     animChange(), anim.length = length, animTime = std::min(animTime, length);
                 ui::SetItemTooltip("Length");
                 ui::SameLine();
-                ui::TextDisabled("%s", fs::path(animPath).filename().string().c_str());
+                ui::AlignTextToFramePadding();
+                ui::TextDisabled("%s", name.c_str());
                 animTimeline();
                 animFields();
             }

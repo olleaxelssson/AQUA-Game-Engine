@@ -282,9 +282,11 @@
     bool storyText(const char* label, std::string& text, int lines = 1) {
         char buffer[1001];
         snprintf(buffer, sizeof(buffer), "%s", text.c_str());
+        if (lines > 1)
+            ui::TextDisabled("%s", label);
+        else
+            field(label);
         ui::PushID(label);
-        ui::TextDisabled("%s", label);
-        ui::SetNextItemWidth(-1);
         const bool edited = lines > 1 ? ui::InputTextMultiline("##text", buffer, sizeof(buffer), {-1, float(lines) * ui::GetTextLineHeight() + 2 * ui::GetStyle().FramePadding.y}, ImGuiInputTextFlags_WordWrap)
                                       : ui::InputText("##text", buffer, sizeof(buffer));
         check.mark(std::string("story ") + label);
@@ -294,8 +296,7 @@
         return edited;
     }
     void storyObject(const char* label, std::string& name, bool place) { // A list of the names, and the mouse in the 3D view.
-        ui::TextDisabled("%s", label);
-        ui::SetNextItemWidth(-1);
+        field(label);
         if (ui::BeginCombo("##object", name.empty() ? "Choose..." : name.c_str(), ImGuiComboFlags_HeightLarge)) {
             std::set<std::string> all;
             for (auto& o : level.objects)
@@ -308,26 +309,26 @@
         }
         check.mark("story object");
         ui::BeginDisabled(sim.has_value());
-        const auto pick = [&](const char* text, StoryPick what) {
-            if (storyPick == what ? primary(text) : ui::Button(text))
+        const auto pick = [&](const char* text, const char* picture, StoryPick what) {
+            if (button(text, picture, storyPick == what ? Look::On : Look::Filled))
                 storyPick = storyPick == what ? StoryPick::None : what;
             check.mark(std::string("story ") + text);
         };
-        pick("Click it on the map", StoryPick::Object);
+        pick("Click it on the map", "focus", StoryPick::Object);
         if (place) {
-            pick("New place on the map", StoryPick::Place);
+            pick("New place on the map", "plus", StoryPick::Place);
             ui::SetItemTooltip("Click on the ground. This makes an empty object there, which you can move later.");
         }
         ui::EndDisabled();
         if (storyPick != StoryPick::None)
-            ui::TextWrapped("Now click in the 3D view. Esc: stop.");
+            hint("Now click in the 3D view. Esc: stop.", 0xffcb76);
     }
-    void storyNumber(const char* label, float& value, float low, float high, bool whole) {
-        ui::TextDisabled("%s", label);
-        ui::SetNextItemWidth(-1);
+    void storyNumber(const char* label, float& value, float low, float high, const char* format) {
+        field(label);
         ui::PushID(label);
+        const bool whole = !std::strncmp(format, "%.0f", 4);
         float v = value;
-        if (ui::DragFloat("##number", &v, whole ? .1f : .05f, low, high, whole ? "%.0f" : "%.2f", ImGuiSliderFlags_AlwaysClamp))
+        if (ui::DragFloat("##number", &v, whole ? .1f : .05f, low, high, format, ImGuiSliderFlags_AlwaysClamp))
             storyChange(), value = whole ? std::round(v) : v;
         check.mark(std::string("story ") + label);
         ui::PopID();
@@ -341,7 +342,18 @@
         auto& n = *found;
         using Kind = Story::Kind;
         ui::PushID(n.id);
-        ui::TextColored(ui::ColorConvertU32ToFloat4(storyColor(n.kind)), "%s", storyNames[size_t(n.kind)]);
+        const auto dot = ui::GetCursorScreenPos();
+        const float s = scaleFactor(), middle = dot.y + ui::GetFrameHeight() / 2;
+        ui::GetWindowDrawList()->AddRectFilled({dot.x, middle - 4 * s}, {dot.x + 8 * s, middle + 4 * s}, ui::GetColorU32(storyColor(n.kind)), 2 * s);
+        ui::SetCursorPosX(ui::GetCursorPosX() + 14 * s);
+        const bool gone = headTrash(storyNames[size_t(n.kind)], n.kind != Kind::Start);
+        if (n.kind != Kind::Start)
+            check.mark("story delete");
+        if (gone) {
+            removeStep();
+            ui::PopID();
+            return; // n is not there any more.
+        }
         if (n.kind == Kind::Start) {
             auto i = placeOf(storyOwner);
             const auto* c = i < 0 ? nullptr : storyOf(level.objects[i]);
@@ -351,33 +363,34 @@
         }
         if (n.kind == Kind::Say || n.kind == Kind::Choose) {
             storyObject("Who speaks", n.object, false);
-            storyText("Or another name", n.object);
+            storyText("Or a name", n.object);
             storyText(n.kind == Kind::Say ? "Words" : "Question", n.text, 5);
-            ui::SetItemTooltip("{coins} shows the number coins");
+            hint("{coins} shows the number coins.");
         }
         if (n.kind == Kind::Choose) {
             int gone = -1;
             for (int k = 0; k < int(n.ways.size()); k++) {
                 ui::PushID(k);
                 storyText(("Answer " + std::to_string(k + 1)).c_str(), n.ways[k].text);
-                if (n.ways.size() > 1 && ui::SmallButton("Remove"))
+                if (n.ways.size() > 1 && flatButton("Remove"))
                     gone = k;
                 ui::PopID();
             }
             if (gone >= 0)
                 storyChange(), n.ways.erase(n.ways.begin() + gone);
             if (n.ways.size() < Story::answers) {
-                if (ui::Button("+ Answer", {-1, 0}))
+                if (button("Answer", "plus", Look::Filled))
                     storyChange(), n.ways.push_back({"Maybe", 0});
                 check.mark("story + Answer");
             }
         }
         if (n.kind == Kind::Goal) {
             storyObject("Place", n.object, true);
-            storyText("Goal on the screen", n.text);
-            storyNumber("Meters from the place", n.value, .1f, 1000, false);
+            storyText("Goal", n.text);
+            storyNumber("Within", n.value, .1f, 1000, "%.2f m");
+            ui::SetItemTooltip("Meters from the place");
             bool saves = n.mode;
-            if (ui::Checkbox("Checkpoint", &saves))
+            if (tick("Checkpoint", &saves))
                 storyChange(), n.mode = saves;
             check.mark("story checkpoint");
             ui::SetItemTooltip("From here on, a player who falls or gets hurt comes back to this place");
@@ -398,22 +411,16 @@
                 storyText("Clip", n.text);
         }
         if ((n.kind == Kind::Check || n.kind == Kind::Change) && !Story::channel(n))
-            storyText("Name of the number", n.text);
+            storyText("Name", n.text);
         if (Story::channel(n)) {
-            storyNumber("Channel", n.value, 1, 64, true);
+            storyNumber("Channel", n.value, 1, 64, "%.0f");
             ui::SetItemTooltip("The same number as in a Switch, Move, Cutscene or Button");
         } else if (n.kind == Kind::Wait)
-            storyNumber("Seconds", n.value, 0, 3600, false);
+            storyNumber("Time", n.value, 0, 3600, "%.2f s");
         else if (n.kind == Kind::Check || n.kind == Kind::Change)
-            storyNumber("Number", n.value, -1e6f, 1e6f, false);
+            storyNumber("Number", n.value, -1e6f, 1e6f, "%.2f");
         if (auto problem = storyProblem(story, n, level); !problem.empty())
-            ui::TextColored({1, .6f, .55f, 1}, "%s", problem.c_str());
-        if (n.kind != Kind::Start) {
-            ui::Separator();
-            if (ui::Button("Delete step", {-1, 0}))
-                removeStep();
-            check.mark("story delete");
-        }
+            hint(problem, 0xff7066);
         ui::PopID();
     }
     Story storyKept; // At the start of this frame.
@@ -441,7 +448,7 @@
         const float s = scaleFactor();
         float bottom = ui::GetMainViewport()->WorkPos.y + ui::GetMainViewport()->WorkSize.y, high = std::max(bottom - vy - vh, 250 * s);
         ui::SetNextWindowPos({vx, bottom - high}, ImGuiCond_FirstUseEver); // Over the bottom panels, so that the 3D view stays free.
-        ui::SetNextWindowSize({std::max(760 * s, vw), high}, ImGuiCond_FirstUseEver);
+        ui::SetNextWindowSize({std::min(std::max(760 * s, vw), width - vx), high}, ImGuiCond_FirstUseEver);
         if (ui::Begin("Story", &storyOpen)) {
             storyFocused = ui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
             if (storyPath.empty()) {
@@ -456,34 +463,45 @@
                 ui::TextWrapped("%s cannot be read. See the Console.", storyPath.c_str());
             else {
                 ui::BeginDisabled(sim.has_value()); // Play has read the file already.
+                ui::AlignTextToFramePadding();
+                ui::TextDisabled("+");
                 for (int k = 1; k < int(Story::Kind::Count); k++) {
-                    ui::PushStyleColor(ImGuiCol_Text, storyColor(Story::Kind(k)));
-                    if (ui::Button((std::string("+ ") + storyNames[k]).c_str()))
+                    const float wide = wideOf(storyNames[k]) + 14 * s;
+                    flow(wide);
+                    if (ui::Button((std::string("##") + storyNames[k]).c_str(), {wide, 0}))
                         stepAfter(Story::Kind(k));
-                    ui::PopStyleColor();
                     check.mark(std::string("story + ") + storyNames[k]);
                     ui::SetItemTooltip("%s", storyHelps[k]);
-                    ui::SameLine(0, 4 * s);
+                    const auto a = ui::GetItemRectMin(), b = ui::GetItemRectMax();
+                    const float left = a.x + ui::GetStyle().FramePadding.x, middle = (a.y + b.y) / 2;
+                    auto* d = ui::GetWindowDrawList();
+                    d->AddRectFilled({left, middle - 4 * s}, {left + 8 * s, middle + 4 * s}, ui::GetColorU32(storyColor(Story::Kind(k))), 2 * s);
+                    d->AddText({left + 14 * s, a.y + ui::GetStyle().FramePadding.y}, ui::GetColorU32(ImGuiCol_Text), storyNames[k]);
                 }
+                flow(2 * ui::GetFrameHeight() + 6 * s);
                 ui::BeginDisabled(storyUndo.empty());
-                if (ui::Button("Undo"))
+                if (button("##Undo", "undo"))
                     attempt([&] { storyTravel(storyUndo, storyRedo); });
                 check.mark("story undo");
+                ui::SetItemTooltip("Undo");
                 ui::EndDisabled();
-                ui::SameLine(0, 4 * s);
+                ui::SameLine();
                 ui::BeginDisabled(storyRedo.empty());
-                if (ui::Button("Redo"))
+                if (button("##Redo", "redo"))
                     attempt([&] { storyTravel(storyRedo, storyUndo); });
                 check.mark("story redo");
+                ui::SetItemTooltip("Redo");
                 ui::EndDisabled();
                 ui::EndDisabled();
-                ui::SameLine(0, 4 * s);
+                const auto name = fs::path(storyPath).filename().string();
+                atRight(ui::CalcTextSize(name.c_str()).x + ui::GetStyle().ItemSpacing.x + wideOf("Show all"));
+                ui::AlignTextToFramePadding();
+                ui::TextDisabled("%s", name.c_str());
+                ui::SameLine();
                 if (ui::Button("Show all"))
                     storyAll = true;
                 check.mark("story show all");
-                ui::SameLine();
-                ui::TextDisabled("%s", fs::path(storyPath).filename().string().c_str());
-                const float side = 250 * s;
+                const float side = 268 * s;
                 storyGraph(std::max(ui::GetContentRegionAvail().x - side - ui::GetStyle().ItemSpacing.x, 100.f));
                 ui::SameLine();
                 ui::BeginChild("story fields", {0, 0});

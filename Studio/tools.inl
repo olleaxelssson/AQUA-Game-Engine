@@ -466,66 +466,139 @@
         }
         if (!physicsOpen)
             return;
-        ui::SetNextWindowSize({390 * scaleFactor(), 430 * scaleFactor()}, ImGuiCond_FirstUseEver);
+        openBeside("Inspector");
+        ui::SetNextWindowSize({304 * scaleFactor(), 520 * scaleFactor()}, ImGuiCond_FirstUseEver);
         if (ui::Begin("Physics debugger", &physicsOpen)) {
             if (!sim)
                 ui::TextWrapped("Press Play to inspect collisions. Set layers and triggers under Body and parent.");
             else {
-                title("CAMERA RAY");
-                ui::SliderFloat("Length", &rayLength, 1, 1000, "%.1f m", ImGuiSliderFlags_AlwaysClamp);
-                ui::SliderInt("Layer", &rayLayer, -1, 15, rayLayer < 0 ? "All" : "%d", ImGuiSliderFlags_AlwaysClamp);
-                if (primary("Cast and select")) {
-                    Vec3 d{camera.target.x - camera.eye.x, camera.target.y - camera.eye.y,
-                           camera.target.z - camera.eye.z};
-                    hit = sim->raycast(camera.eye, d, rayLength, rayLayer < 0 ? 0xffff : uint16_t(1 << rayLayer));
-                    if (hit)
-                        select(int(hit->object));
+                if (section("Camera ray", true)) {
+                    slider("##Length", &rayLength, 1, 1000, "Length  %.1f m", ImGuiSliderFlags_AlwaysClamp);
+                    slider("##Layer", &rayLayer, -1, 15, rayLayer < 0 ? "Layer  All" : "Layer  %d", ImGuiSliderFlags_AlwaysClamp);
+                    if (button("Cast and select", "focus", Look::Primary, ui::GetContentRegionAvail().x / scaleFactor())) {
+                        Vec3 d{camera.target.x - camera.eye.x, camera.target.y - camera.eye.y,
+                               camera.target.z - camera.eye.z};
+                        hit = sim->raycast(camera.eye, d, rayLength, rayLayer < 0 ? 0xffff : uint16_t(1 << rayLayer));
+                        if (hit)
+                            select(int(hit->object));
+                    }
+                    check.mark("ray");
+                    if (hit) {
+                        ui::Text("Hit %s at %.2f m", level.objects[hit->object].name.c_str(), hit->distance);
+                        hint(std::format("Point {:.2f}, {:.2f}, {:.2f}", hit->point.x, hit->point.y, hit->point.z));
+                        hint(std::format("Normal {:.2f}, {:.2f}, {:.2f}", hit->normal.x, hit->normal.y, hit->normal.z));
+                    } else
+                        ui::TextDisabled("No solid hit");
                 }
-                check.mark("ray");
-                if (hit) {
-                    ui::Text("%s   %.2f m", level.objects[hit->object].name.c_str(), hit->distance);
-                    ui::Text("Point   %.2f  %.2f  %.2f", hit->point.x, hit->point.y, hit->point.z);
-                    ui::Text("Normal  %.2f  %.2f  %.2f", hit->normal.x, hit->normal.y, hit->normal.z);
-                } else
-                    ui::TextDisabled("No solid hit");
-                if (!level.objects.empty() && level.objects[selected].body == Body::Dynamic) {
-                    ui::DragFloat3("Impulse", &impulse.x, .1f, -1000, 1000, "%.1f", ImGuiSliderFlags_AlwaysClamp);
-                    if (ui::Button("Apply impulse"))
-                        sim->impulse(selected, impulse);
+                if (section("Push", true)) {
+                    if (!level.objects.empty() && level.objects[selected].body == Body::Dynamic) {
+                        axes("Impulse", &impulse.x, .1f, -1000, 1000, "%.1f");
+                        if (ui::Button("Apply impulse"))
+                            sim->impulse(selected, impulse);
+                    } else
+                        hint("Select an object with a dynamic body.");
                 }
-                title("RECENT CONTACTS");
-                if (ui::SmallButton("Clear"))
-                    contacts.clear();
-                ui::SameLine();
-                ui::TextDisabled("%zu / 128", contacts.size());
-                for (auto it = contacts.rbegin(); it != contacts.rend(); ++it)
-                    ui::TextWrapped("%s %s   %s / %s", it->trigger ? "Trigger" : "Contact",
-                                    it->begin ? "begin" : "end", level.objects[it->a].name.c_str(),
-                                    level.objects[it->b].name.c_str());
+                if (section("Recent contacts", true)) {
+                    ui::AlignTextToFramePadding();
+                    ui::TextDisabled("%zu of 128", contacts.size());
+                    atRight(wideOf("Clear"));
+                    if (flatButton("Clear"))
+                        contacts.clear();
+                    for (auto it = contacts.rbegin(); it != contacts.rend(); ++it) {
+                        smallText(it->begin ? "begin" : "end", it->begin ? 0x63e1cf : 0xa1afbf);
+                        ui::SameLine(ui::GetCursorStartPos().x + 52 * scaleFactor());
+                        ui::TextWrapped("%s / %s%s", level.objects[it->a].name.c_str(), level.objects[it->b].name.c_str(), it->trigger ? " (trigger)" : "");
+                    }
+                }
             }
         }
         ui::End();
     }
     std::string inspectAsset;
     std::vector<std::string> dependencies;
+    std::vector<int> assetUsers; // The objects of the open level that use it.
+    double assetUsersAt = 0;     // When to look for them again: the level and the tab can change.
+    void inspect(const std::string& path) {
+        assetsOpen = true, inspectAsset = path;
+        dependencies.clear(), assetUsersAt = 0;
+        try {
+            for (auto& d : assetDependencies(path))
+                dependencies.push_back(d.string());
+        } catch (const std::exception& e) {
+            dependencies.push_back(std::string("Cannot read this file: ") + e.what());
+        }
+    }
+    void findAssetUsers() {
+        const int n = int(level.objects.size());
+        if (ui::GetTime() < assetUsersAt && (assetUsers.empty() || assetUsers.back() < n))
+            return;
+        assetUsersAt = ui::GetTime() + .5;
+        assetUsers.clear();
+        Level one;
+        for (int i = 0; i < n; i++) {
+            one.objects = {level.objects[i]};
+            if (levelUses(one, inspectAsset))
+                assetUsers.push_back(i);
+        }
+    }
     void assetPanel() {
         if (!assetsOpen)
             return;
-        ui::SetNextWindowSize({420 * scaleFactor(), 330 * scaleFactor()}, ImGuiCond_FirstUseEver);
+        const float s = scaleFactor();
+        openBeside("Inspector");
+        ui::SetNextWindowSize({304 * s, 520 * s}, ImGuiCond_FirstUseEver);
         if (ui::Begin("Asset inspector", &assetsOpen)) {
-            title("RESOURCE STREAMING");
-            ui::Text("%zu pending    %u skipped", gpu->pending(), stats.loading);
-            if (ui::Button("Reload changes"))
-                gpu->reload(level, jobs);
-            for (auto& [key, why] : gpu->failures())
-                ui::TextWrapped("%s  %s", key.c_str(), why.c_str());
-            title("DEPENDENCIES");
-            if (inspectAsset.empty())
-                ui::TextWrapped("Right-click a file in Content and select Inspect dependencies.");
-            else {
-                ui::TextWrapped("%s", inspectAsset.c_str());
-                for (auto& d : dependencies)
-                    ui::TextWrapped("%s", d.c_str());
+            if (section("Loading", true)) {
+                ui::AlignTextToFramePadding();
+                ui::Text("%zu wait, %u skipped", gpu->pending(), stats.loading);
+                atRight(wideOf("Load changes"));
+                if (ui::Button("Load changes"))
+                    gpu->reload(level, jobs);
+                for (auto& [key, why] : gpu->failures())
+                    hint(key + "  " + why, 0xff7066);
+            }
+            if (inspectAsset.empty()) {
+                if (section("Dependencies", true))
+                    hint("Right-click a file in Content and select Inspect dependencies.");
+            } else {
+                const auto name = fs::path(inspectAsset).filename().string();
+                if (section((name + "###inspected").c_str(), true)) {
+                    const std::string kind = assetKind(extension(name));
+                    const bool image = kind == "image" || kind == "environment", rendered = kind == "model" || kind == "prefab" || kind == "material";
+                    const auto texture = image ? thumbnailFor(inspectAsset) : rendered ? previewFor(inspectAsset) : bgfx::TextureHandle BGFX_INVALID_HANDLE;
+                    if (bgfx::isValid(texture)) {
+                        const float side = 120 * s;
+                        const auto p = ui::GetCursorScreenPos();
+                        const bool below = rendered && bgfx::getCaps()->originBottomLeft;
+                        ui::GetWindowDrawList()->AddRectFilled(p, {p.x + side, p.y + side}, ui::GetColorU32(ImGuiCol_FrameBg), 3 * s);
+                        ui::GetWindowDrawList()->AddImage(ImGui::toId(texture, IMGUI_FLAGS_ALPHA_BLEND, 0), p, {p.x + side, p.y + side}, {0, below ? 1.f : 0.f}, {1, below ? 0.f : 1.f});
+                        ui::Dummy({side, side});
+                    }
+                    if (const auto [w, h] = kind == "image" ? pictureSize(inspectAsset) : std::pair{0, 0}; w) {
+                        field("Size");
+                        ui::Text("%d x %d", w, h);
+                    }
+                    field("Kind");
+                    ui::TextUnformatted(kind.c_str());
+                }
+                if (section("Used by", true)) {
+                    findAssetUsers();
+                    for (int i : assetUsers) {
+                        ui::PushID(i);
+                        if (ui::Selectable(level.objects[i].name.c_str(), i == selected))
+                            select(i);
+                        check.mark("user " + std::to_string(i));
+                        ui::PopID();
+                    }
+                    if (assetUsers.empty())
+                        hint("No object of this level uses it.");
+                }
+                if (section("Uses", true)) {
+                    for (auto& d : dependencies)
+                        ui::TextWrapped("%s", d.c_str());
+                    if (dependencies.empty())
+                        hint("This file uses no other file.");
+                }
             }
         }
         ui::End();
@@ -611,7 +684,7 @@
         auto& car = roadScene.car;
         ui::SetNextWindowPos({12, 12}, ImGuiCond_Appearing);
         ui::SetNextWindowSize(
-            {std::min(width - 24.f, 318 * scaleFactor()), std::min(height - 24.f, 612 * scaleFactor())},
+            {std::min(width - 24.f, 320 * scaleFactor()), std::min(height - 24.f, 700 * scaleFactor())},
             ImGuiCond_Appearing);
         if (ui::Begin("Highland", nullptr, ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings)) {
             if (primary("Back to AQUA"))
@@ -621,58 +694,69 @@
             if (ui::Button(roadPaused ? "Drive" : "Pause"))
                 roadPaused = !roadPaused;
             ui::SameLine();
-            if (ui::Button("Reset")) {
+            if (flatButton("Reset")) {
                 bool assist = car.assist;
                 car = {};
                 car.assist = assist;
                 replay.begin(car);
                 roadPaused = false;
             }
-            ui::Text("%.0f km/h    %.1f m    %.0f FPS", car.motor.speed * 3.6f, car.pos.z, ui::GetIO().Framerate);
-            ui::TextDisabled("W/S  Drive   A/D  Steer   Space  Brake");
-            if (ui::Checkbox("Driving assist", &car.assist))
-                replay.begin(car);
             ui::SameLine();
-            if (ui::Button("Replay")) {
+            if (flatButton("Replay")) {
                 replay.replay(car);
                 roadPaused = false;
             }
-            if (replay.playing)
-                ui::Text("Replay  %.1f s", replay.cursor * highland::tick);
-            title("WORLD");
-            ui::SliderFloat("Daylight", &roadScene.light, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-            ui::SliderFloat("Forest", &roadScene.density, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-            ui::Checkbox("Contact shadows", &roadScene.shadows);
-            ui::ColorEdit3("Paint", roadScene.paint.rgb);
-            ui::ColorEdit3("Pines", roadScene.pine.rgb);
-            ui::ColorEdit3("Asphalt", roadScene.road.rgb);
-            if (ui::Button("Save road"))
-                roadStatus = highland::save(roadScene, "Highland.scene") ? "Saved Highland.scene" : "Save failed";
-            check.mark("road save");
-            ui::SameLine();
-            if (ui::Button("Load road")) {
-                if (highland::load(roadScene, "Highland.scene")) {
+            if (section("Driving", true)) {
+                ui::PushFont(strong, ui::GetStyle().FontSizeBase * 16 / 13);
+                ui::Text("%.0f km/h", car.motor.speed * 3.6f);
+                ui::PopFont();
+                const auto text = std::format("{:.1f} m, {:.0f} FPS", car.pos.z, ui::GetIO().Framerate);
+                atRight(ui::CalcTextSize(text.c_str()).x);
+                ui::TextDisabled("%s", text.c_str());
+                if (tick("Driving assist", &car.assist))
                     replay.begin(car);
-                    roadStatus = "Loaded Highland.scene";
-                } else
-                    roadStatus = "Load failed";
+                hint("W/S drive, A/D steer, Space brake");
+                if (replay.playing)
+                    ui::Text("Replay  %.1f s", replay.cursor * highland::tick);
             }
-            ui::TextDisabled("%s", roadStatus.c_str());
-            title("SIMULATION");
-            ui::Text("%zu traffic cars   %zu cells", car.traffic.size(), roadStream.cells.size());
-            ui::Text("Steer %+.1f deg    %+.2f g", car.motor.steer * 57.29578f, car.motor.sideG);
-            ui::Text("Accel %+.1f m/s^2    Impacts %d", car.motor.accel, car.impacts);
-            ui::Text("%s    %s", std::abs(car.pos.x) > highland::shoulder ? "Gravel" : "Asphalt",
-                     car.motor.braking ? "Braking"
-                     : car.limiting    ? "Following"
-                                       : "");
-            ui::Text("%u objects   %u draws", roadRenderer.stats.objects, roadRenderer.stats.draws);
-            if (ui::CollapsingHeader("AI traffic")) {
+            if (section("World", true)) {
+                slider("##Daylight", &roadScene.light, 0, 1, "Daylight  %.2f", ImGuiSliderFlags_AlwaysClamp);
+                slider("##Forest", &roadScene.density, 0, 1, "Forest  %.2f", ImGuiSliderFlags_AlwaysClamp);
+                tick("Contact shadows", &roadScene.shadows);
+                field("Paint");
+                ui::ColorEdit3("##Paint", roadScene.paint.rgb);
+                field("Pines");
+                ui::ColorEdit3("##Pines", roadScene.pine.rgb);
+                field("Asphalt");
+                ui::ColorEdit3("##Asphalt", roadScene.road.rgb);
+                if (ui::Button("Save road"))
+                    roadStatus = highland::save(roadScene, "Highland.scene") ? "Saved Highland.scene" : "Save failed";
+                check.mark("road save");
+                ui::SameLine();
+                if (ui::Button("Load road")) {
+                    if (highland::load(roadScene, "Highland.scene")) {
+                        replay.begin(car);
+                        roadStatus = "Loaded Highland.scene";
+                    } else
+                        roadStatus = "Load failed";
+                }
+                hint(roadStatus);
+            }
+            if (section("Simulation", true)) {
+                ui::TextDisabled("%zu traffic cars, %zu cells", car.traffic.size(), roadStream.cells.size());
+                ui::TextDisabled("%u objects, %u draws", roadRenderer.stats.objects, roadRenderer.stats.draws);
+                ui::TextDisabled("Steer %+.1f deg, %+.2f g", car.motor.steer * 57.29578f, car.motor.sideG);
+                ui::TextDisabled("Accel %+.1f m/s2, %d impacts", car.motor.accel, car.impacts);
+                ui::TextDisabled("%s%s", std::abs(car.pos.x) > highland::shoulder ? "Gravel" : "Asphalt",
+                                 car.motor.braking ? ", braking"
+                                 : car.limiting    ? ", following"
+                                                   : "");
+            }
+            if (section("AI traffic")) {
                 for (int i = 0; i < highland::fleetSize; i++) {
                     ui::PushID(i);
                     auto& a = car.traffic[i];
-                    ui::Text("%02d   %+.1f m", i, a.z - car.pos.z);
-                    if (ui::SliderFloat("m/s", &a.speed, 0, 60, "%.1f", ImGuiSliderFlags_AlwaysClamp)) {
+                    if (slider("##speed", &a.speed, 0, 60, std::format("{:02}, {:+.0f} m  %.1f m/s", i, a.z - car.pos.z).c_str(), ImGuiSliderFlags_AlwaysClamp)) {
                         roadPaused = true;
                         replay.begin(car);
                     }

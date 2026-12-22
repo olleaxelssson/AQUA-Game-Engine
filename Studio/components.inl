@@ -69,23 +69,28 @@
         if (!scriptsOpen)
             return;
         const float s = scaleFactor();
-        ui::SetNextWindowPos({vx + 12 * s, vy + 12 * s}, ImGuiCond_FirstUseEver);
-        ui::SetNextWindowSize({330 * s, 420 * s}, ImGuiCond_FirstUseEver);
+        openBeside("Inspector");
+        ui::SetNextWindowSize({304 * s, 520 * s}, ImGuiCond_FirstUseEver);
         if (ui::Begin("Scripts", &scriptsOpen)) {
-            ui::TextWrapped("Drag one to an object, or double-click to add it to the selection.");
             ui::SetNextItemWidth(-1);
-            ui::InputTextWithHint("##find script", "Find script...", scriptQuery, sizeof(scriptQuery));
+            searchBox("##find script", "Find script...", scriptQuery, sizeof(scriptQuery));
+            hint("Drag one to an object, or double-click to add it to the selection.");
             ui::BeginChild("list");
             auto list = [&](const char* title, bool files) {
-                ui::SeparatorText(title);
+                if (!section(title, true))
+                    return;
+                bool any = false;
                 for (auto& t : componentTypes()) {
                     if (fs::exists(scriptFile(t.name)) != files)
                         continue;
                     if (!matches(t.name + " " + t.help, scriptQuery))
                         continue;
                     ui::PushID(t.name.c_str());
-                    const float wide = ui::GetContentRegionAvail().x, high = ui::CalcTextSize(t.help.c_str(), nullptr, false, wide - 12 * s).y + ui::GetTextLineHeight() + 9 * s;
-                    ui::Selectable("##script", false, ImGuiSelectableFlags_AllowDoubleClick, {wide, high});
+                    any = true;
+                    const float wide = ui::GetContentRegionAvail().x, size = ui::GetFontSize() * 11 / 13, left = 36 * s, right = files ? wide - ui::GetFrameHeight() - 6 * s : wide - 6 * s;
+                    const float high = ui::GetFont()->CalcTextSizeA(size, FLT_MAX, right - left, t.help.c_str()).y + ui::GetTextLineHeight() + 14 * s;
+                    ui::SetNextItemAllowOverlap();
+                    ui::Selectable("##script", false, ImGuiSelectableFlags_AllowDoubleClick, {0, high});
                     check.mark("script:" + t.name);
                     if (!sim && ui::IsItemHovered() && ui::IsMouseDoubleClicked(0))
                         attempt([&] { addComponent(t.name); });
@@ -100,14 +105,25 @@
                         if (ui::MenuItem("Edit script"))
                             editScript(t.name);
                     }
-                    auto a = ui::GetItemRectMin();
+                    const auto a = ui::GetItemRectMin();
                     auto* d = ui::GetWindowDrawList();
-                    d->AddText({a.x + 6 * s, a.y + 3 * s}, ui::GetColorU32(rgb(0x75ecda)), t.name.c_str());
-                    d->AddText(nullptr, 0, {a.x + 6 * s, a.y + 4 * s + ui::GetTextLineHeight()}, ui::GetColorU32(ImGuiCol_TextDisabled), t.help.c_str(), nullptr, wide - 12 * s);
+                    icon(d, {a.x + 18 * s, a.y + 6 * s + ui::GetTextLineHeight() / 2}, files ? "script" : "cube", ui::GetColorU32(rgb(files ? 0xffcb76 : 0x63e1cf)), 15 * s);
+                    d->AddText(strong, ui::GetFontSize(), {a.x + left, a.y + 6 * s}, ui::GetColorU32(ImGuiCol_Text), t.name.c_str());
+                    d->AddText(nullptr, size, {a.x + left, a.y + 8 * s + ui::GetTextLineHeight()}, ui::GetColorU32(ImGuiCol_TextDisabled), t.help.c_str(), nullptr, right - left);
+                    if (files) {
+                        rowItem(-ui::GetFrameHeight());
+                        if (button("##edit", "file"))
+                            editScript(t.name);
+                        ui::SetItemTooltip("Edit script");
+                    }
                     ui::PopID();
                 }
+                if (!any)
+                    hint(scriptQuery[0] ? "No script matches." : "Make one with New script in Add component.");
+                if (files && button("Build scripts", "wrench", Look::Filled, ui::GetContentRegionAvail().x / s))
+                    rebuildAsked = true;
             };
-            list("Scripts you can open and change", true);
+            list("Yours", true);
             list("Built in", false);
             ui::EndChild();
         }

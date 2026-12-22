@@ -324,8 +324,8 @@
         if (!tilesOpen)
             return;
         const float s = scaleFactor();
-        ui::SetNextWindowPos({vx + 20 * s, vy + 20 * s}, ImGuiCond_FirstUseEver);
-        ui::SetNextWindowSize({300 * s, 420 * s}, ImGuiCond_FirstUseEver);
+        openBeside("Inspector");
+        ui::SetNextWindowSize({304 * s, 520 * s}, ImGuiCond_FirstUseEver);
         if (!ui::Begin("Tiles", &tilesOpen)) {
             ui::End();
             return;
@@ -333,15 +333,17 @@
         ui::BeginDisabled(sim.has_value());
         auto* c = selectedTiles();
         if (!c) {
+            title("No tiles are selected");
             ui::TextWrapped("Select a Tiles object, or make one. It holds a map of tiles from one picture.");
-            if (primary("New tiles", {-1, 0}))
+            if (button("New tiles", "tiles", Look::Primary, ui::GetContentRegionAvail().x / s))
                 attempt([&] { addFlat("Tiles"); });
             check.mark("new tiles");
         } else {
             tilesShown = !sim;
             auto& o = level.objects[selected];
             const auto size = pictureSize(o.material.texture);
-            if (ui::Button(o.material.texture.empty() ? "Choose the picture with the tiles..." : fs::path(o.material.texture).filename().string().c_str(), {-1, 0}))
+            field("Picture");
+            if (button(o.material.texture.empty() ? "Choose..." : fs::path(o.material.texture).filename().string(), "folder", Look::Filled, ui::GetContentRegionAvail().x / s))
                 if (auto path = pickFile(images); !path.empty()) {
                     history(level);
                     o.material.texture = path;
@@ -357,31 +359,33 @@
                 ui::EndDragDropTarget();
             }
             if (size.first) {
-                ui::SetNextItemWidth(90 * s);
+                field("Tile size");
+                ui::SetNextItemWidth(-wideOf("Cut again") - ui::GetStyle().ItemSpacing.x);
                 ui::InputInt("##pixels", &tilePixels, 0);
                 tilePixels = std::clamp(tilePixels, 1, 1024);
+                ui::SetItemTooltip("In pixels");
                 ui::SameLine();
-                if (ui::Button("Cut into tiles of this size")) {
+                if (ui::Button("Cut again")) {
                     history(level);
                     c->values["columns"] = float(std::clamp(size.first / tilePixels, 1, 64)), c->values["rows"] = float(std::clamp(size.second / tilePixels, 1, 64));
                 }
                 check.mark("cut tiles");
-                ui::SetItemTooltip("In pixels");
+                ui::SetItemTooltip("Cut the picture into tiles of this size");
             }
             bool solid = o.body == Body::Fixed;
-            if (ui::Checkbox("Solid", &solid)) {
+            if (tick("Solid", &solid)) {
                 history(level);
                 setBody(o, solid ? Body::Fixed : Body::None);
             }
             check.mark("tiles solid");
             ui::SetItemTooltip("Things stand on these tiles. Use a second Tiles object for what is only to look at.");
             ui::SameLine();
-            ui::Checkbox("Grid", &flatGrid);
+            tick("Grid", &flatGrid);
             const char *names[]{"Paint", "Erase", "Box", "Fill", "Pick"}, *helps[]{"Draw with the chosen tiles", "Or hold Shift", "Drag from one corner to the other", "Fill a closed area", "Take a tile from the map. Or hold Alt"};
             for (int i = 0; i < 5; i++) {
                 if (i)
                     ui::SameLine(0, 3);
-                if (tileTool == TileTool(i) ? primary(names[i]) : ui::Button(names[i]))
+                if (page(names[i], tileTool == TileTool(i)))
                     tileTool = TileTool(i);
                 check.mark(std::string("tiles ") + names[i]);
                 ui::SetItemTooltip("%s", helps[i]);
@@ -389,8 +393,9 @@
             const int columns = std::max(1, int(valueOf(*c, "columns", 1))), rows = std::max(1, int(valueOf(*c, "rows", 1)));
             stampTo = {std::min(stampTo.first, columns - 1), std::min(stampTo.second, rows - 1)};
             stampFrom = {std::min(stampFrom.first, stampTo.first), std::min(stampFrom.second, stampTo.second)};
-            if (sheet(o.material.texture, columns, rows, stampFrom, stampTo, std::max(60 * s, ui::GetContentRegionAvail().y)) && (tileTool == TileTool::Erase || tileTool == TileTool::Pick))
+            if (sheet(o.material.texture, columns, rows, stampFrom, stampTo, std::max(60 * s, ui::GetContentRegionAvail().y - 50 * s)) && (tileTool == TileTool::Erase || tileTool == TileTool::Pick))
                 tileTool = TileTool::Paint;
+            hint("Drag over the picture to choose more than one tile. Hold Shift to erase, Alt to take a tile.");
         }
         ui::EndDisabled();
         ui::End();
