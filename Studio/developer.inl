@@ -1084,6 +1084,17 @@
         openBeside("Inspector");
         ui::SetNextWindowSize({380 * s, 470 * s}, ImGuiCond_FirstUseEver);
         if (ui::Begin("Performance", &performanceOpen)) {
+            title("LEVEL OF DETAIL");
+            ui::SetNextItemWidth(-1);
+            ui::SliderFloat("##detail", &detailError, 0, 100, "LOD error  %.2f px",
+                            ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+            check.mark("LOD error");
+            ui::SetItemTooltip("Drag left for more detail. Higher values simplify meshes sooner.\nCtrl-click to enter a value.");
+            if (ui::Button("Full detail"))
+                detailError = 0;
+            ui::SameLine();
+            if (ui::Button("Default (1 px)"))
+                detailError = 1;
             auto graph = [&](const char* id, const char* name, const std::array<float, 240>& values) {
                 float sum = 0, worst = 0;
                 int n = 0;

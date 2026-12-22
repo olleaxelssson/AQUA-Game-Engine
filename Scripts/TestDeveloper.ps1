@@ -47,7 +47,6 @@ component Spin
 uncomponent Spin
 impostor 1
 detail 2
-detail 1
 select ceramic
 report
 record 20
@@ -74,8 +73,9 @@ if((Get-Item "$root/Screenshots/proof.tga").Length -lt 1000000){throw 'No screen
 $cut="$root/opening.sequence"
 foreach($line in 'length 10','shot 0 eye','fade 0 0','mark 0 actor at'){Expect $cut $line}
 if([double](Select-String '^say (\S+) 2 Speaker New line$' $cut).Matches[0].Groups[1].Value -lt 1){throw 'Dragging did not move the line'}
-# Frame, playing, walking, performance panel, cutscene moved, meters walked, height of the feet.
+# Frame, playing, walking, performance panel, cutscene moved, meters walked, height of the feet, LOD error.
 $rows=Get-Content "$root/developer.log" | ForEach-Object {,($_ -split ' ')}
+if($rows[0][7] -ne '2' -or [math]::Abs([double]$rows[1][7] - 1) -gt .15){throw 'The Performance slider did not change the LOD error from 2 to about 1 pixel'}
 if(($rows | ForEach-Object {$_[0..4] -join ' '}) -join ',' -ne '190 0 0 0 1,239 1 1 1 1,305 1 1 1 1,320 0 0 1 1'){throw "Unexpected state: $(Get-Content "$root/developer.log")"}
 if([double]$rows[2][5] -lt .3){throw 'Walking did not move'}
 # It starts on top of the ball under the view target (2.8 m) and walks off onto the plinth or floor.

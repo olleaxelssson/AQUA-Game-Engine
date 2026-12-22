@@ -81,6 +81,7 @@ struct EditorCheck {
             click(180, "cut save");
             // Panels by key, then walk forward and stop with Escape.
             inputSetKeyState(K::F4, 0, frame == 200);
+            click(203, "LOD error");
             click(210, "developer");
             click(220, "walk");
             inputSetKeyState(K::KeyW, 0, frame >= 240 && frame < 300);

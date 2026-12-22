@@ -2308,7 +2308,7 @@ struct Studio : entry::AppI {
             auto p = walker ? walker->feet() : Vec3{};
             std::ofstream(engineRoot / "developer.log", std::ios::app)
                 << check.frame << " " << bool(sim) << " " << bool(walker) << " " << performanceOpen << " " << (cutTime > 0) << " "
-                << (length(p - walkStart)) << " " << p.y << "\n";
+                << (length(p - walkStart)) << " " << p.y << " " << detailError << "\n";
         }
         reloadTimer += bx::toSeconds<double>(timer.getDeltaTime());
         if (reloadTimer >= 1) {

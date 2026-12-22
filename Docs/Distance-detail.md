@@ -28,6 +28,8 @@ For many objects, select them and run `impostor 1` in the command line. In code,
 
 ## Settings
 
+Press **F4** to open **Performance**. Drag **LOD error** left for more detail or right for fewer triangles. Ctrl-click the slider to type a value. **Full detail** sets 0 and **Default** restores 1 pixel. The slider and the `detail` command share the same session setting.
+
 | Command | Use |
 |---|---|
 | `detail 1` | Permit an error of 1 pixel (default) |
