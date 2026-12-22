@@ -724,6 +724,10 @@ int run(int argc, char** argv) {
                                             lamp[0].tangent[2] * lamp[0].tangent[2] - 1) < 1e-4f)
         // Triangles that meet share their tangents, also when the file has none. Else every corner is drawn again.
         auto smooth = readModel((assets / "tree.glb#mesh0.0").string());
+        CHECK(smooth.size() <= 12188 * 3)
+        CHECK(readModel((assets / "branch.glb#mesh0.0").string()).size() <= 714 * 3)
+        CHECK(readModel((assets / "grass.glb#mesh0.0").string()).size() <= 2304 * 3)
+        CHECK(readModel((assets / "stone.glb#mesh0.0").string()).size() <= 306 * 3)
         std::set<std::array<float, 12>> corners;
         for (auto& v : smooth)
             corners.insert(std::bit_cast<std::array<float, 12>>(v));
@@ -2285,8 +2289,14 @@ int run(int argc, char** argv) {
         }
         {
             // Built-in shapes: closed bounds, normals that point out, and a body that rests on the floor.
+            const std::map<std::string, size_t> budgets{
+                {"@box", 12}, {"@sphere", 360}, {"@bean", 256}, {"@cylinder", 80}, {"@cone", 40},
+                {"@pyramid", 6}, {"@ramp", 8}, {"@ring", 384}, {"@circle", 80}, {"@square", 12}};
             for (auto& s : builtInShapes) {
                 auto mesh = readModel(s.model);
+                CHECK(mesh.size() <= 3 * budgets.at(s.model))
+                for (size_t i = 0; i < mesh.size(); i += 3)
+                    CHECK(length(cross(mesh[i + 1].pos - mesh[i].pos, mesh[i + 2].pos - mesh[i].pos)) > 1e-8f)
                 Vec3 lo{9, 9, 9}, hi{-9, -9, -9};
                 for (auto& v : mesh) {
                     lo = {std::min(lo.x, v.pos.x), std::min(lo.y, v.pos.y), std::min(lo.z, v.pos.z)};

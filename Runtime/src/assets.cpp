@@ -185,13 +185,15 @@ static void side(std::vector<LitVertex>& out, Vec3 lo, Vec3 hi, int i, int sign,
 struct Row {
     float r, y, nr, ny;
 };
-static void turned(std::vector<LitVertex>& out, const std::vector<Row>& rows) {
-    constexpr int sides = 48;
+static void turned(std::vector<LitVertex>& out, const std::vector<Row>& rows, int sides = 20) {
     for (size_t j = 0; j + 1 < rows.size(); j++) {
         if (rows[j].r == rows[j + 1].r && rows[j].y == rows[j + 1].y)
             continue;
+        // A pole or cap center has one triangle per sector.
+        constexpr int corners[] = {0, 1, 2, 0, 2, 3};
         for (int i = 0; i < sides; i++)
-            for (int k : {0, 1, 2, 0, 2, 3}) {
+            for (int c = rows[j].r == 0 ? 3 : 0; c < (rows[j + 1].r == 0 ? 3 : 6); ++c) {
+                int k = corners[c];
                 auto& row = rows[j + size_t(k >= 2)];
                 float u = float(i + int(k == 1 || k == 2)) / sides, a = u * 6.2831853f, v = float(j + size_t(k >= 2)) / float(rows.size() - 1);
                 Vec3 p{std::cos(a) * row.r, row.y, std::sin(a) * row.r};
@@ -267,22 +269,19 @@ std::vector<LitVertex> readModel(const std::string& path) {
         for (int i = 0; i < 3; i++)
             for (int sign : {-1, 1})
                 side(out, {-.5f, -.5f, -.5f}, {.5f, .5f, .5f}, i, sign);
-    } else if (path == "@sphere") {
-        for (int i = 0; i < 48; i++)
-            for (int j = 0; j < 24; j++)
-                for (int k : {0, 1, 2, 0, 2, 3}) {
-                    float u = (i + int(k == 1 || k == 2)) / 48.f, v = (j + int(k >= 2)) / 24.f;
-                    float a = u * 6.2831853f, b = v * 3.14159265f;
-                    Vec3 n{std::cos(a) * std::sin(b), std::cos(b), std::sin(a) * std::sin(b)};
-                    out.push_back({{n.x * .5f, n.y * .5f, n.z * .5f}, n, u, v});
-                }
-    } else if (path == "@bean") {
+    } else if (path == "@sphere" || path == "@bean") {
+        const bool bean = path == "@bean";
+        const int steps = bean ? 8 : 10;
         std::vector<Row> rows;
-        for (int j = 0; j <= 25; j++) { // Half a sphere, the straight part, and the other half.
-            float a = (j - int(j > 12)) / 24.f * 3.14159265f, n = std::sin(a), y = j == 12 || j == 13 ? 0 : std::cos(a);
-            rows.push_back({n * .5f, y * .5f + (j > 12 ? -.5f : .5f), n, y});
+        for (int j = 0; j <= steps; ++j) {
+            float a = float(j) / steps * 3.14159265f;
+            float r = j == 0 || j == steps ? 0.f : std::sin(a);
+            float y = j == steps / 2 ? 0.f : std::cos(a);
+            rows.push_back({r * .5f, y * .5f + (bean ? (j <= steps / 2 ? .5f : -.5f) : 0.f), r, y});
+            if (bean && j == steps / 2)
+                rows.push_back({.5f, -.5f, 1, 0});
         }
-        turned(out, rows);
+        turned(out, rows, bean ? 16 : 20);
     } else if (path == "@cylinder" || path == "@circle") {
         const float y = path == "@circle" ? .02f : .5f;
         turned(out, {{0, y, 0, 1}, {.5f, y, 0, 1}, {.5f, y, 1, 0}, {.5f, -y, 1, 0}, {.5f, -y, 0, -1}, {0, -y, 0, -1}});
@@ -293,11 +292,11 @@ std::vector<LitVertex> readModel(const std::string& path) {
         turned(out, {{0, .5f, .8944272f, .4472136f}, {.5f, -.5f, .8944272f, .4472136f}, {.5f, -.5f, 0, -1}, {0, -.5f, 0, -1}});
     } else if (path == "@ring") {
         std::vector<Row> rows;
-        for (int j = 0; j <= 24; j++) {
-            float a = j / 24.f * 6.2831853f;
+        for (int j = 0; j <= 8; j++) {
+            float a = j / 8.f * 6.2831853f;
             rows.push_back({.35f + .15f * std::sin(a), .15f * std::cos(a), std::sin(a), std::cos(a)});
         }
-        turned(out, rows);
+        turned(out, rows, 24);
     } else if (path == "@square") {
         for (int i = 0; i < 3; i++)
             for (int sign : {-1, 1})
