@@ -372,6 +372,7 @@
         for (auto o : clipboard.objects) {
             if (o.parent >= 0)
                 o.parent += first;
+            mapPlants(o, [&](int k) { return k + first; });
             next.objects.push_back(std::move(o));
         }
         replace(std::move(next), first);
@@ -759,13 +760,13 @@
                        "Use a terrain brush once, in the terrain's own meters", 5, [this, editing](Words a) {
                            editing();
                            int tool = 0;
-                           for (std::string name = a[0]; tool < int(Tool::Count); tool++) {
+                           for (std::string name = a[0]; tool <= int(Tool::Paint); tool++) {
                                std::string known = toolNames[tool];
                                known[0] = char(std::tolower(known[0]));
                                if (known == name)
                                    break;
                            }
-                           if (tool == int(Tool::Count))
+                           if (tool > int(Tool::Paint))
                                throw std::runtime_error("Unknown brush " + a[0]);
                            float last = a.size() > 5 ? number(a[5]) : tool == int(Tool::Paint) ? 1 : 0;
                            if (tool == int(Tool::Paint) && !(last >= 1 && last <= 4))
@@ -787,6 +788,36 @@
                            editTerrain([](Terrain& t) { t.paintBySlope(); });
                            print("Painted by slope");
                        }};
+        c["plants"] = {"plants <object> [spacing] [smallest] [largest] [steepest] [distance]", "Let the terrain have copies of an object as plants", 1,
+                       [this, editing](Words a) {
+                           editing();
+                           Terrain::Kind k{objectNamed(a[0])};
+                           float* fields[] = {&k.spacing, &k.smallest, &k.largest, &k.steep, &k.distance};
+                           for (size_t i = 1; i < a.size() && i < 6; i++)
+                               *fields[i - 1] = number(a[i]);
+                           addKind(k);
+                           print("Plant {} is {}", brushKind + 1, a[0]);
+                       }};
+        c["plant"] = {"plant <number> <x> <z> <radius> [density] [seed]", "Plant in a circle, in the terrain's own meters", 4, [this, editing](Words a) {
+                          editing();
+                          float seed = a.size() > 5 ? number(a[5]) : 1, n = number(a[0]);
+                          if (!(seed >= 0 && seed <= 1e6f) || !(n >= 1 && n <= 16))
+                              throw std::runtime_error("Use a plant from 1 to 16 and a seed from 0 to 1000000");
+                          size_t added = 0;
+                          editTerrain([&](Terrain& t) {
+                              added = t.plant(int(n) - 1, number(a[1]), number(a[2]), number(a[3]), a.size() > 4 ? number(a[4]) : 2, uint32_t(seed));
+                          });
+                          print("Planted {}", added);
+                      }};
+        c["unplant"] = {"unplant <number|all> <x> <z> <radius>", "Remove plants in a circle", 4, [this, editing](Words a) {
+                            editing();
+                            float n = a[0] == "all" ? 0 : number(a[0]);
+                            if (a[0] != "all" && !(n >= 1 && n <= 16))
+                                throw std::runtime_error("Use a plant from 1 to 16, or all");
+                            size_t removed = 0;
+                            editTerrain([&](Terrain& t) { removed = t.clear(int(n) - 1, number(a[1]), number(a[2]), number(a[3])); });
+                            print("Removed {} plants", removed);
+                        }};
         c["layer"] = {"layer <1-4> <texture|none> [meters]", "Set the texture of a terrain layer", 2, [this, editing](Words a) {
                           editing();
                           float n = number(a[0]);

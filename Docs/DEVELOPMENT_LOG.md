@@ -2,6 +2,30 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-22 (31) — Plants on terrain and shared draws
+
+### Changed
+
+- **Plants.** A `Terrain` stores kinds of plants and up to 200,000 plants. A kind names an object of the level, which is copied with its children. `plant` obeys the spacing and the slope and gives the same result for the same seed; `clear` removes. Delete, duplicate, copy, paste and prefabs keep the object indexes correct (`mapPlants`).
+- **Rendering.** `Lighting` collects each frame once (`gather`) and draws equal meshes with one instanced draw in the depth, color and shadow passes. This also applies to normal objects. New vertex shaders `many` and `manydepth`. Plants are culled by squares of the field, then one by one.
+- **Impostors.** One picture instead of three when the impostor is less than about 45 pixels wide. The depth margin is now a fixed small step. The old margin grew with the distance and left single pixels open between far trees.
+- **Level format.** An optional `PLANTS` section after `IMPOSTORS`. Other files do not change.
+- **Studio.** A PLANTS part in the Terrain window, and the commands `plants`, `plant` and `unplant`.
+- **Tests.** TestStudio counts the asset files itself. It failed because the forest commit added four.
+
+### Verified
+
+- Core test: spacing, slope, size limits, the same plants for the same seed, save and load, delete and duplicate, five damaged files.
+- DetailTests on Direct3D 11, Vulkan and OpenGL: the same 254 trees as objects and as plants give the same picture (mean difference less than 0.001 of 255). A forest with 94,609 plants takes 72 draws and 12.4 ms GPU on Direct3D 11. No open pixels between trees; the old margin left 2 on Direct3D 11 and 1 on Vulkan.
+- Forest.level, Direct3D 11, main compared with this: 1,108 to 76 draws and 1.00 to 0.78 ms to submit. GPU time went up from 13.6 to 14.8 ms, probably because the instanced vertex shader costs more for each triangle (not profiled).
+- RenderTests on the three APIs, TestStudio and TestDeveloper pass. TestDeveloper adds a plant with the mouse, paints, removes and undoes. Pictures inspected.
+
+### Not verified
+
+- Painting by hand on a terrain that already has 100,000 plants. Each step copies and sorts all of them.
+- Wind on plants. By design they move together.
+- The games were not built or run.
+
 ## 2026-12-22 — Engine name
 
 The project is now called **AQUA Engine**. AQUA stands for **Axelsson Quantum Unified Architecture**. The CMake target remains `Engine::Runtime`.

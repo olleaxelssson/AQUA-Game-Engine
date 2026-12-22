@@ -737,6 +737,7 @@ struct Studio : entry::AppI {
             for (auto o : parts) {
                 if (o.parent >= 0)
                     o.parent += offset;
+                mapPlants(o, [&](int k) { return k + offset; });
                 next.objects.push_back(std::move(o));
             }
             replace(std::move(next), offset);

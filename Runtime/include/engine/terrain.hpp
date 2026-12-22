@@ -44,5 +44,42 @@ struct Terrain {
     // Replaces the heights with rolling hills from noise. width is the size of the largest hills in meters.
     void hills(uint32_t seed, float height, float width);
     void paintBySlope(); // Rock on steep ground, earth below it, sand in the lowest places, grass elsewhere.
+    // Plants: many copies of a few objects, standing on the ground. They follow the heights. They are not objects of the
+    // level, so they do not count against its limit, and nothing collides with them.
+    struct Kind {
+        int object = -1;               // Index in the level of the object that is copied, with its children. It can be hidden.
+        float spacing = 3;             // Meters to the next plant of this kind.
+        float smallest = .8f, largest = 1.25f; // Limits of the size, times the size of the object.
+        float steep = .7f;             // The steepest ground, height for each meter.
+        float distance = 400;          // Not drawn farther away. Plants shrink in the last part.
+        bool operator==(const Kind&) const = default;
+    };
+    struct Plant {
+        float x, z, turn, size; // Local meters and radians.
+        int kind;
+        bool operator==(const Plant&) const = default;
+    };
+    static constexpr size_t mostKinds = 16, mostPlants = 200000;
+    std::vector<Kind> kinds;
+    std::vector<Plant> plants;
+    // Adds plants inside a circle where the ground and the spacing permit. tries is 1 for a natural density and about 4 to
+    // fill all gaps. The same seed on the same terrain gives the same plants. Returns the number added.
+    size_t plant(int kind, float x, float z, float radius, float tries, uint32_t seed);
+    size_t clear(int kind, float x, float z, float radius); // -1: every kind. Returns the number removed.
+    // Gives every kind the object index that fn returns for its old one. Kinds that get -1 go away with their plants.
+    template <class Fn> void remap(Fn fn) {
+        std::vector<int> to;
+        std::vector<Kind> kept;
+        for (auto k : kinds) {
+            k.object = fn(k.object);
+            to.push_back(k.object < 0 ? -1 : int(kept.size()));
+            if (k.object >= 0)
+                kept.push_back(k);
+        }
+        std::erase_if(plants, [&](auto& p) { return to[p.kind] < 0; });
+        for (auto& p : plants)
+            p.kind = to[p.kind];
+        kinds = std::move(kept);
+    }
 };
 } // namespace engine

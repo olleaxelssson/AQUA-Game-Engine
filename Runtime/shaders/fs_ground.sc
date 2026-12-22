@@ -1,3 +1,3 @@
-$input v_world, v_norm, v_uv, v_tangent
+$input v_world, v_norm, v_uv, v_tangent, v_tint
 #define GROUND 1
 #include "lit.sh"

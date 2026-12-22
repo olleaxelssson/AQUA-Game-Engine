@@ -21,7 +21,9 @@ $actual=(Get-Content "$root/ui.log") -join ','
 if(-not (Select-String -Path "$root/Studio.level" -Pattern 'steel.material' -Quiet)){throw 'Saved level has no material link'}
 if(-not (Select-String -Path "$root/Studio.level" -Pattern '"Runtime/assets/crate.prefab"' -SimpleMatch -Quiet) -or (Select-String -Path "$root/Studio.level" -Pattern 'steel-crate' -Quiet)){throw 'Saved level does not use the renamed prefab'}
 if(-not (Test-Path "$root/Runtime/assets/crate.prefab.meta") -or (Test-Path "$root/Runtime/assets/steel-crate.prefab.meta")){throw 'Asset ID did not move with the prefab'}
-if($actual -ne '10 11 0 0 1 6 0,16 10 0 0 1 6 0,22 11 0 0 1 6 0,28 11 1 0 1 6 0,34 11 1 0 1 6 0,40 11 1 1 1 6 0,70 11 1 0 1 6 0,85 12 1 0 1 6 0,96 12 1 0 2 6 0,102 14 1 0 2 6 0,108 12 1 0 1 6 0,120 12 1 0 4 6 0,127 12 1 0 3 6 0,150 12 1 0 3 2 3,160 12 1 0 3 2 3,175 14 1 0 1 2 5,215 14 1 0 1 1 5,245 14 1 0 1 0 5,256 0 1 0 1 0 0,264 1 1 0 1 0 0,272 14 1 0 1 0 5,290 14 1 0 1 0 5'){throw "Unexpected UI state $actual"}
+# The Content panel shows every asset in the folder.
+$assets=@(Get-ChildItem "$EngineRoot/Runtime/assets" -File | Where-Object {$_.Extension -in '.level','.glb','.gltf','.obj','.ppm','.prefab','.material'}).Count
+if($actual -ne "10 11 0 0 1 $assets 0,16 10 0 0 1 $assets 0,22 11 0 0 1 $assets 0,28 11 1 0 1 $assets 0,34 11 1 0 1 $assets 0,40 11 1 1 1 $assets 0,70 11 1 0 1 $assets 0,85 12 1 0 1 $assets 0,96 12 1 0 2 $assets 0,102 14 1 0 2 $assets 0,108 12 1 0 1 $assets 0,120 12 1 0 4 $assets 0,127 12 1 0 3 $assets 0,150 12 1 0 3 2 3,160 12 1 0 3 2 3,175 14 1 0 1 2 5,215 14 1 0 1 1 5,245 14 1 0 1 0 5,256 0 1 0 1 0 0,264 1 1 0 1 0 0,272 14 1 0 1 0 5,290 14 1 0 1 0 5"){throw "Unexpected UI state $actual"}
 if(!(Select-String -Quiet 'Copper copy' "$root/Studio.level")){throw 'Clone missing from save'}
 if(!(Select-String -Quiet 'beacon.glb#mesh1.0' "$root/Studio.level")){throw 'glTF sample missing from save'}
 if((Test-Path "$root/Runtime/assets/steel.material") -or (Test-Path "$root/Runtime/assets/steel.material.meta")){throw 'Deleted material is still there'}

@@ -136,7 +136,13 @@ struct EditorCheck {
             click(150, "Undo");
             click(160, "terrain layer 3");
             stroke(170, 700, 250);
-            click(220, "Save");
+            click(215, "add plant");
+            click(225, "plant object 0");
+            stroke(240, 640, 330);
+            click(290, "terrain Unplant");
+            stroke(300, 640, 330);
+            click(345, "Undo");
+            click(360, "Save");
             return;
         }
         if (fps) {

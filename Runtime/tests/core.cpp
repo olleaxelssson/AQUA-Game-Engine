@@ -1452,6 +1452,58 @@ int run(int argc, char** argv) {
             if (i == 4) damaged.heights[5] = NAN, b.terrain = std::make_shared<Terrain>(damaged);
             CHECK(refuses([&] { bad.save(file); }))
         }
+        {
+            // Plants: spacing, slope, the same result for the same seed, storage, and object indexes that follow edits.
+            Terrain land(64, 100);
+            land.hills(3, 20, 40);
+            land.kinds = {{1, 3, .5f, 2, .4f, 300}, {2, 1, 1, 1, 100, 50}};
+            auto twin = land;
+            auto count = land.plant(0, 10, 0, 40, 4, 7);
+            CHECK(count > 150 && count == land.plants.size() && twin.plant(0, 10, 0, 40, 4, 7) == count && twin.plants == land.plants)
+            CHECK(land.plant(1, 0, 0, 5, 1, 1) > 10)
+            float step = land.size / land.cells / 2;
+            for (size_t i = 0; i < count; i++) {
+                auto& p = land.plants[i];
+                CHECK(std::hypot(p.x - 10, p.z) <= 40.001f && std::abs(p.x) <= 50 && p.size >= .5f && p.size <= 2)
+                CHECK(std::hypot(land.height(p.x + step, p.z) - land.height(p.x - step, p.z), land.height(p.x, p.z + step) - land.height(p.x, p.z - step)) <= .4001f * 2 * step)
+                for (size_t k = 0; k < i; k++)
+                    CHECK(std::hypot(p.x - land.plants[k].x, p.z - land.plants[k].z) >= 2.999f)
+            }
+            auto all = land.plants.size(), away = land.clear(1, 0, 0, 100);
+            CHECK(away == all - count && land.clear(-1, 10, 0, 10) > 5 && land.plants.size() < count)
+            CHECK(land.plant(0, 500, 0, 10, 1, 1) == 0)
+            CHECK(refuses([&] { land.plant(2, 0, 0, 5, 1, 1); }) && refuses([&] { land.plant(0, 0, 0, NAN, 1, 1); }))
+            Level garden;
+            garden.objects.resize(4); // Ground, two patterns and something else.
+            garden.objects[0] = o, garden.objects[1].name = "Tree", garden.objects[2].name = "Bush";
+            land.plant(1, 20, 20, 5, 1, 2);
+            garden.objects[0].terrain = std::make_shared<Terrain>(land);
+            garden.save(file);
+            auto loaded = Level::load(file);
+            CHECK(loaded.objects[0].terrain->plants == land.plants && loaded.objects[0].terrain->kinds == land.kinds)
+            auto both = garden;
+            auto copies = duplicateObjects(both, {0, 2}); // The copied ground uses the old tree and the copied bush.
+            CHECK(both.objects[copies[0]].terrain->kinds[0].object == 1 && both.objects[copies[0]].terrain->kinds[1].object == copies[1])
+            CHECK(garden.objects[0].terrain->kinds[1].object == 2)
+            removeObjects(loaded, {1});
+            auto& left = *loaded.objects[0].terrain;
+            CHECK(left.kinds.size() == 1 && left.kinds[0].object == 1 && !left.plants.empty())
+            for (auto& p : left.plants)
+                CHECK(p.kind == 0 && p.size == 1)
+            loaded.save(file);
+            for (int i = 0; i < 5; i++) {
+                auto bad = garden;
+                auto t = land;
+                if (i == 0) t.kinds[0].object = 0;
+                if (i == 1) t.kinds[0].object = 4;
+                if (i == 2) t.plants[0].kind = 2;
+                if (i == 3) t.plants[0].x = NAN;
+                if (i == 4) t.kinds[0].spacing = 0;
+                bad.objects[0].terrain = std::make_shared<Terrain>(t);
+                CHECK(refuses([&] { bad.save(file); }))
+            }
+            std::filesystem::remove(file);
+        }
         std::cout << "Terrain passed\n";
         // Fewer triangles: the ground is a height field, so its distance from the full shape can be measured.
         auto ground = t.mesh();

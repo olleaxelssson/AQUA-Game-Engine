@@ -154,7 +154,7 @@ void exercise(const std::filesystem::path& runtime, const std::string& name, con
         PostSettings post;
         std::vector<double> gpu, submit;
         // Let asynchronous GPU timings settle after switching modes and baking the atlases.
-        for (int i = scene.empty() ? 0 : -40; i < frames; i++) {
+        for (int i = frames < 40 ? 0 : -40; i < frames; i++) {
             auto begin = std::chrono::steady_clock::now();
             if (animation) {
                 for (int tick = 0; tick < 4; ++tick)
@@ -201,7 +201,7 @@ void exercise(const std::filesystem::path& runtime, const std::string& name, con
     CHECK(full.stats.objects == levels.stats.objects && full.stats.objects == flat.stats.objects && !flat.stats.dropped);
     if (!scene.empty()) {
         CHECK(!full.stats.impostors && !levels.stats.impostors && flat.stats.impostors > 0);
-        CHECK(a < 3 && b < 6 && flat.stats.draws < levels.stats.draws);
+        CHECK(a < 3 && b < 6 && flat.stats.triangles < levels.stats.triangles);
         CHECK(levels.stats.triangles < full.stats.triangles && flat.stats.triangles < levels.stats.triangles);
         Physics physics(forest);
         Components wind(forest, physics);
@@ -237,8 +237,91 @@ void exercise(const std::filesystem::path& runtime, const std::string& name, con
     }
     CHECK(!full.stats.impostors && !levels.stats.impostors && flat.stats.impostors > 400);
     CHECK(levels.stats.triangles * 3 < full.stats.triangles && flat.stats.triangles * 2 < levels.stats.triangles);
-    CHECK(flat.stats.draws * 2 < levels.stats.draws);
+    CHECK(flat.stats.draws < 80 && levels.stats.draws < 80); // Equal meshes share a draw.
     CHECK(a < 3 && b < 6);
+    {
+        // Plants: the same places as objects and as plants must give the same shapes. Then many more than a level can hold.
+        auto keep = forest;
+        auto& ground = *keep.objects[0].terrain;
+        Level objects = keep, plants = keep;
+        Object pattern = keep.objects[1];
+        pattern.name = "Tree", pattern.model = "@tree", pattern.material.texture = "@bark", pattern.visible = false;
+        pattern.transform = {{3, 40, 5}, {0, .4f, 0}, {1.1f, 1.3f, 1.1f}};
+        Object top = pattern; // A child: a stone on top of the tree.
+        top.name = "Top", top.model = "@rock", top.material.texture = "@stone", top.visible = true, top.parent = 1;
+        top.transform = {{0, 6, 0}, {.3f, 0, 0}, {.5f, .5f, .5f}};
+        objects.objects = plants.objects = {keep.objects[0], pattern, top};
+        Terrain t = ground;
+        t.kinds = {{1, 12, .7f, 1.4f, 2, 2000}};
+        t.plant(0, 0, 0, 230, 2, 5);
+        CHECK(t.plants.size() > 400 && t.plants.size() < 1000);
+        plants.objects[0].terrain = std::make_shared<Terrain>(t);
+        for (auto& p : t.plants) {
+            Object o = pattern;
+            o.visible = true, o.transform.position = {p.x, t.height(p.x, p.z), p.z};
+            o.transform.rotation.y = pattern.transform.rotation.y + p.turn;
+            o.transform.scale = {1.1f * p.size, 1.3f * p.size, 1.1f * p.size};
+            objects.objects.push_back(o);
+            if (objects.objects.size() < 512) {
+                top.parent = int(objects.objects.size()) - 1;
+                objects.objects.push_back(top);
+            }
+        }
+        while (objects.objects.size() > 1024)
+            objects.objects.pop_back();
+        // As many plants as there are objects: those with a stone on top.
+        size_t whole = 0;
+        for (auto& o : objects.objects)
+            whole += o.parent > 1;
+        t.plants.resize(whole), objects.objects.resize(3 + 2 * whole);
+        plants.objects[0].terrain = std::make_shared<Terrain>(t);
+        light.show(Lighting::View::Normals);
+        forest = objects, poses = forest.matrices();
+        light.prepare(forest, jobs);
+        auto one = shoot(1, true, "as-objects", 5);
+        forest = plants, poses = forest.matrices();
+        auto same = shoot(1, true, "as-plants", 5);
+        std::cout << whole << " trees as objects and as plants: mean difference " << differ(one, same) << "\n";
+        CHECK(same.stats.objects >= one.stats.objects && same.stats.objects <= one.stats.objects + 10 && differ(one, same) < .1 && differ(one, flat) > 1);
+        light.show(Lighting::View::Shaded);
+        // A forest with undergrowth.
+        t.plants.clear();
+        forest.objects[2].transform.position.y = .2f, forest.objects[2].transform.scale = {.2f, .3f, .2f}; // A stone at the foot.
+        Object bush = pattern;
+        bush.name = "Bush", bush.transform.scale = {.35f, .18f, .35f}, bush.cast = false;
+        forest.objects.push_back(bush);
+        t.kinds = {{1, 3.2f, .6f, 1.4f, .5f, 900}, {3, 1.1f, .6f, 1.4f, .6f, 90}};
+        auto begin = std::chrono::steady_clock::now();
+        auto trees = t.plant(0, 0, 0, 1000, 2, 1), bushes = t.plant(1, 0, 0, 1000, 1, 2);
+        std::cout << "planted " << trees << " trees and " << bushes << " bushes in "
+                  << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count() << " ms\n";
+        CHECK(trees > 8000 && bushes > 50000);
+        forest.objects[0].terrain = std::make_shared<Terrain>(t);
+        poses = forest.matrices();
+        auto many = shoot(1, true, "plants");
+        CHECK(many.stats.objects > 8000 && many.stats.impostors > 4000 && many.stats.draws < 150 && !many.stats.dropped);
+        if (!folder.empty()) {
+            auto old = cam;
+            cam.eye = {40, 120, -120}, cam.target = {20, 0, 0};
+            shoot(1, true, "plants-above", 10);
+            cam = old;
+        }
+        // Holes show the color of the empty background. Below the horizon there must be none.
+        auto old = cam;
+        cam.clear = 0xff00ffff, cam.eye = {0, 90, -230}, cam.target = {0, 0, -30};
+        light.show(Lighting::View::Normals);
+        auto down = shoot(1, true, "holes", 5);
+        size_t holes = 0;
+        for (size_t y = H * 3 / 8; y < H * 5 / 8; y++) // The middle, where the ground is behind every pixel.
+            for (size_t i = (y * W + W / 4) * 4; i < (y * W + W * 3 / 4) * 4; i += 4)
+                holes += down.pixels[i] > 200 && down.pixels[i + 1] < 60 && down.pixels[i + 2] > 200;
+        std::cout << holes << " holes\n";
+        CHECK(!holes);
+        light.show(Lighting::View::Shaded);
+        cam = old;
+        forest = keep, poses = forest.matrices();
+        light.prepare(forest, jobs);
+    }
     light.setImage("@bark", paint([](int, int) { return Vec3{.9f, .1f, .1f}; }));
     auto autumn = shoot(1, true, "autumn", 5); // The impostors must follow the new texture.
     CHECK(autumn.stats.impostors == flat.stats.impostors && differ(autumn, flat) > 3);

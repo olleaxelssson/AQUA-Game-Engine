@@ -200,6 +200,8 @@ struct Level {
 void transformObjects(Level& level, const std::vector<int>& objects, const Matrix& delta);
 // Removes objects. Children of a removed object move to its nearest kept ancestor and keep their world pose.
 void removeObjects(Level& level, const std::vector<int>& objects);
+// Changes the object indexes that a terrain's kinds of plants refer to. See Terrain::remap. For code that moves objects.
+void mapPlants(Object& object, const std::function<int(int)>& fn);
 // Removes joints that an edited body can no longer have: from an object that is not Dynamic, or to one without a
 // solid body. Returns how many. Call it after a change of body or trigger.
 int removeInvalidJoints(Level& level);
@@ -330,8 +332,7 @@ DetailedMesh withDetail(std::vector<LitVertex> mesh);
 class Lighting {
     struct Data;
     std::unique_ptr<Data> data;
-    uint32_t drawShadows(const Level& level, std::span<const Matrix> poses, const Camera& camera, float aspect,
-                         uint16_t view);
+    uint32_t drawShadows(const Level& level, std::span<const Matrix> poses, uint16_t view);
     enum class Mode : uint8_t { Color, Depth, AfterDepth }; // AfterDepth: color over a prepass's depth.
     Stats drawColor(const Level& level, std::span<const Matrix> poses, const Camera& camera, uint16_t width,
                     uint16_t height, uint16_t view, bool clear, bool linear, uint16_t framebuffer,

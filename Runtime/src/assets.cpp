@@ -293,6 +293,10 @@ void Level::validate() const {
             throw std::runtime_error("An exact mesh shape needs a static body that is not a trigger: " + o.name);
         if ((o.model == "@terrain") != bool(o.terrain))
             throw std::runtime_error("The model @terrain needs a terrain, and a terrain needs that model: " + o.name);
+        if (o.terrain)
+            for (auto& k : o.terrain->kinds)
+                if (k.object < 0 || k.object >= int(objects.size()) || k.object == int(i))
+                    throw std::runtime_error("A plant must be a copy of another object: " + o.name);
         if (o.terrain && (o.body == Body::Dynamic || o.trigger || o.collider != Collider::Auto))
             throw std::runtime_error("Terrain needs a static body with the automatic shape, or no body: " + o.name);
         if (!o.joints.empty() && (o.body != Body::Dynamic || o.joints.size() > 8))
@@ -677,6 +681,19 @@ void Level::save(const std::filesystem::path& path) const {
                 f << " " << i;
         f << "\n";
     }
+    if (auto n = std::count_if(objects.begin(), objects.end(), [](auto& o) { return o.terrain && !o.terrain->kinds.empty(); })) {
+        f << "PLANTS " << n << "\n";
+        for (size_t i = 0; i < objects.size(); i++) {
+            if (!objects[i].terrain || objects[i].terrain->kinds.empty())
+                continue;
+            auto& t = *objects[i].terrain;
+            f << i << " " << t.kinds.size() << " " << t.plants.size() << "\n";
+            for (auto& k : t.kinds)
+                f << k.object << " " << k.spacing << " " << k.smallest << " " << k.largest << " " << k.steep << " " << k.distance << "\n";
+            for (auto& p : t.plants)
+                f << p.kind << " " << p.x << " " << p.z << " " << p.turn << " " << p.size << "\n";
+        }
+    }
     f.close();
     std::filesystem::rename(temp, path);
 }
@@ -855,6 +872,27 @@ Level Level::load(const std::filesystem::path& path) {
         }
         more = bool(f >> magic);
     }
+    if (more && magic == "PLANTS") {
+        size_t n = 0, index = 0, kinds = 0, plants = 0;
+        if (!(f >> n) || n > level.objects.size())
+            throw std::runtime_error("Invalid plants");
+        while (n--) {
+            if (!(f >> index >> kinds >> plants) || index >= level.objects.size() || !level.objects[index].terrain || kinds > Terrain::mostKinds ||
+                plants > Terrain::mostPlants)
+                throw std::runtime_error("Invalid plants");
+            auto t = std::make_shared<Terrain>(*level.objects[index].terrain);
+            t->kinds.resize(kinds), t->plants.resize(plants);
+            for (auto& k : t->kinds)
+                f >> k.object >> k.spacing >> k.smallest >> k.largest >> k.steep >> k.distance;
+            for (auto& p : t->plants)
+                f >> p.kind >> p.x >> p.z >> p.turn >> p.size;
+            if (!f)
+                throw std::runtime_error("Invalid plants");
+            t->validate();
+            level.objects[index].terrain = std::move(t);
+        }
+        more = bool(f >> magic);
+    }
     if (more)
         throw std::runtime_error("Trailing data");
     for (auto& o : level.objects)
@@ -891,6 +929,8 @@ void savePrefab(const Level& level, int root, const std::filesystem::path& path)
         index[i] = int(prefab.objects.size());
         prefab.objects.push_back(std::move(o));
     }
+    for (auto& o : prefab.objects)
+        mapPlants(o, [&](int k) { return index[k]; }); // Plants copied from an object outside the prefab stay behind.
     prefab.objects[0].transform.position = {};
     prefab.lights.clear();
     prefab.save(path);
@@ -941,8 +981,10 @@ void refreshPrefabs(Level& level, bool keepMissing) {
         for (size_t k = 1; k < parts.size(); k++) {
             auto o = parts[k];
             o.parent = o.parent == 0 ? i : o.parent + offset;
+            mapPlants(o, [&](int k) { return k == 0 ? i : k + offset; });
             level.objects.push_back(std::move(o));
         }
+        mapPlants(level.objects[i], [&](int k) { return k == 0 ? i : k + offset; });
     }
     level.validate();
 }

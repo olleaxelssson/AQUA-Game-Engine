@@ -120,6 +120,13 @@ Transform localFor(const Matrix& world, int parent, const std::vector<Matrix>& p
     return decompose(parent < 0 ? world : mul(world, inverse(poses[parent])));
 }
 } // namespace
+void mapPlants(Object& o, const std::function<int(int)>& fn) {
+    if (!o.terrain || o.terrain->kinds.empty())
+        return;
+    auto next = std::make_shared<Terrain>(*o.terrain);
+    next->remap(fn);
+    o.terrain = std::move(next);
+}
 void transformObjects(Level& level, const std::vector<int>& objects, const Matrix& delta) {
     std::set<int> listed(objects.begin(), objects.end());
     auto poses = level.matrices();
@@ -161,6 +168,7 @@ void removeObjects(Level& level, const std::vector<int>& objects) {
         for (auto& j : o.joints)
             if (j.to >= 0)
                 j.to = index[j.to];
+        mapPlants(o, [&](int k) { return index[k]; });
     }
     level.objects = std::move(kept);
 }
@@ -185,10 +193,12 @@ std::vector<int> duplicateObjects(Level& level, const std::vector<int>& objects)
         copies.push_back(copyOf[i]);
         level.objects.push_back(std::move(o));
     }
-    for (int c : copies)
+    for (int c : copies) {
         for (auto& j : level.objects[c].joints)
             if (j.to >= 0 && copyOf[j.to] >= 0) // Copied together: the copies hold each other.
                 j.to = copyOf[j.to];
+        mapPlants(level.objects[c], [&](int k) { return copyOf[k] >= 0 ? copyOf[k] : k; });
+    }
     return copies;
 }
 } // namespace engine

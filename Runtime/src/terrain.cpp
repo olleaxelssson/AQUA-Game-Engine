@@ -1,5 +1,6 @@
 #include <engine/studio.hpp>
 #include <engine/math.hpp>
+#include <unordered_map>
 namespace engine {
 namespace {
 constexpr float highest = 4000;
@@ -38,6 +39,63 @@ void Terrain::validate() const {
     for (auto& l : layers)
         if (!(l.tile >= .05f && l.tile <= 1000) || !(std::min({l.color.r, l.color.g, l.color.b}) >= 0) || !std::isfinite(l.color.r + l.color.g + l.color.b))
             throw std::runtime_error("Invalid terrain layer");
+    if (kinds.size() > mostKinds || plants.size() > mostPlants)
+        throw std::runtime_error("A terrain has at most 16 kinds of plants and 200000 plants");
+    for (auto& k : kinds)
+        if (k.object < 0 || !(k.spacing >= .05f && k.spacing <= 1000) || !(k.smallest >= .01f && k.smallest <= k.largest && k.largest <= 100) ||
+            !(k.steep >= 0 && k.steep <= 100) || !(k.distance >= 1 && k.distance <= 10000))
+            throw std::runtime_error("Invalid kind of plant");
+    for (auto& p : plants)
+        if (p.kind < 0 || p.kind >= int(kinds.size()) || !(std::abs(p.x) <= size && std::abs(p.z) <= size) || !(p.size > 0 && p.size <= 100) || !std::isfinite(p.turn))
+            throw std::runtime_error("Invalid plant");
+}
+size_t Terrain::plant(int kind, float x, float z, float radius, float tries, uint32_t seed) {
+    if (kind < 0 || kind >= int(kinds.size()) || !(radius > 0) || !(tries > 0 && tries <= 100) || !std::isfinite(x + z + radius))
+        throw std::invalid_argument("Invalid planting");
+    auto& k = kinds[kind];
+    // The part of the circle's square that is on the terrain.
+    float half = size / 2, x0 = std::max(x - radius, -half), x1 = std::min(x + radius, half), z0 = std::max(z - radius, -half), z1 = std::min(z + radius, half);
+    if (x0 >= x1 || z0 >= z1)
+        return 0;
+    // Plants near the circle, in squares of the spacing: only the squares around a place can hold one too close.
+    std::unordered_map<int64_t, std::vector<std::pair<float, float>>> near;
+    auto square = [&](float px, float pz, int dx = 0, int dz = 0) {
+        return (int64_t(std::floor(px / k.spacing)) + dx) * 0x100000000ll + int64_t(std::floor(pz / k.spacing)) + dz;
+    };
+    for (auto& p : plants)
+        if (p.kind == kind && p.x > x0 - k.spacing && p.x < x1 + k.spacing && p.z > z0 - k.spacing && p.z < z1 + k.spacing)
+            near[square(p.x, p.z)].push_back({p.x, p.z});
+    uint32_t state = seed * 2654435761u + 12345;
+    auto random = [&] { // xorshift32: the low bits of a simple generator repeat.
+        state ^= state << 13, state ^= state >> 17, state ^= state << 5;
+        return float((state * 0x2545F491u) >> 8) / float(1 << 24);
+    };
+    state += !state;
+    auto count = std::min(4e6, std::ceil(double(tries) * (x1 - x0) * (z1 - z0) / (double(k.spacing) * k.spacing)));
+    float step = size / cells / 2;
+    size_t before = plants.size();
+    for (double i = 0; i < count && plants.size() < mostPlants; i++) {
+        Plant p{mix(x0, x1, random()), mix(z0, z1, random()), random() * 2 * pi, mix(k.smallest, k.largest, random()), kind};
+        if ((p.x - x) * (p.x - x) + (p.z - z) * (p.z - z) > radius * radius ||
+            std::hypot(height(p.x + step, p.z) - height(p.x - step, p.z), height(p.x, p.z + step) - height(p.x, p.z - step)) > k.steep * 2 * step)
+            continue;
+        bool free = true;
+        for (int dz = -1; dz <= 1 && free; dz++)
+            for (int dx = -1; dx <= 1 && free; dx++)
+                if (auto it = near.find(square(p.x, p.z, dx, dz)); it != near.end())
+                    for (auto& [ox, oz] : it->second)
+                        free &= (p.x - ox) * (p.x - ox) + (p.z - oz) * (p.z - oz) >= k.spacing * k.spacing;
+        if (!free)
+            continue;
+        near[square(p.x, p.z)].push_back({p.x, p.z});
+        plants.push_back(p);
+    }
+    return plants.size() - before;
+}
+size_t Terrain::clear(int kind, float x, float z, float radius) {
+    return std::erase_if(plants, [&](auto& p) {
+        return (kind < 0 || p.kind == kind) && (p.x - x) * (p.x - x) + (p.z - z) * (p.z - z) <= radius * radius;
+    });
 }
 float Terrain::height(float x, float z) const {
     float k = cells / size;

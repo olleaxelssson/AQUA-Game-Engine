@@ -84,8 +84,8 @@ void main(){
 #ifdef IMPOSTOR
     Far far=impostor(v_grid,v_world,v_norm);
     vec3 world=farWorld(far,v_col0,v_col1,v_col2);
-    // A little closer than the prepass wrote, because two shaders can round differently.
-    gl_FragDepth=farDepth(mix(world,u_eyeRough.xyz,0.0005));
+    // Ten steps of a float closer than the prepass wrote, because two shaders can round differently.
+    gl_FragDepth=farDepth(world)-0.0000006;
     vec3 base=pow(far.base.rgb,vec3_splat(2.2))*v_tint.rgb;
     vec3 orm=far.surface.rgb;
     float rough=v_tint.w*orm.g;
@@ -96,12 +96,12 @@ void main(){
 #else
     vec3 world=v_world;
 #ifdef GROUND
-    vec3 base=ground(v_uv)*u_tintMetal.rgb;
+    vec3 base=ground(v_uv)*v_tint.rgb;
 #else
-    vec3 base=pow(texture2D(s_base,v_uv).rgb,vec3_splat(2.2))*u_tintMetal.rgb;
+    vec3 base=pow(texture2D(s_base,v_uv).rgb,vec3_splat(2.2))*v_tint.rgb;
 #endif
     vec3 orm=vec3(texture2D(s_occlusion,v_uv).r,texture2D(s_surface,v_uv).gb);
-    float rough=u_eyeRough.w*orm.g;
+    float rough=v_tint.w*orm.g;
     vec3 glow=texture2D(s_emission,v_uv).rgb;
     vec3 n=normalize(v_norm);
     vec3 t=v_tangent.xyz-n*dot(n,v_tangent.xyz);

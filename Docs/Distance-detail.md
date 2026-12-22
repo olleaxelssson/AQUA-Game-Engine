@@ -47,6 +47,10 @@ For many objects, select them and run `impostor 1` in the command line. In code,
 | Levels of detail | 1,840 | 0.78 million | 3.0 ms | 1.8 ms | 1.9 ms |
 | Levels and impostors | 214 | 0.14 million | 1.8 ms | 1.0 ms | 1.6 ms |
 
+These draw counts are from before equal meshes shared a draw. Now the three rows are 45, 63 and 67 draws, with almost the same GPU time.
+
+A forest of 12,083 trees with a stone at each foot and 82,526 bushes, all plants on a terrain, takes 72 draws. 18,292 impostors are in the picture. GPU time is 12.4 ms on Direct3D 11, 10.9 ms on Vulkan and 12.0 ms on OpenGL. The processor needs 3.5 ms to choose and submit them.
+
 The mean difference from the full picture is less than 1 of 255. To repeat this, run `build/engine/Runtime/DetailTests.exe d3d11 Runtime <folder>`. The folder is optional and gets the pictures.
 
 ## Limits
@@ -54,5 +58,6 @@ The mean difference from the full picture is less than 1 of 255. To repeat this,
 - The change from mesh to impostor is immediate. It does not fade.
 - `Lighting::draw` does not use impostors. `Lighting::render` does.
 - Shadows of impostors come from the mesh, with levels of detail.
-- A level holds at most 1,024 objects. Vegetation in larger numbers is not made yet.
+- A level holds at most 1,024 objects. For more, use plants: see [Terrain.md](Terrain.md).
+- An impostor less than about 45 pixels wide uses only the nearest of its pictures.
 - An older build of Studio cannot open a level with impostors.

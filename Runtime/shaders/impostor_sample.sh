@@ -33,9 +33,15 @@ Far impostor(vec4 grid,vec3 p,vec3 toward){
     vec3 ray=normalize(toward);
     vec2 cell=floor(grid.xy+0.5);
     vec2 k=grid.zw;
-    addFrame(s,cell,min(1.0-k.x,1.0-k.y),p,ray,lod);
-    addFrame(s,cell+(k.x>k.y?vec2(1.0,0.0):vec2(0.0,1.0)),abs(k.x-k.y),p,ray,lod);
-    addFrame(s,cell+vec2(1.0,1.0),min(k.x,k.y),p,ray,lod);
+    vec3 share=vec3(min(1.0-k.x,1.0-k.y),abs(k.x-k.y),min(k.x,k.y));
+    vec2 side=k.x>k.y?vec2(1.0,0.0):vec2(0.0,1.0);
+    if(lod>0.7) // Under about 45 pixels wide, the nearest picture alone looks the same and costs a third.
+        addFrame(s,cell+(share.x>=max(share.y,share.z)?vec2_splat(0.0):share.y>=share.z?side:vec2_splat(1.0)),1.0,p,ray,lod);
+    else {
+        addFrame(s,cell,share.x,p,ray,lod);
+        addFrame(s,cell+side,share.y,p,ray,lod);
+        addFrame(s,cell+vec2(1.0,1.0),share.z,p,ray,lod);
+    }
     if(s.base.a<0.5) discard;
     float scale=1.0/s.base.a;
     s.base*=scale;

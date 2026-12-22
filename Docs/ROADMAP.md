@@ -112,7 +112,7 @@ The Runtime library itself does not include bgfx example code. Only Studio and H
 | Reusable cell window | Partial | `CellWindow` in `engine/simulation.hpp`. Synchronous. |
 | World partition with asynchronous regions and persistent object state | Planned | Generalize from Highland. |
 | Terrain, sculpting, painting | Done | [Terrain.md](Terrain.md). One field has at most 256 x 256 cells. No levels of detail, caves or holes. |
-| Vegetation and foliage instancing | Planned | Impostors are ready for the distance. A level holds at most 1,024 objects, so plants need their own storage. |
+| Vegetation and foliage instancing | Built | Plants are stored in the terrain (`Terrain::kinds`, `Terrain::plants`, up to 200,000) and copy an object of the level with its children. Brush, fill and commands in Studio. Equal meshes share one instanced draw in the depth, color and shadow passes, also for normal objects. See [Terrain.md](Terrain.md). Open: collision with plants, wind for each plant, choosing plants on the GPU. |
 | Time of day, weather | Planned | |
 
 ## 7. Audio, animation and scripting

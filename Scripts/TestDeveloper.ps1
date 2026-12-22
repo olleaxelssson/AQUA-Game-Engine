@@ -92,9 +92,9 @@ if([double]$fly[1][0]-[double]$fly[0][0] -lt .5 -or [math]::Abs([double]$fly[1][
 select terrain
 body dynamic
 '@ | Set-Content "$root/heavy.txt" -Encoding ascii
-"terrain 64 100`nhills 3 20 40`nslopes`nlayer 1 Runtime/assets/grid.ppm 6`nsculpt flatten 0 0 14 1 9`nsculpt paint 0 0 10 1 2`nsave" | Set-Content "$root/land.txt" -Encoding ascii
+"terrain 64 100`nhills 3 20 40`nslopes`nlayer 1 Runtime/assets/grid.ppm 6`nsculpt flatten 0 0 14 1 9`nsculpt paint 0 0 10 1 2`nplants copper 4 .5 1 5 300`nplant 1 0 0 200 2`nunplant all 0 0 15`nsave`nplants terrain" | Set-Content "$root/land.txt" -Encoding ascii
 Remove-Item "$root/Studio.level"
-Wait-Studio (Start-Studio d3d11 brushes 240 '--ui-test --terrain-check') brushes
+Wait-Studio (Start-Studio d3d11 brushes 380 '--ui-test --terrain-check') brushes
 $lines=Get-Content "$root/Studio.level"
 $from=[array]::IndexOf($lines,'TERRAIN 1')+2
 $heights=$lines[$from..($from+128)] | ForEach-Object {$_ -split ' '} | ForEach-Object {[double]$_}
@@ -103,9 +103,14 @@ if($heights.Count -ne 16641 -or $raised -lt 150 -or $raised -gt 750){throw "Expe
 $painted=0
 foreach($line in $lines[($from+129)..($from+257)]){$v=$line -split ' '; for($i=1;$i -lt $v.Count;$i+=3){if([int]$v[$i] -gt 100){$painted++}}}
 if($painted -lt 50){throw "The brush painted $painted points"}
+# One stroke planted, the next removed plants, and undo brought them back.
+$from=[array]::IndexOf($lines,'PLANTS 1')
+if($from -lt 0){throw 'The brush planted nothing'}
+$planted=[int]($lines[$from+1] -split ' ')[2]
+if($planted -lt 5 -or $planted -gt 60){throw "The brush planted $planted plants"}
 Remove-Item "$root/Studio.level"
 Wait-Studio (Start-Studio d3d11 land 60 '--run land.txt') land
-foreach($line in 'Added terrain','Made hills','Painted by slope','Layer 1 uses','Terrain height 9.00'){Expect $log $line}
+foreach($line in 'Added terrain','Made hills','Painted by slope','Layer 1 uses','Terrain height 9.00','Plant 1 is copper','Planted ','Removed ','cannot be its own plant'){Expect $log $line}
 if(!(Select-String -Quiet 'Runtime/assets/grid.ppm" 6 ' "$root/Studio.level")){throw 'The level does not store the layer texture'}
 Wait-Studio (Start-Studio d3d11 heavy 60 '--run heavy.txt') heavy
 Expect $log 'Terrain cannot be dynamic'
