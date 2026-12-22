@@ -127,6 +127,14 @@ void mapPlants(Object& o, const std::function<int(int)>& fn) {
     next->remap(fn);
     o.terrain = std::move(next);
 }
+Vec3 allowedScale(const Object& o, Vec3 s) {
+    const bool body = o.body != Body::None;
+    auto clamp = [&](float v) { return std::clamp(v, body ? .05f : 1e-4f, body ? 1000.f : 1e4f); };
+    s = {clamp(s.x), clamp(s.y), clamp(s.z)};
+    if (body && o.model == "@sphere")
+        s.y = s.z = s.x;
+    return s;
+}
 void transformObjects(Level& level, const std::vector<int>& objects, const Matrix& delta) {
     std::set<int> listed(objects.begin(), objects.end());
     auto poses = level.matrices();
@@ -138,10 +146,7 @@ void transformObjects(Level& level, const std::vector<int>& objects, const Matri
             continue;
         auto& o = level.objects[i];
         auto t = localFor(mul(poses[i], delta), o.parent, poses);
-        auto clamp = [](float v) { return std::clamp(v, .05f, 100.f); };
-        t.scale = {clamp(t.scale.x), clamp(t.scale.y), clamp(t.scale.z)};
-        if (o.model == "@sphere") // Spheres stay round.
-            t.scale.y = t.scale.z = t.scale.x;
+        t.scale = allowedScale(o, t.scale);
         o.transform = t;
     }
 }

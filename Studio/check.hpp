@@ -10,7 +10,7 @@ struct EditorCheck {
     bool director = false, recoveryTest = false;
     bool fps=false;
     bool forest = false;
-    bool course = false, campaign = false, author = false, developer = false, terrain = false, components = false;
+    bool course = false, campaign = false, author = false, developer = false, terrain = false, components = false, autosave = false, stopRecover = false;
     float marbleX = 0, marbleZ = 0, targetX = 0;
     ImVec2 grip{};
     int clearedAt = 0, stage = 0;
@@ -100,6 +100,28 @@ struct EditorCheck {
                 m.m_buttons[entry::MouseButton::Right] = frame > 323;
                 inputSetKeyState(K::KeyW, 0, frame > 324);
             }
+            return;
+        }
+        if (autosave) {
+            // Recover the start level and save it. In a new tab, rename the sound it uses, then save the first tab too.
+            // Then open a level in a tab, and recover that.
+            if (stopRecover)
+                return;
+            click(10, "Recover");
+            click(22, "Save");
+            click(34, "new tab");
+            click(46, "asset:hum.wav", false, 0, entry::MouseButton::Right);
+            click(56, "rename");
+            if (frame >= 66 && frame < 74) {
+                const uint8_t ch[4] = {uint8_t("wind.wav"[frame - 66]), 0, 0, 0};
+                inputChar(1, ch);
+            }
+            inputSetKeyState(entry::Key::Return, 0, frame == 76);
+            click(84, "tab:a.level");
+            click(96, "Save");
+            click(108, "asset:c.level", true);
+            click(122, "Recover");
+            click(134, "Save");
             return;
         }
         if (components) {

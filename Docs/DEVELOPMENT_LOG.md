@@ -2,6 +2,17 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-22 (36) — Seven fixes from a review
+
+- **Autosave.** Opening a level deleted its autosave before AQUA could offer it. Now a project, Open and a tab all offer a newer autosave. Only Save, Don't save, Discard and closing the tab remove it.
+- **Physics.** A stack of 500 boxes edge to edge was too much. A full level of 1000 now runs. If physics still fails, AQUA stops play and says why. An exported game shows the reason and closes.
+- **Prefabs.** When a changed prefab does not fit a level, the level opens with its saved parts and a warning. Plants that copy a part of a prefab stay.
+- **Terrain.** Plants are drawn after a change of terrain size or of scene.
+- **Scale.** Moving objects keeps small and large scales, and flattened balls without a body. `allowedScale` has the limits.
+- **Rename.** Renaming a file also updates sounds and the other open tabs. `mapFiles(Level&)` visits every file reference.
+- Verified: new core tests, a new part of DetailTests and the new TestRecovery. With each engine fix taken out, its test failed. TestStudio, TestDeveloper, TestExport and TestLaunch. DetailTests and RenderTests on all three graphics APIs. The game suites did not run.
+- Left: a scene that was never saved writes `Untitled.level.autosave`, and nothing offers it. The Scale fields in the Inspector accept 0.05 to 100 only.
+
 ## 2026-12-22 (35) — Sounds in the scene
 
 - **Engine.** `Object::sound` stores a `.wav` file and its settings. Levels save it in an optional `SOUNDS` section, and prefabs, asset IDs, project copies and exports include the file. `Components` reports what starts a sound. `Sounds` reads the files, places them around the camera and mixes them. A limit keeps many loud sounds from distorting.

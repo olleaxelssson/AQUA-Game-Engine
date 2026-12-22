@@ -814,6 +814,19 @@ int run(int argc, char** argv) {
         auto copies = duplicateObjects(g, {1, 0});
         CHECK(copies == std::vector<int>({3, 4}) && g.objects[3].parent == -1 && g.objects[4].parent == 3 &&
               g.objects[4].name == "Box copy" && near(worldOf(4), worldOf(1)))
+        // A move keeps small scales and flattened balls. Only a ball with a body must be round.
+        g.objects = {a, b, c};
+        g.objects[0].model = "", g.objects[0].transform.scale = {.01f, .01f, .01f};
+        g.objects[1].parent = -1, g.objects[1].model = "@sphere", g.objects[1].transform.scale = {4, 1, 200};
+        g.objects[2].parent = -1, g.objects[2].model = "@sphere", g.objects[2].body = Body::Dynamic;
+        transformObjects(g, {0, 1}, shift);
+        auto small_ = g.objects[0].transform.scale, flat = g.objects[1].transform.scale;
+        CHECK(std::abs(small_.x - .01f) < 1e-6f && std::abs(flat.x - 4) < 1e-4f && std::abs(flat.y - 1) < 1e-4f && std::abs(flat.z - 200) < 1e-2f)
+        Transform squash;
+        squash.scale = {2, 1e-3f, 1};
+        transformObjects(g, {2}, squash.matrix());
+        CHECK(g.objects[2].transform.scale.x == g.objects[2].transform.scale.y && allowedScale(g.objects[2], {1e-3f, 1, 1}).z == .05f)
+        g.validate();
         std::cout << "Multi-object edits passed\n";
     }
     {
@@ -926,8 +939,89 @@ int run(int argc, char** argv) {
             rejected = true;
         }
         CHECK(rejected)
+        // Plants that copy a part of an instance stay, also when the file gets a new part before it.
+        Object land;
+        land.name = "Land", land.model = "@terrain";
+        Terrain ground(32, 64);
+        ground.kinds = {{2, 4}};
+        ground.plant(0, 0, 0, 20, 2, 3);
+        CHECK(ground.plants.size() > 5)
+        land.terrain = std::make_shared<Terrain>(ground);
+        auto put = [&](Level& to, const fs::path& file, int parent) {
+            int offset = int(to.objects.size());
+            auto list = loadPrefab(file);
+            list[0].prefab = fs::absolute(file).string();
+            for (auto o : list)
+                o.parent = o.parent < 0 ? parent : o.parent + offset, to.objects.push_back(o);
+        };
+        savePrefab(source, 0, "prefab-test/crate.prefab");
+        Level garden;
+        garden.objects = {land};
+        put(garden, "prefab-test/crate.prefab", -1);
+        garden.save("prefab-test/garden.level");
+        auto plantsCopy = [&](const char* name) {
+            auto l = Level::load("prefab-test/garden.level");
+            auto& t = *l.objects[0].terrain;
+            return t.plants == ground.plants && t.kinds.size() == 1 && l.objects[t.kinds[0].object].name == name;
+        };
+        CHECK(plantsCopy("High lid"))
+        Object handle = lid;
+        handle.name = "Handle";
+        source.objects = {crate, handle, source.objects[1]};
+        savePrefab(source, 0, "prefab-test/crate.prefab");
+        CHECK(plantsCopy("High lid"))
+        source.objects[2].name = "Cover"; // A new name: the part in the same place replaces it.
+        savePrefab(source, 0, "prefab-test/crate.prefab");
+        CHECK(plantsCopy("Handle"))
+        // A prefab that no longer fits its levels: they open with their saved parts.
+        source.objects = {crate, lid};
+        savePrefab(source, 0, "prefab-test/crate.prefab");
+        Level full, nested;
+        for (int i = 0; i < 512; i++)
+            put(full, "prefab-test/crate.prefab", -1);
+        full.save("prefab-test/full.level");
+        nested.objects = {other};
+        put(nested, "prefab-test/crate.prefab", 0);
+        nested.save("prefab-test/nested.level");
+        source.objects = {crate, lid, lid};
+        source.objects[0].body = Body::Fixed;
+        savePrefab(source, 0, "prefab-test/crate.prefab");
+        CHECK(Level::load("prefab-test/full.level").objects.size() == 1024)
+        CHECK(Level::load("prefab-test/nested.level").objects.size() == 3)
         fs::remove_all("prefab-test");
         std::cout << "Prefabs passed\n";
+    }
+    {
+        // A full level of boxes, edge to edge.
+        Level pile;
+        Object floor, box;
+        floor.model = box.model = "@box";
+        floor.body = Body::Fixed, box.body = Body::Dynamic;
+        floor.transform.position = {5, -.5f, 5}, floor.transform.scale = {40, 1, 40};
+        pile.objects = {floor};
+        for (int i = 0; i < 1000; i++) {
+            box.transform.position = {float(i % 10), i / 100 + .5f, float(i / 10 % 10)};
+            pile.objects.push_back(box);
+        }
+        Physics physics(pile);
+        for (int i = 0; i < 60; i++)
+            physics.step(1.f / 120);
+        CHECK(std::abs(physics.position(1000).y - 9.5f) < .1f)
+        // Every kind of file reference.
+        Level all;
+        Object o, land;
+        o.model = "a.glb#mesh0.0", o.materialFile = "b", o.prefab = "c", o.sound.file = "d";
+        o.material.texture = "e#image1", o.material.surface = "f", o.material.normal = "g", o.material.occlusion = "h", o.material.emission = "i";
+        land.model = "@terrain";
+        Terrain t(32, 64);
+        t.layers[3].texture = "j";
+        land.terrain = std::make_shared<Terrain>(t);
+        all.objects = {o, land}, all.environment = "k";
+        std::string seen;
+        mapFiles(all, [&](const std::filesystem::path& p) { return seen += p.stem().string(), "new-" + p.string(); });
+        std::sort(seen.begin(), seen.end());
+        CHECK(seen == "abcdefghijk" && all.objects[0].model == "new-a.glb#mesh0.0" && all.objects[0].sound.file == "new-d" && all.objects[1].model == "@terrain")
+        std::cout << "Full level physics and file references passed\n";
     }
     {
         // Stable asset IDs: references survive moves that carry the .meta sidecar.

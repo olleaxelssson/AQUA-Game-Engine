@@ -154,6 +154,18 @@ struct Studio : entry::AppI {
     // so the old tab still reports itself selected for a frame.
     int selectTab = 0;
     std::string autosavePath() const { return file + ".autosave"; }
+    // The autosave of a level that is about to open, when it is newer than the level. Empty: nothing to recover.
+    std::string unsavedWork(const std::string& path) const {
+        auto kept = path + ".autosave";
+        if ((automated && !check.enabled) || !fs::exists(kept) || (fs::exists(path) && fs::last_write_time(kept) <= fs::last_write_time(path)))
+            return {};
+        info("studio", "Found unsaved changes in {}", kept);
+        return kept;
+    }
+    void dropAutosave() const {
+        std::error_code ignored;
+        fs::remove(autosavePath(), ignored);
+    }
     EditorCheck check;
     Jobs jobs;
     std::optional<Lighting> gpu;
@@ -226,9 +238,7 @@ struct Studio : entry::AppI {
                 file = "Recovered.level";
             }
         }
-        if (!automated && fs::exists(autosavePath()) &&
-            (!fs::exists(file) || fs::last_write_time(autosavePath()) > fs::last_write_time(file)))
-            recovery = autosavePath();
+        recovery = unsavedWork(file);
         recent = readRecent(recentFile);
         bool hubTest = false, autoPlay=false;
         std::string toOpen;
@@ -243,8 +253,10 @@ struct Studio : entry::AppI {
             check.developer |= check.enabled && arg == "--developer-check";
             check.forest |= check.enabled && arg == "--forest-check";
             check.components |= check.enabled && arg == "--component-check";
+            check.stopRecover |= arg == "--stop-recover";
             check.stopBig |= arg == "--stop-big";
             check.terrain |= check.enabled && arg == "--terrain-check";
+            check.autosave |= check.enabled && arg == "--autosave-check";
             if (arg == "--open" && i + 1 < argc)
                 toOpen = fs::absolute(argv[++i]).string();
             else if (arg == "--run" && i + 1 < argc)
@@ -379,14 +391,14 @@ struct Studio : entry::AppI {
         }
         auto loaded = Level::load(path);
         addScene(std::move(loaded), path, 0);
+        recovery = unsavedWork(path);
         message = "Opened " + file;
         info("studio", "Opened {} in a new tab", file);
     }
     // Closes the active tab after guard. The last tab is replaced by an empty scene.
     void closeActive() {
         info("studio", "Closed {}", file);
-        std::error_code ignored;
-        fs::remove(autosavePath(), ignored);
+        dropAutosave();
         if (scenes.size() == 1) {
             replace({}, 0);
             markSaved("Untitled.level");
@@ -487,10 +499,7 @@ struct Studio : entry::AppI {
         undo.clear();
         redo.clear();
         markSaved(next.level);
-        recovery.clear();
-        if (!automated && fs::exists(autosavePath()) &&
-            fs::last_write_time(autosavePath()) > fs::last_write_time(file))
-            recovery = autosavePath();
+        recovery = unsavedWork(file);
         if (next.file.extension() != ".aqua-proj")
             try {
                 next.save(); // Gives an earlier project its .aqua-proj file.
@@ -700,11 +709,9 @@ struct Studio : entry::AppI {
         ui::EndGroup();
         ui::End();
     }
-    void markSaved(const std::string& path) {
+    void markSaved(const std::string& path) { // Keeps the autosave: it can be the only copy of lost work.
         file = path;
         savedRevision = revision;
-        std::error_code ignored;
-        fs::remove(autosavePath(), ignored);
     }
     // Copies the primary's material to every object linked to the same file, so edits are shared.
     void shareMaterials() {
@@ -721,7 +728,9 @@ struct Studio : entry::AppI {
             if (!o.materialFile.empty() && written.insert(o.materialFile).second)
                 saveMaterial(o.material, o.materialFile);
         level.save(path);
+        dropAutosave(); // Of the earlier name, after Save as.
         markSaved(path);
+        dropAutosave();
         message = "Saved " + file;
         info("studio", "Saved {}", file);
     }
@@ -734,6 +743,7 @@ struct Studio : entry::AppI {
     void open(const std::string& path) {
         replace(Level::load(path), 0);
         markSaved(path);
+        recovery = unsavedWork(path);
         message = "Opened " + file;
         info("studio", "Opened {}", file);
     }
@@ -893,6 +903,7 @@ struct Studio : entry::AppI {
                 recovery.clear();
                 ui::CloseCurrentPopup();
             }
+            check.mark("Recover");
             ui::SameLine();
             if (ui::Button("Discard")) {
                 std::error_code ignored;
@@ -920,6 +931,7 @@ struct Studio : entry::AppI {
             ui::SameLine();
             if (ui::Button("Don't save")) {
                 savedRevision = revision;
+                dropAutosave();
                 finish();
             }
             check.mark("Don't save");
@@ -1164,28 +1176,27 @@ struct Studio : entry::AppI {
         moveAsset(from, to);
         auto old = fs::absolute(from).lexically_normal();
         auto moved = fs::absolute(to).lexically_normal().string();
-        auto repoint = [&](std::string& key) { // Keeps glTF "#mesh" and "#image" suffixes.
-            if (key.empty() || key[0] == '@')
-                return;
-            auto hash = key.rfind('#');
-            auto file = key.substr(0, hash == key.npos ? key.size() : hash);
-            if (fs::absolute(file).lexically_normal() == old)
-                key = moved + (hash == key.npos ? "" : key.substr(hash));
+        bool found = false;
+        auto repoint = [&](const fs::path& p) {
+            bool same = fs::absolute(p).lexically_normal() == old;
+            found |= same;
+            return same ? moved : p.string();
         };
-        Level next = level;
-        repoint(next.environment);
-        for (auto& o : next.objects) {
-            auto& m = o.material;
-            for (auto* key : {&o.model, &m.texture, &m.surface, &m.normal, &m.occlusion, &m.emission,
-                              &o.materialFile, &o.prefab})
-                repoint(*key);
-            if (o.terrain) {
-                auto copy = std::make_shared<Terrain>(*o.terrain);
-                for (auto& l : copy->layers)
-                    repoint(l.texture);
-                o.terrain = std::move(copy);
+        for (auto& scene : scenes) // The other tabs. The level of the active one is not in scenes.
+            if (&scene != &scenes[active]) {
+                Level changed = scene.level;
+                found = false;
+                mapFiles(changed, repoint);
+                if (!found)
+                    continue;
+                if (scene.undo.size() >= 80)
+                    scene.undo.erase(scene.undo.begin());
+                scene.undo.push_back(std::exchange(scene.level, std::move(changed)));
+                scene.redo.clear();
+                ++scene.revision;
             }
-        }
+        Level next = level;
+        mapFiles(next, repoint);
         auto keep = selection;
         replace(std::move(next), selected);
         selection = keep;
@@ -1208,23 +1219,13 @@ struct Studio : entry::AppI {
     }
     bool levelUses(const fs::path& file) const {
         auto target = fs::absolute(file).lexically_normal();
-        auto uses = [&](const std::string& key) {
-            if (key.empty() || key[0] == '@')
-                return false;
-            return fs::absolute(key.substr(0, key.find('#'))).lexically_normal() == target;
-        };
-        if (uses(level.environment))
-            return true;
-        for (auto& o : level.objects) {
-            auto& m = o.material;
-            for (auto* key : {&o.model, &m.texture, &m.surface, &m.normal, &m.occlusion, &m.emission,
-                              &o.materialFile, &o.prefab})
-                if (uses(*key))
-                    return true;
-            if (o.terrain && std::any_of(o.terrain->layers.begin(), o.terrain->layers.end(), [&](auto& l) { return uses(l.texture); }))
-                return true;
-        }
-        return false;
+        Level copy = level;
+        bool found = false;
+        mapFiles(copy, [&](const fs::path& p) {
+            found |= fs::absolute(p).lexically_normal() == target;
+            return p.string();
+        });
+        return found;
     }
     void deleteDialog() {
         if (!deleting.empty() && !ui::IsPopupOpen("Delete asset"))
@@ -2126,9 +2127,8 @@ struct Studio : entry::AppI {
             if (tool == 2)
                 t.rotation = next.rotation;
             if (tool == 3) {
-                auto c = [](float v) { return std::clamp(v, .05f, 100.f); };
-                t.scale = {c(next.scale.x), c(next.scale.y), c(next.scale.z)};
-                if (o.model == "@sphere") {
+                t.scale = next.scale;
+                if (o.model == "@sphere" && o.body != Body::None) {
                     float initial = dragStart.objects[selected].transform.scale.x;
                     float k = initial;
                     for (float v : {t.scale.x, t.scale.y, t.scale.z})
@@ -2136,6 +2136,7 @@ struct Studio : entry::AppI {
                             k = v;
                     t.scale = {k, k, k};
                 }
+                t.scale = allowedScale(o, t.scale);
             }
             poses = level.matrices();
         }
@@ -2325,7 +2326,13 @@ struct Studio : entry::AppI {
             orbit();
         auto shownCamera = walker ? walkCamera() : camera;
         if (sim && !paused && !course)
-            clock.advance(bx::toSeconds<double>(timer.getDeltaTime()) * timeScale, [&] { playStep(); });
+            try {
+                clock.advance(bx::toSeconds<double>(timer.getDeltaTime()) * timeScale, [&] { playStep(); });
+            } catch (const std::exception& e) { // Stop play, and keep the editor and the scene.
+                togglePlay();
+                message = std::string("Play stopped: ") + e.what();
+                error("studio", "{}", message);
+            }
         auto poses = sim ? sim->matrices() : level.matrices();
         if(motionPreview && !sim){
             std::vector<float> offset(poses.size());

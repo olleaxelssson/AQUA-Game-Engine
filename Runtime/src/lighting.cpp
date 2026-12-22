@@ -650,11 +650,11 @@ struct Lighting::Data {
                 continue;
             ENGINE_PROFILE("Upload terrain");
             t->validate();
-            if (!g.shown || g.shown->plants != t->plants || g.shown->heights != t->heights || g.shown->size != t->size)
-                g.setPlants(*t);
             int side = t->cells / part, row = t->cells + 1;
             if (g.shown && (g.shown->cells != t->cells || g.shown->size != t->size))
                 release(g);
+            if (!g.shown || g.shown->plants != t->plants || g.shown->heights != t->heights)
+                g.setPlants(*t);
             bool fresh = !g.shown;
             for (int z = 0; z < side; z++)
                 for (int x = 0; x < side; x++) {

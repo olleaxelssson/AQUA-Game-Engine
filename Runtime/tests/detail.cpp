@@ -117,9 +117,41 @@ Level syntheticForest(Lighting& light) {
     }
     return forest;
 }
+// Another scene, or a resized terrain, at the same place in the object list must draw its own plants.
+void terrainChange(Lighting& light, Jobs& jobs, const Level& forest) {
+    auto rt = bgfx::createTexture2D(320, 240, false, 1, bgfx::TextureFormat::RGBA8, BGFX_TEXTURE_RT);
+    auto fb = bgfx::createFrameBuffer(1, &rt, true);
+    Camera cam;
+    cam.eye = {0, 90, -120}, cam.target = {0, 0, 0}, cam.farPlane = 900;
+    auto drawn = [&](int cells, float size, bool plants) {
+        Level l = forest;
+        l.objects = {forest.objects[0], forest.objects[1]};
+        l.objects[1].impostor = l.objects[1].visible = false;
+        Terrain t(cells, size);
+        t.kinds = {{1, 6, .8f, 1.2f, 2, 2000}};
+        if (plants)
+            t.plant(0, 0, 0, size / 2, 2, 5);
+        l.objects[0].terrain = std::make_shared<Terrain>(t);
+        light.prepare(l, jobs);
+        auto n = light.render(l, l.matrices(), cam, 320, 240, {}, 0, fb.idx).objects;
+        bgfx::frame();
+        return n;
+    };
+    CHECK(drawn(128, 128, true) > drawn(128, 128, false) + 50);
+    CHECK(drawn(64, 100, true) > drawn(64, 100, false) + 50);  // Other cells and size.
+    CHECK(drawn(64, 128, true) > drawn(64, 128, false) + 50);  // Other size.
+    CHECK(drawn(128, 128, true) > drawn(64, 100, false) + 50); // Other cells again.
+    CHECK(drawn(64, 100, true) > 50);
+    bgfx::destroy(fb);
+    std::cout << "plants after a terrain change passed\n";
+}
 void exercise(const std::filesystem::path& runtime, const std::string& name, const std::filesystem::path& folder, const std::filesystem::path& scene) {
-    Lighting light(runtime / "shaders");
     Jobs jobs;
+    if (scene.empty()) {
+        Lighting other(runtime / "shaders");
+        terrainChange(other, jobs, syntheticForest(other));
+    }
+    Lighting light(runtime / "shaders");
     Level forest = scene.empty() ? syntheticForest(light) : Level::load(scene);
     light.prepare(forest, jobs);
     auto poses = forest.matrices();

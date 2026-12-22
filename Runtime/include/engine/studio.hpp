@@ -209,6 +209,8 @@ struct Level {
     static Level load(const std::filesystem::path& path);
 };
 // Editing operations on several objects. Indices must be valid; duplicates and order do not matter.
+// The nearest scale that Level::validate accepts for the object. Balls with a body stay round.
+Vec3 allowedScale(const Object& object, Vec3 scale);
 // Applies a world-space change (row vectors: world' = world * delta). An object whose ancestor is also
 // listed moves with that ancestor and is skipped.
 void transformObjects(Level& level, const std::vector<int>& objects, const Matrix& delta);
@@ -219,6 +221,9 @@ void mapPlants(Object& object, const std::function<int(int)>& fn);
 // Removes joints that an edited body can no longer have: from an object that is not Dynamic, or to one without a
 // solid body. Returns how many. Call it after a change of body or trigger.
 int removeInvalidJoints(Level& level);
+// Replaces each file path in the level by what fn returns for it: models, textures, materials, prefabs, sounds and the
+// environment. Keeps built-in names and glTF suffixes.
+void mapFiles(Level& level, const std::function<std::string(const std::filesystem::path&)>& fn);
 // Appends copies. A copied child of a copied parent links to the parent's copy. Returns the copies' indices.
 std::vector<int> duplicateObjects(Level& level, const std::vector<int>& objects);
 // Prefabs are level files with one root (index 0) and its descendants. savePrefab writes objects[root] and
@@ -287,6 +292,7 @@ void writeRecent(const std::filesystem::path& file, const std::vector<RecentProj
 // Moves project to the front with the current time.
 std::vector<RecentProject> touchRecent(std::vector<RecentProject> list, const Project& project);
 // Rebuilds every prefab instance's parts from its file. Rebuilt parts move to the end of the object list.
+// Plants keep their source: the part with the same name, or else in the same place in the file.
 // With keepMissing, an instance whose file cannot be read keeps its parts and a warning is logged;
 // otherwise the error is thrown. Prefabs inside prefabs are not linked: nested links are cleared.
 void refreshPrefabs(Level& level, bool keepMissing);

@@ -203,7 +203,7 @@ struct Listener : JPH::ContactListener {
 // group bit) when scenes grow past a few thousand bodies.
 struct Physics::Data {
     Level level;
-    JPH::TempAllocatorImpl temp{16 * 1024 * 1024};
+    JPH::TempAllocatorImplWithMallocFallback temp{16 * 1024 * 1024};
     JPH::JobSystemThreadPool jobs{JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, 3};
     JPH::BroadPhaseLayerInterfaceMask layers{1};
     JPH::ObjectLayerPairFilterMask pairs;
@@ -282,7 +282,8 @@ Physics::Physics(const Level& level) {
     auto& d = *data;
     d.level = level;
     d.layers.ConfigureLayer(JPH::BroadPhaseLayer(0), 0xffff, 0);
-    d.system.Init(2048, 0, 8192, 4096, d.layers, d.broad, d.pairs);
+    d.system.Init(2048, 0, 65536, 32768, // Bodies, mutexes, pairs, contacts: a full level of boxes edge to edge has 13,000 pairs.
+                  d.layers, d.broad, d.pairs);
     d.system.SetContactListener(&d.listener);
     // Bodies that a joint connects pass through each other.
     JPH::Ref<JPH::GroupFilterTable> joined;

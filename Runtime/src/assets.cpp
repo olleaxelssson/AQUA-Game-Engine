@@ -376,6 +376,11 @@ template <class Fn> static void mapFiles(Object& o, Fn fn) {
         if (!file->empty())
             *file = fn(*file);
 }
+void mapFiles(Level& level, const std::function<std::string(const std::filesystem::path&)>& fn) {
+    level.environment = mapFile(level.environment, fn);
+    for (auto& o : level.objects)
+        mapFiles(o, fn);
+}
 // Path helpers for files that store paths relative to themselves.
 static auto relativeTo(const std::filesystem::path& file) {
     return [dir = std::filesystem::absolute(file).parent_path()](const std::filesystem::path& p) {
@@ -929,7 +934,13 @@ Level Level::load(const std::filesystem::path& path) {
             }
         }
     level.validate();
-    refreshPrefabs(level, true);
+    auto saved = level;
+    try {
+        refreshPrefabs(level, true);
+    } catch (const std::exception& e) { // For example, more objects than a level can have.
+        warn("assets", "{}: a changed prefab does not fit: {} Keeping the saved parts of all prefabs.", path.string(), e.what());
+        level = std::move(saved);
+    }
     return level;
 }
 static std::vector<int> subtree(const Level& level, int root) { // root first, then descendants in order.
@@ -992,6 +1003,26 @@ void refreshPrefabs(Level& level, bool keepMissing) {
             continue;
         }
         auto ids = subtree(level, i);
+        // Plants that copy an old part must copy its replacement. Until that exists, they copy the root. sources has the
+        // number of the new part for each kind of plant in the level, in order. 0: not a part of this instance.
+        std::vector<int> sources;
+        for (int j = 0; j < int(level.objects.size()); j++)
+            if (!std::binary_search(ids.begin(), ids.end(), j))
+                mapPlants(level.objects[j], [&](int source) {
+                    size_t k = 0;
+                    if (source != i && std::binary_search(ids.begin(), ids.end(), source)) {
+                        auto& name = level.objects[source].name;
+                        k = std::lower_bound(ids.begin(), ids.end(), source) - ids.begin();
+                        if (k >= parts.size() || parts[k].name != name)
+                            if (auto same = std::find_if(parts.begin() + 1, parts.end(), [&](auto& p) { return p.name == name; }); same != parts.end())
+                                k = same - parts.begin();
+                        if (k >= parts.size())
+                            return source; // No replacement: its plants go with it.
+                        source = i;
+                    }
+                    sources.push_back(int(k));
+                    return source;
+                });
         removeObjects(level, {ids.begin() + 1, ids.end()}); // Descendants follow i, so i stays valid.
         auto& root = level.objects[i];
         auto kept = root;
@@ -1010,6 +1041,17 @@ void refreshPrefabs(Level& level, bool keepMissing) {
             level.objects.push_back(std::move(o));
         }
         mapPlants(level.objects[i], [&](int k) { return k == 0 ? i : k + offset; });
+        size_t n = 0;
+        for (int j = 0; j <= offset; j++) {
+            auto& terrain = level.objects[j].terrain;
+            if (j == i || !terrain || terrain->kinds.empty())
+                continue;
+            auto next = std::make_shared<Terrain>(*terrain);
+            for (auto& kind : next->kinds)
+                if (int k = sources.at(n++))
+                    kind.object = k + offset;
+            terrain = std::move(next);
+        }
     }
     level.validate();
 }
@@ -1101,11 +1143,9 @@ size_t packLevel(Level level, const std::filesystem::path& folder) {
         }
         return to;
     };
-    level.environment = mapFile(level.environment, pack);
-    for (auto& o : level.objects) {
+    for (auto& o : level.objects)
         o.prefab.clear(), o.materialFile.clear(); // The level holds their contents.
-        mapFiles(o, pack);
-    }
+    mapFiles(level, pack);
     releaseImports();
     fs::create_directories(folder);
     level.save(folder / "game.level");

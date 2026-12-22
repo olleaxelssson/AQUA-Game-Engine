@@ -121,7 +121,7 @@ class Player : public entry::AppI {
             mouse.open();
         });
     }
-    template <class Fn> void attempt(Fn fn) {
+    template <class Fn> void attempt(Fn fn, const char* title = "The game cannot start") {
         try {
             fn();
         } catch (const std::exception& e) {
@@ -129,8 +129,10 @@ class Player : public entry::AppI {
             error("player", "{}", e.what());
             if (automated)
                 std::ofstream("player-error.txt") << e.what();
-            else
-                MessageBoxA(HWND(entry::getNativeWindowHandle(entry::kDefaultWindowHandle)), e.what(), "The game cannot start", MB_ICONERROR);
+            else {
+                entry::setMouseLock(entry::kDefaultWindowHandle, false);
+                MessageBoxA(HWND(entry::getNativeWindowHandle(entry::kDefaultWindowHandle)), e.what(), title, MB_ICONERROR);
+            }
         }
     }
     void step(float dt) {
@@ -157,6 +159,11 @@ class Player : public entry::AppI {
         ui::End();
     }
     bool update() override {
+        bool more = false;
+        attempt([&] { more = play(); }, "The game stopped");
+        return more;
+    }
+    bool play() {
         if (failed || quit || entry::processEvents(width, height, debug, flags, &pointer))
             return false;
         timer.frame();
