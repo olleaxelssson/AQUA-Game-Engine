@@ -14,20 +14,22 @@ See [Docs/ROADMAP.md](Docs/ROADMAP.md) for the status of every engine system and
 | `Studio/` | The editor and its project hub. It builds to **AQUA.exe** in this folder. Double-click it to start. |
 | `Player/` | The program that Studio copies when it exports a game. See [Docs/Export.md](Docs/Export.md). |
 | `GameScripts/` | Your C++ scripts for objects. Studio makes and builds them. See [Docs/Components.md](Docs/Components.md). |
-| `Highland/` | The driving test client. Start it with **Highland.cmd**. |
-| `Slipline/` | The time-attack racer. Start it with **Slipline.cmd**. See [Docs/Slipline.md](Docs/Slipline.md). |
-| `Emberline/` | The story adventure, opening section. Start it with **Emberline.cmd**. See [Docs/Emberline.md](Docs/Emberline.md). |
-| `Firstlight/` | The incremental game. Start it with **Firstlight.cmd**. See [Docs/Firstlight.md](Docs/Firstlight.md). |
+| `Highland/` | The driving test client. Start it with **Highland.aqua**. |
+| `Slipline/` | The time-attack racer. Start it with **Slipline.aqua**. See [Docs/Slipline.md](Docs/Slipline.md). |
+| `Emberline/` | The story adventure, opening section. Start it with **Emberline.aqua**. See [Docs/Emberline.md](Docs/Emberline.md). |
+| `Firstlight/` | The incremental game. Start it with **Firstlight.aqua**. See [Docs/Firstlight.md](Docs/Firstlight.md). |
 | `ThirdParty/` | External source trees: bgfx, bx, bimg, bgfx.cmake (with local changes), tinyrenderer, JoltPhysics, tinyobjloader. |
-| `Scripts/` | Build and test scripts: BuildEngine.cmd, BuildStudio.cmd, BuildWorld.cmd, build.cmd, TestStudio.ps1, TestDeveloper.ps1, TestWorld.ps1, TestSlipline.ps1, TestEmberline.ps1, Test.ps1, TestSwitch.ps1, and the demo launchers. |
+| `Scripts/` | Build and test scripts: BuildEngine.cmd, BuildStudio.cmd, BuildWorld.cmd, build.cmd, TestStudio.ps1, TestLaunch.ps1, TestDeveloper.ps1, TestWorld.ps1, TestSlipline.ps1, TestEmberline.ps1, Test.ps1, TestSwitch.ps1, and the demo launchers. |
 | `Docs/` | Roadmap, development log and the Studio guide. |
 | `build/` | Generated: compiled programs (`build/cmake/bgfx`), the engine build (`build/engine`), test captures and logs (`build/logs`). Safe to delete; the scripts recreate it, except `build/bgfx.cmake/bin/shaderc.exe` (see Docs/Studio.md). |
+
+The `.aqua` files start the games and the editor. To open them with a double-click, start **AQUA.exe**, select **Settings** and click **Open .aqua files with AQUA** once. See [Docs/Aqua-files.md](Docs/Aqua-files.md).
 
 The scripts work from any folder. For example, run `Scripts\BuildStudio.cmd`, or `powershell -File Scripts\TestStudio.ps1`.
 
 ## Studio scene editor
 
-Open **AQUA.exe**, or **Studio.cmd** for the same with options. Select an object, edit its material or collider and press Play. Import OBJ, glTF or GLB models with Import model or by dropping them on the window. Run **Scripts\BuildStudio.cmd** to rebuild. See [Studio and the engine runtime](Docs/Studio.md) for controls, imports, tests and limitations. Studio.level and Highland.scene use separate formats.
+Open **AQUA.exe**. Select an object, edit its material or collider and press Play. Import OBJ, glTF or GLB models with Import model or by dropping them on the window. Run **Scripts\BuildStudio.cmd** to rebuild. See [Studio and the engine runtime](Docs/Studio.md) for controls, imports, tests and limitations. Studio.level and Highland.scene use separate formats.
 
 ## Reusable C++ engine
 
@@ -35,7 +37,7 @@ Run **Scripts\BuildEngine.cmd** to build Engine::Runtime and test it independent
 
 ## Highland 02 driving sandbox
 
-Open **Highland.cmd**. For a direct start on another renderer, run **Highland.cmd --vk** or **Highland.cmd --gl**. Use **Scripts\BuildWorld.cmd** to rebuild this program and its checks. The full **Scripts\build.cmd** also builds the original demos.
+Open **Highland.aqua**. For a direct start on another renderer, run `AQUA.exe Highland.aqua --vk` or `--gl` from a command prompt. Use **Scripts\BuildWorld.cmd** to rebuild this program and its checks. The full **Scripts\build.cmd** also builds the original demos.
 
 - Use W and S for forward and reverse. Use A and D to steer. Hold Space to brake. F7 toggles VSync. Esc exits.
 - Driving assist is on at startup for a new scene. Hold W to follow bends and keep a time gap to traffic. Steer with A or D to change the lateral target. Release the key to hold the new offset. Clear Driving assist for manual steering and throttle. Changing assist starts a new recording.
@@ -62,7 +64,7 @@ The 1,480 kg car uses an axle-level tire model with limited combined grip, longi
 
 ## Original demos
 
-Run **Scripts\Run.cmd** to see the rotating cubes and the CPU render. Run **Scripts\Lighting.cmd** to change the material and environment on a 3D model. Press Esc to exit.
+Open **Scripts\Cubes.aqua** to see the rotating cubes and the CPU render. Open **Scripts\Lighting.aqua** to change the material and environment on a 3D model. Press Esc to exit.
 
 ## Build and test
 

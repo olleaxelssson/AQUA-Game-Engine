@@ -1087,7 +1087,7 @@ int run(int argc, char** argv) {
         auto root = fs::absolute("project-test");
         fs::remove_all(root);
         auto game = createProject(root / "My Game", "My Game", true, assets);
-        CHECK(fs::exists(root / "My Game/project.engine") && fs::exists(root / "My Game/Assets/Models/crystal.obj.meta") &&
+        CHECK(fs::exists(root / "My Game/My Game.aqua-proj") && fs::exists(root / "My Game/Assets/Models/crystal.obj.meta") &&
               fs::exists(root / "My Game/Assets/Textures/grid.ppm") && fs::exists(root / "My Game/Assets/Materials/steel.material"))
         CHECK(assetId(root / "My Game/Assets/Models/crystal.obj") == assetId(assets / "crystal.obj")) // IDs travel.
         { // The copied prefab now points at the copied material in its own folder.
@@ -1117,8 +1117,30 @@ int run(int argc, char** argv) {
         CHECK(refused([&] { createProject(root / "My Game", "Again", false, assets); })) // Folder not empty.
         CHECK(refused([&] { createProject(root / "Bad", "a/b", false, assets); }))
         CHECK(refused([&] { Project::load(root); }))
-        std::ofstream(root / "Blank/project.engine") << "PROJECT1 \"Blank\" \"../outside.level\"";
+        CHECK(Project::load(game.file).folder == game.folder && Project::load(root / "My Game").file == game.file)
+        { // A project from before .aqua-proj opens, and saving renames its file.
+            fs::rename(empty.file, root / "Blank/project.engine");
+            auto old = Project::load(root / "Blank");
+            CHECK(old.name == "Blank" && old.file.filename() == "project.engine")
+            old.save();
+            CHECK(!fs::exists(root / "Blank/project.engine") && projectFile(root / "Blank") == empty.file && Project::load(empty.file).name == "Blank")
+        }
+        std::ofstream(empty.file) << "PROJECT1 \"Blank\" \"../outside.level\"";
         CHECK(refused([&] { Project::load(root / "Blank"); }))
+        { // Launch files.
+            auto launch = [&](const char* text) {
+                std::ofstream(root / "a.aqua") << text;
+                return Launch::load(root / "a.aqua");
+            };
+            auto play = launch("AQUA1\nproject \"Sub\\My Game\"\nplay\n");
+            CHECK(play.play && play.project == root / "Sub/My Game" && play.game.empty())
+            auto level = launch("AQUA1\nopen \"../x.level\"\ncommands \"c.txt\"");
+            CHECK(level.open == (root / "../x.level").lexically_normal() && level.commands == root / "c.txt" && !level.play)
+            CHECK(launch("AQUA1\ngame \"example-01-cubes\"").game == "example-01-cubes")
+            for (auto bad : {"", "AQUA1", "AQUA2\ngame \"A\"", "AQUA1\ngame", "AQUA1\ngame \"../../cmd\"", "AQUA1\ngame \"C:\\cmd\"", "AQUA1\nplay",
+                             "AQUA1\nrun \"x\"", "AQUA1\ngame \"A\" open \"x\"", "AQUA1\nopen \"x\" play"})
+                CHECK(refused([&] { launch(bad); }))
+        }
         auto list = touchRecent({}, game);
         list = touchRecent(list, empty);
         list = touchRecent(list, game); // Moves to the front, no duplicate.

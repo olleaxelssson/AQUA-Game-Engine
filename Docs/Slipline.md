@@ -1,6 +1,6 @@
 # Slipline
 
-Slipline is a time-attack racer on roads above the sea. Start it with **Slipline.cmd**. Add `--vk` or `--gl` to use a different graphics API.
+Slipline is a time-attack racer on roads above the sea. Start it with **Slipline.aqua**. Use `AQUA.exe Slipline.aqua --vk` or `--gl` to use a different graphics API.
 
 ## Play
 
@@ -67,4 +67,4 @@ The game does not start a track that the autopilot cannot complete.
 | `main.cpp` | Window, input, camera, HUD and menus. |
 | `checks.cpp` | Automated checks. |
 
-Run `Scripts\BuildWorld.cmd` to build and `Scripts\TestSlipline.ps1` to test. `Slipline.cmd --d3d11 --demo 2` shows the autopilot on track 2.
+Run `Scripts\BuildWorld.cmd` to build and `Scripts\TestSlipline.ps1` to test. `AQUA.exe Slipline.aqua --d3d11 --demo 2` shows the autopilot on track 2.

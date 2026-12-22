@@ -5,7 +5,7 @@ An incremental game on the engine. Strike a crystal for light, buy things that m
 ## Play
 
 1. Build once with `Scripts/BuildWorld.cmd`.
-2. Start **Firstlight.cmd**.
+2. Start **Firstlight.aqua**.
 3. Click the crystal, or press Space. Buy a firefly at 15 light.
 
 - Keys: 1 to 6 buy, F buys Focus for stronger strikes, B changes the amount (x1, x10, Max), M sets the sound.

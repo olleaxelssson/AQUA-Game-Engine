@@ -1,6 +1,6 @@
 # Studio developer tools and cutscenes
 
-Start Studio.cmd and open a project. The **Developer** button is in the top bar. The cutscene editor is in **Tools**.
+Start AQUA.exe and open a project. The **Developer** button is in the top bar. The cutscene editor is in **Tools**.
 
 ## Developer menu
 
@@ -15,7 +15,7 @@ Start Studio.cmd and open a project. The **Developer** button is in the top bar.
 | Walk through the scene | Select **Walk in scene**. Use W, A, S and D. Hold the right button to look. Shift runs and Space jumps. Esc stops. Set the floor's body to Static first. |
 | Take a picture | Select **Take screenshot**. The file goes to the Screenshots folder in the engine folder. |
 
-Type a setting name to read it, or a name and a value to change it, for example `fog 0.02`. Changes to the scene support Undo. To run the same commands again, write them in a text file and type `run file.txt`. Studio also runs a file at start: `Studio.cmd --run file.txt`. A file stops at its first error.
+Type a setting name to read it, or a name and a value to change it, for example `fog 0.02`. Changes to the scene support Undo. To run the same commands again, write them in a text file and type `run file.txt`. Studio also runs a file at start: `AQUA.exe --run file.txt`. A file stops at its first error.
 
 ## Move and arrange
 

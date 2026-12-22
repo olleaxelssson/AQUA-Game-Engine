@@ -27,6 +27,7 @@
 #include <fstream>
 #include "check.hpp"
 #include "flux.hpp"
+#include "launch.hpp"
 #include "../Highland/scene.h"
 
 using namespace engine;
@@ -61,15 +62,24 @@ std::string extension(const std::string& path) {
     std::transform(e.begin(), e.end(), e.begin(), [](unsigned char c) { return char(std::tolower(c)); });
     return e;
 }
+// Read before the window opens, so that a game's .aqua file does not show the editor first.
+const std::vector<std::string> arguments = [] {
+    try {
+        return launch::arguments(__argc, __argv);
+    } catch (const std::exception& e) {
+        bool automated = std::any_of(__argv, __argv + __argc, [](auto a) { return !std::strcmp(a, "--screenshot"); });
+        if (!automated)
+            MessageBoxA(nullptr, e.what(), "AQUA cannot open this file", MB_OK | MB_ICONERROR);
+        ExitProcess(1);
+    }
+}();
 struct Studio : entry::AppI {
     using AppI::AppI;
     // The engine's own files (shaders, sample assets, layout, logs) stay where Studio started. A project
     // becomes the working folder, so Content and level paths are the project's.
     const fs::path engineRoot = [] {
         if (!fs::exists("Runtime/shaders")) { // Started from another folder: use the program's own.
-            wchar_t path[32768]{};
-            GetModuleFileNameW(nullptr, path, DWORD(std::size(path)));
-            fs::current_path(fs::path(path).parent_path());
+            fs::current_path(launch::program().parent_path());
         }
         return fs::current_path();
     }();
@@ -160,7 +170,12 @@ struct Studio : entry::AppI {
     float angle = .32f, elevation = .38f, distance = 10;
     Stats stats;
     int preferredApi = 0;
-    void init(int argc, const char* const* argv, uint32_t w, uint32_t h) override {
+    void init(int, const char* const*, uint32_t w, uint32_t h) override {
+        std::vector<const char*> words;
+        for (auto& a : arguments)
+            words.push_back(a.c_str());
+        const int argc = int(words.size());
+        const char* const* argv = words.data();
         width = w;
         height = h;
         Args args(argc, argv);
@@ -449,9 +464,9 @@ struct Studio : entry::AppI {
         thumbs.clear();
         previewing.clear();
     }
-    // Loads the project's start level first, so a failure leaves the editor as it was.
-    void openProject(const fs::path& folder) {
-        auto next = Project::load(folder);
+    // Loads the project's start level first, so a failure leaves the editor as it was. path: the folder or the file.
+    void openProject(const fs::path& path) {
+        auto next = Project::load(path);
         forgetCaches(); // Content's workers use paths relative to the working folder.
         auto previous = fs::current_path();
         fs::current_path(next.folder); // Level paths resolve against the working folder.
@@ -474,6 +489,12 @@ struct Studio : entry::AppI {
         if (!automated && fs::exists(autosavePath()) &&
             fs::last_write_time(autosavePath()) > fs::last_write_time(file))
             recovery = autosavePath();
+        if (next.file.extension() != ".aqua-proj")
+            try {
+                next.save(); // Gives an earlier project its .aqua-proj file.
+            } catch (const std::exception& e) {
+                warn("studio", "Cannot update the project file: {}", e.what());
+            }
         browseDir = fs::exists(next.folder / "Assets") ? next.folder / "Assets" : next.folder;
         project = next;
         readMatch();
@@ -536,10 +557,10 @@ struct Studio : entry::AppI {
         check.mark("new project");
         ui::SameLine();
         if (ui::Button("Add existing...", {138*scaleFactor(), 32*scaleFactor()})) {
-            auto path = pickFile("Engine project (project.engine)\0project.engine\0");
+            auto path = pickFile("AQUA project (*.aqua-proj)\0*.aqua-proj;project.engine\0");
             if (!path.empty())
                 try {
-                    auto added = Project::load(fs::path(path).parent_path());
+                    auto added = Project::load(path);
                     recent = touchRecent(recent, added);
                     writeRecent(recentFile, recent);
                 } catch (const std::exception& e) {
@@ -570,7 +591,7 @@ struct Studio : entry::AppI {
         if (recent.empty()) {
             ui::Dummy({0, 20});
             ui::TextUnformatted("Your library is empty");
-            ui::TextDisabled("Create a sample scene with New project or choose an existing project.engine file.");
+            ui::TextDisabled("Create a sample scene with New project or choose an existing .aqua-proj file.");
         } else if (ui::BeginTable("projects", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH, {w, 0})) {
             ui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch, 1);
             ui::TableSetupColumn("Folder", ImGuiTableColumnFlags_WidthStretch, 2.2f);
@@ -583,7 +604,7 @@ struct Studio : entry::AppI {
                     continue;
                 ++found;
                 ui::PushID(r.folder.string().c_str());
-                bool missing = !fs::exists(r.folder / "project.engine");
+                bool missing = projectFile(r.folder).empty();
                 ui::TableNextRow(0, 40);
                 ui::TableNextColumn();
                 ui::AlignTextToFramePadding();

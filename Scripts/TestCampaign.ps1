@@ -4,7 +4,7 @@ $root=Join-Path $engine ('build/studio-checks/'+[guid]::NewGuid().ToString('N'))
 $game=Join-Path $root 'Projects/Flux Run'
 New-Item "$root/Runtime","$game/Levels","$game/Assets" -ItemType Directory -Force | Out-Null
 Copy-Item "$engine/Runtime/shaders","$engine/Runtime/assets" "$root/Runtime" -Recurse
-Copy-Item "$engine/Projects/Flux Run/project.engine" $game
+Copy-Item "$engine/Projects/Flux Run/Flux Run.aqua-proj" $game
 Copy-Item "$engine/Projects/Flux Run/Levels/Main.level" "$game/Levels"
 New-Item "$root/.studio-test" -ItemType File | Out-Null
 Write-Output $root

@@ -1,0 +1,75 @@
+// What a double-click on an .aqua or .aqua-proj file does, and the link in Windows that makes it work.
+#pragma once
+#include <engine/studio.hpp>
+#include <windows.h>
+#include <shlobj.h>
+#include <stdexcept>
+#include <string>
+#include <vector>
+namespace launch {
+namespace fs = std::filesystem;
+inline fs::path program() {
+    wchar_t path[32768]{};
+    GetModuleFileNameW(nullptr, path, DWORD(std::size(path)));
+    return path;
+}
+// Starts a game from the engine's build folder. Without options it uses Direct3D 11, as the games expect.
+inline void startGame(const std::string& name, const std::vector<std::string>& options) {
+    auto folder = program().parent_path() / "build/cmake/bgfx";
+    auto exe = folder / (name + ".exe");
+    if (!fs::exists(exe))
+        throw std::runtime_error(name + " is not built. Run Scripts/BuildWorld.cmd, or Scripts/build.cmd for the original demos.");
+    auto line = L"\"" + exe.wstring() + L"\"";
+    for (auto& o : options.empty() ? std::vector<std::string>{"--d3d11"} : options)
+        line += L" \"" + fs::path(o).wstring() + L"\"";
+    STARTUPINFOW start{sizeof(start)};
+    PROCESS_INFORMATION process{};
+    if (!CreateProcessW(exe.c_str(), line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, folder.c_str(), &start, &process))
+        throw std::runtime_error("Cannot start " + exe.string());
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+}
+// Replaces a file in the first argument with the options it stands for. Starts the game and exits for a game's file.
+inline std::vector<std::string> arguments(int argc, char** argv) {
+    std::vector<std::string> out(argv, argv + argc);
+    if (argc < 2)
+        return out;
+    fs::path file = argv[1];
+    std::vector<std::string> rest(argv + 2, argv + argc);
+    auto type = file.extension().string();
+    if (_stricmp(type.c_str(), ".aqua-proj") == 0)
+        out = {argv[0], "--project", fs::absolute(file).string()};
+    else if (_stricmp(type.c_str(), ".aqua") == 0) {
+        auto l = engine::Launch::load(file);
+        if (!l.game.empty()) {
+            startGame(l.game, rest);
+            ExitProcess(0);
+        }
+        out = {argv[0]};
+        if (!l.project.empty())
+            out.insert(out.end(), {"--project", l.project.string()});
+        if (!l.open.empty())
+            out.insert(out.end(), {"--open", l.open.string()});
+        if (!l.commands.empty())
+            out.insert(out.end(), {"--run", l.commands.string()});
+        if (l.play)
+            out.push_back("--play");
+    } else
+        return out;
+    out.insert(out.end(), rest.begin(), rest.end());
+    return out;
+}
+// Makes this program open both file types for the current user. classes is a key under HKEY_CURRENT_USER.
+inline void linkFiles(const std::wstring& classes = L"Software\\Classes\\") {
+    auto set = [&](const std::wstring& key, const std::wstring& value) {
+        if (RegSetKeyValueW(HKEY_CURRENT_USER, (classes + key).c_str(), nullptr, REG_SZ, value.c_str(), DWORD((value.size() + 1) * sizeof(wchar_t))))
+            throw std::runtime_error("Windows did not accept the file link");
+    };
+    for (auto [type, id, name] : {std::tuple{L".aqua", L"AQUA.Launch", L"AQUA launcher"}, {L".aqua-proj", L"AQUA.Project", L"AQUA project"}}) {
+        set(id, name);
+        set(std::wstring(id) + L"\\shell\\open\\command", L"\"" + program().wstring() + L"\" \"%1\"");
+        set(type, id);
+    }
+    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+}
+} // namespace launch

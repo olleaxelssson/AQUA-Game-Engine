@@ -222,13 +222,25 @@ Level starterLevel(const std::filesystem::path& models, const std::filesystem::p
 inline Level starterLevel(const std::filesystem::path& assets) { return starterLevel(assets, assets); }
 // The project subfolder for a file type: "Models", "Textures", "Materials", "Prefabs" or "Levels"; "" for others.
 std::string assetFolder(const std::filesystem::path& file);
-// A project is a folder with "project.engine": its name and the start level, relative to the folder.
+// A project is a folder with "<name>.aqua-proj": its name and the start level, relative to the folder. load takes the
+// folder or the file. It also reads "project.engine", the earlier name, and save replaces that file.
 struct Project {
     std::string name;
     std::string level = "Levels/Main.level";
-    std::filesystem::path folder; // Absolute.
-    static Project load(const std::filesystem::path& folder);
-    void save() const;
+    std::filesystem::path folder, file; // Absolute.
+    static Project load(const std::filesystem::path& path);
+    void save();
+};
+// The project file in a folder, or an empty path.
+std::filesystem::path projectFile(const std::filesystem::path& folder);
+// An .aqua file: what the editor does when it opens the file. AQUA1, then lines of: game "Name" (a program in the
+// engine's build folder), or project "folder or file", open "level", commands "file" and play. Paths are relative to the
+// file and become absolute.
+struct Launch {
+    std::string game;
+    std::filesystem::path project, open, commands;
+    bool play = false;
+    static Launch load(const std::filesystem::path& file);
 };
 // Makes Assets/{Models,Textures,Materials,Prefabs} and Levels, a start level and the project file in an empty
 // or new folder. starter sorts engineAssets into those folders (copyAssets) and saves the sample scene;

@@ -21,7 +21,7 @@ This review compared published editor documentation with Studio's working interf
 
 ## Walkthrough
 
-1. Launch Studio.cmd. Create a sample project or continue without one. A project can be reopened through Projects after unsaved tabs are handled.
+1. Launch AQUA.exe. Create a sample project or continue without one. A project can be reopened through Projects after unsaved tabs are handled.
 2. Enter **plinth** in Find object. Double-click the result, then clear the field with X. Verify that the Inspector still shows the same object. Filtering does not deselect hidden objects. Check the selection count before cloning or deleting.
 3. Press **Ctrl+K**, type **rot** and press **Enter**. Press **W** for Move. Use the three dots beside Snap to edit increments. Holding Ctrl during a drag inverts snapping.
 4. Press **Ctrl+Space** to expand the view. Press it again or click Restore. Use Play, Pause, Step and Stop for simulation. Inspect the mode text in the lower left.

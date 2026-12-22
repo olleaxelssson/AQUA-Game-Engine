@@ -37,8 +37,8 @@ $hub=(Get-Content "$root/ui.log") -join ','
 if($hub -ne '4 14 0 0 0 0 0,34 10 0 0 1 0 0,46 10 0 0 0 1 1,60 10 0 0 1 0 0,90 10 0 0 0 0 1'){throw "Unexpected hub state $hub"}
 if((Get-Content "$root/scale.log") -ne '125'){throw 'UI scale did not survive relaunch'}
 $game="$root/Projects/Test Game"
-foreach($f in 'project.engine','Levels/Main.level','Assets/Models/beacon.glb','Assets/Models/crystal.obj.meta','Assets/Textures/grid.ppm','Assets/Prefabs/crate.prefab'){if(!(Test-Path "$game/$f")){throw "New project has no $f"}}
-if((Get-Content "$game/project.engine") -join ' ' -ne 'PROJECT1 "Test Game" "Levels/Main.level"'){throw 'Unexpected project file'}
+foreach($f in 'Test Game.aqua-proj','Levels/Main.level','Assets/Models/beacon.glb','Assets/Models/crystal.obj.meta','Assets/Textures/grid.ppm','Assets/Prefabs/crate.prefab'){if(!(Test-Path "$game/$f")){throw "New project has no $f"}}
+if((Get-Content "$game/Test Game.aqua-proj") -join ' ' -ne 'PROJECT1 "Test Game" "Levels/Main.level"'){throw 'Unexpected project file'}
 if(Select-String -Quiet -SimpleMatch 'Runtime/assets' "$game/Levels/Main.level"){throw 'Project level points outside the project'}
 if((Get-Content "$root/Studio.projects") -join ' ' -ne 'RECENT1'){throw 'Project was not removed from the list'}
 if((Select-String -SimpleMatch 'Opened project Test Game' "$root/Studio.log").Count -ne 2){throw 'Project did not open twice'}

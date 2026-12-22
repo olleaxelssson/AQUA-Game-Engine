@@ -2,6 +2,14 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-22 (34) — AQUA's own file types
+
+- A project file is now `<name>.aqua-proj`. `project.engine` still opens and is converted at that time. `Project::load` takes the folder or the file.
+- `.aqua` launchers replace the `.cmd` launchers. `Launch` in the engine reads them, and `Studio/launch.hpp` acts on them before the window opens. `Studio.cmd` is gone: AQUA.exe does the same. The build scripts stay `.cmd`. See [Aqua-files.md](Aqua-files.md).
+- Settings has a button that links both types to AQUA.exe for the current Windows user.
+- A launcher takes the name of a game only, so a file from another person cannot start any program.
+- Verified: core tests, new TestLaunch, TestStudio, TestDeveloper, TestExport, TestCampaign, TestDirector and Test. The Windows link was written to a separate registry key and read back. A real double-click was not tried.
+
 ## 2026-12-22 (33) — The editor is AQUA.exe
 
 - The Studio target now builds `AQUA.exe` in the engine folder, in place of `build/cmake/bgfx/Studio.exe`. The window, the top bar and the messages say AQUA. The launchers, `RebuildStudio.cmd` and the tests use the new file.

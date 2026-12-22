@@ -63,8 +63,20 @@ static void checkName(const std::string& name) {
         name.find_first_not_of(' ') == name.npos || name.back() == '.' || name.back() == ' ')
         throw std::runtime_error("Use a project name of 1 to 64 characters without / \\ : * ? \" < > |");
 }
-Project Project::load(const fs::path& folder) {
-    std::ifstream f(folder / "project.engine");
+fs::path projectFile(const fs::path& folder) {
+    std::error_code ec;
+    fs::path found;
+    for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec))
+        if (it->path().extension() == ".aqua-proj" && (found.empty() || it->path() < found))
+            found = it->path();
+    if (found.empty() && fs::exists(folder / "project.engine", ec))
+        found = folder / "project.engine";
+    return found;
+}
+Project Project::load(const fs::path& path) {
+    auto file = fs::is_directory(path) ? projectFile(path) : path;
+    auto folder = fs::is_directory(path) ? path : fs::absolute(path).parent_path();
+    std::ifstream f(file);
     std::string magic, extra;
     Project p;
     if (!(f >> magic) || magic != "PROJECT1")
@@ -75,13 +87,54 @@ Project Project::load(const fs::path& folder) {
     if (p.level.empty() || fs::path(p.level).is_absolute() || p.level.find("..") != p.level.npos)
         throw std::runtime_error("The start level must be inside the project: " + p.level);
     p.folder = fs::absolute(folder).lexically_normal();
+    p.file = fs::absolute(file).lexically_normal();
     return p;
 }
-void Project::save() const {
+void Project::save() {
     checkName(name);
-    std::ofstream f(folder / "project.engine");
+    auto target = file.extension() == ".aqua-proj" ? file : folder / (name + ".aqua-proj");
+    std::ofstream f(target);
     f.exceptions(std::ios::failbit | std::ios::badbit);
     f << "PROJECT1\n" << std::quoted(name) << "\n" << std::quoted(level) << "\n";
+    f.close();
+    file = target;
+    fs::remove(folder / "project.engine"); // Only after the new file is complete.
+}
+Launch Launch::load(const fs::path& file) {
+    std::ifstream f(file);
+    std::string word;
+    if (!(f >> word) || word != "AQUA1")
+        throw std::runtime_error("Not an AQUA file: " + file.string());
+    Launch l;
+    auto folder = fs::absolute(file).parent_path();
+    auto text = [&] {
+        std::string s;
+        if (!(f >> std::quoted(s, '"', '\x1')) || s.empty()) // Not the usual escape character, so that a\b stays a path.
+            throw std::runtime_error("Missing text after " + word + " in " + file.string());
+        return s;
+    };
+    while (f >> word)
+        if (word == "game")
+            l.game = text();
+        else if (word == "project")
+            l.project = (folder / text()).lexically_normal();
+        else if (word == "open")
+            l.open = (folder / text()).lexically_normal();
+        else if (word == "commands")
+            l.commands = (folder / text()).lexically_normal();
+        else if (word == "play")
+            l.play = true;
+        else
+            throw std::runtime_error("Unknown word " + word + " in " + file.string());
+    // A name only, so that a file from someone else cannot start any program on the computer.
+    if (!std::all_of(l.game.begin(), l.game.end(), [](unsigned char c) { return std::isalnum(c) || c == '-' || c == '_'; }))
+        throw std::runtime_error("Use the name of a game, without a folder, in " + file.string());
+    bool editor = !l.project.empty() || !l.open.empty() || !l.commands.empty();
+    if (l.game.empty() ? !editor : editor || l.play)
+        throw std::runtime_error("Use either a game, or a project, level or commands, in " + file.string());
+    if (l.play && l.project.empty())
+        throw std::runtime_error("play needs a project in " + file.string());
+    return l;
 }
 Project createProject(const fs::path& folder, const std::string& name, bool starter, const fs::path& engineAssets) {
     checkName(name);

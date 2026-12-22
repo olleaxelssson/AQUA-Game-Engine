@@ -1,6 +1,6 @@
 # Breakwater
 
-Run Play Breakwater.cmd for an offline match or Edit Breakwater.cmd for Studio. Both use the local Studio build. Choose Deploy or press Enter. The first side to win three rounds takes the match.
+Run Play Breakwater.aqua for an offline match or Edit Breakwater.aqua for Studio. Both use the local Studio build. Choose Deploy or press Enter. The first side to win three rounds takes the match.
 
 Clear all guards, or stand in the cyan zone at A, hold E for two uninterrupted seconds and survive until the upload finishes. The yellow A on the north-up radar marks the objective. Red dots are guards with a clear line of sight to you. The opening guard watches the center lane. Try the left route around the stacked containers after dealing with him.
 

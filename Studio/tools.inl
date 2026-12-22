@@ -4,6 +4,7 @@
     bool bigView = false;                    // Small panels at the edges and nearly the whole window for the 3D view.
     std::string normalLayout, restoreLayout; // Of the panels before the big view, and what to load before the next frame.
     bool worldAxes = false;
+    std::string filesLinked;
     bool settingsOpen = false, physicsOpen = false, assetsOpen = false, roadOpen = false;
     bool roadPaused = false, roadLoaded = false;
     std::string roadStatus;
@@ -61,7 +62,7 @@
         auto* vp = ui::GetMainViewport();
         ui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Always, {.5f, .5f});
         ui::SetNextWindowSize(
-            {std::min(vp->Size.x - 16, 410 * scaleFactor()), std::min(vp->Size.y - 32, 496 * scaleFactor())});
+            {std::min(vp->Size.x - 16, 410 * scaleFactor()), std::min(vp->Size.y - 32, 560 * scaleFactor())});
         if (ui::Begin("Editor Settings", &settingsOpen,
                       ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings)) {
             title("INTERFACE");
@@ -99,6 +100,15 @@
             ui::SetNextItemWidth(-1);
             if (ui::Combo("##backend", &preferredApi, "Direct3D 11\0Vulkan\0OpenGL\0") && !automated)
                 std::ofstream(engineRoot / "Studio.renderer") << preferredApi;
+            title("WINDOWS");
+            if (ui::Button(filesLinked.empty() ? "Open .aqua files with AQUA" : filesLinked.c_str()) && !automated)
+                try {
+                    launch::linkFiles();
+                    filesLinked = "Done: double-click an .aqua file";
+                } catch (const std::exception& e) {
+                    filesLinked = e.what();
+                }
+            ui::SetItemTooltip("Windows then starts AQUA when you double-click an .aqua or .aqua-proj file.\nClick again after you move the engine folder.");
             if (ui::Button("Reset layout")) {
                 immersive = false;
                 resetLayout = true;

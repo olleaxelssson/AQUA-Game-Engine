@@ -1,6 +1,6 @@
 # Emberline
 
-Emberline is a third-person story adventure. This version contains the opening section only: *The Lantern Stair*. Start it with **Emberline.cmd**. Add `--vk` or `--gl` to use a different graphics API.
+Emberline is a third-person story adventure. This version contains the opening section only: *The Lantern Stair*. Start it with **Emberline.aqua**. Use `AQUA.exe Emberline.aqua --vk` or `--gl` to use a different graphics API.
 
 Tove Halden is a lighthouse surveyor. Her brother Aksel went to the ruin at Skarn Point and did not come back. Juno waits in the boat and speaks on the radio.
 

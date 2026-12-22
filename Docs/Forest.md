@@ -1,6 +1,6 @@
 # Forest performance test
 
-Open **Forest.cmd**. Studio starts playback with 390 trees and opens **Performance**. Press **F4** to toggle the panel.
+Open **Forest.aqua**. Studio starts playback with 390 trees and opens **Performance**. Press **F4** to toggle the panel.
 
 1. Under **Vegetation**, drag the **Trees** slider from 0 to 10,000. Ctrl-click to enter an exact number.
 2. Keep the camera and **LOD error** fixed. Wait for the GPU graph to settle after each change.

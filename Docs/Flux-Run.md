@@ -1,6 +1,6 @@
 # Flux Run
 
-Run **Play Flux Run.cmd** from the engine folder. To edit the saved game, run **Edit Flux Run.cmd**. The project is in **Projects/Flux Run**. Use the updated build of Studio for campaign support.
+Run **Play Flux Run.aqua** from the engine folder. To edit the saved game, run **Edit Flux Run.aqua**. The project is in **Projects/Flux Run**. Use the updated build of Studio for campaign support.
 
 ## Play
 

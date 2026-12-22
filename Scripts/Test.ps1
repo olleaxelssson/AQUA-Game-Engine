@@ -3,9 +3,11 @@ $ErrorActionPreference = 'Stop'
 Push-Location $EngineRoot
 try {
     $dir = 'build/cmake/bgfx'
-    foreach ($test in @('Run','Lighting')) {
+    foreach ($test in 'Run','Lighting') {
+        $program = @{Run='example-01-cubes';Lighting='example-18-ibl'}[$test]
         $name = 'check-' + [guid]::NewGuid().ToString('N')
-        $process = Start-Process cmd.exe -ArgumentList "/c Scripts\$test.cmd --screenshot $name" -WindowStyle Hidden -PassThru
+        $process = Start-Process "$dir/$program.exe" -WorkingDirectory $dir -ArgumentList "--d3d11 --screenshot $name" -WindowStyle Hidden -PassThru
+        $null = $process.Handle # Keeps the exit code.
         if (!$process.WaitForExit(30000) -or $process.ExitCode -ne 0) { throw "$test failed or timed out" }
         $file = Join-Path $dir "$name.tga"
         $data = [IO.File]::ReadAllBytes((Resolve-Path $file).Path)
