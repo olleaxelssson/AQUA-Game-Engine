@@ -43,6 +43,7 @@ class Canopy : public entry::AppI {
     Clock::time_point previous;
     std::vector<Frame> frames;
     std::map<uint32_t, double> timings;
+    std::map<uint32_t, std::map<std::string, double>> passes; // GPU ms of each view, by frame.
     fs::path results;
     std::vector<std::string> lines;
     std::string error, folder;
@@ -55,6 +56,7 @@ class Canopy : public entry::AppI {
         frames.clear();
         frames.reserve(count * samples);
         timings.clear();
+        passes.clear();
         lines.clear();
         beginStage();
     }
@@ -85,11 +87,13 @@ class Canopy : public entry::AppI {
         folder = std::format("{:%Y%m%d-%H%M%S}Z", std::chrono::floor<std::chrono::milliseconds>(now));
         if (!fs::create_directory(results / folder))
             throw std::runtime_error("Run directory already exists");
-        std::ofstream csv, summary;
-        for (auto* file : {&csv, &summary})
+        std::ofstream csv, summary, work;
+        for (auto* file : {&csv, &summary, &work})
             file->exceptions(std::ios::failbit | std::ios::badbit);
         csv.open(results / folder / "frames.csv");
         summary.open(results / folder / "summary.csv");
+        work.open(results / folder / "passes.csv");
+        work << "stage,pass,mean_gpu_ms\n";
         csv << "stage,frame,frame_ms,gpu_ms,draws,triangles,objects,impostors,culled,dropped,loading,fps\n";
         summary << "stage,renderer,width,height,tree_limit,detail_px,frames,avg_fps,mean_ms,p95_ms,p99_ms,"
                    "max_ms,gpu_samples,mean_gpu_ms,mean_draws,mean_triangles,dropped,loading\n";
@@ -98,6 +102,7 @@ class Canopy : public entry::AppI {
             std::vector<double> times;
             double total = 0, gpuTotal = 0, triangles = 0, draws = 0;
             int gpuCount = 0;
+            std::map<std::string, double> sums;
             uint64_t dropped = 0, loading = 0;
             for (int j = 0; j < samples; ++j) {
                 auto& f = frames[i * samples + j];
@@ -113,10 +118,14 @@ class Canopy : public entry::AppI {
                     gpuTotal += t->second;
                     ++gpuCount;
                     csv << t->second;
+                    for (auto& [name, ms] : passes[f.id])
+                        sums[name] += ms;
                 }
                 csv << ',' << s.draws << ',' << s.triangles << ',' << s.objects << ',' << s.impostors << ','
                     << s.culled << ',' << s.dropped << ',' << s.loading << ',' << 1000.0 / f.ms << '\n';
             }
+            for (auto& [name, ms] : sums)
+                work << preset.name << ',' << name << ',' << ms / gpuCount << '\n';
             std::sort(times.begin(), times.end());
             auto percentile = [&](int p) { return times[(samples * p + 99) / 100 - 1]; };
             double fps = samples * 1000 / total;
@@ -132,6 +141,7 @@ class Canopy : public entry::AppI {
         }
         csv.close();
         summary.close();
+        work.close();
         done = true;
     }
 
@@ -176,8 +186,15 @@ class Canopy : public entry::AppI {
         auto now = Clock::now();
         // GPU queries complete several frames after submission.
         auto* perf = bgfx::getStats();
-        if (perf->gpuTimerFreq > 0 && perf->gpuTimeEnd > perf->gpuTimeBegin)
+        if (perf->gpuTimerFreq > 0 && perf->gpuTimeEnd > perf->gpuTimeBegin) {
             timings[perf->gpuFrameNum] = 1000. * (perf->gpuTimeEnd - perf->gpuTimeBegin) / perf->gpuTimerFreq;
+            auto& pass = passes[perf->gpuFrameNum];
+            pass.clear();
+            for (int i = 0; i < perf->numViewStats; ++i) {
+                auto& v = perf->viewStats[i];
+                pass[v.name] += 1000. * (v.gpuTimeEnd - v.gpuTimeBegin) / perf->gpuTimerFreq;
+            }
+        }
         if (stage == count) {
             if (++drain == 20)
                 save();
@@ -205,6 +222,7 @@ public:
         init.reset = flags;
         if (!bgfx::init(init))
             std::abort();
+        bgfx::setDebug(BGFX_DEBUG_PROFILER); // Times each view.
         imguiCreate();
         try {
             auto project = engine::Project::load(root / "Projects/Canopy");

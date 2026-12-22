@@ -323,7 +323,7 @@ void exercise(const std::filesystem::path& runtime, const std::string& name, con
         return;
     }
     CHECK(!full.stats.impostors && !levels.stats.impostors && flat.stats.impostors > 400);
-    CHECK(levels.stats.triangles * 3 < full.stats.triangles && flat.stats.triangles * 2 < levels.stats.triangles);
+    CHECK(levels.stats.triangles * 3 < full.stats.triangles && flat.stats.triangles * 10 < levels.stats.triangles);
     CHECK(flat.stats.draws < 80 && levels.stats.draws < 80); // Equal meshes share a draw.
     CHECK(a < 3 && b < 6);
     {

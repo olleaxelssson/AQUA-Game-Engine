@@ -46,6 +46,7 @@ bx::Vec3 vec(Vec3 v) { return {v.x, v.y, v.z}; }
 // Impostor pictures: a grid of views, each with an empty border so that two mipmaps do not mix neighbors.
 constexpr int pictures = 13, picture = 80, border = 4;
 constexpr float used = 1 - 2.f * border / picture;
+constexpr float stretch = 2; // Screen pixels for each pixel of a picture. At 3, trees look blurred.
 bx::Vec3 octDir(float x, float y) { // As in impostor.sh.
     x = x * 2 - 1, y = y * 2 - 1;
     bx::Vec3 d{x, 1 - std::abs(x) - std::abs(y), y};
@@ -451,18 +452,24 @@ struct Lighting::Data {
         Receivers receivers[3] = {{camera, cam, sun, cam.nearPlane, splits[0], cascadeVP[0]},
                                   {camera, cam, sun, splits[0], splits[1], cascadeVP[1]},
                                   {camera, cam, sun, splits[1], splits[2], cascadeVP[2]}};
-        auto pickLevel = [&](const Shape& s, float scale, float distance) {
-            float allowed = detail * std::max(distance - s.radius * scale, cam.nearPlane) / (perMeter * scale); // Error in the mesh's own units.
-            int n = 0;
+        auto coarser = [&](const Shape& s, int n, float allowed) { // Error in the mesh's own units.
             while (detail > 0 && n + 1u < s.levels.size() && s.levels[n + 1].error <= allowed)
                 n++;
             return n;
         };
+        auto pickLevel = [&](const Shape& s, float scale, float distance) {
+            return coarser(s, 0, detail * std::max(distance - s.radius * scale, cam.nearPlane) / (perMeter * scale));
+        };
+        // A shadow cannot show an error under one texel of its cascade, however near the camera is.
+        float texel[3];
+        for (int c = 0; c < 3; c++)
+            texel[c] = 2.f / (resolution * bx::length({cascadeVP[c].m[0], cascadeVP[c].m[4], cascadeVP[c].m[8]}));
+        auto pickShadow = [&](const Shape& s, int n, float scale, int c) { return coarser(s, n, texel[c] / scale); };
         std::vector<bool> known(poses.size());
         std::vector<const Impostor*> made(poses.size());
         auto pickImpostor = [&](size_t i, const Shape& s, float scale, float distance) -> const Impostor* {
             auto& o = level.objects[i];
-            if (!s.grassCounts.empty() || !far || !o.impostor || detail <= 0 || s.radius <= 0 || 2 * s.radius * scale * perMeter > detail * used * picture * distance)
+            if (!s.grassCounts.empty() || !far || !o.impostor || detail <= 0 || s.radius <= 0 || 2 * s.radius * scale * perMeter > detail * stretch * used * picture * distance)
                 return nullptr;
             if (!known[i]) { // Thousands of plants ask for the same object.
                 known[i] = true;
@@ -500,16 +507,16 @@ struct Lighting::Data {
                 for (int c = 0; c < 3; c++)
                     if (!outside(box, poses[i], cascadeVP[c], homogeneous) &&
                         receivers[c].reaches(center, bx::length({box.extent[0], box.extent[1], box.extent[2]}) * scale))
-                        casters[c][{&s->first, n}].push_back(instance(poses[i].m, o.material));
+                        casters[c][{&s->first, pickShadow(s->second, n, scale, c)}].push_back(instance(poses[i].m, o.material));
         }
         const Sides suns[3] = {{cascadeVP[0], homogeneous}, {cascadeVP[1], homogeneous}, {cascadeVP[2], homogeneous}};
         for (auto& [i, ground] : grounds)
             if (visible[i] && !ground.roots.empty())
-                gatherPlants(level, poses, i, ground, vec(cam.eye), camera, suns, receivers, pickLevel, pickImpostor);
+                gatherPlants(level, poses, i, ground, vec(cam.eye), camera, suns, receivers, pickLevel, pickShadow, pickImpostor);
         return wanted;
     }
     void gatherPlants(const Level& level, std::span<const Matrix> poses, size_t terrain, const auto& ground, bx::Vec3 eye, const Sides& camera,
-                      const Sides (&suns)[3], const Receivers (&receivers)[3], auto& pickLevel, auto& pickImpostor) {
+                      const Sides (&suns)[3], const Receivers (&receivers)[3], auto& pickLevel, auto& pickShadow, auto& pickImpostor) {
         struct Part { // An object that is copied, seen from the root of the plant.
             size_t object;
             const std::string* model;
@@ -520,7 +527,7 @@ struct Lighting::Data {
             // The draws of the last plant. Most plants near each other use the same.
             Look look{};
             std::vector<Instance>* seen = nullptr;
-            int casting = -1;
+            int casting[3]{-1, -1, -1};
             std::vector<Instance>* casts[3]{};
         };
         auto& kinds = level.objects[terrain].terrain->kinds;
@@ -600,14 +607,13 @@ struct Lighting::Data {
                             p.look = look, p.seen = &seen[look];
                         p.seen->push_back(drawn);
                     }
-                    if (any && p.casting != n) {
-                        p.casting = n;
-                        for (int k = 0; k < 3; k++)
-                            p.casts[k] = &casters[k][{p.model, n}];
+                    for (int k = 0; k < 3; k++) {
+                        if (!sun[k])
+                            continue;
+                        if (int m = pickShadow(*p.shape, n, p.scale * size, k); p.casting[k] != m)
+                            p.casting[k] = m, p.casts[k] = &casters[k][{p.model, m}];
+                        p.casts[k]->push_back(drawn);
                     }
-                    for (int k = 0; k < 3; k++)
-                        if (sun[k])
-                            p.casts[k]->push_back(drawn);
                 }
             }
         }

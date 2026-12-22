@@ -2,6 +2,14 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-22 (43) — Earlier impostors, coarser shadow meshes
+
+- An impostor replaces a mesh at twice the earlier size on screen (`stretch` in lighting.cpp). At three times, trees looked blurred.
+- A shadow uses the mesh level that fits one texel of its cascade, not only the level that the camera needs.
+- Canopy writes `passes.csv` with the GPU time of each pass. TestCanopy fails when Grove is less than 1.3 times as fast as Full mesh, because then something held the run back. The cause of the runs near 33 FPS on Direct3D 11 is not known.
+- Verified on an RTX 3050 OEM at 1280 × 720 with 10,000 trees: 100 to 151 FPS on Direct3D 11, 92 to 130 on Vulkan. In 60 moving frames, 0.6% of the pixels differ by more than 16 of 255 from before. DetailTests and RenderTests on all three graphics APIs, the core tests, TestStudio, TestDeveloper, TestExport and TestCanopy.
+- Left: the 300 FPS target. With only impostors and no shadows, the same card reached 270. The shadow level has no test that counts its triangles.
+
 ## 2026-12-22 (42) — Forest rendering
 
 The renderer shares identical vertices and reuses positions across seams for rigid depth draws. Each sun cascade skips casters whose projected shadows cannot reach its camera slice. The scene, LOD settings and camera path are unchanged.

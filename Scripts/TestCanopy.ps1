@@ -35,5 +35,11 @@ foreach ($name in 'Grove','Woodland','Canopy','Full mesh') {
         throw "Summary mismatch in $name"
     }
 }
+# Both draw the same 390 trees, but Full mesh has many times the triangles. A frame limit or other GPU work hides that.
+$fps = @{}
+foreach ($row in $summary) { $fps[$row.stage] = [double]$row.avg_fps }
+if ($fps['Grove'] -lt 1.3 * $fps['Full mesh']) {
+    throw "Something held this run back, so do not compare it: Grove $($fps['Grove']) fps, Full mesh $($fps['Full mesh']) fps"
+}
 $summary | Format-Table stage, tree_limit, avg_fps, p95_ms, p99_ms, mean_triangles
 Write-Output "Verified $Run"

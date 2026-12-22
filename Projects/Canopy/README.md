@@ -8,7 +8,8 @@ Resizing restarts measurement. Wait for the results screen before exiting. **R**
 
 - `summary.csv` records renderer, viewport, workload, average FPS, frame time percentiles, maximum frame time, GPU sample count and averages.
 - `frames.csv` records instantaneous FPS (1000 divided by frame time in milliseconds), individual wall-clock intervals between frame submissions, matched GPU times where available, and scene counters. Blank GPU timings are excluded from the GPU mean. Triangle counts cover the color pass.
+- `passes.csv` records the mean GPU time of each render pass. A wait inside a pass counts as time.
 
 Compare runs at the same resolution and renderer with other GPU workloads closed. Average FPS uses the total elapsed time. The p99 time shows how slow the slowest 1% of frames were at the threshold. Lower is better.
 
-Run `powershell -File Scripts\TestCanopy.ps1` from the engine root for an automated Direct3D 11 run and log checks. Pass `-Run Projects/Canopy/Results/<folder>` to verify an existing run.
+Run `powershell -File Scripts\TestCanopy.ps1` from the engine root for an automated Direct3D 11 run and log checks. Pass `-Run Projects/Canopy/Results/<folder>` to verify an existing run. The test fails when Grove is less than 1.3 times as fast as Full mesh: then a frame limit or another program held the run back. Close other programs that use the GPU and run it again.
