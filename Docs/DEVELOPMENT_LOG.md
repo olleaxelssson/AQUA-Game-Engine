@@ -2,6 +2,10 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-22 (39) — Canopy forest benchmark
+
+Added [Canopy](../Projects/Canopy/README.md), a Studio project with a standalone runner. It shares the forest models and tests three vegetation limits and a full geometry pass. Verified the Direct3D 11 build, AQUA launcher, results screen and both CSV files at 1280 × 720. The checks cover 960 measured frames per run. GPU query availability and frame times vary between runs. Other backends remain untested.
+
 ## 2026-12-22 (38) — AQUA links its files by itself
 
 - A double-click on an `.aqua` file asked for a program, because the link needed a click in Settings. AQUA now makes the link when it starts, and repairs it when the linked AQUA.exe is gone. It keeps a link to another program. Automated runs do not touch it.
