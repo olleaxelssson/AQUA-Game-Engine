@@ -1,5 +1,5 @@
 # Work stays when several tabs share a material, when an open level is renamed, and when a new scene is saved. Typed
-# values that a scene cannot have do not close AQUA. Paths can have letters such as a with a ring, also in earlier files.
+# values that a scene cannot have do not close AQUA. Undo does not bring back another scene or an old file name. Paths can have letters such as a with a ring, also in earlier files.
 $EngineRoot=Split-Path $PSScriptRoot -Parent
 $ErrorActionPreference='Stop'
 $root=Join-Path $EngineRoot ('build/studio-checks/'+[guid]::NewGuid().ToString('N'))
@@ -46,5 +46,18 @@ if($renamed -notmatch '(?m)^"[^"]*" "[^"]*" "[^"]*" (?:\S+ ){14}1 0\.1'){$bad+="
 if($log -notmatch 'Not changed: Invalid object'){$bad+='An endless position was accepted, or not typed'}
 if((& $read "$game/Untitled 1.level") -notmatch 'An earlier scene'){$bad+='A new scene was saved over an earlier one'}
 foreach($n in 2,3){if(!(Test-Path "$game/Untitled $n.level")){$bad+="No Untitled $n.level"}}
+if($log -match 'Unsaved changes in the'){$bad+='AQUA asks about a campaign without edits'}
+# A level that is opened over another one.
+Write-Level "$game/Assets/d.level" '0 1 0' ''
+$d="$game/Assets/d.level"
+[IO.File]::WriteAllText($d,[IO.File]::ReadAllText($d,$ansi).Replace('Plinth','Pillar'),$utf8)
+Invoke-Studio undo 180 "--ui-test --undo-check --project `"$game`" --open `"$d`""
+$text=& $read $d
+if($text -notmatch 'Pillar' -or $text -match 'Plinth'){$bad+='Undo after Open brought back the scene before'}
+if($text -match '"Box'){$bad+='Undo did not take away the box'}
+if($text -notmatch 'N\.material' -or $text -match 'M\.material'){$bad+='Undo after a rename brought back the old name'}
+$log=[IO.File]::ReadAllText("$root/Studio.log")
+if($log -notmatch 'Deleted N\.material, used by: .*the open tab d\.level'){$bad+='Delete did not name the other tab'}
+if($log -notmatch 'Unsaved changes in the campaign'){$bad+='An unsaved campaign edit was lost without a question'}
 if($bad){throw ($bad -join "`n")}
-'Shared materials, renamed levels, new scenes, typed limits and names in UTF-8 passed'
+'Shared materials, renamed levels, undo after open and rename, unsaved campaign, new scenes, typed limits and names in UTF-8 passed'

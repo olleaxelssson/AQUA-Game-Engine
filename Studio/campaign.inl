@@ -1,4 +1,4 @@
-    arcade::Campaign campaign;
+    arcade::Campaign campaign, savedCampaign; // savedCampaign: as in the file, to find unsaved edits.
     std::array<arcade::Voice, 3> voices;
     unsigned voiceIndex = 0;
     bool campaignOpen = false, menuOpen = false, muted = false, soundError = false;
@@ -41,6 +41,12 @@
             campaignStatus = e.what();
             error("studio", "{}", campaignStatus);
         }
+        savedCampaign = campaign;
+    }
+    void saveCampaign() {
+        campaign.save();
+        savedCampaign = campaign;
+        campaignStatus = "Saved game.campaign";
     }
     void appendStage(const std::string& path) {
         if (campaign.stages.size() >= 32)
@@ -79,10 +85,7 @@
         if (ui::Begin("Campaign", &campaignOpen)) {
             std::function<void()> action;
             if (primary("Save campaign"))
-                action = [this] {
-                    campaign.save();
-                    campaignStatus = "Saved game.campaign";
-                };
+                action = [this] { saveCampaign(); };
             check.mark("campaign save");
             ui::SameLine();
             if (ui::Button("Preview menu"))

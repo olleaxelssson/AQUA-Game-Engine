@@ -5,11 +5,13 @@ namespace strike {
 struct Gun {
     int mag, damage;
     float rpm, kick, reload;
+    bool operator==(const Gun&) const = default;
 };
 struct Rules {
     int wins = 3, seconds = 100, health = 100, damage = 12;
     float reaction = .85f, sensitivity = 1, upload = 7, volume = .42f;
     Gun guns[2] = {{24, 38, 580, 1.1f, 1.65f}, {12, 53, 270, 1.6f, 1.12f}};
+    bool operator==(const Rules&) const = default;
     void save(const fs::path& dir) const {
         auto path = dir / "match.settings", tmp = dir / "match.settings.tmp";
         std::ofstream s(tmp);

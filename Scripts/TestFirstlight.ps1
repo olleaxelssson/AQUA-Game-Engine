@@ -17,6 +17,26 @@ foreach($r in $runs){
     $r.process=Start-Process "$bin/Firstlight.exe" "$($r.args) --screenshot firstlight-$($r.name)-$PID --screenshot-frame $($r.frame)" -WorkingDirectory $bin -PassThru
     $null=$r.process.Handle # Keeps the exit code readable.
 }
+# Three games from the same start: one ends at once, one runs in its window, and one runs minimized.
+Add-Type -Namespace Win -Name Api -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr window, int how); [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr window);'
+$idle=foreach($name in 'start','shown','minimized'){
+    $frames=if($name -eq 'start'){5}else{1000000} # The option also mutes the game.
+    $p=Start-Process "$bin/Firstlight.exe" "--d3d11 --play 9 --save `"$out/$name.txt`" --screenshot idle-$name-$PID --screenshot-frame $frames" -WorkingDirectory $bin -PassThru
+    $null=$p.Handle
+    $p
+}
+try{
+    for($i=0;$i -lt 100 -and !$idle[2].MainWindowHandle;$i++){Start-Sleep -Milliseconds 50;$idle[2].Refresh()}
+    $window=$idle[2].MainWindowHandle
+    for($i=0;$i -lt 40 -and ![Win.Api]::IsIconic($window);$i++){$null=[Win.Api]::ShowWindowAsync($window,6);Start-Sleep -Milliseconds 50} # The game can still be opening it.
+    Start-Sleep 8
+    if(![Win.Api]::IsIconic($window)){throw 'The window did not minimize'}
+    foreach($p in $idle[1,2]){$p.Refresh();$null=$p.CloseMainWindow()}
+    foreach($p in $idle){if(!$p.WaitForExit(20000)){throw 'An idle game did not close'}}
+}finally{foreach($p in $idle){if(!$p.HasExited){$p.Kill()}}}
+Remove-Item "$bin/idle-start-$PID.tga" -ErrorAction SilentlyContinue
+$total=foreach($name in 'start','shown','minimized'){[double]((Get-Content "$out/$name.txt")[1] -split ' ')[1]}
+if($total[1] -le $total[0] -or ($total[2]-$total[0]) -lt .6*($total[1]-$total[0])){throw "A minimized game does not earn: $total"}
 foreach($r in $runs){
     if(!$r.process.WaitForExit(40000)){$r.process.Kill();throw "$($r.name) did not finish"}
     if($r.process.ExitCode){throw "$($r.name) failed: $($r.process.ExitCode)"}

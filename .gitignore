@@ -5,13 +5,8 @@
 /build/bgfx.cmake/*
 !/build/bgfx.cmake/bin/
 /build/bgfx.cmake/bin/*
-!/build/bgfx.cmake/bin/bin2c.exe
 !/build/bgfx.cmake/bin/dxcompiler.dll
-!/build/bgfx.cmake/bin/geometryc.exe
-!/build/bgfx.cmake/bin/geometryv.exe
 !/build/bgfx.cmake/bin/shaderc.exe
-!/build/bgfx.cmake/bin/texturec.exe
-!/build/bgfx.cmake/bin/texturev.exe
 
 # The built editor
 /AQUA.exe

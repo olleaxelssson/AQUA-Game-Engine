@@ -73,11 +73,11 @@ Open **Scripts\Cubes.aqua** to see the rotating cubes and the CPU render. Open *
 2. Run **Scripts\render.cmd** if you only want to refresh the CPU image. Restart the cubes demo to load the new image.
 3. In PowerShell, run **.\Scripts\Test.ps1**. It starts both programs with Direct3D 11, checks frame size and color variation, and looks for the CPU image background in the combined frame. It needs a Windows graphics session.
 
-Validated on 2026-12-21 at 1280 × 720 on NVIDIA hardware. Other backends and Debug builds are untested. The example shaders are precompiled. Shader source edits require a separate shader compiler build.
+Validated on 2026-12-21 at 1280 × 720 on NVIDIA hardware. Other backends and Debug builds are untested. The shaders are precompiled. After a change to a shader in Runtime/shaders, run **Runtime\shaders\compile.ps1**. It uses the included `build/bgfx.cmake/bin/shaderc.exe`.
 
 ## Source and integration
 
-Each directory is a separate shallow Git checkout. Keep the local changes when updating. The CMake wrapper pins the three sibling libraries. The original license files are in the checkouts.
+The library sources are part of this repository. JoltPhysics is without its samples, tests, viewer, assets and documents, because the engine does not build them. Keep the local changes when updating. The CMake wrapper pins the three sibling libraries. The original license files are in the library folders.
 
 | Repository | Revision | Function |
 |---|---|---|

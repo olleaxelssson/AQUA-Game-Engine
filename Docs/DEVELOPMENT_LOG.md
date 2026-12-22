@@ -2,6 +2,17 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-22 (45) — Fixes from the audit of the whole repository
+
+- **Undo.** Opening a scene in the same tab clears the undo steps, so Undo and Save cannot write the earlier scene into the new file. Renaming an asset changes its name in the undo steps of all tabs too, and is no undo step of its own.
+- **Campaign and Match Designer.** AQUA asks about unsaved edits before the project list, Build scripts and exit (`settleSettings`). If saving fails at exit, AQUA shows the reason, but the window is already closed and the edits are lost.
+- **Firstlight.** A minimized game earns light and saves.
+- **Cutscenes.** A line without a speaker is not saved, because loading took its first word as the speaker. An error at exit is shown.
+- **Assets.** Delete names the open tabs that use the file. A rename can change only the case of letters. exFAT drives ignore such a rename, so `moveAsset` goes through another name.
+- **Removed.** 614 files that nothing used: the samples, test framework, unit tests, performance test, viewer, assets and documents of JoltPhysics, and bin2c, geometryc, geometryv, texturec and texturev. If a later task needs them, take them from commit 9b8fa05.
+- Verified: TestTabs has a second run for undo, rename, delete and the campaign question, and TestFirstlight compares a minimized game with a visible one. Both failed without the fixes. CoreTests, TestStudio, TestTabs, TestRecovery, TestDeveloper, TestCampaign, TestDirector, TestShooter, TestLaunch, TestExport and TestFirstlight pass.
+- Not verified: the question windows by hand, because tests do not show them, and unsaved Match Designer edits, which use the same code as the campaign.
+
 ## 2026-12-22 (44) — Cheaper trees, near and far
 
 - **Impostors.** The scene pass does not light the hidden pixels of an impostor. Its quad stands before the object, so the GPU can reject it early, and `fs_farlit` compares each pixel with a copy of the prepass depth. Lighting them went from about 1 ms to almost nothing.

@@ -10,7 +10,7 @@ struct EditorCheck {
     bool director = false, recoveryTest = false;
     bool fps=false;
     bool forest = false;
-    bool course = false, campaign = false, author = false, developer = false, terrain = false, components = false, autosave = false, stopRecover = false, tabs = false;
+    bool course = false, campaign = false, author = false, developer = false, terrain = false, components = false, autosave = false, stopRecover = false, tabs = false, undo = false;
     float marbleX = 0, marbleZ = 0, targetX = 0;
     ImVec2 grip{};
     int clearedAt = 0, stage = 0;
@@ -159,6 +159,29 @@ struct EditorCheck {
             click(230, "Save");
             click(242, "new tab");
             click(254, "Save");
+            return;
+        }
+        if (undo) {
+            // The level was opened over another one: the first Undo has nothing to do. Then a box, a renamed material, and
+            // Undo takes away the box only. A second tab deletes the material. At the end, an unsaved campaign edit.
+            click(10, "Undo");
+            click(20, "+ Box");
+            click(32, "asset:M.material", false, 0, entry::MouseButton::Right);
+            click(42, "rename");
+            if (frame >= 52 && frame < 62) {
+                const uint8_t ch[4] = {uint8_t("N.material"[frame - 52]), 0, 0, 0};
+                inputChar(1, ch);
+            }
+            inputSetKeyState(entry::Key::Return, 0, frame == 64);
+            click(74, "Undo");
+            click(84, "Save");
+            click(96, "new tab");
+            click(108, "asset:N.material", false, 0, entry::MouseButton::Right);
+            click(118, "delete");
+            click(132, "confirm delete");
+            click(146, "tools");
+            click(156, "campaign");
+            click(168, "enable menu");
             return;
         }
         if (components) {

@@ -488,14 +488,21 @@ void copyAssets(const std::vector<std::pair<std::filesystem::path, std::filesyst
 }
 void moveAsset(const std::filesystem::path& from, const std::filesystem::path& to) {
     namespace fs = std::filesystem;
-    if (fs::exists(to))
+    bool same = fs::exists(to) && fs::canonical(from) == fs::canonical(to); // Only the case of the letters changes.
+    if (fs::exists(to) && !same)
         throw std::runtime_error("Already exists: " + to.string());
     assetId(from); // Give it an ID first, so references saved earlier can find it.
     auto fromMeta = from, toMeta = to;
     fromMeta += ".meta";
     toMeta += ".meta";
-    fs::rename(from, to);
-    fs::rename(fromMeta, toMeta);
+    auto move = [&](const fs::path& a, const fs::path& b) {
+        auto middle = a;
+        if (same) // exFAT drives ignore a change of case, so go through another name.
+            fs::rename(a, middle += ".renaming");
+        fs::rename(middle, b);
+    };
+    move(from, to);
+    move(fromMeta, toMeta);
 }
 namespace {
 // The ID table stored after a level's objects or a material's fields.

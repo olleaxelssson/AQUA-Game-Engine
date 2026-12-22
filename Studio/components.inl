@@ -12,10 +12,8 @@
         if (ec)
             return false;
         static const auto built = [] {
-            wchar_t path[MAX_PATH]{};
-            GetModuleFileNameW(nullptr, path, MAX_PATH);
             std::error_code none;
-            return fs::last_write_time(path, none);
+            return fs::last_write_time(launch::program(), none);
         }();
         return !findComponent(name) || changedAt > built;
     }
@@ -78,6 +76,8 @@
         for (int i = 0; i < int(scenes.size()); i++)
             if (i != active && scenes[i].dirty())
                 throw std::runtime_error("Save or close this tab first: " + fs::path(scenes[i].file).filename().string());
+        if (!settleSettings())
+            return;
         if (dirty())
             save(file);
         auto args = std::to_wstring(GetCurrentProcessId()) + L" \"" + fs::absolute(file).wstring() + L"\"";

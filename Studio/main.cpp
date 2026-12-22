@@ -280,6 +280,7 @@ struct Studio : entry::AppI {
             check.terrain |= check.enabled && arg == "--terrain-check";
             check.autosave |= check.enabled && arg == "--autosave-check";
             check.tabs |= check.enabled && arg == "--tabs-check";
+            check.undo |= check.enabled && arg == "--undo-check";
             if (arg == "--open" && i + 1 < argc)
                 toOpen = fs::absolute(argv[++i]).string();
             else if (arg == "--run" && i + 1 < argc)
@@ -564,6 +565,8 @@ struct Studio : entry::AppI {
             message = "Save or close these tabs first: " + unsaved;
             return;
         }
+        if (!settleSettings())
+            return;
         projectFilter[0]=0;
         recent = readRecent(recentFile);
         forgetCaches();
@@ -787,6 +790,7 @@ struct Studio : entry::AppI {
     }
     void open(const std::string& path) {
         replace(Level::load(path), 0);
+        undo.clear(); // Steps of the scene before must not end up in this file.
         markSaved(path);
         recovery = unsavedWork(path);
         message = "Opened " + file;
@@ -1233,29 +1237,28 @@ struct Studio : entry::AppI {
         follow(file);
         follow(cutPath);
         bool found = false;
+        std::map<std::string, bool> known; // Undo steps repeat the same paths many times.
         auto repoint = [&](const fs::path& p) {
-            bool same = fs::absolute(p).lexically_normal() == old;
-            found |= same;
-            return same ? moved : p.string();
+            auto [it, added] = known.try_emplace(p.string());
+            if (added)
+                it->second = samePath(p, old);
+            found |= it->second;
+            return it->second ? moved : it->first;
+        };
+        // Also the undo steps: the file cannot get its old name back by Undo.
+        auto repointAll = [&](Level& now, std::vector<Level>& undone, std::vector<Level>& redone, uint64_t& changes) {
+            for (auto* steps : {&undone, &redone})
+                for (auto& step : *steps)
+                    mapFiles(step, repoint);
+            found = false;
+            mapFiles(now, repoint);
+            changes += found;
         };
         for (auto& scene : scenes) // The other tabs. The level of the active one is not in scenes.
-            if (&scene != &scenes[active]) {
-                Level changed = scene.level;
-                found = false;
-                mapFiles(changed, repoint);
-                if (!found)
-                    continue;
-                if (scene.undo.size() >= 80)
-                    scene.undo.erase(scene.undo.begin());
-                scene.undo.push_back(std::exchange(scene.level, std::move(changed)));
-                scene.redo.clear();
-                ++scene.revision;
-            }
-        Level next = level;
-        mapFiles(next, repoint);
-        auto keep = selection;
-        replace(std::move(next), selected);
-        selection = keep;
+            if (&scene != &scenes[active])
+                repointAll(scene.level, scene.undo, scene.redo, scene.revision);
+        repointAll(level, undo, redo, revision);
+        gpu->request(level, jobs);
         message = "Renamed to " + name;
     }
     // Moves a file to the Recycle Bin. Automated runs delete it, so tests leave nothing in the bin.
@@ -1273,12 +1276,10 @@ struct Studio : entry::AppI {
         if (SHFileOperationW(&op) != 0 || op.fAnyOperationsAborted)
             throw std::runtime_error("Cannot move " + file.filename().string() + " to the Recycle Bin");
     }
-    bool levelUses(const fs::path& file) const {
-        auto target = fs::absolute(file).lexically_normal();
-        Level copy = level;
+    static bool levelUses(Level copy, const fs::path& file) {
         bool found = false;
         mapFiles(copy, [&](const fs::path& p) {
-            found |= fs::absolute(p).lexically_normal() == target;
+            found |= samePath(p, file);
             return p.string();
         });
         return found;
@@ -1307,8 +1308,11 @@ struct Studio : entry::AppI {
             std::vector<std::string> names;
             for (auto& u : knownUsers)
                 names.push_back(u.lexically_proximate(root).generic_string());
-            if (levelUses(deleting))
+            if (levelUses(level, deleting))
                 names.push_back("the open level");
+            for (int i = 0; i < int(scenes.size()); i++)
+                if (i != active && levelUses(scenes[i].level, deleting))
+                    names.push_back("the open tab " + fs::path(scenes[i].file).filename().string());
             for (auto& name : names)
                 usedBy += (usedBy.empty() ? "" : ", ") + name;
             if (names.empty())
@@ -2491,6 +2495,29 @@ struct Studio : entry::AppI {
         bgfx::frame();
         return true;
     }
+    // Asks about edits in Campaign and Match Designer, which have their own files. False: stay here.
+    bool settleSettings(UINT buttons = MB_YESNOCANCEL) {
+        auto settle = [&](const char* what, auto& now, auto& saved, auto save) {
+            if (now == saved)
+                return true;
+            warn("studio", "Unsaved changes in the {}", what);
+            int answer = automated ? IDNO : MessageBoxA(nullptr, std::format("Save changes to the {}?", what).c_str(), "AQUA", buttons | MB_ICONQUESTION);
+            if (answer == IDCANCEL)
+                return false;
+            if (answer == IDYES)
+                try {
+                    save();
+                } catch (const std::exception& e) {
+                    MessageBoxA(nullptr, e.what(), "AQUA could not save", MB_OK | MB_ICONERROR);
+                    return false;
+                }
+            else
+                now = saved;
+            return true;
+        };
+        bool stages = settle("campaign", campaign, savedCampaign, [&] { saveCampaign(); });
+        return stages && settle("match rules", rules, savedRules, [&] { saveRules(); });
+    }
     void exitScene() {
         if (dirty() && !automated) {
             // The host has already closed the window. Keep the changes before asking.
@@ -2524,7 +2551,12 @@ struct Studio : entry::AppI {
             exitScene();
         }
         if (cutDirty() && !automated && MessageBoxA(nullptr, "Save changes to the cutscene?", "AQUA", MB_YESNO | MB_ICONQUESTION) == IDYES)
-            attempt([this] { saveCut(); });
+            try {
+                saveCut();
+            } catch (const std::exception& e) {
+                MessageBoxA(nullptr, e.what(), "AQUA could not save", MB_OK | MB_ICONERROR);
+            }
+        settleSettings(MB_YESNO);
         info("studio", "Exit");
         gpu.reset();
         forgetCaches();

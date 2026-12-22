@@ -12,10 +12,12 @@ inline const char* tones[] = {"Click", "Lift", "Chime", "Impact", "Rewind", "Pul
 struct Cue {
     int tone;
     float pitch = 1, gain = .75f;
+    bool operator==(const Cue&) const = default;
 };
 struct Stage {
     std::string name, path;
     int track = 0;
+    bool operator==(const Stage&) const = default;
 };
 struct Campaign {
     bool menu = false;
@@ -27,6 +29,7 @@ struct Campaign {
     float accent[3] = {.23f, .95f, .97f};
     std::vector<Stage> stages;
     std::array<Cue, Count> cues{{{0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}}};
+    bool operator==(const Campaign&) const = default;
     static void validatePath(const std::string& path) {
         const auto p = fs::path(path);
         if (p.has_root_path() || p.extension() != ".level" ||

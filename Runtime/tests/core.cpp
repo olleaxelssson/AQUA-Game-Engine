@@ -1059,6 +1059,10 @@ int run(int argc, char** argv) {
         moveAsset(root / "models/rock.obj", root / "art/props/boulder.obj"); // Studio's rename.
         fs::rename(root / "textures", root / "art/textures");                // A file manager move, with .meta.
         fs::rename(root / "art/textures/loose.ppm.meta", root / "loose.meta.bak"); // This one loses its ID.
+        moveAsset(root / "art/props/boulder.obj", root / "art/props/Boulder.obj"); // Only the case changes.
+        CHECK(fs::canonical(root / "art/props/boulder.obj").filename() == "Boulder.obj")
+        CHECK(rejects([&] { moveAsset(root / "art/props/Boulder.obj", root / "levels/scene.level"); }))
+        moveAsset(root / "art/props/Boulder.obj", root / "art/props/boulder.obj");
         auto found = Level::load(root / "levels/scene.level");
         CHECK(fs::path(found.objects[0].model) == root / "art/props/boulder.obj")
         CHECK(fs::path(found.objects[0].material.texture) == root / "art/textures/tiles.ppm")
@@ -1411,6 +1415,9 @@ int run(int argc, char** argv) {
         CHECK(Sequence::load("test.sequence").text() == again.text())
         again.views[0].cut = false; // Not loadable: the file must keep its old content.
         CHECK(rejects([&] { again.save("test.sequence"); }) && Sequence::load("test.sequence").views[0].cut)
+        again.views[0].cut = true;
+        again.lines[0].speaker.clear(); // The first word would become the speaker.
+        CHECK(rejects([&] { again.save("test.sequence"); }) && Sequence::load("test.sequence").lines[0].text == "Hello there")
         std::filesystem::remove("test.sequence");
         std::cout << "Sequences passed\n";
     }

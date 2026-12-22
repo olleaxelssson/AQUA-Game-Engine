@@ -386,29 +386,28 @@ class Firstlight : public entry::AppI {
         if (entry::processEvents(width, height, debug, flags, &mouse))
             return false;
         timer.frame();
+        float real = bx::toSeconds<float>(timer.getDeltaTime()), dt = std::min(.1f, real);
+        if (waking < 0)
+            step(state, std::min(real, 3600.f)); // The whole time, also minimized: a window that stood still still earns.
+        if ((saveIn -= dt) <= 0)
+            keep();
         if (!width || !height) {
             bgfx::frame();
             return true;
         }
-        float real = bx::toSeconds<float>(timer.getDeltaTime()), dt = std::min(.1f, real);
         k = height / 720.f;
         frame++;
         look(dt);
         if (test)
             pretend();
         keys();
-        if (waking >= 0) {
-            if ((waking += dt) >= sunrise) {
-                dawn(state);
-                waking = -1;
-                scene.update(state, 0, true);
-                keep();
-                say("Night " + std::to_string(state.nights + 1) + ". Your embers glow: +" + number(state.embers * 25) + "% light", 9);
-            }
-        } else
-            step(state, std::min(real, 3600.f)); // The whole time: a window that stood still still earns.
-        if ((saveIn -= dt) <= 0)
+        if (waking >= 0 && (waking += dt) >= sunrise) {
+            dawn(state);
+            waking = -1;
+            scene.update(state, 0, true);
             keep();
+            say("Night " + std::to_string(state.nights + 1) + ". Your embers glow: +" + number(state.embers * 25) + "% light", 9);
+        }
         float day = waking >= 0 ? 1 + ease(waking / sunrise * 1.4f) : sky(state);
         sound->sky = day;
         if (scene.daylight(day))

@@ -1,4 +1,4 @@
-    strike::Rules rules;
+    strike::Rules rules, savedRules; // savedRules: as in the file, to find unsaved edits.
     std::optional<strike::Round> battle;
     bool briefing = false;
     bool tactical = false, matchOpen = false, matchPause = false, centered = false;
@@ -23,6 +23,11 @@
                 matchNote = e.what();
             }
         }
+        savedRules = rules;
+    }
+    void saveRules() {
+        rules.save(project->folder);
+        savedRules = rules;
     }
     void startMatch() {
         try {
@@ -46,7 +51,7 @@
                 if (ui::Button("Save match")) {
                     strike::Round verify(level, rules);
                     save(file);
-                    rules.save(project->folder);
+                    saveRules();
                     tactical = true;
                     matchNote = "Saved map and project rules.";
                     if (check.fps) {
