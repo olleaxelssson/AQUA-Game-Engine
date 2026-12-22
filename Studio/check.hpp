@@ -10,7 +10,7 @@ struct EditorCheck {
     bool director = false, recoveryTest = false;
     bool fps=false;
     bool forest = false;
-    bool course = false, campaign = false, author = false, developer = false, terrain = false, components = false, autosave = false, stopRecover = false;
+    bool course = false, campaign = false, author = false, developer = false, terrain = false, components = false, autosave = false, stopRecover = false, tabs = false;
     float marbleX = 0, marbleZ = 0, targetX = 0;
     ImVec2 grip{};
     int clearedAt = 0, stage = 0;
@@ -124,6 +124,41 @@ struct EditorCheck {
             click(108, "asset:c.level", true);
             click(122, "Recover");
             click(134, "Save");
+            return;
+        }
+        if (tabs) {
+            auto type = [&](int start, const std::string& value) {
+                if (frame >= start && frame < start + int(value.size())) {
+                    const uint8_t ch[4] = {uint8_t(value[frame - start]), 0, 0, 0};
+                    inputChar(1, ch);
+                }
+            };
+            // Recover a.level, which has a new color for the material it shares with b.level. Save both.
+            click(10, "Recover");
+            click(22, "asset:b.level", true);
+            click(36, "tab:a.level");
+            click(48, "Save");
+            click(60, "tab:b.level");
+            click(72, "Save");
+            // Rename the open b.level and save it.
+            click(84, "asset:b.level", false, 0, entry::MouseButton::Right);
+            click(94, "rename");
+            type(104, "c.level");
+            click(126, "Save");
+            // Type a position and a mass that a scene cannot have.
+            click(138, "PositionX", false, ctrl);
+            type(148, "1e39");
+            click(164, "transform");
+            click(174, "body");
+            click(184, "mass", false, ctrl);
+            type(194, "0");
+            inputSetKeyState(entry::Key::Return, 0, frame == 114 || frame == 155 || frame == 198);
+            click(206, "Save");
+            // Two new scenes, next to an Untitled 1.level from an earlier day.
+            click(218, "new tab");
+            click(230, "Save");
+            click(242, "new tab");
+            click(254, "Save");
             return;
         }
         if (components) {

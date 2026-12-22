@@ -58,7 +58,11 @@ struct Material {
     std::string emission;          // Emissive color, sRGB.
     Color emissive = 0x000000;     // Linear emissive factor. Values above 1 are allowed.
     float normalScale = 1, occlusionStrength = 1;
+    bool operator==(const Material&) const = default;
 };
+// The text of a file that the engine wrote, in UTF-8. Empty when it cannot be read. Earlier editors wrote paths in the
+// Windows code page; in a program that uses UTF-8 paths, those letters are changed to UTF-8.
+std::string readText(const std::filesystem::path& file);
 // Stable asset IDs. Each referenced file gets a sidecar "<file>.meta" holding a random 128-bit ID, created the
 // first time a level, prefab or material that uses it is saved. Those files store an ID table, so a reference
 // to a missing file is found again by ID when the file was renamed or moved together with its .meta.
@@ -206,7 +210,9 @@ struct Level {
     void validate() const;
     std::vector<Matrix> matrices() const;
     void save(const std::filesystem::path& path) const;
-    static Level load(const std::filesystem::path& path);
+    // asSaved: keep the copies of shared materials and prefabs that the level holds, and do not read their files. For an
+    // autosave, which can hold changes that those files do not have yet.
+    static Level load(const std::filesystem::path& path, bool asSaved = false);
 };
 // Editing operations on several objects. Indices must be valid; duplicates and order do not matter.
 // The nearest scale that Level::validate accepts for the object. Balls with a body stay round.

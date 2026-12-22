@@ -2,6 +2,25 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-22 (40) — The other findings of the second review
+
+- **Missing files.** AQUA no longer searches a whole drive for a moved file, and searches a folder once for each level or material file, also when it finds nothing. If the level and the old place share only the drive, it searches the folder of the level.
+- **Jump.** `walk` stops the upward speed when the head hits a roof. Before, the player stayed there for 0.3 s.
+- **Content search.** Reads the disk once a second, or less often in a large folder, and after a rename or delete. With 3000 files: 6.1 ms for the read, 0.05 ms for the other frames.
+- **Delete box.** Builds the list of users once.
+- Verified: new core tests for the search and the jump, which fail on the old code. TestStudio, TestDeveloper, TestExport, TestLaunch, TestRecovery, TestTabs and TestCampaign. The other game suites did not run.
+
+## 2026-12-22 (39) — Six fixes from the second review
+
+- **Typed values.** A mass of 0 or an endless position closed AQUA. The sliders now keep typed values inside their limits. A value that a scene cannot have is not kept, and AQUA says why.
+- **New scenes.** Each gets a name that no file, autosave or tab has. Before, Save wrote over an earlier `Untitled.level`.
+- **Shared materials.** Save writes a material only when it changed, and gives it to the other open tabs, also in their undo steps. When two tabs have different unsaved edits of one material, the last one saved wins.
+- **Rename.** An open level or cutscene saves to its new name. Its autosave is renamed too.
+- **UTF-8.** AQUA.exe uses UTF-8 paths, as Player.exe did. `readText` also reads earlier files, which have the Western Windows code page.
+- **Recover.** Keeps the materials and prefab parts of the autosave: `Level::load(file, true)`.
+- Verified: the new TestTabs. With the old behavior put back, it failed for each fix. TestStudio, TestDeveloper, TestExport, TestLaunch, TestRecovery, TestCampaign, the core tests and DetailTests on Direct3D 11. The other game suites did not run.
+- Left: a project that an earlier AQUA made from a typed name with å, ä or ö has a folder such as `SpÃ¶ket`. The project list can show it as missing. Rename the folder and add the project again.
+
 ## 2026-12-22 (38) — AQUA links its files by itself
 
 - A double-click on an `.aqua` file asked for a program, because the link needed a click in Settings. AQUA now makes the link when it starts, and repairs it when the linked AQUA.exe is gone. It keeps a link to another program. Automated runs do not touch it.

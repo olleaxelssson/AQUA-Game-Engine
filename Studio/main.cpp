@@ -100,6 +100,9 @@ struct Studio : entry::AppI {
     size_t failures = 0;
     bool snap = false, resetLayout = false;
     char search[96] = "";
+    std::vector<fs::path> found; // The files of the last search, for foundFor (folder and query), until foundUntil.
+    std::string foundFor;
+    double foundUntil = 0;
     std::string renaming; // Asset path whose Rename box is open.
     std::string deleting; // Asset path whose Delete box is open.
     std::future<std::vector<fs::path>> users; // Saved files that use it, found on a worker.
@@ -153,6 +156,19 @@ struct Studio : entry::AppI {
     // Frames left to force the active tab after code changed it. ImGui applies a tab selection one frame late,
     // so the old tab still reports itself selected for a frame.
     int selectTab = 0;
+    // A name for a scene without a file: not of a file or an autosave on disk, and not of an open tab. replacing: the scene
+    // takes the place of the active tab.
+    std::string freeName(const std::string& stem, int number, bool replacing) const {
+        for (;; number++) {
+            auto name = stem + (number ? " " + std::to_string(number) : "") + ".level";
+            bool taken = fs::exists(name) || fs::exists(name + ".autosave") || (!replacing && samePath(file, name));
+            for (int i = 0; i < int(scenes.size()); i++)
+                taken |= i != active && samePath(scenes[i].file, name);
+            if (!taken)
+                return name;
+        }
+    }
+    static bool samePath(const fs::path& a, const fs::path& b) { return fs::absolute(a).lexically_normal() == fs::absolute(b).lexically_normal(); }
     std::string autosavePath() const { return file + ".autosave"; }
     // The autosave of a level that is about to open, when it is newer than the level. Empty: nothing to recover.
     std::string unsavedWork(const std::string& path) const {
@@ -241,7 +257,7 @@ struct Studio : entry::AppI {
             } catch (const std::exception& e) {
                 message = e.what();
                 error("studio", "Cannot open {}: {}", file, e.what());
-                file = "Recovered.level";
+                file = freeName("Recovered", 0, true);
             }
         }
         recovery = unsavedWork(file);
@@ -263,6 +279,7 @@ struct Studio : entry::AppI {
             check.stopBig |= arg == "--stop-big";
             check.terrain |= check.enabled && arg == "--terrain-check";
             check.autosave |= check.enabled && arg == "--autosave-check";
+            check.tabs |= check.enabled && arg == "--tabs-check";
             if (arg == "--open" && i + 1 < argc)
                 toOpen = fs::absolute(argv[++i]).string();
             else if (arg == "--run" && i + 1 < argc)
@@ -407,7 +424,7 @@ struct Studio : entry::AppI {
         dropAutosave();
         if (scenes.size() == 1) {
             replace({}, 0);
-            markSaved("Untitled.level");
+            markSaved(freeName("Untitled", 0, true));
             return;
         }
         int keep = active == 0 ? 1 : active - 1;
@@ -441,7 +458,7 @@ struct Studio : entry::AppI {
                 close = i;
         }
         if (ui::TabItemButton("+", ImGuiTabItemFlags_Trailing | ImGuiTabItemFlags_NoTooltip))
-            addScene({}, "Untitled " + std::to_string(nextSceneId) + ".level", 0);
+            addScene({}, freeName("Untitled", 1, false), 0);
         check.mark("new tab");
         ui::EndDisabled();
         ui::EndTabBar();
@@ -728,11 +745,33 @@ struct Studio : entry::AppI {
             if (&o != &source && o.materialFile == source.materialFile)
                 o.material = source.material;
     }
+    // Writes a shared material when it differs from its file, and gives it to the other tabs, also in their undo steps:
+    // saving one of them later must not write the earlier values back.
+    void shareMaterial(const Material& material, const std::string& path) {
+        try {
+            if (loadMaterial(path) == material)
+                return;
+        } catch (const std::exception&) { // No file yet, or a bad one: write it.
+        }
+        saveMaterial(material, path);
+        auto give = [&](Level& other) {
+            for (auto& o : other.objects)
+                if (!o.materialFile.empty() && samePath(o.materialFile, path))
+                    o.material = material;
+        };
+        for (int i = 0; i < int(scenes.size()); i++)
+            if (i != active) {
+                give(scenes[i].level);
+                for (auto* steps : {&scenes[i].undo, &scenes[i].redo})
+                    for (auto& step : *steps)
+                        give(step);
+            }
+    }
     void save(const std::string& path) {
         std::set<std::string> written; // Shared material files are saved with the level.
         for (auto& o : level.objects)
             if (!o.materialFile.empty() && written.insert(o.materialFile).second)
-                saveMaterial(o.material, o.materialFile);
+                shareMaterial(o.material, o.materialFile);
         level.save(path);
         dropAutosave(); // Of the earlier name, after Save as.
         markSaved(path);
@@ -902,7 +941,7 @@ struct Studio : entry::AppI {
             ui::Text("%s has changes newer than its last save.", recovery.c_str());
             if (ui::Button("Recover")) {
                 auto saved = file;
-                replace(Level::load(recovery), 0);
+                replace(Level::load(recovery, true), 0);
                 file = saved; // Keep the original destination. The level stays unsaved until Save.
                 message = "Recovered unsaved changes";
                 info("studio", "Recovered {}", recovery);
@@ -1180,8 +1219,19 @@ struct Studio : entry::AppI {
         auto to = from.parent_path() / name;
         checkStagePath(from);
         moveAsset(from, to);
+        foundFor.clear();
         auto old = fs::absolute(from).lexically_normal();
         auto moved = fs::absolute(to).lexically_normal().string();
+        std::error_code none; // Most files have no autosave.
+        fs::rename(from.string() + ".autosave", to.string() + ".autosave", none);
+        auto follow = [&](std::string& open) { // An open level or cutscene saves to its new name.
+            if (!open.empty() && samePath(open, old))
+                open = fs::path(open).replace_filename(name).string();
+        };
+        for (auto& scene : scenes)
+            follow(scene.file);
+        follow(file);
+        follow(cutPath);
         bool found = false;
         auto repoint = [&](const fs::path& p) {
             bool same = fs::absolute(p).lexically_normal() == old;
@@ -1254,19 +1304,17 @@ struct Studio : entry::AppI {
         if (!ready)
             ui::TextDisabled("Checking which files use it...");
         else {
+            std::vector<std::string> names;
             for (auto& u : knownUsers)
-                usedBy += (usedBy.empty() ? "" : ", ") + u.lexically_proximate(root).generic_string();
+                names.push_back(u.lexically_proximate(root).generic_string());
             if (levelUses(deleting))
-                usedBy += std::string(usedBy.empty() ? "" : ", ") + "the open level";
-            if (usedBy.empty())
+                names.push_back("the open level");
+            for (auto& name : names)
+                usedBy += (usedBy.empty() ? "" : ", ") + name;
+            if (names.empty())
                 ui::TextDisabled("No saved level, prefab, material or model uses it.");
             else {
                 ui::TextColored({1, .75f, .35f, 1}, "Used by:");
-                std::vector<std::string> names;
-                for (auto& u : knownUsers)
-                    names.push_back(u.lexically_proximate(root).generic_string());
-                if (levelUses(deleting))
-                    names.push_back("the open level");
                 for (size_t i = 0; i < names.size() && i < 8; i++)
                     ui::BulletText("%s", names[i].c_str());
                 if (names.size() > 8)
@@ -1283,6 +1331,7 @@ struct Studio : entry::AppI {
                 fs::path file = deleting, meta = deleting + ".meta";
                 checkStagePath(file);
                 recycle(file);
+                foundFor.clear();
                 if (fs::exists(meta))
                     recycle(meta);
                 if (auto t = thumbs.find(deleting); t != thumbs.end() && bgfx::isValid(t->second.texture))
@@ -1436,7 +1485,10 @@ struct Studio : entry::AppI {
             for (auto& e : fs::directory_iterator(browseDir, options, ec))
                 if (!e.path().filename().string().starts_with(".") && folders.size() + files.size() < limit)
                     consider(e);
-        } else {
+        } else if (auto key = browseDir.string() + "\n" + query; key == foundFor && ui::GetTime() < foundUntil)
+            files = found;
+        else {
+            auto start = std::chrono::steady_clock::now();
             for (auto it = fs::recursive_directory_iterator(browseDir, options, ec), end = decltype(it)();
                  !ec && it != end && files.size() < limit; it.increment(ec)) {
                 if (it->path().filename().string().starts_with(".")) {
@@ -1446,6 +1498,10 @@ struct Studio : entry::AppI {
                 if (!it->is_directory(ec))
                     consider(*it);
             }
+            found = files;
+            foundFor = key;
+            // Again after a second, or later in a large folder, so that the disk gets a small part of the time.
+            foundUntil = ui::GetTime() + std::max(1., 20 * std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
         }
         std::sort(folders.begin(), folders.end());
         std::sort(files.begin(), files.end());
@@ -1724,6 +1780,7 @@ struct Studio : entry::AppI {
             ui::DragFloat("##value", fields[i], speed, scale ? .05f : 0.f, scale ? 100.f : 0.f,
                           scale ? "%.2f" : "%.3f", scale ? ImGuiSliderFlags_AlwaysClamp : 0);
             changed();
+            check.mark(std::string(label) + names[i]);
             auto a = ui::GetItemRectMin();
             auto b = ui::GetItemRectMax();
             ui::GetWindowDrawList()->AddLine({a.x + 2, a.y + 3}, {a.x + 2, b.y - 3}, ui::GetColorU32(rgb(colors[i])),
@@ -1835,7 +1892,7 @@ struct Studio : entry::AppI {
                         auto path = pickFile(materials, true, "material");
                         if (!path.empty()) {
                             try {
-                                saveMaterial(m, path);
+                                shareMaterial(m, path);
                                 importModel(path); // Links every selected object to the new file.
                             } catch (const std::exception& e) {
                                 message = e.what();
@@ -1847,9 +1904,9 @@ struct Studio : entry::AppI {
                     }
                     ui::ColorEdit3("##tint", &m.color.r);
                     changed();
-                    ui::SliderFloat("##metal", &m.metallic, 0, 1, "Metallic  %.2f");
+                    ui::SliderFloat("##metal", &m.metallic, 0, 1, "Metallic  %.2f", ImGuiSliderFlags_AlwaysClamp);
                     changed();
-                    ui::SliderFloat("##rough", &m.roughness, .08f, 1, "Roughness  %.2f");
+                    ui::SliderFloat("##rough", &m.roughness, .08f, 1, "Roughness  %.2f", ImGuiSliderFlags_AlwaysClamp);
                     changed();
                     if (!o.terrain && maps(m)) { ui::PopItemWidth(); return; }
                     if (o.terrain && ui::Button("Sculpt and paint..."))
@@ -1888,7 +1945,9 @@ struct Studio : entry::AppI {
                 }
                 if (std::exchange(showBody, false))
                     ui::SetNextItemOpen(true);
-                if (ui::CollapsingHeader("Body and parent")) {
+                bool bodyShown = ui::CollapsingHeader("Body and parent");
+                check.mark("body");
+                if (bodyShown) {
                     if (o.role==GameRole::None && o.parent < 0 && !o.model.empty()) {
                         int body = int(o.body);
                         if (ui::Combo("##body", &body, o.terrain ? "No body\0Static\0" : "No body\0Static\0Dynamic\0")) {
@@ -1898,11 +1957,12 @@ struct Studio : entry::AppI {
                         }
                         if (body) {
                             collisionFields(o);
-                            ui::SliderFloat("##mass", &o.mass, .1f, 100, "Mass %.1f kg");
+                            ui::SliderFloat("##mass", &o.mass, .1f, 100, "Mass %.1f kg", ImGuiSliderFlags_AlwaysClamp);
+                            check.mark("mass");
                             changed();
-                            ui::SliderFloat("##friction", &o.friction, 0, 2, "Friction %.2f");
+                            ui::SliderFloat("##friction", &o.friction, 0, 2, "Friction %.2f", ImGuiSliderFlags_AlwaysClamp);
                             changed();
-                            ui::SliderFloat("##bounce", &o.bounce, 0, 1, "Bounce %.2f");
+                            ui::SliderFloat("##bounce", &o.bounce, 0, 1, "Bounce %.2f", ImGuiSliderFlags_AlwaysClamp);
                             changed();
                             if (o.body == Body::Dynamic)
                                 jointFields(o);
@@ -1937,7 +1997,7 @@ struct Studio : entry::AppI {
             if (ui::DragFloat3("##sun", &level.sun.x, .015f, -5, 5))
                 level.sun.y = std::max(level.sun.y, .05f);
             changed();
-            ui::SliderFloat("##power", &level.sunlight, 0, 10, "Sun  %.2f");
+            ui::SliderFloat("##power", &level.sunlight, 0, 10, "Sun  %.2f", ImGuiSliderFlags_AlwaysClamp);
             changed();
             ui::SliderFloat("##distance", &level.shadowDistance, 5, 500, "Shadow distance  %.0f m",
                             ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
@@ -2338,6 +2398,14 @@ struct Studio : entry::AppI {
                 togglePlay();
                 message = std::string("Play stopped: ") + e.what();
                 error("studio", "{}", message);
+            }
+        if (!sim)
+            try {
+                level.validate();
+            } catch (const std::exception& e) { // A typed value the scene cannot have, such as an endless number.
+                level = frameStart;
+                message = std::string("Not changed: ") + e.what();
+                warn("studio", "{}", message);
             }
         auto poses = sim ? sim->matrices() : level.matrices();
         if(motionPreview && !sim){

@@ -259,14 +259,14 @@
                         pending = [this] {
                             guard([this] {
                                 replace({}, 0);
-                                markSaved("Untitled.level");
+                                markSaved(freeName("Untitled", 0, true));
                             });
                         };
                     if (ui::MenuItem("Starter scene"))
                         pending = [this] {
                             guard([this] {
                                 replace(starterLevel(engineRoot / "Runtime/assets"), 2);
-                                markSaved("Untitled.level");
+                                markSaved(freeName("Untitled", 0, true));
                             });
                         };
                     if (ui::MenuItem("Open scene..."))

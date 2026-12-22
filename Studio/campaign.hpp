@@ -34,9 +34,9 @@ struct Campaign {
             throw std::runtime_error("Choose a level inside this project.");
     }
     void read() {
-        std::ifstream in("game.campaign");
-        if (!in)
+        if (!fs::exists("game.campaign"))
             return;
+        std::istringstream in(engine::readText("game.campaign"));
         std::string tag;
         int n;
         if (!(in >> tag >> menu >> std::quoted(title) >> std::quoted(subtitle) >> volume >> accent[0] >> accent[1] >>

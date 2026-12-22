@@ -1056,6 +1056,27 @@ int run(int argc, char** argv) {
         CHECK(!fs::exists(found.objects[1].material.texture)) // No .meta: not found, the path stays.
         CHECK(findAssets(root).size() == 3 && // rock, tiles and the material file
                findAssets(root).at(id) == root / "art/props/boulder.obj")
+        {
+            // Missing files that share only the drive with the level do not start a search of the drive, for each of them.
+            Level lost;
+            for (int i = 0; i < 5; i++) {
+                auto file = root / std::format("gone{}.obj", i);
+                fs::copy_file(root / "art/props/boulder.obj", file);
+                lost.objects.emplace_back().model = file.string();
+            }
+            lost.save(root / "levels/lost.level");
+            std::ifstream in(root / "levels/lost.level");
+            std::string text(std::istreambuf_iterator<char>(in), {});
+            for (size_t at; (at = text.find("\"../gone")) != text.npos;)
+                text.replace(at, 8, "\"" + fs::path(root.root_path() / "not-a-folder/gone").generic_string());
+            std::ofstream(root / "levels/lost.level") << text;
+            for (int i = 0; i < 5; i++)
+                for (auto end : {"", ".meta"})
+                    fs::remove(root / std::format("gone{}.obj{}", i, end));
+            auto start = std::chrono::steady_clock::now();
+            CHECK(!fs::exists(Level::load(root / "levels/lost.level").objects[4].model))
+            CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(1))
+        }
         std::ofstream(root / "art/props/boulder.obj.meta") << "ASSET1 nothex";
         bool rejected = false;
         try {
@@ -1304,6 +1325,31 @@ int run(int argc, char** argv) {
         CHECK(!c.grounded() && c.feet().y < -2)
         physics.place(1, {50, 0, 0});
         CHECK(physics.raycast({50, 5, 0}, {0, -1, 0}, 10)->object == 1u)
+        {
+            // A jump under a low roof falls at once. Without a roof it goes higher.
+            float tops[2]{};
+            for (int open : {0, 1}) {
+                Level room;
+                for (int i = 0; i < 2; i++) {
+                    auto& o = room.objects.emplace_back();
+                    o.body = Body::Fixed;
+                    o.transform.scale = {20, 1, 20};
+                    o.transform.position.y = i ? (open ? 50.f : 2.5f) : -.5f;
+                }
+                Physics world(room);
+                Character who(world, {0, .02f, 0});
+                Vec3 v{};
+                int air = 0;
+                for (int i = 0; i < 90; i++) {
+                    v = engine::walk(who, v, {}, i == 20, 1 / 60.f);
+                    world.step(1 / 60.f);
+                    tops[open] = std::max(tops[open], who.feet().y);
+                    air += i > 20 && who.feet().y > .05f;
+                }
+                CHECK(open ? air > 30 : air < 15)
+            }
+            CHECK(tops[0] > .15f && tops[0] < .3f && tops[1] > .9f)
+        }
         std::cout << "Character controller passed\n";
     }
     {

@@ -562,7 +562,10 @@ Vec3 walk(Character& body, Vec3 velocity, Vec3 wish, bool jump, float dt) {
     v.y = ground ? std::max(velocity.y, 0.f) : velocity.y - 18 * dt;
     if (ground && jump)
         v.y = 6, ground = false;
+    float before = body.feet().y;
     body.move(v + (ground ? body.floorVelocity() : Vec3{}), dt, ground);
+    if (v.y > 0 && body.feet().y - before < v.y * dt / 2)
+        v.y = 0; // The head hit a roof: fall now.
     return v;
 }
 Vec3 Character::floorVelocity() const {

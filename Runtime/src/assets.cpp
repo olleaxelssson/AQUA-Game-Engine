@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <sstream>
 #include <iomanip>
 #include <random>
 #include <stdexcept>
@@ -515,7 +516,7 @@ struct AssetLinks {
         }
     }
     // Load-side mapper for resolved paths: a missing file is looked up by ID under the nearest folder that
-    // holds both the referencing file and the old location.
+    // holds both the referencing file and the old location. Not a whole drive: then only the folder of the file.
     template <class Fn> auto relinker(Fn resolve, const std::filesystem::path& owner) {
         std::map<std::string, std::string> byPath;
         for (auto& [stored, id] : ids)
@@ -530,8 +531,11 @@ struct AssetLinks {
             auto root = home;
             while (root.has_relative_path() && p.lexically_normal().lexically_relative(root).string().starts_with(".."))
                 root = root.parent_path();
-            auto& scan = scans.try_emplace(root).first->second;
-            if (scan.empty())
+            if (!root.has_relative_path())
+                root = home;
+            auto [at, added] = scans.try_emplace(root);
+            auto& scan = at->second;
+            if (added) // Once, also when it finds nothing.
                 scan = findAssets(root);
             auto found = scan.find(it->second);
             if (found == scan.end())
@@ -548,7 +552,7 @@ static std::ostream& writeMaterial(std::ostream& f, const Material& m) {
              << std::quoted(m.emission) << " " << m.emissive << m.normalScale << " " << m.occlusionStrength;
 }
 Material loadMaterial(const std::filesystem::path& path) {
-    std::ifstream f(path);
+    std::istringstream f(readText(path));
     std::string version, extra;
     Material m;
     if (!(f >> version) || (version != "MATERIAL1" && version != "MATERIAL2"))
@@ -707,9 +711,9 @@ void Level::save(const std::filesystem::path& path) const {
     f.close();
     std::filesystem::rename(temp, path);
 }
-Level Level::load(const std::filesystem::path& path) {
+Level Level::load(const std::filesystem::path& path, bool asSaved) {
     Level level;
-    std::ifstream f(path);
+    std::istringstream f(readText(path));
     std::string magic, version;
     size_t count;
     if (!(f >> version >> count) || count > 1024)
@@ -918,6 +922,10 @@ Level Level::load(const std::filesystem::path& path) {
     }
     if (more)
         throw std::runtime_error("Trailing data");
+    if (asSaved) {
+        level.validate();
+        return level;
+    }
     for (auto& o : level.objects)
         if (!o.materialFile.empty()) {
             try {

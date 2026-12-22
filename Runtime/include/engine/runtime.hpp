@@ -20,6 +20,7 @@ struct Color {
         : Color(float((hex >> 16) & 255) / 255, float((hex >> 8) & 255) / 255, float(hex & 255) / 255) {}
     Color operator*(float f) const { return {r * f, g * f, b * f}; }
     Color operator+(Color o) const { return {r + o.r, g + o.g, b + o.b}; }
+    bool operator==(const Color&) const = default;
 };
 inline Color mix(Color a, Color b, float t) { return a * (1 - t) + b * t; }
 struct Matrix {

@@ -5,10 +5,47 @@
 #include <algorithm>
 #include <chrono>
 #include <fstream>
+#include <sstream>
 #include <iomanip>
 #include <stdexcept>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
 namespace engine {
 namespace fs = std::filesystem;
+std::string readText(const fs::path& file) {
+    std::ifstream f(file);
+    std::stringstream all;
+    all << f.rdbuf();
+    auto text = std::move(all).str();
+#ifdef _WIN32
+    if (GetACP() != CP_UTF8)
+        return text; // Paths are in the code page here too.
+    auto more = [&](size_t i, size_t n) { // n bytes from i continue a letter.
+        for (size_t k = i; k < i + n; k++)
+            if (k >= text.size() || (uint8_t(text[k]) & 0xC0) != 0x80)
+                return false;
+        return true;
+    };
+    std::string out;
+    for (size_t i = 0; i < text.size();) {
+        auto c = uint8_t(text[i]);
+        size_t n = c < 0x80 ? 1 : c >= 0xC2 && c < 0xE0 ? 2 : c >= 0xE0 && c < 0xF0 ? 3 : c >= 0xF0 && c < 0xF5 ? 4 : 0;
+        if (n && more(i + 1, n - 1))
+            out.append(text, i, n), i += n;
+        else { // shortcut: Western Windows only (1252), use the system's own code page when someone needs another.
+            wchar_t wide = L'?';
+            char utf8[4]{};
+            MultiByteToWideChar(1252, 0, &text[i++], 1, &wide, 1);
+            out.append(utf8, WideCharToMultiByte(CP_UTF8, 0, &wide, 1, utf8, 4, nullptr, nullptr));
+        }
+    }
+    return out;
+#else
+    return text;
+#endif
+}
 std::string assetFolder(const std::filesystem::path& file) {
     auto ext = extensionOf(file);
     for (auto [type, exts] : {std::pair{"Models", ".obj .gltf .glb .bin"}, {"Textures", ".png .jpg .jpeg .tga .bmp .ppm .hdr"},
@@ -76,7 +113,7 @@ fs::path projectFile(const fs::path& folder) {
 Project Project::load(const fs::path& path) {
     auto file = fs::is_directory(path) ? projectFile(path) : path;
     auto folder = fs::is_directory(path) ? path : fs::absolute(path).parent_path();
-    std::ifstream f(file);
+    std::istringstream f(readText(file));
     std::string magic, extra;
     Project p;
     if (!(f >> magic) || magic != "PROJECT1")
@@ -104,7 +141,7 @@ void Project::save() {
     fs::remove(folder / "project.engine"); // Only after the new file is complete.
 }
 Launch Launch::load(const fs::path& file) {
-    std::ifstream f(file);
+    std::istringstream f(readText(file));
     std::string word;
     if (!(f >> word) || word != "AQUA1")
         throw std::runtime_error("Not an AQUA file: " + file.string());
@@ -165,7 +202,7 @@ Project createProject(const fs::path& folder, const std::string& name, bool star
     return p;
 }
 Game Game::load(const fs::path& data) {
-    std::ifstream f(data / "game.txt");
+    std::istringstream f(readText(data / "game.txt"));
     std::string magic, extra;
     Game g;
     if (!(f >> magic) || magic != "GAME1")
@@ -234,7 +271,7 @@ void exportGame(Level level, const Game& game, const fs::path& engine, const fs:
 }
 std::vector<RecentProject> readRecent(const fs::path& file) {
     std::vector<RecentProject> list;
-    std::ifstream f(file);
+    std::istringstream f(readText(file));
     std::string magic;
     if (!(f >> magic) || magic != "RECENT1")
         return list; // Missing or unknown: start empty.
