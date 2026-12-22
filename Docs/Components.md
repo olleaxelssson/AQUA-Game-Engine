@@ -24,6 +24,7 @@ A dynamic object on the plate also holds the switch.
 | Animate | Plays a clip of an imported character | See **Animate a character** below |
 | Exit | Takes the player to another level | `level`, `start` for the place to arrive |
 | Remember | Keeps a channel on after it was on once, also in other levels | `channel` |
+| Region | Loads another level around it while the player is near | `level`, `distance` in meters |
 
 - A channel is a number that connects components. With channel 0, Spin and Move always run.
 - Spin and Move need an object that is not Dynamic. Switch, Push, Vanish and Exit need a body or a trigger.
@@ -44,6 +45,24 @@ A dynamic object on the plate also holds the switch.
 - A level starts anew each time the player enters it. Add **Remember** to keep a door open or a switch on: give it the channel of the Switch, in each level that uses the channel.
 - A script can keep any number for the next level: `world->keep("coins", 5)` and `world->kept("coins")`. `world->leave(file, start)` goes to a level.
 - The game keeps these values only while it runs.
+
+## Make a large world from regions
+
+A level can have 1,024 objects. A large world is one level that loads others around the player.
+
+1. Make a level for each part of the world. Build each part around the point 0, 0, 0. Save them.
+2. Make the world level. Set its sun, sky and lights. Add the `Player start`.
+3. For each part, click **Group** and move the group to the place of the part. Add a **Region** and set `level`.
+4. Set `distance`. It must be more than half the size of the part plus the distance that the player can see.
+5. Save. Select **Developer → Walk in scene**. **Export game...** includes all the regions.
+
+- You see the regions only during play.
+- A region goes when the player is 1.25 times the distance away. When it comes back, objects are where they were, and what vanished or was switched on stays so. A new level or a new start of the game forgets this.
+- While a region is away, its switches keep their channels on. Objects of the world level that stand in it wait.
+- An object belongs to its region. If the player pushes it into the next region, it still goes with its own.
+- Regions do not use their own lights, sky, turn or size, and cannot have regions of their own.
+- All loaded parts together can have 1,024 objects. If a part does not fit or its file is missing, the console says so.
+- A script that must remember something: override `save` to give its numbers, and `load` to take them back.
 
 ## Components in the Inspector
 
@@ -87,7 +106,8 @@ engine::registerComponent({"Alarm", "Rings after a touch", {{"seconds", 3, 0, 60
 2. Make a `Physics` and a `Components` from the same level.
 3. Call `Components::step` in place of `Physics::step`.
 4. Do not draw the objects in `Components::hidden`.
-5. After a step, look at `Components::leaving`. `Player/main.cpp` shows how to load the next level.
+5. For regions, make `Regions` (`engine/world.hpp`) and call its `update` once each frame, between steps.
+6. After a step, look at `Components::leaving`. `Player/main.cpp` shows how to load the next level.
 
 In a behaviour, `world` has `move`, `show`, `leave`, `keep`, `kept`, `play` (the sound of an object, see [Sound.md](Sound.md)), `send`, `on`, `object` and `physics`. `self` is the object's index. An error stops that component only, and goes to the log. Studio does not have the types of your program: it shows a message and keeps them in the file. To have a type in both, put it in `GameScripts/` and add the file to your program too.
 

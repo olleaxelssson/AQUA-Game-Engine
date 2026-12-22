@@ -8,7 +8,7 @@
 #include <engine/sequence.hpp>
 #include <engine/input.hpp>
 #include <engine/component.hpp>
-#include <engine/sound.hpp>
+#include <engine/world.hpp>
 #include <engine/simulation.hpp>
 #include <engine/log.hpp>
 #include <engine/graph.hpp>
@@ -1744,6 +1744,75 @@ int run(int argc, char** argv) {
             std::ofstream("exit-test/main.level", std::ios::app) << "FILES 1\n1 4 \"x\"\n";
             CHECK(rejects([] { Level::load("exit-test/main.level"); }))
             fs::remove_all("exit-test");
+        }
+        {
+            // A region comes, is changed, goes, and is the same when it comes back. Another object that stands in it waits.
+            namespace fs = std::filesystem;
+            fs::create_directories("world-test");
+            Level r;
+            r.objects = {thing("Floor", {0, -.5f, 0}, {20, 1, 20}, Body::Fixed), thing("Crate", {0, .5f, 0}, {1, 1, 1}, Body::Dynamic),
+                         thing("Plate", {5, .5f, 5}, {1, 1, 1}, Body::Fixed, {{"Switch", {{"channel", 9}, {"stay", 1}}}}),
+                         thing("Coin", {-5, .5f, 5}, {1, 1, 1}, Body::Fixed, {{"Vanish", {}}}), thing("Shine", {0, 1, 0}, {.2f, .2f, .2f}, Body::None),
+                         thing("Lift", {-5, .2f, -5}, {1, .2f, 1}, Body::Fixed, {{"Move", {{"y", 4}, {"seconds", 1}, {"channel", 9}}}}),
+                         thing("Lamp", {5, 6, -5}, {.5f, .5f, .5f}, Body::Dynamic), thing("Pad", {8, .5f, 8}, {1, 1, 1}, Body::Fixed, {{"Switch", {{"channel", 11}}}}),
+                         thing("Weight", {8, .25f, 8}, {.5f, .5f, .5f}, Body::Dynamic), thing("Fan", {0, 4, 0}, {}, Body::None, {{"Spin", {}}})};
+            for (int i : {2, 3, 7})
+                r.objects[i].trigger = true;
+            r.objects[4].parent = 3, r.objects[9].transform.scale = {1, 1, 1};
+            r.objects[6].joints = {{.type = BodyJoint::Type::Rope, .rope = {0, 2, 0}}};
+            r.save("world-test/r.level");
+            Level l;
+            l.objects = {thing("Floor", {0, -.5f, 0}, {20, 1, 20}, Body::Fixed), thing("A", {100, 0, 0}, {1, 1, 1}, Body::None, {{"Region", {{"distance", 40}}, "world-test/r.level"}}),
+                         thing("Guest", {92, 3, 0}, {1, 1, 1}, Body::Dynamic), thing("B", {-100, 0, 0}, {1, 1, 1}, Body::None, {{"Region", {{"distance", 40}}, "world-test/r.level"}}),
+                         thing("Bad", {0, 0, 900}, {1, 1, 1}, Body::None, {{"Region", {{"distance", 9}}, "world-test/none.level"}})};
+            l.objects[1].model = l.objects[3].model = l.objects[4].model = "";
+            l.validate();
+            Jobs jobs;
+            Physics sim(l);
+            Components parts(l, sim);
+            Sounds sounds(l, false);
+            Regions world(l, sim, parts, sounds, jobs);
+            CHECK(hasRegions(l) && !world.update({}, true) && world.loaded() == 0 && l.objects.size() == 5)
+            CHECK(world.update({70, 0, 0}, true) && world.loaded() == 1 && l.objects.size() == 15 && l.objects[9].parent == 8)
+            const size_t crate = 6, plate = 7, coin = 8, lift = 10, lamp = 11, fan = 14;
+            CHECK(near(sim.position(crate), {100, .5f, 0}))
+            {
+                Character who(sim, {100, .1f, 5});
+                run(parts, 60, &who);
+                who.place({105, .1f, 5}), run(parts, 5, &who);
+                CHECK(parts.on(9))
+                who.place({95, .1f, 5}), run(parts, 5, &who);
+                CHECK(parts.hidden() == std::set<size_t>({coin, coin + 1}))
+                sim.impulse(crate, {3, 0, 0}), sim.impulse(lamp, {1, 0, 0});
+                run(parts, 200, &who);
+                CHECK(parts.on(11) && sim.position(lift).y > 4)
+            }
+            auto crateAt = sim.position(crate), guestAt = sim.position(2);
+            auto fanAt = sim.matrices()[fan];
+            CHECK(crateAt.x > 100.5f && guestAt.y < 1)
+            CHECK(!world.update({145, 0, 0}) && world.update({160, 0, 0}) && world.loaded() == 0) // It goes later than it comes.
+            CHECK(sim.position(2).y < 1 && l.objects[crate].body == Body::None && parts.hidden().empty() && parts.on(9) && parts.on(11) && parts.running() == 3)
+            run(parts, 200);
+            CHECK(near(sim.position(2), guestAt, .02f)) // It did not fall.
+            CHECK(!sim.raycast({100, 9, 0}, {0, -1, 0}, 50))
+            // Another region takes the same places. Both have the same file, but not the same changes.
+            CHECK(world.update({-100, 0, 0}, true) && l.objects.size() == 15 && near(sim.position(crate), {-100, .5f, 0}) && parts.hidden().empty())
+            CHECK(world.update({160, 0, 0}) && world.update({100, 0, 0}, true) && world.loaded() == 1 && l.objects.size() == 15)
+            CHECK(near(sim.position(crate), crateAt, .02f) && parts.hidden() == std::set<size_t>({coin, coin + 1}) && sim.position(lift).y > 4 && near(at(sim.matrices()[fan]), at(fanAt)))
+            CHECK(near({sim.matrices()[fan].m[0], 0, sim.matrices()[fan].m[2]}, {fanAt.m[0], 0, fanAt.m[2]}))
+            for (int i = 0; i < 60; i++) {
+                run(parts, 1);
+                CHECK(parts.on(9) && parts.on(11) && sim.position(lift).y > 4)
+            }
+            auto rope = sim.joints();
+            CHECK(rope.size() == 1 && near(rope[0].other, {105, 8, -5}, .05f) && length(rope[0].on - rope[0].other) < 2.05f) // It hangs where it hung.
+            CHECK(sim.raycast({100, 9, 5}, {0, -1, 0}, 50) && near(sim.position(2), guestAt, .1f))
+            sim.impulse(2, {0, 4, 0}), run(parts, 5);
+            CHECK(sim.position(2).y > guestAt.y + .1f) // The guest is awake again.
+            world.update({0, 0, 900}, true);
+            CHECK(world.loaded() == 0 && !world.update({0, 0, 900}, true)) // A missing file is reported once, and the game goes on.
+            releaseImports();
+            fs::remove_all("world-test");
         }
         std::cout << "Components passed\n";
         {

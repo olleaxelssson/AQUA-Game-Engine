@@ -3,6 +3,7 @@
 #include <engine/component.hpp>
 #include <engine/log.hpp>
 #include <engine/math.hpp>
+#include <engine/world.hpp>
 #include <algorithm>
 #include <chrono>
 #include <fstream>
@@ -264,6 +265,7 @@ void exportGame(Level level, const Game& game, const fs::path& engine, const fs:
     levels.emplace_back("game.level", std::move(level));
     auto place = [](const fs::path& p) { return fs::weakly_canonical(fs::absolute(p)); };
     std::map<fs::path, std::string> names;
+    std::vector<std::string> regions;
     if (!game.file.empty())
         names[place(game.file)] = "game.level";
     for (size_t k = 0; k < levels.size(); k++) { // Grows while exits lead to more.
@@ -273,7 +275,8 @@ void exportGame(Level level, const Game& game, const fs::path& engine, const fs:
             if (name == levels[k].first)
                 where = path.filename().string();
         from.validate();
-        if (std::none_of(from.objects.begin(), from.objects.end(), [](auto& o) { return o.body == Body::Fixed && !o.trigger; }))
+        const bool part = std::find(regions.begin(), regions.end(), levels[k].first) != regions.end(); // Of another level.
+        if (!part && !hasRegions(from) && std::none_of(from.objects.begin(), from.objects.end(), [](auto& o) { return o.body == Body::Fixed && !o.trigger; }))
             throw std::runtime_error("Nothing to stand on in " + where + ". Set the floor's body to Static first.");
         for (auto& o : from.objects)
             for (auto& c : o.components) {
@@ -286,6 +289,10 @@ void exportGame(Level level, const Game& game, const fs::path& engine, const fs:
                 if (name.empty()) {
                     name = "level" + std::to_string(levels.size()) + ".level";
                     levels.emplace_back(name, Level::load(target));
+                }
+                if (c.type == "Region") {
+                    regions.push_back(name), c.file = (fresh / name).string();
+                    continue;
                 }
                 int number = c.values.contains("start") ? int(c.values.at("start")) : 0;
                 auto to = std::find_if(levels.begin(), levels.end(), [&](auto& l) { return l.first == name; })->second;

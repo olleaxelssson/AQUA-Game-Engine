@@ -14,7 +14,7 @@ The command `export <folder> [name]` does the same.
 
 - To update the game, export to the same place again. Studio replaces the old files. Close the game first.
 - Studio does not write to a folder that has other files in it.
-- In a project, the game begins in the startup scene: **File → Set as startup scene**. The export has every level that an Exit leads to, see [Components.md](Components.md).
+- In a project, the game begins in the startup scene: **File → Set as startup scene**. The export has every level that an Exit or a Region leads to, see [Components.md](Components.md).
 - Studio exports the open scene as you see it, also when it is not saved, if the game begins there. Save the other scenes first.
 
 ## Play

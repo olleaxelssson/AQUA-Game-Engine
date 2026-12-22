@@ -1,0 +1,175 @@
+#include <engine/log.hpp>
+#include <engine/math.hpp>
+#include <engine/world.hpp>
+#include <set>
+namespace engine {
+namespace {
+struct Loaded { // Made by a job: the slow parts.
+    Level level;
+    Physics::Shapes shapes;
+    SoundClips clips;
+};
+Loaded load(const std::string& file, Vec3 offset) {
+    Loaded out{Level::load(file), {}, {}};
+    playerStart(out.level); // Hides the marks.
+    for (auto& o : out.level.objects) {
+        o.role = GameRole::None;
+        if (std::erase_if(o.components, [](auto& c) { return c.type == "Region"; }))
+            warn("world", "{}: a region cannot have regions of its own", file);
+        if (o.parent < 0)
+            o.transform.position = o.transform.position + offset;
+    }
+    out.shapes = Physics::shapes(out.level);
+    out.clips = loadSounds(out.level);
+    return out;
+}
+} // namespace
+bool hasRegions(const Level& level) {
+    return std::any_of(level.objects.begin(), level.objects.end(), [](auto& o) {
+        return std::any_of(o.components.begin(), o.components.end(), [](auto& c) { return c.type == "Region" && !c.file.empty(); });
+    });
+}
+struct Regions::Data {
+    Level& level;
+    Physics& physics;
+    Components& parts;
+    Sounds& sounds;
+    Jobs& jobs;
+    struct Region {
+        std::string file;
+        Vec3 at;
+        float distance;
+        std::future<Loaded> job;
+        std::vector<size_t> slots; // By the object's index in its file. Empty: not loaded.
+        bool failed = false;
+        // From the last time it was loaded.
+        std::pair<Vec3, Vec3> ground{{1, 0, 0}, {-1, 0, 0}}; // Low above high: over nothing.
+        std::vector<Physics::Pose> poses;
+        std::optional<Components::Memory> memory;
+    };
+    std::vector<Region> regions;
+    std::set<size_t> open, held; // open: slots without an object. held: bodies whose ground is not loaded.
+    size_t waits = 0;
+    void enter(Region& r) {
+        auto fresh = r.job.get();
+        const size_t count = fresh.level.objects.size();
+        if (count > open.size() + 1024 - level.objects.size())
+            throw std::runtime_error("a world can have 1024 objects at once");
+        for (size_t i = 0; i < count; i++) // Rising, so that parents stay before their children.
+            if (open.empty())
+                r.slots.push_back(level.objects.size()), level.objects.emplace_back();
+            else
+                r.slots.push_back(open.extract(open.begin()).value());
+        auto moved = [&](int k) { return k < 0 ? k : int(r.slots[size_t(k)]); };
+        for (size_t i = 0; i < count; i++) {
+            auto& o = level.objects[r.slots[i]] = std::move(fresh.level.objects[i]);
+            o.parent = moved(o.parent);
+            for (auto& j : o.joints)
+                j.to = moved(j.to);
+            mapPlants(o, moved);
+        }
+        if (r.memory && r.poses.size() != count) // The file changed.
+            r.memory.reset(), r.poses.clear();
+        physics.add(r.slots, level, &fresh.shapes);
+        for (size_t i = 0; i < r.poses.size(); i++)
+            if (auto& o = level.objects[r.slots[i]]; o.body == Body::Dynamic || (o.body == Body::Fixed && !o.components.empty()))
+                physics.pose(r.slots[i], r.poses[i]);
+        parts.add(r.slots, level, r.memory ? &*r.memory : nullptr);
+        sounds.add(r.slots, level, fresh.clips);
+        r.ground = physics.ground(r.slots);
+        info("world", "Loaded {}: {} objects", r.file, count);
+    }
+    void leave(Region& r) {
+        r.poses.clear();
+        for (auto i : r.slots)
+            r.poses.push_back(physics.pose(i));
+        std::vector<size_t> gone = std::exchange(r.slots, {});
+        physics.remove(gone); // First: what it touched hears that it left.
+        r.memory = parts.remove(gone);
+        sounds.remove(gone);
+        for (auto i : gone) {
+            level.objects[i] = {.name = "(empty)", .model = ""};
+            open.insert(i), held.erase(i);
+        }
+        releaseImports();
+        info("world", "Unloaded {}", r.file);
+    }
+    // Objects of other parts of the world that stand in a region must not fall when it goes.
+    void hold() {
+        auto over = [](const Region& r, Vec3 p) { return r.ground.first.x <= p.x && p.x <= r.ground.second.x && r.ground.first.z <= p.z && p.z <= r.ground.second.z; };
+        for (size_t i = 0; i < level.objects.size(); i++) {
+            if (level.objects[i].body != Body::Dynamic)
+                continue;
+            auto p = physics.position(i);
+            bool here = false, away = false;
+            for (auto& r : regions)
+                if (over(r, p))
+                    (r.slots.empty() ? away : here) = true;
+            if (bool stop = away && !here; stop != held.contains(i) && !parts.hidden().contains(i)) {
+                physics.enable(i, !stop);
+                stop ? (void)held.insert(i) : (void)held.erase(i);
+            }
+        }
+    }
+};
+Regions::Regions(Level& level, Physics& physics, Components& parts, Sounds& sounds, Jobs& jobs) : data(new Data{level, physics, parts, sounds, jobs}) {
+    auto poses = level.matrices();
+    auto* type = findComponent("Region");
+    for (size_t i = 0; i < level.objects.size(); i++)
+        for (auto& c : level.objects[i].components)
+            if (c.type == "Region" && !c.file.empty()) {
+                auto it = c.values.find("distance");
+                auto& f = type->fields[0];
+                auto& r = data->regions.emplace_back();
+                r.file = c.file, r.at = {poses[i].m[12], poses[i].m[13], poses[i].m[14]};
+                r.distance = std::clamp(it == c.values.end() ? f.value : it->second, f.low, f.high);
+            }
+}
+Regions::~Regions() {
+    for (auto& r : data->regions) // Jobs hold nothing of this, but their results use the physics library.
+        if (r.job.valid())
+            r.job.wait();
+}
+bool Regions::update(Vec3 at, bool wait) {
+    ENGINE_PROFILE("Regions");
+    auto& d = *data;
+    bool changed = false;
+    for (auto& r : d.regions) {
+        if (r.failed)
+            continue;
+        const float away = length(flat(at - r.at));
+        if (!r.slots.empty()) {
+            if (away > r.distance * 1.25f && !changed) // Later than it comes, so that a player at the edge does not load it again and again.
+                d.leave(r), changed = true;
+            continue;
+        }
+        if (away <= r.distance && !r.job.valid())
+            r.job = d.jobs.run([file = r.file, at = r.at] { return load(file, at); });
+        if (!r.job.valid())
+            continue;
+        const bool ready = r.job.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+        const bool late = !ready && !wait && away < r.distance / 2; // The player could fall through the world.
+        d.waits += late;
+        if ((!ready && !late && !wait) || (changed && !wait && !late)) // One in each frame.
+            continue;
+        if (away > r.distance * 1.25f) { // The player turned around.
+            r.job = {};
+            continue;
+        }
+        try {
+            d.enter(r);
+            changed = true;
+        } catch (const std::exception& e) {
+            r.failed = true;
+            error("world", "Cannot load the region {}: {}", r.file, e.what());
+        }
+    }
+    if (changed)
+        d.hold();
+    return changed;
+}
+size_t Regions::loaded() const {
+    return size_t(std::count_if(data->regions.begin(), data->regions.end(), [](auto& r) { return !r.slots.empty(); }));
+}
+size_t Regions::waits() const { return data->waits; }
+} // namespace engine

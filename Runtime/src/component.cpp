@@ -26,6 +26,8 @@ struct Spin : Behaviour {
         bx::mtxMul(turned.m, own.m, start0.m);
         world->move(self, world->object(self).transform.position, decompose(turned).rotation);
     }
+    std::vector<float> save() const override { return {angle}; }
+    void load(const std::vector<float>& v) override { angle = v.at(0); }
 };
 struct Move : Behaviour {
     Vec3 from, way;
@@ -45,6 +47,8 @@ struct Move : Behaviour {
             direction = -direction, waiting = wait;
         world->move(self, from + way * ease(part), world->object(self).transform.rotation);
     }
+    std::vector<float> save() const override { return {waiting, part, direction}; }
+    void load(const std::vector<float>& v) override { waiting = v.at(0), part = v.at(1), direction = v.at(2); }
 };
 struct Switch : Behaviour {
     int channel, touching = 0;
@@ -56,6 +60,11 @@ struct Switch : Behaviour {
         touching += begin ? 1 : -1;
         if (bool on = touching > 0 || (stay && sent); on != sent)
             world->send(channel, sent = on);
+    }
+    std::vector<float> save() const override { return {stay && sent ? 1.f : 0.f}; }
+    void load(const std::vector<float>& v) override {
+        if (v.at(0) > 0)
+            world->send(channel, sent = true);
     }
 };
 struct Push : Behaviour {
@@ -87,6 +96,8 @@ struct Vanish : Behaviour {
             state = Here;
         }
     }
+    std::vector<float> save() const override { return {float(state), left}; }
+    void load(const std::vector<float>& v) override { state = v.at(0) == 1 ? Going : v.at(0) == 2 ? Gone : Here, left = v.at(1); }
 };
 struct Animate : Behaviour {
     size_t clip, other;
@@ -115,6 +126,12 @@ struct Exit : Behaviour {
     void touch(size_t other, bool begin) override {
         if (begin && other == player && age > .1f) // Not for a player who arrives in it.
             world->leave(level, number);
+    }
+};
+struct Region : Behaviour { // Regions does the work.
+    explicit Region(const Component& c) {
+        if (c.file.empty())
+            throw std::runtime_error("Choose the level that Region loads.");
     }
 };
 struct Remember : Behaviour {
@@ -186,6 +203,12 @@ std::vector<ComponentType>& types() {
          {{"channel", 1, 1, 64, true, "Turned on by a Switch"}},
          Needs::Nothing,
          makeBehaviour<Remember>},
+        {"Region",
+         "Loads the objects of another level around this place while the player is near",
+         {{"distance", 100, 1, 100000, false, "Meters to the player, level. More than half the size of the region and what the player can see."}},
+         Needs::Nothing,
+         makeBehaviour<Region>,
+         ".level"},
     };
     return list;
 }
@@ -270,6 +293,19 @@ struct Components::Data {
     std::vector<std::vector<size_t>> of; // Parts of each object.
     std::set<size_t> moving, hidden, off;
     std::map<int, int> channels;
+    std::map<size_t, std::map<int, int>> sent; // Channels by the object that turned them on.
+    std::optional<size_t> sender;              // The object whose code runs.
+    struct Owed { // Channels of a region that came back. Its own objects need some steps to turn them on again.
+        int steps;
+        std::map<int, int> sent;
+    };
+    std::vector<Owed> owed;
+    void findHidden() {
+        hidden.clear();
+        for (size_t i = 0; i < level.objects.size(); i++) // Parents come first.
+            if (off.contains(i) || (level.objects[i].parent >= 0 && hidden.contains(size_t(level.objects[i].parent))))
+                hidden.insert(i);
+    }
     std::set<size_t> walked; // What the player touches.
     std::vector<Physics::Contact> contacts;
     std::vector<Heard> heard;
@@ -296,12 +332,14 @@ struct Components::Data {
     template <class F> void run(Part& p, F call) {
         if (!p.code)
             return;
+        auto before = std::exchange(sender, p.object); // A behaviour's call can run no other code, but keep it right.
         try {
             call(*p.code);
         } catch (const std::exception& e) {
             error("components", "{} on {} stopped: {}", p.type, level.objects[p.object].name, e.what());
             p.code.reset();
         }
+        sender = before;
     }
     void touch(size_t object, size_t other, bool begin) {
         for (auto i : of[object])
@@ -309,10 +347,19 @@ struct Components::Data {
     }
 };
 Components::Components(const Level& level, Physics& physics, std::map<std::string, float> kept) : data(new Data{level, physics}) {
+    data->kept = std::move(kept);
+    std::vector<size_t> all(level.objects.size());
+    for (size_t i = 0; i < all.size(); i++)
+        all[i] = i;
+    add(all, level);
+}
+void Components::add(const std::vector<size_t>& at, const Level& level, const Memory* memory) {
     auto& d = *data;
-    d.kept = std::move(kept);
+    d.level.objects.resize(level.objects.size());
     d.of.resize(level.objects.size());
-    for (size_t i = 0; i < level.objects.size(); i++)
+    const size_t first = d.parts.size();
+    for (auto i : at) {
+        d.level.objects[i] = level.objects[i];
         for (auto& c : level.objects[i].components) {
             auto problem = componentProblem(level.objects[i], c);
             Component full = c;
@@ -332,23 +379,72 @@ Components::Components(const Level& level, Physics& physics, std::map<std::strin
                 } catch (const std::exception& e) {
                     problem = e.what();
                 }
-            if (!problem.empty()) {
+            if (!problem.empty())
                 warn("components", "{}: {}", level.objects[i].name, problem);
-                continue;
-            }
-            code->world = this, code->self = i;
+            else
+                code->world = this, code->self = i;
             d.of[i].push_back(d.parts.size());
             d.parts.push_back({c.type, i, std::move(code)});
         }
-    for (size_t i = 0; i < level.objects.size(); i++)
-        if (auto& s = level.objects[i].sound; !s.file.empty() && s.start == SoundSource::Start::Play)
-            d.heard.push_back({i, 1});
-        else if (!s.file.empty() && s.start == SoundSource::Start::Channel)
-            d.waiting[i] = false;
-    for (auto& p : d.parts)
-        d.run(p, [](Behaviour& b) { b.start(); });
+    }
+    for (auto i : at)
+        if (auto& s = level.objects[i].sound; !s.file.empty() && s.start == SoundSource::Start::Play) {
+            if (s.loop || !memory)
+                d.heard.push_back({i, 1});
+        } else if (!s.file.empty() && s.start == SoundSource::Start::Channel)
+            d.waiting[i] = memory && !s.loop && on(s.channel);
+    for (size_t k = first; k < d.parts.size(); k++)
+        d.run(d.parts[k], [](Behaviour& b) { b.start(); });
+    if (memory) {
+        for (auto& [n, transform] : memory->moved) {
+            auto& o = d.level.objects[at.at(n)];
+            o.transform = transform, d.moving.insert(at[n]);
+            if (o.body == Body::None) // Physics::pose has moved the bodies.
+                d.physics.drive(at[n], transform.position, transform.rotation, 1 / 120.f);
+        }
+        for (size_t k = first; k < d.parts.size() && k - first < memory->saved.size(); k++)
+            if (auto& values = memory->saved[k - first]; !values.empty())
+                d.run(d.parts[k], [&](Behaviour& b) { b.load(values); });
+        for (auto n : memory->hidden)
+            show(at.at(n), false);
+        d.owed.push_back({4, memory->sent});
+    }
+    d.findHidden();
     if (!d.rigs.empty())
         releaseImports();
+}
+Components::Memory Components::remove(const std::vector<size_t>& at) {
+    auto& d = *data;
+    const std::set<size_t> gone(at.begin(), at.end());
+    for (auto& e : d.physics.contacts()) // The end of what they touched.
+        for (auto [object, other] : {std::pair{e.a, e.b}, {e.b, e.a}})
+            if (!gone.contains(object))
+                d.touch(object, other, e.begin);
+    Memory out;
+    for (size_t n = 0; n < at.size(); n++) {
+        auto i = at[n];
+        if (d.moving.erase(i))
+            out.moved[n] = d.level.objects[i].transform;
+        if (d.off.erase(i))
+            out.hidden.insert(n);
+        for (auto k : d.of[i]) {
+            auto& values = out.saved.emplace_back();
+            d.run(d.parts[k], [&](Behaviour& b) { values = b.save(); });
+        }
+        for (auto& [channel, count] : d.sent[i])
+            out.sent[channel] += count;
+        d.sent.erase(i), d.motions.erase(i), d.rigs.erase(i), d.waiting.erase(i), d.walked.erase(i);
+        d.level.objects[i] = {.name = "(empty)", .model = ""};
+    }
+    std::erase_if(d.heard, [&](auto& h) { return gone.contains(h.object); });
+    std::erase_if(d.contacts, [&](auto& c) { return gone.contains(c.a) || gone.contains(c.b); });
+    std::erase_if(d.parts, [&](auto& p) { return gone.contains(p.object); });
+    for (auto& list : d.of)
+        list.clear();
+    for (size_t k = 0; k < d.parts.size(); k++)
+        d.of[d.parts[k].object].push_back(k);
+    d.findHidden();
+    return out;
 }
 void Motion::step(float dt) {
     for (auto& l : layers) {
@@ -387,6 +483,13 @@ void Components::step(float dt, const Character* walker) {
     for (auto i : old)
         if (!walked.contains(i))
             d.touch(i, player, false);
+    std::erase_if(d.owed, [&](auto& o) {
+        if (--o.steps > 0)
+            return false;
+        for (auto& [channel, count] : o.sent)
+            d.channels[channel] -= count;
+        return true;
+    });
     for (auto& [i, was] : d.waiting)
         if (auto& s = d.level.objects[i].sound; on(s.channel) != was) {
             was = !was;
@@ -454,15 +557,14 @@ void Components::show(size_t index, bool on) {
         data->off.erase(index);
     else
         data->off.insert(index);
-    data->hidden.clear();
-    for (size_t i = 0; i < objects.size(); i++) // Parents come first.
-        if (data->off.contains(i) || (objects[i].parent >= 0 && data->hidden.contains(size_t(objects[i].parent))))
-            data->hidden.insert(i);
+    data->findHidden();
 }
 void Components::send(int channel, bool on) {
     if (channel < 1)
         throw std::invalid_argument("Use channel 1 or higher");
     data->channels[channel] += on ? 1 : -1;
+    if (data->sender)
+        data->sent[*data->sender][channel] += on ? 1 : -1;
 }
 bool Components::on(int channel) const {
     auto it = data->channels.find(channel);

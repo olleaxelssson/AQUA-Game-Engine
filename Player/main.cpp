@@ -9,10 +9,12 @@
 #include <engine/log.hpp>
 #include <engine/math.hpp>
 #include <engine/simulation.hpp>
-#include <engine/sound.hpp>
+#include <engine/world.hpp>
 #include "../Runtime/host/entry_input.hpp"
+#include <chrono>
 #include <fstream>
 #include <windows.h>
+#include <psapi.h>
 using namespace engine;
 namespace ui = ImGui;
 namespace fs = std::filesystem;
@@ -75,6 +77,10 @@ class Player : public entry::AppI {
     std::optional<Physics> physics;
     std::optional<Components> parts; // Declared after physics, so they are destroyed first.
     std::optional<Sounds> sounds;
+    std::optional<Regions> regions;
+    bool loading = true; // Everything that the start of a level needs. Regions load while the game goes on.
+    std::vector<Vec3> route; // For --route: the player goes from point to point, and route.log gets the time of each frame.
+    size_t routeAt = 0;
     std::optional<Character> body;
     Vec3 velocity{};
     float yaw = 0, pitch = 0;
@@ -101,6 +107,12 @@ class Player : public entry::AppI {
         for (int i = 1; i < argc; i++) {
             automated |= std::string(argv[i]) == "--screenshot";
             test |= std::string(argv[i]) == "--ui-test";
+            if (std::string(argv[i]) == "--route" && i + 1 < argc) {
+                std::ifstream points(argv[i + 1]);
+                for (Vec3 p{}; points >> p.x >> p.z;)
+                    route.push_back(p);
+                flags = 0; // No waiting for the screen.
+            }
         }
         bgfx::Init init;
         init.type = args.m_type;
@@ -136,18 +148,22 @@ class Player : public entry::AppI {
     }
     void enter(Level next, Vec3 feet, float look, std::map<std::string, float> kept) {
         body.reset();
+        regions.reset();
         sounds.reset();
         parts.reset();
         physics.reset();
         level = std::move(next);
         animations.emplace();
+        physics.emplace(level);
+        parts.emplace(level, *physics, std::move(kept));
+        sounds.emplace(level, !automated);
+        regions.emplace(level, *physics, *parts, *sounds, *jobs);
+        regions->update(feet, true);
         if (automated)
             gpu->prepare(level, *jobs);
         else
             gpu->request(level, *jobs);
-        physics.emplace(level);
-        parts.emplace(level, *physics, std::move(kept));
-        sounds.emplace(level, !automated);
+        loading = true;
         body.emplace(*physics, home = feet);
         velocity = {}, yaw = look, jump = false;
         clock = {};
@@ -184,7 +200,13 @@ class Player : public entry::AppI {
         Vec3 wish = forward * actions.value("ahead") + Vec3{forward.z, 0, -forward.x} * actions.value("side");
         if (length(wish) > 1)
             wish = unit(wish);
-        velocity = walk(*body, velocity, wish * (actions.down("run") ? 6.5f : 3.2f), std::exchange(jump, false), dt);
+        wish = wish * (actions.down("run") ? 6.5f : 3.2f);
+        if (routeAt < route.size()) {
+            auto way = flat(route[routeAt] - body->feet());
+            wish = unit(way) * 60, yaw = yawOf(way);
+            routeAt += length(way) < 2;
+        }
+        velocity = walk(*body, velocity, wish, std::exchange(jump, false), dt);
         if (body->feet().y < home.y - 60) { // Fell out of the level.
             body->place(home);
             velocity = {};
@@ -267,7 +289,9 @@ class Player : public entry::AppI {
             return false;
         timer.frame();
         float dt = std::min(.1f, bx::toSeconds<float>(timer.getDeltaTime()));
-        const bool ready = !gpu->poll();
+        const auto began = std::chrono::steady_clock::now();
+        loading &= gpu->poll() > 0;
+        const bool ready = !loading;
         if (test && ready) { // Forward from the start, then the menu, a new key for Forward, and on with that key.
             inputSetKeyState(entry::Key::KeyW, 0, frame >= 30 && frame < 90);
             inputSetKeyState(entry::Key::Esc, 0, frame == 150 || frame == 230);
@@ -303,6 +327,8 @@ class Player : public entry::AppI {
             jump |= actions.pressed("jump");
             clock.advance(dt, [&] { step(float(clock.step)); });
             follow();
+            if (regions->update(body->feet()))
+                gpu->request(level, *jobs);
         }
         if (!width || !height) { // Minimized.
             bgfx::frame();
@@ -324,11 +350,22 @@ class Player : public entry::AppI {
         if (paused)
             menu();
         imguiEndFrame();
+        const float spent = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - began).count();
         bgfx::frame();
+        if (!route.empty() && ready) {
+            PROCESS_MEMORY_COUNTERS memory{};
+            GetProcessMemoryInfo(GetCurrentProcess(), &memory, sizeof(memory));
+            std::ofstream("route.log", std::ios::app)
+                << frame << " " << spent << " " << std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - began).count() << " " << body->feet().x << " " << body->feet().y
+                << " " << body->feet().z << " " << regions->loaded() << " " << regions->waits() << " " << level.objects.size() << " " << memory.WorkingSetSize / 1048576 << " "
+                << bgfx::getStats()->numVertexBuffers << " " << parts->hidden().size() << " " << routeAt << "\n";
+            quit |= routeAt == route.size();
+        }
         return true;
     }
     int shutdown() override {
         body.reset();
+        regions.reset();
         sounds.reset();
         parts.reset();
         physics.reset();

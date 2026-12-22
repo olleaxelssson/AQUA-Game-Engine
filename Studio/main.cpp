@@ -11,7 +11,7 @@
 #include <engine/math.hpp>
 #include <engine/sequence.hpp>
 #include <engine/animation.hpp>
-#include <engine/sound.hpp>
+#include <engine/world.hpp>
 #include <bx/math.h>
 #include <windows.h>
 #include <commdlg.h>
@@ -2465,6 +2465,7 @@ struct Studio : entry::AppI {
             try {
                 clock.advance(laterCommands.empty() ? bx::toSeconds<double>(timer.getDeltaTime()) * timeScale : 1. / 60., [&] { playStep(); });
                 followExit();
+                followRegions();
             } catch (const std::exception& e) { // Stop play, and keep the editor and the scene.
                 if (sim)
                     togglePlay();
@@ -2607,6 +2608,7 @@ struct Studio : entry::AppI {
     int shutdown() override {
         stopWalking();
         heard.reset();
+        regions.reset();
         sounds.reset();
         parts.reset();
         sim.reset(); // Tabs cannot switch during play.

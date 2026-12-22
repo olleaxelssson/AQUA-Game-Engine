@@ -31,6 +31,8 @@
 #include <Jolt/Physics/Constraints/SliderConstraint.h>
 #include <map>
 #include <mutex>
+#include <numeric>
+#include <set>
 #include <unordered_map>
 #include <bx/math.h>
 namespace engine {
@@ -179,10 +181,13 @@ std::vector<Vec3> colliderEdges(const Object& object) {
 // Records contact begin and end events. Jolt calls it from its worker threads during step().
 struct Listener : JPH::ContactListener {
     std::mutex lock;
-    std::unordered_map<JPH::uint32, size_t> objects; // Body ID to object index. Fixed after construction.
+    std::unordered_map<JPH::uint32, size_t> objects; // Body ID to object index. Does not change during a step.
     std::vector<Physics::Contact> events;
     void add(JPH::BodyID a, JPH::BodyID b, bool begin, bool trigger, float speed = 0) {
-        auto i = objects.at(a.GetIndexAndSequenceNumber()), k = objects.at(b.GetIndexAndSequenceNumber());
+        auto first = objects.find(a.GetIndexAndSequenceNumber()), second = objects.find(b.GetIndexAndSequenceNumber());
+        if (first == objects.end() || second == objects.end()) // Physics::remove took one out, and has told about it.
+            return;
+        auto i = first->second, k = second->second;
         std::lock_guard hold(lock);
         events.push_back({std::min(i, k), std::max(i, k), begin, trigger, speed});
     }
@@ -216,6 +221,7 @@ struct Physics::Data {
         JPH::Ref<JPH::TwoBodyConstraint> constraint;
     };
     std::vector<Link> links;
+    JPH::uint groups = 0; // Of joined bodies.
     // Jolt reports each part of a shape, and the end of a contact when both bodies fall asleep. Callers want to know
     // when two bodies touch, so this keeps a pair at rest until one of them is awake without contact.
     struct Touch {
@@ -272,6 +278,13 @@ struct Physics::Data {
             }
     }
 };
+Physics::Shapes Physics::shapes(const Level& level) {
+    registerTypes();
+    Shapes out;
+    for (auto& o : level.objects)
+        out.list.push_back(o.body == Body::None ? nullptr : std::make_shared<JPH::RefConst<JPH::Shape>>(shapeFor(o)));
+    return out;
+}
 Physics::Physics(const Level& level) {
     struct Release {
         ~Release() { releaseImports(); }
@@ -280,28 +293,36 @@ Physics::Physics(const Level& level) {
     registerTypes();
     data = std::make_unique<Data>();
     auto& d = *data;
-    d.level = level;
     d.layers.ConfigureLayer(JPH::BroadPhaseLayer(0), 0xffff, 0);
     d.system.Init(2048, 0, 65536, 32768, // Bodies, mutexes, pairs, contacts: a full level of boxes edge to edge has 13,000 pairs.
                   d.layers, d.broad, d.pairs);
     d.system.SetContactListener(&d.listener);
+    std::vector<size_t> all(level.objects.size());
+    std::iota(all.begin(), all.end(), size_t(0));
+    d.level = level;
+    add(all, level);
+}
+void Physics::add(const std::vector<size_t>& at, const Level& level, const Shapes* shapes) {
+    auto& d = *data;
+    d.level.objects.resize(level.objects.size());
+    d.ids.resize(level.objects.size());
     // Bodies that a joint connects pass through each other.
     JPH::Ref<JPH::GroupFilterTable> joined;
-    for (size_t i = 0; i < level.objects.size(); i++)
+    auto place = [&](int object) { return JPH::uint(std::lower_bound(at.begin(), at.end(), size_t(object)) - at.begin()); };
+    for (auto i : at)
         for (auto& link : level.objects[i].joints)
             if (link.to >= 0) {
                 if (!joined)
-                    joined = new JPH::GroupFilterTable(JPH::uint(level.objects.size()));
-                joined->DisableCollision(JPH::uint(i), JPH::uint(link.to));
+                    joined = new JPH::GroupFilterTable(JPH::uint(at.size())), d.groups++;
+                joined->DisableCollision(place(int(i)), place(link.to));
             }
-    for (auto& o : level.objects) {
-        if (o.body == Body::None) {
-            d.ids.emplace_back();
+    for (size_t n = 0; n < at.size(); n++) {
+        auto& o = d.level.objects[at[n]] = level.objects[at[n]];
+        if (o.body == Body::None)
             continue;
-        }
         bool moving = o.body == Body::Dynamic;
         bool sweeper = o.role == GameRole::Sweeper;
-        JPH::BodyCreationSettings settings(shapeFor(o), j(o.transform.position), turnOf(o.transform.rotation),
+        JPH::BodyCreationSettings settings(shapes ? *std::static_pointer_cast<const JPH::RefConst<JPH::Shape>>(shapes->list.at(n)) : shapeFor(o), j(o.transform.position), turnOf(o.transform.rotation),
                                            moving ? JPH::EMotionType::Dynamic : sweeper ? JPH::EMotionType::Kinematic : JPH::EMotionType::Static,
                                            moving ? 1 : 0);
         settings.mFriction = o.friction;
@@ -310,7 +331,7 @@ Physics::Physics(const Level& level) {
         settings.mIsSensor = o.trigger;
         settings.mAllowDynamicOrKinematic = !moving && !o.components.empty() && o.collider != Collider::Mesh && !o.terrain; // For drive().
         if (joined)
-            settings.mCollisionGroup = JPH::CollisionGroup(joined, 0, JPH::uint(d.ids.size()));
+            settings.mCollisionGroup = JPH::CollisionGroup(joined, d.groups, JPH::uint(n));
         if (moving) {
             settings.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
             settings.mMassPropertiesOverride.mMass = o.mass;
@@ -320,15 +341,15 @@ Physics::Physics(const Level& level) {
             settings, (moving || sweeper) ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);
         if (id.IsInvalid())
             throw std::runtime_error("Cannot create body");
-        d.ids.push_back(id);
-        d.listener.objects[id.GetIndexAndSequenceNumber()] = d.ids.size() - 1;
+        d.ids[at[n]] = id;
+        d.listener.objects[id.GetIndexAndSequenceNumber()] = at[n];
         if (o.trigger)
             d.listener.sensors[id.GetIndexAndSequenceNumber()] = true;
     }
     auto body = [&](int i) -> JPH::Body& { // Nothing else uses the system yet.
         return i < 0 ? JPH::Body::sFixedToWorld : *d.system.GetBodyLockInterfaceNoLock().TryGetBody(d.ids[i]);
     };
-    for (size_t i = 0; i < level.objects.size(); i++)
+    for (auto i : at)
         for (size_t k = 0; k < level.objects[i].joints.size(); k++) {
             auto& link = level.objects[i].joints[k];
             auto &self = body(int(i)), &other = body(link.to);
@@ -374,6 +395,64 @@ Physics::Physics(const Level& level) {
         }
 }
 Physics::~Physics() = default;
+void Physics::remove(const std::vector<size_t>& at) {
+    auto& d = *data;
+    auto& api = d.system.GetBodyInterface();
+    const std::set<size_t> gone(at.begin(), at.end());
+    std::erase_if(d.links, [&](auto& l) {
+        if (!gone.contains(l.object))
+            return false;
+        d.system.RemoveConstraint(l.constraint);
+        return true;
+    });
+    for (auto i : at)
+        if (!d.ids[i].IsInvalid())
+            d.wake(i);
+    std::erase_if(d.touches, [&](auto& t) {
+        auto& [pair, touch] = t;
+        if (!gone.contains(pair.first) && !gone.contains(pair.second))
+            return false;
+        if (touch.told)
+            d.events.push_back({pair.first, pair.second, false, touch.trigger});
+        return true;
+    });
+    for (auto i : at) {
+        if (auto id = std::exchange(d.ids[i], {}); !id.IsInvalid()) {
+            if (api.IsAdded(id))
+                api.RemoveBody(id);
+            api.DestroyBody(id);
+            d.listener.objects.erase(id.GetIndexAndSequenceNumber()), d.listener.sensors.erase(id.GetIndexAndSequenceNumber());
+        }
+        d.level.objects[i] = {.name = "(empty)", .model = ""};
+    }
+}
+Physics::Pose Physics::pose(size_t index) const {
+    auto id = data->ids.at(index);
+    if (id.IsInvalid())
+        return {};
+    auto& api = data->system.GetBodyInterface();
+    JPH::RVec3 p;
+    JPH::Quat q;
+    api.GetPositionAndRotation(id, p, q);
+    auto v = api.GetLinearVelocity(id), s = api.GetAngularVelocity(id);
+    return {{float(p.GetX()), float(p.GetY()), float(p.GetZ())}, {q.GetX(), q.GetY(), q.GetZ(), q.GetW()}, {v.GetX(), v.GetY(), v.GetZ()}, {s.GetX(), s.GetY(), s.GetZ()}};
+}
+void Physics::pose(size_t index, const Pose& p) {
+    auto id = data->ids.at(index);
+    if (id.IsInvalid())
+        return;
+    auto& api = data->system.GetBodyInterface();
+    api.SetPositionAndRotation(id, j(p.position), JPH::Quat(p.rotation[0], p.rotation[1], p.rotation[2], p.rotation[3]).Normalized(), JPH::EActivation::DontActivate);
+    if (data->level.objects[index].body == Body::Dynamic)
+        api.SetLinearAndAngularVelocity(id, j(p.velocity), j(p.spin));
+}
+std::pair<Vec3, Vec3> Physics::ground(const std::vector<size_t>& at) const {
+    JPH::AABox box; // Empty: low is above high.
+    for (auto i : at)
+        if (auto& o = data->level.objects.at(i); o.body == Body::Fixed && !o.trigger)
+            box.Encapsulate(data->system.GetBodyInterface().GetTransformedShape(data->ids[i]).GetWorldSpaceBounds());
+    return {{box.mMin.GetX(), box.mMin.GetY(), box.mMin.GetZ()}, {box.mMax.GetX(), box.mMax.GetY(), box.mMax.GetZ()}};
+}
 void Physics::step(float dt) {
     if (!(dt > 0 && dt <= .05f))
         throw std::invalid_argument("Invalid physics step");
@@ -604,6 +683,7 @@ std::optional<size_t> Character::floor() const {
     auto id = data->body->GetGroundBodyID();
     if (!grounded() || id.IsInvalid())
         return std::nullopt;
-    return data->world.listener.objects.at(id.GetIndexAndSequenceNumber());
+    auto it = data->world.listener.objects.find(id.GetIndexAndSequenceNumber()); // Not there: removed since the last move.
+    return it == data->world.listener.objects.end() ? std::nullopt : std::optional(it->second);
 }
 } // namespace engine

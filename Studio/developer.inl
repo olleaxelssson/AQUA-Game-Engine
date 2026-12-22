@@ -285,6 +285,15 @@
         frameStart = level;
         gpu->request(level, jobs);
     }
+    void rememberHome() {
+        if (!playHome)
+            playHome = Home{level, undo, redo, selection, selected, revision};
+    }
+    std::optional<Regions> regions; // While a scene with regions plays. Destroyed before the parts, by hand.
+    void followRegions(bool wait = false) { // The player, or the camera when nobody walks.
+        if (regions && regions->update(walker ? walker->feet() : camera.eye, wait))
+            gpu->request(level, jobs), frameStart = level;
+    }
     void followExit() { // Between steps, when an exit asked for another level.
         if (!parts || !parts->leaving())
             return;
@@ -297,28 +306,35 @@
         if (!start)
             throw std::runtime_error(name + " needs an object named Player start" + (exit.start > 1 ? " " + std::to_string(exit.start) : ""));
         walker.reset();
+        regions.reset();
         sounds.reset();
         parts.reset();
-        if (!playHome)
-            playHome = Home{level, undo, redo, selection, selected, revision};
+        rememberHome();
         level = std::move(next);
         frameStart = level;
         select(0);
         gpu->request(level, jobs);
-        startSim(std::move(kept));
+        startSim(std::move(kept), start->position);
         walkStart = sim->standing(start->position);
         walkVelocity = {}, walkYaw = start->yaw, walkPitch = 0;
         walker.emplace(*sim, walkStart);
         message = "Entered " + name;
         info("studio", "{}", message);
     }
-    void startSim(std::map<std::string, float> kept = {}) {
+    // at: where the player begins, else at the camera.
+    void startSim(std::map<std::string, float> kept = {}, std::optional<Vec3> at = {}) {
         windSeconds = 0;
         heard.reset();
         animations.emplace(); // Reads the files again.
         sim.emplace(level);
         parts.emplace(level, *sim, std::move(kept));
         sounds.emplace(level, !automated);
+        if (hasRegions(level)) {
+            rememberHome();
+            regions.emplace(level, *sim, *parts, *sounds, jobs);
+            regions->update(at ? *at : camera.eye, true);
+            gpu->request(level, jobs), frameStart = level;
+        }
         clock = {};
         size_t all = 0;
         for (auto& o : level.objects)
@@ -356,13 +372,13 @@
     void walk() {
         if (course || walker)
             return;
-        if (std::none_of(level.objects.begin(), level.objects.end(), [](auto& o) { return o.body == Body::Fixed && !o.trigger; }))
+        if (!hasRegions(level) && std::none_of(level.objects.begin(), level.objects.end(), [](auto& o) { return o.body == Body::Fixed && !o.trigger; }))
             throw std::runtime_error("Nothing to stand on. Set the floor's body to Static first.");
         Vec3 from = surfaceBelow(level, sim ? sim->matrices() : level.matrices(), camera.target); // Where the view points.
         if (!sim)
-            startSim();
+            startSim({}, camera.target);
         paused = false;
-        walkStart = from + Vec3{0, .1f, 0};
+        walkStart = regions ? sim->standing(camera.target) : from + Vec3{0, .1f, 0};
         walkVelocity = {};
         auto look = camera.target - camera.eye;
         walkYaw = yawOf(look), walkPitch = 0;

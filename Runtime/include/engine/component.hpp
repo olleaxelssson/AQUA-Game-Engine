@@ -13,6 +13,9 @@ class Behaviour {
     virtual void start() {}          // Once, before the first step. Every object of the level is ready.
     virtual void update(float) {}    // Before each physics step, with its length in seconds.
     virtual void touch(size_t, bool) {} // After a step: another body, or the player, came (true) or left (false).
+    // For a Region that goes away and comes back, see world.hpp. load gets the values of save, after start.
+    virtual std::vector<float> save() const { return {}; }
+    virtual void load(const std::vector<float>&) {}
     // An exception from any of these is logged and stops this component only.
 
   protected:
@@ -35,7 +38,7 @@ struct ComponentType {
     std::function<std::unique_ptr<Behaviour>(const Component&)> make; // Gets a value for every field.
     std::string file; // The type of Component::file, such as ".level". Empty: it uses no file.
 };
-// Spin, Move, Switch, Push, Vanish, Animate, Exit and Remember, then the program's own. Call registerComponent before play, on the main thread.
+// Spin, Move, Switch, Push, Vanish, Animate, Exit, Remember and Region, then the program's own. Call registerComponent before play, on the main thread.
 const std::vector<ComponentType>& componentTypes();
 void registerComponent(ComponentType type);
 const ComponentType* findComponent(const std::string& name); // Null when this program does not have it.
@@ -73,6 +76,15 @@ class Components {
     Components(const Level& level, Physics& physics, std::map<std::string, float> kept = {});
     ~Components();
     void step(float seconds, const Character* walker = nullptr); // update, Physics::step, touch.
+    // Parts of a level that come and go, see Regions and Physics::add.
+    struct Memory {
+        std::map<size_t, Transform> moved; // By the place in the list of objects.
+        std::set<size_t> hidden;
+        std::vector<std::vector<float>> saved; // Of each component.
+        std::map<int, int> sent;               // Channels that it left on.
+    };
+    void add(const std::vector<size_t>& objects, const Level& level, const Memory* memory = nullptr);
+    Memory remove(const std::vector<size_t>& objects); // After Physics::remove. Its channels stay on until it is back.
     std::vector<Physics::Contact> contacts(); // Instead of Physics::contacts(), which step() empties.
     size_t running() const;
     // Objects that show(false) hid, with their descendants. Give the renderer a level with these invisible.

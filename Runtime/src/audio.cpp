@@ -148,32 +148,52 @@ struct Sounds::Data {
     };
     mutable std::mutex lock;
     std::map<size_t, Voice> voices; // By object. shortcut: one voice each, so a new hit cuts the last one short.
-    bool paused = false;
+    bool paused = false, audible = false;
     float limit = 1;
     std::vector<float> sum;
     std::optional<AudioStream> stream; // Last: its thread uses the rest.
 };
+SoundClips loadSounds(const Level& level) {
+    SoundClips out;
+    for (auto& o : level.objects)
+        if (!o.sound.file.empty() && !out.contains(o.sound.file))
+            try {
+                out[o.sound.file] = std::make_shared<const SoundClip>(loadSound(o.sound.file));
+            } catch (const std::exception& e) {
+                warn("audio", "{} has no sound. {}", o.name, e.what());
+            }
+    return out;
+}
 Sounds::Sounds(const Level& level, bool audible) : data(std::make_unique<Data>()) {
-    std::map<std::string, std::shared_ptr<const SoundClip>> clips;
-    for (size_t i = 0; i < level.objects.size(); i++) {
-        auto& s = level.objects[i].sound;
-        if (s.file.empty())
-            continue;
-        try {
-            auto& clip = clips[s.file];
-            if (!clip)
-                clip = std::make_shared<const SoundClip>(loadSound(s.file));
-            auto& v = data->voices[i];
-            v.sound = s, v.clip = clip;
+    data->audible = audible;
+    std::vector<size_t> all(level.objects.size());
+    for (size_t i = 0; i < all.size(); i++)
+        all[i] = i;
+    add(all, level, loadSounds(level));
+}
+void Sounds::add(const std::vector<size_t>& at, const Level& level, const SoundClips& clips) {
+    {
+        std::lock_guard hold(data->lock);
+        for (auto i : at) {
+            auto& s = level.objects[i].sound;
+            auto clip = clips.find(s.file);
+            if (s.file.empty() || clip == clips.end())
+                continue;
+            auto& v = data->voices[i] = {};
+            v.sound = s, v.clip = clip->second;
             v.sound.loop &= s.start != SoundSource::Start::Touch;
             if (s.reach > 0) // Silent until update() knows where it is.
                 v.wanted[0] = v.wanted[1] = 0;
-        } catch (const std::exception& e) {
-            warn("audio", "{} has no sound. {}", level.objects[i].name, e.what());
         }
+        if (!data->audible || data->stream || data->voices.empty())
+            return;
     }
-    if (audible && !data->voices.empty())
-        data->stream.emplace([this](float* samples, int frames) { mix(samples, frames); });
+    data->stream.emplace([this](float* samples, int frames) { mix(samples, frames); });
+}
+void Sounds::remove(const std::vector<size_t>& at) {
+    std::lock_guard hold(data->lock);
+    for (auto i : at)
+        data->voices.erase(i);
 }
 Sounds::~Sounds() = default;
 void Sounds::update(Components& world, const std::vector<Matrix>& places, const Camera& ear, bool paused) {

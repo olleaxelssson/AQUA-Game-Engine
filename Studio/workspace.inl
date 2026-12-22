@@ -81,6 +81,7 @@
         contacts.clear();
         if (sim) {
             stopWalking();
+            regions.reset();
             sounds.reset();
             parts.reset();
             sim.reset();

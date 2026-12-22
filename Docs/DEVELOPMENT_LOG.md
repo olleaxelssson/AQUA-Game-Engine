@@ -2,6 +2,19 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-22 (49) — Large worlds from regions
+
+- Roadmap milestone 5. The Region component loads the objects of another level while the player is near. `Regions` (`engine/world.hpp`) does it, in AQUA and in exported games.
+- `Physics`, `Components` and `Sounds` can add and remove objects while they run. Their constructors use the same code. Object indexes stay the same: places of objects that left become empty groups, and later regions use them again.
+- A job reads the level and makes the collision shapes and sounds. Only the last step runs between two frames, for one region in each frame. If the player is too fast, the game waits at half the distance, so nobody falls through the world.
+- A region keeps body poses and speeds, hidden objects, channels, and what `Behaviour::save` gives. Spin, Move, Switch and Vanish use it. Objects from elsewhere that stand in a region stop until it is back.
+- Measured in a visible window, 1280 x 720, Release, 9 regions of 161 objects with a model and a texture of 1024 x 1024 each: 0.4 to 0.5 ms for most frames. While a region comes or goes 0.6 ms, and at most 2.4 ms, on Direct3D 11, Vulkan and OpenGL. Memory after the trip is the same as before. A region with a terrain of 256 x 256 cells takes one frame of 7.7 ms, because its mesh is made on the main thread. Vulkan had one frame of 183 ms at the start of the game and OpenGL one of 88 ms, not at a region change.
+- **Hidden windows.** Windows gives hidden test windows about 40 frames each second, also without VSync. In a visible window the same game had 2,000. Frame times from hidden windows are not valid now, so `TestRegions.ps1 -Visible` measures. This can explain the runs of about 33 FPS with Canopy.
+- `Player.exe --route <file>` takes the player from point to point and writes `route.log`.
+- Verified: a core test changes a region, unloads it, loads another in its place and comes back. TestRegions plays the world in AQUA and walks 1.8 km in an export on the three APIs. TestLevels, TestStudio, TestTabs, TestExport, TestDeveloper, TestCharacter and TestAssets pass.
+- Not verified: regions with animated characters or many plants, and a slow disk.
+- Left: characters read their file on the main thread. The state is not saved to a file. Regions have no simple versions for the distance, and the editor shows them only during play.
+
 ## 2026-12-22 (48) — Games with several levels
 
 - Roadmap milestone 4. New components: Exit goes to another level, Remember keeps a channel on. `Components::keep` and `kept` hold numbers that go along to the next level.

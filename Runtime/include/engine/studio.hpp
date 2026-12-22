@@ -329,6 +329,23 @@ class Physics {
   public:
     explicit Physics(const Level& level);
     ~Physics();
+    // Parts of a level that come and go, see Regions. add: the objects with these indexes, in rising order, are new or
+    // were empty groups. Their joints lead only to each other. shapes: made earlier, by a job, in the order of the indexes.
+    struct Shapes {
+        std::vector<std::shared_ptr<const void>> list;
+    };
+    static Shapes shapes(const Level& level);
+    void add(const std::vector<size_t>& objects, const Level& level, const Shapes* shapes = nullptr);
+    void remove(const std::vector<size_t>& objects); // They become empty groups.
+    struct Pose {
+        Vec3 position;
+        std::array<float, 4> rotation; // A quaternion.
+        Vec3 velocity, spin;
+    };
+    Pose pose(size_t object) const; // Of its body. Without a body: all zero.
+    void pose(size_t object, const Pose& pose); // At once. Joints keep the ends that they had at the start.
+    // The lowest and the highest corner around the Fixed bodies that are not triggers. Low is above high when there are none.
+    std::pair<Vec3, Vec3> ground(const std::vector<size_t>& objects) const;
     void step(float seconds);
     void impulse(size_t object, Vec3 impulse);
     Vec3 velocity(size_t object) const;
