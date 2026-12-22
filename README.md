@@ -17,6 +17,7 @@ See [Docs/ROADMAP.md](Docs/ROADMAP.md) for the status of every engine system and
 | `Highland/` | The driving test client. Start it with **Highland.aqua**. |
 | `Slipline/` | The time-attack racer. Start it with **Slipline.aqua**. See [Docs/Slipline.md](Docs/Slipline.md). |
 | `Emberline/` | The story adventure, opening section. Start it with **Emberline.aqua**. See [Docs/Emberline.md](Docs/Emberline.md). |
+| `Projects/Canopy/` | [Forest benchmark](Projects/Canopy/README.md). Open `Canopy.aqua` to run a timed stress test and save CSV logs. |
 | `Firstlight/` | The incremental game. Start it with **Firstlight.aqua**. See [Docs/Firstlight.md](Docs/Firstlight.md). |
 | `ThirdParty/` | External source trees: bgfx, bx, bimg, bgfx.cmake (with local changes), tinyrenderer, JoltPhysics, tinyobjloader. |
 | `Scripts/` | Build and test scripts: BuildEngine.cmd, BuildStudio.cmd, BuildWorld.cmd, build.cmd, TestStudio.ps1, TestRecovery.ps1, TestTabs.ps1, TestLaunch.ps1, TestDeveloper.ps1, TestWorld.ps1, TestSlipline.ps1, TestEmberline.ps1, Test.ps1, TestSwitch.ps1, and the demo launchers. |

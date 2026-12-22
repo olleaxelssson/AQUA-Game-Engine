@@ -2,7 +2,7 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
-## 2026-12-22 (40) — The other findings of the second review
+## 2026-12-22 (41) — The other findings of the second review
 
 - **Missing files.** AQUA no longer searches a whole drive for a moved file, and searches a folder once for each level or material file, also when it finds nothing. If the level and the old place share only the drive, it searches the folder of the level.
 - **Jump.** `walk` stops the upward speed when the head hits a roof. Before, the player stayed there for 0.3 s.
@@ -10,7 +10,7 @@ Newest entry first. Each entry states what changed, how it was verified, and wha
 - **Delete box.** Builds the list of users once.
 - Verified: new core tests for the search and the jump, which fail on the old code. TestStudio, TestDeveloper, TestExport, TestLaunch, TestRecovery, TestTabs and TestCampaign. The other game suites did not run.
 
-## 2026-12-22 (39) — Six fixes from the second review
+## 2026-12-22 (40) — Six fixes from the second review
 
 - **Typed values.** A mass of 0 or an endless position closed AQUA. The sliders now keep typed values inside their limits. A value that a scene cannot have is not kept, and AQUA says why.
 - **New scenes.** Each gets a name that no file, autosave or tab has. Before, Save wrote over an earlier `Untitled.level`.
@@ -20,6 +20,10 @@ Newest entry first. Each entry states what changed, how it was verified, and wha
 - **Recover.** Keeps the materials and prefab parts of the autosave: `Level::load(file, true)`.
 - Verified: the new TestTabs. With the old behavior put back, it failed for each fix. TestStudio, TestDeveloper, TestExport, TestLaunch, TestRecovery, TestCampaign, the core tests and DetailTests on Direct3D 11. The other game suites did not run.
 - Left: a project that an earlier AQUA made from a typed name with å, ä or ö has a folder such as `SpÃ¶ket`. The project list can show it as missing. Rename the folder and add the project again.
+
+## 2026-12-22 (39) — Canopy forest benchmark
+
+Added [Canopy](../Projects/Canopy/README.md), a Studio project with a standalone runner. It shares the forest models and tests three vegetation limits and a full geometry pass. Verified the Direct3D 11 build, AQUA launcher, results screen and both CSV files at 1280 × 720. The checks cover 960 measured frames per run. GPU query availability and frame times vary between runs. Other backends remain untested.
 
 ## 2026-12-22 (38) — AQUA links its files by itself
 
