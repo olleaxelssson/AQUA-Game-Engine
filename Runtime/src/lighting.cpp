@@ -188,6 +188,11 @@ float largestScale(const Matrix& m) {
         most = std::max(most, bx::length({m.m[i], m.m[i + 1], m.m[i + 2]}));
     return most;
 }
+// The radius around a placed box. Never too small, also when a turned part of a stretched parent is skewed.
+float radiusOf(const Bounds& b, const Matrix& m) {
+    const bx::Vec3 x = bx::mul(bx::Vec3{m.m[0], m.m[1], m.m[2]}, b.extent[0]), y = bx::mul(bx::Vec3{m.m[4], m.m[5], m.m[6]}, b.extent[1]), z = bx::mul(bx::Vec3{m.m[8], m.m[9], m.m[10]}, b.extent[2]);
+    return std::sqrt(bx::dot(x, x) + bx::dot(y, y) + bx::dot(z, z) + 2 * (std::abs(bx::dot(x, y)) + std::abs(bx::dot(y, z)) + std::abs(bx::dot(z, x))));
+}
 // The image followed by its mipmaps, each half the size of the one before, as bgfx expects them.
 Image mipmaps(Image image) {
     int w = image.width, h = image.height;
@@ -362,11 +367,13 @@ struct Lighting::Data {
     static constexpr float lampNear = .1f;
     bgfx::FrameBufferHandle lampShadow = BGFX_INVALID_HANDLE; // Made at the first use.
     std::vector<Matrix> lampVP;
+    std::vector<std::pair<bx::Vec3, float>> lampAt; // The place and reach of each map's light.
     std::vector<Batches> lampCasters;
     int lampFirst[16]{};    // The first map of each light, plus 1. 0: no shadows.
     float lampReach[16]{};  // Meters.
     int roof = -1;          // The map for rain.
     std::vector<bool> shown; // Objects that are visible, with their parents.
+    std::vector<size_t> others; // Of those: terrain, changing meshes, and meshes that still load. They are not in seen.
     Air air;
     std::vector<Particles> particles;
     std::vector<Sprites> sprites;
@@ -383,7 +390,7 @@ struct Lighting::Data {
     std::optional<Level> nextSky; // Waits for the sky that is being built. Only its environment and colors are set.
     bool builds() const { return envJob.valid() && !(envJobKey.starts_with("@sky") && bgfx::isValid(env)); } // Something to wait for.
     void placeLamps(const Level& level, bool on, const Camera& cam, const Matrix& cameraVP, bool homogeneous) {
-        lampVP.clear(), lampCasters.clear(), roof = -1;
+        lampVP.clear(), lampAt.clear(), lampCasters.clear(), roof = -1;
         std::fill(lampFirst, lampFirst + 16, 0);
         if (!on)
             return;
@@ -394,7 +401,7 @@ struct Lighting::Data {
             roof = 0;
             bx::mtxLookAt(view.m, bx::add(eye, {0, 60, 0}), eye, {0, 0, 1});
             bx::mtxOrtho(proj.m, -roofWidth / 2, roofWidth / 2, -roofWidth / 2, roofWidth / 2, 0, 100, 0, homogeneous);
-            add(view, proj);
+            add(view, proj), lampAt.push_back({eye, INFINITY});
         }
         std::vector<std::pair<float, size_t>> order;
         for (size_t i = 0; i < std::min<size_t>(level.lights.size(), 16); i++) {
@@ -424,7 +431,7 @@ struct Lighting::Data {
             for (int k = 0; k < (point ? 6 : 1); k++) {
                 auto way = point ? ways[k] : bx::normalize(vec(l.direction));
                 bx::mtxLookAt(view.m, vec(l.position), bx::add(vec(l.position), way), std::abs(way.y) > .99f ? bx::Vec3{0, 0, 1} : bx::Vec3{0, 1, 0});
-                add(view, proj);
+                add(view, proj), lampAt.push_back({vec(l.position), lampReach[i]});
             }
         }
         lampCasters.resize(lampVP.size());
@@ -520,7 +527,7 @@ struct Lighting::Data {
         ENGINE_PROFILE("Collect draws");
         if (poses.size() != level.objects.size())
             throw std::invalid_argument("Invalid transform count");
-        seen.clear();
+        seen.clear(), others.clear();
         for (auto& c : casters)
             c.clear();
         counted = {};
@@ -598,11 +605,14 @@ struct Lighting::Data {
             c.level = std::max(pickLevel(*c.shape, scale, distance), s ? std::min(s->level, int(c.shape->levels.size()) - 1) : 0);
             return c;
         };
+        const Sides suns[3] = {{cascadeVP[0], homogeneous}, {cascadeVP[1], homogeneous}, {cascadeVP[2], homogeneous}};
         std::vector<bool> visible;
         for (size_t i = 0; i < poses.size(); i++) {
             auto& o = level.objects[i];
             visible.push_back(o.visible && (o.parent < 0 || visible.at(o.parent)));
             auto s = shapes.find(o.model);
+            if (visible.back() && !o.model.empty() && (o.terrain || s == shapes.end()))
+                others.push_back(i);
             if (!visible.back() || o.terrain || s == shapes.end() || findPicture(o))
                 continue;
             auto& box = bounds.at(o.model);
@@ -613,21 +623,21 @@ struct Lighting::Data {
             if (pick.none || (!pick.shape->grassCounts.empty() && !grass.density))
                 continue;
             counted.queued++;
-            if (outside(box, poses[i], cameraVP, homogeneous))
+            // The sphere around the box is a quick first check.
+            const float round = radiusOf(box, poses[i]);
+            if (!camera.sees(center, round) || outside(box, poses[i], cameraVP, homogeneous))
                 counted.culled++;
             else
                 seen[{pick.model, pick.level, pick.flat, &o.material}].push_back(instance(poses[i].m, o.material));
             if (level.shadows && o.cast)
                 for (int c = 0; c < 3; c++)
-                    if (!outside(box, poses[i], cascadeVP[c], homogeneous) &&
-                        receivers[c].reaches(center, bx::length({box.extent[0], box.extent[1], box.extent[2]}) * scale))
+                    if (suns[c].sees(center, round) && receivers[c].reaches(center, round) && !outside(box, poses[i], cascadeVP[c], homogeneous))
                         casters[c][{pick.model, pickShadow(*pick.shape, pick.level, scale, c)}].push_back(instance(poses[i].m, o.material));
             for (size_t k = 0; k < lampVP.size() && o.cast; k++)
-                if (!outside(box, poses[i], lampVP[k], homogeneous))
+                if (bx::length(bx::sub(center, lampAt[k].first)) - round <= lampAt[k].second && !outside(box, poses[i], lampVP[k], homogeneous))
                     lampCasters[k][{pick.model, pick.level}].push_back(instance(poses[i].m, o.material));
         }
         shown = visible;
-        const Sides suns[3] = {{cascadeVP[0], homogeneous}, {cascadeVP[1], homogeneous}, {cascadeVP[2], homogeneous}};
         for (auto& [i, ground] : grounds)
             if (visible[i] && !ground.roots.empty())
                 gatherPlants(level, poses, i, ground, vec(cam.eye), camera, suns, receivers, choose, pickShadow);
@@ -1778,18 +1788,12 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
     };
     const uint64_t lit = BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A |
                          (mode == Mode::AfterDepth ? BGFX_STATE_DEPTH_TEST_LEQUAL : BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS);
-    std::vector<bool> visible;
-    for (size_t i = 0; i < poses.size(); i++) {
+    for (size_t i : d.others) {
         auto& o = level.objects[i];
-        visible.push_back(o.visible && (o.parent < 0 || visible.at(o.parent)));
-        if (!visible.back() || o.model.empty())
-            continue;
         if (!o.terrain && !d.loaded(o.model)) {
             stats.loading++; // Still loading or failed. Draw it once its mesh arrives.
             continue;
         }
-        if (!o.terrain && !d.dynamics.contains(o.model))
-            continue; // In seen.
         auto submit = [&](const Bounds& box, uint32_t vertices, auto bind) {
             stats.queued++;
             if (outside(box, poses[i], cameraVP, caps->homogeneousDepth)) {

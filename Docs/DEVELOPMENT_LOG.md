@@ -2,6 +2,21 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-23 (67) — Canopy at 1920 x 1080, and a stricter check for limited runs
+
+- `Scripts/TestCanopy.ps1` also fails when Grove is less than 1.05 times as fast as Canopy. One run at 33 FPS passed before, because its last stage stalled. In 153 stored runs, limited runs reached a ratio of 1.04 and sound runs start at 1.06.
+- Direct3D 11, 1920 x 1080, RTX 3050 OEM, three valid runs each in turns. Average FPS with the forest meshes from before 98dedea and with the current code: Grove 141 to 231, Woodland 128 to 207, Canopy (10,000 trees) 116 to 185, Full mesh 66 to 130.
+- Not solved: the runs near 33 FPS on Direct3D 11. They did not occur in this test, so the cause is not proven. The old logs show a 60 FPS limit that waits with the 15.6 ms Windows timer (two ticks give 33 FPS, a 1 ms timer gave 60). It also occurs without a window, and one run became free in its last stage.
+- These did not cause it in tests: no focus, a covered window, efficiency mode, low priority, a simulated idle user, a second 3D program. The NVIDIA settings have no frame limit.
+
+## 2026-12-23 (66) — Less work for each frame in large levels
+
+- `gather` in `src/lighting.cpp` compares the sphere around an object with the camera, the sun cascades and the reach of each shadow lamp before the exact box test. `radiusOf` gives that sphere, also for skewed objects in stretched groups.
+- `drawColor` visits only terrain, changing meshes and meshes that still load (`others`), not each object of the level two times per frame.
+- CTest now also runs `DetailTests` with `Forest.level` on each graphics API (`forest-d3d11`, `forest-vk`, `forest-gl`, about 4 seconds each). The short run did not find wrong shadow levels or wrong grass data.
+- Measured with 8,000 boxes and spheres at 1280 x 720 on Direct3D 11, middle of 299 frames, old and new in turns, two times: 2.6 to 1.8 ms CPU for each frame, and 4.9 to 2.4 ms with two shadow lamps. The levels of the games were already below 0.3 ms.
+- Verified: 19 forest pictures and the two measured pictures are identical before and after. A new RenderTests check for a skewed box at the edge of the view fails with a simple radius. CoreTests, FeatureTests, RenderTests and DetailTests on three graphics APIs, TestStudio, TestDeveloper, TestWeather and TestAssets.
+
 ## 2026-12-23 (65) — Cylinders roll again
 
 - The drawn cylinder went from 48 to 20 sides, and its physics body used the same points. It stayed still on slopes of 5 to 12 degrees. A `@cylinder` with equal X and Z scale now gets Jolt's round `CylinderShape` (`primaryShape` in `src/physics.cpp`). With unequal scales, or with the collision shape set to Hull, it still uses the drawn points.

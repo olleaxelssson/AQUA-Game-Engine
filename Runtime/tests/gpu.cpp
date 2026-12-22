@@ -429,6 +429,19 @@ void exercise(const char* root, std::filesystem::path runtime) {
         CHECK(culled.queued == 4 && culled.objects == 3 && culled.culled == 1 && culled.draws == 3);
         bgfx::frame();
         beacon.objects.pop_back();
+        // A turned box in a stretched group is skewed. Only its tip is in view.
+        Level skew;
+        Object group, box;
+        group.model.clear(), group.transform = {{26, 0, 0}, {}, {40, 1, 1}};
+        box.model = "@box", box.parent = 0, box.transform.rotation = {0, 0, .7853982f};
+        skew.objects = {group, box};
+        Camera narrow;
+        narrow.eye = {0, 0, -10}, narrow.target = {}, narrow.fov = 10;
+        light.prepare(skew, jobs);
+        auto tip = light.draw(skew, skew.matrices(), narrow, sizePx, sizePx);
+        CHECK(tip.objects == 1 && !tip.culled);
+        bgfx::frame();
+        light.prepare(beacon, jobs);
     }
     {
         // Background loading: nothing is drawn before poll uploads it, then everything is.
