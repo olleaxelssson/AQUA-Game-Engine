@@ -27,6 +27,7 @@
 #include <optional>
 #include <cmath>
 #include <fstream>
+#include "../Runtime/host/film.hpp"
 #include "check.hpp"
 #include "flux.hpp"
 #include "launch.hpp"
@@ -2568,6 +2569,13 @@ struct Studio : entry::AppI {
             shownCamera = *through;
         else if (!walker && !sculpt(poses, float(bx::toSeconds<double>(timer.getDeltaTime()))) && !gizmo(poses))
             pick(poses);
+        if (parts)
+            if (parts->film()) {
+                shownCamera = parts->view(nullptr, 0, 0, 0).value_or(shownCamera);
+                canvas()->PushClipRect({vx, vy}, {vx + vw, vy + vh});
+                drawFilm(*canvas(), *parts->film(), vx, vy, vw, vh, walker ? "Skip: Space" : "");
+                canvas()->PopClipRect();
+            }
         overlays(poses, shownCamera);
         if (check.developer && (check.frame == 322 || check.frame == 345))
             std::ofstream(engineRoot / "fly.log", std::ios::app) << camera.eye.z << " " << length(camera.target - camera.eye) << "\n";
@@ -2589,6 +2597,21 @@ struct Studio : entry::AppI {
             if (failed)
                 message = std::to_string(failed) + " assets failed to load. See the console.";
         }
+        // The sun and sky of the hour when play begins. Only for this picture: the scene keeps its own, also after an error.
+        struct Shown {
+            Level *level = nullptr, own;
+            ~Shown() {
+                if (level)
+                    setAir(*level, own, {});
+            }
+        } morning;
+        Air air = sim ? playAir : showAir ? startAir(level) : Air{};
+        if (!sim && (air.hour >= 0 || air.rain + air.snow > 0)) {
+            setAir(morning.own, level, {});
+            morning.level = &level;
+            setAir(level, morning.own, air);
+            air.seconds = ui::GetTime();
+        }
         if (parts || !ui::IsAnyItemActive()) // While editing, not at each move of a slider.
             gpu->sky(level, jobs);
         bgfx::setViewName(0, "Window");
@@ -2604,7 +2627,7 @@ struct Studio : entry::AppI {
         if (check.forest && (check.frame == 40 || check.frame == 65 || check.frame == 73))
             std::ofstream(engineRoot / "texture.log", std::ios::app) << textureDistance << "\n";
         gpu->plantLimit(plantLimit);
-        gpu->air(sim ? playAir : Air{});
+        gpu->air(air);
         gpu->grass(grass, float(windSeconds), sim.has_value());
         if (check.forest && (check.frame == 40 || check.frame == 65 || check.frame == 73))
             std::ofstream(engineRoot / "grass.log", std::ios::app) << grass.density << " " << grass.height << " " << grass.width << "\n";

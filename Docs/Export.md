@@ -20,12 +20,14 @@ The command `export <folder> [name]` does the same.
 
 ## Play
 
+The player sees through the eyes of the character. To show the character from behind, or to add cutscenes, see [Components.md](Components.md).
+
 | Key | Controller | Use |
 |---|---|---|
 | W A S D or arrows | Left stick | Walk |
 | Mouse | Right stick | Look |
 | Shift | Left stick button or left trigger | Run |
-| Space | A | Jump |
+| Space | A | Jump. In a cutscene: go to its end |
 | Esc | Start | Menu: Resume, Controls, Settings, New game, Quit |
 
 Players can choose other keys in the menu, under **Controls**. The game saves them in `%APPDATA%\<name>\Controls.txt`, in the format of [Input.md](Input.md).
@@ -54,8 +56,8 @@ A player who falls 60 m below the start goes back to the start. Start the progra
 
 ## Limits
 
-- It is always first person. There is one saved place, and the player cannot choose when to save.
-- Time trials, Breakwater and cutscenes are parts of Studio and are not in the game.
+- There is one saved place, and the player cannot choose when to save.
+- Time trials and Breakwater are parts of Studio and are not in the game.
 - Windows can show a warning when others open the program, because it has no signature.
 - The files are not packed or encrypted. Their names stay the same.
 - An icon needs a project. A single scene gets the standard icon. Windows can show an old icon for some time after a new export.

@@ -1,0 +1,24 @@
+#pragma once
+// The black and the words of a cutscene, over a picture at x, y with size w, h.
+#include <engine/sequence.hpp>
+#include <imgui/imgui.h>
+#include <algorithm>
+namespace engine {
+inline void drawFilm(ImDrawList& d, const Sequence::Frame& frame, float x, float y, float w, float h, const std::string& hint = {}) {
+    if (frame.black > 0)
+        d.AddRectFilled({x, y}, {x + w, y + h}, IM_COL32(0, 0, 0, int(frame.black * 255)));
+    auto* font = ImGui::GetFont();
+    const float size = std::max(ImGui::GetFontSize(), h / 32), wrap = w * .7f;
+    if (frame.line) {
+        auto text = frame.line->speaker + ": " + frame.line->text;
+        auto box = font->CalcTextSizeA(size, FLT_MAX, wrap, text.c_str());
+        ImVec2 at{x + (w - box.x) / 2, y + h * .92f - box.y};
+        d.AddRectFilled({at.x - 10, at.y - 5}, {at.x + box.x + 10, at.y + box.y + 5}, IM_COL32(0, 0, 0, 170), 4);
+        d.AddText(font, size, at, IM_COL32(255, 255, 255, 255), text.c_str(), nullptr, wrap);
+    }
+    if (!hint.empty()) {
+        auto box = font->CalcTextSizeA(size * .75f, FLT_MAX, 0, hint.c_str());
+        d.AddText(font, size * .75f, {x + w - box.x - 20, y + h - box.y - 14}, IM_COL32(255, 255, 255, 150), hint.c_str());
+    }
+}
+} // namespace engine

@@ -7,7 +7,7 @@
     GrassSettings grass;
     double windSeconds = 0;
     float timeScale = 1;
-    bool showGrid = false, showColliders = false, showJoints = false, showBounds = false, showLights = false, showNames = false;
+    bool showGrid = false, showColliders = false, showJoints = false, showBounds = false, showLights = false, showNames = false, showAir = false;
     static constexpr const char* viewNames[] = {"Shaded",    "Base color", "Normals", "Roughness", "Metallic",
                                                 "Occlusion", "Clay",       "Shadow cascades", "Depth", "Wireframe"};
     static_assert(std::size(viewNames) == size_t(Lighting::View::Count));
@@ -407,6 +407,8 @@
         Vec3 wish = forward * ahead + Vec3{forward.z, 0, -forward.x} * side;
         if (length(wish) > 0)
             wish = unit(wish) * (ui::GetIO().KeyShift ? 6.5f : 3.2f);
+        if (parts->film())
+            wish = {};
         walkVelocity = engine::walk(*walker, walkVelocity, wish, std::exchange(walkJump, false), dt);
         if (walker->feet().y < walkStart.y - 60) { // Fell out of the level.
             walker->place(walkStart);
@@ -420,12 +422,9 @@
             walkPitch = std::clamp(walkPitch - io.MouseDelta.y * .005f, -1.45f, 1.45f);
         }
         if (!io.WantTextInput && ui::IsKeyPressed(ImGuiKey_Space, false))
-            walkJump = true;
-        Camera c = camera;
-        c.eye = walker->feet() + Vec3{0, 1.6f, 0};
-        c.target = c.eye + heading(walkYaw) * std::cos(walkPitch) + Vec3{0, std::sin(walkPitch), 0};
-        c.fov = 70;
-        c.nearPlane = .05f;
+            parts->film() ? parts->skip() : void(walkJump = true);
+        auto c = *parts->view(&*walker, walkYaw, walkPitch, 70);
+        c.farPlane = camera.farPlane;
         return c;
     }
 
@@ -604,6 +603,7 @@
         session("bounds", &showBounds, 0, 1, "Bounding boxes overlay");
         session("lights", &showLights, 0, 1, "Lights overlay");
         session("names", &showNames, 0, 1, "Object names overlay");
+        session("air", &showAir, 0, 1, "The time of Day and the rain of Weather while nothing plays");
         session("cut_preview", &cutPreview, 0, 1, "Look through the cutscene's camera");
         session("cut_time", &cutTime, 0, 3600, "Cutscene playhead in seconds");
         return out;
@@ -1462,6 +1462,8 @@
                 ui::MenuItem("Bounding boxes", nullptr, &showBounds);
                 ui::MenuItem("Lights", nullptr, &showLights);
                 ui::MenuItem("Names", nullptr, &showNames);
+                ui::MenuItem("Time and weather", nullptr, &showAir);
+                ui::SetItemTooltip("The hour of Day and the rain or snow of Weather, as play begins");
                 ui::EndMenu();
             }
             if (ui::BeginMenu("Simulation speed")) {

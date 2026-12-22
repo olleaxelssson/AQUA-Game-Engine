@@ -1,6 +1,7 @@
 #pragma once
 // Gameplay on objects. A level stores each object's components: a type name and some numbers. A program registers the
 // types it has, and Components runs them on a Physics scene.
+#include "sequence.hpp"
 #include "studio.hpp"
 #include <set>
 namespace engine {
@@ -39,7 +40,7 @@ struct ComponentType {
     std::function<std::unique_ptr<Behaviour>(const Component&)> make; // Gets a value for every field.
     std::string file; // The type of Component::file, such as ".level". Empty: it uses no file.
 };
-// Spin, Move, Switch, Push, Vanish, Animate, Walk, Exit, Remember, Region, Day, Weather, Motor, Spring and Break, then the program's own. Call registerComponent before play, on the main thread.
+// Spin, Move, Switch, Push, Vanish, Animate, Walk, Avatar, Cutscene, Exit, Remember, Region, Day, Weather, Motor, Spring and Break, then the program's own. Call registerComponent before play, on the main thread.
 const std::vector<ComponentType>& componentTypes();
 void registerComponent(ComponentType type);
 const ComponentType* findComponent(const std::string& name); // Null when this program does not have it.
@@ -54,6 +55,8 @@ const std::vector<std::string>& scriptProblems();
 std::string scriptTemplate(const std::string& name);
 // Why the component cannot run on the object. Empty when it can.
 std::string componentProblem(const Object& object, const Component& component);
+// The time and the weather when play begins, from the Day and Weather components. For setAir, while nothing plays.
+Air startAir(const Level& level);
 
 // The clips that an object plays. A later layer covers the ones before it as its weight goes to 1.
 struct Motion {
@@ -107,6 +110,12 @@ class Components {
     };
     std::vector<Heard> sounds();
     const std::map<size_t, Motion>& motions() const; // By object, for Animations::shown.
+    // Where to look from: the cutscene that plays, behind the object with an Avatar, or the eyes of the walker. fov is not for
+    // cutscenes. Nothing without a walker or a cutscene.
+    std::optional<Camera> view(const Character* walker, float yaw, float pitch, float fov) const;
+    // The cutscene that plays, until the next step or remove(). Draw its line and black, see host/film.hpp, and let the player stand still.
+    const std::optional<Sequence::Frame>& film() const;
+    void skip(); // The cutscene goes to its end in the next step.
     // The level to go to, after a step. Load it, make its Physics, and give kept() to its Components.
     struct Exit {
         std::string level; // A file.
@@ -117,6 +126,7 @@ class Components {
 
     // For behaviours.
     const Object& object(size_t index) const; // The transform is local, and is the start pose for a Dynamic object.
+    std::vector<size_t> find(const std::string& name) const; // Every object with this name.
     Physics& physics();
     void move(size_t object, Vec3 position, Vec3 rotation); // Not for Dynamic. Carries bodies that stand on it.
     void show(size_t object, bool on); // Also takes its body out of the world.
@@ -125,6 +135,11 @@ class Components {
     // again with the clip that plays only sets the speed.
     void animate(size_t object, const std::string& clip, float fade = .25f, float speed = 1, bool loop = true);
     std::vector<std::string> clips(size_t object) const;
+    void film(std::optional<Sequence::Frame> frame, std::set<size_t> actors = {});
+    bool acts(size_t object) const; // In the cutscene that plays: nothing else should move or animate it.
+    bool skipped() const;
+    void follow(size_t object, float distance, float height); // The player is this object, seen from behind.
+    const Character* walkerOf(size_t object) const;           // During update, when the player is this object. Else null.
     // Ends this level. The rest of the level starts anew when the player comes back.
     void leave(const std::string& level, int start = 0);
     // Numbers that go along to the next level: health, coins, a key.

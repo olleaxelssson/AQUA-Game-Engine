@@ -2,6 +2,7 @@
 #include <engine/log.hpp>
 #include <engine/math.hpp>
 #include <bx/math.h>
+#include <charconv>
 namespace engine {
 namespace {
 using Needs = ComponentType::Needs;
@@ -114,41 +115,136 @@ struct Animate : Behaviour {
     }
     void update(float) override { world->animate(self, names[channel && world->on(channel) ? other : clip], fade, speed); }
 };
+// Turns an object towards the way it goes, in some steps.
+void turnTo(Components& world, size_t object, Vec3 way, float dt) {
+    auto& t = world.object(object).transform;
+    const float yaw = t.rotation.y;
+    world.move(object, t.position, {0, yaw + wrap(-std::atan2(way.x, way.z) - yaw) * std::min(1.f, dt * 10), 0}); // bx turns the other way.
+}
 struct Walk : Behaviour {
     size_t stand, walk;
-    int run;
-    float pace, sprint, fade, speed = 0;
+    int run, jump;
+    float pace, sprint, fade, speed = 0, high = 0; // high: seconds in the air.
     bool face;
     enum { Stands, Walks, Runs } state = Stands;
     std::optional<Vec3> last;
     std::vector<std::string> names;
     explicit Walk(const Component& c)
-        : stand(size_t(c.values.at("stand"))), walk(size_t(c.values.at("walk"))), run(int(c.values.at("run"))), pace(c.values.at("pace")),
+        : stand(size_t(c.values.at("stand"))), walk(size_t(c.values.at("walk"))), run(int(c.values.at("run"))), jump(int(c.values.at("jump"))), pace(c.values.at("pace")),
           sprint(c.values.at("sprint")), fade(c.values.at("fade")), face(c.values.at("face") > 0) {}
     void start() override {
         names = world->clips(self);
-        if (std::max({int(stand), int(walk), run}) >= int(names.size()))
+        if (std::max({int(stand), int(walk), run, jump}) >= int(names.size()))
             throw std::runtime_error(names.empty() ? "no clips in the object or below it" : "it has only " + std::to_string(names.size()) + " clips, and the first is 0");
         if (run >= 0 && sprint <= pace)
             throw std::runtime_error("sprint must be faster than pace");
         world->animate(self, names[stand], fade);
     }
     void update(float dt) override {
+        if (world->acts(self)) { // The cutscene plays its clips.
+            last.reset();
+            return;
+        }
         auto& o = world->object(self);
         auto at = o.body == Body::Dynamic ? world->physics().position(self) : o.transform.position;
         auto way = (at - last.value_or(at)) * (1 / dt);
         last = at, way.y = 0;
+        if (length(way) > 100) // It was put somewhere else.
+            way = {};
         speed = mix(speed, length(way), std::min(1.f, dt * 10)); // Over 0.1 s: a body shakes a little.
         // A state ends below the speed where it begins, so that it does not flicker.
         const float middle = (pace + sprint) / 2;
         state = run >= 0 && speed > middle * (state == Runs ? .9f : 1.1f) ? Runs : speed > pace * (state == Stands ? .15f : .08f) ? Walks : Stands;
-        // The feet follow the ground.
-        world->animate(self, names[state == Runs ? size_t(run) : state == Walks ? walk : stand], fade,
-                       state == Stands ? 1 : std::clamp(speed / (state == Runs ? sprint : pace), .3f, 3.f));
-        if (face && state != Stands && o.body != Body::Dynamic && length(way) > pace * .08f) {
-            const float yaw = o.transform.rotation.y;
-            world->move(self, o.transform.position, {0, yaw + wrap(-std::atan2(way.x, way.z) - yaw) * std::min(1.f, dt * 10), 0}); // bx turns the other way.
+        auto* walker = world->walkerOf(self);
+        high = walker && !walker->grounded() ? high + dt : 0;
+        if (jump >= 0 && high > .1f) // Not for a step down.
+            world->animate(self, names[size_t(jump)], fade, 1, false);
+        else // The feet follow the ground.
+            world->animate(self, names[state == Runs ? size_t(run) : state == Walks ? walk : stand], fade,
+                           state == Stands ? 1 : std::clamp(speed / (state == Runs ? sprint : pace), .3f, 3.f));
+        if (face && state != Stands && o.body != Body::Dynamic && length(way) > pace * .08f)
+            turnTo(*world, self, way, dt);
+    }
+};
+struct Avatar : Behaviour {
+    float distance, height;
+    explicit Avatar(const Component& c) : distance(c.values.at("distance")), height(c.values.at("height")) {}
+    void start() override {
+        if (auto& o = world->object(self); o.body != Body::None || o.parent >= 0)
+            throw std::runtime_error("it must have no body and no parent. The player has a body of its own.");
+        world->follow(self, distance, height);
+    }
+    void update(float dt) override {
+        auto* walker = world->walkerOf(self);
+        if (!walker || world->acts(self))
+            return;
+        auto& t = world->object(self).transform;
+        auto way = flat(walker->feet() - t.position);
+        world->move(self, walker->feet(), t.rotation);
+        if (length(way) > .2f * dt && length(way) < 100 * dt)
+            turnTo(*world, self, way, dt);
+    }
+};
+struct Cutscene : Behaviour {
+    Sequence film;
+    std::string name;
+    int channel;
+    bool once, done = false;
+    float time = -1; // Negative: it has not begun.
+    std::map<size_t, std::vector<std::string>> cast; // The clips of each actor.
+    explicit Cutscene(const Component& c) : name(std::filesystem::path(c.file).filename().string()), channel(channelOf(c)), once(c.values.at("once") > 0) {
+        if (c.file.empty())
+            throw std::runtime_error("Choose the .sequence file of the Cutscene.");
+        film = Sequence::load(c.file);
+    }
+    void start() override {
+        name = "cutscene " + world->object(self).name + " " + name;
+        for (auto& [actor, marks] : film.marks)
+            for (auto i : world->find(actor)) {
+                if (world->object(i).body == Body::Dynamic)
+                    throw std::runtime_error("the actor " + actor + " has a dynamic body");
+                if (world->object(i).parent < 0)
+                    cast[i] = world->clips(i);
+            }
+        if (once && world->kept(name) > 0)
+            time = film.end, go(-1);
+        else if (!channel)
+            time = 0, go(-1);
+    }
+    void go(float from) { // From that time to this one.
+        for (auto& event : film.events(from, time)) {
+            int number = 0;
+            auto end = event.data() + event.size();
+            if (std::from_chars(event.data(), end, number).ptr == end && number >= 1 && number <= 64)
+                world->send(number, true);
         }
+        auto frame = film.sample(time);
+        std::set<size_t> actors;
+        for (auto& [i, clips] : cast) {
+            auto& a = frame.actors.at(world->object(i).name);
+            world->move(i, a.position, {0, -a.yaw, 0}); // bx turns the other way.
+            if (std::find(clips.begin(), clips.end(), a.clip) != clips.end())
+                world->animate(i, a.clip);
+            actors.insert(i);
+        }
+        if ((done = time >= film.end)) {
+            world->film({});
+            if (once)
+                world->keep(name, 1);
+        } else
+            world->film(std::move(frame), std::move(actors));
+    }
+    void update(float dt) override {
+        if (done || (time < 0 && channel && !world->on(channel)))
+            return;
+        const float from = time;
+        time = from < 0 ? 0 : world->skipped() ? film.end : std::min(film.end, time + dt);
+        go(from);
+    }
+    std::vector<float> save() const override { return {time}; }
+    void load(const std::vector<float>& v) override {
+        if (!done && v.at(0) >= 0)
+            time = std::min(v[0], film.end), go(-1);
     }
 };
 struct Exit : Behaviour {
@@ -299,12 +395,26 @@ std::vector<ComponentType>& types() {
          {{"stand", 0, 0, 255, true, "The number of the clip in the file, from 0"},
           {"walk", 1, 0, 255, true, "The number of the clip"},
           {"run", -1, -1, 255, true, "The number of the clip. -1: it has none"},
+          {"jump", -1, -1, 255, true, "The clip in the air, for an Avatar. -1: it has none"},
           {"pace", 1.5f, .1f, 50, false, "Meters per second that fit the walk clip"},
           {"sprint", 4, .1f, 100, false, "Meters per second that fit the run clip"},
           {"fade", .25f, 0, 10, false, "Seconds to blend from one clip to the other"},
           {"face", 1, 0, 1, true, "Turn to where it goes. Not for a dynamic body"}},
          Needs::Nothing,
          makeBehaviour<Walk>},
+        {"Avatar",
+         "The player is this object, seen from behind. Add Walk for its clips.",
+         {{"distance", 3.5f, .5f, 50, false, "Meters from the camera to the player. Less near a wall."},
+          {"height", 1.5f, 0, 20, false, "Meters above the feet where the camera looks"}},
+         Needs::Nothing,
+         makeBehaviour<Avatar>},
+        {"Cutscene",
+         "Plays a cutscene. Objects with the names of its actors play along.",
+         {{"channel", 0, 0, 64, true, "0: when play starts. Else when this channel is on."},
+          {"once", 1, 0, 1, true, "Not again when the player comes back to this level"}},
+         Needs::Nothing,
+         makeBehaviour<Cutscene>,
+         ".sequence"},
         {"Exit",
          "Takes the player who touches it to another level",
          {{"start", 0, 0, 99, true, "Where the player arrives. 0: the object named Player start. 2: Player start 2."}},
@@ -430,6 +540,22 @@ std::string componentProblem(const Object& o, const Component& c) {
         return c.type + " needs a joint. Set the body to Dynamic and add one under Joints.";
     return {};
 }
+Air startAir(const Level& level) {
+    Air out;
+    for (auto& o : level.objects)
+        for (auto& c : o.components) {
+            if (c.type != "Day" && c.type != "Weather")
+                continue;
+            std::map<std::string, float> v = c.values;
+            for (auto& f : findComponent(c.type)->fields)
+                v.try_emplace(f.name, f.value);
+            if (c.type == "Day")
+                out.hour = v["hour"];
+            else if (v["channel"] == 0)
+                out.rain = std::max(out.rain, v["rain"]), out.snow = std::max(out.snow, v["snow"]);
+        }
+    return out;
+}
 struct Components::Data {
     Level& level;
     Physics& physics;
@@ -462,6 +588,15 @@ struct Components::Data {
     std::vector<Heard> heard;
     std::map<std::string, float> kept;
     std::optional<Exit> leaving;
+    std::optional<Sequence::Frame> film; // Its line points into the Cutscene.
+    std::set<size_t> actors;
+    bool skip = false;
+    struct Follow {
+        size_t object;
+        float distance, height;
+    };
+    std::optional<Follow> follow;
+    const Character* walker = nullptr; // Only during a step.
     std::map<size_t, Motion> motions;
     std::map<size_t, std::shared_ptr<const Rig>> rigs; // Of the animated objects.
     const Rig& rig(size_t object) {
@@ -488,6 +623,7 @@ struct Components::Data {
             call(*p.code);
         } catch (const std::exception& e) {
             error("components", "{} on {} stopped: {}", p.type, level.objects[p.object].name, e.what());
+            film.reset(), actors.clear(); // Another cutscene shows itself again in the next step.
             p.code.reset();
         }
         sender = before;
@@ -605,6 +741,9 @@ Components::Memory Components::remove(const std::vector<size_t>& at) {
     // Scripts need their transforms and fields through the final touch and save callbacks.
     d.physics.detachBodies(at);
     const std::set<size_t> gone(at.begin(), at.end());
+    film({}); // Its Cutscene can be one of them. Else it shows itself again in the next step.
+    if (d.follow && gone.contains(d.follow->object))
+        d.follow.reset();
     for (auto& e : d.physics.contacts()) // The end of what they touched.
         for (auto [object, other] : {std::pair{e.a, e.b}, {e.b, e.a}})
             if (!gone.contains(object))
@@ -653,8 +792,10 @@ std::optional<Air> Components::light(Level& level) const {
 void Components::step(float dt, const Character* walker) {
     auto& d = *data;
     d.air.rain = d.air.snow = 0, d.air.seconds += dt;
+    d.walker = walker;
     for (auto& p : d.parts)
         d.run(p, [&](Behaviour& b) { b.update(dt); });
+    d.walker = nullptr, d.skip = false;
     for (auto& [i, motion] : d.motions)
         motion.step(dt);
     for (auto i : d.moving) // Also when it did not move: that stops the body.
@@ -728,12 +869,42 @@ void Components::animate(size_t object, const std::string& clip, float fade, flo
         layers.push_back({clip, speed, fade, loop, 0, layers.empty() ? 1.f : 0.f});
     layers.back().speed = speed;
 }
+std::optional<Camera> Components::view(const Character* walker, float yaw, float pitch, float fov) const {
+    auto& d = *data;
+    if (d.film && d.film->camera)
+        return d.film->camera;
+    if (!walker)
+        return {};
+    auto look = heading(yaw) * std::cos(pitch) + Vec3{0, std::sin(pitch), 0};
+    Camera out;
+    out.eye = walker->feet() + Vec3{0, d.follow ? d.follow->height : 1.6f, 0};
+    out.target = out.eye + look, out.fov = fov, out.nearPlane = .05f;
+    if (d.follow) {
+        auto wall = d.physics.raycast(out.eye, look * -1.f, d.follow->distance + .25f);
+        out.eye = out.eye - look * (wall ? std::max(.1f, wall->distance - .25f) : d.follow->distance);
+    }
+    return out;
+}
+const std::optional<Sequence::Frame>& Components::film() const { return data->film; }
+void Components::film(std::optional<Sequence::Frame> frame, std::set<size_t> actors) { data->film = std::move(frame), data->actors = std::move(actors); }
+bool Components::acts(size_t object) const { return data->actors.contains(object); }
+void Components::skip() { data->skip = true; }
+bool Components::skipped() const { return data->skip; }
+void Components::follow(size_t object, float distance, float height) { data->follow = {object, distance, height}; }
+const Character* Components::walkerOf(size_t object) const { return data->follow && data->follow->object == object ? data->walker : nullptr; }
 std::vector<Physics::Contact> Components::contacts() { return std::exchange(data->contacts, {}); }
 size_t Components::running() const {
     return size_t(std::count_if(data->parts.begin(), data->parts.end(), [](auto& p) { return bool(p.code); }));
 }
 const std::set<size_t>& Components::hidden() const { return data->hidden; }
 const Object& Components::object(size_t index) const { return data->level.objects.at(index); }
+std::vector<size_t> Components::find(const std::string& name) const {
+    std::vector<size_t> out;
+    for (size_t i = 0; i < data->level.objects.size(); i++)
+        if (data->level.objects[i].name == name)
+            out.push_back(i);
+    return out;
+}
 Physics& Components::physics() { return data->physics; }
 void Components::move(size_t index, Vec3 position, Vec3 rotation) {
     auto& o = data->level.objects.at(index);

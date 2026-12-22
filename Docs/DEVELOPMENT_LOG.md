@@ -2,6 +2,17 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-22 (56) — Cutscenes in games, a player seen from behind, the evening in the editor
+
+- **Cutscene.** A component that plays a `.sequence` file in AQUA and in exported games. It moves and animates the objects that have the names of the actors. Events with a number as name turn on a channel. The player stands still and can skip. The place in the cutscene is part of the saved progress.
+- **Avatar.** A component that makes an object the player, with the camera behind it. The camera stays in front of walls (one ray). Walk has a new field `jump` for the clip in the air. `Components::view` gives the camera for all three cases: cutscene, behind, eyes. Studio and Player both use it, so the camera code in each is gone.
+- `Runtime/host/film.hpp` draws the words and the black, for the cutscene editor, Play and Player. The words are now at the bottom. They were at the top in the cutscene editor.
+- **Time and weather** in Overlays shows the hour of Day and the rain of Weather while nothing plays. It is off at the start, because it is hard to edit in the dark. The level gets its own sun back after each picture.
+- New `Scripts/TestCutscene.ps1`.
+- Verified: core tests, TestCutscene on Direct3D 11, Vulkan and OpenGL, and the twelve other suites of AQUA. Pictures of the cutscene and of the view from behind were looked at.
+- Not verified: how a real jump clip looks, because the sample `walker.glb` has only idle and walk. A controller during a cutscene.
+- Known limits: the camera behind the player has no shoulder offset and moves at once when a wall comes between. A cutscene does not leave the player where its actor ended.
+
 ## 2026-12-22 (55) — MP3 sounds, characters that walk by themselves, 8,192 objects
 
 - **Sounds.** `loadSound` reads .mp3, .m4a and .flac through Media Foundation, which is part of Windows, so there is no new library. It loads the system's files by name when a sound needs them, so programs also start on Windows N. OGG was left out: its decoder is an optional part of Windows, and a game could be silent on another computer. `chime.mp3` is made for this engine.

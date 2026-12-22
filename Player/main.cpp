@@ -1,4 +1,4 @@
-// Runs a game's levels without Studio: first person, with their physics and components. Studio's Export game copies this
+// Runs a game's levels without Studio: with their physics and components. Studio's Export game copies this
 // program beside a "data" folder (see engine::exportGame), and gives it the name of the game.
 #include "common.h"
 #include "bgfx_utils.h"
@@ -11,6 +11,7 @@
 #include <engine/simulation.hpp>
 #include <engine/world.hpp>
 #include "../Runtime/host/entry_input.hpp"
+#include "../Runtime/host/film.hpp"
 #include <chrono>
 #include <fstream>
 #include <windows.h>
@@ -346,6 +347,11 @@ class Player : public entry::AppI {
             wish = unit(way) * route[routeAt].y, yaw = yawOf(way);
             routeAt += length(way) < 2;
         }
+        if (parts->film()) {
+            wish = {};
+            if (std::exchange(jump, false))
+                parts->skip();
+        }
         velocity = walk(*body, velocity, wish, std::exchange(jump, false), dt);
         if (body->feet().y < home.y - 60) { // Fell out of the level.
             body->place(home);
@@ -523,9 +529,11 @@ class Player : public entry::AppI {
             entry::setMouseLock(entry::kDefaultWindowHandle, locked = lock);
         auto turn = mouse.moved();
         if (ready && !paused) {
-            if (locked)
-                yaw += turn.x * .0022f * settings.mouse, pitch -= turn.y * .0022f * settings.mouse;
-            yaw += actions.value("turn") * 2.6f * dt, pitch += actions.value("tilt") * 2 * dt;
+            if (!parts->film()) {
+                if (locked)
+                    yaw += turn.x * .0022f * settings.mouse, pitch -= turn.y * .0022f * settings.mouse;
+                yaw += actions.value("turn") * 2.6f * dt, pitch += actions.value("tilt") * 2 * dt;
+            }
             pitch = std::clamp(pitch, -1.45f, 1.45f);
             jump |= actions.pressed("jump");
             clock.advance(dt, [&] { step(float(clock.step)); });
@@ -539,10 +547,7 @@ class Player : public entry::AppI {
             bgfx::frame();
             return true;
         }
-        Camera camera;
-        camera.eye = body->feet() + Vec3{0, 1.6f, 0};
-        camera.target = camera.eye + heading(yaw) * std::cos(pitch) + Vec3{0, std::sin(pitch), 0};
-        camera.fov = settings.view, camera.nearPlane = .05f;
+        const Camera camera = *parts->view(&*body, yaw, pitch, settings.view);
         physics->matrices(places);
         if (ready)
             sounds->update(*parts, places, camera, paused);
@@ -552,6 +557,8 @@ class Player : public entry::AppI {
                         uint16_t(height));
         if (!ready)
             ui::GetForegroundDrawList()->AddText({24, height - 40.f}, IM_COL32(255, 255, 255, 220), "Loading...");
+        if (parts->film())
+            drawFilm(*ui::GetBackgroundDrawList(), *parts->film(), 0, 0, float(width), float(height), "Skip: " + actions.label("jump", 1));
         if (paused)
             menu();
         imguiEndFrame();

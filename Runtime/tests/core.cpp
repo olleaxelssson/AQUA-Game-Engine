@@ -1656,6 +1656,26 @@ int run(int argc, char** argv) {
                 act.step(1 / 120.f);
             CHECK(act.motions().at(0).layers.back().clip == "walk")
         }
+        { // The player's character: a clip in the air, once, and back on the ground.
+            Level l = loaded;
+            l.objects[0].body = Body::None, l.objects[0].transform = {};
+            l.objects[0].components = {{"Avatar", {}}, {"Walk", {{"walk", 0}, {"jump", 1}}}};
+            Object floor;
+            floor.model = "@box", floor.body = Body::Fixed, floor.transform = {{0, -.5f, 0}, {}, {60, 1, 60}};
+            l.objects.push_back(floor);
+            Physics sim(l);
+            Components act(l, sim);
+            Character walker(sim, {5, 0, 5});
+            Vec3 speed{};
+            auto go = [&](int steps, bool jump) {
+                for (int i = 0; i < steps; i++)
+                    speed = walk(walker, speed, {}, jump && !i, 1 / 120.f), act.step(1 / 120.f, &walker);
+                return act.motions().at(0).layers.back();
+            };
+            CHECK(go(60, false).clip == "idle")
+            auto high = go(40, true);
+            CHECK(high.clip == "walk" && !high.loop && act.object(0).transform.position.y > .3f && go(240, false).clip == "idle")
+        }
         std::cout << "glTF character passed\n";
     }
     {
@@ -2141,9 +2161,60 @@ int run(int argc, char** argv) {
             run(parts, 60 * 8); // 8:00
             air = parts.light(now);
             CHECK(now.sun.x > 0 && now.lights[0].intensity == 0 && air->rain == 0 && now.look.fog == l.look.fog && std::abs(air->hour - 8) < .05f)
+            CHECK(startAir(l).hour == 12 && startAir(l).rain == 0)
+            l.objects[0].components[1].values["channel"] = 0;
+            CHECK(startAir(l).rain == .5f)
+            setAir(now, l, startAir(l)), setAir(now, l, {}); // The editor's way back.
+            CHECK(now.sun.y == l.sun.y && now.zenith.r == l.zenith.r && now.look.fog == l.look.fog && startAir({}).hour < 0)
             l.objects.clear(), l.lights.pop_back(), l.lights[0].channel = 0;
             Physics none(l);
             CHECK(!Components(l, none).light(now))
+        }
+        {
+            // A cutscene waits for a channel, moves its actor, gives a channel, and does not come again. Then a player seen from behind.
+            std::ofstream("film-test.sequence") << "length 2\nfade 0 1\nfade 1 0\nshot 0 eye 1 2 3 look 0 1 0 fov 40\nmark 0 Hero at 0 0 4 face 90 play none\n"
+                                                   "mark 2 Hero at 4 0 4 face 90 play none\nsay 0.5 1 Hero Words\nevent 1 5\nevent 2 6\nevent 2 door\n";
+            Level l;
+            l.objects = {thing("Floor", {0, -.5f, 0}, {40, 1, 40}, Body::Fixed, {}), thing("Hero", {9, 0, 9}, {1, 1, 1}, Body::None, {{"Avatar", {{"distance", 4}}}}),
+                         thing("Film", {}, {1, 1, 1}, Body::None, {{"Cutscene", {{"channel", 3}}, "film-test.sequence"}}), thing("Wall", {0, 2, -8}, {40, 4, 1}, Body::Fixed, {})};
+            Physics sim(l);
+            Components parts(sim);
+            Character walker(sim, {0, 0, 0});
+            auto go = [&](Components& p, int steps, Vec3 speed = {}) {
+                for (int i = 0; i < steps; i++)
+                    walker.move(speed + Vec3{0, -1, 0}, 1 / 120.f), p.step(1 / 120.f, &walker);
+            };
+            CHECK(parts.running() == 2 && !parts.film() && !parts.view(nullptr, 0, 0, 70))
+            go(parts, 10);
+            auto camera = *parts.view(&walker, 0, 0, 70);
+            CHECK(length(parts.object(1).transform.position - walker.feet()) < .05f && std::abs(camera.eye.z + 4) < .05f && camera.fov == 70)
+            go(parts, 60, {3, 0, 0});
+            CHECK(std::abs(wrap(parts.object(1).transform.rotation.y + pi / 2)) < .1f) // bx turns the other way.
+            walker.place({0, 0, -6});
+            go(parts, 1);
+            CHECK(parts.view(&walker, 0, 0, 70)->eye.z > -7.5f) // In front of the wall.
+            parts.send(3, true);
+            go(parts, 65);
+            CHECK(parts.film() && parts.film()->line && parts.film()->black > .4f && parts.film()->black < .6f && parts.view(&walker, 0, 0, 70)->fov == 40)
+            CHECK(parts.acts(1) && std::abs(parts.object(1).transform.position.x - 1) < .1f && !parts.on(5))
+            std::vector<size_t> all{0, 1, 2, 3};
+            auto middle = parts.memory(all);
+            go(parts, 70);
+            CHECK(parts.on(5) && !parts.on(6))
+            parts.skip();
+            go(parts, 2);
+            CHECK(!parts.film() && parts.on(6) && !parts.acts(1) && length(parts.object(1).transform.position - walker.feet()) < .05f)
+            Components later(sim, {}, &middle); // Goes on in the middle.
+            CHECK(later.film() && !later.on(5))
+            go(later, 65);
+            CHECK(later.film() && later.on(5))
+            Components again(sim, parts.kept()); // The player comes back to the level.
+            CHECK(!again.film() && again.on(5) && again.on(6))
+            later.remove({2});
+            CHECK(!later.film() && later.view(&walker, 0, 0, 70)->fov == 70)
+            l.save("film-test.level");
+            CHECK(assetDependencies("film-test.level").size() == 1)
+            std::filesystem::remove("film-test.level"), std::filesystem::remove("film-test.level.meta"), std::filesystem::remove("film-test.sequence"), std::filesystem::remove("film-test.sequence.meta");
         }
         std::cout << "Components passed\n";
         {

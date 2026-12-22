@@ -537,15 +537,7 @@
             view.eye = frame.camera->eye, view.target = frame.camera->target, view.fov = frame.camera->fov;
         auto* d = canvas();
         d->PushClipRect({vx, vy}, {vx + vw, vy + vh});
-        if (frame.black > 0)
-            d->AddRectFilled({vx, vy}, {vx + vw, vy + vh}, IM_COL32(0, 0, 0, int(frame.black * 255)));
-        if (frame.line) {
-            auto text = frame.line->speaker + ": " + frame.line->text;
-            auto size = ui::CalcTextSize(text.c_str(), nullptr, false, vw * .7f);
-            ImVec2 at{vx + (vw - size.x) / 2, vy + 14 * scaleFactor()};
-            d->AddRectFilled({at.x - 10, at.y - 5}, {at.x + size.x + 10, at.y + size.y + 5}, IM_COL32(0, 0, 0, 170), 4);
-            d->AddText(ui::GetFont(), ui::GetFontSize(), at, IM_COL32(255, 255, 255, 255), text.c_str(), nullptr, vw * .7f);
-        }
+        drawFilm(*d, frame, vx, vy, vw, vh);
         d->PopClipRect();
         return view;
     }

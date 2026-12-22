@@ -22,7 +22,9 @@ A dynamic object on the plate also holds the switch.
 | Push | Throws dynamic objects | `x` `y` `z` in meters per second |
 | Vanish | Goes away after a touch | `delay`, `back` to return after some seconds. 0: never |
 | Animate | Plays a clip of an imported character | See **Animate a character** below |
-| Walk | Makes an imported character stand, walk and run as fast as it moves | `stand`, `walk` and `run`: the numbers of the clips. `run` -1: none. `pace` and `sprint`: the speed in meters per second that fits the walk and the run clip. `fade`, `face`: turn to where it goes |
+| Walk | Makes an imported character stand, walk and run as fast as it moves | `stand`, `walk` and `run`: the numbers of the clips. `run` -1: none. `jump`: the clip in the air, for an Avatar. -1: none. `pace` and `sprint`: the speed in meters per second that fits the walk and the run clip. `fade`, `face`: turn to where it goes |
+| Avatar | The player is this object, seen from behind | `distance` from the camera, `height` where the camera looks, in meters |
+| Cutscene | Plays a cutscene | `sequence`: the file. `channel` 0: when play starts. `once`: not again when the player comes back |
 | Exit | Takes the player to another level | `level`, `start` for the place to arrive |
 | Remember | Keeps a channel on after it was on once, also in other levels | `channel` |
 | Region | Loads another level around it while the player is near | `level`, `distance` in meters |
@@ -53,6 +55,31 @@ A dynamic object on the plate also holds the switch.
 - A level starts anew each time the player enters it. Add **Remember** to keep a door open or a switch on: give it the channel of the Switch, in each level that uses the channel.
 - A script can keep any number for the next level: `world->keep("coins", 5)` and `world->kept("coins")`. `world->leave(file, start)` goes to a level.
 - An exported game saves these values with the player's progress, see [Export.md](Export.md). AQUA forgets them at **Stop**.
+
+## See the player from behind
+
+1. Import a character with bones. AQUA makes one object with the parts below it.
+2. Select the object at the top. In **Body and parent**, set its body to **None**. It must have no parent.
+3. Remove **Animate**. Add **Avatar** and **Walk**.
+4. In Walk, set the numbers of the clips. `jump` plays while the player is in the air.
+5. Select **Developer → Walk in scene**. An exported game does the same.
+
+- The camera goes closer when something with a body is behind the player.
+- Without an Avatar, the player sees through the eyes of the character that nobody sees.
+- Set the parts of the character to no body too. Else they push the player away.
+
+## Play a cutscene in the game
+
+1. Make a cutscene, see [Studio-developer.md](Studio-developer.md). Save it in the project's folder.
+2. Click **Group** and add a **Cutscene** to the group. Set `sequence` to the file.
+3. To start it later, set `channel` to the channel of a **Switch**, for example on a trigger in a doorway.
+4. Give the actors the names of objects. They play along during the cutscene. An actor must not be Dynamic and must have no parent.
+5. To make something happen, add an event with a number from 1 to 64 as its name. It turns on the channel with that number. The channel stays on.
+
+- The player stands still during the cutscene. The Jump key goes to the end. All events happen then too.
+- Places in the file are places in the scene, also when the Cutscene is in a region.
+- An object with an Avatar can be an actor. After the cutscene it is back with the player, who did not move.
+- A saved game goes on in the middle of a cutscene. **New game** shows it again.
 
 ## Make a large world from regions
 
@@ -88,6 +115,7 @@ A level can have 8,192 objects. A large world is one level that loads others aro
 - Terrain plants cast no shadows from lamps. A Directional light in the list has no shadows; only the sun has.
 - Rain stops at objects that cast shadows, up to 20 m from the camera. It has no sound and does not make surfaces wet. Add the sound yourself.
 - Each level begins at its own `hour`.
+- To see the start `hour` and the rain while you edit, select **Developer → Overlays → Time and weather**. Lamps with a channel stay on in this view. The command `air 1` does the same.
 
 ## Components in the Inspector
 
@@ -141,12 +169,12 @@ Studio and Player keep an editable or loaded level separate from the running sim
 
 `Regions` manages the lifetime of streamed objects. If you unload them yourself, call `parts.remove(indices)` once. It detaches the bodies, sends the last contact events and saves script state before it clears the objects. Calling `physics.remove(indices)` first clears the data that the scripts need. To reload, call `physics.add` before `parts.add` and pass the saved memory to `parts.add`.
 
-In a behaviour, `world` has `move`, `show`, `leave`, `keep`, `kept`, `play` (the sound of an object, see [Sound.md](Sound.md)), `send`, `on`, `object` and `physics`. `self` is the object's index. An error stops that component only, and goes to the log. Studio does not have the types of your program: it shows a message and keeps them in the file. To have a type in both, put it in `GameScripts/` and add the file to your program too.
+In a behaviour, `world` has `move`, `show`, `find` (objects by name), `leave`, `keep`, `kept`, `play` (the sound of an object, see [Sound.md](Sound.md)), `send`, `on`, `object` and `physics`. `self` is the object's index. An error stops that component only, and goes to the log. Studio does not have the types of your program: it shows a message and keeps them in the file. To have a type in both, put it in `GameScripts/` and add the file to your program too.
 
 ## Animate a character
 
 1. Import a glTF file with bones and clips. The object at the top gets the Animate component.
-2. For a character that moves, remove Animate and add **Walk** to the object that moves, such as one with a Move component. If the feet slide, change `pace`. Walk does not turn a dynamic body. It has no clips for a jump or a fall.
+2. For a character that moves, remove Animate and add **Walk** to the object that moves, such as one with a Move component. If the feet slide, change `pace`. Walk does not turn a dynamic body. The `jump` clip only plays for an Avatar.
 3. To blend between two clips without code, set `other` and `channel`. The other clip plays while a Switch has that channel on.
 4. To choose clips in a script, remove Animate and call `world->animate(self, "walk")`. The engine blends from the clip that plays now. `world->clips(self)` gives the names.
 5. In your own program, draw the level that `Animations::shown` returns. It also hides the objects in `Components::hidden`.
