@@ -487,28 +487,32 @@
     void cutDialog() {
         if (cutNext && !ui::IsPopupOpen("Unsaved cutscene"))
             ui::OpenPopup("Unsaved cutscene");
-        if (!ui::BeginPopupModal("Unsaved cutscene", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+        Dialog dialog("Unsaved cutscene", strong);
+        if (dialog.cancelled)
+            cutNext = nullptr;
+        if (!dialog)
             return;
-        ui::Text("Save changes to %s?", cutPath.empty() ? "the new cutscene" : fs::path(cutPath).filename().string().c_str());
+        ui::TextWrapped("Save changes to %s?", cutPath.empty() ? "the new cutscene" : fs::path(cutPath).filename().string().c_str());
         auto close = [&](bool go) {
             auto next = std::exchange(cutNext, nullptr);
             ui::CloseCurrentPopup();
             if (go)
                 attempt(next);
         };
-        if (ui::Button("Save"))
+        ui::Spacing();
+        switch (dialog.answers(*this, {{"Cancel", "keep cutscene"}, {"Don't save", "discard cutscene", Look::Filled}, {"Save", "save cutscene", Look::Primary}})) {
+        case 0:
+            close(false);
+            break;
+        case 1:
+            close(true);
+            break;
+        case 2:
             attempt([&] {
                 if (saveCut())
                     close(true);
             });
-        ui::SameLine();
-        if (ui::Button("Don't save"))
-            close(true);
-        check.mark("discard cutscene");
-        ui::SameLine();
-        if (ui::Button("Cancel"))
-            close(false);
-        ui::EndPopup();
+        }
     }
     // Moves level objects named after the cutscene's actors, and returns the camera to draw with.
     std::optional<Camera> cutFrame(std::vector<Matrix>& poses) {

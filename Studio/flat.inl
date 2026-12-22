@@ -27,13 +27,17 @@
             camera.target += Vec3{mouse.m_mx - vx - vw / 2, vy + vh / 2 - mouse.m_my, 0} * k;
         camera.eye = camera.target - Vec3{0, 0, 200}, camera.up = {0, 1, 0};
         camera.ortho = distance;
+        camera.clear = flatBack(level);
+    }
+    static uint32_t flatBack(const Level& level) {
         FlatView view;
         for (auto& o : level.objects)
             if (auto* c = findComponent(o, "Camera2D"))
                 view.back = {valueOf(*c, "red", view.back.r), valueOf(*c, "green", view.back.g), valueOf(*c, "blue", view.back.b)};
-        camera.clear = 255;
+        uint32_t clear = 255;
         for (int i = 0; i < 3; i++)
-            camera.clear |= uint32_t(std::lround(std::clamp((&view.back.r)[i], 0.f, 1.f) * 255)) << (24 - 8 * i);
+            clear |= uint32_t(std::lround(std::clamp((&view.back.r)[i], 0.f, 1.f) * 255)) << (24 - 8 * i);
+        return clear;
     }
     void rectangle(Vec3 low, Vec3 high, ImU32 color, float width = 1.5f) {
         line(low, {high.x, low.y, 0}, color, width), line({high.x, low.y, 0}, high, color, width);

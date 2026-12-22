@@ -141,7 +141,8 @@
         storyReveal = true;
     }
     void storyMenu() {
-        if (!ui::BeginPopup("story add"))
+        Menu menu("story add", Menu::Mouse);
+        if (!menu)
             return;
         for (int k = 1; k < int(Story::Kind::Count); k++) {
             if (ui::MenuItem(storyNames[k]))
@@ -153,7 +154,6 @@
             if (ui::MenuItem("No next step"))
                 storyChange(), n->ways[storyLink.second].to = 0;
         }
-        ui::EndPopup();
     }
     void storyGraph(float wide) {
         ui::BeginChild("story graph", {wide, 0}, 0, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);

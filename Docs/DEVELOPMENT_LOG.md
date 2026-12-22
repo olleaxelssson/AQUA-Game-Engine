@@ -2,6 +2,17 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-22 (63) — Hub, dialogs and menus in the new look
+
+- `Studio/hub.inl` holds the hub, moved out of `main.cpp`: top bar, banner, list with pictures, empty list, search without a result, and New project with a picture for each template.
+- The pictures are real. AQUA loads the first level of each project on a worker and draws it with the renderer that already makes the previews in Content. Nothing is written to the project, and a project is not opened for it. In a test with four projects, all pictures were ready after about 0.7 seconds.
+- `look.inl` has two new helpers. `Menu` opens below its button and gives its rows the space of the design. `Dialog` has the title bar, the X and the answers at the right end. All menus and all seven dialogs use them.
+- The X and Esc of a dialog do the same as Cancel. Recover autosave has no X and no Cancel, because Discard deletes the file.
+- A long folder pushed Create out of New project. TestStudio found this at 125%. The answers now keep their place.
+- `Studio.cmake` compiles the editor with `/bigobj`: `main.cpp` includes the whole editor and passed the limit of a normal object file.
+- Passed: TestStudio (new: the hub draws a project, also with a missing project in the list), TestTabs, TestParents, TestColliders, TestDeveloper, TestCreate, TestRecovery, TestWeather, TestLaunch, TestAssets, and TestFeatures for Platformer, which also makes the three 2D projects. The hub was inspected at 100% and 150%, and on OpenGL.
+- Not done: the tool windows and the play screens still have their old layouts. The hub shows 2D or 3D for the first level only.
+
 ## 2026-12-22 (62) — Return to the hub, and the new look of the main editor
 
 - When you open or create a project in the hub, the X of the window closes the project and shows the hub. AQUA asks about each tab with unsaved changes. Cancel keeps the project open. A project from `--project` or a double-click closes AQUA as before. TestStudio covers Save, Don't save and Cancel with two changed tabs.

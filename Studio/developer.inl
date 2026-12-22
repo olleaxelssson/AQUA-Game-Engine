@@ -567,7 +567,7 @@
             ui::OpenPopup("Arrange objects");
         check.mark("arrange");
         std::function<void()> run;
-        if (ui::BeginPopup("Arrange objects")) {
+        if (Menu menu("Arrange objects", Menu::Below, 290); menu) {
             if (ui::MenuItem("Copy", "Ctrl+C"))
                 run = [this] { copyObjects(); };
             if (ui::MenuItem("Paste", "Ctrl+V", false, !clipboard.objects.empty()))
@@ -576,15 +576,17 @@
                 run = [this] { dropToFloor(); };
             check.mark("drop to floor");
             ui::Separator();
-            ui::TextDisabled("Repeat selection");
-            ui::SliderInt("Copies", &arrayCount, 1, 50, "%d", ImGuiSliderFlags_AlwaysClamp);
-            ui::DragFloat3("Step", &arrayStep.x, .05f, -1000, 1000, "%.2f m", ImGuiSliderFlags_AlwaysClamp);
-            if (primary("Repeat")) {
+            smallText("Repeat the selection");
+            ui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {6 * scaleFactor(), 6 * scaleFactor()});
+            slider("##copies", &arrayCount, 1, 50, "Copies  %d", ImGuiSliderFlags_AlwaysClamp);
+            field("Step (m)");
+            ui::DragFloat3("##step", &arrayStep.x, .05f, -1000, 1000, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+            if (ui::Button("Repeat", {-1, 0})) {
                 run = [this] { arrayObjects(arrayCount, arrayStep); };
                 ui::CloseCurrentPopup();
             }
             check.mark("repeat");
-            ui::EndPopup();
+            ui::PopStyleVar();
         }
         attempt(run);
     }
@@ -1595,7 +1597,7 @@
             ui::OpenPopup("Developer menu");
         check.mark("developer");
         std::function<void()> run;
-        if (ui::BeginPopup("Developer menu")) {
+        if (Menu menu("Developer menu"); menu) {
             if (ui::MenuItem("Command line", "F2", commandOpen))
                 commandOpen ? void(commandOpen = false) : openCommands();
             check.mark("open command line");
@@ -1611,27 +1613,23 @@
             if (ui::MenuItem("Take screenshot"))
                 run = [this] { screenshot(""); };
             ui::Separator();
-            if (ui::BeginMenu("Render view")) {
+            if (Menu inner("Render view", Menu::Inside); inner) {
                 for (int i = 0; i < int(std::size(viewNames)); i++)
                     if (ui::MenuItem(viewNames[i], nullptr, renderView == i))
                         renderView = i;
-                ui::EndMenu();
             }
-            if (ui::BeginMenu("Overlays")) {
+            if (Menu inner("Overlays", Menu::Inside); inner) {
                 overlayItems();
-                ui::EndMenu();
             }
-            if (ui::BeginMenu("Simulation speed")) {
+            if (Menu inner("Simulation speed", Menu::Inside); inner) {
                 for (float speed : {.1f, .25f, .5f, 1.f, 2.f, 4.f})
                     if (ui::MenuItem(std::format("{}x", speed).c_str(), nullptr, timeScale == speed))
                         timeScale = speed;
-                ui::EndMenu();
             }
             ui::Separator();
             if (ui::MenuItem(walker ? "Stop walking" : "Walk in scene", walker ? "Esc" : nullptr))
                 run = [this] { walker ? togglePlay() : walk(); };
             check.mark("walk");
-            ui::EndPopup();
         }
         attempt(run);
     }

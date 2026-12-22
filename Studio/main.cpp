@@ -166,6 +166,8 @@ struct Studio : entry::AppI {
         Sources sources;
         std::future<PreviewScene> job;
         bgfx::FrameBufferHandle target = BGFX_INVALID_HANDLE;
+        bool wide = false;     // Of a level, for the hub.
+        const char* kind = ""; // Of that level: 2D or 3D.
     };
     std::map<std::string, Preview> previews; // shortcut: never evicted, like thumbs.
     std::optional<Lighting> previewGpu;
@@ -595,6 +597,7 @@ struct Studio : entry::AppI {
             } catch (const std::exception& e) {
                 warn("studio", "Cannot update the project file: {}", e.what());
             }
+        previewGpu.reset(); // The files of the pictures in the hub.
         browseDir = fs::exists(next.folder / "Assets") ? next.folder / "Assets" : next.folder;
         project = next;
         readMatch();
@@ -683,191 +686,6 @@ struct Studio : entry::AppI {
         undo.clear();
         markSaved(name);
         recovery = unsavedWork(file);
-    }
-    void hubScreen() {
-        auto& io = ui::GetIO();
-        ui::SetNextWindowPos({0, 0});
-        ui::SetNextWindowSize(io.DisplaySize);
-        ui::Begin("Hub", nullptr,
-                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
-                      ImGuiWindowFlags_NoBringToFrontOnFocus);
-        float margin = std::clamp(io.DisplaySize.x * .065f, 16.f, 100.f);
-        float w = io.DisplaySize.x - 2 * margin;
-        ui::SetCursorPos({margin, margin * .64f});
-        ui::BeginGroup();
-        banner(w);
-        auto bannerPos=ui::GetCursorScreenPos();
-        ui::SetCursorScreenPos({margin+w-108*scaleFactor(),bannerPos.y-94*scaleFactor()});
-        if(ui::Button("Settings"))settingsOpen=true;
-        ui::SetCursorScreenPos(bannerPos);
-        if (primary("+  New project", {146*scaleFactor(), 32*scaleFactor()}))
-            ui::OpenPopup("New project");
-        check.mark("new project");
-        ui::SameLine();
-        if (ui::Button("Add existing...", {138*scaleFactor(), 32*scaleFactor()})) {
-            auto path = pickFile("AQUA project (*.aqua-proj)\0*.aqua-proj;project.engine\0");
-            if (!path.empty())
-                try {
-                    auto added = Project::load(path);
-                    recent = touchRecent(recent, added);
-                    writeRecent(recentFile, recent);
-                } catch (const std::exception& e) {
-                    hubMessage = e.what();
-                }
-        }
-        {
-            if(w>550*scaleFactor())ui::SameLine(); // Without a project, the editor works in the engine folder as before.
-            if (ui::Button(project ? "Back to editor" : "Continue without a project", {0, 32*scaleFactor()})) {
-                forgetCaches();
-                fs::current_path(project ? project->folder : engineRoot);
-                hub = false;
-            }
-        }
-        ui::SetCursorPosX(margin);
-        ui::Dummy({0, 36});
-        ui::AlignTextToFramePadding();
-        ui::Text("Recent projects    %zu", recent.size());
-        if (!recent.empty()) {
-            if(w>480*scaleFactor())ui::SameLine(margin + w - 256);
-            ui::SetNextItemWidth(256);
-            ui::InputTextWithHint("##recent", "Search name or folder", projectFilter, sizeof(projectFilter));
-        }
-        ui::Dummy({w, 1});
-        if (!hubMessage.empty())
-            ui::TextColored({1, .45f, .4f, 1}, "%s", hubMessage.c_str());
-        ui::Spacing();
-        if (recent.empty()) {
-            ui::Dummy({0, 20});
-            ui::TextUnformatted("Your library is empty");
-            ui::TextDisabled("Create a sample scene with New project or choose an existing .aqua-proj file.");
-        } else if (ui::BeginTable("projects", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH, {w, 0})) {
-            ui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch, 1);
-            ui::TableSetupColumn("Folder", ImGuiTableColumnFlags_WidthStretch, 2.2f);
-            ui::TableSetupColumn("Last opened", ImGuiTableColumnFlags_WidthFixed, 130);
-            ui::TableHeadersRow();
-            std::optional<fs::path> openThis, removeThis;
-            int found = 0;
-            for (auto& r : recent) {
-                if (!matches(r.name, projectFilter) && !matches(r.folder.string(), projectFilter))
-                    continue;
-                ++found;
-                ui::PushID(r.folder.string().c_str());
-                bool missing = projectFile(r.folder).empty();
-                ui::TableNextRow(0, 40);
-                ui::TableNextColumn();
-                ui::AlignTextToFramePadding();
-                if (ui::Selectable(r.name.c_str(), false,
-                                   ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap, {0, 32}))
-                    openThis = r.folder;
-                check.mark("project:" + r.name);
-                if (ui::BeginPopupContextItem("row")) {
-                    if (ui::MenuItem("Open", nullptr, false, !missing))
-                        openThis = r.folder;
-                    if (ui::MenuItem("Show in Explorer", nullptr, false, !missing))
-                        ShellExecuteW(nullptr, L"open", r.folder.wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-                    if (ui::MenuItem("Remove from list"))
-                        removeThis = r.folder;
-                    check.mark("remove project");
-                    ui::EndPopup();
-                }
-                ui::TableNextColumn();
-                ui::AlignTextToFramePadding();
-                if (missing)
-                    ui::TextColored({1, .45f, .4f, 1}, "Missing: %s", r.folder.string().c_str());
-                else
-                    ui::TextDisabled("%s", r.folder.string().c_str());
-                ui::TableNextColumn();
-                ui::AlignTextToFramePadding();
-                std::time_t t = r.opened;
-                std::tm local{};
-                localtime_s(&local, &t);
-                char when[32];
-                std::strftime(when, sizeof(when), "%Y-%m-%d %H:%M", &local);
-                ui::TextDisabled("%s", when);
-                ui::PopID();
-            }
-            ui::EndTable();
-            if (!found)
-                ui::TextDisabled("No projects match your search.");
-            if (removeThis)
-                forgetProject(*removeThis);
-            if (openThis)
-                try {
-                    openProject(*openThis);
-                } catch (const std::exception& e) {
-                    hubMessage = e.what();
-                    error("studio", "Cannot open project: {}", e.what());
-                }
-        }
-        ui::SetNextWindowPos({io.DisplaySize.x / 2, io.DisplaySize.y / 2}, ImGuiCond_Appearing, {.5f, .5f});
-        if (ui::BeginPopupModal("New project", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-            if (ui::IsWindowAppearing())
-                ui::SetKeyboardFocusHere();
-            ui::SetNextItemWidth(420);
-            ui::InputText("Name", projectName, sizeof(projectName), ImGuiInputTextFlags_AutoSelectAll);
-            ui::SetNextItemWidth(420);
-            ui::InputText("Location", projectLocation, sizeof(projectLocation));
-            ui::SameLine();
-            if (ui::Button("Browse...")) {
-                auto chosen = pickFolder();
-                if (!chosen.empty())
-                    std::snprintf(projectLocation, sizeof(projectLocation), "%s", chosen.c_str());
-            }
-            for (bool flat : {false, true}) {
-                if (flat)
-                    ui::SameLine();
-                const ImVec2 size{210, 0};
-                if (flatProject == flat ? primary(flat ? "2D game" : "3D game", size) : ui::Button(flat ? "2D game" : "3D game", size))
-                    flatProject = flat;
-                check.mark(flat ? "2d game" : "3d game");
-            }
-            if (flatProject) {
-                ui::RadioButton("Platformer", &flatTemplate, 1);
-                ui::SameLine();
-                ui::RadioButton("From above", &flatTemplate, 2);
-                check.mark("above template");
-                ui::SameLine();
-                ui::RadioButton("Empty##2d", &flatTemplate, 0);
-                check.mark("empty 2d");
-            } else {
-                ui::RadioButton("Sample scene", &starterTemplate, 1);
-                ui::SameLine();
-                ui::RadioButton("Empty", &starterTemplate, 0);
-                ui::SameLine();
-                ui::RadioButton("Time trial", &starterTemplate, 2);
-                check.mark("time trial");
-                ui::SameLine();
-                ui::RadioButton("Tactical FPS", &starterTemplate, 3);
-                check.mark("fps template");
-            }
-            auto target = fs::path(projectLocation) / projectName;
-            ui::TextDisabled("Creates %s", target.string().c_str());
-            if (ui::Button("Create")) {
-                try {
-                    const fs::path start = flatProject && flatTemplate ? engineRoot / "Runtime/assets/flat" / (flatTemplate == 1 ? "Platformer.level" : "Above.level") : fs::path();
-                    auto created=createProject(target, projectName, !flatProject && starterTemplate == 1, engineRoot / "Runtime/assets", start);
-                    if (flatProject && !flatTemplate)
-                        flatLevel(Plane::Side).save(created.folder / created.level);
-                    if(!flatProject && starterTemplate==3){strike::harbor().save(created.folder/created.level);strike::Rules{}.save(created.folder);}
-                    if(!flatProject && starterTemplate==2)fluxRun().save(created.folder/created.level);
-                    info("studio", "Created project {}", target.string());
-                    ui::CloseCurrentPopup();
-                    openProject(target);
-                } catch (const std::exception& e) {
-                    hubMessage = e.what();
-                    error("studio", "Cannot create project: {}", e.what());
-                }
-            }
-            check.mark("create project");
-            ui::SameLine();
-            if (ui::Button("Cancel"))
-                ui::CloseCurrentPopup();
-            if (!hubMessage.empty())
-                ui::TextColored({1, .45f, .4f, 1}, "%s", hubMessage.c_str());
-            ui::EndPopup();
-        }
-        ui::EndGroup();
-        ui::End();
     }
     void markSaved(const std::string& path) { // Keeps the autosave: it can be the only copy of lost work.
         file = path;
@@ -1144,9 +962,19 @@ struct Studio : entry::AppI {
     void dialogs() {
         if (!recovery.empty() && !ui::IsPopupOpen("Recover autosave"))
             ui::OpenPopup("Recover autosave");
-        if (ui::BeginPopupModal("Recover autosave", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-            ui::Text("%s has changes newer than its last save.", recovery.c_str());
-            if (ui::Button("Recover")) {
+        if (Dialog dialog("Recover autosave", strong, 400, false); dialog) { // Without an X: Discard deletes the file.
+            ui::TextWrapped("%s has changes newer than its last save.", fs::path(file).filename().string().c_str());
+            ui::TextDisabled("AQUA keeps them unsaved until you save.");
+            ui::Spacing();
+            switch (dialog.answers(*this, {{"Discard", "Discard"}, {"Recover", "Recover", Look::Primary}})) {
+            case 0: {
+                std::error_code ignored;
+                fs::remove(recovery, ignored);
+                recovery.clear();
+                ui::CloseCurrentPopup();
+                break;
+            }
+            case 1:
                 auto saved = file;
                 replace(Level::load(recovery, true), 0);
                 file = saved; // Keep the original destination. The level stays unsaved until Save.
@@ -1155,47 +983,29 @@ struct Studio : entry::AppI {
                 recovery.clear();
                 ui::CloseCurrentPopup();
             }
-            check.mark("Recover");
-            ui::SameLine();
-            if (ui::Button("Discard")) {
-                std::error_code ignored;
-                fs::remove(recovery, ignored);
-                recovery.clear();
-                ui::CloseCurrentPopup();
-            }
-            ui::EndPopup();
         }
         if (pendingAction && !ui::IsPopupOpen("Unsaved changes"))
             ui::OpenPopup("Unsaved changes");
-        if (ui::BeginPopupModal("Unsaved changes", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-            ui::Text("Save changes to %s?", file.c_str());
-            auto finish = [&] {
-                auto action = std::move(pendingAction);
-                pendingAction = nullptr;
-                ui::CloseCurrentPopup();
-                if (action)
-                    action();
-            };
-            if (ui::Button("Save")) {
-                save(file);
-                finish();
-            }
-            check.mark("save changes");
-            ui::SameLine();
-            if (ui::Button("Don't save")) {
-                savedRevision = revision;
-                dropAutosave();
-                finish();
-            }
-            check.mark("Don't save");
-            ui::SameLine();
-            if (ui::Button("Cancel")) {
-                pendingAction = nullptr;
-                ui::CloseCurrentPopup();
-            }
-            check.mark("keep open");
-            ui::EndPopup();
+        Dialog dialog("Unsaved changes", strong);
+        if (dialog.cancelled)
+            pendingAction = nullptr;
+        if (!dialog)
+            return;
+        ui::TextWrapped("Save changes to %s?", fs::path(file).filename().string().c_str());
+        ui::Spacing();
+        const int answer = dialog.answers(*this, {{"Cancel", "keep open"}, {"Don't save", "Don't save", Look::Filled}, {"Save", "save changes", Look::Primary}});
+        if (answer < 0)
+            return;
+        if (answer == 2)
+            save(file);
+        if (answer == 1) {
+            savedRevision = revision;
+            dropAutosave();
         }
+        auto action = std::exchange(pendingAction, nullptr);
+        ui::CloseCurrentPopup();
+        if (answer)
+            action();
     }
     void autosave(double seconds) {
         autosaveTimer += seconds;
@@ -1512,10 +1322,13 @@ struct Studio : entry::AppI {
     void deleteDialog() {
         if (!deleting.empty() && !ui::IsPopupOpen("Delete asset"))
             ui::OpenPopup("Delete asset");
-        if (!ui::BeginPopupModal("Delete asset", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+        Dialog dialog("Delete asset", strong);
+        if (dialog.cancelled)
+            deleting.clear();
+        if (!dialog)
             return;
         auto root = fs::current_path();
-        ui::Text("Move %s to the Recycle Bin?", fs::path(deleting).filename().string().c_str());
+        ui::TextWrapped("Move %s to the Recycle Bin?", fs::path(deleting).filename().string().c_str());
         if (check.enabled && users.valid()) // The UI test clicks Delete at a fixed frame; make the scan finish.
             users.wait();
         bool ready = !users.valid() || users.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
@@ -1543,19 +1356,22 @@ struct Studio : entry::AppI {
             if (names.empty())
                 ui::TextDisabled("No saved level, prefab, material or model uses it.");
             else {
-                ui::TextColored({1, .75f, .35f, 1}, "Used by:");
+                const int lines = 1 + std::min<int>(int(names.size()), 8) + (names.size() > 8);
+                ui::PushStyleColor(ImGuiCol_ChildBg, rgb(0x10151c));
+                ui::BeginChild("used by", {0, lines * ui::GetTextLineHeightWithSpacing() + 2 * ui::GetStyle().WindowPadding.y}, ImGuiChildFlags_AlwaysUseWindowPadding);
+                ui::TextColored(rgb(0xffcb76), "Used by");
                 for (size_t i = 0; i < names.size() && i < 8; i++)
-                    ui::BulletText("%s", names[i].c_str());
+                    ui::TextUnformatted(names[i].c_str());
                 if (names.size() > 8)
                     ui::TextDisabled("and %d more", int(names.size() - 8));
-                ui::TextDisabled("They keep their saved values, or show it as missing.");
+                ui::EndChild();
+                ui::PopStyleColor();
+                smallText("They keep their saved values, or show it as missing.");
             }
         }
-        ui::BeginDisabled(!ready);
-        bool confirm = ui::Button("Delete");
-        ui::EndDisabled();
-        check.mark("confirm delete");
-        if (confirm) {
+        ui::Spacing();
+        const int answer = dialog.answers(*this, {{"Cancel", "keep asset"}, {"Delete", "confirm delete", Look::Danger, !ready}});
+        if (answer == 1) {
             try {
                 fs::path file = deleting, meta = deleting + ".meta";
                 checkStagePath(file);
@@ -1582,25 +1398,28 @@ struct Studio : entry::AppI {
             deleting.clear();
             ui::CloseCurrentPopup();
         }
-        ui::SameLine();
-        if (ui::Button("Cancel") || ui::IsKeyPressed(ImGuiKey_Escape)) {
+        if (answer == 0) {
             deleting.clear();
             ui::CloseCurrentPopup();
         }
-        ui::EndPopup();
     }
     void renameDialog() {
         if (!renaming.empty() && !ui::IsPopupOpen("Rename asset"))
             ui::OpenPopup("Rename asset");
-        if (!ui::BeginPopupModal("Rename asset", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+        Dialog dialog("Rename asset", strong);
+        if (dialog.cancelled)
+            renaming.clear();
+        if (!dialog)
             return;
         ui::TextDisabled("%s", renaming.c_str());
         if (ui::IsWindowAppearing())
             ui::SetKeyboardFocusHere();
-        ui::SetNextItemWidth(320);
+        ui::SetNextItemWidth(-1);
         bool enter = ui::InputText("##new name", newName, sizeof(newName),
                                    ImGuiInputTextFlags_AutoSelectAll | ImGuiInputTextFlags_EnterReturnsTrue);
-        if (enter || ui::Button("Rename")) {
+        ui::Spacing();
+        const int answer = dialog.answers(*this, {{"Cancel", "keep name"}, {"Rename", "rename asset", Look::Primary}});
+        if (enter || answer == 1) {
             try {
                 renameAsset(renaming, newName);
             } catch (const std::exception& e) {
@@ -1610,12 +1429,10 @@ struct Studio : entry::AppI {
             renaming.clear();
             ui::CloseCurrentPopup();
         }
-        ui::SameLine();
-        if (ui::Button("Cancel") || ui::IsKeyPressed(ImGuiKey_Escape)) {
+        if (answer == 0) {
             renaming.clear();
             ui::CloseCurrentPopup();
         }
-        ui::EndPopup();
     }
     bgfx::TextureHandle previewFor(const std::string& path) {
         auto [it, added] = previews.try_emplace(path);
@@ -1673,6 +1490,7 @@ struct Studio : entry::AppI {
                 try {
                     previewScene = p.job.get();
                     p.sources.files = previewScene.files;
+                    p.kind = previewScene.level.plane == Plane::None ? "3D" : "2D";
                     previewGpu->request(previewScene.level, jobs);
                     previewGpu->reload(previewScene.level, jobs); // Files that it still has from an earlier preview.
                     previewing = path;
@@ -1685,17 +1503,20 @@ struct Studio : entry::AppI {
                 break;
             }
         } else if (previewGpu->pending() == 0) {
-            constexpr uint16_t size = 64;
             auto& p = previews[previewing];
+            const uint16_t wide = p.wide ? 264 : 64, high = p.wide ? 150 : 64;
             if (bgfx::isValid(p.target))
                 bgfx::destroy(p.target);
-            p.target = bgfx::createFrameBuffer(size, size, bgfx::TextureFormat::RGBA8,
+            p.target = bgfx::createFrameBuffer(wide, high, bgfx::TextureFormat::RGBA8,
                                                BGFX_TEXTURE_RT | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP);
-            PostSettings post;
-            post.ssao = false;
-            post.bloom = 0;
             auto& scene = previewScene.level;
-            previewGpu->render(scene, scene.matrices(), previewScene.camera, size, size, post, 200, p.target.idx);
+            PostSettings post = p.wide ? scene.look : PostSettings{};
+            post.ssao = false;
+            if (!p.wide)
+                post.bloom = 0;
+            if (p.wide) // Always: an empty list also takes away those of the level before.
+                previewGpu->sprites(sprites(scene, scene.matrices(), previewScene.camera, float(wide) / high));
+            previewGpu->render(scene, scene.matrices(), previewScene.camera, wide, high, post, 200, p.target.idx);
             info("studio", "Rendered preview {}", fs::path(previewing).filename().string());
             previewing.clear();
         }
@@ -1808,7 +1629,8 @@ struct Studio : entry::AppI {
                 ui::Text("%s", name.c_str());
                 ui::EndDragDropSource();
             }
-            if (ui::BeginPopupContextItem("asset menu")) {
+            ui::OpenPopupOnItemClick("asset menu", ImGuiPopupFlags_MouseButtonRight);
+            if (Menu menu("asset menu", Menu::Mouse); menu) {
                 if (ui::MenuItem("Rename...")) {
                     renaming = path;
                     snprintf(newName, sizeof(newName), "%s", f.filename().string().c_str());
@@ -1817,14 +1639,6 @@ struct Studio : entry::AppI {
                 if (std::string(kind) == "image" && ui::MenuItem("Edit pixels"))
                     attempt([&] { openArt(path); });
                 check.mark("edit pixels");
-                if (ui::MenuItem("Delete...")) {
-                    deleting = path;
-                    knownUsers.clear();
-                    users = std::async(std::launch::async, [root = fs::current_path(), file = fs::absolute(path)] {
-                        return findDependents(root, file);
-                    });
-                }
-                check.mark("delete");
                 if (ui::MenuItem("Inspect dependencies")) {
                     assetsOpen = true;
                     inspectAsset = path;
@@ -1838,7 +1652,15 @@ struct Studio : entry::AppI {
                         dependencies.push_back(e.what());
                     }
                 }
-                ui::EndPopup();
+                ui::Separator();
+                if (dangerItem("Delete...")) {
+                    deleting = path;
+                    knownUsers.clear();
+                    users = std::async(std::launch::async, [root = fs::current_path(), file = fs::absolute(path)] {
+                        return findDependents(root, file);
+                    });
+                }
+                check.mark("delete");
             }
             // Thumbnails for images, rendered previews for models, prefabs and materials, only for rows in view.
             std::string type = kind;
@@ -1940,6 +1762,7 @@ struct Studio : entry::AppI {
 #include "animator.inl"
 #include "pixels.inl"
 #include "look.inl"
+#include "hub.inl"
 #include "hierarchy.inl"
 #include "workspace.inl"
     void vectorFields(const char* mark, const char* label, float& x, float& y, float& z, float speed, bool scale = false) {
@@ -1995,7 +1818,7 @@ struct Studio : entry::AppI {
                     ui::OpenPopup("Object menu");
                 check.mark("object menu");
                 std::function<void()> run; // After the popup: it replaces the scene.
-                if (ui::BeginPopup("Object menu")) {
+                if (Menu menu("Object menu"); menu) {
                     if (o.prefab.empty()) {
                         if (ui::MenuItem("Save as prefab..."))
                             run = [this] {
@@ -2030,7 +1853,6 @@ struct Studio : entry::AppI {
                                 replace(std::move(next), selected);
                             };
                     }
-                    ui::EndPopup();
                 }
                 if (run) {
                     run();
@@ -2074,7 +1896,7 @@ struct Studio : entry::AppI {
                 if (moreButton("##material menu", right))
                     ui::OpenPopup("Material menu");
                 check.mark("material menu");
-                if (ui::BeginPopup("Material menu")) {
+                if (Menu menu("Material menu"); menu) {
                     if (o.materialFile.empty()) {
                         if (ui::MenuItem("Save as material..."))
                             run = [this] {
@@ -2093,7 +1915,6 @@ struct Studio : entry::AppI {
                             replace(std::move(next), selected);
                             selection = keep;
                         };
-                    ui::EndPopup();
                 }
                 if (run) {
                     attempt(run);

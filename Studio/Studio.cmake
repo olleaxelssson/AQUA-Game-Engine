@@ -8,7 +8,7 @@ target_link_options(Studio PRIVATE /ENTRY:mainCRTStartup)
 get_filename_component(ENGINE_FOLDER "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 set_target_properties(Studio PROPERTIES OUTPUT_NAME AQUA RUNTIME_OUTPUT_DIRECTORY "${ENGINE_FOLDER}" PDB_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/cmake/bgfx")
 # Symbols for crash call stacks in release builds.
-target_compile_options(Studio PRIVATE /Zi)
+target_compile_options(Studio PRIVATE /Zi /bigobj) # main.cpp includes the whole editor.
 target_link_options(Studio PRIVATE /DEBUG /OPT:REF /OPT:ICF)
 # Runs a level without Studio. Studio copies it when it exports a game, so both have the same scripts.
 add_executable(Player WIN32 EXCLUDE_FROM_ALL "${CMAKE_CURRENT_LIST_DIR}/../Player/main.cpp" "${CMAKE_CURRENT_LIST_DIR}/../Player/player.manifest" ${GAME_SCRIPTS})

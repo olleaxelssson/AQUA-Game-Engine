@@ -142,7 +142,8 @@
                     run = [this, i, script] { addScript(i, *script); };
                 ui::EndDragDropTarget();
             }
-            if (ui::BeginPopupContextItem("row menu")) {
+            ui::OpenPopupOnItemClick("row menu", ImGuiPopupFlags_MouseButtonRight);
+            if (Menu menu("row menu", Menu::Mouse); menu) {
                 if (ui::IsWindowAppearing() && !chosenRow)
                     select(i);
                 if (ui::MenuItem("Focus", "F"))
@@ -152,10 +153,10 @@
                     run = [this] { duplicate(); };
                 if (ui::MenuItem("Take out of its parent", nullptr, false, o.parent >= 0))
                     run = [this] { reparent(chosen(), -1); };
-                if (ui::MenuItem("Delete", "Del"))
+                ui::Separator();
+                if (dangerItem("Delete", "Del"))
                     run = [this] { remove(); };
                 ui::EndDisabled();
-                ui::EndPopup();
             } else
                 ui::SetItemTooltip("%s   /   Double-click to focus", o.name.c_str());
             const auto after = ui::GetCursorScreenPos();

@@ -60,6 +60,13 @@ foreach($r in $closed){
     $boxes=@(Get-ChildItem "$($r.cwd)/Projects/My Project" -Recurse -Filter *.level | Select-String -Pattern '"Box"' ).Count
     if($boxes -ne $r.boxes){throw "Close, $($r.name): $boxes levels have the box"}
 }
+# The hub draws the first level of each project. A project that is gone does not stop it.
+Add-Content "$root/save/Studio.projects" ('"'+("$root/gone" -replace '\\','/')+'" "Gone" 1')
+$p=Start-Process "$EngineRoot/AQUA.exe" -WorkingDirectory "$root/save" -WindowStyle Hidden -PassThru -ArgumentList '--d3d11 --hub --ui-test --screenshot aqua --screenshot-frame 300 --clicks "settings|settings done"'
+$null=$p.Handle
+if(!$p.WaitForExit(30000) -or $p.ExitCode -ne 0){throw 'Hub pictures: AQUA failed'}
+$log=Get-Content "$root/save/Studio.log" -Raw
+if($log -notmatch 'Rendered preview My Project' -or $log -match ' (error|warn) '){throw "Hub pictures: $log"}
 Invoke-StudioCheck vk ''
 Invoke-StudioCheck gl '--simulate'
 'Studio edit, undo, redo, move tool, save, play, stop, content import, multiple selection, shortcuts, content search, shared material, prefab placement, asset rename, asset delete, scene tabs, UI scaling, Highland round trip, raycast, contacts, command palette, viewport restore, hierarchy search, project hub, previews, reload and simulation passed'

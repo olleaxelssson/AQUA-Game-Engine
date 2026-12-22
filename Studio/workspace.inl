@@ -57,36 +57,6 @@
         d->AddQuadFilled(l, m, b, {x - r, y + r * .52f}, IM_COL32(65, 201, 181, 255));
         d->AddQuadFilled(m, h, {x + r, y + r * .52f}, b, IM_COL32(26, 139, 145, 255));
     }
-    void banner(float w) {
-        auto p = ui::GetCursorScreenPos();
-        auto* d = ui::GetWindowDrawList();
-        const float h = 156 * scaleFactor();
-        d->PushClipRect(p, {p.x + w, p.y + h}, true);
-        auto a = IM_COL32(29, 43, 60, 255), b = IM_COL32(25, 75, 84, 255);
-        d->AddRectFilledMultiColor(p, {p.x + w, p.y + h}, a, b, b, a);
-        float x = p.x + w - 196 * scaleFactor(), y = p.y + 78 * scaleFactor();
-        if (w > 715 * scaleFactor()) {
-            for (int i = -10; i <= 10; ++i)
-                for (float slope : {-.5f, .5f})
-                    d->AddLine({x - 364, y + 26 * i - 364 * slope}, {x + 240, y + 26 * i + 240 * slope},
-                               IM_COL32(118, 245, 230, 30));
-            for (float r : {78.f, 62.f, 48.f})
-                d->AddQuad({x - r, y + 19}, {x, y + 19 - r * .5f}, {x + r, y + 19}, {x, y + 19 + r * .5f},
-                           IM_COL32(110, 235, 210, 120), 1.5f);
-            cube(d, x, y - 6, 43);
-            cube(d, x - 109, y + 29, 14);
-            cube(d, x + 82, y - 31, 10);
-        }
-        d->PopClipRect();
-        ui::Dummy({w, h});
-        ui::SetCursorScreenPos({p.x + 26, p.y + 23});
-        ui::TextColored(rgb(0x76ecda), "S T U D I O    /    PROJECTS");
-        ui::SetCursorScreenPos({p.x + 24, p.y + 49 * scaleFactor()});
-        ui::PushFont(nullptr, ui::GetStyle().FontSizeBase * 2.15f);
-        ui::TextUnformatted("Project library");
-        ui::PopFont();
-        ui::SetCursorScreenPos({p.x + 26, p.y + 102 * scaleFactor()});
-    }
     void togglePlay() {
         if(tactical&&!sim){startMatch();return;}
         hit.reset();
@@ -143,71 +113,72 @@
         if (ui::IsWindowAppearing())
             ui::SetKeyboardFocusHere();
         ui::SetNextItemWidth(-1);
-        if (ui::InputTextWithHint("##command", "Find a command...", query, sizeof(query)))
+        if (searchBox("##command", "Find a command", query, sizeof(query)))
             commandIndex = 0;
         struct Action {
             const char* label;
             const char* key;
+            const char* picture;
             std::function<void()> run;
         };
         std::vector<Action> actions;
-        auto addCommand = [&](const char* label, const char* key, std::function<void()> run) {
+        auto addCommand = [&](const char* label, const char* key, const char* picture, std::function<void()> run) {
             if (matches(label, query))
-                actions.push_back({label, key, std::move(run)});
+                actions.push_back({label, key, picture, std::move(run)});
         };
-        addCommand(immersive ? "Restore panels" : "Maximize viewport", "Ctrl+Space",
+        addCommand(immersive ? "Restore panels" : "Maximize viewport", "Ctrl+Space", "maximize",
                    [this] { immersive = !immersive; });
-        addCommand(bigView ? "Normal view" : "Big view", "", [this] { setBigView(!bigView); });
-        addCommand("Smaller interface", "Ctrl -", [this] { zoomUi(-1); });
-        addCommand("Larger interface", "Ctrl +", [this] { zoomUi(1); });
+        addCommand(bigView ? "Normal view" : "Big view", "", "panels", [this] { setBigView(!bigView); });
+        addCommand("Smaller interface", "Ctrl -", "search", [this] { zoomUi(-1); });
+        addCommand("Larger interface", "Ctrl +", "search", [this] { zoomUi(1); });
         if (!sim)
-            addCommand("Build scripts", "", [this] { rebuildAsked = true; });
-        addCommand("Editor settings", "", [this] { settingsOpen = true; });
-        addCommand("Physics debugger", "", [this] { physicsOpen = true; });
-        if(project && !sim)addCommand("Campaign and sound","",[this]{campaignOpen=true;});
-        addCommand("Asset inspector", "", [this] { assetsOpen = true; });
-        addCommand("Command line", "F2", [this] { openCommands(); });
-        addCommand("Performance", "F4", [this] { performanceOpen = true; });
-        addCommand("Scene report", "", [this] {
+            addCommand("Build scripts", "", "play", [this] { rebuildAsked = true; });
+        addCommand("Editor settings", "", "settings", [this] { settingsOpen = true; });
+        addCommand("Physics debugger", "", "magnet", [this] { physicsOpen = true; });
+        if(project && !sim)addCommand("Campaign and sound", "", "sound",[this]{campaignOpen=true;});
+        addCommand("Asset inspector", "", "file", [this] { assetsOpen = true; });
+        addCommand("Command line", "F2", "list", [this] { openCommands(); });
+        addCommand("Performance", "F4", "list", [this] { performanceOpen = true; });
+        addCommand("Scene report", "", "list", [this] {
             inspectScene();
             reportOpen = true;
         });
-        addCommand("Take screenshot", "", [this] { screenshot(""); });
-        addCommand("Cutscene editor", "", [this] { cutOpen = true; });
-        addCommand("Animator", "", [this] { animOpen = true; });
-        addCommand("Story", "", [this] { storyOpen = true; });
-        addCommand("Pixel art", "", [this] { artOpen = true; });
-        addCommand("Scripts", "", [this] { scriptsOpen = true; });
+        addCommand("Take screenshot", "", "camera", [this] { screenshot(""); });
+        addCommand("Cutscene editor", "", "camera", [this] { cutOpen = true; });
+        addCommand("Animator", "", "rotate", [this] { animOpen = true; });
+        addCommand("Story", "", "list", [this] { storyOpen = true; });
+        addCommand("Pixel art", "", "image", [this] { artOpen = true; });
+        addCommand("Scripts", "", "file", [this] { scriptsOpen = true; });
         if (!course && !walker)
-            addCommand("Terrain", "", [this] { terrainOpen = true; });
-            addCommand("Tiles", "", [this] { tilesOpen = true; });
-        addCommand("Walk in scene", "", [this] { walk(); });
+            addCommand("Terrain", "", "mountain", [this] { terrainOpen = true; });
+            addCommand("Tiles", "", "tiles", [this] { tilesOpen = true; });
+        addCommand("Walk in scene", "", "person", [this] { walk(); });
         if (!sim) {
-            addCommand("Highland driving", "", [this] { enterRoad(); });
-            addCommand("Create group", "", [this] { add(""); });
+            addCommand("Highland driving", "", "mountain", [this] { enterRoad(); });
+            addCommand("Create group", "", "folder", [this] { add(""); });
         }
-        addCommand("Reset layout", "", [this] {
+        addCommand("Reset layout", "", "panels", [this] {
             immersive = false;
             resetLayout = true;
         });
-        addCommand("Home view", "", [this] { homeView(); });
+        addCommand("Home view", "", "home", [this] { homeView(); });
         if (!level.objects.empty())
-            addCommand("Focus selection", "F", [this] { focus(); });
-        addCommand(sim ? "Stop simulation" : "Play simulation", "", [this] { togglePlay(); });
+            addCommand("Focus selection", "F", "focus", [this] { focus(); });
+        addCommand(sim ? "Stop simulation" : "Play simulation", "", "play", [this] { togglePlay(); });
         if (!sim) {
-            addCommand("Save scene", "Ctrl+S", [this] { save(file); });
-            addCommand("Open scene", "", [this] { openDialog(); });
-            addCommand("Import model", "", [this] { importDialog(); });
-            addCommand("Projects", "", [this] { showHub(); });
-            addCommand("Copy objects", "Ctrl+C", [this] { copyObjects(); });
-            addCommand("Paste objects", "Ctrl+V", [this] { pasteObjects(); });
-            addCommand("Repeat selection", "", [this] { arrayObjects(arrayCount, arrayStep); });
-            addCommand("Drop to floor", "End", [this] { dropToFloor(); });
-            addCommand("Toggle snapping", "", [this] { snap = !snap; });
-            addCommand("Select tool", "Q", [this] { tool = 0; });
-            addCommand("Move tool", "W", [this] { tool = 1; });
-            addCommand("Rotate tool", "E", [this] { tool = 2; });
-            addCommand("Scale tool", "R", [this] { tool = 3; });
+            addCommand("Save scene", "Ctrl+S", "save", [this] { save(file); });
+            addCommand("Open scene", "", "folder", [this] { openDialog(); });
+            addCommand("Import model", "", "import", [this] { importDialog(); });
+            addCommand("Projects", "", "layers", [this] { showHub(); });
+            addCommand("Copy objects", "Ctrl+C", "copy", [this] { copyObjects(); });
+            addCommand("Paste objects", "Ctrl+V", "copy", [this] { pasteObjects(); });
+            addCommand("Repeat selection", "", "tiles", [this] { arrayObjects(arrayCount, arrayStep); });
+            addCommand("Drop to floor", "End", "import", [this] { dropToFloor(); });
+            addCommand("Toggle snapping", "", "magnet", [this] { snap = !snap; });
+            addCommand("Select tool", "Q", "select", [this] { tool = 0; });
+            addCommand("Move tool", "W", "move", [this] { tool = 1; });
+            addCommand("Rotate tool", "E", "rotate", [this] { tool = 2; });
+            addCommand("Scale tool", "R", "scale", [this] { tool = 3; });
         }
         int count = int(actions.size()), chosen = -1;
         if (ui::IsKeyPressed(ImGuiKey_UpArrow))
@@ -221,19 +192,38 @@
             if (ui::IsKeyPressed(ImGuiKey_Enter, false))
                 chosen = commandIndex;
         }
-        ui::BeginChild("Results", {0, std::min(vp->Size.y * .5f, ui::GetTextLineHeightWithSpacing() * 9)});
+        const float s = scaleFactor(), high = std::floor(26 * s);
+        ui::BeginChild("Results", {0, std::min(vp->Size.y * .5f, high * 10)});
+        ui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2());
         for (int i = 0; i < count; ++i) {
             auto& action = actions[i];
-            if (ui::Selectable(action.label, i == commandIndex))
+            const auto p = ui::GetCursorScreenPos();
+            ui::PushStyleColor(ImGuiCol_Header, rgb(0x385566));
+            if (ui::Selectable(std::format("##{}", action.label).c_str(), i == commandIndex, 0, {0, high}))
                 chosen = i;
+            ui::PopStyleColor();
+            const float right = ui::GetItemRectMax().x - 8 * s, fine = ui::GetFontSize() * 11 / 13;
+            auto* d = ui::GetWindowDrawList();
+            icon(d, {p.x + 16 * s, p.y + high / 2}, action.picture, ui::GetColorU32(rgb(0xa1afbf)), 15 * s);
+            d->AddText({p.x + 32 * s, std::floor(p.y + (high - ui::GetTextLineHeight()) / 2)}, ui::GetColorU32(ImGuiCol_Text), action.label);
+            d->AddText(nullptr, fine, {right - ui::CalcTextSize(action.key).x * 11 / 13, std::floor(p.y + (high - fine) / 2)}, ui::GetColorU32(ImGuiCol_TextDisabled), action.key);
             check.mark(std::string("command:") + action.label);
             if (i == commandIndex && (ui::IsKeyPressed(ImGuiKey_UpArrow) || ui::IsKeyPressed(ImGuiKey_DownArrow)))
                 ui::SetScrollHereY();
-            ui::SameLine(ui::GetWindowWidth() - 112);
-            ui::TextDisabled("%s", action.key);
         }
+        ui::PopStyleVar();
         ui::EndChild();
-        ui::TextDisabled("Up / Down    Navigate     Enter    Run     Esc    Close");
+        ui::Separator();
+        for (auto [key, does] : {std::pair{"Up / Down", "Choose"}, {"Enter", "Run"}, {"Esc", "Close"}}) {
+            const auto p = ui::GetCursorScreenPos();
+            const float fine = ui::GetFontSize() * 11 / 13, wide = ui::CalcTextSize(key).x * 11 / 13 + 12 * s;
+            ui::GetWindowDrawList()->AddRectFilled(p, {p.x + wide, p.y + fine + 4 * s}, ui::GetColorU32(ImGuiCol_Button), 3 * s);
+            ui::GetWindowDrawList()->AddText(nullptr, fine, {p.x + 6 * s, p.y + 2 * s}, ui::GetColorU32(ImGuiCol_TextDisabled), key);
+            ui::GetWindowDrawList()->AddText(nullptr, fine, {p.x + wide + 6 * s, p.y + 2 * s}, ui::GetColorU32(ImGuiCol_TextDisabled), does);
+            ui::Dummy({wide + ui::CalcTextSize(does).x + 10 * s, fine + 4 * s});
+            ui::SameLine();
+        }
+        ui::NewLine();
         if (chosen >= 0)
             ui::CloseCurrentPopup();
         ui::EndPopup();
@@ -279,7 +269,7 @@
                 if (flatButton("File"))
                     ui::OpenPopup("File actions");
                 std::function<void()> pending;
-                if (ui::BeginPopup("File actions")) {
+                if (Menu menu("File actions"); menu) {
                     if (ui::MenuItem("New scene"))
                         pending = [this] {
                             guard([this] {
@@ -317,6 +307,7 @@
                             message = "Startup scene: " + next.level;
                         };
                     }
+                    ui::Separator();
                     if (ui::MenuItem("Export game..."))
                         pending = [this] {
                             if (auto folder = pickFolder(L"Choose where to put the game's folder"); !folder.empty()) {
@@ -329,7 +320,6 @@
                     ui::SetItemTooltip("Make a program that runs without AQUA. In a project, it begins in the startup scene.");
                     if (ui::MenuItem("Import model..."))
                         pending = [this] { importDialog(); };
-                    ui::EndPopup();
                 }
                 ui::SameLine();
                 if (flatButton("Projects"))
@@ -521,11 +511,13 @@
             ui::OpenPopup("Snap settings");
         check.mark("snap settings");
         ui::SetItemTooltip("The steps of Snap");
-        if (ui::BeginPopup("Snap settings")) {
-            ui::DragFloat("Move", &snapMove, .05f, .01f, 10, "%.2f m", ImGuiSliderFlags_AlwaysClamp);
-            ui::DragFloat("Rotate", &snapAngle, 1, 1, 90, "%.0f deg", ImGuiSliderFlags_AlwaysClamp);
-            ui::DragFloat("Scale", &snapScale, .01f, .01f, 1, "%.2f x", ImGuiSliderFlags_AlwaysClamp);
-            ui::EndPopup();
+        if (Menu menu("Snap settings", Menu::Below, 290); menu) {
+            ui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {6 * s, 6 * s});
+            slider("##move", &snapMove, .01f, 10, "Move  %.2f m", ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_Logarithmic);
+            slider("##rotate", &snapAngle, 1, 90, "Rotate  %.0f deg", ImGuiSliderFlags_AlwaysClamp);
+            slider("##scale", &snapScale, .01f, 1, "Scale  %.2f x", ImGuiSliderFlags_AlwaysClamp);
+            smallText(snap ? "Hold Ctrl to move freely for one drag." : "Hold Ctrl to snap for one drag.");
+            ui::PopStyleVar();
         }
         ui::SameLine(0, 4 * s);
         const float room = end - ui::GetCursorPosX();
@@ -546,7 +538,7 @@
             if (button(view, "camera"))
                 ui::OpenPopup("Camera views");
             check.mark("camera views");
-            if (ui::BeginPopup("Camera views")) {
+            if (Menu menu("Camera views"); menu) {
                 if (ui::MenuItem("Perspective"))
                     homeView();
                 if (ui::MenuItem("From above")) {
@@ -561,11 +553,11 @@
                     angle = 1.570796f;
                     elevation = 0;
                 }
+                ui::Separator();
                 if (ui::MenuItem("Frame selection", "F"))
                     focus();
                 if (ui::MenuItem("Reset layout"))
                     resetLayout = true;
-                ui::EndPopup();
             }
             ui::SameLine(0, 4 * s);
         }
@@ -578,9 +570,8 @@
                 ui::OpenPopup("Overlays");
             check.mark("overlays");
             ui::SetItemTooltip("What the view shows over the scene");
-            if (ui::BeginPopup("Overlays")) {
+            if (Menu menu("Overlays"); menu) {
                 overlayItems();
-                ui::EndPopup();
             }
         }
     }

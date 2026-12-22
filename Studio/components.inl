@@ -94,10 +94,11 @@
                         ui::Text("%s", t.name.c_str());
                         ui::EndDragDropSource();
                     }
-                    if (files && ui::BeginPopupContextItem("script menu")) {
+                    if (files)
+                        ui::OpenPopupOnItemClick("script menu", ImGuiPopupFlags_MouseButtonRight);
+                    if (Menu menu("script menu", Menu::Mouse); menu) {
                         if (ui::MenuItem("Edit script"))
                             editScript(t.name);
-                        ui::EndPopup();
                     }
                     auto a = ui::GetItemRectMin();
                     auto* d = ui::GetWindowDrawList();
@@ -152,17 +153,17 @@
     void rebuildDialog() {
         if (std::exchange(rebuildAsked, false))
             ui::OpenPopup("Build scripts");
-        if (!ui::BeginPopupModal("Build scripts", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+        Dialog dialog("Build scripts", strong);
+        if (!dialog)
             return;
-        ui::TextUnformatted("AQUA saves the scene and closes. A window shows the build.\nThen AQUA opens again with the same scene.");
-        if (primary("Build and reopen")) {
-            ui::CloseCurrentPopup();
+        ui::TextWrapped("AQUA saves the scene and closes. A window shows the build. Then AQUA opens again with the same scene.");
+        ui::Spacing();
+        const int answer = dialog.answers(*this, {{"Cancel", "keep scripts"}, {"Build and reopen", "build and reopen", Look::Primary}});
+        if (answer < 0)
+            return;
+        ui::CloseCurrentPopup();
+        if (answer)
             attempt([&] { buildScripts(); });
-        }
-        ui::SameLine();
-        if (ui::Button("Cancel") || ui::IsKeyPressed(ImGuiKey_Escape, false))
-            ui::CloseCurrentPopup();
-        ui::EndPopup();
     }
     std::map<std::string, std::vector<std::string>> clipNames; // By file.
     const std::vector<std::string>* clipsBelow(int object) {
@@ -426,7 +427,7 @@
             if (moreButton("##menu", right))
                 ui::OpenPopup("component menu");
             check.mark("menu:" + c.type);
-            if (ui::BeginPopup("component menu")) {
+            if (Menu menu("component menu"); menu) {
                 if (ui::MenuItem("Reset"))
                     edit = [k](auto& list) { list[k].values.clear(); };
                 if (ui::MenuItem("Copy"))
@@ -435,6 +436,7 @@
                     edit = [this, k](auto& list) { list[k] = *copiedComponent; };
                 if (ui::MenuItem("Paste as new", nullptr, false, copiedComponent && o.components.size() < 8))
                     edit = [this](auto& list) { list.push_back(*copiedComponent); };
+                ui::Separator();
                 if (ui::MenuItem("Move up", nullptr, false, k > 0))
                     edit = [k](auto& list) { std::swap(list[k], list[k - 1]); };
                 if (ui::MenuItem("Move down", nullptr, false, k + 1 < o.components.size()))
@@ -442,10 +444,9 @@
                 if (script && ui::MenuItem("Edit script"))
                     editScript(c.type);
                 ui::Separator();
-                if (ui::MenuItem("Remove"))
+                if (dangerItem("Remove"))
                     edit = [k](auto& list) { list.erase(list.begin() + k); };
                 check.mark("component remove");
-                ui::EndPopup();
             }
             if (open) {
                 if (script && needsBuild(c.type)) {
@@ -506,13 +507,13 @@
         componentList();
     }
     void componentList() {
-        ui::SetNextWindowSize({300 * scaleFactor(), 0});
+        ui::SetNextWindowSize({284 * scaleFactor(), 0});
         if (!ui::BeginPopup("Add component list"))
             return;
         if (ui::IsWindowAppearing())
             ui::SetKeyboardFocusHere();
         ui::SetNextItemWidth(-1);
-        bool enter = ui::InputTextWithHint("##find component", "Find, or name a new script", componentQuery, sizeof(componentQuery),
+        bool enter = searchBox("##find component", "Find, or name a new script", componentQuery, sizeof(componentQuery),
                                            ImGuiInputTextFlags_EnterReturnsTrue);
         auto& o = level.objects[selected];
         std::function<void()> pick; // Enter takes the first entry that can be used.
@@ -521,7 +522,7 @@
             if (!matches(name, componentQuery))
                 return;
             if (group != in)
-                ui::SeparatorText(group = in);
+                ui::Spacing(), smallText(group = in);
             bool full = o.components.size() >= 8 && (std::string_view(in) == "Gameplay" || std::string_view(in) == "Scripts" || std::string_view(in) == "New");
             bool chosen = ui::Selectable(name.c_str(), false, problem.empty() && !full ? 0 : ImGuiSelectableFlags_Disabled);
             if (ui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))

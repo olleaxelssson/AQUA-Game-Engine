@@ -60,48 +60,53 @@
         if (!settingsOpen)
             return;
         auto* vp = ui::GetMainViewport();
+        const float s = scaleFactor(), wide = std::min(vp->Size.x - 16, 440 * s);
         ui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Always, {.5f, .5f});
-        ui::SetNextWindowSize(
-            {std::min(vp->Size.x - 16, 410 * scaleFactor()), std::min(vp->Size.y - 32, 560 * scaleFactor())});
-        if (ui::Begin("Editor Settings", &settingsOpen,
-                      ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings)) {
-            title("INTERFACE");
-            ui::Text("UI scale    %d%%", scalePercent);
-            ui::SetNextItemWidth(-1);
-            ui::SliderInt("##scalePercent", &scalePercent, smallest, largest, "%d%%", ImGuiSliderFlags_AlwaysClamp);
+        ui::SetNextWindowSizeConstraints({wide, 0}, {wide, vp->Size.y - 32});
+        ui::PushStyleVar(ImGuiStyleVar_FramePadding, titlePadding(s));
+        ui::PushFont(strong, 0);
+        const bool shown = ui::Begin("Editor settings", &settingsOpen,
+                                     ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize);
+        ui::PopFont();
+        ui::PopStyleVar();
+        if (shown) {
+            auto head = [&](const char* name) {
+                ui::Dummy({0, 4 * s});
+                ui::PushFont(strong, 0);
+                ui::TextUnformatted(name);
+                ui::PopFont();
+            };
+            slider("##scalePercent", &scalePercent, smallest, largest, "Interface size  %d %%", ImGuiSliderFlags_AlwaysClamp);
+            ui::SetItemTooltip("Ctrl - and Ctrl +, or Ctrl and the wheel. Ctrl+0: 100 %%");
+            const float gap = ui::GetStyle().ItemSpacing.x, each = std::floor((ui::GetContentRegionAvail().x - 5 * gap) / 6);
             for (int n : {40, 60, 80, 100, 125, 150}) {
                 if (n != 40)
                     ui::SameLine();
-                auto label = std::to_string(n) + "%";
-                if (ui::Button(label.c_str()))
+                const bool on = scalePercent == n;
+                ui::PushStyleColor(ImGuiCol_Button, rgb(on ? 0x215157 : 0x303b4b));
+                ui::PushStyleColor(ImGuiCol_Text, rgb(on ? 0x63e1cf : 0xe4eaf2));
+                if (ui::Button(std::format("{} %", n).c_str(), {each, 0}))
                     scalePercent = n;
+                ui::PopStyleColor(2);
                 check.mark("scale" + std::to_string(n));
             }
-            ui::TextDisabled("Ctrl - and Ctrl +, or Ctrl and the wheel. Ctrl+0: 100%%");
             bool big = bigView;
-            if (ui::Checkbox("Big 3D view", &big))
+            if (tick("Big 3D view", &big))
                 setBigView(big);
             ui::SetItemTooltip("Small panels at the edges, and the 3D view in the rest of the window");
-            ui::Spacing();
-            title("VIEWPORT");
-            ui::SetNextItemWidth(-1);
-            ui::SliderFloat("##fov", &camera.fov, 15, 110, "Field of view  %.0f deg", ImGuiSliderFlags_AlwaysClamp);
-            ui::SetNextItemWidth(-1);
-            ui::SliderFloat("##near", &camera.nearPlane, .01f, 5.f, "Near plane  %.2f m",
-                            ImGuiSliderFlags_AlwaysClamp);
-            ui::SetNextItemWidth(-1);
-            ui::SliderFloat("##far", &camera.farPlane, 10, 5000, "Far plane  %.0f m", ImGuiSliderFlags_AlwaysClamp);
+            head("Camera");
+            slider("##fov", &camera.fov, 15, 110, "Field of view  %.0f deg", ImGuiSliderFlags_AlwaysClamp);
+            slider("##near", &camera.nearPlane, .01f, 5.f, "Near plane  %.2f m", ImGuiSliderFlags_AlwaysClamp);
+            slider("##far", &camera.farPlane, 10, 5000, "Far plane  %.0f m", ImGuiSliderFlags_AlwaysClamp);
+            head("Computer");
             bool vsync = (resetFlags & BGFX_RESET_VSYNC) != 0;
-            if (ui::Checkbox("VSync", &vsync)) {
-                resetFlags ^= BGFX_RESET_VSYNC;
-                // processWindowEvents applies the new swap chain flags next frame.
-            }
-            ui::TextDisabled("Renderer on next launch");
-            ui::SetNextItemWidth(-1);
+            if (tick("VSync", &vsync))
+                resetFlags ^= BGFX_RESET_VSYNC; // processWindowEvents applies the new swap chain flags next frame.
+            field("Renderer");
             if (ui::Combo("##backend", &preferredApi, "Direct3D 11\0Vulkan\0OpenGL\0") && !automated)
                 std::ofstream(engineRoot / "Studio.renderer") << preferredApi;
-            title("WINDOWS");
-            if (ui::Button(filesLinked.empty() ? "Open .aqua files with AQUA" : filesLinked.c_str()) && !automated)
+            smallText("A new renderer starts the next time AQUA opens.");
+            if (button(filesLinked.empty() ? "Open .aqua files with AQUA" : filesLinked, "file", Look::Filled, ui::GetContentRegionAvail().x / s) && !automated)
                 try {
                     launch::linkFiles();
                     filesLinked = "Done: double-click an .aqua file";
@@ -109,11 +114,12 @@
                     filesLinked = e.what();
                 }
             ui::SetItemTooltip("Windows then starts AQUA when you double-click an .aqua or .aqua-proj file.\nAQUA does this by itself unless another program has the link.");
-            if (ui::Button("Reset layout")) {
+            ui::Spacing();
+            if (flatButton("Reset layout")) {
                 immersive = false;
                 resetLayout = true;
             }
-            ui::SameLine();
+            ui::SameLine(ui::GetCursorPosX() + ui::GetContentRegionAvail().x - ui::CalcTextSize("Done").x - 2 * ui::GetStyle().FramePadding.x);
             if (primary("Done"))
                 settingsOpen = false;
             check.mark("settings done");
@@ -701,12 +707,13 @@
         if (flatButton("Tools"))
             ui::OpenPopup("Tools menu");
         check.mark("tools");
-        if (ui::BeginPopup("Tools menu")) {
+        if (Menu menu("Tools menu"); menu) {
             if (ui::MenuItem("Physics debugger", nullptr, physicsOpen))
                 physicsOpen = !physicsOpen;
             check.mark("physics debugger");
             if (ui::MenuItem("Asset inspector", nullptr, assetsOpen))
                 assetsOpen = !assetsOpen;
+            ui::Separator();
             if (ui::MenuItem("Cutscene editor", nullptr, cutOpen))
                 cutOpen = !cutOpen;
             check.mark("cutscene editor");
@@ -728,6 +735,7 @@
             if (ui::MenuItem("Tiles", nullptr, tilesOpen))
                 tilesOpen = !tilesOpen;
             check.mark("tiles");
+            ui::Separator();
             if(ui::MenuItem("Campaign and sound",nullptr,campaignOpen,project.has_value()&&!sim))campaignOpen=!campaignOpen;
             check.mark("campaign");
             if(ui::MenuItem("Match Designer",nullptr,matchOpen,project.has_value()&&!sim))matchOpen=!matchOpen;
@@ -735,6 +743,7 @@
             if (ui::MenuItem("Highland driving", nullptr, false, !sim && !dragging))
                 enterRoad();
             check.mark("drive");
+            ui::Separator();
             if (ui::MenuItem("Content grid", nullptr, thumbnails))
                 thumbnails = !thumbnails;
             if (ui::MenuItem("World axes", nullptr, worldAxes))
@@ -743,6 +752,5 @@
                 immersive = false;
                 resetLayout = true;
             }
-            ui::EndPopup();
         }
     }

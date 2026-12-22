@@ -49,7 +49,7 @@
         if (!d->_Path.empty())
             d->PathStroke(color, width);
     }
-    enum class Look { Flat, Filled, On, Primary };
+    enum class Look { Flat, Filled, On, Primary, Danger };
     // A button with an icon before its text. "##name" shows the icon alone, so give it a tooltip.
     bool button(const std::string& label, std::string_view picture, Look look = Look::Flat, float wide = 0) {
         const float s = scaleFactor(), high = ui::GetFrameHeight(), gap = 6 * s;
@@ -92,19 +92,19 @@
         ui::Dummy({1, high});
         ui::SameLine(0, 6 * scaleFactor());
     }
-    bool searchBox(const char* id, const char* hint, char* text, size_t size) {
+    bool searchBox(const char* id, const char* hint, char* text, size_t size, ImGuiInputTextFlags flags = 0) {
         const float s = scaleFactor();
         ui::PushStyleVar(ImGuiStyleVar_FramePadding, {28 * s, ui::GetStyle().FramePadding.y});
-        const bool edited = ui::InputTextWithHint(id, hint, text, size);
+        const bool edited = ui::InputTextWithHint(id, hint, text, size, flags);
         ui::PopStyleVar();
         const auto a = ui::GetItemRectMin(), b = ui::GetItemRectMax();
         icon(ui::GetWindowDrawList(), {a.x + 15 * s, (a.y + b.y) / 2}, "search", ui::GetColorU32(ImGuiCol_Text), 14 * s);
         return edited;
     }
     // A row of the Inspector: its name at the left, and the next item in the rest of the row.
-    static void field(const char* name) {
+    static void field(const char* name, float share = .37f) {
         const float left = ui::GetCursorStartPos().x, right = ui::GetCursorPosX() + ui::GetContentRegionAvail().x;
-        const float column = std::floor(left + (right - left) * .37f);
+        const float column = std::floor(left + (right - left) * share);
         const auto p = ui::GetCursorScreenPos();
         ui::AlignTextToFramePadding();
         ui::PushClipRect(p, {p.x + column - ui::GetCursorPosX() - 4, p.y + ui::GetFrameHeight()}, true);
@@ -193,3 +193,102 @@
         ui::SameLine(right - ui::GetFrameHeight());
         return button(id, "more");
     }
+    // A menu: while (it) shows, its rows have the space of the design. Put its items in "if (Menu menu(...); menu)".
+    struct Menu {
+        enum Place { Below, Mouse, Inside }; // Below the item before it, at the mouse, or an item of another menu.
+        bool open;
+        Menu(const char* id, Place place = Below, float wide = 220) {
+            const float s = ui::GetStyle().FontScaleMain;
+            if (place == Below && ui::IsPopupOpen(id)) {
+                auto& g = *ui::GetCurrentContext();
+                g.OpenPopupStack[g.BeginPopupStack.Size].OpenPopupPos = {ui::GetItemRectMin().x, ui::GetItemRectMax().y + 3 * s};
+            }
+            ui::SetNextWindowSizeConstraints({wide * s, 0}, {FLT_MAX, FLT_MAX});
+            ui::PushStyleVar(ImGuiStyleVar_WindowPadding, {14 * s, 10 * s});
+            open = place == Inside ? ui::BeginMenu(id) : ui::BeginPopup(id);
+            ui::PopStyleVar();
+            if (open)
+                ui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {8 * s, 10.8f * s});
+            inside = place == Inside;
+        }
+        Menu(const Menu&) = delete;
+        ~Menu() {
+            if (!open)
+                return;
+            ui::PopStyleVar();
+            inside ? ui::EndMenu() : ui::EndPopup();
+        }
+        explicit operator bool() const { return open; }
+    private:
+        bool inside;
+    };
+    // An item that removes something.
+    static bool dangerItem(const char* label, const char* key = nullptr) {
+        ui::PushStyleColor(ImGuiCol_Text, rgb(0xff7066));
+        const bool hit = ui::MenuItem(label, key);
+        ui::PopStyleColor();
+        return hit;
+    }
+    // For a title bar of 35 pixels. Whole pixels: a part of one would show a scrollbar.
+    static ImVec2 titlePadding(float s) { return {12 * s, (std::floor(35 * s) - ui::GetFontSize()) / 2}; }
+    struct Answer {
+        const char *label, *mark; // mark: for the UI test.
+        Look look = Look::Flat;
+        bool off = false;
+    };
+    // A box that must be answered. The X answers as Cancel does.
+    struct Dialog {
+        bool open, cancelled = false;
+        Dialog(const char* name, ImFont* font, float wide = 400, bool canCancel = true) {
+            const float s = ui::GetStyle().FontScaleMain;
+            const auto* view = ui::GetMainViewport();
+            wide = std::min(wide * s, view->Size.x - 16);
+            ui::SetNextWindowPos(view->GetCenter(), ImGuiCond_Always, {.5f, .5f});
+            ui::SetNextWindowSizeConstraints({wide, 0}, {wide, view->Size.y - 16});
+            ui::PushStyleVar(ImGuiStyleVar_WindowPadding, {14 * s, 14 * s});
+            ui::PushStyleVar(ImGuiStyleVar_FramePadding, titlePadding(s));
+            ui::PushStyleColor(ImGuiCol_PopupBg, rgb(0x191f28));
+            ui::PushFont(font, 0);
+            bool keep = true;
+            open = ui::BeginPopupModal(name, canCancel ? &keep : nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove);
+            ui::PopFont();
+            ui::PopStyleColor();
+            ui::PopStyleVar(2);
+            cancelled = !keep;
+        }
+        Dialog(const Dialog&) = delete;
+        ~Dialog() {
+            if (open)
+                ui::EndPopup();
+        }
+        explicit operator bool() const { return open; }
+        // The buttons at the right end. Returns the number of the pressed one, or -1. Esc presses Cancel.
+        int answers(Studio& studio, std::initializer_list<Answer> all) const {
+            const auto& style = ui::GetStyle();
+            float wide = -style.ItemSpacing.x;
+            for (auto& a : all)
+                wide += ui::CalcTextSize(a.label).x + 2 * style.FramePadding.x + style.ItemSpacing.x;
+            ui::SetCursorPosX(std::max(style.WindowPadding.x, ui::GetCursorPosX() + ui::GetContentRegionAvail().x - wide)); // Also after a text that is too long.
+            int hit = -1, i = 0;
+            for (auto& a : all) {
+                if (i)
+                    ui::SameLine();
+                ui::BeginDisabled(a.off);
+                if (a.look == Look::Danger) {
+                    ui::PushStyleColor(ImGuiCol_Button, rgb(0xa8323e));
+                    ui::PushStyleColor(ImGuiCol_ButtonHovered, rgb(0xc4434f));
+                    ui::PushStyleColor(ImGuiCol_ButtonActive, rgb(0x8c2833));
+                }
+                if (a.look == Look::Primary ? primary(a.label) : a.look == Look::Flat ? flatButton(a.label) : ui::Button(a.label))
+                    hit = i;
+                if (a.look == Look::Danger)
+                    ui::PopStyleColor(3);
+                ui::EndDisabled();
+                studio.check.mark(a.mark);
+                if (!std::strcmp(a.label, "Cancel") && ui::IsKeyPressed(ImGuiKey_Escape, false))
+                    hit = i;
+                i++;
+            }
+            return hit;
+        }
+    };
