@@ -260,6 +260,19 @@ std::vector<Matrix> Rig::solve(const Motion& motion, std::vector<Node>* blended)
     }
     return out;
 }
+std::vector<Vec3> boneCenters(const RigSkin& skin) {
+    std::vector<Vec3> at;
+    for (auto& bind : skin.binds) {
+        Matrix m;
+        bx::mtxInverse(m.m, bind.m);
+        at.push_back({m.m[12], m.m[13], -m.m[14]}); // The vertices have their Z mirrored.
+    }
+    std::vector<Vec3> out(skin.vertices.size());
+    for (size_t i = 0; i < out.size(); i++)
+        for (int k = 0; k < 4; k++)
+            out[i] += at[skin.joints[i][k]] * skin.weights[i][k];
+    return out;
+}
 std::vector<Matrix> skinBones(const RigSkin& skin, const std::vector<Matrix>& nodes) {
     std::vector<Matrix> bones(skin.nodes.size());
     for (size_t j = 0; j < bones.size(); j++) {

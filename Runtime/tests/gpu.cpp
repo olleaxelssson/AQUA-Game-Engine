@@ -601,6 +601,7 @@ void exercise(const char* root, std::filesystem::path runtime) {
                 ;
             return result;
         };
+        light.detail(0);
         auto rest = shot();
         std::vector<std::pair<std::string, std::string>> parts; // Model and key.
         for (auto& o : stage.objects)
@@ -627,6 +628,21 @@ void exercise(const char* root, std::filesystem::path runtime) {
         auto bare = shot();
         std::cout << "character in rest/CPU to GPU/shadow " << changed(rest, bent) << " " << changed(bent, posed) << " " << changed(posed, bare) << "\n";
         CHECK(changed(rest, bent) > 100 && changed(bent, posed) <= 3 && changed(posed, bare) > 50);
+        look.eye = look.eye * 6.f; // Far away: fewer triangles, nearly the same picture.
+        light.detail(1);
+        for (int i = 0; i < 2000 && stats.triangles > 400; i++) { // A job makes them.
+            for (auto& [model, key] : parts)
+                light.poseMesh(key, model, skinBones(RigSkin::load(model), nodes));
+            shot();
+            Sleep(1);
+        }
+        auto away = shot();
+        const auto fewer = stats.triangles;
+        light.detail(0);
+        auto whole = shot();
+        light.detail(1);
+        std::cout << "far character changed/triangles/of " << changed(away, whole) << " " << fewer << " " << stats.triangles << "\n";
+        CHECK(fewer * 2 < stats.triangles && changed(away, whole) < 8);
         light.prepare(beacon, jobs);
         CHECK(!light.hasSkin(parts[0].first));
         releaseImports();

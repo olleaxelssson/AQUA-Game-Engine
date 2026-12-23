@@ -2,6 +2,16 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-23 (88) — Far characters use fewer triangles
+
+- A character from a glTF file now gets simpler versions, as other models do. The renderer selects one from the size on the screen. The `detail` setting also applies to characters.
+- `withDetail` can now get a point for each vertex that it moves with. For a character this is the middle of its bones (`boneCenters`). Vertices of different bones then stay apart, so an arm does not join the body. Without this, a simple version was wrong by up to 18 cm in a moving pose. With it: 7 cm for the simplest version, 3.5 cm for the first.
+- A moving pose shows more error than the pose at rest, up to 2.6 times in the test character. The renderer counts three times the error. The core test checks this limit with the walk and wave clips.
+- A job makes the simpler versions. Until it is ready, the full mesh is drawn. On the main thread it took 40 ms for 22,000 triangles.
+- Measured: 200 walking characters of 22,000 triangles, 1080p, RTX 3050. Triangles: 4.04 to 0.21 million. Graphics card, Direct3D 11: 17.8 to 3.6 ms. Vulkan: 16.7 to 1.6 ms. OpenGL: 17.5 to 3.3 ms. CPU time did not change. With the small test character (916 triangles) there is almost no gain: 3.5 to 3.4 ms.
+- Passed: all 11 CTest cases, TestCharacter, TestCutscene, TestStudio, TestDeveloper, TestExport, TestLevels. 20 characters at different distances in AQUA looked right.
+- Not done: no soft change between versions. A character outside the picture casts its shadow with all its triangles. A mesh that the CPU bends always has all its triangles.
+
 ## 2026-12-23 (87) — Characters bend on the graphics card
 
 - The GPU now moves the vertices of characters from glTF files. `Lighting::setSkin` uploads a mesh and its weights once. `Lighting::poseMesh` sends only the bones of each frame. Before, the CPU moved each vertex and uploaded the whole mesh in each frame.

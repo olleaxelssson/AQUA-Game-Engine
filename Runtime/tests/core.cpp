@@ -1723,6 +1723,47 @@ int run(int argc, char** argv) {
                     CHECK(length(a[i].pos - Vec3{b[i].pos.x, b[i].pos.y, -b[i].pos.z}) < 1e-4f && (moving || length(a[i].pos - skins[0].vertices[i].pos) < 1e-4f))
             }
         }
+        { // Fewer triangles still follow the bones: the error of a bent mesh stays below three times that of a mesh at rest.
+            for (auto& s : skins) {
+                auto less = withDetail(s.vertices, boneCenters(s));
+                CHECK(less.levels.size() > 2 && less.from.size() == less.vertices.size() - s.vertices.size())
+                std::vector<LitVertex> v;
+                for (size_t l = 1; l < less.levels.size(); l++) {
+                    float worst = 0;
+                    for (auto clip : {"walk", "wave"})
+                        for (float t = 0; t < 1; t += .25f) {
+                            deform(s, rig->solve({{{clip, 1, 0, true, t, 1}}}), v);
+                            auto measure = [&](const std::vector<LitVertex>& all) { // From each point of the full mesh to the nearest triangle.
+                                float most = 0;
+                                for (auto& p : all) {
+                                    float best = INFINITY;
+                                    for (uint32_t k = 0; k < less.levels[l].count; k += 3) {
+                                        auto at = [&](int n) { return all[less.from[less.levels[l].first - all.size() + k + n]].pos; };
+                                        Vec3 a = at(0), b = at(1), c = at(2), ab = b - a, ac = c - a, ap = p.pos - a; // Ericson: closest point.
+                                        float d1 = dot(ab, ap), d2 = dot(ac, ap);
+                                        Vec3 q;
+                                        Vec3 bp = p.pos - b, cp = p.pos - c;
+                                        float d3 = dot(ab, bp), d4 = dot(ac, bp), d5 = dot(ab, cp), d6 = dot(ac, cp);
+                                        float vc = d1 * d4 - d3 * d2, vb = d5 * d2 - d1 * d6, va = d3 * d6 - d5 * d4;
+                                        if (d1 <= 0 && d2 <= 0) q = a;
+                                        else if (d3 >= 0 && d4 <= d3) q = b;
+                                        else if (vc <= 0 && d1 >= 0 && d3 <= 0) q = a + ab * (d1 / (d1 - d3));
+                                        else if (d6 >= 0 && d5 <= d6) q = c;
+                                        else if (vb <= 0 && d2 >= 0 && d6 <= 0) q = a + ac * (d2 / (d2 - d6));
+                                        else if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) q = b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6)));
+                                        else { float n = 1 / (va + vb + vc); q = a + ab * (vb * n) + ac * (vc * n); }
+                                        best = std::min(best, length(p.pos - q));
+                                    }
+                                    most = std::max(most, best);
+                                }
+                                return most;
+                            };
+                            worst = std::max(worst, measure(v));
+                        }
+                    CHECK(worst < 3 * less.levels[l].error)
+                }
+            }
+        }
         Rig small;
         small.rest.resize(1), small.parents = {-1}, small.order = {0};
         small.clips = {{"curve", 2, {{0, Rig::Part::Move, false, true, {0, 2}, {{}, {0}, {1}, {-1}, {4}, {}}}}}, {"step", 2, {{0, Rig::Part::Move, true, false, {0, 1, 2}, {{0}, {5}, {9}}}}}};

@@ -287,16 +287,32 @@ struct Lighting::Data {
     };
     struct SkinMesh { // From setSkin.
         bgfx::VertexBufferHandle vertices, weights;
-        uint32_t count;
+        std::vector<DetailedMesh::Level> levels;
         std::vector<Bounds> reach; // Of the vertices that follow each bone.
+        std::future<DetailedMesh> simpler; // With fewer triangles, while a job makes it.
+        std::shared_ptr<const RigSkin> source; // For that job.
     };
     struct Posed {
         const SkinMesh* skin;
         std::vector<float> bones; // Three rows for each.
+        int level = 0;            // Of the skin, for this picture.
+        const DetailedMesh::Level& drawn() const { return skin->levels[level]; }
     };
     std::map<std::string, SkinMesh> skins;
     std::map<std::string, Posed> posed; // Meshes from poseMesh. They come before one with the same key in dynamics.
     bgfx::VertexLayout weightLayout;
+    void upload(SkinMesh& to, const RigSkin& skin, const DetailedMesh& mesh) {
+        std::vector<float> follow;
+        follow.reserve(mesh.vertices.size() * 8);
+        for (size_t i = 0; i < mesh.vertices.size(); i++) {
+            const size_t from = i < skin.vertices.size() ? i : mesh.from[i - skin.vertices.size()];
+            follow.insert(follow.end(), skin.joints[from].begin(), skin.joints[from].end());
+            follow.insert(follow.end(), skin.weights[from].begin(), skin.weights[from].end());
+        }
+        to.vertices = bgfx::createVertexBuffer(bgfx::copy(mesh.vertices.data(), uint32_t(mesh.vertices.size() * sizeof(LitVertex))), layout);
+        to.weights = bgfx::createVertexBuffer(bgfx::copy(follow.data(), uint32_t(follow.size() * sizeof(float))), weightLayout);
+        to.levels = mesh.levels;
+    }
     static void release(const SkinMesh& s) { bgfx::destroy(s.vertices), bgfx::destroy(s.weights); }
     bool moves(const std::string& key) const { return posed.contains(key) || dynamics.contains(key); }
     std::map<std::string, Dynamic> dynamics; // Meshes from updateMesh. The others are in models.
@@ -571,7 +587,7 @@ struct Lighting::Data {
         Receivers receivers[3] = {{camera, cam, sun, cam.nearPlane, splits[0], cascadeVP[0]},
                                   {camera, cam, sun, splits[0], splits[1], cascadeVP[1]},
                                   {camera, cam, sun, splits[1], splits[2], cascadeVP[2]}};
-        auto coarser = [&](const Shape& s, int n, float allowed) { // Error in the mesh's own units.
+        auto coarser = [&](const auto& s, int n, float allowed) { // Error in the mesh's own units.
             while (detail > 0 && n + 1u < s.levels.size() && s.levels[n + 1].error <= allowed)
                 n++;
             return n;
@@ -650,6 +666,11 @@ struct Lighting::Data {
             auto s = shapes.find(o.model);
             if (visible.back() && !o.model.empty() && (o.terrain || s == shapes.end()))
                 others.push_back(i);
+            if (auto p = visible.back() ? posed.find(o.model) : posed.end(); p != posed.end()) {
+                auto& b = bounds.at(o.model);
+                const float scale = largestScale(poses[i]), away = bx::length(bx::sub(bx::mul(bx::Vec3{b.center[0], b.center[1], b.center[2]}, poses[i].m), vec(cam.eye)));
+                p->second.level = coarser(*p->second.skin, 0, detail * std::max(away - radiusOf(b, poses[i]), cam.nearPlane) / (perMeter * scale));
+            }
             if (!visible.back() || o.terrain || s == shapes.end() || findPicture(o))
                 continue;
             auto& box = bounds.at(o.model);
@@ -909,8 +930,9 @@ struct Lighting::Data {
             return bgfx::setVertexBuffer(0, m->second, l.first, vertices(key, level));
         }
         if (auto p = posed.find(key); p != posed.end()) {
-            bgfx::setVertexBuffer(0, p->second.skin->vertices);
-            bgfx::setVertexBuffer(1, p->second.skin->weights);
+            auto& l = p->second.drawn();
+            bgfx::setVertexBuffer(0, p->second.skin->vertices, l.first, l.count);
+            bgfx::setVertexBuffer(1, p->second.skin->weights, l.first, l.count);
             bgfx::setUniform(uniform.at("u_bones"), p->second.bones.data(), uint16_t(p->second.bones.size() / 4));
             return;
         }
@@ -919,7 +941,7 @@ struct Lighting::Data {
     }
     uint32_t vertices(const std::string& key, uint8_t level) const {
         if (auto p = posed.find(key); p != posed.end())
-            return p->second.skin->count;
+            return p->second.drawn().count;
         auto dynamic = dynamics.find(key);
         if (dynamic != dynamics.end())
             return dynamic->second.count;
@@ -1351,7 +1373,7 @@ void Lighting::setMesh(const std::string& key, std::vector<LitVertex> v, bool de
     if (key.size() < 2 || key[0] != '@' || findShape(key) || v.empty() || v.size() % 3)
         throw std::invalid_argument("A mesh made in code needs whole triangles and its own @ name: " + key);
     auto count = uint32_t(v.size());
-    data->upload(key, detail ? withDetail(std::move(v)) : DetailedMesh{std::move(v), {{0, count, 0}}});
+    data->upload(key, detail ? withDetail(std::move(v)) : DetailedMesh{std::move(v), {{0, count, 0}}, {}});
 }
 void Lighting::updateMesh(const std::string& key, std::span<const LitVertex> v) {
     auto& d = *data;
@@ -1559,7 +1581,7 @@ std::optional<Lighting::MeshInfo> Lighting::mesh(const std::string& key) const {
     auto &c = box->second.center, &e = box->second.extent;
     auto moving = data->dynamics.find(key);
     auto posed = data->posed.find(key);
-    auto vertices = posed != data->posed.end() ? posed->second.skin->count : moving != data->dynamics.end() ? moving->second.count : data->triangles.at(key).size();
+    auto vertices = posed != data->posed.end() ? posed->second.skin->levels[0].count : moving != data->dynamics.end() ? moving->second.count : data->triangles.at(key).size();
     MeshInfo out{{c[0], c[1], c[2]}, {e[0], e[1], e[2]}, vertices / 3, {}};
     if (auto s = data->shapes.find(key); s != data->shapes.end())
         for (auto& l : s->second.levels)
@@ -1708,37 +1730,44 @@ uint32_t Lighting::drawLamps(const Level& level, std::span<const Matrix> poses, 
 bool Lighting::hasSkin(const std::string& model) const { return data->skins.contains(model); }
 void Lighting::setSkin(const std::string& model, const RigSkin& skin) {
     auto& d = *data;
-    auto& v = skin.vertices;
-    if (v.empty() || v.size() % 3 || skin.joints.size() != v.size() || skin.weights.size() != v.size() || skin.nodes.size() > mostBones)
+    if (auto& v = skin.vertices; v.empty() || v.size() % 3 || skin.joints.size() != v.size() || skin.weights.size() != v.size() || skin.nodes.size() > mostBones)
         throw std::invalid_argument("A skin needs whole triangles with bones: " + model);
-    std::vector<float> follow;
-    follow.reserve(v.size() * 8);
+    if (auto old = d.skins.find(model); old != d.skins.end()) {
+        std::erase_if(d.posed, [&](auto& p) { return p.second.skin == &old->second; });
+        d.release(old->second), d.skins.erase(old);
+    }
+    auto& to = d.skins[model];
+    d.upload(to, skin, {skin.vertices, {{0, uint32_t(skin.vertices.size()), 0}}, {}});
     std::vector<std::vector<LitVertex>> of(skin.nodes.size());
-    for (size_t i = 0; i < v.size(); i++) {
-        for (auto j : skin.joints[i])
-            follow.push_back(j);
-        follow.insert(follow.end(), skin.weights[i].begin(), skin.weights[i].end());
+    for (size_t i = 0; i < skin.vertices.size(); i++)
         for (int k = 0; k < 4; k++)
             if (skin.weights[i][k] > 0)
-                of.at(skin.joints[i][k]).push_back(v[i]);
-    }
-    std::erase_if(d.posed, [&](auto& p) { return p.second.skin == (d.skins.contains(model) ? &d.skins.at(model) : nullptr); });
-    if (auto old = d.skins.find(model); old != d.skins.end())
-        d.release(old->second), d.skins.erase(old);
-    auto& to = d.skins[model];
-    to.vertices = bgfx::createVertexBuffer(bgfx::copy(v.data(), uint32_t(v.size() * sizeof(LitVertex))), d.layout);
-    to.weights = bgfx::createVertexBuffer(bgfx::copy(follow.data(), uint32_t(follow.size() * sizeof(float))), d.weightLayout);
-    to.count = uint32_t(v.size());
+                of.at(skin.joints[i][k]).push_back(skin.vertices[i]);
     for (auto& near : of)
         to.reach.push_back(near.empty() ? Bounds{{0, 0, 0}, {-1, 0, 0}} : boundsOf(near));
+    if (d.jobs) { // It takes some 40 ms for 20,000 triangles. poseMesh takes the result.
+        to.source = std::make_shared<RigSkin>(skin);
+        to.simpler = d.jobs->run([source = to.source] {
+            auto mesh = withDetail(source->vertices, boneCenters(*source));
+            for (auto& l : mesh.levels) // Measured at rest. Bent joints show up to 2.6 times as much, see the core test.
+                l.error *= 3;
+            return mesh;
+        });
+    }
 }
 void Lighting::poseMesh(const std::string& key, const std::string& model, std::span<const Matrix> bones) {
     auto& d = *data;
     auto& skin = d.skins.at(model);
     if (key.size() < 2 || key[0] != '@' || d.models.contains(key) || bones.size() != skin.reach.size())
         throw std::invalid_argument("A posed mesh needs its own @ name and all bones: " + key);
+    if (skin.simpler.valid() && skin.simpler.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        const auto mesh = skin.simpler.get();
+        if (mesh.levels.size() > 1)
+            d.release(skin), d.upload(skin, *skin.source, mesh);
+        skin.source.reset();
+    }
     auto& to = d.posed[key];
-    to.skin = &skin;
+    to.skin = &skin, to.level = 0;
     to.bones.clear();
     // A vertex is between the places where its bones put it, so the boxes of all bones hold it.
     float low[3]{INFINITY, INFINITY, INFINITY}, high[3]{-INFINITY, -INFINITY, -INFINITY};

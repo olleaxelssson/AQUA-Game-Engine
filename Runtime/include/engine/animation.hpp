@@ -104,6 +104,7 @@ struct RigSkin {
     size_t node = 0;                       // Has the mesh, and how much of each shape.
     static RigSkin load(const std::string& key);
 };
+std::vector<Vec3> boneCenters(const RigSkin& skin); // For each vertex: the middle of its bones, by weight. For withDetail.
 inline bool isRigModel(const std::string& model) { return model.find("#pose") != model.npos; }
 std::vector<Matrix> skinBones(const RigSkin& skin, const std::vector<Matrix>& nodes); // From a vertex of the skin to its place, for each joint.
 void deform(const RigSkin& skin, const std::vector<Matrix>& nodes, std::vector<LitVertex>& out, const std::vector<float>& shapes = {});

@@ -614,8 +614,10 @@ struct DetailedMesh {
         float error;           // The largest distance from the full mesh, in the mesh's own units.
     };
     std::vector<Level> levels;
+    std::vector<uint32_t> from; // For each vertex after the full mesh: the vertex of the full mesh that it copies.
 };
-DetailedMesh withDetail(std::vector<LitVertex> mesh);
+// follow: for each vertex, a point that it moves with, such as its bone. Vertices with distant ones stay apart.
+DetailedMesh withDetail(std::vector<LitVertex> mesh, std::span<const Vec3> follow = {});
 struct RigSkin; // animation.hpp
 struct GrassSettings {
     int density = 100; // Percent of authored blades.
@@ -687,7 +689,7 @@ class Lighting {
     static constexpr size_t mostBones = 128;
     void setSkin(const std::string& model, const RigSkin& skin);
     bool hasSkin(const std::string& model) const; // request frees the skins that the level does not use.
-    void poseMesh(const std::string& key, const std::string& model, std::span<const Matrix> bones);
+    void poseMesh(const std::string& key, const std::string& model, std::span<const Matrix> bones); // Far away with fewer triangles.
     // Adds or replaces a texture made in code, with mipmaps. Keys work as in setMesh.
     void setImage(const std::string& key, const Image& image);
     // Uploads finished loads. Call once per frame on the render thread. Returns the loads still running.
