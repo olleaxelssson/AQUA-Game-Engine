@@ -2,6 +2,16 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-23 (76) — Faces that move
+
+- **Import.** glTF morph targets come in as shapes with their names, also from a file without bones and from sparse data. Such a mesh is now part of a character: it gets an object at the top and Animate. Levels that have the mesh from before still load and do not change.
+- **Clips.** A clip can move shapes, and they blend like bones. Compared with the import of Godot 4.5 (MIT): the same start weights and names. No code was copied.
+- **Shape.** The component sets one shape by name, always or while a channel is on. Scripts use `world->shape`.
+- **Ragdoll.** It looks for the nearest object that moves the bones, so a Shape on a mesh does not hide the clip above it.
+- New sample `Runtime/assets/face.glb`, made by `make_face.py`, and the example level `Faces`.
+- Passed: core test; TestFeatures Faces (mouse, export, three graphics APIs), Ragdoll and States; the features and GPU tests; TestCharacter, TestCutscene, TestStudio.
+- Not tested: a model from Blender or another tool, a model with bones and shapes in one mesh, and the speed with many faces.
+
 ## 2026-12-23 (75) — A state graph for characters
 
 - **Engine.** `StateGraph` in `engine/states.hpp` is a `.states` text file with states and ways between them. The component StateGraph runs it. A wrong file, an unknown clip, or Walk on the same object gives an error in the Console.

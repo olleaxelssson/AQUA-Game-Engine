@@ -14,6 +14,7 @@ Small levels that show one feature each. Open `Examples.aqua-proj` in AQUA, open
 | Settings | A settings menu made of components | Press Tab. Use the mouse, or the arrow keys and Enter |
 | Platformer | A 2D game from the side: tiles, animated sprites, a lift, a checkpoint, coins and a gate | A and D, Space. Open **Tools > Tiles** and paint on **Ground** |
 | Above | A 2D game from above: walls, crates to push, coins that open a house | W, A, S and D |
+| Faces | A face that talks and one that smiles | Click **Play**, walk to the right face and hold E |
 | States | Characters that choose their clips with a state graph | Open **Tools > State graph** and select **Guard**, then **Play**: the state that plays has a yellow frame |
 | Story | A story with dialogue, answers, two goals on the map, a gate and a number | Open **Tools > Story** and add a step, then **Play** |
 

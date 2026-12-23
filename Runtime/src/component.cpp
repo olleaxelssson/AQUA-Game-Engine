@@ -263,6 +263,25 @@ struct Clip : Behaviour {
     std::vector<float> save() const override { return {time, float(was), float(plays)}; }
     void load(const std::vector<float>& v) override { time = v.at(0), was = v.at(1) > 0, plays = v.at(2) > 0; }
 };
+struct Shape : Behaviour {
+    std::string name;
+    int channel;
+    float value, fade, weight = -1;
+    explicit Shape(const Component& c) : name(c.text), channel(channelOf(c)), value(c.values.at("value")), fade(c.values.at("fade")) {}
+    void start() override {
+        if (name.empty())
+            throw std::runtime_error("choose a shape");
+        world->shape(self, name, value, 0); // Throws for an unknown one.
+    }
+    void update(float dt) override {
+        const float goal = !channel || world->on(channel) ? 1.f : 0.f;
+        weight = weight < 0 || fade <= 0 ? goal : weight + std::clamp(goal - weight, -dt / fade, dt / fade);
+        if (weight > 0)
+            world->shape(self, name, value, ease(weight));
+    }
+    std::vector<float> save() const override { return {weight}; }
+    void load(const std::vector<float>& v) override { weight = v.at(0); }
+};
 struct Stater : Behaviour { // Runs a StateGraph.
     StateGraph graph;
     std::map<int, float> lengths; // Of the clips, by state.
@@ -650,6 +669,15 @@ std::vector<ComponentType>& types() {
           {"speed", 1, .1f, 10, false, "1: as it was made"}},
          Needs::Nothing,
          makeBehaviour<Clip>},
+        {"Shape",
+         "Changes a shape of an imported character over its clips, such as a smile. Use one for each shape. The lowest in the list wins.",
+         {{"value", 1, -2, 2, false, "How much of the shape. 0: nothing, 1: all"},
+          {"channel", 0, 0, 64, true, "0: always. Else while a Switch or a Press has this channel on"},
+          {"fade", .2f, 0, 60, false, "Seconds to change, there and back"}},
+         Needs::Nothing,
+         makeBehaviour<Shape>,
+         "",
+         true},
         {"StateGraph",
          "Chooses the clip with a graph of states, such as stand, run, jump and land. Edit it in Tools > State graph. Use it in place of Walk.",
          {{"face", 1, 0, 1, true, "Turn to where it goes. Not for a dynamic body"}},
@@ -1148,6 +1176,8 @@ void Components::step(float dt, const Character* walker) {
     auto& d = *data;
     d.air.rain = d.air.snow = d.air.clouds = 0, d.air.seconds += dt;
     d.walker = walker;
+    for (auto& [i, motion] : d.motions)
+        motion.shapes.clear();
     for (auto& p : d.parts)
         d.run(p, [&](Behaviour& b) { b.update(dt); });
     d.walker = nullptr, d.skip = false;
@@ -1277,6 +1307,11 @@ void Components::cover(size_t object, const std::string& clip, float fade, float
         throw std::invalid_argument("Invalid speed or fade of the clip " + clip);
     clipLength(object, clip); // Throws for an unknown clip.
     data->asked[object] = {clip, speed, fade, loop};
+}
+void Components::shape(size_t object, const std::string& name, float value, float weight) {
+    if (!std::isfinite(value) || !std::isfinite(weight) || !data->rig(object).has(name))
+        throw std::invalid_argument(data->level.objects.at(object).name + " has no shape " + name);
+    data->motions[object].shapes[name] = {value, std::clamp(weight, 0.f, 1.f)};
 }
 float Components::clipLength(size_t object, const std::string& clip) const {
     if (auto* found = data->rig(object).find(clip))

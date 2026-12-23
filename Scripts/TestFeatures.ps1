@@ -57,6 +57,10 @@ $features=@(
       click='Story';clicks='tools|story|story show all|story step 5|story New place on the map|view|story show all|story step 7|story + Say|story Words|type:Hello|story + Wait|story undo|Save'
       clicked='(?m)^"Place 1" "" "" -0\.8'
       moves={param($p) [Math]::Abs($p['Gate'][1]-1.5) -lt .01}} # Nobody answers.
+    @{name='Faces';frame=100;edit='select Smiler','component Shape value 0.8';has='(?m) Shape .*value 0\.8','(?m)^\d+ \d+ "smile"$'
+      click='Smiler';clicks='transform|material|slide:value value|Undo|text Shape|shape open|slide:value fade|Save'
+      clicked='(?m) Shape 3 channel 1 fade (?!0\.2 )','(?m)^\d+ \d+ "open"$'
+      moves={param($p) $p.Count -ge 10}} # The faces are compared in the pictures.
     @{name='States';frame=200;edit='select Guard','component StateGraph face 0';has='(?m) StateGraph 1 face 0$','(?m)^2 1 "../Animations/Hero.states"$','(?m)^5 1 "../Animations/Guard.states"$'
       click='Hero';clicks='tools|state graph|state way 3|state end|state + State|state undo|state 4|state name|type:!|slide:state Speed|transform|slide:value distance|Save'
       clicked='(?m) Avatar 1 distance (?!3\.5)'

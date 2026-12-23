@@ -108,10 +108,13 @@ bool isJoint(const cgltf_data& d, const cgltf_node* node) {
                 return true;
     return false;
 }
-// A mesh that bones move: with a skin, or held by a joint.
+size_t shapesOf(const cgltf_node& node) { return node.mesh && node.mesh->primitives_count ? node.mesh->primitives[0].targets_count : 0; }
+// A mesh that a Rig changes: with shapes, with a skin, or held by a joint.
 bool follows(const cgltf_data& d, const cgltf_node* node) {
     if (!node->mesh)
         return false;
+    if (shapesOf(*node))
+        return true;
     for (auto* n = node; n && !node->skin; n = n->parent)
         if (isJoint(d, n))
             return true;
@@ -184,6 +187,28 @@ std::vector<LitVertex> geometry(const cgltf_primitive& prim, const std::string& 
             }
         }
     }
+    for (size_t t = 0; skin && t < prim.targets_count; t++) {
+        auto& target = prim.targets[t];
+        std::vector<float> moves[2]; // Of the position and the normal. unpack also reads sparse data, which Blender writes.
+        for (size_t a = 0; a < target.attributes_count; a++) {
+            auto& from = target.attributes[a];
+            if (from.type != cgltf_attribute_type_position && from.type != cgltf_attribute_type_normal)
+                continue;
+            auto& to = moves[from.type == cgltf_attribute_type_normal];
+            to.resize(pos->count * 3);
+            if (from.data->type != cgltf_type_vec3 || cgltf_accessor_unpack_floats(from.data, to.data(), to.size()) != to.size())
+                throw std::runtime_error("Invalid glTF morph target: " + key);
+        }
+        auto& shape = skin->shapes.emplace_back();
+        for (size_t i = 0; i < count; i++) {
+            size_t from = i % 3 == 0 ? i : i % 3 == 1 ? i + 1 : i - 1; // The winding is reversed below.
+            size_t index = prim.indices ? cgltf_accessor_read_index(prim.indices, from) : from;
+            auto read = [&](const std::vector<float>& v) { return v.empty() ? Vec3{} : Vec3{v[index * 3], v[index * 3 + 1], -v[index * 3 + 2]}; };
+            RigSkin::Move m{uint32_t(i), read(moves[0]), read(moves[1])};
+            if (dot(m.pos, m.pos) + dot(m.normal, m.normal) > 0)
+                shape.push_back(m);
+        }
+    }
     for (size_t i = 0; i + 2 < count; i += 3) { // Mirroring reverses the winding.
         std::swap(out[i + 1], out[i + 2]);
         if (skin)
@@ -203,6 +228,7 @@ RigSkin RigSkin::load(const std::string& key) {
     if (n >= d.nodes_count || !d.nodes[n].mesh || p >= d.nodes[n].mesh->primitives_count)
         throw std::runtime_error("glTF pose reference out of range: " + key);
     RigSkin out;
+    out.node = n;
     if (auto* skin = d.nodes[n].skin)
         for (size_t j = 0; j < skin->joints_count; j++) {
             out.nodes.push_back(cgltf_node_index(&d, skin->joints[j]));
@@ -247,6 +273,12 @@ std::shared_ptr<const Rig> Rig::load(const std::string& path) {
             if (n.has_scale)
                 node.scale = {n.scale[0], n.scale[1], n.scale[2]};
         }
+        auto& names = out->shapes.emplace_back();
+        for (size_t s = 0; s < shapesOf(n); s++) {
+            auto& m = *n.mesh;
+            names.push_back(s < m.target_names_count && m.target_names[s] ? m.target_names[s] : "shape" + std::to_string(s));
+            node.shapes.push_back(s < n.weights_count ? n.weights[s] : s < m.weights_count ? m.weights[s] : 0);
+        }
     }
     std::vector<std::vector<size_t>> children(d.nodes_count);
     for (size_t i = 0; i < d.nodes_count; i++)
@@ -265,11 +297,28 @@ std::shared_ptr<const Rig> Rig::load(const std::string& path) {
         for (size_t c = 0; c < from.channels_count; c++) {
             auto& channel = from.channels[c];
             auto path = channel.target_path;
-            if (!channel.target_node || (path != cgltf_animation_path_type_translation && path != cgltf_animation_path_type_rotation && path != cgltf_animation_path_type_scale)) {
-                warn("assets", "{}: clip {} changes something other than its bones, which is not supported", g->file, clip.name);
+            const size_t shapes = channel.target_node && path == cgltf_animation_path_type_weights ? shapesOf(*channel.target_node) : 0;
+            if (!channel.target_node || (!shapes && path != cgltf_animation_path_type_translation && path != cgltf_animation_path_type_rotation && path != cgltf_animation_path_type_scale)) {
+                warn("assets", "{}: clip {} changes something other than its bones and shapes, which is not supported", g->file, clip.name);
                 continue;
             }
             auto& s = *channel.sampler;
+            if (shapes) { // The file has all of them in each key. A track has one.
+                const bool cubic = s.interpolation == cgltf_interpolation_type_cubic_spline;
+                std::vector<float> times(s.input->count);
+                for (size_t k = 0; k < times.size(); k++)
+                    cgltf_accessor_read_float(s.input, k, &times[k], 1);
+                const size_t values = times.size() * (cubic ? 3 : 1);
+                if (times.empty() || s.output->count != values * shapes || !std::is_sorted(times.begin(), times.end()))
+                    throw std::runtime_error("Invalid keys in clip " + clip.name + ": " + g->file);
+                clip.length = std::max(clip.length, times.back());
+                for (size_t shape = 0; shape < shapes; shape++) {
+                    auto& t = clip.tracks.emplace_back(Track{cgltf_node_index(&d, channel.target_node), Part::Shape, s.interpolation == cgltf_interpolation_type_step, cubic, times, std::vector<Quat>(values), shape});
+                    for (size_t k = 0; k < values; k++)
+                        cgltf_accessor_read_float(s.output, k * shapes + shape, &t.values[k].x, 1);
+                }
+                continue;
+            }
             Track t{cgltf_node_index(&d, channel.target_node),
                     path == cgltf_animation_path_type_translation ? Part::Move : path == cgltf_animation_path_type_rotation ? Part::Turn : Part::Scale,
                     s.interpolation == cgltf_interpolation_type_step, s.interpolation == cgltf_interpolation_type_cubic_spline, {}, {}};
@@ -294,7 +343,9 @@ void releaseImports() {
 std::vector<LitVertex> readGltfPrimitive(const std::string& key) {
     if (isRigModel(key)) {
         std::vector<LitVertex> out;
-        deform(RigSkin::load(key), Rig::load(key)->solve(), out);
+        auto skin = RigSkin::load(key);
+        auto rig = Rig::load(key);
+        deform(skin, rig->solve(), out, rig->rest[skin.node].shapes);
         return out;
     }
     auto [file, part] = split(key);
@@ -354,11 +405,12 @@ std::vector<uint8_t> readGltfImage(const std::string& key) {
 std::vector<Object> importGltf(const std::string& file) {
     auto g = open(file);
     auto& d = *g->data;
-    if ((d.animations_count && !d.skins_count) || d.cameras_count || d.lights_count)
-        warn("assets", "{}: animations without a skin, cameras and lights are not imported yet", file);
+    const bool rig = d.skins_count || std::any_of(d.nodes, d.nodes + d.nodes_count, [](auto& n) { return shapesOf(n) > 0; });
+    if ((d.animations_count && !rig) || d.cameras_count || d.lights_count)
+        warn("assets", "{}: animations without a skin or shapes, cameras and lights are not imported yet", file);
     std::vector<Object> out;
     int top = -1;
-    if (d.skins_count) { // A character: one object to move and animate, with its parts below it.
+    if (rig) { // A character: one object to move and animate, with its parts below it.
         Object o;
         o.name = std::filesystem::path(file).stem().string();
         o.model.clear();
@@ -374,7 +426,7 @@ std::vector<Object> importGltf(const std::string& file) {
         top = 1;
     }
     auto still = [&](auto& self, const cgltf_node* node) -> bool { // Something in it is an ordinary object.
-        if (node->mesh ? !follows(d, node) : !d.skins_count)
+        if (node->mesh ? !follows(d, node) : !rig)
             return true;
         for (size_t c = 0; c < node->children_count; c++)
             if (self(self, node->children[c]))

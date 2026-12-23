@@ -1567,6 +1567,51 @@ int run(int argc, char** argv) {
         CHECK(rejects([&] { Clip::parse("clip a 1\nkey 2\n"); }) && rejects([&] { Clip::parse("clip a 1\n"); }))
         std::cout << "Animation passed\n";
     }
+    { // Shapes (morph targets), in a file without bones. The file has them in full, sparse and empty.
+        auto file = (assets / "face.glb").string();
+        Level level;
+        level.objects = importGltf(file);
+        CHECK(level.objects.size() == 5 && level.objects[0].components.size() == 1 && level.objects[4].model.ends_with("face.glb#pose0.2"))
+        auto rig = Rig::load(file);
+        CHECK(rig->shapes.at(0) == std::vector<std::string>({"smile", "open", "blink"}) && rig->has("blink") && !rig->has("frown") && rig->find("talk")->length == 3)
+        std::vector<Rig::Node> now;
+        rig->solve({{{"talk", 1, 0, true, 2.45f, 1}}}, &now);
+        CHECK(std::abs(now[0].shapes[2] - .5f) < 1e-4f && now[0].shapes[0] == 0)
+        auto height = [&](int part, std::vector<float> shapes, bool facing = false) -> float { // Between the lowest and the highest corner.
+            auto skin = RigSkin::load(level.objects[part].model);
+            std::vector<LitVertex> out;
+            deform(skin, rig->solve(), out, shapes);
+            float low = 9, high = -9;
+            for (size_t i = 0; i < out.size(); i++) {
+                low = std::min(low, out[i].pos.y), high = std::max(high, out[i].pos.y);
+                CHECK(std::abs(length(out[i].normal) - 1) < 1e-4f && (!facing || std::abs(out[i].normal.y) > .5f || out[i].pos.z > -.2f || std::abs(out[i].pos.y - .365f) < .003f))
+            }
+            return high - low;
+        };
+        CHECK(std::abs(height(3, {0, 0, 0}) - .068f) < 1e-4f && std::abs(height(3, {0, 0, 1}, true) - .00816f) < 1e-4f && std::abs(height(3, {1, 1, 0}) - .068f) < 1e-4f)
+        CHECK(std::abs(height(4, {0, 0, 0}) - .024f) < 1e-4f && std::abs(height(4, {0, 1, 0}) - .078f) < 1e-4f && height(4, {1, 0, 0}) > .05f)
+        CHECK(std::abs(height(2, {0, 0, 0}) - .6f) < 1e-4f && std::abs(height(2, {0, 1, 0}) - .63f) < 1e-4f && std::abs(height(2, {0, .5f, 0}) - .615f) < 1e-4f)
+        // The component goes over the clip and comes back.
+        level.objects[0].components = {{"Animate", {}}, {"Shape", {{"channel", 3}, {"fade", .5f}}, "", "smile"}, {"Shape", {{"value", .3f}}, "", "blink"}, {"Shape", {}, "", "frown"}};
+        Physics physics(level);
+        Components parts(level, physics);
+        CHECK(parts.running() == 3) // There is no frown.
+        parts.step(1 / 60.f);
+        auto& shapes = parts.motions().at(0).shapes;
+        CHECK(!shapes.contains("smile") && shapes.at("blink").value == .3f && shapes.at("blink").weight == 1 && parts.motions().at(0).moves())
+        parts.send(3, true);
+        for (int i = 0; i < 15; i++)
+            parts.step(1 / 60.f);
+        CHECK(std::abs(shapes.at("smile").weight - .5f) < .01f)
+        for (int i = 0; i < 20; i++)
+            parts.step(1 / 60.f);
+        CHECK(shapes.at("smile").weight == 1)
+        parts.send(3, false);
+        for (int i = 0; i < 40; i++)
+            parts.step(1 / 60.f);
+        CHECK(!shapes.contains("smile") && rejects([&] { parts.shape(0, "frown", 1); }))
+        std::cout << "Shapes passed\n";
+    }
     { // A character from a glTF file.
         auto file = (assets / "walker.glb").string();
         Level level;

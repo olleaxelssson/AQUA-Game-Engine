@@ -71,7 +71,7 @@ struct ComponentType {
     std::string file; // The type of Component::file, such as ".level". Empty: it uses no file.
     bool text = false; // It uses Component::text.
 };
-// Spin, Move, Switch, Press, Push, Vanish, Animate, Walk, Clip, StateGraph, Avatar, Cutscene, Exit, Remember, Region, Day, Weather, Motor, Spring, Break, Animator, Particles, Ragdoll and those of interface.hpp and navigation.hpp, then the program's own. Call registerComponent before play, on the main thread.
+// Spin, Move, Switch, Press, Push, Vanish, Animate, Walk, Clip, StateGraph, Shape, Avatar, Cutscene, Exit, Remember, Region, Day, Weather, Motor, Spring, Break, Animator, Particles, Ragdoll and those of interface.hpp and navigation.hpp, then the program's own. Call registerComponent before play, on the main thread.
 const std::vector<ComponentType>& componentTypes();
 void registerComponent(ComponentType type);
 const ComponentType* findComponent(const std::string& name); // Null when this program does not have it.
@@ -99,6 +99,11 @@ struct Motion {
     };
     std::vector<Layer> layers;
     std::vector<Matrix> nodes; // Not empty: a ragdoll holds the bones here, see Rig::solve.
+    struct Shape {
+        float value, weight; // weight 1: this value. 0: that of the clips.
+    };
+    std::map<std::string, Shape> shapes; // By name, over the clips.
+    bool moves() const { return !layers.empty() || !nodes.empty(); } // Else a motion above it can move the bones.
     void step(float seconds);
 };
 
@@ -186,6 +191,8 @@ class Components {
     // In this step only, over what animate() wants. The last call wins. When the calls stop, the clip of animate() comes back.
     void cover(size_t object, const std::string& clip, float fade = .25f, float speed = 1, bool loop = true);
     std::vector<std::string> clips(size_t object) const;
+    // In this step only: a shape of the face or body, such as smile, over the clips. weight: 0 is what the clips want, 1 is value.
+    void shape(size_t object, const std::string& name, float value, float weight = 1);
     float clipLength(size_t object, const std::string& clip) const; // In seconds.
     void hold(size_t object, std::vector<Matrix> nodes); // Bones in the rig's scene, in place of its clips. Empty: the clips again.
     void film(std::optional<Sequence::Frame> frame, std::set<size_t> actors = {});

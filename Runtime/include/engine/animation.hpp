@@ -61,14 +61,16 @@ struct Rig {
         Vec3 move;
         Quat turn;
         Vec3 scale{1, 1, 1};
+        std::vector<float> shapes; // How much of each shape of its mesh. 0: nothing, 1: all.
     };
-    enum class Part : uint8_t { Move, Turn, Scale };
+    enum class Part : uint8_t { Move, Turn, Scale, Shape };
     struct Track {
         size_t node;
         Part part;
         bool step, cubic;
         std::vector<float> times;
-        std::vector<Quat> values; // One for each time. cubic: three, the value between its tangents. w is unused for Move and Scale.
+        std::vector<Quat> values; // One for each time. cubic: three, the value between its tangents. w is unused for Move and Scale. Shape: only x.
+        size_t shape = 0;         // For Part::Shape.
     };
     struct Clip {
         std::string name; // Without spaces, so that a cutscene can name it.
@@ -79,21 +81,30 @@ struct Rig {
     std::vector<int> parents;
     std::vector<size_t> order; // Parents first.
     std::vector<Clip> clips;
+    std::vector<std::vector<std::string>> shapes; // Their names, by node.
+    bool has(const std::string& shape) const;
     static std::shared_ptr<const Rig> load(const std::string& file); // Also takes a model key of the file.
     const Clip* find(const std::string& name) const;                 // Null when missing.
-    std::vector<Matrix> solve(const Motion& motion = {}) const;      // Each node in the scene. Skips clips it does not have.
+    // Each node in the scene. Skips clips it does not have. blended gets the nodes with their shapes.
+    std::vector<Matrix> solve(const Motion& motion = {}, std::vector<Node>* blended = nullptr) const;
 };
-// The model "<file>#pose<N>.<P>": a primitive that follows bones. importGltf makes objects with it.
+// The model "<file>#pose<N>.<P>": a primitive that follows bones or has shapes (morph targets). importGltf makes objects with it.
 struct RigSkin {
     std::vector<LitVertex> vertices;
     std::vector<std::array<uint16_t, 4>> joints; // In nodes and binds.
     std::vector<std::array<float, 4>> weights;   // Each sums to 1.
     std::vector<size_t> nodes;
     std::vector<Matrix> binds;
+    struct Move {
+        uint32_t vertex;
+        Vec3 pos, normal;
+    };
+    std::vector<std::vector<Move>> shapes; // For each shape, the vertices that it moves.
+    size_t node = 0;                       // Has the mesh, and how much of each shape.
     static RigSkin load(const std::string& key);
 };
 inline bool isRigModel(const std::string& model) { return model.find("#pose") != model.npos; }
-void deform(const RigSkin& skin, const std::vector<Matrix>& nodes, std::vector<LitVertex>& out);
+void deform(const RigSkin& skin, const std::vector<Matrix>& nodes, std::vector<LitVertex>& out, const std::vector<float>& shapes = {});
 // Draws the characters of a level in their poses.
 class Animations {
     struct Data;

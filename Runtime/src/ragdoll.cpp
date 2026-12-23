@@ -108,7 +108,7 @@ struct Fall : Behaviour {
         Motion motion;
         holder = self;
         for (int k = int(mesh); k >= 0; k = world->object(size_t(k)).parent) // As Animations::shown: the nearest one moves the mesh.
-            if (auto it = world->motions().find(size_t(k)); it != world->motions().end()) {
+            if (auto it = world->motions().find(size_t(k)); it != world->motions().end() && it->second.moves()) {
                 motion = it->second, holder = size_t(k);
                 break;
             }

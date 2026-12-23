@@ -189,6 +189,9 @@ const Rig::Clip* Rig::find(const std::string& name) const {
             return &c;
     return nullptr;
 }
+bool Rig::has(const std::string& shape) const {
+    return std::any_of(shapes.begin(), shapes.end(), [&](auto& names) { return std::find(names.begin(), names.end(), shape) != names.end(); });
+}
 static Quat sample(const Rig::Track& t, float time) {
     size_t n = t.times.size(), b = size_t(std::upper_bound(t.times.begin(), t.times.end(), time) - t.times.begin());
     size_t a = b ? b - 1 : 0;
@@ -206,8 +209,9 @@ static Quat sample(const Rig::Track& t, float time) {
     auto axis = [&](float Quat::*m) { return p.*m * k0 + out.*m * k1 + q.*m * k2 + in.*m * k3; };
     return {axis(&Quat::x), axis(&Quat::y), axis(&Quat::z), axis(&Quat::w)};
 }
-std::vector<Matrix> Rig::solve(const Motion& motion) const {
-    if (motion.nodes.size() == rest.size())
+std::vector<Matrix> Rig::solve(const Motion& motion, std::vector<Node>* blended) const {
+    const bool held = motion.nodes.size() == rest.size();
+    if (held && !blended)
         return motion.nodes;
     auto now = rest;
     bool first = true;
@@ -222,13 +226,23 @@ std::vector<Matrix> Rig::solve(const Motion& motion) const {
             auto& n = next[t.node];
             if (t.part == Part::Turn)
                 n.turn = unit(v);
+            else if (t.part == Part::Shape)
+                n.shapes[t.shape] = v.x;
             else
                 (t.part == Part::Move ? n.move : n.scale) = {v.x, v.y, v.z};
         }
         float w = std::exchange(first, false) ? 1 : ease(layer.weight);
-        for (size_t i = 0; i < now.size(); i++)
-            now[i] = {mix(now[i].move, next[i].move, w), slerp(now[i].turn, next[i].turn, w), mix(now[i].scale, next[i].scale, w)};
+        for (size_t i = 0; i < now.size(); i++) {
+            auto &a = now[i], &b = next[i];
+            a.move = mix(a.move, b.move, w), a.turn = slerp(a.turn, b.turn, w), a.scale = mix(a.scale, b.scale, w);
+            for (size_t s = 0; s < a.shapes.size(); s++)
+                a.shapes[s] = mix(a.shapes[s], b.shapes[s], w);
+        }
     }
+    if (blended)
+        *blended = now;
+    if (held)
+        return motion.nodes;
     std::vector<Matrix> out(now.size());
     for (auto i : order) {
         auto local = engine::pose(now[i].move, now[i].turn, now[i].scale);
@@ -239,7 +253,7 @@ std::vector<Matrix> Rig::solve(const Motion& motion) const {
     }
     return out;
 }
-void deform(const RigSkin& skin, const std::vector<Matrix>& nodes, std::vector<LitVertex>& out) {
+void deform(const RigSkin& skin, const std::vector<Matrix>& nodes, std::vector<LitVertex>& out, const std::vector<float>& shapes) {
     std::vector<Matrix> bones(skin.nodes.size());
     for (size_t j = 0; j < bones.size(); j++) {
         bx::mtxMul(bones[j].m, skin.binds[j].m, nodes[skin.nodes[j]].m);
@@ -247,6 +261,10 @@ void deform(const RigSkin& skin, const std::vector<Matrix>& nodes, std::vector<L
             bones[j].m[i] = -bones[j].m[i];
     }
     out = skin.vertices;
+    for (size_t s = 0; s < std::min(shapes.size(), skin.shapes.size()); s++)
+        if (float w = shapes[s]; w != 0)
+            for (auto& m : skin.shapes[s])
+                out[m.vertex].pos += m.pos * w, out[m.vertex].normal += m.normal * w;
     for (size_t i = 0; i < out.size(); i++) {
         float m[15]{};
         for (int k = 0; k < 4; k++)
@@ -279,19 +297,30 @@ std::optional<Level> Animations::shown(Lighting& gpu, const Level& level, const 
     for (auto i : hidden)
         shown.objects[i].visible = false;
     bool loaded = false;
-    std::map<std::pair<size_t, const Rig*>, std::vector<Matrix>> poses;
+    struct Posed {
+        std::vector<Matrix> nodes;
+        std::vector<Rig::Node> blended;
+    };
+    std::map<std::pair<size_t, const Rig*>, Posed> poses;
     for (size_t i = 0; i < shown.objects.size(); i++) {
         auto& o = shown.objects[i];
         if (!isRigModel(o.model))
             continue;
         bool visible = true;
-        auto motion = motions.end();
-        for (int k = int(i); k >= 0; k = shown.objects[k].parent) {
+        static const Motion still;
+        size_t mover = SIZE_MAX;
+        const Motion* motion = &still;
+        std::map<std::string, Motion::Shape> shapes;
+        for (int k = int(i); k >= 0; k = shown.objects[k].parent) { // The nearest motion wins.
             visible &= shown.objects[k].visible;
-            if (motion == motions.end())
-                motion = motions.find(size_t(k));
+            auto it = motions.find(size_t(k));
+            if (it == motions.end())
+                continue;
+            if (motion == &still && it->second.moves())
+                motion = &it->second, mover = size_t(k);
+            shapes.insert(it->second.shapes.begin(), it->second.shapes.end());
         }
-        if (!visible || motion == motions.end())
+        if (!visible || (motion == &still && shapes.empty()))
             continue;
         auto file = o.model.substr(0, o.model.rfind('#'));
         auto [rig, fresh] = data->rigs.try_emplace(file);
@@ -310,10 +339,15 @@ std::optional<Level> Animations::shown(Lighting& gpu, const Level& level, const 
         auto& skin = data->skins.at(o.model);
         if (skin.vertices.empty())
             continue;
-        auto [pose, unsolved] = poses.try_emplace({motion->first, rig->second.get()});
+        auto [pose, unsolved] = poses.try_emplace({mover, rig->second.get()});
         if (unsolved)
-            pose->second = rig->second->solve(motion->second);
-        deform(skin, pose->second, data->posed);
+            pose->second.nodes = rig->second->solve(*motion, &pose->second.blended);
+        auto amounts = pose->second.blended.at(skin.node).shapes;
+        auto& names = rig->second->shapes.at(skin.node);
+        for (size_t s = 0; s < names.size(); s++)
+            if (auto it = shapes.find(names[s]); it != shapes.end())
+                amounts[s] = mix(amounts[s], it->second.value, it->second.weight);
+        deform(skin, pose->second.nodes, data->posed, amounts);
         auto key = "@pose " + std::to_string(i) + " " + o.model;
         gpu.updateMesh(key, data->posed);
         o.model = key;

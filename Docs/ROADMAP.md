@@ -57,8 +57,9 @@ Use the [runtime tests](../Scripts/BuildEngine.cmd) for engine changes. Check ed
 | Persistent asset IDs, dependency tracking, cache | Partial | Stable IDs done: each referenced file has a `<file>.meta` sidecar (ASSET1 + random 128-bit ID, created on first save). Levels (LEVEL8 and later), prefabs and materials (MATERIAL2) store an ID table, and a reference to a missing file is found again by ID under the nearest common folder. Paths stay relative to the referencing file. Studio's Rename moves the sidecar and repoints open references. Sample assets have committed sidecars. Lighting keeps one GPU copy per asset key and frees unused ones. Dependency queries: `assetDependencies(file)` lists a level's, prefab's or material's direct references (prefab parts and material-file textures belong to those files); `findDependents(root, file)` scans for users (core test). Studio's Delete uses it. Persistent dependency index and import cache: planned. |
 | File watching and hot reload | Done | `Lighting::reload` compares file times recorded when each load started. Studio checks once per second. Broken files are reported and recover when fixed. Polling, not ReadDirectoryChangesW, so it behaves the same on exFAT. |
 | Image thumbnails and drag-and-drop import | Done | Studio generates thumbnails on worker threads and makes them again when a file changes. TestAssets drags a prefab to the 3D view and a texture to the Texture button. A file dropped from Windows Explorer has no automated test. |
-| glTF skins and animation clips | Done | `engine::Rig` and `RigSkin` in `engine/animation.hpp`. Positions match Blender 5.1 to 0.1 mm (CoreTests). Open: clips without a skin, morph targets, more than four bones for a vertex. |
-| glTF morph targets, cameras and lights | Planned | Mesh import currently leaves these out. |
+| glTF skins and animation clips | Done | `engine::Rig` and `RigSkin` in `engine/animation.hpp`. Positions match Blender 5.1 to 0.1 mm (CoreTests). Open: clips without a skin or shapes, more than four bones for a vertex. |
+| glTF morph targets | Done | `RigSkin::shapes`, clips that move them, and the component Shape (core test, `Scripts/TestFeatures.ps1`). Open: the GPU does not do this work yet. |
+| glTF cameras and lights | Planned | Mesh import currently leaves these out. |
 
 ## 3. Rendering
 

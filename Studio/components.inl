@@ -181,17 +181,24 @@
         if (answer)
             attempt([&] { buildScripts(); });
     }
-    std::map<std::string, std::vector<std::string>> clipNames; // By file.
-    const std::vector<std::string>* clipsBelow(int object) {
+    struct RigNames {
+        std::vector<std::string> clips, shapes;
+    };
+    std::map<std::string, RigNames> rigNames; // By file.
+    const RigNames* rigBelow(int object) {
         for (int i = object; i < int(level.objects.size()); i++)
             for (int k = i; k >= 0 && isRigModel(level.objects[i].model); k = level.objects[k].parent)
                 if (k == object) {
-                    auto [names, fresh] = clipNames.try_emplace(level.objects[i].model.substr(0, level.objects[i].model.rfind('#')));
+                    auto [names, fresh] = rigNames.try_emplace(level.objects[i].model.substr(0, level.objects[i].model.rfind('#')));
                     if (fresh)
                         try {
                             auto rig = Rig::load(names->first); // Outside the loop, which would not keep it.
                             for (auto& clip : rig->clips)
-                                names->second.push_back(clip.name);
+                                names->second.clips.push_back(clip.name);
+                            for (auto& node : rig->shapes)
+                                for (auto& shape : node)
+                                    if (auto& all = names->second.shapes; std::find(all.begin(), all.end(), shape) == all.end())
+                                        all.push_back(shape);
                         } catch (const std::exception& e) {
                             error("studio", "{}", e.what());
                         }
@@ -199,13 +206,35 @@
                 }
         return nullptr;
     }
+    const std::vector<std::string>* clipsBelow(int object) {
+        auto* names = rigBelow(object);
+        return names ? &names->clips : nullptr;
+    }
     std::vector<std::string> fileChoices; // While the list is open.
     void componentText(Component& c, float label) {
         ui::PushID("text");
         ui::AlignTextToFramePadding();
-        ui::TextDisabled("%s", c.type == "Slider" ? "name" : c.type == "Agent" ? "goal" : "text");
+        ui::TextDisabled("%s", c.type == "Slider" ? "name" : c.type == "Shape" ? "shape" : c.type == "Agent" ? "goal" : "text");
         ui::SameLine(label);
         ui::SetNextItemWidth(-1);
+        if (c.type == "Shape") {
+            auto* names = rigBelow(selected);
+            if (ui::BeginCombo("##value", c.text.empty() ? "Choose..." : c.text.c_str())) {
+                if (!names || names->shapes.empty())
+                    ui::TextDisabled("The model has no shapes (morph targets)");
+                else
+                    for (auto& name : names->shapes)
+                        if (ui::Selectable(name.c_str(), name == c.text) && name != c.text) {
+                            history(level);
+                            c.text = name;
+                        } else
+                            check.mark("shape " + name);
+                ui::EndCombo();
+            }
+            check.mark("text Shape");
+            ui::PopID();
+            return;
+        }
         char text[1001];
         snprintf(text, sizeof(text), "%s", c.text.c_str());
         const float lines = 1 + float(std::min<ptrdiff_t>(std::count(c.text.begin(), c.text.end(), '\n'), 4));

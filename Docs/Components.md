@@ -57,6 +57,7 @@ To use a key and not a plate, give an object **Press** in place of Switch, and t
 | Walk | Makes an imported character stand, walk and run as fast as it moves | `stand`, `walk` and `run`: the numbers of the clips. `run` -1: none. `jump`: the clip in the air, for an Avatar. -1: none. `pace` and `sprint`: the speed in meters per second that fits the walk and the run clip. `fade`, `face`: turn to where it goes |
 | Clip | Plays a clip over those of Walk or Animate | `when`: While a channel is on, Rises, Falls or Lands. `loop`, `channel`, `fade`, `speed`. See **Animate a character** below |
 | Animator | Moves, turns and scales the object with keys from a file. See **Animate an object** in [Studio-tools.md](Studio-tools.md) | `anim`: the file. `loop`, `speed`, `channel` |
+| Shape | Changes a shape of an imported character, such as a smile | The name of the shape. `value`: 1 is all of it. `channel` 0: always. `fade`: seconds. See **Move a face** below |
 | StateGraph | Chooses the clip with a graph of states. Use it in place of Walk | The `.states` file. `face`: turn to where it goes. See **Draw a state graph** below |
 | Avatar | The player is this object, seen from behind | `distance` from the camera, `height` where the camera looks, in meters |
 | Cutscene | Plays a cutscene | `sequence`: the file. `channel` 0: when play starts. `once`: not again when the player comes back |
@@ -333,6 +334,19 @@ A story is a graph of steps in a `.story` file. The example is the level `Story`
 - The arrow keys or the left stick move the selection and change sliders. Enter or A clicks. Esc or B closes a menu that has a key or a channel.
 - Without `menu`, a Canvas only shows things. Only the menu in front takes input. The game does not pause.
 - Select an object of a closed menu to see the menu while you edit. Change places in the Inspector: you cannot drag them in the picture.
+
+## Move a face
+
+A glTF file can have shapes (morph targets, in Blender: shape keys), such as a smile or closed eyes. The example is the level `Faces` in `Projects/Examples`.
+
+1. In Blender, make the shape keys and export the model as glTF with **Shape Keys** on. Bones are not necessary.
+2. Import the file. Animate, Walk and StateGraph also play the shapes of a clip.
+3. To set a shape without a clip, add **Shape** to the object at the top and choose the shape. Use one Shape for each.
+4. To change it during the game, choose a `channel`, for example from a Press or a Switch.
+5. In a script, call `world->shape(self, "smile", 1)` in each step. When the calls stop, the clip has the shape again.
+
+- A Shape goes over the clip that plays, also in a cutscene. You see it during **Play**, not while you edit.
+- If you imported a model with shapes before this version, import it again.
 
 ## Draw a state graph
 
