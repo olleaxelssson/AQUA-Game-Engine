@@ -637,9 +637,11 @@ class Character {
     Vec3 feet() const;
     void place(Vec3 feet); // Without collision checks on the way.
     void through(std::optional<size_t> object); // It passes through this one.
+    bool drop(); // The next moves go down through the floor, if it has the component OneWay. Else false.
     float height() const;
     bool height(float meters); // Its feet stay. False, and no change, when there is no room.
     bool grounded() const;
+    Vec3 floorNormal() const; // Straight up when it is in the air.
     std::optional<size_t> floor() const; // The object it stands on.
     Vec3 floorVelocity() const;          // Of a driven platform, not a Dynamic body. Add it to the velocity for move() to ride along.
     std::vector<std::pair<size_t, size_t>> contactSlots() const; // Object and extra sensor slot, zero for floor or primary.

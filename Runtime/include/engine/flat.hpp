@@ -2,6 +2,7 @@
 // What a 2D level has on top of the shared engine: pictures in layers, maps of tiles and the way its player moves. The level
 // lies in the plane z = 0, seen along +Z. See Level::plane.
 #include "component.hpp"
+#include <array>
 namespace engine {
 // The cells of a Tiles component, kept in its text. A cell has the number of its picture on the sheet plus 1, and 0 is empty.
 // Cell 0, 0 has its lower left corner at the object, and is as large as the object's scale.
@@ -18,6 +19,17 @@ struct TileMap {
         int x, y, width, height;
     };
     std::vector<Box> boxes() const; // Boxes that together cover each filled cell once.
+};
+// What is solid of a Tiles component. A slope fills the lower half of its cell, and is high at its right side when it rises.
+struct SolidTiles {
+    std::vector<TileMap::Box> boxes;
+    struct Slope {
+        int x, y;
+        bool rises;
+        std::array<Vec3, 3> corners() const { return {Vec3{float(x), float(y), 0}, {x + 1.f, float(y), 0}, {rises ? x + 1.f : float(x), y + 1.f, 0}}; }
+    };
+    std::vector<Slope> slopes;
+    explicit SolidTiles(const Component& tiles);
 };
 // The object's Tiles or Sprite component, or null. Such an object shows pictures in place of its model.
 const Component* findPicture(const Object& object);
@@ -42,7 +54,7 @@ class FlatPlayer {
     explicit FlatPlayer(const Level& level);
     void enter(std::optional<Character>& body, Physics& physics, Vec3 feet) const;
     float launch(float height) { return thrown = true, std::sqrt(2 * gravity * height); } // The speed up for that height, also without the jump key.
-    // One step, like walk(). side and ahead: -1 to 1. held: the jump key is still down, which makes the jump higher.
+    // One step, like walk(). side and ahead: -1 to 1. From the side, ahead -1 with a jump goes down through a OneWay floor. held: the jump key is still down, which makes the jump higher.
     Vec3 walk(Character& body, Vec3 velocity, float side, float ahead, bool fast, bool jumped, bool held, float seconds);
 };
 } // namespace engine

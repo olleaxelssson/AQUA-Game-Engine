@@ -130,7 +130,15 @@ JPH::RefConst<JPH::Shape> primaryShape(const Object& o, const Level* level = nul
     if (auto* tiles = findComponent(o, "Tiles")) {
         const auto s = j(o.transform.scale);
         JPH::StaticCompoundShapeSettings parts;
-        for (auto& b : TileMap(tiles->text).boxes())
+        const SolidTiles solid(*tiles);
+        for (auto& slope : solid.slopes) {
+            JPH::Array<JPH::Vec3> points;
+            for (auto& p : slope.corners())
+                for (float z : {-.5f, .5f})
+                    points.push_back(JPH::Vec3(p.x, p.y, z) * s);
+            parts.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), made(JPH::ConvexHullShapeSettings(points, .01f), o));
+        }
+        for (auto& b : solid.boxes)
             parts.AddShape(JPH::Vec3(b.x + b.width * .5f, b.y + b.height * .5f, 0) * s, JPH::Quat::sIdentity(), new JPH::BoxShape(JPH::Vec3(b.width * .5f, b.height * .5f, .5f) * s, .01f));
         if (parts.mSubShapes.empty())
             return new JPH::EmptyShape;
@@ -226,7 +234,12 @@ std::vector<Vec3> colliderEdges(const Object& object) {
     if (auto* tiles = findComponent(object, "Tiles")) { // The front of each box.
         std::vector<Vec3> out;
         const auto s = object.transform.scale;
-        for (auto& b : TileMap(tiles->text).boxes()) {
+        const SolidTiles solid(*tiles);
+        for (auto& slope : solid.slopes)
+            for (int k = 0; k < 3; k++)
+                for (auto& p : {slope.corners()[k], slope.corners()[(k + 1) % 3]})
+                    out.push_back({p.x * s.x, p.y * s.y, 0});
+        for (auto& b : solid.boxes) {
             const Vec3 p[]{{b.x * s.x, b.y * s.y, 0}, {(b.x + b.width) * s.x, b.y * s.y, 0}, {(b.x + b.width) * s.x, (b.y + b.height) * s.y, 0}, {b.x * s.x, (b.y + b.height) * s.y, 0}};
             for (int k = 0; k < 4; k++)
                 out.push_back(p[k]), out.push_back(p[(k + 1) % 4]);
@@ -1051,12 +1064,37 @@ std::vector<Matrix> Ragdoll::now() const {
     }
     return out;
 }
-struct Character::Data {
+struct Character::Data : JPH::CharacterContactListener {
     Physics::Data& world;
     JPH::Ref<JPH::CharacterVirtual> body;
     float radius, height;
     bool box;
     JPH::BodyID through; // Invalid: nothing.
+    float dropped = 1e9f; // Floors with OneWay that are not lower than this are not there: it goes down through one.
+    JPH::RVec3 from = JPH::RVec3::sZero(); // Its feet before the move.
+    Data(Physics::Data& w, JPH::CharacterVirtual* b, float r, float h, bool x) : world(w), body(b), radius(r), height(h), box(x) { body->SetListener(this); }
+    // OneWay: only what is below the feet before the move can hold it.
+    bool OnContactValidate(const JPH::CharacterVirtual*, const JPH::BodyID& id, const JPH::SubShapeID& part) override {
+        auto it = world.listener.objects.find(id.GetIndexAndSequenceNumber());
+        if (it == world.listener.objects.end() || !findComponent(world.level.objects[it->second], "OneWay"))
+            return true;
+        const auto* other = world.system.GetBodyLockInterfaceNoLock().TryGetBody(id);
+        if (!other)
+            return true;
+        JPH::SubShapeID rest;
+        const auto leaf = other->GetTransformedShape().GetSubShapeTransformedShape(part, rest);
+        const auto bounds = leaf.GetWorldSpaceBounds();
+        const auto low = bounds.mMin + JPH::Vec3::sReplicate(.002f), high = bounds.mMax - JPH::Vec3::sReplicate(.002f);
+        float top = -1e9f; // The highest place below its feet.
+        for (auto [x, z] : {std::pair{0.f, 0.f}, {radius, 0.f}, {-radius, 0.f}, {0.f, radius}, {0.f, -radius}}) {
+            const JPH::Vec3 at(std::clamp(float(from.GetX()) + x, low.GetX(), high.GetX()), high.GetY() + 1, std::clamp(float(from.GetZ()) + z, low.GetZ(), high.GetZ()));
+            const JPH::RRayCast ray(JPH::RVec3(at), {0, low.GetY() - at.GetY(), 0});
+            JPH::RayCastResult hit;
+            if (leaf.CastRay(ray, hit))
+                top = std::max(top, at.GetY() + hit.mFraction * ray.mDirection.GetY());
+        }
+        return top < dropped && float(from.GetY()) >= top - .05f;
+    }
     struct Solid : JPH::BodyFilter {
         JPH::BodyID without;
         bool ShouldCollideLocked(const JPH::Body& body) const override { return !body.IsSensor() && body.GetID() != without; }
@@ -1088,9 +1126,19 @@ void Character::move(Vec3 velocity, float dt, bool stick) {
     s.mWalkStairsStepUp = {0, .35f, 0};
     if (!stick)
         s.mStickToFloorStepDown = JPH::Vec3::sZero(), s.mWalkStairsStepUp = JPH::Vec3::sZero();
+    data->from = data->body->GetPosition();
     data->body->SetLinearVelocity(j(velocity));
     data->body->ExtendedUpdate(dt, {0, -9.81f, 0}, s, w.system.GetDefaultBroadPhaseLayerFilter(layer),
                                w.system.GetDefaultLayerFilter(layer), solid, {}, w.temp);
+    if (grounded() || feet().y < data->dropped - .02f)
+        data->dropped = 1e9f;
+}
+bool Character::drop() {
+    const auto on = floor();
+    if (!on || !findComponent(data->world.level.objects[*on], "OneWay"))
+        return false;
+    data->dropped = feet().y - .1f;
+    return true;
 }
 Vec3 Character::feet() const {
     auto p = data->body->GetPosition();
@@ -1105,6 +1153,7 @@ bool Character::height(float meters) {
     if (meters == data->height)
         return true;
     auto& w = data->world;
+    data->from = data->body->GetPosition();
     auto layer = JPH::ObjectLayerPairFilterMask::sGetObjectLayer(1, 0xffff);
     Data::Solid solid;
     solid.without = data->through;
@@ -1115,6 +1164,10 @@ bool Character::height(float meters) {
     return true;
 }
 bool Character::grounded() const { return data->body->GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround; }
+Vec3 Character::floorNormal() const {
+    const auto n = data->body->GetGroundNormal();
+    return grounded() && n.GetY() > .01f ? Vec3{n.GetX(), n.GetY(), n.GetZ()} : Vec3{0, 1, 0};
+}
 Vec3 walk(Character& body, Vec3 velocity, Vec3 wish, bool jump, float dt, const Stride& stride) {
     bool ground = body.grounded() && velocity.y <= 0; // Not when something threw it up.
     auto v = mix(flat(velocity), wish, approach(ground ? 12.f : 2.f, dt));

@@ -506,20 +506,24 @@ AQUA makes one body for each bone that has enough skin. Small parts, such as fin
 4. If the picture is a sheet, set `columns` and `rows` of the **Sprite**, click **Size from the picture**, and click the part of the sheet that you want.
 5. To animate, add **SpriteAnimation** and drag over its pictures on the sheet. Add one for each `when`: Stands, Moves, Rises, Falls.
 6. To paint a level, open **Tools > Tiles**. Click **New tiles**, choose a picture, and cut it into tiles. Select one or more tiles and paint in the view. Shift erases, Alt takes a tile from the map. **Solid** lets things stand on the tiles. Use a second Tiles object for plants and backgrounds.
-7. Right-click below the list in the hierarchy, select **2D object > Player**, and click **Play**. A and D, or W, A, S and D from above, move the player. Shift runs and Space jumps.
+7. For a slope, choose its tile in the **Tiles** panel and click **Slope up** or **Slope down**. This tile is then a slope everywhere on the map. A map has one tile for each way.
+8. For a platform to jump through from below, paint it on its own Tiles object, or use a Static object. Add the component **OneWay**. Down and Space together go down through it.
+9. Right-click below the list in the hierarchy, select **2D object > Player**, and click **Play**. A and D, or W, A, S and D from above, move the player. Shift runs and Space jumps.
 
 | Type | Use | Fields |
 |---|---|---|
 | Sprite | A flat picture with clear parts | `layer`: higher ones cover lower ones. `columns`, `rows` and `frame` for a sheet. `face` mirrors it when it moves left. `repeat_x`, `repeat_y` for a background |
 | SpriteAnimation | Plays pictures of the sheet | `first`, `last`, `speed`, `loop`, `when`, `channel` |
-| Tiles | A painted map | `layer`, `columns`, `rows`, `opacity`, `smooth` |
+| Tiles | A painted map | `layer`, `columns`, `rows`, `opacity`, `smooth`. `rises` and `falls`: the pictures that are slopes, or -1 |
+| OneWay | A floor to jump through from below. Also in 3D, without the way down | None. For a Static object, also with Tiles |
 | Player2D | The player | `speed`, `run`, `jump` in meters, `jumps` (2 for a double jump), `gravity`, `width`, `height` |
 | Camera2D | The view follows this object | `size` in meters, `smooth`, `left`, `right`, `bottom` and `top` as edges, and the color behind everything |
 | Parallax | Moves with the view, like far hills | `x` and `y`: 0 stays, 1 goes along |
 | Hurt, Checkpoint | Sends the player back, and sets the place to come back to. Also in 3D | Use them on a trigger |
 
 - All other components work too: Move for a lift, Switch and channels, CollectibleComponent for coins, Canvas for a score. Dynamic bodies stay in the plane. From above, nothing falls.
-- Sprites have no light or shadow. All tiles are full squares: there are no slopes and no platforms that you can jump through from below.
+- Sprites have no light or shadow. A slope goes over one tile, at 45 degrees when the tiles are square. The player cannot stand on a floor that is steeper than 50 degrees.
+- **OneWay** is for the player. All other bodies hit it from each side.
 - `Scripts/Make2D.py` draws the pictures and makes the levels of the two starts. They are our own work.
 
 ## Write a story

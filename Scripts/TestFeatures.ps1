@@ -74,8 +74,8 @@ $features=@(
       has='(?m)^PHYSICS 9$','(?m)^6 "../Assets/Materials/Ice.physics"$'
       moves={param($p) $p['Ice box'][2] -lt 5 -and $p['Wood box'][2] -lt 5 -and $p['Rubber box'][2] -gt 7 -and $p['Rubber ball'][1] -gt $p['Ice ball'][1]+.3}}
     @{name='Platformer';frame=200;edit='select Player','component Player2D jump 4';has='(?m) Player2D .*jump 4 ','(?m)^PLANE 1$'
-      click='Ground';clicks='tools|tiles|tiles Box|slide:view|tiles Erase|slide:view|Undo|Save'
-      clicked='(?m)^PLANE 1$','(?m)^\d+ 0 "-1 -4 .*010101'
+      click='Ground';clicks='tools|tiles|tile Slope up|tile Slope down|tiles Box|slide:view|tiles Erase|slide:view|Undo|Save'
+      clicked='(?m)^PLANE 1$','(?m)^\d+ 0 "-1 -4 .*010101','(?m) Tiles \d columns 8 falls 0 rises -1 '
       moves={param($p) [Math]::Abs($p['Player'][0]-3) -lt .1 -and [Math]::Abs($p['Player'][1]-.5) -lt .1 -and $p['Lift'][0] -gt 33 -and [Math]::Abs($p['Crate 2'][1]-1.5) -lt .05}}
     @{name='Above';frame=200;edit='select "Crate 1"','component Sprite layer 2';has='(?m) Sprite .*layer 2','(?m)^PLANE 2$'
       click='Player';clicks='transform|material|slide:value speed|Undo|slide:value jump|Save'

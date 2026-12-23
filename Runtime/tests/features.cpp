@@ -778,6 +778,64 @@ static int flatLevels() {
         velocity = walker.walk(*body, velocity, 0, -1, false, false, false, 1 / 120.f);
     CHECK(body->feet().y > -.1f && body->feet().y < 1.f) // The tiles hold the player here also.
 
+    // Slopes up and down, a floor of OneWay tiles over the end, and a tilted OneWay board far away.
+    TileMap hill, deck;
+    for (int x = 0; x < 30; x++)
+        hill.set(x, -1, 1);
+    hill.set(6, 0, 3), hill.set(7, 0, 1), hill.set(7, 1, 3), hill.set(8, 0, 1), hill.set(8, 1, 1), hill.set(9, 0, 1), hill.set(9, 1, 4), hill.set(10, 0, 4);
+    for (int x = 14; x < 19; x++)
+        deck.set(x, 2, 1);
+    auto rough = flatLevel(Plane::Side);
+    rough.objects.push_back(thing("Hill", {}, {1, 1, 1}, Body::Fixed, {{"Tiles", {{"columns", 8}, {"rises", 2}, {"falls", 3}}, "", hill.text()}}));
+    rough.objects.push_back(thing("Deck", {}, {1, 1, 1}, Body::Fixed, {{"Tiles", {{"columns", 8}}, "", deck.text()}, {"OneWay"}}));
+    rough.objects.push_back(thing("Player", {3, .5f, 0}, {1, 1, 1}, Body::None, {{"Sprite"}, {"Player2D"}}));
+    rough.objects.push_back(thing("Board", {24, 2, 0}, {4, .2f, 1}, Body::Fixed, {{"OneWay"}}));
+    rough.objects.back().transform.rotation = {0, 0, -.35f};
+    for (auto& o : rough.objects)
+        o.model = "@square";
+    const auto ground = SolidTiles(rough.objects[0].components[0]);
+    CHECK(ground.slopes.size() == 4 && ground.slopes[0].rises && !ground.slopes[1].rises)
+    CHECK(colliderEdges(rough.objects[0]).size() == 4 * 6 + ground.boxes.size() * 8)
+    Physics land(rough);
+    Components rest(land);
+    FlatPlayer climber(rough);
+    climber.enter(body, land, {3, 0, 0});
+    velocity = {};
+    float highest = 0;
+    int flying = 0;
+    auto climb = [&](int steps, float side, float ahead, bool jump) {
+        highest = -100, flying = 0;
+        for (int i = 0; i < steps; i++) {
+            velocity = climber.walk(*body, velocity, side, ahead, false, jump && !i, jump, 1 / 120.f);
+            land.step(1 / 120.f), rest.step(1 / 120.f, &*body);
+            highest = std::max(highest, body->feet().y), flying += !body->grounded();
+        }
+    };
+    climb(120, 1, 0, false);
+    CHECK(highest > 1.9f && highest < 2.15f && body->feet().x > 7.5f)
+    climb(60, 0, 0, false);
+    const auto rests = body->feet();
+    climb(120, 0, 0, false);
+    CHECK(length(body->feet() - rests) < .02f) // It does not slide.
+    climb(120, 1, 0, false);
+    CHECK(flying < 12 && body->feet().x > 11 && std::abs(body->feet().y) < .05f) // Down with its feet on the slope.
+    body->place({16, 0, 0}), velocity = {}, climb(30, 0, 0, false);
+    climb(150, 0, 0, true);
+    CHECK(highest > 3.05f && std::abs(body->feet().y - 3) < .05f && body->grounded()) // From below, through it.
+    climb(60, 0, -1, false);
+    CHECK(std::abs(body->feet().y - 3) < .05f) // Down alone does nothing.
+    climb(150, 0, -1, true);
+    CHECK(highest < 3.05f && std::abs(body->feet().y) < .05f && body->grounded())
+    climb(150, 0, -1, true);
+    CHECK(highest > 2 && std::abs(body->feet().y - 3) < .05f) // A solid floor: a jump, and up again.
+    body->place({12, 0, 0}), velocity = {}, climb(120, 1, 0, false);
+    CHECK(body->feet().x > 17 && std::abs(body->feet().y) < .05f) // Walks below it.
+    body->place({24, 0, 0}), velocity = {}, climb(30, 0, 0, false);
+    climb(150, 0, 0, true);
+    CHECK(highest > 2.1f && body->feet().y > 2 && body->feet().y < 2.6f && body->grounded())
+    climb(150, 0, -1, true);
+    CHECK(std::abs(body->feet().y) < .05f)
+
     // Hurt and Checkpoint tell the program.
     auto trap = make(Plane::Side);
     trap.objects.push_back(thing("Spikes", {6, .5f, 0}, {1, 1, 1}, Body::Fixed, {{"Hurt", {}}}));

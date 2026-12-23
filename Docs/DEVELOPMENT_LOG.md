@@ -2,6 +2,14 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-24 (113) — Slopes and one-way platforms in 2D
+
+- **New.** A map of tiles can have slopes. Choose a tile in the **Tiles** panel and click **Slope up** or **Slope down**. `SolidTiles` in `engine/flat.hpp` says what is solid of a map. The physics and the drawn outlines use it.
+- **New component OneWay.** The player jumps through the object from below and stands on it. In 2D, down and jump together go down through it (`Character::drop`). It also works for a tilted board, and in 3D without the way down.
+- The 2D player walks along the slope: as fast sideways as on level ground, and without a stop where one tile meets the next.
+- Checks: `features` walks up and down a hill of tiles, stands still on it, and goes up and down through a deck and a tilted board. `Scripts/TestFeatures.ps1` sets a slope in the editor.
+- Not done: slopes over two tiles, and OneWay for bodies other than the player.
+
 ## 2026-12-23 (112) — Script collector with 300 scripts
 
 - **New, asked by Olle.** **Tools > Script collector** has 300 basic scripts in 19 categories, with a search. **+**, a drag or a double-click copies one into `GameScripts`, adds it to the object and builds. They are not in **Add component** before that, and not in the build.

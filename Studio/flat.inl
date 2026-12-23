@@ -406,6 +406,22 @@
             const int columns = std::max(1, int(valueOf(*c, "columns", 1))), rows = std::max(1, int(valueOf(*c, "rows", 1)));
             stampTo = {std::min(stampTo.first, columns - 1), std::min(stampTo.second, rows - 1)};
             stampFrom = {std::min(stampFrom.first, stampTo.first), std::min(stampFrom.second, stampTo.second)};
+            const float chosen = float(stampFrom.second * columns + stampFrom.first);
+            const int shape = valueOf(*c, "rises", -1) == chosen ? 1 : valueOf(*c, "falls", -1) == chosen ? 2 : 0;
+            const char *shapes[]{"Square", "Slope up", "Slope down"}, *meanings[]{"The chosen tile is solid as a whole", "The chosen tile goes up to the right. A map has one such tile", "The chosen tile goes down to the right. A map has one such tile"};
+            for (int i = 0; i < 3; i++) {
+                if (i)
+                    ui::SameLine(0, 3);
+                if (page(shapes[i], shape == i) && shape != i) {
+                    history(level);
+                    if (shape)
+                        c->values[shape == 1 ? "rises" : "falls"] = -1;
+                    if (i)
+                        c->values[i == 1 ? "rises" : "falls"] = chosen;
+                }
+                check.mark(std::string("tile ") + shapes[i]);
+                ui::SetItemTooltip("%s", meanings[i]);
+            }
             if (sheet(o.material.texture, columns, rows, stampFrom, stampTo, std::max(60 * s, ui::GetContentRegionAvail().y - 50 * s)) && (tileTool == TileTool::Erase || tileTool == TileTool::Pick))
                 tileTool = TileTool::Paint;
             hint("Drag over the picture to choose more than one tile. Hold Shift to erase, Alt to take a tile.");

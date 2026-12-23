@@ -86,6 +86,16 @@ std::vector<TileMap::Box> TileMap::boxes() const {
         }
     return out;
 }
+SolidTiles::SolidTiles(const Component& c) {
+    TileMap map(c.text);
+    const int rises = int(valueOf(c, "rises", -1)) + 1, falls = int(valueOf(c, "falls", -1)) + 1; // As in the cells.
+    if (rises || falls)
+        for (int y = map.bottom; y < map.bottom + map.height; y++)
+            for (int x = map.left; x < map.left + map.width; x++)
+                if (const int tile = map.at(x, y); tile && (tile == rises || tile == falls))
+                    slopes.push_back({x, y, tile == rises}), map.set(x, y, 0);
+    boxes = map.boxes();
+}
 const Component* findComponent(const Object& o, const char* type) {
     for (auto& c : o.components)
         if (c.type == type)
@@ -222,9 +232,12 @@ Vec3 FlatPlayer::walk(Character& body, Vec3 velocity, float side, float ahead, b
         v.x += (std::clamp(side, -1.f, 1.f) * most - v.x) * approach(ground ? 16.f : 9.f, dt), v.z = 0;
         v.y = ground ? 0 : std::max(velocity.y - gravity * (velocity.y > 0 && !held && !thrown ? 2.5f : 1) * dt, -30.f);
         bool stick = ground;
-        if (early > 0 && left > 0)
+        if (early > 0 && ground && ahead < -.5f && body.drop())
+            early = late = 0, stick = false;
+        else if (early > 0 && left > 0)
             v.y = std::sqrt(2 * gravity * jump), early = late = 0, left--, stick = false;
-        body.move(v + (stick ? body.floorVelocity() : Vec3{}), dt, stick);
+        const auto up = body.floorNormal(); // Along a slope: as fast as on level ground, and over the edge of the next tile.
+        body.move(v + (stick ? body.floorVelocity() + Vec3{0, -v.x * up.x / up.y, 0} : Vec3{}), dt, stick);
         if (v.y > 0 && body.feet().y - from.y < v.y * dt / 2)
             v.y = 0; // The head hit a roof: fall now.
     }
@@ -249,6 +262,9 @@ struct Sprite : Behaviour {
 };
 struct Tiles : Behaviour {
     explicit Tiles(const Component& c) { TileMap(c.text); } // Reports a bad map.
+};
+struct OneWay : Behaviour { // Character asks for it by its name.
+    explicit OneWay(const Component&) {}
 };
 struct SpriteAnimation : Behaviour {
     enum When { Always, Stands, Moves, Rises, Falls, Channel };
@@ -365,9 +381,15 @@ std::vector<ComponentType> flatTypes() {
          makeBehaviour<SpriteAnimation>},
         {"Tiles",
          "A map of square pictures from a sheet: the texture of the object. Paint it in Tools > Tiles. With a Static body all its tiles are solid.",
-         {layer, columns, rows, opacity, smooth},
+         {layer, columns, rows, opacity, smooth, {"rises", -1, -1, 4095, true, "The picture that is a slope up to the right. -1: none"},
+          {"falls", -1, -1, 4095, true, "The picture that is a slope down to the right. -1: none"}},
          Needs::Still,
          makeBehaviour<Tiles>},
+        {"OneWay",
+         "The player jumps through it from below and stands on it. In a 2D level, down and jump goes down through it. For a Static body, also of Tiles",
+         {},
+         Needs::Solid,
+         makeBehaviour<OneWay>},
         {"Player2D",
          "The player of a 2D level is this object",
          {{"speed", 6, .1f, 50, false, "Meters per second"}, {"run", 1.5f, 1, 5, false, "Times the speed while Shift is down"},
