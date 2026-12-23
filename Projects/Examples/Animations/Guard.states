@@ -1,0 +1,8 @@
+states 1
+any 0 160
+state 1 0 0 "Stand" "idle" 1 1 0
+state 2 280 0 "Walk" "walk" 1 1 1.6
+way 1 2 0.25 0
+when faster 0.25 ""
+way 2 1 0.25 0
+when slower 0.15 ""

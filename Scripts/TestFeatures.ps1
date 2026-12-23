@@ -57,6 +57,10 @@ $features=@(
       click='Story';clicks='tools|story|story show all|story step 5|story New place on the map|view|story show all|story step 7|story + Say|story Words|type:Hello|story + Wait|story undo|Save'
       clicked='(?m)^"Place 1" "" "" -0\.8'
       moves={param($p) [Math]::Abs($p['Gate'][1]-1.5) -lt .01}} # Nobody answers.
+    @{name='States';frame=200;edit='select Guard','component StateGraph face 0';has='(?m) StateGraph 1 face 0$','(?m)^2 1 "../Animations/Hero.states"$','(?m)^5 1 "../Animations/Guard.states"$'
+      click='Hero';clicks='tools|state graph|state way 3|state end|state + State|state undo|state 4|state name|type:!|slide:state Speed|transform|slide:value distance|Save'
+      clicked='(?m) Avatar 1 distance (?!3\.5)'
+      moves={param($p) $p['Guard'][2] -gt 3 -and $p['Guard'][2] -lt 7 -and [Math]::Abs($p['Guard'][0]-3) -lt .01}}
 )
 if($Only){$features=@($features | Where-Object {$_.name -in $Only})}
 function Wait-All($runs){
@@ -184,6 +188,11 @@ if($features.name -contains 'Settings'){ # The menu with the keys, and with the 
         if([Math]::Abs($sound-$r.sound) -gt .02){throw "$($r.name): the sound is $sound"}
         "$($r.name): $(if($r.click){'mouse'}else{'keys'}) passed"
     }
+}
+if($features.name -contains 'States'){ # What the mouse did to the graph.
+    $made=(Get-Content "$root/States-clicks/Projects/Examples/Animations/Hero.states" -Raw) -replace "`r"
+    foreach($part in '(?m)^way 2 3 0\.25 1$','(?m)^state 4 280 200 "(!|Jump!)" "walk" (?!0\.3 )\S+ 0 0$'){if($made -notmatch $part){throw "States: the graph made with the mouse has no $part"}}
+    if($made -match '(?m)^state 5 '){throw 'States: Undo kept the new state'}
 }
 if($features.name -contains 'Story'){ # What the mouse did to the graph, and the exported story to its end with the keys and with the mouse.
     $made=(Get-Content "$root/Story-clicks/Projects/Examples/Stories/Gate.story" -Raw) -replace "`r"

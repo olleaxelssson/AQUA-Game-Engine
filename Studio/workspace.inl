@@ -147,6 +147,7 @@
         addCommand("Cutscene editor", "", "camera", [this] { cutOpen = true; });
         addCommand("Animator", "", "rotate", [this] { animOpen = true; });
         addCommand("Story", "", "list", [this] { storyOpen = true; });
+        addCommand("State graph", "", "rotate", [this] { statesOpen = true; });
         addCommand("Pixel art", "", "image", [this] { artOpen = true; });
         addCommand("Scripts", "", "file", [this] { scriptsOpen = true; });
         if (!course && !walker)

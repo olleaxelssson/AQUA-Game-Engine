@@ -7,6 +7,7 @@
 #include <engine/studio.hpp>
 #include <engine/component.hpp>
 #include <engine/flat.hpp>
+#include <engine/states.hpp>
 #include <engine/story.hpp>
 #include <engine/navigation.hpp>
 #include <engine/simulation.hpp>
@@ -830,6 +831,8 @@ struct Studio : entry::AppI {
             useAnimation(path), animOpen = true;
         else if (ext == ".story")
             useStory(path);
+        else if (ext == ".states")
+            useStates(path);
         else if (assetFolder(path) == "Audio")
             setSound(path);
         else
@@ -919,7 +922,11 @@ struct Studio : entry::AppI {
         else if (artFocused && !artPath.empty() && (undoKey || redoKey))
             undoKey ? artTravel(artUndo, artRedo) : artTravel(artRedo, artUndo);
         else if (storyFocused && !storyPath.empty() && !sim && (undoKey || redoKey))
-            undoKey ? storyTravel(storyUndo, storyRedo) : storyTravel(storyRedo, storyUndo);
+            undoKey ? storyFile.travel(storyFile.undo, storyFile.redo) : storyFile.travel(storyFile.redo, storyFile.undo);
+        else if (statesFocused && !statesFile.path.empty() && !sim && (undoKey || redoKey))
+            undoKey ? statesFile.travel(statesFile.undo, statesFile.redo) : statesFile.travel(statesFile.redo, statesFile.undo);
+        else if (statesFocused && !sim && ui::IsKeyPressed(ImGuiKey_Delete, false))
+            removeState();
         else if (storyFocused && !sim && ui::IsKeyPressed(ImGuiKey_Delete, false))
             removeStep();
         else if ((animFocused || artFocused) && ui::IsKeyPressed(ImGuiKey_Delete, false)) // Not the object behind the panel.
@@ -1203,6 +1210,8 @@ struct Studio : entry::AppI {
             return "animation";
         if (ext == ".story")
             return "story";
+        if (ext == ".states")
+            return "states";
         if (assetFolder("a" + ext) == "Audio")
             return "sound";
         return ext == ".level" ? "level" : nullptr;
@@ -1747,7 +1756,9 @@ struct Studio : entry::AppI {
 #include "details.inl"
 #include "screens.inl"
 #include "flat.inl"
+#include "graph.inl"
 #include "story.inl"
+#include "states.inl"
 #include "walking.inl"
 #include "timeline.inl"
 #include "animator.inl"
@@ -2439,6 +2450,7 @@ struct Studio : entry::AppI {
         cutPanel();
         animatorPanel();
         storyPanel();
+        statesPanel();
         pixelPanel();
         scriptPanel();
         if(!campaignOpen || sim){

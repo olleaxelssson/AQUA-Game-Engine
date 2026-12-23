@@ -1,13 +1,13 @@
     // The Story window: the graph of a .story file (engine/story.hpp). As in the Animator, each finished change is saved at once.
-    Story story;
-    std::string storyPath, storyOwner; // The file in story, and the object with it. Empty: this level has none.
-    std::vector<Story> storyUndo, storyRedo;
-    std::optional<Story> storyBefore; // While a change goes on.
+    Edited<Story> storyFile;
+    Story& story = storyFile.now;
+    std::string& storyPath = storyFile.path; // Empty: this level has none.
+    std::string storyOwner;                  // The object with it.
     bool storyOpen = false, storyFocused = false;
     int storyNode = 0, storyPlayed = 0; // The selected step, and the one that played in the last frame.
-    ImVec2 storyPan{40, 60}, storyAdd{}; // storyAdd: where the menu puts a new step, in the graph.
-    float storyZoom = .8f;
-    bool storyAll = false, storyReveal = false; // In the next frame: show all steps, or the selected one.
+    GraphView storyView;
+    ImVec2 storyAdd{};        // Where the menu puts a new step, in the graph.
+    bool storyReveal = false; // In the next frame: show the selected step.
     std::pair<int, int> storyLink{0, 0}; // A way that the mouse pulls: a step and which of its ways. For the menu also.
     enum class StoryPick { None, Object, Place } storyPick = StoryPick::None; // What the next click in the 3D view chooses.
     static constexpr const char* storyNames[]{"Start", "Say", "Choose", "Goal", "Wait", "Check", "Change", "Object"}; // As Story::Kind.
@@ -22,32 +22,10 @@
     static const Component* storyOf(const Object& o) { return findComponent(o, "Story"); }
     // A 3D level that needs a player: Play then also walks, from the Player start.
     bool needsPlayer() const { return std::any_of(level.objects.begin(), level.objects.end(), [](auto& o) { return storyOf(o) || findComponent(o, "Press"); }); }
-    void storyChange() { // Before each change.
-        if (!storyBefore)
-            storyBefore = story;
-    }
-    void storyTravel(std::vector<Story>& from, std::vector<Story>& to) {
-        if (from.empty() || storyBefore)
-            return;
-        to.push_back(story);
-        story = std::move(from.back());
-        from.pop_back();
-        story.save(storyPath);
-    }
-    // The story of the selected object, else the one that is open, else the first in the level. And the end of a change.
+    void storyChange() { storyFile.change(); }
+    // The story of the selected object, else the one that is open, else the first in the level.
     void storyFollow() {
-        if (storyBefore && (ui::IsMouseClicked(0) || (!ui::IsMouseDown(0) && !ui::IsAnyItemActive()))) { // A click after typing begins another change.
-            auto old = std::move(*storyBefore);
-            storyBefore.reset();
-            if (old.text() != story.text()) {
-                storyUndo.push_back(std::move(old));
-                if (storyUndo.size() > 80)
-                    storyUndo.erase(storyUndo.begin());
-                storyRedo.clear();
-                story.save(storyPath);
-            }
-        }
-        if (storyBefore)
+        if (!storyFile.settled())
             return;
         std::string path, owner;
         for (int i = 0; i < int(level.objects.size()); i++)
@@ -59,9 +37,8 @@
         storyOwner = owner;
         if (path == storyPath)
             return;
-        storyPath = path;
-        story = {}, storyUndo.clear(), storyRedo.clear(), storyNode = 0, storyPick = StoryPick::None;
-        storyPan = {30 * scaleFactor(), 40 * scaleFactor()}, storyZoom = .8f;
+        storyFile = {}, storyPath = path, storyNode = 0, storyPick = StoryPick::None;
+        storyView.pan = {30 * scaleFactor(), 40 * scaleFactor()}, storyView.zoom = .8f;
         if (!path.empty())
             story = Story::load(path), storyNode = story.nodes[0].id;
     }
@@ -159,42 +136,23 @@
     void storyGraph(float wide) {
         ui::BeginChild("story graph", {wide, 0}, 0, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
         auto& io = ui::GetIO();
-        const auto p = ui::GetCursorScreenPos(), room = ui::GetContentRegionAvail();
-        const ImVec2 area{std::max(room.x, 1.f), std::max(room.y, 1.f)};
         auto* d = ui::GetWindowDrawList();
-        d->AddRectFilled(p, {p.x + area.x, p.y + area.y}, IM_COL32(16, 21, 28, 255));
-        ui::SetNextItemAllowOverlap();
-        ui::InvisibleButton("ground", area, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight | ImGuiButtonFlags_MouseButtonMiddle);
-        const bool over = ui::IsItemHovered(), inside = ui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
-        if (ui::IsItemActive() && (ui::IsMouseDragging(0) || ui::IsMouseDragging(1) || ui::IsMouseDragging(2)))
-            storyPan = {storyPan.x + io.MouseDelta.x, storyPan.y + io.MouseDelta.y};
-        const float base = scaleFactor();
-        if (inside && io.MouseWheel != 0 && !io.KeyCtrl) { // The point under the mouse stays there.
-            const float next = std::clamp(storyZoom * std::exp(io.MouseWheel * .12f), .1f, 2.f), by = next / storyZoom;
-            storyPan = {io.MousePos.x - p.x - (io.MousePos.x - p.x - storyPan.x) * by, io.MousePos.y - p.y - (io.MousePos.y - p.y - storyPan.y) * by};
-            storyZoom = next;
-        }
-        if (std::exchange(storyAll, false)) {
-            ImVec2 low{1e9f, 1e9f}, high{-1e9f, -1e9f};
-            for (auto& n : story.nodes)
-                low = {std::min(low.x, n.x), std::min(low.y, n.y)}, high = {std::max(high.x, n.x + storyWide), std::max(high.y, n.y + storyHigh(n))};
-            storyZoom = std::clamp(std::min(area.x / (high.x - low.x + 60), area.y / (high.y - low.y + 60)) / base, .1f, 1.f);
-            storyPan = {area.x / 2 - (low.x + high.x) / 2 * storyZoom * base, area.y / 2 - (low.y + high.y) / 2 * storyZoom * base};
-        }
-        const float z = storyZoom * base;
+        auto& v = storyView;
+        ImVec2 low{1e9f, 1e9f}, most{-1e9f, -1e9f};
+        for (auto& n : story.nodes)
+            low = {std::min(low.x, n.x), std::min(low.y, n.y)}, most = {std::max(most.x, n.x + storyWide), std::max(most.y, n.y + storyHigh(n))};
+        v.ground(scaleFactor(), low, most);
+        const float z = v.z;
         const int playing = parts ? int(parts->kept("story " + storyOwner)) : 0; // The step where the story waits now.
         storyReveal |= std::exchange(storyPlayed, playing) != playing;
         if (auto* n = story.find(playing > 0 ? playing : storyNode); std::exchange(storyReveal, false) && n)
-            storyPan = {std::clamp(storyPan.x, 20 - n->x * z, std::max(area.x - 20 - (n->x + storyWide) * z, 20 - n->x * z)),
-                        std::clamp(storyPan.y, 10 - n->y * z, std::max(area.y - 10 - (n->y + storyHigh(*n)) * z, 10 - n->y * z))};
-        auto at = [&](float x, float y) { return ImVec2{p.x + storyPan.x + x * z, p.y + storyPan.y + y * z}; };
-        const ImVec2 mouseAt{(io.MousePos.x - p.x - storyPan.x) / z, (io.MousePos.y - p.y - storyPan.y) / z};
-        if (over && ui::IsMouseReleased(1) && ui::GetMouseDragDelta(1).x == 0 && ui::GetMouseDragDelta(1).y == 0)
+            v.pan = {std::clamp(v.pan.x, 20 - n->x * z, std::max(v.area.x - 20 - (n->x + storyWide) * z, 20 - n->x * z)),
+                     std::clamp(v.pan.y, 10 - n->y * z, std::max(v.area.y - 10 - (n->y + storyHigh(*n)) * z, 10 - n->y * z))};
+        auto at = [&](float x, float y) { return v.at(x, y); };
+        const ImVec2 mouseAt = v.mouse();
+        if (v.over && ui::IsMouseReleased(1) && ui::GetMouseDragDelta(1).x == 0 && ui::GetMouseDragDelta(1).y == 0)
             storyAdd = mouseAt, storyLink = {0, 0}, ui::OpenPopup("story add");
-        d->PushClipRect(p, {p.x + area.x, p.y + area.y}, true);
-        for (float s = 40 * z, x = std::fmod(storyPan.x, s); s > 8 && x < area.x; x += s)
-            for (float y = std::fmod(storyPan.y, s); y < area.y; y += s)
-                d->AddRectFilled({p.x + x, p.y + y}, {p.x + x + 1.5f, p.y + y + 1.5f}, IM_COL32(255, 255, 255, 28));
+        v.grid();
         auto curve = [&](ImVec2 a, ImVec2 b, ImU32 color, float width) {
             const float bend = std::max(40 * z, std::abs(b.x - a.x) * .45f);
             d->AddBezierCubic(a, {a.x + bend, a.y}, {b.x - bend, b.y}, b, color, width * z);
@@ -205,12 +163,6 @@
                     auto a = storyPin(n, k);
                     curve(at(a.x, a.y), at(to->x, to->y + 13), n.id == storyNode ? IM_COL32(190, 220, 255, 255) : IM_COL32(110, 130, 155, 255), 2);
                 }
-        auto* font = ui::GetFont();
-        auto words = [&](float x, float y, float size, float width, float high, ImU32 color, const std::string& text, bool wrap) {
-            const auto a = at(x, y), b = at(x + width, y + high);
-            const ImVec4 clip{a.x, a.y, b.x, b.y};
-            d->AddText(font, size * z, a, color, text.c_str(), nullptr, wrap ? width * z : 0, &clip);
-        };
         int under = 0; // The step under the mouse.
         for (auto& n : story.nodes)
             if (mouseAt.x >= n.x && mouseAt.x <= n.x + storyWide && mouseAt.y >= n.y && mouseAt.y <= n.y + storyHigh(n))
@@ -239,15 +191,15 @@
             d->AddRectFilled(a, {b.x, a.y + 26 * z}, storyColor(n.kind), 6 * z, high > 26 ? ImDrawFlags_RoundTopLeft | ImDrawFlags_RoundTopRight : 0);
             if (chosen || now || !problem.empty())
                 d->AddRect(a, b, now ? IM_COL32(255, 214, 90, 255) : chosen ? IM_COL32(255, 255, 255, 255) : IM_COL32(255, 105, 95, 255), 6 * z, (now ? 4.f : 2.f) * z);
-            words(n.x + 14, n.y + 5, 15, storyWide - 40, 18, IM_COL32(12, 16, 22, 255), storyNames[size_t(n.kind)], false);
+            v.words(n.x + 14, n.y + 5, 15, storyWide - 40, 18, IM_COL32(12, 16, 22, 255), storyNames[size_t(n.kind)], false);
             if (high > 26)
-                words(n.x + 10, n.y + 31, 14, storyWide - 20, 34, problem.empty() ? IM_COL32(222, 229, 238, 255) : IM_COL32(255, 150, 140, 255), problem.empty() ? storyWords(n) : problem, true);
+                v.words(n.x + 10, n.y + 31, 14, storyWide - 20, 34, problem.empty() ? IM_COL32(222, 229, 238, 255) : IM_COL32(255, 150, 140, 255), problem.empty() ? storyWords(n) : problem, true);
             if (n.kind != Story::Kind::Start)
                 d->AddCircleFilled(at(n.x, n.y + 13), 5 * z, IM_COL32(222, 229, 238, 255));
             for (int k = 0; k < int(n.ways.size()); k++) {
                 const auto pin = storyPin(n, k);
                 if (n.ways.size() > 1)
-                    words(n.x + 10, pin.y - 8, 14, storyWide - 26, 18, IM_COL32(180, 195, 214, 255), n.kind == Story::Kind::Check ? k ? "No" : "Yes" : "> " + n.ways[k].text, false);
+                    v.words(n.x + 10, pin.y - 8, 14, storyWide - 26, 18, IM_COL32(180, 195, 214, 255), n.kind == Story::Kind::Check ? k ? "No" : "Yes" : "> " + n.ways[k].text, false);
                 ui::PushID(k);
                 ui::SetCursorScreenPos(at(pin.x - 9, pin.y - 9));
                 ui::InvisibleButton("way", {18 * z, 18 * z});
@@ -264,7 +216,7 @@
             ui::PopID();
         }
         d->PopClipRect();
-        if (dropped.first && inside) { // After the loop, because this can change the list.
+        if (dropped.first && v.inside) { // After the loop, because this can change the list.
             if (auto* to = story.find(under); to && to->kind != Story::Kind::Start && under != dropped.first)
                 storyChange(), story.find(dropped.first)->ways[dropped.second].to = under;
             else if (!under || under == dropped.first) // A click on the pin opens the menu too.
@@ -479,20 +431,7 @@
                     d->AddRectFilled({left, middle - 4 * s}, {left + 8 * s, middle + 4 * s}, ui::GetColorU32(storyColor(Story::Kind(k))), 2 * s);
                     d->AddText({left + 14 * s, a.y + ui::GetStyle().FramePadding.y}, ui::GetColorU32(ImGuiCol_Text), storyNames[k]);
                 }
-                flow(2 * ui::GetFrameHeight() + 6 * s);
-                ui::BeginDisabled(storyUndo.empty());
-                if (button("##Undo", "undo"))
-                    attempt([&] { storyTravel(storyUndo, storyRedo); });
-                check.mark("story undo");
-                ui::SetItemTooltip("Undo");
-                ui::EndDisabled();
-                ui::SameLine();
-                ui::BeginDisabled(storyRedo.empty());
-                if (button("##Redo", "redo"))
-                    attempt([&] { storyTravel(storyRedo, storyUndo); });
-                check.mark("story redo");
-                ui::SetItemTooltip("Redo");
-                ui::EndDisabled();
+                travelButtons(storyFile, "story");
                 ui::EndDisabled();
                 const auto name = fs::path(storyPath).filename().string();
                 atRight(ui::CalcTextSize(name.c_str()).x + ui::GetStyle().ItemSpacing.x + wideOf("Show all"));
@@ -500,7 +439,7 @@
                 ui::TextDisabled("%s", name.c_str());
                 ui::SameLine();
                 if (ui::Button("Show all"))
-                    storyAll = true;
+                    storyView.all = true;
                 check.mark("story show all");
                 const float side = 268 * s;
                 storyGraph(std::max(ui::GetContentRegionAvail().x - side - ui::GetStyle().ItemSpacing.x, 100.f));
@@ -514,7 +453,7 @@
         }
         ui::End();
         if (sim) // The graph can move steps while it plays, but the file does not change.
-            story = storyKept, storyBefore.reset();
+            story = storyKept, storyFile.before.reset();
     }
     // The next click in the 3D view chooses an object or a place for the selected step. True while it takes the place of picking.
     bool pickForStory(std::vector<Matrix>& poses) {

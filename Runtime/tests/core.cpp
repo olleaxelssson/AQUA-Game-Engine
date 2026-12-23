@@ -6,6 +6,7 @@
 #include "../../Studio/course.hpp"
 #include <engine/animation.hpp>
 #include <engine/sequence.hpp>
+#include <engine/states.hpp>
 #include <engine/keyframes.hpp>
 #include <engine/input.hpp>
 #include <engine/component.hpp>
@@ -1784,6 +1785,63 @@ int run(int argc, char** argv) {
             };
             Character left(again, {1, 0, 0}), right(again, {2.2f, 0, 0}), none(again, {9, 0, 0});
             CHECK(words(&left) == "E: Open" && words(&right) == "E: Read" && words(&none) == "Wave" && words(nullptr) == "0")
+        }
+        { // A state graph: the speed, a channel from any state, the end of a clip, a kept number, and more ways in one step.
+            using When = StateGraph::When;
+            StateGraph g;
+            g.add("idle", 0, 0), g.add("walk", 200, 0).pace = 1.5f, g.add("walk", 0, 100).loop = false, g.add("idle", 5, 5), g.add("walk", 9, 9);
+            g.ways = {{1, 2, 0, false, {{When::Faster, .5f}, {When::Ground}}}, {2, 1, 0, false, {{When::Slower, .3f}}}, {0, 3, 0, false, {{When::On, 5}}}, {3, 1, 0, true}, {1, 4, 0, false, {{When::Least, 3, "coins"}}}, {4, 5, 0}, {5, 4, 0}};
+            const auto text = g.text();
+            CHECK(StateGraph::parse(text).text() == text && StateGraph::parse(text).ways[4].conditions[0].name == "coins")
+            for (auto wrong : {"", "states 2", "states 1", "states 1 state 1 0 0 \"A\" \"a\" 1 1", "states 1 state 1 0 0 \"A\" \"a\" 0 1 0", "states 1 state 1 0 0 \"A\" \"a\" 1 1 0 way 1 2 0 0", "states 1 state 1 0 0 \"A\" \"a\" 1 1 0 way 1 1 0 0",
+                               "states 1 state 1 0 0 \"A\" \"a\" 1 1 0 when on 1 \"\"", "states 1 state 1 0 0 \"A\" \"a\" 1 1 0 way 0 1 0 0 when on 65 \"\"", "states 1 state 1 0 0 \"A\" \"a\" 1 1 0 way 0 1 0 0 when moon 1 \"\""})
+                CHECK(rejects([&] { StateGraph::parse(wrong); }))
+            const auto path = std::filesystem::absolute("graph-test.states").string();
+            g.save(path);
+            Level l = loaded;
+            l.objects[0].body = Body::None, l.objects[0].transform = {};
+            l.objects[0].components = {{"Avatar", {}}, {"StateGraph", {}, path}};
+            Object floor;
+            floor.model = "@box", floor.body = Body::Fixed, floor.transform = {{0, -.5f, 0}, {}, {60, 1, 60}};
+            l.objects.push_back(floor);
+            Physics sim(l);
+            Components act(l, sim);
+            CHECK(act.running() == 2)
+            Character walker(sim, {5, 0, 5});
+            Vec3 speed{};
+            auto go = [&](int steps, Vec3 wish = {}) {
+                for (int i = 0; i < steps; i++)
+                    speed = walk(walker, speed, wish, false, 1 / 120.f), act.step(1 / 120.f, &walker);
+                return act.motions().at(0).layers.back();
+            };
+            CHECK(go(60).clip == "idle")
+            const auto on = go(120, {2, 0, 0});
+            CHECK(on.clip == "walk" && on.loop && on.speed > 1.1f && on.speed < 1.5f && go(120).clip == "idle")
+            act.send(5, true), go(2), act.send(5, false);
+            const int whole = int(std::lround(Rig::load(file)->find("walk")->length * 120));
+            CHECK(go(whole - 10).clip == "walk" && !go(1).loop && go(20).clip == "idle")
+            std::vector<size_t> all{0, 1};
+            act.send(5, true), go(2), act.send(5, false);
+            const auto memory = act.memory(all);
+            {
+                Physics later(l);
+                Components again(l, later, {}, &memory);
+                Character other(later, {5, 0, 5});
+                again.step(1 / 120.f, &other);
+                CHECK(again.motions().at(0).layers.back().clip == "walk")
+            }
+            go(whole + 20);
+            act.keep("coins", 3); // 4 and 5 go round for ever, but not in one step.
+            CHECK(go(3).loop && act.running() == 2)
+            // It does not run with a clip that is not there, or next to Walk.
+            l.objects[0].components.push_back({"Walk", {}});
+            Physics both(l);
+            CHECK(Components(l, both).running() == 2)
+            l.objects[0].components.pop_back();
+            g.states[1].clip = "swim", g.save(path);
+            Physics none(l);
+            CHECK(Components(l, none).running() == 1)
+            std::filesystem::remove(path);
         }
         { // Clips cover those of Walk, the lowest one wins, and Walk continues.
             Level l = loaded;

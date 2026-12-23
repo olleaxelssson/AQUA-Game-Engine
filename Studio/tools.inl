@@ -804,6 +804,9 @@
             if (ui::MenuItem("Story", nullptr, storyOpen))
                 storyOpen = !storyOpen;
             check.mark("story");
+            if (ui::MenuItem("State graph", nullptr, statesOpen))
+                statesOpen = !statesOpen;
+            check.mark("state graph");
             if (ui::MenuItem("Animator", nullptr, animOpen))
                 animOpen = !animOpen;
             check.mark("animator");

@@ -2,6 +2,16 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-23 (75) — A state graph for characters
+
+- **Engine.** `StateGraph` in `engine/states.hpp` is a `.states` text file with states and ways between them. The component StateGraph runs it. A wrong file, an unknown clip, or Walk on the same object gives an error in the Console.
+- **From Godot.** The rules follow `AnimationNodeStateMachine` of Godot 4.5 (MIT), named in the file: more than one way in one step until one that blends, never twice through the same state, and a way at the end begins its blend before the end. The code is written for our components. Different from Godot: conditions are a list to choose from and not text, there is **Any state**, a way can go during a blend, and a clip that repeats also has an end in each round. Left out: groups, travel to a state, curves for the blend.
+- **AQUA.** **Tools > State graph**. A new graph takes over the values of Walk. The canvas and the undo of the Story window are now in `Studio/graph.inl`, and both windows use them.
+- Walk, Clip and StateGraph share how they measure the speed and the time in the air.
+- Example level `States`.
+- Passed: core test; TestFeatures States and Story (mouse, export, three graphics APIs); TestCharacter, TestCutscene, TestCreate, TestStudio, TestDeveloper. Looked at in AQUA: a new graph from Walk, both kinds of pull, the frame of the state that plays.
+- Not tested: characters with real run, jump and landing clips, because our test character has only two clips. Not looked at: the player's character while it runs and jumps.
+
 ## 2026-12-23 (74) — Snow that lies on the ground
 
 - `Air::white` grows in 60 seconds of full snow and falls in 120 seconds, or 30 in rain. The lit shader puts snow on what faces up and lies open: objects, terrain, grass, trees and far pictures of trees. It uses the map from above and the same rules as wet surfaces.

@@ -71,7 +71,7 @@ struct ComponentType {
     std::string file; // The type of Component::file, such as ".level". Empty: it uses no file.
     bool text = false; // It uses Component::text.
 };
-// Spin, Move, Switch, Press, Push, Vanish, Animate, Walk, Clip, Avatar, Cutscene, Exit, Remember, Region, Day, Weather, Motor, Spring, Break, Animator, Particles, Ragdoll and those of interface.hpp and navigation.hpp, then the program's own. Call registerComponent before play, on the main thread.
+// Spin, Move, Switch, Press, Push, Vanish, Animate, Walk, Clip, StateGraph, Avatar, Cutscene, Exit, Remember, Region, Day, Weather, Motor, Spring, Break, Animator, Particles, Ragdoll and those of interface.hpp and navigation.hpp, then the program's own. Call registerComponent before play, on the main thread.
 const std::vector<ComponentType>& componentTypes();
 void registerComponent(ComponentType type);
 const ComponentType* findComponent(const std::string& name); // Null when this program does not have it.

@@ -57,6 +57,7 @@ To use a key and not a plate, give an object **Press** in place of Switch, and t
 | Walk | Makes an imported character stand, walk and run as fast as it moves | `stand`, `walk` and `run`: the numbers of the clips. `run` -1: none. `jump`: the clip in the air, for an Avatar. -1: none. `pace` and `sprint`: the speed in meters per second that fits the walk and the run clip. `fade`, `face`: turn to where it goes |
 | Clip | Plays a clip over those of Walk or Animate | `when`: While a channel is on, Rises, Falls or Lands. `loop`, `channel`, `fade`, `speed`. See **Animate a character** below |
 | Animator | Moves, turns and scales the object with keys from a file. See **Animate an object** in [Studio-tools.md](Studio-tools.md) | `anim`: the file. `loop`, `speed`, `channel` |
+| StateGraph | Chooses the clip with a graph of states. Use it in place of Walk | The `.states` file. `face`: turn to where it goes. See **Draw a state graph** below |
 | Avatar | The player is this object, seen from behind | `distance` from the camera, `height` where the camera looks, in meters |
 | Cutscene | Plays a cutscene | `sequence`: the file. `channel` 0: when play starts. `once`: not again when the player comes back |
 | Exit | Takes the player to another level | `level`, `start` for the place to arrive |
@@ -332,6 +333,24 @@ A story is a graph of steps in a `.story` file. The example is the level `Story`
 - The arrow keys or the left stick move the selection and change sliders. Enter or A clicks. Esc or B closes a menu that has a key or a channel.
 - Without `menu`, a Canvas only shows things. Only the menu in front takes input. The game does not pause.
 - Select an object of a closed menu to see the menu while you edit. Change places in the Inspector: you cannot drag them in the picture.
+
+## Draw a state graph
+
+A state graph chooses the clip of a character: stand, walk, run, jump, land. The example is the level `States` in `Projects/Examples`.
+
+1. Select a character with clips. Open **Tools > State graph** and click **New state graph**. If the character has Walk, the graph begins with the same states.
+2. Pull the dot of a state to a free place to make a new state, or to another state to make a way.
+3. Select a state to choose its name, clip and speed. **As fast as it moves** keeps the feet on the ground. **Again and again** off: the clip plays one time.
+4. Select the arrow of a way to choose when the character takes it. All conditions of one way must be true. For one or the other, make two ways.
+5. Click **Play**. The state that plays has a yellow frame.
+
+- Conditions: faster or slower than a speed, in the air, on the ground, goes up, falls, a channel is on or off, a kept number is at least or less than a value. In the air, goes up and falls are for the player's character.
+- **Only at the end of the clip** starts the blend so that it ends with the clip. For a clip that repeats, it is the end of each round.
+- **Any state** is for things that can always happen, such as a hit or a jump. Its ways come before the others.
+- The first way in the list that can go wins. **Try this way first** moves it up.
+- While a channel stays on, a way from **Any state** can go again after the state ends. Use a channel that goes off again.
+- StateGraph does not run together with Walk or Animate. A Clip still plays over it, and a cutscene takes over.
+- More characters can use the same file. Each finished change is saved at once.
 
 ## Animate a character
 

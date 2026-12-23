@@ -5,6 +5,7 @@
 #include <engine/log.hpp>
 #include <engine/math.hpp>
 #include <engine/navigation.hpp>
+#include <engine/states.hpp>
 #include <bx/math.h>
 #include <charconv>
 namespace engine {
@@ -154,13 +155,37 @@ void turnTo(Components& world, size_t object, Vec3 way, float dt) {
     const float yaw = t.rotation.y;
     world.move(object, t.position, {0, yaw + wrap(-std::atan2(way.x, way.z) - yaw) * std::min(1.f, dt * 10), 0}); // bx turns the other way.
 }
+struct Pace { // How fast an object goes along the ground.
+    float speed = 0;
+    std::optional<Vec3> last;
+    Vec3 step(Components& world, size_t object, float dt) { // The way that it goes, each second.
+        auto& o = world.object(object);
+        auto at = o.body == Body::Dynamic ? world.physics().position(object) : o.transform.position;
+        auto way = (at - last.value_or(at)) * (1 / dt);
+        last = at, way.y = 0;
+        if (length(way) > 100) // It was put somewhere else.
+            way = {};
+        speed = mix(speed, length(way), std::min(1.f, dt * 10)); // Over 0.1 s: a body shakes a little.
+        return way;
+    }
+};
+struct Feet { // Of the player.
+    float high = 0, past = 0, up = 0; // high: seconds in the air, past: the same in the last step.
+    std::optional<float> before;
+    void step(const Character& walker, float dt) {
+        const float y = walker.feet().y;
+        up = y - before.value_or(y), past = std::exchange(high, walker.grounded() ? 0 : high + dt);
+        before = y;
+    }
+    bool air() const { return high > .1f; } // Not for a step down.
+};
 struct Walk : Behaviour {
     size_t stand, walk;
     int run, jump;
-    float pace, sprint, fade, speed = 0, high = 0; // high: seconds in the air.
+    float pace, sprint, fade, high = 0; // high: seconds in the air.
+    Pace gait;
     bool face;
     enum { Stands, Walks, Runs } state = Stands;
-    std::optional<Vec3> last;
     std::vector<std::string> names;
     explicit Walk(const Component& c)
         : stand(size_t(c.values.at("stand"))), walk(size_t(c.values.at("walk"))), run(int(c.values.at("run"))), jump(int(c.values.at("jump"))), pace(c.values.at("pace")),
@@ -175,16 +200,11 @@ struct Walk : Behaviour {
     }
     void update(float dt) override {
         if (world->acts(self)) { // The cutscene plays its clips.
-            last.reset();
+            gait.last.reset();
             return;
         }
-        auto& o = world->object(self);
-        auto at = o.body == Body::Dynamic ? world->physics().position(self) : o.transform.position;
-        auto way = (at - last.value_or(at)) * (1 / dt);
-        last = at, way.y = 0;
-        if (length(way) > 100) // It was put somewhere else.
-            way = {};
-        speed = mix(speed, length(way), std::min(1.f, dt * 10)); // Over 0.1 s: a body shakes a little.
+        const auto way = gait.step(*world, self, dt);
+        const float speed = gait.speed;
         // A state ends below the speed where it begins, so that it does not flicker.
         const float middle = (pace + sprint) / 2;
         state = run >= 0 && speed > middle * (state == Runs ? .9f : 1.1f) ? Runs : speed > pace * (state == Stands ? .15f : .08f) ? Walks : Stands;
@@ -195,7 +215,7 @@ struct Walk : Behaviour {
         else // The feet follow the ground.
             world->animate(self, names[state == Runs ? size_t(run) : state == Walks ? walk : stand], fade,
                            state == Stands ? 1 : std::clamp(speed / (state == Runs ? sprint : pace), .3f, 3.f));
-        if (face && state != Stands && o.body != Body::Dynamic && length(way) > pace * .08f)
+        if (face && state != Stands && world->object(self).body != Body::Dynamic && length(way) > pace * .08f)
             turnTo(*world, self, way, dt);
     }
 };
@@ -203,9 +223,9 @@ struct Clip : Behaviour {
     enum When { Channel, Rises, Falls, Lands };
     size_t clip;
     int when, channel;
-    float fade, speed, length = 0, time = 0, high = 0; // high: seconds in the air.
+    float fade, speed, length = 0, time = 0;
+    Feet feet;
     bool loop, was = false, plays = false;
-    std::optional<float> before; // The height of the feet.
     std::string name;
     explicit Clip(const Component& c)
         : clip(size_t(c.values.at("clip"))), when(int(c.values.at("when"))), channel(channelOf(c)), fade(c.values.at("fade")), speed(c.values.at("speed")), loop(c.values.at("loop") > 0) {}
@@ -222,14 +242,13 @@ struct Clip : Behaviour {
     void update(float dt) override {
         bool on = when == Channel && world->on(channel);
         if (auto* walker = world->walkerOf(self)) {
-            const float y = walker->feet().y, up = y - before.value_or(y), past = std::exchange(high, walker->grounded() ? 0 : high + dt);
-            before = y;
+            feet.step(*walker, dt);
             if (when == Lands)
-                on = walker->grounded() && past > .3f; // Not after a step down.
+                on = walker->grounded() && feet.past > .3f; // Not after a step down.
             else if (when != Channel)
-                on = high > .1f && (when == Rises) == (up > 0);
+                on = feet.air() && (when == Rises) == (feet.up > 0);
         } else
-            before.reset(), high = 0;
+            feet = {};
         if (on && !was)
             plays = true, time = 0;
         was = on;
@@ -243,6 +262,82 @@ struct Clip : Behaviour {
     }
     std::vector<float> save() const override { return {time, float(was), float(plays)}; }
     void load(const std::vector<float>& v) override { time = v.at(0), was = v.at(1) > 0, plays = v.at(2) > 0; }
+};
+struct Stater : Behaviour { // Runs a StateGraph.
+    StateGraph graph;
+    std::map<int, float> lengths; // Of the clips, by state.
+    int now;
+    float time = 0; // In the clip.
+    bool face;
+    Pace gait;
+    Feet feet;
+    explicit Stater(const Component& c) : face(c.values.at("face") > 0) {
+        if (c.file.empty())
+            throw std::runtime_error("Choose the .states file, or make one in Tools > State graph.");
+        graph = StateGraph::load(c.file), now = graph.states[0].id;
+    }
+    void start() override {
+        for (auto* other : {"Walk", "Animate"})
+            if (findComponent(world->object(self), other))
+                throw std::runtime_error(std::string("remove ") + other + ", because both would choose the clip");
+        for (auto& s : graph.states)
+            lengths[s.id] = world->clipLength(self, s.clip); // Throws for an unknown clip.
+        play(0);
+    }
+    float rate() const {
+        auto& s = *graph.find(now);
+        return s.speed * (s.pace > 0 ? std::clamp(gait.speed / s.pace, .3f, 3.f) : 1);
+    }
+    void play(float fade) {
+        auto& s = *graph.find(now);
+        world->animate(self, s.clip, fade, rate(), s.loop);
+    }
+    bool holds(const StateGraph::Condition& c) const {
+        using When = StateGraph::When;
+        switch (c.when) {
+        case When::Faster: return gait.speed > c.value;
+        case When::Slower: return gait.speed < c.value;
+        case When::Air: return feet.air();
+        case When::Ground: return feet.high == 0;
+        case When::Rises: return feet.air() && feet.up > 0;
+        case When::Falls: return feet.air() && feet.up <= 0;
+        case When::On: return world->on(int(c.value));
+        case When::Off: return !world->on(int(c.value));
+        case When::Least: return world->kept(c.name) >= c.value;
+        default: return world->kept(c.name) < c.value;
+        }
+    }
+    void update(float dt) override {
+        if (world->acts(self)) { // The cutscene plays its clips.
+            gait.last.reset();
+            return;
+        }
+        const auto way = gait.step(*world, self, dt);
+        if (auto* walker = world->walkerOf(self))
+            feet.step(*walker, dt);
+        else
+            feet = {};
+        const float before = std::exchange(time, time + dt * rate());
+        float fade = 0;
+        for (std::set<int> been{now}; fade == 0;) {
+            const float all = lengths.at(now);
+            float left = std::max(all - time, 0.f);
+            if (graph.find(now)->loop && all > 0) // In the step that begins the next round, it is at the end.
+                left = time > 0 && std::floor(time / all) > std::floor(before / all) ? 0 : all - std::fmod(time, all);
+            auto* next = graph.next(now, left / rate(), [&](auto& c) { return holds(c); });
+            if (!next || !been.insert(next->to).second)
+                break;
+            now = next->to, time = 0, fade = next->fade;
+        }
+        play(fade);
+        if (face && world->object(self).body != Body::Dynamic && length(way) > .1f)
+            turnTo(*world, self, way, dt);
+    }
+    std::vector<float> save() const override { return {float(now), time}; }
+    void load(const std::vector<float>& v) override {
+        if (graph.find(int(v.at(0)))) // The file can be another one now.
+            now = int(v[0]), time = v.at(1), play(0);
+    }
 };
 struct Avatar : Behaviour {
     float distance, height;
@@ -555,8 +650,14 @@ std::vector<ComponentType>& types() {
           {"speed", 1, .1f, 10, false, "1: as it was made"}},
          Needs::Nothing,
          makeBehaviour<Clip>},
+        {"StateGraph",
+         "Chooses the clip with a graph of states, such as stand, run, jump and land. Edit it in Tools > State graph. Use it in place of Walk.",
+         {{"face", 1, 0, 1, true, "Turn to where it goes. Not for a dynamic body"}},
+         Needs::Nothing,
+         makeBehaviour<Stater>,
+         ".states"},
         {"Avatar",
-         "The player is this object, seen from behind. Add Walk for its clips.",
+         "The player is this object, seen from behind. Add Walk or StateGraph for its clips.",
          {{"distance", 3.5f, .5f, 50, false, "Meters from the camera to the player. Less near a wall."},
           {"height", 1.5f, 0, 20, false, "Meters above the feet where the camera looks"}},
          Needs::Nothing,
@@ -827,7 +928,7 @@ struct Components::Data {
     std::map<size_t, std::optional<Motion::Layer>> covered; // What animate() wants below it.
     void play(size_t object, const Motion::Layer& l) {
         auto& layers = motions[object].layers;
-        if (layers.empty() || layers.back().clip != l.clip)
+        if (layers.empty() || layers.back().clip != l.clip || layers.back().loop != l.loop)
             layers.push_back({l.clip, l.speed, l.fade, l.loop, 0, layers.empty() ? 1.f : 0.f});
         layers.back().speed = l.speed;
     }
