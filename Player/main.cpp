@@ -422,7 +422,8 @@ class Player : public entry::AppI {
                           : walk(*body, velocity, wish, jumps, dt, parts->stride());
         if (body->feet().y < (flatly ? flatly->bottom : home.y - 60)) // Fell out of the level.
             parts->sendBack();
-        parts->press(Act::Use, !still && actions.down("use"), actions.label("use")), parts->press(Act::Attack, !still && actions.down("attack"), actions.label("attack"));
+        parts->press(Act::Use, !still && actions.down("use"), actions.label("use")), parts->press(Act::Attack, !still && actions.down("attack"), actions.label("attack")), parts->press(Act::Jump, !still && actions.down("jump"), actions.label("jump"));
+        parts->steer(flatly && !still ? Vec3{actions.value("side"), actions.value("ahead"), 0} : wish, heading(yaw) * std::cos(pitch) + Vec3{0, std::sin(pitch), 0});
         parts->step(dt, &*body);
         parts->settle(*body, velocity, home, flatly ? &*flatly : nullptr);
         parts->contacts(); // Empties the list. Nothing here uses it.

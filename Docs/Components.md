@@ -189,6 +189,24 @@ A level can have 8,192 objects. A large world is one level that loads others aro
 | Breakable | Breaks after some hits with the left mouse button | `hits`, `reach`, `channel` |
 | FallingPlatform | Falls after the player stands on it, and comes back | `delay`, `away` |
 | Magnet | Flies to the player who is near. Use it together with Collect | `reach`, `speed` |
+| DoubleJump | The player jumps again in the air | `jumps`, `height` |
+| Stamina | The player gets tired from running. `{stamina}` in a Text shows it | `seconds`, `rest` |
+| Boost | The player runs faster and jumps higher for some time | `speed`, `jump`, `seconds`, `back` |
+| Ladder | The player climbs in this trigger with W and S | `speed` |
+| Carry | The player picks it up with E, and throws it with the left mouse button | `reach`, `throw` |
+| Shoot | Fires the bullets with the name in `text`. For the player, an enemy or a channel | `text`, `who`, `speed`, `every`, `sees`, `ahead`, `channel` |
+| Bullet | What Shoot fires | `seconds`, `drop`, `damage` |
+| Spawner | Brings the objects with the name in `text`, one after another | `text`, `every`, `wide`, `deep`, `channel` |
+| Explode | Throws dynamic objects and hurts the player | `radius`, `push`, `damage`, `channel` |
+| Wander | Walks around near its start | `speed`, `radius`, `wait` |
+| Sight | Turns a channel on while it sees the player | `sees`, `angle`, `channel` |
+| Conveyor | Moves the player and dynamic objects along | `x`, `z`, `channel` |
+| CameraShake | Shakes the picture when a channel goes on | `strength`, `seconds`, `channel` |
+| Appear | Is only there while a channel is on, or off | `channel`, `hides` |
+| Counter | Counts in the number with the name in `text`, and turns a channel on at the goal | `text`, `channel`, `amount`, `goal`, `done` |
+| Countdown | A time limit. `{time}` in a Text shows it | `seconds`, `channel`, `done` |
+| Sign | Shows the words in `text` while the player is near | `text`, `reach` |
+| Respawn | A dynamic object that falls out of the level comes back | `fall` |
 | Hover | Goes up and down | `height`, `seconds` |
 | Wind | Sways like a plant | `degrees`, `seconds`, `phase` |
 | Follow | Walks after the player | `speed`, `sees`, `stop` |
@@ -201,7 +219,7 @@ A level can have 8,192 objects. A large world is one level that loads others aro
 | Door | Opens when the player is near | `near`, `turn`, `up`, `aside`, `seconds` |
 | Timer | Turns a channel on after some time | `seconds`, `lasts`, `again`, `channel` |
 
-The level **Movement** in `Projects/Examples` shows the first nine.
+The level **Movement** in `Projects/Examples` shows the first nine. The level **Actions** shows the next eighteen.
 
 These scripts are in `GameScripts/`. Right-click one and select **Edit script** to change it, then build the scripts. A change applies to all objects that use the script.
 
@@ -218,6 +236,18 @@ These scripts are in `GameScripts/`. Right-click one and select **Edit script** 
 - For a character with clips, add **Walk**. For **Clip** with Rises, Falls or Lands, also add **Avatar**. Avatar then sets the camera.
 - For a 2D level, use **Player2D**.
 - To show the health, add a **Canvas**, and below it a **Text** with the words `Health {health}`.
+
+### Shoot
+
+1. Add a small sphere. Give it a **Dynamic** body and the name `Shot`, and add **Bullet**.
+2. Duplicate it, and give each copy the same name. Six are enough for most weapons. They hide when play starts, and Shoot uses them again and again.
+3. Add **Shoot** to the player. Write `Shot` in its text.
+4. Add **Breakable** to the things that a bullet can break. `hits` is their health.
+5. Click **Play**. The left mouse button fires where the camera looks.
+
+- For an enemy, set `who` to **Enemy**, and give it bullets with another name. The player needs **Health**.
+- **Spawner** works the same way: it uses the objects that are in the level. It does not make new ones. A static object needs a component, so that it can move.
+- For a barrel, give one object **Breakable** and **Explode** with the same channel.
 
 ## Make a script
 

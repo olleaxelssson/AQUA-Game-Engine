@@ -12,6 +12,7 @@ Small levels that show one feature each. Open `Examples.aqua-proj` in AQUA, open
 | Navigation | Characters that find their way, a closed door and a jump | Step on the blue plate: the door opens, and the courier can take the short way. Select **Walkable floor** and turn on **Show the walkable floor** |
 | Keys | Things that react to a key: a lever and a target | Press E at the lever: the door opens or closes. Hold the left mouse button: the target goes up. The lever makes a controller vibrate |
 | Movement | Ready-made scripts: a bean that you move, a jump pad, two gates, a guard, fire that hurts, a crate that breaks, plates that fall and coins that fly to you | W, A, S and D, Shift, Space. Hit the crate with the left mouse button |
+| Actions | More ready-made scripts: shooting, a turret, a guard, a barrel, a crate to carry, a belt, a ladder, a spawner, a drink that makes you fast and a score | Shoot both red targets: the bridge appears. E picks up the crate. Jump twice |
 | Settings | A settings menu made of components | Press Tab. Use the mouse, or the arrow keys and Enter |
 | Platformer | A 2D game from the side: tiles, animated sprites, a lift, a checkpoint, coins and a gate | A and D, Space. Open **Tools > Tiles** and paint on **Ground** |
 | Above | A 2D game from above: walls, crates to push, coins that open a house | W, A, S and D |

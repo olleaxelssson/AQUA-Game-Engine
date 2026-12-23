@@ -2,6 +2,16 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-23 (98) — Eighteen more scripts
+
+- Chosen from the ready-made scripts of other engines: [Unity Playground](https://learn.unity.com/course/unity-playground/tutorial/playground-reference-guide), [GDevelop](https://wiki.gdevelop.io/gdevelop5/extensions/), a [component pack for Godot](https://store.godotengine.org/asset/kossainis/component-pack/), [Comedot](https://github.com/InvadingOctopus/comedot) and the [movement components of Unreal](https://dev.epicgames.com/documentation/en-us/unreal-engine/movement-components-in-unreal-engine). Only the ideas: all code is our own. None of them counts how often a script is used, so what is in more than one list came first.
+- Shoot, Bullet, Spawner, Carry, Wander, Sight, Explode, CameraShake, Conveyor, Ladder, DoubleJump, Stamina, Boost, Counter, Countdown, Appear, Sign and Respawn. See [Components](Components.md#use-a-ready-made-script).
+- Bullets and spawned objects are objects of the level that hide and come back. Nothing is made during play.
+- New for scripts: `Components::way` and `aim` (where the player goes and looks), `Act::Jump`, `boost`, `carry`, `shake`, and `hint` without a key.
+- **Fixed.** A script that moved a static object without components stopped the whole game. Now only that script stops, with a message.
+- **Fixed.** Breakable forgot its channel when a saved game went on. A Collect or Breakable that comes back works again.
+- Checks: a core test uses all eighteen; new example level Actions in `TestFeatures.ps1` on three APIs.
+
 ## 2026-12-23 (97) — Basic scripts, with character movement
 
 - Nine new scripts in `GameScripts/`: CharacterMovement, JumpPad, Teleport, Patrol, Health, Damage, Breakable, FallingPlatform and Magnet. See [Components](Components.md#use-a-ready-made-script).

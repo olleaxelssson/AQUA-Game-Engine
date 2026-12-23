@@ -8,7 +8,7 @@
 namespace engine {
 class Components;
 class FlatPlayer; // flat.hpp
-enum class Act : uint8_t { Use, Attack }; // What the player does with a key, besides moving.
+enum class Act : uint8_t { Use, Attack, Jump }; // What the player does with a key, besides moving.
 struct Rumble { // Of a controller, each 0 to 1. strong: the slow, heavy motor. weak: the fast, light one.
     float strong = 0, weak = 0;
 };
@@ -231,7 +231,14 @@ class Components {
     void place(Vec3 feet);     // The player goes there.
     void launch(float height); // Throws the player up to that height, in meters.
     void stride(const Stride& how); // How the player of a 3D level moves, until this level ends.
-    const Stride& stride() const;   // For the program that has the Character, for walk().
+    Stride stride() const;          // For the program that has the Character, for walk(). With what boost() did.
+    void boost(const Stride& times); // In this step only: the player of a 3D level moves this many times faster, higher and so on.
+    void carry(Vec3 velocity);      // In this step only: moves the player along, like a conveyor.
+    void shake(float meters);       // In this step only: the camera shakes. The strongest call wins.
+    // Where the player wants to go and looks. For the program that reads the keys, before each step, with press().
+    void steer(Vec3 way, Vec3 look);
+    Vec3 way() const; // In meters per second. Zero when no key is down.
+    Vec3 aim() const; // Length 1. In 2D, where the player went last.
     Vec3 middle() const;            // Of the player. Only when there is a walker().
     // For the program that has the Character, after each step: does what sendBack, checkpoint, place and launch asked.
     // home: the start, which a checkpoint changes. flat: in a 2D level.
@@ -243,6 +250,7 @@ class Components {
     bool held(Act act) const;                              // For behaviours.
     // In this step only: words for the player at the bottom of the picture, after the name of the key. Those of the nearest object show.
     void hint(Act act, const std::string& words, float distance);
+    void hint(const std::string& words, float distance); // The same without a key.
     void rumble(float strong, float weak); // In this step only: the controller vibrates. The strongest call wins.
     const Rumble& rumble() const;          // Of the last step, for the program that has the controller. See host/rumble.hpp.
     // Numbers that go along to the next level: health, coins, a key.

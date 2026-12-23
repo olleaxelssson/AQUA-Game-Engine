@@ -464,6 +464,8 @@
             wish = {}, ahead = side = 0;
         const bool still = typing || parts->film() || screens.menu();
         parts->press(Act::Use, !still && ui::IsKeyDown(ImGuiKey_E), "E"), parts->press(Act::Attack, !still && !ui::GetIO().WantCaptureMouse && ui::IsMouseDown(0), "Left mouse button");
+        parts->press(Act::Jump, !still && ui::IsKeyDown(ImGuiKey_Space), "Space");
+        parts->steer(flatWalker ? Vec3{side, ahead, 0} : wish, heading(walkYaw) * std::cos(walkPitch) + Vec3{0, std::sin(walkPitch), 0});
         const bool jumps = std::exchange(walkJump, false);
         walkVelocity = flatWalker ? flatWalker->walk(*walker, walkVelocity, side, ahead, ui::GetIO().KeyShift, jumps, ui::IsKeyDown(ImGuiKey_Space), dt)
                                   : engine::walk(*walker, walkVelocity, wish, jumps, dt, parts->stride());

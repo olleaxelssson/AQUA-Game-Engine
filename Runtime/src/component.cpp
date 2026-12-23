@@ -1044,7 +1044,9 @@ struct Components::Data {
     std::optional<Exit> leaving;
     std::optional<Vec3> checkpoint, placed;
     std::optional<float> launched;
-    Stride stride;
+    Stride stride, boost{1, 1, 1, 1};
+    Vec3 carry{}, way{}, aim{0, 0, 1};
+    float shake = 0, last = 1 / 120.f; // last: the length of the step.
     bool back = false;
     std::optional<Sequence::Frame> film; // Its line points into the Cutscene.
     std::set<size_t> actors;
@@ -1056,9 +1058,9 @@ struct Components::Data {
     std::optional<Follow> follow;
     std::optional<FlatView> flat;
     const Character* walker = nullptr; // Only during a step.
-    bool acts[2]{};                    // By Act.
+    bool acts[3]{};                    // By Act.
     Rumble rumble;
-    std::string keys[2], hint, hinted; // hint: for this step. hinted: what the picture shows.
+    std::string keys[3], hint, hinted; // hint: for this step. hinted: what the picture shows.
     float hintAt = INFINITY;
     std::vector<Control> hintParts;
     void showHint() {
@@ -1314,7 +1316,7 @@ std::optional<Air> Components::light(Level& level) const {
 void Components::step(float dt, const Character* walker) {
     auto& d = *data;
     d.air.rain = d.air.snow = d.air.clouds = 0, d.air.seconds += dt;
-    d.rumble = {};
+    d.rumble = {}, d.boost = {1, 1, 1, 1}, d.carry = {}, d.shake = 0, d.last = dt;
     d.walker = walker;
     for (auto& [i, motion] : d.motions)
         motion.shapes.clear();
@@ -1380,9 +1382,29 @@ void Components::checkpoint(Vec3 feet) { data->checkpoint = feet; }
 void Components::place(Vec3 feet) { data->placed = feet; }
 void Components::launch(float height) { data->launched = std::max(height, 0.f); }
 void Components::stride(const Stride& how) { data->stride = how; }
-const Stride& Components::stride() const { return data->stride; }
+Stride Components::stride() const {
+    auto &s = data->stride, &b = data->boost;
+    return {s.speed * b.speed, s.run * b.run, s.jump * b.jump, s.gravity * b.gravity};
+}
+void Components::boost(const Stride& t) {
+    auto& b = data->boost;
+    b = {b.speed * t.speed, b.run * t.run, b.jump * t.jump, b.gravity * t.gravity};
+}
+void Components::carry(Vec3 velocity) { data->carry = data->carry + velocity; }
+void Components::shake(float meters) { data->shake = std::max(data->shake, meters); }
+void Components::steer(Vec3 way, Vec3 look) {
+    data->way = way;
+    if (plane() == Plane::None)
+        data->aim = unit(look);
+    else if (length(way) > 0 || data->aim.z)
+        data->aim = unit(way, {1, 0, 0});
+}
+Vec3 Components::way() const { return data->way; }
+Vec3 Components::aim() const { return data->aim; }
 Vec3 Components::middle() const { return walker()->feet() + Vec3{0, plane() == Plane::None ? .9f : plane() == Plane::Side ? .5f : 0, 0}; }
 void Components::settle(Character& body, Vec3& velocity, Vec3& home, FlatPlayer* flat) {
+    if (length(data->carry) > 0)
+        body.move(data->carry, data->last, body.grounded());
     auto placed = std::exchange(data->placed, {});
     const auto launched = std::exchange(data->launched, {});
     if (data->checkpoint)
@@ -1392,7 +1414,7 @@ void Components::settle(Character& body, Vec3& velocity, Vec3& home, FlatPlayer*
     if (placed)
         body.place(*placed), velocity = {};
     else if (launched)
-        velocity.y = flat ? flat->launch(*launched) : data->stride.rise(*launched);
+        velocity.y = flat ? flat->launch(*launched) : stride().rise(*launched);
 }
 const std::optional<Vec3>& Components::checkpoint() const { return data->checkpoint; }
 void Components::press(Act act, bool held, std::string key) { data->acts[size_t(act)] = held, data->keys[size_t(act)] = std::move(key); }
@@ -1408,6 +1430,10 @@ const Rumble& Components::rumble() const { return data->rumble; }
 void Components::hint(Act act, const std::string& words, float distance) {
     if (distance < data->hintAt)
         data->hintAt = distance, data->hint = data->keys[size_t(act)].empty() ? words : data->keys[size_t(act)] + ": " + words;
+}
+void Components::hint(const std::string& words, float distance) {
+    if (distance < data->hintAt)
+        data->hintAt = distance, data->hint = words;
 }
 bool Components::held(Act act) const { return data->acts[size_t(act)]; }
 bool Components::sentBack() { return std::exchange(data->back, false); }
@@ -1533,10 +1559,12 @@ std::optional<Camera> Components::view(const Character* walker, float yaw, float
     auto& d = *data;
     if (d.film && d.film->camera)
         return d.film->camera;
+    const float t = d.air.seconds * 40;
+    const Vec3 shaken = Vec3{std::sin(t), std::sin(t * 1.37f + 1), 0} * d.shake;
     if (d.level.plane != Plane::None) {
         const auto& view = look();
         Camera out;
-        out.target = (d.flat || !walker ? view : FlatView{walker->feet()}).centre(aspect);
+        out.target = (d.flat || !walker ? view : FlatView{walker->feet()}).centre(aspect) + shaken;
         out.eye = out.target - Vec3{0, 0, 200}, out.farPlane = 400, out.ortho = view.size;
         out.clear = 255;
         for (int k = 0; k < 3; k++)
@@ -1553,6 +1581,8 @@ std::optional<Camera> Components::view(const Character* walker, float yaw, float
         auto wall = d.physics.raycast(out.eye, look * -1.f, d.follow->distance + .25f);
         out.eye = out.eye - look * (wall ? std::max(.1f, wall->distance - .25f) : d.follow->distance);
     }
+    const Vec3 moved = Vec3{std::cos(yaw), 0, -std::sin(yaw)} * shaken.x + Vec3{0, shaken.y, 0};
+    out.eye = out.eye + moved, out.target = out.target + moved;
     return out;
 }
 const std::optional<Sequence::Frame>& Components::film() const { return data->film; }
@@ -1618,6 +1648,8 @@ void Components::move(size_t index, Vec3 position, Vec3 rotation) {
     auto& o = data->level.objects.at(index);
     if (o.body == Body::Dynamic)
         throw std::invalid_argument("Physics moves a dynamic body");
+    if (o.body == Body::Fixed && o.components.empty()) // Physics made it for good.
+        throw std::invalid_argument(o.name + " is static and has no component, so it cannot move");
     if (!std::isfinite(length(position)) || !std::isfinite(length(rotation)))
         throw std::invalid_argument("Invalid position");
     o.transform.position = position, o.transform.rotation = rotation;

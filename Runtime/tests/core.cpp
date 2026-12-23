@@ -2904,6 +2904,115 @@ int run(int argc, char** argv) {
             go({70, 0, 0}), play(60);
             CHECK(near(parts.object(12).transform.position, {70, .9f, 0}, .05f))
         }
+        {
+            // Those that shoot, bring, carry and count.
+            auto text = [](const char* type, std::map<std::string, float> values, const char* words) { return Component{type, std::move(values), "", words}; };
+            Level l;
+            l.objects = {thing("Floor", {0, -.5f, 0}, {400, 1, 400}, Body::Fixed),
+                         thing("Hero", {0, 1, 0}, {1, 1, 1}, Body::None, {{"CharacterMovement", {}}, {"DoubleJump", {}}, {"Stamina", {{"seconds", 1}, {"rest", 1}}}, {"Health", {}}, text("Shoot", {{"every", .1f}}, "Shot")}),
+                         thing("Shot", {0, -9, 0}, {.2f, .2f, .2f}, Body::Dynamic, {{"Bullet", {}}}),
+                         thing("Shot", {0, -9, 0}, {.2f, .2f, .2f}, Body::Dynamic, {{"Bullet", {}}}),
+                         thing("Target", {0, 1, 12}, {2, 2, .3f}, Body::Fixed, {{"Breakable", {{"hits", 2}, {"channel", 5}}}}),
+                         thing("Score", {}, {1, 1, 1}, Body::None, {text("Counter", {{"channel", 5}, {"amount", 10}, {"goal", 10}, {"done", 6}}, "score")}),
+                         thing("Bridge", {0, 1, 60}, {1, 1, 1}, Body::Fixed, {{"Appear", {{"channel", 6}}}}),
+                         thing("Turret", {50, 1, 8}, {1, 1, 1}, Body::Fixed, {text("Shoot", {{"who", 1}, {"every", 5}}, "Shell"), {"Sight", {{"channel", 7}, {"angle", 90}}}}),
+                         thing("Shell", {0, -9, 0}, {.2f, .2f, .2f}, Body::Dynamic, {{"Bullet", {{"damage", 30}}}}),
+                         thing("Nest", {80, 2, 0}, {1, 1, 1}, Body::None, {text("Spawner", {{"every", .5f}}, "Egg")}),
+                         thing("Egg", {0, -9, 0}, {.5f, .5f, .5f}, Body::Dynamic), thing("Egg", {0, -9, 0}, {.5f, .5f, .5f}, Body::Fixed, {{"Damage", {}}}),
+                         thing("Crate", {100, .26f, 1.5f}, {.5f, .5f, .5f}, Body::Dynamic, {{"Carry", {}}, {"Respawn", {}}}),
+                         thing("Belt", {120, .05f, 0}, {4, .1f, 20}, Body::Fixed, {{"Conveyor", {}}}),
+                         thing("Load", {121, .4f, -5}, {.5f, .5f, .5f}, Body::Dynamic),
+                         thing("Ladder", {140, 2, .5f}, {1, 4, 1}, Body::Fixed, {{"Ladder", {}}}),
+                         thing("Drink", {160, 1, 0}, {1, 1, 1}, Body::Fixed, {{"Boost", {{"speed", 2}, {"seconds", 1}, {"back", 1}}}}),
+                         thing("Barrel", {180, .5f, 0}, {1, 1, 1}, Body::Fixed, {{"Explode", {{"channel", 9}}}, {"CameraShake", {{"channel", 9}}}}),
+                         thing("Ball", {182, .3f, 0}, {.5f, .5f, .5f}, Body::Dynamic),
+                         thing("Sheep", {0, 1, -60}, {1, 1, 1}, Body::None, {{"Wander", {{"wait", 0}, {"speed", 5}}}}),
+                         thing("Clock", {}, {1, 1, 1}, Body::None, {{"Countdown", {{"seconds", 3}, {"channel", 10}, {"done", 11}}}}),
+                         thing("Rock", {0, -9, 0}, {1, 1, 1}, Body::Fixed), thing("Quarry", {}, {1, 1, 1}, Body::None, {text("Spawner", {}, "Rock")}),
+                         thing("Mine", {190, 1, 0}, {1, 1, 1}, Body::None, {text("Spawner", {{"every", .5f}, {"wide", 0}, {"deep", 0}}, "Gem")}),
+                         thing("Gem", {0, -9, 0}, {.5f, .5f, .5f}, Body::None, {{"Collect", {{"channel", 20}, {"need", 9}}}}),
+                         thing("Post", {200, 1, 0}, {1, 1, 1}, Body::None, {text("Sign", {}, "Hello")})};
+            l.objects[1].model = "@bean", l.objects[15].trigger = l.objects[16].trigger = true;
+            Physics sim(l);
+            Components parts(sim);
+            CHECK(parts.running() == 27)
+            Character who(sim, {0, 0, 0});
+            Vec3 velocity, home{0, 0, 0}, wish, look{0, 0, 1};
+            float top = 0;
+            bool jump = false;
+            auto play = [&](int steps) {
+                top = 0;
+                for (int i = 0; i < steps; i++) {
+                    parts.press(Act::Jump, jump), parts.steer(wish, look);
+                    velocity = walk(who, velocity, wish, jump && !i, 1 / 120.f, parts.stride());
+                    parts.step(1 / 120.f, &who);
+                    parts.settle(who, velocity, home);
+                    top = std::max(top, who.feet().y);
+                }
+            };
+            auto go = [&](Vec3 to) { who.place(to), velocity = {}, wish = {}, jump = false, look = {0, 0, 1}; };
+            auto health = [&] { return parts.kept("health"); };
+            play(2);
+            CHECK(parts.hidden().contains(2) && parts.hidden().contains(8) && parts.hidden().contains(6) && parts.hidden().contains(10))
+            parts.press(Act::Attack, true), play(90), parts.press(Act::Attack, false);
+            CHECK(parts.hidden().contains(4) && parts.kept("score") == 10 && parts.on(6) && !parts.hidden().contains(6))
+            play(370);
+            CHECK(parts.hidden().contains(2) && parts.hidden().contains(3) && health() == 100) // The bullets are back, and did not hurt the one who fired.
+            jump = true, play(25), jump = false, play(5);
+            jump = true, play(60);
+            CHECK(top > 1.4f && top < 2.1f)
+            jump = false, play(120), jump = true, play(90);
+            CHECK(std::abs(top - 1) < .1f) // The key stays down: one jump.
+            go({0, 0, 20}), play(120), wish = {6.5f, 0, 0}, play(130);
+            CHECK(parts.kept("stamina") < 30 && parts.stride().run == parts.stride().speed)
+            wish = {}, play(150);
+            CHECK(parts.kept("stamina") == 100 && parts.stride().run > 6)
+            go({50, 0, 0}), play(100);
+            CHECK(health() == 70 && !parts.on(7)) // The turret looks away, and Shoot does not mind.
+            go({50, 0, 14}), play(5);
+            CHECK(parts.on(7))
+            go({80, 0, 5}), play(80);
+            CHECK(!parts.hidden().contains(10) && !parts.hidden().contains(11) && sim.position(10).x > 77 && sim.position(10).x < 83)
+            go({100, 0, 0}), play(5), parts.press(Act::Use, true), play(60);
+            CHECK(sim.position(12).y > .9f && std::abs(sim.position(12).z - 1.6f) < .2f)
+            look = {1, 0, 0}, play(60);
+            CHECK(std::abs(sim.position(12).x - 101.6f) < .2f)
+            parts.press(Act::Attack, true), play(1), parts.press(Act::Attack, false), parts.press(Act::Use, false), play(60);
+            CHECK(sim.position(12).x > 103)
+            sim.pose(12, {{100, -30, 0}, {0, 0, 0, 1}, {}, {}}), play(2);
+            CHECK(near(sim.position(12), {100, .26f, 1.5f}, .1f))
+            go({120, .1f, -5}), play(120);
+            CHECK(std::abs(who.feet().z + 3) < .3f && sim.position(14).z > -1)
+            go({140, 0, 0}), wish = {0, 0, .5f}, play(120);
+            CHECK(who.feet().y > 2 && who.feet().y < 2.8f)
+            const float high = who.feet().y;
+            wish = {}, play(60);
+            CHECK(std::abs(who.feet().y - high) < .1f)
+            wish = {0, 0, -.1f}, play(60);
+            CHECK(who.feet().y < high - 1)
+            go({160, 0, 0}), play(10);
+            CHECK(parts.stride().speed == 6.4f && parts.hidden().contains(16))
+            go({165, 0, 0}), play(130);
+            CHECK(parts.stride().speed == 3.2f && parts.hidden().contains(16))
+            play(120);
+            CHECK(!parts.hidden().contains(16))
+            go({180, 0, -2}), play(2);
+            const auto calm = parts.view(&who, 0, 0, 70)->eye;
+            parts.send(9, true), play(3);
+            CHECK(parts.hidden().contains(17) && health() < 70 && health() > 30 && sim.velocity(18).x > 3 && velocity.y > 1 && !near(parts.view(&who, 0, 0, 70)->eye - who.feet(), calm - Vec3{180, 0, -2}, .001f))
+            const auto from = parts.object(19).transform.position;
+            CHECK(length(from - Vec3{0, 1, -60}) < 5.1f && length(from - Vec3{0, 1, -60}) > 0)
+            parts.send(10, true), play(130);
+            CHECK(parts.kept("time") == 2 && !parts.on(11))
+            play(240);
+            CHECK(parts.on(11))
+            go({200, 0, 0}), play(2);
+            CHECK(!parts.controls().empty())
+            go({190, 0, 0}), play(200);
+            CHECK(parts.kept("taken 20") >= 3) // The same gem, again and again.
+            go({210, 0, 0}), play(2);
+            CHECK(parts.controls().empty() && parts.running() == 27)
+        }
         std::cout << "Components passed\n";
         {
             // Sounds: files, where they come from, what starts them, and levels.

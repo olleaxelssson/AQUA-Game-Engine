@@ -201,7 +201,7 @@ struct EditorCheck {
             click(44, "Focus");
             click(54, "tools");
             click(64, "scripts");
-            drag(76, "script:Door", where["row:3"]);
+            drag(76, "script:Appear", where["row:3"]);
             drag(112, "script:Blink", where["view"]);
             click(148, "tools");
             click(158, "scripts"); // Closes it.

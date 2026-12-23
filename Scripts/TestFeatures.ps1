@@ -31,6 +31,10 @@ $features=@(
       click='Jump pad';clicks='transform|material|slide:value height|Undo|slide:value height|Save'
       clicked='(?m) JumpPad 1 height (?!3$)'
       moves={param($p) [Math]::Abs($p['Hero'][1]-1) -lt .05 -and $p['Guard'][0] -gt -7}}
+    @{name='Actions';frame=60;edit='select Turret','component Shoot every 2';has='(?m) Shoot .*every 2 ','(?m)^\d+ 0 "Shell"$'
+      click='Belt';clicks='transform|material|slide:value x|Undo|slide:value z|Save'
+      clicked='(?m) Conveyor \d .*z (?!3$)'
+      moves={param($p) [Math]::Abs($p['Hero'][1]-1) -lt .05 -and [Math]::Abs($p['Crate'][1]-.4) -lt .05}}
     @{name='Settings';frame=60;edit='select Title','component Text text "Game settings" size 40';has='(?m)^TEXTS \d+$','(?m)^\d+ 0 "Game settings"$'
       click='Door switch';clicks='transform|material|slide:value x|Undo|slide:value y|text Toggle|type: now|Save|Play|key:Tab|screen Door switch'
       clicked='(?m) Toggle .* x 32 y (?!264$)','(?m)^\d+ 0 "Open.* now.*"$'
