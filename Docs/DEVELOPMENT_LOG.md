@@ -2,6 +2,15 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-23 (93) — Soft change from mesh to impostor
+
+- With **Impostor when far**, an object does not jump from mesh to impostor any more. In a band of 15 % before the switch both are drawn, and each pixel belongs to one of them (`fade.sh`, interleaved gradient noise). There is no blending, so depth, ambient occlusion and the order of the draws stay correct.
+- The size on the screen alone decides, so there is no time and no state for each plant. `matrix[3]` of an instance has the part of the pixels that the mesh gets.
+- Only meshes in the band use the new shaders `vs_manyfade`, `fs_litfade` and `fs_prepassfade`. All others keep the shaders without `discard`.
+- Measured on a tree of DetailTests: the switch changed the picture by 0.118 (mean of 255) in one step. Now it is spread over the band, and no step of 1 % of the distance changes more than 0.04, the same as before the band.
+- Cost on the Forest level at 1280 x 720, three runs for each: about 0.1 ms of GPU time, and with 10,000 trees up to 0.3 ms on Vulkan. That is near the noise of the measurement.
+- New check in DetailTests on three APIs: only the mesh, then both without holes, then only the impostor.
+
 ## 2026-12-23 (92) — Less graphics memory for impostors
 
 - An impostor had four maps of 5.8 MB each. For an object without a surface, occlusion or emission texture, two of them were only white. These maps are now not made, and one white pixel takes their place.

@@ -14,6 +14,7 @@ vec4 v_tint : TEXCOORD6 = vec4(1.0,1.0,1.0,1.0);
 vec4 v_col0 : TEXCOORD7 = vec4(1.0,0.0,0.0,0.0);
 vec4 v_col1 : TEXCOORD8 = vec4(0.0,1.0,0.0,0.0);
 vec4 v_col2 : TEXCOORD9 = vec4(0.0,0.0,1.0,0.0);
+float v_fade : TEXCOORD10 = 0.0;
 vec4 i_data0 : TEXCOORD31;
 vec4 i_data1 : TEXCOORD30;
 vec4 i_data2 : TEXCOORD29;

@@ -47,6 +47,7 @@ bx::Vec3 vec(Vec3 v) { return {v.x, v.y, v.z}; }
 // Impostor pictures: a grid of views, each with an empty border so that two mipmaps do not mix neighbors.
 constexpr int pictures = 13, picture = 80, border = 4;
 constexpr float used = 1 - 2.f * border / picture;
+constexpr float fadeBand = .15f; // From this much larger than the switch down to it, an object changes from mesh to impostor.
 constexpr float stretch = 2; // Screen pixels for each pixel of a picture. At 3, trees look blurred.
 bx::Vec3 octDir(float x, float y) { // As in impostor.sh.
     x = x * 2 - 1, y = y * 2 - 1;
@@ -173,7 +174,7 @@ DetailedMesh loadDetailed(const std::string& key) {
     return withDetail(std::move(v));
 }
 struct Instance { // i_data0 to 4 of the shaders.
-    float matrix[16], tint[4];
+    float matrix[16], tint[4]; // matrix[3]: while an object changes to its impostor, the part of the pixels that its mesh gets.
 };
 Instance instance(const float* matrix, const Material& m, float shade = 1) {
     Instance out;
@@ -372,8 +373,9 @@ struct Lighting::Data {
         int level;
         const Impostor* impostor = nullptr;
         const Material* material = nullptr; // Not set for shadows.
+        bool fading = false; // The mesh of an object that also has its impostor drawn.
         bool operator<(const Look& o) const {
-            auto first = [](const Look& l) { return std::tie(*l.model, l.level, l.impostor); };
+            auto first = [](const Look& l) { return std::tie(*l.model, l.level, l.impostor, l.fading); };
             if (material == o.material || first(*this) != first(o) || !material || !o.material)
                 return first(*this) < first(o);
             auto rest = [](const Material& m) {
@@ -387,6 +389,7 @@ struct Lighting::Data {
         const Shape* shape;
         int level = 0;
         const Impostor* flat = nullptr;
+        float mesh = 0; // With flat: the part of the pixels that still shows the mesh.
         bool none = false;
     };
     using Batches = std::map<Look, std::vector<Instance>>;
@@ -609,7 +612,7 @@ struct Lighting::Data {
             auto& o = level.objects[i];
             if (!s.grassCounts.empty() || !far || s.radius <= 0)
                 return nullptr;
-            if (!wants && (!o.impostor || detail <= 0 || 2 * s.radius * scale * perMeter > detail * stretch * used * picture * distance))
+            if (!wants && (!o.impostor || detail <= 0 || 2 * s.radius * scale * perMeter > (1 + fadeBand) * detail * stretch * used * picture * distance))
                 return nullptr;
             if (!known[i]) { // Thousands of plants ask for the same object.
                 known[i] = true;
@@ -636,6 +639,8 @@ struct Lighting::Data {
             if (o.details.empty() || (detail <= 0 && !(forced && forced->first == i))) {
                 c.level = pickLevel(*shape, scale, distance);
                 c.flat = o.details.empty() ? pickImpostor(i, *shape, scale, distance) : nullptr;
+                if (c.flat)
+                    c.mesh = std::clamp((high() * height / (detail * stretch * used * picture) - 1) / fadeBand, 0.f, 1.f);
                 return c;
             }
             step = forced && forced->first == i ? std::clamp(forced->second, 0, int(o.details.size())) : pickDetail(o.details, high() / detail, step, o.detailBand);
@@ -655,6 +660,7 @@ struct Lighting::Data {
             size_t object;
             Look look;
             const Bounds* box;
+            float mesh; // See Choice.
         };
         std::vector<Seen> inView; // Until all walls are known.
         // A test costs as much as some 200 triangles, and all walls as some 200,000. Simple objects are drawn faster than tested.
@@ -690,10 +696,10 @@ struct Lighting::Data {
                 counted.culled++;
             else {
                 const bool blades = !pick.shape->grassCounts.empty(); // They move out of their box.
-                const auto count = pick.flat ? 6 : pick.shape->levels[pick.level].count;
+                const auto count = pick.flat && !pick.mesh ? 6 : pick.shape->levels[pick.level].count;
                 const bool test = hiding && !blades && count >= worth;
                 testable += test ? count : 0;
-                inView.push_back({i, {pick.model, pick.level, pick.flat, &o.material}, test ? &box : nullptr});
+                inView.push_back({i, {pick.model, pick.level, pick.flat, &o.material}, test ? &box : nullptr, pick.mesh});
                 // A wall is drawn with all its triangles, and with few.
                 const float size = 2 * round * perMeter / (height * std::max(distance - round, cam.nearPlane));
                 if (hiding && size > .3f && !blades && !pick.level && !pick.flat && o.details.empty())
@@ -730,12 +736,21 @@ struct Lighting::Data {
             if (s.box && hides(*s.box, poses[s.object]))
                 counted.culled++, counted.hidden++;
             else
-                seen[s.look].push_back(instance(poses[s.object].m, level.objects[s.object].material));
+                queue(seen[s.look], s.look, instance(poses[s.object].m, level.objects[s.object].material), s.mesh);
         shown = visible;
         for (auto& [i, ground] : grounds)
             if (visible[i] && !ground.roots.empty())
                 gatherPlants(level, poses, i, ground, vec(cam.eye), camera, suns, receivers, choose, pickShadow);
         return wanted;
+    }
+    // Adds an object to its draw. While it changes to its impostor, also to the draw of its mesh.
+    void queue(std::vector<Instance>& draw, Look look, Instance one, float mesh) {
+        one.matrix[3] = mesh;
+        draw.push_back(one);
+        if (mesh > 0) {
+            look.impostor = nullptr, look.fading = true;
+            seen[look].push_back(one);
+        }
     }
     struct Wall { // A large solid object in view, for what it hides.
         float size, distance;
@@ -866,7 +881,7 @@ struct Lighting::Data {
                         Look look{pick.model, pick.level, pick.flat, &o.material};
                         if (!p.seen || look.level != p.look.level || look.impostor != p.look.impostor || look.model != p.look.model)
                             p.look = look, p.seen = &seen[look];
-                        p.seen->push_back(drawn);
+                        queue(*p.seen, look, drawn, pick.mesh);
                     }
                     for (int k = 0; k < 3; k++) {
                         if (!sun[k])
@@ -1218,6 +1233,8 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     d.extra["depth"] = program(root, "farpass", "impostor");
     d.extra["many"] = program(root, "lit", "many");
     d.extra["many depth"] = program(root, "prepass", "many");
+    d.extra["fade"] = program(root, "litfade", "manyfade");
+    d.extra["fade depth"] = program(root, "prepassfade", "manyfade");
     d.extra["grass"] = program(root, "lit", "grass");
     d.extra["grass depth"] = program(root, "prepass", "grass");
     d.extra["grass shadow"] = program(root, "", "grassdepth");
@@ -2098,7 +2115,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         const bool blades = !d.shapes.at(*look.model).grassCounts.empty();
         if (blades && !d.vertices(*look.model, uint8_t(look.level)))
             continue;
-        const bool flat = look.impostor, one = copies.size() == 1 && !flat && !blades;
+        const bool flat = look.impostor, one = copies.size() == 1 && !flat && !blades && !look.fading;
         uint32_t count = one ? 1 : d.setInstances(copies);
         stats.dropped += uint32_t(copies.size()) - count;
         if (!count)
@@ -2146,9 +2163,9 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             bgfx::setUniform(u.at("u_grass"), d.grassUniform);
             bgfx::submit(color, d.extra.at(depth ? "grass depth" : "grass"));
         } else
-            bgfx::submit(color, flat ? d.extra.at(depth ? "depth" : nearest != UINT16_MAX ? "color after depth" : "color") : one ? (depth ? d.prepass : d.lit) : d.extra.at(depth ? "many depth" : "many"));
+            bgfx::submit(color, flat ? d.extra.at(depth ? "depth" : nearest != UINT16_MAX ? "color after depth" : "color") : one ? (depth ? d.prepass : d.lit) : d.extra.at(look.fading ? (depth ? "fade depth" : "fade") : depth ? "many depth" : "many"));
         stats.draws++;
-        stats.objects += count;
+        stats.objects += look.fading ? 0 : count; // Its impostor counts.
         stats.impostors += flat ? count : 0;
         stats.triangles += vertices / 3 * count;
     }

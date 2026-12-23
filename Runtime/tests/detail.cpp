@@ -266,12 +266,14 @@ void exercise(const std::filesystem::path& runtime, const std::string& name, con
     for (size_t i = 0; i < forest.objects.size(); ++i)
         if (forest.objects[i].impostor)
             impostorObjects.push_back(i);
+    bool smooth = true;
     auto shoot = [&](float detail, bool pictures, const char* file, int frames = 40) {
         for (auto i : impostorObjects)
             forest.objects[i].impostor = pictures;
         light.detail(detail);
         Shot s;
         PostSettings post;
+        post.antialias = smooth;
         std::vector<double> gpu, submit;
         // Let asynchronous GPU timings settle after switching modes and baking the atlases.
         for (int i = frames < 40 ? 0 : -40; i < frames; i++) {
@@ -514,6 +516,37 @@ void exercise(const std::filesystem::path& runtime, const std::string& name, con
             o.material.occlusion = o.material.surface = "@white", o.material.emission = all ? "@white" : "";
         auto white = shoot(1, true, all ? "white-all" : "white-surface", 8);
         CHECK(white.stats.impostors == plain.stats.impostors && differ(plain, white) < .01);
+    }
+    {
+        // One tree on its way: mesh, then both without holes, then only the impostor.
+        auto keep = forest;
+        auto old = cam;
+        size_t tree = impostorObjects.front();
+        for (size_t i = 0; i < forest.objects.size(); i++)
+            forest.objects[i].visible = i == tree;
+        smooth = false; // FXAA mixes the background into the edge.
+        cam.clear = 0xff00ffff, cam.target = forest.objects[tree].transform.position, cam.eye = cam.target, cam.eye.z -= 100;
+        light.show(Lighting::View::Normals);
+        shoot(1, true, "fade-size", 3);
+        const float limit = 100 * light.detailOf(tree).size * H / 144; // Where the impostor is alone.
+        auto at = [&](float larger, float detail, bool pictures, const char* file) {
+            cam.eye.z = cam.target.z - limit / larger;
+            return shoot(detail, pictures, file, 5);
+        };
+        auto close = at(1.2f, 1, true, "fade-near"), both = at(1.05f, 1, true, "fade-both"), mesh = at(1.05f, 1, false, "fade-mesh"), alone = at(1.05f, 1.2f, true, "fade-impostor"), away = at(.95f, 1, true, "fade-far");
+        CHECK(!close.stats.impostors && close.stats.objects == 1 && away.stats.impostors == 1 && away.stats.triangles == 2);
+        CHECK(both.stats.impostors == 1 && both.stats.objects == 1 && both.stats.triangles == mesh.stats.triangles + 2 && alone.stats.triangles == 2);
+        CHECK(differ(both, mesh) > 0 && differ(both, alone) > 0);
+        size_t shown = 0, holes = 0;
+        auto empty = [&](const Shot& s, int x, int y) { auto* p = &s.pixels[(size_t(y) * W + x) * 4]; return p[0] > 200 && p[1] < 60 && p[2] > 200; };
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++)
+                if (!empty(mesh, x, y) && !empty(alone, x, y))
+                    shown++, holes += empty(both, x, y);
+        std::cout << "changing: " << shown << " pixels, " << holes << " holes, from mesh " << differ(both, mesh) << ", from impostor " << differ(both, alone) << "\n";
+        CHECK(shown > 1000 && !holes);
+        light.show(Lighting::View::Shaded);
+        smooth = true, forest = keep, cam = old;
     }
     if (!folder.empty()) {
         light.show(Lighting::View::Normals);

@@ -21,7 +21,7 @@ Use impostors for objects that repeat and that you see from a distance, such as 
 
 For many objects, select them and run `impostor 1` in the command line. In code, set `Object::impostor`.
 
-- At the default LOD error, an impostor can replace a mesh when its projected bounding sphere is at most 144 pixels wide.
+- At the default LOD error, an impostor can replace a mesh when its projected bounding sphere is at most 144 pixels wide. From 15 % larger down to that size, the object changes softly: the mesh and the impostor share its pixels.
 - Objects can have different positions, scales, colors and roughness and stay in one draw.
 - Each combination of mesh and textures uses about 12 MB of graphics memory. A surface or occlusion texture adds 6 MB, and an emission texture adds 6 MB. Do not use impostors for objects that occur one time.
 - The engine makes one set of pictures in each frame. It makes the set again when the mesh or a texture changes.
@@ -76,7 +76,8 @@ The mean difference from the full picture is less than 1 of 255. To repeat this,
 
 ## Limits
 
-- The change from mesh to impostor is immediate. It does not fade.
+- The change from mesh to impostor is soft only with **Impostor when far**. Steps of a detail group, and steps between levels of detail, change at once.
+- An object that stays at the distance of the change shows a mix of both, with a fine pattern of pixels.
 - `Lighting::draw` does not use impostors. `Lighting::render` does.
 - Shadows of impostors come from the mesh, with levels of detail.
 - A level holds at most 8,192 objects. For more, use plants: see [Terrain.md](Terrain.md).

@@ -1,5 +1,5 @@
 $input a_position, i_data0, i_data1, i_data2, i_data3, i_data4
-$output v_world, v_norm, v_grid, v_tint, v_col0, v_col1, v_col2
+$output v_world, v_norm, v_grid, v_tint, v_col0, v_col1, v_col2, v_fade
 #include <bgfx_shader.sh>
 #include "impostor.sh"
 uniform vec4 u_eyeRough;
@@ -22,6 +22,7 @@ void main(){
     v_world=p;
     v_norm=p-eye;
     v_tint=i_data4;
+    v_fade=i_data0.w;
     v_col0=vec4(a,i_data3.x);
     v_col1=vec4(b,i_data3.y);
     v_col2=vec4(c,i_data3.z);
