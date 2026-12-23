@@ -508,7 +508,7 @@
         check.mark("snap");
         ui::SetItemTooltip("Snap to steps. Hold Ctrl while dragging to invert");
         ui::SameLine(0, 4 * s);
-        if (flatButton((tool == 2 ? std::format("{:.0f}\u00b0", snapAngle) : tool == 3 ? std::format("{:.2f} x", snapScale) : std::format("{:.2f} m", snapMove)).append("###step").c_str()))
+        if (flatButton((tool == 2 ? std::format("{:.0f}\xC2\xB0", snapAngle) : tool == 3 ? std::format("{:.2f} x", snapScale) : std::format("{:.2f} m", snapMove)).append("###step").c_str()))
             ui::OpenPopup("Snap settings");
         check.mark("snap settings");
         ui::SetItemTooltip("The steps of Snap");

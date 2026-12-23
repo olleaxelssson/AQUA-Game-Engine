@@ -27,6 +27,10 @@
         if (reinterpret_cast<intptr_t>(ShellExecuteW(nullptr, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) <= 32)
             ShellExecuteW(nullptr, L"open", L"notepad.exe", (L"\"" + path + L"\"").c_str(), nullptr, SW_SHOWNORMAL); // No program for .cpp files.
     }
+    static void freeForPlayer(Object& o, const ComponentType* type) {
+        if (type && type->player) // The player has a body of its own.
+            o.body = Body::None, o.trigger = false;
+    }
     // Adds the component to every selected object that can have it.
     void addComponent(const std::string& type) {
         auto next = level;
@@ -37,17 +41,24 @@
                 continue;
             auto& o = next.objects[i];
             Component c{type, {}};
+            auto* known = findComponent(type);
+            const auto before = o;
+            freeForPlayer(o, known);
             if (o.role != GameRole::None)
                 reason = "Gameplay objects cannot have components";
             else if (o.components.size() >= 8)
                 reason = "An object can have 8 components";
-            else if (auto problem = findComponent(type) ? componentProblem(o, c) : ""; !problem.empty())
+            else if (auto problem = known ? componentProblem(o, c) : ""; !problem.empty())
                 reason = problem;
-            else
+            else {
                 o.components.push_back(c), n++;
+                continue;
+            }
+            o = before;
         }
         if (!n)
             throw std::runtime_error(reason);
+        removeInvalidJoints(next); // To a body that is gone now.
         next.validate();
         history(level);
         level = std::move(next);
@@ -335,7 +346,7 @@
             c.text = text;
         changed();
         check.mark("text " + c.type);
-        ui::SetItemTooltip(c.type == "Agent" ? "The name of an object, or player" : c.type == "Press" ? "What the key does, such as Open the door. The player sees it near the object, after the name of the key." : c.type == "Slider" ? "The kept number that it changes, such as setting.sound" : "{coins} shows the kept number coins. Ctrl+Enter begins a line.");
+        ui::SetItemTooltip(c.type == "Agent" ? "The name of an object, or player" : c.type == "Press" ? "What the key does, such as Open the door. The player sees it near the object, after the name of the key." : c.type == "Slider" ? "The kept number that it changes, such as setting.sound" : c.type != "Text" && c.type != "Button" && c.type != "Toggle" ? findComponent(c.type)->help.c_str() : "{coins} shows the kept number coins. Ctrl+Enter begins a line.");
         ui::PopID();
     }
     void componentFile(Component& c, const std::string& type, float label) {

@@ -1057,12 +1057,12 @@ Vec3 Character::feet() const {
 }
 void Character::place(Vec3 feet) { data->body->SetPosition(j(feet)); }
 bool Character::grounded() const { return data->body->GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround; }
-Vec3 walk(Character& body, Vec3 velocity, Vec3 wish, bool jump, float dt) {
-    bool ground = body.grounded();
+Vec3 walk(Character& body, Vec3 velocity, Vec3 wish, bool jump, float dt, const Stride& stride) {
+    bool ground = body.grounded() && velocity.y <= 0; // Not when something threw it up.
     auto v = mix(flat(velocity), wish, approach(ground ? 12.f : 2.f, dt));
-    v.y = ground ? std::max(velocity.y, 0.f) : velocity.y - 18 * dt;
+    v.y = ground ? 0 : velocity.y - stride.gravity * dt;
     if (ground && jump)
-        v.y = 6, ground = false;
+        v.y = stride.rise(stride.jump), ground = false;
     float before = body.feet().y;
     body.move(v + (ground ? body.floorVelocity() : Vec3{}), dt, ground);
     if (v.y > 0 && body.feet().y - before < v.y * dt / 2)

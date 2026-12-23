@@ -402,10 +402,8 @@
             walkStep(float(clock.step));
         if (parts) {
             parts->step(float(clock.step), walker ? &*walker : nullptr);
-            if (auto& reached = parts->checkpoint())
-                walkStart = *reached;
-            if (parts->sentBack() && walker)
-                walker->place(walkStart), walkVelocity = {};
+            if (walker)
+                parts->settle(*walker, walkVelocity, walkStart, flatWalker ? &*flatWalker : nullptr);
         } else
             sim->step(float(clock.step));
     }
@@ -461,14 +459,14 @@
         auto forward = heading(walkYaw);
         Vec3 wish = forward * ahead + Vec3{forward.z, 0, -forward.x} * side;
         if (length(wish) > 0)
-            wish = unit(wish) * (ui::GetIO().KeyShift ? 6.5f : 3.2f);
+            wish = unit(wish) * (ui::GetIO().KeyShift ? parts->stride().run : parts->stride().speed);
         if (parts->film() || screens.menu())
             wish = {}, ahead = side = 0;
         const bool still = typing || parts->film() || screens.menu();
         parts->press(Act::Use, !still && ui::IsKeyDown(ImGuiKey_E), "E"), parts->press(Act::Attack, !still && !ui::GetIO().WantCaptureMouse && ui::IsMouseDown(0), "Left mouse button");
         const bool jumps = std::exchange(walkJump, false);
         walkVelocity = flatWalker ? flatWalker->walk(*walker, walkVelocity, side, ahead, ui::GetIO().KeyShift, jumps, ui::IsKeyDown(ImGuiKey_Space), dt)
-                                  : engine::walk(*walker, walkVelocity, wish, jumps, dt);
+                                  : engine::walk(*walker, walkVelocity, wish, jumps, dt, parts->stride());
         if (walker->feet().y < (flatWalker ? flatWalker->bottom : walkStart.y - 60)) // Fell out of the level.
             parts->sendBack();
     }
@@ -964,7 +962,7 @@
                                       continue;
                                   auto it = std::find_if(o.components.begin(), o.components.end(), [&](auto& p) { return p.type == a[0]; });
                                   if (it == o.components.end())
-                                      it = o.components.insert(it, Component{a[0], {}});
+                                      it = o.components.insert(it, Component{a[0], {}}), freeForPlayer(o, type);
                                   for (size_t k = 1; k < a.size(); k += 2) {
                                       if (!type->file.empty() && a[k] == type->file.substr(1)) { // Exit level Levels/Cave.level
                                           if (!fs::is_regular_file(a[k + 1]))
@@ -990,6 +988,7 @@
                               }
                               if (!n)
                                   throw std::runtime_error("Select an object that is not a time trial object");
+                              removeInvalidJoints(next);
                               next.validate();
                               history(level);
                               level = std::move(next);

@@ -212,6 +212,13 @@ Project createProject(const fs::path& folder, const std::string& name, bool star
     p.save();
     return p;
 }
+float footOf(const Object& o) {
+    float low = 0;
+    if (!o.model.empty())
+        for (auto& v : readModel(o.model))
+            low = std::min(low, v.pos.y);
+    return -low * o.transform.scale.y;
+}
 std::optional<PlayerStart> playerStart(Level& level, int number) {
     std::optional<PlayerStart> found;
     auto wanted = number > 1 ? "Player start " + std::to_string(number) : "Player start";
@@ -227,7 +234,13 @@ std::optional<PlayerStart> playerStart(Level& level, int number) {
             found = {{m[12], m[13], m[14]}, yawOf({m[8], 0, m[10]})};
     }
     removeInvalidJoints(level);
-    if (level.plane != Plane::None && number <= 1 && !found) // A 2D player begins where its object is.
+    if (level.plane == Plane::None && number <= 1 && !found) // An object that is the player begins where it is.
+        for (size_t i = 0; i < level.objects.size() && !found; i++)
+            if (isPlayer(level.objects[i])) {
+                auto& m = poses[i].m;
+                found = {{m[12], m[13] - footOf(level.objects[i]), m[14]}, yawOf({m[8], 0, m[10]})};
+            }
+    if (level.plane != Plane::None && number <= 1 && !found) // The same in 2D.
         for (size_t i = 0; i < level.objects.size() && !found; i++)
             if (auto* c = findComponent(level.objects[i], "Player2D"))
                 found = {{poses[i].m[12], poses[i].m[13] - overFeet(level.objects[i], *c, level.plane), 0}};

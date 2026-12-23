@@ -88,8 +88,7 @@ struct Press : Behaviour {
     void update(float) override {
         auto* walker = world->walker();
         const bool down = walker && world->held(act), fresh = !std::exchange(was, down) && down;
-        const float half = world->plane() == Plane::None ? .9f : world->plane() == Plane::Side ? .5f : 0; // From the feet to the middle of the player.
-        const float far = !walker || world->hidden().contains(self) ? INFINITY : near <= 0 ? 0 : length(world->position(self) - (walker->feet() + Vec3{0, half, 0}));
+        const float far = !walker || world->hidden().contains(self) ? INFINITY : near <= 0 ? 0 : length(world->position(self) - world->middle());
         const bool close = far <= std::max(near, 0.f), can = fresh && close;
         if (close && !words.empty())
             world->hint(act, words, near <= 0 ? FLT_MAX : far); // One at an object goes before one for everywhere.
@@ -924,7 +923,15 @@ std::string componentProblem(const Object& o, const Component& c) {
         return c.type + " needs a body or a trigger.";
     if (type->needs == Needs::Joined && o.joints.empty())
         return c.type + " needs a joint. Set the body to Dynamic and add one under Joints.";
+    if (type->player && (o.body != Body::None || o.parent >= 0))
+        return c.type + " needs an object with no body and no parent. The player has a body of its own.";
     return {};
+}
+bool isPlayer(const Object& o) {
+    return std::any_of(o.components.begin(), o.components.end(), [](auto& c) {
+        auto* type = findComponent(c.type);
+        return type && type->player;
+    });
 }
 Air startAir(const Level& level) {
     Air out;
@@ -1035,7 +1042,9 @@ struct Components::Data {
     std::vector<Heard> heard;
     std::map<std::string, float> kept;
     std::optional<Exit> leaving;
-    std::optional<Vec3> checkpoint;
+    std::optional<Vec3> checkpoint, placed;
+    std::optional<float> launched;
+    Stride stride;
     bool back = false;
     std::optional<Sequence::Frame> film; // Its line points into the Cutscene.
     std::set<size_t> actors;
@@ -1368,6 +1377,23 @@ void Components::leave(const std::string& level, int start) {
 }
 void Components::sendBack() { data->back = true; }
 void Components::checkpoint(Vec3 feet) { data->checkpoint = feet; }
+void Components::place(Vec3 feet) { data->placed = feet; }
+void Components::launch(float height) { data->launched = std::max(height, 0.f); }
+void Components::stride(const Stride& how) { data->stride = how; }
+const Stride& Components::stride() const { return data->stride; }
+Vec3 Components::middle() const { return walker()->feet() + Vec3{0, plane() == Plane::None ? .9f : plane() == Plane::Side ? .5f : 0, 0}; }
+void Components::settle(Character& body, Vec3& velocity, Vec3& home, FlatPlayer* flat) {
+    auto placed = std::exchange(data->placed, {});
+    const auto launched = std::exchange(data->launched, {});
+    if (data->checkpoint)
+        home = *data->checkpoint;
+    if (sentBack())
+        placed = home;
+    if (placed)
+        body.place(*placed), velocity = {};
+    else if (launched)
+        velocity.y = flat ? flat->launch(*launched) : data->stride.rise(*launched);
+}
 const std::optional<Vec3>& Components::checkpoint() const { return data->checkpoint; }
 void Components::press(Act act, bool held, std::string key) { data->acts[size_t(act)] = held, data->keys[size_t(act)] = std::move(key); }
 void Components::track(Vec3 from, Vec3 to, float radius) {

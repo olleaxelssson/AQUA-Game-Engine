@@ -59,6 +59,7 @@ inline const BuiltInShape* findShape(const std::string& model) {
 // "#pose<N>.<P>" is a primitive of node N that follows bones, in the space of the file's scene. See RigSkin.
 // Image keys: a file path, "@normal" (flat normal), or "<file>#image<I>" for an embedded glTF image.
 std::vector<LitVertex> readModel(const std::string& path);
+float footOf(const struct Object& object); // Meters from its place down to the lowest point of its model, when it stands upright.
 Image readImage(const std::string& path);
 // The files with an image in other sizes, by size: ".sizes/<name>.<64 to 4096>.png" or ".jpg" in the folder of the image. The
 // name is that of its file, or of the picture in a glTF file. Scripts/MakeTextureSizes.py makes them.
@@ -620,9 +621,13 @@ class Character {
     std::vector<std::pair<size_t, size_t>> contactSlots() const; // Object and extra sensor slot, zero for floor or primary.
     std::vector<size_t> touching() const; // The triggers it is in and the object it stands on.
 };
+struct Stride { // How the player of a 3D level moves.
+    float speed = 3.2f, run = 6.5f, jump = 1, gravity = 18; // Meters per second, the height of a jump in meters, and m/s².
+    float rise(float height) const { return std::sqrt(2 * gravity * height); } // The speed that gets there.
+};
 // One step of walking: eases towards wish (m/s, level), falls, and jumps from the ground. Moves the body and returns the
 // velocity for the next step.
-Vec3 walk(Character& body, Vec3 velocity, Vec3 wish, bool jump, float seconds);
+Vec3 walk(Character& body, Vec3 velocity, Vec3 wish, bool jump, float seconds, const Stride& stride = {});
 // A mesh followed by versions with fewer triangles, all in one list. A small mesh has only the full version.
 struct DetailedMesh {
     std::vector<LitVertex> vertices;

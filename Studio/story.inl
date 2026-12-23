@@ -21,7 +21,7 @@
     }
     static const Component* storyOf(const Object& o) { return findComponent(o, "Story"); }
     // A 3D level that needs a player: Play then also walks, from the Player start.
-    bool needsPlayer() const { return std::any_of(level.objects.begin(), level.objects.end(), [](auto& o) { return storyOf(o) || findComponent(o, "Press"); }); }
+    bool needsPlayer() const { return std::any_of(level.objects.begin(), level.objects.end(), [](auto& o) { return storyOf(o) || findComponent(o, "Press") || isPlayer(o); }); }
     void storyChange() { storyFile.change(); }
     // The story of the selected object, else the one that is open, else the first in the level.
     void storyFollow() {

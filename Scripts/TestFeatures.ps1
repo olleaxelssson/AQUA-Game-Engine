@@ -27,6 +27,10 @@ $features=@(
       click='Target';clicks='transform|material|slide:value near|Undo|slide:value channel|Save'
       clicked='(?m)^6 Press (?!.*near [1-9]).*channel (?!2\b)'
       moves={param($p) $p['Door'][1] -eq 1.5 -and $p['Target'][1] -eq 1.5}}
+    @{name='Movement';frame=60;edit='select Hero','component CharacterMovement speed 4';has='(?m) CharacterMovement .*speed 4$','(?m)^\d+ 0 "Post"$'
+      click='Jump pad';clicks='transform|material|slide:value height|Undo|slide:value height|Save'
+      clicked='(?m) JumpPad 1 height (?!3$)'
+      moves={param($p) [Math]::Abs($p['Hero'][1]-1) -lt .05 -and $p['Guard'][0] -gt -7}}
     @{name='Settings';frame=60;edit='select Title','component Text text "Game settings" size 40';has='(?m)^TEXTS \d+$','(?m)^\d+ 0 "Game settings"$'
       click='Door switch';clicks='transform|material|slide:value x|Undo|slide:value y|text Toggle|type: now|Save|Play|key:Tab|screen Door switch'
       clicked='(?m) Toggle .* x 32 y (?!264$)','(?m)^\d+ 0 "Open.* now.*"$'

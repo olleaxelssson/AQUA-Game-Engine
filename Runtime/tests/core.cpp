@@ -2837,6 +2837,73 @@ int run(int argc, char** argv) {
             run(parts, 60, &walker);
             CHECK(parts.on(7) && parts.kept("taken 7") == 2 && parts.object(9).transform.position.y == 1)
         }
+        {
+            // The same for those that change the player, with what the Player does in each step.
+            Level l;
+            l.objects = {thing("Floor", {0, -.5f, 0}, {200, 1, 200}, Body::Fixed),
+                         thing("Hero", {0, 2, 0}, {1, 1, 1}, Body::None, {{"CharacterMovement", {{"speed", 5}, {"jump", 3}, {"gravity", 25}}}}),
+                         thing("Pad", {10, .05f, 0}, {2, .1f, 2}, Body::Fixed, {{"JumpPad", {{"height", 6}}}}),
+                         thing("Crate", {10.5f, .8f, 0}, {.5f, .5f, .5f}, Body::Dynamic),
+                         thing("Gate A", {20, .5f, 0}, {2, 1, 2}, Body::Fixed, {{"Teleport", {}, "", "Gate B"}}),
+                         thing("Gate B", {30, .5f, 0}, {2, 1, 2}, Body::Fixed, {{"Teleport", {}, "", "Gate A"}}),
+                         thing("Guard", {0, 1, 50}, {1, 1, 1}, Body::None, {{"Patrol", {{"speed", 5}, {"wait", .5f}}, "", "Post"}}),
+                         thing("Post", {5, 1, 50}, {1, 1, 1}, Body::None), thing("Post", {5, 1, 45}, {1, 1, 1}, Body::None),
+                         thing("Fire", {40, .05f, 0}, {2, .1f, 2}, Body::Fixed, {{"Damage", {{"amount", 40}, {"every", .5f}}}, {"Health", {}}}),
+                         thing("Box", {50, 1, 1}, {1, 1, 1}, Body::Fixed, {{"Breakable", {{"hits", 2}, {"channel", 4}}}}),
+                         thing("Plate", {60, 1, 0}, {2, .2f, 2}, Body::Fixed, {{"FallingPlatform", {{"delay", .5f}, {"away", 1}}}}),
+                         thing("Coin", {70, 1, 3}, {.3f, .3f, .3f}, Body::None, {{"Magnet", {}}})};
+            l.objects[1].model = "@bean";
+            Level marks = l;
+            const auto start = playerStart(marks);
+            CHECK(start && near(start->position, {0, 1, 0})) // Its feet.
+            Physics sim(l);
+            Components parts(sim);
+            CHECK(parts.running() == 10 && parts.stride().speed == 5)
+            Character who(sim, {0, 0, 0});
+            Vec3 velocity, home{0, 0, 0};
+            float top = 0;
+            auto play = [&](int steps, Vec3 wish = {}, bool jump = false) {
+                top = 0;
+                for (int i = 0; i < steps; i++) {
+                    velocity = walk(who, velocity, wish, jump && !i, 1 / 120.f, parts.stride());
+                    parts.step(1 / 120.f, &who);
+                    parts.settle(who, velocity, home);
+                    top = std::max(top, who.feet().y);
+                }
+            };
+            auto go = [&](Vec3 to) { who.place(to), velocity = {}; };
+            play(120, {5, 0, 0});
+            CHECK(who.feet().x > 4 && near(parts.object(1).transform.position, who.feet() + Vec3{0, 1, 0}) && std::abs(wrap(parts.object(1).transform.rotation.y + pi / 2)) < .05f)
+            CHECK(near(parts.object(6).transform.position, {4.95f, 1, 50}, .1f))
+            play(180, {}, true);
+            CHECK(std::abs(top - 3) < .1f && who.grounded())
+            CHECK(near(parts.object(6).transform.position, {5, 1, 45}, .1f)) // After a wait at the first post.
+            CHECK(sim.position(3).y > .3f)
+            go({10, .2f, 0}), play(100);
+            CHECK(std::abs(top - 6.1f) < .15f)
+            go({20, 1.1f, 0}), play(60);
+            CHECK(near(who.feet(), {30, 1, 0}, .1f)) // And it stays there.
+            go({0, 0, 0}), play(30), go({30, 1.1f, 0}), play(60);
+            CHECK(near(who.feet(), {20, 1, 0}, .1f))
+            go({40, .2f, 0}), play(40);
+            CHECK(parts.kept("health") == 60)
+            play(120);
+            CHECK(parts.kept("health") == 100 && near(who.feet(), home, .1f)) // Three times 40.
+            go({50, 0, 0});
+            for (int i = 0; i < 2; i++) {
+                CHECK(!parts.hidden().contains(10))
+                parts.press(Act::Attack, false), play(5), parts.press(Act::Attack, true), play(20);
+            }
+            CHECK(parts.hidden().contains(10) && parts.on(4))
+            go({60, 1.2f, 0}), play(40);
+            CHECK(who.feet().y > 1)
+            play(100);
+            CHECK(who.feet().y < .5f && parts.object(11).transform.position.y < .9f)
+            play(120);
+            CHECK(parts.object(11).transform.position.y == 1 && !parts.hidden().contains(11))
+            go({70, 0, 0}), play(60);
+            CHECK(near(parts.object(12).transform.position, {70, .9f, 0}, .05f))
+        }
         std::cout << "Components passed\n";
         {
             // Sounds: files, where they come from, what starts them, and levels.

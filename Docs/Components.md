@@ -180,6 +180,15 @@ A level can have 8,192 objects. A large world is one level that loads others aro
 
 | Script | Use | Fields |
 |---|---|---|
+| CharacterMovement | You move the object, and the camera follows it | `speed`, `run`, `jump`, `gravity`, `distance`, `height` |
+| JumpPad | Throws up the player and dynamic objects | `height` |
+| Teleport | Takes the player to the object with the name in `text` | `text` |
+| Patrol | Goes to all objects with the name in `text`, one after the other | `text`, `speed`, `wait`, `turn` |
+| Health | The health of the player. At 0 the player goes back to the last Checkpoint | `most`, `heals` |
+| Damage | Takes health from the player who touches it. An amount below 0 heals | `amount`, `every` |
+| Breakable | Breaks after some hits with the left mouse button | `hits`, `reach`, `channel` |
+| FallingPlatform | Falls after the player stands on it, and comes back | `delay`, `away` |
+| Magnet | Flies to the player who is near. Use it together with Collect | `reach`, `speed` |
 | Hover | Goes up and down | `height`, `seconds` |
 | Wind | Sways like a plant | `degrees`, `seconds`, `phase` |
 | Follow | Walks after the player | `speed`, `sees`, `stop` |
@@ -192,7 +201,23 @@ A level can have 8,192 objects. A large world is one level that loads others aro
 | Door | Opens when the player is near | `near`, `turn`, `up`, `aside`, `seconds` |
 | Timer | Turns a channel on after some time | `seconds`, `lasts`, `again`, `channel` |
 
+The level **Movement** in `Projects/Examples` shows the first nine.
+
 These scripts are in `GameScripts/`. Right-click one and select **Edit script** to change it, then build the scripts. A change applies to all objects that use the script.
+
+### Move an object with the keys
+
+1. Make a floor with a **Static** body.
+2. Add an object, for example a bean, and put it on the floor.
+3. Give it **CharacterMovement**. AQUA sets its body to **None**, because the player has a body of its own.
+4. Click **Play**. W, A, S and D move, Shift runs and Space jumps. Hold the right mouse button to look around.
+
+- The game begins at the object. If the level has a `Player start`, the game begins there.
+- The object must have no parent. Use it for one object in a level.
+- The body of the player is always 1.75 m high and 0.6 m wide, also when the object is larger.
+- For a character with clips, add **Walk**. For **Clip** with Rises, Falls or Lands, also add **Avatar**. Avatar then sets the camera.
+- For a 2D level, use **Player2D**.
+- To show the health, add a **Canvas**, and below it a **Text** with the words `Health {health}`.
 
 ## Make a script
 

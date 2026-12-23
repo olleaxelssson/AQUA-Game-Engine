@@ -2,6 +2,15 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-23 (97) — Basic scripts, with character movement
+
+- Nine new scripts in `GameScripts/`: CharacterMovement, JumpPad, Teleport, Patrol, Health, Damage, Breakable, FallingPlatform and Magnet. See [Components](Components.md#use-a-ready-made-script).
+- **CharacterMovement** makes any object the player of a 3D level. Adding it sets the body to None, **Play** walks at once, and the game begins at the object when there is no `Player start` (`ComponentType::player`).
+- New for scripts: `Components::stride` (speed, run, jump and gravity of the player), `launch`, `place` and `middle`. `Components::settle` does what AQUA and Player each did after a step.
+- The step of the angle snap showed a wrong sign after the number. It shows ° now.
+- Checks: a core test walks through all nine; new example level Movement in `TestFeatures.ps1` on three APIs; Studio, Create, Scripts, Export, Levels, Character and Developer.
+- Left: the body of the player has one size, no second jump in the air, and Teleport and Health are for the player only.
+
 ## 2026-12-23 (96) — Compressed textures on High and Ultra
 
 - Textures of 2048 and 4096 pixels that have sizes are now stored as BC7 on the graphics card, a quarter of the memory. `Runtime/src/compress.cpp` makes the blocks (mode 6 only, own code from the Khronos Data Format Specification) on all processor cores while the texture loads. A graphics card without BC7 gets them uncompressed.

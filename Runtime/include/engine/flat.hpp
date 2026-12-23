@@ -35,11 +35,13 @@ class FlatPlayer {
     Plane plane;
     float speed, run, jump, gravity, width, height, late = 0, early = 0;
     int jumps, left = 0;
+    bool thrown = false;
 
   public:
     float bottom; // Lower than this, the player fell out of the level.
     explicit FlatPlayer(const Level& level);
     void enter(std::optional<Character>& body, Physics& physics, Vec3 feet) const;
+    float launch(float height) { return thrown = true, std::sqrt(2 * gravity * height); } // The speed up for that height, also without the jump key.
     // One step, like walk(). side and ahead: -1 to 1. held: the jump key is still down, which makes the jump higher.
     Vec3 walk(Character& body, Vec3 velocity, float side, float ahead, bool fast, bool jumped, bool held, float seconds);
 };

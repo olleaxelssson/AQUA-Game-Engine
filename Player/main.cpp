@@ -404,7 +404,7 @@ class Player : public entry::AppI {
         Vec3 wish = forward * actions.value("ahead") + Vec3{forward.z, 0, -forward.x} * actions.value("side");
         if (length(wish) > 1)
             wish = unit(wish);
-        wish = wish * (actions.down("run") ? 6.5f : 3.2f);
+        wish = wish * (actions.down("run") ? parts->stride().run : parts->stride().speed);
         if (routeAt < route.size()) {
             auto way = flat(route[routeAt] - body->feet());
             wish = unit(way) * route[routeAt].y, yaw = yawOf(way);
@@ -419,17 +419,12 @@ class Player : public entry::AppI {
         }
         const bool still = screens.menu() || parts->film(), jumps = std::exchange(jump, false);
         velocity = flatly ? flatly->walk(*body, velocity, still ? 0 : actions.value("side"), still ? 0 : actions.value("ahead"), actions.down("run"), jumps, actions.down("jump"), dt)
-                          : walk(*body, velocity, wish, jumps, dt);
+                          : walk(*body, velocity, wish, jumps, dt, parts->stride());
         if (body->feet().y < (flatly ? flatly->bottom : home.y - 60)) // Fell out of the level.
             parts->sendBack();
         parts->press(Act::Use, !still && actions.down("use"), actions.label("use")), parts->press(Act::Attack, !still && actions.down("attack"), actions.label("attack"));
         parts->step(dt, &*body);
-        if (auto& reached = parts->checkpoint())
-            home = *reached;
-        if (parts->sentBack()) {
-            body->place(home);
-            velocity = {};
-        }
+        parts->settle(*body, velocity, home, flatly ? &*flatly : nullptr);
         parts->contacts(); // Empties the list. Nothing here uses it.
     }
     bool button(const char* name, const char* id = nullptr) {

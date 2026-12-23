@@ -212,6 +212,7 @@ Vec3 FlatPlayer::walk(Character& body, Vec3 velocity, float side, float ahead, b
         body.move(v, dt, false);
     } else {
         const bool ground = body.grounded() && velocity.y <= .01f;
+        thrown &= velocity.y > 0;
         // A jump just after the edge, and one that was asked for just before the ground, count too.
         late = ground ? .1f : late - dt, early = jumped ? .12f : early - dt;
         if (ground)
@@ -219,7 +220,7 @@ Vec3 FlatPlayer::walk(Character& body, Vec3 velocity, float side, float ahead, b
         else if (late <= 0)
             left = std::min(left, jumps - 1);
         v.x += (std::clamp(side, -1.f, 1.f) * most - v.x) * approach(ground ? 16.f : 9.f, dt), v.z = 0;
-        v.y = ground ? 0 : std::max(velocity.y - gravity * (velocity.y > 0 && !held ? 2.5f : 1) * dt, -30.f);
+        v.y = ground ? 0 : std::max(velocity.y - gravity * (velocity.y > 0 && !held && !thrown ? 2.5f : 1) * dt, -30.f);
         bool stick = ground;
         if (early > 0 && left > 0)
             v.y = std::sqrt(2 * gravity * jump), early = late = 0, left--, stick = false;

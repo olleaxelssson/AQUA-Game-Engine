@@ -7,6 +7,7 @@
 #include <set>
 namespace engine {
 class Components;
+class FlatPlayer; // flat.hpp
 enum class Act : uint8_t { Use, Attack }; // What the player does with a key, besides moving.
 struct Rumble { // Of a controller, each 0 to 1. strong: the slow, heavy motor. weak: the fast, light one.
     float strong = 0, weak = 0;
@@ -73,6 +74,7 @@ struct ComponentType {
     std::function<std::unique_ptr<Behaviour>(const Component&)> make; // Gets a value for every field.
     std::string file; // The type of Component::file, such as ".level". Empty: it uses no file.
     bool text = false; // It uses Component::text.
+    bool player = false; // Its object is the player of a 3D level: it has no body and no parent, and the game begins where it is.
 };
 // Spin, Move, Switch, Press, Rumble, Push, Vanish, Animate, Walk, Clip, StateGraph, Shape, Avatar, Cutscene, Exit, Remember, Region, Day, Weather, Lamp, Motor, Spring, Break, Animator, Particles, Ragdoll and those of interface.hpp and navigation.hpp, then the program's own. Call registerComponent before play, on the main thread.
 const std::vector<ComponentType>& componentTypes();
@@ -90,6 +92,7 @@ const std::vector<std::string>& scriptProblems();
 std::string scriptTemplate(const std::string& name);
 // Why the component cannot run on the object. Empty when it can.
 std::string componentProblem(const Object& object, const Component& component);
+bool isPlayer(const Object& object); // It has a component with ComponentType::player.
 // The lights of the Lamp components, where their objects are. For Lighting::lamps, while nothing plays. hidden: from Components.
 std::vector<Light> lamps(const Level& level, std::span<const Matrix> poses, const std::set<size_t>& hidden = {});
 // The time and the weather when play begins, from the Day and Weather components. For setAir, while nothing plays.
@@ -225,7 +228,15 @@ class Components {
     void leave(const std::string& level, int start = 0);
     void sendBack();             // The player goes to the start, or to the last checkpoint.
     void checkpoint(Vec3 feet);
-    // For the program that has the Character: after each step, put the player at its start if sentBack, which is a checkpoint after that.
+    void place(Vec3 feet);     // The player goes there.
+    void launch(float height); // Throws the player up to that height, in meters.
+    void stride(const Stride& how); // How the player of a 3D level moves, until this level ends.
+    const Stride& stride() const;   // For the program that has the Character, for walk().
+    Vec3 middle() const;            // Of the player. Only when there is a walker().
+    // For the program that has the Character, after each step: does what sendBack, checkpoint, place and launch asked.
+    // home: the start, which a checkpoint changes. flat: in a 2D level.
+    void settle(Character& body, Vec3& velocity, Vec3& home, FlatPlayer* flat = nullptr);
+    // What settle() uses.
     const std::optional<Vec3>& checkpoint() const;
     bool sentBack();
     void press(Act act, bool held, std::string key = {}); // Before each step, for the program that reads the keys. key: its name, for hints.
