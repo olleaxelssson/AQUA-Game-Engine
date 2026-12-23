@@ -117,7 +117,7 @@ Level syntheticForest(Lighting& light) {
     }
     return forest;
 }
-// Detail groups: big and small objects at two fields of view, a step for each kind, hysteresis, plants, and off at detail 0.
+// Detail groups: big and small objects at two fields of view, a step for each kind, soft changes, plants, and off at detail 0.
 void groups(Lighting& light, Jobs& jobs) {
     auto rt = bgfx::createTexture2D(320, 240, false, 1, bgfx::TextureFormat::RGBA8, BGFX_TEXTURE_RT);
     auto fb = bgfx::createFrameBuffer(1, &rt, true);
@@ -156,15 +156,20 @@ void groups(Lighting& light, Jobs& jobs) {
             }
             l.objects[1 - object].visible = true;
         }
-    // Hysteresis: the same size at a limit gives the step that it came from.
+    // Near a limit both steps are drawn, as one object.
     l.objects[1].visible = false;
+    const auto simple = light.mesh("@rock")->levels[2].triangles;
+    auto both = look(0, .2f), last = look(0, .1f), leaving = look(0, .02f);
+    CHECK(both.triangles == simple + 12 && both.objects == 1 && !both.impostors);
+    CHECK(last.triangles == 12 + 2 && last.objects == 1 && last.impostors == 1);
+    CHECK(leaving.triangles == 2 && leaving.objects == 1);
     look(0, .3f);
     auto place = [&](float size) { // Without the look from far away, which would be a jump.
         cam.eye.z = cam.target.z - (cam.target.z - cam.eye.z) * light.detailOf(0).size / size;
         light.render(l, l.matrices(), cam, 320, 240, {}, 0, fb.idx), bgfx::frame();
         return light.detailOf(0).step;
     };
-    CHECK(place(.21f) == 1 && place(.19f) == 1 && place(.17f) == 2 && place(.19f) == 2 && place(.21f) == 2 && place(.23f) == 1);
+    CHECK(place(.21f) == 1 && place(.19f) == 2 && place(.17f) == 2 && place(.21f) == 1);
     // The preview of the editor, and full detail.
     light.forceDetail(std::pair{size_t(0), 2});
     CHECK(place(.6f) == 2);
@@ -177,7 +182,7 @@ void groups(Lighting& light, Jobs& jobs) {
     // Plants follow the group of the object that they copy.
     Level woods = syntheticForest(light); // The rocks above let its images go.
     woods.objects.resize(2);
-    woods.objects[1].visible = false;
+    woods.objects[1].visible = false, woods.objects[1].detailBand = 0; // To count each tree in one step.
     Terrain t(128, 512);
     t.kinds = {{1, 6, 1, 1, 2, 2000}};
     t.plant(0, 0, 0, 200, 1, 5);
@@ -536,15 +541,30 @@ void exercise(const std::filesystem::path& runtime, const std::string& name, con
         auto close = at(1.2f, 1, true, "fade-near"), both = at(1.05f, 1, true, "fade-both"), mesh = at(1.05f, 1, false, "fade-mesh"), alone = at(1.05f, 1.2f, true, "fade-impostor"), away = at(.95f, 1, true, "fade-far");
         CHECK(!close.stats.impostors && close.stats.objects == 1 && away.stats.impostors == 1 && away.stats.triangles == 2);
         CHECK(both.stats.impostors == 1 && both.stats.objects == 1 && both.stats.triangles == mesh.stats.triangles + 2 && alone.stats.triangles == 2);
-        CHECK(differ(both, mesh) > 0 && differ(both, alone) > 0);
-        size_t shown = 0, holes = 0;
         auto empty = [&](const Shot& s, int x, int y) { auto* p = &s.pixels[(size_t(y) * W + x) * 4]; return p[0] > 200 && p[1] < 60 && p[2] > 200; };
-        for (int y = 0; y < H; y++)
-            for (int x = 0; x < W; x++)
-                if (!empty(mesh, x, y) && !empty(alone, x, y))
-                    shown++, holes += empty(both, x, y);
-        std::cout << "changing: " << shown << " pixels, " << holes << " holes, from mesh " << differ(both, mesh) << ", from impostor " << differ(both, alone) << "\n";
-        CHECK(shown > 1000 && !holes);
+        auto whole = [&](const Shot& a, const Shot& b, const Shot& mix) {
+            size_t shown = 0, holes = 0;
+            for (int y = 0; y < H; y++)
+                for (int x = 0; x < W; x++)
+                    if (!empty(a, x, y) && !empty(b, x, y))
+                        shown++, holes += empty(mix, x, y);
+            std::cout << "changing: " << shown << " pixels, " << holes << " holes, from the first " << differ(mix, a) << ", from the second " << differ(mix, b) << "\n";
+            CHECK(shown > 100 && !holes && differ(mix, a) > 0 && differ(mix, b) > 0);
+        };
+        whole(mesh, alone, both);
+        // The steps of a detail group: another mesh, then nothing.
+        const float size = light.detailOf(tree).size;
+        forest.objects[tree].details = {{DetailStep::Show::Mesh, size, 0, "@rock"}, {DetailStep::Show::Nothing, size / 4}};
+        auto mixed = shoot(1, false, "fade-steps", 5);
+        light.forceDetail(std::pair{tree, 0});
+        auto first = shoot(1, false, "fade-first", 5);
+        light.forceDetail(std::pair{tree, 1});
+        auto second = shoot(1, false, "fade-second", 5);
+        light.forceDetail({});
+        whole(first, second, mixed);
+        cam.eye.z = cam.target.z - (cam.target.z - cam.eye.z) * 4;
+        auto leaving = shoot(1, false, "fade-leaving", 5);
+        CHECK(mixed.stats.objects == 1 && leaving.stats.objects == 1 && leaving.stats.triangles > 0 && light.detailOf(tree).size < size / 3);
         light.show(Lighting::View::Shaded);
         smooth = true, forest = keep, cam = old;
     }

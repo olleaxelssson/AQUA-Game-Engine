@@ -1,11 +1,14 @@
 #include "internal.hpp"
 #include <meshoptimizer.h>
 namespace engine {
-int pickDetail(const std::vector<DetailStep>& steps, float size, int last, float band) {
-    int step = 0;
-    while (step < int(steps.size()) && size < steps[step].below * (step < last ? 1 + band : 1 - band))
-        step++;
-    return step;
+DetailPick pickDetail(const std::vector<DetailStep>& steps, float size, float band) {
+    float low = 0, high = INFINITY; // Of the next change. It begins after the one before it has ended.
+    for (int step = 0; step < int(steps.size()); step++) {
+        high = std::min(low > 0 ? low : INFINITY, steps[step].below * (1 + band)), low = steps[step].below * (1 - band);
+        if (size > low)
+            return {step, size < high ? (high - size) / (high - low) : 0};
+    }
+    return {int(steps.size())};
 }
 DetailedMesh withDetail(std::vector<LitVertex> mesh, std::span<const Vec3> follow) {
     DetailedMesh out{std::move(mesh), {}, {}};

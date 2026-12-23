@@ -2,6 +2,14 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-23 (94) — Soft change in detail groups
+
+- The steps of a detail group (mesh, other mesh, impostor, nothing) now change softly, with the shaders of entry 93. The old form and the new one share the pixels.
+- `Object::detailBand` keeps its place in the level file and its default of 10 %, but has a new meaning. Before, a size had to pass the limit by that part before the step changed, so that it did not flicker. Now the change is spread over the same band. Nothing can flicker, so the engine does not remember a step for each object and plant any more (`plantDetails` is gone).
+- `pickDetail` gives the step and the part of the pixels that already shows the next one. When the bands of two limits meet, the second change starts after the first one.
+- In the editor, **Steadiness** is now **Soft change**.
+- Checks: no jump at any size (FeatureTests), and an object in two draws counts one time and has no holes (DetailTests on three APIs). The 57 pictures of the Forest level are the same as after entry 93.
+
 ## 2026-12-23 (93) — Soft change from mesh to impostor
 
 - With **Impostor when far**, an object does not jump from mesh to impostor any more. In a band of 15 % before the switch both are drawn, and each pixel belongs to one of them (`fade.sh`, interleaved gradient noise). There is no blending, so depth, ambient occlusion and the order of the draws stay correct.

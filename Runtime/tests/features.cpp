@@ -125,8 +125,18 @@ static int detailGroups() {
     std::ofstream(root / "near.obj") << "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
     fs::copy_file(root / "near.obj", root / "far.obj");
     const std::vector<DetailStep> steps{{DetailStep::Show::Mesh, .5f, 2}, {DetailStep::Show::Mesh, .3f, 0, (root / "far.obj").string()}, {DetailStep::Show::Impostor, .1f}, {DetailStep::Show::Nothing, .01f}};
-    CHECK(pickDetail(steps, 1, 0, .1f) == 0 && pickDetail(steps, .05f, 0, .1f) == 3 && pickDetail(steps, 0, 0, .5f) == 4 && pickDetail({}, 0, 0, .1f) == 0)
-    CHECK(pickDetail(steps, .48f, 0, .1f) == 0 && pickDetail(steps, .48f, 1, .1f) == 1 && pickDetail(steps, .48f, 0, 0) == 1 && pickDetail(steps, .5f, 1, 0) == 0)
+    CHECK((pickDetail(steps, 1, .1f) == DetailPick{0} && pickDetail(steps, .05f, .1f) == DetailPick{3} && pickDetail(steps, 0, .5f) == DetailPick{4} && pickDetail({}, 0, .1f) == DetailPick{0}))
+    CHECK((pickDetail(steps, .51f, 0) == DetailPick{0} && pickDetail(steps, .49f, 0) == DetailPick{1}))
+    auto half = pickDetail(steps, .5f, .1f);
+    CHECK(half.step == 0 && std::abs(half.next - .5f) < .01f)
+    // Never a jump, also where the bands of two limits meet.
+    float before = 0;
+    for (float size = 1; size > 0; size -= .0001f) {
+        auto now = pickDetail(steps, size, .3f);
+        const float place = float(now.step) + now.next;
+        CHECK(place >= before && place < before + .05f && now.next >= 0 && now.next <= 1)
+        before = place;
+    }
     Level l;
     auto o = thing("Statue", {}, {1, 1, 1}, Body::None);
     o.model = (root / "near.obj").string(), o.details = steps, o.detailBand = .2f, o.impostor = true;

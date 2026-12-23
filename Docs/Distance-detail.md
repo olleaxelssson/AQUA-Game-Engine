@@ -76,7 +76,8 @@ The mean difference from the full picture is less than 1 of 255. To repeat this,
 
 ## Limits
 
-- The change from mesh to impostor is soft only with **Impostor when far**. Steps of a detail group, and steps between levels of detail, change at once.
+- The steps between levels of detail of one mesh change at once. They differ by about 1 pixel. Grass also changes at once.
+- In a detail group, **Soft change** sets how far around each limit both steps are drawn (0 to 50 %). At 0, the object changes at once. The shadow changes in the middle, at once.
 - An object that stays at the distance of the change shows a mix of both, with a fine pattern of pixels.
 - `Lighting::draw` does not use impostors. `Lighting::render` does.
 - Shadows of impostors come from the mesh, with levels of detail.

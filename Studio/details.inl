@@ -111,10 +111,10 @@
             }
             ui::Separator();
             float band = o.detailBand * 100;
-            if (slider("##band", &band, 0, 50, "Steadiness  %.0f %%", ImGuiSliderFlags_AlwaysClamp))
+            if (slider("##band", &band, 0, 50, "Soft change  %.0f %%", ImGuiSliderFlags_AlwaysClamp))
                 o.detailBand = band / 100;
             changed();
-            ui::SetItemTooltip("How far past a limit the size must go before the step changes. 0 can flicker.");
+            ui::SetItemTooltip("How far around each limit both steps are drawn together. 0: the object changes at once.");
         }
         ui::BeginDisabled(o.details.size() >= 7);
         if (ui::Button("Add step"))

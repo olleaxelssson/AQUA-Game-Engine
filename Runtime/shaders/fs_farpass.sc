@@ -9,7 +9,7 @@ uniform vec4 u_shadowInfo;
 // Depth prepass of an impostor. It leaves out the same pixels as fs_impostor.
 void main(){
     Far far=impostor(v_grid,v_world,v_norm);
-    if(fadePattern(gl_FragCoord.xy)<v_fade) discard;
+    if(fadedOut(v_fade,gl_FragCoord.xy)) discard;
     gl_FragDepth=farDepth(farWorld(far,v_col0,v_col1,v_col2));
     gl_FragColor=vec4_splat(0.0);
 }

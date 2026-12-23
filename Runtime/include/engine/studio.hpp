@@ -169,9 +169,14 @@ struct DetailStep {
     std::string model;  // Mesh: another model. Empty: the object's own.
     bool operator==(const DetailStep&) const = default;
 };
-// The step for a size on the screen: 0 is the object itself, k is steps[k - 1]. last is the answer before this one. The size
-// must pass a limit by the part `band` before the answer changes, so that an object at a limit does not flicker.
-int pickDetail(const std::vector<DetailStep>& steps, float size, int last, float band);
+// The step for a size on the screen: 0 is the object itself, k is steps[k - 1]. From the part `band` above a limit to the same
+// part below it, the object changes softly: `next` is the part of its pixels that already shows the next step.
+struct DetailPick {
+    int step;
+    float next = 0;
+    bool operator==(const DetailPick&) const = default;
+};
+DetailPick pickDetail(const std::vector<DetailStep>& steps, float size, float band);
 bool validComponentName(const std::string& name); // 1 to 40 letters, digits and underscores. Also for fields.
 // Primitive measurements in metres in the body's frame, independent of visual scale.
 // For spheres and capsules size.x is the radius, size.y is total capsule height.

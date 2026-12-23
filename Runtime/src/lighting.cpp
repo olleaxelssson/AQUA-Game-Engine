@@ -174,7 +174,7 @@ DetailedMesh loadDetailed(const std::string& key) {
     return withDetail(std::move(v));
 }
 struct Instance { // i_data0 to 4 of the shaders.
-    float matrix[16], tint[4]; // matrix[3]: while an object changes to its impostor, the part of the pixels that its mesh gets.
+    float matrix[16], tint[4]; // matrix[3]: fade of fade.sh.
 };
 Instance instance(const float* matrix, const Material& m, float shade = 1) {
     Instance out;
@@ -361,7 +361,6 @@ struct Lighting::Data {
     Occlusion occlusion;
     float detail = 1; // Set by detail().
     std::vector<Detail> details; // Of the last frame, for objects with a detail group.
-    std::map<std::pair<size_t, size_t>, std::vector<uint8_t>> plantDetails; // By terrain and object: the step of each plant.
     std::optional<std::pair<size_t, int>> forced;
     float textureDistance = 0;
     GrassSettings grass;
@@ -373,7 +372,7 @@ struct Lighting::Data {
         int level;
         const Impostor* impostor = nullptr;
         const Material* material = nullptr; // Not set for shadows.
-        bool fading = false; // The mesh of an object that also has its impostor drawn.
+        bool fading = false; // A mesh that comes or goes.
         bool operator<(const Look& o) const {
             auto first = [](const Look& l) { return std::tie(*l.model, l.level, l.impostor, l.fading); };
             if (material == o.material || first(*this) != first(o) || !material || !o.material)
@@ -385,12 +384,19 @@ struct Lighting::Data {
         }
     };
     struct Choice { // How to draw one object in this frame.
-        const std::string* model;
-        const Shape* shape;
+        const std::string* model = nullptr;
+        const Shape* shape = nullptr;
         int level = 0;
         const Impostor* flat = nullptr;
-        float mesh = 0; // With flat: the part of the pixels that still shows the mesh.
         bool none = false;
+        float fade = 0; // See fade.sh.
+    };
+    struct Picked { // While an object changes, it is drawn in two ways. The first one has more pixels, and gives the shadow.
+        Choice main, other{.none = true};
+        static Picked change(Choice from, Choice to, float left) {
+            from.fade = -left, to.fade = left;
+            return left > .5f ? Picked{from, to} : Picked{to, from};
+        }
     };
     using Batches = std::map<Look, std::vector<Instance>>;
     // The frame being rendered: what the camera sees and what casts into each cascade. Without terrain and dynamic meshes.
@@ -482,6 +488,7 @@ struct Lighting::Data {
         lampCasters.resize(lampVP.size());
     }
     Stats counted; // Of seen.
+    size_t twice;  // Objects in two draws, because they change.
     void release(Impostor& i) {
         bgfx::destroy(i.target);
         for (auto t : i.maps)
@@ -576,7 +583,7 @@ struct Lighting::Data {
         seen.clear(), others.clear();
         for (auto& c : casters)
             c.clear();
-        counted = {};
+        counted = {}, twice = 0;
         std::optional<size_t> wanted;
         const bool homogeneous = bgfx::getCaps()->homogeneousDepth;
         cascades(level, cam, float(width) / height, homogeneous, cascadeVP, splits);
@@ -628,39 +635,49 @@ struct Lighting::Data {
             return nullptr;
         };
         details.resize(poses.size());
-        std::erase_if(plantDetails, [&](auto& p) { return p.first.first >= poses.size() || p.first.second >= poses.size() || level.objects[p.first.second].details.empty(); });
-        // What to draw for an object, or for a plant that copies it. step: its answer in the frame before.
-        auto choose = [&](size_t i, const std::string* model, const Shape* shape, float scale, float distance, int& step, float* size = nullptr) {
+        // What to draw for an object, or for a plant that copies it.
+        auto choose = [&](size_t i, const std::string* model, const Shape* shape, float scale, float distance, Detail* told = nullptr) -> Picked {
             auto& o = level.objects[i];
-            Choice c{model, shape};
             auto high = [&] { return 2 * shape->radius * scale * perMeter / (height * std::max(distance, cam.nearPlane)); };
-            if (size)
-                *size = high();
-            if (o.details.empty() || (detail <= 0 && !(forced && forced->first == i))) {
-                c.level = pickLevel(*shape, scale, distance);
-                c.flat = o.details.empty() ? pickImpostor(i, *shape, scale, distance) : nullptr;
-                if (c.flat)
-                    c.mesh = std::clamp((high() * height / (detail * stretch * used * picture) - 1) / fadeBand, 0.f, 1.f);
-                return c;
+            if (told)
+                told->size = high();
+            const bool fixed = forced && forced->first == i;
+            if (o.details.empty() || (detail <= 0 && !fixed)) {
+                Choice mesh{model, shape, pickLevel(*shape, scale, distance)}, flat = mesh;
+                flat.flat = o.details.empty() ? pickImpostor(i, *shape, scale, distance) : nullptr;
+                const float left = flat.flat ? (high() * height / (detail * stretch * used * picture) - 1) / fadeBand : 0;
+                return left > 0 ? Picked::change(mesh, flat, std::min(left, 1.f)) : Picked{flat};
             }
-            step = forced && forced->first == i ? std::clamp(forced->second, 0, int(o.details.size())) : pickDetail(o.details, high() / detail, step, o.detailBand);
-            auto* s = step ? &o.details[step - 1] : nullptr;
-            c.none = s && s->show == DetailStep::Show::Nothing;
-            if (s && s->show == DetailStep::Show::Impostor)
-                c.flat = pickImpostor(i, *shape, scale, distance, true);
-            else if (s && !s->model.empty())
-                if (auto other = shapes.find(s->model); other != shapes.end()) // Until it has loaded: the object's own mesh.
-                    c.model = &other->first, c.shape = &other->second;
-            c.level = std::max(pickLevel(*c.shape, scale, distance), s ? std::min(s->level, int(c.shape->levels.size()) - 1) : 0);
-            return c;
+            auto at = [&](int step) {
+                Choice c{model, shape};
+                auto* s = step ? &o.details[step - 1] : nullptr;
+                c.none = s && s->show == DetailStep::Show::Nothing;
+                if (s && s->show == DetailStep::Show::Impostor)
+                    c.flat = pickImpostor(i, *shape, scale, distance, true);
+                else if (s && !s->model.empty())
+                    if (auto other = shapes.find(s->model); other != shapes.end()) // Until it has loaded: the object's own mesh.
+                        c.model = &other->first, c.shape = &other->second;
+                c.level = std::max(pickLevel(*c.shape, scale, distance), s ? std::min(s->level, int(c.shape->levels.size()) - 1) : 0);
+                return c;
+            };
+            auto [step, next] = fixed ? DetailPick{std::clamp(forced->second, 0, int(o.details.size()))} : pickDetail(o.details, high() / detail, o.detailBand);
+            if (told)
+                told->step = step + (next >= .5f);
+            auto now = at(step);
+            if (next <= 0)
+                return {now};
+            auto then = at(step + 1);
+            const bool same = now.model == then.model && now.level == then.level && now.flat == then.flat && now.none == then.none;
+            if (same || next >= 1 || !now.shape->grassCounts.empty() || !then.shape->grassCounts.empty()) // Grass has no soft change.
+                return {next < .5f ? now : then};
+            return Picked::change(now, then, 1 - next);
         };
         occlusion.begin(width, height, cameraVP, cam.nearPlane);
         const bool hiding = occlude && cam.ortho <= 0 && this->view != View::Wireframe;
         struct Seen {
             size_t object;
-            Look look;
+            Picked picked;
             const Bounds* box;
-            float mesh; // See Choice.
         };
         std::vector<Seen> inView; // Until all walls are known.
         // A test costs as much as some 200 triangles, and all walls as some 200,000. Simple objects are drawn faster than tested.
@@ -686,8 +703,9 @@ struct Lighting::Data {
             float scale = largestScale(poses[i]);
             auto center = bx::mul(bx::Vec3{box.center[0], box.center[1], box.center[2]}, poses[i].m);
             float distance = bx::length(bx::sub(center, vec(cam.eye)));
-            auto pick = choose(i, &s->first, &s->second, scale, distance, details[i].step, &details[i].size);
-            if (pick.none || (!pick.shape->grassCounts.empty() && !grass.density))
+            const auto picked = choose(i, &s->first, &s->second, scale, distance, &details[i]);
+            auto& pick = picked.main;
+            if ((pick.none && picked.other.none) || (!pick.shape->grassCounts.empty() && !grass.density))
                 continue;
             counted.queued++;
             // The sphere around the box is a quick first check.
@@ -696,16 +714,19 @@ struct Lighting::Data {
                 counted.culled++;
             else {
                 const bool blades = !pick.shape->grassCounts.empty(); // They move out of their box.
-                const auto count = pick.flat && !pick.mesh ? 6 : pick.shape->levels[pick.level].count;
+                auto cost = [](const Choice& c) { return c.none ? 0 : c.flat ? 6 : c.shape->levels[c.level].count; };
+                const auto count = cost(pick) + cost(picked.other);
                 const bool test = hiding && !blades && count >= worth;
                 testable += test ? count : 0;
-                inView.push_back({i, {pick.model, pick.level, pick.flat, &o.material}, test ? &box : nullptr, pick.mesh});
+                inView.push_back({i, picked, test ? &box : nullptr});
                 // A wall is drawn with all its triangles, and with few.
                 const float size = 2 * round * perMeter / (height * std::max(distance - round, cam.nearPlane));
                 if (hiding && size > .3f && !blades && !pick.level && !pick.flat && o.details.empty())
                     if (auto mesh = triangles.find(o.model); mesh != triangles.end() && mesh->second.size() <= 3 * 256)
                         walls.push_back({size, distance, i, &mesh->second});
             }
+            if (pick.none)
+                continue;
             if (level.shadows && o.cast)
                 for (int c = 0; c < 3; c++)
                     if (suns[c].sees(center, round) && receivers[c].reaches(center, round) && !outside(box, poses[i], cascadeVP[c], homogeneous))
@@ -736,21 +757,23 @@ struct Lighting::Data {
             if (s.box && hides(*s.box, poses[s.object]))
                 counted.culled++, counted.hidden++;
             else
-                queue(seen[s.look], s.look, instance(poses[s.object].m, level.objects[s.object].material), s.mesh);
+{
+                auto& m = level.objects[s.object].material;
+                auto one = instance(poses[s.object].m, m);
+                queue(s.picked.main, m, one), queue(s.picked.other, m, one);
+                twice += !s.picked.main.none && !s.picked.other.none;
+            }
         shown = visible;
         for (auto& [i, ground] : grounds)
             if (visible[i] && !ground.roots.empty())
                 gatherPlants(level, poses, i, ground, vec(cam.eye), camera, suns, receivers, choose, pickShadow);
         return wanted;
     }
-    // Adds an object to its draw. While it changes to its impostor, also to the draw of its mesh.
-    void queue(std::vector<Instance>& draw, Look look, Instance one, float mesh) {
-        one.matrix[3] = mesh;
-        draw.push_back(one);
-        if (mesh > 0) {
-            look.impostor = nullptr, look.fading = true;
-            seen[look].push_back(one);
-        }
+    static Look lookOf(const Choice& c, const Material& m) { return {c.model, c.level, c.flat, &m, !c.flat && c.fade != 0}; }
+    void queue(const Choice& c, const Material& m, Instance one) {
+        one.matrix[3] = c.fade;
+        if (!c.none)
+            seen[lookOf(c, m)].push_back(one);
     }
     struct Wall { // A large solid object in view, for what it hides.
         float size, distance;
@@ -795,7 +818,6 @@ struct Lighting::Data {
             std::vector<Instance>* seen = nullptr;
             int casting[3]{-1, -1, -1};
             const std::string* castModel[3]{};
-            std::vector<uint8_t>* steps = nullptr; // Of each plant, when the object has a detail group.
             std::vector<Instance>* casts[3]{};
         };
         auto& kinds = level.objects[terrain].terrain->kinds;
@@ -818,8 +840,6 @@ struct Lighting::Data {
                 p.center = bx::mul(bx::Vec3{c[0], c[1], c[2]}, p.matrix.m);
                 p.scale = largestScale(p.matrix), p.radius = p.scale * s->second.radius;
                 reach[k] = std::max(reach[k], (bx::length(p.center) + p.radius));
-                if (!o.details.empty())
-                    p.steps = &plantDetails[{terrain, i}], p.steps->resize(ground.roots.size());
                 parts[k].push_back(std::move(p));
             }
             farthest = std::max(farthest, kinds[k].distance);
@@ -864,11 +884,9 @@ struct Lighting::Data {
                     if (!shown && !any)
                         continue;
                     float distance = bx::length(bx::sub(center, eye));
-                    int step = p.steps ? (*p.steps)[i] : 0;
-                    auto pick = choose(p.object, p.model, p.shape, p.scale * size, distance, step);
-                    if (p.steps)
-                        (*p.steps)[i] = uint8_t(step);
-                    if (pick.none)
+                    const auto picked = choose(p.object, p.model, p.shape, p.scale * size, distance);
+                    auto& pick = picked.main;
+                    if (pick.none && picked.other.none)
                         continue;
                     float matrix[16];
                     for (int k = 0; k < 4; k++) {
@@ -878,10 +896,16 @@ struct Lighting::Data {
                     matrix[12] += at.x, matrix[13] += at.y, matrix[14] += at.z;
                     auto drawn = instance(matrix, o.material, shade);
                     if (shown) {
-                        Look look{pick.model, pick.level, pick.flat, &o.material};
-                        if (!p.seen || look.level != p.look.level || look.impostor != p.look.impostor || look.model != p.look.model)
+                        queue(picked.other, o.material, drawn);
+                        twice += !pick.none && !picked.other.none;
+                    }
+                    if (pick.none)
+                        continue;
+                    if (shown) {
+                        const Look look = lookOf(pick, o.material);
+                        if (!p.seen || look.fading != p.look.fading || look.level != p.look.level || look.impostor != p.look.impostor || look.model != p.look.model)
                             p.look = look, p.seen = &seen[look];
-                        queue(*p.seen, look, drawn, pick.mesh);
+                        p.seen->push_back(drawn), p.seen->back().matrix[3] = pick.fade;
                     }
                     for (int k = 0; k < 3; k++) {
                         if (!sun[k])
@@ -2165,10 +2189,11 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         } else
             bgfx::submit(color, flat ? d.extra.at(depth ? "depth" : nearest != UINT16_MAX ? "color after depth" : "color") : one ? (depth ? d.prepass : d.lit) : d.extra.at(look.fading ? (depth ? "fade depth" : "fade") : depth ? "many depth" : "many"));
         stats.draws++;
-        stats.objects += look.fading ? 0 : count; // Its impostor counts.
+        stats.objects += count;
         stats.impostors += flat ? count : 0;
         stats.triangles += vertices / 3 * count;
     }
+    stats.objects -= std::min<uint32_t>(stats.objects, uint32_t(d.twice));
     if (linear && mode != Mode::Depth && (d.view == View::Shaded || d.view == View::Clay)) {
         if (cam.ortho <= 0) { // The environment behind everything: drawn on the far plane where nothing else wrote depth.
             bgfx::setVertexBuffer(0, d.screen);

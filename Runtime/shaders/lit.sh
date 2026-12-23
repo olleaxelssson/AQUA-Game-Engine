@@ -122,7 +122,7 @@ float lampShadow(vec3 world,vec3 n,vec4 P,vec4 D,vec4 K){
 void main(){
 #ifdef IMPOSTOR
     Far far=impostor(v_grid,v_world,v_norm);
-    if(fadePattern(gl_FragCoord.xy)<v_fade) discard;
+    if(fadedOut(v_fade,gl_FragCoord.xy)) discard;
     vec3 world=farWorld(far,v_col0,v_col1,v_col2);
     // Ten steps of a float closer than the prepass wrote, because two shaders can round differently.
     float near=farDepth(world)-0.0000006;
@@ -147,7 +147,7 @@ void main(){
     float footprint=radius>0.0?smoothstep(radius,radius+max(1.0,0.25*radius),length(u_eyeRough.xyz-world)):1.0;
     vec2 dx=dFdx(v_uv)*footprint, dy=dFdy(v_uv)*footprint;
 #ifdef FADE
-    if(fadePattern(gl_FragCoord.xy)>=v_fade) discard;
+    if(fadedOut(v_fade,gl_FragCoord.xy)) discard;
 #endif
 #ifdef GROUND
     vec3 base=ground(v_uv,dx,dy)*v_tint.rgb;
