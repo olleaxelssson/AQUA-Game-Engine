@@ -38,6 +38,7 @@
 #include "../Runtime/host/film.hpp"
 #include "../Runtime/host/interface.hpp"
 #include "../Runtime/host/poses.hpp"
+#include "../Runtime/host/rumble.hpp"
 #include "check.hpp"
 #include "icons.hpp"
 #include "flux.hpp"
@@ -244,6 +245,7 @@ struct Studio : entry::AppI {
     bool dragging = false;
     Level dragStart;
     bool paused = false, scripted = false;
+    PadRumble motors;
     Camera camera;
     float angle = .32f, elevation = .38f, distance = 10;
     Stats stats;
@@ -2491,6 +2493,9 @@ struct Studio : entry::AppI {
                 message = std::string("Play stopped: ") + e.what();
                 error("studio", "{}", message);
             }
+        const bool feels = parts && walker && !paused && !automated && GetForegroundWindow() == HWND(entry::getNativeWindowHandle(entry::kDefaultWindowHandle));
+        const float force = feels ? playSetting("setting.vibration", 1) : 0;
+        motors.set(feels ? Rumble{parts->rumble().strong * force, parts->rumble().weak * force} : Rumble{});
         auto& poses = framePoses;
         if (sim)
             sim->matrices(poses);
@@ -2663,6 +2668,7 @@ struct Studio : entry::AppI {
         }
     }
     int shutdown() override {
+        motors.set({});
         stopWalking();
         heard.reset();
         regions.reset();

@@ -10,7 +10,7 @@ Small levels that show one feature each. Open `Examples.aqua-proj` in AQUA, open
 | Joints | Configurable joints: a driven carousel, a platform on a spring, a cart that a motor pulls, a hanging arm | **Body and parent > Joints** |
 | Ragdoll | Characters that go from animation to physics | The ball touches an invisible zone, and that turns channel 1 on |
 | Navigation | Characters that find their way, a closed door and a jump | Step on the blue plate: the door opens, and the courier can take the short way. Select **Walkable floor** and turn on **Show the walkable floor** |
-| Keys | Things that react to a key: a lever and a target | Press E at the lever: the door opens or closes. Hold the left mouse button: the target goes up |
+| Keys | Things that react to a key: a lever and a target | Press E at the lever: the door opens or closes. Hold the left mouse button: the target goes up. The lever makes a controller vibrate |
 | Settings | A settings menu made of components | Press Tab. Use the mouse, or the arrow keys and Enter |
 | Platformer | A 2D game from the side: tiles, animated sprites, a lift, a checkpoint, coins and a gate | A and D, Space. Open **Tools > Tiles** and paint on **Ground** |
 | Above | A 2D game from above: walls, crates to push, coins that open a house | W, A, S and D |

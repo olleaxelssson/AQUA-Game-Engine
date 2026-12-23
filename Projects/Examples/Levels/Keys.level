@@ -7,9 +7,10 @@ LEVEL9 7 0.55 1 -0.4 3.4 80 1 0 0.45 0.24 0.43 0.71 0.73 0.8 0.9 0.29 0.27 0.25 
 "Lever" "@cylinder" "" 0.9 0.5 -2.8 0 0 0 0.3 1 0.3 0.2 0.7 0.65 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
 "Target" "@box" "" -3 1.5 2 0 0 0 1 1 0.2 0.8 0.25 0.2 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
 ASSETS 0
-COMPONENTS 4
+COMPONENTS 5
 4 Move 5 x 0 y 3 z 0 seconds 0.6 channel 1
 5 Press 2 channel 1 stay 1
+5 Rumble 5 strong 0.6 weak 0.4 seconds 0.6 near 0 channel 1
 6 Move 5 x 0 y 2 z 0 seconds 0.6 channel 2
 6 Press 3 key 1 channel 2 near 0
 TEXTS 1

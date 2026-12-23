@@ -51,6 +51,7 @@ To use a key and not a plate, give an object **Press** in place of Switch, and t
 | Move | Platforms, lifts, sliding doors | `x` `y` `z` in meters, `seconds` for one way, `wait` at each end, `channel` |
 | Switch | Turns a channel on while something touches it | `channel`, `stay` to stay on after the first touch |
 | Press | Turns a channel on when the player presses a key near the object | `key`: Use or Attack. `channel`. `near` in meters, 0: everywhere. `stay`: on until the next press. `text`: what the key does |
+| Rumble | The controller vibrates when a channel goes on | `strong`: the heavy motor. `weak`: the light motor. `seconds`: it fades away in this time, 0: until the channel goes off. `near` in meters: weaker with distance, 0: the same everywhere. `channel`. In a script, call `world->rumble(strong, weak)` in each step. |
 | Push | Throws dynamic objects | `x` `y` `z` in meters per second |
 | Vanish | Goes away after a touch | `delay`, `back` to return after some seconds. 0: never |
 | Animate | Plays a clip of an imported character | See **Animate a character** below |
@@ -333,7 +334,7 @@ A story is a graph of steps in a `.story` file. The example is the level `Story`
 4. Connect it to the game. A Button and a Toggle turn a channel on. A Slider changes the kept number with its name, and scripts read it with `world->kept("name")`.
 5. To show a number, write its name in braces in a text: `{coins}`, or `{setting.sound%}` for percent.
 
-- The names `setting.sound`, `setting.mouse` and `setting.view` are the player's own settings. The game saves them.
+- The names `setting.sound`, `setting.mouse`, `setting.view` and `setting.vibration` are the player's own settings. The game saves them.
 - The arrow keys or the left stick move the selection and change sliders. Enter or A clicks. Esc or B closes a menu that has a key or a channel.
 - Without `menu`, a Canvas only shows things. Only the menu in front takes input. The game does not pause.
 - Select an object of a closed menu to see the menu while you edit. Change places in the Inspector: you cannot drag them in the picture.

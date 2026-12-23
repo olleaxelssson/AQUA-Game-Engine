@@ -162,6 +162,8 @@ if($features.name -contains 'Keys'){ # E at the lever opens the door until the n
     foreach($r in $runs){
         $p=Read-Poses "$($r.cwd)/poses.txt"
         if([Math]::Abs($p['Door'][1]-$r.door) -gt .01 -or ($p['Target'][1] -gt 1.51) -ne [bool]$r.up){throw "$($r.name): the door is at $($p['Door'][1]), the target at $($p['Target'][1])"}
+        $felt=@(Get-Content "$($r.cwd)/rumble.log" -ErrorAction SilentlyContinue).Count # Only the lever has a Rumble, for 0.6 s after each E that opens the door.
+        if(($r.press -like 'E*') -ne ($felt -gt 25 -and $felt -lt 45)){throw "$($r.name): vibration in $felt frames"}
         "$($r.name) passed"
     }
     $r=@{name='Keys in AQUA';cwd="$root/Keys-clicks/play"} # Play walks from the start, and E works there too.

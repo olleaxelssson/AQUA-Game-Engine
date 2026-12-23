@@ -8,6 +8,9 @@
 namespace engine {
 class Components;
 enum class Act : uint8_t { Use, Attack }; // What the player does with a key, besides moving.
+struct Rumble { // Of a controller, each 0 to 1. strong: the slow, heavy motor. weak: the fast, light one.
+    float strong = 0, weak = 0;
+};
 constexpr size_t player = SIZE_MAX; // "other" in touch(), for the Character given to Components::step.
 // The code of one component on one object. Destroyed when play stops.
 class Behaviour {
@@ -71,7 +74,7 @@ struct ComponentType {
     std::string file; // The type of Component::file, such as ".level". Empty: it uses no file.
     bool text = false; // It uses Component::text.
 };
-// Spin, Move, Switch, Press, Push, Vanish, Animate, Walk, Clip, StateGraph, Shape, Avatar, Cutscene, Exit, Remember, Region, Day, Weather, Motor, Spring, Break, Animator, Particles, Ragdoll and those of interface.hpp and navigation.hpp, then the program's own. Call registerComponent before play, on the main thread.
+// Spin, Move, Switch, Press, Rumble, Push, Vanish, Animate, Walk, Clip, StateGraph, Shape, Avatar, Cutscene, Exit, Remember, Region, Day, Weather, Motor, Spring, Break, Animator, Particles, Ragdoll and those of interface.hpp and navigation.hpp, then the program's own. Call registerComponent before play, on the main thread.
 const std::vector<ComponentType>& componentTypes();
 void registerComponent(ComponentType type);
 void keepComponents(size_t count); // Forgets the types after the first ones, and scriptProblems. For a program that loads its scripts again.
@@ -226,6 +229,8 @@ class Components {
     bool held(Act act) const;                              // For behaviours.
     // In this step only: words for the player at the bottom of the picture, after the name of the key. Those of the nearest object show.
     void hint(Act act, const std::string& words, float distance);
+    void rumble(float strong, float weak); // In this step only: the controller vibrates. The strongest call wins.
+    const Rumble& rumble() const;          // Of the last step, for the program that has the controller. See host/rumble.hpp.
     // Numbers that go along to the next level: health, coins, a key.
     void keep(const std::string& name, float value);
     float kept(const std::string& name, float otherwise = 0) const;

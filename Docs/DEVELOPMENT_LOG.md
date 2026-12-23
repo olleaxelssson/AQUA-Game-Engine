@@ -2,6 +2,15 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-23 (81) — The controller vibrates
+
+- New component **Rumble**, and `world->rumble(strong, weak)` for scripts. In each step the strongest request counts.
+- `Runtime/host/rumble.hpp` gives it to all controllers with XInput. It loads the file of Windows by name, so there is no new library. It does not ask again for 2 seconds for a controller that is not there, because that is slow.
+- Exported games: a new slider **Vibration** in Settings, also for a Slider with the name `setting.vibration`. Nothing vibrates while the player uses the keys, in the menu, or in a test.
+- The lever in the example level Keys has a Rumble.
+- Passed: core and features tests, TestFeatures for Keys and Settings, TestExport, TestStudio, TestCreate, TestDeveloper, TestLevels, TestColliders. Looked at the Settings menu.
+- Not tested: a real controller. None was connected.
+
 ## 2026-12-23 (80) — The games have a folder of their own
 
 - By Olle's decision, this repository has only the engine and the editor. Moved to `D:\Github\Engine-My-Games`: Highland, Slipline, Emberline, Firstlight, Canopy, Breakwater, Flux Run, My Project and My Project 1, with their launchers, guides, tests and saved games. All 544 files with progress and results are the same as before.

@@ -1831,6 +1831,38 @@ int run(int argc, char** argv) {
             Character left(again, {1, 0, 0}), right(again, {2.2f, 0, 0}), none(again, {9, 0, 0});
             CHECK(words(&left) == "E: Open" && words(&right) == "E: Read" && words(&none) == "Wave" && words(nullptr) == "0")
         }
+        { // Vibration: from the moment the channel goes on, weaker with time and distance, and only for a player.
+            Level l;
+            Object floor, box;
+            floor.model = "@box", floor.body = Body::Fixed, floor.transform = {{0, -.5f, 0}, {}, {60, 1, 60}};
+            box.components = {{"Rumble", {{"strong", 1}, {"weak", .5f}, {"seconds", .5f}, {"channel", 3}}}, {"Rumble", {{"strong", 0}, {"weak", 1}, {"seconds", 0}, {"near", 4}, {"channel", 4}}}};
+            l.objects = {floor, box};
+            Physics sim(l);
+            Components act(l, sim);
+            Character close(sim, {2, 0, 0}), away(sim, {9, 0, 0});
+            auto after = [&](int steps, const Character* who) {
+                while (steps--)
+                    act.step(1 / 120.f, who);
+                return std::array{act.rumble().strong, act.rumble().weak};
+            };
+            using Both = std::array<float, 2>;
+            CHECK(after(1, &close) == Both{})
+            act.send(3, true);
+            CHECK(after(1, &close) == Both({1, .5f}))
+            auto half = after(30, &close);
+            CHECK(std::abs(half[0] - .5f) < .01f && std::abs(half[1] - .25f) < .01f && after(40, &close) == Both{})
+            act.send(4, true);
+            auto kept = after(300, &close);
+            CHECK(kept[0] == 0 && std::abs(kept[1] - .5f) < .02f && after(1, &away) == Both{} && after(1, nullptr) == Both{})
+            act.send(4, false);
+            CHECK(after(1, &close) == Both{})
+            const auto memory = act.memory({0, 1});
+            Physics later(l);
+            Components back(later, {}, &memory); // The channel is still on, and nothing starts again.
+            Character same(later, {2, 0, 0});
+            back.send(3, true), back.step(1 / 120.f, &same);
+            CHECK(back.on(3) && back.rumble().strong == 0)
+        }
         { // A state graph: the speed, a channel from any state, the end of a clip, a kept number, and more ways in one step.
             using When = StateGraph::When;
             StateGraph g;

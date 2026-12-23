@@ -335,7 +335,7 @@ std::vector<ComponentType> screenTypes() {
             {"Button", "Turns a channel on when the player clicks it. In a Canvas with menu on.",
              with(240, 48, {size, {"channel", 0, 0, 64, true, "Goes on"}, {"stays", 0, 0, 1, true, "On until the next click. Else only for a moment."},
                             {"closes", 0, 0, 1, true, "Also closes the menu"}}, blue), Needs::Nothing, make, "", true},
-            {"Slider", "Changes the kept number with the name in its text. setting.sound, setting.mouse and setting.view are settings of the game. In a Canvas with menu on.",
+            {"Slider", "Changes the kept number with the name in its text. setting.sound, setting.mouse, setting.view and setting.vibration are settings of the game. In a Canvas with menu on.",
              with(240, 28, {{"low", 0, -10000, 10000, false, "At the left end"}, {"high", 1, -10000, 10000, false, "At the right end"}, {"value", .5f, -10000, 10000, false, "When nothing kept the number yet"}}, blue),
              Needs::Nothing, make, "", true},
             {"Toggle", "Keeps a channel on or off. In a Canvas with menu on.",

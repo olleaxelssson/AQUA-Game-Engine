@@ -42,3 +42,10 @@ Call `bind(action, direction, pushed())` after an update in which a key went dow
 Make an `Actions` with the default bindings, in the same format as the file. Call `load` with the player's file. Call `readEntryInput(actions, &mouse)` from `Runtime/host/entry_input.hpp` once for each frame, after `processEvents`. Without the second argument, mouse buttons do nothing. Then read `value`, `down`, `pressed` or `released`, and show `label` in hints. A host without the bgfx entry layer calls `set` and `update` itself.
 
 Controllers must support XInput. All connected controllers control the same player.
+
+## Vibration
+
+- To make the controller vibrate, add the component **Rumble**, see [Components.md](Components.md).
+- In an exported game, the controller vibrates only while the player uses it, and not in the menu. The player can change the strength in **Settings**.
+- In **Play** in AQUA, a connected controller vibrates while you walk, also when you use the keys.
+- In a program of your own, make a `PadRumble` from `Runtime/host/rumble.hpp`. Give it `Components::rumble()` in each frame, and `{}` while the game is paused.

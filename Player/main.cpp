@@ -15,6 +15,7 @@
 #include "../Runtime/host/film.hpp"
 #include "../Runtime/host/interface.hpp"
 #include "../Runtime/host/poses.hpp"
+#include "../Runtime/host/rumble.hpp"
 #include <chrono>
 #include <fstream>
 #include <windows.h>
@@ -43,7 +44,7 @@ constexpr const char* defaults = R"(
     screen Tab PadBack
 )";
 struct Settings { // Of the player, in Settings.txt.
-    float sound = 1, mouse = 1, view = 70;
+    float sound = 1, mouse = 1, view = 70, vibration = 1;
     bool best = true, sync = true, full = false; // best: as the game was made.
     void load(const fs::path& file) {
         std::ifstream f(file);
@@ -55,6 +56,8 @@ struct Settings { // Of the player, in Settings.txt.
                 mouse = std::clamp(v, .1f, 4.f);
             else if (name == "view")
                 view = std::clamp(v, 50.f, 110.f);
+            else if (name == "vibration")
+                vibration = std::clamp(v, 0.f, 1.f);
             else if (name == "quality")
                 best = v != 0;
             else if (name == "sync")
@@ -67,7 +70,7 @@ struct Settings { // Of the player, in Settings.txt.
         if (file.has_parent_path())
             fs::create_directories(file.parent_path(), ignored);
         std::ofstream f(file);
-        f << "sound " << sound << "\nmouse " << mouse << "\nview " << view << "\nquality " << best << "\nsync " << sync << "\nfull " << full << "\n";
+        f << "sound " << sound << "\nmouse " << mouse << "\nview " << view << "\nvibration " << vibration << "\nquality " << best << "\nsync " << sync << "\nfull " << full << "\n";
         return bool(f.flush());
     }
 };
@@ -332,20 +335,28 @@ class Player : public entry::AppI {
         velocity = {}, yaw = look, jump = false;
         clock = {};
     }
-    std::array<std::pair<const char*, float*>, 3> levelSettings() {
-        return {{{"setting.sound", &settings.sound}, {"setting.mouse", &settings.mouse}, {"setting.view", &settings.view}}};
+    std::array<std::pair<const char*, float*>, 4> levelSettings() {
+        return {{{"setting.sound", &settings.sound}, {"setting.mouse", &settings.mouse}, {"setting.view", &settings.view}, {"setting.vibration", &settings.vibration}}};
     }
     void followSliders() { // Settings that a screen of the level changed.
         bool changes = false;
         for (auto [name, value] : levelSettings())
             if (auto it = parts->kept().find(name); it != parts->kept().end() && it->second != *value)
                 *value = it->second, changes = true;
-        settings.sound = std::clamp(settings.sound, 0.f, 1.f), settings.mouse = std::clamp(settings.mouse, .1f, 4.f), settings.view = std::clamp(settings.view, 50.f, 110.f);
+        settings.sound = std::clamp(settings.sound, 0.f, 1.f), settings.mouse = std::clamp(settings.mouse, .1f, 4.f), settings.view = std::clamp(settings.view, 50.f, 110.f), settings.vibration = std::clamp(settings.vibration, 0.f, 1.f);
         unsavedSettings |= changes;
         if (changes)
             apply();
         if (unsavedSettings && !pointer.m_buttons[entry::MouseButton::Left]) // Not at each move of the mouse.
             unsavedSettings = false, settings.save(controls.parent_path() / "Settings.txt");
+    }
+    PadRumble motors;
+    void vibrate(bool on) {
+        const auto r = on ? parts->rumble() : Rumble{};
+        if (automated && (r.strong > 0 || r.weak > 0)) // Tests do not turn the motors.
+            std::ofstream("rumble.log", std::ios::app) << frame << " " << r.strong << " " << r.weak << "\n";
+        const float force = automated || !actions.gamepad() ? 0 : settings.vibration; // Not when the player uses the keys.
+        motors.set({r.strong * force, r.weak * force});
     }
     bool unsavedSettings = false;
     void followAir() { // The sun, the sky and the lamps of this moment.
@@ -456,6 +467,7 @@ class Player : public entry::AppI {
         slider("Sound", "Sound", settings.sound, 0, 1, 100, "%.0f %%");
         slider("Mouse speed", "Mouse", settings.mouse, .1f, 4, 100, "%.0f %%");
         slider("Field of view", "View", settings.view, 50, 110, 1, "%.0f degrees");
+        slider("Vibration", "Vibration", settings.vibration, 0, 1, 100, "%.0f %%");
         if (button(settings.best ? "Quality: High" : "Quality: Low", "Quality"))
             settings.best = !settings.best;
         if (button(settings.sync ? "Follow the screen's rate: On" : "Follow the screen's rate: Off", "Sync"))
@@ -630,6 +642,7 @@ class Player : public entry::AppI {
                 gpu->request(level, *jobs);
             followAir();
         }
+        vibrate(ready && !paused);
         if (!width || !height) { // Minimized.
             bgfx::frame();
             return true;
@@ -669,6 +682,7 @@ class Player : public entry::AppI {
         return true;
     }
     int shutdown() override {
+        motors.set({});
         if (!failed)
             saveProgress();
         saved();

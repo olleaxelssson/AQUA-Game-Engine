@@ -102,6 +102,28 @@ struct Press : Behaviour {
             world->send(channel, sent = true);
     }
 };
+struct RumbleOn : Behaviour {
+    int channel;
+    Rumble most;
+    float seconds, near, left = 0;
+    bool was = false;
+    explicit RumbleOn(const Component& c) : channel(channelOf(c)), most{c.values.at("strong"), c.values.at("weak")}, seconds(c.values.at("seconds")), near(c.values.at("near")) {}
+    void update(float dt) override {
+        const bool on = world->on(channel);
+        if (on && !std::exchange(was, on))
+            left = seconds;
+        was = on;
+        float part = seconds > 0 ? std::max(left, 0.f) / seconds : float(on);
+        left -= dt;
+        if (part <= 0 || !world->walker())
+            return;
+        if (near > 0)
+            part *= std::max(0.f, 1 - length(world->position(self) - world->walker()->feet()) / near);
+        world->rumble(most.strong * part, most.weak * part);
+    }
+    std::vector<float> save() const override { return {float(was)}; } // A door that is open already does not vibrate again.
+    void load(const std::vector<float>& v) override { was = v.at(0) > 0; }
+};
 struct Push : Behaviour {
     Vec3 speed;
     explicit Push(const Component& c) : speed(vector(c)) {}
@@ -630,6 +652,15 @@ std::vector<ComponentType>& types() {
          makeBehaviour<Press>,
          "",
          true},
+        {"Rumble",
+         "The controller of the player vibrates when a channel goes on",
+         {{"strong", .5f, 0, 1, false, "The heavy motor: hits, explosions, engines"},
+          {"weak", .3f, 0, 1, false, "The light motor: clicks, rain, small things"},
+          {"seconds", .3f, 0, 60, false, "It fades away in this time. 0: with full force until the channel goes off"},
+          {"near", 0, 0, 1000, false, "Meters. It gets weaker from this object to this distance. 0: the same everywhere"},
+          {"channel", 1, 1, 64, true, "From a Switch, a Press or a script"}},
+         Needs::Nothing,
+         makeBehaviour<RumbleOn>},
         {"Push",
          "Throws dynamic objects that touch it. The player is not thrown.",
          {{"x", 0, -100, 100, false, "Speed in meters per second"}, {"y", 8, -100, 100, false, "Speed in meters per second"}, {"z", 0, -100, 100, false, "Speed in meters per second"}},
@@ -943,6 +974,7 @@ struct Components::Data {
     std::optional<FlatView> flat;
     const Character* walker = nullptr; // Only during a step.
     bool acts[2]{};                    // By Act.
+    Rumble rumble;
     std::string keys[2], hint, hinted; // hint: for this step. hinted: what the picture shows.
     float hintAt = INFINITY;
     std::vector<Control> hintParts;
@@ -1199,6 +1231,7 @@ std::optional<Air> Components::light(Level& level) const {
 void Components::step(float dt, const Character* walker) {
     auto& d = *data;
     d.air.rain = d.air.snow = d.air.clouds = 0, d.air.seconds += dt;
+    d.rumble = {};
     d.walker = walker;
     for (auto& [i, motion] : d.motions)
         motion.shapes.clear();
@@ -1262,6 +1295,11 @@ void Components::sendBack() { data->back = true; }
 void Components::checkpoint(Vec3 feet) { data->checkpoint = feet; }
 const std::optional<Vec3>& Components::checkpoint() const { return data->checkpoint; }
 void Components::press(Act act, bool held, std::string key) { data->acts[size_t(act)] = held, data->keys[size_t(act)] = std::move(key); }
+void Components::rumble(float strong, float weak) {
+    auto& r = data->rumble;
+    r = {std::max(r.strong, strong), std::max(r.weak, weak)};
+}
+const Rumble& Components::rumble() const { return data->rumble; }
 void Components::hint(Act act, const std::string& words, float distance) {
     if (distance < data->hintAt)
         data->hintAt = distance, data->hint = data->keys[size_t(act)].empty() ? words : data->keys[size_t(act)] + ": " + words;
