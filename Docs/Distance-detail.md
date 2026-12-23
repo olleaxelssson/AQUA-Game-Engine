@@ -23,7 +23,7 @@ For many objects, select them and run `impostor 1` in the command line. In code,
 
 - At the default LOD error, an impostor can replace a mesh when its projected bounding sphere is at most 144 pixels wide.
 - Objects can have different positions, scales, colors and roughness and stay in one draw.
-- Each combination of mesh and textures uses about 23 MB of graphics memory. Do not use impostors for objects that occur one time.
+- Each combination of mesh and textures uses about 12 MB of graphics memory. A surface or occlusion texture adds 6 MB, and an emission texture adds 6 MB. Do not use impostors for objects that occur one time.
 - The engine makes one set of pictures in each frame. It makes the set again when the mesh or a texture changes.
 
 ## Hidden objects

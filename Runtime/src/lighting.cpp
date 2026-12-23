@@ -350,7 +350,7 @@ struct Lighting::Data {
     struct Impostor {
         std::string model;
         std::vector<std::string> images;
-        bgfx::TextureHandle maps[4]; // Base color and coverage, normal and depth, surface, emission.
+        bgfx::TextureHandle maps[4]; // Base color and coverage, normal and depth, surface, emission. The last two can be missing: all white.
         bgfx::FrameBufferHandle target;
     };
     std::map<std::string, Impostor> impostors;
@@ -482,7 +482,8 @@ struct Lighting::Data {
     void release(Impostor& i) {
         bgfx::destroy(i.target);
         for (auto t : i.maps)
-            bgfx::destroy(t);
+            if (bgfx::isValid(t))
+                bgfx::destroy(t);
     }
     // Drops the impostors that show this mesh or image. The next frame that needs one makes it again.
     void forget(const std::string& key) {
@@ -898,10 +899,11 @@ struct Lighting::Data {
             bakeDepth = bgfx::createTexture2D(side, side, false, 1, bgfx::TextureFormat::D32F, BGFX_TEXTURE_RT | clamp);
         Impostor made{o.model, {m.texture, m.surface, m.normal, m.occlusion, m.emission}, {}, BGFX_INVALID_HANDLE};
         bgfx::TextureHandle all[5];
+        const uint8_t count = !m.emission.empty() ? 4 : !m.surface.empty() || !m.occlusion.empty() ? 3 : 2;
         for (int i = 0; i < 4; i++)
-            all[i] = made.maps[i] = bgfx::createTexture2D(side, side, true, 1, bgfx::TextureFormat::RGBA8, BGFX_TEXTURE_RT | clamp);
-        all[4] = bakeDepth;
-        made.target = bgfx::createFrameBuffer(5, all);
+            all[i] = made.maps[i] = i < count ? bgfx::createTexture2D(side, side, true, 1, bgfx::TextureFormat::RGBA8, BGFX_TEXTURE_RT | clamp) : bgfx::TextureHandle(BGFX_INVALID_HANDLE);
+        all[count] = bakeDepth;
+        made.target = bgfx::createFrameBuffer(count + 1, all);
         if (!bgfx::isValid(made.target))
             throw std::runtime_error("Impostor target unavailable");
         bgfx::setViewName(view, "Make impostor");
@@ -2113,8 +2115,8 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             bgfx::setTexture(0, u.at("s_base"), picked.maps[0]);
             bgfx::setTexture(2, u.at("s_normal"), picked.maps[1]);
             if (!depth) {
-                bgfx::setTexture(3, u.at("s_surface"), picked.maps[2]);
-                bgfx::setTexture(5, u.at("s_emission"), picked.maps[3]);
+                for (int i : {2, 3})
+                    bgfx::setTexture(i == 2 ? 3 : 5, u.at(i == 2 ? "s_surface" : "s_emission"), bgfx::isValid(picked.maps[i]) ? picked.maps[i] : d.images.at(""));
                 if (nearest != UINT16_MAX)
                     bgfx::setTexture(8, u.at("s_visible"), {nearest}, BGFX_SAMPLER_POINT | BGFX_SAMPLER_UVW_CLAMP);
             }

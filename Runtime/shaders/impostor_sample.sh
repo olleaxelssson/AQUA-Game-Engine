@@ -18,8 +18,10 @@ void addFrame(inout Far s,vec2 cell,float weight,vec3 p,vec3 ray,float lod){
     s.at+=q*base.a*weight;
 #ifndef COVER_ONLY
     s.normal+=texture2DLod(s_normal,uv,lod)*weight;
-    s.surface+=texture2DLod(s_surface,uv,lod)*weight;
-    s.emission+=texture2DLod(s_emission,uv,lod)*weight;
+    // The alpha of a stored map is the coverage. One white pixel stands in for a map of an object without such a texture.
+    vec4 surface=texture2DLod(s_surface,uv,lod),emission=texture2DLod(s_emission,uv,lod);
+    s.surface+=surface*(base.a/max(surface.a,0.001))*weight;
+    s.emission+=emission*(base.a/max(emission.a,0.001))*weight;
 #endif
 }
 // Values are stored times their coverage, so empty pixels do not darken the edges.

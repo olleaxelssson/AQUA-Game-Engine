@@ -503,6 +503,18 @@ void exercise(const std::filesystem::path& runtime, const std::string& name, con
     light.setImage("@bark", paint([](int, int) { return Vec3{.9f, .1f, .1f}; }));
     auto autumn = shoot(1, true, "autumn", 5); // The impostors must follow the new texture.
     CHECK(autumn.stats.impostors == flat.stats.impostors && differ(autumn, flat) > 3);
+    // An impostor has no maps for textures that its object does not have. White ones must look the same.
+    light.setImage("@white", paint([](int, int) { return Vec3{1, 1, 1}; }));
+    for (auto& o : forest.objects)
+        o.material.emissive = {.1f, .2f, .3f};
+    auto plain = shoot(1, true, "white-none", 8);
+    CHECK(differ(autumn, plain) > 1);
+    for (bool all : {false, true}) {
+        for (auto& o : forest.objects)
+            o.material.occlusion = o.material.surface = "@white", o.material.emission = all ? "@white" : "";
+        auto white = shoot(1, true, all ? "white-all" : "white-surface", 8);
+        CHECK(white.stats.impostors == plain.stats.impostors && differ(plain, white) < .01);
+    }
     if (!folder.empty()) {
         light.show(Lighting::View::Normals);
         shoot(0, true, "normals-full", 3), shoot(1, true, "normals-impostors", 3);

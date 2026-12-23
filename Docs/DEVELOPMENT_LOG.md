@@ -2,6 +2,20 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-23 (92) — Less graphics memory for impostors
+
+- An impostor had four maps of 5.8 MB each. For an object without a surface, occlusion or emission texture, two of them were only white. These maps are now not made, and one white pixel takes their place.
+- Measured on the Forest level at 1080p, all render targets together:
+
+| Render targets, MB | Before | After |
+|---|---|---|
+| Direct3D 11 and OpenGL | 115 | 80 |
+| Vulkan | 131 | 90 |
+
+- The frame time is the same. All 57 reference pictures of DetailTests are the same byte for byte on the three APIs.
+- New check in DetailTests: an object with white textures looks the same as an object without them.
+- Tried and left out: pictures in BC7 blocks, made while the level loads. On the Forest level this saves 17 MB (27 to 10), but loading takes 0.27 s instead of 0.06 s, and the ground texture changes a little (40.6 dB). It pays off only for games with many large pictures, and then the blocks must be made at export.
+
 ## 2026-12-23 (91) — Faster terrain and shadows
 
 - Terrain is now in fixed vertex buffers. Before, it was in dynamic ones. bgfx makes those with `D3D11_USAGE_DYNAMIC`, so on Direct3D 11 the graphics card read the terrain from the memory of the CPU in each draw, also for each shadow map. A changed part of the terrain gets a new buffer.
