@@ -3401,6 +3401,31 @@ int run(int argc, char** argv) {
                 sounds.update(parts, sim.matrices(), ear);
                 CHECK(hear(sounds).left > .1f)
             }
+            { // A wall between the ear and the radio. The other sound has no reach, so it stays.
+                Level room;
+                room.objects = {thing("Wall", {5, 1, 0}, {.5f, 4, 4}, Body::Fixed, {}), thing("Radio", {10, 1, 0}, {1, 1, 1}, Body::None, {}), thing("Rule", {}, {1, 1, 1}, Body::None, {{"Muffle", {{"through", .25f}}}})};
+                wav("buzz.wav", 1, 44100, 16, 44100, [](int i, int) { return i / 4 % 2 ? .5 : -.5; }); // 5.5 kHz.
+                auto loudest = [&](bool rule, bool wall, const char* file) {
+                    auto l = room;
+                    l.objects[1].sound.file = file, l.objects[1].sound.loop = true;
+                    if (!rule)
+                        l.objects[2].components.clear();
+                    if (!wall)
+                        l.objects[0].body = Body::Dynamic;
+                    Physics sim(l);
+                    Components parts(l, sim);
+                    Sounds sounds(l, false);
+                    ear.eye = {0, 1, 0}, ear.target = {1, 1, 0};
+                    parts.step(1 / 120.f), sounds.update(parts, sim.matrices(), ear);
+                    std::vector<float> out(1470);
+                    sounds.mix(out.data(), 735), std::fill(out.begin(), out.end(), 0.f), sounds.mix(out.data(), 735);
+                    return *std::max_element(out.begin() + 700, out.end());
+                };
+                const float free = loudest(false, true, "tone.wav"), dull = loudest(true, true, "tone.wav");
+                CHECK(std::abs(dull - free / 4) < .003f && std::abs(loudest(true, false, "tone.wav") - free) < .003f)
+                CHECK(loudest(true, true, "buzz.wav") < loudest(false, true, "buzz.wav") / 12) // Treble loses more.
+                fs::remove("buzz.wav");
+            }
             {
                 Physics sim(l);
                 Components parts(l, sim);

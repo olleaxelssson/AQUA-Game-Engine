@@ -318,6 +318,7 @@ struct Air {
     float rain = 0, snow = 0; // 0 to 1.
     float clouds = 0;         // The part of the sky that they cover, 0 to 1.
     float lastRain = 0, lastSnow = 0; // Of the step before: a component can come before the one that makes the weather.
+    float walls = 1;          // The volume of a sound behind a wall, see the component Muffle. 1: walls do nothing.
     float wet = 0;            // What lies open, 0 to 1. Rain makes it wet, and it dries after that.
     float white = 0;          // The snow that lies there, 0 to 1. It melts after the snowfall, and faster in rain.
     double seconds = 0;       // Moves the drops and the clouds.

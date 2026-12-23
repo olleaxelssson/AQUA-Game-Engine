@@ -30,7 +30,7 @@
             camera.target += (right * (mouse.m_mx - vx - vw / 2) + up * (vy + vh / 2 - mouse.m_my)) * k;
         camera.eye = camera.target - ahead * away, camera.up = up;
         camera.ortho = distance;
-        camera.clear = flatBack(level);
+        flatBack(level, camera);
     }
     // The 2D view of a 3D level: without perspective, along the axis that is nearest to where the 3D view looks. That one keeps its angles.
     bool flatLook = false;
@@ -51,15 +51,12 @@
         for (float y = std::floor((cy - h) / step) * step; y < cy + h; y += step)
             line(on + right * (cx - w) + up * y, on + right * (cx + w) + up * y, tint(y), 1);
     }
-    static uint32_t flatBack(const Level& level) {
+    static void flatBack(const Level& level, Camera& camera) {
         FlatView view;
         for (auto& o : level.objects)
             if (auto* c = findComponent(o, "Camera2D"))
-                view.back = {valueOf(*c, "red", view.back.r), valueOf(*c, "green", view.back.g), valueOf(*c, "blue", view.back.b)};
-        uint32_t clear = 255;
-        for (int i = 0; i < 3; i++)
-            clear |= uint32_t(std::lround(std::clamp((&view.back.r)[i], 0.f, 1.f) * 255)) << (24 - 8 * i);
-        return clear;
+                view.back = {valueOf(*c, "red", view.back.r), valueOf(*c, "green", view.back.g), valueOf(*c, "blue", view.back.b)}, view.light = valueOf(*c, "light", 1);
+        view.paint(camera);
     }
     void rectangle(Vec3 low, Vec3 high, ImU32 color, float width = 1.5f) {
         line(low, {high.x, low.y, 0}, color, width), line({high.x, low.y, 0}, high, color, width);
@@ -264,7 +261,7 @@
                     tileStroke = level;
                     tileX = tileX0 = x, tileY = tileY0 = y;
                     if (tool == TileTool::Fill)
-                        c->text = filled(map, x, y, tile(0, 0)).text();
+                        c->text = fitted(filled(map, x, y, tile(0, 0)), *c);
                 }
             }
             if (!tileStroke)
@@ -276,7 +273,7 @@
                 for (int b = std::min(y, tileY0); b <= std::max(y, tileY0); b++)
                     for (int a = std::min(x, tileX0); a <= std::max(x, tileX0); a++)
                         map.set(a, b, tile(a - std::min(x, tileX0), std::max(y, tileY0) - b));
-                c->text = map.text();
+                c->text = fitted(std::move(map), *c);
             } else if (tool == TileTool::Paint || tool == TileTool::Erase) {
                 TileMap map(c->text);
                 const int steps = std::max({std::abs(x - tileX), std::abs(y - tileY), 1}); // The mouse can jump over cells.
@@ -289,7 +286,7 @@
                             for (int dx = 0; dx < wide; dx++)
                                 map.set(a + dx, b - dy, tile(a - tileX0 + dx, b == tileY0 || high == 1 ? dy : tileY0 - b + dy));
                 }
-                c->text = map.text();
+                c->text = fitted(std::move(map), *c);
             }
             tileX = x, tileY = y;
         });
@@ -311,6 +308,7 @@
         }
         return true;
     }
+    static std::string fitted(TileMap map, const Component& c) { return map.fitEdges(c), map.text(); }
     // All cells of one kind that touch each other. An empty area must be closed: it is filled inside the edges of the map.
     static TileMap filled(TileMap map, int x, int y, int tile) {
         const int old = map.at(x, y);
@@ -331,6 +329,27 @@
             open.insert(open.end(), {{a + 1, b}, {a - 1, b}, {a, b + 1}, {a, b - 1}});
         }
         return map;
+    }
+    static bool inEdges(const Component& c, std::pair<int, int> at) {
+        const int first = int(valueOf(c, "edges", -1)), columns = std::max(1, int(valueOf(c, "columns", 1)));
+        const int x = at.first - first % columns, y = at.second - first / columns;
+        return first >= 0 && x >= 0 && x < 3 && y >= 0 && y < 3;
+    }
+    // Earth with edges, two slopes, bricks and a plank, as a picture of the game.
+    void suppliedTiles(Object& o, Component& c) {
+        auto file = engineRoot / "Runtime/assets/flat/Earth.png";
+        if (project) {
+            const auto own = project->folder / "Assets/Textures" / file.filename();
+            fs::create_directories(own.parent_path());
+            fs::copy_file(file, own, fs::copy_options::skip_existing);
+            file = own;
+        }
+        history(level);
+        o.material.texture = file.generic_string();
+        for (auto [name, value] : {std::pair{"columns", 5.f}, {"rows", 3.f}, {"edges", 0.f}, {"rises", 3.f}, {"falls", 4.f}})
+            c.values[name] = value;
+        stampFrom = stampTo = {1, 1}, tilePixels = 16;
+        gpu->request(level, jobs);
     }
     void tilesPanel() {
         tilesShown = false;
@@ -371,6 +390,11 @@
                 }
                 ui::EndDragDropTarget();
             }
+            if (o.material.texture.empty()) {
+                if (button("Use the supplied tiles", "tiles", Look::Primary, ui::GetContentRegionAvail().x / s))
+                    attempt([&] { suppliedTiles(o, *c); });
+                check.mark("supplied tiles");
+            }
             if (size.first) {
                 field("Tile size");
                 ui::SetNextItemWidth(-wideOf("Cut again") - ui::GetStyle().ItemSpacing.x);
@@ -407,20 +431,28 @@
             stampTo = {std::min(stampTo.first, columns - 1), std::min(stampTo.second, rows - 1)};
             stampFrom = {std::min(stampFrom.first, stampTo.first), std::min(stampFrom.second, stampTo.second)};
             const float chosen = float(stampFrom.second * columns + stampFrom.first);
-            const int shape = valueOf(*c, "rises", -1) == chosen ? 1 : valueOf(*c, "falls", -1) == chosen ? 2 : 0;
-            const char *shapes[]{"Square", "Slope up", "Slope down"}, *meanings[]{"The chosen tile is solid as a whole", "The chosen tile goes up to the right. A map has one such tile", "The chosen tile goes down to the right. A map has one such tile"};
-            for (int i = 0; i < 3; i++) {
+            const int shape = valueOf(*c, "rises", -1) == chosen ? 1 : valueOf(*c, "falls", -1) == chosen ? 2 : inEdges(*c, stampFrom) ? 3 : 0;
+            const bool block = stampTo.first - stampFrom.first == 2 && stampTo.second - stampFrom.second == 2;
+            const char *shapes[]{"Square", "Slope up", "Slope down", "Edges"}, *meanings[]{"The chosen tile is solid as a whole", "The chosen tile goes up to the right. A map has one such tile", "The chosen tile goes down to the right. A map has one such tile",
+                                                                                                         "First drag over 3 x 3 tiles: corners, sides and the middle. Then the map chooses the right one of them where you paint"};
+            const char* fields[]{"rises", "falls", "edges"};
+            for (int i = 0; i < 4; i++) {
                 if (i)
                     ui::SameLine(0, 3);
+                ui::BeginDisabled(i == 3 && shape != 3 && !block);
                 if (page(shapes[i], shape == i) && shape != i) {
                     history(level);
                     if (shape)
-                        c->values[shape == 1 ? "rises" : "falls"] = -1;
+                        c->values[fields[shape - 1]] = -1;
                     if (i)
-                        c->values[i == 1 ? "rises" : "falls"] = chosen;
+                        c->values[fields[i - 1]] = chosen;
+                    if (i == 3) // One of them is enough to paint with.
+                        c->text = fitted(TileMap(c->text), *c), stampFrom = stampTo = {stampFrom.first + 1, stampFrom.second + 1};
                 }
+                ui::EndDisabled();
                 check.mark(std::string("tile ") + shapes[i]);
-                ui::SetItemTooltip("%s", meanings[i]);
+                if (ui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled))
+                    ui::SetTooltip("%s", meanings[i]);
             }
             if (sheet(o.material.texture, columns, rows, stampFrom, stampTo, std::max(60 * s, ui::GetContentRegionAvail().y - 50 * s)) && (tileTool == TileTool::Erase || tileTool == TileTool::Pick))
                 tileTool = TileTool::Paint;

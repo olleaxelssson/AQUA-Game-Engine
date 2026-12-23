@@ -18,6 +18,7 @@ struct TileMap {
     struct Box {
         int x, y, width, height;
     };
+    void fitEdges(const Component& tiles); // Gives each tile of its `edges` block the picture for the sides that are open.
     std::vector<Box> boxes() const; // Boxes that together cover each filled cell once.
 };
 // What is solid of a Tiles component. A slope fills the lower half of its cell, and is high at its right side when it rises.

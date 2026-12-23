@@ -33,7 +33,7 @@ The command `sound <file|none> [play|touch|channel|script] [volume] [reach] [loo
 - AQUA reads the whole file before Play starts. A song of 3 minutes takes about 0.5 s as MP3 and 0.2 s as `.wav`, and 32 MB of memory. The longest sound is about 19 minutes.
 - One sound for each object. Use a child object for one more.
 - A new hit on the same object cuts its last sound short.
-- Walls do not make a sound quieter.
+- Walls do nothing to a sound, until an object of the level has the component **Muffle**. Then a Static body between the listener and the sound makes it quieter and dull. It looks along one straight line, so an open door beside the line does not help.
 - A sound from an object plays in mono. With **Same everywhere**, it keeps its stereo.
 - Time trials and Breakwater have their own sounds and do not play these.
 - Windows only.

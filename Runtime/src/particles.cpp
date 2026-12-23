@@ -6,17 +6,32 @@ namespace engine {
 Emitter::Emitter(const Component& c, unsigned seed) : random(seed + 1) {
     auto get = [&](const char* name) { return c.values.at(name); };
     rate = get("rate"), burst = int(get("burst")), life = get("life"), speed = get("speed"), cone = get("cone") * pi / 180, radius = get("radius");
-    gravity = get("gravity"), drag = get("drag"), size = get("size"), grow = get("grow"), vary = get("vary"), turn = get("turn") * pi / 180;
+    gravity = get("gravity"), drag = get("drag"), size = get("size"), bounce = get("bounce"), grow = get("grow"), vary = get("vary"), turn = get("turn") * pi / 180;
     from = {get("red"), get("green"), get("blue")}, to = {get("end_red"), get("end_green"), get("end_blue")};
     opacity = get("opacity"), endOpacity = get("end_opacity"), seconds = get("seconds"), loop = get("loop") > 0;
     most = size_t(get("most"));
     shown.texture = c.file, shown.glow = get("glow"), shown.stretch = get("stretch");
 }
-void Emitter::step(float dt, const Matrix& pose, bool on) {
+void Emitter::step(float dt, const Matrix& pose, bool on, const Wall& wall) {
     std::erase_if(all, [&](auto& p) { return (p.age += dt) >= p.life; });
     for (auto& p : all) {
         p.velocity = (p.velocity + Vec3{0, -gravity * dt, 0}) * std::exp(-drag * dt);
+        // A ray for each particle in each step would be slow, so one tells about the next tenth of a second.
+        if (constexpr float ahead = .1f; wall && (p.look -= dt) <= 0) {
+            const auto way = p.velocity + Vec3{0, -gravity * ahead / 2, 0};
+            const auto hit = length(way) > .001f ? wall(p.position, way, length(way) * ahead + .05f) : std::nullopt;
+            p.normal = hit ? hit->second : Vec3{}, p.wall = hit ? hit->first : Vec3{}, p.look = ahead;
+        }
         p.position = p.position + p.velocity * dt;
+        if (length(p.normal) > 0)
+            if (const float over = dot(p.position - p.wall, p.normal) - .01f; over < 0) {
+                p.position = p.position - p.normal * over; // On the surface again.
+                if (const float into = dot(p.velocity, p.normal); into < 0) {
+                    p.velocity = (p.velocity - p.normal * into) * (into < -.5f ? .8f : std::exp(-6 * dt)) - p.normal * (into < -.5f ? into * bounce : 0);
+                    if (into < -.5f)
+                        p.look = 0;
+                }
+            }
         p.angle += p.turn * dt;
     }
     auto next = [&] { return float(random() % 65536) / 65536; };

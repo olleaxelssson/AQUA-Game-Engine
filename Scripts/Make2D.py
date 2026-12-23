@@ -100,6 +100,35 @@ def art():
             put(t, 96 + x, 32 + y, P['O' if y % 4 == 3 or (x + y // 4 * 5) % 16 == 0 else 'o'])
     t.save(flat / 'Tiles.png')
 
+    t = sheet(5, 3)  # The first 3 x 3 go together for `edges`. Then the slopes, bricks and a plank.
+    for cy in range(3):
+        for cx in range(3):
+            ground((cx, cy), 'd', 'De', 40 + cy * 3 + cx)
+            for x in range(16):
+                if cy == 0:
+                    deep = 4 + (x * 7 + cx) % 3
+                    for y in range(deep):
+                        put(t, cx * 16 + x, y, P['l' if y == 0 else 'g' if y < deep - 1 else 'G'])
+                if cy == 2:
+                    put(t, cx * 16 + x, 47, P['D'])
+            for y in range(16):
+                if cx != 1:
+                    put(t, cx * 16 + (0 if cx == 0 else 15), cy * 16 + y, P['G' if cy == 0 and y < 5 else 'D'])
+    for i in range(2):
+        ground((3 + i, 0), 'd', 'De', 50 + i)
+        for x in range(16):
+            top, deep = 15 - x if i == 0 else x, 5 + (x * 7) % 3
+            for y in range(16):
+                if y < top:
+                    t.putpixel(((3 + i) * 16 + x, y), (0, 0, 0, 0))
+                elif y < top + deep:
+                    put(t, (3 + i) * 16 + x, y, P['l' if y == top else 'g' if y < top + deep - 1 else 'G'])
+    bricks((3, 1), 'h', 's', 'S')
+    for y in range(6):
+        for x in range(16):
+            put(t, 64 + x, 16 + y, P['k' if y == 5 else 'e' if y == 0 else 'O' if x % 8 == 7 or y == 4 else 'o'])
+    t.save(flat / 'Earth.png')
+
     c = sheet(4, 1)
     for i, wide in enumerate((5, 3.5, 1.2, 3.5)):
         for y in range(16):
@@ -205,7 +234,7 @@ def words(l, hint, done):
 
 
 def coin(l, n, x, y, need):
-    l.add(f'Coin {n}', (x, y), picture='Coin.png', parts=[('Sprite', dict(columns=4)), ('SpriteAnimation', dict(first=0, last=3, speed=8)), ('Collect', dict(channel=1, need=need, reach=.4))])
+    l.add(f'Coin {n}', (x, y), picture='Coin.png', parts=[('Sprite', dict(columns=4)), ('SpriteAnimation', dict(first=0, last=3, speed=8)), ('CollectibleComponent', dict(channel=1, need=need, reach=.4))])
 
 
 def platformer():

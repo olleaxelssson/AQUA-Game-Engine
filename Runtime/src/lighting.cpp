@@ -1401,7 +1401,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     d.uniform["u_sh"] = bgfx::createUniform("u_sh", bgfx::UniformType::Vec4, 9);
     for (auto key : {"u_lightPos", "u_lightDir", "u_lightColor", "u_lightCone"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4, 16);
-    for (auto key : {"u_tintMetal", "u_eyeRough", "u_sunPower", "u_clouds", "u_lightCount", "u_cascade", "u_camForward", "u_shadowInfo", "u_emissive",
+    for (auto key : {"u_tintMetal", "u_eyeRough", "u_sunPower", "u_clouds", "u_flat", "u_lightCount", "u_cascade", "u_camForward", "u_shadowInfo", "u_emissive",
                      "u_maps", "u_post", "u_texel", "u_depthProj", "u_ssao", "u_env", "u_fog", "u_ground", "u_grass", "u_impostor", "u_atlas", "u_frame", "u_sunColor", "u_drop", "u_fall", "u_tracks"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4);
     auto flags = BGFX_TEXTURE_RT | BGFX_SAMPLER_MIN_POINT | BGFX_SAMPLER_MAG_POINT | BGFX_SAMPLER_U_CLAMP |
@@ -2360,6 +2360,9 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             bgfx::setTexture(0, u.at("s_base"), image(of.texture, ""), of.smooth ? 0 : BGFX_SAMPLER_MAG_POINT);
             bgfx::setVertexBuffer(0, d.quad);
             bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_DEPTH_TEST_LEQUAL | BGFX_STATE_BLEND_ALPHA);
+            vec4("u_flat", cam.light, 0, 0, 0);
+            if (cam.light < 1)
+                lamplight();
             bgfx::submit(color, d.extra.at("sprite"));
             stats.draws++, stats.objects += count, stats.triangles += count * 2;
         }

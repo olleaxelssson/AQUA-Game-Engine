@@ -256,14 +256,14 @@ if($features.name -contains 'Platformer'){ # New project > 2D game, with each of
     $runs=@(
         @{name='New platformer';clicks='';plane=1;has='Hero.png','Tiles.png','Far hills.png'}
         @{name='New game from above';clicks='above template|';plane=2;has='Hero.png','Tiles.png'}
-        @{name='New empty 2D game';clicks='empty 2d|';plane=1;has=@()})
+        @{name='New empty 2D game';clicks='empty 2d|';plane=1;has=@('Earth.png');work='tiles|new tiles|supplied tiles|tiles Box|slide:view|Save|';cells=' 01(02)+03"'})
     foreach($r in $runs){
         $r.cwd="$root/$($r.name)"
         New-Item "$($r.cwd)/Runtime" -ItemType Directory | Out-Null
         New-Item "$($r.cwd)/.studio-test" -ItemType File | Out-Null
         Copy-Item "$EngineRoot/Runtime/shaders","$EngineRoot/Runtime/assets" "$($r.cwd)/Runtime" -Recurse
-        $clicks="new project|2d game|$($r.clicks)create project|tools|tools|Play"
-        $r.process=Start-Process $studio -WorkingDirectory $r.cwd -WindowStyle Hidden -PassThru -ArgumentList "--d3d11 --hub --ui-test --screenshot aqua --screenshot-frame 130 --clicks `"$clicks`""
+        $clicks="new project|2d game|$($r.clicks)create project|tools|$(if($r.work){$r.work}else{"tools|"})Play"
+        $r.process=Start-Process $studio -WorkingDirectory $r.cwd -WindowStyle Hidden -PassThru -ArgumentList "--d3d11 --hub --ui-test --screenshot aqua --screenshot-frame $(if($r.work){180}else{130}) --clicks `"$clicks`""
         $null=$r.process.Handle
     }
     Wait-All $runs
@@ -271,6 +271,7 @@ if($features.name -contains 'Platformer'){ # New project > 2D game, with each of
         $game="$($r.cwd)/Projects/My Project"
         $made=Get-Content "$game/Levels/Main.level" -Raw
         if($made -notmatch "(?m)^PLANE $($r.plane)" -or $made -match 'Runtime/assets'){throw "$($r.name): the level is wrong"}
+        if($r.cells -and $made -notmatch $r.cells){throw "$($r.name): the tiles have the wrong edges"}
         foreach($f in $r.has){if(!(Test-Path "$game/Assets/Textures/$f") -or $made -notmatch [regex]::Escape($f)){throw "$($r.name): no $f"}}
         if((Get-Content "$($r.cwd)/Studio.log" -Raw) -match ' error +\[.*'){throw "$($r.name): $($Matches[0])"}
         "$($r.name) passed"

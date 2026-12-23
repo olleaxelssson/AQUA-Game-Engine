@@ -2207,7 +2207,7 @@ struct Studio : entry::AppI {
             return flatView();
         if (flatLook)
             return sideView();
-        camera.ortho = 0, camera.up = {0, 1, 0}, camera.clear = 0x172230ff;
+        camera.ortho = 0, camera.light = 1, camera.up = {0, 1, 0}, camera.clear = 0x172230ff;
         if (!io.WantCaptureMouse) {
             if (ui::IsMouseDragging(1)) {
                 angle -= io.MouseDelta.x * .009f;

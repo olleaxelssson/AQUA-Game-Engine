@@ -47,10 +47,12 @@ class Emitter {
     struct One {
         Vec3 position, velocity;
         float age, life, size, angle, turn;
+        Vec3 wall{}, normal{}; // What is in its way. A normal of zero: nothing.
+        float look = 0;        // Seconds until it looks again.
     };
     std::vector<One> all;
     std::minstd_rand random;
-    float rate, life, speed, cone, radius, gravity, drag, size, grow, vary, turn, opacity, endOpacity, seconds, owed = 0;
+    float rate, life, speed, cone, radius, gravity, drag, size, grow, vary, turn, opacity, endOpacity, seconds, bounce, owed = 0;
     Color from{1, 1, 1}, to{1, 1, 1};
     int burst;
     size_t most;
@@ -60,7 +62,9 @@ class Emitter {
   public:
     float time = 0; // Since it went on.
     explicit Emitter(const Component& c, unsigned seed = 0);
-    void step(float seconds, const Matrix& pose, bool on = true); // Off: no new ones. The others live on.
+    // The point and the direction of the surface that a ray hits.
+    using Wall = std::function<std::optional<std::pair<Vec3, Vec3>>(Vec3 from, Vec3 way, float far)>;
+    void step(float seconds, const Matrix& pose, bool on = true, const Wall& wall = nullptr); // Off: no new ones. The others live on.
     const Particles& particles();
     void resume(float at) { was = true, time = at; } // Without the burst of the start.
 };
@@ -166,6 +170,8 @@ struct FlatView {
     Vec3 at;
     float size = 12, left = 0, right = 0, bottom = 0, top = 0;
     Color back{.42f, .68f, .92f};
+    float light = 1; // Of the pictures and of what is behind them.
+    void paint(Camera& camera) const; // Gives it both.
     Vec3 centre(float aspect) const; // Inside the edges.
 };
 

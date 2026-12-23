@@ -88,7 +88,7 @@
         case Story::Kind::Wait: return n.mode == 0 ? number + " seconds" : "Until channel " + number + (n.mode == 1 ? " is on" : " is off");
         case Story::Kind::Check: return n.mode == 2 ? "Channel " + number + " is on?" : n.text + (n.mode ? " less than " : " at least ") + number + "?";
         case Story::Kind::Change: return n.mode == 0 ? n.text + " = " + number : n.mode == 1 ? n.text + (n.value < 0 ? " " : " +") + number : "Channel " + number + (n.mode == 2 ? " on" : " off");
-        case Story::Kind::Object: return std::string(n.mode == 0 ? "Show " : n.mode == 1 ? "Hide " : n.mode == 2 ? "Play the sound of " : "Clip " + n.text + " of ") + name;
+        case Story::Kind::Object: return std::string(n.mode == 0 ? "Show " : n.mode == 1 ? "Hide " : n.mode == 2 ? "Play the sound of " : n.mode == 3 ? "Clip " + n.text + " of " : "Go to the level of ") + name;
         default: return "";
         }
     }

@@ -524,6 +524,12 @@ struct Day : Behaviour {
     std::vector<float> save() const override { return {hour}; }
     void load(const std::vector<float>& v) override { hour = v.at(0), update(0); }
 };
+struct Muffle : Behaviour {
+    float through;
+    explicit Muffle(const Component& c) : through(c.values.at("through")) {}
+    void start() override { update(0); }
+    void update(float) override { world->air().walls = through; }
+};
 struct Weather : Behaviour {
     float rain, snow, clouds, fade, part = 0;
     int channel;
@@ -643,7 +649,14 @@ struct ParticleSource : Behaviour {
     int channel;
     explicit ParticleSource(const Component& c) : emitter(c), settings(c), channel(channelOf(c)) {}
     void start() override { emitter = Emitter(settings, unsigned(self)); } // Two of the same differ.
-    void update(float dt) override { emitter.step(dt, world->pose(self), !channel || world->on(channel)); }
+    void update(float dt) override {
+        const Emitter::Wall wall = [this](Vec3 from, Vec3 way, float far) -> std::optional<std::pair<Vec3, Vec3>> {
+            if (auto hit = world->physics().raycast(from, way, far, 0xffff, self))
+                return std::pair{hit->point, hit->normal};
+            return {};
+        };
+        emitter.step(dt, world->pose(self), !channel || world->on(channel), settings.values.at("solid") > 0 ? wall : nullptr);
+    }
     const Particles* particles() override { return &emitter.particles(); }
     std::vector<float> save() const override { return {emitter.time}; }
     void load(const std::vector<float>& v) override {
@@ -798,6 +811,11 @@ std::vector<ComponentType>& types() {
           {"clouds", 0, 0, 1, false, "The part of the sky that they cover. For clouds without rain, set rain to 0"}},
          Needs::Nothing,
          makeBehaviour<Weather>},
+        {"Muffle",
+         "Walls between the player and a sound make it quieter and dull. One object does it for all sounds of the level that have a reach",
+         {{"through", .3f, 0, 1, false, "The volume behind a wall. Static bodies are walls"}},
+         Needs::Nothing,
+         makeBehaviour<Muffle>},
         {"Lamp",
          "A light that moves with the object. A Spot and a Sun shine along its blue axis",
          {{"kind", 0, 0, 2, true, "Point: to all sides. Spot: a cone. Sun: from far away, the same everywhere", "Point\0Spot\0Sun\0"},
@@ -859,6 +877,8 @@ std::vector<ComponentType>& types() {
           {"end_red", 1, 0, 1, false, "Color at the end"}, {"end_green", 1, 0, 1, false, "Color at the end"}, {"end_blue", 1, 0, 1, false, "Color at the end"},
           {"end_opacity", 0, 0, 1, false, "At the end"},
           {"glow", 0, 0, 50, false, "0: lit by the scene. More: it shines, and adds to what is behind"},
+          {"solid", 0, 0, 1, true, "While it plays: they hit the ground and other bodies. Off: they go through"},
+          {"bounce", .3f, 0, 1, false, "For solid: the part of the speed that is left after a hit"},
           {"most", 500, 1, 5000, true, "No new ones while there are this many"},
           needs},
          Needs::Nothing,
@@ -1539,7 +1559,7 @@ std::optional<Air> Components::light(Level& level) const {
 void Components::step(float dt, const Character* walker) {
     auto& d = *data;
     d.air.lastRain = std::exchange(d.air.rain, 0.f), d.air.lastSnow = std::exchange(d.air.snow, 0.f);
-    d.air.clouds = 0, d.air.seconds += dt, d.steps++;
+    d.air.clouds = 0, d.air.walls = 1, d.air.seconds += dt, d.steps++;
     d.rumble = {}, d.boost = {1, 1, 1, 1}, d.carry = {}, d.shake = 0, d.last = dt, d.safe = false, d.zoom = 1;
     d.rode = std::exchange(d.ride, {}), d.crouch.reset();
     d.concealed = std::exchange(d.conceal, 1.f), d.slowing = d.exposure = 1, d.fog = 0;
@@ -1938,9 +1958,7 @@ std::optional<Camera> Components::Data::view(const Character* walker, float yaw,
         Camera out;
         out.target = (d.flat || !walker ? view : FlatView{walker->feet()}).centre(aspect) + shaken;
         out.eye = out.target - Vec3{0, 0, 200}, out.farPlane = 400, out.ortho = view.size;
-        out.clear = 255;
-        for (int k = 0; k < 3; k++)
-            out.clear |= uint32_t(std::lround(std::clamp((&view.back.r)[k], 0.f, 1.f) * 255)) << (24 - 8 * k);
+        view.paint(out);
         return out;
     }
     if (!walker)
@@ -2007,6 +2025,13 @@ std::optional<Vec3> Components::steer(size_t self, Vec3 want, Vec3 goal, const s
             continue;
         const bool first = still && gap < .3f && length(ground(w.goal - goal)) < .5f && length(ground(place - goal)) < length(ground(at - goal)) - .01f;
         near.push_back({far > .001f ? way : ground(heading(float(self))) * .001f, velocity, gap, radius + w.radius, still, first});
+    }
+    // The player stands still for them: they do all of the way around. Not for those that want to be with the player.
+    if (auto* walker = d.walker) {
+        const auto place = middle(), way = ground(place - at);
+        const float gap = length(way) - radius - .35f;
+        if (gap < speed * ahead && std::abs(dot(place - at, up)) < 1.5f && length(ground(place - goal)) > radius + .35f + 1)
+            near.push_back({length(way) > .001f ? way : ground(heading(float(self))) * .001f, {}, gap, radius + .35f, true, false});
     }
     if (near.size() > 8) // The others are behind these.
         std::nth_element(near.begin(), near.begin() + 8, near.end(), [](auto& a, auto& b) { return a.gap < b.gap; }), near.resize(8);

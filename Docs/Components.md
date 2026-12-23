@@ -67,6 +67,7 @@ To use a key and not a plate, give an object **Press** in place of Switch, and t
 | Region | Loads another level around it while the player is near | `level`, `distance` in meters |
 | Day | Moves the sun and the moon and changes the sky | `hour` at the start, `minutes` for 24 hours, `channel` that is on at night |
 | Weather | Clouds, and rain or snow with a grey sky and fog | `rain`, `snow` and `clouds` from 0 to 1, `channel`, `fade` in seconds |
+| Muffle | Walls make the sounds behind them quieter and dull. One object does it for the whole level | `through`: the volume behind a wall |
 | Lamp | A light that moves with the object. A Spot and a Sun shine along the blue axis of the object | `kind` (Point, Spot or Sun), color, `intensity`, `range` in meters, `angle` and `soft` for a Spot, `shadows`, `channel` |
 | Motor | Turns hinges and moves sliders | `turn` in degrees per second for a hinge, `slide` in meters per second for a slider, `force`, `channel`, `back` to run back while the channel is off |
 | Spring | Pulls hinges and sliders back to the start, and makes ropes stretch | `bounces` each second, `damping`: 1 stops without swinging |
@@ -473,6 +474,8 @@ In a behaviour, `world` has `move`, `show`, `find` (objects by name), `leave`, `
 3. Set the size, the color and the opacity at the start and at the end. Set a `.png` file for a soft shape.
 4. To start them from a Switch, set `channel`.
 
+For drops and sparks, turn on `solid`: while the game plays, they hit the ground and other bodies. `bounce` is the part of the speed that is left. They go through bodies in the preview.
+
 One picture has at most 16,384 particles, and the nearest ones stay. Particles have no fog and no shadow, and they show a hard line where they meet a surface.
 
 ## Let a character fall
@@ -495,7 +498,7 @@ AQUA makes one body for each bone that has enough skin. Small parts, such as fin
 - An agent that cannot reach its goal goes to the nearest place that it can reach. It continues when a way opens.
 - `arrived` turns a channel on at the goal. `channel` lets the agent walk only while that channel is on.
 - During Play, the overlay shows each route: yellow goes to the goal, red ends before it.
-- Agents go around each other. When many have the same goal, the ones behind wait, and their `arrived` is on too. Clear `avoid` for one that walks through the others. EnemyAIComponent, CompanionFollowComponent, DayScheduleComponent and FormationSlotComponent do the same. They do not go around the player.
+- Agents go around each other. When many have the same goal, the ones behind wait, and their `arrived` is on too. They also go around the player, but not when they want to go to the player. Clear `avoid` for one that walks through the others. EnemyAIComponent, CompanionFollowComponent, DayScheduleComponent and FormationSlotComponent do the same.
 - A script gets a route with `world->navigation()->route(from, to)`. Include `<engine/navigation.hpp>`.
 
 ## Make a 2D game
@@ -505,24 +508,27 @@ AQUA makes one body for each bone that has enough skin. Small parts, such as fin
 3. Drop a picture on the view to make a sprite. You can also right-click below the list in the hierarchy and select **2D object > Sprite**, or use **Tools > Pixel art**.
 4. If the picture is a sheet, set `columns` and `rows` of the **Sprite**, click **Size from the picture**, and click the part of the sheet that you want.
 5. To animate, add **SpriteAnimation** and drag over its pictures on the sheet. Add one for each `when`: Stands, Moves, Rises, Falls.
-6. To paint a level, open **Tools > Tiles**. Click **New tiles**, choose a picture, and cut it into tiles. Select one or more tiles and paint in the view. Shift erases, Alt takes a tile from the map. **Solid** lets things stand on the tiles. Use a second Tiles object for plants and backgrounds.
+6. To paint a level, open **Tools > Tiles**. Click **New tiles**. Click **Use the supplied tiles**, or choose a picture and cut it into tiles. The supplied picture has edges and slopes that are ready to use, bricks and a plank. Select one or more tiles and paint in the view. Shift erases, Alt takes a tile from the map. **Solid** lets things stand on the tiles. Use a second Tiles object for plants and backgrounds.
 7. For a slope, choose its tile in the **Tiles** panel and click **Slope up** or **Slope down**. This tile is then a slope everywhere on the map. A map has one tile for each way.
-8. For a platform to jump through from below, paint it on its own Tiles object, or use a Static object. Add the component **OneWay**. Down and Space together go down through it.
-9. Right-click below the list in the hierarchy, select **2D object > Player**, and click **Play**. A and D, or W, A, S and D from above, move the player. Shift runs and Space jumps.
+8. For ground that chooses its own edges, drag over 3 x 3 tiles on the sheet: corners, sides and the middle. Click **Edges**. Then paint with one of them. The map chooses the correct tile for each place, also when you erase next to it. A map has one such block.
+9. For a platform to jump through from below, paint it on its own Tiles object, or use a Static object. Add the component **OneWay**. Down and Space together go down through it.
+10. Right-click below the list in the hierarchy, select **2D object > Player**, and click **Play**. A and D, or W, A, S and D from above, move the player. Shift runs and Space jumps.
 
 | Type | Use | Fields |
 |---|---|---|
 | Sprite | A flat picture with clear parts | `layer`: higher ones cover lower ones. `columns`, `rows` and `frame` for a sheet. `face` mirrors it when it moves left. `repeat_x`, `repeat_y` for a background |
 | SpriteAnimation | Plays pictures of the sheet | `first`, `last`, `speed`, `loop`, `when`, `channel` |
-| Tiles | A painted map | `layer`, `columns`, `rows`, `opacity`, `smooth`. `rises` and `falls`: the pictures that are slopes, or -1 |
+| Tiles | A painted map | `layer`, `columns`, `rows`, `opacity`, `smooth`. `rises` and `falls`: the pictures that are slopes, or -1. `edges`: the upper left picture of the 3 x 3 with edges, or -1 |
 | OneWay | A floor to jump through from below. Also in 3D, without the way down | None. For a Static object, also with Tiles |
 | Player2D | The player | `speed`, `run`, `jump` in meters, `jumps` (2 for a double jump), `gravity`, `width`, `height` |
-| Camera2D | The view follows this object | `size` in meters, `smooth`, `left`, `right`, `bottom` and `top` as edges, and the color behind everything |
+| Camera2D | The view follows this object | `size` in meters, `smooth`, `left`, `right`, `bottom` and `top` as edges, `light` (1 is day), and the color behind everything |
 | Parallax | Moves with the view, like far hills | `x` and `y`: 0 stays, 1 goes along |
 | Hurt, Checkpoint | Sends the player back, and sets the place to come back to. Also in 3D | Use them on a trigger |
 
 - All other components work too: Move for a lift, Switch and channels, CollectibleComponent for coins, Canvas for a score. Dynamic bodies stay in the plane. From above, nothing falls.
-- Sprites have no light or shadow. A slope goes over one tile, at 45 degrees when the tiles are square. The player cannot stand on a floor that is steeper than 50 degrees.
+- For night or a cave, set `light` of **Camera2D** below 1, and add a **Lamp** to each object that shines. Set `range` of the Lamp. The view in the editor shows it at once. At most 16 lamps shine in one picture. Nothing makes a shadow.
+- A slope goes over one tile, at 45 degrees when the tiles are square. The player cannot stand on a floor that is steeper than 50 degrees.
+- Ground of only one tile wide or high has no picture of its own: it shows the middle one, or the upper one. Inner corners show the middle one.
 - **OneWay** is for the player. All other bodies hit it from each side.
 - `Scripts/Make2D.py` draws the pictures and makes the levels of the two starts. They are our own work.
 
@@ -545,7 +551,7 @@ A story is a graph of steps in a `.story` file. The example is the level `Story`
 | Wait | Some seconds, or until a channel is on or off: a Switch, a CollectibleComponent, a Button |
 | Check | Goes to **Yes** or **No**: a kept number, or a channel |
 | Change | Sets a kept number or adds to it, or turns a channel on or off: Move, DoorHingeComponent, Cutscene, lights |
-| Object | Shows or hides an object, plays its sound, or plays a clip of a character |
+| Object | Shows or hides an object, plays its sound, plays a clip of a character, or goes to the level of the **Exit** that the object has. Make that the last step |
 
 - The story begins with the game. To begin it later, set `channel` of the component Story, and turn that channel on with a Switch.
 - `once`: the story does not run again after its end. Turn it off and set a channel for a person who talks each time.

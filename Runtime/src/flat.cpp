@@ -61,6 +61,28 @@ void TileMap::set(int x, int y, int tile) {
     }
     cells[size_t(y - bottom) * width + (x - left)] = uint16_t(tile);
 }
+void TileMap::fitEdges(const Component& c) {
+    const int columns = int(valueOf(c, "columns", 1)), first = int(valueOf(c, "edges", -1));
+    if (first < 0 || first % columns + 3 > columns || first + 2 * columns + 3 >= kinds)
+        return;
+    const int rises = int(valueOf(c, "rises", -1)), falls = int(valueOf(c, "falls", -1));
+    auto within = [&](int tile) { // tile: from 0.
+        const int x = tile % columns - first % columns, y = tile / columns - first / columns;
+        return tile >= 0 && x >= 0 && x < 3 && y >= 0 && y < 3;
+    };
+    auto same = [&](int x, int y) { // Which picture of the block it has does not matter, so the order of the cells does not either.
+        const int tile = at(x, y) - 1;
+        return within(tile) || (tile >= 0 && (tile == rises || tile == falls));
+    };
+    for (int y = bottom; y < bottom + height; y++)
+        for (int x = left; x < left + width; x++) {
+            const int tile = at(x, y) - 1;
+            if (!within(tile) || tile == rises || tile == falls)
+                continue;
+            const bool l = same(x - 1, y), r = same(x + 1, y), up = same(x, y + 1), down = same(x, y - 1);
+            cells[size_t(y - bottom) * width + (x - left)] = uint16_t(first + (l == r ? 1 : l ? 2 : 0) + (!up ? 0 : down ? 1 : 2) * columns + 1);
+        }
+}
 std::vector<TileMap::Box> TileMap::boxes() const {
     std::vector<Box> out;
     std::vector<bool> done(cells.size());
@@ -326,7 +348,7 @@ struct Camera2D : Behaviour {
     float smooth;
     explicit Camera2D(const Component& c) {
         auto get = [&](const char* name) { return c.values.at(name); };
-        view = {{}, get("size"), get("left"), get("right"), get("bottom"), get("top"), {get("red"), get("green"), get("blue")}};
+        view = {{}, get("size"), get("left"), get("right"), get("bottom"), get("top"), {get("red"), get("green"), get("blue")}, get("light")};
         offset = {get("offset_x"), get("offset_y"), 0}, smooth = get("smooth");
     }
     void start() override { view.at = world->position(self) + offset, world->look(view); }
@@ -358,6 +380,11 @@ Vec3 FlatView::centre(float aspect) const {
     };
     return {within(at.x, left, right, size * aspect / 2), within(at.y, bottom, top, size / 2), 0};
 }
+void FlatView::paint(Camera& camera) const {
+    camera.light = light, camera.clear = 255;
+    for (int k = 0; k < 3; k++) // The pictures are lit in linear light, and this color is not.
+        camera.clear |= uint32_t(std::lround(std::clamp((&back.r)[k], 0.f, 1.f) * std::pow(light, 1 / 2.2f) * 255)) << (24 - 8 * k);
+}
 std::vector<ComponentType> flatTypes() {
     const ComponentType::Field layer{"layer", 0, -50, 50, true, "Higher ones cover lower ones. The player has 0."}, columns{"columns", 1, 1, 64, true, "Pictures next to each other on the sheet"},
         rows{"rows", 1, 1, 64, true, "Rows of pictures on the sheet"}, opacity{"opacity", 1, 0, 1, false, "0: clear"},
@@ -382,7 +409,8 @@ std::vector<ComponentType> flatTypes() {
         {"Tiles",
          "A map of square pictures from a sheet: the texture of the object. Paint it in Tools > Tiles. With a Static body all its tiles are solid.",
          {layer, columns, rows, opacity, smooth, {"rises", -1, -1, 4095, true, "The picture that is a slope up to the right. -1: none"},
-          {"falls", -1, -1, 4095, true, "The picture that is a slope down to the right. -1: none"}},
+          {"falls", -1, -1, 4095, true, "The picture that is a slope down to the right. -1: none"},
+          {"edges", -1, -1, 4095, true, "The upper left picture of 3 x 3 that go together: painting chooses the one for each edge. -1: none"}},
          Needs::Still,
          makeBehaviour<Tiles>},
         {"OneWay",
@@ -404,7 +432,8 @@ std::vector<ComponentType> flatTypes() {
           {"offset_x", 0, -100, 100, false, "Meters"}, {"offset_y", 1, -100, 100, false, "Meters"},
           {"left", 0, -1e5f, 1e5f, false, "Edges that it does not look over. Not used while right is not more than left"}, {"right", 0, -1e5f, 1e5f, false, ""},
           {"bottom", 0, -1e5f, 1e5f, false, "Not used while top is not more than bottom"}, {"top", 0, -1e5f, 1e5f, false, ""},
-          {"red", .42f, 0, 1, false, "Behind everything"}, {"green", .68f, 0, 1, false, ""}, {"blue", .92f, 0, 1, false, ""}},
+          {"red", .42f, 0, 1, false, "Behind everything"}, {"green", .68f, 0, 1, false, ""}, {"blue", .92f, 0, 1, false, ""},
+          {"light", 1, 0, 1, false, "1: day. Less: darker, and the objects with a Lamp shine"}},
          Needs::Nothing,
          makeBehaviour<Camera2D>},
         {"Parallax",

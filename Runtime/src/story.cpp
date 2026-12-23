@@ -1,4 +1,5 @@
 #include <engine/studio.hpp>
+#include <engine/flat.hpp>
 #include <engine/interface.hpp>
 #include <engine/log.hpp>
 #include <engine/math.hpp>
@@ -11,13 +12,13 @@
 namespace engine {
 using Kind = Story::Kind;
 static constexpr const char* names[]{"start", "say", "choose", "goal", "wait", "check", "change", "object"}; // As Kind.
-static constexpr int modeCounts[]{1, 1, 1, 2, 3, 3, 4, 4};
+static constexpr int modeCounts[]{1, 1, 1, 2, 3, 3, 4, 5};
 const char* Story::modes(Kind kind) {
     switch (kind) {
     case Kind::Wait: return "Some seconds\0Until a channel is on\0Until a channel is off\0";
     case Kind::Check: return "A number is at least\0A number is less than\0A channel is on\0";
     case Kind::Change: return "Set a number\0Add to a number\0Turn a channel on\0Turn it off again\0";
-    case Kind::Object: return "Show it\0Hide it\0Play its sound\0Play a clip\0";
+    case Kind::Object: return "Show it\0Hide it\0Play its sound\0Play a clip\0Go to the level of its Exit\0";
     default: return nullptr;
     }
 }
@@ -123,6 +124,8 @@ std::string storyProblem(const Story& story, const Story::Node& n, const Level& 
         auto it = std::find_if(level.objects.begin(), level.objects.end(), [&](auto& o) { return o.name == n.object; });
         if (it == level.objects.end())
             return "No object named " + n.object;
+        if (n.kind == Kind::Object && n.mode == 4 && !findComponent(*it, "Exit"))
+            return n.object + " has no Exit";
         return n.kind == Kind::Object && n.mode == 2 && it->sound.file.empty() ? n.object + " has no sound" : "";
     };
     switch (n.kind) {
@@ -246,6 +249,12 @@ struct Teller : Behaviour { // Runs a Story.
                     world->show(i, n.mode == 0);
                 else if (n.mode == 3)
                     world->animate(i, n.text);
+                else if (n.mode == 4) {
+                    if (auto* exit = findComponent(world->object(i), "Exit"); exit && !exit->file.empty())
+                        world->leave(exit->file, int(valueOf(*exit, "start", 0)));
+                    else
+                        warn("story", "{}: {} has no Exit with a level", name, n.object);
+                }
                 else if (world->object(i).sound.file.empty())
                     warn("story", "{}: {} has no sound", name, n.object);
                 else

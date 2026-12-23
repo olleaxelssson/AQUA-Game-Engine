@@ -17,7 +17,7 @@ struct Story {
         Wait,   // mode 0: value seconds. 1, 2: until the channel is on, off.
         Check,  // Two ways, yes and no. mode 0, 1: the kept number named text is at least, less than value. 2: the channel is on.
         Change, // mode 0, 1: set, add to the kept number. 2, 3: the channel on, off again.
-        Object, // mode 0, 1: show, hide. 2: play its sound. 3: play its clip named text.
+        Object, // mode 0, 1: show, hide. 2: play its sound. 3: play its clip named text. 4: go to the level of its Exit.
         Count
     };
     struct Way {

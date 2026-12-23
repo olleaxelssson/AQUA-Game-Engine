@@ -27,7 +27,7 @@
             c.target = {};
             c.eye = {0, 0, -200};
             c.ortho = 10;
-            c.clear = flatBack(level);
+            flatBack(level, c);
             return c;
         }
         const float angle = .32f, elevation = .38f, away = 10 * std::cos(elevation);

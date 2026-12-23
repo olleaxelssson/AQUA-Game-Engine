@@ -205,6 +205,24 @@ static int particles() {
     Components back(third, {}, &memory);
     for (auto& e : run(back, .1f))
         CHECK(e.glow == 0)
+    // On a floor with an edge: they bounce and lie there, and those next to it fall on.
+    Level tray;
+    tray.objects = {thing("Tap", {0, 3, 0}, {1, 1, 1}, Body::None), thing("Tray", {1, -.5f, 0}, {2, 1, 6}, Body::Fixed)};
+    tray.objects[0].model.clear();
+    for (bool solid : {false, true}) {
+        tray.objects[0].components = {smoke({{"rate", 0}, {"burst", 200}, {"loop", 0}, {"life", 9}, {"vary", 0}, {"speed", 1}, {"cone", 180}, {"gravity", 9.81f}, {"solid", float(solid)}, {"bounce", .5f}})};
+        Physics still(tray);
+        Components wet(still);
+        float up = 0;
+        run(wet, .85f); // The first hit comes after .7 s.
+        const auto soon = run(wet, .05f);
+        for (auto& p : soon[0].all)
+            up = std::max(up, p.velocity.y);
+        const auto end = run(wet, 2);
+        const auto lies = std::count_if(end[0].all.begin(), end[0].all.end(), [](auto& p) { return p.position.y > -.02f && p.position.y < .05f && p.position.x > 0; });
+        const auto fell = std::count_if(end[0].all.begin(), end[0].all.end(), [](auto& p) { return p.position.y < -5; });
+        CHECK(solid ? up > .3f && lies > 60 && fell > 60 && lies + fell >= 195 : up == 0 && fell == 200)
+    }
     // Many of them, as a budget for one step.
     l.objects[0].components = {smoke({{"rate", 2000}, {"life", 10}, {"most", 5000}, {"vary", 0}})};
     Physics fourth(l);
@@ -212,7 +230,15 @@ static int particles() {
     run(many, 3);
     auto begin = std::chrono::steady_clock::now();
     CHECK(run(many, 1)[0].all.size() == 5000)
-    std::cout << "5,000 particles take " << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count() / 120 << " ms a step\nParticles passed\n";
+    std::cout << "5,000 particles take " << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count() / 120 << " ms a step\n";
+    l.objects[0].components[0].values["solid"] = 1, l.objects[0].components[0].values["gravity"] = 5;
+    l.objects.push_back(thing("Floor", {0, -.5f, 0}, {90, 1, 90}, Body::Fixed));
+    Physics fifth(l);
+    Components rain(fifth);
+    run(rain, 3);
+    const auto hits = std::chrono::steady_clock::now();
+    run(rain, 1);
+    std::cout << "5,000 solid particles take " << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - hits).count() / 120 << " ms a step\nParticles passed\n";
     return 0;
 }
 static int configurableJoints() {
@@ -538,6 +564,22 @@ static int navigation() {
     walk(3);
     CHECK(std::abs(length(yard.position(5) - Vec3{0, .9f, 4}) - 1) < .1f)
 
+    // One that wants to go past the player goes around, with a map and without.
+    for (const char* kind : {"Agent", "Agent off"}) {
+        Level path;
+        path.objects = {thing("Floor", {0, -.5f, 0}, {12, 1, 12}, Body::Fixed), thing("End", {0, .9f, 4}, {1, 1, 1}, Body::None), thing("Area", {0, 2, 0}, {1, 1, 1}, Body::None, {{"Navigation", {{"width", 12}, {"depth", 12}}}}),
+                        thing("Guard", {0, .9f, -4}, {.5f, 1.8f, .5f}, Body::Fixed, {{"Agent", {{"speed", 3}, {"stop", .3f}, {"avoid", kind[5] ? 0.f : 1.f}}, "", "End"}})};
+        Physics place(path);
+        Components parts(place);
+        Character stands(place, {0, 0, 0});
+        float nearest = 100;
+        for (int i = 0; i < 600; i++) {
+            parts.step(1 / 120.f, &stands);
+            nearest = std::min(nearest, length(flat(place.position(3))));
+        }
+        CHECK(length(place.position(3) - Vec3{0, .9f, 4}) < .6f && (kind[5] ? nearest < .1f : nearest > .5f))
+    }
+
     // Terrain: around a steep hill.
     Level land;
     Object ground;
@@ -672,6 +714,21 @@ static int stories() {
         Components again(physics, parts.kept());
         play(again, 3);
         CHECK(!screen.menu() && again.kept("coins") == 5) // once
+    }
+    { // Through the Exit of an object, without a touch.
+        Story last;
+        last.add(Kind::Start, 0, 0).ways[0].to = 2;
+        auto& go = last.add(Kind::Object, 0, 0);
+        go.mode = 4, go.object = "Lamp";
+        CHECK(storyProblem(last, go, l) == "Lamp has no Exit" && Story::parse(last.text()).text() == last.text())
+        last.save(file);
+        auto with = l;
+        with.objects[1].components = {{"Exit", {{"start", 2}}, "Next.level"}}, with.objects[1].body = Body::Fixed, with.objects[1].trigger = true;
+        CHECK(storyProblem(last, go, with).empty())
+        Physics here(with);
+        Components parts(here);
+        play(parts, 3);
+        CHECK(parts.leaving() && parts.leaving()->level == "Next.level" && parts.leaving()->start == 2 && parts.kept("story Tale") == -1)
     }
     // A story that never waits stops with an error, and the game goes on.
     Story round;
@@ -835,6 +892,27 @@ static int flatLevels() {
     CHECK(highest > 2.1f && body->feet().y > 2 && body->feet().y < 2.6f && body->grounded())
     climb(150, 0, -1, true);
     CHECK(std::abs(body->feet().y) < .05f)
+
+    // Pictures 9 to 11, 17 to 19 and 25 to 27 of a sheet with 8 columns are a block with edges.
+    Component edged{"Tiles", {{"columns", 8}, {"edges", 9}, {"rises", 3}}};
+    TileMap island;
+    for (int y = 0; y < 3; y++)
+        for (int x = 0; x < 4; x++)
+            island.set(x, y, 19);
+    island.set(-1, 2, 4), island.set(6, 0, 10), island.set(8, 0, 6), island.set(9, 0, 28);
+    auto expect = [&](std::initializer_list<std::array<int, 3>> all) {
+        for (auto [x, y, tile] : all)
+            if (island.at(x, y) != tile + 1)
+                return false;
+        return true;
+    };
+    island.fitEdges(edged);
+    CHECK(expect({{0, 2, 10}, {1, 2, 10}, {3, 2, 11}, {0, 1, 17}, {2, 1, 18}, {3, 1, 19}, {0, 0, 25}, {1, 0, 26}, {3, 0, 27}, {6, 0, 10}, {-1, 2, 3}, {8, 0, 5}, {9, 0, 10}}))
+    island.set(1, 2, 0), island.set(1, 1, 0), island.fitEdges(edged);
+    CHECK(expect({{0, 2, 11}, {0, 1, 18}, {2, 1, 17}, {2, 2, 9}, {1, 0, 10}, {0, 0, 25}}))
+    const auto kept = island.text();
+    edged.values["edges"] = 6, island.fitEdges(edged), edged.values["edges"] = -1, island.fitEdges(edged);
+    CHECK(island.text() == kept) // Three columns do not fit, and none.
 
     // Hurt and Checkpoint tell the program.
     auto trap = make(Plane::Side);

@@ -2,6 +2,24 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-24 (115) — Five open points of the roadmap
+
+- **Walkers go around the player.** `Components::steer` counts the player as someone who stands still. Those whose goal is near the player still go to the player. This holds for Agent and for all scripts that walk with `Legs`.
+- **Walls muffle sounds.** One object with the new component **Muffle** makes each sound behind a Static body quieter and takes its treble away (`Air::walls`, a filter in `Sounds::mix`). Levels without it sound as before.
+- **A story goes to another level.** The step **Object** has the mode **Go to the level of its Exit**. The export packs that level, because the Exit names it.
+- **Particles hit the ground.** The fields `solid` and `bounce` of Particles. One ray tells about the next tenth of a second, so 5,000 solid particles take 0.15 ms a step (0.03 ms without).
+- **Lights in 2D.** `light` of Camera2D below 1 makes the pictures and the background darker, and the Lamps shine on them (`fs_sprite.sc`, `Camera::light`). At 1 the pictures look as before.
+- Checks: `features` and `core` have a check for each of the five. A night picture of the Platformer level is equal on Direct3D 11 and Vulkan, and almost equal on OpenGL.
+- Not done: shadows of 2D lamps, sound around corners, solid particles in the preview.
+
+## 2026-12-24 (114) — Tiles that choose their own edges
+
+- **New.** In the **Tiles** panel, choose 3 x 3 tiles and click **Edges**. After that, painting and erasing give each of these tiles the picture for the sides that are open (`TileMap::fitEdges`, field `edges` of Tiles). Slopes count as ground. A level keeps the chosen pictures, so a game does no work for it.
+- **New.** **Use the supplied tiles** gives a new map the picture `Runtime/assets/flat/Earth.png`, with edges, slopes, bricks and a plank. It is our own work, drawn by `Scripts/Make2D.py`. The game gets its own copy in `Assets/Textures`.
+- **Fixed.** `Make2D.py` wrote the component name `Collect`, which is `CollectibleComponent` now.
+- Checks: `features` compares the picture of each side and corner. `Scripts/TestFeatures.ps1` paints with the supplied tiles in a new game.
+- Not done: inner corners, and more than one block in a map.
+
 ## 2026-12-24 (113) — Slopes and one-way platforms in 2D
 
 - **New.** A map of tiles can have slopes. Choose a tile in the **Tiles** panel and click **Slope up** or **Slope down**. `SolidTiles` in `engine/flat.hpp` says what is solid of a map. The physics and the drawn outlines use it.

@@ -222,12 +222,15 @@ SoundClip loadSound(const std::filesystem::path& file) {
     }
     return clip;
 }
+constexpr float dullest = .08f; // Of the filter: takes away what is above 600 Hz.
 struct Sounds::Data {
     struct Voice {
         SoundSource sound;
         std::shared_ptr<const SoundClip> clip;
         size_t at = 0;
         bool on = false, ending = false;
+        bool behind = false;       // A wall.
+        float low = 0, bright = 1; // The filter that takes the treble away.
         float force = 1, wanted[2]{1, 1}, now[2]{}; // force: from play(). The rest: left and right, from update().
     };
     mutable std::mutex lock;
@@ -304,6 +307,10 @@ void Sounds::update(Components& world, const std::vector<Matrix>& places, const 
                 Vec3 way = Vec3{m[12], m[13], m[14]} - (ear.ortho > 0 ? ear.target : ear.eye); // A flat view hears from its middle.
                 float far0 = length(way), loud = std::clamp(1 - far0 / v.sound.reach, 0.f, 1.f);
                 float side = far0 > 1e-3f ? dot(way, right) / std::max(far0, 1.f) : 0; // Within a meter it moves to the middle.
+                v.behind = false;
+                if (const float walls = world.air().walls; walls < 1 && loud > 0 && far0 > .1f)
+                    if (auto hit = world.physics().raycast(ear.ortho > 0 ? ear.target : ear.eye, way, far0, 0xffff, i); hit && world.object(hit->object).body == Body::Fixed)
+                        v.behind = true, loud *= std::sqrt(walls); // Its square is the volume.
                 v.wanted[0] = loud * loud * std::cos((side + 1) * pi / 4) * 1.4142f;
                 v.wanted[1] = loud * loud * std::sin((side + 1) * pi / 4) * 1.4142f;
             }
@@ -333,7 +340,7 @@ void Sounds::play(size_t object, float volume) {
     }
     if (v.on && !v.ending && !v.sound.loop && v.at < AudioStream::rate / 20 && volume <= v.force)
         return; // A body that rattles gives many hits.
-    v.on = true, v.ending = false, v.at = 0, v.force = volume;
+    v.on = true, v.ending = false, v.at = 0, v.force = volume, v.low = 0, v.bright = v.behind ? dullest : 1;
     for (int c : {0, 1})
         v.now[c] = v.wanted[c] * v.force * v.sound.volume; // At once: a fade would soften a knock.
 }
@@ -359,16 +366,17 @@ void Sounds::mix(float* samples, int frames) {
         float goal[2], step[2];
         for (int c : {0, 1}) // Reaches the new loudness at the end of the block, without a click.
             goal[c] = quiet ? 0 : v.wanted[c] * v.force * v.sound.volume * data->volume, step[c] = (goal[c] - v.now[c]) / float(frames);
+        const float bright = v.behind ? dullest : 1.f, change = (bright - v.bright) / float(frames);
         for (int k = 0; k < frames && v.on; k++) {
             float left = float(s[v.at * 2]) / 32768, right = float(s[v.at * 2 + 1]) / 32768;
             if (v.sound.reach > 0) // A place in the world has one ear's worth of sound, not a stereo width.
-                left = right = (left + right) / 2;
+                left = right = v.low += ((left + right) / 2 - v.low) * (v.bright + change * float(k));
             sum[size_t(k) * 2] += left * (v.now[0] + step[0] * float(k));
             sum[size_t(k) * 2 + 1] += right * (v.now[1] + step[1] * float(k));
             if (++v.at * 2 >= s.size())
                 v.at = 0, v.on = v.sound.loop;
         }
-        v.now[0] = goal[0], v.now[1] = goal[1];
+        v.now[0] = goal[0], v.now[1] = goal[1], v.bright = bright;
         if (v.ending)
             v.on = v.ending = false;
     }
