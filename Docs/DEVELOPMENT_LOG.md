@@ -2,6 +2,15 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-23 (87) — Characters bend on the graphics card
+
+- The GPU now moves the vertices of characters from glTF files. `Lighting::setSkin` uploads a mesh and its weights once. `Lighting::poseMesh` sends only the bones of each frame. Before, the CPU moved each vertex and uploaded the whole mesh in each frame.
+- Measured: 50 walking characters of 916 triangles, 1080p, RTX 3050, Direct3D 11. To move them: 3.66 to 0.20 ms. All CPU work of the frame: 5.3 to 1.1 ms. Graphics card: 3.3 to 1.2 ms. The CPU numbers of Vulkan and OpenGL are similar. The graphics card time on Vulkan went from 1.3 to 1.2 ms, and on OpenGL from 1.2 to 1.6 ms.
+- The CPU still moves a mesh while one of its shapes is active, such as a face that talks, and a mesh with more than 128 bones.
+- The box around a character for culling is now made from its bones. It can be larger than the character, never smaller.
+- Passed: all 11 CTest cases. The GPU test draws a character both ways on three graphics APIs: no pixel differs, also not in the shadow. Also TestCharacter, TestCutscene, TestStudio, TestDeveloper, TestExport, TestFeatures. Six characters in AQUA looked right.
+- Not done: many equal characters in one draw, shapes on the GPU, fewer triangles for characters that are far away. Characters from text clips (`Skeleton`) still use the CPU.
+
 ## 2026-12-23 (86) — Leave out hidden objects
 
 - Detailed objects behind large simple ones are left out of the picture. `Runtime/src/occlusion.cpp` draws the walls into a depth picture on the CPU, 8 x 8 pixels in a cell with a bit for each pixel. The idea is from "Masked Software Occlusion Culling" (Hasselgren, Andersson, Akenine-Moller, 2016). The code is our own, and no library was added.

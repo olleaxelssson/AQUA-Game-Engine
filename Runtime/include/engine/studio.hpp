@@ -616,6 +616,7 @@ struct DetailedMesh {
     std::vector<Level> levels;
 };
 DetailedMesh withDetail(std::vector<LitVertex> mesh);
+struct RigSkin; // animation.hpp
 struct GrassSettings {
     int density = 100; // Percent of authored blades.
     float height = 1, width = 1;
@@ -681,6 +682,12 @@ class Lighting {
     void setMesh(const std::string& key, std::vector<LitVertex> triangles, bool detail = false);
     // Replaces the vertices of a mesh each frame, for skinned characters. The first call for a key sets its largest size.
     void updateMesh(const std::string& key, std::span<const LitVertex> triangles);
+    // The same for a mesh that only follows bones: the GPU moves the vertices of a skin that setSkin uploaded once. bones: as
+    // skinBones gives them.
+    static constexpr size_t mostBones = 128;
+    void setSkin(const std::string& model, const RigSkin& skin);
+    bool hasSkin(const std::string& model) const; // request frees the skins that the level does not use.
+    void poseMesh(const std::string& key, const std::string& model, std::span<const Matrix> bones);
     // Adds or replaces a texture made in code, with mipmaps. Keys work as in setMesh.
     void setImage(const std::string& key, const Image& image);
     // Uploads finished loads. Call once per frame on the render thread. Returns the loads still running.

@@ -105,6 +105,7 @@ struct RigSkin {
     static RigSkin load(const std::string& key);
 };
 inline bool isRigModel(const std::string& model) { return model.find("#pose") != model.npos; }
+std::vector<Matrix> skinBones(const RigSkin& skin, const std::vector<Matrix>& nodes); // From a vertex of the skin to its place, for each joint.
 void deform(const RigSkin& skin, const std::vector<Matrix>& nodes, std::vector<LitVertex>& out, const std::vector<float>& shapes = {});
 // Draws the characters of a level in their poses.
 class Animations {
@@ -116,7 +117,7 @@ class Animations {
     ~Animations();
     // Once each frame. The level to draw instead of this one: an object with a motion, and those below it, have their
     // mesh in that pose, and hidden objects are invisible. Nothing when there is no difference.
-    // shortcut: on the CPU and one thread, move to the GPU for crowds.
+    // The GPU moves the vertices, and the CPU those of a mesh with a shape or with more than Lighting::mostBones.
     std::optional<Level> shown(Lighting& gpu, const Level& level, const std::map<size_t, Motion>& motions, const std::set<size_t>& hidden = {});
 };
 } // namespace engine

@@ -1,5 +1,6 @@
 #include "internal.hpp"
 #include "occlusion.hpp"
+#include <engine/animation.hpp>
 #include <engine/flat.hpp>
 #include <engine/log.hpp>
 #include <engine/graph.hpp>
@@ -284,6 +285,20 @@ struct Lighting::Data {
         bgfx::DynamicVertexBufferHandle buffer;
         uint32_t capacity, count;
     };
+    struct SkinMesh { // From setSkin.
+        bgfx::VertexBufferHandle vertices, weights;
+        uint32_t count;
+        std::vector<Bounds> reach; // Of the vertices that follow each bone.
+    };
+    struct Posed {
+        const SkinMesh* skin;
+        std::vector<float> bones; // Three rows for each.
+    };
+    std::map<std::string, SkinMesh> skins;
+    std::map<std::string, Posed> posed; // Meshes from poseMesh. They come before one with the same key in dynamics.
+    bgfx::VertexLayout weightLayout;
+    static void release(const SkinMesh& s) { bgfx::destroy(s.vertices), bgfx::destroy(s.weights); }
+    bool moves(const std::string& key) const { return posed.contains(key) || dynamics.contains(key); }
     std::map<std::string, Dynamic> dynamics; // Meshes from updateMesh. The others are in models.
     struct Indices {
         bgfx::IndexBufferHandle solid = BGFX_INVALID_HANDLE, lines = BGFX_INVALID_HANDLE;
@@ -882,7 +897,7 @@ struct Lighting::Data {
         info("assets", "Made an impostor of {}", o.model);
     }
     std::map<std::string, bgfx::ProgramHandle> extra; // Programs for impostors and for many copies in one draw.
-    bool loaded(const std::string& key) const { return models.contains(key) || dynamics.contains(key); }
+    bool loaded(const std::string& key) const { return models.contains(key) || moves(key); }
     void bind(const std::string& key, uint8_t level, bool depthOnly = false) const {
         if (auto m = models.find(key); m != models.end()) {
             auto& l = shapes.at(key).levels.at(level);
@@ -893,10 +908,18 @@ struct Lighting::Data {
             }
             return bgfx::setVertexBuffer(0, m->second, l.first, vertices(key, level));
         }
+        if (auto p = posed.find(key); p != posed.end()) {
+            bgfx::setVertexBuffer(0, p->second.skin->vertices);
+            bgfx::setVertexBuffer(1, p->second.skin->weights);
+            bgfx::setUniform(uniform.at("u_bones"), p->second.bones.data(), uint16_t(p->second.bones.size() / 4));
+            return;
+        }
         auto& m = dynamics.at(key);
         bgfx::setVertexBuffer(0, m.buffer, 0, m.count);
     }
     uint32_t vertices(const std::string& key, uint8_t level) const {
+        if (auto p = posed.find(key); p != posed.end())
+            return p->second.skin->count;
         auto dynamic = dynamics.find(key);
         if (dynamic != dynamics.end())
             return dynamic->second.count;
@@ -1086,6 +1109,8 @@ struct Lighting::Data {
             bgfx::destroy(v);
         for (auto& [key, v] : dynamics)
             bgfx::destroy(v.buffer);
+        for (auto& [key, v] : skins)
+            release(v);
         for (auto& [key, v] : images)
             bgfx::destroy(v);
         for (auto& [key, v] : uniform)
@@ -1136,6 +1161,9 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     d.extra["grass depth"] = program(root, "prepass", "grass");
     d.extra["grass shadow"] = program(root, "depth", "grassdepth");
     d.extra["many shadow"] = program(root, "depth", "manydepth");
+    d.extra["skin"] = program(root, "lit", "skin");
+    d.extra["skin depth"] = program(root, "prepass", "skin");
+    d.extra["skin shadow"] = program(root, "depth", "skindepth");
     // One triangle covering the screen. UVs follow the backend's texture origin.
     d.screenLayout.begin()
         .add(bgfx::Attrib::Position, 3, bgfx::AttribType::Float)
@@ -1159,6 +1187,8 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
         .add(bgfx::Attrib::Tangent, 4, bgfx::AttribType::Float)
         .end();
     static_assert(sizeof(LitVertex) == 12 * sizeof(float));
+    d.weightLayout.begin().add(bgfx::Attrib::Indices, 4, bgfx::AttribType::Float).add(bgfx::Attrib::Weight, 4, bgfx::AttribType::Float).end();
+    d.uniform["u_bones"] = bgfx::createUniform("u_bones", bgfx::UniformType::Vec4, uint16_t(3 * mostBones));
     for (auto key : {"s_base", "s_depth", "s_normal", "s_surface", "s_occlusion", "s_emission", "s_tex0", "s_tex1", "s_visible", "s_ao", "s_env", "s_weights", "s_layer0", "s_layer1", "s_layer2", "s_layer3", "s_lamps", "s_tracks"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Sampler);
     d.uniform["u_normalMtx"] = bgfx::createUniform("u_normalMtx", bgfx::UniformType::Mat4);
@@ -1260,6 +1290,13 @@ void Lighting::request(const Level& level, Jobs& jobs) {
         bgfx::destroy(p.second.buffer);
         return true;
     });
+    std::erase_if(d.posed, [&](auto& p) { return !meshes.contains(p.first); });
+    std::erase_if(d.skins, [&](auto& p) {
+        if (meshes.contains(p.first))
+            return false;
+        d.release(p.second);
+        return true;
+    });
     prune(d.images, images);
     std::erase_if(d.stamps, [&](auto& p) { return !meshes.contains(p.first) && !images.contains(p.first); });
     std::erase_if(d.failed, [&](auto& p) { return !meshes.contains(p.first) && !images.contains(p.first); });
@@ -1330,6 +1367,7 @@ void Lighting::updateMesh(const std::string& key, std::span<const LitVertex> v) 
     if (v.size() > it->second.capacity)
         throw std::invalid_argument("The mesh grew past its first size: " + key);
     it->second.count = uint32_t(v.size());
+    d.posed.erase(key);
     bgfx::update(it->second.buffer, 0, bgfx::copy(v.data(), uint32_t(v.size_bytes())));
     d.bounds[key] = boundsOf({v.begin(), v.end()});
 }
@@ -1520,7 +1558,8 @@ std::optional<Lighting::MeshInfo> Lighting::mesh(const std::string& key) const {
         return {};
     auto &c = box->second.center, &e = box->second.extent;
     auto moving = data->dynamics.find(key);
-    auto vertices = moving != data->dynamics.end() ? moving->second.count : data->triangles.at(key).size();
+    auto posed = data->posed.find(key);
+    auto vertices = posed != data->posed.end() ? posed->second.skin->count : moving != data->dynamics.end() ? moving->second.count : data->triangles.at(key).size();
     MeshInfo out{{c[0], c[1], c[2]}, {e[0], e[1], e[2]}, vertices / 3, {}};
     if (auto s = data->shapes.find(key); s != data->shapes.end())
         for (auto& l : s->second.levels)
@@ -1666,6 +1705,60 @@ uint32_t Lighting::drawLamps(const Level& level, std::span<const Matrix> poses, 
     return draws;
 }
 // map: a sun cascade, or 3 and up for the lamps.
+bool Lighting::hasSkin(const std::string& model) const { return data->skins.contains(model); }
+void Lighting::setSkin(const std::string& model, const RigSkin& skin) {
+    auto& d = *data;
+    auto& v = skin.vertices;
+    if (v.empty() || v.size() % 3 || skin.joints.size() != v.size() || skin.weights.size() != v.size() || skin.nodes.size() > mostBones)
+        throw std::invalid_argument("A skin needs whole triangles with bones: " + model);
+    std::vector<float> follow;
+    follow.reserve(v.size() * 8);
+    std::vector<std::vector<LitVertex>> of(skin.nodes.size());
+    for (size_t i = 0; i < v.size(); i++) {
+        for (auto j : skin.joints[i])
+            follow.push_back(j);
+        follow.insert(follow.end(), skin.weights[i].begin(), skin.weights[i].end());
+        for (int k = 0; k < 4; k++)
+            if (skin.weights[i][k] > 0)
+                of.at(skin.joints[i][k]).push_back(v[i]);
+    }
+    std::erase_if(d.posed, [&](auto& p) { return p.second.skin == (d.skins.contains(model) ? &d.skins.at(model) : nullptr); });
+    if (auto old = d.skins.find(model); old != d.skins.end())
+        d.release(old->second), d.skins.erase(old);
+    auto& to = d.skins[model];
+    to.vertices = bgfx::createVertexBuffer(bgfx::copy(v.data(), uint32_t(v.size() * sizeof(LitVertex))), d.layout);
+    to.weights = bgfx::createVertexBuffer(bgfx::copy(follow.data(), uint32_t(follow.size() * sizeof(float))), d.weightLayout);
+    to.count = uint32_t(v.size());
+    for (auto& near : of)
+        to.reach.push_back(near.empty() ? Bounds{{0, 0, 0}, {-1, 0, 0}} : boundsOf(near));
+}
+void Lighting::poseMesh(const std::string& key, const std::string& model, std::span<const Matrix> bones) {
+    auto& d = *data;
+    auto& skin = d.skins.at(model);
+    if (key.size() < 2 || key[0] != '@' || d.models.contains(key) || bones.size() != skin.reach.size())
+        throw std::invalid_argument("A posed mesh needs its own @ name and all bones: " + key);
+    auto& to = d.posed[key];
+    to.skin = &skin;
+    to.bones.clear();
+    // A vertex is between the places where its bones put it, so the boxes of all bones hold it.
+    float low[3]{INFINITY, INFINITY, INFINITY}, high[3]{-INFINITY, -INFINITY, -INFINITY};
+    for (size_t b = 0; b < bones.size(); b++) {
+        auto& m = bones[b].m;
+        auto& box = skin.reach[b];
+        for (int r = 0; r < 3; r++) {
+            to.bones.insert(to.bones.end(), {m[r], m[4 + r], m[8 + r], m[12 + r]});
+            if (box.extent[0] < 0)
+                continue;
+            float middle = m[12 + r], wide = 0;
+            for (int k = 0; k < 3; k++)
+                middle += m[4 * k + r] * box.center[k], wide += std::abs(m[4 * k + r]) * box.extent[k];
+            low[r] = std::min(low[r], middle - wide), high[r] = std::max(high[r], middle + wide);
+        }
+    }
+    auto& all = d.bounds[key];
+    for (int r = 0; r < 3; r++)
+        all.center[r] = (low[r] + high[r]) / 2, all.extent[r] = (high[r] - low[r]) / 2;
+}
 uint32_t Lighting::drawCasters(const Level& level, std::span<const Matrix> poses, uint16_t view, size_t map) {
     auto& d = *data;
     auto& vp = map < 3 ? d.cascadeVP[map] : d.lampVP.at(map - 3);
@@ -1673,7 +1766,7 @@ uint32_t Lighting::drawCasters(const Level& level, std::span<const Matrix> poses
     constexpr uint64_t state = BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS;
     for (size_t i = 0; i < poses.size(); i++) {
         auto& o = level.objects[i];
-        if (!d.shown[i] || !o.cast || (!o.terrain && !d.dynamics.contains(o.model)))
+        if (!d.shown[i] || !o.cast || (!o.terrain && !d.moves(o.model)))
             continue; // The others are in casters.
         auto submit = [&](const Bounds& box, auto bind) {
             if (outside(box, poses[i], vp, bgfx::getCaps()->homogeneousDepth))
@@ -1681,7 +1774,7 @@ uint32_t Lighting::drawCasters(const Level& level, std::span<const Matrix> poses
             bgfx::setTransform(poses[i].m);
             bind();
             bgfx::setState(state);
-            bgfx::submit(view, d.depth);
+            bgfx::submit(view, d.posed.contains(o.model) ? d.extra.at("skin shadow") : d.depth);
             draws++;
         };
         if (o.terrain)
@@ -1877,6 +1970,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             stats.loading++; // Still loading or failed. Draw it once its mesh arrives.
             continue;
         }
+        const bool skinned = d.posed.contains(o.model);
         auto submit = [&](const Bounds& box, uint32_t vertices, auto bind) {
             stats.queued++;
             if (outside(box, poses[i], cameraVP, caps->homogeneousDepth)) {
@@ -1892,7 +1986,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             bgfx::setUniform(u.at("u_normalMtx"), normal.m);
             if (mode == Mode::Depth) {
                 bgfx::setState(BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS);
-                bgfx::submit(color, d.prepass);
+                bgfx::submit(color, skinned ? d.extra.at("skin depth") : d.prepass);
                 stats.draws++;
                 stats.objects++;
                 stats.triangles += vertices / 3;
@@ -1918,7 +2012,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
                 bgfx::setUniform(u.at("u_layer"), layers, 4);
                 vec4("u_ground", float(t.cells), t.size, 0, 0);
             }
-            bgfx::submit(color, o.terrain ? d.ground : d.lit);
+            bgfx::submit(color, o.terrain ? d.ground : skinned ? d.extra.at("skin") : d.lit);
             stats.draws++;
             stats.objects++;
             stats.triangles += vertices / 3;

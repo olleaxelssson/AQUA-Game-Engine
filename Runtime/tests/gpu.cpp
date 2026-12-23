@@ -1,4 +1,5 @@
 #include <bgfx/bgfx.h>
+#include <engine/animation.hpp>
 #include <engine/math.hpp>
 #include <engine/studio.hpp>
 #include <fstream>
@@ -574,6 +575,61 @@ void exercise(const char* root, std::filesystem::path runtime) {
         std::cout << "objects behind a wall/all " << some.hidden << " " << all.objects << "\n";
         CHECK(picture == reference && !all.hidden && some.hidden > 10 && some.objects + some.hidden == all.objects);
         light.prepare(beacon, jobs);
+    }
+    {
+        // A character that the GPU bends looks like one that the CPU bends, also its shadow.
+        const auto file = (runtime / "assets/walker.glb").string();
+        Level stage;
+        Object ground;
+        ground.model = "@box", ground.transform = {{0, -.5f, 0}, {}, {12, 1, 12}};
+        stage.objects = {ground};
+        appendObjects(stage, importGltf(file));
+        stage.sun = {.5f, .7f, -.6f};
+        light.prepare(stage, jobs);
+        auto poses = stage.matrices();
+        auto rig = Rig::load(file);
+        auto nodes = rig->solve({{{"walk", 1, 0, true, .3f, 1}}});
+        Camera look;
+        look.eye = {2.2f, 1.6f, -2.6f}, look.target = {0, .9f, 0};
+        Stats stats;
+        auto shot = [&] {
+            stats = light.draw(stage, poses, look, sizePx, sizePx);
+            std::vector<unsigned char> result(sizePx * sizePx * 4);
+            bgfx::blit(4, {.handle = cpu}, {.handle = rt});
+            auto done = bgfx::read({.handle = cpu}, result.data());
+            while (bgfx::frame() < done)
+                ;
+            return result;
+        };
+        auto rest = shot();
+        std::vector<std::pair<std::string, std::string>> parts; // Model and key.
+        for (auto& o : stage.objects)
+            if (isRigModel(o.model))
+                parts.push_back({o.model, "@pose " + o.model}), o.model = parts.back().second;
+        CHECK(parts.size() == 2);
+        std::vector<LitVertex> moved;
+        std::vector<Lighting::MeshInfo> boxes;
+        for (auto& [model, key] : parts)
+            deform(RigSkin::load(model), nodes, moved), light.updateMesh(key, moved), boxes.push_back(*light.mesh(key));
+        auto bent = shot();
+        for (size_t i = 0; i < parts.size(); i++) {
+            auto& [model, key] = parts[i];
+            auto skin = RigSkin::load(model);
+            light.setSkin(model, skin);
+            light.poseMesh(key, model, skinBones(skin, nodes));
+            auto box = *light.mesh(key);
+            for (auto axis : {&Vec3::x, &Vec3::y, &Vec3::z}) // It may be larger, never smaller.
+                CHECK(box.center.*axis + box.extent.*axis > boxes[i].center.*axis + boxes[i].extent.*axis - 1e-4f && box.center.*axis - box.extent.*axis < boxes[i].center.*axis - boxes[i].extent.*axis + 1e-4f);
+            CHECK(box.triangles == boxes[i].triangles && length(box.extent) < 2 * length(boxes[i].extent));
+        }
+        auto posed = shot();
+        stage.shadows = false;
+        auto bare = shot();
+        std::cout << "character in rest/CPU to GPU/shadow " << changed(rest, bent) << " " << changed(bent, posed) << " " << changed(posed, bare) << "\n";
+        CHECK(changed(rest, bent) > 100 && changed(bent, posed) <= 3 && changed(posed, bare) > 50);
+        light.prepare(beacon, jobs);
+        CHECK(!light.hasSkin(parts[0].first));
+        releaseImports();
     }
     {
         // Background loading: nothing is drawn before poll uploads it, then everything is.

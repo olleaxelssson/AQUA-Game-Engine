@@ -49,7 +49,7 @@ Use the [runtime tests](../Scripts/BuildEngine.cmd) for engine changes. Check ed
 | Item | Status | Notes |
 |---|---|---|
 | Meshes made in code | Done | `Lighting::setMesh` adds or replaces a mesh under an `@name` key. Slipline builds its roads, cars and scenery with it. |
-| Textures made in code, changing meshes | Done | `Lighting::setImage` (with mipmaps) and `Lighting::updateMesh` for CPU-skinned characters. |
+| Textures made in code, changing meshes | Done | `Lighting::setImage` (with mipmaps) and `Lighting::updateMesh` for characters that the CPU bends. |
 | OBJ import | Done | Unchanged. OBJ data is not converted from right-handed to left-handed space, so OBJ models appear mirrored on Z. Fixing it changes existing levels. |
 | glTF 2.0 and GLB import | Done | cgltf 1.15 from bgfx/3rdparty. Meshes, primitives, node hierarchy, TRS and matrix transforms, base color, metallic-roughness, normal, occlusion and emissive textures, embedded and external images. |
 | Shared parse during a load batch | Done | One parse per glTF file per `Lighting::prepare`. |
@@ -139,7 +139,7 @@ Use the [runtime tests](../Scripts/BuildEngine.cmd) for engine changes. Check ed
 |---|---|---|
 | Spatial audio | Done | `Object::sound` and `engine::Sounds`: distance, left and right, start on play, touch, channel or script, in the editor and in exported games. See [Sound.md](Sound.md). WAV, and MP3, M4A and FLAC with the decoders of Windows. Open: OGG, playing long music from the disk, walls that muffle, more than one sound for each object. |
 | Audio stream | Done | `engine/audio.hpp`, Windows only. Open: Slipline and Studio still have their own output code. |
-| Skeletal animation | Done | `engine/animation.hpp`: text clips, blending, two-bone reach, CPU skinning. `Components::animate` plays and blends the clips of imported characters. Open: GPU skinning. 50 characters of 916 triangles take 4.3 ms on the CPU. |
+| Skeletal animation | Done | `engine/animation.hpp`: text clips, blending, two-bone reach. `Components::animate` plays and blends the clips of imported characters. The GPU moves the vertices (`Lighting::poseMesh`): 50 characters of 916 triangles take 0.2 ms on the CPU. A mesh with an active shape, or with more than 128 bones, still uses the CPU. Open: shapes on the GPU. |
 | In-engine cutscenes | Done | `engine/sequence.hpp`: cameras, actor marks, lines, fades and events from a text file. Studio has a timeline editor; `Sequence::text` and `save` write the file. The component Cutscene plays one in AQUA and in exported games. |
 | Keyframe animation of objects | Done | `engine/keyframes.hpp`, the component Animator and a panel in Studio (`Scripts/TestCreate.ps1`). One file moves one object. Open: curves with handles, one animation for more objects. |
 | Animation state machines | Done | The component Walk changes between standing, walking and running with the speed of the object (core test, TestCharacter). The component Clip adds states: while a channel is on, rises, falls and lands (core test). The component StateGraph and **Tools > State graph** draw free states and conditions (`engine/states.hpp`, core test, `Scripts/TestFeatures.ps1`). A Clip can move only one bone and those below it (core test, example Wave). Open: a graph inside a state, clips mixed by speed. |

@@ -2,7 +2,9 @@
 #include <engine/animation.hpp>
 #include <engine/log.hpp>
 #include <bx/math.h>
+#include <algorithm>
 #include <fstream>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 namespace engine {
@@ -258,13 +260,17 @@ std::vector<Matrix> Rig::solve(const Motion& motion, std::vector<Node>* blended)
     }
     return out;
 }
-void deform(const RigSkin& skin, const std::vector<Matrix>& nodes, std::vector<LitVertex>& out, const std::vector<float>& shapes) {
+std::vector<Matrix> skinBones(const RigSkin& skin, const std::vector<Matrix>& nodes) {
     std::vector<Matrix> bones(skin.nodes.size());
     for (size_t j = 0; j < bones.size(); j++) {
         bx::mtxMul(bones[j].m, skin.binds[j].m, nodes[skin.nodes[j]].m);
         for (int i : {2, 6, 8, 9, 11, 14}) // The vertices have their Z mirrored.
             bones[j].m[i] = -bones[j].m[i];
     }
+    return bones;
+}
+void deform(const RigSkin& skin, const std::vector<Matrix>& nodes, std::vector<LitVertex>& out, const std::vector<float>& shapes) {
+    const auto bones = skinBones(skin, nodes);
     out = skin.vertices;
     for (size_t s = 0; s < std::min(shapes.size(), skin.shapes.size()); s++)
         if (float w = shapes[s]; w != 0)
@@ -289,6 +295,7 @@ void deform(const RigSkin& skin, const std::vector<Matrix>& nodes, std::vector<L
 struct Animations::Data {
     std::map<std::string, std::shared_ptr<const Rig>> rigs; // By file. Null after an error.
     std::map<std::string, RigSkin> skins;                   // By model.
+    std::set<std::string> sent;                             // Skins that the GPU has. After a change of the file, new Animations send it again.
     std::vector<LitVertex> posed;
 };
 Animations::Animations() : data(new Data) {}
@@ -352,9 +359,15 @@ std::optional<Level> Animations::shown(Lighting& gpu, const Level& level, const 
         for (size_t s = 0; s < names.size(); s++)
             if (auto it = shapes.find(names[s]); it != shapes.end())
                 amounts[s] = mix(amounts[s], it->second.value, it->second.weight);
-        deform(skin, pose->second.nodes, data->posed, amounts);
         auto key = "@pose " + std::to_string(i) + " " + o.model;
-        gpu.updateMesh(key, data->posed);
+        if (skin.nodes.size() > Lighting::mostBones || std::any_of(amounts.begin(), amounts.end(), [](float a) { return a != 0; })) {
+            deform(skin, pose->second.nodes, data->posed, amounts);
+            gpu.updateMesh(key, data->posed);
+        } else {
+            if (data->sent.insert(o.model).second || !gpu.hasSkin(o.model))
+                gpu.setSkin(o.model, skin);
+            gpu.poseMesh(key, o.model, skinBones(skin, pose->second.nodes));
+        }
         o.model = key;
         o.impostor = false;
     }

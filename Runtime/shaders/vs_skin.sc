@@ -1,0 +1,21 @@
+$input a_position, a_normal, a_texcoord0, a_tangent, a_indices, a_weight
+$output v_world, v_norm, v_uv, v_tangent, v_tint
+#include <bgfx_shader.sh>
+#include "skin.sh"
+uniform mat4 u_normalMtx;
+uniform vec4 u_tintMetal;
+uniform vec4 u_eyeRough;
+// vs_lit for a mesh that follows bones. The same as deform for a RigSkin.
+void main(){
+    vec4 x=boneRow(a_indices,a_weight,0),y=boneRow(a_indices,a_weight,1),z=boneRow(a_indices,a_weight,2);
+    vec4 at=vec4(a_position,1.0);
+    vec4 world=mul(u_model[0],vec4(dot(x,at),dot(y,at),dot(z,at),1.0));
+    vec3 n=normalize(vec3(dot(x.xyz,a_normal),dot(y.xyz,a_normal),dot(z.xyz,a_normal)));
+    vec3 t=normalize(vec3(dot(x.xyz,a_tangent.xyz),dot(y.xyz,a_tangent.xyz),dot(z.xyz,a_tangent.xyz)));
+    v_world=world.xyz;
+    v_norm=mul(u_normalMtx,vec4(n,0.0)).xyz;
+    v_tangent=vec4(mul(u_model[0],vec4(t,0.0)).xyz,a_tangent.w);
+    v_uv=a_texcoord0;
+    v_tint=vec4(u_tintMetal.rgb,u_eyeRough.w);
+    gl_Position=mul(u_viewProj,world);
+}
