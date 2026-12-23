@@ -9,6 +9,10 @@
     fs::file_time_type scriptsBuilt{};
     HANDLE scriptBuild = nullptr; // The build that runs.
     bool scriptsReady = false;    // Built, and not loaded yet.
+    bool buildOnSave = !fs::exists(engineRoot / "Studio.scripts") || readText(engineRoot / "Studio.scripts").starts_with("1");
+    std::optional<std::map<std::string, fs::file_time_type>> scriptTimes; // Of the files in GameScripts.
+    HANDLE scriptTurn = CreateMutexW(nullptr, FALSE, L"AQUA script build"); // Two open AQUAs must not build at once.
+    double scriptsLookAt = 0, scriptsBuildAt = 0;          // scriptsBuildAt: 0 when no file has changed since the last build.
     const size_t builtInTypes = componentTypes().size();
     bool rebuildAsked = false, quitting = false, showBody = false; // showBody: open the Body section.
     fs::path scriptFile(const std::string& name) const { return engineRoot / "GameScripts" / (name + ".cpp"); }
@@ -211,7 +215,7 @@
         std::ofstream out(path);
         if (!(out << text) || !out.flush())
             throw std::runtime_error("Cannot write " + path.string());
-        message = "Made script " + name + ". Build scripts to run it.";
+        message = "Made script " + name + (buildOnSave ? ". It builds now." : ". Build scripts to run it.");
         info("scripts", "Made {}", path.string());
         editScript(name);
     }
@@ -245,27 +249,63 @@
     void buildScripts() {
         if (scriptBuild)
             return;
+        scriptsBuildAt = 0;
         auto tool = engineRoot / "Scripts" / "BuildScripts.cmd";
         if (!fs::exists(tool))
             throw std::runtime_error("Missing " + tool.string());
+        if (WaitForSingleObject(scriptTurn, 0) == WAIT_TIMEOUT) {
+            scriptsBuildAt = ui::GetTime() + 1;
+            message = "Another AQUA builds the scripts now.";
+            return;
+        }
         wchar_t shell[MAX_PATH]{};
         GetSystemDirectoryW(shell, MAX_PATH);
         auto program = fs::path(shell) / "cmd.exe";
         auto line = std::format(L"\"{}\" /d /s /c \"\"{}\" > \"{}\" 2>&1 < nul\"", program.wstring(), tool.wstring(), scriptLog().wstring());
         STARTUPINFOW start{sizeof(start)};
         PROCESS_INFORMATION process{};
-        if (!CreateProcessW(program.c_str(), line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, engineRoot.c_str(), &start, &process))
+        if (!CreateProcessW(program.c_str(), line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, engineRoot.c_str(), &start, &process)) {
+            ReleaseMutex(scriptTurn);
             throw std::runtime_error("Cannot start " + tool.string());
+        }
         CloseHandle(process.hThread);
         scriptBuild = process.hProcess;
         message = "Building scripts. You can go on.";
     }
+    void setBuildOnSave(bool on) {
+        buildOnSave = on, scriptsBuildAt = 0;
+        if (!(std::ofstream(engineRoot / "Studio.scripts") << on << '\n'))
+            message = "Could not save Studio.scripts";
+    }
+    void watchScripts() { // Builds when a script file was saved.
+        const double now = ui::GetTime();
+        if (!buildOnSave || now < scriptsLookAt || (automated && !fs::exists(engineRoot / "Studio.scripts")))
+            return;
+        scriptsLookAt = now + .5;
+        std::map<std::string, fs::file_time_type> times;
+        std::error_code ec;
+        for (fs::directory_iterator it(engineRoot / "GameScripts", ec), end; !ec && it != end; it.increment(ec))
+            if (const auto ext = it->path().extension(); ext == ".cpp" || ext == ".hpp") {
+                std::error_code gone;
+                times[it->path().filename().string()] = it->last_write_time(gone);
+            }
+        if (ec && fs::exists(engineRoot / "GameScripts")) // Not readable now is not the same as no scripts.
+            return;
+        if (!scriptTimes)
+            scriptTimes = std::move(times);
+        else if (times != *scriptTimes)
+            scriptTimes = std::move(times), scriptsBuildAt = now + .7; // An editor can save more than one file.
+        else if (scriptsBuildAt && now >= scriptsBuildAt && !scriptBuild)
+            attempt([&] { buildScripts(); });
+    }
     // Once each frame: loads the scripts after a build, but not during play.
     void followScripts() {
+        watchScripts();
         if (scriptBuild && WaitForSingleObject(scriptBuild, 0) == WAIT_OBJECT_0) {
             DWORD code = 1;
             GetExitCodeProcess(scriptBuild, &code);
             CloseHandle(std::exchange(scriptBuild, nullptr));
+            ReleaseMutex(scriptTurn);
             scriptsReady = code == 0;
             if (scriptsReady && sim)
                 message = "Scripts built. They load when you stop.";

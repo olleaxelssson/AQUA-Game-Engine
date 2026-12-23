@@ -2,6 +2,14 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-23 (109) — Scripts build when you save them
+
+- **New.** AQUA looks at `GameScripts` twice each second. When a `.cpp` or `.hpp` file is new, changed or gone, it builds the scripts and loads them. It waits 0.7 seconds first, because a code editor can save more than one file.
+- The setting is **Build when a file is saved** in the Editor settings. It is on at the start. `Studio.scripts` keeps it.
+- During Play the build runs too. The new scripts load after **Stop**, as before.
+- Two open AQUAs do not build at the same time. The second one waits.
+- Checks: `Scripts/TestScripts.ps1`: nothing changed, another file changed, a new script, a changed script, and only one build for one change. The compiler is a stand-in in this test. Tests do not build by themselves unless they have the file `Studio.scripts`.
+
 ## 2026-12-23 (108) — Three saved games
 
 - **New.** The menu of an exported game has **Saved games**: three places, each with its level and time. A click on another place saves this game and goes on with that one. An empty place begins a new game.

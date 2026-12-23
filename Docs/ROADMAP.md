@@ -144,7 +144,7 @@ Use the [runtime tests](../Scripts/BuildEngine.cmd) for engine changes. Check ed
 | In-engine cutscenes | Done | `engine/sequence.hpp`: cameras, actor marks, lines, fades and events from a text file. Studio has a timeline editor; `Sequence::text` and `save` write the file. The component Cutscene plays one in AQUA and in exported games. |
 | Keyframe animation of objects | Done | `engine/keyframes.hpp`, the component Animator and a panel in Studio (`Scripts/TestCreate.ps1`). One file moves one object. Open: curves with handles, one animation for more objects. |
 | Animation state machines | Done | The component Walk changes between standing, walking and running with the speed of the object (core test, TestCharacter). The component Clip adds states: while a channel is on, rises, falls and lands (core test). The component StateGraph and **Tools > State graph** draw free states and conditions (`engine/states.hpp`, core test, `Scripts/TestFeatures.ps1`). A Clip can move only one bone and those below it (core test, example Wave). Open: a graph inside a state, clips mixed by speed. |
-| Scripting with reload | Done | C++ only, by Olle's decision on 2026-12-21. AQUA builds the scripts and loads them again while it is open (`Scripts/TestScripts.ps1`). Open: change scripts during play, build when a file is saved. |
+| Scripting with reload | Done | C++ only, by Olle's decision on 2026-12-21. AQUA builds the scripts and loads them again while it is open (`Scripts/TestScripts.ps1`). It builds when a file is saved, if you want. Open: change scripts during play. |
 | Reflection for scripts and editor | Planned | |
 
 ## 8. Build and distribution

@@ -378,7 +378,7 @@ A script is a C++ file in `GameScripts/` that makes one component type.
 1. Select an object and click **Add component**.
 2. Type a new name, for example `Bounce`, and select **New script Bounce**. Studio makes `GameScripts/Bounce.cpp`, adds it to the object and opens the file.
 3. Write your code and save the file. The new file is a full example that moves the object up and down.
-4. Click **Build scripts** on the component or in **Tools → Scripts**. AQUA stays open, and you can continue to work. The status line shows **Scripts loaded** when the new code is there.
+4. AQUA builds your scripts by itself when you save a file in `GameScripts`. It stays open, and you can continue to work. To do it yourself, clear **Build when a file is saved** in the Editor settings, and click **Build scripts** on the component or in **Tools → Scripts**. The status line shows **Scripts loaded** when the new code is there.
 5. Click **Play**.
 
 - If the build fails, the Console shows the file and the line. The last good scripts continue to work.

@@ -107,6 +107,11 @@
             }
             check.mark("code editor");
             ui::SetItemTooltip("Opens your scripts. To use another one only once, right-click a script and choose Open with.");
+            bool onSave = buildOnSave;
+            if (tick("Build when a file is saved", &onSave))
+                setBuildOnSave(onSave);
+            check.mark("build on save");
+            ui::SetItemTooltip("AQUA then builds your scripts by itself after each change in GameScripts.\nDuring Play they build too, and load when you stop.");
             head("Computer");
             bool vsync = (resetFlags & BGFX_RESET_VSYNC) != 0;
             if (tick("VSync", &vsync))

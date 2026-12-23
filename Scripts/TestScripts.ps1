@@ -53,6 +53,34 @@ $found=@([regex]::Matches($log,"Version \d runs|Loaded \d+ scripts|error C2065: 
 $want='Loaded 1 scripts','Version 1 runs','Loaded 1 scripts','Version 2 runs',"error C2065: 'height'",'Version 2 runs'
 if(($found -join '|') -ne ($want -join '|')){throw "Wrong order: $($found -join ' | ')"}
 if(Get-ChildItem ([IO.Path]::GetTempPath()) -Filter "AQUA-scripts-$($p.Id)-*.dll"){throw 'AQUA left its copy of the scripts'}
+# With Build when a file is saved, a new file and a changed file are enough. Other files and a file that stays the same are not.
+Remove-Item "$root/Studio.log"
+Set-Content "$root/Studio.scripts" '1' -Encoding ascii
+Set-Content "$root/GameScripts/Old.cpp" '//' -Encoding ascii
+cmd /c "$root\make.cmd" | Out-File "$root/make.log"
+$p=Start-Process $studio -WorkingDirectory $root -WindowStyle Hidden -PassThru -ArgumentList '--d3d11 --ui-test --run start.txt --screenshot saved --screenshot-frame 1000000'
+$null=$p.Handle
+function Wait-Loads($count,$seconds){
+    $until=(Get-Date).AddSeconds($seconds)
+    do{
+        Start-Sleep -Milliseconds 100
+        $now=[regex]::Matches((Get-Content "$root/Studio.log" -Raw -ErrorAction SilentlyContinue),'Loaded \d+ scripts').Count
+    }while($now -lt $count -and !$p.HasExited -and (Get-Date) -lt $until)
+    $now
+}
+try{
+    if(Wait-Loads 1 3){throw 'AQUA built scripts that did not change'}
+    Set-Content "$root/GameScripts/Notes.txt" 'x'
+    if(Wait-Loads 1 2){throw 'AQUA built after a change of another file'}
+    Copy-Item "$root/1.cpp" "$root/GameScripts/Lifter.cpp"
+    if((Wait-Loads 1 10) -ne 1){throw 'AQUA did not build a new script'}
+    Add-Content "$root/GameScripts/Lifter.cpp" '// Changed'
+    if((Wait-Loads 2 10) -ne 2){throw 'AQUA did not build a changed script'}
+    if((Wait-Loads 3 2) -ne 2){throw 'AQUA built one change more than once'}
+}finally{
+    if(!$p.HasExited){$p.Kill();$p.WaitForExit()}
+    Get-ChildItem ([IO.Path]::GetTempPath()) -Filter "AQUA-scripts-$($p.Id)-*.dll" | Remove-Item
+}
 if($Build){
     $file="$EngineRoot/GameScripts/ReloadCheck.cpp"
     try{
@@ -67,4 +95,4 @@ if($Build){
         cmd /c "$EngineRoot\Scripts\BuildScripts.cmd" | Out-File "$root/build-after.log"
     }
 }
-Write-Output 'Scripts loaded again while AQUA was open'
+Write-Output 'Scripts loaded again while AQUA was open, also by themselves after a file was saved'
