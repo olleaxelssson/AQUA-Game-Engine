@@ -539,6 +539,7 @@ A state graph chooses the clip of a character: stand, walk, run, jump, land. The
 1. Select a character with clips. Open **Tools > State graph** and click **New state graph**. If the character has Walk, the graph begins with the same states.
 2. Pull the dot of a state to a free place to make a new state, or to another state to make a way.
 3. Select a state to choose its name, clip and speed. **As fast as it moves** keeps the feet on the ground. **Again and again** off: the clip plays one time.
+   To mix clips by speed, click **Clip for another speed**, and give each clip the speed that fits its steps. 0 m/s is for standing. The state then goes from stand to walk to run without other states. The guard in the example does this.
 4. Select the arrow of a way to choose when the character takes it. All conditions of one way must be true. For one or the other, make two ways.
 5. Click **Play**. The state that plays has a yellow frame.
 

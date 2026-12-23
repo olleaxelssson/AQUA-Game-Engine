@@ -2,6 +2,17 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-23 (110) — A state mixes its clips by speed
+
+- **New.** A state of a state graph can have more clips, each with the speed that fits it: stand at 0, walk at 1.5 and run at 4 m/s. Between two speeds, AQUA mixes the two clips. One state then does the work of three states and four ways.
+- The clips of a mix are always at the same part of their round, so that the left foot of the walk goes with the left foot of the run. When no clip for standing is in the mix, its speed is that of the feet on the ground.
+- In the file, a line `mix <meters per second> "<clip>"` comes after its state. Files without it stay the same.
+- **Tools > State graph**: select a state and click **Clip for another speed**.
+- For scripts: `Components::animate` takes the clips to mix as its last value. Build the scripts again.
+- The idea is the one-dimensional blend of other engines. The code is our own.
+- The guard in the example States now has one state.
+- Checks: core test (part of each clip, speed of the round, the pose at and between two speeds, wrong files), `Scripts/TestFeatures.ps1 -Only States`.
+
 ## 2026-12-23 (109) — Scripts build when you save them
 
 - **New.** AQUA looks at `GameScripts` twice each second. When a `.cpp` or `.hpp` file is new, changed or gone, it builds the scripts and loads them. It waits 0.7 seconds first, because a code editor can save more than one file.

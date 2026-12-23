@@ -311,7 +311,13 @@ struct Shape : Behaviour {
 };
 struct Stater : Behaviour { // Runs a StateGraph.
     StateGraph graph;
-    std::map<int, float> lengths; // Of the clips, by state.
+    struct Point {
+        float pace;
+        std::string clip;
+        float length;
+    };
+    std::map<int, std::vector<Point>> points; // The clips of each state, slow ones first.
+    std::map<int, float> lengths;             // Of the first clip.
     int now;
     float time = 0; // In the clip.
     bool face;
@@ -326,17 +332,37 @@ struct Stater : Behaviour { // Runs a StateGraph.
         for (auto* other : {"Walk", "Animate"})
             if (findComponent(world->object(self), other))
                 throw std::runtime_error(std::string("remove ") + other + ", because both would choose the clip");
-        for (auto& s : graph.states)
-            lengths[s.id] = world->clipLength(self, s.clip); // Throws for an unknown clip.
+        for (auto& s : graph.states) {
+            auto& list = points[s.id];
+            auto add = [&](float pace, const std::string& clip) {
+                const float length = world->clipLength(self, clip); // Throws for an unknown clip.
+                list.push_back({pace, clip, length > 0 ? length : 1});
+            };
+            add(s.pace, s.clip);
+            for (auto& m : s.mixes)
+                add(m.pace, m.clip);
+            std::ranges::stable_sort(list, {}, &Point::pace);
+            lengths[s.id] = s.mixes.empty() ? world->clipLength(self, s.clip) : list[0].length;
+        }
         play(0);
     }
-    float rate() const {
-        auto& s = *graph.find(now);
-        return s.speed * (s.pace > 0 ? std::clamp(gait.speed / s.pace, .3f, 3.f) : 1);
+    float rate(std::vector<Motion::Also>* also = nullptr) const { // Of the first clip.
+        auto& p = points.at(now);
+        const float speed = gait.speed;
+        float round = p[0].length, way = p[0].pace * round; // The seconds and meters of one round of the mix.
+        for (size_t i = 1; i < p.size(); i++) {
+            const float slow = p[i - 1].pace, fast = p[i].pace, part = fast > slow ? std::clamp((speed - slow) / (fast - slow), 0.f, 1.f) : float(speed >= fast);
+            round = mix(round, p[i].length, part), way = mix(way, fast * p[i].length, part);
+            if (also)
+                also->push_back({p[i].clip, part});
+        }
+        const bool stands = way <= 0 || (p[0].pace <= 0 && speed < p[1].pace); // Else the feet follow the ground.
+        return graph.find(now)->speed * p[0].length / round * (stands ? 1 : std::clamp(speed * round / way, .3f, 3.f));
     }
     void play(float fade) {
-        auto& s = *graph.find(now);
-        world->animate(self, s.clip, fade, rate(), s.loop);
+        std::vector<Motion::Also> also;
+        const float speed = rate(&also);
+        world->animate(self, points.at(now)[0].clip, fade, speed, graph.find(now)->loop, also);
     }
     bool holds(const StateGraph::Condition& c) const {
         using When = StateGraph::When;
@@ -1272,9 +1298,9 @@ struct Components::Data {
     std::map<size_t, std::optional<Motion::Layer>> covered; // What animate() wants below it.
     void play(size_t object, const Motion::Layer& l) {
         auto& layers = motions[object].layers;
-        if (layers.empty() || layers.back().clip != l.clip || layers.back().loop != l.loop)
+        if (layers.empty() || layers.back().clip != l.clip || layers.back().loop != l.loop || !std::ranges::equal(layers.back().also, l.also, {}, &Motion::Also::clip, &Motion::Also::clip))
             layers.push_back({l.clip, l.speed, l.fade, l.loop, 0, layers.empty() ? 1.f : 0.f});
-        layers.back().speed = l.speed;
+        layers.back().speed = l.speed, layers.back().also = l.also;
     }
     void cover() {
         for (auto& [i, layer] : asked) {
@@ -1855,10 +1881,14 @@ std::vector<std::string> Components::clips(size_t object) const {
         out.push_back(c.name);
     return out;
 }
-void Components::animate(size_t object, const std::string& clip, float fade, float speed, bool loop) {
-    if (!std::isfinite(speed) || !std::isfinite(fade) || !data->rig(object).find(clip))
-        throw std::invalid_argument(data->level.objects.at(object).name + " has no clip " + clip);
-    const Motion::Layer layer{clip, speed, fade, loop};
+void Components::animate(size_t object, const std::string& clip, float fade, float speed, bool loop, const std::vector<Motion::Also>& also) {
+    if (!std::isfinite(speed) || !std::isfinite(fade))
+        throw std::invalid_argument("Invalid speed or fade of the clip " + clip);
+    clipLength(object, clip); // Throws for an unknown clip.
+    for (auto& a : also)
+        if (clipLength(object, a.clip); !std::isfinite(a.part))
+            throw std::invalid_argument("Invalid part of the clip " + a.clip);
+    const Motion::Layer layer{clip, speed, fade, loop, 0, 1, also};
     if (auto it = data->covered.find(object); it != data->covered.end())
         it->second = layer;
     else

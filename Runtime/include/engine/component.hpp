@@ -134,11 +134,16 @@ class Legs {
 
 // The clips that an object plays. A later layer covers the ones before it as its weight goes to 1.
 struct Motion {
+    struct Also {
+        std::string clip;
+        float part; // 1: it covers the clip and those before it.
+    };
     struct Layer {
         std::string clip;
         float speed = 1, fade = 0; // fade: seconds until the layer covers the others.
         bool loop = true;
         float time = 0, weight = 1;
+        std::vector<Also> also; // Always at the same part of their round as the clip. time and speed are for the clip.
     };
     std::vector<Layer> layers;
     struct Part { // Over the layers, for this bone and those below it.
@@ -246,7 +251,8 @@ class Components {
     void play(size_t object, float volume = 1); // Starts the object's SoundSource, whatever its Start is.
     // Clips of an imported character: the object, or one below it, has the mesh. Blends from what plays now. Calling it
     // again with the clip that plays only sets the speed.
-    void animate(size_t object, const std::string& clip, float fade = .25f, float speed = 1, bool loop = true);
+    // also: clips to mix with it, for example a run over a walk.
+    void animate(size_t object, const std::string& clip, float fade = .25f, float speed = 1, bool loop = true, const std::vector<Motion::Also>& also = {});
     // In this step only, over what animate() wants. The last call wins. When the calls stop, the clip of animate() comes back.
     // bone: only this one and those below it, and only where the clip has keys. It also goes over a clip for the whole body.
     void cover(size_t object, const std::string& clip, float fade = .25f, float speed = 1, bool loop = true, const std::string& bone = {});

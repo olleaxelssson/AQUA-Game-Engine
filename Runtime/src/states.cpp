@@ -33,8 +33,11 @@ const StateGraph::Way* StateGraph::next(int state, float left, const std::functi
 std::string StateGraph::text() const {
     std::ostringstream out;
     out << std::format("states 1\nany {:.6g} {:.6g}\n", x, y);
-    for (auto& s : states)
+    for (auto& s : states) {
         out << std::format("state {} {:.6g} {:.6g} ", s.id, s.x, s.y) << std::quoted(s.name) << " " << std::quoted(s.clip) << std::format(" {:.6g} {} {:.6g}\n", s.speed, int(s.loop), s.pace);
+        for (auto& m : s.mixes)
+            out << std::format("mix {:.6g} ", m.pace) << std::quoted(m.clip) << "\n";
+    }
     for (auto& w : ways) {
         out << std::format("way {} {} {:.6g} {}\n", w.from, w.to, w.fade, int(w.end));
         for (auto& c : w.conditions)
@@ -61,6 +64,11 @@ StateGraph StateGraph::parse(const std::string& text, const std::string& file) {
             if (s.id < 1 || s.id > 1'000'000 || out.find(s.id))
                 fail(std::format("the number {} is wrong or used twice", s.id));
             out.states.push_back(std::move(s));
+        } else if (word == "mix" && !out.states.empty()) {
+            StateGraph::State::Mix m;
+            if (!(in >> m.pace >> std::quoted(m.clip)) || !(m.pace >= 0 && m.pace <= 100))
+                fail(std::format("state {} has a wrong mix", out.states.size()));
+            out.states.back().mixes.push_back(std::move(m));
         } else if (word == "way") {
             Way w;
             if (!(in >> w.from >> w.to >> w.fade >> w.end) || !(w.fade >= 0 && w.fade <= 10) || w.from == w.to)

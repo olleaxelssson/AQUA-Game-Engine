@@ -2158,6 +2158,63 @@ int run(int argc, char** argv) {
             CHECK(Components(l, none).running() == 1)
             std::filesystem::remove(path);
         }
+        { // One state with a clip for each speed: between two speeds both play, at the same part of their round, and the feet follow the ground.
+            using When = StateGraph::When;
+            StateGraph g;
+            auto& go = g.add("walk", 0, 0); // The order in the file does not count.
+            go.pace = 1.5f, go.mixes = {{0, "idle"}, {4, "wave"}};
+            g.add("idle", 200, 0);
+            g.ways = {{1, 2, .2f, false, {{When::On, 5}}}};
+            const auto text = g.text();
+            CHECK(StateGraph::parse(text).text() == text && StateGraph::parse(text).states[0].mixes[1].clip == "wave")
+            for (auto wrong : {"states 1 mix 1 \"a\"", "states 1 state 1 0 0 \"A\" \"a\" 1 1 0 mix -1 \"a\"", "states 1 state 1 0 0 \"A\" \"a\" 1 1 0 mix 1"})
+                CHECK(rejects([&] { StateGraph::parse(wrong); }))
+            const auto path = std::filesystem::absolute("mix-test.states").string();
+            g.save(path);
+            Level l;
+            l.objects = {loaded.objects[0], loaded.objects[1], loaded.objects[2]};
+            l.objects[0].body = Body::None, l.objects[0].transform = {}, l.objects[0].components = {{"StateGraph", {}, path}};
+            Physics sim(l);
+            Components act(l, sim);
+            CHECK(act.running() == 1)
+            float x = 0;
+            auto run = [&](float speed, int steps) {
+                for (int i = 0; i < steps; i++)
+                    act.move(0, {x += speed / 120, 0, 0}, {}), act.step(1 / 120.f);
+                return act.motions().at(0).layers.back();
+            };
+            const float idle = rig->find("idle")->length, stride = rig->find("walk")->length, wave = rig->find("wave")->length;
+            auto near = [](float a, float b) { return std::abs(a - b) < .02f * std::max(1.f, std::abs(b)); };
+            auto one = run(0, 60);
+            CHECK(one.clip == "idle" && one.also.size() == 2 && one.also[0].clip == "walk" && one.also[0].part == 0 && one.also[1].part == 0 && one.speed == 1)
+            one = run(.75f, 240);
+            CHECK(near(one.also[0].part, .5f) && one.also[1].part == 0 && near(one.speed, idle / ((idle + stride) / 2)))
+            one = run(2.75f, 240);
+            CHECK(one.also[0].part == 1 && near(one.also[1].part, .5f) && near(one.speed, idle * 2.75f / ((1.5f * stride + 4 * wave) / 2)))
+            one = run(8, 240);
+            CHECK(one.also[1].part == 1 && near(one.speed, idle * 2 / wave) && act.motions().at(0).layers.size() == 1)
+            // The pose: at a point only its clip, between two of them the bones are half way.
+            auto hand = [&](const Motion::Layer& layer) {
+                Motion m;
+                m.layers = {layer};
+                std::vector<Rig::Node> nodes;
+                rig->solve(m, &nodes);
+                return nodes[size_t(std::find(rig->names.begin(), rig->names.end(), "r_arm") - rig->names.begin())].turn;
+            };
+            auto apart = [](Quat a, Quat b) { return 1 - std::abs(a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w); };
+            const auto walks = hand({"walk", 1, 0, true, stride * 1.3f}), waves = hand({"wave", 1, 0, true, wave * .3f});
+            CHECK(apart(walks, waves) > .001f)
+            CHECK(apart(hand({"idle", 1, 0, true, idle * 2.3f, 1, {{"walk", 1}, {"wave", 0}}}), walks) < 1e-5f && apart(hand({"idle", 1, 0, true, idle * 2.3f, 1, {{"walk", 1}, {"wave", 1}}}), waves) < 1e-5f)
+            CHECK(apart(hand({"idle", 1, 0, true, idle * 2.3f, 1, {{"walk", 1}, {"wave", .5f}}}), slerp(walks, waves, .5f)) < 1e-5f)
+            // The idle of another state blends in, although the first clip is the same.
+            act.send(5, true), run(8, 2);
+            CHECK(act.motions().at(0).layers.size() == 2 && act.motions().at(0).layers.back().also.empty())
+            // Without its clip it does not run.
+            g.states[0].mixes[0].clip = "swim", g.save(path);
+            Physics none(l);
+            CHECK(Components(l, none).running() == 0)
+            std::filesystem::remove(path);
+        }
         { // Clips cover those of Walk, the lowest one wins, and Walk continues.
             Level l = loaded;
             l.objects[0].body = Body::None, l.objects[0].transform = {};

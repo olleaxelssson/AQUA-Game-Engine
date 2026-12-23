@@ -7,6 +7,7 @@
 //   states 1
 //   any 0 200                       the place of Any state in the editor
 //   state 1 0 0 "Stand" "idle" 1 1 0    number, place, name, clip, speed, loop, and the meters per second that fit the clip (0: none)
+//   mix 1.5 "walk"                  another clip of that state, for this many meters per second. Between two speeds, both play
 //   way 1 2 0.2 0                   from (0: any state), to, seconds to blend, only at the end of the clip
 //   when faster 0.5 ""              a condition of that way: kind, value, name
 #include <filesystem>
@@ -40,6 +41,11 @@ struct StateGraph {
         float speed = 1;
         bool loop = true;
         float pace = 0; // Not 0: the clip goes as fast as the object moves, and this speed fits it.
+        struct Mix {
+            float pace;
+            std::string clip;
+        };
+        std::vector<Mix> mixes; // Then pace 0 is for standing.
     };
     struct Way {
         int from = 0, to = 0; // from 0: any state but to.

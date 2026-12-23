@@ -212,31 +212,49 @@ std::vector<Matrix> Rig::solve(const Motion& motion, std::vector<Node>* blended)
     if (held && !blended)
         return motion.nodes;
     auto now = rest;
+    auto cover = [](Node& a, const Node& b, float w) {
+        a.move = mix(a.move, b.move, w), a.turn = slerp(a.turn, b.turn, w), a.scale = mix(a.scale, b.scale, w);
+        for (size_t s = 0; s < a.shapes.size(); s++)
+            a.shapes[s] = mix(a.shapes[s], b.shapes[s], w);
+    };
     auto play = [&](const Motion::Layer& layer, float w, std::vector<Node> next, const std::string& bone = {}) {
         auto* clip = find(layer.clip);
         if (!clip)
             return false;
-        float time = layer.loop && clip->length > 0 ? layer.time - std::floor(layer.time / clip->length) * clip->length : layer.time;
-        for (auto& t : clip->tracks) {
-            auto v = sample(t, time);
-            auto& n = next[t.node];
-            if (t.part == Part::Turn)
-                n.turn = unit(v);
-            else if (t.part == Part::Shape)
-                n.shapes[t.shape] = v.x;
-            else
-                (t.part == Part::Move ? n.move : n.scale) = {v.x, v.y, v.z};
-        }
+        auto whole = [](const Clip& c) { return c.length > 0 ? c.length : 1; };
+        const float time = layer.loop ? layer.time - std::floor(layer.time / whole(*clip)) * whole(*clip) : layer.time;
+        auto put = [&](const Clip& c, std::vector<Node>& to) {
+            for (auto& t : c.tracks) {
+                auto v = sample(t, &c == clip ? time : time / whole(*clip) * whole(c));
+                auto& n = to[t.node];
+                if (t.part == Part::Turn)
+                    n.turn = unit(v);
+                else if (t.part == Part::Shape)
+                    n.shapes[t.shape] = v.x;
+                else
+                    (t.part == Part::Move ? n.move : n.scale) = {v.x, v.y, v.z};
+            }
+        };
+        size_t covers = layer.also.size(); // Those before the last whole one do not show.
+        while (covers && layer.also[covers - 1].part < 1)
+            covers--;
+        const auto before = layer.also.empty() ? std::vector<Node>{} : next;
+        if (!covers)
+            put(*clip, next);
+        for (size_t k = covers ? covers - 1 : 0; k < layer.also.size(); k++)
+            if (auto* c = find(layer.also[k].clip); c && layer.also[k].part > 0) {
+                auto over = before;
+                put(*c, over);
+                for (size_t i = 0; i < next.size(); i++)
+                    cover(next[i], over[i], std::min(layer.also[k].part, 1.f));
+            }
         std::vector<char> inside(now.size(), bone.empty());
         for (auto i : order) {
             if (!inside[i])
                 inside[i] = names[i] == bone || (parents[i] >= 0 && inside[parents[i]]);
             if (!inside[i])
                 continue;
-            auto &a = now[i], &b = next[i];
-            a.move = mix(a.move, b.move, w), a.turn = slerp(a.turn, b.turn, w), a.scale = mix(a.scale, b.scale, w);
-            for (size_t s = 0; s < a.shapes.size(); s++)
-                a.shapes[s] = mix(a.shapes[s], b.shapes[s], w);
+            cover(now[i], next[i], w);
         }
         return true;
     };

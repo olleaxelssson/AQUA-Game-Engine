@@ -107,13 +107,19 @@
         }
         return out + (w.end ? out.empty() ? "At the end of the clip" : ", at the end" : out.empty() ? "At once" : "");
     }
-    int addState(float x, float y) { // With a clip that the graph has not yet.
-        auto& g = statesFile.now;
+    std::string freeClip() { // One that the graph has not yet.
         const auto clips = stateClips();
-        auto free = std::find_if(clips.begin(), clips.end(), [&](auto& c) { return std::none_of(g.states.begin(), g.states.end(), [&](auto& s) { return s.clip == c; }); });
+        for (auto& clip : clips)
+            if (std::ranges::none_of(statesFile.now.states, [&](auto& s) { return s.clip == clip || std::ranges::count(s.mixes, clip, &StateGraph::State::Mix::clip); }))
+                return clip;
+        return clips.empty() ? "" : clips[0];
+    }
+    int addState(float x, float y) {
+        auto& g = statesFile.now;
+        const auto clip = freeClip();
         statesFile.change();
         stateWay = -1;
-        return stateChosen = g.add(free != clips.end() ? *free : clips.empty() ? "" : clips[0], std::round(x), std::round(y)).id;
+        return stateChosen = g.add(clip, std::round(x), std::round(y)).id;
     }
     void addWay(int from, int to) { // Something that is useful at once: when the clip ends.
         statesFile.change();
@@ -206,8 +212,12 @@
         };
         box(0, g.x, g.y, "Any state", "Its ways can always go", IM_COL32(122, 135, 152, 255), false);
         for (auto& s : g.states) {
-            const bool gone = std::find(clips.begin(), clips.end(), s.clip) == clips.end(), first = &s == &g.states[0];
-            box(s.id, s.x, s.y, stateName(s.id), gone ? "Choose a clip" : std::string(first ? "Start: " : "") + s.clip + (s.pace > 0 ? ", as fast as it goes" : s.loop ? "" : ", one time"),
+            bool gone = !std::ranges::count(clips, s.clip);
+            auto all = s.clip;
+            for (auto& m : s.mixes)
+                gone |= !std::ranges::count(clips, m.clip), all += " + " + m.clip;
+            const bool first = &s == &g.states[0];
+            box(s.id, s.x, s.y, stateName(s.id), gone ? "Choose a clip" : std::string(first ? "Start: " : "") + all + (!s.mixes.empty() ? ", by speed" : s.pace > 0 ? ", as fast as it goes" : s.loop ? "" : ", one time"),
                 first ? IM_COL32(57, 181, 138, 255) : IM_COL32(79, 143, 232, 255), gone);
         }
         for (int k = 0; k < int(arrows.size()); k++) {
@@ -243,6 +253,15 @@
         check.mark(std::string("state ") + label);
         ui::PopID();
     }
+    void clipField(std::string& value) {
+        field("Clip");
+        if (ui::BeginCombo("##clip", value.empty() ? "Choose..." : value.c_str())) {
+            for (auto& clip : stateClips())
+                if (ui::Selectable(clip.c_str(), clip == value))
+                    statesFile.change(), value = clip;
+            ui::EndCombo();
+        }
+    }
     void stateFields(StateGraph::State& s) {
         auto& g = statesFile.now;
         if (headTrash(stateName(s.id).c_str(), g.states.size() > 1))
@@ -253,26 +272,48 @@
         if (ui::InputText("##name", buffer, sizeof(buffer)))
             statesFile.change(), s.name = buffer;
         check.mark("state name");
-        field("Clip");
-        if (ui::BeginCombo("##clip", s.clip.empty() ? "Choose..." : s.clip.c_str())) {
-            for (auto& clip : stateClips())
-                if (ui::Selectable(clip.c_str(), clip == s.clip))
-                    statesFile.change(), s.clip = clip;
-            ui::EndCombo();
-        }
+        clipField(s.clip);
         check.mark("state clip");
+        if (!s.mixes.empty())
+            statesNumber("For", s.pace, 0, 100, "%.2f m/s");
+        int out = -1;
+        for (int k = 0; k < int(s.mixes.size()); k++) {
+            ui::PushID(k);
+            ui::Separator();
+            clipField(s.mixes[k].clip);
+            check.mark("state mix " + std::to_string(k + 1));
+            statesNumber("For", s.mixes[k].pace, 0, 100, "%.2f m/s");
+            if (flatButton("Remove"))
+                out = k;
+            ui::PopID();
+        }
+        if (out >= 0)
+            statesFile.change(), s.mixes.erase(s.mixes.begin() + out);
+        if (button("Clip for another speed", "plus")) {
+            float most = s.pace;
+            for (auto& m : s.mixes)
+                most = std::max(most, m.pace);
+            const auto clip = freeClip();
+            statesFile.change(), s.mixes.push_back({std::min(most + 1.5f, 100.f), clip});
+        }
+        check.mark("state + mix");
+        ui::SetItemTooltip("This state then mixes its clips by the speed of the character, for example stand, walk and run.\n0 m/s is for standing. Use the speed that fits the steps of the clip.");
+        if (!s.mixes.empty())
+            ui::Separator();
         statesNumber("Speed", s.speed, .1f, 10, "%.2f x");
         bool on = s.loop;
         if (tick("Again and again", &on))
             statesFile.change(), s.loop = on;
         check.mark("state loop");
-        on = s.pace > 0;
-        if (tick("As fast as it moves", &on))
-            statesFile.change(), s.pace = on ? 1.5f : 0;
-        check.mark("state follow");
-        ui::SetItemTooltip("For walking and running, so that the feet stay on the ground");
-        if (s.pace > 0)
-            statesNumber("Fits", s.pace, .1f, 100, "%.2f m/s");
+        if (s.mixes.empty()) {
+            on = s.pace > 0;
+            if (tick("As fast as it moves", &on))
+                statesFile.change(), s.pace = on ? 1.5f : 0;
+            check.mark("state follow");
+            ui::SetItemTooltip("For walking and running, so that the feet stay on the ground");
+            if (s.pace > 0)
+                statesNumber("Fits", s.pace, .1f, 100, "%.2f m/s");
+        }
         if (s.id != g.states[0].id) {
             if (ui::Button("Start here")) {
                 statesFile.change();

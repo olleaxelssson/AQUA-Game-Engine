@@ -94,7 +94,7 @@ $features=@(
       clicked='(?m)^2 Clip 3 channel 2 clip 2 speed ','(?m)^2 3 "r_fore"$'
       moves={param($p) $p['Guard'][2] -gt 1 -and $p['Guard'][2] -lt 5}} # The arms are compared in the pictures.
     @{name='States';frame=200;edit='select Guard','component StateGraph face 0';has='(?m) StateGraph 1 face 0$','(?m)^2 1 "../Animations/Hero.states"$','(?m)^5 1 "../Animations/Guard.states"$'
-      click='Hero';clicks='tools|state graph|state way 3|state end|state + State|state undo|state 4|state name|type:!|slide:state Speed|transform|slide:value distance|Save'
+      click='Hero';clicks='tools|state graph|state way 3|state end|state + State|state undo|state 4|state name|type:!|slide:state Speed|state 2|state + mix|slide:state For|transform|slide:value distance|Save'
       clicked='(?m) Avatar 1 distance (?!3\.5)'
       moves={param($p) $p['Guard'][2] -gt 3 -and $p['Guard'][2] -lt 7 -and [Math]::Abs($p['Guard'][0]-3) -lt .01}}
 )
@@ -229,7 +229,7 @@ if($features.name -contains 'Settings'){ # The menu with the keys, and with the 
 }
 if($features.name -contains 'States'){ # What the mouse did to the graph.
     $made=(Get-Content "$root/States-clicks/Projects/Examples/Animations/Hero.states" -Raw) -replace "`r"
-    foreach($part in '(?m)^way 2 3 0\.25 1$','(?m)^state 4 280 200 "(!|Jump!)" "walk" (?!0\.3 )\S+ 0 0$'){if($made -notmatch $part){throw "States: the graph made with the mouse has no $part"}}
+    foreach($part in '(?m)^way 2 3 0\.25 1$','(?m)^state 4 280 200 "(!|Jump!)" "walk" (?!0\.3 )\S+ 0 0$','(?m)^state 2 .*\nmix (?!3 )\S+ "wave"$'){if($made -notmatch $part){throw "States: the graph made with the mouse has no $part"}}
     if($made -match '(?m)^state 5 '){throw 'States: Undo kept the new state'}
 }
 if($features.name -contains 'Story'){ # What the mouse did to the graph, and the exported story to its end with the keys and with the mouse.
