@@ -429,8 +429,8 @@
         if (level.plane == Plane::None && !hasRegions(level) && std::none_of(level.objects.begin(), level.objects.end(), [](auto& o) { return o.body == Body::Fixed && !o.trigger; }))
             throw std::runtime_error("Nothing to stand on. Set the floor's body to Static first.");
         Vec3 from = surfaceBelow(level, sim ? sim->matrices() : level.matrices(), camera.target); // Where the view points.
-        std::optional<float> yaw; // A story begins where the game does.
-        if (level.plane != Plane::None || hasStory())
+        std::optional<float> yaw; // Begins where the game does.
+        if (level.plane != Plane::None || needsPlayer())
             if (auto marks = level; auto start = playerStart(marks))
                 from = start->position, yaw = start->yaw;
         if (!sim)
@@ -447,7 +447,7 @@
             return;
         }
         walker.emplace(*sim, walkStart);
-        message = "Walking. W A S D move, right drag looks, Shift runs, Space jumps, Esc stops.";
+        message = "Walking. W A S D move, right drag looks, Shift runs, Space jumps, E uses, Esc stops.";
     }
     void walkStep(float dt) { // One physics step.
         auto down = [](ImGuiKey key) { return float(ui::IsKeyDown(key)); };
@@ -459,6 +459,8 @@
             wish = unit(wish) * (ui::GetIO().KeyShift ? 6.5f : 3.2f);
         if (parts->film() || screens.menu())
             wish = {}, ahead = side = 0;
+        const bool still = typing || parts->film() || screens.menu();
+        parts->press(Act::Use, !still && ui::IsKeyDown(ImGuiKey_E)), parts->press(Act::Attack, !still && !ui::GetIO().WantCaptureMouse && ui::IsMouseDown(0));
         const bool jumps = std::exchange(walkJump, false);
         walkVelocity = flatWalker ? flatWalker->walk(*walker, walkVelocity, side, ahead, ui::GetIO().KeyShift, jumps, ui::IsKeyDown(ImGuiKey_Space), dt)
                                   : engine::walk(*walker, walkVelocity, wish, jumps, dt);
@@ -1132,7 +1134,7 @@
                              togglePlay();
                      }};
         c["step"] = {"step [n]", "Pause and advance n physics steps", 0, [this](Words a) {
-                         if (!sim || (walker && !flatWalker && !hasStory()))
+                         if (!sim || (walker && !flatWalker && !needsPlayer()))
                              throw std::runtime_error("Use play first");
                          float n = a.empty() ? 1 : number(a[0]);
                          if (!(n >= 1 && n <= 10000))

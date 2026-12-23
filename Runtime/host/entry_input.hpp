@@ -1,11 +1,11 @@
 #pragma once
-// Feeds engine::Actions from the bgfx example host. Call once for each frame, after entry::processEvents.
+// Feeds engine::Actions from the bgfx example host. Call once for each frame, after entry::processEvents. Without mouse, its buttons do nothing.
 #include <engine/input.hpp>
 #include <entry/entry.h>
 #include <entry/input.h>
 #include <cstdlib>
 namespace engine {
-inline void readEntryInput(Actions& actions) {
+inline void readEntryInput(Actions& actions, const entry::MouseState* mouse = nullptr) {
     using K = entry::Key;
     using B = Button;
     struct Pair {
@@ -32,6 +32,9 @@ inline void readEntryInput(Actions& actions) {
     actions.set(B::Shift, (mods & (M::LeftShift | M::RightShift)) != 0);
     actions.set(B::Ctrl, (mods & (M::LeftCtrl | M::RightCtrl)) != 0);
     actions.set(B::Alt, (mods & (M::LeftAlt | M::RightAlt)) != 0);
+    if (mouse)
+        for (auto [button, from] : {std::pair{B::MouseLeft, entry::MouseButton::Left}, {B::MouseRight, entry::MouseButton::Right}, {B::MouseMiddle, entry::MouseButton::Middle}})
+            actions.set(button, mouse->m_buttons[from] != 0);
     // The host removes the sticks' dead zones and reports up as negative. All controllers steer the same player.
     auto axis = [&](B button, entry::GamepadAxis::Enum a, float full) {
         int most = 0;

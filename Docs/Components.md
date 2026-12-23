@@ -41,6 +41,8 @@ Existing levels keep automatic fitting until you edit a shape. Use an updated AQ
 
 A dynamic object on the plate also holds the switch.
 
+To use a key and not a plate, give an object **Press** in place of Switch, and turn on `stay`. Then **Play** begins at the Player start, and E near the object opens and closes. In a game, Use is E or X on the controller. Attack is the left mouse button or the right trigger. The example is the level `Keys` in `Projects/Examples`.
+
 ## Types
 
 | Type | Use | Fields |
@@ -48,6 +50,7 @@ A dynamic object on the plate also holds the switch.
 | Spin | Turns the object | `x` `y` `z` in degrees per second, `channel` |
 | Move | Platforms, lifts, sliding doors | `x` `y` `z` in meters, `seconds` for one way, `wait` at each end, `channel` |
 | Switch | Turns a channel on while something touches it | `channel`, `stay` to stay on after the first touch |
+| Press | Turns a channel on when the player presses a key near the object | `key`: Use or Attack. `channel`. `near` in meters, 0: everywhere. `stay`: on until the next press |
 | Push | Throws dynamic objects | `x` `y` `z` in meters per second |
 | Vanish | Goes away after a touch | `delay`, `back` to return after some seconds. 0: never |
 | Animate | Plays a clip of an imported character | See **Animate a character** below |
@@ -334,7 +337,7 @@ A story is a graph of steps in a `.story` file. The example is the level `Story`
 3. To blend between two clips without code, set `other` and `channel`. The other clip plays while a Switch has that channel on.
 4. To add more states, such as a wave, a fall or a landing, add one **Clip** for each. Choose its `clip` and `when`.
    - The lowest active Clip in the list wins. When it ends, the clip of Walk or Animate continues.
-   - **While a channel is on** needs a `channel`. Without `loop`, the channel only starts the clip, and the clip plays one time to its end.
+   - **While a channel is on** needs a `channel`, for example from a Press or a Switch. Without `loop`, the channel only starts the clip, and the clip plays one time to its end.
    - **Rises**, **Falls** and **Lands** need an Avatar on the same object. Lands plays one time, after more than 0.3 seconds in the air.
 5. To choose clips in a script, remove Animate and call `world->animate(self, "walk")`. The engine blends from the clip that plays now. `world->clips(self)` gives the names. `world->cover(self, "wave")` in each step plays a clip over the others.
 6. In your own program, draw the level that `Animations::shown` returns. It also hides the objects in `Components::hidden`.

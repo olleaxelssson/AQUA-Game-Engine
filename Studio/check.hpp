@@ -17,7 +17,7 @@ struct EditorCheck {
     int clearedAt = 0, stage = 0;
     bool won = false, stopBig = false; // stopBig: end the component check in the big view.
     bool enabled = false, hub = false; // hub: the project hub schedule instead of the editor one.
-    std::vector<std::string> steps; // From --clicks a|b|c: the marks to click, ten frames apart. "slide:<mark>" drags to the right, "type:<text>" types and presses Enter, "right:<mark>" clicks the right button, "key:Tab" presses Tab, "close window" does what the X of the window does.
+    std::vector<std::string> steps; // From --clicks a|b|c: the marks to click, ten frames apart. "slide:<mark>" drags to the right, "type:<text>" types and presses Enter, "right:<mark>" clicks the right button, "key:Tab" and "key:E" press that key, "close window" does what the X of the window does.
     std::string log = "ui.log";
     std::map<std::string, ImVec2> where; // Centre of each marked widget in the last frame it was drawn.
     void mark(const std::string& name) {
@@ -276,8 +276,8 @@ struct EditorCheck {
                         inputChar(1, ch);
                     }
                 inputSetKeyState(entry::Key::Return, 0, frame == now + 5);
-            } else if (s == "key:Tab")
-                inputSetKeyState(entry::Key::Tab, 0, frame > now && frame < now + 5);
+            } else if (s == "key:Tab" || s == "key:E")
+                inputSetKeyState(s == "key:E" ? entry::Key::KeyE : entry::Key::Tab, 0, frame > now && frame < now + 5);
             else if (s == "close window") {
                 if (frame == now)
                     closeWindow();

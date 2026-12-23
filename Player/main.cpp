@@ -35,6 +35,8 @@ constexpr const char* defaults = R"(
     tilt   PadRightY
     run    Shift PadThumbL PadTriggerL
     jump   Space PadA
+    use    E PadX
+    attack MouseLeft PadTriggerR
     menu   Esc PadStart
     accept Enter Space PadA
     back   Esc PadB
@@ -73,7 +75,7 @@ struct Choice { // A row of the Controls menu.
     const char *label, *action;
     int direction;
 };
-constexpr Choice choices[]{{"Forward", "ahead", 1}, {"Back", "ahead", -1}, {"Left", "side", -1}, {"Right", "side", 1}, {"Run", "run", 1}, {"Jump", "jump", 1}};
+constexpr Choice choices[]{{"Forward", "ahead", 1}, {"Back", "ahead", -1}, {"Left", "side", -1}, {"Right", "side", 1}, {"Run", "run", 1}, {"Jump", "jump", 1}, {"Use", "use", 1}, {"Attack", "attack", 1}};
 // Mouse movement straight from the device. The host's locked mouse keeps only the last movement of each frame.
 class RawMouse {
     HWND window = nullptr;
@@ -137,6 +139,7 @@ class Player : public entry::AppI {
     bool choosing = false;            // The Controls menu is open.
     bool setting = false;             // The Settings menu is open.
     const Choice* waiting = nullptr;  // For the next key.
+    bool taken = false;               // The mouse button that goes down became a key, so it is not a click.
     std::string problem;              // With the controls file.
     Vec3 home{};                      // Where the player came into the level.
     fs::path progress;                // Where the player stopped. Empty: a test that does not ask for it.
@@ -402,6 +405,7 @@ class Player : public entry::AppI {
                           : walk(*body, velocity, wish, jumps, dt);
         if (body->feet().y < (flatly ? flatly->bottom : home.y - 60)) // Fell out of the level.
             parts->sendBack();
+        parts->press(Act::Use, !still && actions.down("use")), parts->press(Act::Attack, !still && actions.down("attack"));
         parts->step(dt, &*body);
         if (auto& reached = parts->checkpoint())
             home = *reached;
@@ -489,6 +493,7 @@ class Player : public entry::AppI {
         if (!actions.pressed("menu")) { // That one keeps its key, so that players can always get here.
             actions.bind(waiting->action, waiting->direction, key);
             saveControls();
+            taken = key == Button::MouseLeft;
         }
         waiting = nullptr;
         return true;
@@ -570,7 +575,7 @@ class Player : public entry::AppI {
         if (!presses.empty() && ready) {
             const int at = (frame - 30) / 20, part = (frame - 30) % 20;
             using K = entry::Key;
-            const std::pair<const char*, K::Enum> keys[]{{"Tab", K::Tab}, {"Up", K::Up}, {"Down", K::Down}, {"Left", K::Left}, {"Right", K::Right}, {"Enter", K::Return}, {"Esc", K::Esc}};
+            const std::pair<const char*, K::Enum> keys[]{{"Tab", K::Tab}, {"Up", K::Up}, {"Down", K::Down}, {"Left", K::Left}, {"Right", K::Right}, {"Enter", K::Return}, {"Esc", K::Esc}, {"E", K::KeyE}};
             for (auto [name, key] : keys)
                 inputSetKeyState(key, 0, frame >= 30 && at < int(presses.size()) && part < 5 && presses[at] == name);
             pointer.m_buttons[entry::MouseButton::Left] = false;
@@ -579,7 +584,7 @@ class Player : public entry::AppI {
                 pointer.m_mx = int32_t(x * width), pointer.m_my = int32_t(y * height), pointer.m_buttons[entry::MouseButton::Left] = part >= 3 && part < 8;
         }
         frame += ready;
-        readEntryInput(actions);
+        readEntryInput(actions, &pointer);
         bool front = GetForegroundWindow() == HWND(entry::getNativeWindowHandle(entry::kDefaultWindowHandle));
         if (std::exchange(focused, front) && !front && !test && !automated)
             paused = true;
@@ -637,7 +642,8 @@ class Player : public entry::AppI {
             sounds->update(*parts, places, camera, paused);
         auto shown = animations->shown(*gpu, level, parts->motions(), parts->hidden());
         gpu->render(shown ? *shown : level, places, camera, uint16_t(width), uint16_t(height), look());
-        imguiBeginFrame(pointer.m_mx, pointer.m_my, paused && pointer.m_buttons[entry::MouseButton::Left] ? IMGUI_MBUT_LEFT : 0, pointer.m_mz, uint16_t(width),
+        taken &= pointer.m_buttons[entry::MouseButton::Left] != 0;
+        imguiBeginFrame(pointer.m_mx, pointer.m_my, paused && !taken && pointer.m_buttons[entry::MouseButton::Left] ? IMGUI_MBUT_LEFT : 0, pointer.m_mz, uint16_t(width),
                         uint16_t(height));
         if (!ready)
             ui::GetForegroundDrawList()->AddText({24, height - 40.f}, IM_COL32(255, 255, 255, 220), "Loading...");

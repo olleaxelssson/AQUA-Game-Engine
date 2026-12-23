@@ -76,6 +76,26 @@ struct Switch : Behaviour {
             world->send(channel, sent = true);
     }
 };
+struct Press : Behaviour {
+    Act act;
+    int channel;
+    float near;
+    bool stay, sent = false, was = true; // was: a key that is down when the level begins does nothing.
+    explicit Press(const Component& c) : act(Act(int(c.values.at("key")))), channel(channelOf(c)), near(c.values.at("near")), stay(c.values.at("stay") > 0) {}
+    void update(float) override {
+        auto* walker = world->walker();
+        const bool down = walker && world->held(act), fresh = !std::exchange(was, down) && down;
+        const float half = world->plane() == Plane::None ? .9f : world->plane() == Plane::Side ? .5f : 0; // From the feet to the middle of the player.
+        const bool can = fresh && !world->hidden().contains(self) && (near <= 0 || length(world->position(self) - (walker->feet() + Vec3{0, half, 0})) <= near);
+        if (bool on = stay ? sent != can : can || (sent && down); on != sent)
+            world->send(channel, sent = on);
+    }
+    std::vector<float> save() const override { return {stay && sent ? 1.f : 0.f}; }
+    void load(const std::vector<float>& v) override {
+        if (v.at(0) > 0)
+            world->send(channel, sent = true);
+    }
+};
 struct Push : Behaviour {
     Vec3 speed;
     explicit Push(const Component& c) : speed(vector(c)) {}
@@ -479,6 +499,14 @@ std::vector<ComponentType>& types() {
          {{"channel", 1, 1, 64, true, "Components with the same number react"}, {"stay", 0, 0, 1, true, "Stay on after the first touch"}},
          Needs::Solid,
          makeBehaviour<Switch>},
+        {"Press",
+         "Turns a channel on when the player presses a key near this object. In AQUA: E and the left mouse button.",
+         {{"key", 0, 0, 1, true, "The player can choose other keys in the menu of the game", "Use\0Attack\0"},
+          {"channel", 1, 1, 64, true, "Components with the same number react"},
+          {"near", 2, 0, 1000, false, "Meters from the middle of the player to the middle of this object. 0: everywhere"},
+          {"stay", 0, 0, 1, true, "On until the next press. Off: only while the key is down"}},
+         Needs::Nothing,
+         makeBehaviour<Press>},
         {"Push",
          "Throws dynamic objects that touch it. The player is not thrown.",
          {{"x", 0, -100, 100, false, "Speed in meters per second"}, {"y", 8, -100, 100, false, "Speed in meters per second"}, {"z", 0, -100, 100, false, "Speed in meters per second"}},
@@ -768,6 +796,7 @@ struct Components::Data {
     std::optional<Follow> follow;
     std::optional<FlatView> flat;
     const Character* walker = nullptr; // Only during a step.
+    bool acts[2]{};                    // By Act.
     std::map<size_t, Motion> motions;
     std::map<size_t, Motion::Layer> asked;                  // By cover(), in this step.
     std::map<size_t, std::optional<Motion::Layer>> covered; // What animate() wants below it.
@@ -1048,6 +1077,8 @@ void Components::leave(const std::string& level, int start) {
 void Components::sendBack() { data->back = true; }
 void Components::checkpoint(Vec3 feet) { data->checkpoint = feet; }
 const std::optional<Vec3>& Components::checkpoint() const { return data->checkpoint; }
+void Components::press(Act act, bool held) { data->acts[size_t(act)] = held; }
+bool Components::held(Act act) const { return data->acts[size_t(act)]; }
 bool Components::sentBack() { return std::exchange(data->back, false); }
 const std::map<std::string, float>& Components::kept() const { return data->kept; }
 void Components::keep(const std::string& name, float value) {

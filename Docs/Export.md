@@ -28,6 +28,8 @@ The player sees through the eyes of the character. To show the character from be
 | Mouse | Right stick | Look |
 | Shift | Left stick button or left trigger | Run |
 | Space | A | Jump. In a cutscene: go to its end |
+| E | X | Use: objects with a Press |
+| Left mouse button | Right trigger | Attack: objects with a Press |
 | Esc | Start | Menu: Resume, Controls, Settings, New game, Quit |
 
 Players can choose other keys in the menu, under **Controls**. The game saves them in `%APPDATA%\<name>\Controls.txt`, in the format of [Input.md](Input.md).

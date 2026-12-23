@@ -1747,6 +1747,27 @@ int run(int argc, char** argv) {
             auto high = go(40, true);
             CHECK(high.clip == "walk" && !high.loop && act.object(0).transform.position.y > .3f && go(240, false).clip == "idle")
         }
+        { // Keys: only near, while down or until the next press, and not one that was down before.
+            Level l;
+            Object floor, lever;
+            floor.model = "@box", floor.body = Body::Fixed, floor.transform = {{0, -.5f, 0}, {}, {60, 1, 60}};
+            lever.transform = {{0, 1, 0}}, lever.components = {{"Press", {{"channel", 4}}}, {"Press", {{"channel", 5}, {"stay", 1}}}, {"Press", {{"channel", 6}, {"key", 1}, {"near", 0}}}};
+            l.objects = {floor, lever};
+            Physics sim(l);
+            Components act(l, sim);
+            Character close(sim, {1, 0, 0}), away(sim, {9, 0, 0});
+            auto now = [&](const Character* who, bool use, bool attack) {
+                act.press(Act::Use, use), act.press(Act::Attack, attack);
+                act.step(1 / 120.f, who), act.step(1 / 120.f, who);
+                return std::array{act.on(4), act.on(5), act.on(6)};
+            };
+            using On = std::array<bool, 3>;
+            CHECK(now(&close, true, true) == On({false, false, false}) && now(&close, false, false) == On({false, false, false}))
+            CHECK(now(&close, true, false) == On({true, true, false}) && now(&away, true, false) == On({true, true, false}))
+            CHECK(now(&away, false, false) == On({false, true, false}) && now(&away, true, true) == On({false, true, true}))
+            CHECK(now(nullptr, true, true) == On({false, true, false}) && now(&close, false, false) == On({false, true, false}))
+            CHECK(now(&close, true, false) == On({true, false, false}))
+        }
         { // Clips cover those of Walk, the lowest one wins, and Walk continues.
             Level l = loaded;
             l.objects[0].body = Body::None, l.objects[0].transform = {};
@@ -2656,6 +2677,8 @@ int run(int argc, char** argv) {
         CHECK(b.pushed() == Button::None)
         b.bind("steer", 1, Button::J); // The other way loses this key.
         CHECK(b.label("steer") == "J" && b.label("steer", -1).empty())
+        b.bind("jump", 1, Button::MouseLeft), b.set(Button::MouseLeft, 1), b.update();
+        CHECK(b.pressed("jump") && !b.gamepad() && b.label("jump") == "Left mouse button" && Actions(b.text()).text() == b.text())
         for (auto bad : {Button::None, Button::PadLeftX}) {
             bool refused = false;
             try {

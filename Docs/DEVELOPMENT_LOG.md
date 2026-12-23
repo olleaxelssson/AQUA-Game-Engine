@@ -2,6 +2,17 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-23 (70) — Levels react to keys
+
+- **Press.** A component that turns a channel on when the player presses Use or Attack near its object, or everywhere. It holds the channel while the key is down, or until the next press. With Move, Clip, Cutscene and the others, a door, a lever or an attack needs no script.
+- **Keys.** Use is E or X on the controller. Attack is the left mouse button or the right trigger. Players can change both in the Controls menu of an exported game. The mouse buttons are new names in `Controls.txt`.
+- **AQUA.** **Play** also walks from the Player start when a 3D level has a Press, as it did for a story.
+- **Scripts.** `world->held(Act::Use)`.
+- Fixed in the tests: `TestFeatures.ps1 -Only` with an unknown name passed without a test. It now fails.
+- Passed: core test, TestFeatures for the new level Keys (keys and mouse in exported games on three graphics APIs, and E in AQUA), Settings and Story, TestLevels, TestExport, TestStudio, TestDeveloper.
+- Not tested: a real controller, a click that becomes a new key in the Controls menu, and Attack with the mouse in AQUA.
+- Left: the game shows no hint such as "E: open" at the object.
+
 ## 2026-12-23 (69) — More states for characters
 
 - **Clip.** A component that plays a clip over those of Walk or Animate: while a channel is on, or when the player rises, falls or lands. An object can have several. The lowest active one wins, and then Walk or Animate continues. It works as SpriteAnimation does in 2D, so there is no separate graph editor.

@@ -23,6 +23,10 @@ $features=@(
       click='Walkable floor';clicks='transform|material|show walkable|slide:value width|Undo|slide:value radius|Save'
       clicked='(?m) Navigation .*depth 24 height 8 radius .* width 24$'
       moves={param($p) [Math]::Abs($p['Courier'][0]-1.5) -lt 1 -and [Math]::Abs($p['Courier'][2]-9) -lt 1 -and [Math]::Abs($p['Climber'][1]-1.5) -lt .05 -and [Math]::Abs($p['Climber'][0]+1) -lt 1}}
+    @{name='Keys';frame=60;edit='select Lever','component Press near 2.5';has='(?m)^5 Press .*near 2\.5'
+      click='Target';clicks='transform|material|slide:value near|Undo|slide:value channel|Save'
+      clicked='(?m)^6 Press (?!.*near [1-9]).*channel (?!2\b)'
+      moves={param($p) $p['Door'][1] -eq 1.5 -and $p['Target'][1] -eq 1.5}}
     @{name='Settings';frame=60;edit='select Title','component Text text "Game settings" size 40';has='(?m)^TEXTS \d+$','(?m)^\d+ 0 "Game settings"$'
       click='Door switch';clicks='transform|material|slide:value x|Undo|slide:value y|text Toggle|type: now|Save|Play|key:Tab|screen Door switch'
       clicked='(?m) Toggle .* x 32 y (?!264$)','(?m)^\d+ 0 "Open.* now.*"$'
@@ -70,6 +74,7 @@ function Read-Poses($file){
     foreach($line in Get-Content $file){if($line -match '^"(.*)" (.*)$'){$all[$Matches[1]]=[double[]]($Matches[2] -split ' ')}}
     $all
 }
+if(!$features){throw "No example level is named $Only"}
 $edits=foreach($f in $features){
     $cwd="$root/$($f.name)"
     New-Item "$cwd/Runtime","$cwd/build/cmake/bgfx","$cwd/ThirdParty","$cwd/Projects" -ItemType Directory | Out-Null
@@ -132,6 +137,29 @@ foreach($f in $features){
     $others=[Picture]::Differ($views[0],$views[1]),[Picture]::Differ($views[0],$views[2])
     if(($others | Measure-Object -Maximum).Maximum -gt 1){throw "$($f.name): the pictures do not agree: $others"}
     '{0}: AQUA and the game agree to {1:n4} m. Picture differences, 0 to 255: Vulkan {2:n2}, OpenGL {3:n2}' -f $f.name,$far,$others[0],$others[1]
+}
+if($features.name -contains 'Keys'){ # E at the lever opens the door until the next press. A click only moves the target while it is down.
+    $runs=@(@{api='d3d11';press='E|0.5,0.5';door=4.5;at=160},@{api='vk';press='E|Up|E';door=1.5;at=160},@{api='gl';press='0.5,0.5';door=1.5;at=38;up=$true})
+    foreach($r in $runs){
+        $r.cwd="$root/Keys/press-$($r.api)";$r.name="Keys $($r.press)"
+        New-Item $r.cwd -ItemType Directory | Out-Null
+        $r.process=Start-Process "$root/Keys/out/Keys.exe" "--$($r.api) --press `"$($r.press)`" --poses $($r.at) --screenshot picture --screenshot-frame 170" -WorkingDirectory $r.cwd -WindowStyle Hidden -PassThru
+        $null=$r.process.Handle
+    }
+    Wait-All $runs
+    foreach($r in $runs){
+        $p=Read-Poses "$($r.cwd)/poses.txt"
+        if([Math]::Abs($p['Door'][1]-$r.door) -gt .01 -or ($p['Target'][1] -gt 1.51) -ne [bool]$r.up){throw "$($r.name): the door is at $($p['Door'][1]), the target at $($p['Target'][1])"}
+        "$($r.name) passed"
+    }
+    $r=@{name='Keys in AQUA';cwd="$root/Keys-clicks/play"} # Play walks from the start, and E works there too.
+    New-Item $r.cwd -ItemType Directory | Out-Null
+    Set-Content "$($r.cwd)/then.txt" "poses `"$($r.cwd -replace '\\','/')/poses.txt`"" -Encoding ascii
+    $r.process=Start-Process $studio -WorkingDirectory "$root/Keys-clicks" -WindowStyle Hidden -PassThru -ArgumentList "--d3d11 --ui-test --project Projects/Examples/Examples.aqua-proj --open Levels/Keys.level --screenshot play/aqua --screenshot-frame 110 --clicks `"Play|key:E`" --then 100 `"$($r.cwd)/then.txt`""
+    $null=$r.process.Handle
+    Wait-All @($r)
+    if((Read-Poses "$($r.cwd)/poses.txt")['Door'][1] -lt 4){throw 'E does not open the door in AQUA'}
+    "$($r.name) passed"
 }
 if($features.name -contains 'Settings'){ # The menu with the keys, and with the mouse in windows of other shapes.
     $out="$root/Settings/out/Settings.exe"

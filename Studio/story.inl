@@ -20,7 +20,8 @@
         return IM_COL32(c >> 16, c >> 8 & 255, c & 255, 255);
     }
     static const Component* storyOf(const Object& o) { return findComponent(o, "Story"); }
-    bool hasStory() const { return std::any_of(level.objects.begin(), level.objects.end(), [](auto& o) { return storyOf(o); }); }
+    // A 3D level that needs a player: Play then also walks, from the Player start.
+    bool needsPlayer() const { return std::any_of(level.objects.begin(), level.objects.end(), [](auto& o) { return storyOf(o) || findComponent(o, "Press"); }); }
     void storyChange() { // Before each change.
         if (!storyBefore)
             storyBefore = story;

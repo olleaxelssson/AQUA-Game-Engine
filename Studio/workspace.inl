@@ -82,7 +82,7 @@
             beginCampaign();
         } else {
             startSim();
-            if (level.plane == Plane::None ? hasStory() : std::any_of(level.objects.begin(), level.objects.end(), [](auto& o) { return findComponent(o, "Player2D"); }))
+            if (level.plane == Plane::None ? needsPlayer() : std::any_of(level.objects.begin(), level.objects.end(), [](auto& o) { return findComponent(o, "Player2D"); }))
                 attempt([&] { walk(); });
         }
     }

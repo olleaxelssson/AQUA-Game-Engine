@@ -7,6 +7,7 @@
 #include <set>
 namespace engine {
 class Components;
+enum class Act : uint8_t { Use, Attack }; // What the player does with a key, besides moving.
 constexpr size_t player = SIZE_MAX; // "other" in touch(), for the Character given to Components::step.
 // The code of one component on one object. Destroyed when play stops.
 class Behaviour {
@@ -70,7 +71,7 @@ struct ComponentType {
     std::string file; // The type of Component::file, such as ".level". Empty: it uses no file.
     bool text = false; // It uses Component::text.
 };
-// Spin, Move, Switch, Push, Vanish, Animate, Walk, Clip, Avatar, Cutscene, Exit, Remember, Region, Day, Weather, Motor, Spring, Break, Animator, Particles, Ragdoll and those of interface.hpp and navigation.hpp, then the program's own. Call registerComponent before play, on the main thread.
+// Spin, Move, Switch, Press, Push, Vanish, Animate, Walk, Clip, Avatar, Cutscene, Exit, Remember, Region, Day, Weather, Motor, Spring, Break, Animator, Particles, Ragdoll and those of interface.hpp and navigation.hpp, then the program's own. Call registerComponent before play, on the main thread.
 const std::vector<ComponentType>& componentTypes();
 void registerComponent(ComponentType type);
 const ComponentType* findComponent(const std::string& name); // Null when this program does not have it.
@@ -205,6 +206,8 @@ class Components {
     // For the program that has the Character: after each step, put the player at its start if sentBack, which is a checkpoint after that.
     const std::optional<Vec3>& checkpoint() const;
     bool sentBack();
+    void press(Act act, bool held); // Before each step, for the program that reads the keys.
+    bool held(Act act) const;       // For behaviours.
     // Numbers that go along to the next level: health, coins, a key.
     void keep(const std::string& name, float value);
     float kept(const std::string& name, float otherwise = 0) const;

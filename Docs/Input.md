@@ -29,6 +29,7 @@ The mouse always turns the camera in Emberline.
 
 - Letters and digits: `A` to `Z`, `0` to `9`.
 - Keys: `Esc` `Enter` `Tab` `Space` `Backspace` `Up` `Down` `Left` `Right` `Insert` `Delete` `Home` `End` `PageUp` `PageDown` `Shift` `Ctrl` `Alt`.
+- Mouse buttons: `MouseLeft` `MouseRight` `MouseMiddle`. Only in games that AQUA exports.
 - Controller buttons: `PadA` `PadB` `PadX` `PadY` `PadShoulderL` `PadShoulderR` `PadThumbL` `PadThumbR` `PadUp` `PadDown` `PadLeft` `PadRight` `PadBack` `PadStart`.
 - Sticks and triggers: `PadLeftX` `PadLeftY` `PadRightX` `PadRightY` `PadTriggerL` `PadTriggerR`. Right and up are positive.
 
@@ -38,6 +39,6 @@ Call `bind(action, direction, pushed())` after an update in which a key went dow
 
 ## Use it in a program
 
-Make an `Actions` with the default bindings, in the same format as the file. Call `load` with the player's file. Call `readEntryInput(actions)` from `Runtime/host/entry_input.hpp` once for each frame, after `processEvents`. Then read `value`, `down`, `pressed` or `released`, and show `label` in hints. A host without the bgfx entry layer calls `set` and `update` itself.
+Make an `Actions` with the default bindings, in the same format as the file. Call `load` with the player's file. Call `readEntryInput(actions, &mouse)` from `Runtime/host/entry_input.hpp` once for each frame, after `processEvents`. Without the second argument, mouse buttons do nothing. Then read `value`, `down`, `pressed` or `released`, and show `label` in hints. A host without the bgfx entry layer calls `set` and `update` itself.
 
 Controllers must support XInput. All connected controllers control the same player.
