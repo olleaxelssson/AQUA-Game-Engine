@@ -1723,10 +1723,21 @@ struct Studio : entry::AppI {
             return {};
         return std::string(static_cast<const char*>(p->Data), size_t(p->DataSize));
     }
-    void add(std::string model) {
+    void put(Object o, int parent) { // As the last object, and selected.
+        if (parent >= 0) { // At its parent, and not stretched by it.
+            const auto poses = level.matrices();
+            auto* m = poses[parent].m;
+            auto size = [&](int k) { return std::max(length(Vec3{m[k], m[k + 1], m[k + 2]}), 1e-4f); };
+            const auto s = o.transform.scale;
+            o.parent = parent, o.transform = {{}, {}, {s.x / size(0), s.y / size(4), s.z / size(8)}};
+        }
+        Level next = level;
+        next.objects.push_back(std::move(o));
+        replace(std::move(next), int(level.objects.size()));
+    }
+    void add(std::string model, int parent = -1) {
         if (level.plane != Plane::None && extension(model) == ".png")
             return addFlat("Sprite", model);
-        Level next = level;
         Object o;
         const bool picture = extension(model) == ".png";
         auto* shape = findShape(model);
@@ -1735,7 +1746,7 @@ struct Studio : entry::AppI {
         o.transform.position = {0, 3.8f, 0};
         if (picture)
             o.material.texture = model, o.material.metallic = 0, o.material.roughness = 1;
-        if (shape || picture) { // On the ground where the view points, next to what is there already.
+        if (parent < 0 && (shape || picture)) { // On the ground where the view points, next to what is there already.
             float low = 0;
             for (auto& v : readModel(model))
                 low = std::min(low, v.pos.y);
@@ -1750,8 +1761,7 @@ struct Studio : entry::AppI {
                     place.x = m[12] + 1.3f, i = size_t(-1); // Each step goes right, so this ends.
             o.transform.position = surfaceBelow(level, poses, place) - Vec3{0, low, 0};
         }
-        next.objects.push_back(o);
-        replace(std::move(next), int(level.objects.size()));
+        put(std::move(o), parent);
     }
 #include "director.inl"
 #include "campaign.inl"

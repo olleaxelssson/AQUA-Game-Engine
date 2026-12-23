@@ -109,7 +109,7 @@
         const float each = pixelArt(size) ? 16.f : 100.f;
         o.transform.scale = {size.first / valueOf(*c, "columns", 1) / each, size.second / valueOf(*c, "rows", 1) / each, 1};
     }
-    void addFlat(const std::string& kind, const std::string& texture = {}) {
+    void addFlat(const std::string& kind, const std::string& texture = {}, int parent = -1) {
         if (sim)
             return;
         Object o;
@@ -130,9 +130,7 @@
             o.transform.scale = {.8f, 1, 1};
             o.components.push_back({"Player2D", {}}), o.components.push_back({"Camera2D", {}});
         }
-        Level next = level;
-        next.objects.push_back(o);
-        replace(std::move(next), int(level.objects.size()));
+        put(std::move(o), parent);
     }
     // A sheet with its pictures. from and to: the chosen ones, as cells. True when the mouse chose others.
     std::pair<int, int> sheetFrom{};

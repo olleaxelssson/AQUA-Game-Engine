@@ -54,6 +54,11 @@ struct EditorCheck {
             int t = frame - at;
             m.m_buttons[button] = t == 1 || t == 2 || (twice && (t == 4 || t == 5));
         };
+        auto make = [&](int at, const char* shape) { // With the menu below the list of objects. Takes 16 frames.
+            click(at, "below the rows", false, 0, entry::MouseButton::Right);
+            click(at + 6, "3D object");
+            click(at + 12, shape);
+        };
         if (forest) {
             click(41, "full textures");
             click(45, "plant limit");
@@ -188,16 +193,16 @@ struct EditorCheck {
             click(120, "parent");
             click(132, "parent:-1");
             click(144, "Undo");
-            drag(156, "row:3", where["no parent"]);
+            drag(156, "row:3", where["below the rows"]);
             click(200, "Undo");
             click(212, "Save");
             return;
         }
         if (create) {
             // Two shapes, a script on each by dragging, an animation of the bean, and a picture that becomes an object.
-            click(10, "+ Bean");
-            click(22, "+ Ring");
-            click(34, "row:2");
+            make(3, "+ Bean");
+            make(19, "+ Ring");
+            click(35, "row:2");
             click(44, "Focus");
             click(54, "tools");
             click(64, "scripts");
@@ -236,7 +241,7 @@ struct EditorCheck {
                 fs::rename("away.ppm", "Assets/T.ppm");
             // Drag a prefab to the 3D view and a picture to the Texture button of the new object.
             drag(1200, "asset:B.prefab", {640, 300});
-            click(1240, "+ Box");
+            make(1234, "+ Box");
             drag(1262, "asset:U.ppm", where["texture"]);
             click(1300, "Save");
             return;
@@ -245,7 +250,7 @@ struct EditorCheck {
             // The level was opened over another one: the first Undo has nothing to do. Then a box, a renamed material, and
             // Undo takes away the box only. A second tab deletes the material. At the end, an unsaved campaign edit.
             click(10, "Undo");
-            click(20, "+ Box");
+            make(14, "+ Box");
             click(32, "asset:M.material", false, 0, entry::MouseButton::Right);
             click(42, "rename");
             if (frame >= 52 && frame < 62) {
@@ -558,10 +563,10 @@ struct EditorCheck {
         click(236, "confirm delete");
         // Scene tabs: a new tab, a box in it, back to the first tab, then close the new one without saving.
         click(250, "new tab");
-        click(258, "+ Box");
-        click(266, "tab:Studio.level");
-        click(274, "tab:Untitled 1.level", false, 0, entry::MouseButton::Middle); // Middle click closes.
-        click(282, "Don't save");
+        make(255, "+ Box");
+        click(271, "tab:Studio.level");
+        click(278, "tab:Untitled 1.level", false, 0, entry::MouseButton::Middle); // Middle click closes.
+        click(286, "Don't save");
         key(294, entry::Key::KeyK, ctrl);
         auto type = [&](int start, const std::string& value) {
             if (frame >= start && frame < start + int(value.size())) {
@@ -601,7 +606,7 @@ struct EditorCheck {
             return;
         auto times = hub ? std::vector<int>{4, 34, 46, 60, 90}
                          : std::vector<int>{10,  16,  22,  28,  34,  40,  70,  85,  96,  102, 108,
-                                            120, 127, 150, 160, 175, 215, 245, 256, 264, 272, 290};
+                                            120, 127, 150, 160, 175, 215, 245, 256, 272, 277, 290};
         for (int at : times)
             if (frame == at) {
                 std::ofstream out(log, std::ios::app);

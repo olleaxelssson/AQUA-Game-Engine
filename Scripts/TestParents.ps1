@@ -53,9 +53,12 @@ function Assert-Parents($run,$cup,$arm){
 }
 $nest="select Cup`nparent Table`nselect Arm`nparent Cup`n"
 Wait-All @((Start-Studio 'drag' "$root/Game" 'help' 240 '--ui-test --tree-check'),(Start-Studio 'commands' "$root/Game" "$nest`parent none`nundo`nundo`nredo`nselect Table`nparent Arm`nselect Ground`nparent Table`nsave" 40),
-    (Start-Studio 'exportapart' "$root/Game" 'export "../out/Room" "Room"' 40))
+    (Start-Studio 'exportapart' "$root/Game" 'export "../out/Room" "Room"' 40),
+    (Start-Studio 'child' "$root/Game" 'help' 70 '--ui-test --clicks "right:row:3|3D object|+ Box|Save"'))
 Assert-Parents 'drag' 'Table' 'Cup'
 Assert-Parents 'commands' 'Table' 'Cup'
+# The menu of an object adds inside it: at its place, and 1 m wide although the table is 1.5 times as large.
+if((Get-Content "$root/child/Game/Levels/Room.level" -Raw) -notmatch '(?m)^"Box" "@box" "" 0 0 0 0 0 0 0\.6666\d* 0\.6666\d* 0\.6666\d* .* 1 1 3 ""'){throw 'The menu of an object did not add a box inside it'}
 $log=Get-Content "$root/commands/Studio.log" -Raw
 if($log -notmatch 'cannot be inside itself: Table' -or $log -notmatch 'physics body cannot have a parent'){throw 'A wrong parent was not refused with a reason'}
 # The scene that dragging made is opened again, played, and exported.
@@ -76,4 +79,4 @@ $apart=[Picture]::Differ($game,[Picture]::Middle("$root/apart/apart.tga",0,0,0,0
 $others=foreach($api in 'vk','gl'){[Picture]::Differ($game,[Picture]::Middle("$root/game-$api/game-$api.tga",0,0,0,0))}
 $numbers='unchanged by new parents {0:n2}, AQUA and game {1:n2}, Vulkan {2:n2}, OpenGL {3:n2}, without parents {4:n2}' -f $still,$play,$others[0],$others[1],$apart
 if($still -gt .5 -or $play*2 -gt $apart -or ($others | Measure-Object -Maximum).Maximum -gt .5){throw "The pictures do not agree: $numbers"}
-"Parents by dragging, menu and commands, undo, reload, play and export passed. Differences, 0 to 255: $numbers"
+"Parents by dragging, menu and commands, a new child, undo, reload, play and export passed. Differences, 0 to 255: $numbers"

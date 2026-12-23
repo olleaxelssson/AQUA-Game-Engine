@@ -1,4 +1,4 @@
-    // The list of objects: a palette that adds shapes, search, and a tree with a picture for each kind of object.
+    // The list of objects: search, and a tree with a picture for each kind of object.
     std::set<int> folded;
     int rowsShown = 0;
     static const char* shapeIcon(std::string_view model) { return model == "@box" ? "cube" : model == "@circle" ? "disc" : model == "@square" ? "plane" : model.data() + 1; }
@@ -19,36 +19,36 @@
             return {"person", thing};
         return !o.sound.file.empty() ? std::pair{"sound", thing} : std::pair{"folder", 0xe0b85cu};
     }
-    void palette() {
-        const float s = scaleFactor(), side = 26 * s, gap = 4 * s;
-        const float right = ui::GetCursorScreenPos().x + ui::GetContentRegionAvail().x;
-        std::function<void()> run; // After the row: it changes the scene.
-        bool first = true;
-        auto cell = [&](const std::string& name, std::string_view kind, unsigned color, const char* help, std::function<void()> action) {
-            if (!std::exchange(first, false) && ui::GetItemRectMax().x + gap + side <= right)
-                ui::SameLine();
-            if (ui::InvisibleButton(name.c_str(), {side, side}))
-                run = std::move(action);
-            check.mark("+ " + name);
-            auto a = ui::GetItemRectMin(), b = ui::GetItemRectMax();
-            auto* d = ui::GetWindowDrawList();
-            d->AddRectFilled(a, b, ui::GetColorU32(rgb(ui::IsItemActive() ? 0x21696d : ui::IsItemHovered() ? 0x385566 : 0x303b4b)), 3 * s);
-            icon(d, {(a.x + b.x) / 2, (a.y + b.y) / 2}, kind, ui::GetColorU32(rgb(color)), 16 * s);
-            ui::SetItemTooltip("%s", help);
+    // The items that add an object: below the list, and in the menu of an object, where the new one goes into that object.
+    void addItems(std::function<void()>& run, int parent = -1) {
+        auto item = [&](const char* name, const char* help, std::function<void()> action) {
+            if (ui::MenuItem(name))
+                run = std::move(action); // After the list: it changes the scene.
+            check.mark(std::string("+ ") + name);
+            if (help)
+                ui::SetItemTooltip("%s", help);
         };
-        ui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {gap, gap});
-        if (level.plane != Plane::None) {
-            cell("Sprite", "sprite", 0xe58ae0, "Sprite: a flat picture", [this] { addFlat("Sprite"); });
-            cell("Tiles", "tiles", 0xe58ae0, "Tiles: a map to paint", [this] { addFlat("Tiles"), tilesOpen = true; });
-            cell("Player", "person", 0xe58ae0, "Player: moves with the keys, and the view follows", [this] { addFlat("Player"); });
-            first = true; // The shapes begin a new row.
+        auto inside = [&](const char* name, auto items) {
+            if (Menu menu(name, Menu::Inside, 160); menu)
+                items();
+            else
+                check.mark(name);
+        };
+        item("Group", "Holds other objects", [this, parent] { add("", parent); });
+        if (level.plane != Plane::None)
+            inside("2D object", [&] {
+                item("Sprite", "A flat picture", [this, parent] { addFlat("Sprite", {}, parent); });
+                item("Tiles", "A map to paint", [this] { addFlat("Tiles"), tilesOpen = true; }); // It has a body, so it cannot have a parent.
+                item("Player", "Moves with the keys, and the view follows", [this] { addFlat("Player"); });
+            });
+        inside("3D object", [&] {
+            for (auto& shape : builtInShapes)
+                item(shape.name, nullptr, [this, &shape, parent] { add(shape.model, parent); });
+        });
+        if (parent < 0) {
+            ui::Separator();
+            item("Import a model...", nullptr, [this] { importDialog(); });
         }
-        for (auto& shape : builtInShapes)
-            cell(shape.name, shapeIcon(shape.model), 0x63e1cf, shape.name, [this, &shape] { add(shape.model); });
-        cell("Group", "folder", 0xe0b85c, "Group: holds other objects", [this] { add(""); });
-        cell("Import", "import", 0xe4eaf2, "Import a model from a file...", [this] { importDialog(); });
-        ui::PopStyleVar();
-        attempt(run);
     }
     void hierarchy() {
         const float s = scaleFactor();
@@ -58,7 +58,6 @@
             ui::PopFont();
             ui::SameLine();
             ui::TextDisabled("%zu", level.objects.size());
-            palette();
         }
         ui::SetNextItemWidth(*sceneFilter ? -ui::GetFrameHeight() - ui::GetStyle().ItemSpacing.x : -1.f);
         searchBox("##objects", "Find object...", sceneFilter, sizeof(sceneFilter));
@@ -157,6 +156,9 @@
                 if (ui::MenuItem("Take out of its parent", nullptr, false, o.parent >= 0))
                     run = [this] { reparent(chosen(), -1); };
                 ui::Separator();
+                ui::TextDisabled("Add inside it");
+                addItems(run, i);
+                ui::Separator();
                 if (dangerItem("Delete", "Del"))
                     run = [this] { remove(); };
                 ui::EndDisabled();
@@ -203,10 +205,15 @@
         ui::PopStyleVar();
         rowsShown = shown;
         if (!shown)
-            ui::TextDisabled(*sceneFilter ? "No matches" : "Empty scene");
-        if (ui::GetDragDropPayload() && ui::GetDragDropPayload()->IsDataType("STUDIO_ROW")) { // Below the rows: no parent.
-            ui::Dummy({ui::GetContentRegionAvail().x, std::max(ui::GetTextLineHeight(), ui::GetContentRegionAvail().y)});
-            check.mark("no parent");
+            ui::TextDisabled(*sceneFilter ? "No matches" : sim ? "Empty scene" : "Right-click to add an object");
+        if (!sim) { // Below the rows: no parent.
+            ui::InvisibleButton("below", {std::max(ui::GetContentRegionAvail().x, 1.f), std::max(high, ui::GetContentRegionAvail().y)});
+            check.mark("below the rows");
+            ui::OpenPopupOnItemClick("add menu", ImGuiPopupFlags_MouseButtonRight);
+            if (Menu menu("add menu", Menu::Mouse); menu)
+                addItems(run);
+            else
+                ui::SetItemTooltip("Right-click to add an object");
             if (ui::BeginDragDropTarget()) {
                 if (auto* p = ui::AcceptDragDropPayload("STUDIO_ROW"))
                     dropped = {*static_cast<const int*>(p->Data), -1};

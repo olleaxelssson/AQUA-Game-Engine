@@ -2,6 +2,13 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-23 (111) — Add objects with the right mouse button
+
+- **Changed, asked by Olle.** The rows of pictures above the hierarchy are gone, so the list has more room. Right-click below the list for **Group**, **3D object**, **2D object** (in a 2D level) and **Import a model...**.
+- **New.** Right-click an object to add one inside it. The new object starts at the place of its parent and has its normal size, also in a parent that is stretched. Tiles and Player have no parent, so they go next to it.
+- There is always one free row below the list, so that a long list has a place to click.
+- Checks: `Scripts/TestStudio.ps1`, `TestCreate.ps1`, `TestTabs.ps1` and `TestAssets.ps1` add with the menu. `TestParents.ps1` adds a box inside a table.
+
 ## 2026-12-23 (110) — A state mixes its clips by speed
 
 - **New.** A state of a state graph can have more clips, each with the speed that fits it: stand at 0, walk at 1.5 and run at 4 m/s. Between two speeds, AQUA mixes the two clips. One state then does the work of three states and four ways.

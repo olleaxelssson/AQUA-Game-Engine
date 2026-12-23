@@ -458,11 +458,11 @@ AQUA makes one body for each bone that has enough skin. Small parts, such as fin
 
 1. In the project library, click **New project** and select **2D game**. Begin with **Platformer**, **From above** or **Empty**. For an existing level, change **3D level** to a 2D level under **SCENE** in the Inspector.
 2. In the view, drag with the right button to move and turn the wheel to zoom. The Move, Rotate and Scale handles stay in the plane.
-3. Drop a picture on the view to make a sprite. You can also use the pink button above the hierarchy, or **Tools > Pixel art**.
+3. Drop a picture on the view to make a sprite. You can also right-click below the list in the hierarchy and select **2D object > Sprite**, or use **Tools > Pixel art**.
 4. If the picture is a sheet, set `columns` and `rows` of the **Sprite**, click **Size from the picture**, and click the part of the sheet that you want.
 5. To animate, add **SpriteAnimation** and drag over its pictures on the sheet. Add one for each `when`: Stands, Moves, Rises, Falls.
 6. To paint a level, open **Tools > Tiles**. Click **New tiles**, choose a picture, and cut it into tiles. Select one or more tiles and paint in the view. Shift erases, Alt takes a tile from the map. **Solid** lets things stand on the tiles. Use a second Tiles object for plants and backgrounds.
-7. Add the player with the red flag above the hierarchy, and click **Play**. A and D, or W, A, S and D from above, move the player. Shift runs and Space jumps.
+7. Right-click below the list in the hierarchy, select **2D object > Player**, and click **Play**. A and D, or W, A, S and D from above, move the player. Shift runs and Space jumps.
 
 | Type | Use | Fields |
 |---|---|---|
