@@ -1772,6 +1772,7 @@ struct Studio : entry::AppI {
 #include "developer.inl"
 #include "terrain.inl"
 #include "components.inl"
+#include "collector.inl"
 #include "details.inl"
 #include "screens.inl"
 #include "flat.inl"
@@ -2436,6 +2437,7 @@ struct Studio : entry::AppI {
             dialogs();
             cutDialog();
             rebuildDialog();
+            saveScriptDialog();
             autosave(bx::toSeconds<double>(timer.getDeltaTime()));
         } catch (const std::exception& e) {
             message = e.what();
@@ -2504,6 +2506,7 @@ struct Studio : entry::AppI {
         statesPanel();
         pixelPanel();
         scriptPanel();
+        collectorPanel();
         if(!campaignOpen || sim){
             motionPreview=motionPlaying=false;
             if(audition)silence();

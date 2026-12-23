@@ -150,6 +150,7 @@
         addCommand("State graph", "", "rotate", [this] { statesOpen = true; });
         addCommand("Pixel art", "", "image", [this] { artOpen = true; });
         addCommand("Scripts", "", "file", [this] { scriptsOpen = true; });
+        addCommand("Script collector", "", "file", [this] { collectorOpen = true; });
         if (!course && !walker)
             addCommand("Terrain", "", "mountain", [this] { terrainOpen = true; });
             addCommand("Tiles", "", "tiles", [this] { tilesOpen = true; });

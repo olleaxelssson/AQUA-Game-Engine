@@ -66,7 +66,7 @@ struct Code : Behaviour {
         }
         float life = world->kept("health");
         if (life <= 0)
-            world->sendBack(), life = most, guard = shield, tell();
+            world->sendBack(), world->keep("deaths", world->kept("deaths") + 1), life = most, guard = shield, tell();
         world->keep("health", std::min(most, life + heals * dt));
     }
     std::vector<float> save() const override { return {now, guard, float(dead)}; }

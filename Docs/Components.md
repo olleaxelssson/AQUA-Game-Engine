@@ -371,6 +371,50 @@ These scripts are in `GameScripts/`. Right-click one and select **Edit script** 
 
 To use another editor only once, right-click a script and select **Open with**. The choice is in the file `Studio.editor`. Without it, Windows chooses the program.
 
+## Use the Script collector
+
+The collector has 300 more scripts, and it keeps the ones that you want to use again. They are in `ScriptCollector/`, with one folder for each category. They are not in **Add component**, and they are not part of your game until you take one.
+
+1. Select an object.
+2. Open **Tools → Script collector**.
+3. Open a category, or write a word in **Find script...**. The search also looks in the descriptions.
+4. Click **+** at the script. You can also drag it to an object, or double-click it.
+
+AQUA copies the file to `GameScripts/`, adds it to the object and builds the scripts. The object has its fields when the status line shows **Scripts loaded**. After that, the script is one of your own: you can change it, and the one in the collector stays the same. AQUA never writes over a script that your game has. A yellow picture shows that your game has the script.
+
+| Category | Scripts | Examples |
+|---|---|---|
+| 2D games | 11 | Edge walker, brick, paddle, a view that scrolls |
+| Camera | 13 | Shake, zoom, head bob, binoculars |
+| Color and light | 13 | Rainbow, flicker, police lights, motion light |
+| Combat | 17 | Critical hits, combos, bombs, shock wave |
+| Effects | 16 | Fire, smoke, fireworks, snow, lightning |
+| Enemies | 16 | Zombie, bull, thief, bat, guard |
+| Items and money | 15 | Chests, a bank, upgrades, fishing, quests |
+| Logic | 18 | And, or, not, delays, counters, dice |
+| Movement | 21 | Zigzag, spiral, bounce, follow, elevator |
+| Physics | 16 | Forces, gravity, bumpers, kicks |
+| Platforms and traps | 15 | Spikes, saws, axes, sinking platforms, lifts |
+| Player | 19 | Air dash, wall jump, invisibility, extra lives |
+| Puzzles | 13 | Codes, light rays, Simon says, push blocks |
+| Rotation | 21 | Windmill, metronome, compass, gears |
+| Screen | 17 | Number bars, credits, countdown, hit marker |
+| Size | 18 | Breathing, squash, grow in, bloom |
+| Sound | 11 | Random sounds, alarm, motor, radio |
+| Triggers | 17 | Plates, sensors, timed buttons, gaze |
+| World and weather | 13 | Bed, storm, fog, tide, level door |
+
+### Save a script in the collector
+
+1. Click **Save a script...** in the collector. You can also right-click a script in **Tools → Scripts** and select **Save to collector...**. The menu of a component in the Inspector has it too.
+2. Select the script and the category. Write a new name to make a new category. At the start it is **My scripts**.
+3. Click **Save**.
+
+When the collector has the script already, the button is **Replace**. The old file goes to the Recycle Bin. To take a script out, right-click it and select **Remove from collector**. Your game keeps its copy.
+
+- A few scripts count something for others. `HealthComponent` adds 1 to the number `deaths` each time the health of the player is 0. `ExtraLivesComponent`, `DropOnDeathComponent` and `DeathScreenComponent` use it.
+- A script that must have a name, a sound or a Lamp says so in the Console when you click **Play**.
+
 ## Make a script
 
 A script is a C++ file in `GameScripts/` that makes one component type.

@@ -1,5 +1,5 @@
 # Scripts load again while AQUA is open: a new one, a changed one that waits for Stop, and one with an error that keeps the last.
-# The build itself is a stand-in that gives the next ready file. TestScripts.ps1 -Build runs the real one too.
+# Then the Script collector. The build itself is a stand-in that gives the next ready file. TestScripts.ps1 -Build runs the real one too.
 param([switch]$Build)
 $EngineRoot=Split-Path $PSScriptRoot -Parent
 $ErrorActionPreference='Stop'
@@ -81,6 +81,32 @@ try{
     if(!$p.HasExited){$p.Kill();$p.WaitForExit()}
     Get-ChildItem ([IO.Path]::GetTempPath()) -Filter "AQUA-scripts-$($p.Id)-*.dll" | Remove-Item
 }
+# Script collector: + copies a script into GameScripts and adds it to the selected object. Saving puts the changed file in a category
+# of your own in place of the old one, and Remove leaves the one in GameScripts.
+New-Item "$root/ScriptCollector/Motion" -ItemType Directory | Out-Null
+(Get-Content "$root/1.cpp" -Raw).Replace('Lifter','Lifted') | Set-Content "$root/ScriptCollector/Motion/Lifted.cpp" -Encoding ascii
+Remove-Item "$root/Studio.scripts","$root/GameScripts/Old.cpp"
+function Use-Collector($clicks){
+    'spawn box' | Set-Content "$root/start.txt" -Encoding ascii
+    'save' | Set-Content "$root/then.txt" -Encoding ascii
+    $frames=20+10*$clicks.Split('|').Count
+    $p=Start-Process $studio -WorkingDirectory $root -WindowStyle Hidden -PassThru -ArgumentList "--d3d11 --ui-test --run start.txt --then $frames then.txt --clicks `"$clicks`" --screenshot collector --screenshot-frame $($frames+30)"
+    $null=$p.Handle
+    if(!$p.WaitForExit(60000)){$p.Kill();throw 'AQUA did not finish with the collector'}
+    if($p.ExitCode){throw "AQUA ended with $($p.ExitCode) in the collector"}
+}
+$open='tools|script collector|category:Motion'
+Use-Collector "$open|use:Lifted"
+if(!(Test-Path "$root/GameScripts/Lifted.cpp")){throw 'The script did not go to GameScripts'}
+if(!(Get-ChildItem $root -Filter *.level -Recurse | Select-String -Quiet 'Lifted')){throw 'The object did not get the script'}
+Add-Content "$root/GameScripts/Lifted.cpp" '// Mine'
+Use-Collector "$open|use:Lifted|save script|script to save|save:Lifted|save to collector"
+if(!(Select-String -Quiet 'Mine' "$root/GameScripts/Lifted.cpp")){throw 'The collector wrote over a script of the game'}
+if(!(Select-String -Quiet 'Mine' "$root/ScriptCollector/My scripts/Lifted.cpp")){throw 'The script was not saved'}
+if(Test-Path "$root/ScriptCollector/Motion/Lifted.cpp"){throw 'The collector has the script twice'}
+Use-Collector 'tools|script collector|category:My scripts|right:script:Lifted|remove collected'
+if(Test-Path "$root/ScriptCollector/My scripts/Lifted.cpp"){throw 'The script was not removed'}
+if(!(Test-Path "$root/GameScripts/Lifted.cpp")){throw 'Remove took the script out of the game'}
 if($Build){
     $file="$EngineRoot/GameScripts/ReloadCheck.cpp"
     try{
@@ -95,4 +121,4 @@ if($Build){
         cmd /c "$EngineRoot\Scripts\BuildScripts.cmd" | Out-File "$root/build-after.log"
     }
 }
-Write-Output 'Scripts loaded again while AQUA was open, also by themselves after a file was saved'
+Write-Output 'Scripts loaded again while AQUA was open, also by themselves after a file was saved. The collector gave, saved and removed one'

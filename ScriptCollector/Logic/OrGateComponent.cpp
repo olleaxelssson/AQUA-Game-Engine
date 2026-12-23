@@ -1,0 +1,22 @@
+#include <engine/component.hpp>
+#include <engine/math.hpp>
+using namespace engine;
+namespace {
+struct Code : Behaviour {
+    int first, second, channel;
+    bool sent = false;
+    explicit Code(const Component& c) : first(int(c.values.at("first"))), second(int(c.values.at("second"))), channel(int(c.values.at("channel"))) {}
+    void tell(bool now) {
+        if (channel && now != sent)
+            world->send(channel, sent = now);
+    }
+    void update(float) override { tell(world->on(first) || world->on(second)); }
+};
+Script script({"OrGateComponent",
+               "On while one of two channels is on, or both",
+               {{"first", 1, 1, 64, true, "The first channel"},
+                {"second", 2, 1, 64, true, "The second channel"},
+                {"channel", 3, 0, 64, true, "On while one of them is on"}},
+               ComponentType::Needs::Nothing,
+               makeBehaviour<Code>});
+}

@@ -22,7 +22,7 @@ struct Code : Behaviour {
     }
     void update(float dt) override {
         const float before = age;
-        age = std::min(seconds, age + dt * (1 + world->air().rain));
+        age = std::min(seconds, age + dt * (1 + std::max(world->air().rain, world->air().lastRain)));
         if (int(age / seconds * 5) != int(before / seconds * 5))
             grow();
         if (age < seconds || !world->walker())

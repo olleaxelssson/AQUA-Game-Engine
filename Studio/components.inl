@@ -2,7 +2,7 @@
     // GameScripts that registers a component type. AQUA writes it, and BuildScripts.cmd compiles all of them to build/GameScripts.dll.
     char componentQuery[41]{};
     std::optional<Component> copiedComponent;
-    std::vector<std::string> scriptFiles; // Names in GameScripts. Read when the Add component list opens.
+    std::vector<std::string> scriptFiles; // Names in GameScripts. See readScriptFiles.
     // The scripts call the engine in this program, so their file can be replaced while nothing plays.
     HMODULE scriptCode = nullptr;
     fs::path scriptCopy; // The build cannot write to a file in use, so a copy is loaded.
@@ -60,9 +60,8 @@
                 out = file;
         return out;
     }
-    void editScript(const std::string& name) { editScript(name, codeEditor); }
-    void editScript(const std::string& name, const fs::path& program) {
-        const auto path = scriptFile(name);
+    void editScript(const std::string& name) { editScript(scriptFile(name), codeEditor); }
+    void editScript(const fs::path& path, const fs::path& program) {
         const auto open = [&](const wchar_t* what, const std::wstring& with) {
             return automated || reinterpret_cast<intptr_t>(ShellExecuteW(nullptr, L"open", what, with.empty() ? nullptr : with.c_str(), nullptr, SW_SHOWNORMAL)) > 32;
         };
@@ -76,12 +75,17 @@
         if (!open(path.c_str(), {}))
             open(L"notepad.exe", L"\"" + path.wstring() + L"\""); // No program for .cpp files.
     }
-    void scriptItems(const std::string& name) { // Of a menu.
+    void scriptItems(const fs::path& path) { // Of a menu.
         if (ui::MenuItem("Edit script"))
-            editScript(name);
+            editScript(path, codeEditor);
         if (Menu menu("Open with", Menu::Inside); menu)
             if (auto program = editorItems(false))
-                editScript(name, *program);
+                editScript(path, *program);
+    }
+    void saveItem(const std::string& name) { // Of a menu.
+        if (ui::MenuItem("Save to collector..."))
+            attempt([&] { askToSave(name); });
+        check.mark("save to collector...");
     }
     static void freeForPlayer(Object& o, const ComponentType* type) {
         if (type && type->player) // The player has a body of its own.
@@ -134,6 +138,27 @@
             select(object);
         addComponent(type);
         message = type + " on " + level.objects[object].name;
+        takeScript(type);
+    }
+    // A row of a list of scripts. Drag it to an object, or double-click it. room: for a button at its right end.
+    void scriptRow(const std::string& name, const std::string& help, const char* picture, unsigned color, float room) {
+        const float s = scaleFactor(), size = ui::GetFontSize() * 11 / 13, left = 36 * s, right = ui::GetContentRegionAvail().x - room - 6 * s;
+        const float high = ui::GetFont()->CalcTextSizeA(size, FLT_MAX, right - left, help.c_str()).y + ui::GetTextLineHeight() + 14 * s;
+        ui::SetNextItemAllowOverlap();
+        ui::Selectable("##script", false, ImGuiSelectableFlags_AllowDoubleClick, {0, high});
+        check.mark("script:" + name);
+        const auto a = ui::GetItemRectMin();
+        auto* d = ui::GetWindowDrawList();
+        icon(d, {a.x + 18 * s, a.y + 6 * s + ui::GetTextLineHeight() / 2}, picture, ui::GetColorU32(rgb(color)), 15 * s);
+        d->AddText(strong, ui::GetFontSize(), {a.x + left, a.y + 6 * s}, ui::GetColorU32(ImGuiCol_Text), name.c_str());
+        d->AddText(nullptr, size, {a.x + left, a.y + 8 * s + ui::GetTextLineHeight()}, ui::GetColorU32(ImGuiCol_TextDisabled), help.c_str(), nullptr, right - left);
+        if (!sim && ui::IsItemHovered() && ui::IsMouseDoubleClicked(0))
+            attempt([&] { addComponent(name), takeScript(name); });
+        if (!sim && ui::BeginDragDropSource()) {
+            ui::SetDragDropPayload("STUDIO_SCRIPT", name.data(), name.size());
+            ui::Text("%s", name.c_str());
+            ui::EndDragDropSource();
+        }
     }
     void scriptPanel() {
         if (!scriptsOpen)
@@ -157,28 +182,13 @@
                         continue;
                     ui::PushID(t.name.c_str());
                     any = true;
-                    const float wide = ui::GetContentRegionAvail().x, size = ui::GetFontSize() * 11 / 13, left = 36 * s, right = files ? wide - ui::GetFrameHeight() - 6 * s : wide - 6 * s;
-                    const float high = ui::GetFont()->CalcTextSizeA(size, FLT_MAX, right - left, t.help.c_str()).y + ui::GetTextLineHeight() + 14 * s;
-                    ui::SetNextItemAllowOverlap();
-                    ui::Selectable("##script", false, ImGuiSelectableFlags_AllowDoubleClick, {0, high});
-                    check.mark("script:" + t.name);
-                    if (!sim && ui::IsItemHovered() && ui::IsMouseDoubleClicked(0))
-                        attempt([&] { addComponent(t.name); });
-                    if (!sim && ui::BeginDragDropSource()) {
-                        ui::SetDragDropPayload("STUDIO_SCRIPT", t.name.data(), t.name.size());
-                        ui::Text("%s", t.name.c_str());
-                        ui::EndDragDropSource();
-                    }
+                    scriptRow(t.name, t.help, files ? "script" : "cube", files ? 0xffcb76 : 0x63e1cf, files ? ui::GetFrameHeight() : 0);
                     if (files)
                         ui::OpenPopupOnItemClick("script menu", ImGuiPopupFlags_MouseButtonRight);
                     if (Menu menu("script menu", Menu::Mouse); menu) {
-                        scriptItems(t.name);
+                        scriptItems(scriptFile(t.name));
+                        saveItem(t.name);
                     }
-                    const auto a = ui::GetItemRectMin();
-                    auto* d = ui::GetWindowDrawList();
-                    icon(d, {a.x + 18 * s, a.y + 6 * s + ui::GetTextLineHeight() / 2}, files ? "script" : "cube", ui::GetColorU32(rgb(files ? 0xffcb76 : 0x63e1cf)), 15 * s);
-                    d->AddText(strong, ui::GetFontSize(), {a.x + left, a.y + 6 * s}, ui::GetColorU32(ImGuiCol_Text), t.name.c_str());
-                    d->AddText(nullptr, size, {a.x + left, a.y + 8 * s + ui::GetTextLineHeight()}, ui::GetColorU32(ImGuiCol_TextDisabled), t.help.c_str(), nullptr, right - left);
                     if (files) {
                         rowItem(-ui::GetFrameHeight());
                         if (button("##edit", "file"))
@@ -681,8 +691,10 @@
                     edit = [k](auto& list) { std::swap(list[k], list[k - 1]); };
                 if (ui::MenuItem("Move down", nullptr, false, k + 1 < o.components.size()))
                     edit = [k](auto& list) { std::swap(list[k], list[k + 1]); };
-                if (script)
-                    scriptItems(c.type);
+                if (script) {
+                    scriptItems(scriptFile(c.type));
+                    saveItem(c.type);
+                }
                 ui::Separator();
                 if (dangerItem("Remove"))
                     edit = [k](auto& list) { list.erase(list.begin() + k); };
@@ -735,16 +747,19 @@
             history(std::move(old));
         }
     }
+    void readScriptFiles() {
+        scriptFiles.clear();
+        std::error_code ec;
+        for (auto& e : fs::directory_iterator(engineRoot / "GameScripts", ec))
+            if (e.path().extension() == ".cpp" && validComponentName(e.path().stem().string()))
+                scriptFiles.push_back(e.path().stem().string());
+        std::sort(scriptFiles.begin(), scriptFiles.end());
+    }
     void addComponentButton() { // At the bottom of the Inspector, under the fields that scroll.
         ui::Spacing();
         if (button("Add component", "plus", Look::Filled, ui::GetContentRegionAvail().x / scaleFactor())) {
             componentQuery[0] = 0;
-            scriptFiles.clear();
-            std::error_code ec;
-            for (auto& e : fs::directory_iterator(engineRoot / "GameScripts", ec))
-                if (e.path().extension() == ".cpp" && validComponentName(e.path().stem().string()))
-                    scriptFiles.push_back(e.path().stem().string());
-            std::sort(scriptFiles.begin(), scriptFiles.end());
+            readScriptFiles();
             ui::OpenPopup("Add component list");
         }
         check.mark("add component");

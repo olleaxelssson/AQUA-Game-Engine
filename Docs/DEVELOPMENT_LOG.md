@@ -2,6 +2,16 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-23 (112) — Script collector with 300 scripts
+
+- **New, asked by Olle.** **Tools > Script collector** has 300 basic scripts in 19 categories, with a search. **+**, a drag or a double-click copies one into `GameScripts`, adds it to the object and builds. They are not in **Add component** before that, and not in the build.
+- **Save a script...** keeps a script of the game in the collector, in a category of your own. It asks before it replaces one, and the old file goes to the Recycle Bin.
+- The files are in `ScriptCollector/<category>/`. As in `GameScripts`, they have no comments, and each field has a help text.
+- **Fixed.** A script that reads the rain or the snow saw none when its object came before the one with the Weather. `air().lastRain` and `lastSnow` have the weather of the step before. `CropGrowthComponent` uses it now.
+- A script can set `air().hour`, such as a bed that makes it morning. The Day goes on from there.
+- `HealthComponent` counts `deaths`.
+- Checks: the new test `collector` runs each script in a small level with a player who walks and presses all keys, and in the same level without the script. It fails when a script stops, changes nothing, or has a field without help. It does not judge if a script feels good to play. `Scripts/TestScripts.ps1` takes, saves and removes a script in the editor.
+
 ## 2026-12-23 (111) — Add objects with the right mouse button
 
 - **Changed, asked by Olle.** The rows of pictures above the hierarchy are gone, so the list has more room. Right-click below the list for **Group**, **3D object**, **2D object** (in a 2D level) and **Import a model...**.

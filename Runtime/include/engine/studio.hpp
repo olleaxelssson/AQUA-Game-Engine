@@ -317,6 +317,7 @@ struct Air {
     float hour = -1;          // 0 to 24. Negative: the level's own sun and sky stay.
     float rain = 0, snow = 0; // 0 to 1.
     float clouds = 0;         // The part of the sky that they cover, 0 to 1.
+    float lastRain = 0, lastSnow = 0; // Of the step before: a component can come before the one that makes the weather.
     float wet = 0;            // What lies open, 0 to 1. Rain makes it wet, and it dries after that.
     float white = 0;          // The snow that lies there, 0 to 1. It melts after the snowfall, and faster in rain.
     double seconds = 0;       // Moves the drops and the clouds.

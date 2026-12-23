@@ -513,6 +513,8 @@ struct Day : Behaviour {
     explicit Day(const Component& c) : hour(c.values.at("hour")), minutes(c.values.at("minutes")), channel(channelOf(c)) {}
     void start() override { update(0); }
     void update(float dt) override {
+        if (dt > 0) // Another component can set the time, such as a bed.
+            hour = std::fmod(std::max(world->air().hour, 0.f), 24.f);
         if (minutes > 0)
             hour = std::fmod(hour + dt * 24 / (minutes * 60), 24.f);
         world->air().hour = hour;
@@ -1536,7 +1538,8 @@ std::optional<Air> Components::light(Level& level) const {
 }
 void Components::step(float dt, const Character* walker) {
     auto& d = *data;
-    d.air.rain = d.air.snow = d.air.clouds = 0, d.air.seconds += dt, d.steps++;
+    d.air.lastRain = std::exchange(d.air.rain, 0.f), d.air.lastSnow = std::exchange(d.air.snow, 0.f);
+    d.air.clouds = 0, d.air.seconds += dt, d.steps++;
     d.rumble = {}, d.boost = {1, 1, 1, 1}, d.carry = {}, d.shake = 0, d.last = dt, d.safe = false, d.zoom = 1;
     d.rode = std::exchange(d.ride, {}), d.crouch.reset();
     d.concealed = std::exchange(d.conceal, 1.f), d.slowing = d.exposure = 1, d.fog = 0;
