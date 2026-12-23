@@ -2,6 +2,16 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-23 (90) — Smaller exported games
+
+- `data.pack` is now compressed with Deflate (miniz, from bimg, MIT license). A file that would not become 10% smaller stays as it is. The format is `AQUAPAK2`. An older exported game has its own program, so it still works. `Scripts/Unpack.ps1` reads the new format only.
+- An export copies only the parts of the C++ runtime that `Player.exe` names. `concrt140.dll`, `msvcp140_1.dll`, `msvcp140_atomic_wait.dll` and `msvcp140_codecvt_ids.dll` are not used by it.
+- Measured: the pack of a small game: 900 to 229 KB. The full game folder: 8.9 to 7.8 MB. The pack of the Forest level: 7.6 to 6.2 MB, because its models contain PNG pictures.
+- To read all files of the Forest pack takes 16 ms, 10 ms as loose files. To write it takes 0.3 s.
+- Passed: all 11 CTest cases, TestExport, TestLevels, TestRegions, TestCutscene, TestCharacter, TestWeather, TestCreate, TestParents, TestStudio, TestDeveloper. The core test also reads a damaged pack, which is refused. An exported Forest game looked right.
+- TestParents failed once while three other suites ran at the same time: the camera of one game was turned. It passed twice alone. The likely cause is mouse movement that reached the window. Run it alone.
+- Not done: smaller pictures (such as BC7 or KTX2), and a check that finds each damaged byte. Most of a small game is the program itself, 6.5 MB.
+
 ## 2026-12-23 (89) — Hills hide what is behind them
 
 - Terrain now hides objects, plants, characters and its own far parts. `underTerrain` makes a mesh of 32 x 32 squares that is nowhere above the field, so it hides nothing that the camera can see. It is made again when the heights change.

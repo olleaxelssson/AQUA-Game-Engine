@@ -1,15 +1,17 @@
-// One file with all the files of a game. "AQUAPAK1", the number of files, then for each its name, place and size, then
-// their bytes. Numbers are 64-bit, the lowest byte first. Not compressed: pictures and sounds already are.
+// One file with all the files of a game. "AQUAPAK2", the number of files, then for each its name, place, size in the pack
+// and own size, then their bytes. Numbers are 64-bit, the lowest byte first. When the sizes differ, the bytes are compressed
+// with Deflate. Pictures and sounds already are, so most of them stay as they were.
 #include "internal.hpp"
+#include <tinyexr/deps/miniz/miniz.h>
 #include <fstream>
 #include <map>
 #include <stdexcept>
 namespace engine {
 namespace fs = std::filesystem;
 namespace {
-constexpr char magic[] = "AQUAPAK1";
+constexpr char magic[] = "AQUAPAK2";
 struct Place {
-    uint64_t at, size;
+    uint64_t at, stored, size;
 };
 struct {
     fs::path file, folder;
@@ -37,10 +39,16 @@ std::string readFile(const fs::path& file, bool text) {
     std::ifstream in(packed ? pack.file : file, std::ios::binary | std::ios::ate);
     if (!in)
         fail("Cannot open ");
-    std::string bytes(size_t(packed ? packed->size : uint64_t(in.tellg())), '\0');
+    std::string bytes(size_t(packed ? packed->stored : uint64_t(in.tellg())), '\0');
     in.seekg(std::streamoff(packed ? packed->at : 0));
     if (!in.read(bytes.data(), std::streamsize(bytes.size())))
         fail("Cannot read ");
+    if (packed && packed->stored != packed->size) {
+        std::string whole(size_t(packed->size), '\0');
+        if (tinfl_decompress_mem_to_mem(whole.data(), whole.size(), bytes.data(), bytes.size(), 0) != whole.size())
+            fail("Damaged in the pack: ");
+        bytes = std::move(whole);
+    }
     if (text)
         std::erase(bytes, '\r');
     return bytes;
@@ -56,21 +64,27 @@ void writePack(const fs::path& folder, const fs::path& file) {
         for (int i = 0; i < 8; i++)
             out.put(char(v >> 8 * i));
     };
-    uint64_t at = 16;
-    for (auto& [name, from] : files)
-        at += 24 + name.size();
-    out.write(magic, 8);
-    number(files.size());
+    std::map<std::string, Place> places;
+    auto list = [&] { // First without the places, to keep room for them.
+        out.seekp(0);
+        out.write(magic, 8);
+        number(files.size());
+        for (auto& [name, from] : files) {
+            auto& p = places[name];
+            number(name.size()), out << name, number(p.at), number(p.stored), number(p.size);
+        }
+    };
+    list();
     for (auto& [name, from] : files) {
-        auto size = fs::file_size(from);
-        number(name.size()), out << name, number(at), number(size);
-        at += size;
+        auto bytes = readFile(from);
+        std::string small(bytes.size() / 10 * 9, '\0'); // What does not fit is not worth the work at each start.
+        small.resize(tdefl_compress_mem_to_mem(small.data(), small.size(), bytes.data(), bytes.size(), int(tdefl_create_comp_flags_from_zip_params(9, -15, 0))));
+        auto& stored = small.empty() ? bytes : small;
+        places[name] = {uint64_t(out.tellp()), stored.size(), bytes.size()};
+        out << stored;
     }
-    for (auto& [name, from] : files)
-        out << readFile(from);
+    list();
     out.flush();
-    if (uint64_t(out.tellp()) != at)
-        throw std::runtime_error("A file changed while it was packed into " + file.string());
 }
 void openPack(const fs::path& file, const fs::path& folder) {
     std::ifstream in(file, std::ios::binary);
@@ -95,8 +109,8 @@ void openPack(const fs::path& file, const fs::path& folder) {
         need(length > 0 && length < 32768);
         std::string name(size_t(length), '\0');
         need(bool(in.read(name.data(), std::streamsize(length))));
-        Place p{number(), number()};
-        need(p.at <= all && p.size <= all - p.at);
+        Place p{number(), number(), number()};
+        need(p.at <= all && p.stored <= all - p.at && p.size / 1100 <= p.stored); // Deflate makes nothing smaller than that.
         files[name] = p;
     }
     pack = {fs::absolute(file), fs::absolute(folder).lexically_normal(), std::move(files)};

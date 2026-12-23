@@ -2478,7 +2478,20 @@ int run(int argc, char** argv) {
                 CHECK(readModel("exit-test/away/sub/BEACON.gltf#mesh0.0").size() == readModel((assets / "beacon.gltf").string() + "#mesh0.0").size())
                 CHECK(readFile("exit-test/away/x/../empty.txt").empty() && rejects([] { readFile("exit-test/away/none.txt"); }))
                 CHECK(readFile("exit-test/game/game.level") == readFile("exit-test/away/game.level"))
+                uintmax_t loose = 0;
+                for (auto& e : fs::recursive_directory_iterator("exit-test/game"))
+                    loose += e.is_regular_file() ? e.file_size() : 0;
                 auto whole = readFile("exit-test/all.pack");
+                std::cout << "Packed " << loose << " bytes into " << whole.size() << "\n";
+                CHECK(whole.size() < loose * 9 / 10)
+                { // The bytes of a damaged file do not come out.
+                    auto bad = whole;
+                    std::fill(bad.begin() + bad.size() / 20, bad.end(), '\xff');
+                    std::ofstream("exit-test/bad.pack", std::ios::binary) << bad;
+                    openPack("exit-test/bad.pack", "exit-test/away");
+                    CHECK(rejects([] { readFile("exit-test/away/game.level"); }))
+                    openPack("exit-test/all.pack", "exit-test/away");
+                }
                 for (size_t size : {size_t(0), size_t(7), size_t(20), whole.size() - 1}) {
                     std::ofstream("exit-test/cut.pack", std::ios::binary) << whole.substr(0, size);
                     CHECK(rejects([] { openPack("exit-test/cut.pack", "exit-test/away"); }))

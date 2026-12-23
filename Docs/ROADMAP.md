@@ -152,7 +152,7 @@ Use the [runtime tests](../Scripts/BuildEngine.cmd) for engine changes. Check ed
 |---|---|
 | Standalone runtime without Studio | Done | `Player` runs the levels of a game with physics, components, scripts and cutscenes, in first person or from behind an Avatar. |
 | Saved progress in exported games | Done | `engine::Progress` in `engine/world.hpp`: level, place, kept values and changed objects, also in regions. A core test and TestLevels cover it. See [Export.md](Export.md). Open: several saved games, playing characters' clips, the state of levels that the player left. |
-| Asset packaging and project configuration | Done | `packLevel` collects the files that a level uses, and `writePack` puts them in one `data.pack`. Exported games have a Settings menu and the project's `Icon.png` (TestLevels). Open: compression. |
+| Asset packaging and project configuration | Done | `packLevel` collects the files that a level uses, and `writePack` puts them in one compressed `data.pack`. Exported games have a Settings menu and the project's `Icon.png` (TestLevels). Open: compressed pictures. |
 | Windows export from the editor | Done | File, Export game. The folder has the C++ runtime and the licenses. See [Export.md](Export.md). Open: a signature. |
 
 ## Audit, 2026-12-21

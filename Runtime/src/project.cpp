@@ -388,8 +388,13 @@ void exportGame(Level level, const Game& game, const fs::path& engine, const fs:
         fs::copy_file(bin / "Player.exe", folder / (game.name + ".exe"), fs::copy_options::overwrite_existing);
         if (icon)
             setIcon(folder / (game.name + ".exe"), std::move(*icon));
-        for (auto& dll : fs::directory_iterator(bin / "redist")) // The C++ runtime, which not every computer has.
-            fs::copy_file(dll.path(), folder / dll.path().filename(), fs::copy_options::overwrite_existing);
+        // The parts of the C++ runtime that the program names. Not every computer has them.
+        auto program = readFile(bin / "Player.exe");
+        auto lower = [](std::string s) { return std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return char(std::tolower(c)); }), s; };
+        program = lower(std::move(program));
+        for (auto& dll : fs::directory_iterator(bin / "redist"))
+            if (program.find(lower(dll.path().filename().string())) != std::string::npos)
+                fs::copy_file(dll.path(), folder / dll.path().filename(), fs::copy_options::overwrite_existing);
     } catch (...) {
         std::error_code ec;
         fs::remove_all(fresh, ec);
