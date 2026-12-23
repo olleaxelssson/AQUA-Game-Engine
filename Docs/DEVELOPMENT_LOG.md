@@ -2,6 +2,27 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-23 (68) — The 33 FPS limit: found and removed
+
+- Cause: `WaitForInputIdle(GetCurrentProcess(), 16)` in the window loop of bgfx's example code (`examples/common/entry/entry_windows.cpp`). The render thread called it one time per frame. It returns immediately when Windows sees the process as idle. If not, it waits for the full 16 ms. AQUA, the Player, the games and Canopy all use this loop.
+- Why 33 FPS: the default Windows timer ticks each 15.6 ms, so a wait of 16 ms takes two ticks, about 31 ms. With a 1 ms timer it takes 16 ms, which gives 60 FPS.
+- Why only sometimes: Windows decides the state when the window starts. Windows without focus, and windows that lose the focus to another new window, stay "not idle" most often. The same start can give both results. A resize or a new focus can release it, also in the middle of a run. What exactly in Windows decides this is not known.
+- Evidence: a stack sample of an unmodified Canopy.exe in a limited run shows the render thread in this call. That run had 33.8 and 33.9 FPS in two stages, then became free and had 171 and 131. In a small copy of the loop with 4 ms of work, all 9 "not idle" windows took 31.2 ms per frame with the call. The 18 windows without the call took 4.0 ms, also the one that was "not idle".
+- One change at a time, with a forced wait of the same length at 1920 x 1080: profiler off is still 33 FPS. Direct3D 12 is also 32 FPS and Vulkan 59. `timeBeginPeriod(1)` gave 60 FPS only in the first stage, then 33. So the timer, the profiler, the driver, Reflex and Present are not the cause.
+- The GPU time of a limited run (about 30 ms) was wrong on Direct3D 11: it includes the wait. Direct3D 12 reported 4.3 ms for the same wait.
+- Fix: the call is gone. `bgfx::renderFrame()` already waits for the next frame, so the loop does not spin.
+- `Scripts/TestCanopy.ps1` fails when Canopy.exe contains this call. It fails with the old program. The FPS limits of the check did not change.
+- Verified on an RTX 3050 OEM, Direct3D 11, 10,000 trees, 10 starts per size (hidden, normal and without focus, resize after 0.45 or 2 s): 0 of 30 runs limited. Before, 4 of 10 at 2560 x 1440.
+
+| Size | FPS | 1% low | p95 ms | p99 ms | GPU ms | GPU use |
+|---|---|---|---|---|---|---|
+| 1280 x 720 | 310.4 | 235.3 | 3.51 | 3.73 | 3.04 | 87% |
+| 1920 x 1080 | 181.8 | 149.9 | 5.92 | 6.16 | 5.32 | 90% |
+| 2560 x 1440 | 118.6 | 98.0 | 8.85 | 9.46 | 8.25 | 92% |
+
+- Also passed: Canopy on Direct3D 12, Vulkan and OpenGL, TestStudio, TestDeveloper, TestExport, TestSwitch, TestCanopy and CTest.
+- Export games again to get the fix: an exported game keeps its old Player.exe.
+
 ## 2026-12-23 (67) — Canopy at 1920 x 1080, and a stricter check for limited runs
 
 - `Scripts/TestCanopy.ps1` also fails when Grove is less than 1.05 times as fast as Canopy. One run at 33 FPS passed before, because its last stage stalled. In 153 stored runs, limited runs reached a ratio of 1.04 and sound runs start at 1.06.

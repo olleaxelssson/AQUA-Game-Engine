@@ -521,8 +521,8 @@ namespace entry
 			{
 				bgfx::renderFrame();
 
+				// No WaitForInputIdle here: when Windows does not see the process as idle, it holds every frame for 16 to 31 ms.
 				s_xinput.update(m_eventQueue);
-				WaitForInputIdle(GetCurrentProcess(), 16);
 
 				while (0 != PeekMessageW(&msg, NULL, 0U, 0U, PM_REMOVE) )
 				{

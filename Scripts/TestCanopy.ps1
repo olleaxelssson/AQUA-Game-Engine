@@ -4,6 +4,8 @@ $root = Split-Path $PSScriptRoot
 if (!$Run) {
     $bin = Join-Path $root 'build/cmake/bgfx'
     $results = Join-Path $root 'Projects/Canopy/Results'
+    # This call held some runs at 33 fps, but only when a start went wrong (log entry 68). So look for the call itself.
+    if ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$bin/Canopy.exe")).Contains('WaitForInputIdle')) { throw 'Canopy.exe waits in WaitForInputIdle' }
     $before = @(Get-ChildItem $results -Directory -ErrorAction SilentlyContinue).Name
     $process = Start-Process "$bin/Canopy.exe" -WorkingDirectory $bin -WindowStyle Hidden -PassThru -ArgumentList '--d3d11 --auto-exit'
     if (!$process.WaitForExit(300000)) { throw 'Canopy timed out' }
