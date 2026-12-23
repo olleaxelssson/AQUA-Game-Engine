@@ -2,6 +2,16 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-23 (82) — Clouds throw shadows
+
+- The clouds of **Weather** throw soft shadows that move over the ground and all objects. The ground reads the same noise as the sky, in the direction of the sun, so it is dark exactly where a cloud covers the sun. The noise is in `Runtime/shaders/clouds.sh`.
+- The clouds are now 100 m wide pieces at a fixed place in the world. Before, they went along with the player.
+- `clouds` no longer makes all sunlight weaker. The shadow does that: it takes 65 % of the sunlight.
+- The shadow leaves out the two finest layers of the noise. That made it 0.07 ms in place of 0.4 ms (1920 x 1080, RTX 3050, Direct3D 11, half of the picture is ground).
+- Passed: core, GPU tests on Direct3D 11, Vulkan and OpenGL, TestWeather, TestStudio, TestExport, TestDeveloper. The GPU test compares the ground with the sky at 24 places.
+- Open: the OpenGL GPU test failed one time during this work, and passed 25 of 25 times at the end. The cause is not known.
+- Not done: no shadows on smoke, pictures and fog.
+
 ## 2026-12-23 (81) — The controller vibrates
 
 - New component **Rumble**, and `world->rumble(strong, weak)` for scripts. In each step the strongest request counts.

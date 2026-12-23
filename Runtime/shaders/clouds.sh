@@ -1,0 +1,23 @@
+// The clouds of the sky, and the shadows that they throw.
+uniform vec4 u_clouds;   // x the part of the sky, y the wind, z sunlight
+float hash(vec2 p){ // "Hash without Sine" by Dave Hoskins, MIT License, https://www.shadertoy.com/view/4djSRW
+    vec3 q=fract(p.xyx*0.1031);
+    q+=dot(q,q.yzx+33.33);
+    return fract((q.x+q.y)*q.z);
+}
+float noise(vec2 p){
+    vec2 i=floor(p),f=fract(p);
+    f=f*f*(3.0-2.0*f);
+    return mix(mix(hash(i),hash(i+vec2(1.0,0.0)),f.x),mix(hash(i+vec2(0.0,1.0)),hash(i+vec2(1.0,1.0)),f.x),f.y);
+}
+float cloud(vec2 p,bool fine){ // Small parts move faster, so the shapes change. Without the fine parts, their mean.
+    float wind=u_clouds.y;
+    float n=0.5*noise(p+vec2(wind,0.0))+0.25*noise(p*2.03+vec2(wind*2.4,7.3))+0.125*noise(p*4.1+vec2(wind*5.5,1.7));
+    if(fine) n+=0.0625*noise(p*8.3+vec2(wind*12.0,9.1))+0.0312*noise(p*16.7+vec2(wind*26.0,3.9));
+    else n+=0.0469;
+    float edge=mix(0.72,-0.05,u_clouds.x);
+    return smoothstep(edge,edge+0.24,n/0.9687);
+}
+// Where the ray from a point in direction d meets the clouds. One unit is 100 m, so a cloud moves over when the player walks.
+vec2 cloudPlace(vec3 d,vec3 from){return d.xz/(d.y+0.12)*1.6+from.xz*0.01;}
+float cloudCover(vec3 d,vec2 place,bool fine){return cloud(place,fine)*smoothstep(0.02,0.22,d.y)*min(1.0,u_clouds.x*8.0);}

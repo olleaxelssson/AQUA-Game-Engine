@@ -2517,7 +2517,7 @@ int run(int argc, char** argv) {
             CHECK(startAir(l).clouds == 1 && startAir(l).rain == 0)
             auto clear = l;
             setAir(now, l, startAir(l)), setAir(clear, l, {.hour = 12});
-            CHECK(std::abs(now.sunlight - clear.sunlight / 2) < 1e-4f && now.look.fog == clear.look.fog)
+            CHECK(now.sunlight == clear.sunlight && now.look.fog == clear.look.fog)
             setAir(now, l, startAir(l)), setAir(now, l, {}); // The editor's way back.
             CHECK(now.sun.y == l.sun.y && now.zenith.r == l.zenith.r && now.look.fog == l.look.fog && startAir({}).hour < 0)
             l.objects.clear(), l.lights.pop_back(), l.lights[0].channel = 0;

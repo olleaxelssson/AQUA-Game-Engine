@@ -27,6 +27,7 @@ uniform vec4 u_lightCone[16];  // x cos inner, y cos outer, z first shadow map +
 uniform vec4 u_emissive;
 uniform vec4 u_maps; // w: full texture radius in meters, zero uses automatic mip selection
 uniform vec4 u_fog;   // x density, y base height, z 1 / height falloff, w sun glow
+#include "clouds.sh"
 #ifdef IMPOSTOR
 #include "impostor_sample.sh"
 #ifdef AFTER_DEPTH
@@ -202,6 +203,7 @@ void main(){
             }
         }
     }
+    if(u_clouds.x>0.0) vis*=1.0-0.65*cloudCover(l,cloudPlace(l,world),false); // The same place that hides the sun in the sky.
     vec3 f0=mix(vec3_splat(0.04),base,metal);
     vec2 ab=envBrdf(rough,max(dot(n,v),0.001));
     vec3 specular=texture2DLod(s_env,equirect(reflect(-v,n)),rough*5.0).rgb*(f0*ab.x+ab.y);

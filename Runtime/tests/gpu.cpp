@@ -333,6 +333,44 @@ void exercise(const char* root, std::filesystem::path runtime) {
         cam.target = {0, 1, 1};
         std::cout << "clouds .3/.7/1/moved " << few << " " << many << " " << full << " " << moved << "\n";
         CHECK(few > 20 && many > few * 1.3f && full >= many && moved > 100 && rainy(6, {.clouds = .3f}) == 0);
+        // Their shadows: some of a wide ground with a few clouds, all of it with many, and the wind moves them.
+        room.sunlight = 3, room.shadows = false;
+        room.objects[0].transform.scale = {600, .2f, 600};
+        room.objects[1].transform.position.y = -9;
+        cam.eye = {0, 120, 0}, cam.target = {0, 0, 1};
+        light.air({});
+        auto sunny = view(cam);
+        light.air({.clouds = .45f});
+        auto shaded = view(cam);
+        light.air({.clouds = .45f, .seconds = 60});
+        auto blown = view(cam);
+        light.air({.clouds = 1});
+        auto grey = view(cam);
+        light.air({});
+        const auto some = changed(sunny, shaded), all = changed(sunny, grey), drift = changed(shaded, blown);
+        std::cout << "shadows of clouds .45/1/moved " << some << " " << all << " " << drift << "\n";
+        CHECK(some > 1000 && all > sizePx * sizePx * 9 / 10 && some < all * 9 / 10 && drift > 500);
+        // Where the ground is dark, a cloud covers the sun in the sky.
+        room.sun = {.3f, .6f, .6f};
+        int darkSpots = 0, sunnySpots = 0, wrong = 0;
+        for (int i = 0; i < 24; i++) {
+            Camera up, down;
+            up.eye = down.eye = {float(i % 6) * 70 - 175, 20, float(i / 6) * 70 - 105};
+            up.target = up.eye + room.sun, down.target = down.eye + Vec3{0, -1, .01f};
+            auto differs = [&](const Camera& from) {
+                light.air({});
+                auto before = view(from);
+                light.air({.clouds = .4f});
+                auto after = view(from);
+                light.air({});
+                return std::abs(level(before, .5f, .5f) - level(after, .5f, .5f));
+            };
+            const int sky = differs(up), soil = differs(down);
+            darkSpots += soil > 30, sunnySpots += soil < 3;
+            wrong += (soil > 30 && sky < 10) || (soil < 3 && sky > 15);
+        }
+        std::cout << "in the shadow of a cloud/in the sun/not as in the sky " << darkSpots << " " << sunnySpots << " " << wrong << "\n";
+        CHECK(darkSpots > 2 && sunnySpots > 2 && wrong == 0);
         light.prepare(beacon, jobs);
     }
     {

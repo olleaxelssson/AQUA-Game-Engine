@@ -1745,10 +1745,12 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         bgfx::setUniform(u.at("u_lightCone"), cone, 16);
         vec4("u_lightCount", float(lights), float(int(d.view)), 0, 0);
     };
+    auto clouds = [&] { vec4("u_clouds", std::clamp(d.air.clouds, 0.f, 1.f), float(std::fmod(d.air.seconds * .006, 4096.)), level.sunlight, 0); };
     // What every lit draw needs, apart from the object's own values.
     auto lighting = [&](const Material& m) {
         bgfx::setUniform(u.at("u_cascadeVP"), d.cascadeVP, 3);
         lamplight();
+        clouds();
         vec4("u_cascade", d.splits[0], d.splits[1], d.splits[2], level.shadows ? 1.f : 0.f);
         vec4("u_camForward", forward.x, forward.y, forward.z, 0);
         vec4("u_eyeRough", cam.eye.x, cam.eye.y, cam.eye.z, m.roughness);
@@ -1910,7 +1912,8 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             const float clear = 1 - std::max(d.air.rain, d.air.snow), height = d.air.hour < 0 ? 1.f : sunHeight(d.air.hour);
             vec4("u_sunPower", sun.x, sun.y, sun.z, d.air.hour < 0 ? 0.f : clear * std::clamp(std::abs(height) * 12, 0.f, 1.f) * (height < 0 ? 2.f : 40.f));
             vec4("u_sunColor", level.sunColor.r, level.sunColor.g, level.sunColor.b, clear * std::clamp(-height * 4, 0.f, 1.f));
-            vec4("u_clouds", std::clamp(d.air.clouds, 0.f, 1.f), float(std::fmod(d.air.seconds * .006, 4096.)), level.sunlight, 0);
+            vec4("u_eyeRough", cam.eye.x, cam.eye.y, cam.eye.z, 0);
+            clouds();
             bgfx::submit(color, d.sky);
             if (d.roof >= 0) {
                 drawFalling(level, cam, color, lamplight);
