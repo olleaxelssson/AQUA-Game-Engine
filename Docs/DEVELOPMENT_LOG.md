@@ -2,6 +2,16 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-23 (89) — Hills hide what is behind them
+
+- Terrain now hides objects, plants, characters and its own far parts. `underTerrain` makes a mesh of 32 x 32 squares that is nowhere above the field, so it hides nothing that the camera can see. It is made again when the heights change.
+- It works when the camera is above the field and inside its edges. A field with less than 3 m between its lowest and highest point is skipped, because it hides too little.
+- Characters and terrain parts can now also be left out behind walls. Before, only fixed objects and plants were.
+- Measured: 1080p, RTX 3050, Direct3D 11, hills of 50 m on a field of 400 m, three camera places. With 1,500 detailed objects: 7.3 to 4.1, 5.5 to 3.6 and 4.1 to 2.5 ms on the graphics card. With 3,586 plants: 12.2 to 8.5, 8.6 to 6.0 and 5.9 to 3.5 ms. The CPU needs 0.4 to 0.7 ms more. Flat land costs nothing more.
+- Passed: all 11 CTest cases, TestStudio, TestDeveloper, TestExport, TestRegions, TestWeather, TestCharacter. The core test compares the mesh with fields of three sizes. The GPU test compares pictures with and without hiding from 24 places on three graphics APIs: no pixel differs.
+- The detail test now turns hiding off for its synthetic forest. It compares the number of objects at different detail levels, and the hills hide more trees at full detail.
+- Not done: shadows of hidden objects are still drawn. A camera outside the edges of a field gets no hiding from that field.
+
 ## 2026-12-23 (88) — Far characters use fewer triangles
 
 - A character from a glTF file now gets simpler versions, as other models do. The renderer selects one from the size on the screen. The `detail` setting also applies to characters.

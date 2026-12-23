@@ -28,12 +28,13 @@ For many objects, select them and run `impostor 1` in the command line. In code,
 
 ## Hidden objects
 
-The engine leaves out detailed objects that are fully behind large solid ones, such as houses and walls. The picture does not change. Shadows do not change.
+The engine leaves out detailed objects that are fully behind large solid ones, such as houses, walls and hills. The picture does not change. Shadows do not change.
 
 It works by itself when these conditions are true:
 
-- An object that hides others has at most 256 triangles, no detail steps, and is large in the picture. The engine uses the 32 largest. Terrain and moving characters do not hide things.
-- An object that can be left out has 500 triangles or more in the picture. Simpler objects are drawn faster than tested. Plants are tested by the square.
+- An object that hides others has at most 256 triangles, no detail steps, and is large in the picture. The engine uses the 32 largest. Moving characters do not hide things.
+- Terrain hides others when its heights differ by more than 3 m, and the camera is above it and inside its edges. The engine uses a simpler version that is always a little lower than the terrain, so an object just behind the top of a hill can still be drawn.
+- An object that can be left out has 500 triangles or more in the picture. Simpler objects are drawn faster than tested. Plants are tested by the square, and terrain by the part of 32 x 32 cells.
 - The objects to test have 300,000 triangles or more together. Below that, the test costs more than it saves, so the engine does not do it.
 
 To get the most from it, build walls and houses from simple boxes, and put the details in other objects. To compare, type `occlusion 0` in the console of AQUA. In code: `Lighting::occlusion(false)`. `Stats::hidden` has the number of objects that were left out.

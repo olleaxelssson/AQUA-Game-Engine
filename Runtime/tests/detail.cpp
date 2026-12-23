@@ -232,6 +232,7 @@ void exercise(const std::filesystem::path& runtime, const std::string& name, con
         syntheticForest(other), groups(other, jobs);
     }
     Lighting light(runtime / "shaders");
+    light.occlusion(!scene.empty()); // The counts of the synthetic forest are compared, and its hills hide more at full detail.
     Level forest = scene.empty() ? syntheticForest(light) : Level::load(scene);
     light.prepare(forest, jobs);
     auto poses = forest.matrices();

@@ -655,7 +655,7 @@ struct Lighting::Data {
         };
         std::vector<Seen> inView; // Until all walls are known.
         // A test costs as much as some 200 triangles, and all walls as some 200,000. Simple objects are drawn faster than tested.
-        constexpr uint32_t worth = 3 * 500, worthAll = 3 * 300'000;
+        constexpr uint32_t worthAll = 3 * 300'000;
         size_t testable = 0;
         std::vector<Wall> walls;
         const Sides suns[3] = {{cascadeVP[0], homogeneous}, {cascadeVP[1], homogeneous}, {cascadeVP[2], homogeneous}};
@@ -708,8 +708,21 @@ struct Lighting::Data {
         for (auto& [i, ground] : grounds)
             if (visible[i])
                 testable += ground.roots.size() * 3 * 100; // Plants are tested by the square.
-        if (testable >= worthAll)
+        if (hiding)
+            for (size_t i : others) {
+                auto count = [&](const Bounds& b, uint32_t vertices) { testable += vertices >= worth && !outside(b, poses[i], cameraVP, homogeneous) ? vertices : 0; };
+                if (level.objects[i].terrain)
+                    for (auto& p : grounds.at(i).parts)
+                        count(p.bounds, part * part * 6);
+                else if (loaded(level.objects[i].model))
+                    count(bounds.at(level.objects[i].model), vertices(level.objects[i].model, 0));
+            }
+        if (hiding && testable >= worthAll) {
+            for (auto& [i, ground] : grounds)
+                if (visible[i])
+                    placeGround(*level.objects[i].terrain, ground.under, poses[i], cam);
             placeWalls(level, poses, walls);
+        }
         for (auto& s : inView)
             if (s.box && hides(*s.box, poses[s.object]))
                 counted.culled++, counted.hidden++;
@@ -726,7 +739,21 @@ struct Lighting::Data {
         size_t object;
         const std::vector<LitVertex>* mesh;
     };
+    static constexpr uint32_t worth = 3 * 500; // Vertices. With fewer, drawing is faster than testing.
     bool hides(const Bounds& b, const Matrix& pose) const { return occlusion.hides({b.center[0], b.center[1], b.center[2]}, {b.extent[0], b.extent[1], b.extent[2]}, pose); }
+    void placeGround(const Terrain& t, const std::vector<LitVertex>& under, const Matrix& pose, const Camera& cam) {
+        Matrix inverse;
+        bx::mtxInverse(inverse.m, pose.m);
+        auto eye = bx::mul(vec(cam.eye), inverse.m);
+        // From the side or from below, the eye can look between the field and the mesh under it. So can the near plane.
+        const float clear = 4 * cam.nearPlane * largestScale(inverse);
+        if (std::max(std::abs(eye.x), std::abs(eye.z)) < t.size / 2 - clear && eye.y > t.height(eye.x, eye.z) + clear)
+            for (size_t i = 0; i < under.size(); i += 3) { // Without the slopes that face away: the others are in front of them.
+                auto &a = under[i].pos, &b = under[i + 1].pos, &c = under[i + 2].pos;
+                if (dot(cross(b - a, c - a), Vec3{eye.x, eye.y, eye.z} - a) > 0)
+                    occlusion.add({&under[i], 3}, pose);
+            }
+    }
     void placeWalls(const Level& level, std::span<const Matrix> poses, std::vector<Wall>& walls) {
         ENGINE_PROFILE("Occlusion");
         std::sort(walls.begin(), walls.end(), [](auto& a, auto& b) { return a.size > b.size; });
@@ -971,6 +998,7 @@ struct Lighting::Data {
             bx::Vec3 center{0, 0, 0};
             float radius;
         };
+        std::vector<LitVertex> under; // What it hides, see underTerrain.
         std::vector<Root> roots;
         std::vector<Square> squares;
         void setPlants(const Terrain& t) {
@@ -1022,6 +1050,11 @@ struct Lighting::Data {
                 release(g);
             if (!g.shown || g.shown->plants != t->plants || g.shown->heights != t->heights)
                 g.setPlants(*t);
+            if (!g.shown || g.shown->heights != t->heights)
+                if (auto [low, high] = std::minmax_element(t->heights.begin(), t->heights.end()); *high - *low > 3)
+                    g.under = underTerrain(*t);
+                else
+                    g.under.clear(); // Too flat to hide enough for its cost.
             bool fresh = !g.shown;
             for (int z = 0; z < side; z++)
                 for (int x = 0; x < side; x++) {
@@ -2004,6 +2037,10 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             stats.queued++;
             if (outside(box, poses[i], cameraVP, caps->homogeneousDepth)) {
                 stats.culled++;
+                return;
+            }
+            if (vertices >= Data::worth && d.hides(box, poses[i])) {
+                stats.culled++, stats.hidden++;
                 return;
             }
             bgfx::setTransform(poses[i].m);

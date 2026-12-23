@@ -38,6 +38,36 @@ void Occlusion::add(std::span<const LitVertex> v, const Matrix& pose) {
             triangle(out[0], out[k - 1], out[k]);
     }
 }
+std::vector<LitVertex> underTerrain(const Terrain& t) {
+    constexpr int side = 32; // Every size of a field is a multiple of it.
+    Terrain low(side, t.size);
+    const int step = t.cells / side;
+    auto at = [&](int x, int z) { return t.heights[size_t(z) * (t.cells + 1) + x]; };
+    for (int z = 0; z <= side; z++)
+        for (int x = 0; x <= side; x++)
+            low.heights[size_t(z) * (side + 1) + x] = at(x * step, z * step);
+    // Both split their squares along the same diagonal, so between the points of the field the two are never closer.
+    std::vector<float> over(low.heights.size());
+    for (int z = 0; z < side; z++)
+        for (int x = 0; x < side; x++) {
+            const size_t a = size_t(z) * (side + 1) + x, corners[2][3] = {{a, a + side + 1, a + side + 2}, {a, a + side + 2, a + 1}};
+            for (int half = 0; half < 2; half++) {
+                auto& c = corners[half];
+                const float h[3] = {low.heights[c[0]], low.heights[c[1]], low.heights[c[2]]};
+                float most = 0;
+                for (int i = 0; i <= step; i++)
+                    for (int k = 0; k <= i; k++) { // k steps along one side and i along the other.
+                        const float flat = h[0] + (half ? (h[2] - h[0]) * i + (h[1] - h[2]) * k : (h[1] - h[0]) * i + (h[2] - h[1]) * k) / step;
+                        most = std::max(most, flat - (half ? at(x * step + i, z * step + k) : at(x * step + k, z * step + i)));
+                    }
+                for (auto i : c)
+                    over[i] = std::max(over[i], most);
+            }
+        }
+    for (size_t i = 0; i < over.size(); i++)
+        low.heights[i] -= over[i] + .001f;
+    return low.mesh();
+}
 void Occlusion::cover(size_t cell, uint64_t mask, float z) {
     auto& c = parts[cell];
     // Two layers, so that something small in front does not spoil a wall whose triangles meet in this cell.

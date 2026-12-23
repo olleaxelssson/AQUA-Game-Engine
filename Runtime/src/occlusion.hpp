@@ -28,4 +28,7 @@ class Occlusion {
     bool hides(Vec3 center, Vec3 extent, const Matrix& pose) const;                   // A box. Never one that shows a pixel.
     bool empty() const { return !any; }
 };
+// A simple mesh of a field for Occlusion: 32 x 32 squares, nowhere above the field. So for an eye above the field, it hides
+// nothing that the field shows.
+std::vector<LitVertex> underTerrain(const Terrain& terrain);
 } // namespace engine

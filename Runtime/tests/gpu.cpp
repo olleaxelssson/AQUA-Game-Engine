@@ -1,4 +1,5 @@
 #include <bgfx/bgfx.h>
+#include <bx/math.h>
 #include <engine/animation.hpp>
 #include <engine/math.hpp>
 #include <engine/studio.hpp>
@@ -574,6 +575,57 @@ void exercise(const char* root, std::filesystem::path runtime) {
         auto picture = shot(true, some);
         std::cout << "objects behind a wall/all " << some.hidden << " " << all.objects << "\n";
         CHECK(picture == reference && !all.hidden && some.hidden > 10 && some.objects + some.hidden == all.objects);
+        light.prepare(beacon, jobs);
+    }
+    {
+        // Hills hide objects, plants, characters and their own far parts, and not one other pixel changes. Also with the
+        // eye close to the ground, under it, or next to the field.
+        Level land;
+        Object ground;
+        auto field = std::make_shared<Terrain>(128, 200.f);
+        field->hills(5, 45, 60);
+        ground.model = "@terrain", ground.transform = {{3, 2, -4}, {0, .4f, .03f}, {1, 1.2f, 1}};
+        Object thing;
+        thing.model = "@fine", thing.visible = false, thing.cast = false;
+        field->kinds = {{1, 3}};
+        field->plant(0, 0, 0, 90, 2, 7);
+        ground.terrain = field;
+        land.objects = {ground, thing};
+        thing.visible = true;
+        for (int i = 0; i < 200; i++) {
+            const float x = float(i % 20) * 9 - 86, z = float(i / 20) * 18 - 81;
+            thing.transform.position = {x, field->height(x, z) * 1.2f + 3, z};
+            land.objects.push_back(thing);
+        }
+        land.shadows = false;
+        light.setMesh("@fine", fineBall());
+        light.prepare(land, jobs);
+        light.updateMesh("@moving", fineBall());
+        for (size_t i = 2; i < land.objects.size(); i += 8)
+            land.objects[i].model = "@moving";
+        const auto poses = land.matrices();
+        uint32_t most = 0;
+        for (int n = 0; n < 24; n++) {
+            Camera look;
+            const float a = n * 2.4f, r = n % 6 == 5 ? 130.f : float(n * 4), x = std::cos(a) * r, z = std::sin(a) * r;
+            auto on = bx::mul(bx::Vec3{x, field->height(x, z) + (n % 6 == 4 ? -1.f : n % 2 ? .5f : 6.f), z}, poses[0].m);
+            look.eye = {on.x, on.y, on.z}, look.target = look.eye + Vec3{std::cos(a * 3), n % 3 * -.1f, std::sin(a * 3)};
+            Stats stats[2];
+            std::vector<unsigned char> pictures[2];
+            for (int k : {0, 1}) {
+                light.occlusion(k);
+                stats[k] = light.draw(land, poses, look, sizePx, sizePx);
+                pictures[k].resize(sizePx * sizePx * 4);
+                bgfx::blit(4, {.handle = cpu}, {.handle = rt});
+                auto done = bgfx::read({.handle = cpu}, pictures[k].data());
+                while (bgfx::frame() < done)
+                    ;
+            }
+            most = std::max(most, stats[1].hidden);
+            CHECK(pictures[0] == pictures[1] && !stats[0].hidden);
+        }
+        std::cout << "behind hills " << most << "\n";
+        CHECK(most > 30);
         light.prepare(beacon, jobs);
     }
     {

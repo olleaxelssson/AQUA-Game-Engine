@@ -3303,6 +3303,24 @@ int run(int argc, char** argv) {
         }
         std::cout << "Hidden boxes found " << found << " of " << behind << "\n";
         CHECK(found * 2 > behind)
+        for (int cells : {32, 128, 256}) { // The mesh under a field stays under it, but near.
+            Terrain field(cells, 300);
+            field.hills(cells, 60, 90);
+            const auto under = underTerrain(field);
+            CHECK(under.size() == 32 * 32 * 6)
+            float highest = -INFINITY, deepest = 0;
+            for (size_t i = 0; i < under.size(); i += 3)
+                for (int k = 0; k < 40; k++) {
+                    float u = between(0, 1), v = between(0, 1);
+                    if (u + v > 1)
+                        u = 1 - u, v = 1 - v;
+                    const Vec3 p = under[i].pos * (1 - u - v) + under[i + 1].pos * u + under[i + 2].pos * v;
+                    const float gap = p.y - field.height(p.x, p.z);
+                    highest = std::max(highest, gap), deepest = std::min(deepest, gap);
+                }
+            std::cout << "mesh under a field of " << cells << ": " << highest << " to " << deepest << " m\n";
+            CHECK(highest < 0 && deepest > -15)
+        }
         // The time for a full picture.
         Occlusion full;
         auto begin = std::chrono::steady_clock::now();
