@@ -18,6 +18,7 @@
 #include <mferror.h>
 #include <mfidl.h>
 #include <mfreadwrite.h>
+#include <shlwapi.h>
 #include <wrl/client.h>
 #endif
 namespace engine {
@@ -92,7 +93,7 @@ struct Pcm {
 };
 #ifdef _WIN32
 // MP3, AAC and FLAC, with the decoders of Windows. Loaded by name: Windows N comes without them, and the program must still start.
-Pcm decode(const std::filesystem::path& file) {
+Pcm decode(const std::filesystem::path& file, const std::string& bytes) {
     using Microsoft::WRL::ComPtr;
     auto check = [&](HRESULT r) {
         if (FAILED(r))
@@ -104,7 +105,8 @@ Pcm decode(const std::filesystem::path& file) {
         throw std::runtime_error(file.string() + ": this Windows has no Media Feature Pack. Use a .wav file");
     static const auto startup = reinterpret_cast<decltype(&MFStartup)>(GetProcAddress(platform, "MFStartup"));
     static const auto newType = reinterpret_cast<decltype(&MFCreateMediaType)>(GetProcAddress(platform, "MFCreateMediaType"));
-    static const auto open = reinterpret_cast<decltype(&MFCreateSourceReaderFromURL)>(GetProcAddress(readers, "MFCreateSourceReaderFromURL"));
+    static const auto open = reinterpret_cast<decltype(&MFCreateSourceReaderFromByteStream)>(GetProcAddress(readers, "MFCreateSourceReaderFromByteStream"));
+    static const auto wrap = reinterpret_cast<decltype(&MFCreateMFByteStreamOnStream)>(GetProcAddress(platform, "MFCreateMFByteStreamOnStream"));
     struct Com {
         HRESULT result = CoInitializeEx(nullptr, COINIT_MULTITHREADED); // Fails on a thread that chose another mode, which works too.
         ~Com() {
@@ -117,7 +119,14 @@ Pcm decode(const std::filesystem::path& file) {
     ComPtr<IMFSourceReader> reader;
     ComPtr<IMFMediaType> wanted, given;
     const DWORD stream = DWORD(MF_SOURCE_READER_FIRST_AUDIO_STREAM);
-    check(open(std::filesystem::absolute(file).c_str(), nullptr, &reader));
+    ComPtr<IStream> memory;
+    memory.Attach(SHCreateMemStream(reinterpret_cast<const BYTE*>(bytes.data()), UINT(bytes.size())));
+    ComPtr<IMFByteStream> source;
+    ComPtr<IMFAttributes> about;
+    check(memory ? wrap(memory.Get(), &source) : E_OUTOFMEMORY);
+    if (SUCCEEDED(source.As(&about))) // The end of the name helps Windows to find the decoder.
+        about->SetString(MF_BYTESTREAM_ORIGIN_NAME, file.filename().c_str());
+    check(open(source.Get(), nullptr, &reader));
     check(newType(&wanted));
     check(wanted->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio));
     check(wanted->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_PCM));
@@ -149,21 +158,17 @@ Pcm decode(const std::filesystem::path& file) {
     return out;
 }
 #else
-Pcm decode(const std::filesystem::path& file) { throw std::runtime_error(file.string() + ": use a .wav file"); }
+Pcm decode(const std::filesystem::path& file, const std::string&) { throw std::runtime_error(file.string() + ": use a .wav file"); }
 #endif
 } // namespace
 SoundClip loadSound(const std::filesystem::path& file) {
     auto fail = [&](const char* why) { throw std::runtime_error(file.string() + ": " + why); };
     if (assetFolder(file) != "Audio")
         fail("not a sound. Use .wav, .mp3, .m4a or .flac");
-    std::ifstream f(file, std::ios::binary | std::ios::ate);
-    if (!f)
-        fail("cannot open the sound");
-    if (f.tellg() > std::streamoff(largest))
+    const auto bytesOnDisk = readFile(file);
+    if (bytesOnDisk.size() > largest)
         fail("the sound is larger than 200 MB");
-    std::vector<unsigned char> d(size_t(f.tellg()));
-    f.seekg(0);
-    f.read(reinterpret_cast<char*>(d.data()), std::streamsize(d.size()));
+    std::vector<unsigned char> d(bytesOnDisk.begin(), bytesOnDisk.end());
     auto number = [&](size_t at, int bytes) {
         uint32_t v = 0;
         for (int i = 0; i < bytes; i++)
@@ -173,7 +178,7 @@ SoundClip loadSound(const std::filesystem::path& file) {
     uint32_t kind = 0, channels = 0, rate = 0, bits = 0;
     size_t from = 0, size = 0;
     if (extensionOf(file) != ".wav") {
-        auto pcm = decode(file);
+        auto pcm = decode(file, bytesOnDisk);
         d = std::move(pcm.bytes), size = d.size(), channels = pcm.channels, rate = pcm.rate, kind = 1, bits = 16;
     } else if (d.size() < 12 || std::memcmp(d.data(), "RIFF", 4) || std::memcmp(d.data() + 8, "WAVE", 4))
         fail("not a .wav file");

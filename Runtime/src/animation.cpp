@@ -1,3 +1,4 @@
+#include <engine/studio.hpp>
 #include <engine/animation.hpp>
 #include <engine/log.hpp>
 #include <bx/math.h>
@@ -88,12 +89,7 @@ Pose Clip::sample(const Skeleton& s, float time) const {
     return out;
 }
 std::map<std::string, Clip> Clip::load(const std::filesystem::path& file) {
-    std::ifstream f(file);
-    if (!f)
-        throw std::runtime_error("Cannot open " + file.string());
-    std::stringstream text;
-    text << f.rdbuf();
-    return parse(text.str(), file.string());
+    return parse(readFile(file, true), file.string());
 }
 std::map<std::string, Clip> Clip::parse(const std::string& text, const std::string& file) {
     std::map<std::string, Clip> out;

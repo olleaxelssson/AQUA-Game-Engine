@@ -39,15 +39,10 @@ const char* format() {
         throw std::runtime_error("No instancing shaders for this backend");
     }
 }
-std::vector<char> readShader(const std::filesystem::path& file) {
-    std::ifstream in(file, std::ios::binary | std::ios::ate);
-    auto n = in.tellg();
-    if (n <= 0 || n > 16 * 1024 * 1024)
-        throw std::runtime_error("Missing or invalid shader " + file.string());
-    std::vector<char> bytes(static_cast<size_t>(n));
-    in.seekg(0);
-    if (!in.read(bytes.data(), n))
-        throw std::runtime_error("Incomplete shader " + file.string());
+std::string readShader(const std::filesystem::path& file) {
+    auto bytes = readFile(file);
+    if (bytes.empty() || bytes.size() > 16 * 1024 * 1024)
+        throw std::runtime_error("Invalid shader " + file.string());
     return bytes;
 }
 } // namespace

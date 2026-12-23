@@ -64,7 +64,8 @@ Wait-All @((Start-Studio 'evening' "air 1`nselect Floor`nsave"),(Start-Studio 'd
 $evening=[Pictures]::Difference((Read-Picture 'evening'),(Read-Picture 'day'),300,860,130,420)
 if($evening -lt 100000){throw "Day does not show in the editor: $evening pixels"}
 if([IO.File]::ReadAllLines("$root/scene.level")[0] -ne ($saved -split "`r?`n")[0]){throw 'The hour of Day went into the saved scene'}
-if(!(Get-ChildItem "$root/out/Film/data" -Recurse -Filter opening.sequence)){throw "The game has no cutscene: $(Get-Content "$root/Studio.log" -Tail 5)"}
+& "$PSScriptRoot/Unpack.ps1" "$root/out/Film/data.pack" "$root/unpacked"
+if(!(Get-ChildItem "$root/unpacked" -Recurse -Filter opening.sequence)){throw "The game has no cutscene: $(Get-Content "$root/Studio.log" -Tail 5)"}
 $games=foreach($api in 'd3d11','vk','gl'){foreach($part in @('film',20),@('behind',330)){
     $cwd=New-Item "$root/$api-$($part[0])" -ItemType Directory
     $p=Start-Process "$root/out/Film/Film.exe" "--$api --screenshot picture --screenshot-frame $($part[1])" -WorkingDirectory $cwd -WindowStyle Hidden -PassThru

@@ -48,5 +48,5 @@ The clock accepts elapsed seconds. It caps each advance at 250 ms and exposes th
 - An entity belongs to its scene. Keep the handle. Erasing an entity invalidates the handle and makes its children roots with their local transforms unchanged. Reparenting rejects cycles. Hidden ancestors hide their descendants.
 - Mesh IDs belong to one renderer. Upload non-indexed triangle lists with position and packed ABGR color. Built-in meshes stay resident. Release a custom mesh only after its last submission and after detaching it from scene surfaces.
 - Renderer uses opaque vertex colors and instance tints. Lighting adds the glTF PBR path with texture maps. Level stores Studio scenes. The host owns window creation, input and device lifetime.
-- Highland uses the render queue, clock and cell window. Highland/render.h converts road coordinates to model matrices. Highland/Highland.cmake connects that client to the existing bgfx example host. The independent GPU tests use the scene hierarchy and custom mesh API.
+- Highland uses the render queue, clock and cell window. Studio/highland/render.h converts road coordinates to model matrices. Engine-My-Games/Highland/Highland.cmake connects that client to the existing bgfx example host. The independent GPU tests use the scene hierarchy and custom mesh API.
 

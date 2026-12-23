@@ -23,10 +23,28 @@ using Shared = std::shared_ptr<const Gltf>;
 std::mutex cacheLock;
 std::map<std::string, std::shared_future<Shared>> cache;
 
+// Also for the .bin files. cgltf gives the memory free.
+cgltf_result readBytes(const cgltf_memory_options*, const cgltf_file_options*, const char* path, cgltf_size* size, void** data) {
+    try {
+        auto bytes = readFile(path);
+        if (*size > bytes.size())
+            return cgltf_result_data_too_short;
+        *data = std::malloc(std::max<size_t>(bytes.size(), 1));
+        if (!*data)
+            return cgltf_result_out_of_memory;
+        std::memcpy(*data, bytes.data(), bytes.size());
+        if (!*size)
+            *size = bytes.size();
+        return cgltf_result_success;
+    } catch (const std::exception&) {
+        return cgltf_result_file_not_found;
+    }
+}
 Shared parse(const std::string& file) {
     auto g = std::make_shared<Gltf>();
     g->file = file;
     cgltf_options options{};
+    options.file.read = readBytes;
     if (cgltf_parse_file(&options, file.c_str(), &g->data) != cgltf_result_success)
         throw std::runtime_error("glTF parse failed: " + file);
     if (cgltf_load_buffers(&options, g->data, file.c_str()) != cgltf_result_success)

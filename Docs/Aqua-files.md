@@ -24,7 +24,7 @@ The first line is `AQUA1`. Then use one line for each instruction. Paths start a
 | Line | Result |
 |---|---|
 | `game "Highland"` | Starts this program from `build/cmake/bgfx`. Use it alone. |
-| `project "Projects/Flux Run"` | Opens this project |
+| `project "Flux Run"` | Opens this project |
 | `play` | Starts the game of the project |
 | `open "Runtime/assets/Forest.level"` | Opens this scene |
 | `commands "Scripts/Forest.txt"` | Runs the developer commands in this file |
@@ -33,7 +33,7 @@ For example, `Play Flux Run.aqua`:
 
 ```
 AQUA1
-project "Projects/Flux Run"
+project "Flux Run"
 play
 ```
 

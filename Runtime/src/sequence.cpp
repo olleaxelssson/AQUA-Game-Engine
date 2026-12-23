@@ -1,3 +1,4 @@
+#include <engine/studio.hpp>
 #include <engine/sequence.hpp>
 #include <format>
 #include <fstream>
@@ -5,12 +6,7 @@
 #include <stdexcept>
 namespace engine {
 Sequence Sequence::load(const std::filesystem::path& file) {
-    std::ifstream f(file);
-    if (!f)
-        throw std::runtime_error("Cannot open " + file.string());
-    std::stringstream text;
-    text << f.rdbuf();
-    return parse(text.str(), file.string());
+    return parse(readFile(file, true), file.string());
 }
 Sequence Sequence::parse(const std::string& text, const std::string& file) {
     Sequence s;

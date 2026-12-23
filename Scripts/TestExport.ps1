@@ -33,10 +33,11 @@ try{
     Invoke-Studio 'refuse' "export mine `"$name`""
     if(!(Select-String -Quiet -SimpleMatch 'has other files in it' "$root/Studio.log")){throw 'Exported over a folder with other files'}
     if((Get-Content "$root/mine/diary.txt") -ne 'Keep me' -or @(Get-ChildItem "$root/mine").Count -ne 1){throw 'Export changed another folder'}
-    $made=Get-ChildItem "$root/out/$name" -Recurse -File
+    & "$PSScriptRoot/Unpack.ps1" "$root/out/$name/data.pack" "$root/unpacked"
+    $made=Get-ChildItem "$root/out/$name","$root/unpacked" -Recurse -File
     foreach($need in "$name.exe",'Licenses.txt','game.level','game.txt','chime.mp3','vcruntime140.dll','msvcp140.dll'){if($made.Name -notcontains $need){throw "The game has no $need"}}
-    if(Test-Path "$root/out/$name/data.new"){throw 'The export left its working folder'}
-    if(Select-String -Quiet ':[/\\]' "$root/out/$name/data/game.level"){throw 'The level names a folder of this computer'}
+    if(Test-Path "$root/out/$name/data*" -Exclude data.pack){throw 'The export left its working folder'}
+    if(Select-String -Quiet ':[/\\]' "$root/unpacked/game.level"){throw 'The level names a folder of this computer'}
     Move-Item "$root/out/$name" $away
     $runs=foreach($api in 'd3d11','vk','gl'){
         $cwd=New-Item "$root/$api" -ItemType Directory

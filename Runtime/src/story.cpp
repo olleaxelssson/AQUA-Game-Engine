@@ -1,3 +1,4 @@
+#include <engine/studio.hpp>
 #include <engine/interface.hpp>
 #include <engine/log.hpp>
 #include <engine/math.hpp>
@@ -101,12 +102,7 @@ Story Story::parse(const std::string& text, const std::string& file) {
     return out;
 }
 Story Story::load(const std::filesystem::path& file) {
-    std::ifstream in(file, std::ios::binary);
-    if (!in)
-        throw std::runtime_error("Cannot open " + file.string());
-    std::ostringstream all;
-    all << in.rdbuf();
-    return parse(all.str(), file.filename().string());
+    return parse(readFile(file), file.filename().string());
 }
 void Story::save(const std::filesystem::path& file) const {
     const auto out = text();

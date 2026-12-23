@@ -14,15 +14,13 @@ See [Docs/ROADMAP.md](Docs/ROADMAP.md) for the status of every engine system and
 | `Studio/` | The editor and its project hub. It builds to **AQUA.exe** in this folder. Double-click it to start. |
 | `Player/` | The program that Studio copies when it exports a game. See [Docs/Export.md](Docs/Export.md). |
 | `GameScripts/` | Your C++ scripts for objects. Studio makes and builds them. See [Docs/Components.md](Docs/Components.md). |
-| `Highland/` | The driving test client. Start it with **Highland.aqua**. |
-| `Slipline/` | The time-attack racer. Start it with **Slipline.aqua**. See [Docs/Slipline.md](Docs/Slipline.md). |
-| `Emberline/` | The story adventure, opening section. Start it with **Emberline.aqua**. See [Docs/Emberline.md](Docs/Emberline.md). |
-| `Projects/Canopy/` | [Forest benchmark](Projects/Canopy/README.md). Open `Canopy.aqua` to run a timed stress test and save CSV logs. |
-| `Firstlight/` | The incremental game. Start it with **Firstlight.aqua**. See [Docs/Firstlight.md](Docs/Firstlight.md). |
+| `Projects/Examples/` | Levels that show and test the features. See [its README](Projects/Examples/README.md). |
 | `ThirdParty/` | External source trees: bgfx, bx, bimg, bgfx.cmake (with local changes), tinyrenderer, JoltPhysics, tinyobjloader. |
-| `Scripts/` | Build and test scripts: BuildEngine.cmd, BuildStudio.cmd, BuildScripts.cmd, BuildWorld.cmd, build.cmd, TestStudio.ps1, TestRecovery.ps1, TestTabs.ps1, TestAssets.ps1, TestCharacter.ps1, TestLevels.ps1, TestRegions.ps1, TestWeather.ps1, TestParents.ps1, TestCreate.ps1, TestFeatures.ps1, TestLaunch.ps1, TestDeveloper.ps1, TestWorld.ps1, TestSlipline.ps1, TestEmberline.ps1, Test.ps1, TestSwitch.ps1, and the demo launchers. |
+| `Scripts/` | Build and test scripts: BuildEngine.cmd, BuildStudio.cmd, BuildScripts.cmd, build.cmd, TestStudio.ps1, TestRecovery.ps1, TestTabs.ps1, TestAssets.ps1, TestCharacter.ps1, TestLevels.ps1, TestRegions.ps1, TestWeather.ps1, TestParents.ps1, TestCreate.ps1, TestFeatures.ps1, TestLaunch.ps1, TestDeveloper.ps1, Test.ps1, TestSwitch.ps1, and the demo launchers. |
 | `Docs/` | Roadmap, development log and the Studio guide. |
 | `build/` | Generated: compiled programs (`build/cmake/bgfx`), the engine build (`build/engine`), test captures and logs (`build/logs`). Safe to delete; the scripts recreate it, except `build/bgfx.cmake/bin/shaderc.exe` (see Docs/Studio.md). |
+
+The games are not in this repository. They are in the folder `Engine-My-Games`, beside this one. When it is there, the build of the engine can also build its C++ games, with `Engine-My-Games/Scripts/BuildGames.cmd`. Without it, the engine and AQUA build as usual.
 
 The `.aqua` files start the games and the editor. To open them with a double-click, start **AQUA.exe** once. See [Docs/Aqua-files.md](Docs/Aqua-files.md).
 
@@ -34,34 +32,7 @@ Open **AQUA.exe**. Select an object, edit its material or collider and press Pla
 
 ## Reusable C++ engine
 
-Run **Scripts\BuildEngine.cmd** to build Engine::Runtime and test it independently. See [Runtime/README.md](Runtime/README.md) for the public API, CMake integration, host responsibilities and limits. Use **Scripts\BuildWorld.cmd** for the Highland client.
-
-## Highland 02 driving sandbox
-
-Open **Highland.aqua**. For a direct start on another renderer, run `AQUA.exe Highland.aqua --vk` or `--gl` from a command prompt. Use **Scripts\BuildWorld.cmd** to rebuild this program and its checks. The full **Scripts\build.cmd** also builds the original demos.
-
-- Use W and S for forward and reverse. Use A and D to steer. Hold Space to brake. F7 toggles VSync. Esc exits.
-- Driving assist is on at startup for a new scene. Hold W to follow bends and keep a time gap to traffic. Steer with A or D to change the lateral target. Release the key to hold the new offset. Clear Driving assist for manual steering and throttle. Changing assist starts a new recording.
-- Open Driving data to see the steering angle, lateral acceleration, longitudinal acceleration, impacts and surface. The two lanes have opposing traffic. Drivers slow for bends and follow the car ahead. They stay in their lanes. Back away or reset after a head-on stop.
-- Open Scene editor. Select Car paint, Pines or Asphalt. Click the color square. Change daylight, forest density or contact shadows. Save writes Highland.scene in this folder. Load restores position, settings and traffic with the player car at rest. Older HIGHLAND1 files load with a new traffic population. Saving writes HIGHLAND2 with the assist setting and traffic positions and speeds. Reset returns the car to the start and keeps the edits.
-- Open Rendering to see draw and instance counts. Click a renderer to save and reopen the scene in a new window. This replaces the previous save. A restart clears the in-memory replay.
-- Replay starts from the beginning of the current recording and pauses at its end. Recording starts on movement. A new recording starts every 120 seconds of simulation. Replay uses current scene colors and lighting.
-- Run **.\Scripts\TestWorld.ps1** from PowerShell. It creates a separate scene under build/world-checks, runs simulation checks and saves six captures. Test.ps1 and TestSwitch.ps1 cover the older demos.
-
-### How the systems connect
-
-| Research reference | Local implementation |
-|---|---|
-| Unreal and RAGE | Highland/world.h keeps eight 48 m highway sections in memory. Crossing a boundary creates the next sections and drops distant ones. The car stays independent of section lifetime. |
-| Unity | Transform, motor and material data are separate. All instances share four GPU mesh buffers and a shader program. |
-| DECIMA and CRYENGINE | Highland/scene.h generates trees from stable cell seeds. A density threshold keeps placements stable as the slider changes. Cabin lots exclude trees. Distant trees use one mesh instance instead of three. |
-| Frostbite | Highland/render.h batches by mesh and orders background, landscape, optional shadows and detail before ImGui. Empty shadow work is skipped. |
-| Source | Highland/world.h records commands at 120 Hz and replays them from a vehicle snapshot. The simulation rate is independent of drawing. |
-| RAGE | Shoulder drag, braking and lateral guardrail limits use the same fixed tick. The gantry at 96 m provides a visible crossing reference. |
-
-Highland/driving.h defines the curved road, a 120 Hz bicycle model and 12 simulated drivers. The station coordinate measures progress along the world Z axis. Road slope and curvature convert vehicle speed into station changes. The renderer uses the same centerline and normal for the chase camera, road strips, cars, trees and rails.
-
-The 1,480 kg car uses an axle-level tire model with limited combined grip, longitudinal load transfer, drag, rolling resistance and speed-sensitive steering. At low speed and in reverse it uses rolling steering geometry. Contact resolution approximates bodies in road coordinates. The handling is uncalibrated. There is no independent wheel suspension, damage or tire temperature model. Traffic recycles beyond the visible area and cannot overtake. Sections generate synchronously out to 100 km in each direction. The scene uses flat shading and geometric contact shadows. The pass order is fixed. It does not implement a general render graph, disk streaming, a full rigid-body simulator, multiplayer or proprietary engine code. Highland/Highland.cmake defines the client targets. The end of ThirdParty/bgfx.cmake/cmake/bgfx/examples.cmake includes that file, Studio/Studio.cmake, Slipline/Slipline.cmake, Emberline/Emberline.cmake and Firstlight/Firstlight.cmake. Preserve these local changes on updates.
+Run **Scripts\BuildEngine.cmd** to build Engine::Runtime and test it independently. See [Runtime/README.md](Runtime/README.md) for the public API, CMake integration, host responsibilities and limits.
 
 ## Original demos
 

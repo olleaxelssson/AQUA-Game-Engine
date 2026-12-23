@@ -74,7 +74,8 @@ foreach($api in 'd3d11','vk','gl'){
 # The exported game finds the character, and its clip follows its movement.
 Wait-Studio @(Start-Studio 'd3d11' 'export' 'scene.level' "select walker`nuncomponent Animate`ncomponent Move x 2 y 0 seconds 2`ncomponent Walk pace 1`nsave`nexport out/Walk Walk")
 if(!(Test-Path "$root/out/Walk/Walk.exe")){throw "Nothing exported: $(Get-Content "$root/Studio.log" -Tail 5)"}
-if(!(Get-ChildItem "$root/out/Walk/data" -Recurse -Filter walker.glb)){throw 'The game has no walker.glb'}
+& "$PSScriptRoot/Unpack.ps1" "$root/out/Walk/data.pack" "$root/unpacked"
+if(!(Get-ChildItem "$root/unpacked" -Recurse -Filter walker.glb)){throw 'The game has no walker.glb'}
 $games=foreach($api in 'd3d11','vk','gl'){foreach($frame in 30,45){
     $cwd=New-Item "$root/game-$api-$frame" -ItemType Directory
     $p=Start-Process "$root/out/Walk/Walk.exe" "--$api --screenshot picture --screenshot-frame $frame" -WorkingDirectory $cwd -WindowStyle Hidden -PassThru

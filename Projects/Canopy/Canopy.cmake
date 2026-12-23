@@ -1,5 +1,0 @@
-add_executable(Canopy WIN32 EXCLUDE_FROM_ALL "${CMAKE_CURRENT_LIST_DIR}/main.cpp" "${CMAKE_CURRENT_LIST_DIR}/../../GameScripts/Wind.cpp")
-target_link_libraries(Canopy PRIVATE example-common Engine::Runtime)
-target_compile_features(Canopy PRIVATE cxx_std_20)
-target_compile_definitions(Canopy PRIVATE ENTRY_CONFIG_IMPLEMENT_MAIN=1 NOMINMAX _CRT_SECURE_NO_WARNINGS)
-target_link_options(Canopy PRIVATE /ENTRY:mainCRTStartup)

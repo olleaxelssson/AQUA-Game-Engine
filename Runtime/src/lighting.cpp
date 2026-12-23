@@ -17,15 +17,10 @@ namespace engine {
 namespace {
 constexpr uint16_t resolution = 1024;
 bgfx::ShaderHandle shader(const std::filesystem::path& path) {
-    std::ifstream input(path, std::ios::binary | std::ios::ate);
-    auto n = input.tellg();
-    if (n <= 0 || n > 16777216)
+    auto bytes = readFile(path);
+    if (bytes.empty() || bytes.size() > 16777216)
         throw std::runtime_error("Shader unavailable: " + path.string());
-    std::vector<char> bytes(static_cast<size_t>(n));
-    input.seekg(0);
-    if (!input.read(bytes.data(), n))
-        throw std::runtime_error("Incomplete shader");
-    auto h = bgfx::createShader(bgfx::copy(bytes.data(), uint32_t(n)));
+    auto h = bgfx::createShader(bgfx::copy(bytes.data(), uint32_t(bytes.size())));
     if (!bgfx::isValid(h))
         throw std::runtime_error("Invalid shader");
     return h;

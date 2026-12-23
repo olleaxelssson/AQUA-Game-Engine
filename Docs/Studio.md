@@ -2,7 +2,7 @@
 
 Studio is the level editor for [AQUA Engine](../README.md) (Axelsson Quantum Unified Architecture).
 
-Double-click **AQUA.exe** in D:\Github\Engine. This is the program of Studio. Make a shortcut to it if you want one, but keep the file there: it uses the folders beside it. The default backend is Direct3D 11. Run **AQUA.exe --vk** or **AQUA.exe --gl** to select another backend. Save first and reopen the same level. Use **BuildAQUA.exe** to rebuild the editor. **BuildEngine.cmd** builds and tests the reusable library independently. **BuildWorld.cmd** builds the editor, Highland and its simulation checks.
+Double-click **AQUA.exe** in D:\Github\Engine. This is the program of Studio. Make a shortcut to it if you want one, but keep the file there: it uses the folders beside it. The default backend is Direct3D 11. Run **AQUA.exe --vk** or **AQUA.exe --gl** to select another backend. Save first and reopen the same level. Use **BuildAQUA.exe** to rebuild the editor. **BuildEngine.cmd** builds and tests the reusable library independently.
 
 ## Workspace
 
@@ -58,6 +58,6 @@ The managed source trees are ThirdParty/JoltPhysics v5.3.0 (MIT) and ThirdParty/
 
 The 12 shader binaries are included. After shader changes run Runtime/shaders/compile.ps1. The script expects shaderc.exe under build/bgfx.cmake/bin. If the build folder was cleared, extract the bin folder from bgfx.cmake.binary.windows.v1.178.9699-627.zip into build/bgfx.cmake. The archive SHA-256 is 4DB855AD58B06BEAEC7E6361380272598245040652350580FDB70AF212B4BD3C.
 
-Run Scripts\TestStudio.ps1 for the isolated editor check. It uses a 1280 by 720 window and writes captures to build/studio-checks. Scripts\BuildEngine.cmd runs CTest for scene lifetime, worker errors, simulation, asset imports, glTF and GLB import, level versions, logging, scene files, lighting, material maps, picking and GPU readback. Status and plans are in [ROADMAP.md](ROADMAP.md). Changes are recorded in [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md). Run Scripts\TestWorld.ps1, Test.ps1 and TestSwitch.ps1 to check the original clients.
+Run Scripts\TestStudio.ps1 for the isolated editor check. It uses a 1280 by 720 window and writes captures to build/studio-checks. Scripts\BuildEngine.cmd runs CTest for scene lifetime, worker errors, simulation, asset imports, glTF and GLB import, level versions, logging, scene files, lighting, material maps, picking and GPU readback. Status and plans are in [ROADMAP.md](ROADMAP.md). Changes are recorded in [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md). Run Engine-My-Games\Scripts\TestWorld.ps1, Test.ps1 and TestSwitch.ps1 to check the original clients.
 
 See [Studio tools and settings](Studio-tools.md) for UI scaling, the hierarchy, physics, materials and Highland.

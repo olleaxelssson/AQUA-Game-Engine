@@ -2,6 +2,25 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-23 (80) — The games have a folder of their own
+
+- By Olle's decision, this repository has only the engine and the editor. Moved to `D:\Github\Engine-My-Games`: Highland, Slipline, Emberline, Firstlight, Canopy, Breakwater, Flux Run, My Project and My Project 1, with their launchers, guides, tests and saved games. All 544 files with progress and results are the same as before.
+- `Projects/Examples` stays: its levels are the tests of the engine's features. `Forest.aqua` stays too, because it opens a sample of the engine.
+- `examples.cmake` includes `Engine-My-Games/Games.cmake` when that folder is there. `GAME_FOLDER` tells each C++ game where its files are.
+- AQUA has the Highland road as a window, so the four headers of the road are in `Studio/highland`. The game uses them from there.
+- TestCampaign, TestDirector and TestLaunch use a small course in `Scripts/Data/Flux Run`.
+- Passed: both builds, TestWorld, TestSlipline, TestEmberline, TestFirstlight, TestCanopy, TestLaunch, TestCampaign, TestDirector and TestShooter. Breakwater, Flux Run and Canopy opened from the new folder.
+- Not tested: a build of the engine without the folder of the games.
+
+## 2026-12-23 (79) — One packed file for a game
+
+- An exported game has `data.pack` and no folder `data`. `readFile` is now the one place where the engine reads levels, models, pictures, sounds, clips, stories, state graphs and shaders. It looks in the open pack first.
+- The Player opens the pack and gives it the name of the old folder, so levels and saved games did not change. Capital letters in names do not matter, as in a Windows folder.
+- MP3, M4A and FLAC are now decoded from memory. OBJ, glTF and pictures too.
+- A cut or damaged pack is refused with a message. `Scripts/Unpack.ps1` takes the files out.
+- Passed: core, features and GPU tests, TestExport, TestLevels, TestRegions, TestCutscene, TestCharacter, TestAssets and TestStudio. The games ran on Direct3D 11, Vulkan and OpenGL.
+- Not measured: the time to start a large game.
+
 ## 2026-12-23 (78) — Scripts load while AQUA is open
 
 - **Before:** the scripts were a part of AQUA.exe, so a change closed AQUA, built it and opened it again.
@@ -426,7 +445,7 @@ All six GPU and detail tests passed on Direct3D 11, Vulkan and OpenGL, including
 
 ## 2026-12-22 (39) — Canopy forest benchmark
 
-Added [Canopy](../Projects/Canopy/README.md), a Studio project with a standalone runner. It shares the forest models and tests three vegetation limits and a full geometry pass. Verified the Direct3D 11 build, AQUA launcher, results screen and both CSV files at 1280 × 720. The checks cover 960 measured frames per run. GPU query availability and frame times vary between runs. Other backends remain untested.
+Added [Canopy](../../Engine-My-Games/Canopy/README.md), a Studio project with a standalone runner. It shares the forest models and tests three vegetation limits and a full geometry pass. Verified the Direct3D 11 build, AQUA launcher, results screen and both CSV files at 1280 × 720. The checks cover 960 measured frames per run. GPU query availability and frame times vary between runs. Other backends remain untested.
 
 ## 2026-12-22 (38) — AQUA links its files by itself
 
@@ -725,7 +744,7 @@ Olle asked for a 3D story game in the genre of cinematic climbing adventures, st
 
 ### Changed
 
-- **Emberline.** Opening cutscene, a jump, a climbing wall, a bridge that falls behind the player, a light and mirror puzzle, closing cutscene. Checkpoints, subtitles, objectives, keyboard, mouse and gamepad. See [Emberline.md](Emberline.md).
+- **Emberline.** Opening cutscene, a jump, a climbing wall, a bridge that falls behind the player, a light and mirror puzzle, closing cutscene. Checkpoints, subtitles, objectives, keyboard, mouse and gamepad. See [Emberline.md](../../Engine-My-Games/Emberline/README.md).
 - **Engine.** Character controller, skeletal animation with reach, cutscene sequences, height fog, an audio stream, textures made in code and meshes that change each frame. Fixed bodies can move or be switched off. All have core tests except the audio stream, fog and textures, which the game's pictures cover.
 - **SSAO** fades out from 25 to 60 m. Its half-size depth made stripes on distant surfaces.
 - **Silent captures.** Emberline, Slipline and automated Studio runs make no sound when they take pictures. Olle asked for this.
@@ -748,7 +767,7 @@ Olle asked for a more advanced driving game in the style of an arcade time-attac
 
 ### Changed
 
-- **Slipline.** Five tracks from text files, with loops, jumps, banks, boosts, dirt and ice. Medals, checkpoints, ghosts, saved records, keyboard and gamepad input, streamed synthesized sound. See [Slipline.md](Slipline.md).
+- **Slipline.** Five tracks from text files, with loops, jumps, banks, boosts, dirt and ice. Medals, checkpoints, ghosts, saved records, keyboard and gamepad input, streamed synthesized sound. See [Slipline.md](../../Engine-My-Games/Slipline/README.md).
 - **Car model.** A kinematic model on a sampled road frame, at 120 Hz. It does not use Jolt: records are input lists, so each run must replay exactly.
 - **Engine.** `Lighting::setMesh` adds meshes made in code. Before, the lit renderer loaded meshes from files only.
 

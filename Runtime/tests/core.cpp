@@ -2303,6 +2303,26 @@ int run(int argc, char** argv) {
             l.objects.pop_back();
             both.emplace_back("game.level", l), both.emplace_back("level1.level", cave);
             CHECK(packLevels(both, "exit-test/game") == 0)
+            { // One file with a folder in it. The folder does not have to be there, and other files stay as they are.
+                fs::create_directories("exit-test/game/Sub");
+                fs::copy_file(assets / "beacon.gltf", "exit-test/game/Sub/Beacon.gltf");
+                fs::copy_file(assets / "chime.mp3", "exit-test/game/chime.mp3");
+                std::ofstream("exit-test/game/empty.txt");
+                auto objects = Level::load("exit-test/game/game.level").objects.size();
+                writePack("exit-test/game", "exit-test/all.pack");
+                openPack("exit-test/all.pack", "exit-test/away");
+                CHECK(Level::load("exit-test/away/game.level").objects.size() == objects)
+                CHECK(loadSound("exit-test/away/chime.mp3").samples.size() == loadSound(assets / "chime.mp3").samples.size())
+                CHECK(readModel("exit-test/away/sub/BEACON.gltf#mesh0.0").size() == readModel((assets / "beacon.gltf").string() + "#mesh0.0").size())
+                CHECK(readFile("exit-test/away/x/../empty.txt").empty() && rejects([] { readFile("exit-test/away/none.txt"); }))
+                CHECK(readFile("exit-test/game/game.level") == readFile("exit-test/away/game.level"))
+                auto whole = readFile("exit-test/all.pack");
+                for (size_t size : {size_t(0), size_t(7), size_t(20), whole.size() - 1}) {
+                    std::ofstream("exit-test/cut.pack", std::ios::binary) << whole.substr(0, size);
+                    CHECK(rejects([] { openPack("exit-test/cut.pack", "exit-test/away"); }))
+                }
+                fs::remove_all("exit-test/game/Sub"), fs::remove("exit-test/game/chime.mp3"), fs::remove("exit-test/game/empty.txt");
+            }
             fs::rename("exit-test/game", "exit-test/moved");
             CHECK(fs::exists(Level::load("exit-test/moved/game.level").objects[1].components[0].file))
             std::ofstream("exit-test/main.level", std::ios::app) << "FILES 1\n1 4 \"x\"\n";

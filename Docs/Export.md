@@ -52,7 +52,7 @@ A player who falls 60 m below the start goes back to the start. Start the progra
 | File | Contents |
 |---|---|
 | `<name>.exe` | The program, with your scripts |
-| `data/` | The levels, only the files that they use, and the shaders |
+| `data.pack` | The levels, only the files that they use, and the shaders, in one file |
 | `*.dll` | The C++ runtime from Microsoft, which not all computers have |
 | `Licenses.txt` | The licenses of the libraries. Keep it with the game |
 
@@ -61,7 +61,8 @@ A player who falls 60 m below the start goes back to the start. Start the progra
 - There is one saved place, and the player cannot choose when to save.
 - Time trials and Breakwater are parts of Studio and are not in the game.
 - Windows can show a warning when others open the program, because it has no signature.
-- The files are not packed or encrypted. Their names stay the same.
+- `data.pack` is not compressed and not secret. To see what is in it, run `Scripts/Unpack.ps1 <data.pack> <folder>`.
+- A game from before the packs has a folder `data`. If you export to the same place again, the pack replaces it.
 - An icon needs a project. A single scene gets the standard icon. Windows can show an old icon for some time after a new export.
 
 `Player/main.cpp` is the program. `exportGame` and `packLevels` in the engine make the folder. To check them, run `Scripts/TestExport.ps1` and `Scripts/TestLevels.ps1`.

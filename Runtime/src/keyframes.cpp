@@ -1,3 +1,4 @@
+#include <engine/studio.hpp>
 #include <engine/keyframes.hpp>
 #include <format>
 #include <fstream>
@@ -90,12 +91,7 @@ Keyframes Keyframes::parse(const std::string& text, const std::string& file) {
     return out;
 }
 Keyframes Keyframes::load(const std::filesystem::path& file) {
-    std::ifstream f(file);
-    if (!f)
-        throw std::runtime_error("Cannot open " + file.string());
-    std::stringstream text;
-    text << f.rdbuf();
-    return parse(text.str(), file.string());
+    return parse(readFile(file, true), file.string());
 }
 void Keyframes::save(const std::filesystem::path& file) const {
     auto content = text();

@@ -58,7 +58,8 @@ if($log -match '\serror\s' -or $log -notmatch 'Saved'){throw "Stop did not bring
 $after=[IO.File]::ReadAllText("$root/Game/Levels/World.level")
 if($after.Split("`n")[0] -notmatch '^LEVEL9 10 ' -or $after -match 'Stone'){throw 'Playing changed the scene'}
 $log=Invoke-Studio 'export' 'export "../out/Long World" "Long World"' ''
-if(@(Get-ChildItem "$root/out/Long World/data" -Filter *.level).Count -ne 10){throw "The export does not have all regions: $log"}
+& "$PSScriptRoot/Unpack.ps1" "$root/out/Long World/data.pack" "$root/unpacked"
+if(@(Get-ChildItem "$root/unpacked" -Filter *.level).Count -ne 10){throw "The export does not have all regions: $log"}
 Set-Content "$root/route.txt" "0 900 60`n0 0 60" -Encoding ascii
 $runs=foreach($api in 'd3d11','vk','gl'){
     New-Item "$root/$api" -ItemType Directory | Out-Null

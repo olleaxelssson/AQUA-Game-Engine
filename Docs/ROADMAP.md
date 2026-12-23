@@ -4,7 +4,7 @@
 
 **Done** means automated tests cover the feature. **Built** means it compiles and some behavior still needs verification. **Partial** means part of the feature works. **Planned** means work has yet to start. **Blocked** means a decision or dependency is missing.
 
-Highland (Highland/), Slipline (Slipline/) and Emberline (Emberline/) are test clients. Studio (Studio/) is the editor. Neither defines engine architecture. Engine::Runtime must build and run without either.
+The games are in Engine-My-Games, beside the engine: Highland, Slipline, Emberline and others. Studio (Studio/) is the editor. Neither defines engine architecture. Engine::Runtime must build and run without either.
 
 ## Overall plan
 
@@ -25,7 +25,7 @@ The order below is a recommendation. The numbered sections that follow track imp
 
 - **Architecture.** Separate the editor window and input code from the bgfx example host. Split runtime libraries when a second consumer needs a smaller dependency set.
 - **Gameplay tools.** Start with typed component fields and shared Inspector metadata. Preserve unknown components when saving. Keep the existing C++ rebuild path available while testing live reload.
-- **Rendering.** Continue whole-object occlusion, mesh-to-impostor transitions and shadow profiling. Track the 300 FPS target for 10,000 trees separately with [Canopy](../Projects/Canopy/README.md). Compare the same camera path, resolution, renderer and quality settings.
+- **Rendering.** Continue whole-object occlusion, mesh-to-impostor transitions and shadow profiling. Track the 300 FPS target for 10,000 trees separately with [Canopy](../../Engine-My-Games/Canopy/README.md). Compare the same camera path, resolution, renderer and quality settings.
 - **Distribution.** Keep folder export working as project settings, packed assets and signing are added. Check exports with [TestExport](../Scripts/TestExport.ps1).
 
 ### How to verify progress
@@ -65,7 +65,7 @@ Use the [runtime tests](../Scripts/BuildEngine.cmd) for engine changes. Check ed
 
 | Item | Status | Notes |
 |---|---|---|
-| Canopy forest benchmark | Done | Four fixed camera passes, wind, frame and GPU timings, CSV summaries. `Scripts/TestCanopy.ps1` checks the Direct3D 11 run. |
+| Canopy forest benchmark | Done | Four fixed camera passes, wind, frame and GPU timings, CSV summaries. `TestCanopy.ps1` in Engine-My-Games checks the Direct3D 11 run. |
 | Normal, metallic-roughness, occlusion and emissive maps | Done | Tangents come from the file or are computed per triangle (no MikkTSpace welding). GPU tests check emission and normal maps on all three backends. Metallic-roughness and occlusion maps have no separate pixel test. |
 | Image-based lighting, HDR environments | Done | `Level::environment` (equirectangular Radiance .hdr or LDR image) or a procedural sky from zenith, horizon and ground colors. `buildEnvironment` runs on a job: a 9-level prefiltered radiance chain (256 × 128, Phong lobe of equal GGX width per roughness) and 9 irradiance SH coefficients. `fs_lit` uses SH diffuse plus split-sum specular with Karis's analytic environment BRDF, scaled by `Level::ambient` and AO. The HDR path draws the environment as the background. Saved in LEVEL5. Core tests check SH and mips against a uniform HDR file; GPU tests check ambient and file environments on all three backends. No hot reload of the environment file, no rotation, equirect seam not filtered across mips. |
 | Multiple directional, point and spot lights | Done | `Level::lights`: up to 16 unshadowed lights with color, intensity, smooth range falloff and spot cones. Saved in LEVEL4. LEVEL1 to LEVEL3 files load their point light as the first entry. Studio edits the list. GPU tests check each type, range and cone on all three backends. One loop in the forward shader; no clustered or tiled culling yet, so cost grows with lights times pixels. |
@@ -152,7 +152,7 @@ Use the [runtime tests](../Scripts/BuildEngine.cmd) for engine changes. Check ed
 |---|---|
 | Standalone runtime without Studio | Done | `Player` runs the levels of a game with physics, components, scripts and cutscenes, in first person or from behind an Avatar. |
 | Saved progress in exported games | Done | `engine::Progress` in `engine/world.hpp`: level, place, kept values and changed objects, also in regions. A core test and TestLevels cover it. See [Export.md](Export.md). Open: several saved games, playing characters' clips, the state of levels that the player left. |
-| Asset packaging and project configuration | Partial | `packLevel` copies the files that a level uses. Exported games have a Settings menu and the project's `Icon.png` (TestLevels). Open: one packed file. |
+| Asset packaging and project configuration | Done | `packLevel` collects the files that a level uses, and `writePack` puts them in one `data.pack`. Exported games have a Settings menu and the project's `Icon.png` (TestLevels). Open: compression. |
 | Windows export from the editor | Done | File, Export game. The folder has the C++ runtime and the licenses. See [Export.md](Export.md). Open: a signature. |
 
 ## Audit, 2026-12-21

@@ -42,7 +42,7 @@
 #include "icons.hpp"
 #include "flux.hpp"
 #include "launch.hpp"
-#include "../Highland/scene.h"
+#include "highland/scene.h"
 
 using namespace engine;
 namespace ui = ImGui;

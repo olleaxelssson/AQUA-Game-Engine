@@ -6,4 +6,4 @@ cmake -S ThirdParty\bgfx.cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DB
 cmake --build build --parallel 10 --target example-01-cubes || exit /b 1
 cmake --build build --parallel 10 --target example-18-ibl || exit /b 1
 call Scripts\render.cmd || exit /b 1
-cmake --build build --parallel 8 --target Highland WorldChecks Studio || exit /b 1
+cmake --build build --parallel 8 --target Studio GameScripts || exit /b 1

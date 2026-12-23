@@ -4,7 +4,7 @@
 
 ## Change the controls of a game
 
-1. Make a text file named `Controls.txt` in the folder of the game: `Slipline/` or `Emberline/`.
+1. Make a text file named `Controls.txt` in the folder of the game: `Engine-My-Games/Slipline/` or `Engine-My-Games/Emberline/`.
 2. Write one action on each line: the name, then its keys and buttons.
 3. Start the game again.
 

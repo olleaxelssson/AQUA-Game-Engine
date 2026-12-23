@@ -17,10 +17,12 @@
 namespace engine {
 namespace fs = std::filesystem;
 std::string readText(const fs::path& file) {
-    std::ifstream f(file);
-    std::stringstream all;
-    all << f.rdbuf();
-    auto text = std::move(all).str();
+    std::string text;
+    try {
+        text = readFile(file, true);
+    } catch (const std::exception&) {
+        return {};
+    }
 #ifdef _WIN32
     if (GetACP() != CP_UTF8)
         return text; // Paths are in the code page here too.
@@ -313,11 +315,11 @@ void exportGame(Level level, const Game& game, const fs::path& engine, const fs:
     auto bin = engine / "build/cmake/bgfx";
     if (!fs::exists(bin / "Player.exe"))
         throw std::runtime_error("Player.exe is not built. Run Scripts/BuildStudio.cmd.");
-    const auto data = folder / "data", fresh = folder / "data.new";
+    const auto old = folder / "data", pack = folder / "data.pack", fresh = folder / "data.new"; // old: from before there were packs.
     std::optional<Image> icon;
     if (!game.icon.empty())
         icon = readImage(game.icon.string());
-    if (fs::exists(folder) && !fs::is_empty(folder) && !fs::exists(data / "game.txt") && !fs::exists(fresh))
+    if (fs::exists(folder) && !fs::is_empty(folder) && !fs::exists(pack) && !fs::exists(old / "game.txt") && !fs::exists(fresh))
         throw std::runtime_error("This folder has other files in it: " + folder.string());
     std::vector<std::pair<std::string, Level>> levels;
     levels.emplace_back("game.level", std::move(level));
@@ -380,6 +382,7 @@ void exportGame(Level level, const Game& game, const fs::path& engine, const fs:
         f << std::setprecision(9) << "GAME1\n" << std::quoted(game.name) << "\n"
           << game.start.x << " " << game.start.y << " " << game.start.z << " " << game.yaw << "\n" << stamp << "\n";
         f.close();
+        writePack(fresh, folder / "data.pack.new");
         writeLicenses(engine / "ThirdParty", folder / "Licenses.txt");
         // Fails while the game runs, before the old data goes.
         fs::copy_file(bin / "Player.exe", folder / (game.name + ".exe"), fs::copy_options::overwrite_existing);
@@ -390,10 +393,13 @@ void exportGame(Level level, const Game& game, const fs::path& engine, const fs:
     } catch (...) {
         std::error_code ec;
         fs::remove_all(fresh, ec);
+        fs::remove(folder / "data.pack.new", ec);
         throw;
     }
-    fs::remove_all(data);
-    fs::rename(fresh, data);
+    fs::rename(folder / "data.pack.new", pack);
+    fs::remove_all(fresh);
+    if (fs::exists(old / "game.txt"))
+        fs::remove_all(old);
     info("project", "Exported {} to {}", game.name, folder.string());
 }
 std::vector<RecentProject> readRecent(const fs::path& file) {

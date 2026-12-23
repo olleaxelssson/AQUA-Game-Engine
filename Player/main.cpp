@@ -1,5 +1,5 @@
 // Runs a game's levels without Studio: with their physics and components. Studio's Export game copies this
-// program beside a "data" folder (see engine::exportGame), and gives it the name of the game.
+// program beside a "data.pack" (see engine::exportGame), and gives it the name of the game.
 #include "common.h"
 #include "bgfx_utils.h"
 #include "entry/input.h"
@@ -191,6 +191,8 @@ class Player : public entry::AppI {
         imguiCreate();
         attempt([&] {
             auto data = here() / "data";
+            if (auto pack = here() / "data.pack"; fs::exists(pack))
+                openPack(pack, data);
             game = Game::load(data);
             entry::setWindowTitle(entry::kDefaultWindowHandle, game.name.c_str());
             for (auto& problem : scriptProblems())

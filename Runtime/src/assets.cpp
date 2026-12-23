@@ -67,8 +67,12 @@ Image readImage(const std::string& path) {
         if (bytes.size() > INT32_MAX)
             throw std::runtime_error("Image too large: " + path);
         decoded = stbi_load_from_memory(bytes.data(), int(bytes.size()), &w, &h, &n, 4);
-    } else
-        decoded = stbi_load(path.c_str(), &w, &h, &n, 4);
+    } else {
+        auto bytes = readFile(path);
+        if (bytes.size() > INT32_MAX)
+            throw std::runtime_error("Image too large: " + path);
+        decoded = stbi_load_from_memory(reinterpret_cast<const unsigned char*>(bytes.data()), int(bytes.size()), &w, &h, &n, 4);
+    }
     std::unique_ptr<unsigned char, decltype(&stbi_image_free)> ptr(decoded, stbi_image_free);
     if (!ptr)
         throw std::runtime_error("Cannot decode " + path);
@@ -95,14 +99,11 @@ Image thumbnail(const Image& image, int size) {
     return out;
 }
 std::vector<float> readRadiance(const std::string& file, int& w, int& h) {
-    std::ifstream f(std::filesystem::path(file), std::ios::binary);
-    std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(f)), {});
-    if (!f.good() && !f.eof())
-        throw std::runtime_error("Cannot read " + file);
+    auto bytes = readFile(file);
     int n;
     // LDR images are converted to linear light with gamma 2.2. Radiance HDR files stay linear.
     std::unique_ptr<float, decltype(&stbi_image_free)> pixels(
-        stbi_loadf_from_memory(bytes.data(), int(bytes.size()), &w, &h, &n, 3), stbi_image_free);
+        stbi_loadf_from_memory(reinterpret_cast<const unsigned char*>(bytes.data()), int(bytes.size()), &w, &h, &n, 3), stbi_image_free);
     if (!pixels)
         throw std::runtime_error("Cannot decode " + file);
     return {pixels.get(), pixels.get() + size_t(w) * h * 3};
@@ -314,7 +315,7 @@ std::vector<LitVertex> readModel(const std::string& path) {
         blocks(out, path);
     } else {
         tinyobj::ObjReader reader;
-        if (!reader.ParseFromFile(path))
+        if (!reader.ParseFromString(readFile(path), ""))
             throw std::runtime_error("OBJ read failed: " + path);
         auto& a = reader.GetAttrib();
         auto get = [](auto& values, int i) {

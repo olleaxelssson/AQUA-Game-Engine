@@ -18,7 +18,7 @@ inline void startGame(const std::string& name, const std::vector<std::string>& o
     auto folder = program().parent_path() / "build/cmake/bgfx";
     auto exe = folder / (name + ".exe");
     if (!fs::exists(exe))
-        throw std::runtime_error(name + " is not built. Run Scripts/BuildWorld.cmd, or Scripts/build.cmd for the original demos.");
+        throw std::runtime_error(name + " is not built. Run Scripts/BuildGames.cmd in Engine-My-Games, or Scripts/build.cmd for the original demos.");
     auto line = L"\"" + exe.wstring() + L"\"";
     for (auto& o : options.empty() ? std::vector<std::string>{"--d3d11"} : options)
         line += L" \"" + fs::path(o).wstring() + L"\"";

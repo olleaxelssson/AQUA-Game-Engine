@@ -45,9 +45,10 @@ if([IO.File]::ReadAllText("$root/Game/Levels/Main.level") -ne $main){throw 'Play
 # The export begins in the startup scene, not in the open one.
 $log=Invoke-Studio 'export' 'Cave' 'export "../out/Two Levels" "Two Levels"' ''
 if($log -notmatch 'begins in Main.level'){throw "Nothing exported: $log"}
-$made=(Get-ChildItem "$root/out/Two Levels/data" -Filter *.level).Name -join ' '
+& "$PSScriptRoot/Unpack.ps1" "$root/out/Two Levels/data.pack" "$root/unpacked"
+$made=(Get-ChildItem "$root/unpacked" -Filter *.level).Name -join ' '
 if($made -ne 'game.level level1.level'){throw "The game has the levels $made"}
-if(Select-String -Quiet ':[/\\]' "$root/out/Two Levels/data/*.level"){throw 'A level names a folder of this computer'}
+if(Select-String -Quiet ':[/\\]' "$root/unpacked/*.level"){throw 'A level names a folder of this computer'}
 $icon=[Drawing.Icon]::ExtractAssociatedIcon("$root/out/Two Levels/Two Levels.exe").ToBitmap()
 $middle=$icon.GetPixel($icon.Width/2,$icon.Height/2)
 if([math]::Abs($middle.R-250)+[math]::Abs($middle.G-20)+[math]::Abs($middle.B-90) -gt 6 -or $icon.GetPixel($icon.Width/2,1).A){throw "The game does not have the project's icon: $middle"}

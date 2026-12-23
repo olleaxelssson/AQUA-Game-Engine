@@ -1,3 +1,4 @@
+#include <engine/studio.hpp>
 #include <engine/states.hpp>
 #include <algorithm>
 #include <cmath>
@@ -88,12 +89,7 @@ StateGraph StateGraph::parse(const std::string& text, const std::string& file) {
     return out;
 }
 StateGraph StateGraph::load(const std::filesystem::path& file) {
-    std::ifstream in(file, std::ios::binary);
-    if (!in)
-        throw std::runtime_error("Cannot open " + file.string());
-    std::ostringstream all;
-    all << in.rdbuf();
-    return parse(all.str(), file.filename().string());
+    return parse(readFile(file), file.filename().string());
 }
 void StateGraph::save(const std::filesystem::path& file) const {
     const auto out = text();

@@ -1,6 +1,6 @@
 # Flux Run • Course and music tools
 
-Open **Play Flux Run.aqua** to race or **Edit Flux Run.aqua** to change the game. Both launchers use the Studio build in the engine folder. A project archive contains the editable data and requires the updated Studio executable.
+Open **Play Flux Run.aqua** to race or **Edit Flux Run.aqua** to change the game. They are in the folder `Engine-My-Games`, beside the engine, and use AQUA.exe in the engine folder. A project archive contains the editable data and requires the updated Studio executable.
 
 ## Race
 

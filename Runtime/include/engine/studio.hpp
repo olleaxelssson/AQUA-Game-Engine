@@ -76,6 +76,12 @@ struct Material {
 // The text of a file that the engine wrote, in UTF-8. Empty when it cannot be read. Earlier editors wrote paths in the
 // Windows code page; in a program that uses UTF-8 paths, those letters are changed to UTF-8.
 std::string readText(const std::filesystem::path& file);
+// The bytes of a file, on disk or in the open pack. text: without the carriage returns of Windows. Throws when it cannot be read.
+std::string readFile(const std::filesystem::path& file, bool text = false);
+// Puts all files below folder into one file, and opens such a file: readFile then finds them as if they were in folder.
+// Open it before other threads read.
+void writePack(const std::filesystem::path& folder, const std::filesystem::path& file);
+void openPack(const std::filesystem::path& file, const std::filesystem::path& folder);
 // Stable asset IDs. Each referenced file gets a sidecar "<file>.meta" holding a random 128-bit ID, created the
 // first time a level, prefab or material that uses it is saved. Those files store an ID table, so a reference
 // to a missing file is found again by ID when the file was renamed or moved together with its .meta.
@@ -408,7 +414,7 @@ struct Game {
     std::string stamp;          // From load. Changes when an export has other levels.
     static Game load(const std::filesystem::path& data);
 };
-// Copies all that the game needs into folder, with every level that its exits lead to. engine is the engine's own folder, with a built Player. The level needs no
+// Puts all that the game needs into folder, with its files in one data.pack and with every level that its exits lead to. engine is the engine's own folder, with a built Player. The level needs no
 // file on disk. An earlier export there is replaced, but another folder with files in it is refused. The old data
 // stays when the export fails.
 void exportGame(Level level, const Game& game, const std::filesystem::path& engine, const std::filesystem::path& folder);
