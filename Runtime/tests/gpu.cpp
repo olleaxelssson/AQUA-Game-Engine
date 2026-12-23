@@ -311,6 +311,13 @@ void exercise(const char* root, std::filesystem::path runtime) {
         auto stars = rainy(-9, night);
         std::cout << "rain/under a roof/snow/under a roof/stars " << open << " " << covered << " " << flakes << " " << dryFlakes << " " << stars << "\n";
         CHECK(open > 50 && covered == 0 && flakes > 20 && dryFlakes == 0 && stars > 5);
+        // The ground gets wet in the open and stays the same under a roof.
+        cam.eye = {0, 1.7f, 0}, cam.target = {0, -1, 3}; // Only what the map from above has.
+        room.objects[0].material.roughness = .8f;
+        auto soaked = rainy(-9, {.wet = 1}), damp = rainy(-9, {.wet = .3f}), indoors = rainy(6, {.wet = 1});
+        std::cout << "wet/damp/under a roof " << soaked << " " << damp << " " << indoors << "\n";
+        CHECK(soaked > 5000 && damp > 500 && indoors == 0);
+        cam.target = {0, 5, 5};
         // Clouds: more of them cover more of the sky, the wind moves them, and nothing changes below the horizon.
         auto few = rainy(-9, {.clouds = .3f}), many = rainy(-9, {.clouds = .7f}), full = rainy(-9, {.clouds = 1});
         light.air({.clouds = .5f});

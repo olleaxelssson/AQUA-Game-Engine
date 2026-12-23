@@ -152,7 +152,8 @@ A level can have 8,192 objects. A large world is one level that loads others aro
 - With Day, the sky comes from the sky colors, not from an environment image.
 - A Point light needs 6 shadow maps and a Spot light 1. There are 16, and rain or snow uses one. The nearest lights in view get them.
 - Terrain plants cast no shadows from lamps. A Directional light in the list has no shadows; only the sun has.
-- Rain stops at objects that cast shadows, up to 20 m from the camera. It has no sound and does not make surfaces wet. Add the sound yourself.
+- Rain stops at objects that cast shadows, up to 20 m from the camera. It has no sound. Add the sound yourself.
+- Rain makes what lies open wet: darker, smoother, and with pools on flat ground. Full rain does this in 10 seconds, and it dries in 60. Below a roof it stays dry. Farther than 20 m from the camera, all is wet. Snow does not make things wet or white.
 - Clouds move with the wind and hide the sun, the moon and the stars. Many clouds make the sunlight weaker, to half of it at 1. They make no shadows on the ground and do not show in reflections.
 - Each level begins at its own `hour`.
 - To see the start `hour` and the rain while you edit, select **Developer → Overlays → Time and weather**. Lamps with a channel stay on in this view. The command `air 1` does the same.

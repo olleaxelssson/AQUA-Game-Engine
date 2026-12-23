@@ -2,6 +2,16 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-23 (73) — Wet surfaces
+
+- Rain makes objects, terrain and far pictures of trees wet. Rough things get darker, all get smoother, and flat ground gets pools that mirror the sky and the lamps. `Air::wet` grows in 10 seconds of full rain and falls in 60 seconds. A level that begins with rain begins wet.
+- What lies below a roof stays dry. This uses the depth map from above that the rain already had, so there is no new pass while it rains. While things dry after the rain, that map is still drawn.
+- The map covers 20 m around the camera. Outside it, all counts as open, also floors in buildings.
+- Darker and smoother follows the idea in Sebastien Lagarde's articles about wet surfaces. The code is our own.
+- Graphics card, 1920 x 1080, RTX 3050 OEM, Direct3D 11, the level Street, 3 runs each: about 0.06 ms in rain (1.12 to 1.19 ms), no measurable change without rain.
+- Passed: all 11 CTest cases, of which the 3 GPU cases ran again after a last change to the edge of the pools; TestWeather in AQUA and in an exported game on three graphics APIs; TestStudio. Day and evening were looked at in AQUA.
+- Not looked at: terrain and far trees in the rain, and drying after the rain in a game.
+
 ## 2026-12-23 (72) — Clouds
 
 - **Weather** has the field `clouds`, 0 to 1. They move and change with the wind, take the color of the sun and the sky, and hide the sun, the moon and the stars. Old levels have 0 and look the same.

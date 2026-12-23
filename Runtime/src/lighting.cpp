@@ -395,7 +395,7 @@ struct Lighting::Data {
         if (!on)
             return;
         auto add = [&](const Matrix& view, const Matrix& proj) { bx::mtxMul(lampVP.emplace_back().m, view.m, proj.m); };
-        if (air.rain > 0 || air.snow > 0) {
+        if (air.rain > 0 || air.snow > 0 || air.wet > 0) {
             Matrix view, proj;
             auto eye = vec(cam.eye);
             roof = 0;
@@ -1772,7 +1772,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             bgfx::setUniform(u.at("u_lampVP"), d.lampVP.data(), uint16_t(d.lampVP.size()));
         bgfx::setTexture(13, u.at("s_lamps"), lamps ? bgfx::getTexture(d.lampShadow) : d.images.at(""));
         bgfx::setUniform(u.at("u_sh"), d.sh, 9);
-        vec4("u_env", level.ambient, 0, 0, 0);
+        vec4("u_env", level.ambient, d.roof >= 0 ? std::clamp(d.air.wet, 0.f, 1.f) : 0.f, 0, 0);
         vec4("u_fog", d.fog[0], d.fog[1], d.fog[2], d.fog[3]);
     };
     auto image = [&](const std::string& key, const char* fallback) {

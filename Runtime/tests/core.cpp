@@ -2303,7 +2303,7 @@ int run(int argc, char** argv) {
             auto now = l;
             auto air = parts.light(now);
             now.validate();
-            CHECK(air && air->hour == 12 && air->rain == 0 && now.sun.y > .9f && now.sunlight == l.sunlight && now.lights[0].intensity == 0 && now.lights[1].intensity == 5)
+            CHECK(air && air->hour == 12 && air->rain == 0 && air->wet == 0 && now.sun.y > .9f && now.sunlight == l.sunlight && now.lights[0].intensity == 0 && now.lights[1].intensity == 5)
             run(parts, 60 * 5); // 17:00
             parts.light(now);
             CHECK(now.sun.x < -.9f && now.sunlight <= l.sunlight && now.sunColor.b < .8f && now.lights[0].intensity == 0)
@@ -2313,10 +2313,10 @@ int run(int argc, char** argv) {
             CHECK(now.sun.y > .9f && now.sunlight < .3f && now.zenith.b < .3f && now.lights[0].intensity == 9 && parts.on(7) && std::abs(air->rain - .5f) < 1e-4f && now.look.fog > 0)
             run(parts, 60 * 8); // 8:00
             air = parts.light(now);
-            CHECK(now.sun.x > 0 && now.lights[0].intensity == 0 && air->rain == 0 && now.look.fog == l.look.fog && std::abs(air->hour - 8) < .05f)
+            CHECK(air->wet > .2f && air->wet < .5f && now.sun.x > 0 && now.lights[0].intensity == 0 && air->rain == 0 && now.look.fog == l.look.fog && std::abs(air->hour - 8) < .05f)
             CHECK(startAir(l).hour == 12 && startAir(l).rain == 0)
             l.objects[0].components[1].values["channel"] = 0;
-            CHECK(startAir(l).rain == .5f && startAir(l).clouds == 0)
+            CHECK(startAir(l).rain == .5f && startAir(l).wet == .5f && startAir(l).clouds == 0)
             l.objects[0].components[1].values = {{"rain", 0}, {"clouds", 1}};
             CHECK(startAir(l).clouds == 1 && startAir(l).rain == 0)
             auto clear = l;

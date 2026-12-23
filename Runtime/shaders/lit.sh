@@ -8,7 +8,7 @@ SAMPLER2D(s_emission,5);
 SAMPLER2D(s_ao,6); // Screen-space AO, white when off.
 SAMPLER2D(s_env,7); // Prefiltered equirectangular radiance. Mip k is roughness k/5.
 uniform vec4 u_sh[9]; // Irradiance spherical harmonics (see Environment in studio.hpp).
-uniform vec4 u_env;   // x ambient scale
+uniform vec4 u_env;   // x ambient scale, y how wet the rain made what lies open
 uniform vec4 u_tintMetal;
 uniform vec4 u_eyeRough;
 uniform vec4 u_sunPower; // xyz toward the sun
@@ -33,6 +33,12 @@ uniform vec4 u_fog;   // x density, y base height, z 1 / height falloff, w sun g
 SAMPLER2D(s_visible,8); // The depth that the prepass wrote.
 #endif
 #endif
+float spot(vec2 p){
+    vec2 i=floor(p),f=fract(p);
+    f=f*f*(3.0-2.0*f);
+    vec4 h=fract(sin(vec4(dot(i,vec2(127.1,311.7)),dot(i+vec2(1.0,0.0),vec2(127.1,311.7)),dot(i+vec2(0.0,1.0),vec2(127.1,311.7)),dot(i+vec2(1.0,1.0),vec2(127.1,311.7))))*43758.55);
+    return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y);
+}
 #ifdef GROUND // Terrain: four layers mixed by a weight texture over the whole field.
 SAMPLER2D(s_weights,8);
 SAMPLER2D(s_layer0,9);
@@ -41,12 +47,6 @@ SAMPLER2D(s_layer2,11);
 SAMPLER2D(s_layer3,12);
 uniform vec4 u_ground;   // x cells, y meters
 uniform vec4 u_layer[4]; // rgb color, w copies of the texture over the field
-float spot(vec2 p){
-    vec2 i=floor(p),f=fract(p);
-    f=f*f*(3.0-2.0*f);
-    vec4 h=fract(sin(vec4(dot(i,vec2(127.1,311.7)),dot(i+vec2(1.0,0.0),vec2(127.1,311.7)),dot(i+vec2(0.0,1.0),vec2(127.1,311.7)),dot(i+vec2(1.0,1.0),vec2(127.1,311.7))))*43758.55);
-    return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y);
-}
 vec3 ground(vec2 uv, vec2 dx, vec2 dy){
     vec4 w=texture2D(s_weights,(uv*u_ground.x+0.5)/(u_ground.x+1.0));
     w/=max(dot(w,vec4_splat(1.0)),0.001);
@@ -158,6 +158,23 @@ void main(){
     float ao=mix(1.0,orm.r,u_maps.y);
     float view=u_lightCount.y;
     if(view>5.5&&view<6.5){base=vec3_splat(0.5);rough=0.8;metal=0.0;} // Clay
+    if(u_env.y>0.0){
+        // The first lamp map looks down from above. A point a little outside the surface, so that a wall is open too.
+        vec4 q=mul(u_lampVP[0],vec4(world+n*0.25+vec3(0.0,0.1,0.0),1.0));
+        vec2 uv=clamp(vec2(q.x,q.y*u_shadowInfo.x)*0.5+0.5,0.003,0.997);
+        uv=(uv+vec2(0.0,u_shadowInfo.x>0.0?3.0:0.0))*0.25;
+        float z=mix(q.z,0.5*q.z+0.5,u_shadowInfo.y),open=0.0;
+        for(int i=0;i<4;i++) open+=step(z,texture2DLod(s_lamps,uv+(vec2(i==1||i==3?1.0:0.0,i>1?1.0:0.0)-0.5)*0.00075,0.0).r)*0.25;
+        open=mix(open,1.0,smoothstep(0.85,0.95,max(abs(q.x),abs(q.y)))); // Outside the map nothing is known.
+        float wet=u_env.y*open*smoothstep(-0.3,0.6,n.y);
+        // Water darkens rough things that take it up, and makes them smoother (Lagarde, "Water drop 3a", 2013).
+        base*=1.0-0.45*wet*(1.0-metal)*saturate((rough-0.2)/0.5);
+        rough=mix(rough,min(rough,0.3),wet*0.75);
+        float pool=wet*smoothstep(0.93,0.99,n.y)*smoothstep(0.54,0.68,0.7*spot(world.xz*0.45)+0.3*spot(world.xz*1.9))*saturate(u_env.y*2.0-1.0);
+        n=normalize(mix(n,vec3(0.0,1.0,0.0),pool));
+        rough=mix(rough,0.04,pool);
+        base*=1.0-0.35*pool*(1.0-metal);
+    }
     vec3 v=normalize(u_eyeRough.xyz-world);
     vec3 l=normalize(u_sunPower.xyz);
     float vis=1.0;
