@@ -2601,6 +2601,7 @@ struct Studio : entry::AppI {
         updatePreviews();
         gpu->show(Lighting::View(renderView));
         gpu->detail(detailError);
+        gpu->occlusion(occlusion);
         gpu->forceDetail(sim || shownDetail < 0 ? std::nullopt : std::optional{std::pair{size_t(selected), shownDetail}});
         gpu->fullTextureDistance(textureDistance);
         if (check.forest && (check.frame == 40 || check.frame == 65 || check.frame == 73))

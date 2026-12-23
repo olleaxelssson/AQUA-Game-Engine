@@ -15,6 +15,8 @@
 #include <engine/interface.hpp>
 #include <engine/log.hpp>
 #include <engine/graph.hpp>
+#include "occlusion.hpp"
+#include <random>
 #include <fstream>
 #include <iostream>
 using namespace engine;
@@ -3208,6 +3210,72 @@ int run(int argc, char** argv) {
         }
         CHECK(end == less.vertices.size() && withDetail(readModel("@box")).levels.size() == 1)
         std::cout << "Levels of detail passed\n";
+    }
+    { // What is behind other things: each answer is checked with a ray through each pixel.
+        constexpr int w = 160, h = 90;
+        Matrix vp; // From the origin along +Z.
+        const float tall = 1.5f, wide = tall * h / w;
+        std::fill(vp.m, vp.m + 16, 0.f), vp.m[0] = wide, vp.m[5] = tall, vp.m[11] = 1;
+        const auto cube = readModel("@box");
+        std::mt19937 random(7);
+        auto between = [&](float a, float b) { return a + (b - a) * float(random() % 10001) / 10000; };
+        auto hit = [&](const Matrix& pose, Vec3 ray) { // The distance along +Z to a unit box. INFINITY: beside it.
+            float from = .1f, to = INFINITY;
+            for (int k = 0; k < 3; k++) {
+                Vec3 side{pose.m[4 * k], pose.m[4 * k + 1], pose.m[4 * k + 2]};
+                const float half = dot(side, side) / 2, at = dot(side, {pose.m[12], pose.m[13], pose.m[14]}), way = dot(side, ray);
+                float a = (at - half) / way, b = (at + half) / way;
+                from = std::max(from, std::min(a, b)), to = std::min(to, std::max(a, b));
+            }
+            return from <= to ? from : INFINITY;
+        };
+        int found = 0, behind = 0;
+        for (int scene = 0; scene < 60; scene++) {
+            std::vector<Matrix> walls;
+            for (int i = 0; i < 6; i++)
+                walls.push_back(Transform{{between(-4, 4), between(-3, 3), between(2, 12)}, {between(-1, 1), between(-1, 1), between(-1, 1)}, {between(1, 9), between(1, 9), between(.2f, 1)}}.matrix());
+            if (scene % 3 == 0) // One that goes through the near plane.
+                walls.push_back(Transform{{between(-2, 2), -1, 3}, {}, {.3f, 6, 9}}.matrix());
+            std::sort(walls.begin(), walls.end(), [](auto& a, auto& b) { return a.m[14] < b.m[14]; });
+            std::vector<float> depth(w * h, INFINITY);
+            auto ray = [&](int p) { return Vec3{((p % w + .5f) / w * 2 - 1) / wide, (1 - (p / w + .5f) / h * 2) / tall, 1}; };
+            Occlusion shade;
+            shade.begin(w, h, vp, .1f);
+            CHECK(shade.empty() && !shade.hides({}, {.1f, .1f, .1f}, Transform{{0, 0, 50}}.matrix()))
+            for (auto& m : walls) {
+                shade.add(cube, m);
+                for (int p = 0; p < w * h; p++)
+                    depth[p] = std::min(depth[p], hit(m, ray(p)));
+                CHECK(!shade.hides({}, {.5f, .5f, .5f}, m) || &m != &walls[0]) // Nothing hides itself.
+            }
+            for (int i = 0; i < 80; i++) {
+                auto m = Transform{{between(-9, 9), between(-5, 5), between(3, 25)}, {between(-1, 1), between(-1, 1), 0}, {between(.2f, 2), between(.2f, 2), between(.2f, 2)}}.matrix();
+                bool shows = false, there = false;
+                for (int p = 0; p < w * h; p++) {
+                    const float at = hit(m, ray(p));
+                    there |= at < INFINITY, shows |= at < depth[p];
+                }
+                const bool hidden = shade.hides({}, {.5f, .5f, .5f}, m);
+                CHECK(!(hidden && shows))
+                behind += there && !shows, found += there && hidden;
+            }
+        }
+        std::cout << "Hidden boxes found " << found << " of " << behind << "\n";
+        CHECK(found * 2 > behind)
+        // The time for a full picture.
+        Occlusion full;
+        auto begin = std::chrono::steady_clock::now();
+        for (int n = 0; n < 20; n++) {
+            full.begin(1920, 1080, vp, .1f);
+            for (int i = 0; i < 40; i++)
+                full.add(cube, Transform{{float(i % 8) * 3 - 10, 0, 6.f + i / 8 * 4}, {0, .3f, 0}, {2.6f, 6, 1}}.matrix());
+        }
+        auto drawn = std::chrono::steady_clock::now();
+        int count = 0;
+        for (int i = 0; i < 100000; i++)
+            count += full.hides({}, {.5f, .5f, .5f}, Transform{{float(i % 100) * .2f - 10, 0, 30}}.matrix());
+        std::cout << std::format("40 walls {:.3f} ms, 1000 tests {:.3f} ms, {} hidden\n", std::chrono::duration<double, std::milli>(drawn - begin).count() / 20,
+                                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - drawn).count() / 100, count);
     }
     info("test", "value {}", 42);
     auto history = logHistory();

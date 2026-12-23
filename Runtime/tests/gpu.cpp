@@ -530,6 +530,51 @@ void exercise(const char* root, std::filesystem::path runtime) {
         bgfx::frame();
         light.prepare(beacon, jobs);
     }
+    auto fineBall = [] { // 5,000 triangles.
+        std::vector<LitVertex> v;
+        auto at = [](int i, int k) {
+            const float a = i * 6.2831853f / 50, b = k * 3.1415927f / 50;
+            Vec3 n{std::sin(b) * std::cos(a), std::cos(b), std::sin(b) * std::sin(a)};
+            return LitVertex{n * .5f, n, i / 50.f, k / 50.f, {1, 0, 0, 1}};
+        };
+        for (int i = 0; i < 50; i++)
+            for (int k = 0; k < 50; k++)
+                for (auto [x, y] : {std::pair{0, 0}, {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}})
+                    v.push_back(at(i + x, k + y));
+        return v;
+    };
+    {
+        // A wall hides what is behind it: fewer objects, and not one other pixel.
+        Level street;
+        Object wall;
+        wall.model = "@box", wall.transform = {{0, 0, 0}, {0, .3f, 0}, {8, 5, .4f}};
+        street.objects = {wall};
+        for (int i = 0; i < 180; i++) {
+            Object thing;
+            thing.model = i % 2 ? "@box" : "@fine", thing.transform.position = {float(i % 12) * 1.2f - 6.6f, float(i / 12) * .4f - 2, 3 + float(i % 5)};
+            street.objects.push_back(thing);
+        }
+        light.setMesh("@fine", fineBall());
+        light.prepare(street, jobs);
+        Camera look;
+        look.eye = {0, 1, -9}, look.target = {0, 0, 0};
+        auto shot = [&](bool on, Stats& stats) {
+            light.occlusion(on);
+            stats = light.draw(street, street.matrices(), look, sizePx, sizePx);
+            std::vector<unsigned char> result(sizePx * sizePx * 4);
+            bgfx::blit(4, {.handle = cpu}, {.handle = rt});
+            auto done = bgfx::read({.handle = cpu}, result.data());
+            while (bgfx::frame() < done)
+                ;
+            return result;
+        };
+        Stats all, some;
+        auto reference = shot(false, all);
+        auto picture = shot(true, some);
+        std::cout << "objects behind a wall/all " << some.hidden << " " << all.objects << "\n";
+        CHECK(picture == reference && !all.hidden && some.hidden > 10 && some.objects + some.hidden == all.objects);
+        light.prepare(beacon, jobs);
+    }
     {
         // Background loading: nothing is drawn before poll uploads it, then everything is.
         Lighting fresh(runtime / "shaders");

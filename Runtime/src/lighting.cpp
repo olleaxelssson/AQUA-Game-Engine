@@ -1,4 +1,5 @@
 #include "internal.hpp"
+#include "occlusion.hpp"
 #include <engine/flat.hpp>
 #include <engine/log.hpp>
 #include <engine/graph.hpp>
@@ -322,7 +323,8 @@ struct Lighting::Data {
     std::map<std::string, Impostor> impostors;
     bgfx::TextureHandle bakeDepth = BGFX_INVALID_HANDLE; // Shared by the targets of all impostors.
     bgfx::VertexBufferHandle quad = BGFX_INVALID_HANDLE;
-    bool occludeImpostors = true;
+    bool occludeImpostors = true, occlude = true;
+    Occlusion occlusion;
     float detail = 1; // Set by detail().
     std::vector<Detail> details; // Of the last frame, for objects with a detail group.
     std::map<std::pair<size_t, size_t>, std::vector<uint8_t>> plantDetails; // By terrain and object: the step of each plant.
@@ -613,6 +615,18 @@ struct Lighting::Data {
             c.level = std::max(pickLevel(*c.shape, scale, distance), s ? std::min(s->level, int(c.shape->levels.size()) - 1) : 0);
             return c;
         };
+        occlusion.begin(width, height, cameraVP, cam.nearPlane);
+        const bool hiding = occlude && cam.ortho <= 0 && this->view != View::Wireframe;
+        struct Seen {
+            size_t object;
+            Look look;
+            const Bounds* box;
+        };
+        std::vector<Seen> inView; // Until all walls are known.
+        // A test costs as much as some 200 triangles, and all walls as some 200,000. Simple objects are drawn faster than tested.
+        constexpr uint32_t worth = 3 * 500, worthAll = 3 * 300'000;
+        size_t testable = 0;
+        std::vector<Wall> walls;
         const Sides suns[3] = {{cascadeVP[0], homogeneous}, {cascadeVP[1], homogeneous}, {cascadeVP[2], homogeneous}};
         std::vector<bool> visible;
         for (size_t i = 0; i < poses.size(); i++) {
@@ -635,8 +649,18 @@ struct Lighting::Data {
             const float round = radiusOf(box, poses[i]);
             if (!camera.sees(center, round) || outside(box, poses[i], cameraVP, homogeneous))
                 counted.culled++;
-            else
-                seen[{pick.model, pick.level, pick.flat, &o.material}].push_back(instance(poses[i].m, o.material));
+            else {
+                const bool blades = !pick.shape->grassCounts.empty(); // They move out of their box.
+                const auto count = pick.flat ? 6 : pick.shape->levels[pick.level].count;
+                const bool test = hiding && !blades && count >= worth;
+                testable += test ? count : 0;
+                inView.push_back({i, {pick.model, pick.level, pick.flat, &o.material}, test ? &box : nullptr});
+                // A wall is drawn with all its triangles, and with few.
+                const float size = 2 * round * perMeter / (height * std::max(distance - round, cam.nearPlane));
+                if (hiding && size > .3f && !blades && !pick.level && !pick.flat && o.details.empty())
+                    if (auto mesh = triangles.find(o.model); mesh != triangles.end() && mesh->second.size() <= 3 * 256)
+                        walls.push_back({size, distance, i, &mesh->second});
+            }
             if (level.shadows && o.cast)
                 for (int c = 0; c < 3; c++)
                     if (suns[c].sees(center, round) && receivers[c].reaches(center, round) && !outside(box, poses[i], cascadeVP[c], homogeneous))
@@ -645,11 +669,36 @@ struct Lighting::Data {
                 if (bx::length(bx::sub(center, lampAt[k].first)) - round <= lampAt[k].second && !outside(box, poses[i], lampVP[k], homogeneous))
                     lampCasters[k][{pick.model, pick.level}].push_back(instance(poses[i].m, o.material));
         }
+        for (auto& [i, ground] : grounds)
+            if (visible[i])
+                testable += ground.roots.size() * 3 * 100; // Plants are tested by the square.
+        if (testable >= worthAll)
+            placeWalls(level, poses, walls);
+        for (auto& s : inView)
+            if (s.box && hides(*s.box, poses[s.object]))
+                counted.culled++, counted.hidden++;
+            else
+                seen[s.look].push_back(instance(poses[s.object].m, level.objects[s.object].material));
         shown = visible;
         for (auto& [i, ground] : grounds)
             if (visible[i] && !ground.roots.empty())
                 gatherPlants(level, poses, i, ground, vec(cam.eye), camera, suns, receivers, choose, pickShadow);
         return wanted;
+    }
+    struct Wall { // A large solid object in view, for what it hides.
+        float size, distance;
+        size_t object;
+        const std::vector<LitVertex>* mesh;
+    };
+    bool hides(const Bounds& b, const Matrix& pose) const { return occlusion.hides({b.center[0], b.center[1], b.center[2]}, {b.extent[0], b.extent[1], b.extent[2]}, pose); }
+    void placeWalls(const Level& level, std::span<const Matrix> poses, std::vector<Wall>& walls) {
+        ENGINE_PROFILE("Occlusion");
+        std::sort(walls.begin(), walls.end(), [](auto& a, auto& b) { return a.size > b.size; });
+        walls.resize(std::min<size_t>(walls.size(), 32));
+        std::sort(walls.begin(), walls.end(), [](auto& a, auto& b) { return a.distance < b.distance; });
+        for (auto& w : walls)
+            if (!hides(bounds.at(level.objects[w.object].model), poses[w.object]))
+                occlusion.add(*w.mesh, poses[w.object]);
     }
     void gatherPlants(const Level& level, std::span<const Matrix> poses, size_t terrain, const auto& ground, bx::Vec3 eye, const Sides& camera,
                       const Sides (&suns)[3], const Receivers (&receivers)[3], auto& choose, auto& pickShadow) {
@@ -702,7 +751,8 @@ struct Lighting::Data {
             float radius = square.radius * spread + widest;
             if (bx::length(bx::sub(middle, eye)) - radius > farthest)
                 continue;
-            const bool inView = camera.sees(middle, radius);
+            const Matrix still = Transform{}.matrix();
+            const bool inView = camera.sees(middle, radius) && !occlusion.hides({middle.x, middle.y, middle.z}, {radius, radius, radius}, still);
             bool inSun[3]{}, casts = false;
             for (int c = 0; c < 3; c++)
                 casts |= inSun[c] = level.shadows && suns[c].sees(middle, radius);
@@ -1432,6 +1482,7 @@ void Lighting::show(View view) {
         throw std::invalid_argument("Unknown view");
     data->show = view;
 }
+void Lighting::occlusion(bool enabled) { data->occlude = enabled; }
 void Lighting::impostorOcclusion(bool enabled) {
     data->occludeImpostors = enabled;
 }

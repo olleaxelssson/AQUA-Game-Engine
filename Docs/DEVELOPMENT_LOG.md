@@ -2,6 +2,15 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-23 (86) — Leave out hidden objects
+
+- Detailed objects behind large simple ones are left out of the picture. `Runtime/src/occlusion.cpp` draws the walls into a depth picture on the CPU, 8 x 8 pixels in a cell with a bit for each pixel. The idea is from "Masked Software Occlusion Culling" (Hasselgren, Andersson, Akenine-Moller, 2016). The code is our own, and no library was added.
+- Measured: 1080p, RTX 3050, 100 houses and 2,000 props of 5,000 triangles, 1,577 objects in view. Graphics card: 8.1 to 3.0 ms on Direct3D 11, 8.0 to 3.1 on Vulkan, 8.6 to 3.5 on OpenGL. The CPU needs 0.5 ms more. Props with few triangles, and an open field: no change, because the engine does not test there.
+- The first version tested every object and was slower in each scene (1.0 to 1.4 ms more CPU time). So only objects with 500 triangles or more are tested, and only when there are 300,000 triangles to test.
+- Note for measurements: bgfx gives GPU times on Direct3D 11 more than 20 frames late. After a change, wait 60 frames.
+- Passed: all 11 CTest cases. The core test checks 4,800 boxes in 60 scenes with a ray through each pixel: no box that shows was called hidden, and 82% of the hidden boxes were found. The GPU test has identical pictures with it on and off. Also TestStudio, TestDeveloper, TestCreate, TestExport, TestWeather, TestLevels, TestRegions, TestCharacter.
+- Not done: terrain and detailed meshes that hide things, shadow maps.
+
 ## 2026-12-23 (85) — Lamps on objects
 
 - New component **Lamp**: a point, spot or sun light that sits on an object and moves with it, also in clones and prefabs. It goes out with a hidden object, and with a channel. A script can change it: `world->set(object, "Lamp", "intensity", 5)`.

@@ -26,6 +26,18 @@ For many objects, select them and run `impostor 1` in the command line. In code,
 - Each combination of mesh and textures uses about 23 MB of graphics memory. Do not use impostors for objects that occur one time.
 - The engine makes one set of pictures in each frame. It makes the set again when the mesh or a texture changes.
 
+## Hidden objects
+
+The engine leaves out detailed objects that are fully behind large solid ones, such as houses and walls. The picture does not change. Shadows do not change.
+
+It works by itself when these conditions are true:
+
+- An object that hides others has at most 256 triangles, no detail steps, and is large in the picture. The engine uses the 32 largest. Terrain and moving characters do not hide things.
+- An object that can be left out has 500 triangles or more in the picture. Simpler objects are drawn faster than tested. Plants are tested by the square.
+- The objects to test have 300,000 triangles or more together. Below that, the test costs more than it saves, so the engine does not do it.
+
+To get the most from it, build walls and houses from simple boxes, and put the details in other objects. To compare, type `occlusion 0` in the console of AQUA. In code: `Lighting::occlusion(false)`. `Stats::hidden` has the number of objects that were left out.
+
 ## Impostor occlusion
 
 With screen-space ambient occlusion (SSAO) on, the engine already draws a depth map. The engine copies it and skips the lighting of each impostor pixel that is behind the copied depth. The GPU also rejects parts of an impostor before it reads the pictures, if the whole object is behind other things. Gaps in foliage keep the background visible.

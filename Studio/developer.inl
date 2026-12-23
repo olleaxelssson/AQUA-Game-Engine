@@ -656,6 +656,7 @@
         session("time_scale", &timeScale, .05f, 4, "Simulation speed");
         session("view", &renderView, 0, float(std::size(viewNames) - 1), "Render view number, 0 is shaded");
         session("detail", &detailError, 0, 100, "Error of far objects in pixels, 0 draws all in full");
+        session("occlusion", &occlusion, 0, 1, "Leave out objects that are hidden behind others");
         session("plant_limit", &plantLimit, 0, float(Terrain::mostPlants), "Maximum plants per terrain for this view");
         session("grid", &showGrid, 0, 1, "Floor grid overlay");
         session("walkable", &showWalkable, 0, 1, "Walkable floor and routes overlay");

@@ -25,7 +25,7 @@ The order below is a recommendation. The numbered sections that follow track imp
 
 - **Architecture.** Separate the editor window and input code from the bgfx example host. Split runtime libraries when a second consumer needs a smaller dependency set.
 - **Gameplay tools.** Start with typed component fields and shared Inspector metadata. Preserve unknown components when saving. Keep the existing C++ rebuild path available while testing live reload.
-- **Rendering.** Continue whole-object occlusion, mesh-to-impostor transitions and shadow profiling. Track the 300 FPS target for 10,000 trees separately with [Canopy](../../Engine-My-Games/Canopy/README.md). Compare the same camera path, resolution, renderer and quality settings.
+- **Rendering.** Continue mesh-to-impostor transitions and shadow profiling. Track the 300 FPS target for 10,000 trees separately with [Canopy](../../Engine-My-Games/Canopy/README.md). Compare the same camera path, resolution, renderer and quality settings.
 - **Distribution.** Keep folder export working as project settings, packed assets and signing are added. Check exports with [TestExport](../Scripts/TestExport.ps1).
 
 ### How to verify progress
@@ -78,7 +78,7 @@ Use the [runtime tests](../Scripts/BuildEngine.cmd) for engine changes. Check ed
 | GPU profiling | Done | Studio's Performance panel shows the GPU time of each pass from bgfx timers, and records frames to CSV. |
 | Debug render views | Done | `Lighting::show`: base color, normals, roughness, metallic, occlusion, clay, cascades, depth, wireframe. GPU test on all three backends. |
 | Automatic levels of detail | Done | `withDetail` simplifies meshes on the load job with meshoptimizer 1.3 (bgfx/3rdparty). The level is chosen from the error on the screen. See [Distance-detail.md](Distance-detail.md). |
-| Occlusion culling | Partial | [Impostor occlusion](Distance-detail.md#impostor-occlusion) skips hidden pixels with the SSAO depth prepass. Whole-object and mesh occlusion remain open. |
+| Occlusion culling | Partial | [Impostor occlusion](Distance-detail.md#impostor-occlusion) skips hidden pixels with the SSAO depth prepass. [Hidden objects](Distance-detail.md#hidden-objects): detailed objects behind simple walls are left out on the CPU, in the same frame (core test with rays, GPU test on three APIs). Open: terrain and detailed meshes that hide things. |
 | Octahedral impostors | Done | `Object::impostor`. 13 x 13 views with normals, depth, surface and emission, three views mixed with parallax, real depth, one instanced draw for each mesh and textures. See [Distance-detail.md](Distance-detail.md). Open: a fade between mesh and impostor. |
 | Detail groups by size on the screen | Done | `Object::details`, `pickDetail`. Mesh, impostor or nothing for each step (`Scripts/TestFeatures.ps1`). On the forest: 9 % fewer triangles, same frame time. |
 | Particles | Done | The component Particles and `Lighting::particles`, see [Components.md](Components.md). Open: fog, shadows, soft edges at surfaces, collisions. |

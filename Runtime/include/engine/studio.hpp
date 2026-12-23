@@ -652,6 +652,8 @@ class Lighting {
     void forceDetail(std::optional<std::pair<size_t, int>> step); // Draws one object with this step at any distance.
     // Use the depth prepass to skip hidden impostor pixels. On by default. The picture is the same when off.
     void impostorOcclusion(bool enabled);
+    // Leave out objects and plants that are behind large solid ones. On by default. The picture is the same when off.
+    void occlusion(bool enabled);
     // Keep material and terrain maps at mip zero within this radius. Zero restores automatic filtering.
     void fullTextureDistance(float meters);
     // Draw only the first N plants of each terrain, in saved order, including their shadows.
