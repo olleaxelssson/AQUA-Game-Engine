@@ -30,6 +30,10 @@ The player sees through the eyes of the character. To show the character from be
 | Space | A | Jump. In a cutscene: go to its end |
 | E | X | Use: objects with a Press |
 | Left mouse button | Right trigger | Attack: objects with a Press |
+| Q | LB | Dash: objects with a DashComponent |
+| R | Y | Reload: a WeaponComponent with a magazine, and turns a piece of a GridPlacementComponent |
+| C | B | Crouch and slide: a level with a CrouchComponent. A spaceship goes down |
+| Right mouse button | RB | Aim: CameraZoomComponent and LockOnCameraComponent |
 | Esc | Start | Menu: Resume, Controls, Settings, New game, Quit |
 
 Players can choose other keys in the menu, under **Controls**. The game saves them in `%APPDATA%\<name>\Controls.txt`, in the format of [Input.md](Input.md).

@@ -180,46 +180,127 @@ A level can have 8,192 objects. A large world is one level that loads others aro
 
 | Script | Use | Fields |
 |---|---|---|
-| CharacterMovement | You move the object, and the camera follows it | `speed`, `run`, `jump`, `gravity`, `distance`, `height` |
-| JumpPad | Throws up the player and dynamic objects | `height` |
-| Teleport | Takes the player to the object with the name in `text` | `text` |
-| Patrol | Goes to all objects with the name in `text`, one after the other | `text`, `speed`, `wait`, `turn` |
-| Health | The health of the player. At 0 the player goes back to the last Checkpoint | `most`, `heals` |
-| Damage | Takes health from the player who touches it. An amount below 0 heals | `amount`, `every` |
-| Breakable | Breaks after some hits with the left mouse button | `hits`, `reach`, `channel` |
-| FallingPlatform | Falls after the player stands on it, and comes back | `delay`, `away` |
-| Magnet | Flies to the player who is near. Use it together with Collect | `reach`, `speed` |
-| DoubleJump | The player jumps again in the air | `jumps`, `height` |
-| Stamina | The player gets tired from running. `{stamina}` in a Text shows it | `seconds`, `rest` |
-| Boost | The player runs faster and jumps higher for some time | `speed`, `jump`, `seconds`, `back` |
-| Ladder | The player climbs in this trigger with W and S | `speed` |
-| Carry | The player picks it up with E, and throws it with the left mouse button | `reach`, `throw` |
-| Shoot | Fires the bullets with the name in `text`. For the player, an enemy or a channel | `text`, `who`, `speed`, `every`, `sees`, `ahead`, `channel` |
-| Bullet | What Shoot fires | `seconds`, `drop`, `damage` |
-| Spawner | Brings the objects with the name in `text`, one after another | `text`, `every`, `wide`, `deep`, `channel` |
-| Explode | Throws dynamic objects and hurts the player | `radius`, `push`, `damage`, `channel` |
-| Wander | Walks around near its start | `speed`, `radius`, `wait` |
-| Sight | Turns a channel on while it sees the player | `sees`, `angle`, `channel` |
-| Conveyor | Moves the player and dynamic objects along | `x`, `z`, `channel` |
-| CameraShake | Shakes the picture when a channel goes on | `strength`, `seconds`, `channel` |
-| Appear | Is only there while a channel is on, or off | `channel`, `hides` |
-| Counter | Counts in the number with the name in `text`, and turns a channel on at the goal | `text`, `channel`, `amount`, `goal`, `done` |
-| Countdown | A time limit. `{time}` in a Text shows it | `seconds`, `channel`, `done` |
-| Sign | Shows the words in `text` while the player is near | `text`, `reach` |
-| Respawn | A dynamic object that falls out of the level comes back | `fall` |
-| Hover | Goes up and down | `height`, `seconds` |
-| Wind | Sways like a plant | `degrees`, `seconds`, `phase` |
-| Follow | Walks after the player | `speed`, `sees`, `stop` |
-| LookAt | Turns to the player | `sees`, `speed` |
-| Orbit | Goes around its place | `radius`, `seconds`, `channel` |
-| Pulse | Gets larger and smaller | `size`, `seconds`, `channel` |
-| Shake | Shakes in its place | `strength`, `speed`, `channel` |
-| Blink | Comes and goes | `shown`, `away`, `later` |
-| Collect | The player takes it. When enough are taken, it turns a channel on | `reach`, `channel`, `need` |
-| Door | Opens when the player is near | `near`, `turn`, `up`, `aside`, `seconds` |
-| Timer | Turns a channel on after some time | `seconds`, `lasts`, `again`, `channel` |
+| CharacterMovementComponent | You move the object, and the camera follows it | `speed`, `run`, `jump`, `gravity`, `distance`, `height` |
+| JumpPadComponent | Throws up the player and dynamic objects | `height` |
+| TeleportComponent | Takes the player to the object with the name in `text` | `text` |
+| PatrolComponent | Goes to all objects with the name in `text`, one after the other | `text`, `speed`, `wait`, `turn` |
+| HealthComponent | The health of the player. At 0 the player goes back to the last Checkpoint | `most`, `heals` |
+| DamageDealerComponent | Takes health from the player who touches it. An amount below 0 heals | `amount`, `every` |
+| DestructibleComponent | Breaks after some hits with the left mouse button | `hits`, `reach`, `channel` |
+| FallingPlatformComponent | Falls after the player stands on it, and comes back | `delay`, `away` |
+| MagnetComponent | Flies to the player who is near. Use it together with CollectibleComponent | `reach`, `speed` |
+| EnemyAIComponent | Walks around, sees the player, chases, attacks, searches and goes home. Uses Navigation when the level has it | `walk`, `run`, `sees`, `angle`, `radius`, `reach`, `damage`, `every`, `channel`, `leash`, `marks`, `text`: the clip of its attack |
+| MeleeComboComponent | The player hits what is near and ahead. Every third hit counts twice | `damage`, `reach`, `angle`, `every`, `behind`, `combo` |
+| LockOnCameraComponent | The right mouse button holds the view on an enemy | `reach`, `speed` |
+| CameraZoomComponent | The view comes nearer with the right mouse button | `times`, `seconds` |
+| StatusEffectComponent | Poison, fire, ice or healing that stays for some time | `seconds`, `damage`, `speed`, `text` |
+| KnockbackComponent | Hits push this object, or the player, away | `push`, `up`, `seconds` |
+| HitFlashComponent | Lights up when something hurts it | `red`, `green`, `blue`, `seconds` |
+| DamageNumberComponent | Shows the number of each hit in the level | `player` |
+| LootDropComponent | Drops the objects with the name in `text` when it goes away: loot or pieces | `text`, `count`, `chance`, `speed` |
+| LifetimeComponent | Goes away after some time | `seconds` |
+| PickupComponent | The player takes it and keeps the number with the name in `text` | `text`, `amount`, `most`, `reach` |
+| InventoryComponent | The list of what the player carries. Tab opens it | `text`, `open` |
+| TradeComponent | A shop, a workbench, a skill or a lock: `wood 2, stone 1 = axe 1` | `text`, `reach`, `times`, `channel` |
+| ExperienceComponent | Levels from the number `xp`. Shows with `{xp}`, `{next}`, `{level}` and `{points}` | `first`, `grow`, `points`, `channel` |
+| DashComponent | A quick jump to the side with Q. Nothing hurts the player during it | `speed`, `seconds`, `again`, `safe` |
+| ClimbingComponent | The player climbs onto edges | `high` |
+| WallRunComponent | The player runs along walls, and jumps off them | `seconds`, `height` |
+| JumpAssistComponent | A jump a little too late or too early still works | `late`, `early` |
+| GrappleComponent | A hook that pulls the player to it | `reach`, `speed` |
+| WaterVolumeComponent | Things float in this trigger, and the player swims | `lift`, `speed` |
+| GravityZoneComponent | Other gravity in this trigger | `times` |
+| HoverComponent | A dynamic object floats over the ground | `height`, `force`, `channel` |
+| SplineFollowerComponent | Moves along a smooth curve through the objects with the name in `text` | `text`, `speed`, `loop`, `turn`, `ahead`, `channel` |
+| FleeComponent | Runs away from the player | `speed`, `sees` |
+| FlockingComponent | Flies in a group: birds, fish and insects | `speed`, `sees`, `radius` |
+| HighlightComponent | Shines while the player looks at it | `reach`, `looks`, `glow`, `red`, `green`, `blue` |
+| TintComponent | Changes its color while a channel is on | `red`, `green`, `blue`, `part`, `glow`, `seconds`, `channel` |
+| WorldMarkerComponent | Words over an object, also through walls | `text`, `reach`, `over`, `meters`, `channel` |
+| MinimapComponent | A small map. `text`: the names of the objects to show | `text`, `reach`, `turns` |
+| FootstepAudioComponent | Plays its sound at each step of the player | `step` |
+| MusicManagerComponent | Its music comes and goes softly with a channel | `channel`, `other`, `seconds` |
+| CrouchComponent | The player gets low with C, and slides when that key goes down while running | `height`, `speed`, `slide`, `seconds`, `stays` |
+| GlidingComponent | The player glides while the jump key is down in the air. Looking down goes faster | `fall`, `speed` |
+| ZiplineComponent | A cable to the object with the name in the text. The player slides along it with E, and jumps off | `text`, `speed`, `reach` |
+| TetherSwingComponent | The player swings on a rope from this object. E takes it, and E or a jump lets go | `reach` |
+| TeleportBlinkComponent | The player is somewhere else at once with Q, but not behind a wall | `reach`, `again` |
+| JetpackComponent | Press the jump key again in the air and hold it: the player flies up. {jet} shows what is left, 0 to 100 | `power`, `seconds`, `back` |
+| FallDamageComponent | A long fall hurts the player. Gliding, swimming and a jetpack are safe. Use it together with HealthComponent | `safe`, `damage` |
+| IceFrictionComponent | The player slides on this object, or in this trigger | `grip` |
+| MountRiderComponent | The player gets into this object with E: a car, a boat, a horse. Text: the words, such as Drive. Add WheeledVehicleComponent, BoatHullComponent, AircraftControlComponent or SpaceshipComponent to move it | `text`, `up`, `ahead`, `distance`, `reach`, `turns`, `channel` |
+| WheeledVehicleComponent | A dynamic object drives on four springs, with W, A, S and D. Add MountRiderComponent. Space slides, Q goes faster. {speed} shows km/h. Its front is its blue axis. Text: the name of its wheels, objects inside it: the front ones turn | `text`, `speed`, `power`, `grip`, `steer`, `height`, `boost`, `tracks`, `channel` |
+| BoatHullComponent | A dynamic object that drives in the trigger of a WaterVolumeComponent, with W, A, S and D. Add MountRiderComponent. Its front is its blue axis | `speed`, `power`, `turn`, `channel` |
+| AircraftControlComponent | A dynamic object flies where the player looks. W and S change the gas, A and D roll. Add MountRiderComponent, with Turns off. {speed}, {height} and {gas} show how it flies. Its front is its blue axis | `speed`, `power`, `turn`, `stall`, `channel` |
+| SpaceshipComponent | A dynamic object without weight: a spaceship, a drone or a helicopter. It turns to where the player looks. W, A, S and D move it, Space goes up, C goes down, Q goes faster. Add MountRiderComponent, with Turns off | `speed`, `power`, `turn`, `boost`, `channel`, `floats` |
+| FuelConsumptionComponent | What the motor of this object uses while the player drives it. Give WheeledVehicleComponent, BoatHullComponent, AircraftControlComponent or SpaceshipComponent the same channel. Text: the name of the number, such as fuel. A PickupComponent with that name fills it | `text`, `most`, `seconds`, `channel` |
+| TurretAimingComponent | Turns its blue axis to a target. For a gun, add WeaponComponent with Channel and the same channel. Inside a WheeledVehicleComponent it is the gun of a tank | `text`, `who`, `turn`, `sees`, `lead`, `channel` |
+| ParryDeflectComponent | Press the right mouse button just before a hit: it does nothing, and the one who hit is hurt and stands still. Use it with HealthComponent | `window`, `reach`, `damage`, `stun`, `again` |
+| StaggerPoiseComponent | Enough hits in a short time stop this object for some seconds: its other scripts stand still. For enemies with HealthComponent | `poise`, `seconds`, `back` |
+| TimeDilationComponent | The whole game runs slowly for some seconds, while a channel is on or a key is down | `when`, `times`, `seconds`, `again`, `channel` |
+| StealthVisibilityComponent | Enemies see the player from less far when the player stands still or crouches, and hear running steps. {seen} shows it, 0 to 100 | `still`, `low`, `steps`, `cloak`, `channel` |
+| NoiseEmitterComponent | Enemies come to look when this dynamic object hits something, or when a channel goes on: a stone to throw, or an alarm | `reach`, `channel` |
+| LaserBeamComponent | A beam along the blue axis. It hurts what it hits, and turns a channel on while the player or a dynamic object is in it | `reach`, `damage`, `channel`, `alarm`, `red`, `green`, `blue` |
+| TrapTriggerComponent | Waits until somebody is near, blinks, and turns a channel on. Give ExplosionComponent the same channel | `delay`, `reach`, `seconds`, `all`, `channel` |
+| AuraComponent | Hurts or heals everything with HealthComponent around it: a campfire, a poison cloud, a healer | `who`, `reach`, `damage`, `every`, `channel` |
+| ChainLightningComponent | Each hit on something with HealthComponent jumps on to others near it. One object in the level is enough, and a second one stops with a message | `jumps`, `reach`, `part` |
+| NeedsComponent | A number that gets less, such as food, water or air under water. At 0 it hurts. Text: its name. A PickupComponent with that name gives more | `text`, `most`, `seconds`, `back`, `damage`, `channel` |
+| BossPhaseComponent | A big bar with the name in the text, and channels that go on as its health falls: new weapons, doors, music. Its HealthComponent is for This object | `text`, `reach`, `fight`, `first`, `channel_1`, `second`, `channel_2` |
+| MimicDisguiseComponent | Looks like a thing until the player is near or hits it. Then its other scripts begin, such as EnemyAIComponent | `reach`, `channel` |
+| DirectorAIDifficultyComponent | Makes a fight and a rest take turns. When the player is hurt, the fight ends sooner and the rest is longer. Give SpawnerComponent the same channel | `calm`, `fight`, `low`, `channel` |
+| CompanionFollowComponent | Walks with the player and fights the objects with the names in the text, such as Enemy. They need HealthComponent | `text`, `speed`, `stop`, `sees`, `reach`, `damage`, `every` |
+| DialogueBarkComponent | Says one of its lines over its head when the player is near. Text: Hello! \| Nice day \| Watch out | `text`, `reach`, `every`, `seconds`, `channel` |
+| DayScheduleComponent | Walks to other places by the time of the Day. Text: 8 Shop, 18 Inn, 22 Home. These are hours and names of objects | `text`, `speed` |
+| FormationSlotComponent | Objects with this keep their places around a leader. Text: the name of the leader. Without text it is the player | `text`, `shape`, `gap`, `speed` |
+| GridPlacementComponent | The player builds with the hidden objects that have the name in the text, on a grid. The left mouse button places one where nothing solid is, and R turns it. Text: Wall, or with a price: wood 2 = Wall | `text`, `grid`, `reach`, `channel` |
+| ResourceNodeComponent | A tree or a rock: each hit of MeleeComboComponent or WeaponComponent gives some of what the text says, such as wood, until it is empty | `text`, `amount`, `holds`, `back` |
+| ProductionQueueComponent | Makes something again and again by itself. Text: wood 2 = plank 1. For taxes or a well: = coins 5 | `text`, `every`, `most`, `channel`, `bar` |
+| PowerGridComponent | Objects with this near each other are one net. The channel is on while the net makes as much as it uses | `makes`, `reach`, `channel` |
+| CropGrowthComponent | A plant that grows in five steps. The player harvests it with E, and it grows again. Rain makes it faster. Text: what it gives, such as wheat | `text`, `seconds`, `amount`, `reach` |
+| FoliageScatterComponent | When play starts, it puts the objects with the names in the text at random places on the ground below it. Text: Tree, Rock, Chest | `text`, `wide`, `deep`, `gap`, `slope`, `seed` |
+| TrailRendererComponent | A glowing line behind an object that moves: a sword, a bullet or a car | `seconds`, `size`, `glow`, `red`, `green`, `blue`, `channel` |
+| GravityWellComponent | Pulls dynamic objects and the player to it, stronger when they are near: a magnet, a black hole or a vortex | `pull`, `reach`, `player`, `channel` |
+| WindZoneComponent | Wind in this trigger: it pushes dynamic objects and the player. With Y above 0 it carries them up, like a fan | `x`, `y`, `z`, `gusts`, `channel` |
+| PostProcessVolumeComponent | Makes the picture darker or brighter, or foggy, near this object or while a channel is on: a cave, a swamp or a dream | `light`, `fog`, `reach`, `fade`, `channel` |
+| CompassBarComponent | A band at the top with north, east, south and west. Text: the names of objects to show on it, such as Goal, Enemy | `text`, `reach` |
+| CrosshairSpreadComponent | A cross in the middle of the picture. It opens while the player moves or fires, and is red over something with HealthComponent | `gap`, `size`, `reach` |
+| TutorialPromptComponent | Shows a key and the words in the text until the player has pressed it | `text`, `key`, `times`, `reach`, `needs`, `channel` |
+| AimAssistComponent | Helps to aim at something with Health that is almost in the middle, while the player fires or aims | `reach`, `angle`, `strength` |
+| AchievementTrackerComponent | Shows a sign when a number is high enough, once in a game. Text: coins 100 = Rich | `text`, `channel` |
+| GhostReplayComponent | Runs the best race of the player again, next to the player. {best} shows the seconds. Give it no body | `channel` |
+| NoteComponent | A letter, a book or a sign that the player reads with E. Text: the title \| the first lines \| more | `text`, `reach`, `channel` |
+| BountyWantedComponent | Stars for hurting the objects with the names in the text, such as Citizen, Guard. Each star turns one more channel on, for a SpawnerComponent of guards. {wanted} shows them | `text`, `more`, `cools`, `most`, `channel` |
+| DoubleJumpComponent | The player jumps again in the air | `jumps`, `height` |
+| StaminaComponent | The player gets tired from running. `{stamina}` in a Text shows it | `seconds`, `rest` |
+| SpeedBoostComponent | The player runs faster and jumps higher for some time | `speed`, `jump`, `seconds`, `back` |
+| LadderComponent | The player climbs in this trigger with W and S | `speed` |
+| GrabbableComponent | The player picks it up with E, and throws it with the left mouse button | `reach`, `throw` |
+| WeaponComponent | Fires the bullets with the name in `text`. For the player, an enemy or a channel | `text`, `who`, `speed`, `every`, `sees`, `ahead`, `channel` |
+| ProjectileComponent | What WeaponComponent fires | `seconds`, `drop`, `damage`, `bounces`, `homing` |
+| SpawnerComponent | Brings the objects with the name in `text`, one after another | `text`, `every`, `wide`, `deep`, `channel` |
+| ExplosionComponent | Throws dynamic objects and hurts the player | `radius`, `push`, `damage`, `channel` |
+| WanderComponent | Walks around near its start | `speed`, `radius`, `wait` |
+| PerceptionComponent | Turns a channel on while it sees the player | `sees`, `angle`, `channel` |
+| ConveyorBeltComponent | Moves the player and dynamic objects along | `x`, `z`, `channel` |
+| CameraShakeComponent | Shakes the picture when a channel goes on | `strength`, `seconds`, `channel` |
+| VisibilityComponent | Is only there while a channel is on, or off | `channel`, `hides` |
+| CounterComponent | Counts in the number with the name in `text`, and turns a channel on at the goal | `text`, `channel`, `amount`, `goal`, `done` |
+| CountdownTimerComponent | A time limit. `{time}` in a Text shows it | `seconds`, `channel`, `done` |
+| SignComponent | Shows the words in `text` while the player is near | `text`, `reach` |
+| RespawnComponent | A dynamic object that falls out of the level comes back | `fall` |
+| BobbingComponent | Goes up and down | `height`, `seconds` |
+| WindSwayComponent | Sways like a plant | `degrees`, `seconds`, `phase` |
+| FollowComponent | Walks after the player | `speed`, `sees`, `stop` |
+| LookAtComponent | Turns to the player | `sees`, `speed` |
+| OrbitComponent | Goes around its place | `radius`, `seconds`, `channel` |
+| PulseComponent | Gets larger and smaller | `size`, `seconds`, `channel` |
+| ShakeComponent | Shakes in its place | `strength`, `speed`, `channel` |
+| BlinkComponent | Comes and goes | `shown`, `away`, `later` |
+| CollectibleComponent | The player takes it. When enough are taken, it turns a channel on | `reach`, `channel`, `need` |
+| DoorHingeComponent | Opens when the player is near | `near`, `turn`, `up`, `aside`, `seconds` |
+| TimerComponent | Turns a channel on after some time | `seconds`, `lasts`, `again`, `channel` |
 
-The level **Movement** in `Projects/Examples` shows the first nine. The level **Actions** shows the next eighteen.
+The level **Movement** in `Projects/Examples` shows the first nine. The level **Actions** shows the next eighteen, **Adventure** shows most of those for a fight, and **Playground** shows the vehicles, the building and most of the others.
 
 These scripts are in `GameScripts/`. Right-click one and select **Edit script** to change it, then build the scripts. A change applies to all objects that use the script.
 
@@ -227,7 +308,7 @@ These scripts are in `GameScripts/`. Right-click one and select **Edit script** 
 
 1. Make a floor with a **Static** body.
 2. Add an object, for example a bean, and put it on the floor.
-3. Give it **CharacterMovement**. AQUA sets its body to **None**, because the player has a body of its own.
+3. Give it **CharacterMovementComponent**. AQUA sets its body to **None**, because the player has a body of its own.
 4. Click **Play**. W, A, S and D move, Shift runs and Space jumps. Hold the right mouse button to look around.
 
 - The game begins at the object. If the level has a `Player start`, the game begins there.
@@ -239,15 +320,45 @@ These scripts are in `GameScripts/`. Right-click one and select **Edit script** 
 
 ### Shoot
 
-1. Add a small sphere. Give it a **Dynamic** body and the name `Shot`, and add **Bullet**.
-2. Duplicate it, and give each copy the same name. Six are enough for most weapons. They hide when play starts, and Shoot uses them again and again.
-3. Add **Shoot** to the player. Write `Shot` in its text.
-4. Add **Breakable** to the things that a bullet can break. `hits` is their health.
+1. Add a small sphere. Give it a **Dynamic** body and the name `Shot`, and add **ProjectileComponent**.
+2. Duplicate it, and give each copy the same name. Six are enough for most weapons. They hide when play starts, and WeaponComponent uses them again and again.
+3. Add **WeaponComponent** to the player. Write `Shot` in its text.
+4. Add **DestructibleComponent** to the things that a bullet can break. `hits` is their health.
 5. Click **Play**. The left mouse button fires where the camera looks.
 
-- For an enemy, set `who` to **Enemy**, and give it bullets with another name. The player needs **Health**.
-- **Spawner** works the same way: it uses the objects that are in the level. It does not make new ones. A static object needs a component, so that it can move.
-- For a barrel, give one object **Breakable** and **Explode** with the same channel.
+- Without text, WeaponComponent hits at once and needs no bullets. `sees` is then how far it goes.
+- `magazine`, `reload` and `spare` limit the shots. A Text shows them with `{ammo}` and `{spare}`, and a **PickupComponent** with the text `spare` gives more.
+- For an enemy, set `who` to **Enemy**, and give it bullets with another name. The player needs **HealthComponent**.
+- **SpawnerComponent** works the same way: it uses the objects that are in the level. It does not make new ones. A static object needs a component, so that it can move.
+- For an enemy that walks, add **EnemyAIComponent** and **HealthComponent** with `who` on **This object**. Its body is **Static**, so that bullets hit it. With the text `xp`, its `points` go to **ExperienceComponent**.
+- For a barrel, give one object **DestructibleComponent** and **ExplosionComponent** with the same channel.
+
+### Drive a vehicle
+
+1. Add a box for the car. Give it a **Dynamic** body and a mass, for example 900. Its blue axis is the front.
+2. Add **MountRiderComponent** and **WheeledVehicleComponent**. For a tank, set `tracks` to 1. For the others, use **BoatHullComponent** in a **WaterVolumeComponent** trigger, **AircraftControlComponent** or **SpaceshipComponent**.
+3. For wheels, add cylinders below the car in the hierarchy. Give them all the same name, and write it in the text of **WheeledVehicleComponent**. The ones in front turn.
+4. Click **Play**, go to the car and press E. W, A, S and D drive, Q goes faster, Space is the hand brake, and E gets out.
+
+- Clear `turns` of **MountRiderComponent** for an AircraftControlComponent and a SpaceshipComponent. They go where the player looks.
+- **FuelConsumptionComponent** turns a channel off when it is empty. Give the vehicle the same channel.
+- For a gun, add a box below the vehicle in the hierarchy, and add **TurretAimingComponent** with `who` on **Where the player looks**.
+- `{speed}`, `{fuel}` and `{gas}` in a Text show the numbers.
+
+### Build with pieces
+
+1. Add a box for a wall. Give it a **Static** body, the name `Wall`, and **HealthComponent** with `who` on **This object**.
+2. Duplicate it. The player can build as many as there are. They hide when play starts.
+3. Add **GridPlacementComponent** to an object. Write `wood 2 = Wall` in its text, or only `Wall` when it is free.
+4. Get wood from **ResourceNodeComponent**, **PickupComponent**, **CropGrowthComponent** or **ProductionQueueComponent**. The left mouse button places a wall, and R turns it.
+
+## Choose the code editor
+
+1. Open **Editor settings** (the sliders at the upper right).
+2. Under **Scripts**, select the **Code editor**. AQUA lists the ones that it finds: Visual Studio Code, Cursor, Windsurf, VSCodium, Zed, Visual Studio, CLion, Rider, Notepad++ and Sublime Text.
+3. For one that is not in the list, select **Another program**.
+
+To use another editor only once, right-click a script and select **Open with**. The choice is in the file `Studio.editor`. Without it, Windows chooses the program.
 
 ## Make a script
 
@@ -352,7 +463,7 @@ AQUA makes one body for each bone that has enough skin. Small parts, such as fin
 | Parallax | Moves with the view, like far hills | `x` and `y`: 0 stays, 1 goes along |
 | Hurt, Checkpoint | Sends the player back, and sets the place to come back to. Also in 3D | Use them on a trigger |
 
-- All other components work too: Move for a lift, Switch and channels, Collect for coins, Canvas for a score. Dynamic bodies stay in the plane. From above, nothing falls.
+- All other components work too: Move for a lift, Switch and channels, CollectibleComponent for coins, Canvas for a score. Dynamic bodies stay in the plane. From above, nothing falls.
 - Sprites have no light or shadow. All tiles are full squares: there are no slopes and no platforms that you can jump through from below.
 - `Scripts/Make2D.py` draws the pictures and makes the levels of the two starts. They are our own work.
 
@@ -372,9 +483,9 @@ A story is a graph of steps in a `.story` file. The example is the level `Story`
 | Say | A person says something. `{coins}` shows the kept number coins |
 | Choose | A question with one to six answers. Each answer has its own next step |
 | Goal | The player must go to a place. The screen shows the words and the distance. **Checkpoint**: the player comes back here after a fall |
-| Wait | Some seconds, or until a channel is on or off: a Switch, a Collect, a Button |
+| Wait | Some seconds, or until a channel is on or off: a Switch, a CollectibleComponent, a Button |
 | Check | Goes to **Yes** or **No**: a kept number, or a channel |
-| Change | Sets a kept number or adds to it, or turns a channel on or off: Move, Door, Cutscene, lights |
+| Change | Sets a kept number or adds to it, or turns a channel on or off: Move, DoorHingeComponent, Cutscene, lights |
 | Object | Shows or hides an object, plays its sound, or plays a clip of a character |
 
 - The story begins with the game. To begin it later, set `channel` of the component Story, and turn that channel on with a Switch.

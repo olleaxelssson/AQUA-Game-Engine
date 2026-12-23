@@ -32,16 +32,16 @@ COMPONENTS 36
 6 Hurt 0
 7 Sprite 1 columns 4
 7 SpriteAnimation 3 first 0 last 3 speed 8
-7 Collect 3 channel 1 need 4 reach 0.4
+7 CollectibleComponent 3 channel 1 need 4 reach 0.4
 8 Sprite 1 columns 4
 8 SpriteAnimation 3 first 0 last 3 speed 8
-8 Collect 3 channel 1 need 4 reach 0.4
+8 CollectibleComponent 3 channel 1 need 4 reach 0.4
 9 Sprite 1 columns 4
 9 SpriteAnimation 3 first 0 last 3 speed 8
-9 Collect 3 channel 1 need 4 reach 0.4
+9 CollectibleComponent 3 channel 1 need 4 reach 0.4
 10 Sprite 1 columns 4
 10 SpriteAnimation 3 first 0 last 3 speed 8
-10 Collect 3 channel 1 need 4 reach 0.4
+10 CollectibleComponent 3 channel 1 need 4 reach 0.4
 11 Sprite 1 columns 2
 11 SpriteAnimation 3 first 0 last 1 speed 5
 11 Switch 2 channel 2 stay 1

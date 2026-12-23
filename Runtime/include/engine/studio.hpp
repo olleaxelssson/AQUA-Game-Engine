@@ -520,6 +520,8 @@ class Physics {
     std::pair<Vec3, Vec3> ground(const std::vector<size_t>& objects) const;
     void step(float seconds);
     void impulse(size_t object, Vec3 impulse);
+    void impulse(size_t object, Vec3 impulse, Vec3 at); // At a place in the world, so it also turns the body.
+    void spin(size_t object, Vec3 radians);             // How a dynamic body turns, each second. pose() has it.
     Vec3 velocity(size_t object) const;
     Vec3 position(size_t object) const;
     void moveSensor(size_t object, Vec3 target, float dt);
@@ -545,6 +547,7 @@ class Physics {
         std::array<Vec3, 3> axes; // From the center to the middle of three sides.
     };
     std::optional<Box> box(size_t object) const; // Around its body now. Nothing without one, or when it is disabled.
+    bool filled(Vec3 center, Vec3 size, size_t without = SIZE_MAX) const; // Something solid is in this upright box.
     Vec3 standing(Vec3 at) const; // Just above the first body below the point. The point itself when there is none.
     struct Contact {
         size_t a, b;  // Object indices, a < b.
@@ -615,6 +618,9 @@ class Character {
     void move(Vec3 velocity, float seconds, bool stickToFloor = true); // seconds up to 0.05.
     Vec3 feet() const;
     void place(Vec3 feet); // Without collision checks on the way.
+    void through(std::optional<size_t> object); // It passes through this one.
+    float height() const;
+    bool height(float meters); // Its feet stay. False, and no change, when there is no room.
     bool grounded() const;
     std::optional<size_t> floor() const; // The object it stands on.
     Vec3 floorVelocity() const;          // Of a driven platform, not a Dynamic body. Add it to the velocity for move() to ride along.

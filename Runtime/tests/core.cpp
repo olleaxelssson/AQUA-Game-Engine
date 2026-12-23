@@ -2806,20 +2806,29 @@ int run(int argc, char** argv) {
             for (auto file : {"lift.level", "lift.level.meta", "lift.anim", "lift.anim.meta"})
                 std::filesystem::remove(file);
         }
+        { // A level that was saved with the old name of a script.
+            Level l;
+            l.objects = {thing("Coin", {}, {1, 1, 1}, Body::None, {{"Collect", {{"need", 3}}}, {"Unknown", {}}})};
+            l.save("old.level");
+            const auto now = Level::load("old.level").objects[0].components;
+            CHECK(now[0].type == "CollectibleComponent" && now[0].values.at("need") == 3 && now[1].type == "Unknown")
+            for (auto file : {"old.level", "old.level.meta"})
+                std::filesystem::remove(file);
+        }
         {
             // The scripts that come with the engine, with a player and without one.
             Level l;
             l.objects = {thing("Floor", {0, -.5f, 0}, {80, 1, 80}, Body::Fixed),
-                         thing("Follow", {0, 1, 8}, {1, 1, 1}, Body::None, {{"Follow", {}}}),
-                         thing("Look", {5, 1, 0}, {1, 1, 1}, Body::None, {{"LookAt", {}}}),
-                         thing("Orbit", {10, 1, 0}, {1, 1, 1}, Body::None, {{"Orbit", {}}}),
-                         thing("Pulse", {12, 1, 0}, {1, 1, 1}, Body::None, {{"Pulse", {{"size", 2}}}}),
-                         thing("Shake", {14, 1, 0}, {1, 1, 1}, Body::None, {{"Shake", {}}}),
-                         thing("Blink", {16, 1, 0}, {1, 1, 1}, Body::Fixed, {{"Blink", {}}}),
-                         thing("Coin", {.5f, 0, 0}, {1, 1, 1}, Body::None, {{"Collect", {{"channel", 7}, {"need", 2}}}}),
-                         thing("Coin", {-20, 1, 0}, {1, 1, 1}, Body::Dynamic, {{"Collect", {{"channel", 7}, {"need", 2}}}}),
-                         thing("Door", {0, 1, -2}, {1, 2, .2f}, Body::Fixed, {{"Door", {}}}),
-                         thing("Timer", {}, {1, 1, 1}, Body::None, {{"Timer", {{"seconds", 1}, {"lasts", .5f}, {"channel", 9}}}})};
+                         thing("Follow", {0, 1, 8}, {1, 1, 1}, Body::None, {{"FollowComponent", {}}}),
+                         thing("Look", {5, 1, 0}, {1, 1, 1}, Body::None, {{"LookAtComponent", {}}}),
+                         thing("Orbit", {10, 1, 0}, {1, 1, 1}, Body::None, {{"OrbitComponent", {}}}),
+                         thing("Pulse", {12, 1, 0}, {1, 1, 1}, Body::None, {{"PulseComponent", {{"size", 2}}}}),
+                         thing("Shake", {14, 1, 0}, {1, 1, 1}, Body::None, {{"ShakeComponent", {}}}),
+                         thing("Blink", {16, 1, 0}, {1, 1, 1}, Body::Fixed, {{"BlinkComponent", {}}}),
+                         thing("Coin", {.5f, 0, 0}, {1, 1, 1}, Body::None, {{"CollectibleComponent", {{"channel", 7}, {"need", 2}}}}),
+                         thing("Coin", {-20, 1, 0}, {1, 1, 1}, Body::Dynamic, {{"CollectibleComponent", {{"channel", 7}, {"need", 2}}}}),
+                         thing("Door", {0, 1, -2}, {1, 2, .2f}, Body::Fixed, {{"DoorHingeComponent", {}}}),
+                         thing("Timer", {}, {1, 1, 1}, Body::None, {{"TimerComponent", {{"seconds", 1}, {"lasts", .5f}, {"channel", 9}}}})};
             l.objects[7].parent = 5, l.objects[7].transform.position = {-13.5f, 0, 0}; // Under a parent: the place counts, not the numbers.
             Physics sim(l);
             Components parts(sim);
@@ -2841,17 +2850,17 @@ int run(int argc, char** argv) {
             // The same for those that change the player, with what the Player does in each step.
             Level l;
             l.objects = {thing("Floor", {0, -.5f, 0}, {200, 1, 200}, Body::Fixed),
-                         thing("Hero", {0, 2, 0}, {1, 1, 1}, Body::None, {{"CharacterMovement", {{"speed", 5}, {"jump", 3}, {"gravity", 25}}}}),
-                         thing("Pad", {10, .05f, 0}, {2, .1f, 2}, Body::Fixed, {{"JumpPad", {{"height", 6}}}}),
+                         thing("Hero", {0, 2, 0}, {1, 1, 1}, Body::None, {{"CharacterMovementComponent", {{"speed", 5}, {"jump", 3}, {"gravity", 25}}}}),
+                         thing("Pad", {10, .05f, 0}, {2, .1f, 2}, Body::Fixed, {{"JumpPadComponent", {{"height", 6}}}}),
                          thing("Crate", {10.5f, .8f, 0}, {.5f, .5f, .5f}, Body::Dynamic),
-                         thing("Gate A", {20, .5f, 0}, {2, 1, 2}, Body::Fixed, {{"Teleport", {}, "", "Gate B"}}),
-                         thing("Gate B", {30, .5f, 0}, {2, 1, 2}, Body::Fixed, {{"Teleport", {}, "", "Gate A"}}),
-                         thing("Guard", {0, 1, 50}, {1, 1, 1}, Body::None, {{"Patrol", {{"speed", 5}, {"wait", .5f}}, "", "Post"}}),
+                         thing("Gate A", {20, .5f, 0}, {2, 1, 2}, Body::Fixed, {{"TeleportComponent", {}, "", "Gate B"}}),
+                         thing("Gate B", {30, .5f, 0}, {2, 1, 2}, Body::Fixed, {{"TeleportComponent", {}, "", "Gate A"}}),
+                         thing("Guard", {0, 1, 50}, {1, 1, 1}, Body::None, {{"PatrolComponent", {{"speed", 5}, {"wait", .5f}}, "", "Post"}}),
                          thing("Post", {5, 1, 50}, {1, 1, 1}, Body::None), thing("Post", {5, 1, 45}, {1, 1, 1}, Body::None),
-                         thing("Fire", {40, .05f, 0}, {2, .1f, 2}, Body::Fixed, {{"Damage", {{"amount", 40}, {"every", .5f}}}, {"Health", {}}}),
-                         thing("Box", {50, 1, 1}, {1, 1, 1}, Body::Fixed, {{"Breakable", {{"hits", 2}, {"channel", 4}}}}),
-                         thing("Plate", {60, 1, 0}, {2, .2f, 2}, Body::Fixed, {{"FallingPlatform", {{"delay", .5f}, {"away", 1}}}}),
-                         thing("Coin", {70, 1, 3}, {.3f, .3f, .3f}, Body::None, {{"Magnet", {}}})};
+                         thing("Fire", {40, .05f, 0}, {2, .1f, 2}, Body::Fixed, {{"DamageDealerComponent", {{"amount", 40}, {"every", .5f}}}, {"HealthComponent", {}}}),
+                         thing("Box", {50, 1, 1}, {1, 1, 1}, Body::Fixed, {{"DestructibleComponent", {{"hits", 2}, {"channel", 4}}}}),
+                         thing("Plate", {60, 1, 0}, {2, .2f, 2}, Body::Fixed, {{"FallingPlatformComponent", {{"delay", .5f}, {"away", 1}}}}),
+                         thing("Coin", {70, 1, 3}, {.3f, .3f, .3f}, Body::None, {{"MagnetComponent", {}}})};
             l.objects[1].model = "@bean";
             Level marks = l;
             const auto start = playerStart(marks);
@@ -2909,29 +2918,29 @@ int run(int argc, char** argv) {
             auto text = [](const char* type, std::map<std::string, float> values, const char* words) { return Component{type, std::move(values), "", words}; };
             Level l;
             l.objects = {thing("Floor", {0, -.5f, 0}, {400, 1, 400}, Body::Fixed),
-                         thing("Hero", {0, 1, 0}, {1, 1, 1}, Body::None, {{"CharacterMovement", {}}, {"DoubleJump", {}}, {"Stamina", {{"seconds", 1}, {"rest", 1}}}, {"Health", {}}, text("Shoot", {{"every", .1f}}, "Shot")}),
-                         thing("Shot", {0, -9, 0}, {.2f, .2f, .2f}, Body::Dynamic, {{"Bullet", {}}}),
-                         thing("Shot", {0, -9, 0}, {.2f, .2f, .2f}, Body::Dynamic, {{"Bullet", {}}}),
-                         thing("Target", {0, 1, 12}, {2, 2, .3f}, Body::Fixed, {{"Breakable", {{"hits", 2}, {"channel", 5}}}}),
-                         thing("Score", {}, {1, 1, 1}, Body::None, {text("Counter", {{"channel", 5}, {"amount", 10}, {"goal", 10}, {"done", 6}}, "score")}),
-                         thing("Bridge", {0, 1, 60}, {1, 1, 1}, Body::Fixed, {{"Appear", {{"channel", 6}}}}),
-                         thing("Turret", {50, 1, 8}, {1, 1, 1}, Body::Fixed, {text("Shoot", {{"who", 1}, {"every", 5}}, "Shell"), {"Sight", {{"channel", 7}, {"angle", 90}}}}),
-                         thing("Shell", {0, -9, 0}, {.2f, .2f, .2f}, Body::Dynamic, {{"Bullet", {{"damage", 30}}}}),
-                         thing("Nest", {80, 2, 0}, {1, 1, 1}, Body::None, {text("Spawner", {{"every", .5f}}, "Egg")}),
-                         thing("Egg", {0, -9, 0}, {.5f, .5f, .5f}, Body::Dynamic), thing("Egg", {0, -9, 0}, {.5f, .5f, .5f}, Body::Fixed, {{"Damage", {}}}),
-                         thing("Crate", {100, .26f, 1.5f}, {.5f, .5f, .5f}, Body::Dynamic, {{"Carry", {}}, {"Respawn", {}}}),
-                         thing("Belt", {120, .05f, 0}, {4, .1f, 20}, Body::Fixed, {{"Conveyor", {}}}),
+                         thing("Hero", {0, 1, 0}, {1, 1, 1}, Body::None, {{"CharacterMovementComponent", {}}, {"DoubleJumpComponent", {}}, {"StaminaComponent", {{"seconds", 1}, {"rest", 1}}}, {"HealthComponent", {}}, text("WeaponComponent", {{"every", .1f}}, "Shot")}),
+                         thing("Shot", {0, -9, 0}, {.2f, .2f, .2f}, Body::Dynamic, {{"ProjectileComponent", {}}}),
+                         thing("Shot", {0, -9, 0}, {.2f, .2f, .2f}, Body::Dynamic, {{"ProjectileComponent", {}}}),
+                         thing("Target", {0, 1, 12}, {2, 2, .3f}, Body::Fixed, {{"DestructibleComponent", {{"hits", 2}, {"channel", 5}}}}),
+                         thing("Score", {}, {1, 1, 1}, Body::None, {text("CounterComponent", {{"channel", 5}, {"amount", 10}, {"goal", 10}, {"done", 6}}, "score")}),
+                         thing("Bridge", {0, 1, 60}, {1, 1, 1}, Body::Fixed, {{"VisibilityComponent", {{"channel", 6}}}}),
+                         thing("Turret", {50, 1, 8}, {1, 1, 1}, Body::Fixed, {text("WeaponComponent", {{"who", 1}, {"every", 5}}, "Shell"), {"PerceptionComponent", {{"channel", 7}, {"angle", 90}}}}),
+                         thing("Shell", {0, -9, 0}, {.2f, .2f, .2f}, Body::Dynamic, {{"ProjectileComponent", {{"damage", 30}}}}),
+                         thing("Nest", {80, 2, 0}, {1, 1, 1}, Body::None, {text("SpawnerComponent", {{"every", .5f}}, "Egg")}),
+                         thing("Egg", {0, -9, 0}, {.5f, .5f, .5f}, Body::Dynamic), thing("Egg", {0, -9, 0}, {.5f, .5f, .5f}, Body::Fixed, {{"DamageDealerComponent", {}}}),
+                         thing("Crate", {100, .26f, 1.5f}, {.5f, .5f, .5f}, Body::Dynamic, {{"GrabbableComponent", {}}, {"RespawnComponent", {}}}),
+                         thing("Belt", {120, .05f, 0}, {4, .1f, 20}, Body::Fixed, {{"ConveyorBeltComponent", {}}}),
                          thing("Load", {121, .4f, -5}, {.5f, .5f, .5f}, Body::Dynamic),
-                         thing("Ladder", {140, 2, .5f}, {1, 4, 1}, Body::Fixed, {{"Ladder", {}}}),
-                         thing("Drink", {160, 1, 0}, {1, 1, 1}, Body::Fixed, {{"Boost", {{"speed", 2}, {"seconds", 1}, {"back", 1}}}}),
-                         thing("Barrel", {180, .5f, 0}, {1, 1, 1}, Body::Fixed, {{"Explode", {{"channel", 9}}}, {"CameraShake", {{"channel", 9}}}}),
+                         thing("Ladder", {140, 2, .5f}, {1, 4, 1}, Body::Fixed, {{"LadderComponent", {}}}),
+                         thing("Drink", {160, 1, 0}, {1, 1, 1}, Body::Fixed, {{"SpeedBoostComponent", {{"speed", 2}, {"seconds", 1}, {"back", 1}}}}),
+                         thing("Barrel", {180, .5f, 0}, {1, 1, 1}, Body::Fixed, {{"ExplosionComponent", {{"channel", 9}}}, {"CameraShakeComponent", {{"channel", 9}}}}),
                          thing("Ball", {182, .3f, 0}, {.5f, .5f, .5f}, Body::Dynamic),
-                         thing("Sheep", {0, 1, -60}, {1, 1, 1}, Body::None, {{"Wander", {{"wait", 0}, {"speed", 5}}}}),
-                         thing("Clock", {}, {1, 1, 1}, Body::None, {{"Countdown", {{"seconds", 3}, {"channel", 10}, {"done", 11}}}}),
-                         thing("Rock", {0, -9, 0}, {1, 1, 1}, Body::Fixed), thing("Quarry", {}, {1, 1, 1}, Body::None, {text("Spawner", {}, "Rock")}),
-                         thing("Mine", {190, 1, 0}, {1, 1, 1}, Body::None, {text("Spawner", {{"every", .5f}, {"wide", 0}, {"deep", 0}}, "Gem")}),
-                         thing("Gem", {0, -9, 0}, {.5f, .5f, .5f}, Body::None, {{"Collect", {{"channel", 20}, {"need", 9}}}}),
-                         thing("Post", {200, 1, 0}, {1, 1, 1}, Body::None, {text("Sign", {}, "Hello")})};
+                         thing("Sheep", {0, 1, -60}, {1, 1, 1}, Body::None, {{"WanderComponent", {{"wait", 0}, {"speed", 5}}}}),
+                         thing("Clock", {}, {1, 1, 1}, Body::None, {{"CountdownTimerComponent", {{"seconds", 3}, {"channel", 10}, {"done", 11}}}}),
+                         thing("Rock", {0, -9, 0}, {1, 1, 1}, Body::Fixed), thing("Quarry", {}, {1, 1, 1}, Body::None, {text("SpawnerComponent", {}, "Rock")}),
+                         thing("Mine", {190, 1, 0}, {1, 1, 1}, Body::None, {text("SpawnerComponent", {{"every", .5f}, {"wide", 0}, {"deep", 0}}, "Gem")}),
+                         thing("Gem", {0, -9, 0}, {.5f, .5f, .5f}, Body::None, {{"CollectibleComponent", {{"channel", 20}, {"need", 9}}}}),
+                         thing("Post", {200, 1, 0}, {1, 1, 1}, Body::None, {text("SignComponent", {}, "Hello")})};
             l.objects[1].model = "@bean", l.objects[15].trigger = l.objects[16].trigger = true;
             Physics sim(l);
             Components parts(sim);
@@ -3012,6 +3021,153 @@ int run(int argc, char** argv) {
             CHECK(parts.kept("taken 20") >= 3) // The same gem, again and again.
             go({210, 0, 0}), play(2);
             CHECK(parts.controls().empty() && parts.running() == 27)
+        }
+        {
+            // Those that hurt, move, trade and show.
+            auto text = [](const char* type, std::map<std::string, float> values, const char* words) { return Component{type, std::move(values), "", words}; };
+            const Component life{"HealthComponent", {{"who", 1}, {"most", 50}}};
+            Level l;
+            l.objects = {thing("Floor", {0, -.5f, 0}, {400, 1, 400}, Body::Fixed),
+                         thing("Hero", {0, 1, 0}, {1, 1, 1}, Body::None, {{"CharacterMovementComponent", {}}, {"HealthComponent", {{"shield", 20}, {"armor", 50}, {"after", 1}}}, text("WeaponComponent", {{"every", .1f}, {"magazine", 3}, {"spare", 2}, {"reload", .2f}, {"kick", 2}, {"damage", 20}}, ""), {"DashComponent", {}}, {"JumpAssistComponent", {}}, {"ClimbingComponent", {}}, {"WallRunComponent", {}}, {"KnockbackComponent", {}}}),
+                         thing("Foe", {0, 1, 10}, {1, 2, 1}, Body::Fixed, {{"HealthComponent", {{"who", 1}, {"most", 90}, {"points", 30}, {"channel", 5}}, "", "xp"}, text("LootDropComponent", {{"count", 2}}, "Loot"), {"HitFlashComponent", {}}}),
+                         thing("Loot", {0, -9, 0}, {.3f, .3f, .3f}, Body::None, {text("PickupComponent", {{"amount", 5}, {"most", 8}}, "coins")}),
+                         thing("Loot", {0, -9, 0}, {.3f, .3f, .3f}, Body::Dynamic, {{"LifetimeComponent", {{"seconds", 1}}}}),
+                         thing("Rules", {}, {1, 1, 1}, Body::None, {{"ExperienceComponent", {{"first", 20}}}, {"DamageNumberComponent", {}}, text("InventoryComponent", {{"open", 1}}, "coins, sword"), text("MinimapComponent", {}, "Foe, Loot"), {"CameraZoomComponent", {}}, {"LockOnCameraComponent", {}}}),
+                         thing("Shop", {30, 1, 2}, {1, 1, 1}, Body::Fixed, {text("TradeComponent", {{"times", 1}, {"channel", 6}}, "coins 5 = sword 1, fame 2.5"), {"HighlightComponent", {}}, text("WorldMarkerComponent", {}, "Shop")}),
+                         thing("Block", {60, .75f, 3}, {6, 1.5f, 2}, Body::Fixed),
+                         thing("Wall", {80.8f, 5, 20}, {.5f, 10, 60}, Body::Fixed),
+                         thing("Hook", {100, 6, 10}, {.5f, .5f, .5f}, Body::None, {{"GrappleComponent", {}}}),
+                         thing("Pool", {120, 2, 0}, {10, 4, 10}, Body::Fixed, {{"WaterVolumeComponent", {}}}),
+                         thing("Raft", {123, 1, 0}, {1, .5f, 1}, Body::Dynamic),
+                         thing("Moon", {140, 5, 0}, {6, 10, 6}, Body::Fixed, {{"GravityZoneComponent", {{"times", .1f}}}}),
+                         thing("Stone", {142, 8, 0}, {.5f, .5f, .5f}, Body::Dynamic),
+                         thing("Craft", {150, 1.5f, 20}, {1, .4f, 1}, Body::Dynamic, {{"HoverComponent", {}}}),
+                         thing("Stop", {0, 5, -40}, {1, 1, 1}, Body::None), thing("Stop", {10, 5, -40}, {1, 1, 1}, Body::None), thing("Stop", {10, 5, -30}, {1, 1, 1}, Body::None),
+                         thing("Cart", {0, 5, -40}, {1, 1, 1}, Body::None, {text("SplineFollowerComponent", {{"speed", 10}, {"loop", 0}}, "Stop")}),
+                         thing("Fire", {170, .5f, 0}, {2, 1, 2}, Body::Fixed, {{"StatusEffectComponent", {{"damage", 20}, {"speed", .5f}, {"seconds", 2}}}}),
+                         thing("Hunter", {-30, 1, 8}, {1, 2, 1}, Body::Fixed, {{"EnemyAIComponent", {{"radius", 0}, {"channel", 7}, {"angle", 360}}}, life}),
+                         thing("Hare", {-60, .5f, 3}, {.5f, .5f, .5f}, Body::None, {{"FleeComponent", {}}}),
+                         thing("Bird", {-90, 9, 0}, {.3f, .3f, .3f}, Body::None, {{"FlockingComponent", {}}}), thing("Bird", {-92, 9, 1}, {.3f, .3f, .3f}, Body::None, {{"FlockingComponent", {}}}), thing("Bird", {-91, 10, 2}, {.3f, .3f, .3f}, Body::None, {{"FlockingComponent", {}}}),
+                         thing("Lamp", {}, {1, 1, 1}, Body::None, {{"TintComponent", {{"channel", 5}, {"seconds", .1f}}}}),
+                         thing("Dummy", {-120, 1, 1.5f}, {1, 2, 1}, Body::Fixed, {life}),
+                         thing("Gate", {-120, 1, 60}, {1, 2, 1}, Body::Fixed, {text("TradeComponent", {{"channel", 8}}, "sword 1 =")})};
+            l.objects[1].model = "@bean", l.objects[10].trigger = l.objects[12].trigger = l.objects[19].trigger = true;
+            Physics sim(l);
+            Components parts(sim);
+            CHECK(parts.running() == 37)
+            Character who(sim, {0, 0, 0});
+            Vec3 velocity, home{0, 0, 0}, wish, look{0, 0, 1};
+            float top = 0, yaw = 0, pitch = 0;
+            std::set<Act> keys;
+            bool jump = false;
+            auto play = [&](int steps) {
+                top = 0;
+                for (int i = 0; i < steps; i++) {
+                    for (size_t k = 0; k < size_t(Act::Count); k++)
+                        parts.press(Act(k), keys.contains(Act(k)));
+                    parts.steer(wish, look);
+                    velocity = walk(who, velocity, wish, jump && !i, 1 / 120.f, parts.stride());
+                    parts.step(1 / 120.f, &who);
+                    parts.settle(who, velocity, home);
+                    const auto [side, up] = parts.turned();
+                    yaw += side, pitch += up;
+                    top = std::max(top, who.feet().y);
+                }
+            };
+            auto press = [&](Act act, int steps) { keys.insert(act), play(steps), keys.erase(act); };
+            auto go = [&](Vec3 to) { who.place(to), velocity = {}, wish = {}, look = {0, 0, 1}; };
+            auto kept = [&](const char* name) { return parts.kept(name); };
+            auto shows = [&](const std::string& words) {
+                (void)parts.view(&who, yawOf(look), std::asin(look.y), 70);
+                auto all = parts.controls();
+                return std::any_of(all.begin(), all.end(), [&](auto& c) { return c.second->settings.text.find(words) != words.npos; });
+            };
+            play(2);
+            CHECK(kept("ammo") == 3 && kept("spare") == 2 && kept("shield") == 20 && parts.hidden().contains(3) && parts.hidden().contains(4))
+            press(Act::Attack, 30);
+            CHECK(kept("ammo") == 0 && pitch > .1f && shows("20") && parts.tints().contains(2) && !parts.hidden().contains(2))
+            play(30);
+            CHECK(kept("ammo") == 2 && kept("spare") == 0)
+            press(Act::Attack, 30), play(30);
+            CHECK(kept("ammo") == 0 && parts.hidden().contains(2) && parts.on(5) && kept("level") == 2 && kept("xp") == 10 && kept("points") == 1 && kept("next") == 30)
+            CHECK(!parts.hidden().contains(3) && parts.tints().contains(25))
+            play(120);
+            CHECK(parts.hidden().contains(4) && !parts.hidden().contains(3))
+            go({0, 0, 10}), play(5);
+            CHECK(kept("coins") == 5 && parts.hidden().contains(3) && shows("coins   {coins}"))
+            go({30, 0, 0}), play(3), press(Act::Use, 3), play(3);
+            CHECK(kept("coins") == 0 && kept("sword") == 1 && kept("fame") == 2.5f && parts.on(6) && !parts.tints().empty())
+            play(70);
+            CHECK(!parts.on(6))
+            // The shield goes first, then half of the rest because of the armor. A dash keeps the player safe.
+            go({35, 0, 40}), play(1), parts.hurt(player, 40, {35, 1, 41}), play(2);
+            CHECK(kept("shield") == 0 && kept("health") == 90)
+            play(60);
+            CHECK(who.feet().z < 39.5f) // Knocked back.
+            play(330);
+            CHECK(kept("shield") == 20)
+            go({35, 0, 40}), play(1), wish = {3.2f, 0, 0}, keys.insert(Act::Dash), play(2), parts.hurt(player, 40, {}), play(24), keys.clear();
+            CHECK(kept("shield") == 20 && kept("health") == 90 && who.feet().x > 37.5f)
+            // Onto the block, which is higher than a jump.
+            go({60, 0, 1}), play(5), wish = {0, 0, 3.2f}, keys.insert(Act::Jump), jump = true, play(100), jump = false, keys.clear();
+            CHECK(std::abs(who.feet().y - 1.5f) < .1f && who.feet().z > 2)
+            // Along the wall without falling, and then off it.
+            go({80.1f, 3, 0}), wish = {0, 0, 6.5f}, play(100);
+            CHECK(who.feet().y > 2.2f && who.feet().z > 3)
+            press(Act::Jump, 20);
+            CHECK(who.feet().x < 79.5f && top > 2.8f)
+            go({90, 1.5f, 0}), play(40), press(Act::Jump, 60); // The key goes down before the ground.
+            go({100, 0, 0}), look = unit(Vec3{0, 5.1f, 10}), play(3), press(Act::Use, 3), play(120);
+            CHECK(top > 5)
+            go({120, 1, 0}), play(480);
+            CHECK(std::abs(who.feet().y - 2.7f) < .25f && std::abs(sim.position(11).y - 4) < .35f) // Both swim.
+            CHECK(sim.position(13).y > 0 && std::abs(sim.position(14).y - 1.2f) < .1f)
+            CHECK(near(parts.position(18), {10, 5, -30}, .01f))
+            go({140, 0, 0}), play(3);
+            CHECK(std::abs(parts.stride().gravity - 1.8f) < .01f)
+            go({170, 0, 0}), play(270);
+            CHECK(kept("shield") == 0 && kept("health") < 90 && std::abs(parts.stride().speed - 1.6f) < .01f)
+            go({175, 0, 0}), play(300);
+            const float before = kept("health");
+            play(60);
+            CHECK(kept("health") == before && std::abs(parts.stride().speed - 3.2f) < .01f)
+            go({-30, 0, 0}), play(500);
+            CHECK(parts.on(7) && length(flat(parts.position(20) - who.feet())) < 2.2f && kept("health") < before)
+            go({-60, 0, 0}), play(240);
+            CHECK(!parts.hidden().contains(21) && length(parts.position(21) - Vec3{-60, .5f, 0}) > 6)
+            play(1300);
+            CHECK(!parts.on(7) && length(parts.position(20) - Vec3{-30, 1, 8}) < 1) // Home again.
+            for (int i : {22, 23, 24})
+                CHECK(length(parts.position(i) - Vec3{-91, 9, 1}) < 16 && length(parts.position(i) - Vec3{-91, 9, 1}) > .01f)
+            go({-120, 0, -12}), play(1);
+            press(Act::Aim, 20);
+            CHECK(parts.view(&who, 0, 0, 70)->fov < 36 && shows("( + )"))
+            go({-120, 0, 58}), play(2), press(Act::Use, 2), play(100);
+            CHECK(kept("sword") == 0 && parts.on(8) && parts.running() == 37)
+        }
+        {
+            auto at = [&](size_t i) { return thing("Post", {float(i) * 2 - 2, 1, 2}, {.5f, 2, .5f}, Body::Fixed, {{"HealthComponent", {{"who", 1}, {"most", 100}}}}); };
+            Level l;
+            l.objects = {thing("Floor", {0, -.5f, 0}, {50, 1, 50}, Body::Fixed), at(0), at(1), at(2), thing("Fists", {}, {1, 1, 1}, Body::None, {{"MeleeComboComponent", {{"every", .1f}, {"angle", 60}}}}),
+                         thing("Song", {}, {1, 1, 1}, Body::None, {{"MusicManagerComponent", {{"channel", 3}, {"seconds", .5f}}}}), thing("Boots", {}, {1, 1, 1}, Body::None, {{"FootstepAudioComponent", {}}})};
+            l.objects[5].sound.file = l.objects[6].sound.file = "a.wav", l.objects[5].sound.loop = true;
+            Physics sim(l);
+            Components parts(sim);
+            Character who(sim, {0, 0, .5f});
+            for (int i = 0; i < 120; i++) // Four hits, of which the third counts twice: 125.
+                parts.press(Act::Attack, i % 20 > 9 && i < 90), parts.steer({}, {0, 0, 1}), parts.step(1 / 120.f, &who);
+            CHECK(!parts.hidden().contains(1) && parts.hidden().contains(2) && !parts.hidden().contains(3))
+            parts.sounds(), parts.send(3, true);
+            int steps = 0;
+            float song = 0;
+            Vec3 velocity;
+            for (int i = 0; i < 120; i++) { // About 3 meters in a second.
+                velocity = walk(who, velocity, {0, 0, -3.2f}, false, 1 / 120.f);
+                parts.step(1 / 120.f, &who);
+                for (auto& s : parts.sounds())
+                    s.object == 5 ? void(song = s.keep ? s.volume : -1) : void(steps++);
+            }
+            CHECK(song == 1 && steps >= 1 && steps <= 2 && parts.running() == 6)
         }
         std::cout << "Components passed\n";
         {

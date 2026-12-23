@@ -43,6 +43,7 @@
 #include "icons.hpp"
 #include "flux.hpp"
 #include "launch.hpp"
+#include "editors.hpp"
 #include "highland/scene.h"
 
 using namespace engine;
@@ -900,7 +901,7 @@ struct Studio : entry::AppI {
         auto d = look - eye;
         distance = std::clamp(length(d), .5f, 150.f);
         elevation = std::clamp(std::asin(std::clamp(-unit(d).y, -1.f, 1.f)), -1.47f, 1.47f);
-        angle = std::atan2(-d.x, d.z);
+        angle = std::atan2(-d.x, d.z), flatLook = false;
         camera.target = eye + unit(d) * distance;
     }
     void viewFromObject() {
@@ -2027,8 +2028,6 @@ struct Studio : entry::AppI {
         }
         if (!sim && !level.objects.empty())
             detailFields(level.objects[selected]);
-        if (!sim && !level.objects.empty() && level.objects[selected].role == GameRole::None)
-            soundFields(), componentFields();
         if (section("Scene", true))
             planeField();
         if (section("Lighting")) {
@@ -2174,13 +2173,17 @@ struct Studio : entry::AppI {
             }
             ui::TextWrapped("Frame graph: %u passes, %u textures, %u views.", stats.passes, stats.targets, stats.views);
         }
+        if (!sim && !level.objects.empty() && level.objects[selected].role == GameRole::None)
+            soundFields(), componentFields(); // Last, just above Add component.
         ui::PopItemWidth();
     }
     void orbit() {
         auto& io = ui::GetIO();
         if (level.plane != Plane::None)
             return flatView();
-        camera.ortho = 0;
+        if (flatLook)
+            return sideView();
+        camera.ortho = 0, camera.up = {0, 1, 0}, camera.clear = 0x172230ff;
         if (!io.WantCaptureMouse) {
             if (ui::IsMouseDragging(1)) {
                 angle -= io.MouseDelta.x * .009f;
@@ -2220,11 +2223,11 @@ struct Studio : entry::AppI {
         Matrix view, projection;
         auto& e = camera.eye;
         auto& c = camera.target;
-        bx::mtxLookAt(view.m, {e.x, e.y, e.z}, {c.x, c.y, c.z});
+        bx::mtxLookAt(view.m, {e.x, e.y, e.z}, {c.x, c.y, c.z}, {camera.up.x, camera.up.y, camera.up.z});
         engine::lens(projection.m, camera, vw / vh, bgfx::getCaps()->homogeneousDepth);
         ImGuizmo::SetRect(vx, vy, vw, vh);
         const bool flat = level.plane != Plane::None; // Then objects stay in their plane.
-        ImGuizmo::SetOrthographic(flat);
+        ImGuizmo::SetOrthographic(camera.ortho > 0);
         auto operation = tool == 1 ? (flat ? ImGuizmo::TRANSLATE_X | ImGuizmo::TRANSLATE_Y : ImGuizmo::TRANSLATE) : tool == 2 ? (flat ? ImGuizmo::ROTATE_Z : ImGuizmo::ROTATE)
                                                                                                                    : (flat ? ImGuizmo::SCALE_X | ImGuizmo::SCALE_Y : ImGuizmo::SCALE);
         auto local = poses[selected];
@@ -2303,14 +2306,20 @@ struct Studio : entry::AppI {
         auto right = bx::normalize(bx::cross(vec(camera.up), forward));
         auto up = bx::cross(forward, right);
         float k = std::tan(camera.fov * .008726646f);
-        if (camera.ortho > 0) // To the point under the mouse in the plane of the level: straight ahead but for a hair.
-            k = camera.ortho / 2 / length(camera.target - camera.eye);
+        if (camera.ortho > 0) // All rays go straight ahead, see mouseEye.
+            return Vec3{forward.x, forward.y, forward.z};
         auto ray = bx::add(forward, bx::add(bx::mul(right, (2 * px - vw) / vh * k), bx::mul(up, (1 - 2 * py / vh) * k)));
         return Vec3{ray.x, ray.y, ray.z};
     }
+    Vec3 mouseEye() const { // Where the ray of mouseRay begins.
+        if (camera.ortho <= 0)
+            return camera.eye;
+        const Vec3 right = unit(cross(camera.up, unit(camera.target - camera.eye)));
+        return camera.eye + right * ((mouse.m_mx - vx - vw / 2) * camera.ortho / vh) + camera.up * ((vy + vh / 2 - mouse.m_my) * camera.ortho / vh);
+    }
     void pick(const std::vector<Matrix>& poses) {
         if (auto ray = ui::IsMouseClicked(0) ? mouseRay() : std::nullopt)
-            if (auto hit = gpu->pick(level, poses, camera.eye, *ray))
+            if (auto hit = gpu->pick(level, poses, mouseEye(), *ray))
                 select(int(*hit), ui::GetIO().KeyCtrl);
     }
     bool update() override {
@@ -2426,6 +2435,8 @@ struct Studio : entry::AppI {
             }
             ui::End();
             ui::Begin("Inspector", nullptr, docked);
+            const bool adds = !sim && !level.objects.empty() && level.objects[selected].role == GameRole::None;
+            ui::BeginChild("Fields", {0, adds ? -ui::GetFrameHeight() - 2 * ui::GetStyle().ItemSpacing.y : 0});
             try {
                 inspector();
             } catch (const std::exception& e) {
@@ -2433,6 +2444,9 @@ struct Studio : entry::AppI {
                 error("studio", "{}", e.what());
                 ui::PopItemWidth();
             }
+            ui::EndChild();
+            if (adds && !level.objects.empty())
+                attempt([&] { addComponentButton(); });
             ui::End();
             ui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{});
             ui::Begin("Toolbar", nullptr, docked | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
@@ -2486,15 +2500,18 @@ struct Studio : entry::AppI {
         // A script from the Scripts panel goes to the object under the mouse.
         if (auto script = droppedScript(false); script && ui::IsMouseReleased(0) && !ui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow) && !sim)
             if (auto ray = mouseRay(true))
-                if (auto hit = gpu->pick(level, level.matrices(), camera.eye, *ray))
+                if (auto hit = gpu->pick(level, level.matrices(), mouseEye(), *ray))
                     attempt([&] { addScript(int(*hit), *script); });
         screenFrame();
         if (!walker)
             orbit();
         auto shownCamera = walker ? walkCamera() : camera;
+        const bool sideways = !walker && flatLook && level.plane == Plane::None;
+        if (sideways)
+            shownCamera.nearPlane = .1f, shownCamera.farPlane = 2 * sideAway;
         if (sim && !paused && !course)
             try {
-                clock.advance(laterCommands.empty() ? bx::toSeconds<double>(timer.getDeltaTime()) * timeScale : 1. / 60., [&] { playStep(); });
+                clock.advance(laterCommands.empty() ? bx::toSeconds<double>(timer.getDeltaTime()) * timeScale * (parts ? parts->slowed() : 1) : 1. / 60., [&] { playStep(); });
                 followExit();
                 followRegions();
                 followAir();
@@ -2618,10 +2635,13 @@ struct Studio : entry::AppI {
         if (sounds && parts)
             sounds->update(*parts, poses, shownCamera, paused);
         auto acting = std::exchange(cutMotions, {});
-        auto without = parts ? animations->shown(*gpu, level, parts->motions(), parts->hidden()) : animations->shown(*gpu, level, acting);
+        auto without = parts ? animations->shown(*gpu, level, parts->motions(), parts->hidden(), parts->tints()) : animations->shown(*gpu, level, acting);
         gpu->sprites(parts ? parts->pictures(poses, shownCamera, vw / vh) : sprites(level, poses, shownCamera, vw / vh));
         gpu->lamps(parts ? parts->lamps(poses) : lamps(level, poses));
-        stats = gpu->render(without ? *without : level, poses, shownCamera, uint16_t(vw), uint16_t(vh), level.look, 1, UINT16_MAX, uint16_t(vx),
+        auto post = parts ? parts->mood(level.look) : level.look;
+        if (sideways) // The camera is far away, so fog would hide all.
+            post.fog = 0;
+        stats = gpu->render(without ? *without : level, poses, shownCamera, uint16_t(vw), uint16_t(vh), post, 1, UINT16_MAX, uint16_t(vx),
                             uint16_t(vy));
         if(check.course && check.frame==930 && !sim && !level.objects.empty())
             std::ofstream(engineRoot/"course-return.log")<<level.objects.front().driveSpeed<<" "<<level.objects.front().transform.position.z<<" "<<dirty()<<"\n";

@@ -93,7 +93,10 @@ if([double](Select-String '^say (\S+) 2 Speaker New line$' $cut).Matches[0].Grou
 # The length of a cutscene can change while an entry is selected. "Used by" selects the object of its row, also when more have the same name.
 $level=(Get-Content "$EngineRoot/Projects/Examples/Levels/Particles.level" -Raw) -replace '(?m)^"(Ground|Smoke)" ','"Twin" '
 $runs=foreach($r in @{name='length';flags='';commands='cutscene long.sequence';clicks='+ Camera|slide:cut length|cut save'},
-        @{name='users';flags='--project Projects/Examples/Examples.aqua-proj --open Levels/Particles.level';commands='select Anvil';clicks='right:asset:Puff.png|inspect asset|user 4|developer|open command line|command line|type:delete|Save'}){
+        @{name='users';flags='--project Projects/Examples/Examples.aqua-proj --open Levels/Particles.level';commands='select Anvil';clicks='right:asset:Puff.png|inspect asset|user 4|developer|open command line|command line|type:delete|Save'},
+        # The 2D view of a 3D level: a click finds an object far behind the target, and one from above.
+        @{name='front';flags='--project Projects/Examples/Examples.aqua-proj --open Levels/Playground.level';commands='select Hero';clicks='2D|scene:Zip end|developer|open command line|command line|type:delete|Save'},
+        @{name='above';flags='--project Projects/Examples/Examples.aqua-proj --open Levels/Playground.level';commands='select Hero';clicks='2D|camera views|From above|scene:Friend|developer|open command line|command line|type:delete|Save'}){
     $r.cwd="$root/$($r.name)"
     New-Item "$($r.cwd)/Runtime","$($r.cwd)/Projects" -ItemType Directory | Out-Null
     New-Item "$($r.cwd)/.studio-test" -ItemType File | Out-Null
@@ -110,6 +113,11 @@ $length=[double](Select-String '^length (\S+)$' "$root/length/long.sequence").Ma
 if($length -le 10.5){throw "The length did not change with an entry selected: $length"}
 $left=Get-Content "$root/users/Projects/Examples/Levels/Particles.level" -Raw
 if($left -notmatch '(?m)^"Twin" "@box"' -or $left -match '(?m)^"Twin" ""'){throw 'Used by selected another object with the same name'}
+foreach($r in @{name='front';gone='Zip end'},@{name='above';gone='Friend'}){
+    $names={param($file) Select-String '^"([^"]+)" "@' $file | ForEach-Object {$_.Matches[0].Groups[1].Value}}
+    $lost=Compare-Object (& $names "$EngineRoot/Projects/Examples/Levels/Playground.level") (& $names "$root/$($r.name)/Projects/Examples/Levels/Playground.level")
+    if("$($lost.InputObject)" -ne $r.gone){throw "2D view from $($r.name): the click took '$($lost.InputObject)', not '$($r.gone)'"}
+}
 # Frame, playing, walking, performance panel, cutscene moved, meters walked, height of the feet, LOD error.
 $rows=Get-Content "$root/developer.log" | ForEach-Object {,($_ -split ' ')}
 if($rows[0][7] -ne '2' -or [math]::Abs([double]$rows[1][7] - 1) -gt .15){throw 'The Performance slider did not change the LOD error from 2 to about 1 pixel'}
@@ -155,11 +163,14 @@ Expect $log 'Terrain cannot be dynamic'
 # Components in the Inspector: find, remove, a built script and a new script. Then the big view, and back.
 Remove-Item "$root/Studio.level"
 New-Item "$root/GameScripts" -ItemType Directory | Out-Null
-Copy-Item "$EngineRoot/GameScripts/Hover.cpp" "$root/GameScripts"
-(Get-Item "$root/GameScripts/Hover.cpp").LastWriteTime='2026-01-01' # Older than the build: no build notice.
+Copy-Item "$EngineRoot/GameScripts/BobbingComponent.cpp" "$root/GameScripts"
+(Get-Item "$root/GameScripts/BobbingComponent.cpp").LastWriteTime='2026-01-01' # Older than the build: no build notice.
+New-Item "$root/Code.exe" -ItemType File | Out-Null # The chosen code editor. A test does not start it.
+Set-Content "$root/Studio.editor" "$root/Code.exe" -Encoding ascii
 $a=Start-Studio d3d11 components 200 '--ui-test --component-check'
 if(!$a.WaitForExit(40000) -or $a.ExitCode -ne 0){throw 'Studio failed: components'}
-if(!(Select-String -Quiet '^\d+ Hover 0\s*$' "$root/Studio.level") -or !(Select-String -Quiet '^\d+ Bounce 0\s*$' "$root/Studio.level")){throw 'The level does not store the scripts'}
+if(!(Select-String -Quiet '^\d+ BobbingComponent 0\s*$' "$root/Studio.level") -or !(Select-String -Quiet '^\d+ Bounce 0\s*$' "$root/Studio.level")){throw 'The level does not store the scripts'}
+if(!(Select-String -Quiet 'Opened with Code: ".+" --goto ".+Bounce\.cpp"' "$root/Studio.log")){throw 'The new script did not open in the chosen editor'}
 if(Select-String -Quiet '^\d+ Spin ' "$root/Studio.level"){throw 'Remove did not remove the component'}
 if(!(Select-String -Quiet -SimpleMatch 'Script script({"Bounce",' "$root/GameScripts/Bounce.cpp")){throw 'No script file'}
 if(!(Select-String -Quiet '\[scripts\] Made .*Bounce.cpp' $log)){throw 'The log has no new script'}

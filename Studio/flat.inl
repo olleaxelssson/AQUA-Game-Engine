@@ -13,21 +13,43 @@
     }
     // The view of a 2D level: drag with the right or the middle button to move it. The wheel zooms at the mouse.
     void flatView() {
-        auto& io = ui::GetIO();
         camera.target.z = 0;
+        slide({1, 0, 0}, {0, 1, 0}, {0, 0, 1}, 200);
+    }
+    void slide(Vec3 right, Vec3 up, Vec3 ahead, float away) {
+        auto& io = ui::GetIO();
         const float before = distance;
         if (!io.WantCaptureMouse) {
             if (ui::IsMouseDragging(1, 0) || ui::IsMouseDragging(2, 0))
-                camera.target = camera.target - Vec3{io.MouseDelta.x, -io.MouseDelta.y, 0} * (distance / vh);
+                camera.target = camera.target - (right * io.MouseDelta.x - up * io.MouseDelta.y) * (distance / vh);
             distance *= std::exp(-io.MouseWheel * .12f);
         }
         distance = std::clamp(distance, .5f, 1000.f);
         const float k = (before - distance) / vh; // The point under the mouse stays there.
         if (k)
-            camera.target += Vec3{mouse.m_mx - vx - vw / 2, vy + vh / 2 - mouse.m_my, 0} * k;
-        camera.eye = camera.target - Vec3{0, 0, 200}, camera.up = {0, 1, 0};
+            camera.target += (right * (mouse.m_mx - vx - vw / 2) + up * (vy + vh / 2 - mouse.m_my)) * k;
+        camera.eye = camera.target - ahead * away, camera.up = up;
         camera.ortho = distance;
         camera.clear = flatBack(level);
+    }
+    // The 2D view of a 3D level: without perspective, along the axis that is nearest to where the 3D view looks. That one keeps its angles.
+    bool flatLook = false;
+    static constexpr float sideAway = 600; // Meters from the target to the camera.
+    void sideView() {
+        if (elevation > .8f)
+            return slide({1, 0, 0}, {0, 0, 1}, {0, -1, 0}, sideAway);
+        const float turn = std::round(angle / (pi / 2)) * pi / 2, c = std::round(std::cos(turn)), s = std::round(std::sin(turn));
+        slide({c, 0, s}, {0, 1, 0}, {-s, 0, c}, sideAway);
+    }
+    void planeGrid() {
+        const Vec3 ahead = unit(camera.target - camera.eye), up = camera.up, right = cross(up, ahead), on = ahead * dot(camera.target, ahead);
+        const float step = distance < 40 ? 1.f : distance < 400 ? 10.f : 100.f, w = distance * vw / vh / 2 + step, h = distance / 2 + step;
+        const float cx = dot(camera.target, right), cy = dot(camera.target, up);
+        auto tint = [&](float at) { return at == 0 ? IM_COL32(255, 255, 255, 130) : std::fmod(at, step * 10) == 0 ? IM_COL32(255, 255, 255, 60) : IM_COL32(255, 255, 255, 24); };
+        for (float x = std::floor((cx - w) / step) * step; x < cx + w; x += step)
+            line(on + right * x + up * (cy - h), on + right * x + up * (cy + h), tint(x), 1);
+        for (float y = std::floor((cy - h) / step) * step; y < cy + h; y += step)
+            line(on + right * (cx - w) + up * y, on + right * (cx + w) + up * y, tint(y), 1);
     }
     static uint32_t flatBack(const Level& level) {
         FlatView view;
@@ -46,15 +68,8 @@
     void flatOverlay(const std::vector<Matrix>& poses) {
         if (sim)
             return;
-        if (flatGrid) {
-            const float step = distance < 40 ? 1.f : distance < 400 ? 10.f : 100.f, w = distance * vw / vh / 2 + step, h = distance / 2 + step;
-            const Vec3 c = camera.target;
-            auto tint = [&](float at) { return at == 0 ? IM_COL32(255, 255, 255, 130) : std::fmod(at, step * 10) == 0 ? IM_COL32(255, 255, 255, 60) : IM_COL32(255, 255, 255, 24); };
-            for (float x = std::floor((c.x - w) / step) * step; x < c.x + w; x += step)
-                line({x, c.y - h, 0}, {x, c.y + h, 0}, tint(x), 1);
-            for (float y = std::floor((c.y - h) / step) * step; y < c.y + h; y += step)
-                line({c.x - w, y, 0}, {c.x + w, y, 0}, tint(y), 1);
-        }
+        if (flatGrid)
+            planeGrid();
         for (size_t i = 0; i < poses.size() && i < level.objects.size(); i++)
             if (auto* c = findComponent(level.objects[i], "Camera2D")) { // What a wide screen shows at the start, and the edges.
                 FlatView view{{poses[i].m[12] + valueOf(*c, "offset_x", 0), poses[i].m[13] + valueOf(*c, "offset_y", 1), 0}, valueOf(*c, "size", 12), valueOf(*c, "left", 0),
@@ -227,7 +242,7 @@
         int x = tileX, y = tileY;
         bool over = false;
         if (ray) {
-            const auto eye = along(inverse, camera.eye), way = along(inverse, *ray, 0);
+            const auto eye = along(inverse, mouseEye()), way = along(inverse, *ray, 0);
             if (std::abs(way.z) > 1e-6f) {
                 const auto at = eye + way * (-eye.z / way.z);
                 if (std::max(std::abs(at.x), std::abs(at.y)) < TileMap::most)

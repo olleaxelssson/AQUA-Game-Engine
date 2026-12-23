@@ -98,6 +98,15 @@
             slider("##fov", &camera.fov, 15, 110, "Field of view  %.0f deg", ImGuiSliderFlags_AlwaysClamp);
             slider("##near", &camera.nearPlane, .01f, 5.f, "Near plane  %.2f m", ImGuiSliderFlags_AlwaysClamp);
             slider("##far", &camera.farPlane, 10, 5000, "Far plane  %.0f m", ImGuiSliderFlags_AlwaysClamp);
+            head("Scripts");
+            field("Code editor");
+            if (ui::BeginCombo("##code editor", editorName(codeEditor).c_str())) {
+                if (auto program = editorItems(true))
+                    setCodeEditor(*program);
+                ui::EndCombo();
+            }
+            check.mark("code editor");
+            ui::SetItemTooltip("Opens your scripts. To use another one only once, right-click a script and choose Open with.");
             head("Computer");
             bool vsync = (resetFlags & BGFX_RESET_VSYNC) != 0;
             if (tick("VSync", &vsync))

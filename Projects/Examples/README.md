@@ -13,6 +13,8 @@ Small levels that show one feature each. Open `Examples.aqua-proj` in AQUA, open
 | Keys | Things that react to a key: a lever and a target | Press E at the lever: the door opens or closes. Hold the left mouse button: the target goes up. The lever makes a controller vibrate |
 | Movement | Ready-made scripts: a bean that you move, a jump pad, two gates, a guard, fire that hurts, a crate that breaks, plates that fall and coins that fly to you | W, A, S and D, Shift, Space. Hit the crate with the left mouse button |
 | Actions | More ready-made scripts: shooting, a turret, a guard, a barrel, a crate to carry, a belt, a ladder, a spawner, a drink that makes you fast and a score | Shoot both red targets: the bridge appears. E picks up the crate. Jump twice |
+| Adventure | Enemies that hunt you, loot, levels, a shop, a workbench, a lock, water, a grapple hook, a rail, birds and a map | Shoot, press R to reload, Q to dash, hold the right mouse button to lock on, Tab for the bag |
+| Playground | A car, a tank, a boat, a plane, a ship, a zipline, a swing, a glider, a boss, a chest that bites, a friend who fights, trees for wood, a mill with electricity, and building | E gets in and out, C crouches or slides, hold Space in the air to glide, Q slows the time, the right mouse button parries |
 | Settings | A settings menu made of components | Press Tab. Use the mouse, or the arrow keys and Enter |
 | Platformer | A 2D game from the side: tiles, animated sprites, a lift, a checkpoint, coins and a gate | A and D, Space. Open **Tools > Tiles** and paint on **Ground** |
 | Above | A 2D game from above: walls, crates to push, coins that open a house | W, A, S and D |

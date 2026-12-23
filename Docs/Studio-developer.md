@@ -12,7 +12,7 @@ Start AQUA.exe and open a project. The **Developer** button is in the top bar. T
 | See one input of the lighting | Select **Render view**: base color, normals, roughness, metallic, occlusion, clay, shadow cascades, depth or wireframe. A label in the view shows the active mode. |
 | See hidden things | Select **Overlays**: floor grid, colliders, bounding boxes, lights and names. Overlays draw on top of the scene. |
 | Slow the simulation down | Select **Simulation speed**. |
-| Walk through the scene | Select **Walk in scene**. Use W, A, S and D. Hold the right button to look. Shift runs and Space jumps. E uses and the left button attacks, for objects with a Press. Esc stops. Set the floor's body to Static first. |
+| Walk through the scene | Select **Walk in scene**. Use W, A, S and D. Hold the right button to look. Shift runs and Space jumps. E uses and the left button attacks, for objects with a Press. Q, R and C do what Dash, Reload and Crouch do in a game. Esc stops. Set the floor's body to Static first. |
 | Take a picture | Select **Take screenshot**. The file goes to the Screenshots folder in the engine folder. |
 
 Type a setting name to read it, or a name and a value to change it, for example `fog 0.02`. Changes to the scene support Undo. To run the same commands again, write them in a text file and type `run file.txt`. Studio also runs a file at start: `AQUA.exe --run file.txt`. A file stops at its first error.

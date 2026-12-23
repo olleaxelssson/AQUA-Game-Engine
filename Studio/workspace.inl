@@ -162,6 +162,8 @@
             immersive = false;
             resetLayout = true;
         });
+        if (level.plane == Plane::None)
+            addCommand(flatLook ? "3D view" : "2D view", "", "plane", [this] { flatLook = !flatLook; });
         addCommand("Home view", "", "home", [this] { homeView(); });
         if (!level.objects.empty())
             addCommand("Focus selection", "F", "focus", [this] { focus(); });
@@ -528,8 +530,15 @@
             ui::SetItemTooltip("Move and rotate in local or world space. Scale uses local axes.");
             ui::SameLine(0, 4 * s);
         }
+        if (level.plane == Plane::None && end - ui::GetCursorPosX() > 58 * s) {
+            if (button("2D", "plane", flatLook ? Look::On : Look::Flat))
+                flatLook = !flatLook;
+            check.mark("2D");
+            ui::SetItemTooltip("See the scene flat, without perspective. Drag with the right button to move, and use the wheel to zoom.\nThe camera menu chooses the side");
+            ui::SameLine(0, 4 * s);
+        }
         // At the right end. In a narrow view the rest is in the menus and on keys.
-        const char* view = level.plane == Plane::None ? "Perspective" : "2D view";
+        const char* view = level.plane == Plane::None && !flatLook ? "Perspective" : "2D view";
         const float eye = ui::GetFrameHeight(), arrange = ui::CalcTextSize("Arrange").x + 42 * s, camera = ui::CalcTextSize(view).x + 42 * s;
         const float left = ui::GetCursorPosX();
         const int count = left + eye + arrange + camera < end ? 3 : left + eye + arrange < end ? 2 : left + eye < end ? 1 : 0;
@@ -541,11 +550,12 @@
             check.mark("camera views");
             if (Menu menu("Camera views"); menu) {
                 if (ui::MenuItem("Perspective"))
-                    homeView();
+                    flatLook = false, homeView();
                 if (ui::MenuItem("From above")) {
                     angle = 0;
                     elevation = 1.54f;
                 }
+                check.mark("From above");
                 if (ui::MenuItem("From front")) {
                     angle = 0;
                     elevation = 0;

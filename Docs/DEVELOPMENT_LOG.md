@@ -2,6 +2,57 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-23 (104) — Traditional names for the scripts
+
+- All 119 files in `GameScripts` have names like `HealthComponent.cpp`. The component in the Inspector has the same name. Where a script does the same as one on Olle's list of 300, it has that name: Shoot is `WeaponComponent`, Bag is `InventoryComponent`, Rail is `SplineFollowerComponent`.
+- Levels that were saved with an old name still open: `Runtime/src/old_names.inl` has each old name and its new one. The next save writes the new name. A script of your own with an old name keeps it.
+- `HoverComponent` is the old HoverEngine. The old Hover, which goes up and down, is `BobbingComponent`.
+- The entries below this one use the old names.
+- The components that are part of the engine, such as Spin, Move and Switch, keep their names.
+
+## 2026-12-23 (103) — Add component at the bottom, 2D view of a 3D level
+
+- **Inspector.** **Add component** stays at the bottom while the fields above it scroll. Sound and the components are now the last sections, below Scene, Lighting and Rendering.
+- **2D view.** The **2D** button above the 3D view shows a 3D level without perspective, from the side that the 3D view looks at most: front, back, left, right or above. The level itself does not change. Selection, the gizmo and the grid work in it. Fog is off in it. Sun shadows, ambient occlusion and the hiding of covered objects do not work in it.
+- A click in a view without perspective now uses parallel rays (`mouseEye`). Before, it hit the wrong place on objects in front of or behind the target.
+- Checks: `TestDeveloper.ps1` clicks an object 62 m behind the target from the front, and one from above.
+
+## 2026-12-23 (102) — Eight findings of the audit fixed
+
+- **Fixed.** Two ChainLightning objects answered each other without end. The second one now stops with a message.
+- **Fixed.** Each Power object worked out all nets by itself: 3.5 seconds in one step with 200 poles. Now the first one that shows does it for all.
+- **Fixed.** E worked on every object in reach. `Components::use` gives a key to the nearest object only, and `used` tells which one got it. Press with words, Trade, Swing, Zipline, Grapple, Seat, Crop, Note and Carry use it. A Press without words, or for everywhere, always hears its key, as before.
+- **Fixed.** Melee hit the vehicle that the player sits in. Build put pieces into each other and into other objects (`Physics::filled`). Two SlowMotion scripts at once lasted too long.
+- Less code: Bag, Minimap and Bark use `splitNames`, and seven scripts use `pointers` for `screen`.
+- Checks: `many()` in `Runtime/tests/scripts.cpp` has one test for each of the six errors.
+
+## 2026-12-23 (101) — Vehicles, building, stealth and 50 more scripts
+
+- From Olle's list of components 101 to 300. New scripts: Crouch, Glide, Zipline, Swing, Warp, Jetpack, FallDamage, Ice, Seat, Car, Boat, Plane, Ship, Fuel, Turret, Parry, Stagger, SlowMotion, Stealth, Noise, Laser, Mine, Aura, ChainLightning, Need, Boss, Mimic, Director, Ally, Bark, Schedule, Formation, Build, Resource, Factory, Power, Crop, Scatter, Trail, GravityWell, WindZone, Mood, Compass, Crosshair, Tutorial, AimAssist, Achievement, Ghost, Note and Wanted.
+- New fields: Enemy `leash` and `marks`, Melee `behind`, Shoot `charge`, Bullet `bounces` and `homing`, Rail `ahead`.
+- **New for scripts:** `ride` and `stick` (vehicles), `crouch`, `conceal` and `noise` with `Behaviour::hear` (stealth), `pace` (one object slower or still), `slow` (all), `mood` (light and fog), `Behaviour::blocked` (a hit that `protect` kept off), `Physics::impulse` at a point and `Physics::spin`. `Legs` (walk with Navigation) and `Deal` (what something costs and gives) moved out of Enemy and Trade, so that others use them. Crouch is a key: C, or B on a controller.
+- **Fixed.** `Components::pose` gave a child of a dynamic object the place where that object began. Guns, lamps and particles on a vehicle now move with it.
+- `Runtime/tests/scripts.cpp` is a new test program. It plays each of these scripts in a small level.
+- Not made: all network play, all VR, and what needs objects or meshes that scripts make while playing: voxels, dungeons, cities, cloth, fracture. That is the next step in the engine for such games. Also not made: feet that follow the ground, decals, mirrors, motion blur, a radial menu, a photo mode, languages, and choosing many units with the mouse.
+- Checks: 12 of 12 engine test programs, all example levels on D3D11, Vulkan and OpenGL, and the tests of the editor. An exported Playground was driven with real key presses.
+
+## 2026-12-23 (100) — Choose the code editor
+
+- Editor settings has a list of the code editors on this computer, and scripts have **Open with** in their menu. See `Studio/editors.hpp` and [Components](Components.md#choose-the-code-editor).
+- Editors that work with folders also get the engine's folder, so that they find the headers.
+- In the Add component list, Enter takes the exact name first: Hover, and not HoverEngine.
+- The scripts in `GameScripts` and the text of a new script have no comments, by Olle's wish.
+- **Fixed.** The hidden games of the tests turned with the real mouse, so their pictures differed at random.
+
+## 2026-12-23 (99) — Thirty-one scripts, and damage between all objects
+
+- Olle gave a list of 100 common components. About half were there already. These are new: Enemy, Melee, LockOn, Zoom, StatusEffect, Knockback, Flash, DamageNumbers, Drop, Lifetime, Item, Bag, Trade, Experience, Dash, Climb, WallRun, EasyJump, Grapple, Water, GravityZone, HoverEngine, Rail, Flee, Flock, Highlight, Tint, Marker, Minimap, Footsteps and Music.
+- **Damage.** `Components::hurt(object, amount, from)` hits any object or the player, and each component hears it in `Behaviour::hurt`. Bullet, Shoot, Melee, Explode, Damage, StatusEffect and Enemy use it. Health works for the player or for its own object, with armor, a shield, a bar and points.
+- **Shoot** can also hit at once, without bullets, and has spread, more bullets in a shot, a magazine, spare shots and a kick. **Spawner** can bring one wave and tell when it is gone.
+- New for scripts: `around`, `bring`, `protect`, `tint`, `label`, `bar`, `turn`, `zoom` and `loudness`, and the keys Dash (Q), Reload (R) and Aim (right mouse button). The player can change them in the Controls menu.
+- Not made: everything for playing over a network (replication, prediction, lag compensation, voice), and feet that follow the ground, decals, crouching, behavior trees, cover and durability.
+- Checks: a core test uses all of them; new example level Adventure in `TestFeatures.ps1`.
+
 ## 2026-12-23 (98) — Eighteen more scripts
 
 - Chosen from the ready-made scripts of other engines: [Unity Playground](https://learn.unity.com/course/unity-playground/tutorial/playground-reference-guide), [GDevelop](https://wiki.gdevelop.io/gdevelop5/extensions/), a [component pack for Godot](https://store.godotengine.org/asset/kossainis/component-pack/), [Comedot](https://github.com/InvadingOctopus/comedot) and the [movement components of Unreal](https://dev.epicgames.com/documentation/en-us/unreal-engine/movement-components-in-unreal-engine). Only the ideas: all code is our own. None of them counts how often a script is used, so what is in more than one list came first.

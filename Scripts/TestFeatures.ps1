@@ -27,14 +27,22 @@ $features=@(
       click='Target';clicks='transform|material|slide:value near|Undo|slide:value channel|Save'
       clicked='(?m)^6 Press (?!.*near [1-9]).*channel (?!2\b)'
       moves={param($p) $p['Door'][1] -eq 1.5 -and $p['Target'][1] -eq 1.5}}
-    @{name='Movement';frame=60;edit='select Hero','component CharacterMovement speed 4';has='(?m) CharacterMovement .*speed 4$','(?m)^\d+ 0 "Post"$'
+    @{name='Movement';frame=60;edit='select Hero','component CharacterMovementComponent speed 4';has='(?m) CharacterMovementComponent .*speed 4$','(?m)^\d+ 0 "Post"$'
       click='Jump pad';clicks='transform|material|slide:value height|Undo|slide:value height|Save'
-      clicked='(?m) JumpPad 1 height (?!3$)'
+      clicked='(?m) JumpPadComponent 1 height (?!3$)'
       moves={param($p) [Math]::Abs($p['Hero'][1]-1) -lt .05 -and $p['Guard'][0] -gt -7}}
-    @{name='Actions';frame=60;edit='select Turret','component Shoot every 2';has='(?m) Shoot .*every 2 ','(?m)^\d+ 0 "Shell"$'
+    @{name='Actions';frame=60;edit='select Turret','component WeaponComponent every 2';has='(?m) WeaponComponent .*every 2 ','(?m)^\d+ 0 "Shell"$'
       click='Belt';clicks='transform|material|slide:value x|Undo|slide:value z|Save'
-      clicked='(?m) Conveyor \d .*z (?!3$)'
+      clicked='(?m) ConveyorBeltComponent \d .*z (?!3$)'
       moves={param($p) [Math]::Abs($p['Hero'][1]-1) -lt .05 -and [Math]::Abs($p['Crate'][1]-.4) -lt .05}}
+    @{name='Adventure';frame=60;edit='select Alarm','component TintComponent glow 4';has='(?m) TintComponent .*glow 4 ','(?m)^\d+ 0 "coins 10 = spare 24"$'
+      click='Craft';clicks='transform|material|slide:value force|Undo|slide:value height|Save'
+      clicked='(?m) HoverComponent \d .*height (?!1\.2)'
+      moves={param($p) [Math]::Abs($p['Hero'][1]-1) -lt .05 -and [Math]::Abs($p['Craft'][1]-1.2) -lt .15}}
+    @{name='Playground';frame=60;edit='select Lift','component Move seconds 5';has='(?m) Move .*seconds 5 ','(?m)^\d+ 0 "Drive the car"$'
+      click='Car';clicks='transform|material|slide:value power|Undo|slide:value speed|Save'
+      clicked='(?m) WheeledVehicleComponent \d .*speed (?!25)'
+      moves={param($p) [Math]::Abs($p['Hero'][1]-1) -lt .05 -and [Math]::Abs($p['Car'][1]-.55) -lt .12 -and [Math]::Abs($p['Ship'][1]-1) -lt .1 -and $p['Boat'][1] -gt 1}}
     @{name='Settings';frame=60;edit='select Title','component Text text "Game settings" size 40';has='(?m)^TEXTS \d+$','(?m)^\d+ 0 "Game settings"$'
       click='Door switch';clicks='transform|material|slide:value x|Undo|slide:value y|text Toggle|type: now|Save|Play|key:Tab|screen Door switch'
       clicked='(?m) Toggle .* x 32 y (?!264$)','(?m)^\d+ 0 "Open.* now.*"$'

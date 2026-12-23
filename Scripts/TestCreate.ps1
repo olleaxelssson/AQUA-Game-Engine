@@ -36,7 +36,7 @@ function Wait-All($runs){
 $shapes='box','sphere','bean','cylinder','cone','pyramid','ramp','ring','circle','square'
 Wait-All @(Start-Studio 'make' "$root/Game" 'help' 420 '--ui-test --create-check')
 $level=Get-Content "$root/make/Game/Levels/Room.level" -Raw
-foreach($part in '"Bean" "@bean"','"Ring" "@ring"','"Picture" "../Pictures/Picture.png"','(?m)^2 Blink ','(?m)^3 Appear ','(?m)^2 Animator ','"../Animations/Bean\.anim"'){
+foreach($part in '"Bean" "@bean"','"Ring" "@ring"','"Picture" "../Pictures/Picture.png"','(?m)^2 AimAssistComponent ','(?m)^3 AuraComponent ','(?m)^2 Animator ','"../Animations/Bean\.anim"'){
     if($level -notmatch $part){throw "The level has no $part"}
 }
 # Recording made a key at one second that moves the bean, and left the bean itself in its place.

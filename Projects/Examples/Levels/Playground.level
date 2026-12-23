@@ -1,0 +1,227 @@
+LEVEL9 95 0.55 1 -0.4 3.4 80 1 0 0.45 0.24 0.43 0.71 0.73 0.8 0.9 0.29 0.27 0.25 ""
+"Ground" "@box" "" 0 -0.5 40 0 0 0 160 1 160 0.36 0.44 0.32 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Hero" "@bean" "" 0 1 0 0 0 0 1 1 1 0.2 0.55 0.85 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Rules" "@box" "" 0 -5 0 0 0 0 1 1 1 1 1 1 0 0.8 0 1 0.6 0.2 0 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Car" "@box" "" -8 0.75 6 0 0 0 1.8 0.6 3.6 0.8 0.25 0.2 0 0.8 2 900 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Cabin" "@box" "" 0 0.8 -0.05 0 0 0 0.85 0.9 0.5 0.15 0.2 0.25 0 0.8 0 1 0.6 0.2 1 1 3 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Tank" "@box" "" -16 0.75 6 0 0 0 1.8 0.6 3.6 0.35 0.42 0.25 0 0.8 2 900 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Gun" "@box" "" 0 0.9 0.2 0 0 0 0.25 0.3 0.7 0.25 0.3 0.2 0 0.8 0 1 0.6 0.2 1 1 5 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Plane" "@box" "" 14 0.6 -10 0 0 0 7 0.3 4 0.85 0.85 0.9 0 0.8 2 500 0.02 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Ship" "@cylinder" "" 8 1 8 0 0 0 2.8 0.7 2.8 0.4 0.7 0.75 0 0.8 2 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Lake" "@box" "" 40 0.75 40 0 0 0 36 1.5 36 0.15 0.4 0.6 0 0.8 1 1 0.6 0.2 0 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 1
+"Lake picture" "@box" "" 40 0.7 40 0 0 0 36 1.4 36 0.12 0.35 0.5 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Boat" "@box" "" 30 1.6 24 0 0 0 1.8 0.5 4 0.6 0.38 0.2 0 0.8 2 300 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Tower" "@box" "" -26 5 30 0 0 0 6 10 6 0.5 0.47 0.42 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Lift" "@box" "" -21.5 0.1 30 0 0 0 2.6 0.2 2.6 0.7 0.6 0.3 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Zip" "@sphere" "" -26 12.3 34 0 0 0 0.4 0.4 0.4 0.9 0.8 0.3 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Zip end" "@sphere" "" -10 3 62 0 0 0 0.4 0.4 0.4 0.9 0.8 0.3 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Swing hook" "@ring" "" -26 16 42 0 0 0 1 1 1 0.9 0.8 0.3 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Fan" "@box" "" -34 6 20 0 0 0 4 12 4 0.6 0.8 0.9 0 0.8 1 1 0.6 0.2 0 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 1
+"Fan base" "@cylinder" "" -34 0.1 20 0 0 0 4 0.2 4 0.3 0.35 0.4 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Leaf" "@pyramid" "" -35 1 20 0 0 0 0.3 0.3 0.3 0.4 0.7 0.3 0 0.8 2 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Leaf" "@pyramid" "" -34 1 20.5 0 0 0 0.3 0.3 0.3 0.4 0.7 0.3 0 0.8 2 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Leaf" "@pyramid" "" -33 1 21 0 0 0 0.3 0.3 0.3 0.4 0.7 0.3 0 0.8 2 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Ice" "@box" "" -6 0.05 30 0 0 0 10 0.1 14 0.7 0.88 0.98 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Low roof" "@box" "" 4 1.45 30 0 0 0 6 0.5 4 0.45 0.42 0.4 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Laser" "@cylinder" "" 1 0.6 38 0 -1.5708 0 0.2 1.2 0.2 0.3 0.3 0.35 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Mine" "@cylinder" "" 8 0.1 40 0 0 0 0.6 0.2 0.6 0.3 0.1 0.1 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Old guard" "@bean" "" 8 1 56 0 0 0 1.6 1.6 1.6 0.5 0.2 0.45 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Chest" "@box" "" -4 0.45 50 0 0 0 1.1 0.9 0.8 0.55 0.35 0.15 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Friend" "@bean" "" 2 0.7 -3 0 0 0 0.7 0.7 0.7 0.3 0.75 0.45 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Drone" "@sphere" "" -4 2.5 -8 0 0 0 0.4 0.4 0.4 0.5 0.6 0.9 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Drone" "@sphere" "" -2 2.5 -8 0 0 0 0.4 0.4 0.4 0.5 0.6 0.9 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Drone" "@sphere" "" 0 2.5 -8 0 0 0 0.4 0.4 0.4 0.5 0.6 0.9 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Drone" "@sphere" "" 2 2.5 -8 0 0 0 0.4 0.4 0.4 0.5 0.6 0.9 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Drone" "@sphere" "" 4 2.5 -8 0 0 0 0.4 0.4 0.4 0.5 0.6 0.9 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Wanderer" "@sphere" "" 0 2.5 -12 0 0 0 0.6 0.6 0.6 0.9 0.6 0.3 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Tree" "@cone" "" 22 1.6 4 0 0 0 1.6 3.2 1.6 0.2 0.45 0.22 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Tree" "@cone" "" 24 1.6 7 0 0 0 1.6 3.2 1.6 0.2 0.45 0.22 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Tree" "@cone" "" 21 1.6 9 0 0 0 1.6 3.2 1.6 0.2 0.45 0.22 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Mill" "@box" "" 28 1 0 0 0 0 2 2 2 0.55 0.4 0.3 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Windmill" "@cylinder" "" 33 2 2 0 0 0 0.5 4 0.5 0.8 0.8 0.75 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Wheat" "@cone" "" 24 0.4 -6 0 0 0 0.4 0.8 0.4 0.85 0.7 0.25 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Wheat" "@cone" "" 25.1 0.4 -6 0 0 0 0.4 0.8 0.4 0.85 0.7 0.25 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Wheat" "@cone" "" 26.2 0.4 -6 0 0 0 0.4 0.8 0.4 0.85 0.7 0.25 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Wheat" "@cone" "" 24 0.4 -7.1 0 0 0 0.4 0.8 0.4 0.85 0.7 0.25 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Wheat" "@cone" "" 25.1 0.4 -7.1 0 0 0 0.4 0.8 0.4 0.85 0.7 0.25 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Wheat" "@cone" "" 26.2 0.4 -7.1 0 0 0 0.4 0.8 0.4 0.85 0.7 0.25 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Oven" "@box" "" 29 0.6 -6 0 0 0 1.2 1.2 1.2 0.4 0.25 0.2 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Wall" "@box" "" 0 -10 0 0 0 0 2 1 0.4 0.6 0.45 0.3 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Wall" "@box" "" 0 -10 0 0 0 0 2 1 0.4 0.6 0.45 0.3 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Wall" "@box" "" 0 -10 0 0 0 0 2 1 0.4 0.6 0.45 0.3 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Wall" "@box" "" 0 -10 0 0 0 0 2 1 0.4 0.6 0.45 0.3 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Wall" "@box" "" 0 -10 0 0 0 0 2 1 0.4 0.6 0.45 0.3 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Wall" "@box" "" 0 -10 0 0 0 0 2 1 0.4 0.6 0.45 0.3 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Plan" "@box" "" 0 -5 0 0 0 0 1 1 1 1 1 1 0 0.8 0 1 0.6 0.2 0 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Build switch" "@box" "" 18 0.5 0 0 0 0 0.6 1 0.6 0.3 0.5 0.8 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Meadow" "@box" "" -44 10 50 0 0 0 1 1 1 1 1 1 0 0.8 0 1 0.6 0.2 0 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Rock" "@sphere" "" 0 -9 0 0 0 0 1.4 0.9 1.2 0.5 0.5 0.5 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Rock" "@sphere" "" 0 -9 0 0 0 0 1.4 0.9 1.2 0.5 0.5 0.5 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Rock" "@sphere" "" 0 -9 0 0 0 0 1.4 0.9 1.2 0.5 0.5 0.5 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Rock" "@sphere" "" 0 -9 0 0 0 0 1.4 0.9 1.2 0.5 0.5 0.5 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Rock" "@sphere" "" 0 -9 0 0 0 0 1.4 0.9 1.2 0.5 0.5 0.5 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Rock" "@sphere" "" 0 -9 0 0 0 0 1.4 0.9 1.2 0.5 0.5 0.5 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Rock" "@sphere" "" 0 -9 0 0 0 0 1.4 0.9 1.2 0.5 0.5 0.5 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Rock" "@sphere" "" 0 -9 0 0 0 0 1.4 0.9 1.2 0.5 0.5 0.5 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Rock" "@sphere" "" 0 -9 0 0 0 0 1.4 0.9 1.2 0.5 0.5 0.5 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Rock" "@sphere" "" 0 -9 0 0 0 0 1.4 0.9 1.2 0.5 0.5 0.5 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Bush" "@sphere" "" 0 -9 0 0 0 0 1 1 1 0.25 0.5 0.2 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Bush" "@sphere" "" 0 -9 0 0 0 0 1 1 1 0.25 0.5 0.2 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Bush" "@sphere" "" 0 -9 0 0 0 0 1 1 1 0.25 0.5 0.2 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Bush" "@sphere" "" 0 -9 0 0 0 0 1 1 1 0.25 0.5 0.2 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Bush" "@sphere" "" 0 -9 0 0 0 0 1 1 1 0.25 0.5 0.2 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Bush" "@sphere" "" 0 -9 0 0 0 0 1 1 1 0.25 0.5 0.2 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Bush" "@sphere" "" 0 -9 0 0 0 0 1 1 1 0.25 0.5 0.2 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Bush" "@sphere" "" 0 -9 0 0 0 0 1 1 1 0.25 0.5 0.2 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Bush" "@sphere" "" 0 -9 0 0 0 0 1 1 1 0.25 0.5 0.2 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Bush" "@sphere" "" 0 -9 0 0 0 0 1 1 1 0.25 0.5 0.2 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Bush" "@sphere" "" 0 -9 0 0 0 0 1 1 1 0.25 0.5 0.2 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Bush" "@sphere" "" 0 -9 0 0 0 0 1 1 1 0.25 0.5 0.2 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Bush" "@sphere" "" 0 -9 0 0 0 0 1 1 1 0.25 0.5 0.2 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Bush" "@sphere" "" 0 -9 0 0 0 0 1 1 1 0.25 0.5 0.2 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Letter" "@box" "" 3 0.8 4 0 0 0 0.5 0.6 0.05 0.92 0.88 0.76 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Black hole" "@sphere" "" -44 2 14 0 0 0 1 1 1 0.05 0.02 0.1 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Pebble" "@sphere" "" -48 0.4 17 0 0 0 0.4 0.4 0.4 0.6 0.55 0.5 0 0.8 2 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Pebble" "@sphere" "" -45.8 0.4 18 0 0 0 0.4 0.4 0.4 0.6 0.55 0.5 0 0.8 2 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Pebble" "@sphere" "" -43.6 0.4 17 0 0 0 0.4 0.4 0.4 0.6 0.55 0.5 0 0.8 2 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Pebble" "@sphere" "" -41.4 0.4 18 0 0 0 0.4 0.4 0.4 0.6 0.55 0.5 0 0.8 2 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Track" "@sphere" "" -60 1 -20 0 0 0 0.2 0.2 0.2 0.4 0.4 0.4 0 0.8 0 1 0.6 0.2 0 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Track" "@sphere" "" -30 1 -28 0 0 0 0.2 0.2 0.2 0.4 0.4 0.4 0 0.8 0 1 0.6 0.2 0 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Track" "@sphere" "" 0 1 -24 0 0 0 0.2 0.2 0.2 0.4 0.4 0.4 0 0.8 0 1 0.6 0.2 0 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Track" "@sphere" "" -30 1 -14 0 0 0 0.2 0.2 0.2 0.4 0.4 0.4 0 0.8 0 1 0.6 0.2 0 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Wagon" "@box" "" -60 1 -20 0 0 0 1.6 1.2 3 0.8 0.3 0.5 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Wagon" "@box" "" -60 1 -20 0 0 0 1.6 1.2 3 0.6 0.3 0.5 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Wagon" "@box" "" -60 1 -20 0 0 0 1.6 1.2 3 0.4 0.3 0.5 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Screen" "@box" "" 0 0 0 0 0 0 1 1 1 1 1 1 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Words" "@box" "" 0 0 0 0 0 0 1 1 1 1 1 1 0 0.8 0 1 0.6 0.2 1 1 93 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+ASSETS 0
+COMPONENTS 88
+1 CharacterMovementComponent 1 distance 5
+1 HealthComponent 0
+1 FallDamageComponent 0
+1 CrouchComponent 0
+1 GlidingComponent 0
+1 StealthVisibilityComponent 1 steps 10
+1 ParryDeflectComponent 0
+1 MeleeComboComponent 1 behind 3
+2 NeedsComponent 2 damage 2 seconds 240
+2 CompassBarComponent 0
+2 TimeDilationComponent 1 when 1
+2 AchievementTrackerComponent 0
+2 TutorialPromptComponent 2 key 8 reach 0
+2 AimAssistComponent 0
+2 InventoryComponent 0
+3 MountRiderComponent 0
+3 WheeledVehicleComponent 1 channel 20
+3 FuelConsumptionComponent 2 channel 20 seconds 120
+5 MountRiderComponent 0
+5 WheeledVehicleComponent 2 speed 9 tracks 1
+6 TurretAimingComponent 2 channel 21 who 2
+7 MountRiderComponent 2 distance 12 turns 0
+7 AircraftControlComponent 0
+7 TrailRendererComponent 2 seconds 1 size 0.15
+8 MountRiderComponent 2 distance 9 turns 0
+8 SpaceshipComponent 0
+9 WaterVolumeComponent 0
+11 MountRiderComponent 0
+11 BoatHullComponent 0
+13 Move 4 seconds 4 x 0 y 9.9 z 0
+14 ZiplineComponent 0
+16 TetherSwingComponent 1 reach 10
+17 WindZoneComponent 3 gusts 0.1 x 0 y 6
+22 IceFrictionComponent 0
+24 LaserBeamComponent 3 alarm 5 damage 20 reach 6
+25 TrapTriggerComponent 1 channel 6
+25 ExplosionComponent 2 channel 6 damage 40
+26 EnemyAIComponent 4 every 1.4 leash 18 marks 1 sees 12
+26 HealthComponent 2 most 200 who 1
+26 BossPhaseComponent 4 channel_1 8 channel_2 9 fight 7 reach 14
+26 StaggerPoiseComponent 1 poise 80
+26 AuraComponent 3 channel 8 damage 5 reach 2.5
+27 MimicDisguiseComponent 1 reach 2.5
+27 EnemyAIComponent 3 angle 360 radius 0 run 5
+27 HealthComponent 2 most 40 who 1
+28 CompanionFollowComponent 1 damage 8
+28 DialogueBarkComponent 2 every 25 reach 3
+29 FormationSlotComponent 3 gap 1.4 shape 0 speed 4
+30 FormationSlotComponent 3 gap 1.4 shape 0 speed 4
+31 FormationSlotComponent 3 gap 1.4 shape 0 speed 4
+32 FormationSlotComponent 3 gap 1.4 shape 0 speed 4
+33 FormationSlotComponent 3 gap 1.4 shape 0 speed 4
+34 WanderComponent 0
+35 ResourceNodeComponent 2 amount 2 holds 4
+36 ResourceNodeComponent 2 amount 2 holds 4
+37 ResourceNodeComponent 2 amount 2 holds 4
+38 ProductionQueueComponent 2 channel 10 every 4
+38 PowerGridComponent 2 channel 10 makes -5
+38 WorldMarkerComponent 1 reach 25
+39 PowerGridComponent 1 makes 8
+40 CropGrowthComponent 1 seconds 20
+41 CropGrowthComponent 1 seconds 23
+42 CropGrowthComponent 1 seconds 26
+43 CropGrowthComponent 1 seconds 29
+44 CropGrowthComponent 1 seconds 32
+45 CropGrowthComponent 1 seconds 35
+46 TradeComponent 1 channel 0
+46 WorldMarkerComponent 1 reach 12
+47 HealthComponent 2 most 60 who 1
+48 HealthComponent 2 most 60 who 1
+49 HealthComponent 2 most 60 who 1
+50 HealthComponent 2 most 60 who 1
+51 HealthComponent 2 most 60 who 1
+52 HealthComponent 2 most 60 who 1
+53 GridPlacementComponent 1 channel 11
+54 Switch 1 channel 11
+54 WorldMarkerComponent 1 reach 12
+55 FoliageScatterComponent 3 deep 40 gap 3 wide 30
+80 NoteComponent 0
+80 HighlightComponent 0
+81 GravityWellComponent 2 pull 25 reach 9
+81 PostProcessVolumeComponent 3 fog 0.03 light 0.45 reach 12
+90 SplineFollowerComponent 2 ahead 8 speed 6
+91 SplineFollowerComponent 2 ahead 4 speed 6
+92 SplineFollowerComponent 2 ahead 0 speed 6
+93 Canvas 0
+93 CrosshairSpreadComponent 0
+94 Text 7 anchor_x 0 anchor_y 0 height 36 size 22 width 900 x 24 y 64
+TEXTS 40
+2 0 "food"
+2 1 "Car, Tank, Ship, Old guard"
+2 3 "plank 3 = Carpenter"
+2 4 "Slide or crouch"
+2 6 "wood, plank, wheat, food"
+3 0 "Drive the car"
+5 0 "Drive the tank"
+7 0 "Fly"
+8 0 "Fly the ship"
+11 0 "Sail"
+14 0 "Zip end"
+26 2 "The Old Guard"
+28 0 "Old guard, Chest"
+28 1 "I am with you! | Watch the chest | Nice car"
+29 0 "Wanderer"
+30 0 "Wanderer"
+31 0 "Wanderer"
+32 0 "Wanderer"
+33 0 "Wanderer"
+35 0 "wood"
+36 0 "wood"
+37 0 "wood"
+38 0 "wood 2 = plank 1"
+38 2 "Mill: wood 2 = plank 1"
+40 0 "wheat"
+41 0 "wheat"
+42 0 "wheat"
+43 0 "wheat"
+44 0 "wheat"
+45 0 "wheat"
+46 0 "wheat 3 = food 40"
+46 1 "Oven"
+53 0 "plank 1 = Wall"
+54 1 "Build on or off"
+55 0 "Rock, Bush"
+80 0 "Welcome | Each thing here is one or two scripts. Get into the car, the tank, the boat, the plane or the ship with E. | The lift goes up to the zipline. Hold Space in the air to glide."
+90 0 "Track"
+91 0 "Track"
+92 0 "Track"
+94 0 "Health {health}   Food {food}   Speed {speed}   Fuel {fuel}   Seen {seen}"

@@ -38,6 +38,10 @@ constexpr const char* defaults = R"(
     jump   Space PadA
     use    E PadX
     attack MouseLeft PadTriggerR
+    dash   Q PadShoulderL
+    crouch C PadB
+    reload R PadY
+    aim    MouseRight PadShoulderR
     menu   Esc PadStart
     accept Enter Space PadA
     back   Esc PadB
@@ -81,7 +85,9 @@ struct Choice { // A row of the Controls menu.
     const char *label, *action;
     int direction;
 };
-constexpr Choice choices[]{{"Forward", "ahead", 1}, {"Back", "ahead", -1}, {"Left", "side", -1}, {"Right", "side", 1}, {"Run", "run", 1}, {"Jump", "jump", 1}, {"Use", "use", 1}, {"Attack", "attack", 1}};
+constexpr Choice choices[]{{"Forward", "ahead", 1}, {"Back", "ahead", -1}, {"Left", "side", -1}, {"Right", "side", 1}, {"Run", "run", 1}, {"Jump", "jump", 1}, {"Use", "use", 1}, {"Attack", "attack", 1}, {"Dash", "dash", 1}, {"Reload", "reload", 1}, {"Aim", "aim", 1}, {"Crouch", "crouch", 1}};
+constexpr const char* acts[]{"use", "attack", "jump", "dash", "reload", "aim", "crouch"}; // By Act.
+static_assert(std::size(acts) == size_t(Act::Count));
 // Mouse movement straight from the device. The host's locked mouse keeps only the last movement of each frame.
 class RawMouse {
     HWND window = nullptr;
@@ -239,7 +245,7 @@ class Player : public entry::AppI {
         auto l = level.look;
         if (!settings.best)
             l.ssao = l.antialias = false, l.bloom = 0;
-        return l;
+        return parts ? parts->mood(l) : l;
     }
     void begin(std::map<std::string, float> kept) { // The first level.
         auto first = Level::load(here() / "data/game.level");
@@ -422,10 +428,13 @@ class Player : public entry::AppI {
                           : walk(*body, velocity, wish, jumps, dt, parts->stride());
         if (body->feet().y < (flatly ? flatly->bottom : home.y - 60)) // Fell out of the level.
             parts->sendBack();
-        parts->press(Act::Use, !still && actions.down("use"), actions.label("use")), parts->press(Act::Attack, !still && actions.down("attack"), actions.label("attack")), parts->press(Act::Jump, !still && actions.down("jump"), actions.label("jump"));
+        for (size_t i = 0; i < std::size(acts); i++)
+            parts->press(Act(i), !still && actions.down(acts[i]), actions.label(acts[i]));
         parts->steer(flatly && !still ? Vec3{actions.value("side"), actions.value("ahead"), 0} : wish, heading(yaw) * std::cos(pitch) + Vec3{0, std::sin(pitch), 0});
         parts->step(dt, &*body);
         parts->settle(*body, velocity, home, flatly ? &*flatly : nullptr);
+        const auto [side, up] = parts->turned();
+        yaw += side, pitch = std::clamp(pitch + up, -1.45f, 1.45f);
         parts->contacts(); // Empties the list. Nothing here uses it.
     }
     bool button(const char* name, const char* id = nullptr) {
@@ -630,13 +639,13 @@ class Player : public entry::AppI {
         auto turn = mouse.moved();
         if (ready && !paused) {
             if (!parts->film() && !screens.menu()) {
-                if (locked)
+                if (locked && !automated) // A test must not feel the real mouse.
                     yaw += turn.x * .0022f * settings.mouse, pitch -= turn.y * .0022f * settings.mouse;
                 yaw += actions.value("turn") * 2.6f * dt, pitch += actions.value("tilt") * 2 * dt;
             }
             pitch = std::clamp(pitch, -1.45f, 1.45f);
             jump |= actions.pressed("jump");
-            clock.advance(dt, [&] { step(float(clock.step)); });
+            clock.advance(dt * parts->slowed(), [&] { step(float(clock.step)); });
             unsaved += dt;
             followSliders();
             follow();
@@ -658,7 +667,7 @@ class Player : public entry::AppI {
             writePoses("poses.txt", level, places);
         if (ready)
             sounds->update(*parts, places, camera, paused);
-        auto shown = animations->shown(*gpu, level, parts->motions(), parts->hidden());
+        auto shown = animations->shown(*gpu, level, parts->motions(), parts->hidden(), parts->tints());
         gpu->render(shown ? *shown : level, places, camera, uint16_t(width), uint16_t(height), look());
         taken &= pointer.m_buttons[entry::MouseButton::Left] != 0;
         imguiBeginFrame(pointer.m_mx, pointer.m_my, paused && !taken && pointer.m_buttons[entry::MouseButton::Left] ? IMGUI_MBUT_LEFT : 0, pointer.m_mz, uint16_t(width),

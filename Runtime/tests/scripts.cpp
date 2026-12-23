@@ -1,0 +1,561 @@
+// Plays the scripts of GameScripts that need a player, a vehicle or some time, each in a small level of its own.
+#include <engine/component.hpp>
+#include <engine/flat.hpp>
+#include <engine/interface.hpp>
+#include <engine/log.hpp>
+#include <engine/math.hpp>
+#include <chrono>
+#include <iostream>
+using namespace engine;
+static int faults = 0;
+#define CHECK(x)                                                    \
+    if (!(x))                                                       \
+        faults++, std::cerr << "Failed line " << __LINE__ << " " << #x << "\n"
+namespace {
+using Values = std::map<std::string, float>;
+Component part(const char* type, Values values = {}, const char* text = "") { return {type, std::move(values), "", text}; }
+Object thing(const char* name, Vec3 at, Vec3 scale, Body body, std::vector<Component> parts = {}) {
+    Object o;
+    o.name = name, o.transform.position = at, o.transform.scale = scale, o.body = body, o.components = std::move(parts);
+    return o;
+}
+Object trigger(Object o) { return o.trigger = true, o; }
+const Component life = part("HealthComponent", {{"who", 1}, {"most", 100}});
+struct Game { // A floor, the player at the start, and the objects, which begin with number 1.
+    Level level;
+    std::unique_ptr<Physics> sim;
+    std::unique_ptr<Components> parts;
+    std::unique_ptr<Character> who;
+    size_t running = 0;
+    Vec3 velocity, home{}, stick;
+    float yaw = 0, pitch = 0, dt = 1 / 120.f;
+    std::set<Act> keys;
+    bool fast = false;
+    explicit Game(std::vector<Object> objects, Vec3 at = {}) {
+        level.objects = std::move(objects);
+        level.objects.insert(level.objects.begin(), thing("Floor", {0, -.5f, 0}, {400, 1, 400}, Body::Fixed));
+        sim = std::make_unique<Physics>(level), parts = std::make_unique<Components>(*sim);
+        who = std::make_unique<Character>(*sim, at);
+        for (auto& o : level.objects)
+            running += o.components.size();
+        play(1);
+    }
+    ~Game() {
+        if (parts->running() != running)
+            faults++, std::cerr << parts->running() << " of " << running << " components run in the level with " << level.objects[1].name << "\n";
+    }
+    Vec3 look() const { return heading(yaw) * std::cos(pitch) + Vec3{0, std::sin(pitch), 0}; }
+    void play(int steps) {
+        for (int i = 0; i < steps; i++) {
+            for (size_t k = 0; k < size_t(Act::Count); k++)
+                parts->press(Act(k), keys.contains(Act(k)), "key");
+            const auto ahead = heading(yaw);
+            const auto wish = (ahead * stick.z + Vec3{ahead.z, 0, -ahead.x} * stick.x) * (fast ? parts->stride().run : parts->stride().speed);
+            parts->steer(wish, look());
+            velocity = walk(*who, velocity, wish, keys.contains(Act::Jump) && !i, dt, parts->stride());
+            parts->step(dt * parts->slowed(), &*who);
+            parts->settle(*who, velocity, home);
+            const auto [side, up] = parts->turned();
+            yaw += side, pitch += up;
+        }
+    }
+    void press(Act act, int steps = 3) { keys.insert(act), play(steps), keys.erase(act), play(2); }
+    void go(Vec3 to) { who->place(to), velocity = {}, play(2); }
+    Vec3 feet() const { return who->feet(); }
+    Vec3 at(size_t i) const { return parts->position(i); }
+    float kept(const char* name) const { return parts->kept(name); }
+    bool gone(size_t i) const { return parts->hidden().contains(i); }
+    bool shows(const std::string& words) {
+        (void)parts->view(&*who, yaw, pitch, 70);
+        auto all = parts->controls();
+        return std::any_of(all.begin(), all.end(), [&](auto& c) { return c.second->settings.text.find(words) != words.npos; });
+    }
+};
+void moves() {
+    {
+        Game g({thing("Rules", {}, {1, 1, 1}, Body::None, {part("CrouchComponent")}), thing("Roof", {0, 1.6f, 10}, {10, .4f, 6}, Body::Fixed)});
+        g.stick.z = 1, g.play(400);
+        CHECK(g.feet().z < 7.2f); // Too high for it.
+        g.keys = {Act::Crouch}, g.play(400);
+        CHECK(g.feet().z > 8 && g.who->height() < 1);
+        g.keys.clear(), g.play(30);
+        CHECK(g.who->height() < 1.5f); // No room to stand up.
+        CHECK(g.parts->view(&*g.who, 0, 0, 70)->eye.y < g.feet().y + 1.3f);
+        g.play(700);
+        CHECK(g.feet().z > 13 && g.who->height() == 1.75f);
+        g.go({30, 0, 0}), g.fast = true, g.play(60);
+        const float from = g.feet().z;
+        g.keys = {Act::Crouch}, g.play(60);
+        CHECK(g.feet().z - from > 3.3f); // Slides: faster than it runs.
+    }
+    {
+        Game g({thing("Rules", {}, {1, 1, 1}, Body::None, {part("GlidingComponent")})}, {0, 30, 0});
+        g.keys = {Act::Jump}, g.play(480);
+        CHECK(g.feet().y > 21 && g.feet().y < 25 && g.feet().z > 15);
+        g.keys.clear(), g.play(120);
+        CHECK(g.feet().y < 18);
+    }
+    {
+        Game g({thing("High", {0, 12, 2}, {.3f, .3f, .3f}, Body::None, {part("ZiplineComponent", {}, "Low")}), thing("Low", {0, 4, 42}, {.3f, .3f, .3f}, Body::None),
+                thing("Tower", {0, 4.9f, 0}, {4, 9.8f, 4}, Body::Fixed)},
+               {0, 9.8f, 1});
+        g.press(Act::Use), g.play(240);
+        CHECK(g.feet().z > 12 && g.feet().y > 4 && std::abs(g.feet().y + 2.1f - (12 - (g.feet().z - 2) * .2f)) < .1f);
+        g.play(600);
+        CHECK(g.feet().y < .1f && g.feet().z > 40 && !g.parts->hidden().contains(1));
+    }
+    {
+        Game g({thing("Hook", {0, 9, 6}, {.3f, .3f, .3f}, Body::None, {part("TetherSwingComponent", {{"reach", 12}})}), thing("Ledge", {0, 1.9f, 0}, {4, 3.8f, 4}, Body::Fixed)}, {0, 3.9f, 1.5f});
+        g.press(Act::Use), g.stick.z = 1;
+        float most = 0, low = 99;
+        for (int i = 0; i < 240; i++)
+            g.play(1), most = std::max(most, g.feet().z), low = std::min(low, g.feet().y);
+        CHECK(most > 9 && low < 3 && low > .2f); // To the other side, without the floor.
+        g.press(Act::Jump), g.play(400);
+        CHECK(g.feet().y < .1f);
+    }
+    {
+        Game g({thing("Rules", {}, {1, 1, 1}, Body::None, {part("TeleportBlinkComponent")}), thing("Wall", {0, 2, 4}, {10, 4, .5f}, Body::Fixed)});
+        g.press(Act::Dash);
+        CHECK(g.feet().z > 2.8f && g.feet().z < 3.6f);
+        g.play(250), g.yaw = pi, g.press(Act::Dash);
+        CHECK(std::abs(g.feet().z + 3.6f) < .6f);
+    }
+    {
+        Game g({thing("Rules", {}, {1, 1, 1}, Body::None, {part("JetpackComponent"), part("FallDamageComponent", {{"damage", 5}}), part("HealthComponent", {{"most", 100}})})});
+        g.press(Act::Jump, 20), g.press(Act::Jump, 200);
+        CHECK(g.feet().y > 7 && g.kept("jet") < 25);
+        g.play(300);
+        CHECK(g.feet().y < .1f && g.kept("health") < 70 && g.kept("health") > 0 && g.kept("jet") > 50);
+        const float before = g.kept("health");
+        g.press(Act::Jump, 5), g.play(200);
+        CHECK(g.kept("health") == before);
+    }
+    {
+        Game g({thing("Ice", {0, .05f, 20}, {10, .1f, 40}, Body::Fixed, {part("IceFrictionComponent")})}, {0, .1f, 1});
+        g.play(10), g.stick.z = 1, g.play(30);
+        const float slow = g.feet().z;
+        g.play(400), g.stick = {};
+        const float from = g.feet().z;
+        g.play(120);
+        CHECK(slow < 1.45f && from > 5 && g.feet().z - from > 1);
+    }
+}
+void rides() {
+    auto car = [](std::vector<Component> parts) {
+        auto o = thing("Car", {0, .8f, 0}, {1.8f, .6f, 3.6f}, Body::Dynamic, std::move(parts));
+        o.mass = 900;
+        return o;
+    };
+    {
+        Game g({car({part("MountRiderComponent", {{"channel", 4}}, "Drive"), part("WheeledVehicleComponent", {{"channel", 2}}), part("FuelConsumptionComponent", {{"seconds", 20}, {"channel", 2}})})}, {-2.2f, 0, 0});
+        g.play(120);
+        CHECK(std::abs(g.at(1).y - .55f) < .12f && g.shows("Drive")); // On its springs.
+        g.press(Act::Use);
+        CHECK(g.parts->riding() == size_t(1) && length(g.feet() - g.at(1)) < .2f && g.parts->on(4));
+        g.stick.z = 1, g.play(360);
+        CHECK(g.at(1).z > 25 && std::abs(g.at(1).x) < .5f && std::abs(g.at(1).y - .55f) < .2f && g.kept("speed") > 50 && g.kept("fuel") < 90 && std::abs(g.yaw) < .05f);
+        CHECK(length(g.parts->view(&*g.who, g.yaw, g.pitch, 70)->eye - g.at(1)) > 6);
+        g.stick.x = 1, g.play(240);
+        CHECK(g.at(1).x > 3 && g.yaw > .5f); // To the right, and the view turns along.
+        g.stick = {}, g.play(700);
+        CHECK(length(g.sim->velocity(1)) < 1);
+        g.press(Act::Use);
+        CHECK(!g.parts->riding() && !g.parts->on(4) && length(flat(g.feet() - g.at(1))) > 1 && g.feet().y < .2f);
+        g.press(Act::Use), g.stick = {1, 0, 1}, g.play(2700);
+        CHECK(g.kept("fuel") == 0 && !g.parts->on(2) && length(g.sim->velocity(1)) < 3);
+    }
+    {
+        auto gun = thing("Gun", {0, .6f, 0}, {.4f, .4f, 1.6f}, Body::None, {part("TurretAimingComponent", {{"who", 2}, {"channel", 3}})});
+        gun.parent = 1;
+        Game g({car({part("MountRiderComponent"), part("WheeledVehicleComponent", {{"tracks", 1}, {"speed", 8}})}), gun}, {-2.2f, 0, 0});
+        g.play(60), g.press(Act::Use);
+        const auto was = g.at(1);
+        g.stick.x = 1, g.play(120);
+        CHECK(length(flat(g.at(1) - was)) < .6f && g.yaw > 1); // Turns on the spot.
+        g.stick = {}, g.pitch = .3f, g.play(240);
+        const auto m = g.parts->pose(2);
+        CHECK(dot(unit(Vec3{m.m[8], m.m[9], m.m[10]}), g.look()) > .995f && g.parts->on(3));
+    }
+    {
+        Game g({trigger(thing("Lake", {0, 2, 0}, {200, 4, 200}, Body::Fixed, {part("WaterVolumeComponent")})), [] {
+                    auto o = thing("Boat", {0, 4, 0}, {2, .6f, 4}, Body::Dynamic, {part("MountRiderComponent"), part("BoatHullComponent")});
+                    return o.mass = 300, o;
+                }()}, {0, 4.4f, 0});
+        g.play(120), g.press(Act::Use);
+        CHECK(g.parts->riding() == size_t(2));
+        g.stick.z = 1, g.play(360);
+        CHECK(g.at(2).z > 12 && g.at(2).y > 3.4f && !g.parts->particles().empty());
+        g.stick.x = 1, g.play(180);
+        CHECK(g.yaw > .6f && g.at(2).x > 1);
+    }
+    {
+        auto plane = thing("Plane", {0, .5f, -150}, {6, .6f, 5}, Body::Dynamic, {part("MountRiderComponent", {{"turns", 0}}), part("AircraftControlComponent")});
+        plane.friction = .02f, plane.mass = 500;
+        Game g({plane}, {-4, 0, -150});
+        g.press(Act::Use), g.stick.z = 1, g.play(700);
+        CHECK(g.kept("gas") == 100 && g.kept("speed") > 80);
+        g.pitch = .4f, g.play(500);
+        CHECK(g.at(1).y > 15);
+        g.pitch = 0, g.yaw = pi / 2, g.play(700);
+        CHECK(g.at(1).x > 40 && g.sim->velocity(1).x > 20 && g.at(1).y > 10);
+    }
+    {
+        Game g({thing("Ship", {0, 1, 0}, {2, 1, 3}, Body::Dynamic, {part("MountRiderComponent", {{"turns", 0}}), part("SpaceshipComponent")})}, {-2, 0, 0});
+        g.play(120);
+        CHECK(std::abs(g.at(1).y - 1) < .1f);
+        g.press(Act::Use), g.keys = {Act::Jump}, g.play(120), g.keys.clear(), g.play(300);
+        const float high = g.at(1).y;
+        CHECK(high > 10);
+        g.yaw = pi / 2, g.play(200), g.stick.z = 1, g.play(120);
+        CHECK(g.at(1).x > 6 && std::abs(g.at(1).y - high) < 1);
+    }
+    {
+        Game g({car({part("MountRiderComponent"), part("WheeledVehicleComponent", {{"speed", 10}, {"power", 30}})}), thing("Wall", {0, 2, 12}, {20, 4, 1}, Body::Fixed)}, {-2.2f, 0, 0});
+        g.press(Act::Use), g.stick.z = 1, g.play(400);
+        CHECK(g.at(1).z < 11);
+        g.home = {50, 0, 0}, g.parts->sendBack(), g.play(3);
+        CHECK(length(g.feet() - Vec3{50, 0, 0}) < .5f && !g.parts->riding()); // Dies in the car.
+    }
+}
+void fights() {
+    {
+        Game g({thing("Foe", {0, 1, 1.4f}, {1, 2, 1}, Body::Fixed, {part("EnemyAIComponent", {{"every", .5f}, {"radius", 0}, {"angle", 360}}), life}),
+                thing("Rules", {}, {1, 1, 1}, Body::None, {part("ParryDeflectComponent", {{"window", .6f}, {"stun", 1}, {"damage", 30}}), part("HealthComponent")})}, {40, 0, 0});
+        g.keys = {Act::Aim}, g.go({}), g.play(70);
+        CHECK(g.kept("health") == 100 && findComponent(g.parts->object(1), "HealthComponent")->values.at("now") == 70 && g.parts->tints().contains(1));
+        g.keys.clear(), g.play(35);
+        CHECK(g.kept("health") == 100); // It still stands still.
+        g.play(200);
+        CHECK(g.kept("health") < 100);
+    }
+    {
+        Game g({thing("Foe", {0, 1, 12}, {1, 2, 1}, Body::Fixed, {part("EnemyAIComponent", {{"radius", 0}, {"angle", 360}, {"damage", 0}}), life, part("StaggerPoiseComponent", {{"poise", 30}, {"seconds", 1}})})});
+        g.play(60);
+        const float moving = g.at(1).z;
+        CHECK(moving < 11);
+        g.parts->hurt(1, 20, {}), g.play(2), g.parts->hurt(1, 20, {}), g.play(4);
+        const float stop = g.at(1).z;
+        g.play(90);
+        CHECK(std::abs(g.at(1).z - stop) < .05f && g.shows("* * *"));
+        g.play(90);
+        CHECK(g.at(1).z < stop - 1);
+    }
+    {
+        Game g({thing("Rules", {}, {1, 1, 1}, Body::None, {part("TimeDilationComponent", {{"when", 1}, {"seconds", 1}}), part("StealthVisibilityComponent"), part("CrouchComponent")})});
+        CHECK(std::abs(g.parts->concealed() - 1) < .01f || g.kept("seen") == 60);
+        g.keys = {Act::Dash}, g.play(60);
+        CHECK(std::abs(g.parts->slowed() - .3f) < .01f);
+        g.play(400);
+        CHECK(g.parts->slowed() == 1);
+        g.keys = {Act::Crouch}, g.play(60);
+        CHECK(g.kept("seen") == 30);
+    }
+    {
+        auto foe = [](float x) { return thing("Foe", {x, 1, 12}, {1, 2, 1}, Body::Fixed, {part("EnemyAIComponent", {{"radius", 0}, {"angle", 360}, {"sees", 14}, {"damage", 0}, {"channel", 3}, {"marks", 1}})}); };
+        Game g({foe(0), thing("Rules", {}, {1, 1, 1}, Body::None, {part("StealthVisibilityComponent", {{"still", .3f}}), part("NoiseEmitterComponent", {{"channel", 9}})})});
+        g.play(60);
+        CHECK(!g.parts->on(3));
+        g.parts->send(9, true), g.play(30);
+        CHECK(g.parts->on(3) && g.shows("?"));
+        g.stick.x = 1, g.play(60);
+        CHECK(g.shows("!"));
+    }
+    {
+        Game g({thing("Emitter", {-5, 1, 3}, {.2f, .2f, .2f}, Body::None, {part("LaserBeamComponent", {{"alarm", 5}, {"damage", 50}})}), thing("Rules", {}, {1, 1, 1}, Body::None, {part("HealthComponent")})});
+        g.level.objects[1].transform.rotation.y = -pi / 2;
+        Level l = g.level;
+        l.objects.erase(l.objects.begin());
+        Game h(l.objects);
+        h.play(60);
+        CHECK(!h.parts->on(5) && h.kept("health") == 100 && h.parts->particles().size() == 1);
+        h.go({0, 0, 3}), h.play(60);
+        CHECK(h.parts->on(5) && h.kept("health") < 90);
+        h.go({0, 0, 0}), h.play(5);
+        CHECK(!h.parts->on(5));
+    }
+    {
+        Game g({thing("Mine", {0, .1f, 5}, {.5f, .2f, .5f}, Body::Fixed, {part("TrapTriggerComponent", {{"channel", 6}}), part("ExplosionComponent", {{"channel", 6}, {"damage", 40}, {"radius", 4}})}),
+                thing("Fire", {20, .5f, 0}, {1, 1, 1}, Body::Fixed, {part("AuraComponent", {{"who", 2}, {"damage", 10}, {"reach", 3}})}), thing("Post", {21, 1, 1.5f}, {1, 2, 1}, Body::Fixed, {life}),
+                thing("Rules", {}, {1, 1, 1}, Body::None, {part("HealthComponent")})});
+        g.play(240);
+        CHECK(!g.gone(1));
+        g.go({0, 0, 3.4f}), g.play(30);
+        CHECK(!g.gone(1) && !g.parts->on(6));
+        g.play(60);
+        CHECK(g.gone(1) && g.kept("health") < 100);
+        const float before = g.kept("health"), post = findComponent(g.parts->object(3), "HealthComponent")->values.at("now");
+        g.go({22, 0, 0}), g.play(240);
+        CHECK(std::abs(before - g.kept("health") - 20) < 6 && std::abs(post - findComponent(g.parts->object(3), "HealthComponent")->values.at("now") - 20) < 6);
+    }
+    {
+        auto post = [](float z) { return thing("Post", {3, 1, z}, {1, 2, 1}, Body::Fixed, {life}); };
+        Game g({post(0), post(3), post(6), post(30), thing("Rules", {}, {1, 1, 1}, Body::None, {part("ChainLightningComponent", {{"part", 50}})})});
+        g.parts->hurt(1, 40, {}), g.play(6);
+        auto now = [&](size_t i) { return findComponent(g.parts->object(i), "HealthComponent")->values.at("now"); };
+        CHECK(now(1) == 60 && now(2) == 80 && now(3) == 90 && now(4) == 100);
+        g.play(60);
+        CHECK(now(1) == 60 && now(2) == 80);
+    }
+    {
+        Game g({thing("King", {0, 1, 10}, {1, 2, 1}, Body::Fixed, {life, part("BossPhaseComponent", {{"fight", 2}, {"channel_1", 3}, {"channel_2", 4}}, "The King")}),
+                thing("Chest", {-10, .5f, 0}, {1, 1, 1}, Body::Fixed, {part("MimicDisguiseComponent", {{"channel", 5}}), part("EnemyAIComponent", {{"damage", 0}, {"angle", 360}, {"radius", 0}})})});
+        g.play(60);
+        CHECK(g.parts->on(2) && g.shows("The King") && !g.parts->on(3) && length(g.at(2) - Vec3{-10, .5f, 0}) < .01f);
+        g.parts->hurt(1, 40, {}), g.play(3);
+        CHECK(g.parts->on(3) && !g.parts->on(4));
+        g.parts->hurt(1, 70, {}), g.parts->hurt(2, 1, {}), g.play(60);
+        CHECK(!g.parts->on(2) && !g.shows("The King") && g.parts->on(5) && g.at(2).x > -9);
+    }
+    {
+        Game g({thing("Rules", {}, {1, 1, 1}, Body::None, {part("DirectorAIDifficultyComponent", {{"calm", 1}, {"fight", 2}, {"channel", 7}}), part("HealthComponent")})});
+        g.play(130);
+        CHECK(g.parts->on(7));
+        g.parts->hurt(player, 80, {}), g.play(5);
+        CHECK(!g.parts->on(7));
+        g.play(150);
+        CHECK(!g.parts->on(7)); // A longer rest.
+    }
+    {
+        Game g({thing("Foe", {0, 1, 7}, {1, 2, 1}, Body::Fixed, {life}), thing("Dog", {2, .5f, -2}, {.6f, 1, .6f}, Body::None, {part("CompanionFollowComponent", {{"damage", 60}}, "Foe")})});
+        g.play(400);
+        CHECK(g.gone(1));
+        g.go({20, 0, 0}), g.play(700);
+        CHECK(std::abs(length(flat(g.at(2) - g.feet())) - 2.5f) < .5f && std::abs(g.at(2).y - .5f) < .05f);
+    }
+    { // A shot that gets stronger, a bullet that finds its way, one that bounces, and a hit from behind.
+        Game g({thing("Foe", {0, 1, 10}, {1, 2, 1}, Body::Fixed, {life}), thing("Gun", {}, {1, 1, 1}, Body::None, {part("WeaponComponent", {{"charge", .5f}, {"damage", 10}, {"spread", 0}})})});
+        g.pitch = -.05f, g.keys = {Act::Attack}, g.play(90);
+        CHECK(findComponent(g.parts->object(1), "HealthComponent")->values.at("now") == 100);
+        g.keys.clear(), g.play(5);
+        CHECK(findComponent(g.parts->object(1), "HealthComponent")->values.at("now") == 70);
+    }
+    {
+        Game g({thing("Foe", {6, 1, 14}, {1, 2, 1}, Body::Fixed, {life}), thing("Gun", {}, {1, 1, 1}, Body::None, {part("WeaponComponent", {{"speed", 12}}, "Shot")}),
+                thing("Shot", {}, {.2f, .2f, .2f}, Body::Dynamic, {part("ProjectileComponent", {{"homing", 180}})})});
+        g.press(Act::Attack), g.play(240);
+        CHECK(findComponent(g.parts->object(1), "HealthComponent")->values.at("now") == 80);
+    }
+    {
+        Game g({thing("Foe", {0, 1, 1.5f}, {1, 2, 1}, Body::Fixed, {life}), thing("Rules", {}, {1, 1, 1}, Body::None, {part("MeleeComboComponent", {{"behind", 3}, {"damage", 10}})})});
+        g.press(Act::Attack);
+        CHECK(findComponent(g.parts->object(1), "HealthComponent")->values.at("now") == 70);
+        g.go({0, 0, 3}), g.yaw = pi, g.play(120), g.press(Act::Attack);
+        CHECK(findComponent(g.parts->object(1), "HealthComponent")->values.at("now") == 60);
+    }
+}
+void worlds() {
+    {
+        Game g({thing("Rules", {}, {1, 1, 1}, Body::None, {part("NeedsComponent", {{"seconds", 1}, {"back", 2}, {"channel", 3}}, "air"), part("HealthComponent")})});
+        CHECK(g.kept("air") == 100);
+        g.parts->send(3, true), g.play(250);
+        CHECK(g.kept("air") == 0 && g.kept("health") < 100);
+        g.parts->send(3, false), g.play(130);
+        CHECK(std::abs(g.kept("air") - 54) < 3);
+    }
+    {
+        Game g({thing("Guide", {0, 1, 4}, {1, 2, 1}, Body::Fixed, {part("DialogueBarkComponent", {}, "Hello there | Nice day")}), thing("Letter", {1, 1, 1}, {.3f, .3f, .3f}, Body::None, {part("NoteComponent", {{"channel", 4}}, "Dear friend | Come to the old mill")}),
+                thing("Rules", {}, {1, 1, 1}, Body::None, {part("AchievementTrackerComponent", {{"channel", 5}}, "coins 10 = Rich"), part("TutorialPromptComponent", {{"key", 3}, {"channel", 6}}, "Jump"), part("CrosshairSpreadComponent"), part("CompassBarComponent", {}, "Letter")})});
+        g.play(10);
+        CHECK((g.shows("Hello there") || g.shows("Nice day")) && g.shows("Jump") && g.shows("NE") && !g.shows("old mill") && !g.shows("Rich"));
+        g.press(Act::Use);
+        CHECK(g.shows("old mill") && g.parts->on(4));
+        g.press(Act::Use);
+        CHECK(!g.shows("old mill"));
+        g.parts->keep("coins", 10), g.press(Act::Jump);
+        CHECK(g.shows("Rich") && g.parts->on(5) && g.parts->on(6) && !g.shows("Jump"));
+        g.play(600);
+        CHECK(!g.shows("Rich"));
+    }
+    {
+        Game g({thing("Home", {-10, .5f, 0}, {1, 1, 1}, Body::Fixed), thing("Shop", {10, .5f, 0}, {1, 1, 1}, Body::Fixed), thing("Baker", {0, 1, 3}, {.6f, 2, .6f}, Body::None, {part("DayScheduleComponent", {{"speed", 6}}, "8 Shop, 18 Home")}),
+                thing("Clock", {}, {1, 1, 1}, Body::None, {part("Day", {{"hour", 7}, {"minutes", .25f}})})}, {0, 0, -20});
+        g.play(55);
+        CHECK(g.at(3).x < -1); // From yesterday it is still at home.
+        g.play(600);
+        CHECK(length(flat(g.at(3) - g.at(2))) < 1.8f);
+    }
+    {
+        auto man = [](float x) { return thing("Man", {x, 1, -6}, {.6f, 2, .6f}, Body::None, {part("FormationSlotComponent")}); };
+        Game g({man(-3), man(-1), man(1), man(3)});
+        g.stick.z = 1, g.play(700);
+        const auto to = g.feet();
+        for (size_t i : {1, 2, 3, 4})
+            CHECK(length(flat(g.at(i) - to)) < 7.5f && g.at(i).z < to.z - 1);
+        CHECK(length(g.at(1) - g.at(2)) > 1.5f && length(g.at(3) - g.at(4)) > 1.5f);
+    }
+    {
+        auto wall = [] { return thing("Wall", {0, -20, 0}, {2, 1, .5f}, Body::Fixed, {life}); };
+        Game g({wall(), wall(), wall(), thing("Rules", {}, {1, 1, 1}, Body::None, {part("GridPlacementComponent", {}, "wood 2 = Wall")})});
+        CHECK(g.gone(1) && g.gone(2));
+        g.pitch = -.4f, g.play(2), g.press(Act::Attack);
+        CHECK(g.gone(1)); // No wood.
+        g.parts->keep("wood", 4), g.press(Act::Attack);
+        CHECK(!g.gone(1) && g.kept("wood") == 2 && std::abs(g.at(1).y - .5f) < .01f && std::abs(g.at(1).x - std::floor(g.at(1).x) - .5f) < .01f);
+        g.press(Act::Attack);
+        CHECK(!g.gone(2) && length(g.at(1) - g.at(2)) > .4f && g.kept("wood") == 0);
+    }
+    {
+        Game g({thing("Tree", {0, 1, 1.5f}, {.6f, 2, .6f}, Body::Fixed, {part("ResourceNodeComponent", {{"holds", 2}, {"back", 1}}, "wood")}), thing("Mill", {10, 1, 0}, {1, 1, 1}, Body::Fixed, {part("ProductionQueueComponent", {{"every", 1}, {"channel", 8}}, "wood 2 = plank 1"), part("PowerGridComponent", {{"channel", 8}, {"makes", -5}})}),
+                thing("Wheel", {15, 1, 0}, {1, 1, 1}, Body::Fixed, {part("PowerGridComponent", {{"makes", 4}})}), thing("Panel", {20, 1, 0}, {1, 1, 1}, Body::None, {part("PowerGridComponent", {{"makes", 4}}), part("VisibilityComponent", {{"channel", 9}})}),
+                thing("Rules", {}, {1, 1, 1}, Body::None, {part("MeleeComboComponent", {{"every", .1f}})}), thing("Wheat", {-5, .5f, 0}, {.4f, 1, .4f}, Body::None, {part("CropGrowthComponent", {{"seconds", 2}}, "wheat")})});
+        g.press(Act::Attack), g.play(20), g.press(Act::Attack), g.play(20);
+        CHECK(g.kept("wood") == 2 && g.gone(1));
+        g.play(140);
+        CHECK(!g.gone(1) && !g.parts->on(8) && g.kept("plank") == 0);
+        g.parts->send(9, true), g.play(200);
+        CHECK(g.parts->on(8) && g.kept("plank") == 1 && g.kept("wood") == 0 && std::abs(g.parts->object(6).transform.scale.y - 1) < .01f);
+        g.go({-5, 0, -1}), g.press(Act::Use);
+        CHECK(g.kept("wheat") == 3 && g.parts->object(6).transform.scale.y < .3f && std::abs(g.at(6).y - g.parts->object(6).transform.scale.y / 2) < .01f);
+    }
+    {
+        std::vector<Object> all{thing("Field", {0, 20, 0}, {1, 1, 1}, Body::None, {part("FoliageScatterComponent", {{"gap", 2}, {"seed", 7}}, "Rock")})};
+        for (int i = 0; i < 12; i++)
+            all.push_back(thing("Rock", {0, -9, 0}, {1, 1, 1}, Body::None));
+        Game g(all, {50, 0, 0}), h(all, {50, 0, 0});
+        for (size_t i = 2; i < 14; i++) {
+            CHECK(!g.gone(i) && std::abs(g.at(i).y - .5f) < .05f && std::abs(g.at(i).x) <= 10 && length(g.at(i) - h.at(i)) < .001f);
+            for (size_t k = 2; k < i; k++)
+                CHECK(length(g.at(i) - g.at(k)) > 1.99f);
+        }
+    }
+    {
+        Game g({thing("Hole", {0, 1, 10}, {1, 1, 1}, Body::None, {part("GravityWellComponent", {{"pull", 60}})}), thing("Ball", {4, 1, 10}, {.5f, .5f, .5f}, Body::Dynamic, {part("TrailRendererComponent")}),
+                trigger(thing("Fan", {30, 5, 0}, {4, 10, 4}, Body::Fixed, {part("WindZoneComponent", {{"x", 0}, {"y", 5}, {"gusts", 0}})})), thing("Leaf", {31, 1, 0}, {.4f, .4f, .4f}, Body::Dynamic),
+                thing("Cave", {-30, 0, 0}, {1, 1, 1}, Body::None, {part("PostProcessVolumeComponent", {{"light", .5f}, {"fog", .05f}, {"reach", 5}, {"fade", .5f}})})});
+        g.play(90);
+        CHECK(g.at(2).x < 3 && !g.parts->particles().empty() && g.at(4).y > 2 && g.parts->mood({}) == PostSettings{});
+        g.go({30, 0, 0}), g.play(200);
+        CHECK(g.feet().y > 5);
+        g.go({-30, 0, 0}), g.play(90);
+        CHECK(std::abs(g.parts->mood({}).exposure - .5f) < .01f && std::abs(g.parts->mood({}).fog - .05f) < .001f);
+    }
+    {
+        Game g({thing("Foe", {1, 1, 10}, {1, 2, 1}, Body::Fixed, {life}), thing("Rules", {}, {1, 1, 1}, Body::None, {part("AimAssistComponent")}), thing("Shade", {}, {1, 1, 1}, Body::None, {part("GhostReplayComponent", {{"channel", 2}})}),
+                thing("Law", {}, {1, 1, 1}, Body::None, {part("BountyWantedComponent", {{"more", 1}, {"cools", 1}, {"channel", 20}}, "Foe")})});
+        g.keys = {Act::Aim}, g.play(240);
+        CHECK(std::abs(g.yaw - .1f) < .02f);
+        g.keys.clear(), g.parts->hurt(1, 1, {}), g.play(2), g.parts->hurt(1, 1, {}), g.play(3);
+        CHECK(g.kept("wanted") == 2 && g.parts->on(20) && g.parts->on(21));
+        g.play(130);
+        CHECK(g.kept("wanted") == 1 && !g.parts->on(21));
+        g.go({0, 0, 0}), g.yaw = 0, g.parts->send(2, true), g.stick.x = 1, g.play(240);
+        CHECK(g.gone(3));
+        g.parts->send(2, false), g.play(5), g.stick = {}, g.go({0, 0, 0}), g.parts->send(2, true), g.play(120);
+        CHECK(!g.gone(3) && std::abs(g.at(3).x - 3) < .5f && std::abs(g.kept("best") - 2) < .15f);
+    }
+    {
+        std::vector<Object> all{thing("Stop", {0, 1, 0}, {1, 1, 1}, Body::None), thing("Stop", {0, 1, 30}, {1, 1, 1}, Body::None)};
+        for (float ahead : {0.f, 4.f})
+            all.push_back(thing("Wagon", {}, {1, 1, 3}, Body::None, {part("SplineFollowerComponent", {{"loop", 0}, {"ahead", ahead}}, "Stop")}));
+        Game g(all, {20, 0, 0});
+        g.play(120);
+        CHECK(std::abs(g.at(4).z - g.at(3).z - 4) < .1f);
+    }
+}
+void many() { // What goes wrong only with more than one.
+    const auto post = [](Vec3 at) { return thing("Post", at, {1, 2, 1}, Body::Fixed, {part("HealthComponent", {{"who", 1}, {"most", 1000}})}); };
+    const auto health = [](Game& g, size_t i) { return findComponent(g.parts->object(i), "HealthComponent")->values.at("now"); };
+    { // The second ChainLightning stops, so that they do not answer each other.
+        const auto rules = thing("Rules", {}, {1, 1, 1}, Body::None, {part("ChainLightningComponent", {{"part", 50}})});
+        Game g({post({0, 1, 20}), post({3, 1, 20}), post({6, 1, 20}), rules, rules});
+        g.running--;
+        g.parts->hurt(1, 80, {}), g.play(10);
+        CHECK(health(g, 1) == 920 && health(g, 2) == 960 && health(g, 3) == 980);
+    }
+    { // E goes to the nearest one only.
+        auto shop = [](float x, const char* deal) { return thing("Shop", {x, 1, 1}, {.5f, 1, .5f}, Body::Fixed, {part("TradeComponent", {}, deal)}); };
+        auto button = thing("Button", {.9f, 1, 1.5f}, {.2f, .2f, .2f}, Body::None, {part("Press", {{"channel", 5}, {"near", 5}, {"stay", 1}}, "Push")});
+        Game g({shop(-.5f, "coins 5 = sword 1"), shop(.6f, "coins 5 = shield 1"), button});
+        g.parts->keep("coins", 20), g.play(2), g.press(Act::Use);
+        CHECK(g.kept("coins") == 15 && g.kept("sword") == 1 && g.kept("shield") == 0 && !g.parts->on(5));
+        g.go({1.2f, 0, 1.8f}), g.press(Act::Use);
+        CHECK(g.kept("coins") == 15 && g.parts->on(5));
+        g.press(Act::Use);
+        CHECK(!g.parts->on(5));
+        g.parts->keep("coins", 0), g.go({}), g.press(Act::Use); // The nearest one says what is missing, and no other takes the key.
+        CHECK(g.kept("sword") == 1 && !g.parts->on(5) && g.shows("You need"));
+    }
+    { // Two hooks: one rope at a time, and from one to the next.
+        auto hook = [](Vec3 at) { return thing("Hook", at, {.3f, .3f, .3f}, Body::None, {part("TetherSwingComponent", {{"reach", 12}})}); };
+        Game g({hook({0, 9, 6}), hook({1.5f, 9, 8}), thing("Ledge", {0, 1.9f, 0}, {4, 3.8f, 4}, Body::Fixed)}, {0, 3.9f, 1.5f});
+        const auto fastest = [&](int steps) {
+            float top = 0;
+            for (int i = 0; i < steps; i++) {
+                const auto was = g.feet();
+                g.play(1), top = std::max(top, length(g.feet() - was) * 120);
+            }
+            return top;
+        };
+        g.press(Act::Use);
+        CHECK(fastest(100) < 31);
+        g.press(Act::Use), g.press(Act::Use);
+        CHECK(fastest(100) < 31);
+    }
+    { // The sword leaves out the car that the player sits in, and E only gets out.
+        auto car = thing("Car", {0, .8f, 0}, {1.8f, .6f, 3.6f}, Body::Dynamic, {part("MountRiderComponent"), part("WheeledVehicleComponent"), life});
+        Game g({car, thing("Rules", {}, {1, 1, 1}, Body::None, {part("MeleeComboComponent")}), post({1.8f, 1, 0}), thing("Shop", {0, 1, 1}, {.2f, .2f, .2f}, Body::None, {part("TradeComponent", {}, " = gift 1")})}, {-2.2f, 0, -.5f});
+        g.play(60), g.press(Act::Use);
+        CHECK(g.parts->riding() == 1 && g.kept("gift") == 0);
+        g.yaw = pi / 2, g.play(2), g.press(Act::Attack);
+        CHECK(health(g, 1) == 100 && health(g, 3) < 1000);
+        g.press(Act::Use);
+        CHECK(!g.parts->riding() && g.kept("gift") == 0);
+    }
+    { // Nets: one with enough, one without, and one that joins when a pole comes.
+        std::vector<Object> all;
+        auto pole = [&](float x, float makes, int channel) { all.push_back(thing("Pole", {x, 1, 20}, {1, 1, 1}, Body::None, {part("PowerGridComponent", {{"makes", makes}, {"reach", 5}, {"channel", float(channel)}})})); };
+        pole(0, 3, 0), pole(4, -2, 1), pole(12, -2, 2), pole(8, 2, 0);
+        Game g(all);
+        CHECK(g.parts->on(1) && g.parts->on(2));
+        g.parts->show(4, false), g.play(40);
+        CHECK(g.parts->on(1) && !g.parts->on(2));
+        g.parts->show(1, false), g.play(40);
+        CHECK(!g.parts->on(1) && !g.parts->on(2));
+        g.parts->show(4, true), g.parts->show(1, true), g.play(40);
+        CHECK(g.parts->on(1) && g.parts->on(2));
+    }
+    { // 200 poles. Each worked out all nets by itself: 3.5 seconds in one step.
+        std::vector<Object> all;
+        for (int i = 0; i < 200; i++)
+            all.push_back(thing("Pole", {float(i % 20) * 5, 1, 20 + float(i / 20) * 5}, {1, 1, 1}, Body::Fixed, {part("PowerGridComponent", {{"makes", 1}})}));
+        Game g(all);
+        const auto from = std::chrono::steady_clock::now();
+        g.play(120);
+        CHECK(std::chrono::steady_clock::now() - from < std::chrono::seconds(2));
+    }
+    { // A wall does not go into another one, or into a house. Next to it is fine, and so is a slope below it.
+        auto wall = [] { return thing("Wall", {0, -20, 0}, {3, 3, .3f}, Body::Fixed, {life}); };
+        auto slope = thing("Slope", {30, 4, 0}, {20, 1, 20}, Body::Fixed);
+        slope.transform.rotation.x = .2f;
+        Game g({wall(), wall(), wall(), thing("Rules", {}, {1, 1, 1}, Body::None, {part("GridPlacementComponent", {}, "Wall")}), thing("House", {.5f, 1.5f, -3.9f}, {6, 3, 1}, Body::Fixed), slope});
+        const auto look = [&](float x, float z) { g.yaw = std::atan2(x, z), g.pitch = -std::atan2(1.5f, std::hypot(x, z)), g.play(2), g.press(Act::Attack); };
+        look(.5f, 4.5f);
+        CHECK(!g.gone(1) && std::abs(g.at(1).x - .5f) < .01f && std::abs(g.at(1).z - 4.5f) < .01f);
+        look(2.6f, 4.5f);
+        CHECK(g.gone(2) && g.shows("No room"));
+        look(3.5f, 4.5f);
+        CHECK(!g.gone(2) && std::abs(g.at(2).x - 3.5f) < .01f);
+        look(.5f, -3.5f);
+        CHECK(g.gone(3));
+        g.go({30, 4.8f, 0}), g.play(30), look(.5f, 3);
+        CHECK(!g.gone(3) && g.at(3).y > 4);
+    }
+    { // Two slow motions at once still count real seconds.
+        Game g({thing("Rules", {}, {1, 1, 1}, Body::None, {part("TimeDilationComponent", {{"when", 1}, {"times", .2f}, {"seconds", 1}}), part("TimeDilationComponent", {{"when", 2}, {"times", .2f}, {"seconds", 1}})})});
+        g.keys = {Act::Dash, Act::Aim}, g.play(60);
+        CHECK(g.parts->slowed() < .1f);
+        g.play(120);
+        CHECK(g.parts->slowed() == 1);
+    }
+}
+} // namespace
+int main() {
+    try {
+        moves(), rides(), fights(), worlds(), many();
+    } catch (const std::exception& e) {
+        std::cerr << "Unexpected exception: " << e.what() << "\n";
+        return 1;
+    }
+    return faults != 0;
+}

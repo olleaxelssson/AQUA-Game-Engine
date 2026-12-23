@@ -313,14 +313,22 @@ struct Animations::Data {
 };
 Animations::Animations() : data(new Data) {}
 Animations::~Animations() = default;
-std::optional<Level> Animations::shown(Lighting& gpu, const Level& level, const std::map<size_t, Motion>& motions, const std::set<size_t>& hidden) {
-    if (motions.empty() && hidden.empty())
+std::optional<Level> Animations::shown(Lighting& gpu, const Level& level, const std::map<size_t, Motion>& motions, const std::set<size_t>& hidden, const std::map<size_t, Components::Tint>& tints) {
+    if (motions.empty() && hidden.empty() && tints.empty())
         return {};
     ENGINE_PROFILE("Animate");
     std::optional<Level> out = level;
     auto& shown = *out;
     for (auto i : hidden)
         shown.objects[i].visible = false;
+    if (!tints.empty())
+        for (size_t i = 0; i < shown.objects.size(); i++)
+            for (int k = int(i); k >= 0; k = shown.objects[k].parent)
+                if (auto it = tints.find(size_t(k)); it != tints.end()) {
+                    auto& m = shown.objects[i].material;
+                    m.color = mix(m.color, it->second.color, it->second.part), m.emissive = m.emissive + it->second.color * it->second.glow;
+                    break;
+                }
     bool loaded = false;
     struct Posed {
         std::vector<Matrix> nodes;

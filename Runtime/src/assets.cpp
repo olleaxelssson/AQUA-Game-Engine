@@ -1,4 +1,5 @@
 #include "internal.hpp"
+#include <engine/component.hpp>
 #include <engine/log.hpp>
 #include <algorithm>
 #include <cmath>
@@ -15,6 +16,7 @@
 #define STBI_MAX_DIMENSIONS 8192
 #include <stb_image.h>
 namespace engine {
+#include "old_names.inl"
 Jobs::Jobs(unsigned count) {
     if (!count || count > 64)
         throw std::invalid_argument("Invalid worker count");
@@ -1142,6 +1144,8 @@ Level Level::load(const std::filesystem::path& path, bool asSaved) {
             Component c;
             if (!(f >> index >> c.type >> values) || index >= level.objects.size() || values > 32)
                 throw std::runtime_error("Invalid components");
+            if (auto* now = std::ranges::find(oldNames, c.type, [](auto& p) { return p.first; }); now != std::end(oldNames) && !findComponent(c.type))
+                c.type = now->second;
             while (values--) {
                 std::string name;
                 float value = 0;

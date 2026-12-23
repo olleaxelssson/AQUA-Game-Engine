@@ -21,6 +21,12 @@ struct Control {
 };
 // A loose one, for Behaviour::screen. The other fields have their defaults.
 Control part(const char* type, std::string text, std::map<std::string, float> values);
+inline std::vector<Control*> pointers(std::vector<Control>& parts) { // For Behaviour::screen.
+    std::vector<Control*> out;
+    for (auto& p : parts)
+        out.push_back(&p);
+    return out;
+}
 std::optional<Control::Kind> controlKind(const std::string& component);
 struct ScreenInput {
     float x = -1, y = -1; // The mouse, from the corner of the picture in pixels.

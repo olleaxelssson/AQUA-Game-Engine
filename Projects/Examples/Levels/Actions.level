@@ -37,45 +37,45 @@ LEVEL9 36 0.55 1 -0.4 3.4 80 1 0 0.45 0.24 0.43 0.71 0.73 0.8 0.9 0.29 0.27 0.25
 "Clock" "@box" "" 0 -3 0 0 0 0 1 1 1 1 1 1 0 0.8 0 1 0.6 0.2 0 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
 ASSETS 0
 COMPONENTS 39
-1 CharacterMovement 1 distance 5
-1 DoubleJump 0
-1 Stamina 0
-1 Health 0
-1 Shoot 0
-2 Bullet 1 damage 0
-3 Bullet 1 damage 0
-4 Bullet 1 damage 0
-5 Bullet 1 damage 0
-6 Bullet 1 damage 0
-7 Bullet 1 damage 0
-8 Breakable 2 channel 1 hits 2
-9 Breakable 2 channel 2 hits 2
-10 Counter 4 amount 10 channel 1 done 3 goal 20
-11 Counter 4 amount 10 channel 2 done 3 goal 20
-12 Shoot 3 every 1.5 sees 10 who 1
-13 Bullet 1 damage 15
-14 Bullet 1 damage 15
-15 Bullet 1 damage 15
-16 Wander 1 radius 3
-16 Sight 2 channel 4 sees 8
-17 Appear 1 channel 4
-18 Carry 0
-18 Respawn 0
-19 Breakable 2 channel 5 hits 1
-19 Explode 1 channel 5
-22 Conveyor 1 z 3
-24 Ladder 0
-25 Appear 1 channel 3
-26 Spawner 3 deep 3 every 1.5 wide 8
-27 Collect 2 channel 7 need 10
-28 Collect 2 channel 7 need 10
-29 Collect 2 channel 7 need 10
-30 Collect 2 channel 7 need 10
-31 Boost 0
-32 Sign 0
+1 CharacterMovementComponent 1 distance 5
+1 DoubleJumpComponent 0
+1 StaminaComponent 0
+1 HealthComponent 0
+1 WeaponComponent 0
+2 ProjectileComponent 1 damage 0
+3 ProjectileComponent 1 damage 0
+4 ProjectileComponent 1 damage 0
+5 ProjectileComponent 1 damage 0
+6 ProjectileComponent 1 damage 0
+7 ProjectileComponent 1 damage 0
+8 DestructibleComponent 2 channel 1 hits 2
+9 DestructibleComponent 2 channel 2 hits 2
+10 CounterComponent 4 amount 10 channel 1 done 3 goal 20
+11 CounterComponent 4 amount 10 channel 2 done 3 goal 20
+12 WeaponComponent 3 every 1.5 sees 10 who 1
+13 ProjectileComponent 1 damage 15
+14 ProjectileComponent 1 damage 15
+15 ProjectileComponent 1 damage 15
+16 WanderComponent 1 radius 3
+16 PerceptionComponent 2 channel 4 sees 8
+17 VisibilityComponent 1 channel 4
+18 GrabbableComponent 0
+18 RespawnComponent 0
+19 DestructibleComponent 2 channel 5 hits 1
+19 ExplosionComponent 1 channel 5
+22 ConveyorBeltComponent 1 z 3
+24 LadderComponent 0
+25 VisibilityComponent 1 channel 3
+26 SpawnerComponent 3 deep 3 every 1.5 wide 8
+27 CollectibleComponent 2 channel 7 need 10
+28 CollectibleComponent 2 channel 7 need 10
+29 CollectibleComponent 2 channel 7 need 10
+30 CollectibleComponent 2 channel 7 need 10
+31 SpeedBoostComponent 0
+32 SignComponent 0
 33 Canvas 0
 34 Text 7 anchor_x 0 anchor_y 0 height 36 size 24 width 900 x 24 y 16
-35 Countdown 1 seconds 300
+35 CountdownTimerComponent 1 seconds 300
 TEXTS 7
 1 4 "Shot"
 10 0 "score"

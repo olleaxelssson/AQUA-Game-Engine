@@ -1,0 +1,151 @@
+LEVEL9 46 0.55 1 -0.4 3.4 80 1 0 0.45 0.24 0.43 0.71 0.73 0.8 0.9 0.29 0.27 0.25 ""
+"Ground" "@box" "" 0 -0.5 10 0 0 0 60 1 60 0.34 0.4 0.36 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Hero" "@bean" "" 0 1 -8 0 0 0 1 1 1 0.2 0.55 0.85 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Rules" "@box" "" 0 -5 0 0 0 0 1 1 1 1 1 1 0 0.8 0 1 0.6 0.2 0 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Enemy" "@bean" "" -6 1 8 0 0 0 1 1 1 0.75 0.3 0.25 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Enemy" "@bean" "" 2 1 12 0 0 0 1 1 1 0.75 0.3 0.25 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Enemy" "@bean" "" 9 1 6 0 0 0 1 1 1 0.75 0.3 0.25 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Loot" "@sphere" "" 0 -4 0 0 0 0 0.35 0.35 0.35 1 0.8 0.2 0 0.8 2 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Loot" "@sphere" "" 1 -4 0 0 0 0 0.35 0.35 0.35 1 0.8 0.2 0 0.8 2 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Loot" "@sphere" "" 2 -4 0 0 0 0 0.35 0.35 0.35 1 0.8 0.2 0 0.8 2 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Loot" "@sphere" "" 3 -4 0 0 0 0 0.35 0.35 0.35 1 0.8 0.2 0 0.8 2 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Loot" "@sphere" "" 4 -4 0 0 0 0 0.35 0.35 0.35 1 0.8 0.2 0 0.8 2 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Loot" "@sphere" "" 5 -4 0 0 0 0 0.35 0.35 0.35 1 0.8 0.2 0 0.8 2 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Alarm" "@sphere" "" 0 5 20 0 0 0 0.8 0.8 0.8 0.3 0.3 0.3 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Shop" "@box" "" -10 0.75 -4 0 0 0 1.5 1.5 1 0.5 0.35 0.2 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Bench" "@box" "" -13 0.5 -4 0 0 0 1.5 1 1 0.45 0.4 0.35 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Wood" "@cylinder" "" -12 0.4 2 0 0 0 0.3 0.8 0.3 0.5 0.33 0.18 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Wood" "@cylinder" "" -14 0.4 5 0 0 0 0.3 0.8 0.3 0.5 0.33 0.18 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Wood" "@cylinder" "" -10 0.4 6 0 0 0 0.3 0.8 0.3 0.5 0.33 0.18 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Lock" "@box" "" 12 0.6 -6 0 0 0 0.6 1.2 0.6 0.7 0.6 0.2 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Prize" "@pyramid" "" 14 1 -6 0 0 0 1 1 1 0.9 0.7 0.2 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Block" "@box" "" -4 0.8 20 0 0 0 6 1.6 4 0.5 0.47 0.42 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Wall" "@box" "" 6 3 24 0 0 0 14 6 0.5 0.5 0.47 0.42 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Hook" "@ring" "" -4 7 24 0 0 0 1 1 1 0.9 0.8 0.3 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Pool rim" "@box" "" 20 0.5 16 0 0 0 0.4 1 10 0.4 0.4 0.45 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Pool" "@box" "" 24.5 0.75 16 0 0 0 8 1.5 9 0.2 0.45 0.7 0 0.8 1 1 0.6 0.2 0 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 1
+"Raft" "@box" "" 24 1 16 0 0 0 1.6 0.4 1.6 0.55 0.36 0.2 0 0.8 2 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Moon zone" "@cylinder" "" -20 3 14 0 0 0 6 6 6 0.6 0.6 0.9 0 0.8 1 1 0.6 0.2 0 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 1
+"Moon ball" "@sphere" "" -20 4 14 0 0 0 0.8 0.8 0.8 0.7 0.7 0.8 0 0.8 2 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Craft" "@box" "" 16 1.4 0 0 0 0 2 0.4 1.2 0.3 0.6 0.6 0 0.8 2 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Swamp" "@box" "" -20 0.05 2 0 0 0 6 0.1 6 0.35 0.55 0.2 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Rail point" "@sphere" "" -16 6 26 0 0 0 0.2 0.2 0.2 0.6 0.6 0.6 0 0.8 0 1 0.6 0.2 0 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Rail point" "@sphere" "" 0 8 32 0 0 0 0.2 0.2 0.2 0.6 0.6 0.6 0 0.8 0 1 0.6 0.2 0 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Rail point" "@sphere" "" 16 6 26 0 0 0 0.2 0.2 0.2 0.6 0.6 0.6 0 0.8 0 1 0.6 0.2 0 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Rail point" "@sphere" "" 0 5 20 0 0 0 0.2 0.2 0.2 0.6 0.6 0.6 0 0.8 0 1 0.6 0.2 0 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Cart" "@box" "" -16 6 26 0 0 0 1.5 0.6 2.5 0.7 0.3 0.6 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Hare" "@sphere" "" -6 0.35 -12 0 0 0 0.6 0.6 0.6 0.8 0.75 0.65 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Bird" "@cone" "" 2 9 14 0 0 0 0.3 0.3 0.6 0.15 0.15 0.2 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Bird" "@cone" "" 3.5 10 15 0 0 0 0.3 0.3 0.6 0.15 0.15 0.2 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Bird" "@cone" "" 5 9 16 0 0 0 0.3 0.3 0.6 0.15 0.15 0.2 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Bird" "@cone" "" 2 10 17 0 0 0 0.3 0.3 0.6 0.15 0.15 0.2 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Bird" "@cone" "" 3.5 9 18 0 0 0 0.3 0.3 0.6 0.15 0.15 0.2 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Bird" "@cone" "" 5 10 19 0 0 0 0.3 0.3 0.6 0.15 0.15 0.2 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Bird" "@cone" "" 2 9 20 0 0 0 0.3 0.3 0.6 0.15 0.15 0.2 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Bird" "@cone" "" 3.5 10 21 0 0 0 0.3 0.3 0.6 0.15 0.15 0.2 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Screen" "@box" "" 0 0 0 0 0 0 1 1 1 1 1 1 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Words" "@box" "" 0 0 0 0 0 0 1 1 1 1 1 1 0 0.8 0 1 0.6 0.2 1 1 44 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+ASSETS 0
+COMPONENTS 75
+1 CharacterMovementComponent 1 distance 5
+1 HealthComponent 1 shield 50
+1 WeaponComponent 7 damage 20 every 0.18 kick 0.8 magazine 12 sees 60 spare 24 spread 1.5
+1 DashComponent 0
+1 ClimbingComponent 0
+1 WallRunComponent 0
+1 JumpAssistComponent 0
+1 KnockbackComponent 0
+2 CameraZoomComponent 0
+2 LockOnCameraComponent 0
+2 DamageNumberComponent 0
+2 ExperienceComponent 1 first 60
+2 InventoryComponent 0
+2 MinimapComponent 0
+3 EnemyAIComponent 2 channel 1 sees 11
+3 HealthComponent 3 most 80 points 30 who 1
+3 HitFlashComponent 0
+3 KnockbackComponent 1 push 5
+3 LootDropComponent 2 chance 80 count 2
+4 EnemyAIComponent 2 channel 1 sees 11
+4 HealthComponent 3 most 80 points 30 who 1
+4 HitFlashComponent 0
+4 KnockbackComponent 1 push 5
+4 LootDropComponent 2 chance 80 count 2
+5 EnemyAIComponent 2 channel 1 sees 11
+5 HealthComponent 3 most 80 points 30 who 1
+5 HitFlashComponent 0
+5 KnockbackComponent 1 push 5
+5 LootDropComponent 2 chance 80 count 2
+6 PickupComponent 1 amount 5
+6 HighlightComponent 0
+7 PickupComponent 1 amount 5
+7 HighlightComponent 0
+8 PickupComponent 1 amount 5
+8 HighlightComponent 0
+9 PickupComponent 1 amount 5
+9 HighlightComponent 0
+10 PickupComponent 1 amount 5
+10 HighlightComponent 0
+11 PickupComponent 1 amount 5
+11 HighlightComponent 0
+12 TintComponent 5 blue 0.1 channel 1 glow 3 green 0.1 red 1
+13 TradeComponent 0
+13 HighlightComponent 0
+13 WorldMarkerComponent 0
+14 TradeComponent 0
+14 HighlightComponent 0
+14 WorldMarkerComponent 1 reach 20
+15 PickupComponent 1 most 4
+15 HighlightComponent 0
+16 PickupComponent 1 most 4
+16 HighlightComponent 0
+17 PickupComponent 1 most 4
+17 HighlightComponent 0
+18 TradeComponent 1 channel 2
+18 HighlightComponent 0
+19 VisibilityComponent 1 channel 2
+19 PickupComponent 1 amount 100
+22 GrappleComponent 0
+24 WaterVolumeComponent 0
+26 GravityZoneComponent 1 times 0.2
+28 HoverComponent 0
+29 StatusEffectComponent 3 damage 6 seconds 3 speed 0.6
+34 SplineFollowerComponent 0
+35 FleeComponent 0
+36 FlockingComponent 0
+37 FlockingComponent 0
+38 FlockingComponent 0
+39 FlockingComponent 0
+40 FlockingComponent 0
+41 FlockingComponent 0
+42 FlockingComponent 0
+43 FlockingComponent 0
+44 Canvas 0
+45 Text 7 anchor_x 0 anchor_y 0 height 36 size 22 width 900 x 24 y 16
+TEXTS 26
+2 4 "coins, wood, axe, key, spare"
+2 5 "Enemy, Loot, Shop"
+3 1 "xp"
+3 4 "Loot"
+4 1 "xp"
+4 4 "Loot"
+5 1 "xp"
+5 4 "Loot"
+6 0 "coins"
+7 0 "coins"
+8 0 "coins"
+9 0 "coins"
+10 0 "coins"
+11 0 "coins"
+13 0 "coins 10 = spare 24"
+13 2 "Shop"
+14 0 "wood 2 = key 1"
+14 2 "Workbench"
+15 0 "wood"
+16 0 "wood"
+17 0 "wood"
+18 0 "key 1 ="
+19 1 "coins"
+29 0 "Poison"
+34 0 "Rail point"
+45 0 "Health {health}   Shield {shield}   Ammo {ammo} / {spare}   Level {level}: {xp} of {next}"

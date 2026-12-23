@@ -468,7 +468,8 @@
             return true;
         attempt([&] {
             float away = 0;
-            auto hit = gpu->pick(level, poses, camera.eye, *ray, &away);
+            const auto from = mouseEye();
+            auto hit = gpu->pick(level, poses, from, *ray, &away);
             if (storyPick == StoryPick::Object) {
                 if (!hit)
                     return;
@@ -480,7 +481,7 @@
                 const bool flat = level.plane != Plane::None;
                 const float down = flat ? ray->z : ray->y;
                 if (flat || !hit) { // The plane of a 2D level, or height 0.
-                    away = down ? -(flat ? camera.eye.z : camera.eye.y) / down : -1;
+                    away = !flat && camera.ortho > 0 ? dot(camera.target - from, *ray) : down ? -(flat ? from.z : from.y) / down : -1;
                     if (!(away > 0 && away < 10000))
                         throw std::runtime_error("Click on the ground");
                 }
@@ -488,7 +489,7 @@
                 o.model = "";
                 for (int k = 1; placeOf(o.name = "Place " + std::to_string(k)) >= 0; k++)
                     ;
-                o.transform.position = camera.eye + *ray * away;
+                o.transform.position = from + *ray * away;
                 auto next = level;
                 next.objects.push_back(o);
                 storyChange(), n->object = o.name;

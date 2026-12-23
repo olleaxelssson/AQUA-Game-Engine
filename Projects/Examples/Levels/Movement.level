@@ -18,20 +18,20 @@ LEVEL9 17 0.55 1 -0.4 3.4 80 1 0 0.45 0.24 0.43 0.71 0.73 0.8 0.9 0.29 0.27 0.25
 "Words" "@box" "" 0 0 0 0 0 0 1 1 1 1 1 1 0 0.8 0 1 0.6 0.2 1 1 15 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
 ASSETS 0
 COMPONENTS 16
-1 CharacterMovement 6 distance 5 gravity 18 height 1.5 jump 1 run 6.5 speed 3.2
-2 JumpPad 1 height 3
-4 Teleport 0
-5 Teleport 0
-6 Patrol 3 speed 2 turn 1 wait 1
-9 Damage 2 amount 25 every 1
-9 Health 2 heals 2 most 100
-10 Breakable 3 channel 0 hits 3 reach 2
-11 FallingPlatform 2 away 3 delay 0.6
-12 FallingPlatform 2 away 3 delay 0.6
-13 Collect 3 channel 1 need 2 reach 0.6
-13 Magnet 2 reach 3 speed 8
-14 Collect 3 channel 1 need 2 reach 0.6
-14 Magnet 2 reach 3 speed 8
+1 CharacterMovementComponent 6 distance 5 gravity 18 height 1.5 jump 1 run 6.5 speed 3.2
+2 JumpPadComponent 1 height 3
+4 TeleportComponent 0
+5 TeleportComponent 0
+6 PatrolComponent 3 speed 2 turn 1 wait 1
+9 DamageDealerComponent 2 amount 25 every 1
+9 HealthComponent 2 heals 2 most 100
+10 DestructibleComponent 3 channel 0 hits 3 reach 2
+11 FallingPlatformComponent 2 away 3 delay 0.6
+12 FallingPlatformComponent 2 away 3 delay 0.6
+13 CollectibleComponent 3 channel 1 need 2 reach 0.6
+13 MagnetComponent 2 reach 3 speed 8
+14 CollectibleComponent 3 channel 1 need 2 reach 0.6
+14 MagnetComponent 2 reach 3 speed 8
 15 Canvas 0
 16 Text 7 anchor_x 0 anchor_y 0 height 36 size 26 width 400 x 24 y 16
 TEXTS 4

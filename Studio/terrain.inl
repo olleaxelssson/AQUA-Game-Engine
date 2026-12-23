@@ -65,7 +65,7 @@
             return true;
         Matrix inverse;
         bx::mtxInverse(inverse.m, poses[selected].m);
-        auto eye = along(inverse, camera.eye), way = along(inverse, *ray, 0);
+        auto eye = along(inverse, mouseEye()), way = along(inverse, *ray, 0);
         auto hit = t->raycast(eye, way);
         if (!hit)
             return true;

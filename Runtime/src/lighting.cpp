@@ -2112,7 +2112,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
                       float((cam.clear >> 8) & 255) / 255, 1};
         for (int i = 0; i < 3; i++) {
             float y = std::min(std::pow(c[i], 2.2f), .999f); // Inverse gamma, then inverse ACES fit.
-            if (cam.ortho > 0) { // It has no tone mapping.
+            if (level.plane != Plane::None) { // It has no tone mapping.
                 c[i] = y;
                 continue;
             }
@@ -2466,7 +2466,7 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
         bgfx::setViewRect(c.view, final ? x : 0, final ? y : 0, ow, oh); // Only the output is offset.
         bgfx::setViewClear(c.view, BGFX_CLEAR_NONE);
         vec4("u_texel", 1.f / source.width, 1.f / source.height, 0, 0);
-        vec4("u_post", post.threshold, post.bloom, post.exposure, raw ? 1.f : cam.ortho > 0 ? 2.f : 0.f);
+        vec4("u_post", post.threshold, post.bloom, post.exposure, raw ? 1.f : level.plane != Plane::None ? 2.f : 0.f);
         for (size_t i = 0; i < inputs.size(); i++)
             bgfx::setTexture(uint8_t(i), u.at(i ? "s_tex1" : "s_tex0"), {c.texture(inputs[i])}, sampler);
         bgfx::setVertexBuffer(0, d.screen);

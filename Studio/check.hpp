@@ -201,8 +201,8 @@ struct EditorCheck {
             click(44, "Focus");
             click(54, "tools");
             click(64, "scripts");
-            drag(76, "script:Appear", where["row:3"]);
-            drag(112, "script:Blink", where["view"]);
+            drag(76, "script:AuraComponent", where["row:3"]);
+            drag(112, "script:AimAssistComponent", where["view"]);
             click(148, "tools");
             click(158, "scripts"); // Closes it.
             click(168, "row:2");
@@ -350,7 +350,7 @@ struct EditorCheck {
             click(48, "menu:Spin");
             click(58, "component remove");
             click(70, "add component");
-            type(80, "hover");
+            type(80, "bobbing");
             click(100, "add component");
             type(110, "Bounce");
             inputSetKeyState(K::Return, 0, frame == 36 || frame == 90 || frame == 120);

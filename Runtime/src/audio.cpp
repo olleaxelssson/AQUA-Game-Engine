@@ -302,7 +302,12 @@ void Sounds::update(Components& world, const std::vector<Matrix>& places, const 
         }
     }
     for (auto& e : world.sounds())
-        play(e.object, e.volume);
+        if (e.keep) {
+            std::lock_guard hold(data->lock);
+            if (auto it = data->voices.find(e.object); it != data->voices.end())
+                it->second.force = e.volume; // mix() goes there without a jump.
+        } else
+            play(e.object, e.volume);
 }
 void Sounds::play(size_t object, float volume) {
     std::lock_guard hold(data->lock);

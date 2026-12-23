@@ -210,7 +210,10 @@
         canvas()->PushClipRect({vx, vy}, {vx + vw, vy + vh});
         if (level.plane != Plane::None)
             flatOverlay(poses);
-        else if (showGrid) {
+        else if (view.ortho > 0) {
+            if (flatGrid && !sim)
+                planeGrid();
+        } else if (showGrid) {
             float x = std::round(view.target.x), z = std::round(view.target.z);
             constexpr float reach = 20;
             for (float i = -reach; i <= reach; i++) {
@@ -255,6 +258,8 @@
                         line(at(points[k]), at(points[k + 1]), color);
                 }
             }
+            if (check.enabled)
+                check.where["scene:" + o.name] = screenPoint(along(poses[i], {}) - lens.eye);
             if (showNames && shown(i))
                 note(along(poses[i], {}), o.name, selection.contains(i) ? IM_COL32(255, 214, 92, 255) : IM_COL32(228, 234, 242, 255));
         }
@@ -325,7 +330,7 @@
     }
     std::optional<Regions> regions; // While a scene with regions plays. Destroyed before the parts, by hand.
     void followRegions(bool wait = false) { // The player, or the camera when nobody walks.
-        if (regions && regions->update(walker ? walker->feet() : camera.eye, wait))
+        if (regions && regions->update(walker ? walker->feet() : camera.ortho > 0 ? camera.target : camera.eye, wait))
             gpu->request(level, jobs), frameStart = level;
     }
     Air playAir;
@@ -384,7 +389,7 @@
         if (hasRegions(level)) {
             rememberHome();
             regions.emplace(level, *sim, *parts, *sounds, jobs);
-            regions->update(at ? *at : camera.eye, true);
+            regions->update(at ? *at : camera.ortho > 0 ? camera.target : camera.eye, true);
             gpu->request(level, jobs), frameStart = level;
         }
         clock = {};
@@ -402,8 +407,11 @@
             walkStep(float(clock.step));
         if (parts) {
             parts->step(float(clock.step), walker ? &*walker : nullptr);
-            if (walker)
+            if (walker) {
                 parts->settle(*walker, walkVelocity, walkStart, flatWalker ? &*flatWalker : nullptr);
+                const auto [side, up] = parts->turned();
+                walkYaw += side, walkPitch = std::clamp(walkPitch + up, -1.45f, 1.45f);
+            }
         } else
             sim->step(float(clock.step));
     }
@@ -464,7 +472,9 @@
             wish = {}, ahead = side = 0;
         const bool still = typing || parts->film() || screens.menu();
         parts->press(Act::Use, !still && ui::IsKeyDown(ImGuiKey_E), "E"), parts->press(Act::Attack, !still && !ui::GetIO().WantCaptureMouse && ui::IsMouseDown(0), "Left mouse button");
-        parts->press(Act::Jump, !still && ui::IsKeyDown(ImGuiKey_Space), "Space");
+        parts->press(Act::Jump, !still && ui::IsKeyDown(ImGuiKey_Space), "Space"), parts->press(Act::Dash, !still && ui::IsKeyDown(ImGuiKey_Q), "Q");
+        parts->press(Act::Reload, !still && ui::IsKeyDown(ImGuiKey_R), "R"), parts->press(Act::Aim, !still && !ui::GetIO().WantCaptureMouse && ui::IsMouseDown(1), "Right mouse button");
+        parts->press(Act::Crouch, !still && ui::IsKeyDown(ImGuiKey_C) && !ui::GetIO().KeyCtrl, "C");
         parts->steer(flatWalker ? Vec3{side, ahead, 0} : wish, heading(walkYaw) * std::cos(walkPitch) + Vec3{0, std::sin(walkPitch), 0});
         const bool jumps = std::exchange(walkJump, false);
         walkVelocity = flatWalker ? flatWalker->walk(*walker, walkVelocity, side, ahead, ui::GetIO().KeyShift, jumps, ui::IsKeyDown(ImGuiKey_Space), dt)

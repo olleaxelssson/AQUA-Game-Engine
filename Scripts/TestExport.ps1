@@ -23,7 +23,7 @@ try{
         if(!$p.WaitForExit(40000) -or $p.ExitCode){throw "Studio failed: $run"}
     }
     # A script and a moving object in the level, a marked start, and the export twice: the second replaces the first.
-    Invoke-Studio 'prepare' "select plinth`ncomponent Hover height 0.2`nsound Runtime/assets/chime.mp3 play 1 0 1`ngoto 3 1 -4`nspawn box`nsave"
+    Invoke-Studio 'prepare' "select plinth`ncomponent BobbingComponent height 0.2`nsound Runtime/assets/chime.mp3 play 1 0 1`ngoto 3 1 -4`nspawn box`nsave"
     $level=[IO.File]::ReadAllText("$root/Studio.level")
     $at=$level.LastIndexOf('"Box')
     if($at -lt 0){throw 'No box in the level'}

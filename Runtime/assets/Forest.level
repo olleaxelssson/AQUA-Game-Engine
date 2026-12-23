@@ -393,30 +393,30 @@ ASSETS 5
 "stone.glb" 27e8b4b64d7844d39779bd296d26fa52
 LOOK 1 0.05 1 1 1 .5 1 .008 0 12 0
 COMPONENTS 24
-1 Wind 3 degrees 1.6 seconds 4.022 phase 3.864
-2 Wind 3 degrees 1.6 seconds 4.285 phase 3.827
-3 Wind 3 degrees 1.6 seconds 3.873 phase 5.627
-4 Wind 3 degrees 1.6 seconds 3.870 phase 1.329
-5 Wind 3 degrees 1.6 seconds 4.232 phase 0.394
-6 Wind 3 degrees 4 seconds 2.700 phase 0.394
-7 Wind 3 degrees 1.6 seconds 4.139 phase 4.762
-8 Wind 3 degrees 4 seconds 2.700 phase 4.762
-9 Wind 3 degrees 1.6 seconds 4.134 phase 3.726
-10 Wind 3 degrees 4 seconds 2.700 phase 3.726
-11 Wind 3 degrees 1.6 seconds 3.834 phase 5.230
-12 Wind 3 degrees 4 seconds 2.700 phase 5.230
-13 Wind 3 degrees 1.6 seconds 3.791 phase 4.516
-14 Wind 3 degrees 4 seconds 2.700 phase 4.516
-15 Wind 3 degrees 4 seconds 2.700 phase 5.516
-16 Wind 3 degrees 1.6 seconds 3.955 phase 2.892
-17 Wind 3 degrees 4 seconds 2.700 phase 2.892
-18 Wind 3 degrees 4 seconds 2.700 phase 3.892
-19 Wind 3 degrees 1.6 seconds 3.822 phase 1.999
-20 Wind 3 degrees 4 seconds 2.700 phase 1.999
-21 Wind 3 degrees 4 seconds 2.700 phase 2.999
-22 Wind 3 degrees 1.6 seconds 3.822 phase 0.316
-23 Wind 3 degrees 4 seconds 2.700 phase 0.316
-24 Wind 3 degrees 4 seconds 2.700 phase 1.316
+1 WindSwayComponent 3 degrees 1.6 seconds 4.022 phase 3.864
+2 WindSwayComponent 3 degrees 1.6 seconds 4.285 phase 3.827
+3 WindSwayComponent 3 degrees 1.6 seconds 3.873 phase 5.627
+4 WindSwayComponent 3 degrees 1.6 seconds 3.870 phase 1.329
+5 WindSwayComponent 3 degrees 1.6 seconds 4.232 phase 0.394
+6 WindSwayComponent 3 degrees 4 seconds 2.700 phase 0.394
+7 WindSwayComponent 3 degrees 1.6 seconds 4.139 phase 4.762
+8 WindSwayComponent 3 degrees 4 seconds 2.700 phase 4.762
+9 WindSwayComponent 3 degrees 1.6 seconds 4.134 phase 3.726
+10 WindSwayComponent 3 degrees 4 seconds 2.700 phase 3.726
+11 WindSwayComponent 3 degrees 1.6 seconds 3.834 phase 5.230
+12 WindSwayComponent 3 degrees 4 seconds 2.700 phase 5.230
+13 WindSwayComponent 3 degrees 1.6 seconds 3.791 phase 4.516
+14 WindSwayComponent 3 degrees 4 seconds 2.700 phase 4.516
+15 WindSwayComponent 3 degrees 4 seconds 2.700 phase 5.516
+16 WindSwayComponent 3 degrees 1.6 seconds 3.955 phase 2.892
+17 WindSwayComponent 3 degrees 4 seconds 2.700 phase 2.892
+18 WindSwayComponent 3 degrees 4 seconds 2.700 phase 3.892
+19 WindSwayComponent 3 degrees 1.6 seconds 3.822 phase 1.999
+20 WindSwayComponent 3 degrees 4 seconds 2.700 phase 1.999
+21 WindSwayComponent 3 degrees 4 seconds 2.700 phase 2.999
+22 WindSwayComponent 3 degrees 1.6 seconds 3.822 phase 0.316
+23 WindSwayComponent 3 degrees 4 seconds 2.700 phase 0.316
+24 WindSwayComponent 3 degrees 4 seconds 2.700 phase 1.316
 TERRAIN 1
 0 32 512 1 1 1 "grass-ground.png" 5 .23 .15 .08 "" 4 .24 .23 .22 "" 4 .55 .44 .27 "" 4
 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0

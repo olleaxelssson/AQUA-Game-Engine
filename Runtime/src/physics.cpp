@@ -692,6 +692,16 @@ void Physics::impulse(size_t index, Vec3 v) {
         throw std::invalid_argument("Expected dynamic body");
     data->system.GetBodyInterface().AddImpulse(data->ids.at(index), j(v));
 }
+void Physics::impulse(size_t index, Vec3 v, Vec3 at) {
+    if (data->level.objects.at(index).body != Body::Dynamic)
+        throw std::invalid_argument("Expected dynamic body");
+    data->system.GetBodyInterface().AddImpulse(data->ids.at(index), j(v), JPH::RVec3(at.x, at.y, at.z));
+}
+void Physics::spin(size_t index, Vec3 radians) {
+    if (data->level.objects.at(index).body != Body::Dynamic)
+        throw std::invalid_argument("Expected dynamic body");
+    data->system.GetBodyInterface().SetAngularVelocity(data->ids.at(index), j(radians));
+}
 std::vector<Matrix> Physics::matrices() const {
     std::vector<Matrix> out;
     matrices(out);
@@ -757,6 +767,22 @@ std::optional<Physics::Box> Physics::box(size_t object) const {
     auto v = [](JPH::Vec3 p) { return Vec3{p.GetX(), p.GetY(), p.GetZ()}; };
     auto half = local.GetExtent();
     return Box{v(pose * local.GetCenter()), {v(pose.GetAxisX() * half.GetX()), v(pose.GetAxisY() * half.GetY()), v(pose.GetAxisZ() * half.GetZ())}};
+}
+bool Physics::filled(Vec3 center, Vec3 size, size_t without) const {
+    if (!(size.x > 0 && size.y > 0 && size.z > 0))
+        throw std::invalid_argument("Invalid box");
+    struct Solid : JPH::BodyFilter {
+        JPH::BodyID without;
+        bool ShouldCollide(const JPH::BodyID& id) const override { return id != without; }
+        bool ShouldCollideLocked(const JPH::Body& body) const override { return !body.IsSensor(); }
+    } solid;
+    if (without < data->ids.size())
+        solid.without = data->ids[without];
+    const JPH::BoxShape box(j(size * .5f), 0);
+    box.SetEmbedded();
+    JPH::AnyHitCollisionCollector<JPH::CollideShapeCollector> hit;
+    data->system.GetNarrowPhaseQuery().CollideShape(&box, JPH::Vec3::sReplicate(1), JPH::RMat44::sTranslation(j(center)), {}, JPH::RVec3(j(center)), hit, {}, {}, solid);
+    return hit.HadHit();
 }
 std::optional<Physics::Hit> Physics::raycast(Vec3 from, Vec3 direction, float length, uint16_t layers, size_t without) const {
     auto dir = j(direction);
@@ -1022,17 +1048,27 @@ std::vector<Matrix> Ragdoll::now() const {
 struct Character::Data {
     Physics::Data& world;
     JPH::Ref<JPH::CharacterVirtual> body;
+    float radius, height;
+    bool box;
+    JPH::BodyID through; // Invalid: nothing.
+    struct Solid : JPH::BodyFilter {
+        JPH::BodyID without;
+        bool ShouldCollideLocked(const JPH::Body& body) const override { return !body.IsSensor() && body.GetID() != without; }
+    };
+    static JPH::Ref<JPH::Shape> shape(float radius, float height, bool box) {
+        return new JPH::RotatedTranslatedShape({0, height / 2, 0}, JPH::Quat::sIdentity(),
+                                               box ? static_cast<JPH::Shape*>(new JPH::BoxShape({radius, height / 2, radius}, .02f)) : new JPH::CapsuleShape(height / 2 - radius, radius));
+    }
 };
 Character::Character(Physics& physics, Vec3 feet, float radius, float height, bool box) {
     if (!(radius > .05f && height > (box ? .1f : 2 * radius)))
         throw std::invalid_argument("Invalid character size");
     JPH::CharacterVirtualSettings s;
-    s.mShape = new JPH::RotatedTranslatedShape({0, height / 2, 0}, JPH::Quat::sIdentity(),
-                                               box ? static_cast<JPH::Shape*>(new JPH::BoxShape({radius, height / 2, radius}, .02f)) : new JPH::CapsuleShape(height / 2 - radius, radius));
+    s.mShape = Data::shape(radius, height, box);
     s.mEnhancedInternalEdgeRemoval = box;
     s.mMaxSlopeAngle = JPH::DegreesToRadians(50);
     s.mSupportingVolume = JPH::Plane(JPH::Vec3::sAxisY(), -radius); // Only its lower end can stand on something.
-    data = std::make_unique<Data>(*physics.data, new JPH::CharacterVirtual(&s, j(feet), JPH::Quat::sIdentity(), &physics.data->system));
+    data = std::make_unique<Data>(*physics.data, new JPH::CharacterVirtual(&s, j(feet), JPH::Quat::sIdentity(), &physics.data->system), radius, height, box);
 }
 Character::~Character() = default;
 void Character::move(Vec3 velocity, float dt, bool stick) {
@@ -1040,9 +1076,8 @@ void Character::move(Vec3 velocity, float dt, bool stick) {
         throw std::invalid_argument("Invalid character step");
     auto& w = data->world;
     auto layer = JPH::ObjectLayerPairFilterMask::sGetObjectLayer(1, 0xffff);
-    struct Solid : JPH::BodyFilter {
-        bool ShouldCollideLocked(const JPH::Body& body) const override { return !body.IsSensor(); }
-    } solid;
+    Data::Solid solid;
+    solid.without = data->through;
     JPH::CharacterVirtual::ExtendedUpdateSettings s;
     s.mWalkStairsStepUp = {0, .35f, 0};
     if (!stick)
@@ -1056,6 +1091,23 @@ Vec3 Character::feet() const {
     return {float(p.GetX()), float(p.GetY()), float(p.GetZ())};
 }
 void Character::place(Vec3 feet) { data->body->SetPosition(j(feet)); }
+void Character::through(std::optional<size_t> object) { data->through = object ? data->world.ids.at(*object) : JPH::BodyID(); }
+float Character::height() const { return data->height; }
+bool Character::height(float meters) {
+    if (!(meters > (data->box ? .1f : 2 * data->radius)))
+        throw std::invalid_argument("Invalid character size");
+    if (meters == data->height)
+        return true;
+    auto& w = data->world;
+    auto layer = JPH::ObjectLayerPairFilterMask::sGetObjectLayer(1, 0xffff);
+    Data::Solid solid;
+    solid.without = data->through;
+    if (!data->body->SetShape(Data::shape(data->radius, meters, data->box), meters < data->height ? FLT_MAX : .03f, w.system.GetDefaultBroadPhaseLayerFilter(layer),
+                              w.system.GetDefaultLayerFilter(layer), solid, {}, w.temp))
+        return false;
+    data->height = meters;
+    return true;
+}
 bool Character::grounded() const { return data->body->GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround; }
 Vec3 walk(Character& body, Vec3 velocity, Vec3 wish, bool jump, float dt, const Stride& stride) {
     bool ground = body.grounded() && velocity.y <= 0; // Not when something threw it up.

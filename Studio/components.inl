@@ -20,12 +20,64 @@
             return false;
         return !findComponent(name) || changedAt > scriptsBuilt;
     }
-    void editScript(const std::string& name) {
-        auto path = scriptFile(name).wstring();
-        if (automated)
-            return;
-        if (reinterpret_cast<intptr_t>(ShellExecuteW(nullptr, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) <= 32)
-            ShellExecuteW(nullptr, L"open", L"notepad.exe", (L"\"" + path + L"\"").c_str(), nullptr, SW_SHOWNORMAL); // No program for .cpp files.
+    const std::vector<editors::Editor> codeEditors = editors::find();
+    // The program that opens scripts. Empty: the one that Windows has for .cpp files.
+    fs::path codeEditor = [this] {
+        const auto text = fs::exists(engineRoot / "Studio.editor") ? readText(engineRoot / "Studio.editor") : std::string();
+        return fs::path(text.substr(0, text.find_first_of("\r\n")));
+    }();
+    std::string editorName(const fs::path& program) const {
+        if (program.empty())
+            return "Windows default";
+        auto it = std::find_if(codeEditors.begin(), codeEditors.end(), [&](auto& e) { return e.program == program; });
+        return it == codeEditors.end() ? program.stem().string() : it->name;
+    }
+    void setCodeEditor(const fs::path& program) {
+        codeEditor = program;
+        if (!(std::ofstream(engineRoot / "Studio.editor") << program.string() << '\n'))
+            message = "Could not save Studio.editor";
+    }
+    // The programs to choose from, in an open menu or list.
+    std::optional<fs::path> editorItems(bool marks) {
+        std::optional<fs::path> out;
+        auto item = [&](const fs::path& program) {
+            if (ui::MenuItem(editorName(program).c_str(), nullptr, marks && program == codeEditor))
+                out = program;
+            check.mark("editor:" + editorName(program));
+        };
+        item({});
+        for (auto& e : codeEditors)
+            item(e.program);
+        if (!codeEditor.empty() && std::none_of(codeEditors.begin(), codeEditors.end(), [&](auto& e) { return e.program == codeEditor; }))
+            item(codeEditor);
+        ui::Separator();
+        if (ui::MenuItem("Another program..."))
+            if (auto file = pickFile("Programs\0*.exe\0"); !file.empty())
+                out = file;
+        return out;
+    }
+    void editScript(const std::string& name) { editScript(name, codeEditor); }
+    void editScript(const std::string& name, const fs::path& program) {
+        const auto path = scriptFile(name);
+        const auto open = [&](const wchar_t* what, const std::wstring& with) {
+            return automated || reinterpret_cast<intptr_t>(ShellExecuteW(nullptr, L"open", what, with.empty() ? nullptr : with.c_str(), nullptr, SW_SHOWNORMAL)) > 32;
+        };
+        if (!program.empty() && fs::exists(program)) {
+            const auto with = editors::arguments(program, engineRoot, path);
+            if (open(program.c_str(), with))
+                return info("scripts", "Opened with {}: {}", editorName(program), fs::path(with).string());
+        }
+        if (!program.empty())
+            message = "Could not start " + editorName(program) + ". Choose another program in Editor settings.";
+        if (!open(path.c_str(), {}))
+            open(L"notepad.exe", L"\"" + path.wstring() + L"\""); // No program for .cpp files.
+    }
+    void scriptItems(const std::string& name) { // Of a menu.
+        if (ui::MenuItem("Edit script"))
+            editScript(name);
+        if (Menu menu("Open with", Menu::Inside); menu)
+            if (auto program = editorItems(false))
+                editScript(name, *program);
     }
     static void freeForPlayer(Object& o, const ComponentType* type) {
         if (type && type->player) // The player has a body of its own.
@@ -116,8 +168,7 @@
                     if (files)
                         ui::OpenPopupOnItemClick("script menu", ImGuiPopupFlags_MouseButtonRight);
                     if (Menu menu("script menu", Menu::Mouse); menu) {
-                        if (ui::MenuItem("Edit script"))
-                            editScript(t.name);
+                        scriptItems(t.name);
                     }
                     const auto a = ui::GetItemRectMin();
                     auto* d = ui::GetWindowDrawList();
@@ -128,7 +179,7 @@
                         rowItem(-ui::GetFrameHeight());
                         if (button("##edit", "file"))
                             editScript(t.name);
-                        ui::SetItemTooltip("Edit script");
+                        ui::SetItemTooltip("Edit script with %s", editorName(codeEditor).c_str());
                     }
                     ui::PopID();
                 }
@@ -590,8 +641,8 @@
                     edit = [k](auto& list) { std::swap(list[k], list[k - 1]); };
                 if (ui::MenuItem("Move down", nullptr, false, k + 1 < o.components.size()))
                     edit = [k](auto& list) { std::swap(list[k], list[k + 1]); };
-                if (script && ui::MenuItem("Edit script"))
-                    editScript(c.type);
+                if (script)
+                    scriptItems(c.type);
                 ui::Separator();
                 if (dangerItem("Remove"))
                     edit = [k](auto& list) { list.erase(list.begin() + k); };
@@ -643,6 +694,8 @@
             edit(o.components);
             history(std::move(old));
         }
+    }
+    void addComponentButton() { // At the bottom of the Inspector, under the fields that scroll.
         ui::Spacing();
         if (button("Add component", "plus", Look::Filled, ui::GetContentRegionAvail().x / scaleFactor())) {
             componentQuery[0] = 0;
@@ -678,7 +731,7 @@
             bool chosen = ui::Selectable(name.c_str(), false, problem.empty() && !full ? 0 : ImGuiSelectableFlags_Disabled);
             if (ui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
                 ui::SetTooltip("%s%s%s", help.c_str(), problem.empty() ? "" : "\n", problem.c_str());
-            if (chosen || (enter && !pick && !full && problem.empty() && *componentQuery))
+            if (chosen || (enter && (!pick || name.size() == std::strlen(componentQuery)) && !full && problem.empty() && *componentQuery)) // The exact name wins.
                 pick = std::move(run);
         };
         auto body = [&](const char* name, const char* help, Body kind, bool trigger) {

@@ -8,7 +8,7 @@
 namespace engine {
 class Components;
 class FlatPlayer; // flat.hpp
-enum class Act : uint8_t { Use, Attack, Jump }; // What the player does with a key, besides moving.
+enum class Act : uint8_t { Use, Attack, Jump, Dash, Reload, Aim, Crouch, Count }; // What the player does with a key, besides moving.
 struct Rumble { // Of a controller, each 0 to 1. strong: the slow, heavy motor. weak: the fast, light one.
     float strong = 0, weak = 0;
 };
@@ -22,6 +22,11 @@ class Behaviour {
     virtual void touch(size_t, bool) {} // After a step: another body, or the player, came (true) or left (false).
     // Extra trigger on this object. Default to the usual touch behaviour for existing scripts.
     virtual void sensor(size_t /*slot*/, size_t other, bool begin) { touch(other, begin); }
+    // Something was hurt with Components::hurt: any object, or player. Every component hears of every hit. amount below 0
+    // heals. from: where the hit came from.
+    virtual void hurt(size_t /*who*/, float /*amount*/, Vec3 /*from*/) {}
+    virtual void blocked(float /*amount*/, Vec3 /*from*/) {} // Like hurt, but protect() kept it off the player.
+    virtual void hear(Vec3 /*at*/, float /*reach*/) {}       // A noise that this object can hear, see Components::noise.
     // For a Region that goes away and comes back, and for a player who goes on later, see world.hpp. load gets the values of
     // save, after start.
     virtual std::vector<float> save() const { return {}; }
@@ -98,6 +103,33 @@ std::vector<Light> lamps(const Level& level, std::span<const Matrix> poses, cons
 // The time and the weather when play begins, from the Day and Weather components. For setAir, while nothing plays.
 Air startAir(const Level& level);
 
+// "coins 5, wood 2 = sword 1": what something costs, and what it gives. The numbers are those of Components::keep.
+struct Deal {
+    using List = std::vector<std::pair<std::string, float>>;
+    List costs, gives;
+    static Deal read(const std::string& text); // Throws without a =.
+    static List list(const std::string& text); // Of one side. Without a number: 1.
+    static std::string say(const List& list);
+    List missing(const Components& world) const;
+    void make(Components& world) const;
+};
+// Words between commas, or another sign, without the spaces around them.
+std::vector<std::string> splitNames(const std::string& text, char by = ',');
+void addLine(Particles& to, Vec3 from, Vec3 end, Color color, float size, float opacity = .6f); // Of dots.
+// Lets an object without a dynamic body walk: on the floor, and around walls when the level has Navigation.
+class Legs {
+    std::vector<Vec3> route;
+    Vec3 goal;
+    size_t next = 1;
+    float lift = 0, plan = 0; // lift: from the floor to its place.
+
+  public:
+    void start(const Components& world, size_t self);
+    bool go(Components& world, size_t self, Vec3 to, float speed, float dt); // False when it is there, or cannot go on.
+    void rest(Components& world, size_t self);                              // Stays there.
+    float above() const { return lift; } // From the floor to its place.
+};
+
 // The clips that an object plays. A later layer covers the ones before it as its weight goes to 1.
 struct Motion {
     struct Layer {
@@ -167,12 +199,20 @@ class Components {
     struct Heard {
         size_t object;
         float volume;
+        bool keep = false; // Only the volume changes. The sound does not begin again.
     };
     std::vector<Heard> sounds();
     std::vector<Particles> particles() const; // Of the objects that show, for Lighting::particles.
     std::vector<Sprites> pictures(std::span<const Matrix> poses, const Camera& camera, float aspect) const; // For Lighting::sprites.
     std::vector<Light> lamps(std::span<const Matrix> poses) const; // Those that are on, for Lighting::lamps.
     std::vector<std::pair<size_t, Control*>> controls() const; // Of the objects that show, for Interface. Loose ones have numbers after the last object.
+    // Colors over those of the level, for Animations::shown. They also count for the objects below.
+    struct Tint {
+        Color color;
+        float part;     // 1: only this color. 0: that of the object.
+        float glow = 0; // How much it shines in this color.
+    };
+    const std::map<size_t, Tint>& tints() const;
     const std::map<size_t, Motion>& motions() const; // By object, for Animations::shown.
     // Where to look from: the cutscene that plays, behind the object with an Avatar, or the eyes of the walker. fov is not for
     // cutscenes. Nothing without a walker or a cutscene.
@@ -200,6 +240,7 @@ class Components {
     void move(size_t object, Vec3 position, Vec3 rotation); // Not for Dynamic. Carries bodies that stand on it.
     void resize(size_t object, Vec3 scale); // Not for Dynamic. Its body keeps the size from the level.
     void show(size_t object, bool on); // Also takes its body out of the world.
+    void loudness(size_t object, float volume); // Of a sound that plays.
     void play(size_t object, float volume = 1); // Starts the object's SoundSource, whatever its Start is.
     // Clips of an imported character: the object, or one below it, has the mesh. Blends from what plays now. Calling it
     // again with the clip that plays only sets the speed.
@@ -234,6 +275,37 @@ class Components {
     Stride stride() const;          // For the program that has the Character, for walk(). With what boost() did.
     void boost(const Stride& times); // In this step only: the player of a 3D level moves this many times faster, higher and so on.
     void carry(Vec3 velocity);      // In this step only: moves the player along, like a conveyor.
+    // Hits an object, or player. The components hear it in this step: hurt(). A Health takes it off.
+    void hurt(size_t object, float amount, Vec3 from);
+    void protect(); // In this step only: nothing hurts the player.
+    // In this step only: the player sits in this object, seat meters from its middle in its own directions, and passes through
+    // it. The camera is `distance` behind the seat, or as always with 0. riding: the object of the last step, or none.
+    void ride(size_t object, Vec3 seat, float distance);
+    std::optional<size_t> riding() const;
+    Vec3 stick() const; // The keys to walk, seen from the player: x to the right and z ahead, each -1 to 1.
+    void crouch(float height); // In this step only: the player of a 3D level is this high, in meters. Under a roof it stays low.
+    // Enemies see the player only at this part of their distance, 0 to 1. concealed: of the last step.
+    void conceal(float part);
+    float concealed() const;
+    void noise(Vec3 at, float reach); // The components of the objects within reach hear it in this step.
+    // In the next step, the components of an object live this many times faster. 0: they stop. Not the one that calls.
+    void pace(size_t object, float times);
+    void slow(float times); // In this step only: the whole game runs this many times slower or faster.
+    float slowed() const;   // Of the last step, by all together. For the program that has the clock, and to count real seconds.
+    void mood(float exposure, float fog); // In this step only: times the brightness of the picture, and more fog per meter.
+    PostSettings mood(PostSettings look) const; // For the program that draws.
+    // What shows and is within reach of a place, the nearest first, with the distance to its box. Without triggers.
+    std::vector<std::pair<size_t, float>> around(Vec3 at, float reach) const;
+    // Shows a hidden object at a place. Not for one with a parent. speed: for a dynamic one.
+    void bring(size_t object, Vec3 at, Vec3 speed = {});
+    // In this step only, in the picture: a color, words, and a bar with a part of 0 to 1 filled.
+    void tint(size_t object, const Tint& how);
+    void label(Vec3 at, const std::string& words, Color color = {1, 1, 1}, float size = 22);
+    void bar(Vec3 at, float part, Color color);
+    // Turns where the player looks, in radians: the kick of a weapon, or help to aim. zoom: in this step only, 2 is twice as near.
+    void turn(float yaw, float pitch);
+    void zoom(float times);
+    std::array<float, 2> turned(); // For the program that has the camera, after each step.
     void shake(float meters);       // In this step only: the camera shakes. The strongest call wins.
     // Where the player wants to go and looks. For the program that reads the keys, before each step, with press().
     void steer(Vec3 way, Vec3 look);
@@ -251,6 +323,10 @@ class Components {
     // In this step only: words for the player at the bottom of the picture, after the name of the key. Those of the nearest object show.
     void hint(Act act, const std::string& words, float distance);
     void hint(const std::string& words, float distance); // The same without a key.
+    // For a key that many objects want, such as Use. Shows the words like hint, and is true in the step in which the key goes down,
+    // but only for the nearest object. Without words it only takes the key. Below 0: before all others, for what the player holds.
+    bool use(Act act, const std::string& words, float distance);
+    std::optional<size_t> used(Act act) const; // The object that got the key in this step.
     void rumble(float strong, float weak); // In this step only: the controller vibrates. The strongest call wins.
     const Rumble& rumble() const;          // Of the last step, for the program that has the controller. See host/rumble.hpp.
     // Numbers that go along to the next level: health, coins, a key.
