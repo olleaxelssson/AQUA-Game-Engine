@@ -2604,6 +2604,7 @@ struct Studio : entry::AppI {
         gpu->occlusion(occlusion);
         gpu->forceDetail(sim || shownDetail < 0 ? std::nullopt : std::optional{std::pair{size_t(selected), shownDetail}});
         gpu->fullTextureDistance(textureDistance);
+        gpu->textureQuality(textureQualities[textureQuality].size);
         if (check.forest && (check.frame == 40 || check.frame == 65 || check.frame == 73))
             std::ofstream(engineRoot / "texture.log", std::ios::app) << textureDistance << "\n";
         gpu->plantLimit(plantLimit);

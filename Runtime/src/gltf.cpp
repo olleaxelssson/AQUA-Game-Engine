@@ -389,6 +389,13 @@ std::vector<std::string> gltfBuffers(const std::string& path) {
         }
     return files;
 }
+std::vector<std::string> gltfImageNames(const std::string& path) {
+    auto g = open(path);
+    std::vector<std::string> names;
+    for (size_t i = 0; i < g->data->images_count; i++)
+        names.push_back(g->data->images[i].name ? g->data->images[i].name : "");
+    return names;
+}
 std::vector<uint8_t> readGltfImage(const std::string& key) {
     auto [file, part] = split(key);
     unsigned i = 0;

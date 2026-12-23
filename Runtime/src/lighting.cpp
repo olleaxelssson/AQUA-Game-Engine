@@ -345,6 +345,7 @@ struct Lighting::Data {
         std::unique_ptr<Indices> indices;
         std::vector<DetailedMesh::Level> levels;
         float radius; // Around the center of its bounds.
+        float uv;     // How much of the texture is on one unit, along a side. Half of the mean, as parts can have less.
         std::vector<std::array<uint32_t, 101>> grassCounts; // Prefix lengths by LOD and density.
     };
     std::map<std::string, Shape> shapes;
@@ -507,6 +508,12 @@ struct Lighting::Data {
     void upload(const std::string& key, DetailedMesh mesh) {
         auto& v = mesh.vertices;
         Shape shape{};
+        double space = 0, picture = 0;
+        for (uint32_t i = 0; i + 2 < mesh.levels[0].count; i += 3) {
+            auto &a = v[i], &b = v[i + 1], &c = v[i + 2];
+            space += length(cross(b.pos - a.pos, c.pos - a.pos)), picture += std::abs((b.u - a.u) * (c.v - a.v) - (c.u - a.u) * (b.v - a.v));
+        }
+        shape.uv = space > 0 ? float(std::sqrt(picture / space) / 2) : 0;
         if (bladeStride(key, std::span(v).first(mesh.levels[0].count))) {
             // Each LOD drops different blades. Order triangles once so the slider changes only the draw range.
             for (auto& l : mesh.levels) {
@@ -608,6 +615,9 @@ struct Lighting::Data {
         auto pickLevel = [&](const Shape& s, float scale, float distance) {
             return coarser(s, 0, detail * std::max(distance - s.radius * scale, cam.nearPlane) / (perMeter * scale));
         };
+        // Pixels that one meter of a thing can fill.
+        auto sharpest = [&](float radius, float distance) { return textureDistance > 0 ? 1e9f : perMeter / std::max(distance - radius, cam.nearPlane); };
+        measured = true;
         // A shadow cannot show an error under one texel of its cascade, however near the camera is.
         float texel[3];
         for (int c = 0; c < 3; c++)
@@ -697,8 +707,22 @@ struct Lighting::Data {
                 const float scale = largestScale(poses[i]), away = bx::length(bx::sub(bx::mul(bx::Vec3{b.center[0], b.center[1], b.center[2]}, poses[i].m), vec(cam.eye)));
                 p->second.level = coarser(*p->second.skin, 0, detail * std::max(away - radiusOf(b, poses[i]), cam.nearPlane) / (perMeter * scale));
             }
-            if (!visible.back() || o.terrain || s == shapes.end() || findPicture(o))
+            if (!visible.back() || o.terrain || s == shapes.end() || findPicture(o)) {
+                if (visible.back() && !o.terrain)
+                    want(o.material, 1, 0);
+                if (visible.back() && o.terrain) { // How high the camera is above it, and half of that, as a slope can be nearer.
+                    auto& t = *o.terrain;
+                    Matrix inverse;
+                    bx::mtxInverse(inverse.m, poses[i].m);
+                    const float scale = largestScale(poses[i]), edge = t.size / 2;
+                    auto eye = bx::mul(vec(cam.eye), inverse.m);
+                    const float x = std::clamp(eye.x, -edge, edge), z = std::clamp(eye.z, -edge, edge);
+                    const float away = bx::length({eye.x - x, eye.y - t.height(x, z), eye.z - z}) * scale;
+                    for (auto& l : t.layers)
+                        want(l.texture, sharpest(0, away / 2) * scale, 1 / l.tile);
+                }
                 continue;
+            }
             auto& box = bounds.at(o.model);
             float scale = largestScale(poses[i]);
             auto center = bx::mul(bx::Vec3{box.center[0], box.center[1], box.center[2]}, poses[i].m);
@@ -707,6 +731,10 @@ struct Lighting::Data {
             auto& pick = picked.main;
             if ((pick.none && picked.other.none) || (!pick.shape->grassCounts.empty() && !grass.density))
                 continue;
+            // Also behind the camera, which can turn fast.
+            for (auto& c : {pick, picked.other})
+                if (!c.none && !c.flat)
+                    want(o.material, sharpest(c.shape->radius * scale, distance) * scale, c.shape->uv);
             counted.queued++;
             // The sphere around the box is a quick first check.
             const float round = radiusOf(box, poses[i]);
@@ -766,7 +794,7 @@ struct Lighting::Data {
         shown = visible;
         for (auto& [i, ground] : grounds)
             if (visible[i] && !ground.roots.empty())
-                gatherPlants(level, poses, i, ground, vec(cam.eye), camera, suns, receivers, choose, pickShadow);
+                gatherPlants(level, poses, i, ground, vec(cam.eye), camera, suns, receivers, choose, pickShadow, sharpest);
         return wanted;
     }
     static Look lookOf(const Choice& c, const Material& m) { return {c.model, c.level, c.flat, &m, !c.flat && c.fade != 0}; }
@@ -805,7 +833,7 @@ struct Lighting::Data {
                 occlusion.add(*w.mesh, poses[w.object]);
     }
     void gatherPlants(const Level& level, std::span<const Matrix> poses, size_t terrain, const auto& ground, bx::Vec3 eye, const Sides& camera,
-                      const Sides (&suns)[3], const Receivers (&receivers)[3], auto& choose, auto& pickShadow) {
+                      const Sides (&suns)[3], const Receivers (&receivers)[3], auto& choose, auto& pickShadow, auto& sharpest) {
         struct Part { // An object that is copied, seen from the root of the plant.
             size_t object;
             const std::string* model;
@@ -847,6 +875,13 @@ struct Lighting::Data {
         }
         auto& pose = poses[terrain];
         const float spread = largestScale(pose);
+        float nearest = INFINITY;
+        for (auto& square : ground.squares)
+            nearest = std::min(nearest, bx::length(bx::sub(bx::mul(square.center, pose.m), eye)) - square.radius * spread);
+        for (size_t k = 0; k < kinds.size(); k++)
+            for (auto& p : parts[k])
+                if (nearest - reach[k] * kinds[k].largest < kinds[k].distance)
+                    want(level.objects[p.object].material, sharpest(reach[k] * kinds[k].largest, nearest) * p.scale * kinds[k].largest, p.shape->uv);
         for (auto& square : ground.squares) {
             auto middle = bx::mul(square.center, pose.m);
             float radius = square.radius * spread + widest;
@@ -1164,7 +1199,60 @@ struct Lighting::Data {
     std::map<std::string, Bounds> bounds;
     std::map<std::string, bgfx::TextureHandle> images;
     std::map<std::string, std::future<DetailedMesh>> meshJobs;
-    std::map<std::string, std::future<Image>> imageJobs;
+    struct Picture {
+        Image image; // With mipmaps.
+        std::map<int, std::string> sizes; // See imageSizes, with the image itself. Empty when it has no others.
+    };
+    std::map<std::string, std::future<Picture>> imageJobs;
+    struct Sized {
+        std::map<int, std::string> files;
+        int now;
+        float wanted = 0; // Pixels across that the nearest object since the last poll shows.
+    };
+    std::map<std::string, Sized> sized; // Of images.
+    std::set<std::string> alwaysLarge;  // Images on particles and screens.
+    int largestTexture = textureQualities[normalTextures].size;
+    bool measured = false; // Wanted sizes are known.
+    static int sizeUnder(const std::map<int, std::string>& files, int most) {
+        auto next = files.upper_bound(most);
+        return next == files.begin() ? next->first : std::prev(next)->first;
+    }
+    static Picture loadPicture(const std::string& key, int most) {
+        Picture p{{}, imageSizes(key)};
+        p.image = readImage(key);
+        if (!p.sizes.empty()) {
+            p.sizes[p.image.width] = key;
+            if (int size = sizeUnder(p.sizes, most); size != p.image.width)
+                p.image = readImage(p.sizes[size]);
+        }
+        p.image = mipmaps(std::move(p.image));
+        return p;
+    }
+    // pixels: how many one unit of the mesh fills. uv: how much of the texture is on one unit.
+    void want(const std::string& key, float pixels, float uv) {
+        if (auto s = sized.find(key); s != sized.end())
+            s->second.wanted = std::max(s->second.wanted, uv > 0 ? pixels / uv : 1e9f);
+    }
+    void want(const Material& m, float pixels, float uv) {
+        for (auto* key : {&m.texture, &m.surface, &m.normal, &m.occlusion, &m.emission})
+            want(*key, pixels, uv);
+    }
+    // Loads the size of each image that the camera needs now.
+    void pickSizes() {
+        if (!std::exchange(measured, false))
+            return;
+        for (auto& [key, s] : sized) {
+            const float wanted = alwaysLarge.contains(key) ? 1e9f : std::exchange(s.wanted, 0.f);
+            if (imageJobs.contains(key) || !images.contains(key))
+                continue;
+            const int most = sizeUnder(s.files, largestTexture);
+            auto enough = s.files.lower_bound(int(std::min(wanted * 1.25f, 1e6f))); // A little early, as loading takes time.
+            const int best = enough == s.files.end() ? most : std::min(enough->first, most);
+            // Smaller only when it saves much, so that a small step back and forth does not load again and again.
+            if (best > s.now || s.now > most || best * 4 <= s.now)
+                imageJobs.emplace(key, jobs->run([file = s.files.at(best)] { return Picture{mipmaps(readImage(file)), {}}; }));
+        }
+    }
     std::set<std::string> wantedMeshes, wantedImages{"", "@normal"};
     std::map<std::string, std::string> failed;
     std::map<std::string, std::filesystem::file_time_type> stamps; // File time when each load started.
@@ -1334,6 +1422,8 @@ void Lighting::request(const Level& level, Jobs& jobs) {
     ENGINE_PROFILE("Request assets");
     level.validate();
     auto& d = *data;
+    d.jobs = &jobs;
+    d.alwaysLarge.clear();
     std::set<std::string> meshes, images{"", "@normal"};
     for (auto& o : level.objects) {
         if (o.terrain)
@@ -1349,19 +1439,21 @@ void Lighting::request(const Level& level, Jobs& jobs) {
             images.insert(*key);
         for (auto& c : o.components)
             if (c.file.ends_with(".png"))
-                images.insert(c.file); // Of particles and screens.
+                images.insert(c.file), d.alwaysLarge.insert(c.file); // Of particles and screens.
     }
+    // AQUA changes its working folder when a project opens, maybe before a job starts.
+    auto whole = [](const std::string& key) { return key.empty() || key[0] == '@' ? key : std::filesystem::absolute(key).string(); };
     for (auto& key : meshes)
         if (!d.loaded(key) && !d.meshJobs.contains(key)) {
             d.failed.erase(key); // A new request retries an earlier failure.
             d.stamps[key] = stamp(key);
-            d.meshJobs.emplace(key, jobs.run([key] { return loadDetailed(key); }));
+            d.meshJobs.emplace(key, jobs.run([key = whole(key)] { return loadDetailed(key); }));
         }
     for (auto& key : images)
         if (!d.images.contains(key) && !d.imageJobs.contains(key)) {
             d.failed.erase(key);
             d.stamps[key] = stamp(key);
-            d.imageJobs.emplace(key, jobs.run([key] { return mipmaps(readImage(key)); }));
+            d.imageJobs.emplace(key, jobs.run([key = whole(key), most = d.largestTexture] { return Data::loadPicture(key, most); }));
         }
     auto prune = [](auto& cache, auto& keep) {
         for (auto it = cache.begin(); it != cache.end();) {
@@ -1401,6 +1493,7 @@ void Lighting::request(const Level& level, Jobs& jobs) {
     std::erase_if(d.stamps, [&](auto& p) { return !meshes.contains(p.first) && !images.contains(p.first); });
     std::erase_if(d.failed, [&](auto& p) { return !meshes.contains(p.first) && !images.contains(p.first); });
     d.wantedMeshes = std::move(meshes);
+    std::erase_if(d.sized, [&](auto& p) { return !images.contains(p.first); });
     d.wantedImages = std::move(images);
     sky(level, jobs);
 }
@@ -1513,8 +1606,9 @@ size_t Lighting::poll() {
         }
     }
     auto limit = bgfx::getCaps()->limits.maxTextureSize;
+    bool resized = false;
     for (auto it = d.imageJobs.begin(); it != d.imageJobs.end();) {
-        if (!ready(it->second)) {
+        if (!ready(it->second) || (resized && d.images.contains(it->first))) { // One new size in a frame, as large ones take long.
             ++it;
             continue;
         }
@@ -1523,25 +1617,38 @@ size_t Lighting::poll() {
         it = d.imageJobs.erase(it);
         finished = true;
         try {
-            auto img = job.get();
+            auto [img, sizes] = job.get();
             if (!d.wantedImages.contains(key))
                 continue;
             if (img.width < 1 || img.height < 1 || uint32_t(img.width) > limit || uint32_t(img.height) > limit)
                 throw std::runtime_error("Texture size unsupported by this GPU: " + key);
+            using Pixels = decltype(img.pixels);
+            auto* pixels = new Pixels(std::move(img.pixels)); // Not copied: 89 MB for 4096 x 4096.
             auto h = bgfx::createTexture2D(uint16_t(img.width), uint16_t(img.height), true, 1,
                                            bgfx::TextureFormat::RGBA8,
-                                           std::max(img.width, img.height) <= 64 ? BGFX_SAMPLER_MAG_POINT : 0, // Pixel art stays sharp.
-                                           bgfx::copy(img.pixels.data(), uint32_t(img.pixels.size())));
+                                           sizes.empty() && !d.sized.contains(key) && std::max(img.width, img.height) <= 64 ? BGFX_SAMPLER_MAG_POINT : 0, // Pixel art stays sharp.
+                                           bgfx::makeRef(pixels->data(), uint32_t(pixels->size()), [](void*, void* p) { delete static_cast<Pixels*>(p); }, pixels));
             if (!bgfx::isValid(h))
                 throw std::runtime_error("Texture upload failed: " + key);
+            if (!sizes.empty())
+                d.sized[key].files = std::move(sizes);
+            if (auto s = d.sized.find(key); s != d.sized.end())
+                s->second.now = img.width;
+            if (auto old = d.images.find(key); old != d.images.end()) { // Another size of the same picture.
+                bgfx::destroy(old->second);
+                old->second = h, resized = true;
+                continue;
+            }
             d.images.emplace(key, h);
             d.forget(key);
             images++;
         } catch (const std::exception& e) {
             d.failed[key] = e.what();
+            d.sized.erase(key); // Not again in each frame.
             error("assets", "{}", e.what());
         }
     }
+    d.pickSizes();
     if (d.envJob.valid() && ready(d.envJob)) {
         auto key = std::exchange(d.envJobKey, {});
         finished = true;
@@ -1643,6 +1750,11 @@ void Lighting::grass(GrassSettings settings, float seconds, bool wind) {
 }
 bool Lighting::hasGrass() const {
     return std::any_of(data->shapes.begin(), data->shapes.end(), [](auto& p) { return !p.second.grassCounts.empty(); });
+}
+void Lighting::textureQuality(int size) { data->largestTexture = size; }
+int Lighting::textureSize(const std::string& key) const {
+    auto s = data->sized.find(key);
+    return s == data->sized.end() ? 0 : s->second.now;
 }
 void Lighting::fullTextureDistance(float meters) {
     if (!(meters >= 0 && std::isfinite(meters)))

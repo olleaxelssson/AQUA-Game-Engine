@@ -186,13 +186,17 @@ Project createProject(const fs::path& folder, const std::string& name, bool star
     p.name = name;
     p.folder = fs::absolute(folder).lexically_normal();
     Level level;
+    auto add = [](auto& copies, const fs::path& from, const fs::path& to) {
+        copies.push_back({from, to / from.filename()});
+        for (auto& file : sizeFiles(from))
+            if (std::pair copy{file, to / ".sizes" / file.filename()}; std::find(copies.begin(), copies.end(), copy) == copies.end()) // Two models can share a picture.
+                copies.push_back(std::move(copy));
+    };
     if (starter) { // Copies the sample assets, with their IDs, so the project stands alone.
         std::vector<std::pair<fs::path, fs::path>> copies;
-        for (auto& e : fs::directory_iterator(engineAssets)) {
-            auto type = assetFolder(e.path());
-            if (e.is_regular_file() && !type.empty())
-                copies.push_back({e.path(), p.folder / "Assets" / type / e.path().filename()});
-        }
+        for (auto& e : fs::directory_iterator(engineAssets))
+            if (auto type = assetFolder(e.path()); e.is_regular_file() && !type.empty())
+                add(copies, e.path(), p.folder / "Assets" / type);
         copyAssets(copies);
         level = starterLevel(p.folder / "Assets/Models", p.folder / "Assets/Textures");
     }
@@ -202,7 +206,7 @@ Project createProject(const fs::path& folder, const std::string& name, bool star
         std::vector<std::pair<fs::path, fs::path>> copies{{start, p.folder / p.level}};
         for (auto& e : fs::directory_iterator(start.parent_path()))
             if (auto type = assetFolder(e.path()); e.is_regular_file() && !type.empty() && type != "Levels")
-                copies.push_back({e.path(), p.folder / "Assets" / type / e.path().filename()});
+                add(copies, e.path(), p.folder / "Assets" / type);
         copyAssets(copies);
     }
     p.save();

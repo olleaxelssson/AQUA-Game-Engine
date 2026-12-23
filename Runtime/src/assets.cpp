@@ -78,6 +78,44 @@ Image readImage(const std::string& path) {
         throw std::runtime_error("Cannot decode " + path);
     return {w, h, {ptr.get(), ptr.get() + size_t(w) * h * 4}};
 }
+// Without the size and the type.
+static std::string sizesOf(const std::filesystem::path& file, const std::string& name) {
+    if (name.empty() || name.find_first_of("/\\:") != name.npos) // From a file that somebody else can have made.
+        return {};
+    return (file.parent_path() / ".sizes" / name).string();
+}
+static std::map<int, std::string> findSizes(const std::string& base) {
+    std::map<int, std::string> found;
+    for (int size = 64; size <= 4096 && !base.empty(); size *= 2)
+        for (auto type : {".png", ".jpg"})
+            if (auto file = base + "." + std::to_string(size) + type; hasFile(file))
+                found[size] = file;
+    return found;
+}
+std::map<int, std::string> imageSizes(const std::string& key) {
+    if (key.empty() || key[0] == '@')
+        return {};
+    const auto end = fileEnd(key);
+    const std::filesystem::path file = key.substr(0, end);
+    if (end == key.size())
+        return findSizes(sizesOf(file, file.stem().string()));
+    auto names = gltfImageNames(file.string());
+    unsigned i = 0;
+    return std::sscanf(key.c_str() + end, "#image%u", &i) == 1 && i < names.size() ? findSizes(sizesOf(file, names[i])) : std::map<int, std::string>{};
+}
+std::vector<std::filesystem::path> sizeFiles(const std::filesystem::path& asset) {
+    auto ext = extensionOf(asset);
+    std::vector<std::string> names;
+    if (ext == ".gltf" || ext == ".glb")
+        names = gltfImageNames(asset.string());
+    else if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".tga" || ext == ".bmp")
+        names = {asset.stem().string()};
+    std::vector<std::filesystem::path> files;
+    for (auto& name : names)
+        for (auto& [size, file] : findSizes(sizesOf(asset, name)))
+            files.push_back(file);
+    return files;
+}
 Image thumbnail(const Image& image, int size) {
     int longest = std::max(image.width, image.height);
     if (longest <= size)
@@ -1518,6 +1556,8 @@ size_t packLevels(std::vector<std::pair<std::string, Level>> levels, const std::
                         throw std::runtime_error("Keep " + name + " in the folder of " + from.string());
                     copy(from.parent_path() / beside, place.parent_path() / beside);
                 }
+            for (auto& file : sizeFiles(from))
+                copy(file, place.parent_path() / ".sizes" / file.filename());
             to = place.string();
         }
         return to;

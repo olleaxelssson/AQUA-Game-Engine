@@ -24,18 +24,26 @@ std::string nameOf(const fs::path& p) { // As in a Windows folder, big and small
     return name;
 }
 } // namespace
+// Whether a file belongs in the pack, and its place there. None when the pack does not have it.
+static std::pair<bool, const Place*> placeOf(const fs::path& file) {
+    if (pack.files.empty())
+        return {};
+    auto name = nameOf(fs::absolute(file).lexically_normal().lexically_relative(pack.folder));
+    if (name.empty() || name.starts_with(".."))
+        return {};
+    auto found = pack.files.find(name);
+    return {true, found == pack.files.end() ? nullptr : &found->second};
+}
+bool hasFile(const fs::path& file) {
+    auto [inside, packed] = placeOf(file);
+    std::error_code ignored;
+    return inside ? packed != nullptr : fs::is_regular_file(file, ignored);
+}
 std::string readFile(const fs::path& file, bool text) {
     auto fail = [&](const char* why) { throw std::runtime_error(why + file.string()); };
-    const Place* packed = nullptr;
-    if (!pack.files.empty()) {
-        auto name = nameOf(fs::absolute(file).lexically_normal().lexically_relative(pack.folder));
-        if (!name.empty() && !name.starts_with("..")) {
-            auto found = pack.files.find(name);
-            if (found == pack.files.end())
-                fail("Cannot open ");
-            packed = &found->second;
-        }
-    }
+    auto [inside, packed] = placeOf(file);
+    if (inside && !packed)
+        fail("Cannot open ");
     std::ifstream in(packed ? pack.file : file, std::ios::binary | std::ios::ate);
     if (!in)
         fail("Cannot open ");
@@ -75,8 +83,15 @@ void writePack(const fs::path& folder, const fs::path& file) {
         }
     };
     list();
+    std::multimap<size_t, std::string> before; // By size: equal files are stored one time.
     for (auto& [name, from] : files) {
         auto bytes = readFile(from);
+        auto [first, last] = before.equal_range(bytes.size());
+        if (auto same = std::find_if(first, last, [&](auto& p) { return readFile(files.at(p.second)) == bytes; }); same != last) {
+            places[name] = places.at(same->second);
+            continue;
+        }
+        before.emplace(bytes.size(), name);
         std::string small(bytes.size() / 10 * 9, '\0'); // What does not fit is not worth the work at each start.
         small.resize(tdefl_compress_mem_to_mem(small.data(), small.size(), bytes.data(), bytes.size(), int(tdefl_create_comp_flags_from_zip_params(9, -15, 0))));
         auto& stored = small.empty() ? bytes : small;

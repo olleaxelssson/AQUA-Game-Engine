@@ -60,6 +60,17 @@ inline const BuiltInShape* findShape(const std::string& model) {
 // Image keys: a file path, "@normal" (flat normal), or "<file>#image<I>" for an embedded glTF image.
 std::vector<LitVertex> readModel(const std::string& path);
 Image readImage(const std::string& path);
+// The files with an image in other sizes, by size: ".sizes/<name>.<64 to 4096>.png" or ".jpg" in the folder of the image. The
+// name is that of its file, or of the picture in a glTF file. Scripts/MakeTextureSizes.py makes them.
+std::map<int, std::string> imageSizes(const std::string& key);
+std::vector<std::filesystem::path> sizeFiles(const std::filesystem::path& asset); // Of all images in it. They must be copied with it.
+// The largest size that is used of an image that has sizes.
+struct TextureQuality {
+    const char* name;
+    int size;
+};
+inline constexpr TextureQuality textureQualities[]{{"Low", 512}, {"Medium", 1024}, {"High", 2048}, {"Ultra", 4096}};
+inline constexpr int normalTextures = 1; // Medium.
 // Box-filtered copy whose longer side is at most size pixels. Smaller images are returned unchanged.
 Image thumbnail(const Image& image, int size);
 // glTF metallic-roughness material. Texture strings are image keys. Empty means none.
@@ -80,6 +91,7 @@ struct Material {
 std::string readText(const std::filesystem::path& file);
 // The bytes of a file, on disk or in the open pack. text: without the carriage returns of Windows. Throws when it cannot be read.
 std::string readFile(const std::filesystem::path& file, bool text = false);
+bool hasFile(const std::filesystem::path& file); // Also in the pack.
 // Puts all files below folder into one file, and opens such a file: readFile then finds them as if they were in folder.
 // Open it before other threads read.
 void writePack(const std::filesystem::path& folder, const std::filesystem::path& file);
@@ -664,6 +676,9 @@ class Lighting {
     void occlusion(bool enabled);
     // Keep material and terrain maps at mip zero within this radius. Zero restores automatic filtering.
     void fullTextureDistance(float meters);
+    // Limits images that have sizes, see imageSizes. Under the limit, poll loads the size that the nearest object needs.
+    void textureQuality(int size);
+    int textureSize(const std::string& key) const; // The size in use of such an image, or 0.
     // Draw only the first N plants of each terrain, in saved order, including their shadows.
     void plantLimit(size_t count);
     void grass(GrassSettings settings, float seconds, bool wind);

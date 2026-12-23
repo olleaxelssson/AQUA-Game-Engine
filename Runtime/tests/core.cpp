@@ -1461,6 +1461,20 @@ int run(int argc, char** argv) {
         for (auto& o : scene.objects) // Every file the start level uses is inside the project.
             if (!o.model.empty() && o.model[0] != '@')
                 CHECK(fs::path(o.model.substr(0, o.model.find('#'))).lexically_normal().string().starts_with(game.folder.string()))
+        { // The sizes of images go along, also into a game.
+            auto ground = (game.folder / "Assets/Textures/grass-ground.png").string(), stone = (game.folder / "Assets/Models/stone.glb#image0").string();
+            auto sizes = imageSizes(stone);
+            CHECK(imageSizes(ground).size() == 6 && sizes.size() == 6 && sizes.begin()->first == 64 && sizes.rbegin()->first == 4096)
+            CHECK(readImage(sizes.at(128)).width == 128 && imageSizes("").empty() && imageSizes("@normal").empty() && imageSizes(ground + ".none").empty())
+            Level one;
+            one.objects.resize(1);
+            one.objects[0].material.texture = ground;
+            packLevels({{"game.level", one}}, root / "sizes");
+            CHECK(imageSizes(Level::load(root / "sizes/game.level").objects[0].material.texture).size() == 6)
+            writePack(root / "sizes", root / "sizes.pack");
+            openPack(root / "sizes.pack", root / "packed");
+            CHECK(imageSizes(Level::load(root / "packed/game.level").objects[0].material.texture).size() == 6)
+        }
         auto empty = createProject(root / "Blank", "Blank", false, assets);
         CHECK(Level::load(empty.folder / empty.level).objects.empty() && fs::is_empty(empty.folder / "Assets/Models") &&
               fs::is_directory(empty.folder / "Assets/Prefabs"))

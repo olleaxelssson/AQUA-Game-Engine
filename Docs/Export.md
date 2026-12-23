@@ -34,7 +34,7 @@ The player sees through the eyes of the character. To show the character from be
 
 Players can choose other keys in the menu, under **Controls**. The game saves them in `%APPDATA%\<name>\Controls.txt`, in the format of [Input.md](Input.md).
 
-**Settings** has the sound, the speed of the mouse, the field of view, the vibration of the controller, the quality, the screen's rate and full screen. The game saves them in `Settings.txt`, in the same folder. **Quality: Low** has no ambient occlusion, no bloom and no smoothing, and shows distant models with fewer triangles.
+**Settings** has the sound, the speed of the mouse, the field of view, the vibration of the controller, the quality, the size of the textures (see [Textures.md](Textures.md)), the screen's rate and full screen. The game saves them in `Settings.txt`, in the same folder. **Quality: Low** has no ambient occlusion, no bloom and no smoothing, and shows distant models with fewer triangles.
 
 The game saves by itself, and goes on at the same place the next time. It saves when the menu opens, at the entrance to another level, once each minute, and when the player quits. **New game** in the menu begins again.
 

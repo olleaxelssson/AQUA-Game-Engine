@@ -46,6 +46,7 @@ constexpr const char* defaults = R"(
 struct Settings { // Of the player, in Settings.txt.
     float sound = 1, mouse = 1, view = 70, vibration = 1;
     bool best = true, sync = true, full = false; // best: as the game was made.
+    int textures = normalTextures;               // Of textureQualities.
     void load(const fs::path& file) {
         std::ifstream f(file);
         float v;
@@ -60,6 +61,8 @@ struct Settings { // Of the player, in Settings.txt.
                 vibration = std::clamp(v, 0.f, 1.f);
             else if (name == "quality")
                 best = v != 0;
+            else if (name == "textures")
+                textures = int(std::clamp(v, 0.f, float(std::size(textureQualities) - 1)));
             else if (name == "sync")
                 sync = v != 0;
             else if (name == "full")
@@ -70,7 +73,7 @@ struct Settings { // Of the player, in Settings.txt.
         if (file.has_parent_path())
             fs::create_directories(file.parent_path(), ignored);
         std::ofstream f(file);
-        f << "sound " << sound << "\nmouse " << mouse << "\nview " << view << "\nvibration " << vibration << "\nquality " << best << "\nsync " << sync << "\nfull " << full << "\n";
+        f << "sound " << sound << "\nmouse " << mouse << "\nview " << view << "\nvibration " << vibration << "\nquality " << best << "\ntextures " << textures << "\nsync " << sync << "\nfull " << full << "\n";
         return bool(f.flush());
     }
 };
@@ -228,6 +231,7 @@ class Player : public entry::AppI {
     void apply() {
         flags = settings.sync && route.empty() ? BGFX_RESET_VSYNC : 0;
         gpu->detail(settings.best ? 1.f : 4.f);
+        gpu->textureQuality(textureQualities[settings.textures].size);
         if (sounds)
             sounds->volume(settings.sound);
     }
@@ -470,6 +474,8 @@ class Player : public entry::AppI {
         slider("Vibration", "Vibration", settings.vibration, 0, 1, 100, "%.0f %%");
         if (button(settings.best ? "Quality: High" : "Quality: Low", "Quality"))
             settings.best = !settings.best;
+        if (button((std::string("Textures: ") + textureQualities[settings.textures].name).c_str(), "Textures"))
+            settings.textures = (settings.textures + 1) % int(std::size(textureQualities));
         if (button(settings.sync ? "Follow the screen's rate: On" : "Follow the screen's rate: Off", "Sync"))
             settings.sync = !settings.sync;
         if (button(settings.full ? "Full screen: On" : "Full screen: Off", "Full")) {
@@ -479,7 +485,7 @@ class Player : public entry::AppI {
         for (auto [name, value] : levelSettings())
             if (parts->kept().contains(name))
                 parts->keep(name, *value);
-        done |= old.best != settings.best || old.sync != settings.sync || old.full != settings.full;
+        done |= old.best != settings.best || old.textures != settings.textures || old.sync != settings.sync || old.full != settings.full;
         apply();
         if (done)
             problem = settings.save(controls.parent_path() / "Settings.txt") ? "" : "These settings are not saved.";
@@ -574,7 +580,7 @@ class Player : public entry::AppI {
             inputSetKeyState(entry::Key::Esc, 0, frame == 150 || frame == 230 || frame == 350 || frame == 430);
             inputSetKeyState(entry::Key::KeyI, 0, frame == 210 || (frame >= 240 && frame < 350));
             pointer.m_buttons[entry::MouseButton::Left] = false;
-            for (auto [at, name] : {std::pair{170, "Controls"}, {190, "Forward"}, {220, "Close controls"}, {360, "New game"}, {372, "Begin again"}, {440, "Settings"}, {450, "Sound"}, {460, "Quality"}, {470, "Sync"}, {480, "Close settings"}})
+            for (auto [at, name] : {std::pair{170, "Controls"}, {190, "Forward"}, {220, "Close controls"}, {360, "New game"}, {372, "Begin again"}, {440, "Settings"}, {450, "Sound"}, {460, "Quality"}, {470, "Sync"}, {480, "Textures"}, {490, "Close settings"}})
                 if (frame >= at && frame < at + 6 && where.contains(name)) {
                     pointer.m_mx = int32_t(where[name].x), pointer.m_my = int32_t(where[name].y);
                     pointer.m_buttons[entry::MouseButton::Left] = frame == at + 2 || frame == at + 3;

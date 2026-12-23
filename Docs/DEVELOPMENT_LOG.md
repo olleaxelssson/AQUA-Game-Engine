@@ -2,6 +2,17 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-23 (95) — Texture sizes
+
+- The four sample textures have seven sizes, 64 to 4096 pixels, in `Runtime/assets/.sizes` (31 MB). `Scripts/MakeTextureSizes.py` makes them. See [Textures.md](Textures.md).
+- A quality (Low, Medium, High, Ultra) sets the largest size: **Textures** in the Settings menu of a game, **Texture quality** in the Performance panel of AQUA. Below it, `Lighting::poll` loads the size that the nearest object needs.
+- New projects and exported games get the sizes. Equal files are stored one time in `data.pack`.
+- The grass blades were 256 pixels. Medium now uses their 1024 version. All other pictures of the Forest level are the same as before.
+- Fixed: AQUA changes its working folder when a project opens. A load that had not started yet then looked in the wrong folder. The full path is now set when the load is requested.
+- A texture goes to the graphics card without a copy, and one new size is taken in a frame. The longest stop on Ultra went from about 110 to 18 ms on Direct3D 11.
+- Checks: DetailTests on three APIs (each quality gives its size; from 300 m the picture is the same with 4 MB as with 32 MB), core test (new project, export and pack have all sizes), TestLevels (the menu saves the choice).
+- Not done: textures are not compressed, and two models with the same picture load it two times.
+
 ## 2026-12-23 (94) — Soft change in detail groups
 
 - The steps of a detail group (mesh, other mesh, impostor, nothing) now change softly, with the shaders of entry 93. The old form and the new one share the pixels.

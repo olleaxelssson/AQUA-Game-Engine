@@ -94,7 +94,7 @@ try{
         $ends[$api]=[IO.File]::ReadAllLines("$($r.cwd)/Progress.txt")
         if($ends[$api][1] -notmatch '"game.level"' -or $ends[$api][-1] -ne 'END'){throw "$api did not save: $($ends[$api][1])"}
         if($api -eq 'vk'){Copy-Item "$($r.cwd)/Progress.txt" "$root/kept.txt"}
-        Start-Game $api 'on' 495
+        Start-Game $api 'on' 505
     }
     $games | ForEach-Object {$null=$_.process.WaitForExit(40000)}
     foreach($r in $games){
@@ -105,7 +105,7 @@ try{
         if([math]::Abs([double]$a[3]+6) -lt .3){throw "$($r.name) ended at the start, so this shows nothing"}
         if([math]::Abs([double]$n[1]) -gt .05 -or [math]::Abs([double]$n[3]+6) -gt .05 -or $n[6] -ne '0'){throw "New game did nothing in $($r.name): $n"}
         $set=Get-Content "$($r.cwd)/Settings.txt" -Raw
-        if($set -notmatch 'sound 0\.(49|5)' -or $set -notmatch 'quality 0' -or $set -notmatch 'sync 0'){throw "$($r.name) did not save the settings: $set"}
+        if($set -notmatch 'sound 0\.(49|5)' -or $set -notmatch 'quality 0' -or $set -notmatch 'sync 0' -or $set -notmatch 'textures 2'){throw "$($r.name) did not save the settings: $set"}
     }
     # A damaged file is set aside. A game with other levels begins at the start, with the kept value.
     Set-Content "$root/d3d11/Progress.txt" ((Get-Content "$root/kept.txt" -Raw).Substring(0,200))

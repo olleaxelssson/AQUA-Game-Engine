@@ -3,6 +3,7 @@
     int renderView = 0;
     float detailError = 1; // Pixels. See Lighting::detail.
     float textureDistance = 0;
+    int textureQuality = normalTextures; // Of textureQualities.
     int plantLimit = int(Terrain::mostPlants);
     GrassSettings grass;
     double windSeconds = 0;
@@ -656,6 +657,7 @@
         session("time_scale", &timeScale, .05f, 4, "Simulation speed");
         session("view", &renderView, 0, float(std::size(viewNames) - 1), "Render view number, 0 is shaded");
         session("detail", &detailError, 0, 100, "Error of far objects in pixels, 0 draws all in full");
+        session("textures", &textureQuality, 0, float(std::size(textureQualities) - 1), "Texture quality: 0 low, 1 medium, 2 high, 3 ultra");
         session("occlusion", &occlusion, 0, 1, "Leave out objects that are hidden behind others");
         session("plant_limit", &plantLimit, 0, float(Terrain::mostPlants), "Maximum plants per terrain for this view");
         session("grid", &showGrid, 0, 1, "Floor grid overlay");
@@ -1403,6 +1405,8 @@
                 slider("##detail", &detailError, 0, 100, "LOD error  %.2f px", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
                 check.mark("LOD error");
                 ui::SetItemTooltip("Drag left for more detail. Higher values simplify meshes sooner.\nCtrl-click to enter a value.");
+                slider("##textureQuality", &textureQuality, 0, int(std::size(textureQualities)) - 1, (std::string("Texture quality  ") + textureQualities[textureQuality].name).c_str(), ImGuiSliderFlags_AlwaysClamp);
+                ui::SetItemTooltip("The largest size of textures that have sizes: 512, 1024, 2048 or 4096 pixels.\nFar from the camera, smaller ones are loaded.");
                 slider("##fullTextures", &textureDistance, 0, 200, textureDistance > 0 ? "Full textures  %.1f m" : "Full textures  Automatic", ImGuiSliderFlags_AlwaysClamp);
                 check.mark("full textures");
                 ui::SetItemTooltip("Use full-resolution textures within this distance. 0 m = automatic.\nLong distances can cause shimmer. Ctrl-click to type meters.");
@@ -1410,7 +1414,7 @@
                     detailError = 0;
                 ui::SameLine();
                 if (flatButton("Back to normal"))
-                    detailError = 1, textureDistance = 0;
+                    detailError = 1, textureDistance = 0, textureQuality = normalTextures;
                 check.mark("auto textures");
                 ui::SetItemTooltip("LOD error 1 px, automatic textures");
             }

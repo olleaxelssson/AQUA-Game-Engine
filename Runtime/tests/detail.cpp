@@ -1,5 +1,6 @@
 // A forest on a hill, drawn in full, with levels of detail, and with impostors. Checks that the pictures agree and that
 // the work drops, and prints the times. DetailTests <d3d11|vk|gl> <Runtime folder> [folder for pictures] [Forest.level]
+#include <thread>
 #include <bgfx/bgfx.h>
 #include <algorithm>
 #include <chrono>
@@ -415,6 +416,39 @@ void exercise(const std::filesystem::path& runtime, const std::string& name, con
         auto gust = shoot(1, true, "wind");
         std::cout << trees << " tree templates and " << branches << " branches moved, image change " << differ(flat, gust) << "\n";
         CHECK(trees && branches && trees + branches == wind.running() && differ(flat, gust) > .01);
+        // Textures in sizes: the nearest object and the quality decide.
+        animation = nullptr, simulation = nullptr, sway = false, poses = forest.matrices();
+        auto settle = [&] {
+            for (int i = 0; i < 2;) { // Until nothing new is asked for.
+                light.render(forest, poses, cam, W, H, {}, 0, fb.idx), bgfx::frame();
+                i = light.poll() ? 0 : i + 1;
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+        };
+        std::string stone, tree;
+        for (auto& o : forest.objects)
+            if (o.model.find("stone.glb") != o.model.npos)
+                stone = o.material.texture, cam.target = o.transform.position;
+            else if (o.model.find("tree.glb") != o.model.npos)
+                tree = o.material.texture;
+        cam.eye = cam.target, cam.eye.x -= 2, cam.eye.y += .5f;
+        Shot views[4];
+        for (int q = 0; q < 4; q++) {
+            light.textureQuality(textureQualities[q].size);
+            settle();
+            views[q] = shoot(0, false, ("textures-" + std::string(textureQualities[q].name)).c_str(), 3);
+            std::cout << "quality " << textureQualities[q].name << ": stone " << light.textureSize(stone) << ", tree " << light.textureSize(tree) << ", "
+                      << double(bgfx::getStats()->gpuMemoryUsedByType[bgfx::MemoryType::Texture]) / 1e6 << " MB\n";
+            CHECK(light.textureSize(stone) == textureQualities[q].size && (!q || differ(views[q - 1], views[q]) > .05));
+        }
+        light.textureQuality(textureQualities[normalTextures].size), settle();
+        cam.eye.y += 300;
+        auto large = shoot(0, false, "textures-far-large", 3);
+        settle();
+        auto after = shoot(0, false, "textures-far-small", 3);
+        std::cout << "from 300 m: stone " << light.textureSize(stone) << ", " << double(bgfx::getStats()->gpuMemoryUsedByType[bgfx::MemoryType::Texture]) / 1e6 << " MB, difference " << differ(large, after) << "\n";
+        CHECK(light.textureSize(stone) <= 128 && differ(large, after) < .2);
+        light.textureQuality(textureQualities[normalTextures].size);
         bgfx::destroy(cpu);
         bgfx::destroy(fb);
         return;
