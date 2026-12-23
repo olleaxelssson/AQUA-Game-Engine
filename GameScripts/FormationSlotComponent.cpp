@@ -57,5 +57,6 @@ Script script({.name = "FormationSlotComponent",
                           {"speed", 6, .1f, 100, false, "Meters per second"}},
                .needs = ComponentType::Needs::Still,
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true,
+               .walks = true});
 }

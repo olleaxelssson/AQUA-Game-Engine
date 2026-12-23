@@ -56,5 +56,6 @@ Script script({.name = "CompanionFollowComponent",
                           {"every", .8f, .05f, 60, false, "Seconds between two hits"}},
                .needs = ComponentType::Needs::Still,
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true,
+               .walks = true});
 }

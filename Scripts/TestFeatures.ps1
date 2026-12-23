@@ -47,6 +47,10 @@ $features=@(
       click='Forest';clicks='transform|material|slide:value gap|Undo|slide:value slope|Save'
       clicked='(?m) FoliageScatterComponent \d .*slope (?!35)'
       moves={param($p) [Math]::Abs($p['Tree'][1]-.75) -lt .05 -and $p['Ball'][1] -gt .2}} # The last ones with these names are copies.
+    @{name='Crowd';frame=1200;edit='select Blue','component Agent speed 3';has='(?m)^7 Agent .*speed 3 ','(?m)^\d+ 0 "Red home"$'
+      click='Red door';clicks='transform|material|slide:value wide|Undo|slide:value deep|Save'
+      clicked='(?m)^10 SpawnerComponent \d .*deep (?!9)'
+      moves={param($p) $p['Blue'][0] -gt 6 -and $p['Red'][0] -lt -6}}
     @{name='Settings';frame=60;edit='select Title','component Text text "Game settings" size 40';has='(?m)^TEXTS \d+$','(?m)^\d+ 0 "Game settings"$'
       click='Door switch';clicks='transform|material|slide:value x|Undo|slide:value y|text Toggle|type: now|Save|Play|key:Tab|screen Door switch'
       clicked='(?m) Toggle .* x 32 y (?!264$)','(?m)^\d+ 0 "Open.* now.*"$'

@@ -630,10 +630,78 @@ void copies() {
         CHECK(full.level.objects.size() == maxObjects);
     }
 }
+void crowds() {
+    const auto closest = [](Game& g, size_t from) {
+        float least = 99;
+        for (size_t i = from; i < g.level.objects.size(); i++)
+            for (size_t k = from; k < i; k++)
+                least = std::min(least, length(flat(g.at(i) - g.at(k))));
+        return least;
+    };
+    const auto floor = thing("Area", {0, 0, 0}, {1, 1, 1}, Body::None, {part("Navigation", {{"width", 30}, {"depth", 30}})});
+    const auto walker = [](Vec3 at, const char* goal) { return thing("Bean", at, {.8f, 1.8f, .8f}, Body::None, {part("Agent", {{"speed", 3}, {"stop", 1}, {"arrived", 5}}, goal)}); };
+    const auto mark = [](const char* name, Vec3 at) { return thing(name, at, {.1f, .1f, .1f}, Body::None); };
+    { // Two that meet in a corridor go to the same side, and both arrive.
+        Game g({thing("Left", {-2, 1, 0}, {1, 2, 10}, Body::Fixed), thing("Right", {2, 1, 0}, {1, 2, 10}, Body::Fixed), floor, mark("North", {0, 0, 9}), mark("South", {0, 0, -9}), walker({0, .9f, -8}, "North"), walker({0, .9f, 8}, "South")}, {14, 0, 14});
+        float least = 99;
+        for (int i = 0; i < 100; i++)
+            g.play(10), least = std::min(least, closest(g, 6));
+        CHECK(least > .7f && least < 1.5f);
+        CHECK(length(flat(g.at(6) - Vec3{0, 0, 9})) < 1.1f && length(flat(g.at(7) - Vec3{0, 0, -9})) < 1.1f);
+    }
+    for (bool avoid : {true, false}) { // Many with one goal stand around it, and are quiet.
+        std::vector<Object> all{floor, mark("Flag", {0, 0, 0}), walker({-9, .9f, -9}, "Flag")};
+        all.back().components[0].values["avoid"] = avoid;
+        for (int i = 1; i < 16; i++)
+            all.push_back(all.back()), all.back().transform.position = {-9 + float(i % 4) * 1.5f, .9f, -9 + float(i / 4) * 1.5f};
+        Game g(all, {14, 0, 14});
+        g.play(1100);
+        std::vector<Vec3> was;
+        float far = 0;
+        for (size_t i = 3; i < g.level.objects.size(); i++)
+            was.push_back(g.at(i)), far = std::max(far, length(flat(g.at(i))));
+        CHECK(avoid ? closest(g, 3) > .7f : closest(g, 3) < .5f);
+        CHECK(far < 5);
+        g.play(120);
+        for (size_t i = 3; avoid && i < g.level.objects.size(); i++)
+            CHECK(length(g.at(i) - was[i - 3]) < .05f);
+        CHECK(g.parts->on(5));
+    }
+    for (float gap : {4.f, 6.f, 9.f}) { // Two groups change places, between two pillars.
+        std::vector<Object> all{floor, mark("East", {11, 0, 0}), mark("West", {-11, 0, 0}), thing("Pillar", {0, 1, -gap / 2}, {1.5f, 2, 1.5f}, Body::Fixed), thing("Pillar", {0, 1, gap / 2}, {1.5f, 2, 1.5f}, Body::Fixed)};
+        for (int i = 0; i < 24; i++)
+            all.push_back(walker({(i % 2 ? 1.f : -1.f) * (7 + float(i / 8) * 1.2f), .9f, -3 + float(i % 8 / 2) * 2}, i % 2 ? "West" : "East"));
+        Game g(all, {14, 0, 14});
+        g.play(2600);
+        size_t left = 0;
+        for (size_t i = 6; i < g.level.objects.size(); i++)
+            left += g.at(i).x * (i % 2 ? -1 : 1) < 5;
+        CHECK(left == 0);
+        if (left)
+            std::cerr << left << " are stuck with a gap of " << gap << " m\n";
+    }
+    { // Enemies without a map, and one that stands still in the way.
+        const auto enemy = [](Vec3 at) { return thing("Foe", at, {.8f, 1.8f, .8f}, Body::Fixed, {part("EnemyAIComponent", {{"sees", 40}, {"angle", 360}, {"damage", 0}})}); };
+        Game g({enemy({-4, .9f, 9}), enemy({-2, .9f, 9}), enemy({0, .9f, 9}), enemy({2, .9f, 9}), enemy({4, .9f, 9})});
+        float least = 99;
+        for (int i = 0; i < 80; i++)
+            g.play(10), least = std::min(least, closest(g, 1));
+        CHECK(least > .7f && g.at(1).z < 4 && g.at(5).z < 6);
+    }
+    {
+        std::vector<Object> all{floor, mark("East", {12, 0, 0}), mark("West", {-12, 0, 0})};
+        for (int i = 0; i < 200; i++)
+            all.push_back(walker({(i % 2 ? 1.f : -1.f) * (3 + float(i / 20)), .9f, -10 + float(i % 20)}, i % 2 ? "West" : "East"));
+        Game g(all, {14, 0, 14});
+        const auto began = std::chrono::steady_clock::now();
+        g.play(120);
+        std::cout << "200 walkers: " << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count() / 120 << " ms for each step\n";
+    }
+}
 } // namespace
 int main() {
     try {
-        moves(), rides(), fights(), worlds(), many(), copies();
+        moves(), rides(), fights(), worlds(), many(), copies(), crowds();
     } catch (const std::exception& e) {
         std::cerr << "Unexpected exception: " << e.what() << "\n";
         return 1;

@@ -2,6 +2,17 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-23 (106) — Characters go around each other
+
+- **New.** Objects with Agent, and those with EnemyAIComponent, CompanionFollowComponent, DayScheduleComponent or FormationSlotComponent, go around each other. Before, they walked through each other and ended in the same place.
+- When many have the same goal, they stand around it. The ones behind wait and are quiet, and the `arrived` channel of an Agent is on for them too. The field `avoid` of Agent turns this off.
+- A script of your own calls `world->steer(...)`. It tries 35 speeds and directions for each step, against the 8 nearest others. The method follows DetourCrowd of Recast Navigation (zlib license). The code is our own.
+- **Fixed.** An enemy with a Static body made a hole in the walkable floor where it stood at the start. `ComponentType::walks` marks scripts that walk.
+- 200 characters in one crowd take about 2 ms for each step, together with everything else in that level.
+- The new example level **Crowd**: two groups of 12 change places between two pillars.
+- Checks: `crowds()` in `Runtime/tests/scripts.cpp`: two that meet in a corridor, 16 with one goal, with and without `avoid`, and five enemies. two groups of 12 that change places between two pillars. `TestFeatures.ps1 -Only Crowd`: AQUA and the exported game agree on D3D11, Vulkan and OpenGL. 12 of 12 engine test programs, and the tests Create, Navigation, Playground and Adventure pass.
+- Open: in a gap of 2.5 m two groups of 12 need more than 15 seconds to change places. They do not go around the player. In a 2D level from the side they pass through each other as before.
+
 ## 2026-12-23 (105) â€” Scripts make objects while the game runs
 
 - **New.** A script can ask for one more of an object: `world->copy(object)`. The copy has all below it, its body, its sound and its scripts. It comes hidden, and `made` gets its number. `Regions` makes it between two steps, because it already lets parts of a level come and go.

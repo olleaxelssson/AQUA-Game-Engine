@@ -1010,6 +1010,7 @@ void Legs::start(const Components& world, size_t self) {
     if (world.plane() == Plane::None)
         if (auto floor = const_cast<Components&>(world).physics().raycast(goal, {0, -1, 0}, 5, 0xffff, self))
             lift = floor->distance;
+    const_cast<Components&>(world).steer(self, {}, goal, {}); // Others go around it from now on.
 }
 void Legs::rest(Components& world, size_t self) { world.move(self, world.object(self).transform.position, world.object(self).transform.rotation); }
 bool Legs::go(Components& world, size_t self, Vec3 to, float speed, float dt) {
@@ -1036,11 +1037,17 @@ bool Legs::go(Components& world, size_t self, Vec3 to, float speed, float dt) {
     if (far < .1f)
         return false;
     const auto ahead = way * (1 / far);
-    const bool blocked = !maps && world.physics().raycast(t.position, ahead, .7f, 0xffff, self);
+    const Vec3 feet = t.position - Vec3{0, lift, 0};
+    const auto open = [&](Vec3 v) { return maps ? nav->straight(feet, feet + v * .25f) : length(v) < .01f || !world.physics().raycast(t.position, unit(v), .7f, 0xffff, self); };
+    const auto goes = world.steer(self, ahead * std::min(speed, far / dt), to, open);
+    if (!goes)
+        return false;
+    const bool blocked = !maps && !open(*goes);
     if (!blocked)
-        t.position = t.position + ahead * std::min(far, speed * dt);
+        t.position = t.position + *goes * dt;
     if (world.plane() == Plane::None) {
-        t.rotation.y += wrap(-std::atan2(way.x, way.z) - t.rotation.y) * std::min(1.f, dt * 8);
+        const auto to = length(*goes) > .1f ? *goes : way;
+        t.rotation.y += wrap(-std::atan2(to.x, to.z) - t.rotation.y) * std::min(1.f, dt * 8);
         if (auto floor = world.physics().raycast(t.position, {0, -1, 0}, lift + 1, 0xffff, self))
             t.position.y += std::clamp(floor->point.y + lift - t.position.y, -4 * dt, 4 * dt);
     }
@@ -1058,6 +1065,14 @@ struct Components::Data {
     std::vector<Part> parts;
     std::vector<std::vector<size_t>> of; // Parts of each object.
     std::shared_ptr<Navigation> walks = std::make_shared<Navigation>();
+    struct Walker {
+        Vec3 at, velocity, goal;
+        float radius;
+        bool rests;
+        size_t step; // Of the last call. Later it stands still.
+    };
+    std::map<size_t, Walker> walkers;
+    size_t steps = 0;
     std::set<size_t> moving, hidden, off;
     std::map<int, int> channels;
     std::map<size_t, std::map<int, int>> sent; // Channels by the object that turned them on.
@@ -1448,7 +1463,7 @@ Components::Memory Components::remove(const std::vector<size_t>& at) {
                 d.touch(object, other, e.begin, object == e.sensorOwner ? e.sensorSlot : 0);
     auto out = memory(at);
     for (auto i : at) {
-        d.moving.erase(i), d.off.erase(i);
+        d.moving.erase(i), d.off.erase(i), d.walkers.erase(i);
         d.sent.erase(i), d.motions.erase(i), d.covered.erase(i), d.rigs.erase(i), d.waiting.erase(i);
         d.level.objects[i] = {.name = "(empty)", .model = ""};
     }
@@ -1495,7 +1510,7 @@ std::optional<Air> Components::light(Level& level) const {
 }
 void Components::step(float dt, const Character* walker) {
     auto& d = *data;
-    d.air.rain = d.air.snow = d.air.clouds = 0, d.air.seconds += dt;
+    d.air.rain = d.air.snow = d.air.clouds = 0, d.air.seconds += dt, d.steps++;
     d.rumble = {}, d.boost = {1, 1, 1, 1}, d.carry = {}, d.shake = 0, d.last = dt, d.safe = false, d.zoom = 1;
     d.rode = std::exchange(d.ride, {}), d.crouch.reset();
     d.concealed = std::exchange(d.conceal, 1.f), d.slowing = d.exposure = 1, d.fog = 0;
@@ -1922,6 +1937,88 @@ void Components::set(size_t object, const std::string& type, const std::string& 
     throw std::invalid_argument(data->level.objects[object].name + " has no " + type);
 }
 Plane Components::plane() const { return data->level.plane; }
+// The method follows the sampled velocities of DetourCrowd (github.com/recastnavigation, zlib license). The code is our own.
+std::optional<Vec3> Components::steer(size_t self, Vec3 want, Vec3 goal, const std::function<bool(Vec3)>& open) {
+    auto& d = *data;
+    if (plane() == Plane::Side) // Nobody can go around there.
+        return want;
+    const Vec3 up = plane() == Plane::Above ? Vec3{0, 0, 1} : Vec3{0, 1, 0};
+    const auto at = position(self);
+    const auto& o = object(self);
+    float radius = .4f;
+    if (auto box = d.physics.box(self))
+        radius = std::min(length(box->axes[0]), length(box->axes[plane() == Plane::Above ? 1 : 2]));
+    else if (o.model.starts_with("@"))
+        radius = std::min(o.transform.scale.x, plane() == Plane::Above ? o.transform.scale.y : o.transform.scale.z) / 2;
+    const auto known = d.walkers.find(self);
+    const Vec3 before = known == d.walkers.end() ? Vec3{} : known->second.velocity;
+    d.walkers[self] = {at, {}, goal, radius, true, d.steps};
+    const float speed = length(want);
+    if (speed < .01f)
+        return want;
+    constexpr float ahead = 1.5f; // Seconds.
+    struct Near {
+        Vec3 way, velocity; // way: from this one to the other.
+        float gap, both;
+        bool rests, first; // first: it stands before this one at the same goal.
+    };
+    std::vector<Near> near;
+    for (auto& [i, w] : d.walkers) { // shortcut: each looks at all others. Use a grid above some hundred that walk at once.
+        if (i == self || d.hidden.contains(i))
+            continue;
+        const bool old = w.step + 1 < d.steps, still = w.rests || old;
+        const auto place = old ? position(i) : w.at, way = ground(place - at);
+        const auto velocity = still ? Vec3{} : w.velocity;
+        const float far = length(way), gap = far - radius - w.radius;
+        if (gap > (speed + length(velocity)) * ahead || std::abs(dot(place - at, up)) > 1.5f)
+            continue;
+        const bool first = still && gap < .3f && length(ground(w.goal - goal)) < .5f && length(ground(place - goal)) < length(ground(at - goal)) - .01f;
+        near.push_back({far > .001f ? way : ground(heading(float(self))) * .001f, velocity, gap, radius + w.radius, still, first});
+    }
+    if (near.size() > 8) // The others are behind these.
+        std::nth_element(near.begin(), near.begin() + 8, near.end(), [](auto& a, auto& b) { return a.gap < b.gap; }), near.resize(8);
+    Vec3 best = want;
+    if (!near.empty()) {
+        float least = INFINITY;
+        const auto look = [&](Vec3 v, float cost) {
+            cost += (length(v - want) + .3f * length(v - before)) / speed;
+            if (cost >= least)
+                return;
+            float hit = ahead;
+            for (auto& n : near) {
+                const auto to = n.rests ? v : v * 2 - before - n.velocity; // The other one does half of it.
+                const float a = dot(to, to), b = dot(to, n.way), c = dot(n.way, n.way) - n.both * n.both;
+                if (b <= 0 || a < 1e-6f)
+                    continue;
+                if (c <= 0)
+                    hit = 0;
+                else if (const float in = b * b - a * c; in > 0)
+                    hit = std::min(hit, (b - std::sqrt(in)) / a);
+            }
+            cost += 4 * (1 - hit / ahead);
+            if (cost < least && open(v))
+                least = cost, best = v;
+        };
+        look({}, 1); // Else two groups that meet take much longer.
+        for (int k = -8; k <= 8; k++)
+            for (float part : {1.f, .5f}) {
+                const float turn = float(k) * pi / 9;
+                look((want * std::cos(turn) + cross(up, want) * std::sin(turn)) * part, k < 0 ? .1f : 0); // Two that meet go to the same side.
+            }
+        if (dot(best, want) < .4f * speed * speed && std::any_of(near.begin(), near.end(), [](auto& n) { return n.first; })) {
+            if (std::none_of(near.begin(), near.end(), [](auto& n) { return n.gap < -.05f; }))
+                return std::nullopt;
+            best = {};
+        }
+        for (auto& n : near) // Already in each other.
+            if (n.gap < 0)
+                if (const auto out = best - unit(n.way) * std::min(-n.gap * 10, 1.5f * speed) * (n.rests ? 1.f : .5f); open(out))
+                    best = out;
+    }
+    auto& me = d.walkers[self];
+    me.velocity = best, me.rests = false;
+    return best;
+}
 Vec3 Components::ground(Vec3 way) const {
     const auto kind = plane();
     return {way.x, kind == Plane::Above ? way.y : 0, kind == Plane::None ? way.z : 0};

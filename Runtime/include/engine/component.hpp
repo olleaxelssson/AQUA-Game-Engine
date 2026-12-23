@@ -81,6 +81,7 @@ struct ComponentType {
     std::string file; // The type of Component::file, such as ".level". Empty: it uses no file.
     bool text = false; // It uses Component::text.
     bool player = false; // Its object is the player of a 3D level: it has no body and no parent, and the game begins where it is.
+    bool walks = false;  // Its object walks away, so a Navigation has floor where it stands at the start.
 };
 // Spin, Move, Switch, Press, Rumble, Push, Vanish, Animate, Walk, Clip, StateGraph, Shape, Avatar, Cutscene, Exit, Remember, Region, Day, Weather, Lamp, Motor, Spring, Break, Animator, Particles, Ragdoll and those of interface.hpp and navigation.hpp, then the program's own. Call registerComponent before play, on the main thread.
 const std::vector<ComponentType>& componentTypes();
@@ -260,6 +261,9 @@ class Components {
     bool skipped() const;
     void set(size_t object, const std::string& type, const std::string& field, float value); // Of its component, for the pictures.
     Plane plane() const;
+    // For an object that walks: `want`, in meters per second along the ground, changed so that it goes around others that call this.
+    // open: if it can go that way. Nothing: it has to wait, because others with the same goal stand in front of it.
+    std::optional<Vec3> steer(size_t object, Vec3 want, Vec3 goal, const std::function<bool(Vec3 way)>& open);
     Vec3 ground(Vec3 way) const; // The part of a way that a walker can go: level in 3D, to the sides in 2D from the side, and all of x and y from above.
     void look(const FlatView& view);
     const FlatView& look() const;

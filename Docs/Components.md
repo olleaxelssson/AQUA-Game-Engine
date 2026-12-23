@@ -451,7 +451,7 @@ AQUA makes one body for each bone that has enough skin. Small parts, such as fin
 - An agent that cannot reach its goal goes to the nearest place that it can reach. It continues when a way opens.
 - `arrived` turns a channel on at the goal. `channel` lets the agent walk only while that channel is on.
 - During Play, the overlay shows each route: yellow goes to the goal, red ends before it.
-- Agents do not avoid each other.
+- Agents go around each other. When many have the same goal, the ones behind wait, and their `arrived` is on too. Clear `avoid` for one that walks through the others. EnemyAIComponent, CompanionFollowComponent, DayScheduleComponent and FormationSlotComponent do the same. They do not go around the player.
 - A script gets a route with `world->navigation()->route(from, to)`. Include `<engine/navigation.hpp>`.
 
 ## Make a 2D game

@@ -130,5 +130,6 @@ Script script({.name = "EnemyAIComponent",
                           {"marks", 0, 0, 1, true, "A ? over it while it searches, and a ! while it hunts"}},
                .needs = ComponentType::Needs::Still,
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true,
+               .walks = true});
 }

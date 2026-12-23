@@ -47,6 +47,7 @@ class WalkMap {
     int width = 0, depth = 0;
     int step(int cell, int side) const; // To a free cell, or -1.
     bool straight(int from, int to) const;
+    friend class Navigation;
 };
 // All maps of a scene that plays, with what is in the way now.
 class Navigation {
@@ -58,6 +59,7 @@ class Navigation {
     // On the map that has both ends.
     Route route(Vec3 from, Vec3 to) const;
     std::optional<float> floor(Vec3 at) const; // The height of the nearest one.
+    bool straight(Vec3 from, Vec3 to) const; // There is floor all the way, and nothing between.
     int version() const { return changes; }    // Another number when a way opened or closed.
     const std::map<size_t, std::shared_ptr<WalkMap>>& maps() const { return all; }
     std::map<size_t, Route> routes; // Of the agents, for drawing.

@@ -372,13 +372,23 @@ std::optional<float> Navigation::floor(Vec3 at) const {
             return map->center(i).y;
     return std::nullopt;
 }
+bool Navigation::straight(Vec3 from, Vec3 to) const {
+    return std::any_of(all.begin(), all.end(), [&](auto& one) {
+        const auto& map = *one.second;
+        const int a = map.nearest(from, .6f), b = map.nearest(to, .6f);
+        return a >= 0 && b >= 0 && map.straight(a, b);
+    });
+}
 std::shared_ptr<WalkMap> walkMap(const Physics& physics, const Level& level, Vec3 center, const Component& c) {
     const Vec3 half{c.values.at("width") / 2, c.values.at("height") / 2, c.values.at("depth") / 2};
     WalkSettings s{center - half, center + half, c.values.at("cell"), c.values.at("radius"), c.values.at("tall"), c.values.at("climb"), c.values.at("slope")};
     return std::make_shared<WalkMap>(physics.surfaces(s.low, s.high, [&](size_t i) {
         auto& o = level.objects[i];
         return o.body == Body::Fixed && !o.trigger &&
-               std::none_of(o.components.begin(), o.components.end(), [](auto& k) { return k.type == "Obstacle" || k.type == "Agent"; });
+               std::none_of(o.components.begin(), o.components.end(), [](auto& k) {
+                   auto* type = findComponent(k.type);
+                   return k.type == "Obstacle" || (type && type->walks);
+               });
     }), s);
 }
 namespace {
@@ -430,9 +440,9 @@ struct Agent : Part {
     size_t next = 0;
     Vec3 aim{};
     float wait = 0, lift = -1;
-    bool there = false;
+    bool there = false, avoid, off = false; // off: it left its route, to go around another.
     explicit Agent(const Component& c)
-        : goal(c.text), speed(c.values.at("speed")), turn(c.values.at("turn") * pi / 180), stop(c.values.at("stop")), channel(int(c.values.at("channel"))), arrived(int(c.values.at("arrived"))) {}
+        : goal(c.text), speed(c.values.at("speed")), turn(c.values.at("turn") * pi / 180), stop(c.values.at("stop")), channel(int(c.values.at("channel"))), arrived(int(c.values.at("arrived"))), avoid(c.values.at("avoid") > 0) {}
     void start() override {
         Part::start();
         if (world->object(self).parent >= 0)
@@ -464,11 +474,15 @@ struct Agent : Part {
         if (!crossing) {
             if (!to || (channel && !world->on(channel))) {
                 route = {}, next = 0, version = -1, nav->routes.erase(self), arrive(false);
+                if (avoid)
+                    world->steer(self, {}, t.position, {});
                 return;
             }
             // Not at each step: a search in a large area can take some milliseconds.
+            if (off && wait <= 0 && next < route.points.size() && !nav->straight(feet, route.points[next].at))
+                version = -1;
             if (wait <= 0 && (version != nav->version() || length(*to - aim) > .2f)) {
-                route = nav->route(feet, aim = *to), next = 1, version = nav->version(), wait = .2f;
+                route = nav->route(feet, aim = *to), next = 1, version = nav->version(), wait = .2f, off = false;
                 nav->routes[self] = route;
             }
         }
@@ -489,7 +503,15 @@ struct Agent : Part {
                 break;
             next++;
         }
-        arrive(route.complete && !crossing && !route.points.empty() && length(flat(route.points.back().at - at)) <= stop + .05f);
+        bool waits = false;
+        if (avoid && !crossing && (next >= route.points.size() || !route.points[next].link)) {
+            const auto want = flat(at - feet) * (1 / dt);
+            const auto goes = world->steer(self, want, aim, [&](Vec3 to) { return nav->straight(feet, feet + to * .25f); });
+            waits = !goes;
+            if (const auto by = goes.value_or(Vec3{}); length(by - want) > .001f)
+                off = true, at = feet + by * dt, way = length(by) > .1f ? unit(by) : way;
+        }
+        arrive(waits || route.complete && !crossing && !route.points.empty() && length(flat(route.points.back().at - at)) <= stop + .05f);
         if (!crossing && length(way) > 0) { // The exact floor. The cells have only the highest point in each.
             const float climb = .6f;
             if (auto hit = world->physics().raycast(at + Vec3{0, climb, 0}, {0, -1, 0}, 2 * climb, 0xffff, self))
@@ -522,8 +544,9 @@ std::vector<ComponentType> walkTypes() {
               {"turn", 360, 0, 3600, false, "Degrees per second. 0: it does not turn, for an object with Walk."},
               {"stop", 1, 0, 1000, false, "Meters from the goal"},
               {"channel", 0, 0, 64, true, "0: always. Else it only walks while this channel is on."},
-              {"arrived", 0, 0, 64, true, "This channel is on while it is at the goal"}},
-             Needs::Still, makeBehaviour<Agent>, "", true},
+              {"arrived", 0, 0, 64, true, "This channel is on while it is at the goal"},
+              {"avoid", 1, 0, 1, true, "Goes around others that walk, and waits behind those that are at the goal"}},
+             Needs::Still, makeBehaviour<Agent>, "", true, false, true},
             {"Obstacle", "Agents walk around it, also when it moves. For doors, lifts and crates. Needs a body.", {}, Needs::Solid, makeBehaviour<Obstacle>},
             {"Link", "Agents can cross from this object to another place without a floor between: a jump, a ladder or a gap.",
              {{"x", 0, -1000, 1000, false, "Meters from the object to the other end"},
