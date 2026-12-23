@@ -1108,7 +1108,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     d.uniform["u_sh"] = bgfx::createUniform("u_sh", bgfx::UniformType::Vec4, 9);
     for (auto key : {"u_lightPos", "u_lightDir", "u_lightColor", "u_lightCone"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4, 16);
-    for (auto key : {"u_tintMetal", "u_eyeRough", "u_sunPower", "u_lightCount", "u_cascade", "u_camForward", "u_shadowInfo", "u_emissive",
+    for (auto key : {"u_tintMetal", "u_eyeRough", "u_sunPower", "u_clouds", "u_lightCount", "u_cascade", "u_camForward", "u_shadowInfo", "u_emissive",
                      "u_maps", "u_post", "u_texel", "u_depthProj", "u_ssao", "u_env", "u_fog", "u_ground", "u_grass", "u_impostor", "u_atlas", "u_frame", "u_sunColor", "u_drop", "u_fall"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4);
     auto flags = BGFX_TEXTURE_RT | BGFX_SAMPLER_MIN_POINT | BGFX_SAMPLER_MAG_POINT | BGFX_SAMPLER_U_CLAMP |
@@ -1915,6 +1915,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             const float clear = 1 - std::max(d.air.rain, d.air.snow), height = d.air.hour < 0 ? 1.f : sunHeight(d.air.hour);
             vec4("u_sunPower", sun.x, sun.y, sun.z, d.air.hour < 0 ? 0.f : clear * std::clamp(std::abs(height) * 12, 0.f, 1.f) * (height < 0 ? 2.f : 40.f));
             vec4("u_sunColor", level.sunColor.r, level.sunColor.g, level.sunColor.b, clear * std::clamp(-height * 4, 0.f, 1.f));
+            vec4("u_clouds", std::clamp(d.air.clouds, 0.f, 1.f), float(std::fmod(d.air.seconds * .006, 4096.)), level.sunlight, 0);
             bgfx::submit(color, d.sky);
             if (d.roof >= 0) {
                 drawFalling(level, cam, color, lamplight);

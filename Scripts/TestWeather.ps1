@@ -28,7 +28,7 @@ $objects=@(
     @('House','6 3 10','8 6 6','0.6 0.6 0.55',1,1),@('Bulb','2 3.6 0','0.2 0.2 0.2','1 0.9 0.6',0,0))
 $rows=foreach($o in $objects){"`"$($o[0])`" `"@box`" `"`" $($o[1]) 0 0 0 $($o[2]) $($o[3]) 0 0.8 $($o[4]) 1 0.5 0.2 1 $($o[5]) -1 `"`" `"`" `"`" `"`" 0 0 0 1 1 `"`" `"`" 0 65535 0"}
 function Save-Street($file,$shadows,$rain){
-    [IO.File]::WriteAllText("$root/Game/Levels/$file.level","LEVEL9 $($objects.Count) 0.55 1 0.4 3.4 60 1 1 0.4 0.24 0.43 0.71 0.73 0.8 0.9 0.29 0.27 0.25 `"`"`n1 2 3.4 0 0 -1 0 1 0.72 0.4 30 14 0.35 0.5`n$($rows -join "`n")`nASSETS 0`nCOMPONENTS 2`n1 Day 3 channel 7 hour 16 minutes 0.4`n1 Weather 3 channel 7 fade 2 rain $rain`nSOUNDS 1`n12 `"../Assets/crickets.wav`" 2 1 7 1 25`nLAMPS 1 1 1 1`n0 $shadows 7`n")
+    [IO.File]::WriteAllText("$root/Game/Levels/$file.level","LEVEL9 $($objects.Count) 0.55 1 0.4 3.4 60 1 1 0.4 0.24 0.43 0.71 0.73 0.8 0.9 0.29 0.27 0.25 `"`"`n1 2 3.4 0 0 -1 0 1 0.72 0.4 30 14 0.35 0.5`n$($rows -join "`n")`nASSETS 0`nCOMPONENTS 2`n1 Day 3 channel 7 hour 16 minutes 0.4`n1 Weather 4 channel 7 clouds $(0.6*$rain) fade 2 rain $rain`nSOUNDS 1`n12 `"../Assets/crickets.wav`" 2 1 7 1 25`nLAMPS 1 1 1 1`n0 $shadows 7`n")
 }
 Save-Street 'Street' 1 1
 Save-Street 'Plain' 0 0

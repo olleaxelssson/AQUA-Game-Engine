@@ -2555,7 +2555,7 @@ struct Studio : entry::AppI {
             }
         } morning;
         Air air = sim ? playAir : showAir ? startAir(level) : Air{};
-        if (!sim && (air.hour >= 0 || air.rain + air.snow > 0)) {
+        if (!sim && (air.hour >= 0 || air.rain + air.snow + air.clouds > 0)) {
             setAir(morning.own, level, {});
             morning.level = &level;
             setAir(level, morning.own, air);

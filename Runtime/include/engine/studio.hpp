@@ -259,7 +259,8 @@ struct PostSettings {
 struct Air {
     float hour = -1;          // 0 to 24. Negative: the level's own sun and sky stay.
     float rain = 0, snow = 0; // 0 to 1.
-    double seconds = 0;       // Moves the drops.
+    float clouds = 0;         // The part of the sky that they cover, 0 to 1.
+    double seconds = 0;       // Moves the drops and the clouds.
 };
 // What one emitter shows, see Emitter in component.hpp.
 struct Particles {

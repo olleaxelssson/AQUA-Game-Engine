@@ -356,15 +356,15 @@ struct Day : Behaviour {
     void load(const std::vector<float>& v) override { hour = v.at(0), update(0); }
 };
 struct Weather : Behaviour {
-    float rain, snow, fade, part = 0;
+    float rain, snow, clouds, fade, part = 0;
     int channel;
-    explicit Weather(const Component& c) : rain(c.values.at("rain")), snow(c.values.at("snow")), fade(c.values.at("fade")), channel(channelOf(c)) {}
+    explicit Weather(const Component& c) : rain(c.values.at("rain")), snow(c.values.at("snow")), clouds(c.values.at("clouds")), fade(c.values.at("fade")), channel(channelOf(c)) {}
     void start() override { part = !channel, update(0); }
     void update(float dt) override {
         const bool on = !channel || world->on(channel);
         part = fade > 0 ? std::clamp(part + (on ? dt : -dt) / fade, 0.f, 1.f) : float(on);
         auto& air = world->air();
-        air.rain = std::max(air.rain, rain * part), air.snow = std::max(air.snow, snow * part);
+        air.rain = std::max(air.rain, rain * part), air.snow = std::max(air.snow, snow * part), air.clouds = std::max(air.clouds, clouds * part);
     }
     std::vector<float> save() const override { return {part}; }
     void load(const std::vector<float>& v) override { part = v.at(0); }
@@ -595,11 +595,12 @@ std::vector<ComponentType>& types() {
          Needs::Nothing,
          makeBehaviour<Day>},
         {"Weather",
-         "Rain or snow, with a grey sky and fog",
+         "Clouds, and rain or snow with a grey sky and fog",
          {{"rain", 1, 0, 1, false, "How much"},
           {"snow", 0, 0, 1, false, "How much"},
           {"channel", 0, 0, 64, true, "Only while this channel is on. 0: always"},
-          {"fade", 8, 0, 600, false, "Seconds to come and to go"}},
+          {"fade", 8, 0, 600, false, "Seconds to come and to go"},
+          {"clouds", 0, 0, 1, false, "The part of the sky that they cover. For clouds without rain, set rain to 0"}},
          Needs::Nothing,
          makeBehaviour<Weather>},
         {"Motor",
@@ -754,7 +755,7 @@ Air startAir(const Level& level) {
             if (c.type == "Day")
                 out.hour = v["hour"];
             else if (v["channel"] == 0)
-                out.rain = std::max(out.rain, v["rain"]), out.snow = std::max(out.snow, v["snow"]);
+                out.rain = std::max(out.rain, v["rain"]), out.snow = std::max(out.snow, v["snow"]), out.clouds = std::max(out.clouds, v["clouds"]);
         }
     return out;
 }
@@ -1042,7 +1043,7 @@ std::optional<Air> Components::light(Level& level) const {
 }
 void Components::step(float dt, const Character* walker) {
     auto& d = *data;
-    d.air.rain = d.air.snow = 0, d.air.seconds += dt;
+    d.air.rain = d.air.snow = d.air.clouds = 0, d.air.seconds += dt;
     d.walker = walker;
     for (auto& p : d.parts)
         d.run(p, [&](Behaviour& b) { b.update(dt); });

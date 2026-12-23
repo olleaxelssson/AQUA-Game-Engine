@@ -130,7 +130,7 @@ Use the [runtime tests](../Scripts/BuildEngine.cmd) for engine changes. Check ed
 | World partition with asynchronous regions and persistent object state | Built | `Regions` in `engine/world.hpp` and the Region component, see [Components.md](Components.md). Open: regions in the editor view, distant stand-ins, more than 8,192 objects at once. |
 | Terrain, sculpting, painting | Done | [Terrain.md](Terrain.md). One field has at most 256 x 256 cells. No levels of detail, caves or holes. |
 | Vegetation and foliage instancing | Built | Plants are stored in the terrain (`Terrain::kinds`, `Terrain::plants`, up to 200,000) and copy an object of the level with its children. Brush, fill and commands in Studio. Equal meshes share one instanced draw in the depth, color and shadow passes, also for normal objects. See [Terrain.md](Terrain.md). `Terrain::Kind::trunk` makes plants solid (core test, TestPhysics; 100,000 take 32 ms at the start of Play). Open: wind for each plant, choosing plants on the GPU. |
-| Time of day, weather | Built | The components Day and Weather, see [Components.md](Components.md). Sun, moon, stars, sky colors, rain and snow that stay out of buildings. The editor view can show the start hour and rain. Open: clouds, wet surfaces. |
+| Time of day, weather | Built | The components Day and Weather, see [Components.md](Components.md). Sun, moon, stars, sky colors, clouds, rain and snow that stay out of buildings. The editor view can show the start hour and the weather. Open: wet surfaces, shadows of clouds. |
 
 ## 7. Audio, animation and scripting
 

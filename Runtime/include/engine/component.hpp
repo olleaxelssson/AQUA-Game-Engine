@@ -213,7 +213,7 @@ class Components {
     // Numbers that go along to the next level: health, coins, a key.
     void keep(const std::string& name, float value);
     float kept(const std::string& name, float otherwise = 0) const;
-    // The time of day and the weather. rain and snow are 0 again before each step; set them in update.
+    // The time of day and the weather. rain, snow and clouds are 0 again before each step; set them in update.
     Air& air();
     // Channels connect components. A channel is on while at least one sender has it on. 0 is not a channel.
     void send(int channel, bool on); // Each true needs one false later.

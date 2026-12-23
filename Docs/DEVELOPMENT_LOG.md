@@ -2,6 +2,14 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-23 (72) — Clouds
+
+- **Weather** has the field `clouds`, 0 to 1. They move and change with the wind, take the color of the sun and the sky, and hide the sun, the moon and the stars. Old levels have 0 and look the same.
+- The sky shader draws them from layers of noise on a flat plane. The code is our own, except the short hash function, which is the known one by Dave Hoskins (MIT).
+- Cost at 1920 x 1080 on an RTX 3050 OEM, Direct3D 11, clouds 0.5: 0.24 ms (4 runs each, 0.96 to 1.20 ms for the whole picture). Nothing without clouds.
+- Passed: core test, GPU tests on three graphics APIs (more clouds cover more, they move, nothing below the horizon changes), TestWeather with clouds in AQUA and in an exported game, TestStudio. Day, evening, full cover and night were looked at in AQUA.
+- Left: no shadows on the ground, not in reflections, and not in a view without perspective.
+
 ## 2026-12-23 (71) — A hint for the key
 
 - **Text of Press.** Near the object, the player sees what the key does, such as "E: Open the door". It shows the key or controller button that the player uses. Only the nearest object shows its text, a Press for everywhere comes last, and a cutscene hides it.

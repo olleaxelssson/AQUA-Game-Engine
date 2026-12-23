@@ -311,6 +311,17 @@ void exercise(const char* root, std::filesystem::path runtime) {
         auto stars = rainy(-9, night);
         std::cout << "rain/under a roof/snow/under a roof/stars " << open << " " << covered << " " << flakes << " " << dryFlakes << " " << stars << "\n";
         CHECK(open > 50 && covered == 0 && flakes > 20 && dryFlakes == 0 && stars > 5);
+        // Clouds: more of them cover more of the sky, the wind moves them, and nothing changes below the horizon.
+        auto few = rainy(-9, {.clouds = .3f}), many = rainy(-9, {.clouds = .7f}), full = rainy(-9, {.clouds = 1});
+        light.air({.clouds = .5f});
+        auto first = view(cam);
+        light.air({.clouds = .5f, .seconds = 20});
+        auto later = view(cam);
+        auto moved = changed(first, later);
+        room.objects[1].transform.position.y = 6; // Only the ground and the roof.
+        cam.target = {0, 1, 1};
+        std::cout << "clouds .3/.7/1/moved " << few << " " << many << " " << full << " " << moved << "\n";
+        CHECK(few > 20 && many > few * 1.3f && full >= many && moved > 100 && rainy(6, {.clouds = .3f}) == 0);
         light.prepare(beacon, jobs);
     }
     {

@@ -174,6 +174,7 @@ void setAir(Level& level, const Level& base, const Air& air) {
         level.environment.clear();
         level.look.fogSun *= day;
     }
+    level.sunlight *= 1 - .5f * air.clouds * air.clouds; // A few clouds take no light.
     if (const float cloud = std::clamp(std::max(air.rain, air.snow), 0.f, 1.f); cloud > 0) {
         for (auto* c : {&level.zenith, &level.horizon}) {
             float grey = (level.zenith.r + level.zenith.g + level.zenith.b + level.horizon.r + level.horizon.g + level.horizon.b) / 6 * .85f;

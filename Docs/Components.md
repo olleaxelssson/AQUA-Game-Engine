@@ -63,7 +63,7 @@ To use a key and not a plate, give an object **Press** in place of Switch, and t
 | Remember | Keeps a channel on after it was on once, also in other levels | `channel` |
 | Region | Loads another level around it while the player is near | `level`, `distance` in meters |
 | Day | Moves the sun and the moon and changes the sky | `hour` at the start, `minutes` for 24 hours, `channel` that is on at night |
-| Weather | Rain or snow, with a grey sky and fog | `rain` and `snow` from 0 to 1, `channel`, `fade` in seconds |
+| Weather | Clouds, and rain or snow with a grey sky and fog | `rain`, `snow` and `clouds` from 0 to 1, `channel`, `fade` in seconds |
 | Motor | Turns hinges and moves sliders | `turn` in degrees per second for a hinge, `slide` in meters per second for a slider, `force`, `channel`, `back` to run back while the channel is off |
 | Spring | Pulls hinges and sliders back to the start, and makes ropes stretch | `bounces` each second, `damping`: 1 stops without swinging |
 | Break | Lets go of the joints when the pull is too strong | `force` in newton. A thing that hangs still pulls with about 10 for each kilogram |
@@ -145,7 +145,7 @@ A level can have 8,192 objects. A large world is one level that loads others aro
 3. Select **Shadows**. Set the channel of the light to 7. Now it is on from 18 to 6 o'clock.
 4. If the lamp has a model around the light, clear **Cast shadow** on that model.
 5. For a sound of the night, set the sound of an object to start with channel 7, and select loop.
-6. Add a **Weather** to the group. With `channel` 0 it always rains.
+6. Add a **Weather** to the group. With `channel` 0 it always rains. For clouds without rain, set `rain` to 0 and `clouds` to 0.3.
 7. Select **Developer → Walk in scene**. **Stop** brings back your own sun and sky.
 
 - The sun rises at +X and goes down at -X. The sky, sun color and strength that you set are those of the day.
@@ -153,6 +153,7 @@ A level can have 8,192 objects. A large world is one level that loads others aro
 - A Point light needs 6 shadow maps and a Spot light 1. There are 16, and rain or snow uses one. The nearest lights in view get them.
 - Terrain plants cast no shadows from lamps. A Directional light in the list has no shadows; only the sun has.
 - Rain stops at objects that cast shadows, up to 20 m from the camera. It has no sound and does not make surfaces wet. Add the sound yourself.
+- Clouds move with the wind and hide the sun, the moon and the stars. Many clouds make the sunlight weaker, to half of it at 1. They make no shadows on the ground and do not show in reflections.
 - Each level begins at its own `hour`.
 - To see the start `hour` and the rain while you edit, select **Developer → Overlays → Time and weather**. Lamps with a channel stay on in this view. The command `air 1` does the same.
 
