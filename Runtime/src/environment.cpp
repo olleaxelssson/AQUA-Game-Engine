@@ -5,6 +5,7 @@
 // Diffuse: irradiance as 9 spherical harmonics (Ramamoorthi and Hanrahan, 2001).
 #include "internal.hpp"
 #include <engine/log.hpp>
+#include <engine/math.hpp>
 #include <algorithm>
 #include <array>
 #include <filesystem>
@@ -15,7 +16,6 @@
 
 namespace engine {
 namespace {
-constexpr float pi = 3.14159265f;
 struct Map {
     int width = 0, height = 0;
     std::vector<float> rgb;
@@ -183,5 +183,77 @@ void setAir(Level& level, const Level& base, const Air& air) {
         level.look.fogSun *= 1 - cloud;
         level.look.fog = std::min(10.f, level.look.fog + .004f * air.rain + .01f * air.snow);
     }
+}
+namespace {
+uint32_t nextChange = 0;
+int wrap(int v, int size) { return (v % size + size) % size; }
+uint8_t heightByte(float y) { // Repeats every 32 m, in steps of 12.5 cm.
+    const float part = (y + 16) / 32;
+    return uint8_t(std::min(255.f, (part - std::floor(part)) * 256));
+}
+bool sameHeight(uint8_t a, uint8_t b) { // To about 0.4 m.
+    const int away = std::abs(int(a) - int(b));
+    return std::min(away, 256 - away) <= 3;
+}
+} // namespace
+Tracks::Tracks() : marks(size_t(cells) * cells * 2) {
+    for (auto& c : changed)
+        c = ++nextChange;
+}
+void Tracks::center(Vec3 at) {
+    if (std::max(std::abs(at.x - middleX()), std::abs(at.z - middleZ())) < tile * .75f) // Not back and forth at an edge.
+        return;
+    const int x = int(std::lround(at.x / tile)), z = int(std::lround(at.z / tile));
+    auto place = [](int slot, int middle) { return middle - tiles / 2 + wrap(slot - middle + tiles / 2, tiles); }; // The tile of the world in this slot.
+    for (int j = 0; j < tiles; j++)
+        for (int i = 0; i < tiles; i++)
+            if (place(i, x) != place(i, tileX) || place(j, z) != place(j, tileZ)) {
+                for (int row = j * tileCells; row < (j + 1) * tileCells; row++)
+                    std::fill_n(marks.begin() + (size_t(row) * cells + size_t(i) * tileCells) * 2, tileCells * 2, uint8_t(0));
+                changed[size_t(j * tiles + i)] = ++nextChange;
+            }
+    tileX = x, tileZ = z;
+}
+void Tracks::press(Vec3 from, Vec3 to, float radius) {
+    const float edge = radius + 2 * cell, half = width / 2; // Around the mark the height counts too, for smooth sampling.
+    const int x0 = int(std::floor(std::max(std::min(from.x, to.x) - edge, middleX() - half) / cell)), x1 = int(std::ceil(std::min(std::max(from.x, to.x) + edge, middleX() + half) / cell));
+    const int z0 = int(std::floor(std::max(std::min(from.z, to.z) - edge, middleZ() - half) / cell)), z1 = int(std::ceil(std::min(std::max(from.z, to.z) + edge, middleZ() + half) / cell));
+    const Vec3 way{to.x - from.x, 0, to.z - from.z};
+    const float length2 = dot(way, way);
+    for (int z = z0; z < z1; z++)
+        for (int x = x0; x < x1; x++) {
+            const Vec3 p{(float(x) + .5f) * cell - from.x, 0, (float(z) + .5f) * cell - from.z};
+            const float t = length2 > 0 ? std::clamp(dot(p, way) / length2, 0.f, 1.f) : 0, away = length(p - way * t);
+            if (away > edge)
+                continue;
+            const int cx = wrap(x, cells), cz = wrap(z, cells);
+            auto* mark = &marks[(size_t(cz) * cells + size_t(cx)) * 2];
+            const auto deep = uint8_t(std::clamp((radius - away) / cell + .5f, 0.f, 1.f) * 255), high = heightByte(from.y + (to.y - from.y) * t);
+            const uint8_t now[]{sameHeight(mark[1], high) ? std::max(mark[0], deep) : deep, high};
+            if (now[0] != mark[0] || now[1] != mark[1])
+                mark[0] = now[0], mark[1] = now[1], changed[size_t(cz / tileCells * tiles + cx / tileCells)] = ++nextChange;
+        }
+}
+void Tracks::fill(float part) {
+    owed += part * 255;
+    if (owed < 4) // Not each step: every change goes to the graphics card.
+        return;
+    const int less = int(owed);
+    owed -= float(less);
+    for (int j = 0; j < cells; j++)
+        for (int i = 0; i < tiles; i++) {
+            bool any = false;
+            auto* mark = &marks[(size_t(j) * cells + size_t(i) * tileCells) * 2];
+            for (int k = 0; k < tileCells * 2; k += 2)
+                any |= mark[k] > 0, mark[k] = uint8_t(std::max(0, mark[k] - less));
+            if (any)
+                changed[size_t(j / tileCells * tiles + i)] = ++nextChange;
+        }
+}
+float Tracks::depth(Vec3 at) const {
+    if (std::max(std::abs(at.x - middleX()), std::abs(at.z - middleZ())) >= width / 2)
+        return 0;
+    auto* mark = &marks[(size_t(wrap(int(std::floor(at.z / cell)), cells)) * cells + size_t(wrap(int(std::floor(at.x / cell)), cells))) * 2];
+    return sameHeight(mark[1], heightByte(at.y)) ? float(mark[0]) / 255 : 0;
 }
 } // namespace engine

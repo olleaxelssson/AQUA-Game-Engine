@@ -950,6 +950,65 @@ struct Components::Data {
     std::vector<Owed> owed;
     Air air;
     bool aired = false; // Something uses air().
+    std::shared_ptr<Tracks> tracks;
+    std::map<size_t, Vec3> trackAt; // Where each body made its last mark.
+    std::optional<Vec3> stepAt;     // The same, for the feet of the player.
+    bool leftFoot = false;
+    int trackWait = 0;
+    void leaveTracks(float dt, const Character* who) {
+        if (air.white < .05f || level.plane != Plane::None) {
+            tracks.reset(), air.tracks.reset(), trackAt.clear(), stepAt.reset();
+            return;
+        }
+        if (!tracks)
+            air.tracks = tracks = std::make_shared<Tracks>();
+        tracks->fill(dt * air.snow / 60);
+        if (who) {
+            const auto feet = who->feet();
+            tracks->center(feet);
+            if (!who->grounded())
+                stepAt.reset();
+            else if (!stepAt || length(feet - *stepAt) > .7f) {
+                const Vec3 way = stepAt ? unit(Vec3{feet.x - stepAt->x, 0, feet.z - stepAt->z}) : Vec3{0, 0, 1}, side{way.z, 0, -way.x};
+                for (float s : {-.11f, .11f})
+                    if (!stepAt || (s < 0) == leftFoot) // Both after a jump.
+                        tracks->press(feet + side * s - way * .08f, feet + side * s + way * .1f, .07f);
+                leftFoot = !leftFoot, stepAt = feet;
+            }
+        }
+        if (trackWait-- > 0)
+            return;
+        trackWait = 3;
+        for (size_t i = 0; i < level.objects.size(); i++) {
+            auto& o = level.objects[i];
+            if (o.trigger || (o.body != Body::Dynamic && !moving.contains(i)) || o.body == Body::None || hidden.contains(i))
+                continue;
+            const auto at = physics.position(i);
+            const auto last = trackAt.find(i);
+            if (last != trackAt.end() && length(at - last->second) < Tracks::cell)
+                continue;
+            if (std::max(std::abs(at.x - tracks->middleX()), std::abs(at.z - tracks->middleZ())) > Tracks::width / 2) {
+                trackAt.erase(i);
+                continue;
+            }
+            const auto before = last == trackAt.end() ? at : last->second;
+            trackAt[i] = at;
+            auto box = physics.box(i);
+            if (!box)
+                continue;
+            float wide[3], down = 0;
+            for (int k = 0; k < 3; k++)
+                wide[k] = std::hypot(box->axes[k].x, box->axes[k].z), down += std::abs(box->axes[k].y);
+            std::sort(wide, wide + 3);
+            auto floor = physics.raycast(box->center, {0, -1, 0}, down + .1f, 0xffff, i);
+            if (!floor)
+                continue;
+            const auto to = floor->point;
+            auto from = to + before - at;
+            from.y = to.y;
+            tracks->press(length(from - to) < 3 ? from : to, to, wide[1] * .85f); // Farther: it was put there.
+        }
+    }
     void findHidden() {
         hidden.clear();
         for (size_t i = 0; i < level.objects.size(); i++) // Parents come first.
@@ -1247,6 +1306,7 @@ void Components::step(float dt, const Character* walker) {
     for (auto i : d.moving) // Also when it did not move: that stops the body.
         d.physics.drive(i, d.level.objects[i].transform.position, d.level.objects[i].transform.rotation, dt);
     d.physics.step(dt);
+    d.leaveTracks(dt, walker);
     for (auto& e : d.physics.contacts()) {
         d.contacts.push_back(e);
         if (e.begin && (e.trigger || e.speed > .3f)) // Slower: it only settles.
@@ -1295,6 +1355,10 @@ void Components::sendBack() { data->back = true; }
 void Components::checkpoint(Vec3 feet) { data->checkpoint = feet; }
 const std::optional<Vec3>& Components::checkpoint() const { return data->checkpoint; }
 void Components::press(Act act, bool held, std::string key) { data->acts[size_t(act)] = held, data->keys[size_t(act)] = std::move(key); }
+void Components::track(Vec3 from, Vec3 to, float radius) {
+    if (data->tracks)
+        data->tracks->press(from, to, std::clamp(radius, 0.f, 10.f));
+}
 void Components::rumble(float strong, float weak) {
     auto& r = data->rumble;
     r = {std::max(r.strong, strong), std::max(r.weak, weak)};

@@ -157,8 +157,10 @@ A level can have 8,192 objects. A large world is one level that loads others aro
 - Terrain plants cast no shadows from lamps. A Directional light in the list has no shadows; only the sun has.
 - Rain stops at objects that cast shadows, up to 20 m from the camera. It has no sound. Add the sound yourself.
 - Rain makes what lies open wet: darker, smoother, and with pools on flat ground. Full rain does this in 10 seconds, and it dries in 60. Below a roof it stays dry. Farther than 20 m from the camera, all is wet.
-- Snow lies on what faces up, first in patches and after 60 seconds of full snow as a whole cover. It melts in 120 seconds, or in 30 when it rains. A level that begins with snow begins white. The rules for roofs are those of the rain. Objects that move get snow too, and nothing leaves tracks.
+- Snow lies on what faces up, first in patches and after 60 seconds of full snow as a whole cover. It melts in 120 seconds, or in 30 when it rains. A level that begins with snow begins white. The rules for roofs are those of the rain. Objects that move get snow too.
 - Clouds move with the wind and hide the sun, the moon and the stars. They throw soft shadows that move over the ground: where the ground is dark, a cloud covers the sun. They do not show in reflections, and they do not make smoke and pictures darker.
+- The player leaves footprints in the snow that lies. Dynamic objects and objects that components move leave marks where they touch the ground. New snow fills the marks. They are gone farther than 32 m from the player, and after a save.
+- For a mark of your own, such as the wheel of a car or a character without a body, call `world->track(from, to, radius)` in a script. The points are on the ground.
 - Each level begins at its own `hour`.
 - To see the start `hour` and the rain while you edit, select **Developer → Overlays → Time and weather**. Lamps with a channel stay on in this view. The command `air 1` does the same.
 

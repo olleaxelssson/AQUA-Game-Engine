@@ -1863,6 +1863,53 @@ int run(int argc, char** argv) {
             back.send(3, true), back.step(1 / 120.f, &same);
             CHECK(back.on(3) && back.rumble().strong == 0)
         }
+        { // Tracks in the snow: depth, height, new snow, and a map that goes along.
+            Tracks t;
+            t.press({1, 0, 1}, {2, 0, 1}, .2f);
+            CHECK(t.depth({1.5f, 0, 1}) == 1 && t.depth({1.5f, .2f, 1}) == 1 && t.depth({1.5f, 1, 1}) == 0 && t.depth({1.5f, 0, 1.4f}) == 0)
+            const auto before = t.changed;
+            t.press({1, 0, 1}, {2, 0, 1}, .2f);
+            CHECK(t.changed == before)
+            t.press({1.5f, 3, 1}, {1.5f, 3, 1}, .1f); // On a bridge over it.
+            CHECK(t.depth({1.5f, 3, 1}) == 1 && t.depth({1.5f, 0, 1}) == 0 && t.depth({1.1f, 0, 1}) == 1)
+            t.center({-20, 0, 30});
+            CHECK(t.depth({1.1f, 0, 1}) == 1 && t.middleX() == -20 && t.middleZ() == 32)
+            t.press({-51.9f, 0, 1}, {-51.9f, 0, 1}, .5f), t.press({-60, 0, 1}, {-60, 0, 1}, .5f); // The second one is outside.
+            CHECK(t.depth({-51.7f, 0, 1}) == 1 && t.depth({12.1f, 0, 1}) == 0 && t.depth({4, 0, 1}) == 0)
+            for (int i = 0; i < 100; i++)
+                t.fill(.005f);
+            CHECK(std::abs(t.depth({1.1f, 0, 1}) - .5f) < .03f)
+            t.center({200, 0, 0}), t.center({0, 0, 0});
+            CHECK(t.depth({1.1f, 0, 1}) == 0)
+            // In a level: steps with room between them, one line of a box that slides, and nothing without snow.
+            for (bool snowy : {true, false}) {
+                Level l;
+                Object floor, sky, box, lift;
+                floor.model = box.model = lift.model = "@box", floor.body = Body::Fixed, floor.transform = {{0, -.5f, 0}, {}, {60, 1, 60}};
+                box.body = Body::Dynamic, box.transform.position = {5, .5f, 0}, box.friction = 0;
+                lift.body = Body::Fixed, lift.transform.position = {-5, 2, 0}, lift.components = {{"Move", {{"x", 0}, {"y", 0}, {"z", 3}, {"seconds", 1}}}};
+                if (snowy)
+                    sky.components = {{"Weather", {{"rain", 0}, {"snow", 1}}}};
+                l.objects = {floor, sky, box, lift};
+                Physics sim(l);
+                Components act(l, sim);
+                Character who(sim, {0, 0, 0});
+                sim.impulse(2, {0, 0, 4 * box.mass});
+                for (int i = 0; i < 120; i++)
+                    walk(who, {0, 0, 3}, {0, 0, 3}, false, 1 / 120.f), act.step(1 / 120.f, &who);
+                auto now = l;
+                auto air = act.light(now);
+                CHECK(bool(air && air->tracks) == snowy)
+                if (!snowy)
+                    continue;
+                int left = 0, right = 0, middle = 0, slid = 0, under = 0;
+                for (float z = .5f; z < 2.4f; z += .05f) {
+                    left += air->tracks->depth({-.11f, 0, z}) > .5f, right += air->tracks->depth({.11f, 0, z}) > .5f;
+                    middle += air->tracks->depth({0, 0, z}) > .5f, slid += air->tracks->depth({5, 0, z}) > .5f, under += air->tracks->depth({-5, 0, z}) > 0;
+                }
+                CHECK(left > 2 && left < 20 && right > 2 && right < 20 && middle == 0 && slid > 36 && under == 0)
+            }
+        }
         { // A state graph: the speed, a channel from any state, the end of a clip, a kept number, and more ways in one step.
             using When = StateGraph::When;
             StateGraph g;

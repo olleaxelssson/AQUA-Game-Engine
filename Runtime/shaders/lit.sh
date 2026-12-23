@@ -28,6 +28,13 @@ uniform vec4 u_emissive;
 uniform vec4 u_maps; // w: full texture radius in meters, zero uses automatic mip selection
 uniform vec4 u_fog;   // x density, y base height, z 1 / height falloff, w sun glow
 #include "clouds.sh"
+SAMPLER2D(s_tracks,14); // Marks in the snow, see Tracks in studio.hpp. x depth, y height.
+uniform vec4 u_tracks;  // xy the middle of the map, z on
+float trackAt(vec2 p,float height){
+    vec2 t=texture2DLod(s_tracks,p/64.0,0.0).xy;
+    float away=abs(fract((height+16.0)/32.0)-(t.y*255.0+0.5)/256.0);
+    return t.x*(1.0-smoothstep(0.3,0.5,min(away,1.0-away)*32.0)); // Not on a table over the marks.
+}
 #ifdef IMPOSTOR
 #include "impostor_sample.sh"
 #ifdef AFTER_DEPTH
@@ -177,8 +184,17 @@ void main(){
         base*=1.0-0.35*pool*(1.0-metal);
         // Snow lies on what faces up. It begins in patches and closes to a whole cover.
         float patches=0.6*spot(world.xz*0.8)+0.25*spot(world.zx*2.7)+0.15*spot(world.xz*9.0);
-        float snow=smoothstep(0.0,0.3,u_env.z*open*1.3-patches)*smoothstep(0.35,0.7,n.y);
-        base=mix(base,vec3_splat(0.92),snow);
+        float track=0.0;
+        vec2 slope=vec2(0.0,0.0);
+        float apart=max(abs(world.x-u_tracks.x),abs(world.z-u_tracks.y));
+        if(u_tracks.z>0.0&&u_env.z>0.0&&apart<30.0){
+            float keep=1.0-smoothstep(26.0,30.0,apart);
+            track=trackAt(world.xz,world.y)*keep;
+            slope=vec2(trackAt(world.xz+vec2(0.0625,0.0),world.y),trackAt(world.xz+vec2(0.0,0.0625),world.y))*keep-track;
+        }
+        float snow=smoothstep(0.0,0.3,u_env.z*open*(1.3-0.6*track)-patches)*smoothstep(0.35,0.7,n.y);
+        n=normalize(n+vec3(slope.x,0.0,slope.y)*1.2*snow); // A mark is about 8 cm deep.
+        base=mix(base,0.92*mix(vec3_splat(1.0),vec3(0.72,0.77,0.84),track),snow);
         rough=mix(rough,0.9,snow);
         metal*=1.0-snow;
         glow*=1.0-snow;

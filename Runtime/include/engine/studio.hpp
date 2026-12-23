@@ -1,12 +1,14 @@
 #pragma once
 #include "runtime.hpp"
 #include "terrain.hpp"
+#include <array>
 #include <condition_variable>
 #include <thread>
 #include <mutex>
 #include <future>
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
 namespace engine {
 class Jobs {
@@ -261,6 +263,27 @@ struct PostSettings {
     void validate() const; // Throws when a value is out of range.
     bool operator==(const PostSettings&) const = default;
 };
+// Marks in lying snow, in a square around the player. Components presses them, and Lighting draws them. The map repeats: a place
+// in the world always has the same cell, so nothing moves in it when the player walks.
+class Tracks {
+  public:
+    static constexpr int cells = 1024, tileCells = 64, tiles = cells / tileCells;
+    static constexpr float width = 64, cell = width / cells, tile = width / tiles; // Meters.
+    Tracks();
+    void center(Vec3 at);                        // Forgets what is farther away than half the width.
+    void press(Vec3 from, Vec3 to, float radius); // On the ground, along the way.
+    void fill(float part);                       // New snow: 1 fills the deepest mark.
+    float depth(Vec3 at) const;                  // 0 to 1. 0 also when the mark is on ground that is higher or lower.
+    float middleX() const { return float(tileX) * tile; }
+    float middleZ() const { return float(tileZ) * tile; }
+    // Two bytes for each cell: depth and height, see trackAt in lit.sh. A tile that changed has a new number, never used before.
+    std::vector<uint8_t> marks;
+    std::array<uint32_t, tiles * tiles> changed;
+
+  private:
+    int tileX = 0, tileZ = 0;
+    float owed = 0;
+};
 // Time of day and weather while a scene plays. The components Day and Weather set it.
 struct Air {
     float hour = -1;          // 0 to 24. Negative: the level's own sun and sky stay.
@@ -269,6 +292,7 @@ struct Air {
     float wet = 0;            // What lies open, 0 to 1. Rain makes it wet, and it dries after that.
     float white = 0;          // The snow that lies there, 0 to 1. It melts after the snowfall, and faster in rain.
     double seconds = 0;       // Moves the drops and the clouds.
+    std::shared_ptr<const Tracks> tracks; // Empty: nothing walked in the snow.
 };
 // What one emitter shows, see Emitter in component.hpp.
 struct Particles {

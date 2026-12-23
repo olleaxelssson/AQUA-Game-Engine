@@ -374,6 +374,8 @@ struct Lighting::Data {
     std::vector<Sprites> sprites;
     bgfx::VertexBufferHandle drops = BGFX_INVALID_HANDLE;
     static constexpr int mostDrops = 12000;
+    bgfx::TextureHandle tracks = BGFX_INVALID_HANDLE; // Air::tracks.
+    std::array<uint32_t, Tracks::tiles * Tracks::tiles> tracksSeen{};
     static constexpr float rainWidth = 24, roofWidth = 40; // Meters around the camera.
     Jobs* jobs = nullptr; // Of the last request.
     void startSky(const Level& level) {
@@ -1032,6 +1034,8 @@ struct Lighting::Data {
             bgfx::destroy(shadow);
         if (bgfx::isValid(lampShadow))
             bgfx::destroy(lampShadow);
+        if (bgfx::isValid(tracks))
+            bgfx::destroy(tracks);
         if (bgfx::isValid(drops))
             bgfx::destroy(drops);
         if (bgfx::isValid(lit))
@@ -1094,7 +1098,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
         .add(bgfx::Attrib::Tangent, 4, bgfx::AttribType::Float)
         .end();
     static_assert(sizeof(LitVertex) == 12 * sizeof(float));
-    for (auto key : {"s_base", "s_depth", "s_normal", "s_surface", "s_occlusion", "s_emission", "s_tex0", "s_tex1", "s_visible", "s_ao", "s_env", "s_weights", "s_layer0", "s_layer1", "s_layer2", "s_layer3", "s_lamps"})
+    for (auto key : {"s_base", "s_depth", "s_normal", "s_surface", "s_occlusion", "s_emission", "s_tex0", "s_tex1", "s_visible", "s_ao", "s_env", "s_weights", "s_layer0", "s_layer1", "s_layer2", "s_layer3", "s_lamps", "s_tracks"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Sampler);
     d.uniform["u_normalMtx"] = bgfx::createUniform("u_normalMtx", bgfx::UniformType::Mat4);
     d.uniform["u_cascadeVP"] = bgfx::createUniform("u_cascadeVP", bgfx::UniformType::Mat4, 3);
@@ -1104,7 +1108,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     for (auto key : {"u_lightPos", "u_lightDir", "u_lightColor", "u_lightCone"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4, 16);
     for (auto key : {"u_tintMetal", "u_eyeRough", "u_sunPower", "u_clouds", "u_lightCount", "u_cascade", "u_camForward", "u_shadowInfo", "u_emissive",
-                     "u_maps", "u_post", "u_texel", "u_depthProj", "u_ssao", "u_env", "u_fog", "u_ground", "u_grass", "u_impostor", "u_atlas", "u_frame", "u_sunColor", "u_drop", "u_fall"})
+                     "u_maps", "u_post", "u_texel", "u_depthProj", "u_ssao", "u_env", "u_fog", "u_ground", "u_grass", "u_impostor", "u_atlas", "u_frame", "u_sunColor", "u_drop", "u_fall", "u_tracks"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4);
     auto flags = BGFX_TEXTURE_RT | BGFX_SAMPLER_MIN_POINT | BGFX_SAMPLER_MAG_POINT | BGFX_SAMPLER_U_CLAMP |
                  BGFX_SAMPLER_V_CLAMP;
@@ -1219,7 +1223,25 @@ void Lighting::sky(const Level& level, Jobs& jobs) {
     } else
         d.startSky(level);
 }
-void Lighting::air(const Air& air) { data->air = air; }
+void Lighting::air(const Air& air) {
+    auto& d = *data;
+    d.air = air;
+    if (!air.tracks)
+        return;
+    auto& t = *air.tracks;
+    if (!bgfx::isValid(d.tracks))
+        d.tracks = bgfx::createTexture2D(Tracks::cells, Tracks::cells, false, 1, bgfx::TextureFormat::RG8);
+    constexpr int side = Tracks::tileCells;
+    for (int k = 0; k < Tracks::tiles * Tracks::tiles; k++)
+        if (d.tracksSeen[k] != t.changed[k]) {
+            d.tracksSeen[k] = t.changed[k];
+            const int x = k % Tracks::tiles * side, y = k / Tracks::tiles * side;
+            auto* memory = bgfx::alloc(side * side * 2);
+            for (int row = 0; row < side; row++)
+                std::copy_n(&t.marks[(size_t(y + row) * Tracks::cells + size_t(x)) * 2], side * 2, memory->data + row * side * 2);
+            bgfx::updateTexture2D(d.tracks, 0, 0, uint16_t(x), uint16_t(y), side, side, memory);
+        }
+}
 uint16_t Lighting::pictureOf(const std::string& file) const {
     auto it = data->images.find(file);
     return it == data->images.end() ? UINT16_MAX : it->second.idx;
@@ -1769,6 +1791,8 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             bgfx::setUniform(u.at("u_lampVP"), d.lampVP.data(), uint16_t(d.lampVP.size()));
         bgfx::setTexture(13, u.at("s_lamps"), lamps ? bgfx::getTexture(d.lampShadow) : d.images.at(""));
         bgfx::setUniform(u.at("u_sh"), d.sh, 9);
+        bgfx::setTexture(14, u.at("s_tracks"), d.air.tracks ? d.tracks : d.images.at(""));
+        vec4("u_tracks", d.air.tracks ? d.air.tracks->middleX() : 0, d.air.tracks ? d.air.tracks->middleZ() : 0, d.air.tracks ? 1.f : 0.f, 0);
         vec4("u_env", level.ambient, d.roof >= 0 ? std::clamp(d.air.wet, 0.f, 1.f) : 0.f, d.roof >= 0 ? std::clamp(d.air.white, 0.f, 1.f) : 0.f, 0);
         vec4("u_fog", d.fog[0], d.fog[1], d.fog[2], d.fog[3]);
     };

@@ -321,6 +321,23 @@ void exercise(const char* root, std::filesystem::path runtime) {
         auto patches = rainy(-9, {.white = .4f}), blanket = rainy(-9, {.white = 1}), bare = rainy(6, {.white = 1});
         std::cout << "snow lies .4/1/under a roof " << patches << " " << blanket << " " << bare << "\n";
         CHECK(patches > 500 && blanket > patches * 1.2f && bare == 0);
+        // Marks in the snow show on the ground, and not on snow that is higher.
+        auto tracks = std::make_shared<Tracks>();
+        tracks->press({-1, .1f, 1.5f}, {1, .1f, 1.5f}, .3f);
+        room.objects[1].transform.position.y = -9;
+        auto trodden = [&] {
+            light.air({.white = 1});
+            auto fresh = view(cam);
+            light.air({.white = 1, .tracks = tracks});
+            auto marked = view(cam);
+            light.air({});
+            return changed(fresh, marked);
+        };
+        const auto marks = trodden();
+        tracks->press({0, 3, 0}, {0, 3, 0}, 20);
+        const auto above = trodden();
+        std::cout << "marks in the snow/of another height " << marks << " " << above << "\n";
+        CHECK(marks > 500 && marks < sizePx * sizePx / 2 && above == 0);
         cam.target = {0, 5, 5};
         // Clouds: more of them cover more of the sky, the wind moves them, and nothing changes below the horizon.
         auto few = rainy(-9, {.clouds = .3f}), many = rainy(-9, {.clouds = .7f}), full = rainy(-9, {.clouds = 1});

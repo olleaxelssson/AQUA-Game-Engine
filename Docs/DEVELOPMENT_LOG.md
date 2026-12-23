@@ -2,6 +2,16 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-23 (83) — Tracks in the snow
+
+- The feet of the player, dynamic bodies and bodies that components move leave marks in the snow of **Weather**. Scripts can call `world->track(from, to, radius)`.
+- `Tracks` in `studio.hpp` is a map of 64 x 64 m around the player with cells of 6 cm. Each cell has a depth and a height, so a mark on the ground does not show on a table over it. The map goes to the graphics card in tiles, and only the tiles that changed.
+- New snow fills the marks. A full snowfall needs 60 seconds for the deepest one.
+- `Air::tracks` brings the map to `Lighting`, so the programs that call `Lighting::air` need no change.
+- Cost with 1920 x 1080 on an RTX 3050, Direct3D 11: 0.02 ms on the graphics card.
+- Passed: core, features, GPU tests on Direct3D 11, Vulkan and OpenGL, TestWeather, TestStudio, TestExport, TestDeveloper, TestLevels. Looked at footprints, a crate that slides and a ball that rolls in an exported game.
+- Not done: marks are not saved and are gone farther than 32 m from the player. Characters without a body leave none, except from a script. 2D levels have none.
+
 ## 2026-12-23 (82) — Clouds throw shadows
 
 - The clouds of **Weather** throw soft shadows that move over the ground and all objects. The ground reads the same noise as the sky, in the direction of the sun, so it is dark exactly where a cloud covers the sun. The noise is in `Runtime/shaders/clouds.sh`.
