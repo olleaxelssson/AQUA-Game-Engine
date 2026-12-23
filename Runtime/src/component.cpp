@@ -226,9 +226,9 @@ struct Clip : Behaviour {
     float fade, speed, length = 0, time = 0;
     Feet feet;
     bool loop, was = false, plays = false;
-    std::string name;
+    std::string name, bone;
     explicit Clip(const Component& c)
-        : clip(size_t(c.values.at("clip"))), when(int(c.values.at("when"))), channel(channelOf(c)), fade(c.values.at("fade")), speed(c.values.at("speed")), loop(c.values.at("loop") > 0) {}
+        : clip(size_t(c.values.at("clip"))), when(int(c.values.at("when"))), channel(channelOf(c)), fade(c.values.at("fade")), speed(c.values.at("speed")), loop(c.values.at("loop") > 0), bone(c.text) {}
     void start() override {
         auto names = world->clips(self);
         if (clip >= names.size())
@@ -237,6 +237,8 @@ struct Clip : Behaviour {
             throw std::runtime_error("choose a channel");
         if (when != Channel && !findComponent(world->object(self), "Avatar"))
             throw std::runtime_error("Rises, Falls and Lands need an Avatar on the same object");
+        if (auto bones = world->bones(self); !bone.empty() && std::find(bones.begin(), bones.end(), bone) == bones.end())
+            throw std::runtime_error("no bone " + bone);
         name = names[clip], length = world->clipLength(self, name) / speed;
     }
     void update(float dt) override {
@@ -258,7 +260,7 @@ struct Clip : Behaviour {
             plays &= time < length;
         time += dt;
         if (plays && !world->acts(self)) // The cutscene plays its clips.
-            world->cover(self, name, fade, speed, loop && when != Lands);
+            world->cover(self, name, fade, speed, loop && when != Lands, bone);
     }
     std::vector<float> save() const override { return {time, float(was), float(plays)}; }
     void load(const std::vector<float>& v) override { time = v.at(0), was = v.at(1) > 0, plays = v.at(2) > 0; }
@@ -660,7 +662,7 @@ std::vector<ComponentType>& types() {
          Needs::Nothing,
          makeBehaviour<Walk>},
         {"Clip",
-         "Plays a clip over those of Walk or Animate, such as a wave, a fall or a landing. Use one for each. The lowest in the list wins.",
+         "Plays a clip over those of Walk or Animate, such as a wave, a fall or a landing. Use one for each. The lowest in the list wins. With a bone, only that part of the body.",
          {{"clip", 0, 0, 255, true, "The number of the clip in the file, from 0"},
           {"when", 0, 0, 3, true, "When it plays. Rises, Falls and Lands: for the player, with an Avatar", "While a channel is on\0Rises\0Falls\0Lands\0"},
           {"channel", 0, 0, 64, true, "For: While a channel is on"},
@@ -668,7 +670,9 @@ std::vector<ComponentType>& types() {
           {"fade", .25f, 0, 10, false, "Seconds to blend to this clip"},
           {"speed", 1, .1f, 10, false, "1: as it was made"}},
          Needs::Nothing,
-         makeBehaviour<Clip>},
+         makeBehaviour<Clip>,
+         "",
+         true},
         {"Shape",
          "Changes a shape of an imported character over its clips, such as a smile. Use one for each shape. The lowest in the list wins.",
          {{"value", 1, -2, 2, false, "How much of the shape. 0: nothing, 1: all"},
@@ -818,6 +822,10 @@ void registerComponent(ComponentType type) {
             throw std::invalid_argument("Invalid field " + f.name + " of component " + type.name);
     types().push_back(std::move(type));
 }
+void keepComponents(size_t count) {
+    types().erase(types().begin() + ptrdiff_t(std::min(count, types().size())), types().end());
+    problems().clear();
+}
 Script::Script(ComponentType type) noexcept {
     auto name = type.name;
     try {
@@ -953,6 +961,7 @@ struct Components::Data {
     }
     std::map<size_t, Motion> motions;
     std::map<size_t, Motion::Layer> asked;                  // By cover(), in this step.
+    std::map<std::pair<size_t, std::string>, Motion::Layer> askedParts; // The same, for one bone and those below it.
     std::map<size_t, std::optional<Motion::Layer>> covered; // What animate() wants below it.
     void play(size_t object, const Motion::Layer& l) {
         auto& layers = motions[object].layers;
@@ -978,6 +987,16 @@ struct Components::Data {
             return true;
         });
         asked.clear();
+        for (auto& [i, motion] : motions)
+            for (auto& p : motion.parts) {
+                auto it = askedParts.find({i, p.bone});
+                p.wanted = p.wanted && it != askedParts.end() && it->second.clip == p.layer.clip && it->second.loop == p.layer.loop;
+                if (p.wanted)
+                    p.layer.speed = it->second.speed, askedParts.erase(it);
+            }
+        for (auto& [at, layer] : askedParts)
+            motions[at.first].parts.push_back({at.second, layer});
+        askedParts.clear();
     }
     std::map<size_t, std::shared_ptr<const Rig>> rigs; // Of the animated objects.
     const Rig& rig(size_t object) {
@@ -1155,6 +1174,11 @@ void Motion::step(float dt) {
     auto top = std::find_if(layers.rbegin(), layers.rend(), [](auto& l) { return l.weight >= 1; });
     if (top != layers.rend())
         layers.erase(layers.begin(), top.base() - 1);
+    for (auto& [bone, l, wanted] : parts) {
+        l.time += dt * l.speed;
+        l.weight = std::clamp(l.weight + (l.fade > 0 ? dt / l.fade : 1) * (wanted ? 1 : -1), 0.f, 1.f);
+    }
+    std::erase_if(parts, [](auto& p) { return !p.wanted && p.layer.weight <= 0; });
 }
 Components::~Components() = default;
 Air& Components::air() {
@@ -1302,11 +1326,21 @@ void Components::animate(size_t object, const std::string& clip, float fade, flo
     else
         data->play(object, layer);
 }
-void Components::cover(size_t object, const std::string& clip, float fade, float speed, bool loop) {
+std::vector<std::string> Components::bones(size_t object) const {
+    std::vector<std::string> out;
+    for (auto& name : data->rig(object).names)
+        if (!name.empty())
+            out.push_back(name);
+    return out;
+}
+void Components::cover(size_t object, const std::string& clip, float fade, float speed, bool loop, const std::string& bone) {
     if (!std::isfinite(speed) || !std::isfinite(fade))
         throw std::invalid_argument("Invalid speed or fade of the clip " + clip);
     clipLength(object, clip); // Throws for an unknown clip.
-    data->asked[object] = {clip, speed, fade, loop};
+    if (bone.empty())
+        data->asked[object] = {clip, speed, fade, loop};
+    else
+        data->askedParts[{object, bone}] = {clip, speed, fade, loop, 0, 0};
 }
 void Components::shape(size_t object, const std::string& name, float value, float weight) {
     if (!std::isfinite(value) || !std::isfinite(weight) || !data->rig(object).has(name))

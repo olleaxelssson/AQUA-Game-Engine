@@ -1619,7 +1619,7 @@ int run(int argc, char** argv) {
         CHECK(level.objects.size() == 4 && level.objects[0].name == "walker" && level.objects[0].components.size() == 1 && level.objects[0].model.empty())
         CHECK(level.objects[2].model.ends_with("walker.glb#pose1.0") && level.objects[3].model.ends_with("#pose1.1") && level.objects[3].material.color.r == .75f)
         auto rig = Rig::load(file);
-        CHECK(rig->clips.size() == 2 && rig->clips[0].name == "idle" && rig->find("walk") && rig->find("walk")->length == 1 && !rig->find("run"))
+        CHECK(rig->clips.size() == 3 && rig->clips[0].name == "idle" && rig->find("walk") && rig->find("walk")->length == 1 && !rig->find("run"))
         RigSkin skins[]{RigSkin::load(level.objects[2].model), RigSkin::load(level.objects[3].model)};
         auto posed = [&](const Motion& m) {
             std::vector<LitVertex> all, one;
@@ -1700,7 +1700,7 @@ int run(int argc, char** argv) {
         CHECK(isRigModel(loaded.objects[2].model) && loaded.objects[0].components == level.objects[0].components)
         Physics physics(loaded);
         Components parts(loaded, physics);
-        CHECK(parts.running() == 1 && parts.clips(0) == std::vector<std::string>({"idle", "walk"}) && parts.clips(4).empty())
+        CHECK(parts.running() == 1 && parts.clips(0) == std::vector<std::string>({"idle", "walk", "wave"}) && parts.clips(4).empty())
         auto before = posed(parts.motions().at(0));
         for (int i = 0; i < 360; i++) {
             if (i == 60 || i == 90)
@@ -1930,6 +1930,36 @@ int run(int argc, char** argv) {
                 l.objects[0].components = {{"Animate", {}}, {"Clip", wrong}};
                 Physics sim(l);
                 CHECK(Components(l, sim).running() == 1)
+            }
+        }
+        { // A Clip for one bone moves that arm and nothing else. It blends in and out, and the walk goes on.
+            Level l = loaded;
+            l.objects[0].components = {{"Animate", {{"clip", 1}}}, {"Clip", {{"clip", 2}, {"channel", 5}, {"fade", .5f}}, "", "r_arm"}, {"Clip", {{"clip", 2}, {"channel", 5}}, "", "tail"}};
+            Physics sim(l);
+            Components act(l, sim);
+            CHECK(act.running() == 2) // There is no tail.
+            auto& names = rig->names;
+            auto node = [&](const char* name) { return size_t(std::find(names.begin(), names.end(), name) - names.begin()); };
+            auto hand = [&](const Motion& m) { return rig->solve(m)[node("r_fore")].m[13]; };
+            float last = 0;
+            for (int i = 0; i < 240; i++) {
+                if (i == 10 || i == 130)
+                    act.send(5, i == 10);
+                act.step(1 / 60.f);
+                auto& m = act.motions().at(0);
+                Motion only{m.layers};
+                CHECK(m.layers.size() == 1 && m.layers[0].clip == "walk")
+                CHECK(m.parts.size() == (i >= 10 && i < 159 ? 1u : 0u) || i == 159)
+                std::vector<Rig::Node> a, b;
+                rig->solve(m, &a), rig->solve(only, &b);
+                for (size_t n = 0; n < a.size(); n++)
+                    if (n != node("r_arm") && n != node("r_fore"))
+                        CHECK(length(a[n].move - b[n].move) == 0 && a[n].turn.x == b[n].turn.x && a[n].turn.w == b[n].turn.w)
+                const float up = hand(m) - hand(only);
+                CHECK(i == 0 || std::abs(up - last) < .05f)
+                CHECK((i != 9 && i != 200) || up == 0)
+                CHECK(i != 100 || up > .4f)
+                last = up;
             }
         }
         std::cout << "glTF character passed\n";

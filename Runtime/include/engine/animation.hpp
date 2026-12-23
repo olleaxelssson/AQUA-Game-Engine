@@ -78,6 +78,7 @@ struct Rig {
         std::vector<Track> tracks;
     };
     std::vector<Node> rest;
+    std::vector<std::string> names; // Of the nodes. Empty: it has none.
     std::vector<int> parents;
     std::vector<size_t> order; // Parents first.
     std::vector<Clip> clips;

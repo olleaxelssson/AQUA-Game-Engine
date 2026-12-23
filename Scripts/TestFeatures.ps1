@@ -61,6 +61,10 @@ $features=@(
       click='Smiler';clicks='transform|material|slide:value value|Undo|text Shape|shape open|slide:value fade|Save'
       clicked='(?m) Shape 3 channel 1 fade (?!0\.2 )','(?m)^\d+ \d+ "open"$'
       moves={param($p) $p.Count -ge 10}} # The faces are compared in the pictures.
+    @{name='Wave';frame=120;edit='select Guard','component Clip fade 0.4';has='(?m)^5 Clip .*fade 0\.4','(?m)^5 2 "r_arm"$','(?m)^2 3 "r_arm"$'
+      click='Hero';clicks='transform|material|slide:value fade|Undo|text Clip|bone r_fore|slide:value speed|Save'
+      clicked='(?m)^2 Clip 3 channel 2 clip 2 speed ','(?m)^2 3 "r_fore"$'
+      moves={param($p) $p['Guard'][2] -gt 1 -and $p['Guard'][2] -lt 5}} # The arms are compared in the pictures.
     @{name='States';frame=200;edit='select Guard','component StateGraph face 0';has='(?m) StateGraph 1 face 0$','(?m)^2 1 "../Animations/Hero.states"$','(?m)^5 1 "../Animations/Guard.states"$'
       click='Hero';clicks='tools|state graph|state way 3|state end|state + State|state undo|state 4|state name|type:!|slide:state Speed|transform|slide:value distance|Save'
       clicked='(?m) Avatar 1 distance (?!3\.5)'

@@ -299,6 +299,7 @@ struct Studio : entry::AppI {
             for (WPARAM size : {ICON_BIG, ICON_SMALL})
                 PostMessageW(HWND(init.swapChain.nwh), WM_SETICON, size, LPARAM(icon));
         hostWindow = WNDPROC(SetWindowLongPtrW(HWND(init.swapChain.nwh), GWLP_WNDPROC, LONG_PTR(windowMessage)));
+        attempt([&] { loadScripts(); });
         gpu.emplace(engineRoot / "Runtime/shaders");
         gpu->request(level, jobs);
         if (!scripted && fs::exists(file)) {
@@ -388,8 +389,6 @@ struct Studio : entry::AppI {
             scalePercent = std::clamp(pref, smallest, largest);
         if (!automated && scaleFile >> before) // A second number: the scale to go back to from the big view.
             bigView = true, normalScale = std::clamp(before, smallest, largest);
-        for (auto& problem : scriptProblems())
-            error("scripts", "{}", problem);
         if (automated)
             for (int i = 1; i < argc; ++i) {
                 auto arg = std::string(argv[i]);
@@ -2303,6 +2302,7 @@ struct Studio : entry::AppI {
     bool update() override {
         if (entry::processWindowEvents(window, debug, resetFlags) || quitting)
             return false;
+        followScripts();
         toHub = fromHub && !hub;
         if (closing.exchange(false))
             closeProject();
@@ -2682,6 +2682,7 @@ struct Studio : entry::AppI {
                 MessageBoxA(nullptr, e.what(), "AQUA could not save", MB_OK | MB_ICONERROR);
             }
         settleSettings(MB_YESNO);
+        unloadScripts();
         info("studio", "Exit");
         gpu.reset();
         forgetCaches();

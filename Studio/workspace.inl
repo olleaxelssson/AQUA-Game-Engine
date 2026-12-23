@@ -132,7 +132,7 @@
         addCommand("Smaller interface", "Ctrl -", "search", [this] { zoomUi(-1); });
         addCommand("Larger interface", "Ctrl +", "search", [this] { zoomUi(1); });
         if (!sim)
-            addCommand("Build scripts", "", "play", [this] { rebuildAsked = true; });
+            addCommand("Build scripts", "", "play", [this] { buildScripts(); });
         addCommand("Editor settings", "", "settings", [this] { settingsOpen = true; });
         addCommand("Physics debugger", "", "magnet", [this] { physicsOpen = true; });
         if(project && !sim)addCommand("Campaign and sound", "", "sound",[this]{campaignOpen=true;});

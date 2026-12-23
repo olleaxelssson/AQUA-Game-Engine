@@ -816,6 +816,7 @@
             if (ui::MenuItem("Scripts", nullptr, scriptsOpen))
                 scriptsOpen = !scriptsOpen;
             check.mark("scripts");
+            check.mark("scripts");
             if (ui::MenuItem("Terrain", nullptr, terrainOpen))
                 terrainOpen = !terrainOpen;
             check.mark("terrain");

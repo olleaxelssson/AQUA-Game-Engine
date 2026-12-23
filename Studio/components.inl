@@ -1,21 +1,24 @@
     // Components in the Inspector: one header for each, a menu, and Add component with search. A script is a C++ file in
-    // GameScripts that registers a component type. Studio writes it, and RebuildStudio.cmd compiles it into Studio.
+    // GameScripts that registers a component type. AQUA writes it, and BuildScripts.cmd compiles all of them to build/GameScripts.dll.
     char componentQuery[41]{};
     std::optional<Component> copiedComponent;
     std::vector<std::string> scriptFiles; // Names in GameScripts. Read when the Add component list opens.
+    // The scripts call the engine in this program, so their file can be replaced while nothing plays.
+    HMODULE scriptCode = nullptr;
+    fs::path scriptCopy; // The build cannot write to a file in use, so a copy is loaded.
+    fs::file_time_type scriptsBuilt{};
+    HANDLE scriptBuild = nullptr; // The build that runs.
+    bool scriptsReady = false;    // Built, and not loaded yet.
+    const size_t builtInTypes = componentTypes().size();
     bool rebuildAsked = false, quitting = false, showBody = false; // showBody: open the Body section.
     fs::path scriptFile(const std::string& name) const { return engineRoot / "GameScripts" / (name + ".cpp"); }
-    // The file is new or changed since this Studio was built.
+    // The file is new or changed since the scripts were built.
     bool needsBuild(const std::string& name) const {
         std::error_code ec;
         auto changedAt = fs::last_write_time(scriptFile(name), ec);
         if (ec)
             return false;
-        static const auto built = [] {
-            std::error_code none;
-            return fs::last_write_time(launch::program(), none);
-        }();
-        return !findComponent(name) || changedAt > built;
+        return !findComponent(name) || changedAt > scriptsBuilt;
     }
     void editScript(const std::string& name) {
         auto path = scriptFile(name).wstring();
@@ -120,8 +123,13 @@
                 }
                 if (!any)
                     hint(scriptQuery[0] ? "No script matches." : "Make one with New script in Add component.");
-                if (files && button("Build scripts", "wrench", Look::Filled, ui::GetContentRegionAvail().x / s))
-                    rebuildAsked = true;
+                if (files) {
+                    ui::BeginDisabled(scriptBuild);
+                    if (button(scriptBuild ? "Building..." : "Build scripts", "wrench", Look::Filled, ui::GetContentRegionAvail().x / s))
+                        attempt([&] { buildScripts(); });
+                    ui::EndDisabled();
+                    check.mark("build scripts");
+                }
             };
             list("Yours", true);
             list("Built in", false);
@@ -145,8 +153,84 @@
         info("scripts", "Made {}", path.string());
         editScript(name);
     }
-    // Saves, closes Studio, and starts the script that builds it and opens it again.
+    void unloadScripts() {
+        keepComponents(builtInTypes); // First: their code is in the file.
+        if (scriptCode)
+            FreeLibrary(std::exchange(scriptCode, nullptr));
+        std::error_code ec;
+        fs::remove(scriptCopy, ec);
+    }
+    void loadScripts() {
+        auto from = engineRoot / "build/GameScripts.dll";
+        if (!fs::exists(from))
+            from = launch::program().parent_path() / "build/GameScripts.dll";
+        if (!fs::exists(from)) {
+            warn("scripts", "Your scripts are not built. Select Tools > Scripts > Build scripts.");
+            return;
+        }
+        static int count = 0;
+        auto copy = fs::temp_directory_path() / std::format("AQUA-scripts-{}-{}.dll", GetCurrentProcessId(), count++);
+        fs::copy_file(from, copy, fs::copy_options::overwrite_existing);
+        unloadScripts();
+        scriptCopy = copy, scriptsBuilt = fs::last_write_time(from);
+        scriptCode = LoadLibraryW(copy.c_str()); // Each Script in it registers its type.
+        if (!scriptCode)
+            throw std::runtime_error(std::format("Cannot load the scripts (error {}). Close AQUA and run Scripts/BuildStudio.cmd.", GetLastError()));
+        for (auto& problem : scriptProblems())
+            error("scripts", "{}", problem);
+    }
+    fs::path scriptLog() const { return engineRoot / "build/scripts.log"; }
     void buildScripts() {
+        if (scriptBuild)
+            return;
+        auto tool = engineRoot / "Scripts" / "BuildScripts.cmd";
+        if (!fs::exists(tool))
+            throw std::runtime_error("Missing " + tool.string());
+        wchar_t shell[MAX_PATH]{};
+        GetSystemDirectoryW(shell, MAX_PATH);
+        auto program = fs::path(shell) / "cmd.exe";
+        auto line = std::format(L"\"{}\" /d /s /c \"\"{}\" > \"{}\" 2>&1 < nul\"", program.wstring(), tool.wstring(), scriptLog().wstring());
+        STARTUPINFOW start{sizeof(start)};
+        PROCESS_INFORMATION process{};
+        if (!CreateProcessW(program.c_str(), line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, engineRoot.c_str(), &start, &process))
+            throw std::runtime_error("Cannot start " + tool.string());
+        CloseHandle(process.hThread);
+        scriptBuild = process.hProcess;
+        message = "Building scripts. You can go on.";
+    }
+    // Once each frame: loads the scripts after a build, but not during play.
+    void followScripts() {
+        if (scriptBuild && WaitForSingleObject(scriptBuild, 0) == WAIT_OBJECT_0) {
+            DWORD code = 1;
+            GetExitCodeProcess(scriptBuild, &code);
+            CloseHandle(std::exchange(scriptBuild, nullptr));
+            scriptsReady = code == 0;
+            if (scriptsReady && sim)
+                message = "Scripts built. They load when you stop.";
+            if (!scriptsReady) {
+                message = "The scripts have an error. See the console. The last build still runs.";
+                std::ifstream in(scriptLog());
+                int errors = 0;
+                for (std::string text; std::getline(in, text) && errors < 10;)
+                    if (text.find("error C") != text.npos || text.find("error LNK") != text.npos) {
+                        error("scripts", "{}", text.substr(0, 500)), errors++;
+                        rebuildAsked |= text.find("AQUA.exe") != text.npos; // The engine changed too, and Windows does not replace a program that runs.
+                    }
+                if (!errors)
+                    error("scripts", "The build failed. See {}", scriptLog().string());
+            }
+        }
+        if (scriptsReady && !sim) {
+            scriptsReady = false;
+            attempt([&] {
+                loadScripts();
+                message = "Scripts loaded";
+                info("scripts", "Loaded {} scripts", componentTypes().size() - builtInTypes);
+            });
+        }
+    }
+    // Saves, closes AQUA, and starts the script that builds it and opens it again.
+    void rebuildStudio() {
         auto tool = engineRoot / "Scripts" / "RebuildStudio.cmd";
         if (automated || sim)
             throw std::runtime_error("Stop the simulation first");
@@ -168,21 +252,21 @@
     }
     void rebuildDialog() {
         if (std::exchange(rebuildAsked, false))
-            ui::OpenPopup("Build scripts");
-        Dialog dialog("Build scripts", strong);
+            ui::OpenPopup("Build AQUA");
+        Dialog dialog("Build AQUA", strong);
         if (!dialog)
             return;
-        ui::TextWrapped("AQUA saves the scene and closes. A window shows the build. Then AQUA opens again with the same scene.");
+        ui::TextWrapped("The engine changed too, and AQUA cannot replace itself while it runs. AQUA saves the scene and closes. A window shows the build. Then AQUA opens again with the same scene.");
         ui::Spacing();
         const int answer = dialog.answers(*this, {{"Cancel", "keep scripts"}, {"Build and reopen", "build and reopen", Look::Primary}});
         if (answer < 0)
             return;
         ui::CloseCurrentPopup();
         if (answer)
-            attempt([&] { buildScripts(); });
+            attempt([&] { rebuildStudio(); });
     }
     struct RigNames {
-        std::vector<std::string> clips, shapes;
+        std::vector<std::string> clips, shapes, bones;
     };
     std::map<std::string, RigNames> rigNames; // By file.
     const RigNames* rigBelow(int object) {
@@ -195,6 +279,7 @@
                             auto rig = Rig::load(names->first); // Outside the loop, which would not keep it.
                             for (auto& clip : rig->clips)
                                 names->second.clips.push_back(clip.name);
+                            std::copy_if(rig->names.begin(), rig->names.end(), std::back_inserter(names->second.bones), [](auto& n) { return !n.empty(); });
                             for (auto& node : rig->shapes)
                                 for (auto& shape : node)
                                     if (auto& all = names->second.shapes; std::find(all.begin(), all.end(), shape) == all.end())
@@ -214,24 +299,31 @@
     void componentText(Component& c, float label) {
         ui::PushID("text");
         ui::AlignTextToFramePadding();
-        ui::TextDisabled("%s", c.type == "Slider" ? "name" : c.type == "Shape" ? "shape" : c.type == "Agent" ? "goal" : "text");
+        ui::TextDisabled("%s", c.type == "Slider" ? "name" : c.type == "Shape" ? "shape" : c.type == "Clip" ? "bone" : c.type == "Agent" ? "goal" : "text");
         ui::SameLine(label);
         ui::SetNextItemWidth(-1);
-        if (c.type == "Shape") {
-            auto* names = rigBelow(selected);
-            if (ui::BeginCombo("##value", c.text.empty() ? "Choose..." : c.text.c_str())) {
-                if (!names || names->shapes.empty())
+        if (c.type == "Shape" || c.type == "Clip") {
+            const bool shape = c.type == "Shape";
+            const char* none = shape ? "Choose..." : "Whole body";
+            if (ui::BeginCombo("##value", c.text.empty() ? none : c.text.c_str())) {
+                auto* names = rigBelow(selected);
+                auto choices = !names ? std::vector<std::string>{} : shape ? names->shapes : names->bones;
+                if (!shape)
+                    choices.insert(choices.begin(), "");
+                if (choices.empty())
                     ui::TextDisabled("The model has no shapes (morph targets)");
-                else
-                    for (auto& name : names->shapes)
-                        if (ui::Selectable(name.c_str(), name == c.text) && name != c.text) {
-                            history(level);
-                            c.text = name;
-                        } else
-                            check.mark("shape " + name);
+                for (auto& name : choices) {
+                    if (ui::Selectable(name.empty() ? none : name.c_str(), name == c.text) && name != c.text) {
+                        history(level);
+                        c.text = name;
+                    }
+                    check.mark((shape ? "shape " : "bone ") + name);
+                }
                 ui::EndCombo();
             }
-            check.mark("text Shape");
+            check.mark("text " + c.type);
+            if (!shape)
+                ui::SetItemTooltip("Only this bone and those below it, such as an arm. The rest of the body goes on.");
             ui::PopID();
             return;
         }
@@ -497,8 +589,10 @@
             if (open) {
                 if (script && needsBuild(c.type)) {
                     ui::TextWrapped(type ? "The script changed after the last build." : "New script. Build it to run it.");
-                    if (ui::Button("Build scripts"))
-                        rebuildAsked = true;
+                    ui::BeginDisabled(scriptBuild);
+                    if (ui::Button(scriptBuild ? "Building...###build" : "Build scripts###build"))
+                        attempt([&] { buildScripts(); });
+                    ui::EndDisabled();
                     ui::SameLine();
                     if (ui::Button("Edit"))
                         editScript(c.type);

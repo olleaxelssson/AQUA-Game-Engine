@@ -55,7 +55,7 @@ To use a key and not a plate, give an object **Press** in place of Switch, and t
 | Vanish | Goes away after a touch | `delay`, `back` to return after some seconds. 0: never |
 | Animate | Plays a clip of an imported character | See **Animate a character** below |
 | Walk | Makes an imported character stand, walk and run as fast as it moves | `stand`, `walk` and `run`: the numbers of the clips. `run` -1: none. `jump`: the clip in the air, for an Avatar. -1: none. `pace` and `sprint`: the speed in meters per second that fits the walk and the run clip. `fade`, `face`: turn to where it goes |
-| Clip | Plays a clip over those of Walk or Animate | `when`: While a channel is on, Rises, Falls or Lands. `loop`, `channel`, `fade`, `speed`. See **Animate a character** below |
+| Clip | Plays a clip over those of Walk or Animate, for the whole body or a part of it | `bone`: only this bone and those below it. `when`: While a channel is on, Rises, Falls or Lands. `loop`, `channel`, `fade`, `speed`. See **Animate a character** below |
 | Animator | Moves, turns and scales the object with keys from a file. See **Animate an object** in [Studio-tools.md](Studio-tools.md) | `anim`: the file. `loop`, `speed`, `channel` |
 | Shape | Changes a shape of an imported character, such as a smile | The name of the shape. `value`: 1 is all of it. `channel` 0: always. `fade`: seconds. See **Move a face** below |
 | StateGraph | Chooses the clip with a graph of states. Use it in place of Walk | The `.states` file. `face`: turn to where it goes. See **Draw a state graph** below |
@@ -197,15 +197,18 @@ A script is a C++ file in `GameScripts/` that makes one component type.
 1. Select an object and click **Add component**.
 2. Type a new name, for example `Bounce`, and select **New script Bounce**. Studio makes `GameScripts/Bounce.cpp`, adds it to the object and opens the file.
 3. Write your code and save the file. The new file is a full example that moves the object up and down.
-4. Click **Build scripts** on the component, then **Build and reopen**. Studio saves the scene and closes. A window shows the build. Then Studio opens with the same scene.
+4. Click **Build scripts** on the component or in **Tools → Scripts**. AQUA stays open, and you can continue to work. The status line shows **Scripts loaded** when the new code is there.
 5. Click **Play**.
 
-- If the build fails, the window shows the file and the line. Press a key to open Studio without the change.
+- If the build fails, the Console shows the file and the line. The last good scripts continue to work.
+- If you build during play, the new scripts load when you click **Stop**.
+- If you changed the engine too, AQUA asks to close, build and open again.
+- `Scripts/BuildScripts.cmd` builds the scripts for AQUA (`build/GameScripts.dll`) and for exported games (`Player.exe`).
 - An object keeps a script that is not built. It does nothing until the build is complete.
 - To delete a script, remove it from the objects, delete the file and build again.
 - Fields hold numbers. A type can also use one file: set `ComponentType::file` to its extension and read `Component::file`. A whole number from 0 to 1 is a check box.
 - The command `script Bounce` does step 2.
-- The build needs the Visual Studio build tools, as `Scripts/BuildStudio.cmd` does.
+- The build needs the Visual Studio build tools, and one earlier run of `Scripts/BuildStudio.cmd`.
 
 ## Write a type in your own program
 
@@ -374,6 +377,7 @@ A state graph chooses the clip of a character: stand, walk, run, jump, land. The
 4. To add more states, such as a wave, a fall or a landing, add one **Clip** for each. Choose its `clip` and `when`.
    - The lowest active Clip in the list wins. When it ends, the clip of Walk or Animate continues.
    - **While a channel is on** needs a `channel`, for example from a Press or a Switch. Without `loop`, the channel only starts the clip, and the clip plays one time to its end.
+   - To move only a part of the body, such as an arm that waves during a walk, choose its `bone`. Only the bones with keys in the clip move. Such a Clip also goes over one for the whole body. The example is the level `Wave` in `Projects/Examples`.
    - **Rises**, **Falls** and **Lands** need an Avatar on the same object. Lands plays one time, after more than 0.3 seconds in the air.
-5. To choose clips in a script, remove Animate and call `world->animate(self, "walk")`. The engine blends from the clip that plays now. `world->clips(self)` gives the names. `world->cover(self, "wave")` in each step plays a clip over the others.
+5. To choose clips in a script, remove Animate and call `world->animate(self, "walk")`. The engine blends from the clip that plays now. `world->clips(self)` gives the names. `world->cover(self, "wave")` in each step plays a clip over the others. `world->cover(self, "wave", .25f, 1, true, "r_arm")` does it for one arm, and `world->bones(self)` gives the names.
 6. In your own program, draw the level that `Animations::shown` returns. It also hides the objects in `Components::hidden`.

@@ -214,13 +214,11 @@ std::vector<Matrix> Rig::solve(const Motion& motion, std::vector<Node>* blended)
     if (held && !blended)
         return motion.nodes;
     auto now = rest;
-    bool first = true;
-    for (auto& layer : motion.layers) {
+    auto play = [&](const Motion::Layer& layer, float w, std::vector<Node> next, const std::string& bone = {}) {
         auto* clip = find(layer.clip);
         if (!clip)
-            continue;
+            return false;
         float time = layer.loop && clip->length > 0 ? layer.time - std::floor(layer.time / clip->length) * clip->length : layer.time;
-        auto next = rest; // A bone without keys in this clip goes back to rest.
         for (auto& t : clip->tracks) {
             auto v = sample(t, time);
             auto& n = next[t.node];
@@ -231,14 +229,25 @@ std::vector<Matrix> Rig::solve(const Motion& motion, std::vector<Node>* blended)
             else
                 (t.part == Part::Move ? n.move : n.scale) = {v.x, v.y, v.z};
         }
-        float w = std::exchange(first, false) ? 1 : ease(layer.weight);
-        for (size_t i = 0; i < now.size(); i++) {
+        std::vector<char> inside(now.size(), bone.empty());
+        for (auto i : order) {
+            if (!inside[i])
+                inside[i] = names[i] == bone || (parents[i] >= 0 && inside[parents[i]]);
+            if (!inside[i])
+                continue;
             auto &a = now[i], &b = next[i];
             a.move = mix(a.move, b.move, w), a.turn = slerp(a.turn, b.turn, w), a.scale = mix(a.scale, b.scale, w);
             for (size_t s = 0; s < a.shapes.size(); s++)
                 a.shapes[s] = mix(a.shapes[s], b.shapes[s], w);
         }
-    }
+        return true;
+    };
+    bool first = true;
+    for (auto& layer : motion.layers) // A bone without keys in the clip goes back to rest.
+        if (play(layer, first ? 1 : ease(layer.weight), rest))
+            first = false;
+    for (auto& part : motion.parts) // Here it stays as it is.
+        play(part.layer, ease(part.layer.weight), now, part.bone);
     if (blended)
         *blended = now;
     if (held)

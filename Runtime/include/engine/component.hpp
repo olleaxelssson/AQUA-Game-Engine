@@ -74,6 +74,7 @@ struct ComponentType {
 // Spin, Move, Switch, Press, Push, Vanish, Animate, Walk, Clip, StateGraph, Shape, Avatar, Cutscene, Exit, Remember, Region, Day, Weather, Motor, Spring, Break, Animator, Particles, Ragdoll and those of interface.hpp and navigation.hpp, then the program's own. Call registerComponent before play, on the main thread.
 const std::vector<ComponentType>& componentTypes();
 void registerComponent(ComponentType type);
+void keepComponents(size_t count); // Forgets the types after the first ones, and scriptProblems. For a program that loads its scripts again.
 const ComponentType* findComponent(const std::string& name); // Null when this program does not have it.
 template <class T> std::unique_ptr<Behaviour> makeBehaviour(const Component& c) { return std::make_unique<T>(c); }
 // Registers a type when the program starts: one global in each file of GameScripts. A fault does not stop the program;
@@ -98,12 +99,18 @@ struct Motion {
         float time = 0, weight = 1;
     };
     std::vector<Layer> layers;
+    struct Part { // Over the layers, for this bone and those below it.
+        std::string bone;
+        Layer layer;
+        bool wanted = true; // Else it goes away.
+    };
+    std::vector<Part> parts;
     std::vector<Matrix> nodes; // Not empty: a ragdoll holds the bones here, see Rig::solve.
     struct Shape {
         float value, weight; // weight 1: this value. 0: that of the clips.
     };
     std::map<std::string, Shape> shapes; // By name, over the clips.
-    bool moves() const { return !layers.empty() || !nodes.empty(); } // Else a motion above it can move the bones.
+    bool moves() const { return !layers.empty() || !parts.empty() || !nodes.empty(); } // Else a motion above it can move the bones.
     void step(float seconds);
 };
 
@@ -189,8 +196,10 @@ class Components {
     // again with the clip that plays only sets the speed.
     void animate(size_t object, const std::string& clip, float fade = .25f, float speed = 1, bool loop = true);
     // In this step only, over what animate() wants. The last call wins. When the calls stop, the clip of animate() comes back.
-    void cover(size_t object, const std::string& clip, float fade = .25f, float speed = 1, bool loop = true);
+    // bone: only this one and those below it, and only where the clip has keys. It also goes over a clip for the whole body.
+    void cover(size_t object, const std::string& clip, float fade = .25f, float speed = 1, bool loop = true, const std::string& bone = {});
     std::vector<std::string> clips(size_t object) const;
+    std::vector<std::string> bones(size_t object) const;
     // In this step only: a shape of the face or body, such as smile, over the clips. weight: 0 is what the clips want, 1 is value.
     void shape(size_t object, const std::string& name, float value, float weight = 1);
     float clipLength(size_t object, const std::string& clip) const; // In seconds.

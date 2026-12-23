@@ -1,4 +1,4 @@
-"""Writes walker.glb: a figure with bones, soft joints and the clips idle and walk. For tests and as a sample.
+"""Writes walker.glb: a figure with bones, soft joints and the clips idle, walk and wave. For tests and as a sample.
 
 Run from this folder: python make_walker.py. Uses only the standard library. Output is deterministic.
 Like files from other tools, its bones are below a node that is turned and a hundred times smaller.
@@ -81,7 +81,7 @@ def primitive(mesh, material):
 H = math.sqrt(.5)
 def turn(axis, degrees):
     a = math.radians(degrees) / 2
-    return [math.sin(a) if axis == "x" else 0, math.sin(a) if axis == "y" else 0, 0, math.cos(a)]
+    return [math.sin(a) if axis == "x" else 0, math.sin(a) if axis == "y" else 0, math.sin(a) if axis == "z" else 0, math.cos(a)]
 def times(a, b):
     ax, ay, az, aw = a
     bx, by, bz, bw = b
@@ -104,7 +104,7 @@ for name, parent, at in BONES:
     nodes.append(n)
 binds = [[100, 0, 0, 0, 0, 100, 0, 0, 0, 0, 100, 0, -x * 100, -y * 100, -z * 100, 1] for _, _, (x, y, z) in BONES]
 
-def clip(name, length, count, turns, lift):
+def clip(name, length, count, turns, lift=None):
     at = accessor([length * k / count for k in range(count + 1)], "SCALAR")
     samplers, channels = [], []
     def track(bone, path, kind, values):
@@ -113,7 +113,8 @@ def clip(name, length, count, turns, lift):
     phases = [2 * math.pi * k / count for k in range(count + 1)]
     for bone, (axis, angle) in turns.items():
         track(bone, "rotation", "VEC4", [times(upright, turn(axis, angle(p))) if bone == "hips" else turn(axis, angle(p)) for p in phases])
-    track("hips", "translation", "VEC3", [hips(0, .95 + lift(p), 0) for p in phases])
+    if lift:
+        track("hips", "translation", "VEC3", [hips(0, .95 + lift(p), 0) for p in phases])
     return {"name": name, "samplers": samplers, "channels": channels}
 sin = math.sin
 idle = clip("idle", 2, 16, {
@@ -127,13 +128,14 @@ walk = clip("walk", 1, 24, {
     "l_foot": ("x", lambda p: -8 * sin(p)), "r_foot": ("x", lambda p: 8 * sin(p)),
     "l_arm": ("x", lambda p: -26 * sin(p)), "r_arm": ("x", lambda p: 26 * sin(p)),
     "l_fore": ("x", lambda p: -24 + 10 * sin(p)), "r_fore": ("x", lambda p: -24 - 10 * sin(p))}, lambda p: .02 * math.cos(2 * p) - .03)
+wave = clip("wave", 1, 16, {"r_arm": ("z", lambda p: -150), "r_fore": ("z", lambda p: 25 * sin(p))})  # Only the arm has keys.
 
 document = {"asset": {"version": "2.0", "generator": "Engine make_walker.py"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": nodes,
             "meshes": [{"name": "Body", "primitives": [primitive(clothes, 0), primitive(skin, 1)]}],
             "materials": [{"name": "Clothes", "pbrMetallicRoughness": {"baseColorFactor": [.09, .3, .42, 1], "metallicFactor": 0, "roughnessFactor": .8}},
                           {"name": "Skin", "pbrMetallicRoughness": {"baseColorFactor": [.75, .45, .3, 1], "metallicFactor": 0, "roughnessFactor": .6}}],
             "skins": [{"joints": [i + 2 for i in range(len(BONES))], "skeleton": 2, "inverseBindMatrices": accessor(binds, "MAT4")}],
-            "animations": [idle, walk], "accessors": accessors, "bufferViews": views}
+            "animations": [idle, walk, wave], "accessors": accessors, "bufferViews": views}
 while len(buffer) % 4:
     buffer.append(0)
 document["buffers"] = [{"byteLength": len(buffer)}]

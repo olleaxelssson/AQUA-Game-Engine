@@ -2,6 +2,27 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-23 (78) — Scripts load while AQUA is open
+
+- **Before:** the scripts were a part of AQUA.exe, so a change closed AQUA, built it and opened it again.
+- **Now:** `build/GameScripts.dll` has the scripts. AQUA loads a copy of it at the start and after each build. The scripts call the engine in AQUA.exe, so there is one engine and one list of types. `Studio/exports.cmake` chooses the 823 engine functions that AQUA.exe shares. It uses `cmake -E __create_def`, which CMake has for its own use, so look here first if a new CMake breaks the build.
+- `keepComponents` forgets the types of the old file before it goes away. The swap waits until play stops.
+- Exported games still have the scripts in the program. Each script build also makes `Player.exe`, so an export has the same scripts.
+- A build after a change in one script takes 6 seconds, from the click to the new files.
+- Passed: `Scripts/TestScripts.ps1` (new script, a change during play, an error), a real build while AQUA was open, core and features tests, TestDeveloper, TestStudio, TestCreate, TestLaunch, TestExport, TestColliders.
+- Not tested: a click on Build scripts with the real build in one run (the test uses ready files), and the question to close AQUA after a change in the engine.
+- Known: if AQUA crashes, a copy of the scripts (60 KB) stays in the temporary folder.
+
+## 2026-12-23 (77) — Wave while walking
+
+- **Engine.** `Motion::parts` play a clip over the others for one bone and those below it. They blend in and out, and the clip for the whole body goes on. `Components::cover` has a `bone`, and `Components::bones` gives the names.
+- A bone without keys in the clip keeps the pose of the body. For the whole body it goes back to rest, as before.
+- **Fixed.** The characters in the example levels States and Navigation walked backwards, because their meshes did not have the half turn that import gives.
+- **AQUA.** The component Clip has a list of bones. **Whole body** is the first choice, and old levels have that.
+- The sample `walker.glb` has a new clip `wave`, with keys for one arm. The clips idle and walk did not change. New example level `Wave`.
+- Passed: core, features and GPU tests; TestFeatures Wave, Faces, Ragdoll, States and Navigation; TestCharacter, TestCutscene, TestStudio.
+- Not tested: a character from another tool, and two Clips on bones where one is below the other. There, the one that began last wins.
+
 ## 2026-12-23 (76) — Faces that move
 
 - **Import.** glTF morph targets come in as shapes with their names, also from a file without bones and from sparse data. Such a mesh is now part of a character: it gets an object at the top and Animate. Levels that have the mesh from before still load and do not change.

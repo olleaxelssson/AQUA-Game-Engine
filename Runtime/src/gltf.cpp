@@ -254,6 +254,7 @@ std::shared_ptr<const Rig> Rig::load(const std::string& path) {
     for (size_t i = 0; i < d.nodes_count; i++) {
         auto& n = d.nodes[i];
         auto& node = out->rest.emplace_back();
+        out->names.push_back(n.name ? n.name : "");
         out->parents.push_back(n.parent ? int(cgltf_node_index(&d, n.parent)) : -1);
         if (n.has_matrix) { // Joints with a clip have no matrix.
             Matrix local;
