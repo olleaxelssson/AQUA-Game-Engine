@@ -34,19 +34,21 @@ The player sees through the eyes of the character. To show the character from be
 | R | Y | Reload: a WeaponComponent with a magazine, and turns a piece of a GridPlacementComponent |
 | C | B | Crouch and slide: a level with a CrouchComponent. A spaceship goes down |
 | Right mouse button | RB | Aim: CameraZoomComponent and LockOnCameraComponent |
-| Esc | Start | Menu: Resume, Controls, Settings, New game, Quit |
+| Esc | Start | Menu: Resume, Controls, Settings, Saved games, New game, Quit |
 
 Players can choose other keys in the menu, under **Controls**. The game saves them in `%APPDATA%\<name>\Controls.txt`, in the format of [Input.md](Input.md).
 
 **Settings** has the sound, the speed of the mouse, the field of view, the vibration of the controller, the quality, the size of the textures (see [Textures.md](Textures.md)), the screen's rate and full screen. The game saves them in `Settings.txt`, in the same folder. **Quality: Low** has no ambient occlusion, no bloom and no smoothing, and shows distant models with fewer triangles.
 
-The game saves by itself, and goes on at the same place the next time. It saves when the menu opens, at the entrance to another level, once each minute, and when the player quits. **New game** in the menu begins again.
+The game saves by itself, and goes on at the same place the next time. It saves when the menu opens, at the entrance to another level, once each minute, and when the player quits. **New game** in the menu begins again and replaces the saved game that is played.
 
-- The file is `%APPDATA%\<name>\Progress.txt`. There is one for each game and each Windows user.
+**Saved games** in the menu has three places, each with its level and time. Click another one to save this game and go on with that one. An empty place begins a new game. The next start goes on with the one that was played last.
+
+- The files are `Progress.txt`, `Progress 2.txt` and `Progress 3.txt` in `%APPDATA%\<name>`, for each Windows user.
 - It has the level, the place of the player, the kept values, and what moved, vanished or was switched, also in regions.
 - If you export again with changed levels, players begin at the start of the game. The kept values stay.
-- If the file is damaged, the game begins at the start and renames the file to `Progress.txt.broken`.
-- If a game stops with an error each time it starts, delete `Progress.txt`.
+- If the file is damaged, the game begins at the start and adds `.broken` to the name of the file.
+- If a game stops with an error each time it starts, delete the newest of these files.
 - A script that must remember something needs `save` and `load`, see [Components.md](Components.md).
 
 A player who falls 60 m below the start goes back to the start. Start the program with `--vk` or `--gl` to use Vulkan or OpenGL.

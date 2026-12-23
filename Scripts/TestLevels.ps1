@@ -94,7 +94,7 @@ try{
         $ends[$api]=[IO.File]::ReadAllLines("$($r.cwd)/Progress.txt")
         if($ends[$api][1] -notmatch '"game.level"' -or $ends[$api][-1] -ne 'END'){throw "$api did not save: $($ends[$api][1])"}
         if($api -eq 'vk'){Copy-Item "$($r.cwd)/Progress.txt" "$root/kept.txt"}
-        Start-Game $api 'on' 505
+        Start-Game $api 'on' 701
     }
     $games | ForEach-Object {$null=$_.process.WaitForExit(40000)}
     foreach($r in $games){
@@ -104,6 +104,11 @@ try{
         if([math]::Abs([double]$a[1]-[double]$feet[0]) -gt .05 -or [math]::Abs([double]$a[3]-[double]$feet[2]) -gt .05 -or $a[6] -ne '1'){throw "$($r.name) did not go on at $feet : $a"}
         if([math]::Abs([double]$a[3]+6) -lt .3){throw "$($r.name) ended at the start, so this shows nothing"}
         if([math]::Abs([double]$n[1]) -gt .05 -or [math]::Abs([double]$n[3]+6) -gt .05 -or $n[6] -ne '0'){throw "New game did nothing in $($r.name): $n"}
+        # The second saved game begins at the start and walks. Then the first one goes on where it was.
+        $one=$rows[500];$two=$rows[520];$walked=$rows[600];$back=$rows[700]
+        if([double]$one[3] -lt -5.8 -or [math]::Abs([double]$two[3]+6) -gt .05 -or [double]$walked[3] -lt [double]$one[3]+1 -or [math]::Abs([double]$back[3]-[double]$one[3]) -gt .05){throw "Saved games in $($r.name): $one / $two / $walked / $back"}
+        $files=foreach($f in 'Progress.txt','Progress 2.txt'){[IO.File]::ReadAllLines("$($r.cwd)/$f")[1] -replace '^"\d+" '}
+        if("$files" -ne '"game.level" "level1.level"'){throw "Files of saved games in $($r.name): $files"}
         $set=Get-Content "$($r.cwd)/Settings.txt" -Raw
         if($set -notmatch 'sound 0\.(49|5)' -or $set -notmatch 'quality 0' -or $set -notmatch 'sync 0' -or $set -notmatch 'textures 2'){throw "$($r.name) did not save the settings: $set"}
     }
@@ -115,6 +120,11 @@ try{
     $c=(Read-Game $cut)[20];$n=(Read-Game $new)[20]
     if($c[3] -ne '-6' -or $c[6] -ne '0' -or !(Test-Path "$root/d3d11/Progress.txt.broken")){throw "A damaged file: $c"}
     if($n[3] -ne '-6' -or $n[6] -ne '1'){throw "Other levels: $n"}
+    # The saved game that was played last goes on.
+    [IO.File]::WriteAllText("$root/gl/Progress 2.txt",(Get-Content "$root/kept.txt" -Raw))
+    (Get-Item "$root/gl/Progress 2.txt").LastWriteTime=(Get-Date).AddMinutes(1)
+    $l=(Read-Game (Start-Game 'gl' 'last' 60))[20];$feet=[IO.File]::ReadAllLines("$root/kept.txt")[2] -split ' '
+    if([math]::Abs([double]$l[3]-[double]$feet[2]) -gt .05 -or $l[6] -ne '1'){throw "The last saved game did not go on: $l"}
     # The key stays after a restart, so W does nothing. A broken file gives the default keys.
     Set-Content "$root/vk/Controls.txt" 'jump Banana'
     $again=Start-Game 'd3d11' 'again' 400 ''; $broken=Start-Game 'vk' 'broken' 400 ''
@@ -125,4 +135,4 @@ try{
 }finally{
     Remove-Item -LiteralPath $away -Recurse -Force
 }
-'Exits in AQUA, Stop, saving, an export with two levels from the startup scene, a missing start, a remembered channel, a changed key that stays after a restart, a broken controls file, going on after a restart, New game, damaged progress, progress of other levels, the settings menu and the icon passed on Direct3D 11, Vulkan and OpenGL'
+'Exits in AQUA, Stop, saving, an export with two levels from the startup scene, a missing start, a remembered channel, a changed key that stays after a restart, a broken controls file, going on after a restart, New game, two saved games, damaged progress, progress of other levels, the settings menu and the icon passed on Direct3D 11, Vulkan and OpenGL'

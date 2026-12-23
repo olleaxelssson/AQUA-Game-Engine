@@ -2,6 +2,15 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-23 (108) — Three saved games
+
+- **New.** The menu of an exported game has **Saved games**: three places, each with its level and time. A click on another place saves this game and goes on with that one. An empty place begins a new game.
+- The first place is the old file `Progress.txt`, so games that players saved before still go on. The others are `Progress 2.txt` and `Progress 3.txt`.
+- The next start goes on with the newest file. If this game cannot be saved, the menu does not change to another one, because the player would lose it.
+- **New game** still replaces only the game that is played.
+- Checks: `Scripts/TestLevels.ps1` walks in the first game, begins a second one, walks to another level there, and goes back, on D3D11, Vulkan and OpenGL. A start with the second file as the newest goes on there. Levels, Regions and Features Settings pass with the real `AQUA.exe`.
+- Not checked: the menu with a controller. AQUA itself does not save during Play.
+
 ## 2026-12-23 (107) — A copy of a prefab keeps its own changes
 
 - **Fixed.** Before, a change to a part of one placed prefab was gone when the level opened again, and an added object too. Now a copy keeps them: changed fields, added objects and removed parts. In all else it follows the prefab.

@@ -17,8 +17,11 @@
 #include "../Runtime/host/poses.hpp"
 #include "../Runtime/host/rumble.hpp"
 #include <chrono>
+#include <ctime>
 #include <fstream>
+#include <iomanip>
 #include <numeric>
+#include <sys/stat.h>
 #include <windows.h>
 #include <psapi.h>
 using namespace engine;
@@ -162,6 +165,8 @@ class Player : public entry::AppI {
     std::future<void> saving;
     bool wasPaused = false, again = false; // again: begin a new game in the next frame.
     bool asking = false;              // About a new game.
+    std::vector<std::string> games;   // The menu of saved games is open: what it says about each.
+    int slot = 1, another = 0;        // The saved game that is played, and the one to play from the next frame.
     Interface screens;                // Of the level.
     std::vector<ScreenShape> shapes;
     float along = 0, across = 0;      // The movement keys in the frame before.
@@ -229,7 +234,12 @@ class Player : public entry::AppI {
             if (settings.full && !automated)
                 entry::toggleFullscreen(entry::kDefaultWindowHandle);
             if (!automated || keeps)
-                progress = controls.parent_path() / "Progress.txt";
+                for (int n = 1; n <= slots; n++) { // The one that was played last.
+                    std::error_code none;
+                    const auto when = fs::last_write_time(slotFile(n), none);
+                    if (n == 1 || (!none && when > fs::last_write_time(progress, none))) // A missing file is older than all.
+                        progress = slotFile(slot = n);
+                }
             if (progress.empty() || !fs::exists(progress) || !goOn())
                 begin({});
             mouse.open();
@@ -286,6 +296,37 @@ class Player : public entry::AppI {
             error("player", "{}. The game begins at the start. The old file is now {}", e.what(), aside.string());
             return false;
         }
+    }
+    static constexpr int slots = 3;
+    fs::path slotFile(int n) const { return controls.parent_path() / (n == 1 ? "Progress.txt" : std::format("Progress {}.txt", n)); }
+    std::string slotText(int n) const {
+        const auto file = slotFile(n);
+        struct _stat64 info;
+        tm when{};
+        if (_wstat64(file.c_str(), &info) || localtime_s(&when, &info.st_mtime))
+            return std::format("{}   Empty: begin a new game", n);
+        char time[32]{};
+        std::strftime(time, sizeof(time), "%Y-%m-%d %H:%M", &when);
+        std::ifstream in(file);
+        std::string word, stamp, where;
+        in >> word >> std::quoted(stamp) >> std::quoted(where);
+        where = where == "game.level" ? "First level" : fs::path(where).stem().string();
+        return std::format("{}   {}   {}{}", n, where, time, n == slot ? "   (now)" : "");
+    }
+    void playSlot(int n) {
+        saveProgress();
+        saved();
+        if (!notSaved.empty()) // Else what the player did here is lost.
+            return;
+        progress = slotFile(slot = n);
+        if (fs::exists(progress) && goOn()) {
+            std::error_code ignored; // The next start goes on with this one.
+            fs::last_write_time(progress, fs::file_time_type::clock::now(), ignored);
+        } else {
+            begin({});
+            saveProgress();
+        }
+        paused = false;
     }
     void saveProgress() {
         unsaved = 0;
@@ -449,8 +490,8 @@ class Player : public entry::AppI {
         yaw += side, pitch = std::clamp(pitch + up, -1.45f, 1.45f);
         parts->contacts(); // Empties the list. Nothing here uses it.
     }
-    bool button(const char* name, const char* id = nullptr) {
-        bool clicked = ui::Button((std::string(name) + "###" + (id ? id : name)).c_str(), {220, 0});
+    bool button(const char* name, const char* id = nullptr, float wide = 220) {
+        bool clicked = ui::Button((std::string(name) + "###" + (id ? id : name)).c_str(), {wide, 0});
         auto a = ui::GetItemRectMin(), b = ui::GetItemRectMax();
         where[id ? id : name] = {(a.x + b.x) / 2, (a.y + b.y) / 2};
         return clicked;
@@ -557,12 +598,32 @@ class Player : public entry::AppI {
             ui::End();
             return;
         }
+        if (!games.empty()) {
+            for (int n = 1; n <= slots; n++)
+                if (button(games[size_t(n - 1)].c_str(), std::format("Saved game {}", n).c_str(), 380)) {
+                    if (n == slot)
+                        paused = false;
+                    else
+                        another = n;
+                    games.clear();
+                    break;
+                }
+            if (button("Back##games", "Close saved games", 380))
+                games.clear();
+            ui::End();
+            return;
+        }
         if (ui::Button("Resume", {220, 0}))
             paused = false;
         if (button("Controls"))
             choosing = true;
         if (button("Settings"))
             setting = true;
+        if (!progress.empty() && button("Saved games")) {
+            saved(); // Opening the menu saved this one.
+            for (int n = 1; n <= slots; n++)
+                games.push_back(slotText(n));
+        }
         if (!progress.empty() && button("New game"))
             asking = true;
         if (ui::Button("Quit", {220, 0}))
@@ -587,17 +648,19 @@ class Player : public entry::AppI {
             begin({});
             saveProgress();
         }
+        if (int n = std::exchange(another, 0))
+            playSlot(n);
         timer.frame();
         float dt = posesAt ? 1 / 60.f : std::min(.1f, bx::toSeconds<float>(timer.getDeltaTime()));
         const auto began = std::chrono::steady_clock::now();
         loading &= gpu->poll() > 0;
         const bool ready = !loading;
-        if (test && ready) { // Forward from the start, then the menu, a new key for Forward, on with that key, a new game, and the settings.
+        if (test && ready) { // Forward from the start, then the menu, a new key for Forward, on with that key, a new game, the settings, and another saved game and back.
             inputSetKeyState(entry::Key::KeyW, 0, frame >= 30 && frame < 90);
-            inputSetKeyState(entry::Key::Esc, 0, frame == 150 || frame == 230 || frame == 350 || frame == 430);
-            inputSetKeyState(entry::Key::KeyI, 0, frame == 210 || (frame >= 240 && frame < 350));
+            inputSetKeyState(entry::Key::Esc, 0, frame == 150 || frame == 230 || frame == 350 || frame == 430 || frame == 620);
+            inputSetKeyState(entry::Key::KeyI, 0, frame == 210 || (frame >= 240 && frame < 350) || (frame >= 402 && frame < 425) || (frame >= 540 && frame < 600));
             pointer.m_buttons[entry::MouseButton::Left] = false;
-            for (auto [at, name] : {std::pair{170, "Controls"}, {190, "Forward"}, {220, "Close controls"}, {360, "New game"}, {372, "Begin again"}, {440, "Settings"}, {450, "Sound"}, {460, "Quality"}, {470, "Sync"}, {480, "Textures"}, {490, "Close settings"}})
+            for (auto [at, name] : {std::pair{170, "Controls"}, {190, "Forward"}, {220, "Close controls"}, {360, "New game"}, {372, "Begin again"}, {440, "Settings"}, {450, "Sound"}, {460, "Quality"}, {470, "Sync"}, {480, "Textures"}, {490, "Close settings"}, {500, "Saved games"}, {512, "Saved game 2"}, {630, "Saved games"}, {642, "Saved game 1"}})
                 if (frame >= at && frame < at + 6 && where.contains(name)) {
                     pointer.m_mx = int32_t(where[name].x), pointer.m_my = int32_t(where[name].y);
                     pointer.m_buttons[entry::MouseButton::Left] = frame == at + 2 || frame == at + 3;
@@ -640,7 +703,7 @@ class Player : public entry::AppI {
                                          : screens.frame(controlList, [&](size_t i) { return level.objects[i].parent; }, parts->kept(), in, float(width), float(height));
         }
         if (!rebind() && actions.pressed("menu") && !screenClosed)
-            paused = !paused, choosing = setting = asking = false;
+            paused = !paused, choosing = setting = asking = false, games.clear();
         if ((paused && !std::exchange(wasPaused, paused)) || unsaved > 60)
             saveProgress();
         if (saving.valid() && saving.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
