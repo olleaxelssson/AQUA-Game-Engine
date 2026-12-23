@@ -10,8 +10,10 @@ The quality sets the largest size that the engine uses.
 |---|---|---|
 | Low | 512 | 11 MB |
 | Medium (normal) | 1024 | 32 MB |
-| High | 2048 | 116 MB |
-| Ultra | 4096 | 451 MB |
+| High | 2048 | 32 MB |
+| Ultra | 4096 | 116 MB |
+
+Textures of 2048 and 4096 pixels are compressed when they load (BC7, a quarter of the memory). Without that, High uses 116 MB and Ultra 451 MB. Smaller ones save little, so they stay as they are.
 
 - In a game: open **Settings** and select **Textures**. The game saves the choice in `Settings.txt`.
 - In AQUA: press F4 and move **Texture quality**. The command `textures 0` to `textures 3` does the same. AQUA does not save this choice, and it does not change the exported game.
@@ -56,4 +58,6 @@ The script writes `.sizes/wall.64.png` to `.sizes/wall.4096.jpg` next to the pic
 - The script refuses a picture with transparent parts.
 - If you rename or move a picture, move its files in `.sizes` too. If they are not found, the engine uses the picture itself.
 - Each model file loads its own copy, also when two models have the same picture.
-- On Ultra, a new size can stop the game for about 18 ms on Direct3D 11 and 58 ms on Vulkan (RTX 3050).
+- On Ultra, a new size can stop the game for about 8 ms on Direct3D 11 and 20 ms on Vulkan (RTX 3050).
+- Compression takes time, not in the frame but on the other processor cores. The four textures need 1.2 s on Ultra and 0.35 s on High. Until then the size before it stays on the screen.
+- Only textures with sizes are compressed.

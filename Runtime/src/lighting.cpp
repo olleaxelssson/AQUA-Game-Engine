@@ -1,4 +1,5 @@
 #include "internal.hpp"
+#include "compress.hpp"
 #include "occlusion.hpp"
 #include <engine/animation.hpp>
 #include <engine/flat.hpp>
@@ -1202,6 +1203,14 @@ struct Lighting::Data {
     struct Picture {
         Image image; // With mipmaps.
         std::map<int, std::string> sizes; // See imageSizes, with the image itself. Empty when it has no others.
+        bool blocks = false;              // The pixels are BC7.
+        void finish() {
+            image = mipmaps(std::move(image));
+            if (sizes.empty() || image.width < 2048 || !(bgfx::getCaps()->formats[bgfx::TextureFormat::BC7] & BGFX_CAPS_FORMAT_TEXTURE_2D))
+                return; // It takes time, and small ones save little.
+            if (auto fewer = compress(image); !fewer.empty())
+                image.pixels = std::move(fewer), blocks = true;
+        }
     };
     std::map<std::string, std::future<Picture>> imageJobs;
     struct Sized {
@@ -1225,7 +1234,7 @@ struct Lighting::Data {
             if (int size = sizeUnder(p.sizes, most); size != p.image.width)
                 p.image = readImage(p.sizes[size]);
         }
-        p.image = mipmaps(std::move(p.image));
+        p.finish();
         return p;
     }
     // pixels: how many one unit of the mesh fills. uv: how much of the texture is on one unit.
@@ -1250,7 +1259,11 @@ struct Lighting::Data {
             const int best = enough == s.files.end() ? most : std::min(enough->first, most);
             // Smaller only when it saves much, so that a small step back and forth does not load again and again.
             if (best > s.now || s.now > most || best * 4 <= s.now)
-                imageJobs.emplace(key, jobs->run([file = s.files.at(best)] { return Picture{mipmaps(readImage(file)), {}}; }));
+                imageJobs.emplace(key, jobs->run([file = s.files.at(best), files = s.files] {
+                    Picture p{readImage(file), files};
+                    p.finish();
+                    return p;
+                }));
         }
     }
     std::set<std::string> wantedMeshes, wantedImages{"", "@normal"};
@@ -1617,7 +1630,7 @@ size_t Lighting::poll() {
         it = d.imageJobs.erase(it);
         finished = true;
         try {
-            auto [img, sizes] = job.get();
+            auto [img, sizes, blocks] = job.get();
             if (!d.wantedImages.contains(key))
                 continue;
             if (img.width < 1 || img.height < 1 || uint32_t(img.width) > limit || uint32_t(img.height) > limit)
@@ -1625,8 +1638,8 @@ size_t Lighting::poll() {
             using Pixels = decltype(img.pixels);
             auto* pixels = new Pixels(std::move(img.pixels)); // Not copied: 89 MB for 4096 x 4096.
             auto h = bgfx::createTexture2D(uint16_t(img.width), uint16_t(img.height), true, 1,
-                                           bgfx::TextureFormat::RGBA8,
-                                           sizes.empty() && !d.sized.contains(key) && std::max(img.width, img.height) <= 64 ? BGFX_SAMPLER_MAG_POINT : 0, // Pixel art stays sharp.
+                                           blocks ? bgfx::TextureFormat::BC7 : bgfx::TextureFormat::RGBA8,
+                                           sizes.empty() && std::max(img.width, img.height) <= 64 ? BGFX_SAMPLER_MAG_POINT : 0, // Pixel art stays sharp.
                                            bgfx::makeRef(pixels->data(), uint32_t(pixels->size()), [](void*, void* p) { delete static_cast<Pixels*>(p); }, pixels));
             if (!bgfx::isValid(h))
                 throw std::runtime_error("Texture upload failed: " + key);

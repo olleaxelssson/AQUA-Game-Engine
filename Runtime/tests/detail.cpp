@@ -435,10 +435,14 @@ void exercise(const std::filesystem::path& runtime, const std::string& name, con
         Shot views[4];
         for (int q = 0; q < 4; q++) {
             light.textureQuality(textureQualities[q].size);
+            auto start = std::chrono::steady_clock::now();
             settle();
+            const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(), used = double(bgfx::getStats()->gpuMemoryUsedByType[bgfx::MemoryType::Texture]) / 1e6;
             views[q] = shoot(0, false, ("textures-" + std::string(textureQualities[q].name)).c_str(), 3);
             std::cout << "quality " << textureQualities[q].name << ": stone " << light.textureSize(stone) << ", tree " << light.textureSize(tree) << ", "
-                      << double(bgfx::getStats()->gpuMemoryUsedByType[bgfx::MemoryType::Texture]) / 1e6 << " MB\n";
+                      << used << " MB, loaded in " << took << " s\n";
+            CHECK(used < 200); // Large ones are compressed: 451 MB without.
+            CHECK((!q || differ(views[q - 1], views[q]) < 6)); // And still the same picture.
             CHECK(light.textureSize(stone) == textureQualities[q].size && (!q || differ(views[q - 1], views[q]) > .05));
         }
         light.textureQuality(textureQualities[normalTextures].size), settle();
