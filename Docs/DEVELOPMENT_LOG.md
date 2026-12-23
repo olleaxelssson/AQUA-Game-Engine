@@ -2,6 +2,24 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-23 (91) — Faster terrain and shadows
+
+- Terrain is now in fixed vertex buffers. Before, it was in dynamic ones. bgfx makes those with `D3D11_USAGE_DYNAMIC`, so on Direct3D 11 the graphics card read the terrain from the memory of the CPU in each draw, also for each shadow map. A changed part of the terrain gets a new buffer.
+- Shadow maps are now only a depth picture. Before, a pixel shader also wrote the same number to a color picture. `fs_depth` is gone.
+- Measured: 1080p, RTX 3050, the synthetic forest of DetailTests (1,000 trees and rocks on terrain). The timer of each view (`BGFX_DEBUG_PROFILER`) is on, and 2 point lamps and 2 spots give 14 lamp maps.
+
+| Graphics card, ms | Before | After |
+|---|---|---|
+| Direct3D 11, full frame | 2.15 | 1.35 |
+| Direct3D 11, full frame, 4 lamps | 3.70 | 1.68 |
+| Direct3D 11, all shadows, 4 lamps | 1.59 | 0.31 |
+| Vulkan, all shadows, 4 lamps | 0.51 | 0.41 |
+| OpenGL, all shadows, 4 lamps | 0.31 | 0.25 |
+
+- The Forest level draws plants and not much ground, so it gains less. All its shadows on Direct3D 11: 0.50 to 0.41 ms.
+- Passed: all 11 CTest cases, TestStudio, TestDeveloper, TestExport, TestRegions, TestWeather, TestCharacter. The 57 pictures of the Forest test on three graphics APIs have the same bytes as before.
+- Not done: lamp maps are still drawn again in each frame. At 0.01 to 0.02 ms for each map this is not worth a cache now. Meshes from `updateMesh` stay dynamic, so on Direct3D 11 they have the cost that terrain had.
+
 ## 2026-12-23 (90) — Smaller exported games
 
 - `data.pack` is now compressed with Deflate (miniz, from bimg, MIT license). A file that would not become 10% smaller stays as it is. The format is `AQUAPAK2`. An older exported game has its own program, so it still works. `Scripts/Unpack.ps1` reads the new format only.

@@ -27,11 +27,13 @@ bgfx::ShaderHandle shader(const std::filesystem::path& path) {
         throw std::runtime_error("Invalid shader");
     return h;
 }
+// Without a name: only a vertex shader, which draws depth.
 bgfx::ProgramHandle program(const std::filesystem::path& path, std::string name, std::string vertex = {}) {
     auto vs = shader(path / ("vs_" + (vertex.empty() ? name : vertex) + ".bin"));
-    bgfx::ShaderHandle fs;
+    bgfx::ShaderHandle fs = BGFX_INVALID_HANDLE;
     try {
-        fs = shader(path / ("fs_" + name + ".bin"));
+        if (!name.empty())
+            fs = shader(path / ("fs_" + name + ".bin"));
     } catch (...) {
         bgfx::destroy(vs);
         throw;
@@ -981,7 +983,8 @@ struct Lighting::Data {
     struct Ground {
         std::shared_ptr<const Terrain> shown;
         struct Part {
-            bgfx::DynamicVertexBufferHandle buffer;
+            // Not a dynamic one: Direct3D 11 leaves those in the memory of the CPU, and each draw reads them from there.
+            bgfx::VertexBufferHandle buffer;
             Bounds bounds;
         };
         std::vector<Part> parts;
@@ -1067,15 +1070,16 @@ struct Lighting::Data {
                             continue;
                     }
                     auto v = t->mesh(x * part, z * part, part, part);
-                    if (fresh) {
-                        auto h = bgfx::createDynamicVertexBuffer(uint32_t(v.size()), layout);
-                        if (!bgfx::isValid(h))
-                            throw std::runtime_error("Terrain upload failed");
-                        g.parts.push_back({h, {}});
+                    auto h = bgfx::createVertexBuffer(bgfx::copy(v.data(), uint32_t(v.size() * sizeof(LitVertex))), layout);
+                    if (!bgfx::isValid(h))
+                        throw std::runtime_error("Terrain upload failed");
+                    if (fresh)
+                        g.parts.push_back({h, boundsOf(v)});
+                    else {
+                        auto& p = g.parts[size_t(z) * side + x];
+                        bgfx::destroy(p.buffer);
+                        p = {h, boundsOf(v)};
                     }
-                    auto& p = g.parts[size_t(z) * side + x];
-                    p.bounds = boundsOf(v);
-                    bgfx::update(p.buffer, 0, bgfx::copy(v.data(), uint32_t(v.size() * sizeof(LitVertex))));
                 }
             if (fresh)
                 g.weights = bgfx::createTexture2D(uint16_t(row), uint16_t(row), false, 1, bgfx::TextureFormat::RGBA8, BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP);
@@ -1193,7 +1197,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
         shaders /
         (type == bgfx::RendererType::Vulkan ? "spirv" : type == bgfx::RendererType::OpenGL ? "glsl" : "dxbc");
     d.lit = program(root, "lit");
-    d.depth = program(root, "depth");
+    d.depth = program(root, "", "depth");
     d.prepass = program(root, "prepass", "lit");
     d.sky = program(root, "sky");
     d.falling = program(root, "falling");
@@ -1214,11 +1218,11 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     d.extra["many depth"] = program(root, "prepass", "many");
     d.extra["grass"] = program(root, "lit", "grass");
     d.extra["grass depth"] = program(root, "prepass", "grass");
-    d.extra["grass shadow"] = program(root, "depth", "grassdepth");
-    d.extra["many shadow"] = program(root, "depth", "manydepth");
+    d.extra["grass shadow"] = program(root, "", "grassdepth");
+    d.extra["many shadow"] = program(root, "", "manydepth");
     d.extra["skin"] = program(root, "lit", "skin");
     d.extra["skin depth"] = program(root, "prepass", "skin");
-    d.extra["skin shadow"] = program(root, "depth", "skindepth");
+    d.extra["skin shadow"] = program(root, "", "skindepth");
     // One triangle covering the screen. UVs follow the backend's texture origin.
     d.screenLayout.begin()
         .add(bgfx::Attrib::Position, 3, bgfx::AttribType::Float)
@@ -1258,10 +1262,8 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4);
     auto flags = BGFX_TEXTURE_RT | BGFX_SAMPLER_MIN_POINT | BGFX_SAMPLER_MAG_POINT | BGFX_SAMPLER_U_CLAMP |
                  BGFX_SAMPLER_V_CLAMP;
-    bgfx::TextureHandle targets[] = {
-        bgfx::createTexture2D(3 * resolution, resolution, false, 1, bgfx::TextureFormat::R32F, flags),
-        bgfx::createTexture2D(3 * resolution, resolution, false, 1, bgfx::TextureFormat::D32F, flags)};
-    d.shadow = bgfx::createFrameBuffer(2, targets, true);
+    auto atlas = bgfx::createTexture2D(3 * resolution, resolution, false, 1, bgfx::TextureFormat::D32F, flags);
+    d.shadow = bgfx::createFrameBuffer(1, &atlas, true);
     if (!bgfx::isValid(d.shadow))
         throw std::runtime_error("Shadow framebuffer unavailable");
     for (auto key : {"", "@normal"}) { // Always resident: stand-ins for textures that are still loading.
@@ -1723,7 +1725,7 @@ uint32_t Lighting::drawShadows(const Level& level, std::span<const Matrix> poses
         bgfx::setViewName(view, c == 0 ? "Sun cascade 0" : c == 1 ? "Sun cascade 1" : "Sun cascade 2");
         bgfx::setViewRect(view, uint16_t(c * resolution), 0, resolution, resolution);
         bgfx::setViewFrameBuffer(view, d.shadow);
-        bgfx::setViewClear(view, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH, 0xffffffff, 1);
+        bgfx::setViewClear(view, BGFX_CLEAR_DEPTH, 0u, 1.f);
         Matrix identity;
         bgfx::setViewTransform(view, identity.m, d.cascadeVP[c].m);
         bgfx::touch(view);
@@ -1739,9 +1741,8 @@ uint32_t Lighting::drawLamps(const Level& level, std::span<const Matrix> poses, 
     if (!bgfx::isValid(d.lampShadow)) {
         constexpr auto flags = BGFX_TEXTURE_RT | BGFX_SAMPLER_POINT | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;
         constexpr auto side = uint16_t(Data::lampSide * Data::lampSize);
-        bgfx::TextureHandle targets[] = {bgfx::createTexture2D(side, side, false, 1, bgfx::TextureFormat::R32F, flags),
-                                         bgfx::createTexture2D(side, side, false, 1, bgfx::TextureFormat::D32F, flags)};
-        d.lampShadow = bgfx::createFrameBuffer(2, targets, true);
+        auto atlas = bgfx::createTexture2D(side, side, false, 1, bgfx::TextureFormat::D32F, flags);
+        d.lampShadow = bgfx::createFrameBuffer(1, &atlas, true);
         if (!bgfx::isValid(d.lampShadow))
             throw std::runtime_error("Lamp shadow framebuffer unavailable");
     }
@@ -1752,7 +1753,7 @@ uint32_t Lighting::drawLamps(const Level& level, std::span<const Matrix> poses, 
         bgfx::setViewName(view, int(k) == d.roof ? "Rain cover" : "Lamp shadow");
         bgfx::setViewRect(view, uint16_t(k % Data::lampSide * Data::lampSize), uint16_t(k / Data::lampSide * Data::lampSize), Data::lampSize, Data::lampSize);
         bgfx::setViewFrameBuffer(view, d.lampShadow);
-        bgfx::setViewClear(view, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH, 0xffffffff, 1);
+        bgfx::setViewClear(view, BGFX_CLEAR_DEPTH, 0u, 1.f);
         bgfx::setViewTransform(view, identity.m, d.lampVP[k].m);
         bgfx::touch(view);
         draws += drawCasters(level, poses, view, 3 + k);
@@ -1825,7 +1826,7 @@ uint32_t Lighting::drawCasters(const Level& level, std::span<const Matrix> poses
     auto& d = *data;
     auto& vp = map < 3 ? d.cascadeVP[map] : d.lampVP.at(map - 3);
     uint32_t draws = 0;
-    constexpr uint64_t state = BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS;
+    constexpr uint64_t state = BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS;
     for (size_t i = 0; i < poses.size(); i++) {
         auto& o = level.objects[i];
         if (!d.shown[i] || !o.cast || (!o.terrain && !d.moves(o.model)))
