@@ -197,7 +197,9 @@ struct ColliderPart {
     Collider kind = Collider::Box;
     Vec3 center{}, rotation{}, size{1, 1, 1};
     bool trigger = false;
+    bool operator==(const ColliderPart&) const = default;
 };
+struct PrefabParts;
 struct Object {
     std::string name = "Box", model = "@box"; // An empty model makes a transform-only group.
     // With the model "@terrain", and only then. The object can be Fixed or have no body, with the Auto shape.
@@ -209,7 +211,7 @@ struct Object {
     std::string materialFile;
     std::string physicsFile; // The same for a .physics file, with friction and bounce.
     // Set on the root of a prefab instance: the .prefab file. The root's descendants are the prefab's parts;
-    // Level::load rebuilds them from the file (refreshPrefabs) and keeps the root's name, transform, parent and joints.
+    // Level::load rebuilds them from the file (refreshPrefabs) and keeps what this instance has of its own. See linkPrefab.
     std::string prefab;
     Body body = Body::None;
     Collider collider = Collider::Auto;
@@ -236,7 +238,15 @@ struct Object {
     GameRole role = GameRole::None;
     float driveSpeed = 10, response = 11;
     float travel = 3, period = 3, phase = 0, duration = 4, boost = 1.4f, penalty = 2;
+    // In a prefab instance: what the file had, shared by the root and its parts, and which of these objects this one is.
+    std::shared_ptr<const PrefabParts> parts;
+    int part = -1;
+    uint32_t own = 0; // Only when parts->names: the fields that differ from the file.
     void use(const PhysicsMaterial& m) { friction = m.friction, bounce = m.bounce; }
+};
+struct PrefabParts {
+    std::vector<Object> objects;
+    bool names = false; // The file was not read yet: the objects have only their names.
 };
 // Image-based lighting data. Linear radiance, equirectangular (v = 0 is +Y, u = 0.5 looks along +X).
 // mips[k] is prefiltered for roughness min(k / 5, 1). sh holds irradiance spherical harmonics with the
@@ -377,6 +387,7 @@ int appendObjects(Level& level, std::vector<Object> objects);
 // unevenly scaled parent can change shape. An object whose own parent is listed too stays with it. Throws for a physics body,
 // and for a parent inside the object. Parents must come first, so the order can change: returns the new index of each object.
 std::vector<int> reparentObjects(Level& level, const std::vector<int>& objects, int parent);
+std::vector<int> orderObjects(Level& level); // Only the last: puts parents first.
 // Sets the sun, sky and fog of the level to those of base in this air. The sun rises at +X and goes down at -X. With an hour,
 // the sky comes from the colors, not from an environment image.
 void setAir(Level& level, const Level& base, const Air& air);
@@ -402,6 +413,10 @@ std::vector<int> familyOf(const Level& level, int root); // The object and all b
 // Prefabs are level files with one root (index 0) and its descendants. savePrefab writes objects[root] and
 // its descendants, with the root at the origin and no prefab link. loadPrefab returns them like importGltf.
 void savePrefab(const Level& level, int root, const std::filesystem::path& path);
+// Makes objects[root] and its descendants an instance of the file that they were just loaded from or saved to. From then on,
+// what differs from the file belongs to this instance: changed fields, new objects and removed parts.
+void linkPrefab(Level& level, int root, const std::filesystem::path& path);
+std::vector<std::string> prefabChanges(const Level& level, int root); // These differences, one line for each object.
 std::vector<Object> loadPrefab(const std::filesystem::path& path);
 // Thumbnail scenes for editors. previewLevel shows one file: a model (OBJ, glTF, GLB), a prefab, or a
 // material on a sphere; it throws for other files. previewCamera frames the visible objects from above and
@@ -476,8 +491,8 @@ std::vector<RecentProject> readRecent(const std::filesystem::path& file);
 void writeRecent(const std::filesystem::path& file, const std::vector<RecentProject>& list);
 // Moves project to the front with the current time.
 std::vector<RecentProject> touchRecent(std::vector<RecentProject> list, const Project& project);
-// Rebuilds every prefab instance's parts from its file. Rebuilt parts move to the end of the object list.
-// Plants keep their source: the part with the same name, or else in the same place in the file.
+// Brings every prefab instance up to date with its file, and keeps the instance's own changes. A part is found again by its name
+// in the file, or else by its place. Parts keep their index, and new ones come at the end.
 // With keepMissing, an instance whose file cannot be read keeps its parts and a warning is logged;
 // otherwise the error is thrown. Prefabs inside prefabs are not linked: nested links are cleared.
 void refreshPrefabs(Level& level, bool keepMissing);

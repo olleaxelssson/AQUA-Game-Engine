@@ -2,7 +2,19 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
-## 2026-12-23 (106) � Characters go around each other
+## 2026-12-23 (107) — A copy of a prefab keeps its own changes
+
+- **Fixed.** Before, a change to a part of one placed prefab was gone when the level opened again, and an added object too. Now a copy keeps them: changed fields, added objects and removed parts. In all else it follows the prefab.
+- The Inspector lists these changes beside **Changed here**. **Reset to prefab**, in the menu beside the name, removes them. **Apply to prefab** gives them to all copies, and the other copies keep their own changes.
+- Levels store them in the optional section `PREFABS`. A level without such changes is written as before.
+- When the prefab changes, a part is found again by its name in the file. A part with a new name is found by its place, below the same parent. When a part is removed from the prefab, the objects that you added below it stay.
+- Parts keep their place in the list of objects when a prefab is read again. Before, they moved to the end.
+- `findDependents` also finds the files that a changed or added part uses, so the Delete dialog lists the level.
+- The new example level **Prefabs**: three lamps from one prefab, of which two have changes of their own.
+- Checks: `Runtime/tests/core.cpp`, with a prefab that gets another order, a new part and a removed part, in a saved and an open level, while the file is missing, and with parents that would make a circle. `TestFeatures.ps1 -Only Prefabs`: Reset, Undo and Save by mouse, and AQUA and the exported game agree on D3D11, Vulkan and OpenGL. 12 of 12 engine test programs, and the tests Assets, Parents, Studio and Levels pass. A level with 2,000 copies opens as fast as before.
+- Open: a list of components counts as one field. Prefabs inside prefabs are not linked. Changes that you make while the prefab file is missing are not marked as changes.
+
+## 2026-12-23 (106) — Characters go around each other
 
 - **New.** Objects with Agent, and those with EnemyAIComponent, CompanionFollowComponent, DayScheduleComponent or FormationSlotComponent, go around each other. Before, they walked through each other and ended in the same place.
 - When many have the same goal, they stand around it. The ones behind wait and are quiet, and the `arrived` channel of an Agent is on for them too. The field `avoid` of Agent turns this off.

@@ -794,10 +794,10 @@ struct Studio : entry::AppI {
             message = "Environment " + fs::path(path).filename().string();
         } else if (ext == ".prefab") { // Places an instance at the orbit target.
             auto parts = loadPrefab(path);
-            parts[0].prefab = fs::absolute(path).lexically_normal().string();
             parts[0].transform.position = camera.target;
             Level next = level;
             int first = appendObjects(next, std::move(parts));
+            linkPrefab(next, first, path);
             replace(std::move(next), first);
             message = "Placed " + fs::path(path).filename().string();
         } else if (ext == ".material") {
@@ -866,11 +866,6 @@ struct Studio : entry::AppI {
             return;
         }
         message = parent < 0 ? "Moved out of its parent" : "Moved into " + level.objects[parent].name;
-        for (int p = parent; p >= 0; p = level.objects[p].parent)
-            if (!level.objects[p].prefab.empty()) {
-                message += ". Click Apply on " + level.objects[p].name + ", or its prefab file removes this when the scene opens again.";
-                break;
-            }
         auto moved = [&](const std::set<int>& from) {
             std::set<int> to;
             for (int i : from)
@@ -1825,7 +1820,7 @@ struct Studio : entry::AppI {
                                     return;
                                 savePrefab(level, selected, path);
                                 Level next = level;
-                                next.objects[selected].prefab = fs::absolute(path).lexically_normal().string();
+                                linkPrefab(next, selected, path);
                                 replace(std::move(next), selected);
                                 message = "Saved prefab " + fs::path(path).filename().string();
                             };
@@ -1835,6 +1830,7 @@ struct Studio : entry::AppI {
                                 auto& o = level.objects[selected];
                                 savePrefab(level, selected, o.prefab);
                                 Level next = level;
+                                linkPrefab(next, selected, o.prefab);
                                 refreshPrefabs(next, false);
                                 auto key = std::pair{o.name, o.prefab};
                                 int found = selected;
@@ -1844,6 +1840,15 @@ struct Studio : entry::AppI {
                                 replace(std::move(next), found);
                                 message = "Applied to " + fs::path(key.second).filename().string();
                             };
+                        check.mark("apply prefab");
+                        if (ui::MenuItem("Reset to prefab", nullptr, false, !prefabChanges(level, selected).empty()))
+                            run = [this] { // As the file has it, without the changes of this instance.
+                                Level next = level;
+                                next.objects[selected].parts.reset();
+                                refreshPrefabs(next, false);
+                                replace(std::move(next), selected);
+                            };
+                        check.mark("reset prefab");
                         if (ui::MenuItem("Unlink from prefab"))
                             run = [this] {
                                 Level next = level;
@@ -1861,6 +1866,14 @@ struct Studio : entry::AppI {
                     field("Prefab");
                     ui::TextUnformatted(fs::path(o.prefab).filename().string().c_str());
                     ui::SetItemTooltip("%s", o.prefab.c_str());
+                    if (auto changes = prefabChanges(level, selected); !changes.empty()) {
+                        field("Changed here");
+                        ui::TextUnformatted(changes.size() == 1 ? changes[0].c_str() : std::format("{} objects", changes.size()).c_str());
+                        std::string all;
+                        for (auto& c : changes)
+                            all += c + "\n";
+                        ui::SetItemTooltip("%sThis instance keeps these when the prefab changes.", all.c_str());
+                    }
                 }
                 if(tactical) ui::TextDisabled("FPS roles in Tools > Match Designer"); else rolePicker(o);
                 tick("Visible", &o.visible);

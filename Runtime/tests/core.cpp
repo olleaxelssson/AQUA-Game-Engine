@@ -1150,7 +1150,7 @@ int run(int argc, char** argv) {
                 CHECK(o.transform.position.y == 2 && o.parent >= 0 && !loaded.objects[o.parent].prefab.empty())
             }
         CHECK(lids == 2 && loaded.objects.size() == 5 && loaded.objects[1].name == "Left crate" &&
-              loaded.objects[1].transform.position.x == -3 && loaded.objects[2].transform.position.x == 3) // Rebuilt lids moved to the end.
+              loaded.objects[1].transform.position.x == -3 && loaded.objects[3].transform.position.x == 3) // Each part keeps its index.
         fs::remove("prefab-test/crate.prefab");
         auto kept = Level::load("prefab-test/scene.level"); // Missing file: saved parts stay.
         CHECK(kept.objects.size() == 5 && kept.objects[2].name == "Lid")
@@ -1220,6 +1220,100 @@ int run(int argc, char** argv) {
         savePrefab(source, 0, "prefab-test/crate.prefab");
         CHECK(Level::load("prefab-test/full.level").objects.size() == maxObjects)
         CHECK(Level::load("prefab-test/nested.level").objects.size() == 3)
+        { // What an instance has of its own stays, and the rest follows the file.
+            const fs::path file = "prefab-test/chest.prefab", place = "prefab-test/own.level";
+            const auto named = [](const char* name, int parent, float x) {
+                Object o;
+                o.name = name, o.parent = parent, o.transform.position.x = x;
+                return o;
+            };
+            const auto find = [](const Level& l, const std::string& name) {
+                for (int i = 0; i < int(l.objects.size()); i++)
+                    if (l.objects[size_t(i)].name == name)
+                        return i;
+                return -1;
+            };
+            const auto same = [&](const Level& a, const Level& b) {
+                a.save("prefab-test/a.level"), b.save("prefab-test/b.level");
+                return readText("prefab-test/a.level") == readText("prefab-test/b.level");
+            };
+            Level chest;
+            chest.objects = {named("Chest", -1, 0), named("Lid", 0, 1), named("Lock", 1, 2), named("Foot", 0, 3), named("Foot", 0, 4)};
+            savePrefab(chest, 0, file);
+            Level l;
+            l.objects = {other, land};
+            for (int k = 0; k < 3; k++) {
+                auto list = loadPrefab(file);
+                list[0].name = "Chest " + std::to_string(k), list[0].transform.position.x = float(k) * 10;
+                linkPrefab(l, appendObjects(l, list), file);
+            }
+            const int first = 2, second = 7, third = 12;
+            CHECK(prefabChanges(l, first).empty())
+            l.save(place);
+            CHECK(readText(place).find("PREFABS") == std::string::npos) // As before, without changes.
+            l.objects[size_t(first + 1)].transform.position.y = 9, l.objects[size_t(first + 1)].name = "Red lid";
+            l.objects[size_t(first + 1)].material.color = {1, 0, 0};
+            l.objects[size_t(first + 4)].visible = false; // The second of two with one name.
+            l.objects[size_t(second)].components = {{"Move", {{"x", 1}}}};
+            auto kinds = ground;
+            kinds.kinds[0].object = second + 1; // The land grows copies of the second lid.
+            l.objects[1].terrain = std::make_shared<Terrain>(kinds);
+            auto sword = named("Sword", first + 1, 5);
+            sword.model = "@sphere";
+            l.objects.push_back(sword);
+            removeObjects(l, {third + 1, third + 2}); // The third has no lid.
+            const auto changes = prefabChanges(l, first);
+            CHECK((changes == std::vector<std::string>{"Red lid: name, position, material", "Foot: visible", "Sword: added"}))
+            CHECK((prefabChanges(l, third) == std::vector<std::string>{"Lid: removed", "Lock: removed"}))
+            l.save(place);
+            auto again = Level::load(place);
+            CHECK(prefabChanges(again, first) == changes && same(again, l))
+            CHECK(same(Level::load(place, true), l)) // Also a scene that AQUA recovers.
+            fs::rename(file, "prefab-test/away");
+            CHECK(same(Level::load(place), l)) // Nothing is lost while the file is missing.
+            fs::rename("prefab-test/away", file);
+            // The file changes: another order, a new part, a moved lid, no first foot, and a hinge on the lid.
+            chest.objects = {named("Chest", -1, 0), named("Gem", 0, 6), named("Lid", 0, 7), named("Lock", 2, 8), named("Hinge", 2, 9), named("Foot", 0, 4)};
+            chest.objects[2].cast = false, chest.objects[0].material.color = {0, 1, 0};
+            savePrefab(chest, 0, file);
+            for (auto* from : {"the saved level", "the open level"}) {
+                auto now = from[4] == 's' ? Level::load(place) : l;
+                refreshPrefabs(now, false);
+                auto& o = now.objects;
+                const int lid = find(now, "Red lid"), gem = find(now, "Gem"), blade = find(now, "Sword");
+                CHECK(lid >= 0 && o[size_t(lid)].transform.position.x == 1 && o[size_t(lid)].transform.position.y == 9 && !o[size_t(lid)].cast && o[size_t(lid)].material.color.g == 0)
+                CHECK(gem >= 0 && o[size_t(gem)].transform.position.x == 6 && blade >= 0 && o[size_t(blade)].parent == lid && o[size_t(blade)].model == "@sphere")
+                CHECK(o[size_t(find(now, "Lock"))].transform.position.x == 8 && o[size_t(find(now, "Hinge"))].parent == lid)
+                const int two = find(now, "Chest 1"), three = find(now, "Chest 2");
+                CHECK(o[size_t(two)].components.size() == 1 && o[size_t(two)].material.color.g == 1 && o[size_t(two)].transform.position.x == 10)
+                CHECK(o[1].terrain->plants == ground.plants && o[size_t(o[1].terrain->kinds[0].object)].name == "Lid" && o[size_t(o[1].terrain->kinds[0].object)].parent == two)
+                CHECK((prefabChanges(now, three) == std::vector<std::string>{"Lid: removed", "Lock: removed", "Hinge: removed"}))
+                CHECK(familyOf(now, three).size() == 3 && familyOf(now, two).size() == 6 && familyOf(now, find(now, "Chest 0")).size() == 7)
+                auto twice = now;
+                refreshPrefabs(twice, false);
+                CHECK(same(twice, now))
+                now.objects[size_t(three)].parts.reset(); // Reset to prefab.
+                refreshPrefabs(now, false);
+                CHECK(prefabChanges(now, three).empty() && familyOf(now, three).size() == 6)
+            }
+            // A moved file is no change. The files of an own model and of an added object count as used.
+            auto renamed = l;
+            renamed.objects[size_t(first + 2)].model = (assets / "beacon.glb").string();
+            renamed.save(place);
+            const auto users = findDependents("prefab-test", assets / "beacon.glb");
+            CHECK(users.size() == 1 && users[0].filename() == "own.level")
+            const auto count = prefabChanges(renamed, first).size();
+            mapFiles(renamed, [](const fs::path& p) { return p.string() + "x"; });
+            CHECK(prefabChanges(renamed, first).size() == count)
+            // The instance has the lid in the gem, and then the file has the gem in the lid.
+            Level circle;
+            linkPrefab(circle, appendObjects(circle, loadPrefab(file)), file);
+            circle.objects[2].parent = 1;
+            chest.objects = {named("Chest", -1, 0), named("Lid", 0, 7), named("Gem", 1, 6)};
+            savePrefab(chest, 0, file);
+            refreshPrefabs(circle, false);
+            CHECK(circle.objects.size() == 3 && circle.objects[size_t(find(circle, "Lid"))].parent == 0 && circle.objects[size_t(find(circle, "Gem"))].parent == find(circle, "Lid"))
+        }
         fs::remove_all("prefab-test");
         std::cout << "Prefabs passed\n";
     }

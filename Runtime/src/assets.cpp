@@ -560,8 +560,136 @@ template <class Fn> static void mapFiles(Object& o, Fn fn) {
 }
 void mapFiles(Level& level, const std::function<std::string(const std::filesystem::path&)>& fn) {
     level.environment = mapFile(level.environment, fn);
-    for (auto& o : level.objects)
+    std::map<std::shared_ptr<const PrefabParts>, std::shared_ptr<const PrefabParts>> moved; // Else each path counts as a change.
+    for (auto& o : level.objects) {
         mapFiles(o, fn);
+        if (!o.parts)
+            continue;
+        auto& parts = moved[o.parts];
+        if (!parts) {
+            auto next = std::make_shared<PrefabParts>(*o.parts);
+            for (auto& p : next->objects)
+                mapFiles(p, fn);
+            parts = std::move(next);
+        }
+        o.parts = parts;
+    }
+}
+// The fields that a prefab instance can have of its own. Levels store their numbers: add new ones at the end.
+template <class A, class B, class Fn> static void prefabFields(A& a, B& b, Fn fn) {
+    fn("name", std::tie(a.name), std::tie(b.name));
+    fn("model", std::tie(a.model), std::tie(b.model));
+    fn("position", std::tie(a.transform.position), std::tie(b.transform.position));
+    fn("rotation", std::tie(a.transform.rotation), std::tie(b.transform.rotation));
+    fn("scale", std::tie(a.transform.scale), std::tie(b.transform.scale));
+    fn("material", std::tie(a.materialFile, a.material), std::tie(b.materialFile, b.material));
+    fn("friction", std::tie(a.physicsFile, a.friction, a.bounce), std::tie(b.physicsFile, b.friction, b.bounce));
+    fn("body", std::tie(a.body, a.mass, a.trigger, a.layer, a.collides, a.collider, a.customShape, a.colliders),
+       std::tie(b.body, b.mass, b.trigger, b.layer, b.collides, b.collider, b.customShape, b.colliders));
+    fn("visible", std::tie(a.visible), std::tie(b.visible));
+    fn("shadow", std::tie(a.cast), std::tie(b.cast));
+    fn("distance", std::tie(a.impostor, a.details, a.detailBand), std::tie(b.impostor, b.details, b.detailBand));
+    fn("components", std::tie(a.components), std::tie(b.components));
+    fn("sound", std::tie(a.sound), std::tie(b.sound));
+    fn("role", std::tie(a.role, a.driveSpeed, a.response, a.travel, a.period, a.phase, a.duration, a.boost, a.penalty),
+       std::tie(b.role, b.driveSpeed, b.response, b.travel, b.period, b.phase, b.duration, b.boost, b.penalty));
+    fn("parent", std::tie(a.parent), std::tie(b.parent));
+}
+constexpr uint32_t ownModel = 1 << 1, ownMaterial = 1 << 5, ownFriction = 1 << 6, ownParent = 1 << 14, ownAll = (1 << 15) - 1;
+constexpr uint32_t ownRoot = 1 | 1 << 2 | 1 << 3 | 1 << 4 | ownParent; // A root always has these of its own.
+// What o has of its own, without its parent.
+static uint32_t ownFields(const Object& o, const PrefabParts& parts) {
+    if (parts.names)
+        return o.own;
+    auto& file = parts.objects[size_t(o.part)];
+    uint32_t own = 0, bit = 1;
+    prefabFields(o, file, [&](const char*, auto a, auto b) { own |= a == b ? 0 : bit, bit <<= 1; });
+    if (!o.materialFile.empty() && o.materialFile == file.materialFile) // The values follow that file.
+        own &= ~ownMaterial;
+    if (!o.physicsFile.empty() && o.physicsFile == file.physicsFile)
+        own &= ~ownFriction;
+    if (o.terrain != file.terrain && o.terrain && file.terrain) {
+        auto &a = *o.terrain, &b = *file.terrain;
+        auto kinds = a.kinds;
+        for (size_t k = 0; k < kinds.size() && k < b.kinds.size(); k++)
+            kinds[k].object = b.kinds[k].object; // One counts in the level, the other in the file.
+        if (a.cells != b.cells || a.size != b.size || a.heights != b.heights || a.weights != b.weights || a.layers != b.layers || a.plants != b.plants || kinds != b.kinds)
+            own |= ownModel;
+    }
+    return own & ~ownParent;
+}
+namespace {
+struct PrefabInstance {
+    std::vector<int> at;       // The object of each part of the file. -1: removed here.
+    std::vector<uint32_t> own; // For each part, see prefabFields.
+    std::vector<int> added;    // Objects that the file does not have.
+    bool plain() const {
+        return added.empty() && std::ranges::find(at, -1) == at.end() && std::ranges::all_of(own, [](auto v) { return !v; });
+    }
+};
+} // namespace
+// By root. Without the instances whose parts are not known. only: this one alone.
+static std::map<int, PrefabInstance> prefabInstances(const Level& level, int only = -1) {
+    std::map<int, PrefabInstance> all;
+    auto& objects = level.objects;
+    std::vector<int> owner(objects.size(), -1);
+    for (int i = 0; i < int(objects.size()); i++) {
+        auto& o = objects[size_t(i)];
+        if (o.parent >= 0)
+            owner[size_t(i)] = objects[size_t(o.parent)].prefab.empty() ? owner[size_t(o.parent)] : o.parent;
+        if (auto it = all.find(owner[size_t(i)]); it != all.end()) {
+            auto& in = it->second;
+            if (o.prefab.empty() && o.parts == objects[size_t(it->first)].parts && o.part > 0 && o.part < int(in.at.size()) && in.at[size_t(o.part)] < 0)
+                in.at[size_t(o.part)] = i;
+            else
+                in.added.push_back(i);
+        }
+        if (!o.prefab.empty() && o.parts && !o.parts->objects.empty() && (only < 0 || only == i))
+            all[i].at.assign(o.parts->objects.size(), -1), all[i].at[0] = i;
+    }
+    for (auto& [root, in] : all) {
+        auto& parts = *objects[size_t(root)].parts;
+        in.own.assign(in.at.size(), 0);
+        for (size_t k = 0; k < in.at.size(); k++)
+            if (in.at[k] >= 0) {
+                auto& o = objects[size_t(in.at[k])];
+                in.own[k] = ownFields(o, parts);
+                if (k == 0)
+                    in.own[k] &= ~ownRoot;
+                else if (parts.names)
+                    in.own[k] |= o.own & ownParent;
+                else if (const int p = parts.objects[k].parent; p < 0 || o.parent != in.at[size_t(p)])
+                    in.own[k] |= ownParent;
+            }
+    }
+    return all;
+}
+std::vector<std::string> prefabChanges(const Level& level, int root) {
+    std::vector<std::string> lines;
+    auto all = prefabInstances(level, root);
+    auto it = all.find(root);
+    if (it == all.end())
+        return lines;
+    auto& in = it->second;
+    for (size_t k = 0; k < in.at.size(); k++) {
+        if (in.at[k] < 0) {
+            lines.push_back(level.objects[size_t(root)].parts->objects[k].name + ": removed");
+            continue;
+        }
+        auto& o = level.objects[size_t(in.at[k])];
+        std::string fields;
+        uint32_t bit = 1;
+        prefabFields(o, o, [&](const char* name, auto, auto) {
+            if (in.own[k] & bit)
+                fields += (fields.empty() ? ": " : ", ") + std::string(name);
+            bit <<= 1;
+        });
+        if (!fields.empty())
+            lines.push_back(o.name + fields);
+    }
+    for (int i : in.added)
+        lines.push_back(level.objects[size_t(i)].name + ": added");
+    return lines;
 }
 // Path helpers for files that store paths relative to themselves.
 static auto relativeTo(const std::filesystem::path& file) {
@@ -997,6 +1125,17 @@ void Level::save(const std::filesystem::path& path) const {
     }
     if (plane != Plane::None)
         f << "PLANE " << int(plane) << "\n";
+    // What each prefab instance has of its own. For each part of the file: its object, its own fields, and its name in the file.
+    auto instances = prefabInstances(*this);
+    std::erase_if(instances, [](auto& p) { return p.second.plain(); });
+    if (!instances.empty()) {
+        f << "PREFABS " << instances.size() << "\n";
+        for (auto& [root, in] : instances) {
+            f << in.at.size() << "\n";
+            for (size_t k = 0; k < in.at.size(); k++)
+                f << in.at[k] << " " << in.own[k] << " " << std::quoted(objects[size_t(root)].parts->objects[k].name) << "\n";
+        }
+    }
     f.close();
     std::filesystem::rename(temp, path);
 }
@@ -1336,6 +1475,31 @@ Level Level::load(const std::filesystem::path& path, bool asSaved) {
         level.plane = Plane(plane);
         more = bool(f >> magic);
     }
+    if (more && magic == "PREFABS") {
+        size_t n = 0, count = 0;
+        if (!(f >> n) || n > level.objects.size())
+            throw std::runtime_error("Invalid prefab changes");
+        while (n--) {
+            if (!(f >> count) || !count || count > maxObjects)
+                throw std::runtime_error("Invalid prefab changes");
+            auto parts = std::make_shared<PrefabParts>();
+            parts->names = true;
+            for (size_t k = 0; k < count; k++) {
+                int at = 0;
+                uint32_t own = 0;
+                Object named;
+                if (!(f >> at >> own >> std::quoted(named.name)) || at < (k ? -1 : 0) || at >= int(level.objects.size()) || own > ownAll ||
+                    (at >= 0 && (level.objects[size_t(at)].parts || level.objects[size_t(at)].prefab.empty() != bool(k))))
+                    throw std::runtime_error("Invalid prefab changes");
+                parts->objects.push_back(std::move(named));
+                if (at >= 0) {
+                    auto& o = level.objects[size_t(at)];
+                    o.parts = parts, o.part = int(k), o.own = own;
+                }
+            }
+        }
+        more = bool(f >> magic);
+    }
     if (more)
         throw std::runtime_error("Trailing data");
     if (asSaved) {
@@ -1361,21 +1525,10 @@ Level Level::load(const std::filesystem::path& path, bool asSaved) {
     }
     return level;
 }
-static std::vector<int> subtree(const Level& level, int root) { // root first, then descendants in order.
-    std::vector<int> ids{root};
-    std::vector<bool> inside(level.objects.size());
-    inside.at(root) = true;
-    for (int i = root + 1; i < int(level.objects.size()); i++)
-        if (int p = level.objects[i].parent; p >= 0 && inside[p]) {
-            inside[i] = true;
-            ids.push_back(i);
-        }
-    return ids;
-}
 void savePrefab(const Level& level, int root, const std::filesystem::path& path) {
     Level prefab;
     std::vector<int> index(level.objects.size(), -1);
-    for (int i : subtree(level, root)) {
+    for (int i : familyOf(level, root)) {
         auto o = level.objects[i];
         o.parent = o.parent >= 0 && index[o.parent] >= 0 ? index[o.parent] : -1;
         o.prefab.clear();
@@ -1402,72 +1555,117 @@ std::vector<Object> loadPrefab(const std::filesystem::path& path) {
         std::any_of(objects.begin() + 1, objects.end(), [](auto& o) { return o.parent < 0; }))
         throw std::runtime_error("A prefab needs exactly one root object: " + path.string());
     for (auto& o : objects)
-        o.prefab.clear();
+        o.prefab.clear(), o.parts.reset(), o.part = -1;
     return objects;
 }
+static void linkParts(Level& level, int root, std::shared_ptr<const PrefabParts> parts) {
+    int part = 0;
+    for (int i : familyOf(level, root)) {
+        auto& o = level.objects[size_t(i)];
+        o.parts = parts, o.part = part++;
+        if (i != root)
+            o.prefab.clear();
+    }
+}
+void linkPrefab(Level& level, int root, const std::filesystem::path& path) {
+    linkParts(level, root, std::make_shared<PrefabParts>(loadPrefab(path)));
+    level.objects.at(size_t(root)).prefab = std::filesystem::absolute(path).lexically_normal().string();
+}
 void refreshPrefabs(Level& level, bool keepMissing) {
-    // shortcut: parts are rebuilt whole, so edits made to an instance's parts are lost on reload; add
-    // per-part overrides if users need them.
     for (int i = 0; i < int(level.objects.size()); i++) {
         if (level.objects[i].prefab.empty())
             continue;
-        std::vector<Object> parts;
+        auto now = std::make_shared<PrefabParts>();
+        auto& file = now->objects;
         try {
-            parts = loadPrefab(level.objects[i].prefab);
+            file = loadPrefab(level.objects[i].prefab);
         } catch (const std::exception& e) {
             if (!keepMissing)
                 throw;
             warn("assets", "{}: {}. Keeping the saved parts.", level.objects[i].name, e.what());
             continue;
         }
-        auto ids = subtree(level, i);
-        // Plants that copy an old part must copy its replacement. Until that exists, they copy the root. sources has the
-        // number of the new part for each kind of plant in the level, in order. 0: not a part of this instance.
-        std::vector<int> sources;
-        for (int j = 0; j < int(level.objects.size()); j++)
-            if (!std::binary_search(ids.begin(), ids.end(), j))
-                mapPlants(level.objects[j], [&](int source) {
-                    size_t k = 0;
-                    if (source != i && std::binary_search(ids.begin(), ids.end(), source)) {
-                        auto& name = level.objects[source].name;
-                        k = std::lower_bound(ids.begin(), ids.end(), source) - ids.begin();
-                        if (k >= parts.size() || parts[k].name != name)
-                            if (auto same = std::find_if(parts.begin() + 1, parts.end(), [&](auto& p) { return p.name == name; }); same != parts.end())
-                                k = same - parts.begin();
-                        if (k >= parts.size())
-                            return source; // No replacement: its plants go with it.
-                        source = i;
-                    }
-                    sources.push_back(int(k));
-                    return source;
-                });
-        removeObjects(level, {ids.begin() + 1, ids.end()}); // Descendants follow i, so i stays valid.
-        auto& root = level.objects[i];
-        auto kept = root;
-        root = parts[0];
-        root.name = kept.name;
-        root.transform = kept.transform;
-        root.parent = kept.parent;
-        root.prefab = kept.prefab;
-        root.joints = kept.joints;
-        removeInvalidJoints(level); // The file may have changed the body.
-        int offset = int(level.objects.size()) - 1;
-        for (size_t k = 1; k < parts.size(); k++) {
-            mapReferences(parts[k], [&](int k) { return k == 0 ? i : k + offset; });
-            level.objects.push_back(std::move(parts[k]));
+        if (!level.objects[i].parts) { // Not changed when it was saved: all of it is as the file was.
+            auto old = std::make_shared<PrefabParts>();
+            old->names = true;
+            for (int k : familyOf(level, i)) {
+                old->objects.emplace_back().name = level.objects[size_t(k)].name;
+                level.objects[size_t(k)].own = 0;
+            }
+            linkParts(level, i, old);
         }
-        mapPlants(level.objects[i], [&](int k) { return k == 0 ? i : k + offset; });
-        size_t n = 0;
-        for (int j = 0; j <= offset; j++) {
-            auto& terrain = level.objects[j].terrain;
-            if (j == i || !terrain || terrain->kinds.empty())
+        const auto in = prefabInstances(level, i).at(i);
+        const auto before = level.objects[i].parts;
+        auto& old = before->objects;
+        // Which old part each part of the file is: the same name, best in the same place, or else a new name in the same place
+        // below the same parent.
+        std::vector<int> from(file.size(), -1);
+        std::vector<bool> used(old.size());
+        const auto pair = [&](size_t n, size_t k) { from[n] = int(k), used[k] = true; };
+        pair(0, 0);
+        for (size_t n = 1; n < file.size() && n < old.size(); n++)
+            if (file[n].name == old[n].name)
+                pair(n, n);
+        for (size_t n = 1; n < file.size(); n++)
+            for (size_t k = 1; k < old.size() && from[n] < 0; k++)
+                if (!used[k] && file[n].name == old[k].name)
+                    pair(n, k);
+        for (size_t n = 1; n < file.size() && n < old.size(); n++)
+            if (const int o = in.at[n], up = from[size_t(file[n].parent)]; from[n] < 0 && !used[n] && o >= 0 && up >= 0 && level.objects[size_t(o)].parent == in.at[size_t(up)])
+                pair(n, n);
+        std::vector<int> at(file.size(), -1); // The object of each part of the file.
+        int count = int(level.objects.size());
+        for (size_t n = 0; n < file.size(); n++)
+            if (from[n] >= 0)
+                at[n] = in.at[size_t(from[n])];
+            else if (at[size_t(file[n].parent)] >= 0) // Not below a part that was removed here.
+                at[n] = count++;
+        level.objects.resize(size_t(count));
+        std::vector<int> moved; // Parts with a parent of their own.
+        for (size_t n = 0; n < file.size(); n++) {
+            if (at[n] < 0)
                 continue;
-            auto next = std::make_shared<Terrain>(*terrain);
-            for (auto& kind : next->kinds)
-                if (int k = sources.at(n++))
-                    kind.object = k + offset;
-            terrain = std::move(next);
+            auto next = file[n];
+            mapReferences(next, [&](int k) { return at[size_t(k)]; });
+            if (n && next.parent < 0)
+                next.parent = i;
+            auto& o = level.objects[size_t(at[n])];
+            const uint32_t own = (from[n] >= 0 ? in.own[size_t(from[n])] : 0) | (n ? 0 : ownRoot);
+            uint32_t bit = 1;
+            prefabFields(next, o, [&](const char*, auto to, auto kept) {
+                if (own & bit)
+                    to = kept;
+                bit <<= 1;
+            });
+            if (own & ownModel)
+                next.terrain = o.terrain;
+            if (n && own & ownParent)
+                moved.push_back(int(n));
+            if (!n)
+                next.joints = o.joints, next.prefab = o.prefab;
+            next.parts = now, next.part = int(n);
+            o = std::move(next);
         }
+        for (int n : moved) { // The file can have a new order that makes a circle with these.
+            auto& o = level.objects[size_t(at[size_t(n)])];
+            int p = o.parent;
+            for (int steps = 0; p >= 0 && p != at[size_t(n)] && steps < count; steps++)
+                p = level.objects[size_t(p)].parent;
+            if (p >= 0)
+                o.parent = i;
+        }
+        std::vector<int> gone;
+        for (size_t k = 1; k < old.size(); k++)
+            if (!used[k] && in.at[k] >= 0)
+                gone.push_back(in.at[k]);
+        if (std::ranges::any_of(at, [&](int k) { return k >= 0 && level.objects[size_t(k)].parent >= k; })) {
+            const auto index = orderObjects(level);
+            for (int& k : gone)
+                k = index[size_t(k)];
+        }
+        if (!gone.empty())
+            removeObjects(level, gone); // Objects that were added below these move up.
+        removeInvalidJoints(level); // The file may have changed the body.
     }
     level.validate();
 }
@@ -1603,16 +1801,16 @@ std::vector<std::filesystem::path> assetDependencies(const std::filesystem::path
         // Only direct references: an instance refers to its prefab, whose parts come from that file, and an
         // object with a material file refers to the file rather than to its textures.
         std::vector<bool> fromPrefab(level.objects.size());
+        for (auto& [root, in] : prefabInstances(level))
+            for (size_t k = 0; k < in.at.size(); k++)
+                if (in.at[k] >= 0 && !in.own[k]) // One with changes can have files of its own.
+                    fromPrefab[size_t(in.at[k])] = true;
         for (size_t i = 0; i < level.objects.size(); i++) {
             auto& o = level.objects[i];
-            if (o.parent >= 0 && (fromPrefab[o.parent] || !level.objects[o.parent].prefab.empty()))
-                fromPrefab[i] = true;
+            if (!o.prefab.empty())
+                add(o.prefab);
             if (fromPrefab[i])
                 continue;
-            if (!o.prefab.empty()) {
-                add(o.prefab);
-                continue;
-            }
             o.model = mapFile(o.model, add);
             for (auto& s : o.details)
                 mapFile(s.model, add);

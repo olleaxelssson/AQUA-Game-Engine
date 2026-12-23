@@ -189,6 +189,9 @@ std::vector<int> reparentObjects(Level& level, const std::vector<int>& objects, 
         o.transform.scale = allowedScale(o, o.transform.scale);
         o.parent = parent;
     }
+    return orderObjects(level);
+}
+std::vector<int> orderObjects(Level& level) {
     std::vector<int> index(level.objects.size(), -1);
     std::vector<Object> ordered;
     for (int i = 0; i < int(index.size()); i++) {

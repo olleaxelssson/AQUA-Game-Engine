@@ -51,6 +51,10 @@ $features=@(
       click='Red door';clicks='transform|material|slide:value wide|Undo|slide:value deep|Save'
       clicked='(?m)^10 SpawnerComponent \d .*deep (?!9)'
       moves={param($p) $p['Blue'][0] -gt 6 -and $p['Red'][0] -lt -6}}
+    @{name='Prefabs';frame=130;edit='select Foot','component Spin y 2';has='(?m)^PREFABS 3$','(?m)^3 2048 "Foot"$','(?m)^7 32 "Bulb"$','(?m)^-1 0 "Foot"$'
+      click='Blue lamp';clicks='object menu|reset prefab|Undo|object menu|reset prefab|Save'
+      clicked='(?ms)^PREFABS 1\r?$.*^-1 0 "Foot"\r?$'
+      moves={param($p) $p['Sign'][0] -gt 4.5 -and $p['Blue lamp'][0] -eq 0}}
     @{name='Settings';frame=60;edit='select Title','component Text text "Game settings" size 40';has='(?m)^TEXTS \d+$','(?m)^\d+ 0 "Game settings"$'
       click='Door switch';clicks='transform|material|slide:value x|Undo|slide:value y|text Toggle|type: now|Save|Play|key:Tab|screen Door switch'
       clicked='(?m) Toggle .* x 32 y (?!264$)','(?m)^\d+ 0 "Open.* now.*"$'
