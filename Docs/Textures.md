@@ -24,6 +24,21 @@ From 300 m above the Forest level, the textures use 4 MB and not 32 MB, and the 
 
 Particles, screens and sprites always use the largest size. **Full textures** in the Performance panel does the same for all.
 
+## Speed
+
+The size changes the memory, not the speed. Canopy benchmark, 10,000 trees, Direct3D 11, RTX 3050 OEM, 2026-12-23. Each number is the median FPS of three runs. The size stays the same for the whole run.
+
+| Window | 64 | 128 | 256 | 512 | 1024 | 2048 | 4096 |
+|---|---|---|---|---|---|---|---|
+| 1280 x 720 | 283 | 283 | 283 | 285 | 283 | 280 | 284 |
+| 1920 x 1080 | 161 | 162 | 161 | 161 | 162 | 161 | 161 |
+| 2560 x 1440 | 102 | 101 | 101 | 101 | 101 | 101 | 102 |
+| Texture memory, MB | 1 | 1 | 2 | 8 | 29 | 113 | 448 |
+
+A later check at 1920 x 1080, six runs each, gave 181 FPS for both 64 and 4096. So compare numbers only when they come from the same session. The first scene (Grove) gave 224 and 228 FPS, and the ranges overlap.
+
+Repeat one run with `Canopy.exe --d3d11 --auto-exit --size 2560 1440 --textures 4096`.
+
 ## Add sizes to your own texture
 
 1. Install Python with Pillow and numpy.
