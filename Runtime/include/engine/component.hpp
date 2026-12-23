@@ -206,8 +206,10 @@ class Components {
     // For the program that has the Character: after each step, put the player at its start if sentBack, which is a checkpoint after that.
     const std::optional<Vec3>& checkpoint() const;
     bool sentBack();
-    void press(Act act, bool held); // Before each step, for the program that reads the keys.
-    bool held(Act act) const;       // For behaviours.
+    void press(Act act, bool held, std::string key = {}); // Before each step, for the program that reads the keys. key: its name, for hints.
+    bool held(Act act) const;                              // For behaviours.
+    // In this step only: words for the player at the bottom of the picture, after the name of the key. Those of the nearest object show.
+    void hint(Act act, const std::string& words, float distance);
     // Numbers that go along to the next level: health, coins, a key.
     void keep(const std::string& name, float value);
     float kept(const std::string& name, float otherwise = 0) const;

@@ -58,6 +58,17 @@ size_t Interface::focused() const {
             return p.object;
     return SIZE_MAX;
 }
+Control part(const char* type, std::string text, std::map<std::string, float> values) {
+    Component c{type, {}};
+    for (auto& f : findComponent(type)->fields)
+        c.values[f.name] = f.value;
+    for (auto& [name, value] : values)
+        c.values.at(name) = value;
+    c.text = std::move(text);
+    Control out(c);
+    out.loose = true;
+    return out;
+}
 std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::function<int(size_t)>& parent, const std::map<std::string, float>& kept,
                                           const ScreenInput& in, float width, float height) {
     using Kind = Control::Kind;

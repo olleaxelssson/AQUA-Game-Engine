@@ -23,7 +23,7 @@ $features=@(
       click='Walkable floor';clicks='transform|material|show walkable|slide:value width|Undo|slide:value radius|Save'
       clicked='(?m) Navigation .*depth 24 height 8 radius .* width 24$'
       moves={param($p) [Math]::Abs($p['Courier'][0]-1.5) -lt 1 -and [Math]::Abs($p['Courier'][2]-9) -lt 1 -and [Math]::Abs($p['Climber'][1]-1.5) -lt .05 -and [Math]::Abs($p['Climber'][0]+1) -lt 1}}
-    @{name='Keys';frame=60;edit='select Lever','component Press near 2.5';has='(?m)^5 Press .*near 2\.5'
+    @{name='Keys';frame=60;edit='select Lever','component Press near 2.5';has='(?m)^5 Press .*near 2\.5','(?m)^\d+ 0 "Open or close the door"$'
       click='Target';clicks='transform|material|slide:value near|Undo|slide:value channel|Save'
       clicked='(?m)^6 Press (?!.*near [1-9]).*channel (?!2\b)'
       moves={param($p) $p['Door'][1] -eq 1.5 -and $p['Target'][1] -eq 1.5}}
@@ -155,7 +155,7 @@ if($features.name -contains 'Keys'){ # E at the lever opens the door until the n
     $r=@{name='Keys in AQUA';cwd="$root/Keys-clicks/play"} # Play walks from the start, and E works there too.
     New-Item $r.cwd -ItemType Directory | Out-Null
     Set-Content "$($r.cwd)/then.txt" "poses `"$($r.cwd -replace '\\','/')/poses.txt`"" -Encoding ascii
-    $r.process=Start-Process $studio -WorkingDirectory "$root/Keys-clicks" -WindowStyle Hidden -PassThru -ArgumentList "--d3d11 --ui-test --project Projects/Examples/Examples.aqua-proj --open Levels/Keys.level --screenshot play/aqua --screenshot-frame 110 --clicks `"Play|key:E`" --then 100 `"$($r.cwd)/then.txt`""
+    $r.process=Start-Process $studio -WorkingDirectory "$root/Keys-clicks" -WindowStyle Hidden -PassThru -ArgumentList "--d3d11 --ui-test --project Projects/Examples/Examples.aqua-proj --open Levels/Keys.level --screenshot aqua-play --screenshot-frame 110 --clicks `"Play|key:E`" --then 100 `"$($r.cwd)/then.txt`""
     $null=$r.process.Handle
     Wait-All @($r)
     if((Read-Poses "$($r.cwd)/poses.txt")['Door'][1] -lt 4){throw 'E does not open the door in AQUA'}

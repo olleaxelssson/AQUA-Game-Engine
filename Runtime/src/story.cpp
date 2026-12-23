@@ -141,17 +141,6 @@ std::string storyProblem(const Story& story, const Story::Node& n, const Level& 
     }
 }
 namespace {
-Control part(const char* type, std::string text, std::map<std::string, float> values) {
-    Component c{type, {}};
-    for (auto& f : findComponent(type)->fields)
-        c.values[f.name] = f.value;
-    for (auto& [name, value] : values)
-        c.values.at(name) = value;
-    c.text = std::move(text);
-    Control out(c);
-    out.loose = true;
-    return out;
-}
 struct Teller : Behaviour { // Runs a Story.
     Story story;
     std::string name;

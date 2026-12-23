@@ -1,5 +1,6 @@
 #include <engine/animation.hpp>
 #include <engine/flat.hpp>
+#include <engine/interface.hpp>
 #include <engine/keyframes.hpp>
 #include <engine/log.hpp>
 #include <engine/math.hpp>
@@ -80,13 +81,17 @@ struct Press : Behaviour {
     Act act;
     int channel;
     float near;
+    std::string words;
     bool stay, sent = false, was = true; // was: a key that is down when the level begins does nothing.
-    explicit Press(const Component& c) : act(Act(int(c.values.at("key")))), channel(channelOf(c)), near(c.values.at("near")), stay(c.values.at("stay") > 0) {}
+    explicit Press(const Component& c) : act(Act(int(c.values.at("key")))), channel(channelOf(c)), near(c.values.at("near")), words(c.text), stay(c.values.at("stay") > 0) {}
     void update(float) override {
         auto* walker = world->walker();
         const bool down = walker && world->held(act), fresh = !std::exchange(was, down) && down;
         const float half = world->plane() == Plane::None ? .9f : world->plane() == Plane::Side ? .5f : 0; // From the feet to the middle of the player.
-        const bool can = fresh && !world->hidden().contains(self) && (near <= 0 || length(world->position(self) - (walker->feet() + Vec3{0, half, 0})) <= near);
+        const float far = !walker || world->hidden().contains(self) ? INFINITY : near <= 0 ? 0 : length(world->position(self) - (walker->feet() + Vec3{0, half, 0}));
+        const bool close = far <= std::max(near, 0.f), can = fresh && close;
+        if (close && !words.empty())
+            world->hint(act, words, near <= 0 ? FLT_MAX : far); // One at an object goes before one for everywhere.
         if (bool on = stay ? sent != can : can || (sent && down); on != sent)
             world->send(channel, sent = on);
     }
@@ -506,7 +511,9 @@ std::vector<ComponentType>& types() {
           {"near", 2, 0, 1000, false, "Meters from the middle of the player to the middle of this object. 0: everywhere"},
           {"stay", 0, 0, 1, true, "On until the next press. Off: only while the key is down"}},
          Needs::Nothing,
-         makeBehaviour<Press>},
+         makeBehaviour<Press>,
+         "",
+         true},
         {"Push",
          "Throws dynamic objects that touch it. The player is not thrown.",
          {{"x", 0, -100, 100, false, "Speed in meters per second"}, {"y", 8, -100, 100, false, "Speed in meters per second"}, {"z", 0, -100, 100, false, "Speed in meters per second"}},
@@ -797,6 +804,22 @@ struct Components::Data {
     std::optional<FlatView> flat;
     const Character* walker = nullptr; // Only during a step.
     bool acts[2]{};                    // By Act.
+    std::string keys[2], hint, hinted; // hint: for this step. hinted: what the picture shows.
+    float hintAt = INFINITY;
+    std::vector<Control> hintParts;
+    void showHint() {
+        if (film)
+            hint.clear();
+        if (hint != hinted) {
+            hinted = hint, hintParts.clear();
+            if (!hint.empty()) {
+                hintParts.push_back(part("Canvas", "", {{"order", 30}}));
+                hintParts.push_back(part("Image", "", {{"anchor_y", .72f}, {"width", std::min(1200.f, 60 + 13.f * float(hint.size()))}, {"height", 44}, {"red", .05f}, {"green", .07f}, {"blue", .1f}, {"opacity", .7f}, {"corner", 8}}));
+                hintParts.push_back(part("Text", hint, {{"anchor_y", .72f}, {"width", 1200}, {"height", 44}, {"size", 24}, {"align", 1}}));
+            }
+        }
+        hint.clear(), hintAt = INFINITY;
+    }
     std::map<size_t, Motion> motions;
     std::map<size_t, Motion::Layer> asked;                  // By cover(), in this step.
     std::map<size_t, std::optional<Motion::Layer>> covered; // What animate() wants below it.
@@ -1025,6 +1048,7 @@ void Components::step(float dt, const Character* walker) {
         d.run(p, [&](Behaviour& b) { b.update(dt); });
     d.walker = nullptr, d.skip = false;
     d.cover();
+    d.showHint();
     for (auto& [i, motion] : d.motions)
         motion.step(dt);
     for (auto i : d.moving) // Also when it did not move: that stops the body.
@@ -1077,7 +1101,11 @@ void Components::leave(const std::string& level, int start) {
 void Components::sendBack() { data->back = true; }
 void Components::checkpoint(Vec3 feet) { data->checkpoint = feet; }
 const std::optional<Vec3>& Components::checkpoint() const { return data->checkpoint; }
-void Components::press(Act act, bool held) { data->acts[size_t(act)] = held; }
+void Components::press(Act act, bool held, std::string key) { data->acts[size_t(act)] = held, data->keys[size_t(act)] = std::move(key); }
+void Components::hint(Act act, const std::string& words, float distance) {
+    if (distance < data->hintAt)
+        data->hintAt = distance, data->hint = data->keys[size_t(act)].empty() ? words : data->keys[size_t(act)] + ": " + words;
+}
 bool Components::held(Act act) const { return data->acts[size_t(act)]; }
 bool Components::sentBack() { return std::exchange(data->back, false); }
 const std::map<std::string, float>& Components::kept() const { return data->kept; }
@@ -1116,6 +1144,8 @@ std::vector<std::pair<size_t, Control*>> Components::controls() const {
         if (p.code && !data->hidden.contains(p.object))
             for (auto* c : p.code->screen())
                 out.emplace_back(next++, c);
+    for (auto& c : data->hintParts)
+        out.emplace_back(next++, &c);
     return out;
 }
 void Components::hold(size_t object, std::vector<Matrix> nodes) {

@@ -209,12 +209,12 @@
         char text[1001];
         snprintf(text, sizeof(text), "%s", c.text.c_str());
         const float lines = 1 + float(std::min<ptrdiff_t>(std::count(c.text.begin(), c.text.end(), '\n'), 4));
-        if (c.type == "Slider" || c.type == "Agent" ? ui::InputText("##value", text, sizeof(text))
+        if (c.type == "Slider" || c.type == "Agent" || c.type == "Press" ? ui::InputText("##value", text, sizeof(text))
                                : ui::InputTextMultiline("##value", text, sizeof(text), {-1, lines * ui::GetTextLineHeight() + 2 * ui::GetStyle().FramePadding.y}, ImGuiInputTextFlags_CtrlEnterForNewLine))
             c.text = text;
         changed();
         check.mark("text " + c.type);
-        ui::SetItemTooltip(c.type == "Agent" ? "The name of an object, or player" : c.type == "Slider" ? "The kept number that it changes, such as setting.sound" : "{coins} shows the kept number coins. Ctrl+Enter begins a line.");
+        ui::SetItemTooltip(c.type == "Agent" ? "The name of an object, or player" : c.type == "Press" ? "What the key does, such as Open the door. The player sees it near the object, after the name of the key." : c.type == "Slider" ? "The kept number that it changes, such as setting.sound" : "{coins} shows the kept number coins. Ctrl+Enter begins a line.");
         ui::PopID();
     }
     void componentFile(Component& c, const std::string& type, float label) {

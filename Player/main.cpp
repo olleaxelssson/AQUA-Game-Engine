@@ -405,7 +405,7 @@ class Player : public entry::AppI {
                           : walk(*body, velocity, wish, jumps, dt);
         if (body->feet().y < (flatly ? flatly->bottom : home.y - 60)) // Fell out of the level.
             parts->sendBack();
-        parts->press(Act::Use, !still && actions.down("use")), parts->press(Act::Attack, !still && actions.down("attack"));
+        parts->press(Act::Use, !still && actions.down("use"), actions.label("use")), parts->press(Act::Attack, !still && actions.down("attack"), actions.label("attack"));
         parts->step(dt, &*body);
         if (auto& reached = parts->checkpoint())
             home = *reached;

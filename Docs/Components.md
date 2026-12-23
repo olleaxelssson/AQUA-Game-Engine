@@ -41,7 +41,7 @@ Existing levels keep automatic fitting until you edit a shape. Use an updated AQ
 
 A dynamic object on the plate also holds the switch.
 
-To use a key and not a plate, give an object **Press** in place of Switch, and turn on `stay`. Then **Play** begins at the Player start, and E near the object opens and closes. In a game, Use is E or X on the controller. Attack is the left mouse button or the right trigger. The example is the level `Keys` in `Projects/Examples`.
+To use a key and not a plate, give an object **Press** in place of Switch, and turn on `stay`. Then **Play** begins at the Player start, and E near the object opens and closes. In a game, Use is E or X on the controller. Attack is the left mouse button or the right trigger. Write what the key does in `text`, such as `Open the door`. Near the object, the player then sees **E: Open the door**, with the key that the player chose. Only the nearest object shows its text. The example is the level `Keys` in `Projects/Examples`.
 
 ## Types
 
@@ -50,7 +50,7 @@ To use a key and not a plate, give an object **Press** in place of Switch, and t
 | Spin | Turns the object | `x` `y` `z` in degrees per second, `channel` |
 | Move | Platforms, lifts, sliding doors | `x` `y` `z` in meters, `seconds` for one way, `wait` at each end, `channel` |
 | Switch | Turns a channel on while something touches it | `channel`, `stay` to stay on after the first touch |
-| Press | Turns a channel on when the player presses a key near the object | `key`: Use or Attack. `channel`. `near` in meters, 0: everywhere. `stay`: on until the next press |
+| Press | Turns a channel on when the player presses a key near the object | `key`: Use or Attack. `channel`. `near` in meters, 0: everywhere. `stay`: on until the next press. `text`: what the key does |
 | Push | Throws dynamic objects | `x` `y` `z` in meters per second |
 | Vanish | Goes away after a touch | `delay`, `back` to return after some seconds. 0: never |
 | Animate | Plays a clip of an imported character | See **Animate a character** below |

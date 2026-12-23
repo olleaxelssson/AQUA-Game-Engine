@@ -2,6 +2,14 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-23 (71) — A hint for the key
+
+- **Text of Press.** Near the object, the player sees what the key does, such as "E: Open the door". It shows the key or controller button that the player uses. Only the nearest object shows its text, a Press for everywhere comes last, and a cutscene hides it.
+- **Scripts.** `world->hint(Act::Use, "Open", distance)` in each step does the same.
+- It uses the loose controls that stories use. `part()` moved from the story to `interface.hpp`.
+- Passed: core test (key name, nearest, everywhere, nobody near), TestFeatures for Keys, Settings and Story, TestStudio. The hint was looked at in AQUA and in an exported game.
+- Not tested: the name of a controller button in the hint, and the hint in a 2D level.
+
 ## 2026-12-23 (70) — Levels react to keys
 
 - **Press.** A component that turns a channel on when the player presses Use or Attack near its object, or everywhere. It holds the channel while the key is down, or until the next press. With Move, Clip, Cutscene and the others, a door, a lever or an attack needs no script.

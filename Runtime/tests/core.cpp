@@ -11,6 +11,7 @@
 #include <engine/component.hpp>
 #include <engine/world.hpp>
 #include <engine/simulation.hpp>
+#include <engine/interface.hpp>
 #include <engine/log.hpp>
 #include <engine/graph.hpp>
 #include <fstream>
@@ -1767,6 +1768,22 @@ int run(int argc, char** argv) {
             CHECK(now(&away, false, false) == On({false, true, false}) && now(&away, true, true) == On({false, true, true}))
             CHECK(now(nullptr, true, true) == On({false, true, false}) && now(&close, false, false) == On({false, true, false}))
             CHECK(now(&close, true, false) == On({true, false, false}))
+            // The hint: with the key, only near, of the nearest one, and one for everywhere last.
+            Object other = lever;
+            other.transform.position = {2.5f, 1, 0}, other.components = {{"Press", {{"channel", 7}}}};
+            lever.components.resize(1), lever.components[0].text = "Open", other.components[0].text = "Read";
+            floor.components = {{"Press", {{"channel", 8}, {"key", 1}, {"near", 0}}}}, floor.components[0].text = "Wave";
+            l.objects = {floor, lever, other};
+            Physics again(l);
+            Components hints(l, again);
+            auto words = [&](const Character* who) {
+                hints.press(Act::Use, false, "E"), hints.press(Act::Attack, false);
+                hints.step(1 / 120.f, who);
+                auto all = hints.controls();
+                return all.size() == 3 && all[0].first == 3 ? all[2].second->settings.text : std::to_string(all.size());
+            };
+            Character left(again, {1, 0, 0}), right(again, {2.2f, 0, 0}), none(again, {9, 0, 0});
+            CHECK(words(&left) == "E: Open" && words(&right) == "E: Read" && words(&none) == "Wave" && words(nullptr) == "0")
         }
         { // Clips cover those of Walk, the lowest one wins, and Walk continues.
             Level l = loaded;

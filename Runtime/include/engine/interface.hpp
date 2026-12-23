@@ -19,6 +19,8 @@ struct Control {
     float of(const char* field) const { return settings.values.at(field); }
     bool shown() const { return open || (powered && !closed); }
 };
+// A loose one, for Behaviour::screen. The other fields have their defaults.
+Control part(const char* type, std::string text, std::map<std::string, float> values);
 std::optional<Control::Kind> controlKind(const std::string& component);
 struct ScreenInput {
     float x = -1, y = -1; // The mouse, from the corner of the picture in pixels.
