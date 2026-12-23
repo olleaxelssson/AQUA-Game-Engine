@@ -59,7 +59,7 @@ Use the [runtime tests](../Scripts/BuildEngine.cmd) for engine changes. Check ed
 | Image thumbnails and drag-and-drop import | Done | Studio generates thumbnails on worker threads and makes them again when a file changes. TestAssets drags a prefab to the 3D view and a texture to the Texture button. A file dropped from Windows Explorer has no automated test. |
 | glTF skins and animation clips | Done | `engine::Rig` and `RigSkin` in `engine/animation.hpp`. Positions match Blender 5.1 to 0.1 mm (CoreTests). Open: clips without a skin or shapes, more than four bones for a vertex. |
 | glTF morph targets | Done | `RigSkin::shapes`, clips that move them, and the component Shape (core test, `Scripts/TestFeatures.ps1`). Open: the GPU does not do this work yet. |
-| glTF cameras and lights | Planned | Mesh import currently leaves these out. |
+| glTF cameras and lights | Done | `importLights`, and cameras as objects to look from (core test, compared with Blender 5.1). Open: view angles, lights that follow objects. |
 
 ## 3. Rendering
 

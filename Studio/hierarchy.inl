@@ -148,6 +148,9 @@
                     select(i);
                 if (ui::MenuItem("Focus", "F"))
                     run = [this] { focus(); };
+                if (level.plane == Plane::None && ui::MenuItem("Look from here"))
+                    run = [this] { viewFromObject(); };
+                ui::SetItemTooltip("Along its blue axis, as a camera from a glTF file looks");
                 ui::BeginDisabled(sim.has_value());
                 if (ui::MenuItem("Clone", "Ctrl+D"))
                     run = [this] { duplicate(); };

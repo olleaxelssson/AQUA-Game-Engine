@@ -719,6 +719,11 @@
                            print("Selected {}", level.objects[selected].name);
                        }};
         c["focus"] = {"focus", "Look at the selected object", 0, [this](Words) { focus(); }};
+        c["lookfrom"] = {"lookfrom", "Look from the selected object, along its blue axis", 0, [this](Words) {
+                             if (level.objects.empty())
+                                 throw std::runtime_error("Select an object first");
+                             viewFromObject();
+                         }};
         c["goto"] = {"goto <x> <y> <z>", "Move the view to a point", 3, [this](Words a) {
                          camera.target = {number(a[0]), number(a[1]), number(a[2])};
                      }};
@@ -732,13 +737,15 @@
                        }};
         c["spawn"] = {"spawn <box|sphere|bean|cylinder|cone|pyramid|ramp|ring|circle|square|file>", "Add an object at the view target", 1, [this, editing](Words a) {
                           editing();
-                          auto count = level.objects.size();
+                          const auto count = level.objects.size(), lights = level.lights.size();
                           if (findShape("@" + a[0]))
                               add("@" + a[0]);
                           else
                               importModel(a[0]);
                           if (level.objects.size() > count && selected < int(level.objects.size())) {
-                              level.objects[selected].transform.position = camera.target;
+                              // A file with several parts or lights stays where it was made: its parts belong together.
+                              if (std::count_if(level.objects.begin() + count, level.objects.end(), [](auto& o) { return o.parent < 0; }) == 1 && level.lights.size() == lights)
+                                  level.objects[selected].transform.position = camera.target;
                               print("Added {}", level.objects[selected].name);
                           }
                       }};

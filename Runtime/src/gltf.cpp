@@ -421,12 +421,53 @@ std::vector<uint8_t> readGltfImage(const std::string& key) {
     return out;
 }
 
+bool isRig(const cgltf_data& d) {
+    return d.skins_count || std::any_of(d.nodes, d.nodes + d.nodes_count, [](auto& n) { return shapesOf(n) > 0; });
+}
+std::vector<Light> importLights(const std::string& file) {
+    auto g = open(file);
+    auto& d = *g->data;
+    // glTF counts light as people see it: 683 lumens for each watt. Blender writes that, and other programs mostly write
+    // numbers for a picture without exposure, as the engine uses.
+    const float scale = d.asset.generator && std::string(d.asset.generator).find("Blender") != std::string::npos ? 1 / 683.f : 1.f;
+    const float side = isRig(d) ? -1.f : 1.f; // importGltf turns a character half a turn.
+    std::vector<Light> out;
+    auto visit = [&](auto& self, const cgltf_node* node) -> void {
+        if (auto* from = node->light) {
+            Matrix world;
+            cgltf_node_transform_world(node, world.m);
+            world = mirrored(world);
+            Light l;
+            l.type = from->type == cgltf_light_type_directional ? Light::Type::Directional : from->type == cgltf_light_type_spot ? Light::Type::Spot : Light::Type::Point;
+            l.position = {world.m[12] * side, world.m[13], world.m[14] * side};
+            l.direction = unit(Vec3{world.m[8] * side, world.m[9], world.m[10] * side}); // Along -Z, which is +Z after the mirror.
+            auto part = [](float v) { return std::clamp(v, 0.f, 1.f); };
+            l.color.r = part(from->color[0]), l.color.g = part(from->color[1]), l.color.b = part(from->color[2]);
+            l.intensity = std::clamp(from->intensity * scale, 0.f, 100000.f);
+            l.range = std::clamp(from->range, 0.f, 100000.f);
+            if (l.type == Light::Type::Spot)
+                l.outer = std::clamp(from->spot_outer_cone_angle, 0.f, 1.56f), l.inner = std::clamp(from->spot_inner_cone_angle, 0.f, l.outer);
+            out.push_back(l);
+        }
+        for (size_t c = 0; c < node->children_count; c++)
+            self(self, node->children[c]);
+    };
+    if (auto* scene = d.scene ? d.scene : d.scenes_count ? &d.scenes[0] : nullptr) {
+        for (size_t i = 0; i < scene->nodes_count; i++)
+            visit(visit, scene->nodes[i]);
+    } else
+        for (size_t i = 0; i < d.nodes_count; i++)
+            if (!d.nodes[i].parent)
+                visit(visit, &d.nodes[i]);
+    std::stable_sort(out.begin(), out.end(), [](auto& a, auto& b) { return a.intensity > b.intensity; });
+    return out;
+}
 std::vector<Object> importGltf(const std::string& file) {
     auto g = open(file);
     auto& d = *g->data;
-    const bool rig = d.skins_count || std::any_of(d.nodes, d.nodes + d.nodes_count, [](auto& n) { return shapesOf(n) > 0; });
-    if ((d.animations_count && !rig) || d.cameras_count || d.lights_count)
-        warn("assets", "{}: animations without a skin or shapes, cameras and lights are not imported yet", file);
+    const bool rig = isRig(d);
+    if (d.animations_count && !rig)
+        warn("assets", "{}: animations without a skin or shapes are not imported yet", file);
     std::vector<Object> out;
     int top = -1;
     if (rig) { // A character: one object to move and animate, with its parts below it.
@@ -445,7 +486,7 @@ std::vector<Object> importGltf(const std::string& file) {
         top = 1;
     }
     auto still = [&](auto& self, const cgltf_node* node) -> bool { // Something in it is an ordinary object.
-        if (node->mesh ? !follows(d, node) : !rig)
+        if (node->mesh ? !follows(d, node) : !rig || node->camera)
             return true;
         for (size_t c = 0; c < node->children_count; c++)
             if (self(self, node->children[c]))

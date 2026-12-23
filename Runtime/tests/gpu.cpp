@@ -553,7 +553,7 @@ void exercise(const char* root, std::filesystem::path runtime) {
         beacon.objects.pop_back();
         // Hot reload: a changed file is reloaded, a broken one is reported, a fixed one recovers.
         namespace fs = std::filesystem;
-        auto texture = fs::absolute("reload-check.ppm");
+        auto texture = fs::absolute(std::string("reload-check-") + bgfx::getRendererName(bgfx::getRendererType()) + ".ppm"); // The tests of all graphics APIs run at the same time here.
         fs::copy_file(runtime / "assets/grid.ppm", texture, fs::copy_options::overwrite_existing);
         beacon.objects[1].material.texture = texture.string();
         fresh.prepare(beacon, jobs);

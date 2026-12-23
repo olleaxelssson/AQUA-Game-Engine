@@ -2,6 +2,15 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-23 (84) — Lights and cameras from glTF
+
+- `importLights` reads the point, spot and directional lights of a glTF file (KHR_lights_punctual), and AQUA adds them to the scene. For files from Blender, the strength is divided by 683 lumens for each watt.
+- A camera of the file is an object that looks along its +Z, also in a file with a character. New in AQUA: **Look from here** in the menu of the hierarchy, and the command `lookfrom`.
+- Fixed: the command `spawn` moved only the first part of a file with more parts. Such a file now stays where it was made.
+- Fixed: the GPU tests of the graphics APIs wrote the same `reload-check.ppm` at the same time. That was the failure that log 82 left open. Now 12 of 12 runs pass with all three at the same time.
+- Passed: core, features, GPU tests, TestStudio, TestDeveloper, TestCreate, TestExport, TestAssets, TestCharacter, TestCutscene. A scene from Blender 5.1 with a point light, a spot light and a camera looks the same in AQUA and in Cycles. For that picture, the colors of the lights were written into the file by hand, because Blender had exported white.
+- Not done: the view angle of a camera, lights that follow objects, area lights (glTF has none).
+
 ## 2026-12-23 (83) — Tracks in the snow
 
 - The feet of the player, dynamic bodies and bodies that components move leave marks in the snow of **Weather**. Scripts can call `world->track(from, to, radius)`.

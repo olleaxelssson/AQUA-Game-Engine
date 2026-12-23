@@ -753,6 +753,34 @@ int run(int argc, char** argv) {
         std::filesystem::remove("gltf.level");
         releaseImports();
     }
+    { // Lights and a camera, below a node that is turned 90 degrees about +Y.
+        auto write = [](const char* generator) {
+            std::ofstream("lamps.gltf") << R"({"asset":{"version":"2.0","generator":")" << generator << R"("},"extensionsUsed":["KHR_lights_punctual"],"scene":0,
+                "extensions":{"KHR_lights_punctual":{"lights":[{"type":"point","color":[1,0.5,0],"intensity":683,"range":9},
+                {"type":"spot","intensity":1366,"spot":{"innerConeAngle":0.2,"outerConeAngle":0.4}},{"type":"directional","intensity":1}]}},
+                "cameras":[{"type":"perspective","perspective":{"yfov":0.7,"znear":0.1}}],
+                "nodes":[{"name":"Group","translation":[0,1,0],"rotation":[0,0.70710678,0,0.70710678],"children":[1,2,3,4]},
+                {"name":"Bulb","translation":[2,0,0],"extensions":{"KHR_lights_punctual":{"light":0}}},
+                {"name":"Beam","extensions":{"KHR_lights_punctual":{"light":1}}},{"name":"Sun","extensions":{"KHR_lights_punctual":{"light":2}}},
+                {"name":"Eye","translation":[0,0,5],"camera":0}],"scenes":[{"nodes":[0]}]})";
+        };
+        auto close = [](Vec3 a, Vec3 b) { return length(a - b) < 1e-4f; };
+        write("A program");
+        auto lamps = importLights("lamps.gltf");
+        CHECK(lamps.size() == 3 && lamps[0].type == Light::Type::Spot && lamps[0].intensity == 1366 && lamps[2].type == Light::Type::Directional)
+        CHECK(close(lamps[1].position, {0, 1, 2}) && lamps[1].range == 9 && lamps[1].color.g == .5f && close(lamps[0].direction, {-1, 0, 0}) && lamps[0].inner == .2f && lamps[0].outer == .4f)
+        Level lit;
+        lit.objects = importGltf("lamps.gltf"), lit.lights = lamps;
+        lit.validate();
+        CHECK(lit.objects.size() == 5 && lit.objects[4].name == "Eye" && lit.objects[4].model.empty())
+        auto eye = lit.matrices()[4];
+        CHECK(close({eye.m[12], eye.m[13], eye.m[14]}, {5, 1, 0}) && close({eye.m[8], eye.m[9], eye.m[10]}, {-1, 0, 0}))
+        releaseImports();
+        write("Khronos glTF Blender I/O v5.1");
+        CHECK(std::abs(importLights("lamps.gltf")[0].intensity - 2) < 1e-4f && importLights((assets / "beacon.glb").string()).empty())
+        releaseImports();
+        std::filesystem::remove("lamps.gltf");
+    }
     try {
         readModel((assets / "beacon.glb").string() + "#mesh9.0");
         return 1;

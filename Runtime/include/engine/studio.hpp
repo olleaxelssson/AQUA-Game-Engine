@@ -464,7 +464,8 @@ std::vector<RecentProject> touchRecent(std::vector<RecentProject> list, const Pr
 void refreshPrefabs(Level& level, bool keepMissing);
 // Reads a .gltf or .glb file into objects with parent indices relative to the returned list.
 // Parents come before children. Append to Level::objects and offset parent indices.
-std::vector<Object> importGltf(const std::string& path);
+std::vector<Object> importGltf(const std::string& path); // A camera of the file is an object without a model that looks along its +Z.
+std::vector<Light> importLights(const std::string& path); // Of the same file, in the same place, brightest first. For Level::lights.
 // Frees parsed glTF files kept for the current load batch. Lighting::prepare and Physics call it.
 void releaseImports();
 // The outline of the shape Physics makes for the object's body: pairs of points, scaled, but not yet turned or

@@ -778,8 +778,15 @@ struct Studio : entry::AppI {
         if (ext == ".gltf" || ext == ".glb") {
             Level next = level;
             int first = appendObjects(next, importGltf(path));
+            const auto lights = importLights(path);
+            const size_t fit = std::min(lights.size(), 16 - next.lights.size());
+            next.lights.insert(next.lights.end(), lights.begin(), lights.begin() + fit);
             replace(std::move(next), first);
             message = "Imported " + fs::path(path).filename().string();
+            if (!lights.empty())
+                message += std::format(" with {} {}", fit, fit == 1 ? "light" : "lights");
+            if (fit < lights.size())
+                message += std::format(". {} left out: a scene has at most 16.", lights.size() - fit);
         } else if (ext == ".obj")
             add(path);
         else if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp" || ext == ".tga" || ext == ".ppm") {
@@ -895,6 +902,18 @@ struct Studio : entry::AppI {
         auto m = (sim ? sim->matrices() : level.matrices())[selected];
         camera.target = {m.m[12], m.m[13], m.m[14]};
         distance = selectedTerrain() ? std::min(150.f, selectedTerrain()->size * .8f) : 6;
+    }
+    void viewFrom(Vec3 eye, Vec3 look) { // Turns the editor camera to it.
+        auto d = look - eye;
+        distance = std::clamp(length(d), .5f, 150.f);
+        elevation = std::clamp(std::asin(std::clamp(-unit(d).y, -1.f, 1.f)), -1.47f, 1.47f);
+        angle = std::atan2(-d.x, d.z);
+        camera.target = eye + unit(d) * distance;
+    }
+    void viewFromObject() {
+        auto m = (sim ? sim->matrices() : level.matrices()).at(selected);
+        const Vec3 eye{m.m[12], m.m[13], m.m[14]};
+        viewFrom(eye, eye + unit(Vec3{m.m[8], m.m[9], m.m[10]}) * 6);
     }
     void shortcuts() {
         auto& io = ui::GetIO();

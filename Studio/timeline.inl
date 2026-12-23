@@ -225,12 +225,8 @@
             }
             check.mark("set from view");
             ui::SameLine();
-            if (ui::Button("Go to view")) { // Turn the editor camera to it.
-                auto d = v.look - v.eye;
-                distance = std::clamp(length(d), .5f, 150.f);
-                elevation = std::clamp(std::asin(std::clamp(-unit(d).y, -1.f, 1.f)), -1.47f, 1.47f);
-                angle = std::atan2(-d.x, d.z);
-                camera.target = v.eye + unit(d) * distance;
+            if (ui::Button("Go to view")) {
+                viewFrom(v.eye, v.look);
                 camera.fov = std::clamp(v.fov, 15.f, 110.f);
                 cutPreview = false;
             }
