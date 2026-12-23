@@ -372,6 +372,7 @@ struct Lighting::Data {
     Air air;
     std::vector<Particles> particles;
     std::vector<Sprites> sprites;
+    std::vector<Light> lamps, lights; // Of the objects for the next picture, and all lights of this one.
     bgfx::VertexBufferHandle drops = BGFX_INVALID_HANDLE;
     static constexpr int mostDrops = 12000;
     bgfx::TextureHandle tracks = BGFX_INVALID_HANDLE; // Air::tracks.
@@ -386,7 +387,16 @@ struct Lighting::Data {
     }
     std::optional<Level> nextSky; // Waits for the sky that is being built. Only its environment and colors are set.
     bool builds() const { return envJob.valid() && !(envJobKey.starts_with("@sky") && bgfx::isValid(env)); } // Something to wait for.
-    void placeLamps(const Level& level, bool on, const Camera& cam, const Matrix& cameraVP, bool homogeneous) {
+    void gatherLights(const Level& level, const Camera& cam) {
+        constexpr size_t most = 16;
+        lights.assign(level.lights.begin(), level.lights.begin() + std::min(level.lights.size(), most));
+        std::erase_if(lamps, [](auto& l) { return l.intensity <= 0; });
+        auto away = [&](const Light& l) { return l.type == Light::Type::Directional ? 0 : length(l.position - cam.eye); };
+        std::stable_sort(lamps.begin(), lamps.end(), [&](auto& a, auto& b) { return away(a) < away(b); });
+        lights.insert(lights.end(), lamps.begin(), lamps.begin() + std::min(lamps.size(), most - lights.size()));
+        lamps.clear();
+    }
+    void placeLamps(bool on, const Camera& cam, const Matrix& cameraVP, bool homogeneous) {
         lampVP.clear(), lampAt.clear(), lampCasters.clear(), roof = -1;
         std::fill(lampFirst, lampFirst + 16, 0);
         if (!on)
@@ -401,8 +411,8 @@ struct Lighting::Data {
             add(view, proj), lampAt.push_back({eye, INFINITY});
         }
         std::vector<std::pair<float, size_t>> order;
-        for (size_t i = 0; i < std::min<size_t>(level.lights.size(), 16); i++) {
-            auto& l = level.lights[i];
+        for (size_t i = 0; i < lights.size(); i++) {
+            auto& l = lights[i];
             if (!l.shadows || l.intensity <= 0 || l.type == Light::Type::Directional)
                 continue;
             // Without a range: to where the light is weaker than 0.01.
@@ -415,7 +425,7 @@ struct Lighting::Data {
         }
         std::sort(order.begin(), order.end());
         for (auto [away, i] : order) {
-            auto& l = level.lights[i];
+            auto& l = lights[i];
             const bool point = l.type == Light::Type::Point;
             if (lampVP.size() + (point ? 6 : 1) > lampMaps)
                 continue;
@@ -535,7 +545,8 @@ struct Lighting::Data {
         bx::mtxLookAt(view.m, vec(cam.eye), vec(cam.target), vec(cam.up));
         lens(proj.m, cam, float(width) / height, homogeneous);
         bx::mtxMul(cameraVP.m, view.m, proj.m);
-        placeLamps(level, far, cam, cameraVP, homogeneous);
+        gatherLights(level, cam);
+        placeLamps(far, cam, cameraVP, homogeneous);
         // Pixels one meter fills at 1 m. A flat view shows all as large as at its target.
         const float perMeter = cam.ortho > 0 ? height * length(cam.target - cam.eye) / cam.ortho : height / (2 * std::tan(bx::toRad(cam.fov) / 2));
         const Sides camera(cameraVP, homogeneous);
@@ -1248,6 +1259,7 @@ uint16_t Lighting::pictureOf(const std::string& file) const {
 }
 void Lighting::particles(std::vector<Particles> emitters) { data->particles = std::move(emitters); }
 void Lighting::sprites(std::vector<Sprites> pictures) { data->sprites = std::move(pictures); }
+void Lighting::lamps(std::vector<Light> lights) { data->lamps = std::move(lights); }
 void Lighting::setMesh(const std::string& key, std::vector<LitVertex> v, bool detail) {
     if (key.size() < 2 || key[0] != '@' || findShape(key) || v.empty() || v.size() % 3)
         throw std::invalid_argument("A mesh made in code needs whole triangles and its own @ name: " + key);
@@ -1744,9 +1756,8 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
     };
     // Light arrays for the shader. Directions are normalized here so the shader can trust them.
     float pos[16][4]{}, dir[16][4]{}, rgb[16][4]{}, cone[16][4]{};
-    auto lights = std::min<size_t>(level.lights.size(), 16);
-    for (size_t i = 0; i < lights; i++) {
-        auto& l = level.lights[i];
+    for (size_t i = 0; i < d.lights.size(); i++) {
+        auto& l = d.lights[i];
         auto n = l.type == Light::Type::Point ? bx::Vec3{0, -1, 0} : bx::normalize(vec(l.direction));
         float p[4] = {l.position.x, l.position.y, l.position.z, float(int(l.type))};
         float q[4] = {n.x, n.y, n.z, l.range};
@@ -1765,7 +1776,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         bgfx::setUniform(u.at("u_lightDir"), dir, 16);
         bgfx::setUniform(u.at("u_lightColor"), rgb, 16);
         bgfx::setUniform(u.at("u_lightCone"), cone, 16);
-        vec4("u_lightCount", float(lights), float(int(d.view)), 0, 0);
+        vec4("u_lightCount", float(d.lights.size()), float(int(d.view)), 0, 0);
     };
     auto clouds = [&] { vec4("u_clouds", std::clamp(d.air.clouds, 0.f, 1.f), float(std::fmod(d.air.seconds * .006, 4096.)), level.sunlight, 0); };
     // What every lit draw needs, apart from the object's own values.

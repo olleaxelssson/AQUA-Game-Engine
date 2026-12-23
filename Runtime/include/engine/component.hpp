@@ -74,7 +74,7 @@ struct ComponentType {
     std::string file; // The type of Component::file, such as ".level". Empty: it uses no file.
     bool text = false; // It uses Component::text.
 };
-// Spin, Move, Switch, Press, Rumble, Push, Vanish, Animate, Walk, Clip, StateGraph, Shape, Avatar, Cutscene, Exit, Remember, Region, Day, Weather, Motor, Spring, Break, Animator, Particles, Ragdoll and those of interface.hpp and navigation.hpp, then the program's own. Call registerComponent before play, on the main thread.
+// Spin, Move, Switch, Press, Rumble, Push, Vanish, Animate, Walk, Clip, StateGraph, Shape, Avatar, Cutscene, Exit, Remember, Region, Day, Weather, Lamp, Motor, Spring, Break, Animator, Particles, Ragdoll and those of interface.hpp and navigation.hpp, then the program's own. Call registerComponent before play, on the main thread.
 const std::vector<ComponentType>& componentTypes();
 void registerComponent(ComponentType type);
 void keepComponents(size_t count); // Forgets the types after the first ones, and scriptProblems. For a program that loads its scripts again.
@@ -90,6 +90,8 @@ const std::vector<std::string>& scriptProblems();
 std::string scriptTemplate(const std::string& name);
 // Why the component cannot run on the object. Empty when it can.
 std::string componentProblem(const Object& object, const Component& component);
+// The lights of the Lamp components, where their objects are. For Lighting::lamps, while nothing plays. hidden: from Components.
+std::vector<Light> lamps(const Level& level, std::span<const Matrix> poses, const std::set<size_t>& hidden = {});
 // The time and the weather when play begins, from the Day and Weather components. For setAir, while nothing plays.
 Air startAir(const Level& level);
 
@@ -166,6 +168,7 @@ class Components {
     std::vector<Heard> sounds();
     std::vector<Particles> particles() const; // Of the objects that show, for Lighting::particles.
     std::vector<Sprites> pictures(std::span<const Matrix> poses, const Camera& camera, float aspect) const; // For Lighting::sprites.
+    std::vector<Light> lamps(std::span<const Matrix> poses) const; // Those that are on, for Lighting::lamps.
     std::vector<std::pair<size_t, Control*>> controls() const; // Of the objects that show, for Interface. Loose ones have numbers after the last object.
     const std::map<size_t, Motion>& motions() const; // By object, for Animations::shown.
     // Where to look from: the cutscene that plays, behind the object with an Avatar, or the eyes of the walker. fov is not for

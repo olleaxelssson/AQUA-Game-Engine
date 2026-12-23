@@ -766,18 +766,30 @@ int run(int argc, char** argv) {
         };
         auto close = [](Vec3 a, Vec3 b) { return length(a - b) < 1e-4f; };
         write("A program");
-        auto lamps = importLights("lamps.gltf");
-        CHECK(lamps.size() == 3 && lamps[0].type == Light::Type::Spot && lamps[0].intensity == 1366 && lamps[2].type == Light::Type::Directional)
-        CHECK(close(lamps[1].position, {0, 1, 2}) && lamps[1].range == 9 && lamps[1].color.g == .5f && close(lamps[0].direction, {-1, 0, 0}) && lamps[0].inner == .2f && lamps[0].outer == .4f)
         Level lit;
-        lit.objects = importGltf("lamps.gltf"), lit.lights = lamps;
+        lit.objects = importGltf("lamps.gltf");
         lit.validate();
+        auto found = lamps(lit, lit.matrices());
+        CHECK(found.size() == 3 && found[0].type == Light::Type::Point && found[1].type == Light::Type::Spot && found[2].type == Light::Type::Directional)
+        CHECK(close(found[0].position, {0, 1, 2}) && found[0].range == 9 && found[0].color.g == .5f && close(found[1].direction, {-1, 0, 0}))
+        CHECK(found[1].intensity == 1366 && std::abs(found[1].inner - .2f) < 1e-4f && std::abs(found[1].outer - .4f) < 1e-4f)
+        lit.objects[0].transform.position.x = 7; // They move with their parent, and go out with it.
+        CHECK(close(lamps(lit, lit.matrices())[0].position, {7, 1, 2}) && lamps(lit, lit.matrices(), {0}).empty())
+        lit.objects[0].transform.position.x = 0;
+        lit.objects[1].components[0].values["channel"] = 5;
+        {
+            Physics sim(lit);
+            Components parts(sim);
+            CHECK(parts.lamps(lit.matrices()).size() == 2)
+            parts.set(2, "Lamp", "intensity", 4);
+            CHECK(parts.lamps(lit.matrices())[0].intensity == 4)
+        }
         CHECK(lit.objects.size() == 5 && lit.objects[4].name == "Eye" && lit.objects[4].model.empty())
         auto eye = lit.matrices()[4];
         CHECK(close({eye.m[12], eye.m[13], eye.m[14]}, {5, 1, 0}) && close({eye.m[8], eye.m[9], eye.m[10]}, {-1, 0, 0}))
         releaseImports();
         write("Khronos glTF Blender I/O v5.1");
-        CHECK(std::abs(importLights("lamps.gltf")[0].intensity - 2) < 1e-4f && importLights((assets / "beacon.glb").string()).empty())
+        CHECK(std::abs(importGltf("lamps.gltf")[2].components.at(0).values.at("intensity") - 2) < 1e-4f)
         releaseImports();
         std::filesystem::remove("lamps.gltf");
     }

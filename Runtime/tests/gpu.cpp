@@ -169,6 +169,16 @@ void exercise(const char* root, std::filesystem::path runtime) {
         bulb.intensity = 20;
         level.lights = {bulb};
         auto point = capture();
+        level.lights.clear();
+        // Lamps of objects: the same light, for one picture. The nearest of many stay.
+        std::vector<Light> street(20, bulb);
+        for (int i = 0; i < 19; i++)
+            street[i].position.x = 500.f + i;
+        light.lamps(street);
+        auto lamplit = capture(), after = capture();
+        std::cout << "lamp not as the light/still on " << changed(point, lamplit) << " " << changed(dark, after) << "\n";
+        CHECK(changed(point, lamplit) == 0 && changed(dark, after) == 0);
+        level.lights = {bulb};
         level.lights[0].range = .5f; // Ends above the crystal and floor.
         auto shortRange = capture();
         Light spot = bulb;

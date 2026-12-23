@@ -778,15 +778,8 @@ struct Studio : entry::AppI {
         if (ext == ".gltf" || ext == ".glb") {
             Level next = level;
             int first = appendObjects(next, importGltf(path));
-            const auto lights = importLights(path);
-            const size_t fit = std::min(lights.size(), 16 - next.lights.size());
-            next.lights.insert(next.lights.end(), lights.begin(), lights.begin() + fit);
             replace(std::move(next), first);
             message = "Imported " + fs::path(path).filename().string();
-            if (!lights.empty())
-                message += std::format(" with {} {}", fit, fit == 1 ? "light" : "lights");
-            if (fit < lights.size())
-                message += std::format(". {} left out: a scene has at most 16.", lights.size() - fit);
         } else if (ext == ".obj")
             add(path);
         else if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp" || ext == ".tga" || ext == ".ppm") {
@@ -2625,6 +2618,7 @@ struct Studio : entry::AppI {
         auto acting = std::exchange(cutMotions, {});
         auto without = parts ? animations->shown(*gpu, level, parts->motions(), parts->hidden()) : animations->shown(*gpu, level, acting);
         gpu->sprites(parts ? parts->pictures(poses, shownCamera, vw / vh) : sprites(level, poses, shownCamera, vw / vh));
+        gpu->lamps(parts ? parts->lamps(poses) : lamps(level, poses));
         stats = gpu->render(without ? *without : level, poses, shownCamera, uint16_t(vw), uint16_t(vh), level.look, 1, UINT16_MAX, uint16_t(vx),
                             uint16_t(vy));
         if(check.course && check.frame==930 && !sim && !level.objects.empty())

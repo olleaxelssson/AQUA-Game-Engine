@@ -651,6 +651,7 @@ class Player : public entry::AppI {
         const Camera camera = *parts->view(&*body, yaw, pitch, settings.view, aspect);
         physics->matrices(places);
         gpu->sprites(parts->pictures(places, camera, aspect));
+        gpu->lamps(parts->lamps(places));
         if (posesAt && frame == posesAt)
             writePoses("poses.txt", level, places);
         if (ready)

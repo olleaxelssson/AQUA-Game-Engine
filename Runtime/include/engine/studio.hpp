@@ -464,8 +464,7 @@ std::vector<RecentProject> touchRecent(std::vector<RecentProject> list, const Pr
 void refreshPrefabs(Level& level, bool keepMissing);
 // Reads a .gltf or .glb file into objects with parent indices relative to the returned list.
 // Parents come before children. Append to Level::objects and offset parent indices.
-std::vector<Object> importGltf(const std::string& path); // A camera of the file is an object without a model that looks along its +Z.
-std::vector<Light> importLights(const std::string& path); // Of the same file, in the same place, brightest first. For Level::lights.
+std::vector<Object> importGltf(const std::string& path); // A camera of the file is an object without a model that looks along its +Z, and a light is one with a Lamp.
 // Frees parsed glTF files kept for the current load batch. Lighting::prepare and Physics call it.
 void releaseImports();
 // The outline of the shape Physics makes for the object's body: pairs of points, scaled, but not yet turned or
@@ -663,6 +662,7 @@ class Lighting {
     static constexpr size_t mostParticles = 16384; // In a picture. The nearest stay; Stats::dropped has the others.
     void particles(std::vector<Particles> emitters); // Until the next call.
     void sprites(std::vector<Sprites> pictures);      // The same.
+    void lamps(std::vector<Light> lights); // For the next picture, with those of the level. The nearest stay: 16 in all.
     uint16_t pictureOf(const std::string& file) const; // The texture of a component's picture. UINT16_MAX: not there.
     // The environment part of request, for a sky that changes while the scene plays. Cheap when nothing changed. One sky is
     // built at a time, and poll starts the next, so jobs must live as long as poll is called.

@@ -263,8 +263,12 @@
             auto toSun = unit(level.sun);
             line(view.target, view.target + toSun * 3, IM_COL32(255, 225, 120, 255), 2.5f);
             note(view.target + toSun * 3, "Sun", IM_COL32(255, 225, 120, 255));
-            for (size_t i = 0; i < level.lights.size(); i++) {
-                auto& l = level.lights[i];
+            auto lights = level.lights;
+            const auto own = lights.size();
+            for (auto& l : parts ? parts->lamps(poses) : lamps(level, poses))
+                lights.push_back(l);
+            for (size_t i = 0; i < lights.size(); i++) {
+                auto& l = lights[i];
                 auto color = IM_COL32(int(l.color.r * 255), int(l.color.g * 255), int(l.color.b * 255), 255);
                 auto way = unit(l.direction, {0, -1, 0});
                 Vec3 side = unit(cross(std::abs(way.y) > .9f ? Vec3{1, 0, 0} : Vec3{0, 1, 0}, way)), over = cross(way, side);
@@ -280,7 +284,7 @@
                         line(l.position, l.position + way * reach + e * r, color);
                 } else
                     line(l.position, l.position + way * 2, color, 2.5f);
-                note(l.position, std::format("Light {}", i + 1), color);
+                note(l.position, i < own ? std::format("Light {}", i + 1) : "Lamp", color);
             }
         }
         cutOverlay();
@@ -737,14 +741,14 @@
                        }};
         c["spawn"] = {"spawn <box|sphere|bean|cylinder|cone|pyramid|ramp|ring|circle|square|file>", "Add an object at the view target", 1, [this, editing](Words a) {
                           editing();
-                          const auto count = level.objects.size(), lights = level.lights.size();
+                          const auto count = level.objects.size();
                           if (findShape("@" + a[0]))
                               add("@" + a[0]);
                           else
                               importModel(a[0]);
                           if (level.objects.size() > count && selected < int(level.objects.size())) {
-                              // A file with several parts or lights stays where it was made: its parts belong together.
-                              if (std::count_if(level.objects.begin() + count, level.objects.end(), [](auto& o) { return o.parent < 0; }) == 1 && level.lights.size() == lights)
+                              // A file with several parts stays where it was made: its parts belong together.
+                              if (std::count_if(level.objects.begin() + count, level.objects.end(), [](auto& o) { return o.parent < 0; }) == 1)
                                   level.objects[selected].transform.position = camera.target;
                               print("Added {}", level.objects[selected].name);
                           }

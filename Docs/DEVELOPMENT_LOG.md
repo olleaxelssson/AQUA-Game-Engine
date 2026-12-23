@@ -2,6 +2,15 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-23 (85) — Lamps on objects
+
+- New component **Lamp**: a point, spot or sun light that sits on an object and moves with it, also in clones and prefabs. It goes out with a hidden object, and with a channel. A script can change it: `world->set(object, "Lamp", "intensity", 5)`.
+- A picture has at most 16 lights. The lights of the scene come first, then the lamps nearest to the camera. A scene can have more lamps than that.
+- A light from a glTF file is now an object with a Lamp. This replaces `importLights` of log 84, which put the lights in the scene.
+- **Lights** in Overlays also shows the lamps.
+- Passed: core, features, GPU tests on three graphics APIs (a lamp lights the picture as a scene light does; the nearest of 20 stays), TestStudio, TestDeveloper, TestCreate, TestExport, TestAssets, TestCharacter, TestWeather, TestParents. A moving spot with a shadow looked right in Play and in an exported game.
+- Not done: lamps have no fade when a channel changes, lights on animated bones, lamps in the previews of prefabs.
+
 ## 2026-12-23 (84) — Lights and cameras from glTF
 
 - `importLights` reads the point, spot and directional lights of a glTF file (KHR_lights_punctual), and AQUA adds them to the scene. For files from Blender, the strength is divided by 683 lumens for each watt.

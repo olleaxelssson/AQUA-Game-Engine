@@ -287,6 +287,9 @@ struct Clip : Behaviour {
     std::vector<float> save() const override { return {time, float(was), float(plays)}; }
     void load(const std::vector<float>& v) override { time = v.at(0), was = v.at(1) > 0, plays = v.at(2) > 0; }
 };
+struct Lamp : Behaviour { // lamps() reads the values, so a script can change them.
+    explicit Lamp(const Component&) {}
+};
 struct Shape : Behaviour {
     std::string name;
     int channel;
@@ -767,6 +770,18 @@ std::vector<ComponentType>& types() {
           {"clouds", 0, 0, 1, false, "The part of the sky that they cover. For clouds without rain, set rain to 0"}},
          Needs::Nothing,
          makeBehaviour<Weather>},
+        {"Lamp",
+         "A light that moves with the object. A Spot and a Sun shine along its blue axis",
+         {{"kind", 0, 0, 2, true, "Point: to all sides. Spot: a cone. Sun: from far away, the same everywhere", "Point\0Spot\0Sun\0"},
+          {"red", 1, 0, 1, false, "Color of the light"}, {"green", .7f, 0, 1, false, "Color of the light"}, {"blue", .4f, 0, 1, false, "Color of the light"},
+          {"intensity", 20, 0, 100000, false, "How bright. A Sun needs less, about 3"},
+          {"range", 0, 0, 100000, false, "Meters that it reaches. 0: no limit"},
+          {"angle", 50, 1, 178, false, "Spot: degrees from edge to edge"},
+          {"soft", .3f, 0, 1, false, "Spot: the part of the cone where it fades"},
+          {"shadows", 0, 0, 1, true, "Point and Spot: objects block the light"},
+          {"channel", 0, 0, 64, true, "Only while this channel is on. 0: always"}},
+         Needs::Nothing,
+         makeBehaviour<Lamp>},
         {"Motor",
          "Turns the hinges and moves the sliders of this object",
          {{"turn", 45, -3600, 3600, false, "Hinge: degrees per second around its axis"},
@@ -1393,6 +1408,40 @@ std::vector<Particles> Components::particles() const {
 }
 std::vector<Sprites> Components::pictures(std::span<const Matrix> poses, const Camera& camera, float aspect) const {
     return sprites(data->level, poses, camera, aspect, data->hidden);
+}
+std::vector<Light> lamps(const Level& level, std::span<const Matrix> poses, const std::set<size_t>& hidden) {
+    std::vector<Light> out;
+    std::vector<bool> shown(level.objects.size());
+    for (size_t i = 0; i < level.objects.size(); i++) {
+        auto& o = level.objects[i];
+        shown[i] = o.visible && !hidden.contains(i) && (o.parent < 0 || shown[o.parent]);
+        if (!shown[i])
+            continue;
+        for (auto& c : o.components) {
+            if (c.type != "Lamp")
+                continue;
+            static const auto& fields = findComponent("Lamp")->fields;
+            std::map<std::string, float> v;
+            for (auto& f : fields)
+                v[f.name] = valueOf(c, f.name.c_str(), f.value);
+            const Light::Type kinds[] = {Light::Type::Point, Light::Type::Spot, Light::Type::Directional};
+            auto& m = poses[i].m;
+            Light l;
+            l.type = kinds[std::clamp(int(v["kind"]), 0, 2)];
+            l.position = {m[12], m[13], m[14]}, l.direction = unit(Vec3{m[8], m[9], m[10]});
+            l.color.r = v["red"], l.color.g = v["green"], l.color.b = v["blue"];
+            l.intensity = v["intensity"], l.range = v["range"];
+            l.outer = std::min(v["angle"] * pi / 360, 1.56f), l.inner = l.outer * (1 - v["soft"]);
+            l.shadows = v["shadows"] > 0, l.channel = int(v["channel"]);
+            out.push_back(l);
+        }
+    }
+    return out;
+}
+std::vector<Light> Components::lamps(std::span<const Matrix> poses) const {
+    auto out = engine::lamps(data->level, poses, data->hidden);
+    std::erase_if(out, [&](auto& l) { return l.channel && !on(l.channel); });
+    return out;
 }
 std::vector<std::pair<size_t, Control*>> Components::controls() const {
     std::vector<std::pair<size_t, Control*>> out;
