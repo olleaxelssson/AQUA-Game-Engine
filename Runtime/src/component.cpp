@@ -174,6 +174,51 @@ struct Walk : Behaviour {
             turnTo(*world, self, way, dt);
     }
 };
+struct Clip : Behaviour {
+    enum When { Channel, Rises, Falls, Lands };
+    size_t clip;
+    int when, channel;
+    float fade, speed, length = 0, time = 0, high = 0; // high: seconds in the air.
+    bool loop, was = false, plays = false;
+    std::optional<float> before; // The height of the feet.
+    std::string name;
+    explicit Clip(const Component& c)
+        : clip(size_t(c.values.at("clip"))), when(int(c.values.at("when"))), channel(channelOf(c)), fade(c.values.at("fade")), speed(c.values.at("speed")), loop(c.values.at("loop") > 0) {}
+    void start() override {
+        auto names = world->clips(self);
+        if (clip >= names.size())
+            throw std::runtime_error(names.empty() ? "no clips in the object or below it" : "it has only " + std::to_string(names.size()) + " clips, and the first is 0");
+        if (when == Channel && !channel)
+            throw std::runtime_error("choose a channel");
+        if (when != Channel && !findComponent(world->object(self), "Avatar"))
+            throw std::runtime_error("Rises, Falls and Lands need an Avatar on the same object");
+        name = names[clip], length = world->clipLength(self, name) / speed;
+    }
+    void update(float dt) override {
+        bool on = when == Channel && world->on(channel);
+        if (auto* walker = world->walkerOf(self)) {
+            const float y = walker->feet().y, up = y - before.value_or(y), past = std::exchange(high, walker->grounded() ? 0 : high + dt);
+            before = y;
+            if (when == Lands)
+                on = walker->grounded() && past > .3f; // Not after a step down.
+            else if (when != Channel)
+                on = high > .1f && (when == Rises) == (up > 0);
+        } else
+            before.reset(), high = 0;
+        if (on && !was)
+            plays = true, time = 0;
+        was = on;
+        if (when == Rises || when == Falls || (loop && when == Channel))
+            plays = on;
+        else
+            plays &= time < length;
+        time += dt;
+        if (plays && !world->acts(self)) // The cutscene plays its clips.
+            world->cover(self, name, fade, speed, loop && when != Lands);
+    }
+    std::vector<float> save() const override { return {time, float(was), float(plays)}; }
+    void load(const std::vector<float>& v) override { time = v.at(0), was = v.at(1) > 0, plays = v.at(2) > 0; }
+};
 struct Avatar : Behaviour {
     float distance, height;
     explicit Avatar(const Component& c) : distance(c.values.at("distance")), height(c.values.at("height")) {}
@@ -465,6 +510,16 @@ std::vector<ComponentType>& types() {
           {"face", 1, 0, 1, true, "Turn to where it goes. Not for a dynamic body"}},
          Needs::Nothing,
          makeBehaviour<Walk>},
+        {"Clip",
+         "Plays a clip over those of Walk or Animate, such as a wave, a fall or a landing. Use one for each. The lowest in the list wins.",
+         {{"clip", 0, 0, 255, true, "The number of the clip in the file, from 0"},
+          {"when", 0, 0, 3, true, "When it plays. Rises, Falls and Lands: for the player, with an Avatar", "While a channel is on\0Rises\0Falls\0Lands\0"},
+          {"channel", 0, 0, 64, true, "For: While a channel is on"},
+          {"loop", 1, 0, 1, true, "Again and again. Off: one time. A channel then only starts it, and it plays to its end"},
+          {"fade", .25f, 0, 10, false, "Seconds to blend to this clip"},
+          {"speed", 1, .1f, 10, false, "1: as it was made"}},
+         Needs::Nothing,
+         makeBehaviour<Clip>},
         {"Avatar",
          "The player is this object, seen from behind. Add Walk for its clips.",
          {{"distance", 3.5f, .5f, 50, false, "Meters from the camera to the player. Less near a wall."},
@@ -714,6 +769,33 @@ struct Components::Data {
     std::optional<FlatView> flat;
     const Character* walker = nullptr; // Only during a step.
     std::map<size_t, Motion> motions;
+    std::map<size_t, Motion::Layer> asked;                  // By cover(), in this step.
+    std::map<size_t, std::optional<Motion::Layer>> covered; // What animate() wants below it.
+    void play(size_t object, const Motion::Layer& l) {
+        auto& layers = motions[object].layers;
+        if (layers.empty() || layers.back().clip != l.clip)
+            layers.push_back({l.clip, l.speed, l.fade, l.loop, 0, layers.empty() ? 1.f : 0.f});
+        layers.back().speed = l.speed;
+    }
+    void cover() {
+        for (auto& [i, layer] : asked) {
+            if (!covered.contains(i)) {
+                auto& layers = motions[i].layers;
+                covered[i] = layers.empty() ? std::nullopt : std::optional(layers.back());
+            }
+            play(i, layer);
+        }
+        std::erase_if(covered, [&](auto& c) {
+            if (asked.contains(c.first))
+                return false;
+            if (c.second)
+                play(c.first, *c.second);
+            else
+                motions[c.first].layers.clear();
+            return true;
+        });
+        asked.clear();
+    }
     std::map<size_t, std::shared_ptr<const Rig>> rigs; // Of the animated objects.
     const Rig& rig(size_t object) {
         auto& found = rigs[object];
@@ -867,7 +949,7 @@ Components::Memory Components::remove(const std::vector<size_t>& at) {
     auto out = memory(at);
     for (auto i : at) {
         d.moving.erase(i), d.off.erase(i);
-        d.sent.erase(i), d.motions.erase(i), d.rigs.erase(i), d.waiting.erase(i);
+        d.sent.erase(i), d.motions.erase(i), d.covered.erase(i), d.rigs.erase(i), d.waiting.erase(i);
         d.level.objects[i] = {.name = "(empty)", .model = ""};
     }
     std::erase_if(d.walked, [&](auto& p) { return gone.contains(p.first); });
@@ -913,6 +995,7 @@ void Components::step(float dt, const Character* walker) {
     for (auto& p : d.parts)
         d.run(p, [&](Behaviour& b) { b.update(dt); });
     d.walker = nullptr, d.skip = false;
+    d.cover();
     for (auto& [i, motion] : d.motions)
         motion.step(dt);
     for (auto i : d.moving) // Also when it did not move: that stops the body.
@@ -1016,10 +1099,22 @@ std::vector<std::string> Components::clips(size_t object) const {
 void Components::animate(size_t object, const std::string& clip, float fade, float speed, bool loop) {
     if (!std::isfinite(speed) || !std::isfinite(fade) || !data->rig(object).find(clip))
         throw std::invalid_argument(data->level.objects.at(object).name + " has no clip " + clip);
-    auto& layers = data->motions[object].layers;
-    if (layers.empty() || layers.back().clip != clip)
-        layers.push_back({clip, speed, fade, loop, 0, layers.empty() ? 1.f : 0.f});
-    layers.back().speed = speed;
+    const Motion::Layer layer{clip, speed, fade, loop};
+    if (auto it = data->covered.find(object); it != data->covered.end())
+        it->second = layer;
+    else
+        data->play(object, layer);
+}
+void Components::cover(size_t object, const std::string& clip, float fade, float speed, bool loop) {
+    if (!std::isfinite(speed) || !std::isfinite(fade))
+        throw std::invalid_argument("Invalid speed or fade of the clip " + clip);
+    clipLength(object, clip); // Throws for an unknown clip.
+    data->asked[object] = {clip, speed, fade, loop};
+}
+float Components::clipLength(size_t object, const std::string& clip) const {
+    if (auto* found = data->rig(object).find(clip))
+        return found->length;
+    throw std::invalid_argument(data->level.objects.at(object).name + " has no clip " + clip);
 }
 std::optional<Camera> Components::view(const Character* walker, float yaw, float pitch, float fov, float aspect) const {
     auto& d = *data;

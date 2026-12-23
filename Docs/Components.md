@@ -52,6 +52,7 @@ A dynamic object on the plate also holds the switch.
 | Vanish | Goes away after a touch | `delay`, `back` to return after some seconds. 0: never |
 | Animate | Plays a clip of an imported character | See **Animate a character** below |
 | Walk | Makes an imported character stand, walk and run as fast as it moves | `stand`, `walk` and `run`: the numbers of the clips. `run` -1: none. `jump`: the clip in the air, for an Avatar. -1: none. `pace` and `sprint`: the speed in meters per second that fits the walk and the run clip. `fade`, `face`: turn to where it goes |
+| Clip | Plays a clip over those of Walk or Animate | `when`: While a channel is on, Rises, Falls or Lands. `loop`, `channel`, `fade`, `speed`. See **Animate a character** below |
 | Animator | Moves, turns and scales the object with keys from a file. See **Animate an object** in [Studio-tools.md](Studio-tools.md) | `anim`: the file. `loop`, `speed`, `channel` |
 | Avatar | The player is this object, seen from behind | `distance` from the camera, `height` where the camera looks, in meters |
 | Cutscene | Plays a cutscene | `sequence`: the file. `channel` 0: when play starts. `once`: not again when the player comes back |
@@ -331,5 +332,9 @@ A story is a graph of steps in a `.story` file. The example is the level `Story`
 1. Import a glTF file with bones and clips. The object at the top gets the Animate component.
 2. For a character that moves, remove Animate and add **Walk** to the object that moves, such as one with a Move component. If the feet slide, change `pace`. Walk does not turn a dynamic body. The `jump` clip only plays for an Avatar.
 3. To blend between two clips without code, set `other` and `channel`. The other clip plays while a Switch has that channel on.
-4. To choose clips in a script, remove Animate and call `world->animate(self, "walk")`. The engine blends from the clip that plays now. `world->clips(self)` gives the names.
-5. In your own program, draw the level that `Animations::shown` returns. It also hides the objects in `Components::hidden`.
+4. To add more states, such as a wave, a fall or a landing, add one **Clip** for each. Choose its `clip` and `when`.
+   - The lowest active Clip in the list wins. When it ends, the clip of Walk or Animate continues.
+   - **While a channel is on** needs a `channel`. Without `loop`, the channel only starts the clip, and the clip plays one time to its end.
+   - **Rises**, **Falls** and **Lands** need an Avatar on the same object. Lands plays one time, after more than 0.3 seconds in the air.
+5. To choose clips in a script, remove Animate and call `world->animate(self, "walk")`. The engine blends from the clip that plays now. `world->clips(self)` gives the names. `world->cover(self, "wave")` in each step plays a clip over the others.
+6. In your own program, draw the level that `Animations::shown` returns. It also hides the objects in `Components::hidden`.

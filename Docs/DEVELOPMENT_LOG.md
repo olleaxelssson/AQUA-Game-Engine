@@ -2,6 +2,14 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-23 (69) — More states for characters
+
+- **Clip.** A component that plays a clip over those of Walk or Animate: while a channel is on, or when the player rises, falls or lands. An object can have several. The lowest active one wins, and then Walk or Animate continues. It works as SpriteAnimation does in 2D, so there is no separate graph editor.
+- **For scripts.** `world->cover()` plays a clip over the others for one step. `world->clipLength()` gives the seconds of a clip.
+- **Inspector.** Walk shows the names of the clips, and None, in place of numbers.
+- Passed: core test (one time to the end, with the channel on and off, rise, fall, land, order, wrong values), TestCharacter, TestCutscene and TestStudio. The other suites did not run, because nothing they cover changed.
+- Not tested: a character with real fall or landing clips. The sample character only has idle and walk.
+
 ## 2026-12-23 (68) — The 33 FPS limit: found and removed
 
 - Cause: `WaitForInputIdle(GetCurrentProcess(), 16)` in the window loop of bgfx's example code (`examples/common/entry/entry_windows.cpp`). The render thread called it one time per frame. It returns immediately when Windows sees the process as idle. If not, it waits for the full 16 ms. AQUA, the Player, the games and Canopy all use this loop.

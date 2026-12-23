@@ -70,7 +70,7 @@ struct ComponentType {
     std::string file; // The type of Component::file, such as ".level". Empty: it uses no file.
     bool text = false; // It uses Component::text.
 };
-// Spin, Move, Switch, Push, Vanish, Animate, Walk, Avatar, Cutscene, Exit, Remember, Region, Day, Weather, Motor, Spring, Break, Animator, Particles, Ragdoll and those of interface.hpp and navigation.hpp, then the program's own. Call registerComponent before play, on the main thread.
+// Spin, Move, Switch, Push, Vanish, Animate, Walk, Clip, Avatar, Cutscene, Exit, Remember, Region, Day, Weather, Motor, Spring, Break, Animator, Particles, Ragdoll and those of interface.hpp and navigation.hpp, then the program's own. Call registerComponent before play, on the main thread.
 const std::vector<ComponentType>& componentTypes();
 void registerComponent(ComponentType type);
 const ComponentType* findComponent(const std::string& name); // Null when this program does not have it.
@@ -182,7 +182,10 @@ class Components {
     // Clips of an imported character: the object, or one below it, has the mesh. Blends from what plays now. Calling it
     // again with the clip that plays only sets the speed.
     void animate(size_t object, const std::string& clip, float fade = .25f, float speed = 1, bool loop = true);
+    // In this step only, over what animate() wants. The last call wins. When the calls stop, the clip of animate() comes back.
+    void cover(size_t object, const std::string& clip, float fade = .25f, float speed = 1, bool loop = true);
     std::vector<std::string> clips(size_t object) const;
+    float clipLength(size_t object, const std::string& clip) const; // In seconds.
     void hold(size_t object, std::vector<Matrix> nodes); // Bones in the rig's scene, in place of its clips. Empty: the clips again.
     void film(std::optional<Sequence::Frame> frame, std::set<size_t> actors = {});
     bool acts(size_t object) const; // In the cutscene that plays: nothing else should move or animate it.

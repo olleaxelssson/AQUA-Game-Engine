@@ -1747,6 +1747,50 @@ int run(int argc, char** argv) {
             auto high = go(40, true);
             CHECK(high.clip == "walk" && !high.loop && act.object(0).transform.position.y > .3f && go(240, false).clip == "idle")
         }
+        { // Clips cover those of Walk, the lowest one wins, and Walk continues.
+            Level l = loaded;
+            l.objects[0].body = Body::None, l.objects[0].transform = {};
+            l.objects[0].components = {{"Clip", {{"clip", 1}, {"channel", 5}, {"loop", 0}, {"fade", 0}}}, {"Clip", {{"clip", 1}, {"when", 2}, {"fade", 0}}}, {"Avatar", {}}, {"Walk", {{"walk", 0}}}};
+            Object floor;
+            floor.model = "@box", floor.body = Body::Fixed, floor.transform = {{0, -.5f, 0}, {}, {60, 1, 60}};
+            l.objects.push_back(floor);
+            // Counts the steps that show "walk", which only a Clip plays here.
+            auto count = [&](const Level& from, int steps, int jump, int on, int off) {
+                Physics sim(from);
+                Components act(from, sim);
+                CHECK(act.running() == from.objects[0].components.size())
+                Character walker(sim, {5, 0, 5});
+                Vec3 speed{};
+                int shown = 0;
+                for (int i = 0; i < steps; i++) {
+                    if (i == on || i == off)
+                        act.send(5, i == on);
+                    speed = walk(walker, speed, {}, i == jump, 1 / 120.f), act.step(1 / 120.f, &walker);
+                    shown += act.motions().at(0).layers.back().clip == "walk";
+                }
+                CHECK(act.motions().at(0).layers.back().clip == "idle")
+                return shown;
+            };
+            const int whole = int(std::lround(Rig::load(file)->find("walk")->length * 120));
+            CHECK(count(l, 60, -1, -1, -1) == 0)
+            CHECK(std::abs(count(l, whole * 2 + 60, -1, 10, 20) - whole) <= 2)          // One time to its end, also when the channel went off
+            CHECK(std::abs(count(l, whole * 2 + 60, -1, 10, whole * 3) - whole) <= 2) // and when it stays on.
+            const int fall = count(l, 400, 30, -1, -1);
+            l.objects[0].components[1].values["when"] = 1;
+            const int rise = count(l, 400, 30, -1, -1);
+            CHECK(fall > 10 && rise > 10 && std::abs(fall - rise) < 30)
+            l.objects[0].components[1].values["when"] = 3;
+            CHECK(std::abs(count(l, 400 + whole, 30, -1, -1) - whole) <= 2)
+            l.objects[0].components = {{"Clip", {{"clip", 1}, {"channel", 5}, {"fade", 0}}}, {"Animate", {}}};
+            CHECK(count(l, 60, -1, 10, 30) == 20)
+            l.objects[0].components.insert(l.objects[0].components.begin() + 1, {"Clip", {{"clip", 0}, {"channel", 5}}});
+            CHECK(count(l, 60, -1, 10, 30) == 0)
+            for (auto wrong : {std::map<std::string, float>{{"clip", 9}, {"channel", 1}}, {}, {{"when", 3}}}) {
+                l.objects[0].components = {{"Animate", {}}, {"Clip", wrong}};
+                Physics sim(l);
+                CHECK(Components(l, sim).running() == 1)
+            }
+        }
         std::cout << "glTF character passed\n";
     }
     {

@@ -141,7 +141,7 @@ Use the [runtime tests](../Scripts/BuildEngine.cmd) for engine changes. Check ed
 | Skeletal animation | Done | `engine/animation.hpp`: text clips, blending, two-bone reach, CPU skinning. `Components::animate` plays and blends the clips of imported characters. Open: GPU skinning. 50 characters of 916 triangles take 4.3 ms on the CPU. |
 | In-engine cutscenes | Done | `engine/sequence.hpp`: cameras, actor marks, lines, fades and events from a text file. Studio has a timeline editor; `Sequence::text` and `save` write the file. The component Cutscene plays one in AQUA and in exported games. |
 | Keyframe animation of objects | Done | `engine/keyframes.hpp`, the component Animator and a panel in Studio (`Scripts/TestCreate.ps1`). One file moves one object. Open: curves with handles, one animation for more objects. |
-| Animation state machines | Partial | The component Walk changes between standing, walking and running with the speed of the object (core test, TestCharacter). Open: states and changes that the user makes, jump and fall. |
+| Animation state machines | Partial | The component Walk changes between standing, walking and running with the speed of the object (core test, TestCharacter). The component Clip adds states: while a channel is on, rises, falls and lands (core test). Open: a graph with free conditions between states, blends of only some bones. |
 | Scripting with reload | Partial | C++ only, by Olle's decision on 2026-12-21. A script change builds and reopens Studio. Open: load changed scripts without a restart. |
 | Reflection for scripts and editor | Planned | |
 

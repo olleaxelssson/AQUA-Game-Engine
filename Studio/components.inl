@@ -303,15 +303,16 @@
             ui::SetItemTooltip("%s", f.help.c_str());
         ui::SameLine(label);
         bool edited;
-        auto* clips = c.type == "Animate" && (f.name == "clip" || f.name == "other") ? clipsBelow(selected) : nullptr;
+        const bool isClip = f.name == "clip" || (c.type == "Animate" && f.name == "other") || (c.type == "Walk" && f.whole && f.high == 255);
+        auto* clips = isClip ? clipsBelow(selected) : nullptr;
         if (clips && !clips->empty()) {
             int chosen = int(value);
             ui::SetNextItemWidth(-1);
             edited = false;
-            if (ui::BeginCombo("##value", chosen < int(clips->size()) ? (*clips)[chosen].c_str() : "Missing clip")) {
-                for (int i = 0; i < int(clips->size()); i++) {
+            if (ui::BeginCombo("##value", chosen < 0 ? "None" : chosen < int(clips->size()) ? (*clips)[chosen].c_str() : "Missing clip")) {
+                for (int i = int(f.low); i < int(clips->size()); i++) {
                     ui::PushID(i);
-                    if (ui::Selectable((*clips)[i].c_str(), i == chosen) && i != chosen) {
+                    if (ui::Selectable(i < 0 ? "None" : (*clips)[i].c_str(), i == chosen) && i != chosen) {
                         history(level);
                         c.values[f.name] = float(i);
                     }
