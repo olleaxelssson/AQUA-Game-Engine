@@ -2317,6 +2317,17 @@ int run(int argc, char** argv) {
             CHECK(startAir(l).hour == 12 && startAir(l).rain == 0)
             l.objects[0].components[1].values["channel"] = 0;
             CHECK(startAir(l).rain == .5f && startAir(l).wet == .5f && startAir(l).clouds == 0)
+            l.objects[0].components[1].values = {{"channel", 7}, {"fade", 1}, {"rain", 0}, {"snow", 1}};
+            {
+                Physics winter(l);
+                Components snowy(l, winter);
+                run(snowy, 60 * 19); // 7:00, after 12 seconds of snow
+                const float most = snowy.light(now)->white;
+                run(snowy, 60 * 5); // 12:00
+                CHECK(most > .13f && most < .23f && snowy.light(now)->white < most - .03f && snowy.light(now)->wet == 0)
+            }
+            l.objects[0].components[1].values = {{"rain", 0}, {"snow", 1}};
+            CHECK(startAir(l).white == 1 && startAir(l).wet == 0)
             l.objects[0].components[1].values = {{"rain", 0}, {"clouds", 1}};
             CHECK(startAir(l).clouds == 1 && startAir(l).rain == 0)
             auto clear = l;

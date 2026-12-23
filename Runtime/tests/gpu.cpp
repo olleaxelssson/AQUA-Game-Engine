@@ -317,6 +317,10 @@ void exercise(const char* root, std::filesystem::path runtime) {
         auto soaked = rainy(-9, {.wet = 1}), damp = rainy(-9, {.wet = .3f}), indoors = rainy(6, {.wet = 1});
         std::cout << "wet/damp/under a roof " << soaked << " " << damp << " " << indoors << "\n";
         CHECK(soaked > 5000 && damp > 500 && indoors == 0);
+        room.objects[0].material.color = 0x303030;
+        auto patches = rainy(-9, {.white = .4f}), blanket = rainy(-9, {.white = 1}), bare = rainy(6, {.white = 1});
+        std::cout << "snow lies .4/1/under a roof " << patches << " " << blanket << " " << bare << "\n";
+        CHECK(patches > 500 && blanket > patches * 1.2f && bare == 0);
         cam.target = {0, 5, 5};
         // Clouds: more of them cover more of the sky, the wind moves them, and nothing changes below the horizon.
         auto few = rainy(-9, {.clouds = .3f}), many = rainy(-9, {.clouds = .7f}), full = rainy(-9, {.clouds = 1});

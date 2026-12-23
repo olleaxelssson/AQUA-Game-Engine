@@ -8,7 +8,7 @@ SAMPLER2D(s_emission,5);
 SAMPLER2D(s_ao,6); // Screen-space AO, white when off.
 SAMPLER2D(s_env,7); // Prefiltered equirectangular radiance. Mip k is roughness k/5.
 uniform vec4 u_sh[9]; // Irradiance spherical harmonics (see Environment in studio.hpp).
-uniform vec4 u_env;   // x ambient scale, y how wet the rain made what lies open
+uniform vec4 u_env;   // x ambient scale, y how wet the rain made what lies open, z the snow that lies there
 uniform vec4 u_tintMetal;
 uniform vec4 u_eyeRough;
 uniform vec4 u_sunPower; // xyz toward the sun
@@ -158,7 +158,7 @@ void main(){
     float ao=mix(1.0,orm.r,u_maps.y);
     float view=u_lightCount.y;
     if(view>5.5&&view<6.5){base=vec3_splat(0.5);rough=0.8;metal=0.0;} // Clay
-    if(u_env.y>0.0){
+    if(u_env.y+u_env.z>0.0){
         // The first lamp map looks down from above. A point a little outside the surface, so that a wall is open too.
         vec4 q=mul(u_lampVP[0],vec4(world+n*0.25+vec3(0.0,0.1,0.0),1.0));
         vec2 uv=clamp(vec2(q.x,q.y*u_shadowInfo.x)*0.5+0.5,0.003,0.997);
@@ -174,6 +174,13 @@ void main(){
         n=normalize(mix(n,vec3(0.0,1.0,0.0),pool));
         rough=mix(rough,0.04,pool);
         base*=1.0-0.35*pool*(1.0-metal);
+        // Snow lies on what faces up. It begins in patches and closes to a whole cover.
+        float patches=0.6*spot(world.xz*0.8)+0.25*spot(world.zx*2.7)+0.15*spot(world.xz*9.0);
+        float snow=smoothstep(0.0,0.3,u_env.z*open*1.3-patches)*smoothstep(0.35,0.7,n.y);
+        base=mix(base,vec3_splat(0.92),snow);
+        rough=mix(rough,0.9,snow);
+        metal*=1.0-snow;
+        glow*=1.0-snow;
     }
     vec3 v=normalize(u_eyeRough.xyz-world);
     vec3 l=normalize(u_sunPower.xyz);

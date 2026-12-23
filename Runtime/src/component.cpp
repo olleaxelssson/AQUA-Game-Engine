@@ -757,7 +757,7 @@ Air startAir(const Level& level) {
             else if (v["channel"] == 0)
                 out.rain = std::max(out.rain, v["rain"]), out.snow = std::max(out.snow, v["snow"]), out.clouds = std::max(out.clouds, v["clouds"]);
         }
-    out.wet = out.rain;
+    out.wet = out.rain, out.white = out.snow;
     return out;
 }
 struct Components::Data {
@@ -897,7 +897,7 @@ Components::Components(Physics& physics, std::map<std::string, float> kept, cons
     if (memory)
         hold(*memory);
     add(all, level, memory);
-    data->air.wet = data->air.rain; // It rained before.
+    data->air.wet = data->air.rain, data->air.white = data->air.snow; // It rained or snowed before.
 }
 void Components::hold(const Memory& memory) {
     for (auto& [channel, count] : memory.sent)
@@ -1051,6 +1051,7 @@ void Components::step(float dt, const Character* walker) {
         d.run(p, [&](Behaviour& b) { b.update(dt); });
     d.walker = nullptr, d.skip = false;
     d.air.wet = std::clamp(d.air.wet + (d.air.rain > 0 ? dt * d.air.rain / 10 : -dt / 60), 0.f, std::max(d.air.wet, d.air.rain)); // Wet in 10 seconds, dry in 60.
+    d.air.white = std::clamp(d.air.white + (d.air.snow > 0 ? dt * d.air.snow / 60 : d.air.rain > 0 ? -dt / 30 : -dt / 120), 0.f, std::max(d.air.white, d.air.snow)); // White in 60 seconds, gone in 120.
     d.cover();
     d.showHint();
     for (auto& [i, motion] : d.motions)

@@ -261,6 +261,7 @@ struct Air {
     float rain = 0, snow = 0; // 0 to 1.
     float clouds = 0;         // The part of the sky that they cover, 0 to 1.
     float wet = 0;            // What lies open, 0 to 1. Rain makes it wet, and it dries after that.
+    float white = 0;          // The snow that lies there, 0 to 1. It melts after the snowfall, and faster in rain.
     double seconds = 0;       // Moves the drops and the clouds.
 };
 // What one emitter shows, see Emitter in component.hpp.

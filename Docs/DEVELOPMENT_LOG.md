@@ -2,6 +2,14 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-23 (74) — Snow that lies on the ground
+
+- `Air::white` grows in 60 seconds of full snow and falls in 120 seconds, or 30 in rain. The lit shader puts snow on what faces up and lies open: objects, terrain, grass, trees and far pictures of trees. It uses the map from above and the same rules as wet surfaces.
+- Graphics card, 1920 x 1080, RTX 3050 OEM, Direct3D 11, the level Street in full snow, 4 runs each: about 0.15 ms (1.11 to 1.27 ms).
+- Passed: core test (it grows and melts), GPU tests on three graphics APIs (patches, a whole cover, nothing below a roof), the forest and detail tests before a last change to the color and the patches, TestStudio, TestWeather (rain).
+- Looked at in AQUA: the street in patches, full cover and evening; a copy of the level Canopy with patches, full snow, full snow from above, and rain.
+- Not looked at: melting in a running game. Not measured: the cost in a forest.
+
 ## 2026-12-23 (73) — Wet surfaces
 
 - Rain makes objects, terrain and far pictures of trees wet. Rough things get darker, all get smoother, and flat ground gets pools that mirror the sky and the lamps. `Air::wet` grows in 10 seconds of full rain and falls in 60 seconds. A level that begins with rain begins wet.
