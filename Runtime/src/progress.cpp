@@ -124,6 +124,11 @@ void Progress::save(const std::filesystem::path& file) const {
     out.f << "\n" << regions.size();
     for (auto& r : regions)
         out.put(r);
+    if (!copies.empty()) {
+        out.f << "\nCOPIES " << copies.size();
+        for (int root : copies)
+            out.f << " " << root;
+    }
     out.f << "\nEND\n";
     out.f.close();
     std::filesystem::rename(temp, file);
@@ -141,7 +146,15 @@ Progress Progress::load(const std::filesystem::path& file) {
     p.own = in.part();
     for (size_t n = in.count(); n--;)
         p.regions.push_back(in.part());
-    in.word("END");
+    std::string next;
+    in.f >> next;
+    if (next == "COPIES") {
+        for (size_t n = in.count(); n--;)
+            p.copies.push_back(in.whole(0, int(maxObjects) - 1));
+        in.f >> next;
+    }
+    if (next != "END")
+        in.bad();
     return p;
 }
 } // namespace engine

@@ -437,6 +437,12 @@ Physics::Shapes Physics::shapes(const Level& level) {
         out.list.push_back(o.body == Body::None ? nullptr : std::make_shared<JPH::RefConst<JPH::Shape>>(shapeFor(o, &level)));
     return out;
 }
+Physics::Shapes Physics::shapes(const std::vector<size_t>& at) const {
+    Shapes out;
+    for (auto i : at)
+        out.list.push_back(data->ids.at(i).IsInvalid() ? nullptr : std::make_shared<JPH::RefConst<JPH::Shape>>(data->system.GetBodyInterface().GetShape(data->ids[i])));
+    return out;
+}
 Physics::Physics(const Level& level) {
     struct Release {
         ~Release() { releaseImports(); }

@@ -330,6 +330,8 @@
     }
     std::optional<Regions> regions; // While a scene with regions plays. Destroyed before the parts, by hand.
     void followRegions(bool wait = false) { // The player, or the camera when nobody walks.
+        if (!regions && parts && parts->wishing())
+            rememberHome(), regions.emplace(level, *sim, *parts, *sounds, jobs);
         if (regions && regions->update(walker ? walker->feet() : camera.ortho > 0 ? camera.target : camera.eye, wait))
             gpu->request(level, jobs), frameStart = level;
     }
@@ -386,7 +388,7 @@
         sim.emplace(level);
         parts.emplace(*sim, std::move(kept));
         sounds.emplace(level, !automated);
-        if (hasRegions(level)) {
+        if (hasRegions(level) || parts->wishing()) {
             rememberHome();
             regions.emplace(level, *sim, *parts, *sounds, jobs);
             regions->update(at ? *at : camera.ortho > 0 ? camera.target : camera.eye, true);
@@ -447,7 +449,7 @@
         if (!sim)
             startSim({}, camera.target);
         paused = false;
-        walkStart = regions ? sim->standing(camera.target) : level.plane == Plane::None ? from + Vec3{0, .1f, 0} : from;
+        walkStart = hasRegions(level) ? sim->standing(camera.target) : level.plane == Plane::None ? from + Vec3{0, .1f, 0} : from;
         walkVelocity = {};
         auto look = camera.target - camera.eye;
         walkYaw = yaw.value_or(yawOf(look)), walkPitch = 0;

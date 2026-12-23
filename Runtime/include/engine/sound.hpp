@@ -26,6 +26,7 @@ class Sounds {
     // Parts of a level that come and go, see Regions. clips: made earlier, by a job.
     void add(const std::vector<size_t>& objects, const Level& level, const SoundClips& clips);
     void remove(const std::vector<size_t>& objects);
+    void copy(size_t from, size_t to); // The new object has the sound of the other one.
     // Once each frame. places: the objects' world matrices, from Physics::matrices.
     void update(Components& world, const std::vector<Matrix>& places, const Camera& ear, bool paused = false);
     void volume(float volume); // Of everything, 0 to 1.

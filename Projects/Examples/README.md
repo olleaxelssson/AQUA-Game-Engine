@@ -15,6 +15,7 @@ Small levels that show one feature each. Open `Examples.aqua-proj` in AQUA, open
 | Actions | More ready-made scripts: shooting, a turret, a guard, a barrel, a crate to carry, a belt, a ladder, a spawner, a drink that makes you fast and a score | Shoot both red targets: the bridge appears. E picks up the crate. Jump twice |
 | Adventure | Enemies that hunt you, loot, levels, a shop, a workbench, a lock, water, a grapple hook, a rail, birds and a map | Shoot, press R to reload, Q to dash, hold the right mouse button to lock on, Tab for the bag |
 | Playground | A car, a tank, a boat, a plane, a ship, a zipline, a swing, a glider, a boss, a chest that bites, a friend who fights, trees for wood, a mill with electricity, and building | E gets in and out, C crouches or slides, hold Space in the air to glide, Q slows the time, the right mouse button parries |
+| Copies | A forest, balls and walls. The level has one of each, and the scripts make the others | The left mouse button builds a wall, R turns it |
 | Settings | A settings menu made of components | Press Tab. Use the mouse, or the arrow keys and Enter |
 | Platformer | A 2D game from the side: tiles, animated sprites, a lift, a checkpoint, coins and a gate | A and D, Space. Open **Tools > Tiles** and paint on **Ground** |
 | Above | A 2D game from above: walls, crates to push, coins that open a house | W, A, S and D |

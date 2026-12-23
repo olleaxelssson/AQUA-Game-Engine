@@ -18,6 +18,7 @@
 #include "../Runtime/host/rumble.hpp"
 #include <chrono>
 #include <fstream>
+#include <numeric>
 #include <windows.h>
 #include <psapi.h>
 using namespace engine;
@@ -265,6 +266,11 @@ class Player : public entry::AppI {
                 throw std::runtime_error("Not a level of this game: " + p.level);
             auto next = Level::load(here() / "data" / p.level);
             playerStart(next);
+            for (int root : p.copies) {
+                if (size_t(root) >= next.objects.size() || next.objects.size() >= maxObjects)
+                    throw std::runtime_error("The progress is of another level");
+                addCopy(next, root);
+            }
             if (p.own.poses.size() != next.objects.size())
                 throw std::runtime_error("The progress is of another level");
             levelFile = p.level;
@@ -288,8 +294,14 @@ class Player : public entry::AppI {
         saved();
         std::vector<size_t> all(own);
         Progress p{.game = game.stamp, .level = levelFile, .feet = body->feet(), .home = home, .yaw = yaw, .kept = parts->kept()};
-        for (size_t i = 0; i < own; i++)
-            all[i] = i, p.own.poses.push_back(physics->pose(i));
+        std::iota(all.begin(), all.end(), size_t(0));
+        auto [roots, made] = regions->copies();
+        p.copies = std::move(roots);
+        for (auto i : made)
+            if (i >= own) // Else it came with the progress, and is in the list.
+                all.push_back(i);
+        for (auto i : all)
+            p.own.poses.push_back(physics->pose(i));
         p.own.memory = parts->memory(all);
         p.regions = regions->remember();
         saving = jobs->run([p = std::move(p), file = progress] { p.save(file); }); // A file can take 20 ms.
@@ -329,7 +341,7 @@ class Player : public entry::AppI {
         sounds->volume(settings.sound);
         regions.emplace(level, *physics, *parts, *sounds, *jobs);
         if (from)
-            regions->restore(from->regions);
+            regions->restoreCopies(from->copies), regions->restore(from->regions);
         regions->update(feet, true);
         if (automated)
             gpu->prepare(level, *jobs);

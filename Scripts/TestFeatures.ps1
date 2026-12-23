@@ -43,6 +43,10 @@ $features=@(
       click='Car';clicks='transform|material|slide:value power|Undo|slide:value speed|Save'
       clicked='(?m) WheeledVehicleComponent \d .*speed (?!25)'
       moves={param($p) [Math]::Abs($p['Hero'][1]-1) -lt .05 -and [Math]::Abs($p['Car'][1]-.55) -lt .12 -and [Math]::Abs($p['Ship'][1]-1) -lt .1 -and $p['Boat'][1] -gt 1}}
+    @{name='Copies';frame=130;edit='select Builder','component GridPlacementComponent reach 9';has='(?m)^LEVEL\d+ 10 ','(?m) GridPlacementComponent .*reach 9'
+      click='Forest';clicks='transform|material|slide:value gap|Undo|slide:value slope|Save'
+      clicked='(?m) FoliageScatterComponent \d .*slope (?!35)'
+      moves={param($p) [Math]::Abs($p['Tree'][1]-.75) -lt .05 -and $p['Ball'][1] -gt .2}} # The last ones with these names are copies.
     @{name='Settings';frame=60;edit='select Title','component Text text "Game settings" size 40';has='(?m)^TEXTS \d+$','(?m)^\d+ 0 "Game settings"$'
       click='Door switch';clicks='transform|material|slide:value x|Undo|slide:value y|text Toggle|type: now|Save|Play|key:Tab|screen Door switch'
       clicked='(?m) Toggle .* x 32 y (?!264$)','(?m)^\d+ 0 "Open.* now.*"$'

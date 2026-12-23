@@ -5,14 +5,14 @@ using namespace engine;
 namespace {
 struct Code : Behaviour {
     float grid, reach;
-    int channel;
+    int channel, copies;
     std::string words;
     std::vector<size_t> pieces;
     Deal deal;
     bool wasDown = true, wasTurn = true;
     int turn = 0;
     Particles frame;
-    explicit Code(const Component& c) : grid(c.values.at("grid")), reach(c.values.at("reach")), channel(int(c.values.at("channel"))), words(c.text) { frame.glow = 1; }
+    explicit Code(const Component& c) : grid(c.values.at("grid")), reach(c.values.at("reach")), channel(int(c.values.at("channel"))), copies(int(c.values.at("copies"))), words(c.text) { frame.glow = 1; }
     void start() override {
         if (world->plane() != Plane::None)
             throw std::runtime_error("it is for 3D levels");
@@ -30,7 +30,10 @@ struct Code : Behaviour {
             throw std::runtime_error("no object is named " + names[0]);
         for (auto i : pieces)
             world->show(i, false);
+        for (int k = int(pieces.size()); k < copies; k++)
+            world->copy(pieces[0]);
     }
+    void made(size_t object) override { pieces.push_back(object); }
     void update(float) override {
         frame.all.clear();
         const bool down = world->held(Act::Attack), press = !std::exchange(wasDown, down) && down;
@@ -92,7 +95,8 @@ Script script({.name = "GridPlacementComponent",
                .help = "The player builds with the hidden objects that have the name in the text, on a grid. The left mouse button places one, and R turns it. Text: Wall, or with a price: wood 2 = Wall",
                .fields = {{"grid", 1, .05f, 100, false, "Meters from one place to the next"},
                           {"reach", 8, 1, 200, false, "Meters"},
-                          {"channel", 0, 0, 64, true, "Only while this channel is on. 0: always"}},
+                          {"channel", 0, 0, 64, true, "Only while this channel is on. 0: always"},
+                          {"copies", 0, 0, 2000, true, "Makes copies until there are this many. 0: only those in the level"}},
                .make = makeBehaviour<Code>,
                .text = true});
 }

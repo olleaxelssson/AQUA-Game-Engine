@@ -6,7 +6,7 @@ namespace {
 struct Code : Behaviour {
     enum Who { Player, Enemy, Channel } who;
     float speed, every, sees, ahead, damage, spread, reload, kick, charge, held = 0, force = 1, left = 0, loading = 0;
-    int count, magazine, spare, channel, loaded;
+    int count, magazine, spare, channel, copies, loaded;
     std::string name;
     std::vector<size_t> bullets;
     std::minstd_rand random;
@@ -15,9 +15,10 @@ struct Code : Behaviour {
     explicit Code(const Component& c)
         : who(Who(int(c.values.at("who")))), speed(c.values.at("speed")), every(c.values.at("every")), sees(c.values.at("sees")), ahead(c.values.at("ahead")), damage(c.values.at("damage")),
           spread(c.values.at("spread") * pi / 180), reload(c.values.at("reload")), kick(c.values.at("kick") * pi / 180), charge(c.values.at("charge")), count(int(c.values.at("count"))), magazine(int(c.values.at("magazine"))),
-          spare(int(c.values.at("spare"))), channel(int(c.values.at("channel"))), loaded(magazine), name(c.text) {
+          spare(int(c.values.at("spare"))), channel(int(c.values.at("channel"))), copies(int(c.values.at("copies"))), loaded(magazine), name(c.text) {
         shots.glow = 3;
     }
+    void made(size_t object) override { bullets.push_back(object); }
     void start() override {
         random.seed(unsigned(self + 1));
         if (!name.empty())
@@ -26,6 +27,8 @@ struct Code : Behaviour {
                     bullets.push_back(i);
         if (bullets.empty() && !name.empty())
             throw std::runtime_error("no dynamic object with a ProjectileComponent is named " + name);
+        for (int k = int(bullets.size()); k < copies && !bullets.empty(); k++)
+            world->copy(bullets[0]);
         if (who == Channel && !channel)
             throw std::runtime_error("choose a channel");
         if (who == Player && magazine && spare && !world->kept().contains("spare"))
@@ -171,7 +174,8 @@ Script script({.name = "WeaponComponent",
                           {"reload", 1.5f, 0, 60, false, "Seconds. The player can press R"},
                           {"spare", 0, 0, 100000, true, "More shots at the start. {spare} shows them, and a PickupComponent named spare gives more. 0: without an end"},
                           {"kick", 0, 0, 45, false, "Degrees that the view jumps up"},
-                          {"charge", 0, 0, 60, false, "Seconds to hold the button for the strongest shot: three times the speed, or the damage without bullets. 0: it fires at once"}},
+                          {"charge", 0, 0, 60, false, "Seconds to hold the button for the strongest shot: three times the speed, or the damage without bullets. 0: it fires at once"},
+                          {"copies", 0, 0, 2000, true, "Makes more bullets until there are this many. 0: only those in the level"}},
                .make = makeBehaviour<Code>,
                .text = true});
 }

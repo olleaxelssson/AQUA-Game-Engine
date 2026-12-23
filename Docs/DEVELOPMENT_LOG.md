@@ -2,6 +2,17 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-23 (105) — Scripts make objects while the game runs
+
+- **New.** A script can ask for one more of an object: `world->copy(object)`. The copy has all below it, its body, its sound and its scripts. It comes hidden, and `made` gets its number. `Regions` makes it between two steps, because it already lets parts of a level come and go.
+- SpawnerComponent, WeaponComponent, LootDropComponent, GridPlacementComponent and FoliageScatterComponent have the field `copies`. One tree is now enough for a forest. Without it (0), old levels work as before.
+- The progress of the player has the copies, so what the player built is there on the next day. The file has one more line when there are copies. Older files still load.
+- **Fixed.** After the player went on in a saved game, everything that a SpawnerComponent or GridPlacementComponent had shown was hidden again: enemies and built walls were gone.
+- 1,000 copies of a tree with a body take 21 ms at the start of a level.
+- The new example level **Copies** makes 150 trees, 12 balls and up to 200 walls from one of each.
+- Checks: `copies()` in `Runtime/tests/scripts.cpp`. It failed for the old error before the fix. `TestFeatures.ps1 -Only Copies`: AQUA and the exported game put all 518 objects in the same places on D3D11, Vulkan and OpenGL. The exported game was closed and went on, and the balls were where they had been. After **Stop** in AQUA the level has only its own objects. 12 of 12 engine test programs, and the tests Create, Developer, Levels, Regions, Actions and Playground pass.
+- Open: a script cannot remove an object for good, only hide it. Copies of an object from a Region are not saved.
+
 ## 2026-12-23 (104) — Traditional names for the scripts
 
 - All 119 files in `GameScripts` have names like `HealthComponent.cpp`. The component in the Inspector has the same name. Where a script does the same as one on Olle's list of 300, it has that name: Shoot is `WeaponComponent`, Bag is `InventoryComponent`, Rail is `SplineFollowerComponent`.

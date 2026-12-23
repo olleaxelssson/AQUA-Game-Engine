@@ -279,6 +279,18 @@ void Sounds::remove(const std::vector<size_t>& at) {
     for (auto i : at)
         data->voices.erase(i);
 }
+void Sounds::copy(size_t from, size_t to) {
+    std::lock_guard hold(data->lock);
+    auto it = data->voices.find(from);
+    if (it == data->voices.end())
+        return;
+    auto sound = it->second.sound;
+    auto clip = it->second.clip;
+    auto& v = data->voices[to] = {};
+    v.sound = std::move(sound), v.clip = std::move(clip);
+    if (v.sound.reach > 0)
+        v.wanted[0] = v.wanted[1] = 0;
+}
 Sounds::~Sounds() = default;
 void Sounds::update(Components& world, const std::vector<Matrix>& places, const Camera& ear, bool paused) {
     auto ahead = ear.target - ear.eye;

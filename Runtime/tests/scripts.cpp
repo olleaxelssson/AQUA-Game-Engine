@@ -4,8 +4,10 @@
 #include <engine/interface.hpp>
 #include <engine/log.hpp>
 #include <engine/math.hpp>
+#include <engine/world.hpp>
 #include <chrono>
 #include <iostream>
+#include <numeric>
 using namespace engine;
 static int faults = 0;
 #define CHECK(x)                                                    \
@@ -25,22 +27,53 @@ struct Game { // A floor, the player at the start, and the objects, which begin 
     Level level;
     std::unique_ptr<Physics> sim;
     std::unique_ptr<Components> parts;
+    std::unique_ptr<Sounds> sounds;
+    std::unique_ptr<Regions> world; // Makes the copies.
     std::unique_ptr<Character> who;
-    size_t running = 0;
     Vec3 velocity, home{}, stick;
     float yaw = 0, pitch = 0, dt = 1 / 120.f;
     std::set<Act> keys;
     bool fast = false;
+    size_t stopped = 0; // Components that a test expects to stop.
     explicit Game(std::vector<Object> objects, Vec3 at = {}) {
         level.objects = std::move(objects);
         level.objects.insert(level.objects.begin(), thing("Floor", {0, -.5f, 0}, {400, 1, 400}, Body::Fixed));
         sim = std::make_unique<Physics>(level), parts = std::make_unique<Components>(*sim);
         who = std::make_unique<Character>(*sim, at);
-        for (auto& o : level.objects)
-            running += o.components.size();
+        begin();
+    }
+    void begin(const std::vector<int>& copies = {}) {
+        static Jobs jobs;
+        sounds = std::make_unique<Sounds>(level, false), world = std::make_unique<Regions>(level, *sim, *parts, *sounds, jobs), world->restoreCopies(copies);
         play(1);
     }
+    Progress leave() { // As the player's program does it.
+        auto [roots, made] = world->copies();
+        std::vector<size_t> all(level.objects.size() - made.size());
+        std::iota(all.begin(), all.end(), size_t(0));
+        all.insert(all.end(), made.begin(), made.end());
+        Progress p{.game = "1", .level = "x", .kept = parts->kept(), .copies = roots};
+        for (auto i : all)
+            p.own.poses.push_back(sim->pose(i));
+        p.own.memory = parts->memory(all);
+        p.save("scripts-test.txt");
+        return Progress::load("scripts-test.txt");
+    }
+    void goOn(Level next, const Progress& p) {
+        who.reset(), world.reset(), sounds.reset(), parts.reset(), sim.reset();
+        level = std::move(next);
+        for (int root : p.copies)
+            addCopy(level, root);
+        std::vector<size_t> all(level.objects.size());
+        std::iota(all.begin(), all.end(), size_t(0));
+        sim = std::make_unique<Physics>(level), placeBodies(*sim, level, all, p.own.poses);
+        parts = std::make_unique<Components>(*sim, p.kept, &p.own.memory), who = std::make_unique<Character>(*sim, Vec3{});
+        begin(p.copies);
+    }
     ~Game() {
+        size_t running = 0 - stopped;
+        for (auto& o : level.objects)
+            running += o.components.size();
         if (parts->running() != running)
             faults++, std::cerr << parts->running() << " of " << running << " components run in the level with " << level.objects[1].name << "\n";
     }
@@ -55,6 +88,7 @@ struct Game { // A floor, the player at the start, and the objects, which begin 
             velocity = walk(*who, velocity, wish, keys.contains(Act::Jump) && !i, dt, parts->stride());
             parts->step(dt * parts->slowed(), &*who);
             parts->settle(*who, velocity, home);
+            world->update(who->feet());
             const auto [side, up] = parts->turned();
             yaw += side, pitch += up;
         }
@@ -459,7 +493,7 @@ void many() { // What goes wrong only with more than one.
     { // The second ChainLightning stops, so that they do not answer each other.
         const auto rules = thing("Rules", {}, {1, 1, 1}, Body::None, {part("ChainLightningComponent", {{"part", 50}})});
         Game g({post({0, 1, 20}), post({3, 1, 20}), post({6, 1, 20}), rules, rules});
-        g.running--;
+        g.stopped = 1;
         g.parts->hurt(1, 80, {}), g.play(10);
         CHECK(health(g, 1) == 920 && health(g, 2) == 960 && health(g, 3) == 980);
     }
@@ -549,10 +583,57 @@ void many() { // What goes wrong only with more than one.
         CHECK(g.parts->slowed() == 1);
     }
 }
+void copies() {
+    const auto wall = thing("Wall", {0, -20, 0}, {2, 1, .5f}, Body::Fixed, {life});
+    auto flag = thing("Flag", {0, 1, 0}, {.5f, .5f, .5f}, Body::None);
+    flag.parent = 1;
+    std::vector<Object> all{wall, flag, thing("Rules", {}, {1, 1, 1}, Body::None, {part("GridPlacementComponent", {{"copies", 3}}, "Wall")})};
+    Game g(all, {0, 0, 0});
+    Level start;
+    start.objects.assign(g.level.objects.begin(), g.level.objects.begin() + 4);
+    CHECK(g.level.objects.size() == 8 && g.level.objects[4].name == "Wall" && g.level.objects[7].parent == 6 && g.gone(4) && g.gone(7));
+    g.pitch = -.4f, g.play(2), g.press(Act::Attack);
+    g.go({20, 0, 0}), g.press(Act::Attack), g.go({40, 0, 0}), g.press(Act::Attack);
+    CHECK(!g.gone(1) && !g.gone(4) && !g.gone(5) && !g.gone(6) && g.shows("No pieces left"));
+    CHECK(length(g.at(4) - g.at(1)) > 10 && std::abs(g.at(7).x - g.at(6).x) < .1f && g.at(7).y > g.at(6).y + .9f);
+    CHECK(g.sim->raycast(g.at(6) + Vec3{0, 5, 0}, {0, -1, 0}, 10)->object == 6); // It is solid.
+    g.parts->hurt(4, 1000, {}), g.play(4);
+    CHECK(g.gone(4) && !g.gone(1) && !g.gone(6)); // Only this one.
+    // The player goes on another day, two times.
+    for (int k = 0; k < 2; k++) {
+        const auto was = g.at(6);
+        const auto saved = g.leave();
+        CHECK(saved.copies == std::vector<int>({1, 1}));
+        g.goOn(start, saved), g.play(5);
+        CHECK(g.level.objects.size() == 8 && !g.gone(1) && g.gone(4) && !g.gone(6) && !g.gone(7) && length(g.at(6) - was) < .001f && g.sim->raycast(was + Vec3{0, 5, 0}, {0, -1, 0}, 10)->object == 6);
+    }
+    std::filesystem::remove("scripts-test.txt");
+    {
+        const auto began = std::chrono::steady_clock::now();
+        Game f({thing("Field", {0, 20, 0}, {1, 1, 1}, Body::None, {part("FoliageScatterComponent", {{"gap", 1}, {"wide", 200}, {"deep", 200}, {"copies", 1000}}, "Tree")}), thing("Tree", {0, -9, 0}, {1, 2, 1}, Body::Fixed, {life})}, {150, 0, 0});
+        CHECK(f.level.objects.size() == 1002 && f.kept("placed") == 1000);
+        std::cout << "1000 copies: " << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count() << " ms\n";
+    }
+    { // Bullets and enemies from one of each, and a level that is full.
+        auto ball = thing("Ball", {0, -9, 0}, {.3f, .3f, .3f}, Body::Dynamic, {part("ProjectileComponent")});
+        Game s({thing("Gun", {}, {1, 1, 1}, Body::None, {part("WeaponComponent", {{"every", .1f}, {"copies", 6}}, "Ball")}), ball, thing("Box", {0, -9, 5}, {1, 1, 1}, Body::Dynamic),
+                thing("Nest", {30, 4, 30}, {1, 1, 1}, Body::None, {part("SpawnerComponent", {{"every", .1f}, {"copies", 5}}, "Box")})});
+        s.keys = {Act::Attack}, s.play(120);
+        size_t balls = 0, boxes = 0;
+        for (size_t i = 1; i < s.level.objects.size(); i++)
+            balls += s.level.objects[i].name == "Ball" && !s.gone(i), boxes += s.level.objects[i].name == "Box" && !s.gone(i);
+        CHECK(balls >= 5 && boxes == 5);
+        std::vector<Object> many(maxObjects - 3, thing("Dust", {}, {1, 1, 1}, Body::None));
+        many.push_back(thing("Nest", {30, 4, 30}, {1, 1, 1}, Body::None, {part("SpawnerComponent", {{"copies", 5}}, "Box")}));
+        many.push_back(thing("Box", {0, -9, 5}, {1, 1, 1}, Body::Dynamic));
+        Game full(many);
+        CHECK(full.level.objects.size() == maxObjects);
+    }
+}
 } // namespace
 int main() {
     try {
-        moves(), rides(), fights(), worlds(), many();
+        moves(), rides(), fights(), worlds(), many(), copies();
     } catch (const std::exception& e) {
         std::cerr << "Unexpected exception: " << e.what() << "\n";
         return 1;

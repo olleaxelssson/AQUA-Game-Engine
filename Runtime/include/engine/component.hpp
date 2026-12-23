@@ -27,6 +27,7 @@ class Behaviour {
     virtual void hurt(size_t /*who*/, float /*amount*/, Vec3 /*from*/) {}
     virtual void blocked(float /*amount*/, Vec3 /*from*/) {} // Like hurt, but protect() kept it off the player.
     virtual void hear(Vec3 /*at*/, float /*reach*/) {}       // A noise that this object can hear, see Components::noise.
+    virtual void made(size_t /*object*/) {}                  // What copy() asked for is there, and hidden. bring() shows it.
     // For a Region that goes away and comes back, and for a player who goes on later, see world.hpp. load gets the values of
     // save, after start.
     virtual std::vector<float> save() const { return {}; }
@@ -298,6 +299,15 @@ class Components {
     std::vector<std::pair<size_t, float>> around(Vec3 at, float reach) const;
     // Shows a hidden object at a place. Not for one with a parent. speed: for a dynamic one.
     void bring(size_t object, Vec3 at, Vec3 speed = {});
+    // Asks for one more of an object without a parent, with all below it, as the level has it. Regions makes it between two
+    // steps, and made() gets its number. It stays until the level ends, so hide it and bring it again. Only for behaviours.
+    void copy(size_t object);
+    struct Wish {
+        size_t object, part; // part: the component that asked.
+    };
+    std::vector<Wish> wishes(); // For Regions: since the last call.
+    bool wishing() const;
+    void made(const Wish& wish, size_t object);
     // In this step only, in the picture: a color, words, and a bar with a part of 0 to 1 filled.
     void tint(size_t object, const Tint& how);
     void label(Vec3 at, const std::string& words, Color color = {1, 1, 1}, float size = 22);

@@ -197,7 +197,7 @@ A level can have 8,192 objects. A large world is one level that loads others aro
 | KnockbackComponent | Hits push this object, or the player, away | `push`, `up`, `seconds` |
 | HitFlashComponent | Lights up when something hurts it | `red`, `green`, `blue`, `seconds` |
 | DamageNumberComponent | Shows the number of each hit in the level | `player` |
-| LootDropComponent | Drops the objects with the name in `text` when it goes away: loot or pieces | `text`, `count`, `chance`, `speed` |
+| LootDropComponent | Drops the objects with the name in `text` when it goes away: loot or pieces | `text`, `count`, `chance`, `speed`, `copies` |
 | LifetimeComponent | Goes away after some time | `seconds` |
 | PickupComponent | The player takes it and keeps the number with the name in `text` | `text`, `amount`, `most`, `reach` |
 | InventoryComponent | The list of what the player carries. Tab opens it | `text`, `open` |
@@ -252,12 +252,12 @@ A level can have 8,192 objects. A large world is one level that loads others aro
 | DialogueBarkComponent | Says one of its lines over its head when the player is near. Text: Hello! \| Nice day \| Watch out | `text`, `reach`, `every`, `seconds`, `channel` |
 | DayScheduleComponent | Walks to other places by the time of the Day. Text: 8 Shop, 18 Inn, 22 Home. These are hours and names of objects | `text`, `speed` |
 | FormationSlotComponent | Objects with this keep their places around a leader. Text: the name of the leader. Without text it is the player | `text`, `shape`, `gap`, `speed` |
-| GridPlacementComponent | The player builds with the hidden objects that have the name in the text, on a grid. The left mouse button places one where nothing solid is, and R turns it. Text: Wall, or with a price: wood 2 = Wall | `text`, `grid`, `reach`, `channel` |
+| GridPlacementComponent | The player builds with the hidden objects that have the name in the text, on a grid. The left mouse button places one where nothing solid is, and R turns it. Text: Wall, or with a price: wood 2 = Wall | `text`, `grid`, `reach`, `channel`, `copies` |
 | ResourceNodeComponent | A tree or a rock: each hit of MeleeComboComponent or WeaponComponent gives some of what the text says, such as wood, until it is empty | `text`, `amount`, `holds`, `back` |
 | ProductionQueueComponent | Makes something again and again by itself. Text: wood 2 = plank 1. For taxes or a well: = coins 5 | `text`, `every`, `most`, `channel`, `bar` |
 | PowerGridComponent | Objects with this near each other are one net. The channel is on while the net makes as much as it uses | `makes`, `reach`, `channel` |
 | CropGrowthComponent | A plant that grows in five steps. The player harvests it with E, and it grows again. Rain makes it faster. Text: what it gives, such as wheat | `text`, `seconds`, `amount`, `reach` |
-| FoliageScatterComponent | When play starts, it puts the objects with the names in the text at random places on the ground below it. Text: Tree, Rock, Chest | `text`, `wide`, `deep`, `gap`, `slope`, `seed` |
+| FoliageScatterComponent | When play starts, it puts the objects with the names in the text at random places on the ground below it. Text: Tree, Rock, Chest | `text`, `wide`, `deep`, `gap`, `slope`, `seed`, `copies` |
 | TrailRendererComponent | A glowing line behind an object that moves: a sword, a bullet or a car | `seconds`, `size`, `glow`, `red`, `green`, `blue`, `channel` |
 | GravityWellComponent | Pulls dynamic objects and the player to it, stronger when they are near: a magnet, a black hole or a vortex | `pull`, `reach`, `player`, `channel` |
 | WindZoneComponent | Wind in this trigger: it pushes dynamic objects and the player. With Y above 0 it carries them up, like a fan | `x`, `y`, `z`, `gusts`, `channel` |
@@ -275,9 +275,9 @@ A level can have 8,192 objects. A large world is one level that loads others aro
 | SpeedBoostComponent | The player runs faster and jumps higher for some time | `speed`, `jump`, `seconds`, `back` |
 | LadderComponent | The player climbs in this trigger with W and S | `speed` |
 | GrabbableComponent | The player picks it up with E, and throws it with the left mouse button | `reach`, `throw` |
-| WeaponComponent | Fires the bullets with the name in `text`. For the player, an enemy or a channel | `text`, `who`, `speed`, `every`, `sees`, `ahead`, `channel` |
+| WeaponComponent | Fires the bullets with the name in `text`. For the player, an enemy or a channel | `text`, `who`, `speed`, `every`, `sees`, `ahead`, `channel`, `copies` |
 | ProjectileComponent | What WeaponComponent fires | `seconds`, `drop`, `damage`, `bounces`, `homing` |
-| SpawnerComponent | Brings the objects with the name in `text`, one after another | `text`, `every`, `wide`, `deep`, `channel` |
+| SpawnerComponent | Brings the objects with the name in `text`, one after another | `text`, `every`, `wide`, `deep`, `channel`, `copies` |
 | ExplosionComponent | Throws dynamic objects and hurts the player | `radius`, `push`, `damage`, `channel` |
 | WanderComponent | Walks around near its start | `speed`, `radius`, `wait` |
 | PerceptionComponent | Turns a channel on while it sees the player | `sees`, `angle`, `channel` |
@@ -300,7 +300,7 @@ A level can have 8,192 objects. A large world is one level that loads others aro
 | DoorHingeComponent | Opens when the player is near | `near`, `turn`, `up`, `aside`, `seconds` |
 | TimerComponent | Turns a channel on after some time | `seconds`, `lasts`, `again`, `channel` |
 
-The level **Movement** in `Projects/Examples` shows the first nine. The level **Actions** shows the next eighteen, **Adventure** shows most of those for a fight, and **Playground** shows the vehicles, the building and most of the others.
+The level **Movement** in `Projects/Examples` shows the first nine. The level **Actions** shows the next eighteen, **Adventure** shows most of those for a fight, and **Playground** shows the vehicles, the building and most of the others. The level **Copies** makes a forest, balls and walls from one of each.
 
 These scripts are in `GameScripts/`. Right-click one and select **Edit script** to change it, then build the scripts. A change applies to all objects that use the script.
 
@@ -321,15 +321,14 @@ These scripts are in `GameScripts/`. Right-click one and select **Edit script** 
 ### Shoot
 
 1. Add a small sphere. Give it a **Dynamic** body and the name `Shot`, and add **ProjectileComponent**.
-2. Duplicate it, and give each copy the same name. Six are enough for most weapons. They hide when play starts, and WeaponComponent uses them again and again.
-3. Add **WeaponComponent** to the player. Write `Shot` in its text.
-4. Add **DestructibleComponent** to the things that a bullet can break. `hits` is their health.
-5. Click **Play**. The left mouse button fires where the camera looks.
+2. Add **WeaponComponent** to the player. Write `Shot` in its text, and set `copies` to 6. The weapon makes the other bullets when play starts, and uses them again and again.
+3. Add **DestructibleComponent** to the things that a bullet can break. `hits` is their health.
+4. Click **Play**. The left mouse button fires where the camera looks.
 
 - Without text, WeaponComponent hits at once and needs no bullets. `sees` is then how far it goes.
 - `magazine`, `reload` and `spare` limit the shots. A Text shows them with `{ammo}` and `{spare}`, and a **PickupComponent** with the text `spare` gives more.
 - For an enemy, set `who` to **Enemy**, and give it bullets with another name. The player needs **HealthComponent**.
-- **SpawnerComponent** works the same way: it uses the objects that are in the level. It does not make new ones. A static object needs a component, so that it can move.
+- **SpawnerComponent** works the same way: `copies` is how many there can be at the same time. A static object needs a component, so that it can move.
 - For an enemy that walks, add **EnemyAIComponent** and **HealthComponent** with `who` on **This object**. Its body is **Static**, so that bullets hit it. With the text `xp`, its `points` go to **ExperienceComponent**.
 - For a barrel, give one object **DestructibleComponent** and **ExplosionComponent** with the same channel.
 
@@ -348,9 +347,21 @@ These scripts are in `GameScripts/`. Right-click one and select **Edit script** 
 ### Build with pieces
 
 1. Add a box for a wall. Give it a **Static** body, the name `Wall`, and **HealthComponent** with `who` on **This object**.
-2. Duplicate it. The player can build as many as there are. They hide when play starts.
-3. Add **GridPlacementComponent** to an object. Write `wood 2 = Wall` in its text, or only `Wall` when it is free.
+2. Add **GridPlacementComponent** to an object. Write `wood 2 = Wall` in its text, or only `Wall` when it is free.
+3. Set `copies` to the number of walls that the player can build. The wall in the level hides when play starts.
 4. Get wood from **ResourceNodeComponent**, **PickupComponent**, **CropGrowthComponent** or **ProductionQueueComponent**. The left mouse button places a wall, and R turns it.
+
+### Make more objects while the game runs
+
+1. Put one of the object in the level. It can have objects below it.
+2. For a ready script, set its `copies`. SpawnerComponent, WeaponComponent, LootDropComponent, GridPlacementComponent and FoliageScatterComponent have it.
+3. In a script of your own, call `world->copy(object)`. The copy comes before the next frame, and it is hidden.
+4. Add `void made(size_t object) override` to the script. It gets the number of the copy. Call `world->bring(object, place)` there or later to show it.
+
+- A copy stays until the level ends. When you do not need it, hide it with `world->show(object, false)`, and bring it again later.
+- The object must not have a parent, or a joint to an object that is not below it.
+- A level can have 8,192 objects at once. Above that, AQUA writes a warning and makes no more.
+- The game saves the copies when the player stops, and they are there when the player goes on. Copies of an object that a **Region** loaded are not saved.
 
 ## Choose the code editor
 

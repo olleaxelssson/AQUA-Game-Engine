@@ -1062,6 +1062,8 @@ struct Components::Data {
     std::map<int, int> channels;
     std::map<size_t, std::map<int, int>> sent; // Channels by the object that turned them on.
     std::optional<size_t> sender;              // The object whose code runs.
+    size_t runs = 0;                           // Its component, while sender has a value.
+    std::vector<Wish> wishes;
     struct Owed { // Channels of a region that came back. Its own objects need some steps to turn them on again.
         int steps;
         std::map<int, int> sent;
@@ -1309,6 +1311,7 @@ struct Components::Data {
         if (!p.code)
             return;
         auto before = std::exchange(sender, p.object); // A behaviour's call can run no other code, but keep it right.
+        runs = size_t(&p - parts.data());
         try {
             call(*p.code);
         } catch (const std::exception& e) {
@@ -1403,8 +1406,9 @@ void Components::add(const std::vector<size_t>& at, const Level& source, const M
                         warn("components", "{} begins anew: {}", d.level.objects[d.parts[k].object].name, e.what());
                     }
                 });
-        for (auto n : memory->hidden)
-            show(at.at(n), false);
+        for (size_t n = 0; n < at.size(); n++) // start() can hide what the player saw, such as the objects of a spawner.
+            if (const bool hide = memory->hidden.contains(n); hide != d.off.contains(at[n]))
+                show(at[n], !hide);
         d.owed.push_back({4, memory->sent});
     }
     d.findHidden();
@@ -1651,6 +1655,24 @@ void Components::bring(size_t index, Vec3 at, Vec3 speed) {
         data->physics.pose(index, {at, turn, speed, {}});
     } else
         move(index, at, o.transform.rotation), show(index, true);
+}
+void Components::copy(size_t index) {
+    auto& all = data->level.objects;
+    if (!data->sender)
+        throw std::logic_error("Only a behaviour can ask for a copy");
+    if (all.at(index).parent >= 0)
+        throw std::invalid_argument(all[index].name + " must have no parent");
+    auto family = familyOf(data->level, int(index));
+    for (int i : family)
+        for (auto& j : all[size_t(i)].joints)
+            if (j.to >= 0 && !std::binary_search(family.begin(), family.end(), j.to))
+                throw std::invalid_argument(all[index].name + " has a joint to " + all[size_t(j.to)].name + ", so it cannot be copied");
+    data->wishes.push_back({index, data->runs});
+}
+std::vector<Components::Wish> Components::wishes() { return std::exchange(data->wishes, {}); }
+bool Components::wishing() const { return !data->wishes.empty(); }
+void Components::made(const Wish& wish, size_t object) {
+    data->run(data->parts.at(wish.part), [&](Behaviour& b) { b.made(object); });
 }
 void Components::tint(size_t object, const Tint& how) { data->tints.insert_or_assign(object, how); }
 const std::map<size_t, Components::Tint>& Components::tints() const { return data->tints; }

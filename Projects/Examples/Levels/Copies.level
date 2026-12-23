@@ -1,0 +1,24 @@
+LEVEL9 10 0.55 1 -0.4 3.4 80 1 0 0.45 0.24 0.43 0.71 0.73 0.8 0.9 0.29 0.27 0.25 ""
+"Ground" "@box" "" 0 -0.5 15 0 0 0 70 1 70 0.36 0.42 0.35 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Hero" "@bean" "" 0 1 -6 0 0 0 1 1 1 0.2 0.55 0.85 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Tree" "@cylinder" "" 0 0.75 8 0 0 0 0.35 1.5 0.35 0.4 0.27 0.16 0 0.8 0 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Crown" "@cone" "" 0 1.2 0 0 0 0 5 1.8 5 0.2 0.5 0.22 0 0.8 0 1 0.6 0.2 1 1 2 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Forest" "@box" "" 0 10 24 0 0 0 1 1 1 1 1 1 0 0.8 0 1 0.6 0.2 0 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Ball" "@sphere" "" 6 0.5 0 0 0 0 0.6 0.6 0.6 0.9 0.5 0.1 0 0.8 2 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Balls" "@box" "" 9 4 2 0 0 0 1 1 1 1 1 1 0 0.8 0 1 0.6 0.2 0 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Wall" "@box" "" -4 0.5 -2 0 0 0 2 1 0.4 0.6 0.45 0.3 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Builder" "@box" "" 0 0 0 0 0 0 1 1 1 1 1 1 0 0.8 0 1 0.6 0.2 0 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Board" "@box" "" -3 0.75 -4.5 0 0 0 1.2 0.8 0.1 0.6 0.45 0.25 0 0.8 1 1 0.6 0.2 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+ASSETS 0
+COMPONENTS 6
+1 CharacterMovementComponent 1 distance 5
+4 FoliageScatterComponent 4 copies 150 deep 26 gap 2 wide 44
+6 SpawnerComponent 4 copies 12 deep 3 every 0.05 wide 3
+7 HealthComponent 1 who 1
+8 GridPlacementComponent 1 copies 200
+9 SignComponent 0
+TEXTS 4
+4 0 "Tree"
+6 0 "Ball"
+8 0 "Wall"
+9 0 "One tree, one ball and one wall are in this level. The scripts make the others. Click to build"

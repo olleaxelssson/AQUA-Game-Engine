@@ -258,6 +258,13 @@ int removeInvalidJoints(Level& level) {
         });
     return int(removed);
 }
+std::vector<int> familyOf(const Level& level, int root) {
+    std::vector<int> all{root};
+    for (int i = root + 1; i < int(level.objects.size()); i++) // Parents come first.
+        if (std::binary_search(all.begin(), all.end(), level.objects[size_t(i)].parent))
+            all.push_back(i);
+    return all;
+}
 std::vector<int> duplicateObjects(Level& level, const std::vector<int>& objects) {
     std::set<int> listed(objects.begin(), objects.end());
     std::vector<int> copyOf(level.objects.size(), -1), copies;

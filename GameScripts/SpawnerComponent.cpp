@@ -5,13 +5,13 @@ namespace {
 struct Code : Behaviour {
     float every, wide, deep, left;
     int channel;
-    int total, done, brought = 0;
+    int total, done, copies, brought = 0;
     bool sent = false;
     std::string name;
     std::vector<size_t> all;
     std::minstd_rand random;
     explicit Code(const Component& c)
-        : every(c.values.at("every")), wide(c.values.at("wide")), deep(c.values.at("deep")), left(every), channel(int(c.values.at("channel"))), total(int(c.values.at("total"))), done(int(c.values.at("done"))), name(c.text) {}
+        : every(c.values.at("every")), wide(c.values.at("wide")), deep(c.values.at("deep")), left(every), channel(int(c.values.at("channel"))), total(int(c.values.at("total"))), done(int(c.values.at("done"))), copies(int(c.values.at("copies"))), name(c.text) {}
     void start() override {
         random.seed(unsigned(self + 1));
         for (auto i : world->find(name))
@@ -24,7 +24,10 @@ struct Code : Behaviour {
             }
         if (all.empty())
             throw std::runtime_error(name.empty() ? "write the name of the objects to bring" : "no other object is named " + name);
+        for (int k = int(all.size()); k < copies; k++)
+            world->copy(all[0]);
     }
+    void made(size_t object) override { all.push_back(object); }
     void update(float dt) override {
         if (channel && !world->on(channel))
             return;
@@ -60,7 +63,8 @@ Script script({.name = "SpawnerComponent",
                           {"deep", 4, 0, 1000, false, "Meters of the area along z"},
                           {"channel", 0, 0, 64, true, "Only while this channel is on. 0: always"},
                           {"total", 0, 0, 100000, true, "How many in all, for a wave. 0: without an end"},
-                          {"done", 0, 0, 64, true, "On when all of the wave are gone. 0: none"}},
+                          {"done", 0, 0, 64, true, "On when all of the wave are gone. 0: none"},
+                          {"copies", 0, 0, 2000, true, "Makes copies until there are this many. 0: only those in the level"}},
                .make = makeBehaviour<Code>,
                .text = true});
 }

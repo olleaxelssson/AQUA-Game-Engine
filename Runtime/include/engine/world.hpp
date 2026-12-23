@@ -15,14 +15,17 @@ struct Progress {
     std::map<std::string, float> kept;
     Part own;
     std::vector<Part> regions; // In the order of the Region components.
+    std::vector<int> copies;   // What each one that a script made is a copy of. They follow the level's objects in `own`.
     void save(const std::filesystem::path& file) const; // The earlier file stays when this fails.
     static Progress load(const std::filesystem::path& file); // Throws for a file that is not complete.
 };
+std::vector<int> addCopy(Level& level, int root); // At the end, with all below it and with the same names. Returns the new ones.
 // Before the Components: puts the bodies of these objects, which can move, where they were.
 void placeBodies(Physics& physics, const Level& level, const std::vector<size_t>& objects, const std::vector<Physics::Pose>& poses);
 // A region's objects join the running level, moved by the position of the object with the Region component. Its lights, sky
 // and own regions are not used. What moved, vanished or was switched stays so for as long as this object lives.
 // Object indexes stay the same while a region is loaded. After it, they are empty groups that later regions use again.
+// It also makes the copies that scripts ask for. One of an object of a region stays when the region goes, but is not saved.
 class Regions {
     struct Data;
     std::unique_ptr<Data> data;
@@ -36,6 +39,9 @@ class Regions {
     bool update(Vec3 at, bool wait = false);
     std::vector<Progress::Part> remember() const;
     void restore(const std::vector<Progress::Part>& parts); // Before the first update.
+    // Progress::copies, and the objects that are those copies. When the level was made with addCopy, say so before the first update.
+    std::pair<std::vector<int>, std::vector<size_t>> copies() const;
+    void restoreCopies(const std::vector<int>& roots);
     size_t loaded() const;
     size_t waits() const; // How often the player was too fast, so that the game had to wait for a region.
 };

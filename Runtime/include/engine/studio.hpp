@@ -398,6 +398,7 @@ int removeInvalidJoints(Level& level);
 void mapFiles(Level& level, const std::function<std::string(const std::filesystem::path&)>& fn);
 // Appends copies. A copied child of a copied parent links to the parent's copy. Returns the copies' indices.
 std::vector<int> duplicateObjects(Level& level, const std::vector<int>& objects);
+std::vector<int> familyOf(const Level& level, int root); // The object and all below it, in rising order.
 // Prefabs are level files with one root (index 0) and its descendants. savePrefab writes objects[root] and
 // its descendants, with the root at the origin and no prefab link. loadPrefab returns them like importGltf.
 void savePrefab(const Level& level, int root, const std::filesystem::path& path);
@@ -506,6 +507,7 @@ class Physics {
         std::vector<std::shared_ptr<const void>> list;
     };
     static Shapes shapes(const Level& level);
+    Shapes shapes(const std::vector<size_t>& objects) const; // Of bodies that are here, for copies of them.
     void add(const std::vector<size_t>& objects, const Level& level, const Shapes* shapes = nullptr);
     // For physics alone. When scripts are running use Components::remove, which also saves their state.
     void remove(const std::vector<size_t>& objects);

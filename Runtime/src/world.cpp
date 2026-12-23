@@ -1,6 +1,7 @@
 #include <engine/log.hpp>
 #include <engine/math.hpp>
 #include <engine/world.hpp>
+#include <numeric>
 #include <set>
 namespace engine {
 namespace {
@@ -34,6 +35,13 @@ void placeBodies(Physics& physics, const Level& level, const std::vector<size_t>
         if (auto& o = level.objects.at(at.at(i)); o.body == Body::Dynamic || (o.body == Body::Fixed && !o.components.empty()))
             physics.pose(at[i], poses[i]);
 }
+std::vector<int> addCopy(Level& level, int root) {
+    auto from = familyOf(level, root);
+    auto made = duplicateObjects(level, from);
+    for (size_t k = 0; k < from.size(); k++)
+        level.objects[size_t(made[k])].name = level.objects[size_t(from[k])].name;
+    return made;
+}
 struct Regions::Data {
     Level& level;
     Physics& physics;
@@ -55,6 +63,40 @@ struct Regions::Data {
     std::vector<Region> regions;
     std::set<size_t> open, held; // open: slots without an object. held: bodies whose ground is not loaded.
     size_t waits = 0;
+    const size_t own = level.objects.size();
+    struct Copy {
+        int root; // Never a copy itself.
+        std::vector<size_t> slots;
+    };
+    std::vector<Copy> copies;
+    bool full = false;
+    bool makeCopies() {
+        bool made = false;
+        for (auto& wish : parts.wishes()) {
+            int root = int(wish.object);
+            for (auto& c : copies)
+                if (c.slots[0] == wish.object)
+                    root = c.root;
+            auto from = familyOf(level, root);
+            if (level.objects.size() + from.size() > maxObjects) {
+                if (!std::exchange(full, true))
+                    warn("world", "No more copies: a world can have {} objects at once", maxObjects);
+                continue;
+            }
+            auto now = addCopy(level, root);
+            const std::vector<size_t> slots(now.begin(), now.end());
+            const auto shapes = physics.shapes(std::vector<size_t>(from.begin(), from.end()));
+            const Components::Memory asleep{.hidden = {0}}; // So that nobody sees it, and no sound begins.
+            physics.add(slots, level, &shapes);
+            parts.add(slots, level, &asleep);
+            for (size_t k = 0; k < slots.size(); k++)
+                sounds.copy(size_t(from[k]), slots[k]);
+            copies.push_back({root, slots});
+            parts.made(wish, slots[0]);
+            made = true;
+        }
+        return made;
+    }
     void enter(Region& r) {
         auto fresh = r.job.get();
         const size_t count = fresh.level.objects.size();
@@ -131,6 +173,7 @@ Regions::~Regions() {
 bool Regions::update(Vec3 at, bool wait) {
     ENGINE_PROFILE("Regions");
     auto& d = *data;
+    const bool copied = d.makeCopies(); // First: what they are made of can go now.
     bool changed = false;
     for (auto& r : d.regions) {
         if (r.failed)
@@ -164,7 +207,7 @@ bool Regions::update(Vec3 at, bool wait) {
     }
     if (changed)
         d.hold();
-    return changed;
+    return changed || copied;
 }
 std::vector<Progress::Part> Regions::remember() const {
     std::vector<Progress::Part> out;
@@ -190,6 +233,22 @@ void Regions::restore(const std::vector<Progress::Part>& parts) {
             data->parts.hold(parts[k].memory);
         }
     data->hold();
+}
+std::pair<std::vector<int>, std::vector<size_t>> Regions::copies() const {
+    std::pair<std::vector<int>, std::vector<size_t>> out;
+    for (auto& c : data->copies)
+        if (size_t(c.root) < data->own)
+            out.first.push_back(c.root), out.second.insert(out.second.end(), c.slots.begin(), c.slots.end());
+    return out;
+}
+void Regions::restoreCopies(const std::vector<int>& roots) {
+    size_t next = data->own;
+    for (auto it = roots.rbegin(); it != roots.rend(); ++it) { // They are the last objects.
+        Data::Copy c{*it, std::vector<size_t>(familyOf(data->level, *it).size())};
+        next -= c.slots.size();
+        std::iota(c.slots.begin(), c.slots.end(), next);
+        data->copies.insert(data->copies.begin(), std::move(c));
+    }
 }
 size_t Regions::loaded() const {
     return size_t(std::count_if(data->regions.begin(), data->regions.end(), [](auto& r) { return !r.slots.empty(); }));
