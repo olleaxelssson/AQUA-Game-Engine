@@ -72,9 +72,14 @@ Map load(const std::string& file) {
     return m;
 }
 } // namespace
-Environment buildEnvironment(const std::string& file, Color zenith, Color horizon, Color ground) {
+Environment buildEnvironment(const std::string& file, Color zenith, Color horizon, Color ground, float turn) {
     ENGINE_PROFILE("Build environment");
     auto source = file.empty() ? sky(zenith, horizon, ground) : load(file);
+    if (const int by = ((int(std::lround(turn / 360 * float(source.width))) % source.width) + source.width) % source.width)
+        for (int y = 0; y < source.height; y++) {
+            auto row = source.rgb.begin() + ptrdiff_t(y) * source.width * 3;
+            std::rotate(row, row + ptrdiff_t(source.width - by) * 3, row + ptrdiff_t(source.width) * 3);
+        }
     Environment env;
     // Convolution source: 64 x 32, with each texel's solid angle.
     auto small = resample(source, 64, 32);

@@ -74,8 +74,8 @@ JPH::RefConst<JPH::Shape> made(const JPH::ShapeSettings& settings, const Object&
         throw std::runtime_error("No collision shape for " + o.name + ": " + result.GetError().c_str());
     return result.Get();
 }
-// Upright cylinders where the terrain's solid plants stand. Null when it has none.
-JPH::RefConst<JPH::Shape> trunksOf(const Object& o, const Level& level) {
+} // namespace
+std::vector<Trunk> solidTrunks(const Object& o, const Level& level) {
     auto& t = *o.terrain;
     std::vector<std::pair<float, float>> ends(t.kinds.size()); // The lowest and highest point of a plant of size 1.
     std::vector<Matrix> poses;
@@ -99,17 +99,22 @@ JPH::RefConst<JPH::Shape> trunksOf(const Object& o, const Level& level) {
             }
         }
     }
-    JPH::StaticCompoundShapeSettings all;
-    const auto upright = turnOf(o.transform.rotation).Conjugated(); // Plants stand up also on a turned terrain.
-    auto scale = j(o.transform.scale);
+    std::vector<Trunk> out;
     for (auto& p : t.plants) {
         auto [low, high] = ends[size_t(p.kind)];
         const float radius = t.kinds[size_t(p.kind)].trunk * p.size, half = (high - low) / 2 * p.size;
-        if (!(radius > .01f && half > .01f))
-            continue;
-        all.AddShape(JPH::Vec3(p.x, t.height(p.x, p.z), p.z) * scale + upright * JPH::Vec3(0, (low + high) / 2 * p.size, 0), upright,
-                     new JPH::CylinderShape(half, radius, std::min({.05f, radius / 2, half / 2})));
+        if (radius > .01f && half > .01f)
+            out.push_back({{p.x, t.height(p.x, p.z), p.z}, (low + high) / 2 * p.size, half, radius});
     }
+    return out;
+}
+namespace {
+JPH::RefConst<JPH::Shape> trunksOf(const Object& o, const Level& level) { // Null when it has none.
+    JPH::StaticCompoundShapeSettings all;
+    const auto upright = turnOf(o.transform.rotation).Conjugated(); // Plants stand up also on a turned terrain.
+    for (auto& t : solidTrunks(o, level))
+        all.AddShape(j(t.at) * j(o.transform.scale) + upright * JPH::Vec3(0, t.middle, 0), upright,
+                     new JPH::CylinderShape(t.half, t.radius, std::min({.05f, t.radius / 2, t.half / 2})));
     if (all.mSubShapes.empty())
         return nullptr;
     if (all.mSubShapes.size() == 1) // A compound needs two.
@@ -126,6 +131,20 @@ JPH::RefConst<JPH::Shape> primitive(const ColliderPart& p) {
     if (p.kind == Collider::Capsule && s.y > 2 * s.x)
         return new JPH::CapsuleShape(s.y * .5f - s.x, s.x);
     return new JPH::SphereShape(s.x);
+}
+void setDrives(JPH::SixDOFConstraint& c, const std::array<JointAxis, 6>& axes) {
+    using Axis = JPH::SixDOFConstraintSettings::EAxis;
+    float place[6]{}, speed[6]{};
+    for (int k = 0; k < 6; k++) {
+        auto& a = axes[k];
+        if (a.mode == JointAxis::Mode::Locked)
+            continue;
+        const bool goes = a.drive == JointAxis::Drive::Position;
+        (goes ? place : speed)[k] = a.drive == JointAxis::Drive::None ? 0 : a.target;
+        c.SetMotorState(Axis(k), a.drive == JointAxis::Drive::None ? JPH::EMotorState::Off : goes ? JPH::EMotorState::Position : JPH::EMotorState::Velocity);
+    }
+    c.SetTargetPositionCS({place[0], place[1], place[2]}), c.SetTargetVelocityCS({speed[0], speed[1], speed[2]});
+    c.SetTargetOrientationCS(JPH::Quat::sEulerAngles({place[3], place[4], place[5]})), c.SetTargetAngularVelocityCS({speed[3], speed[4], speed[5]});
 }
 JPH::RefConst<JPH::Shape> primaryShape(const Object& o, const Level* level = nullptr) {
     if (auto* tiles = findComponent(o, "Tiles")) {
@@ -166,9 +185,9 @@ JPH::RefConst<JPH::Shape> primaryShape(const Object& o, const Level* level = nul
         if (o.model == "@sphere")
             return new JPH::SphereShape(scale.GetX() * .5f);
         if (o.model == "@box")
-            return new JPH::BoxShape(scale * .5f, .01f);
+            return new JPH::BoxShape(scale * .5f, std::min(.01f, scale.ReduceMin() * .25f));
         if (o.model == "@cylinder" && scale.GetX() == scale.GetZ()) // Round, so it rolls: the drawn one has flat sides.
-            return new JPH::CylinderShape(scale.GetY() * .5f, scale.GetX() * .5f, .01f);
+            return new JPH::CylinderShape(scale.GetY() * .5f, scale.GetX() * .5f, std::min(.01f, scale.ReduceMin() * .25f));
         const bool flat = o.model == "@circle" || o.model == "@square";
         kind = o.model == "@bean" ? Collider::Capsule : findShape(o.model) && !flat ? Collider::Hull : Collider::Box;
     }
@@ -227,6 +246,19 @@ JPH::RefConst<JPH::Shape> shapeFor(const Object& o, const Level* level) {
             parts.AddShape(j(p.center), partTurn(p), primitive(p));
     return made(parts, o);
 }
+// Equal objects have one shape: 1,000 rocks need the memory and the time of one.
+struct SharedShapes {
+    std::map<std::tuple<std::string, Collider, float, float, float>, JPH::RefConst<JPH::Shape>> known;
+    JPH::RefConst<JPH::Shape> of(const Object& o, const Level& level) {
+        if (o.model.empty() || o.terrain || o.customShape || !o.colliders.empty() || findComponent(o, "Tiles"))
+            return shapeFor(o, &level);
+        const auto s = o.transform.scale;
+        auto& shape = known[{o.model, o.collider, s.x, s.y, s.z}];
+        if (!shape)
+            shape = shapeFor(o, &level);
+        return shape;
+    }
+};
 } // namespace
 std::vector<Vec3> colliderEdges(const Object& object) {
     struct Release {
@@ -310,7 +342,9 @@ struct Listener : JPH::ContactListener {
         events.push_back({std::min(i, k), std::max(i, k), begin, trigger, speed});
     }
     void OnContactAdded(const JPH::Body& a, const JPH::Body& b, const JPH::ContactManifold& where,
-                        JPH::ContactSettings&) override {
+                        JPH::ContactSettings& how) override {
+        if (!thin.empty())
+            pass(a, b, where, how);
         auto point = where.GetWorldSpaceContactPointOn1(0); // The velocities are from before the bodies push each other.
         float speed = (a.GetPointVelocity(point) - b.GetPointVelocity(point)).Dot(where.mWorldSpaceNormal); // The normal goes from a to b.
         add(a.GetID(), b.GetID(), true, a.IsSensor() || b.IsSensor(), std::max(speed, 0.f));
@@ -318,6 +352,22 @@ struct Listener : JPH::ContactListener {
     void OnContactRemoved(const JPH::SubShapeIDPair& pair) override {
         add(pair.GetBody1ID(), pair.GetBody2ID(), false, sensors.contains(pair.GetBody1ID().GetIndexAndSequenceNumber()) ||
                                                            sensors.contains(pair.GetBody2ID().GetIndexAndSequenceNumber()));
+    }
+    // OneWay: what comes up from below goes through, and what comes down stays on it. For the player, see Character.
+    std::unordered_map<JPH::uint32, bool> thin;
+    void pass(const JPH::Body& a, const JPH::Body& b, const JPH::ContactManifold& where, JPH::ContactSettings& how) const {
+        const bool first = thin.contains(a.GetID().GetIndexAndSequenceNumber());
+        if (first == thin.contains(b.GetID().GetIndexAndSequenceNumber()))
+            return;
+        const auto point = where.GetWorldSpaceContactPointOn1(0);
+        const float side = first ? 1.f : -1.f; // The normal goes from a to b.
+        const float up = where.mWorldSpaceNormal.GetY() * side, rise = (b.GetPointVelocity(point) - a.GetPointVelocity(point)).GetY() * side;
+        if (up < .5f || rise > .5f || where.mPenetrationDepth > .05f + std::max(-rise, 0.f) / 60)
+            how.mIsSensor = true;
+    }
+    void OnContactPersisted(const JPH::Body& a, const JPH::Body& b, const JPH::ContactManifold& where, JPH::ContactSettings& how) override {
+        if (!thin.empty())
+            pass(a, b, where, how);
     }
     std::unordered_map<JPH::uint32, bool> sensors; // Bodies are not readable in OnContactRemoved.
 };
@@ -353,18 +403,20 @@ struct Physics::Data {
     // Query sensors at the final body pose. They never affect inertia, solid contacts or raycasts.
     struct Sensor {
         size_t owner, slot;
-        JPH::RefConst<JPH::Shape> shape;
+        JPH::RefConst<JPH::Shape> shape, whole; // Now, and before resize().
         std::set<size_t> inside;
+        JPH::Vec3 grown = JPH::Vec3::sReplicate(1);
         JPH::RMat44 pose(Data& d) const {
             auto& p = d.level.objects[owner].colliders[slot - 1];
             return d.system.GetBodyInterface().GetWorldTransform(d.ids[owner]) *
-                   JPH::RMat44::sRotationTranslation(partTurn(p), j(p.center));
+                   JPH::RMat44::sRotationTranslation(partTurn(p), j(p.center) * grown); // Its middle moves out too.
         }
         Contact event(size_t other, bool begin) const {
             return {std::min(owner, other), std::max(owner, other), begin, true, 0, owner, slot};
         }
     };
     std::vector<Sensor> sensors;
+    std::map<size_t, std::pair<JPH::RefConst<JPH::Shape>, Vec3>> grown; // What resize() began with: the shape, and its scale.
     void overlaps() {
         auto& api = system.GetBodyInterface();
         for (auto& s : sensors) {
@@ -447,8 +499,9 @@ struct Physics::Data {
 Physics::Shapes Physics::shapes(const Level& level) {
     registerTypes();
     Shapes out;
+    SharedShapes shared;
     for (auto& o : level.objects)
-        out.list.push_back(o.body == Body::None ? nullptr : std::make_shared<JPH::RefConst<JPH::Shape>>(shapeFor(o, &level)));
+        out.list.push_back(o.body == Body::None ? nullptr : std::make_shared<JPH::RefConst<JPH::Shape>>(shared.of(o, level)));
     return out;
 }
 Physics::Shapes Physics::shapes(const std::vector<size_t>& at) const {
@@ -488,6 +541,7 @@ void Physics::add(const std::vector<size_t>& at, const Level& level, const Shape
                     joined = new JPH::GroupFilterTable(JPH::uint(at.size())), d.groups++;
                 joined->DisableCollision(place(int(i)), place(link.to));
             }
+    SharedShapes shared;
     for (size_t n = 0; n < at.size(); n++) {
         auto& o = d.level.objects[at[n]];
         if (&d.level != &level)
@@ -496,14 +550,18 @@ void Physics::add(const std::vector<size_t>& at, const Level& level, const Shape
             continue;
         bool moving = o.body == Body::Dynamic;
         bool sweeper = o.role == GameRole::Sweeper;
-        JPH::BodyCreationSettings settings(shapes ? *std::static_pointer_cast<const JPH::RefConst<JPH::Shape>>(shapes->list.at(n)) : shapeFor(o, &level), j(o.transform.position), turnOf(o.transform.rotation),
+        JPH::BodyCreationSettings settings(shapes ? *std::static_pointer_cast<const JPH::RefConst<JPH::Shape>>(shapes->list.at(n)) : shared.of(o, level), j(o.transform.position), turnOf(o.transform.rotation),
                                            moving ? JPH::EMotionType::Dynamic : sweeper ? JPH::EMotionType::Kinematic : JPH::EMotionType::Static,
                                            moving ? 1 : 0);
         settings.mFriction = o.friction;
         settings.mRestitution = o.bounce;
         settings.mObjectLayer = JPH::ObjectLayerPairFilterMask::sGetObjectLayer(uint16_t(1u << o.layer), o.collides);
         settings.mIsSensor = o.trigger;
-        settings.mAllowDynamicOrKinematic = !moving && !o.components.empty() && o.collider != Collider::Mesh && !o.terrain; // For drive().
+        settings.mAllowDynamicOrKinematic = !moving && !o.components.empty() && !o.terrain; // For drive().
+        if (settings.mAllowDynamicOrKinematic && o.collider == Collider::Mesh) { // Jolt cannot weigh it. drive() does not use the mass.
+            settings.mOverrideMassProperties = JPH::EOverrideMassProperties::MassAndInertiaProvided;
+            settings.mMassPropertiesOverride.SetMassAndInertiaOfSolidBox(JPH::Vec3::sReplicate(1), 1000);
+        }
         if (joined)
             settings.mCollisionGroup = JPH::CollisionGroup(joined, d.groups, JPH::uint(n));
         if (moving) {
@@ -524,10 +582,12 @@ void Physics::add(const std::vector<size_t>& at, const Level& level, const Shape
         d.ids[at[n]] = id;
         for (size_t k = 0; k < o.colliders.size(); ++k)
             if (o.colliders[k].trigger)
-                d.sensors.push_back({at[n], k + 1, primitive(o.colliders[k]), {}});
+                d.sensors.push_back({at[n], k + 1, primitive(o.colliders[k]), nullptr, {}}), d.sensors.back().whole = d.sensors.back().shape;
         d.listener.objects[id.GetIndexAndSequenceNumber()] = at[n];
         if (o.trigger)
             d.listener.sensors[id.GetIndexAndSequenceNumber()] = true;
+        if (findComponent(o, "OneWay"))
+            d.listener.thin[id.GetIndexAndSequenceNumber()] = true;
     }
     auto body = [&](int i) -> JPH::Body& { // Nothing else uses the system yet.
         return i < 0 ? JPH::Body::sFixedToWorld : *d.system.GetBodyLockInterfaceNoLock().TryGetBody(d.ids[i]);
@@ -582,17 +642,7 @@ void Physics::add(const std::vector<size_t>& at, const Level& level, const Shape
                 }
                 create(s);
                 auto& c = static_cast<JPH::SixDOFConstraint&>(*made);
-                float place[6]{}, speed[6]{};
-                for (int k = 0; k < 6; k++) {
-                    auto& a = link.axes[k];
-                    if (a.mode == JointAxis::Mode::Locked || a.drive == JointAxis::Drive::None)
-                        continue;
-                    const bool goes = a.drive == JointAxis::Drive::Position;
-                    (goes ? place : speed)[k] = a.target;
-                    c.SetMotorState(Axis(k), goes ? JPH::EMotorState::Position : JPH::EMotorState::Velocity);
-                }
-                c.SetTargetPositionCS({place[0], place[1], place[2]}), c.SetTargetVelocityCS({speed[0], speed[1], speed[2]});
-                c.SetTargetOrientationCS(JPH::Quat::sEulerAngles({place[3], place[4], place[5]})), c.SetTargetAngularVelocityCS({speed[3], speed[4], speed[5]});
+                setDrives(c, link.axes);
             } else {
                 JPH::DistanceConstraintSettings s;
                 s.mPoint1 = at + j(link.rope);
@@ -606,6 +656,27 @@ void Physics::add(const std::vector<size_t>& at, const Level& level, const Shape
         }
 }
 Physics::~Physics() = default;
+void Physics::resize(size_t index, Vec3 scale) {
+    auto& d = *data;
+    const auto id = d.ids.at(index);
+    if (id.IsInvalid())
+        return;
+    auto& api = d.system.GetBodyInterface();
+    auto& [shape, from] = d.grown.try_emplace(index, api.GetShape(id), d.level.objects[index].transform.scale).first->second;
+    const auto by = j(scale) / j(from);
+    for (auto& s : d.sensors)
+        if (s.owner == index) {
+            const auto turn = partTurn(d.level.objects[index].colliders[s.slot - 1]); // Its sides, along those of the object.
+            const JPH::Vec3 sides((turn.RotateAxisX() * by).Length(), (turn.RotateAxisY() * by).Length(), (turn.RotateAxisZ() * by).Length());
+            if (const auto now = s.whole->ScaleShape(sides); !now.HasError())
+                s.shape = now.Get(), s.grown = by;
+        }
+    const auto now = shape->ScaleShape(by); // The nearest that this kind of shape can have: a ball stays round.
+    if (now.HasError())
+        return;
+    api.SetShape(id, now.Get(), false, JPH::EActivation::DontActivate);
+    d.wake(index);
+}
 Level& Physics::liveLevel() { return data->level; }
 void Physics::remove(const std::vector<size_t>& at) {
     detachBodies(at);
@@ -626,6 +697,8 @@ void Physics::detachBodies(const std::vector<size_t>& at) {
         });
         return removed;
     });
+    for (auto i : at)
+        d.grown.erase(i);
     std::erase_if(d.links, [&](auto& l) {
         if (!gone.contains(l.object))
             return false;
@@ -648,7 +721,7 @@ void Physics::detachBodies(const std::vector<size_t>& at) {
             if (api.IsAdded(id))
                 api.RemoveBody(id);
             api.DestroyBody(id);
-            d.listener.objects.erase(id.GetIndexAndSequenceNumber()), d.listener.sensors.erase(id.GetIndexAndSequenceNumber());
+            d.listener.objects.erase(id.GetIndexAndSequenceNumber()), d.listener.sensors.erase(id.GetIndexAndSequenceNumber()), d.listener.thin.erase(id.GetIndexAndSequenceNumber());
         }
     }
 }
@@ -860,8 +933,8 @@ void Physics::drive(size_t index, Vec3 position, Vec3 rotation, float dt) {
     auto& api = data->system.GetBodyInterface();
     if (id.IsInvalid())
         return;
-    // shortcut: Jolt keeps mesh and terrain shapes static, so they jump from pose to pose and carry nothing; split the mesh into hulls when a game needs that.
-    if (o.collider == Collider::Mesh || o.terrain || !api.IsAdded(id)) {
+    // shortcut: terrain jumps from pose to pose and carries nothing; use an exact mesh for ground that moves.
+    if (o.terrain || !api.IsAdded(id)) {
         api.SetPositionAndRotation(id, j(position), turnOf(rotation), JPH::EActivation::DontActivate);
         data->wake(index);
         return;
@@ -939,6 +1012,25 @@ void Physics::spring(size_t object, float bounces, float damping) {
         data->stir(l);
     }
 }
+bool Physics::jointDrive(size_t object, int axis, JointAxis::Drive how, float target, float force) {
+    if (axis < 0 || axis > 5 || how >= JointAxis::Drive::Count || !std::isfinite(target) || !(force >= 0))
+        throw std::invalid_argument("Invalid drive of a joint");
+    bool any = false;
+    for (auto& l : data->links) {
+        if (l.object != object || l.constraint->GetSubType() != JPH::EConstraintSubType::SixDOF)
+            continue;
+        auto& axes = data->level.objects[object].joints[l.joint].axes;
+        auto& a = axes[axis];
+        if (a.mode == JointAxis::Mode::Locked)
+            continue;
+        a.drive = how, a.target = target, a.force = force;
+        auto& c = static_cast<JPH::SixDOFConstraint&>(*l.constraint);
+        c.GetMotorSettings(JPH::SixDOFConstraintSettings::EAxis(axis)) = {a.bounces, a.damping, force, force};
+        setDrives(c, axes), data->stir(l);
+        any = true;
+    }
+    return any;
+}
 float Physics::strain(size_t object) const {
     float most = 0;
     for (auto& l : data->links) {
@@ -1000,6 +1092,7 @@ Ragdoll::Ragdoll(Physics& physics, size_t object, const std::vector<Bone>& bones
         auto& b = bones[i];
         if ((b.parent < 0) != (i == 0) || b.parent >= int(i) || b.points.empty())
             throw std::invalid_argument("Invalid ragdoll");
+        const float bend = b.bend < 0 ? how.bend : std::min(b.bend, bx::kPi), twist = b.twist < 0 ? how.twist : std::min(b.twist, bx::kPi);
         all->mSkeleton->AddJoint(std::to_string(i), b.parent);
         at.push_back(j(b.at));
         JPH::Array<JPH::Vec3> points;
@@ -1025,8 +1118,8 @@ Ragdoll::Ragdoll(Physics& physics, size_t object, const std::vector<Bone>& bones
             s->mPosition1 = s->mPosition2 = at[i];
             s->mTwistAxis1 = s->mTwistAxis2 = middle.NormalizedOr(-JPH::Vec3::sAxisY());
             s->mPlaneAxis1 = s->mPlaneAxis2 = s->mTwistAxis1.GetNormalizedPerpendicular();
-            s->mNormalHalfConeAngle = s->mPlaneHalfConeAngle = how.bend;
-            s->mTwistMinAngle = -how.twist, s->mTwistMaxAngle = how.twist;
+            s->mNormalHalfConeAngle = s->mPlaneHalfConeAngle = bend;
+            s->mTwistMinAngle = -twist, s->mTwistMaxAngle = twist;
             s->mMaxFrictionTorque = how.stiffness;
             part.mToParent = s;
         }

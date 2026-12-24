@@ -158,9 +158,9 @@ static Vec3 normal(Vec3 a, Vec3 b) {
 }
 // Tangents from UV derivatives, orthogonalized against each vertex normal. Triangles that share a corner share the
 // mean tangent, so normal maps have no seams there and the GPU shades the corner once.
-// shortcut: the mean has no angle weights as in MikkTSpace. glTF files that ship TANGENT data are exact.
+// Each triangle counts by its angle at the corner, as in MikkTSpace, so the way that a face is cut does not matter.
 void computeTangents(std::vector<LitVertex>& out) {
-    std::vector<bool> made(out.size());
+    std::vector<float> made(out.size()); // The angle there. 0: it came with a tangent.
     for (size_t i = 0; i + 2 < out.size(); i += 3) {
         auto& a = out[i];
         auto& b = out[i + 1];
@@ -188,7 +188,10 @@ void computeTangents(std::vector<LitVertex>& out) {
             v->tangent[1] = o.y / len;
             v->tangent[2] = o.z / len;
             v->tangent[3] = w;
-            made[v - out.data()] = true;
+            const Vec3 to = v == &a ? e1 : v == &b ? sub(c.pos, b.pos) : e2, other = v == &a ? e2 : v == &b ? e1 : sub(c.pos, b.pos);
+            const Vec3 one = unit(to), two = unit(other); // At b and c one or both point the other way.
+            const float angle = std::acos(std::clamp(one.x * two.x + one.y * two.y + one.z * two.z, -1.f, 1.f));
+            made[v - out.data()] = std::max(v == &b ? pi - angle : angle, 1e-4f);
         }
     }
     if (out.empty())
@@ -199,7 +202,7 @@ void computeTangents(std::vector<LitVertex>& out) {
     for (size_t i = 0; i < out.size(); i++)
         if (made[i]) {
             auto& s = sum[corner[i]];
-            s = {s.x + out[i].tangent[0], s.y + out[i].tangent[1], s.z + out[i].tangent[2]};
+            s = {s.x + out[i].tangent[0] * made[i], s.y + out[i].tangent[1] * made[i], s.z + out[i].tangent[2] * made[i]};
         }
     for (size_t i = 0; i < out.size(); i++) {
         auto& s = sum[corner[i]];
@@ -410,7 +413,7 @@ void Level::validate() const {
     auto color = [](Color c) { return c.r >= 0 && c.r <= 1 && c.g >= 0 && c.g <= 1 && c.b >= 0 && c.b <= 1; };
     if (objects.size() > maxObjects || !good(sun) || sun.y < .01f || !(sunlight >= 0 && sunlight <= 100) ||
         !(shadowDistance >= 1 && shadowDistance <= 5000) || lights.size() > 16 || !(ambient >= 0 && ambient <= 16) ||
-        !color(zenith) || !color(horizon) || !color(ground) || !color(sunColor))
+        !(std::abs(turn) <= 180) || !color(zenith) || !color(horizon) || !color(ground) || !color(sunColor))
         throw std::runtime_error("Invalid lighting or scene size");
     for (auto& l : lights) {
         auto d = l.direction;
@@ -1125,6 +1128,8 @@ void Level::save(const std::filesystem::path& path) const {
     }
     if (plane != Plane::None)
         f << "PLANE " << int(plane) << "\n";
+    if (turn)
+        f << "TURN " << turn << "\n";
     // What each prefab instance has of its own. For each part of the file: its object, its own fields, and its name in the file.
     auto instances = prefabInstances(*this);
     std::erase_if(instances, [](auto& p) { return p.second.plain(); });
@@ -1473,6 +1478,11 @@ Level Level::load(const std::filesystem::path& path, bool asSaved) {
         if (!(f >> plane) || plane < 1 || plane >= int(Plane::Count))
             throw std::runtime_error("Invalid plane");
         level.plane = Plane(plane);
+        more = bool(f >> magic);
+    }
+    if (more && magic == "TURN") {
+        if (!(f >> level.turn) || !(std::abs(level.turn) <= 180))
+            throw std::runtime_error("Invalid turn of the environment");
         more = bool(f >> magic);
     }
     if (more && magic == "PREFABS") {

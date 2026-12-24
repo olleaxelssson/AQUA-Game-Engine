@@ -4,7 +4,7 @@
     std::vector<std::shared_ptr<WalkMap>> walkable; // While nothing plays.
     size_t walkableOf = 0;                          // The scene that they are of.
     std::string walkProblem;
-    void findWalkable() {
+    size_t bodiesNow() const { // Another number when a body or the Navigation of the scene changes.
         size_t now = 1;
         auto mix = [&](auto v) { now = now * 1099511628211u ^ std::hash<decltype(v)>{}(v); };
         for (auto& o : level.objects) {
@@ -19,6 +19,10 @@
                         mix(v);
             }
         }
+        return now;
+    }
+    void findWalkable() {
+        const size_t now = bodiesNow();
         if (now == walkableOf || ui::IsAnyItemActive() || ui::IsMouseDown(0)) // Not at each move of a drag.
             return;
         walkableOf = now, walkable.clear(), walkProblem.clear();

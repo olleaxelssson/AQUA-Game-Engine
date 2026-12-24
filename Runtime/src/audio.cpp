@@ -7,6 +7,7 @@
 #include <atomic>
 #include <cstring>
 #include <fstream>
+#include <future>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -212,13 +213,21 @@ SoundClip loadSound(const std::filesystem::path& file) {
         return std::isfinite(x) ? x : 0.f;
     };
     SoundClip clip;
-    // shortcut: straight lines between samples when the rate differs; use a real filter if the loss of treble is audible.
+    // A curve through four samples (Catmull and Rom, 1974) when the rate differs: it keeps more treble than a straight line.
     clip.samples.resize(size_t(double(frames) * AudioStream::rate / rate + .5) * 2);
     for (size_t i = 0; i < clip.samples.size() / 2; i++) {
         double place = double(i) * rate / AudioStream::rate;
-        size_t a = std::min(size_t(place), frames - 1), b = std::min(a + 1, frames - 1);
-        for (size_t c = 0; c < 2; c++)
-            clip.samples[i * 2 + c] = short(std::clamp(mix(sample(a, c), sample(b, c), float(place - double(a))), -1.f, 1.f) * 32767);
+        const size_t a = std::min(size_t(place), frames - 1);
+        const float x = float(place - double(a));
+        for (size_t c = 0; c < 2; c++) {
+            const float p = sample(a, c);
+            float v = p;
+            if (x > 0) {
+                const float o = sample(a ? a - 1 : 0, c), q = sample(std::min(a + 1, frames - 1), c), r = sample(std::min(a + 2, frames - 1), c);
+                v = p + x / 2 * (q - o + x * (2 * o - 5 * p + 4 * q - r + x * (3 * (p - q) + r - o)));
+            }
+            clip.samples[i * 2 + c] = short(std::clamp(v, -1.f, 1.f) * 32767);
+        }
     }
     return clip;
 }
@@ -234,7 +243,17 @@ struct Sounds::Data {
         float force = 1, wanted[2]{1, 1}, now[2]{}; // force: from play(). The rest: left and right, from update().
     };
     mutable std::mutex lock;
-    std::map<size_t, Voice> voices; // By object. shortcut: one voice each, so a new hit cuts the last one short.
+    std::map<size_t, Voice> voices; // By object.
+    static constexpr size_t mostTails = 3; // Of each object.
+    std::map<std::string, std::future<std::shared_ptr<const SoundClip>>> loading; // Long sounds. Until then their voices have no clip.
+    std::vector<std::pair<size_t, Voice>> tails; // Sounds that began again before their end. They go on to it.
+    template <class F> void each(F call) {
+        for (auto& [i, v] : voices)
+            call(i, v);
+        for (auto& [i, v] : tails)
+            call(i, v);
+    }
+    void cut(size_t object) { std::erase_if(tails, [&](auto& t) { return t.first == object; }); }
     bool paused = false, audible = false;
     float limit = 1, volume = 1;
     std::vector<float> sum;
@@ -253,10 +272,23 @@ SoundClips loadSounds(const Level& level) {
 }
 Sounds::Sounds(const Level& level, bool audible) : data(std::make_unique<Data>()) {
     data->audible = audible;
+    Level brief; // The level begins without waiting for long music. A sound that starts before it is there begins when it is.
+    for (auto& o : level.objects) {
+        auto& file = o.sound.file;
+        if (file.empty() || data->loading.contains(file))
+            continue;
+        if (fileSize(file) > 1'000'000)
+            data->loading[file] = std::async(std::launch::async, [file] { return std::make_shared<const SoundClip>(loadSound(file)); });
+        else
+            brief.objects.push_back({.name = o.name, .sound = o.sound});
+    }
     std::vector<size_t> all(level.objects.size());
     for (size_t i = 0; i < all.size(); i++)
         all[i] = i;
-    add(all, level, loadSounds(level));
+    auto clips = loadSounds(brief);
+    for (auto& [file, later] : data->loading)
+        clips[file] = nullptr;
+    add(all, level, clips);
 }
 void Sounds::add(const std::vector<size_t>& at, const Level& level, const SoundClips& clips) {
     {
@@ -266,6 +298,7 @@ void Sounds::add(const std::vector<size_t>& at, const Level& level, const SoundC
             auto clip = clips.find(s.file);
             if (s.file.empty() || clip == clips.end())
                 continue;
+            data->cut(i);
             auto& v = data->voices[i] = {};
             v.sound = s, v.clip = clip->second;
             v.sound.loop &= s.start != SoundSource::Start::Touch;
@@ -280,7 +313,7 @@ void Sounds::add(const std::vector<size_t>& at, const Level& level, const SoundC
 void Sounds::remove(const std::vector<size_t>& at) {
     std::lock_guard hold(data->lock);
     for (auto i : at)
-        data->voices.erase(i);
+        data->voices.erase(i), data->cut(i);
 }
 void Sounds::copy(size_t from, size_t to) {
     std::lock_guard hold(data->lock);
@@ -323,8 +356,21 @@ void Sounds::update(Components& world, const std::vector<Matrix>& places, const 
     Vec3 right = unit(cross(ear.up, ahead));
     {
         std::lock_guard hold(data->lock);
+        std::erase_if(data->loading, [&](auto& l) {
+            auto& [file, later] = l;
+            if (later.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+                return false;
+            try {
+                data->each([&, clip = later.get()](size_t, auto& v) { if (v.sound.file == file) v.clip = clip; });
+            } catch (const std::exception& e) {
+                warn("audio", "No sound. {}", e.what());
+                std::erase_if(data->voices, [&](auto& v) { return v.second.sound.file == file; });
+                std::erase_if(data->tails, [&](auto& t) { return t.second.sound.file == file; });
+            }
+            return true;
+        });
         data->paused = paused;
-        for (auto& [i, v] : data->voices) {
+        data->each([&](size_t i, auto& v) {
             if (v.sound.reach > 0) {
                 auto& m = places.at(i).m;
                 Vec3 way = Vec3{m[12], m[13], m[14]} - (ear.ortho > 0 ? ear.target : ear.eye); // A flat view hears from its middle.
@@ -343,7 +389,7 @@ void Sounds::update(Components& world, const std::vector<Matrix>& places, const 
                 v.wanted[0] = v.wanted[1] = 0;
             else if (v.sound.reach <= 0)
                 v.wanted[0] = v.wanted[1] = 1;
-        }
+        });
     }
     for (auto& e : world.sounds())
         if (e.keep) {
@@ -351,27 +397,33 @@ void Sounds::update(Components& world, const std::vector<Matrix>& places, const 
             if (auto it = data->voices.find(e.object); it != data->voices.end())
                 it->second.force = e.volume; // mix() goes there without a jump.
         } else
-            play(e.object, e.volume);
+            play(e.object, e.volume, e.from);
 }
-void Sounds::play(size_t object, float volume) {
+void Sounds::play(size_t object, float volume, float from) {
     std::lock_guard hold(data->lock);
     auto it = data->voices.find(object);
     if (it == data->voices.end())
         return;
     auto& v = it->second;
     if (volume <= 0) {
-        v.ending = true;
+        data->each([&](size_t i, auto& any) { any.ending |= i == object; });
         return;
     }
     if (v.on && !v.ending && !v.sound.loop && v.at < AudioStream::rate / 20 && volume <= v.force)
         return; // A body that rattles gives many hits.
-    v.on = true, v.ending = false, v.at = 0, v.force = volume, v.low = 0, v.bright = std::pow(dullest, v.behind);
+    if (v.on && !v.ending && !v.sound.loop) {
+        auto same = [&](auto& t) { return t.first == object; };
+        if (size_t(std::count_if(data->tails.begin(), data->tails.end(), same)) >= Data::mostTails)
+            data->tails.erase(std::find_if(data->tails.begin(), data->tails.end(), same)); // The oldest.
+        data->tails.emplace_back(object, v);
+    }
+    v.on = true, v.ending = false, v.at = size_t(from * AudioStream::rate), v.force = volume, v.low = 0, v.bright = std::pow(dullest, v.behind);
     for (int c : {0, 1})
         v.now[c] = v.wanted[c] * v.force * v.sound.volume; // At once: a fade would soften a knock.
 }
 size_t Sounds::playing() const {
     std::lock_guard hold(data->lock);
-    return size_t(std::count_if(data->voices.begin(), data->voices.end(), [](auto& v) { return v.second.on; }));
+    return size_t(std::count_if(data->voices.begin(), data->voices.end(), [](auto& v) { return v.second.on; })) + data->tails.size();
 }
 void Sounds::volume(float volume) {
     std::lock_guard hold(data->lock);
@@ -381,13 +433,15 @@ void Sounds::mix(float* samples, int frames) {
     std::lock_guard hold(data->lock);
     auto& sum = data->sum;
     sum.assign(size_t(frames) * 2, 0);
-    for (auto& [i, v] : data->voices) {
-        if (!v.on)
-            continue;
+    data->each([&](size_t, auto& v) {
+        if (!v.on || !v.clip)
+            return;
         auto& s = v.clip->samples;
+        if (v.at * 2 >= s.size()) // It would begin after its end.
+            return void(v.on = v.ending = false);
         const bool quiet = data->paused || v.ending;
         if (data->paused && v.now[0] == 0 && v.now[1] == 0)
-            continue; // It stays where it is.
+            return; // It stays where it is.
         float goal[2], step[2];
         for (int c : {0, 1}) // Reaches the new loudness at the end of the block, without a click.
             goal[c] = quiet ? 0 : v.wanted[c] * v.force * v.sound.volume * data->volume, step[c] = (goal[c] - v.now[c]) / float(frames);
@@ -404,7 +458,8 @@ void Sounds::mix(float* samples, int frames) {
         v.now[0] = goal[0], v.now[1] = goal[1], v.bright = bright;
         if (v.ending)
             v.on = v.ending = false;
-    }
+    });
+    std::erase_if(data->tails, [](auto& t) { return !t.second.on; });
     float peak = 0;
     for (float x : sum)
         peak = std::max(peak, std::abs(x));

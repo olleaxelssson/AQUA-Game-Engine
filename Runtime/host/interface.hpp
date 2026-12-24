@@ -6,6 +6,7 @@
 namespace engine {
 inline void drawInterface(ImDrawList& d, const std::vector<ScreenShape>& shapes, const Lighting& gpu, float x, float y) {
     for (auto& s : shapes) {
+        d.PushClipRect({x + s.cut[0], y + s.cut[1]}, {x + s.cut[2], y + s.cut[3]}, true);
         const ImVec2 a{x + s.x, y + s.y}, b{a.x + s.w, a.y + s.h};
         const auto color = ImGui::ColorConvertFloat4ToU32({s.color.r, s.color.g, s.color.b, s.opacity});
         if (s.kind == ScreenShape::Kind::Box)
@@ -21,6 +22,7 @@ inline void drawInterface(ImDrawList& d, const std::vector<ScreenShape>& shapes,
             auto box = font->CalcTextSizeA(s.size, FLT_MAX, wrap, s.text.c_str());
             d.AddText(font, s.size, {a.x + (s.w - box.x) * s.align * .5f, a.y + (s.h - box.y) / 2}, color, s.text.c_str(), nullptr, wrap);
         }
+        d.PopClipRect();
     }
 }
 } // namespace engine

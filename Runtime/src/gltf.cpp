@@ -17,6 +17,7 @@ namespace {
 struct Gltf {
     cgltf_data* data = nullptr;
     std::string file;
+    std::vector<bool> follows; // The nodes whose mesh a Rig changes: with shapes, with a skin, held by a joint or moved by a clip.
     ~Gltf() { cgltf_free(data); }
 };
 using Shared = std::shared_ptr<const Gltf>;
@@ -40,6 +41,26 @@ cgltf_result readBytes(const cgltf_memory_options*, const cgltf_file_options*, c
         return cgltf_result_file_not_found;
     }
 }
+size_t shapesOf(const cgltf_node& node) { return node.mesh && node.mesh->primitives_count ? node.mesh->primitives[0].targets_count : 0; }
+void markFollowers(Gltf& g) {
+    auto& d = *g.data;
+    std::vector<bool> moves(d.nodes_count);
+    for (size_t s = 0; s < d.skins_count; s++)
+        for (size_t j = 0; j < d.skins[s].joints_count; j++)
+            moves[cgltf_node_index(&d, d.skins[s].joints[j])] = true;
+    for (size_t a = 0; a < d.animations_count; a++)
+        for (size_t c = 0; c < d.animations[a].channels_count; c++)
+            if (auto& channel = d.animations[a].channels[c]; channel.target_node && channel.target_path != cgltf_animation_path_type_weights)
+                moves[cgltf_node_index(&d, channel.target_node)] = true;
+    g.follows.resize(d.nodes_count);
+    for (size_t i = 0; i < d.nodes_count; i++) {
+        auto& node = d.nodes[i];
+        bool held = node.skin || shapesOf(node);
+        for (auto* n = &node; n && !held; n = n->parent)
+            held = moves[cgltf_node_index(&d, n)];
+        g.follows[i] = node.mesh && held;
+    }
+}
 Shared parse(const std::string& file) {
     auto g = std::make_shared<Gltf>();
     g->file = file;
@@ -51,6 +72,7 @@ Shared parse(const std::string& file) {
         throw std::runtime_error("glTF buffers missing: " + file);
     if (cgltf_validate(g->data) != cgltf_result_success)
         throw std::runtime_error("glTF validation failed: " + file);
+    markFollowers(*g);
     return g;
 }
 // Concurrent jobs for the same file share one parse. releaseImports() drops the cache.
@@ -119,25 +141,6 @@ Material material(const Gltf& g, const cgltf_material* m) {
                     std::max(m->emissive_factor[2] * strength, 0.f)};
     return out;
 }
-bool isJoint(const cgltf_data& d, const cgltf_node* node) {
-    for (size_t s = 0; s < d.skins_count; s++)
-        for (size_t j = 0; j < d.skins[s].joints_count; j++)
-            if (d.skins[s].joints[j] == node)
-                return true;
-    return false;
-}
-size_t shapesOf(const cgltf_node& node) { return node.mesh && node.mesh->primitives_count ? node.mesh->primitives[0].targets_count : 0; }
-// A mesh that a Rig changes: with shapes, with a skin, or held by a joint.
-bool follows(const cgltf_data& d, const cgltf_node* node) {
-    if (!node->mesh)
-        return false;
-    if (shapesOf(*node))
-        return true;
-    for (auto* n = node; n && !node->skin; n = n->parent)
-        if (isJoint(d, n))
-            return true;
-    return node->skin;
-}
 Matrix mirrored(Matrix m) { // Mirror Z: S * M * S with S = diag(1, 1, -1).
     for (int i : {2, 6, 8, 9, 11, 14})
         m.m[i] = -m.m[i];
@@ -146,7 +149,7 @@ Matrix mirrored(Matrix m) { // Mirror Z: S * M * S with S = diag(1, 1, -1).
 std::vector<LitVertex> geometry(const cgltf_primitive& prim, const std::string& key, RigSkin* skin = nullptr) {
     if (prim.type != cgltf_primitive_type_triangles)
         throw std::runtime_error("Only triangle primitives are supported: " + key);
-    const cgltf_accessor *pos = nullptr, *nrm = nullptr, *uv = nullptr, *tan = nullptr, *joints = nullptr, *weights = nullptr;
+    const cgltf_accessor *pos = nullptr, *nrm = nullptr, *uv = nullptr, *tan = nullptr, *joints[2]{}, *weights[2]{}; // Two sets are eight bones.
     for (size_t i = 0; i < prim.attributes_count; i++) {
         auto& a = prim.attributes[i];
         if (a.type == cgltf_attribute_type_position)
@@ -157,10 +160,10 @@ std::vector<LitVertex> geometry(const cgltf_primitive& prim, const std::string& 
             uv = a.data;
         else if (a.type == cgltf_attribute_type_tangent)
             tan = a.data;
-        else if (a.type == cgltf_attribute_type_joints && a.index == 0)
-            joints = a.data;
-        else if (a.type == cgltf_attribute_type_weights && a.index == 0)
-            weights = a.data;
+        else if (a.type == cgltf_attribute_type_joints && a.index >= 0 && a.index < 2)
+            joints[a.index] = a.data;
+        else if (a.type == cgltf_attribute_type_weights && a.index >= 0 && a.index < 2)
+            weights[a.index] = a.data;
     }
     if (!pos)
         throw std::runtime_error("glTF primitive has no positions: " + key);
@@ -191,11 +194,18 @@ std::vector<LitVertex> geometry(const cgltf_primitive& prim, const std::string& 
         v.normal.z = -v.normal.z;
         v.tangent[2] = -v.tangent[2];
         v.tangent[3] = -v.tangent[3];
-        if (skin && joints && weights) {
-            cgltf_uint j[4]{};
+        if (skin && joints[0] && weights[0]) {
+            cgltf_uint j[8]{};
+            float all[8]{};
+            const bool eight = joints[1] && weights[1];
+            for (int set = 0; set < 1 + eight; set++)
+                cgltf_accessor_read_uint(joints[set], index, j + 4 * set, 4), cgltf_accessor_read_float(weights[set], index, all + 4 * set, 4);
+            for (int k = 0; eight && k < 4; k++) { // The four that move it the most. The picture has room for four.
+                const auto most = std::max_element(all + k, all + 8) - all;
+                std::swap(all[k], all[most]), std::swap(j[k], j[most]);
+            }
             auto& w = skin->weights[i];
-            cgltf_accessor_read_uint(joints, index, j, 4);
-            cgltf_accessor_read_float(weights, index, w.data(), 4);
+            std::copy(all, all + 4, w.begin());
             float sum = w[0] + w[1] + w[2] + w[3];
             for (int k = 0; k < 4; k++) {
                 if (w[k] != 0 && j[k] >= skin->nodes.size())
@@ -428,9 +438,6 @@ std::vector<uint8_t> readGltfImage(const std::string& key) {
     return out;
 }
 
-bool isRig(const cgltf_data& d) {
-    return d.skins_count || std::any_of(d.nodes, d.nodes + d.nodes_count, [](auto& n) { return shapesOf(n) > 0; });
-}
 // The Lamp component of a light. It shines along -Z, which is +Z after the mirror, as the component does.
 Component lamp(const cgltf_data& d, const cgltf_light& from) {
     // glTF counts light as people see it: 683 lumens for each watt. Blender writes that, and other programs mostly write
@@ -449,9 +456,8 @@ Component lamp(const cgltf_data& d, const cgltf_light& from) {
 std::vector<Object> importGltf(const std::string& file) {
     auto g = open(file);
     auto& d = *g->data;
-    const bool rig = isRig(d);
-    if (d.animations_count && !rig)
-        warn("assets", "{}: animations without a skin or shapes are not imported yet", file);
+    const bool rig = d.skins_count || std::find(g->follows.begin(), g->follows.end(), true) != g->follows.end();
+    auto follows = [&](const cgltf_node* node) { return bool(g->follows[cgltf_node_index(&d, node)]); };
     std::vector<Object> out;
     int top = -1;
     if (rig) { // A character: one object to move and animate, with its parts below it.
@@ -470,7 +476,7 @@ std::vector<Object> importGltf(const std::string& file) {
         top = 1;
     }
     auto still = [&](auto& self, const cgltf_node* node) -> bool { // Something in it is an ordinary object.
-        if (node->mesh ? !follows(d, node) : !rig || node->camera || node->light)
+        if (node->mesh ? !follows(node) : !rig || node->camera || node->light)
             return true;
         for (size_t c = 0; c < node->children_count; c++)
             if (self(self, node->children[c]))
@@ -480,7 +486,7 @@ std::vector<Object> importGltf(const std::string& file) {
     auto visit = [&](auto& self, const cgltf_node* node, int parent) -> void {
         std::string name = node->name && *node->name ? node->name : "Node " + std::to_string(cgltf_node_index(&d, node));
         auto mesh = node->mesh;
-        bool bones = follows(d, node);
+        bool bones = follows(node);
         auto model = bones ? std::format("{}#pose{}", file, cgltf_node_index(&d, node)) : std::format("{}#mesh{}", file, mesh ? cgltf_mesh_index(&d, mesh) : 0);
         int self_index = parent;
         if (!bones && still(still, node)) {

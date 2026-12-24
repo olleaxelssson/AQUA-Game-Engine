@@ -64,7 +64,7 @@ A player who falls 60 m below the start goes back to the start. Start the progra
 
 ## Limits
 
-- There is one saved place, and the player cannot choose when to save.
+- There are three saved games. The player cannot choose when to save.
 - Time trials and Breakwater are parts of Studio and are not in the game.
 - Windows can show a warning when others open the program, because it has no signature.
 - `data.pack` is compressed, but it is not secret. Pictures and sounds that are already compressed stay as they are. To see what is in it, run `Scripts/Unpack.ps1 <data.pack> <folder>`.

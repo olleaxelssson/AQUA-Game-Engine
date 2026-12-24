@@ -119,6 +119,23 @@ float lampShadow(vec3 world,vec3 n,vec4 P,vec4 D,vec4 K){
     }
     return vis;
 }
+// The part of the sun's light that arrives in one cascade, 0 to 1.
+float sunShadow(vec3 world,vec3 n,vec3 l,int c){
+    vec4 p=mul(u_cascadeVP[c],vec4(world,1.0));
+    vec3 q=p.xyz/p.w;
+    vec2 uv=vec2(q.x,q.y*u_shadowInfo.x)*0.5+0.5;
+    float z=mix(q.z,0.5*q.z+0.5,u_shadowInfo.y),vis=1.0;
+    if(max(abs(q.x),abs(q.y))<0.98 && z>0.0 && z<1.0){
+        uv.x=(uv.x+float(c))/3.0;
+        float slope=max(dot(n,l),0.02);
+        float bias=(0.0006+0.002*(1.0-saturate(slope)))*(1.0+float(c))*max(1.0,0.25*sqrt(1.0-slope*slope)/slope); // More for a low sun.
+        for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
+            vec2 o=vec2(float(i)*u_shadowInfo.w/3.0,float(j)*u_shadowInfo.w);
+            vis-=step(texture2DLod(s_depth,uv+o,0.0).r+bias,z)/9.0;
+        }
+    }
+    return vis;
+}
 void main(){
 #ifdef IMPOSTOR
     Far far=impostor(v_grid,v_world,v_norm);
@@ -210,19 +227,10 @@ void main(){
     float depth=dot(world-u_eyeRough.xyz,u_camForward.xyz);
     if(u_cascade.w>0.0 && depth<u_cascade.z){
         int c=depth<u_cascade.x?0:(depth<u_cascade.y?1:2);
-        vec4 p=mul(u_cascadeVP[c],vec4(world,1.0));
-        vec3 q=p.xyz/p.w;
-        vec2 uv=vec2(q.x,q.y*u_shadowInfo.x)*0.5+0.5;
-        float z=mix(q.z,0.5*q.z+0.5,u_shadowInfo.y);
-        if(max(abs(q.x),abs(q.y))<0.98 && z>0.0 && z<1.0){
-            uv.x=(uv.x+float(c))/3.0;
-            float slope=max(dot(n,l),0.02);
-            float bias=(0.0006+0.002*(1.0-saturate(slope)))*(1.0+float(c))*max(1.0,0.25*sqrt(1.0-slope*slope)/slope); // More for a low sun.
-            for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
-                vec2 o=vec2(float(i)*u_shadowInfo.w/3.0,float(j)*u_shadowInfo.w);
-                vis-=step(texture2D(s_depth,uv+o).r+bias,z)/9.0;
-            }
-        }
+        vis=sunShadow(world,n,l,c);
+        // The last tenth of a cascade goes over into the next one, and the last one into light. See cascades() in lighting.cpp.
+        float over=smoothstep(0.9,1.0,depth/(c==0?u_cascade.x:(c==1?u_cascade.y:u_cascade.z)));
+        if(over>0.0) vis=mix(vis,c<2?sunShadow(world,n,l,c+1):1.0,over);
     }
     if(u_clouds.x>0.0) vis*=1.0-0.65*cloudCover(l,cloudPlace(l,world),false); // The same place that hides the sun in the sky.
     vec3 f0=mix(vec3_splat(0.04),base,metal);

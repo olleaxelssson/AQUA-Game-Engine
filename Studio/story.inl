@@ -10,12 +10,14 @@
     bool storyReveal = false; // In the next frame: show the selected step.
     std::pair<int, int> storyLink{0, 0}; // A way that the mouse pulls: a step and which of its ways. For the menu also.
     enum class StoryPick { None, Object, Place } storyPick = StoryPick::None; // What the next click in the 3D view chooses.
-    static constexpr const char* storyNames[]{"Start", "Say", "Choose", "Goal", "Wait", "Check", "Change", "Object"}; // As Story::Kind.
+    static constexpr const char* storyNames[]{"Start", "Say", "Choose", "Goal", "Wait", "Check", "Change", "Object", "Note", "Group"}; // As Story::Kind.
     static constexpr const char* storyHelps[]{"", "Somebody says something", "The player answers, and each answer goes its own way", "The player must go to a place on the map",
                                               "Some time, or a channel of a Switch", "Goes one of two ways: a number such as coins, or a channel",
-                                              "Changes a number, or turns a channel on: doors, lifts, lights, cutscenes", "Shows or hides an object, or plays its sound or a clip"};
+                                              "Changes a number, or turns a channel on: doors, lifts, lights, cutscenes", "Shows or hides an object, or plays its sound or a clip",
+                                              "Words for yourself. The game does not use them",
+                                              "A frame with a name. The steps inside move with it"};
     static ImU32 storyColor(Story::Kind kind) {
-        static constexpr ImU32 colors[]{0x9aa7b8, 0x4f8fe8, 0x9b6be0, 0x39b58a, 0x7a8798, 0xd9a441, 0xe0705a, 0xc95f9e};
+        static constexpr ImU32 colors[]{0x9aa7b8, 0x4f8fe8, 0x9b6be0, 0x39b58a, 0x7a8798, 0xd9a441, 0xe0705a, 0xc95f9e, 0xe6d27a, 0x5f7f9c};
         const auto c = colors[size_t(kind)];
         return IM_COL32(c >> 16, c >> 8 & 255, c & 255, 255);
     }
@@ -71,7 +73,17 @@
         useStory(path);
         message = "New story " + fs::path(path).filename().string();
     }
-    static float storyHigh(const Story::Node& n) { // In the graph. The width is storyWide.
+    static float storyAcross(const Story::Node& n) { return n.kind == Story::Kind::Group ? n.wide : storyWide; }
+    static float storyHigh(const Story::Node& n) { // In the graph.
+        if (n.kind == Story::Kind::Group)
+            return n.high;
+        if (n.kind == Story::Kind::Note) {
+            int lines = 1;
+            for (size_t i = 0, along = 0; i < n.text.size(); i++)
+                if (n.text[i] == '\n' || ++along > 26)
+                    lines++, along = 0;
+            return 38 + 16 * float(std::clamp(lines, 2, 12));
+        }
         return n.kind == Story::Kind::Start ? 26.f : 70.f + (n.ways.size() > 1 ? 22.f * float(n.ways.size()) : 0);
     }
     static constexpr float storyWide = 210;
@@ -89,13 +101,14 @@
         case Story::Kind::Check: return n.mode == 2 ? "Channel " + number + " is on?" : n.text + (n.mode ? " less than " : " at least ") + number + "?";
         case Story::Kind::Change: return n.mode == 0 ? n.text + " = " + number : n.mode == 1 ? n.text + (n.value < 0 ? " " : " +") + number : "Channel " + number + (n.mode == 2 ? " on" : " off");
         case Story::Kind::Object: return std::string(n.mode == 0 ? "Show " : n.mode == 1 ? "Hide " : n.mode == 2 ? "Play the sound of " : n.mode == 3 ? "Clip " + n.text + " of " : "Go to the level of ") + name;
+        case Story::Kind::Note: return n.text;
         default: return "";
         }
     }
     void addStep(Story::Kind kind, float x, float y, std::pair<int, int> from) { // from: the way that goes there.
         storyChange();
         const int id = story.add(kind, std::round(x), std::round(y)).id;
-        if (auto* before = story.find(from.first)) {
+        if (auto* before = story.find(from.first); before && !Story::silent(kind) && from.second < int(before->ways.size())) {
             auto& way = before->ways.at(from.second);
             story.find(id)->ways[0].to = std::exchange(way.to, id); // Between the two, when it had a next step.
             if (kind == Story::Kind::Say && (before->kind == Story::Kind::Say || before->kind == Story::Kind::Choose))
@@ -110,10 +123,12 @@
         int way = 0;
         while (way + 1 < int(n->ways.size()) && n->ways[way].to)
             way++;
+        if (kind == Story::Kind::Group) // Around the step.
+            return addStep(kind, n->x - 30, n->y - 50, {0, 0});
         float y = n->y + (n->ways.size() > 1 ? 130.f * float(way) : 0), x = n->x + storyWide + 60;
         for (bool moved = true; std::exchange(moved, false);) // A free place.
             for (auto& o : story.nodes)
-                if (std::abs(o.x - x) < storyWide && y < o.y + storyHigh(o) + 10 && o.y < y + 125)
+                if (o.kind != Story::Kind::Group && std::abs(o.x - x) < storyWide && y < o.y + storyHigh(o) + 10 && o.y < y + 125)
                     y = o.y + storyHigh(o) + 20, moved = true;
         addStep(kind, x, y, {n->id, way});
         storyReveal = true;
@@ -133,6 +148,45 @@
                 storyChange(), n->ways[storyLink.second].to = 0;
         }
     }
+    std::vector<int> storyHeld; // The steps that move with the group that the mouse drags.
+    void storyFrame(Story::Node& n) {
+        auto& v = storyView;
+        auto* d = ui::GetWindowDrawList();
+        const auto a = v.at(n.x, n.y), b = v.at(n.x + n.wide, n.y + n.high);
+        const auto color = storyColor(n.kind);
+        d->AddRectFilled(a, b, (color & 0xffffff) | 0x28000000, 8 * v.z);
+        d->AddRectFilled(a, {b.x, a.y + 26 * v.z}, (color & 0xffffff) | 0x90000000, 8 * v.z, ImDrawFlags_RoundTopLeft | ImDrawFlags_RoundTopRight);
+        d->AddRect(a, b, n.id == storyNode ? IM_COL32(255, 255, 255, 255) : color, 8 * v.z, (n.id == storyNode ? 2.f : 1.f) * v.z);
+        v.words(n.x + 14, n.y + 5, 15, n.wide - 28, 18, IM_COL32(236, 242, 250, 255), n.text, false);
+        const auto move = ui::GetIO().MouseDelta;
+        ui::PushID(n.id);
+        ui::SetCursorScreenPos(a);
+        ui::SetNextItemAllowOverlap();
+        ui::InvisibleButton("group", {n.wide * v.z, 26 * v.z}); // Only its head: the mouse moves the view between the steps.
+        check.mark("story step " + std::to_string(n.id));
+        if (ui::IsItemActivated()) {
+            storyNode = n.id, storyHeld = {n.id};
+            for (auto& o : story.nodes)
+                if (const float x = o.x + storyAcross(o) / 2, y = o.y + storyHigh(o) / 2; &o != &n && x > n.x && x < n.x + n.wide && y > n.y && y < n.y + n.high)
+                    storyHeld.push_back(o.id);
+        }
+        if (ui::IsItemActive() && ui::IsMouseDragging(0, 3)) {
+            storyChange();
+            for (int id : storyHeld)
+                if (auto* o = story.find(id))
+                    o->x += move.x / v.z, o->y += move.y / v.z;
+        }
+        ui::SetCursorScreenPos({b.x - 16 * v.z, b.y - 16 * v.z});
+        ui::SetNextItemAllowOverlap();
+        ui::InvisibleButton("size", {16 * v.z, 16 * v.z});
+        check.mark("story size " + std::to_string(n.id));
+        d->AddTriangleFilled({b.x - 4 * v.z, b.y - 14 * v.z}, {b.x - 4 * v.z, b.y - 4 * v.z}, {b.x - 14 * v.z, b.y - 4 * v.z}, ui::IsItemHovered() || ui::IsItemActive() ? IM_COL32(255, 255, 255, 255) : color);
+        if (ui::IsItemActive() && ui::IsMouseDragging(0, 0)) {
+            storyChange();
+            n.wide = std::max(120.f, n.wide + move.x / v.z), n.high = std::max(80.f, n.high + move.y / v.z);
+        }
+        ui::PopID();
+    }
     void storyGraph(float wide) {
         ui::BeginChild("story graph", {wide, 0}, 0, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
         auto& io = ui::GetIO();
@@ -140,7 +194,7 @@
         auto& v = storyView;
         ImVec2 low{1e9f, 1e9f}, most{-1e9f, -1e9f};
         for (auto& n : story.nodes)
-            low = {std::min(low.x, n.x), std::min(low.y, n.y)}, most = {std::max(most.x, n.x + storyWide), std::max(most.y, n.y + storyHigh(n))};
+            low = {std::min(low.x, n.x), std::min(low.y, n.y)}, most = {std::max(most.x, n.x + storyAcross(n)), std::max(most.y, n.y + storyHigh(n))};
         v.ground(scaleFactor(), low, most);
         const float z = v.z;
         const int playing = parts ? int(parts->kept("story " + storyOwner)) : 0; // The step where the story waits now.
@@ -163,12 +217,17 @@
                     auto a = storyPin(n, k);
                     curve(at(a.x, a.y), at(to->x, to->y + 13), n.id == storyNode ? IM_COL32(190, 220, 255, 255) : IM_COL32(110, 130, 155, 255), 2);
                 }
+        for (auto& n : story.nodes)
+            if (n.kind == Story::Kind::Group)
+                storyFrame(n);
         int under = 0; // The step under the mouse.
         for (auto& n : story.nodes)
-            if (mouseAt.x >= n.x && mouseAt.x <= n.x + storyWide && mouseAt.y >= n.y && mouseAt.y <= n.y + storyHigh(n))
+            if (n.kind != Story::Kind::Group && mouseAt.x >= n.x && mouseAt.x <= n.x + storyWide && mouseAt.y >= n.y && mouseAt.y <= n.y + storyHigh(n))
                 under = n.id;
         std::pair<int, int> dropped{0, 0};
         for (auto& n : story.nodes) {
+            if (n.kind == Story::Kind::Group)
+                continue;
             const float high = storyHigh(n);
             const auto a = at(n.x, n.y), b = at(n.x + storyWide, n.y + high);
             ui::PushID(n.id);
@@ -189,12 +248,13 @@
             const bool chosen = n.id == storyNode, now = n.id == playing;
             d->AddRectFilled(a, b, IM_COL32(36, 44, 56, 255), 6 * z);
             d->AddRectFilled(a, {b.x, a.y + 26 * z}, storyColor(n.kind), 6 * z, high > 26 ? ImDrawFlags_RoundTopLeft | ImDrawFlags_RoundTopRight : 0);
+            const bool note = n.kind == Story::Kind::Note;
             if (chosen || now || !problem.empty())
                 d->AddRect(a, b, now ? IM_COL32(255, 214, 90, 255) : chosen ? IM_COL32(255, 255, 255, 255) : IM_COL32(255, 105, 95, 255), 6 * z, (now ? 4.f : 2.f) * z);
             v.words(n.x + 14, n.y + 5, 15, storyWide - 40, 18, IM_COL32(12, 16, 22, 255), storyNames[size_t(n.kind)], false);
             if (high > 26)
-                v.words(n.x + 10, n.y + 31, 14, storyWide - 20, 34, problem.empty() ? IM_COL32(222, 229, 238, 255) : IM_COL32(255, 150, 140, 255), problem.empty() ? storyWords(n) : problem, true);
-            if (n.kind != Story::Kind::Start)
+                v.words(n.x + 10, n.y + 31, 14, storyWide - 20, note ? high - 34 : 34, problem.empty() ? IM_COL32(222, 229, 238, 255) : IM_COL32(255, 150, 140, 255), problem.empty() ? storyWords(n) : problem, true);
+            if (n.kind != Story::Kind::Start && !note)
                 d->AddCircleFilled(at(n.x, n.y + 13), 5 * z, IM_COL32(222, 229, 238, 255));
             for (int k = 0; k < int(n.ways.size()); k++) {
                 const auto pin = storyPin(n, k);
@@ -217,9 +277,9 @@
         }
         d->PopClipRect();
         if (dropped.first && v.inside) { // After the loop, because this can change the list.
-            if (auto* to = story.find(under); to && to->kind != Story::Kind::Start && under != dropped.first)
+            if (auto* to = story.find(under); to && to->kind != Story::Kind::Start && !Story::silent(to->kind) && under != dropped.first)
                 storyChange(), story.find(dropped.first)->ways[dropped.second].to = under;
-            else if (!under || under == dropped.first) // A click on the pin opens the menu too.
+            else if (!to || under == dropped.first) // A click on the pin opens the menu too.
                 storyAdd = under ? ImVec2{mouseAt.x + 60, mouseAt.y} : mouseAt, storyLink = dropped, ui::OpenPopup("story add");
         }
         storyMenu();
@@ -286,6 +346,48 @@
         check.mark(std::string("story ") + label);
         ui::PopID();
     }
+    void storyVoice(Story::Node& n) { // An object with a sound, or a new one from a file.
+        field("Voice");
+        if (ui::BeginCombo("##voice", n.voice.empty() ? "None" : n.voice.c_str(), ImGuiComboFlags_HeightLarge)) {
+            if (ui::IsWindowAppearing())
+                findFiles(".wav.mp3.m4a.flac");
+            if (ui::Selectable("None", n.voice.empty()))
+                storyChange(), n.voice.clear();
+            std::set<std::string> all;
+            for (auto& o : level.objects)
+                if (!o.name.empty() && !o.sound.file.empty())
+                    all.insert(o.name);
+            for (auto& one : all)
+                if (ui::Selectable(one.c_str(), one == n.voice))
+                    storyChange(), n.voice = one;
+            if (!fileChoices.empty() && !sim)
+                ui::SeparatorText("New, from a sound file");
+            for (auto& path : fileChoices) {
+                const bool chosen = !sim && ui::Selectable(fs::path(path).lexically_relative(filesBase()).generic_string().c_str());
+                check.mark("voice " + fs::path(path).filename().string());
+                if (chosen)
+                    attempt([&] {
+                        loadSound(path); // Refuses what it cannot play.
+                        const int speaker = placeOf(n.object);
+                        Object o;
+                        o.model = "", o.parent = speaker;
+                        const auto stem = "Voice " + fs::path(path).stem().string();
+                        o.name = stem;
+                        for (int k = 2; placeOf(o.name) >= 0; k++)
+                            o.name = stem + " " + std::to_string(k);
+                        o.sound.file = path, o.sound.start = SoundSource::Start::Script;
+                        o.sound.reach = speaker < 0 ? 0.f : 20.f; // Without a place, equally loud everywhere.
+                        auto next = level;
+                        next.objects.push_back(o);
+                        storyChange(), n.voice = o.name;
+                        replace(std::move(next), selected);
+                    });
+            }
+            ui::EndCombo();
+        }
+        check.mark("story voice");
+        ui::SetItemTooltip("The sound begins with the words, and stops when the player goes on");
+    }
     void storyFields() {
         auto* found = story.find(storyNode);
         if (!found) {
@@ -319,7 +421,12 @@
             storyText("Or a name", n.object);
             storyText(n.kind == Kind::Say ? "Words" : "Question", n.text, 5);
             hint("{coins} shows the number coins.");
+            storyVoice(n);
         }
+        if (n.kind == Kind::Note)
+            storyText("Note", n.text, 8);
+        if (n.kind == Kind::Group)
+            storyText("Name", n.text);
         if (n.kind == Kind::Choose) {
             int gone = -1;
             for (int k = 0; k < int(n.ways.size()); k++) {
@@ -382,7 +489,7 @@
         if (!n || n->kind == Story::Kind::Start)
             return;
         storyChange();
-        const int id = n->id, next = n->ways[0].to == id ? 0 : n->ways[0].to;
+        const int id = n->id, next = n->ways.empty() || n->ways[0].to == id ? 0 : n->ways[0].to;
         for (auto& o : story.nodes) // The steps before it go on to the one after it.
             for (auto& w : o.ways)
                 if (w.to == id)

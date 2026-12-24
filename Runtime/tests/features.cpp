@@ -9,6 +9,7 @@
 #include <engine/story.hpp>
 #include <engine/studio.hpp>
 #include <engine/terrain.hpp>
+#include <engine/words.hpp>
 #include <fstream>
 #include <iostream>
 #include <numeric>
@@ -225,6 +226,27 @@ static int particles() {
     }
     // Many of them, as a budget for one step.
     l.objects[0].components = {smoke({{"rate", 2000}, {"life", 10}, {"most", 5000}, {"vary", 0}})};
+    { // A cord: from the thing to where its rope hangs. When the thing is nearer, the cord hangs down, as long as the rope.
+        Level hung;
+        hung.objects = {thing("Bucket", {0, 3, 0}, {1, 1, 1}, Body::Dynamic, {{"Cord", {{"width", .1f}}}})};
+        hung.objects[0].joints = {{.type = BodyJoint::Type::Rope, .rope = {3, 0, 0}}};
+        Physics ropes(hung);
+        Components parts(ropes);
+        const auto straight = parts.particles().at(0);
+        CHECK(straight.cord && straight.all.size() == 24 && std::abs(straight.all[0].position.x - .0625f) < .01f && std::abs(straight.all[23].position.y - 3) < .01f)
+        for (float far : {.01f, 1.5f, 2.9f}) {
+            const auto loose = cord(hung.objects[0].components[0], {0, 0, 0}, {far, 0, 0}, 3);
+            float all = 0, low = 0;
+            for (auto& p : loose.all)
+                all += length(p.velocity), low = std::min(low, p.position.y);
+            CHECK(low < -.2f && std::abs(all - 3) < .35f)
+        }
+        ropes.unjoin(0);
+        CHECK(parts.particles().empty()) // Broken.
+        hung.objects[0].joints[0].type = BodyJoint::Type::Ball;
+        Physics other(hung);
+        CHECK(Components(other).running() == 0)
+    }
     Physics fourth(l);
     Components many(fourth);
     run(many, 3);
@@ -260,6 +282,24 @@ static int configurableJoints() {
     auto weak = joined("Weak", {30, 5, 0}, [](auto& a) { a[1] = {Mode::Free, 0, 0, Drive::Speed, 1, 5}; });
     auto arm = joined("Arm", {40, 5, 0}, [](auto& a) { a[5] = {Mode::Limited, -.5f, .2f}; });
     l.objects[arm].joints[0].anchor = {-1.5f, 0, 0}; // Hangs out to the side and swings down.
+    { // Drives that a channel or a script changes.
+        auto moving = l;
+        moving.objects[lift].components = {{"JointDrive", {{"axis", 1}, {"target", 1.5f}, {"other", -.5f}, {"force", 1e5f}, {"channel", 3}}}};
+        moving.objects[wheel].components = {{"JointDrive", {{"axis", 4}, {"how", 1}, {"target", 90}, {"force", 1e4f}}}};
+        moving.objects[weak].components = {{"JointDrive", {{"axis", 0}}}}; // Locked.
+        Physics world(moving);
+        Components parts(world);
+        CHECK(parts.running() == 2)
+        auto go = [&] { for (int i = 0; i < 240; i++) parts.step(1 / 120.f); };
+        go();
+        CHECK(std::abs(world.position(lift).y - 4.438f) < .02f && // The spring of the drive, two bounces a second, gives way 6 cm.
+              std::abs(std::abs(world.pose(wheel).spin.y) - pi / 2) < .05f)
+        parts.send(3, true), go();
+        CHECK(std::abs(world.position(lift).y - 6.438f) < .02f)
+        CHECK(world.jointDrive(lift, 1, Drive::None, 0, 0) && !world.jointDrive(lift, 0, Drive::Speed, 1, 1) && rejects([&] { world.jointDrive(lift, 6, Drive::Speed, 1, 1); }))
+        go();
+        CHECK(std::abs(world.position(lift).y - 4) < .06f) // It falls to its lower limit.
+    }
     Physics physics(l);
     auto run = [&](float seconds) { for (int i = 0; i < int(seconds * 120); i++) physics.step(1 / 120.f); };
     physics.impulse(lift, {5, 0, 5});
@@ -327,6 +367,19 @@ static int ragdoll(const fs::path& assets) {
         return out;
     };
     const auto standing = high(rig->solve(motion));
+    { // A saved game goes on in the middle of the clip.
+        std::vector<size_t> all(l.objects.size());
+        std::iota(all.begin(), all.end(), size_t(0));
+        const auto memory = parts.memory(all);
+        const float time = motion.layers.back().time;
+        CHECK(memory.clips.contains(2) && time > .9f)
+        Physics other(l);
+        Components later(other, {}, &memory);
+        for (int i = 0; i < 12; i++)
+            later.step(1 / 120.f);
+        auto& layers = later.motions().at(2).layers;
+        CHECK(layers.size() == 1 && layers[0].clip == motion.layers.back().clip && std::abs(layers[0].time - time - .1f * layers[0].speed) < .01f)
+    }
     parts.send(3, true);
     run(1 / 60.f);
     const auto start = high(motion.nodes);
@@ -343,8 +396,54 @@ static int ragdoll(const fs::path& assets) {
                 hit |= h->object == 1;
     CHECK(hit)
     parts.send(3, false);
-    run(.1f);
-    CHECK(motion.nodes.empty() && physics.raycast({2, 5, 3}, {0, -1, 0}, 10)->object == 1)
+    std::vector<float> way{lying.second};
+    for (int i = 0; i < 6; i++) // It gets up in half a second, without a jump.
+        run(1 / 60.f), way.push_back(high(rig->solve(motion)).second);
+    CHECK(!motion.nodes.empty() && motion.held < 1 && std::abs(way[1] - way[0]) < .05f && physics.raycast({2, 5, 3}, {0, -1, 0}, 10)->object == 1)
+    parts.send(3, true), run(1 / 60.f); // Down again, from there.
+    CHECK(motion.held == 1 && std::abs(high(motion.nodes).second - way.back()) < .1f)
+    parts.send(3, false);
+    for (int i = 0; i < 24; i++)
+        run(1 / 60.f), way.push_back(high(rig->solve(motion)).second);
+    CHECK(way.back() > .8f && way.back() < standing.second + .1f)
+    run(.2f);
+    CHECK(motion.nodes.empty() && high(rig->solve(motion)).second > 1.3f)
+    for (size_t i = 8; i < way.size(); i++)
+        CHECK(std::abs(way[i] - way[i - 1]) < .25f)
+    { // One bone with its own limit: a body that falls bends all others more.
+        std::string stiff; // A bone with a body of its own that bends in the free fall.
+        auto turned = [&](const Component* limit, const std::string& bone) {
+            auto other = l;
+            other.objects[1].components[1].values["channel"] = 0;
+            if (limit)
+                other.objects[1].components.push_back(*limit);
+            Physics world(other);
+            Components fallen(world);
+            for (int i = 0; i < 240; i++)
+                fallen.step(1 / 120.f);
+            const auto rest = rig->solve(), now = fallen.motions().at(2).nodes;
+            const size_t node = size_t(std::find(rig->names.begin(), rig->names.end(), bone) - rig->names.begin());
+            auto apart = [&](const std::vector<Matrix>& all) { // Its direction seen from the bone above.
+                auto &a = all[node], &b = all[size_t(rig->parents[node])];
+                Vec3 v[3];
+                for (int k = 0; k < 3; k++)
+                    for (int c = 0; c < 3; c++)
+                        (&v[k].x)[c] = dot(unit(Vec3{a.m[k * 4], a.m[k * 4 + 1], a.m[k * 4 + 2]}), unit(Vec3{b.m[c * 4], b.m[c * 4 + 1], b.m[c * 4 + 2]}));
+                return std::array{v[0], v[1], v[2]};
+            };
+            const auto x = apart(rest), y = apart(now);
+            return std::acos(std::clamp((dot(x[0], y[0]) + dot(x[1], y[1]) + dot(x[2], y[2]) - 1) / 2, -1.f, 1.f)) * 180 / pi;
+        };
+        float most = 0;
+        for (auto& name : rig->names)
+            if (const auto k = size_t(&name - rig->names.data()); !name.empty() && rig->parents[k] >= 0)
+                if (const float bent = turned(nullptr, name); bent > most)
+                    most = bent, stiff = name;
+        const Component limit{"BoneLimit", {{"bend", 2}, {"twist", 2}}, "", stiff};
+        const float held = turned(&limit, stiff);
+        std::cout << "The bone " << stiff << " turns " << most << " degrees, and " << held << " with a limit of 2\n";
+        CHECK(most > 20 && held < 6)
+    }
     parts.send(3, true);
     run(.5f);
     std::vector<size_t> walker(l.objects.size() - 1);
@@ -416,6 +515,48 @@ static int screens() {
         CHECK(same(p.w, 400 * scale) && same(p.x * 2 + p.w, w) && same(p.y * 2 + p.h, h) && same(at(score).x + at(score).w, w - 10 * scale))
     }
     width = 1280, height = 720;
+    { // A list of 10 buttons in a box for 4. The third column of the test: wheel, keys, and what is cut.
+        Level rows;
+        auto put = [&](const std::string& name, int parent, Component c) {
+            Object o;
+            o.name = name, o.model = "", o.parent = parent, o.components = {std::move(c)};
+            rows.objects.push_back(o);
+        };
+        put("Menu", -1, {"Canvas", {{"menu", 1}}}), put("List", 0, {"Image", {{"width", 300}, {"height", 200}, {"scroll", 1}}});
+        for (int i = 0; i < 10; i++)
+            put(std::format("Row {}", i), 1, {"Button", {{"anchor_y", 0}, {"y", 50.f * float(i)}, {"height", 40}}, "", std::format("Row {}", i)});
+        Physics still(rows);
+        Components page(still);
+        Interface view;
+        std::vector<ScreenShape> drawn;
+        auto turn = [&](ScreenInput in = {}) {
+            drawn = view.frame(page.controls(), [&](size_t i) { return page.object(i).parent; }, page.kept(), in, 1280, 720);
+        };
+        auto row = [&](size_t i) { return *std::find_if(view.places().begin(), view.places().end(), [&](auto& p) { return p.object == i + 2; }); };
+        auto sees = [&](const char* words) { return std::any_of(drawn.begin(), drawn.end(), [&](auto& s) { return s.text == words; }); };
+        turn(), turn();
+        CHECK(same(row(0).y, 260) && sees("Row 3") && !sees("Row 4") && std::all_of(drawn.begin(), drawn.end(), [](auto& s) { return s.cut[2] > s.cut[0] && s.cut[3] <= 720; }))
+        turn({.x = 640, .y = 300, .wheel = -1}), turn();
+        CHECK(same(row(0).y, 200) && sees("Row 1") && !sees("Row 0") && sees("Row 5"))
+        turn({.x = 640, .y = 240}), turn({.x = 640, .y = 240, .down = true}), turn({.x = 640, .y = 240}); // A row is here, but the list has cut it.
+        CHECK(!row(0).control->clicks && !row(1).control->clicks)
+        turn({.x = 100, .y = 300, .wheel = -1}), turn();
+        CHECK(same(row(0).y, 200)) // Not over the list.
+        turn({.x = 640, .y = 300, .wheel = -50}), turn();
+        CHECK(same(row(9).y + 40, 460 - 8) && sees("Row 9"))
+        for (int i = 0; i < 12; i++)
+            turn({.along = 1}), turn();
+        turn({.x = 785, .y = 270}), turn({.x = 640, .y = 300, .wheel = 50}), turn(); // The bar: 200 of 500 are seen.
+        turn({.x = 785, .y = 270}), turn({.x = 785, .y = 270, .down = true}), turn({.x = 785, .y = 310, .down = true}), turn({.x = 900, .y = 310, .down = true}), turn({.x = 900, .y = 310, .down = true});
+        const auto moved = row(0).y;
+        CHECK(moved < 180 && moved > 140)
+        turn({.x = 900, .y = 310}), turn({.x = 900, .y = 400}), turn();
+        CHECK(same(row(0).y, moved) && !row(2).control->clicks)
+        for (int i = 0; i < 12; i++)
+            turn({.along = 1}), turn();
+        const auto at = row(view.focused() - 2);
+        CHECK(at.y >= 260 && at.y + 40 <= 460) // The keys take the list along.
+    }
     // The keys.
     frame({.across = 1});
     CHECK(same(parts.kept("speed"), 1.1f))
@@ -644,9 +785,10 @@ static int stories() {
     for (int k = 0; k < int(Kind::Count); k++)
         s.add(Kind(k), float(k) * 10, -5);
     s.find(2)->text = "Say \"go\"\nnow {coins}", s.find(1)->ways[0].to = 2, s.find(3)->ways[1].to = 8;
-    CHECK(Story::parse(s.text()).text() == s.text() && s.nodes.size() == 8 && s.find(3)->ways.size() == 2)
-    s.remove(8);
+    CHECK(Story::parse(s.text()).text() == s.text() && s.nodes.size() == size_t(Kind::Count) && s.find(9)->ways.empty() && s.find(3)->ways.size() == 2)
+    s.remove(10), s.remove(9), s.remove(8);
     CHECK(!s.find(8) && s.find(3)->ways[1].to == 0 && s.add(Kind::Say, 0, 0).id == 8)
+    CHECK(rejects([&] { Story::parse("story 1\nnode 1 start 0 0 0 0 \"\" \"\"\nway 2 \"\"\nnode 2 note 0 0 0 0 \"\" \"\"\n"); })) // Nothing goes to a note.
     for (auto text : {"", "story 2\n", "story 1\n", "story 1\nnode 1 start 0 0 0 0 \"\" \"\"\n", "story 1\nnode 1 start 0 0 0 0 \"\" \"\"\nway 7 \"\"\n",
                       "story 1\nnode 1 start 0 0 0 0 \"\" \"\"\nway 0 \"\"\nnode 1 say 0 0 0 0 \"\" \"\"\nway 0 \"\"\n", "story 1\nnode 1 start 0 0 0 0 \"\" \"\"\nway 0 \"\"\nnode 2 wait 0 0 1 99 \"\" \"\"\nway 0 \"\"\n"})
         CHECK(rejects([&] { Story::parse(text); }))
@@ -684,6 +826,59 @@ static int stories() {
     auto says = [](const std::vector<ScreenShape>& shapes, const std::string& words) {
         return std::any_of(shapes.begin(), shapes.end(), [&](auto& s) { return s.text.starts_with(words); });
     };
+    { // Her voice begins with the words, once, and stops with them.
+        auto told = t;
+        told.find(2)->voice = "Hello voice";
+        CHECK(Story::parse(told.text()).text() == told.text() && storyProblem(told, *told.find(2), l) == "No sound on an object named Hello voice")
+        CHECK(rejects([&] { Story::parse("story 1\nvoice \"x\"\nnode 1 start 0 0 0 0 \"\" \"\"\nway 0 \"\"\n"); }))
+        const auto spoken = fs::absolute("feature-voice.story").string();
+        told.save(spoken);
+        auto loud = l;
+        loud.objects.back().components[0].file = spoken;
+        loud.objects.push_back(thing("Hello voice", {}, {1, 1, 1}, Body::None));
+        loud.objects.back().sound = {.file = "hello.wav", .start = SoundSource::Start::Script};
+        CHECK(storyProblem(told, *told.find(2), loud).empty())
+        Physics other(loud);
+        Components parts(other);
+        Interface own;
+        auto frame = [&](ScreenInput in = {}) {
+            own.frame(parts.controls(), [&](size_t k) { return parts.object(k).parent; }, parts.kept(), in, 1280, 720), parts.step(1 / 60.f);
+            return parts.sounds();
+        };
+        std::vector<Components::Heard> heard;
+        for (int i = 0; i < 5; i++)
+            for (auto& h : frame())
+                heard.push_back(h);
+        CHECK(heard.size() == 1 && heard[0].object == 4 && heard[0].volume == 1 && heard[0].from == 0)
+        { // A saved game goes on in the middle of the words.
+            std::vector<size_t> all(loud.objects.size());
+            std::iota(all.begin(), all.end(), size_t(0));
+            const auto memory = parts.memory(all);
+            Physics here(loud);
+            Components later(here, parts.kept(), &memory);
+            const auto voices = later.sounds();
+            CHECK(voices.size() == 1 && voices[0].object == 4 && voices[0].from > .03f && voices[0].from < .1f)
+        }
+        heard.clear();
+        for (int i = 0; i < 4; i++)
+            for (auto& h : frame({.accept = i == 0}))
+                heard.push_back(h);
+        CHECK(heard.size() == 1 && heard[0].volume == 0)
+        fs::remove(spoken);
+    }
+    { // With a picture of Mira, the words are beside it.
+        auto seen = l;
+        seen.objects.push_back(thing("Mira", {}, {1, 1, 1}, Body::None, {{"Portrait", {}, "mira.png"}}));
+        Physics other(seen);
+        Components parts(other);
+        Interface own;
+        std::vector<ScreenShape> shapes;
+        for (int i = 0; i < 3; i++)
+            shapes = own.frame(parts.controls(), [&](size_t k) { return parts.object(k).parent; }, parts.kept(), {}, 1280, 720), parts.step(1 / 60.f);
+        auto find = [&](const char* words) { return *std::find_if(shapes.begin(), shapes.end(), [&](auto& s) { return s.text == words; }); };
+        const auto face = find("mira.png"), words = find("Hello");
+        CHECK(face.kind == ScreenShape::Kind::Picture && face.w == 128 && face.h == 128 && face.x >= 190 && face.x + face.w < words.x && words.x + words.w <= 1090 && face.y + face.h <= 720)
+    }
     Components::Memory memory;
     std::map<std::string, float> kept;
     {
@@ -953,7 +1148,7 @@ static int flatLevels() {
         ring.set(2, 2, 13), ring.fitEdges(inner); // Painted with a corner. The hole is closed.
         CHECK(ring.at(1, 3) == 19 && ring.at(2, 2) == 19 && ring.at(3, 1) == 19)
         ring.set(1, 4, 31), ring.set(2, 4, 32), ring.set(0, 4, 0), ring.fitEdges(inner);
-        CHECK(ring.at(1, 4) == 31 && ring.at(2, 4) == 32 && ring.at(1, 3) == 21 && ring.at(3, 4) == 11 && ring.at(2, 3) == 19)
+        CHECK(ring.at(1, 4) == 31 && ring.at(2, 4) == 32 && ring.at(1, 3) == 22 && ring.at(3, 4) == 11 && ring.at(2, 3) == 19)
     }
 
     // Hurt and Checkpoint tell the program.
@@ -1030,9 +1225,286 @@ static int flatGames(const fs::path& assets) {
     }
     return 0;
 }
+static int words() {
+    // The table: commas, quotes, lines and letters come back, also from Excel with ; between the columns.
+    auto table = WordTable::parse("\xef\xbb\xbfWords;Svenska;Deutsch\r\nHello;Hej;\"Guten \"\"Tag\"\"\"\r\n\"One\nTwo; three\";\"Ett\r\nTv\xc3\xa5\"\r\nOnly;;Nur\r\n");
+    CHECK(table.rows.size() == 4 && table.between == ';' && WordTable::parse(table.text()).rows == table.rows)
+    CHECK(table.rows[1][2] == "Guten \"Tag\"" && table.rows[2][0] == "One\nTwo; three" && table.rows[2][1] == "Ett\nTv\xc3\xa5")
+    CHECK(!table.language(0) && !table.language(3) && table.language(1)->size() == 2 && table.language(2)->at("Only") == "Nur")
+    CHECK(rejects([] { WordTable::parse("Words,A\n\"no end,b\n"); }) && WordTable::parse("").rows.size() == 1)
+    // A level: what can be read is found once, and rows that are there stay.
+    Story s;
+    s.add(Story::Kind::Start, 0, 0).ways[0].to = 2;
+    auto& say = s.add(Story::Kind::Say, 0, 0);
+    say.object = "Mira", say.text = "Hello";
+    s.add(Story::Kind::Note, 0, 0).text = "Not for the player";
+    const int group = s.add(Story::Kind::Group, 10, 20).id;
+    s.find(group)->wide = 640, s.find(group)->text = "The first part";
+    CHECK(Story::parse(s.text()).text() == s.text() && Story::parse(s.text()).find(group)->wide == 640 && Story::parse(s.text()).find(group)->ways.empty())
+    s.nodes[0].ways[0].to = group;
+    CHECK(rejects([&] { Story::parse(s.text()); }))
+    s.nodes[0].ways[0].to = 2;
+    const auto tale = fs::absolute("feature-words.story").string(), file = fs::absolute("feature-words.csv").string();
+    s.save(tale), table.save(file);
+    Level l;
+    l.objects = {thing("Menu", {}, {1, 1, 1}, Body::None, {{"Canvas", {}}}), thing("Title", {}, {1, 1, 1}, Body::None, {{"Text", {}, "", "Hello"}}),
+                 thing("Tale", {}, {1, 1, 1}, Body::None, {{"Story", {}, tale}}), thing("Words", {}, {1, 1, 1}, Body::None, {{"Language", {{"first", 1}}, file}})};
+    l.objects[1].parent = 0;
+    l.validate();
+    CHECK(wordsOf(l) == std::vector<std::string>({"Hello", "Mira", "Hello", "Continue"}))
+    CHECK(table.add(wordsOf(l)) == 2 && table.add(wordsOf(l)) == 0 && table.rows[1][1] == "Hej" && table.rows.back() == std::vector<std::string>({"Continue", "", ""}))
+    Physics physics(l);
+    Components parts(physics);
+    Interface screen;
+    auto sees = [&](const char* words) {
+        std::vector<ScreenShape> shapes;
+        for (int i = 0; i < 4; i++)
+            shapes = screen.frame(parts.controls(), [&](size_t k) { return parts.object(k).parent; }, parts.kept(), {}, 1280, 720), parts.step(1 / 60.f);
+        return std::count_if(shapes.begin(), shapes.end(), [&](auto& x) { return x.text == words; });
+    };
+    CHECK(sees("Hej") == 2 && parts.kept("setting.language") == 1) // The title and the story.
+    parts.keep("setting.language", 2);
+    CHECK(sees("Guten \"Tag\"") == 2)
+    parts.keep("setting.language", 0);
+    CHECK(sees("Hello") == 2 && sees("Hej") == 0 && parts.running() == 4)
+    fs::remove(tale), fs::remove(file);
+    std::cout << "Languages passed\n";
+    return 0;
+}
+static int growth() {
+    // A lamp that fades, and a platform that grows with what stands on it.
+    Level l;
+    l.objects = {thing("Floor", {0, -.5f, 0}, {40, 1, 40}, Body::Fixed), thing("Lamp", {0, 5, 0}, {1, 1, 1}, Body::None, {{"Lamp", {{"intensity", 8}, {"channel", 3}, {"fade", 1}}}}),
+                 thing("Block", {5, .5f, 0}, {1, 1, 1}, Body::Fixed, {{"Press", {{"channel", 9}}}}), thing("Ball", {5, 1.5f, 0}, {1, 1, 1}, Body::Dynamic)};
+    l.objects[3].model = "@sphere", l.objects[3].collider = Collider::Sphere;
+    Physics physics(l);
+    Components parts(physics);
+    auto shine = [&] { const auto all = parts.lamps(physics.matrices()); return all.empty() ? 0.f : all[0].intensity; };
+    auto go = [&](int steps) { for (int i = 0; i < steps; i++) parts.step(1 / 120.f); };
+    go(5);
+    CHECK(shine() == 0)
+    {
+        Level two;
+        two.objects = {thing("Lamp", {0, 5, 0}, {1, 1, 1}, Body::None, {{"Lamp", {{"intensity", 8}, {"channel", 3}, {"fade", 1}}}, {"Lamp", {{"intensity", 4}, {"channel", 4}, {"fade", 1}}}})};
+        Physics still(two);
+        Components both(still);
+        both.send(4, true);
+        for (int i = 0; i < 180; i++)
+            both.step(1 / 120.f);
+        const auto lit = both.lamps(still.matrices());
+        CHECK(lit.size() == 2 && lit[0].intensity == 0 && lit[1].intensity == 4)
+    }
+    parts.send(3, true), go(60);
+    CHECK(shine() > 1 && shine() < 3)
+    go(90);
+    CHECK(shine() == 8)
+    const float before = physics.position(3).y;
+    for (int i = 0; i < 100; i++)
+        parts.resize(2, {1 + float(i) * .02f, 1 + float(i) * .02f, 1 + float(i) * .02f}), go(1);
+    go(60);
+    CHECK(std::abs((5 - physics.raycast({5.9f, 5, 0}, {0, -1, 0}, 9)->distance) - 1.99f) < .02f && physics.position(3).y > before + .8f)
+    // A trigger that is one of several shapes grows with its object, and moves out.
+    {
+        Level gate;
+        gate.objects = {thing("Gate", {0, 5, 0}, {1, 1, 1}, Body::Fixed, {{"Press", {{"channel", 9}}}}), thing("Ball", {5, 5, 0}, {1, 1, 1}, Body::Dynamic)};
+        gate.objects[1].model = "@sphere";
+        ColliderPart solid, zone;
+        zone.center = {2, 0, 0}, zone.trigger = true;
+        gate.objects[0].colliders = {solid, zone};
+        Physics hall(gate);
+        Components doors(hall);
+        auto enters = [&] {
+            bool in = false;
+            for (auto& e : doors.contacts())
+                in |= e.begin && e.sensorOwner == 0 && e.sensorSlot == 2;
+            return in;
+        };
+        doors.step(1 / 120.f);
+        CHECK(!enters())
+        doors.resize(0, {2.5f, 1, 1}), doors.step(1 / 120.f);
+        CHECK(enters())
+    }
+    parts.resize(2, {1, 1, 1}), go(120);
+    CHECK(std::abs((5 - physics.raycast({5.9f, 5, 0}, {0, -1, 0}, 9)->distance)) < .02f && std::abs(physics.position(3).y - before) < .05f)
+    // Equal objects have one shape.
+    for (int i = 0; i < 1000; i++)
+        l.objects.push_back(thing("Rock", {float(i % 40) * 3, 20, float(i / 40) * 3}, {1, 1, 1}, Body::Fixed)), l.objects.back().model = "@sphere", l.objects.back().collider = Collider::Hull;
+    const auto began = std::chrono::steady_clock::now();
+    Physics many(l);
+    std::cout << "1000 equal hulls: " << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count() << " ms\nFades and growth passed\n";
+    return 0;
+}
+static int movingParts() { // A clip that moves a part of a machine: no skin and no shapes. What does not move stays an ordinary object.
+    std::string bin;
+    auto put = [&](auto v) { bin.append(reinterpret_cast<const char*>(&v), sizeof v); };
+    for (float v : {0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 0.f, 3.f, 0.f}) // The corners, two times, two places.
+        put(v);
+    std::ofstream("lift.bin", std::ios::binary) << bin;
+    std::ofstream("lift.gltf") << R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0,1]}],"buffers":[{"uri":"lift.bin","byteLength":68}],
+"nodes":[{"name":"Frame","mesh":0},{"name":"Cage","translation":[2,0,0],"children":[2]},{"name":"Door","mesh":0,"translation":[0,1,0]}],
+"bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":8},{"buffer":0,"byteOffset":44,"byteLength":24}],
+"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},{"bufferView":1,"componentType":5126,"count":2,"type":"SCALAR","min":[0],"max":[1]},{"bufferView":2,"componentType":5126,"count":2,"type":"VEC3"}],
+"animations":[{"name":"up","samplers":[{"input":1,"output":2}],"channels":[{"sampler":0,"target":{"node":1,"path":"translation"}}]}],
+"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}]})";
+    const auto all = importGltf("lift.gltf");
+    CHECK(all.size() == 4 && findComponent(all[0], "Animate") && all[2].name == "Frame" && all[2].model == "lift.gltf#mesh0.0" && all[3].model == "lift.gltf#pose2.0" && all[3].parent == 1)
+    const auto rig = Rig::load("lift.gltf");
+    const auto skin = RigSkin::load(all[3].model);
+    std::vector<LitVertex> now;
+    auto low = [&](float time) {
+        deform(skin, rig->solve({{{"up", 1, 0, false, time, 1}}}), now);
+        return std::min({now[0].pos.y, now[1].pos.y, now[2].pos.y});
+    };
+    const float first = low(0), later = low(.5f);
+    releaseImports(), fs::remove("lift.bin"), fs::remove("lift.gltf");
+    CHECK(std::abs(first - 1) < .001f && std::abs(later - 2.5f) < .001f)
+    return 0;
+}
+static int bones() { // Six bones move each corner. The four strongest stay, and make one together.
+    std::string bin;
+    auto put = [&](auto v) { bin.append(reinterpret_cast<const char*>(&v), sizeof v); };
+    for (float v : {0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 1.f, 0.f})
+        put(v);
+    for (int set = 0; set < 2; set++)
+        for (int i = 0; i < 3; i++)
+            for (int k = 0; k < 4; k++)
+                put(uint8_t(set * 4 + k < 6 ? set * 4 + k : 0));
+    for (int i = 0; i < 3; i++)
+        for (float v : {.05f, .1f, .2f, .05f})
+            put(v);
+    for (int i = 0; i < 3; i++)
+        for (float v : {.4f, .2f, 0.f, 0.f})
+            put(v);
+    std::ofstream("six.bin", std::ios::binary) << bin;
+    std::ofstream("six.gltf") << R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0,1]}],"buffers":[{"uri":"six.bin","byteLength":156}],
+"nodes":[{"mesh":0,"skin":0},{"children":[2,3,4,5,6]},{},{},{},{},{}],"skins":[{"joints":[1,2,3,4,5,6]}],
+"bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":12},{"buffer":0,"byteOffset":48,"byteLength":12},{"buffer":0,"byteOffset":60,"byteLength":48},{"buffer":0,"byteOffset":108,"byteLength":48}],
+"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},{"bufferView":1,"componentType":5121,"count":3,"type":"VEC4"},{"bufferView":2,"componentType":5121,"count":3,"type":"VEC4"},{"bufferView":3,"componentType":5126,"count":3,"type":"VEC4"},{"bufferView":4,"componentType":5126,"count":3,"type":"VEC4"}],
+"meshes":[{"primitives":[{"attributes":{"POSITION":0,"JOINTS_0":1,"JOINTS_1":2,"WEIGHTS_0":3,"WEIGHTS_1":4}}]}]})";
+    const auto skin = RigSkin::load("six.gltf#pose0.0");
+    fs::remove("six.bin"), fs::remove("six.gltf");
+    std::map<int, float> all;
+    for (int k = 0; k < 4; k++)
+        all[int(skin.joints[1][size_t(k)])] += skin.weights[1][size_t(k)];
+    CHECK(all.size() == 4 && std::abs(all[4] - .4f / .9f) < .001f && std::abs(all[1] - .1f / .9f) < .001f && !all.contains(0) && !all.contains(3))
+    return 0;
+}
+static int followers(const fs::path& assets) {
+    { // A sword below a character that is turned, scaled and walks: it keeps its place, seen from the hand.
+        Level l;
+        Object root = thing("Walker", {2, 0, 3}, {1.5f, 1.5f, 1.5f}, Body::None);
+        root.transform.rotation = {0, 1, 0};
+        l.objects = {root};
+        for (auto o : importGltf((assets / "walker.glb").string())) {
+            o.parent = o.parent < 0 ? 0 : o.parent + 1;
+            l.objects.push_back(o);
+        }
+        size_t mesh = 1;
+        while (!isRigModel(l.objects[mesh].model))
+            mesh++;
+        for (auto& o : l.objects)
+            for (auto& c : o.components)
+                if (c.type == "Animate")
+                    c.values["clip"] = 1;
+        const auto rig = Rig::load(l.objects[mesh].model);
+        const auto rest = rig->solve();
+        auto places = l.matrices();
+        auto in = [](const Matrix& m, Vec3 v) { return Vec3{v.x * m.m[0] + v.y * m.m[4] + v.z * m.m[8] + m.m[12], v.x * m.m[1] + v.y * m.m[5] + v.z * m.m[9] + m.m[13], v.x * m.m[2] + v.y * m.m[6] + v.z * m.m[10] + m.m[14]}; };
+        // The bone that this clip moves most.
+        size_t bone = 0;
+        {
+            Physics physics(l);
+            Components parts(physics);
+            for (int i = 0; i < 40; i++)
+                parts.step(1 / 60.f);
+            const auto now = rig->solve(parts.motions().begin()->second);
+            float most = 0;
+            for (size_t n = 0; n < now.size(); n++)
+                if (const float way = length(Vec3{now[n].m[12] - rest[n].m[12], now[n].m[13] - rest[n].m[13], now[n].m[14] - rest[n].m[14]}); !rig->names[n].empty() && way > most)
+                    most = way, bone = n;
+            CHECK(most > .05f)
+        }
+        const auto at = in(places[mesh], {rest[bone].m[12], rest[bone].m[13], rest[bone].m[14]}); // The sword begins at the bone.
+        Object sword = thing("Sword", {}, {.1f, 1, .1f}, Body::None, {{"BoneFollow", {}, "", rig->names[bone]}});
+        sword.transform.position = at;
+        l.objects.push_back(sword);
+        const size_t held = l.objects.size() - 1;
+        reparentObjects(l, {int(held)}, 0);
+        CHECK(length(Vec3{l.matrices()[held].m[12], l.matrices()[held].m[13], l.matrices()[held].m[14]} - at) < .001f)
+        Physics physics(l);
+        Components parts(physics);
+        float away = 0, most = 0;
+        for (int i = 0; i < 90; i++) {
+            parts.step(1 / 60.f);
+            const auto now = rig->solve(parts.motions().begin()->second)[bone];
+            const auto hand = in(parts.pose(mesh), {now.m[12], now.m[13], now.m[14]});
+            const auto m = parts.pose(held);
+            away = std::max(away, length(Vec3{m.m[12], m.m[13], m.m[14]} - hand)), most = std::max(most, length(hand - at));
+        }
+        std::cout << "The sword moves " << most << " m with its bone, and is at most " << away << " m from it\n";
+        CHECK(parts.running() == size_t(2) && most > .05f && away < .002f)
+        l.objects[held].components[0].text = "no such bone";
+        Physics other(l);
+        Components wrong(other);
+        CHECK(wrong.running() == 1)
+    }
+    { // An exact mesh that a component moves carries what stands on it.
+        Level l;
+        auto lift = thing("Lift", {0, 0, 0}, {4, .5f, 4}, Body::Fixed, {{"Move"}}), box = thing("Box", {0, .76f, 0}, {.5f, .5f, .5f}, Body::Dynamic);
+        lift.model = box.model = "@box", lift.collider = Collider::Mesh;
+        l.objects = {lift, box};
+        Physics physics(l);
+        for (int i = 1; i <= 240; i++)
+            physics.drive(0, {i / 120.f, i / 240.f, 0}, {}, 1 / 120.f), physics.step(1 / 120.f);
+        CHECK(physics.position(1).x > 1.7f && physics.position(1).x < 2.05f && std::abs(physics.position(1).y - 1.5f) < .05f)
+    }
+    { // OneWay: a ball goes up through the floor and lands on it. One without OneWay stays below.
+        for (bool thin : {true, false}) {
+            Level l;
+            auto floor = thing("Floor", {0, 2, 0}, {4, .2f, 4}, Body::Fixed), ball = thing("Ball", {0, 0, 0}, {.5f, .5f, .5f}, Body::Dynamic), ground = thing("Ground", {0, -1, 0}, {10, 1, 10}, Body::Fixed);
+            floor.model = ground.model = "@box", ball.model = "@sphere", ball.mass = 1;
+            if (thin)
+                floor.components = {{"OneWay"}};
+            l.objects = {floor, ball, ground};
+            Physics physics(l);
+            physics.impulse(1, {0, 9, 0});
+            float high = 0;
+            for (int i = 0; i < 360; i++)
+                physics.step(1 / 120.f), high = std::max(high, physics.position(1).y);
+            CHECK(thin ? high > 3 && std::abs(physics.position(1).y - 2.35f) < .03f : high < 1.8f && physics.position(1).y < 0)
+        }
+    }
+    { // A bone with uneven scale: the normal stays perpendicular to the surface. A mirrored one keeps it outside.
+        RigSkin skin;
+        const auto slope = unit(Vec3{1, 1, 0});
+        LitVertex v{};
+        v.normal = slope;
+        skin.vertices = {v}, skin.joints = {{0, 0, 0, 0}}, skin.weights = {{1, 0, 0, 0}}, skin.nodes = {0}, skin.binds = {pose({})};
+        std::vector<LitVertex> out;
+        deform(skin, {pose({}, {}, {4, 1, 1})}, out);
+        CHECK(std::abs(dot(out[0].normal, unit(Vec3{4, -1, 0}))) < .001f && out[0].normal.y > .9f)
+        deform(skin, {pose({}, {}, {-1, 1, 1})}, out);
+        CHECK(length(out[0].normal - Vec3{-slope.x, slope.y, 0}) < .001f)
+    }
+    { // The same corner has the same tangent, also when one of its faces is cut in two.
+        auto corner = [](bool cut) {
+            std::ofstream("cut.obj") << "v 0 0 0\nv 1 0 0\nv 1 0 1\nv 0 0 1\nv -1 0 0\nvn 0 1 0\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nvt 1 1\nvt 0 -1\n"
+                                     << (cut ? "f 1/1/1 3/3/1 2/2/1\nf 1/1/1 4/4/1 3/3/1\n" : "f 1/1/1 4/4/1 2/2/1\n") << "f 1/1/1 5/6/1 4/5/1\n";
+            for (auto& v : readModel("cut.obj"))
+                if (length(v.pos) < .001f)
+                    return Vec3{v.tangent[0], v.tangent[1], v.tangent[2]};
+            return Vec3{};
+        };
+        const auto whole = corner(false), two = corner(true);
+        fs::remove("cut.obj");
+        CHECK(length(whole) > .9f && length(whole - two) < .001f)
+    }
+    std::cout << "Bones, moving meshes and one-way floors passed\n";
+    return 0;
+}
 int main(int argc, char** argv) {
     try {
-        return physicsMaterials() || detailGroups() || particles() || configurableJoints() || ragdoll(argc > 1 ? argv[1] : "Runtime/assets") || screens() || navigation() || stories() || flatLevels() || flatGames(argc > 1 ? argv[1] : "Runtime/assets");
+        return physicsMaterials() || detailGroups() || particles() || configurableJoints() || ragdoll(argc > 1 ? argv[1] : "Runtime/assets") || screens() || navigation() || stories() || words() || growth() || bones() || movingParts() || flatLevels() || flatGames(argc > 1 ? argv[1] : "Runtime/assets") || followers(argc > 1 ? argv[1] : "Runtime/assets");
     } catch (const std::exception& e) {
         std::cerr << "Unexpected exception: " << e.what() << "\n";
         return 1;

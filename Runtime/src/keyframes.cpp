@@ -1,11 +1,31 @@
 #include <engine/studio.hpp>
 #include <engine/keyframes.hpp>
+#include <array>
 #include <format>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
 namespace engine {
-static constexpr const char* ways[]{"smooth", "straight", "hold"}; // As Way.
+static constexpr const char* ways[]{"smooth", "straight", "hold", "in", "out", "over", "bounce"}; // As Way.
+static_assert(std::size(ways) == size_t(Keyframes::Way::Count));
+// The part of the way to the next key, for the part of the time. The last two are Robert Penner's easing functions (BSD licence).
+static float along(Keyframes::Way way, float t) {
+    using Way = Keyframes::Way;
+    const float left = 1 - t;
+    switch (way) {
+    case Way::Smooth: return ease(t);
+    case Way::In: return t * t;
+    case Way::Out: return 1 - left * left;
+    case Way::Over: return 1 - left * left * (2.70158f * left - 1.70158f);
+    case Way::Bounce: {
+        for (auto [until, middle, low] : {std::array{1.f, 0.f, 0.f}, {2.f, 1.5f, .75f}, {2.5f, 2.25f, .9375f}})
+            if (t < until / 2.75f)
+                return 7.5625f * (t - middle / 2.75f) * (t - middle / 2.75f) + low;
+        return 7.5625f * (t - 2.625f / 2.75f) * (t - 2.625f / 2.75f) + .984375f;
+    }
+    default: return t;
+    }
+}
 Keyframes::Key Keyframes::sample(float time) const {
     if (keys.empty())
         return {time};
@@ -15,10 +35,10 @@ Keyframes::Key Keyframes::sample(float time) const {
     Key out = keys[next ? next - 1 : 0];
     if (next && next < keys.size() && out.way != Way::Hold) {
         auto& to = keys[next];
-        float t = (time - out.time) / (to.time - out.time);
-        if (out.way == Way::Smooth)
-            t = ease(t);
+        const float t = along(out.way, (time - out.time) / (to.time - out.time));
         out.move = mix(out.move, to.move, t), out.turn = mix(out.turn, to.turn, t), out.scale = mix(out.scale, to.scale, t);
+        for (float* s : {&out.scale.x, &out.scale.y, &out.scale.z}) // Over can go below nothing.
+            *s = std::max(*s, .001f);
     }
     out.time = time;
     return out;
@@ -73,7 +93,7 @@ Keyframes Keyframes::parse(const std::string& text, const std::string& file) {
                 fail("Expected key, a time, move, turn and scale with three numbers each, and the way to the next key");
             auto found = std::find(std::begin(ways), std::end(ways), way);
             if (found == std::end(ways))
-                fail("Expected smooth, straight or hold");
+                fail("Expected smooth, straight, hold, in, out, over or bounce");
             k.way = Way(found - std::begin(ways));
             k.turn = k.turn * (pi / 180);
             if (!(k.time >= 0 && k.time <= out.length) || (!out.keys.empty() && k.time <= out.keys.back().time))

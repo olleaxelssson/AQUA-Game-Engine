@@ -41,6 +41,7 @@
     const Preview* levelPicture(const std::string& key, std::function<Level()> make, ImVec2 a, ImVec2 b, const char* without = "cube") {
         auto [it, added] = previews.try_emplace(key);
         auto& p = it->second;
+        p.seen = ui::GetFrameCount();
         if (added) {
             p.wide = true;
             p.job = std::async(std::launch::async, [make = std::move(make)] {
@@ -163,7 +164,10 @@
             forgetCaches();
             fs::current_path(project ? project->folder : engineRoot);
             hub = false;
+            if (!project)
+                offerLost();
         }
+        check.mark("leave hub");
         ui::PopStyleVar();
         ui::SetCursorPos({left, top + 226 * s});
         ui::PushFont(strong, ui::GetStyle().FontSizeBase * 16 / 13);
@@ -262,10 +266,18 @@
                     openThis = r.folder;
                 if (ui::MenuItem("Show in Explorer", nullptr, false, !missing))
                     ShellExecuteW(nullptr, L"open", r.folder.wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                if (ui::MenuItem("Rename...", nullptr, false, !missing)) {
+                    renameThis = r.folder, renames = true;
+                    std::snprintf(newTitle, sizeof(newTitle), "%s", r.name.c_str());
+                }
+                check.mark("rename project");
                 ui::Separator();
                 if (ui::MenuItem("Remove from list"))
                     removeThis = r.folder;
                 check.mark("remove project");
+                if (ui::MenuItem("Delete...", nullptr, false, !missing))
+                    deleteThis = r.folder, deletes = true;
+                check.mark("delete project");
             }
             ui::PopID();
             y += high;
@@ -274,6 +286,12 @@
         ui::Dummy({wide, 24 * s});
         if (removeThis)
             forgetProject(*removeThis);
+        if (std::exchange(renames, false))
+            ui::OpenPopup("Rename project");
+        renameProject();
+        if (std::exchange(deletes, false))
+            ui::OpenPopup("Delete project");
+        deleteProject();
         if (openThis)
             try {
                 openProject(*openThis);
@@ -281,6 +299,69 @@
                 hubMessage = e.what();
                 error("studio", "Cannot open project: {}", e.what());
             }
+    }
+    fs::path deleteThis; // The project of the open dialog.
+    bool deletes = false;
+    void deleteProject() {
+        Dialog dialog("Delete project", strong);
+        if (!dialog)
+            return;
+        ui::TextWrapped("Move this folder, with everything in it, to the Recycle Bin?");
+        ui::TextWrapped("%s", deleteThis.string().c_str());
+        ui::Spacing();
+        const int answer = dialog.answers(*this, {{"Cancel", "keep project"}, {"Delete", "delete project folder", Look::Primary}});
+        if (answer == 1)
+            try {
+                const auto folder = fs::canonical(deleteThis);
+                auto holds = [&](const fs::path& p) { return std::mismatch(folder.begin(), folder.end(), p.begin(), p.end()).first == folder.end(); };
+                if (holds(fs::canonical(fs::current_path())) || folder == folder.root_path())
+                    throw std::runtime_error("This folder also has other things than the project. Delete it in Explorer.");
+                if (project && holds(fs::canonical(project->folder)))
+                    throw std::runtime_error("Close the project first.");
+                Project::load(folder); // Only a folder that is a project.
+                recycle(folder);
+                forgetProject(deleteThis);
+                hubMessage.clear();
+            } catch (const std::exception& e) {
+                hubMessage = e.what();
+            }
+        if (answer >= 0)
+            ui::CloseCurrentPopup();
+    }
+    fs::path renameThis; // The project of the open dialog.
+    bool renames = false;
+    char newTitle[128] = "";
+    void renameProject() {
+        Dialog dialog("Rename project", strong);
+        if (!dialog)
+            return;
+        if (ui::IsWindowAppearing())
+            ui::SetKeyboardFocusHere();
+        field("Name");
+        const bool enter = ui::InputText("##name", newTitle, sizeof(newTitle), ImGuiInputTextFlags_AutoSelectAll | ImGuiInputTextFlags_EnterReturnsTrue);
+        check.mark("new project name");
+        hint("The folder and the files keep their names. A game that you export from now on has the new name, and begins with new saved games.");
+        ui::Spacing();
+        const int answer = dialog.answers(*this, {{"Cancel", "keep project name"}, {"Rename", "save project name", Look::Primary, !*newTitle}});
+        if (answer == 0)
+            ui::CloseCurrentPopup();
+        if (answer != 1 && !(enter && *newTitle))
+            return;
+        try {
+            auto changed = Project::load(renameThis);
+            changed.name = newTitle;
+            changed.save();
+            for (auto& r : recent)
+                if (r.folder == renameThis)
+                    r.name = newTitle;
+            writeRecent(recentFile, recent);
+            if (project && project->folder == changed.folder)
+                project->name = newTitle;
+            hubMessage.clear();
+        } catch (const std::exception& e) {
+            hubMessage = e.what();
+        }
+        ui::CloseCurrentPopup();
     }
     // One picture to choose, with its name and a line of help.
     bool card(const char* name, const char* help, bool chosen, float wide, std::function<Level()> make) {

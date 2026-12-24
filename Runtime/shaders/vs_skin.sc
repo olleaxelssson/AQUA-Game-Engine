@@ -10,7 +10,8 @@ void main(){
     vec4 x=boneRow(a_indices,a_weight,0),y=boneRow(a_indices,a_weight,1),z=boneRow(a_indices,a_weight,2);
     vec4 at=vec4(a_position,1.0);
     vec4 world=mul(u_model[0],vec4(dot(x,at),dot(y,at),dot(z,at),1.0));
-    vec3 n=normalize(vec3(dot(x.xyz,a_normal),dot(y.xyz,a_normal),dot(z.xyz,a_normal)));
+    vec3 a=cross(y.xyz,z.xyz);
+    vec3 n=normalize(vec3(dot(a,a_normal),dot(cross(z.xyz,x.xyz),a_normal),dot(cross(x.xyz,y.xyz),a_normal))*(dot(x.xyz,a)<0.0?-1.0:1.0));
     vec3 t=normalize(vec3(dot(x.xyz,a_tangent.xyz),dot(y.xyz,a_tangent.xyz),dot(z.xyz,a_tangent.xyz)));
     v_world=world.xyz;
     v_norm=mul(u_normalMtx,vec4(n,0.0)).xyz;

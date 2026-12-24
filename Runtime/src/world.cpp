@@ -63,7 +63,7 @@ struct Regions::Data {
     std::vector<Region> regions;
     std::set<size_t> open, held; // open: slots without an object. held: bodies whose ground is not loaded.
     size_t waits = 0;
-    const size_t own = level.objects.size();
+    size_t own = level.objects.size(); // Without the copies.
     struct Copy {
         int root; // Never a copy itself.
         std::vector<size_t> slots;
@@ -78,13 +78,24 @@ struct Regions::Data {
                 if (c.slots[0] == wish.object)
                     root = c.root;
             auto from = familyOf(level, root);
-            if (level.objects.size() + from.size() > maxObjects) {
+            const bool again = open.size() >= from.size(); // In the places of what is gone.
+            if (!again && level.objects.size() + from.size() > maxObjects) {
                 if (!std::exchange(full, true))
                     warn("world", "No more copies: a world can have {} objects at once", maxObjects);
                 continue;
             }
             auto now = addCopy(level, root);
-            const std::vector<size_t> slots(now.begin(), now.end());
+            std::vector<size_t> slots(now.begin(), now.end());
+            if (again) {
+                const int first = now[0];
+                for (auto& slot : slots) // Rising, so that parents stay before their children.
+                    slot = open.extract(open.begin()).value();
+                for (size_t k = 0; k < slots.size(); k++) {
+                    auto& o = level.objects[slots[k]] = std::move(level.objects[size_t(now[k])]);
+                    mapReferences(o, [&](int i) { return i >= first ? int(slots[size_t(i - first)]) : i; });
+                }
+                level.objects.resize(size_t(first));
+            }
             const auto shapes = physics.shapes(std::vector<size_t>(from.begin(), from.end()));
             const Components::Memory asleep{.hidden = {0}}; // So that nobody sees it, and no sound begins.
             physics.add(slots, level, &shapes);
@@ -96,6 +107,23 @@ struct Regions::Data {
             made = true;
         }
         return made;
+    }
+    void empty(const std::vector<size_t>& gone) {
+        sounds.remove(gone);
+        for (auto i : gone) {
+            level.objects[i] = {.name = "(empty)", .model = ""};
+            open.insert(i), held.erase(i);
+        }
+    }
+    bool discard() { // The copies that scripts do not want any more.
+        bool changed = false;
+        for (auto object : parts.discarded())
+            if (auto it = std::find_if(copies.begin(), copies.end(), [&](auto& c) { return c.slots[0] == object; }); it != copies.end()) {
+                const auto gone = std::move(it->slots);
+                copies.erase(it), parts.remove(gone), empty(gone);
+                changed = true, full = false;
+            }
+        return changed;
     }
     void enter(Region& r) {
         auto fresh = r.job.get();
@@ -126,11 +154,7 @@ struct Regions::Data {
             r.poses.push_back(physics.pose(i));
         std::vector<size_t> gone = std::exchange(r.slots, {});
         r.memory = parts.remove(gone);
-        sounds.remove(gone);
-        for (auto i : gone) {
-            level.objects[i] = {.name = "(empty)", .model = ""};
-            open.insert(i), held.erase(i);
-        }
+        empty(gone);
         releaseImports();
         info("world", "Unloaded {}", r.file);
     }
@@ -173,7 +197,8 @@ Regions::~Regions() {
 bool Regions::update(Vec3 at, bool wait) {
     ENGINE_PROFILE("Regions");
     auto& d = *data;
-    const bool copied = d.makeCopies(); // First: what they are made of can go now.
+    bool copied = d.makeCopies(); // First: what they are made of can go now.
+    copied |= d.discard();
     bool changed = false;
     for (auto& r : d.regions) {
         if (r.failed)
@@ -242,28 +267,28 @@ std::pair<std::vector<int>, std::vector<size_t>> Regions::copies() const {
     return out;
 }
 void Regions::restoreCopies(const std::vector<int>& roots) {
-    size_t next = data->own;
+    size_t next = data->level.objects.size();
     for (auto it = roots.rbegin(); it != roots.rend(); ++it) { // They are the last objects.
         Data::Copy c{*it, std::vector<size_t>(familyOf(data->level, *it).size())};
         next -= c.slots.size();
         std::iota(c.slots.begin(), c.slots.end(), next);
         data->copies.insert(data->copies.begin(), std::move(c));
     }
+    data->own = next;
 }
 size_t Regions::loaded() const {
     return size_t(std::count_if(data->regions.begin(), data->regions.end(), [](auto& r) { return !r.slots.empty(); }));
 }
+size_t Regions::own() const { return data->own; }
 size_t Regions::waits() const { return data->waits; }
 Progress progressOf(const std::string& level, size_t own, const Physics& physics, Components& parts, const Regions* regions) {
     Progress p{.level = level};
-    std::vector<size_t> all(own);
+    std::vector<size_t> all(regions ? regions->own() : own);
     std::iota(all.begin(), all.end(), size_t(0));
     if (regions) {
         auto [roots, made] = regions->copies();
         p.copies = std::move(roots);
-        for (auto i : made)
-            if (i >= own) // Else it came with the progress, and is in the list.
-                all.push_back(i);
+        all.insert(all.end(), made.begin(), made.end());
         p.regions = regions->remember();
     }
     for (auto i : all)

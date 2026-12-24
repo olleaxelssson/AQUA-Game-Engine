@@ -7,6 +7,65 @@
     bool animOpen = false, animPlaying = false, animRecording = false, animScrub = false, animFocused = false;
     float animTime = 0;
     int animKey = -1;
+    std::set<int> animMore; // The other keys that are selected with it.
+    std::vector<Keyframes::Key> animCopied; // The first one is at time 0.
+    void pickKey(int k) { animKey = k, animMore.clear(); }
+    bool keyPicked(int k) const { return k == animKey || animMore.contains(k); }
+    void removeKeys() {
+        if (animKey < 0 || animMore.size() + 1 >= anim.keys.size()) // One must stay.
+            return;
+        animChange();
+        for (int k = int(anim.keys.size()); k-- > 0;)
+            if (keyPicked(k))
+                anim.keys.erase(anim.keys.begin() + k);
+        pickKey(-1);
+    }
+    void copyAnimKeys() {
+        if (animKey < 0)
+            return;
+        animCopied.clear();
+        for (int k = 0; k < int(anim.keys.size()); k++)
+            if (keyPicked(k))
+                animCopied.push_back(anim.keys[size_t(k)]);
+        for (size_t k = animCopied.size(); k-- > 0;)
+            animCopied[k].time -= animCopied[0].time;
+        message = std::format("Copied {} keys", animCopied.size());
+    }
+    void pasteAnimKeys() { // At the playhead, in place of keys that are there.
+        if (animCopied.empty() || anim.keys.empty())
+            return;
+        animChange(), pickKey(-1);
+        for (auto k : animCopied) {
+            k.time = std::round((k.time + animTime) * 100) / 100;
+            std::erase_if(anim.keys, [&](auto& other) { return std::abs(other.time - k.time) < .005f; });
+            anim.keys.insert(std::upper_bound(anim.keys.begin(), anim.keys.end(), k, [](auto& a, auto& b) { return a.time < b.time; }), k);
+            anim.length = std::max(anim.length, k.time);
+        }
+        const float from = std::round(animTime * 100) / 100, to = from + animCopied.back().time;
+        for (int k = 0; k < int(anim.keys.size()); k++)
+            for (auto& c : animCopied)
+                if (const float t = anim.keys[size_t(k)].time; t >= from - .005f && t <= to + .005f && std::abs(t - from - c.time) < .006f)
+                    animKey < 0 ? void(animKey = k) : void(animMore.insert(k));
+        if (animKey >= 0)
+            animMore.erase(animKey);
+    }
+    void dragKeys(int k, float to) {
+        float low = -1e9f, high = 1e9f;
+        const int n = int(anim.keys.size());
+        for (int i = 0; i < n; i++)
+            if (keyPicked(i)) {
+                const float t = anim.keys[size_t(i)].time;
+                if (!i || !keyPicked(i - 1))
+                    low = std::max(low, (i ? anim.keys[size_t(i - 1)].time + .01f : 0) - t);
+                if (i + 1 == n || !keyPicked(i + 1))
+                    high = std::min(high, (i + 1 < n ? anim.keys[size_t(i + 1)].time - .01f : anim.length) - t);
+            }
+        const float way = std::clamp(to - anim.keys[size_t(k)].time, low, std::max(low, high));
+        for (int i = 0; i < n; i++)
+            if (keyPicked(i))
+                anim.keys[size_t(i)].time += way;
+        animTime = anim.keys[size_t(k)].time;
+    }
     // A name for a new file in a folder of the project.
     std::string newAsset(const std::string& folder, std::string stem, const std::string& type) const {
         for (char& c : stem)
@@ -36,7 +95,7 @@
         to.push_back(anim);
         anim = std::move(from.back());
         from.pop_back();
-        animKey = -1;
+        pickKey(-1);
         anim.save(animPath);
     }
     // The file of the selected object, and the end of a change.
@@ -53,7 +112,7 @@
         if (path == animPath || animBefore)
             return;
         animPath = path;
-        anim = {}, animUndo.clear(), animRedo.clear(), animKey = -1, animTime = 0;
+        anim = {}, animUndo.clear(), animRedo.clear(), pickKey(-1), animTime = 0;
         animPlaying = animRecording = false;
         if (!path.empty())
             anim = Keyframes::load(path);
@@ -126,15 +185,26 @@
             ui::SetCursorScreenPos({cx - r, cy - r});
             ui::InvisibleButton("key", {2 * r, 2 * r});
             check.mark("anim key " + std::to_string(k));
-            if (ui::IsItemActivated())
-                animKey = k, animTime = key.time, animPlaying = false;
-            if (ui::IsItemActive() && ui::IsMouseDragging(0, 3)) {
-                animChange();
-                const float low = k ? anim.keys[k - 1].time + .01f : 0, top = k + 1 < int(anim.keys.size()) ? anim.keys[k + 1].time - .01f : anim.length;
-                animTime = key.time = std::clamp(at(ui::GetIO().MousePos.x), low, std::max(low, top));
+            if (ui::IsItemActivated()) {
+                animTime = key.time, animPlaying = false;
+                if (!ui::GetIO().KeyCtrl) {
+                    if (!keyPicked(k))
+                        pickKey(k);
+                } else if (animMore.erase(k))
+                    ;
+                else if (k != animKey) {
+                    if (animKey >= 0)
+                        animMore.insert(animKey);
+                    animKey = k;
+                } else if (!animMore.empty())
+                    animKey = animMore.extract(animMore.begin()).value();
             }
-            ui::SetItemTooltip("%.2f s   Drag to another time", key.time);
-            draw->AddQuadFilled({cx - r, cy}, {cx, cy - r}, {cx + r, cy}, {cx, cy + r}, animKey == k ? IM_COL32(255, 255, 255, 255) : IM_COL32(255, 203, 118, 255));
+            if (ui::IsItemActive() && keyPicked(k) && ui::IsMouseDragging(0, 3))
+                animChange(), dragKeys(k, at(ui::GetIO().MousePos.x));
+            if (ui::IsItemDeactivated() && !animBefore && !ui::GetIO().KeyCtrl)
+                pickKey(k); // A click on one of many.
+            ui::SetItemTooltip("%.2f s   Drag to another time. Ctrl+click: more keys, Ctrl+C and Ctrl+V: copy them to the white line", key.time);
+            draw->AddQuadFilled({cx - r, cy}, {cx, cy - r}, {cx + r, cy}, {cx, cy + r}, keyPicked(k) ? IM_COL32(255, 255, 255, 255) : IM_COL32(255, 203, 118, 255));
             ui::PopID();
         }
         const float now = x(animTime);
@@ -163,14 +233,14 @@
         edited |= axes("Scale", &k.scale.x, .01f, .01f, 100, "%.2f", [](int) { ui::SetItemTooltip("1 is its own size"); });
         field("To the next");
         ui::SetNextItemWidth(-wideOf("Delete key") - ui::GetStyle().ItemSpacing.x);
-        if (ui::Combo("##way", &way, "Smooth\0Straight\0Hold, then jump\0"))
+        if (ui::Combo("##way", &way, "Smooth\0Straight\0Hold, then jump\0Slow start\0Slow end\0Too far, then back\0Bounce\0"))
             k.way = Keyframes::Way(way), edited = true;
         if (edited)
             animChange(), anim.keys[animKey] = k;
         ui::SameLine();
-        ui::BeginDisabled(anim.keys.size() < 2);
+        ui::BeginDisabled(anim.keys.size() < animMore.size() + 2);
         if (flatButton("Delete key"))
-            animChange(), anim.keys.erase(anim.keys.begin() + animKey), animKey = -1;
+            removeKeys();
         check.mark("anim delete");
         ui::EndDisabled();
         ui::EndChild();
@@ -228,7 +298,7 @@
                 if (button("Key", "plus", Look::Filled)) {
                     animChange();
                     auto& home = level.objects[selected].transform;
-                    animKey = int(anim.set(home, animTime, anim.pose(home, animTime)));
+                    pickKey(int(anim.set(home, animTime, anim.pose(home, animTime))));
                 }
                 check.mark("anim add");
                 ui::SameLine();
@@ -244,6 +314,17 @@
                     attempt([&] { animTravel(animRedo, animUndo); });
                 ui::SetItemTooltip("Redo");
                 ui::EndDisabled();
+                if (std::count_if(level.objects.begin(), level.objects.end(), [&](auto& o) { auto* a = findComponent(o, "Animator"); return a && a->file == animPath; }) > 1) {
+                    ui::SameLine();
+                    if (button("Own copy", "copy"))
+                        attempt([&] {
+                            const auto path = newAsset("Animations", level.objects[selected].name, ".anim");
+                            anim.save(path);
+                            useAnimation(path);
+                        });
+                    check.mark("anim own");
+                    ui::SetItemTooltip("Other objects of this scene use the same file. With a copy, changes here leave them alone.");
+                }
                 const auto now = std::format("{:.2f} of", animTime), name = fs::path(animPath).filename().string();
                 atRight(tickWide("Loop") + ui::CalcTextSize((now + name).c_str()).x + 75 * s + 3 * ui::GetStyle().ItemSpacing.x);
                 bool again = loop;

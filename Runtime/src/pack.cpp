@@ -39,6 +39,12 @@ bool hasFile(const fs::path& file) {
     std::error_code ignored;
     return inside ? packed != nullptr : fs::is_regular_file(file, ignored);
 }
+uint64_t fileSize(const fs::path& file) {
+    auto [inside, packed] = placeOf(file);
+    std::error_code gone;
+    const auto size = inside ? packed ? packed->size : 0 : uint64_t(fs::file_size(file, gone));
+    return gone ? 0 : size;
+}
 std::string readFile(const fs::path& file, bool text) {
     auto fail = [&](const char* why) { throw std::runtime_error(why + file.string()); };
     auto [inside, packed] = placeOf(file);

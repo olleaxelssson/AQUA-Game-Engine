@@ -930,6 +930,17 @@ int run(int argc, char** argv) {
         // stb decodes RGBE with half-step rounding, so the stored value is 128.5 / 32.
         CHECK(std::abs(flat.sh[0][0] - 4.0156f * 3.14159265f) < .05f && std::abs(flat.sh[1][0]) < .05f &&
               std::abs(flat.mips[0].rgba[0] - 4.0156f) < .01f && std::abs(flat.mips[4].rgba[0] - 4.0156f) < .05f)
+        // Turned: a white column of the image goes a quarter of the way around.
+        {
+            std::ofstream strip("strip.ppm", std::ios::binary);
+            strip << "P6\n8 2\n255\n";
+            for (int i = 0; i < 16; i++)
+                strip.write(i % 8 == 1 ? "\xff\xff\xff" : "\0\0\0", 3);
+        }
+        auto lit = [](const Environment& e, int column) { return e.mips[0].rgba[size_t(64 * 256 + column * 32 + 16) * 4] > .5f; };
+        const auto straight = buildEnvironment("strip.ppm", 0u, 0u, 0u), turned = buildEnvironment("strip.ppm", 0u, 0u, 0u, 90), left = buildEnvironment("strip.ppm", 0u, 0u, 0u, -90);
+        std::filesystem::remove("strip.ppm");
+        CHECK(lit(straight, 1) && !lit(straight, 3) && lit(turned, 3) && !lit(turned, 1) && lit(left, 7) && !lit(left, 1))
         bool missing = false;
         try {
             buildEnvironment("absent.hdr", 0u, 0u, 0u);
@@ -957,7 +968,10 @@ int run(int argc, char** argv) {
         std::ifstream plain("look.level");
         std::string words((std::istreambuf_iterator<char>(plain)), {});
         plain.close();
-        CHECK(words.find("LOOK") == words.npos)
+        CHECK(words.find("LOOK") == words.npos && words.find("TURN") == words.npos)
+        skyLevel.turn = -42.5f, skyLevel.save("look.level");
+        CHECK(Level::load("look.level").turn == -42.5f)
+        skyLevel.turn = 0;
         skyLevel.look.fog = .02f;
         skyLevel.look.exposure = 1.5f;
         skyLevel.look.antialias = false;
@@ -2744,12 +2758,14 @@ int run(int argc, char** argv) {
                 p.own.memory = parts.memory(own), p.regions = world.remember();
                 p.left = {progressOf("b.level", 5, sim, parts, &world), {.level = "empty.level"}}; // Levels that wait for the player.
                 p.left[0].copies = {3};
+                p.own.memory.clips[2] = {"walk \"fast\"", 1.5f, .25f, false, 3.5f, 1, {{"run", .5f}}};
                 const size_t had = parts.running();
                 p.save("world-test/new/p.txt");
                 CHECK(parts.running() == had && !fs::exists("world-test/new/p.txt.new"))
                 auto back = Progress::load("world-test/new/p.txt");
                 CHECK(back.game == "1" && back.level == p.level && near(back.feet, {1, 2, 3}) && near(back.home, {4, 5, 6}) && back.yaw == .5f && back.kept == p.kept && back.regions.size() == 3)
                 CHECK(back.left.size() == 2 && back.left[0].level == "b.level" && back.left[0].own.poses.size() == 5 && back.left[0].regions.size() == 3 && back.left[0].copies == p.left[0].copies && back.left[0].own.memory.saved == p.own.memory.saved && back.left[1].level == "empty.level" && back.copies.empty())
+                CHECK(back.own.memory.clips.size() == 1 && back.own.memory.clips.at(2).clip == "walk \"fast\"" && back.own.memory.clips.at(2).time == 3.5f && !back.own.memory.clips.at(2).loop && back.own.memory.clips.at(2).also.at(0).part == .5f && back.left[0].own.memory.clips.empty())
                 Level l2;
                 l2.objects.assign(l.objects.begin(), l.objects.begin() + 5);
                 Physics sim2(l2);
@@ -2936,6 +2952,10 @@ int run(int argc, char** argv) {
             auto k = Keyframes::parse("length 2 # two\nkey 0 move 0 0 0 turn 0 0 0 scale 1 1 1 straight\nkey 1 move 2 0 0 turn 0 90 0 scale 2 1 1 hold\nkey 2 move 0 0 0 turn 0 360 0 scale 1 1 1 smooth\n");
             CHECK(Keyframes::parse(k.text()).text() == k.text())
             CHECK(near(k.sample(.5f).move, {1, 0, 0}) && k.sample(1.9f).move.x == 2 && std::abs(k.sample(5).turn.y - 2 * pi) < .001f)
+            auto ease = [](const char* way, float time) { return Keyframes::parse(std::string("length 1\nkey 0 move 0 0 0 turn 0 0 0 scale 1 1 1 ") + way + "\nkey 1 move 1 0 0 turn 0 0 0 scale .01 1 1 hold\n").sample(time); };
+            CHECK(ease("in", .5f).move.x == .25f && ease("out", .5f).move.x == .75f && ease("over", .7f).move.x > 1.05f && ease("over", .7f).scale.x > 0 && std::abs(ease("bounce", 1 / 2.75f).move.x - 1) < .001f && std::abs(ease("bounce", 1.5f / 2.75f).move.x - .75f) < .001f)
+            for (auto way : {"in", "out", "over", "bounce", "smooth"})
+                CHECK(std::abs(ease(way, 0).move.x) < .001f && std::abs(ease(way, .9999f).move.x - 1) < .01f)
             Transform home{{1, 1, 1}, {0, .5f, 0}, {2, 2, 2}};
             auto p = k.pose(home, 1);
             CHECK(near(p.position, {3, 1, 1}) && near(p.scale, {4, 2, 2}))
@@ -3350,6 +3370,14 @@ int run(int argc, char** argv) {
                 auto clip = loadSound("other.wav");
                 CHECK(clip.samples.size() == 4000 && std::abs(clip.samples[2000] - 16384) < 200 && std::abs(clip.samples[2001] + 8192) < 200)
             }
+            { // Half the rate: a tone of 5 kHz keeps its strength also between the samples of the file.
+                wav("other.wav", 1, 22050, 16, 2205, [](int i, int) { return .5 * std::sin(i * 2 * 3.14159265 * 5000 / 22050); });
+                auto clip = loadSound("other.wav");
+                double power[2]{};
+                for (size_t i = 100; i + 100 < clip.samples.size() / 2; i++)
+                    power[i % 2] += double(clip.samples[i * 2]) * clip.samples[i * 2];
+                CHECK(std::sqrt(power[1] / power[0]) > .9) // Straight lines: .76.
+            }
             for (auto bad : {std::string(), std::string("RIFF"), whole.substr(0, 30), whole.substr(0, 44), "x" + whole}) {
                 std::ofstream("bad.wav", std::ios::binary) << bad;
                 CHECK(rejects([] { loadSound("bad.wav"); }))
@@ -3371,6 +3399,33 @@ int run(int argc, char** argv) {
             struct Ears {
                 float left = 0, right = 0;
             };
+            { // Long music does not hold up the level. It begins when it is there.
+                wav("long.wav", 2, 44100, 16, 44100 * 60, [](int, int) { return .5; });
+                Level tune;
+                tune.objects = {thing("Music", {}, {1, 1, 1}, Body::None, {})};
+                tune.objects[0].sound = {"long.wav", SoundSource::Start::Play, true, 1, 1, 0};
+                Physics sim(tune);
+                Components parts(tune, sim);
+                const auto began = std::chrono::steady_clock::now();
+                Sounds sounds(tune, false);
+                const std::chrono::duration<double, std::milli> wait = std::chrono::steady_clock::now() - began;
+                std::vector<float> out(1470);
+                bool heard = false;
+                for (int i = 0; i < 1000 && !heard; i++) {
+                    sounds.update(parts, sim.matrices(), {});
+                    std::fill(out.begin(), out.end(), 0.f), sounds.mix(out.data(), 735);
+                    heard = out[1000] > .3f;
+                    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                }
+                std::cout << "A minute of music held up the start for " << wait.count() << " ms\n";
+                CHECK(heard && sounds.playing() == 1 && wait.count() < 100)
+                std::ofstream("long.wav", std::ios::binary) << std::string(2'000'000, 'x'); // Not a sound: the level goes on without it.
+                Sounds broken(tune, false);
+                for (int i = 0; i < 1000 && broken.playing(); i++)
+                    broken.update(parts, sim.matrices(), {}), std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                CHECK(broken.playing() == 0)
+                fs::remove("long.wav");
+            }
             Camera ear;
             ear.eye = {0, 1, 0}, ear.target = {0, 1, 1};
             auto hear = [&](Sounds& s) { // The second block: the first one fades to the new place.
@@ -3486,6 +3541,17 @@ int run(int argc, char** argv) {
                 std::vector<float> out(88200);
                 sounds.mix(out.data(), 44100);
                 CHECK(sounds.playing() == 0) // Each played once.
+                sounds.play(1, 1), hear(sounds), hear(sounds);
+                const float one = hear(sounds).left;
+                sounds.play(1, 1);
+                CHECK(sounds.playing() == 2) // The first one goes on to its end.
+                hear(sounds);
+                CHECK(hear(sounds).left > one * 1.2f)
+                for (int i = 0; i < 9; i++)
+                    sounds.play(1, 1), hear(sounds), hear(sounds);
+                CHECK(sounds.playing() == 4)
+                sounds.play(1, 0), hear(sounds);
+                CHECK(sounds.playing() == 0)
             }
             fs::create_directories("sound-test/a");
             fs::copy_file("tone.wav", "sound-test/a/tone.wav", fs::copy_options::overwrite_existing);
@@ -3755,6 +3821,8 @@ int run(int argc, char** argv) {
                 for (int i = 0; i < 240; i++)
                     sim.step(1 / 120.f);
                 CHECK(sim.position(3).x < -.7f && sim.position(3).y > 5.2f)
+                const auto trunks = solidTrunks(wood.objects[0], wood);
+                CHECK(trunks.size() == 1 && trunks[0].at.x == 10 && std::abs(trunks[0].radius - .5f) < .001f && std::abs(trunks[0].half - 2.5f) < .001f && std::abs(trunks[0].middle - .5f) < .001f)
             }
             // Many: the time matters, because each Play makes the shape.
             flatland = Terrain(256, 1000);

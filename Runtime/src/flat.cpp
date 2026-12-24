@@ -310,7 +310,7 @@ struct Sprite : Behaviour {
 struct Tiles : Behaviour {
     explicit Tiles(const Component& c) { TileMap(c.text); } // Reports a bad map.
 };
-struct OneWay : Behaviour { // Character asks for it by its name.
+struct OneWay : Behaviour { // Character and Physics ask for it by its name.
     explicit OneWay(const Component&) {}
 };
 struct SpriteAnimation : Behaviour {
@@ -442,7 +442,7 @@ std::vector<ComponentType> flatTypes() {
          Needs::Still,
          makeBehaviour<Tiles>},
         {"OneWay",
-         "The player jumps through it from below and stands on it. In a 2D level, down and jump goes down through it. For a Static body, also of Tiles",
+         "The player and moving bodies come through it from below and stand on it. In a 2D level, down and jump goes down through it. For a Static body, also of Tiles",
          {},
          Needs::Solid,
          makeBehaviour<OneWay>},

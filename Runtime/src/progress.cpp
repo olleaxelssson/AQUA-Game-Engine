@@ -34,6 +34,14 @@ struct Out {
         f << m.sent.size() << " ";
         for (auto& [channel, count] : m.sent)
             f << channel << " " << count << " ";
+        if (m.clips.empty())
+            return;
+        f << "\nCLIPS " << m.clips.size();
+        for (auto& [n, l] : m.clips) {
+            f << "\n" << n << " " << std::quoted(l.clip) << " " << l.loop << " ", put(l.speed), put(l.fade), put(l.time), f << l.also.size() << " ";
+            for (auto& a : l.also)
+                f << std::quoted(a.clip) << " ", put(a.part);
+        }
     }
     void state(const Progress& p) {
         put(p.own);
@@ -114,6 +122,20 @@ struct In {
         for (size_t n = count(); n--;) {
             int channel = whole(1, INT_MAX);
             m.sent[channel] = whole(-100000, 100000);
+        }
+        const auto here = f.tellg();
+        std::string next;
+        if (!(f >> next) || next != "CLIPS") { // An older file, or nothing plays.
+            f.clear(), f.seekg(here);
+            return p;
+        }
+        for (size_t n = count(); n--;) {
+            auto& l = m.clips[object()];
+            l.clip = quoted(), l.loop = whole(0, 1), l.speed = number(), l.fade = number(), l.time = number();
+            for (size_t k = count(); k--;) {
+                auto name = quoted();
+                l.also.push_back({name, number()});
+            }
         }
         return p;
     }

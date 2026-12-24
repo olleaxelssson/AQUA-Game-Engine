@@ -90,12 +90,13 @@
     }
     // Outlines of the real collision shapes, in the object's scaled space. Made once for each model, shape and size.
     struct Outline {
-        std::vector<Vec3> points;
+        std::future<std::vector<Vec3>> job;
+        std::vector<Vec3> points; // Empty until the job is done.
         std::string error;
     };
     static constexpr const char* shapeNames[] = {"auto", "box", "sphere", "capsule", "hull", "mesh"};
     std::map<std::string, Outline> outlines;
-    const Outline& outline(const Object& o) {
+    const Outline& outline(const Object& o, bool wait = false) {
         auto& s = o.transform.scale;
         auto key = std::format("{} {} {} {} {}", int(o.collider), s.x, s.y, s.z, o.model);
         if (auto& p = o.customShape)
@@ -103,17 +104,125 @@
                                p->rotation.x, p->rotation.y, p->rotation.z, p->size.x, p->size.y, p->size.z);
         if (auto* tiles = findComponent(o, "Tiles"))
             key += tiles->text;
-        if (auto it = outlines.find(key); it != outlines.end())
-            return it->second;
-        if (outlines.size() > 256) // Dragging a size makes a new outline each frame.
-            outlines.clear();
-        auto& out = outlines[key];
-        try {
-            out.points = colliderEdges(o); // shortcut: on the UI thread, move to a job if large models make it wait.
-        } catch (const std::exception& e) {
-            out.error = e.what();
+        auto it = outlines.find(key);
+        const bool fresh = it == outlines.end();
+        if (fresh) {
+            if (outlines.size() > 256) // Dragging a size makes a new outline each frame.
+                outlines.clear();
+            it = outlines.try_emplace(key).first;
+            it->second.job = jobs.run([o] { return colliderEdges(o); });
         }
+        auto& out = it->second;
+        if (!out.job.valid())
+            return out;
+        if (wait)
+            out.job.wait();
+        // Most shapes are ready at once, so they do not blink while a size changes.
+        if (out.job.wait_for(std::chrono::milliseconds(fresh ? 4 : 0)) == std::future_status::ready)
+            try {
+                out.points = out.job.get();
+            } catch (const std::exception& e) {
+                out.error = e.what();
+            }
         return out;
+    }
+    // The solid trunks of the plants of a terrain, for the Colliders overlay.
+    struct Trunks {
+        std::shared_ptr<const Terrain> of;
+        uint64_t revision = 0;
+        std::vector<Trunk> all;
+    };
+    std::map<int, Trunks> trunks;
+    void trunkLines(int i, const Matrix& pose, ImU32 color) {
+        auto& o = level.objects[i];
+        auto& t = trunks[i];
+        if (t.of != o.terrain || t.revision != revision)
+            t = {o.terrain, revision, solidTrunks(o, level)};
+        // shortcut: only near the eye, as each has many lines; use a line mesh to see a whole forest.
+        constexpr float reach = 40;
+        for (auto& one : t.all) {
+            const auto foot = along(pose, one.at);
+            if (length(foot - lens.eye) > reach)
+                continue;
+            const Vec3 up{0, one.half, 0}, middle = foot + Vec3{0, one.middle, 0}, x{one.radius, 0, 0}, z{0, 0, one.radius};
+            circle(middle + up, x, z, color), circle(middle - up, x, z, color);
+            for (Vec3 side : {x, -x, z, -z})
+                line(middle - up + side, middle + up + side, color);
+        }
+    }
+    // What the Region components load, as boxes around each object of those levels.
+    bool showRegions = false;
+    struct RegionBox {
+        Matrix pose; // Before the place of the Region.
+        Vec3 center, half;
+    };
+    struct RegionBoxes {
+        fs::file_time_type time{};
+        std::future<std::vector<RegionBox>> job;
+        std::vector<RegionBox> all;
+        std::string error;
+    };
+    std::map<std::string, RegionBoxes> regionBoxes; // By file.
+    static std::vector<RegionBox> boxesOf(const std::string& path) {
+        const auto from = Level::load(path);
+        const auto poses = from.matrices();
+        std::map<std::string, std::pair<Vec3, Vec3>> sizes; // Center and half of a model.
+        std::vector<RegionBox> out;
+        for (size_t i = 0; i < poses.size(); i++) {
+            auto& o = from.objects[i];
+            if (o.terrain) {
+                auto [lo, hi] = std::minmax_element(o.terrain->heights.begin(), o.terrain->heights.end());
+                out.push_back({poses[i], {0, (*lo + *hi) / 2, 0}, {o.terrain->size / 2, (*hi - *lo) / 2, o.terrain->size / 2}});
+            } else if (!o.model.empty() && o.visible) {
+                auto [it, fresh] = sizes.try_emplace(o.model);
+                if (fresh) {
+                    Vec3 lo{INFINITY, INFINITY, INFINITY}, hi = -lo;
+                    for (auto& v : readModel(o.model))
+                        lo = {std::min(lo.x, v.pos.x), std::min(lo.y, v.pos.y), std::min(lo.z, v.pos.z)}, hi = {std::max(hi.x, v.pos.x), std::max(hi.y, v.pos.y), std::max(hi.z, v.pos.z)};
+                    it->second = {(lo + hi) * .5f, (hi - lo) * .5f};
+                }
+                if (std::isfinite(it->second.second.x))
+                    out.push_back({poses[i], it->second.first, it->second.second});
+            }
+        }
+        releaseImports();
+        // shortcut: at most 500 boxes, the largest; a picture of the region if that shows too little.
+        auto size = [](const RegionBox& b) { return length(along(b.pose, b.half, 0)); };
+        std::sort(out.begin(), out.end(), [&](auto& a, auto& b) { return size(a) > size(b); });
+        out.resize(std::min<size_t>(out.size(), 500));
+        return out;
+    }
+    void regionLines(const std::vector<Matrix>& poses) {
+        if (!showRegions || sim)
+            return;
+        for (size_t i = 0; i < level.objects.size(); i++)
+            for (auto& c : level.objects[i].components)
+                if (c.type == "Region" && !c.file.empty()) {
+                    auto& r = regionBoxes[c.file];
+                    std::error_code gone;
+                    const auto time = fs::last_write_time(c.file, gone);
+                    if (!r.job.valid() && r.time != time)
+                        r.time = time, r.job = jobs.run([file = c.file] { return boxesOf(file); });
+                    if (r.job.valid() && r.job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+                        r.all.clear(), r.error.clear();
+                        try {
+                            r.all = r.job.get();
+                        } catch (const std::exception& e) {
+                            r.error = e.what();
+                        }
+                    }
+                    constexpr auto color = IM_COL32(150, 190, 255, 170);
+                    const auto at = along(poses[i], {});
+                    for (auto& b : r.all) {
+                        auto m = b.pose;
+                        m.m[12] += at.x, m.m[13] += at.y, m.m[14] += at.z;
+                        boxLines(m, b.center, b.half, color);
+                    }
+                    auto wide = c.values.find("distance");
+                    const float reach = wide == c.values.end() ? findComponent(c.type)->fields[0].value : wide->second;
+                    circle(at, {reach, 0, 0}, {0, 0, reach}, IM_COL32(150, 190, 255, 255));
+                    note(at, fs::path(c.file).stem().string() + (r.error.empty() ? "" : ": " + r.error), IM_COL32(150, 190, 255, 255));
+                }
     }
     static constexpr const char* jointNames[] = {"weld", "ball", "hinge", "slider", "rope", "configurable"};
     static void setBody(Object& o, Body body) {
@@ -228,7 +337,9 @@
             if (showBounds && info && shown(i))
                 boxLines(poses[i], info->center, info->extent,
                          selection.contains(i) ? IM_COL32(255, 214, 92, 255) : IM_COL32(190, 200, 215, 110));
-            if (showColliders && o.body != Body::None && !o.terrain) { // Terrain collides where it is drawn.
+            if (showColliders && o.body != Body::None && o.terrain) // The ground collides where it is drawn.
+                trunkLines(i, poses[i], IM_COL32(90, 235, 205, 255));
+            if (showColliders && o.body != Body::None && !o.terrain) {
                 auto color = o.trigger ? IM_COL32(240, 110, 240, 255) : o.body == Body::Dynamic ? IM_COL32(255, 165, 70, 255) : IM_COL32(90, 235, 205, 255);
                 constexpr auto activeColor = IM_COL32(255, 215, 72, 255);
                 int slot = 0;
@@ -265,6 +376,7 @@
         }
         jointLines(poses);
         walkLines(poses);
+        regionLines(poses);
         if (showLights) {
             auto toSun = unit(level.sun);
             line(view.target, view.target + toSun * 3, IM_COL32(255, 225, 120, 255), 2.5f);
@@ -693,6 +805,7 @@
         session("colliders", &showColliders, 0, 1, "Collision shapes overlay");
         session("joints", &showJoints, 0, 1, "Joints overlay");
         session("bounds", &showBounds, 0, 1, "Bounding boxes overlay");
+        session("regions", &showRegions, 0, 1, "Regions overlay");
         session("lights", &showLights, 0, 1, "Lights overlay");
         session("names", &showNames, 0, 1, "Object names overlay");
         session("air", &showAir, 0, 1, "The time of Day and the rain of Weather while nothing plays");
@@ -1542,7 +1655,7 @@
             }
             uses[o.model]++;
             if (o.body != Body::None && o.collider != Collider::Auto)
-                if (auto& e = outline(o).error; !e.empty())
+                if (auto& e = outline(o, true).error; !e.empty())
                     problem(i, e);
             if (failed.contains(o.model))
                 problem(i, "the model did not load");
@@ -1663,6 +1776,9 @@
         ui::MenuItem("Joints", nullptr, &showJoints);
         ui::MenuItem("Bounding boxes", nullptr, &showBounds);
         ui::MenuItem("Walkable floor and routes", nullptr, &showWalkable);
+        ui::MenuItem("Regions", nullptr, &showRegions);
+        check.mark("overlay regions");
+        ui::SetItemTooltip("What each Region loads, as boxes, and how near the player must be");
         ui::MenuItem("Lights", nullptr, &showLights);
         ui::MenuItem("Names", nullptr, &showNames);
         ui::MenuItem("Time and weather", nullptr, &showAir);

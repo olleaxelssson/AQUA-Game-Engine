@@ -22,6 +22,16 @@ Object thing(const char* name, Vec3 at, Vec3 scale, Body body, std::vector<Compo
     return o;
 }
 Object trigger(Object o) { return o.trigger = true, o; }
+int copiesWanted = 0;
+struct CopyTest : Behaviour {
+    explicit CopyTest(const Component&) {}
+    void update(float) override {
+        for (; copiesWanted; copiesWanted--)
+            world->copy(1);
+    }
+    void made(size_t object) override { world->show(object, false); }
+};
+Script copyTest({"CopyTest", "Makes copies of object 1", {}, ComponentType::Needs::Nothing, makeBehaviour<CopyTest>});
 const Component life = part("HealthComponent", {{"who", 1}, {"most", 100}});
 struct Game { // A floor, the player at the start, and the objects, which begin with number 1.
     Level level;
@@ -598,6 +608,32 @@ void copies() {
         g.goOn(start, saved), g.play(5);
         CHECK(g.level.objects.size() == 8 && !g.gone(1) && g.gone(4) && !g.gone(6) && !g.gone(7) && length(g.at(6) - was) < .001f && g.sim->raycast(was + Vec3{0, 5, 0}, {0, -1, 0}, 10)->object == 6);
     }
+    { // A copy goes for good, and the next one gets its place. The others stay as they are, also on another day.
+        g.parts->discard(4), g.play(1);
+        CHECK(g.world->copies().first == std::vector<int>({1}) && !g.gone(6) && g.level.objects[6].name == "Wall");
+        const auto was = g.at(6);
+        const auto saved = g.leave();
+        CHECK(saved.copies == std::vector<int>({1}));
+        g.goOn(start, saved), g.play(5);
+        CHECK(g.level.objects.size() >= 6 && g.level.objects[5].parent == 4 && length(g.at(4) - was) < .001f);
+    }
+    {
+        Game r({wall, flag, thing("Maker", {}, {1, 1, 1}, Body::None, {part("CopyTest")})});
+        const auto make = [&](int count) { copiesWanted = count, r.play(2); };
+        make(2);
+        CHECK(r.level.objects.size() == 8 && r.level.objects[7].parent == 6);
+        r.parts->discard(4), r.play(1);
+        CHECK(r.level.objects[4].name == "(empty)" && r.world->copies().first == std::vector<int>({1}));
+        make(1);
+        CHECK(r.level.objects.size() == 8 && r.level.objects[4].name == "Wall" && r.level.objects[5].parent == 4 && r.level.objects[7].parent == 6);
+        for (int i = 0; i < 50; i++)
+            r.parts->discard(4), r.play(1), make(1);
+        CHECK(r.level.objects.size() == 8 && r.world->copies().second.size() == 4);
+        r.parts->bring(4, {5, .5f, 5}), r.play(2);
+        CHECK(r.sim->raycast({5, 5, 5}, {0, -1, 0}, 10)->object == 4 && !r.gone(5));
+        r.parts->discard(1), r.play(1); // Not a copy: it only hides.
+        CHECK(r.gone(1) && r.level.objects[1].name == "Wall");
+    }
     std::filesystem::remove("scripts-test.txt");
     {
         const auto began = std::chrono::steady_clock::now();
@@ -678,6 +714,16 @@ void crowds() {
         for (int i = 0; i < 80; i++)
             g.play(10), least = std::min(least, closest(g, 1));
         CHECK(least > .7f && g.at(1).z < 4 && g.at(5).z < 6);
+    }
+    { // Many on a large field: each looks only at those near it.
+        std::vector<Object> all{thing("Area", {}, {1, 1, 1}, Body::None, {part("Navigation", {{"width", 120}, {"depth", 120}})}), mark("East", {55, 0, 0}), mark("West", {-55, 0, 0})};
+        for (int i = 0; i < 1000; i++)
+            all.push_back(walker({-48 + float(i % 32) * 3, .9f, -48 + float(i / 32) * 3}, i % 2 ? "West" : "East"));
+        Game g(all, {90, 0, 90});
+        g.play(5); // Their ways.
+        const auto began = std::chrono::steady_clock::now();
+        g.play(60);
+        std::cout << "1000 walkers: " << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count() / 60 << " ms for each step\n";
     }
     {
         std::vector<Object> all{floor, mark("East", {12, 0, 0}), mark("West", {-12, 0, 0})};

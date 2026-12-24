@@ -9,6 +9,7 @@
 #include <engine/flat.hpp>
 #include <engine/states.hpp>
 #include <engine/story.hpp>
+#include <engine/words.hpp>
 #include <engine/navigation.hpp>
 #include <engine/simulation.hpp>
 #include <engine/log.hpp>
@@ -36,6 +37,7 @@
 #include <cmath>
 #include <fstream>
 #include "../Runtime/host/film.hpp"
+#include "../Runtime/host/fonts.hpp"
 #include "../Runtime/host/interface.hpp"
 #include "../Runtime/host/poses.hpp"
 #include "../Runtime/host/rumble.hpp"
@@ -153,10 +155,10 @@ struct Studio : entry::AppI {
     };
     struct Thumb {
         Sources sources;
+        int seen = 0; // The frame that drew it last.
         std::future<Image> job;
         bgfx::TextureHandle texture = BGFX_INVALID_HANDLE;
     };
-    // shortcut: thumbnails are never evicted; add an LRU if projects grow past a few thousand images.
     std::map<std::string, Thumb> thumbs;
     // Rendered previews for models, prefabs and materials. A separate Lighting keeps preview assets from
     // evicting the open level's. One preview loads and renders at a time.
@@ -167,12 +169,27 @@ struct Studio : entry::AppI {
     };
     struct Preview {
         Sources sources;
+        int seen = 0;
         std::future<PreviewScene> job;
         bgfx::FrameBufferHandle target = BGFX_INVALID_HANDLE;
         bool wide = false;     // Of a level, for the hub.
         const char* kind = ""; // Of that level: 2D or 3D.
     };
-    std::map<std::string, Preview> previews; // shortcut: never evicted, like thumbs.
+    std::map<std::string, Preview> previews;
+    void dropPictures() { // Those that were not on the screen for a while, when there are many.
+        auto old = [&](auto& all, auto handle) {
+            if (all.size() > 500)
+                std::erase_if(all, [&](auto& entry) {
+                    auto& [path, picture] = entry;
+                    if (picture.seen + 300 > ui::GetFrameCount() || picture.job.valid() || path == previewing)
+                        return false;
+                    if (bgfx::isValid(picture.*handle))
+                        bgfx::destroy(picture.*handle);
+                    return true;
+                });
+        };
+        old(thumbs, &Thumb::texture), old(previews, &Preview::target);
+    }
     std::optional<Lighting> previewGpu;
     std::string previewing;
     PreviewScene previewScene;
@@ -186,6 +203,12 @@ struct Studio : entry::AppI {
     bool dirty() const { return revision != savedRevision; }
     // Scenes open in tabs. The active scene lives in Studio's own members (level, undo, file, selection,
     // camera); scenes[active] is only a placeholder until another tab is chosen.
+    // An undo step that also wrote a file: Apply to prefab. Undo and redo write it again.
+    struct FileStep {
+        size_t at; // Of the level before it, in the undo list.
+        std::string path, before, after;
+    };
+    std::vector<FileStep> fileSteps;
     struct Scene {
         int id = 0;
         Level level;
@@ -198,6 +221,7 @@ struct Studio : entry::AppI {
         float angle = .32f, elevation = .38f, distance = 10;
         int plantLimit = int(Terrain::mostPlants);
         GrassSettings grass;
+        std::vector<FileStep> fileSteps;
         bool dirty() const { return revision != savedRevision; }
     };
     std::vector<Scene> scenes{Scene{}};
@@ -226,6 +250,26 @@ struct Studio : entry::AppI {
             return {};
         info("studio", "Found unsaved changes in {}", kept);
         return kept;
+    }
+    // A scene that was lost before it had a name has only its autosave. Opens a tab for one of them, which asks to recover it.
+    void offerLost() {
+        if (!recovery.empty() || (automated && !check.enabled))
+            return;
+        std::error_code gone;
+        std::set<std::string> lost;
+        for (fs::directory_iterator it(".", gone), end; !gone && it != end; it.increment(gone))
+            if (auto name = it->path().filename().string(); name.starts_with("Untitled") && name.ends_with(".level.autosave"))
+                lost.insert(name.substr(0, name.size() - 9));
+        for (auto& name : lost) {
+            bool open = samePath(file, name);
+            for (int i = 0; i < int(scenes.size()); i++)
+                open |= i != active && samePath(scenes[size_t(i)].file, name);
+            if (open || unsavedWork(name).empty())
+                continue;
+            addScene(newScene(), name, 0);
+            recovery = name + ".autosave";
+            return;
+        }
     }
     void dropAutosave() const {
         std::error_code ignored;
@@ -416,14 +460,16 @@ struct Studio : entry::AppI {
         while (undo.size() >= 80 || (!undo.empty() && kept > 20 * maxObjects)) {
             kept -= undo.front().objects.size();
             undo.erase(undo.begin());
+            std::erase_if(fileSteps, [](auto& f) { return !f.at--; });
         }
+        std::erase_if(fileSteps, [&](auto& f) { return f.at >= undo.size(); }); // They could only be done again.
         undo.push_back(std::move(old));
         redo.clear();
         ++revision;
     }
     Scene stash() {
         return {scenes[active].id, std::move(level), std::move(undo), std::move(redo), file, selected, selection,
-                revision, savedRevision, autosavedRevision, camera, angle, elevation, distance, plantLimit, grass};
+                revision, savedRevision, autosavedRevision, camera, angle, elevation, distance, plantLimit, grass, std::move(fileSteps)};
     }
     void restore(Scene scene, bool load = true) {
         finishShapeEdit();
@@ -444,6 +490,7 @@ struct Studio : entry::AppI {
         distance = scene.distance;
         plantLimit = scene.plantLimit;
         grass = scene.grass;
+        fileSteps = std::move(scene.fileSteps);
         if (load)
             gpu->request(level, jobs);
     }
@@ -594,6 +641,7 @@ struct Studio : entry::AppI {
         redo.clear();
         markSaved(next.level);
         recovery = unsavedWork(file);
+        offerLost();
         if (next.file.extension() != ".aqua-proj")
             try {
                 next.save(); // Gives an earlier project its .aqua-proj file.
@@ -938,6 +986,12 @@ struct Studio : entry::AppI {
             removeState();
         else if (storyFocused && !sim && ui::IsKeyPressed(ImGuiKey_Delete, false))
             removeStep();
+        else if (animFocused && !animPath.empty() && !sim && ui::IsKeyPressed(ImGuiKey_Delete, false))
+            removeKeys();
+        else if (animFocused && !animPath.empty() && !sim && ctrl && ui::IsKeyPressed(ImGuiKey_C, false))
+            copyAnimKeys();
+        else if (animFocused && !animPath.empty() && !sim && ctrl && ui::IsKeyPressed(ImGuiKey_V, false))
+            pasteAnimKeys();
         else if ((animFocused || artFocused) && ui::IsKeyPressed(ImGuiKey_Delete, false)) // Not the object behind the panel.
             return;
         else if (cutFocused && cut && ctrl && ui::IsKeyPressed(ImGuiKey_S, false))
@@ -948,6 +1002,10 @@ struct Studio : entry::AppI {
             cutTravel(cutRedo, cutUndo);
         else if (cutFocused && cut && ui::IsKeyPressed(ImGuiKey_Delete, false))
             removeKey();
+        else if (cutFocused && cut && ctrl && ui::IsKeyPressed(ImGuiKey_C, false))
+            copyKeys();
+        else if (cutFocused && cut && ctrl && ui::IsKeyPressed(ImGuiKey_V, false))
+            pasteKeys();
         else if (ctrl && ui::IsKeyPressed(ImGuiKey_C, false))
             copyObjects();
         else if (ctrl && ui::IsKeyPressed(ImGuiKey_V, false))
@@ -988,6 +1046,7 @@ struct Studio : entry::AppI {
                 fs::remove(recovery, ignored);
                 recovery.clear();
                 ui::CloseCurrentPopup();
+                offerLost();
                 break;
             }
             case 1:
@@ -998,6 +1057,7 @@ struct Studio : entry::AppI {
                 info("studio", "Recovered {}", recovery);
                 recovery.clear();
                 ui::CloseCurrentPopup();
+                offerLost();
             }
         }
         if (pendingAction && !ui::IsPopupOpen("Unsaved changes"))
@@ -1123,9 +1183,26 @@ struct Studio : entry::AppI {
         selected = i;
     }
     std::vector<int> chosen() const { return {selection.begin(), selection.end()}; }
+    static void writeWhole(const fs::path& path, const std::string& bytes) { // The old file stays until the new one is complete.
+        auto fresh = path;
+        fresh += ".tmp";
+        std::ofstream to(fresh, std::ios::binary);
+        if (!(to << bytes) || !to.flush())
+            throw std::runtime_error("Cannot write " + path.string());
+        to.close();
+        fs::rename(fresh, path);
+    }
     void travel(std::vector<Level>& a, std::vector<Level>& b) {
         if (a.empty())
             return;
+        const bool back = &a == &undo;
+        for (auto& f : fileSteps)
+            if (f.at == undo.size() - back)
+                attempt([&] {
+                    if (readFile(f.path) != (back ? f.after : f.before))
+                        throw std::runtime_error(fs::path(f.path).filename().string() + " was changed later, so it stays as it is");
+                    writeWhole(f.path, back ? f.before : f.after);
+                });
         ++revision;
         folded.clear();
         gpu->request(a.back(), jobs);
@@ -1229,6 +1306,7 @@ struct Studio : entry::AppI {
     bgfx::TextureHandle thumbnailFor(const std::string& path) {
         auto [it, added] = thumbs.try_emplace(path);
         auto& t = it->second;
+        t.seen = ui::GetFrameCount();
         if (added || (!t.job.valid() && t.sources.changed())) {
             int running = 0;
             for (auto& [p, other] : thumbs)
@@ -1315,10 +1393,10 @@ struct Studio : entry::AppI {
         gpu->request(level, jobs);
         message = "Renamed to " + name;
     }
-    // Moves a file to the Recycle Bin. Automated runs delete it, so tests leave nothing in the bin.
+    // Moves a file, or a folder with all in it, to the Recycle Bin. Automated runs delete it, so tests leave nothing in the bin.
     void recycle(const fs::path& file) {
         if (automated) {
-            fs::remove(file);
+            fs::remove_all(file);
             return;
         }
         std::wstring from = fs::absolute(file).wstring();
@@ -1326,7 +1404,8 @@ struct Studio : entry::AppI {
         SHFILEOPSTRUCTW op{};
         op.wFunc = FO_DELETE;
         op.pFrom = from.c_str();
-        op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI;
+        // Windows asks when it is too large for the bin.
+        op.fFlags = FOF_ALLOWUNDO | FOF_WANTNUKEWARNING | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI;
         if (SHFileOperationW(&op) != 0 || op.fAnyOperationsAborted)
             throw std::runtime_error("Cannot move " + file.filename().string() + " to the Recycle Bin");
     }
@@ -1456,6 +1535,7 @@ struct Studio : entry::AppI {
     bgfx::TextureHandle previewFor(const std::string& path) {
         auto [it, added] = previews.try_emplace(path);
         auto& p = it->second;
+        p.seen = ui::GetFrameCount();
         auto shown = [&] { return bgfx::isValid(p.target) ? bgfx::getTexture(p.target) : bgfx::TextureHandle BGFX_INVALID_HANDLE; };
         if (added || (!p.job.valid() && path != previewing && p.sources.changed())) {
             int running = 0;
@@ -1497,6 +1577,7 @@ struct Studio : entry::AppI {
     }
     // Once per frame: start the next ready preview's loads, or render the one whose loads finished.
     void updatePreviews() {
+        dropPictures();
         if (previews.empty())
             return;
         if (!previewGpu)
@@ -1788,7 +1869,7 @@ struct Studio : entry::AppI {
 #include "hierarchy.inl"
 #include "workspace.inl"
     void vectorFields(const char* mark, const char* label, Vec3& v, float speed, bool scale = false) {
-        axes(label, &v.x, speed, scale ? .05f : 0, scale ? 100.f : 0, "%.2f", [&](int i) {
+        axes(label, &v.x, speed, scale ? .01f : 0, scale ? 10000.f : 0, "%.2f", [&](int i) {
             changed();
             check.mark(std::string(mark) + "XYZ"[i]);
             ui::SetItemTooltip("%s  /  %c", label, "XYZ"[i]);
@@ -1839,7 +1920,9 @@ struct Studio : entry::AppI {
                         if (ui::MenuItem("Apply to prefab"))
                             run = [this] { // Writes this instance to the file and updates all instances.
                                 auto& o = level.objects[selected];
+                                FileStep step{0, fs::absolute(o.prefab).string(), readFile(o.prefab)};
                                 savePrefab(level, selected, o.prefab);
+                                step.after = readFile(o.prefab);
                                 Level next = level;
                                 linkPrefab(next, selected, o.prefab);
                                 refreshPrefabs(next, false);
@@ -1849,6 +1932,7 @@ struct Studio : entry::AppI {
                                     if (std::pair{next.objects[i].name, next.objects[i].prefab} == key)
                                         found = i;
                                 replace(std::move(next), found);
+                                step.at = undo.size() - 1, fileSteps.push_back(std::move(step));
                                 message = "Applied to " + fs::path(key.second).filename().string();
                             };
                         check.mark("apply prefab");
@@ -1905,7 +1989,7 @@ struct Studio : entry::AppI {
                 vectorFields("Rotation", "Rotation (rad)", t.rotation, .015f);
                 if (o.model == "@sphere") {
                     field("Scale");
-                    if (ui::DragFloat("##scale", &t.scale.x, .02f, .05f, 100, "%.2f",
+                    if (ui::DragFloat("##scale", &t.scale.x, .02f, .01f, 10000, "%.2f",
                                       ImGuiSliderFlags_AlwaysClamp))
                         t.scale.z = t.scale.y = t.scale.x;
                     changed();
@@ -2141,6 +2225,11 @@ struct Studio : entry::AppI {
                     changed();
                 }
             }
+            else {
+                slider("##turn", &level.turn, -180, 180, "Turned  %.0f deg", ImGuiSliderFlags_AlwaysClamp); // Built again as the colors are.
+                check.mark("environment turn");
+                changed();
+            }
             if (ui::Button("Environment...")) {
                 auto file = pickFile(environments);
                 if (!file.empty()) {
@@ -2272,7 +2361,7 @@ struct Studio : entry::AppI {
                 auto next = decompose(local);
                 (tool == 1 ? recorded->position : tool == 2 ? recorded->rotation : recorded->scale) = tool == 1 ? next.position : tool == 2 ? next.rotation : next.scale;
                 animChange();
-                animKey = int(anim.set(level.objects[selected].transform, animTime, *recorded));
+                pickKey(int(anim.set(level.objects[selected].transform, animTime, *recorded)));
                 return true;
             }
             if (!dragging) {
@@ -2588,7 +2677,7 @@ struct Studio : entry::AppI {
             pick(poses);
         } else if (auto through = cutFrame(poses))
             shownCamera = *through;
-        else if (!walker && !(sim && screens.menu()) && !pickForStory(poses) && !sculpt(poses, float(bx::toSeconds<double>(timer.getDeltaTime()))) && !paintTiles(poses) && !gizmo(poses))
+        else if (!walker && !(sim && screens.menu()) && !pickForStory(poses) && !sculpt(poses, float(bx::toSeconds<double>(timer.getDeltaTime()))) && !paintTiles(poses) && !dragScreen() && !gizmo(poses))
             pick(poses);
         if (parts)
             if (parts->film()) {

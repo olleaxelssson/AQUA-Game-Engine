@@ -56,8 +56,8 @@ $features=@(
       clicked='(?ms)^PREFABS 1\r?$.*^-1 0 "Foot"\r?$'
       moves={param($p) $p['Sign'][0] -gt 4.5 -and $p['Blue lamp'][0] -eq 0}}
     @{name='Settings';frame=60;edit='select Title','component Text text "Game settings" size 40';has='(?m)^TEXTS \d+$','(?m)^\d+ 0 "Game settings"$'
-      click='Door switch';clicks='transform|material|slide:value x|Undo|slide:value y|text Toggle|type: now|Save|Play|key:Tab|screen Door switch'
-      clicked='(?m) Toggle .* x 32 y (?!264$)','(?m)^\d+ 0 "Open.* now.*"$'
+      click='Door switch';clicks='transform|material|slide:value x|Undo|slide:value y|text Toggle|type: now|slide:screen Title|Save|Play|key:Tab|screen Door switch'
+      clicked='(?m)^11 Text .*x [1-9]\d* y 20\r?$','(?m) Toggle .* x 32 y (?!264$)','(?m)^\d+ 0 "Open.* now.*"$'
       moves={param($p) [Math]::Abs($p['Door'][1]-1.5) -lt .01}}
     @{name='Joints';frame=150;edit='select Cart','axis move z -1 1 position 0.5 200'
       has='(?m)^AXES 4$','(?m)^7 0  1 0 3 2 1 500 2 1  0 0 0 0 0 1000 2 1  1 -1 1 1 0.5 200 2 1 '

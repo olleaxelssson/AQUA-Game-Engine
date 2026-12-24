@@ -58,7 +58,7 @@ A terrain can have up to 200,000 plants: copies of a few objects that stand on t
 - The whole field is drawn with full detail at each distance.
 - The heights are in the level file. A field with 256 cells adds about 1.2 MB.
 - An older build of Studio cannot open a level with terrain or plants.
-- A solid trunk always stands straight up, and **Overlays → Colliders** does not show it.
+- A solid trunk always stands straight up. **Overlays → Colliders** shows the trunks that are less than 40 m from the eye.
 - An older build of Studio cannot open a level with solid plants.
 - All plants of one kind move together when a script turns their object.
 - The size of a plant does not change its spacing.

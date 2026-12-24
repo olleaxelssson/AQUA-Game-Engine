@@ -408,22 +408,56 @@
         return names ? &names->clips : nullptr;
     }
     std::vector<std::string> fileChoices; // While the list is open.
+    void findFiles(const std::string& types) { // Of the project. types: such as ".wav.mp3".
+        fileChoices.clear();
+        std::error_code ec;
+        int visited = 0;
+        for (fs::recursive_directory_iterator it(filesBase(), fs::directory_options::skip_permission_denied, ec), end; !ec && it != end && ++visited < 20000; it.increment(ec))
+            if (it->path().filename().string().starts_with("."))
+                it.disable_recursion_pending();
+            else if (auto type = extension(it->path().string()); !type.empty() && (types + ".").find(type + ".") != std::string::npos)
+                fileChoices.push_back(it->path().lexically_normal().string());
+        std::sort(fileChoices.begin(), fileChoices.end());
+    }
+    fs::path filesBase() const { return project ? project->folder : fs::absolute(file).parent_path(); }
+    void addWords(Component& c) {
+        auto words = wordsOf(level); // Throws before anything changes.
+        for (auto& w : menuWords())
+            words.push_back(std::move(w));
+        const bool fresh = c.file.empty();
+        const auto path = fresh ? newAsset("Languages", "Words", ".csv") : c.file;
+        WordTable table;
+        if (fresh) {
+            wchar_t sign[8]{}; // Of Windows: Excel splits the columns only there.
+            GetLocaleInfoEx(LOCALE_NAME_USER_DEFAULT, LOCALE_SLIST, sign, 8);
+            table.between = sign[0] == L';' ? ';' : ',';
+            table.rows[0].push_back("Language 1");
+        } else
+            table = WordTable::load(path);
+        const auto count = table.add(words);
+        table.save(path);
+        if (fresh)
+            history(level), c.file = path;
+        message = std::to_string(count) + " new texts in " + fs::path(path).filename().string();
+    }
     void componentText(Component& c, float label) {
         ui::PushID("text");
         ui::AlignTextToFramePadding();
-        ui::TextDisabled("%s", c.type == "Slider" ? "name" : c.type == "Shape" ? "shape" : c.type == "Clip" ? "bone" : c.type == "Agent" ? "goal" : "text");
+        ui::TextDisabled("%s", c.type == "Slider" ? "name" : c.type == "Shape" ? "shape" : c.type == "Clip" || c.type == "BoneLimit" || c.type == "BoneFollow" ? "bone" : c.type == "Agent" ? "goal" : "text");
         ui::SameLine(label);
         ui::SetNextItemWidth(-1);
-        if (c.type == "Shape" || c.type == "Clip") {
-            const bool shape = c.type == "Shape";
-            const char* none = shape ? "Choose..." : "Whole body";
+        if (c.type == "Shape" || c.type == "Clip" || c.type == "BoneLimit" || c.type == "BoneFollow") {
+            const bool shape = c.type == "Shape", whole = c.type == "Clip";
+            const char* none = whole ? "Whole body" : "Choose...";
             if (ui::BeginCombo("##value", c.text.empty() ? none : c.text.c_str())) {
                 auto* names = rigBelow(selected);
+                for (int k = selected; c.type == "BoneFollow" && !names && k >= 0; k = level.objects[size_t(k)].parent)
+                    names = rigBelow(k);
                 auto choices = !names ? std::vector<std::string>{} : shape ? names->shapes : names->bones;
-                if (!shape)
+                if (whole)
                     choices.insert(choices.begin(), "");
                 if (choices.empty())
-                    ui::TextDisabled("The model has no shapes (morph targets)");
+                    ui::TextDisabled(shape ? "The model has no shapes (morph targets)" : "The model has no bones");
                 for (auto& name : choices) {
                     if (ui::Selectable(name.empty() ? none : name.c_str(), name == c.text) && name != c.text) {
                         history(level);
@@ -434,7 +468,7 @@
                 ui::EndCombo();
             }
             check.mark("text " + c.type);
-            if (!shape)
+            if (whole)
                 ui::SetItemTooltip("Only this bone and those below it, such as an arm. The rest of the body goes on.");
             ui::PopID();
             return;
@@ -457,18 +491,9 @@
         ui::SameLine(label);
         ui::SetNextItemWidth(-1);
         if (ui::BeginCombo("##file", c.file.empty() ? "Choose..." : fs::path(c.file).filename().string().c_str())) {
-            auto base = project ? project->folder : fs::absolute(file).parent_path();
-            if (ui::IsWindowAppearing()) {
-                fileChoices.clear();
-                std::error_code ec;
-                int visited = 0;
-                for (fs::recursive_directory_iterator it(base, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end && ++visited < 20000; it.increment(ec))
-                    if (it->path().filename().string().starts_with("."))
-                        it.disable_recursion_pending();
-                    else if (extension(it->path().string()) == type)
-                        fileChoices.push_back(it->path().lexically_normal().string());
-                std::sort(fileChoices.begin(), fileChoices.end());
-            }
+            const auto base = filesBase();
+            if (ui::IsWindowAppearing())
+                findFiles(type);
             for (auto& path : fileChoices)
                 if (ui::Selectable(fs::path(path).lexically_relative(base).generic_string().c_str(), path == c.file) && path != c.file) {
                     history(level);
@@ -503,6 +528,8 @@
     // The particles of the selected object while nothing plays.
     std::vector<std::pair<Component, Emitter>> emitters;
     int previewed = -1;
+    std::unique_ptr<Physics> solids; // What stops solid ones.
+    size_t solidsOf = 0;             // See bodiesNow.
     void showParticles(std::span<const Matrix> poses) {
         if (parts)
             return emitters.clear(), gpu->particles(parts->particles());
@@ -519,11 +546,31 @@
             for (auto& c : now)
                 emitters.emplace_back(c, Emitter(c, unsigned(selected)));
         }
+        if (std::none_of(now.begin(), now.end(), [](auto& c) { return c.values.at("solid") > 0; }))
+            solids.reset(), solidsOf = 0;
+        else if (const auto is = bodiesNow(); is != solidsOf && !ui::IsAnyItemActive() && !ui::IsMouseDown(0)) { // Not at each move of a drag.
+            solidsOf = is, solids.reset();
+            attempt([&] { solids = std::make_unique<Physics>(level); });
+        }
+        const Emitter::Wall wall = [this](Vec3 from, Vec3 way, float most) -> std::optional<std::pair<Vec3, Vec3>> {
+            if (auto hit = solids->raycast(from, way, most, 0xffff, size_t(selected)))
+                return std::pair{hit->point, hit->normal};
+            return {};
+        };
         std::vector<Particles> out;
         for (auto& [c, emitter] : emitters) {
-            emitter.step(std::min(ui::GetIO().DeltaTime, .05f), poses[selected]);
+            emitter.step(std::min(ui::GetIO().DeltaTime, .05f), poses[selected], true, solids && c.values.at("solid") > 0 ? wall : nullptr);
             out.push_back(emitter.particles());
         }
+        if (!sim)
+            for (size_t i = 0; i < level.objects.size(); i++)
+                if (auto* c = level.objects[i].visible && !level.objects[i].joints.empty() ? findComponent(level.objects[i], "Cord") : nullptr)
+                    for (auto& j : level.objects[i].joints)
+                        if (j.type == BodyJoint::Type::Rope) {
+                            const auto p = bx::mul(bx::Vec3{j.anchor.x, j.anchor.y, j.anchor.z}, poses[i].m);
+                            const Vec3 at{p.x, p.y, p.z};
+                            out.push_back(cord(*c, at, at + j.rope, 0)); // At the start it is as long as the way.
+                        }
         gpu->particles(std::move(out));
     }
     void componentValue(Component& c, const ComponentType::Field& f, float label) {
@@ -725,6 +772,12 @@
                         componentFile(c, type->file, label);
                     if (type->text)
                         componentText(c, label);
+                    if (c.type == "Language") {
+                        if (ui::Button("Add the words of this level"))
+                            attempt([&] { addWords(c); });
+                        check.mark("add words");
+                        ui::SetItemTooltip("Puts what the player can read here into the table. Open it with Excel or a text editor,\nname a language in the first row, and write its words below.");
+                    }
                     if (c.type == "Navigation") {
                         tick("Show the walkable floor", &showWalkable);
                         check.mark("show walkable");

@@ -3,8 +3,10 @@
 // types it has, and Components runs them on a Physics scene.
 #include "sequence.hpp"
 #include "studio.hpp"
+#include <memory>
 #include <random>
 #include <set>
+#include <unordered_map>
 namespace engine {
 class Components;
 class FlatPlayer; // flat.hpp
@@ -19,6 +21,7 @@ class Behaviour {
     virtual ~Behaviour() = default;
     virtual void start() {}          // Once, before the first step. Every object of the level is ready.
     virtual void update(float) {}    // Before each physics step, with its length in seconds.
+    virtual void posed() {}          // After all updates of a step, when the bones of the characters have their new pose.
     virtual void touch(size_t, bool) {} // After a step: another body, or the player, came (true) or left (false).
     // Extra trigger on this object. Default to the usual touch behaviour for existing scripts.
     virtual void sensor(size_t /*slot*/, size_t other, bool begin) { touch(other, begin); }
@@ -40,6 +43,7 @@ class Behaviour {
   protected:
     Components* world = nullptr; // Set before start().
     size_t self = 0;             // The object's index in the level.
+    size_t slot = 0;             // Its place in the object's components.
     // Short words for what many scripts do.
     void sound() const;                        // Plays the sound of this object, if it has one.
     float away() const;                        // Meters to the player. Very far without one.
@@ -102,6 +106,8 @@ template <class T> std::unique_ptr<Behaviour> makeBehaviour(const Component& c) 
 struct Script {
     explicit Script(ComponentType type) noexcept;
 };
+// What a Cord draws between two places. length: more than the distance makes it hang down.
+Particles cord(const Component& c, Vec3 from, Vec3 to, float length);
 const std::vector<std::string>& scriptProblems();
 // The text of a new script file with a type of this name.
 std::string scriptTemplate(const std::string& name);
@@ -161,6 +167,7 @@ struct Motion {
     };
     std::vector<Part> parts;
     std::vector<Matrix> nodes; // Not empty: a ragdoll holds the bones here, see Rig::solve.
+    float held = 1;            // How much of that shows: at 0 the clips move the bones.
     struct Shape {
         float value, weight; // weight 1: this value. 0: that of the clips.
     };
@@ -201,6 +208,7 @@ class Components {
         std::set<size_t> hidden;
         std::vector<std::vector<float>> saved; // Of each component.
         std::map<int, int> sent;               // Channels that it left on.
+        std::map<size_t, Motion::Layer> clips; // That animate() plays.
     };
     void add(const std::vector<size_t>& objects, const Level& level, const Memory* memory = nullptr);
     // Detach bodies, deliver contact ends, save scripts, then empty the slots. Channels stay on until reload.
@@ -217,6 +225,7 @@ class Components {
         size_t object;
         float volume;
         bool keep = false; // Only the volume changes. The sound does not begin again.
+        float from = 0;    // Seconds of its beginning that are left out.
     };
     std::vector<Heard> sounds();
     std::vector<Particles> particles() const; // Of the objects that show, for Lighting::particles.
@@ -256,10 +265,10 @@ class Components {
     Physics& physics();
     const std::shared_ptr<class Navigation>& navigation() const; // See navigation.hpp.
     void move(size_t object, Vec3 position, Vec3 rotation); // Not for Dynamic. Carries bodies that stand on it.
-    void resize(size_t object, Vec3 scale); // Not for Dynamic. Its body keeps the size from the level.
+    void resize(size_t object, Vec3 scale); // Not for Dynamic. Its body grows with it, but not its extra triggers.
     void show(size_t object, bool on); // Also takes its body out of the world.
     void loudness(size_t object, float volume); // Of a sound that plays.
-    void play(size_t object, float volume = 1); // Starts the object's SoundSource, whatever its Start is.
+    void play(size_t object, float volume = 1, float from = 0); // Starts the object's SoundSource, whatever its Start is. from: seconds, see Heard.
     // Clips of an imported character: the object, or one below it, has the mesh. Blends from what plays now. Calling it
     // again with the clip that plays only sets the speed.
     // also: clips to mix with it, for example a run over a walk.
@@ -272,11 +281,12 @@ class Components {
     // In this step only: a shape of the face or body, such as smile, over the clips. weight: 0 is what the clips want, 1 is value.
     void shape(size_t object, const std::string& name, float value, float weight = 1);
     float clipLength(size_t object, const std::string& clip) const; // In seconds.
-    void hold(size_t object, std::vector<Matrix> nodes); // Bones in the rig's scene, in place of its clips. Empty: the clips again.
+    // Bones in the rig's scene, in place of its clips. Empty: the clips again. part: 1 only these, and less goes over to the clips.
+    void hold(size_t object, std::vector<Matrix> nodes, float part = 1);
     void film(std::optional<Sequence::Frame> frame, std::set<size_t> actors = {});
     bool acts(size_t object) const; // In the cutscene that plays: nothing else should move or animate it.
     bool skipped() const;
-    void set(size_t object, const std::string& type, const std::string& field, float value); // Of its component, for the pictures.
+    void set(size_t object, const std::string& type, const std::string& field, float value, size_t slot = SIZE_MAX); // Of its first component of this type, or of the one at `slot`. For the pictures.
     Plane plane() const;
     // For an object that walks: `want`, in meters per second along the ground, changed so that it goes around others that call this.
     // open: if it can go that way. Nothing: it has to wait, because others with the same goal stand in front of it.
@@ -328,6 +338,10 @@ class Components {
     };
     std::vector<Wish> wishes(); // For Regions: since the last call.
     bool wishing() const;
+    // Hides the object. A copy also goes for good between two steps, with all below it. Do not use its number after that:
+    // another object can get it.
+    void discard(size_t object);
+    std::set<size_t> discarded(); // For Regions: since the last call.
     void made(const Wish& wish, size_t object);
     // In this step only, in the picture: a color, words, and a bar with a part of 0 to 1 filled.
     void tint(size_t object, const Tint& how);
@@ -363,6 +377,10 @@ class Components {
     // Numbers that go along to the next level: health, coins, a key.
     void keep(const std::string& name, float value);
     float kept(const std::string& name, float otherwise = 0) const;
+    // Words in the language of the player, see words.hpp. Those without a translation stay as they are.
+    using Words = std::unordered_map<std::string, std::string>;
+    void speak(std::shared_ptr<const Words> words); // Null: the words of the level.
+    std::string say(const std::string& words) const;
     // The time of day and the weather. rain, snow and clouds are 0 again before each step; set them in update.
     Air& air();
     // A mark in lying snow, on the ground from one place to another. Feet, dynamic bodies and bodies that components move make their own.

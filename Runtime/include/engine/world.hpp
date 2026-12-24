@@ -43,6 +43,7 @@ class Regions {
     // Progress::copies, and the objects that are those copies. When the level was made with addCopy, say so before the first update.
     std::pair<std::vector<int>, std::vector<size_t>> copies() const;
     void restoreCopies(const std::vector<int>& roots);
+    size_t own() const; // Objects of the level itself: the first ones.
     size_t loaded() const;
     size_t waits() const; // How often the player was too fast, so that the game had to wait for a region.
 };

@@ -256,7 +256,7 @@ void cascades(const Level& level, const Camera& cam, float aspect, bool homogene
         lp.m[12] += ox;
         lp.m[13] += oy;
         bx::mtxMul(vp[i].m, lv.m, lp.m);
-        from = to;
+        from = to * .9f; // The shader goes over into the next slice there.
     }
 }
 } // namespace
@@ -425,10 +425,23 @@ struct Lighting::Data {
     std::array<uint32_t, Tracks::tiles * Tracks::tiles> tracksSeen{};
     static constexpr float rainWidth = 24, roofWidth = 40; // Meters around the camera.
     Jobs* jobs = nullptr; // Of the last request.
+    std::filesystem::file_time_type envTime{}; // Of the file of the last environment.
+    static std::filesystem::file_time_type timeOf(const std::string& file) {
+        std::error_code gone;
+        return std::filesystem::last_write_time(file, gone);
+    }
+    static std::string skyKey(const Level& level) {
+        if (!level.environment.empty())
+            return level.turn ? std::format("{} turned {:.2f}", level.environment, level.turn) : level.environment;
+        auto c = [](Color k) { return std::format("{:.3f} {:.3f} {:.3f} ", k.r, k.g, k.b); };
+        return "@sky " + c(level.zenith) + c(level.horizon) + c(level.ground);
+    }
     void startSky(const Level& level) {
+        if (!level.environment.empty())
+            envTime = timeOf(level.environment);
         failed.erase(wantedEnv);
         envJobKey = wantedEnv;
-        envJob = jobs->run([file = level.environment, z = level.zenith, h = level.horizon, g = level.ground] { return buildEnvironment(file, z, h, g); });
+        envJob = jobs->run([file = level.environment, z = level.zenith, h = level.horizon, g = level.ground, turn = level.turn] { return buildEnvironment(file, z, h, g, turn); });
         nextSky.reset();
     }
     std::optional<Level> nextSky; // Waits for the sky that is being built. Only its environment and colors are set.
@@ -606,8 +619,8 @@ struct Lighting::Data {
         const Sides camera(cameraVP, homogeneous);
         auto sun = bx::normalize(vec(level.sun));
         Receivers receivers[3] = {{camera, cam, sun, cam.nearPlane, splits[0], cascadeVP[0]},
-                                  {camera, cam, sun, splits[0], splits[1], cascadeVP[1]},
-                                  {camera, cam, sun, splits[1], splits[2], cascadeVP[2]}};
+                                  {camera, cam, sun, splits[0] * .9f, splits[1], cascadeVP[1]},
+                                  {camera, cam, sun, splits[1] * .9f, splits[2], cascadeVP[2]}};
         auto coarser = [&](const auto& s, int n, float allowed) { // Error in the mesh's own units.
             while (detail > 0 && n + 1u < s.levels.size() && s.levels[n + 1].error <= allowed)
                 n++;
@@ -1513,8 +1526,7 @@ void Lighting::request(const Level& level, Jobs& jobs) {
 void Lighting::sky(const Level& level, Jobs& jobs) {
     auto& d = *data;
     d.jobs = &jobs;
-    auto c = [](Color k) { return std::format("{:.3f} {:.3f} {:.3f} ", k.r, k.g, k.b); };
-    auto key = level.environment.empty() ? "@sky " + c(level.zenith) + c(level.horizon) + c(level.ground) : level.environment;
+    const auto key = d.skyKey(level);
     if (key == d.wantedEnv && (key == d.envKey || d.envJob.valid()))
         return;
     d.wantedEnv = key;
@@ -1730,6 +1742,10 @@ size_t Lighting::reload(const Level& level, Jobs& jobs) {
     }
     if (changed)
         request(level, jobs);
+    if (!level.environment.empty() && d.wantedEnv == d.skyKey(level) && !d.envJob.valid() && d.timeOf(level.environment) != d.envTime) {
+        info("assets", "Reloading {}", level.environment);
+        d.jobs = &jobs, d.startSky(level), changed++;
+    }
     return changed;
 }
 size_t Lighting::pending() const {
@@ -2083,7 +2099,7 @@ void Lighting::drawFalling(const Level& level, const Camera& cam, uint16_t view,
 }
 Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, const Camera& cam, uint16_t w,
                           uint16_t h, uint16_t color, bool clear, bool linear, uint16_t framebuffer, Mode mode,
-                          uint16_t ao, uint16_t nearest) {
+                          uint16_t ao, uint16_t nearest, uint16_t behind) {
     ENGINE_PROFILE("Lighting draw");
     if (poses.size() != level.objects.size() || !w || !h || color >= bgfx::getCaps()->limits.maxViews)
         throw std::invalid_argument("Invalid lighting viewport or transform count");
@@ -2366,7 +2382,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             bgfx::submit(color, d.extra.at("sprite"));
             stats.draws++, stats.objects += count, stats.triangles += count * 2;
         }
-        // Particles, far ones first. shortcut: no shadow and a hard line where they cut a surface; when big smoke shows it.
+        // Particles, far ones first. shortcut: no shadow, and a hard line where they cut a surface without a prepass: SSAO off, or a flat view.
         struct Far {
             float distance;
             const Particles* of;
@@ -2384,7 +2400,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         for (size_t end = order.size(); end;) {
             auto& of = *order[end - 1].of;
             copies.clear();
-            for (; end && (order[end - 1].of == &of || (order[end - 1].of->texture == of.texture && order[end - 1].of->glow == of.glow)); end--) {
+            for (; end && (order[end - 1].of == &of || (order[end - 1].of->texture == of.texture && order[end - 1].of->glow == of.glow && order[end - 1].of->cord == of.cord)); end--) {
                 auto& one = *order[end - 1].one;
                 const float pull = order[end - 1].of->stretch;
                 Instance& i = copies.emplace_back();
@@ -2402,7 +2418,12 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
                 sky[i] = d.sh[0][i] / 3.14159f * level.ambient + direct[i] * level.sunlight * .25f; // The sun shines through it.
             vec4("u_tintMetal", sky[0], sky[1], sky[2], 0);
             vec4("u_eyeRough", cam.eye.x, cam.eye.y, cam.eye.z, 0);
-            vec4("u_drop", of.glow, of.texture.empty() ? 0.f : 1.f, 0, 0);
+            const bool soft = behind != UINT16_MAX && !of.cord;
+            vec4("u_drop", of.glow, of.cord ? 2.f : of.texture.empty() ? 0.f : 1.f, soft, caps->homogeneousDepth);
+            if (soft) {
+                vec4("u_depthProj", 0, 0, proj.m[10], proj.m[14]);
+                bgfx::setTexture(8, u.at("s_visible"), {behind}, BGFX_SAMPLER_POINT | BGFX_SAMPLER_UVW_CLAMP);
+            }
             vec4("u_sunPower", sun.x, sun.y, sun.z, 0);
             vec4("u_fog", d.fog[0], d.fog[1], d.fog[2], d.fog[3]);
             bgfx::setTexture(7, u.at("s_env"), environment);
@@ -2485,7 +2506,8 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
             prepass = drawColor(level, poses, cam, w, h, c.view, true, true, c.framebuffer, Mode::Depth);
         });
         TextureDesc half{uint16_t(std::max(1, w / 2)), uint16_t(std::max(1, h / 2)), F::RGBA8};
-        auto raw = g.create("AO", half), blurred = g.create("AO blurred", half);
+        TextureDesc measured{half.width, half.height, F::RG16F}; // With the distance.
+        auto raw = g.create("AO", measured), blurred = g.create("AO blurred", half);
         g.pass("SSAO", {depth}, {raw}, [&, half, depth](const FrameGraph::Context& c) {
             auto caps = bgfx::getCaps();
             Matrix proj;
@@ -2499,18 +2521,19 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
         g.pass("AO blur", {raw}, {blurred}, [&, half, raw](const FrameGraph::Context& c) {
             screen(c, "AO blur", "blur", half.width, half.height, {raw}, half);
         });
-        // Impostors compare with a copy of the depth, because the depth buffer itself is in use.
+        // Impostors and particles compare with a copy of the depth, because the depth buffer itself is in use.
         std::vector<FrameGraph::Resource> inputs{atlas, lamps, blurred, depth};
         const bool far = d.occludeImpostors && std::any_of(d.seen.begin(), d.seen.end(), [](auto& batch) { return batch.first.impostor; });
-        if (far) {
+        const bool soft = std::any_of(d.particles.begin(), d.particles.end(), [](auto& p) { return !p.cord && !p.all.empty(); });
+        if (far || soft) {
             inputs.push_back(g.create("Nearest depth", {w, h, F::R32F}));
             g.pass("Nearest depth", {depth}, {inputs.back()}, [&, depth](const FrameGraph::Context& c) {
                 screen(c, "Nearest depth", "copy", w, h, {depth}, {w, h}, clamp | BGFX_SAMPLER_POINT);
             });
         }
-        g.pass("Scene", inputs, {hdr, depth}, [&, blurred, far, nearest = inputs.back()](const FrameGraph::Context& c) {
+        g.pass("Scene", inputs, {hdr, depth}, [&, blurred, far, soft, nearest = inputs.back()](const FrameGraph::Context& c) {
             stats = drawColor(level, poses, cam, w, h, c.view, true, true, c.framebuffer, Mode::AfterDepth,
-                              c.texture(blurred), far ? c.texture(nearest) : UINT16_MAX);
+                              c.texture(blurred), far ? c.texture(nearest) : UINT16_MAX, soft ? c.texture(nearest) : UINT16_MAX);
             stats.draws += prepass.draws;
         });
     } else
@@ -2570,6 +2593,7 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
         for (auto& desc : plan.slots) {
             auto format = desc.format == F::D32F      ? bgfx::TextureFormat::D32F
                           : desc.format == F::R32F    ? bgfx::TextureFormat::R32F
+                          : desc.format == F::RG16F   ? bgfx::TextureFormat::RG16F
                           : desc.format == F::RGBA16F ? bgfx::TextureFormat::RGBA16F
                                                       : bgfx::TextureFormat::RGBA8;
             auto t = bgfx::createTexture2D(desc.width, desc.height, false, 1, format, BGFX_TEXTURE_RT | clamp);

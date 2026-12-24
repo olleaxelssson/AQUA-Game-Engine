@@ -93,6 +93,7 @@ std::string readText(const std::filesystem::path& file);
 // The bytes of a file, on disk or in the open pack. text: without the carriage returns of Windows. Throws when it cannot be read.
 std::string readFile(const std::filesystem::path& file, bool text = false);
 bool hasFile(const std::filesystem::path& file); // Also in the pack.
+uint64_t fileSize(const std::filesystem::path& file); // 0 when it is not there.
 // Puts all files below folder into one file, and opens such a file: readFile then finds them as if they were in folder.
 // Open it before other threads read.
 void writePack(const std::filesystem::path& folder, const std::filesystem::path& file);
@@ -261,7 +262,7 @@ struct Environment {
     float sh[9][3]{};
 };
 // file: an image path, or empty for a procedural sky. Takes about 0.1 to 0.3 s. Run it on a job.
-Environment buildEnvironment(const std::string& file, Color zenith, Color horizon, Color ground);
+Environment buildEnvironment(const std::string& file, Color zenith, Color horizon, Color ground, float turn = 0); // See Level::turn.
 // A light beside the sun. Point and spot lights fall off with inverse square distance. A positive range
 // fades them smoothly to zero at that distance. Cone angles are half-angles in radians.
 struct Light {
@@ -334,6 +335,7 @@ struct Particles {
     std::string texture; // Empty: a soft dot.
     float glow = 0;      // 0: the scene lights it, and it covers what is behind. More: it shines, and adds to what is behind.
     float stretch = 0;   // Seconds of its way that a particle is drawn along.
+    bool cord = false;   // Pieces of a cord: they cover what is behind, and stay sharp where they meet a surface.
     std::vector<One> all;
 };
 // The pictures of one object, see sprites() in flat.hpp. Higher layers cover lower ones, then nearer ones cover farther ones.
@@ -365,6 +367,7 @@ struct Level {
     // Empty: a sky from the zenith, horizon and ground colors. ambient scales the environment's light on
     // objects. The HDR background shows the environment unscaled.
     std::string environment;
+    float turn = 0; // Degrees that the image is turned around the level, -180 to 180.
     Color zenith = 0x3d6db5, horizon = 0xb9cde6, ground = 0x4a4540;
     float ambient = .4f;
     Plane plane = Plane::None;
@@ -506,6 +509,12 @@ void releaseImports();
 // The outline of the shape Physics makes for the object's body: pairs of points, scaled, but not yet turned or
 // moved by the object's transform. Reads the model file. Throws when the shape cannot be made.
 std::vector<Vec3> colliderEdges(const Object& object);
+// The solid part of a plant of a terrain: an upright cylinder. at: its foot on the ground, before the scale of the terrain.
+struct Trunk {
+    Vec3 at;
+    float middle, half, radius; // Meters. middle: above the foot.
+};
+std::vector<Trunk> solidTrunks(const Object& terrain, const Level& level);
 class Physics {
     friend class Components;
     friend class Ragdoll;
@@ -592,6 +601,8 @@ class Physics {
     // Hinges and sliders go back to their start, and ropes stretch. bounces: how often each second. damping: 1 stops without
     // swinging. An object has a motor or a spring: the last call counts.
     void spring(size_t object, float bounces, float damping);
+    // Changes one axis, 0 to 5 as in BodyJoint::axes, of its Configurable joints. target: meters or radians, or those each second.
+    bool jointDrive(size_t object, int axis, JointAxis::Drive how, float target, float force); // False when none can move that way.
     float strain(size_t object) const; // The strongest pull on one joint in the last step, in newton.
     void unjoin(size_t object);        // Removes them. The bodies still pass through each other.
     // Moves a Fixed body, for doors and lifts. A disabled body takes no part in collisions or ray casts.
@@ -600,6 +611,7 @@ class Physics {
     // of `dt` seconds. It carries bodies that stand on it, except with an exact mesh shape. Call it before each step.
     void drive(size_t object, Vec3 position, Vec3 rotation, float dt);
     void enable(size_t object, bool on);
+    void resize(size_t object, Vec3 scale); // Its body gets the shape that it had at the scale in liveLevel(), but this large.
 
   private:
     friend class Character;
@@ -616,6 +628,7 @@ class Ragdoll {
         Vec3 at;                  // Its joint, in the world, with the character at rest.
         std::vector<Vec3> points; // Its skin, in the same pose.
         Matrix now;               // Moves and turns it from there to where it is when it begins to fall.
+        float bend = -1, twist = -1; // Radians from rest. Below 0: those of Settings.
     };
     struct Settings {
         float mass = 70, bend = .9f, twist = .35f, stiffness = 0; // Kilogram for all, radians from rest, newton meters.
@@ -682,7 +695,7 @@ class Lighting {
     enum class Mode : uint8_t { Color, Depth, AfterDepth }; // AfterDepth: color over a prepass's depth.
     Stats drawColor(const Level& level, std::span<const Matrix> poses, const Camera& camera, uint16_t width,
                     uint16_t height, uint16_t view, bool clear, bool linear, uint16_t framebuffer,
-                    Mode mode = Mode::Color, uint16_t ao = UINT16_MAX, uint16_t nearest = UINT16_MAX);
+                    Mode mode = Mode::Color, uint16_t ao = UINT16_MAX, uint16_t nearest = UINT16_MAX, uint16_t behind = UINT16_MAX); // behind: the depth, for particles.
 
   public:
     // What render() shows. The views after Shaded show one input of the lighting, for finding faults. Clay lights

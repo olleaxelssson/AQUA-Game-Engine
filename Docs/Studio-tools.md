@@ -22,13 +22,14 @@ Start AQUA.exe from D:\Github\Engine. Open Settings in the project library or on
 
 1. Select an object. Select **Tools → Animator** and click **Animate**. This makes an `.anim` file in the folder `Animations` and adds the component Animator.
 2. Click the ruler to set the time. **Recording** is on, so each change in the 3D view with Move, Rotate or Scale makes a key at that time.
-3. Drag a key to change its time. Click it to type its values, or to select how it goes to the next key.
+3. Drag a key to change its time. Click it to type its values, or to select how it goes to the next key: smooth, straight, a jump at the next key, a slow start, a slow end, a little too far and back, or a bounce.
 4. Click **Play** in the panel to look at it. Click **Recording** to stop recording. The object keeps its own place in the scene.
 
+- To select more keys, click them with Ctrl. Drag one to move them all. **Ctrl+C** and **Ctrl+V** copy them to the white line, and **Delete** removes them. One key must stay.
 - Each change is saved in the file at once. The panel has its own Undo and Redo.
-- The values in a key are relative to the object's place, so more objects can use one file. Drag the `.anim` file from Content to the 3D view to give it to the selected object. A copy of an object uses the same file.
+- The values in a key are relative to the object's place, so more objects can use one file. Drag the `.anim` file from Content to the 3D view to give it to the selected object. A copy of an object uses the same file. When more objects of the scene use it, **Own copy** gives the selected object a file of its own.
 - An object with a Dynamic body cannot have an Animator. The size of a collision shape does not change with the scale.
-- The format is in Runtime/include/engine/keyframes.hpp.
+- The format is in Runtime/include/engine/keyframes.hpp. The curves are the easing functions of Robert Penner (BSD license). The code is our own.
 
 ## Draw pixel art
 

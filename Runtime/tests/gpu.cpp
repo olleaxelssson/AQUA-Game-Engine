@@ -340,6 +340,24 @@ void exercise(const char* root, std::filesystem::path runtime) {
             std::cout << "particle " << glow << " far without fog/near/far in fog " << far0 << " " << near1 << " " << far1 << "\n";
             CHECK(far0 > 30 && near1 > far0 * .7f && far1 < far0 * .3f);
         }
+        // Smoke that touches the ground has a soft edge there. A cord stays sharp.
+        cam.eye = {0, 1.7f, 0}, cam.target = {0, .1f, 3};
+        auto touching = [&](bool cord, float before) {
+            const Vec3 way = unit(cam.target - cam.eye);
+            Particles p{.glow = 1, .cord = cord};
+            p.all.push_back({.position = cam.target - way * before, .velocity = {}, .color = 0xffffffu, .opacity = 1, .size = 3, .angle = 0});
+            auto clear = view(cam);
+            light.particles({p});
+            auto with = view(cam);
+            light.particles({});
+            return std::abs(level(with, .5f, .5f) - level(clear, .5f, .5f));
+        };
+        const int hard = touching(false, .2f);
+        post.ssao = true;
+        const int soft = touching(false, .2f), clearOf = touching(false, 1.2f), sharp = touching(true, .2f);
+        post.ssao = false;
+        std::cout << "at the ground: hard/soft/before it/a cord " << hard << " " << soft << " " << clearOf << " " << sharp << "\n";
+        CHECK(hard > 80 && soft < hard * .85f && soft > 0 && clearOf > hard * .8f && sharp > hard * .8f);
         // The ground gets wet in the open and stays the same under a roof.
         cam.eye = {0, 1.7f, 0}, cam.target = {0, -1, 3}; // Only what the map from above has.
         room.objects[0].material.roughness = .8f;
@@ -717,6 +735,53 @@ void exercise(const char* root, std::filesystem::path runtime) {
         releaseImports();
     }
     {
+        // The end of the shadows, and the dark in corners.
+        Level stage;
+        Object box;
+        box.model = "@box";
+        auto put = [&](Vec3 at, Vec3 size, Color color) { box.transform = {at, {}, size}, box.material.color = color, stage.objects.push_back(box); };
+        stage.sun = {0, 1, 0}, stage.ambient = .1f, stage.shadowDistance = 14;
+        put({0, -.5f, 0}, {200, 1, 200}, 0xffffffu), put({0, 20, 0}, {200, 1, 200}, 0xffffffu);
+        Camera look;
+        look.eye = {0, 10, 0}, look.target = {0, 0, 10};
+        PostSettings post;
+        post.bloom = 0, post.antialias = false, post.ssao = false;
+        auto shot = [&] {
+            light.prepare(stage, jobs);
+            light.render(stage, stage.matrices(), look, sizePx, sizePx, post, 10, fb.idx);
+            std::vector<unsigned char> result(sizePx * sizePx * 4);
+            bgfx::blit(60, {.handle = cpu}, {.handle = rt});
+            auto done = bgfx::read({.handle = cpu}, result.data());
+            while (bgfx::frame() < done)
+                ;
+            return result;
+        };
+        // The roof shades all of the ground up to 14 m. There the light comes back over some rows, not in one.
+        auto rows = shot();
+        int jump = 0, least = 255, most = 0;
+        for (int y = 0; y < sizePx; y++) {
+            const int now = rows[size_t(y * sizePx + sizePx / 2) * 4], before = rows[size_t(std::max(0, y - 1) * sizePx + sizePx / 2) * 4];
+            jump = std::max(jump, std::abs(now - before)), least = std::min(least, now), most = std::max(most, now);
+        }
+        std::cout << "end of the shadows dark/light/largest step " << least << " " << most << " " << jump << "\n";
+        CHECK(most - least > 60 && jump < (most - least) / 2);
+        // A dark corner that ends before a far red wall: the dark stays on the near things.
+        stage.objects.clear(), stage.sunlight = 0, stage.ambient = 1;
+        put({0, 0, 40}, {200, 200, 1}, 0xff0000u), put({-2, -1.5f, 5}, {4, 1, 4}, 0x0000ffu), put({-2, 0, 5.5f}, {4, 2, 1}, 0x0000ffu);
+        look.eye = {}, look.target = {0, 0, 1};
+        auto open = shot();
+        post.ssao = true, post.aoStrength = 2;
+        auto dark = shot();
+        size_t corner = 0, behind = 0;
+        for (size_t i = 0; i < open.size(); i += 4) {
+            const bool wall = open[i] > open[i + 2];
+            (wall ? behind : corner) += open[i + (wall ? 0 : 2)] - dark[i + (wall ? 0 : 2)] > 6;
+        }
+        std::cout << "darker by the corner/on the wall behind " << corner << " " << behind << "\n";
+        CHECK(corner > 100 && behind < corner / 20);
+        light.prepare(beacon, jobs);
+    }
+    {
         // Background loading: nothing is drawn before poll uploads it, then everything is.
         Lighting fresh(runtime / "shaders");
         fresh.request(beacon, jobs);
@@ -770,6 +835,17 @@ void exercise(const char* root, std::filesystem::path runtime) {
         bgfx::frame();
         rewrite(std::string("P6 1 1 255\n") + std::string("\0\xff\0", 3));
         CHECK(fresh.failures().empty() && !fresh.pending());
+        fs::copy_file(runtime / "assets/grid.ppm", texture, fs::copy_options::overwrite_existing);
+        fresh.reload(beacon, jobs);
+        beacon.environment = texture.string();
+        fresh.prepare(beacon, jobs);
+        CHECK(fresh.reload(beacon, jobs) == 0);
+        fs::last_write_time(texture, fs::last_write_time(texture) + std::chrono::seconds(++bump * 5));
+        CHECK(fresh.reload(beacon, jobs) == 2); // The object has it too.
+        for (int i = 0; i < 2000 && fresh.poll(); i++)
+            Sleep(1);
+        CHECK(fresh.failures().empty() && fresh.reload(beacon, jobs) == 0);
+        beacon.environment.clear();
         fs::remove(texture);
     }
     {

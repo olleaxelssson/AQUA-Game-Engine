@@ -30,9 +30,9 @@ The command `sound <file|none> [play|touch|channel|script] [volume] [reach] [loo
 - 1 or 2 channels. A `.wav` file must have PCM of 8 to 32 bits or 32-bit float. Convert OGG files first.
 - For a loop without a gap, use `.wav` or `.flac`. The other types add a short silence.
 - Windows reads the compressed files. Windows N needs the Media Feature Pack from Microsoft for them. Without it, the game runs, but these sounds are silent.
-- AQUA reads the whole file before Play starts. A song of 3 minutes takes about 0.5 s as MP3 and 0.2 s as `.wav`, and 32 MB of memory. The longest sound is about 19 minutes.
+- A file larger than 1 MB loads while the game plays, and starts when it is there. For a song of 3 minutes, this takes about 0.5 s as MP3 and 0.2 s as `.wav`. It uses 32 MB of memory. AQUA reads smaller files before Play starts. The longest sound is about 19 minutes.
 - One sound for each object. Use a child object for one more.
-- A new hit on the same object cuts its last sound short.
+- A sound that starts again before its end goes on to its end, below the new one. An object has at most four at once. A sound that loops starts anew.
 - Walls do nothing to a sound, until an object of the level has the component **Muffle**. Then a Static body between the listener and the sound makes it quieter and dull. Near the end of a wall, or beside an open door, the sound loses less. AQUA looks for a way 1 m and 2.5 m beside the place where the straight line meets the wall, so not around two corners.
 - A sound from an object plays in mono. With **Same everywhere**, it keeps its stereo.
 - Time trials and Breakwater have their own sounds and do not play these.

@@ -9,6 +9,8 @@
         config.SizePixels = fonts->Sources[0].SizePixels;
         config.RasterizerMultiply = 1.9f;
         strong = fonts->AddFont(&config);
+        for (auto* font : {fonts->Fonts[0], strong})
+            addWindowsLetters(font, config.SizePixels);
     }
     static void icon(ImDrawList* d, ImVec2 centre, std::string_view name, ImU32 color, float size) {
         struct Step {

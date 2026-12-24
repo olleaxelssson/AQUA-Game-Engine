@@ -44,8 +44,17 @@ foreach($at in 'a','Assets/c'){
 }
 if(!(Test-Path "$root/Game/Assets/wind.wav") -or (Test-Path "$root/Game/Assets/hum.wav")){throw 'The sound was not renamed'}
 if(!(Select-String -Quiet -SimpleMatch '"Assets/wind.wav"' "$root/Game/a.level")){throw 'The other tab still has the old sound'}
+# A scene that never had a name has only its autosave.
+New-Item "$root/Lost" -ItemType Directory | Out-Null
+[IO.File]::WriteAllText("$root/Lost/a.level",$saved.Replace('"Assets/hum.wav','"../Runtime/assets/hum.wav'))
+[IO.File]::WriteAllText("$root/Lost/Untitled 1.level.autosave",$newer.Replace('"Assets/hum.wav','"../Runtime/assets/hum.wav'))
+"PROJECT1`n`"Lost`"`n`"a.level`"" | Set-Content "$root/Lost/Lost.aqua-proj" -Encoding ascii
+Invoke-Studio lost 90 '--ui-test --project Lost --clicks "Recover|Save"'
+Expect 'Recovered Untitled 1.level.autosave'
+if(!(Select-String -Quiet '^"Box' "$root/Lost/Untitled 1.level")){throw 'The scene without a name was not recovered'}
+if(Test-Path "$root/Lost/Untitled 1.level.autosave"){throw 'The autosave of the scene without a name stayed'}
 # 900 balls in one place are too many contacts.
 "select copper`nrepeat 900 0 0 0`nplay" | Set-Content "$root/crowd.txt" -Encoding ascii
 Invoke-Studio crowd 40 '--run crowd.txt'
 Expect 'Play stopped: Physics capacity exceeded'
-'Autosave recovery at every way to open, renamed sound in another tab, and a failed simulation passed'
+'Autosave recovery at every way to open and of a scene without a name, renamed sound in another tab, and a failed simulation passed'

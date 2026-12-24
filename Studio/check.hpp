@@ -17,7 +17,7 @@ struct EditorCheck {
     int clearedAt = 0, stage = 0;
     bool won = false, stopBig = false; // stopBig: end the component check in the big view.
     bool enabled = false, hub = false; // hub: the project hub schedule instead of the editor one.
-    std::vector<std::string> steps; // From --clicks a|b|c: the marks to click, ten frames apart. "slide:<mark>" drags to the right, "type:<text>" types and presses Enter, "right:<mark>" clicks the right button, "key:Tab" and "key:E" press that key, "close window" does what the X of the window does.
+    std::vector<std::string> steps; // From --clicks a|b|c: the marks to click, ten frames apart. "slide:<mark>" drags to the right, "type:<text>" types and presses Enter, "right:<mark>" clicks the right button, "ctrl:<mark>" clicks with Ctrl, "key:Tab", "key:E", "key:ctrl+C" and "key:ctrl+V" press that key, "close window" does what the X of the window does.
     std::string log = "ui.log";
     std::map<std::string, ImVec2> where; // Centre of each marked widget in the last frame it was drawn.
     void mark(const std::string& name) {
@@ -39,7 +39,7 @@ struct EditorCheck {
         // Modifiers ride on key events; Key::None carries them for clicks. Keys go up unless pressed below.
         inputSetKeyState(entry::Key::None, 0, false);
         for (auto k : {entry::Key::KeyK, entry::Key::Space, entry::Key::KeyD, entry::Key::Delete, entry::Key::KeyS,
-                       entry::Key::Return})
+                       entry::Key::Return, entry::Key::KeyC, entry::Key::KeyV})
             inputSetKeyState(k, 0, false);
         auto ctrl = uint8_t(entry::Modifier::LeftCtrl), shift = uint8_t(entry::Modifier::LeftShift);
         // Press on frame at + 1, release on at + 3. A double click repeats that on at + 4 and at + 6.
@@ -281,12 +281,17 @@ struct EditorCheck {
                         inputChar(1, ch);
                     }
                 inputSetKeyState(entry::Key::Return, 0, frame == now + 5);
+            } else if (s == "key:ctrl+C" || s == "key:ctrl+V") {
+                if (frame == now + 1 || frame == now + 2)
+                    inputSetKeyState(s.back() == 'C' ? entry::Key::KeyC : entry::Key::KeyV, ctrl, true);
             } else if (s == "key:Tab" || s == "key:E")
                 inputSetKeyState(s == "key:E" ? entry::Key::KeyE : entry::Key::Tab, 0, frame > now && frame < now + 5);
             else if (s == "close window") {
                 if (frame == now)
                     closeWindow();
-            } else if (s.starts_with("right:"))
+            } else if (s.starts_with("ctrl:"))
+                click(now, s.substr(5).c_str(), false, ctrl);
+            else if (s.starts_with("right:"))
                 click(now, s.substr(6).c_str(), false, 0, entry::MouseButton::Right);
             else if (!s.starts_with("slide:"))
                 click(now, s.c_str());

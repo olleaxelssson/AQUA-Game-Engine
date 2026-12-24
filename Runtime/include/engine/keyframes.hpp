@@ -4,12 +4,13 @@
 //
 //   length 2
 //   key 0 move 0 0 0 turn 0 0 0 scale 1 1 1 smooth
-//   key 1 move 0 2 0 turn 0 180 0 scale 1 1 1 hold      meters, degrees; then the way to the next key: smooth, straight or hold
+//   key 1 move 0 2 0 turn 0 180 0 scale 1 1 1 hold      meters, degrees; then the way to the next key: smooth, straight, hold,
+//                                                         in (starts slowly), out (ends slowly), over (goes too far and comes back) or bounce
 #include <engine/math.hpp>
 #include <string>
 namespace engine {
 struct Keyframes {
-    enum class Way : uint8_t { Smooth, Straight, Hold };
+    enum class Way : uint8_t { Smooth, Straight, Hold, In, Out, Over, Bounce, Count };
     struct Key {
         float time = 0;
         Vec3 move, turn, scale{1, 1, 1}; // turn in radians, added to the object's rotation. scale is multiplied.

@@ -10,7 +10,7 @@ Start AQUA.exe and open a project. The **Developer** button is in the top bar. T
 | Measure the frame | Press **F4**. The panel shows frame and GPU time, the GPU time of each pass and the CPU sections. **Record 600 frames** writes Studio.performance.csv in the engine folder. |
 | Find problems in a scene | Select **Scene report**. Click a problem to select its object. The report lists missing files, assets that did not load, duplicates in one place, empty groups and the triangles of each model. |
 | See one input of the lighting | Select **Render view**: base color, normals, roughness, metallic, occlusion, clay, shadow cascades, depth or wireframe. A label in the view shows the active mode. |
-| See hidden things | Select **Overlays**: floor grid, colliders, bounding boxes, lights and names. Overlays draw on top of the scene. |
+| See hidden things | Select **Overlays**: floor grid, colliders, bounding boxes, regions, lights and names. Overlays draw on top of the scene. |
 | Slow the simulation down | Select **Simulation speed**. |
 | Walk through the scene | Select **Walk in scene**. Use W, A, S and D. Hold the right button to look. Shift runs and Space jumps. E uses and the left button attacks, for objects with a Press. Q, R and C do what Dash, Reload and Crouch do in a game. Esc stops. Set the floor's body to Static first. |
 | Take a picture | Select **Take screenshot**. The file goes to the Screenshots folder in the engine folder. |
@@ -61,6 +61,7 @@ Joints of the selected object show in yellow. **Developer → Overlays → Joint
 
 - Two joined bodies pass through each other.
 - For a motor, a spring or a joint that breaks, add the component **Motor**, **Spring** or **Break** to the same object. See [Components.md](Components.md).
+- To change a **Configurable** joint during play, add the component **JointDrive**. In a script: `world->physics().jointDrive(self, 1, JointAxis::Drive::Position, 1.5f, 1000)`. The number of the axis is 0 to 2 for x, y and z, and 3 to 5 for around them. A heavy object hangs a little below its place, because the drive is a spring: more `bounces` makes it stiffer.
 - A bridge needs a joint from each plank to the one before it. The last plank needs a second joint to the far post.
 - If you delete the other body or remove its body setting, the joint is removed. Undo restores it.
 - A prefab keeps only its joints to the world.
@@ -86,6 +87,8 @@ A cutscene is a `.sequence` text file. The format is in Runtime/include/engine/s
 3. Select the shot. To make the camera travel, select **Move from the last view**. **Set from view** stores the current view in it.
 4. Type an actor name and click **Actor mark**. An object at the top level of the scene with the same name moves with the marks in the preview. If the object has bones, it plays the clip that the mark names.
 5. Add speech, fades and events. Drag an entry to change its time. Press Delete to remove it.
+   - Hold Ctrl and click to select more entries. Drag one of them to move all.
+   - Press Ctrl+C to copy the selected entries. Click the ruler and press Ctrl+V: the first one goes to the white line.
 6. Click **Play** to look through the camera. Clear **Preview** to see the camera path and the actors in the scene.
 7. Click **Save**. Studio checks that the file loads again before it replaces the old one. Comments stay in the file. Rows are written in order of time.
 

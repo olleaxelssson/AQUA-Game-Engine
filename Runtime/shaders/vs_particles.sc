@@ -1,5 +1,5 @@
 $input a_position, i_data0, i_data1, i_data2
-$output v_uv, v_light, v_world
+$output v_uv, v_light, v_world, v_fade
 #include <bgfx_shader.sh>
 // A square that faces the camera. i_data0: place and size. i_data1: color and opacity. i_data2: velocity times stretch, angle.
 uniform vec4 u_eyeRough;   // xyz eye
@@ -36,6 +36,7 @@ void main(){
         if(P.w>1.5) att*=saturate((dot(-delta/max(far,0.001),D.xyz)-u_lightCone[i].y)/max(u_lightCone[i].x-u_lightCone[i].y,0.0001));
         light+=u_lightColor[i].rgb*att;
     }
+    v_fade=i_data0.w*0.35; // Meters in front of a surface where it shows in full.
     v_uv=a_position.xy*0.5+0.5;
     v_light=vec4(i_data1.rgb*(u_drop.x>0.0?vec3_splat(u_drop.x):light),i_data1.a);
     v_world=world+side*corner.x+up*corner.y;

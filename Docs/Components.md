@@ -68,15 +68,21 @@ To use a key and not a plate, give an object **Press** in place of Switch, and t
 | Day | Moves the sun and the moon and changes the sky | `hour` at the start, `minutes` for 24 hours, `channel` that is on at night |
 | Weather | Clouds, and rain or snow with a grey sky and fog | `rain`, `snow` and `clouds` from 0 to 1, `channel`, `fade` in seconds |
 | Muffle | Walls make the sounds behind them quieter and dull. One object does it for the whole level | `through`: the volume behind a wall |
-| Lamp | A light that moves with the object. A Spot and a Sun shine along the blue axis of the object | `kind` (Point, Spot or Sun), color, `intensity`, `range` in meters, `angle` and `soft` for a Spot, `shadows`, `channel` |
+| Lamp | A light that moves with the object. A Spot and a Sun shine along the blue axis of the object | `kind` (Point, Spot or Sun), color, `intensity`, `range` in meters, `angle` and `soft` for a Spot, `shadows`, `channel`, and `fade`: the seconds to go on or off with the channel. An object can have more than one |
 | Motor | Turns hinges and moves sliders | `turn` in degrees per second for a hinge, `slide` in meters per second for a slider, `force`, `channel`, `back` to run back while the channel is off |
 | Spring | Pulls hinges and sliders back to the start, and makes ropes stretch | `bounces` each second, `damping`: 1 stops without swinging |
 | Break | Lets go of the joints when the pull is too strong | `force` in newton. A thing that hangs still pulls with about 10 for each kilogram |
 | Particles | Smoke, sparks, water | See **Make particles** below |
+| JointDrive | Moves a Configurable joint to a place or keeps it at a speed | `axis` and `how`. `target` while `channel` is on, and `other` while it is off, in meters or degrees. `force`. See **Joints** in [Studio-developer.md](Studio-developer.md) |
+| Cord | Draws the Rope joints of its object. A rope that is longer than the way hangs down | `width` in meters, `red`, `green`, `blue` |
+| BoneLimit | Another limit for one bone of a Ragdoll. Use one for each bone | The bone, `bend` and `twist` in degrees |
+| BoneFollow | Follows a bone of the character that it is below, such as a sword in a hand or a Lamp on a helmet | The bone. Make the object a child of the character, and put it in its place while the character stands in its rest pose |
+| Portrait | The picture of a person who speaks in a Story | A square picture file. Put it on the object that a **Say** or **Choose** step names |
 | Ragdoll | An imported character falls with loose limbs | See **Let a character fall** below |
 | Navigation, Agent, Obstacle, Link | Characters find their way around walls and closed doors | See **Let a character find its way** below |
 | Canvas, Image, Text, Button, Slider, Toggle | Menus and scores over the picture | See **Make a menu** below |
 | Story | Dialogue, answers, goals on the map, and what they change | See **Write a story** below |
+| Language | The words of the game in other languages | See **Translate a game** below |
 
 - A channel is a number that connects components. With channel 0, Spin and Move always run.
 - Spin and Move need an object that is not Dynamic. Switch, Push, Vanish and Exit need a body or a trigger.
@@ -84,7 +90,7 @@ To use a key and not a plate, give an object **Press** in place of Switch, and t
 - Use a Motor or a Spring on one object, not both. After a Break, the two bodies still pass through each other.
 - A lift that goes fast and stops suddenly throws what stands on it.
 - Move and Spin also work on groups. The children follow.
-- An exact mesh shape can move, but it carries nothing.
+- An exact mesh shape that a component moves carries what stands on it. Terrain does not.
 - Time trials do not run components.
 - An older build of Studio cannot open a level with components.
 
@@ -135,7 +141,7 @@ A level can have 8,192 objects. A large world is one level that loads others aro
 4. Set `distance`. It must be more than half the size of the part plus the distance that the player can see.
 5. Save. Select **Developer → Walk in scene**. **Export game...** includes all the regions.
 
-- You see the regions only during play.
+- To see what each region loads while you edit, select **Overlays → Regions**: boxes around the objects of its level, at most 500, and a circle at its `distance`.
 - A region goes when the player is 1.25 times the distance away. When it comes back, objects are where they were, and what vanished or was switched on stays so. An exported game saves this too. When the player goes to another level, it forgets it, unless `stay` of that **Exit** is 1.
 - While a region is away, its switches keep their channels on. Objects of the world level that stand in it wait.
 - An object belongs to its region. If the player pushes it into the next region, it still goes with its own.
@@ -359,7 +365,9 @@ These scripts are in `GameScripts/`. Right-click one and select **Edit script** 
 3. In a script of your own, call `world->copy(object)`. The copy comes before the next frame, and it is hidden.
 4. Add `void made(size_t object) override` to the script. It gets the number of the copy. Call `world->bring(object, place)` there or later to show it.
 
-- A copy stays until the level ends. When you do not need it, hide it with `world->show(object, false)`, and bring it again later.
+- To use a copy again later, hide it with `world->show(object, false)` and bring it back. This is the fastest way for bullets.
+- To remove a copy for good, call `world->discard(object)`. All below it goes too. Then forget its number: the next copy can get it. An object of the level itself only hides.
+- `world->resize(object, size)` changes the size of a Static object, of its body and of its triggers. A ball stays round.
 - The object must not have a parent, or a joint to an object that is not below it.
 - A level can have 8,192 objects at once. Above that, AQUA writes a warning and makes no more.
 - The game saves the copies when the player stops, and they are there when the player goes on. Copies of an object that a **Region** loaded are not saved.
@@ -474,18 +482,18 @@ In a behaviour, `world` has `move`, `show`, `find` (objects by name), `leave`, `
 3. Set the size, the color and the opacity at the start and at the end. Set a `.png` file for a soft shape.
 4. To start them from a Switch, set `channel`.
 
-For drops and sparks, turn on `solid`: while the game plays, they hit the ground and other bodies. `bounce` is the part of the speed that is left. They go through bodies in the preview.
+For drops and sparks, turn on `solid`: while the game plays, they hit the ground and other bodies. `bounce` is the part of the speed that is left. The preview in AQUA shows this also, when you let go of what you move.
 
-One picture has at most 16,384 particles, and the nearest ones stay. Fog covers them. Particles have no shadow, and they show a hard line where they meet a surface.
+One picture has at most 16,384 particles, and the nearest ones stay. Fog covers them. Particles have no shadow. They become softer where they meet a surface. This needs **Ambient occlusion**: without it, and in flat views such as 2D levels, they show a hard line there.
 
 ## Let a character fall
 
 1. Add **Ragdoll** to the object that has the character below it, together with Animate or Walk.
-2. Set `channel`. While that channel is on, the bodies move the bones. When it goes off, the clips continue at once.
+2. Set `channel`. While that channel is on, the bodies move the bones. When it goes off, the character gets up: in `rise` seconds it goes from how it lies to its clips. With `rise` at 0, the clips continue at once.
 3. For a fall after a hit, set `touch` and give the object a body.
 4. Keep `stiffness` at 0 for loose limbs. With a few newton meters, a character that stands straight stays up.
 
-AQUA makes one body for each bone that has enough skin. Small parts, such as fingers, follow the bone above them. All bones have the same `bend` and `twist` limits. A saved game does not keep the pose of a fallen character.
+AQUA makes one body for each bone that has enough skin. Small parts, such as fingers, follow the bone above them. All bones have the `bend` and `twist` limits of the Ragdoll settings. To give one bone other limits, add **BoneLimit** to the same object and choose the bone. A saved game does not keep the pose of a fallen character.
 
 ## Let a character find its way
 
@@ -529,7 +537,7 @@ AQUA makes one body for each bone that has enough skin. Small parts, such as fin
 - For night or a cave, set `light` of **Camera2D** below 1, and add a **Lamp** to each object that shines. Set `range` of the Lamp. The view in the editor shows it at once. At most 16 lamps shine in one picture. Nothing makes a shadow.
 - A slope goes over one tile, at 45 degrees when the tiles are square. A gentle slope goes over two tiles, at 27 degrees. The player cannot stand on a floor that is steeper than 50 degrees.
 - Ground of only one tile wide or high has no picture of its own: it shows the middle one, or the upper one. A tile with two open corners shows one of them.
-- **OneWay** is for the player. All other bodies hit it from each side.
+- Moving bodies also come up through a **OneWay** floor and stay on it when they fall. Only a floor that is level or a little tilted does this.
 - `Scripts/Make2D.py` draws the pictures and makes the levels of the two starts. They are our own work.
 
 ## Write a story
@@ -552,6 +560,8 @@ A story is a graph of steps in a `.story` file. The example is the level `Story`
 | Check | Goes to **Yes** or **No**: a kept number, or a channel |
 | Change | Sets a kept number or adds to it, or turns a channel on or off: Move, DoorHingeComponent, Cutscene, lights |
 | Object | Shows or hides an object, plays its sound, plays a clip of a character, or goes to the level of the **Exit** that the object has. Make that the last step |
+| Note | Words for yourself in the graph. The game does not use them, and no step goes to a note |
+| Group | A frame with a name. Drag its head to move it with the steps inside. Drag its corner to change its size. The game does not use it |
 
 - The story begins with the game. To begin it later, set `channel` of the component Story, and turn that channel on with a Switch.
 - `once`: the story does not run again after its end. Turn it off and set a channel for a person who talks each time.
@@ -559,6 +569,24 @@ A story is a graph of steps in a `.story` file. The example is the level `Story`
 - Each change saves the file at once. The window has its own **Undo** and **Redo**, also Ctrl+Z and Ctrl+Y while you work in it. A new place belongs to the level, so the usual Undo removes it.
 - A red step has a problem, such as an object that is not in this level. Steps find objects by name: if you rename an object, choose it again.
 - Drag the background to move the graph, and turn the wheel to zoom.
+- To show the face of a person beside the words, add **Portrait** to the object of that person and choose a picture. This works for each step that names the object at **Who speaks**.
+- When a saved game goes on in the middle of a line, its voice goes on from that place.
+- To give a line a voice, select a **Say** or **Choose** step and open **Voice**. Choose a sound file below **New, from a sound file**. AQUA makes an object with that sound, below the person who speaks. You can also choose an object that has a sound. The sound starts with the words and stops when the player goes on.
+
+## Translate a game
+
+1. Add **Language** to one object of the level.
+2. Click **Add the words of this level**. AQUA makes a table in `Languages/` with the words of texts, buttons, toggles, keys, stories and cutscenes. Click it again when the level has new words: rows that are there do not change.
+3. Open the table with Excel or a text editor. In the first row, write the names of the languages, one for each column after the first. Below each name, write the words of that language.
+4. Save it as **CSV UTF-8**, so that letters such as å, ä and ö stay correct.
+5. For a menu, add a **Slider** and write `setting.language` in its text. Set `low` to 0 and `high` to the number of languages. 0 is the words of the level, 1 the second column.
+
+- `first` is the language until the player chooses one. The game saves the choice.
+- The table also has the words of the menu of an exported game, such as **Resume** and **Settings**.
+- Do not change the first column: AQUA finds the words by it. A cell that is empty shows the words of the level.
+- Keep the names in braces, such as `{coins}`.
+- Words that a script makes itself are not in the table. In a script, `world->say("words")` gives the translation. Hints and labels do this already, so add their words to the table by hand.
+- Use the same table in each level: choose the file in the component Language. Letters that the font of the game does not have come from the fonts of Windows: Greek, Cyrillic, Japanese, Korean and Chinese. A computer without these fonts shows a sign in their place. Arabic, Hebrew, Hindi and Thai do not work.
 
 ## Make a menu
 
@@ -568,10 +596,11 @@ A story is a graph of steps in a `.story` file. The example is the level `Story`
 4. Connect it to the game. A Button and a Toggle turn a channel on. A Slider changes the kept number with its name, and scripts read it with `world->kept("name")`.
 5. To show a number, write its name in braces in a text: `{coins}`, or `{setting.sound%}` for percent.
 
-- The names `setting.sound`, `setting.mouse`, `setting.view` and `setting.vibration` are the player's own settings. The game saves them.
+- To make a list that scrolls, add an **Image** and set `scroll` to 1. Put the buttons and texts of the list below it, one under the other with `anchor_y` 0. What does not fit is cut at its edges. The mouse wheel, the arrow keys and the bar at its right side move the list. While you edit, all of the list shows.
+- The names `setting.sound`, `setting.mouse`, `setting.view`, `setting.vibration` and `setting.language` are the player's own settings. The game saves them.
 - The arrow keys or the left stick move the selection and change sliders. Enter or A clicks. Esc or B closes a menu that has a key or a channel.
 - Without `menu`, a Canvas only shows things. Only the menu in front takes input. The game does not pause.
-- Select an object of a closed menu to see the menu while you edit. Change places in the Inspector: you cannot drag them in the picture.
+- Select an object of a closed menu to see the menu while you edit. To move a part, drag it in the picture, or change `x` and `y` in the Inspector. Its sides and its middle snap to those of the other parts, and a pink line shows where. Hold Ctrl to move it freely. A side that `fill_x` or `fill_y` fills does not move. A part that fills both sides, such as a background, cannot be dragged.
 
 ## Move a face
 

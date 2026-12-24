@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <set>
 namespace engine {
 static constexpr const char* kinds[]{"Canvas", "Image", "Text", "Button", "Slider", "Toggle"};
 std::optional<Control::Kind> controlKind(const std::string& name) {
@@ -80,6 +81,9 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
         Control* canvas = nullptr;
         float x = 0, y = 0, w = 0, h = 0, scale = 1;
         std::vector<size_t> path;
+        std::array<float, 4> cut{};
+        Control* list = nullptr; // The nearest box around it that scrolls, and the place of that box.
+        float top = 0, high = 0;
     };
     std::map<size_t, Box> boxes; // Of the first control on each object. Those below are inside it.
     std::map<size_t, Control*> first;
@@ -95,16 +99,21 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
         Box out;
         if (c.kind == Kind::Canvas) {
             const float scale = std::min(width / c.of("width"), height / c.of("height"));
-            return Box{const_cast<Control*>(&c), 0, 0, width, height, scale, {object}};
+            return Box{const_cast<Control*>(&c), 0, 0, width, height, scale, {object}, {0, 0, width, height}};
         }
         int above = c.loose ? loose.at(object) : parent(object);
         while (above >= 0 && !first.contains(size_t(above)))
             above = parent(size_t(above));
         if (above < 0)
             return out;
-        auto& p = boxOf(size_t(above));
+        auto p = boxOf(size_t(above));
         if (!p.canvas)
             return out;
+        if (auto* box = first.at(size_t(above)); box->kind == Kind::Image && box->of("scroll") > 0) {
+            p.list = box, p.top = p.y, p.high = p.h;
+            p.cut = {std::max(p.cut[0], p.x), std::max(p.cut[1], p.y), std::min(p.cut[2], p.x + p.w), std::min(p.cut[3], p.y + p.h)};
+            p.y -= box->scrolled * p.scale;
+        }
         out = p;
         auto span = [&](float from, float size, const char* fill, const char* own, const char* anchor, const char* offset, float& at, float& length) {
             const bool fills = c.of(fill) > 0;
@@ -125,7 +134,7 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
     std::vector<std::pair<Box, Place>> all;
     for (auto& [object, c] : controls)
         if (auto b = first[object] == c ? boxOf(object) : inside(object, *c); b.canvas && b.canvas->shown())
-            all.push_back({b, {object, c, b.x, b.y, b.w, b.h, b.scale}});
+            all.push_back({b, {object, c, b.x, b.y, b.w, b.h, b.scale, b.cut}});
     std::stable_sort(all.begin(), all.end(), [](auto& a, auto& b) {
         const float x = a.first.canvas->of("order"), y = b.first.canvas->of("order");
         return x != y ? x < y : a.first.path < b.first.path;
@@ -146,8 +155,28 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
     auto has = [&](Control* c) { return std::any_of(list.begin(), list.end(), [&](auto* p) { return p->control == c; }); };
     Place* over = nullptr;
     for (auto* p : list)
-        if (in.x >= p->x && in.x < p->x + p->w && in.y >= p->y && in.y < p->y + p->h)
+        if (in.x >= std::max(p->x, p->cut[0]) && in.x < std::min(p->x + p->w, p->cut[2]) && in.y >= std::max(p->y, p->cut[1]) && in.y < std::min(p->y + p->h, p->cut[3]))
             over = p;
+    // Where what is in each list ends. Before a list moves: the places are of its old scroll.
+    std::map<Control*, float> ends;
+    for (auto& [b, p] : all)
+        if (b.list)
+            ends[b.list] = std::max(ends[b.list], (b.y + b.h - b.top) / b.scale + b.list->scrolled);
+    if (!in.down)
+        this->list = nullptr;
+    Control* held = nullptr;
+    for (auto& [b, p] : all) { // The bars of lists.
+        auto& c = *p.control;
+        if (b.canvas != top || c.longer <= 0)
+            continue;
+        const float page = p.h / p.scale, whole = page + c.longer, at = (in.y - p.y) / p.h * whole;
+        if (in.down && !wasDown && in.x >= p.x + p.w - 16 * p.scale && in.x < p.x + p.w && in.y >= p.y && in.y < p.y + p.h)
+            this->list = &c, grab = at >= c.scrolled && at < c.scrolled + page ? at - c.scrolled : page / 2;
+        if (this->list == &c)
+            held = &c, c.scrolled = std::clamp(at - grab, 0.f, c.longer);
+    }
+    if (this->list = held; held)
+        over = nullptr;
     std::stable_sort(list.begin(), list.end(), [](auto* a, auto* b) { return a->y != b->y ? a->y < b->y : a->x < b->x; });
     if (!has(active))
         active = nullptr;
@@ -167,9 +196,10 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
         else if (c.of("closes") > 0)
             top->open = false, top->closed = true;
     };
+    auto whole = [](Control& c) { return c.settings.text == "setting.language"; }; // Nothing is between two languages.
     auto slide = [&](Control& c, float to) {
         const float low = std::min(c.of("low"), c.of("high")), high = std::max(c.of("low"), c.of("high"));
-        to = std::clamp(to, low, high);
+        to = std::clamp(whole(c) ? std::round(to) : to, low, high);
         c.changed |= to != c.value, c.value = to;
     };
     auto step = [&](int by) {
@@ -190,9 +220,26 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
     if (in.along)
         step(in.along);
     if (in.across && focus)
-        focus->kind == Kind::Slider ? slide(*focus, focus->value + in.across * (focus->of("high") - focus->of("low")) * .05f) : step(in.across);
+        focus->kind == Kind::Slider ? slide(*focus, focus->value + float(in.across) * (whole(*focus) ? 1.f : (focus->of("high") - focus->of("low")) * .05f)) : step(in.across);
     if (in.accept && focus)
         click(*focus);
+    // Lists show their new place in the next frame.
+    std::set<Control*> turned; // One wheel moves each list one time.
+    for (auto& [b, p] : all) {
+        if (!b.list)
+            continue;
+        auto& l = *b.list;
+        const float high = b.high / b.scale;
+        l.longer = ends[&l] > high + .5f ? ends[&l] + 8 - high : 0.f;
+        if (b.canvas == top && in.wheel != 0 && in.x >= b.cut[0] && in.x < b.cut[2] && in.y >= b.cut[1] && in.y < b.cut[3] && turned.insert(&l).second)
+            l.scrolled -= in.wheel * 60;
+        if (p.control == focus && (in.along || in.across)) {
+            const float from = (b.y - b.top) / b.scale + b.list->scrolled, to = from + b.h / b.scale;
+            l.scrolled = std::max(std::min(l.scrolled, from - 8), to + 8 - high);
+        }
+    }
+    for (auto& [l, end] : ends)
+        l->scrolled = std::clamp(l->scrolled, 0.f, l->longer);
     if (in.back && closable)
         top->open = false, top->closed = true;
 
@@ -201,6 +248,9 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
         auto& c = *p.control;
         if (c.kind == Kind::Canvas)
             continue;
+        if (p.x >= p.cut[2] || p.y >= p.cut[3] || p.x + p.w <= p.cut[0] || p.y + p.h <= p.cut[1])
+            continue;
+        const size_t begin = out.size();
         const Color color{c.of("red"), c.of("green"), c.of("blue")};
         const float opacity = c.of("opacity"), line = 2 * p.scale;
         const bool lit = &c == focus, held = &c == active;
@@ -212,7 +262,7 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
                 out.push_back({ScreenShape::Kind::Line, x - line, y - line, w + 2 * line, h + 2 * line, {1, 1, 1}, .9f, line});
         };
         auto words = [&](float x, float w, int align, Color k) {
-            out.push_back({ScreenShape::Kind::Text, x, p.y, w, p.h, k, opacity, c.of("size") * p.scale, align, fillText(c.settings.text, kept)});
+            out.push_back({ScreenShape::Kind::Text, x, p.y, w, p.h, k, opacity, c.of("size") * p.scale, align, fillText(c.said.empty() ? c.settings.text : c.said, kept)});
         };
         switch (c.kind) {
         case Kind::Image:
@@ -220,6 +270,10 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
                 box(p.x, p.y, p.w, p.h, color, opacity, c.of("corner"));
             else
                 out.push_back({ScreenShape::Kind::Picture, p.x, p.y, p.w, p.h, color, opacity, 0, 0, c.settings.file});
+            if (c.longer > 0) { // Where the list is.
+                const float whole = p.h / p.scale + c.longer, wide = 5 * p.scale;
+                box(p.x + p.w - wide - 2 * p.scale, p.y + p.h * c.scrolled / whole, wide, p.h * p.h / p.scale / whole, {1, 1, 1}, .5f, 2);
+            }
             break;
         case Kind::Text: words(p.x, p.w, int(c.of("align")), color); break;
         case Kind::Button: {
@@ -249,6 +303,8 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
             break;
         default: break;
         }
+        for (size_t k = begin; k < out.size(); k++)
+            out[k].cut = p.cut;
     }
     return out;
 }
@@ -265,7 +321,7 @@ struct Screen : Behaviour {
     void start() override {
         if (c.kind == Control::Kind::Toggle)
             hold(c.value > 0);
-        if (c.kind == Control::Kind::Slider && !c.settings.text.empty())
+        if (c.kind == Control::Kind::Slider && !c.settings.text.empty() && c.settings.text != "setting.language") // The Language keeps that one.
             c.value = world->kept(c.settings.text, c.value), world->keep(c.settings.text, c.value);
     }
     void update(float) override {
@@ -329,13 +385,13 @@ std::vector<ComponentType> screenTypes() {
               {"menu", 0, 0, 1, true, "The player stands still and uses it with the mouse, the arrow keys, Enter or a gamepad. Esc closes it."},
               {"order", 0, -100, 100, true, "Those with a higher number are in front"}},
              Needs::Nothing, make, ""},
-            {"Image", "A picture, or a colored box without a file. Below a Canvas.", with(400, 300, {{"corner", 0, 0, 1000, false, "Round corners, for a box"}}), Needs::Nothing, make, ".png"},
+            {"Image", "A picture, or a colored box without a file. Below a Canvas.", with(400, 300, {{"corner", 0, 0, 1000, false, "Round corners, for a box"}, {"scroll", 0, 0, 1, true, "A list: what is below it is cut at its edges, and moves with the wheel and the arrow keys. While you edit, all of it shows"}}), Needs::Nothing, make, ".png"},
             {"Text", "Words. {coins} shows the kept number coins, and {setting.sound%} shows one in percent. Below a Canvas.",
              with(400, 40, {size, {"align", 0, 0, 2, true, "0 left, 1 middle, 2 right"}}), Needs::Nothing, make, "", true},
             {"Button", "Turns a channel on when the player clicks it. In a Canvas with menu on.",
              with(240, 48, {size, {"channel", 0, 0, 64, true, "Goes on"}, {"stays", 0, 0, 1, true, "On until the next click. Else only for a moment."},
                             {"closes", 0, 0, 1, true, "Also closes the menu"}}, blue), Needs::Nothing, make, "", true},
-            {"Slider", "Changes the kept number with the name in its text. setting.sound, setting.mouse, setting.view and setting.vibration are settings of the game. In a Canvas with menu on.",
+            {"Slider", "Changes the kept number with the name in its text. setting.sound, setting.mouse, setting.view, setting.vibration and setting.language are settings of the game. In a Canvas with menu on.",
              with(240, 28, {{"low", 0, -10000, 10000, false, "At the left end"}, {"high", 1, -10000, 10000, false, "At the right end"}, {"value", .5f, -10000, 10000, false, "When nothing kept the number yet"}}, blue),
              Needs::Nothing, make, "", true},
             {"Toggle", "Keeps a channel on or off. In a Canvas with menu on.",

@@ -3,17 +3,20 @@
 // Toggle make them, each inside its parent object. AQUA and Player give Interface the input and draw what it returns, see
 // host/interface.hpp.
 #include "component.hpp"
+#include <array>
 #include <optional>
 namespace engine {
 // One of those components while it lives.
 struct Control {
     enum class Kind : uint8_t { Canvas, Image, Text, Button, Slider, Toggle, Count } kind;
     Component settings; // With a value for every field.
+    std::string said;   // Its text in the language of the player. Empty: as in settings.
     float value = 0;    // Of a Slider. 1: a Toggle that is on.
     int clicks = 0;     // That the component has not handled yet.
     bool changed = false;
     // Canvas: open is by its key or from the start, powered is by its channel, and closed hides it until that goes off.
     bool open = false, powered = false, closed = false;
+    float scrolled = 0, longer = 0; // Image with scroll, in units of the Canvas: how far, and how far it can go.
     bool loose = false; // Not of an object in the level. It belongs to the loose Canvas before it.
     explicit Control(const Component& full);
     float of(const char* field) const { return settings.values.at(field); }
@@ -33,6 +36,7 @@ struct ScreenInput {
     bool down = false;
     int across = 0, along = 0;                        // 1 or -1 in the frame that a key for right, left, down or up goes down.
     bool accept = false, back = false, screen = false; // The same. screen: opens and closes each Canvas with a key.
+    float wheel = 0;                                   // Of the mouse, in steps. More than 0 is up.
 };
 struct ScreenShape {
     enum class Kind : uint8_t { Box, Line, Picture, Text } kind;
@@ -41,6 +45,7 @@ struct ScreenShape {
     float opacity = 1, size = 0; // Of the letters, of the corners of a box, or the width of a line.
     int align = 0;               // Text: 0 left, 1 middle, 2 right. Always in the middle of the height.
     std::string text;            // Or the file of a picture.
+    std::array<float, 4> cut{};  // Only this part of the picture shows it: left, top, right, bottom.
 };
 class Interface {
   public:
@@ -49,6 +54,7 @@ class Interface {
         size_t object;
         Control* control;
         float x, y, w, h, scale;
+        std::array<float, 4> cut; // As ScreenShape::cut: the lists that it is in.
     };
     // Moves the focus and changes the controls, then gives the picture in the order to draw it.
     std::vector<ScreenShape> frame(const Controls& controls, const std::function<int(size_t)>& parent, const std::map<std::string, float>& kept,
@@ -60,7 +66,8 @@ class Interface {
 
   private:
     std::vector<Place> shown;
-    Control *top = nullptr, *focus = nullptr, *active = nullptr;
+    Control *top = nullptr, *focus = nullptr, *active = nullptr, *list = nullptr; // list: its bar moves with the mouse.
+    float grab = 0; // Where the mouse holds the bar, in units of the Canvas.
     bool closable = false, wasDown = false;
     float lastX = -1, lastY = -1;
 };

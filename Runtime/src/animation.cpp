@@ -207,9 +207,16 @@ static Quat sample(const Rig::Track& t, float time) {
     auto axis = [&](float Quat::*m) { return p.*m * k0 + out.*m * k1 + q.*m * k2 + in.*m * k3; };
     return {axis(&Quat::x), axis(&Quat::y), axis(&Quat::z), axis(&Quat::w)};
 }
+static Quat turnOf(const Matrix& m) {
+    const Vec3 x = unit(Vec3{m.m[0], m.m[1], m.m[2]}), y = unit(Vec3{m.m[4], m.m[5], m.m[6]});
+    const auto first = Quat::between({1, 0, 0}, x); // Then around x, until y fits.
+    const auto from = first.rotate({0, 1, 0});
+    return Quat::axis(x, std::atan2(dot(cross(from, y), x), dot(from, y))) * first;
+}
 std::vector<Matrix> Rig::solve(const Motion& motion, std::vector<Node>* blended) const {
     const bool held = motion.nodes.size() == rest.size();
-    if (held && !blended)
+    const bool whole = held && motion.held >= 1;
+    if (whole && !blended)
         return motion.nodes;
     auto now = rest;
     auto cover = [](Node& a, const Node& b, float w) {
@@ -266,8 +273,18 @@ std::vector<Matrix> Rig::solve(const Motion& motion, std::vector<Node>* blended)
         play(part.layer, ease(part.layer.weight), now, part.bone);
     if (blended)
         *blended = now;
-    if (held)
+    if (whole)
         return motion.nodes;
+    if (held) // Each bone goes on from its turn in the one above it, so that limbs keep their length.
+        for (auto i : order) {
+            auto local = motion.nodes[i];
+            if (parents[i] >= 0) {
+                Matrix above;
+                bx::mtxInverse(above.m, motion.nodes[parents[i]].m), bx::mtxMul(local.m, motion.nodes[i].m, above.m);
+            }
+            const auto t = decompose(local);
+            now[i].move = mix(now[i].move, t.position, motion.held), now[i].turn = slerp(now[i].turn, turnOf(local), motion.held), now[i].scale = mix(now[i].scale, t.scale, motion.held);
+        }
     std::vector<Matrix> out(now.size());
     for (auto i : order) {
         auto local = engine::pose(now[i].move, now[i].turn, now[i].scale);
@@ -318,7 +335,8 @@ void deform(const RigSkin& skin, const std::vector<Matrix>& nodes, std::vector<L
         };
         auto& v = out[i];
         v.pos = turn(v.pos) + Vec3{m[12], m[13], m[14]};
-        v.normal = unit(turn(v.normal), {0, 1, 0}); // shortcut: a bone with uneven scale tilts normals, use the inverse then.
+        const Vec3 x{m[0], m[1], m[2]}, y{m[4], m[5], m[6]}, z{m[8], m[9], m[10]}, a = cross(y, z); // Also right for a bone with uneven scale.
+        v.normal = unit((a * v.normal.x + cross(z, x) * v.normal.y + cross(x, y) * v.normal.z) * (dot(x, a) < 0 ? -1.f : 1.f), {0, 1, 0});
         auto t = unit(turn({v.tangent[0], v.tangent[1], v.tangent[2]}), {1, 0, 0});
         v.tangent[0] = t.x, v.tangent[1] = t.y, v.tangent[2] = t.z;
     }

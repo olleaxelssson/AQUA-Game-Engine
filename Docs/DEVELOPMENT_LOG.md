@@ -2,6 +2,84 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-24 (122) — Fifteen steps: things in hands, floors to come up through, and more of the scene to see
+
+- **BoneFollow.** An object below a character follows one of its bones: a sword, a hat, a lamp. `Behaviour::posed` is new. It comes after the bones have their pose, so nothing lags one step behind.
+- **Exact meshes that move** carry what stands on them. Jolt can move them when it gets a mass, which it does not use here.
+- **OneWay floors** also let moving bodies come up, not only the player.
+- **Normals** stay right on a bone with uneven scale, on the processor and in the shader.
+- **Tangents** count each triangle by its angle, so the way that a face is cut does not change the light.
+- **Sounds with another rate** keep more treble (a curve through four samples). A tone of 5 kHz in a file of 22 kHz keeps more than 90 % of its strength between the samples, in place of 76 %.
+- **Voices of a story** go on in the middle of the line after a load.
+- **The menu of an exported game** speaks the language of the game. **Add the words of this level** adds its words to the table.
+- **Solid particles** also hit things in the preview.
+- **Overlays:** solid trunks of plants in **Colliders**, and the new **Regions**.
+- **Outlines of colliders** are made on a job, so a large model does not hold up AQUA.
+- **Animator:** select, move, copy, paste and delete more keys together. **Own copy** gives an object its own file.
+- **The hub deletes a project** to the Recycle Bin. It refuses a folder that also holds AQUA or the open project. Windows now asks first when something is too large for the bin.
+- Checks: all 13 engine tests (new: bones, moving meshes, floors, tangents, normals, the tone, the voice, trunks), `TestEdits`, `TestCreate`, `TestDeveloper`, `TestCharacter`, `TestStudio` and `TestLevels`. Regions, trunks and the selected keys were looked at in pictures.
+- Not checked: the menu of a game with a language table in a picture, solid particles in the preview in a picture, and the real Recycle Bin (tests delete the folder).
+- Not done: one copy in memory of a picture that two models have. The picture would then belong to one of the two files.
+
+## 2026-12-24 (121) — Fifteen steps: soft shadow ends, letters of the world, and edits that hold together
+
+- **Shadows of the sun** go over from one cascade into the next, and fade at the shadow distance. Before, a hard line showed.
+- **SSAO stays on its side of an edge.** The blur looks at the distance, and the surface direction comes from the nearer neighbours. On OpenGL, an object had a dark rim on the wall behind it. It is gone.
+- **The environment picture turns** (`Level::turn`, the optional section `TURN` in a level).
+- **Seven ways between Animator keys:** slow start, slow end, too far and back, and bounce are new.
+- **glTF clips without bones** play, such as a machine with moving parts. Such a file now comes in as one object with the parts below it.
+- **More than one Lamp** on an object can fade (`Behaviour::slot`).
+- **All triggers grow** with `resize`.
+- **Long sounds load while the game plays.** A minute of `.wav` held up the start for 0.5 ms. All of it is still in memory after that.
+- **Letters** from the fonts of Windows: Greek, Cyrillic, Japanese, Korean and Chinese, in AQUA and in games (`Runtime/host/fonts.hpp`).
+- **Groups in the graph of a story**, which move with their steps.
+- **Cutscenes:** select more entries with Ctrl, then drag, copy, paste or delete them together.
+- **Undo of Apply to prefab** also gives the file back.
+- **The hub** gives a project a new name, and **Continue without a project** offers a scene that was lost there without a name.
+- **Pictures in Content** go out of memory when there are more than 500 and nobody looks at them.
+- Checks: all 13 engine tests, the new `Scripts/TestEdits.ps1`, `TestRecovery`, `TestCreate`, `TestDeveloper`, `TestCharacter`, `TestStudio`, and `TestFeatures` for Story and Prefabs. Letters, a group and the cutscene timeline were looked at in pictures.
+- Not checked: more than 500 pictures in Content, and letters in an exported game (it uses the same function).
+- Not done: Arabic, Hebrew, Hindi and Thai letters, Jolt broad-phase layers (all bits of the object layer are in use, for a small gain), playing music from the disk.
+
+## 2026-12-24 (120) — Fifteen steps: languages, crowds, bodies that grow, and menus that snap
+
+- **Languages.** The new component **Language** reads a `.csv` table and changes the words of screens, stories, cutscenes and hints. **Add the words of this level** fills the table and keeps the rows that are there. The kept number `setting.language` chooses, and exported games save it (`engine/words.hpp`).
+- **Notes** in the graph of a story, for the makers of the game.
+- **Lists** move with the bar at their right side. **Menu parts snap** to the sides and the middle of other parts. Ctrl turns this off.
+- **Crowds.** `Components::steer` finds who is near with a grid. 1,000 walkers take 16.4 ms a step in place of 47.6 ms, and they end at the same places. The rest of the time is not in this search.
+- **Bodies grow** with `Components::resize` (`Physics::resize`). Before, only the picture grew.
+- **Copies can go for good:** `Components::discard`. The next copy gets the free place, so a game that makes and removes copies does not reach the limit of 8,192 objects.
+- **Lamps fade** with their channel (`fade`).
+- **Sounds go on** to their end when the same object makes its sound again. At most four at once.
+- **glTF with eight bones** for a vertex: the strongest four count. Before, only the first four were read.
+- **Equal objects share one collision shape** at the start of play.
+- **An environment picture** that another program changes is loaded again.
+- **Sizes** in the Inspector and with the handles go from 0.01 to 10,000.
+- **Recovery** offers a scene that never had a name, when its project opens. Before, its autosave stayed in the folder and nothing showed it.
+- Checks: all 13 engine tests, `Scripts/TestFeatures.ps1` for Settings, Story, Crowd, Copies, Platformer and Playground, `TestRecovery` and `TestTabs`. The snapping, a note and a story with å, ä and ö were looked at in pictures.
+- Not done: letters that are not Latin in the font of the game, fading of more than one Lamp on an object, extra triggers that grow with `resize`, a lost scene without a name outside a project.
+
+## 2026-12-24 (119) — Soft particles, visible ropes, bone limits, voices, and menus to drag
+
+- **Soft edges.** Particles become softer where they meet a surface. They read the copy of the scene depth that far impostors use. This needs SSAO, because only then is there a depth prepass. Flat views and levels without SSAO keep the hard line.
+- **Visible ropes.** The new component **Cord** draws the Rope joints of its object, in the editor and in the game. A rope that is longer than the way hangs down. It is a curve for the eye: it does not touch things. Without the joint, it is gone. `Joints.level` has a lantern on a rope.
+- **Limits for one bone.** The new component **BoneLimit** gives one bone of a Ragdoll its own `bend` and `twist`.
+- **Voices.** A Say or Choose step of a Story can name an object with a sound. The Story panel makes that object from a sound file. The line `voice` in a `.story` file is optional, and files without voices do not change.
+- **Drag menus.** Parts of the menu of the selected object move with the mouse in the view, with undo.
+- Checks: `features` (the length of a cord, a bone with a limit of 2 degrees, a voice that starts once and stops), the GPU test (a soft and a hard edge on three APIs), `Scripts/TestFeatures.ps1 -Only Settings` (drags a title with the mouse).
+- Not done: ropes that bend around things, shadows of particles, snapping while a menu part moves, a voice that goes on from the middle after a load.
+
+## 2026-12-24 (118) — Getting up, drives that change, clips in saved games, portraits and lists
+
+- **A character gets up.** When the channel of a Ragdoll goes off, its bones go from how it lies to its clips in `rise` seconds (`Components::hold` with `part`, `Motion::held`). Each bone turns in the one above it, so limbs keep their length. It can fall again from halfway. `rise` is 0.5 for each Ragdoll, also in old levels. Set it to 0 for the old way.
+- **Drives that change.** The new component **JointDrive** moves a Configurable joint to a place, or keeps it at a speed, and a channel changes it. Scripts call `Physics::jointDrive`.
+- **Saved games keep the clips.** A character goes on in the middle of its clip (`Components::Memory::clips`), also after a region or a level comes back. The section `CLIPS` in the file is optional, and old saved games load as before.
+- **Portraits.** The new component **Portrait** on a person shows a picture beside the words of a Story.
+- **Lists that scroll.** `scroll` of an Image cuts what is below it at its edges. The mouse wheel and the arrow keys move it. A clipped button cannot be clicked.
+- **Fixed: a wrong check, and a wrong report in entry 117.** Entry 117 said that all engine tests pass. The build had stopped at an error in another file, so `features` ran an old program. Its new check for tile corners had a wrong number (21 in place of 22). The tiles were correct. The number is correct now, and all test programs are new.
+- Checks: `features` (getting up, drives, a clip that goes on, a portrait, a list) and `core` (the file of a saved game).
+- Not done: limits for each bone, a getting-up clip that fits how the character lies, dragging a list by its bar, a voice for each line.
+
 ## 2026-12-24 (117) — Corners, gentle slopes, levels that remember, and fog on particles
 
 - **Inner corners.** Tiles has the field `corners`: 2 x 2 pictures around a hole. Painting with **Edges** uses them where ground goes around a corner. In the **Tiles** panel: **Corners**.

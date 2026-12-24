@@ -10,10 +10,12 @@
 #include <charconv>
 namespace engine {
 std::unique_ptr<Behaviour> makeRagdoll(const Component& c); // ragdoll.cpp
+std::unique_ptr<Behaviour> makeBoneFollow(const Component& c);
 std::vector<ComponentType> screenTypes();                   // interface.cpp
 std::vector<ComponentType> walkTypes();                     // navigation.cpp
 std::vector<ComponentType> flatTypes();                     // flat.cpp
 std::vector<ComponentType> storyTypes();                    // story.cpp
+std::vector<ComponentType> wordTypes();                     // words.cpp
 namespace {
 using Needs = ComponentType::Needs;
 Vec3 vector(const Component& c) { return {c.values.at("x"), c.values.at("y"), c.values.at("z")}; }
@@ -288,7 +290,16 @@ struct Clip : Behaviour {
     void load(const std::vector<float>& v) override { time = v.at(0), was = v.at(1) > 0, plays = v.at(2) > 0; }
 };
 struct Lamp : Behaviour { // lamps() reads the values, so a script can change them.
-    explicit Lamp(const Component&) {}
+    int channel;
+    float fade, lit = -1;
+    explicit Lamp(const Component& c) : channel(channelOf(c)), fade(c.values.at("fade")) {}
+    void update(float dt) override {
+        if (!channel || fade <= 0)
+            return;
+        const float goal = world->on(channel) ? 1.f : 0.f;
+        lit = lit < 0 ? goal : lit + std::clamp(goal - lit, -dt / fade, dt / fade);
+        world->set(self, "Lamp", "lit", lit, slot);
+    }
 };
 struct Shape : Behaviour {
     std::string name;
@@ -561,6 +572,53 @@ struct Motor : Behaviour {
             run(was = on);
     }
 };
+struct JointDrive : Behaviour {
+    int axis, channel;
+    JointAxis::Drive how;
+    float target, other, force;
+    bool was = false;
+    explicit JointDrive(const Component& c)
+        : axis(int(c.values.at("axis"))), channel(channelOf(c)), how(c.values.at("how") > 0 ? JointAxis::Drive::Speed : JointAxis::Drive::Position), target(c.values.at("target")),
+          other(c.values.at("other")), force(c.values.at("force")) {}
+    void run(bool on) {
+        if (!world->physics().jointDrive(self, axis, how, (on ? target : other) * (axis < 3 ? 1 : pi / 180), force))
+            throw std::runtime_error("It needs a Configurable joint that can move this way");
+    }
+    void start() override { run(was = !channel || world->on(channel)); }
+    void update(float) override {
+        if (bool on = !channel || world->on(channel); on != was)
+            run(was = on);
+    }
+};
+struct Cord : Behaviour {
+    Component settings;
+    Particles now;
+    explicit Cord(const Component& c) : settings(c) {}
+    void start() override {
+        auto& joints = world->object(self).joints;
+        if (std::none_of(joints.begin(), joints.end(), [](auto& j) { return j.type == BodyJoint::Type::Rope; }))
+            throw std::runtime_error("It needs a Rope joint on the same object");
+    }
+    const Particles* particles() override {
+        now.all.clear();
+        for (auto& end : world->physics().joints()) // Not those that Break has removed.
+            if (auto& j = world->object(end.object).joints[end.joint]; end.object == self && j.type == BodyJoint::Type::Rope) {
+                auto one = cord(settings, end.on, end.other, world->plane() == Plane::Above ? 0 : length(j.rope));
+                one.all.insert(one.all.end(), now.all.begin(), now.all.end()), now = std::move(one);
+            }
+        return &now;
+    }
+};
+struct BoneLimit : Behaviour { // Ragdoll reads it from the object.
+    std::string bone;
+    explicit BoneLimit(const Component& c) : bone(c.text) {}
+    void start() override {
+        if (!findComponent(world->object(self), "Ragdoll"))
+            throw std::runtime_error("It needs a Ragdoll on the same object");
+        if (auto bones = world->bones(self); std::find(bones.begin(), bones.end(), bone) == bones.end())
+            throw std::runtime_error(bone.empty() ? "Choose the bone" : "no bone " + bone);
+    }
+};
 struct Spring : Behaviour {
     float bounces, damping;
     explicit Spring(const Component& c) : bounces(c.values.at("bounces")), damping(c.values.at("damping")) {}
@@ -665,6 +723,23 @@ struct ParticleSource : Behaviour {
             emitter.resume(v[0]);
     }
 };
+} // namespace
+Particles cord(const Component& c, Vec3 from, Vec3 to, float length) {
+    const float width = valueOf(c, "width", .04f), far = engine::length(to - from);
+    // Its middle hangs this deep: exact for a rope that hangs double, and nearly for one that is almost straight.
+    const float deep = length > far ? .45f * std::sqrt(length * length - far * far) : 0;
+    const Color color{valueOf(c, "red", .35f), valueOf(c, "green", .24f), valueOf(c, "blue", .13f)};
+    Particles out{.stretch = 1, .cord = true};
+    constexpr int pieces = 24;
+    auto at = [&](int k) {
+        const float t = float(k) / pieces;
+        return from + (to - from) * t - Vec3{0, 4 * deep * t * (1 - t), 0};
+    };
+    for (int k = 0; k < pieces; k++)
+        out.all.push_back({(at(k) + at(k + 1)) * .5f, at(k + 1) - at(k), color, 1, width, 0});
+    return out;
+}
+namespace {
 std::vector<ComponentType>& types() {
     static const std::string way = "In the parent's directions. For a body: world directions.";
     static ComponentType::Field needs{"channel", 0, 0, 64, true, "0: always. Else only while a Switch has this channel on."};
@@ -827,7 +902,8 @@ std::vector<ComponentType>& types() {
           {"angle", 50, 1, 178, false, "Spot: degrees from edge to edge"},
           {"soft", .3f, 0, 1, false, "Spot: the part of the cone where it fades"},
           {"shadows", 0, 0, 1, true, "Point and Spot: objects block the light"},
-          {"channel", 0, 0, 64, true, "Only while this channel is on. 0: always"}},
+          {"channel", 0, 0, 64, true, "Only while this channel is on. 0: always"},
+          {"fade", 0, 0, 60, false, "Seconds to go on or off with the channel. One Lamp of an object can do this"}},
          Needs::Nothing,
          makeBehaviour<Lamp>},
         {"Motor",
@@ -839,11 +915,27 @@ std::vector<ComponentType>& types() {
           {"back", 0, 0, 1, true, "Run back while the channel is off. Else it holds still."}},
          Needs::Joined,
          makeBehaviour<Motor>},
+        {"JointDrive",
+         "Moves a Configurable joint of this object to a place, or keeps it at a speed. A channel changes it",
+         {{"axis", 0, 0, 5, true, "Of this object. Its joint must be free or limited this way", "Along x\0Along y\0Along z\0Around x\0Around y\0Around z\0"},
+          {"how", 0, 0, 1, true, "", "To a place\0At a speed\0"},
+          {"target", 1, -10000, 10000, false, "Meters or degrees from the start. For a speed: each second"},
+          {"other", 0, -10000, 10000, false, "The same, while the channel is off"},
+          {"force", 1000, 0, 1e7f, false, "The most it can do: newton, or newton meters around an axis. Heavy things need more."},
+          {"channel", 0, 0, 64, true, "0: always the target. Else only while this channel is on."}},
+         Needs::Joined,
+         makeBehaviour<JointDrive>},
         {"Spring",
          "Pulls hinges and sliders back to where they were, and makes ropes stretch",
          {{"bounces", 2, .05f, 30, false, "How often each second. More is stiffer."}, {"damping", .3f, 0, 10, false, "0 swings long. 1 stops without swinging."}},
          Needs::Joined,
          makeBehaviour<Spring>},
+        {"Cord",
+         "Draws the ropes of this object. A rope that is longer than the way hangs down",
+         {{"width", .04f, .005f, 2, false, "Meters across"},
+          {"red", .35f, 0, 1, false, "Its color"}, {"green", .24f, 0, 1, false, "Its color"}, {"blue", .13f, 0, 1, false, "Its color"}},
+         Needs::Joined,
+         makeBehaviour<Cord>},
         {"Break",
          "Lets go of this object's joints when the pull is too strong",
          {{"force", 500, 0, 1e7f, false, "Newton. A thing that hangs still pulls with 10 for each kilogram, and a jerk with much more."}},
@@ -893,11 +985,24 @@ std::vector<ComponentType>& types() {
           {"mass", 70, .1f, 10000, false, "Kilogram, for all of it"},
           {"bend", 50, 0, 180, false, "Degrees that each bone can bend from its rest pose"},
           {"twist", 20, 0, 180, false, "Degrees that each bone can turn around itself"},
-          {"stiffness", 0, 0, 10000, false, "Newton meters that hold the joints. With a few, a character that stands straight stays up."}},
+          {"stiffness", 0, 0, 10000, false, "Newton meters that hold the joints. With a few, a character that stands straight stays up."},
+          {"rise", .5f, 0, 10, false, "Seconds to go from how it lies to its clips, when the channel goes off. 0: at once"}},
          Needs::Nothing,
          makeRagdoll},
+        {"BoneLimit",
+         "Another limit for one bone of a Ragdoll, such as a stiff neck. Use one for each bone.",
+         {{"bend", 20, 0, 180, false, "Degrees that it can bend from its rest pose"}, {"twist", 10, 0, 180, false, "Degrees that it can turn around itself"}},
+         Needs::Nothing,
+         makeBehaviour<BoneLimit>,
+         "",
+         true},
+        {"BoneFollow",
+         "Follows a bone of the character that it is below, such as a sword in a hand or a Lamp on a helmet. Put it in its place while the character stands in its rest pose.",
+         {},
+         Needs::Nothing,
+         makeBoneFollow},
     };
-    static const bool more = (std::ranges::move(walkTypes(), std::back_inserter(list)), std::ranges::move(screenTypes(), std::back_inserter(list)), std::ranges::move(flatTypes(), std::back_inserter(list)), std::ranges::move(storyTypes(), std::back_inserter(list)), true);
+    static const bool more = (std::ranges::move(walkTypes(), std::back_inserter(list)), std::ranges::move(screenTypes(), std::back_inserter(list)), std::ranges::move(flatTypes(), std::back_inserter(list)), std::ranges::move(storyTypes(), std::back_inserter(list)), std::ranges::move(wordTypes(), std::back_inserter(list)), true);
     (void)more;
     return list;
 }
@@ -1122,6 +1227,17 @@ struct Components::Data {
         size_t step; // Of the last call. Later it stands still.
     };
     std::map<size_t, Walker> walkers;
+    struct { // The walkers by place, as they stood when the first one asked in this step.
+        static constexpr float cell = 4; // Meters.
+        std::unordered_map<uint64_t, std::vector<size_t>> cells;
+        size_t step = SIZE_MAX;
+        float radius = 0, speed = 0; // The most of all.
+        static int along(float v) { return int(std::floor(std::clamp(v, -1e6f, 1e6f) / cell)); }
+        static uint64_t key(int x, int y) { return uint64_t(uint32_t(x)) << 32 | uint32_t(y); }
+        void put(size_t walker, float x, float y, float r, float v) {
+            cells[key(along(x), along(y))].push_back(walker), radius = std::max(radius, r), speed = std::max(speed, v);
+        }
+    } crowd;
     size_t steps = 0;
     std::set<size_t> moving, hidden, off;
     std::map<int, int> channels;
@@ -1129,6 +1245,9 @@ struct Components::Data {
     std::optional<size_t> sender;              // The object whose code runs.
     size_t runs = 0;                           // Its component, while sender has a value.
     std::vector<Wish> wishes;
+    std::set<size_t> discarded;
+    std::shared_ptr<const Words> words;
+    Sequence::Line said; // The line of the cutscene, in the language of the player.
     struct Owed { // Channels of a region that came back. Its own objects need some steps to turn them on again.
         int steps;
         std::map<int, int> sent;
@@ -1439,7 +1558,7 @@ void Components::add(const std::vector<size_t>& at, const Level& source, const M
             if (!problem.empty())
                 warn("components", "{}: {}", level.objects[i].name, problem);
             else
-                code->world = this, code->self = i;
+                code->world = this, code->self = i, code->slot = size_t(&c - level.objects[i].components.data());
             d.of[i].push_back(d.parts.size());
             d.parts.push_back({c.type, i, std::move(code)});
         }
@@ -1474,6 +1593,12 @@ void Components::add(const std::vector<size_t>& at, const Level& source, const M
         for (size_t n = 0; n < at.size(); n++) // start() can hide what the player saw, such as the objects of a spawner.
             if (const bool hide = memory->hidden.contains(n); hide != d.off.contains(at[n]))
                 show(at[n], !hide);
+        for (auto& [n, layer] : memory->clips)
+            if (auto& rig = d.rig(at.at(n)); rig.find(layer.clip)) {
+                d.covered.erase(at[n]);
+                auto& now = d.motions[at[n]].layers = {layer};
+                now[0].weight = 1;
+            }
         d.owed.push_back({4, memory->sent});
     }
     d.findHidden();
@@ -1493,6 +1618,11 @@ Components::Memory Components::memory(const std::vector<size_t>& at) {
             auto& values = out.saved.emplace_back();
             d.run(d.parts[k], [&](Behaviour& b) { values = b.save(); });
         }
+        if (auto it = d.covered.find(i); it != d.covered.end()) {
+            if (it->second)
+                out.clips[n] = *it->second;
+        } else if (auto m = d.motions.find(i); m != d.motions.end() && !m->second.layers.empty())
+            out.clips[n] = m->second.layers.back();
         if (auto sent = d.sent.find(i); sent != d.sent.end())
             for (auto& [channel, count] : sent->second)
                 out.sent[channel] += count;
@@ -1601,6 +1731,9 @@ void Components::step(float dt, const Character* walker) {
     d.showHint();
     for (auto& [i, motion] : d.motions)
         motion.step(dt);
+    if (!d.motions.empty())
+        for (auto& p : d.parts)
+            d.run(p, [](Behaviour& b) { b.posed(); });
     for (auto i : d.moving) // Also when it did not move: that stops the body.
         d.physics.drive(i, d.level.objects[i].transform.position, d.level.objects[i].transform.rotation, dt);
     d.physics.step(dt);
@@ -1639,10 +1772,10 @@ void Components::step(float dt, const Character* walker) {
         }
 }
 std::vector<Components::Heard> Components::sounds() { return std::exchange(data->heard, {}); }
-void Components::play(size_t object, float volume) {
+void Components::play(size_t object, float volume, float from) {
     if (data->level.objects.at(object).sound.file.empty())
         throw std::invalid_argument("The object has no sound: " + data->level.objects[object].name);
-    data->heard.push_back({object, std::clamp(volume, 0.f, 1.f)});
+    data->heard.push_back({object, std::clamp(volume, 0.f, 1.f), false, std::max(from, 0.f)});
 }
 void Components::loudness(size_t object, float volume) { data->heard.push_back({object, std::clamp(volume, 0.f, 1.f), true}); }
 const std::optional<Components::Exit>& Components::leaving() const { return data->leaving; }
@@ -1746,12 +1879,24 @@ void Components::copy(size_t index) {
 }
 std::vector<Components::Wish> Components::wishes() { return std::exchange(data->wishes, {}); }
 bool Components::wishing() const { return !data->wishes.empty(); }
+void Components::discard(size_t index) {
+    show(index, false);
+    data->discarded.insert(index);
+}
+std::set<size_t> Components::discarded() { return std::exchange(data->discarded, {}); }
+void Components::speak(std::shared_ptr<const Words> words) { data->words = std::move(words); }
+std::string Components::say(const std::string& words) const {
+    if (data->words)
+        if (auto it = data->words->find(words); it != data->words->end())
+            return it->second;
+    return words;
+}
 void Components::made(const Wish& wish, size_t object) {
     data->run(data->parts.at(wish.part), [&](Behaviour& b) { b.made(object); });
 }
 void Components::tint(size_t object, const Tint& how) { data->tints.insert_or_assign(object, how); }
 const std::map<size_t, Components::Tint>& Components::tints() const { return data->tints; }
-void Components::label(Vec3 at, const std::string& words, Color color, float size) { data->marks.push_back({at, words, color, size, -1}); }
+void Components::label(Vec3 at, const std::string& words, Color color, float size) { data->marks.push_back({at, say(words), color, size, -1}); }
 void Components::bar(Vec3 at, float part, Color color) { data->marks.push_back({at, "", color, 0, std::max(part, 0.f)}); }
 void Components::turn(float yaw, float pitch) { data->turned[0] += yaw, data->turned[1] += pitch; }
 void Components::zoom(float times) { data->zoom = std::max(times, .1f); }
@@ -1807,11 +1952,11 @@ void Components::rumble(float strong, float weak) {
 const Rumble& Components::rumble() const { return data->rumble; }
 void Components::hint(Act act, const std::string& words, float distance) {
     if (distance < data->hintAt)
-        data->hintAt = distance, data->hint = data->keys[size_t(act)].empty() ? words : data->keys[size_t(act)] + ": " + words;
+        data->hintAt = distance, data->hint = data->keys[size_t(act)].empty() ? say(words) : data->keys[size_t(act)] + ": " + say(words);
 }
 void Components::hint(const std::string& words, float distance) {
     if (distance < data->hintAt)
-        data->hintAt = distance, data->hint = words;
+        data->hintAt = distance, data->hint = say(words);
 }
 bool Components::held(Act act) const { return data->acts[size_t(act)]; }
 bool Components::use(Act act, const std::string& words, float distance) {
@@ -1877,6 +2022,8 @@ std::vector<Light> lamps(const Level& level, std::span<const Matrix> poses, cons
             l.intensity = v["intensity"], l.range = v["range"];
             l.outer = std::min(v["angle"] * pi / 360, 1.56f), l.inner = l.outer * (1 - v["soft"]);
             l.shadows = v["shadows"] > 0, l.channel = int(v["channel"]);
+            if (auto lit = c.values.find("lit"); lit != c.values.end()) // It fades: see Lamp.
+                l.intensity *= lit->second * lit->second, l.channel = 0;
             out.push_back(l);
         }
     }
@@ -1904,10 +2051,13 @@ std::vector<std::pair<size_t, Control*>> Components::controls() const {
     data->showMarks();
     for (auto& c : data->markParts)
         out.emplace_back(next++, &c);
+    for (auto& [object, c] : out) // A Slider has a name there, which nobody sees.
+        c->said = data->words && c->kind != Control::Kind::Slider ? say(c->settings.text) : std::string{};
     return out;
 }
-void Components::hold(size_t object, std::vector<Matrix> nodes) {
-    data->motions[object].nodes = std::move(nodes);
+void Components::hold(size_t object, std::vector<Matrix> nodes, float part) {
+    auto& motion = data->motions[object];
+    motion.nodes = std::move(nodes), motion.held = part;
 }
 std::vector<std::string> Components::clips(size_t object) const {
     std::vector<std::string> out;
@@ -1987,14 +2137,19 @@ std::optional<Camera> Components::Data::view(const Character* walker, float yaw,
     return out;
 }
 const std::optional<Sequence::Frame>& Components::film() const { return data->film; }
-void Components::film(std::optional<Sequence::Frame> frame, std::set<size_t> actors) { data->film = std::move(frame), data->actors = std::move(actors); }
+void Components::film(std::optional<Sequence::Frame> frame, std::set<size_t> actors) {
+    if (frame && frame->line && data->words)
+        data->said = *frame->line, data->said.speaker = say(data->said.speaker), data->said.text = say(data->said.text), frame->line = &data->said;
+    data->film = std::move(frame), data->actors = std::move(actors);
+}
 bool Components::acts(size_t object) const { return data->actors.contains(object); }
 void Components::skip() { data->skip = true; }
 bool Components::skipped() const { return data->skip; }
 void Components::follow(size_t object, float distance, float height) { data->follow = {object, distance, height}; }
-void Components::set(size_t object, const std::string& type, const std::string& field, float value) {
-    for (auto& c : data->level.objects.at(object).components)
-        if (c.type == type)
+void Components::set(size_t object, const std::string& type, const std::string& field, float value, size_t slot) {
+    auto& all = data->level.objects.at(object).components;
+    for (auto& c : all)
+        if (c.type == type && (slot == SIZE_MAX || slot == size_t(&c - all.data())))
             return void(c.values[field] = value);
     throw std::invalid_argument(data->level.objects[object].name + " has no " + type);
 }
@@ -2014,6 +2169,17 @@ std::optional<Vec3> Components::steer(size_t self, Vec3 want, Vec3 goal, const s
         radius = std::min(o.transform.scale.x, plane() == Plane::Above ? o.transform.scale.y : o.transform.scale.z) / 2;
     const auto known = d.walkers.find(self);
     const Vec3 before = known == d.walkers.end() ? Vec3{} : known->second.velocity;
+    const auto across = [&](Vec3 p) { return plane() == Plane::Above ? p.y : p.z; };
+    if (d.crowd.step != d.steps) {
+        d.crowd = {.step = d.steps};
+        for (auto& [i, w] : d.walkers) {
+            const auto place = w.step + 1 < d.steps ? position(i) : w.at;
+            d.crowd.put(i, place.x, across(place), w.radius, length(w.velocity));
+        }
+    }
+    if (known == d.walkers.end())
+        d.crowd.put(self, at.x, across(at), radius, 0);
+    d.crowd.radius = std::max(d.crowd.radius, radius);
     d.walkers[self] = {at, {}, goal, radius, true, d.steps};
     const float speed = length(want);
     if (speed < .01f)
@@ -2025,9 +2191,24 @@ std::optional<Vec3> Components::steer(size_t self, Vec3 want, Vec3 goal, const s
         bool rests, first; // first: it stands before this one at the same goal.
     };
     std::vector<Near> near;
-    for (auto& [i, w] : d.walkers) { // shortcut: each looks at all others. Use a grid above some hundred that walk at once.
-        if (i == self || d.hidden.contains(i))
+    std::vector<size_t> others;
+    const float reach = radius + d.crowd.radius + (speed + d.crowd.speed) * ahead + 1; // 1: what they walked since the grid was made.
+    const auto cell = [&](float v) { return d.crowd.along(v); };
+    if (const float side = 2 * reach / d.crowd.cell + 1; side * side > float(d.walkers.size())) {
+        for (auto& [i, w] : d.walkers)
+            others.push_back(i);
+    } else {
+        for (int x = cell(at.x - reach); x <= cell(at.x + reach); x++)
+            for (int y = cell(across(at) - reach); y <= cell(across(at) + reach); y++)
+                if (auto it = d.crowd.cells.find(d.crowd.key(x, y)); it != d.crowd.cells.end())
+                    others.insert(others.end(), it->second.begin(), it->second.end());
+        std::sort(others.begin(), others.end()); // The same order each time.
+    }
+    for (auto i : others) {
+        const auto found = d.walkers.find(i);
+        if (i == self || found == d.walkers.end() || d.hidden.contains(i))
             continue;
+        auto& w = found->second;
         const bool old = w.step + 1 < d.steps, still = w.rests || old;
         const auto place = old ? position(i) : w.at, way = ground(place - at);
         const auto velocity = still ? Vec3{} : w.velocity;
@@ -2086,6 +2267,7 @@ std::optional<Vec3> Components::steer(size_t self, Vec3 want, Vec3 goal, const s
     }
     auto& me = d.walkers[self];
     me.velocity = best, me.rests = false;
+    d.crowd.speed = std::max(d.crowd.speed, length(best));
     return best;
 }
 Vec3 Components::ground(Vec3 way) const {
@@ -2157,7 +2339,9 @@ void Components::resize(size_t index, Vec3 s) {
         throw std::invalid_argument("Physics moves a dynamic body");
     if (!std::isfinite(length(s)) || std::min({s.x, s.y, s.z}) <= 0)
         throw std::invalid_argument("Invalid scale");
-    o.transform.scale = s; // shortcut: the collider keeps its size; give the body a new shape when a game needs it to grow.
+    if (o.body != Body::None && s != o.transform.scale)
+        data->physics.resize(index, s);
+    o.transform.scale = s;
     data->moving.insert(index);
 }
 void Components::show(size_t index, bool on) {

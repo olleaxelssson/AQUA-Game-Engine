@@ -10,7 +10,9 @@
     std::string cutPath, cutSaved; // cutSaved: the text on disk.
     std::vector<Sequence> cutUndo, cutRedo;
     std::optional<Sequence> cutBefore; // The timeline when the current edit or drag began.
-    CutKey cutKey;
+    CutKey cutKey;               // The fields show this one.
+    std::vector<CutKey> cutMore; // Also selected, with Ctrl.
+    Sequence cutCopied;          // The entries of Ctrl+C.
     bool cutOpen = false, cutPlaying = false, cutPreview = false, cutFocused = false, cutPathShown = true;
     float cutTime = 0;
     std::map<size_t, Motion> cutMotions; // The actors' clips in this frame.
@@ -25,7 +27,7 @@
         cutSaved = std::move(saved);
         cutUndo.clear(), cutRedo.clear();
         cutBefore.reset();
-        cutKey = {};
+        cutKey = {}, cutMore.clear();
         cutTime = 0;
         cutPlaying = false;
         cutOpen = true;
@@ -83,7 +85,7 @@
         to.push_back(std::move(*cut));
         cut = std::move(from.back());
         from.pop_back();
-        cutKey = {};
+        cutKey = {}, cutMore.clear();
         cutBefore.reset();
         cutTime = std::min(cutTime, cut->end);
     }
@@ -96,36 +98,105 @@
             cutBefore.reset();
         }
     }
-    float* keyTime(const CutKey& k) {
+    float* keyTime(const CutKey& k) { return keyTime(*cut, k); }
+    static float* keyTime(Sequence& in, const CutKey& k) {
         switch (k.track) {
-        case Track::View: return &cut->views.at(k.index).time;
-        case Track::Mark: return &cut->marks.at(k.actor).at(k.index).time;
-        case Track::Line: return &cut->lines.at(k.index).start;
-        case Track::Fade: return &cut->fades.at(k.index).first;
-        case Track::Cue: return &cut->cues.at(k.index).first;
+        case Track::View: return &in.views.at(k.index).time;
+        case Track::Mark: return &in.marks.at(k.actor).at(k.index).time;
+        case Track::Line: return &in.lines.at(k.index).start;
+        case Track::Fade: return &in.fades.at(k.index).first;
+        case Track::Cue: return &in.cues.at(k.index).first;
         default: return nullptr;
         }
     }
-    // Sorts the lists after a time changed and keeps the same entry selected.
+    std::vector<CutKey> cutKeys() const { // All that are selected.
+        auto all = cutMore;
+        if (cutKey.track != Track::None)
+            all.push_back(cutKey);
+        return all;
+    }
+    void pickKey(const CutKey& key, bool add) {
+        const auto more = std::find(cutMore.begin(), cutMore.end(), key);
+        if (add && key == cutKey) { // Out again. Another one takes its place.
+            cutKey = {};
+            if (!cutMore.empty())
+                cutKey = cutMore.back(), cutMore.pop_back();
+        } else if (add && more != cutMore.end())
+            cutMore.erase(more);
+        else {
+            if (more != cutMore.end()) // A drag moves all of them.
+                cutMore.erase(more), add = true;
+            if (key != cutKey && add && cutKey.track != Track::None)
+                cutMore.push_back(cutKey);
+            else if (key != cutKey)
+                cutMore.clear();
+            cutKey = key;
+        }
+    }
+    void copyKeys() {
+        const auto all = cutKeys();
+        if (all.empty())
+            return;
+        cutCopied = {};
+        auto& c = *cut;
+        for (auto& k : all)
+            switch (k.track) {
+            case Track::View: cutCopied.views.push_back(c.views[k.index]); break;
+            case Track::Mark: cutCopied.marks[k.actor].push_back(c.marks[k.actor][k.index]); break;
+            case Track::Line: cutCopied.lines.push_back(c.lines[k.index]); break;
+            case Track::Fade: cutCopied.fades.push_back(c.fades[k.index]); break;
+            case Track::Cue: cutCopied.cues.push_back(c.cues[k.index]); break;
+            default: break;
+            }
+        message = std::format("Copied {} cutscene entr{}", all.size(), all.size() == 1 ? "y" : "ies");
+    }
+    void pasteKeys() { // The first one goes to the playhead. A cutscene that is too short gets longer.
+        std::vector<CutKey> fresh;
+        const Sequence old = *cut;
+        auto add = [&](Track track, const std::string& actor, auto& to, const auto& from) {
+            for (auto& entry : from)
+                fresh.push_back({track, actor, int(to.size())}), to.push_back(entry);
+        };
+        add(Track::View, "", cut->views, cutCopied.views);
+        for (auto& [actor, list] : cutCopied.marks)
+            add(Track::Mark, actor, cut->marks[actor], list);
+        add(Track::Line, "", cut->lines, cutCopied.lines);
+        add(Track::Fade, "", cut->fades, cutCopied.fades);
+        add(Track::Cue, "", cut->cues, cutCopied.cues);
+        if (fresh.empty())
+            return;
+        float first = INFINITY;
+        for (auto& k : fresh)
+            first = std::min(first, *keyTime(k));
+        for (auto& k : fresh)
+            cut->end = std::min(3600.f, std::max(cut->end, *keyTime(k) += std::round(cutTime * 100) / 100 - first));
+        cutHistory(old);
+        cutKey = fresh.back(), fresh.pop_back(), cutMore = std::move(fresh);
+        settle();
+    }
+    // Sorts the lists after a time changed and keeps the same entries selected.
     void settle() {
-        if (auto* t = keyTime(cutKey)) {
+        for (auto& k : cutKeys())
+            *keyTime(k) = std::clamp(*keyTime(k), 0.f, cut->end);
+        auto place = [&](CutKey& k) {
             auto order = [&](auto& list, auto get) { // Where a stable sort puts entry index.
-                float mine = get(list[cutKey.index]);
+                float mine = get(list[k.index]);
                 int at = 0;
                 for (int i = 0; i < int(list.size()); i++)
-                    at += get(list[i]) < mine || (get(list[i]) == mine && i < cutKey.index);
-                cutKey.index = at;
+                    at += get(list[i]) < mine || (get(list[i]) == mine && i < k.index);
+                k.index = at;
             };
-            *t = std::clamp(*t, 0.f, cut->end);
-            switch (cutKey.track) {
+            switch (k.track) {
             case Track::View: order(cut->views, [](auto& v) { return v.time; }); break;
-            case Track::Mark: order(cut->marks[cutKey.actor], [](auto& m) { return m.time; }); break;
+            case Track::Mark: order(cut->marks[k.actor], [](auto& m) { return m.time; }); break;
             case Track::Line: order(cut->lines, [](auto& l) { return l.start; }); break;
             case Track::Fade: order(cut->fades, [](auto& f) { return f.first; }); break;
             case Track::Cue: order(cut->cues, [](auto& c) { return c.first; }); break;
             default: break;
             }
-        }
+        };
+        place(cutKey);
+        std::for_each(cutMore.begin(), cutMore.end(), place);
         cut->sort();
         if (!cut->views.empty())
             cut->views[0].cut = true; // A sequence starts with a shot.
@@ -133,7 +204,7 @@
     void addKey(Track track) {
         cutHistory(*cut);
         auto& c = *cut;
-        cutKey = {track, "", 0};
+        cutKey = {track, "", 0}, cutMore.clear();
         float t = std::round(cutTime * 100) / 100;
         auto push = [&](auto& list, auto entry) {
             list.push_back(std::move(entry));
@@ -163,20 +234,21 @@
         if (cutKey.track == Track::None)
             return;
         cutHistory(*cut);
-        auto drop = [&](auto& list) { list.erase(list.begin() + cutKey.index); };
-        switch (cutKey.track) {
-        case Track::View: drop(cut->views); break;
-        case Track::Mark:
-            drop(cut->marks[cutKey.actor]);
-            if (cut->marks[cutKey.actor].empty())
-                cut->marks.erase(cutKey.actor);
-            break;
-        case Track::Line: drop(cut->lines); break;
-        case Track::Fade: drop(cut->fades); break;
-        case Track::Cue: drop(cut->cues); break;
-        default: break;
+        auto all = cutKeys();
+        std::sort(all.begin(), all.end(), [](auto& a, auto& b) { return a.index > b.index; }); // The last first: the others keep their places.
+        for (auto& k : all) {
+            auto drop = [&](auto& list) { list.erase(list.begin() + k.index); };
+            switch (k.track) {
+            case Track::View: drop(cut->views); break;
+            case Track::Mark: drop(cut->marks[k.actor]); break;
+            case Track::Line: drop(cut->lines); break;
+            case Track::Fade: drop(cut->fades); break;
+            case Track::Cue: drop(cut->cues); break;
+            default: break;
+            }
         }
-        cutKey = {};
+        std::erase_if(cut->marks, [](auto& m) { return m.second.empty(); });
+        cutKey = {}, cutMore.clear();
         settle();
     }
     // Text field for a std::string. word: no spaces, because the file format separates words with them.
@@ -192,6 +264,12 @@
     void keyFields(const Sequence& start) {
         auto done = [&] { cutChanged(start); };
         auto each = [&](int) { done(); };
+        if (!cutMore.empty()) {
+            const bool gone = headTrash(std::format("{} entries", cutMore.size() + 1).c_str());
+            check.mark("cut delete");
+            hint("Drag one of them to move all. Ctrl+C copies them, and Ctrl+V puts them at the white line.");
+            return gone ? removeKey() : void();
+        }
         const auto name = cutKey.track == Track::View   ? std::format("Camera, view {}", cutKey.index + 1)
                           : cutKey.track == Track::Mark ? std::format("{}, mark {}", cutKey.actor, cutKey.index + 1)
                           : cutKey.track == Track::Line ? "Speech"
@@ -310,14 +388,22 @@
             ui::SetNextItemAllowOverlap();
             ui::InvisibleButton("entry", {std::max(right - left, 12 * s), row});
             if (ui::IsItemActivated()) {
-                cutKey = key;
+                pickKey(key, ui::GetIO().KeyCtrl);
                 cutBefore.reset();
             }
+            if (ui::IsItemDeactivated() && !cutBefore && !ui::GetIO().KeyCtrl) // A click without a drag: only this one.
+                cutMore.clear();
             bool dragged = ui::IsItemActive() && ui::IsMouseDragging(0, 3) && cutKey == key;
             if (dragged) {
                 if (!cutBefore)
                     cutBefore = start, grabOffset = at(ui::GetIO().MouseClickedPos[0].x) - from;
-                *keyTime(key) = std::clamp(std::round((at(ui::GetIO().MousePos.x) - grabOffset) * 100) / 100, 0.f, c.end);
+                const auto all = cutKeys();
+                float early = INFINITY, late = 0;
+                for (auto& k : all)
+                    early = std::min(early, *keyTime(*cutBefore, k)), late = std::max(late, *keyTime(*cutBefore, k));
+                const float mine = *keyTime(*cutBefore, key), by = std::clamp(std::round((at(ui::GetIO().MousePos.x) - grabOffset) * 100) / 100 - mine, -early, c.end - late);
+                for (auto& k : all)
+                    *keyTime(k) = *keyTime(*cutBefore, k) + by;
             }
             if (ui::IsItemDeactivated() && cutBefore && cutKey == key) {
                 cutHistory(std::move(*cutBefore));
@@ -326,13 +412,15 @@
             }
             if (key.track == Track::Line && !key.index)
                 check.mark("first line");
+            check.mark(std::format("cut {} {}", int(key.track), key.index));
             ui::SetItemTooltip("%.2f s  %s", from, text.c_str());
             ui::PopID();
             ui::PopID();
-            auto edge = cutKey == key ? IM_COL32(255, 255, 255, 255) : IM_COL32(0, 0, 0, 160);
+            const bool chosen = cutKey == key || std::find(cutMore.begin(), cutMore.end(), key) != cutMore.end();
+            auto edge = chosen ? IM_COL32(255, 255, 255, 255) : IM_COL32(0, 0, 0, 160);
             if (diamond) {
                 float r = 5.5f * s;
-                draw->AddQuadFilled({left - r, middle}, {left, middle - r}, {left + r, middle}, {left, middle + r}, cutKey == key ? IM_COL32_WHITE : color);
+                draw->AddQuadFilled({left - r, middle}, {left, middle - r}, {left + r, middle}, {left, middle + r}, chosen ? IM_COL32_WHITE : color);
                 draw->AddQuad({left - r, middle}, {left, middle - r}, {left + r, middle}, {left, middle + r}, edge, 1.5f);
             } else {
                 draw->AddRectFilled({left, y + 2}, {right, y + row - 2}, color, 3);
@@ -518,7 +606,7 @@
             if (cutKey.track != Track::None)
                 keyFields(start);
             else
-                hint("Select an entry to edit it, or drag it to another time.");
+                hint("Select an entry to edit it, or drag it to another time. Ctrl selects more than one.");
             ui::EndChild();
             if (!cutNext && run)
                 attempt(run);

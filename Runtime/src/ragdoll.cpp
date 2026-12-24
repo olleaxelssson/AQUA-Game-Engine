@@ -2,6 +2,8 @@
 #include <algorithm>
 #include <bx/math.h>
 #include <engine/animation.hpp>
+#include <engine/flat.hpp>
+#include <engine/log.hpp>
 namespace engine {
 namespace {
 Matrix times(const Matrix& a, const Matrix& b) {
@@ -31,8 +33,10 @@ struct Fall : Behaviour {
     std::vector<Matrix> apart;        // From the nodes to their bones, when the fall begins.
     std::unique_ptr<Ragdoll> body;
     std::vector<size_t> off; // Objects whose own bodies are out of the way.
+    float rise, rising = 0;  // Seconds, and those that are left.
+    std::vector<Matrix> last; // How it lay.
     Vec3 before;
-    explicit Fall(const Component& c) : channel(int(c.values.at("channel"))), byTouch(c.values.at("touch") > 0) {
+    explicit Fall(const Component& c) : channel(int(c.values.at("channel"))), byTouch(c.values.at("touch") > 0), rise(c.values.at("rise")) {
         how.mass = c.values.at("mass"), how.stiffness = c.values.at("stiffness");
         how.bend = c.values.at("bend") * pi / 180, how.twist = c.values.at("twist") * pi / 180;
     }
@@ -91,6 +95,15 @@ struct Fall : Behaviour {
                     bones[above].points.insert(bones[above].points.end(), skin[node].begin(), skin[node].end());
             }
         }
+        for (auto& c : world->object(self).components)
+            if (c.type == "BoneLimit")
+                if (auto it = std::find(rig->names.begin(), rig->names.end(), c.text); it != rig->names.end()) {
+                    const size_t node = size_t(it - rig->names.begin());
+                    if (owner[node] < 0 || from[size_t(owner[node])] != node)
+                        warn("components", "{}: the bone {} is too small for its own limit", world->object(self).name, c.text);
+                    else
+                        bones[size_t(owner[node])].bend = valueOf(c, "bend", 20) * pi / 180, bones[size_t(owner[node])].twist = valueOf(c, "twist", 10) * pi / 180;
+                }
         releaseImports();
         if (bones.empty())
             throw std::runtime_error("The character has no bones with skin");
@@ -112,7 +125,8 @@ struct Fall : Behaviour {
                 motion = it->second, holder = size_t(k);
                 break;
             }
-        motion.nodes.clear();
+        if (rising <= 0) // Else it falls from where it is on its way up.
+            motion.nodes.clear();
         auto rest = rig->solve(), now = rig->solve(motion);
         auto placed = bones;
         std::vector<Matrix> ways;
@@ -151,25 +165,78 @@ struct Fall : Behaviour {
             fall(velocity);
         if (!down && body) {
             body.reset();
-            world->hold(holder, {});
+            rising = rise;
+            if (rise <= 0)
+                world->hold(holder, {});
             for (auto i : off)
                 world->physics().enable(i, true);
             off.clear();
         }
-        if (!body)
+        if (!body) {
+            if (rising > 0) {
+                rising -= dt;
+                const float part = std::max(0.f, rising / rise);
+                world->hold(holder, part > 0 ? last : std::vector<Matrix>{}, part * part * (3 - 2 * part));
+            }
             return;
+        }
+        rising = 0;
         const auto back = inverse(world->pose(mesh));
         auto ways = body->now();
         auto nodes = apart;
         for (size_t n = 0; n < nodes.size(); n++)
             nodes[n] = times(times(nodes[n], ways[owner[n]]), back);
-        world->hold(holder, std::move(nodes));
+        world->hold(holder, last = std::move(nodes));
     }
     void touch(size_t other, bool begin) override {
         if (byTouch && begin && (other == player || world->object(other).body == Body::Dynamic))
             touched = true;
     }
 };
+struct BoneFollow : Behaviour { // A sword in a hand. It stays where the level has it, seen from the bone at rest.
+    std::string bone;
+    std::shared_ptr<const Rig> rig;
+    size_t mesh = 0, node = 0; // mesh: an object with the skin, which has the place of the bones.
+    Matrix own, before, after; // Its place in the level, and from there to the bone and back.
+    explicit BoneFollow(const Component& c) : bone(c.text) {}
+    void start() override {
+        int root = int(self), top = root;
+        while (!rig && (root = world->object(size_t(root)).parent) >= 0) // The nearest one above it that has a character.
+            for (size_t i = size_t(root); i < world->size() && !rig; i++)
+                for (int k = int(i); k >= root && !rig && isRigModel(world->object(i).model); k = world->object(size_t(k)).parent)
+                    if (k == root)
+                        rig = Rig::load(world->object(i).model), mesh = i, top = root;
+        if (!rig)
+            throw std::runtime_error("Put the object below a character with bones");
+        node = size_t(std::find(rig->names.begin(), rig->names.end(), bone) - rig->names.begin());
+        if (bone.empty() || node >= rig->names.size())
+            throw std::runtime_error(bone.empty() ? "Choose the bone" : "no bone " + bone);
+        auto place = [&](int k) { // Seen from the character.
+            Matrix m = Transform{}.matrix();
+            for (; k != top; k = world->object(size_t(k)).parent)
+                m = times(m, world->object(size_t(k)).transform.matrix());
+            return m;
+        };
+        after = times(place(int(mesh)), inverse(place(world->object(self).parent)));
+        before = times(inverse(after), inverse(rig->solve()[node]));
+        own = world->object(self).transform.matrix();
+    }
+    void posed() override {
+        static const Motion still;
+        const Motion* motion = &still;
+        for (int k = int(mesh); k >= 0 && motion == &still; k = world->object(size_t(k)).parent) // As Animations::shown: the nearest one moves the mesh.
+            if (auto it = world->motions().find(size_t(k)); it != world->motions().end() && it->second.moves())
+                motion = &it->second;
+        const auto now = decompose(times(times(own, before), times(rig->solve(*motion)[node], after)));
+        world->move(self, now.position, now.rotation);
+    }
+    std::vector<float> save() const override { return {own.m, own.m + 16}; }
+    void load(const std::vector<float>& v) override {
+        if (v.size() == 16)
+            std::copy(v.begin(), v.end(), own.m);
+    }
+};
 } // namespace
+std::unique_ptr<Behaviour> makeBoneFollow(const Component& c) { return std::make_unique<BoneFollow>(c); }
 std::unique_ptr<Behaviour> makeRagdoll(const Component& c) { return std::make_unique<Fall>(c); }
 } // namespace engine

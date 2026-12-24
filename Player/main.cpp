@@ -13,6 +13,7 @@
 #include <engine/world.hpp>
 #include "../Runtime/host/entry_input.hpp"
 #include "../Runtime/host/film.hpp"
+#include "../Runtime/host/fonts.hpp"
 #include "../Runtime/host/interface.hpp"
 #include "../Runtime/host/poses.hpp"
 #include "../Runtime/host/rumble.hpp"
@@ -53,6 +54,7 @@ constexpr const char* defaults = R"(
 )";
 struct Settings { // Of the player, in Settings.txt.
     float sound = 1, mouse = 1, view = 70, vibration = 1;
+    float language = -1;                         // Of the component Language. -1: the player has not chosen one.
     bool best = true, sync = true, full = false; // best: as the game was made.
     int textures = normalTextures;               // Of textureQualities.
     void load(const fs::path& file) {
@@ -67,6 +69,8 @@ struct Settings { // Of the player, in Settings.txt.
                 view = std::clamp(v, 50.f, 110.f);
             else if (name == "vibration")
                 vibration = std::clamp(v, 0.f, 1.f);
+            else if (name == "language")
+                language = std::clamp(v, -1.f, 63.f);
             else if (name == "quality")
                 best = v != 0;
             else if (name == "textures")
@@ -81,7 +85,7 @@ struct Settings { // Of the player, in Settings.txt.
         if (file.has_parent_path())
             fs::create_directories(file.parent_path(), ignored);
         std::ofstream f(file);
-        f << "sound " << sound << "\nmouse " << mouse << "\nview " << view << "\nvibration " << vibration << "\nquality " << best << "\ntextures " << textures << "\nsync " << sync << "\nfull " << full << "\n";
+        f << "sound " << sound << "\nmouse " << mouse << "\nview " << view << "\nvibration " << vibration << "\nlanguage " << language << "\nquality " << best << "\ntextures " << textures << "\nsync " << sync << "\nfull " << full << "\n";
         return bool(f.flush());
     }
 };
@@ -148,6 +152,7 @@ class Player : public entry::AppI {
     FrameTime timer;
     RawMouse mouse;
     entry::MouseState pointer{};
+    int32_t lastWheel = 0;
     uint32_t width = 0, height = 0, debug = 0, flags = BGFX_RESET_VSYNC;
     Actions actions{defaults};
     fs::path controls; // The player's own keys. Not in the game's folder, which can be read-only.
@@ -207,6 +212,7 @@ class Player : public entry::AppI {
         if (!bgfx::init(init))
             std::abort();
         imguiCreate();
+        addWindowsLetters(ui::GetIO().Fonts->Fonts[0], ui::GetIO().Fonts->Sources[0].SizePixels);
         attempt([&] {
             auto data = here() / "data";
             if (auto pack = here() / "data.pack"; fs::exists(pack))
@@ -293,6 +299,7 @@ class Player : public entry::AppI {
             return false;
         }
     }
+    std::string said(const std::string& words) const { return parts ? parts->say(words) : words; } // In the language of the game, see menuWords.
     static constexpr int slots = 3;
     fs::path slotFile(int n) const { return controls.parent_path() / (n == 1 ? "Progress.txt" : std::format("Progress {}.txt", n)); }
     std::string slotText(int n) const {
@@ -300,14 +307,14 @@ class Player : public entry::AppI {
         struct _stat64 info;
         tm when{};
         if (_wstat64(file.c_str(), &info) || localtime_s(&when, &info.st_mtime))
-            return std::format("{}   Empty: begin a new game", n);
+            return std::format("{}   {}", n, said("Empty: begin a new game"));
         char time[32]{};
         std::strftime(time, sizeof(time), "%Y-%m-%d %H:%M", &when);
         std::ifstream in(file);
         std::string word, stamp, where;
         in >> word >> std::quoted(stamp) >> std::quoted(where);
-        where = where == "game.level" ? "First level" : fs::path(where).stem().string();
-        return std::format("{}   {}   {}{}", n, where, time, n == slot ? "   (now)" : "");
+        where = where == "game.level" ? said("First level") : fs::path(where).stem().string();
+        return std::format("{}   {}   {}{}", n, where, time, n == slot ? "   " + said("(now)") : "");
     }
     void playSlot(int n) {
         saveProgress();
@@ -357,7 +364,7 @@ class Player : public entry::AppI {
         if (from)
             placeBodies(*physics, level, *from);
         for (auto [name, value] : levelSettings()) // A Slider can change them.
-            if (hasSlider(level, name))
+            if (value == &settings.language ? settings.language >= 0 : hasSlider(level, name)) // Each level has words.
                 kept[name] = *value;
         parts.emplace(*physics, std::move(kept), from ? &from->own.memory : nullptr);
         sounds.emplace(level, !automated);
@@ -380,8 +387,8 @@ class Player : public entry::AppI {
         velocity = {}, yaw = look, jump = false;
         clock = {};
     }
-    std::array<std::pair<const char*, float*>, 4> levelSettings() {
-        return {{{"setting.sound", &settings.sound}, {"setting.mouse", &settings.mouse}, {"setting.view", &settings.view}, {"setting.vibration", &settings.vibration}}};
+    std::array<std::pair<const char*, float*>, 5> levelSettings() {
+        return {{{"setting.sound", &settings.sound}, {"setting.mouse", &settings.mouse}, {"setting.view", &settings.view}, {"setting.vibration", &settings.vibration}, {"setting.language", &settings.language}}};
     }
     void followSliders() { // Settings that a screen of the level changed.
         bool changes = false;
@@ -480,7 +487,7 @@ class Player : public entry::AppI {
         parts->contacts(); // Empties the list. Nothing here uses it.
     }
     bool button(const char* name, const char* id = nullptr, float wide = 220) {
-        bool clicked = ui::Button((std::string(name) + "###" + (id ? id : name)).c_str(), {wide, 0});
+        bool clicked = ui::Button((said(name) + "###" + (id ? id : name)).c_str(), {wide, 0});
         auto a = ui::GetItemRectMin(), b = ui::GetItemRectMax();
         where[id ? id : name] = {(a.x + b.x) / 2, (a.y + b.y) / 2};
         return clicked;
@@ -488,8 +495,8 @@ class Player : public entry::AppI {
     void controlsMenu() {
         for (auto& c : choices) {
             ui::AlignTextToFramePadding();
-            ui::TextUnformatted(c.label);
-            ui::SameLine(110);
+            ui::TextUnformatted(said(c.label).c_str());
+            ui::SameLine(140);
             auto key = actions.label(c.action, c.direction);
             if (button(waiting == &c ? "Press a key" : key.empty() ? "None" : key.c_str(), c.label))
                 waiting = &c;
@@ -498,7 +505,7 @@ class Player : public entry::AppI {
             actions = Actions(defaults);
             saveControls();
         }
-        if (button("Back##controls", "Close controls"))
+        if (button("Back", "Close controls"))
             choosing = false, waiting = nullptr;
         if (!problem.empty())
             ui::TextWrapped("%s", problem.c_str());
@@ -509,7 +516,7 @@ class Player : public entry::AppI {
         auto slider = [&](const char* name, const char* id, float& v, float low, float high, float shown, const char* format) {
             float x = v * shown;
             ui::SetNextItemWidth(220);
-            if (ui::SliderFloat((std::string(name) + "###" + id).c_str(), &x, low * shown, high * shown, format, ImGuiSliderFlags_AlwaysClamp))
+            if (ui::SliderFloat((said(name) + "###" + id).c_str(), &x, low * shown, high * shown, format, ImGuiSliderFlags_AlwaysClamp))
                 v = x / shown;
             done |= ui::IsItemDeactivatedAfterEdit();
             auto a = ui::GetItemRectMin();
@@ -517,7 +524,7 @@ class Player : public entry::AppI {
         };
         slider("Sound", "Sound", settings.sound, 0, 1, 100, "%.0f %%");
         slider("Mouse speed", "Mouse", settings.mouse, .1f, 4, 100, "%.0f %%");
-        slider("Field of view", "View", settings.view, 50, 110, 1, "%.0f degrees");
+        slider("Field of view", "View", settings.view, 50, 110, 1, "%.0f\xC2\xB0");
         slider("Vibration", "Vibration", settings.vibration, 0, 1, 100, "%.0f %%");
         if (button(settings.best ? "Quality: High" : "Quality: Low", "Quality"))
             settings.best = !settings.best;
@@ -536,7 +543,7 @@ class Player : public entry::AppI {
         apply();
         if (done)
             problem = settings.save(controls.parent_path() / "Settings.txt") ? "" : "These settings are not saved.";
-        if (button("Back##settings", "Close settings"))
+        if (button("Back", "Close settings"))
             setting = false;
         if (!problem.empty())
             ui::TextWrapped("%s", problem.c_str());
@@ -579,10 +586,10 @@ class Player : public entry::AppI {
             return;
         }
         if (asking) {
-            ui::TextUnformatted("Begin again? This game's progress is lost.");
+            ui::TextUnformatted(said("Begin again? This game's progress is lost.").c_str());
             if (button("Begin again"))
                 asking = paused = false, again = true;
-            if (button("Back##new game", "Keep my progress"))
+            if (button("Back", "Keep my progress"))
                 asking = false;
             ui::End();
             return;
@@ -597,12 +604,12 @@ class Player : public entry::AppI {
                     games.clear();
                     break;
                 }
-            if (button("Back##games", "Close saved games", 380))
+            if (button("Back", "Close saved games", 380))
                 games.clear();
             ui::End();
             return;
         }
-        if (ui::Button("Resume", {220, 0}))
+        if (button("Resume"))
             paused = false;
         if (button("Controls"))
             choosing = true;
@@ -615,7 +622,7 @@ class Player : public entry::AppI {
         }
         if (!progress.empty() && button("New game"))
             asking = true;
-        if (ui::Button("Quit", {220, 0}))
+        if (button("Quit"))
             quit = true;
         if (!notSaved.empty())
             ui::TextWrapped("%s", notSaved.c_str());
@@ -678,12 +685,14 @@ class Player : public entry::AppI {
         if (std::exchange(focused, front) && !front && !test && !automated)
             paused = true;
         bool screenClosed = false;
+        const int32_t wheel = pointer.m_mz - std::exchange(lastWheel, pointer.m_mz);
         if (ready && !paused) {
             auto edge = [&](const char* name, float& before) {
                 const float now = actions.value(name) > .5f ? 1.f : actions.value(name) < -.5f ? -1.f : 0.f;
                 return now != std::exchange(before, now) ? int(now) : 0;
             };
             ScreenInput in{float(pointer.m_mx), float(pointer.m_my), pointer.m_buttons[entry::MouseButton::Left] != 0};
+            in.wheel = float(wheel);
             in.along = -edge("ahead", along), in.across = edge("side", across);
             in.accept = actions.pressed("accept"), in.back = actions.pressed("back"), in.screen = actions.pressed("screen");
             screenClosed = in.back && screens.closes(); // This press of Esc is for the screen.
