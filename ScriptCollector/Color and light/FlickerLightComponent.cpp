@@ -6,11 +6,7 @@ namespace {
 struct Code : Behaviour {
     float amount, speed, breaks;
     float time = 0, full = 0, out = 0;
-    std::minstd_rand random{std::random_device{}()};
     explicit Code(const Component& c) : amount(c.values.at("amount")), speed(c.values.at("speed")), breaks(c.values.at("breaks")) {}
-    float any(float low, float high) {
-        return low + (high - low) * float(random() % 10001) / 10000;
-    }
     void start() override {
         if (!findComponent(world->object(self), "Lamp"))
             throw std::runtime_error("give the object a Lamp");

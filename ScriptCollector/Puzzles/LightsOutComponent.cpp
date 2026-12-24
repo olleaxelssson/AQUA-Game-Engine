@@ -12,10 +12,6 @@ struct Code : Behaviour {
     bool sent = false;
     explicit Code(const Component& c)
         : next(c.values.at("next")), reach(c.values.at("reach")), channel(int(c.values.at("channel"))), color{c.values.at("red"), c.values.at("green"), c.values.at("blue")}, name(c.text) {}
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void tell(bool now) {
         if (channel && now != sent)
             world->send(channel, sent = now);
@@ -45,8 +41,17 @@ struct Code : Behaviour {
         sound();
         tell(std::all_of(lit.begin(), lit.end(), [](char one) { return one != 0; }));
     }
-    std::vector<float> save() const override { return {float(sent)}; }
-    void load(const std::vector<float>& v) override { tell(v.at(0) > 0); }
+    std::vector<float> save() const override {
+        std::vector<float> out{float(sent)};
+        for (char one : lit)
+            out.push_back(float(one));
+        return out;
+    }
+    void load(const std::vector<float>& v) override {
+        for (size_t i = 0; i < all.size() && i + 1 < v.size(); i++)
+            lit[i] = v[i + 1] > 0;
+        tell(v.at(0) > 0);
+    }
 };
 Script script({.name = "LightsOutComponent",
                .help = "E at one of some lamps changes it and those next to it. When all are on, the puzzle is done. Text: the name that all of them have",

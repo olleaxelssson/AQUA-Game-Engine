@@ -8,16 +8,7 @@ struct Code : Behaviour {
     bool scared = false;
     Vec3 way;
     Transform home;
-    std::minstd_rand random{std::random_device{}()};
     explicit Code(const Component& c) : reach(c.values.at("reach")), speed(c.values.at("speed")), back(c.values.at("back")) {}
-    float any(float low, float high) {
-        return low + (high - low) * float(random() % 10001) / 10000;
-    }
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void start() override {
         if (world->object(self).parent >= 0)
             throw std::runtime_error("it must have no parent");

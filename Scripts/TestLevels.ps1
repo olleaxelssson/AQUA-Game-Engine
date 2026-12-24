@@ -33,7 +33,7 @@ function Invoke-Studio($run,$level,$commands,$then){
     Get-Content "$root/Studio.log" -Raw
 }
 $exit='component Exit level Levels'
-$null=Invoke-Studio 'prepare' 'Main' "select Gate`n$exit/Cave.level start 2`nselect Plate`ncomponent Switch channel 3`ncomponent Remember channel 3`nselect Trap`n$exit/Cave.level start 2`ncomponent Move x 0 y 0 z 4 seconds 1 wait 0.5`nsave" ''
+$null=Invoke-Studio 'prepare' 'Main' "select Gate`n$exit/Cave.level start 2 stay 1`ncomponent Vanish`nselect Plate`ncomponent Switch channel 3`ncomponent Remember channel 3`nselect Trap`n$exit/Cave.level start 2`ncomponent Move x 0 y 0 z 4 seconds 1 wait 0.5`nsave" ''
 $null=Invoke-Studio 'cave' 'Cave' "select `"Way back`"`n$exit/Main.level`nsave" ''
 $main=[IO.File]::ReadAllText("$root/Game/Levels/Main.level")
 if($main -notmatch 'FILES 2' -or $main -notmatch '"Cave.level"'){throw 'The exits were not saved with a path beside the level'}
@@ -53,7 +53,7 @@ $icon=[Drawing.Icon]::ExtractAssociatedIcon("$root/out/Two Levels/Two Levels.exe
 $middle=$icon.GetPixel($icon.Width/2,$icon.Height/2)
 if([math]::Abs($middle.R-250)+[math]::Abs($middle.G-20)+[math]::Abs($middle.B-90) -gt 6 -or $icon.GetPixel($icon.Width/2,1).A){throw "The game does not have the project's icon: $middle"}
 # An exit to a level without that start is refused, by name.
-[IO.File]::WriteAllText("$root/Game/Levels/Main.level",$main.Replace('Exit 1 start 2','Exit 1 start 4'))
+[IO.File]::WriteAllText("$root/Game/Levels/Main.level",($main -replace '(Exit \d+ )start 2','$1start 4'))
 $log=Invoke-Studio 'refuse' 'Main' 'export "../out/Broken" "Broken"' ''
 if($log -notmatch 'Cave.level needs an object named Player start 4'){throw "A missing start was not reported: $log"}
 if(Test-Path "$root/out/Broken"){throw 'A refused export left files'}
@@ -68,7 +68,7 @@ function Start-Game($api,$run,$frames=400,$more='--progress'){
     $null=$p.Handle
     @{name="$api $run";cwd=$cwd;process=$p}
 }
-# Frame, feet, yaw, objects in the level, kept values, the key for Forward.
+# Frame, feet, yaw, objects in the level, kept values, the key for Forward, hidden objects.
 function Read-Game($r){
     if(!$r.process.WaitForExit(40000)){$r.process.Kill();throw "$($r.name) did not finish"}
     if($r.process.ExitCode){throw "$($r.name) failed: $(Get-Content "$($r.cwd)/player-error.txt" -ErrorAction SilentlyContinue)"}
@@ -86,6 +86,7 @@ try{
         if($b[5] -ne '3' -or $b[6] -ne '1' -or [math]::Abs([double]$b[4]-1.57) -gt .01 -or [math]::Abs([double]$b[3]-5) -gt .1 -or [double]$b[1] -lt 5){throw "$($r.name) did not go to the cave: $b"}
         if($rows[220][7] -ne 'I'){throw "$($r.name) did not change the key: $($rows[220])"}
         if($c[5] -ne '5' -or $c[6] -ne '1'){throw "$($r.name) did not go back with the new key: $c"}
+        if($a[8] -ne '0' -or $b[8] -ne '0' -or $c[8] -ne '1'){throw "$($r.name): the gate that vanished when the player left is there again: $c"}
     }
     # After a restart the player stands where the game ended, with the kept value. Then New game in the menu.
     $ends=@{}

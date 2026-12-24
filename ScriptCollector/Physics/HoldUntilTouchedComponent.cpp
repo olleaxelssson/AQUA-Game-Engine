@@ -10,11 +10,6 @@ struct Code : Behaviour {
     std::optional<Physics::Pose> held;
     bool was = false;
     explicit Code(const Component& c) : reach(c.values.at("reach")), channel(int(c.values.at("channel"))), player(c.values.at("player") > 0) {}
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     bool went() {
         const bool now = world->on(channel);
         return now != std::exchange(was, now) && now;

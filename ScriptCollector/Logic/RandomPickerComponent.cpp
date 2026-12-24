@@ -6,11 +6,7 @@ struct Code : Behaviour {
     int first, from, count;
     int now = 0;
     bool before = false;
-    std::minstd_rand random{std::random_device{}()};
     explicit Code(const Component& c) : first(int(c.values.at("first"))), from(int(c.values.at("from"))), count(int(c.values.at("count"))) {}
-    float any(float low, float high) {
-        return low + (high - low) * float(random() % 10001) / 10000;
-    }
     void update(float) override {
         const bool asks = world->on(first), more = asks && !before;
         before = asks;
@@ -20,6 +16,12 @@ struct Code : Behaviour {
             world->send(now, false);
         now = std::min(64, from + std::min(count - 1, int(any(0, float(count)))));
         world->send(now, true);
+    }
+    std::vector<float> save() const override { return {float(before), float(now)}; }
+    void load(const std::vector<float>& v) override {
+        before = v.at(0) > 0, now = int(v.at(1));
+        if (now)
+            world->send(now, true);
     }
 };
 Script script({"RandomPickerComponent",

@@ -256,7 +256,7 @@ if($features.name -contains 'Platformer'){ # New project > 2D game, with each of
     $runs=@(
         @{name='New platformer';clicks='';plane=1;has='Hero.png','Tiles.png','Far hills.png'}
         @{name='New game from above';clicks='above template|';plane=2;has='Hero.png','Tiles.png'}
-        @{name='New empty 2D game';clicks='empty 2d|';plane=1;has=@('Earth.png');work='tiles|new tiles|supplied tiles|tiles Box|slide:view|Save|';cells=' 01(02)+03"'})
+        @{name='New empty 2D game';clicks='empty 2d|';plane=1;has=@('Soil.png');work='tiles|new tiles|supplied tiles|tiles Box|slide:view|Save|';cells=' 01(02)+03"'})
     foreach($r in $runs){
         $r.cwd="$root/$($r.name)"
         New-Item "$($r.cwd)/Runtime" -ItemType Directory | Out-Null

@@ -11,7 +11,6 @@ struct Code : Behaviour {
     bool sent = false;
     explicit Code(const Component& c)
         : seconds(c.values.at("seconds")), turns(c.values.at("turns")), back(c.values.at("back")), reach(c.values.at("reach")), axis(int(c.values.at("axis"))), channel(int(c.values.at("channel"))), name(c.text) {}
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
     void tell(bool now) {
         if (channel && now != sent)
             world->send(channel, sent = now);

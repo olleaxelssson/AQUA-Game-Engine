@@ -10,17 +10,9 @@ struct Code : Behaviour {
     size_t target = 0;
     float wait = 0, rest = 0;
     Particles bolt;
-    std::minstd_rand random{std::random_device{}()};
     explicit Code(const Component& c)
         : every(c.values.at("every")), bend(c.values.at("bend")), size(c.values.at("size")), damage(c.values.at("damage")), channel(int(c.values.at("channel"))), color{c.values.at("red"), c.values.at("green"), c.values.at("blue")}, name(c.text) {}
-    float any(float low, float high) {
-        return low + (high - low) * float(random() % 10001) / 10000;
-    }
     bool on() const { return !channel || world->on(channel); }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void start() override {
         const auto all = world->find(name);
         if (all.empty())

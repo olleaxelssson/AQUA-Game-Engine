@@ -7,16 +7,8 @@ struct Code : Behaviour {
     int count, channel;
     Particles paper;
     std::vector<float> ages;
-    std::minstd_rand random{std::random_device{}()};
     bool was = false;
     explicit Code(const Component& c) : speed(c.values.at("speed")), count(int(c.values.at("count"))), channel(int(c.values.at("channel"))) {}
-    float any(float low, float high) {
-        return low + (high - low) * float(random() % 10001) / 10000;
-    }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     bool went() {
         const bool now = world->on(channel);
         return now != std::exchange(was, now) && now;
@@ -40,6 +32,8 @@ struct Code : Behaviour {
         }
     }
     const Particles* particles() override { return &paper; }
+    std::vector<float> save() const override { return {float(was)}; }
+    void load(const std::vector<float>& v) override { was = v.at(0) > 0; }
 };
 Script script({"ConfettiBurstComponent",
                "Colored paper flies up and falls down when a channel goes on: a win, a birthday or a goal",

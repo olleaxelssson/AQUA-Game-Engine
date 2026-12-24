@@ -6,17 +6,9 @@ struct Code : Behaviour {
     float least, most, seconds, strength;
     int channel;
     float wait = 0, left = 0;
-    std::minstd_rand random{std::random_device{}()};
     bool sent = false;
     explicit Code(const Component& c)
         : least(c.values.at("least")), most(c.values.at("most")), seconds(c.values.at("seconds")), strength(c.values.at("strength")), channel(int(c.values.at("channel"))) {}
-    float any(float low, float high) {
-        return low + (high - low) * float(random() % 10001) / 10000;
-    }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void tell(bool now) {
         if (channel && now != sent)
             world->send(channel, sent = now);

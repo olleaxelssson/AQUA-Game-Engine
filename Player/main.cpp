@@ -258,7 +258,9 @@ class Player : public entry::AppI {
             l.ssao = l.antialias = false, l.bloom = 0;
         return parts ? parts->mood(l) : l;
     }
+    std::vector<Progress> left; // Levels that stay as the player left them.
     void begin(std::map<std::string, float> kept) { // The first level.
+        left.clear();
         auto first = Level::load(here() / "data/game.level");
         playerStart(first); // Hides the marks.
         levelFile = "game.level";
@@ -276,14 +278,8 @@ class Player : public entry::AppI {
                 throw std::runtime_error("Not a level of this game: " + p.level);
             auto next = Level::load(here() / "data" / p.level);
             playerStart(next);
-            for (int root : p.copies) {
-                if (size_t(root) >= next.objects.size() || next.objects.size() >= maxObjects)
-                    throw std::runtime_error("The progress is of another level");
-                addCopy(next, root);
-            }
-            if (p.own.poses.size() != next.objects.size())
-                throw std::runtime_error("The progress is of another level");
-            levelFile = p.level;
+            addCopies(next, p);
+            levelFile = p.level, left = p.left;
             enter(std::move(next), p.feet, p.yaw, p.kept, &p);
             home = p.home;
             info("player", "Going on in {}", p.level);
@@ -333,18 +329,8 @@ class Player : public entry::AppI {
         if (progress.empty() || !body)
             return;
         saved();
-        std::vector<size_t> all(own);
-        Progress p{.game = game.stamp, .level = levelFile, .feet = body->feet(), .home = home, .yaw = yaw, .kept = parts->kept()};
-        std::iota(all.begin(), all.end(), size_t(0));
-        auto [roots, made] = regions->copies();
-        p.copies = std::move(roots);
-        for (auto i : made)
-            if (i >= own) // Else it came with the progress, and is in the list.
-                all.push_back(i);
-        for (auto i : all)
-            p.own.poses.push_back(physics->pose(i));
-        p.own.memory = parts->memory(all);
-        p.regions = regions->remember();
+        auto p = progressOf(levelFile, own, *physics, *parts, &*regions);
+        p.game = game.stamp, p.feet = body->feet(), p.home = home, p.yaw = yaw, p.kept = parts->kept(), p.left = left;
         saving = jobs->run([p = std::move(p), file = progress] { p.save(file); }); // A file can take 20 ms.
     }
     void saved() { // Waits for the file.
@@ -368,12 +354,8 @@ class Player : public entry::AppI {
         animations.emplace();
         physics.emplace(level);
         own = level.objects.size();
-        if (from) {
-            std::vector<size_t> all(own);
-            for (size_t i = 0; i < own; i++)
-                all[i] = i;
-            placeBodies(*physics, level, all, from->own.poses);
-        }
+        if (from)
+            placeBodies(*physics, level, *from);
         for (auto [name, value] : levelSettings()) // A Slider can change them.
             if (hasSlider(level, name))
                 kept[name] = *value;
@@ -439,8 +421,15 @@ class Player : public entry::AppI {
         if (!start)
             throw std::runtime_error(fs::path(exit.level).filename().string() + " has no Player start " + std::to_string(exit.start));
         info("player", "Entering {}", exit.level);
-        levelFile = fs::path(exit.level).filename().string();
-        enter(std::move(next), start->position, start->yaw, std::move(kept));
+        const auto name = fs::path(exit.level).filename().string();
+        std::erase_if(left, [&](auto& l) { return l.level == levelFile; });
+        if (exit.stay)
+            left.push_back(progressOf(levelFile, own, *physics, *parts, &*regions));
+        std::optional<Progress> back;
+        if (auto it = std::ranges::find(left, name, &Progress::level); it != left.end())
+            back = std::move(*it), left.erase(it), addCopies(next, *back);
+        levelFile = name;
+        enter(std::move(next), start->position, start->yaw, std::move(kept), back ? &*back : nullptr);
         body->place(home = physics->standing(start->position));
         saveProgress();
     }
@@ -667,7 +656,7 @@ class Player : public entry::AppI {
                 }
             if (frame % 20 == 0)
                 std::ofstream("levels.log", std::ios::app) << frame << " " << body->feet().x << " " << body->feet().y << " " << body->feet().z << " " << yaw << " "
-                                                           << level.objects.size() << " " << parts->kept().size() << " " << actions.label("ahead") << "\n";
+                                                           << level.objects.size() << " " << parts->kept().size() << " " << actions.label("ahead") << " " << parts->hidden().size() << "\n";
             if (frame == 25 || frame == 120 || frame == 160)
                 std::ofstream("player.log", std::ios::app) << frame << " " << body->feet().x << " " << body->feet().y << " " << body->feet().z << " "
                                                            << body->grounded() << " " << parts->running() << " " << paused << " " << sounds->playing() << "\n";

@@ -9,10 +9,6 @@ struct Code : Behaviour {
     float left = 0;
     std::vector<size_t> all;
     explicit Code(const Component& c) : speed(c.values.at("speed")), points(c.values.at("points")), level(c.values.at("level") > 0), name(c.text) {}
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void touch(size_t other, bool begin) override {
         if (begin && other != player && world->object(other).body == Body::Dynamic)
             all.push_back(other);

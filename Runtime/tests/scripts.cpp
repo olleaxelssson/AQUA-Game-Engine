@@ -48,25 +48,16 @@ struct Game { // A floor, the player at the start, and the objects, which begin 
         play(1);
     }
     Progress leave() { // As the player's program does it.
-        auto [roots, made] = world->copies();
-        std::vector<size_t> all(level.objects.size() - made.size());
-        std::iota(all.begin(), all.end(), size_t(0));
-        all.insert(all.end(), made.begin(), made.end());
-        Progress p{.game = "1", .level = "x", .kept = parts->kept(), .copies = roots};
-        for (auto i : all)
-            p.own.poses.push_back(sim->pose(i));
-        p.own.memory = parts->memory(all);
+        auto p = progressOf("x", level.objects.size() - world->copies().second.size(), *sim, *parts, &*world);
+        p.game = "1", p.kept = parts->kept();
         p.save("scripts-test.txt");
         return Progress::load("scripts-test.txt");
     }
     void goOn(Level next, const Progress& p) {
         who.reset(), world.reset(), sounds.reset(), parts.reset(), sim.reset();
         level = std::move(next);
-        for (int root : p.copies)
-            addCopy(level, root);
-        std::vector<size_t> all(level.objects.size());
-        std::iota(all.begin(), all.end(), size_t(0));
-        sim = std::make_unique<Physics>(level), placeBodies(*sim, level, all, p.own.poses);
+        addCopies(level, p);
+        sim = std::make_unique<Physics>(level), placeBodies(*sim, level, p);
         parts = std::make_unique<Components>(*sim, p.kept, &p.own.memory), who = std::make_unique<Character>(*sim, Vec3{});
         begin(p.copies);
     }

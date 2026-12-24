@@ -40,7 +40,7 @@ Players can choose other keys in the menu, under **Controls**. The game saves th
 
 **Settings** has the sound, the speed of the mouse, the field of view, the vibration of the controller, the quality, the size of the textures (see [Textures.md](Textures.md)), the screen's rate and full screen. The game saves them in `Settings.txt`, in the same folder. **Quality: Low** has no ambient occlusion, no bloom and no smoothing, and shows distant models with fewer triangles.
 
-The game saves by itself, and goes on at the same place the next time. It saves when the menu opens, at the entrance to another level, once each minute, and when the player quits. **New game** in the menu begins again and replaces the saved game that is played.
+The game saves by itself, and goes on at the same place the next time. It saves when the menu opens, at the entrance to another level, once each minute, and when the player quits. Levels that the player left through an **Exit** with `stay` are saved too. **New game** in the menu begins again and replaces the saved game that is played.
 
 **Saved games** in the menu has three places, each with its level and time. Click another one to save this game and go on with that one. An empty place begins a new game. The next start goes on with the one that was played last.
 

@@ -7,11 +7,6 @@ struct Code : Behaviour {
     float part = 0;
     Vec3 full;
     explicit Code(const Component& c) : reach(c.values.at("reach")), seconds(c.values.at("seconds")) {}
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void start() override { full = world->object(self).transform.scale, world->show(self, false); }
     void update(float dt) override {
         const float before = part;

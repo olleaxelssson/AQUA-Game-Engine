@@ -7,10 +7,6 @@ struct Code : Behaviour {
     float damage, height;
     float last = 0;
     explicit Code(const Component& c) : damage(c.values.at("damage")), height(c.values.at("height")) {}
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void update(float dt) override {
         auto* walker = world->walker();
         if (!walker)

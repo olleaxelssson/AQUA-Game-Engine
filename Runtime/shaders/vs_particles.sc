@@ -1,5 +1,5 @@
 $input a_position, i_data0, i_data1, i_data2
-$output v_uv, v_light
+$output v_uv, v_light, v_world
 #include <bgfx_shader.sh>
 // A square that faces the camera. i_data0: place and size. i_data1: color and opacity. i_data2: velocity times stretch, angle.
 uniform vec4 u_eyeRough;   // xyz eye
@@ -38,5 +38,6 @@ void main(){
     }
     v_uv=a_position.xy*0.5+0.5;
     v_light=vec4(i_data1.rgb*(u_drop.x>0.0?vec3_splat(u_drop.x):light),i_data1.a);
-    gl_Position=mul(u_viewProj,vec4(world+side*corner.x+up*corner.y,1.0));
+    v_world=world+side*corner.x+up*corner.y;
+    gl_Position=mul(u_viewProj,vec4(v_world,1.0));
 }

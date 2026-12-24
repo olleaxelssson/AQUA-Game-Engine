@@ -7,10 +7,6 @@ struct Code : Behaviour {
     float push = 0, part = 1;
     Vec3 from, to;
     explicit Code(const Component& c) : tile(c.values.at("tile")), seconds(c.values.at("seconds")), press(c.values.at("press")) {}
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void start() override { from = to = world->object(self).transform.position; }
     void update(float dt) override {
         if (part < 1) {

@@ -7,10 +7,6 @@ struct Code : Behaviour {
     float gone = 0, grow = 1;
     Vec3 full;
     explicit Code(const Component& c) : seconds(c.values.at("seconds")) {}
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void start() override { full = world->object(self).transform.scale; }
     void update(float dt) override {
         if (world->hidden().contains(self)) {

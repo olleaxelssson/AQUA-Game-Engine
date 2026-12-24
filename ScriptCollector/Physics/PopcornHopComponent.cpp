@@ -5,15 +5,7 @@ namespace {
 struct Code : Behaviour {
     float height, least, most, side;
     float wait = 0;
-    std::minstd_rand random{std::random_device{}()};
     explicit Code(const Component& c) : height(c.values.at("height")), least(c.values.at("least")), most(c.values.at("most")), side(c.values.at("side")) {}
-    float any(float low, float high) {
-        return low + (high - low) * float(random() % 10001) / 10000;
-    }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void start() override {
         if (world->object(self).body != Body::Dynamic)
             throw std::runtime_error("give the object a Dynamic body");

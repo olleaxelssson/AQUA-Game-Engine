@@ -6,11 +6,6 @@ struct Code : Behaviour {
     float speed, up, reach;
     float wait = 0;
     explicit Code(const Component& c) : speed(c.values.at("speed")), up(c.values.at("up")), reach(c.values.at("reach")) {}
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void start() override {
         if (world->object(self).body != Body::Dynamic)
             throw std::runtime_error("give the object a Dynamic body");

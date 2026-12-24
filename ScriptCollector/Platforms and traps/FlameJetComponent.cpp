@@ -18,10 +18,6 @@ struct Code : Behaviour {
         return Emitter(c, unsigned(std::random_device{}()));
     }
     bool on() const { return !channel || world->on(channel); }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void start() override { time = -later; }
     void update(float dt) override {
         time += dt, wait -= dt;

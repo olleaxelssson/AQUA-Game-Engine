@@ -20,6 +20,8 @@ struct Code : Behaviour {
         const float now = world->kept(name);
         tell(kind == 0 ? now >= value : kind == 1 ? now < value : std::abs(now - value) < .001f);
     }
+    std::vector<float> save() const override { return {float(sent)}; }
+    void load(const std::vector<float>& v) override { tell(v.at(0) > 0); }
 };
 Script script({.name = "NumberCompareComponent",
                .help = "On while a kept number is large enough, or small enough: 10 coins, no health or a full bag. Text: the name of the number",

@@ -12,11 +12,6 @@ struct Code : Behaviour {
     bool was = false;
     explicit Code(const Component& c)
         : radius(c.values.at("radius")), damage(c.values.at("damage")), height(c.values.at("height")), speed(c.values.at("speed")), every(c.values.at("every")), channel(int(c.values.at("channel"))) {}
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     bool went() {
         const bool now = world->on(channel);
         return now != std::exchange(was, now) && now;
@@ -48,6 +43,8 @@ struct Code : Behaviour {
             at = -1;
     }
     const Particles* particles() override { return &ring; }
+    std::vector<float> save() const override { return {float(was), wait}; }
+    void load(const std::vector<float>& v) override { was = v.at(0) > 0, wait = v.at(1); }
 };
 Script script({"ShockwavePulseComponent",
                "Sends out a ring that hurts and throws the player and all near it, again and again or when a channel goes on",

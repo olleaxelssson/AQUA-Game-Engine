@@ -16,11 +16,6 @@ struct Code : Behaviour {
             c.values[name] = value;
         return Emitter(c, unsigned(std::random_device{}()));
     }
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void update(float dt) override {
         if ((time += dt) >= every + seconds)
             time = 0;

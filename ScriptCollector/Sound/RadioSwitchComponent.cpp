@@ -7,7 +7,6 @@ struct Code : Behaviour {
     bool on;
     bool plays = false, begun = false;
     explicit Code(const Component& c) : reach(c.values.at("reach")), on(c.values.at("on") > 0) {}
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
     void start() override {
         if (auto& s = world->object(self).sound; s.file.empty() || !s.loop)
             throw std::runtime_error("give the object a Sound with Loop");

@@ -10,10 +10,6 @@ struct Code : Behaviour {
     std::vector<Control> parts;
     bool sent = false;
     explicit Code(const Component& c) : channel(int(c.values.at("channel"))), shows(c.values.at("shows") > 0) {}
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void tell(bool now) {
         if (channel && now != sent)
             world->send(channel, sent = now);

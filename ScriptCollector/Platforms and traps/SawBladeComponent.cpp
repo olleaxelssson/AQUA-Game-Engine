@@ -8,11 +8,6 @@ struct Code : Behaviour {
     Vec3 home;
     explicit Code(const Component& c)
         : x(c.values.at("x")), y(c.values.at("y")), z(c.values.at("z")), seconds(c.values.at("seconds")), spin(c.values.at("spin")), damage(c.values.at("damage")), reach(c.values.at("reach")) {}
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void start() override { home = world->object(self).transform.position; }
     void update(float dt) override {
         time = std::fmod(time + dt, seconds * 2), wait -= dt;

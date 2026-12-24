@@ -12,10 +12,6 @@ struct Code : Behaviour {
     float left = 0;
     bool sent = false;
     explicit Code(const Component& c) : reach(c.values.at("reach")), channel(int(c.values.at("channel"))), takes(c.values.at("takes") > 0), name(c.text) {}
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void tell(bool now) {
         if (channel && now != sent)
             world->send(channel, sent = now);
@@ -45,8 +41,18 @@ struct Code : Behaviour {
             world->show(*near, false);
         tell(found.size() == all.size());
     }
-    std::vector<float> save() const override { return {float(sent)}; }
-    void load(const std::vector<float>& v) override { tell(v.at(0) > 0); }
+    std::vector<float> save() const override {
+        std::vector<float> out{float(sent)};
+        for (auto i : all)
+            out.push_back(float(found.contains(i)));
+        return out;
+    }
+    void load(const std::vector<float>& v) override {
+        for (size_t i = 0; i < all.size() && i + 1 < v.size(); i++)
+            if (v[i + 1] > 0)
+                found.insert(all[i]);
+        tell(v.at(0) > 0);
+    }
 };
 Script script({.name = "HiddenObjectHuntComponent",
                .help = "The player looks for all objects with the name in the text and takes them with E. It shows how many are left to find",

@@ -6,10 +6,6 @@ struct Code : Behaviour {
     float damage, times, seconds;
     float sum = 0, left = 0;
     explicit Code(const Component& c) : damage(c.values.at("damage")), times(c.values.at("times")), seconds(c.values.at("seconds")) {}
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void hurt(size_t who, float amount, Vec3) override {
         if (who == self && amount > 0 && left <= 0 && (sum += amount) >= damage)
             sum = 0, left = seconds, sound();

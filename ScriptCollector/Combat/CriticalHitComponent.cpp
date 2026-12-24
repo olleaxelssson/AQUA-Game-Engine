@@ -4,30 +4,23 @@ using namespace engine;
 namespace {
 struct Code : Behaviour {
     float chance, times;
-    int mine = 0;
+    std::vector<std::pair<size_t, float>> extra, mine;
     float left = 0;
     Vec3 place;
-    std::minstd_rand random{std::random_device{}()};
     explicit Code(const Component& c) : chance(c.values.at("chance")), times(c.values.at("times")) {}
-    float any(float low, float high) {
-        return low + (high - low) * float(random() % 10001) / 10000;
-    }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void hurt(size_t who, float amount, Vec3 from) override {
         if (who == player || amount <= 0 || !world->walker() || length(from - world->middle()) > .6f)
             return;
-        if (mine > 0)
-            return void(mine--);
+        if (auto it = std::find(mine.begin(), mine.end(), std::pair(who, amount)); it != mine.end())
+            return void(mine.erase(it));
         if (any(0, 100) >= chance)
             return;
-        mine++, sound();
-        world->hurt(who, amount * (times - 1), from);
+        extra.emplace_back(who, amount * (times - 1)), sound();
+        world->hurt(who, extra.back().second, from);
         place = world->position(who) + Vec3{0, 1.2f, 0}, left = .7f;
     }
     void update(float dt) override {
+        mine = std::exchange(extra, {});
         if (left > 0)
             left -= dt, world->label(place + Vec3{0, .7f - left, 0}, "Critical!", {1, .7f, .2f}, 30);
     }

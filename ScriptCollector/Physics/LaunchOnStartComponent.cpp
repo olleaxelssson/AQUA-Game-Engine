@@ -8,10 +8,6 @@ struct Code : Behaviour {
     bool done = false;
     bool was = false;
     explicit Code(const Component& c) : x(c.values.at("x")), y(c.values.at("y")), z(c.values.at("z")), spin(c.values.at("spin")), channel(int(c.values.at("channel"))) {}
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     bool went() {
         const bool now = world->on(channel);
         return now != std::exchange(was, now) && now;

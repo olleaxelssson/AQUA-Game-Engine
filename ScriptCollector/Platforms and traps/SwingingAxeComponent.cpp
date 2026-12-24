@@ -8,11 +8,6 @@ struct Code : Behaviour {
     Transform home;
     explicit Code(const Component& c)
         : arm(c.values.at("arm")), angle(c.values.at("angle")), seconds(c.values.at("seconds")), later(c.values.at("later")), damage(c.values.at("damage")), reach(c.values.at("reach")) {}
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void start() override { home = world->object(self).transform, time = -later; }
     void update(float dt) override {
         time += dt, wait -= dt;

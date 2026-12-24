@@ -4,11 +4,7 @@ using namespace engine;
 namespace {
 struct Code : Behaviour {
     float tilt;
-    std::minstd_rand random{std::random_device{}()};
     explicit Code(const Component& c) : tilt(c.values.at("tilt")) {}
-    float any(float low, float high) {
-        return low + (high - low) * float(random() % 10001) / 10000;
-    }
     void start() override {
         auto t = world->object(self).transform;
         const float lean = tilt * pi / 180;

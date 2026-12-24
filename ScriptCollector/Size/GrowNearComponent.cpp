@@ -6,7 +6,6 @@ struct Code : Behaviour {
     float times, reach;
     Vec3 full;
     explicit Code(const Component& c) : times(c.values.at("times")), reach(c.values.at("reach")) {}
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
     void start() override { full = world->object(self).transform.scale; }
     void update(float) override {
         const float part = ease(1 - away() / reach);

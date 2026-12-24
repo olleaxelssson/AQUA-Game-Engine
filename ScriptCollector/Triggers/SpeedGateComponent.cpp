@@ -11,10 +11,6 @@ struct Code : Behaviour {
     std::optional<Vec3> last;
     bool sent = false;
     explicit Code(const Component& c) : speed(c.values.at("speed")), channel(int(c.values.at("channel"))), shows(c.values.at("shows") > 0) {}
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void tell(bool now) {
         if (channel && now != sent)
             world->send(channel, sent = now);

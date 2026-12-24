@@ -8,11 +8,6 @@ struct Code : Behaviour {
     float time = 0;
     explicit Code(const Component& c)
         : reach(c.values.at("reach")), slow(c.values.at("slow")), fast(c.values.at("fast")), color{c.values.at("red"), c.values.at("green"), c.values.at("blue")} {}
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void update(float dt) override {
         const float far = away();
         if (far > reach || world->hidden().contains(self))

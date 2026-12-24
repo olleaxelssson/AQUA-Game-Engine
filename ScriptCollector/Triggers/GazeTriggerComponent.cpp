@@ -10,7 +10,6 @@ struct Code : Behaviour {
     bool sent = false;
     explicit Code(const Component& c)
         : seconds(c.values.at("seconds")), reach(c.values.at("reach")), angle(c.values.at("angle")), channel(int(c.values.at("channel"))), stays(c.values.at("stays") > 0) {}
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
     void tell(bool now) {
         if (channel && now != sent)
             world->send(channel, sent = now);

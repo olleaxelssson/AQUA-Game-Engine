@@ -5,7 +5,6 @@ namespace {
 struct Code : Behaviour {
     float damage, reach;
     explicit Code(const Component& c) : damage(c.values.at("damage")), reach(c.values.at("reach")) {}
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
     void hurt(size_t who, float amount, Vec3) override {
         if (who == self && amount > 0 && away() < reach)
             world->hurt(player, damage, world->position(self));

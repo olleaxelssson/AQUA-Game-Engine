@@ -7,10 +7,6 @@ struct Code : Behaviour {
     float left = 0;
     Legs legs;
     explicit Code(const Component& c) : speed(c.values.at("speed")), seconds(c.values.at("seconds")) {}
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void start() override {
         if (world->object(self).parent >= 0)
             throw std::runtime_error("it must have no parent");

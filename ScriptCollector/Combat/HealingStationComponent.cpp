@@ -6,11 +6,6 @@ struct Code : Behaviour {
     float heals, again, reach, most;
     float wait = 0;
     explicit Code(const Component& c) : heals(c.values.at("heals")), again(c.values.at("again")), reach(c.values.at("reach")), most(c.values.at("most")) {}
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void update(float dt) override {
         wait -= dt;
         const float far = away();

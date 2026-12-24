@@ -35,6 +35,17 @@ struct Out {
         for (auto& [channel, count] : m.sent)
             f << channel << " " << count << " ";
     }
+    void state(const Progress& p) {
+        put(p.own);
+        f << "\n" << p.regions.size();
+        for (auto& r : p.regions)
+            put(r);
+        if (!p.copies.empty()) {
+            f << "\nCOPIES " << p.copies.size();
+            for (int root : p.copies)
+                f << " " << root;
+        }
+    }
 };
 struct In {
     std::istringstream f;
@@ -106,6 +117,19 @@ struct In {
         }
         return p;
     }
+    std::string state(Progress& p) { // Returns the word after it.
+        p.own = part();
+        for (size_t n = count(); n--;)
+            p.regions.push_back(part());
+        std::string next;
+        f >> next;
+        if (next == "COPIES") {
+            for (size_t n = count(); n--;)
+                p.copies.push_back(whole(0, int(maxObjects) - 1));
+            f >> next;
+        }
+        return next;
+    }
 };
 } // namespace
 void Progress::save(const std::filesystem::path& file) const {
@@ -120,15 +144,9 @@ void Progress::save(const std::filesystem::path& file) const {
     out.f << "\n" << kept.size() << "\n";
     for (auto& [name, value] : kept)
         out.f << std::quoted(name) << " ", out.put(value), out.f << "\n";
-    out.put(own);
-    out.f << "\n" << regions.size();
-    for (auto& r : regions)
-        out.put(r);
-    if (!copies.empty()) {
-        out.f << "\nCOPIES " << copies.size();
-        for (int root : copies)
-            out.f << " " << root;
-    }
+    out.state(*this);
+    for (auto& l : left)
+        out.f << "\nLEFT " << std::quoted(l.level), out.state(l);
     out.f << "\nEND\n";
     out.f.close();
     std::filesystem::rename(temp, file);
@@ -143,15 +161,10 @@ Progress Progress::load(const std::filesystem::path& file) {
         auto name = in.quoted();
         p.kept[name] = in.number();
     }
-    p.own = in.part();
-    for (size_t n = in.count(); n--;)
-        p.regions.push_back(in.part());
-    std::string next;
-    in.f >> next;
-    if (next == "COPIES") {
-        for (size_t n = in.count(); n--;)
-            p.copies.push_back(in.whole(0, int(maxObjects) - 1));
-        in.f >> next;
+    auto next = in.state(p);
+    while (next == "LEFT") {
+        auto& l = p.left.emplace_back();
+        l.level = in.quoted(), next = in.state(l);
     }
     if (next != "END")
         in.bad();

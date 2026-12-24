@@ -4,11 +4,7 @@ using namespace engine;
 namespace {
 struct Code : Behaviour {
     float low, high;
-    std::minstd_rand random{std::random_device{}()};
     explicit Code(const Component& c) : low(c.values.at("low")), high(c.values.at("high")) {}
-    float any(float low, float high) {
-        return low + (high - low) * float(random() % 10001) / 10000;
-    }
     void start() override { world->resize(self, world->object(self).transform.scale * any(low, high)); }
 };
 Script script({"RandomSizeComponent",

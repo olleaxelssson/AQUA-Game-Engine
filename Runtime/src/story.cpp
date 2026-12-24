@@ -251,7 +251,7 @@ struct Teller : Behaviour { // Runs a Story.
                     world->animate(i, n.text);
                 else if (n.mode == 4) {
                     if (auto* exit = findComponent(world->object(i), "Exit"); exit && !exit->file.empty())
-                        world->leave(exit->file, int(valueOf(*exit, "start", 0)));
+                        world->leave(exit->file, int(valueOf(*exit, "start", 0)), valueOf(*exit, "stay", 0) > 0);
                     else
                         warn("story", "{}: {} has no Exit with a level", name, n.object);
                 }

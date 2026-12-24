@@ -16,6 +16,7 @@ struct Progress {
     Part own;
     std::vector<Part> regions; // In the order of the Region components.
     std::vector<int> copies;   // What each one that a script made is a copy of. They follow the level's objects in `own`.
+    std::vector<Progress> left; // Levels that stay as the player left them, without kept values.
     void save(const std::filesystem::path& file) const; // The earlier file stays when this fails.
     static Progress load(const std::filesystem::path& file); // Throws for a file that is not complete.
 };
@@ -45,5 +46,9 @@ class Regions {
     size_t loaded() const;
     size_t waits() const; // How often the player was too fast, so that the game had to wait for a region.
 };
+// The running level as it is now: its file, objects, copies and regions. own: how many objects it had when it began to run.
+Progress progressOf(const std::string& level, size_t own, const Physics& physics, Components& parts, const Regions* regions);
+void addCopies(Level& level, const Progress& progress); // Before the Physics. Throws when the progress is of another level.
+void placeBodies(Physics& physics, const Level& level, const Progress& progress);
 bool hasRegions(const Level& level);
 } // namespace engine

@@ -30,6 +30,8 @@ struct Code : Behaviour {
         else if (x < edge - 1.5f)
             view.at = world->position(self), world->sendBack();
     }
+    std::vector<float> save() const override { return {view.at.x, view.at.y}; }
+    void load(const std::vector<float>& v) override { view.at.x = v.at(0), view.at.y = v.at(1), world->look(view); }
 };
 Script script({"AutoScrollComponent",
                "The view goes on by itself and the player must keep up. Use it in place of a Camera2D",

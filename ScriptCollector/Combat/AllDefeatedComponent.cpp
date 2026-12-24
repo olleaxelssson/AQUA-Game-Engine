@@ -9,10 +9,6 @@ struct Code : Behaviour {
     std::vector<size_t> all;
     bool sent = false;
     explicit Code(const Component& c) : channel(int(c.values.at("channel"))), stays(c.values.at("stays") > 0), names(splitNames(c.text)) {}
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void tell(bool now) {
         if (channel && now != sent)
             world->send(channel, sent = now);

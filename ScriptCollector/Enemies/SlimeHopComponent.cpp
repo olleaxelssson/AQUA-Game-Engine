@@ -9,11 +9,6 @@ struct Code : Behaviour {
     Vec3 from, to, full;
     explicit Code(const Component& c)
         : hop(c.values.at("hop")), height(c.values.at("height")), seconds(c.values.at("seconds")), rest(c.values.at("rest")), sees(c.values.at("sees")), damage(c.values.at("damage")) {}
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void start() override {
         if (world->object(self).parent >= 0)
             throw std::runtime_error("it must have no parent");

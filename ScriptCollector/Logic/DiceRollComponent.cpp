@@ -5,16 +5,8 @@ namespace {
 struct Code : Behaviour {
     int sides, dice, channel;
     std::string name;
-    std::minstd_rand random{std::random_device{}()};
     bool was = false;
     explicit Code(const Component& c) : sides(int(c.values.at("sides"))), dice(int(c.values.at("dice"))), channel(int(c.values.at("channel"))), name(c.text) {}
-    float any(float low, float high) {
-        return low + (high - low) * float(random() % 10001) / 10000;
-    }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     bool went() {
         const bool now = world->on(channel);
         return now != std::exchange(was, now) && now;
@@ -32,6 +24,8 @@ struct Code : Behaviour {
             sum += 1 + std::min(sides - 1, int(any(0, float(sides))));
         world->keep(name, float(sum)), sound();
     }
+    std::vector<float> save() const override { return {float(was)}; }
+    void load(const std::vector<float>& v) override { was = v.at(0) > 0; }
 };
 Script script({.name = "DiceRollComponent",
                .help = "Throws a dice when a channel goes on, and keeps the number. Text: the name of the number, such as dice",

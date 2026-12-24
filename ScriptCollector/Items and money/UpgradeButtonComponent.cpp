@@ -8,11 +8,6 @@ struct Code : Behaviour {
     std::vector<std::string> names;
     explicit Code(const Component& c)
         : price(c.values.at("price")), times(c.values.at("times")), reach(c.values.at("reach")), most(int(c.values.at("most"))), names(splitNames(c.text)) {}
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void start() override {
         if (names.empty())
             throw std::runtime_error("write the names of the objects");

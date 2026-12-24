@@ -7,12 +7,8 @@ struct Code : Behaviour {
     int channel;
     float owed = 0, time = 0;
     Particles dots;
-    std::minstd_rand random{std::random_device{}()};
     explicit Code(const Component& c)
         : radius(c.values.at("radius")), height(c.values.at("height")), speed(c.values.at("speed")), amount(c.values.at("amount")), size(c.values.at("size")), channel(int(c.values.at("channel"))) {}
-    float any(float low, float high) {
-        return low + (high - low) * float(random() % 10001) / 10000;
-    }
     bool on() const { return !channel || world->on(channel); }
     void update(float dt) override {
         time += dt;

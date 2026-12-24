@@ -5,11 +5,7 @@ namespace {
 struct Code : Behaviour {
     float speed, drop;
     float yaw = 0;
-    std::minstd_rand random{std::random_device{}()};
     explicit Code(const Component& c) : speed(c.values.at("speed")), drop(c.values.at("drop")) {}
-    float any(float low, float high) {
-        return low + (high - low) * float(random() % 10001) / 10000;
-    }
     void start() override {
         if (world->object(self).parent >= 0)
             throw std::runtime_error("it must have no parent");

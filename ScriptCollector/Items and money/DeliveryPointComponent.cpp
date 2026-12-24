@@ -10,10 +10,6 @@ struct Code : Behaviour {
     Deal deal;
     bool sent = false;
     explicit Code(const Component& c) : reach(c.values.at("reach")), channel(int(c.values.at("channel"))), words(c.text) {}
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void tell(bool now) {
         if (channel && now != sent)
             world->send(channel, sent = now);

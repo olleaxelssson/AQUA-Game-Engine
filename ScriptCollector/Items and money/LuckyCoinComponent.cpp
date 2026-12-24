@@ -9,16 +9,7 @@ struct Code : Behaviour {
     float left = 0;
     int got = 0;
     Vec3 place;
-    std::minstd_rand random{std::random_device{}()};
     explicit Code(const Component& c) : reach(c.values.at("reach")), least(int(c.values.at("least"))), most(int(c.values.at("most"))), name(c.text) {}
-    float any(float low, float high) {
-        return low + (high - low) * float(random() % 10001) / 10000;
-    }
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void start() override {
         if (name.empty())
             throw std::runtime_error("write the name of the number");

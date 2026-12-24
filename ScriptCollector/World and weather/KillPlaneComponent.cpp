@@ -7,10 +7,6 @@ struct Code : Behaviour {
     bool objects;
     float wait = 0;
     explicit Code(const Component& c) : damage(c.values.at("damage")), objects(c.values.at("objects") > 0) {}
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void update(float dt) override {
         wait -= dt;
         const float low = world->position(self).y;
@@ -28,7 +24,7 @@ struct Code : Behaviour {
 };
 Script script({"KillPlaneComponent",
                "A player who is lower than this object goes back to the last checkpoint: water, lava or an endless hole",
-               {{"damage", 0, 0, 100000, false, "Health that it takes in place of that. 0: always back"},
+               {{"damage", 0, 0, 100000, false, "Health that it also takes"},
                 {"objects", 1, 0, 1, true, "Dynamic objects that fall below it go away"}},
                ComponentType::Needs::Nothing,
                makeBehaviour<Code>});

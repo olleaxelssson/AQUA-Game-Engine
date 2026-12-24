@@ -2593,7 +2593,7 @@ int run(int argc, char** argv) {
             cave.objects[2].transform.rotation.y = 1;
             cave.save("exit-test/sub/cave.level");
             Level l;
-            l.objects = {thing("Floor", {0, -.5f, 0}, {9, 1, 9}, Body::Fixed), thing("Gate", {0, 1, 4}, {2, 2, 2}, Body::Fixed, {{"Exit", {{"start", 2}}, "exit-test/sub/cave.level"}}),
+            l.objects = {thing("Floor", {0, -.5f, 0}, {9, 1, 9}, Body::Fixed), thing("Gate", {0, 1, 4}, {2, 2, 2}, Body::Fixed, {{"Exit", {{"start", 2}, {"stay", 1}}, "exit-test/sub/cave.level"}}),
                          thing("Plate", {0, .1f, 0}, {2, .2f, 2}, Body::Fixed, {{"Switch", {{"channel", 3}}}, {"Remember", {{"channel", 3}}}}),
                          thing("Lost", {0, 1, -4}, {1, 1, 1}, Body::Fixed, {{"Exit", {}}})};
             l.objects[1].trigger = l.objects[2].trigger = true;
@@ -2609,7 +2609,7 @@ int run(int argc, char** argv) {
             CHECK(!parts.leaving() && parts.kept().size() == 2 && parts.kept("coins") == 7 && parts.kept("lives", 3) == 3)
             who.place({0, .1f, 4});
             run(parts, 5, &who);
-            CHECK(parts.leaving() && parts.leaving()->start == 2)
+            CHECK(parts.leaving() && parts.leaving()->start == 2 && parts.leaving()->stay)
             auto next = Level::load(parts.leaving()->level);
             CHECK(!playerStart(next, 5))
             auto start = playerStart(next, 2);
@@ -2742,11 +2742,14 @@ int run(int argc, char** argv) {
                 for (auto i : own)
                     p.own.poses.push_back(sim.pose(i));
                 p.own.memory = parts.memory(own), p.regions = world.remember();
+                p.left = {progressOf("b.level", 5, sim, parts, &world), {.level = "empty.level"}}; // Levels that wait for the player.
+                p.left[0].copies = {3};
                 const size_t had = parts.running();
                 p.save("world-test/new/p.txt");
                 CHECK(parts.running() == had && !fs::exists("world-test/new/p.txt.new"))
                 auto back = Progress::load("world-test/new/p.txt");
                 CHECK(back.game == "1" && back.level == p.level && near(back.feet, {1, 2, 3}) && near(back.home, {4, 5, 6}) && back.yaw == .5f && back.kept == p.kept && back.regions.size() == 3)
+                CHECK(back.left.size() == 2 && back.left[0].level == "b.level" && back.left[0].own.poses.size() == 5 && back.left[0].regions.size() == 3 && back.left[0].copies == p.left[0].copies && back.left[0].own.memory.saved == p.own.memory.saved && back.left[1].level == "empty.level" && back.copies.empty())
                 Level l2;
                 l2.objects.assign(l.objects.begin(), l.objects.begin() + 5);
                 Physics sim2(l2);
@@ -3403,10 +3406,12 @@ int run(int argc, char** argv) {
             }
             { // A wall between the ear and the radio. The other sound has no reach, so it stays.
                 Level room;
-                room.objects = {thing("Wall", {5, 1, 0}, {.5f, 4, 4}, Body::Fixed, {}), thing("Radio", {10, 1, 0}, {1, 1, 1}, Body::None, {}), thing("Rule", {}, {1, 1, 1}, Body::None, {{"Muffle", {{"through", .25f}}}})};
+                room.objects = {thing("Wall", {5, 1, 0}, {.5f, 40, 40}, Body::Fixed, {}), thing("Radio", {10, 1, 0}, {1, 1, 1}, Body::None, {}), thing("Rule", {}, {1, 1, 1}, Body::None, {{"Muffle", {{"through", .25f}}}})};
                 wav("buzz.wav", 1, 44100, 16, 44100, [](int i, int) { return i / 4 % 2 ? .5 : -.5; }); // 5.5 kHz.
-                auto loudest = [&](bool rule, bool wall, const char* file) {
+                auto loudest = [&](bool rule, bool wall, const char* file, float edge = 0) { // edge: how far the wall goes past the way on one side. 0: far.
                     auto l = room;
+                    if (edge)
+                        l.objects[0].transform.position.z = edge - 20;
                     l.objects[1].sound.file = file, l.objects[1].sound.loop = true;
                     if (!rule)
                         l.objects[2].components.clear();
@@ -3424,6 +3429,9 @@ int run(int argc, char** argv) {
                 const float free = loudest(false, true, "tone.wav"), dull = loudest(true, true, "tone.wav");
                 CHECK(std::abs(dull - free / 4) < .003f && std::abs(loudest(true, false, "tone.wav") - free) < .003f)
                 CHECK(loudest(true, true, "buzz.wav") < loudest(false, true, "buzz.wav") / 12) // Treble loses more.
+                const float end = loudest(true, true, "tone.wav", .1f), near1 = loudest(true, true, "tone.wav", .9f), near2 = loudest(true, true, "tone.wav", 2.1f), past = loudest(true, true, "tone.wav", -.1f);
+                std::cout << "sound free/at an end/.9 m/2.1 m/past it/behind the wall " << free << " " << end << " " << near1 << " " << near2 << " " << past << " " << dull << "\n";
+                CHECK(end > free * .85f && end < free - .003f && std::abs(near1 - end) < .003f && near2 < near1 - .05f * free && near2 > dull + .05f * free && std::abs(past - free) < .003f) // Around its end.
                 fs::remove("buzz.wav");
             }
             {

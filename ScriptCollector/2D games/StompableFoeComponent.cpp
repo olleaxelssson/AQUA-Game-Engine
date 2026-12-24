@@ -7,10 +7,6 @@ struct Code : Behaviour {
     std::string name;
     float last = 0, wait = 0;
     explicit Code(const Component& c) : damage(c.values.at("damage")), height(c.values.at("height")), points(c.values.at("points")), name(c.text) {}
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void start() override {
         if (world->plane() != Plane::Side)
             throw std::runtime_error("it is for 2D levels from the side");

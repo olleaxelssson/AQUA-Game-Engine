@@ -62,7 +62,7 @@ To use a key and not a plate, give an object **Press** in place of Switch, and t
 | StateGraph | Chooses the clip with a graph of states. Use it in place of Walk | The `.states` file. `face`: turn to where it goes. See **Draw a state graph** below |
 | Avatar | The player is this object, seen from behind | `distance` from the camera, `height` where the camera looks, in meters |
 | Cutscene | Plays a cutscene | `sequence`: the file. `channel` 0: when play starts. `once`: not again when the player comes back |
-| Exit | Takes the player to another level | `level`, `start` for the place to arrive |
+| Exit | Takes the player to another level | `level`, `start` for the place to arrive, `stay` |
 | Remember | Keeps a channel on after it was on once, also in other levels | `channel` |
 | Region | Loads another level around it while the player is near | `level`, `distance` in meters |
 | Day | Moves the sun and the moon and changes the sky | `hour` at the start, `minutes` for 24 hours, `channel` that is on at night |
@@ -96,7 +96,7 @@ To use a key and not a plate, give an object **Press** in place of Switch, and t
 4. Save the scene. Select **Developer → Walk in scene** and walk into the gate. AQUA shows the second level. **Stop** brings back your scene.
 
 - For more than one entrance, name the objects `Player start 2`, `Player start 3` and so on. Set `start` of the Exit to that number.
-- A level starts anew each time the player enters it. Add **Remember** to keep a door open or a switch on: give it the channel of the Switch, in each level that uses the channel.
+- A level starts anew each time the player enters it. To keep a level as it is, set `stay` to 1 on each **Exit** that leaves it. When the player comes back, objects are where they were, what vanished stays away, and scripts go on. Without `stay`, add **Remember** to keep a door open or a switch on: give it the channel of the Switch, in each level that uses the channel.
 - A script can keep any number for the next level: `world->keep("coins", 5)` and `world->kept("coins")`. `world->leave(file, start)` goes to a level.
 - An exported game saves these values with the player's progress, see [Export.md](Export.md). AQUA forgets them at **Stop**.
 
@@ -136,7 +136,7 @@ A level can have 8,192 objects. A large world is one level that loads others aro
 5. Save. Select **Developer → Walk in scene**. **Export game...** includes all the regions.
 
 - You see the regions only during play.
-- A region goes when the player is 1.25 times the distance away. When it comes back, objects are where they were, and what vanished or was switched on stays so. An exported game saves this too. It forgets it when the player goes to another level.
+- A region goes when the player is 1.25 times the distance away. When it comes back, objects are where they were, and what vanished or was switched on stays so. An exported game saves this too. When the player goes to another level, it forgets it, unless `stay` of that **Exit** is 1.
 - While a region is away, its switches keep their channels on. Objects of the world level that stand in it wait.
 - An object belongs to its region. If the player pushes it into the next region, it still goes with its own.
 - Regions do not use their own lights, sky, turn or size, and cannot have regions of their own.
@@ -374,7 +374,7 @@ To use another editor only once, right-click a script and select **Open with**. 
 
 ## Use the Script collector
 
-The collector has 300 more scripts, and it keeps the ones that you want to use again. They are in `ScriptCollector/`, with one folder for each category. They are not in **Add component**, and they are not part of your game until you take one.
+The collector has 299 more scripts, and it keeps the ones that you want to use again. They are in `ScriptCollector/`, with one folder for each category. They are not in **Add component**, and they are not part of your game until you take one.
 
 1. Select an object.
 2. Open **Tools → Script collector**.
@@ -465,7 +465,7 @@ Studio and Player keep an editable or loaded level separate from the running sim
 
 `Regions` manages the lifetime of streamed objects. If you unload them yourself, call `parts.remove(indices)` once. It detaches the bodies, sends the last contact events and saves script state before it clears the objects. Calling `physics.remove(indices)` first clears the data that the scripts need. To reload, call `physics.add` before `parts.add` and pass the saved memory to `parts.add`.
 
-In a behaviour, `world` has `move`, `show`, `find` (objects by name), `leave`, `keep`, `kept`, `play` (the sound of an object, see [Sound.md](Sound.md)), `send`, `on`, `object` and `physics`. `self` is the object's index. An error stops that component only, and goes to the log. Studio does not have the types of your program: it shows a message and keeps them in the file. To have a type in both, put it in `GameScripts/` and add the file to your program too.
+In a behaviour, `world` has `move`, `show`, `find` (objects by name), `leave`, `keep`, `kept`, `play` (the sound of an object, see [Sound.md](Sound.md)), `send`, `on`, `object` and `physics`. `self` is the object's index. For what many scripts do there are `sound()` (plays the sound of this object, if it has one), `away()` (meters to the player) and `any(low, high)` (a number by chance). An error stops that component only, and goes to the log. Studio does not have the types of your program: it shows a message and keeps them in the file. To have a type in both, put it in `GameScripts/` and add the file to your program too.
 
 ## Make particles
 
@@ -476,7 +476,7 @@ In a behaviour, `world` has `move`, `show`, `find` (objects by name), `leave`, `
 
 For drops and sparks, turn on `solid`: while the game plays, they hit the ground and other bodies. `bounce` is the part of the speed that is left. They go through bodies in the preview.
 
-One picture has at most 16,384 particles, and the nearest ones stay. Particles have no fog and no shadow, and they show a hard line where they meet a surface.
+One picture has at most 16,384 particles, and the nearest ones stay. Fog covers them. Particles have no shadow, and they show a hard line where they meet a surface.
 
 ## Let a character fall
 
@@ -508,9 +508,9 @@ AQUA makes one body for each bone that has enough skin. Small parts, such as fin
 3. Drop a picture on the view to make a sprite. You can also right-click below the list in the hierarchy and select **2D object > Sprite**, or use **Tools > Pixel art**.
 4. If the picture is a sheet, set `columns` and `rows` of the **Sprite**, click **Size from the picture**, and click the part of the sheet that you want.
 5. To animate, add **SpriteAnimation** and drag over its pictures on the sheet. Add one for each `when`: Stands, Moves, Rises, Falls.
-6. To paint a level, open **Tools > Tiles**. Click **New tiles**. Click **Use the supplied tiles**, or choose a picture and cut it into tiles. The supplied picture has edges and slopes that are ready to use, bricks and a plank. Select one or more tiles and paint in the view. Shift erases, Alt takes a tile from the map. **Solid** lets things stand on the tiles. Use a second Tiles object for plants and backgrounds.
-7. For a slope, choose its tile in the **Tiles** panel and click **Slope up** or **Slope down**. This tile is then a slope everywhere on the map. A map has one tile for each way.
-8. For ground that chooses its own edges, drag over 3 x 3 tiles on the sheet: corners, sides and the middle. Click **Edges**. Then paint with one of them. The map chooses the correct tile for each place, also when you erase next to it. A map has one such block.
+6. To paint a level, open **Tools > Tiles**. Click **New tiles**. Click **Use the supplied tiles**, or choose a picture and cut it into tiles. The supplied picture has edges, corners and slopes that are ready to use, bricks and a plank. Select one or more tiles and paint in the view. Shift erases, Alt takes a tile from the map. **Solid** lets things stand on the tiles. Use a second Tiles object for plants and backgrounds.
+7. For a slope, choose its tile in the **Tiles** panel and click **Slope up** or **Slope down**. This tile is then a slope everywhere on the map. A map has one tile for each way. For a slope that is half as steep, drag over its two tiles, side by side, and click **Gentle up** or **Gentle down**. Then paint with both tiles.
+8. For ground that chooses its own edges, drag over 3 x 3 tiles on the sheet: corners, sides and the middle. Click **Edges**. Then paint with one of them. The map chooses the correct tile for each place, also when you erase next to it. A map has one such block. For the places where ground goes around a corner, drag over 2 x 2 tiles around a hole and click **Corners**.
 9. For a platform to jump through from below, paint it on its own Tiles object, or use a Static object. Add the component **OneWay**. Down and Space together go down through it.
 10. Right-click below the list in the hierarchy, select **2D object > Player**, and click **Play**. A and D, or W, A, S and D from above, move the player. Shift runs and Space jumps.
 
@@ -518,7 +518,7 @@ AQUA makes one body for each bone that has enough skin. Small parts, such as fin
 |---|---|---|
 | Sprite | A flat picture with clear parts | `layer`: higher ones cover lower ones. `columns`, `rows` and `frame` for a sheet. `face` mirrors it when it moves left. `repeat_x`, `repeat_y` for a background |
 | SpriteAnimation | Plays pictures of the sheet | `first`, `last`, `speed`, `loop`, `when`, `channel` |
-| Tiles | A painted map | `layer`, `columns`, `rows`, `opacity`, `smooth`. `rises` and `falls`: the pictures that are slopes, or -1. `edges`: the upper left picture of the 3 x 3 with edges, or -1 |
+| Tiles | A painted map | `layer`, `columns`, `rows`, `opacity`, `smooth`. `rises` and `falls`: the pictures that are slopes, or -1. `gentle_rises` and `gentle_falls`: the left one of two pictures that are one slope. `edges`: the upper left picture of the 3 x 3 with edges, or -1. `corners`: the upper left picture of the 2 x 2 around a hole |
 | OneWay | A floor to jump through from below. Also in 3D, without the way down | None. For a Static object, also with Tiles |
 | Player2D | The player | `speed`, `run`, `jump` in meters, `jumps` (2 for a double jump), `gravity`, `width`, `height` |
 | Camera2D | The view follows this object | `size` in meters, `smooth`, `left`, `right`, `bottom` and `top` as edges, `light` (1 is day), and the color behind everything |
@@ -527,8 +527,8 @@ AQUA makes one body for each bone that has enough skin. Small parts, such as fin
 
 - All other components work too: Move for a lift, Switch and channels, CollectibleComponent for coins, Canvas for a score. Dynamic bodies stay in the plane. From above, nothing falls.
 - For night or a cave, set `light` of **Camera2D** below 1, and add a **Lamp** to each object that shines. Set `range` of the Lamp. The view in the editor shows it at once. At most 16 lamps shine in one picture. Nothing makes a shadow.
-- A slope goes over one tile, at 45 degrees when the tiles are square. The player cannot stand on a floor that is steeper than 50 degrees.
-- Ground of only one tile wide or high has no picture of its own: it shows the middle one, or the upper one. Inner corners show the middle one.
+- A slope goes over one tile, at 45 degrees when the tiles are square. A gentle slope goes over two tiles, at 27 degrees. The player cannot stand on a floor that is steeper than 50 degrees.
+- Ground of only one tile wide or high has no picture of its own: it shows the middle one, or the upper one. A tile with two open corners shows one of them.
 - **OneWay** is for the player. All other bodies hit it from each side.
 - `Scripts/Make2D.py` draws the pictures and makes the levels of the two starts. They are our own work.
 

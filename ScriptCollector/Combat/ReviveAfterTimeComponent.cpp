@@ -9,10 +9,6 @@ struct Code : Behaviour {
     int done = 0;
     Vec3 home;
     explicit Code(const Component& c) : seconds(c.values.at("seconds")), times(int(c.values.at("times"))) {}
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void start() override {
         if (world->object(self).parent >= 0)
             throw std::runtime_error("it must have no parent");

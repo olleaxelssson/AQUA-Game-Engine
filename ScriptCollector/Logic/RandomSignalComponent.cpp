@@ -6,12 +6,8 @@ struct Code : Behaviour {
     float least, most, seconds;
     int channel;
     float time = 0;
-    std::minstd_rand random{std::random_device{}()};
     bool sent = false;
     explicit Code(const Component& c) : least(c.values.at("least")), most(c.values.at("most")), seconds(c.values.at("seconds")), channel(int(c.values.at("channel"))) {}
-    float any(float low, float high) {
-        return low + (high - low) * float(random() % 10001) / 10000;
-    }
     void tell(bool now) {
         if (channel && now != sent)
             world->send(channel, sent = now);

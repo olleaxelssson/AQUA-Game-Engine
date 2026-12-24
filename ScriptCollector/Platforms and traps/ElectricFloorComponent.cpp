@@ -8,10 +8,6 @@ struct Code : Behaviour {
     std::map<size_t, int> all;
     std::map<size_t, float> wait;
     explicit Code(const Component& c) : safe(c.values.at("safe")), warns(c.values.at("warns")), on(c.values.at("on")), damage(c.values.at("damage")) {}
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void touch(size_t other, bool begin) override {
         if ((all[other] += begin ? 1 : -1) <= 0)
             all.erase(other);

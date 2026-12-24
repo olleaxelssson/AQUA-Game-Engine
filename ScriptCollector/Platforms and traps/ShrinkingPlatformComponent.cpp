@@ -8,10 +8,6 @@ struct Code : Behaviour {
     bool stands = false;
     Vec3 full;
     explicit Code(const Component& c) : seconds(c.values.at("seconds")), back(c.values.at("back")) {}
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void start() override { full = world->object(self).transform.scale; }
     void touch(size_t other, bool begin) override {
         if (other == player)

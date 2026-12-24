@@ -7,7 +7,6 @@ struct Code : Behaviour {
     float part = 0;
     Vec3 full;
     explicit Code(const Component& c) : times(c.values.at("times")), reach(c.values.at("reach")), angle(c.values.at("angle")), seconds(c.values.at("seconds")) {}
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
     void start() override {
         if (world->plane() != Plane::None)
             throw std::runtime_error("it is for 3D levels");

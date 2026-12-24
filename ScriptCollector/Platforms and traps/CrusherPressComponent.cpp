@@ -11,11 +11,6 @@ struct Code : Behaviour {
     Vec3 home;
     explicit Code(const Component& c)
         : depth(c.values.at("depth")), wait(c.values.at("wait")), rest(c.values.at("rest")), speed(c.values.at("speed")), damage(c.values.at("damage")), watches(c.values.at("watches") > 0) {}
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void start() override { home = world->object(self).transform.position; }
     bool below() const {
         if (!world->walker())

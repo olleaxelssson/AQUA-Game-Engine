@@ -9,10 +9,6 @@ struct Code : Behaviour {
     int struck = 0, more = 0;
     bool sent = false;
     explicit Code(const Component& c) : points(c.values.at("points")), hits(int(c.values.at("hits"))), channel(int(c.values.at("channel"))), name(c.text) {}
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void tell(bool now) {
         if (channel && now != sent)
             world->send(channel, sent = now);

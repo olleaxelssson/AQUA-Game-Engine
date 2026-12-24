@@ -8,12 +8,8 @@ struct Code : Behaviour {
     Color color;
     float air = 0;
     Particles dust;
-    std::minstd_rand random{std::random_device{}()};
     explicit Code(const Component& c)
         : speed(c.values.at("speed")), count(int(c.values.at("count"))), color{c.values.at("red"), c.values.at("green"), c.values.at("blue")} {}
-    float any(float low, float high) {
-        return low + (high - low) * float(random() % 10001) / 10000;
-    }
     void start() override {
         if (world->plane() != Plane::None)
             throw std::runtime_error("it is for 3D levels");

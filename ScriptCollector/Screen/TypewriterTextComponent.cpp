@@ -13,18 +13,14 @@ struct Code : Behaviour {
     std::vector<Control> parts;
     bool was = false;
     explicit Code(const Component& c) : speed(c.values.at("speed")), wait(c.values.at("wait")), channel(int(c.values.at("channel"))), words(c.text) {}
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     bool went() {
         const bool now = world->on(channel);
         return now != std::exchange(was, now) && now;
     }
     void start() override {
-        if (words.empty())
-            throw std::runtime_error("write the words");
         lines = splitNames(words, '|');
+        if (lines.empty())
+            throw std::runtime_error("write the words");
         parts.push_back(part("Canvas", "", {{"order", 22}}));
         parts.push_back(part("Image", "", {{"anchor_y", .9f}, {"width", 900}, {"height", 64}, {"corner", 6}, {"red", .03f}, {"green", .05f}, {"blue", .07f}, {"opacity", 0}}));
         parts.push_back(part("Text", "", {{"anchor_y", .9f}, {"width", 860}, {"height", 64}, {"size", 24}, {"red", .7f}, {"blue", .75f}}));
@@ -48,6 +44,8 @@ struct Code : Behaviour {
             time = -1, line = 0, parts[2].settings.text.clear(), parts[1].settings.values["opacity"] = 0;
     }
     std::vector<Control*> screen() override { return pointers(parts); }
+    std::vector<float> save() const override { return {float(was), time, float(line)}; }
+    void load(const std::vector<float>& v) override { was = v.at(0) > 0, time = v.at(1), line = std::min(size_t(v.at(2)), lines.size() - 1); }
 };
 Script script({.name = "TypewriterTextComponent",
                .help = "Words come letter by letter at the bottom of the picture when a channel goes on: a radio, a story or a computer. Text: lines with | between them",

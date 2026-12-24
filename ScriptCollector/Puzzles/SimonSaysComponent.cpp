@@ -12,18 +12,9 @@ struct Code : Behaviour {
     float time = -1, lit = 0, wrong = 0;
     std::optional<size_t> shines;
     bool plays = false;
-    std::minstd_rand random{std::random_device{}()};
     bool sent = false;
     explicit Code(const Component& c)
         : flash(c.values.at("flash")), reach(c.values.at("reach")), rounds(int(c.values.at("rounds"))), channel(int(c.values.at("channel"))), starts(c.values.at("starts") > 0), names(splitNames(c.text)) {}
-    float any(float low, float high) {
-        return low + (high - low) * float(random() % 10001) / 10000;
-    }
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void tell(bool now) {
         if (channel && now != sent)
             world->send(channel, sent = now);

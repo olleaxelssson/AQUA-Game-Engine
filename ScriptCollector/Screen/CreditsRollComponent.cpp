@@ -13,10 +13,6 @@ struct Code : Behaviour {
     bool sent = false;
     explicit Code(const Component& c)
         : speed(c.values.at("speed")), size(c.values.at("size")), dark(c.values.at("dark")), channel(int(c.values.at("channel"))), done(int(c.values.at("done"))), words(c.text) {}
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     bool went() {
         const bool now = world->on(channel);
         return now != std::exchange(was, now) && now;
@@ -49,6 +45,8 @@ struct Code : Behaviour {
             at = -1, tell(true);
     }
     std::vector<Control*> screen() override { return pointers(parts); }
+    std::vector<float> save() const override { return {float(was), at, float(sent)}; }
+    void load(const std::vector<float>& v) override { was = v.at(0) > 0, at = v.at(1), tell(v.at(2) > 0); }
 };
 Script script({.name = "CreditsRollComponent",
                .help = "Lines that go up slowly over the picture when a channel goes on: the names at the end. Text: the lines, with | between them",

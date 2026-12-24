@@ -18,7 +18,7 @@ struct Code : Behaviour {
             v.y = 0;
         if (length(v) > .2f)
             last = unit(v);
-        world->physics().impulse(self, (last * speed - world->physics().velocity(self) + Vec3{0, floats ? 9.81f * dt : 0, 0}) * world->object(self).mass);
+        world->physics().impulse(self, (last * speed - world->physics().velocity(self) + Vec3{0, floats && world->plane() != Plane::Above ? 9.81f * dt : 0, 0}) * world->object(self).mass);
     }
 };
 Script script({"ConstantSpeedBallComponent",

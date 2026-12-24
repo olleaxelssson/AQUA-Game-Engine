@@ -851,7 +851,7 @@ static int flatLevels() {
     for (auto& o : rough.objects)
         o.model = "@square";
     const auto ground = SolidTiles(rough.objects[0].components[0]);
-    CHECK(ground.slopes.size() == 4 && ground.slopes[0].rises && !ground.slopes[1].rises)
+    CHECK(ground.slopes.size() == 4 && ground.slopes[0].right == 1 && ground.slopes[1].right == 0)
     CHECK(colliderEdges(rough.objects[0]).size() == 4 * 6 + ground.boxes.size() * 8)
     Physics land(rough);
     Components rest(land);
@@ -893,6 +893,34 @@ static int flatLevels() {
     climb(150, 0, -1, true);
     CHECK(std::abs(body->feet().y) < .05f)
 
+    { // Slopes over two tiles, one tile high.
+        TileMap low;
+        for (int x = 0; x < 30; x++)
+            low.set(x, -1, 1);
+        low.set(6, 0, 3), low.set(7, 0, 4), low.set(8, 0, 1), low.set(9, 0, 5), low.set(10, 0, 6);
+        auto gentle = flatLevel(Plane::Side);
+        gentle.objects = {rough.objects[0], rough.objects[2]};
+        gentle.objects[0].components[0] = {"Tiles", {{"columns", 8}, {"gentle_rises", 2}, {"gentle_falls", 4}}, "", low.text()};
+        const auto solid = SolidTiles(gentle.objects[0].components[0]);
+        CHECK(solid.slopes.size() == 4 && solid.slopes[0].corners().size() == 3 && solid.slopes[1].corners().size() == 4 && solid.slopes[1].left == .5f && solid.slopes[2].left == 1)
+        CHECK(colliderEdges(gentle.objects[0]).size() == 2 * (3 + 4 + 4 + 3) + solid.boxes.size() * 8)
+        Physics hills(gentle);
+        FlatPlayer hiker(gentle);
+        std::optional<Character> feet;
+        hiker.enter(feet, hills, {4, 0, 0});
+        Vec3 way{};
+        float most = 0, worst = 0;
+        int off = 0;
+        for (int i = 0; i < 180; i++) {
+            way = hiker.walk(*feet, way, 1, 0, false, false, false, 1 / 120.f), hills.step(1 / 120.f);
+            const auto at = feet->feet();
+            most = std::max(most, at.y), off += !feet->grounded();
+            if (at.x > 6.5f && at.x < 7.5f) // Half as steep as the other slopes. Its body is wide, so it stands a little higher.
+                worst = std::max(worst, std::abs(at.y - (at.x - 6) / 2));
+        }
+        CHECK(most > .98f && most < 1.1f && worst < .2f && off < 12 && feet->feet().x > 11 && std::abs(feet->feet().y) < .05f)
+    }
+
     // Pictures 9 to 11, 17 to 19 and 25 to 27 of a sheet with 8 columns are a block with edges.
     Component edged{"Tiles", {{"columns", 8}, {"edges", 9}, {"rises", 3}}};
     TileMap island;
@@ -913,6 +941,20 @@ static int flatLevels() {
     const auto kept = island.text();
     edged.values["edges"] = 6, island.fitEdges(edged), edged.values["edges"] = -1, island.fitEdges(edged);
     CHECK(island.text() == kept) // Three columns do not fit, and none.
+
+    { // Pictures 12, 13, 20 and 21 go around a hole. Ground with a hole in the middle, and a slope that leans on a corner.
+        Component inner{"Tiles", {{"columns", 8}, {"edges", 9}, {"corners", 12}, {"gentle_rises", 30}}};
+        TileMap ring;
+        for (int y = 0; y < 5; y++)
+            for (int x = 0; x < 5; x++)
+                ring.set(x, y, x == 2 && y == 2 ? 0 : 19);
+        ring.fitEdges(inner);
+        CHECK(ring.at(1, 3) == 13 && ring.at(3, 3) == 14 && ring.at(1, 1) == 21 && ring.at(3, 1) == 22 && ring.at(2, 3) == 27 && ring.at(2, 1) == 11 && ring.at(0, 0) == 26)
+        ring.set(2, 2, 13), ring.fitEdges(inner); // Painted with a corner. The hole is closed.
+        CHECK(ring.at(1, 3) == 19 && ring.at(2, 2) == 19 && ring.at(3, 1) == 19)
+        ring.set(1, 4, 31), ring.set(2, 4, 32), ring.set(0, 4, 0), ring.fitEdges(inner);
+        CHECK(ring.at(1, 4) == 31 && ring.at(2, 4) == 32 && ring.at(1, 3) == 21 && ring.at(3, 4) == 11 && ring.at(2, 3) == 19)
+    }
 
     // Hurt and Checkpoint tell the program.
     auto trap = make(Plane::Side);

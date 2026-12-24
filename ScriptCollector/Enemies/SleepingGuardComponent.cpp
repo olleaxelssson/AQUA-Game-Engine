@@ -9,11 +9,6 @@ struct Code : Behaviour {
     bool wakes = false;
     bool sent = false;
     explicit Code(const Component& c) : reach(c.values.at("reach")), again(c.values.at("again")), awake(int(c.values.at("awake"))) {}
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void tell(bool now) {
         if (awake && now != sent)
             world->send(awake, sent = now);

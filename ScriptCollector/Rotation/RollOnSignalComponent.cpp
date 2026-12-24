@@ -10,10 +10,6 @@ struct Code : Behaviour {
     bool was = false;
     explicit Code(const Component& c)
         : seconds(c.values.at("seconds")), turns(int(c.values.at("turns"))), axis(int(c.values.at("axis"))), channel(int(c.values.at("channel"))) {}
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     bool went() {
         const bool now = world->on(channel);
         return now != std::exchange(was, now) && now;
@@ -28,6 +24,8 @@ struct Code : Behaviour {
         const float a = part < 1 ? ease(part) * float(turns) * 2 * pi : 0;
         world->move(self, world->object(self).transform.position, home + Vec3{axis == 0 ? a : 0, axis == 1 ? a : 0, axis == 2 ? a : 0});
     }
+    std::vector<float> save() const override { return {float(was), part, home.x, home.y, home.z}; }
+    void load(const std::vector<float>& v) override { was = v.at(0) > 0, part = v.at(1), home = {v.at(2), v.at(3), v.at(4)}; }
 };
 Script script({"RollOnSignalComponent",
                "Turns around once, quickly, when a channel goes on: a trick, a flip or a prize",

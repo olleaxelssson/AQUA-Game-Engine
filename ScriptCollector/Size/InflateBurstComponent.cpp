@@ -10,10 +10,6 @@ struct Code : Behaviour {
     bool sent = false;
     explicit Code(const Component& c)
         : times(c.values.at("times")), seconds(c.values.at("seconds")), channel(int(c.values.at("channel"))), burst(int(c.values.at("burst"))) {}
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void tell(bool now) {
         if (burst && now != sent)
             world->send(burst, sent = now);

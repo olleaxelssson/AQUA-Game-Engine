@@ -7,10 +7,6 @@ struct Code : Behaviour {
     float taken = 0;
     Vec3 full;
     explicit Code(const Component& c) : hits(c.values.at("hits")), least(c.values.at("least")) {}
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void start() override { full = world->object(self).transform.scale; }
     void hurt(size_t who, float amount, Vec3) override {
         if (who != self || taken >= hits)

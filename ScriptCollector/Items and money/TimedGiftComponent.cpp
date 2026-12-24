@@ -8,11 +8,6 @@ struct Code : Behaviour {
     std::string gives;
     float left = 0;
     explicit Code(const Component& c) : minutes(c.values.at("minutes")), reach(c.values.at("reach")), ready(c.values.at("ready") > 0), gives(c.text) {}
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void start() override {
         if (gives.empty())
             throw std::runtime_error("write the words");

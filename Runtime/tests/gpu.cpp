@@ -323,6 +323,23 @@ void exercise(const char* root, std::filesystem::path runtime) {
         auto stars = rainy(-9, night);
         std::cout << "rain/under a roof/snow/under a roof/stars " << open << " " << covered << " " << flakes << " " << dryFlakes << " " << stars << "\n";
         CHECK(open > 50 && covered == 0 && flakes > 20 && dryFlakes == 0 && stars > 5);
+        // Black smoke and a light: far away, the fog takes them as it takes everything.
+        cam.target = {0, 2.7f, 5}, room.objects[1].transform.position.y = -9;
+        auto smoke = [&](float glow, float away, float fog) {
+            post.fog = fog;
+            auto clear = view(cam);
+            Particles p{.glow = glow};
+            p.all.push_back({.position = {0, 1.7f + away * .2f, away}, .velocity = {}, .color = glow > 0 ? 0xffffffu : 0u, .opacity = 1, .size = away / 2, .angle = 0});
+            light.particles({p});
+            auto with = view(cam);
+            light.particles({}), post.fog = 0;
+            return std::abs(level(with, .5f, .5f) - level(clear, .5f, .5f));
+        };
+        for (float glow : {0.f, 1.f}) {
+            const int far0 = smoke(glow, 60, 0), near1 = smoke(glow, 2, .08f), far1 = smoke(glow, 60, .08f);
+            std::cout << "particle " << glow << " far without fog/near/far in fog " << far0 << " " << near1 << " " << far1 << "\n";
+            CHECK(far0 > 30 && near1 > far0 * .7f && far1 < far0 * .3f);
+        }
         // The ground gets wet in the open and stays the same under a roof.
         cam.eye = {0, 1.7f, 0}, cam.target = {0, -1, 3}; // Only what the map from above has.
         room.objects[0].material.roughness = .8f;

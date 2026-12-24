@@ -9,10 +9,6 @@ struct Code : Behaviour {
     int now = 0, side = 1;
     explicit Code(const Component& c)
         : step(c.values.at("step")), down(c.values.at("down")), every(c.values.at("every")), faster(c.values.at("faster")), steps(int(c.values.at("steps"))) {}
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void start() override {
         if (world->plane() == Plane::None)
             throw std::runtime_error("it is for 2D levels");

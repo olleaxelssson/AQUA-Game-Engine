@@ -14,17 +14,9 @@ struct Code : Behaviour {
     };
     std::vector<Star> stars;
     Particles dots;
-    std::minstd_rand random{std::random_device{}()};
     explicit Code(const Component& c)
         : height(c.values.at("height")), every(c.values.at("every")), size(c.values.at("size")), wide(c.values.at("wide")), channel(int(c.values.at("channel"))) {}
-    float any(float low, float high) {
-        return low + (high - low) * float(random() % 10001) / 10000;
-    }
     bool on() const { return !channel || world->on(channel); }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void update(float dt) override {
         if (on() && (wait -= dt) <= 0) {
             wait = every * any(.6f, 1.4f);

@@ -8,16 +8,8 @@ struct Code : Behaviour {
     float time = 0, up = 0;
     bool shows = false;
     Vec3 home;
-    std::minstd_rand random{std::random_device{}()};
     explicit Code(const Component& c)
         : height(c.values.at("height")), least(c.values.at("least")), most(c.values.at("most")), out(c.values.at("out")), points(c.values.at("points")), name(c.text) {}
-    float any(float low, float high) {
-        return low + (high - low) * float(random() % 10001) / 10000;
-    }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void start() override {
         if (name.empty())
             throw std::runtime_error("write the name of the number");

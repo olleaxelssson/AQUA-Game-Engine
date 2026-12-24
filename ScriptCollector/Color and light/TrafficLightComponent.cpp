@@ -24,7 +24,7 @@ struct Code : Behaviour {
     void load(const std::vector<float>& v) override { time = v.at(0); tell(v.at(1) > 0); }
 };
 Script script({"TrafficLightComponent",
-               "Goes from green to yellow and red and turns a channel on for each: a street, a race or a factory",
+               "Goes from green to yellow and red, and turns a channel on while it is green: a street, a race or a factory",
                {{"green", 5, .1f, 3600, false, "Seconds"},
                 {"yellow", 1, .05f, 3600, false, "Seconds"},
                 {"red", 5, .1f, 3600, false, "Seconds"},

@@ -100,7 +100,7 @@ def art():
             put(t, 96 + x, 32 + y, P['O' if y % 4 == 3 or (x + y // 4 * 5) % 16 == 0 else 'o'])
     t.save(flat / 'Tiles.png')
 
-    t = sheet(5, 3)  # The first 3 x 3 go together for `edges`. Then the slopes, bricks and a plank.
+    t = sheet(7, 3)  # The first 3 x 3 go together for `edges`. Then steep slopes, `corners` in 2 x 2, gentle slopes, bricks and a plank.
     for cy in range(3):
         for cx in range(3):
             ground((cx, cy), 'd', 'De', 40 + cy * 3 + cx)
@@ -114,20 +114,35 @@ def art():
             for y in range(16):
                 if cx != 1:
                     put(t, cx * 16 + (0 if cx == 0 else 15), cy * 16 + y, P['G' if cy == 0 and y < 5 else 'D'])
-    for i in range(2):
-        ground((3 + i, 0), 'd', 'De', 50 + i)
+    def slope(cell, seed, line):  # line: the empty pixels above the ground at x.
+        ground(cell, 'd', 'De', seed)
         for x in range(16):
-            top, deep = 15 - x if i == 0 else x, 5 + (x * 7) % 3
+            top, deep = line(x), 5 + (x * 7) % 3
             for y in range(16):
                 if y < top:
-                    t.putpixel(((3 + i) * 16 + x, y), (0, 0, 0, 0))
+                    t.putpixel((cell[0] * 16 + x, cell[1] * 16 + y), (0, 0, 0, 0))
                 elif y < top + deep:
-                    put(t, (3 + i) * 16 + x, y, P['l' if y == top else 'g' if y < top + deep - 1 else 'G'])
-    bricks((3, 1), 'h', 's', 'S')
+                    put(t, cell[0] * 16 + x, cell[1] * 16 + y, P['l' if y == top else 'g' if y < top + deep - 1 else 'G'])
+    slope((3, 0), 50, lambda x: 15 - x)
+    slope((4, 0), 51, lambda x: x)
+    for i in range(2):
+        slope((3 + i, 1), 52 + i, lambda x: 15 - (x + i * 16) // 2)
+        slope((3 + i, 2), 54 + i, lambda x: (x + i * 16) // 2)
+    for i in range(4):  # Around a hole: the one at the upper left has its open corner at the lower right.
+        cx, cy = 5 + i % 2, i // 2
+        ground((cx, cy), 'd', 'De', 56 + i)
+        for y in range(16):
+            for x in range(16):
+                a, b = (x if i % 2 else 15 - x), (y if i // 2 else 15 - y)  # From the open corner.
+                if i // 2 and math.hypot(a, b) < 5.5:
+                    put(t, cx * 16 + x, cy * 16 + y, P['l' if a + b == 0 else 'g' if math.hypot(a, b) < 4.3 else 'G'])
+                elif a + b == 0:
+                    put(t, cx * 16 + x, cy * 16 + y, P['D'])
+    bricks((5, 2), 'h', 's', 'S')
     for y in range(6):
         for x in range(16):
-            put(t, 64 + x, 16 + y, P['k' if y == 5 else 'e' if y == 0 else 'O' if x % 8 == 7 or y == 4 else 'o'])
-    t.save(flat / 'Earth.png')
+            put(t, 96 + x, 32 + y, P['k' if y == 5 else 'e' if y == 0 else 'O' if x % 8 == 7 or y == 4 else 'o'])
+    t.save(flat / 'Soil.png')
 
     c = sheet(4, 1)
     for i, wide in enumerate((5, 3.5, 1.2, 3.5)):

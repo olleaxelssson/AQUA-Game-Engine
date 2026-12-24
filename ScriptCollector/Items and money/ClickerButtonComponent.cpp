@@ -9,11 +9,6 @@ struct Code : Behaviour {
     float left = 0, got = 0;
     bool struck = false;
     explicit Code(const Component& c) : each(c.values.at("each")), reach(c.values.at("reach")), hits(c.values.at("hits") > 0), names(splitNames(c.text)) {}
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void start() override {
         if (names.empty())
             throw std::runtime_error("write the names of the objects");

@@ -6,12 +6,7 @@ struct Code : Behaviour {
     float speed, distance, sees, change;
     float wait = 0, side = 1;
     Legs legs;
-    std::minstd_rand random{std::random_device{}()};
     explicit Code(const Component& c) : speed(c.values.at("speed")), distance(c.values.at("distance")), sees(c.values.at("sees")), change(c.values.at("change")) {}
-    float any(float low, float high) {
-        return low + (high - low) * float(random() % 10001) / 10000;
-    }
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
     void start() override {
         if (world->object(self).parent >= 0)
             throw std::runtime_error("it must have no parent");

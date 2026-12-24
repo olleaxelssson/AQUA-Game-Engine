@@ -6,7 +6,6 @@ namespace {
 struct Code : Behaviour {
     float reach, size, height;
     explicit Code(const Component& c) : reach(c.values.at("reach")), size(c.values.at("size")), height(c.values.at("height")) {}
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
     void update(float) override {
         if (away() > reach || world->hidden().contains(self))
             return;

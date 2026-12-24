@@ -10,10 +10,6 @@ struct Code : Behaviour {
     std::map<size_t, float> fast;
     bool sent = false;
     explicit Code(const Component& c) : speed(c.values.at("speed")), seconds(c.values.at("seconds")), channel(int(c.values.at("channel"))) {}
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void tell(bool now) {
         if (channel && now != sent)
             world->send(channel, sent = now);

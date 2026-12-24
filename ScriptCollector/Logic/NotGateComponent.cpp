@@ -11,6 +11,8 @@ struct Code : Behaviour {
             world->send(channel, sent = now);
     }
     void update(float) override { tell(!world->on(first)); }
+    std::vector<float> save() const override { return {float(sent)}; }
+    void load(const std::vector<float>& v) override { tell(v.at(0) > 0); }
 };
 Script script({"NotGateComponent",
                "On while another channel is off: a lamp that goes out, or a door that closes",

@@ -5,22 +5,23 @@ namespace {
 struct Code : Behaviour {
     float part, seconds;
     float left = 0, each = 0, wait = 0;
-    int mine = 0;
+    bool mine = false;
     Vec3 origin;
     explicit Code(const Component& c) : part(c.values.at("part")), seconds(c.values.at("seconds")) {}
     void hurt(size_t who, float amount, Vec3 from) override {
         if (who != self || amount <= 0)
             return;
-        if (mine > 0)
-            return void(mine--);
+        if (mine && amount == each)
+            return void(mine = false);
         left = seconds, each = amount * part / seconds * .5f, wait = .5f, origin = from;
     }
     void update(float dt) override {
+        mine = false;
         if (left <= 0 || world->hidden().contains(self))
             return;
         left -= dt;
         if ((wait -= dt) <= 0)
-            wait = .5f, mine++, world->hurt(self, each, origin);
+            wait = .5f, mine = true, world->hurt(self, each, origin);
     }
 };
 Script script({"BleedWhenHitComponent",

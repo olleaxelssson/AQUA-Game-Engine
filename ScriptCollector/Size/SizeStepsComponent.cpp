@@ -9,11 +9,6 @@ struct Code : Behaviour {
     Vec3 full;
     bool sent = false;
     explicit Code(const Component& c) : times(c.values.at("times")), reach(c.values.at("reach")), steps(int(c.values.at("steps"))), last(int(c.values.at("last"))) {}
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void tell(bool now) {
         if (last && now != sent)
             world->send(last, sent = now);

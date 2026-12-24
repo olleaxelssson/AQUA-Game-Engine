@@ -9,10 +9,6 @@ struct Code : Behaviour {
     std::map<size_t, int> all;
     explicit Code(const Component& c)
         : seconds(c.values.at("seconds")), glow(c.values.at("glow")), color{c.values.at("red"), c.values.at("green"), c.values.at("blue")} {}
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void touch(size_t other, bool begin) override {
         if ((all[other] += begin ? 1 : -1) <= 0)
             all.erase(other);

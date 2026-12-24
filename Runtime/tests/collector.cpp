@@ -1,5 +1,6 @@
 // Runs each script of ScriptCollector in a small level, with a player who walks and presses all keys, and in the same level
 // without it. A script that stops, or that changes nothing, is a fault. Give a name to see what it changes.
+// rules() has a small level for each rule that this does not see, such as what a script must remember in a saved game.
 #include <engine/component.hpp>
 #include <engine/flat.hpp>
 #include <engine/interface.hpp>
@@ -229,10 +230,225 @@ Result play(const ComponentType& type, bool with, int steps) {
     out.stopped |= parts.running() != expected;
     return out;
 }
+struct Ear : Behaviour { // Counts the damage of each object, and of the player as "harm".
+    explicit Ear(const Component&) {}
+    void hurt(size_t who, float amount, Vec3) override {
+        const auto name = who == player ? std::string("harm") : world->object(who).name;
+        world->keep(name, world->kept(name) + amount);
+    }
+};
+struct Switch : Behaviour { // Turns channel 1 on, and it stays on in a saved game.
+    bool sent = false;
+    explicit Switch(const Component&) {}
+    void update(float) override {
+        if (!sent)
+            world->send(1, sent = true);
+    }
+    std::vector<float> save() const override { return {float(sent)}; }
+    void load(const std::vector<float>& v) override {
+        if ((sent = v.at(0) > 0))
+            world->send(1, true);
+    }
+};
+Component with(const char* type, const std::vector<std::pair<const char*, double>>& values = {}, std::string text = {}) {
+    Component c{type};
+    for (auto& [name, value] : values)
+        c.values[name] = float(value);
+    c.text = std::move(text);
+    return c;
+}
+struct Stage { // A level that runs, is saved, and goes on in another Stage.
+    Level level;
+    Physics sim;
+    Components parts;
+    std::optional<Character> who;
+    explicit Stage(const Level& l, const Stage* before = nullptr)
+        : level(l), sim(level), parts(sim, before ? before->parts.kept() : std::map<std::string, float>{}, before ? &*before->saved : nullptr) {
+        who.emplace(sim, before ? before->who->feet() : Vec3{});
+    }
+    std::optional<Components::Memory> saved;
+    void run(float seconds, bool use = false) {
+        for (int i = 0; i < int(std::round(seconds / dt)); i++)
+            parts.press(Act::Use, use, "E"), parts.steer({}, {0, 0, 1}), parts.step(dt, &*who);
+    }
+    void press() { run(.1f), run(.1f, true), run(.1f); }
+    Stage& save() {
+        std::vector<size_t> all(level.objects.size());
+        std::iota(all.begin(), all.end(), size_t(0));
+        saved = parts.memory(all);
+        return *this;
+    }
+};
+Level small(std::vector<Object> objects, Plane plane = Plane::None) {
+    Level level = plane == Plane::None ? Level{} : flatLevel(plane);
+    level.objects.push_back(thing("Floor", {0, -.5f, 0}, {50, 1, 50}, plane == Plane::Above ? Body::None : Body::Fixed));
+    level.objects.push_back(thing("Ear", {}, {1, 1, 1}, Body::None, {{"TestEar"}}));
+    level.objects.push_back(thing("Switch", {}, {1, 1, 1}, Body::None, {{"TestSwitch"}}));
+    for (auto& o : objects)
+        level.objects.push_back(std::move(o));
+    return level;
+}
+size_t indexOf(const Stage& s, const char* name) {
+    for (size_t i = 0; i < s.level.objects.size(); i++)
+        if (s.level.objects[i].name == name)
+            return i;
+    throw std::runtime_error(std::string("no object ") + name);
+}
+bool same(float a, float b) { return std::abs(a - b) < .01f; }
+void rules() {
+    const auto at = [](const char* name, Vec3 place, std::vector<Component> parts = {}, Body body = Body::None) { return thing(name, place, {1, 1, 1}, body, std::move(parts)); };
+    { // Damage that a script adds.
+        const auto twin = [&](const char* name, const char* others) { return at(name, {5, 1, 0}, {with("LinkedHealthComponent", {}, others)}); };
+        Stage pair(small({twin("A", "B"), twin("B", "A")}));
+        const size_t a = indexOf(pair, "A");
+        pair.run(.1f), pair.parts.hurt(a, 10, {}), pair.run(1);
+        CHECK(same(pair.parts.kept("A"), 10) && same(pair.parts.kept("B"), 10));
+        pair.parts.hurt(a, 10, {}), pair.parts.hurt(a + 1, 10, {}), pair.run(1); // Both at once.
+        CHECK(same(pair.parts.kept("A"), 30) && same(pair.parts.kept("B"), 30));
+        for (int i = 0; i < 10; i++)
+            pair.parts.hurt(a, 1, {}), pair.run(dt); // A flame, in each step.
+        pair.run(1);
+        CHECK(same(pair.parts.kept("A"), 40) && same(pair.parts.kept("B"), 40));
+        for (int i = 0; i < 10; i++)
+            pair.parts.hurt(a, 1, {}), pair.parts.hurt(a + 1, 1, {}), pair.run(dt); // On both.
+        pair.run(1);
+        CHECK(same(pair.parts.kept("A"), 60) && same(pair.parts.kept("B"), 60));
+        Stage chain(small({twin("A", "B"), twin("B", "C"), at("C", {})}));
+        chain.run(.1f), chain.parts.hurt(a, 10, {}), chain.run(1);
+        CHECK(same(chain.parts.kept("A"), 10) && same(chain.parts.kept("B"), 10) && same(chain.parts.kept("C"), 10));
+
+        Stage critical(small({at("A", {3, 1, 0}, {with("HealthComponent", {{"who", 1}, {"most", 15}})}), at("B", {5, 1, 0}), at("C", {7, 1, 0}), at("Rule", {}, {with("CriticalHitComponent", {{"chance", 100}, {"times", 2}})})}));
+        critical.run(.1f);
+        const auto from = critical.who->feet() + Vec3{0, critical.who->height() / 2, 0};
+        critical.parts.hurt(a + 1, 10, from), critical.parts.hurt(a + 2, 10, from), critical.run(1);
+        CHECK(same(critical.parts.kept("B"), 20) && same(critical.parts.kept("C"), 20));
+        critical.parts.hurt(a, 20, from), critical.run(1); // The extra hit comes too late: A is gone.
+        critical.parts.hurt(a + 1, 10, from), critical.run(1);
+        CHECK(same(critical.parts.kept("B"), 40));
+
+        Stage back(small({at("A", {0, 1, 5}, {with("BackstabBonusComponent", {{"times", 3}})})}));
+        for (float side : {-9.f, 9.f}) { // One of them is behind it.
+            back.run(.1f), back.parts.hurt(a, 10, {0, 1, 5 + side}), back.parts.hurt(a, 7, {0, 1, 5 + side}), back.run(1);
+        }
+        CHECK(same(back.parts.kept("A"), 17 + 51));
+
+        Stage bleeds(small({at("A", {0, 1, 5}, {with("BleedWhenHitComponent", {{"part", 1}, {"seconds", 2}})})}));
+        bleeds.run(.1f), bleeds.parts.hurt(a, 10, {}), bleeds.run(5);
+        const float once = bleeds.parts.kept("A");
+        bleeds.parts.hurt(a, 10, {}), bleeds.run(5);
+        CHECK(once > 15 && once < 21 && same(bleeds.parts.kept("A"), once * 2));
+    }
+    { // Puzzles in a saved game.
+        auto tile = at("Tile", {0, -.45f, 0}, {}, Body::Fixed), other = at("Tile", {9, -.45f, 0}, {}, Body::Fixed);
+        const auto paint = at("Rule", {20, 1, 0}, {with("PaintTilesComponent", {{"channel", 5}, {"wipes", 1}}, "Tile")});
+        Stage solved(small({tile, paint}));
+        solved.run(.1f);
+        CHECK(solved.parts.on(5));
+        Stage later(solved.level, &solved.save());
+        later.who->place({15, .1f, 0}), later.run(.1f);
+        CHECK(later.parts.on(5));
+        Stage half(small({tile, other, paint}));
+        half.run(.1f);
+        Stage rest(half.level, &half.save());
+        rest.run(.1f), rest.who->place({9, .1f, 0}), rest.run(.2f);
+        CHECK(!half.parts.on(5) && rest.parts.on(5));
+        Stage gone(half.level, &half.save());
+        gone.who->place({9, .1f, 0}), gone.run(.1f);
+        CHECK(gone.parts.on(5));
+
+        Stage hunt(small({at("Gem", {0, 1, 1}), at("Gem", {0, 1, 1.2f}), at("Rule", {20, 1, 0}, {with("HiddenObjectHuntComponent", {{"channel", 5}}, "Gem")})}));
+        hunt.press();
+        Stage found(hunt.level, &hunt.save());
+        CHECK(found.parts.hidden().size() == 1);
+        found.press();
+        CHECK(found.parts.on(5) && found.parts.hidden().size() == 2);
+
+        Stage lamps(small({at("L", {0, 1, 1}), at("L", {0, 1, 9}), at("Rule", {20, 1, 0}, {with("LightsOutComponent", {{"channel", 5}, {"next", 2}}, "L")})}));
+        lamps.press();
+        Stage lit(lamps.level, &lamps.save());
+        lit.run(.1f);
+        CHECK(lamps.parts.tints().size() == 1 && lit.parts.tints().size() == 1);
+    }
+    { // A channel that is on in a saved game does not go on again.
+        Stage first(small({at("Wave", {3, 1, 0}, {with("ShockwavePulseComponent", {{"every", 0}, {"channel", 1}})}), at("Target", {4, 1, 0}), at("Dice", {}, {with("DiceRollComponent", {{"sides", 1000000}}, "dice")}),
+                           at("Pick", {}, {with("RandomPickerComponent", {{"from", 10}, {"count", 50}})}), at("Pulse", {}, {with("PulseGateComponent", {{"channel", 5}})}), at("Go", {}, {with("ReadySetGoComponent", {{"go", 6}})}),
+                           at("Color", {}, {with("RandomColorComponent")}), at("Roll", {}, {with("RollOnSignalComponent", {{"seconds", 1}})}), at("Paper", {}, {with("ConfettiBurstComponent")}),
+                           at("Toast", {}, {with("ToastMessageComponent", {{"seconds", 1}}, "Hello")}), at("Names", {}, {with("CreditsRollComponent", {{"speed", 2000}}, "One | Two")}), at("Type", {}, {with("TypewriterTextComponent", {{"wait", 0}}, "Hello")})}));
+        const auto channels = [](const Stage& s) {
+            std::vector<int> all;
+            for (int c = 10; c <= 60; c++)
+                if (s.parts.on(c))
+                    all.push_back(c);
+            return all;
+        };
+        first.run(2.5f);
+        CHECK(first.parts.kept("Target") > 0 && first.parts.kept("dice") > 0 && channels(first).size() == 1 && !first.parts.on(5) && !first.parts.on(6));
+        Stage later(first.level, &first.save());
+        float moved = 0;
+        const size_t roll = indexOf(later, "Roll"), color = indexOf(later, "Color");
+        bool shows = false, pulse = false;
+        for (int i = 0; i < 180; i++) {
+            later.run(dt), pulse |= later.parts.on(5), moved += std::abs(later.parts.pose(roll).m[5] - 1);
+            for (auto& p : later.parts.particles())
+                shows |= !p.all.empty() && p.all.size() != 64; // 64: the ring of the wave.
+            for (auto& [n, c] : later.parts.controls()) {
+                auto& v = c->settings.values;
+                const auto& text = c->settings.text;
+                shows |= (text == "One" && v["opacity"] > 0) || (same(v["anchor_y"], .15f) && v["x"] < 799) || (same(v["anchor_y"], .9f) && !text.empty());
+            }
+        }
+        CHECK(same(later.parts.kept("Target"), first.parts.kept("Target")) && same(later.parts.kept("harm"), first.parts.kept("harm")));
+        CHECK(same(later.parts.kept("dice"), first.parts.kept("dice")));
+        CHECK(channels(later) == channels(first));
+        CHECK(!pulse && moved < .001f && !shows);
+        CHECK(later.parts.on(6)); // The race begins, also when the game was saved while it counted.
+        const auto a = first.parts.tints().at(color).color, b = later.parts.tints().at(color).color;
+        CHECK(same(a.r, b.r) && same(a.g, b.g) && same(a.b, b.b));
+    }
+    { // 2D.
+        Stage scroll(small({at("View", {0, 3, 0}, {with("AutoScrollComponent")})}, Plane::Side));
+        scroll.run(5);
+        Stage later(scroll.level, &scroll.save());
+        later.run(dt);
+        CHECK(scroll.parts.look().at.x > 9 && std::abs(later.parts.look().at.x - scroll.parts.look().at.x) < .1f);
+
+        std::vector<Object> pipes;
+        for (float x : {10.f, 15.f, 20.f, 25.f})
+            pipes.push_back(at("Pipe", {x, 1, 0}, {with("ScrollingPipeComponent", {{"wide", 20}})}));
+        Stage endless(small(pipes, Plane::Side));
+        for (int i = 0; i < 1200; i++) {
+            const size_t one = indexOf(endless, "Pipe");
+            float before[4];
+            for (size_t n = 0; n < 4; n++)
+                before[n] = endless.parts.position(one + n).x;
+            endless.run(dt);
+            for (size_t n = 0; n < 4; n++)
+                CHECK(endless.parts.position(one + n).x < before[n] || before[n] < -9.9f);
+        }
+
+        Stage above(small({at("Ball", {0, 0, 0}, {with("ConstantSpeedBallComponent", {{"x", 1}, {"z", 0}})}, Body::Dynamic)}, Plane::Above));
+        above.run(1);
+        const auto ball = above.parts.position(indexOf(above, "Ball"));
+        CHECK(ball.x > 3 && std::abs(ball.y) < .1f);
+        Stage heavy(small({at("Stone", {0, 0, 0}, {with("GravityScaleComponent")}, Body::Dynamic)}, Plane::Above));
+        heavy.run(1);
+        CHECK(std::abs(heavy.parts.position(indexOf(heavy, "Stone")).y) < .1f);
+    }
+    for (auto* type : {"NumberBarScreenComponent", "TypewriterTextComponent", "LuckyBoxComponent", "FishingSpotComponent"})
+        for (auto* text : {" ", " | "}) { // Stops with a message, and does not end the program.
+            Stage empty(small({at("Thing", {0, 1, 1}, {with(type, {}, text)})}));
+            empty.run(1), empty.press();
+            CHECK(empty.parts.running() == 2);
+        }
+}
 } // namespace
 int main(int count, char** names) {
     try {
         registerComponent({"TestDriver", "", {}, ComponentType::Needs::Nothing, makeBehaviour<Driver>});
+        registerComponent({"TestEar", "", {}, ComponentType::Needs::Nothing, makeBehaviour<Ear>});
+        registerComponent({"TestSwitch", "", {}, ComponentType::Needs::Nothing, makeBehaviour<Switch>});
+        if (count == 2)
+            rules();
         for (auto& p : scriptProblems())
             faults++, std::cerr << p << "\n";
         const std::filesystem::path folder = names[1];

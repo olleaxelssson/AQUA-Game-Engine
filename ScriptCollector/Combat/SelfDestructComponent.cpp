@@ -9,11 +9,6 @@ struct Code : Behaviour {
     bool was = false;
     explicit Code(const Component& c)
         : seconds(c.values.at("seconds")), radius(c.values.at("radius")), damage(c.values.at("damage")), channel(int(c.values.at("channel"))) {}
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     bool went() {
         const bool now = world->on(channel);
         return now != std::exchange(was, now) && now;

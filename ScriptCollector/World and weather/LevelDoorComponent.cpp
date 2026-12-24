@@ -8,11 +8,6 @@ struct Code : Behaviour {
     std::string level;
     explicit Code(const Component& c) : reach(c.values.at("reach")), start_at(int(c.values.at("start_at"))), channel(int(c.values.at("channel"))), level(c.text) {}
     bool on() const { return !channel || world->on(channel); }
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void start() override {
         if (level.empty())
             throw std::runtime_error("write the file of the level, such as Cave.level");

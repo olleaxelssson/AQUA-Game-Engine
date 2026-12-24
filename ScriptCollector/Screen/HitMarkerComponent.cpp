@@ -10,10 +10,6 @@ struct Code : Behaviour {
     std::optional<size_t> struck;
     std::vector<Control> parts;
     explicit Code(const Component& c) : size(c.values.at("size")), seconds(c.values.at("seconds")) {}
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void start() override {
         parts.push_back(part("Canvas", "", {{"order", 5}}));
         for (int i = 0; i < 12; i++) {

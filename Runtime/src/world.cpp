@@ -254,4 +254,35 @@ size_t Regions::loaded() const {
     return size_t(std::count_if(data->regions.begin(), data->regions.end(), [](auto& r) { return !r.slots.empty(); }));
 }
 size_t Regions::waits() const { return data->waits; }
+Progress progressOf(const std::string& level, size_t own, const Physics& physics, Components& parts, const Regions* regions) {
+    Progress p{.level = level};
+    std::vector<size_t> all(own);
+    std::iota(all.begin(), all.end(), size_t(0));
+    if (regions) {
+        auto [roots, made] = regions->copies();
+        p.copies = std::move(roots);
+        for (auto i : made)
+            if (i >= own) // Else it came with the progress, and is in the list.
+                all.push_back(i);
+        p.regions = regions->remember();
+    }
+    for (auto i : all)
+        p.own.poses.push_back(physics.pose(i));
+    p.own.memory = parts.memory(all);
+    return p;
+}
+void addCopies(Level& level, const Progress& p) {
+    for (int root : p.copies) {
+        if (size_t(root) >= level.objects.size() || level.objects.size() >= maxObjects)
+            throw std::runtime_error("The progress is of another level");
+        addCopy(level, root);
+    }
+    if (p.own.poses.size() != level.objects.size())
+        throw std::runtime_error("The progress is of another level");
+}
+void placeBodies(Physics& physics, const Level& level, const Progress& p) {
+    std::vector<size_t> all(p.own.poses.size());
+    std::iota(all.begin(), all.end(), size_t(0));
+    placeBodies(physics, level, all, p.own.poses);
+}
 } // namespace engine

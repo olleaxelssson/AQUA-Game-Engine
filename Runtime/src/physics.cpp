@@ -39,6 +39,7 @@
 #include <map>
 #include <mutex>
 #include <numeric>
+#include <ranges>
 #include <set>
 #include <unordered_map>
 #include <bx/math.h>
@@ -236,8 +237,8 @@ std::vector<Vec3> colliderEdges(const Object& object) {
         const auto s = object.transform.scale;
         const SolidTiles solid(*tiles);
         for (auto& slope : solid.slopes)
-            for (int k = 0; k < 3; k++)
-                for (auto& p : {slope.corners()[k], slope.corners()[(k + 1) % 3]})
+            for (auto points = slope.corners(); size_t k : std::views::iota(size_t(0), points.size()))
+                for (auto& p : {points[k], points[(k + 1) % points.size()]})
                     out.push_back({p.x * s.x, p.y * s.y, 0});
         for (auto& b : solid.boxes) {
             const Vec3 p[]{{b.x * s.x, b.y * s.y, 0}, {(b.x + b.width) * s.x, b.y * s.y, 0}, {(b.x + b.width) * s.x, (b.y + b.height) * s.y, 0}, {b.x * s.x, (b.y + b.height) * s.y, 0}};

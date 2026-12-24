@@ -18,16 +18,16 @@ struct TileMap {
     struct Box {
         int x, y, width, height;
     };
-    void fitEdges(const Component& tiles); // Gives each tile of its `edges` block the picture for the sides that are open.
+    void fitEdges(const Component& tiles); // Gives each tile of its `edges` and `corners` the picture for the sides that are open.
     std::vector<Box> boxes() const; // Boxes that together cover each filled cell once.
 };
-// What is solid of a Tiles component. A slope fills the lower half of its cell, and is high at its right side when it rises.
+// What is solid of a Tiles component. A slope fills its cell from below up to a line.
 struct SolidTiles {
     std::vector<TileMap::Box> boxes;
     struct Slope {
         int x, y;
-        bool rises;
-        std::array<Vec3, 3> corners() const { return {Vec3{float(x), float(y), 0}, {x + 1.f, float(y), 0}, {rises ? x + 1.f : float(x), y + 1.f, 0}}; }
+        float left, right; // How high the line is at the sides of the cell, 0 to 1.
+        std::vector<Vec3> corners() const; // 3 or 4, around it.
     };
     std::vector<Slope> slopes;
     explicit SolidTiles(const Component& tiles);

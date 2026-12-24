@@ -315,12 +315,15 @@
         uint64_t revision;
     };
     std::optional<Home> playHome;
+    std::vector<Progress> playLeft; // Levels that stay as the player left them, until Stop.
+    std::string playFile;           // The level that plays, after an exit.
+    size_t playOwn = 0;             // Its objects at the start.
     void backHome() {
         if (!playHome)
             return;
         level = std::move(playHome->level), undo = std::move(playHome->undo), redo = std::move(playHome->redo);
         selection = std::move(playHome->selection), selected = playHome->selected, revision = playHome->revision;
-        playHome.reset();
+        playHome.reset(), playLeft.clear();
         frameStart = level;
         gpu->request(level, jobs);
     }
@@ -359,6 +362,13 @@
         auto start = playerStart(next, exit.start);
         if (!start)
             throw std::runtime_error(name + " needs an object named Player start" + (exit.start > 1 ? " " + std::to_string(exit.start) : ""));
+        const auto here = playFile.empty() ? path(file).string() : playFile, there = path(exit.level).string();
+        std::erase_if(playLeft, [&](auto& l) { return l.level == here; });
+        if (exit.stay)
+            playLeft.push_back(progressOf(here, playOwn, *sim, *parts, regions ? &*regions : nullptr));
+        std::optional<Progress> back;
+        if (auto it = std::ranges::find(playLeft, there, &Progress::level); it != playLeft.end())
+            back = std::move(*it), playLeft.erase(it), addCopies(next, *back);
         walker.reset();
         regions.reset();
         sounds.reset();
@@ -368,7 +378,8 @@
         frameStart = level;
         select(0);
         gpu->request(level, jobs);
-        startSim(std::move(kept), start->position);
+        startSim(std::move(kept), start->position, back ? &*back : nullptr);
+        playFile = there;
         walkStart = sim->standing(start->position);
         walkVelocity = {}, walkYaw = start->yaw, walkPitch = 0;
         flatWalker.reset();
@@ -380,17 +391,22 @@
         info("studio", "{}", message);
     }
     // at: where the player begins, else at the camera.
-    void startSim(std::map<std::string, float> kept = {}, std::optional<Vec3> at = {}) {
+    void startSim(std::map<std::string, float> kept = {}, std::optional<Vec3> at = {}, const Progress* from = nullptr) {
+        playFile.clear(), playOwn = level.objects.size();
         windSeconds = 0;
         playAir = {};
         heard.reset();
         animations.emplace(); // Reads the files again.
         sim.emplace(level);
-        parts.emplace(*sim, std::move(kept));
+        if (from)
+            placeBodies(*sim, level, *from);
+        parts.emplace(*sim, std::move(kept), from ? &from->own.memory : nullptr);
         sounds.emplace(level, !automated);
-        if (hasRegions(level) || parts->wishing()) {
+        if (hasRegions(level) || parts->wishing() || (from && !from->copies.empty())) {
             rememberHome();
             regions.emplace(level, *sim, *parts, *sounds, jobs);
+            if (from)
+                regions->restoreCopies(from->copies), regions->restore(from->regions);
             regions->update(at ? *at : camera.ortho > 0 ? camera.target : camera.eye, true);
             gpu->request(level, jobs), frameStart = level;
         }

@@ -7,11 +7,6 @@ struct Code : Behaviour {
     std::string name;
     float has = 0;
     explicit Code(const Component& c) : most(c.values.at("most")), reach(c.values.at("reach")), name(c.text) {}
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void start() override {
         if (name.empty())
             throw std::runtime_error("write the name of the number");

@@ -10,7 +10,6 @@ struct Code : Behaviour {
     std::vector<Control> parts;
     explicit Code(const Component& c) : near(c.values.at("near")), size(c.values.at("size")), channel(int(c.values.at("channel"))), name(c.text) {}
     bool on() const { return !channel || world->on(channel); }
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
     void start() override {
         parts.push_back(part("Canvas", "", {{"order", 4}}));
         parts.push_back(part("Text", "", {{"anchor_y", 0}, {"y", 60}, {"width", 700}, {"height", size * 1.4f}, {"size", size}, {"align", 1}, {"blue", .6f}}));

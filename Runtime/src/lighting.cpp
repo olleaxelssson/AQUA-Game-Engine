@@ -2366,7 +2366,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             bgfx::submit(color, d.extra.at("sprite"));
             stats.draws++, stats.objects += count, stats.triangles += count * 2;
         }
-        // Particles, far ones first. shortcut: no fog, no shadow and a hard line where they cut a surface; when big smoke shows it.
+        // Particles, far ones first. shortcut: no shadow and a hard line where they cut a surface; when big smoke shows it.
         struct Far {
             float distance;
             const Particles* of;
@@ -2403,6 +2403,9 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             vec4("u_tintMetal", sky[0], sky[1], sky[2], 0);
             vec4("u_eyeRough", cam.eye.x, cam.eye.y, cam.eye.z, 0);
             vec4("u_drop", of.glow, of.texture.empty() ? 0.f : 1.f, 0, 0);
+            vec4("u_sunPower", sun.x, sun.y, sun.z, 0);
+            vec4("u_fog", d.fog[0], d.fog[1], d.fog[2], d.fog[3]);
+            bgfx::setTexture(7, u.at("s_env"), environment);
             lamplight();
             bgfx::setTexture(0, u.at("s_base"), image(of.texture, ""), BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP);
             bgfx::setVertexBuffer(0, d.quad);

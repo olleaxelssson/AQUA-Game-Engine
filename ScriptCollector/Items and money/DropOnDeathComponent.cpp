@@ -8,11 +8,6 @@ struct Code : Behaviour {
     float has = 0, seen = 0;
     Vec3 last;
     explicit Code(const Component& c) : part(c.values.at("part")), reach(c.values.at("reach")), name(c.text) {}
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void start() override {
         if (world->object(self).parent >= 0)
             throw std::runtime_error("it must have no parent");

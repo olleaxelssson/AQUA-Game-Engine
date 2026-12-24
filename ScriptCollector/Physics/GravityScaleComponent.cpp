@@ -10,6 +10,8 @@ struct Code : Behaviour {
     void start() override {
         if (world->object(self).body != Body::Dynamic)
             throw std::runtime_error("give the object a Dynamic body");
+        if (world->plane() == Plane::Above)
+            throw std::runtime_error("a level from above has no gravity");
     }
     void update(float dt) override {
         if (on())

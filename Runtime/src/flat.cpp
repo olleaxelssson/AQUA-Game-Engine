@@ -61,26 +61,44 @@ void TileMap::set(int x, int y, int tile) {
     }
     cells[size_t(y - bottom) * width + (x - left)] = uint16_t(tile);
 }
+// tile: its picture, from 0. How high the slope is at its left and right side.
+static std::optional<std::pair<float, float>> slopeOf(const Component& c, int tile) {
+    const std::tuple<const char*, int, float, float> all[]{{"rises", 0, 0.f, 1.f}, {"falls", 0, 1.f, 0.f}, {"gentle_rises", 0, 0.f, .5f}, {"gentle_rises", 1, .5f, 1.f}, {"gentle_falls", 0, 1.f, .5f}, {"gentle_falls", 1, .5f, 0.f}};
+    for (auto [field, next, left, right] : all)
+        if (const int first = int(valueOf(c, field, -1)); first >= 0 && tile == first + next)
+            return std::pair{left, right};
+    return {};
+}
 void TileMap::fitEdges(const Component& c) {
     const int columns = int(valueOf(c, "columns", 1)), first = int(valueOf(c, "edges", -1));
     if (first < 0 || first % columns + 3 > columns || first + 2 * columns + 3 >= kinds)
         return;
-    const int rises = int(valueOf(c, "rises", -1)), falls = int(valueOf(c, "falls", -1));
-    auto within = [&](int tile) { // tile: from 0.
-        const int x = tile % columns - first % columns, y = tile / columns - first / columns;
-        return tile >= 0 && x >= 0 && x < 3 && y >= 0 && y < 3;
+    int inner = int(valueOf(c, "corners", -1)); // 2 x 2 pictures around a hole.
+    if (inner < 0 || inner % columns + 2 > columns || inner + columns + 2 >= kinds)
+        inner = -1;
+    auto block = [&](int tile, int from, int size) {
+        const int x = tile % columns - from % columns, y = tile / columns - from / columns;
+        return tile >= 0 && from >= 0 && x >= 0 && x < size && y >= 0 && y < size;
     };
+    auto within = [&](int tile) { return block(tile, first, 3) || block(tile, inner, 2); };
     auto same = [&](int x, int y) { // Which picture of the block it has does not matter, so the order of the cells does not either.
         const int tile = at(x, y) - 1;
-        return within(tile) || (tile >= 0 && (tile == rises || tile == falls));
+        return within(tile) || slopeOf(c, tile);
     };
     for (int y = bottom; y < bottom + height; y++)
         for (int x = left; x < left + width; x++) {
             const int tile = at(x, y) - 1;
-            if (!within(tile) || tile == rises || tile == falls)
+            if (!within(tile) || slopeOf(c, tile))
                 continue;
             const bool l = same(x - 1, y), r = same(x + 1, y), up = same(x, y + 1), down = same(x, y - 1);
-            cells[size_t(y - bottom) * width + (x - left)] = uint16_t(first + (l == r ? 1 : l ? 2 : 0) + (!up ? 0 : down ? 1 : 2) * columns + 1);
+            int picture = first + (l == r ? 1 : l ? 2 : 0) + (!up ? 0 : down ? 1 : 2) * columns;
+            if (inner >= 0 && l && r && up && down) // shortcut: with two open corners it shows one of them, which only happens in ground one tile wide; a full set has 47 pictures.
+                for (int k = 0; k < 4; k++)
+                    if (!same(x + (k % 2 ? -1 : 1), y + (k / 2 ? 1 : -1))) {
+                        picture = inner + k % 2 + k / 2 * columns;
+                        break;
+                    }
+            cells[size_t(y - bottom) * width + (x - left)] = uint16_t(picture + 1);
         }
 }
 std::vector<TileMap::Box> TileMap::boxes() const {
@@ -108,14 +126,21 @@ std::vector<TileMap::Box> TileMap::boxes() const {
         }
     return out;
 }
+std::vector<Vec3> SolidTiles::Slope::corners() const {
+    std::vector<Vec3> out{{float(x), float(y), 0}, {x + 1.f, float(y), 0}};
+    if (right > 0)
+        out.push_back({x + 1.f, y + right, 0});
+    if (left > 0)
+        out.push_back({float(x), y + left, 0});
+    return out;
+}
 SolidTiles::SolidTiles(const Component& c) {
     TileMap map(c.text);
-    const int rises = int(valueOf(c, "rises", -1)) + 1, falls = int(valueOf(c, "falls", -1)) + 1; // As in the cells.
-    if (rises || falls)
+    if (std::ranges::any_of(std::array{"rises", "falls", "gentle_rises", "gentle_falls"}, [&](auto field) { return valueOf(c, field, -1) >= 0; }))
         for (int y = map.bottom; y < map.bottom + map.height; y++)
             for (int x = map.left; x < map.left + map.width; x++)
-                if (const int tile = map.at(x, y); tile && (tile == rises || tile == falls))
-                    slopes.push_back({x, y, tile == rises}), map.set(x, y, 0);
+                if (auto slope = slopeOf(c, map.at(x, y) - 1))
+                    slopes.push_back({x, y, slope->first, slope->second}), map.set(x, y, 0);
     boxes = map.boxes();
 }
 const Component* findComponent(const Object& o, const char* type) {
@@ -410,7 +435,10 @@ std::vector<ComponentType> flatTypes() {
          "A map of square pictures from a sheet: the texture of the object. Paint it in Tools > Tiles. With a Static body all its tiles are solid.",
          {layer, columns, rows, opacity, smooth, {"rises", -1, -1, 4095, true, "The picture that is a slope up to the right. -1: none"},
           {"falls", -1, -1, 4095, true, "The picture that is a slope down to the right. -1: none"},
-          {"edges", -1, -1, 4095, true, "The upper left picture of 3 x 3 that go together: painting chooses the one for each edge. -1: none"}},
+          {"gentle_rises", -1, -1, 4095, true, "The left one of two pictures that are one slope up to the right. -1: none"},
+          {"gentle_falls", -1, -1, 4095, true, "The left one of two pictures that are one slope down to the right. -1: none"},
+          {"edges", -1, -1, 4095, true, "The upper left picture of 3 x 3 that go together: painting chooses the one for each edge. -1: none"},
+          {"corners", -1, -1, 4095, true, "The upper left picture of 2 x 2 around a hole: painting uses them with edges, where ground goes around a corner. -1: none"}},
          Needs::Still,
          makeBehaviour<Tiles>},
         {"OneWay",

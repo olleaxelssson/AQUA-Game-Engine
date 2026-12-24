@@ -8,18 +8,9 @@ struct Code : Behaviour {
     float left = 0, wait = 0;
     bool open = false;
     std::string got;
-    std::minstd_rand random{std::random_device{}()};
     explicit Code(const Component& c) : again(c.values.at("again")), reach(c.values.at("reach")), words(c.text) {}
-    float any(float low, float high) {
-        return low + (high - low) * float(random() % 10001) / 10000;
-    }
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void start() override {
-        if (words.empty())
+        if (splitNames(words, '|').empty())
             throw std::runtime_error("write the words");
     }
     void update(float dt) override {

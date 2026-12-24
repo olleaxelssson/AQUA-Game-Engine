@@ -11,10 +11,6 @@ struct Code : Behaviour {
     std::vector<Control> parts;
     bool was = false;
     explicit Code(const Component& c) : seconds(c.values.at("seconds")), channel(int(c.values.at("channel"))), words(c.text) {}
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     bool went() {
         const bool now = world->on(channel);
         return now != std::exchange(was, now) && now;
@@ -36,6 +32,8 @@ struct Code : Behaviour {
             parts[size_t(i)].settings.values["x"] = mix(800.f, -24.f, left > 0 ? part_ : 0);
     }
     std::vector<Control*> screen() override { return pointers(parts); }
+    std::vector<float> save() const override { return {float(was), left}; }
+    void load(const std::vector<float>& v) override { was = v.at(0) > 0, left = v.at(1); }
 };
 Script script({.name = "ToastMessageComponent",
                .help = "Words that slide in at the side when a channel goes on: a new weapon, a saved game or news. Text: the words",

@@ -229,7 +229,7 @@ struct Sounds::Data {
         std::shared_ptr<const SoundClip> clip;
         size_t at = 0;
         bool on = false, ending = false;
-        bool behind = false;       // A wall.
+        float behind = 0;          // A wall: 1 far from its ends.
         float low = 0, bright = 1; // The filter that takes the treble away.
         float force = 1, wanted[2]{1, 1}, now[2]{}; // force: from play(). The rest: left and right, from update().
     };
@@ -295,6 +295,29 @@ void Sounds::copy(size_t from, size_t to) {
         v.wanted[0] = v.wanted[1] = 0;
 }
 Sounds::~Sounds() = default;
+// How much the walls between two places take away, 0 to 1. Sound that goes a little out of its way, around a corner or through a
+// door, loses less. shortcut: it looks 1 and 2.5 m beside the wall that it hits, so not around two corners.
+static float behindWall(Components& world, const Camera& ear, Vec3 from, Vec3 to, size_t sound) {
+    auto wall = [&](Vec3 a, Vec3 b) {
+        auto hit = world.physics().raycast(a, b - a, length(b - a), 0xffff, sound);
+        return hit && world.object(hit->object).body == Body::Fixed ? hit : std::nullopt;
+    };
+    const auto hit = wall(from, to);
+    if (!hit)
+        return 0;
+    const Vec3 way = unit(to - from), at = from + way * std::max(0.f, hit->distance - .02f);
+    const Vec3 side = unit(cross(ear.ortho > 0 ? ear.target - ear.eye : std::abs(way.y) < .9f ? Vec3{0, 1, 0} : Vec3{1, 0, 0}, way));
+    const Vec3 up = ear.ortho > 0 ? side : cross(way, side); // In a flat view, nothing goes past in front of the level.
+    float least = 1;
+    for (float beside : {1.f, 2.5f})
+        for (auto& d : {side, side * -1.f, up, up * -1.f}) {
+            const Vec3 corner = at + d * beside;
+            const float detour = (length(corner - from) + length(to - corner) - length(to - from)) / 2; // 2 m more is as bad as the wall.
+            if (detour < least && !wall(from, corner) && !wall(corner, to))
+                least = std::max(0.f, detour);
+        }
+    return least;
+}
 void Sounds::update(Components& world, const std::vector<Matrix>& places, const Camera& ear, bool paused) {
     auto ahead = ear.target - ear.eye;
     Vec3 right = unit(cross(ear.up, ahead));
@@ -307,10 +330,12 @@ void Sounds::update(Components& world, const std::vector<Matrix>& places, const 
                 Vec3 way = Vec3{m[12], m[13], m[14]} - (ear.ortho > 0 ? ear.target : ear.eye); // A flat view hears from its middle.
                 float far0 = length(way), loud = std::clamp(1 - far0 / v.sound.reach, 0.f, 1.f);
                 float side = far0 > 1e-3f ? dot(way, right) / std::max(far0, 1.f) : 0; // Within a meter it moves to the middle.
-                v.behind = false;
-                if (const float walls = world.air().walls; walls < 1 && loud > 0 && far0 > .1f)
-                    if (auto hit = world.physics().raycast(ear.ortho > 0 ? ear.target : ear.eye, way, far0, 0xffff, i); hit && world.object(hit->object).body == Body::Fixed)
-                        v.behind = true, loud *= std::sqrt(walls); // Its square is the volume.
+                v.behind = 0;
+                if (const float walls = world.air().walls; walls < 1 && loud > 0 && far0 > .1f) {
+                    const Vec3 from = ear.ortho > 0 ? ear.target : ear.eye;
+                    v.behind = behindWall(world, ear, from, from + way, i);
+                    loud *= 1 - v.behind * (1 - std::sqrt(walls)); // Its square is the volume.
+                }
                 v.wanted[0] = loud * loud * std::cos((side + 1) * pi / 4) * 1.4142f;
                 v.wanted[1] = loud * loud * std::sin((side + 1) * pi / 4) * 1.4142f;
             }
@@ -340,7 +365,7 @@ void Sounds::play(size_t object, float volume) {
     }
     if (v.on && !v.ending && !v.sound.loop && v.at < AudioStream::rate / 20 && volume <= v.force)
         return; // A body that rattles gives many hits.
-    v.on = true, v.ending = false, v.at = 0, v.force = volume, v.low = 0, v.bright = v.behind ? dullest : 1;
+    v.on = true, v.ending = false, v.at = 0, v.force = volume, v.low = 0, v.bright = std::pow(dullest, v.behind);
     for (int c : {0, 1})
         v.now[c] = v.wanted[c] * v.force * v.sound.volume; // At once: a fade would soften a knock.
 }
@@ -366,7 +391,7 @@ void Sounds::mix(float* samples, int frames) {
         float goal[2], step[2];
         for (int c : {0, 1}) // Reaches the new loudness at the end of the block, without a click.
             goal[c] = quiet ? 0 : v.wanted[c] * v.force * v.sound.volume * data->volume, step[c] = (goal[c] - v.now[c]) / float(frames);
-        const float bright = v.behind ? dullest : 1.f, change = (bright - v.bright) / float(frames);
+        const float bright = std::pow(dullest, v.behind), change = (bright - v.bright) / float(frames);
         for (int k = 0; k < frames && v.on; k++) {
             float left = float(s[v.at * 2]) / 32768, right = float(s[v.at * 2 + 1]) / 32768;
             if (v.sound.reach > 0) // A place in the world has one ear's worth of sound, not a stereo width.

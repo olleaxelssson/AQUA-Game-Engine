@@ -8,10 +8,6 @@ struct Code : Behaviour {
     float left = 0, wait = 0;
     bool down = true;
     explicit Code(const Component& c) : seconds(c.values.at("seconds")), again(c.values.at("again")), key(Act(int(c.values.at("key")))) {}
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     bool pressed(Act act) {
         const bool now = world->held(act);
         return !std::exchange(down, now) && now;

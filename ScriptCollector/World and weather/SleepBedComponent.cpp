@@ -8,11 +8,6 @@ struct Code : Behaviour {
     bool turned = false;
     explicit Code(const Component& c)
         : wakes(c.values.at("wakes")), from(c.values.at("from")), seconds(c.values.at("seconds")), heals(c.values.at("heals")), reach(c.values.at("reach")) {}
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void update(float dt) override {
         if (left > 0) {
             left -= dt;

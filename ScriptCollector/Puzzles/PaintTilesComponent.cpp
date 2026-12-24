@@ -12,10 +12,6 @@ struct Code : Behaviour {
     bool sent = false;
     explicit Code(const Component& c)
         : channel(int(c.values.at("channel"))), wipes(c.values.at("wipes") > 0), color{c.values.at("red"), c.values.at("green"), c.values.at("blue")}, name(c.text) {}
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void tell(bool now) {
         if (channel && now != sent)
             world->send(channel, sent = now);
@@ -43,8 +39,19 @@ struct Code : Behaviour {
             world->tint(i, {color, .75f, .5f});
         tell(done.size() == all.size());
     }
-    std::vector<float> save() const override { return {float(sent)}; }
-    void load(const std::vector<float>& v) override { tell(v.at(0) > 0); }
+    std::vector<float> save() const override {
+        std::vector<float> out{float(sent)};
+        for (auto i : all)
+            out.push_back(float(done.contains(i) + 2 * under.contains(i)));
+        return out;
+    }
+    void load(const std::vector<float>& v) override {
+        for (size_t i = 0; i < all.size() && i + 1 < v.size(); i++)
+            for (auto& [set, bit] : {std::pair(&done, 1), std::pair(&under, 2)})
+                if (int(v[i + 1]) & bit)
+                    set->insert(all[i]);
+        tell(v.at(0) > 0);
+    }
 };
 Script script({.name = "PaintTilesComponent",
                .help = "Each object with the name in the text gets a color when the player steps on it. When all have it, the puzzle is done",

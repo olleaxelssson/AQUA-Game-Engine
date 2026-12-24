@@ -6,17 +6,9 @@ struct Code : Behaviour {
     float rain, wind, every, fade;
     int channel;
     float part = 0, wait = 4, left = 0, thunder = -1, time = 0;
-    std::minstd_rand random{std::random_device{}()};
     explicit Code(const Component& c)
         : rain(c.values.at("rain")), wind(c.values.at("wind")), every(c.values.at("every")), fade(c.values.at("fade")), channel(int(c.values.at("channel"))) {}
-    float any(float low, float high) {
-        return low + (high - low) * float(random() % 10001) / 10000;
-    }
     bool on() const { return !channel || world->on(channel); }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void update(float dt) override {
         part = std::clamp(part + (on() ? dt : -dt) / fade, 0.f, 1.f), time += dt;
         if (part <= 0)

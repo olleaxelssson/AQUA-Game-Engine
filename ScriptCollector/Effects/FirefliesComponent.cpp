@@ -10,12 +10,8 @@ struct Code : Behaviour {
     float time = 0, part = 0;
     std::vector<Vec3> seeds;
     Particles dots;
-    std::minstd_rand random{std::random_device{}()};
     explicit Code(const Component& c)
         : radius(c.values.at("radius")), count(int(c.values.at("count"))), night(c.values.at("night") > 0), color{c.values.at("red"), c.values.at("green"), c.values.at("blue")} {}
-    float any(float low, float high) {
-        return low + (high - low) * float(random() % 10001) / 10000;
-    }
     void start() override {
         for (int i = 0; i < count; i++)
             seeds.push_back({any(0, 100), any(0, 100), any(0, 100)});

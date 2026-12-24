@@ -495,15 +495,16 @@ struct Cutscene : Behaviour {
 struct Exit : Behaviour {
     std::string level;
     int number;
+    bool stay;
     float age = 0;
-    explicit Exit(const Component& c) : level(c.file), number(int(c.values.at("start"))) {
+    explicit Exit(const Component& c) : level(c.file), number(int(c.values.at("start"))), stay(c.values.at("stay") > 0) {
         if (level.empty())
             throw std::runtime_error("Choose the level that Exit leads to.");
     }
     void update(float dt) override { age += dt; }
     void touch(size_t other, bool begin) override {
         if (begin && other == player && age > .1f) // Not for a player who arrives in it.
-            world->leave(level, number);
+            world->leave(level, number, stay);
     }
 };
 struct Day : Behaviour {
@@ -778,7 +779,8 @@ std::vector<ComponentType>& types() {
          ".sequence"},
         {"Exit",
          "Takes the player who touches it to another level",
-         {{"start", 0, 0, 99, true, "Where the player arrives. 0: the object named Player start. 2: Player start 2."}},
+         {{"start", 0, 0, 99, true, "Where the player arrives. 0: the object named Player start. 2: Player start 2."},
+          {"stay", 0, 0, 1, true, "1: this level is as the player left it when the player comes back. 0: it starts anew"}},
          Needs::Solid,
          makeBehaviour<Exit>,
          ".level"},
@@ -1644,9 +1646,9 @@ void Components::play(size_t object, float volume) {
 }
 void Components::loudness(size_t object, float volume) { data->heard.push_back({object, std::clamp(volume, 0.f, 1.f), true}); }
 const std::optional<Components::Exit>& Components::leaving() const { return data->leaving; }
-void Components::leave(const std::string& level, int start) {
+void Components::leave(const std::string& level, int start, bool stay) {
     if (!data->leaving)
-        data->leaving = {level, start};
+        data->leaving = {level, start, stay};
 }
 void Components::sendBack() { data->back = true; }
 void Components::checkpoint(Vec3 feet) { data->checkpoint = feet; }
@@ -1662,6 +1664,15 @@ void Components::boost(const Stride& t) {
     b = {b.speed * t.speed, b.run * t.run, b.jump * t.jump, b.gravity * t.gravity};
 }
 void Components::carry(Vec3 velocity) { data->carry = data->carry + velocity; }
+void Behaviour::sound() const {
+    if (!world->object(self).sound.file.empty())
+        world->play(self);
+}
+float Behaviour::away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
+float Behaviour::any(float low, float high) {
+    static std::minstd_rand random{std::random_device{}()};
+    return low + (high - low) * float(random() % 10001) / 10000;
+}
 void Components::hurt(size_t object, float amount, Vec3 from) { data->hits.push_back({object, amount, from}); }
 void Components::protect() { data->safe = true; }
 void Components::ride(size_t object, Vec3 seat, float distance) {

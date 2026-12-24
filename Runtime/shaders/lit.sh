@@ -26,7 +26,6 @@ uniform vec4 u_lightColor[16]; // rgb color times intensity
 uniform vec4 u_lightCone[16];  // x cos inner, y cos outer, z first shadow map + 1 (0: none), w reach of the shadows
 uniform vec4 u_emissive;
 uniform vec4 u_maps; // w: full texture radius in meters, zero uses automatic mip selection
-uniform vec4 u_fog;   // x density, y base height, z 1 / height falloff, w sun glow
 #include "clouds.sh"
 #include "fade.sh"
 SAMPLER2D(s_tracks,14); // Marks in the snow, see Tracks in studio.hpp. x depth, y height.
@@ -85,6 +84,7 @@ vec3 brdf(vec3 n,vec3 v,vec3 l,vec3 albedo,float metal,float rough){
     return nl*((1.0-F)*(1.0-metal)*albedo/3.141593 + F*(D*G/max(4.0*nv*nl,0.0001)));
 }
 vec2 equirect(vec3 d){return vec2(atan2(d.z,d.x)*0.1591549+0.5,acos(clamp(d.y,-1.0,1.0))*0.3183099);}
+#include "fog.sh"
 vec3 irradiance(vec3 n){
     return u_sh[0].rgb+u_sh[1].rgb*n.y+u_sh[2].rgb*n.z+u_sh[3].rgb*n.x+u_sh[4].rgb*(n.x*n.y)+u_sh[5].rgb*(n.y*n.z)
           +u_sh[6].rgb*(3.0*n.z*n.z-1.0)+u_sh[7].rgb*(n.x*n.z)+u_sh[8].rgb*(n.x*n.x-n.y*n.y);
@@ -257,15 +257,8 @@ void main(){
     rgb+=pow(glow,vec3_splat(2.2))*u_emissive.rgb;
     rgb=max(rgb,vec3_splat(0.0));
     if(u_fog.x>0.0){
-        // Exponential height fog, integrated along the view ray.
-        vec3 ray=world-u_eyeRough.xyz;
-        float dist=length(ray);
-        float rise=ray.y*u_fog.z;
-        float mean=abs(rise)>0.001?(1.0-exp(-rise))/rise:1.0;
-        float amount=1.0-exp(-u_fog.x*exp(-(u_eyeRough.y-u_fog.y)*u_fog.z)*mean*dist);
-        vec3 air=texture2DLod(s_env,equirect(normalize(vec3(ray.x,max(ray.y,0.02*dist),ray.z))),2.0).rgb;
-        air+=vec3(1.0,0.72,0.45)*u_fog.w*pow(max(dot(-v,l),0.0),6.0);
-        rgb=mix(rgb,air,saturate(amount));
+        vec4 fog=fogAt(world,u_eyeRough.xyz,l);
+        rgb=mix(rgb,fog.rgb,fog.a);
     }
     if(view>0.5&&(view<5.5||view>6.5)){
         // One input of the lighting, written as it should appear on screen.

@@ -6,11 +6,7 @@ struct Code : Behaviour {
     float least, most, quiet;
     int channel;
     float wait = 0;
-    std::minstd_rand random{std::random_device{}()};
     explicit Code(const Component& c) : least(c.values.at("least")), most(c.values.at("most")), quiet(c.values.at("quiet")), channel(int(c.values.at("channel"))) {}
-    float any(float low, float high) {
-        return low + (high - low) * float(random() % 10001) / 10000;
-    }
     bool on() const { return !channel || world->on(channel); }
     void start() override {
         if (world->object(self).sound.file.empty())

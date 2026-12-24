@@ -11,6 +11,8 @@ struct Code : Behaviour {
             world->send(channel, sent = now);
     }
     void update(float) override { tell(world->on(first) && world->on(second)); }
+    std::vector<float> save() const override { return {float(sent)}; }
+    void load(const std::vector<float>& v) override { tell(v.at(0) > 0); }
 };
 Script script({"AndGateComponent",
                "On while both channels are on: two buttons for one door",

@@ -6,12 +6,8 @@ struct Code : Behaviour {
     float up, side, back;
     Act key;
     float yaw = 0, pitch = 0;
-    std::minstd_rand random{std::random_device{}()};
     bool down = true;
     explicit Code(const Component& c) : up(c.values.at("up")), side(c.values.at("side")), back(c.values.at("back")), key(Act(int(c.values.at("key")))) {}
-    float any(float low, float high) {
-        return low + (high - low) * float(random() % 10001) / 10000;
-    }
     bool pressed(Act act) {
         const bool now = world->held(act);
         return !std::exchange(down, now) && now;

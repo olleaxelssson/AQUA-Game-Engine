@@ -8,12 +8,8 @@ struct Code : Behaviour {
     Color color;
     std::vector<float> left;
     Particles sparks;
-    std::minstd_rand random{std::random_device{}()};
     explicit Code(const Component& c)
         : speed(c.values.at("speed")), count(int(c.values.at("count"))), color{c.values.at("red"), c.values.at("green"), c.values.at("blue")} {}
-    float any(float low, float high) {
-        return low + (high - low) * float(random() % 10001) / 10000;
-    }
     void hurt(size_t who, float amount, Vec3 from) override {
         if (who != self || amount <= 0 || sparks.all.size() > 1000)
             return;

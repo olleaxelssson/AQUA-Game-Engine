@@ -14,9 +14,9 @@ struct Code : Behaviour {
     explicit Code(const Component& c)
         : most(c.values.at("most")), wide(c.values.at("wide")), high(c.values.at("high")), down(c.values.at("down")), place(int(c.values.at("place"))), color{c.values.at("red"), c.values.at("green"), c.values.at("blue")}, words(c.text) {}
     void start() override {
-        if (words.empty())
-            throw std::runtime_error("write the words");
         const auto lines = splitNames(words, '|');
+        if (lines.empty())
+            throw std::runtime_error("write the words");
         name = lines[0];
         const float x = place >= 4 ? .5f : float(place % 2), y = place == 2 || place == 3 || place == 5 ? 1.f : 0.f;
         const float left = x == 0 ? 24 : x == 1 ? 1280 - 24 - wide : 640 - wide / 2, side = (.5f - y) * 2 * (24 + down);

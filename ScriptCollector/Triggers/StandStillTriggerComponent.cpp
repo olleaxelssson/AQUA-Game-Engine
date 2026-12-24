@@ -9,7 +9,6 @@ struct Code : Behaviour {
     Vec3 last;
     bool sent = false;
     explicit Code(const Component& c) : seconds(c.values.at("seconds")), reach(c.values.at("reach")), channel(int(c.values.at("channel"))) {}
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
     void tell(bool now) {
         if (channel && now != sent)
             world->send(channel, sent = now);

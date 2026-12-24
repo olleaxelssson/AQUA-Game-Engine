@@ -10,11 +10,6 @@ struct Code : Behaviour {
     float left = 0;
     Vec3 home, full;
     explicit Code(const Component& c) : reach(c.values.at("reach")), times(int(c.values.at("times"))), gives(c.text) {}
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void start() override {
         if (gives.empty())
             throw std::runtime_error("write the words");

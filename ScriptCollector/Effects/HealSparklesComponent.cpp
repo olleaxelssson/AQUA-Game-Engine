@@ -7,11 +7,7 @@ struct Code : Behaviour {
     Color color;
     float last = 0, wait = 0;
     Particles dots;
-    std::minstd_rand random{std::random_device{}()};
     explicit Code(const Component& c) : count(int(c.values.at("count"))), color{c.values.at("red"), c.values.at("green"), c.values.at("blue")} {}
-    float any(float low, float high) {
-        return low + (high - low) * float(random() % 10001) / 10000;
-    }
     void start() override { last = world->kept("health"); }
     void update(float dt) override {
         for (auto& p : dots.all)

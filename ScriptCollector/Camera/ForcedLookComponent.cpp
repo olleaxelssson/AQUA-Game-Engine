@@ -26,6 +26,8 @@ struct Code : Behaviour {
         const float part = approach(speed, dt);
         world->turn(wrap(yawOf(way) - yawOf(aim)) * part, (std::asin(std::clamp(way.y, -1.f, 1.f)) - std::asin(std::clamp(aim.y, -1.f, 1.f))) * part);
     }
+    std::vector<float> save() const override { return {float(was), left}; }
+    void load(const std::vector<float>& v) override { was = v.at(0) > 0, left = v.at(1); }
 };
 Script script({"ForcedLookComponent",
                "Turns the eyes of the player to this object when a channel goes on: a surprise, a door or an enemy that comes",

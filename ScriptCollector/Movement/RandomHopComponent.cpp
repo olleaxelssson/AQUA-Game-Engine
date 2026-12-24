@@ -6,11 +6,7 @@ struct Code : Behaviour {
     float radius, height, every, seconds;
     float time = 0;
     Vec3 home, from, to;
-    std::minstd_rand random{std::random_device{}()};
     explicit Code(const Component& c) : radius(c.values.at("radius")), height(c.values.at("height")), every(c.values.at("every")), seconds(c.values.at("seconds")) {}
-    float any(float low, float high) {
-        return low + (high - low) * float(random() % 10001) / 10000;
-    }
     void start() override { home = from = to = world->object(self).transform.position; }
     void update(float dt) override {
         auto t = world->object(self).transform;

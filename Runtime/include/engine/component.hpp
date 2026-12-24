@@ -40,6 +40,10 @@ class Behaviour {
   protected:
     Components* world = nullptr; // Set before start().
     size_t self = 0;             // The object's index in the level.
+    // Short words for what many scripts do.
+    void sound() const;                        // Plays the sound of this object, if it has one.
+    float away() const;                        // Meters to the player. Very far without one.
+    static float any(float low, float high);   // By chance, from low to high.
     friend class Components;
 };
 // The particles of one Particles component, which has a value for every field. AQUA also uses it to show them while nothing plays.
@@ -238,6 +242,7 @@ class Components {
     struct Exit {
         std::string level; // A file.
         int start;         // For playerStart.
+        bool stay;         // This level is the same when the player comes back.
     };
     const std::optional<Exit>& leaving() const;
     const std::map<std::string, float>& kept() const;
@@ -282,8 +287,8 @@ class Components {
     void follow(size_t object, float distance, float height); // The player is this object, seen from behind.
     const Character* walker() const;                          // During update, the player. Null when nobody walks.
     const Character* walkerOf(size_t object) const;           // During update, when the player is this object. Else null.
-    // Ends this level. The rest of the level starts anew when the player comes back.
-    void leave(const std::string& level, int start = 0);
+    // Ends this level. When the player comes back, it starts anew, or with stay it is as the player left it.
+    void leave(const std::string& level, int start = 0, bool stay = false);
     void sendBack();             // The player goes to the start, or to the last checkpoint.
     void checkpoint(Vec3 feet);
     void place(Vec3 feet);     // The player goes there.

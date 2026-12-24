@@ -10,10 +10,6 @@ struct Code : Behaviour {
     Vec3 full;
     bool was = false;
     explicit Code(const Component& c) : seconds(c.values.at("seconds")), channel(int(c.values.at("channel"))) {}
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     bool went() {
         const bool now = world->on(channel);
         return now != std::exchange(was, now) && now;

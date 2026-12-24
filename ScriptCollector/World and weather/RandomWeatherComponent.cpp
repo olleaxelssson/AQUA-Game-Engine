@@ -6,12 +6,8 @@ struct Code : Behaviour {
     float least, most, fade, rains;
     bool snows;
     float left = 0, clouds = 0, rain = 0, nextClouds = 0, nextRain = 0;
-    std::minstd_rand random{std::random_device{}()};
     explicit Code(const Component& c)
         : least(c.values.at("least")), most(c.values.at("most")), fade(c.values.at("fade")), rains(c.values.at("rains")), snows(c.values.at("snows") > 0) {}
-    float any(float low, float high) {
-        return low + (high - low) * float(random() % 10001) / 10000;
-    }
     void update(float dt) override {
         if ((left -= dt) <= 0) {
             left = any(std::min(least, most), std::max(least, most)) * 60;

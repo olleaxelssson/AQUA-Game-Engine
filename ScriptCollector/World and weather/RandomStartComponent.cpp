@@ -6,11 +6,7 @@ struct Code : Behaviour {
     std::vector<std::string> names;
     bool done = false;
     std::vector<size_t> all;
-    std::minstd_rand random{std::random_device{}()};
     explicit Code(const Component& c) : names(splitNames(c.text)) {}
-    float any(float low, float high) {
-        return low + (high - low) * float(random() % 10001) / 10000;
-    }
     void start() override {
         if (names.empty())
             throw std::runtime_error("write the names of the objects");

@@ -9,11 +9,6 @@ struct Code : Behaviour {
     float left = 0;
     bool sent = false;
     explicit Code(const Component& c) : seconds(c.values.at("seconds")), reach(c.values.at("reach")), channel(int(c.values.at("channel"))), words(c.text) {}
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void tell(bool now) {
         if (channel && now != sent)
             world->send(channel, sent = now);

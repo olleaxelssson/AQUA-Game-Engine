@@ -9,12 +9,8 @@ struct Code : Behaviour {
     float way = 0;
     std::optional<Vec3> last;
     Particles dust;
-    std::minstd_rand random{std::random_device{}()};
     explicit Code(const Component& c)
         : speed(c.values.at("speed")), every(c.values.at("every")), whose(int(c.values.at("whose"))), color{c.values.at("red"), c.values.at("green"), c.values.at("blue")} {}
-    float any(float low, float high) {
-        return low + (high - low) * float(random() % 10001) / 10000;
-    }
     void update(float dt) override {
         for (auto& p : dust.all)
             p.position.y += dt * .3f, p.opacity -= dt * .7f, p.size += dt * .7f;

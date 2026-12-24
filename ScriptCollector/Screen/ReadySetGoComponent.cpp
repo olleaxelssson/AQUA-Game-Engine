@@ -12,10 +12,6 @@ struct Code : Behaviour {
     bool was = false;
     bool sent = false;
     explicit Code(const Component& c) : from(int(c.values.at("from"))), channel(int(c.values.at("channel"))), go(int(c.values.at("go"))), words(c.text) {}
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     bool went() {
         const bool now = world->on(channel);
         return now != std::exchange(was, now) && now;
@@ -47,8 +43,8 @@ struct Code : Behaviour {
         text.values["size"] = 110 + 60 * (left - std::floor(left));
     }
     std::vector<Control*> screen() override { return pointers(parts); }
-    std::vector<float> save() const override { return {float(begun), float(sent)}; }
-    void load(const std::vector<float>& v) override { begun = v.at(0) > 0; tell(v.at(1) > 0); }
+    std::vector<float> save() const override { return {float(begun), float(sent), left, float(was)}; }
+    void load(const std::vector<float>& v) override { begun = v.at(0) > 0, left = v.at(2), was = v.at(3) > 0, tell(v.at(1) > 0); }
 };
 Script script({.name = "ReadySetGoComponent",
                .help = "Counts down 3, 2, 1 in large letters while the player stands still, and then turns a channel on: a race or a round",

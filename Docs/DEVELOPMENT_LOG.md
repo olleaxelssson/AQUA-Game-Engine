@@ -2,6 +2,29 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-24 (117) — Corners, gentle slopes, levels that remember, and fog on particles
+
+- **Inner corners.** Tiles has the field `corners`: 2 x 2 pictures around a hole. Painting with **Edges** uses them where ground goes around a corner. In the **Tiles** panel: **Corners**.
+- **Gentle slopes.** Two tiles side by side are one slope, at 27 degrees (`gentle_rises`, `gentle_falls`). In the panel: **Gentle up** and **Gentle down**.
+- The supplied tiles are `Runtime/assets/flat/Soil.png` now, with these pictures. It replaces `Earth.png`. Games that use `Earth.png` have their own copy, which does not change.
+- **Levels stay as the player left them.** Set `stay` of an **Exit** to 1. It works in AQUA until Stop, in exported games, and in saved games (`Progress::left`). Without it, a level starts anew as before. A saved game without such levels has the same file as before. `progressOf`, `addCopies` and `placeBodies` in `engine/world.hpp` are for the game and the editor.
+- **Sound around corners.** With **Muffle**, a sound near the end of a wall or beside an open door loses less. AQUA looks for a way 1 m and 2.5 m beside the wall. Only sounds behind a wall need these rays. A level with Muffle can sound a little louder near corners than before.
+- **Fog covers particles**, also those that shine (`Runtime/shaders/fog.sh`, which the surfaces use too).
+- Checks: `features` paints corners and walks over a gentle hill. `core` measures the sound beside a wall and saves the levels that wait. The GPU test compares near and far particles in fog on three APIs. `Scripts/TestLevels.ps1` goes to a second level and back in an exported game.
+- Not done: shadows and soft edges of particles, sound around two corners, tiles with two open corners.
+
+## 2026-12-24 (116) — Faults in the scripts of the collector
+
+- **Fixed: a crash.** NumberBarScreen, TypewriterText, LuckyBox and FishingSpot ended the program when their text had no words, such as a space or `|`. Now they stop with a message.
+- **Fixed: damage.** LinkedHealth does not send a hit back to the twin. CriticalHit, BackstabBonus and BleedWhenHit know which hit is their own.
+- **Fixed: saved games and regions.** PaintTiles, HiddenObjectHunt, LightsOut, AutoScroll, RandomColor and ReadySetGo remember their state. What starts with a channel does not start again after a load (ShockwavePulse, DiceRoll, RandomPicker, PulseGate, ForcedLook, RollOnSignal, ConfettiBurst, ToastMessage, CreditsRoll, TypewriterText, and the gates that such a channel can come from).
+- **Fixed: 2D.** ConstantSpeedBall does not drift in levels from above. GravityScale says there that such a level has no gravity. ScrollingPipe jumps back when it is behind the player, so a row of pipes stays a row. Its default `wide` is 24.
+- **Fixed: help texts** of KillPlane and TrafficLight.
+- **Less code.** `sound()`, `away()` and `any()` are in `Behaviour` now, in place of 226 copies.
+- **Removed.** MuffledByWalls, because the component Muffle does this for the whole level. The collector has 299 scripts.
+- Scripts that a game took from the collector before do not change. Take them again to get the fixes.
+- Checks: `rules()` in `Runtime/tests/collector.cpp` has a small level for each of these rules, also with a saved game. It failed before the fixes.
+
 ## 2026-12-24 (115) — Five open points of the roadmap
 
 - **Walkers go around the player.** `Components::steer` counts the player as someone who stands still. Those whose goal is near the player still go to the player. This holds for Agent and for all scripts that walk with `Legs`.

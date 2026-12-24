@@ -11,11 +11,6 @@ struct Code : Behaviour {
     bool inside = false, done = false;
     std::vector<Control> parts;
     explicit Code(const Component& c) : reach(c.values.at("reach")), seconds(c.values.at("seconds")), once(c.values.at("once") > 0), words(c.text) {}
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void start() override {
         if (words.empty())
             throw std::runtime_error("write the words");

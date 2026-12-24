@@ -9,10 +9,6 @@ struct Code : Behaviour {
     Vec3 home;
     explicit Code(const Component& c)
         : height(c.values.at("height")), out(c.values.at("out")), in(c.values.at("in")), later(c.values.at("later")), damage(c.values.at("damage")), reach(c.values.at("reach")) {}
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void start() override { home = world->object(self).transform.position, time = -later; }
     void update(float dt) override {
         if ((time += dt) >= in + out)

@@ -6,7 +6,6 @@ struct Code : Behaviour {
     float times, reach, fade;
     float part = 0;
     explicit Code(const Component& c) : times(c.values.at("times")), reach(c.values.at("reach")), fade(c.values.at("fade")) {}
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
     void start() override {
         if (world->plane() != Plane::None)
             throw std::runtime_error("it is for 3D levels");

@@ -272,7 +272,6 @@ const Row rows[]{
     {"AlarmBellComponent", "sound"},
     {"LowHealthSoundComponent", "from=95; loop"},
     {"NumberSoundComponent", "text=coins; sound"},
-    {"MuffledByWallsComponent", "at=0/1/20; loop"},
     {"WeightPlateComponent", "solid"},
     {"ProximitySensorComponent", ""},
     {"GazeTriggerComponent", "angle=20"},

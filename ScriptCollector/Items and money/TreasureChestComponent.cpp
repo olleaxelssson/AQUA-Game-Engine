@@ -11,11 +11,6 @@ struct Code : Behaviour {
     Vec3 home;
     bool sent = false;
     explicit Code(const Component& c) : reach(c.values.at("reach")), angle(c.values.at("angle")), channel(int(c.values.at("channel"))), gives(c.text) {}
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void tell(bool now) {
         if (channel && now != sent)
             world->send(channel, sent = now);

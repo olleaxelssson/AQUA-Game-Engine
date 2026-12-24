@@ -6,7 +6,6 @@ struct Code : Behaviour {
     float least, most, speed;
     int channel;
     float wait = 0, left = 0;
-    std::minstd_rand random{std::random_device{}()};
     Emitter sparks = make();
     explicit Code(const Component& c) : least(c.values.at("least")), most(c.values.at("most")), speed(c.values.at("speed")), channel(int(c.values.at("channel"))) {}
     Emitter make() const {
@@ -17,14 +16,7 @@ struct Code : Behaviour {
             c.values[name] = value;
         return Emitter(c, unsigned(std::random_device{}()));
     }
-    float any(float low, float high) {
-        return low + (high - low) * float(random() % 10001) / 10000;
-    }
     bool on() const { return !channel || world->on(channel); }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void update(float dt) override {
         if ((wait -= dt) <= 0 && on())
             wait = any(std::min(least, most), std::max(least, most)), left = .06f, sound();

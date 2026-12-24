@@ -330,14 +330,27 @@
         }
         return map;
     }
-    static bool inEdges(const Component& c, std::pair<int, int> at) {
-        const int first = int(valueOf(c, "edges", -1)), columns = std::max(1, int(valueOf(c, "columns", 1)));
+    struct TileShape { // What a block of pictures means, and its size on the sheet.
+        const char *name, *field;
+        int wide, high;
+        const char* help;
+    };
+    static constexpr TileShape tileShapes[]{
+        {"Square", nullptr, 0, 0, "The chosen tile is solid as a whole"},
+        {"Slope up", "rises", 1, 1, "The chosen tile goes up to the right. A map has one such tile"},
+        {"Slope down", "falls", 1, 1, "The chosen tile goes down to the right. A map has one such tile"},
+        {"Edges", "edges", 3, 3, "First drag over 3 x 3 tiles: corners, sides and the middle. Then the map chooses the right one of them where you paint"},
+        {"Gentle up", "gentle_rises", 2, 1, "First drag over 2 tiles side by side. Together they go up to the right by one tile"},
+        {"Gentle down", "gentle_falls", 2, 1, "First drag over 2 tiles side by side. Together they go down to the right by one tile"},
+        {"Corners", "corners", 2, 2, "First drag over 2 x 2 tiles around a hole. Edges uses them where the ground goes around a corner"}};
+    static bool hasShape(const Component& c, const TileShape& shape, std::pair<int, int> at) {
+        const int first = shape.field ? int(valueOf(c, shape.field, -1)) : -1, columns = std::max(1, int(valueOf(c, "columns", 1)));
         const int x = at.first - first % columns, y = at.second - first / columns;
-        return first >= 0 && x >= 0 && x < 3 && y >= 0 && y < 3;
+        return first >= 0 && x >= 0 && x < shape.wide && y >= 0 && y < shape.high;
     }
-    // Earth with edges, two slopes, bricks and a plank, as a picture of the game.
+    // Earth with edges, corners, slopes, bricks and a plank, as a picture of the game.
     void suppliedTiles(Object& o, Component& c) {
-        auto file = engineRoot / "Runtime/assets/flat/Earth.png";
+        auto file = engineRoot / "Runtime/assets/flat/Soil.png";
         if (project) {
             const auto own = project->folder / "Assets/Textures" / file.filename();
             fs::create_directories(own.parent_path());
@@ -346,7 +359,7 @@
         }
         history(level);
         o.material.texture = file.generic_string();
-        for (auto [name, value] : {std::pair{"columns", 5.f}, {"rows", 3.f}, {"edges", 0.f}, {"rises", 3.f}, {"falls", 4.f}})
+        for (auto [name, value] : {std::pair{"columns", 7.f}, {"rows", 3.f}, {"edges", 0.f}, {"rises", 3.f}, {"falls", 4.f}, {"corners", 5.f}, {"gentle_rises", 10.f}, {"gentle_falls", 17.f}})
             c.values[name] = value;
         stampFrom = stampTo = {1, 1}, tilePixels = 16;
         gpu->request(level, jobs);
@@ -431,28 +444,31 @@
             stampTo = {std::min(stampTo.first, columns - 1), std::min(stampTo.second, rows - 1)};
             stampFrom = {std::min(stampFrom.first, stampTo.first), std::min(stampFrom.second, stampTo.second)};
             const float chosen = float(stampFrom.second * columns + stampFrom.first);
-            const int shape = valueOf(*c, "rises", -1) == chosen ? 1 : valueOf(*c, "falls", -1) == chosen ? 2 : inEdges(*c, stampFrom) ? 3 : 0;
-            const bool block = stampTo.first - stampFrom.first == 2 && stampTo.second - stampFrom.second == 2;
-            const char *shapes[]{"Square", "Slope up", "Slope down", "Edges"}, *meanings[]{"The chosen tile is solid as a whole", "The chosen tile goes up to the right. A map has one such tile", "The chosen tile goes down to the right. A map has one such tile",
-                                                                                                         "First drag over 3 x 3 tiles: corners, sides and the middle. Then the map chooses the right one of them where you paint"};
-            const char* fields[]{"rises", "falls", "edges"};
-            for (int i = 0; i < 4; i++) {
-                if (i)
+            int shape = 0;
+            for (int i = 1; i < int(std::size(tileShapes)); i++)
+                if (!shape && hasShape(*c, tileShapes[i], stampFrom))
+                    shape = i;
+            for (int i = 0; i < int(std::size(tileShapes)); i++) {
+                auto& t = tileShapes[i];
+                if (i % 4)
                     ui::SameLine(0, 3);
-                ui::BeginDisabled(i == 3 && shape != 3 && !block);
-                if (page(shapes[i], shape == i) && shape != i) {
+                const bool block = t.wide * t.high <= 1 || (stampTo.first - stampFrom.first == t.wide - 1 && stampTo.second - stampFrom.second == t.high - 1);
+                ui::BeginDisabled(shape != i && !block);
+                if (page(t.name, shape == i) && shape != i) {
                     history(level);
                     if (shape)
-                        c->values[fields[shape - 1]] = -1;
+                        c->values[tileShapes[shape].field] = -1;
                     if (i)
-                        c->values[fields[i - 1]] = chosen;
-                    if (i == 3) // One of them is enough to paint with.
-                        c->text = fitted(TileMap(c->text), *c), stampFrom = stampTo = {stampFrom.first + 1, stampFrom.second + 1};
+                        c->values[t.field] = chosen;
+                    if (t.high > 1) // Edges and corners.
+                        c->text = fitted(TileMap(c->text), *c);
+                    if (t.high == 3) // One of them is enough to paint with.
+                        stampFrom = stampTo = {stampFrom.first + 1, stampFrom.second + 1};
                 }
                 ui::EndDisabled();
-                check.mark(std::string("tile ") + shapes[i]);
+                check.mark(std::string("tile ") + t.name);
                 if (ui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled))
-                    ui::SetTooltip("%s", meanings[i]);
+                    ui::SetTooltip("%s", t.help);
             }
             if (sheet(o.material.texture, columns, rows, stampFrom, stampTo, std::max(60 * s, ui::GetContentRegionAvail().y - 50 * s)) && (tileTool == TileTool::Erase || tileTool == TileTool::Pick))
                 tileTool = TileTool::Paint;

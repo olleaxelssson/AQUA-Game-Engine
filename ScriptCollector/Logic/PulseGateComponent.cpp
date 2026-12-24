@@ -21,6 +21,8 @@ struct Code : Behaviour {
         tell(left > 0);
         left -= dt;
     }
+    std::vector<float> save() const override { return {float(before), left, float(sent)}; }
+    void load(const std::vector<float>& v) override { before = v.at(0) > 0, left = v.at(1), tell(v.at(2) > 0); }
 };
 Script script({"PulseGateComponent",
                "On for a short time each time that another channel goes on, however long that one stays on",

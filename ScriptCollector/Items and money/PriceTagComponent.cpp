@@ -6,7 +6,6 @@ struct Code : Behaviour {
     float reach, height, size;
     std::string words;
     explicit Code(const Component& c) : reach(c.values.at("reach")), height(c.values.at("height")), size(c.values.at("size")), words(c.text) {}
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
     void start() override {
         if (words.empty())
             throw std::runtime_error("write the words");

@@ -9,11 +9,6 @@ struct Code : Behaviour {
     float now = 0;
     Vec3 home;
     explicit Code(const Component& c) : height(c.values.at("height")), speed(c.values.at("speed")), reach(c.values.at("reach")), floors(int(c.values.at("floors"))) {}
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void start() override { home = world->object(self).transform.position; }
     void update(float dt) override {
         const float goal = float(floor) * height;

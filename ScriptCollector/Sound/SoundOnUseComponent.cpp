@@ -7,7 +7,6 @@ struct Code : Behaviour {
     std::string words;
     float wait = 0;
     explicit Code(const Component& c) : reach(c.values.at("reach")), again(c.values.at("again")), noise(c.values.at("noise")), words(c.text) {}
-    float away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
     void start() override {
         if (world->object(self).sound.file.empty())
             throw std::runtime_error("give the object a Sound");

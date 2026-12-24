@@ -11,10 +11,6 @@ struct Code : Behaviour {
     bool sent = false;
     explicit Code(const Component& c)
         : length(c.values.at("length")), size(c.values.at("size")), times(int(c.values.at("times"))), channel(int(c.values.at("channel"))), color{c.values.at("red"), c.values.at("green"), c.values.at("blue")}, names(splitNames(c.text)) {}
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void tell(bool now) {
         if (channel && now != sent)
             world->send(channel, sent = now);

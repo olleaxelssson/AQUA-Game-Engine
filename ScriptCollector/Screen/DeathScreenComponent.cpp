@@ -9,10 +9,6 @@ struct Code : Behaviour {
     float left = 0, seen = 0;
     std::vector<Control> parts;
     explicit Code(const Component& c) : seconds(c.values.at("seconds")), words(c.text) {}
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     void start() override {
         seen = world->kept("deaths");
         parts.push_back(part("Canvas", "", {{"order", 48}}));

@@ -5,11 +5,7 @@ namespace {
 struct Code : Behaviour {
     float speed;
     float time = 0;
-    std::minstd_rand random{std::random_device{}()};
     explicit Code(const Component& c) : speed(c.values.at("speed")) {}
-    float any(float low, float high) {
-        return low + (high - low) * float(random() % 10001) / 10000;
-    }
     void start() override { time = any(0, 100); }
     void update(float dt) override {
         time += dt;

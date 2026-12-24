@@ -7,10 +7,6 @@ struct Code : Behaviour {
     float charge = 0;
     bool down = true;
     explicit Code(const Component& c) : height(c.values.at("height")), seconds(c.values.at("seconds")) {}
-    void sound() {
-        if (!world->object(self).sound.file.empty())
-            world->play(self);
-    }
     bool pressed(Act act) {
         const bool now = world->held(act);
         return !std::exchange(down, now) && now;
