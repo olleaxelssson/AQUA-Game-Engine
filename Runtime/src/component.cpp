@@ -301,6 +301,9 @@ struct Lamp : Behaviour { // lamps() reads the values, so a script can change th
         world->set(self, "Lamp", "lit", lit, slot);
     }
 };
+struct Eye : Behaviour { // Components::view reads the values.
+    explicit Eye(const Component&) {}
+};
 struct Shape : Behaviour {
     std::string name;
     int channel;
@@ -901,11 +904,18 @@ std::vector<ComponentType>& types() {
           {"range", 0, 0, 100000, false, "Meters that it reaches. 0: no limit"},
           {"angle", 50, 1, 178, false, "Spot: degrees from edge to edge"},
           {"soft", .3f, 0, 1, false, "Spot: the part of the cone where it fades"},
-          {"shadows", 0, 0, 1, true, "Point and Spot: objects block the light"},
+          {"shadows", 0, 0, 1, true, "Point and Spot: objects block the light. In a 2D level bodies do, while it plays"},
           {"channel", 0, 0, 64, true, "Only while this channel is on. 0: always"},
           {"fade", 0, 0, 60, false, "Seconds to go on or off with the channel. One Lamp of an object can do this"}},
          Needs::Nothing,
          makeBehaviour<Lamp>},
+        {"Camera",
+         "The view of the game, from here along its blue axis. With a channel, it takes the view from the others",
+         {{"angle", 58, 5, 150, false, "Degrees that it sees, from top to bottom"},
+          {"on", 1, 0, 1, true, "Off: it never takes the view. A script can turn it on"},
+          {"channel", 0, 0, 64, true, "Only while this channel is on. 0: always"}},
+         Needs::Nothing,
+         makeBehaviour<Eye>},
         {"Motor",
          "Turns the hinges and moves the sliders of this object",
          {{"turn", 45, -3600, 3600, false, "Hinge: degrees per second around its axis"},
@@ -1772,12 +1782,14 @@ void Components::step(float dt, const Character* walker) {
         }
 }
 std::vector<Components::Heard> Components::sounds() { return std::exchange(data->heard, {}); }
-void Components::play(size_t object, float volume, float from) {
+void Components::play(size_t object, float volume, float from, float pitch) {
     if (data->level.objects.at(object).sound.file.empty())
         throw std::invalid_argument("The object has no sound: " + data->level.objects[object].name);
-    data->heard.push_back({object, std::clamp(volume, 0.f, 1.f), false, std::max(from, 0.f)});
+    data->heard.push_back({object, std::clamp(volume, 0.f, 1.f), false, std::max(from, 0.f), std::clamp(pitch, .1f, 4.f)});
 }
-void Components::loudness(size_t object, float volume) { data->heard.push_back({object, std::clamp(volume, 0.f, 1.f), true}); }
+void Components::loudness(size_t object, float volume, float pitch) {
+    data->heard.push_back({object, std::clamp(volume, 0.f, 1.f), true, 0, pitch > 0 ? std::clamp(pitch, .1f, 4.f) : 0});
+}
 const std::optional<Components::Exit>& Components::leaving() const { return data->leaving; }
 void Components::leave(const std::string& level, int start, bool stay) {
     if (!data->leaving)
@@ -1998,8 +2010,8 @@ std::vector<Particles> Components::particles() const {
 std::vector<Sprites> Components::pictures(std::span<const Matrix> poses, const Camera& camera, float aspect) const {
     return sprites(data->level, poses, camera, aspect, data->hidden);
 }
-std::vector<Light> lamps(const Level& level, std::span<const Matrix> poses, const std::set<size_t>& hidden) {
-    std::vector<Light> out;
+static std::vector<std::pair<size_t, Light>> lampsOf(const Level& level, std::span<const Matrix> poses, const std::set<size_t>& hidden) { // With their objects.
+    std::vector<std::pair<size_t, Light>> out;
     std::vector<bool> shown(level.objects.size());
     for (size_t i = 0; i < level.objects.size(); i++) {
         auto& o = level.objects[i];
@@ -2024,14 +2036,32 @@ std::vector<Light> lamps(const Level& level, std::span<const Matrix> poses, cons
             l.shadows = v["shadows"] > 0, l.channel = int(v["channel"]);
             if (auto lit = c.values.find("lit"); lit != c.values.end()) // It fades: see Lamp.
                 l.intensity *= lit->second * lit->second, l.channel = 0;
-            out.push_back(l);
+            out.push_back({i, l});
         }
     }
     return out;
 }
+std::vector<Light> lamps(const Level& level, std::span<const Matrix> poses, const std::set<size_t>& hidden) {
+    std::vector<Light> out;
+    for (auto& [object, l] : lampsOf(level, poses, hidden))
+        out.push_back(l);
+    return out;
+}
 std::vector<Light> Components::lamps(std::span<const Matrix> poses) const {
-    auto out = engine::lamps(data->level, poses, data->hidden);
-    std::erase_if(out, [&](auto& l) { return l.channel && !on(l.channel); });
+    std::vector<Light> out;
+    for (auto& [object, l] : lampsOf(data->level, poses, data->hidden)) {
+        if (l.channel && !on(l.channel))
+            continue;
+        if (plane() != Plane::None && l.shadows && l.type != Light::Type::Directional && l.intensity > 0) {
+            const float reach = std::clamp(l.range > 0 ? l.range : 10 * std::sqrt(l.intensity * std::max({l.color.r, l.color.g, l.color.b})), 1.f, 200.f);
+            for (int k = 0; k < 256; k++) {
+                const float turn = (k + .5f) / 256 * 2 * pi - pi;
+                auto hit = data->physics.raycast({l.position.x, l.position.y, 0}, {std::cos(turn), std::sin(turn), 0}, reach, 0xffff, object);
+                l.stops.push_back(hit ? hit->distance : 1e9f);
+            }
+        }
+        out.push_back(l);
+    }
     return out;
 }
 std::vector<std::pair<size_t, Control*>> Components::controls() const {
@@ -2106,7 +2136,31 @@ float Components::clipLength(size_t object, const std::string& clip) const {
 }
 std::optional<Camera> Components::view(const Character* walker, float yaw, float pitch, float fov, float aspect) const {
     data->aspect = aspect;
+    if (plane() == Plane::None && !(data->film && data->film->camera))
+        if (auto from = eye())
+            return data->camera = from;
     return data->camera = data->view(walker, yaw, pitch, fov / data->zoom, aspect);
+}
+std::optional<Camera> Components::eye() const {
+    std::optional<size_t> best;
+    float angle = 0;
+    int channel = 0;
+    for (size_t i = 0; i < data->level.objects.size(); i++)
+        if (auto* c = findComponent(data->level.objects[i], "Camera"); c && !data->hidden.contains(i)) {
+            const int at = int(valueOf(*c, "channel", 0));
+            if (valueOf(*c, "on", 1) > 0 && (!at || on(at)) && (!best || (at && !channel)))
+                best = i, angle = valueOf(*c, "angle", 58), channel = at;
+        }
+    if (!best)
+        return {};
+    const auto m = pose(*best);
+    const Vec3 right = unit(Vec3{m.m[0], m.m[1], m.m[2]}), up = unit(Vec3{m.m[4], m.m[5], m.m[6]});
+    const float t = data->air.seconds * 40;
+    Camera out;
+    out.eye = Vec3{m.m[12], m.m[13], m.m[14]} + (right * std::sin(t) + up * std::sin(t * 1.37f + 1)) * data->shake;
+    out.target = out.eye + unit(Vec3{m.m[8], m.m[9], m.m[10]}), out.up = up;
+    out.fov = std::clamp(angle / data->zoom, 1.f, 150.f), out.nearPlane = .05f;
+    return out;
 }
 std::optional<Camera> Components::Data::view(const Character* walker, float yaw, float pitch, float fov, float aspect) const {
     auto& d = *this;

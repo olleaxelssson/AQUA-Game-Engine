@@ -1,6 +1,7 @@
 #include <bgfx/bgfx.h>
 #include <bx/math.h>
 #include <engine/animation.hpp>
+#include <engine/flat.hpp>
 #include <engine/math.hpp>
 #include <engine/studio.hpp>
 #include <fstream>
@@ -299,6 +300,78 @@ void exercise(const char* root, std::filesystem::path runtime) {
                 std::cout << "lamp " << spot << " toward " << way.x << " " << way.y << " " << way.z << ": middle " << before << " to " << middle << ", corner " << edgeBefore << " to " << edge << "\n";
                 CHECK(before > 60 && middle < 8 && std::abs(edge - edgeBefore) < 6 && (grown > 1 || edge > 30));
             }
+        { // Plants cast the shadow of a lamp as objects do, and bend in the wind with their shadow.
+            Object ground, tree;
+            ground.name = "Ground", ground.model = "@terrain", ground.terrain = std::make_shared<Terrain>(32, 64.f);
+            tree.transform.scale = {.6f, 3, .6f}, tree.visible = false;
+            Terrain field(32, 64.f);
+            for (auto& layer : field.layers)
+                layer.color = 0xffffff;
+            field.kinds = {{1, 3}}, field.plants = {{0, 0, 0, 1, 0}};
+            auto show = [&](bool plants, float sway, double seconds) {
+                auto t = field;
+                t.kinds[0].sway = sway;
+                if (!plants)
+                    t.plants.clear();
+                ground.terrain = std::make_shared<Terrain>(t);
+                room.objects = {ground, tree};
+                light.air({.seconds = seconds});
+                Camera above; // Only the ground beside the plant, on the side away from the lamp.
+                above.eye = {3.2f, 9, 0}, above.target = {3.2f, 0, 0}, above.up = {0, 0, 1}, above.fov = 24;
+                return view(above);
+            };
+            room.lights = {{.type = Light::Type::Point, .position = {-3, 3, 0}, .color = 0xffffff, .intensity = 60, .range = 30, .shadows = true}};
+            const auto bare = show(false, 0, 0), planted = show(true, 0, 0), still = show(true, 0, 1), bent = show(true, .4f, 0), later = show(true, .4f, 1);
+            const auto one = changed(bare, planted), rest = changed(planted, still), wind = changed(bent, later);
+            std::cout << "shadow of a plant from a lamp/without wind/in the wind " << one << " " << rest << " " << wind << "\n";
+            CHECK(one > 300 && one < sizePx * sizePx / 2 && rest == 0 && wind > 50);
+            light.air({});
+        }
+        { // Color grading of a lit wall.
+            Object wall;
+            wall.transform.position = {0, 0, 5}, wall.transform.scale = {40, 40, 1}, wall.material.color = 0x406020;
+            room.objects = {wall}, room.lights = {{.type = Light::Type::Directional, .direction = {0, 0, 1}, .color = 0xffffff, .intensity = .6f}};
+            Camera front;
+            front.eye = {}, front.target = {0, 0, 1};
+            auto at = [&](auto& p, float x, int channel) { return int(p[(size_t(sizePx / 2) * sizePx + size_t(x * sizePx)) * 4 + channel]); };
+            const auto plain = view(front);
+            post.saturation = 0;
+            const auto gray = view(front);
+            std::cout << "graded wall " << at(plain, .5f, 0) << " " << at(plain, .5f, 1) << ", gray " << at(gray, .5f, 0) << " " << at(gray, .5f, 1) << "\n";
+            CHECK(std::abs(at(plain, .5f, 0) - at(plain, .5f, 1)) > 15 && std::abs(at(gray, .5f, 0) - at(gray, .5f, 1)) < 2);
+            post.saturation = 1, post.contrast = 2;
+            const auto strong = view(front);
+            CHECK(std::abs((at(strong, .5f, 1) - 127.5f) - 2 * (at(plain, .5f, 1) - 127.5f)) < 3 || at(strong, .5f, 1) == 255);
+            post.contrast = 1, post.vignette = .8f;
+            const auto corners = view(front);
+            CHECK(at(corners, .5f, 1) == at(plain, .5f, 1) && at(corners, .01f, 1) < at(plain, .01f, 1) * .8f);
+            post.vignette = 0, post.tint = {0, 1, 1};
+            const auto tinted = view(front);
+            CHECK(at(tinted, .5f, 0) == 0 && at(tinted, .5f, 1) == at(plain, .5f, 1));
+            post.tint = 0xffffff;
+        }
+        { // A lamp in a 2D level: dark behind what stops it, and not beside that.
+            auto night = flatLevel(Plane::Side);
+            std::swap(room, night);
+            Camera flat;
+            flat.eye = {0, 0, -200}, flat.target = {}, flat.ortho = 10, flat.farPlane = 400, flat.light = .05f;
+            auto show = [&](bool stopped) {
+                Sprites wall{.layer = 0};
+                wall.all.push_back({.at = {}, .right = {10, 0, 0}, .up = {0, 10, 0}, .rect = {0, 0, 1, 1}});
+                light.sprites({wall});
+                Light lamp{.position = {}, .color = 0xffffff, .intensity = 40};
+                if (stopped)
+                    lamp.stops.assign(256, 1e9f), std::fill(lamp.stops.begin() + 112, lamp.stops.begin() + 144, 1.f); // To the right.
+                light.lamps({lamp});
+                return view(flat);
+            };
+            const auto open = show(false), stopped = show(true);
+            const int right = level(stopped, .9f, .5f), left = level(stopped, .1f, .5f), near1 = level(stopped, .55f, .5f);
+            std::cout << "2D lamp right/left/near " << level(open, .9f, .5f) << " to " << right << ", " << left << ", " << near1 << "\n";
+            CHECK(right < level(open, .9f, .5f) * .7f && std::abs(left - level(open, .1f, .5f)) < 2 && std::abs(near1 - level(open, .55f, .5f)) < 2);
+            light.sprites({}), light.lamps({});
+            std::swap(room, night);
+        }
         // Rain falls in the open and not under a roof. At night the sky has stars.
         Object ground, roof;
         ground.transform.scale = {60, .2f, 60};

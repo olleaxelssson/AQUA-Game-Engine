@@ -17,10 +17,11 @@ The folder `Runtime/assets` has three sounds to try: `hum.wav` for a loop, `knoc
 | Plays from the start | For machines, water and music |
 | Plays when something hits it | For balls, doors and pickups. A harder hit is louder. The object needs a body or a trigger. The player starts it when they step on the object or enter the trigger. |
 | Plays with a channel | A **Switch** component with the same channel number starts it |
-| Plays when a script says so | For your own scripts: `world->play(self)` |
+| Plays when a script says so | For your own scripts: `world->play(self)`. `world->play(self, 1, 0, 1.5f)` also sets the pitch |
 | Loop | Repeats. With a channel, it stops when the channel goes off. |
 | Volume | 0 to 1 |
 | Same everywhere | For music and wind. The distance and direction have no effect. |
+| Pitch varies | Each start is a little higher or lower, by at most this part. Use 0.1 for steps and hits |
 | Silent at | The distance where you do not hear it |
 
 The command `sound <file|none> [play|touch|channel|script] [volume] [reach] [loop 0|1] [channel]` does the same.

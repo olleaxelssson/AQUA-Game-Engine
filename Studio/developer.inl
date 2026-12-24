@@ -654,6 +654,47 @@
             selection.insert(i);
         message = std::format("Pasted {} objects", clipboard.objects.size());
     }
+    // Along x, y or z of the world: to the place of the primary object, or with equal steps between the first and the last.
+    void align(int axis, bool spread) {
+        if (sim || level.objects.empty())
+            return;
+        auto ids = topmost(level, chosen());
+        if (ids.size() < (spread ? 3u : 2u))
+            return void(message = spread ? "Select three objects or more" : "Select two objects or more");
+        const auto poses = level.matrices();
+        auto at = [&](int i) { return poses[i].m[12 + axis]; };
+        std::sort(ids.begin(), ids.end(), [&](int a, int b) { return at(a) < at(b); });
+        Level next = level;
+        for (size_t k = 0; k < ids.size(); k++) {
+            const float goal = spread ? mix(at(ids.front()), at(ids.back()), float(k) / (ids.size() - 1)) : at(selected);
+            Vec3 move{};
+            (&move.x)[axis] = goal - at(ids[k]);
+            transformObjects(next, {ids[k]}, Transform{move}.matrix());
+        }
+        history(level);
+        level = std::move(next);
+        message = std::format("{} {} objects", spread ? "Spread" : "Aligned", ids.size());
+    }
+    void selectUsers(const std::string& path) {
+        const auto target = fs::absolute(path).lexically_normal();
+        std::set<int> users;
+        for (int i = 0; i < int(level.objects.size()); i++) {
+            Level one;
+            one.objects = {level.objects[i]};
+            one.objects[0].parts.reset();
+            mapFiles(one, [&](const fs::path& p) {
+                if (fs::absolute(p).lexically_normal() == target)
+                    users.insert(i);
+                return p.string();
+            });
+        }
+        const auto name = fs::path(path).filename().string();
+        if (users.empty())
+            return void(message = "No object in this scene uses " + name);
+        select(*users.begin());
+        selection = users;
+        message = std::format("{} {} {}", users.size(), users.size() == 1 ? "object uses" : "objects use", name);
+    }
     int arrayCount = 4;
     Vec3 arrayStep{2, 0, 0};
     void arrayObjects(int copies, Vec3 step) {
@@ -726,6 +767,25 @@
             if (ui::MenuItem("Drop to floor", "End"))
                 run = [this] { dropToFloor(); };
             check.mark("drop to floor");
+            if (ui::MenuItem("Group", "Ctrl+G"))
+                run = [this] { group(); };
+            check.mark("group");
+            ui::BeginDisabled(topmost(level, chosen()).size() < 2);
+            for (bool spread : {false, true}) {
+                ui::PushID(spread);
+                field(spread ? "Space evenly" : "Align");
+                ui::SetItemTooltip(spread ? "Equal steps between the first and the last" : "To the object that you selected last");
+                for (int axis = 0; axis < 3; axis++) {
+                    if (axis)
+                        ui::SameLine();
+                    const char* names[] = {"X", "Y", "Z"};
+                    if (ui::Button(names[axis]))
+                        run = [this, axis, spread] { align(axis, spread); };
+                    check.mark(std::string(spread ? "spread " : "align ") + names[axis]);
+                }
+                ui::PopID();
+            }
+            ui::EndDisabled();
             ui::Separator();
             smallText("Repeat the selection");
             ui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {6 * scaleFactor(), 6 * scaleFactor()});
@@ -781,6 +841,9 @@
         stored("fog", [](Level& l) -> auto& { return l.look.fog; }, "Fog density for each meter, 0 is off");
         stored("fog_base", [](Level& l) -> auto& { return l.look.fogBase; }, "Height of the densest fog");
         stored("fog_height", [](Level& l) -> auto& { return l.look.fogHeight; }, "Meters until fog thins out");
+        stored("contrast", [](Level& l) -> auto& { return l.look.contrast; }, "Contrast of the picture. 1: as it is");
+        stored("saturation", [](Level& l) -> auto& { return l.look.saturation; }, "How strong the colors are. 0: gray, 1: as they are");
+        stored("vignette", [](Level& l) -> auto& { return l.look.vignette; }, "How dark the corners are, 0 to 1");
         stored("fog_sun", [](Level& l) -> auto& { return l.look.fogSun; }, "Sun glow in fog");
         stored("sun", [](Level& l) -> auto& { return l.sunlight; }, "Sun strength");
         stored("ambient", [](Level& l) -> auto& { return l.ambient; }, "Sky light on objects");
@@ -866,7 +929,18 @@
                              throw std::runtime_error("Unknown name " + a[0]);
                      }};
         c["clear"] = {"clear", "Empty this window", 0, [this](Words) { cleared = commandLines().size(); }};
-        c["select"] = {"select <name>", "Select an object by name", 1, [this](Words a) {
+        c["select"] = {"select <name|t:component>", "Select an object by name, or all with a component", 1, [this](Words a) {
+                           if (a[0].starts_with("t:")) {
+                               std::set<int> all;
+                               for (int i = 0; i < int(level.objects.size()); i++)
+                                   if (fits(level.objects[i], a[0].c_str()))
+                                       all.insert(i);
+                               if (all.empty())
+                                   throw std::runtime_error("No object has a component " + a[0].substr(2));
+                               select(*all.begin());
+                               selection = all;
+                               return print("Selected {} objects", all.size());
+                           }
                            select(objectNamed(a[0]));
                            print("Selected {}", level.objects[selected].name);
                        }};
@@ -907,6 +981,23 @@
                            reparent(chosen(), a[0] == "none" ? -1 : objectNamed(a[0]));
                            print("{}", message);
                        }};
+        c["group"] = {"group", "Put the selection in a new group", 0, [this, editing](Words) { editing(), group(), print("{}", message); }};
+        for (bool spread : {false, true})
+            c[spread ? "spread" : "align"] = {spread ? "spread <x|y|z>" : "align <x|y|z>", spread ? "Move the selection to equal steps along an axis" : "Move the selection to its main object along an axis", 1,
+                                              [this, editing, spread](Words a) {
+                                                  editing();
+                                                  const auto axis = std::string("xyz").find(a[0]);
+                                                  if (a[0].size() != 1 || axis > 2)
+                                                      throw std::runtime_error("Use x, y or z");
+                                                  align(int(axis), spread), print("{}", message);
+                                              }};
+        c["viewpoint"] = {"viewpoint <1-9> [keep]", "Go to a view that you kept, or keep this one", 1, [this](Words a) {
+                         const float k = number(a[0]);
+                         if (!(k >= 1 && k <= 9))
+                             throw std::runtime_error("Use 1 to 9");
+                         a.size() > 1 && a[1] == "keep" ? keepView(int(k) - 1) : goToView(int(k) - 1);
+                     }};
+        c["users"] = {"users <file>", "Select the objects that use a file", 1, [this](Words a) { selectUsers(a[0]), print("{}", message); }};
         c["duplicate"] = {"duplicate", "Copy the selection next to it", 0, [this, editing](Words) { editing(), duplicate(); }};
         c["drop"] = {"drop", "Drop the selection to the floor", 0, [this, editing](Words) {
                          editing(), dropToFloor();
@@ -1191,7 +1282,7 @@
                             addTerrain(a.empty() ? 128 : int(number(a[0])), a.size() > 1 ? number(a[1]) : 128);
                             print("Added terrain");
                         }};
-        c["sculpt"] = {"sculpt <raise|lower|smooth|flatten|paint> <x> <z> <radius> <amount> [height|layer 1-4]",
+        c["sculpt"] = {"sculpt <raise|lower|smooth|flatten|hole|fill|paint> <x> <z> <radius> <amount> [height|layer 1-4]",
                        "Use a terrain brush once, in the terrain's own meters", 5, [this, editing](Words a) {
                            editing();
                            int tool = 0;
@@ -1223,12 +1314,12 @@
                            editTerrain([](Terrain& t) { t.paintBySlope(); });
                            print("Painted by slope");
                        }};
-        c["plants"] = {"plants <object> [spacing] [smallest] [largest] [steepest] [distance] [trunk]", "Let the terrain have copies of an object as plants", 1,
+        c["plants"] = {"plants <object> [spacing] [smallest] [largest] [steepest] [distance] [trunk] [sway]", "Let the terrain have copies of an object as plants", 1,
                        [this, editing](Words a) {
                            editing();
                            Terrain::Kind k{objectNamed(a[0])};
-                           float* fields[] = {&k.spacing, &k.smallest, &k.largest, &k.steep, &k.distance, &k.trunk};
-                           for (size_t i = 1; i < a.size() && i < 7; i++)
+                           float* fields[] = {&k.spacing, &k.smallest, &k.largest, &k.steep, &k.distance, &k.trunk, &k.sway};
+                           for (size_t i = 1; i < a.size() && i < 8; i++)
                                *fields[i - 1] = number(a[i]);
                            addKind(k);
                            print("Plant {} is {}", brushKind + 1, a[0]);

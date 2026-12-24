@@ -160,7 +160,7 @@ int appendObjects(Level& level, std::vector<Object> objects) {
     return first;
 }
 // Without the objects that move with a listed ancestor already.
-static std::vector<int> topmost(const Level& level, const std::vector<int>& objects) {
+std::vector<int> topmost(const Level& level, const std::vector<int>& objects) {
     std::set<int> listed(objects.begin(), objects.end());
     std::vector<int> tops;
     for (int i : listed) {

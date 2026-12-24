@@ -129,13 +129,9 @@ Project Project::load(const fs::path& path) {
 void Project::save() {
     checkName(name);
     auto target = file.extension() == ".aqua-proj" ? file : folder / (name + ".aqua-proj");
-    auto temp = target;
-    temp += ".tmp"; // The old file stays whole until the new one is complete.
-    std::ofstream f(temp);
-    f.exceptions(std::ios::failbit | std::ios::badbit);
+    std::ostringstream f;
     f << "PROJECT1\n" << std::quoted(name) << "\n" << std::quoted(level) << "\n";
-    f.close();
-    fs::rename(temp, target);
+    writeFile(target, f.str());
     file = target;
     fs::remove(folder / "project.engine"); // Only after the new file is complete.
 }
@@ -440,16 +436,11 @@ std::vector<RecentProject> readRecent(const fs::path& file) {
 }
 void writeRecent(const fs::path& file, const std::vector<RecentProject>& list) {
     fs::create_directories(file.parent_path());
-    auto temp = file;
-    temp += ".tmp";
-    {
-        std::ofstream f(temp);
-        f.exceptions(std::ios::failbit | std::ios::badbit);
-        f << "RECENT1\n";
-        for (auto& r : list)
-            f << std::quoted(r.folder.string()) << " " << std::quoted(r.name) << " " << r.opened << "\n";
-    }
-    fs::rename(temp, file);
+    std::ostringstream f;
+    f << "RECENT1\n";
+    for (auto& r : list)
+        f << std::quoted(r.folder.string()) << " " << std::quoted(r.name) << " " << r.opened << "\n";
+    writeFile(file, f.str());
 }
 std::vector<RecentProject> touchRecent(std::vector<RecentProject> list, const Project& project) {
     std::erase_if(list, [&](auto& r) { return fs::path(r.folder).lexically_normal() == project.folder; });

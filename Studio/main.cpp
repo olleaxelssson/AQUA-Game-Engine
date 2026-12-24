@@ -209,6 +209,11 @@ struct Studio : entry::AppI {
         std::string path, before, after;
     };
     std::vector<FileStep> fileSteps;
+    struct View { // Of the editor camera, kept under a number key.
+        Vec3 target;
+        float angle, elevation, distance;
+        bool flat;
+    };
     struct Scene {
         int id = 0;
         Level level;
@@ -222,6 +227,7 @@ struct Studio : entry::AppI {
         int plantLimit = int(Terrain::mostPlants);
         GrassSettings grass;
         std::vector<FileStep> fileSteps;
+        std::array<std::optional<View>, 9> views;
         bool dirty() const { return revision != savedRevision; }
     };
     std::vector<Scene> scenes{Scene{}};
@@ -469,7 +475,7 @@ struct Studio : entry::AppI {
     }
     Scene stash() {
         return {scenes[active].id, std::move(level), std::move(undo), std::move(redo), file, selected, selection,
-                revision, savedRevision, autosavedRevision, camera, angle, elevation, distance, plantLimit, grass, std::move(fileSteps)};
+                revision, savedRevision, autosavedRevision, camera, angle, elevation, distance, plantLimit, grass, std::move(fileSteps), views};
     }
     void restore(Scene scene, bool load = true) {
         finishShapeEdit();
@@ -487,6 +493,7 @@ struct Studio : entry::AppI {
         camera = scene.camera;
         angle = scene.angle;
         elevation = scene.elevation;
+        views = scene.views;
         distance = scene.distance;
         plantLimit = scene.plantLimit;
         grass = scene.grass;
@@ -814,13 +821,17 @@ struct Studio : entry::AppI {
         message = "Opened " + file;
         info("studio", "Opened {}", file);
     }
-    void setTexture(const std::string& path) {
+    void setTexture(const std::string& path) { // Of the selection. Empty: none.
         if (level.objects.empty())
             throw std::runtime_error("Select an object before dropping a texture");
         Level next = level;
-        next.objects[selected].material.texture = path;
+        const auto keep = selection;
+        for (int i : chosen())
+            if (!next.objects[i].terrain)
+                next.objects[i].material.texture = path;
         replace(std::move(next), selected);
-        message = "Applied " + fs::path(path).filename().string();
+        selection = keep;
+        message = path.empty() ? "Removed the texture" : "Applied " + fs::path(path).filename().string();
     }
     void importModel(const std::string& path) {
         auto ext = extension(path);
@@ -933,12 +944,60 @@ struct Studio : entry::AppI {
         removeObjects(next, ids);
         replace(std::move(next), std::max(0, std::min(ids.front() - 1, int(next.objects.size()) - 1)));
     }
+    void group() { // Puts the selection in a new, empty object at its middle.
+        if (sim || level.objects.empty())
+            return;
+        Level next = level;
+        auto ids = topmost(level, chosen());
+        const auto poses = level.matrices();
+        Object o;
+        o.name = "Group", o.model.clear();
+        o.parent = level.objects[ids[0]].parent;
+        Vec3 middle{};
+        for (int i : ids) {
+            middle = middle + Vec3{poses[i].m[12], poses[i].m[13], poses[i].m[14]} * (1.f / ids.size());
+            if (level.objects[i].parent != o.parent)
+                o.parent = -1;
+        }
+        int made = int(next.objects.size());
+        attempt([&] {
+            next.objects.push_back(o);
+            next.objects.back().parent = -1, next.objects.back().transform.position = middle;
+            const auto to = reparentObjects(next, {made}, o.parent);
+            for (int& i : ids)
+                i = to[i];
+            made = to[made];
+            made = reparentObjects(next, ids, made)[made];
+            next.validate();
+            replace(std::move(next), made);
+            message = std::format("Grouped {} objects", ids.size());
+        });
+    }
     void focus() {
         if (level.objects.empty())
             return;
         auto m = (sim ? sim->matrices() : level.matrices())[selected];
         camera.target = {m.m[12], m.m[13], m.m[14]};
         distance = selectedTerrain() ? std::min(150.f, selectedTerrain()->size * .8f) : 6;
+    }
+    std::array<std::optional<View>, 9> views;
+    void keepView(int k) {
+        views[k] = View{camera.target, angle, elevation, distance, flatLook};
+        message = std::format("Kept this view. Press {} to come back", k + 1);
+    }
+    void goToView(int k) {
+        if (!views[k])
+            return void(message = std::format("No view {} yet. Press Ctrl+{} to keep this one", k + 1, k + 1));
+        camera.target = views[k]->target, angle = views[k]->angle, elevation = views[k]->elevation;
+        distance = views[k]->distance, flatLook = views[k]->flat;
+    }
+    bool viewKeys(bool keep) {
+        for (int k = 0; k < 9; k++)
+            if (ui::IsKeyPressed(ImGuiKey(ImGuiKey_1 + k), false)) {
+                keep ? keepView(k) : goToView(k);
+                return true;
+            }
+        return false;
     }
     void viewFrom(Vec3 eye, Vec3 look) { // Turns the editor camera to it.
         auto d = look - eye;
@@ -1024,6 +1083,10 @@ struct Studio : entry::AppI {
             travel(redo, undo);
         else if (ctrl && ui::IsKeyPressed(ImGuiKey_D, false))
             duplicate();
+        else if (ctrl && ui::IsKeyPressed(ImGuiKey_G, false))
+            group();
+        else if (!sim && viewKeys(ctrl))
+            return;
         else if (ui::IsKeyPressed(ImGuiKey_Delete, false))
             remove();
         else if (!ctrl && ui::IsKeyPressed(ImGuiKey_F, false))
@@ -1730,6 +1793,9 @@ struct Studio : entry::AppI {
                 if (std::string(kind) == "image" && ui::MenuItem("Edit pixels"))
                     attempt([&] { openArt(path); });
                 check.mark("edit pixels");
+                if (ui::MenuItem("Select objects that use it", nullptr, false, !sim))
+                    selectUsers(path);
+                check.mark("select users");
                 if (ui::MenuItem("Inspect dependencies"))
                     inspect(path);
                 check.mark("inspect asset");
@@ -1866,13 +1932,77 @@ struct Studio : entry::AppI {
             ui::SetItemTooltip("%s  /  %c", label, "XYZ"[i]);
         });
     }
+    // What the Inspector changed on the primary object goes to the rest of the selection, field by field.
+    void shareEdit(const Object& was) {
+        const Object now = level.objects[selected];
+        Level next = level;
+        bool any = false;
+        for (int i : chosen()) {
+            if (i == selected)
+                continue;
+            auto& o = next.objects[i];
+            auto each = [&](auto... get) {
+                (..., [&] {
+                    if (!(get(was) == get(now)))
+                        get(o) = get(now), any = true;
+                }());
+            };
+#define FIELD(name) [](auto& x) -> auto& { return x.name; }
+            each(FIELD(visible), FIELD(cast));
+            each(FIELD(transform.rotation.x), FIELD(transform.rotation.y), FIELD(transform.rotation.z));
+            each(FIELD(transform.scale.x), FIELD(transform.scale.y), FIELD(transform.scale.z));
+            each(FIELD(materialFile), FIELD(material.color.r), FIELD(material.color.g), FIELD(material.color.b), FIELD(material.metallic), FIELD(material.roughness));
+            each(FIELD(material.texture), FIELD(material.surface), FIELD(material.normal), FIELD(material.occlusion), FIELD(material.emission));
+            each(FIELD(material.emissive.r), FIELD(material.emissive.g), FIELD(material.emissive.b), FIELD(material.normalScale), FIELD(material.occlusionStrength));
+            if (!o.terrain && !now.terrain)
+                each(FIELD(impostor), FIELD(body), FIELD(trigger), FIELD(collider));
+            each(FIELD(physicsFile), FIELD(mass), FIELD(friction), FIELD(bounce), FIELD(layer), FIELD(collides));
+            if (!o.sound.file.empty())
+                each(FIELD(sound.start), FIELD(sound.loop), FIELD(sound.channel), FIELD(sound.volume), FIELD(sound.reach), FIELD(sound.vary));
+#undef FIELD
+            o.transform.scale = allowedScale(o, o.transform.scale);
+            if (was.components.size() != now.components.size())
+                continue; // Added or removed: that is for the primary alone.
+            for (size_t k = 0; k < now.components.size(); k++) {
+                auto &a = was.components[k], &b = now.components[k];
+                auto same = std::ranges::find(o.components, b.type, &Component::type);
+                if (a == b || a.type != b.type || same == o.components.end())
+                    continue;
+                for (auto& [field, value] : b.values)
+                    if (auto old = a.values.find(field); old == a.values.end() || old->second != value)
+                        same->values[field] = value;
+                if (a.file != b.file)
+                    same->file = b.file;
+                if (a.text != b.text)
+                    same->text = b.text;
+                any = true;
+            }
+        }
+        if (!any)
+            return;
+        try {
+            next.validate();
+            level = std::move(next);
+        } catch (const std::exception& e) {
+            message = "Only " + now.name + " changed: " + e.what();
+        }
+    }
     void inspector() {
+        std::optional<Object> was;
+        if (!sim && selection.size() > 1 && !level.objects.empty())
+            was = level.objects[selected];
+        const int primary = selected;
+        inspectorFields();
+        if (was && selection.size() > 1 && selected == primary) // Else something replaced the scene.
+            shareEdit(*was);
+    }
+    void inspectorFields() {
         ui::PushItemWidth(-1);
         if (!level.objects.empty()) {
             auto& o = level.objects[selected];
             auto& t = o.transform;
             if (selection.size() > 1)
-                ui::TextDisabled("%d selected. Fields edit %s.", int(selection.size()), o.name.c_str());
+                ui::TextWrapped("%d selected. A change goes to all of them, but not the name or the position.", int(selection.size()));
             if (sim) {
                 ui::PushFont(strong, 0);
                 ui::TextUnformatted(o.name.c_str());
@@ -2044,9 +2174,7 @@ struct Studio : entry::AppI {
                         auto tex = droppedAsset(true);
                         ui::EndDragDropTarget();
                         if (tex && std::string(assetKind(extension(*tex)) ? assetKind(extension(*tex)) : "") == "image") {
-                            Level next = level;
-                            next.objects[selected].material.texture = *tex;
-                            replace(std::move(next), selected);
+                            setTexture(*tex);
                             ui::PopItemWidth();
                             return;
                         }
@@ -2054,9 +2182,7 @@ struct Studio : entry::AppI {
                     if (pickTexture) {
                         auto tex = pickFile(images);
                         if (!tex.empty()) {
-                            Level next = level;
-                            next.objects[selected].material.texture = tex;
-                            replace(std::move(next), selected);
+                            setTexture(tex);
                             ui::PopItemWidth();
                             return;
                         }
@@ -2064,9 +2190,7 @@ struct Studio : entry::AppI {
                     if (!o.terrain && !m.texture.empty())
                         ui::SameLine();
                     if (!o.terrain && !m.texture.empty() && flatButton("Clear")) {
-                        Level next = level;
-                        next.objects[selected].material.texture = "";
-                        replace(std::move(next), selected);
+                        setTexture("");
                         ui::PopItemWidth();
                         return;
                     }
@@ -2245,13 +2369,24 @@ struct Studio : entry::AppI {
                 level.lights.push_back(l);
             }
         }
-        if (section("Rendering")) {
+        const bool renderingShown = section("Rendering");
+        check.mark("rendering");
+        if (renderingShown) {
             auto& look = level.look; // Saved in the level.
             slider("##exposure", &look.exposure, .1f, 8, "Exposure  %.2f", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
             changed();
             slider("##bloom", &look.bloom, 0, 1, "Bloom  %.2f", ImGuiSliderFlags_AlwaysClamp);
             changed();
             slider("##threshold", &look.threshold, 0, 8, "Bloom threshold  %.2f", ImGuiSliderFlags_AlwaysClamp);
+            changed();
+            slider("##contrast", &look.contrast, .5f, 2, "Contrast  %.2f", ImGuiSliderFlags_AlwaysClamp);
+            changed();
+            slider("##saturation", &look.saturation, 0, 2, "Saturation  %.2f", ImGuiSliderFlags_AlwaysClamp);
+            changed();
+            slider("##vignette", &look.vignette, 0, 1, "Dark corners  %.2f", ImGuiSliderFlags_AlwaysClamp);
+            changed();
+            field("Tint");
+            ui::ColorEdit3("##grade", &look.tint.r);
             changed();
             tick("FXAA", &look.antialias);
             changed();
@@ -2335,6 +2470,11 @@ struct Studio : entry::AppI {
         auto operation = tool == 1 ? (flat ? ImGuizmo::TRANSLATE_X | ImGuizmo::TRANSLATE_Y : ImGuizmo::TRANSLATE) : tool == 2 ? (flat ? ImGuizmo::ROTATE_Z : ImGuizmo::ROTATE)
                                                                                                                    : (flat ? ImGuizmo::SCALE_X | ImGuizmo::SCALE_Y : ImGuizmo::SCALE);
         auto local = poses[selected];
+        if (check.enabled) {
+            Matrix seen, world;
+            bx::mtxMul(seen.m, local.m, view.m), bx::mtxMul(world.m, seen.m, projection.m);
+            check.where["gizmo"] = {vx + vw * (.5f + world.m[12] / world.m[15] / 2), vy + vh * (.5f - world.m[13] / world.m[15] / 2)};
+        }
         // Snap steps: meters, degrees or scale factor. Ctrl inverts the Snap setting while dragging.
         float step = tool == 1 ? snapMove : tool == 2 ? snapAngle : snapScale, steps[3] = {step, step, step};
         bool snapping = snap != ui::GetIO().KeyCtrl;

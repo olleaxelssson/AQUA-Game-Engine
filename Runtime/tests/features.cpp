@@ -1524,9 +1524,62 @@ static int followers(const fs::path& assets) {
     std::cout << "Bones, moving meshes and one-way floors passed\n";
     return 0;
 }
+static int viewsAndLooks() {
+    { // A Camera with a channel takes the view while it is on, and gives it back.
+        Level l;
+        auto wide = thing("Wide", {0, 5, -10}, {1, 1, 1}, Body::None, {{"Camera", {{"angle", 70}}}}), room = thing("Room", {3, 1, 0}, {1, 1, 1}, Body::None, {{"Camera", {{"angle", 40}, {"channel", 2}}}});
+        room.transform.rotation.y = -pi / 2; // Toward +X.
+        for (auto* o : {&wide, &room})
+            o->model.clear();
+        l.objects = {wide, room};
+        Physics sim(l);
+        Components parts(l, sim);
+        const auto first = parts.view(nullptr, 0, 0, 90);
+        CHECK(first && first->fov == 70 && length(first->eye - Vec3{0, 5, -10}) < .001f && length(first->target - Vec3{0, 5, -9}) < .001f)
+        parts.send(2, true);
+        const auto second = parts.view(nullptr, 0, 0, 90);
+        CHECK(second->fov == 40 && length(second->eye - Vec3{3, 1, 0}) < .001f && length(second->target - Vec3{4, 1, 0}) < .001f)
+        parts.send(2, false);
+        CHECK(parts.view(nullptr, 0, 0, 90)->fov == 70)
+        parts.show(0, false);
+        CHECK(!parts.view(nullptr, 0, 0, 90))
+    }
+    { // A lamp in a 2D level: a wall to its right stops the light, and its own body does not.
+        Level l = flatLevel(Plane::Side);
+        auto lamp = thing("Torch", {1, 2, 0}, {.5f, .5f, 1}, Body::Fixed, {{"Lamp", {{"shadows", 1}, {"range", 20}}}}), wall = thing("Wall", {6, 2, 0}, {2, 4, 1}, Body::Fixed);
+        lamp.model = wall.model = "@box";
+        l.objects = {lamp, wall};
+        Physics sim(l);
+        Components parts(l, sim);
+        auto found = parts.lamps(sim.matrices());
+        CHECK(found.size() == 1 && found[0].stops.size() == 256)
+        CHECK(std::abs(found[0].stops[128] - 4) < .02f && found[0].stops[0] > 1e8f && found[0].stops[192] > 1e8f && found[0].stops[64] > 1e8f)
+        parts.set(0, "Lamp", "shadows", 0);
+        CHECK(parts.lamps(sim.matrices())[0].stops.empty())
+    }
+    { // What the level file keeps of the look, the pitch and the wind.
+        const auto file = fs::absolute("looks.level");
+        Level l;
+        l.objects = {thing("Tree", {}, {1, 1, 1}, Body::None), thing("Ground", {}, {1, 1, 1}, Body::None)};
+        l.objects[1].model = "@terrain";
+        auto ground = std::make_shared<Terrain>(32, 64.f);
+        ground->kinds = {{0, 3}, {0, 5}}, ground->kinds[1].sway = .25f;
+        l.objects[1].terrain = ground;
+        l.objects[0].sound = {"step.wav"}, l.objects[0].sound.vary = .1f;
+        l.look.contrast = 1.2f, l.look.saturation = .5f, l.look.vignette = .3f, l.look.tint = {1, .9f, .8f};
+        l.save(file);
+        const auto back = Level::load(file);
+        CHECK(back.look == l.look && back.objects[0].sound.vary == .1f && back.objects[1].terrain->kinds == ground->kinds)
+        l.look.contrast = -1;
+        CHECK(rejects([&] { l.save(file); }) && Level::load(file).look.contrast == 1.2f)
+        fs::remove(file);
+    }
+    std::cout << "Cameras, 2D shadows and looks passed\n";
+    return 0;
+}
 int main(int argc, char** argv) {
     try {
-        return physicsMaterials() || detailGroups() || particles() || configurableJoints() || ragdoll(argc > 1 ? argv[1] : "Runtime/assets") || screens() || navigation() || stories() || words() || growth() || bones() || movingParts() || flatLevels() || flatGames(argc > 1 ? argv[1] : "Runtime/assets") || followers(argc > 1 ? argv[1] : "Runtime/assets");
+        return viewsAndLooks() || physicsMaterials() || detailGroups() || particles() || configurableJoints() || ragdoll(argc > 1 ? argv[1] : "Runtime/assets") || screens() || navigation() || stories() || words() || growth() || bones() || movingParts() || flatLevels() || flatGames(argc > 1 ? argv[1] : "Runtime/assets") || followers(argc > 1 ? argv[1] : "Runtime/assets");
     } catch (const std::exception& e) {
         std::cerr << "Unexpected exception: " << e.what() << "\n";
         return 1;

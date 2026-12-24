@@ -688,6 +688,11 @@
         ui::SetNextItemWidth(-1);
         slider("##volume", &s.volume, 0, 1, "Volume  %.2f", ImGuiSliderFlags_AlwaysClamp);
         changed();
+        ui::SetNextItemWidth(-1);
+        slider("##vary", &s.vary, 0, .5f, s.vary > 0 ? "Pitch varies  %.2f" : "Always the same pitch", ImGuiSliderFlags_AlwaysClamp);
+        changed();
+        check.mark("vary");
+        ui::SetItemTooltip("Each start is a little higher or lower, so that steps and hits do not sound the same.");
         bool everywhere = s.reach <= 0;
         if (tick("Same everywhere", &everywhere))
             s.reach = everywhere ? 0.f : 20.f;

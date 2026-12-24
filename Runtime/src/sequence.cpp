@@ -152,13 +152,7 @@ void Sequence::save(const std::filesystem::path& file) const {
     for (auto& l : lines)
         if (l.speaker.empty()) // Loading would take the first word as the speaker.
             throw std::runtime_error(std::format("Give the line at {:.6g} s a speaker", l.start));
-    auto temp = file;
-    temp += ".tmp";
-    std::ofstream f(temp);
-    f.exceptions(std::ios::failbit | std::ios::badbit);
-    f << content;
-    f.close();
-    std::filesystem::rename(temp, file);
+    writeFile(file, content);
 }
 Sequence::Frame Sequence::sample(float time) const {
     Frame out;

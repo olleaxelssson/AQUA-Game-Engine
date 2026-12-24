@@ -5,7 +5,7 @@
 namespace engine {
 namespace {
 struct Out {
-    std::ofstream f;
+    std::ostringstream f;
     void put(float v) { f << v << " "; }
     void put(Vec3 v) { put(v.x), put(v.y), put(v.z); }
     void put(const Progress::Part& p) {
@@ -157,10 +157,7 @@ struct In {
 void Progress::save(const std::filesystem::path& file) const {
     if (file.has_parent_path())
         std::filesystem::create_directories(file.parent_path());
-    auto temp = file;
-    temp += ".new";
-    Out out{std::ofstream(temp)};
-    out.f.exceptions(std::ios::failbit | std::ios::badbit);
+    Out out;
     out.f << std::setprecision(9) << "PROGRESS1\n" << std::quoted(game) << " " << std::quoted(level) << "\n";
     out.put(feet), out.put(home), out.put(yaw);
     out.f << "\n" << kept.size() << "\n";
@@ -170,8 +167,7 @@ void Progress::save(const std::filesystem::path& file) const {
     for (auto& l : left)
         out.f << "\nLEFT " << std::quoted(l.level), out.state(l);
     out.f << "\nEND\n";
-    out.f.close();
-    std::filesystem::rename(temp, file);
+    writeFile(file, out.f.str());
 }
 Progress Progress::load(const std::filesystem::path& file) {
     In in{std::istringstream(readText(file))};

@@ -39,7 +39,7 @@ struct EditorCheck {
         // Modifiers ride on key events; Key::None carries them for clicks. Keys go up unless pressed below.
         inputSetKeyState(entry::Key::None, 0, false);
         for (auto k : {entry::Key::KeyK, entry::Key::Space, entry::Key::KeyD, entry::Key::Delete, entry::Key::KeyS,
-                       entry::Key::Return, entry::Key::KeyC, entry::Key::KeyV})
+                       entry::Key::Return, entry::Key::KeyC, entry::Key::KeyV, entry::Key::KeyG})
             inputSetKeyState(k, 0, false);
         auto ctrl = uint8_t(entry::Modifier::LeftCtrl), shift = uint8_t(entry::Modifier::LeftShift);
         // Press on frame at + 1, release on at + 3. A double click repeats that on at + 4 and at + 6.
@@ -281,9 +281,9 @@ struct EditorCheck {
                         inputChar(1, ch);
                     }
                 inputSetKeyState(entry::Key::Return, 0, frame == now + 5);
-            } else if (s == "key:ctrl+C" || s == "key:ctrl+V") {
+            } else if (s == "key:ctrl+C" || s == "key:ctrl+V" || s == "key:ctrl+G") {
                 if (frame == now + 1 || frame == now + 2)
-                    inputSetKeyState(s.back() == 'C' ? entry::Key::KeyC : entry::Key::KeyV, ctrl, true);
+                    inputSetKeyState(s.back() == 'C' ? entry::Key::KeyC : s.back() == 'G' ? entry::Key::KeyG : entry::Key::KeyV, ctrl, true);
             } else if (s == "key:Tab" || s == "key:E")
                 inputSetKeyState(s == "key:E" ? entry::Key::KeyE : entry::Key::Tab, 0, frame > now && frame < now + 5);
             else if (s == "close window") {

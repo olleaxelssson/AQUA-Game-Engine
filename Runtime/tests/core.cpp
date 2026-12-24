@@ -786,6 +786,16 @@ int run(int argc, char** argv) {
             parts.set(2, "Lamp", "intensity", 4);
             CHECK(parts.lamps(lit.matrices())[0].intensity == 4)
         }
+        {
+            auto& eye = lit.objects[4].components.at(0);
+            CHECK(eye.type == "Camera" && std::abs(eye.values.at("angle") - 40.107f) < .01f)
+            Physics sim(lit);
+            Components parts(sim);
+            CHECK(!parts.eye()) // The view of a file waits until something asks for it.
+            parts.set(4, "Camera", "on", 1);
+            auto seen = parts.view(nullptr, 0, 0, 0);
+            CHECK(seen && close(seen->eye, {5, 1, 0}) && close(seen->target, {4, 1, 0}) && std::abs(seen->fov - 40.107f) < .01f)
+        }
         CHECK(lit.objects.size() == 5 && lit.objects[4].name == "Eye" && lit.objects[4].model.empty())
         auto eye = lit.matrices()[4];
         CHECK(close({eye.m[12], eye.m[13], eye.m[14]}, {5, 1, 0}) && close({eye.m[8], eye.m[9], eye.m[10]}, {-1, 0, 0}))
@@ -3426,6 +3436,44 @@ int run(int argc, char** argv) {
                 CHECK(broken.playing() == 0)
                 fs::remove("long.wav");
             }
+            { // Pitch: twice as fast is over in half the time, and at a third of the way between two samples it has a third of their step.
+                wav("ramp.wav", 1, 44100, 16, 44100, [](int i, int) { return i / 44100. * .9; });
+                Level l;
+                l.objects = {thing("Ramp", {}, {1, 1, 1}, Body::None, {})};
+                l.objects[0].sound = {"ramp.wav", SoundSource::Start::Script, false, 1, 1, 0};
+                Physics sim(l);
+                Components parts(l, sim);
+                auto after = [&](Sounds& s, int frames) {
+                    std::vector<float> out(size_t(frames) * 2);
+                    s.mix(out.data(), frames);
+                    return out[size_t(frames) * 2 - 2];
+                };
+                Sounds sounds(l, false);
+                sounds.update(parts, sim.matrices(), {});
+                for (float pitch : {.5f, 1.f, 1.5f}) {
+                    sounds.play(0, 1, 0, pitch);
+                    CHECK(std::abs(after(sounds, 22050) - pitch * .45f) < .001f && sounds.playing() == 1)
+                    after(sounds, int(22050 * (2 / pitch - 1)) + 2);
+                    CHECK(sounds.playing() == 0)
+                }
+                parts.play(0, 1, 0, 1), parts.loudness(0, 1, 2); // A script changes the pitch of a sound that plays, and its loudness alone.
+                sounds.update(parts, sim.matrices(), {});
+                parts.loudness(0, 1);
+                sounds.update(parts, sim.matrices(), {});
+                CHECK(std::abs(after(sounds, 11025) - .45f) < .001f)
+                l.objects[0].sound.vary = .2f;
+                std::set<float> heights;
+                for (int i = 0; i < 20; i++) {
+                    Sounds again(l, false);
+                    again.update(parts, sim.matrices(), {});
+                    for (int k = 0; k <= i; k++)
+                        again.play(0), after(again, 60000);
+                    again.play(0);
+                    heights.insert(after(again, 22050));
+                }
+                CHECK(heights.size() > 15 && *heights.begin() > .359f && *heights.rbegin() < .541f && *heights.rbegin() - *heights.begin() > .08f)
+                fs::remove("ramp.wav");
+            }
             Camera ear;
             ear.eye = {0, 1, 0}, ear.target = {0, 1, 1};
             auto hear = [&](Sounds& s) { // The second block: the first one fades to the new place.
@@ -3706,6 +3754,37 @@ int run(int argc, char** argv) {
             for (int i = 0; i < 600; i++)
                 walker.move({0, walker.grounded() ? -1.f : -12.f, 0}, 1 / 60.f);
             CHECK(walker.grounded() && std::abs(walker.feet().y - (t.height((walker.feet().x - 5) / 1.5f, (walker.feet().z - 2) / 1.25f) * 2 - 3)) < .3f)
+        }
+        { // A hole: rays, the drawn ground and a body go through it, and nothing else changes.
+            auto cut = t;
+            cut.kinds = {{0, 3}}, cut.plants = {{0, 0, 0, 1, 0}, {20, 20, 0, 1, 0}};
+            cut.apply({Terrain::Brush::Kind::Hole, 0, 0, 5, 1});
+            auto open = world;
+            open.objects[0].terrain = std::make_shared<Terrain>(cut);
+            open.objects[0].terrain = [&] { auto bare = cut; bare.kinds.clear(), bare.plants.clear(); return std::make_shared<Terrain>(bare); }();
+            CHECK(cut.heights == t.heights && cut.plants.size() == 1 && cut.plants[0].x == 20)
+            CHECK(!cut.raycast({0, 100, 0}, {0, -1, 0}) && cut.raycast({0, 100, 0}, {0, -1, 0}, true) && cut.raycast({20, 100, 20}, {0, -1, 0}))
+            Physics physics(open);
+            CHECK(!physics.raycast({5, 60, 2}, {0, -1, 0}, 200) && physics.raycast({5 + 20 * 1.5f, 60, 2 + 20 * 1.25f}, {0, -1, 0}, 200))
+            Character faller(physics, {5, 40, 2});
+            for (int i = 0; i < 300; i++)
+                faller.move({0, -12, 0}, 1 / 60.f);
+            CHECK(!faller.grounded() && faller.feet().y < -10)
+            auto mesh = cut.mesh();
+            size_t gone = 0;
+            for (size_t i = 0; i < mesh.size(); i += 3)
+                gone += length(mesh[i].pos - mesh[i + 1].pos) == 0;
+            CHECK(mesh.size() == t.mesh().size() && gone > 8 && gone < 200)
+            auto file = std::filesystem::temp_directory_path() / "engine-holes-test.level";
+            open.save(file);
+            CHECK(Level::load(file).objects[0].terrain->holes == cut.holes)
+            std::filesystem::remove(file);
+            cut.kinds = {{0, 1}};
+            CHECK(cut.plant(0, 0, 0, 2, 4, 1) == 0)
+            cut.apply({Terrain::Brush::Kind::Hole, 0, 0, 20, 0});
+            CHECK(cut.holes.empty() && cut.raycast({0, 100, 0}, {0, -1, 0}))
+            cut.apply({Terrain::Brush::Kind::Hole, .3f, .3f, .01f, 1}); // The smallest brush still reaches a point.
+            CHECK(!cut.holes.empty())
         }
         auto file = std::filesystem::temp_directory_path() / "engine-terrain-test.level";
         world.objects.push_back({});

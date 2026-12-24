@@ -17,6 +17,8 @@ A terrain is a square field of heights with four painted layers. Objects collide
 - To select and move objects, clear **Brush in the 3D view**, or show another tab in front of Terrain.
 - **Make hills** replaces all heights. **Paint by slope** replaces all paint.
 
+- **Hole** opens the ground, for a cave or a cellar. Put a model with an exact mesh shape below it. Things fall through a hole, and its plants go away. **Fill** closes it. Shift swaps the two. The edge of a hole follows the cells.
+
 ## Plants
 
 A terrain can have up to 200,000 plants: copies of a few objects that stand on the ground. They follow the heights when you change them. They do not count against the limit of 8,192 objects in a level.
@@ -25,13 +27,15 @@ A terrain can have up to 200,000 plants: copies of a few objects that stand on t
 2. Select the terrain. In the Terrain window, open **Add a plant...** and select the object. A terrain has at most 16 different plants.
 3. Set the spacing, the sizes and the steepest ground.
 4. To make the plants stop players and objects, set **Solid trunk** to the radius of the trunk in meters. 0: everything goes through.
-5. Hold the left mouse button and move over the terrain. Hold Shift to remove plants. Or click **Fill terrain**.
-6. To hide the object itself, click its eye in the Scene panel. Its plants stay.
+5. To make the plants move in the wind, set **Sways in the wind**: how far the top moves, as a part of the height. Use 0.03 for a tree and 0.15 for a bush.
+6. Hold the left mouse button and move over the terrain. Hold Shift to remove plants. Or click **Fill terrain**.
+7. To hide the object itself, click its eye in the Scene panel. Its plants stay.
 
 - The children of the object are part of the plant.
 - A solid trunk is an upright cylinder, as high as the plant. It grows with the size of each plant. Branches and leaves are not solid.
 - A change to the object changes all its plants.
 - **Drawn to** is the distance where the plants stop. They shrink in the last 15% of it. Use a short distance for grass.
+- Plants sway while the game plays. Impostors and solid trunks stand still.
 - If you delete the object, its plants also go away. Undo brings them back.
 - To save time, clear **Cast shadow** on small plants.
 
@@ -45,7 +49,8 @@ A terrain can have up to 200,000 plants: copies of a few objects that stand on t
 | `sculpt raise 10 -5 8 3` | Raise at x 10, z -5, with a radius of 8 m, by 3 m |
 | `sculpt flatten 0 0 12 1 4` | Flatten fully to a height of 4 m |
 | `sculpt paint 0 0 12 1 2` | Paint fully with layer 2 |
-| `plants Tree 4 0.7 1.4 0.5 600 0.3` | Use the object Tree as a plant: 4 m apart, 0.7 to 1.4 times its size, on slopes to 0.5, drawn to 600 m, with a solid trunk of 0.3 m |
+| `sculpt hole 0 0 5 1` | Open the ground in a circle of 5 m. `sculpt fill 0 0 5 1` closes it |
+| `plants Tree 4 0.7 1.4 0.5 600 0.3 0.03` | Use the object Tree as a plant: 4 m apart, 0.7 to 1.4 times its size, on slopes to 0.5, drawn to 600 m, with a solid trunk of 0.3 m, and a sway of 0.03 |
 | `plant 1 0 0 50 2 7` | Plant number 1 in a circle of 50 m, with density 2 and seed 7 |
 | `unplant all 0 0 10` | Remove all plants in a circle of 10 m |
 | `layer 1 grass.png 4` | Set the texture of layer 1. `none` removes it |
@@ -53,7 +58,7 @@ A terrain can have up to 200,000 plants: copies of a few objects that stand on t
 ## Limits
 
 - A side has 32, 64, 128 or 256 cells, and 8 to 4096 m. A large field with few cells has coarse ground.
-- Terrain cannot have caves or overhangs. Use a model with an exact mesh shape for these.
+- Terrain cannot have caves or overhangs. Make a hole, and use a model with an exact mesh shape for these.
 - Terrain cannot be dynamic or a trigger.
 - The whole field is drawn with full detail at each distance.
 - The heights are in the level file. A field with 256 cells adds about 1.2 MB.

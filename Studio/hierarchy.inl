@@ -19,6 +19,12 @@
             return {"person", thing};
         return !o.sound.file.empty() ? std::pair{"sound", thing} : std::pair{"folder", 0xe0b85cu};
     }
+    // The search of the list: a part of the name, or t: and a part of a component's type.
+    static bool fits(const Object& o, const char* filter) {
+        if (!std::string_view(filter).starts_with("t:"))
+            return matches(o.name, filter);
+        return std::any_of(o.components.begin(), o.components.end(), [&](auto& c) { return matches(c.type, filter + 2); });
+    }
     // The items that add an object: below the list, and in the menu of an object, where the new one goes into that object.
     void addItems(std::function<void()>& run, int parent = -1) {
         auto item = [&](const char* name, const char* help, std::function<void()> action) {
@@ -62,6 +68,7 @@
         ui::SetNextItemWidth(*sceneFilter ? -ui::GetFrameHeight() - ui::GetStyle().ItemSpacing.x : -1.f);
         searchBox("##objects", "Find object...", sceneFilter, sizeof(sceneFilter));
         check.mark("find object");
+        ui::SetItemTooltip("A part of the name. t:Lamp shows the objects with a Lamp");
         if (*sceneFilter) {
             ui::SameLine();
             if (button("##clear", "close"))
@@ -85,7 +92,7 @@
         while (!stack.empty()) {
             auto [i, depth] = stack.back();
             stack.pop_back();
-            if (i != root && matches(level.objects[i].name, sceneFilter))
+            if (i != root && fits(level.objects[i], sceneFilter))
                 rows.push_back({i, depth});
             if (!*sceneFilter && folded.contains(i))
                 continue;

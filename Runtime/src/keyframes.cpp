@@ -116,12 +116,6 @@ Keyframes Keyframes::load(const std::filesystem::path& file) {
 void Keyframes::save(const std::filesystem::path& file) const {
     auto content = text();
     parse(content, file.filename().string());
-    auto temp = file;
-    temp += ".tmp";
-    std::ofstream f(temp);
-    f.exceptions(std::ios::failbit | std::ios::badbit);
-    f << content;
-    f.close();
-    std::filesystem::rename(temp, file);
+    writeFile(file, content);
 }
 } // namespace engine

@@ -2,6 +2,27 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-24 (124) — Fifteen steps: many objects at once, holes in the ground, and plants in the wind
+
+- **One edit for the whole selection.** A field that you change in the Inspector changes in each selected object. Each keeps its other values, name and position.
+- **Group** (Ctrl+G) puts the selection in a new object. An object with a body cannot have a parent, so AQUA refuses it there.
+- **Align** and **Space evenly** in **Arrange**, for each axis.
+- **Kept views:** Ctrl+1 to Ctrl+9 keep a view of the scene, 1 to 9 go back to it. They last until the tab closes.
+- **Search by component:** `t:Lamp` in the search box of the hierarchy, or `select t:Lamp`.
+- **Select objects that use it,** in the menu of a file in **Content**.
+- **Tests that drag the gizmo,** with snapping and with two objects.
+- **Color grading:** contrast, saturation, tint and dark corners, in **Rendering**. The start values do not change the picture.
+- **Holes in terrain:** the brushes **Hole** and **Fill**. Bodies, rays and the view go through a hole.
+- **Pitch varies** of a sound, and `pitch` for scripts.
+- **Plants sway.** Each kind has its own strength. The shadow and the depth pass move with it. Impostors stand still.
+- **Animations, cutscenes, levels, materials, progress and projects** are saved with `writeFile`, so a failure does not damage the old file. These files now have LF line ends.
+- **Shadows of lamps in 2D levels.** 256 rays for each lamp with `shadows` find the bodies around it. Only while the game plays.
+- **Camera,** a component that has the view of the game, also with a channel. Cameras of glTF files get it with their view angle, and with `on` at 0.
+- **Plants cast shadows from lamps.**
+- Checks: all 13 engine tests (new: grading, a plant in the light of a lamp and in the wind, a 2D lamp, holes, pitch, Camera, saved values), `TestEdits` (new: snapping, two objects dragged, changed, grouped, lined up, kept views, search), `TestStudio`, `TestDeveloper`, `TestAssets`, `TestTabs`, `TestCreate`, `TestLevels`, `TestRecovery`, `TestScripts` and five levels of `TestFeatures`. The hole, the brushes and the Rendering section were looked at in pictures.
+- Not checked: the time that swaying plants, their lamp shadows and the 2D rays take in a large level.
+- Not done: OGG (needs a decoder), text fields in menus, prefabs in prefabs, letters that go from right to left.
+
 ## 2026-12-24 (123) — Six fixes from the review of entry 122
 
 - **Colliders overlay:** a missing model of a solid plant gives a message. Before, it ended AQUA. More than 256 different shapes no longer empty the cache in each frame: 300 rocks of different sizes took 35 s for 60 frames, and now 285 frames take less than 2 s.

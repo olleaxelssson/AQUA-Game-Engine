@@ -69,6 +69,7 @@ To use a key and not a plate, give an object **Press** in place of Switch, and t
 | Weather | Clouds, and rain or snow with a grey sky and fog | `rain`, `snow` and `clouds` from 0 to 1, `channel`, `fade` in seconds |
 | Muffle | Walls make the sounds behind them quieter and dull. One object does it for the whole level | `through`: the volume behind a wall |
 | Lamp | A light that moves with the object. A Spot and a Sun shine along the blue axis of the object | `kind` (Point, Spot or Sun), color, `intensity`, `range` in meters, `angle` and `soft` for a Spot, `shadows`, `channel`, and `fade`: the seconds to go on or off with the channel. An object can have more than one |
+| Camera | The view of the game, along the blue axis of the object. It comes before the view of the player, and after a cutscene. In a 2D level, **Camera2D** has the view | `angle` in degrees from top to bottom, `on`, and `channel`: only while this channel is on. A Camera with a channel that is on takes the view from one without |
 | Motor | Turns hinges and moves sliders | `turn` in degrees per second for a hinge, `slide` in meters per second for a slider, `force`, `channel`, `back` to run back while the channel is off |
 | Spring | Pulls hinges and sliders back to the start, and makes ropes stretch | `bounces` each second, `damping`: 1 stops without swinging |
 | Break | Lets go of the joints when the pull is too strong | `force` in newton. A thing that hangs still pulls with about 10 for each kilogram |
@@ -162,7 +163,7 @@ A level can have 8,192 objects. A large world is one level that loads others aro
 - The sun rises at +X and goes down at -X. The sky, sun color and strength that you set are those of the day.
 - With Day, the sky comes from the sky colors, not from an environment image.
 - A Point light needs 6 shadow maps and a Spot light 1. There are 16, and rain or snow uses one. The nearest lights in view get them.
-- Terrain plants cast no shadows from lamps. A Directional light in the list has no shadows; only the sun has.
+- A Directional light in the list has no shadows; only the sun has.
 - Rain stops at objects that cast shadows, up to 20 m from the camera. It has no sound. Add the sound yourself.
 - Rain makes what lies open wet: darker, smoother, and with pools on flat ground. Full rain does this in 10 seconds, and it dries in 60. Below a roof it stays dry. Farther than 20 m from the camera, all is wet.
 - Snow lies on what faces up, first in patches and after 60 seconds of full snow as a whole cover. It melts in 120 seconds, or in 30 when it rains. A level that begins with snow begins white. The rules for roofs are those of the rain. Objects that move get snow too.
@@ -534,7 +535,7 @@ AQUA makes one body for each bone that has enough skin. Small parts, such as fin
 | Hurt, Checkpoint | Sends the player back, and sets the place to come back to. Also in 3D | Use them on a trigger |
 
 - All other components work too: Move for a lift, Switch and channels, CollectibleComponent for coins, Canvas for a score. Dynamic bodies stay in the plane. From above, nothing falls.
-- For night or a cave, set `light` of **Camera2D** below 1, and add a **Lamp** to each object that shines. Set `range` of the Lamp. The view in the editor shows it at once. At most 16 lamps shine in one picture. Nothing makes a shadow.
+- For night or a cave, set `light` of **Camera2D** below 1, and add a **Lamp** to each object that shines. Set `range` of the Lamp. The view in the editor shows it at once. At most 16 lamps shine in one picture. Turn on `shadows` of the Lamp to let bodies stop its light. You see these shadows only while the game plays.
 - A slope goes over one tile, at 45 degrees when the tiles are square. A gentle slope goes over two tiles, at 27 degrees. The player cannot stand on a floor that is steeper than 50 degrees.
 - Ground of only one tile wide or high has no picture of its own: it shows the middle one, or the upper one. A tile with two open corners shows one of them.
 - Moving bodies also come up through a **OneWay** floor and stay on it when they fall. Only a floor that is level or a little tilted does this.

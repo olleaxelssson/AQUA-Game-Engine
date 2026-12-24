@@ -407,6 +407,8 @@ void PostSettings::validate() const {
         throw std::invalid_argument("Invalid ambient occlusion settings");
     if (!(in(fog, 0, 10) && in(fogBase, -1e5f, 1e5f) && fogHeight > 0 && in(fogHeight, 0, 1e5f) && in(fogSun, 0, 100)))
         throw std::invalid_argument("Invalid fog");
+    if (!(in(contrast, 0, 4) && in(saturation, 0, 4) && in(vignette, 0, 1) && in(tint.r, 0, 4) && in(tint.g, 0, 4) && in(tint.b, 0, 4)))
+        throw std::invalid_argument("Invalid color grading");
 }
 void Level::validate() const {
     look.validate();
@@ -616,7 +618,7 @@ static uint32_t ownFields(const Object& o, const PrefabParts& parts) {
         auto kinds = a.kinds;
         for (size_t k = 0; k < kinds.size() && k < b.kinds.size(); k++)
             kinds[k].object = b.kinds[k].object; // One counts in the level, the other in the file.
-        if (a.cells != b.cells || a.size != b.size || a.heights != b.heights || a.weights != b.weights || a.layers != b.layers || a.plants != b.plants || kinds != b.kinds)
+        if (a.cells != b.cells || a.size != b.size || a.heights != b.heights || a.holes != b.holes || a.weights != b.weights || a.layers != b.layers || a.plants != b.plants || kinds != b.kinds)
             own |= ownModel;
     }
     return own & ~ownParent;
@@ -898,16 +900,11 @@ void saveMaterial(const Material& material, const std::filesystem::path& path) {
     auto stored = material;
     AssetLinks links;
     mapFiles(stored, links.recorder(relativeTo(path)));
-    auto temp = path;
-    temp += ".tmp";
-    {
-        std::ofstream f(temp);
-        f.exceptions(std::ios::failbit | std::ios::badbit);
-        f << std::setprecision(9) << "MATERIAL2\n";
-        writeMaterial(f, stored) << "\n";
-        links.write(f);
-    }
-    std::filesystem::rename(temp, path);
+    std::ostringstream f;
+    f << std::setprecision(9) << "MATERIAL2\n";
+    writeMaterial(f, stored) << "\n";
+    links.write(f);
+    writeFile(path, f.str());
 }
 PhysicsMaterial loadPhysicsMaterial(const std::filesystem::path& path) {
     std::istringstream f(readText(path));
@@ -918,24 +915,16 @@ PhysicsMaterial loadPhysicsMaterial(const std::filesystem::path& path) {
     return m;
 }
 void savePhysicsMaterial(const PhysicsMaterial& m, const std::filesystem::path& path) {
-    auto temp = path;
-    temp += ".tmp";
-    {
-        std::ofstream f(temp);
-        f.exceptions(std::ios::failbit | std::ios::badbit);
-        f << std::setprecision(9) << "PHYSICS1\n" << m.friction << " " << m.bounce << "\n";
-    }
-    std::filesystem::rename(temp, path);
+    std::ostringstream f;
+    f << std::setprecision(9) << "PHYSICS1\n" << m.friction << " " << m.bounce << "\n";
+    writeFile(path, f.str());
 }
 void Level::save(const std::filesystem::path& path) const {
     validate();
     // LEVEL3 stores asset paths relative to the level file, so a project folder can move.
     AssetLinks links;
     auto relative = links.recorder(relativeTo(path));
-    auto temp = path;
-    temp += ".tmp";
-    std::ofstream f(temp);
-    f.exceptions(std::ios::failbit | std::ios::badbit);
+    std::ostringstream f;
     const bool game = std::any_of(objects.begin(), objects.end(), [](const Object& o){ return o.role != GameRole::None; });
     const bool extended = std::any_of(objects.begin(), objects.end(), [](const Object& o){return o.role>=GameRole::Sweeper;});
     f << std::setprecision(9) << (extended ? "LEVEL11 " : game ? "LEVEL10 " : "LEVEL9 ") << objects.size() << " " << sun << sunlight << " " << shadowDistance
@@ -1130,6 +1119,35 @@ void Level::save(const std::filesystem::path& path) const {
         f << "PLANE " << int(plane) << "\n";
     if (turn)
         f << "TURN " << turn << "\n";
+    if (PostSettings plain; look.contrast != plain.contrast || look.saturation != plain.saturation || look.vignette != plain.vignette || !(look.tint == plain.tint))
+        f << "GRADE " << look.contrast << " " << look.saturation << " " << look.vignette << " " << look.tint << "\n";
+    if (auto n = std::count_if(objects.begin(), objects.end(), [](auto& o) { return o.sound.vary > 0 && !o.sound.file.empty(); })) {
+        f << "PITCH " << n << "\n";
+        for (size_t i = 0; i < objects.size(); i++)
+            if (auto& s = objects[i].sound; s.vary > 0 && !s.file.empty())
+                f << i << " " << s.vary << "\n";
+    }
+    if (auto n = std::count_if(objects.begin(), objects.end(), [](auto& o) { return o.terrain && !o.terrain->holes.empty(); })) {
+        f << "HOLES " << n << "\n";
+        for (size_t i = 0; i < objects.size(); i++) {
+            if (!objects[i].terrain || objects[i].terrain->holes.empty())
+                continue;
+            auto& holes = objects[i].terrain->holes;
+            f << i << " " << std::ranges::count(holes, 1);
+            for (size_t k = 0; k < holes.size(); k++)
+                if (holes[k])
+                    f << " " << k;
+            f << "\n";
+        }
+    }
+    std::ostringstream swaying;
+    size_t sways = 0;
+    for (size_t i = 0; i < objects.size(); i++)
+        for (size_t k = 0; objects[i].terrain && k < objects[i].terrain->kinds.size(); k++)
+            if (float s = objects[i].terrain->kinds[k].sway; s > 0)
+                swaying << i << " " << k << " " << s << "\n", sways++;
+    if (sways)
+        f << "SWAY " << sways << "\n" << swaying.str();
     // What each prefab instance has of its own. For each part of the file: its object, its own fields, and its name in the file.
     auto instances = prefabInstances(*this);
     std::erase_if(instances, [](auto& p) { return p.second.plain(); });
@@ -1141,8 +1159,7 @@ void Level::save(const std::filesystem::path& path) const {
                 f << in.at[k] << " " << in.own[k] << " " << std::quoted(objects[size_t(root)].parts->objects[k].name) << "\n";
         }
     }
-    f.close();
-    std::filesystem::rename(temp, path);
+    writeFile(path, f.str());
 }
 Level Level::load(const std::filesystem::path& path, bool asSaved) {
     Level level;
@@ -1483,6 +1500,57 @@ Level Level::load(const std::filesystem::path& path, bool asSaved) {
     if (more && magic == "TURN") {
         if (!(f >> level.turn) || !(std::abs(level.turn) <= 180))
             throw std::runtime_error("Invalid turn of the environment");
+        more = bool(f >> magic);
+    }
+    if (more && magic == "GRADE") {
+        auto& k = level.look;
+        if (!(f >> k.contrast >> k.saturation >> k.vignette >> k.tint))
+            throw std::runtime_error("Invalid color grading");
+        more = bool(f >> magic);
+    }
+    if (more && magic == "PITCH") {
+        size_t n = 0, index = 0;
+        float vary = 0;
+        if (!(f >> n) || n > level.objects.size())
+            throw std::runtime_error("Invalid pitch");
+        while (n--) {
+            if (!(f >> index >> vary) || index >= level.objects.size() || !(vary >= 0 && vary <= .5f))
+                throw std::runtime_error("Invalid pitch");
+            level.objects[index].sound.vary = vary;
+        }
+        more = bool(f >> magic);
+    }
+    if (more && magic == "HOLES") {
+        size_t n = 0, index = 0, count = 0, at = 0;
+        if (!(f >> n) || n > level.objects.size())
+            throw std::runtime_error("Invalid holes");
+        while (n--) {
+            if (!(f >> index >> count) || index >= level.objects.size() || !level.objects[index].terrain)
+                throw std::runtime_error("Invalid holes");
+            auto t = std::make_shared<Terrain>(*level.objects[index].terrain);
+            t->holes.assign(t->heights.size(), 0);
+            while (count--) {
+                if (!(f >> at) || at >= t->holes.size())
+                    throw std::runtime_error("Invalid holes");
+                t->holes[at] = 1;
+            }
+            level.objects[index].terrain = std::move(t);
+        }
+        more = bool(f >> magic);
+    }
+    if (more && magic == "SWAY") {
+        size_t n = 0, index = 0, kind = 0;
+        float sway = 0;
+        if (!(f >> n) || n > level.objects.size() * Terrain::mostKinds)
+            throw std::runtime_error("Invalid wind of plants");
+        while (n--) {
+            if (!(f >> index >> kind >> sway) || index >= level.objects.size() || !level.objects[index].terrain || kind >= level.objects[index].terrain->kinds.size())
+                throw std::runtime_error("Invalid wind of plants");
+            auto t = std::make_shared<Terrain>(*level.objects[index].terrain);
+            t->kinds[kind].sway = sway;
+            t->validate();
+            level.objects[index].terrain = std::move(t);
+        }
         more = bool(f >> magic);
     }
     if (more && magic == "PREFABS") {

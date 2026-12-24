@@ -22,21 +22,24 @@ struct Terrain {
     float size = 128; // Meters along each side, 8 to 4096. The middle is at the object's origin.
     std::vector<float> heights;                  // (cells + 1)^2 meters, row by row along +Z, each row along +X.
     std::vector<std::array<uint8_t, 4>> weights; // The share of each layer at the same points. Each sums to 255.
+    // Empty, or 1 at each point that is cut out. The cells around it have no ground: nothing is drawn there, and things fall through.
+    std::vector<uint8_t> holes;
     std::array<Layer, 4> layers;                 // Grass, earth, rock and sand to start with.
 
     explicit Terrain(int cells = 128, float size = 128); // Flat, all in the first layer.
     void validate() const;
     float height(float x, float z) const; // Local meters. Positions outside use the nearest edge.
-    // The distance to the surface in lengths of ray, from local eye along ray.
-    std::optional<float> raycast(Vec3 eye, Vec3 ray) const;
+    bool hole(int x, int z) const; // In cells.
+    // The distance to the surface in lengths of ray, from local eye along ray. filled: as if it had no holes.
+    std::optional<float> raycast(Vec3 eye, Vec3 ray, bool filled = false) const;
     // Triangles of part of the field, in cells. The texture coordinates go from 0 to 1 over the whole field.
     std::vector<LitVertex> mesh(int x, int z, int width, int depth) const;
     std::vector<LitVertex> mesh() const;
 
     struct Brush {
-        enum class Kind : uint8_t { Raise, Smooth, Flatten, Paint } kind = Kind::Raise;
+        enum class Kind : uint8_t { Raise, Smooth, Flatten, Paint, Hole } kind = Kind::Raise;
         float x = 0, z = 0, radius = 5; // Local meters. The effect fades towards the radius.
-        float amount = 1; // Raise: meters, negative to lower. The others: 0 to 1, the part of the way in one call.
+        float amount = 1; // Raise: meters, negative to lower. Hole: cut, or 0 and less to fill. The others: 0 to 1, the part of the way in one call.
         float height = 0; // Flatten: the height to reach.
         int layer = 0;    // Paint.
     };
@@ -53,6 +56,7 @@ struct Terrain {
         float steep = .7f;             // The steepest ground, height for each meter.
         float distance = 400;          // Not drawn farther away. Plants shrink in the last part.
         float trunk = 0;               // Meters: the radius of the solid part, for plants of size 1, as high as the object. 0: nothing collides.
+        float sway = 0;                // 0 to 0.5: how far the wind moves the top, as a part of the plant's height.
         bool operator==(const Kind&) const = default;
     };
     struct Plant {

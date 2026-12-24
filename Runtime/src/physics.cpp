@@ -171,7 +171,11 @@ JPH::RefConst<JPH::Shape> primaryShape(const Object& o, const Level* level = nul
     if (auto& t = o.terrain) {
         t->validate();
         float step = t->size / t->cells;
-        auto ground = made(JPH::HeightFieldShapeSettings(t->heights.data(), JPH::Vec3(-t->size / 2, 0, -t->size / 2) * scale,
+        auto heights = t->heights;
+        for (size_t i = 0; i < t->holes.size(); i++)
+            if (t->holes[i])
+                heights[i] = JPH::HeightFieldShapeConstants::cNoCollisionValue;
+        auto ground = made(JPH::HeightFieldShapeSettings(heights.data(), JPH::Vec3(-t->size / 2, 0, -t->size / 2) * scale,
                                                   JPH::Vec3(step, 1, step) * scale, JPH::uint32(t->cells + 1)), o);
         auto trunks = level ? trunksOf(o, *level) : nullptr;
         if (!trunks)

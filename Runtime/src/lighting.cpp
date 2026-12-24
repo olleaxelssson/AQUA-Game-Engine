@@ -264,7 +264,7 @@ struct Lighting::Data {
     bgfx::ProgramHandle lit = BGFX_INVALID_HANDLE, depth = BGFX_INVALID_HANDLE;
     bgfx::ProgramHandle prepass = BGFX_INVALID_HANDLE, sky = BGFX_INVALID_HANDLE, ground = BGFX_INVALID_HANDLE, falling = BGFX_INVALID_HANDLE;
     // Image-based lighting. envKey names the uploaded environment; envJobKey the one being built.
-    bgfx::TextureHandle env = BGFX_INVALID_HANDLE, flatEnv = BGFX_INVALID_HANDLE;
+    bgfx::TextureHandle env = BGFX_INVALID_HANDLE, flatEnv = BGFX_INVALID_HANDLE, stops = BGFX_INVALID_HANDLE; // stops: see Light::stops, a row for each light.
     float sh[9][4]{};
     std::string envKey, envJobKey, wantedEnv;
     std::future<Environment> envJob;
@@ -887,6 +887,14 @@ struct Lighting::Data {
             farthest = std::max(farthest, kinds[k].distance);
             widest = std::max(widest, reach[k] * kinds[k].largest);
         }
+        const size_t firstLamp = roof >= 0; // Rain falls through plants.
+        std::vector<Sides> lampSides;
+        for (size_t l = firstLamp; l < lampVP.size(); l++)
+            lampSides.emplace_back(lampVP[l], bgfx::getCaps()->homogeneousDepth);
+        std::vector<size_t> lampsNear;
+        auto lit = [&](size_t l, bx::Vec3 center, float radius) {
+            return bx::length(bx::sub(center, lampAt[l].first)) - radius <= lampAt[l].second && lampSides[l - firstLamp].sees(center, radius);
+        };
         auto& pose = poses[terrain];
         const float spread = largestScale(pose);
         float nearest = INFINITY;
@@ -906,7 +914,11 @@ struct Lighting::Data {
             bool inSun[3]{}, casts = false;
             for (int c = 0; c < 3; c++)
                 casts |= inSun[c] = level.shadows && suns[c].sees(middle, radius);
-            if (!inView && !casts)
+            lampsNear.clear();
+            for (size_t l = firstLamp; l < lampVP.size(); l++)
+                if (lit(l, middle, radius))
+                    lampsNear.push_back(l);
+            if (!inView && !casts && lampsNear.empty())
                 continue;
             for (uint32_t i = square.first; i < square.first + square.count; i++) {
                 auto& r = ground.roots[i];
@@ -923,12 +935,14 @@ struct Lighting::Data {
                 const float shade = .82f + .18f * std::abs(std::sin(r.at.x * 12.9898f + r.at.z * 78.233f));
                 for (auto& p : parts[r.kind]) {
                     auto center = bx::add(place(p.center.x, p.center.y, p.center.z), at);
-                    const float wide = p.radius * size;
+                    const float wide = p.radius * size + kind.sway * reach[r.kind] * size;
                     const bool shown = inView && camera.sees(center, wide);
                     auto& o = level.objects[p.object];
                     bool sun[3]{}, any = false;
                     for (int n = 0; n < 3 && casts && o.cast; n++)
                         any |= sun[n] = inSun[n] && suns[n].sees(center, wide) && receivers[n].reaches(center, wide);
+                    for (size_t l : lampsNear)
+                        any |= o.cast && lit(l, center, wide);
                     counted.queued += inView, counted.culled += inView && !shown;
                     if (!shown && !any)
                         continue;
@@ -943,6 +957,7 @@ struct Lighting::Data {
                         matrix[4 * k] = v.x, matrix[4 * k + 1] = v.y, matrix[4 * k + 2] = v.z, matrix[4 * k + 3] = k == 3;
                     }
                     matrix[12] += at.x, matrix[13] += at.y, matrix[14] += at.z;
+                    matrix[7] = kind.sway > 0 ? kind.sway / (reach[r.kind] * size) : 0, matrix[11] = at.y; // See sway.sh.
                     auto drawn = instance(matrix, o.material, shade);
                     if (shown) {
                         queue(picked.other, o.material, drawn);
@@ -956,6 +971,9 @@ struct Lighting::Data {
                             p.look = look, p.seen = &seen[look];
                         p.seen->push_back(drawn), p.seen->back().matrix[3] = pick.fade;
                     }
+                    for (size_t l : lampsNear)
+                        if (o.cast && lit(l, center, wide))
+                            lampCasters[l][{pick.model, pick.level}].push_back(drawn);
                     for (int k = 0; k < 3; k++) {
                         if (!sun[k])
                             continue;
@@ -966,6 +984,10 @@ struct Lighting::Data {
                 }
             }
         }
+    }
+    void setSway() const {
+        const float v[4]{float(std::fmod(air.seconds, 2 * 3.14159265358979 * 100))};
+        bgfx::setUniform(uniform.at("u_sway"), v);
     }
     // Sets the instances of a draw. Returns how many fit in this frame's memory.
     static uint32_t setInstances(const std::vector<Instance>& all) {
@@ -1143,7 +1165,7 @@ struct Lighting::Data {
                 release(g);
             if (!g.shown || g.shown->plants != t->plants || g.shown->heights != t->heights)
                 g.setPlants(*t);
-            if (!g.shown || g.shown->heights != t->heights)
+            if (!g.shown || g.shown->heights != t->heights || g.shown->holes != t->holes)
                 if (auto [low, high] = std::minmax_element(t->heights.begin(), t->heights.end()); *high - *low > 3)
                     g.under = underTerrain(*t);
                 else
@@ -1156,6 +1178,9 @@ struct Lighting::Data {
                         int x0 = std::max(0, x * part - 1), x1 = std::min(row, (x + 1) * part + 2);
                         for (int k = std::max(0, z * part - 1); k < std::min(row, (z + 1) * part + 2) && same; k++)
                             same = std::equal(&t->heights[size_t(k) * row + x0], &t->heights[size_t(k) * row + x0] + (x1 - x0), &g.shown->heights[size_t(k) * row + x0]);
+                        for (int k = z * part; k < (z + 1) * part && same && g.shown->holes != t->holes; k++)
+                            for (int c = x * part; c < (x + 1) * part && same; c++)
+                                same = t->hole(c, k) == g.shown->hole(c, k);
                         if (same)
                             continue;
                     }
@@ -1311,7 +1336,7 @@ struct Lighting::Data {
                 bgfx::destroy(h);
         if (bgfx::isValid(quad))
             bgfx::destroy(quad);
-        for (auto t : {env, flatEnv, bakeDepth})
+        for (auto t : {env, flatEnv, bakeDepth, stops})
             if (bgfx::isValid(t))
                 bgfx::destroy(t);
         if (bgfx::isValid(edges))
@@ -1360,6 +1385,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     uint16_t flat[4] = {bx::halfFromFloat(.237f), bx::halfFromFloat(.237f), bx::halfFromFloat(.237f),
                         bx::halfFromFloat(1)};
     d.flatEnv = bgfx::createTexture2D(1, 1, false, 1, bgfx::TextureFormat::RGBA16F, 0, bgfx::copy(flat, sizeof(flat)));
+    d.stops = bgfx::createTexture2D(256, 16, false, 1, bgfx::TextureFormat::R32F, BGFX_SAMPLER_POINT | BGFX_SAMPLER_V_CLAMP);
     d.flatLighting();
     for (auto name : {"bright", "down", "up", "tonemap", "fxaa", "ssao", "blur", "copy"})
         d.post[name] = program(root, name, "screen");
@@ -1415,7 +1441,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     for (auto key : {"u_lightPos", "u_lightDir", "u_lightColor", "u_lightCone"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4, 16);
     for (auto key : {"u_tintMetal", "u_eyeRough", "u_sunPower", "u_clouds", "u_flat", "u_lightCount", "u_cascade", "u_camForward", "u_shadowInfo", "u_emissive",
-                     "u_maps", "u_post", "u_texel", "u_depthProj", "u_ssao", "u_env", "u_fog", "u_ground", "u_grass", "u_impostor", "u_atlas", "u_frame", "u_sunColor", "u_drop", "u_fall", "u_tracks"})
+                     "u_maps", "u_post", "u_texel", "u_depthProj", "u_ssao", "u_env", "u_fog", "u_ground", "u_grass", "u_impostor", "u_atlas", "u_frame", "u_sunColor", "u_drop", "u_fall", "u_tracks", "u_grade", "u_gradeTint", "u_sway"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4);
     auto flags = BGFX_TEXTURE_RT | BGFX_SAMPLER_MIN_POINT | BGFX_SAMPLER_MAG_POINT | BGFX_SAMPLER_U_CLAMP |
                  BGFX_SAMPLER_V_CLAMP;
@@ -2036,7 +2062,7 @@ uint32_t Lighting::drawCasters(const Level& level, std::span<const Matrix> poses
         const bool blades = !d.shapes.at(*look.model).grassCounts.empty();
         if (blades && !d.vertices(*look.model, uint8_t(look.level)))
             continue;
-        const bool one = copies.size() == 1 && !blades;
+        const bool one = copies.size() == 1 && !blades && !copies[0].matrix[7];
         if (one)
             bgfx::setTransform(copies[0].matrix);
         else if (!d.setInstances(copies))
@@ -2045,6 +2071,7 @@ uint32_t Lighting::drawCasters(const Level& level, std::span<const Matrix> poses
         bgfx::setState(state);
         if (blades)
             bgfx::setUniform(d.uniform.at("u_grass"), d.grassUniform);
+        d.setSway();
         bgfx::submit(view, one ? d.depth : d.extra.at(blades ? "grass shadow" : "many shadow"));
         draws++;
     }
@@ -2280,7 +2307,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         const bool blades = !d.shapes.at(*look.model).grassCounts.empty();
         if (blades && !d.vertices(*look.model, uint8_t(look.level)))
             continue;
-        const bool flat = look.impostor, one = copies.size() == 1 && !flat && !blades && !look.fading;
+        const bool flat = look.impostor, one = copies.size() == 1 && !flat && !blades && !look.fading && !copies[0].matrix[7];
         uint32_t count = one ? 1 : d.setInstances(copies);
         stats.dropped += uint32_t(copies.size()) - count;
         if (!count)
@@ -2324,6 +2351,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
                 vec4("u_tintMetal", copies[0].tint[0], copies[0].tint[1], copies[0].tint[2], m.metallic);
         }
         bgfx::setState(depth ? BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS : lit | (wire ? BGFX_STATE_PT_LINES : 0));
+        d.setSway();
         if (blades) {
             bgfx::setUniform(u.at("u_grass"), d.grassUniform);
             bgfx::submit(color, d.extra.at(depth ? "grass depth" : "grass"));
@@ -2354,6 +2382,15 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         }
         auto way = [&](const Sprites& s) { return dot(s.all.front().at - cam.eye, Vec3{forward.x, forward.y, forward.z}); };
         std::stable_sort(d.sprites.begin(), d.sprites.end(), [&](auto& a, auto& b) { return a.layer != b.layer ? a.layer < b.layer : way(a) > way(b); });
+        if (cam.light < 1 && !d.sprites.empty()) {
+            auto* memory = bgfx::alloc(16 * 256 * sizeof(float));
+            auto* rows = reinterpret_cast<float*>(memory->data);
+            std::fill(rows, rows + 16 * 256, 1e9f);
+            for (size_t i = 0; i < d.lights.size() && i < 16; i++)
+                if (d.lights[i].stops.size() == 256)
+                    std::ranges::copy(d.lights[i].stops, rows + i * 256);
+            bgfx::updateTexture2D(d.stops, 0, 0, 0, 0, 256, 16, memory);
+        }
         std::vector<Instance> pictures;
         for (size_t k = 0; k < d.sprites.size();) {
             auto& of = d.sprites[k];
@@ -2379,6 +2416,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             vec4("u_flat", cam.light, 0, 0, 0);
             if (cam.light < 1)
                 lamplight();
+            bgfx::setTexture(13, u.at("s_lamps"), d.stops);
             bgfx::submit(color, d.extra.at("sprite"));
             stats.draws++, stats.objects += count, stats.triangles += count * 2;
         }
@@ -2493,6 +2531,8 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
         bgfx::setViewRect(c.view, final ? x : 0, final ? y : 0, ow, oh); // Only the output is offset.
         bgfx::setViewClear(c.view, BGFX_CLEAR_NONE);
         vec4("u_texel", 1.f / source.width, 1.f / source.height, 0, 0);
+        vec4("u_grade", post.contrast, post.saturation, post.vignette, 0);
+        vec4("u_gradeTint", post.tint.r, post.tint.g, post.tint.b, 0);
         vec4("u_post", post.threshold, post.bloom, post.exposure, raw ? 1.f : level.plane != Plane::None ? 2.f : 0.f);
         for (size_t i = 0; i < inputs.size(); i++)
             bgfx::setTexture(uint8_t(i), u.at(i ? "s_tex1" : "s_tex0"), {c.texture(inputs[i])}, sampler);

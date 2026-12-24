@@ -226,6 +226,7 @@ class Components {
         float volume;
         bool keep = false; // Only the volume changes. The sound does not begin again.
         float from = 0;    // Seconds of its beginning that are left out.
+        float pitch = 1;   // 0, with keep: as it was.
     };
     std::vector<Heard> sounds();
     std::vector<Particles> particles() const; // Of the objects that show, for Lighting::particles.
@@ -240,9 +241,10 @@ class Components {
     };
     const std::map<size_t, Tint>& tints() const;
     const std::map<size_t, Motion>& motions() const; // By object, for Animations::shown.
-    // Where to look from: the cutscene that plays, behind the object with an Avatar, or the eyes of the walker. fov is not for
-    // cutscenes. Nothing without a walker or a cutscene.
+    // Where to look from: the cutscene that plays, an object with a Camera, behind the object with an Avatar, or the eyes of the walker. fov is not for
+    // cutscenes and Cameras. Nothing without any of them.
     // A 2D level always has one. aspect is for that: the width of the picture through its height.
+    std::optional<Camera> eye() const; // The Camera component that has the view.
     std::optional<Camera> view(const Character* walker, float yaw, float pitch, float fov, float aspect = 16 / 9.f) const;
     // The cutscene that plays, until the next step or remove(). Draw its line and black, see host/film.hpp, and let the player stand still.
     const std::optional<Sequence::Frame>& film() const;
@@ -267,8 +269,8 @@ class Components {
     void move(size_t object, Vec3 position, Vec3 rotation); // Not for Dynamic. Carries bodies that stand on it.
     void resize(size_t object, Vec3 scale); // Not for Dynamic. Its body grows with it, but not its extra triggers.
     void show(size_t object, bool on); // Also takes its body out of the world.
-    void loudness(size_t object, float volume); // Of a sound that plays.
-    void play(size_t object, float volume = 1, float from = 0); // Starts the object's SoundSource, whatever its Start is. from: seconds, see Heard.
+    void loudness(size_t object, float volume, float pitch = 0); // Of a sound that plays. pitch: see play. 0 leaves it.
+    void play(size_t object, float volume = 1, float from = 0, float pitch = 1); // Starts the object's SoundSource, whatever its Start is. from: seconds, see Heard. pitch: .1 to 4, 2 is an octave higher.
     // Clips of an imported character: the object, or one below it, has the mesh. Blends from what plays now. Calling it
     // again with the clip that plays only sets the speed.
     // also: clips to mix with it, for example a run over a walk.

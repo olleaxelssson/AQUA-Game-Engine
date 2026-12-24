@@ -176,6 +176,7 @@
             addCommand("Projects", "", "layers", [this] { showHub(); });
             addCommand("Copy objects", "Ctrl+C", "copy", [this] { copyObjects(); });
             addCommand("Paste objects", "Ctrl+V", "copy", [this] { pasteObjects(); });
+            addCommand("Group selection", "Ctrl+G", "folder", [this] { group(); });
             addCommand("Repeat selection", "", "tiles", [this] { arrayObjects(arrayCount, arrayStep); });
             addCommand("Drop to floor", "End", "import", [this] { dropToFloor(); });
             addCommand("Toggle snapping", "", "magnet", [this] { snap = !snap; });
@@ -565,6 +566,13 @@
                     angle = 1.570796f;
                     elevation = 0;
                 }
+                ui::Separator();
+                for (int k = 0; k < 9; k++)
+                    if (views[k] && ui::MenuItem(std::format("View {}", k + 1).c_str(), std::to_string(k + 1).c_str()))
+                        goToView(k);
+                if (auto free = std::ranges::find(views, false, &std::optional<View>::has_value); free != views.end() && ui::MenuItem("Keep this view", std::format("Ctrl+{}", free - views.begin() + 1).c_str()))
+                    keepView(int(free - views.begin()));
+                check.mark("keep view");
                 ui::Separator();
                 if (ui::MenuItem("Frame selection", "F"))
                     focus();

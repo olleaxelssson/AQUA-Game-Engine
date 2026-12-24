@@ -1,8 +1,8 @@
     // Terrain window: adds terrain, sculpts and paints it in the 3D view, and makes hills. Every change stores a new
     // copy in the object, so the undo list keeps the old one.
     bool terrainOpen = false, terrainShown = false, sculpting = true; // Shown: open, and not behind another tab.
-    enum class Tool { Raise, Lower, Smooth, Flatten, Paint, Plant, Unplant };
-    static constexpr const char* toolNames[] = {"Raise", "Lower", "Smooth", "Flatten", "Paint", "Plant", "Remove"};
+    enum class Tool { Raise, Lower, Smooth, Flatten, Hole, Fill, Paint, Plant, Unplant };
+    static constexpr const char* toolNames[] = {"Raise", "Lower", "Smooth", "Flatten", "Hole", "Fill", "Paint", "Plant", "Remove"};
     static constexpr const char* layerNames[] = {"1", "2", "3", "4"};
     Tool brushTool = Tool::Raise;
     float brushSize = 8, brushForce = .5f, brushLevel = 0;
@@ -43,8 +43,8 @@
     }
     static Terrain::Brush brushFor(Tool tool, float x, float z, float radius, float amount, float height, int layer) {
         using Kind = Terrain::Brush::Kind;
-        auto kind = tool == Tool::Smooth ? Kind::Smooth : tool == Tool::Flatten ? Kind::Flatten : tool == Tool::Paint ? Kind::Paint : Kind::Raise;
-        return {kind, x, z, radius, tool == Tool::Lower ? -amount : amount, height, layer};
+        auto kind = tool == Tool::Smooth ? Kind::Smooth : tool == Tool::Flatten ? Kind::Flatten : tool == Tool::Paint ? Kind::Paint : tool == Tool::Hole || tool == Tool::Fill ? Kind::Hole : Kind::Raise;
+        return {kind, x, z, radius, tool == Tool::Fill ? 0 : tool == Tool::Lower ? -amount : amount, height, layer};
     }
     void endStroke() {
         if (strokeStart)
@@ -66,7 +66,7 @@
         Matrix inverse;
         bx::mtxInverse(inverse.m, poses[selected].m);
         auto eye = along(inverse, mouseEye()), way = along(inverse, *ray, 0);
-        auto hit = t->raycast(eye, way);
+        auto hit = t->raycast(eye, way, true); // Also over a hole, to fill it.
         if (!hit)
             return true;
         auto at = eye + way * *hit;
@@ -77,6 +77,8 @@
         auto tool = brushTool;
         if (ui::GetIO().KeyShift && (tool == Tool::Raise || tool == Tool::Lower))
             tool = tool == Tool::Raise ? Tool::Lower : Tool::Raise;
+        if (ui::GetIO().KeyShift && (tool == Tool::Hole || tool == Tool::Fill))
+            tool = tool == Tool::Hole ? Tool::Fill : Tool::Hole;
         const bool plants = tool == Tool::Plant || tool == Tool::Unplant;
         if (ui::GetIO().KeyShift && plants)
             tool = tool == Tool::Plant ? Tool::Unplant : Tool::Plant;
@@ -99,7 +101,7 @@
             level.objects[selected].terrain = std::move(next);
             t = selectedTerrain();
         }
-        auto color = tool == Tool::Lower || tool == Tool::Unplant ? IM_COL32(255, 150, 90, 255) : tool == Tool::Paint || tool == Tool::Plant ? IM_COL32(120, 230, 120, 255) : IM_COL32(110, 220, 255, 255);
+        auto color = tool == Tool::Lower || tool == Tool::Hole || tool == Tool::Unplant ? IM_COL32(255, 150, 90, 255) : tool == Tool::Paint || tool == Tool::Plant ? IM_COL32(120, 230, 120, 255) : IM_COL32(110, 220, 255, 255);
         aim(camera);
         canvas()->PushClipRect({vx, vy}, {vx + vw, vy + vh});
         for (float r : {brushSize, brushSize * .5f}) {
@@ -243,6 +245,12 @@
         ui::SetItemTooltip("Times the size of the object. It applies to new plants.");
         row("##steep", kind.steep, .05f, 10, "Steepest  %.2f", "Height for each meter. 1 is a slope of 45 degrees.");
         row("##far", kind.distance, 5, 10000, "Seen to  %.0f m", "Plants shrink away at this distance");
+        slider("##sway", &kind.sway, 0, .5f, kind.sway > 0 ? "Sways in the wind  %.2f" : "Stands still", ImGuiSliderFlags_AlwaysClamp);
+        if (ui::IsItemEdited())
+            store();
+        changed();
+        check.mark("plant sway");
+        ui::SetItemTooltip("How far the top moves, as a part of the height. It shows while the game plays, and not far away.");
         field("Solid trunk");
         if (ui::DragFloat("##trunk", &kind.trunk, .01f, 0, 50, kind.trunk > 0 ? "%.2f m" : "Not solid", ImGuiSliderFlags_AlwaysClamp))
             store();
@@ -299,6 +307,7 @@
                 slider("##force", &brushForce, .02f, 1, "Strength  %.2f", ImGuiSliderFlags_AlwaysClamp);
                 hint(brushTool == Tool::Flatten                                ? "Levels to the height where you press."
                      : brushTool == Tool::Plant || brushTool == Tool::Unplant ? "Shift swaps Plant and Remove."
+                     : brushTool == Tool::Hole || brushTool == Tool::Fill     ? "For caves and cellars: things fall through. Shift swaps Hole and Fill."
                                                                               : "Shift swaps Raise and Lower.");
                 if (section("Layers", true))
                     layerFields(*t);

@@ -501,6 +501,10 @@ std::vector<Object> importGltf(const std::string& file) {
                 o.model = model + ".0";
                 o.material = material(*g, mesh->primitives[0].material);
             }
+            if (node->camera) // Without `on`: the file's cameras do not take the view by themselves.
+                o.components.push_back({"Camera", {{"on", 0}}});
+            if (node->camera && node->camera->type == cgltf_camera_type_perspective)
+                o.components.back().values["angle"] = std::clamp(bx::toDeg(node->camera->data.perspective.yfov), 5.f, 150.f);
             if (node->light)
                 o.components.push_back(lamp(d, *node->light));
             self_index = int(out.size());

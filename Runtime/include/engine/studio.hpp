@@ -175,6 +175,7 @@ struct SoundSource {
     int channel = 1;   // 1 to 64, for Start::Channel.
     float volume = 1;  // 0 to 1.
     float reach = 20;  // Meters to silence. 0: equally loud everywhere, for music.
+    float vary = 0;    // 0 to 0.5: each start has another pitch, up to this part higher or lower.
     bool operator==(const SoundSource&) const = default;
 };
 // One step of an object's detail group: how to draw it while it fills less than `below` of the picture's height.
@@ -273,9 +274,10 @@ struct Light {
     Vec3 position{-2, 3, -2}, direction{0, -1, 0}; // Direction the light travels.
     Color color = 0xffac68;
     float intensity = 22, range = 0, inner = .35f, outer = .5f;
-    // Point and Spot. A Point light needs 6 of the 16 shadow maps and a Spot 1; the nearest lights in view get them. Plants
-    // cast no such shadows, and Lighting::draw has none.
+    // Point and Spot. A Point light needs 6 of the 16 shadow maps and a Spot 1; the nearest lights in view get them.
+    // Lighting::draw has no such shadows.
     bool shadows = false;
+    std::vector<float> stops; // In a 2D level: how far it shines in each of 256 directions, from -x and turning left. Empty: nothing is in its way.
     int channel = 0; // 1 to 64: while the scene plays, on only while components have this channel on. See Components::light.
 };
 // Post-processing and fog for Lighting::render. Level::look stores a scene's own.
@@ -291,6 +293,9 @@ struct PostSettings {
     // by a factor e every fogHeight meters. 0 switches it off.
     float fog = 0, fogBase = 0, fogHeight = 30;
     float fogSun = 0; // Extra glow around the sun.
+    float contrast = 1, saturation = 1; // Of the finished picture. 1: as it is.
+    float vignette = 0;                 // 0 to 1: how dark the corners are.
+    Color tint = 0xffffff;              // Multiplies the finished picture.
     void validate() const; // Throws when a value is out of range.
     bool operator==(const PostSettings&) const = default;
 };
@@ -393,6 +398,7 @@ int appendObjects(Level& level, std::vector<Object> objects);
 // Gives objects another parent, or none with -1. They stay where they are in the world, but a turned object under an
 // unevenly scaled parent can change shape. An object whose own parent is listed too stays with it. Throws for a physics body,
 // and for a parent inside the object. Parents must come first, so the order can change: returns the new index of each object.
+std::vector<int> topmost(const Level& level, const std::vector<int>& objects); // Without those that move along with another one of them.
 std::vector<int> reparentObjects(Level& level, const std::vector<int>& objects, int parent);
 std::vector<int> orderObjects(Level& level); // Only the last: puts parents first.
 // Sets the sun, sky and fog of the level to those of base in this air. The sun rises at +X and goes down at -X. With an hour,

@@ -236,7 +236,8 @@ struct Sounds::Data {
     struct Voice {
         SoundSource sound;
         std::shared_ptr<const SoundClip> clip;
-        size_t at = 0;
+        double at = 0; // In samples. Between two of them with another pitch.
+        float pitch = 1, own = 1; // From play(), and of this start: see SoundSource::vary.
         bool on = false, ending = false;
         std::optional<Vec3> left;  // Where its object was, when that is gone.
         float behind = 0;          // A wall: 1 far from its ends.
@@ -257,6 +258,7 @@ struct Sounds::Data {
     void cut(size_t object) { std::erase_if(tails, [&](auto& t) { return t.first == object; }); }
     bool paused = false, audible = false;
     float limit = 1, volume = 1;
+    std::minstd_rand random;
     std::vector<float> sum;
     std::optional<AudioStream> stream; // Last: its thread uses the rest.
 };
@@ -414,11 +416,11 @@ void Sounds::hear(Components& world) {
         if (e.keep) {
             std::lock_guard hold(data->lock);
             if (auto it = data->voices.find(e.object); it != data->voices.end())
-                it->second.force = e.volume; // mix() goes there without a jump.
+                it->second.force = e.volume, it->second.pitch = e.pitch > 0 ? e.pitch : it->second.pitch; // mix() goes there without a jump.
         } else
-            play(e.object, e.volume, e.from);
+            play(e.object, e.volume, e.from, e.pitch);
 }
-void Sounds::play(size_t object, float volume, float from) {
+void Sounds::play(size_t object, float volume, float from, float pitch) {
     std::lock_guard hold(data->lock);
     auto it = data->voices.find(object);
     if (it == data->voices.end())
@@ -436,7 +438,8 @@ void Sounds::play(size_t object, float volume, float from) {
             data->tails.erase(std::find_if(data->tails.begin(), data->tails.end(), same)); // The oldest.
         data->tails.emplace_back(object, v);
     }
-    v.on = true, v.ending = false, v.at = size_t(from * AudioStream::rate), v.force = volume, v.low = 0, v.bright = std::pow(dullest, v.behind);
+    v.on = true, v.ending = false, v.at = std::floor(double(from) * AudioStream::rate), v.pitch = pitch, v.force = volume, v.low = 0, v.bright = std::pow(dullest, v.behind);
+    v.own = 1 + v.sound.vary * (float(data->random() % 2001) / 1000 - 1);
     for (int c : {0, 1})
         v.now[c] = v.wanted[c] * v.force * v.sound.volume; // At once: a fade would soften a knock.
 }
@@ -456,7 +459,8 @@ void Sounds::mix(float* samples, int frames) {
         if (!v.on || !v.clip)
             return;
         auto& s = v.clip->samples;
-        if (v.at * 2 >= s.size()) // It would begin after its end.
+        const size_t length = s.size() / 2;
+        if (v.at >= double(length)) // It would begin after its end.
             return void(v.on = v.ending = false);
         const bool quiet = data->paused || v.ending;
         if (data->paused && v.now[0] == 0 && v.now[1] == 0)
@@ -466,13 +470,15 @@ void Sounds::mix(float* samples, int frames) {
             goal[c] = quiet ? 0 : v.wanted[c] * v.force * v.sound.volume * data->volume, step[c] = (goal[c] - v.now[c]) / float(frames);
         const float bright = std::pow(dullest, v.behind), change = (bright - v.bright) / float(frames);
         for (int k = 0; k < frames && v.on; k++) {
-            float left = float(s[v.at * 2]) / 32768, right = float(s[v.at * 2 + 1]) / 32768;
+            const size_t i = size_t(v.at), after = i + 1 < length ? i + 1 : v.sound.loop ? 0 : i;
+            const float part = float(v.at - double(i));
+            float left = engine::mix(float(s[i * 2]), float(s[after * 2]), part) / 32768, right = engine::mix(float(s[i * 2 + 1]), float(s[after * 2 + 1]), part) / 32768;
             if (v.sound.reach > 0) // A place in the world has one ear's worth of sound, not a stereo width.
                 left = right = v.low += ((left + right) / 2 - v.low) * (v.bright + change * float(k));
             sum[size_t(k) * 2] += left * (v.now[0] + step[0] * float(k));
             sum[size_t(k) * 2 + 1] += right * (v.now[1] + step[1] * float(k));
-            if (++v.at * 2 >= s.size())
-                v.at = 0, v.on = v.sound.loop;
+            if ((v.at += double(v.pitch) * v.own) >= double(length))
+                v.at = std::fmod(v.at, double(length)), v.on = v.sound.loop;
         }
         v.now[0] = goal[0], v.now[1] = goal[1], v.bright = bright;
         if (v.ending)
