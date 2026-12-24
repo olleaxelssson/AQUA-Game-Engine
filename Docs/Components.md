@@ -366,7 +366,7 @@ These scripts are in `GameScripts/`. Right-click one and select **Edit script** 
 4. Add `void made(size_t object) override` to the script. It gets the number of the copy. Call `world->bring(object, place)` there or later to show it.
 
 - To use a copy again later, hide it with `world->show(object, false)` and bring it back. This is the fastest way for bullets.
-- To remove a copy for good, call `world->discard(object)`. All below it goes too. Then forget its number: the next copy can get it. An object of the level itself only hides.
+- To remove a copy for good, call `world->discard(object)`. All below it goes too. A sound that does not repeat plays to its end. Then forget its number: the next copy can get it. An object of the level itself only hides.
 - `world->resize(object, size)` changes the size of a Static object, of its body and of its triggers. A ball stays round.
 - The object must not have a parent, or a joint to an object that is not below it.
 - A level can have 8,192 objects at once. Above that, AQUA writes a warning and makes no more.

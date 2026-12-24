@@ -2,6 +2,16 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-24 (123) — Six fixes from the review of entry 122
+
+- **Colliders overlay:** a missing model of a solid plant gives a message. Before, it ended AQUA. More than 256 different shapes no longer empty the cache in each frame: 300 rocks of different sizes took 35 s for 60 frames, and now 285 frames take less than 2 s.
+- **A sound goes on to its end** when its copy is removed with `discard`, at the place where the copy was.
+- **The first language of a level** is not saved as the choice of the player. A saved game keeps the language that it has.
+- **`writeFile`** is the one way that word tables, stories, state graphs and Undo of prefabs replace a file. It leaves no `.tmp` file when it fails.
+- **Story boxes** count letters, not bytes.
+- Checks: all 13 engine tests, `TestColliders` (new: 300 shapes, a missing model), `TestLevels` (new: the first language; it fails without the fix) and `TestEdits`.
+- Not done: other savers (animations, cutscenes, levels, projects) still have their own code.
+
 ## 2026-12-24 (122) — Fifteen steps: things in hands, floors to come up through, and more of the scene to see
 
 - **BoneFollow.** An object below a character follows one of its bones: a sword, a hat, a lamp. `Behaviour::posed` is new. It comes after the bones have their pose, so nothing lags one step behind.

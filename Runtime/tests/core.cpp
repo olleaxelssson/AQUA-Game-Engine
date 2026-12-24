@@ -3552,6 +3552,12 @@ int run(int argc, char** argv) {
                 CHECK(sounds.playing() == 4)
                 sounds.play(1, 0), hear(sounds);
                 CHECK(sounds.playing() == 0)
+                parts.play(2), sounds.leave({2}, parts); // An object that goes in the step in which it plays.
+                CHECK(sounds.playing() == 1 && hear(sounds).left > .01f)
+                sounds.play(2, 1);
+                CHECK(sounds.playing() == 1) // What gets its number has no sound of it.
+                sounds.mix(out.data(), 44100);
+                CHECK(sounds.playing() == 0)
             }
             fs::create_directories("sound-test/a");
             fs::copy_file("tone.wav", "sound-test/a/tone.wav", fs::copy_options::overwrite_existing);

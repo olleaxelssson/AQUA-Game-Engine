@@ -5,7 +5,6 @@
 #include <engine/words.hpp>
 #include <algorithm>
 #include <cmath>
-#include <fstream>
 namespace engine {
 WordTable WordTable::parse(const std::string& text) {
     WordTable out;
@@ -71,14 +70,7 @@ std::string WordTable::text() const {
     return out;
 }
 void WordTable::save(const std::filesystem::path& file) const {
-    auto fresh = file;
-    fresh += ".tmp";
-    {
-        std::ofstream to(fresh, std::ios::binary);
-        if (!(to << text()) || !to.flush())
-            throw std::runtime_error("Cannot write " + fresh.string());
-    }
-    std::filesystem::rename(fresh, file);
+    writeFile(file, text());
 }
 size_t WordTable::add(const std::vector<std::string>& words) {
     std::set<std::string> known;

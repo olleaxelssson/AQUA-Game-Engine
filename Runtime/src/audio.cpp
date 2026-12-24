@@ -238,6 +238,7 @@ struct Sounds::Data {
         std::shared_ptr<const SoundClip> clip;
         size_t at = 0;
         bool on = false, ending = false;
+        std::optional<Vec3> left;  // Where its object was, when that is gone.
         float behind = 0;          // A wall: 1 far from its ends.
         float low = 0, bright = 1; // The filter that takes the treble away.
         float force = 1, wanted[2]{1, 1}, now[2]{}; // force: from play(). The rest: left and right, from update().
@@ -315,6 +316,21 @@ void Sounds::remove(const std::vector<size_t>& at) {
     for (auto i : at)
         data->voices.erase(i), data->cut(i);
 }
+void Sounds::leave(const std::vector<size_t>& at, Components& world) {
+    hear(world);
+    {
+        std::lock_guard hold(data->lock);
+        for (auto i : at) {
+            const auto place = world.position(i);
+            if (auto it = data->voices.find(i); it != data->voices.end() && it->second.on && !it->second.sound.loop)
+                data->tails.emplace_back(i, it->second);
+            for (auto& [object, v] : data->tails)
+                if (object == i)
+                    object = size_t(-1), v.left = place;
+        }
+    }
+    remove(at);
+}
 void Sounds::copy(size_t from, size_t to) {
     std::lock_guard hold(data->lock);
     auto it = data->voices.find(from);
@@ -372,8 +388,8 @@ void Sounds::update(Components& world, const std::vector<Matrix>& places, const 
         data->paused = paused;
         data->each([&](size_t i, auto& v) {
             if (v.sound.reach > 0) {
-                auto& m = places.at(i).m;
-                Vec3 way = Vec3{m[12], m[13], m[14]} - (ear.ortho > 0 ? ear.target : ear.eye); // A flat view hears from its middle.
+                auto place = [&] { auto& m = places.at(i).m; return Vec3{m[12], m[13], m[14]}; };
+                Vec3 way = (v.left ? *v.left : place()) - (ear.ortho > 0 ? ear.target : ear.eye); // A flat view hears from its middle.
                 float far0 = length(way), loud = std::clamp(1 - far0 / v.sound.reach, 0.f, 1.f);
                 float side = far0 > 1e-3f ? dot(way, right) / std::max(far0, 1.f) : 0; // Within a meter it moves to the middle.
                 v.behind = 0;
@@ -391,6 +407,9 @@ void Sounds::update(Components& world, const std::vector<Matrix>& places, const 
                 v.wanted[0] = v.wanted[1] = 1;
         });
     }
+    hear(world);
+}
+void Sounds::hear(Components& world) {
     for (auto& e : world.sounds())
         if (e.keep) {
             std::lock_guard hold(data->lock);

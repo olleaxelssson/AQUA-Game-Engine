@@ -33,4 +33,22 @@ Test-SavedShapes
 Set-Content "$root/check.txt" @('colliders 1','save') -Encoding ascii
 Invoke-ColliderCheck reopen '--open Studio.level --run check.txt'
 Test-SavedShapes
+# The overlay stays quick with many different shapes, and a missing model of a solid plant does not end AQUA.
+$copy = Join-Path $root 'Runtime/assets'
+$rows = 0..299 | ForEach-Object { $s = (0.3 + $_ * .001).ToString([Globalization.CultureInfo]::InvariantCulture); "`"Rock $_`" `"stone.glb#mesh0.0`" `"`" $(($_ % 20) - 10) 0 $([Math]::Floor($_ / 20)) 0 0 0 $s $s $s 1 1 1 0 1 1 1 0.6 0.2 1 1 -1 `"`" `"`" `"`" `"`" 0 0 0 1 1 `"`" `"`" 0 65535 0" }
+$forest = [IO.File]::ReadAllText("$copy/Forest.level")
+$head = ($forest -split '\r?\n')[0] -replace '^(\S+) \d+', '$1 300'
+[IO.File]::WriteAllText("$copy/Rocks.level", "$head`n$($rows -join "`n")`nASSETS 0`nCOLLIDERS 300 $((0..299 | ForEach-Object { "$_ 4" }) -join ' ')`n")
+$solid = [regex]::Replace($forest, '(?m)^("Trees" "@terrain" "" 0 0 0 0 0 0 1 1 1 1 1 1 0 1) 0 ', '$1 1 ')
+if ($solid -eq $forest) { throw 'The ground of Forest.level has another form' }
+[IO.File]::WriteAllText("$copy/Forest.level", $solid.TrimEnd() + "`nTRUNKS 1`n0 0 0.2`n")
+Set-Content "$root/on.txt" 'colliders 1' -Encoding ascii
+$clock = [Diagnostics.Stopwatch]::StartNew()
+Invoke-ColliderCheck rocks '--open Runtime/assets/Rocks.level --then 10 on.txt'
+if ((Get-Content "$root/Studio.log" -Raw) -notmatch 'Opened Runtime/assets/Rocks.level') { throw 'The rocks did not open' }
+if ($clock.Elapsed.TotalSeconds -gt 15) { throw "285 frames of 300 shapes took $($clock.Elapsed.TotalSeconds) s" }
+Remove-Item "$copy/tree.glb"
+Invoke-ColliderCheck trunks '--open Runtime/assets/Forest.level --then 10 on.txt'
+if ((Get-Content "$root/Studio.log" -Raw) -notmatch '> colliders 1') { throw 'The overlay did not show' }
+Write-Output "300 shapes: $([int]$clock.Elapsed.TotalSeconds) s with the start of AQUA"
 Write-Output 'AQUA collider viewport move, rotate, scale and scene round trip passed'

@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
-#include <fstream>
 #include <iomanip>
 #include <sstream>
 namespace engine {
@@ -102,13 +101,6 @@ StateGraph StateGraph::load(const std::filesystem::path& file) {
 void StateGraph::save(const std::filesystem::path& file) const {
     const auto out = text();
     parse(out, file.filename().string());
-    auto fresh = file;
-    fresh += ".tmp";
-    {
-        std::ofstream to(fresh, std::ios::binary);
-        if (!(to << out) || !to.flush())
-            throw std::runtime_error("Cannot write " + fresh.string());
-    }
-    std::filesystem::rename(fresh, file);
+    writeFile(file, out);
 }
 } // namespace engine

@@ -6,7 +6,6 @@
 #include <engine/story.hpp>
 #include <algorithm>
 #include <format>
-#include <fstream>
 #include <iomanip>
 #include <sstream>
 namespace engine {
@@ -23,6 +22,7 @@ const char* Story::modes(Kind kind) {
     }
 }
 bool Story::channel(const Node& n) { return (n.kind == Kind::Wait && n.mode > 0) || ((n.kind == Kind::Check || n.kind == Kind::Change) && n.mode >= 2); }
+static bool begins(char c) { return (c & 0xC0) != 0x80; } // A letter. In UTF-8, one can have more bytes.
 Story::Node* Story::find(int id) {
     auto it = std::find_if(nodes.begin(), nodes.end(), [&](auto& n) { return n.id == id; });
     return it == nodes.end() ? nullptr : &*it;
@@ -123,14 +123,7 @@ Story Story::load(const std::filesystem::path& file) {
 void Story::save(const std::filesystem::path& file) const {
     const auto out = text();
     parse(out, file.filename().string());
-    auto fresh = file;
-    fresh += ".tmp";
-    {
-        std::ofstream to(fresh, std::ios::binary);
-        if (!(to << out) || !to.flush())
-            throw std::runtime_error("Cannot write " + fresh.string());
-    }
-    std::filesystem::rename(fresh, file);
+    writeFile(file, out);
 }
 std::string storyProblem(const Story& story, const Story::Node& n, const Level& level) {
     auto object = [&]() -> std::string {
@@ -261,7 +254,7 @@ struct Teller : Behaviour { // Runs a Story.
             }
             if (!n.text.empty()) {
                 shown.push_back(part("Canvas", "", {{"order", 40}}));
-                shown.push_back(part("Image", "", {{"anchor_y", 0}, {"y", 16}, {"width", std::min(1200.f, 140 + 13.f * float(world->say(n.text).size()))}, {"height", 44}, {"red", .05f}, {"green", .07f}, {"blue", .1f}, {"opacity", .7f}, {"corner", 8}}));
+                shown.push_back(part("Image", "", {{"anchor_y", 0}, {"y", 16}, {"width", std::min(1200.f, 140 + 13.f * float(std::ranges::count_if(world->say(n.text), begins)))}, {"height", 44}, {"red", .05f}, {"green", .07f}, {"blue", .1f}, {"opacity", .7f}, {"corner", 8}}));
                 shown.push_back(part("Text", world->say(n.text), {{"anchor_y", 0}, {"y", 16}, {"width", 1200}, {"height", 44}, {"size", 24}, {"align", 1}}));
             }
             return true;
@@ -313,7 +306,7 @@ struct Teller : Behaviour { // Runs a Story.
         const size_t most = face.empty() ? 74 : 62;    // Letters of a line.
         int lines = text.empty() ? 0 : 1;
         for (size_t i = 0, along = 0; i < text.size(); i++)
-            if (text[i] == '\n' || ++along > most)
+            if (text[i] == '\n' || (begins(text[i]) && ++along > most))
                 lines++, along = 0;
         const bool asks = n.kind == Kind::Choose;
         const float words = 30.f * float(lines), top = n.object.empty() ? 14.f : 46.f, buttons = asks ? 44.f * float(n.ways.size()) : 44.f, high = std::max(top + words + buttons + 20, side + 24);

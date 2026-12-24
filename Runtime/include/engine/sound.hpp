@@ -19,6 +19,7 @@ SoundClips loadSounds(const Level& level);
 class Sounds {
     struct Data;
     std::unique_ptr<Data> data;
+    void hear(Components& world); // What the scripts want to play.
 
   public:
     explicit Sounds(const Level& level, bool audible = true); // false: no audio device, for automated runs.
@@ -26,6 +27,7 @@ class Sounds {
     // Parts of a level that come and go, see Regions. clips: made earlier, by a job.
     void add(const std::vector<size_t>& objects, const Level& level, const SoundClips& clips);
     void remove(const std::vector<size_t>& objects);
+    void leave(const std::vector<size_t>& objects, Components& world); // As remove(), but sounds that do not repeat go on to their end, where they are.
     void copy(size_t from, size_t to); // The new object has the sound of the other one.
     // Once each frame. places: the objects' world matrices, from Physics::matrices.
     void update(Components& world, const std::vector<Matrix>& places, const Camera& ear, bool paused = false);

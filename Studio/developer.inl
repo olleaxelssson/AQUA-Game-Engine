@@ -93,6 +93,7 @@
         std::future<std::vector<Vec3>> job;
         std::vector<Vec3> points; // Empty until the job is done.
         std::string error;
+        int seen = 0; // Frame.
     };
     static constexpr const char* shapeNames[] = {"auto", "box", "sphere", "capsule", "hull", "mesh"};
     std::map<std::string, Outline> outlines;
@@ -107,18 +108,17 @@
         auto it = outlines.find(key);
         const bool fresh = it == outlines.end();
         if (fresh) {
-            if (outlines.size() > 256) // Dragging a size makes a new outline each frame.
-                outlines.clear();
             it = outlines.try_emplace(key).first;
             it->second.job = jobs.run([o] { return colliderEdges(o); });
         }
         auto& out = it->second;
+        out.seen = ui::GetFrameCount();
         if (!out.job.valid())
             return out;
         if (wait)
             out.job.wait();
-        // Most shapes are ready at once, so they do not blink while a size changes.
-        if (out.job.wait_for(std::chrono::milliseconds(fresh ? 4 : 0)) == std::future_status::ready)
+        // Most shapes are ready at once, so the selected one does not blink while its size changes.
+        if (out.job.wait_for(std::chrono::milliseconds(fresh && selected >= 0 && &o == &level.objects[selected] ? 4 : 0)) == std::future_status::ready)
             try {
                 out.points = out.job.get();
             } catch (const std::exception& e) {
@@ -136,8 +136,10 @@
     void trunkLines(int i, const Matrix& pose, ImU32 color) {
         auto& o = level.objects[i];
         auto& t = trunks[i];
-        if (t.of != o.terrain || t.revision != revision)
-            t = {o.terrain, revision, solidTrunks(o, level)};
+        if (t.of != o.terrain || t.revision != revision) {
+            t = {o.terrain, revision, {}}; // First, so that a missing model gives one message, not one each frame.
+            attempt([&] { t.all = solidTrunks(o, level); });
+        }
         // shortcut: only near the eye, as each has many lines; use a line mesh to see a whole forest.
         constexpr float reach = 40;
         for (auto& one : t.all) {
@@ -331,6 +333,8 @@
                 line({x - reach, 0, z + i}, {x + reach, 0, z + i}, z + i == 0 ? IM_COL32(255, 95, 95, 220) : tint(z + i), 1);
             }
         }
+        if (outlines.size() > 256) // Dragging a size makes a new outline each frame.
+            std::erase_if(outlines, [](auto& e) { return e.second.seen + 1 < ui::GetFrameCount(); });
         for (int i = 0; i < int(level.objects.size()); i++) {
             auto& o = level.objects[i];
             auto info = (showBounds || showColliders) ? meshOf(o) : std::nullopt;

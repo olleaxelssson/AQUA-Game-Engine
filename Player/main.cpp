@@ -366,6 +366,7 @@ class Player : public entry::AppI {
         for (auto [name, value] : levelSettings()) // A Slider can change them.
             if (value == &settings.language ? settings.language >= 0 : hasSlider(level, name)) // Each level has words.
                 kept[name] = *value;
+        spoken.reset();
         parts.emplace(*physics, std::move(kept), from ? &from->own.memory : nullptr);
         sounds.emplace(level, !automated);
         sounds->volume(settings.sound);
@@ -393,8 +394,13 @@ class Player : public entry::AppI {
     void followSliders() { // Settings that a screen of the level changed.
         bool changes = false;
         for (auto [name, value] : levelSettings())
-            if (auto it = parts->kept().find(name); it != parts->kept().end() && it->second != *value)
+            if (auto it = parts->kept().find(name); it != parts->kept().end() && it->second != *value) {
+                if (value == &settings.language && settings.language < 0 && spoken.value_or(it->second) == it->second) {
+                    spoken = it->second; // The level's own first language is not a choice of the player.
+                    continue;
+                }
                 *value = it->second, changes = true;
+            }
         settings.sound = std::clamp(settings.sound, 0.f, 1.f), settings.mouse = std::clamp(settings.mouse, .1f, 4.f), settings.view = std::clamp(settings.view, 50.f, 110.f), settings.vibration = std::clamp(settings.vibration, 0.f, 1.f);
         unsavedSettings |= changes;
         if (changes)
@@ -411,6 +417,7 @@ class Player : public entry::AppI {
         motors.set({r.strong * force, r.weak * force});
     }
     bool unsavedSettings = false;
+    std::optional<float> spoken; // The language that the level began with.
     void followAir() { // The sun, the sky and the lamps of this moment.
         auto now = parts->light(level);
         gpu->air(air = now.value_or(Air{}));

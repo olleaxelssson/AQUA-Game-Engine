@@ -1267,6 +1267,28 @@ static int words() {
     CHECK(sees("Guten \"Tag\"") == 2)
     parts.keep("setting.language", 0);
     CHECK(sees("Hello") == 2 && sees("Hej") == 0 && parts.running() == 4)
+    // A line of 70 letters needs the same room when each has two bytes.
+    auto room = [&](const char* letter) {
+        s.nodes[1].text.clear();
+        for (int i = 0; i < 70; i++)
+            s.nodes[1].text += letter;
+        s.save(tale);
+        Level one;
+        one.objects = {thing("Tale", {}, {1, 1, 1}, Body::None, {{"Story", {}, tale}})};
+        Physics sim(one);
+        Components world(sim);
+        world.step(1 / 60.f);
+        float high = 0;
+        for (auto& [at, c] : world.controls())
+            if (auto it = c->settings.values.find("height"); it != c->settings.values.end())
+                high = std::max(high, it->second);
+        return high;
+    };
+    CHECK(room("a") > 0 && room("a") == room("\xc3\xa5"))
+    // A file that cannot be replaced leaves nothing beside it.
+    fs::create_directories("feature-words.dir/in");
+    CHECK(rejects([] { writeFile("feature-words.dir", "x"); }) && !fs::exists("feature-words.dir.tmp"))
+    fs::remove_all("feature-words.dir");
     fs::remove(tale), fs::remove(file);
     std::cout << "Languages passed\n";
     return 0;

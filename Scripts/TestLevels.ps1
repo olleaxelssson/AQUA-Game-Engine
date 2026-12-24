@@ -57,6 +57,17 @@ if([math]::Abs($middle.R-250)+[math]::Abs($middle.G-20)+[math]::Abs($middle.B-90
 $log=Invoke-Studio 'refuse' 'Main' 'export "../out/Broken" "Broken"' ''
 if($log -notmatch 'Cave.level needs an object named Player start 4'){throw "A missing start was not reported: $log"}
 if(Test-Path "$root/out/Broken"){throw 'A refused export left files'}
+# The first language of a level is not saved as the choice of the player.
+Save-Level 'Speak' @(@('Floor','0 -0.5 0','0','30 1 30',0),@('Player start','0 0 -6','0','1 1 1',0),@('Words','8 1 0','0','1 1 1',0))
+[IO.File]::WriteAllText("$root/Game/Words.csv","Words,Svenska`nHello,Hej`n")
+[IO.File]::WriteAllText("$root/Game/Game.aqua-proj","PROJECT1 `"Two Levels`" `"Levels/Speak.level`"`n")
+$null=Invoke-Studio 'words' 'Speak' "select Words`ncomponent Language first 1 csv Words.csv`nsave" ''
+$log=Invoke-Studio 'speak' 'Speak' 'export "../out/Speak" "Speak"' ''
+$p=Start-Process "$root/out/Speak/Speak.exe" '--d3d11 --ui-test --screenshot speak --screenshot-frame 345 --progress' -WorkingDirectory "$root/out/Speak" -WindowStyle Hidden -PassThru
+$null=$p.Handle
+if(!$p.WaitForExit(40000)){$p.Kill();throw 'Speak did not finish'}
+if($p.ExitCode -or [IO.File]::ReadAllText("$root/out/Speak/Progress.txt") -notmatch 'setting\.language'){throw "The level did not speak: $log"}
+if((Get-Content "$root/out/Speak/Settings.txt" -Raw -ErrorAction SilentlyContinue) -match 'language [0-9]'){throw 'The first language was saved as a choice'}
 $away=Join-Path $env:TEMP "engine levels $PID"
 Move-Item "$root/out/Two Levels" $away
 Rename-Item "$root/Game" 'Gone' # The game must not use the project.

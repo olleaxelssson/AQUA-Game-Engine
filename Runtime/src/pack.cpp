@@ -67,6 +67,21 @@ std::string readFile(const fs::path& file, bool text) {
         std::erase(bytes, '\r');
     return bytes;
 }
+void writeFile(const fs::path& file, const std::string& bytes) {
+    auto fresh = file;
+    fresh += ".tmp";
+    try {
+        std::ofstream to(fresh, std::ios::binary);
+        if (!(to << bytes) || !to.flush())
+            throw std::runtime_error("Cannot write " + file.string());
+        to.close();
+        fs::rename(fresh, file);
+    } catch (...) {
+        std::error_code ignored;
+        fs::remove(fresh, ignored);
+        throw;
+    }
+}
 void writePack(const fs::path& folder, const fs::path& file) {
     std::map<std::string, fs::path> files;
     for (auto& e : fs::recursive_directory_iterator(folder))

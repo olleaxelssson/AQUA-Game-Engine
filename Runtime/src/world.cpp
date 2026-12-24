@@ -120,7 +120,7 @@ struct Regions::Data {
         for (auto object : parts.discarded())
             if (auto it = std::find_if(copies.begin(), copies.end(), [&](auto& c) { return c.slots[0] == object; }); it != copies.end()) {
                 const auto gone = std::move(it->slots);
-                copies.erase(it), parts.remove(gone), empty(gone);
+                copies.erase(it), sounds.leave(gone, parts), parts.remove(gone), empty(gone);
                 changed = true, full = false;
             }
         return changed;

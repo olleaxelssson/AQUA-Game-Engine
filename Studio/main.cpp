@@ -1183,15 +1183,6 @@ struct Studio : entry::AppI {
         selected = i;
     }
     std::vector<int> chosen() const { return {selection.begin(), selection.end()}; }
-    static void writeWhole(const fs::path& path, const std::string& bytes) { // The old file stays until the new one is complete.
-        auto fresh = path;
-        fresh += ".tmp";
-        std::ofstream to(fresh, std::ios::binary);
-        if (!(to << bytes) || !to.flush())
-            throw std::runtime_error("Cannot write " + path.string());
-        to.close();
-        fs::rename(fresh, path);
-    }
     void travel(std::vector<Level>& a, std::vector<Level>& b) {
         if (a.empty())
             return;
@@ -1201,7 +1192,7 @@ struct Studio : entry::AppI {
                 attempt([&] {
                     if (readFile(f.path) != (back ? f.after : f.before))
                         throw std::runtime_error(fs::path(f.path).filename().string() + " was changed later, so it stays as it is");
-                    writeWhole(f.path, back ? f.before : f.after);
+                    writeFile(f.path, back ? f.before : f.after);
                 });
         ++revision;
         folded.clear();

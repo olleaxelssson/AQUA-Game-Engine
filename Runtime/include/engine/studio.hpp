@@ -92,6 +92,8 @@ struct Material {
 std::string readText(const std::filesystem::path& file);
 // The bytes of a file, on disk or in the open pack. text: without the carriage returns of Windows. Throws when it cannot be read.
 std::string readFile(const std::filesystem::path& file, bool text = false);
+// Replaces a file on disk. The old one stays until the new one is complete. Throws when it cannot be written.
+void writeFile(const std::filesystem::path& file, const std::string& bytes);
 bool hasFile(const std::filesystem::path& file); // Also in the pack.
 uint64_t fileSize(const std::filesystem::path& file); // 0 when it is not there.
 // Puts all files below folder into one file, and opens such a file: readFile then finds them as if they were in folder.
