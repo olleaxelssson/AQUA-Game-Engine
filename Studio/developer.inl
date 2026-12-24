@@ -846,6 +846,8 @@
         stored("vignette", [](Level& l) -> auto& { return l.look.vignette; }, "How dark the corners are, 0 to 1");
         stored("adapt", [](Level& l) -> auto& { return l.look.adapt; }, "How much the exposure follows the scene, 0 to 1");
         stored("shafts", [](Level& l) -> auto& { return l.look.shafts; }, "Sunlight that the air shows, 0 is off");
+        stored("motion_blur", [](Level& l) -> auto& { return l.look.motion; }, "Blur when the view moves, 0 to 1");
+        stored("steady", [](Level& l) -> auto& { return l.look.steady; }, "Antialiasing over several pictures, 0 or 1");
         stored("focus", [](Level& l) -> auto& { return l.look.focus; }, "Meters to what is sharp, 0: all is");
         stored("blur", [](Level& l) -> auto& { return l.look.blur; }, "How blurred the rest is, 0 to 1");
         stored("fog_sun", [](Level& l) -> auto& { return l.look.fogSun; }, "Sun glow in fog");
@@ -1313,6 +1315,27 @@
                           editTerrain([&](Terrain& t) { t.hills(uint32_t(seed), top, width); });
                           print("Made hills");
                       }};
+        c["crash"] = {"crash", "Stop AQUA by a fault, to see that the crash report works. What is not saved is lost", 0, [](Words) {
+                          volatile int* nothing = nullptr;
+                          *nothing = 1;
+                      }};
+        c["heightmap"] = {"heightmap <picture> <height>", "Terrain heights from a gray picture: white is this high", 2, [this, editing](Words a) {
+                              editing();
+                              editTerrain([&](Terrain& t) { t.fromImage(a[0], number(a[1])); });
+                              print("Read {}", a[0]);
+                          }};
+        c["erode"] = {"erode <drops> [seed]", "Let rain carry the soil of the terrain down", 1, [this, editing](Words a) {
+                          editing();
+                          const float drops = number(a[0]), seed = a.size() > 1 ? number(a[1]) : 1;
+                          if (!(drops >= 0 && drops <= 2e6f && seed >= 0 && seed <= 1e6f))
+                              throw std::runtime_error("Use 0 to 2000000 drops and a seed from 0 to 1000000");
+                          editTerrain([&](Terrain& t) { t.erode(int(drops), uint32_t(seed)); });
+                          print("It rained");
+                      }};
+        c["level_ground"] = {"level_ground", "Bring the terrain to the height of the selected Road", 0, [this, editing](Words) {
+                                 editing();
+                                 print("Changed {} terrains", levelRoad());
+                             }};
         c["slopes"] = {"slopes", "Paint the terrain by slope and height", 0, [this, editing](Words) {
                            editing();
                            editTerrain([](Terrain& t) { t.paintBySlope(); });

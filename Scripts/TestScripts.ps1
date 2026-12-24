@@ -1,4 +1,4 @@
-# Scripts load again while AQUA is open: a new one, a changed one that waits for Stop, and one with an error that keeps the last.
+# Scripts load again while AQUA is open: a new one, a changed one while the game plays and goes on where it was, and one with an error that keeps the last.
 # Then the Script collector. The build itself is a stand-in that gives the next ready file. TestScripts.ps1 -Build runs the real one too.
 param([switch]$Build)
 $EngineRoot=Split-Path $PSScriptRoot -Parent
@@ -17,7 +17,12 @@ namespace {
 struct Code : Behaviour {
     explicit Code(const Component&) {}
     void start() override { info("lifter", "Version $n runs on {}", world->object(self).name); }
-    void update(float) override { world->move(self, {0, $n, 0}, {}); }
+    bool first = true;
+    void update(float) override {
+        if (std::exchange(first, false))
+            info("lifter", "Version $n finds {:.0f}", world->position(self).x);
+        world->move(self, {$($n*10), 0, 0}, {});
+    }
 };
 Script script({"Lifter", "Version $n", {}, ComponentType::Needs::Still, makeBehaviour<Code>});
 }
@@ -49,8 +54,8 @@ $null=$p.Handle
 if(!$p.WaitForExit(60000)){$p.Kill();throw 'AQUA did not finish'}
 if($p.ExitCode){throw "AQUA ended with $($p.ExitCode)"}
 $log=Get-Content "$root/Studio.log" -Raw
-$found=@([regex]::Matches($log,"Version \d runs|Loaded \d+ scripts|error C2065: 'height'") | ForEach-Object Value)
-$want='Loaded 1 scripts','Version 1 runs','Loaded 1 scripts','Version 2 runs',"error C2065: 'height'",'Version 2 runs'
+$found=@([regex]::Matches($log,"Version \d runs|Version \d finds -?\d+|Loaded \d+ scripts|error C2065: 'height'") | ForEach-Object Value)
+$want='Loaded 1 scripts','Version 1 runs','Version 1 finds 0','Version 2 runs','Loaded 1 scripts','Version 2 finds 10','Version 2 runs','Version 2 finds 0',"error C2065: 'height'",'Version 2 runs','Version 2 finds 0'
 if(($found -join '|') -ne ($want -join '|')){throw "Wrong order: $($found -join ' | ')"}
 if(Get-ChildItem ([IO.Path]::GetTempPath()) -Filter "AQUA-scripts-$($p.Id)-*.dll"){throw 'AQUA left its copy of the scripts'}
 # With Build when a file is saved, a new file and a changed file are enough. Other files and a file that stays the same are not.

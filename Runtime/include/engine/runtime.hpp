@@ -37,6 +37,7 @@ struct Camera {
     float fov = 58, nearPlane = .1f, farPlane = 1800;
     uint32_t clear = 0x829cc6ff;
     float ortho = 0; // Meters from the lower to the upper edge of a flat view, without perspective. 0: use fov.
+    float shift[2]{}; // Moves the picture by a part of a pixel, in clip space. Lighting::render uses it for PostSettings::steady.
     float light = 1; // Of flat pictures. Below 1 they are darker, and the lamps shine on them.
 };
 void lens(float* matrix, const Camera& camera, float aspect, bool homogeneous); // Its projection.

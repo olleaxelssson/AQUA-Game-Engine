@@ -1,4 +1,5 @@
 #include <engine/flat.hpp>
+#include <engine/surface.hpp>
 #include <engine/math.hpp>
 #include <engine/studio.hpp>
 #include <Jolt/Jolt.h>
@@ -153,7 +154,7 @@ void setDrives(JPH::SixDOFConstraint& c, const std::array<JointAxis, 6>& axes) {
     c.SetTargetPositionCS({place[0], place[1], place[2]}), c.SetTargetVelocityCS({speed[0], speed[1], speed[2]});
     c.SetTargetOrientationCS(JPH::Quat::sEulerAngles({place[3], place[4], place[5]})), c.SetTargetAngularVelocityCS({speed[3], speed[4], speed[5]});
 }
-JPH::RefConst<JPH::Shape> primaryShape(const Object& o, const Level* level = nullptr) {
+JPH::RefConst<JPH::Shape> primaryShape(const Object& o, const Level* level = nullptr, size_t at = 0) {
     if (auto* tiles = findComponent(o, "Tiles")) {
         const auto s = j(o.transform.scale);
         JPH::StaticCompoundShapeSettings parts;
@@ -192,6 +193,28 @@ JPH::RefConst<JPH::Shape> primaryShape(const Object& o, const Level* level = nul
         both.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), trunks);
         return made(both, o);
     }
+    auto meshOf = [&](const std::vector<LitVertex>& vertices, JPH::Vec3 scale) {
+        JPH::TriangleList triangles;
+        for (size_t i = 0; i + 2 < vertices.size(); i += 3) {
+            JPH::Vec3 p[3], out = JPH::Vec3::sZero();
+            for (int k = 0; k < 3; k++)
+                p[k] = j(vertices[i + k].pos) * scale, out += j(vertices[i + k].normal) / scale;
+            if ((p[1] - p[0]).Cross(p[2] - p[0]).Dot(out) < 0) // Jolt collides with the counterclockwise side only.
+                std::swap(p[1], p[2]);
+            triangles.push_back(JPH::Triangle(p[0], p[1], p[2]));
+        }
+        return made(JPH::MeshShapeSettings(triangles), o);
+    };
+    if (level && followsPath(o)) { // From the world to the body, which has no scale.
+        auto mesh = pathMesh(*level, level->matrices(), at);
+        if (mesh.empty())
+            return new JPH::EmptyShape;
+        const auto back = turnOf(o.transform.rotation).Conjugated();
+        auto to = [](Vec3& v, JPH::Vec3 p) { v = {p.GetX(), p.GetY(), p.GetZ()}; };
+        for (auto& v : mesh)
+            to(v.pos, back * (j(v.pos) - j(o.transform.position))), to(v.normal, back * j(v.normal));
+        return meshOf(mesh, JPH::Vec3::sReplicate(1));
+    }
     if (kind == Collider::Auto) {
         if (o.model == "@sphere")
             return new JPH::SphereShape(scale.GetX() * .5f);
@@ -209,18 +232,8 @@ JPH::RefConst<JPH::Shape> primaryShape(const Object& o, const Level* level = nul
             points.push_back(j(v.pos) * scale);
         return made(JPH::ConvexHullShapeSettings(points, .01f), o);
     }
-    if (kind == Collider::Mesh) {
-        JPH::TriangleList triangles;
-        for (size_t i = 0; i + 2 < vertices.size(); i += 3) {
-            JPH::Vec3 p[3], out = JPH::Vec3::sZero();
-            for (int k = 0; k < 3; k++)
-                p[k] = j(vertices[i + k].pos) * scale, out += j(vertices[i + k].normal) / scale;
-            if ((p[1] - p[0]).Cross(p[2] - p[0]).Dot(out) < 0) // Jolt collides with the counterclockwise side only.
-                std::swap(p[1], p[2]);
-            triangles.push_back(JPH::Triangle(p[0], p[1], p[2]));
-        }
-        return made(JPH::MeshShapeSettings(triangles), o);
-    }
+    if (kind == Collider::Mesh)
+        return meshOf(vertices, scale);
     auto lo = j(vertices.front().pos), hi = lo;
     for (auto& v : vertices) {
         lo = JPH::Vec3::sMin(lo, j(v.pos));
@@ -246,8 +259,8 @@ JPH::RefConst<JPH::Shape> primaryShape(const Object& o, const Level* level = nul
     }
     return new JPH::RotatedTranslatedShape(centre, turn, shape);
 }
-JPH::RefConst<JPH::Shape> shapeFor(const Object& o, const Level* level) {
-    auto first = primaryShape(o, level);
+JPH::RefConst<JPH::Shape> shapeFor(const Object& o, const Level* level, size_t at) {
+    auto first = primaryShape(o, level, at);
     if (std::none_of(o.colliders.begin(), o.colliders.end(), [](auto& p) { return !p.trigger; }))
         return first;
     JPH::StaticCompoundShapeSettings parts;
@@ -260,13 +273,13 @@ JPH::RefConst<JPH::Shape> shapeFor(const Object& o, const Level* level) {
 // Equal objects have one shape: 1,000 rocks need the memory and the time of one.
 struct SharedShapes {
     std::map<std::tuple<std::string, Collider, float, float, float>, JPH::RefConst<JPH::Shape>> known;
-    JPH::RefConst<JPH::Shape> of(const Object& o, const Level& level) {
-        if (o.model.empty() || o.terrain || o.customShape || !o.colliders.empty() || findComponent(o, "Tiles"))
-            return shapeFor(o, &level);
+    JPH::RefConst<JPH::Shape> of(const Object& o, const Level& level, size_t at) {
+        if (o.model.empty() || o.terrain || o.customShape || !o.colliders.empty() || findComponent(o, "Tiles") || followsPath(o))
+            return shapeFor(o, &level, at);
         const auto s = o.transform.scale;
         auto& shape = known[{o.model, o.collider, s.x, s.y, s.z}];
         if (!shape)
-            shape = shapeFor(o, &level);
+            shape = shapeFor(o, &level, at);
         return shape;
     }
 };
@@ -290,6 +303,8 @@ std::vector<Vec3> colliderEdges(const Object& object) {
         }
         return out;
     }
+    if (followsPath(object)) // Its mesh shows.
+        return {};
     registerTypes();
     auto shape = primaryShape(object);
     // Jolt lists triangles for the inner shape only.
@@ -527,8 +542,8 @@ Physics::Shapes Physics::shapes(const Level& level) {
     registerTypes();
     Shapes out;
     SharedShapes shared;
-    for (auto& o : level.objects)
-        out.list.push_back(o.body == Body::None ? nullptr : std::make_shared<JPH::RefConst<JPH::Shape>>(shared.of(o, level)));
+    for (size_t i = 0; i < level.objects.size(); i++)
+        out.list.push_back(level.objects[i].body == Body::None ? nullptr : std::make_shared<JPH::RefConst<JPH::Shape>>(shared.of(level.objects[i], level, i)));
     return out;
 }
 Physics::Shapes Physics::shapes(const std::vector<size_t>& at) const {
@@ -577,7 +592,7 @@ void Physics::add(const std::vector<size_t>& at, const Level& level, const Shape
             continue;
         bool moving = o.body == Body::Dynamic;
         bool sweeper = o.role == GameRole::Sweeper;
-        JPH::BodyCreationSettings settings(shapes ? *std::static_pointer_cast<const JPH::RefConst<JPH::Shape>>(shapes->list.at(n)) : shared.of(o, level), j(o.transform.position), turnOf(o.transform.rotation),
+        JPH::BodyCreationSettings settings(shapes ? *std::static_pointer_cast<const JPH::RefConst<JPH::Shape>>(shapes->list.at(n)) : shared.of(o, level, at[n]), j(o.transform.position), turnOf(o.transform.rotation),
                                            moving ? JPH::EMotionType::Dynamic : sweeper ? JPH::EMotionType::Kinematic : JPH::EMotionType::Static,
                                            moving ? 1 : 0);
         settings.mFriction = o.friction;
@@ -585,7 +600,7 @@ void Physics::add(const std::vector<size_t>& at, const Level& level, const Shape
         settings.mObjectLayer = JPH::ObjectLayerPairFilterMask::sGetObjectLayer(uint16_t(1u << o.layer), o.collides);
         settings.mIsSensor = o.trigger;
         settings.mAllowDynamicOrKinematic = !moving && !o.components.empty() && !o.terrain; // For drive().
-        if (settings.mAllowDynamicOrKinematic && o.collider == Collider::Mesh) { // Jolt cannot weigh it. drive() does not use the mass.
+        if (settings.mAllowDynamicOrKinematic && (o.collider == Collider::Mesh || followsPath(o))) { // Jolt cannot weigh it. drive() does not use the mass.
             settings.mOverrideMassProperties = JPH::EOverrideMassProperties::MassAndInertiaProvided;
             settings.mMassPropertiesOverride.SetMassAndInertiaOfSolidBox(JPH::Vec3::sReplicate(1), 1000);
         }
@@ -1119,7 +1134,7 @@ Ragdoll::Ragdoll(Physics& physics, size_t object, const std::vector<Bone>& bones
     float volume = 0;
     for (size_t i = 0; i < bones.size(); i++) {
         auto& b = bones[i];
-        if ((b.parent < 0) != (i == 0) || b.parent >= int(i) || b.points.empty())
+        if (b.parent >= int(i) || b.points.empty())
             throw std::invalid_argument("Invalid ragdoll");
         const float bend = b.bend < 0 ? how.bend : std::min(b.bend, bx::kPi), twist = b.twist < 0 ? how.twist : std::min(b.twist, bx::kPi);
         all->mSkeleton->AddJoint(std::to_string(i), b.parent);
@@ -1171,7 +1186,8 @@ Ragdoll::Ragdoll(Physics& physics, size_t object, const std::vector<Bone>& bones
     for (auto& id : d.bodies->GetBodyIDs())
         w.listener.objects[id.GetIndexAndSequenceNumber()] = object;
     d.bodies->AddToPhysicsSystem(JPH::EActivation::Activate);
-    d.bodies->SetLinearVelocity(j(how.velocity));
+    for (size_t i = 0; i < bones.size(); i++)
+        w.system.GetBodyInterface().SetLinearVelocity(d.bodies->GetBodyID(int(i)), j(how.velocity + bones[i].push));
 }
 Ragdoll::~Ragdoll() {
     if (data) // The IDs stay in the list, so that the ends of its contacts are told in the next step.

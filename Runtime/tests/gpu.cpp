@@ -919,7 +919,7 @@ void exercise(const char* root, std::filesystem::path runtime) {
         std::cout << "end of the shadows dark/light/largest step " << least << " " << most << " " << jump << "\n";
         CHECK(most - least > 60 && jump < (most - least) / 2);
         // A dark corner that ends before a far red wall: the dark stays on the near things.
-        stage.objects.clear(), stage.sunlight = 0, stage.ambient = 1;
+        stage.objects.clear(), stage.lights.clear(), stage.sunlight = 0, stage.ambient = 1;
         put({0, 0, 40}, {200, 200, 1}, 0xff0000u), put({-2, -1.5f, 5}, {4, 1, 4}, 0x0000ffu), put({-2, 0, 5.5f}, {4, 2, 1}, 0x0000ffu);
         look.eye = {}, look.target = {0, 0, 1};
         auto open = shot();
@@ -932,6 +932,105 @@ void exercise(const char* root, std::filesystem::path runtime) {
         }
         std::cout << "darker by the corner/on the wall behind " << corner << " " << behind << "\n";
         CHECK(corner > 100 && behind < corner / 20);
+        light.prepare(beacon, jobs);
+    }
+    {
+        // Light that bounces in a room, many lamps, and edges that stay still.
+        Level stage;
+        Object box;
+        box.model = "@box";
+        auto put = [&](Vec3 at, Vec3 size, Color color) { box.transform = {at, {}, size}, box.material.color = color, stage.objects.push_back(box); };
+        put({0, -.5f, 0}, {6, 1, 6}, 0xffffffu), put({0, 3.5f, 0}, {6, 1, 6}, 0xffffffu), put({0, 1.5f, 2.5f}, {4, 3, 1}, 0xffffffu), put({0, 1.5f, -2.5f}, {4, 3, 1}, 0xffffffu);
+        put({-2.5f, 1.5f, 0}, {1, 3, 6}, 0xff0000u), put({2.5f, 1.5f, 0}, {1, 3, 6}, 0xffffffu);
+        stage.lights.clear(), stage.sunlight = 0, stage.ambient = 1;
+        Camera look;
+        look.eye = {0, 1.5f, -1.8f}, look.target = {0, 1.5f, 2};
+        PostSettings post;
+        post.bloom = 0, post.antialias = false, post.ssao = false;
+        Stats stats;
+        auto shot = [&](int turns = 1) {
+            while (turns--)
+                light.poll(), stats = light.render(stage, stage.matrices(), look, sizePx, sizePx, post, 10, fb.idx), bgfx::frame();
+            std::vector<unsigned char> result(sizePx * sizePx * 4);
+            bgfx::blit(200, {.handle = cpu}, {.handle = rt});
+            auto done = bgfx::read({.handle = cpu}, result.data());
+            while (bgfx::frame() < done)
+                ;
+            return result;
+        };
+        auto mean = [&](const std::vector<unsigned char>& p, int from, int to, int color) {
+            size_t sum = 0;
+            for (int y = sizePx / 3; y < sizePx * 2 / 3; y++)
+                for (int x = from; x < to; x++)
+                    sum += p[size_t(y * sizePx + x) * 4 + size_t(color)];
+            return double(sum) / (sizePx / 3 * (to - from));
+        };
+        light.prepare(stage, jobs);
+        const auto sky = shot();
+        Object room;
+        room.transform = {{0, 1.5f, 0}, {}, {4, 3, 4}};
+        room.components.push_back({.type = "RoomLight"});
+        stage.objects.push_back(room);
+        auto lit = [&] { // Until the light in the room has changed.
+            auto first = shot(), next = first;
+            for (int i = 0; i < 4000 && changed(first, next) < 100; i++)
+                Sleep(2), next = shot();
+            return next;
+        };
+        const auto closed = lit();
+        std::cout << "closed room without/with bounces " << mean(sky, 0, sizePx, 1) << " " << mean(closed, 0, sizePx, 1) << "\n";
+        CHECK(mean(sky, 0, sizePx, 1) > 80 && mean(closed, 0, sizePx, 1) < 3);
+        stage.lights.push_back({.type = Light::Type::Spot, .position = {-1, 1.5f, 0}, .direction = {-1, 0, 0}, .intensity = 40, .range = 20});
+        const auto red = lit(); // The lamp only shines on the red wall, and that wall lights the others.
+        std::cout << "red light on the white wall " << mean(red, sizePx * 2 / 5, sizePx * 3 / 5, 0) << " " << mean(red, sizePx * 2 / 5, sizePx * 3 / 5, 1) << "\n";
+        CHECK(mean(red, sizePx * 2 / 5, sizePx * 3 / 5, 0) > 40 && mean(red, sizePx * 2 / 5, sizePx * 3 / 5, 0) > 2 * mean(red, sizePx * 2 / 5, sizePx * 3 / 5, 1));
+
+        stage = {}, stage.lights.clear(), stage.sunlight = 0, stage.ambient = 0;
+        std::vector<Light> many;
+        for (int i = 0; i < 100; i++) {
+            const Vec3 at{float(i % 10) * 4 - 18, 0, float(i / 10) * 4 - 18};
+            put(at, {2, .2f, 2}, 0xffffffu);
+            many.push_back({.position = {at.x, 1, at.z}, .intensity = 2, .range = 2});
+        }
+        look.eye = {0, 45, 0}, look.target = {}, look.up = {0, 0, 1};
+        light.prepare(stage, jobs), light.lamps(many);
+        const auto field = shot();
+        std::set<int> bright;
+        const float across = 2 * 44.9f * std::tan(bx::toRad(look.fov) / 2);
+        for (int i = 0; i < 100; i++) {
+            const int x = int((.5f + (float(i % 10) * 4 - 18) / across) * sizePx), y = int((.5f + (float(i / 10) * 4 - 18) / across) * sizePx);
+            if (field[size_t(y * sizePx + x) * 4] > 60)
+                bright.insert(i);
+        }
+        std::cout << "tiles with their own lamp " << bright.size() << "\n";
+        CHECK(bright.size() == 100);
+
+        stage = {}, stage.shadows = false;
+        for (int i = 0; i < 30; i++)
+            put({float(i) * .3f - 4.5f, 0, 0}, {.03f, 6, .03f}, 0x000000u), stage.objects.back().transform.rotation = {0, 0, .1f};
+        look = {}, look.eye = {0, 0, -9}, look.target = {};
+        light.prepare(stage, jobs);
+        const auto hard = shot();
+        CHECK(hard == shot());
+        post.steady = true;
+        const auto soft = shot(40), later = shot(3);
+        auto worst = [&](const auto& a, const auto& b) {
+            int most = 0;
+            for (size_t i = 0; i < a.size(); i++)
+                most = std::max(most, std::abs(a[i] - b[i]));
+            return most;
+        };
+        std::cout << "steady edges to hard/from picture to picture " << worst(hard, soft) << " " << worst(soft, later) << "\n";
+        CHECK(worst(hard, soft) > 60 && worst(soft, later) < 40);
+        post.steady = false, post.motion = 1;
+        shot(2);
+        const auto still = shot();
+        look.target = {1, 0, 0};
+        const auto swept = shot(), rested = shot(2);
+        post.motion = 0;
+        const auto plain = shot();
+        std::cout << "motion blur still/moving " << worst(hard, still) << " " << changed(swept, plain) << "\n";
+        CHECK(worst(hard, still) <= 2 && changed(swept, plain) > 200 && worst(rested, plain) <= 2);
         light.prepare(beacon, jobs);
     }
     {

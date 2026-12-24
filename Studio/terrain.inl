@@ -9,7 +9,8 @@
     int brushLayer = 1, newCells = 128, hillSeed = 1;
     int brushKind = 0;
     uint32_t plantSeed = 1; // Each planting gets another one.
-    float newSize = 128, hillTop = 14, hillWidth = 50;
+    float newSize = 128, hillTop = 14, hillWidth = 50, pictureTop = 60;
+    int rainDrops = 100000;
     std::optional<Level> strokeStart; // Set while the button is down on a terrain.
     const Terrain* selectedTerrain() const { return level.objects.empty() ? nullptr : level.objects.at(selected).terrain.get(); }
     void addTerrain(int cells, float size) {
@@ -33,6 +34,13 @@
         auto old = level;
         level.objects[selected].terrain = std::move(next);
         history(std::move(old));
+    }
+    size_t levelRoad() {
+        auto old = level;
+        const auto count = levelGround(level, size_t(selected));
+        if (count)
+            history(std::move(old));
+        return count;
     }
     void addKind(const Terrain::Kind& kind) {
         if (kind.object == selected)
@@ -313,6 +321,21 @@
                     layerFields(*t);
                 if (section("Plants", true))
                     plantFields(*t);
+                if (section("From a picture", false)) {
+                    slider("##picture top", &pictureTop, .5f, 1000, "White is  %.1f m", ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_Logarithmic);
+                    if (ui::Button("Choose a picture..."))
+                        if (auto f = pickFile(images); !f.empty())
+                            attempt([&] { editTerrain([&](Terrain& next) { next.fromImage(f, pictureTop); }); });
+                    check.mark("terrain picture");
+                    ui::SetItemTooltip("Heights from a gray picture: black is 0. A PNG with 16 bits gives smooth ground. Undo brings the old heights back.");
+                }
+                if (section("Rain", true)) {
+                    slider("##drops", &rainDrops, 1000, 1000000, "%d drops", ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_Logarithmic);
+                    if (ui::Button("Let it rain"))
+                        attempt([&] { editTerrain([&](Terrain& next) { next.erode(rainDrops, plantSeed++); }); });
+                    check.mark("terrain rain");
+                    ui::SetItemTooltip("Water carries soil down: it cuts valleys and fills flat ground below them. Again: more of it.");
+                }
                 if (section("Make hills", true)) {
                     field("Seed");
                     ui::InputInt("##seed", &hillSeed);

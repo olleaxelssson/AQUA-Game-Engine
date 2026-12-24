@@ -1,5 +1,6 @@
 #include <engine/studio.hpp>
 #include <engine/math.hpp>
+#include <random>
 #include <unordered_map>
 namespace engine {
 namespace {
@@ -302,6 +303,86 @@ void Terrain::hills(uint32_t seed, float top, float width) {
             float h = all > 0 ? sum / all : 0;
             heights[size_t(z) * (cells + 1) + x] = top * h * h * (3 - 2 * h);
         }
+}
+void Terrain::follow(const std::vector<Vec3>& line, float half, float soft, bool bridges) {
+    const float step = size / float(cells), all = half + step + soft;
+    std::vector<std::pair<float, float>> near_(heights.size(), {INFINITY, 0}); // How far the line is, and its height there.
+    for (size_t k = 0; k + 1 < line.size(); k++) {
+        const Vec3 a = line[k], b = line[k + 1], way = flat(b - a);
+        auto cell = [&](float p, bool up) { return std::clamp(int(up ? std::floor((p + size / 2) / step) : std::ceil((p + size / 2) / step)), 0, cells); };
+        for (int z = cell(std::min(a.z, b.z) - all, false); z <= cell(std::max(a.z, b.z) + all, true); z++)
+            for (int x = cell(std::min(a.x, b.x) - all, false); x <= cell(std::max(a.x, b.x) + all, true); x++) {
+                const Vec3 p{float(x) * step - size / 2 - a.x, 0, float(z) * step - size / 2 - a.z};
+                const float t = std::clamp(dot(p, way) / std::max(dot(way, way), 1e-6f), 0.f, 1.f), away = length(p - way * t);
+                auto& best = near_[size_t(z) * size_t(cells + 1) + size_t(x)];
+                if (away < best.first)
+                    best = {away, mix(a.y, b.y, t)};
+            }
+    }
+    for (size_t i = 0; i < heights.size(); i++) {
+        const auto [away, to] = near_[i];
+        if (away >= all)
+            continue;
+        const float gap = bridges ? 1 - ease((to - heights[i] - 2) / 2) : 1;
+        heights[i] = mix(heights[i], std::clamp(to, -highest, highest), gap * (1 - ease((away - half - step) / std::max(soft, .01f))));
+    }
+}
+// The method of Hans Theobald Beyer, "Implementation of a method for hydraulic erosion" (2015). The code is our own.
+void Terrain::erode(int drops, uint32_t seed) {
+    if (drops < 0 || drops > 2'000'000)
+        throw std::invalid_argument("Use 0 to 2000000 drops");
+    const float step = size / float(cells);
+    const int row = cells + 1;
+    auto at = [&](int x, int z) -> float& { return heights[size_t(z * row + x)]; };
+    std::minstd_rand random(seed + 1);
+    auto part = [&] { return float(random() % 1'000'003) / 1'000'003; };
+    auto leave = [&](int cx, int cz, float u, float v, float soil) {
+        at(cx, cz) += soil * (1 - u) * (1 - v) * step, at(cx + 1, cz) += soil * u * (1 - v) * step, at(cx, cz + 1) += soil * (1 - u) * v * step, at(cx + 1, cz + 1) += soil * u * v * step;
+    };
+    for (int d = 0; d < drops; d++) {
+        float x = part() * float(cells), z = part() * float(cells), wayX = 0, wayZ = 0, speed = 1, water = 1, soil = 0;
+        for (int life = 0; life < 48; life++) {
+            const int cx = std::min(int(x), cells - 1), cz = std::min(int(z), cells - 1);
+            const float u = x - float(cx), v = z - float(cz), a = at(cx, cz), b = at(cx + 1, cz), c = at(cx, cz + 1), e = at(cx + 1, cz + 1);
+            const float slopeX = mix(b - a, e - c, v) / step, slopeZ = mix(c - a, e - b, u) / step, before = mix(mix(a, b, u), mix(c, e, u), v);
+            wayX = wayX * .1f - slopeX * .9f, wayZ = wayZ * .1f - slopeZ * .9f;
+            const float l = std::sqrt(wayX * wayX + wayZ * wayZ);
+            if (l < 1e-5f || life == 47) { // It dries up.
+                leave(cx, cz, u, v, soil);
+                break;
+            }
+            wayX /= l, wayZ /= l, x += wayX, z += wayZ;
+            if (x < 0 || z < 0 || x >= float(cells) || z >= float(cells))
+                break;
+            const int nx = int(x), nz = int(z);
+            const float nu = x - float(nx), nv = z - float(nz);
+            const float fall = (mix(mix(at(nx, nz), at(nx + 1, nz), nu), mix(at(nx, nz + 1), at(nx + 1, nz + 1), nu), nv) - before) / step; // Heights count in cells.
+            const float most = std::max(-fall, .01f) * speed * water * 2;
+            if (soil > most || fall > 0) { // It leaves soil, and never makes a hill in front of itself.
+                const float drop = fall > 0 ? std::min(fall, soil) : (soil - most) * .3f;
+                soil -= drop;
+                leave(cx, cz, u, v, drop);
+            } else {
+                const float take = std::min((most - soil) * .1f, -fall);
+                float all = 0;
+                auto around = [&](auto fn) { // Over some cells, or it digs a hole of one point.
+                    for (int j = std::max(0, cz - 2); j <= std::min(cells, cz + 3); j++)
+                        for (int i = std::max(0, cx - 2); i <= std::min(cells, cx + 3); i++)
+                            if (const float near_ = 2.5f - std::hypot(float(i) - (float(cx) + u), float(j) - (float(cz) + v)); near_ > 0)
+                                fn(i, j, near_);
+                };
+                around([&](int, int, float w) { all += w; });
+                const float floor = before + fall * step; // Water digs no deeper than where it flows to.
+                around([&](int i, int j, float w) {
+                    const float dug = std::clamp(at(i, j) - floor, 0.f, take * w / all * step);
+                    at(i, j) -= dug, soil += dug / step;
+                });
+            }
+            speed = std::min(2.f, std::sqrt(std::max(0.f, speed * speed - fall * 4))), water *= .98f;
+        }
+    }
+    for (float& h : heights)
+        h = std::clamp(h, -highest, highest);
 }
 void Terrain::paintBySlope() {
     float step = size / cells, bottom = *std::min_element(heights.begin(), heights.end()), top = *std::max_element(heights.begin(), heights.end());

@@ -139,6 +139,27 @@ Image thumbnail(const Image& image, int size) {
         }
     return out;
 }
+void Terrain::fromImage(const std::string& file, float top) {
+    if (!(std::abs(top) <= 4000))
+        throw std::invalid_argument("Terrain heights go from -4000 to 4000 meters");
+    std::ifstream f(std::filesystem::path(file), std::ios::binary);
+    const std::vector<char> bytes{std::istreambuf_iterator<char>(f), {}};
+    int w = 0, h = 0, n = 0;
+    std::unique_ptr<stbi_us, decltype(&stbi_image_free)> pixels(stbi_load_16_from_memory(reinterpret_cast<const stbi_uc*>(bytes.data()), int(bytes.size()), &w, &h, &n, 1), stbi_image_free);
+    if (!pixels)
+        throw std::runtime_error("Cannot read the picture " + file);
+    for (int z = 0; z <= cells; z++)
+        for (int x = 0; x <= cells; x++) { // The mean of the pixels around it, so that a large picture does not lose its ridges to chance.
+            const float px = float(x) / float(cells) * float(w - 1), pz = float(z) / float(cells) * float(h - 1), wide = std::max(1.f, float(w - 1) / float(cells)), deep = std::max(1.f, float(h - 1) / float(cells));
+            double sum = 0, all = 0;
+            for (int j = std::max(0, int(std::ceil(pz - deep))); j <= std::min(h - 1, int(std::floor(pz + deep))); j++)
+                for (int i = std::max(0, int(std::ceil(px - wide))); i <= std::min(w - 1, int(std::floor(px + wide))); i++) {
+                    const double part = (1 - std::abs(float(i) - px) / wide) * (1 - std::abs(float(j) - pz) / deep);
+                    sum += part * pixels.get()[size_t(j) * size_t(w) + size_t(i)], all += part;
+                }
+            heights[size_t(z) * size_t(cells + 1) + size_t(x)] = float(sum / std::max(all, 1e-9) / 65535) * top;
+        }
+}
 std::vector<float> readRadiance(const std::string& file, int& w, int& h) {
     auto bytes = readFile(file);
     int n;
@@ -410,14 +431,14 @@ void PostSettings::validate() const {
         throw std::invalid_argument("Invalid fog");
     if (!(in(contrast, 0, 4) && in(saturation, 0, 4) && in(vignette, 0, 1) && in(tint.r, 0, 4) && in(tint.g, 0, 4) && in(tint.b, 0, 4)))
         throw std::invalid_argument("Invalid color grading");
-    if (!(in(shafts, 0, 10) && in(focus, 0, 1e5f) && in(blur, 0, 1) && in(adapt, 0, 1)))
+    if (!(in(shafts, 0, 10) && in(focus, 0, 1e5f) && in(blur, 0, 1) && in(adapt, 0, 1) && in(motion, 0, 1)))
         throw std::invalid_argument("Invalid lens settings");
 }
 void Level::validate() const {
     look.validate();
     auto color = [](Color c) { return c.r >= 0 && c.r <= 1 && c.g >= 0 && c.g <= 1 && c.b >= 0 && c.b <= 1; };
     if (objects.size() > maxObjects || !good(sun) || sun.y < .01f || !(sunlight >= 0 && sunlight <= 100) ||
-        !(shadowDistance >= 1 && shadowDistance <= 5000) || lights.size() > 16 || !(ambient >= 0 && ambient <= 16) ||
+        !(shadowDistance >= 1 && shadowDistance <= 5000) || lights.size() > 128 || !(ambient >= 0 && ambient <= 16) ||
         !(std::abs(turn) <= 180) || !color(zenith) || !color(horizon) || !color(ground) || !color(sunColor))
         throw std::runtime_error("Invalid lighting or scene size");
     for (auto& l : lights) {
@@ -1126,6 +1147,8 @@ void Level::save(const std::filesystem::path& path) const {
         f << "GRADE " << look.contrast << " " << look.saturation << " " << look.vignette << " " << look.tint << "\n";
     if (PostSettings plain; look.shafts != plain.shafts || look.focus != plain.focus || look.blur != plain.blur || look.adapt != plain.adapt)
         f << "LENS " << look.shafts << " " << look.focus << " " << look.blur << " " << look.adapt << "\n";
+    if (look.steady || look.motion > 0)
+        f << "MOTION " << look.steady << " " << look.motion << "\n";
     if (auto n = std::count_if(objects.begin(), objects.end(), [](auto& o) { return o.sound.vary > 0 && !o.sound.file.empty(); })) {
         f << "PITCH " << n << "\n";
         for (size_t i = 0; i < objects.size(); i++)
@@ -1516,6 +1539,11 @@ Level Level::load(const std::filesystem::path& path, bool asSaved) {
     if (more && magic == "LENS") {
         if (!(f >> level.look.shafts >> level.look.focus >> level.look.blur >> level.look.adapt))
             throw std::runtime_error("Invalid lens settings");
+        more = bool(f >> magic);
+    }
+    if (more && magic == "MOTION") {
+        if (!(f >> level.look.steady >> level.look.motion))
+            throw std::runtime_error("Invalid motion settings");
         more = bool(f >> magic);
     }
     if (more && magic == "PITCH") {

@@ -26,6 +26,14 @@ static float along(Keyframes::Way way, float t) {
     default: return t;
     }
 }
+std::vector<Keyframes::Key>& Keyframes::of(const std::string& path) {
+    if (path.empty())
+        return keys;
+    auto it = std::ranges::find(parts, path, &Part::path);
+    if (it == parts.end())
+        it = parts.insert(it, {path, {length}});
+    return it->keys.keys;
+}
 Keyframes::Key Keyframes::sample(float time) const {
     if (keys.empty())
         return {time};
@@ -67,14 +75,21 @@ size_t Keyframes::set(const Transform& home, float time, const Transform& pose) 
 std::string Keyframes::text() const {
     std::string out = std::format("length {:.6g}\n", length);
     auto at = [](Vec3 v) { return std::format("{:.6g} {:.6g} {:.6g}", v.x, v.y, v.z); };
-    for (auto& k : keys)
-        out += std::format("key {:.6g} move {} turn {} scale {} {}\n", k.time, at(k.move), at(k.turn * (180 / pi)), at(k.scale), ways[size_t(k.way)]);
+    auto write = [&](const std::vector<Key>& list) {
+        for (auto& k : list)
+            out += std::format("key {:.6g} move {} turn {} scale {} {}\n", k.time, at(k.move), at(k.turn * (180 / pi)), at(k.scale), ways[size_t(k.way)]);
+    };
+    write(keys);
+    for (auto& p : parts)
+        if (!p.keys.keys.empty())
+            out += "object " + p.path + "\n", write(p.keys.keys);
     return out;
 }
 Keyframes Keyframes::parse(const std::string& text, const std::string& file) {
     Keyframes out;
     out.length = 0;
     int number = 0;
+    std::vector<Key>* keys = &out.keys;
     auto fail = [&](const std::string& why) { throw std::runtime_error(file + " line " + std::to_string(number) + ": " + why); };
     std::istringstream input(text);
     for (std::string row; std::getline(input, row);) {
@@ -86,6 +101,14 @@ Keyframes Keyframes::parse(const std::string& text, const std::string& file) {
         if (word == "length") {
             if (out.length || !(in >> out.length) || !(out.length >= .1f && out.length <= 3600))
                 fail("Expected one length from 0.1 to 3600 seconds");
+        } else if (word == "object") { // The name goes on to the end of the line: it can have spaces.
+            auto path = row.substr(row.find("object") + 6);
+            path.erase(0, path.find_first_not_of(" \t"));
+            path.erase(path.find_last_not_of(" \t\r") + 1);
+            if (path.empty() || !out.length || std::ranges::find(out.parts, path, &Part::path) != out.parts.end())
+                fail("Expected the names of an object below this one, once each, after length");
+            keys = &out.of(path);
+            continue;
         } else if (word == "key") {
             Key k;
             if (!(in >> k.time >> move >> k.move.x >> k.move.y >> k.move.z >> turn >> k.turn.x >> k.turn.y >> k.turn.z >> scale >> k.scale.x >> k.scale.y >> k.scale.z >> way) ||
@@ -96,11 +119,11 @@ Keyframes Keyframes::parse(const std::string& text, const std::string& file) {
                 fail("Expected smooth, straight, hold, in, out, over or bounce");
             k.way = Way(found - std::begin(ways));
             k.turn = k.turn * (pi / 180);
-            if (!(k.time >= 0 && k.time <= out.length) || (!out.keys.empty() && k.time <= out.keys.back().time))
+            if (!(k.time >= 0 && k.time <= out.length) || (!keys->empty() && k.time <= keys->back().time))
                 fail("Write the keys in order of time, after length");
             if (std::min({k.scale.x, k.scale.y, k.scale.z}) <= 0 || !std::isfinite(engine::length(k.move) + engine::length(k.turn) + engine::length(k.scale)))
                 fail("A scale must be more than 0");
-            out.keys.push_back(k);
+            keys->push_back(k);
         } else
             fail("Unknown command " + word);
         if (in >> word)

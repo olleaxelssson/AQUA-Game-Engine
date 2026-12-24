@@ -175,7 +175,20 @@ struct Motion {
         float value, weight; // weight 1: this value. 0: that of the clips.
     };
     std::map<std::string, Shape> shapes; // By name, over the clips.
-    bool moves() const { return !layers.empty() || !parts.empty() || !nodes.empty(); } // Else a motion above it can move the bones.
+    // Over the clips, seen from the mesh. FootPlant and HeadLook make them new in each step.
+    struct Plant { // A leg reaches for the ground.
+        size_t foot;
+        float rise;  // Of the ground below it, over that of the character.
+        Vec3 normal; // Of the ground.
+    };
+    std::vector<Plant> plants;
+    struct Turn {
+        size_t node;
+        Quat by;
+    };
+    std::vector<Turn> turns;
+    std::optional<size_t> pinned; // This bone does not go along the ground, because RootMotion moves the object in its place.
+    bool moves() const { return !layers.empty() || !parts.empty() || !nodes.empty() || !plants.empty() || !turns.empty(); } // Else a motion above it can move the bones.
     void step(float seconds);
 };
 
@@ -290,6 +303,8 @@ class Components {
     // In this step only: a shape of the face or body, such as smile, over the clips. weight: 0 is what the clips want, 1 is value.
     void shape(size_t object, const std::string& name, float value, float weight = 1);
     float clipLength(size_t object, const std::string& clip) const; // In seconds.
+    Motion& limbs(size_t object); // To set plants, turns and pinned.
+    float impact() const;         // During touch(): how fast the two came together, in meters per second. 0 for the player.
     // Bones in the rig's scene, in place of its clips. Empty: the clips again. part: 1 only these, and less goes over to the clips.
     void hold(size_t object, std::vector<Matrix> nodes, float part = 1);
     void film(std::optional<Sequence::Frame> frame, std::set<size_t> actors = {});

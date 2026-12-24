@@ -24,6 +24,7 @@ inline std::string extensionOf(const std::filesystem::path& file) {
 }
 // The triangles of an object, also of a terrain.
 inline std::vector<LitVertex> readMesh(const Object& o) { return o.terrain ? o.terrain->mesh() : readModel(o.model); }
+Color meanColor(const std::string& texture); // Linear. White for no texture.
 struct Bounds {
     float center[3], extent[3];
 };

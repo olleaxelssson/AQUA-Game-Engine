@@ -55,7 +55,7 @@ struct Skin {
 // Moves vertices from the bind pose to the current one. out keeps its memory between calls.
 void deform(const Skin& skin, const WorldPose& bind, const WorldPose& now, std::vector<LitVertex>& out);
 
-// The nodes and clips of a glTF file, in glTF's own space. Nodes can also move and change size, so this is not a Skeleton.
+// The nodes and clips of a glTF file, in glTF's own space, except for what solve and travel give. Nodes can also move and change size, so this is not a Skeleton.
 struct Rig {
     struct Node {
         Vec3 move;
@@ -86,7 +86,9 @@ struct Rig {
     bool has(const std::string& shape) const;
     static std::shared_ptr<const Rig> load(const std::string& file); // Also takes a model key of the file.
     const Clip* find(const std::string& name) const;                 // Null when missing.
-    // Each node in the scene. Skips clips it does not have. blended gets the nodes with their shapes.
+    // How far the bone goes in the next seconds, seen from the mesh. A clip that begins again goes on from where it was.
+    Vec3 travel(const Motion& motion, size_t node, float seconds) const;
+    // Each node, in the space of the skin: Z ahead of the file is behind here. Skips clips it does not have. blended gets the nodes with their shapes.
     std::vector<Matrix> solve(const Motion& motion = {}, std::vector<Node>* blended = nullptr) const;
 };
 // The model "<file>#pose<N>.<P>": a primitive that follows bones or has shapes (morph targets). importGltf makes objects with it.

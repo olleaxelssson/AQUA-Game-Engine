@@ -1,6 +1,41 @@
     // Keyframe animation of the selected object (engine/keyframes.hpp). The Animator component has the file, and each finished
     // change is saved in it at once, so there is nothing to lose and Play always shows the newest.
-    Keyframes anim;
+    // An object below one with an Animator has its own keys in the same file.
+    Keyframes anim;      // Of the selected object.
+    Keyframes animAll;   // The file, as it was before changes in anim.
+    std::string animPart; // The path from the object with the Animator to the selected one. Empty: it is that one.
+    int animHolder = -1;  // The object with the Animator.
+    // The object at or above this one that has an Animator, and the way down from it.
+    std::pair<int, std::string> animOwner(int object) {
+        std::string path;
+        for (int k = object; k >= 0 && k < int(level.objects.size()); k = level.objects[size_t(k)].parent) {
+            if (animatorOf(k))
+                return {k, path};
+            path = level.objects[size_t(k)].name + (path.empty() ? "" : "/") + path;
+        }
+        return {-1, ""};
+    }
+    static bool restKeys(const std::vector<Keyframes::Key>& keys) { return keys.empty() || (keys.size() == 1 && length(keys[0].move) + length(keys[0].turn) + length(keys[0].scale - Vec3{1, 1, 1}) == 0); }
+    Keyframes animWhole() {
+        auto out = animAll;
+        out.length = anim.length;
+        if (animPart.empty())
+            out.keys = anim.keys;
+        else if (auto it = std::ranges::find(out.parts, animPart, &Keyframes::Part::path); it != out.parts.end() || !restKeys(anim.keys))
+            out.of(animPart) = anim.keys;
+        for (auto& p : out.parts)
+            p.keys.length = out.length;
+        std::erase_if(out.parts, [](auto& p) { return restKeys(p.keys.keys); });
+        return out;
+    }
+    void animShow() { // The selected object's part of animAll.
+        anim = {animAll.length, animPart.empty() ? animAll.keys : std::vector<Keyframes::Key>{}};
+        if (auto it = std::ranges::find(animAll.parts, animPart, &Keyframes::Part::path); it != animAll.parts.end())
+            anim.keys = it->keys.keys;
+        if (anim.keys.empty())
+            anim.keys = {{}};
+    }
+    void animSave() { animAll = animWhole(), animAll.save(animPath); }
     std::string animPath; // The file in anim. Empty: the selected object has none.
     std::vector<Keyframes> animUndo, animRedo;
     std::optional<Keyframes> animBefore; // While a change goes on.
@@ -87,16 +122,16 @@
     }
     void animChange() { // Before each change.
         if (!animBefore)
-            animBefore = anim;
+            animBefore = animWhole();
     }
     void animTravel(std::vector<Keyframes>& from, std::vector<Keyframes>& to) {
         if (from.empty() || animBefore)
             return;
-        to.push_back(anim);
-        anim = std::move(from.back());
+        to.push_back(animWhole());
+        animAll = std::move(from.back());
         from.pop_back();
-        pickKey(-1);
-        anim.save(animPath);
+        pickKey(-1), animShow();
+        animAll.save(animPath);
     }
     // The file of the selected object, and the end of a change.
     void animFollow() {
@@ -105,17 +140,23 @@
             if (animUndo.size() > 80)
                 animUndo.erase(animUndo.begin());
             animRedo.clear(), animBefore.reset();
-            anim.save(animPath);
+            animSave();
         }
-        auto* c = animatorOf(selected);
-        auto path = c ? c->file : std::string();
-        if (path == animPath || animBefore)
+        if (animBefore)
             return;
-        animPath = path;
-        anim = {}, animUndo.clear(), animRedo.clear(), pickKey(-1), animTime = 0;
+        auto [holder, part] = animOwner(selected);
+        auto path = holder >= 0 ? animatorOf(holder)->file : std::string();
+        animHolder = holder;
+        if (path == animPath) {
+            if (part != animPart) // Another object of the group. The time and Record stay.
+                animPart = part, pickKey(-1), animShow();
+            return;
+        }
+        animPath = path, animPart = part;
+        anim = animAll = {}, animUndo.clear(), animRedo.clear(), pickKey(-1), animTime = 0;
         animPlaying = animRecording = false;
         if (!path.empty())
-            anim = Keyframes::load(path);
+            animAll = Keyframes::load(path), animShow();
     }
     void useAnimation(const std::string& path) { // On the selected object.
         Keyframes::load(path);
@@ -151,6 +192,15 @@
             return {};
         return anim.pose(level.objects[selected].transform, animTime);
     }
+    std::optional<Transform> animPoseOf(int object) { // The same for the others of the group.
+        const auto [holder, path] = animOwner(object);
+        if (holder != animHolder || holder < 0)
+            return {};
+        if (path.empty())
+            return animAll.pose(level.objects[size_t(object)].transform, animTime);
+        auto it = std::ranges::find(animAll.parts, path, &Keyframes::Part::path);
+        return it == animAll.parts.end() ? std::nullopt : std::optional(it->keys.pose(level.objects[size_t(object)].transform, animTime));
+    }
     void animPath3d() { // Called by overlays(), after aim().
         if (!animOpen || sim || anim.keys.size() < 2 || level.objects.empty() || level.objects[selected].parent >= 0)
             return;
@@ -173,6 +223,15 @@
         for (size_t k = 0; k + 1 < anim.keys.size(); k++) // The way from key to key.
             draw->AddLine({x(anim.keys[k].time), p.y + row * 1.6f}, {x(anim.keys[k + 1].time), p.y + row * 1.6f},
                           anim.keys[k].way == Keyframes::Way::Hold ? IM_COL32(90, 104, 122, 255) : IM_COL32(255, 203, 118, 150), 3 * s);
+        auto dots = [&](const std::vector<Keyframes::Key>& keys) { // Of the others.
+            for (auto& k : keys)
+                draw->AddCircleFilled({x(k.time), p.y + row * 2.05f}, 2.5f * s, IM_COL32(127, 208, 255, 170));
+        };
+        if (!animPart.empty())
+            dots(animAll.keys);
+        for (auto& other : animAll.parts)
+            if (other.path != animPart)
+                dots(other.keys.keys);
         ui::InvisibleButton("anim ruler", {width, row});
         check.mark("anim ruler");
         animScrub = ui::IsItemActive();
@@ -215,7 +274,7 @@
     }
     void animFields() {
         if (animKey < 0 || animKey >= int(anim.keys.size())) {
-            ui::TextDisabled("Record, move the white line to a time, then move, turn or scale the object in the 3D view. Each change makes a key.");
+            ui::TextDisabled("Record, move the white line to a time, then move, turn or scale the object in the 3D view. Each change makes a key. Objects inside it can move too: select one.");
             return;
         }
         auto k = anim.keys[animKey];
@@ -271,7 +330,9 @@
             } else if (anim.keys.empty()) // Editing would write over a file that has an error.
                 ui::TextWrapped("%s has no keys, or it cannot be read. See the Console.", animPath.c_str());
             else {
-                auto* c = animatorOf(selected);
+                auto* c = animatorOf(animHolder);
+                if (!c) // It went away in this frame.
+                    return ui::End();
                 const bool loop = !c->values.contains("loop") || c->values["loop"] > 0;
                 if (animPlaying) {
                     animTime += float(bx::toSeconds<double>(timer.getDeltaTime()));
@@ -318,14 +379,15 @@
                     ui::SameLine();
                     if (button("Own copy", "copy"))
                         attempt([&] {
-                            const auto path = newAsset("Animations", level.objects[selected].name, ".anim");
-                            anim.save(path);
-                            useAnimation(path);
+                            const auto path = newAsset("Animations", level.objects[size_t(animHolder)].name, ".anim");
+                            animWhole().save(path);
+                            history(level);
+                            animatorOf(animHolder)->file = path;
                         });
                     check.mark("anim own");
                     ui::SetItemTooltip("Other objects of this scene use the same file. With a copy, changes here leave them alone.");
                 }
-                const auto now = std::format("{:.2f} of", animTime), name = fs::path(animPath).filename().string();
+                const auto now = std::format("{:.2f} of", animTime), name = (animPart.empty() ? "" : level.objects[selected].name + " in ") + fs::path(animPath).filename().string();
                 atRight(tickWide("Loop") + ui::CalcTextSize((now + name).c_str()).x + 75 * s + 3 * ui::GetStyle().ItemSpacing.x);
                 bool again = loop;
                 if (tick("Loop", &again)) {

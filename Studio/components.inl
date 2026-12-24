@@ -308,7 +308,29 @@
         else if (scriptsBuildAt && now >= scriptsBuildAt && !scriptBuild)
             attempt([&] { buildScripts(); });
     }
-    // Once each frame: loads the scripts after a build, but not during play.
+    // The game goes on where it is, with the new scripts: as for a saved game, each component begins with what its save() gave.
+    void reloadPlaying() {
+        const auto here = playFile;
+        rememberHome();
+        auto next = here.empty() ? playHome->level : Level::load(here);
+        auto state = progressOf(here.empty() ? fs::weakly_canonical(fs::absolute(file)).string() : here, playOwn, *sim, *parts, regions ? &*regions : nullptr);
+        addCopies(next, state);
+        auto kept = parts->kept();
+        std::optional<Vec3> feet;
+        if (walker)
+            feet = walker->feet();
+        walker.reset(), flatWalker.reset(), regions.reset(), sounds.reset(), parts.reset();
+        attempt([&] { loadScripts(); });
+        level = std::move(next), frameStart = level;
+        gpu->request(level, jobs);
+        startSim(std::move(kept), feet, &state);
+        playFile = here;
+        if (feet && level.plane != Plane::None)
+            flatWalker.emplace(level), flatWalker->enter(walker, *sim, *feet);
+        else if (feet)
+            walker.emplace(*sim, *feet);
+    }
+    // Once each frame: loads the scripts after a build, also during play.
     void followScripts() {
         watchScripts();
         if (scriptBuild && WaitForSingleObject(scriptBuild, 0) == WAIT_OBJECT_0) {
@@ -317,8 +339,6 @@
             CloseHandle(std::exchange(scriptBuild, nullptr));
             ReleaseMutex(scriptTurn);
             scriptsReady = code == 0;
-            if (scriptsReady && sim)
-                message = "Scripts built. They load when you stop.";
             if (!scriptsReady) {
                 message = "The scripts have an error. See the console. The last build still runs.";
                 std::ifstream in(scriptLog());
@@ -332,11 +352,11 @@
                     error("scripts", "The build failed. See {}", scriptLog().string());
             }
         }
-        if (scriptsReady && !sim) {
+        if (scriptsReady && (!sim || (parts && !course && !tactical))) {
             scriptsReady = false;
             attempt([&] {
-                loadScripts();
-                message = "Scripts loaded";
+                sim ? reloadPlaying() : loadScripts();
+                message = sim ? "Scripts loaded. The game goes on." : "Scripts loaded";
                 info("scripts", "Loaded {} scripts", componentTypes().size() - builtInTypes);
             });
         }
@@ -783,6 +803,12 @@
                             attempt([&] { addWords(c); });
                         check.mark("add words");
                         ui::SetItemTooltip("Puts what the player can read here into the table. Open it with Excel or a text editor,\nname a language in the first row, and write its words below.");
+                    }
+                    if (c.type == "Road") {
+                        if (ui::Button("Level the ground"))
+                            attempt([&] { levelRoad(); });
+                        check.mark("level the ground");
+                        ui::SetItemTooltip("Brings the terrain to the height of the road. With bridges: not where the ground is far below it.");
                     }
                     if (c.type == "Navigation") {
                         tick("Show the walkable floor", &showWalkable);

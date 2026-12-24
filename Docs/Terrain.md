@@ -11,6 +11,10 @@ A terrain is a square field of heights with four painted layers. Objects collide
 5. Select **Raise**, **Lower**, **Smooth** or **Flatten**. Hold the left mouse button and move over the terrain.
 6. Select a layer number and paint with it.
 
+To use heights from a picture, open **From a picture**, set how high white is, and click **Choose a picture...**. Black is 0. Use a PNG with 16 bits: with 8 bits the ground has steps.
+
+To make hills look natural, click **Let it rain**. Water cuts valleys and fills the flat ground below them. Click it again for more. The method is that of Hans Theobald Beyer (2015).
+
 - Hold Shift to swap Raise and Lower. Flatten uses the height where you press the button.
 - One stroke is one undo step.
 - A layer has a color and an optional texture. The meters show how much ground one copy of the texture covers.
@@ -46,6 +50,9 @@ A terrain can have up to 200,000 plants: copies of a few objects that stand on t
 | `terrain 128 200` | Add a terrain with 128 x 128 cells, 200 m on each side |
 | `hills 3 20 60` | Make hills with seed 3, 20 m high and 60 m wide |
 | `slopes` | Paint by slope |
+| `heightmap island.png 80` | Heights from a gray picture. White is 80 m high |
+| `erode 100000 1` | Let 100,000 drops of rain fall, with seed 1 |
+| `level_ground` | Bring the ground to the height of the selected Road |
 | `sculpt raise 10 -5 8 3` | Raise at x 10, z -5, with a radius of 8 m, by 3 m |
 | `sculpt flatten 0 0 12 1 4` | Flatten fully to a height of 4 m |
 | `sculpt paint 0 0 12 1 2` | Paint fully with layer 2 |

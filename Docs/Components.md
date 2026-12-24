@@ -57,7 +57,7 @@ To use a key and not a plate, give an object **Press** in place of Switch, and t
 | Animate | Plays a clip of an imported character | See **Animate a character** below |
 | Walk | Makes an imported character stand, walk and run as fast as it moves | `stand`, `walk` and `run`: the numbers of the clips. `run` -1: none. `jump`: the clip in the air, for an Avatar. -1: none. `pace` and `sprint`: the speed in meters per second that fits the walk and the run clip. `fade`, `face`: turn to where it goes |
 | Clip | Plays a clip over those of Walk or Animate, for the whole body or a part of it | `bone`: only this bone and those below it. `when`: While a channel is on, Rises, Falls or Lands. `loop`, `channel`, `fade`, `speed`. See **Animate a character** below |
-| Animator | Moves, turns and scales the object with keys from a file. See **Animate an object** in [Studio-tools.md](Studio-tools.md) | `anim`: the file. `loop`, `speed`, `channel` |
+| Animator | Moves, turns and scales the object, and objects below it, with keys from a file. See **Animate an object** in [Studio-tools.md](Studio-tools.md) | `anim`: the file. `loop`, `speed`, `channel` |
 | Shape | Changes a shape of an imported character, such as a smile | The name of the shape. `value`: 1 is all of it. `channel` 0: always. `fade`: seconds. See **Move a face** below |
 | StateGraph | Chooses the clip with a graph of states. Use it in place of Walk | The `.states` file. `face`: turn to where it goes. See **Draw a state graph** below |
 | Avatar | The player is this object, seen from behind | `distance` from the camera, `height` where the camera looks, in meters |
@@ -78,11 +78,18 @@ To use a key and not a plate, give an object **Press** in place of Switch, and t
 | Cord | Draws the Rope joints of its object. A rope that is longer than the way hangs down | `width` in meters, `red`, `green`, `blue`. With `bend` it swings while the game plays, and a slack rope lies on what is below it. A tight one goes straight, also through a corner |
 | Water | The box of the object is water with waves, foam at the shore and reflections. Dynamic bodies float in it. A player can swim in it with **WaterVolumeComponent** on the same object | `height` and `length` of the waves, `speed`, `clear`: meters that you can see into it, `foam`, `lift`: more than 1 lets things float, `drag` |
 | Decal | Puts the material of the object on what is behind it, such as a stain or a sign. The object is the box that it reaches. It goes along the blue axis | `opacity` |
-| Road | A road through the children of the object, in their order. It lies on the terrain. It does not make the terrain level, and has no body: things drive on the ground below it | `width`, `loop` |
+| Road | A road through the children of the object, in their order. It lies on the terrain. **Level the ground** in the Inspector brings the terrain to the height of the road. With a Static body the road is solid, which a bridge needs | `width`, `loop`. `bridges`: the road goes straight over a valley, with sides and a deck, and **Level the ground** leaves the valley as it is |
+| Row | A fence, a rail or a row of posts along a line through the children of the object. The model and the scale of the object are one piece. With a Static body it is solid | `spacing` in meters, `pieces`: posts with this space between them, or panels that go from one place to the next, `loop`, `ground`: the pieces stand on the terrain |
+| RoomLight | Light that bounces from wall to wall in the box of the object. Daylight comes in only through openings, and smooth things show the room and not the sky. Make the box as large as the room inside. The box does not show. The 4 nearest are in the picture. It follows doors and lamps after a moment | `spacing`: meters between the points that hold the light, `strength`, `reflections` |
+| Echo | A room, a cave or a church sounds like one while the player is in the box of the object. The box does not show. The smallest box counts. Sounds with **Same everywhere** have no echo | `seconds` until the echo is gone: .4 for a living room, 2 for a hall, 6 for a cathedral. `strength` |
+| Shatter | The object breaks into pieces that fall and roll. The object needs a body. A hit, damage (when it has no Health) or a channel breaks it. A hollow model breaks as if it was full | `pieces`, `hit`: meters per second that a hit needs, `channel`, `burst`, `seconds` until the pieces go away |
 | Cloth | A sheet that hangs, folds and lies over bodies. Use the shape **Square** for the object | `hangs`: the top side, the left side as a flag, or the top corners. `wind`, `turn`, `weight`, `stiff`, `detail` |
 | Vehicle | Wheels with springs, a motor and gears. The object is a Dynamic body, and the objects below it without a body, with the name **Wheel**, are the wheels. Its text can give another name. **MountRiderComponent** on the same object lets the player drive. It keeps the numbers `speed` (km/h) and `gear` | `speed`, `torque`, `brake`, `steer`, `grip`, `spring`, `travel`, `radius`, `drives`: back, front or all, `channel` |
 | ExtraSound | One more sound of the object, beside its own. Add it again for more | The file, `start`, `loop`, `channel`, `volume`, `reach`, `vary` |
 | BoneLimit | Another limit for one bone of a Ragdoll. Use one for each bone | The bone, `bend` and `twist` in degrees |
+| FootPlant | The feet of an imported character stand on stairs and slopes. It finds the bones with **foot** in their name | `reach`: meters up and down |
+| HeadLook | The head of an imported character looks at the player. On the character of the player it looks where the player looks | The bone, or the first with **head** in its name. `distance`, `angle`, `speed` |
+| RootMotion | A clip that goes forward moves the object, so the feet do not slide. With an **Avatar** it moves the player. An object without an Avatar goes through walls | The bone, or the first one that a clip moves. Try the clip `stride` (number 3) of `Runtime/assets/walker.glb` |
 | BoneFollow | Follows a bone of the character that it is below, such as a sword in a hand or a Lamp on a helmet | The bone. Make the object a child of the character, and put it in its place while the character stands in its rest pose |
 | Portrait | The picture of a person who speaks in a Story | A square picture file. Put it on the object that a **Say** or **Choose** step names |
 | Ragdoll | An imported character falls with loose limbs | See **Let a character fall** below |
@@ -442,7 +449,7 @@ A script is a C++ file in `GameScripts/` that makes one component type.
 5. Click **Play**.
 
 - If the build fails, the Console shows the file and the line. The last good scripts continue to work.
-- If you build during play, the new scripts load when you click **Stop**.
+- If you build during play, the game goes on with the new scripts. Objects, bodies, the player and the kept values stay as they are. A script begins again with what its `save()` gave, and without `save()` it begins from the start.
 - If you changed the engine too, AQUA asks to close, build and open again.
 - `Scripts/BuildScripts.cmd` builds the scripts for AQUA (`build/GameScripts.dll`) and for exported games (`Player.exe`).
 - An object keeps a script that is not built. It does nothing until the build is complete.

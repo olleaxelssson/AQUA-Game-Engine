@@ -18,6 +18,7 @@ std::vector<ComponentType> flatTypes();                     // flat.cpp
 std::vector<ComponentType> storyTypes();                    // story.cpp
 std::vector<ComponentType> wordTypes();                     // words.cpp
 std::vector<ComponentType> surfaceTypes();                  // surface.cpp
+std::vector<ComponentType> bodyTypes();                     // ragdoll.cpp
 namespace {
 using Needs = ComponentType::Needs;
 Vec3 vector(const Component& c) { return {c.values.at("x"), c.values.at("y"), c.values.at("z")}; }
@@ -707,9 +708,28 @@ struct Break : Behaviour {
             world->physics().unjoin(self);
     }
 };
+// The object with this path of names below another one. Of children with the same name, the first.
+template <class F> std::optional<size_t> objectBelow(size_t count, F&& object, size_t from, const std::string& path) {
+    for (size_t at = 0; at <= path.size();) {
+        const size_t end = std::min(path.find('/', at), path.size());
+        const auto name = path.substr(at, end - at);
+        size_t next = 0;
+        while (next < count && (object(next).parent != int(from) || object(next).name != name))
+            next++;
+        if (next == count)
+            return {};
+        from = next, at = end + 1;
+    }
+    return from;
+}
 struct Animator : Behaviour {
     Keyframes keys;
-    Transform home;
+    struct Part {
+        size_t object;
+        Transform home;
+        const Keyframes* keys;
+    };
+    std::vector<Part> list; // This object, and those below it that have keys.
     float speed, time = 0;
     bool loop;
     int channel;
@@ -718,13 +738,26 @@ struct Animator : Behaviour {
             throw std::runtime_error("Choose the .anim file of the Animator.");
         keys = Keyframes::load(c.file);
     }
-    void start() override { home = world->object(self).transform, update(0); }
+    void start() override {
+        if (!keys.keys.empty() || keys.parts.empty())
+            list.push_back({self, world->object(self).transform, &keys});
+        for (auto& p : keys.parts) {
+            const auto found = objectBelow(world->size(), [&](size_t i) -> const Object& { return world->object(i); }, self, p.path);
+            if (found)
+                list.push_back({*found, world->object(*found).transform, &p.keys});
+            else
+                warn("components", "{}: its animation has keys for {}, which is not below it", world->object(self).name, p.path);
+        }
+        update(0);
+    }
     void update(float dt) override {
         const bool on = !channel || world->on(channel);
         time += dt * speed * (on ? 1 : loop ? 0 : -1);
         time = loop ? std::fmod(time, keys.length) : std::clamp(time, 0.f, keys.length);
-        auto t = keys.pose(home, time);
-        world->move(self, t.position, t.rotation), world->resize(self, t.scale);
+        for (auto& [object, home, own] : list) {
+            auto t = own->pose(home, time);
+            world->move(object, t.position, t.rotation), world->resize(object, t.scale);
+        }
     }
     std::vector<float> save() const override { return {time}; }
     void load(const std::vector<float>& v) override { time = v.at(0), update(0); }
@@ -1030,7 +1063,7 @@ std::vector<ComponentType>& types() {
          Needs::Joined,
          makeBehaviour<Break>},
         {"Animator",
-         "Plays an animation made in Tools > Animator",
+         "Plays an animation made in Tools > Animator, of this object and those below it",
          {{"loop", 1, 0, 1, true, "Again and again. Off: once"},
           {"speed", 1, 0, 100, false, "1: as it was made"},
           {"channel", 0, 0, 64, true, "0: always. Else it plays while this channel is on. Without loop it goes back when the channel is off."}},
@@ -1090,7 +1123,7 @@ std::vector<ComponentType>& types() {
          Needs::Nothing,
          makeBoneFollow},
     };
-    static const bool more = (std::ranges::move(walkTypes(), std::back_inserter(list)), std::ranges::move(screenTypes(), std::back_inserter(list)), std::ranges::move(flatTypes(), std::back_inserter(list)), std::ranges::move(storyTypes(), std::back_inserter(list)), std::ranges::move(wordTypes(), std::back_inserter(list)), std::ranges::move(surfaceTypes(), std::back_inserter(list)), true);
+    static const bool more = (std::ranges::move(walkTypes(), std::back_inserter(list)), std::ranges::move(screenTypes(), std::back_inserter(list)), std::ranges::move(flatTypes(), std::back_inserter(list)), std::ranges::move(storyTypes(), std::back_inserter(list)), std::ranges::move(wordTypes(), std::back_inserter(list)), std::ranges::move(surfaceTypes(), std::back_inserter(list)), std::ranges::move(bodyTypes(), std::back_inserter(list)), true);
     (void)more;
     return list;
 }
@@ -1524,6 +1557,7 @@ struct Components::Data {
         hint.clear(), hintAt = INFINITY;
     }
     std::map<size_t, Motion> motions;
+    float impact = 0;
     std::map<size_t, Motion::Layer> asked;                  // By cover(), in this step.
     std::map<std::pair<size_t, std::string>, Motion::Layer> askedParts; // The same, for one bone and those below it.
     std::map<size_t, std::optional<Motion::Layer>> covered; // What animate() wants below it.
@@ -1788,7 +1822,7 @@ void Components::step(float dt, const Character* walker) {
     d.tints.clear(), d.marks.clear();
     d.walker = walker;
     for (auto& [i, motion] : d.motions)
-        motion.shapes.clear();
+        motion.shapes.clear(), motion.plants.clear(), motion.turns.clear();
     for (auto& p : d.parts) {
         float times = 1;
         if (!d.pacing.empty())
@@ -1831,9 +1865,11 @@ void Components::step(float dt, const Character* walker) {
         if (e.begin && (e.trigger || e.speed > .3f)) // Slower: it only settles.
             for (auto i : {e.a, e.b})
                 d.hit(i, e.trigger ? 1.f : std::min(1.f, e.speed / 5));
+        d.impact = e.speed;
         d.touch(e.a, e.b, e.begin, e.a == e.sensorOwner ? e.sensorSlot : 0);
         d.touch(e.b, e.a, e.begin, e.b == e.sensorOwner ? e.sensorSlot : 0);
     }
+    d.impact = 0;
     decltype(d.walked) walked;
     if (walker)
         for (auto i : walker->contactSlots())
@@ -2229,6 +2265,8 @@ void Components::cover(size_t object, const std::string& clip, float fade, float
     else
         data->askedParts[{object, bone}] = {clip, speed, fade, loop, 0, 0};
 }
+Motion& Components::limbs(size_t object) { return data->motions[object]; }
+float Components::impact() const { return data->impact; }
 void Components::shape(size_t object, const std::string& name, float value, float weight) {
     if (!std::isfinite(value) || !std::isfinite(weight) || !data->rig(object).has(name))
         throw std::invalid_argument(data->level.objects.at(object).name + " has no shape " + name);

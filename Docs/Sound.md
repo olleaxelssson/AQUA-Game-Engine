@@ -26,6 +26,8 @@ The folder `Runtime/assets` has three sounds to try: `hum.wav` for a loop, `knoc
 
 The command `sound <file|none> [play|touch|channel|script] [volume] [reach] [loop 0|1] [channel]` does the same.
 
+To make a room sound like a room, add an object as large as the room and give it the component **Echo**.
+
 ## Limits
 
 - 1 or 2 channels. A `.wav` file must have PCM of 8 to 32 bits or 32-bit float. Convert OGG files first.

@@ -1,6 +1,7 @@
 // Tests of physics materials and the systems that came after them. Core tests are in core.cpp.
 #include <chrono>
 #include <engine/animation.hpp>
+#include <engine/bounce.hpp>
 #include <engine/component.hpp>
 #include <engine/flat.hpp>
 #include <engine/interface.hpp>
@@ -1747,9 +1748,255 @@ static int waterClothAndWheels() {
     std::cout << "Water, cloth and wheels passed\n";
     return 0;
 }
+static int rooms() {
+    Level l;
+    auto wall = [&](Vec3 at, Vec3 size, Color color) {
+        auto o = thing("Wall", at, size, Body::Fixed);
+        o.model = "@box", o.material.color = color;
+        l.objects.push_back(o);
+    };
+    l.objects.push_back(thing("Room", {0, 1.5f, 0}, {4, 3, 4}, Body::None, {{.type = "RoomLight"}}));
+    wall({0, -.5f, 0}, {6, 1, 6}, 0xffffffu), wall({0, 3.5f, 0}, {6, 1, 6}, 0xffffffu), wall({0, 1.5f, 2.5f}, {4, 3, 1}, 0xffffffu), wall({0, 1.5f, -2.5f}, {4, 3, 1}, 0xffffffu);
+    wall({-2.5f, 1.5f, 0}, {1, 3, 6}, 0xff0000u), wall({2.5f, 1.5f, 0}, {1, 3, 6}, 0xffffffu);
+    l.lights.clear(), l.sunlight = 0, l.ambient = 1;
+    const auto sky = buildEnvironment("", {1, 1, 1}, {1, 1, 1}, {1, 1, 1});
+    RoomFiles files;
+    auto light = [&] {
+        const auto found = roomsOf(l, l.matrices(), {});
+        return lightRoom(found.at(0), l, l.matrices(), l.lights, sky, files);
+    };
+    const auto dark = light();
+    CHECK(dark.size[0] == 4 && dark.size[1] == 3 && dark.points.size() == 4 * 3 * 4 * 12)
+    CHECK(std::ranges::max(dark.points) < 1e-4f && std::ranges::max(dark.mirror) < 1e-4f)
+    const auto closed = roomState(roomsOf(l, l.matrices(), {})[0], l, l.matrices(), l.lights);
+    l.objects[2].visible = false; // No ceiling.
+    CHECK(closed != roomState(roomsOf(l, l.matrices(), {})[0], l, l.matrices(), l.lights))
+    const auto open = light();
+    auto at = [&](const RoomLight& r, int x, int y, int z, int color, int k) { return r.points[size_t(((z * 3 + y) * 4 + x) * 12 + color * 4 + k)]; };
+    CHECK(at(open, 1, 2, 1, 1, 0) > at(open, 1, 0, 1, 1, 0) && at(open, 1, 0, 1, 1, 0) > .1f && at(open, 1, 0, 1, 1, 2) > 0) // Brighter near the hole, and from above.
+    CHECK(at(open, 0, 1, 1, 0, 0) > at(open, 0, 1, 1, 1, 0) * 1.05f) // Red by the red wall.
+    // A white room around a white sky: what is between white walls gets as much as in the open, less what they take.
+    for (float v : open.points)
+        CHECK(std::isfinite(v) && std::abs(v) < 8)
+    std::cout << "Light in rooms passed\n";
+    return 0;
+}
+static int limbs(const fs::path& assets) {
+    const auto file = (assets / "walker.glb").string();
+    const auto rig = Rig::load(file);
+    auto node = [&](const char* name) { return size_t(std::find(rig->names.begin(), rig->names.end(), name) - rig->names.begin()); };
+    auto place = [](const Matrix& m) { return Vec3{m.m[12], m.m[13], m.m[14]}; };
+    { // A bone is inside its own skin, also far ahead or behind.
+        const auto nodes = rig->solve({{{"walk", 1, 0, true, .25f, 1}}});
+        const auto skin = RigSkin::load(file + "#pose1.0");
+        std::vector<LitVertex> out;
+        deform(skin, nodes, out);
+        Vec3 sum{};
+        float n = 0;
+        for (size_t v = 0; v < out.size(); v++)
+            if (skin.weights[v][0] > .9f && skin.nodes[skin.joints[v][0]] == node("l_foot"))
+                sum += out[v].pos, n++;
+        CHECK(std::abs(place(nodes[node("l_foot")]).z) > .3f && length(sum * (1 / n) - place(nodes[node("l_foot")])) < .12f)
+    }
+    auto person = [&](std::vector<Component> parts, float clip) {
+        Level l;
+        l.objects = importGltf(file);
+        l.objects[0].components[0].values["clip"] = clip;
+        for (auto& c : parts)
+            l.objects[0].components.push_back(c);
+        return l;
+    };
+    auto bones = [&](const Components& parts) { // In the world.
+        auto out = rig->solve(parts.motions().begin()->second);
+        for (auto& m : out) {
+            const auto own = m, scene = parts.pose(2);
+            for (int r = 0; r < 4; r++)
+                for (int c = 0; c < 4; c++)
+                    m.m[r * 4 + c] = own.m[r * 4] * scene.m[c] + own.m[r * 4 + 1] * scene.m[4 + c] + own.m[r * 4 + 2] * scene.m[8 + c] + own.m[r * 4 + 3] * scene.m[12 + c];
+        }
+        return out;
+    };
+    { // One foot on a step of 20 cm, then both on a slope.
+        auto l = person({{"FootPlant"}}, 0);
+        l.objects.push_back(thing("Floor", {0, -.5f, 0}, {20, 1, 20}, Body::Fixed)), l.objects.push_back(thing("Step", {.5f, .1f, 0}, {1, .2f, 2}, Body::Fixed));
+        for (size_t i : {l.objects.size() - 1, l.objects.size() - 2})
+            l.objects[i].model = "@box";
+        auto stand = [&] {
+            Physics physics(l);
+            Components parts(physics);
+            for (int i = 0; i < 90; i++)
+                parts.step(1 / 60.f);
+            auto out = bones(parts);
+            return std::array{place(out[node("l_foot")]), place(out[node("r_foot")]), place(out[node("hips")]), unit(Vec3{out[node("l_foot")].m[4], out[node("l_foot")].m[5], out[node("l_foot")].m[6]})};
+        };
+        auto a = stand();
+        if (a[0].x < 0)
+            std::swap(a[0], a[1]);
+        l.objects.pop_back();
+        const auto flat = stand();
+        std::cout << "Feet at " << a[0].y << " and " << a[1].y << " m, hips " << a[2].y << " and " << flat[2].y << "\n";
+        CHECK(std::abs(a[0].y - a[1].y - .2f) < .015f && std::abs(a[1].y - flat[1].y) < .015f && std::abs(a[2].y - flat[2].y) < .01f)
+        l.objects.back().transform = {{0, -.5f, 0}, {0, 0, .3f}, {20, 1, 20}};
+        const auto slope = stand();
+        const float lower = std::min(slope[0].y, slope[1].y), upper = std::max(slope[0].y, slope[1].y);
+        std::cout << "On a slope " << lower << " and " << upper << ", hips " << slope[2].y << "\n";
+        CHECK(upper - lower > .04f && slope[2].y < flat[2].y - .005f && std::acos(std::clamp(dot(slope[3], flat[3]), -1.f, 1.f)) > .25f)
+    }
+    { // The head follows the player, but does not turn round.
+        auto l = person({{"HeadLook"}}, 0);
+        l.objects.push_back(thing("Floor", {0, -.5f, 0}, {40, 1, 40}, Body::Fixed));
+        l.objects.back().model = "@box";
+        auto angle = [&](Vec3 at) {
+            Physics physics(l);
+            Components parts(physics);
+            Character who(physics, at);
+            for (int i = 0; i < 120; i++)
+                parts.step(1 / 60.f, &who);
+            const auto now = bones(parts)[node("head")], rest = rig->solve()[node("head")];
+            Vec3 ahead{};
+            for (int k : {0, 4, 8}) // The figure looks along -Z of its own space.
+                ahead += unit(Vec3{now.m[k], now.m[k + 1], now.m[k + 2]}) * -unit(Vec3{rest.m[k], rest.m[k + 1], rest.m[k + 2]}).z;
+            return std::atan2(ahead.x, ahead.z) * 180 / pi;
+        };
+        const float side = angle({3, 0, 3}), other = angle({-3, 0, 3}), behind = angle({.2f, 0, -3}), away = angle({12, 0, 12});
+        std::cout << "The head turns " << side << ", " << other << ", " << behind << " and " << away << " degrees\n";
+        CHECK(std::abs(side - 45) < 11 && std::abs(other + 45) < 11 && std::abs(behind) < 10 && std::abs(away) < 10)
+    }
+    { // Two rounds of the clip that goes 1.2 m forward.
+        auto l = person({{"RootMotion"}}, 3);
+        l.objects[0].transform.rotation.y = pi / 2;
+        Physics physics(l);
+        Components parts(physics);
+        for (int i = 0; i < 150; i++)
+            parts.step(1 / 60.f);
+        const auto at = parts.position(0);
+        const auto hips = place(bones(parts)[node("hips")]);
+        std::cout << "The clip moved it " << length(at) << " m\n";
+        CHECK(parts.running() == 2 && std::abs(length(at) - 3) < .02f && std::abs(at.z) < .02f && std::abs(hips.x - at.x) < .02f && std::abs(hips.z - at.z) < .02f)
+    }
+    { // A ball breaks a crate, but only when it is fast enough.
+        auto volume = [](const std::vector<LitVertex>& mesh) {
+            float out = 0;
+            for (size_t i = 0; i + 2 < mesh.size(); i += 3)
+                out += dot(mesh[i].pos, cross(mesh[i + 1].pos, mesh[i + 2].pos)) / 6;
+            return std::abs(out);
+        };
+        for (auto model : {"@box", "@sphere"})
+            for (float height : {.3f, 6.f}) {
+                Level l;
+                l.objects = {thing("Floor", {0, -.5f, 0}, {40, 1, 40}, Body::Fixed), thing("Crate", {0, .5f, 0}, model == std::string("@box") ? Vec3{2, 1, 1} : Vec3{1.25f, 1.25f, 1.25f}, Body::Fixed, {{"Shatter", {{"seconds", 3}}}}), thing("Ball", {0, 1.3f + height, 0}, {.5f, .5f, .5f}, Body::Dynamic)};
+                l.objects[0].model = "@box", l.objects[1].model = model, l.objects[2].model = "@sphere", l.objects[2].mass = 20;
+                Physics physics(l);
+                Components parts(physics);
+                std::optional<float> first;
+                for (int i = 0; i < 180; i++) {
+                    parts.step(1 / 60.f);
+                    if (auto now = parts.meshes(); !first && now.contains(1))
+                        first = volume(now.at(1));
+                }
+                CHECK(parts.running() == 1 && first.has_value() == (height > 1))
+                if (!first)
+                    continue;
+                const auto mesh = parts.meshes().at(1);
+                const auto [least, most] = std::ranges::minmax(mesh, {}, [](auto& v) { return v.pos.y; });
+                std::cout << model << " in pieces has " << *first << " m3, and lies from " << least.pos.y << " to " << most.pos.y << "\n";
+                CHECK(model == std::string("@box") ? std::abs(*first - 2) < .02f : *first > .9f && *first < 1.25f)
+                CHECK(least.pos.y > -.06f && most.pos.y < 1.1f && std::abs(volume(mesh) - *first) < .03f)
+                for (int i = 0; i < 120; i++)
+                    parts.step(1 / 60.f);
+                CHECK(!parts.meshes().contains(1) && parts.hidden().contains(1))
+            }
+    }
+    std::cout << "Feet, heads, clips that go and pieces passed\n";
+    return 0;
+}
+static int paths() {
+    // A valley of 10 m between two banks, and a road over it.
+    Level l;
+    auto ground = thing("Ground", {}, {1, 1, 1}, Body::Fixed);
+    ground.model = "@terrain";
+    auto field = std::make_shared<Terrain>(64, 128);
+    for (int z = 0; z <= 64; z++)
+        for (int x = 0; x <= 64; x++)
+            field->heights[size_t(z * 65 + x)] = std::abs(x - 32) < 10 ? -10.f : 0.f;
+    ground.terrain = field;
+    auto road = thing("Road", {}, {1, 1, 1}, Body::Fixed, {Component{"Road", {{"width", 6}, {"bridges", 1}}}});
+    road.model = "@box";
+    l.objects = {ground, road};
+    for (float x : {-50.f, 0.f, 50.f}) {
+        auto point = thing("Point", {x, 1, 0}, {1, 1, 1}, Body::None);
+        point.model.clear(), point.parent = 1;
+        l.objects.push_back(point);
+    }
+    l.objects.push_back(thing("Box", {0, 3, 0}, {1, 1, 1}, Body::Dynamic)), l.objects.push_back(thing("Beside", {0, 3, 8}, {1, 1, 1}, Body::Dynamic));
+    auto settle = [&] {
+        Physics sim(l);
+        for (int i = 0; i < 300; i++)
+            sim.step(1.f / 60);
+        return std::pair{sim.position(5).y, sim.position(6).y};
+    };
+    const auto [on, beside] = settle();
+    CHECK(std::abs(on - 1.53f) < .06f && std::abs(beside + 9.5f) < .1f)
+    CHECK(levelGround(l, 1) == 1 && field->heights[32 * 65 + 2] == 0) // The first field stays, for undo.
+    auto& now = *l.objects[0].terrain;
+    CHECK(std::abs(now.height(-40, 0) - 1) < .01f && std::abs(now.height(-40, 3) - 1) < .01f && now.height(-40, 20) == 0 && now.height(0, 0) == -10)
+    l.objects[1].components[0].values["bridges"] = 0;
+    CHECK(levelGround(l, 1) == 1 && std::abs(l.objects[0].terrain->height(0, 0) - 1) < .01f)
+    CHECK(rejects([&] { levelGround(l, 0); }))
+
+    // 10 posts for 9 spaces, all upright on the ground, and panels that meet.
+    l.objects.resize(2), l.objects[0].terrain = field;
+    l.objects[1].components = {Component{"Row", {{"spacing", 2}}}}, l.objects[1].transform.scale = {.2f, 1.5f, .2f};
+    for (float x : {-60.f, -51.f, -42.f}) {
+        auto point = thing("Point", {x / .2f, 7, 0}, {1, 1, 1}, Body::None);
+        point.model.clear(), point.parent = 1;
+        l.objects.push_back(point);
+    }
+    const auto piece = readModel("@box").size();
+    const auto posts = pathMesh(l, l.matrices(), 1);
+    auto ends = [](const std::vector<LitVertex>& mesh, auto axis) {
+        auto [a, b] = std::ranges::minmax(mesh, {}, [&](auto& v) { return v.pos.*axis; });
+        return std::pair{a.pos.*axis, b.pos.*axis};
+    };
+    CHECK(posts.size() == piece * 10 && std::abs(ends(posts, &Vec3::x).first + 60.1f) < .01f && std::abs(ends(posts, &Vec3::x).second + 41.9f) < .01f)
+    CHECK(std::abs(ends(posts, &Vec3::y).first) < .01f && std::abs(ends(posts, &Vec3::y).second - 1.5f) < .01f)
+    l.objects[1].components[0].values["pieces"] = 1;
+    const auto panels = pathMesh(l, l.matrices(), 1);
+    CHECK(panels.size() == piece * 9 && std::abs(ends(panels, &Vec3::x).first + 60) < .02f && std::abs(ends(panels, &Vec3::x).second + 42) < .02f)
+
+    // Heights from a picture with 16 bits, and rain on a hill.
+    const auto file = (fs::temp_directory_path() / "aqua-heights.pgm").string();
+    {
+        std::ofstream f(file, std::ios::binary);
+        f << "P5 3 3 65535\n";
+        for (int k = 0; k < 9; k++)
+            f.put(char(k == 4 ? 0x80 : 0)), f.put(0);
+    }
+    Terrain t(64, 128);
+    t.fromImage(file, 40);
+    fs::remove(file);
+    CHECK(std::abs(t.height(0, 0) - 20) < .1f && std::abs(t.height(-32, 0) - 10) < .1f && t.height(-64, -64) == 0)
+    CHECK(rejects([&] { t.fromImage("absent.png", 40); }))
+    t.hills(3, 20, 60);
+    auto rough = t;
+    const auto start = std::chrono::steady_clock::now();
+    rough.erode(25000, 1);
+    rough.validate();
+    double before = 0, after = 0;
+    float most = 0;
+    for (size_t i = 0; i < t.heights.size(); i++)
+        before += t.heights[i], after += rough.heights[i], most = std::max(most, std::abs(rough.heights[i] - t.heights[i]));
+    std::cout << "Rain moved at most " << most << " m, and took " << (before - after) / before * 100 << " percent, in " << std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() << " s\n";
+    CHECK(most > .5f && most < 20 && std::abs(before - after) < before * .3)
+    auto again = t;
+    again.erode(25000, 1);
+    CHECK(again.heights == rough.heights)
+    std::cout << "Paths and heights passed\n";
+    return 0;
+}
 int main(int argc, char** argv) {
     try {
-        return waterClothAndWheels() || viewsAndLooks() || physicsMaterials() || detailGroups() || particles() || configurableJoints() || ragdoll(argc > 1 ? argv[1] : "Runtime/assets") || screens() || navigation() || stories() || words() || growth() || bones() || movingParts() || flatLevels() || flatGames(argc > 1 ? argv[1] : "Runtime/assets") || followers(argc > 1 ? argv[1] : "Runtime/assets");
+        return rooms() || paths() || limbs(argc > 1 ? argv[1] : "Runtime/assets") || waterClothAndWheels() || viewsAndLooks() || physicsMaterials() || detailGroups() || particles() || configurableJoints() || ragdoll(argc > 1 ? argv[1] : "Runtime/assets") || screens() || navigation() || stories() || words() || growth() || bones() || movingParts() || flatLevels() || flatGames(argc > 1 ? argv[1] : "Runtime/assets") || followers(argc > 1 ? argv[1] : "Runtime/assets");
     } catch (const std::exception& e) {
         std::cerr << "Unexpected exception: " << e.what() << "\n";
         return 1;

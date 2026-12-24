@@ -1,9 +1,12 @@
-// The Ragdoll component: makes bodies from the skin of an imported character, and gives their pose back to its bones.
+// The components for the body of an imported character: Ragdoll, BoneFollow, FootPlant, HeadLook and RootMotion. Also
+// Shatter, whose pieces are bodies in the same way.
 #include <algorithm>
 #include <bx/math.h>
 #include <engine/animation.hpp>
 #include <engine/flat.hpp>
 #include <engine/log.hpp>
+#include <engine/studio.hpp>
+#include "internal.hpp"
 namespace engine {
 namespace {
 Matrix times(const Matrix& a, const Matrix& b) {
@@ -236,7 +239,392 @@ struct BoneFollow : Behaviour { // A sword in a hand. It stays where the level h
             std::copy(v.begin(), v.end(), own.m);
     }
 };
+struct Limbs : Behaviour { // What the components below share.
+    std::shared_ptr<const Rig> rig;
+    size_t mesh = 0; // The first object with the skin, here or below.
+    void start() override {
+        for (size_t i = self; i < world->size() && !rig; i++)
+            for (int k = int(i); k >= int(self) && !rig && isRigModel(world->object(i).model); k = world->object(size_t(k)).parent)
+                if (size_t(k) == self)
+                    rig = Rig::load(world->object(i).model), mesh = i;
+        if (!rig)
+            throw std::runtime_error("It needs an imported character with bones, here or below");
+    }
+    size_t holder() const { // As Animations::shown: the nearest motion moves the mesh.
+        for (int k = int(mesh); k >= 0; k = world->object(size_t(k)).parent)
+            if (auto it = world->motions().find(size_t(k)); it != world->motions().end() && it->second.moves())
+                return size_t(k);
+        return self;
+    }
+    // The bone with this name, or the first one that has the word in its name.
+    size_t find(const std::string& name, std::string_view word) const {
+        for (auto i : rig->order)
+            if (name.empty() ? has(i, word) : rig->names[i] == name)
+                return i;
+        throw std::runtime_error(name.empty() ? "Choose the bone" : "no bone " + name);
+    }
+    bool has(size_t node, std::string_view word) const {
+        auto name = rig->names[node];
+        std::ranges::transform(name, name.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+        return name.find(word) != name.npos;
+    }
+};
+struct FootPlant : Limbs {
+    float reach;
+    struct Foot {
+        size_t node;
+        float rise = 0;
+        Vec3 normal{0, 1, 0};
+    };
+    std::vector<Foot> feet;
+    explicit FootPlant(const Component& c) : reach(c.values.at("reach")) {}
+    void start() override {
+        Limbs::start();
+        std::vector<char> below(rig->names.size());
+        for (auto i : rig->order) {
+            const int shin = rig->parents[i];
+            below[i] = shin >= 0 && (below[size_t(shin)] || has(size_t(shin), "foot"));
+            if (!below[i] && has(i, "foot") && shin >= 0 && rig->parents[size_t(shin)] >= 0)
+                feet.push_back({i});
+        }
+        if (feet.empty())
+            throw std::runtime_error("The character has no bones with foot in their name");
+    }
+    void update(float dt) override {
+        const auto scene = world->pose(mesh), back = inverse(scene);
+        auto& motion = world->limbs(holder());
+        const auto nodes = rig->solve(motion);
+        auto* walker = world->walkerOf(self);
+        const float tall = length(Vec3{scene.m[4], scene.m[5], scene.m[6]}), smooth = std::min(1.f, dt * 12);
+        for (auto& f : feet) {
+            const Vec3 at = along(scene, {nodes[f.node].m[12], nodes[f.node].m[13], nodes[f.node].m[14]});
+            float rise = 0;
+            Vec3 normal{0, 1, 0};
+            if (motion.nodes.empty() && (!walker || walker->grounded()))
+                if (auto hit = world->physics().raycast({at.x, scene.m[13] + reach, at.z}, {0, -1, 0}, 2 * reach, 0xffff, self); hit && hit->normal.y > .6f && hit->distance > 0)
+                    rise = hit->point.y - scene.m[13], normal = hit->normal;
+            f.rise = mix(f.rise, rise, smooth), f.normal = unit(mix(f.normal, normal, smooth), {0, 1, 0});
+        }
+        if (std::ranges::any_of(feet, [](auto& f) { return std::abs(f.rise) > .001f || f.normal.y < .9999f; }))
+            for (auto& f : feet)
+                motion.plants.push_back({f.node, f.rise / tall, unit(along(back, f.normal) - along(back, {}), {0, 1, 0})});
+    }
+};
+struct HeadLook : Limbs {
+    float distance, most, speed, yaw = 0, pitch = 0;
+    std::string bone;
+    size_t head = 0;
+    explicit HeadLook(const Component& c) : distance(c.values.at("distance")), most(c.values.at("angle") * pi / 180), speed(c.values.at("speed")), bone(c.text) {}
+    void start() override { Limbs::start(), head = find(bone, "head"); }
+    void update(float dt) override {
+        const auto scene = world->pose(mesh), back = inverse(scene), own = world->pose(self);
+        auto axis = [&](int k) { return unit(Vec3{own.m[k], own.m[k + 1], own.m[k + 2]}); };
+        const Vec3 right = axis(0), up = axis(4), ahead = axis(8);
+        auto& motion = world->limbs(holder());
+        std::optional<Vec3> way;
+        if (world->walkerOf(self))
+            way = world->aim();
+        else if (auto* who = world->walker()) {
+            const auto node = rig->solve(motion)[head];
+            const Vec3 to = who->feet() + Vec3{0, who->height() * .9f, 0} - along(scene, {node.m[12], node.m[13], node.m[14]});
+            if (length(to) < distance && length(to) > .1f)
+                way = unit(to);
+        }
+        float turn = 0, tilt = 0;
+        if (way && motion.nodes.empty()) {
+            turn = std::atan2(dot(*way, right), dot(*way, ahead)), tilt = std::asin(std::clamp(dot(*way, up), -1.f, 1.f));
+            if (std::abs(turn) > most + .6f) // It is behind: it looks ahead again.
+                turn = tilt = 0;
+            turn = std::clamp(turn, -most, most), tilt = std::clamp(tilt, -most * .6f, most * .6f);
+        }
+        const float part = std::min(1.f, dt * speed);
+        yaw = mix(yaw, turn, part), pitch = mix(pitch, tilt, part);
+        if (std::abs(yaw) + std::abs(pitch) < .001f)
+            return;
+        const Vec3 to = (right * std::sin(yaw) + ahead * std::cos(yaw)) * std::cos(pitch) + up * std::sin(pitch), middle = along(back, {});
+        motion.turns.push_back({head, Quat::between(unit(along(back, ahead) - middle), unit(along(back, to) - middle))});
+    }
+};
+struct RootMotion : Limbs {
+    std::string bone;
+    size_t root = 0;
+    explicit RootMotion(const Component& c) : bone(c.text) {}
+    void start() override {
+        Limbs::start();
+        if (world->object(self).body == Body::Dynamic)
+            throw std::runtime_error("A Dynamic body moves by itself. Use Fixed or None.");
+        if (!bone.empty()) {
+            root = find(bone, "");
+            return;
+        }
+        for (auto i : rig->order)
+            for (auto& c : rig->clips)
+                for (auto& t : c.tracks)
+                    if (t.node == i && t.part == Rig::Part::Move) {
+                        root = i;
+                        return;
+                    }
+        throw std::runtime_error("No clip of the character moves a bone");
+    }
+    void update(float dt) override {
+        const size_t from = holder();
+        auto& motion = world->limbs(from);
+        motion.pinned = root;
+        if (world->acts(self)) // The cutscene moves it.
+            return;
+        const auto scene = world->pose(mesh);
+        auto way = along(scene, rig->travel(motion, root, dt)) - along(scene, {});
+        way.y = 0;
+        if (world->walkerOf(self)) {
+            world->carry(way * (1 / dt));
+            return;
+        }
+        auto& o = world->object(self);
+        if (o.parent >= 0) {
+            const auto back = inverse(world->pose(size_t(o.parent)));
+            way = along(back, way) - along(back, {});
+        }
+        world->move(self, o.transform.position + way, o.transform.rotation);
+    }
+};
+// A closed shape with flat sides.
+struct Piece {
+    struct Side {
+        Vec3 normal;
+        std::vector<Vec3> points; // Around it.
+    };
+    std::vector<Side> sides;
+    void cut(Vec3 n, float d) { // Keeps where dot(n, p) < d.
+        constexpr float thin = 1e-5f;
+        bool out = false;
+        for (auto& s : sides)
+            for (auto& p : s.points)
+                out |= dot(n, p) > d + thin;
+        if (!out)
+            return;
+        std::vector<Vec3> rim;
+        for (auto& s : sides) {
+            std::vector<Vec3> kept;
+            for (size_t i = 0; i < s.points.size(); i++) {
+                const Vec3 a = s.points[i], b = s.points[(i + 1) % s.points.size()];
+                const float u = dot(n, a) - d, v = dot(n, b) - d;
+                if (u <= thin)
+                    kept.push_back(a);
+                if (std::abs(u) <= thin)
+                    rim.push_back(a);
+                else if ((u > thin && v < -thin) || (u < -thin && v > thin))
+                    kept.push_back(mix(a, b, u / (u - v))), rim.push_back(kept.back());
+            }
+            s.points = std::move(kept);
+        }
+        std::erase_if(sides, [](auto& s) { return s.points.size() < 3; });
+        if (rim.size() < 3)
+            return;
+        Vec3 middle{};
+        for (auto& p : rim)
+            middle += p * (1.f / float(rim.size()));
+        const Vec3 x = unit(cross(n, std::abs(n.y) < .9f ? Vec3{0, 1, 0} : Vec3{1, 0, 0})), y = cross(n, x);
+        auto angle = [&](Vec3 p) { return std::atan2(dot(p - middle, y), dot(p - middle, x)); };
+        std::ranges::sort(rim, {}, angle);
+        Side cap{n, {}};
+        for (auto& p : rim)
+            if (cap.points.empty() || (length(p - cap.points.back()) > 1e-4f && length(p - cap.points.front()) > 1e-4f))
+                cap.points.push_back(p);
+        if (cap.points.size() > 2)
+            sides.push_back(std::move(cap));
+    }
+};
+struct Shatter : Behaviour {
+    size_t count;
+    float hit, burst, seconds, time = 0;
+    int channel;
+    enum { Whole, Broken, Gone } state = Whole;
+    std::vector<Piece> pieces; // Seen from the object, but as large as it is.
+    std::vector<Vec3> middles;
+    Vec3 low, high;
+    std::unique_ptr<Ragdoll> bodies;
+    std::vector<LitVertex> own, shown;
+    std::vector<size_t> from; // The first corner of each piece in own.
+    explicit Shatter(const Component& c) : count(size_t(c.values.at("pieces"))), hit(c.values.at("hit")), burst(c.values.at("burst")), seconds(c.values.at("seconds")), channel(int(c.values.at("channel"))) {}
+    void start() override {
+        auto& o = world->object(self);
+        if (o.body == Body::None || o.trigger || o.model.empty() || o.terrain || world->plane() != Plane::None)
+            throw std::runtime_error("It is for an object with a model and a body, in a 3D level");
+        const auto m = world->pose(self);
+        const Vec3 size{length(Vec3{m.m[0], m.m[1], m.m[2]}), length(Vec3{m.m[4], m.m[5], m.m[6]}), length(Vec3{m.m[8], m.m[9], m.m[10]})};
+        auto corners = readModel(o.model);
+        low = high = {corners[0].pos.x * size.x, corners[0].pos.y * size.y, corners[0].pos.z * size.z};
+        for (auto& v : corners) {
+            auto& p = v.pos;
+            p = {p.x * size.x, p.y * size.y, p.z * size.z};
+            low = {std::min(low.x, p.x), std::min(low.y, p.y), std::min(low.z, p.z)}, high = {std::max(high.x, p.x), std::max(high.y, p.y), std::max(high.z, p.z)};
+        }
+        const Vec3 half = (high - low) * .5f + Vec3{.005f, .005f, .005f}, center = (low + high) * .5f;
+        Piece whole;
+        for (int axis = 0; axis < 3; axis++)
+            for (float s : {-1.f, 1.f}) {
+                Vec3 n{}, u{}, v{};
+                float *e[]{&n.x, &n.y, &n.z}, *f[]{&u.x, &u.y, &u.z}, *g[]{&v.x, &v.y, &v.z};
+                const float h[]{half.x, half.y, half.z};
+                const int b = (axis + 1) % 3, c = (axis + 2) % 3;
+                *e[axis] = s, *f[b] = h[b], *g[c] = h[c];
+                const Vec3 at = center + n * h[axis];
+                whole.sides.push_back({n, {at + u + v, at + u - v, at - u - v, at - u + v}});
+            }
+        // The sides of the model that have all of it behind them. A hollow model is filled.
+        std::vector<Vec3> done;
+        for (size_t i = 0; i + 2 < corners.size() && done.size() < 200; i += 3) {
+            Vec3 n = cross(corners[i + 1].pos - corners[i].pos, corners[i + 2].pos - corners[i].pos);
+            if (length(n) < 1e-9f)
+                continue;
+            n = unit(n);
+            if (dot(n, corners[i].pos - center) < 0)
+                n = n * -1;
+            if (std::ranges::any_of(done, [&](Vec3 d) { return dot(d, n) > .985f; }))
+                continue;
+            float d = -INFINITY;
+            for (auto& v : corners)
+                d = std::max(d, dot(n, v.pos));
+            whole.cut(n, d), done.push_back(n);
+        }
+        // Each piece is what is nearest to one of some points by chance (Voronoi).
+        std::minstd_rand random(unsigned(self) + 1);
+        auto part = [&] { return std::uniform_real_distribution<float>(-1, 1)(random); };
+        std::vector<Vec3> points;
+        for (int tries = 0; points.size() < count && tries < 4000; tries++) {
+            const Vec3 p = center + Vec3{part() * half.x, part() * half.y, part() * half.z};
+            if (std::ranges::all_of(whole.sides, [&](auto& s) { return dot(s.normal, p - s.points[0]) < 0; }))
+                points.push_back(p);
+        }
+        for (auto& p : points) {
+            auto piece = whole;
+            for (auto& q : points)
+                if (&p != &q)
+                    piece.cut(unit(q - p), dot(unit(q - p), (p + q) * .5f));
+            Vec3 middle{};
+            float n = 0;
+            for (auto& s : piece.sides)
+                for (auto& c : s.points)
+                    middle += c, n++;
+            if (piece.sides.size() < 4)
+                continue;
+            middles.push_back(middle * (1 / n)), pieces.push_back(std::move(piece));
+        }
+        if (pieces.size() < 2)
+            throw std::runtime_error("The model has no space inside for pieces");
+        const Vec3 full = high - low;
+        auto part01 = [](float v, float whole) { return whole > 1e-5f ? v / whole : 0; };
+        for (auto& piece : pieces) {
+            from.push_back(own.size());
+            for (auto& s : piece.sides)
+                for (size_t i = 1; i + 1 < s.points.size(); i++) {
+                    auto a = s.points[0], b = s.points[i], c = s.points[i + 1];
+                    if (dot(cross(b - a, c - a), s.normal) < 0)
+                        std::swap(b, c);
+                    for (auto p : {a, b, c}) {
+                        LitVertex v{};
+                        v.pos = p, v.normal = s.normal;
+                        const Vec3 q = p - low, n{std::abs(s.normal.x), std::abs(s.normal.y), std::abs(s.normal.z)}; // The texture as on a box.
+                        const float x = part01(q.x, full.x), y = part01(q.y, full.y), z = part01(q.z, full.z);
+                        v.u = n.x > n.y && n.x > n.z ? z : x, v.v = n.y >= n.x && n.y >= n.z ? z : 1 - y;
+                        own.push_back(v);
+                    }
+                }
+        }
+        from.push_back(own.size());
+        computeTangents(own);
+    }
+    void smash() {
+        if (state != Whole)
+            return;
+        state = Broken, time = 0;
+        auto now = world->pose(self);
+        for (int k : {0, 4, 8}) {
+            const auto axis = unit(Vec3{now.m[k], now.m[k + 1], now.m[k + 2]});
+            now.m[k] = axis.x, now.m[k + 1] = axis.y, now.m[k + 2] = axis.z;
+        }
+        std::vector<Ragdoll::Bone> parts;
+        const Vec3 middle = (low + high) * .5f;
+        for (size_t i = 0; i < pieces.size(); i++) {
+            auto& b = parts.emplace_back(-1, middles[i], std::vector<Vec3>{}, now);
+            for (auto& s : pieces[i].sides)
+                b.points.insert(b.points.end(), s.points.begin(), s.points.end());
+            b.push = (along(now, unit(middles[i] - middle, {0, 1, 0})) - along(now, {})) * burst;
+        }
+        auto& o = world->object(self);
+        Ragdoll::Settings how;
+        const Vec3 full = high - low;
+        how.mass = o.body == Body::Dynamic ? o.mass : std::max(.1f, full.x * full.y * full.z * 800); // As heavy as wood.
+        if (o.body == Body::Dynamic)
+            how.velocity = world->physics().velocity(self);
+        world->physics().enable(self, false);
+        bodies = std::make_unique<Ragdoll>(world->physics(), self, parts, how);
+        sound();
+    }
+    void gone() { state = Gone, bodies.reset(), world->show(self, false); }
+    bool wanted = false;
+    void update(float dt) override {
+        if (wanted || (channel && world->on(channel)))
+            wanted = false, smash();
+        if (state == Broken && seconds > 0 && (time += dt) > seconds)
+            gone();
+    }
+    void touch(size_t, bool begin) override { wanted |= state == Whole && begin && hit > 0 && world->impact() >= hit; } // Not now: the physics tells of its contacts.
+    void hurt(size_t who, float amount, Vec3) override { wanted |= state == Whole && who == self && amount > 0 && !findComponent(world->object(self), "Health"); }
+    const std::vector<LitVertex>* mesh() override {
+        if (state != Broken)
+            return nullptr;
+        shown = own;
+        const auto now = bodies->now();
+        for (size_t i = 0; i < pieces.size(); i++)
+            for (size_t k = from[i]; k < from[i + 1]; k++) {
+                auto& v = shown[k];
+                const Vec3 zero = along(now[i], {}), t = along(now[i], {v.tangent[0], v.tangent[1], v.tangent[2]}) - zero;
+                v.pos = along(now[i], v.pos), v.normal = along(now[i], v.normal) - zero;
+                v.tangent[0] = t.x, v.tangent[1] = t.y, v.tangent[2] = t.z;
+            }
+        return &shown;
+    }
+    std::vector<float> save() const override { return {float(state != Whole)}; }
+    void load(const std::vector<float>& v) override { // Pieces do not come back.
+        if (v.at(0) > 0)
+            gone();
+    }
+};
 } // namespace
+std::vector<ComponentType> bodyTypes() {
+    using Needs = ComponentType::Needs;
+    return {
+        {"FootPlant",
+         "The feet of an imported character stand on stairs and slopes: the legs bend, and the hips go down. It finds the bones with foot in their name.",
+         {{"reach", .45f, .05f, 2, false, "Meters up and down that a foot looks for the ground"}},
+         Needs::Nothing,
+         makeBehaviour<FootPlant>},
+        {"HeadLook",
+         "The head of an imported character looks at the player. On the character of the player, it looks where the player looks. The text is the bone; without it, the first with head in its name.",
+         {{"distance", 8, 0, 1000, false, "Meters to the player from where it looks"}, {"angle", 70, 0, 120, false, "Degrees that it can turn to a side"}, {"speed", 5, .1f, 50, false, "How fast it turns"}},
+         Needs::Nothing,
+         makeBehaviour<HeadLook>,
+         "",
+         true},
+        {"RootMotion",
+         "A clip that goes forward moves the object itself, so that the feet do not slide. With an Avatar it moves the player. Else nothing stops it: walls neither. The text is the bone that goes; without it, the first that a clip moves.",
+         {},
+         Needs::Nothing,
+         makeBehaviour<RootMotion>,
+         "",
+         true},
+        {"Shatter",
+         "Breaks into pieces that fall and roll. By a hit, by damage when it has no Health, or by a channel. A hollow model breaks as if it was full.",
+         {{"pieces", 14, 2, 40, true, "How many"},
+          {"hit", 5, 0, 100, false, "Meters per second at which something must hit it. 0: hits do nothing."},
+          {"channel", 0, 0, 64, true, "0: none. Else it breaks when this channel is on."},
+          {"burst", 1, 0, 50, false, "Meters per second that the pieces fly apart"},
+          {"seconds", 10, 0, 600, false, "Until the pieces go away. 0: they stay."}},
+         Needs::Solid,
+         makeBehaviour<Shatter>},
+    };
+}
 std::unique_ptr<Behaviour> makeBoneFollow(const Component& c) { return std::make_unique<BoneFollow>(c); }
 std::unique_ptr<Behaviour> makeRagdoll(const Component& c) { return std::make_unique<Fall>(c); }
 } // namespace engine

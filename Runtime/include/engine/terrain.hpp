@@ -48,6 +48,13 @@ struct Terrain {
         int layer = 0;    // Paint.
     };
     void apply(const Brush& brush);
+    // Brings the ground to the height of a line, in local meters: fully up to half from it, and less up to half + soft.
+    // bridges: not where the ground is far below the line.
+    void follow(const std::vector<Vec3>& line, float half, float soft, bool bridges);
+    // Heights from a picture: black is 0, and white is top. 16 bits give smooth ground. Throws when it cannot be read.
+    void fromImage(const std::string& file, float top);
+    // Rain that carries soil down: valleys, gullies and flat ground below them. 100000 drops change a field of 128 cells clearly.
+    void erode(int drops, uint32_t seed);
     // Replaces the heights with rolling hills from noise. width is the size of the largest hills in meters.
     void hills(uint32_t seed, float height, float width);
     void paintBySlope(); // Rock on steep ground, earth below it, sand in the lowest places, grass elsewhere.

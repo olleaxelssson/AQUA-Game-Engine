@@ -223,6 +223,7 @@ class Player : public entry::AppI {
                 error("player", "{}", problem);
             auto folder = _wgetenv(L"APPDATA");
             controls = automated || !folder ? fs::path("Controls.txt") : fs::path(folder) / game.name / "Controls.txt";
+            reportCrashes(controls.parent_path() / "Crashes", game.name, !automated);
             try {
                 actions.load(controls);
             } catch (const std::exception& e) {

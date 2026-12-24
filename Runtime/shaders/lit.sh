@@ -30,6 +30,11 @@ uniform vec4 u_maps; // w: full texture radius in meters, zero uses automatic mi
 #include "fade.sh"
 SAMPLER2D(s_tracks,14); // Marks in the snow, see Tracks in studio.hpp. x depth, y height.
 uniform vec4 u_tracks;  // xy the middle of the map, z on
+SAMPLER3D(s_rooms,15);     // The light in rooms, see bounce.hpp and Lighting::Data::rooms.
+uniform vec4 u_rooms;      // x rooms, y slices of the texture
+uniform vec4 u_roomLow[4]; // xyz the lowest corner, w the first slice
+uniform vec4 u_roomHigh[4]; // xyz the highest corner, w reflections
+uniform vec4 u_roomGrid[4]; // xyz points
 float trackAt(vec2 p,float height){
     vec2 t=texture2DLod(s_tracks,p/64.0,0.0).xy;
     float away=abs(fract((height+16.0)/32.0)-(t.y*255.0+0.5)/256.0);
@@ -129,6 +134,32 @@ vec2 equirect(vec3 d){return vec2(atan2(d.z,d.x)*0.1591549+0.5,acos(clamp(d.y,-1
 vec3 irradiance(vec3 n){
     return u_sh[0].rgb+u_sh[1].rgb*n.y+u_sh[2].rgb*n.z+u_sh[3].rgb*n.x+u_sh[4].rgb*(n.x*n.y)+u_sh[5].rgb*(n.y*n.z)
           +u_sh[6].rgb*(3.0*n.z*n.z-1.0)+u_sh[7].rgb*(n.x*n.z)+u_sh[8].rgb*(n.x*n.x-n.y*n.y);
+}
+// Changes the light from around to that of the room, and gives how much it is in one.
+float inRoom(vec3 world,vec3 n,vec3 back,float rough,inout vec3 light,inout vec3 mirror){
+    vec3 p=world+n*0.1;
+    for(int i=0;i<4;i++){
+        if(float(i)>=u_rooms.x) break;
+        vec3 low=u_roomLow[i].xyz,high=u_roomHigh[i].xyz,grid=u_roomGrid[i].xyz,off=max(low-p,p-high);
+        float part=1.0-smoothstep(0.0,0.3,max(off.x,max(off.y,off.z)));
+        if(part<=0.0) continue;
+        vec3 g=clamp((p-low)/(high-low)*grid,vec3_splat(0.5),grid-0.5);
+        vec3 size=vec3(128.0,64.0,u_rooms.y),at=vec3(g.xy,u_roomLow[i].w+g.z)/size;
+        vec4 way=vec4(1.0,n);
+        vec3 own=max(vec3(dot(texture3DLod(s_rooms,at,0.0),way),
+                          dot(texture3DLod(s_rooms,at+vec3(grid.x/size.x,0.0,0.0),0.0),way),
+                          dot(texture3DLod(s_rooms,at+vec3(2.0*grid.x/size.x,0.0,0.0),0.0),way)),vec3_splat(0.0));
+        light=mix(light,own,part);
+        if(u_roomHigh[i].w>0.5){
+            // Where the ray leaves the box, seen from the middle.
+            vec3 b=back+vec3_splat(0.00001),wall=max((low-p)/b,(high-p)/b);
+            vec2 uv=equirect(normalize(p+b*max(min(wall.x,min(wall.y,wall.z)),0.0)-(low+high)*0.5));
+            vec3 q=vec3(uv.x*126.0+1.0,clamp(uv.y*64.0,0.5,63.5),u_roomLow[i].w+grid.z+0.5+min(rough*5.0,5.0));
+            mirror=mix(mirror,texture3DLod(s_rooms,q/size,0.0).rgb,part);
+        }else mirror=mix(mirror,own/3.141593,part);
+        return part;
+    }
+    return 0.0;
 }
 // Environment BRDF fit for the split-sum approximation (Karis, "Physically Based Shading on Mobile", 2014).
 vec2 envBrdf(float rough,float nv){
@@ -322,15 +353,17 @@ void main(){
 #ifdef WATER
     back.y=u_eyeRough.y<world.y?back.y:abs(back.y);
 #endif
-    vec3 mirror=texture2DLod(s_env,equirect(back),rough*5.0).rgb;
+    vec3 mirror=texture2DLod(s_env,equirect(back),rough*5.0).rgb*u_env.x,around=max(irradiance(n),vec3_splat(0.0))*u_env.x;
+    float strength=mix(u_env.x,1.0,inRoom(world,n,back,rough,around,mirror));
+    mirror/=max(strength,0.0001);
 #ifdef WATER
     vec4 scene=mirrored(world,back);
     mirror=mix(mirror,scene.rgb,scene.a*(1.0-foam));
     ab=vec2(0.0,0.02+0.98*pow(1.0-saturate(dot(n,v)),5.0))*(1.0-0.9*foam);
 #endif
     vec3 specular=mirror*(f0*ab.x+ab.y);
-    vec3 diffuse=max(irradiance(n),vec3_splat(0.0))*base*(1.0-metal)/3.141593;
-    vec3 ambient=(diffuse+specular)*u_env.x*ao*texture2D(s_ao,gl_FragCoord.xy*u_viewTexel.xy).r;
+    vec3 diffuse=around*base*(1.0-metal)/3.141593;
+    vec3 ambient=(diffuse+specular*strength)*ao*texture2D(s_ao,gl_FragCoord.xy*u_viewTexel.xy).r;
     vec3 rgb=ambient+brdf(n,v,l,base,metal,rough)*u_sunColor.rgb*vis;
     for(int i=0;i<16;i++){
         if(float(i)>=u_lightCount.x) break;

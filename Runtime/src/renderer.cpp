@@ -164,7 +164,7 @@ void lens(float* out, const Camera& cam, float aspect, bool homogeneous) {
     if (cam.ortho > 0)
         bx::mtxOrtho(out, -cam.ortho * aspect / 2, cam.ortho * aspect / 2, -cam.ortho / 2, cam.ortho / 2, cam.nearPlane, cam.farPlane, 0, homogeneous);
     else
-        bx::mtxProj(out, cam.fov, aspect, cam.nearPlane, cam.farPlane, homogeneous);
+        bx::mtxProj(out, cam.fov, aspect, cam.nearPlane, cam.farPlane, homogeneous), out[8] += cam.shift[0], out[9] += cam.shift[1];
 }
 void Renderer::enqueue(Surface s, const Matrix& model) {
     if (int(s.layer) >= layers)

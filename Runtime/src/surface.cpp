@@ -1,3 +1,4 @@
+#include "internal.hpp"
 #include <engine/flat.hpp>
 #include <engine/math.hpp>
 #include <engine/surface.hpp>
@@ -41,24 +42,32 @@ std::optional<float> waterOver(const Component& c, const Matrix& pose, Vec3 at, 
         return {};
     return place.m[13] + Waves(c).at(at.x, at.z, seconds);
 }
-std::vector<LitVertex> roadMesh(std::span<const Vec3> points, float width, bool loop, const std::function<std::optional<float>(float, float)>& ground) {
+std::vector<Vec3> pathThrough(std::span<const Vec3> points, bool loop, float step) {
     std::vector<Vec3> way;
     const int n = int(points.size()), pieces = loop && n > 2 ? n : n - 1;
     auto at = [&](int i) { return points[size_t(loop && n > 2 ? (i + n) % n : std::clamp(i, 0, n - 1))]; };
     float whole = 0;
     for (int i = 0; i < pieces; i++)
         whole += engine::length(at(i + 1) - at(i));
-    if (n < 2 || !(whole > .01f) || !(width > 0))
+    if (n < 2 || !(whole > .01f))
         return {};
-    const float step = std::max(std::min(1.f, width / 2), whole / 4000);
+    step = std::max(step, whole / 4000);
     for (int i = 0; i < pieces; i++) { // Catmull-Rom.
         const Vec3 a = at(i - 1), b = at(i), c = at(i + 1), d = at(i + 2);
         const int count = std::max(1, int(std::ceil(engine::length(c - b) / step)));
         for (int k = 0; k < count + (i == pieces - 1); k++) {
-            const float t = float(k) / count;
+            const float t = float(k) / float(count);
             way.push_back((b * 2 + (c - a) * t + (a * 2 - b * 5 + c * 4 - d) * (t * t) + (b * 3 - a - c * 3 + d) * (t * t * t)) * .5f);
         }
     }
+    return way;
+}
+std::vector<LitVertex> roadMesh(std::span<const Vec3> points, float width, bool loop, const Ground& ground, bool bridges) {
+    if (!(width > 0))
+        return {};
+    const auto way = pathThrough(points, loop, std::min(1.f, width / 2));
+    if (way.empty())
+        return {};
     const int across = std::clamp(int(std::ceil(width)), 1, 8), row = across + 1, rows = int(way.size());
     std::vector<LitVertex> grid;
     float along = 0;
@@ -69,7 +78,8 @@ std::vector<LitVertex> roadMesh(std::span<const Vec3> points, float width, bool 
             LitVertex v{};
             v.u = float(k) / across, v.v = along / width;
             v.pos = way[size_t(i)] + right * ((v.u - .5f) * width);
-            v.pos.y = ground(v.pos.x, v.pos.z).value_or(v.pos.y) + lift;
+            const float under = ground(v.pos.x, v.pos.z).value_or(v.pos.y);
+            v.pos.y = (bridges ? std::max(under, v.pos.y) : under) + lift;
             v.tangent[0] = right.x, v.tangent[1] = right.y, v.tangent[2] = right.z, v.tangent[3] = 1;
             grid.push_back(v);
         }
@@ -83,7 +93,142 @@ std::vector<LitVertex> roadMesh(std::span<const Vec3> points, float width, bool 
         for (int k = 0; k < across; k++)
             for (auto [z, x] : {std::pair{0, 0}, {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}})
                 out.push_back(place(i + z, k + x));
+    if (!bridges)
+        return out;
+    constexpr float thick = .4f;
+    auto high = [&](int i) { // Of the road over the ground, at the side where it is highest.
+        float most = 0;
+        for (int k : {0, across / 2, across})
+            most = std::max(most, place(i, k).pos.y - lift - ground(place(i, k).pos.x, place(i, k).pos.z).value_or(-INFINITY));
+        return most > .1f;
+    };
+    auto wall = [&](LitVertex a, LitVertex b, LitVertex c, LitVertex d) {
+        const Vec3 normal = unit(cross(b.pos - a.pos, d.pos - a.pos), {0, -1, 0});
+        for (auto* v : {&a, &b, &c, &d})
+            v->normal = normal;
+        out.insert(out.end(), {a, b, c, a, c, d});
+    };
+    for (int i = 0; i + 1 < rows; i++) {
+        if (!high(i) && !high(i + 1))
+            continue;
+        LitVertex top[]{place(i, 0), place(i + 1, 0), place(i + 1, across), place(i, across)}, low[]{top[0], top[1], top[2], top[3]};
+        for (auto& v : low)
+            v.pos.y -= thick;
+        for (int k : {0, 1}) // The sides show a strip of the picture as wide as they are high.
+            low[k].u = thick / width, low[3 - k].u = 1 - thick / width;
+        wall(low[0], low[1], top[1], top[0]), wall(low[2], low[3], top[3], top[2]), wall(low[3], low[2], low[1], low[0]);
+        if (i == 0 || (!high(i - 1) && !high(i)))
+            wall(low[3], low[0], top[0], top[3]);
+        if (i + 2 == rows || (!high(i + 1) && !high(i + 2)))
+            wall(low[1], low[2], top[2], top[1]);
+    }
     return out;
+}
+bool followsPath(const Object& o) { return !o.components.empty() && (findComponent(o, "Road") || findComponent(o, "Row")); }
+std::vector<Vec3> pointsOf(const Level& level, std::span<const Matrix> poses, size_t object) {
+    std::vector<Vec3> points;
+    for (size_t i = object + 1; i < level.objects.size(); i++)
+        if (level.objects[i].parent == int(object))
+            points.push_back({poses[i].m[12], poses[i].m[13], poses[i].m[14]});
+    return points;
+}
+std::vector<LitVertex> pathMesh(const Level& level, std::span<const Matrix> poses, size_t object) {
+    std::vector<std::pair<const Terrain*, std::pair<Matrix, Matrix>>> fields;
+    for (size_t i = 0; i < level.objects.size(); i++)
+        if (auto& t = level.objects[i].terrain) {
+            fields.push_back({t.get(), {poses[i], {}}});
+            bx::mtxInverse(fields.back().second.second.m, poses[i].m);
+        }
+    const Ground ground = [&](float x, float z) {
+        std::optional<float> top;
+        for (auto& [t, m] : fields)
+            if (const auto p = through({x, 0, z}, m.second); std::max(std::abs(p.x), std::abs(p.z)) <= t->size / 2) // shortcut: for a field that is level. A tilted one needs a ray.
+                top = std::max(top.value_or(-INFINITY), through({p.x, t->height(p.x, p.z), p.z}, m.first).y);
+        return top;
+    };
+    auto& o = level.objects[object];
+    const auto points = pointsOf(level, poses, object);
+    if (auto* c = findComponent(o, "Road"))
+        return roadMesh(points, valueOf(*c, "width", 6), valueOf(*c, "loop", 0) > 0, ground, valueOf(*c, "bridges", 0) > 0);
+    auto& c = *findComponent(o, "Row");
+    const auto way = pathThrough(points, valueOf(c, "loop", 0) > 0, .25f);
+    if (way.empty() || o.model.empty())
+        return {};
+    const auto piece = readModel(o.model);
+    const auto box = boundsOf(piece);
+    const Vec3 scale = o.transform.scale;
+    std::vector<float> along{0};
+    for (size_t i = 1; i < way.size(); i++)
+        along.push_back(along.back() + engine::length(way[i] - way[i - 1]));
+    const size_t count = std::clamp<size_t>(size_t(std::lround(along.back() / std::max(valueOf(c, "spacing", 2), .05f))), 1, std::max<size_t>(1, 900'000 / piece.size())); // shortcut: one mesh. More pieces than this need instances.
+    const bool panels = valueOf(c, "pieces", 0) > 0, lies = valueOf(c, "ground", 1) > 0;
+    auto at = [&](float part) {
+        const float far_ = part * along.back();
+        const size_t i = std::clamp<size_t>(size_t(std::ranges::lower_bound(along, far_) - along.begin()), 1, way.size() - 1);
+        Vec3 p = mix(way[i - 1], way[i], (far_ - along[i - 1]) / std::max(along[i] - along[i - 1], 1e-6f));
+        if (lies)
+            p.y = ground(p.x, p.z).value_or(p.y);
+        return p;
+    };
+    std::vector<LitVertex> out;
+    out.reserve(piece.size() * (count + 1));
+    for (size_t i = 0; i < count + (!panels && !(valueOf(c, "loop", 0) > 0)); i++) {
+        const float n = float(count);
+        const Vec3 a = panels ? at(float(i) / n) : at(std::max(0.f, float(i) / n - .01f)), b = panels ? at(float(i + 1) / n) : at(std::min(1.f, float(i) / n + .01f)), foot = panels ? (a + b) * .5f : at(float(i) / n);
+        Vec3 x = unit(b - a, {1, 0, 0});
+        if (!panels)
+            x = unit(flat(x), {1, 0, 0}); // A post stands upright, also on a slope.
+        const Vec3 z = unit(cross(x, {0, 1, 0}), {0, 0, 1}), y = cross(z, x);
+        const float wide = panels ? engine::length(b - a) / std::max(2 * box.extent[0], 1e-4f) : scale.x;
+        for (auto v : piece) {
+            const Vec3 p{(v.pos.x - (panels ? box.center[0] : 0)) * wide, (v.pos.y - box.center[1] + box.extent[1]) * scale.y, v.pos.z * scale.z}, m{v.normal.x / wide, v.normal.y / scale.y, v.normal.z / scale.z}, t{v.tangent[0] * wide, v.tangent[1] * scale.y, v.tangent[2] * scale.z};
+            v.pos = foot + x * p.x + y * p.y + z * p.z, v.normal = unit(x * m.x + y * m.y + z * m.z, {0, 1, 0});
+            const Vec3 side = unit(x * t.x + y * t.y + z * t.z, {1, 0, 0});
+            v.tangent[0] = side.x, v.tangent[1] = side.y, v.tangent[2] = side.z;
+            out.push_back(v);
+        }
+    }
+    return out;
+}
+size_t levelGround(Level& level, size_t road) {
+    const auto poses = level.matrices();
+    auto* c = road < level.objects.size() ? findComponent(level.objects[road], "Road") : nullptr;
+    if (!c)
+        throw std::runtime_error("Select an object with a Road");
+    const float width = valueOf(*c, "width", 6);
+    const auto way = pathThrough(pointsOf(level, poses, road), valueOf(*c, "loop", 0) > 0, std::min(1.f, width / 2));
+    if (way.empty())
+        throw std::runtime_error("The road needs two objects inside it");
+    size_t changed = 0;
+    for (size_t i = 0; i < level.objects.size(); i++) {
+        auto& t = level.objects[i].terrain;
+        if (!t)
+            continue;
+        Matrix back;
+        bx::mtxInverse(back.m, poses[i].m);
+        std::vector<Vec3> line;
+        for (auto& p : way)
+            line.push_back(through(p, back));
+        const float scale = std::max(engine::length(Vec3{poses[i].m[0], poses[i].m[1], poses[i].m[2]}), 1e-4f);
+        auto next = std::make_shared<Terrain>(*t);
+        next->follow(line, width / 2 / scale, std::max(width, 4.f) / scale, valueOf(*c, "bridges", 0) > 0);
+        if (next->heights != t->heights)
+            t = std::move(next), changed++;
+    }
+    return changed;
+}
+bool onlyPlace(const Object& o) { return !o.components.empty() && (findComponent(o, "RoomLight") || findComponent(o, "Echo")); }
+Color meanColor(const std::string& texture) {
+    if (texture.empty())
+        return {1, 1, 1};
+    const auto sizes = imageSizes(texture);
+    const auto image = readImage(sizes.empty() ? texture : sizes.begin()->second);
+    double sum[3]{};
+    for (size_t k = 0; k < image.pixels.size(); k += 4)
+        for (size_t i = 0; i < 3; i++)
+            sum[i] += std::pow(image.pixels[k + i] / 255., 2.2);
+    const double all = std::max<double>(1, double(image.pixels.size() / 4));
+    return {float(sum[0] / all), float(sum[1] / all), float(sum[2] / all)};
 }
 StandIn standIn(const Level& level) {
     StandIn out;
@@ -102,16 +247,8 @@ StandIn standIn(const Level& level) {
     std::map<std::string, Color> means;
     auto mean = [&](const std::string& texture) {
         auto [it, fresh] = means.try_emplace(texture, Color{1, 1, 1});
-        if (fresh && !texture.empty()) {
-            const auto sizes = imageSizes(texture);
-            const auto image = readImage(sizes.empty() ? texture : sizes.begin()->second);
-            double sum[3]{};
-            for (size_t k = 0; k < image.pixels.size(); k += 4)
-                for (int i = 0; i < 3; i++)
-                    sum[i] += std::pow(image.pixels[k + i] / 255., 2.2);
-            const double all = std::max<double>(1, double(image.pixels.size() / 4));
-            it->second = {float(sum[0] / all), float(sum[1] / all), float(sum[2] / all)};
-        }
+        if (fresh)
+            it->second = meanColor(texture);
         return it->second;
     };
     std::map<std::string, DetailedMesh> meshes;
@@ -154,6 +291,17 @@ StandIn standIn(const Level& level) {
                 }
             continue;
         }
+        const auto paint = [&] {
+            const auto a = mean(o.material.texture), b = o.material.color;
+            return color({a.r * b.r, a.g * b.g, a.b * b.b});
+        };
+        if (followsPath(o)) {
+            const auto mesh = pathMesh(level, poses, i);
+            const size_t kind = mesh.empty() ? 0 : paint();
+            for (size_t k = 0; k + 2 < mesh.size(); k += 3)
+                add(&mesh[k], Transform{}.matrix(), kind);
+            continue;
+        }
         if (o.model.empty())
             continue;
         auto [it, fresh] = meshes.try_emplace(o.model);
@@ -170,8 +318,7 @@ StandIn standIn(const Level& level) {
         size_t pick = 0;
         while (pick + 1 < mesh.levels.size() && mesh.levels[pick + 1].error * scale <= std::max(.2f, radius * .05f))
             pick++;
-        const auto a = mean(o.material.texture), b = o.material.color;
-        const size_t kind = color({a.r * b.r, a.g * b.g, a.b * b.b});
+        const size_t kind = paint();
         auto& l = mesh.levels[pick];
         for (uint32_t k = l.first; k < l.first + l.count; k += 3)
             add(&mesh.vertices[k], poses[i], kind);
@@ -403,6 +550,12 @@ std::vector<ComponentType> surfaceTypes() {
           {"drag", 2, 0, 20, false, "How fast things come to rest in it"}},
          Needs::Nothing,
          makeBehaviour<Water>},
+        {"Echo",
+         "A room, a cave or a church sounds like one: while the player is in the object's box, the sounds around come back from its walls. Of boxes in each other, the smallest counts. The box does not show",
+         {{"seconds", 1.5f, .1f, 10, false, "Until the echo is gone. A living room .4, a hall 2, a cathedral 6"},
+          {"strength", .4f, 0, 1, false, "How loud the echo is"}},
+         Needs::Nothing,
+         makeBehaviour<Still>},
         {"Cloth",
          "A flag, a curtain or a banner: a Square with this hangs, blows in the wind and lies on bodies. The player walks through it",
          {{"hangs", 0, 0, 2, true, "The part that stays at the object, also when that moves", "Top side\0Left side\0Top corners\0"},
@@ -433,10 +586,26 @@ std::vector<ComponentType> surfaceTypes() {
          {{"opacity", 1, 0, 1, false, "1: it covers what is under it"}},
          Needs::Nothing,
          makeBehaviour<Still>},
+        {"Row",
+         "Copies of this object's model along a line through the objects inside this one: a fence, a rail, street lamps, the pillars of a bridge. With a Fixed body they are solid",
+         {{"spacing", 2, .05f, 1000, false, "Meters from one to the next. A little more or less, so that the last one is at the end"},
+          {"pieces", 0, 0, 1, true, "Panels are stretched along their red axis to meet each other, and follow slopes", "Posts\0Panels\0"},
+          {"loop", 0, 0, 1, true, "The line goes back to the first point"},
+          {"ground", 1, 0, 1, true, "They stand on the terrain. If not: at the height of the points"}},
+         Needs::Nothing,
+         makeBehaviour<Still>},
+        {"RoomLight",
+         "Light that bounces, in the box of this object: walls light each other, daylight comes only through openings, and smooth things show the room in place of the sky. Make the box as large as the room inside. The nearest 4 are in a picture. It follows doors and lamps after a moment",
+         {{"spacing", 1, .25f, 10, false, "Meters between the points that hold the light. Less is finer and takes longer"},
+          {"strength", 1, 0, 8, false, "1: as real light"},
+          {"reflections", 1, 0, 1, true, "Smooth things show the room"}},
+         Needs::Nothing,
+         makeBehaviour<Still>},
         {"Road",
-         "A road through the objects inside this one, in their order. It lies on the terrain, with the material of this object",
+         "A road through the objects inside this one, in their order. It lies on the terrain, with the material of this object. Level the ground brings the terrain to it. With a Fixed body it is solid, which a bridge needs",
          {{"width", 6, .1f, 200, false, "Meters. The picture of the material is as long as this"},
-          {"loop", 0, 0, 1, true, "The last one goes back to the first one"}},
+          {"loop", 0, 0, 1, true, "The last one goes back to the first one"},
+          {"bridges", 0, 0, 1, true, "Where the points are over the ground, the road stays up there as a bridge"}},
          Needs::Nothing,
          makeBehaviour<Still>},
     };

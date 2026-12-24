@@ -42,6 +42,15 @@ foreach($part in '"Bean" "@bean"','"Ring" "@ring"','"Picture" "../Pictures/Pictu
 # Recording made a key at one second that moves the bean, and left the bean itself in its place.
 $keys=@(Get-Content "$root/make/Game/Animations/Bean.anim" | Where-Object {$_ -match '^key '})
 if($keys.Count -ne 2 -or $keys[1] -notmatch '^key 1 move (\S+) (\S+) (\S+) ' -or [Math]::Abs([float]$Matches[1])+[Math]::Abs([float]$Matches[2])+[Math]::Abs([float]$Matches[3]) -lt .1){throw "Wrong keys: $keys"}
+# An object below the animated one gets its keys in the same file.
+New-Item "$root/Group/Levels" -ItemType Directory -Force | Out-Null
+Copy-Item "$root/Game/Levels/Room.level" "$root/Group/Levels"
+Copy-Item "$root/Game/Game.aqua-proj" "$root/Group"
+$clicks='tools|animator|animate object|-|-|-|-|-|anim ruler|anim add|-|-|-|-'
+Set-Content "$root/pick.txt" 'select Sphere' -Encoding ascii
+Wait-All @(Start-Studio 'both' "$root/Group" @('goto 0 1 0','spawn box','spawn sphere','parent Box','select Box') 200 "--ui-test --clicks `"$clicks`" --then 80 ../../pick.txt")
+$text=Get-Content "$root/both/Game/Animations/Box.anim"
+if("$($text | ForEach-Object {($_ -split ' ')[0..1] -join ' '})" -notmatch '^length 2 key 0 object Sphere key 0 key [\d.]+$'){throw "Wrong group animation: $text"}
 # A red line from the middle to a corner. The fill was undone.
 Add-Type -AssemblyName System.Drawing
 $picture=[Drawing.Bitmap]::new("$root/make/Game/Pictures/Picture.png")

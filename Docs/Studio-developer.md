@@ -106,3 +106,7 @@ Use **Tools → Terrain** to add, sculpt and paint ground. See [Terrain.md](Terr
 ## Detail at a distance
 
 Use `detail` and `impostor` to control how far objects are drawn. See [Distance-detail.md](Distance-detail.md).
+
+## Crash reports
+
+When AQUA stops by a fault, it writes two files in the folder `Crashes`, next to `AQUA.exe`: a text file with the fault and the end of the log, and a `.dmp` file. Open the `.dmp` file in Visual Studio to see the line. An exported game writes them next to its saved progress. The newest 10 stay. Nothing is sent. The command `crash` tries it: save first.

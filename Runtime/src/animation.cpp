@@ -213,6 +213,56 @@ static Quat turnOf(const Matrix& m) {
     const auto from = first.rotate({0, 1, 0});
     return Quat::axis(x, std::atan2(dot(cross(from, y), x), dot(from, y))) * first;
 }
+static void mirror(Matrix& m) { // From glTF's right-handed space to ours, and back.
+    for (int i : {2, 6, 8, 9, 11, 14})
+        m.m[i] = -m.m[i];
+}
+static Vec3 placeOf(const Matrix& m) { return {m.m[12], m.m[13], m.m[14]}; }
+Vec3 Rig::travel(const Motion& motion, size_t node, float seconds) const {
+    Vec3 out{};
+    bool first = true;
+    for (auto& layer : motion.layers) {
+        auto* clip = find(layer.clip);
+        if (!clip)
+            continue;
+        const float length = clip->length > 0 ? clip->length : 1;
+        auto part = [&](const Clip& c) { // All clips of a layer are at the same part of their round.
+            for (auto& t : c.tracks)
+                if (t.node == node && t.part == Part::Move) {
+                    auto at = [&](float rounds) {
+                        const float whole = layer.loop ? std::floor(rounds) : 0;
+                        auto place = [&](float time) { auto v = sample(t, time); return Vec3{v.x, v.y, v.z}; };
+                        const float full = &c == clip ? length : c.length;
+                        return place((rounds - whole) * full) + (whole ? (place(full) - place(0)) * whole : Vec3{});
+                    };
+                    return at((layer.time + seconds * layer.speed) / length) - at(layer.time / length);
+                }
+            return Vec3{};
+        };
+        auto way = part(*clip);
+        for (auto& a : layer.also)
+            if (auto* c = find(a.clip); c && a.part > 0)
+                way = mix(way, part(*c), std::min(a.part, 1.f));
+        out = mix(out, way, first ? 1 : ease(layer.weight)), first = false;
+    }
+    for (int k = parents[node]; k >= 0; k = parents[k]) {
+        auto& n = rest[size_t(k)];
+        out = n.turn.rotate({out.x * n.scale.x, out.y * n.scale.y, out.z * n.scale.z});
+    }
+    return {out.x, out.y, -out.z};
+}
+// Turns a node and those below it around its place, and moves them.
+static void swing(const Rig& rig, std::vector<Matrix>& nodes, size_t node, Quat by, Vec3 move = {}) {
+    auto turn = pose({}, by, {1, 1, 1});
+    const auto at = placeOf(nodes[node]), to = at + move - by.rotate(at);
+    turn.m[12] = to.x, turn.m[13] = to.y, turn.m[14] = to.z;
+    std::vector<char> below(nodes.size());
+    for (auto i : rig.order)
+        if (below[i] = i == node || (rig.parents[i] >= 0 && below[size_t(rig.parents[i])]); below[i]) {
+            const auto old = nodes[i];
+            bx::mtxMul(nodes[i].m, old.m, turn.m);
+        }
+}
 std::vector<Matrix> Rig::solve(const Motion& motion, std::vector<Node>* blended) const {
     const bool held = motion.nodes.size() == rest.size();
     const bool whole = held && motion.held >= 1;
@@ -282,6 +332,7 @@ std::vector<Matrix> Rig::solve(const Motion& motion, std::vector<Node>* blended)
                 Matrix above;
                 bx::mtxInverse(above.m, motion.nodes[parents[i]].m), bx::mtxMul(local.m, motion.nodes[i].m, above.m);
             }
+            mirror(local);
             const auto t = decompose(local);
             now[i].move = mix(now[i].move, t.position, motion.held), now[i].turn = slerp(now[i].turn, turnOf(local), motion.held), now[i].scale = mix(now[i].scale, t.scale, motion.held);
         }
@@ -292,6 +343,41 @@ std::vector<Matrix> Rig::solve(const Motion& motion, std::vector<Node>* blended)
             out[i] = local;
         else
             bx::mtxMul(out[i].m, local.m, out[parents[i]].m);
+        if (motion.pinned == i) {
+            auto still = engine::pose(rest[i].move, rest[i].turn, rest[i].scale);
+            if (parents[i] >= 0) {
+                const auto own = still;
+                bx::mtxMul(still.m, own.m, out[parents[i]].m);
+            }
+            out[i].m[12] = still.m[12], out[i].m[14] = still.m[14];
+        }
+    }
+    for (auto& m : out)
+        mirror(m);
+    const float free = held ? 1 - motion.held : 1;
+    for (auto& t : motion.turns)
+        swing(*this, out, t.node, slerp(Quat{}, t.by, free));
+    float down = 0; // The hips go down until the lower foot reaches the ground.
+    for (auto& p : motion.plants)
+        down = std::min(down, p.rise * free);
+    if (down < 0)
+        for (auto& m : out)
+            m.m[13] += down;
+    for (auto& p : motion.plants) {
+        const size_t shin = size_t(parents[p.foot]), thigh = size_t(parents[shin]);
+        const Vec3 a = placeOf(out[thigh]), b = placeOf(out[shin]), c = placeOf(out[p.foot]), goal = c + Vec3{0, p.rise * free - down, 0};
+        const float upper = length(b - a), lower = length(c - b), far_ = std::clamp(length(goal - a), std::abs(upper - lower) + .001f, upper + lower - .0001f);
+        const Vec3 way = unit(goal - a, {0, -1, 0}), was = unit(c - a, {0, -1, 0});
+        // The knee stays on its side. A straight leg bends ahead.
+        Vec3 side = b - a - was * dot(b - a, was);
+        side = side + Vec3{0, 0, -.02f * upper}, side = unit(side - way * dot(side, way), {0, 0, -1});
+        const float along = std::clamp((upper * upper + far_ * far_ - lower * lower) / (2 * upper * far_), -1.f, 1.f);
+        const Vec3 knee = a + way * (upper * along) + side * (upper * std::sqrt(1 - along * along)), end = a + way * far_;
+        const auto first = Quat::between(unit(b - a), unit(knee - a));
+        swing(*this, out, thigh, first);
+        const auto second = Quat::between(unit(placeOf(out[p.foot]) - placeOf(out[shin])), unit(end - knee));
+        swing(*this, out, shin, second);
+        swing(*this, out, p.foot, slerp(Quat{}, Quat::between({0, 1, 0}, p.normal), free) * (second * first).inverse()); // As the clip has it, but on the slope.
     }
     return out;
 }
@@ -311,9 +397,9 @@ std::vector<Vec3> boneCenters(const RigSkin& skin) {
 std::vector<Matrix> skinBones(const RigSkin& skin, const std::vector<Matrix>& nodes) {
     std::vector<Matrix> bones(skin.nodes.size());
     for (size_t j = 0; j < bones.size(); j++) {
-        bx::mtxMul(bones[j].m, skin.binds[j].m, nodes[skin.nodes[j]].m);
-        for (int i : {2, 6, 8, 9, 11, 14}) // The vertices have their Z mirrored.
-            bones[j].m[i] = -bones[j].m[i];
+        auto bind = skin.binds[j];
+        mirror(bind);
+        bx::mtxMul(bones[j].m, bind.m, nodes[skin.nodes[j]].m);
     }
     return bones;
 }

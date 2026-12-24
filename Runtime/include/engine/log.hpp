@@ -18,6 +18,9 @@ struct LogEntry {
 void log(Severity severity, std::string_view channel, std::string text);
 std::vector<LogEntry> logHistory();
 void logToFile(const std::filesystem::path& path); // Empty path closes the file.
+// Windows: when the program stops by a fault, it writes crash-<date>.txt with the last lines of the log, and crash-<date>.dmp for
+// Visual Studio, in this folder. tell: also a message for the person in front of it. The newest 10 reports stay.
+void reportCrashes(const std::filesystem::path& folder, const std::string& program, bool tell);
 template <class... A> void info(std::string_view channel, std::format_string<A...> f, A&&... a) {
     log(Severity::Info, channel, std::format(f, std::forward<A>(a)...));
 }

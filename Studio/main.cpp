@@ -16,6 +16,7 @@
 #include <engine/math.hpp>
 #include <engine/sequence.hpp>
 #include <engine/keyframes.hpp>
+#include <engine/surface.hpp>
 #include <engine/animation.hpp>
 #include <engine/world.hpp>
 #include <bimg/bimg.h>
@@ -318,6 +319,7 @@ struct Studio : entry::AppI {
                           : preferredApi == 2 ? bgfx::RendererType::OpenGL
                                               : bgfx::RendererType::Direct3D11;
         logToFile("Studio.log");
+        reportCrashes("Crashes", "AQUA", std::ranges::none_of(arguments, [](auto& a) { return a == "--screenshot" || a == "--simulate" || a == "--ui-test"; }));
         info("studio", "Starting on {}", bgfx::getRendererName(args.m_type));
         bgfx::Init init;
         init.type = args.m_type;
@@ -2398,6 +2400,11 @@ struct Studio : entry::AppI {
                 slider("##blur", &look.blur, 0, 1, "Blur of the rest  %.2f", ImGuiSliderFlags_AlwaysClamp);
                 changed();
             }
+            slider("##motion", &look.motion, 0, 1, look.motion > 0 ? "Motion blur  %.2f" : "Motion blur  off", ImGuiSliderFlags_AlwaysClamp);
+            changed();
+            tick("Steady edges", &look.steady);
+            changed();
+            ui::SetItemTooltip("Antialiasing over several pictures, in place of FXAA. Grass, fences and far things do not flicker.");
             tick("FXAA", &look.antialias);
             changed();
             tick("Ambient occlusion", &look.ssao);
@@ -2804,9 +2811,10 @@ struct Studio : entry::AppI {
                 });
             else if (auto shown = animPose())
                 placeObjects(level.objects, poses, [&](size_t i) -> std::optional<Matrix> {
-                    if (int(i) != selected)
+                    const auto other = int(i) == selected ? std::nullopt : animPoseOf(int(i));
+                    if (int(i) != selected && !other)
                         return {};
-                    Matrix out = shown->matrix(), own = out;
+                    Matrix out = (other ? *other : *shown).matrix(), own = out;
                     if (int p = level.objects[i].parent; p >= 0)
                         bx::mtxMul(out.m, own.m, poses[p].m);
                     return out;

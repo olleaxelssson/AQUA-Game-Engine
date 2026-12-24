@@ -145,7 +145,7 @@ int run(int argc, char** argv) {
         else if (bad == 1)
             l.direction = {0, 0, 0};
         else
-            broken.lights.resize(17);
+            broken.lights.resize(129);
         bool threw = false;
         try {
             broken.validate();
@@ -1841,7 +1841,7 @@ int run(int argc, char** argv) {
         CHECK(level.objects.size() == 4 && level.objects[0].name == "walker" && level.objects[0].components.size() == 1 && level.objects[0].model.empty())
         CHECK(level.objects[2].model.ends_with("walker.glb#pose1.0") && level.objects[3].model.ends_with("#pose1.1") && level.objects[3].material.color.r == .75f)
         auto rig = Rig::load(file);
-        CHECK(rig->clips.size() == 3 && rig->clips[0].name == "idle" && rig->find("walk") && rig->find("walk")->length == 1 && !rig->find("run"))
+        CHECK(rig->clips.size() == 4 && rig->clips[0].name == "idle" && rig->find("walk") && rig->find("walk")->length == 1 && !rig->find("run"))
         RigSkin skins[]{RigSkin::load(level.objects[2].model), RigSkin::load(level.objects[3].model)};
         auto posed = [&](const Motion& m) {
             std::vector<LitVertex> all, one;
@@ -1875,7 +1875,7 @@ int run(int argc, char** argv) {
             auto rest = rig->solve();
             Motion quarter{{{"walk", 1, 0, true, .25f, 1}}};
             auto now = rig->solve(quarter);
-            auto at = [](const Matrix& m) { return Vec3{m.m[12], m.m[13], m.m[14]}; };
+            auto at = [](const Matrix& m) { return Vec3{m.m[12], m.m[13], -m.m[14]}; }; // Back to the space of the file.
             Skeleton s;
             auto& nodes = skins[0].nodes;
             for (auto n : nodes) {
@@ -1963,7 +1963,7 @@ int run(int argc, char** argv) {
         CHECK(isRigModel(loaded.objects[2].model) && loaded.objects[0].components == level.objects[0].components)
         Physics physics(loaded);
         Components parts(loaded, physics);
-        CHECK(parts.running() == 1 && parts.clips(0) == std::vector<std::string>({"idle", "walk", "wave"}) && parts.clips(4).empty())
+        CHECK(parts.running() == 1 && parts.clips(0) == std::vector<std::string>({"idle", "walk", "wave", "stride"}) && parts.clips(4).empty())
         auto before = posed(parts.motions().at(0));
         for (int i = 0; i < 360; i++) {
             if (i == 60 || i == 90)
@@ -3067,6 +3067,24 @@ int run(int argc, char** argv) {
             for (auto file : {"lift.level", "lift.level.meta", "lift.anim", "lift.anim.meta"})
                 std::filesystem::remove(file);
         }
+        { // One animation for a group: an arm, and the hand in it. A name can have spaces.
+            auto k = Keyframes::parse("length 1\nkey 0 move 0 0 0 turn 0 0 0 scale 1 1 1 straight\nkey 1 move 2 0 0 turn 0 0 0 scale 1 1 1 hold\n"
+                                      "object Left arm\nkey 0 move 0 0 0 turn 0 0 0 scale 1 1 1 straight\nkey 1 move 0 4 0 turn 0 0 0 scale 1 1 1 hold\n"
+                                      "object Left arm/Hand\nkey 0 move 0 0 0 turn 0 0 0 scale 1 1 1 straight\nkey 1 move 0 0 6 turn 0 0 0 scale 1 1 1 hold\nobject Gone\nkey 0 move 9 9 9 turn 0 0 0 scale 1 1 1 hold\n");
+            CHECK(k.parts.size() == 3 && k.parts[1].path == "Left arm/Hand" && Keyframes::parse(k.text()).text() == k.text())
+            CHECK(rejects([&] { Keyframes::parse("length 1\nobject A\nobject A\n"); }) && rejects([&] { Keyframes::parse("length 1\nobject\n"); }))
+            k.save("group.anim");
+            Level l;
+            l.objects = {thing("Hand", {}, {1, 1, 1}, Body::None, {}), thing("Robot", {1, 0, 0}, {1, 1, 1}, Body::None, {{"Animator", {}, "group.anim"}}), thing("Left arm", {0, 1, 0}, {1, 1, 1}, Body::None, {}), thing("Hand", {0, 1, 0}, {1, 1, 1}, Body::None, {})};
+            l.objects[2].parent = 1, l.objects[3].parent = 2;
+            Physics sim(l);
+            Components parts(sim);
+            run(parts, 30);
+            const auto hand = parts.position(3);
+            CHECK(parts.running() == 1 && std::abs(hand.x - 2) < .05f && std::abs(hand.y - 4) < .1f && std::abs(hand.z - 3) < .1f && length(parts.position(0)) == 0)
+            for (auto file : {"group.anim", "group.anim.meta"})
+                std::filesystem::remove(file);
+        }
         { // A level that was saved with the old name of a script.
             Level l;
             l.objects = {thing("Coin", {}, {1, 1, 1}, Body::None, {{"Collect", {{"need", 3}}}, {"Unknown", {}}})};
@@ -3610,6 +3628,33 @@ int run(int argc, char** argv) {
                 CHECK(hear(sounds).left == 0 && sounds.playing() == 1) // Paused.
                 sounds.update(parts, sim.matrices(), ear);
                 CHECK(hear(sounds).left > .1f)
+            }
+            { // A knock in a hall is there for 2 s, and 60 dB softer then. Outside there is nothing after it.
+                wav("knock-once.wav", 1, 44100, 16, 2205, [](int i, int) { return i * 7919 % 101 / 50. - 1; });
+                auto level = [&](float ear, double from) { // How loud it is then, for 50 ms.
+                    Level l;
+                    l.objects = {thing("Hall", {0, 2, 0}, {10, 6, 10}, Body::None, {{"Echo", {{"seconds", 2}, {"strength", 1}}}}), thing("Knock", {ear + 1, 1, 0}, {1, 1, 1}, Body::None, {})};
+                    l.objects[1].sound.file = "knock-once.wav";
+                    Physics sim(l);
+                    Components parts(l, sim);
+                    Sounds sounds(l, false);
+                    Camera at;
+                    at.eye = {ear, 1, 0}, at.target = {ear, 1, 1};
+                    double sum = 0;
+                    for (int block = 0; block < int((from + .05) * 60); block++) {
+                        sounds.update(parts, sim.matrices(), at);
+                        std::vector<float> out(735 * 2);
+                        sounds.mix(out.data(), 735);
+                        if (block >= int(from * 60))
+                            for (float v : out)
+                                sum += double(v) * v;
+                    }
+                    return std::sqrt(sum / (3 * 735 * 2));
+                };
+                const double early = level(0, .2), late = level(0, 1.2), end = level(0, 2.2);
+                std::cout << "Echo of a knock: " << early << ", " << late << " after 1 s and " << end << " after 2 s\n";
+                CHECK(early > .005 && late < early / 15 && late > early / 80 && end < early / 300 && level(20, .2) == 0)
+                std::filesystem::remove("knock-once.wav");
             }
             { // A wall between the ear and the radio. The other sound has no reach, so it stays.
                 Level room;

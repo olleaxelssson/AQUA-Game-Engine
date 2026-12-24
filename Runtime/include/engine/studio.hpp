@@ -299,6 +299,8 @@ struct PostSettings {
     float shafts = 0;                   // How much of the sunlight the air shows, between shadows. 0: none, and no pass.
     float focus = 0, blur = .5f;        // Meters to what is sharp, and how blurred the rest is. 0: all is sharp.
     float adapt = 0;                    // 0 to 1: how much the exposure follows the brightness of the scene, as an eye does.
+    bool steady = false;                // Antialiasing over several pictures, in place of FXAA. Fine things do not flicker.
+    float motion = 0;                   // 0 to 1: how much the picture blurs when the view turns or moves.
     void validate() const; // Throws when a value is out of range.
     bool operator==(const PostSettings&) const = default;
 };
@@ -638,11 +640,12 @@ class Ragdoll {
 
   public:
     struct Bone {
-        int parent;               // Earlier in the list. -1: the first one only.
+        int parent;               // Earlier in the list. -1: it hangs on nothing. The first one always.
         Vec3 at;                  // Its joint, in the world, with the character at rest.
         std::vector<Vec3> points; // Its skin, in the same pose.
         Matrix now;               // Moves and turns it from there to where it is when it begins to fall.
         float bend = -1, twist = -1; // Radians from rest. Below 0: those of Settings.
+        Vec3 push{};                // Meters per second, more than Settings::velocity.
     };
     struct Settings {
         float mass = 70, bend = .9f, twist = .35f, stiffness = 0; // Kilogram for all, radians from rest, newton meters.
@@ -801,7 +804,7 @@ class Lighting {
     void particles(std::vector<Particles> emitters); // Until the next call.
     void sprites(std::vector<Sprites> pictures);      // The same.
     void meshes(std::map<size_t, std::vector<LitVertex>> objects); // The same: what an object shows in place of its model, in the world. From Components.
-    void lamps(std::vector<Light> lights); // For the next picture, with those of the level. The nearest stay: 16 in all.
+    void lamps(std::vector<Light> lights); // For the next picture, with those of the level. The nearest stay: 128 in all, and the 16 strongest for each thing.
     uint16_t pictureOf(const std::string& file) const; // The texture of a component's picture. UINT16_MAX: not there.
     // The environment part of request, for a sky that changes while the scene plays. Cheap when nothing changed. One sky is
     // built at a time, and poll starts the next, so jobs must live as long as poll is called.

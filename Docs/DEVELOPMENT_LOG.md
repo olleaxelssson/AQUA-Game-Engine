@@ -2,6 +2,24 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-24 (126) — Fifteen big steps: light in rooms, bridges, things that break, and scripts that change during play
+
+- **Light that bounces in rooms,** and **reflections of the room.** The component **RoomLight** traces paths on a job (160 for each point, 4 bounces) and follows doors and lamps. A closed room is dark now: before, the sky lit it.
+- **128 lamps** in a picture. At most 16 light one thing, chosen for each object.
+- **Steady edges** (temporal anti-aliasing) and **Motion blur,** in **Rendering**. Both are off at the start.
+- **Roads level the ground, carry bridges and can be solid.** The component **Row** makes fences and rails along a path.
+- **Terrain from a picture,** also with 16 bits, and **rain** that cuts valleys. The method is that of Hans Theobald Beyer (2015); the code is our own.
+- **Shatter:** an object breaks into Voronoi pieces, by a hit, damage or a channel.
+- **FootPlant, HeadLook and RootMotion** for imported characters. `walker.glb` has a new clip, `stride`.
+- **Echo:** the sound of a room (a feedback delay network after Jot and Chaigne, 1991; own code).
+- **Scripts load while the game plays.** It goes on where it was, in the same way as a saved game.
+- **One animation for a group:** `object <names>` in an `.anim` file, and in the Animator the object that you select.
+- **Crash reports** for AQUA and for exported games, in a local folder. Nothing is sent. The command `crash` tries it.
+- Found and fixed while testing: `Rig::solve` gave the bones with Z the other way than the skin. So a sword with BoneFollow swung against the arm (0.6 m ahead in place of behind), and a Ragdoll bent its limbs the wrong way. The old tests compared the bones only with themselves.
+- Checks: all 13 engine tests (new for each step in the engine). `TestStudio`, `TestCharacter`, `TestLevels`, `TestAssets`, `TestEdits` and `TestDeveloper`. `TestScripts` (new: a script changes during play and goes on), `TestCreate` (new: a group animation), `TestRecovery` (new: a crash report) and the levels Ragdoll, Faces, States and Settings of `TestFeatures`. A bridge on ground cut by rain was looked at in a picture.
+- Not checked: frame times of these parts in a large level, and how the echo sounds.
+- Not done: network play and split screen (each changes most of the engine), OGG (needs a decoder). Motion blur is only for the camera. The light outside does not bounce. RootMotion moves, but does not turn.
+
 ## 2026-12-24 (125) — Fifteen big steps: water, cloth, vehicles, roads, and graphs in graphs
 
 - **Water:** waves, foam, reflections and things that float. The picture and the physics use the same waves.

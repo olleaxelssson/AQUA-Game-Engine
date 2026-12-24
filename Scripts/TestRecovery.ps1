@@ -57,4 +57,15 @@ if(Test-Path "$root/Lost/Untitled 1.level.autosave"){throw 'The autosave of the 
 "select copper`nrepeat 900 0 0 0`nplay" | Set-Content "$root/crowd.txt" -Encoding ascii
 Invoke-Studio crowd 40 '--run crowd.txt'
 Expect 'Play stopped: Physics capacity exceeded'
-'Autosave recovery at every way to open and of a scene without a name, renamed sound in another tab, and a failed simulation passed'
+# A fault leaves a report for a person and one for Visual Studio. No window waits for an answer here.
+"crash" | Set-Content "$root/crash.txt" -Encoding ascii
+$p=Start-Process "$EngineRoot/AQUA.exe" -WorkingDirectory $root -WindowStyle Hidden -PassThru -ArgumentList '--d3d11 --screenshot crash --screenshot-frame 60 --run crash.txt'
+$null=$p.Handle
+if(!$p.WaitForExit(40000)){$p.Kill();throw 'AQUA did not end after a fault'}
+if(!$p.ExitCode){throw 'AQUA had no fault'}
+$report=@(Get-Item "$root/Crashes/crash-*.txt")
+if($report.Count -ne 1 -or (Get-Content $report[0] -TotalCount 1) -notmatch '^AQUA stopped by the fault c0000005 in aqua.exe at [0-9a-f]+$'){throw 'No crash report'}
+if(!(Select-String -Quiet 'Starting on' $report[0])){throw 'The report has no log'}
+if([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($report[0].FullName.Replace('.txt','.dmp')),0,4) -ne 'MDMP'){throw 'No dump for Visual Studio'}
+Expect 'stopped by the fault'
+'Autosave recovery at every way to open and of a scene without a name, renamed sound in another tab, a failed simulation and a crash report passed'

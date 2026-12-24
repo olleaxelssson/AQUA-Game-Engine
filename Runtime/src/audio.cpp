@@ -1,4 +1,5 @@
 #include <engine/sound.hpp>
+#include <engine/flat.hpp>
 #include <engine/log.hpp>
 #include <engine/math.hpp>
 #include "internal.hpp"
@@ -257,6 +258,39 @@ struct Music {
     bool ended = false;      // next goes to the end of the file.
     std::optional<double> seek; // Seconds. The reader goes there, and next is empty until then.
 };
+// The sound of a room: what goes in comes back from its walls, each time softer and duller. Eight lines of delay that feed each
+// other (Jot and Chaigne, 1991).
+struct Hall {
+    static constexpr std::array<size_t, 8> lengths{1123, 1361, 1597, 1847, 2099, 2341, 2593, 2857}; // Primes, 25 to 65 ms.
+    std::array<std::vector<float>, 8> lines;
+    std::array<float, 8> dull{};
+    size_t at = 0;
+    float seconds = 1, wanted = 0, now = 0; // seconds: until it is 60 dB softer. The rest: how loud.
+    int left = 0;                           // Samples until nothing is in the lines.
+    void add(const std::vector<float>& in, float* out, int frames) {
+        if (wanted > 0)
+            left = int(seconds * AudioStream::rate * 1.5f);
+        else if ((left -= frames) <= 0)
+            return void(lines[0].clear());
+        if (lines[0].empty())
+            for (size_t i = 0; i < 8; i++)
+                lines[i].assign(lengths[i], 0.f), dull[i] = 0;
+        std::array<float, 8> keep;
+        for (size_t i = 0; i < 8; i++)
+            keep[i] = std::pow(10.f, -3 * float(lengths[i]) / (seconds * AudioStream::rate));
+        const float step = (wanted - now) / float(frames);
+        for (int k = 0; k < frames; k++, at++) {
+            now += step;
+            float x[8], sum = 0;
+            for (size_t i = 0; i < 8; i++)
+                x[i] = dull[i] += (lines[i][at % lengths[i]] - dull[i]) * .6f, sum += x[i];
+            for (size_t i = 0; i < 8; i++)
+                lines[i][at % lengths[i]] = in[size_t(k)] * now + (x[i] - sum / 4) * keep[i];
+            out[k * 2] += (x[0] - x[2] + x[4] - x[6]) * .5f, out[k * 2 + 1] += (x[1] - x[3] + x[5] - x[7]) * .5f;
+        }
+        now = wanted;
+    }
+};
 constexpr float dullest = .08f; // Of the filter: takes away what is above 600 Hz.
 struct Sounds::Data {
     using Key = std::pair<size_t, size_t>; // The object, and which of its sounds: see soundsOf.
@@ -287,7 +321,8 @@ struct Sounds::Data {
     bool paused = false, audible = false;
     float limit = 1, volume = 1;
     std::minstd_rand random;
-    std::vector<float> sum;
+    std::vector<float> sum, room; // room: what sounds at a place, for the hall.
+    Hall hall;
     // Reads for all music. It holds what it reads weakly: a voice that goes away ends that.
     std::vector<std::weak_ptr<Music>> songs;
     std::vector<std::shared_ptr<Music>> broken; // These could not be read in parts. update() loads them whole.
@@ -509,8 +544,27 @@ static float behindWall(Components& world, const Camera& ear, Vec3 from, Vec3 to
 void Sounds::update(Components& world, const std::vector<Matrix>& places, const Camera& ear, bool paused) {
     auto ahead = ear.target - ear.eye;
     Vec3 right = unit(cross(ear.up, ahead));
+    // The smallest Echo around the ear.
+    std::pair<float, float> echo{0, 1};
+    float least = INFINITY;
+    for (size_t i = 0; i < world.size(); i++)
+        if (auto* c = world.object(i).components.empty() ? nullptr : findComponent(world.object(i), "Echo"); c && !world.hidden().contains(i)) {
+            const auto m = world.pose(i);
+            const Vec3 to = (ear.ortho > 0 ? ear.target : ear.eye) - Vec3{m.m[12], m.m[13], m.m[14]};
+            bool inside = true;
+            float size = 1;
+            for (int k : {0, 4, 8}) {
+                const Vec3 axis{m.m[k], m.m[k + 1], m.m[k + 2]};
+                inside &= std::abs(dot(to, axis)) <= dot(axis, axis) / 2, size *= length(axis);
+            }
+            if (inside && size < least)
+                least = size, echo = {valueOf(*c, "strength", .4f), valueOf(*c, "seconds", 1.5f)};
+        }
     {
         std::lock_guard hold(data->lock);
+        data->hall.wanted = echo.first;
+        if (echo.first > 0)
+            data->hall.seconds = echo.second;
         for (auto& song : std::exchange(data->broken, {})) {
             data->each([&](auto&, auto& v) { if (v.music == song) v.music = nullptr; });
             if (!data->loading.contains(song->file))
@@ -604,7 +658,7 @@ void Sounds::volume(float volume) {
 void Sounds::mix(float* samples, int frames) {
     std::lock_guard hold(data->lock);
     auto& sum = data->sum;
-    sum.assign(size_t(frames) * 2, 0);
+    sum.assign(size_t(frames) * 2, 0), data->room.assign(size_t(frames), 0);
     data->each([&](auto&, auto& v) {
         if (!v.on || (!v.clip && !v.music))
             return;
@@ -632,6 +686,8 @@ void Sounds::mix(float* samples, int frames) {
             float left = engine::mix(float(s[i * 2]), float(s[after * 2]), part) / 32768, right = engine::mix(float(s[i * 2 + 1]), float(s[after * 2 + 1]), part) / 32768;
             if (v.sound.reach > 0) // A place in the world has one ear's worth of sound, not a stereo width.
                 left = right = v.low += ((left + right) / 2 - v.low) * (v.bright + change * float(k));
+            if (v.sound.reach > 0)
+                data->room[size_t(k)] += left * (v.now[0] + v.now[1] + (step[0] + step[1]) * float(k)) / 2;
             sum[size_t(k) * 2] += left * (v.now[0] + step[0] * float(k));
             sum[size_t(k) * 2 + 1] += right * (v.now[1] + step[1] * float(k));
             if ((v.at += double(v.pitch) * v.own) >= double(length) && !v.music)
@@ -646,6 +702,7 @@ void Sounds::mix(float* samples, int frames) {
             v.on = v.ending = false;
     });
     std::erase_if(data->tails, [](auto& t) { return !t.second.on; });
+    data->hall.add(data->room, sum.data(), frames);
     float peak = 0;
     for (float x : sum)
         peak = std::max(peak, std::abs(x));
