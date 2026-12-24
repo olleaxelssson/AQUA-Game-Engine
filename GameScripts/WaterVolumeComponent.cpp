@@ -1,4 +1,5 @@
 #include <engine/component.hpp>
+#include <engine/flat.hpp>
 #include <engine/math.hpp>
 using namespace engine;
 namespace {
@@ -14,8 +15,9 @@ struct Code : Behaviour {
     void update(float dt) override {
         const float top = world->position(self).y + world->object(self).transform.scale.y / 2;
         auto& sim = world->physics();
+        const bool floats = findComponent(world->object(self), "Water");
         for (auto i : in) {
-            if (i == player || world->object(i).body != Body::Dynamic || world->hidden().contains(i))
+            if (floats || i == player || world->object(i).body != Body::Dynamic || world->hidden().contains(i))
                 continue;
             const auto box = sim.box(i);
             if (!box)
@@ -27,7 +29,7 @@ struct Code : Behaviour {
         auto* walker = world->walker();
         if (!walker || !in.contains(player))
             return;
-        const float deep = top - walker->feet().y;
+        const float deep = world->water(walker->feet()).value_or(top) - walker->feet().y;
         if (deep < 1.1f)
             return;
         const float gravity = world->stride().gravity;
@@ -41,7 +43,7 @@ struct Code : Behaviour {
     }
 };
 Script script({"WaterVolumeComponent",
-               "Dynamic objects float in this trigger, and the player swims. Space goes up. Look down and go ahead to dive",
+               "Dynamic objects float in this trigger, and the player swims. A Water on the same object gives it waves. Space goes up. Look down and go ahead to dive",
                {{"lift", 1.6f, 0, 20, false, "More than 1: things float. Less: they sink slowly"},
                 {"speed", 2, .1f, 20, false, "Meters per second that the player goes up and down"}},
                ComponentType::Needs::Solid,

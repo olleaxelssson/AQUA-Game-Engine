@@ -36,6 +36,13 @@
 #include <Jolt/Physics/Constraints/SliderConstraint.h>
 #include <Jolt/Physics/Constraints/SwingTwistConstraint.h>
 #include <Jolt/Physics/Ragdoll/Ragdoll.h>
+#include <Jolt/Physics/SoftBody/SoftBodyContactListener.h>
+#include <Jolt/Physics/SoftBody/SoftBodyCreationSettings.h>
+#include <Jolt/Physics/SoftBody/SoftBodyMotionProperties.h>
+#include <Jolt/Physics/SoftBody/SoftBodySharedSettings.h>
+#include <Jolt/Physics/Vehicle/VehicleCollisionTester.h>
+#include <Jolt/Physics/Vehicle/VehicleConstraint.h>
+#include <Jolt/Physics/Vehicle/WheeledVehicleController.h>
 #include <map>
 #include <mutex>
 #include <numeric>
@@ -331,10 +338,16 @@ std::vector<Vec3> colliderEdges(const Object& object) {
     return out;
 }
 // Records contact begin and end events. Jolt calls it from its worker threads during step().
-struct Listener : JPH::ContactListener {
+struct Listener : JPH::ContactListener, JPH::SoftBodyContactListener {
     std::mutex lock;
     std::unordered_map<JPH::uint32, size_t> objects; // Body ID to object index. Does not change during a step.
     std::vector<Physics::Contact> events;
+    std::map<JPH::BodyID, std::vector<size_t>> through; // SoftBody::Shape::through.
+    JPH::SoftBodyValidateResult OnSoftBodyContactValidate(const JPH::Body& soft, const JPH::Body& other, JPH::SoftBodyContactSettings&) override {
+        const auto mine = through.find(soft.GetID());
+        const auto object = objects.find(other.GetID().GetIndexAndSequenceNumber());
+        return mine != through.end() && object != objects.end() && std::ranges::count(mine->second, object->second) ? JPH::SoftBodyValidateResult::RejectContact : JPH::SoftBodyValidateResult::AcceptContact;
+    }
     void add(JPH::BodyID a, JPH::BodyID b, bool begin, bool trigger, float speed = 0) {
         auto first = objects.find(a.GetIndexAndSequenceNumber()), second = objects.find(b.GetIndexAndSequenceNumber());
         if (first == objects.end() || second == objects.end()) // Physics::remove took one out, and has told about it.
@@ -393,6 +406,11 @@ struct Physics::Data {
         JPH::Ref<JPH::TwoBodyConstraint> constraint;
     };
     std::vector<Link> links;
+    std::map<size_t, JPH::Ref<JPH::VehicleConstraint>> vehicles; // By the object of the body.
+    void unwheel(size_t object) {
+        if (auto it = vehicles.find(object); it != vehicles.end())
+            system.RemoveStepListener(it->second), system.RemoveConstraint(it->second), vehicles.erase(it);
+    }
     float last = 1 / 120.f; // Seconds of the last step.
     JPH::uint groups = 0; // Of joined bodies.
     // Jolt reports each part of a shape, and the end of a contact when both bodies fall asleep. Callers want to know
@@ -433,7 +451,10 @@ struct Physics::Data {
                     JPH::RVec3::sZero(), hits, system.GetDefaultBroadPhaseLayerFilter(layer), system.GetDefaultLayerFilter(layer),
                     JPH::IgnoreSingleBodyFilter(id));
                 for (auto& hit : hits.mHits) {
-                    auto other = listener.objects.at(hit.mBodyID2.GetIndexAndSequenceNumber());
+                    auto it = listener.objects.find(hit.mBodyID2.GetIndexAndSequenceNumber());
+                    if (it == listener.objects.end()) // A cloth or a rope.
+                        continue;
+                    auto other = it->second;
                     if (level.objects[s.owner].body == Body::Dynamic || level.objects[other].body == Body::Dynamic)
                         now.insert(other);
                 }
@@ -491,6 +512,8 @@ struct Physics::Data {
     ~Data() {
         for (auto& l : links)
             system.RemoveConstraint(l.constraint);
+        while (!vehicles.empty())
+            unwheel(vehicles.begin()->first);
         auto& api = system.GetBodyInterface();
         for (auto id : ids)
             if (!id.IsInvalid()) {
@@ -525,7 +548,7 @@ Physics::Physics(const Level& level) {
     d.layers.ConfigureLayer(JPH::BroadPhaseLayer(0), 0xffff, 0);
     d.system.Init(maxObjects + 1024, 0, 16 * maxObjects, 8 * maxObjects, // Bodies, mutexes, pairs, contacts: a box between others has 13 pairs.
                   d.layers, d.broad, d.pairs);
-    d.system.SetContactListener(&d.listener);
+    d.system.SetContactListener(&d.listener), d.system.SetSoftBodyContactListener(&d.listener);
     std::vector<size_t> all(level.objects.size());
     std::iota(all.begin(), all.end(), size_t(0));
     d.level = level;
@@ -702,7 +725,7 @@ void Physics::detachBodies(const std::vector<size_t>& at) {
         return removed;
     });
     for (auto i : at)
-        d.grown.erase(i);
+        d.grown.erase(i), d.unwheel(i);
     std::erase_if(d.links, [&](auto& l) {
         if (!gone.contains(l.object))
             return false;
@@ -871,7 +894,7 @@ bool Physics::filled(Vec3 center, Vec3 size, size_t without) const {
     struct Solid : JPH::BodyFilter {
         JPH::BodyID without;
         bool ShouldCollide(const JPH::BodyID& id) const override { return id != without; }
-        bool ShouldCollideLocked(const JPH::Body& body) const override { return !body.IsSensor(); }
+        bool ShouldCollideLocked(const JPH::Body& body) const override { return !body.IsSensor() && !body.IsSoftBody(); }
     } solid;
     if (without < data->ids.size())
         solid.without = data->ids[without];
@@ -896,7 +919,7 @@ std::optional<Physics::Hit> Physics::raycast(Vec3 from, Vec3 direction, float le
     struct Solid : JPH::BodyFilter {
         JPH::BodyID without;
         bool ShouldCollide(const JPH::BodyID& id) const override { return id != without; }
-        bool ShouldCollideLocked(const JPH::Body& body) const override { return !body.IsSensor(); }
+        bool ShouldCollideLocked(const JPH::Body& body) const override { return !body.IsSensor() && !body.IsSoftBody(); }
     } bodyFilter;
     if (without < data->ids.size())
         bodyFilter.without = data->ids[without];
@@ -959,6 +982,8 @@ void Physics::enable(size_t index, bool on) {
         api.AddBody(id, data->level.objects[index].body == Body::Fixed ? JPH::EActivation::DontActivate : JPH::EActivation::Activate);
     else
         api.RemoveBody(id);
+    if (auto it = data->vehicles.find(index); it != data->vehicles.end())
+        it->second->SetEnabled(on);
     for (auto& l : data->links) { // Jolt must not solve a joint with a body that is out of the system.
         int to = data->level.objects[l.object].joints[l.joint].to;
         l.constraint->SetEnabled(api.IsAdded(data->ids[l.object]) && (to < 0 || api.IsAdded(data->ids[to])));
@@ -1195,7 +1220,7 @@ struct Character::Data : JPH::CharacterContactListener {
     }
     struct Solid : JPH::BodyFilter {
         JPH::BodyID without;
-        bool ShouldCollideLocked(const JPH::Body& body) const override { return !body.IsSensor() && body.GetID() != without; }
+        bool ShouldCollideLocked(const JPH::Body& body) const override { return !body.IsSensor() && !body.IsSoftBody() && body.GetID() != without; }
     };
     static JPH::Ref<JPH::Shape> shape(float radius, float height, bool box) {
         return new JPH::RotatedTranslatedShape({0, height / 2, 0}, JPH::Quat::sIdentity(),
@@ -1331,5 +1356,139 @@ std::optional<size_t> Character::floor() const {
         return std::nullopt;
     auto it = data->world.listener.objects.find(id.GetIndexAndSequenceNumber()); // Not there: removed since the last move.
     return it == data->world.listener.objects.end() ? std::nullopt : std::optional(it->second);
+}
+struct SoftBody::Data {
+    Physics::Data& world;
+    JPH::BodyID id;
+    JPH::Body& body() const { return *world.system.GetBodyLockInterfaceNoLock().TryGetBody(id); } // Nothing else uses the system between steps.
+    auto& vertices() const { return static_cast<JPH::SoftBodyMotionProperties*>(body().GetMotionProperties())->GetVertices(); }
+};
+SoftBody::SoftBody(Physics& physics, size_t object, const Shape& shape) : data(new Data{*physics.data, {}}) {
+    auto& w = data->world;
+    const auto count = shape.points.size();
+    if (count < 2 || count > 10000 || !(shape.mass > 0) || !(shape.radius > 0))
+        throw std::invalid_argument("Invalid cloth");
+    JPH::Ref<JPH::SoftBodySharedSettings> settings = new JPH::SoftBodySharedSettings;
+    const float light = float(count) / shape.mass;
+    const std::set<uint32_t> held(shape.held.begin(), shape.held.end());
+    for (uint32_t i = 0; i < count; i++) {
+        auto& p = shape.points[i];
+        settings->mVertices.push_back({{p.x, p.y, p.z}, {0, 0, 0}, held.contains(i) ? 0.f : light});
+    }
+    for (auto& f : shape.faces)
+        settings->AddFace({f[0], f[1], f[2]});
+    for (auto& [a, b, soft] : shape.edges)
+        settings->mEdgeConstraints.push_back({a, b, soft});
+    settings->CalculateEdgeLengths();
+    for (auto& [a, b, most] : shape.tethers)
+        settings->mLRAConstraints.push_back({a, b, most});
+    settings->mVertexRadius = shape.radius;
+    settings->Optimize();
+    auto& o = w.level.objects.at(object);
+    JPH::SoftBodyCreationSettings make(settings, JPH::RVec3::sZero(), JPH::Quat::sIdentity(), JPH::ObjectLayerPairFilterMask::sGetObjectLayer(uint16_t(1u << o.layer), o.collides));
+    make.mNumIterations = 10, make.mLinearDamping = shape.damping, make.mAllowSleeping = false, make.mFriction = o.friction;
+    data->id = w.system.GetBodyInterface().CreateAndAddSoftBody(make, JPH::EActivation::Activate);
+    if (data->id.IsInvalid())
+        throw std::runtime_error("Too many bodies for a cloth");
+    if (!shape.through.empty())
+        w.listener.through[data->id] = shape.through;
+}
+SoftBody::~SoftBody() {
+    data->world.listener.through.erase(data->id);
+    auto& api = data->world.system.GetBodyInterface();
+    api.RemoveBody(data->id), api.DestroyBody(data->id);
+}
+std::vector<SoftBody::Point> SoftBody::points() const {
+    std::vector<Point> out;
+    const auto middle = data->body().GetCenterOfMassPosition();
+    for (auto& v : data->vertices()) {
+        const auto p = middle + v.mPosition;
+        out.push_back({{float(p.GetX()), float(p.GetY()), float(p.GetZ())}, {v.mVelocity.GetX(), v.mVelocity.GetY(), v.mVelocity.GetZ()}});
+    }
+    return out;
+}
+void SoftBody::velocity(size_t point, Vec3 v) { data->vertices().at(point).mVelocity = j(v); }
+struct Vehicle::Data {
+    Physics::Data& world;
+    size_t object;
+    JPH::Ref<JPH::VehicleConstraint> constraint;
+    float speed;
+    auto& controller() const { return static_cast<JPH::WheeledVehicleController&>(*constraint->GetController()); }
+    float ahead() const {
+        auto& body = *constraint->GetVehicleBody();
+        return body.GetLinearVelocity().Dot(body.GetRotation().RotateAxisZ());
+    }
+};
+Vehicle::Vehicle(Physics& physics, size_t object, const std::vector<Wheel>& wheels, const Settings& s) : data(new Data{*physics.data, object, nullptr, s.speed}) {
+    auto& w = data->world;
+    if (w.level.objects.at(object).body != Body::Dynamic || wheels.size() < 2 || wheels.size() > 20 || w.vehicles.contains(object))
+        throw std::invalid_argument("A vehicle needs a dynamic body and 2 to 20 wheels");
+    JPH::VehicleConstraintSettings make;
+    make.mMaxPitchRollAngle = 70 * pi / 180;
+    auto* control = new JPH::WheeledVehicleControllerSettings;
+    make.mController = control;
+    control->mEngine.mMaxTorque = s.torque;
+    std::vector<int> driven;
+    float radius = 0;
+    for (size_t i = 0; i < wheels.size(); i++) {
+        auto& from = wheels[i];
+        if (!(from.radius > 0 && from.width > 0 && from.travel > 0))
+            throw std::invalid_argument("Invalid wheel");
+        JPH::Ref<JPH::WheelSettingsWV> to = new JPH::WheelSettingsWV;
+        to->mPosition = j(from.at) + JPH::Vec3(0, from.travel, 0);
+        to->mSuspensionMinLength = from.travel / 2, to->mSuspensionMaxLength = from.travel * 1.5f;
+        to->mSuspensionSpring = {JPH::ESpringMode::FrequencyAndDamping, s.spring, .6f};
+        to->mRadius = from.radius, to->mWidth = from.width;
+        to->mMaxSteerAngle = from.steers ? s.steer : 0;
+        to->mMaxBrakeTorque = s.brake, to->mMaxHandBrakeTorque = from.steers ? 0 : 2.5f * s.brake;
+        for (auto* grip : {&to->mLongitudinalFriction, &to->mLateralFriction})
+            for (auto& p : grip->mPoints)
+                p.mY *= s.grip;
+        make.mWheels.push_back(to.GetPtr());
+        if (from.drives)
+            driven.push_back(int(i)), radius = from.radius;
+    }
+    if (driven.empty())
+        throw std::invalid_argument("No wheel of the vehicle has a motor");
+    for (size_t i = 0; i < driven.size(); i += 2) {
+        auto& d = control->mDifferentials.emplace_back();
+        d.mLeftWheel = driven[i], d.mRightWheel = i + 1 < driven.size() ? driven[i + 1] : -1;
+        d.mEngineTorqueRatio = 1 / float((driven.size() + 1) / 2);
+        // The motor is at its fastest a little over the wanted speed, in the last gear.
+        d.mDifferentialRatio = control->mEngine.mMaxRPM * 2 * pi / 60 * radius / (s.speed * 1.1f * control->mTransmission.mGearRatios.back());
+    }
+    for (size_t i = 0; i + 1 < wheels.size(); i += 2) // Pairs that are side by side.
+        if (std::abs(wheels[i].at.z - wheels[i + 1].at.z) < wheels[i].radius)
+            make.mAntiRollBars.push_back({int(i), int(i + 1), w.level.objects[object].mass});
+    auto& body = *w.system.GetBodyLockInterfaceNoLock().TryGetBody(w.ids[object]);
+    data->constraint = new JPH::VehicleConstraint(body, make);
+    data->constraint->SetVehicleCollisionTester(new JPH::VehicleCollisionTesterCastCylinder(body.GetObjectLayer()));
+    w.system.AddConstraint(data->constraint), w.system.AddStepListener(data->constraint);
+    w.vehicles[object] = data->constraint;
+}
+Vehicle::~Vehicle() {
+    if (auto it = data->world.vehicles.find(data->object); it != data->world.vehicles.end() && it->second == data->constraint)
+        data->world.unwheel(data->object);
+}
+void Vehicle::drive(float ahead, float right, float brake, float hand) {
+    if (ahead != 0 || right != 0 || brake < 1)
+        data->world.system.GetBodyInterface().ActivateBody(data->constraint->GetVehicleBody()->GetID());
+    if (const float now = data->ahead(); ahead * now > 0 && std::abs(now) > data->speed * (ahead < 0 ? .3f : 1))
+        ahead = 0;
+    data->controller().SetDriverInput(ahead, -right, brake, hand); // Its right is our left: it has the x axis the other way.
+}
+float Vehicle::speed() const { return data->ahead(); }
+float Vehicle::turns() const { return data->controller().GetEngine().GetCurrentRPM(); }
+int Vehicle::gear() const { return data->controller().GetTransmission().GetCurrentGear(); }
+std::vector<Matrix> Vehicle::wheels() const {
+    std::vector<Matrix> out;
+    for (JPH::uint i = 0; i < data->constraint->GetWheels().size(); i++) {
+        const auto m = data->constraint->GetWheelLocalTransform(i, JPH::Vec3::sAxisX(), JPH::Vec3::sAxisY());
+        auto& to = out.emplace_back();
+        for (int c = 0; c < 4; c++)
+            for (int r = 0; r < 4; r++)
+                to.m[4 * c + r] = m.GetColumn4(JPH::uint(c))[JPH::uint(r)];
+    }
+    return out;
 }
 } // namespace engine

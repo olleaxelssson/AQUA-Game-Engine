@@ -8,6 +8,7 @@
 #include <engine/math.hpp>
 #include <engine/story.hpp>
 #include <engine/studio.hpp>
+#include <engine/surface.hpp>
 #include <engine/terrain.hpp>
 #include <engine/words.hpp>
 #include <fstream>
@@ -515,6 +516,32 @@ static int screens() {
         CHECK(same(p.w, 400 * scale) && same(p.x * 2 + p.w, w) && same(p.y * 2 + p.h, h) && same(at(score).x + at(score).w, w - 10 * scale))
     }
     width = 1280, height = 720;
+    { // An Entry takes letters of 1 to 4 bytes up to its number, and what it keeps goes on to the next level and into texts.
+        Level form;
+        auto put = [&](int parent, Component c) {
+            Object o;
+            o.name = c.type, o.model = "", o.parent = parent, o.components = {std::move(c)};
+            form.objects.push_back(o);
+        };
+        put(-1, {"Canvas", {{"menu", 1}}}), put(0, {"Entry", {{"most", 6}}, "", "hero"}), put(0, {"Button", {{"y", 80}}, "", "Go"}), put(0, {"Text", {{"y", 160}}, "", "Hello {hero}!"});
+        Physics still(form);
+        Components page(still);
+        Interface view;
+        std::vector<ScreenShape> seen;
+        auto turn = [&](ScreenInput in = {}) {
+            seen = view.frame(page.controls(), [&](size_t i) { return page.object(i).parent; }, page.kept(), in, 1280, 720);
+            page.step(1 / 60.f);
+        };
+        auto says = [&](const std::string& words) { return std::ranges::any_of(seen, [&](auto& s) { return s.text == words; }); };
+        turn();
+        CHECK(view.typing())
+        turn({.typed = "Åsa\r€😀xyz\b\b"}), turn();
+        CHECK(says("Hello Åsa€!") && says("Åsa€|") && page.kept("hero") == 4)
+        turn({.accept = true}), turn({.typed = "no"}), turn();
+        CHECK(!view.typing() && says("Åsa€") && keptWords(page.kept(), "hero") == "Åsa€")
+        Components next(still, page.kept());
+        CHECK(next.running() == 4 && next.controls()[1].second->typed == "Åsa€")
+    }
     { // A list of 10 buttons in a box for 4. The third column of the test: wheel, keys, and what is cut.
         Level rows;
         auto put = [&](const std::string& name, int parent, Component c) {
@@ -1566,7 +1593,7 @@ static int viewsAndLooks() {
         ground->kinds = {{0, 3}, {0, 5}}, ground->kinds[1].sway = .25f;
         l.objects[1].terrain = ground;
         l.objects[0].sound = {"step.wav"}, l.objects[0].sound.vary = .1f;
-        l.look.contrast = 1.2f, l.look.saturation = .5f, l.look.vignette = .3f, l.look.tint = {1, .9f, .8f};
+        l.look.contrast = 1.2f, l.look.saturation = .5f, l.look.vignette = .3f, l.look.tint = {1, .9f, .8f}, l.look.shafts = 2, l.look.focus = 7.5f, l.look.adapt = .5f;
         l.save(file);
         const auto back = Level::load(file);
         CHECK(back.look == l.look && back.objects[0].sound.vary == .1f && back.objects[1].terrain->kinds == ground->kinds)
@@ -1577,9 +1604,152 @@ static int viewsAndLooks() {
     std::cout << "Cameras, 2D shadows and looks passed\n";
     return 0;
 }
+static int waterClothAndWheels() {
+    auto play = [](Components& parts, int steps, auto each) {
+        for (int i = 0; i < steps; i++)
+            each(), parts.step(1 / 60.f);
+    };
+    auto values = [](const char* type, std::map<std::string, float> own) {
+        return Component{type, std::move(own)};
+    };
+    { // A light box floats in the waves, a sinker with little lift goes down, and the surface is where the box floats.
+        Level l;
+        l.objects = {thing("Lake", {0, -2, 0}, {40, 4, 40}, Body::None, {values("Water", {{"height", .5f}})}), thing("Box", {3, 2, 1}, {1, 1, 1}, Body::Dynamic)};
+        Physics sim(l);
+        Components parts(l, sim);
+        CHECK(parts.running() == 1)
+        play(parts, 600, [] {});
+        float low = 9, high = -9, off = 0;
+        play(parts, 600, [&] {
+            const auto at = sim.position(1);
+            low = std::min(low, at.y), high = std::max(high, at.y), off = std::max(off, std::abs(at.y - parts.water(at).value_or(99)));
+        });
+        std::cout << "floating box " << low << " to " << high << ", from the surface " << off << "\n";
+        CHECK(low > -1 && high < 1 && high - low > .05f && off < .6f)
+        CHECK(!parts.water({30, 0, 0}) && !parts.water({0, -5, 0}))
+    }
+    { // A cloth hangs from its top side, follows its object, lies on a ball, and lets rays through.
+        Level l;
+        auto ball = thing("Ball", {0, 1, 0}, {2, 2, 2}, Body::Fixed);
+        ball.model = "@sphere";
+        auto sheet = thing("Sheet", {0, 3, 0}, {4, 4, 1}, Body::None, {values("Cloth", {{"wind", 0}, {"hangs", 2}})});
+        sheet.model = "@square", sheet.transform.rotation.x = pi / 2;
+        auto flag = thing("Flag", {20, 5, 0}, {3, 2, 1}, Body::None, {values("Cloth", {{"wind", 12}, {"hangs", 1}})});
+        flag.model = "@square";
+        l.objects = {ball, sheet, flag};
+        Physics sim(l);
+        Components parts(l, sim);
+        CHECK(parts.running() == 2)
+        play(parts, 180, [] {});
+        const auto shown = parts.meshes();
+        CHECK(shown.size() == 2)
+        float inside = 9, low = 9, blown = 0, wide = 0;
+        for (auto& v : shown.at(1))
+            CHECK(std::isfinite(v.pos.x + v.pos.y + v.pos.z + v.normal.x))
+        for (auto& v : shown.at(1))
+            inside = std::min(inside, length(v.pos - Vec3{0, 1, 0})), low = std::min(low, v.pos.y);
+        for (auto& v : shown.at(2))
+            blown = std::max(blown, std::abs(v.pos.z)), wide = std::max(wide, length(v.pos - Vec3{18.5f, 5, 0}));
+        std::cout << "cloth nearest to the middle of the ball " << inside << ", lowest " << low << ", flag blown " << blown << " wide " << wide << "\n";
+        CHECK(inside > .97f && low < 2.5f && blown > .5f && wide < 3.6f)
+        CHECK(!sim.raycast({20, 5, -5}, {0, 0, 1}, 10))
+    }
+    { // Fewer triangles for ground far away, with the error that they tell, and a stand-in for a region that is not loaded.
+        auto field = std::make_shared<Terrain>(64, 64.f);
+        field->hills(3, 6, 20);
+        const auto part = field->detailed(32, 0, 32);
+        CHECK(part.levels.size() == 4 && part.levels[0].error == 0 && part.levels[1].error > 0 && part.levels[3].error >= part.levels[2].error)
+        for (size_t k = 1; k < 4; k++)
+            CHECK(part.levels[k].count < part.levels[k - 1].count / 2)
+        const auto& last = part.levels[3];
+        for (uint32_t k = last.first; k < last.first + 6 * 16; k++) { // Without its skirts. Each corner is one of the field.
+            const auto p = part.vertices[k].pos;
+            CHECK(std::abs(p.y - field->height(p.x, p.z)) < 1e-3f)
+        }
+        field->heights.assign(field->heights.size(), 0), field->holes.assign(field->heights.size(), 0), field->holes[40 + 10 * 65] = 1;
+        CHECK(field->detailed(32, 0, 32).levels.size() == 1)
+        Level far_;
+        far_.objects = {thing("House", {5, 2, 0}, {4, 4, 4}, Body::Fixed), thing("Cup", {0, 0, 0}, {.1f, .1f, .1f}, Body::Fixed), thing("Hidden", {0, 9, 0}, {4, 4, 4}, Body::Fixed)};
+        far_.objects[0].material.color = 0xff0000, far_.objects[2].visible = false;
+        const auto stand = standIn(far_);
+        CHECK(stand.mesh.size() == 36 && stand.colors.width == 1 && stand.colors.pixels[0] == 255 && stand.colors.pixels[1] == 0)
+        for (auto& v : stand.mesh)
+            CHECK(std::abs(v.pos.x - 5) <= 2.01f && std::abs(v.pos.y - 2) <= 2.01f)
+    }
+    { // A weight swings on a rope that bends: never higher than it began. A slack one lies on the floor.
+        Level l;
+        auto weight = thing("Weight", {-3, 4, 0}, {.6f, .6f, .6f}, Body::Dynamic, {values("Cord", {{"bend", 1}, {"width", .06f}})});
+        BodyJoint j;
+        j.type = BodyJoint::Type::Rope, j.to = 0, j.rope = {3, 1, 0};
+        weight.joints = {j}, weight.model = "@sphere";
+        l.objects = {thing("Beam", {0, 5, 0}, {.5f, .5f, .5f}, Body::Fixed), weight};
+        Physics sim(l);
+        Components parts(l, sim);
+        CHECK(parts.running() == 1)
+        float high = -9, longest = 0;
+        play(parts, 240, [&] {
+            high = std::max(high, sim.pose(1).position.y);
+            longest = std::max(longest, length(sim.pose(1).position - Vec3{0, 5, 0}));
+        });
+        std::cout << "weight highest " << high << ", farthest " << longest << "\n";
+        CHECK(high < 4.05f && longest < 3.3f)
+        l.objects[0].transform.position.y = 1, l.objects[1].model = "@box", l.objects[1].transform.position = {-3, .3f, 0}, l.objects[1].joints[0].rope = {3, .7f, 0};
+        l.objects.push_back(thing("Floor", {0, -.5f, 0}, {20, 1, 20}, Body::Fixed));
+        Physics slack(l);
+        Components more(l, slack);
+        slack.impulse(1, {4, 0, 0});
+        play(more, 180, [] {});
+        const auto shown = more.particles();
+        CHECK(shown.size() == 1 && shown[0].all.size() == 24)
+        const auto low = std::ranges::min(shown[0].all, {}, [](auto& p) { return p.position.y; }).position.y;
+        const auto lying = std::ranges::count_if(shown[0].all, [](auto& p) { return p.position.y < .1f; });
+        std::cout << "slack rope lowest " << low << ", pieces on the floor " << lying << ", weight at " << slack.pose(1).position.x << "\n";
+        CHECK(low > -.01f && lying > 3)
+    }
+    { // A car stands on its wheels, drives, steers, brakes and stays where it is.
+        Level l;
+        auto car = thing("Car", {0, 1.2f, 0}, {1.8f, .6f, 4}, Body::Dynamic, {values("Vehicle", {{"speed", 20}})});
+        car.mass = 1200;
+        l.objects = {thing("Floor", {0, -.5f, 0}, {800, 1, 800}, Body::Fixed), car};
+        for (Vec3 at : {Vec3{-.5f, -.5f, .35f}, {.5f, -.5f, .35f}, {-.5f, -.5f, -.35f}, {.5f, -.5f, -.35f}}) {
+            auto wheel = thing("Wheel", at, {.4f, 1.1f, .17f}, Body::None);
+            wheel.parent = 1;
+            l.objects.push_back(wheel);
+        }
+        Physics sim(l);
+        Components parts(l, sim);
+        CHECK(parts.running() == 1)
+        auto drive = [&](float seconds, Vec3 way) {
+            play(parts, int(seconds * 60), [&] { parts.ride(1, {}, 0), parts.steer(way, {0, 0, 1}); });
+        };
+        drive(2, {});
+        const auto rest = sim.pose(1);
+        std::cout << "car at rest " << rest.position.y << " drift " << rest.position.z << "\n";
+        CHECK(rest.position.y > .3f && rest.position.y < 1.2f && std::abs(rest.position.x) + std::abs(rest.position.z) < .1f)
+        drive(8, {0, 0, 1});
+        const auto fast = sim.pose(1);
+        std::cout << "after 8 s " << fast.position.z << " m, " << fast.velocity.z << " m/s, " << parts.kept("speed") << " km/h, gear " << parts.kept("gear") << "\n";
+        CHECK(fast.position.z > 40 && fast.velocity.z > 14 && fast.velocity.z < 23 && std::abs(fast.position.x) < 1 && parts.kept("gear") > 1)
+        const auto wheel = parts.pose(2);
+        CHECK(wheel.m[13] > .2f && wheel.m[13] < .5f)
+        drive(1.5f, {1, 0, 0});
+        const auto turned = sim.pose(1);
+        std::cout << "to the right: x " << turned.position.x << "\n";
+        CHECK(turned.position.x > .5f)
+        for (int i = 0; i < 360 && length(sim.pose(1).velocity) > 1; i++)
+            drive(1 / 60.f, unit(Vec3{0, 0, -1}));
+        CHECK(length(sim.pose(1).velocity) < 1.1f)
+        play(parts, 120, [] {}); // Without a driver.
+        CHECK(length(sim.pose(1).velocity) < .1f && sim.pose(1).position.y < 1.2f)
+        parts.remove(std::vector<size_t>{1, 2, 3, 4, 5});
+        sim.step(1 / 60.f);
+    }
+    std::cout << "Water, cloth and wheels passed\n";
+    return 0;
+}
 int main(int argc, char** argv) {
     try {
-        return viewsAndLooks() || physicsMaterials() || detailGroups() || particles() || configurableJoints() || ragdoll(argc > 1 ? argv[1] : "Runtime/assets") || screens() || navigation() || stories() || words() || growth() || bones() || movingParts() || flatLevels() || flatGames(argc > 1 ? argv[1] : "Runtime/assets") || followers(argc > 1 ? argv[1] : "Runtime/assets");
+        return waterClothAndWheels() || viewsAndLooks() || physicsMaterials() || detailGroups() || particles() || configurableJoints() || ragdoll(argc > 1 ? argv[1] : "Runtime/assets") || screens() || navigation() || stories() || words() || growth() || bones() || movingParts() || flatLevels() || flatGames(argc > 1 ? argv[1] : "Runtime/assets") || followers(argc > 1 ? argv[1] : "Runtime/assets");
     } catch (const std::exception& e) {
         std::cerr << "Unexpected exception: " << e.what() << "\n";
         return 1;

@@ -2,6 +2,22 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-24 (125) — Fifteen big steps: water, cloth, vehicles, roads, and graphs in graphs
+
+- **Water:** waves, foam, reflections and things that float. The picture and the physics use the same waves.
+- **Decals** on the ground and on walls. **Roads** through points, on the terrain.
+- **Terrain levels of detail,** and a **stand-in** with few triangles for each region that is not loaded, so the distance is not empty.
+- **Cloth, ropes that bend, and vehicles** with springs, a motor and gears, all on Jolt.
+- **Light shafts, depth of field and automatic exposure,** in **Rendering**. A level that does not use them has no extra pass.
+- **Text input:** the control **Entry**. Its words are kept with the progress.
+- **Music that streams,** and the component **ExtraSound** for more sounds of one object.
+- **A graph inside a state** of a state graph: choose a `.states` file as the clip, and **Open this graph** to go into it. An exported game has all of it in one file.
+- **Prefabs inside prefabs** stay linked. A prefab inside itself is refused.
+- Found and fixed while testing: the ends of a bending rope pushed the bodies that it joins, so a weight swung higher than it began. A rope does not touch these two bodies now.
+- Checks: all 13 engine tests (new for each step), `TestStudio`, `TestAssets`, `TestEdits`, `TestCharacter`, `TestScripts`, `TestDeveloper`, `TestRegions` and the levels States, Prefabs and Settings of `TestFeatures`. Water, a flag, a road, a decal, a car, a rope and a nested graph were looked at in pictures.
+- Not checked: frame times of these parts in a large level, how the car feels to drive, and the stand-ins by eye.
+- Not done: split screen (almost everything knows one player), OGG (needs a decoder). A road does not level the ground, and has no bridge.
+
 ## 2026-12-24 (124) — Fifteen steps: many objects at once, holes in the ground, and plants in the wind
 
 - **One edit for the whole selection.** A field that you change in the Inspector changes in each selected object. Each keeps its other values, name and position.

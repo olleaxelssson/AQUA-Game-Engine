@@ -7,6 +7,7 @@
 //   states 1
 //   any 0 200                       the place of Any state in the editor
 //   state 1 0 0 "Stand" "idle" 1 1 0    number, place, name, clip, speed, loop, and the meters per second that fit the clip (0: none)
+//   state 2 280 0 "Swim" "Swim.states" 1 1 0    a graph inside this state: a file, from the folder of this one
 //   mix 1.5 "walk"                  another clip of that state, for this many meters per second. Between two speeds, both play
 //   way 1 2 0.2 0                   from (0: any state), to, seconds to blend, only at the end of the clip
 //   when faster 0.5 ""              a condition of that way: kind, value, name
@@ -45,6 +46,8 @@ struct StateGraph {
             float pace;
             std::string clip;
         };
+        int top = 0; // After flat(): the state of the outer graph that it was in.
+        bool graph() const { return clip.ends_with(".states"); } // Another graph runs in it.
         std::vector<Mix> mixes; // Then pace 0 is for standing.
     };
     struct Way {
@@ -68,6 +71,9 @@ struct StateGraph {
     std::string text() const;
     static StateGraph parse(const std::string& text, const std::string& file = "states");
     static StateGraph load(const std::filesystem::path& file);
+    // The same with the states of all inner graphs in place of the state that has them. A way to that state goes to their first
+    // one, and a way from it goes from each of them, before their own ways. file: where this graph is.
+    StateGraph flat(const std::filesystem::path& file, int deep = 0) const;
     void save(const std::filesystem::path& file) const; // Keeps the old file when it fails.
 };
 } // namespace engine

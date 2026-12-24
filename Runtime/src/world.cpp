@@ -50,6 +50,7 @@ struct Regions::Data {
     Jobs& jobs;
     struct Region {
         std::string file;
+        size_t object;
         Vec3 at;
         float distance;
         std::future<Loaded> job;
@@ -125,6 +126,11 @@ struct Regions::Data {
             }
         return changed;
     }
+    void shows(const Region& r, bool on) { // For Lighting, which draws the stand-in.
+        for (auto& c : level.objects[r.object].components)
+            if (c.type == "Region")
+                c.values["loaded"] = on;
+    }
     void enter(Region& r) {
         auto fresh = r.job.get();
         const size_t count = fresh.level.objects.size();
@@ -146,6 +152,7 @@ struct Regions::Data {
         parts.add(r.slots, level, r.memory ? &*r.memory : nullptr);
         sounds.add(r.slots, level, fresh.clips);
         r.ground = physics.ground(r.slots);
+        shows(r, true);
         info("world", "Loaded {}: {} objects", r.file, count);
     }
     void leave(Region& r) {
@@ -153,6 +160,7 @@ struct Regions::Data {
         for (auto i : r.slots)
             r.poses.push_back(physics.pose(i));
         std::vector<size_t> gone = std::exchange(r.slots, {});
+        shows(r, false);
         r.memory = parts.remove(gone);
         empty(gone);
         releaseImports();
@@ -185,7 +193,7 @@ Regions::Regions(Level& level, Physics& physics, Components& parts, Sounds& soun
                 auto it = c.values.find("distance");
                 auto& f = type->fields[0];
                 auto& r = data->regions.emplace_back();
-                r.file = c.file, r.at = {poses[i].m[12], poses[i].m[13], poses[i].m[14]};
+                r.file = c.file, r.object = i, r.at = {poses[i].m[12], poses[i].m[13], poses[i].m[14]};
                 r.distance = std::clamp(it == c.values.end() ? f.value : it->second, f.low, f.high);
             }
 }

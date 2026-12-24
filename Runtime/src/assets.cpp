@@ -1,6 +1,7 @@
 #include "internal.hpp"
 #include <engine/component.hpp>
 #include <engine/log.hpp>
+#include <engine/states.hpp>
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -409,6 +410,8 @@ void PostSettings::validate() const {
         throw std::invalid_argument("Invalid fog");
     if (!(in(contrast, 0, 4) && in(saturation, 0, 4) && in(vignette, 0, 1) && in(tint.r, 0, 4) && in(tint.g, 0, 4) && in(tint.b, 0, 4)))
         throw std::invalid_argument("Invalid color grading");
+    if (!(in(shafts, 0, 10) && in(focus, 0, 1e5f) && in(blur, 0, 1) && in(adapt, 0, 1)))
+        throw std::invalid_argument("Invalid lens settings");
 }
 void Level::validate() const {
     look.validate();
@@ -1121,6 +1124,8 @@ void Level::save(const std::filesystem::path& path) const {
         f << "TURN " << turn << "\n";
     if (PostSettings plain; look.contrast != plain.contrast || look.saturation != plain.saturation || look.vignette != plain.vignette || !(look.tint == plain.tint))
         f << "GRADE " << look.contrast << " " << look.saturation << " " << look.vignette << " " << look.tint << "\n";
+    if (PostSettings plain; look.shafts != plain.shafts || look.focus != plain.focus || look.blur != plain.blur || look.adapt != plain.adapt)
+        f << "LENS " << look.shafts << " " << look.focus << " " << look.blur << " " << look.adapt << "\n";
     if (auto n = std::count_if(objects.begin(), objects.end(), [](auto& o) { return o.sound.vary > 0 && !o.sound.file.empty(); })) {
         f << "PITCH " << n << "\n";
         for (size_t i = 0; i < objects.size(); i++)
@@ -1508,6 +1513,11 @@ Level Level::load(const std::filesystem::path& path, bool asSaved) {
             throw std::runtime_error("Invalid color grading");
         more = bool(f >> magic);
     }
+    if (more && magic == "LENS") {
+        if (!(f >> level.look.shafts >> level.look.focus >> level.look.blur >> level.look.adapt))
+            throw std::runtime_error("Invalid lens settings");
+        more = bool(f >> magic);
+    }
     if (more && magic == "PITCH") {
         size_t n = 0, index = 0;
         float vary = 0;
@@ -1603,13 +1613,30 @@ Level Level::load(const std::filesystem::path& path, bool asSaved) {
     }
     return level;
 }
+static bool leadsTo(const std::filesystem::path& prefab, const std::filesystem::path& to, int deep = 0) { // By the prefabs inside it.
+    if (std::filesystem::weakly_canonical(prefab) == std::filesystem::weakly_canonical(to))
+        return true;
+    if (deep > 8 || !std::filesystem::exists(prefab))
+        return false;
+    return std::ranges::any_of(assetDependencies(prefab), [&](auto& p) { return extensionOf(p) == ".prefab" && leadsTo(p, to, deep + 1); });
+}
 void savePrefab(const Level& level, int root, const std::filesystem::path& path) {
     Level prefab;
+    const auto outer = level.objects.at(size_t(root)).parts;
     std::vector<int> index(level.objects.size(), -1);
     for (int i : familyOf(level, root)) {
         auto o = level.objects[i];
         o.parent = o.parent >= 0 && index[o.parent] >= 0 ? index[o.parent] : -1;
-        o.prefab.clear();
+        if (i == root)
+            o.prefab.clear(), o.parts.reset(), o.part = -1;
+        else if (o.parts && o.parts == outer) { // In a level it is a part of this one. In the file it is a part of the prefab inside it again.
+            const auto& was = outer->objects[size_t(o.part)];
+            const auto parts = was.parts;
+            const int part = was.part;
+            o.prefab = was.prefab, o.parts = parts, o.part = part, o.own = 0;
+        }
+        if (!o.prefab.empty() && leadsTo(o.prefab, path))
+            throw std::runtime_error(std::filesystem::path(o.prefab).filename().string() + " would be inside itself");
         std::erase_if(o.joints, [](auto& j) { return j.to >= 0; }); // Bodies are roots, so it leads outside the prefab.
         index[i] = int(prefab.objects.size());
         prefab.objects.push_back(std::move(o));
@@ -1620,7 +1647,8 @@ void savePrefab(const Level& level, int root, const std::filesystem::path& path)
     prefab.lights.clear();
     prefab.save(path);
 }
-std::vector<Object> loadPrefab(const std::filesystem::path& path) {
+// With the links of the prefabs inside it, which savePrefab needs.
+static std::vector<Object> loadParts(const std::filesystem::path& path) {
     static thread_local int depth = 0; // A hand-edited prefab could name itself.
     if (depth > 8)
         throw std::runtime_error("Prefabs nest too deeply: " + path.string());
@@ -1632,8 +1660,12 @@ std::vector<Object> loadPrefab(const std::filesystem::path& path) {
     if (objects.empty() || objects[0].parent != -1 ||
         std::any_of(objects.begin() + 1, objects.end(), [](auto& o) { return o.parent < 0; }))
         throw std::runtime_error("A prefab needs exactly one root object: " + path.string());
+    return objects;
+}
+std::vector<Object> loadPrefab(const std::filesystem::path& path) {
+    auto objects = loadParts(path);
     for (auto& o : objects)
-        o.prefab.clear(), o.parts.reset(), o.part = -1;
+        o.prefab.clear(), o.parts.reset(), o.part = -1, o.own = 0;
     return objects;
 }
 static void linkParts(Level& level, int root, std::shared_ptr<const PrefabParts> parts) {
@@ -1646,7 +1678,7 @@ static void linkParts(Level& level, int root, std::shared_ptr<const PrefabParts>
     }
 }
 void linkPrefab(Level& level, int root, const std::filesystem::path& path) {
-    linkParts(level, root, std::make_shared<PrefabParts>(loadPrefab(path)));
+    linkParts(level, root, std::make_shared<PrefabParts>(loadParts(path)));
     level.objects.at(size_t(root)).prefab = std::filesystem::absolute(path).lexically_normal().string();
 }
 void refreshPrefabs(Level& level, bool keepMissing) {
@@ -1656,7 +1688,7 @@ void refreshPrefabs(Level& level, bool keepMissing) {
         auto now = std::make_shared<PrefabParts>();
         auto& file = now->objects;
         try {
-            file = loadPrefab(level.objects[i].prefab);
+            file = loadParts(level.objects[i].prefab);
         } catch (const std::exception& e) {
             if (!keepMissing)
                 throw;
@@ -1720,8 +1752,9 @@ void refreshPrefabs(Level& level, bool keepMissing) {
             if (n && own & ownParent)
                 moved.push_back(int(n));
             if (!n)
-                next.joints = o.joints, next.prefab = o.prefab;
-            next.parts = now, next.part = int(n);
+                next.joints = o.joints;
+            next.prefab = n ? "" : o.prefab;
+            next.parts = now, next.part = int(n), next.own = 0;
             o = std::move(next);
         }
         for (int n : moved) { // The file can have a new order that makes a circle with these.
@@ -1836,6 +1869,8 @@ size_t packLevels(std::vector<std::pair<std::string, Level>> levels, const std::
                         throw std::runtime_error("Keep " + name + " in the folder of " + from.string());
                     copy(from.parent_path() / beside, place.parent_path() / beside);
                 }
+            if (ext == ".states") // One file has all its inner graphs.
+                StateGraph::load(from).flat(from).save(place);
             for (auto& file : sizeFiles(from))
                 copy(file, place.parent_path() / ".sizes" / file.filename());
             to = place.string();
@@ -1870,6 +1905,10 @@ std::vector<std::filesystem::path> assetDependencies(const std::filesystem::path
         for (auto& name : gltfBuffers(file.string()))
             add(file.parent_path() / name);
         releaseImports();
+    } else if (ext == ".states") {
+        for (auto& s : StateGraph::load(file).states)
+            if (s.graph())
+                add(file.parent_path() / s.clip);
     } else if (ext == ".material") {
         auto m = loadMaterial(file);
         mapFiles(m, add);
@@ -1921,7 +1960,7 @@ std::vector<std::filesystem::path> findDependents(const std::filesystem::path& r
             continue;
         }
         auto ext = extensionOf(it->path());
-        if (ext != ".level" && ext != ".prefab" && ext != ".material" && ext != ".gltf")
+        if (ext != ".level" && ext != ".prefab" && ext != ".material" && ext != ".gltf" && ext != ".states")
             continue;
         try {
             auto deps = assetDependencies(it->path());

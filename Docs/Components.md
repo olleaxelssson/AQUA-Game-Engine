@@ -75,13 +75,19 @@ To use a key and not a plate, give an object **Press** in place of Switch, and t
 | Break | Lets go of the joints when the pull is too strong | `force` in newton. A thing that hangs still pulls with about 10 for each kilogram |
 | Particles | Smoke, sparks, water | See **Make particles** below |
 | JointDrive | Moves a Configurable joint to a place or keeps it at a speed | `axis` and `how`. `target` while `channel` is on, and `other` while it is off, in meters or degrees. `force`. See **Joints** in [Studio-developer.md](Studio-developer.md) |
-| Cord | Draws the Rope joints of its object. A rope that is longer than the way hangs down | `width` in meters, `red`, `green`, `blue` |
+| Cord | Draws the Rope joints of its object. A rope that is longer than the way hangs down | `width` in meters, `red`, `green`, `blue`. With `bend` it swings while the game plays, and a slack rope lies on what is below it. A tight one goes straight, also through a corner |
+| Water | The box of the object is water with waves, foam at the shore and reflections. Dynamic bodies float in it. A player can swim in it with **WaterVolumeComponent** on the same object | `height` and `length` of the waves, `speed`, `clear`: meters that you can see into it, `foam`, `lift`: more than 1 lets things float, `drag` |
+| Decal | Puts the material of the object on what is behind it, such as a stain or a sign. The object is the box that it reaches. It goes along the blue axis | `opacity` |
+| Road | A road through the children of the object, in their order. It lies on the terrain. It does not make the terrain level, and has no body: things drive on the ground below it | `width`, `loop` |
+| Cloth | A sheet that hangs, folds and lies over bodies. Use the shape **Square** for the object | `hangs`: the top side, the left side as a flag, or the top corners. `wind`, `turn`, `weight`, `stiff`, `detail` |
+| Vehicle | Wheels with springs, a motor and gears. The object is a Dynamic body, and the objects below it without a body, with the name **Wheel**, are the wheels. Its text can give another name. **MountRiderComponent** on the same object lets the player drive. It keeps the numbers `speed` (km/h) and `gear` | `speed`, `torque`, `brake`, `steer`, `grip`, `spring`, `travel`, `radius`, `drives`: back, front or all, `channel` |
+| ExtraSound | One more sound of the object, beside its own. Add it again for more | The file, `start`, `loop`, `channel`, `volume`, `reach`, `vary` |
 | BoneLimit | Another limit for one bone of a Ragdoll. Use one for each bone | The bone, `bend` and `twist` in degrees |
 | BoneFollow | Follows a bone of the character that it is below, such as a sword in a hand or a Lamp on a helmet | The bone. Make the object a child of the character, and put it in its place while the character stands in its rest pose |
 | Portrait | The picture of a person who speaks in a Story | A square picture file. Put it on the object that a **Say** or **Choose** step names |
 | Ragdoll | An imported character falls with loose limbs | See **Let a character fall** below |
 | Navigation, Agent, Obstacle, Link | Characters find their way around walls and closed doors | See **Let a character find its way** below |
-| Canvas, Image, Text, Button, Slider, Toggle | Menus and scores over the picture | See **Make a menu** below |
+| Canvas, Image, Text, Button, Slider, Toggle, Entry | Menus and scores over the picture | See **Make a menu** below |
 | Story | Dialogue, answers, goals on the map, and what they change | See **Write a story** below |
 | Language | The words of the game in other languages | See **Translate a game** below |
 
@@ -594,7 +600,7 @@ A story is a graph of steps in a `.story` file. The example is the level `Story`
 1. Make an empty object and add **Canvas**. Its `width` and `height` are the units for all that is in it. The picture grows and shrinks with the window.
 2. Make objects below it, and add Image, Text, Button, Slider or Toggle. Each one is placed in its parent: `anchor_x` 0 is the left side, 0.5 the middle, 1 the right side. `x` and `y` move it from there. `fill_x` and `fill_y` make it as large as the parent.
 3. For a menu, turn on `menu`. The mouse is free and the player stands still. Turn on `key` to open and close it with Tab, or set `channel` to open it from a Switch.
-4. Connect it to the game. A Button and a Toggle turn a channel on. A Slider changes the kept number with its name, and scripts read it with `world->kept("name")`.
+4. Connect it to the game. A Button and a Toggle turn a channel on. A Slider changes the kept number with its name, and scripts read it with `world->kept("name")`. An **Entry** is a line that the player writes, such as a name. If its name is `hero`, write `{hero}` in a Text to show the words. The number `hero` is how many letters it has.
 5. To show a number, write its name in braces in a text: `{coins}`, or `{setting.sound%}` for percent.
 
 - To make a list that scrolls, add an **Image** and set `scroll` to 1. Put the buttons and texts of the list below it, one under the other with `anchor_y` 0. What does not fit is cut at its edges. The mouse wheel, the arrow keys and the bar at its right side move the list. While you edit, all of the list shows.

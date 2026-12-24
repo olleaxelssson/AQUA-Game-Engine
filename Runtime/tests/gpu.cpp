@@ -350,6 +350,86 @@ void exercise(const char* root, std::filesystem::path runtime) {
             CHECK(at(tinted, .5f, 0) == 0 && at(tinted, .5f, 1) == at(plain, .5f, 1));
             post.tint = 0xffffff;
         }
+        { // Water, a decal, a road, and the passes that only run when they are used.
+            Object floor, pole;
+            floor.name = "Floor", floor.transform.position = {0, -3, 6}, floor.transform.scale = {30, 1, 30}, floor.material.color = 0xc0c0c0, floor.material.roughness = .9f;
+            pole.name = "Pole", pole.transform.position = {1.5f, 0, 6}, pole.transform.scale = {.5f, 8, .5f}, pole.material.color = 0xff8040;
+            room.objects = {floor, pole}, room.lights = {{.type = Light::Type::Directional, .direction = unit(Vec3{.3f, -1, .4f}), .color = 0xffffff, .intensity = 1}};
+            room.horizon = room.zenith = 0x304060;
+            Camera eye;
+            eye.eye = {0, 2, 0}, eye.target = {0, -1.5f, 6};
+            const auto sun = room.sun;
+            const auto dry = view(eye);
+            const auto passes = stats.passes;
+            Object lake;
+            lake.name = "Lake", lake.transform.position = {0, -1.5f, 6}, lake.transform.scale = {20, 2, 20}, lake.material.color = 0x103840, lake.material.roughness = .05f, lake.cast = false;
+            lake.components = {{"Water", {{"height", .3f}, {"length", 4}}}};
+            room.objects.push_back(lake);
+            const auto wet = view(eye);
+            CHECK(stats.passes > passes);
+            light.air({.seconds = 1.5});
+            const auto moving = view(eye);
+            light.air({});
+            const auto covers = changed(dry, wet), waves = changed(wet, moving);
+            std::cout << "water covers/moves " << covers << " " << waves << "\n";
+            CHECK(covers > sizePx * sizePx / 4 && waves > 1000);
+            room.objects.pop_back();
+            Object mark;
+            mark.name = "Mark", mark.transform.position = {-1, -2.5f, 5}, mark.transform.scale = {2, 2, 1}, mark.transform.rotation.x = -pi / 2, mark.material.color = 0x20ff20;
+            mark.model = "@box", mark.components = {{"Decal", {}}};
+            room.objects.push_back(mark);
+            const auto marked = view(eye);
+            int green = 0, others = 0;
+            for (size_t i = 0; i < marked.size(); i += 4)
+                if (std::abs(marked[i] - dry[i]) + std::abs(marked[i + 1] - dry[i + 1]) > 12)
+                    (marked[i + 1] > marked[i] + 20 ? green : others)++;
+            std::cout << "decal green/other pixels " << green << " " << others << "\n";
+            CHECK(green > 200 && green < sizePx * sizePx / 4 && others < green / 5);
+            room.objects.pop_back();
+            Object road;
+            road.name = "Road", road.model.clear(), road.material.color = 0x202020, road.components = {{"Road", {{"width", 2}}}};
+            room.objects.push_back(road);
+            for (float x : {-8.f, 0.f, 8.f}) {
+                Object point;
+                point.model.clear(), point.parent = 2, point.transform.position = {x, -2.45f, 5};
+                room.objects.push_back(point);
+            }
+            const auto road1 = view(eye);
+            const auto paved = changed(dry, road1);
+            std::cout << "road " << paved << "\n";
+            CHECK(paved > 500 && paved < sizePx * sizePx / 2);
+            room.objects.resize(2);
+            const auto again = view(eye);
+            CHECK(changed(dry, again) == 0);
+            post.focus = 2, post.blur = 1;
+            const auto near1 = view(eye);
+            const auto soft = changed(dry, near1);
+            post.focus = 0;
+            room.sunlight = 3, room.sun = unit(Vec3{.2f, .5f, 1}), room.shadows = true;
+            const auto clear = view(eye);
+            post.shafts = 4, post.fog = .02f;
+            const auto air = view(eye);
+            const auto rays = changed(clear, air);
+            post.shafts = post.fog = 0;
+            post.adapt = 1;
+            auto mean = [&] {
+                const float how = std::exchange(post.adapt, 0.f);
+                view(eye), post.adapt = how; // The eye begins anew, so that the test does not wait.
+                auto p = view(eye);
+                double sum = 0;
+                for (size_t i = 0; i < p.size(); i += 4)
+                    sum += p[i + 1];
+                return sum / double(p.size() / 4);
+            };
+            const double day = mean();
+            room.sunlight = .05f, room.lights.clear(), room.zenith = room.horizon = 0x040608;
+            const double adapted = mean();
+            post.adapt = 0;
+            const double night = mean();
+            std::cout << "blurred " << soft << ", shafts " << rays << ", brightness by day/adapted at night/not adapted " << day << " " << adapted << " " << night << "\n";
+            CHECK(soft > 300 && rays > 500 && adapted > night * 1.3 && adapted < day);
+            room.sunlight = 0, room.sun = sun, room.zenith = room.horizon = 0x000000;
+        }
         { // A lamp in a 2D level: dark behind what stops it, and not beside that.
             auto night = flatLevel(Plane::Side);
             std::swap(room, night);

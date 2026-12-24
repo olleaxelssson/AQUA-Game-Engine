@@ -701,7 +701,12 @@ class Player : public entry::AppI {
             ScreenInput in{float(pointer.m_mx), float(pointer.m_my), pointer.m_buttons[entry::MouseButton::Left] != 0};
             in.wheel = float(wheel);
             in.along = -edge("ahead", along), in.across = edge("side", across);
-            in.accept = actions.pressed("accept"), in.back = actions.pressed("back"), in.screen = actions.pressed("screen");
+            while (auto* letter = inputGetChar())
+                in.typed.append(reinterpret_cast<const char*>(letter), strnlen(reinterpret_cast<const char*>(letter), 4));
+            const bool typing = screens.typing();
+            if (typing)
+                in.along = in.across = 0; // W, A, S and D are letters.
+            in.accept = typing ? in.typed.find('\r') != std::string::npos : actions.pressed("accept"), in.back = actions.pressed("back"), in.screen = actions.pressed("screen");
             screenClosed = in.back && screens.closes(); // This press of Esc is for the screen.
             auto controlList = parts->controls();
             shapes = controlList.empty() ? (screens = {}, std::vector<ScreenShape>{})
@@ -743,6 +748,7 @@ class Player : public entry::AppI {
         physics->matrices(places);
         gpu->sprites(parts->pictures(places, camera, aspect));
         gpu->lamps(parts->lamps(places));
+        gpu->meshes(parts->meshes());
         if (posesAt && frame == posesAt)
             writePoses("poses.txt", level, places);
         if (ready)

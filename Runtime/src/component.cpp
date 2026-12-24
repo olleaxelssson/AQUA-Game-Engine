@@ -6,6 +6,7 @@
 #include <engine/math.hpp>
 #include <engine/navigation.hpp>
 #include <engine/states.hpp>
+#include <engine/surface.hpp>
 #include <bx/math.h>
 #include <charconv>
 namespace engine {
@@ -16,6 +17,7 @@ std::vector<ComponentType> walkTypes();                     // navigation.cpp
 std::vector<ComponentType> flatTypes();                     // flat.cpp
 std::vector<ComponentType> storyTypes();                    // story.cpp
 std::vector<ComponentType> wordTypes();                     // words.cpp
+std::vector<ComponentType> surfaceTypes();                  // surface.cpp
 namespace {
 using Needs = ComponentType::Needs;
 Vec3 vector(const Component& c) { return {c.values.at("x"), c.values.at("y"), c.values.at("z")}; }
@@ -340,7 +342,7 @@ struct Stater : Behaviour { // Runs a StateGraph.
     explicit Stater(const Component& c) : face(c.values.at("face") > 0) {
         if (c.file.empty())
             throw std::runtime_error("Choose the .states file, or make one in Tools > State graph.");
-        graph = StateGraph::load(c.file), now = graph.states[0].id;
+        graph = StateGraph::load(c.file).flat(c.file), now = graph.states[0].id;
     }
     void start() override {
         for (auto* other : {"Walk", "Animate"})
@@ -539,6 +541,31 @@ struct Day : Behaviour {
     std::vector<float> save() const override { return {hour}; }
     void load(const std::vector<float>& v) override { hour = v.at(0), update(0); }
 };
+SoundSource soundOf(const Component& c) {
+    return {c.file, SoundSource::Start(int(valueOf(c, "start", 0))), valueOf(c, "loop", 0) > 0, int(valueOf(c, "channel", 1)), valueOf(c, "volume", 1), valueOf(c, "reach", 20), valueOf(c, "vary", 0)};
+}
+struct ExtraSound : Behaviour { // Sounds plays it.
+    SoundSource sound;
+    bool was = false; // Its channel, or that the start is over.
+    explicit ExtraSound(const Component& c) : sound(soundOf(c)) {}
+    void start() override {
+        if (sound.file.empty())
+            throw std::runtime_error("Choose a sound file");
+    }
+    void update(float) override {
+        if (sound.start == SoundSource::Start::Touch)
+            return;
+        const bool now = sound.start == SoundSource::Start::Play || world->on(sound.channel);
+        if (now != std::exchange(was, now) && (now || sound.loop))
+            world->playMore(self, slot + 1, now ? 1.f : 0.f);
+    }
+    void touch(size_t, bool begin) override {
+        if (begin && sound.start == SoundSource::Start::Touch)
+            world->playMore(self, slot + 1, 1);
+    }
+    std::vector<float> save() const override { return {was && !sound.loop ? 1.f : 0.f}; }
+    void load(const std::vector<float>& v) override { was = v.at(0) > 0; }
+};
 struct Muffle : Behaviour {
     float through;
     explicit Muffle(const Component& c) : through(c.values.at("through")) {}
@@ -596,7 +623,41 @@ struct JointDrive : Behaviour {
 struct Cord : Behaviour {
     Component settings;
     Particles now;
+    std::map<size_t, SoftBody> ropes; // By joint, when they bend.
+    static constexpr uint32_t pieces = 24;
     explicit Cord(const Component& c) : settings(c) {}
+    void update(float dt) override {
+        if (settings.values.at("bend") <= 0 || world->plane() != Plane::None)
+            return;
+        std::set<size_t> there;
+        for (auto& end : world->physics().joints()) {
+            if (end.object != self)
+                continue;
+            auto& j = world->object(self).joints[end.joint];
+            if (j.type != BodyJoint::Type::Rope)
+                continue;
+            there.insert(end.joint);
+            auto it = ropes.find(end.joint);
+            if (it == ropes.end()) {
+                SoftBody::Shape shape{.held = {0, pieces}, .through = {self}, .mass = .5f, .radius = std::max(.01f, settings.values.at("width") / 2), .damping = .6f};
+                if (j.to >= 0)
+                    shape.through.push_back(size_t(j.to));
+                const float piece = length(j.rope) / pieces;
+                for (uint32_t k = 0; k <= pieces; k++) {
+                    shape.points.push_back(mix(end.on, end.other, float(k) / pieces));
+                    if (k)
+                        shape.edges.push_back({k - 1, k, 0});
+                    if (k && k < pieces)
+                        shape.tethers.push_back({0, k, piece * float(k)}), shape.tethers.push_back({pieces, k, piece * float(pieces - k)});
+                }
+                it = ropes.try_emplace(end.joint, world->physics(), self, shape).first;
+            }
+            const auto points = it->second.points();
+            for (auto [k, to] : {std::pair{size_t(0), end.on}, {size_t(pieces), end.other}})
+                it->second.velocity(k, (to - points[k].at) * (1 / dt));
+        }
+        std::erase_if(ropes, [&](auto& r) { return !there.contains(r.first); });
+    }
     void start() override {
         auto& joints = world->object(self).joints;
         if (std::none_of(joints.begin(), joints.end(), [](auto& j) { return j.type == BodyJoint::Type::Rope; }))
@@ -607,6 +668,11 @@ struct Cord : Behaviour {
         for (auto& end : world->physics().joints()) // Not those that Break has removed.
             if (auto& j = world->object(end.object).joints[end.joint]; end.object == self && j.type == BodyJoint::Type::Rope) {
                 auto one = cord(settings, end.on, end.other, world->plane() == Plane::Above ? 0 : length(j.rope));
+                if (auto it = ropes.find(end.joint); it != ropes.end()) {
+                    const auto points = it->second.points();
+                    for (size_t k = 0; k < pieces && k < one.all.size(); k++)
+                        one.all[k].position = (points[k].at + points[k + 1].at) * .5f, one.all[k].velocity = points[k + 1].at - points[k].at;
+                }
                 one.all.insert(one.all.end(), now.all.begin(), now.all.end()), now = std::move(one);
             }
         return &now;
@@ -871,7 +937,8 @@ std::vector<ComponentType>& types() {
          makeBehaviour<Remember>},
         {"Region",
          "Loads the objects of another level around this place while the player is near",
-         {{"distance", 100, 1, 100000, false, "Meters to the player, level. More than half the size of the region and what the player can see."}},
+         {{"distance", 100, 1, 100000, false, "Meters to the player, level. More than half the size of the region and what the player can see."},
+          {"far", 0, 0, 100000, false, "Meters where a simple picture of the region shows until it loads. 0: nothing does"}},
          Needs::Nothing,
          makeBehaviour<Region>,
          ".level"},
@@ -891,6 +958,16 @@ std::vector<ComponentType>& types() {
           {"clouds", 0, 0, 1, false, "The part of the sky that they cover. For clouds without rain, set rain to 0"}},
          Needs::Nothing,
          makeBehaviour<Weather>},
+        {.name = "ExtraSound",
+         .help = "One more sound of this object. It can have many",
+         .fields = {{"start", 0, 0, 2, true, "When it plays", "From the start\0When something hits it\0With a channel\0"},
+                    {"loop", 0, 0, 1, true, "It repeats, until its channel goes off"},
+                    {"channel", 1, 1, 64, true, "With a channel: this one"},
+                    {"volume", 1, 0, 1, false, ""},
+                    {"reach", 20, 0, 10000, false, "Meters to silence. 0: equally loud everywhere, for music"},
+                    {"vary", 0, 0, .5f, false, "Each start is up to this part higher or lower"}},
+         .make = makeBehaviour<ExtraSound>,
+         .file = ".wav.mp3.m4a.flac"},
         {"Muffle",
          "Walls between the player and a sound make it quieter and dull. One object does it for all sounds of the level that have a reach",
          {{"through", .3f, 0, 1, false, "The volume behind a wall. Static bodies are walls"}},
@@ -943,7 +1020,8 @@ std::vector<ComponentType>& types() {
         {"Cord",
          "Draws the ropes of this object. A rope that is longer than the way hangs down",
          {{"width", .04f, .005f, 2, false, "Meters across"},
-          {"red", .35f, 0, 1, false, "Its color"}, {"green", .24f, 0, 1, false, "Its color"}, {"blue", .13f, 0, 1, false, "Its color"}},
+          {"red", .35f, 0, 1, false, "Its color"}, {"green", .24f, 0, 1, false, "Its color"}, {"blue", .13f, 0, 1, false, "Its color"},
+          {"bend", 0, 0, 1, true, "While it plays it swings, and lies over what is in its way. It pulls straight, also around a corner"}},
          Needs::Joined,
          makeBehaviour<Cord>},
         {"Break",
@@ -1012,7 +1090,7 @@ std::vector<ComponentType>& types() {
          Needs::Nothing,
          makeBoneFollow},
     };
-    static const bool more = (std::ranges::move(walkTypes(), std::back_inserter(list)), std::ranges::move(screenTypes(), std::back_inserter(list)), std::ranges::move(flatTypes(), std::back_inserter(list)), std::ranges::move(storyTypes(), std::back_inserter(list)), std::ranges::move(wordTypes(), std::back_inserter(list)), true);
+    static const bool more = (std::ranges::move(walkTypes(), std::back_inserter(list)), std::ranges::move(screenTypes(), std::back_inserter(list)), std::ranges::move(flatTypes(), std::back_inserter(list)), std::ranges::move(storyTypes(), std::back_inserter(list)), std::ranges::move(wordTypes(), std::back_inserter(list)), std::ranges::move(surfaceTypes(), std::back_inserter(list)), true);
     (void)more;
     return list;
 }
@@ -1787,6 +1865,7 @@ void Components::play(size_t object, float volume, float from, float pitch) {
         throw std::invalid_argument("The object has no sound: " + data->level.objects[object].name);
     data->heard.push_back({object, std::clamp(volume, 0.f, 1.f), false, std::max(from, 0.f), std::clamp(pitch, .1f, 4.f)});
 }
+void Components::playMore(size_t object, size_t slot, float volume) { data->heard.push_back({.object = object, .volume = volume, .slot = slot}); }
 void Components::loudness(size_t object, float volume, float pitch) {
     data->heard.push_back({object, std::clamp(volume, 0.f, 1.f), true, 0, pitch > 0 ? std::clamp(pitch, .1f, 4.f) : 0});
 }
@@ -2007,6 +2086,32 @@ std::vector<Particles> Components::particles() const {
             });
     return out;
 }
+std::map<size_t, std::vector<LitVertex>> Components::meshes() const {
+    std::map<size_t, std::vector<LitVertex>> out;
+    for (auto& p : data->parts)
+        if (!data->hidden.contains(p.object))
+            data->run(p, [&](Behaviour& b) {
+                if (auto* now = b.mesh(); now && !now->empty())
+                    out[p.object] = *now;
+            });
+    return out;
+}
+std::optional<float> Components::water(Vec3 at) const {
+    for (size_t i = 0; i < size(); i++)
+        if (auto* c = object(i).components.empty() ? nullptr : findComponent(object(i), "Water"))
+            if (auto top = waterOver(*c, pose(i), at, data->air.seconds))
+                return top;
+    return {};
+}
+std::vector<std::pair<size_t, SoundSource>> soundsOf(const Object& o) {
+    std::vector<std::pair<size_t, SoundSource>> out;
+    if (!o.sound.file.empty())
+        out.emplace_back(0, o.sound);
+    for (size_t k = 0; k < o.components.size(); k++)
+        if (auto& c = o.components[k]; c.type == "ExtraSound" && !c.file.empty())
+            out.emplace_back(k + 1, soundOf(c));
+    return out;
+}
 std::vector<Sprites> Components::pictures(std::span<const Matrix> poses, const Camera& camera, float aspect) const {
     return sprites(data->level, poses, camera, aspect, data->hidden);
 }
@@ -2081,8 +2186,8 @@ std::vector<std::pair<size_t, Control*>> Components::controls() const {
     data->showMarks();
     for (auto& c : data->markParts)
         out.emplace_back(next++, &c);
-    for (auto& [object, c] : out) // A Slider has a name there, which nobody sees.
-        c->said = data->words && c->kind != Control::Kind::Slider ? say(c->settings.text) : std::string{};
+    for (auto& [object, c] : out) // A Slider and an Entry have a name there, which nobody sees.
+        c->said = data->words && c->kind != Control::Kind::Slider && c->kind != Control::Kind::Entry ? say(c->settings.text) : std::string{};
     return out;
 }
 void Components::hold(size_t object, std::vector<Matrix> nodes, float part) {

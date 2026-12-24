@@ -4,7 +4,7 @@
 #include <format>
 #include <set>
 namespace engine {
-static constexpr const char* kinds[]{"Canvas", "Image", "Text", "Button", "Slider", "Toggle"};
+static constexpr const char* kinds[]{"Canvas", "Image", "Text", "Button", "Slider", "Toggle", "Entry"};
 std::optional<Control::Kind> controlKind(const std::string& name) {
     auto it = std::find(std::begin(kinds), std::end(kinds), name);
     return it == std::end(kinds) ? std::nullopt : std::optional(Control::Kind(it - std::begin(kinds)));
@@ -34,6 +34,23 @@ bool hasSlider(const Level& level, const std::string& name) {
         return std::any_of(o.components.begin(), o.components.end(), [&](auto& c) { return c.type == "Slider" && c.text == name; });
     });
 }
+static size_t lettersIn(const std::string& s) {
+    return size_t(std::count_if(s.begin(), s.end(), [](char c) { return (c & 0xc0) != 0x80; }));
+}
+std::string keptWords(const std::map<std::string, float>& kept, const std::string& name) {
+    std::string out;
+    for (int i = 0;; i++) {
+        auto it = kept.find(name + "." + std::to_string(i));
+        const auto c = it == kept.end() || !(it->second >= 1 && it->second < 0x110000) ? 0u : uint32_t(it->second);
+        if (!c)
+            return out;
+        constexpr uint32_t lead[]{0, 0xc0, 0xe0, 0xf0};
+        const int more = c < 0x80 ? 0 : c < 0x800 ? 1 : c < 0x10000 ? 2 : 3;
+        out += char(lead[more] | (c >> 6 * more));
+        for (int k = more - 1; k >= 0; k--)
+            out += char(0x80 | (c >> 6 * k & 0x3f));
+    }
+}
 std::string fillText(const std::string& text, const std::map<std::string, float>& kept) {
     std::string out;
     for (size_t at = 0; at < text.size();) {
@@ -46,6 +63,10 @@ std::string fillText(const std::string& text, const std::map<std::string, float>
         const bool percent = name.ends_with('%');
         if (percent)
             name.pop_back();
+        if (kept.contains(name + ".0")) {
+            out += keptWords(kept, name), at = end + 1;
+            continue;
+        }
         auto it = kept.find(name);
         const float v = it == kept.end() ? 0 : it->second;
         out += percent ? std::format("{:.0f}%", v * 100) : std::format("{:g}", std::round(double(v) * 100) / 100);
@@ -202,6 +223,7 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
         to = std::clamp(whole(c) ? std::round(to) : to, low, high);
         c.changed |= to != c.value, c.value = to;
     };
+    bool cut = false;
     auto step = [&](int by) {
         auto it = std::find_if(list.begin(), list.end(), [&](auto* p) { return p->control == focus; });
         if (it != list.end())
@@ -217,12 +239,27 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
         active = nullptr;
     }
     wasDown = in.down;
+    if (focus && focus->kind == Kind::Entry)
+        for (char c : in.typed) {
+            auto& t = focus->typed;
+            const bool begins = (c & 0xc0) != 0x80;
+            if (c == '\b') {
+                while (!t.empty() && (t.back() & 0xc0) == 0x80)
+                    t.pop_back();
+                if (!t.empty())
+                    t.pop_back();
+                focus->changed = true;
+            } else if (uint8_t(c) >= 32 && c != 127 && (begins ? lettersIn(t) < size_t(focus->of("most")) : !cut))
+                t += c, focus->changed = true, cut = false;
+            else if (begins)
+                cut = true; // The rest of this letter does not fit either.
+        }
     if (in.along)
         step(in.along);
     if (in.across && focus)
         focus->kind == Kind::Slider ? slide(*focus, focus->value + float(in.across) * (whole(*focus) ? 1.f : (focus->of("high") - focus->of("low")) * .05f)) : step(in.across);
     if (in.accept && focus)
-        click(*focus);
+        focus->kind == Kind::Entry ? step(1) : click(*focus);
     // Lists show their new place in the next frame.
     std::set<Control*> turned; // One wheel moves each list one time.
     for (auto& [b, p] : all) {
@@ -285,6 +322,13 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
             words(p.x, p.w, 1, light ? Color{0, 0, 0} : Color{1, 1, 1});
             break;
         }
+        case Kind::Entry: {
+            box(p.x, p.y, p.w, p.h, {.09f, .1f, .13f}, opacity, 4);
+            ring(p.x, p.y, p.w, p.h);
+            const float edge = 10 * p.scale;
+            out.push_back({ScreenShape::Kind::Text, p.x + edge, p.y, std::max(0.f, p.w - 2 * edge), p.h, color, opacity, c.of("size") * p.scale, 0, c.typed + (lit ? "|" : "")});
+            break;
+        }
         case Kind::Slider: {
             const float range = c.of("high") - c.of("low"), part = range != 0 ? (c.value - c.of("low")) / range : 0, thick = p.h * .3f;
             box(p.x, p.y + (p.h - thick) / 2, p.w, thick, {.2f, .22f, .26f}, opacity, 3);
@@ -323,6 +367,24 @@ struct Screen : Behaviour {
             hold(c.value > 0);
         if (c.kind == Control::Kind::Slider && !c.settings.text.empty() && c.settings.text != "setting.language") // The Language keeps that one.
             c.value = world->kept(c.settings.text, c.value), world->keep(c.settings.text, c.value);
+        if (c.kind == Control::Kind::Entry) {
+            if (c.settings.text.empty())
+                throw std::runtime_error("Write the name for its words");
+            c.typed = keptWords(world->kept(), c.settings.text);
+            write();
+        }
+    }
+    void write() {
+        int n = 0;
+        for (size_t i = 0; i < c.typed.size();) {
+            const auto lead = uint8_t(c.typed[i++]);
+            uint32_t letter = lead < 0x80 ? lead : lead < 0xe0 ? lead & 0x1f : lead < 0xf0 ? lead & 0xf : lead & 7;
+            while (i < c.typed.size() && (c.typed[i] & 0xc0) == 0x80)
+                letter = letter << 6 | uint32_t(c.typed[i++] & 0x3f);
+            world->keep(c.settings.text + "." + std::to_string(n++), float(letter));
+        }
+        world->keep(c.settings.text + "." + std::to_string(n), 0);
+        world->keep(c.settings.text, float(n)); // How many, for conditions.
     }
     void update(float) override {
         const int clicks = std::exchange(c.clicks, 0);
@@ -333,6 +395,10 @@ struct Screen : Behaviour {
             break;
         case Control::Kind::Button:
             hold(c.of("stays") > 0 ? sends != (clicks % 2 == 1) : clicks > 0); // Else on for one step.
+            break;
+        case Control::Kind::Entry:
+            if (std::exchange(c.changed, false))
+                write();
             break;
         case Control::Kind::Toggle: hold(c.value > 0); break;
         case Control::Kind::Slider:
@@ -377,7 +443,7 @@ std::vector<ComponentType> screenTypes() {
     const Color blue{.13f, .45f, .62f};
     auto make = makeBehaviour<Screen>;
     using Needs = ComponentType::Needs;
-    return {{"Canvas", "A screen over the picture. Objects below it can have an Image, Text, Button, Slider or Toggle.",
+    return {{"Canvas", "A screen over the picture. Objects below it can have an Image, Text, Button, Slider, Toggle or Entry.",
              {{"width", 1280, 100, 10000, false, "Units across a window of the same shape. All below it grows and shrinks with the window."},
               {"height", 720, 100, 10000, false, "Units down"},
               {"channel", 0, 0, 64, true, "Shows while this channel is on. 0 and no key: always."},
@@ -395,6 +461,8 @@ std::vector<ComponentType> screenTypes() {
              with(240, 28, {{"low", 0, -10000, 10000, false, "At the left end"}, {"high", 1, -10000, 10000, false, "At the right end"}, {"value", .5f, -10000, 10000, false, "When nothing kept the number yet"}}, blue),
              Needs::Nothing, make, "", true},
             {"Toggle", "Keeps a channel on or off. In a Canvas with menu on.",
-             with(240, 32, {size, {"channel", 0, 0, 64, true, "On while this is on"}, {"on", 0, 0, 1, true, "From the start"}}, blue), Needs::Nothing, make, "", true}};
+             with(240, 32, {size, {"channel", 0, 0, 64, true, "On while this is on"}, {"on", 0, 0, 1, true, "From the start"}}, blue), Needs::Nothing, make, "", true},
+            {"Entry", "A line that the player writes, such as a name. Its text is the name that keeps it: {name} shows it, and the number name is how many letters it has. In a Canvas with menu on.",
+             with(320, 44, {size, {"most", 20, 1, 100, true, "Letters"}}), Needs::Nothing, make, "", true}};
 }
 } // namespace engine

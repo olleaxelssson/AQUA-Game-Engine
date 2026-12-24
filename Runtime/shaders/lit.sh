@@ -41,6 +41,21 @@ float trackAt(vec2 p,float height){
 SAMPLER2D(s_visible,8); // The depth that the prepass wrote.
 #endif
 #endif
+#ifdef WATER
+#define OVER 1
+#include "water.sh"
+#endif
+#ifdef DECAL
+#define OVER 1
+uniform mat4 u_normalMtx; // From the world to the decal.
+uniform vec4 u_decalWay;  // The way that it is thrown.
+uniform vec4 u_decal;     // xy its size in meters, z the size of a pixel one meter away, w how much covers
+#endif
+#ifdef OVER // Drawn after the scene. For water, s_base is the scene.
+SAMPLER2D(s_visible,8);   // The depth of the scene.
+uniform vec4 u_depthProj; // z P22, w P32
+float ahead(float d){return u_depthProj.w/((u_shadowInfo.y>0.5?d*2.0-1.0:d)-u_depthProj.z);}
+#endif
 float spot(vec2 p){
     vec2 i=floor(p),f=fract(p);
     f=f*f*(3.0-2.0*f);
@@ -68,6 +83,32 @@ vec3 ground(vec2 uv, vec2 dx, vec2 dy){
 }
 #endif
 
+#ifdef WATER
+float ripple(vec2 p){return noise(p+vec2(u_waterMore.x*0.9,0.0))+noise(p*1.7-vec2(0.0,u_waterMore.x*1.1));}
+vec3 waterNormal(vec2 p,float far){
+    vec4 slope=waveHeight()*cos(wavePhase(p))*6.283185/waveLength()*saturate(waveLength()*40.0/max(far,0.1));
+    vec2 s=vec2(dot(slope,vec4(0.9553,0.6216,0.3624,-0.4161)),dot(slope,vec4(0.2955,-0.7833,0.9320,0.9093)));
+    vec2 q=p*2.3;
+    float r=ripple(q);
+    s+=vec2(ripple(q+vec2(0.1,0.0))-r,ripple(q+vec2(0.0,0.1))-r)*(0.35+saturate(u_water.x*4.0)*0.65)*(1.0-smoothstep(20.0,90.0,far));
+    return normalize(vec3(-s.x,1.0,-s.y));
+}
+// What the picture of the scene shows in this direction. a: 0 where it does not.
+vec4 mirrored(vec3 from,vec3 way){
+    float t=0.25;
+    for(int i=0;i<32;i++){
+        vec4 c=mul(u_viewProj,vec4(from+way*t,1.0));
+        if(c.w<=0.0) break;
+        vec2 uv=vec2(c.x,c.y*u_shadowInfo.x)/c.w*0.5+0.5;
+        vec2 edge=min(uv,1.0-uv);
+        if(min(edge.x,edge.y)<=0.0) break;
+        float past=c.w-ahead(texture2DLod(s_visible,uv,0.0).r);
+        if(past>0.0&&past<max(0.5,t*0.4)) return vec4(texture2DLod(s_base,uv,0.0).rgb,smoothstep(0.0,0.08,min(edge.x,edge.y)));
+        t*=1.2;
+    }
+    return vec4_splat(0.0);
+}
+#endif
 vec3 brdf(vec3 n,vec3 v,vec3 l,vec3 albedo,float metal,float rough){
     vec3 h=normalize(v+l);
     float nv=max(dot(n,v),0.001);
@@ -137,7 +178,47 @@ float sunShadow(vec3 world,vec3 n,vec3 l,int c){
     return vis;
 }
 void main(){
-#ifdef IMPOSTOR
+    float cover=1.0;
+#ifdef OVER
+    vec2 here=gl_FragCoord.xy*u_viewTexel.xy;
+    float seen=texture2DLod(s_visible,here,0.0).r;
+#endif
+#ifdef DECAL
+    vec4 place=mul(u_invViewProj,vec4(here.x*2.0-1.0,(here.y*2.0-1.0)*u_shadowInfo.x,u_shadowInfo.y>0.5?seen*2.0-1.0:seen,1.0));
+    vec3 world=place.xyz/place.w;
+    vec3 n=normalize(cross(dFdx(world),dFdy(world))+vec3(0.0,1e-9,0.0));
+    if(dot(n,u_eyeRough.xyz-world)<0.0) n=-n;
+    vec3 local=mul(u_normalMtx,vec4(world,1.0)).xyz;
+    if(seen>=1.0||max(abs(local.x),max(abs(local.y),abs(local.z)))>0.5) discard;
+    vec2 foot=u_decal.z*length(world-u_eyeRough.xyz)/u_decal.xy;
+    vec4 picture=texture2DGrad(s_base,vec2(local.x+0.5,0.5-local.y),vec2(foot.x,0.0),vec2(0.0,foot.y));
+    cover=picture.a*u_decal.w*smoothstep(0.15,0.45,-dot(n,u_decalWay.xyz)); // Not on the sides of things, and not on their backs.
+    vec3 base=pow(picture.rgb,vec3_splat(2.2))*v_tint.rgb;
+    vec3 orm=vec3_splat(1.0);
+    float rough=v_tint.w;
+    vec3 glow=picture.rgb;
+#elif defined(WATER)
+    vec3 world=v_world;
+    float away=length(u_eyeRough.xyz-world);
+    vec3 n=waterNormal(world.xz,away);
+    float mine=ahead(gl_FragCoord.z),deep=ahead(seen)-mine;
+    vec2 bent=here+n.xz*0.12*saturate(deep*0.5)/(1.0+mine*0.15);
+    float other=ahead(texture2DLod(s_visible,bent,0.0).r)-mine;
+    if(other<0.0) bent=here; // That is in front of the water.
+    else deep=other;
+    deep*=away/max(mine,0.001);
+    vec3 through=texture2DLod(s_base,bent,0.0).rgb;
+    vec3 body=v_tint.rgb/max(max(v_tint.r,max(v_tint.g,v_tint.b)),0.001);
+    vec3 clear=exp(-max(deep,0.0)/u_water.w*(1.8-1.3*body)); // Its own color goes the farthest.
+    float foam=u_water.z*(1.0-smoothstep(0.0,0.7,deep*max(dot(n,normalize(u_eyeRough.xyz-world)),0.1)))*smoothstep(0.35,0.75,0.5*ripple(world.xz*2.1)+0.15);
+    foam=saturate(foam);
+    if(u_eyeRough.y<world.y){n=-n;clear=vec3_splat(1.0);foam=0.0;} // From below: the air is behind it.
+    clear*=1.0-foam;
+    vec3 base=mix(v_tint.rgb,vec3_splat(0.9),foam)*(1.0-clear);
+    vec3 orm=vec3(1.0,1.0,0.0);
+    float rough=mix(v_tint.w,0.9,foam);
+    vec3 glow=vec3_splat(0.0);
+#elif defined(IMPOSTOR)
     Far far=impostor(v_grid,v_world,v_norm);
     if(fadedOut(v_fade,gl_FragCoord.xy)) discard;
     vec3 world=farWorld(far,v_col0,v_col1,v_col2);
@@ -188,6 +269,7 @@ void main(){
     float ao=mix(1.0,orm.r,u_maps.y);
     float view=u_lightCount.y;
     if(view>5.5&&view<6.5){base=vec3_splat(0.5);rough=0.8;metal=0.0;} // Clay
+#ifndef WATER
     if(u_env.y+u_env.z>0.0){
         // The first lamp map looks down from above. A point a little outside the surface, so that a wall is open too.
         vec4 q=mul(u_lampVP[0],vec4(world+n*0.25+vec3(0.0,0.1,0.0),1.0));
@@ -221,6 +303,7 @@ void main(){
         metal*=1.0-snow;
         glow*=1.0-snow;
     }
+#endif
     vec3 v=normalize(u_eyeRough.xyz-world);
     vec3 l=normalize(u_sunPower.xyz);
     float vis=1.0;
@@ -235,7 +318,17 @@ void main(){
     if(u_clouds.x>0.0) vis*=1.0-0.65*cloudCover(l,cloudPlace(l,world),false); // The same place that hides the sun in the sky.
     vec3 f0=mix(vec3_splat(0.04),base,metal);
     vec2 ab=envBrdf(rough,max(dot(n,v),0.001));
-    vec3 specular=texture2DLod(s_env,equirect(reflect(-v,n)),rough*5.0).rgb*(f0*ab.x+ab.y);
+    vec3 back=reflect(-v,n);
+#ifdef WATER
+    back.y=u_eyeRough.y<world.y?back.y:abs(back.y);
+#endif
+    vec3 mirror=texture2DLod(s_env,equirect(back),rough*5.0).rgb;
+#ifdef WATER
+    vec4 scene=mirrored(world,back);
+    mirror=mix(mirror,scene.rgb,scene.a*(1.0-foam));
+    ab=vec2(0.0,0.02+0.98*pow(1.0-saturate(dot(n,v)),5.0))*(1.0-0.9*foam);
+#endif
+    vec3 specular=mirror*(f0*ab.x+ab.y);
     vec3 diffuse=max(irradiance(n),vec3_splat(0.0))*base*(1.0-metal)/3.141593;
     vec3 ambient=(diffuse+specular)*u_env.x*ao*texture2D(s_ao,gl_FragCoord.xy*u_viewTexel.xy).r;
     vec3 rgb=ambient+brdf(n,v,l,base,metal,rough)*u_sunColor.rgb*vis;
@@ -262,6 +355,9 @@ void main(){
         }
         rgb+=brdf(n,v,L,base,metal,rough)*u_lightColor[i].rgb*att;
     }
+#ifdef WATER
+    rgb+=through*clear*(1.0-ab.y);
+#endif
     rgb+=pow(glow,vec3_splat(2.2))*u_emissive.rgb;
     rgb=max(rgb,vec3_splat(0.0));
     if(u_fog.x>0.0){
@@ -284,7 +380,7 @@ void main(){
         else rgb=mix(vec3(0.45,0.9,0.85),pow(base,vec3_splat(1.0/2.2)),0.35);
     }
     if(u_maps.z>0.0)
-        gl_FragColor=vec4(rgb,1.0); // Linear HDR for the post-processing chain.
+        gl_FragColor=vec4(rgb,cover); // Linear HDR for the post-processing chain.
     else
         gl_FragColor=vec4(pow(rgb/(rgb+1.0),vec3_splat(1.0/2.2)),1.0);
 }

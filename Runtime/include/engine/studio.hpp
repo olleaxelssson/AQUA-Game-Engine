@@ -296,6 +296,9 @@ struct PostSettings {
     float contrast = 1, saturation = 1; // Of the finished picture. 1: as it is.
     float vignette = 0;                 // 0 to 1: how dark the corners are.
     Color tint = 0xffffff;              // Multiplies the finished picture.
+    float shafts = 0;                   // How much of the sunlight the air shows, between shadows. 0: none, and no pass.
+    float focus = 0, blur = .5f;        // Meters to what is sharp, and how blurred the rest is. 0: all is sharp.
+    float adapt = 0;                    // 0 to 1: how much the exposure follows the brightness of the scene, as an eye does.
     void validate() const; // Throws when a value is out of range.
     bool operator==(const PostSettings&) const = default;
 };
@@ -424,7 +427,8 @@ void mapFiles(Level& level, const std::function<std::string(const std::filesyste
 std::vector<int> duplicateObjects(Level& level, const std::vector<int>& objects);
 std::vector<int> familyOf(const Level& level, int root); // The object and all below it, in rising order.
 // Prefabs are level files with one root (index 0) and its descendants. savePrefab writes objects[root] and
-// its descendants, with the root at the origin and no prefab link. loadPrefab returns them like importGltf.
+// its descendants, with the root at the origin and no prefab link of its own. A prefab inside it stays linked in the file: a change of that file
+// also comes here. loadPrefab returns all of them like importGltf, without links.
 void savePrefab(const Level& level, int root, const std::filesystem::path& path);
 // Makes objects[root] and its descendants an instance of the file that they were just loaded from or saved to. From then on,
 // what differs from the file belongs to this instance: changed fields, new objects and removed parts.
@@ -507,7 +511,7 @@ std::vector<RecentProject> touchRecent(std::vector<RecentProject> list, const Pr
 // Brings every prefab instance up to date with its file, and keeps the instance's own changes. A part is found again by its name
 // in the file, or else by its place. Parts keep their index, and new ones come at the end.
 // With keepMissing, an instance whose file cannot be read keeps its parts and a warning is logged;
-// otherwise the error is thrown. Prefabs inside prefabs are not linked: nested links are cleared.
+// otherwise the error is thrown. What is in a prefab inside the prefab is a part of the outer one in a level.
 void refreshPrefabs(Level& level, bool keepMissing);
 // Reads a .gltf or .glb file into objects with parent indices relative to the returned list.
 // Parents come before children. Append to Level::objects and offset parent indices.
@@ -526,6 +530,8 @@ std::vector<Trunk> solidTrunks(const Object& terrain, const Level& level);
 class Physics {
     friend class Components;
     friend class Ragdoll;
+    friend class SoftBody;
+    friend class Vehicle;
     // The play session owns one mutable level. Scripts access it only through Components.
     Level& liveLevel();
     void detachBodies(const std::vector<size_t>& objects);
@@ -646,6 +652,60 @@ class Ragdoll {
     ~Ragdoll();
     std::vector<Matrix> now() const; // As Bone::now, for each.
 };
+// Points with threads between them: a cloth or a rope. Bodies push it, and it does not push them. Rays and the player go through
+// it. The Physics must outlive it.
+class SoftBody {
+    struct Data;
+    std::unique_ptr<Data> data;
+
+  public:
+    struct Shape {
+        std::vector<Vec3> points; // In the world.
+        std::vector<uint32_t> held; // Points that only velocity() moves.
+        std::vector<std::array<uint32_t, 3>> faces;
+        struct Thread {
+            uint32_t from, to;
+            float soft; // 0: it keeps its length.
+        };
+        std::vector<Thread> edges;
+        struct Tether { // At most this far from a held point.
+            uint32_t held, to;
+            float most;
+        };
+        std::vector<Tether> tethers;
+        std::vector<size_t> through; // Objects that it does not touch, such as those that it hangs from.
+        float mass = 1, radius = .02f, damping = .3f; // Kilogram for all, meters around each point.
+    };
+    SoftBody(Physics& physics, size_t object, const Shape& shape); // Collides as this object.
+    ~SoftBody();
+    struct Point {
+        Vec3 at, velocity;
+    };
+    std::vector<Point> points() const;
+    void velocity(size_t point, Vec3 meters); // In a second.
+};
+// Wheels with springs, a motor and gears under a dynamic body. Its front is its z axis. The Physics must outlive it.
+class Vehicle {
+    struct Data;
+    std::unique_ptr<Data> data;
+
+  public:
+    struct Wheel { // Two that are side by side come after each other.
+        Vec3 at; // Of its middle at rest, from the body, in meters.
+        float radius = .35f, width = .2f, travel = .25f; // travel: of its spring.
+        bool steers = false, drives = true;
+    };
+    struct Settings {
+        float speed = 40, torque = 500, brake = 1500, steer = .6f, grip = 1, spring = 1.5f; // m/s, newton meters of the motor and of each brake, radians, times, swings in a second.
+    };
+    Vehicle(Physics& physics, size_t object, const std::vector<Wheel>& wheels, const Settings& settings);
+    ~Vehicle();
+    void drive(float ahead, float right, float brake, float hand); // -1 to 1, and 0 to 1. Until the next call.
+    float speed() const; // Ahead, in m/s.
+    float turns() const; // Of the motor, in a minute.
+    int gear() const;
+    std::vector<Matrix> wheels() const; // From the body, without its scale. Their axle is the x axis.
+};
 // A capsule that walks: it slides along walls, climbs steps up to 0.35 m, stays on slopes up to 50 degrees and is
 // blocked by the bodies of a Physics scene. The scene must outlive it. The game owns gravity and jumping.
 class Character {
@@ -700,7 +760,7 @@ class Lighting {
     uint32_t drawLamps(const Level& level, std::span<const Matrix> poses, uint16_t view);
     uint32_t drawCasters(const Level& level, std::span<const Matrix> poses, uint16_t view, size_t map);
     void drawFalling(const Level& level, const Camera& camera, uint16_t view, const std::function<void()>& lights);
-    enum class Mode : uint8_t { Color, Depth, AfterDepth }; // AfterDepth: color over a prepass's depth.
+    enum class Mode : uint8_t { Color, Depth, AfterDepth, Decals, Over }; // AfterDepth: color over a prepass's depth. The last two: over the finished scene.
     Stats drawColor(const Level& level, std::span<const Matrix> poses, const Camera& camera, uint16_t width,
                     uint16_t height, uint16_t view, bool clear, bool linear, uint16_t framebuffer,
                     Mode mode = Mode::Color, uint16_t ao = UINT16_MAX, uint16_t nearest = UINT16_MAX, uint16_t behind = UINT16_MAX); // behind: the depth, for particles.
@@ -740,6 +800,7 @@ class Lighting {
     static constexpr size_t mostParticles = 16384; // In a picture. The nearest stay; Stats::dropped has the others.
     void particles(std::vector<Particles> emitters); // Until the next call.
     void sprites(std::vector<Sprites> pictures);      // The same.
+    void meshes(std::map<size_t, std::vector<LitVertex>> objects); // The same: what an object shows in place of its model, in the world. From Components.
     void lamps(std::vector<Light> lights); // For the next picture, with those of the level. The nearest stay: 16 in all.
     uint16_t pictureOf(const std::string& file) const; // The texture of a component's picture. UINT16_MAX: not there.
     // The environment part of request, for a sky that changes while the scene plays. Cheap when nothing changed. One sky is

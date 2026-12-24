@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <condition_variable>
 #include <cstring>
 #include <fstream>
 #include <future>
@@ -93,13 +94,23 @@ struct Pcm {
     uint32_t channels = 0, rate = 0;
 };
 #ifdef _WIN32
+using Microsoft::WRL::ComPtr;
+struct Com { // One for each thread that decodes. It outlives the readers.
+    HRESULT result = CoInitializeEx(nullptr, COINIT_MULTITHREADED); // Fails on a thread that chose another mode, which works too.
+    ~Com() {
+        if (SUCCEEDED(result))
+            CoUninitialize();
+    }
+};
+constexpr DWORD soundStream = DWORD(MF_SOURCE_READER_FIRST_AUDIO_STREAM);
+void check(HRESULT r, const std::filesystem::path& file) {
+    if (FAILED(r))
+        throw std::runtime_error(file.string() + ": Windows cannot decode the sound (" + std::format("{:08x}", uint32_t(r)) + ")");
+}
 // MP3, AAC and FLAC, with the decoders of Windows. Loaded by name: Windows N comes without them, and the program must still start.
-Pcm decode(const std::filesystem::path& file, const std::string& bytes) {
-    using Microsoft::WRL::ComPtr;
-    auto check = [&](HRESULT r) {
-        if (FAILED(r))
-            throw std::runtime_error(file.string() + ": Windows cannot decode the sound (" + std::format("{:08x}", uint32_t(r)) + ")");
-    };
+// rate: 0 keeps the rate and the channels of the file. Else 2 channels.
+ComPtr<IMFSourceReader> openReader(const std::filesystem::path& file, const std::string& bytes, uint32_t rate) {
+    auto check = [&](HRESULT r) { engine::check(r, file); };
     static const HMODULE platform = LoadLibraryExW(L"mfplat.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32),
                          readers = LoadLibraryExW(L"mfreadwrite.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (!platform || !readers)
@@ -108,18 +119,10 @@ Pcm decode(const std::filesystem::path& file, const std::string& bytes) {
     static const auto newType = reinterpret_cast<decltype(&MFCreateMediaType)>(GetProcAddress(platform, "MFCreateMediaType"));
     static const auto open = reinterpret_cast<decltype(&MFCreateSourceReaderFromByteStream)>(GetProcAddress(readers, "MFCreateSourceReaderFromByteStream"));
     static const auto wrap = reinterpret_cast<decltype(&MFCreateMFByteStreamOnStream)>(GetProcAddress(platform, "MFCreateMFByteStreamOnStream"));
-    struct Com {
-        HRESULT result = CoInitializeEx(nullptr, COINIT_MULTITHREADED); // Fails on a thread that chose another mode, which works too.
-        ~Com() {
-            if (SUCCEEDED(result))
-                CoUninitialize();
-        }
-    } com;
     static const HRESULT started = startup(MF_VERSION, MFSTARTUP_LITE); // For the life of the program.
     check(started);
     ComPtr<IMFSourceReader> reader;
-    ComPtr<IMFMediaType> wanted, given;
-    const DWORD stream = DWORD(MF_SOURCE_READER_FIRST_AUDIO_STREAM);
+    ComPtr<IMFMediaType> wanted;
     ComPtr<IStream> memory;
     memory.Attach(SHCreateMemStream(reinterpret_cast<const BYTE*>(bytes.data()), UINT(bytes.size())));
     ComPtr<IMFByteStream> source;
@@ -132,30 +135,44 @@ Pcm decode(const std::filesystem::path& file, const std::string& bytes) {
     check(wanted->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio));
     check(wanted->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_PCM));
     check(wanted->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, 16));
+    if (rate) {
+        check(wanted->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, rate));
+        check(wanted->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS, 2));
+    }
     check(reader->SetStreamSelection(DWORD(MF_SOURCE_READER_ALL_STREAMS), FALSE)); // A cover picture is a stream too.
-    check(reader->SetStreamSelection(stream, TRUE));
-    check(reader->SetCurrentMediaType(stream, nullptr, wanted.Get()));
-    Pcm out;
-    for (DWORD flags = 0; !(flags & MF_SOURCE_READERF_ENDOFSTREAM);) {
-        ComPtr<IMFSample> sample;
-        check(reader->ReadSample(stream, 0, nullptr, &flags, nullptr, &sample));
-        if (flags & (MF_SOURCE_READERF_ERROR | MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED) && !out.bytes.empty())
-            check(MF_E_INVALIDMEDIATYPE);
-        if (!sample)
-            continue;
+    check(reader->SetStreamSelection(soundStream, TRUE));
+    check(reader->SetCurrentMediaType(soundStream, nullptr, wanted.Get()));
+    return reader;
+}
+// Adds the next samples. False: that was the end.
+bool readMore(IMFSourceReader& reader, std::vector<unsigned char>& bytes, const std::filesystem::path& file) {
+    ComPtr<IMFSample> sample;
+    DWORD flags = 0;
+    check(reader.ReadSample(soundStream, 0, nullptr, &flags, nullptr, &sample), file);
+    if (flags & (MF_SOURCE_READERF_ERROR | MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED) && !bytes.empty())
+        check(MF_E_INVALIDMEDIATYPE, file);
+    if (sample) {
         ComPtr<IMFMediaBuffer> buffer;
         BYTE* data = nullptr;
         DWORD size = 0;
-        check(sample->ConvertToContiguousBuffer(&buffer));
-        check(buffer->Lock(&data, nullptr, &size));
-        out.bytes.insert(out.bytes.end(), data, data + size);
+        check(sample->ConvertToContiguousBuffer(&buffer), file);
+        check(buffer->Lock(&data, nullptr, &size), file);
+        bytes.insert(bytes.end(), data, data + size);
         buffer->Unlock();
+    }
+    return !(flags & MF_SOURCE_READERF_ENDOFSTREAM);
+}
+Pcm decode(const std::filesystem::path& file, const std::string& bytes) {
+    Com com;
+    auto reader = openReader(file, bytes, 0);
+    Pcm out;
+    while (readMore(*reader.Get(), out.bytes, file))
         if (out.bytes.size() > largest)
             throw std::runtime_error(file.string() + ": the sound is longer than about 19 minutes");
-    }
-    check(reader->GetCurrentMediaType(stream, &given));
-    check(given->GetUINT32(MF_MT_AUDIO_NUM_CHANNELS, &out.channels));
-    check(given->GetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, &out.rate));
+    ComPtr<IMFMediaType> given;
+    check(reader->GetCurrentMediaType(soundStream, &given), file);
+    check(given->GetUINT32(MF_MT_AUDIO_NUM_CHANNELS, &out.channels), file);
+    check(given->GetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, &out.rate), file);
     return out;
 }
 #else
@@ -231,60 +248,170 @@ SoundClip loadSound(const std::filesystem::path& file) {
     }
     return clip;
 }
+// Long music: only the next seconds of it are in the memory. A thread of Sounds reads it.
+struct Music {
+    std::string file;
+    bool loop = false;
+    std::mutex lock; // Of the rest. Inside that of Sounds.
+    std::vector<short> next; // As SoundClip::samples: what comes now.
+    bool ended = false;      // next goes to the end of the file.
+    std::optional<double> seek; // Seconds. The reader goes there, and next is empty until then.
+};
 constexpr float dullest = .08f; // Of the filter: takes away what is above 600 Hz.
 struct Sounds::Data {
+    using Key = std::pair<size_t, size_t>; // The object, and which of its sounds: see soundsOf.
     struct Voice {
         SoundSource sound;
         std::shared_ptr<const SoundClip> clip;
+        std::shared_ptr<Music> music; // In place of the clip.
         double at = 0; // In samples. Between two of them with another pitch.
         float pitch = 1, own = 1; // From play(), and of this start: see SoundSource::vary.
-        bool on = false, ending = false;
+        bool on = false, ending = false, played = false; // played: its music is not at the beginning.
         std::optional<Vec3> left;  // Where its object was, when that is gone.
         float behind = 0;          // A wall: 1 far from its ends.
         float low = 0, bright = 1; // The filter that takes the treble away.
         float force = 1, wanted[2]{1, 1}, now[2]{}; // force: from play(). The rest: left and right, from update().
     };
     mutable std::mutex lock;
-    std::map<size_t, Voice> voices; // By object.
+    std::map<Key, Voice> voices;
     static constexpr size_t mostTails = 3; // Of each object.
     std::map<std::string, std::future<std::shared_ptr<const SoundClip>>> loading; // Long sounds. Until then their voices have no clip.
-    std::vector<std::pair<size_t, Voice>> tails; // Sounds that began again before their end. They go on to it.
+    std::vector<std::pair<Key, Voice>> tails; // Sounds that began again before their end. They go on to it.
     template <class F> void each(F call) {
         for (auto& [i, v] : voices)
             call(i, v);
         for (auto& [i, v] : tails)
             call(i, v);
     }
-    void cut(size_t object) { std::erase_if(tails, [&](auto& t) { return t.first == object; }); }
+    void cut(size_t object) { std::erase_if(tails, [&](auto& t) { return t.first.first == object; }); }
     bool paused = false, audible = false;
     float limit = 1, volume = 1;
     std::minstd_rand random;
     std::vector<float> sum;
+    // Reads for all music. It holds what it reads weakly: a voice that goes away ends that.
+    std::vector<std::weak_ptr<Music>> songs;
+    std::vector<std::shared_ptr<Music>> broken; // These could not be read in parts. update() loads them whole.
+    std::condition_variable wake;
+    bool stop = false;
+    std::thread reader;
+    static bool streams(const SoundSource& s) { return s.start != SoundSource::Start::Touch && (s.loop || s.reach <= 0) && fileSize(s.file) > 1'000'000; }
+    std::shared_ptr<Music> song(const SoundSource& s) {
+        auto out = std::make_shared<Music>();
+        out->file = s.file, out->loop = s.loop;
+        songs.push_back(out);
+        if (!reader.joinable())
+            reader = std::thread([this] { read(); });
+        wake.notify_one();
+        return out;
+    }
+    void read();
+    ~Data() {
+        stream.reset();
+        {
+            std::lock_guard hold(lock);
+            stop = true;
+        }
+        wake.notify_one();
+        if (reader.joinable())
+            reader.join();
+    }
     std::optional<AudioStream> stream; // Last: its thread uses the rest.
 };
+void Sounds::Data::read() {
+#ifdef _WIN32
+    Com com;
+    struct Open {
+        std::weak_ptr<Music> song;
+        ComPtr<IMFSourceReader> reader;
+    };
+    std::vector<Open> open;
+    std::unique_lock hold(lock);
+    while (!stop) {
+        std::erase_if(open, [](auto& o) { return o.song.expired(); });
+        for (auto& s : std::exchange(songs, {}))
+            open.push_back({s, nullptr});
+        hold.unlock();
+        bool all = true; // Each has enough.
+        for (size_t k = 0; k < open.size(); k++) {
+            auto song = open[k].song.lock();
+            if (!song)
+                continue;
+            auto& reader = open[k].reader;
+            try {
+                if (!reader)
+                    reader = openReader(song->file, readFile(song->file), AudioStream::rate);
+                std::optional<double> to;
+                {
+                    std::lock_guard in(song->lock);
+                    to = std::exchange(song->seek, {});
+                    if (!to && (song->ended || song->next.size() > size_t(AudioStream::rate) * 2 * 2)) // 2 s.
+                        continue;
+                }
+                auto go = [&](double seconds) {
+                    PROPVARIANT at{};
+                    at.vt = VT_I8, at.hVal.QuadPart = LONGLONG(seconds * 1e7);
+                    check(reader->SetCurrentPosition(GUID_NULL, at), song->file);
+                };
+                if (to)
+                    go(*to);
+                std::vector<unsigned char> bytes;
+                bool more = true;
+                while (more && bytes.size() < size_t(AudioStream::rate)) // A quarter of a second.
+                    more = readMore(*reader.Get(), bytes, song->file);
+                if (!more && song->loop)
+                    go(0);
+                std::lock_guard in(song->lock);
+                if (song->seek) // It began again while this was reading.
+                    more = true;
+                else {
+                    const size_t before = song->next.size();
+                    song->next.resize(before + bytes.size() / 4 * 2);
+                    std::memcpy(song->next.data() + before, bytes.data(), bytes.size() / 4 * 4);
+                    song->ended = !more && (!song->loop || song->next.empty()); // A file without sound must not repeat for ever.
+                }
+                all = false;
+            } catch (const std::exception&) {
+                std::lock_guard again(lock);
+                broken.push_back(song), open.erase(open.begin() + ptrdiff_t(k--));
+            }
+        }
+        hold.lock();
+        if (all && !stop && songs.empty())
+            wake.wait_for(hold, std::chrono::milliseconds(100));
+    }
+#else
+    std::lock_guard hold(lock);
+    for (auto& s : std::exchange(songs, {}))
+        if (auto song = s.lock())
+            broken.push_back(song);
+#endif
+}
 SoundClips loadSounds(const Level& level) {
     SoundClips out;
     for (auto& o : level.objects)
-        if (!o.sound.file.empty() && !out.contains(o.sound.file))
-            try {
-                out[o.sound.file] = std::make_shared<const SoundClip>(loadSound(o.sound.file));
-            } catch (const std::exception& e) {
-                warn("audio", "{} has no sound. {}", o.name, e.what());
-            }
+        for (auto& [slot, s] : soundsOf(o))
+            if (!out.contains(s.file))
+                try {
+                    if (!Sounds::Data::streams(s))
+                        out[s.file] = std::make_shared<const SoundClip>(loadSound(s.file));
+                } catch (const std::exception& e) {
+                    warn("audio", "{} has no sound. {}", o.name, e.what());
+                }
     return out;
 }
 Sounds::Sounds(const Level& level, bool audible) : data(std::make_unique<Data>()) {
     data->audible = audible;
     Level brief; // The level begins without waiting for long music. A sound that starts before it is there begins when it is.
-    for (auto& o : level.objects) {
-        auto& file = o.sound.file;
-        if (file.empty() || data->loading.contains(file))
-            continue;
-        if (fileSize(file) > 1'000'000)
-            data->loading[file] = std::async(std::launch::async, [file] { return std::make_shared<const SoundClip>(loadSound(file)); });
-        else
-            brief.objects.push_back({.name = o.name, .sound = o.sound});
-    }
+    for (auto& o : level.objects)
+        for (auto& [slot, s] : soundsOf(o)) {
+            const auto& file = s.file;
+            if (data->loading.contains(file) || Data::streams(s))
+                continue;
+            if (fileSize(file) > 1'000'000)
+                data->loading[file] = std::async(std::launch::async, [file] { return std::make_shared<const SoundClip>(loadSound(file)); });
+            else
+                brief.objects.push_back({.name = o.name, .sound = s});
+        }
     std::vector<size_t> all(level.objects.size());
     for (size_t i = 0; i < all.size(); i++)
         all[i] = i;
@@ -297,16 +424,22 @@ void Sounds::add(const std::vector<size_t>& at, const Level& level, const SoundC
     {
         std::lock_guard hold(data->lock);
         for (auto i : at) {
-            auto& s = level.objects[i].sound;
-            auto clip = clips.find(s.file);
-            if (s.file.empty() || clip == clips.end())
-                continue;
             data->cut(i);
-            auto& v = data->voices[i] = {};
-            v.sound = s, v.clip = clip->second;
-            v.sound.loop &= s.start != SoundSource::Start::Touch;
-            if (s.reach > 0) // Silent until update() knows where it is.
-                v.wanted[0] = v.wanted[1] = 0;
+            for (auto& [slot, s] : soundsOf(level.objects[i])) {
+                const auto clip = clips.find(s.file);
+                const bool streams = Data::streams(s);
+                if (!streams && clip == clips.end())
+                    continue;
+                auto& v = data->voices[{i, slot}] = {};
+                v.sound = s;
+                if (streams)
+                    v.music = data->song(s);
+                else
+                    v.clip = clip->second;
+                v.sound.loop &= s.start != SoundSource::Start::Touch;
+                if (s.reach > 0) // Silent until update() knows where it is.
+                    v.wanted[0] = v.wanted[1] = 0;
+            }
         }
         if (!data->audible || data->stream || data->voices.empty())
             return;
@@ -316,7 +449,7 @@ void Sounds::add(const std::vector<size_t>& at, const Level& level, const SoundC
 void Sounds::remove(const std::vector<size_t>& at) {
     std::lock_guard hold(data->lock);
     for (auto i : at)
-        data->voices.erase(i), data->cut(i);
+        std::erase_if(data->voices, [&](auto& v) { return v.first.first == i; }), data->cut(i);
 }
 void Sounds::leave(const std::vector<size_t>& at, Components& world) {
     hear(world);
@@ -324,26 +457,30 @@ void Sounds::leave(const std::vector<size_t>& at, Components& world) {
         std::lock_guard hold(data->lock);
         for (auto i : at) {
             const auto place = world.position(i);
-            if (auto it = data->voices.find(i); it != data->voices.end() && it->second.on && !it->second.sound.loop)
-                data->tails.emplace_back(i, it->second);
-            for (auto& [object, v] : data->tails)
-                if (object == i)
-                    object = size_t(-1), v.left = place;
+            for (auto& [key, v] : data->voices)
+                if (key.first == i && v.on && !v.sound.loop)
+                    data->tails.emplace_back(key, v);
+            for (auto& [key, v] : data->tails)
+                if (key.first == i)
+                    key.first = size_t(-1), v.left = place;
         }
     }
     remove(at);
 }
 void Sounds::copy(size_t from, size_t to) {
     std::lock_guard hold(data->lock);
-    auto it = data->voices.find(from);
-    if (it == data->voices.end())
-        return;
-    auto sound = it->second.sound;
-    auto clip = it->second.clip;
-    auto& v = data->voices[to] = {};
-    v.sound = std::move(sound), v.clip = std::move(clip);
-    if (v.sound.reach > 0)
-        v.wanted[0] = v.wanted[1] = 0;
+    std::vector<std::pair<Data::Key, Data::Voice>> made;
+    for (auto& [key, of] : data->voices)
+        if (key.first == from) {
+            auto& v = made.emplace_back(Data::Key{to, key.second}, Data::Voice{}).second;
+            v.sound = of.sound, v.clip = of.clip;
+            if (of.music)
+                v.music = data->song(v.sound);
+            if (v.sound.reach > 0)
+                v.wanted[0] = v.wanted[1] = 0;
+        }
+    for (auto& [key, v] : made)
+        data->voices.insert_or_assign(key, std::move(v));
 }
 Sounds::~Sounds() = default;
 // How much the walls between two places take away, 0 to 1. Sound that goes a little out of its way, around a corner or through a
@@ -374,12 +511,17 @@ void Sounds::update(Components& world, const std::vector<Matrix>& places, const 
     Vec3 right = unit(cross(ear.up, ahead));
     {
         std::lock_guard hold(data->lock);
+        for (auto& song : std::exchange(data->broken, {})) {
+            data->each([&](auto&, auto& v) { if (v.music == song) v.music = nullptr; });
+            if (!data->loading.contains(song->file))
+                data->loading[song->file] = std::async(std::launch::async, [file = song->file] { return std::make_shared<const SoundClip>(loadSound(file)); });
+        }
         std::erase_if(data->loading, [&](auto& l) {
             auto& [file, later] = l;
             if (later.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
                 return false;
             try {
-                data->each([&, clip = later.get()](size_t, auto& v) { if (v.sound.file == file) v.clip = clip; });
+                data->each([&, clip = later.get()](auto&, auto& v) { if (v.sound.file == file && !v.music) v.clip = clip; });
             } catch (const std::exception& e) {
                 warn("audio", "No sound. {}", e.what());
                 std::erase_if(data->voices, [&](auto& v) { return v.second.sound.file == file; });
@@ -388,7 +530,8 @@ void Sounds::update(Components& world, const std::vector<Matrix>& places, const 
             return true;
         });
         data->paused = paused;
-        data->each([&](size_t i, auto& v) {
+        data->each([&](auto& key, auto& v) {
+            const size_t i = key.first;
             if (v.sound.reach > 0) {
                 auto place = [&] { auto& m = places.at(i).m; return Vec3{m[12], m[13], m[14]}; };
                 Vec3 way = (v.left ? *v.left : place()) - (ear.ortho > 0 ? ear.target : ear.eye); // A flat view hears from its middle.
@@ -415,28 +558,35 @@ void Sounds::hear(Components& world) {
     for (auto& e : world.sounds())
         if (e.keep) {
             std::lock_guard hold(data->lock);
-            if (auto it = data->voices.find(e.object); it != data->voices.end())
+            if (auto it = data->voices.find({e.object, e.slot}); it != data->voices.end())
                 it->second.force = e.volume, it->second.pitch = e.pitch > 0 ? e.pitch : it->second.pitch; // mix() goes there without a jump.
         } else
-            play(e.object, e.volume, e.from, e.pitch);
+            play(e.object, e.volume, e.from, e.pitch, e.slot);
 }
-void Sounds::play(size_t object, float volume, float from, float pitch) {
+void Sounds::play(size_t object, float volume, float from, float pitch, size_t slot) {
     std::lock_guard hold(data->lock);
-    auto it = data->voices.find(object);
+    const Data::Key key{object, slot};
+    auto it = data->voices.find(key);
     if (it == data->voices.end())
         return;
     auto& v = it->second;
     if (volume <= 0) {
-        data->each([&](size_t i, auto& any) { any.ending |= i == object; });
+        data->each([&](auto& i, auto& any) { any.ending |= i == key; });
         return;
     }
     if (v.on && !v.ending && !v.sound.loop && v.at < AudioStream::rate / 20 && volume <= v.force)
         return; // A body that rattles gives many hits.
-    if (v.on && !v.ending && !v.sound.loop) {
-        auto same = [&](auto& t) { return t.first == object; };
+    if (v.on && !v.ending && !v.sound.loop && !v.music) {
+        auto same = [&](auto& t) { return t.first == key; };
         if (size_t(std::count_if(data->tails.begin(), data->tails.end(), same)) >= Data::mostTails)
             data->tails.erase(std::find_if(data->tails.begin(), data->tails.end(), same)); // The oldest.
-        data->tails.emplace_back(object, v);
+        data->tails.emplace_back(key, v);
+    }
+    if (v.music) {
+        std::lock_guard in(v.music->lock);
+        if (v.played || from > 0) // Else it already has its beginning.
+            v.music->seek = from, v.music->next.clear(), v.music->ended = false, data->wake.notify_one();
+        from = 0, v.played = true;
     }
     v.on = true, v.ending = false, v.at = std::floor(double(from) * AudioStream::rate), v.pitch = pitch, v.force = volume, v.low = 0, v.bright = std::pow(dullest, v.behind);
     v.own = 1 + v.sound.vary * (float(data->random() % 2001) / 1000 - 1);
@@ -455,13 +605,18 @@ void Sounds::mix(float* samples, int frames) {
     std::lock_guard hold(data->lock);
     auto& sum = data->sum;
     sum.assign(size_t(frames) * 2, 0);
-    data->each([&](size_t, auto& v) {
-        if (!v.on || !v.clip)
+    data->each([&](auto&, auto& v) {
+        if (!v.on || (!v.clip && !v.music))
             return;
-        auto& s = v.clip->samples;
+        std::unique_lock<std::mutex> in;
+        if (v.music)
+            in = std::unique_lock(v.music->lock);
+        const auto& s = v.music ? v.music->next : v.clip->samples;
         const size_t length = s.size() / 2;
-        if (v.at >= double(length)) // It would begin after its end.
+        if (v.at >= double(length) && (!v.music || v.music->ended)) // It would begin after its end.
             return void(v.on = v.ending = false);
+        if (!length)
+            return; // Not read yet.
         const bool quiet = data->paused || v.ending;
         if (data->paused && v.now[0] == 0 && v.now[1] == 0)
             return; // It stays where it is.
@@ -470,15 +625,21 @@ void Sounds::mix(float* samples, int frames) {
             goal[c] = quiet ? 0 : v.wanted[c] * v.force * v.sound.volume * data->volume, step[c] = (goal[c] - v.now[c]) / float(frames);
         const float bright = std::pow(dullest, v.behind), change = (bright - v.bright) / float(frames);
         for (int k = 0; k < frames && v.on; k++) {
-            const size_t i = size_t(v.at), after = i + 1 < length ? i + 1 : v.sound.loop ? 0 : i;
+            if (v.music && v.at >= double(length))
+                break; // The rest is not there yet, or that was all.
+            const size_t i = size_t(v.at), after = i + 1 < length ? i + 1 : v.sound.loop && !v.music ? 0 : i;
             const float part = float(v.at - double(i));
             float left = engine::mix(float(s[i * 2]), float(s[after * 2]), part) / 32768, right = engine::mix(float(s[i * 2 + 1]), float(s[after * 2 + 1]), part) / 32768;
             if (v.sound.reach > 0) // A place in the world has one ear's worth of sound, not a stereo width.
                 left = right = v.low += ((left + right) / 2 - v.low) * (v.bright + change * float(k));
             sum[size_t(k) * 2] += left * (v.now[0] + step[0] * float(k));
             sum[size_t(k) * 2 + 1] += right * (v.now[1] + step[1] * float(k));
-            if ((v.at += double(v.pitch) * v.own) >= double(length))
+            if ((v.at += double(v.pitch) * v.own) >= double(length) && !v.music)
                 v.at = std::fmod(v.at, double(length)), v.on = v.sound.loop;
+        }
+        if (v.music) {
+            const size_t used = std::min(size_t(v.at), length);
+            v.music->next.erase(v.music->next.begin(), v.music->next.begin() + ptrdiff_t(used * 2)), v.at -= double(used);
         }
         v.now[0] = goal[0], v.now[1] = goal[1], v.bright = bright;
         if (v.ending)

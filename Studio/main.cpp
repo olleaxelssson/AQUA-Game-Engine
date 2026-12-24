@@ -1017,7 +1017,7 @@ struct Studio : entry::AppI {
             commandOpen ? void(commandOpen = false) : openCommands();
         if (ui::IsKeyPressed(ImGuiKey_F4, false))
             performanceOpen = !performanceOpen;
-        if (io.WantTextInput || dragging || ui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup))
+        if (io.WantTextInput || dragging || (parts && screens.typing()) || ui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup))
             return;
         if (shapeSlot >= 0 && ui::IsKeyPressed(ImGuiKey_Escape, false)) {
             finishShapeEdit();
@@ -2388,6 +2388,16 @@ struct Studio : entry::AppI {
             field("Tint");
             ui::ColorEdit3("##grade", &look.tint.r);
             changed();
+            slider("##adapt", &look.adapt, 0, 1, look.adapt > 0 ? "Exposure follows the scene  %.2f" : "Exposure stays", ImGuiSliderFlags_AlwaysClamp);
+            changed();
+            slider("##shafts", &look.shafts, 0, 10, look.shafts > 0 ? "Light shafts  %.2f" : "Light shafts  off", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+            changed();
+            slider("##focus", &look.focus, 0, 500, look.focus > 0 ? "Sharp at  %.1f m" : "All is sharp", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+            changed();
+            if (look.focus > 0) {
+                slider("##blur", &look.blur, 0, 1, "Blur of the rest  %.2f", ImGuiSliderFlags_AlwaysClamp);
+                changed();
+            }
             tick("FXAA", &look.antialias);
             changed();
             tick("Ambient occlusion", &look.ssao);
@@ -2884,6 +2894,7 @@ struct Studio : entry::AppI {
         auto without = parts ? animations->shown(*gpu, level, parts->motions(), parts->hidden(), parts->tints()) : animations->shown(*gpu, level, acting);
         gpu->sprites(parts ? parts->pictures(poses, shownCamera, vw / vh) : sprites(level, poses, shownCamera, vw / vh));
         gpu->lamps(parts ? parts->lamps(poses) : lamps(level, poses));
+        gpu->meshes(parts ? parts->meshes() : std::map<size_t, std::vector<LitVertex>>{});
         auto post = parts ? parts->mood(level.look) : level.look;
         if (sideways) // The camera is far away, so fog would hide all.
             post.fog = 0;

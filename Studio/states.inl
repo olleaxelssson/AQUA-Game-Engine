@@ -4,6 +4,8 @@
     GraphView statesView;
     bool statesOpen = false, statesFocused = false;
     int stateChosen = -1, stateWay = -1; // The selected state (0: any), or the selected way in the list. -1: none.
+    std::string stateInner, stateInnerOwner; // The graph inside a state that shows in place of the object's own.
+    std::optional<StateGraph> stateFlat;     // What play runs.
     int statePulls = -1;                 // The state whose new way the mouse pulls.
     static constexpr float stateWide = 170, stateHigh = 50;
     static constexpr const char* stateWhens = "Faster than\0Slower than\0In the air\0On the ground\0Goes up\0Falls\0Channel is on\0Channel is off\0Number is at least\0Number is less than\0"; // As StateGraph::When.
@@ -18,12 +20,16 @@
             return;
         std::string path, owner;
         for (int i = 0; i < int(level.objects.size()); i++)
-            if (auto* c = statesOf(level.objects[i]); c && !c->file.empty() && (path.empty() || i == selected || (c->file == statesFile.path && path != statesFile.path))) {
+            if (auto* c = statesOf(level.objects[i]); c && !c->file.empty() && (path.empty() || i == selected || ((c->file == statesFile.path || (!stateInner.empty() && level.objects[i].name == stateInnerOwner)) && path != statesFile.path))) {
                 path = c->file, owner = level.objects[i].name;
                 if (i == selected)
                     break;
             }
         statesOwner = owner;
+        if (owner != stateInnerOwner)
+            stateInner.clear();
+        if (!stateInner.empty())
+            path = stateInner;
         if (path == statesFile.path)
             return;
         statesFile = {}, statesFile.path = path, stateChosen = stateWay = statePulls = -1;
@@ -171,9 +177,13 @@
         if (const int at = statesAt(); parts && at >= 0) {
             const auto& list = level.objects[at].components;
             const auto saved = parts->memory({size_t(at)}).saved; // The first value of a StateGraph is its state.
-            if (auto& mine = saved.at(statesOf(level.objects[at]) - list.data()); !mine.empty())
-                playing = int(mine[0]);
-        }
+            if (!stateFlat)
+                stateFlat = StateGraph::load(statesOf(level.objects[at])->file).flat(statesOf(level.objects[at])->file);
+            if (auto& mine = saved.at(statesOf(level.objects[at]) - list.data()); !mine.empty() && stateInner.empty())
+                if (auto* one = stateFlat->find(int(mine[0])))
+                    playing = one->top ? one->top : one->id;
+        } else
+            stateFlat.reset();
         const auto clips = stateClips();
         int under = -1, dropped = -1;
         auto box = [&](int id, float& x, float& y, const std::string& title, const std::string& text, ImU32 color, bool wrong) {
@@ -212,12 +222,12 @@
         };
         box(0, g.x, g.y, "Any state", "Its ways can always go", IM_COL32(122, 135, 152, 255), false);
         for (auto& s : g.states) {
-            bool gone = !std::ranges::count(clips, s.clip);
-            auto all = s.clip;
+            bool gone = s.graph() ? !fs::exists(fs::path(statesFile.path).parent_path() / s.clip) : !std::ranges::count(clips, s.clip);
+            auto all = s.graph() ? "Graph " + fs::path(s.clip).stem().string() : s.clip;
             for (auto& m : s.mixes)
                 gone |= !std::ranges::count(clips, m.clip), all += " + " + m.clip;
             const bool first = &s == &g.states[0];
-            box(s.id, s.x, s.y, stateName(s.id), gone ? "Choose a clip" : std::string(first ? "Start: " : "") + all + (!s.mixes.empty() ? ", by speed" : s.pace > 0 ? ", as fast as it goes" : s.loop ? "" : ", one time"),
+            box(s.id, s.x, s.y, stateName(s.id), gone ? "Choose a clip" : std::string(first ? "Start: " : "") + all + (s.graph() ? "" : !s.mixes.empty() ? ", by speed" : s.pace > 0 ? ", as fast as it goes" : s.loop ? "" : ", one time"),
                 first ? IM_COL32(57, 181, 138, 255) : IM_COL32(79, 143, 232, 255), gone);
         }
         for (int k = 0; k < int(arrows.size()); k++) {
@@ -253,12 +263,22 @@
         check.mark(std::string("state ") + label);
         ui::PopID();
     }
-    void clipField(std::string& value) {
+    void clipField(std::string& value, bool graphs = false) {
         field("Clip");
         if (ui::BeginCombo("##clip", value.empty() ? "Choose..." : value.c_str())) {
             for (auto& clip : stateClips())
                 if (ui::Selectable(clip.c_str(), clip == value))
                     statesFile.change(), value = clip;
+            if (graphs) { // Another file in place of a clip.
+                if (ui::IsWindowAppearing())
+                    findFiles(".states");
+                ui::SeparatorText("Another graph runs in this state");
+                const auto own = statesOwner.empty() ? std::string() : statesOf(level.objects[size_t(statesAt())])->file;
+                for (auto& path : fileChoices)
+                    if (path != statesFile.path && path != own)
+                        if (const auto name = fs::path(path).lexically_proximate(fs::path(statesFile.path).parent_path()).generic_string(); ui::Selectable(name.c_str(), name == value))
+                            statesFile.change(), value = name;
+            }
             ui::EndCombo();
         }
     }
@@ -272,8 +292,17 @@
         if (ui::InputText("##name", buffer, sizeof(buffer)))
             statesFile.change(), s.name = buffer;
         check.mark("state name");
-        clipField(s.clip);
+        clipField(s.clip, s.mixes.empty());
         check.mark("state clip");
+        if (s.graph()) {
+            if (primary("Open this graph"))
+                stateInner = (fs::path(statesFile.path).parent_path() / s.clip).lexically_normal().string(), stateInnerOwner = statesOwner;
+            check.mark("state open");
+            hint("Ways to this state go to the first state of that graph. Ways from here go from all its states, before their own ways.");
+            const int id = s.id;
+            stateStart(s);
+            return stateWays(id);
+        }
         if (!s.mixes.empty())
             statesNumber("For", s.pace, 0, 100, "%.2f m/s");
         int out = -1;
@@ -314,15 +343,20 @@
             if (s.pace > 0)
                 statesNumber("Fits", s.pace, .1f, 100, "%.2f m/s");
         }
-        if (s.id != g.states[0].id) {
-            if (ui::Button("Start here")) {
-                statesFile.change();
-                std::rotate(g.states.begin(), g.states.begin() + (&s - g.states.data()), g.states.begin() + (&s - g.states.data()) + 1);
-                return; // s is another state now.
-            }
-            check.mark("state start");
+        const int id = s.id;
+        stateStart(s);
+        stateWays(id);
+    }
+    void stateStart(StateGraph::State& s) { // After it, s can be another state.
+        auto& g = statesFile.now;
+        if (s.id == g.states[0].id)
+            return;
+        const bool start = ui::Button("Start here");
+        check.mark("state start");
+        if (start) {
+            statesFile.change();
+            std::rotate(g.states.begin(), g.states.begin() + (&s - g.states.data()), g.states.begin() + (&s - g.states.data()) + 1);
         }
-        stateWays(s.id);
     }
     void stateWays(int from) {
         auto& g = statesFile.now;
@@ -436,6 +470,12 @@
                     check.mark("new states");
                 }
                 travelButtons(statesFile, "state");
+                if (!stateInner.empty()) {
+                    flow(wideOf("Back to the outer graph"));
+                    if (ui::Button("Back to the outer graph"))
+                        stateInner.clear();
+                    check.mark("state back");
+                }
                 ui::EndDisabled();
                 const auto name = fs::path(statesFile.path).filename().string();
                 atRight(ui::CalcTextSize(name.c_str()).x + ui::GetStyle().ItemSpacing.x + wideOf("Show all"));

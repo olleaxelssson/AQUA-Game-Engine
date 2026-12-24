@@ -8,8 +8,9 @@
 namespace engine {
 // One of those components while it lives.
 struct Control {
-    enum class Kind : uint8_t { Canvas, Image, Text, Button, Slider, Toggle, Count } kind;
+    enum class Kind : uint8_t { Canvas, Image, Text, Button, Slider, Toggle, Entry, Count } kind;
     Component settings; // With a value for every field.
+    std::string typed;  // Of an Entry.
     std::string said;   // Its text in the language of the player. Empty: as in settings.
     float value = 0;    // Of a Slider. 1: a Toggle that is on.
     int clicks = 0;     // That the component has not handled yet.
@@ -30,12 +31,15 @@ inline std::vector<Control*> pointers(std::vector<Control>& parts) { // For Beha
         out.push_back(&p);
     return out;
 }
+// The words of an Entry are in the kept numbers name.0, name.1 and on: a letter each, and 0 after the last one.
+std::string keptWords(const std::map<std::string, float>& kept, const std::string& name);
 std::optional<Control::Kind> controlKind(const std::string& component);
 struct ScreenInput {
     float x = -1, y = -1; // The mouse, from the corner of the picture in pixels.
     bool down = false;
     int across = 0, along = 0;                        // 1 or -1 in the frame that a key for right, left, down or up goes down.
     bool accept = false, back = false, screen = false; // The same. screen: opens and closes each Canvas with a key.
+    std::string typed = {};                            // Of the keyboard since the last frame, for an Entry. \b takes the last letter away.
     float wheel = 0;                                   // Of the mouse, in steps. More than 0 is up.
 };
 struct ScreenShape {
@@ -62,6 +66,7 @@ class Interface {
     const std::vector<Place>& places() const { return shown; }
     bool menu() const { return bool(top); }        // A menu shows: free the mouse, and let the player stand still.
     bool closes() const { return top && closable; } // back closes it.
+    bool typing() const { return top && focus && focus->kind == Control::Kind::Entry; } // Letters are for an Entry, not for keys of the game.
     size_t focused() const;                         // An object, or SIZE_MAX.
 
   private:

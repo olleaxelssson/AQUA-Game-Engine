@@ -13,10 +13,11 @@ struct SoundClip {
 SoundClip loadSound(const std::filesystem::path& file);
 // The sounds of a level's objects, by file. A sound that cannot be read is logged and left out.
 using SoundClips = std::map<std::string, std::shared_ptr<const SoundClip>>;
-SoundClips loadSounds(const Level& level);
+SoundClips loadSounds(const Level& level); // Without long music, which Sounds reads while it plays.
 // Plays the sounds of a level's objects around the camera: quieter with distance, and to the left or right. Make one with
 // the Components.
 class Sounds {
+    friend SoundClips loadSounds(const Level& level);
     struct Data;
     std::unique_ptr<Data> data;
     void hear(Components& world); // What the scripts want to play.
@@ -32,7 +33,7 @@ class Sounds {
     // Once each frame. places: the objects' world matrices, from Physics::matrices.
     void update(Components& world, const std::vector<Matrix>& places, const Camera& ear, bool paused = false);
     void volume(float volume); // Of everything, 0 to 1.
-    void play(size_t object, float volume = 1, float from = 0, float pitch = 1); // from: seconds after the beginning. pitch: 2 is twice as fast and an octave higher. Volume 0 fades it out.
+    void play(size_t object, float volume = 1, float from = 0, float pitch = 1, size_t slot = 0); // slot: see soundsOf. from: seconds after the beginning. pitch: 2 is twice as fast and an octave higher. Volume 0 fades it out.
     size_t playing() const;
     void mix(float* samples, int frames); // Adds to the samples. The audio device calls it.
 };

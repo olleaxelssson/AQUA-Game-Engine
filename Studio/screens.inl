@@ -96,9 +96,17 @@
             if (!paused) {
                 if (!io.WantCaptureMouse)
                     in.x = io.MousePos.x - vx, in.y = io.MousePos.y - vy, in.down = ui::IsMouseDown(0), in.wheel = io.MouseWheel;
+                if (screens.typing() && !io.WantTextInput) {
+                    for (ImWchar c : io.InputQueueCharacters) {
+                        char letter[5];
+                        in.typed += ImTextCharToUtf8(letter, c);
+                    }
+                    if (ui::IsKeyPressed(ImGuiKey_Backspace))
+                        in.typed += '\b';
+                }
                 auto key = [&](ImGuiKey k) { return int(!io.WantTextInput && ui::IsKeyPressed(k, false)); };
                 in.across = key(ImGuiKey_RightArrow) - key(ImGuiKey_LeftArrow), in.along = key(ImGuiKey_DownArrow) - key(ImGuiKey_UpArrow);
-                in.accept = key(ImGuiKey_Enter) | key(ImGuiKey_Space), in.back = key(ImGuiKey_Escape), in.screen = key(ImGuiKey_Tab);
+                in.accept = key(ImGuiKey_Enter) || (!screens.typing() && key(ImGuiKey_Space)), in.back = key(ImGuiKey_Escape), in.screen = key(ImGuiKey_Tab);
             }
         } else {
             drafts = sim ? decltype(drafts){} : controlsOf(level);

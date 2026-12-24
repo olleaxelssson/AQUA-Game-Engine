@@ -4,6 +4,8 @@
 #include <cmath>
 #include <format>
 #include <iomanip>
+#include <iterator>
+#include <map>
 #include <sstream>
 namespace engine {
 static constexpr const char* names[]{"faster", "slower", "air", "ground", "rises", "falls", "on", "off", "least", "less"}; // As When.
@@ -97,6 +99,45 @@ StateGraph StateGraph::parse(const std::string& text, const std::string& file) {
 }
 StateGraph StateGraph::load(const std::filesystem::path& file) {
     return parse(readFile(file), file.filename().string());
+}
+StateGraph StateGraph::flat(const std::filesystem::path& file, int deep) const {
+    if (deep > 8)
+        throw std::runtime_error(file.filename().string() + ": this graph is inside itself");
+    StateGraph out;
+    out.x = x, out.y = y;
+    int last = 0;
+    for (auto& s : states)
+        last = std::max(last, s.id);
+    std::map<int, std::vector<int>> parts; // Of each state here: its states in out.
+    std::map<int, std::vector<Way>> own;   // Of each state in out: the ways inside its graph.
+    for (auto& s : states) {
+        if (!s.graph()) {
+            out.states.push_back(s), out.states.back().top = s.id, parts[s.id] = {s.id};
+            continue;
+        }
+        const auto path = file.parent_path() / s.clip;
+        auto inner = load(path).flat(path, deep + 1);
+        std::map<int, int> number;
+        for (auto& i : inner.states)
+            parts[s.id].push_back(number[i.id] = ++last);
+        for (auto& i : inner.states) {
+            for (int from : {0, i.id})
+                for (auto w : inner.ways)
+                    if (w.from == from && w.to != i.id)
+                        w.from = number[i.id], w.to = number[w.to], own[w.from].push_back(std::move(w));
+            i.id = number[i.id], i.top = s.id;
+            out.states.push_back(std::move(i));
+        }
+    }
+    for (auto& s : states)
+        for (int part : parts[s.id]) {
+            for (int from : {0, s.id})
+                for (auto w : ways)
+                    if (w.from == from && w.to != s.id)
+                        w.from = part, w.to = parts[w.to].front(), out.ways.push_back(std::move(w));
+            std::ranges::move(own[part], std::back_inserter(out.ways));
+        }
+    return out;
 }
 void StateGraph::save(const std::filesystem::path& file) const {
     const auto out = text();

@@ -9,6 +9,7 @@
 #include <vector>
 namespace engine {
 struct LitVertex;
+struct DetailedMesh; // studio.hpp
 struct Terrain {
     struct Layer {
         Color color = 0xffffff;
@@ -35,6 +36,9 @@ struct Terrain {
     // Triangles of part of the field, in cells. The texture coordinates go from 0 to 1 over the whole field.
     std::vector<LitVertex> mesh(int x, int z, int width, int depth) const;
     std::vector<LitVertex> mesh() const;
+    // A square part, then the same with 2, 4 and 8 cells as one. Skirts hang from its sides, so that parts of different levels
+    // have no gap between them. With a hole, only the full one.
+    DetailedMesh detailed(int x, int z, int width) const;
 
     struct Brush {
         enum class Kind : uint8_t { Raise, Smooth, Flatten, Paint, Hole } kind = Kind::Raise;

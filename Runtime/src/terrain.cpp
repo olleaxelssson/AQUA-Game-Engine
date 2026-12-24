@@ -183,6 +183,68 @@ std::vector<LitVertex> Terrain::mesh(int x0, int z0, int width, int depth) const
     return out;
 }
 std::vector<LitVertex> Terrain::mesh() const { return mesh(0, 0, cells, cells); }
+DetailedMesh Terrain::detailed(int x0, int z0, int width) const {
+    DetailedMesh out{mesh(x0, z0, width, width), {}, {}};
+    auto& v = out.vertices;
+    bool open = false;
+    for (int i = 0; i < width * width; i++)
+        open |= hole(x0 + i % width, z0 + i / width);
+    const int most = open ? 1 : 8;
+    auto place = [&](int x, int z) { return x0 + x + size_t(z0 + z) * (cells + 1); };
+    auto point = [&](int x, int z) { // As in the full mesh: the first corner of a cell, or the last ones of the cells before it.
+        const int cx = std::min(x, width - 1), cz = std::min(z, width - 1);
+        return v[size_t(cz * width + cx) * 6 + (x > cx ? (z > cz ? 2 : 5) : z > cz ? 1 : 0)];
+    };
+    // How far a level is from the field. sides: only there, where both neighbors find the same.
+    float errors[4]{}, sides[4]{};
+    for (int k = 1; 1 << k <= most; k++) {
+        const int s = 1 << k;
+        errors[k] = errors[k - 1];
+        for (int z = 0; z <= width; z++)
+            for (int x = 0; x <= width; x++) {
+                const int cx = std::min(x / s * s, width - s), cz = std::min(z / s * s, width - s);
+                const float a = heights[place(cx, cz)], b = heights[place(cx + s, cz)], c = heights[place(cx, cz + s)], d = heights[place(cx + s, cz + s)];
+                const float u = float(x - cx) / s, w = float(z - cz) / s;
+                errors[k] = std::max(errors[k], std::abs((w > u ? a + (c - a) * w + (d - c) * u : a + (b - a) * u + (d - b) * w) - heights[place(x, z)]));
+            }
+    }
+    for (int s = 2; s <= 8; s *= 2) // The neighbor can be coarse where this one is not, so without a look at `most`.
+        for (int i = 0; i < width; i++) {
+            const int from = i / s * s;
+            const float t = float(i - from) / s;
+            auto off = [&](size_t a, size_t b, size_t at) { return std::abs(mix(heights[a], heights[b], t) - heights[at]); };
+            sides[0] = std::max(sides[0], off(place(from, 0), place(from + s, 0), place(i, 0)));
+            sides[1] = std::max(sides[1], off(place(from, width), place(from + s, width), place(i, width)));
+            sides[2] = std::max(sides[2], off(place(0, from), place(0, from + s), place(0, i)));
+            sides[3] = std::max(sides[3], off(place(width, from), place(width, from + s), place(width, i)));
+        }
+    const bool inside[]{z0 > 0, z0 + width < cells, x0 > 0, x0 + width < cells};
+    const uint32_t full = uint32_t(v.size());
+    for (int k = 0; 1 << k <= most; k++) {
+        const int s = 1 << k;
+        const auto first = uint32_t(v.size());
+        for (int z = 0; z < width; z += s)
+            for (int x = 0; x < width; x += s)
+                if (!k)
+                    std::copy_n(std::vector<LitVertex>(v.begin() + (z * width + x) * 6, v.begin() + (z * width + x) * 6 + 6).begin(), 6, std::back_inserter(v));
+                else
+                    for (auto [i, j] : {std::pair{0, 0}, {0, 1}, {1, 1}, {0, 0}, {1, 1}, {1, 0}})
+                        v.push_back(point(x + i * s, z + j * s));
+        for (int side = 0; side < 4; side++)
+            if (inside[side] && sides[side] > 1e-4f)
+                for (int i = 0; i < width; i += s) {
+                    auto corner = [&](int at) { return side < 2 ? point(at, side ? width : 0) : point(side == 3 ? width : 0, at); };
+                    LitVertex a = corner(i), b = corner(i + s), c = a, d = b;
+                    c.pos.y -= 2 * sides[side], d.pos.y -= 2 * sides[side];
+                    v.insert(v.end(), {a, c, d, a, d, b});
+                }
+        out.levels.push_back({first, uint32_t(v.size()) - first, errors[k]});
+    }
+    v.erase(v.begin(), v.begin() + full); // The full one again, now with its skirts.
+    for (auto& l : out.levels)
+        l.first -= full;
+    return out;
+}
 void Terrain::apply(const Brush& b) {
     if (!(b.radius > 0) || !std::isfinite(b.x + b.z + b.amount + b.height + b.radius) || b.layer < 0 || b.layer > 3)
         throw std::invalid_argument("Invalid terrain brush");

@@ -844,6 +844,10 @@
         stored("contrast", [](Level& l) -> auto& { return l.look.contrast; }, "Contrast of the picture. 1: as it is");
         stored("saturation", [](Level& l) -> auto& { return l.look.saturation; }, "How strong the colors are. 0: gray, 1: as they are");
         stored("vignette", [](Level& l) -> auto& { return l.look.vignette; }, "How dark the corners are, 0 to 1");
+        stored("adapt", [](Level& l) -> auto& { return l.look.adapt; }, "How much the exposure follows the scene, 0 to 1");
+        stored("shafts", [](Level& l) -> auto& { return l.look.shafts; }, "Sunlight that the air shows, 0 is off");
+        stored("focus", [](Level& l) -> auto& { return l.look.focus; }, "Meters to what is sharp, 0: all is");
+        stored("blur", [](Level& l) -> auto& { return l.look.blur; }, "How blurred the rest is, 0 to 1");
         stored("fog_sun", [](Level& l) -> auto& { return l.look.fogSun; }, "Sun glow in fog");
         stored("sun", [](Level& l) -> auto& { return l.sunlight; }, "Sun strength");
         stored("ambient", [](Level& l) -> auto& { return l.ambient; }, "Sky light on objects");

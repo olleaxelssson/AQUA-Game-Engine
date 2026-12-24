@@ -36,6 +36,7 @@ class Behaviour {
     virtual std::vector<float> save() const { return {}; }
     virtual void load(const std::vector<float>&) {}
     virtual const Particles* particles() { return nullptr; } // To draw now.
+    virtual const std::vector<LitVertex>* mesh() { return nullptr; } // To draw now in place of the model, in the world.
     virtual struct Control* control() { return nullptr; }    // Of a screen, see interface.hpp.
     virtual std::vector<struct Control*> screen() { return {}; } // Of its own, without objects: a Canvas and then its parts, all loose.
     // An exception from any of these is logged and stops this component only.
@@ -97,6 +98,8 @@ struct ComponentType {
 };
 // Spin, Move, Switch, Press, Rumble, Push, Vanish, Animate, Walk, Clip, StateGraph, Shape, Avatar, Cutscene, Exit, Remember, Region, Day, Weather, Lamp, Motor, Spring, Break, Animator, Particles, Ragdoll and those of interface.hpp and navigation.hpp, then the program's own. Call registerComponent before play, on the main thread.
 const std::vector<ComponentType>& componentTypes();
+// All sounds of an object: 0 is Object::sound, and 1 more than its place in the components for a ExtraSound. Only those with a file.
+std::vector<std::pair<size_t, SoundSource>> soundsOf(const Object& object);
 void registerComponent(ComponentType type);
 void keepComponents(size_t count); // Forgets the types after the first ones, and scriptProblems. For a program that loads its scripts again.
 const ComponentType* findComponent(const std::string& name); // Null when this program does not have it.
@@ -227,9 +230,11 @@ class Components {
         bool keep = false; // Only the volume changes. The sound does not begin again.
         float from = 0;    // Seconds of its beginning that are left out.
         float pitch = 1;   // 0, with keep: as it was.
+        size_t slot = 0;   // See soundsOf.
     };
     std::vector<Heard> sounds();
     std::vector<Particles> particles() const; // Of the objects that show, for Lighting::particles.
+    std::map<size_t, std::vector<LitVertex>> meshes() const; // Of the objects that show, for Lighting::meshes.
     std::vector<Sprites> pictures(std::span<const Matrix> poses, const Camera& camera, float aspect) const; // For Lighting::sprites.
     std::vector<Light> lamps(std::span<const Matrix> poses) const; // Those that are on, for Lighting::lamps.
     std::vector<std::pair<size_t, Control*>> controls() const; // Of the objects that show, for Interface. Loose ones have numbers after the last object.
@@ -262,6 +267,7 @@ class Components {
     const Object& object(size_t index) const; // The transform is local, and is the start pose for a Dynamic object.
     Vec3 position(size_t object) const; // In the world, also for an object with a parent and for a Dynamic one.
     Matrix pose(size_t object) const;   // The same, with its turn and scale.
+    std::optional<float> water(Vec3 at) const; // How high the surface of a Water is there, with its waves. No value: there is none.
     size_t size() const; // Objects in the scene.
     std::vector<size_t> find(const std::string& name) const; // Every object with this name.
     Physics& physics();
@@ -270,6 +276,7 @@ class Components {
     void resize(size_t object, Vec3 scale); // Not for Dynamic. Its body grows with it, but not its extra triggers.
     void show(size_t object, bool on); // Also takes its body out of the world.
     void loudness(size_t object, float volume, float pitch = 0); // Of a sound that plays. pitch: see play. 0 leaves it.
+    void playMore(size_t object, size_t slot, float volume); // One of soundsOf(). Volume 0 ends it.
     void play(size_t object, float volume = 1, float from = 0, float pitch = 1); // Starts the object's SoundSource, whatever its Start is. from: seconds, see Heard. pitch: .1 to 4, 2 is an octave higher.
     // Clips of an imported character: the object, or one below it, has the mesh. Blends from what plays now. Calling it
     // again with the clip that plays only sets the speed.

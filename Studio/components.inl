@@ -408,6 +408,7 @@
         return names ? &names->clips : nullptr;
     }
     std::vector<std::string> fileChoices; // While the list is open.
+    static std::string fileWord(const std::string& types) { return types.find('.', 1) == types.npos ? types.substr(1) : "sound"; }
     void findFiles(const std::string& types) { // Of the project. types: such as ".wav.mp3".
         fileChoices.clear();
         std::error_code ec;
@@ -443,7 +444,7 @@
     void componentText(Component& c, float label) {
         ui::PushID("text");
         ui::AlignTextToFramePadding();
-        ui::TextDisabled("%s", c.type == "Slider" ? "name" : c.type == "Shape" ? "shape" : c.type == "Clip" || c.type == "BoneLimit" || c.type == "BoneFollow" ? "bone" : c.type == "Agent" ? "goal" : "text");
+        ui::TextDisabled("%s", c.type == "Slider" || c.type == "Entry" ? "name" : c.type == "Shape" ? "shape" : c.type == "Clip" || c.type == "BoneLimit" || c.type == "BoneFollow" ? "bone" : c.type == "Agent" ? "goal" : "text");
         ui::SameLine(label);
         ui::SetNextItemWidth(-1);
         if (c.type == "Shape" || c.type == "Clip" || c.type == "BoneLimit" || c.type == "BoneFollow") {
@@ -476,7 +477,7 @@
         char text[1001];
         snprintf(text, sizeof(text), "%s", c.text.c_str());
         const float lines = 1 + float(std::min<ptrdiff_t>(std::count(c.text.begin(), c.text.end(), '\n'), 4));
-        if (c.type == "Slider" || c.type == "Agent" || c.type == "Press" ? ui::InputText("##value", text, sizeof(text))
+        if (c.type == "Slider" || c.type == "Entry" || c.type == "Agent" || c.type == "Press" ? ui::InputText("##value", text, sizeof(text))
                                : ui::InputTextMultiline("##value", text, sizeof(text), {-1, lines * ui::GetTextLineHeight() + 2 * ui::GetStyle().FramePadding.y}, ImGuiInputTextFlags_CtrlEnterForNewLine))
             c.text = text;
         changed();
@@ -487,7 +488,7 @@
     void componentFile(Component& c, const std::string& type, float label) {
         ui::PushID("file");
         ui::AlignTextToFramePadding();
-        ui::TextDisabled("%s", type.c_str() + 1);
+        ui::TextDisabled("%s", fileWord(type).c_str());
         ui::SameLine(label);
         ui::SetNextItemWidth(-1);
         if (ui::BeginCombo("##file", c.file.empty() ? "Choose..." : fs::path(c.file).filename().string().c_str())) {
@@ -771,7 +772,7 @@
                     for (auto& f : type->fields)
                         label = std::max(label, ui::CalcTextSize(f.name.c_str()).x);
                     if (!type->file.empty())
-                        label = std::max(label, ui::CalcTextSize(type->file.c_str()).x);
+                        label = std::max(label, ui::CalcTextSize(fileWord(type->file).c_str()).x);
                     label = std::clamp(label + 16 * scaleFactor() + ui::GetCursorPosX(), right * .38f, right * .5f);
                     if (!type->file.empty())
                         componentFile(c, type->file, label);

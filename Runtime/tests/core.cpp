@@ -1338,6 +1338,54 @@ int run(int argc, char** argv) {
             refreshPrefabs(circle, false);
             CHECK(circle.objects.size() == 3 && circle.objects[size_t(find(circle, "Lid"))].parent == 0 && circle.objects[size_t(find(circle, "Gem"))].parent == find(circle, "Lid"))
         }
+        { // A prefab inside a prefab: its file changes, and that comes to the outer file and to levels that only know the outer one.
+            const fs::path wheel = "prefab-test/wheel.prefab", cart = "prefab-test/cart.prefab", yard = "prefab-test/yard.level";
+            const auto named = [](const char* name, int parent, float x) {
+                Object o;
+                o.name = name, o.parent = parent, o.transform.position.x = x;
+                return o;
+            };
+            Level small, big, world;
+            small.objects = {named("Wheel", -1, 0), named("Hub", 0, 1)};
+            savePrefab(small, 0, wheel);
+            big.objects = {named("Cart", -1, 0)};
+            for (float x : {-2.f, 2.f}) {
+                const int at = appendObjects(big, loadPrefab(wheel));
+                big.objects[size_t(at)].parent = 0, big.objects[size_t(at)].transform.position.x = x;
+                linkPrefab(big, at, wheel);
+            }
+            big.objects[4].mass = 9; // The hub of the second wheel has its own.
+            savePrefab(big, 0, cart);
+            linkPrefab(world, appendObjects(world, loadPrefab(cart)), cart);
+            world.save(yard);
+            const auto hubs = [&](const Level& l, std::vector<float> places, std::vector<float> masses, size_t count) {
+                std::vector<float> x, m;
+                for (auto& o : l.objects)
+                    if (o.name == "Hub")
+                        x.push_back(o.transform.position.x), m.push_back(o.mass);
+                return x == places && m == masses && l.objects.size() == count;
+            };
+            CHECK(hubs(Level::load(yard), {1, 1}, {1, 9}, 5) && assetDependencies(cart) == std::vector{fs::absolute(wheel).lexically_normal()})
+            small.objects[1].transform.position.x = 3, small.objects.push_back(named("Tire", 0, 0));
+            savePrefab(small, 0, wheel);
+            auto now = Level::load(yard);
+            CHECK(hubs(now, {3, 3}, {1, 9}, 7) && prefabChanges(now, 0).empty())
+            // Saved again from the level, with a change: the wheels stay linked in the file.
+            for (auto& o : now.objects)
+                if (o.name == "Hub" && o.mass == 1)
+                    o.mass = 5;
+            savePrefab(now, 0, cart);
+            small.objects[1].transform.position.x = 4;
+            savePrefab(small, 0, wheel);
+            CHECK(hubs(Level::load(yard), {4, 4}, {5, 9}, 7))
+            // Not inside itself.
+            Level loop;
+            loop.objects = {named("Wheel", -1, 0)};
+            const int at = appendObjects(loop, loadPrefab(cart));
+            loop.objects[size_t(at)].parent = 0;
+            linkPrefab(loop, at, cart);
+            CHECK(rejects([&] { savePrefab(loop, 0, wheel); }) && hubs(Level::load(yard), {4, 4}, {5, 9}, 7))
+        }
         fs::remove_all("prefab-test");
         std::cout << "Prefabs passed\n";
     }
@@ -2132,6 +2180,35 @@ int run(int argc, char** argv) {
             g.ways = {{1, 2, 0, false, {{When::Faster, .5f}, {When::Ground}}}, {2, 1, 0, false, {{When::Slower, .3f}}}, {0, 3, 0, false, {{When::On, 5}}}, {3, 1, 0, true}, {1, 4, 0, false, {{When::Least, 3, "coins"}}}, {4, 5, 0}, {5, 4, 0}};
             const auto text = g.text();
             CHECK(StateGraph::parse(text).text() == text && StateGraph::parse(text).ways[4].conditions[0].name == "coins")
+            { // Swim has two states of its own. A way to it goes to the first, one from it leaves both, and its own ways come last.
+                std::filesystem::create_directories("graph-test/water");
+                StateGraph inner, outer;
+                inner.add("float", 0, 0), inner.add("crawl", 0, 0);
+                inner.ways = {{1, 2, .1f, false, {{When::Faster, 1, ""}}}, {0, 1, .3f, false, {{When::Slower, 1, ""}}}};
+                inner.save("graph-test/water/Swim.states");
+                outer.add("idle", 0, 0), outer.add("water/Swim.states", 0, 0), outer.add("fall", 0, 0);
+                outer.ways = {{1, 2, .2f, false, {{When::On, 1, ""}}}, {2, 1, .4f, false, {{When::Off, 1, ""}}}, {0, 3, .5f, false, {{When::Air, 1, ""}}}};
+                outer.save("graph-test/Hero.states");
+                const auto all = StateGraph::load("graph-test/Hero.states").flat("graph-test/Hero.states");
+                CHECK(all.states.size() == 4 && all.states[1].clip == "float" && all.states[2].clip == "crawl" && all.states[2].top == 2 && all.states[3].top == 3)
+                const int floats = all.states[1].id, crawls = all.states[2].id;
+                auto goes = [&](int from, std::set<When> true_) {
+                    auto* w = all.next(from, 9, [&](auto& c) { return true_.contains(c.when); });
+                    return w ? w->to : 0;
+                };
+                CHECK(goes(1, {When::On}) == floats && goes(floats, {When::Faster}) == crawls && goes(crawls, {When::Slower}) == floats && goes(floats, {When::Slower}) == 0)
+                CHECK(goes(crawls, {When::Off, When::Slower}) == 1 && goes(crawls, {When::Off, When::Air}) == 3 && goes(3, {When::Air, When::Faster}) == 0)
+                CHECK(assetDependencies("graph-test/Hero.states").size() == 1)
+                Level game;
+                game.objects.resize(1), game.objects[0].components = {{"StateGraph", {}, std::filesystem::absolute("graph-test/Hero.states").string()}};
+                packLevels({{"Game.level", game}}, "graph-test/out");
+                const auto shipped = Level::load("graph-test/out/Game.level").objects[0].components[0].file;
+                CHECK(StateGraph::load(shipped).text() == all.text() && shipped.find("out") != shipped.npos)
+                inner.states[0].clip = "Swim.states";
+                inner.save("graph-test/water/Swim.states");
+                CHECK(rejects([&] { outer.flat("graph-test/Hero.states"); }))
+                std::filesystem::remove_all("graph-test");
+            }
             for (auto wrong : {"", "states 2", "states 1", "states 1 state 1 0 0 \"A\" \"a\" 1 1", "states 1 state 1 0 0 \"A\" \"a\" 0 1 0", "states 1 state 1 0 0 \"A\" \"a\" 1 1 0 way 1 2 0 0", "states 1 state 1 0 0 \"A\" \"a\" 1 1 0 way 1 1 0 0",
                                "states 1 state 1 0 0 \"A\" \"a\" 1 1 0 when on 1 \"\"", "states 1 state 1 0 0 \"A\" \"a\" 1 1 0 way 0 1 0 0 when on 65 \"\"", "states 1 state 1 0 0 \"A\" \"a\" 1 1 0 way 0 1 0 0 when moon 1 \"\""})
                 CHECK(rejects([&] { StateGraph::parse(wrong); }))
@@ -3435,6 +3512,33 @@ int run(int argc, char** argv) {
                     broken.update(parts, sim.matrices(), {}), std::this_thread::sleep_for(std::chrono::milliseconds(5));
                 CHECK(broken.playing() == 0)
                 fs::remove("long.wav");
+            }
+            { // Long music that ends, at another rate, and a second sound of the same object. All of the music comes, one time.
+                wav("song.wav", 1, 22050, 16, 22050 * 30, [](int, int) { return .5; }), wav("knock.wav", 1, 44100, 16, 4410, [](int, int) { return .2; });
+                Level tune;
+                tune.objects = {thing("Music", {}, {1, 1, 1}, Body::None, {{"ExtraSound", {{"start", 2}, {"channel", 9}, {"reach", 0}}, "knock.wav"}})};
+                tune.objects[0].sound = {"song.wav", SoundSource::Start::Play, false, 1, 1, 0};
+                Physics sim(tune);
+                Components parts(tune, sim);
+                Sounds sounds(tune, false);
+                std::vector<float> out(8820);
+                size_t loud = 0, both = 0;
+                parts.step(1 / 60.f), sounds.update(parts, sim.matrices(), {});
+                CHECK(sounds.playing() == 1)
+                for (int i = 0; i < 20000 && sounds.playing(); i++) {
+                    if (loud > 44100 * 10 && !both)
+                        parts.send(9, true), parts.step(1 / 60.f), sounds.update(parts, sim.matrices(), {});
+                    std::fill(out.begin(), out.end(), 0.f), sounds.mix(out.data(), 4410);
+                    size_t some = 0;
+                    for (size_t k = 0; k < out.size(); k += 2)
+                        some += out[k] > .3f, both += out[k] > .6f;
+                    loud += some;
+                    if (some < 4000)
+                        std::this_thread::sleep_for(std::chrono::milliseconds(1)); // The reader is behind: this goes much faster than time.
+                }
+                std::cout << "Music of 30 s played for " << double(loud) / 44100 << " s, with the other sound for " << double(both) / 44100 << " s\n";
+                CHECK(std::abs(double(loud) / 44100 - 30) < .2 && std::abs(double(both) / 44100 - .1) < .02 && sounds.playing() == 0)
+                fs::remove("song.wav"), fs::remove("knock.wav");
             }
             { // Pitch: twice as fast is over in half the time, and at a third of the way between two samples it has a third of their step.
                 wav("ramp.wav", 1, 44100, 16, 44100, [](int i, int) { return i / 44100. * .9; });
