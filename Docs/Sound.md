@@ -28,6 +28,8 @@ The command `sound <file|none> [play|touch|channel|script] [volume] [reach] [loo
 
 To make a room sound like a room, add an object as large as the room and give it the component **Echo**.
 
+Give an object that speaks the component **Speech**. The music is then quieter while it speaks. With the component **Doppler** on one object of the level, sounds that come nearer are higher.
+
 ## Limits
 
 - 1 or 2 channels. A `.wav` file must have PCM of 8 to 32 bits or 32-bit float. Convert OGG files first.

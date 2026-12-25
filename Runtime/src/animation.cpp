@@ -4,6 +4,7 @@
 #include <bx/math.h>
 #include <algorithm>
 #include <fstream>
+#include <iomanip>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -251,8 +252,7 @@ Vec3 Rig::travel(const Motion& motion, size_t node, float seconds) const {
     }
     return {out.x, out.y, -out.z};
 }
-// Turns a node and those below it around its place, and moves them.
-static void swing(const Rig& rig, std::vector<Matrix>& nodes, size_t node, Quat by, Vec3 move = {}) {
+void swing(const Rig& rig, std::vector<Matrix>& nodes, size_t node, Quat by, Vec3 move) {
     auto turn = pose({}, by, {1, 1, 1});
     const auto at = placeOf(nodes[node]), to = at + move - by.rotate(at);
     turn.m[12] = to.x, turn.m[13] = to.y, turn.m[14] = to.z;
@@ -363,23 +363,205 @@ std::vector<Matrix> Rig::solve(const Motion& motion, std::vector<Node>* blended)
     if (down < 0)
         for (auto& m : out)
             m.m[13] += down;
-    for (auto& p : motion.plants) {
-        const size_t shin = size_t(parents[p.foot]), thigh = size_t(parents[shin]);
-        const Vec3 a = placeOf(out[thigh]), b = placeOf(out[shin]), c = placeOf(out[p.foot]), goal = c + Vec3{0, p.rise * free - down, 0};
+    // Bends the two bones above `end` so that it is at the goal. A straight limb bends to `way0`. Returns how the end turned.
+    auto bend = [&](size_t last, Vec3 goal, Vec3 hint) {
+        const size_t shin = size_t(parents[last]), thigh = size_t(parents[shin]);
+        const Vec3 a = placeOf(out[thigh]), b = placeOf(out[shin]), c = placeOf(out[last]);
         const float upper = length(b - a), lower = length(c - b), far_ = std::clamp(length(goal - a), std::abs(upper - lower) + .001f, upper + lower - .0001f);
         const Vec3 way = unit(goal - a, {0, -1, 0}), was = unit(c - a, {0, -1, 0});
-        // The knee stays on its side. A straight leg bends ahead.
+        // The knee stays on its side.
         Vec3 side = b - a - was * dot(b - a, was);
-        side = side + Vec3{0, 0, -.02f * upper}, side = unit(side - way * dot(side, way), {0, 0, -1});
+        side = side + hint * (.02f * upper), side = unit(side - way * dot(side, way), hint);
         const float along = std::clamp((upper * upper + far_ * far_ - lower * lower) / (2 * upper * far_), -1.f, 1.f);
         const Vec3 knee = a + way * (upper * along) + side * (upper * std::sqrt(1 - along * along)), end = a + way * far_;
         const auto first = Quat::between(unit(b - a), unit(knee - a));
         swing(*this, out, thigh, first);
-        const auto second = Quat::between(unit(placeOf(out[p.foot]) - placeOf(out[shin])), unit(end - knee));
+        const auto second = Quat::between(unit(placeOf(out[last]) - placeOf(out[shin])), unit(end - knee));
         swing(*this, out, shin, second);
-        swing(*this, out, p.foot, slerp(Quat{}, Quat::between({0, 1, 0}, p.normal), free) * (second * first).inverse()); // As the clip has it, but on the slope.
+        return second * first;
+    };
+    for (auto& p : motion.plants) {
+        const auto turned = bend(p.foot, placeOf(out[p.foot]) + Vec3{0, p.rise * free - down, 0}, {0, 0, -1});
+        swing(*this, out, p.foot, slerp(Quat{}, Quat::between({0, 1, 0}, p.normal), free) * turned.inverse()); // As the clip has it, but on the slope.
+    }
+    for (auto& r : motion.reaches)
+        bend(r.hand, mix(placeOf(out[r.hand]), r.to, r.part * free), {0, 0, 1});
+    return out;
+}
+// "mixamorig:LeftArm", "Left_Arm" and "left arm" are one bone.
+static std::string plainName(const std::string& name) {
+    std::string out;
+    for (unsigned char c : name.substr(name.rfind(':') + 1))
+        if (std::isalnum(c))
+            out += char(std::tolower(c));
+    return out.starts_with("mixamorig") ? out.substr(9) : out;
+}
+// A bone turns in the world as the one of the other character does, seen from a rest where both hold their limbs the same way.
+// With K = (rest of the other)^-1 * align * (own rest), own turn(t) = A * its turn(t) * K, and A does not change with the time.
+std::vector<Rig::Clip> Rig::borrow(const Rig& from) const {
+    std::map<std::string, size_t> known;
+    for (auto i : from.order)
+        known.try_emplace(plainName(from.names[i]), i);
+    constexpr size_t none = SIZE_MAX;
+    std::vector<size_t> other(names.size(), none), above(names.size(), none); // The bone of the other one, and the nearest one above that has one.
+    size_t same = 0;
+    for (auto i : order) {
+        if (auto it = known.find(plainName(names[i])); it != known.end() && !it->first.empty())
+            other[i] = it->second, same++;
+        if (parents[i] >= 0)
+            above[i] = other[size_t(parents[i])] != none ? size_t(parents[i]) : above[size_t(parents[i])];
+    }
+    if (same < 3)
+        throw std::runtime_error("The bones of the two characters have other names");
+    struct World {
+        std::vector<Quat> turns;
+        std::vector<Matrix> places;
+    };
+    auto world = [](const Rig& r) {
+        World w{std::vector<Quat>(r.rest.size()), std::vector<Matrix>(r.rest.size())};
+        for (auto i : r.order) {
+            const auto local = engine::pose(r.rest[i].move, r.rest[i].turn, r.rest[i].scale);
+            const int p = r.parents[i];
+            w.turns[i] = p < 0 ? r.rest[i].turn : unit(w.turns[size_t(p)] * r.rest[i].turn);
+            if (p < 0)
+                w.places[i] = local;
+            else
+                bx::mtxMul(w.places[i].m, local.m, w.places[size_t(p)].m);
+        }
+        return w;
+    };
+    const auto mine = world(*this), its = world(from);
+    std::vector<Quat> align(names.size()), K(names.size()), A(names.size());
+    std::vector<size_t> below(names.size(), none), many(names.size());
+    for (auto i : order)
+        if (other[i] != none && above[i] != none)
+            below[above[i]] = i, many[above[i]]++;
+    for (auto i : order) {
+        if (other[i] == none)
+            continue;
+        if (many[i] == 1) // Arms down and arms out are the same afterwards.
+            align[i] = Quat::between(unit(placeOf(mine.places[below[i]]) - placeOf(mine.places[i]), {0, 1, 0}), unit(placeOf(its.places[other[below[i]]]) - placeOf(its.places[other[i]]), {0, 1, 0}));
+        else if (!many[i] && above[i] != none)
+            align[i] = align[above[i]]; // A hand goes with its arm.
+        K[i] = unit(its.turns[other[i]].inverse() * align[i] * mine.turns[i]);
+        // From the last bone that both have to the parent, in each character.
+        const Quat own = parents[i] < 0 ? Quat{} : above[i] == none ? mine.turns[size_t(parents[i])] : mine.turns[above[i]].inverse() * mine.turns[size_t(parents[i])];
+        const int p = from.parents[other[i]];
+        const Quat theirs = p < 0 ? Quat{} : above[i] == none ? its.turns[size_t(p)] : its.turns[other[above[i]]].inverse() * its.turns[size_t(p)];
+        A[i] = unit(own.inverse() * (above[i] == none ? Quat{} : K[above[i]].inverse()) * theirs);
+    }
+    auto times = [](Quat a, Quat q, Quat b) { // Without unit(): also for the tangents of a curve.
+        return a * q * b;
+    };
+    std::vector<Clip> out;
+    for (auto& c : from.clips) {
+        auto& to = out.emplace_back(Clip{c.name, c.length, {}});
+        std::vector<char> turned(names.size());
+        size_t hips = none; // The highest bone that goes somewhere. The others keep the lengths of this character.
+        for (auto i : order)
+            for (auto& t : c.tracks)
+                if (hips == none && t.part == Part::Move && t.node == other[i] && std::ranges::any_of(t.values, [&](auto& q) { return length(Vec3{q.x, q.y, q.z} - Vec3{t.values[0].x, t.values[0].y, t.values[0].z}) > 1e-4f; }))
+                    hips = i;
+        for (size_t i = 0; i < names.size(); i++)
+            for (auto& t : c.tracks) {
+                if (other[i] == none || t.node != other[i])
+                    continue;
+                if (t.part == Part::Turn) {
+                    auto& made = to.tracks.emplace_back(t);
+                    made.node = i, turned[i] = true;
+                    for (auto& q : made.values)
+                        q = times(A[i], q, K[i]);
+                } else if (t.part == Part::Move && i == hips) { // Longer legs go farther.
+                    const Matrix still;
+                    const auto &ours = parents[i] < 0 ? still : mine.places[size_t(parents[i])], &those = from.parents[t.node] < 0 ? still : its.places[size_t(from.parents[t.node])];
+                    const float high = placeOf(its.places[t.node]).y, part = std::abs(high) > 1e-4f ? placeOf(mine.places[i]).y / high : 1;
+                    Matrix back;
+                    bx::mtxInverse(back.m, ours.m);
+                    auto along = [](const Matrix& m, Vec3 v) { return Vec3{v.x * m.m[0] + v.y * m.m[4] + v.z * m.m[8], v.x * m.m[1] + v.y * m.m[5] + v.z * m.m[9], v.x * m.m[2] + v.y * m.m[6] + v.z * m.m[10]}; };
+                    auto& made = to.tracks.emplace_back(t);
+                    made.node = i;
+                    for (size_t k = 0; k < made.values.size(); k++) {
+                        auto& q = made.values[k];
+                        const bool place = !t.cubic || k % 3 == 1; // Else a tangent.
+                        const auto& home = from.rest[t.node].move;
+                        const auto v = along(back, along(those, Vec3{q.x, q.y, q.z} - (place ? home : Vec3{})) * part) + (place ? rest[i].move : Vec3{});
+                        q = {v.x, v.y, v.z, 0};
+                    }
+                }
+            }
+        for (size_t i = 0; i < names.size(); i++)
+            if (other[i] != none && !turned[i])
+                to.tracks.push_back({i, Part::Turn, true, false, {0}, {unit(times(A[i], from.rest[other[i]].turn, K[i]))}});
     }
     return out;
+}
+static std::string clipsText(const Rig& rig, const std::vector<Rig::Clip>& clips) {
+    std::ostringstream f;
+    f << std::setprecision(7) << "CLIPS1 " << clips.size() << "\n";
+    for (auto& c : clips) {
+        f << std::quoted(c.name) << " " << c.length << " " << c.tracks.size() << "\n";
+        for (auto& t : c.tracks) {
+            f << std::quoted(rig.names[t.node]) << " " << int(t.part) << " " << t.step << " " << t.cubic << " " << t.times.size();
+            for (float v : t.times)
+                f << " " << v;
+            for (auto& q : t.values)
+                f << " " << q.x << " " << q.y << " " << q.z << " " << q.w;
+            f << "\n";
+        }
+    }
+    return f.str();
+}
+std::vector<Rig::Clip> readClips(const Rig& rig, const std::string& file) {
+    std::istringstream f(readFile(file, true));
+    std::string magic;
+    size_t count = 0;
+    auto fail = [&] { throw std::runtime_error("Invalid clips: " + file); };
+    if (!(f >> magic >> count) || magic != "CLIPS1" || count > 10000)
+        fail();
+    std::vector<Rig::Clip> out;
+    while (out.size() < count) {
+        auto& c = out.emplace_back();
+        size_t tracks = 0;
+        if (!(f >> std::quoted(c.name) >> c.length >> tracks) || !(c.length >= 0 && c.length < 1e6f) || tracks > 100000)
+            fail();
+        for (size_t k = 0; k < tracks; k++) {
+            Rig::Track t{};
+            std::string bone;
+            int part = 0;
+            size_t times = 0;
+            if (!(f >> std::quoted(bone) >> part >> t.step >> t.cubic >> times) || part < 0 || part > 2 || !times || times > 1000000)
+                fail();
+            t.part = Rig::Part(part);
+            for (float v; t.times.size() < times && f >> v;)
+                t.times.push_back(v);
+            for (Quat q; t.values.size() < times * (t.cubic ? 3 : 1) && f >> q.x >> q.y >> q.z >> q.w;)
+                t.values.push_back(q);
+            if (!f || !std::ranges::is_sorted(t.times))
+                fail();
+            if (const auto it = std::ranges::find(rig.names, bone); it != rig.names.end()) // Else the character changed.
+                t.node = size_t(it - rig.names.begin()), c.tracks.push_back(std::move(t));
+        }
+    }
+    return out;
+}
+size_t borrowClips(const std::string& character, const std::string& from) {
+    const auto rig = Rig::load(character), other = Rig::load(from);
+    const auto file = Rig::borrowedFile(character);
+    auto kept = fileSize(file) ? readClips(*rig, file) : std::vector<Rig::Clip>{};
+    const size_t own = rig->clips.size() - kept.size();
+    if (other->clips.empty())
+        throw std::runtime_error("That character has no clips");
+    auto made = rig->borrow(*other);
+    for (auto& c : made) {
+        while (std::any_of(rig->clips.begin(), rig->clips.begin() + ptrdiff_t(own), [&](auto& o) { return o.name == c.name; }))
+            c.name += "_2";
+        std::erase_if(kept, [&](auto& k) { return k.name == c.name; });
+    }
+    const size_t count = made.size();
+    kept.insert(kept.end(), std::make_move_iterator(made.begin()), std::make_move_iterator(made.end()));
+    writeFile(file, clipsText(*rig, kept));
+    releaseImports();
+    return count;
 }
 std::vector<Vec3> boneCenters(const RigSkin& skin) {
     std::vector<Vec3> at;

@@ -3041,7 +3041,9 @@ int run(int argc, char** argv) {
             CHECK(near(k.sample(.5f).move, {1, 0, 0}) && k.sample(1.9f).move.x == 2 && std::abs(k.sample(5).turn.y - 2 * pi) < .001f)
             auto ease = [](const char* way, float time) { return Keyframes::parse(std::string("length 1\nkey 0 move 0 0 0 turn 0 0 0 scale 1 1 1 ") + way + "\nkey 1 move 1 0 0 turn 0 0 0 scale .01 1 1 hold\n").sample(time); };
             CHECK(ease("in", .5f).move.x == .25f && ease("out", .5f).move.x == .75f && ease("over", .7f).move.x > 1.05f && ease("over", .7f).scale.x > 0 && std::abs(ease("bounce", 1 / 2.75f).move.x - 1) < .001f && std::abs(ease("bounce", 1.5f / 2.75f).move.x - .75f) < .001f)
-            for (auto way : {"in", "out", "over", "bounce", "smooth"})
+            CHECK(std::abs(ease("curve .42 0 .58 1", .5f).move.x - .5f) < .001f && std::abs(ease("curve .25 .1 .25 1", .5f).move.x - .8024f) < .001f && ease("curve 0 2 1 2", .5f).move.x > 1.5f) // As CSS has them.
+            CHECK(rejects([&] { ease("curve 2 0 1 1", 0); }) && rejects([&] { ease("curve .1 0", 0); }) && Keyframes::parse("length 1\nkey 0 move 0 0 0 turn 0 0 0 scale 1 1 1 curve .1 -1 .9 2\n").text().ends_with("curve 0.1 -1 0.9 2\n"))
+            for (auto way : {"in", "out", "over", "bounce", "smooth", "curve .4 0 .2 1"})
                 CHECK(std::abs(ease(way, 0).move.x) < .001f && std::abs(ease(way, .9999f).move.x - 1) < .01f)
             Transform home{{1, 1, 1}, {0, .5f, 0}, {2, 2, 2}};
             auto p = k.pose(home, 1);

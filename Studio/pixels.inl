@@ -9,16 +9,7 @@
     bool artOpen = false, artFocused = false, artGrid = true, artMirror = false, artStroke = false, artClear = false; // artClear: the right mouse button draws.
     int artX = 0, artY = 0; // The last pixel of the stroke.
     void artSave() {
-        auto temp = artPath + ".tmp";
-        bx::FileWriter out;
-        bx::Error problem;
-        if (!bx::open(&out, temp.c_str(), false, &problem))
-            throw std::runtime_error("Cannot write " + artPath);
-        bimg::imageWritePng(&out, uint32_t(art.width), uint32_t(art.height), uint32_t(art.width) * 4, art.pixels.data(), bimg::TextureFormat::RGBA8, false, &problem);
-        bx::close(&out);
-        if (!problem.isOk())
-            throw std::runtime_error("Cannot write " + artPath);
-        fs::rename(temp, artPath);
+        savePng(art, artPath);
     }
     void newArt() {
         artPath = newAsset("Pictures", "Picture", ".png");

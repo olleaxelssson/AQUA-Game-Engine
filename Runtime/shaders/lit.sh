@@ -56,7 +56,17 @@ uniform mat4 u_normalMtx; // From the world to the decal.
 uniform vec4 u_decalWay;  // The way that it is thrown.
 uniform vec4 u_decal;     // xy its size in meters, z the size of a pixel one meter away, w how much covers
 #endif
-#ifdef OVER // Drawn after the scene. For water, s_base is the scene.
+#ifdef MIST
+#define OVER 1
+uniform mat4 u_normalMtx; // From the world to its box.
+#endif
+#if !defined(OVER)&&!defined(GROUND)&&!defined(IMPOSTOR)
+#define MIRROR 1 // Smooth things show what else is in the picture.
+SAMPLER2D(s_last,9);      // The picture before.
+uniform mat4 u_before;    // From the world to it.
+uniform vec4 u_mirror;    // x how much
+#endif
+#if defined(OVER)||defined(MIRROR) // OVER: drawn after the scene. For water, s_base is the scene.
 SAMPLER2D(s_visible,8);   // The depth of the scene.
 uniform vec4 u_depthProj; // z P22, w P32
 float ahead(float d){return u_depthProj.w/((u_shadowInfo.y>0.5?d*2.0-1.0:d)-u_depthProj.z);}
@@ -89,29 +99,48 @@ vec3 ground(vec2 uv, vec2 dx, vec2 dy){
 #endif
 
 #ifdef WATER
-float ripple(vec2 p){return noise(p+vec2(u_waterMore.x*0.9,0.0))+noise(p*1.7-vec2(0.0,u_waterMore.x*1.1));}
-vec3 waterNormal(vec2 p,float far){
+#ifdef RIVER
+// Two pictures that the water takes along, each for two seconds. One shows most while the other begins again.
+float ripple(vec2 p,vec2 flow){
+    float a=fract(u_waterMore.x*0.5),b=fract(u_waterMore.x*0.5+0.5);
+    vec2 one=p-flow*a*2.0,two=p-flow*b*2.0+17.0;
+    return mix(noise(one)+noise(one*1.7),noise(two)+noise(two*1.7),abs(1.0-2.0*a));
+}
+#else
+float ripple(vec2 p,vec2 flow){return noise(p+vec2(u_waterMore.x*0.9,0.0))+noise(p*1.7-vec2(0.0,u_waterMore.x*1.1));}
+#endif
+vec3 waterNormal(vec2 p,float far,vec2 flow){
     vec4 slope=waveHeight()*cos(wavePhase(p))*6.283185/waveLength()*saturate(waveLength()*40.0/max(far,0.1));
     vec2 s=vec2(dot(slope,vec4(0.9553,0.6216,0.3624,-0.4161)),dot(slope,vec4(0.2955,-0.7833,0.9320,0.9093)));
     vec2 q=p*2.3;
-    float r=ripple(q);
-    s+=vec2(ripple(q+vec2(0.1,0.0))-r,ripple(q+vec2(0.0,0.1))-r)*(0.35+saturate(u_water.x*4.0)*0.65)*(1.0-smoothstep(20.0,90.0,far));
+    float r=ripple(q,flow);
+    s+=vec2(ripple(q+vec2(0.1,0.0),flow)-r,ripple(q+vec2(0.0,0.1),flow)-r)*(0.35+saturate(u_water.x*4.0)*0.65)*(1.0-smoothstep(20.0,90.0,far));
     return normalize(vec3(-s.x,1.0,-s.y));
 }
-// What the picture of the scene shows in this direction. a: 0 where it does not.
-vec4 mirrored(vec3 from,vec3 way){
-    float t=0.25;
-    for(int i=0;i<32;i++){
+#endif
+#if defined(WATER)||defined(MIRROR)
+// What is in this direction in the picture: its place there (xy), and 0 where nothing is known (z). t: meters to begin at, and then to it.
+vec3 mirrored(vec3 from,vec3 way,inout float t){
+    for(int i=0;i<40;i++){
         vec4 c=mul(u_viewProj,vec4(from+way*t,1.0));
         if(c.w<=0.0) break;
         vec2 uv=vec2(c.x,c.y*u_shadowInfo.x)/c.w*0.5+0.5;
         vec2 edge=min(uv,1.0-uv);
         if(min(edge.x,edge.y)<=0.0) break;
         float past=c.w-ahead(texture2DLod(s_visible,uv,0.0).r);
-        if(past>0.0&&past<max(0.5,t*0.4)) return vec4(texture2DLod(s_base,uv,0.0).rgb,smoothstep(0.0,0.08,min(edge.x,edge.y)));
+        if(past>0.0&&past<max(0.5,t*0.4)){
+            float near=t/1.2,far=t;
+            for(int k=0;k<5;k++){
+                t=(near+far)*0.5;
+                c=mul(u_viewProj,vec4(from+way*t,1.0));
+                uv=vec2(c.x,c.y*u_shadowInfo.x)/c.w*0.5+0.5;
+                if(c.w>ahead(texture2DLod(s_visible,uv,0.0).r)) far=t; else near=t;
+            }
+            return vec3(uv,smoothstep(0.0,0.08,min(edge.x,edge.y)));
+        }
         t*=1.2;
     }
-    return vec4_splat(0.0);
+    return vec3_splat(0.0);
 }
 #endif
 vec3 brdf(vec3 n,vec3 v,vec3 l,vec3 albedo,float metal,float rough){
@@ -208,6 +237,7 @@ float sunShadow(vec3 world,vec3 n,vec3 l,int c){
     }
     return vis;
 }
+#ifndef MIST
 void main(){
     float cover=1.0;
 #ifdef OVER
@@ -231,7 +261,15 @@ void main(){
 #elif defined(WATER)
     vec3 world=v_world;
     float away=length(u_eyeRough.xyz-world);
-    vec3 n=waterNormal(world.xz,away);
+#ifdef RIVER
+    vec2 flow=v_tangent.xy*2.3;
+    vec3 up=normalize(v_norm),n=normalize(up+waterNormal(world.xz,away,flow)*vec3(1.0,0.0,1.0));
+    bool under=dot(up,u_eyeRough.xyz-world)<0.0;
+#else
+    vec2 flow=vec2_splat(0.0);
+    vec3 n=waterNormal(world.xz,away,flow);
+    bool under=u_eyeRough.y<world.y;
+#endif
     float mine=ahead(gl_FragCoord.z),deep=ahead(seen)-mine;
     vec2 bent=here+n.xz*0.12*saturate(deep*0.5)/(1.0+mine*0.15);
     float other=ahead(texture2DLod(s_visible,bent,0.0).r)-mine;
@@ -241,9 +279,12 @@ void main(){
     vec3 through=texture2DLod(s_base,bent,0.0).rgb;
     vec3 body=v_tint.rgb/max(max(v_tint.r,max(v_tint.g,v_tint.b)),0.001);
     vec3 clear=exp(-max(deep,0.0)/u_water.w*(1.8-1.3*body)); // Its own color goes the farthest.
-    float foam=u_water.z*(1.0-smoothstep(0.0,0.7,deep*max(dot(n,normalize(u_eyeRough.xyz-world)),0.1)))*smoothstep(0.35,0.75,0.5*ripple(world.xz*2.1)+0.15);
+    float foam=u_water.z*(1.0-smoothstep(0.0,0.7,deep*max(dot(n,normalize(u_eyeRough.xyz-world)),0.1)))*smoothstep(0.35,0.75,0.5*ripple(world.xz*2.1,flow)+0.15);
+#ifdef RIVER
+    foam=max(foam,u_water.z*v_tangent.z*smoothstep(0.3,0.7,0.5*ripple(world.xz*2.9,flow*1.26)+0.1)); // Rapids.
+#endif
     foam=saturate(foam);
-    if(u_eyeRough.y<world.y){n=-n;clear=vec3_splat(1.0);foam=0.0;} // From below: the air is behind it.
+    if(under){n=-n;clear=vec3_splat(1.0);foam=0.0;} // From below: the air is behind it.
     clear*=1.0-foam;
     vec3 base=mix(v_tint.rgb,vec3_splat(0.9),foam)*(1.0-clear);
     vec3 orm=vec3(1.0,1.0,0.0);
@@ -351,15 +392,29 @@ void main(){
     vec2 ab=envBrdf(rough,max(dot(n,v),0.001));
     vec3 back=reflect(-v,n);
 #ifdef WATER
-    back.y=u_eyeRough.y<world.y?back.y:abs(back.y);
+    back.y=under?back.y:abs(back.y);
 #endif
     vec3 mirror=texture2DLod(s_env,equirect(back),rough*5.0).rgb*u_env.x,around=max(irradiance(n),vec3_splat(0.0))*u_env.x;
     float strength=mix(u_env.x,1.0,inRoom(world,n,back,rough,around,mirror));
     mirror/=max(strength,0.0001);
 #ifdef WATER
-    vec4 scene=mirrored(world,back);
-    mirror=mix(mirror,scene.rgb,scene.a*(1.0-foam));
+    float reach=0.25;
+    vec3 scene=mirrored(world,back,reach);
+    mirror=mix(mirror,texture2DLod(s_base,scene.xy,0.0).rgb,scene.z*(1.0-foam));
     ab=vec2(0.0,0.02+0.98*pow(1.0-saturate(dot(n,v)),5.0))*(1.0-0.9*foam);
+#endif
+#ifdef MIRROR
+    if(u_mirror.x>0.0&&rough<0.45){
+        float reach=0.05;
+        vec3 hit=mirrored(world+n*0.02,back,reach);
+        vec4 was=mul(u_before,vec4(world+n*0.02+back*reach,1.0));
+        if(hit.z>0.0&&was.w>0.0){
+            vec2 uv=vec2(was.x,was.y*u_shadowInfo.x)/was.w*0.5+0.5,wide=vec2(u_viewTexel.x/u_viewTexel.y,1.0)*rough*rough*0.12;
+            vec3 there=(texture2DLod(s_last,uv+wide*vec2(0.3,1.0),0.0).rgb+texture2DLod(s_last,uv+wide*vec2(-1.0,0.3),0.0).rgb
+                       +texture2DLod(s_last,uv-wide*vec2(0.3,1.0),0.0).rgb+texture2DLod(s_last,uv-wide*vec2(-1.0,0.3),0.0).rgb)*0.25;
+            mirror=mix(mirror,max(there,vec3_splat(0.0))/max(strength,0.0001),hit.z*u_mirror.x*(1.0-smoothstep(0.2,0.45,rough)));
+        }
+    }
 #endif
     vec3 specular=mirror*(f0*ab.x+ab.y);
     vec3 diffuse=around*base*(1.0-metal)/3.141593;
@@ -417,3 +472,4 @@ void main(){
     else
         gl_FragColor=vec4(pow(rgb/(rgb+1.0),vec3_splat(1.0/2.2)),1.0);
 }
+#endif

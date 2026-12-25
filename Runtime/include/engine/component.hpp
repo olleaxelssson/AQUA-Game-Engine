@@ -37,6 +37,7 @@ class Behaviour {
     virtual void load(const std::vector<float>&) {}
     virtual const Particles* particles() { return nullptr; } // To draw now.
     virtual const std::vector<LitVertex>* mesh() { return nullptr; } // To draw now in place of the model, in the world.
+    virtual std::optional<float> water(Vec3) const { return {}; }    // How high its water is at a place.
     virtual struct Control* control() { return nullptr; }    // Of a screen, see interface.hpp.
     virtual std::vector<struct Control*> screen() { return {}; } // Of its own, without objects: a Canvas and then its parts, all loose.
     // An exception from any of these is logged and stops this component only.
@@ -182,13 +183,19 @@ struct Motion {
         Vec3 normal; // Of the ground.
     };
     std::vector<Plant> plants;
+    struct Reach { // An arm goes there.
+        size_t hand;
+        Vec3 to;
+        float part; // 0: as the clip has it.
+    };
+    std::vector<Reach> reaches;
     struct Turn {
         size_t node;
         Quat by;
     };
     std::vector<Turn> turns;
     std::optional<size_t> pinned; // This bone does not go along the ground, because RootMotion moves the object in its place.
-    bool moves() const { return !layers.empty() || !parts.empty() || !nodes.empty() || !plants.empty() || !turns.empty(); } // Else a motion above it can move the bones.
+    bool moves() const { return !layers.empty() || !parts.empty() || !nodes.empty() || !plants.empty() || !turns.empty() || !reaches.empty(); } // Else a motion above it can move the bones.
     void step(float seconds);
 };
 
@@ -288,6 +295,8 @@ class Components {
     void move(size_t object, Vec3 position, Vec3 rotation); // Not for Dynamic. Carries bodies that stand on it.
     void resize(size_t object, Vec3 scale); // Not for Dynamic. Its body grows with it, but not its extra triggers.
     void show(size_t object, bool on); // Also takes its body out of the world.
+    float voice(size_t object) const; // How loud its sounds are at this moment, 0 to 1. From Sounds::update.
+    void voice(size_t object, float loud);
     void loudness(size_t object, float volume, float pitch = 0); // Of a sound that plays. pitch: see play. 0 leaves it.
     void playMore(size_t object, size_t slot, float volume); // One of soundsOf(). Volume 0 ends it.
     void play(size_t object, float volume = 1, float from = 0, float pitch = 1); // Starts the object's SoundSource, whatever its Start is. from: seconds, see Heard. pitch: .1 to 4, 2 is an octave higher.
@@ -375,6 +384,7 @@ class Components {
     void turn(float yaw, float pitch);
     void zoom(float times);
     std::array<float, 2> turned(); // For the program that has the camera, after each step.
+    void shaking(float part);       // For the player: 0 stops all shaking of the camera, 1 leaves it.
     void shake(float meters);       // In this step only: the camera shakes. The strongest call wins.
     // Where the player wants to go and looks. For the program that reads the keys, before each step, with press().
     void steer(Vec3 way, Vec3 look);

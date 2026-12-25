@@ -22,7 +22,7 @@ Start AQUA.exe from D:\Github\Engine. Open Settings in the project library or on
 
 1. Select an object. Select **Tools → Animator** and click **Animate**. This makes an `.anim` file in the folder `Animations` and adds the component Animator.
 2. Click the ruler to set the time. **Recording** is on, so each change in the 3D view with Move, Rotate or Scale makes a key at that time.
-3. Drag a key to change its time. Click it to type its values, or to select how it goes to the next key: smooth, straight, a jump at the next key, a slow start, a slow end, a little too far and back, or a bounce.
+3. Drag a key to change its time. Click it to type its values, or to select how it goes to the next key: smooth, straight, a jump at the next key, a slow start, a slow end, a little too far and back, a bounce, or your own curve. For **Own curve**, drag the two blue points. Right-click the list to open the curve again.
 4. Click **Play** in the panel to look at it. Click **Recording** to stop recording. The object keeps its own place in the scene.
 
 - One file can move a group. Select an object inside the animated one: its keys go in the same file, and blue dots show the keys of the others. The file finds the objects by their names, so do not change a name after that.
@@ -31,6 +31,27 @@ Start AQUA.exe from D:\Github\Engine. Open Settings in the project library or on
 - The values in a key are relative to the object's place, so more objects can use one file. Drag the `.anim` file from Content to the 3D view to give it to the selected object. A copy of an object uses the same file. When more objects of the scene use it, **Own copy** gives the selected object a file of its own.
 - An object with a Dynamic body cannot have an Animator. The size of a collision shape does not change with the scale.
 - The format is in Runtime/include/engine/keyframes.hpp. The curves are the easing functions of Robert Penner (BSD license). The code is our own.
+
+## Place objects on any surface
+
+1. Make the object one time, for example a stone. It must not be inside another object.
+2. Select **Tools → Place objects** and choose the object.
+3. Set the size of the brush, the space between the copies and their sizes.
+4. Hold the left mouse button in the 3D view. Copies stand on the ground, on walls and on other objects.
+5. To remove copies, hold **Shift** too. One stroke is one step for Undo.
+
+- **Lean with the surface** turns each copy with a slope or a wall. Set it off for trees.
+- The copies have the name of the object with **copy** after it. The brush finds them by this name.
+- For thousands of plants on a terrain, use the brush **Plant** in **Tools → Terrain**. Those cost much less.
+- The command is `place <object> <x> <y> <z> <radius> <tries>`.
+
+## Use the clips of another character
+
+1. Import both characters. Their bones must have the same names. Capital letters, spaces and a prefix such as `mixamorig:` do not matter.
+2. Select the character that needs the clips. Give it the component **Animate**.
+3. Click **Clips of another character...** and choose the file of the other one.
+
+The clips appear in the list of **Animate**, **Walk** and the State graph. They are in a file beside the character, such as `hero.glb.clips`. Keep the two files together. AQUA moves and exports both. Undo does not remove the clips: delete the file to do that. The command is `borrow <file>`.
 
 ## Draw pixel art
 

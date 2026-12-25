@@ -1,10 +1,10 @@
 #pragma once
-// Draws the screens of engine::Interface over a picture at x, y.
+// Draws the screens of engine::Interface over a picture at x, y. text: letters are this much larger, where their box has room.
 #include <engine/interface.hpp>
 #include <bgfx/bgfx.h>
 #include <imgui/imgui.h>
 namespace engine {
-inline void drawInterface(ImDrawList& d, const std::vector<ScreenShape>& shapes, const Lighting& gpu, float x, float y) {
+inline void drawInterface(ImDrawList& d, const std::vector<ScreenShape>& shapes, const Lighting& gpu, float x, float y, float text = 1) {
     for (auto& s : shapes) {
         d.PushClipRect({x + s.cut[0], y + s.cut[1]}, {x + s.cut[2], y + s.cut[3]}, true);
         const ImVec2 a{x + s.x, y + s.y}, b{a.x + s.w, a.y + s.h};
@@ -18,9 +18,15 @@ inline void drawInterface(ImDrawList& d, const std::vector<ScreenShape>& shapes,
                 d.AddImage(ImGui::toId(bgfx::TextureHandle{t}, IMGUI_FLAGS_ALPHA_BLEND, 0), a, b, {0, 0}, {1, 1}, color);
         } else {
             auto* font = ImGui::GetFont();
-            const float wide = font->CalcTextSizeA(s.size, FLT_MAX, 0, s.text.c_str()).x, wrap = wide > s.w ? s.w : 0;
-            auto box = font->CalcTextSizeA(s.size, FLT_MAX, wrap, s.text.c_str());
-            d.AddText(font, s.size, {a.x + (s.w - box.x) * s.align * .5f, a.y + (s.h - box.y) / 2}, color, s.text.c_str(), nullptr, wrap);
+            float size = s.size * text, wrap = 0;
+            auto fit = [&] {
+                wrap = font->CalcTextSizeA(size, FLT_MAX, 0, s.text.c_str()).x > s.w ? s.w : 0;
+                return font->CalcTextSizeA(size, FLT_MAX, wrap, s.text.c_str());
+            };
+            auto box = fit();
+            for (; size > s.size && box.y > s.h; box = fit())
+                size = std::max(s.size, size * .93f);
+            d.AddText(font, size, {a.x + (s.w - box.x) * s.align * .5f, a.y + (s.h - box.y) / 2}, color, s.text.c_str(), nullptr, wrap);
         }
         d.PopClipRect();
     }

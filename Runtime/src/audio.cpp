@@ -303,6 +303,7 @@ struct Sounds::Data {
         bool on = false, ending = false, played = false; // played: its music is not at the beginning.
         std::optional<Vec3> left;  // Where its object was, when that is gone.
         float behind = 0;          // A wall: 1 far from its ends.
+        float away = -1, shift = 1; // Meters to the ear, and what its speed does to the pitch.
         float low = 0, bright = 1; // The filter that takes the treble away.
         float force = 1, wanted[2]{1, 1}, now[2]{}; // force: from play(). The rest: left and right, from update().
     };
@@ -320,6 +321,8 @@ struct Sounds::Data {
     void cut(size_t object) { std::erase_if(tails, [&](auto& t) { return t.first.first == object; }); }
     bool paused = false, audible = false;
     float limit = 1, volume = 1;
+    float music = 1;  // While someone speaks: less.
+    double clock = 0; // Of the world, at the last update.
     std::minstd_rand random;
     std::vector<float> sum, room; // room: what sounds at a place, for the hall.
     Hall hall;
@@ -584,12 +587,47 @@ void Sounds::update(Components& world, const std::vector<Matrix>& places, const 
             return true;
         });
         data->paused = paused;
+        const auto& air = world.air();
+        const float passed = std::clamp(float(air.seconds - std::exchange(data->clock, air.seconds)), 0.f, .1f);
+        float quiet = 1, fade = .4f;
+        std::map<size_t, float> loud; // Of what speaks.
+        data->each([&](auto& key, auto& v) {
+            if (key.first >= world.size() || world.object(key.first).components.empty())
+                return;
+            auto& o = world.object(key.first);
+            const bool plays = v.on && !v.ending && !paused;
+            if (auto* c = findComponent(o, "Speech"))
+                fade = valueOf(*c, "seconds", .4f), quiet = plays ? std::min(quiet, valueOf(*c, "music", .3f)) : quiet;
+            if (!findComponent(o, "Lips"))
+                return;
+            float sum = 0;
+            constexpr size_t part = AudioStream::rate / 25;
+            auto measure = [&](const std::vector<short>& s) {
+                for (size_t k = size_t(v.at) * 2, end = std::min(s.size(), k + part * 2); k < end; k++)
+                    sum += float(s[k]) * float(s[k]) / (32768.f * 32768.f);
+            };
+            if (plays && v.music) {
+                std::lock_guard in(v.music->lock);
+                measure(v.music->next);
+            } else if (plays && v.clip)
+                measure(v.clip->samples);
+            auto& most = loud[key.first];
+            most = std::max(most, std::sqrt(sum / float(part * 2)) * v.sound.volume * v.force);
+        });
+        for (auto [object, now] : loud)
+            world.voice(object, now);
+        data->music += std::clamp(quiet - data->music, -passed / fade, passed / fade);
         data->each([&](auto& key, auto& v) {
             const size_t i = key.first;
             if (v.sound.reach > 0) {
                 auto place = [&] { auto& m = places.at(i).m; return Vec3{m[12], m[13], m[14]}; };
                 Vec3 way = (v.left ? *v.left : place()) - (ear.ortho > 0 ? ear.target : ear.eye); // A flat view hears from its middle.
                 float far0 = length(way), loud = std::clamp(1 - far0 / v.sound.reach, 0.f, 1.f);
+                if (passed > 0) {
+                    const float speed = v.away >= 0 ? (far0 - v.away) / passed : 0;
+                    const float to = air.doppler > 0 && std::abs(speed) < 150 ? std::clamp(343 / std::max(343 + speed * air.doppler, 1.f), .5f, 2.f) : 1; // Faster than that is a jump.
+                    v.shift = engine::mix(v.shift, to, 1 - std::exp(-12 * passed)), v.away = far0;
+                }
                 float side = far0 > 1e-3f ? dot(way, right) / std::max(far0, 1.f) : 0; // Within a meter it moves to the middle.
                 v.behind = 0;
                 if (const float walls = world.air().walls; walls < 1 && loud > 0 && far0 > .1f) {
@@ -603,7 +641,7 @@ void Sounds::update(Components& world, const std::vector<Matrix>& places, const 
             if (v.sound.loop && world.hidden().contains(i))
                 v.wanted[0] = v.wanted[1] = 0;
             else if (v.sound.reach <= 0)
-                v.wanted[0] = v.wanted[1] = 1;
+                v.wanted[0] = v.wanted[1] = v.sound.loop ? data->music : 1;
         });
     }
     hear(world);
@@ -690,7 +728,7 @@ void Sounds::mix(float* samples, int frames) {
                 data->room[size_t(k)] += left * (v.now[0] + v.now[1] + (step[0] + step[1]) * float(k)) / 2;
             sum[size_t(k) * 2] += left * (v.now[0] + step[0] * float(k));
             sum[size_t(k) * 2 + 1] += right * (v.now[1] + step[1] * float(k));
-            if ((v.at += double(v.pitch) * v.own) >= double(length) && !v.music)
+            if ((v.at += double(v.pitch) * v.own * v.shift) >= double(length) && !v.music)
                 v.at = std::fmod(v.at, double(length)), v.on = v.sound.loop;
         }
         if (v.music) {

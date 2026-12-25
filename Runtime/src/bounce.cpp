@@ -17,7 +17,7 @@ Vec3 through(Vec3 p, const Matrix& m) {
 Color operator*(Color a, Color b) { return {a.r * b.r, a.g * b.g, a.b * b.b}; }
 Color& operator+=(Color& a, Color b) { return a = {a.r + b.r, a.g + b.g, a.b + b.b}; }
 bool stands(const Object& o) { // A thing that moves by physics or bones does not light the room.
-    return o.cast && o.body != Body::Dynamic && (o.terrain || (!o.model.empty() && o.model.find("#pose") == o.model.npos)) && !findComponent(o, "Water") && !findComponent(o, "Decal") && !findComponent(o, "Cloth") && !onlyPlace(o);
+    return o.cast && o.body != Body::Dynamic && (o.terrain || (!o.model.empty() && o.model.find("#pose") == o.model.npos)) && !findComponent(o, "Water") && !findComponent(o, "River") && !findComponent(o, "Decal") && !findComponent(o, "Cloth") && !onlyPlace(o);
 }
 struct Triangle {
     Vec3 a, ab, ac, normal;
@@ -50,7 +50,7 @@ struct Scenery {
         for (size_t i = 0; i < level.objects.size(); i++) {
             auto& o = level.objects[i];
             visible.push_back(o.visible && (o.parent < 0 || visible[size_t(o.parent)]));
-            if (!visible[i] || !stands(o))
+            if (!visible[i] || !stands(o) || isHole(level, i))
                 continue;
             std::vector<LitVertex> ground;
             const std::vector<LitVertex>* mesh = &ground;

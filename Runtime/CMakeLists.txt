@@ -17,7 +17,7 @@ target_include_directories(EngineRuntime PRIVATE ../ThirdParty/tinyobjloader "${
 add_library(Engine::Runtime ALIAS EngineRuntime)
 target_include_directories(EngineRuntime PUBLIC include)
 target_compile_features(EngineRuntime PUBLIC cxx_std_20)
-target_link_libraries(EngineRuntime PRIVATE bgfx bx Jolt)
+target_link_libraries(EngineRuntime PRIVATE bgfx bimg bx Jolt)
 target_compile_definitions(EngineRuntime PRIVATE NOMINMAX)
 if(WIN32)
     target_link_libraries(EngineRuntime PRIVATE winmm mfuuid shlwapi)

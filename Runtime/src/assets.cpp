@@ -1,4 +1,5 @@
 #include "internal.hpp"
+#include <engine/animation.hpp>
 #include <engine/component.hpp>
 #include <engine/log.hpp>
 #include <engine/states.hpp>
@@ -7,6 +8,8 @@
 #include <fstream>
 #include <sstream>
 #include <iomanip>
+#include <bimg/bimg.h>
+#include <bx/file.h>
 #include <meshoptimizer.h>
 #include <random>
 #include <stdexcept>
@@ -431,7 +434,7 @@ void PostSettings::validate() const {
         throw std::invalid_argument("Invalid fog");
     if (!(in(contrast, 0, 4) && in(saturation, 0, 4) && in(vignette, 0, 1) && in(tint.r, 0, 4) && in(tint.g, 0, 4) && in(tint.b, 0, 4)))
         throw std::invalid_argument("Invalid color grading");
-    if (!(in(shafts, 0, 10) && in(focus, 0, 1e5f) && in(blur, 0, 1) && in(adapt, 0, 1) && in(motion, 0, 1)))
+    if (!(in(shafts, 0, 10) && in(focus, 0, 1e5f) && in(blur, 0, 1) && in(adapt, 0, 1) && in(motion, 0, 1) && in(mirrors, 0, 1) && sight >= 0 && sight <= 3))
         throw std::invalid_argument("Invalid lens settings");
 }
 void Level::validate() const {
@@ -800,6 +803,8 @@ void copyAssets(const std::vector<std::pair<std::filesystem::path, std::filesyst
             level.save(to);
         } else
             fs::copy_file(from, to);
+        if (const auto clips = Rig::borrowedFile(from.string()); fs::exists(clips))
+            fs::copy_file(clips, Rig::borrowedFile(to.string()), fs::copy_options::overwrite_existing);
         auto meta = fs::path(from.string() + ".meta");
         if (fs::exists(meta)) // The copy keeps the ID: a project starts as a copy of the samples.
             fs::copy_file(meta, to.string() + ".meta", fs::copy_options::overwrite_existing);
@@ -822,6 +827,8 @@ void moveAsset(const std::filesystem::path& from, const std::filesystem::path& t
     };
     move(from, to);
     move(fromMeta, toMeta);
+    if (const auto clips = Rig::borrowedFile(from.string()); fs::exists(clips))
+        move(clips, Rig::borrowedFile(to.string()));
 }
 namespace {
 // The ID table stored after a level's objects or a material's fields.
@@ -1149,6 +1156,8 @@ void Level::save(const std::filesystem::path& path) const {
         f << "LENS " << look.shafts << " " << look.focus << " " << look.blur << " " << look.adapt << "\n";
     if (look.steady || look.motion > 0)
         f << "MOTION " << look.steady << " " << look.motion << "\n";
+    if (look.mirrors > 0)
+        f << "MIRRORS " << look.mirrors << "\n";
     if (auto n = std::count_if(objects.begin(), objects.end(), [](auto& o) { return o.sound.vary > 0 && !o.sound.file.empty(); })) {
         f << "PITCH " << n << "\n";
         for (size_t i = 0; i < objects.size(); i++)
@@ -1546,6 +1555,11 @@ Level Level::load(const std::filesystem::path& path, bool asSaved) {
             throw std::runtime_error("Invalid motion settings");
         more = bool(f >> magic);
     }
+    if (more && magic == "MIRRORS") {
+        if (!(f >> level.look.mirrors))
+            throw std::runtime_error("Invalid reflections");
+        more = bool(f >> magic);
+    }
     if (more && magic == "PITCH") {
         size_t n = 0, index = 0;
         float vary = 0;
@@ -1866,6 +1880,18 @@ Camera previewCamera(const Level& level, float fov) {
     c.farPlane = distance + radius * 1.5f;
     return c;
 }
+void savePng(const Image& image, const std::filesystem::path& file) {
+    const auto temp = file.string() + ".tmp";
+    bx::FileWriter out;
+    bx::Error problem;
+    if (!bx::open(&out, temp.c_str(), false, &problem))
+        throw std::runtime_error("Cannot write " + file.string());
+    bimg::imageWritePng(&out, uint32_t(image.width), uint32_t(image.height), uint32_t(image.width) * 4, image.pixels.data(), bimg::TextureFormat::RGBA8, false, &problem);
+    bx::close(&out);
+    if (!problem.isOk())
+        throw std::runtime_error("Cannot write " + file.string());
+    std::filesystem::rename(temp, file);
+}
 size_t packLevel(Level level, const std::filesystem::path& folder) {
     std::vector<std::pair<std::string, Level>> one;
     one.emplace_back("game.level", std::move(level));
@@ -1899,6 +1925,8 @@ size_t packLevels(std::vector<std::pair<std::string, Level>> levels, const std::
                 }
             if (ext == ".states") // One file has all its inner graphs.
                 StateGraph::load(from).flat(from).save(place);
+            if (const auto clips = Rig::borrowedFile(from.string()); fs::exists(clips))
+                copy(clips, Rig::borrowedFile(place.string()));
             for (auto& file : sizeFiles(from))
                 copy(file, place.parent_path() / ".sizes" / file.filename());
             to = place.string();

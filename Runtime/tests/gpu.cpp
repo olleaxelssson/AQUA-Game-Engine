@@ -1031,6 +1031,87 @@ void exercise(const char* root, std::filesystem::path runtime) {
         const auto plain = shot();
         std::cout << "motion blur still/moving " << worst(hard, still) << " " << changed(swept, plain) << "\n";
         CHECK(worst(hard, still) <= 2 && changed(swept, plain) > 200 && worst(rested, plain) <= 2);
+        // Only the thing that moves blurs.
+        stage = {}, stage.shadows = false;
+        put({-2, 0, 0}, {1, 1, 1}, 0xff0000u), put({2, 0, 0}, {1, 1, 1}, 0xff0000u);
+        look = {}, look.eye = {0, 0, -9}, look.target = {}, post.motion = 1;
+        light.prepare(stage, jobs);
+        const auto stands = shot(3);
+        stage.objects[0].transform.position.x -= .6f;
+        const auto moves = shot();
+        post.motion = 0;
+        const auto there = shot();
+        auto half = [&](const auto& a, const auto& b, int from) {
+            size_t n = 0;
+            for (int y = 0; y < sizePx; y++)
+                for (int x = from; x < from + sizePx / 2; x++)
+                    n += std::abs(a[size_t(y * sizePx + x) * 4] - b[size_t(y * sizePx + x) * 4]) > 8;
+            return n;
+        };
+        std::cout << "a thing that moves blurs/one that stands " << half(moves, there, 0) << " " << half(moves, there, sizePx / 2) << "\n";
+        CHECK(half(moves, there, 0) > 15 && half(moves, there, sizePx / 2) == 0 && half(stands, there, sizePx / 2) == 0);
+
+        // A red wall shows in a smooth floor, but not in a rough one.
+        stage = {}, stage.shadows = false, stage.lights.clear(), stage.sunlight = 0, stage.ambient = 1;
+        put({0, -.5f, 0}, {20, 1, 20}, 0xffffffu), put({0, 2, 5}, {20, 4, 1}, 0x000000u);
+        stage.objects[0].material.metallic = 1, stage.objects[0].material.roughness = .05f;
+        stage.objects[1].material.emissive = {1, 0, 0};
+        look.eye = {0, 1.5f, -4}, look.target = {0, .5f, 4};
+        light.prepare(stage, jobs);
+        auto redness = [&](const auto& p) { // Of the floor.
+            int sum = 0;
+            const int row = bgfx::getCaps()->originBottomLeft ? sizePx * 3 / 10 : sizePx * 7 / 10;
+            for (int x = sizePx / 4; x < sizePx * 3 / 4; x++)
+                sum += p[size_t(row * sizePx + x) * 4] - p[size_t(row * sizePx + x) * 4 + 2];
+            return sum / (sizePx / 2);
+        };
+        const int dull = redness(shot());
+        post.mirrors = 1;
+        const int smooth = redness(shot(4));
+        stage.objects[0].material.roughness = .8f;
+        const int rough = redness(shot(4));
+        post.mirrors = 0;
+        std::cout << "red in the floor without/with/rough " << dull << " " << smooth << " " << rough << "\n";
+        CHECK(smooth > 120 && dull < 30 && rough < 30);
+
+        // Mist: a lamp in it shows, and a wall in front of the lamp throws a shadow through it.
+        stage = {}, stage.lights.clear(), stage.sunlight = 0, stage.ambient = 0;
+        put({0, 0, 8}, {40, 40, 1}, 0x000000u);
+        put({0, 0, 3}, {12, 12, 6}, 0xffffffu);
+        stage.objects[1].components.push_back({.type = "Mist", .values = {{"thick", .2f}, {"uneven", 0.f}}});
+        stage.lights = {{.position = {0, 0, 3}, .intensity = 60, .range = 20, .shadows = true}};
+        look = {}, look.eye = {0, 0, -6}, look.target = {};
+        light.prepare(stage, jobs);
+        auto at = [&](const auto& p, float x, float y) { return int(p[(size_t((.5f - y / 2) * sizePx) * sizePx + size_t((.5f + x / 2) * sizePx)) * 4]); };
+        const auto misty = shot(2);
+        put({.6f, 0, 3}, {.1f, 1.4f, 1.4f}, 0x000000u);
+        light.prepare(stage, jobs);
+        const auto shaded = shot(2);
+        std::cout << "mist at the lamp/beside it/in a shadow " << at(misty, 0, 0) << " " << at(misty, .5f, 0) << " " << at(shaded, .5f, 0) << " other side " << at(shaded, -.5f, 0) << "\n";
+        CHECK(at(misty, 0, 0) > at(misty, .5f, 0) + 20 && at(misty, .5f, 0) > 20 && at(shaded, .5f, 0) < at(misty, .5f, 0) * 3 / 4 && std::abs(at(shaded, -.5f, 0) - at(misty, -.5f, 0)) < 8);
+
+        // The shadow maps of a lamp are drawn again only when something in them moves.
+        stage.objects[1].components.clear(), stage.objects[1].visible = false;
+        const auto first = shot(2);
+        const auto quiet = stats.draws;
+        stage.objects.back().transform.position.y += .5f;
+        shot();
+        const auto busy = stats.draws;
+        const auto later_ = shot();
+        std::cout << "draws while the lamp's shadows stand/move " << quiet << " " << busy << " " << stats.draws << "\n";
+        CHECK(busy > quiet && stats.draws == quiet && first != later_);
+
+        // Red and green that look the same without red cones are apart afterwards.
+        stage = {}, stage.lights.clear(), stage.shadows = false;
+        put({0, 0, 0}, {40, 40, 1}, 0xa02020u);
+        light.prepare(stage, jobs);
+        const auto usual = shot();
+        post.sight = 1;
+        const auto helped = shot();
+        post.sight = 0;
+        const size_t mid = size_t(sizePx / 2 * sizePx + sizePx / 2) * 4;
+        std::cout << "a red wall for all/for who does not see red " << int(usual[mid]) << " " << int(usual[mid + 2]) << " " << int(helped[mid]) << " " << int(helped[mid + 2]) << "\n";
+        CHECK(helped[mid + 2] > usual[mid + 2] + 10 && std::abs(helped[mid] - usual[mid]) < 10);
         light.prepare(beacon, jobs);
     }
     {

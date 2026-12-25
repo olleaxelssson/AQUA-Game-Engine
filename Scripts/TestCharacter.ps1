@@ -72,10 +72,11 @@ foreach($api in 'd3d11','vk','gl'){
     if($blend -lt 300 -or $step -lt $blend*1.5){throw "$api does not blend from idle to walk on the timeline"}
 }
 # The exported game finds the character, and its clip follows its movement.
-Wait-Studio @(Start-Studio 'd3d11' 'export' 'scene.level' "select walker`nuncomponent Animate`ncomponent Move x 2 y 0 seconds 2`ncomponent Walk pace 1`nsave`nexport out/Walk Walk")
+Wait-Studio @(Start-Studio 'd3d11' 'export' 'scene.level' "select walker`nuncomponent Animate`ncomponent Move x 2 y 0 seconds 2`ncomponent Walk pace 1`nborrow Runtime/assets/walker.glb`nselect Floor`ncomponent PhotoMode`nsave`nexport out/Walk Walk")
 if(!(Test-Path "$root/out/Walk/Walk.exe")){throw "Nothing exported: $(Get-Content "$root/Studio.log" -Tail 5)"}
 & "$PSScriptRoot/Unpack.ps1" "$root/out/Walk/data.pack" "$root/unpacked"
 if(!(Get-ChildItem "$root/unpacked" -Recurse -Filter walker.glb)){throw 'The game has no walker.glb'}
+if(!(Get-ChildItem "$root/unpacked" -Recurse -Filter walker.glb.clips)){throw 'The game has no clips of the other character'}
 $games=foreach($api in 'd3d11','vk','gl'){foreach($frame in 30,45){
     $cwd=New-Item "$root/game-$api-$frame" -ItemType Directory
     $p=Start-Process "$root/out/Walk/Walk.exe" "--$api --screenshot picture --screenshot-frame $frame" -WorkingDirectory $cwd -WindowStyle Hidden -PassThru
@@ -87,5 +88,17 @@ foreach($api in 'd3d11','vk','gl'){
     $moved=[Pictures]::Difference((Read-Picture "game-$api-30"),(Read-Picture "game-$api-45"),200,1080,60,660)
     "$api game changed pixels: $moved"
     if($moved -lt 2000){throw "The character does not move in the exported game on $api"}
+}
+# Photo mode: the menu, the button, up and to the side, and a picture without the words. The game stands still.
+$photos=foreach($api in 'd3d11','vk','gl'){
+    $cwd=New-Item "$root/photo-$api" -ItemType Directory
+    $p=Start-Process "$root/out/Walk/Walk.exe" "--$api --press `"Esc|0.5,0.55|Up|Up|Enter`" --screenshot picture --screenshot-frame 170" -WorkingDirectory $cwd -WindowStyle Hidden -PassThru
+    $null=$p.Handle
+    @{name="photo-$api";process=$p}
+}
+Wait-Studio $photos
+foreach($r in $photos){
+    $made=@(Get-ChildItem "$root/$($r.name)/Photos" -File -ErrorAction SilentlyContinue)
+    if($made.Count -ne 1 -or $made[0].Extension -ne '.png' -or $made[0].Length -lt 10000){throw "$($r.name): $($made.Name)"}
 }
 'An imported character, its clips in play, a blend on the cutscene timeline and an exported game passed on Direct3D 11, Vulkan and OpenGL'

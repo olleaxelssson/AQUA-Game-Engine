@@ -272,6 +272,43 @@
         ui::SetCursorScreenPos(p);
         ui::Dummy({width, high + 4 * s});
     }
+    bool animCurve(Keyframes::Key& k) { // True after a change.
+        if (!ui::BeginPopup("curve"))
+            return false;
+        const float s = scaleFactor(), side = 180 * s, low = 45 * s;
+        const auto p = ui::GetCursorScreenPos();
+        auto* d = ui::GetWindowDrawList();
+        auto at = [&](float x, float y) { return ImVec2{p.x + x * side, p.y + low + (1 - y) * side}; };
+        d->AddRectFilled(p, {p.x + side, p.y + side + 2 * low}, IM_COL32(16, 21, 28, 255), 4 * s);
+        d->AddRect(at(0, 1), at(1, 0), IM_COL32(90, 104, 122, 255));
+        d->AddBezierCubic(at(0, 0), at(k.curve[0], k.curve[1]), at(k.curve[2], k.curve[3]), at(1, 1), IM_COL32(255, 203, 118, 255), 2.5f * s);
+        bool edited = false;
+        for (int i = 0; i < 2; i++) {
+            float &x = k.curve[size_t(i * 2)], &y = k.curve[size_t(i * 2 + 1)];
+            const auto c = at(x, y);
+            const float r = 8 * s;
+            d->AddLine(at(float(i), float(i)), c, IM_COL32(127, 208, 255, 200), 1.5f * s);
+            d->AddCircleFilled(c, 5 * s, IM_COL32(127, 208, 255, 255));
+            ui::SetCursorScreenPos({c.x - r, c.y - r});
+            ui::PushID(i);
+            ui::InvisibleButton("handle", {2 * r, 2 * r});
+            check.mark("anim handle " + std::to_string(i + 1));
+            if (ui::IsItemActive() && ui::IsMouseDragging(0, 1)) {
+                const auto m = ui::GetIO().MousePos;
+                x = std::clamp((m.x - p.x) / side, 0.f, 1.f), y = std::clamp(1 - (m.y - p.y - low) / side, -.24f, 1.24f);
+                x = std::round(x * 100) / 100, y = std::round(y * 100) / 100;
+                edited = true;
+            }
+            ui::PopID();
+        }
+        const float t = float(std::fmod(ui::GetTime(), 1.5)) / 1.5f; // How it goes.
+        d->AddCircleFilled(at(1.04f, k.along(t)), 4 * s, IM_COL32(255, 255, 255, 255));
+        ui::SetCursorScreenPos(p);
+        ui::Dummy({side + 16 * s, side + 2 * low});
+        hint("Time goes to the right, the way goes up.");
+        ui::EndPopup();
+        return edited;
+    }
     void animFields() {
         if (animKey < 0 || animKey >= int(anim.keys.size())) {
             ui::TextDisabled("Record, move the white line to a time, then move, turn or scale the object in the 3D view. Each change makes a key. Objects inside it can move too: select one.");
@@ -280,7 +317,6 @@
         auto k = anim.keys[animKey];
         bool edited = false;
         Vec3 degrees = k.turn * (180 / pi);
-        int way = int(k.way);
         const float half = (ui::GetContentRegionAvail().x - 2 * ui::GetStyle().ItemSpacing.x) / 2, high = 2 * ui::GetFrameHeightWithSpacing();
         ui::BeginChild("move and turn", {half, high});
         edited |= axes("Move (m)", &k.move.x, .02f, 0, 0, "%.2f", [](int) { ui::SetItemTooltip("Meters from its own place"); });
@@ -292,8 +328,23 @@
         edited |= axes("Scale", &k.scale.x, .01f, .01f, 100, "%.2f", [](int) { ui::SetItemTooltip("1 is its own size"); });
         field("To the next");
         ui::SetNextItemWidth(-wideOf("Delete key") - ui::GetStyle().ItemSpacing.x);
-        if (ui::Combo("##way", &way, "Smooth\0Straight\0Hold, then jump\0Slow start\0Slow end\0Too far, then back\0Bounce\0"))
-            k.way = Keyframes::Way(way), edited = true;
+        constexpr const char* names[]{"Smooth", "Straight", "Hold, then jump", "Slow start", "Slow end", "Too far, then back", "Bounce", "Own curve"};
+        static_assert(std::size(names) == size_t(Keyframes::Way::Count));
+        bool draws = false; // The curve.
+        if (ui::BeginCombo("##way", names[size_t(k.way)])) {
+            for (int i = 0; i < int(std::size(names)); i++) {
+                if (ui::Selectable(names[i], i == int(k.way)))
+                    k.way = Keyframes::Way(i), edited = true, draws = k.way == Keyframes::Way::Curve;
+                check.mark("anim way " + std::to_string(i));
+            }
+            ui::EndCombo();
+        }
+        check.mark("anim way");
+        if (draws || (ui::IsItemClicked(1) && k.way == Keyframes::Way::Curve))
+            ui::OpenPopup("curve");
+        if (k.way == Keyframes::Way::Curve)
+            ui::SetItemTooltip("Right-click: change the curve");
+        edited |= animCurve(k);
         if (edited)
             animChange(), anim.keys[animKey] = k;
         ui::SameLine();

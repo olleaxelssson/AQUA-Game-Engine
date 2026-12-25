@@ -24,6 +24,7 @@
 #include <numeric>
 #include <sys/stat.h>
 #include <windows.h>
+#include <shlobj.h>
 #include <psapi.h>
 using namespace engine;
 namespace ui = ImGui;
@@ -57,6 +58,9 @@ struct Settings { // Of the player, in Settings.txt.
     float language = -1;                         // Of the component Language. -1: the player has not chosen one.
     bool best = true, sync = true, full = false; // best: as the game was made.
     int textures = normalTextures;               // Of textureQualities.
+    float text = 1, shake = 1;                   // Size of letters, and how much the camera shakes.
+    int sight = 0;                               // As PostSettings::sight.
+    bool blur = true;                            // Of what moves.
     void load(const fs::path& file) {
         std::ifstream f(file);
         float v;
@@ -79,6 +83,14 @@ struct Settings { // Of the player, in Settings.txt.
                 sync = v != 0;
             else if (name == "full")
                 full = v != 0;
+            else if (name == "text")
+                text = std::clamp(v, 1.f, 1.75f);
+            else if (name == "shake")
+                shake = std::clamp(v, 0.f, 1.f);
+            else if (name == "sight")
+                sight = int(std::clamp(v, 0.f, 3.f));
+            else if (name == "blur")
+                blur = v != 0;
     }
     bool save(const fs::path& file) const {
         std::error_code ignored;
@@ -86,6 +98,7 @@ struct Settings { // Of the player, in Settings.txt.
             fs::create_directories(file.parent_path(), ignored);
         std::ofstream f(file);
         f << "sound " << sound << "\nmouse " << mouse << "\nview " << view << "\nvibration " << vibration << "\nlanguage " << language << "\nquality " << best << "\ntextures " << textures << "\nsync " << sync << "\nfull " << full << "\n";
+        f << "text " << text << "\nshake " << shake << "\nsight " << sight << "\nblur " << blur << "\n";
         return bool(f.flush());
     }
 };
@@ -258,12 +271,18 @@ class Player : public entry::AppI {
         gpu->textureQuality(textureQualities[settings.textures].size);
         if (sounds)
             sounds->volume(settings.sound);
+        if (parts)
+            parts->shaking(settings.shake);
     }
     PostSettings look() const {
         auto l = level.look;
         if (!settings.best)
             l.ssao = l.antialias = false, l.bloom = 0;
-        return parts ? parts->mood(l) : l;
+        l = parts ? parts->mood(l) : l;
+        l.sight = settings.sight;
+        if (!settings.blur || photo)
+            l.motion = 0;
+        return l;
     }
     std::vector<Progress> left; // Levels that stay as the player left them.
     void begin(std::map<std::string, float> kept) { // The first level.
@@ -369,6 +388,7 @@ class Player : public entry::AppI {
                 kept[name] = *value;
         spoken.reset();
         parts.emplace(*physics, std::move(kept), from ? &from->own.memory : nullptr);
+        parts->shaking(settings.shake);
         sounds.emplace(level, !automated);
         sounds->volume(settings.sound);
         regions.emplace(level, *physics, *parts, *sounds, *jobs);
@@ -495,7 +515,7 @@ class Player : public entry::AppI {
         parts->contacts(); // Empties the list. Nothing here uses it.
     }
     bool button(const char* name, const char* id = nullptr, float wide = 220) {
-        bool clicked = ui::Button((said(name) + "###" + (id ? id : name)).c_str(), {wide, 0});
+        bool clicked = ui::Button((said(name) + "###" + (id ? id : name)).c_str(), {wide * settings.text, 0});
         auto a = ui::GetItemRectMin(), b = ui::GetItemRectMax();
         where[id ? id : name] = {(a.x + b.x) / 2, (a.y + b.y) / 2};
         return clicked;
@@ -504,7 +524,7 @@ class Player : public entry::AppI {
         for (auto& c : choices) {
             ui::AlignTextToFramePadding();
             ui::TextUnformatted(said(c.label).c_str());
-            ui::SameLine(140);
+            ui::SameLine(140 * settings.text);
             auto key = actions.label(c.action, c.direction);
             if (button(waiting == &c ? "Press a key" : key.empty() ? "None" : key.c_str(), c.label))
                 waiting = &c;
@@ -523,7 +543,7 @@ class Player : public entry::AppI {
         bool done = false;
         auto slider = [&](const char* name, const char* id, float& v, float low, float high, float shown, const char* format) {
             float x = v * shown;
-            ui::SetNextItemWidth(220);
+            ui::SetNextItemWidth(220 * settings.text);
             if (ui::SliderFloat((said(name) + "###" + id).c_str(), &x, low * shown, high * shown, format, ImGuiSliderFlags_AlwaysClamp))
                 v = x / shown;
             done |= ui::IsItemDeactivatedAfterEdit();
@@ -534,6 +554,15 @@ class Player : public entry::AppI {
         slider("Mouse speed", "Mouse", settings.mouse, .1f, 4, 100, "%.0f %%");
         slider("Field of view", "View", settings.view, 50, 110, 1, "%.0f\xC2\xB0");
         slider("Vibration", "Vibration", settings.vibration, 0, 1, 100, "%.0f %%");
+        slider("Size of texts", "Text", nextText, 1, 1.75f, 100, "%.0f %%");
+        if (!ui::IsItemActive()) // The slider must not grow under the mouse.
+            settings.text = nextText;
+        slider("Camera shake", "Shake", settings.shake, 0, 1, 100, "%.0f %%");
+        constexpr const char* sights[]{"Colors: As made", "Colors: Help for red", "Colors: Help for green", "Colors: Help for blue"};
+        if (button(sights[settings.sight], "Colors"))
+            settings.sight = (settings.sight + 1) % int(std::size(sights));
+        if (button(settings.blur ? "Motion blur: On" : "Motion blur: Off", "Blur"))
+            settings.blur = !settings.blur;
         if (button(settings.best ? "Quality: High" : "Quality: Low", "Quality"))
             settings.best = !settings.best;
         if (button((std::string("Textures: ") + textureQualities[settings.textures].name).c_str(), "Textures"))
@@ -547,7 +576,7 @@ class Player : public entry::AppI {
         for (auto [name, value] : levelSettings())
             if (parts->kept().contains(name))
                 parts->keep(name, *value);
-        done |= old.best != settings.best || old.textures != settings.textures || old.sync != settings.sync || old.full != settings.full;
+        done |= old.best != settings.best || old.textures != settings.textures || old.sync != settings.sync || old.full != settings.full || old.sight != settings.sight || old.blur != settings.blur || old.text != settings.text;
         apply();
         if (done)
             problem = settings.save(controls.parent_path() / "Settings.txt") ? "" : "These settings are not saved.";
@@ -580,7 +609,104 @@ class Player : public entry::AppI {
         waiting = nullptr;
         return true;
     }
+    // A free camera while the game stands still, see the component PhotoMode.
+    struct Photo {
+        Vec3 home, eye;
+        float yaw, pitch, fov, distance;
+        float said = 0; // Seconds that the message still shows.
+        bool saved = false;
+    };
+    std::optional<Photo> photo;
+    bool menuHeld = false; // The click on the button Photo mode is not a picture.
+    float nextText = 1;
+    fs::path shot;     // The picture that bgfx writes, and the frame when it began.
+    int shotAt = -1;
+    const Component* photoMode() const {
+        for (auto& o : level.objects)
+            if (auto* c = findComponent(o, "PhotoMode"); c && !flatly)
+                return c;
+        return nullptr;
+    }
+    void takePhotos(const Camera& from) {
+        const auto way = unit(from.target - from.eye);
+        photo = Photo{from.eye, from.eye, yawOf(way), std::asin(std::clamp(way.y, -1.f, 1.f)), from.fov, valueOf(*photoMode(), "distance", 15)};
+    }
+    Camera photoCamera() const {
+        Camera c;
+        c.eye = photo->eye, c.target = c.eye + heading(photo->yaw) * std::cos(photo->pitch) + Vec3{0, std::sin(photo->pitch), 0};
+        c.fov = photo->fov, c.nearPlane = .05f;
+        return c;
+    }
+    void photoFrame(float dt, Vec3 turn, float wheel, bool accepts) {
+        auto& p = *photo;
+        const float slow = p.fov / 70; // A long lens turns slower.
+        if (locked && !automated)
+            p.yaw += turn.x * .0022f * settings.mouse * slow, p.pitch -= turn.y * .0022f * settings.mouse * slow;
+        p.yaw += actions.value("turn") * 2 * dt * slow, p.pitch = std::clamp(p.pitch + actions.value("tilt") * 1.6f * dt * slow, -1.45f, 1.45f);
+        p.fov = std::clamp(p.fov - wheel * 4, 12.f, 110.f);
+        const auto ahead = unit(photoCamera().target - p.eye), side = heading(p.yaw + pi / 2);
+        const Vec3 way = (ahead * actions.value("ahead") + side * actions.value("side") + Vec3{0, float(actions.down("jump")) - float(actions.down("crouch")), 0}) * ((actions.down("run") ? 9.f : 3.f) * dt);
+        if (const float far_ = length(way); far_ > 0)
+            if (auto to = p.eye + way; length(to - p.home) < p.distance && !physics->raycast(p.eye, way, far_ + .2f)) // Not through walls.
+                p.eye = to;
+        p.said = std::max(0.f, p.said - dt);
+        if (accepts && shotAt < 0)
+            attempt([&] {
+                PWSTR known = nullptr;
+                fs::path folder = "Photos";
+                if (!automated && SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Pictures, 0, nullptr, &known)))
+                    folder = fs::path(known) / game.name;
+                CoTaskMemFree(known);
+                fs::create_directories(folder);
+                int n = 1;
+                while (fs::exists(folder / std::format("{} {:03}.png", game.name, n)))
+                    n++;
+                shot = folder / std::format("{} {:03}", game.name, n), shotAt = frame;
+                bgfx::requestScreenShot(BGFX_INVALID_HANDLE, shot.string().c_str()); // Of this frame, which has no words. Adds .tga.
+            }, "The picture is not saved");
+    }
+    void keepPhoto() { // As PNG, when bgfx is ready.
+        if (shotAt < 0 || frame < shotAt + 5)
+            return;
+        const auto raw = fs::path(shot.string() + ".tga");
+        bool good = false;
+        try {
+            auto image = readImage(raw.string());
+            for (size_t i = 3; i < image.pixels.size(); i += 4)
+                image.pixels[i] = 255;
+            savePng(image, shot.string() + ".png");
+            good = true;
+            info("player", "Saved {}.png", shot.string());
+        } catch (const std::exception& e) {
+            error("player", "{}", e.what());
+        }
+        std::error_code ignored;
+        if (good)
+            fs::remove(raw, ignored);
+        shotAt = -1;
+        if (photo)
+            photo->said = 2, photo->saved = good;
+    }
+    void photoWords() {
+        if (shotAt == frame) // Not in the picture.
+            return;
+        const auto text = photo->said > 0 ? said(photo->saved ? "The picture is saved" : "The picture is not saved")
+                                          : said("Save a picture") + ": " + actions.label("attack", 1) + "     " + said("Back") + ": " + actions.label("menu", 1);
+        auto* font = ui::GetFont();
+        const float size = std::max(ui::GetFontSize(), height / 40.f) * settings.text;
+        const auto box = font->CalcTextSizeA(size, FLT_MAX, 0, text.c_str());
+        const ImVec2 at{(width - box.x) / 2, height * .95f - box.y};
+        auto* d = ui::GetForegroundDrawList();
+        d->AddRectFilled({at.x - 12, at.y - 6}, {at.x + box.x + 12, at.y + box.y + 6}, IM_COL32(0, 0, 0, 150), 5);
+        d->AddText(font, size, at, IM_COL32(255, 255, 255, 235), text.c_str());
+    }
     void menu() {
+        ui::PushFont(nullptr, ui::GetStyle().FontSizeBase * settings.text);
+        ui::SetNextWindowSizeConstraints({0, 0}, {float(width), float(height)}); // Then it scrolls.
+        menuRows();
+        ui::PopFont();
+    }
+    void menuRows() {
         ui::SetNextWindowPos({width * .5f, height * .5f}, 0, {.5f, .5f});
         ui::Begin(game.name.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
         if (choosing) {
@@ -622,7 +748,9 @@ class Player : public entry::AppI {
         if (button("Controls"))
             choosing = true;
         if (button("Settings"))
-            setting = true;
+            setting = true, nextText = settings.text;
+        if (photoMode() && button("Photo mode"))
+            takePhotos(*parts->view(&*body, yaw, pitch, settings.view, float(width) / float(height))), menuHeld = true;
         if (!progress.empty() && button("Saved games")) {
             saved(); // Opening the menu saved this one.
             for (int n = 1; n <= slots; n++)
@@ -714,15 +842,19 @@ class Player : public entry::AppI {
                                          : screens.frame(controlList, [&](size_t i) { return level.objects[i].parent; }, parts->kept(), in, float(width), float(height));
         }
         if (!rebind() && actions.pressed("menu") && !screenClosed)
-            paused = !paused, choosing = setting = asking = false, games.clear();
+            photo ? photo.reset() : void(paused = !paused), choosing = setting = asking = false, games.clear();
         if ((paused && !std::exchange(wasPaused, paused)) || unsaved > 60)
             saveProgress();
         if (saving.valid() && saving.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
             saved();
         wasPaused = paused;
-        if (bool lock = focused && !flatly && !paused && !test && !screens.menu(); lock != locked)
+        if (bool lock = focused && !flatly && (!paused || photo) && !test && !screens.menu(); lock != locked)
             entry::setMouseLock(entry::kDefaultWindowHandle, locked = lock);
         auto turn = mouse.moved();
+        keepPhoto();
+        if (photo && !menuHeld)
+            photoFrame(dt, turn, float(wheel), actions.pressed("attack") || actions.pressed("accept"));
+        menuHeld = photo && pointer.m_buttons[entry::MouseButton::Left] && menuHeld;
         if (ready && !paused) {
             if (!parts->film() && !screens.menu()) {
                 if (locked && !automated) // A test must not feel the real mouse.
@@ -745,7 +877,7 @@ class Player : public entry::AppI {
             return true;
         }
         const float aspect = float(width) / height;
-        const Camera camera = *parts->view(&*body, yaw, pitch, settings.view, aspect);
+        const Camera camera = photo ? photoCamera() : *parts->view(&*body, yaw, pitch, settings.view, aspect);
         physics->matrices(places);
         gpu->sprites(parts->pictures(places, camera, aspect));
         gpu->lamps(parts->lamps(places));
@@ -761,10 +893,13 @@ class Player : public entry::AppI {
                         uint16_t(height));
         if (!ready)
             ui::GetForegroundDrawList()->AddText({24, height - 40.f}, IM_COL32(255, 255, 255, 220), "Loading...");
-        drawInterface(*ui::GetBackgroundDrawList(), shapes, *gpu, 0, 0);
-        if (parts->film())
-            drawFilm(*ui::GetBackgroundDrawList(), *parts->film(), 0, 0, float(width), float(height), "Skip: " + actions.label("jump", 1));
-        if (paused)
+        if (!photo)
+            drawInterface(*ui::GetBackgroundDrawList(), shapes, *gpu, 0, 0, settings.text);
+        if (parts->film() && !photo)
+            drawFilm(*ui::GetBackgroundDrawList(), *parts->film(), 0, 0, float(width), float(height), "Skip: " + actions.label("jump", 1), settings.text);
+        if (photo)
+            photoWords();
+        else if (paused)
             menu();
         imguiEndFrame();
         const float spent = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - began).count();

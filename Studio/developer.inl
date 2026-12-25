@@ -847,6 +847,7 @@
         stored("adapt", [](Level& l) -> auto& { return l.look.adapt; }, "How much the exposure follows the scene, 0 to 1");
         stored("shafts", [](Level& l) -> auto& { return l.look.shafts; }, "Sunlight that the air shows, 0 is off");
         stored("motion_blur", [](Level& l) -> auto& { return l.look.motion; }, "Blur when the view moves, 0 to 1");
+        stored("mirrors", [](Level& l) -> auto& { return l.look.mirrors; }, "Smooth things show the picture, 0 to 1");
         stored("steady", [](Level& l) -> auto& { return l.look.steady; }, "Antialiasing over several pictures, 0 or 1");
         stored("focus", [](Level& l) -> auto& { return l.look.focus; }, "Meters to what is sharp, 0: all is");
         stored("blur", [](Level& l) -> auto& { return l.look.blur; }, "How blurred the rest is, 0 to 1");
@@ -1307,6 +1308,19 @@
                            editTerrain([&](Terrain& t) { t.apply(brush); });
                            print("Terrain height {:.2f}", selectedTerrain()->height(brush.x, brush.z));
                        }};
+        c["place"] = {"place <object> <x> <y> <z> <radius> <tries>", "Put copies of an object on the surfaces below a point. The settings are those of the window Place objects", 6, [this, editing](Words a) {
+                          editing();
+                          const float tries = number(a[5]);
+                          if (!(tries >= 1 && tries <= 10000) || !(number(a[4]) > 0))
+                              throw std::runtime_error("Use a radius above 0 and 1 to 10000 tries");
+                          choosePlaced(objectNamed(a[0]));
+                          auto old = level;
+                          const auto count = placeAround({number(a[1]), number(a[2]), number(a[3])}, {0, 1, 0}, number(a[4]), int(tries));
+                          if (count)
+                              history(std::move(old));
+                          print("Placed {}", count);
+                      }};
+        c["borrow"] = {"borrow <file>", "Give the selected character the clips of another one", 1, [this, editing](Words a) { editing(), borrowFor(selected, a[0]); }};
         c["hills"] = {"hills <seed> <height> <width>", "Replace the heights of the terrain with hills", 3, [this, editing](Words a) {
                           editing();
                           float seed = number(a[0]), top = number(a[1]), width = number(a[2]);

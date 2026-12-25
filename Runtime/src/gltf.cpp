@@ -13,6 +13,7 @@
 #include <mutex>
 
 namespace engine {
+std::vector<Rig::Clip> readClips(const Rig& rig, const std::string& file); // In animation.cpp.
 namespace {
 struct Gltf {
     cgltf_data* data = nullptr;
@@ -362,6 +363,9 @@ std::shared_ptr<const Rig> Rig::load(const std::string& path) {
             clip.tracks.push_back(std::move(t));
         }
     }
+    if (const auto more = borrowedFile(path.substr(0, path.rfind('#'))); fileSize(more))
+        for (auto& clip : readClips(*out, more))
+            out->clips.push_back(std::move(clip));
     return out;
 }
 void releaseImports() {

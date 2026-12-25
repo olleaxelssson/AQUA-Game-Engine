@@ -8,6 +8,16 @@ SAMPLER2D(s_visible,2); // One pixel, from fs_adapt.
 uniform vec4 u_post;
 uniform vec4 u_grade; // contrast, saturation, vignette, how much the exposure follows the picture
 uniform vec4 u_gradeTint;
+uniform vec4 u_texel; // z: 1 red, 2 green or 3 blue is hard to see for this player
+// What the eye does not see of a color goes to those that it does. How it sees: Machado, Oliveira and Fernandes (2009). The step after
+// that: Fidaner, Lin and Ozguven (2005). Both of linear light.
+vec3 helped(vec3 c){
+    vec3 seen=u_texel.z<1.5?vec3(dot(c,vec3(0.152286,1.052583,-0.204868)),dot(c,vec3(0.114503,0.786281,0.099216)),dot(c,vec3(-0.003882,-0.048116,1.051998)))
+             :u_texel.z<2.5?vec3(dot(c,vec3(0.367322,0.860646,-0.227968)),dot(c,vec3(0.280085,0.672501,0.047413)),dot(c,vec3(-0.011820,0.042940,0.968881)))
+             :vec3(dot(c,vec3(1.255528,-0.076749,-0.178779)),dot(c,vec3(-0.078411,0.930809,0.147602)),dot(c,vec3(0.004733,0.691367,0.303900)));
+    vec3 lost=c-seen;
+    return saturate(c+(u_texel.z<2.5?vec3(0.0,0.7*lost.r+lost.g,0.7*lost.r+lost.b):vec3(lost.r+0.7*lost.b,lost.g+0.7*lost.b,0.0)));
+}
 void main(){
     if(u_post.w>0.5&&u_post.w<1.5){ // Debug view: already display values.
         vec3 plain=saturate(texture2D(s_tex0,v_uv).rgb);
@@ -22,5 +32,6 @@ void main(){
     c=mix(vec3_splat(dot(c,vec3(0.299,0.587,0.114))),c,u_grade.y)*u_gradeTint.rgb;
     c=(c-0.5)*u_grade.x+0.5;
     c=saturate(c*(1.0-u_grade.z*smoothstep(0.25,0.75,length(v_uv-0.5))));
+    if(u_texel.z>0.5) c=pow(helped(pow(c,vec3_splat(2.2))),vec3_splat(1.0/2.2));
     gl_FragColor=vec4(c,dot(c,vec3(0.299,0.587,0.114)));
 }

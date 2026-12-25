@@ -836,6 +836,9 @@
             if (ui::MenuItem("Terrain", nullptr, terrainOpen))
                 terrainOpen = !terrainOpen;
             check.mark("terrain");
+            if (ui::MenuItem("Place objects", nullptr, placeOpen))
+                placeOpen = !placeOpen;
+            check.mark("place objects");
             if (ui::MenuItem("Tiles", nullptr, tilesOpen))
                 tilesOpen = !tilesOpen;
             check.mark("tiles");

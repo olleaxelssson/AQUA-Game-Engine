@@ -423,6 +423,19 @@
                 }
         return nullptr;
     }
+    void borrowFor(int object, const std::string& from) { // Of the character in or below it.
+        for (int i = object; i < int(level.objects.size()); i++)
+            for (int k = i; k >= 0 && isRigModel(level.objects[size_t(i)].model); k = level.objects[size_t(k)].parent)
+                if (k == object) {
+                    auto& model = level.objects[size_t(i)].model;
+                    const auto count = borrowClips(model.substr(0, model.rfind('#')), from);
+                    rigNames.clear(), animations.emplace();
+                    message = std::format("{} clips from {}", count, fs::path(from).filename().string());
+                    info("studio", "{}", message);
+                    return;
+                }
+        throw std::runtime_error("Select an imported character first");
+    }
     const std::vector<std::string>* clipsBelow(int object) {
         auto* names = rigBelow(object);
         return names ? &names->clips : nullptr;
@@ -464,18 +477,18 @@
     void componentText(Component& c, float label) {
         ui::PushID("text");
         ui::AlignTextToFramePadding();
-        ui::TextDisabled("%s", c.type == "Slider" || c.type == "Entry" ? "name" : c.type == "Shape" ? "shape" : c.type == "Clip" || c.type == "BoneLimit" || c.type == "BoneFollow" ? "bone" : c.type == "Agent" ? "goal" : "text");
+        ui::TextDisabled("%s", c.type == "Slider" || c.type == "Entry" ? "name" : c.type == "Shape" || c.type == "Lips" ? "shape" : c.type == "Clip" || c.type == "BoneLimit" || c.type == "BoneFollow" ? "bone" : c.type == "Agent" ? "goal" : "text");
         ui::SameLine(label);
         ui::SetNextItemWidth(-1);
-        if (c.type == "Shape" || c.type == "Clip" || c.type == "BoneLimit" || c.type == "BoneFollow") {
-            const bool shape = c.type == "Shape", whole = c.type == "Clip";
-            const char* none = whole ? "Whole body" : "Choose...";
+        if (c.type == "Shape" || c.type == "Lips" || c.type == "Clip" || c.type == "BoneLimit" || c.type == "BoneFollow") {
+            const bool shape = c.type == "Shape" || c.type == "Lips", whole = c.type == "Clip";
+            const char* none = whole ? "Whole body" : c.type == "Lips" ? "By its name" : "Choose...";
             if (ui::BeginCombo("##value", c.text.empty() ? none : c.text.c_str())) {
                 auto* names = rigBelow(selected);
                 for (int k = selected; c.type == "BoneFollow" && !names && k >= 0; k = level.objects[size_t(k)].parent)
                     names = rigBelow(k);
                 auto choices = !names ? std::vector<std::string>{} : shape ? names->shapes : names->bones;
-                if (whole)
+                if (whole || c.type == "Lips")
                     choices.insert(choices.begin(), "");
                 if (choices.empty())
                     ui::TextDisabled(shape ? "The model has no shapes (morph targets)" : "The model has no bones");
@@ -804,11 +817,24 @@
                         check.mark("add words");
                         ui::SetItemTooltip("Puts what the player can read here into the table. Open it with Excel or a text editor,\nname a language in the first row, and write its words below.");
                     }
-                    if (c.type == "Road") {
-                        if (ui::Button("Level the ground"))
+                    if (c.type == "Road" || c.type == "River") {
+                        if (ui::Button(c.type == "River" ? "Dig the bed" : "Level the ground"))
                             attempt([&] { levelRoad(); });
                         check.mark("level the ground");
-                        ui::SetItemTooltip("Brings the terrain to the height of the road. With bridges: not where the ground is far below it.");
+                        ui::SetItemTooltip("%s", c.type == "River" ? "Brings the terrain below the water, with banks at its sides." : "Brings the terrain to the height of the road. With bridges: not where the ground is far below it.");
+                    }
+                    if (c.type == "Cut") {
+                        if (ui::Button("Add a hole"))
+                            attempt([&] { addHole(); });
+                        check.mark("add a hole");
+                        ui::SetItemTooltip("A door in the middle of this object. Move it and change its size as any object.");
+                    }
+                    if (c.type == "Animate") {
+                        if (ui::Button("Clips of another character..."))
+                            if (auto from = pickFile(models); !from.empty())
+                                attempt([&] { borrowFor(selected, from); });
+                        check.mark("borrow clips");
+                        ui::SetItemTooltip("Reads the clips of a file with the same names of bones, such as from Mixamo, and fits them to this character.\nThey stay in a file beside it, and appear in the list of clips.");
                     }
                     if (c.type == "Navigation") {
                         tick("Show the walkable floor", &showWalkable);

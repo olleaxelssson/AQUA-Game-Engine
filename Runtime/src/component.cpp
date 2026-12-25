@@ -1444,13 +1444,14 @@ struct Components::Data {
     std::set<std::pair<size_t, size_t>> walked; // Object and sensor slot.
     std::vector<Physics::Contact> contacts;
     std::vector<Heard> heard;
+    std::map<size_t, float> voices;
     std::map<std::string, float> kept;
     std::optional<Exit> leaving;
     std::optional<Vec3> checkpoint, placed;
     std::optional<float> launched;
     Stride stride, boost{1, 1, 1, 1};
     Vec3 carry{}, way{}, aim{0, 0, 1};
-    float shake = 0, last = 1 / 120.f; // last: the length of the step.
+    float shaking = 1, shake = 0, last = 1 / 120.f; // last: the length of the step.
     bool back = false;
     std::optional<Sequence::Frame> film; // Its line points into the Cutscene.
     std::set<size_t> actors;
@@ -1813,7 +1814,7 @@ std::optional<Air> Components::light(Level& level) const {
 void Components::step(float dt, const Character* walker) {
     auto& d = *data;
     d.air.lastRain = std::exchange(d.air.rain, 0.f), d.air.lastSnow = std::exchange(d.air.snow, 0.f);
-    d.air.clouds = 0, d.air.walls = 1, d.air.seconds += dt, d.steps++;
+    d.air.clouds = 0, d.air.walls = 1, d.air.doppler = 0, d.air.seconds += dt, d.steps++;
     d.rumble = {}, d.boost = {1, 1, 1, 1}, d.carry = {}, d.shake = 0, d.last = dt, d.safe = false, d.zoom = 1;
     d.rode = std::exchange(d.ride, {}), d.crouch.reset();
     d.concealed = std::exchange(d.conceal, 1.f), d.slowing = d.exposure = 1, d.fog = 0;
@@ -1822,7 +1823,7 @@ void Components::step(float dt, const Character* walker) {
     d.tints.clear(), d.marks.clear();
     d.walker = walker;
     for (auto& [i, motion] : d.motions)
-        motion.shapes.clear(), motion.plants.clear(), motion.turns.clear();
+        motion.shapes.clear(), motion.plants.clear(), motion.turns.clear(), motion.reaches.clear();
     for (auto& p : d.parts) {
         float times = 1;
         if (!d.pacing.empty())
@@ -1902,6 +1903,11 @@ void Components::play(size_t object, float volume, float from, float pitch) {
     data->heard.push_back({object, std::clamp(volume, 0.f, 1.f), false, std::max(from, 0.f), std::clamp(pitch, .1f, 4.f)});
 }
 void Components::playMore(size_t object, size_t slot, float volume) { data->heard.push_back({.object = object, .volume = volume, .slot = slot}); }
+float Components::voice(size_t object) const {
+    auto it = data->voices.find(object);
+    return it == data->voices.end() ? 0 : it->second;
+}
+void Components::voice(size_t object, float loud) { data->voices[object] = loud; }
 void Components::loudness(size_t object, float volume, float pitch) {
     data->heard.push_back({object, std::clamp(volume, 0.f, 1.f), true, 0, pitch > 0 ? std::clamp(pitch, .1f, 4.f) : 0});
 }
@@ -2028,7 +2034,8 @@ void Components::bar(Vec3 at, float part, Color color) { data->marks.push_back({
 void Components::turn(float yaw, float pitch) { data->turned[0] += yaw, data->turned[1] += pitch; }
 void Components::zoom(float times) { data->zoom = std::max(times, .1f); }
 std::array<float, 2> Components::turned() { return std::exchange(data->turned, {}); }
-void Components::shake(float meters) { data->shake = std::max(data->shake, meters); }
+void Components::shaking(float part) { data->shaking = part; }
+void Components::shake(float meters) { data->shake = std::max(data->shake, meters * data->shaking); }
 void Components::steer(Vec3 way, Vec3 look) {
     data->way = way;
     if (plane() == Plane::None)
@@ -2137,7 +2144,11 @@ std::optional<float> Components::water(Vec3 at) const {
         if (auto* c = object(i).components.empty() ? nullptr : findComponent(object(i), "Water"))
             if (auto top = waterOver(*c, pose(i), at, data->air.seconds))
                 return top;
-    return {};
+    std::optional<float> top;
+    for (auto& p : data->parts)
+        if (!top && !data->hidden.contains(p.object))
+            data->run(p, [&](Behaviour& b) { top = b.water(at); });
+    return top;
 }
 std::vector<std::pair<size_t, SoundSource>> soundsOf(const Object& o) {
     std::vector<std::pair<size_t, SoundSource>> out;

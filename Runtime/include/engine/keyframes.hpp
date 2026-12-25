@@ -5,18 +5,22 @@
 //   length 2
 //   key 0 move 0 0 0 turn 0 0 0 scale 1 1 1 smooth
 //   key 1 move 0 2 0 turn 0 180 0 scale 1 1 1 hold      meters, degrees; then the way to the next key: smooth, straight, hold,
-//                                                         in (starts slowly), out (ends slowly), over (goes too far and comes back) or bounce
+//                                                         in (starts slowly), out (ends slowly), over (goes too far and comes back), bounce
+//                                                         or curve .4 0 .2 1 (two handles, each a part of the time and a part of the way, as in CSS)
 //   object Arm/Hand                                      the keys after this are for the object Hand in Arm in the object
 //   key 0 move 0 0 0 turn 0 0 0 scale 1 1 1 smooth
 #include <engine/math.hpp>
+#include <array>
 #include <string>
 namespace engine {
 struct Keyframes {
-    enum class Way : uint8_t { Smooth, Straight, Hold, In, Out, Over, Bounce, Count };
+    enum class Way : uint8_t { Smooth, Straight, Hold, In, Out, Over, Bounce, Curve, Count };
     struct Key {
         float time = 0;
         Vec3 move, turn, scale{1, 1, 1}; // turn in radians, added to the object's rotation. scale is multiplied.
         Way way = Way::Smooth;
+        std::array<float, 4> curve{.4f, 0, .2f, 1}; // The handles of Curve: time and part of the way, of the first and the second.
+        float along(float t) const; // The part of the way to the next key, for the part of the time.
     };
     float length = 2;
     std::vector<Key> keys; // In order of time.

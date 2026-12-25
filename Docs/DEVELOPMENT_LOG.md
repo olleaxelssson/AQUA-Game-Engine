@@ -2,6 +2,26 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-25 (127) — Fifteen big steps: reflections, rivers, doors in walls, and characters that share their clips
+
+- **Reflections** of what is in the picture, in **Rendering**. Off at the start.
+- **Motion blur and Steady edges know what moves,** also characters. Before, only the camera counted.
+- **Mist,** a box of smoke with light and shadows in it.
+- **The shadow maps of lamps stay** while nothing in their light moves.
+- **Cut:** doors and windows in a solid wall, also in the physics. The method is that of csg.js by Evan Wallace (MIT).
+- **River:** flows through points, digs its bed and takes things along.
+- **Clips of another character** with the same bone names, with other axes, another rest pose and another size.
+- **SpringBone** (hair, tails, capes), **HandReach** and **Lips**.
+- **Speech** makes the music quieter while someone speaks. **Doppler** changes the pitch of what comes nearer.
+- **Photo mode** in exported games, with the component PhotoMode.
+- **Help for players:** larger texts, less camera shake, no motion blur, and other colors. The colors are after Machado, Oliveira and Fernandes (2009) and Fidaner, Lin and Ozguven (2005).
+- **Own curves** between two keys in the Animator, with two handles as in CSS.
+- **Place objects:** a brush that puts copies of an object on any surface.
+- Found and fixed while testing: the new brush could not see an object that was added in the same frame. It waits for the models now.
+- Checks: all 13 engine tests (new for the steps in the engine), `TestStudio`, `TestDeveloper`, `TestEdits`, `TestAssets`, `TestScripts`, `TestLevels`, `TestCreate` (new: a curve drawn with the mouse, the brush), `TestCharacter` (new: borrowed clips in the exported game, photo mode on three graphics APIs) and the levels Ragdoll, Faces, States and Settings of `TestFeatures`. A river, a cut wall, mist, reflections and placed stones were looked at in a picture, which is the same on the three APIs.
+- Not checked: frame times of these parts in a large level, how Doppler and Speech sound, the clips of real Mixamo files, and the new player settings by hand.
+- Not done: network play, split screen and OGG. Reflections show only what is in the picture. Photo mode is only for 3D levels. Bones with other names cannot share clips.
+
 ## 2026-12-24 (126) — Fifteen big steps: light in rooms, bridges, things that break, and scripts that change during play
 
 - **Light that bounces in rooms,** and **reflections of the room.** The component **RoomLight** traces paths on a job (160 for each point, 4 bounces) and follows doors and lamps. A closed room is dark now: before, the sky lit it.

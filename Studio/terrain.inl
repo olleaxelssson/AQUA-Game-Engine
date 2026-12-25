@@ -42,6 +42,19 @@
             history(std::move(old));
         return count;
     }
+    void addHole() { // In the wall that is selected.
+        auto old = level;
+        auto& c = *findComponent(level.objects.at(size_t(selected)), "Cut");
+        const auto size = level.objects[size_t(selected)].transform.scale;
+        Object hole;
+        hole.name = c.text.empty() ? "Hole" : c.text, hole.model = "@box", hole.parent = selected;
+        const bool thinX = size.x < size.z; // Through the thin side, and 2 m high from the ground.
+        const float tall = std::min(.9f, 2 / size.y), wide = std::min(.5f, 1 / (thinX ? size.z : size.x));
+        hole.transform = {{0, tall / 2 - .5f, 0}, {}, {thinX ? 1.2f : wide, tall, thinX ? wide : 1.2f}};
+        level.objects.push_back(hole);
+        history(std::move(old));
+        select(int(level.objects.size()) - 1);
+    }
     void addKind(const Terrain::Kind& kind) {
         if (kind.object == selected)
             throw std::runtime_error("A terrain cannot be its own plant");

@@ -43,6 +43,7 @@ struct Image {
     int width, height;
     std::vector<uint8_t> pixels;
 };
+void savePng(const Image& image, const std::filesystem::path& file); // Keeps the old file when it fails.
 // The shapes that need no file. Each fits in a cube of 1 m, but the bean is 2 m tall. Circle and Square stand up and show a picture.
 struct BuiltInShape {
     const char *name, *model;
@@ -300,7 +301,9 @@ struct PostSettings {
     float focus = 0, blur = .5f;        // Meters to what is sharp, and how blurred the rest is. 0: all is sharp.
     float adapt = 0;                    // 0 to 1: how much the exposure follows the brightness of the scene, as an eye does.
     bool steady = false;                // Antialiasing over several pictures, in place of FXAA. Fine things do not flicker.
-    float motion = 0;                   // 0 to 1: how much the picture blurs when the view turns or moves.
+    float motion = 0;                   // 0 to 1: how much the picture blurs when the view or a thing in it moves.
+    float mirrors = 0;                  // 0 to 1: how much smooth things show what else is in the picture. Uses the depth prepass of ssao.
+    int sight = 0;                      // For a player who does not see red (1), green (2) or blue (3) well: other colors help. Levels do not store it.
     void validate() const; // Throws when a value is out of range.
     bool operator==(const PostSettings&) const = default;
 };
@@ -332,6 +335,7 @@ struct Air {
     float clouds = 0;         // The part of the sky that they cover, 0 to 1.
     float lastRain = 0, lastSnow = 0; // Of the step before: a component can come before the one that makes the weather.
     float walls = 1;          // The volume of a sound behind a wall, see the component Muffle. 1: walls do nothing.
+    float doppler = 0;        // How much sounds that come nearer are higher, see the component Doppler. 1: as in air.
     float wet = 0;            // What lies open, 0 to 1. Rain makes it wet, and it dries after that.
     float white = 0;          // The snow that lies there, 0 to 1. It melts after the snowfall, and faster in rain.
     double seconds = 0;       // Moves the drops and the clouds.
@@ -761,9 +765,10 @@ class Lighting {
     std::unique_ptr<Data> data;
     uint32_t drawShadows(const Level& level, std::span<const Matrix> poses, uint16_t view);
     uint32_t drawLamps(const Level& level, std::span<const Matrix> poses, uint16_t view);
-    uint32_t drawCasters(const Level& level, std::span<const Matrix> poses, uint16_t view, size_t map);
+    // sign: draws nothing, and gives a number that changes when the picture would.
+    uint32_t drawCasters(const Level& level, std::span<const Matrix> poses, uint16_t view, size_t map, uint64_t* sign = nullptr);
     void drawFalling(const Level& level, const Camera& camera, uint16_t view, const std::function<void()>& lights);
-    enum class Mode : uint8_t { Color, Depth, AfterDepth, Decals, Over }; // AfterDepth: color over a prepass's depth. The last two: over the finished scene.
+    enum class Mode : uint8_t { Color, Depth, AfterDepth, Decals, Over, Mist }; // AfterDepth: color over a prepass's depth. The last three: over the finished scene.
     Stats drawColor(const Level& level, std::span<const Matrix> poses, const Camera& camera, uint16_t width,
                     uint16_t height, uint16_t view, bool clear, bool linear, uint16_t framebuffer,
                     Mode mode = Mode::Color, uint16_t ao = UINT16_MAX, uint16_t nearest = UINT16_MAX, uint16_t behind = UINT16_MAX); // behind: the depth, for particles.
@@ -840,7 +845,7 @@ class Lighting {
     // request, wait for every load, poll. Throws the first failure. For tools and tests.
     void prepare(const Level& level, Jobs& jobs);
     std::optional<size_t> pick(const Level& level, std::span<const Matrix> poses, Vec3 eye, Vec3 ray,
-                               float* distance = nullptr) const; // In lengths of ray.
+                               float* distance = nullptr, Vec3* normal = nullptr) const; // distance: in lengths of ray. normal: to the eye.
     // A loaded mesh. No value while it loads, and none for terrain.
     struct MeshInfo {
         Vec3 center, extent; // Local bounding box. extent is half its size.

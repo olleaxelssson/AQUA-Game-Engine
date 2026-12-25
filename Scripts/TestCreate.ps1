@@ -51,6 +51,19 @@ Set-Content "$root/pick.txt" 'select Sphere' -Encoding ascii
 Wait-All @(Start-Studio 'both' "$root/Group" @('goto 0 1 0','spawn box','spawn sphere','parent Box','select Box') 200 "--ui-test --clicks `"$clicks`" --then 80 ../../pick.txt")
 $text=Get-Content "$root/both/Game/Animations/Box.anim"
 if("$($text | ForEach-Object {($_ -split ' ')[0..1] -join ' '})" -notmatch '^length 2 key 0 object Sphere key 0 key [\d.]+$'){throw "Wrong group animation: $text"}
+# The mouse draws a curve between two keys, and then the brush puts stones on a box, on the ground and nowhere else.
+New-Item "$root/Stones/Levels" -ItemType Directory -Force | Out-Null
+Copy-Item "$root/Game/Levels/Room.level" "$root/Stones/Levels"
+Copy-Item "$root/Game/Game.aqua-proj" "$root/Stones"
+$clicks='tools|animator|animate object|-|-|-|-|-|anim ruler|anim add|-|anim key 0|-|anim way|anim way 7|-|-|slide:anim handle 1|-|-|-'
+Wait-All @((Start-Studio 'curve' "$root/Stones" @('goto 0 1 0','spawn box') 260 "--ui-test --clicks `"$clicks`""),
+           (Start-Studio 'brush' "$root/Stones" @('goto 0 .5 0','spawn box','goto 8 1 8','spawn sphere','place Sphere 0 1 0 0.4 5','place Sphere 0 1 0 6 60','select Box') 160 '--ui-test --clicks "tools|place objects|-|-|-|slide:view|-|-|Save|-|-"'))
+$text=Get-Content "$root/curve/Game/Animations/Box.anim" -Raw
+if($text -notmatch 'key 0 .* curve (\S+) (\S+) 0\.2 1\s' -or $Matches[1] -eq '0.4'){throw "The mouse did not change the curve: $text"}
+$placed=@(Get-Content "$root/brush/Game/Levels/Room.level" | Where-Object {$_ -match '^"Sphere copy"'} | ForEach-Object {[float]($_ -split '"')[6].Trim().Split(' ')[1]})
+$command=[int]((Get-Content "$root/brush/Studio.log" -Raw) -replace '(?s)^.*Placed (\d+).*$','$1')
+if($command -lt 3 -or $placed.Count -le $command){throw "Placed: $command with the command, $($placed.Count) at the end"}
+if(!($placed | Where-Object {$_ -gt 1.2}) -or !($placed | Where-Object {$_ -lt .8})){throw "The copies are not on the box and on the ground: $placed"}
 # A red line from the middle to a corner. The fill was undone.
 Add-Type -AssemblyName System.Drawing
 $picture=[Drawing.Bitmap]::new("$root/make/Game/Pictures/Picture.png")

@@ -4,17 +4,17 @@
 #include <imgui/imgui.h>
 #include <algorithm>
 namespace engine {
-inline void drawFilm(ImDrawList& d, const Sequence::Frame& frame, float x, float y, float w, float h, const std::string& hint = {}) {
+inline void drawFilm(ImDrawList& d, const Sequence::Frame& frame, float x, float y, float w, float h, const std::string& hint = {}, float text = 1) {
     if (frame.black > 0)
         d.AddRectFilled({x, y}, {x + w, y + h}, IM_COL32(0, 0, 0, int(frame.black * 255)));
     auto* font = ImGui::GetFont();
-    const float size = std::max(ImGui::GetFontSize(), h / 32), wrap = w * .7f;
+    const float size = std::max(ImGui::GetFontSize(), h / 32) * text, wrap = w * .7f;
     if (frame.line) {
-        auto text = frame.line->speaker + ": " + frame.line->text;
-        auto box = font->CalcTextSizeA(size, FLT_MAX, wrap, text.c_str());
+        auto words = frame.line->speaker + ": " + frame.line->text;
+        auto box = font->CalcTextSizeA(size, FLT_MAX, wrap, words.c_str());
         ImVec2 at{x + (w - box.x) / 2, y + h * .92f - box.y};
         d.AddRectFilled({at.x - 10, at.y - 5}, {at.x + box.x + 10, at.y + box.y + 5}, IM_COL32(0, 0, 0, 170), 4);
-        d.AddText(font, size, at, IM_COL32(255, 255, 255, 255), text.c_str(), nullptr, wrap);
+        d.AddText(font, size, at, IM_COL32(255, 255, 255, 255), words.c_str(), nullptr, wrap);
     }
     if (!hint.empty()) {
         auto box = font->CalcTextSizeA(size * .75f, FLT_MAX, 0, hint.c_str());

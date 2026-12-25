@@ -9,6 +9,7 @@
 #include <engine/math.hpp>
 #include <engine/story.hpp>
 #include <engine/studio.hpp>
+#include <engine/sound.hpp>
 #include <engine/surface.hpp>
 #include <engine/terrain.hpp>
 #include <engine/words.hpp>
@@ -1862,6 +1863,85 @@ static int limbs(const fs::path& assets) {
         std::cout << "The head turns " << side << ", " << other << ", " << behind << " and " << away << " degrees\n";
         CHECK(std::abs(side - 45) < 11 && std::abs(other + 45) < 11 && std::abs(behind) < 10 && std::abs(away) < 10)
     }
+    { // A clip for a character with other bones: other names and axes, arms that hang another way, and twice as large.
+        auto big = *rig;
+        std::vector<Quat> own(big.rest.size());
+        for (auto i : big.order) {
+            own[i] = unit(Quat::axis(unit(Vec3{1, float(i % 3), .5f}), .3f + float(i)));
+            const Quat above = big.parents[i] < 0 ? Quat{} : own[size_t(big.parents[i])].inverse();
+            big.rest[i].move = above.rotate(big.rest[i].move * 2.f), big.rest[i].turn = unit(above * big.rest[i].turn * own[i]);
+        }
+        big.clips.clear();
+        for (auto& n : big.names)
+            n = "mixamorig:" + n;
+        auto& arm = big.rest[node("l_arm")].turn;
+        arm = unit(Quat::axis({0, 0, 1}, .7f) * arm);
+        big.clips = big.borrow(*rig);
+        float worst = 0, arms = 0;
+        for (float t : {0.f, .2f, .55f, .8f}) {
+            const Motion walks{{{"walk", 1, 0, true, t, 1}}};
+            const auto a = rig->solve(walks), b = big.solve(walks);
+            for (auto name : {"hips", "spine", "head", "l_shin", "l_foot", "r_foot", "r_fore"})
+                worst = std::max(worst, length(place(a[node(name)]) * 2.f - place(b[node(name)])));
+            arms = std::max(arms, length(unit(place(a[node("l_fore")]) - place(a[node("l_arm")])) - unit(place(b[node("l_fore")]) - place(b[node("l_arm")]))));
+        }
+        std::cout << "A clip of another character is " << worst << " m off, its arm " << arms << "\n";
+        CHECK(worst < .002f && arms < .002f)
+        const auto copy = (fs::temp_directory_path() / "aqua-hero.glb").string();
+        fs::copy_file(file, copy, fs::copy_options::overwrite_existing);
+        fs::remove(Rig::borrowedFile(copy));
+        CHECK(borrowClips(copy, file) == 4 && borrowClips(copy, file) == 4)
+        const auto more = Rig::load(copy);
+        CHECK(more->clips.size() == 8 && more->find("walk_2"))
+        const auto a = more->solve({{{"walk", 1, 0, true, .4f, 1}}}), b = more->solve({{{"walk_2", 1, 0, true, .4f, 1}}});
+        CHECK(length(place(a[node("l_foot")]) - place(b[node("l_foot")])) < .001f)
+        Level packed;
+        packed.objects = importGltf(copy);
+        const auto folder = fs::temp_directory_path() / "aqua-hero-pack";
+        fs::remove_all(folder);
+        packLevel(packed, folder);
+        const auto there = Level::load(folder / "game.level").objects.back().model;
+        CHECK(Rig::load(there)->clips.size() == 8) // A game has them too.
+        fs::remove_all(folder);
+        const auto moved = copy + ".moved.glb";
+        fs::remove(moved);
+        moveAsset(copy, moved);
+        releaseImports();
+        CHECK(Rig::load(moved)->clips.size() == 8 && !fs::exists(Rig::borrowedFile(copy)))
+        for (auto& gone : {moved, Rig::borrowedFile(moved), moved + ".meta"})
+            fs::remove(gone);
+        Rig stranger;
+        stranger.names = {"a"}, stranger.rest.resize(1), stranger.parents = {-1}, stranger.order = {0};
+        CHECK(rejects([&] { stranger.borrow(*rig); }))
+    }
+    { // A foot goes to an object like a hand, and what swings comes behind and then hangs as before.
+        auto l = person({{"HandReach", {{"distance", 5}, {"fade", 0}}, "", "Cup, l_foot"}}, 0);
+        const auto rest = place(rig->solve()[node("l_foot")]);
+        l.objects.push_back(thing("Cup", rest + Vec3{.1f, .3f, .2f}, {.1f, .1f, .1f}, Body::None));
+        Physics physics(l);
+        Components parts(physics);
+        parts.step(1 / 60.f);
+        const float off = length(place(bones(parts)[node("l_foot")]) - parts.position(l.objects.size() - 1));
+        auto s = person({{"SpringBone", {{"gravity", 0}}, "", "l_arm"}}, 0);
+        Physics other(s);
+        Components swings(other);
+        auto lag = [&] { // Of the arm, seen from the character.
+            const auto now = rig->solve(swings.motions().begin()->second);
+            const auto free = rig->solve({swings.motions().begin()->second.layers});
+            const auto at = place(now[node("l_fore")]), was = place(free[node("l_fore")]);
+            return length(at - was);
+        };
+        for (int i = 0; i < 30; i++)
+            swings.step(1 / 60.f);
+        const float still = lag();
+        for (int i = 1; i <= 10; i++)
+            swings.move(0, {float(i) * .1f, 0, 0}, {}), swings.step(1 / 60.f);
+        const float moving = lag();
+        for (int i = 0; i < 240; i++)
+            swings.step(1 / 60.f);
+        std::cout << "The limb is " << off << " m from the object. What swings is " << still << ", " << moving << " and " << lag() << " m off\n";
+        CHECK(off < .01f && still < .01f && moving > .05f && lag() < .01f)
+    }
     { // Two rounds of the clip that goes 1.2 m forward.
         auto l = person({{"RootMotion"}}, 3);
         l.objects[0].transform.rotation.y = pi / 2;
@@ -1908,6 +1988,74 @@ static int limbs(const fs::path& assets) {
             }
     }
     std::cout << "Feet, heads, clips that go and pieces passed\n";
+    return 0;
+}
+static int voices(const std::string& assets) {
+    const auto file = (fs::temp_directory_path() / "aqua-tone.wav").string();
+    {
+        std::vector<short> tone(44100);
+        for (size_t k = 0; k < tone.size(); k++)
+            tone[k] = short(12000 * std::sin(double(k) * 2 * pi * 441 / 44100));
+        std::ofstream f(file, std::ios::binary);
+        auto put = [&](uint32_t v, int bytes) { f.write(reinterpret_cast<const char*>(&v), bytes); };
+        const uint32_t size = uint32_t(tone.size() * 2);
+        f << "RIFF", put(36 + size, 4), f << "WAVEfmt ", put(16, 4), put(1, 2), put(1, 2), put(44100, 4), put(88200, 4), put(2, 2), put(16, 2), f << "data", put(size, 4);
+        f.write(reinterpret_cast<const char*>(tone.data()), size);
+    }
+    Level l;
+    l.objects = {thing("Car", {0, 0, 50}, {1, 1, 1}, Body::None, {Component{"Doppler"}}), thing("Music", {}, {1, 1, 1}, Body::None), thing("Person", {}, {1, 1, 1}, Body::None, {Component{"Speech"}, Component{"Lips"}})};
+    l.objects[0].sound = {file, SoundSource::Start::Play, true, 1, 1, 200};
+    l.objects[1].sound = {file, SoundSource::Start::Script, true, 1, 1, 0};
+    l.objects[2].sound = {file, SoundSource::Start::Script, false, 1, 1, 200};
+    Physics sim(l);
+    Components parts(sim);
+    Sounds sounds(l, false);
+    auto places = sim.matrices();
+    Camera ear;
+    ear.eye = {}, ear.target = {0, 0, 1};
+    std::vector<float> out;
+    auto run = [&](int steps, float speed) { // Rounds of the tone in a second, and how loud it is.
+        size_t rounds = 0, all = 0;
+        float before = 0, most = 0;
+        for (int i = 0; i < steps; i++) {
+            places[0].m[14] += speed / 60;
+            parts.step(1 / 60.f), sounds.update(parts, places, ear);
+            out.assign(735 * 2, 0), sounds.mix(out.data(), 735);
+            for (size_t k = 0; k < 735 && i >= steps / 2; k++, all++)
+                rounds += before <= 0 && out[k * 2] > 0, before = out[k * 2], most = std::max(most, before);
+        }
+        return std::pair{float(rounds) * 44100 / float(all), most};
+    };
+    const float still = run(60, 0).first, nearer = run(60, -34.3f).first, gone = run(60, 34.3f).first;
+    std::cout << "A car that stands, comes and goes sounds at " << still << ", " << nearer << " and " << gone << " Hz\n";
+    CHECK(std::abs(still - 441) < 5 && std::abs(nearer - 490) < 7 && std::abs(gone - 401) < 7)
+    parts.play(0, 0), parts.play(1, 1);
+    const float alone = run(60, 0).second;
+    CHECK(parts.voice(2) == 0)
+    parts.play(2, 1), places[2].m[12] = 199; // Too far away to hear.
+    const float under = run(50, 0).second;
+    const float voice = parts.voice(2);
+    run(60, 0);
+    const float again = run(60, 0).second;
+    std::cout << "Music " << alone << ", while someone speaks " << under << ", and then " << again << ". The voice is " << voice << "\n";
+    CHECK(alone > .3f && std::abs(under / alone - .3f) < .03f && std::abs(again - alone) < .01f && std::abs(voice - .26f) < .03f && parts.voice(2) == 0)
+    { // The mouth finds its shape, opens with the voice and closes after it.
+        Level face;
+        face.objects = importGltf(assets + "/face.glb");
+        face.objects[0].components = {Component{"Lips"}};
+        Physics still(face);
+        Components talks(still);
+        auto mouth = [&](float loud) {
+            talks.voice(0, loud);
+            for (int i = 0; i < 60; i++)
+                talks.step(1 / 60.f);
+            auto it = talks.motions().find(0);
+            return it == talks.motions().end() || !it->second.shapes.contains("open") ? 0.f : it->second.shapes.at("open").value;
+        };
+        CHECK(std::abs(mouth(.1f) - .5f) < .01f && mouth(1) > .99f && mouth(0) == 0)
+    }
+    fs::remove(file);
+    std::cout << "Voices passed\n";
     return 0;
 }
 static int paths() {
@@ -1964,6 +2112,51 @@ static int paths() {
     const auto panels = pathMesh(l, l.matrices(), 1);
     CHECK(panels.size() == piece * 9 && std::abs(ends(panels, &Vec3::x).first + 60) < .02f && std::abs(ends(panels, &Vec3::x).second + 42) < .02f)
 
+    { // A door in a wall, as thick as the wall and down to its foot, and a round window.
+        Level w;
+        w.objects = {thing("Wall", {0, 1.5f, 0}, {6, 3, .3f}, Body::Fixed, {Component{"Cut"}}), thing("Hole", {0, -.15f, 0}, {1 / 6.f, .7f, 1}, Body::None), thing("Lamp", {.4f, 0, 0}, {.1f, .1f, 2}, Body::None)};
+        for (auto& o : w.objects)
+            o.model = "@box";
+        w.objects[1].parent = w.objects[2].parent = 0;
+        auto measure = [&] { // Its surface and what is inside.
+            const auto mesh = pathMesh(w, w.matrices(), 0);
+            float area = 0, inside = 0;
+            for (size_t i = 0; i + 2 < mesh.size(); i += 3) {
+                const float a = length(cross(mesh[i + 1].pos - mesh[i].pos, mesh[i + 2].pos - mesh[i].pos)) / 2;
+                area += a, inside += a * dot(mesh[i].normal, mesh[i].pos) / 3;
+            }
+            return std::pair{area, inside};
+        };
+        const auto [area, inside] = measure();
+        std::cout << "Wall with a door: " << area << " m2 around " << inside << " m3\n";
+        CHECK(std::abs(area - (2 * (18 - 2.1f) + 1.8f + 1.5f + 1.8f + 2 * 2.1f * .3f + .3f)) < .01f && std::abs(inside - (18 - 2.1f) * .3f) < .005f)
+        w.objects[1].model = "@cylinder", w.objects[1].transform = {{.2f, .1f, 0}, {pi / 2, 0, 0}, {1 / 6.f, 2, 1 / 3.f}};
+        const auto round = measure();
+        CHECK(round.second < 5.4f - .2f && round.second > 5.4f - .3f * pi / 4)
+        w.objects[0].body = Body::None, w.objects[0].transform.rotation.y = 1, w.objects[0].model = "@sphere"; // Many triangles.
+        const auto dented = measure();
+        w.objects[1].visible = false;
+        CHECK(dented.second < measure().second - .05f)
+        w.objects[0].body = Body::Fixed, w.objects[0].transform.rotation.y = 0, w.objects[0].model = "@box", w.objects[1].visible = true;
+        Physics sim(w);
+        CHECK(!sim.raycast({1.2f, 1.8f, -3}, {0, 0, 1}, 6) && sim.raycast({-1.2f, 1.8f, -3}, {0, 0, 1}, 6))
+    }
+    { // A river takes a box along, and it stays at its surface.
+        Level w;
+        w.objects = {thing("River", {}, {1, 1, 1}, Body::None, {Component{"River", {{"speed", 2}}}})};
+        for (Vec3 at : {Vec3{0, 0, 0}, {20, 0, 0}, {40, -1, 5}})
+            w.objects.push_back(thing("Point", at, {1, 1, 1}, Body::None)), w.objects.back().parent = 0;
+        w.objects.push_back(thing("Box", {2, .2f, 0}, {1, 1, 1}, Body::Dynamic)), w.objects.back().model = "@box";
+        Physics sim(w);
+        Components parts(sim);
+        for (int i = 0; i < 600; i++)
+            parts.step(1 / 60.f);
+        const auto at = sim.position(4);
+        std::cout << "The river took the box to " << at.x << " " << at.y << " " << at.z << "\n";
+        CHECK(at.x > 10 && at.x < 38 && std::abs(at.y) < .6f && std::abs(at.z) < 4)
+        CHECK(std::abs(parts.water({10, 0, 1}).value_or(9)) < .2f && !parts.water({10, 0, 5}) && !parts.water({10, -3, 0}))
+    }
+
     // Heights from a picture with 16 bits, and rain on a hill.
     const auto file = (fs::temp_directory_path() / "aqua-heights.pgm").string();
     {
@@ -1996,7 +2189,7 @@ static int paths() {
 }
 int main(int argc, char** argv) {
     try {
-        return rooms() || paths() || limbs(argc > 1 ? argv[1] : "Runtime/assets") || waterClothAndWheels() || viewsAndLooks() || physicsMaterials() || detailGroups() || particles() || configurableJoints() || ragdoll(argc > 1 ? argv[1] : "Runtime/assets") || screens() || navigation() || stories() || words() || growth() || bones() || movingParts() || flatLevels() || flatGames(argc > 1 ? argv[1] : "Runtime/assets") || followers(argc > 1 ? argv[1] : "Runtime/assets");
+        return voices(argc > 1 ? argv[1] : "Runtime/assets") || rooms() || paths() || limbs(argc > 1 ? argv[1] : "Runtime/assets") || waterClothAndWheels() || viewsAndLooks() || physicsMaterials() || detailGroups() || particles() || configurableJoints() || ragdoll(argc > 1 ? argv[1] : "Runtime/assets") || screens() || navigation() || stories() || words() || growth() || bones() || movingParts() || flatLevels() || flatGames(argc > 1 ? argv[1] : "Runtime/assets") || followers(argc > 1 ? argv[1] : "Runtime/assets");
     } catch (const std::exception& e) {
         std::cerr << "Unexpected exception: " << e.what() << "\n";
         return 1;

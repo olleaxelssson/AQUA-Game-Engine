@@ -153,6 +153,7 @@
         addCommand("Script collector", "", "file", [this] { collectorOpen = true; });
         if (!course && !walker)
             addCommand("Terrain", "", "mountain", [this] { terrainOpen = true; });
+        addCommand("Place objects", "", "tree", [this] { placeOpen = true; });
             addCommand("Tiles", "", "tiles", [this] { tilesOpen = true; });
         addCommand("Walk in scene", "", "person", [this] { walk(); });
         if (!sim) {

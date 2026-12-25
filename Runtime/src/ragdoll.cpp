@@ -1,4 +1,5 @@
-// The components for the body of an imported character: Ragdoll, BoneFollow, FootPlant, HeadLook and RootMotion. Also
+// The components for the body of an imported character: Ragdoll, BoneFollow, FootPlant, HeadLook,
+// HandReach, SpringBone, Lips and RootMotion. Also
 // Shatter, whose pieces are bodies in the same way.
 #include <algorithm>
 #include <bx/math.h>
@@ -345,6 +346,135 @@ struct HeadLook : Limbs {
         motion.turns.push_back({head, Quat::between(unit(along(back, ahead) - middle), unit(along(back, to) - middle))});
     }
 };
+struct HandReach : Limbs {
+    bool left;
+    int channel;
+    float distance, fade, part = 0;
+    std::string target;
+    size_t hand = 0, goal = 0;
+    explicit HandReach(const Component& c) : left(c.values.at("hand") > 0), channel(int(c.values.at("channel"))), distance(c.values.at("distance")), fade(c.values.at("fade")), target(c.text) {}
+    void start() override {
+        Limbs::start();
+        const auto words = splitNames(target);
+        const auto found = words.empty() ? std::vector<size_t>{} : world->find(words[0]);
+        if (found.empty())
+            throw std::runtime_error("Write the name of the object that the hand reaches for");
+        goal = found[0];
+        if (words.size() > 1)
+            hand = find(words[1], "");
+        else {
+            auto side = [&](size_t i) {
+                auto name = rig->names[i];
+                std::ranges::transform(name, name.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+                const std::string word = left ? "left" : "right", one(1, word[0]);
+                return name.find(word) != name.npos || name.starts_with(one + "_") || name.starts_with(one + ".") || name.ends_with("_" + one) || name.ends_with("." + one);
+            };
+            const auto it = std::ranges::find_if(rig->order, [&](size_t i) { return has(i, "hand") && side(i); });
+            if (it == rig->order.end())
+                throw std::runtime_error("The character has no bone for that hand. Write it after the object, with a comma");
+            hand = *it;
+        }
+        if (const int fore = rig->parents[hand]; fore < 0 || rig->parents[size_t(fore)] < 0)
+            throw std::runtime_error("The hand needs two bones above it");
+    }
+    void update(float dt) override {
+        const auto scene = world->pose(mesh);
+        auto& motion = world->limbs(holder());
+        const auto nodes = rig->solve(motion);
+        const auto& arm = nodes[size_t(rig->parents[size_t(rig->parents[hand])])];
+        const Vec3 to = world->position(goal);
+        const bool wants = (!channel || world->on(channel)) && !world->hidden().contains(goal) && length(to - along(scene, {arm.m[12], arm.m[13], arm.m[14]})) < distance;
+        part = fade > 0 ? std::clamp(part + (wants ? dt : -dt) / fade, 0.f, 1.f) : wants;
+        if (part > 0)
+            motion.reaches.push_back({hand, along(inverse(scene), to), ease(part)});
+    }
+    std::vector<float> save() const override { return {part}; }
+    void load(const std::vector<float>& v) override { part = v.at(0); }
+};
+struct SpringBone : Limbs { // Each bone has a weight at its end that wants to stay where it is (Verlet).
+    float stiff, drag, gravity;
+    std::string text;
+    struct Link {
+        size_t node;
+        Vec3 tail; // Seen from the bone.
+        Vec3 now{}, before{};
+    };
+    std::vector<Link> links;
+    bool began = false;
+    explicit SpringBone(const Component& c) : stiff(c.values.at("stiffness")), drag(c.values.at("drag")), gravity(c.values.at("gravity")), text(c.text) {}
+    void start() override {
+        Limbs::start();
+        const auto rest = rig->solve();
+        std::vector<char> inside(rest.size());
+        std::vector<size_t> child(rest.size(), SIZE_MAX);
+        const auto names = splitNames(text);
+        for (auto& name : names)
+            inside[find(name, "")] = true;
+        auto place = [&](size_t i) { return Vec3{rest[i].m[12], rest[i].m[13], rest[i].m[14]}; };
+        for (auto i : rig->order)
+            if (const int p = rig->parents[i]; p >= 0) {
+                inside[i] |= inside[size_t(p)];
+                if (child[size_t(p)] == SIZE_MAX && length(place(i) - place(size_t(p))) > 1e-4f)
+                    child[size_t(p)] = i;
+            }
+        for (auto i : rig->order) {
+            const int p = rig->parents[i];
+            if (!inside[i] || p < 0)
+                continue;
+            const Vec3 tail = child[i] != SIZE_MAX ? place(child[i]) : place(i) + (place(i) - place(size_t(p)));
+            if (length(tail - place(i)) > 1e-4f)
+                links.push_back({i, along(inverse(rest[i]), tail)});
+        }
+        if (links.empty())
+            throw std::runtime_error("Write the first bone of the hair or the tail. With commas for more of them");
+    }
+    void update(float dt) override {
+        const auto scene = world->pose(mesh), back = inverse(scene);
+        auto& motion = world->limbs(holder());
+        if (!motion.nodes.empty())
+            return void(began = false);
+        auto nodes = rig->solve(motion);
+        const float pull = 1 - std::exp(-stiff * dt), keep = std::exp(-drag * dt);
+        for (auto& l : links) {
+            const Vec3 root{nodes[l.node].m[12], nodes[l.node].m[13], nodes[l.node].m[14]}, tail = along(nodes[l.node], l.tail);
+            const Vec3 from = along(scene, root), wanted = along(scene, tail);
+            const float whole = length(wanted - from);
+            if (!began || length(l.now - wanted) > 4 * whole + 1) // It jumped.
+                l.now = l.before = wanted;
+            Vec3 next = l.now + (l.now - l.before) * keep + Vec3{0, -gravity * dt * dt, 0};
+            next = mix(next, wanted, pull);
+            next = from + unit(next - from, wanted - from) * whole;
+            l.before = l.now, l.now = next;
+            const auto by = Quat::between(unit(tail - root), unit(along(back, next) - root));
+            swing(*rig, nodes, l.node, by), motion.turns.push_back({l.node, by});
+        }
+        began = true;
+    }
+};
+struct Lips : Limbs {
+    std::string shape;
+    float strength, smooth, open = 0;
+    explicit Lips(const Component& c) : shape(c.text), strength(c.values.at("strength")), smooth(c.values.at("smooth")) {}
+    void start() override {
+        Limbs::start();
+        for (auto word : {"mouthopen", "jawopen", "mouth_open", "jaw_open", "open", "aa", "mouth", "talk"})
+            for (auto& node : rig->shapes)
+                for (auto& name : node) {
+                    auto small = name;
+                    std::ranges::transform(small, small.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+                    if (shape.empty() && small.find(word) != small.npos)
+                        shape = name;
+                }
+        if (shape.empty())
+            throw std::runtime_error("Choose the shape that opens the mouth");
+        world->shape(self, shape, 0, 0); // Throws for an unknown one.
+    }
+    void update(float dt) override {
+        open = mix(open, std::min(1.f, world->voice(self) * 5 * strength), smooth > 0 ? 1 - std::exp(-dt / smooth) : 1);
+        if (open > .005f)
+            world->shape(self, shape, open);
+    }
+};
 struct RootMotion : Limbs {
     std::string bone;
     size_t root = 0;
@@ -605,6 +735,30 @@ std::vector<ComponentType> bodyTypes() {
          {{"distance", 8, 0, 1000, false, "Meters to the player from where it looks"}, {"angle", 70, 0, 120, false, "Degrees that it can turn to a side"}, {"speed", 5, .1f, 50, false, "How fast it turns"}},
          Needs::Nothing,
          makeBehaviour<HeadLook>,
+         "",
+         true},
+        {"HandReach",
+         "A hand of an imported character goes to an object, such as a door handle, a ladder or a cup. The text is the name of that object. After a comma one can write the bone, else it is the one with hand and the side in its name.",
+         {{"hand", 0, 0, 1, true, "", "Right\0Left\0"},
+          {"distance", 1, .05f, 100, false, "Meters from the shoulder. Farther away the hand goes back"},
+          {"channel", 0, 0, 64, true, "0: always. Else while this channel is on"},
+          {"fade", .3f, 0, 10, false, "Seconds there and back"}},
+         Needs::Nothing,
+         makeBehaviour<HandReach>,
+         "",
+         true},
+        {"SpringBone",
+         "Hair, a tail or a cape of an imported character swings after its moves. The text is the first bone of it: those below it swing too. Write commas between more of them.",
+         {{"stiffness", 6, 0, 200, false, "How fast it goes back to its shape"}, {"drag", 3, 0, 60, false, "How fast it stops to swing"}, {"gravity", 4, 0, 60, false, "How much it hangs"}},
+         Needs::Nothing,
+         makeBehaviour<SpringBone>,
+         "",
+         true},
+        {"Lips",
+         "The mouth of an imported character opens with the sounds of this object. The text is the shape of the open mouth; without it, one with open or mouth in its name.",
+         {{"strength", 1, 0, 20, false, "How wide. A quiet recording needs more"}, {"smooth", .04f, 0, 1, false, "Seconds"}},
+         Needs::Nothing,
+         makeBehaviour<Lips>,
          "",
          true},
         {"RootMotion",

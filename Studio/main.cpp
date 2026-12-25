@@ -1911,6 +1911,7 @@ struct Studio : entry::AppI {
 #include "tools.inl"
 #include "developer.inl"
 #include "terrain.inl"
+#include "placing.inl"
 #include "components.inl"
 #include "collector.inl"
 #include "details.inl"
@@ -2402,6 +2403,9 @@ struct Studio : entry::AppI {
             }
             slider("##motion", &look.motion, 0, 1, look.motion > 0 ? "Motion blur  %.2f" : "Motion blur  off", ImGuiSliderFlags_AlwaysClamp);
             changed();
+            slider("##mirrors", &look.mirrors, 0, 1, look.mirrors > 0 ? "Reflections  %.2f" : "Reflections  off", ImGuiSliderFlags_AlwaysClamp);
+            changed();
+            ui::SetItemTooltip("Smooth things show what else is in the picture. Things outside it do not show.");
             tick("Steady edges", &look.steady);
             changed();
             ui::SetItemTooltip("Antialiasing over several pictures, in place of FXAA. Grass, fences and far things do not flicker.");
@@ -2735,6 +2739,7 @@ struct Studio : entry::AppI {
         physicsPanel();
         assetPanel();
         terrainPanel();
+        placePanel();
         tilesPanel();
         developerPanels();
         cutPanel();
@@ -2826,7 +2831,7 @@ struct Studio : entry::AppI {
             pick(poses);
         } else if (auto through = cutFrame(poses))
             shownCamera = *through;
-        else if (!walker && !(sim && screens.menu()) && !pickForStory(poses) && !sculpt(poses, float(bx::toSeconds<double>(timer.getDeltaTime()))) && !paintTiles(poses) && !dragScreen() && !gizmo(poses))
+        else if (!walker && !(sim && screens.menu()) && !pickForStory(poses) && !placeBrush(poses) && !sculpt(poses, float(bx::toSeconds<double>(timer.getDeltaTime()))) && !paintTiles(poses) && !dragScreen() && !gizmo(poses))
             pick(poses);
         if (parts)
             if (parts->film()) {

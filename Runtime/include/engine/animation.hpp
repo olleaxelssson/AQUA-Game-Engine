@@ -90,7 +90,16 @@ struct Rig {
     Vec3 travel(const Motion& motion, size_t node, float seconds) const;
     // Each node, in the space of the skin: Z ahead of the file is behind here. Skips clips it does not have. blended gets the nodes with their shapes.
     std::vector<Matrix> solve(const Motion& motion = {}, std::vector<Node>* blended = nullptr) const;
+    // The clips of another character for this one, by the names of the bones. Bones that this one does not have are left out.
+    // Throws when fewer than three are the same.
+    std::vector<Clip> borrow(const Rig& from) const;
+    // They are in a file beside the character, which load reads too: "hero.glb.clips".
+    static std::string borrowedFile(const std::string& character) { return character + ".clips"; }
 };
+// Gives a character the clips of another one. Returns how many. A clip that it took before under the same name changes.
+size_t borrowClips(const std::string& character, const std::string& from);
+// Turns a node and those below it around its place, and moves them.
+void swing(const Rig& rig, std::vector<Matrix>& nodes, size_t node, Quat by, Vec3 move = {});
 // The model "<file>#pose<N>.<P>": a primitive that follows bones or has shapes (morph targets). importGltf makes objects with it.
 struct RigSkin {
     std::vector<LitVertex> vertices;

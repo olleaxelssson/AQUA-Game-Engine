@@ -5,6 +5,7 @@
 #include <engine/component.hpp>
 #include <bx/math.h>
 #include <map>
+#include <engine/log.hpp>
 namespace engine {
 namespace {
 constexpr float part[]{.5f, .26f, .15f, .09f}, longer[]{1, .62f, .41f, .27f}, wayX[]{.9553f, .6216f, .3624f, -.4161f}, wayZ[]{.2955f, -.7833f, .9320f, .9093f};
@@ -124,7 +125,198 @@ std::vector<LitVertex> roadMesh(std::span<const Vec3> points, float width, bool 
     }
     return out;
 }
-bool followsPath(const Object& o) { return !o.components.empty() && (findComponent(o, "Road") || findComponent(o, "Row")); }
+bool followsPath(const Object& o) { return !o.components.empty() && (findComponent(o, "Road") || findComponent(o, "Row") || findComponent(o, "River") || findComponent(o, "Cut")); }
+bool isHole(const Level& level, size_t i) {
+    const int above = level.objects[i].parent;
+    auto* c = above < 0 || level.objects[size_t(above)].components.empty() ? nullptr : findComponent(level.objects[size_t(above)], "Cut");
+    return c && level.objects[i].name.starts_with(c->text.empty() ? "Hole" : c->text);
+}
+std::vector<Vec3> riverWay(const Component& c, std::span<const Vec3> points) { return pathThrough(points, false, std::min(1.f, valueOf(c, "width", 8) / 2)); }
+std::optional<Current> riverAt(const Component& c, std::span<const Vec3> way, Vec3 at) {
+    const float half = valueOf(c, "width", 8) / 2;
+    float best = half;
+    std::optional<Current> out;
+    for (size_t k = 0; k + 1 < way.size(); k++) {
+        const Vec3 along = way[k + 1] - way[k], level = flat(along);
+        const float whole = dot(level, level), t = dot(flat(at - way[k]), level) / std::max(whole, 1e-6f);
+        if ((t < 0 && k == 0) || (t > 1 && k + 2 == way.size()))
+            continue;
+        const float part = std::clamp(t, 0.f, 1.f), away = engine::length(flat(at - way[k]) - level * part), height = way[k].y + along.y * part;
+        if (away >= best || at.y > height + 100 || at.y < height - valueOf(c, "depth", 2))
+            continue;
+        const float steep = std::clamp((1 - std::sqrt(whole) / std::max(engine::length(along), 1e-4f)) * 6, 0.f, 1.f); // As vs_river.sc.
+        best = away;
+        out = {height, unit(along) * (valueOf(c, "speed", 1.5f) * (1 - .6f * away * away / (half * half)) * (1 + steep)), level * (along.y / std::max(whole, 1e-6f))};
+    }
+    return out;
+}
+namespace {
+// A flat side of a mesh. After csg.js by Evan Wallace (MIT licence). A hole is convex here, so that a wall can have any number of triangles.
+struct Face {
+    std::vector<LitVertex> points;
+    Vec3 normal;
+    float d; // dot(normal, p) of its points.
+    static std::optional<Face> of(const LitVertex* v) {
+        Vec3 n = cross(v[1].pos - v[0].pos, v[2].pos - v[0].pos);
+        if (!(engine::length(n) > 1e-10f))
+            return {};
+        n = unit(n) * (dot(n, v[0].normal + v[1].normal + v[2].normal) < 0 ? -1.f : 1.f);
+        return Face{{v, v + 3}, n, dot(n, v[0].pos)};
+    }
+    // Its parts before and behind a plane. One in the plane is before it when `same` says so.
+    void split(Vec3 n, float at, bool same, std::optional<Face>& before, std::optional<Face>& behind) const {
+        constexpr float thin = 1e-4f;
+        bool some = false, less = false;
+        std::vector<float> over;
+        for (auto& p : points)
+            over.push_back(dot(n, p.pos) - at), some |= over.back() > thin, less |= over.back() < -thin;
+        if (!some && !less)
+            return void(((dot(n, normal) > 0) == same ? before : behind) = *this);
+        if (!less)
+            return void(before = *this);
+        if (!some)
+            return void(behind = *this);
+        Face a{{}, normal, d}, b = a;
+        for (size_t i = 0; i < points.size(); i++) {
+            const size_t k = (i + 1) % points.size();
+            if (over[i] >= -thin)
+                a.points.push_back(points[i]);
+            if (over[i] <= thin)
+                b.points.push_back(points[i]);
+            if (std::max(over[i], over[k]) > thin && std::min(over[i], over[k]) < -thin) {
+                const float t = over[i] / (over[i] - over[k]);
+                auto v = points[i];
+                auto& w = points[k];
+                v.pos = mix(v.pos, w.pos, t), v.normal = unit(mix(v.normal, w.normal, t), normal), v.u = engine::mix(v.u, w.u, t), v.v = engine::mix(v.v, w.v, t);
+                for (int c = 0; c < 3; c++)
+                    v.tangent[c] = engine::mix(v.tangent[c], w.tangent[c], t);
+                a.points.push_back(v), b.points.push_back(v);
+            }
+        }
+        if (a.points.size() > 2)
+            before = std::move(a);
+        if (b.points.size() > 2)
+            behind = std::move(b);
+    }
+};
+std::vector<LitVertex> placed(std::vector<LitVertex> mesh, const Matrix& m) { // In the world.
+    Matrix back;
+    bx::mtxInverse(back.m, m.m);
+    for (auto& v : mesh) {
+        const Vec3 n = v.normal, t{v.tangent[0], v.tangent[1], v.tangent[2]}, zero = through({}, m);
+        v.pos = through(v.pos, m);
+        v.normal = unit({n.x * back.m[0] + n.y * back.m[1] + n.z * back.m[2], n.x * back.m[4] + n.y * back.m[5] + n.z * back.m[6], n.x * back.m[8] + n.y * back.m[9] + n.z * back.m[10]}, {0, 1, 0});
+        const Vec3 side = unit(through(t, m) - zero, {1, 0, 0});
+        v.tangent[0] = side.x, v.tangent[1] = side.y, v.tangent[2] = side.z;
+    }
+    return mesh;
+}
+} // namespace
+void cutHole(std::vector<LitVertex>& mesh, std::vector<LitVertex> hole) {
+    if (hole.empty())
+        return;
+    struct Plane {
+        Vec3 n;
+        float d;
+    };
+    std::vector<Plane> sides;
+    std::vector<Face> faces;
+    auto read = [&] {
+        sides.clear(), faces.clear();
+        for (size_t i = 0; i + 2 < hole.size(); i += 3)
+            if (auto f = Face::of(&hole[i])) {
+                if (std::ranges::none_of(sides, [&](auto& s) { return dot(s.n, f->normal) > .99999f && std::abs(s.d - f->d) < 1e-4f; }))
+                    sides.push_back({f->normal, f->d});
+                faces.push_back(std::move(*f));
+            }
+        return std::ranges::all_of(sides, [&](auto& s) { return std::ranges::all_of(hole, [&](auto& v) { return dot(s.n, v.pos) - s.d < 1e-3f; }); });
+    };
+    if (hole.size() > 6000 || !read()) {
+        const auto box = boundsOf(hole);
+        hole = placed(readModel("@box"), pose({box.center[0], box.center[1], box.center[2]}, {}, {2 * box.extent[0], 2 * box.extent[1], 2 * box.extent[2]}));
+        read();
+    }
+    std::vector<LitVertex> out;
+    auto put = [&](const Face& f) {
+        for (size_t i = 1; i + 1 < f.points.size(); i++)
+            out.insert(out.end(), {f.points[0], f.points[i], f.points[i + 1]});
+    };
+    std::vector<Face> gone; // The parts of the mesh in the hole.
+    for (size_t i = 0; i + 2 < mesh.size(); i += 3) {
+        const bool beside = std::ranges::any_of(sides, [&](auto& s) { return std::ranges::all_of(std::span(&mesh[i], 3), [&](auto& v) { return dot(s.n, v.pos) - s.d > 0; }); });
+        auto rest = beside ? std::nullopt : Face::of(&mesh[i]);
+        if (!rest) {
+            out.insert(out.end(), &mesh[i], &mesh[i] + 3);
+            continue;
+        }
+        for (auto& s : sides) {
+            std::optional<Face> before, behind;
+            rest->split(s.n, s.d, false, before, behind);
+            if (before)
+                put(*before);
+            rest = std::move(behind);
+            if (!rest)
+                break;
+        }
+        if (rest)
+            gone.push_back(std::move(*rest));
+    }
+    if (gone.empty())
+        return;
+    // Those parts tell which side is inside the mesh, anywhere in the hole. Each cuts the space behind and before the ones above it.
+    struct Node {
+        Vec3 n;
+        float d;
+        int before = -1, behind = -1;
+    };
+    std::vector<Node> tree;
+    for (auto& g : gone) {
+        std::vector<std::pair<int, Face>> work{{0, g}};
+        while (!work.empty()) {
+            auto [at, f] = std::move(work.back());
+            work.pop_back();
+            if (tree.empty()) {
+                tree.push_back({f.normal, f.d});
+                continue;
+            }
+            if (std::abs(dot(tree[size_t(at)].n, f.normal)) > .99999f && std::ranges::all_of(f.points, [&](auto& p) { return std::abs(dot(tree[size_t(at)].n, p.pos) - tree[size_t(at)].d) < 1e-4f; }))
+                continue; // In its plane.
+            std::optional<Face> parts[2];
+            f.split(tree[size_t(at)].n, tree[size_t(at)].d, true, parts[0], parts[1]);
+            for (int k : {0, 1})
+                if (parts[k]) {
+                    int& next = k ? tree[size_t(at)].behind : tree[size_t(at)].before;
+                    if (next >= 0)
+                        work.emplace_back(next, std::move(*parts[k]));
+                    else {
+                        next = int(tree.size());
+                        tree.push_back({parts[k]->normal, parts[k]->d}); // next is not used after this.
+                    }
+                }
+        }
+    }
+    for (auto& side : faces) { // The sides of the hole, where the mesh is around them.
+        std::vector<std::pair<int, Face>> work{{0, side}};
+        while (!work.empty()) {
+            auto [at, f] = std::move(work.back());
+            work.pop_back();
+            std::optional<Face> before, behind;
+            auto& node = tree[size_t(at)];
+            f.split(node.n, node.d, true, before, behind);
+            if (before && node.before >= 0)
+                work.emplace_back(node.before, std::move(*before));
+            if (behind && node.behind >= 0)
+                work.emplace_back(node.behind, std::move(*behind));
+            else if (behind) {
+                std::ranges::reverse(behind->points);
+                for (auto& v : behind->points)
+                    v.normal = v.normal * -1;
+                put(*behind);
+            }
+        }
+    }
+    mesh = std::move(out);
+}
 std::vector<Vec3> pointsOf(const Level& level, std::span<const Matrix> poses, size_t object) {
     std::vector<Vec3> points;
     for (size_t i = object + 1; i < level.objects.size(); i++)
@@ -147,7 +339,18 @@ std::vector<LitVertex> pathMesh(const Level& level, std::span<const Matrix> pose
         return top;
     };
     auto& o = level.objects[object];
+    if (findComponent(o, "Cut")) {
+        if (o.model.empty())
+            return {};
+        auto mesh = placed(readModel(o.model), poses[object]);
+        for (size_t i = object + 1; i < level.objects.size(); i++)
+            if (level.objects[i].parent == int(object) && level.objects[i].visible && !level.objects[i].model.empty() && isHole(level, i))
+                cutHole(mesh, placed(readModel(level.objects[i].model), poses[i]));
+        return mesh;
+    }
     const auto points = pointsOf(level, poses, object);
+    if (auto* c = findComponent(o, "River"))
+        return roadMesh(points, valueOf(*c, "width", 8), false, [](float, float) { return std::optional<float>{}; });
     if (auto* c = findComponent(o, "Road"))
         return roadMesh(points, valueOf(*c, "width", 6), valueOf(*c, "loop", 0) > 0, ground, valueOf(*c, "bridges", 0) > 0);
     auto& c = *findComponent(o, "Row");
@@ -193,9 +396,10 @@ std::vector<LitVertex> pathMesh(const Level& level, std::span<const Matrix> pose
 size_t levelGround(Level& level, size_t road) {
     const auto poses = level.matrices();
     auto* c = road < level.objects.size() ? findComponent(level.objects[road], "Road") : nullptr;
-    if (!c)
-        throw std::runtime_error("Select an object with a Road");
-    const float width = valueOf(*c, "width", 6);
+    auto* river = c || road >= level.objects.size() ? nullptr : findComponent(level.objects[road], "River");
+    if (!(c = c ? c : river))
+        throw std::runtime_error("Select an object with a Road or a River");
+    const float width = valueOf(*c, "width", river ? 8.f : 6.f), under = river ? valueOf(*c, "depth", 2) * .8f : 0;
     const auto way = pathThrough(pointsOf(level, poses, road), valueOf(*c, "loop", 0) > 0, std::min(1.f, width / 2));
     if (way.empty())
         throw std::runtime_error("The road needs two objects inside it");
@@ -208,16 +412,16 @@ size_t levelGround(Level& level, size_t road) {
         bx::mtxInverse(back.m, poses[i].m);
         std::vector<Vec3> line;
         for (auto& p : way)
-            line.push_back(through(p, back));
+            line.push_back(through(p - Vec3{0, under, 0}, back));
         const float scale = std::max(engine::length(Vec3{poses[i].m[0], poses[i].m[1], poses[i].m[2]}), 1e-4f);
         auto next = std::make_shared<Terrain>(*t);
-        next->follow(line, width / 2 / scale, std::max(width, 4.f) / scale, valueOf(*c, "bridges", 0) > 0);
+        next->follow(line, (river ? width / 4 : width / 2) / scale, std::max(width, 4.f) / scale, valueOf(*c, "bridges", 0) > 0);
         if (next->heights != t->heights)
             t = std::move(next), changed++;
     }
     return changed;
 }
-bool onlyPlace(const Object& o) { return !o.components.empty() && (findComponent(o, "RoomLight") || findComponent(o, "Echo")); }
+bool onlyPlace(const Object& o) { return !o.components.empty() && (findComponent(o, "RoomLight") || findComponent(o, "Echo") || findComponent(o, "Mist")); }
 Color meanColor(const std::string& texture) {
     if (texture.empty())
         return {1, 1, 1};
@@ -269,7 +473,7 @@ StandIn standIn(const Level& level) {
     for (size_t i = 0; i < level.objects.size(); i++) {
         auto& o = level.objects[i];
         visible.push_back(o.visible && (o.parent < 0 || visible[size_t(o.parent)]));
-        if (!visible[i] || findPicture(o) || findComponent(o, "Water") || findComponent(o, "Decal"))
+        if (!visible[i] || isHole(level, i) || findPicture(o) || findComponent(o, "Water") || findComponent(o, "Decal"))
             continue;
         if (o.terrain) {
             auto& t = *o.terrain;
@@ -336,6 +540,54 @@ StandIn standIn(const Level& level) {
 } // namespace engine
 namespace engine {
 namespace {
+// Lifts and slows a body in water. surface: its height at a place, and how it moves. Nothing: no water there.
+template <class Surface> void floats(Components& world, size_t i, const Physics::Box& box, float lift, float drag, float dt, const Surface& surface) {
+    auto& sim = world.physics();
+    const auto body = sim.pose(i);
+    const float mass = world.object(i).mass / 4, half = std::max(.05f, std::abs(box.axes[0].y) + std::abs(box.axes[1].y) + std::abs(box.axes[2].y));
+    for (int k = 0; k < 4; k++) { // At its corners, so that it follows the slope of a wave.
+        const Vec3 at = box.center + box.axes[0] * (k & 1 ? .7f : -.7f) + box.axes[2] * (k & 2 ? .7f : -.7f), arm = at - box.center;
+        const std::pair<float, Vec3> top = surface(at);
+        const float under = std::clamp((top.first - (at.y - half)) / (2 * half), 0.f, 1.f);
+        auto slip = body.velocity + cross(body.spin, arm) - top.second;
+        slip.y *= 3; // A flat bottom brakes more than a side.
+        if (under > 0)
+            sim.impulse(i, Vec3{0, 9.81f * lift * under * mass * dt, 0} - slip * (mass * under * std::min(1.f, drag * dt)), at);
+    }
+}
+struct River : Behaviour { // Lighting draws it.
+    Component c;
+    std::vector<Vec3> way;
+    explicit River(const Component& from) : c(from) {}
+    void start() override {
+        std::vector<Vec3> points;
+        for (size_t i = self + 1; i < world->size(); i++)
+            if (world->object(i).parent == int(self))
+                points.push_back(world->position(i));
+        way = riverWay(c, points);
+        if (way.empty() || world->plane() != Plane::None)
+            throw std::runtime_error("It needs two objects inside it, in a 3D level");
+        world->air(); // Its clock moves the water in the picture too.
+    }
+    void update(float dt) override {
+        if (auto* who = world->walker()) // In water to the hips.
+            if (const auto now = riverAt(c, way, who->feet()); now && now->height > who->feet().y + who->height() * .5f)
+                world->carry(flat(now->flow));
+        const float lift = c.values.at("lift");
+        for (size_t i = 0; lift > 0 && i < world->size(); i++) {
+            if (world->object(i).body != Body::Dynamic || world->hidden().contains(i))
+                continue;
+            const auto box = world->physics().box(i);
+            const auto now = box ? riverAt(c, way, box->center) : std::nullopt;
+            if (now)
+                floats(*world, i, *box, lift, c.values.at("drag"), dt, [&](Vec3 at) { return std::pair{now->height + dot(now->slope, at - box->center), now->flow}; });
+        }
+    }
+    std::optional<float> water(Vec3 at) const override {
+        const auto now = riverAt(c, way, at);
+        return now ? std::optional(now->height) : std::nullopt;
+    }
+};
 struct Water : Behaviour { // Lighting reads the values.
     float lift, drag;
     explicit Water(const Component& c) : lift(c.values.at("lift")), drag(c.values.at("drag")) {}
@@ -362,17 +614,10 @@ struct Water : Behaviour { // Lighting reads the values.
             const float half = std::max(.05f, std::abs(box->axes[0].y) + std::abs(box->axes[1].y) + std::abs(box->axes[2].y));
             if (const auto p = through(box->center, inverse); std::abs(p.x) > .5f || std::abs(p.z) > .5f || p.y < -1.5f || box->center.y - half > place.m[13] + waves.height)
                 continue;
-            const auto body = sim.pose(i);
-            const float mass = world->object(i).mass / 4;
-            for (int k = 0; k < 4; k++) { // At its corners, so that it follows the slope of a wave.
-                const Vec3 at = box->center + box->axes[0] * (k & 1 ? .7f : -.7f) + box->axes[2] * (k & 2 ? .7f : -.7f), arm = at - box->center;
-                const float under = std::clamp((place.m[13] + waves.at(at.x, at.z, seconds) - (at.y - half)) / (2 * half), 0.f, 1.f);
-                const float rises = (waves.at(at.x, at.z, seconds) - waves.at(at.x, at.z, seconds - dt)) / dt; // It drags things along up and down.
-                auto slip = body.velocity + cross(body.spin, arm) - Vec3{0, rises, 0};
-                slip.y *= 3; // A flat bottom brakes more than a side.
-                if (under > 0)
-                    sim.impulse(i, Vec3{0, 9.81f * lift * under * mass * dt, 0} - slip * (mass * under * std::min(1.f, drag * dt)), at);
-            }
+            floats(*world, i, *box, lift, drag, dt, [&](Vec3 at) {
+                const float now = waves.at(at.x, at.z, seconds);
+                return std::pair{place.m[13] + now, Vec3{0, (now - waves.at(at.x, at.z, seconds - dt)) / dt, 0}}; // It drags things along up and down.
+            });
         }
     }
 };
@@ -532,7 +777,13 @@ struct Drive : Behaviour {
         }
     }
 };
-struct Still : Behaviour { // Lighting draws it.
+struct Doppler : Behaviour {
+    float strength;
+    explicit Doppler(const Component& c) : strength(c.values.at("strength")) {}
+    void start() override { update(0); }
+    void update(float) override { world->air().doppler = strength; }
+};
+struct Still : Behaviour { // Lighting draws it, or Sounds uses it.
     explicit Still(const Component&) {}
 };
 } // namespace
@@ -550,12 +801,51 @@ std::vector<ComponentType> surfaceTypes() {
           {"drag", 2, 0, 20, false, "How fast things come to rest in it"}},
          Needs::Nothing,
          makeBehaviour<Water>},
+        {"River",
+         "Water that flows through the objects inside this one, in their order, from the first to the last. It takes along what floats in it, and the player. Color and roughness are those of its material. Dig the bed brings the terrain below it",
+         {{"width", 8, .5f, 200, false, "Meters"},
+          {"depth", 2, .1f, 50, false, "Meters under the surface that are still water"},
+          {"speed", 1.5f, 0, 20, false, "Meters per second in the middle. Faster where it is steep"},
+          {"clear", 3, .05f, 1000, false, "Meters that one can see into it"},
+          {"foam", .7f, 0, 1, false, "White at the banks and where it is steep"},
+          {"lift", 1.6f, 0, 20, false, "More than 1: things float. 0: they fall through"},
+          {"drag", 2, 0, 20, false, "How fast things take on its speed"}},
+         Needs::Nothing,
+         makeBehaviour<River>},
+        {.name = "Cut",
+         .help = "Holes in this object's model, for doors and windows: each object inside it whose name begins with Hole takes its shape away, and does not show. With a Fixed body one can go through. A hole is a box or another shape without dents. Text: another word than Hole",
+         .needs = Needs::Still,
+         .make = makeBehaviour<Still>,
+         .text = true},
+        {"PhotoMode",
+         "Lets the player take pictures: the menu of the exported game gets Photo mode, with a free camera while the game stands still. Once in a 3D level",
+         {{"distance", 15, 1, 1000, false, "Meters that the camera can go away"}},
+         Needs::Nothing,
+         makeBehaviour<Still>},
+        {"Mist",
+         "Mist or smoke in the box of this object, in the color of its material. Lamps and the sun shine into it, and their shadows show. The box does not show",
+         {{"thick", .15f, .001f, 5, false, "Of a meter of it. .05: a hazy hall. .5: one can hardly see through"},
+          {"uneven", .5f, 0, 1, false, "0: the same everywhere. 1: clouds with air between them"},
+          {"drift", .3f, 0, 20, false, "How fast it moves"}},
+         Needs::Nothing,
+         makeBehaviour<Still>},
         {"Echo",
          "A room, a cave or a church sounds like one: while the player is in the object's box, the sounds around come back from its walls. Of boxes in each other, the smallest counts. The box does not show",
          {{"seconds", 1.5f, .1f, 10, false, "Until the echo is gone. A living room .4, a hall 2, a cathedral 6"},
           {"strength", .4f, 0, 1, false, "How loud the echo is"}},
          Needs::Nothing,
          makeBehaviour<Still>},
+        {"Speech",
+         "Someone speaks: while a sound of this object plays, the music is quieter. Music is a sound that repeats and is as loud everywhere",
+         {{"music", .3f, 0, 1, false, "How much of the music is left"},
+          {"seconds", .4f, .01f, 10, false, "Until it is quieter, and until it is back"}},
+         Needs::Nothing,
+         makeBehaviour<Still>},
+        {"Doppler",
+         "Sounds that come nearer are higher, and those that go away are lower, such as a car that passes. Once in a level",
+         {{"strength", 1, 0, 10, false, "1: as in air"}},
+         Needs::Nothing,
+         makeBehaviour<Doppler>},
         {"Cloth",
          "A flag, a curtain or a banner: a Square with this hangs, blows in the wind and lies on bodies. The player walks through it",
          {{"hangs", 0, 0, 2, true, "The part that stays at the object, also when that moves", "Top side\0Left side\0Top corners\0"},

@@ -18,15 +18,25 @@ using Ground = std::function<std::optional<float>(float x, float z)>; // Its hei
 std::vector<Vec3> pathThrough(std::span<const Vec3> points, bool loop, float step); // A smooth line with a place at least at each step.
 // A ribbon through the points. bridges: where the points are over the ground it stays up there, with sides and a lower face.
 std::vector<LitVertex> roadMesh(std::span<const Vec3> points, float width, bool loop, const Ground& ground, bool bridges = false);
-// The mesh of an object with a Road or a Row, in the world. The objects inside it are the points.
+// The surface of a River at a place, and where it goes in meters per second. No value: that is beside or below it.
+struct Current {
+    float height;
+    Vec3 flow, slope; // slope: how much higher it is for each meter along x and z.
+};
+std::optional<Current> riverAt(const Component& river, std::span<const Vec3> way, Vec3 at);
+std::vector<Vec3> riverWay(const Component& river, std::span<const Vec3> points);
+// The mesh of an object with a Road, a Row, a River or a Cut, in the world. The objects inside it are the points, or the holes.
 bool followsPath(const Object& object);
+bool isHole(const Level& level, size_t object); // It cuts the object above it, which has a Cut, and does not show.
+// Takes a closed shape out of a mesh. holes: triangles. One that is not convex takes out the box around it.
+void cutHole(std::vector<LitVertex>& mesh, std::vector<LitVertex> hole);
 std::vector<Vec3> pointsOf(const Level& level, std::span<const Matrix> poses, size_t object);
 std::vector<LitVertex> pathMesh(const Level& level, std::span<const Matrix> poses, size_t object);
-size_t levelGround(Level& level, size_t road); // Makes the terrains level under a Road. Returns how many changed.
+size_t levelGround(Level& level, size_t road); // Makes the terrains level under a Road, or digs the bed of a River. Returns how many changed.
 struct StandIn {
     std::vector<LitVertex> mesh; // In the level's own place.
     Image colors;                // One pixel for each color.
 };
-bool onlyPlace(const Object& object); // Its box says where something is, and does not show: RoomLight and Echo.
+bool onlyPlace(const Object& object); // Its box says where something is, and does not show: RoomLight, Echo and Mist.
 StandIn standIn(const Level& level); // Few triangles, without small things. Empty when nothing is large.
 } // namespace engine
