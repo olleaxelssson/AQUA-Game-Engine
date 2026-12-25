@@ -489,6 +489,7 @@ std::vector<Object> importGltf(const std::string& file) {
     };
     auto visit = [&](auto& self, const cgltf_node* node, int parent) -> void {
         std::string name = node->name && *node->name ? node->name : "Node " + std::to_string(cgltf_node_index(&d, node));
+        name.resize(cgltf_decode_string(name.data())); // The file has \" for a quote.
         auto mesh = node->mesh;
         bool bones = follows(node);
         auto model = bones ? std::format("{}#pose{}", file, cgltf_node_index(&d, node)) : std::format("{}#mesh{}", file, mesh ? cgltf_mesh_index(&d, mesh) : 0);

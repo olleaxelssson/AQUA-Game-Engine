@@ -64,6 +64,30 @@ The clips appear in the list of **Animate**, **Walk** and the State graph. They 
 
 For the Developer menu, walk mode, fog and the cutscene editor, see [Studio-developer.md](Studio-developer.md).
 
+## Make a sound
+
+1. Select **Tools → Sound maker**.
+2. Click a kind, such as **Coin**, **Laser** or **Thunder**. Each click makes another one.
+3. Click **A little different**, or move the sliders. The sound plays when you let go.
+4. Type a name. Click **Save and use on the selected object**, or **Save**. This makes a WAV file in the folder `Audio`.
+
+The method is that of sfxr by Tomas Pettersson (MIT license). The code is our own (`engine/make.hpp`).
+
+## Make a texture
+
+1. Select **Tools → Texture maker**. Choose bricks, tiles, planks, cobbles or plaster.
+2. Move the sliders. The picture shows the texture two times across and two times down, so that you can see that it has no seam.
+3. Type a name. Click **Save and use on the selection**, or **Save**. This makes a material and its three pictures in the folder `Materials`: color, normals and roughness.
+
+A saved file does not remember its sliders. To change it, make it again.
+
+## Save objects for Blender and other programs
+
+1. Select one or more objects.
+2. In the Inspector, open the menu beside the name and select **Save as GLB...**.
+
+The file has the shapes, the materials, the pictures and the groups of the selection and all in it. Roads, buildings, blends and terrain are in it as they look. Hidden objects, lights, sounds and components are not. A character stands in its rest pose, and a terrain has the look of its first layer. The command is `glb <file>`.
+
 ## Save and return
 
 Use **Save road** before switching projects or quitting. Highland saves its own Highland.scene in the active project folder, or the engine folder when no project is open. **Back to AQUA** returns to the level tabs. The driving workspace runs the existing procedural road and traffic simulation. Road geometry and vehicles are not ordinary .level objects.

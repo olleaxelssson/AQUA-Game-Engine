@@ -40,6 +40,7 @@ A terrain can have up to 200,000 plants: copies of a few objects that stand on t
 - A change to the object changes all its plants.
 - **Drawn to** is the distance where the plants stop. They shrink in the last 15% of it. Use a short distance for grass.
 - Plants sway while the game plays. Impostors and solid trunks stand still.
+- Plants that sway, and grass, bend away from the player, from characters and from things that move. The 8 nearest within 40 m count.
 - If you delete the object, its plants also go away. Undo brings them back.
 - To save time, clear **Cast shadow** on small plants.
 

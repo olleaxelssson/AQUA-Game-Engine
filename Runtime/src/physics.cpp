@@ -206,7 +206,14 @@ JPH::RefConst<JPH::Shape> primaryShape(const Object& o, const Level* level = nul
         return made(JPH::MeshShapeSettings(triangles), o);
     };
     if (level && followsPath(o)) { // From the world to the body, which has no scale.
-        auto mesh = pathMesh(*level, level->matrices(), at);
+        const auto poses = level->matrices();
+        auto mesh = pathMesh(*level, poses, at);
+        if (findComponent(o, "Building")) // Its roof, glass and floors have no body of their own.
+            for (size_t i = at + 1; i < level->objects.size(); i++)
+                if (auto& part = level->objects[i]; part.parent == int(at) && part.visible && findComponent(part, "Building")) {
+                    const auto more = pathMesh(*level, poses, i);
+                    mesh.insert(mesh.end(), more.begin(), more.end());
+                }
         if (mesh.empty())
             return new JPH::EmptyShape;
         const auto back = turnOf(o.transform.rotation).Conjugated();
@@ -1187,11 +1194,20 @@ Ragdoll::Ragdoll(Physics& physics, size_t object, const std::vector<Bone>& bones
         w.listener.objects[id.GetIndexAndSequenceNumber()] = object;
     d.bodies->AddToPhysicsSystem(JPH::EActivation::Activate);
     for (size_t i = 0; i < bones.size(); i++)
-        w.system.GetBodyInterface().SetLinearVelocity(d.bodies->GetBodyID(int(i)), j(how.velocity + bones[i].push));
+        w.system.GetBodyInterface().SetLinearVelocity(d.bodies->GetBodyID(int(i)), j(how.velocity + bones[i].push)), w.system.GetBodyInterface().SetAngularVelocity(d.bodies->GetBodyID(int(i)), j(bones[i].spin));
 }
 Ragdoll::~Ragdoll() {
     if (data) // The IDs stay in the list, so that the ends of its contacts are told in the next step.
         data->bodies->RemoveFromPhysicsSystem();
+}
+std::vector<std::pair<Vec3, Vec3>> Ragdoll::motion() const {
+    std::vector<std::pair<Vec3, Vec3>> out;
+    for (auto& id : data->bodies->GetBodyIDs()) {
+        JPH::Vec3 v, w;
+        data->world.system.GetBodyInterface().GetLinearAndAngularVelocity(id, v, w);
+        out.push_back({{v.GetX(), v.GetY(), v.GetZ()}, {w.GetX(), w.GetY(), w.GetZ()}});
+    }
+    return out;
 }
 std::vector<Matrix> Ragdoll::now() const {
     std::vector<Matrix> out;

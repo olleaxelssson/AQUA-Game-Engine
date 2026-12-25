@@ -256,6 +256,7 @@ class Components {
     std::vector<Particles> particles() const; // Of the objects that show, for Lighting::particles.
     std::map<size_t, std::vector<LitVertex>> meshes() const; // Of the objects that show, for Lighting::meshes.
     std::vector<Sprites> pictures(std::span<const Matrix> poses, const Camera& camera, float aspect) const; // For Lighting::sprites.
+    std::vector<std::array<float, 4>> pushing(Vec3 eye) const; // The player and what moves near the eye, for Lighting::push.
     std::vector<Light> lamps(std::span<const Matrix> poses) const; // Those that are on, for Lighting::lamps.
     std::vector<std::pair<size_t, Control*>> controls() const; // Of the objects that show, for Interface. Loose ones have numbers after the last object.
     // Colors over those of the level, for Animations::shown. They also count for the objects below.

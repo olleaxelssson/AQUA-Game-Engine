@@ -51,6 +51,16 @@ Set-Content "$root/pick.txt" 'select Sphere' -Encoding ascii
 Wait-All @(Start-Studio 'both' "$root/Group" @('goto 0 1 0','spawn box','spawn sphere','parent Box','select Box') 200 "--ui-test --clicks `"$clicks`" --then 80 ../../pick.txt")
 $text=Get-Content "$root/both/Game/Animations/Box.anim"
 if("$($text | ForEach-Object {($_ -split ' ')[0..1] -join ' '})" -notmatch '^length 2 key 0 object Sphere key 0 key [\d.]+$'){throw "Wrong group animation: $text"}
+# The makers write a sound, a material with three pictures and a model, and the first two go on the selected object.
+New-Item "$root/Maker/Levels" -ItemType Directory -Force | Out-Null
+Copy-Item "$root/Game/Levels/Room.level" "$root/Maker/Levels"
+Copy-Item "$root/Game/Game.aqua-proj" "$root/Maker"
+$clicks='tools|sound maker|-|sound Laser|-|sound use|-|tools|sound maker|-|tools|texture maker|-|-|texture use|-|-|Save|-|-'
+Wait-All @(Start-Studio 'makers' "$root/Maker" @('goto 0 1 0','spawn box','glb Box.glb') 260 "--ui-test --clicks `"$clicks`"")
+$made=Get-ChildItem "$root/makers" -Recurse -Include 'Laser.wav','Bricks.material','Bricks.png','Bricks normal.png','Bricks surface.png','Box.glb'
+if(@($made).Count -ne 6 -or @($made | Where-Object {$_.Length -lt 100})){throw "The makers wrote only $($made.Name)"}
+$text=Get-Content "$root/makers/Game/Levels/Room.level" -Raw
+if($text -notmatch 'Laser\.wav' -or $text -notmatch 'Bricks normal\.png'){throw 'The box does not use what was made'}
 # The mouse draws a curve between two keys, and then the brush puts stones on a box, on the ground and nowhere else.
 New-Item "$root/Stones/Levels" -ItemType Directory -Force | Out-Null
 Copy-Item "$root/Game/Levels/Room.level" "$root/Stones/Levels"

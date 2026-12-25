@@ -881,6 +881,7 @@ class Player : public entry::AppI {
         physics->matrices(places);
         gpu->sprites(parts->pictures(places, camera, aspect));
         gpu->lamps(parts->lamps(places));
+        gpu->push(parts->pushing(camera.eye));
         gpu->meshes(parts->meshes());
         if (posesAt && frame == posesAt)
             writePoses("poses.txt", level, places);

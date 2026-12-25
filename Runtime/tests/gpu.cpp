@@ -6,6 +6,8 @@
 #include <engine/studio.hpp>
 #include <fstream>
 #include <iostream>
+#include <ranges>
+#include <set>
 #include <stdexcept>
 #include <windows.h>
 using namespace engine;
@@ -1112,6 +1114,120 @@ void exercise(const char* root, std::filesystem::path runtime) {
         const size_t mid = size_t(sizePx / 2 * sizePx + sizePx / 2) * 4;
         std::cout << "a red wall for all/for who does not see red " << int(usual[mid]) << " " << int(usual[mid + 2]) << " " << int(helped[mid]) << " " << int(helped[mid + 2]) << "\n";
         CHECK(helped[mid + 2] > usual[mid + 2] + 10 && std::abs(helped[mid] - usual[mid]) < 10);
+
+        // Glass shows what is behind it in its own color. A rough one mixes it, and a solid one hides it.
+        stage = {}, stage.lights.clear(), stage.shadows = false, stage.sunlight = 0, stage.ambient = 1;
+        put({-10, 0, 6}, {20, 40, 1}, 0x000000u), put({10, 0, 6}, {20, 40, 1}, 0x000000u);
+        stage.objects[1].material.emissive = {.5f, .5f, .5f};
+        put({0, 0, 0}, {40, 40, .1f}, 0x20ff20u);
+        stage.objects[2].components.push_back({.type = "Glass", .values = {{"clear", 1.f}, {"bend", 0.f}}});
+        stage.objects[2].material.roughness = .05f, stage.objects[2].material.metallic = 0;
+        light.prepare(stage, jobs);
+        const int row = sizePx / 2;
+        auto pixel = [&](const auto& p, float x, int color) { return int(p[size_t(row * sizePx + int((.5f + x / 2) * sizePx)) * 4 + size_t(color)]); };
+        const auto clear = shot();
+        stage.objects[2].material.roughness = 1;
+        const auto frosted = shot();
+        stage.objects[2].components[0].values["clear"] = 0;
+        const auto solid = shot();
+        auto step = [&](const auto& p, float x) { return pixel(p, x, 1) - pixel(p, -x, 1); };
+        std::cout << "glass: green/red of the light behind it " << pixel(clear, .5f, 1) << " " << pixel(clear, .5f, 0) << ", its edge clear/frosted/solid " << step(clear, .06f) << " " << step(frosted, .06f) << " " << step(solid, .06f) << "\n";
+        CHECK(pixel(clear, .5f, 1) > pixel(clear, .5f, 0) + 60 && pixel(clear, .5f, 1) > pixel(clear, -.5f, 1) + 60 && step(clear, .06f) > 60 && step(frosted, .06f) < step(clear, .06f) * 3 / 4 && std::abs(step(solid, .06f)) < 12);
+
+        // Lines around a thing, and steps of light on a ball.
+        stage = {}, stage.lights.clear(), stage.shadows = false, stage.ambient = 1;
+        put({0, 0, 6}, {60, 60, 1}, 0xffffffu), put({0, 0, 0}, {2.5f, 2.5f, 2.5f}, 0xffffffu);
+        stage.objects[1].transform.rotation = {.5f, .6f, 0};
+        light.prepare(stage, jobs);
+        auto dark = [&](const auto& p) { return std::ranges::count_if(std::views::iota(0, int(p.size() / 4)), [&](int k) { const size_t i = size_t(k); return p[i * 4 + 1] < 40; }); };
+        const auto unlined = dark(shot());
+        post.ink = 1;
+        const auto lined = dark(shot());
+        post.ink = 0;
+        std::cout << "dark pixels without/with lines " << unlined << " " << lined << " of " << sizePx * sizePx << "\n";
+        CHECK(unlined == 0 && lined > sizePx && lined < sizePx * sizePx / 8);
+        stage.objects[1].model = "@sphere", stage.objects[1].transform.scale = {8, 8, 8};
+        light.prepare(stage, jobs);
+        auto shades = [&](const auto& p) {
+            std::set<int> all;
+            for (size_t i = 0; i < p.size(); i += 4)
+                all.insert(p[i + 1]);
+            return all.size();
+        };
+        const auto smoothly = shades(shot());
+        auto flat = [&](const auto& p) { // Pixels with one of the four shades that there are most of.
+            std::vector<int> all(256);
+            for (size_t i = 0; i < p.size(); i += 4)
+                all[p[i + 1]]++;
+            std::ranges::sort(all, std::greater{});
+            return all[0] + all[1] + all[2] + all[3];
+        };
+        const int even = flat(shot());
+        post.tones = 2;
+        const int stepped = flat(shot());
+        post.tones = 0;
+        post.grain = 1;
+        const auto noisy = shot();
+        post.grain = 0;
+        std::cout << "pixels of the main shades smooth/in steps " << even << " " << stepped << ", shades without/with grain " << smoothly << " " << shades(noisy) << "\n";
+        CHECK(stepped > even + sizePx * sizePx / 10 && shades(noisy) > smoothly);
+
+        // The colors part at the edge of the picture, and a lamp shows again on the other side of the middle.
+        stage = {}, stage.lights.clear(), stage.shadows = false, stage.sunlight = 0, stage.ambient = 0;
+        put({0, 0, 6}, {60, 60, 1}, 0x000000u), put({-1.7f, 0, 0}, {.5f, .5f, .5f}, 0x000000u);
+        stage.objects[1].material.emissive = {30, 30, 30};
+        light.prepare(stage, jobs);
+        auto colored = [&](const auto& p) { return std::ranges::count_if(std::views::iota(0, int(p.size() / 4)), [&](int k) { const size_t i = size_t(k); return std::abs(p[i * 4] - p[i * 4 + 2]) > 40; }); };
+        const auto together = colored(shot());
+        post.fringe = 1;
+        const auto apart = colored(shot());
+        post.fringe = 0;
+        auto right = [&](const auto& p) {
+            int most = 0;
+            for (size_t i = 0; i < p.size() / 4; i++)
+                most = i % sizePx > sizePx * 5 / 8 ? std::max(most, int(p[i * 4 + 1])) : most;
+            return most;
+        };
+        const int plainly = right(shot());
+        post.flare = 1;
+        const int flares = right(shot());
+        post.flare = 0;
+        std::cout << "colored pixels at an edge without/with fringes " << together << " " << apart << ", other side of a lamp without/with flare " << plainly << " " << flares << "\n";
+        CHECK(together == 0 && apart > 2 && plainly < 10 && flares > plainly + 10);
+
+        // In water, far things go over into its color.
+        stage = {}, stage.lights.clear(), stage.shadows = false, stage.ambient = 1;
+        put({0, 0, 20}, {60, 60, 1}, 0xff2020u);
+        light.prepare(stage, jobs);
+        const auto dry = shot();
+        put({0, -5, 0}, {100, 20, 100}, 0x2050ffu);
+        stage.objects[1].components.push_back({.type = "Water", .values = {{"clear", 4.f}, {"height", 0.f}}});
+        light.prepare(stage, jobs);
+        const auto wet = shot();
+        std::cout << "red and blue of a wall in air/in water " << pixel(dry, 0, 0) << " " << pixel(dry, 0, 2) << " / " << pixel(wet, 0, 0) << " " << pixel(wet, 0, 2) << "\n";
+        CHECK(pixel(dry, 0, 0) > pixel(dry, 0, 2) + 60 && pixel(wet, 0, 2) > pixel(wet, 0, 0) + 40);
+
+        // Plants bend away from who stands between them.
+        stage = {}, stage.lights.clear(), stage.shadows = false, stage.ambient = 1;
+        put({0, -100, 0}, {.2f, 2, .2f}, 0xffffffu);
+        Object meadow;
+        meadow.model = "@terrain";
+        auto land = std::make_shared<Terrain>(32, 16.f);
+        land->kinds.push_back({.object = 0, .sway = .2f});
+        for (int i = 0; i < 24; i++)
+            land->plants.push_back({(float(i) - 11.5f) * .3f, 0, 0, 1, 0});
+        meadow.terrain = land;
+        stage.objects.push_back(meadow);
+        look = {}, look.eye = {0, 1.2f, -6}, look.target = {0, 1, 0};
+        light.prepare(stage, jobs);
+        const auto alone = shot(2);
+        light.push({{0, 0, 0, 1.5f}});
+        const auto parted = shot(2);
+        light.push({});
+        const auto back_ = shot(2);
+        auto differs = [&](const auto& a, const auto& b) { return std::ranges::count_if(std::views::iota(0, int(a.size() / 4)), [&](int k) { const size_t i = size_t(k); return std::abs(a[i * 4] - b[i * 4]) > 12; }); };
+        std::cout << "pixels that change when someone stands in plants/is gone " << differs(alone, parted) << " " << differs(alone, back_) << "\n";
+        CHECK(differs(alone, parted) > sizePx && differs(alone, back_) == 0);
         light.prepare(beacon, jobs);
     }
     {

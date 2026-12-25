@@ -125,9 +125,11 @@ std::vector<LitVertex> roadMesh(std::span<const Vec3> points, float width, bool 
     }
     return out;
 }
-bool followsPath(const Object& o) { return !o.components.empty() && (findComponent(o, "Road") || findComponent(o, "Row") || findComponent(o, "River") || findComponent(o, "Cut")); }
+bool followsPath(const Object& o) { return !o.components.empty() && (findComponent(o, "Road") || findComponent(o, "Row") || findComponent(o, "River") || findComponent(o, "Cut") || findComponent(o, "Blend") || findComponent(o, "Stairs") || findComponent(o, "Building")); }
 bool isHole(const Level& level, size_t i) {
     const int above = level.objects[i].parent;
+    if (above >= 0 && !level.objects[size_t(above)].components.empty() && findComponent(level.objects[size_t(above)], "Blend"))
+        return !level.objects[i].model.empty() && !level.objects[i].terrain;
     auto* c = above < 0 || level.objects[size_t(above)].components.empty() ? nullptr : findComponent(level.objects[size_t(above)], "Cut");
     return c && level.objects[i].name.starts_with(c->text.empty() ? "Hole" : c->text);
 }
@@ -347,6 +349,15 @@ std::vector<LitVertex> pathMesh(const Level& level, std::span<const Matrix> pose
             if (level.objects[i].parent == int(object) && level.objects[i].visible && !level.objects[i].model.empty() && isHole(level, i))
                 cutHole(mesh, placed(readModel(level.objects[i].model), poses[i]));
         return mesh;
+    }
+    if (findComponent(o, "Blend"))
+        return blendMesh(level, poses, object);
+    if (auto* c = findComponent(o, "Stairs"))
+        return stairsMesh(*c, poses[object]);
+    if (auto* c = findComponent(o, "Building")) { // The roof, the glass and the floors of a building take its size and its values.
+        const auto part = int(valueOf(*c, "part", 0));
+        auto* whole = part && o.parent >= 0 ? findComponent(level.objects[size_t(o.parent)], "Building") : nullptr;
+        return buildingMesh(whole ? *whole : *c, part, poses[whole ? size_t(o.parent) : object]);
     }
     const auto points = pointsOf(level, poses, object);
     if (auto* c = findComponent(o, "River"))
@@ -812,11 +823,47 @@ std::vector<ComponentType> surfaceTypes() {
           {"drag", 2, 0, 20, false, "How fast things take on its speed"}},
          Needs::Nothing,
          makeBehaviour<River>},
+        {"Glass",
+         "One can see through this object, and it bends what is behind it. The color is that of its material, and a rough material is frosted glass. It casts no shadow. In the views of the lighting it is solid",
+         {{"clear", .95f, 0, 1, false, "0: solid. 1: only its mirror light shows"},
+          {"bend", .1f, 0, 10, false, "Meters that the light goes in it. A window .02, a ball as large as itself"}},
+         Needs::Nothing,
+         makeBehaviour<Still>},
         {.name = "Cut",
          .help = "Holes in this object's model, for doors and windows: each object inside it whose name begins with Hole takes its shape away, and does not show. With a Fixed body one can go through. A hole is a box or another shape without dents. Text: another word than Hole",
          .needs = Needs::Still,
          .make = makeBehaviour<Still>,
          .text = true},
+        {"Blend",
+         "Melts the shapes inside this object into one: rocks, caves, snow, a statue. Boxes, cylinders and balls count as they are, and others as a ball of their size. A shape whose name begins with Hole takes away. The material is that of this object. With a Fixed body it is solid",
+         {{"smooth", .5f, 0, 100, false, "Meters over which the shapes flow into each other"},
+          {"rough", 0, 0, 20, false, "Meters that the surface goes up and down, as rock does"},
+          {"size", 1, .05f, 100, false, "Meters between those bumps"},
+          {"detail", 40, 8, 128, true, "Cells along the longest side. More takes longer, most of all while you move a shape"},
+          {"tile", 2, .05f, 1000, false, "Meters that the picture of the material covers"}},
+         Needs::Still,
+         makeBehaviour<Still>},
+        {"Stairs",
+         "Stairs in the box of this object. They go up along its blue axis, or wind around its middle. With a Fixed body one can walk on them",
+         {{"step", .18f, .02f, 5, false, "Meters that each step is high. A little more or less, so that all are the same. The player climbs .4"},
+          {"turn", 0, -7200, 7200, false, "Degrees that they wind around the middle. 0: straight. 360: once around"},
+          {"full", 0, 0, 1, true, "Down to the ground. If not, one can go below them"},
+          {"rail", 1, 0, 1, true, "A handrail"},
+          {"tile", 2, .05f, 1000, false, "Meters that the picture of the material covers"}},
+         Needs::Still,
+         makeBehaviour<Still>},
+        {"Building",
+         "A building with floors, windows and a door in the box of this object. The front is against its blue axis. Add roof, glass and floors in the Inspector makes objects inside this one for them, each with its own material. With a Fixed body one can walk in",
+         {{"part", 0, 0, 3, true, "Those other than Walls take the values and the size of the building that they are in", "Walls\0Roof\0Glass\0Floors\0"},
+          {"floor", 3, 1, 100, false, "Meters from floor to floor. A little more or less, so that they fill the box"},
+          {"window", 2.5f, .5f, 100, false, "Meters from window to window"},
+          {"wall", .25f, .02f, 5, false, "Meters that the walls are thick"},
+          {"pitch", 35, 0, 70, false, "Degrees that the roof is steep. 0: flat"},
+          {"door", 1, 0, 1, true, "In the middle of the front"},
+          {"stairs", 1, 0, 1, true, "From floor to floor, when there is room for them"},
+          {"tile", 2, .05f, 1000, false, "Meters that the picture of the material covers"}},
+         Needs::Still,
+         makeBehaviour<Still>},
         {"PhotoMode",
          "Lets the player take pictures: the menu of the exported game gets Photo mode, with a free camera while the game stands still. Once in a 3D level",
          {{"distance", 15, 1, 1000, false, "Meters that the camera can go away"}},

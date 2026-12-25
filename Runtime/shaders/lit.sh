@@ -60,6 +60,11 @@ uniform vec4 u_decal;     // xy its size in meters, z the size of a pixel one me
 #define OVER 1
 uniform mat4 u_normalMtx; // From the world to its box.
 #endif
+#ifdef GLASS
+#define OVER 1
+SAMPLER2D(s_last,9);  // The scene behind it.
+uniform vec4 u_glass; // x how clear, y how much it bends the light, in meters
+#endif
 #if !defined(OVER)&&!defined(GROUND)&&!defined(IMPOSTOR)
 #define MIRROR 1 // Smooth things show what else is in the picture.
 SAMPLER2D(s_last,9);      // The picture before.
@@ -377,6 +382,9 @@ void main(){
     }
 #endif
     vec3 v=normalize(u_eyeRough.xyz-world);
+#ifdef GLASS
+    if(dot(n,v)<0.0) n=-n; // Its far side.
+#endif
     vec3 l=normalize(u_sunPower.xyz);
     float vis=1.0;
     float depth=dot(world-u_eyeRough.xyz,u_camForward.xyz);
@@ -445,6 +453,25 @@ void main(){
     }
 #ifdef WATER
     rgb+=through*clear*(1.0-ab.y);
+#endif
+#ifdef GLASS
+    // The way of the light in the glass, and where that is in the picture. Rough glass takes more places around it.
+    vec4 to=mul(u_viewProj,vec4(world+refract(-v,n,0.67)*u_glass.y,1.0));
+    vec2 seenAt=vec2(to.x,to.y*u_shadowInfo.x)/max(to.w,0.001)*0.5+0.5;
+    if(to.w<=0.0||texture2DLod(s_visible,seenAt,0.0).r<gl_FragCoord.z) seenAt=here; // That is in front of it.
+    vec2 frost=vec2(u_viewTexel.x/u_viewTexel.y,1.0)*rough*rough*0.09;
+    vec3 through=texture2DLod(s_last,seenAt,0.0).rgb;
+    if(rough>0.12){
+        float turn=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))))*6.283;
+        through=vec3_splat(0.0);
+        for(int k=0;k<12;k++){
+            float a=float(k)*2.39996+turn;
+            through+=min(texture2DLod(s_last,clamp(seenAt+vec2(cos(a),sin(a))*frost*sqrt((float(k)+0.5)/12.0),0.001,0.999),0.0).rgb,vec3_splat(32.0))/12.0;
+        }
+    }
+    vec3 shine=ambient-diffuse*ao; // What mirrors stays, and its own color goes as it gets clearer.
+    vec3 bright=max(rgb-ambient,vec3_splat(0.0));
+    rgb=mix(rgb,max(shine,vec3_splat(0.0))+bright*0.35+through*base*(1.0-saturate(ab.x*0.04+ab.y)),u_glass.x);
 #endif
     rgb+=pow(glow,vec3_splat(2.2))*u_emissive.rgb;
     rgb=max(rgb,vec3_splat(0.0));

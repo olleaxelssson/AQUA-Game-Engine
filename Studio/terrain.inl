@@ -55,6 +55,20 @@
         history(std::move(old));
         select(int(level.objects.size()) - 1);
     }
+    void addBuildingParts() {
+        auto old = level;
+        const auto at = size_t(selected);
+        for (auto [name, part, color] : {std::tuple{"Roof", 1.f, 0x8a3b2au}, {"Glass", 2.f, 0xd5e8eeu}, {"Floors", 3.f, 0x9b7a55u}}) {
+            if (std::ranges::any_of(level.objects, [&](auto& o) { return o.parent == int(at) && !o.components.empty() && findComponent(o, "Building") && valueOf(*findComponent(o, "Building"), "part", 0) == part; }))
+                continue;
+            Object o;
+            o.name = name, o.model = "@box", o.parent = int(at), o.material.color = color, o.components.push_back({.type = "Building", .values = {{"part", part}}});
+            if (part == 2)
+                o.components.push_back({.type = "Glass", .values = {{"bend", .02f}}}), o.material.roughness = .05f;
+            level.objects.push_back(o);
+        }
+        history(std::move(old));
+    }
     void addKind(const Terrain::Kind& kind) {
         if (kind.object == selected)
             throw std::runtime_error("A terrain cannot be its own plant");

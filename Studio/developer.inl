@@ -848,6 +848,11 @@
         stored("shafts", [](Level& l) -> auto& { return l.look.shafts; }, "Sunlight that the air shows, 0 is off");
         stored("motion_blur", [](Level& l) -> auto& { return l.look.motion; }, "Blur when the view moves, 0 to 1");
         stored("mirrors", [](Level& l) -> auto& { return l.look.mirrors; }, "Smooth things show the picture, 0 to 1");
+        stored("ink", [](Level& l) -> auto& { return l.look.ink; }, "Dark lines around things, 0 to 1");
+        stored("tones", [](Level& l) -> auto& { return l.look.tones; }, "Steps between dark and light, 0 is smooth");
+        stored("grain", [](Level& l) -> auto& { return l.look.grain; }, "Film grain, 0 to 1");
+        stored("fringe", [](Level& l) -> auto& { return l.look.fringe; }, "Colors part at the edges, 0 to 1");
+        stored("flare", [](Level& l) -> auto& { return l.look.flare; }, "Bright light in the lens, 0 to 1");
         stored("steady", [](Level& l) -> auto& { return l.look.steady; }, "Antialiasing over several pictures, 0 or 1");
         stored("focus", [](Level& l) -> auto& { return l.look.focus; }, "Meters to what is sharp, 0: all is");
         stored("blur", [](Level& l) -> auto& { return l.look.blur; }, "How blurred the rest is, 0 to 1");
@@ -968,6 +973,7 @@
                            exportTo(a[0], a.size() > 1 ? a[1] : gameName());
                            print("{}", message);
                        }};
+        c["glb"] = {"glb <file>", "Save the selection as a GLB model for other programs", 1, [this](Words a) { saveGlb(a[0]), print("{}", message); }};
         c["spawn"] = {"spawn <box|sphere|bean|cylinder|cone|pyramid|ramp|ring|circle|square|file>", "Add an object at the view target", 1, [this, editing](Words a) {
                           editing();
                           const auto count = level.objects.size();

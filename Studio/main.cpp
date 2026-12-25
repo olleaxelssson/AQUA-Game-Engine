@@ -16,6 +16,7 @@
 #include <engine/math.hpp>
 #include <engine/sequence.hpp>
 #include <engine/keyframes.hpp>
+#include <engine/make.hpp>
 #include <engine/surface.hpp>
 #include <engine/animation.hpp>
 #include <engine/world.hpp>
@@ -624,6 +625,9 @@ struct Studio : entry::AppI {
         for (auto& [path, t] : thumbs)
             if (bgfx::isValid(t.texture))
                 bgfx::destroy(t.texture);
+        if (bgfx::isValid(patternPicture))
+            bgfx::destroy(patternPicture);
+        patternPicture = BGFX_INVALID_HANDLE, patternShown.reset();
         previews.clear(); // Waits for running jobs.
         thumbs.clear();
         previewing.clear();
@@ -1914,6 +1918,7 @@ struct Studio : entry::AppI {
 #include "placing.inl"
 #include "components.inl"
 #include "collector.inl"
+#include "maker.inl"
 #include "details.inl"
 #include "screens.inl"
 #include "flat.inl"
@@ -2028,6 +2033,12 @@ struct Studio : entry::AppI {
                 check.mark("object menu");
                 std::function<void()> run; // After the popup: it replaces the scene.
                 if (Menu menu("Object menu"); menu) {
+                    if (ui::MenuItem("Save as GLB..."))
+                        run = [this] {
+                            if (auto path = pickFile("GLB model\0*.glb\0", true, "glb"); !path.empty())
+                                saveGlb(path);
+                        };
+                    ui::SetItemTooltip("The shapes, materials and pictures of the selection and all in it, for Blender and other programs");
                     if (o.prefab.empty()) {
                         if (ui::MenuItem("Save as prefab..."))
                             run = [this] {
@@ -2406,6 +2417,18 @@ struct Studio : entry::AppI {
             slider("##mirrors", &look.mirrors, 0, 1, look.mirrors > 0 ? "Reflections  %.2f" : "Reflections  off", ImGuiSliderFlags_AlwaysClamp);
             changed();
             ui::SetItemTooltip("Smooth things show what else is in the picture. Things outside it do not show.");
+            slider("##ink", &look.ink, 0, 1, look.ink > 0 ? "Drawn lines  %.2f" : "Drawn lines  off", ImGuiSliderFlags_AlwaysClamp);
+            changed();
+            ui::SetItemTooltip("Dark lines around things and along their edges, as in a drawing.");
+            ui::SliderInt("##tones", &look.tones, 0, 8, look.tones ? "Steps of light  %d" : "Steps of light  off", ImGuiSliderFlags_AlwaysClamp);
+            changed();
+            slider("##grain", &look.grain, 0, 1, look.grain > 0 ? "Film grain  %.2f" : "Film grain  off", ImGuiSliderFlags_AlwaysClamp);
+            changed();
+            slider("##fringe", &look.fringe, 0, 1, look.fringe > 0 ? "Color fringes  %.2f" : "Color fringes  off", ImGuiSliderFlags_AlwaysClamp);
+            changed();
+            slider("##flare", &look.flare, 0, 1, look.flare > 0 ? "Lens flare  %.2f" : "Lens flare  off", ImGuiSliderFlags_AlwaysClamp);
+            changed();
+            ui::SetItemTooltip("Light that is brighter than the bloom threshold shows again on the other side of the middle.");
             tick("Steady edges", &look.steady);
             changed();
             ui::SetItemTooltip("Antialiasing over several pictures, in place of FXAA. Grass, fences and far things do not flicker.");
@@ -2747,6 +2770,8 @@ struct Studio : entry::AppI {
         storyPanel();
         statesPanel();
         pixelPanel();
+        soundPanel();
+        texturePanel();
         scriptPanel();
         collectorPanel();
         if(!campaignOpen || sim){
@@ -2907,6 +2932,7 @@ struct Studio : entry::AppI {
         auto without = parts ? animations->shown(*gpu, level, parts->motions(), parts->hidden(), parts->tints()) : animations->shown(*gpu, level, acting);
         gpu->sprites(parts ? parts->pictures(poses, shownCamera, vw / vh) : sprites(level, poses, shownCamera, vw / vh));
         gpu->lamps(parts ? parts->lamps(poses) : lamps(level, poses));
+        gpu->push(parts ? parts->pushing(camera.eye) : std::vector<std::array<float, 4>>{});
         gpu->meshes(parts ? parts->meshes() : std::map<size_t, std::vector<LitVertex>>{});
         auto post = parts ? parts->mood(level.look) : level.look;
         if (sideways) // The camera is far away, so fog would hide all.

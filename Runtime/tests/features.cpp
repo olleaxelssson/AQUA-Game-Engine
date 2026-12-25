@@ -6,6 +6,7 @@
 #include <engine/flat.hpp>
 #include <engine/interface.hpp>
 #include <engine/navigation.hpp>
+#include <engine/make.hpp>
 #include <engine/math.hpp>
 #include <engine/story.hpp>
 #include <engine/studio.hpp>
@@ -1596,6 +1597,7 @@ static int viewsAndLooks() {
         l.objects[1].terrain = ground;
         l.objects[0].sound = {"step.wav"}, l.objects[0].sound.vary = .1f;
         l.look.contrast = 1.2f, l.look.saturation = .5f, l.look.vignette = .3f, l.look.tint = {1, .9f, .8f}, l.look.shafts = 2, l.look.focus = 7.5f, l.look.adapt = .5f;
+        l.look.grain = .2f, l.look.fringe = .3f, l.look.flare = .4f, l.look.ink = .5f, l.look.tones = 3;
         l.save(file);
         const auto back = Level::load(file);
         CHECK(back.look == l.look && back.objects[0].sound.vary == .1f && back.objects[1].terrain->kinds == ground->kinds)
@@ -1987,6 +1989,27 @@ static int limbs(const fs::path& assets) {
                 CHECK(!parts.meshes().contains(1) && parts.hidden().contains(1))
             }
     }
+    { // Pieces that fall far break again. Nothing of them is lost.
+        auto fallen = [](float again) {
+            Level l;
+            l.objects = {thing("Floor", {0, -.5f, 0}, {40, 1, 40}, Body::Fixed), thing("Crate", {0, 6, 0}, {2, 1, 1}, Body::Fixed, {{"Shatter", {{"pieces", 6}, {"channel", 1}, {"seconds", 0}, {"again", again}}}})};
+            l.objects[0].model = l.objects[1].model = "@box";
+            Physics physics(l);
+            Components parts(physics);
+            parts.send(1, true);
+            for (int i = 0; i < 180; i++)
+                parts.step(1 / 60.f);
+            const auto mesh = parts.meshes().at(1);
+            float volume = 0;
+            for (size_t i = 0; i + 2 < mesh.size(); i += 3)
+                volume += dot(mesh[i].pos, cross(mesh[i + 1].pos, mesh[i + 2].pos)) / 6;
+            return std::pair{mesh.size(), std::abs(volume)};
+        };
+        const auto [few, whole] = fallen(0);
+        const auto [many, same] = fallen(1);
+        std::cout << "corners of pieces that break once/again " << few << " " << many << ", m3 " << whole << " " << same << "\n";
+        CHECK(many > few * 3 / 2 && std::abs(whole - 2) < .02f && std::abs(same - whole) < .02f)
+    }
     std::cout << "Feet, heads, clips that go and pieces passed\n";
     return 0;
 }
@@ -2056,6 +2079,275 @@ static int voices(const std::string& assets) {
     }
     fs::remove(file);
     std::cout << "Voices passed\n";
+    return 0;
+}
+static int shapes() {
+    auto volume = [](const std::vector<LitVertex>& mesh) { // Below zero when the sides are inside out.
+        for (size_t i = 0; i + 2 < mesh.size(); i += 3)
+            if (dot(cross(mesh[i + 1].pos - mesh[i].pos, mesh[i + 2].pos - mesh[i].pos), mesh[i].normal + mesh[i + 1].normal + mesh[i + 2].normal) < -1e-4f)
+                return -1.f;
+        float out = 0;
+        for (size_t i = 0; i + 2 < mesh.size(); i += 3)
+            out += dot(mesh[i].pos, cross(mesh[i + 1].pos, mesh[i + 2].pos)) / 6;
+        return out;
+    };
+    auto drop = [](Level l, Vec3 at, int steps = 240) { // Where a ball comes to lie.
+        l.objects.push_back(thing("Ball", at, {.4f, .4f, .4f}, Body::Dynamic)), l.objects.back().model = "@sphere";
+        Physics sim(l);
+        for (int i = 0; i < steps; i++)
+            sim.step(1.f / 60);
+        return sim.position(l.objects.size() - 1);
+    };
+    { // Two balls in one, and then a hole through them.
+        Level l;
+        l.objects = {thing("Rock", {3, 0, 0}, {1, 1, 1}, Body::Fixed, {Component{"Blend", {{"smooth", 0}, {"detail", 64}}}})};
+        auto add = [&](const char* name, const char* model, Vec3 at, Vec3 size) {
+            auto o = thing(name, at, size, Body::None);
+            o.model = model, o.parent = 0, l.objects.push_back(o);
+        };
+        CHECK(pathMesh(l, l.matrices(), 0).empty())
+        add("Ball", "@sphere", {0, 0, 0}, {2, 2, 2});
+        const float one = volume(pathMesh(l, l.matrices(), 0));
+        add("Ball", "@sphere", {1.2f, 0, 0}, {2, 2, 2});
+        const float two = volume(pathMesh(l, l.matrices(), 0));
+        l.objects[0].components[0].values["smooth"] = 1;
+        const auto soft = pathMesh(l, l.matrices(), 0);
+        add("Hole", "@box", {0, 0, 0}, {.8f, 4, .8f});
+        const auto holed = pathMesh(l, l.matrices(), 0);
+        std::cout << "m3 of one ball/two/melted/with a hole " << one << " " << two << " " << volume(soft) << " " << volume(holed) << "\n";
+        CHECK(std::abs(one - 4.19f) < .06f && two > one * 1.6f && two < one * 2 && volume(soft) > two + .1f && volume(holed) < volume(soft) - .8f)
+        CHECK(std::ranges::all_of(soft, [](auto& v) { return std::abs(length(v.normal) - 1) < .01f && v.pos.x > 1.9f; }))
+        CHECK(isHole(l, 1) && isHole(l, 3) && !isHole(l, 0))
+        CHECK(drop(l, {3, 3, 0}, 60).y < -1 && drop(l, {4.2f, 3, 0}, 45).y > 1) // Through the hole, and onto the rock.
+    }
+    { // One can walk up the stairs, straight and around.
+        for (float turn : {0.f, 270.f}) {
+            Level l;
+            l.objects = {thing("Floor", {0, -.5f, 0}, {40, 1, 40}, Body::Fixed), thing("Stairs", {0, 1.5f, 0}, turn ? Vec3{4, 3, 4} : Vec3{2, 3, 5}, Body::Fixed, {Component{"Stairs", {{"turn", turn}}}})};
+            l.objects[0].model = l.objects[1].model = "@box";
+            Physics sim(l);
+            Character person(sim, {0, 0, turn ? 1.4f : -3.2f}, .3f, 1.8f);
+            float top = 0;
+            for (int i = 0; i < 600; i++) {
+                const Vec3 at = person.feet();
+                const Vec3 way = turn ? unit(cross({0, 1, 0}, flat(at))) + unit(flat(at)) * (1.4f - length(flat(at))) : Vec3{0, 0, 1};
+                person.move(way * 1.5f, 1.f / 60), sim.step(1.f / 60);
+                top = std::max(top, person.feet().y);
+            }
+            std::cout << "stairs with a turn of " << turn << " go to " << top << " m\n";
+            CHECK(std::abs(top - 3) < .1f)
+        }
+    }
+    { // A building: solid floors, an open door, and a roof over all.
+        Level l;
+        l.objects = {thing("House", {0, 3, 0}, {12, 6, 9}, Body::Fixed, {Component{"Building"}})};
+        l.objects[0].model = "@box";
+        for (float part : {1.f, 2.f, 3.f}) {
+            auto o = thing("Part", {}, {1, 1, 1}, Body::None, {Component{"Building", {{"part", part}}}});
+            o.model = "@box", o.parent = 0, l.objects.push_back(o);
+        }
+        const auto poses = l.matrices();
+        const auto walls = pathMesh(l, poses, 0), roof = pathMesh(l, poses, 1), glass = pathMesh(l, poses, 2), floors = pathMesh(l, poses, 3);
+        const auto top = std::ranges::max(roof, {}, [](auto& v) { return v.pos.y; }).pos.y;
+        std::cout << "a building has " << volume(walls) << " m3 of wall, " << glass.size() / 36 << " windows, and is " << top << " m high\n";
+        CHECK(volume(walls) > 20 && volume(walls) < 60 && glass.size() / 36 == 2 * (5 + 5 + 3 + 3) - 1 && top > 9 && top < 9.7f && !floors.empty())
+        CHECK(std::ranges::all_of(walls, [](auto& v) { return std::abs(v.pos.x) < 6.001f && v.pos.y > -.001f && v.pos.y < 6.001f && std::abs(v.pos.z) < 4.501f; }))
+        CHECK(std::abs(drop(l, {3, 5, 0}).y - 3.2f) < .05f && drop(l, {0, 12, 1}, 60).y > 6)
+        Physics sim(l);
+        const auto door = sim.raycast({0, 1, -8}, {0, 0, 1}, 20), wall = sim.raycast({1.2f, 1, -8}, {0, 0, 1}, 20);
+        CHECK(door && door->point.z > 4 && wall && std::abs(wall->point.z + 4.5f) < .01f)
+    }
+    std::cout << "Shapes, stairs and buildings passed\n";
+    return 0;
+}
+static int elements() {
+    { // Fire goes along a row of crates, but not over a gap. One in the rain under the open sky goes out.
+        Level l;
+        l.objects = {thing("Floor", {0, -.5f, 0}, {60, 1, 60}, Body::Fixed)};
+        for (float x : {0.f, 1.5f, 3.f, 12.f})
+            l.objects.push_back(thing("Crate", {x, .5f, 0}, {1, 1, 1}, Body::Fixed, {Component{"Fire", {{"burning", x == 0.f}, {"warm", 2}, {"seconds", 8}, {"gone", 1}}}}));
+        for (auto& o : l.objects)
+            o.model = "@box";
+        auto burns = [&](Components& parts) {
+            std::vector<bool> out;
+            for (size_t i = 1; i < 5; i++)
+                out.push_back(valueOf(parts.object(i).components[0], "burning", 0) >= 1);
+            return out;
+        };
+        Physics sim(l);
+        Components parts(sim);
+        auto run = [&](Components& on, float seconds) {
+            for (int i = 0; i < int(seconds * 60); i++)
+                on.step(1 / 60.f);
+        };
+        run(parts, 1);
+        CHECK(burns(parts) == std::vector<bool>({true, false, false, false}) && parts.lamps(l.matrices()).size() == 1 && !parts.particles().empty())
+        run(parts, 2);
+        CHECK(burns(parts) == std::vector<bool>({true, true, false, false}))
+        run(parts, 2.5f);
+        CHECK(burns(parts) == std::vector<bool>({true, true, true, false}))
+        run(parts, 10);
+        CHECK(burns(parts) == std::vector<bool>({false, false, false, false}) && parts.hidden() == std::set<size_t>({1, 2, 3}) && parts.running() == 4)
+        l.objects.push_back(thing("Sky", {}, {1, 1, 1}, Body::None, {Component{"Weather", {{"rain", 1}, {"fade", 0}}}}));
+        Physics wet(l);
+        Components rain(wet);
+        run(rain, 7);
+        CHECK(burns(rain) == std::vector<bool>({false, false, false, false}) && rain.hidden().empty())
+    }
+    { // Lightning is bright for a moment, hurts what it strikes, and sets it on fire.
+        Level l;
+        l.objects = {thing("Tower", {}, {80, 1, 80}, Body::Fixed, {Component{"Fire"}}), thing("Sky", {}, {1, 1, 1}, Body::None, {Component{"Storm", {{"every", 1}, {"reach", 10}}}})};
+        l.objects[0].model = "@box", l.objects[1].model.clear();
+        Physics sim(l);
+        Components parts(sim);
+        float most = 0;
+        size_t drawn = 0;
+        for (int i = 0; i < 180; i++) {
+            parts.step(1 / 60.f), most = std::max(most, parts.air().flash);
+            for (auto& p : parts.particles())
+                drawn = std::max(drawn, p.all.size());
+        }
+        CHECK(most > 2.9f && drawn >= 96 && valueOf(parts.object(0).components[0], "burning", 0) >= 1)
+        Level lit = l;
+        Air air;
+        air.flash = 3, setAir(lit, l, air);
+        CHECK(std::abs(lit.sunlight - l.sunlight - 3) < .001f)
+    }
+    { // A ball that fell is where it was, and falls again.
+        Level l;
+        l.objects = {thing("Floor", {0, -.5f, 0}, {60, 1, 60}, Body::Fixed), thing("Ball", {0, 10, 0}, {1, 1, 1}, Body::Dynamic), thing("Time", {}, {1, 1, 1}, Body::None, {Component{"Rewind", {{"channel", 3}, {"tell", 4}, {"speed", 2}}}})};
+        l.objects[1].model = "@sphere", l.objects[0].model = "@box", l.objects[2].model.clear();
+        Physics sim(l);
+        Components parts(sim);
+        auto run = [&](int steps) {
+            for (int i = 0; i < steps; i++)
+                parts.step(1 / 60.f);
+            return sim.position(1).y;
+        };
+        const float half = run(60), low = run(120);
+        parts.send(3, true);
+        const float back = run(60);
+        const bool told = parts.on(4);
+        const float start = run(60);
+        parts.send(3, false);
+        const float again = run(120);
+        std::cout << "a ball after 1 s/3 s/back 2 s/all the way/again " << half << " " << low << " " << back << " " << start << " " << again << "\n";
+        CHECK(low < .6f && std::abs(back - half) < .5f && told && !parts.on(4) && start > 9.9f && again < .6f)
+    }
+    { // Plants bend for the nearest things that can move, and for nothing else.
+        Level l;
+        l.objects = {thing("Land", {}, {1, 1, 1}, Body::Fixed), thing("Wall", {3, 1, 0}, {1, 1, 1}, Body::Fixed), thing("Far", {200, 1, 0}, {1, 1, 1}, Body::Dynamic), thing("Ball", {6, 1, 0}, {2, 2, 2}, Body::Dynamic)};
+        l.objects[0].model = "@terrain", l.objects[1].model = l.objects[2].model = "@box", l.objects[3].model = "@sphere";
+        auto land = std::make_shared<Terrain>(32, 64.f);
+        l.objects[0].terrain = land;
+        CHECK(Physics(l).matrices().size() == 4)
+        {
+            Physics sim(l);
+            CHECK(Components(sim).pushing({}).empty())
+        }
+        land->kinds.push_back({.object = 1}), land->plants.push_back({0, 0, 0, 1, 0});
+        Physics sim(l);
+        Components parts(sim);
+        Character person(sim, {-5, 0, 0});
+        parts.step(1 / 60.f, &person);
+        const auto all = parts.pushing({});
+        CHECK(all.size() == 2 && std::abs(all[0][0] + 5) < .01f && std::abs(all[1][0] - 6) < .01f && all[1][1] < .1f && all[1][3] > 1)
+    }
+    std::cout << "Fire, storms and time passed\n";
+    return 0;
+}
+static int makers(const std::string& assets) {
+    for (size_t kind = 0; kind < sounds::kinds.size(); kind++)
+        for (unsigned seed = 0; seed < 5; seed++) {
+            const auto recipe = sounds::some(kind, seed);
+            const auto sound = sounds::make(recipe);
+            double power = 0;
+            for (short s : sound)
+                power += double(s) * s;
+            const float seconds = float(sound.size()) / 44100;
+            CHECK(sounds::some(kind, seed) == recipe && !(sounds::like(recipe, seed) == recipe) && seconds > .02f && seconds < 6 && std::sqrt(power / double(sound.size())) > 300)
+            CHECK(std::abs(sound.back()) < 700) // It does not end in a click.
+        }
+    {
+        sounds::Recipe tone;
+        tone.wave = sounds::Wave::Sine, tone.values[sounds::Hold] = 1, tone.values[sounds::Fade] = .01f;
+        const auto sound = sounds::make(tone);
+        int ups = 0;
+        for (size_t i = 1; i < 44100; i++)
+            ups += sound[i - 1] < 0 && sound[i] >= 0;
+        const auto file = sounds::wav(sound);
+        CHECK(std::abs(ups - 440) <= 1 && file.size() == 44 + sound.size() * 2 && file.starts_with("RIFF"))
+    }
+    for (auto pattern : {textures::Pattern::Bricks, textures::Pattern::Tiles, textures::Pattern::Planks, textures::Pattern::Cobbles, textures::Pattern::Plaster}) {
+        textures::Recipe recipe;
+        recipe.pattern = pattern;
+        const auto maps = textures::make(recipe, 128);
+        // The step over the seam is not larger than those inside the picture.
+        auto step = [&](const Image& p, int from, int to, bool rows) {
+            int sum = 0;
+            for (int k = 0; k < 128; k++)
+                for (int c = 0; c < 3; c++)
+                    sum += std::abs(p.pixels[size_t(((rows ? from : k) * 128 + (rows ? k : from)) * 4 + c)] - p.pixels[size_t(((rows ? to : k) * 128 + (rows ? k : to)) * 4 + c)]);
+            return sum;
+        };
+        for (auto* image : {&maps.color, &maps.normal, &maps.surface})
+            for (bool rows : {false, true}) {
+                int most = 0;
+                for (int k = 0; k + 1 < 128; k++)
+                    most = std::max(most, step(*image, k, k + 1, rows));
+                CHECK(most > 0 && step(*image, 127, 0, rows) <= most * 5 / 4)
+            }
+        CHECK(textures::make(recipe, 128).color.pixels == maps.color.pixels)
+    }
+    CHECK(rejects([] { textures::make({}, 4); }))
+
+    // What goes out comes back: places, shapes, materials and pictures.
+    const auto file = (fs::temp_directory_path() / "aqua-out.glb").string();
+    Level l;
+    l.objects = {thing("House \"A\"", {3, 1, -2}, {1, 2, 1}, Body::None), thing("Crate", {1, .5f, 2}, {1, .5f, 2}, Body::None), thing("Stairs", {-4, 1, 5}, {2, 2, 3}, Body::None, {Component{"Stairs"}}), thing("Hidden", {}, {1, 1, 1}, Body::None), thing("Other", {}, {1, 1, 1}, Body::None)};
+    l.objects[0].model.clear(), l.objects[0].transform.rotation = {.2f, .9f, 0};
+    l.objects[1].model = "@sphere", l.objects[1].parent = 0, l.objects[1].transform.rotation = {0, .4f, .3f};
+    l.objects[2].model = l.objects[3].model = l.objects[4].model = "@box", l.objects[2].transform.rotation.y = .7f;
+    l.objects[3].parent = 0, l.objects[3].visible = false;
+    auto& look = l.objects[1].material;
+    look.texture = assets + "/grid.ppm", look.color = {.5f, .25f, 1}, look.metallic = .7f, look.roughness = .2f, look.emissive = {4, 2, 0};
+    writeFile(file, writeGlb(l, {0, 1, 2}));
+    releaseImports();
+    Level back;
+    back.objects = importGltf(file);
+    CHECK(back.objects.size() == 3 && back.objects[0].name == "House \"A\"" && back.objects[1].parent == 0 && back.objects[2].parent < 0)
+    auto corners = [](const Level& level, size_t i, bool path) { // Around it, in the world.
+        const auto poses = level.matrices();
+        Vec3 low{1e9f, 1e9f, 1e9f}, high = low * -1, turns{};
+        auto mesh = path ? pathMesh(level, poses, i) : readModel(level.objects[i].model);
+        for (size_t k = 0; k + 2 < mesh.size(); k += 3) {
+            if (!path)
+                for (size_t c = k; c < k + 3; c++) {
+                    const auto& m = poses[i].m;
+                    const Vec3 p = mesh[c].pos;
+                    mesh[c].pos = Vec3{m[0], m[1], m[2]} * p.x + Vec3{m[4], m[5], m[6]} * p.y + Vec3{m[8], m[9], m[10]} * p.z + Vec3{m[12], m[13], m[14]};
+                }
+            turns += cross(mesh[k + 1].pos - mesh[k].pos, mesh[k + 2].pos - mesh[k].pos) * (mesh[k].pos.x + 2 * mesh[k].pos.y);
+        }
+        for (auto& v : mesh)
+            low = {std::min(low.x, v.pos.x), std::min(low.y, v.pos.y), std::min(low.z, v.pos.z)}, high = {std::max(high.x, v.pos.x), std::max(high.y, v.pos.y), std::max(high.z, v.pos.z)};
+        return std::array{low, high, turns};
+    };
+    for (size_t i : {1, 2}) {
+        const auto was = corners(l, i, i == 2), is = corners(back, i, false);
+        const auto mesh = readModel(back.objects[i].model);
+        for (size_t k = 0; k < mesh.size(); k += 3)
+            CHECK(dot(unit(cross(mesh[k + 1].pos - mesh[k].pos, mesh[k + 2].pos - mesh[k].pos)), mesh[k].normal) > .5f)
+        for (size_t k = 0; k < 3; k++)
+            CHECK(length(was[k] - is[k]) < .002f)
+    }
+    auto& same = back.objects[1].material;
+    CHECK(std::abs(same.color.g - .25f) < 1e-5f && std::abs(same.metallic - .7f) < 1e-5f && std::abs(same.roughness - .2f) < 1e-5f && std::abs(same.emissive.r - 4) < 1e-4f && std::abs(same.emissive.g - 2) < 1e-4f)
+    const auto was = readImage(look.texture), is = readImage(same.texture);
+    CHECK(is.width == was.width && is.pixels == was.pixels)
+    CHECK(rejects([&] { writeGlb(l, {3}); }))
+    releaseImports(), fs::remove(file);
+    std::cout << "Sounds, textures and models that are made passed\n";
     return 0;
 }
 static int paths() {
@@ -2189,7 +2481,7 @@ static int paths() {
 }
 int main(int argc, char** argv) {
     try {
-        return voices(argc > 1 ? argv[1] : "Runtime/assets") || rooms() || paths() || limbs(argc > 1 ? argv[1] : "Runtime/assets") || waterClothAndWheels() || viewsAndLooks() || physicsMaterials() || detailGroups() || particles() || configurableJoints() || ragdoll(argc > 1 ? argv[1] : "Runtime/assets") || screens() || navigation() || stories() || words() || growth() || bones() || movingParts() || flatLevels() || flatGames(argc > 1 ? argv[1] : "Runtime/assets") || followers(argc > 1 ? argv[1] : "Runtime/assets");
+        return voices(argc > 1 ? argv[1] : "Runtime/assets") || rooms() || paths() || shapes() || elements() || makers(argc > 1 ? argv[1] : "Runtime/assets") || limbs(argc > 1 ? argv[1] : "Runtime/assets") || waterClothAndWheels() || viewsAndLooks() || physicsMaterials() || detailGroups() || particles() || configurableJoints() || ragdoll(argc > 1 ? argv[1] : "Runtime/assets") || screens() || navigation() || stories() || words() || growth() || bones() || movingParts() || flatLevels() || flatGames(argc > 1 ? argv[1] : "Runtime/assets") || followers(argc > 1 ? argv[1] : "Runtime/assets");
     } catch (const std::exception& e) {
         std::cerr << "Unexpected exception: " << e.what() << "\n";
         return 1;

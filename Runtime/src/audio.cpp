@@ -617,6 +617,7 @@ void Sounds::update(Components& world, const std::vector<Matrix>& places, const 
         for (auto [object, now] : loud)
             world.voice(object, now);
         data->music += std::clamp(quiet - data->music, -passed / fade, passed / fade);
+        const bool under = ear.ortho <= 0 && world.water(ear.eye).value_or(-INFINITY) > ear.eye.y; // The ear is in water: all is dull.
         data->each([&](auto& key, auto& v) {
             const size_t i = key.first;
             if (v.sound.reach > 0) {
@@ -635,6 +636,8 @@ void Sounds::update(Components& world, const std::vector<Matrix>& places, const 
                     v.behind = behindWall(world, ear, from, from + way, i);
                     loud *= 1 - v.behind * (1 - std::sqrt(walls)); // Its square is the volume.
                 }
+                if (under)
+                    v.behind = std::max(v.behind, .9f);
                 v.wanted[0] = loud * loud * std::cos((side + 1) * pi / 4) * 1.4142f;
                 v.wanted[1] = loud * loud * std::sin((side + 1) * pi / 4) * 1.4142f;
             }

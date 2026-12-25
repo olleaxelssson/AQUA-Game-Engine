@@ -827,6 +827,12 @@
             if (ui::MenuItem("Pixel art", nullptr, artOpen))
                 artOpen = !artOpen;
             check.mark("pixel art");
+            if (ui::MenuItem("Sound maker", nullptr, soundsOpen))
+                soundsOpen = !soundsOpen;
+            check.mark("sound maker");
+            if (ui::MenuItem("Texture maker", nullptr, texturesOpen))
+                texturesOpen = !texturesOpen;
+            check.mark("texture maker");
             if (ui::MenuItem("Scripts", nullptr, scriptsOpen))
                 scriptsOpen = !scriptsOpen;
             check.mark("scripts");

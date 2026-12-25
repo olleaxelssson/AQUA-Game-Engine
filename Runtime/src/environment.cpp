@@ -188,6 +188,10 @@ void setAir(Level& level, const Level& base, const Air& air) {
         level.look.fogSun *= 1 - cloud;
         level.look.fog = std::min(10.f, level.look.fog + .004f * air.rain + .01f * air.snow);
     }
+    if (air.flash > 0) {
+        level.sunColor = mix(level.sunColor, Color{.75f, .85f, 1}, air.flash / (air.flash + level.sunlight));
+        level.sunlight += air.flash;
+    }
 }
 namespace {
 uint32_t nextChange = 0;

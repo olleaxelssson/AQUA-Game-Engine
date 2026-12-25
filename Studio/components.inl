@@ -829,6 +829,12 @@
                         check.mark("add a hole");
                         ui::SetItemTooltip("A door in the middle of this object. Move it and change its size as any object.");
                     }
+                    if (c.type == "Building" && valueOf(c, "part", 0) == 0) {
+                        if (ui::Button("Add roof, glass and floors"))
+                            attempt([&] { addBuildingParts(); });
+                        check.mark("building parts");
+                        ui::SetItemTooltip("Objects inside this one for them, so that each has its own material. They follow the size of the building.");
+                    }
                     if (c.type == "Animate") {
                         if (ui::Button("Clips of another character..."))
                             if (auto from = pickFile(models); !from.empty())

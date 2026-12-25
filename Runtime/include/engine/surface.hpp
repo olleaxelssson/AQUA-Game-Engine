@@ -25,12 +25,15 @@ struct Current {
 };
 std::optional<Current> riverAt(const Component& river, std::span<const Vec3> way, Vec3 at);
 std::vector<Vec3> riverWay(const Component& river, std::span<const Vec3> points);
-// The mesh of an object with a Road, a Row, a River or a Cut, in the world. The objects inside it are the points, or the holes.
+// The mesh of an object with a Road, a Row, a River, a Cut, a Blend, Stairs or a Building, in the world. The objects inside it are the points, the holes or the shapes.
 bool followsPath(const Object& object);
-bool isHole(const Level& level, size_t object); // It cuts the object above it, which has a Cut, and does not show.
+bool isHole(const Level& level, size_t object); // It cuts the object above it, which has a Cut, or is a part of its Blend. It does not show.
 // Takes a closed shape out of a mesh. holes: triangles. One that is not convex takes out the box around it.
 void cutHole(std::vector<LitVertex>& mesh, std::vector<LitVertex> hole);
 std::vector<Vec3> pointsOf(const Level& level, std::span<const Matrix> poses, size_t object);
+std::vector<LitVertex> stairsMesh(const Component& stairs, const Matrix& pose);
+std::vector<LitVertex> buildingMesh(const Component& building, int part, const Matrix& pose); // part: 0 walls, 1 roof, 2 glass, 3 floors.
+std::vector<LitVertex> blendMesh(const Level& level, std::span<const Matrix> poses, size_t object); // Without shapes: empty.
 std::vector<LitVertex> pathMesh(const Level& level, std::span<const Matrix> poses, size_t object);
 size_t levelGround(Level& level, size_t road); // Makes the terrains level under a Road, or digs the bed of a River. Returns how many changed.
 struct StandIn {

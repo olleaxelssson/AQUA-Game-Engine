@@ -9,6 +9,8 @@ uniform vec4 u_post;
 uniform vec4 u_grade; // contrast, saturation, vignette, how much the exposure follows the picture
 uniform vec4 u_gradeTint;
 uniform vec4 u_texel; // z: 1 red, 2 green or 3 blue is hard to see for this player
+uniform vec4 u_film; // x grain, y how far the colors part at the edges, z light in the lens, w another number for each picture
+uniform vec4 u_ink;  // x steps of light. 0: as it is
 // What the eye does not see of a color goes to those that it does. How it sees: Machado, Oliveira and Fernandes (2009). The step after
 // that: Fidaner, Lin and Ozguven (2005). Both of linear light.
 vec3 helped(vec3 c){
@@ -24,14 +26,29 @@ void main(){
         gl_FragColor=vec4(plain,dot(plain,vec3(0.299,0.587,0.114)));
         return;
     }
-    vec3 x=(texture2D(s_tex0,v_uv).rgb+texture2D(s_tex1,v_uv).rgb*u_post.y)*u_post.z;
+    vec3 seen=texture2D(s_tex0,v_uv).rgb;
+    vec2 out_=v_uv-0.5;
+    if(u_film.y>0.0){
+        vec2 part=out_*dot(out_,out_)*u_film.y*0.06;
+        seen.r=texture2D(s_tex0,v_uv-part).r,seen.b=texture2D(s_tex0,v_uv+part).b;
+    }
+    if(u_film.z>0.0){ // Bright light goes back and forth between the glasses of a lens, and shows on the other side of the middle.
+        vec3 ghosts=texture2D(s_tex1,0.5-out_*0.45).rgb*vec3(1.0,0.75,0.45)+texture2D(s_tex1,0.5-out_*0.8).rgb*vec3(0.5,0.9,1.0)+texture2D(s_tex1,0.5-out_*1.6).rgb*vec3(0.7,0.5,1.0)+texture2D(s_tex1,0.5+out_*0.3).rgb*vec3(0.4,1.0,0.6);
+        seen+=ghosts*u_film.z*0.12*(1.0-smoothstep(0.3,0.75,length(out_)));
+    }
+    vec3 x=(seen+texture2D(s_tex1,v_uv).rgb*u_post.y)*u_post.z;
     if(u_grade.w>0.0) x*=pow(clamp(0.16/max(texture2DLod(s_visible,vec2(0.5,0.5),0.0).r,0.0001),0.1,10.0),u_grade.w);
     if(u_post.w<0.5) x=saturate((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14)); // Narkowicz ACES approximation. A 2D level keeps its colors.
     x=saturate(x);
     vec3 c=pow(x,vec3_splat(1.0/2.2));
     c=mix(vec3_splat(dot(c,vec3(0.299,0.587,0.114))),c,u_grade.y)*u_gradeTint.rgb;
+    if(u_ink.x>0.5){
+        float light=dot(c,vec3(0.299,0.587,0.114)),step_=light*u_ink.x,whole=floor(step_);
+        c*=(whole+smoothstep(0.42,0.58,step_-whole)+0.15)/u_ink.x/max(light,0.001);
+    }
     c=(c-0.5)*u_grade.x+0.5;
     c=saturate(c*(1.0-u_grade.z*smoothstep(0.25,0.75,length(v_uv-0.5))));
+    if(u_film.x>0.0) c=saturate(c+(fract(sin(dot(gl_FragCoord.xy+u_film.w,vec2(12.9898,78.233)))*43758.5453)-0.5)*u_film.x*0.25);
     if(u_texel.z>0.5) c=pow(helped(pow(c,vec3_splat(2.2))),vec3_splat(1.0/2.2));
     gl_FragColor=vec4(c,dot(c,vec3(0.299,0.587,0.114)));
 }

@@ -303,6 +303,9 @@ struct PostSettings {
     bool steady = false;                // Antialiasing over several pictures, in place of FXAA. Fine things do not flicker.
     float motion = 0;                   // 0 to 1: how much the picture blurs when the view or a thing in it moves.
     float mirrors = 0;                  // 0 to 1: how much smooth things show what else is in the picture. Uses the depth prepass of ssao.
+    float grain = 0, fringe = 0, flare = 0; // 0 to 1: grain as of film, colors that part at the edges, and bright light in the lens.
+    float ink = 0;                      // 0 to 1: how dark the lines around things are, as in a drawing.
+    int tones = 0;                      // Steps between dark and light, as in a drawing. 0: smooth.
     int sight = 0;                      // For a player who does not see red (1), green (2) or blue (3) well: other colors help. Levels do not store it.
     void validate() const; // Throws when a value is out of range.
     bool operator==(const PostSettings&) const = default;
@@ -333,6 +336,7 @@ struct Air {
     float hour = -1;          // 0 to 24. Negative: the level's own sun and sky stay.
     float rain = 0, snow = 0; // 0 to 1.
     float clouds = 0;         // The part of the sky that they cover, 0 to 1.
+    float flash = 0;          // Lightning: added to the light of the sun.
     float lastRain = 0, lastSnow = 0; // Of the step before: a component can come before the one that makes the weather.
     float walls = 1;          // The volume of a sound behind a wall, see the component Muffle. 1: walls do nothing.
     float doppler = 0;        // How much sounds that come nearer are higher, see the component Doppler. 1: as in air.
@@ -650,6 +654,7 @@ class Ragdoll {
         Matrix now;               // Moves and turns it from there to where it is when it begins to fall.
         float bend = -1, twist = -1; // Radians from rest. Below 0: those of Settings.
         Vec3 push{};                // Meters per second, more than Settings::velocity.
+        Vec3 spin{};                // Radians per second.
     };
     struct Settings {
         float mass = 70, bend = .9f, twist = .35f, stiffness = 0; // Kilogram for all, radians from rest, newton meters.
@@ -658,6 +663,7 @@ class Ragdoll {
     Ragdoll(Physics& physics, size_t object, const std::vector<Bone>& bones, const Settings& settings); // Contacts and rays report the object.
     ~Ragdoll();
     std::vector<Matrix> now() const; // As Bone::now, for each.
+    std::vector<std::pair<Vec3, Vec3>> motion() const; // Meters and radians per second, for each.
 };
 // Points with threads between them: a cloth or a rope. Bodies push it, and it does not push them. Rays and the player go through
 // it. The Physics must outlive it.
@@ -768,7 +774,7 @@ class Lighting {
     // sign: draws nothing, and gives a number that changes when the picture would.
     uint32_t drawCasters(const Level& level, std::span<const Matrix> poses, uint16_t view, size_t map, uint64_t* sign = nullptr);
     void drawFalling(const Level& level, const Camera& camera, uint16_t view, const std::function<void()>& lights);
-    enum class Mode : uint8_t { Color, Depth, AfterDepth, Decals, Over, Mist }; // AfterDepth: color over a prepass's depth. The last three: over the finished scene.
+    enum class Mode : uint8_t { Color, Depth, AfterDepth, Decals, Over, Mist, Glass }; // AfterDepth: color over a prepass's depth. The last three: over the finished scene.
     Stats drawColor(const Level& level, std::span<const Matrix> poses, const Camera& camera, uint16_t width,
                     uint16_t height, uint16_t view, bool clear, bool linear, uint16_t framebuffer,
                     Mode mode = Mode::Color, uint16_t ao = UINT16_MAX, uint16_t nearest = UINT16_MAX, uint16_t behind = UINT16_MAX); // behind: the depth, for particles.
@@ -791,6 +797,8 @@ class Lighting {
     };
     Detail detailOf(size_t object) const;
     void forceDetail(std::optional<std::pair<size_t, int>> step); // Draws one object with this step at any distance.
+    // Plants bend away from these places: xyz the feet, and how many meters around. The first 8 count. See Components::pushing.
+    void push(std::vector<std::array<float, 4>> places);
     // Use the depth prepass to skip hidden impostor pixels. On by default. The picture is the same when off.
     void impostorOcclusion(bool enabled);
     // Leave out objects and plants that are behind large solid ones. On by default. The picture is the same when off.

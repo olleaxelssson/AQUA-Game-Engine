@@ -18,6 +18,7 @@ std::vector<ComponentType> flatTypes();                     // flat.cpp
 std::vector<ComponentType> storyTypes();                    // story.cpp
 std::vector<ComponentType> wordTypes();                     // words.cpp
 std::vector<ComponentType> surfaceTypes();                  // surface.cpp
+std::vector<ComponentType> elementTypes();                  // elements.cpp
 std::vector<ComponentType> bodyTypes();                     // ragdoll.cpp
 namespace {
 using Needs = ComponentType::Needs;
@@ -1123,7 +1124,7 @@ std::vector<ComponentType>& types() {
          Needs::Nothing,
          makeBoneFollow},
     };
-    static const bool more = (std::ranges::move(walkTypes(), std::back_inserter(list)), std::ranges::move(screenTypes(), std::back_inserter(list)), std::ranges::move(flatTypes(), std::back_inserter(list)), std::ranges::move(storyTypes(), std::back_inserter(list)), std::ranges::move(wordTypes(), std::back_inserter(list)), std::ranges::move(surfaceTypes(), std::back_inserter(list)), std::ranges::move(bodyTypes(), std::back_inserter(list)), true);
+    static const bool more = (std::ranges::move(walkTypes(), std::back_inserter(list)), std::ranges::move(screenTypes(), std::back_inserter(list)), std::ranges::move(flatTypes(), std::back_inserter(list)), std::ranges::move(storyTypes(), std::back_inserter(list)), std::ranges::move(wordTypes(), std::back_inserter(list)), std::ranges::move(surfaceTypes(), std::back_inserter(list)), std::ranges::move(bodyTypes(), std::back_inserter(list)), std::ranges::move(elementTypes(), std::back_inserter(list)), true);
     (void)more;
     return list;
 }
@@ -1379,6 +1380,7 @@ struct Components::Data {
     std::shared_ptr<Tracks> tracks;
     std::map<size_t, Vec3> trackAt; // Where each body made its last mark.
     std::optional<Vec3> stepAt;     // The same, for the feet of the player.
+    std::optional<Vec3> feet;       // Of the player, after the last step.
     bool leftFoot = false;
     int trackWait = 0;
     void leaveTracks(float dt, const Character* who) {
@@ -1814,7 +1816,7 @@ std::optional<Air> Components::light(Level& level) const {
 void Components::step(float dt, const Character* walker) {
     auto& d = *data;
     d.air.lastRain = std::exchange(d.air.rain, 0.f), d.air.lastSnow = std::exchange(d.air.snow, 0.f);
-    d.air.clouds = 0, d.air.walls = 1, d.air.doppler = 0, d.air.seconds += dt, d.steps++;
+    d.air.clouds = d.air.flash = 0, d.air.walls = 1, d.air.doppler = 0, d.air.seconds += dt, d.steps++;
     d.rumble = {}, d.boost = {1, 1, 1, 1}, d.carry = {}, d.shake = 0, d.last = dt, d.safe = false, d.zoom = 1;
     d.rode = std::exchange(d.ride, {}), d.crouch.reset();
     d.concealed = std::exchange(d.conceal, 1.f), d.slowing = d.exposure = 1, d.fog = 0;
@@ -1861,6 +1863,7 @@ void Components::step(float dt, const Character* walker) {
         d.physics.drive(i, d.level.objects[i].transform.position, d.level.objects[i].transform.rotation, dt);
     d.physics.step(dt);
     d.leaveTracks(dt, walker);
+    d.feet = walker ? std::optional(walker->feet()) : std::nullopt;
     for (auto& e : d.physics.contacts()) {
         d.contacts.push_back(e);
         if (e.begin && (e.trigger || e.speed > .3f)) // Slower: it only settles.
@@ -2139,6 +2142,38 @@ std::map<size_t, std::vector<LitVertex>> Components::meshes() const {
             });
     return out;
 }
+std::vector<std::array<float, 4>> Components::pushing(Vec3 eye) const {
+    auto& d = *data;
+    std::vector<std::pair<float, std::array<float, 4>>> all;
+    if (d.level.plane != Plane::None || std::ranges::none_of(d.level.objects, [](auto& o) { return o.terrain && !o.terrain->plants.empty(); }))
+        return {};
+    if (d.feet)
+        all.push_back({0, {d.feet->x, d.feet->y, d.feet->z, .9f}});
+    for (size_t i = 0; i < size(); i++) {
+        auto& o = d.level.objects[i];
+        const bool walks = d.motions.contains(i);
+        if (o.trigger || d.hidden.contains(i) || !(walks || (o.body != Body::None && (o.body == Body::Dynamic || d.moving.contains(i)))))
+            continue;
+        const auto at = position(i);
+        const float away = length(at - eye);
+        if (away > 40)
+            continue;
+        const auto box = o.body == Body::None ? std::nullopt : d.physics.box(i);
+        float wide = .4f, down = 0;
+        if (box) {
+            wide = 0;
+            for (auto& a : box->axes)
+                wide = std::max(wide, std::hypot(a.x, a.z)), down += std::abs(a.y);
+        }
+        const Vec3 middle = box ? box->center : at;
+        all.push_back({away, {middle.x, middle.y - down, middle.z, std::min(wide + .5f, 6.f)}});
+    }
+    std::ranges::sort(all, {}, [](auto& a) { return a.first; });
+    std::vector<std::array<float, 4>> out;
+    for (size_t k = 0; k < std::min<size_t>(all.size(), 8); k++)
+        out.push_back(all[k].second);
+    return out;
+}
 std::optional<float> Components::water(Vec3 at) const {
     for (size_t i = 0; i < size(); i++)
         if (auto* c = object(i).components.empty() ? nullptr : findComponent(object(i), "Water"))
@@ -2171,6 +2206,14 @@ static std::vector<std::pair<size_t, Light>> lampsOf(const Level& level, std::sp
         if (!shown[i])
             continue;
         for (auto& c : o.components) {
+            if (c.type == "Fire" && valueOf(c, "burning", 0) >= 1) {
+                auto& m = poses[i].m;
+                const float size = std::max({length(Vec3{m[0], m[1], m[2]}), length(Vec3{m[4], m[5], m[6]}), length(Vec3{m[8], m[9], m[10]})});
+                Light l;
+                l.type = Light::Type::Point, l.position = {m[12], m[13] + size * .8f, m[14]}, l.color = {1, .45f, .12f};
+                l.intensity = 8 * size * valueOf(c, "flicker", 1), l.range = 6 + 4 * size;
+                out.push_back({i, l});
+            }
             if (c.type != "Lamp")
                 continue;
             static const auto& fields = findComponent("Lamp")->fields;

@@ -566,16 +566,19 @@ struct Piece {
 };
 struct Shatter : Behaviour {
     size_t count;
+    int again; // How many times a piece can break.
     float hit, burst, seconds, time = 0;
     int channel;
     enum { Whole, Broken, Gone } state = Whole;
     std::vector<Piece> pieces; // Seen from the object, but as large as it is.
     std::vector<Vec3> middles;
+    std::vector<int> broken;    // How many times each has broken.
+    std::vector<Vec3> flying;   // How fast each was in the last step.
     Vec3 low, high;
     std::unique_ptr<Ragdoll> bodies;
     std::vector<LitVertex> own, shown;
     std::vector<size_t> from; // The first corner of each piece in own.
-    explicit Shatter(const Component& c) : count(size_t(c.values.at("pieces"))), hit(c.values.at("hit")), burst(c.values.at("burst")), seconds(c.values.at("seconds")), channel(int(c.values.at("channel"))) {}
+    explicit Shatter(const Component& c) : count(size_t(c.values.at("pieces"))), again(int(c.values.at("again"))), hit(c.values.at("hit")), burst(c.values.at("burst")), seconds(c.values.at("seconds")), channel(int(c.values.at("channel"))) {}
     void start() override {
         auto& o = world->object(self);
         if (o.body == Body::None || o.trigger || o.model.empty() || o.terrain || world->plane() != Plane::None)
@@ -617,15 +620,27 @@ struct Shatter : Behaviour {
                 d = std::max(d, dot(n, v.pos));
             whole.cut(n, d), done.push_back(n);
         }
-        // Each piece is what is nearest to one of some points by chance (Voronoi).
-        std::minstd_rand random(unsigned(self) + 1);
-        auto part = [&] { return std::uniform_real_distribution<float>(-1, 1)(random); };
+        for (auto& [piece, middle] : shards(whole, count, unsigned(self) + 1))
+            pieces.push_back(std::move(piece)), middles.push_back(middle), broken.push_back(0);
+        if (pieces.size() < 2)
+            throw std::runtime_error("The model has no space inside for pieces");
+        skin();
+    }
+    // Each shard is what is nearest to one of some points by chance (Voronoi). With its middle.
+    static std::vector<std::pair<Piece, Vec3>> shards(const Piece& whole, size_t count, unsigned seed) {
+        Vec3 from = whole.sides[0].points[0], to = from;
+        for (auto& s : whole.sides)
+            for (auto& p : s.points)
+                from = {std::min(from.x, p.x), std::min(from.y, p.y), std::min(from.z, p.z)}, to = {std::max(to.x, p.x), std::max(to.y, p.y), std::max(to.z, p.z)};
+        std::minstd_rand random(seed);
+        auto part = [&] { return std::uniform_real_distribution<float>(0, 1)(random); };
         std::vector<Vec3> points;
         for (int tries = 0; points.size() < count && tries < 4000; tries++) {
-            const Vec3 p = center + Vec3{part() * half.x, part() * half.y, part() * half.z};
+            const Vec3 p{mix(from.x, to.x, part()), mix(from.y, to.y, part()), mix(from.z, to.z, part())};
             if (std::ranges::all_of(whole.sides, [&](auto& s) { return dot(s.normal, p - s.points[0]) < 0; }))
                 points.push_back(p);
         }
+        std::vector<std::pair<Piece, Vec3>> out;
         for (auto& p : points) {
             auto piece = whole;
             for (auto& q : points)
@@ -636,12 +651,13 @@ struct Shatter : Behaviour {
             for (auto& s : piece.sides)
                 for (auto& c : s.points)
                     middle += c, n++;
-            if (piece.sides.size() < 4)
-                continue;
-            middles.push_back(middle * (1 / n)), pieces.push_back(std::move(piece));
+            if (piece.sides.size() >= 4)
+                out.push_back({std::move(piece), middle * (1 / n)});
         }
-        if (pieces.size() < 2)
-            throw std::runtime_error("The model has no space inside for pieces");
+        return out;
+    }
+    void skin() { // The triangles of all pieces.
+        own.clear(), from.clear();
         const Vec3 full = high - low;
         auto part01 = [](float v, float whole) { return whole > 1e-5f ? v / whole : 0; };
         for (auto& piece : pieces) {
@@ -674,21 +690,61 @@ struct Shatter : Behaviour {
             now.m[k] = axis.x, now.m[k + 1] = axis.y, now.m[k + 2] = axis.z;
         }
         std::vector<Ragdoll::Bone> parts;
-        const Vec3 middle = (low + high) * .5f;
-        for (size_t i = 0; i < pieces.size(); i++) {
-            auto& b = parts.emplace_back(-1, middles[i], std::vector<Vec3>{}, now);
-            for (auto& s : pieces[i].sides)
-                b.points.insert(b.points.end(), s.points.begin(), s.points.end());
-            b.push = (along(now, unit(middles[i] - middle, {0, 1, 0})) - along(now, {})) * burst;
-        }
-        auto& o = world->object(self);
-        Ragdoll::Settings how;
-        const Vec3 full = high - low;
-        how.mass = o.body == Body::Dynamic ? o.mass : std::max(.1f, full.x * full.y * full.z * 800); // As heavy as wood.
-        if (o.body == Body::Dynamic)
-            how.velocity = world->physics().velocity(self);
+        const Vec3 middle = (low + high) * .5f, before = world->object(self).body == Body::Dynamic ? world->physics().velocity(self) : Vec3{};
+        for (size_t i = 0; i < pieces.size(); i++)
+            parts.push_back(bone(i, now, before + (along(now, unit(middles[i] - middle, {0, 1, 0})) - along(now, {})) * burst));
         world->physics().enable(self, false);
-        bodies = std::make_unique<Ragdoll>(world->physics(), self, parts, how);
+        release(parts);
+        sound();
+    }
+    Ragdoll::Bone bone(size_t i, const Matrix& now, Vec3 speed) const {
+        Ragdoll::Bone b{-1, middles[i], {}, now};
+        for (auto& s : pieces[i].sides)
+            b.points.insert(b.points.end(), s.points.begin(), s.points.end());
+        b.push = speed;
+        return b;
+    }
+    void release(const std::vector<Ragdoll::Bone>& parts) {
+        auto& o = world->object(self);
+        const Vec3 full = high - low;
+        Ragdoll::Settings how;
+        how.mass = o.body == Body::Dynamic ? o.mass : std::max(.1f, full.x * full.y * full.z * 800); // As heavy as wood.
+        bodies.reset(), bodies = std::make_unique<Ragdoll>(world->physics(), self, parts, how);
+        flying.clear();
+        for (auto& b : parts)
+            flying.push_back(b.push);
+    }
+    void split() { // Those that something stopped or pushed as fast as `hit`, in the last step.
+        constexpr size_t most = 64; // Of a Ragdoll.
+        const auto motion = bodies->motion();
+        std::vector<size_t> hits;
+        for (size_t i = 0; i < pieces.size(); i++) {
+            if (broken[i] < again && length(motion[i].first - flying[i]) >= hit && pieces.size() + 3 * (hits.size() + 1) <= most)
+                hits.push_back(i);
+            flying[i] = motion[i].first;
+        }
+        if (hits.empty())
+            return;
+        const auto now = bodies->now();
+        std::vector<Ragdoll::Bone> parts;
+        decltype(pieces) old;
+        decltype(middles) at;
+        decltype(broken) times;
+        old.swap(pieces), at.swap(middles), times.swap(broken);
+        for (size_t i = 0; i < old.size(); i++) {
+            std::vector<std::pair<Piece, Vec3>> small;
+            if (std::ranges::binary_search(hits, i))
+                small = shards(old[i], 4, unsigned(self + 31 * i) + 7);
+            const bool splits = small.size() > 1;
+            if (!splits)
+                small = {{old[i], at[i]}};
+            for (auto& [piece, middle] : small) {
+                pieces.push_back(piece), middles.push_back(middle), broken.push_back(times[i] + splits);
+                const Vec3 out = splits ? (along(now[i], unit(middle - at[i], {0, 1, 0})) - along(now[i], {})) * (burst * .5f) : Vec3{};
+                parts.push_back(bone(pieces.size() - 1, now[i], motion[i].first + out)), parts.back().spin = motion[i].second;
+            }
+        }
+        skin(), release(parts);
         sound();
     }
     void gone() { state = Gone, bodies.reset(), world->show(self, false); }
@@ -696,6 +752,8 @@ struct Shatter : Behaviour {
     void update(float dt) override {
         if (wanted || (channel && world->on(channel)))
             wanted = false, smash();
+        if (state == Broken && again && hit > 0)
+            split();
         if (state == Broken && seconds > 0 && (time += dt) > seconds)
             gone();
     }
@@ -773,6 +831,7 @@ std::vector<ComponentType> bodyTypes() {
          {{"pieces", 14, 2, 40, true, "How many"},
           {"hit", 5, 0, 100, false, "Meters per second at which something must hit it. 0: hits do nothing."},
           {"channel", 0, 0, 64, true, "0: none. Else it breaks when this channel is on."},
+          {"again", 0, 0, 3, true, "Times that a piece breaks into four when it hits something as fast as hit. At most 64 pieces in all"},
           {"burst", 1, 0, 50, false, "Meters per second that the pieces fly apart"},
           {"seconds", 10, 0, 600, false, "Until the pieces go away. 0: they stay."}},
          Needs::Solid,

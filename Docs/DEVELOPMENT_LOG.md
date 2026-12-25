@@ -2,6 +2,22 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-25 (128) — Fifteen big steps: glass, drawn lines, caves, buildings, fire, storms, and makers for sounds and textures
+
+- **Glass:** clear or frosted, colored, with what is behind it bent.
+- **Drawn lines and steps of light** for a cartoon look. **Film grain, color fringes and lens flare.** All in **Rendering** and off at the start.
+- **Under water** one sees less far, the picture moves, and sounds are dull.
+- **Plants bend away** from the player, characters and things that move.
+- **Blend:** melts shapes into rocks and caves, also in the physics. The distances are after Inigo Quilez, and the mesh is made with surface nets (Gibson 1998). The code is our own.
+- **Stairs,** straight or around, with a rail. **Building:** floors, windows, door, roof and stairs in the box of an object.
+- **Shatter `again`:** pieces that hit something break into smaller ones.
+- **Fire** goes from thing to thing, and rain puts it out. **Storm:** lightning, and thunder that comes later. **Rewind:** time goes back for bodies and the player.
+- **Sound maker,** after the way of sfxr (MIT), **Texture maker** and **Save as GLB** (`engine/make.hpp`).
+- Found and fixed while testing: names in glTF files kept the backslash before a quote. Rewind let things fall again when it was at the end of what it knew. Flames were hidden inside the thing that burns.
+- Checks: all 13 engine tests (new for all fifteen steps, the picture ones on Direct3D 11, Vulkan and OpenGL), `TestStudio`, `TestDeveloper`, `TestEdits`, `TestAssets`, `TestLevels`, `TestFeatures`, `TestCharacter`, `TestWeather` and `TestCreate` (new: the three makers with the mouse). A house, a cave, both kinds of stairs, glass, fire, lightning, the drawn look, under water and the two windows were looked at in a picture.
+- Not checked: frame times in a large level, how the made sounds and the thunder sound, a saved GLB in Blender, and Rewind and the plants by hand.
+- Not done: network play, split screen and OGG. Rewind does not take other components back. Glass does not show other glass behind it. A made sound or texture does not remember its sliders.
+
 ## 2026-12-25 (127) — Fifteen big steps: reflections, rivers, doors in walls, and characters that share their clips
 
 - **Reflections** of what is in the picture, in **Rendering**. Off at the start.
