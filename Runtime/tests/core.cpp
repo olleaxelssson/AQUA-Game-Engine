@@ -1121,6 +1121,21 @@ int run(int argc, char** argv) {
         CHECK(reloaded.objects[1].material.roughness == .2f &&
               fs::path(reloaded.objects[0].materialFile) == fs::absolute("mat-test/materials/red.material"))
         fs::remove("mat-test/materials/red.material");
+        red.uneven = .25f, red.scatter = .75f, red.specular = 0, red.grain = -.5f;
+        saveMaterial(red, "mat-test/ice.material");
+        CHECK(loadMaterial("mat-test/ice.material") == red)
+        shared.objects[1].material = red, shared.objects[1].materialFile.clear();
+        shared.save("mat-test/ice.level");
+        const auto ice = Level::load("mat-test/ice.level");
+        CHECK(ice.objects[0].material.scatter == 0 && ice.objects[1].material == red)
+        std::ofstream("mat-test/odd.material") << "MATERIAL3 \"\" 1 0 0 .5 .5 \"\" \"\" \"\" \"\" 0 0 0 1 1 1 glitter 1";
+        bool odd = false;
+        try {
+            loadMaterial("mat-test/odd.material");
+        } catch (const std::runtime_error&) {
+            odd = true;
+        }
+        CHECK(odd)
         auto fallback = Level::load("mat-test/shared.level"); // Missing file: the saved copy (.8) is used.
         CHECK(fallback.objects[0].material.roughness == .8f && !fallback.objects[0].materialFile.empty())
         std::ofstream("mat-test/bad.material") << "MATERIAL1 \"\" 2 0 0 .5 .5";

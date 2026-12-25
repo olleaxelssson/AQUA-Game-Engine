@@ -73,6 +73,34 @@ struct TextureQuality {
 };
 inline constexpr TextureQuality textureQualities[]{{"Low", 512}, {"Medium", 1024}, {"High", 2048}, {"Ultra", 4096}};
 inline constexpr int normalTextures = 1; // Medium.
+// What the computer of the player draws, from 0 (off) to 3 (high). How a level looks is in PostSettings and Material: a level can
+// only show less or more of that. The first values give the look that levels had before these settings.
+struct GraphicsSettings {
+    int noise = 2, normals = 2, roughness = 2, occlusion = 2, shadows = 1, scattering = 2, reflections = 1, caustics = 0, rim = 0, air = 2, bloom = 2, tones = 2, sky = 1, rays = 2, lamps = 2;
+    bool operator==(const GraphicsSettings&) const = default;
+};
+struct GraphicsOption { // For menus and files with settings.
+    const char *key, *label;
+    int GraphicsSettings::*value;
+    const char* levels[4];
+    const char* help;
+};
+inline constexpr GraphicsOption graphicsOptions[]{
+    {"noise", "Procedural noise", &GraphicsSettings::noise, {"Off", "Low", "Medium", "High"}, "Uneven color on terrain, and on materials with Uneven. Medium: also how smooth they are. High: also small bumps"},
+    {"normals", "Normal maps", &GraphicsSettings::normals, {"Off", "Low", "Medium", "High"}, "Low: a quarter of the detail. High: sharp also far away"},
+    {"roughness", "Roughness maps", &GraphicsSettings::roughness, {"Off", "Low", "Medium", "High"}, "Off: the mean of the map. High: small bumps do not sparkle"},
+    {"occlusion", "Ambient occlusion", &GraphicsSettings::occlusion, {"Off", "Low", "Medium", "High"}, "Shade in corners: 6 or 12 looks at half the size, or 20 at the full size"},
+    {"shadows", "Soft shadows", &GraphicsSettings::shadows, {"Off", "Low", "Medium", "High"}, "Off: hard edges. High: softer where the thing is farther from its shadow"},
+    {"scattering", "Subsurface scattering", &GraphicsSettings::scattering, {"Off", "Low", "Medium", "High"}, "Light in materials with Light inside. Medium: also from behind. High: less where they are thick"},
+    {"reflections", "Water reflections", &GraphicsSettings::reflections, {"Off", "Low", "Medium", "High"}, "Off: the sky. Low: what the picture shows. Medium: the scene drawn again at half the size, High: at the full size"},
+    {"caustics", "Water caustics", &GraphicsSettings::caustics, {"Off", "Low", "Medium", "High"}, "Moving lines of light under water. High: also above it, and in colors"},
+    {"rim", "Rim light", &GraphicsSettings::rim, {"Off", "Low", "Medium", "High"}, "Light of the sky on edges that turn away. High: also of the sun behind them"},
+    {"air", "Volumetric fog", &GraphicsSettings::air, {"Off", "Low", "Medium", "High"}, "The component Mist, with the light and the shadows in it. Higher: more steps through it"},
+    {"bloom", "Bloom", &GraphicsSettings::bloom, {"Off", "Low", "Medium", "High"}, "Glow around bright things. Higher: wider"},
+    {"tones", "Tone mapping", &GraphicsSettings::tones, {"Off", "Simple", "Film", "Film, rich"}, "How bright light fits the screen. Off: it is cut. Rich: bright colors turn white, as on film"},
+    {"sky", "Procedural sky", &GraphicsSettings::sky, {"Off", "Low", "Medium", "High"}, "Off: only its colors. Low: sun, stars and clouds. Medium: the air shines around the sun. High: also redder and hazier at the horizon, and deeper clouds"},
+    {"rays", "God rays", &GraphicsSettings::rays, {"Off", "Low", "Medium", "High"}, "Light shafts of the sun between shadows: 8, 32 or 64 steps"},
+    {"lamps", "Point lights", &GraphicsSettings::lamps, {"Off", "Low", "Medium", "High"}, "Lamps in 3D levels. Low: the 32 nearest, without shadows. High: shadows with twice the detail"}};
 // Box-filtered copy whose longer side is at most size pixels. Smaller images are returned unchanged.
 Image thumbnail(const Image& image, int size);
 // glTF metallic-roughness material. Texture strings are image keys. Empty means none.
@@ -86,8 +114,30 @@ struct Material {
     std::string emission;          // Emissive color, sRGB.
     Color emissive = 0x000000;     // Linear emissive factor. Values above 1 are allowed.
     float normalScale = 1, occlusionStrength = 1;
+    float uneven = 0;  // 0 to 1: spots in the color. They stay in the world, so this is for things that stand still.
+    float scatter = 0; // 0 to 1: how much light goes through it, as in leaves, wax and ice.
+    float specular = 1, coat = 0, sheen = 0, grain = 0, film = 0, depth = 0, detail = 0, sides = 0, capture = 0; // See materialValues.
     bool operator==(const Material&) const = default;
 };
+struct MaterialValue { // For the Inspector, for files and for checks. Files keep the values that differ from usual.
+    const char *key, *label;
+    float Material::*value;
+    float low, high;
+    const char* help;
+    float usual() const { return Material{}.*value; }
+};
+inline constexpr MaterialValue materialValues[]{
+    {"uneven", "Uneven", &Material::uneven, 0, 1, "Spots in the color, without a picture. They stay in the world: for things that stand still"},
+    {"scatter", "Light inside", &Material::scatter, 0, 1, "Light goes through it, as in leaves, wax and ice (subsurface scattering)"},
+    {"specular", "Shine", &Material::specular, 0, 2, "How much things that are not metal reflect. 1: as most things do"},
+    {"coat", "Lacquer", &Material::coat, 0, 1, "A clear layer over it, as on the paint of a car (clearcoat)"},
+    {"sheen", "Velvet", &Material::sheen, 0, 1, "A soft light at the edges, as on cloth and dust (sheen)"},
+    {"grain", "Brushed", &Material::grain, -1, 1, "Longer reflections across fine lines, as on brushed metal and hair. Below 0: the other way (anisotropy)"},
+    {"film", "Rainbow", &Material::film, 0, 1, "Colors that change with the view, as on soap and oil (thin film)"},
+    {"depth", "Depth", &Material::depth, 0, .5f, "Meters. The alpha of the normal map is the height, and holes look deep (parallax occlusion mapping). Not with From three sides, and not on an impostor"},
+    {"detail", "Fine detail", &Material::detail, 0, 64, "The pictures once more, this many times smaller, when one comes close. Not on an impostor"},
+    {"sides", "From three sides", &Material::sides, 0, 100, "Meters. The pictures come from the world and are this large: no stretching on rocks. 0: the model decides (triplanar). Not on an impostor"},
+    {"capture", "Painted light", &Material::capture, 0, 1, "The color picture is a ball with its light painted on, and is seen by where a surface points (MatCap). Not on an impostor"}};
 // The text of a file that the engine wrote, in UTF-8. Empty when it cannot be read. Earlier editors wrote paths in the
 // Windows code page; in a program that uses UTF-8 paths, those letters are changed to UTF-8.
 std::string readText(const std::filesystem::path& file);
@@ -116,7 +166,7 @@ void moveAsset(const std::filesystem::path& from, const std::filesystem::path& t
 // Copies files (source to destination) with their .meta IDs. Levels, prefabs and materials among them are
 // rewritten so references to other copied files point at the copies. Destination folders are created.
 void copyAssets(const std::vector<std::pair<std::filesystem::path, std::filesystem::path>>& copies);
-// MATERIAL2 text files (MATERIAL1 still loads). Texture paths are stored relative to the material file. Both throw on failure.
+// MATERIAL2 text files, or MATERIAL3 with materialValues (MATERIAL1 still loads). Texture paths are stored relative to the material file. Both throw on failure.
 Material loadMaterial(const std::filesystem::path& path);
 void saveMaterial(const Material& material, const std::filesystem::path& path);
 // How a body slides and bounces, shared by many objects. Two bodies that touch: friction is sqrt(a * b), the higher bounce counts.
@@ -775,6 +825,8 @@ class Lighting {
     uint32_t drawLamps(const Level& level, std::span<const Matrix> poses, uint16_t view);
     // sign: draws nothing, and gives a number that changes when the picture would.
     uint32_t drawCasters(const Level& level, std::span<const Matrix> poses, uint16_t view, size_t map, uint64_t* sign = nullptr);
+    uint16_t drawInto(const std::string& name, const Level& level, std::span<const Matrix> poses, const Camera& camera, uint16_t width, uint16_t height, const PostSettings& post, uint16_t firstView);
+    std::optional<uint16_t> mirrorWater(const Level& level, std::span<const Matrix> poses, const Camera& camera, uint16_t width, uint16_t height, uint16_t firstView); // The next free view.
     void drawFalling(const Level& level, const Camera& camera, uint16_t view, const std::function<void()>& lights);
     enum class Mode : uint8_t { Color, Depth, AfterDepth, Decals, Over, Mist, Glass }; // AfterDepth: color over a prepass's depth. The last three: over the finished scene.
     Stats drawColor(const Level& level, std::span<const Matrix> poses, const Camera& camera, uint16_t width,
@@ -809,6 +861,7 @@ class Lighting {
     void fullTextureDistance(float meters);
     // Limits images that have sizes, see imageSizes. Under the limit, poll loads the size that the nearest object needs.
     void textureQuality(int size);
+    void graphics(const GraphicsSettings& levels); // Throws when a level is not 0 to 3.
     int textureSize(const std::string& key) const; // The size in use of such an image, or 0.
     // Draw only the first N plants of each terrain, in saved order, including their shadows.
     void plantLimit(size_t count);

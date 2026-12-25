@@ -122,7 +122,7 @@ try{
         $files=foreach($f in 'Progress.txt','Progress 2.txt'){[IO.File]::ReadAllLines("$($r.cwd)/$f")[1] -replace '^"\d+" '}
         if("$files" -ne '"game.level" "level1.level"'){throw "Files of saved games in $($r.name): $files"}
         $set=Get-Content "$($r.cwd)/Settings.txt" -Raw
-        if($set -notmatch 'sound 0\.(49|5)' -or $set -notmatch 'quality 0' -or $set -notmatch 'sync 0' -or $set -notmatch 'textures 2'){throw "$($r.name) did not save the settings: $set"}
+        if($set -notmatch 'sound 0\.(49|5)' -or $set -notmatch 'quality 0' -or $set -notmatch 'sync 0' -or $set -notmatch 'textures 2' -or $set -notmatch 'graphics.bloom 3' -or $set -notmatch 'api 1'){throw "$($r.name) did not save the settings: $set"}
     }
     # A damaged file is set aside. A game with other levels begins at the start, with the kept value.
     Set-Content "$root/d3d11/Progress.txt" ((Get-Content "$root/kept.txt" -Raw).Substring(0,200))

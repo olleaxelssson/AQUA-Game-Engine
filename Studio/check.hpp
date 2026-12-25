@@ -359,15 +359,16 @@ struct EditorCheck {
             // Make room, find Spin with Enter, remove it, add the built script, make a new one, then the big view and back.
             click(8, "row:1");
             click(13, "transform");
-            click(19, "add component");
-            type(28, "spi");
+            click(18, "material");
+            click(24, "add component");
+            type(33, "spi");
             click(48, "menu:Spin");
             click(58, "component remove");
             click(70, "add component");
             type(80, "bobbing");
             click(100, "add component");
             type(110, "Bounce");
-            inputSetKeyState(K::Return, 0, frame == 36 || frame == 90 || frame == 120);
+            inputSetKeyState(K::Return, 0, frame == 41 || frame == 90 || frame == 120);
             click(130, "Save");
             click(140, "big view");
             if (stopBig)

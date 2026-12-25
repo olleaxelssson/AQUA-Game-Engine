@@ -11,7 +11,7 @@ uniform vec4 u_sh[9]; // Irradiance spherical harmonics (see Environment in stud
 uniform vec4 u_env;   // x ambient scale, y how wet the rain made what lies open, z the snow that lies there
 uniform vec4 u_tintMetal;
 uniform vec4 u_eyeRough;
-uniform vec4 u_sunPower; // xyz toward the sun
+uniform vec4 u_sunPower; // xyz toward the sun, w how uneven the material is
 uniform vec4 u_sunColor; // rgb times intensity
 SAMPLER2D(s_lamps,13);    // 4 x 4 shadow maps of the lights below.
 uniform mat4 u_lampVP[16];
@@ -19,13 +19,19 @@ uniform vec4 u_shadowInfo;   // x: y sign, y: homogeneous depth, w: 1 / cascade 
 uniform vec4 u_cascade;      // xyz: far depth of each cascade, w: shadows on
 uniform vec4 u_camForward;
 uniform mat4 u_cascadeVP[3];
-uniform vec4 u_lightCount;     // x lights, y Lighting::View
+uniform vec4 u_lightCount;     // x lights, y Lighting::View, z pixels of a shadow map
 uniform vec4 u_lightPos[16];   // xyz position, w type (0 directional, 1 point, 2 spot)
 uniform vec4 u_lightDir[16];   // xyz direction of travel, w range (0: unlimited)
 uniform vec4 u_lightColor[16]; // rgb color times intensity
 uniform vec4 u_lightCone[16];  // x cos inner, y cos outer, z first shadow map + 1 (0: none), w reach of the shadows
-uniform vec4 u_emissive;
+uniform vec4 u_emissive; // w how much light goes through the material
 uniform vec4 u_maps; // w: full texture radius in meters, zero uses automatic mip selection
+// Levels of GraphicsSettings, 0 to 3. [0]: noise, normal maps, roughness maps, shadows. [1]: scattering, reflections, caustics, rim light.
+uniform vec4 u_graphics[2];
+// Of the material, see materialValues in studio.hpp. [0]: specular, coat, sheen, grain. [1]: film, depth, detail, sides. [2]: x capture.
+uniform vec4 u_more[3];
+// The water that throws caustics. [0]: x its height, y seconds, z how clear, w is there one. [1]: its two sides over their length squared. [2]: xy its middle.
+uniform vec4 u_sea[3];
 #include "clouds.sh"
 #include "fade.sh"
 SAMPLER2D(s_tracks,14); // Marks in the snow, see Tracks in studio.hpp. x depth, y height.
@@ -76,16 +82,22 @@ SAMPLER2D(s_last,9);      // The picture before.
 uniform mat4 u_before;    // From the world to it.
 uniform vec4 u_mirror;    // x how much
 #endif
+#ifdef WATER
+SAMPLER2D(s_last,9);      // The scene as the water mirrors it, see Lighting::mirrorWater.
+uniform mat4 u_before;    // From the world to it.
+#endif
 #if defined(OVER)||defined(MIRROR) // OVER: drawn after the scene. For water, s_base is the scene.
 SAMPLER2D(s_visible,8);   // The depth of the scene.
 uniform vec4 u_depthProj; // z P22, w P32
 float ahead(float d){return u_depthProj.w/((u_shadowInfo.y>0.5?d*2.0-1.0:d)-u_depthProj.z);}
 #endif
-float spot(vec2 p){
-    vec2 i=floor(p),f=fract(p);
-    f=f*f*(3.0-2.0*f);
-    vec4 h=fract(sin(vec4(dot(i,vec2(127.1,311.7)),dot(i+vec2(1.0,0.0),vec2(127.1,311.7)),dot(i+vec2(0.0,1.0),vec2(127.1,311.7)),dot(i+vec2(1.0,1.0),vec2(127.1,311.7))))*43758.55);
-    return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y);
+float spot(vec2 p){return noise(p);}
+// Uneven brightness, 0 to 1 with the mean 0.5. Low has only large spots, and High also grains.
+float uneven(vec2 m,float level){
+    if(level<0.5) return 0.5;
+    if(level<1.5) return spot(m*0.11)*0.6+0.2;
+    float sum=0.45*spot(m*0.11)+0.3*spot(m*0.83)+0.25*spot(m*4.7);
+    return level<2.5?sum:sum+0.16*(spot(m*17.0)-0.5);
 }
 #ifdef GROUND // Terrain: four layers mixed by a weight texture over the whole field.
 SAMPLER2D(s_weights,8);
@@ -104,7 +116,7 @@ vec3 ground(vec2 uv, vec2 dx, vec2 dy){
           +pow(texture2DGrad(s_layer3,uv*u_layer[3].w,dx*u_layer[3].w,dy*u_layer[3].w).rgb,vec3_splat(2.2))*u_layer[3].rgb*w.w;
     // Uneven brightness at three sizes hides the repeats and gives plain colors some texture.
     vec2 m=uv*u_ground.y;
-    return c*(0.7+0.6*(0.45*spot(m*0.11)+0.3*spot(m*0.83)+0.25*spot(m*4.7)));
+    return c*(0.7+0.6*uneven(m,u_graphics[0].x));
 }
 #endif
 
@@ -168,6 +180,28 @@ vec3 brdf(vec3 n,vec3 v,vec3 l,vec3 albedo,float metal,float rough){
     vec3 F=f0+(1.0-f0)*pow(1.0-saturate(dot(v,h)),5.0);
     return nl*((1.0-F)*(1.0-metal)*albedo/3.141593 + F*(D*G/max(4.0*nv*nl,0.0001)));
 }
+// What a surface reflects at a flat angle. A thing without shine does not shine there either.
+float edgeShine(float metal){return mix(min(u_more[0].x,1.0),1.0,metal);}
+// The same with a lacquer, velvet, brushed lines and any reflection f0. t: along the lines.
+vec3 brdfMore(vec3 n,vec3 v,vec3 l,vec3 albedo,float metal,float rough,vec3 f0,vec3 t){
+    vec3 h=normalize(v+l);
+    float nv=max(dot(n,v),0.001),nl=max(dot(n,l),0.0),nh=max(dot(n,h),0.0),r=max(rough,0.08),low=pow(1.0-saturate(dot(v,h)),5.0);
+    float along=max(r*r*(1.0+u_more[0].w),0.005),over=max(r*r*(1.0-u_more[0].w),0.005); // Kulla and Conty, 2017.
+    vec3 part=vec3(dot(t,h)/along,dot(cross(n,t),h)/over,nh);
+    float d=dot(part,part),D=1.0/(3.141593*along*over*d*d);
+    float k=(r+1.0)*(r+1.0)*0.125,G=1.0/((nv*(1.0-k)+k)*(nl*(1.0-k)+k)*4.0);
+    vec3 F=f0+(edgeShine(metal)-f0)*low;
+    vec3 c=(1.0-F)*(1.0-metal)*albedo/3.141593+F*D*G;
+    if(u_more[0].z>0.0){ // Estevez and Kulla, "Production Friendly Microfacet Sheen BRDF", 2017, with the denominator of Neubelt and Pettineo.
+        float soft=max(1.0-nh*nh,0.0001)*0.63662;
+        c=c*(1.0-0.3*u_more[0].z)+u_more[0].z*mix(vec3_splat(1.0),albedo,0.5)*soft/(4.0*max(nl+nv-nl*nv,0.05));
+    }
+    if(u_more[0].y>0.0){ // A smooth layer that reflects 4 %.
+        float e=nh*nh*(0.0001-1.0)+1.0,Fc=(0.04+0.96*low)*u_more[0].y;
+        c=c*(1.0-Fc)+vec3_splat(Fc*min(0.0001/(3.141593*e*e),400.0)*0.25);
+    }
+    return nl*c;
+}
 vec2 equirect(vec3 d){return vec2(atan2(d.z,d.x)*0.1591549+0.5,acos(clamp(d.y,-1.0,1.0))*0.3183099);}
 #include "fog.sh"
 vec3 irradiance(vec3 n){
@@ -206,6 +240,7 @@ vec2 envBrdf(float rough,float nv){
     float a=min(r.x*r.x,exp2(-9.28*nv))*r.x+r.y;
     return vec2(-1.04,1.04)*a+r.zw;
 }
+vec2 disc(int i,float count,float turn){float a=float(i)*2.39996+turn;return vec2(cos(a),sin(a))*sqrt((float(i)+0.5)/count);} // Places of a disc, evenly.
 // The part of the light that arrives, 0 to 1. P and D: the light's position and direction, K: its cone.
 float lampShadow(vec3 world,vec3 n,vec4 P,vec4 D,vec4 K){
     vec3 away=world-P.xyz;
@@ -216,22 +251,24 @@ float lampShadow(vec3 world,vec3 n,vec4 P,vec4 D,vec4 K){
         dist=max(dot(away,D.xyz),0.0);
         wide=sqrt(max(1.0-K.y*K.y,0.0001))/max(K.y,0.01);
     }
-    float texel=2.0*wide*dist/512.0; // Meters.
+    float texel=2.0*wide*dist/u_lightCount.z; // Meters.
     vec4 q=mul(u_lampVP[int(map+0.5)],vec4(world+n*texel*1.5,1.0));
     if(q.w<=0.1) return 1.0;
     vec2 uv=clamp(vec2(q.x,q.y*u_shadowInfo.x)/q.w*0.5+0.5,0.003,0.997);
     float row=floor(map/4.0+0.01);
     uv=(uv+vec2(map-4.0*row,u_shadowInfo.x>0.0?3.0-row:row))*0.25;
-    float vis=1.0;
+    float vis=1.0,soft=u_graphics[0].w;
+    if(soft<0.5) return 1.0-step(0.1*K.w/(K.w-texture2DLod(s_lamps,uv,0.0).r*(K.w-0.1))+0.01+texel,q.w);
+    float wider=soft<1.5?1.0:soft<2.5?1.6:2.2; // Between the nine places.
     for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
-        float z=texture2DLod(s_lamps,uv+vec2(float(i),float(j))/2048.0,0.0).r;
+        float z=texture2DLod(s_lamps,uv+vec2(float(i),float(j))*wider/(4.0*u_lightCount.z),0.0).r;
         float nearest=0.1*K.w/(K.w-z*(K.w-0.1)); // Back to meters.
-        vis-=step(nearest+0.01+texel,q.w)/9.0;
+        vis-=step(nearest+0.01+texel*wider,q.w)/9.0;
     }
     return vis;
 }
-// The part of the sun's light that arrives in one cascade, 0 to 1.
-float sunShadow(vec3 world,vec3 n,vec3 l,int c){
+// The part of the sun's light that arrives in one cascade, 0 to 1. turn: another angle for each pixel, for the soft ones.
+float sunShadow(vec3 world,vec3 n,vec3 l,int c,float turn){
     vec4 p=mul(u_cascadeVP[c],vec4(world,1.0));
     vec3 q=p.xyz/p.w;
     vec2 uv=vec2(q.x,q.y*u_shadowInfo.x)*0.5+0.5;
@@ -240,10 +277,31 @@ float sunShadow(vec3 world,vec3 n,vec3 l,int c){
         uv.x=(uv.x+float(c))/3.0;
         float slope=max(dot(n,l),0.02);
         float bias=(0.0006+0.002*(1.0-saturate(slope)))*(1.0+float(c))*max(1.0,0.25*sqrt(1.0-slope*slope)/slope); // More for a low sun.
-        for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
-            vec2 o=vec2(float(i)*u_shadowInfo.w/3.0,float(j)*u_shadowInfo.w);
-            vis-=step(texture2DLod(s_depth,uv+o,0.0).r+bias,z)/9.0;
+        float soft=u_graphics[0].w;
+        if(soft<0.5) return 1.0-step(texture2DLod(s_depth,uv,0.0).r+bias,z);
+        if(soft<1.5){
+            for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
+                vec2 o=vec2(float(i)*u_shadowInfo.w/3.0,float(j)*u_shadowInfo.w);
+                vis-=step(texture2DLod(s_depth,uv+o,0.0).r+bias,z)/9.0;
+            }
+            return vis;
         }
+        // In texels. High: as wide as the sun's disc makes it (Fernando, "Percentage-Closer Soft Shadows", 2005).
+        float wide=2.5;
+        vec2 one=vec2(u_shadowInfo.w/3.0,u_shadowInfo.w);
+        if(soft>2.5){
+            float sum=0.0,found=0.0;
+            for(int i=0;i<12;i++){
+                float there=texture2DLod(s_depth,uv+disc(i,12.0,turn)*8.0*one,0.0).r;
+                if(there+bias*4.0<z){sum+=there;found+=1.0;}
+            }
+            if(found<0.5) return 1.0;
+            vec3 across=normalize(cross(l,vec3(0.31,0.17,0.93)));
+            float meters=(z-sum/found)/max(abs(mul(u_cascadeVP[c],vec4(l,0.0)).z)*mix(1.0,0.5,u_shadowInfo.y),0.000001);
+            wide=clamp(meters*0.035*length(mul(u_cascadeVP[c],vec4(across,0.0)).xy)*0.5/u_shadowInfo.w,0.7,8.0);
+        }
+        bias*=1.0+0.5*wide;
+        for(int i=0;i<16;i++) vis-=step(texture2DLod(s_depth,uv+disc(i,16.0,turn)*wide*one,0.0).r+bias,z)/16.0;
     }
     return vis;
 }
@@ -262,6 +320,49 @@ vec3 paneLight(vec3 world,int c){
     return sum/9.0;
 }
 #ifndef MIST
+// How many meters the sun's light goes through a thing before it comes out here.
+float thickness(vec3 world,vec3 l,int c){
+    vec4 p=mul(u_cascadeVP[c],vec4(world,1.0));
+    vec2 uv=vec2(p.x,p.y*u_shadowInfo.x)*0.5+0.5;
+    float z=mix(p.z,0.5*p.z+0.5,u_shadowInfo.y);
+    return max(z-texture2DLod(s_depth,vec2((uv.x+float(c))/3.0,uv.y),0.0).r,0.0)/max(abs(mul(u_cascadeVP[c],vec4(l,0.0)).z)*mix(1.0,0.5,u_shadowInfo.y),0.000001);
+}
+// What light in the material adds: it goes around the edge of the shade, and takes that light from the bright side.
+float around_(vec3 n,vec3 l){float nl=dot(n,l);return max((nl+0.5)/2.25,0.0)-max(nl,0.0);}
+// The pictures of a material: at uv, or from three sides of the world when share.x is not below 0. p in pictures, px and py its change to the next pixels.
+vec4 mapped(sampler2D map,vec2 uv,vec2 dx,vec2 dy,vec3 share,vec3 p,vec3 px,vec3 py){
+    if(share.x<0.0) return texture2DGrad(map,uv,dx,dy);
+    vec4 c=vec4_splat(0.0);
+    if(share.x>0.01) c+=share.x*texture2DGrad(map,vec2(p.z,-p.y),vec2(px.z,-px.y),vec2(py.z,-py.y));
+    if(share.y>0.01) c+=share.y*texture2DGrad(map,vec2(p.x,-p.z),vec2(px.x,-px.z),vec2(py.x,-py.z));
+    if(share.z>0.01) c+=share.z*texture2DGrad(map,vec2(p.x,-p.y),vec2(px.x,-px.y),vec2(py.x,-py.y));
+    return c;
+}
+// Bright lines, where two pictures of noise that move are the same.
+float web(vec2 p){
+    float t=u_sea[0].y;
+    float a=noise(p+vec2(t*0.31,t*0.17)),b=noise(p*1.27+vec2(5.3-t*0.23,t*0.29));
+    return pow(1.0-abs(a-b),9.0);
+}
+float caustic(vec2 p){
+    float c=web(p*0.9);
+    if(u_graphics[1].z>1.5) c=0.6*c+0.8*web(p*1.9+11.0)*(0.4+c);
+    return 0.45+2.0*c;
+}
+// The sun's light in or over water.
+vec3 underSea(vec3 world,vec3 n,vec3 l,float away){
+    vec2 from=world.xz-u_sea[2].xy;
+    float deep=u_sea[0].x-world.y,level=u_graphics[1].z;
+    if(max(abs(dot(from,u_sea[1].xy)),abs(dot(from,u_sea[1].zw)))>0.5) return vec3_splat(1.0);
+    float far=1.0-smoothstep(90.0,200.0,away);
+    if(deep>0.0){
+        vec2 p=world.xz+l.xz/max(l.y,0.2)*deep; // Where the light came in.
+        vec3 light=vec3_splat(caustic(p));
+        if(level>2.5) light=vec3(light.r,caustic(p+0.05),caustic(p+0.1));
+        return mix(vec3_splat(1.0),light,far*smoothstep(0.0,0.5,deep)*exp(-deep/max(u_sea[0].z*3.0,0.1)));
+    }
+    return vec3_splat(1.0);
+}
 void main(){
     float cover=1.0;
 #ifdef OVER
@@ -343,23 +444,84 @@ void main(){
 #ifdef FADE
     if(fadedOut(v_fade,gl_FragCoord.xy)) discard;
 #endif
+    vec2 uv=v_uv;
+    vec3 n=normalize(v_norm),share=vec3_splat(-1.0),p=world,px=vec3_splat(0.0),py=vec3_splat(0.0);
+#ifndef GROUND
+    if(u_more[1].w>0.0){
+        share=pow(abs(n),vec3_splat(6.0)),share/=share.x+share.y+share.z;
+        share=max(share-0.012,vec3_splat(0.0)),share/=share.x+share.y+share.z;
+        p=world/u_more[1].w,px=dFdx(p)*footprint,py=dFdy(p)*footprint;
+    }else if(u_more[1].y>0.0&&u_graphics[0].y>0.5){ // The way of the view under the surface, until it meets the height. In meters, from how the picture lies on the surface.
+        vec3 ax=dFdx(world),ay=dFdy(world),r1=cross(ay,n),r2=cross(n,ax),to=normalize(u_eyeRough.xyz-world);
+        float area=dot(ax,r1),down=dot(to,n);
+        vec2 ux=dFdx(v_uv),uy=dFdy(v_uv);
+        if(abs(area)>1e-12&&down>0.05){
+            vec3 way=-(to-n*down)/max(down,0.2)*u_more[1].y*(1.0-smoothstep(25.0,40.0,length(u_eyeRough.xyz-world)));
+            vec2 step_=vec2(dot(r1*ux.x+r2*uy.x,way),dot(r1*ux.y+r2*uy.y,way))/area/24.0;
+            float under=0.0,was=0.0,hole=0.0;
+            for(int i=0;i<25;i++){
+                hole=1.0-texture2DGrad(s_normal,uv,dx,dy).a;
+                if(under>=hole) break;
+                was=hole-under,uv+=step_,under+=1.0/24.0;
+            }
+            float past=under-hole;
+            if(under>0.0) uv-=step_*saturate(past/max(past+was,0.0001));
+        }
+    }
+#endif
 #ifdef GROUND
     vec3 base=ground(v_uv,dx,dy)*v_tint.rgb;
 #else
-    vec3 base=pow(texture2DGrad(s_base,v_uv,dx,dy).rgb,vec3_splat(2.2))*v_tint.rgb;
+    vec3 base=pow(mapped(s_base,uv,dx,dy,share,p,px,py).rgb,vec3_splat(2.2))*v_tint.rgb;
+    float fine=u_more[1].z>0.0?1.0-smoothstep(6.0,25.0,length(u_eyeRough.xyz-world)):0.0,times=u_more[1].z;
+    if(fine>0.0) base*=mix(vec3_splat(1.0),clamp(mapped(s_base,uv*times,dx*times,dy*times,share,p*times,px*times,py*times).rgb/max(texture2DLod(s_base,uv,12.0).rgb,vec3_splat(0.02)),0.5,1.6),0.5*fine);
 #endif
-    vec3 orm=vec3(texture2DGrad(s_occlusion,v_uv,dx,dy).r,texture2DGrad(s_surface,v_uv,dx,dy).gb);
+    float coarse=u_graphics[0].z<0.5?1024.0:u_graphics[0].z<1.5?4.0:1.0; // Of the roughness map.
+    vec2 sx=coarse>1.0?dFdx(v_uv)*coarse:dx,sy=coarse>1.0?dFdy(v_uv)*coarse:dy;
+    vec3 orm=vec3(mapped(s_occlusion,uv,dx,dy,share,p,px,py).r,mapped(s_surface,uv,sx,sy,share,p,px*coarse,py*coarse).gb);
     float rough=v_tint.w*orm.g;
-    vec3 glow=texture2DGrad(s_emission,v_uv,dx,dy).rgb;
-    vec3 n=normalize(v_norm);
+    vec3 glow=mapped(s_emission,uv,dx,dy,share,p,px,py).rgb;
     vec3 t=v_tangent.xyz-n*dot(n,v_tangent.xyz);
-    if(dot(t,t)>1e-8){
+#ifndef GROUND
+    if(share.x>=0.0&&u_graphics[0].y>0.5){ // Each side adds its slope to the two axes that it shows.
+        vec2 tx=texture2DGrad(s_normal,vec2(p.z,-p.y),vec2(px.z,-px.y),vec2(py.z,-py.y)).xy*2.0-1.0;
+        vec2 ty=texture2DGrad(s_normal,vec2(p.x,-p.z),vec2(px.x,-px.z),vec2(py.x,-py.z)).xy*2.0-1.0;
+        vec2 tz=texture2DGrad(s_normal,vec2(p.x,-p.y),vec2(px.x,-px.y),vec2(py.x,-py.y)).xy*2.0-1.0;
+        n=normalize(n+u_maps.x*(share.x*vec3(0.0,tx.y,tx.x)+share.y*vec3(ty.x,0.0,ty.y)+share.z*vec3(tz.x,tz.y,0.0)));
+    }else
+#endif
+    if(dot(t,t)>1e-8&&u_graphics[0].y>0.5){
         t=normalize(t);
         vec3 b=cross(n,t)*v_tangent.w;
-        vec3 tn=texture2DGrad(s_normal,v_uv,dx,dy).xyz*2.0-1.0;
+        coarse=u_graphics[0].y<1.5?4.0:u_graphics[0].y<2.5?1.0:0.5;
+        sx=coarse>1.0?dFdx(v_uv)*coarse:dx*coarse,sy=coarse>1.0?dFdy(v_uv)*coarse:dy*coarse;
+        vec3 tn=texture2DGrad(s_normal,uv,sx,sy).xyz*2.0-1.0;
+#ifndef GROUND
+        if(fine>0.0) tn.xy+=(texture2DGrad(s_normal,uv*times,sx*times,sy*times).xy*2.0-1.0)*0.6*fine;
+#endif
         tn.xy*=u_maps.x;
         n=normalize(t*tn.x+b*tn.y+n*tn.z);
+        if(u_graphics[0].z>2.5){ // Bumps smaller than a pixel make it rougher (Tokuyoshi and Kaplanyan, "Improved Geometric Specular Antialiasing", 2019).
+            vec3 nx=dFdx(n),ny=dFdy(n);
+            rough=sqrt(sqrt(saturate(rough*rough*rough*rough+min(0.5*(dot(nx,nx)+dot(ny,ny)),0.18))));
+        }
     }
+#ifndef GROUND
+    if(u_sunPower.w>0.0&&u_graphics[0].x>0.5){
+        vec3 g=abs(v_norm);
+        bool flat_=g.y>=max(g.x,g.z),side=g.x>g.z;
+        vec2 m=flat_?world.xz:side?world.zy:world.xy;
+        float u=uneven(m,u_graphics[0].x)-0.5;
+        base*=1.0+1.1*u*u_sunPower.w;
+        if(u_graphics[0].x>1.5) rough=clamp(rough*(1.0+0.7*u*u_sunPower.w),0.04,1.0);
+        float close_=1.0-smoothstep(12.0,45.0,length(u_eyeRough.xyz-world));
+        if(u_graphics[0].x>2.5&&close_>0.0){
+            float mid=spot(m*9.0);
+            vec2 slope=(vec2(spot(m*9.0+vec2(0.15,0.0)),spot(m*9.0+vec2(0.0,0.15)))-mid)*u_sunPower.w*close_;
+            n=normalize(n-(flat_?vec3(slope.x,0.0,slope.y):side?vec3(0.0,slope.y,slope.x):vec3(slope,0.0)));
+        }
+    }
+#endif
 #endif
     float metal=u_tintMetal.w*orm.b;
     float ao=mix(1.0,orm.r,u_maps.y);
@@ -408,18 +570,49 @@ void main(){
     float vis=1.0;
     vec3 sunLight=u_sunColor.rgb;
     float depth=dot(world-u_eyeRough.xyz,u_camForward.xyz);
+    float inside=u_graphics[1].x>0.5?u_emissive.w:0.0,through_=u_graphics[1].x>1.5?0.35:0.0;
     if(u_cascade.w>0.0 && depth<u_cascade.z){
         int c=depth<u_cascade.x?0:(depth<u_cascade.y?1:2);
-        vis=sunShadow(world,n,l,c);
+        if(inside>0.0&&u_graphics[1].x>2.5) through_=exp(-thickness(world-n*0.02,l,c)*5.0);
+        float turn=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))))*6.283185;
+        vis=sunShadow(world,n,l,c,turn);
         if(u_tracks.w>0.5) sunLight*=paneLight(world,c);
         // The last tenth of a cascade goes over into the next one, and the last one into light. See cascades() in lighting.cpp.
         float over=smoothstep(0.9,1.0,depth/(c==0?u_cascade.x:(c==1?u_cascade.y:u_cascade.z)));
-        if(over>0.0) vis=mix(vis,c<2?sunShadow(world,n,l,c+1):1.0,over);
+        if(over>0.0) vis=mix(vis,c<2?sunShadow(world,n,l,c+1,turn):1.0,over);
     }
     if(u_clouds.x>0.0) vis*=1.0-0.65*cloudCover(l,cloudPlace(l,world),false); // The same place that hides the sun in the sky.
-    vec3 f0=mix(vec3_splat(0.04),base,metal);
+#if !defined(WATER)&&!defined(GLASS)
+    if(u_graphics[1].z>0.5&&u_sea[0].w>0.5) sunLight*=underSea(world,n,l,length(world-u_eyeRough.xyz));
+#endif
+    vec3 f0=mix(vec3_splat(0.04),base,metal),smooth_=n;
+#if !defined(OVER)&&!defined(GROUND)
+#define MORE 1
+    vec3 lines=vec3_splat(0.0);
+#ifndef IMPOSTOR
+    lines=v_tangent.xyz-n*dot(n,v_tangent.xyz);
+#endif
+    if(dot(lines,lines)<1e-6) lines=cross(n,abs(n.y)<0.9?vec3(0.0,1.0,0.0):vec3(1.0,0.0,0.0));
+    lines=normalize(lines);
+    bool more=abs(u_more[0].x-1.0)+u_more[0].y+u_more[0].z+abs(u_more[0].w)+u_more[1].x>0.0;
+    if(more){
+        f0=mix(vec3_splat(0.04*u_more[0].x),base,metal);
+        if(u_more[1].x>0.0){ // Light from both sides of a layer of 480 nm that bends light as water does. Its colors are where the two meet in step.
+            float seen_=saturate(dot(n,v)),way=sqrt(1.0-(1.0-seen_*seen_)/1.77);
+            vec3 wave=0.5-0.5*cos(12.56637*1.33*480.0*way/vec3(650.0,532.0,450.0));
+            f0=mix(f0,wave*mix(0.4,1.0,metal),u_more[1].x);
+        }
+        if(abs(u_more[0].w)>0.0){ // McAuley, "Rendering the World of Far Cry 4", 2015.
+            vec3 across=u_more[0].w>0.0?cross(n,lines):lines;
+            smooth_=normalize(mix(n,cross(cross(across,v),across),abs(u_more[0].w)*0.5*saturate(5.0*rough)));
+        }
+    }
+#endif
     vec2 ab=envBrdf(rough,max(dot(n,v),0.001));
-    vec3 back=reflect(-v,n);
+#ifdef MORE
+    if(more) ab.y*=edgeShine(metal);
+#endif
+    vec3 back=reflect(-v,smooth_);
 #ifdef WATER
     back.y=under?back.y:abs(back.y);
 #endif
@@ -427,9 +620,15 @@ void main(){
     float strength=mix(u_env.x,1.0,inRoom(world,n,back,rough,around,mirror));
     mirror/=max(strength,0.0001);
 #ifdef WATER
-    float reach=0.25;
-    vec3 scene=mirrored(world,back,reach);
-    mirror=mix(mirror,texture2DLod(s_base,scene.xy,0.0).rgb,scene.z*(1.0-foam));
+    if(u_waterMore.w>0.5&&!under){ // The place on still water, moved by the waves. The picture has an eighth of the light.
+        vec4 to=mul(u_before,vec4(world.x+n.x*min(away*0.12,6.0),u_sea[0].x,world.z+n.z*min(away*0.12,6.0),1.0));
+        vec2 uv=clamp(vec2(to.x,-to.y)/max(to.w,0.001)*0.5+0.5,0.002,0.998);
+        mirror=mix(mirror,pow(texture2DLod(s_last,uv,0.0).rgb,vec3_splat(2.2))*8.0/max(strength,0.0001),1.0-foam);
+    }else if(u_graphics[1].y>0.5){
+        float reach=0.25;
+        vec3 scene=mirrored(world,back,reach);
+        mirror=mix(mirror,texture2DLod(s_base,scene.xy,0.0).rgb,scene.z*(1.0-foam));
+    }
     ab=vec2(0.0,0.02+0.98*pow(1.0-saturate(dot(n,v)),5.0))*(1.0-0.9*foam);
 #endif
 #ifdef MIRROR
@@ -448,7 +647,39 @@ void main(){
     vec3 specular=mirror*(f0*ab.x+ab.y);
     vec3 diffuse=around*base*(1.0-metal)/3.141593;
     vec3 ambient=(diffuse+specular*strength)*ao*texture2D(s_ao,gl_FragCoord.xy*u_viewTexel.xy).r;
+#ifdef MORE
+    if(more){
+        float still=ao*texture2D(s_ao,gl_FragCoord.xy*u_viewTexel.xy).r;
+        ambient+=around*still*u_more[0].z*mix(vec3_splat(1.0),base,0.5)*pow(1.0-saturate(dot(n,v)),3.0)*0.25;
+        if(u_more[0].y>0.0){
+            vec3 top=reflect(-v,n),unused=vec3_splat(0.0);
+            vec3 sky=texture2DLod(s_env,equirect(top),0.5).rgb*u_env.x;
+            inRoom(world,n,top,0.1,unused,sky);
+            float layer=(0.04+0.96*pow(1.0-saturate(dot(n,v)),5.0))*u_more[0].y;
+            ambient=ambient*(1.0-layer)+sky*layer*still;
+        }
+    }
+    vec3 rgb=ambient+(more?brdfMore(n,v,l,base,metal,rough,f0,lines):brdf(n,v,l,base,metal,rough))*sunLight*vis;
+#else
     vec3 rgb=ambient+brdf(n,v,l,base,metal,rough)*sunLight*vis;
+#endif
+#if !defined(WATER)&&!defined(GLASS)&&!defined(DECAL)
+    if(inside>0.0){ // After Barre-Brisebois and Bouchard, "Approximating Translucency", 2011.
+        float back_=0.25+pow(saturate(dot(v,-normalize(l+n*0.4))),4.0);
+        rgb+=inside*sunLight*(base*around_(n,l)*(dot(n,l)>0.0?vis:max(vis,through_))+sqrt(base)*back_*through_*saturate(0.6-dot(n,l)))/3.141593;
+    }
+    if(u_graphics[1].w>0.5){
+        float turned=pow(1.0-saturate(dot(n,v)),u_graphics[1].w<1.5?5.0:3.5)*(1.0-0.9*saturate(n.y))*ao;
+        rgb+=around*turned*(u_graphics[1].w<1.5?0.15:0.3);
+        if(u_graphics[1].w>2.5) rgb+=sunLight*vis*turned*pow(saturate(dot(l,-v)*0.5+0.5),2.0)*0.12;
+    }
+    float over_=world.y-u_sea[0].x;
+    if(u_graphics[1].z>2.5&&u_sea[0].w>0.5&&over_>0.0&&over_<9.0){ // shortcut: also where the water below is in the shade. Use the shadow of that place when it shows.
+        vec2 off=world.xz-u_sea[2].xy;
+        if(max(abs(dot(off,u_sea[1].xy)),abs(dot(off,u_sea[1].zw)))<0.5)
+            rgb+=base*(1.0-metal)*sunLight*l.y*(caustic(world.xz+n.xz*over_)-0.45)*saturate(0.5-n.y)*0.16*(1.0-over_/9.0);
+    }
+#endif
     for(int i=0;i<16;i++){
         if(float(i)>=u_lightCount.x) break;
         vec4 P=u_lightPos[i];
@@ -470,7 +701,12 @@ void main(){
             }
             if(K.z>0.5&&att>0.0) att*=lampShadow(world,n,P,D,K);
         }
-        rgb+=brdf(n,v,L,base,metal,rough)*u_lightColor[i].rgb*att;
+#ifdef MORE
+        if(more){
+            if(att>0.0) rgb+=(brdfMore(n,v,L,base,metal,rough,f0,lines)+inside*base*around_(n,L)/3.141593)*u_lightColor[i].rgb*att;
+        }else
+#endif
+        rgb+=(brdf(n,v,L,base,metal,rough)+inside*base*around_(n,L)/3.141593)*u_lightColor[i].rgb*att;
     }
 #ifdef WATER
     rgb+=through*clear*(1.0-ab.y);
@@ -493,6 +729,12 @@ void main(){
     vec3 shine=ambient-diffuse*ao; // What mirrors stays, and its own color goes as it gets clearer.
     vec3 bright=max(rgb-ambient,vec3_splat(0.0));
     rgb=mix(rgb,max(shine,vec3_splat(0.0))+bright*0.35+through*base*(1.0-saturate(ab.x*0.04+ab.y)),u_glass.x);
+#endif
+#if defined(MORE)&&!defined(IMPOSTOR)
+    if(u_more[2].x>0.0){
+        vec3 side_=normalize(cross(vec3(0.0,1.0,0.0001),v)); // As seen by the eye: to the right and up.
+        rgb=mix(rgb,pow(texture2DLod(s_base,vec2(0.5-0.49*dot(n,side_),0.5-0.49*dot(n,cross(v,side_))),0.0).rgb,vec3_splat(2.2))*v_tint.rgb,u_more[2].x);
+    }
 #endif
     rgb+=pow(glow,vec3_splat(2.2))*u_emissive.rgb;
     rgb=max(rgb,vec3_splat(0.0));

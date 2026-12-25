@@ -132,6 +132,17 @@ Material material(const Gltf& g, const cgltf_material* m) {
         out.texture = texture(g, p.base_color_texture);
         out.surface = texture(g, p.metallic_roughness_texture);
     }
+    auto part = [](float v) { return std::clamp(v, 0.f, 1.f); };
+    if (m->has_clearcoat)
+        out.coat = part(m->clearcoat.clearcoat_factor);
+    if (m->has_sheen)
+        out.sheen = part(std::max({m->sheen.sheen_color_factor[0], m->sheen.sheen_color_factor[1], m->sheen.sheen_color_factor[2]}));
+    if (m->has_anisotropy)
+        out.grain = part(m->anisotropy.anisotropy_strength) * std::cos(2 * m->anisotropy.anisotropy_rotation); // Along or across. Between them, less of it.
+    if (m->has_iridescence)
+        out.film = part(m->iridescence.iridescence_factor);
+    if (m->has_specular)
+        out.specular = std::clamp(m->specular.specular_factor * std::max({m->specular.specular_color_factor[0], m->specular.specular_color_factor[1], m->specular.specular_color_factor[2]}), 0.f, 2.f);
     out.normal = texture(g, m->normal_texture);
     out.normalScale = m->normal_texture.texture ? m->normal_texture.scale : 1.f;
     out.occlusion = texture(g, m->occlusion_texture);

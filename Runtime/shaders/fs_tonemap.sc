@@ -20,6 +20,12 @@ vec3 helped(vec3 c){
     vec3 lost=c-seen;
     return saturate(c+(u_texel.z<2.5?vec3(0.0,0.7*lost.r+lost.g,0.7*lost.r+lost.b):vec3(lost.r+0.7*lost.b,lost.g+0.7*lost.b,0.0)));
 }
+// The curve of film with its colors: Stephen Hill's fit of ACES, MIT License, https://github.com/TheRealMJP/BakingLab.
+vec3 richFilm(vec3 c){
+    c=vec3(dot(c,vec3(0.59719,0.35458,0.04823)),dot(c,vec3(0.07600,0.90834,0.01566)),dot(c,vec3(0.02840,0.13383,0.83777)))*2.0;
+    c=(c*(c+0.0245786)-0.000090537)/(c*(0.983729*c+0.4329510)+0.238081);
+    return vec3(dot(c,vec3(1.60475,-0.53108,-0.07367)),dot(c,vec3(-0.10208,1.10813,-0.00605)),dot(c,vec3(-0.00327,-0.07276,1.07602)));
+}
 void main(){
     if(u_post.w>0.5&&u_post.w<1.5){ // Debug view: already display values.
         vec3 plain=saturate(texture2D(s_tex0,v_uv).rgb);
@@ -39,6 +45,8 @@ void main(){
     vec3 x=(seen+texture2D(s_tex1,v_uv).rgb*u_post.y)*u_post.z;
     if(u_grade.w>0.0) x*=pow(clamp(0.16/max(texture2DLod(s_visible,vec2(0.5,0.5),0.0).r,0.0001),0.1,10.0),u_grade.w);
     if(u_post.w<0.5) x=saturate((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14)); // Narkowicz ACES approximation. A 2D level keeps its colors.
+    else if(u_post.w>3.5) x=richFilm(x);
+    else if(u_post.w>2.5) {x*=2.0;x=x*(1.0+x/64.0)/(1.0+x);} // Reinhard: 4 is white.
     x=saturate(x);
     vec3 c=pow(x,vec3_splat(1.0/2.2));
     c=mix(vec3_splat(dot(c,vec3(0.299,0.587,0.114))),c,u_grade.y)*u_gradeTint.rgb;
@@ -48,6 +56,7 @@ void main(){
     }
     c=(c-0.5)*u_grade.x+0.5;
     c=saturate(c*(1.0-u_grade.z*smoothstep(0.25,0.75,length(v_uv-0.5))));
+    if(u_post.w<0.5||u_post.w>2.5) c=saturate(c+(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))))-0.5)/255.0); // So that a sky has no steps.
     if(u_film.x>0.0) c=saturate(c+(fract(sin(dot(gl_FragCoord.xy+u_film.w,vec2(12.9898,78.233)))*43758.5453)-0.5)*u_film.x*0.25);
     if(u_texel.z>0.5) c=pow(helped(pow(c,vec3_splat(2.2))),vec3_splat(1.0/2.2));
     gl_FragColor=vec4(c,dot(c,vec3(0.299,0.587,0.114)));

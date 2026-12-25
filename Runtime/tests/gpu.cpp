@@ -124,7 +124,7 @@ void exercise(const char* root, std::filesystem::path runtime) {
                 return result;
         throw std::runtime_error("GPU timeout");
     };
-    auto changed = [](auto& a, auto& b) {
+    auto changed = [](const auto& a, const auto& b) {
         size_t count = 0;
         for (size_t i = 0; i < a.size(); i += 4)
             if (std::abs(int(a[i]) - int(b[i])) > 4)
@@ -991,6 +991,125 @@ void exercise(const char* root, std::filesystem::path runtime) {
         light.prepare(beacon, jobs);
     }
     {
+        // Each level of each graphics setting changes the picture, and the first levels change nothing.
+        Image bumps{64, 64, {}}, smooth{64, 64, {}};
+        for (int y = 0; y < 64; y++)
+            for (int x = 0; x < 64; x++) {
+                const float a = std::sin(x * .785f) * .5f, b = std::cos(y * .785f) * .5f;
+                for (float v : {a * .5f + .5f, b * .5f + .5f, std::sqrt(1 - a * a - b * b) * .5f + .5f, .5f + 2 * a * b})
+                    bumps.pixels.push_back(uint8_t(v * 255));
+                for (int v : {255, (x / 4 + y / 4) % 2 ? 40 : 255, 255, 255})
+                    smooth.pixels.push_back(uint8_t(v));
+            }
+        light.setImage("@test bumps", bumps), light.setImage("@test smooth", smooth);
+        Level stage;
+        Object box;
+        box.model = "@box";
+        auto put = [&](Vec3 at, Vec3 size, Color color) -> Object& {
+            box.transform = {at, {}, size}, box.material = {}, box.material.color = color, box.material.metallic = 0;
+            return stage.objects.emplace_back(box);
+        };
+        put({0, -2.5f, 6}, {40, 1, 40}, Color{.8f, .7f, .5f}).material.uneven = 1;
+        auto& wall = put({-3, 1, 7}, {3, 6, 1}, Color{.6f, .6f, .6f}).material;
+        wall.normal = "@test bumps", wall.surface = "@test smooth", wall.roughness = .5f, wall.uneven = .5f;
+        put({2.5f, .5f, 6}, {1.5f, 4, .3f}, Color{.3f, .8f, .2f}).material.scatter = 1;
+        put({0, .5f, 9}, {.5f, .5f, .5f}, Color{0, 0, 0}).material.emissive = {6, 4, 2};
+        put({1, 7.5f, 12}, {5, 2, 1}, Color{0, 0, 0}).material.emissive = {20, 0, 0}; // Above the view: only a real mirror shows it.
+        stage.objects.back().cast = false;
+        const size_t above = stage.objects.size() - 1;
+        put({0, -.5f, 6}, {30, 1, 30}, Color{.1f, .4f, .5f}).components = {{.type = "Water", .values = {{"height", .05f}, {"length", 9}, {"speed", 1}, {"clear", 8}, {"foam", 0}}}};
+        put({0, 2, 6}, {12, 5, 6}, Color{1, 1, 1}).components = {{.type = "Mist", .values = {{"thick", .015f}, {"uneven", 1}}}};
+        stage.objects.back().model.clear();
+        stage.sun = {.5f, .7f, -.4f}, stage.sunlight = 3;
+        stage.lights = {{.position = {1, 1.5f, 4.5f}, .color = {1, .5f, .2f}, .intensity = 40, .range = 14, .shadows = true}};
+        Camera look;
+        look.eye = {0, 1.6f, -2}, look.target = {0, .2f, 6}, look.fov = 50;
+        PostSettings post;
+        post.antialias = false, post.shafts = 2, post.bloom = .3f;
+        light.prepare(stage, jobs);
+        Air still;
+        still.seconds = 5, still.clouds = .4f;
+        light.air(still);
+        auto shot = [&](const GraphicsSettings& levels) {
+            light.graphics(levels);
+            const auto views = light.render(stage, stage.matrices(), look, sizePx, sizePx, post, 10, fb.idx).views;
+            CHECK(views < 100);
+            std::vector<unsigned char> result(sizePx * sizePx * 4);
+            bgfx::blit(200, {.handle = cpu}, {.handle = rt});
+            auto done = bgfx::read({.handle = cpu}, result.data());
+            while (bgfx::frame() < done)
+                ;
+            return result;
+        };
+        auto other = [](const std::vector<unsigned char>& a, const std::vector<unsigned char>& b) { // Another number of steps changes little, but the same picture is exactly the same.
+            size_t n = 0;
+            for (size_t i = 0; i < a.size(); i += 4)
+                n += std::memcmp(&a[i], &b[i], 3) != 0;
+            return n;
+        };
+        const auto usual = shot({});
+        CHECK(other(usual, shot({})) == 0);
+        size_t mirrors[4]{}, weak = 0;
+        for (auto& o : graphicsOptions) {
+            std::vector<std::vector<unsigned char>> seen;
+            GraphicsSettings levels;
+            for (int k = 0; k < 4; k++) {
+                levels.*o.value = k;
+                seen.push_back(shot(levels));
+                if (std::string(o.key) == "reflections") {
+                    stage.objects[above].visible = false;
+                    mirrors[k] = changed(seen.back(), shot(levels));
+                    stage.objects[above].visible = true;
+                }
+            }
+            std::cout << o.key << " changes";
+            for (int k = 1; k < 4; k++) {
+                const auto n = other(seen[size_t(k)], seen[size_t(k - 1)]);
+                std::cout << " " << n;
+                weak += n <= 15; // In 128 x 128, sharper shadows change only an edge. The same picture gives 0.
+            }
+            std::cout << std::endl;
+        }
+        std::cout << "what is over the view, in the water " << mirrors[0] << " " << mirrors[1] << " " << mirrors[2] << " " << mirrors[3] << "\n";
+        CHECK(!weak);
+        CHECK(!mirrors[0] && !mirrors[1] && mirrors[2] > 200 && mirrors[3] > 200);
+        CHECK(other(usual, shot({})) == 0);
+        bool refused = false;
+        try {
+            light.graphics({.noise = 4});
+        } catch (const std::invalid_argument&) {
+            refused = true;
+        }
+        CHECK(refused);
+        // Each value of a material shows, and its usual value changes nothing.
+        light.graphics({});
+        stage.lights[0].shadows = false;
+        const auto plain = shot({});
+        for (auto& v : materialValues) {
+            auto& m = stage.objects[1].material; // The wall.
+            const float before = m.*v.value;
+            m.*v.value = v.usual();
+            const auto without = shot({});
+            m.*v.value = v.key == std::string("depth") ? .3f : v.key == std::string("detail") ? 5.f : v.high > 1 ? std::min(v.high, 2.f) : v.high;
+            const auto n = other(without, shot({}));
+            std::cout << "material " << v.key << " changes " << n << std::endl;
+            CHECK(n > 200);
+            m.*v.value = before;
+        }
+        {
+            auto& m = stage.objects[1].material; // Black and without shine: there is nothing that roughness could change, also not at the edges.
+            const auto before = m;
+            m = {.color = Color{0, 0, 0}, .metallic = 0, .roughness = .2f};
+            m.specular = 0;
+            const auto smoothOne = shot({});
+            m.roughness = .9f;
+            CHECK(other(smoothOne, shot({})) == 0);
+            m = before;
+        }
+        CHECK(other(plain, shot({})) == 0);
+        light.air({}), light.prepare(beacon, jobs);
+    }
+    {
         // Light that bounces in a room, many lamps, and edges that stay still.
         Level stage;
         Object box;
@@ -1432,7 +1551,7 @@ int main(int argc, char** argv) {
         return 2;
     std::string api = argv[1];
     auto type = api == "vk" ? bgfx::RendererType::Vulkan
-                            : api == "gl" ? bgfx::RendererType::OpenGL : bgfx::RendererType::Direct3D11;
+                            : api == "gl" ? bgfx::RendererType::OpenGL : api == "d3d12" ? bgfx::RendererType::Direct3D12 : bgfx::RendererType::Direct3D11;
     bgfx::renderFrame();
     bgfx::Init init;
     init.type = type;

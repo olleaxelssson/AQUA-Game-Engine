@@ -2,6 +2,44 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-25 (133) — Sky, god rays and lamps with levels, surface effects, Direct3D 12 and no frame limit in Slipline
+
+- **Graphics settings:** three more, so fifteen. **Procedural sky** scatters the light of the sun in the air (Rayleigh and Henyey-Greenstein) and has clouds. **God rays** takes 8, 32 or 64 steps. **Point lights** sets how many lamps there are, their shadows and the size of those.
+- **Surface effects** (`materialValues`, a table for the Inspector, files and checks): shine, clearcoat, sheen, anisotropy, thin film, parallax depth, fine detail, triplanar and MatCap. The usual values draw what they drew before. GLB files take the first five in and out. Files keep only the values that differ, as names (MATERIAL3 and SURFACES, both newer than the last commit, changed for this).
+- **Dithering:** the tone mapping adds less than one step of color, so that a sky has no bands.
+- **Direct3D 12** draws the same as the others, and gets its own GPU test. Players select a graphics API in AQUA, in **Settings > Graphics** of a game and in Slipline, for the next start. If the computer does not have it, bgfx uses another one that works.
+- **Slipline:** lamp posts at dusk and dawn, clouds, mist on the sea, lacquer on the car, and no wait for the screen (asked by Olle). The race stays at 120 steps each second.
+- **Two faults found in pictures:** uneven colors had a square on Vulkan, because the noise used `sin` with large numbers, which each driver rounds in its own way. It now uses the hash of the clouds. Clouds made straight streaks, so each size of noise is turned.
+
+Not made: deferred or clustered rendering (sixteen lamps for each object is enough so far), tessellation and bindless textures (the engine does not use them, and parallax depth covers small shapes), and another shader compiler (bgfx and shaderc make DXBC, SPIR-V and GLSL already).
+
+Verified: 14 of 14 CTest cases, with each material value and each level on Direct3D 11, Direct3D 12, Vulkan and OpenGL. TestStudio, TestDeveloper, TestInterface, TestLaunch, TestExport, TestLevels, TestFeatures (24 levels) and TestSlipline pass. AQUA and an exported game start on Direct3D 12. GPU time at 1920 x 1080, RTX 3050 OEM, Quarry Run, Direct3D 11: Off 1.0 ms, Low 2.1, Medium 2.9, High 5.0. Medium on Direct3D 12 and Vulkan 3.5, on OpenGL 4.9.
+
+After a review: shine 0 also has no reflection at flat angles (the new GPU check fails without it), GLB files keep lacquer, velvet, brushed, rainbow and shine in both directions (tested), and the arrows reach the graphics API in the menu of Slipline.
+
+Limits: god rays from Low to High differ little in Slipline, only at their edges. The new surface effects were checked in the GPU test, and only lacquer was looked at in a game. Triplanar and Uneven stay in the world, so they are for things that stand still.
+
+## 2026-12-25 (132) — Twelve graphics settings with levels
+
+`Lighting::graphics(GraphicsSettings)` sets the level of each effect, 0 to 3. `graphicsOptions` has the names, the levels and a help text, so each menu is a loop. The values at the start give the picture as it was: caustics and rim light are off, reflections and soft shadows are Low.
+
+- **Procedural noise:** uneven color on terrain and on materials with **Uneven**. Medium also changes how smooth they are, High also adds small bumps.
+- **Normal maps, roughness maps:** none, a coarser size, normal, or sharper far away. High also calms glitter of bumpy surfaces.
+- **Ambient occlusion:** 6, 12 or 20 looks. High is full size.
+- **Soft shadows:** a hard edge, 3 x 3, a disc, or softer with the distance to what makes the shadow.
+- **Subsurface scattering:** for materials with **Light inside**.
+- **Water reflections:** the sky, what is in the picture, or a mirrored picture of the scene at half or full size (`Camera::above` cuts off what is under water).
+- **Water caustics, rim light, volumetric fog, bloom:** more detail with each level.
+- **Tone mapping:** none, Reinhard, the curve that we had, or Stephen Hill's fit of ACES (MIT, from BakingLab).
+
+Materials got `uneven` and `scatter`. Files change only when a material uses them (MATERIAL3, and a section SURFACES in levels).
+
+The levels are in **Settings > Graphics** of each game, in **Performance > Graphics levels** of AQUA (also commands, such as `graphics_bloom 3`) and in Slipline. Slipline also got real water with sand under it, maps for road, dirt, ice and rock, thin fog, and an FPS counter.
+
+Verified: the GPU test draws all 48 levels on Direct3D 11, Vulkan and OpenGL. Each level changes the picture, only the mirror shows what is above the view, and the start values are equal to no settings. 13 of 13 CTest cases, TestStudio, TestDeveloper, TestInterface, TestLaunch, TestExport, TestLevels (clicks Bloom to High and reads the file), TestFeatures and TestSlipline pass. In Slipline all 48 levels were captured and compared. GPU time of a picture at 1920 x 1080, RTX 3050 OEM, Quarry Run: Off 0.9 ms, Low 1.3, Medium 1.8, High 2.9.
+
+Limits: only the largest flat Water has the mirror and caustics. In Slipline the levels of volumetric fog above Low differ little, because its fog is thin.
+
 ## 2026-12-25 (131) — Fifteen big steps: two players, rules without code, mirrors, OGG, rooms from numbers and recorded play
 
 1. **SecondPlayer:** two people at one screen, side by side or one above the other, with a controller or the arrow keys.

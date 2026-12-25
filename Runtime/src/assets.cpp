@@ -461,7 +461,7 @@ void Level::validate() const {
         auto e = mat.emissive;
         if (!color(mat.color) || !(e.r >= 0 && e.g >= 0 && e.b >= 0 && e.r + e.g + e.b <= 3000) ||
             !(mat.normalScale >= -10 && mat.normalScale <= 10 && mat.occlusionStrength >= 0 &&
-              mat.occlusionStrength <= 1))
+              mat.occlusionStrength <= 1 && std::ranges::all_of(materialValues, [&](auto& v) { return mat.*v.value >= v.low && mat.*v.value <= v.high; })))
             throw std::runtime_error("Invalid material on " + o.name);
         if (o.role >= GameRole::Sweeper && !(o.body==Body::Fixed && o.trigger && o.parent<0 &&
             o.travel>=0 && o.travel<=50 && o.period>=.5f && o.period<=30 && o.phase>=0 && o.phase<=1 &&
@@ -904,18 +904,41 @@ static std::ostream& writeMaterial(std::ostream& f, const Material& m) {
              << std::quoted(m.surface) << " " << std::quoted(m.normal) << " " << std::quoted(m.occlusion) << " "
              << std::quoted(m.emission) << " " << m.emissive << m.normalScale << " " << m.occlusionStrength;
 }
+static bool hasMore(const Material& m) { return std::ranges::any_of(materialValues, [&](auto& v) { return m.*v.value != v.usual(); }); } // Only then files have these values.
+static void writeMore(std::ostream& f, const Material& m) {
+    f << std::ranges::count_if(materialValues, [&](auto& v) { return m.*v.value != v.usual(); });
+    for (auto& v : materialValues)
+        if (m.*v.value != v.usual())
+            f << " " << v.key << " " << m.*v.value;
+}
+static bool readMore(std::istream& f, Material& m) {
+    size_t n = 0;
+    std::string key;
+    if (!(f >> n) || n > std::size(materialValues))
+        return false;
+    while (n--) {
+        if (!(f >> key))
+            return false;
+        auto v = std::ranges::find_if(materialValues, [&](auto& one) { return key == one.key; });
+        if (v == std::end(materialValues) || !(f >> m.*v->value))
+            return false;
+    }
+    return true;
+}
 Material loadMaterial(const std::filesystem::path& path) {
     std::istringstream f(readText(path));
     std::string version, extra;
     Material m;
-    if (!(f >> version) || (version != "MATERIAL1" && version != "MATERIAL2"))
+    if (!(f >> version) || (version != "MATERIAL1" && version != "MATERIAL2" && version != "MATERIAL3"))
         throw std::runtime_error("Not a material file: " + path.string());
     AssetLinks links;
     if (!(f >> std::quoted(m.texture) >> m.color >> m.metallic >> m.roughness >> std::quoted(m.surface) >>
           std::quoted(m.normal) >> std::quoted(m.occlusion) >> std::quoted(m.emission) >> m.emissive >>
           m.normalScale >> m.occlusionStrength))
         throw std::runtime_error("Invalid material file: " + path.string());
-    if (version == "MATERIAL2")
+    if (version == "MATERIAL3" && !readMore(f, m))
+        throw std::runtime_error("Invalid material file: " + path.string());
+    if (version != "MATERIAL1")
         links.read(f);
     if (f >> extra)
         throw std::runtime_error("Invalid material file: " + path.string());
@@ -933,8 +956,11 @@ void saveMaterial(const Material& material, const std::filesystem::path& path) {
     AssetLinks links;
     mapFiles(stored, links.recorder(relativeTo(path)));
     std::ostringstream f;
-    f << std::setprecision(9) << "MATERIAL2\n";
-    writeMaterial(f, stored) << "\n";
+    f << std::setprecision(9) << (hasMore(stored) ? "MATERIAL3\n" : "MATERIAL2\n");
+    writeMaterial(f, stored);
+    if (hasMore(stored))
+        writeMore(f << " ", stored);
+    f << "\n";
     links.write(f);
     writeFile(path, f.str());
 }
@@ -1188,6 +1214,12 @@ void Level::save(const std::filesystem::path& path) const {
                 swaying << i << " " << k << " " << s << "\n", sways++;
     if (sways)
         f << "SWAY " << sways << "\n" << swaying.str();
+    if (auto n = std::ranges::count_if(objects, [](auto& o) { return hasMore(o.material); })) {
+        f << "SURFACES " << n << "\n";
+        for (size_t i = 0; i < objects.size(); i++)
+            if (auto& m = objects[i].material; hasMore(m))
+                writeMore(f << i << " ", m), f << "\n";
+    }
     // What each prefab instance has of its own. For each part of the file: its object, its own fields, and its name in the file.
     auto instances = prefabInstances(*this);
     std::erase_if(instances, [](auto& p) { return p.second.plain(); });
@@ -1611,6 +1643,16 @@ Level Level::load(const std::filesystem::path& path, bool asSaved) {
             t->kinds[kind].sway = sway;
             t->validate();
             level.objects[index].terrain = std::move(t);
+        }
+        more = bool(f >> magic);
+    }
+    if (more && magic == "SURFACES") {
+        size_t n = 0, index = 0;
+        if (!(f >> n) || n > level.objects.size())
+            throw std::runtime_error("Invalid surfaces");
+        while (n--) {
+            if (!(f >> index) || index >= level.objects.size() || !readMore(f, level.objects[index].material))
+                throw std::runtime_error("Invalid surfaces");
         }
         more = bool(f >> magic);
     }

@@ -4,6 +4,7 @@
     float detailError = 1; // Pixels. See Lighting::detail.
     float textureDistance = 0;
     int textureQuality = normalTextures; // Of textureQualities.
+    GraphicsSettings graphics;
     int plantLimit = int(Terrain::mostPlants);
     GrassSettings grass;
     double windSeconds = 0;
@@ -895,6 +896,8 @@
         session("view", &renderView, 0, float(std::size(viewNames) - 1), "Render view number, 0 is shaded");
         session("detail", &detailError, 0, 100, "Error of far objects in pixels, 0 draws all in full");
         session("textures", &textureQuality, 0, float(std::size(textureQualities) - 1), "Texture quality: 0 low, 1 medium, 2 high, 3 ultra");
+        for (auto& o : graphicsOptions)
+            session((std::string("graphics_") + o.key).c_str(), &(graphics.*o.value), 0, 3, o.help);
         session("occlusion", &occlusion, 0, 1, "Leave out objects that are hidden behind others");
         session("plant_limit", &plantLimit, 0, float(Terrain::mostPlants), "Maximum plants per terrain for this view");
         session("grid", &showGrid, 0, 1, "Floor grid overlay");
@@ -1755,6 +1758,17 @@
                     detailError = 1, textureDistance = 0, textureQuality = normalTextures;
                 check.mark("auto textures");
                 ui::SetItemTooltip("LOD error 1 px, automatic textures");
+            }
+            const bool levelsOpen = section("Graphics levels");
+            check.mark("graphics levels");
+            if (levelsOpen) { // As the player of a game sees it. Not saved with the level.
+                for (auto& o : graphicsOptions) {
+                    int& now = graphics.*o.value;
+                    slider((std::string("##graphics ") + o.key).c_str(), &now, 0, 3, (std::string(o.label) + "  " + o.levels[now]).c_str(), ImGuiSliderFlags_AlwaysClamp);
+                    ui::SetItemTooltip("%s: %s", o.label, o.help);
+                }
+                if (flatButton("Back to normal##graphics"))
+                    graphics = {};
             }
             int maximum = 0;
             for (auto& o : level.objects)

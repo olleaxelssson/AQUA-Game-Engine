@@ -312,10 +312,23 @@ std::string writeGlb(const Level& level, const std::vector<int>& objects) {
             return file.empty() ? std::string() : std::format(",\"{}\":{{\"index\":{}{}}}", name, picture(file), more);
         };
         const float strength = std::max({m.emissive.r, m.emissive.g, m.emissive.b, 1.f});
+        std::string more; // Of materialValues, those that glTF knows. gltf.cpp reads them.
+        if (strength > 1)
+            more += std::format(",\"KHR_materials_emissive_strength\":{{\"emissiveStrength\":{}}}", strength);
+        if (m.coat > 0)
+            more += std::format(",\"KHR_materials_clearcoat\":{{\"clearcoatFactor\":{}}}", m.coat);
+        if (m.sheen > 0)
+            more += std::format(",\"KHR_materials_sheen\":{{\"sheenColorFactor\":[{0},{0},{0}]}}", m.sheen);
+        if (m.grain != 0)
+            more += std::format(",\"KHR_materials_anisotropy\":{{\"anisotropyStrength\":{},\"anisotropyRotation\":{}}}", std::abs(m.grain), m.grain < 0 ? 1.5707964f : 0.f);
+        if (m.film > 0)
+            more += std::format(",\"KHR_materials_iridescence\":{{\"iridescenceFactor\":{},\"iridescenceIor\":1.33,\"iridescenceThicknessMaximum\":480}}", m.film);
+        if (m.specular != 1) // The factor ends at 1, and the color does not.
+            more += std::format(",\"KHR_materials_specular\":{{\"specularFactor\":{0},\"specularColorFactor\":[{1},{1},{1}]}}", std::min(m.specular, 1.f), std::max(m.specular, 1.f));
         const auto text = std::format("{{\"pbrMetallicRoughness\":{{\"baseColorFactor\":[{},{},{},1],\"metallicFactor\":{},\"roughnessFactor\":{}{}{}}}{}{}{},\"emissiveFactor\":[{},{},{}]{}}}", m.color.r, m.color.g, m.color.b, m.metallic,
                                       m.roughness, slot("baseColorTexture", m.texture), slot("metallicRoughnessTexture", m.surface), slot("normalTexture", m.normal, std::format(",\"scale\":{}", m.normalScale)),
                                       slot("occlusionTexture", m.occlusion, std::format(",\"strength\":{}", m.occlusionStrength)), slot("emissiveTexture", m.emission), m.emissive.r / strength, m.emissive.g / strength, m.emissive.b / strength,
-                                      strength > 1 ? std::format(",\"extensions\":{{\"KHR_materials_emissive_strength\":{{\"emissiveStrength\":{}}}}}", strength) : "");
+                                      more.empty() ? "" : ",\"extensions\":{" + more.substr(1) + "}");
         auto [it, fresh] = looks.try_emplace(text);
         if (fresh)
             it->second = item(materials, text);
@@ -407,7 +420,7 @@ std::string writeGlb(const Level& level, const std::vector<int>& objects) {
     std::string maps;
     for (size_t i = 0; i < files.size(); i++)
         item(maps, std::format("{{\"source\":{}}}", i));
-    std::string json = std::format("{{\"asset\":{{\"version\":\"2.0\",\"generator\":\"AQUA\"}},\"extensionsUsed\":[\"KHR_materials_emissive_strength\"],\"scene\":0,\"scenes\":[{{\"nodes\":[{}]}}],\"nodes\":[{}],\"meshes\":[{}],\"materials\":[{}],{}\"bufferViews\":[{}],\"accessors\":[{}],\"buffers\":[{{\"byteLength\":{}}}]}}",
+    std::string json = std::format("{{\"asset\":{{\"version\":\"2.0\",\"generator\":\"AQUA\"}},\"extensionsUsed\":[\"KHR_materials_emissive_strength\",\"KHR_materials_clearcoat\",\"KHR_materials_sheen\",\"KHR_materials_anisotropy\",\"KHR_materials_iridescence\",\"KHR_materials_specular\"],\"scene\":0,\"scenes\":[{{\"nodes\":[{}]}}],\"nodes\":[{}],\"meshes\":[{}],\"materials\":[{}],{}\"bufferViews\":[{}],\"accessors\":[{}],\"buffers\":[{{\"byteLength\":{}}}]}}",
                                    roots, nodes, meshes, materials, files.empty() ? "" : std::format("\"textures\":[{}],\"images\":[{}],", maps, pictures), views, accessors, bin.size());
     json.resize((json.size() + 3) / 4 * 4, ' ');
     if (json.size() + bin.size() > 0xfffffff0u - 28)

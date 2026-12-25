@@ -125,9 +125,12 @@ std::vector<std::string> menuWords() {
                                  "Default controls", "Press a key", "None", "Forward", "Left", "Right", "Run", "Jump", "Use", "Attack", "Dash", "Reload", "Aim", "Crouch",
                                  "Sound", "Mouse speed", "Field of view", "Vibration", "Quality: High", "Quality: Low", "Follow the screen's rate: On", "Follow the screen's rate: Off", "Full screen: On", "Full screen: Off",
                                  "Size of texts", "Camera shake", "Motion blur: On", "Motion blur: Off", "Colors: As made", "Colors: Help for red", "Colors: Help for green", "Colors: Help for blue",
-                                 "Photo mode", "Save a picture", "The picture is saved", "The picture is not saved"};
+                                 "Graphics", "Graphics API: Direct3D 11", "Graphics API: Vulkan", "Graphics API: OpenGL", "Graphics API: Direct3D 12", "The new API starts the next time.", "Photo mode", "Save a picture", "The picture is saved", "The picture is not saved"};
     for (auto& t : textureQualities)
         out.push_back(std::string("Textures: ") + t.name);
+    for (auto& o : graphicsOptions)
+        for (auto* level : o.levels)
+            out.push_back(std::string(o.label) + ": " + level);
     return out;
 }
 namespace {

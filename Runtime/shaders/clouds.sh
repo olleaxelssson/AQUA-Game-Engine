@@ -10,9 +10,10 @@ float noise(vec2 p){
     f=f*f*(3.0-2.0*f);
     return mix(mix(hash(i),hash(i+vec2(1.0,0.0)),f.x),mix(hash(i+vec2(0.0,1.0)),hash(i+vec2(1.0,1.0)),f.x),f.y);
 }
+vec2 turned(vec2 p){return vec2(0.8*p.x-0.6*p.y,0.6*p.x+0.8*p.y);} // So that the sizes of noise do not lie along the same lines.
 float cloud(vec2 p,bool fine){ // Small parts move faster, so the shapes change. Without the fine parts, their mean.
     float wind=u_clouds.y;
-    float n=0.5*noise(p+vec2(wind,0.0))+0.25*noise(p*2.03+vec2(wind*2.4,7.3))+0.125*noise(p*4.1+vec2(wind*5.5,1.7));
+    float n=0.5*noise(p+vec2(wind,0.0))+0.25*noise(turned(p+vec2(wind*1.18,0.0))*2.03+vec2(0.0,7.3))+0.125*noise(turned(turned(p+vec2(wind*1.34,0.0)))*4.1+vec2(0.0,1.7));
     if(fine) n+=0.0625*noise(p*8.3+vec2(wind*12.0,9.1))+0.0312*noise(p*16.7+vec2(wind*26.0,3.9));
     else n+=0.0469;
     float edge=mix(0.72,-0.05,u_clouds.x);

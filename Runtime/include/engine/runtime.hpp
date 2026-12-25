@@ -39,6 +39,7 @@ struct Camera {
     float ortho = 0; // Meters from the lower to the upper edge of a flat view, without perspective. 0: use fov.
     float shift[2]{}; // Moves the picture by a part of a pixel, in clip space. Lighting::render uses it for PostSettings::steady.
     float light = 1; // Of flat pictures. Below 1 they are darker, and the lamps shine on them.
+    std::optional<float> above; // Cuts away what is lower than this, in meters. For the picture in a water mirror.
 };
 void lens(float* matrix, const Camera& camera, float aspect, bool homogeneous); // Its projection.
 struct Vertex {

@@ -121,7 +121,7 @@
             if (tick("VSync", &vsync))
                 resetFlags ^= BGFX_RESET_VSYNC; // processWindowEvents applies the new swap chain flags next frame.
             field("Renderer");
-            if (ui::Combo("##backend", &preferredApi, "Direct3D 11\0Vulkan\0OpenGL\0") && !automated)
+            if (ui::Combo("##backend", &preferredApi, [](void*, int i) { return graphicsApis[i].first; }, nullptr, int(std::size(graphicsApis))) && !automated)
                 std::ofstream(engineRoot / "Studio.renderer") << preferredApi;
             smallText("A new renderer starts the next time AQUA opens.");
             if (button(filesLinked.empty() ? "Open .aqua files with AQUA" : filesLinked, "file", Look::Filled, ui::GetContentRegionAvail().x / s) && !automated)
@@ -622,6 +622,12 @@
         ui::End();
     }
     bool maps(Material& m) {
+        if (section("Surface effects"))
+            for (auto& v : materialValues) {
+                slider((std::string("##surface ") + v.key).c_str(), &(m.*v.value), v.low, v.high, (std::string(v.label) + "  %.2f").c_str(), ImGuiSliderFlags_AlwaysClamp);
+                ui::SetItemTooltip("%s: %s", v.label, v.help);
+                changed();
+            }
         if (!section("PBR maps"))
             return false;
         field("Emissive");

@@ -9,7 +9,7 @@ uniform vec4 u_shadowInfo; // x: y sign, y: homogeneous depth
 uniform vec4 u_camForward;
 uniform vec4 u_eyeRough;
 uniform vec4 u_sunPower;
-uniform vec4 u_shafts;     // x light for each meter, y the farthest
+uniform vec4 u_shafts;     // x light for each meter, y the farthest, z steps
 float reaches(vec3 p){
     float depth=dot(p-u_eyeRough.xyz,u_camForward.xyz);
     if(u_cascade.w<0.5||depth>=u_cascade.z) return 1.0;
@@ -26,8 +26,11 @@ void main(){
     float all=length(ray),way=min(all,u_shafts.y);
     ray/=max(all,0.0001);
     float noise=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715)))),sum=0.0;
-    for(int i=0;i<32;i++) sum+=reaches(u_eyeRough.xyz+ray*way*(float(i)+noise)/32.0);
+    for(int i=0;i<64;i++){
+        if(float(i)>=u_shafts.z) break;
+        sum+=reaches(u_eyeRough.xyz+ray*way*(float(i)+noise)/u_shafts.z);
+    }
     float toSun=dot(ray,normalize(u_sunPower.xyz)); // Henyey-Greenstein, g 0.6: most of it goes on ahead.
     float phase=0.0796*0.64/pow(max(1.36-1.2*toSun,0.01),1.5);
-    gl_FragColor=vec4(sum/32.0*way*u_shafts.x*phase,min(all,60000.0),0.0,0.0);
+    gl_FragColor=vec4(sum/u_shafts.z*way*u_shafts.x*phase,min(all,60000.0),0.0,0.0);
 }

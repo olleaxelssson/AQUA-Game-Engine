@@ -14,6 +14,7 @@
 #include "../Runtime/host/entry_input.hpp"
 #include "../Runtime/host/film.hpp"
 #include "../Runtime/host/fonts.hpp"
+#include "../Runtime/host/graphics_api.hpp"
 #include "../Runtime/host/interface.hpp"
 #include "../Runtime/host/partner.hpp"
 #include "../Runtime/host/poses.hpp"
@@ -62,6 +63,8 @@ struct Settings { // Of the player, in Settings.txt.
     float text = 1, shake = 1;                   // Size of letters, and how much the camera shakes.
     int sight = 0;                               // As PostSettings::sight.
     bool blur = true;                            // Of what moves.
+    GraphicsSettings graphics;
+    int api = 0; // Of graphicsApis. For the next start.
     void load(const fs::path& file) {
         std::ifstream f(file);
         float v;
@@ -92,6 +95,12 @@ struct Settings { // Of the player, in Settings.txt.
                 sight = int(std::clamp(v, 0.f, 3.f));
             else if (name == "blur")
                 blur = v != 0;
+            else if (name == "api")
+                api = knownApi(int(std::clamp(v, -1.f, 99.f)));
+            else
+                for (auto& o : graphicsOptions)
+                    if (name == std::string("graphics.") + o.key)
+                        graphics.*o.value = int(std::clamp(v, 0.f, 3.f));
     }
     bool save(const fs::path& file) const {
         std::error_code ignored;
@@ -99,7 +108,9 @@ struct Settings { // Of the player, in Settings.txt.
             fs::create_directories(file.parent_path(), ignored);
         std::ofstream f(file);
         f << "sound " << sound << "\nmouse " << mouse << "\nview " << view << "\nvibration " << vibration << "\nlanguage " << language << "\nquality " << best << "\ntextures " << textures << "\nsync " << sync << "\nfull " << full << "\n";
-        f << "text " << text << "\nshake " << shake << "\nsight " << sight << "\nblur " << blur << "\n";
+        f << "text " << text << "\nshake " << shake << "\nsight " << sight << "\nblur " << blur << "\napi " << api << "\n";
+        for (auto& o : graphicsOptions)
+            f << "graphics." << o.key << " " << graphics.*o.value << "\n";
         return bool(f.flush());
     }
 };
@@ -174,6 +185,7 @@ class Player : public entry::AppI {
     Settings settings;
     bool choosing = false;            // The Controls menu is open.
     bool setting = false;             // The Settings menu is open.
+    bool detailed = false;            // And its page Graphics.
     const Choice* waiting = nullptr;  // For the next key.
     bool taken = false;               // The mouse button that goes down became a key, so it is not a click.
     std::string problem;              // With the controls file.
@@ -217,27 +229,35 @@ class Player : public entry::AppI {
                 flags = 0; // No waiting for the screen.
             }
         }
+        std::exception_ptr missing; // attempt shows it, when there is a window to draw in.
+        const auto data = here() / "data";
+        try {
+            if (auto pack = here() / "data.pack"; fs::exists(pack))
+                openPack(pack, data);
+            game = Game::load(data);
+            auto folder = _wgetenv(L"APPDATA");
+            controls = automated || !folder ? fs::path("Controls.txt") : fs::path(folder) / game.name / "Controls.txt";
+            settings.load(controls.parent_path() / "Settings.txt");
+        } catch (...) {
+            missing = std::current_exception();
+        }
         bgfx::Init init;
-        init.type = args.m_type;
+        init.type = args.m_type == bgfx::RendererType::Count ? graphicsApis[settings.api].second : args.m_type;
         init.vendorId = args.m_pciId;
         init.swapChain.nwh = entry::getNativeWindowHandle(entry::kDefaultWindowHandle);
         init.swapChain.width = w;
         init.swapChain.height = h;
         init.reset = flags;
-        if (!bgfx::init(init))
+        if (!bgfx::init(init)) // It uses another API when the computer does not have this one.
             std::abort();
         imguiCreate();
         addWindowsLetters(ui::GetIO().Fonts->Fonts[0], ui::GetIO().Fonts->Sources[0].SizePixels);
         attempt([&] {
-            auto data = here() / "data";
-            if (auto pack = here() / "data.pack"; fs::exists(pack))
-                openPack(pack, data);
-            game = Game::load(data);
+            if (missing)
+                std::rethrow_exception(missing);
             entry::setWindowTitle(entry::kDefaultWindowHandle, game.name.c_str());
             for (auto& problem : scriptProblems())
                 error("player", "{}", problem);
-            auto folder = _wgetenv(L"APPDATA");
-            controls = automated || !folder ? fs::path("Controls.txt") : fs::path(folder) / game.name / "Controls.txt";
             reportCrashes(controls.parent_path() / "Crashes", game.name, !automated);
             try {
                 actions.load(controls);
@@ -251,7 +271,6 @@ class Player : public entry::AppI {
             if (auto icon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1)))
                 for (WPARAM size : {ICON_BIG, ICON_SMALL})
                     PostMessageW(window, WM_SETICON, size, LPARAM(icon));
-            settings.load(controls.parent_path() / "Settings.txt");
             apply();
             if (settings.full && !automated)
                 entry::toggleFullscreen(entry::kDefaultWindowHandle);
@@ -271,6 +290,7 @@ class Player : public entry::AppI {
         flags = settings.sync && route.empty() ? BGFX_RESET_VSYNC : 0;
         gpu->detail(settings.best ? 1.f : 4.f);
         gpu->textureQuality(textureQualities[settings.textures].size);
+        gpu->graphics(settings.graphics);
         if (sounds)
             sounds->volume(settings.sound);
         if (parts)
@@ -567,6 +587,24 @@ class Player : public entry::AppI {
     void settingsMenu() {
         auto old = settings;
         bool done = false;
+        if (detailed) {
+            for (auto& o : graphicsOptions)
+                if (int& now = settings.graphics.*o.value; button((std::string(o.label) + ": " + o.levels[now]).c_str(), o.key, 270))
+                    now = (now + 1) % 4;
+            if (!(old.graphics == settings.graphics)) {
+                apply();
+                problem = settings.save(controls.parent_path() / "Settings.txt") ? "" : "These settings are not saved.";
+            }
+            if (button((std::string("Graphics API: ") + graphicsApis[settings.api].first).c_str(), "API", 270)) {
+                settings.api = (settings.api + 1) % int(std::size(graphicsApis));
+                problem = settings.save(controls.parent_path() / "Settings.txt") ? said("The new API starts the next time.") : "These settings are not saved.";
+            }
+            if (button("Back", "Close graphics", 270))
+                detailed = false;
+            if (!problem.empty())
+                ui::TextWrapped("%s", problem.c_str());
+            return;
+        }
         auto slider = [&](const char* name, const char* id, float& v, float low, float high, float shown, const char* format) {
             float x = v * shown;
             ui::SetNextItemWidth(220 * settings.text);
@@ -593,6 +631,8 @@ class Player : public entry::AppI {
             settings.best = !settings.best;
         if (button((std::string("Textures: ") + textureQualities[settings.textures].name).c_str(), "Textures"))
             settings.textures = (settings.textures + 1) % int(std::size(textureQualities));
+        if (button("Graphics", "Graphics"))
+            detailed = true;
         if (button(settings.sync ? "Follow the screen's rate: On" : "Follow the screen's rate: Off", "Sync"))
             settings.sync = !settings.sync;
         if (button(settings.full ? "Full screen: On" : "Full screen: Off", "Full")) {
@@ -819,8 +859,8 @@ class Player : public entry::AppI {
             inputSetKeyState(entry::Key::Esc, 0, frame == 150 || frame == 230 || frame == 350 || frame == 430 || frame == 620);
             inputSetKeyState(entry::Key::KeyI, 0, frame == 210 || (frame >= 240 && frame < 350) || (frame >= 402 && frame < 425) || (frame >= 540 && frame < 600));
             pointer.m_buttons[entry::MouseButton::Left] = false;
-            for (auto [at, name] : {std::pair{170, "Controls"}, {190, "Forward"}, {220, "Close controls"}, {360, "New game"}, {372, "Begin again"}, {440, "Settings"}, {450, "Sound"}, {460, "Quality"}, {470, "Sync"}, {480, "Textures"}, {490, "Close settings"}, {500, "Saved games"}, {512, "Saved game 2"}, {630, "Saved games"}, {642, "Saved game 1"}})
-                if (frame >= at && frame < at + 6 && where.contains(name)) {
+            for (auto [at, name] : {std::pair{170, "Controls"}, {190, "Forward"}, {220, "Close controls"}, {360, "New game"}, {372, "Begin again"}, {440, "Settings"}, {446, "Sound"}, {451, "Quality"}, {456, "Sync"}, {461, "Textures"}, {466, "Graphics"}, {472, "bloom"}, {477, "API"}, {482, "Close graphics"}, {488, "Close settings"}, {500, "Saved games"}, {512, "Saved game 2"}, {630, "Saved games"}, {642, "Saved game 1"}})
+                if (frame >= at && frame < at + 5 && where.contains(name)) {
                     pointer.m_mx = int32_t(where[name].x), pointer.m_my = int32_t(where[name].y);
                     pointer.m_buttons[entry::MouseButton::Left] = frame == at + 2 || frame == at + 3;
                 }
@@ -883,7 +923,7 @@ class Player : public entry::AppI {
             screens = {};
         }
         if (!rebind() && actions.pressed("menu") && !screenClosed)
-            photo ? photo.reset() : void(paused = !paused), choosing = setting = asking = false, games.clear();
+            photo ? photo.reset() : void(paused = !paused), choosing = setting = detailed = asking = false, games.clear();
         if ((paused && !std::exchange(wasPaused, paused)) || unsaved > 60)
             saveProgress();
         if (saving.valid() && saving.wait_for(std::chrono::seconds(0)) == std::future_status::ready)

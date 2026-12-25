@@ -5,6 +5,7 @@
 #include <dear-imgui/imgui_internal.h> // DockBuilder
 #include <format>
 #include <engine/studio.hpp>
+#include "../Runtime/host/graphics_api.hpp"
 #include <engine/component.hpp>
 #include <engine/flat.hpp>
 #include <engine/states.hpp>
@@ -327,11 +328,9 @@ struct Studio : entry::AppI {
         Args args(argc, argv);
         int api = 0;
         if (std::ifstream(engineRoot / "Studio.renderer") >> api)
-            preferredApi = std::clamp(api, 0, 2);
+            preferredApi = knownApi(api);
         if (argc == 1 || args.m_type == bgfx::RendererType::Count)
-            args.m_type = preferredApi == 1   ? bgfx::RendererType::Vulkan
-                          : preferredApi == 2 ? bgfx::RendererType::OpenGL
-                                              : bgfx::RendererType::Direct3D11;
+            args.m_type = graphicsApis[preferredApi].second;
         logToFile("Studio.log");
         reportCrashes("Crashes", "AQUA", std::ranges::none_of(arguments, [](auto& a) { return a == "--screenshot" || a == "--simulate" || a == "--ui-test"; }));
         info("studio", "Starting on {}", bgfx::getRendererName(args.m_type));
@@ -2145,6 +2144,8 @@ struct Studio : entry::AppI {
             each(FIELD(materialFile), FIELD(material.color.r), FIELD(material.color.g), FIELD(material.color.b), FIELD(material.metallic), FIELD(material.roughness));
             each(FIELD(material.texture), FIELD(material.surface), FIELD(material.normal), FIELD(material.occlusion), FIELD(material.emission));
             each(FIELD(material.emissive.r), FIELD(material.emissive.g), FIELD(material.emissive.b), FIELD(material.normalScale), FIELD(material.occlusionStrength));
+            for (auto& v : materialValues)
+                each([&](auto& x) -> auto& { return x.material.*v.value; });
             if (!o.terrain && !now.terrain)
                 each(FIELD(impostor), FIELD(body), FIELD(trigger), FIELD(collider));
             each(FIELD(physicsFile), FIELD(mass), FIELD(friction), FIELD(bounce), FIELD(layer), FIELD(collides));
@@ -2587,7 +2588,7 @@ struct Studio : entry::AppI {
             changed();
             slider("##adapt", &look.adapt, 0, 1, look.adapt > 0 ? "Exposure follows the scene  %.2f" : "Exposure stays", ImGuiSliderFlags_AlwaysClamp);
             changed();
-            slider("##shafts", &look.shafts, 0, 10, look.shafts > 0 ? "Light shafts  %.2f" : "Light shafts  off", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+            slider("##shafts", &look.shafts, 0, 10, look.shafts > 0 ? "God rays  %.2f" : "God rays  off", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
             changed();
             slider("##focus", &look.focus, 0, 500, look.focus > 0 ? "Sharp at  %.1f m" : "All is sharp", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
             changed();
@@ -3120,6 +3121,7 @@ struct Studio : entry::AppI {
         gpu->forceDetail(sim || shownDetail < 0 ? std::nullopt : std::optional{std::pair{size_t(selected), shownDetail}});
         gpu->fullTextureDistance(textureDistance);
         gpu->textureQuality(textureQualities[textureQuality].size);
+        gpu->graphics(graphics);
         if (check.forest && (check.frame == 40 || check.frame == 65 || check.frame == 73))
             std::ofstream(engineRoot / "texture.log", std::ios::app) << textureDistance << "\n";
         gpu->plantLimit(plantLimit);

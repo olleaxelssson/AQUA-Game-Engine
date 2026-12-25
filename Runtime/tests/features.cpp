@@ -2672,6 +2672,8 @@ static int makers(const std::string& assets) {
     l.objects[3].parent = 0, l.objects[3].visible = false;
     auto& look = l.objects[1].material;
     look.texture = assets + "/grid.ppm", look.color = {.5f, .25f, 1}, look.metallic = .7f, look.roughness = .2f, look.emissive = {4, 2, 0};
+    look.coat = .5f, look.sheen = .25f, look.grain = -.75f, look.film = .125f, look.specular = 1.5f;
+    l.objects[2].material.specular = .5f;
     writeFile(file, writeGlb(l, {0, 1, 2}));
     releaseImports();
     Level back;
@@ -2704,6 +2706,7 @@ static int makers(const std::string& assets) {
     }
     auto& same = back.objects[1].material;
     CHECK(std::abs(same.color.g - .25f) < 1e-5f && std::abs(same.metallic - .7f) < 1e-5f && std::abs(same.roughness - .2f) < 1e-5f && std::abs(same.emissive.r - 4) < 1e-4f && std::abs(same.emissive.g - 2) < 1e-4f)
+    CHECK(same.coat == .5f && same.sheen == .25f && std::abs(same.grain + .75f) < 1e-5f && same.film == .125f && same.specular == 1.5f && back.objects[2].material.specular == .5f && back.objects[2].material.coat == 0)
     const auto was = readImage(look.texture), is = readImage(same.texture);
     CHECK(is.width == was.width && is.pixels == was.pixels)
     CHECK(rejects([&] { writeGlb(l, {3}); }))

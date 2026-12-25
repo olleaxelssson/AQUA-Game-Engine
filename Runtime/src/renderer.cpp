@@ -165,6 +165,16 @@ void lens(float* out, const Camera& cam, float aspect, bool homogeneous) {
         bx::mtxOrtho(out, -cam.ortho * aspect / 2, cam.ortho * aspect / 2, -cam.ortho / 2, cam.ortho / 2, cam.nearPlane, cam.farPlane, 0, homogeneous);
     else
         bx::mtxProj(out, cam.fov, aspect, cam.nearPlane, cam.farPlane, homogeneous), out[8] += cam.shift[0], out[9] += cam.shift[1];
+    if (!cam.above || cam.ortho > 0)
+        return;
+    // The near plane lies on the water: Lengyel, "Oblique View Frustum Depth Projection and Clipping", 2005.
+    float view[16];
+    bx::mtxLookAt(view, {cam.eye.x, cam.eye.y, cam.eye.z}, {cam.target.x, cam.target.y, cam.target.z}, {cam.up.x, cam.up.y, cam.up.z});
+    const float plane[4]{view[4], view[5], view[6], cam.eye.y - *cam.above};
+    const auto side = [](float v) { return v < 0 ? -1.f : 1.f; };
+    const float corner = side(plane[0]) / out[0] * plane[0] + side(plane[1]) / out[5] * plane[1] + plane[2] + (1 - out[10]) / out[14] * plane[3];
+    for (int i = 0; i < 4; i++)
+        out[i * 4 + 2] = plane[i] * (homogeneous ? 2 : 1) / corner - (homogeneous && i == 2 ? 1.f : 0.f);
 }
 void Renderer::enqueue(Surface s, const Matrix& model) {
     if (int(s.layer) >= layers)
