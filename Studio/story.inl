@@ -23,7 +23,7 @@
     }
     static const Component* storyOf(const Object& o) { return findComponent(o, "Story"); }
     // A 3D level that needs a player: Play then also walks, from the Player start.
-    bool needsPlayer() const { return std::any_of(level.objects.begin(), level.objects.end(), [](auto& o) { return storyOf(o) || findComponent(o, "Press") || isPlayer(o); }); }
+    bool needsPlayer() const { return std::any_of(level.objects.begin(), level.objects.end(), [](auto& o) { return storyOf(o) || findComponent(o, "Press") || findComponent(o, "Rules") || findComponent(o, "SecondPlayer") || isPlayer(o); }); }
     void storyChange() { storyFile.change(); }
     // The story of the selected object, else the one that is open, else the first in the level.
     void storyFollow() {
@@ -350,7 +350,7 @@
         field("Voice");
         if (ui::BeginCombo("##voice", n.voice.empty() ? "None" : n.voice.c_str(), ImGuiComboFlags_HeightLarge)) {
             if (ui::IsWindowAppearing())
-                findFiles(".wav.mp3.m4a.flac");
+                findFiles(".wav.ogg.mp3.m4a.flac");
             if (ui::Selectable("None", n.voice.empty()))
                 storyChange(), n.voice.clear();
             std::set<std::string> all;

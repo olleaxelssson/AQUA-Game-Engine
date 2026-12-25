@@ -937,6 +937,60 @@ void exercise(const char* root, std::filesystem::path runtime) {
         light.prepare(beacon, jobs);
     }
     {
+        // A mirror shows the same as a hole with everything on its other side. And two pictures in one frame.
+        Level stage;
+        stage.lights.clear(), stage.sunlight = 0, stage.ambient = 0;
+        auto put = [&](Vec3 at, Vec3 size, Color glow) {
+            Object o;
+            o.model = "@box", o.transform = {at, {}, size}, o.material.color = 0u, o.material.emissive = glow;
+            stage.objects.push_back(o);
+        };
+        put({-1.5f, .5f, -3}, {1, 1, 1}, Color{.5f, 0, 0}), put({1.2f, -.6f, -4}, {.6f, 2, .6f}, Color{0, .5f, 0});
+        put({0, 0, 4}, {4, 3, .1f}, 0u); // The mirror.
+        stage.objects[2].transform.rotation.y = 3.14159265f, stage.objects[2].components = {{.type = "Monitor", .values = {{"kind", 1}, {"pixels", 1024}}}};
+        Camera look;
+        look.eye = {.3f, .2f, 0}, look.target = {.1f, 0, 4}, look.fov = 50;
+        PostSettings post;
+        post.bloom = 0, post.antialias = false, post.ssao = false;
+        auto shot = [&](Level& level, bool two = false) {
+            Physics physics(level);
+            Components parts(physics);
+            light.prepare(level, jobs), light.meshes(parts.meshes());
+            uint16_t view = 10;
+            const auto poses = level.matrices();
+            for (auto& s : parts.screens(look, 1))
+                view = light.monitor(s.image, level, poses, s.camera, s.width, s.height, post, view);
+            if (two) {
+                view = uint16_t(view + light.render(level, poses, look, sizePx / 2, sizePx, post, view, fb.idx).views);
+                light.choose(1), light.render(level, poses, look, sizePx / 2, sizePx, post, view, fb.idx, sizePx / 2, 0), light.choose(0);
+            } else
+                light.render(level, poses, look, sizePx, sizePx, post, view, fb.idx);
+            std::vector<unsigned char> result(sizePx * sizePx * 4);
+            bgfx::blit(200, {.handle = cpu}, {.handle = rt});
+            auto done = bgfx::read({.handle = cpu}, result.data());
+            while (bgfx::frame() < done)
+                ;
+            light.meshes({});
+            return result;
+        };
+        const auto mirror = shot(stage), both = shot(stage, true);
+        stage.objects[2].components.clear(), stage.objects[2].transform.position = {0, 0, 30};
+        for (int i : {0, 1}) // As if behind the mirror, whose front is at 3.947.
+            stage.objects[size_t(i)].transform.position.z = 2 * 3.947f - stage.objects[size_t(i)].transform.position.z;
+        const auto real = shot(stage);
+        size_t off = 0, lit = 0, halves = 0;
+        for (size_t i = 0; i < real.size(); i += 4) {
+            lit += real[i] + real[i + 1] > 60;
+            off += std::abs(int(real[i]) - mirror[i]) + std::abs(int(real[i + 1]) - mirror[i + 1]) > 40;
+        }
+        for (int y = 0; y < sizePx; y++)
+            for (int x = 0; x < sizePx / 2; x++)
+                halves += std::abs(int(both[size_t(y * sizePx + x) * 4]) - both[size_t(y * sizePx + x + sizePx / 2) * 4]) > 10;
+        std::cout << "mirror: lit/other pixels, and between two pictures " << lit << " " << off << " " << halves << "\n";
+        CHECK(lit > 300 && off < lit / 10 && halves == 0);
+        light.prepare(beacon, jobs);
+    }
+    {
         // Light that bounces in a room, many lamps, and edges that stay still.
         Level stage;
         Object box;
@@ -1133,6 +1187,18 @@ void exercise(const char* root, std::filesystem::path runtime) {
         auto step = [&](const auto& p, float x) { return pixel(p, x, 1) - pixel(p, -x, 1); };
         std::cout << "glass: green/red of the light behind it " << pixel(clear, .5f, 1) << " " << pixel(clear, .5f, 0) << ", its edge clear/frosted/solid " << step(clear, .06f) << " " << step(frosted, .06f) << " " << step(solid, .06f) << "\n";
         CHECK(pixel(clear, .5f, 1) > pixel(clear, .5f, 0) + 60 && pixel(clear, .5f, 1) > pixel(clear, -.5f, 1) + 60 && step(clear, .06f) > 60 && step(frosted, .06f) < step(clear, .06f) * 3 / 4 && std::abs(step(solid, .06f)) < 12);
+
+        // The sun shines through red glass on a white wall: red light on it, and white beside it. Nothing when it casts none.
+        stage = {}, stage.lights.clear(), stage.sun = unit(Vec3{0, .02f, -1}), stage.sunlight = 1.5f, stage.ambient = .1f;
+        put({0, 0, 6}, {60, 60, 1}, 0xffffffu), put({0, 40, 0}, {60, 60, .1f}, 0xff1010u);
+        stage.objects[1].components.push_back({.type = "Glass", .values = {{"clear", 1.f}}}), stage.objects[1].material.metallic = 0;
+        stage.objects[1].transform.position = {5, 0, -30}, stage.objects[1].transform.scale = {10, 60, .1f}; // Behind the camera.
+        light.prepare(stage, jobs);
+        const auto redLight = shot();
+        stage.objects[1].cast = false;
+        const auto noLight = shot();
+        std::cout << "light through red glass, red/green " << pixel(redLight, .5f, 0) << " " << pixel(redLight, .5f, 1) << ", beside it " << pixel(redLight, -.5f, 0) << " " << pixel(redLight, -.5f, 1) << ", without " << pixel(noLight, .5f, 1) << "\n";
+        CHECK(pixel(redLight, .5f, 0) > pixel(redLight, .5f, 1) + 60 && std::abs(pixel(redLight, -.5f, 0) - pixel(redLight, -.5f, 1)) < 8 && std::abs(pixel(noLight, .5f, 1) - pixel(redLight, -.5f, 1)) < 8);
 
         // Lines around a thing, and steps of light on a ball.
         stage = {}, stage.lights.clear(), stage.shadows = false, stage.ambient = 1;

@@ -396,6 +396,46 @@ static std::string plainName(const std::string& name) {
             out += char(std::tolower(c));
     return out.starts_with("mixamorig") ? out.substr(9) : out;
 }
+// What a bone is, in a character from Mixamo, Unreal, Blender (Rigify), 3ds Max (Biped), VRM or AQUA: "l_shin" for LeftLeg, calf_l,
+// DEF-shin.L, "Bip01 L Calf" and J_Bip_L_LowerLeg. Empty: not known.
+static std::string boneRole(const std::string& name) {
+    std::vector<std::string> words;
+    char before = 0;
+    for (char c : name.substr(name.rfind(':') + 1)) {
+        const auto kind = [](char k) { return std::isdigit(static_cast<unsigned char>(k)) ? 1 : std::isalpha(static_cast<unsigned char>(k)) ? 2 : 0; };
+        if (kind(c)) {
+            if (words.empty() || kind(c) != kind(before) || (std::isupper(static_cast<unsigned char>(c)) && std::islower(static_cast<unsigned char>(before))))
+                words.emplace_back();
+            words.back() += char(std::tolower(static_cast<unsigned char>(c)));
+        }
+        before = c;
+    }
+    std::string side, word, number;
+    static const std::set<std::string> prefixes{"mixamorig", "bip", "biped", "j", "def", "c", "bone", "jnt", "joint"};
+    for (auto& w : words)
+        if (w == "l" || w == "left")
+            side = "l_";
+        else if (w == "r" || w == "right")
+            side = "r_";
+        else if (std::isdigit(static_cast<unsigned char>(w[0])))
+            number = word.empty() ? "" : std::to_string(std::atoi(w.c_str()));
+        else if (!prefixes.contains(w))
+            word += w;
+    static const std::map<std::string, std::string> parts{
+        {"hips", "hips"}, {"hip", "hips"}, {"pelvis", "hips"}, {"spine", "spine"}, {"chest", "spine"}, {"upperchest", "spine"}, {"torso", "spine"}, {"neck", "neck"}, {"head", "head"},
+        {"shoulder", "shoulder"}, {"clavicle", "shoulder"}, {"collar", "shoulder"}, {"arm", "arm"}, {"upperarm", "arm"}, {"uparm", "arm"}, {"forearm", "fore"}, {"fore", "fore"}, {"lowerarm", "fore"},
+        {"hand", "hand"}, {"wrist", "hand"}, {"thigh", "thigh"}, {"upleg", "thigh"}, {"upperleg", "thigh"}, {"shin", "shin"}, {"calf", "shin"}, {"leg", "shin"}, {"lowerleg", "shin"}, {"foot", "foot"},
+        {"ankle", "foot"}, {"toe", "toe"}, {"toebase", "toe"}, {"toes", "toe"}, {"ball", "toe"}, {"thumb", "thumb"}, {"index", "index"}, {"middle", "middle"}, {"ring", "ring"}, {"pinky", "pinky"}, {"little", "pinky"}};
+    if (word.starts_with("hand") && word.size() > 4)
+        word = word.substr(4);
+    const auto it = parts.find(word);
+    if (it == parts.end())
+        return {};
+    static const std::set<std::string> middles{"hips", "spine", "neck", "head"}, fingers{"thumb", "index", "middle", "ring", "pinky"};
+    if (middles.contains(it->second) != side.empty())
+        return {};
+    return side + it->second + (fingers.contains(it->second) ? number : "");
+}
 // A bone turns in the world as the one of the other character does, seen from a rest where both hold their limbs the same way.
 // With K = (rest of the other)^-1 * align * (own rest), own turn(t) = A * its turn(t) * K, and A does not change with the time.
 std::vector<Rig::Clip> Rig::borrow(const Rig& from) const {
@@ -405,14 +445,31 @@ std::vector<Rig::Clip> Rig::borrow(const Rig& from) const {
     constexpr size_t none = SIZE_MAX;
     std::vector<size_t> other(names.size(), none), above(names.size(), none); // The bone of the other one, and the nearest one above that has one.
     size_t same = 0;
-    for (auto i : order) {
-        if (auto it = known.find(plainName(names[i])); it != known.end() && !it->first.empty())
+    std::set<size_t> taken;
+    for (auto i : order)
+        if (auto it = known.find(plainName(names[i])); it != known.end() && !it->first.empty() && taken.insert(it->second).second)
             other[i] = it->second, same++;
+    { // Another way to name them, when that finds more. The first of its kind counts, and the parts of a back from the hips up.
+        const auto plain = std::exchange(other, std::vector<size_t>(names.size(), none));
+        const size_t before = std::exchange(same, 0);
+        std::map<std::string, std::vector<size_t>> roles;
+        for (auto i : from.order)
+            if (const auto role = boneRole(from.names[i]); !role.empty())
+                roles[role].push_back(i);
+        std::map<std::string, size_t> used;
+        for (auto i : order)
+            if (const auto role = boneRole(names[i]); !role.empty())
+                if (const auto k = used[role]++; k < (role == "spine" ? roles[role].size() : std::min<size_t>(roles[role].size(), 1)))
+                    other[i] = roles[role][k], same++;
+        if (same <= before)
+            other = plain, same = before;
+    }
+    for (auto i : order) {
         if (parents[i] >= 0)
             above[i] = other[size_t(parents[i])] != none ? size_t(parents[i]) : above[size_t(parents[i])];
     }
     if (same < 3)
-        throw std::runtime_error("The bones of the two characters have other names");
+        throw std::runtime_error("The bones of the two characters have names that AQUA cannot match");
     struct World {
         std::vector<Quat> turns;
         std::vector<Matrix> places;

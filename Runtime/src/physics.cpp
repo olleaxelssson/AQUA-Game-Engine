@@ -1,3 +1,4 @@
+#include <engine/brain.hpp>
 #include <engine/flat.hpp>
 #include <engine/surface.hpp>
 #include <engine/math.hpp>
@@ -208,9 +209,9 @@ JPH::RefConst<JPH::Shape> primaryShape(const Object& o, const Level* level = nul
     if (level && followsPath(o)) { // From the world to the body, which has no scale.
         const auto poses = level->matrices();
         auto mesh = pathMesh(*level, poses, at);
-        if (findComponent(o, "Building")) // Its roof, glass and floors have no body of their own.
+        if (partsOf(o)) // Its roof, glass and floors have no body of their own.
             for (size_t i = at + 1; i < level->objects.size(); i++)
-                if (auto& part = level->objects[i]; part.parent == int(at) && part.visible && findComponent(part, "Building")) {
+                if (auto& part = level->objects[i]; part.parent == int(at) && part.visible && wholeOf(*level, part)) {
                     const auto more = pathMesh(*level, poses, i);
                     mesh.insert(mesh.end(), more.begin(), more.end());
                 }
@@ -428,6 +429,7 @@ struct Physics::Data {
         JPH::Ref<JPH::TwoBodyConstraint> constraint;
     };
     std::vector<Link> links;
+    std::set<size_t> driven; // Fixed objects without components that a .brain file moves.
     std::map<size_t, JPH::Ref<JPH::VehicleConstraint>> vehicles; // By the object of the body.
     void unwheel(size_t object) {
         if (auto it = vehicles.find(object); it != vehicles.end())
@@ -590,11 +592,14 @@ void Physics::add(const std::vector<size_t>& at, const Level& level, const Shape
                     joined = new JPH::GroupFilterTable(JPH::uint(at.size())), d.groups++;
                 joined->DisableCollision(place(int(i)), place(link.to));
             }
+    const auto moved = movedNames(level);
     SharedShapes shared;
     for (size_t n = 0; n < at.size(); n++) {
         auto& o = d.level.objects[at[n]];
         if (&d.level != &level)
             o = level.objects[at[n]];
+        if (moved.contains(o.name) && o.components.empty())
+            d.driven.insert(at[n]);
         if (o.body == Body::None)
             continue;
         bool moving = o.body == Body::Dynamic;
@@ -606,7 +611,7 @@ void Physics::add(const std::vector<size_t>& at, const Level& level, const Shape
         settings.mRestitution = o.bounce;
         settings.mObjectLayer = JPH::ObjectLayerPairFilterMask::sGetObjectLayer(uint16_t(1u << o.layer), o.collides);
         settings.mIsSensor = o.trigger;
-        settings.mAllowDynamicOrKinematic = !moving && !o.components.empty() && !o.terrain; // For drive().
+        settings.mAllowDynamicOrKinematic = !moving && canMove(at[n]) && !o.terrain; // For drive().
         if (settings.mAllowDynamicOrKinematic && (o.collider == Collider::Mesh || followsPath(o))) { // Jolt cannot weigh it. drive() does not use the mass.
             settings.mOverrideMassProperties = JPH::EOverrideMassProperties::MassAndInertiaProvided;
             settings.mMassPropertiesOverride.SetMassAndInertiaOfSolidBox(JPH::Vec3::sReplicate(1), 1000);
@@ -975,7 +980,7 @@ void Physics::place(size_t index, Vec3 position) {
 }
 void Physics::drive(size_t index, Vec3 position, Vec3 rotation, float dt) {
     auto& o = data->level.objects.at(index);
-    if (o.body == Body::Dynamic || (o.body == Body::Fixed && o.components.empty()) || !(dt > 0 && dt <= .05f))
+    if (o.body == Body::Dynamic || (o.body == Body::Fixed && !canMove(index)) || !(dt > 0 && dt <= .05f))
         throw std::invalid_argument("Expected a fixed object with components, or one without a body, and a valid time step");
     o.transform.position = position, o.transform.rotation = rotation;
     auto id = data->ids[index];
@@ -992,6 +997,7 @@ void Physics::drive(size_t index, Vec3 position, Vec3 rotation, float dt) {
         api.SetMotionType(id, JPH::EMotionType::Kinematic, JPH::EActivation::Activate);
     api.MoveKinematic(id, j(position), turnOf(rotation), dt);
 }
+bool Physics::canMove(size_t index) const { return !data->level.objects.at(index).components.empty() || data->driven.contains(index); }
 void Physics::enable(size_t index, bool on) {
     auto id = data->ids.at(index);
     if (id.IsInvalid())

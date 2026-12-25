@@ -15,6 +15,7 @@
 #include "../Runtime/host/film.hpp"
 #include "../Runtime/host/fonts.hpp"
 #include "../Runtime/host/interface.hpp"
+#include "../Runtime/host/partner.hpp"
 #include "../Runtime/host/poses.hpp"
 #include "../Runtime/host/rumble.hpp"
 #include <chrono>
@@ -150,7 +151,8 @@ class Player : public entry::AppI {
     std::optional<Components> parts; // Declared after physics, so they are destroyed first.
     std::optional<Sounds> sounds;
     std::optional<Regions> regions;
-    bool loading = true; // Everything that the start of a level needs. Regions load while the game goes on.
+    bool loading = true;
+    size_t toLoad = 0; // Files that this level waited for, at most. // Everything that the start of a level needs. Regions load while the game goes on.
     std::vector<Vec3> route; // For --route: the player goes from point to point, and route.log gets the time of each frame.
     size_t routeAt = 0;
     int posesAt = 0; // For --poses: each frame is 1/60 s, and poses.txt gets the places of the objects in this frame.
@@ -387,6 +389,7 @@ class Player : public entry::AppI {
             if (value == &settings.language ? settings.language >= 0 : hasSlider(level, name)) // Each level has words.
                 kept[name] = *value;
         spoken.reset();
+        came = {feet, look, kept};
         parts.emplace(*physics, std::move(kept), from ? &from->own.memory : nullptr);
         parts->shaking(settings.shake);
         sounds.emplace(level, !automated);
@@ -399,7 +402,7 @@ class Player : public entry::AppI {
             gpu->prepare(level, *jobs);
         else
             gpu->request(level, *jobs);
-        loading = true;
+        loading = true, toLoad = 0;
         followAir();
         flatly.reset();
         if (level.plane != Plane::None)
@@ -430,6 +433,7 @@ class Player : public entry::AppI {
             unsavedSettings = false, settings.save(controls.parent_path() / "Settings.txt");
     }
     PadRumble motors;
+    PartnerInput pads; // For two players.
     void vibrate(bool on) {
         const auto r = on ? parts->rumble() : Rumble{};
         if (automated && (r.strong > 0 || r.weak > 0)) // Tests do not turn the motors.
@@ -437,6 +441,7 @@ class Player : public entry::AppI {
         const float force = automated || !actions.gamepad() ? 0 : settings.vibration; // Not when the player uses the keys.
         motors.set({r.strong * force, r.weak * force});
     }
+    Partner together; // Of the second player.
     bool unsavedSettings = false;
     std::optional<float> spoken; // The language that the level began with.
     void followAir() { // The sun, the sky and the lamps of this moment.
@@ -446,7 +451,28 @@ class Player : public entry::AppI {
         if (now)
             gpu->sky(level, *jobs);
     }
-    void follow() { // To the next level, when an exit asked for it.
+    struct { // How the player came to this level, for Ask::Again.
+        Vec3 feet;
+        float yaw;
+        std::map<std::string, float> kept;
+    } came;
+    void follow() { // To the next level, when an exit asked for it, or to the begin.
+        switch (parts->asked()) {
+        case Components::Ask::New: again = true; return;
+        case Components::Ask::Quit: saveProgress(), quit = true; return;
+        case Components::Ask::Again: {
+            auto next = Level::load(here() / "data" / levelFile);
+            playerStart(next); // Hides the marks.
+            auto kept = came.kept;
+            for (auto [name, value] : levelSettings())
+                kept.erase(name); // They are of the player, not of the level.
+            enter(std::move(next), came.feet, came.yaw, std::move(kept));
+            body->place(home = physics->standing(came.feet));
+            saveProgress();
+            return;
+        }
+        default: break;
+        }
         if (!parts->leaving())
             return;
         auto exit = *parts->leaving();
@@ -785,7 +811,8 @@ class Player : public entry::AppI {
         timer.frame();
         float dt = posesAt ? 1 / 60.f : std::min(.1f, bx::toSeconds<float>(timer.getDeltaTime()));
         const auto began = std::chrono::steady_clock::now();
-        loading &= gpu->poll() > 0;
+        const size_t waits = gpu->poll();
+        loading &= waits > 0, toLoad = std::max(toLoad, waits);
         const bool ready = !loading;
         if (test && ready) { // Forward from the start, then the menu, a new key for Forward, on with that key, a new game, the settings, and another saved game and back.
             inputSetKeyState(entry::Key::KeyW, 0, frame >= 30 && frame < 90);
@@ -816,7 +843,10 @@ class Player : public entry::AppI {
                 pointer.m_mx = int32_t(x * width), pointer.m_my = int32_t(y * height), pointer.m_buttons[entry::MouseButton::Left] = part >= 3 && part < 8;
         }
         frame += ready;
-        readEntryInput(actions, &pointer);
+        const bool two = hasPartner(level);
+        readEntryInput(actions, &pointer, two ? [this] { together = pads.poll(&actions); } : std::function<void()>{});
+        if (parts && two)
+            parts->partner(automated || !focused || paused ? Partner{} : together);
         bool front = GetForegroundWindow() == HWND(entry::getNativeWindowHandle(entry::kDefaultWindowHandle));
         if (std::exchange(focused, front) && !front && !test && !automated)
             paused = true;
@@ -840,6 +870,17 @@ class Player : public entry::AppI {
             auto controlList = parts->controls();
             shapes = controlList.empty() ? (screens = {}, std::vector<ScreenShape>{})
                                          : screens.frame(controlList, [&](size_t i) { return level.objects[i].parent; }, parts->kept(), in, float(width), float(height));
+        }
+        bool covered = false;
+        if (!ready && !paused) {
+            const auto parent = [&](size_t i) { return level.objects[i].parent; };
+            const auto list = loadingScreen(parts->controls(), parent);
+            auto numbers = parts->kept();
+            numbers["loading"] = toLoad ? 1 - float(waits) / float(toLoad) : 1;
+            covered = !list.empty();
+            screens = {};
+            shapes = covered ? screens.frame(list, parent, numbers, {}, float(width), float(height)) : std::vector<ScreenShape>{};
+            screens = {};
         }
         if (!rebind() && actions.pressed("menu") && !screenClosed)
             photo ? photo.reset() : void(paused = !paused), choosing = setting = asking = false, games.clear();
@@ -876,7 +917,7 @@ class Player : public entry::AppI {
             bgfx::frame();
             return true;
         }
-        const float aspect = float(width) / height;
+        const float aspect = partAspect(&*parts, float(width) / height);
         const Camera camera = photo ? photoCamera() : *parts->view(&*body, yaw, pitch, settings.view, aspect);
         physics->matrices(places);
         gpu->sprites(parts->pictures(places, camera, aspect));
@@ -888,11 +929,11 @@ class Player : public entry::AppI {
         if (ready)
             sounds->update(*parts, places, camera, paused);
         auto shown = animations->shown(*gpu, level, parts->motions(), parts->hidden(), parts->tints());
-        gpu->render(shown ? *shown : level, places, camera, uint16_t(width), uint16_t(height), look());
+        renderAll(*gpu, photo ? nullptr : &*parts, shown ? *shown : level, places, camera, uint16_t(width), uint16_t(height), look());
         taken &= pointer.m_buttons[entry::MouseButton::Left] != 0;
         imguiBeginFrame(pointer.m_mx, pointer.m_my, paused && !taken && pointer.m_buttons[entry::MouseButton::Left] ? IMGUI_MBUT_LEFT : 0, pointer.m_mz, uint16_t(width),
                         uint16_t(height));
-        if (!ready)
+        if (!ready && !covered)
             ui::GetForegroundDrawList()->AddText({24, height - 40.f}, IM_COL32(255, 255, 255, 220), "Loading...");
         if (!photo)
             drawInterface(*ui::GetBackgroundDrawList(), shapes, *gpu, 0, 0, settings.text);

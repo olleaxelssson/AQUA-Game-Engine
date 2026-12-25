@@ -835,18 +835,18 @@
                         check.mark("add a hole");
                         ui::SetItemTooltip("A door in the middle of this object. Move it and change its size as any object.");
                     }
-                    if (c.type == "Building" && valueOf(c, "part", 0) == 0) {
-                        if (ui::Button("Add roof, glass and floors"))
+                    if ((c.type == "Building" || c.type == "Rooms") && valueOf(c, "part", 0) == 0) {
+                        if (ui::Button(c.type == "Rooms" ? "Add floor and ceiling" : "Add roof, glass and floors"))
                             attempt([&] { addBuildingParts(); });
                         check.mark("building parts");
-                        ui::SetItemTooltip("Objects inside this one for them, so that each has its own material. They follow the size of the building.");
+                        ui::SetItemTooltip("Objects inside this one for them, so that each has its own material. They follow the size of this one.");
                     }
                     if (c.type == "Animate") {
                         if (ui::Button("Clips of another character..."))
                             if (auto from = pickFile(models); !from.empty())
                                 attempt([&] { borrowFor(selected, from); });
                         check.mark("borrow clips");
-                        ui::SetItemTooltip("Reads the clips of a file with the same names of bones, such as from Mixamo, and fits them to this character.\nThey stay in a file beside it, and appear in the list of clips.");
+                        ui::SetItemTooltip("Reads the clips of a file with a person in it, such as from Mixamo, Unreal, Blender or VRM, and fits them to this character.\nThey stay in a file beside it, and appear in the list of clips.");
                     }
                     if (c.type == "Navigation") {
                         tick("Show the walkable floor", &showWalkable);

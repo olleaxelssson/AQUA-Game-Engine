@@ -3783,12 +3783,33 @@ int run(int argc, char** argv) {
             for (auto f : {"hum.wav", "knock.wav"}) // The samples in the engine.
                 CHECK(loadSound(assets / f).samples.size() > 10000)
             // Compressed files: four notes in 2 s, the right side half as loud. On another thread, as in a job.
-            for (auto file : {assets / "chime.mp3", assets / "../tests/chime.m4a", assets / "../tests/chime.flac"}) {
+            for (auto file : {assets / "chime.mp3", assets / "../tests/chime.m4a", assets / "../tests/chime.flac", assets / "../tests/chime.ogg"}) {
                 auto clip = std::async(std::launch::async, [&] { return loadSound(file); }).get();
                 double left = 0, right = 0;
                 for (size_t i = 0; i < clip.samples.size(); i += 2)
                     left += std::abs(clip.samples[i]), right += std::abs(clip.samples[i + 1]);
                 CHECK(std::abs(double(clip.samples.size()) / 88200 - 2) < .1 && left / double(clip.samples.size()) > 300 && std::abs(right / left - .5) < .03)
+            }
+            { // Our own decoder against the sound without loss.
+                const auto a = loadSound(assets / "../tests/chime.flac"), b = loadSound(assets / "../tests/chime.ogg");
+                double off = 0, all = 0;
+                for (size_t i = 0; i < std::min(a.samples.size(), b.samples.size()); i++)
+                    off += std::pow(double(a.samples[i]) - b.samples[i], 2), all += std::pow(double(a.samples[i]), 2);
+                std::cout << "Vorbis: part of the sound that differs " << off / all << ", lengths " << a.samples.size() << " " << b.samples.size() << "\n";
+                CHECK(off < all * .01 && a.samples.size() == b.samples.size())
+                std::ifstream in(assets / "../tests/chime.ogg", std::ios::binary);
+                const std::string whole{std::istreambuf_iterator<char>(in), {}};
+                for (size_t i = 1; i < 60; i++) { // A broken file gives an error or a sound, and nothing worse.
+                    auto bad = whole.substr(0, i % 2 ? whole.size() : whole.size() * i / 60);
+                    for (size_t k = i * 37; k < bad.size(); k += 997)
+                        bad[k] = char(bad[k] ^ char(1 << i % 8));
+                    std::ofstream("bad.ogg", std::ios::binary) << bad;
+                    try {
+                        loadSound("bad.ogg");
+                    } catch (const std::runtime_error&) {
+                    }
+                }
+                fs::remove("bad.ogg");
             }
             for (auto f : {"noise.mp3", "noise.flac", "empty.m4a", "noise.ogg"}) {
                 std::ofstream(f, std::ios::binary) << (f[0] == 'e' ? "" : "This is a text.");

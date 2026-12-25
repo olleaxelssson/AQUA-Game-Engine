@@ -4,9 +4,39 @@
 #include <engine/surface.hpp>
 #include <format>
 #include <map>
+#include <fstream>
 #include <random>
+#include <sstream>
 #include <unordered_map>
 namespace engine {
+namespace {
+template <size_t N> std::string written(const char* what, int kind, const std::array<float, N>& values) {
+    std::string out = std::format("{} {}", what, kind);
+    for (float v : values)
+        out += std::format(" {}", v);
+    return out;
+}
+template <size_t N> bool readRecipe(std::istringstream& in, const char* what, int& kind, const std::array<MakerField, N>& fields, std::array<float, N>& values) {
+    std::string word;
+    if (!(in >> word >> kind) || word != what)
+        return false;
+    for (size_t i = 0; i < N; i++)
+        if (!(in >> values[i]) || !(values[i] >= fields[i].low && values[i] <= fields[i].high))
+            return false;
+    return true;
+}
+} // namespace
+void keepRecipe(const std::filesystem::path& file, const std::string& recipe) {
+    const auto id = assetId(file); // First: it can make the file.
+    writeFile(file.string() + ".meta", "ASSET1 " + id + "\nRECIPE " + recipe + "\n");
+}
+std::string keptRecipe(const std::filesystem::path& file) {
+    std::ifstream in(file.string() + ".meta");
+    for (std::string line; std::getline(in, line);)
+        if (line.starts_with("RECIPE "))
+            return line.substr(7);
+    return {};
+}
 namespace sounds {
 const std::array<MakerField, Count> fields{{
     {"Rise", "Seconds until it is at its loudest", 0, 0, 2, "%.3f s"},
@@ -109,6 +139,16 @@ std::string wav(std::span<const short> samples) {
     out += "RIFF", put(36 + size, 4), out += "WAVEfmt ", put(16, 4), put(1, 2), put(1, 2), put(44100, 4), put(88200, 4), put(2, 2), put(16, 2), out += "data", put(size, 4);
     return out.append(reinterpret_cast<const char*>(samples.data()), size);
 }
+std::string text(const Recipe& r) { return written("sound", int(r.wave), r.values); }
+std::optional<Recipe> recipe(const std::string& text) {
+    Recipe r;
+    int wave = 0;
+    std::istringstream in(text);
+    if (!readRecipe(in, "sound", wave, fields, r.values) || wave < 0 || wave > int(Wave::Noise))
+        return {};
+    r.wave = Wave(wave);
+    return r;
+}
 } // namespace sounds
 namespace textures {
 const std::array<MakerField, Count> fields{{
@@ -123,6 +163,21 @@ const std::array<MakerField, Count> fields{{
     {"Metal", "The pieces are of metal", 0, 0, 1, "%.2f"},
 }};
 Recipe::Recipe() { std::ranges::transform(fields, values.begin(), &MakerField::value); }
+std::string text(const Recipe& r) { return written("texture", int(r.pattern), r.values) + std::format(" {} {} {} {} {} {} {}", r.color.r, r.color.g, r.color.b, r.gap.r, r.gap.g, r.gap.b, r.seed); }
+std::optional<Recipe> recipe(const std::string& text) {
+    Recipe r;
+    int kind = 0;
+    std::istringstream in(text);
+    if (!readRecipe(in, "texture", kind, fields, r.values) || kind < 0 || kind > int(Pattern::Plaster))
+        return {};
+    r.pattern = Pattern(kind);
+    for (float* v : {&r.color.r, &r.color.g, &r.color.b, &r.gap.r, &r.gap.g, &r.gap.b})
+        if (!(in >> *v) || !(*v >= 0 && *v <= 1))
+            return {};
+    if (!(in >> r.seed))
+        return {};
+    return r;
+}
 Maps make(const Recipe& r, int size) {
     if (size < 8 || size > 4096)
         throw std::invalid_argument("A texture has 8 to 4096 pixels on each side");

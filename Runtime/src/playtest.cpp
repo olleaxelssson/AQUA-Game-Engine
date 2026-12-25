@@ -1,0 +1,117 @@
+#include "internal.hpp"
+#include <engine/math.hpp>
+#include <engine/playtest.hpp>
+#include <cmath>
+#include <format>
+#include <iomanip>
+#include <sstream>
+namespace engine {
+std::array<float, 2> playMoment(PlayPerson who, const PlayMoment& m, float seconds) {
+    static constexpr const char* names[]{"E", "Left mouse button", "Space", "Q", "R", "Right mouse button", "C"};
+    static_assert(std::size(names) == size_t(Act::Count));
+    auto& parts = who.parts;
+    if (m.keys & PlayMoment::Skip)
+        parts.skip();
+    const auto forward = heading(m.yaw);
+    Vec3 wish = forward * m.ahead + Vec3{forward.z, 0, -forward.x} * m.side;
+    const bool fast = m.keys & PlayMoment::Run, jumps = m.keys & PlayMoment::Jump;
+    if (length(wish) > 0)
+        wish = unit(wish) * (fast ? parts.stride().run : parts.stride().speed);
+    for (size_t i = 0; i < size_t(Act::Count); i++)
+        parts.press(Act(i), m.keys >> i & 1, names[i]);
+    parts.steer(who.flat ? Vec3{m.side, m.ahead, 0} : wish, forward * std::cos(m.pitch) + Vec3{0, std::sin(m.pitch), 0});
+    who.velocity = who.flat ? who.flat->walk(who.body, who.velocity, m.side, m.ahead, fast, jumps, m.keys & PlayMoment::Hold, seconds) : walk(who.body, who.velocity, wish, jumps, seconds, parts.stride());
+    if (who.body.feet().y < (who.flat ? who.flat->bottom : who.home.y - 60)) // Fell out of the level.
+        parts.sendBack();
+    parts.step(seconds, &who.body);
+    parts.settle(who.body, who.velocity, who.home, who.flat);
+    return parts.turned();
+}
+void PlayRecord::add(const PlayMoment& moment, Vec3 feet) {
+    moments.push_back(moment);
+    if (moments.size() % rate == 0)
+        places.push_back(feet);
+}
+void PlayRecord::save(const std::filesystem::path& file) const {
+    std::ostringstream out;
+    out << "play 1\nlevel " << std::quoted(level) << "\n" << std::format("start {} {} {} {}\n", start.x, start.y, start.z, yaw);
+    for (size_t i = 0; i < moments.size();) { // Those that are the same are one line.
+        size_t end = i + 1;
+        while (end < moments.size() && moments[end] == moments[i])
+            end++;
+        auto& m = moments[i];
+        out << std::format("do {} {} {} {} {} {}\n", end - i, m.side, m.ahead, m.yaw, m.pitch, m.keys), i = end;
+    }
+    for (auto& p : places)
+        out << std::format("at {} {} {}\n", p.x, p.y, p.z);
+    for (auto& [name, value] : kept)
+        out << "kept " << std::quoted(name) << std::format(" {}\n", value);
+    writeFile(file, out.str());
+}
+PlayRecord PlayRecord::load(const std::filesystem::path& file) {
+    auto fail = [&] { throw std::runtime_error("Not recorded play: " + file.string()); };
+    std::istringstream in(readFile(file));
+    std::string word;
+    int version = 0;
+    if (!(in >> word >> version) || word != "play" || version != 1)
+        fail();
+    PlayRecord out;
+    auto good = [&](std::initializer_list<float> all) {
+        for (float v : all)
+            if (!std::isfinite(v) || std::abs(v) > 1e7f)
+                fail();
+    };
+    while (in >> word) {
+        if (word == "level")
+            in >> std::quoted(out.level);
+        else if (word == "start")
+            in >> out.start.x >> out.start.y >> out.start.z >> out.yaw, good({out.start.x, out.start.y, out.start.z, out.yaw});
+        else if (word == "do") {
+            size_t count = 0;
+            PlayMoment m;
+            in >> count >> m.side >> m.ahead >> m.yaw >> m.pitch >> m.keys, good({m.side, m.ahead, m.yaw, m.pitch});
+            if (count > most - out.moments.size() || std::abs(m.side) > 1 || std::abs(m.ahead) > 1)
+                fail();
+            out.moments.insert(out.moments.end(), count, m);
+        } else if (word == "at") {
+            Vec3 p;
+            in >> p.x >> p.y >> p.z, good({p.x, p.y, p.z}), out.places.push_back(p);
+        } else if (word == "kept") {
+            float value = 0;
+            in >> std::quoted(word) >> value, good({value}), out.kept[word] = value;
+        } else
+            fail();
+        if (!in)
+            fail();
+    }
+    if (out.level.empty() || out.moments.empty() || out.places.size() != out.moments.size() / rate)
+        fail();
+    return out;
+}
+std::string checkPlay(const PlayRecord& record, const Level& level) {
+    constexpr float step = float(FixedClock<>::step);
+    playByNumbers();
+    Physics sim(level);
+    Components parts(sim);
+    std::optional<FlatPlayer> flat;
+    std::optional<Character> body;
+    Vec3 velocity{}, home = record.start;
+    if (level.plane != Plane::None)
+        flat.emplace(level), flat->enter(body, sim, home);
+    else
+        body.emplace(sim, home);
+    for (size_t i = 0; i < record.moments.size(); i++) {
+        playMoment({sim, parts, *body, flat ? &*flat : nullptr, velocity, home}, record.moments[i], step);
+        parts.contacts(); // Empties the list.
+        if ((i + 1) % record.rate)
+            continue;
+        const auto was = record.places[i / record.rate], now = body->feet();
+        if (const float off = length(now - was); !(off < .1f))
+            return std::format("After {} s the player is {:.2f} m from the recorded place: at {:.1f} {:.1f} {:.1f}, and it was {:.1f} {:.1f} {:.1f}", (i + 1) / record.rate, off, now.x, now.y, now.z, was.x, was.y, was.z);
+    }
+    for (auto& [name, value] : record.kept)
+        if (const float now = parts.kept(name, NAN); !(std::abs(now - value) <= .001f * std::max(1.f, std::abs(value))))
+            return std::isnan(now) ? std::format("Nothing keeps the number {} now. It was {:g}", name, value) : std::format("The number {} is {:g} at the end, and it was {:g}", name, now, value);
+    return {};
+}
+} // namespace engine

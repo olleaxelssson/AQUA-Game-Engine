@@ -125,7 +125,16 @@ std::vector<LitVertex> roadMesh(std::span<const Vec3> points, float width, bool 
     }
     return out;
 }
-bool followsPath(const Object& o) { return !o.components.empty() && (findComponent(o, "Road") || findComponent(o, "Row") || findComponent(o, "River") || findComponent(o, "Cut") || findComponent(o, "Blend") || findComponent(o, "Stairs") || findComponent(o, "Building")); }
+bool followsPath(const Object& o) { return !o.components.empty() && (findComponent(o, "Road") || findComponent(o, "Row") || findComponent(o, "River") || findComponent(o, "Cut") || findComponent(o, "Blend") || findComponent(o, "Stairs") || partsOf(o)); }
+const Component* partsOf(const Object& o) {
+    auto* building = findComponent(o, "Building");
+    return building ? building : findComponent(o, "Rooms");
+}
+const Component* wholeOf(const Level& level, const Object& o) {
+    auto* own = partsOf(o);
+    auto* above = own && valueOf(*own, "part", 0) > 0 && o.parent >= 0 && !level.objects[size_t(o.parent)].components.empty() ? partsOf(level.objects[size_t(o.parent)]) : nullptr;
+    return above && above->type == own->type ? above : nullptr;
+}
 bool isHole(const Level& level, size_t i) {
     const int above = level.objects[i].parent;
     if (above >= 0 && !level.objects[size_t(above)].components.empty() && findComponent(level.objects[size_t(above)], "Blend"))
@@ -354,10 +363,10 @@ std::vector<LitVertex> pathMesh(const Level& level, std::span<const Matrix> pose
         return blendMesh(level, poses, object);
     if (auto* c = findComponent(o, "Stairs"))
         return stairsMesh(*c, poses[object]);
-    if (auto* c = findComponent(o, "Building")) { // The roof, the glass and the floors of a building take its size and its values.
+    if (auto* c = partsOf(o)) { // The roof, the glass and the floors of a building take its size and its values.
         const auto part = int(valueOf(*c, "part", 0));
-        auto* whole = part && o.parent >= 0 ? findComponent(level.objects[size_t(o.parent)], "Building") : nullptr;
-        return buildingMesh(whole ? *whole : *c, part, poses[whole ? size_t(o.parent) : object]);
+        auto* whole = wholeOf(level, o);
+        return (c->type == "Rooms" ? roomsMesh : buildingMesh)(whole ? *whole : *c, part, poses[whole ? size_t(o.parent) : object]);
     }
     const auto points = pointsOf(level, poses, object);
     if (auto* c = findComponent(o, "River"))
@@ -728,7 +737,102 @@ struct Cloth : Behaviour {
         return &shown;
     }
 };
+struct Driver { // Follows a line with a vehicle: it looks ahead, slows down in bends, and waits for what is in its way.
+    std::vector<Vec3> way;
+    bool loop, stops;
+    float speed, side, back = 0, stuck = 0;
+    int channel;
+    size_t at = 0; // The place on the way that it is next to.
+    bool there = false;
+    Driver(const Components& world, const Component& c, Vec3 from)
+        : loop(valueOf(c, "loop", 1) > 0), stops(valueOf(c, "stops", 1) > 0), speed(valueOf(c, "speed", 12)), side(valueOf(c, "side", 0)), channel(int(valueOf(c, "channel", 0))) {
+        const auto lines = world.find(c.text);
+        if (c.text.empty() || lines.empty())
+            throw std::runtime_error("write the name of the Road, or of an object with the points of the way inside it");
+        std::vector<Vec3> points;
+        for (size_t i = 0; i < world.size(); i++)
+            if (world.object(i).parent == int(lines.front()))
+                points.push_back(world.position(i));
+        if (points.size() < 2)
+            throw std::runtime_error("the way needs 2 or more points");
+        way = pathThrough(points, loop, 1);
+        for (size_t i = 0; i < way.size(); i++)
+            if (length(flat(way[i] - from)) < length(flat(way[at] - from)))
+                at = i;
+    }
+    Vec3 place(size_t i) const { return way[loop ? i % way.size() : std::min(i, way.size() - 1)]; }
+    struct Wish {
+        float ahead = 0, right = 0, brake = 0;
+    };
+    Wish drive(Components& world, size_t self, float now, float reach, float dt) {
+        const auto pose = world.physics().pose(self);
+        const Quat turn{pose.rotation[0], pose.rotation[1], pose.rotation[2], pose.rotation[3]};
+        const auto nose = unit(flat(turn.rotate({0, 0, 1}))), right = Vec3{nose.z, 0, -nose.x};
+        for (size_t k = 0; k < way.size() && length(flat(place(at + 1) - pose.position)) <= length(flat(place(at) - pose.position)); k++) {
+            if (!loop && at + 1 >= way.size())
+                break;
+            at = loop ? (at + 1) % way.size() : at + 1;
+        }
+        there = !loop && at + 2 >= way.size();
+        if (there || (channel && !world.on(channel)))
+            return {0, 0, 1};
+        auto beside = [&](size_t i) {
+            const auto along = unit(flat(place(i + 1) - place(i)), nose);
+            return place(i) + Vec3{along.z, 0, -along.x} * side;
+        };
+        auto step = [&](float meters) { // Places on the way until it is this far from here.
+            size_t k = 1;
+            for (float went = 0; went < meters && k < way.size(); k++)
+                went += length(place(at + k) - place(at + k - 1));
+            return at + k;
+        };
+        const auto to = flat(beside(step(3 + std::abs(now) * .5f)) - pose.position);
+        const float off = std::atan2(dot(to, right), dot(to, nose));
+        // The bend in the way that it needs to brake: how fast it can go there with 4 m/s2 to the side.
+        float most = speed;
+        const float look = 5 + now * now / 8;
+        const size_t end = step(look);
+        for (size_t k = at + 2; k + 2 < end; k += 2) {
+            const auto a = flat(place(k) - place(k - 2)), b = flat(place(k + 2) - place(k));
+            const float bend = std::acos(std::clamp(dot(unit(a, nose), unit(b, nose)), -1.f, 1.f)) / std::max(.5f, (length(a) + length(b)) / 2);
+            const float there0 = std::sqrt(4 / std::max(bend, .001f)), gap = length(flat(place(k) - pose.position));
+            most = std::min(most, std::sqrt(there0 * there0 + 2 * 4 * gap));
+        }
+        if (!loop) {
+            float left = 0;
+            for (size_t k = at; k + 1 < way.size() && left < look; k++)
+                left += length(way[k + 1] - way[k]);
+            most = std::min(most, std::sqrt(2 * 3 * std::max(0.f, left - 1)) + .5f);
+        }
+        if (stops && back <= 0) { // Three rays from its nose along where it will go.
+            const float see = reach + 2 + now * now / 10;
+            const auto along = unit(nose + unit(to, nose), nose);
+            float gap = INFINITY;
+            for (float s : {-.7f, 0.f, .7f})
+                if (auto hit = world.physics().raycast(pose.position + right * s + Vec3{0, .15f, 0}, along, see, 0xffff, self); hit && std::abs(hit->normal.y) < .6f)
+                    gap = std::min(gap, hit->distance - reach);
+            if (world.walker())
+                if (const auto person = world.middle() - pose.position; dot(person, along) > 0 && dot(person, along) < see && std::abs(dot(person, Vec3{along.z, 0, -along.x})) < 1.3f && std::abs(person.y) < 2.5f)
+                    gap = std::min(gap, dot(person, along) - reach);
+            if (gap < INFINITY) {
+                most = std::min(most, gap < 1.5f ? 0 : std::sqrt(2 * 3 * (gap - 1.5f)));
+                if (most < 1)
+                    stuck = 0; // It waits. That is not stuck.
+            }
+        }
+        if (back > 0) {
+            back -= dt;
+            return {-.6f, std::clamp(-off * 2, -1.f, 1.f), 0};
+        }
+        stuck = std::abs(now) < .5f && most > 1 ? stuck + dt : 0;
+        if (stuck > 2.5f)
+            stuck = 0, back = 1.6f;
+        const float more = most - now;
+        return {std::clamp(more * .5f, 0.f, 1.f), std::clamp(off * 1.8f, -1.f, 1.f), most <= 0 ? 1.f : more < -.3f ? std::min(1.f, -more * .6f) : 0.f};
+    }
+};
 struct Drive : Behaviour {
+    std::optional<Driver> driver;
     Vehicle::Settings settings;
     float radius, travel;
     int drives, channel;
@@ -759,14 +863,25 @@ struct Drive : Behaviour {
             wheels.emplace_back(i, Quat::euler(r * (180 / pi)));
         }
         car.emplace(world->physics(), self, all, settings);
+        if (auto* c = findComponent(world->object(self), "Driver"))
+            driver.emplace(*world, *c, world->position(self));
     }
-    void update(float) override {
+    std::vector<float> save() const override { return driver ? std::vector{float(driver->at)} : std::vector<float>{}; }
+    void load(const std::vector<float>& v) override {
+        if (driver && v[0] >= 0 && v[0] < float(driver->way.size()))
+            driver->at = size_t(v[0]);
+    }
+    void update(float dt) override {
         const bool mine = world->riding() == self;
         const auto stick = mine && (!channel || world->on(channel)) ? world->stick() : Vec3{};
         const float now = car->speed();
         // Back first brakes, then goes back.
         const bool stops = stick.z != 0 && stick.z * now < -1;
-        car->drive(stops ? 0 : stick.z, stick.x / (1 + std::abs(now) / 25), stops ? std::abs(stick.z) : 0, !mine || world->held(Act::Jump) ? 1.f : 0.f);
+        if (driver && !mine && !world->hidden().contains(self)) {
+            const auto wish = driver->drive(*world, self, now, world->object(self).transform.scale.z / 2, dt);
+            car->drive(wish.ahead, wish.right, wish.brake, wish.brake >= 1 && std::abs(now) < .5f ? 1.f : 0.f);
+        } else
+            car->drive(stops ? 0 : stick.z, stick.x / (1 + std::abs(now) / 25), stops ? std::abs(stick.z) : 0, !mine || world->held(Act::Jump) ? 1.f : 0.f);
         const auto poses = car->wheels();
         const auto size = world->object(self).transform.scale;
         for (size_t k = 0; k < wheels.size(); k++) {
@@ -824,7 +939,7 @@ std::vector<ComponentType> surfaceTypes() {
          Needs::Nothing,
          makeBehaviour<River>},
         {"Glass",
-         "One can see through this object, and it bends what is behind it. The color is that of its material, and a rough material is frosted glass. It casts no shadow. In the views of the lighting it is solid",
+         "One can see through this object, and it bends what is behind it. The color is that of its material, and a rough material is frosted glass. Its shadow in the sun is light of its color, unless Cast shadow is off. In the views of the lighting it is solid",
          {{"clear", .95f, 0, 1, false, "0: solid. 1: only its mirror light shows"},
           {"bend", .1f, 0, 10, false, "Meters that the light goes in it. A window .02, a ball as large as itself"}},
          Needs::Nothing,
@@ -861,6 +976,22 @@ std::vector<ComponentType> surfaceTypes() {
           {"pitch", 35, 0, 70, false, "Degrees that the roof is steep. 0: flat"},
           {"door", 1, 0, 1, true, "In the middle of the front"},
           {"stairs", 1, 0, 1, true, "From floor to floor, when there is room for them"},
+          {"rail", 0, 0, 3, false, "Meters that a railing is high, beside the holes for the stairs and around a flat roof. 0: none"},
+          {"round", 0, 0, 1, true, "A tower: the walls go around, and a steep roof is a cone"},
+          {"tile", 2, .05f, 1000, false, "Meters that the picture of the material covers"}},
+         Needs::Still,
+         makeBehaviour<Still>},
+        {"Rooms",
+         "A dungeon in the box of this object: rooms with corridors, other ones for each seed. One can walk from each room to each other one, and there is always one in the middle. Add floor and ceiling in the Inspector makes objects inside this one for them, each with its own material. With a Fixed body one can go in",
+         {{"part", 0, 0, 2, true, "Those other than Walls take the values and the size of the rooms that they are in", "Walls\0Floor\0Ceiling\0"},
+          {"seed", 1, 0, 100000, true, "Another number, other rooms"},
+          {"rooms", 8, 1, 200, true, "How many, when there is place for them"},
+          {"smallest", 3, 1, 50, true, "Squares that a room is wide, at least"},
+          {"largest", 6, 1, 50, true, "Squares that a room is wide, at most"},
+          {"corridor", 1, 1, 10, true, "Squares that a corridor is wide"},
+          {"door", 1, 0, 1, true, "A way in, in the middle of the front, which is against its blue axis"},
+          {"loops", .25f, 0, 2, false, "More corridors than it needs, as a part of the rooms, so that there are ways around"},
+          {"square", 2, .25f, 50, false, "Meters. All walls stand on a floor of such squares"},
           {"tile", 2, .05f, 1000, false, "Meters that the picture of the material covers"}},
          Needs::Still,
          makeBehaviour<Still>},
@@ -876,6 +1007,16 @@ std::vector<ComponentType> surfaceTypes() {
           {"drift", .3f, 0, 20, false, "How fast it moves"}},
          Needs::Nothing,
          makeBehaviour<Still>},
+        {"SoundGroup",
+         "The sounds of this object and of those below it, together: how loud and how dull they are. Groups can be in groups",
+         {{"volume", 1, 0, 1, false, ""},
+          {"dull", 0, 0, 1, false, "1: as behind a thick wall, or under water"},
+          {"channel", 0, 0, 64, true, "Volume and dull are only so while this channel is on. 0: always"},
+          {"seconds", .5f, 0, 60, false, "Of a change"}},
+         Needs::Nothing,
+         makeBehaviour<Still>,
+         "",
+         true},
         {"Echo",
          "A room, a cave or a church sounds like one: while the player is in the object's box, the sounds around come back from its walls. Of boxes in each other, the smallest counts. The box does not show",
          {{"seconds", 1.5f, .1f, 10, false, "Until the echo is gone. A living room .4, a hall 2, a cathedral 6"},
@@ -917,6 +1058,16 @@ std::vector<ComponentType> surfaceTypes() {
                     {"channel", 0, 0, 64, true, "The motor only runs while this channel is on. 0: always"}},
          .needs = Needs::Solid,
          .make = makeBehaviour<Drive>,
+         .text = true},
+        {.name = "Driver",
+         .help = "Drives the Vehicle of this object along a Road, or along the points inside another object. It slows down in bends, waits behind others and for the player, and gets out when it is stuck. A player who rides in it drives. Text: the name of the Road",
+         .fields = {{"speed", 12, 1, 100, false, "The most, in meters per second"},
+                    {"side", 0, -50, 50, false, "Meters to the right of the middle of the road. Below 0: to the left"},
+                    {"loop", 1, 0, 1, true, "After the last point it goes on to the first one. If not, it stops there"},
+                    {"stops", 1, 0, 1, true, "It waits for what is in its way"},
+                    {"channel", 0, 0, 64, true, "It only drives while this channel is on. 0: always"}},
+         .needs = Needs::Solid,
+         .make = makeBehaviour<Still>,
          .text = true},
         {"Decal",
          "Puts the picture of this object's material on all that is in its box: dirt, a sign, blood, a hole. It shines along its blue axis",

@@ -9,9 +9,14 @@
 namespace engine {
 namespace {
 constexpr size_t many = SIZE_MAX;
-enum What { SeesFoe, KnowsFoe, Odd, Near, Weak, Hurt, Channel, NoteLeast, KeptLeast, FarHome, Chance, Friends, Attacked };
+enum What { SeesFoe, KnowsFoe, Odd, Near, Weak, Hurt, Channel, NoteLeast, KeptLeast, FarHome, Chance, Friends, Attacked, Touched, PlayerNear, Key, Gone, Clock };
 enum By { Same, FoeNear, Health, Note, Rested, Luck, Company };
 enum To { ToFoe, ToOdd, ToHome, ToObject };
+constexpr const char* truths = "Sees its foe\0Knows of a foe\0Something is odd\0Foe is nearer than\0Health is below\0Was hurt in the last\0Channel is on\0Note is at least\0Kept number is at least\0Is farther from home than\0By chance\0Friends near, at least\0Friends that attack its foe, at least\0"
+                               "The player touches it\0The player is nearer than\0Key is down\0An object is gone\0Seconds of play are at least\0";
+const ComponentType::Field truthField{"what", 0, 0, 17, true, "What must be true", truths}, notField{"not", 0, 0, 1, true, "True when it is not so"},
+    truthValue{"value", 1, -1e6f, 1e6f, false, "Meters, seconds, percent, a number or a channel. Key: 1 Use, 2 Attack, 3 Jump, 4 Dash, 5 Reload, 6 Aim, 7 Crouch"};
+constexpr const char* truthText = "Name of the note, of the kept number or of the object. For The player is nearer than: empty means this one";
 const ComponentType::Field speedField{"speed", 1.5f, 0, 50, false, "Meters per second"};
 } // namespace
 const std::vector<Brain::Kind>& Brain::kinds() {
@@ -21,11 +26,10 @@ const std::vector<Brain::Kind>& Brain::kinds() {
         {"best", "Best score", "Does the child with the highest score. Put each child in a Score", nullptr, many, {}},
         {"random", "One by chance", "Chooses one child, and stays with it until that ends", nullptr, many, {}},
         {"together", "All at once", "Does all its children in the same step. It ends with the first one", nullptr, many, {}},
-        {"if", "If", "Does its child while this is true. Without a child, it works or fails at once", "Name of the note or of the kept number", 1,
-         {{"what", 0, 0, 12, true, "What must be true",
-           "Sees its foe\0Knows of a foe\0Something is odd\0Foe is nearer than\0Health is below\0Was hurt in the last\0Channel is on\0Note is at least\0Kept number is at least\0Is farther from home than\0By chance\0Friends near, at least\0Friends that attack its foe, at least\0"},
-          {"value", 1, -1e6f, 1e6f, false, "Meters, seconds, percent, a number or a channel"},
-          {"not", 0, 0, 1, true, "True when it is not so"}}},
+        {"rules", "Rules", "Does all its children, each for itself, and never ends. Put each one in a When. A file that begins with this is for the component Rules", nullptr, many, {}},
+        {"when", "When", "Waits until this becomes true. Then it does its children in order, also when one of them fails, and waits for the next time", truthText, many,
+         {truthField, truthValue, notField, {"times", 0, 0, 1000, true, "How often. 0: always"}}},
+        {"if", "If", "Does its child while this is true. Without a child, it works or fails at once", truthText, 1, {truthField, truthValue, notField}},
         {"score", "Score", "How good its child is now, for Best score. One Score in another: both count", "Name of the note", 1,
          {{"by", 0, 0, 6, true, "What changes the score", "Always the same\0Meters to its foe\0Health in percent\0A note\0Seconds since it did this\0Chance\0Friends near\0"},
           {"low", 0, -1e6f, 1e6f, false, "At this value the score is 0"},
@@ -63,6 +67,17 @@ const std::vector<Brain::Kind>& Brain::kinds() {
         {"say", "Say", "Shows words over it", "Words", 0, {{"seconds", 2, .1f, 60, false, "Seconds"}}},
         {"channel", "Channel", "Turns a channel on or off", nullptr, 0, {{"channel", 1, 1, 64, true, "The same number as in a Press or Switch"}, {"on", 1, 0, 1, true, "On"}}},
         {"note", "Note", "Remembers a number. If and Score use it", "Name", 0, {{"value", 1, -1e6f, 1e6f, false, "The number"}, {"add", 0, 0, 1, true, "Adds it to what the note has"}}},
+        {"brain", "Another brain", "What another .brain file does, in this place. Many brains can share it", "Name of a file in the same folder, without .brain", 0, {}},
+        {"number", "Kept number", "Changes a number that texts show and that goes along to the next level: coins, keys, points", "Name of the number", 0,
+         {{"value", 1, -1e6f, 1e6f, false, "The number"}, {"add", 1, 0, 1, true, "Adds it to what is there"}}},
+        {"show", "Show or hide", "Shows or hides objects, with their bodies", "Name of the objects. Empty: this one", 0, {{"on", 1, 0, 1, true, "They show"}}},
+        {"move", "Move an object", "Moves objects by this much, and works when they are there", "Name of the objects. Empty: this one", 0,
+         {{"x", 0, -1e5f, 1e5f, false, "Meters"}, {"y", 0, -1e5f, 1e5f, false, "Meters"}, {"z", 0, -1e5f, 1e5f, false, "Meters"}, {"seconds", 1, 0, 3600, false, "How long it takes"}}},
+        {"copy", "Make a copy", "Puts one more of an object at this one, or at its own place", "Name of the object", 0, {{"here", 1, 0, 1, true, "At this object"}}},
+        {"sound", "Play a sound", "Plays the sound of an object", "Name of the objects. Empty: this one", 0, {{"volume", 1, 0, 1, false, "0 ends it"}}},
+        {"harm", "Hurt or heal", "Takes health off objects or the player", "Name of the objects, or player", 0, {{"amount", 10, -1e5f, 1e5f, false, "Below 0 it heals"}}},
+        {"game", "Begin again or quit", "This level anew, a new game, or the end of the game", nullptr, 0, {{"does", 0, 0, 2, true, "What it does", "This level anew\0A new game\0Quit the game\0"}}},
+        {"bring", "Bring the player", "The player goes to an object", "Name of the object. Empty: the last checkpoint", 0, {}},
         {"use", "Use a place", "Goes to a free object with a Spot, and does there what the Spot says", "Name of the objects. Empty: any", 0,
          {speedField, {"within", 30, 1, 10000, false, "Meters to look for one"}}},
     };
@@ -202,6 +217,28 @@ void Brain::save(const std::filesystem::path& file) const {
     parse(out, file.filename().string());
     writeFile(file, out);
 }
+Brain Brain::flat(const std::filesystem::path& file, std::vector<size_t>* places, int deep) const {
+    if (deep > 8)
+        throw std::runtime_error(file.filename().string() + ": this brain is inside itself");
+    Brain out;
+    for (auto& n : nodes) {
+        if (places)
+            places->push_back(out.nodes.size());
+        if (n.kind != "brain") {
+            out.nodes.push_back(n);
+            continue;
+        }
+        if (n.text.empty() || n.text.find_first_of("/\\:") != std::string::npos)
+            throw std::runtime_error(file.filename().string() + ": write the name of a brain in the same folder");
+        const auto path = file.parent_path() / (n.text + ".brain");
+        auto inner = load(path).flat(path, nullptr, deep + 1);
+        for (auto& one : inner.nodes)
+            one.depth += n.depth, out.nodes.push_back(std::move(one));
+        if (out.nodes.size() > 10000)
+            throw std::runtime_error(file.filename().string() + ": too many parts");
+    }
+    return out;
+}
 const std::vector<Brain::Ready>& Brain::ready() {
     static const std::vector<Ready> all{
         {"Guard", "Walks around, looks at noises, hunts and hits foes, and searches when it lost them",
@@ -281,6 +318,15 @@ first "Pack hunter"
     search "" speed 4
   wander "" radius 10
 )"},
+        {"Rules", "What happens in a level, without a character: a door for three coins, and words at the start",
+         R"(brain 1
+rules "Rules"
+  when "Three coins" what 8 value 3 times 1
+    channel "" channel 1
+    say "The door is open" seconds 3
+  when "It begins" what 17 value 0 times 1
+    say "Find three coins" seconds 4
+)"},
         {"Companion", "Stays with the object named Leader, or the player, and helps in a fight",
          R"(brain 1
 first "Companion"
@@ -292,6 +338,19 @@ first "Companion"
 )"},
     };
     return all;
+}
+std::set<std::string> movedNames(const Level& level) {
+    std::set<std::string> out, files;
+    for (auto& o : level.objects)
+        for (auto& c : o.components)
+            if ((c.type == "Brain" || c.type == "Rules") && !c.file.empty() && files.insert(c.file).second)
+                try {
+                    for (auto& n : Brain::load(c.file).flat(c.file).nodes)
+                        if (n.kind == "move")
+                            out.insert(n.text);
+                } catch (const std::exception&) { // The component tells it.
+                }
+    return out;
 }
 int Minds::team(size_t who) const {
     auto it = teams.find(who);
@@ -477,7 +536,10 @@ struct Thinker : Behaviour {
     using Mind = Minds::Mind;
     Brain brain;
     std::vector<std::vector<size_t>> below; // The children of each part.
-    std::vector<std::string> names;         // Between the commas of its text.
+    std::vector<size_t> places;             // Of the parts of its own file, without those of other brains.
+    std::vector<std::string> notes;         // That it uses.
+    bool rules;                             // It does not walk: the component Rules.
+    std::map<size_t, int> touching;
     struct Run {
         size_t count = 0; // Of the last step that it was in.
         Result was = Mind::No;
@@ -500,17 +562,26 @@ struct Thinker : Behaviour {
     Particles shots;
     float shine = 0;
     std::string doing;
-    explicit Thinker(const Component& c) : far(c.values.at("far")), shows(c.values.at("shows") > 0) {
+    explicit Thinker(const Component& c) : rules(c.type == "Rules"), far(rules ? 0 : c.values.at("far")), shows(!rules && c.values.at("shows") > 0) {
         if (c.file.empty())
             throw std::runtime_error("Choose the .brain file, or make one in Tools > Brain.");
-        brain = Brain::load(c.file);
+        const auto own = Brain::load(c.file);
+        if (own.rules() != rules)
+            throw std::runtime_error(rules ? "This brain is for a character. One for Rules begins with the part Rules." : "This file has rules. Use it with the component Rules.");
+        brain = own.flat(c.file, &places);
+        for (auto& n : brain.nodes)
+            if (const bool asks = (n.kind == "if" || n.kind == "when") && What(int(n.values[0])) == NoteLeast; asks || n.kind == "note" || (n.kind == "score" && By(int(n.values[0])) == Note))
+                if (std::ranges::find(notes, n.text) == notes.end())
+                    notes.push_back(n.text);
         for (size_t i = 0; i < brain.nodes.size(); i++)
             below.push_back(brain.children(i));
         runs.resize(brain.nodes.size());
         shots.glow = 3;
     }
     void start() override {
-        legs.start(*world, self), home = world->position(self), random.seed(unsigned(self + 1));
+        if (!rules)
+            legs.start(*world, self);
+        home = world->position(self), random.seed(unsigned(self + 1));
         all = world->minds();
         if (std::none_of(world->object(self).components.begin(), world->object(self).components.end(), [](auto& c) { return c.type == "Senses"; }))
             all->minds[self]; // Blind and deaf, but it can walk and have notes.
@@ -519,8 +590,31 @@ struct Thinker : Behaviour {
         if (all)
             all->covers.erase(self);
     }
-    std::vector<float> save() const override { return {home.x, home.y, home.z}; }
-    void load(const std::vector<float>& v) override { home = {v.at(0), v.at(1), v.at(2)}; }
+    void touch(size_t other, bool begin) override { touching[other] += begin ? 1 : -1; }
+    std::vector<float> save() const override { // Its home, its notes, and what each When waits for.
+        std::vector<float> out{home.x, home.y, home.z};
+        const auto& mine = all->minds[self].notes;
+        for (auto& n : notes)
+            out.push_back(mine.contains(n) ? mine.at(n) : 0);
+        for (size_t i = 0; i < runs.size(); i++)
+            if (brain.nodes[i].kind == "when")
+                out.push_back(float(runs[i].point)), out.push_back(float(runs[i].has) + (runs[i].left > 0 ? 2.f : 0.f)), out.push_back(float(runs[i].at));
+            else if (brain.nodes[i].kind == "move") // How far it is on its way.
+                out.push_back(runs[i].time), out.push_back(runs[i].to.x), out.push_back(runs[i].was == Mind::Goes && runs[i].count == count);
+        return out;
+    }
+    void load(const std::vector<float>& v) override {
+        home = {v.at(0), v.at(1), v.at(2)};
+        size_t k = 3;
+        for (auto& n : notes)
+            if (k < v.size())
+                mind().notes[n] = v[k++];
+        for (size_t i = 0; i < runs.size(); i++)
+            if (brain.nodes[i].kind == "when" && k + 2 < v.size())
+                runs[i].was = Mind::Goes, runs[i].count = count, runs[i].point = size_t(v[k]), runs[i].has = int(v[k + 1]) & 1, runs[i].left = float(int(v[k + 1]) / 2), runs[i].at = size_t(v[k + 2]), k += 3;
+            else if (brain.nodes[i].kind == "move" && k + 2 < v.size())
+                runs[i].time = v[k], runs[i].to.x = v[k + 1], runs[i].was = v[k + 2] > 0 ? Mind::Goes : Mind::No, runs[i].count = count, k += 3;
+    }
     const Particles* particles() override { return shine > 0 ? &shots : nullptr; }
     Mind& mind() { return all->minds[self]; }
     Vec3 at() const { return world->position(self); }
@@ -592,6 +686,12 @@ struct Thinker : Behaviour {
             return r.has;
         case Friends: return friendsNear(*world, self, 15) >= int(value);
         case Attacked: return m.foe && others(all->attackers[*m.foe]) >= int(value);
+        case Touched: return touching.contains(player) && touching.at(player) > 0;
+        case PlayerNear: // To the named one, or to itself.
+            return n.text.empty() ? Behaviour::away() < value : std::ranges::any_of(world->find(n.text), [&](size_t i) { return there(*world, i) && world->nearest(world->position(i)) < value; });
+        case Key: return value >= 1 && value <= float(Act::Count) && world->held(Act(int(value) - 1));
+        case Gone: return std::ranges::none_of(world->find(n.text), [&](size_t i) { return there(*world, i); });
+        case Clock: return all->now >= value;
         }
         return false;
     }
@@ -822,6 +922,11 @@ struct Thinker : Behaviour {
             tell(s.channel, !ends), used = ends ? 0 : s.channel, usedAt = count;
         return ends ? Mind::Works : Mind::Goes;
     }
+    std::vector<Vec3> wanted; // Where the copies that it asked for go.
+    void made(size_t object) override {
+        if (!wanted.empty())
+            world->bring(object, wanted.front()), wanted.erase(wanted.begin());
+    }
     int used = 0; // The channel of the Spot that it uses.
     size_t usedAt = 0;
     void tell(int channel, bool on) {
@@ -831,6 +936,51 @@ struct Thinker : Behaviour {
     Result task(const Brain::Node& n, Run& r, float dt) {
         auto& m = mind();
         auto& k = n.kind;
+        if (k == "number") {
+            world->keep(n.text, (n.get("add") > 0 ? world->kept(n.text) : 0) + n.get("value"));
+            return Mind::Works;
+        }
+        if (k == "copy") {
+            const auto of = world->find(n.text);
+            if (of.empty())
+                return Mind::Fails;
+            wanted.push_back(n.get("here") > 0 ? at() : world->position(of.front())), world->copy(of.front());
+            return Mind::Works;
+        }
+        if (k == "game")
+            return world->ask(Components::Ask(1 + int(n.get("does")))), Mind::Works;
+        if (k == "bring") {
+            const auto to = n.text.empty() ? std::vector<size_t>{} : world->find(n.text);
+            if (n.text.empty())
+                world->sendBack();
+            else if (!to.empty())
+                world->place(world->position(to.front()));
+            return n.text.empty() || !to.empty() ? Mind::Works : Mind::Fails;
+        }
+        if (k == "harm" && n.text == "player")
+            return world->hurt(player, n.get("amount"), at()), Mind::Works;
+        if (k == "show" || k == "move" || k == "sound" || k == "harm") {
+            const auto of = n.text.empty() ? std::vector<size_t>{self} : world->find(n.text);
+            if (of.empty())
+                return Mind::Fails;
+            const float part = k == "move" ? std::min(1.f, n.get("seconds") > 0 ? (r.time + dt) / n.get("seconds") : 1.f) : 1;
+            for (auto i : of) {
+                if (k == "show")
+                    world->show(i, n.get("on") > 0);
+                else if (k == "sound")
+                    world->play(i, n.get("volume"));
+                else if (k == "harm")
+                    world->hurt(i, n.get("amount"), at());
+                else if (world->object(i).body != Body::Dynamic) {
+                    const auto& t = world->object(i).transform;
+                    world->move(i, t.position + Vec3{n.get("x"), n.get("y"), n.get("z")} * (part - r.to.x), t.rotation);
+                }
+            }
+            r.to.x = part;
+            return part < 1 ? Mind::Goes : Mind::Works;
+        }
+        if (rules && (k == "go" || k == "patrol" || k == "wander" || k == "attack" || k == "circle" || k == "cover" || k == "flee" || k == "search" || k == "look" || k == "use"))
+            return Mind::Fails; // It does not walk.
         if (k == "go") {
             std::optional<Vec3> to;
             switch (To(int(n.get("to")))) {
@@ -948,6 +1098,23 @@ struct Thinker : Behaviour {
             for (size_t c = 0; c < below[i].size(); c++)
                 if (const auto one = child(c); !c)
                     out = one;
+        } else if (k == "rules") {
+            for (size_t c = 0; c < below[i].size(); c++)
+                child(c);
+            out = Mind::Goes;
+        } else if (k == "when") { // has: it was true. left: it does its children. point: how often it did.
+            Run asked;
+            const bool now = holds(n, asked, true) != (n.get("not") > 0);
+            if (now && !r.has && r.left <= 0 && (n.get("times") <= 0 || float(r.point) < n.get("times")))
+                r.left = 1, r.at = 0, r.point++;
+            r.has = now;
+            if (r.left > 0) {
+                while (r.at < below[i].size() && child(r.at) != Mind::Goes)
+                    r.at++;
+                if (r.at >= below[i].size())
+                    r.left = 0;
+            }
+            out = Mind::Goes;
         } else if (k == "if") {
             if (holds(n, r, fresh) != (n.get("not") > 0))
                 out = only();
@@ -988,12 +1155,14 @@ struct Thinker : Behaviour {
         think(0, span);
         if (used && usedAt != count) // Something took it away from there.
             tell(std::exchange(used, 0), false);
-        if (!moved)
+        if (!moved && !rules)
             legs.rest(*world, self);
         auto& m = mind();
-        m.nodes.resize(runs.size());
-        for (size_t i = 0; i < runs.size(); i++)
-            m.nodes[i] = runs[i].count == count ? runs[i].was : Mind::No;
+        if (rules && std::ranges::any_of(world->object(self).components, [](auto& c) { return c.type == "Brain"; }))
+            return; // AQUA shows that one.
+        m.nodes.resize(places.size());
+        for (size_t k = 0; k < places.size(); k++)
+            m.nodes[k] = runs[places[k]].count == count ? runs[places[k]].was : Mind::No;
         if (shows)
             world->label(at() + Vec3{0, world->object(self).transform.scale.y / 2 + .3f, 0}, doing, {.8f, .9f, 1}, 16);
     }
@@ -1018,6 +1187,8 @@ std::vector<ComponentType> mindTypes() {
             {"Brain", "Decides what a character does, with the tree of a .brain file. Tools > Brain edits it. Add Senses, so that it knows what is around it.",
              {{"far", 60, 0, 100000, false, "Farther than this from the player, it thinks four times less often. 0: never less"}, {"shows", 0, 0, 1, true, "What it does shows over it"}},
              Needs::Still, makeBehaviour<Thinker>, ".brain", false, false, true},
+            {"Rules", "What happens in this level, without code: when something becomes true, it does things. A .brain file that begins with Rules. Tools > Brain edits it.",
+             {}, Needs::Nothing, makeBehaviour<Thinker>, ".brain"},
             {"Spot", "A place where a character with a Brain does something: a bench, a bar, a workbench. One at a time. It looks along the blue axis of this object.",
              {{"low", 4, 0, 3600, false, "Seconds that it stays, at least"}, {"high", 9, 0, 3600, false, "Seconds that it stays, at most"}, {"channel", 0, 0, 64, true, "On while somebody uses it. 0: none"}},
              Needs::Nothing, makeBehaviour<Spot>, "", true}};

@@ -8,6 +8,7 @@
 #include <engine/navigation.hpp>
 #include <engine/brain.hpp>
 #include <engine/make.hpp>
+#include <engine/playtest.hpp>
 #include <engine/math.hpp>
 #include <engine/story.hpp>
 #include <engine/studio.hpp>
@@ -18,6 +19,7 @@
 #include <fstream>
 #include <iostream>
 #include <numeric>
+#include <ranges>
 using namespace engine;
 namespace fs = std::filesystem;
 #define CHECK(x)                                                                                             \
@@ -1771,6 +1773,52 @@ static int waterClothAndWheels() {
         std::cout << "slack rope lowest " << low << ", pieces on the floor " << lying << ", weight at " << slack.pose(1).position.x << "\n";
         CHECK(low > -.01f && lying > 3)
     }
+    { // Two cars drive a round by themselves. The second one waits behind a wall that goes away, and nobody leaves the road.
+        Level l;
+        l.objects = {thing("Floor", {0, -.5f, 0}, {800, 1, 800}, Body::Fixed), thing("Ring", {}, {1, 1, 1}, Body::None)};
+        for (int k = 0; k < 8; k++) {
+            auto point = thing("Point", {40 * std::cos(float(k) * pi / 4), 0, 60 * std::sin(float(k) * pi / 4)}, {1, 1, 1}, Body::None);
+            point.parent = 1, l.objects.push_back(point);
+        }
+        std::vector<size_t> cars;
+        for (float z : {0.f, 12.f}) {
+            cars.push_back(l.objects.size());
+            auto car = thing("Car", {40, 1.1f, z}, {1.8f, .6f, 4}, Body::Dynamic, {values("Vehicle", {{"speed", 30}}), {.type = "Driver", .values = {{"speed", 14}}, .text = "Ring"}});
+            car.mass = 1200;
+            l.objects.push_back(car);
+            for (Vec3 at : {Vec3{-.5f, -.5f, .35f}, {.5f, -.5f, .35f}, {-.5f, -.5f, -.35f}, {.5f, -.5f, -.35f}}) {
+                auto wheel = thing("Wheel", at, {.4f, 1.1f, .17f}, Body::None);
+                wheel.parent = int(cars.back()), l.objects.push_back(wheel);
+            }
+        }
+        const size_t wall = l.objects.size();
+        l.objects.push_back(thing("Wall", {35, 1, 32}, {14, 2, 1}, Body::Fixed));
+        Physics sim(l);
+        Components parts(l, sim);
+        std::vector<Vec3> ring;
+        for (int k = 0; k < 8; k++)
+            ring.push_back(l.objects[size_t(2 + k)].transform.position);
+        ring = pathThrough(ring, true, .5f);
+        float off = 0, most = 0, turned[2]{};
+        play(parts, 60 * 6, [] {});
+        const float near0 = length(flat(sim.pose(cars[1]).position - Vec3{35, 0, 32})), gap = length(flat(sim.pose(cars[0]).position - sim.pose(cars[1]).position));
+        std::cout << "cars before a wall: " << near0 << " m from it, " << gap << " m between them, " << length(sim.pose(cars[1]).velocity) << " m/s\n";
+        CHECK(length(sim.pose(cars[1]).velocity) < .5f && length(sim.pose(cars[0]).velocity) < .5f && near0 > 2 && near0 < 9 && gap > 4 && gap < 9)
+        parts.show(wall, false);
+        float before[2]{};
+        for (int c : {0, 1})
+            before[c] = std::atan2(sim.pose(cars[size_t(c)]).position.z / 60, sim.pose(cars[size_t(c)]).position.x / 40);
+        play(parts, 60 * 45, [&] {
+            for (int c : {0, 1}) {
+                const auto pose = sim.pose(cars[size_t(c)]);
+                const float now = std::atan2(pose.position.z / 60, pose.position.x / 40);
+                turned[c] += wrap(now - std::exchange(before[c], now)), most = std::max(most, length(pose.velocity));
+                off = std::max(off, std::ranges::min(ring | std::views::transform([&](Vec3 p) { return length(flat(p - pose.position)); })));
+            }
+        });
+        std::cout << "cars around the ring " << turned[0] / (2 * pi) << " and " << turned[1] / (2 * pi) << " times, at most " << off << " m off the line and " << most << " m/s\n";
+        CHECK(turned[0] > 2 * pi && turned[1] > 2 * pi && off < 2 && most > 9 && most < 16)
+    }
     { // A car stands on its wheels, drives, steers, brakes and stays where it is.
         Level l;
         auto car = thing("Car", {0, 1.2f, 0}, {1.8f, .6f, 4}, Body::Dynamic, {values("Vehicle", {{"speed", 20}})});
@@ -1935,6 +1983,7 @@ static int limbs(const fs::path& assets) {
             big.rest[i].move = above.rotate(big.rest[i].move * 2.f), big.rest[i].turn = unit(above * big.rest[i].turn * own[i]);
         }
         big.clips.clear();
+        const auto plain = big.names;
         for (auto& n : big.names)
             n = "mixamorig:" + n;
         auto& arm = big.rest[node("l_arm")].turn;
@@ -1950,6 +1999,30 @@ static int limbs(const fs::path& assets) {
         }
         std::cout << "A clip of another character is " << worst << " m off, its arm " << arms << "\n";
         CHECK(worst < .002f && arms < .002f)
+        // The same from characters that name their bones another way.
+        for (std::map<std::string, std::string> words : {std::map<std::string, std::string>{{"hips", "pelvis"}, {"spine", "spine_01"}, {"head", "head"}, {"arm", "upperarm_?"}, {"fore", "lowerarm_?"}, {"hand", "hand_?"}, {"thigh", "thigh_?"}, {"shin", "calf_?"}, {"foot", "foot_?"}},
+                                                         {{"hips", "mixamorig:Hips"}, {"spine", "mixamorig:Spine"}, {"head", "mixamorig:Head"}, {"arm", "mixamorig:#Arm"}, {"fore", "mixamorig:#ForeArm"}, {"hand", "mixamorig:#Hand"}, {"thigh", "mixamorig:#UpLeg"}, {"shin", "mixamorig:#Leg"}, {"foot", "mixamorig:#Foot"}},
+                                                         {{"hips", "Bip01 Pelvis"}, {"spine", "Bip01 Spine"}, {"head", "Bip01 Head"}, {"arm", "Bip01 $ UpperArm"}, {"fore", "Bip01 $ Forearm"}, {"hand", "Bip01 $ Hand"}, {"thigh", "Bip01 $ Thigh"}, {"shin", "Bip01 $ Calf"}, {"foot", "Bip01 $ Foot"}},
+                                                         {{"hips", "J_Bip_C_Hips"}, {"spine", "J_Bip_C_Chest"}, {"head", "J_Bip_C_Head"}, {"arm", "DEF-upper_arm.$"}, {"fore", "DEF-forearm.$"}, {"hand", "DEF-hand.$"}, {"thigh", "J_Bip_$_UpperLeg"}, {"shin", "J_Bip_$_LowerLeg"}, {"foot", "DEF-foot.$"}}}) {
+            auto strange = big;
+            strange.clips.clear();
+            for (size_t i = 0; i < plain.size(); i++) {
+                const bool left = plain[i].starts_with("l_"), right = plain[i].starts_with("r_");
+                auto it = words.find(left || right ? plain[i].substr(2) : plain[i]);
+                auto& n = strange.names[i] = it == words.end() ? "thing " + std::to_string(i) : it->second;
+                for (auto [sign, word] : {std::pair{'?', left ? "l" : "r"}, {'$', left ? "L" : "R"}, {'#', left ? "Left" : "Right"}})
+                    if (const auto at = n.find(sign); at != std::string::npos)
+                        n.replace(at, 1, word);
+            }
+            strange.clips = strange.borrow(*rig);
+            const Motion walks{{{"walk", 1, 0, true, .55f, 1}}};
+            const auto a = big.solve(walks), b = strange.solve(walks);
+            float off = 0;
+            for (auto name : {"hips", "head", "l_shin", "l_foot", "r_foot", "r_fore"})
+                off = std::max(off, length(place(a[node(name)]) - place(b[node(name)])));
+            std::cout << "with the names of " << strange.names[node("l_shin")] << ": " << off << " m off\n";
+            CHECK(off < .002f)
+        }
         const auto copy = (fs::temp_directory_path() / "aqua-hero.glb").string();
         fs::copy_file(file, copy, fs::copy_options::overwrite_existing);
         fs::remove(Rig::borrowedFile(copy));
@@ -2123,6 +2196,32 @@ static int voices(const std::string& assets) {
     const float again = run(60, 0).second;
     std::cout << "Music " << alone << ", while someone speaks " << under << ", and then " << again << ". The voice is " << voice << "\n";
     CHECK(alone > .3f && std::abs(under / alone - .3f) < .03f && std::abs(again - alone) < .01f && std::abs(voice - .26f) < .03f && parts.voice(2) == 0)
+    { // A group makes the music softer with a channel, and with a number that a Slider can change. Not what is beside it.
+        Level g;
+        g.objects = {thing("All", {}, {1, 1, 1}, Body::None, {{.type = "SoundGroup", .values = {{"volume", .5f}, {"channel", 2}, {"seconds", 0}}, .text = "loud.music"}}), thing("Inner", {}, {1, 1, 1}, Body::None, {{.type = "SoundGroup", .values = {{"dull", 1}, {"seconds", 0}}}}), thing("Music", {}, {1, 1, 1}, Body::None),
+                     thing("Beside", {}, {1, 1, 1}, Body::None)};
+        g.objects[2].sound = g.objects[3].sound = {file, SoundSource::Start::Script, true, 1, 1, 0};
+        auto loud = [&](int which, bool channel, float kept, int parent) {
+            g.objects[2].parent = parent;
+            Physics still(g);
+            Components world(still);
+            Sounds mixer(g, false);
+            world.keep("loud.music", kept), channel ? world.send(2, true) : void(), world.play(size_t(which));
+            std::vector<float> wave;
+            float most = 0;
+            for (int i = 0; i < 20; i++) {
+                world.step(1 / 60.f), mixer.update(world, still.matrices(), ear), wave.assign(735 * 2, 0), mixer.mix(wave.data(), 735);
+                for (float x : wave)
+                    most = i > 9 ? std::max(most, x) : 0;
+            }
+            return most;
+        };
+        const float all = loud(2, false, 1, 0), half = loud(2, true, 1, 0), less = loud(2, true, .5f, 0), beside = loud(3, true, .5f, 0);
+        g.objects[1].parent = 0;
+        const float dull = loud(2, false, 1, 1);
+        std::cout << "Group: " << all << ", with its channel " << half << ", and half of that " << less << ". Beside " << beside << ", dull " << dull << "\n";
+        CHECK(all > .3f && std::abs(half / all - .5f) < .02f && std::abs(less / all - .25f) < .02f && std::abs(beside - all) < .01f && dull < all * .9f && dull > all * .5f)
+    }
     { // The mouth finds its shape, opens with the voice and closes after it.
         Level face;
         face.objects = importGltf(assets + "/face.glb");
@@ -2217,6 +2316,32 @@ static int shapes() {
         Physics sim(l);
         const auto door = sim.raycast({0, 1, -8}, {0, 0, 1}, 20), wall = sim.raycast({1.2f, 1, -8}, {0, 0, 1}, 20);
         CHECK(door && door->point.z > 4 && wall && std::abs(wall->point.z + 4.5f) < .01f)
+        // A tower: one can go in at the front, and up the stairs, where the railing holds. The walls are round.
+        for (auto& o : l.objects)
+            o.components[0].values["round"] = 1, o.components[0].values["pitch"] = 0;
+        l.objects[0].transform = {{0, 3, 0}, {}, {12, 6, 12}};
+        const auto bare = pathMesh(l, l.matrices(), 3).size();
+        for (auto& o : l.objects)
+            o.components[0].values["rail"] = 1;
+        const auto ring = pathMesh(l, l.matrices(), 0);
+        CHECK(pathMesh(l, l.matrices(), 3).size() > bare)
+        CHECK(std::ranges::all_of(ring, [](auto& v) { const float r = length(flat(v.pos)); return r < 6.001f && r > 5.72f; }))
+        Physics tower(l);
+        for (int i = 0; i < 16; i++) { // Each way out at the height of the posts between floors, and one through the door.
+            const Vec3 way = heading(float(i) * pi / 8 + .05f);
+            CHECK(tower.raycast(way * 9 + Vec3{0, .4f, 0}, way * -1, 4).has_value() == (i != 8))
+        }
+        const float side = -5.75f * std::sqrt(1 - std::pow((16 * .27f / 2 + 1) / 5.75f, 2.f));
+        Character person(tower, {side + .55f, .1f, -3.2f});
+        Vec3 velocity{};
+        for (int i = 0; i < 240; i++)
+            velocity = walk(person, velocity, Vec3{0, 0, person.feet().z < 2.6f ? 3.f : 0.f}, false, 1 / 60.f);
+        const float up = person.feet().y;
+        person.place({side + 2, 3.1f, 0});
+        for (int i = 0; i < 180; i++) // Against the railing: it does not fall down the hole.
+            velocity = walk(person, velocity, {-3, 0, 0}, false, 1 / 60.f);
+        std::cout << "in the tower the stairs go to " << up << " m, and at the railing one stays at " << person.feet().y << " m\n";
+        CHECK(std::abs(up - 3) < .15f && std::abs(person.feet().y - 3) < .15f && person.feet().x > side + 1.1f)
     }
     std::cout << "Shapes, stairs and buildings passed\n";
     return 0;
@@ -2294,6 +2419,181 @@ static int elements() {
         const float again = run(120);
         std::cout << "a ball after 1 s/3 s/back 2 s/all the way/again " << half << " " << low << " " << back << " " << start << " " << again << "\n";
         CHECK(low < .6f && std::abs(back - half) < .5f && told && !parts.on(4) && start > 9.9f && again < .6f)
+    }
+    { // A button can begin the level again. While a level loads, only its own canvas shows.
+        Level l;
+        for (float does : {1.f, 2.f, 3.f}) {
+            auto o = thing("Button", {}, {1, 1, 1}, Body::None, {Component{"Button", {{"does", does}}}});
+            l.objects = {thing("Menu", {}, {1, 1, 1}, Body::None, {Component{"Canvas", {{"menu", 1}}}}), o};
+            l.objects[1].parent = 0;
+            Physics sim(l);
+            Components parts(sim);
+            Interface screen;
+            parts.step(1 / 60.f);
+            CHECK(parts.asked() == Components::Ask::None)
+            for (bool down : {false, true, false, false})
+                screen.frame(parts.controls(), [&](size_t i) { return parts.object(i).parent; }, parts.kept(), {.x = 640, .y = 360, .down = down}, 1280, 720), parts.step(1 / 60.f);
+            CHECK(parts.asked() == Components::Ask(int(does)))
+        }
+        l.objects = {thing("Loading", {}, {1, 1, 1}, Body::None, {Component{"Canvas", {{"loading", 1}}}}), thing("Hud", {}, {1, 1, 1}, Body::None, {Component{"Canvas"}}), thing("A", {}, {1, 1, 1}, Body::None, {Component{"Text"}}), thing("B", {}, {1, 1, 1}, Body::None, {Component{"Text"}})};
+        l.objects[2].parent = 0, l.objects[3].parent = 1;
+        Physics sim(l);
+        Components parts(sim);
+        const auto only = loadingScreen(parts.controls(), [&](int i) { return l.objects[size_t(i)].parent; });
+        CHECK(only.size() == 2 && only[0].first == 0 && only[1].first == 2)
+    }
+    { // Rooms: one can go from the middle to each square that is open, nothing is open at the edge, and each seed has its own.
+        std::set<std::vector<char>> kinds;
+        size_t most = 0;
+        for (int seed = 0; seed < 60; seed++) {
+            const auto plan = roomPlan(Component("Rooms", {{"seed", float(seed)}, {"rooms", float(1 + seed % 15)}, {"corridor", float(1 + seed % 3)}}), {60, 3, 44});
+            CHECK(plan.wide == 30 && plan.deep == 22 && plan.at(plan.wide / 2, plan.deep / 2))
+            std::vector<char> seen(plan.open.size());
+            std::vector<std::pair<int, int>> next{{plan.wide / 2, plan.deep / 2}};
+            while (!next.empty()) {
+                const auto [x, z] = next.back();
+                next.pop_back();
+                if (!plan.at(x, z) || std::exchange(seen[size_t(z * plan.wide + x)], char(1)))
+                    continue;
+                CHECK(x > 0 && (z > 0 || (x >= plan.wide / 2 && x < plan.wide / 2 + 1 + seed % 3)) && x < plan.wide - 1 && z < plan.deep - 1)
+                next.insert(next.end(), {{x + 1, z}, {x - 1, z}, {x, z + 1}, {x, z - 1}});
+            }
+            CHECK(seen == plan.open && plan.at(plan.wide / 2, 0))
+            kinds.insert(plan.open), most = std::max(most, plan.rooms.size());
+        }
+        CHECK(kinds.size() == 60 && most > 9)
+        for (float tiny : {.1f, 3.f})
+            CHECK(!roomPlan(Component("Rooms", {{"square", 50}}), {tiny, 1, tiny}).rooms.empty())
+        Level l;
+        l.objects = {thing("Rooms", {0, 1.5f, 0}, {60, 3, 44}, Body::Fixed, {Component{"Rooms"}}), thing("Floor", {}, {1, 1, 1}, Body::None, {Component{"Rooms", {{"part", 1}}}})};
+        l.objects[0].model = l.objects[1].model = "@box", l.objects[1].parent = 0;
+        Physics sim(l);
+        Character person(sim, {0, .3f, 0});
+        Vec3 velocity{};
+        float highest = 0;
+        for (int i = 0; i < 1200; i++) // Against walls all the time, and never through one.
+            velocity = walk(person, velocity, heading(float(i / 120) * 2.4f) * 6, false, 1 / 60.f), highest = std::max(highest, std::abs(person.feet().y - .2f));
+        const auto plan = roomPlan(l.objects[0].components[0], {60, 3, 44});
+        std::cout << "in the rooms the feet are at most " << highest << " m off the floor, and end at " << person.feet().x << " " << person.feet().z << "\n";
+        CHECK(highest < .15f && plan.at(int(person.feet().x / 2 + 15), int(person.feet().z / 2 + 11)) && length(flat(person.feet())) > 1)
+    }
+    { // What the makers made remembers how, also after it moves.
+        const auto tone = sounds::like(sounds::some(3, 5), 9);
+        textures::Recipe wall;
+        wall.pattern = textures::Pattern::Cobbles, wall.values[textures::Deep] = 1.7f, wall.color = {.1f, .22f, .37f}, wall.seed = 44;
+        CHECK(sounds::recipe(sounds::text(tone)) == tone && textures::recipe(textures::text(wall)) == wall)
+        for (const char* wrong : {"", "sound", "sound 9", "sound 1 2 3", "texture 0 1", "sound 0 nan"})
+            CHECK(!sounds::recipe(wrong) && !textures::recipe(wrong))
+        fs::remove_all("maker-test"), fs::create_directories("maker-test");
+        std::ofstream("maker-test/a.wav", std::ios::binary) << sounds::wav(sounds::make(tone));
+        CHECK(keptRecipe("maker-test/a.wav").empty())
+        const auto id = assetId("maker-test/a.wav");
+        keepRecipe("maker-test/a.wav", sounds::text(tone));
+        moveAsset("maker-test/a.wav", "maker-test/b.wav");
+        CHECK(assetId("maker-test/b.wav") == id && sounds::recipe(keptRecipe("maker-test/b.wav")) == tone)
+        fs::remove_all("maker-test");
+    }
+    { // Recorded play goes the same way again, and says what differs after a change.
+        fs::remove_all("play-test"), fs::create_directories("play-test");
+        const auto rules = (fs::absolute("play-test") / "Level.brain").string();
+        Brain::parse("brain 1\nrules \"\"\n  when \"Crate\" what 14 value 100 times 1\n    number \"coins\" value 2\n  when \"\" what 15 value 3\n    number \"jumps\"\n").save(rules);
+        Level l;
+        l.objects = {thing("Floor", {0, -.5f, 0}, {60, 1, 60}, Body::Fixed), thing("Rules", {}, {1, 1, 1}, Body::None, {{.type = "Rules", .file = rules}}), thing("Crate", {0, .5f, 4}, {1, 1, 1}, Body::Dynamic)};
+        PlayRecord record{.level = "Levels/A.level", .start = {0, .05f, 0}};
+        {
+            playByNumbers();
+            Physics sim(l);
+            Components parts(sim);
+            Character body(sim, record.start);
+            Vec3 velocity{}, home = record.start;
+            for (int i = 0; i < 800; i++) {
+                PlayMoment m{.ahead = i < 500 ? 1.f : 0.f, .yaw = float(i) * .001f, .keys = uint16_t(i % 180 == 100 ? PlayMoment::Jump | 1 << int(Act::Jump) : 0)};
+                playMoment({sim, parts, body, nullptr, velocity, home}, m, float(FixedClock<>::step)), record.add(m, body.feet());
+            }
+            record.kept = parts.kept();
+        }
+        CHECK(record.kept.at("coins") == 2 && record.kept.at("jumps") >= 4 && record.places.size() == 6 && length(record.places[3]) > 5)
+        record.save("play-test/a.play");
+        const auto again = PlayRecord::load("play-test/a.play");
+        CHECK(again.moments == record.moments && again.level == record.level && again.kept == record.kept && again.start.y == record.start.y)
+        const auto start = std::chrono::steady_clock::now();
+        const auto same = checkPlay(again, l);
+        std::cout << "recorded play again, in " << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() << " ms: " << (same.empty() ? "the same" : same) << "\n";
+        CHECK(same.empty())
+        auto other = l;
+        other.objects.push_back(thing("Wall", {0, 1, 6}, {40, 4, 1}, Body::Fixed));
+        const auto wall = checkPlay(again, other);
+        Brain::parse("brain 1\nrules \"\"\n  when \"Crate\" what 14 value 100 times 1\n    number \"coins\" value 3\n  when \"\" what 15 value 3\n    number \"jumps\"\n").save(rules);
+        const auto number = checkPlay(again, l);
+        std::cout << wall << "\n" << number << "\n";
+        CHECK(wall.starts_with("After ") && number.find("coins is 3") != std::string::npos)
+        for (const char* wrong : {"", "play 2\n", "play 1\nlevel \"a\"\n", "play 1\nlevel \"a\"\nstart 0 0 0 0\ndo 99999999 0 0 0 0 0\n", "play 1\nlevel \"a\"\nstart 0 0 0 0\ndo 120 0 0 0 0 0\n"}) {
+            std::ofstream("play-test/wrong.play") << wrong;
+            CHECK(rejects([] { PlayRecord::load("play-test/wrong.play"); }))
+        }
+        fs::remove_all("play-test");
+    }
+    { // Rules without code: once at 1 s, they move a door, count, hide a lamp and make a copy. Time that goes back undoes that.
+        const auto file = (fs::absolute("rules-test") / "Level.brain").string();
+        fs::create_directories("rules-test");
+        Brain::parse("brain 1\nrules \"\"\n  when \"\" what 17 value 1 times 1\n    number \"coins\" value 5\n    show \"Lamp\" on 0\n    move \"Nothing\"\n    move \"Door\" y 2 seconds 1\n    channel \"\" channel 9\n"
+                     "  when \"coins\" what 8 value 5\n    brain \"Inner\"\n  when \"Lamp\" what 16\n    note \"seen\" add 1\n").save(file);
+        Brain::parse("brain 1\nsteps \"\"\n  wait \"\" low 0.1 high 0.1\n  number \"inner\"\n").save("rules-test/Inner.brain");
+        Level l;
+        l.objects = {thing("Rules", {}, {1, 1, 1}, Body::None, {{.type = "Rules", .file = file}}), thing("Door", {0, 1, 0}, {1, 1, 1}, Body::Fixed), thing("Lamp", {5, 1, 0}, {1, 1, 1}, Body::Fixed),
+                     thing("Time", {}, {1, 1, 1}, Body::None, {Component{"Rewind", {{"channel", 3}}}})};
+        Physics sim(l);
+        Components parts(sim);
+        CHECK(parts.running() == 2)
+        auto run = [&](int steps) {
+            for (int i = 0; i < steps; i++)
+                parts.step(1 / 60.f);
+        };
+        run(50);
+        CHECK(parts.position(1).y == 1 && parts.kept("coins") == 0 && !parts.hidden().contains(2))
+        run(40);
+        const float middle = parts.position(1).y;
+        CHECK(parts.kept("coins") == 5 && parts.kept("inner") == 1 && parts.hidden().contains(2) && middle > 1.5f && middle < 2.5f && !parts.on(9))
+        run(60);
+        CHECK(std::abs(parts.position(1).y - 3) < .001f && parts.on(9) && parts.minds()->minds[0].notes.at("seen") == 1 && parts.minds()->minds[0].nodes.size() == 11)
+        parts.send(3, true), run(110);
+        std::cout << "door at 1.5 s and 2.5 s, and with time back at .6 s " << middle << " 3 " << parts.position(1).y << "\n";
+        CHECK(std::abs(parts.position(1).y - 1) < .04f && parts.kept("coins") == 0 && !parts.hidden().contains(2))
+        parts.send(3, false), run(90);
+        CHECK(std::abs(parts.position(1).y - 3) < .001f && parts.kept("coins") == 5 && parts.hidden().contains(2))
+        { // Saved, and in another run of the level: what is done stays done.
+            const auto kept = parts.kept();
+            const auto memory = parts.memory({0, 1, 2, 3});
+            Physics next(l);
+            Components later(next, kept, &memory);
+            for (int i = 0; i < 150; i++)
+                later.step(1 / 60.f);
+            CHECK(later.kept("coins") == 5 && later.minds()->minds[0].notes.at("seen") == 1 && std::abs(later.position(1).y - 3) < .001f)
+        }
+        // A brain in another one: in its place, with the files it needs, and never inside itself.
+        std::vector<size_t> places;
+        const auto flat = Brain::load(file).flat(file, &places);
+        CHECK(flat.nodes.size() == 13 && places.size() == 11 && flat.nodes[places[8]].kind == "steps" && flat.nodes[places[8]].depth == 2 && flat.nodes[places[9]].kind == "when")
+        CHECK(assetDependencies(file).size() == 1 && assetDependencies(file)[0].filename() == "Inner.brain")
+        CHECK(packLevel(l, "rules-test/game") == 1 && Brain::load("rules-test/game/assets/1/Level.brain").nodes.size() == 13)
+        Brain::parse("brain 1\nfirst \"\"\n  brain \"Inner\"\n").save("rules-test/Inner.brain");
+        CHECK(rejects([&] { Brain::load(file).flat(file); }))
+        fs::remove_all("rules-test");
+    }
+    { // A plate that turns the time back while the ball lies on it: the ball leaves it that way, and time goes on.
+        Level l;
+        auto plate = thing("Plate", {0, .05f, 0}, {2, .5f, 2}, Body::Fixed, {Component{"Switch", {{"channel", 3}}}});
+        plate.trigger = true;
+        l.objects = {thing("Floor", {0, -.5f, 0}, {60, 1, 60}, Body::Fixed), thing("Ball", {0, 6, 0}, {1, 1, 1}, Body::Dynamic), plate, thing("Time", {}, {1, 1, 1}, Body::None, {Component{"Rewind", {{"channel", 3}}}})};
+        l.objects[1].model = "@sphere";
+        Physics sim(l);
+        Components parts(sim);
+        int turns = 0;
+        bool was = false;
+        for (int i = 0; i < 400; i++)
+            parts.step(1 / 60.f), turns += parts.on(3) != std::exchange(was, parts.on(3));
+        std::cout << "a plate turned the time back and on " << turns << " times\n";
+        CHECK(turns >= 4)
     }
     { // Plants bend for the nearest things that can move, and for nothing else.
         Level l;
@@ -2546,7 +2846,7 @@ static int brains() {
         auto b = Brain::parse(ready.text, ready.name);
         CHECK(b.nodes.size() > 3 && Brain::parse(b.text()).text() == b.text())
     }
-    for (const char* wrong : {"states 1\n", "brain 1\n", "brain 1\nfly \"\"\n", "brain 1\nif \"\" what 13\n", "brain 1\nwait \"\"\n  wait \"\"\n", "brain 1\nfirst \"\"\nwait \"\"\n",
+    for (const char* wrong : {"states 1\n", "brain 1\n", "brain 1\nfly \"\"\n", "brain 1\nif \"\" what 18\n", "brain 1\nwait \"\"\n  wait \"\"\n", "brain 1\nfirst \"\"\nwait \"\"\n",
                               "brain 1\nif \"\"\n  wait \"\"\n  wait \"\"\n", "brain 1\nfirst \"\"\n    wait \"\"\n", "brain 1\nwait \"\" low nan\n"}) {
         bool threw = false;
         try {
@@ -2719,7 +3019,7 @@ static int brains() {
     });
     CHECK(hits > 6 && calm)
     // Every ready brain plays, with a foe and without one.
-    for (auto& ready : Brain::ready())
+    for (auto& ready : Brain::ready() | std::views::filter([](auto& r) { return !Brain::parse(r.text).rules(); }))
         for (const int team : {1, 2}) {
             float moved = 0;
             Vec3 last{4, .9f, -3};
@@ -2758,9 +3058,86 @@ static int brains() {
     std::cout << "Brains passed\n";
     return 0;
 }
+// Two players at one screen, and the lens of a mirror.
+static int together() {
+    Level l;
+    l.objects = {thing("Floor", {0, -.5f, 0}, {60, 1, 60}, Body::Fixed), thing("Friend", {5, 0, 0}, {1, 1, 1}, Body::None, {{.type = "SecondPlayer"}}),
+                 thing("Plate", {5, .5f, 6}, {2, 1, 2}, Body::Fixed, {{.type = "Switch", .values = {{"channel", 3}}}}), thing("Door", {0, 1, 2}, {1, 1, 1}, Body::None, {{.type = "Press", .values = {{"channel", 4}}, .text = "Open"}}),
+                 thing("Pad", {5, .5f, -8}, {2, 1, 2}, Body::Fixed, {{.type = "Hurt"}}), thing("Enemy", {5, .9f, 8.5f}, {1, 1.8f, 1}, Body::Fixed, {{.type = "Team", .values = {{"team", 2}}}})};
+    l.objects[2].trigger = l.objects[4].trigger = true;
+    l.validate();
+    Physics physics(l);
+    Components parts(physics);
+    Character first(physics, {0, .1f, 0});
+    Partner in;
+    auto go = [&](int steps) {
+        for (int i = 0; i < steps; i++)
+            parts.partner(in), parts.step(1 / 60.f, &first);
+    };
+    go(10);
+    CHECK(parts.second() && parts.second()->object == 1 && parts.splits() && parts.position(1).y < .1f && !parts.on(3))
+    in.ahead = 1, go(110); // To the plate, and past the middle of it.
+    CHECK(parts.on(3) && parts.position(1).z > 4 && length(first.feet() - Vec3{0, .1f, 0}) < .2f)
+    in.ahead = 0, in.acts[size_t(Act::Use)] = true, go(3); // Too far from the door for both keys.
+    CHECK(!parts.on(4))
+    in.acts = {}, go(1);
+    CHECK(parts.nearest(parts.position(2)) < 2)
+    in.ahead = -1, go(300); // Back into what hurts: only this one goes to its start.
+    CHECK(length(first.feet() - Vec3{0, .1f, 0}) < .2f && parts.position(1).z > -8 && !parts.sentBack())
+    in.ahead = 0, in.acts[size_t(Act::Jump)] = true, go(12);
+    CHECK(parts.position(1).y > .3f)
+    { // A shape with its middle at its place stands on the floor, not in it.
+        l.objects[1].transform.position = {0, .9f, -3};
+        Physics other(l);
+        Components stands(other);
+        for (int i = 0; i < 30; i++)
+            stands.step(1 / 60.f, &first);
+        CHECK(std::abs(stands.position(1).y - .9f) < .05f && std::abs(stands.second()->middle.y - .9f) < .05f)
+    }
+    { // Next to the door, the second player opens it alone.
+        l.objects[1].transform.position = {0, 0, 3.2f};
+        Physics other(l);
+        Components near_(other);
+        Character away_(other, {20, .1f, 20});
+        Partner keys;
+        near_.partner(keys), near_.step(1 / 60.f, &away_), near_.step(1 / 60.f, &away_), near_.step(1 / 60.f, &away_);
+        keys.acts[size_t(Act::Use)] = true, near_.partner(keys), near_.step(1 / 60.f, &away_);
+        CHECK(near_.on(4))
+    }
+    // A mirror: its corners are the corners of its picture, from anywhere.
+    Level m;
+    m.objects = {thing("Mirror", {0, 1, 5}, {2, 1, .2f}, Body::None, {{.type = "Monitor", .values = {{"kind", 1}}}}), thing("Screen", {0, 1, 5}, {2, 1, .2f}, Body::None, {{.type = "Monitor", .text = "Eye"}}),
+                 thing("Eye", {9, 9, 9}, {1, 1, 1}, Body::None, {{.type = "Camera", .values = {{"angle", 40}, {"on", 0}}}})};
+    for (int i : {0, 1})
+        m.objects[size_t(i)].transform.rotation.y = pi; // It looks at the camera.
+    m.validate();
+    Physics still(m);
+    Components shows(still);
+    Camera from;
+    from.eye = {1.5f, 2, 0}, from.target = {0, 1, 5};
+    const auto seen = shows.screens(from, 1.6f);
+    CHECK(seen.size() == 2 && !shows.eye())
+    for (auto& s : seen) {
+        CHECK(s.image.starts_with(Lighting::monitorImage) && s.width == 512 && s.height == 256)
+        if (s.camera.eye.x > 5) {
+            CHECK(s.camera.fov == 40 && std::abs(s.camera.eye.y - 9) < .01f)
+            continue;
+        }
+        CHECK(std::abs(s.camera.eye.x - 1.5f) < .01f && std::abs(s.camera.eye.z - 9.794f) < .02f)
+        const float high = std::tan(s.camera.fov * pi / 360), deep = s.camera.eye.z - 4.897f;
+        for (float x : {-1.f, 1.f}) { // A corner of the mirror goes to a corner of the picture.
+            const float side = (s.camera.eye.x - x) / (deep * high * 2) + s.camera.shift[0]; // One who looks along -z has -x on the right.
+            CHECK(std::abs(std::abs(side) - 1) < .02f)
+        }
+    }
+    from.eye.z = 9; // From behind.
+    CHECK(shows.screens(from, 1.6f).empty())
+    std::cout << "Two players and mirrors passed\n";
+    return 0;
+}
 int main(int argc, char** argv) {
     try {
-        return voices(argc > 1 ? argv[1] : "Runtime/assets") || rooms() || paths() || shapes() || elements() || makers(argc > 1 ? argv[1] : "Runtime/assets") || limbs(argc > 1 ? argv[1] : "Runtime/assets") || waterClothAndWheels() || viewsAndLooks() || physicsMaterials() || detailGroups() || particles() || configurableJoints() || ragdoll(argc > 1 ? argv[1] : "Runtime/assets") || screens() || navigation() || brains() || stories() || words() || growth() || bones() || movingParts() || flatLevels() || flatGames(argc > 1 ? argv[1] : "Runtime/assets") || followers(argc > 1 ? argv[1] : "Runtime/assets");
+        return voices(argc > 1 ? argv[1] : "Runtime/assets") || rooms() || paths() || shapes() || elements() || makers(argc > 1 ? argv[1] : "Runtime/assets") || limbs(argc > 1 ? argv[1] : "Runtime/assets") || waterClothAndWheels() || viewsAndLooks() || physicsMaterials() || detailGroups() || particles() || configurableJoints() || ragdoll(argc > 1 ? argv[1] : "Runtime/assets") || screens() || navigation() || brains() || together() || stories() || words() || growth() || bones() || movingParts() || flatLevels() || flatGames(argc > 1 ? argv[1] : "Runtime/assets") || followers(argc > 1 ? argv[1] : "Runtime/assets");
     } catch (const std::exception& e) {
         std::cerr << "Unexpected exception: " << e.what() << "\n";
         return 1;

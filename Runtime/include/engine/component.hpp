@@ -3,6 +3,7 @@
 // types it has, and Components runs them on a Physics scene.
 #include "sequence.hpp"
 #include "studio.hpp"
+#include <array>
 #include <memory>
 #include <random>
 #include <set>
@@ -13,6 +14,11 @@ class FlatPlayer; // flat.hpp
 enum class Act : uint8_t { Use, Attack, Jump, Dash, Reload, Aim, Crouch, Count }; // What the player does with a key, besides moving.
 struct Rumble { // Of a controller, each 0 to 1. strong: the slow, heavy motor. weak: the fast, light one.
     float strong = 0, weak = 0;
+};
+struct Partner { // What the second player does with a controller or with the keys, see SecondPlayer.
+    float side = 0, ahead = 0, turn = 0, tilt = 0; // -1 to 1.
+    bool run = false;
+    std::array<bool, size_t(Act::Count)> acts{};
 };
 constexpr size_t player = SIZE_MAX; // "other" in touch(), for the Character given to Components::step.
 // The code of one component on one object. Destroyed when play stops.
@@ -238,6 +244,17 @@ class Components {
     Memory remove(const std::vector<size_t>& objects);
     Memory memory(const std::vector<size_t>& objects);  // The same, but the objects stay.
     void hold(const Memory& memory);                    // Turns its channels on until add gets it.
+    // How all was before the step that differs, for Rewind. What a component gives to save(), the objects that they move, what is
+    // hidden and the kept numbers. remember() gives what changed since the last call, and undo() goes back over that.
+    struct Change {
+        std::vector<std::pair<size_t, std::vector<float>>> parts;
+        std::vector<std::pair<size_t, Transform>> moved;
+        std::vector<std::pair<size_t, bool>> hidden;
+        std::vector<std::pair<std::string, std::optional<float>>> kept;
+    };
+    Change remember();
+    void undo(const Change& change, int channel = 0); // Not for objects that keep this channel on.
+    bool sends(size_t object, int channel) const;
     std::vector<Physics::Contact> contacts(); // Instead of Physics::contacts(), which step() empties.
     size_t running() const;
     // Objects that show(false) hid, with their descendants. Give the renderer a level with these invisible.
@@ -274,6 +291,32 @@ class Components {
     std::optional<Camera> view(const Character* walker, float yaw, float pitch, float fov, float aspect = 16 / 9.f) const;
     // The cutscene that plays, until the next step or remove(). Draw its line and black, see host/film.hpp, and let the player stand still.
     const std::optional<Sequence::Frame>& film() const;
+    // The second player: an object with the component SecondPlayer, which gives this in each step.
+    struct Second {
+        size_t object;
+        const Character* body; // Only during a step.
+        Vec3 middle;
+        Camera eye;
+        int split; // The picture is divided: 0 side by side, 1 one above the other, 2 not at all.
+    };
+    const std::optional<Second>& second() const;
+    void second(std::optional<Second> who);
+    bool splits() const;                // There are two pictures now: not in a cutscene, in a 2D level or for a Camera.
+    void partner(const Partner& input); // For the program that reads the keys, before each step.
+    const Partner& partner() const;
+    struct Moved { // What sendBack, place and launch asked for the second player, because that one touched something.
+        bool back = false;
+        std::optional<Vec3> place;
+        std::optional<float> launch;
+    };
+    Moved moved(); // Since the last call.
+    // The pictures that objects with a Monitor show now, for Lighting::monitor. from: where the player looks.
+    struct Screen {
+        std::string image;
+        Camera camera;
+        uint16_t width, height;
+    };
+    std::vector<Screen> screens(const Camera& from, float aspect) const;
     void skip(); // The cutscene goes to its end in the next step.
     // The level to go to, after a step. Load it, make its Physics, and give kept() to its Components.
     struct Exit {
@@ -282,9 +325,14 @@ class Components {
         bool stay;         // This level is the same when the player comes back.
     };
     const std::optional<Exit>& leaving() const;
+    // What a Button or a rule asks of the game: this level anew, all anew, or the end. Player and AQUA do it after the step.
+    enum class Ask : uint8_t { None, Again, New, Quit };
+    void ask(Ask what);
+    Ask asked() const;
     const std::map<std::string, float>& kept() const;
 
     // For behaviours.
+    const Level& level() const;
     const Object& object(size_t index) const; // The transform is local, and is the start pose for a Dynamic object.
     Vec3 position(size_t object) const; // In the world, also for an object with a parent and for a Dynamic one.
     Matrix pose(size_t object) const;   // The same, with its turn and scale.
@@ -330,6 +378,7 @@ class Components {
     void look(const FlatView& view);
     const FlatView& look() const;
     void follow(size_t object, float distance, float height); // The player is this object, seen from behind.
+    float nearest(Vec3 at) const;                             // Meters to the nearest player. Very far without one.
     const Character* walker() const;                          // During update, the player. Null when nobody walks.
     const Character* walkerOf(size_t object) const;           // During update, when the player is this object. Else null.
     // Ends this level. When the player comes back, it starts anew, or with stay it is as the player left it.
@@ -407,7 +456,7 @@ class Components {
     // For a key that many objects want, such as Use. Shows the words like hint, and is true in the step in which the key goes down,
     // but only for the nearest object. Without words it only takes the key. Below 0: before all others, for what the player holds.
     bool use(Act act, const std::string& words, float distance);
-    std::optional<size_t> used(Act act) const; // The object that got the key in this step.
+    std::optional<size_t> used(Act act) const; // The object that got the key in this step, of the first player.
     void rumble(float strong, float weak); // In this step only: the controller vibrates. The strongest call wins.
     const Rumble& rumble() const;          // Of the last step, for the program that has the controller. See host/rumble.hpp.
     // Numbers that go along to the next level: health, coins, a key.

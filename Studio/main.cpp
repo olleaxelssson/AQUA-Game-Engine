@@ -18,6 +18,7 @@
 #include <engine/sequence.hpp>
 #include <engine/keyframes.hpp>
 #include <engine/make.hpp>
+#include <engine/playtest.hpp>
 #include <engine/surface.hpp>
 #include <engine/animation.hpp>
 #include <engine/world.hpp>
@@ -42,6 +43,7 @@
 #include "../Runtime/host/film.hpp"
 #include "../Runtime/host/fonts.hpp"
 #include "../Runtime/host/interface.hpp"
+#include "../Runtime/host/partner.hpp"
 #include "../Runtime/host/poses.hpp"
 #include "../Runtime/host/rumble.hpp"
 #include "check.hpp"
@@ -87,7 +89,7 @@ const char* physicsFiles = "Physics material\0*.physics\0";
 const char* prefabs = "Prefab\0*.prefab\0";
 const char* models = "Models (OBJ, glTF, GLB)\0*.obj;*.gltf;*.glb\0";
 const char* images = "Texture\0*.png;*.jpg;*.jpeg;*.bmp;*.tga;*.ppm\0";
-const char* soundFiles = "Sound\0*.wav;*.mp3;*.m4a;*.flac\0";
+const char* soundFiles = "Sound\0*.wav;*.ogg;*.mp3;*.m4a;*.flac\0";
 const char* environments = "Equirectangular environment\0*.hdr;*.png;*.jpg;*.jpeg;*.bmp;*.tga;*.ppm\0";
 std::string extension(const std::string& path) {
     auto e = fs::path(path).extension().string();
@@ -1969,6 +1971,9 @@ struct Studio : entry::AppI {
                 if (std::string(kind) == "image" && ui::MenuItem("Edit pixels"))
                     attempt([&] { openArt(path); });
                 check.mark("edit pixels");
+                if ((extension(path) == ".wav" || extension(path) == ".material") && !keptRecipe(path).empty() && ui::MenuItem("Open in its maker"))
+                    attempt([&] { openMade(path); });
+                check.mark("open maker");
                 if (ui::MenuItem("Select objects that use it", nullptr, false, !sim))
                     selectUsers(path);
                 check.mark("select users");
@@ -2095,6 +2100,7 @@ struct Studio : entry::AppI {
 #include "components.inl"
 #include "collector.inl"
 #include "maker.inl"
+#include "playtest.inl"
 #include "details.inl"
 #include "screens.inl"
 #include "flat.inl"
@@ -2969,6 +2975,7 @@ struct Studio : entry::AppI {
         pixelPanel();
         soundPanel();
         texturePanel();
+        playtestPanel();
         scriptPanel();
         collectorPanel();
         if(!campaignOpen || sim){
@@ -3140,8 +3147,7 @@ struct Studio : entry::AppI {
         auto post = parts ? parts->mood(level.look) : level.look;
         if (sideways) // The camera is far away, so fog would hide all.
             post.fog = 0;
-        stats = gpu->render(without ? *without : level, poses, shownCamera, uint16_t(vw), uint16_t(vh), post, 1, UINT16_MAX, uint16_t(vx),
-                            uint16_t(vy));
+        stats = renderAll(*gpu, parts ? &*parts : nullptr, without ? *without : level, poses, shownCamera, uint16_t(vw), uint16_t(vh), post, 1, uint16_t(vx), uint16_t(vy));
         if(check.course && check.frame==930 && !sim && !level.objects.empty())
             std::ofstream(engineRoot/"course-return.log")<<level.objects.front().driveSpeed<<" "<<level.objects.front().transform.position.z<<" "<<dirty()<<"\n";
         if(check.enabled && !check.course && !check.campaign && check.frame==520)

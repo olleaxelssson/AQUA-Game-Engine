@@ -113,7 +113,7 @@
             const int mine = selected < int(level.objects.size()) ? canvasOf(selected) : -1;
             for (auto& [object, c] : drafts) {
                 if (c.kind == Control::Kind::Canvas)
-                    c.open = int(object) == mine || (mine < 0 && c.open && c.of("menu") == 0), c.seen = float(c.open); // A menu would cover the scene, so only while it is selected.
+                    c.open = int(object) == mine || (mine < 0 && c.open && c.of("menu") == 0 && c.of("loading") == 0), c.seen = float(c.open); // A menu would cover the scene, so only while it is selected.
                 if (c.kind == Control::Kind::Image)
                     c.settings.values["scroll"] = 0; // To see all of a list.
                 if (c.kind == Control::Kind::Slider)
@@ -147,7 +147,9 @@
                                                                        {"Pause menu", "Tab, or Back on a gamepad, opens it"},
                                                                        {"Settings screen", "Sound, mouse, view and vibration. A channel opens it"},
                                                                        {"Health and score", "The kept numbers health and score, over the game"},
-                                                                       {"You win", "A channel opens it, for example of a Switch"}};
+                                                                       {"You win", "A channel opens it, for example of a Switch"},
+                                                                       {"Game over", "A channel opens it. This level anew, or quit"},
+                                                                       {"Loading screen", "In the exported game, while this level loads"}};
     int freeChannel(const Level& in) const {
         std::set<int> used;
         for (auto& o : in.objects)
@@ -202,14 +204,26 @@
             press(rows, "Back", {{"closes", 1}});
             return channel;
         }
-        const bool pause = kind == "Pause menu", win = kind == "You win";
+        if (kind == "Loading screen") {
+            const int screen = put(-1, "Canvas", std::string(kind), {{"loading", 1}, {"order", 100}});
+            dark(screen, 1), title(screen, 260, 56, "My game");
+            put(screen, "Text", "How far", {{"width", 600}, {"anchor_y", 0}, {"y", 370}, {"size", 24}, {"align", 1}}, "Loading  {loading%}");
+            return 0;
+        }
+        const bool over = kind == "Game over", pause = kind == "Pause menu", win = kind == "You win" || over;
         const int settings = win ? 0 : buildScreen(next, "Settings screen"), channel = win ? freeChannel(next) : 0;
         const int screen = put(-1, "Canvas", std::string(kind), {{"menu", 1}, {"key", float(pause)}, {"channel", float(channel)}, {"stays", float(win)}, {"fade", win ? .6f : .25f}});
-        dark(screen, pause || win ? .75f : 1.f), title(screen, 150, 72, pause ? "Pause" : win ? "You win!" : "My game");
+        dark(screen, pause || win ? .75f : 1.f), title(screen, 150, 72, pause ? "Pause" : over ? "Game over" : win ? "You win!" : "My game");
         if (win)
             put(screen, "Text", "Score", {{"width", 600}, {"anchor_y", 0}, {"y", 270}, {"size", 28}, {"align", 1}}, "Score  {score}");
         const int buttons = list(screen, 340, 320, 200);
+        if (over) {
+            press(buttons, "Try again", {{"does", 1}}), press(buttons, "Quit", {{"does", 3}});
+            return channel;
+        }
         press(buttons, pause || win ? "Continue" : "Play", {{"closes", 1}});
+        if (pause)
+            press(buttons, "Begin again", {{"does", 1}});
         if (!win)
             press(buttons, "Settings", {{"channel", float(settings)}});
         return channel;

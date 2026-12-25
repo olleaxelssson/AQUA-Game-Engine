@@ -60,6 +60,7 @@
         hit.reset();
         contacts.clear();
         if (sim) {
+            attempt([&] { keepPlay(); });
             stopWalking();
             regions.reset();
             sounds.reset();
@@ -169,6 +170,7 @@
         addCommand("Brain", "", "rotate", [this] { brainOpen = true; });
         addCommand("Pixel art", "", "image", [this] { artOpen = true; });
         addCommand("Sound maker", "", "play", [this] { soundsOpen = true; });
+        addCommand("Recorded play", "", "play", [this] { playtestOpen = true; });
         addCommand("Texture maker", "", "image", [this] { texturesOpen = true; });
         addCommand("Scripts", "", "file", [this] { scriptsOpen = true; });
         addCommand("Script collector", "", "file", [this] { collectorOpen = true; });

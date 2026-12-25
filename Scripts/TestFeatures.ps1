@@ -55,6 +55,14 @@ $features=@(
       click='Mud';clicks='transform|material|slide:value cost|Undo|slide:value cost|Save'
       clicked='(?m)^\d+ Zone \d .*cost (?!8 )'
       moves={param($p) [Math]::Abs($p['Deer'][2]-$p['Wolf 3'][2]) -lt 6 -and $p['Deer'][2] -lt -10 -and $p['Mia'][0] -lt -12.5 -and $p['Red 1'][0] -lt 8}}
+    @{name='Rules';frame=300;edit='select "Car 2"','component Driver speed 8';has='(?m)^\d+ Driver .*speed 8','(?m)^\d+ 0 "../Brains/Three coins.brain"$'
+      click='Rooms';clicks='transform|material|slide:value seed|Undo|slide:value rooms|Save'
+      clicked='(?m)^\d+ Rooms \d .*rooms (?!6 )'
+      moves={param($p) $r=[Math]::Sqrt($p['Car 3'][0]*$p['Car 3'][0]+$p['Car 3'][2]*$p['Car 3'][2]);$r -gt 31 -and $r -lt 37 -and [Math]::Abs($p['Car 1'][2]) -gt 12 -and $p['Gate'][1] -eq 1.25}}
+    @{name='Together';frame=60;edit='select "Second player"','component SecondPlayer reach 3';has='(?m) SecondPlayer .*reach 3'
+      click='Ball';clicks='transform|material|Save'
+      clicked='(?m)^"Ball" '
+      moves={param($p) [Math]::Abs($p['Second player'][1]-.9) -lt .1}}
     @{name='Prefabs';frame=130;edit='select Foot','component Spin y 2';has='(?m)^PREFABS 3$','(?m)^3 2048 "Foot"$','(?m)^7 32 "Bulb"$','(?m)^-1 0 "Foot"$'
       click='Blue lamp';clicks='object menu|reset prefab|Undo|object menu|reset prefab|Save'
       clicked='(?ms)^PREFABS 1\r?$.*^-1 0 "Foot"\r?$'

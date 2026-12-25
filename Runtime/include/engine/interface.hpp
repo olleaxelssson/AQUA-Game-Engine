@@ -33,6 +33,8 @@ inline std::vector<Control*> pointers(std::vector<Control>& parts) { // For Beha
         out.push_back(&p);
     return out;
 }
+// While a level loads: only its Canvas with loading on, and all below it. Empty: it has none.
+std::vector<std::pair<size_t, Control*>> loadingScreen(std::vector<std::pair<size_t, Control*>> all, const std::function<int(size_t)>& parent);
 // The words of an Entry are in the kept numbers name.0, name.1 and on: a letter each, and 0 after the last one.
 std::string keptWords(const std::map<std::string, float>& kept, const std::string& name);
 std::optional<Control::Kind> controlKind(const std::string& component);

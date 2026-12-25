@@ -22,6 +22,7 @@ std::vector<ComponentType> wordTypes();                     // words.cpp
 std::vector<ComponentType> surfaceTypes();                  // surface.cpp
 std::vector<ComponentType> elementTypes();                  // elements.cpp
 std::vector<ComponentType> bodyTypes();                     // ragdoll.cpp
+std::vector<ComponentType> togetherTypes();                 // together.cpp
 namespace {
 using Needs = ComponentType::Needs;
 Vec3 vector(const Component& c) { return {c.values.at("x"), c.values.at("y"), c.values.at("z")}; }
@@ -96,7 +97,7 @@ struct Press : Behaviour {
     void update(float) override {
         auto* walker = world->walker();
         const bool down = walker && world->held(act), fresh = !std::exchange(was, down) && down;
-        const float far = !walker || world->hidden().contains(self) ? INFINITY : near <= 0 ? 0 : length(world->position(self) - world->middle());
+        const float far = !walker || world->hidden().contains(self) ? INFINITY : near <= 0 ? 0 : away();
         const bool close = far <= std::max(near, 0.f), shares = close && near > 0 && !words.empty();
         const bool can = shares ? world->use(act, words, far) : fresh && close;
         if (close && !shares && !words.empty())
@@ -1003,7 +1004,7 @@ std::vector<ComponentType>& types() {
                     {"reach", 20, 0, 10000, false, "Meters to silence. 0: equally loud everywhere, for music"},
                     {"vary", 0, 0, .5f, false, "Each start is up to this part higher or lower"}},
          .make = makeBehaviour<ExtraSound>,
-         .file = ".wav.mp3.m4a.flac"},
+         .file = ".wav.ogg.mp3.m4a.flac"},
         {"Muffle",
          "Walls between the player and a sound make it quieter and dull. One object does it for all sounds of the level that have a reach",
          {{"through", .3f, 0, 1, false, "The volume behind a wall. Static bodies are walls"}},
@@ -1126,7 +1127,7 @@ std::vector<ComponentType>& types() {
          Needs::Nothing,
          makeBoneFollow},
     };
-    static const bool more = (std::ranges::move(walkTypes(), std::back_inserter(list)), std::ranges::move(mindTypes(), std::back_inserter(list)), std::ranges::move(screenTypes(), std::back_inserter(list)), std::ranges::move(flatTypes(), std::back_inserter(list)), std::ranges::move(storyTypes(), std::back_inserter(list)), std::ranges::move(wordTypes(), std::back_inserter(list)), std::ranges::move(surfaceTypes(), std::back_inserter(list)), std::ranges::move(bodyTypes(), std::back_inserter(list)), std::ranges::move(elementTypes(), std::back_inserter(list)), true);
+    static const bool more = (std::ranges::move(walkTypes(), std::back_inserter(list)), std::ranges::move(mindTypes(), std::back_inserter(list)), std::ranges::move(screenTypes(), std::back_inserter(list)), std::ranges::move(flatTypes(), std::back_inserter(list)), std::ranges::move(storyTypes(), std::back_inserter(list)), std::ranges::move(wordTypes(), std::back_inserter(list)), std::ranges::move(surfaceTypes(), std::back_inserter(list)), std::ranges::move(bodyTypes(), std::back_inserter(list)), std::ranges::move(elementTypes(), std::back_inserter(list)), std::ranges::move(togetherTypes(), std::back_inserter(list)), true);
     (void)more;
     return list;
 }
@@ -1451,7 +1452,15 @@ struct Components::Data {
     std::vector<Heard> heard;
     std::map<size_t, float> voices;
     std::map<std::string, float> kept;
+    struct { // By remember().
+        std::vector<std::vector<float>> parts;
+        std::map<size_t, Transform> moved;
+        std::set<size_t> hidden;
+        std::map<std::string, float> kept;
+        bool any = false;
+    } known;
     std::optional<Exit> leaving;
+    Ask game = Ask::None; // What a Button asked for.
     std::optional<Vec3> checkpoint, placed;
     std::optional<float> launched;
     Stride stride, boost{1, 1, 1, 1};
@@ -1476,8 +1485,12 @@ struct Components::Data {
         float distance = INFINITY;
         size_t by = SIZE_MAX;
     };
-    std::array<Claim, size_t(Act::Count)> claims, claimed; // Who wants a key, by Act. claimed: in the last step.
-    std::array<bool, size_t(Act::Count)> before = [] { std::array<bool, size_t(Act::Count)> all; all.fill(true); return all; }(); // The keys of the last step. A key that is down when the level begins does nothing.
+    std::array<std::array<Claim, size_t(Act::Count)>, 2> claims, claimed; // Who wants a key, by player and Act. claimed: in the last step.
+    std::optional<Second> second;
+    Partner partner;
+    Moved moved;
+    bool theirs = false; // The second player touches something: what it asks is for that one.
+    std::array<bool, size_t(Act::Count)> before = [] { std::array<bool, size_t(Act::Count)> all; all.fill(true); return all; }(), partnerBefore = before; // The keys of the last step. A key that is down when the level begins does nothing.
     std::vector<Control> hintParts;
     struct Hit {
         size_t who;
@@ -1525,15 +1538,20 @@ struct Components::Data {
         auto& c = *camera;
         const Vec3 ahead = unit(c.target - c.eye), right = unit(cross(c.up, ahead)), up = cross(ahead, right);
         const float high = c.ortho > 0 ? c.ortho / 2 : std::tan(c.fov * pi / 360);
-        const float across = std::max(1280.f, 720 * aspect), down = std::max(720.f, 1280 / aspect); // The units of the picture, see Canvas.
+        // With a second player, this one has only the left or the upper half.
+        const int half = second && second->split < 2 && !flat && level.plane == Plane::None ? second->split : 2;
+        const float whole = half == 0 ? aspect * 2 : half == 1 ? aspect / 2 : aspect;
+        const float allAcross = std::max(1280.f, 720 * whole), allDown = std::max(720.f, 1280 / whole); // The units of the picture, see Canvas.
+        const float across = half == 0 ? allAcross / 2 : allAcross, down = half == 1 ? allDown / 2 : allDown;
+        const Vec3 off{half == 0 ? -across / 2 : 0, half == 1 ? -down / 2 : 0, 0};
         markParts.push_back(part("Canvas", "", {{"order", -30}}));
         for (auto& m : marks) {
             const auto way = m.at - c.eye;
             const float deep = c.ortho > 0 ? 1 : dot(way, ahead);
             if (deep < .1f)
                 continue;
-            const float x = dot(way, right) / (deep * high * aspect) * across / 2, y = -dot(way, up) / (deep * high) * down / 2;
-            if (std::abs(x) > across / 2 || std::abs(y) > down / 2)
+            const float x = dot(way, right) / (deep * high * aspect) * across / 2 + off.x, y = -dot(way, up) / (deep * high) * down / 2 + off.y;
+            if (std::abs(x - off.x) > across / 2 || std::abs(y - off.y) > down / 2)
                 continue;
             auto add = [&](const char* type, const std::string& words, std::map<std::string, float> values, Color color) {
                 values.insert({{"anchor_x", .5f}, {"anchor_y", .5f}, {"y", y}, {"red", color.r}, {"green", color.g}, {"blue", color.b}});
@@ -1733,6 +1751,79 @@ void Components::add(const std::vector<size_t>& at, const Level& source, const M
     if (!d.rigs.empty())
         releaseImports();
 }
+Components::Change Components::remember() {
+    auto& d = *data;
+    auto& k = d.known;
+    Change out;
+    const bool first = !std::exchange(k.any, true);
+    for (size_t i = 0; i < d.level.objects.size() && first; i++) // Where they are before they move.
+        if (auto& o = d.level.objects[i]; o.body == Body::None || (o.body == Body::Fixed && d.physics.canMove(i)))
+            k.moved.emplace(i, o.transform);
+    k.parts.resize(d.parts.size());
+    const auto runs = d.runs;
+    for (size_t i = 0; i < d.parts.size(); i++) {
+        std::vector<float> now;
+        d.run(d.parts[i], [&](Behaviour& b) {
+            if (!b.control()) // Menus are of the player, not of the time.
+                now = b.save();
+        });
+        if (now != k.parts[i]) {
+            if (!first && !k.parts[i].empty())
+                out.parts.emplace_back(i, std::move(k.parts[i]));
+            k.parts[i] = std::move(now);
+        }
+    }
+    d.runs = runs;
+    for (auto i : d.moving)
+        if (const auto& t = d.level.objects[i].transform; d.level.objects[i].body != Body::Dynamic)
+            if (auto [it, fresh] = k.moved.try_emplace(i, t); !fresh && std::memcmp(&it->second, &t, sizeof(t)))
+                out.moved.emplace_back(i, std::exchange(it->second, t));
+    if (k.hidden != d.off) {
+        for (auto i : d.off)
+            if (!first && !k.hidden.contains(i))
+                out.hidden.emplace_back(i, false);
+        for (auto i : k.hidden)
+            if (!d.off.contains(i))
+                out.hidden.emplace_back(i, true);
+        k.hidden = d.off;
+    }
+    if (k.kept != d.kept) {
+        for (auto& [name, value] : d.kept)
+            if (auto it = k.kept.find(name); !first && !name.starts_with("setting.") && (it == k.kept.end() || it->second != value))
+                out.kept.emplace_back(name, it == k.kept.end() ? std::nullopt : std::optional(it->second));
+        k.kept = d.kept;
+    }
+    return out;
+}
+bool Components::sends(size_t object, int channel) const {
+    const auto it = data->sent.find(object);
+    const auto one = it == data->sent.end() ? decltype(it->second.end()){} : it->second.find(channel);
+    return it != data->sent.end() && one != it->second.end() && one->second > 0;
+}
+void Components::undo(const Change& change, int channel) {
+    auto& d = *data;
+    auto& k = d.known;
+    const auto runs = d.runs;
+    for (auto& [i, values] : change.parts)
+        if (i < d.parts.size() && !(channel && sends(d.parts[i].object, channel)))
+            d.run(d.parts[i], [&](Behaviour& b) { b.load(values); }), k.parts[i] = values;
+    d.runs = runs;
+    for (auto& [i, t] : change.moved)
+        if (i < d.level.objects.size()) {
+            const auto now = d.level.objects[i].transform.scale;
+            if (now.x != t.scale.x || now.y != t.scale.y || now.z != t.scale.z)
+                resize(i, t.scale);
+            move(i, t.position, t.rotation), k.moved[i] = d.level.objects[i].transform;
+        }
+    for (auto& [i, hide] : change.hidden)
+        if (i < d.level.objects.size())
+            show(i, !hide), hide ? void(k.hidden.insert(i)) : void(k.hidden.erase(i));
+    for (auto& [name, value] : change.kept)
+        if (value)
+            d.kept[name] = k.kept[name] = *value;
+        else
+            d.kept.erase(name), k.kept.erase(name);
+}
 Components::Memory Components::memory(const std::vector<size_t>& at) {
     auto& d = *data;
     Memory out;
@@ -1826,7 +1917,7 @@ void Components::step(float dt, const Character* walker) {
     d.claimed = std::exchange(d.claims, {});
     d.pacing = std::exchange(d.paces, {});
     d.tints.clear(), d.marks.clear();
-    d.walker = walker;
+    d.walker = walker, d.second.reset();
     for (auto& [i, motion] : d.motions)
         motion.shapes.clear(), motion.plants.clear(), motion.turns.clear(), motion.reaches.clear();
     for (auto& p : d.parts) {
@@ -1851,7 +1942,7 @@ void Components::step(float dt, const Character* walker) {
         else if (h.who == player)
             for (auto& p : d.parts)
                 d.run(p, [&](Behaviour& b) { b.blocked(h.amount, h.from); });
-    d.slow = d.slowing, std::copy(std::begin(d.acts), std::end(d.acts), d.before.begin());
+    d.slow = d.slowing, std::copy(std::begin(d.acts), std::end(d.acts), d.before.begin()), d.partnerBefore = d.partner.acts;
     d.walker = nullptr, d.skip = false;
     d.air.wet = std::clamp(d.air.wet + (d.air.rain > 0 ? dt * d.air.rain / 10 : -dt / 60), 0.f, std::max(d.air.wet, d.air.rain)); // Wet in 10 seconds, dry in 60.
     d.air.white = std::clamp(d.air.white + (d.air.snow > 0 ? dt * d.air.snow / 60 : d.air.rain > 0 ? -dt / 30 : -dt / 120), 0.f, std::max(d.air.white, d.air.snow)); // White in 60 seconds, gone in 120.
@@ -1881,13 +1972,20 @@ void Components::step(float dt, const Character* walker) {
     if (walker)
         for (auto i : walker->contactSlots())
             walked.insert(i);
+    const auto first = walked;
+    if (d.second && d.second->body) // For what they touch, both are the player. It begins with the one and ends with the last.
+        for (auto i : d.second->body->contactSlots())
+            walked.insert(i);
     auto old = std::exchange(d.walked, walked);
     for (auto i : walked)
         if (!old.contains(i))
-            d.touch(i.first, player, true, i.second), d.hit(i.first, 1);
+            d.theirs = !first.contains(i), d.touch(i.first, player, true, i.second), d.hit(i.first, 1);
+    d.theirs = false;
     for (auto i : old)
         if (!walked.contains(i))
             d.touch(i.first, player, false, i.second);
+    if (d.second)
+        d.second->body = nullptr;
     std::erase_if(d.owed, [&](auto& o) {
         if (--o.steps > 0)
             return false;
@@ -1918,14 +2016,16 @@ void Components::loudness(size_t object, float volume, float pitch) {
     data->heard.push_back({object, std::clamp(volume, 0.f, 1.f), true, 0, pitch > 0 ? std::clamp(pitch, .1f, 4.f) : 0});
 }
 const std::optional<Components::Exit>& Components::leaving() const { return data->leaving; }
+void Components::ask(Ask what) { data->game = what; }
+Components::Ask Components::asked() const { return data->game; }
 void Components::leave(const std::string& level, int start, bool stay) {
     if (!data->leaving)
         data->leaving = {level, start, stay};
 }
-void Components::sendBack() { data->back = true; }
+void Components::sendBack() { (data->theirs ? data->moved.back : data->back) = true; }
 void Components::checkpoint(Vec3 feet) { data->checkpoint = feet; }
-void Components::place(Vec3 feet) { data->placed = feet; }
-void Components::launch(float height) { data->launched = std::max(height, 0.f); }
+void Components::place(Vec3 feet) { (data->theirs ? data->moved.place : data->placed) = feet; }
+void Components::launch(float height) { (data->theirs ? data->moved.launch : data->launched) = std::max(height, 0.f); }
 void Components::stride(const Stride& how) { data->stride = how; }
 Stride Components::stride() const {
     auto &s = data->stride, &b = data->boost;
@@ -1940,9 +2040,11 @@ void Behaviour::sound() const {
     if (!world->object(self).sound.file.empty())
         world->play(self);
 }
-float Behaviour::away() const { return world->walker() ? length(world->middle() - world->position(self)) : 1e9f; }
+float Behaviour::away() const { return world->nearest(world->position(self)); }
+static std::minstd_rand chance{std::random_device{}()};
+void playByNumbers() { chance.seed(1); }
 float Behaviour::any(float low, float high) {
-    static std::minstd_rand random{std::random_device{}()};
+    auto& random = chance;
     return low + (high - low) * float(random() % 10001) / 10000;
 }
 void Components::hurt(size_t object, float amount, Vec3 from) { data->hits.push_back({object, amount, from}); }
@@ -2103,15 +2205,20 @@ bool Components::use(Act act, const std::string& words, float distance) {
     if (!data->now)
         return false;
     const auto self = data->now->object;
-    if (auto& claim = data->claims[size_t(act)]; distance < claim.distance)
-        claim = {distance, self};
+    const auto k = size_t(act);
+    const auto at = position(self);
+    // The nearer player has it, and with the same distance both.
+    const float mine = walker() ? length(middle() - at) : 0, theirs = data->second ? length(data->second->middle - at) : INFINITY;
+    for (size_t who = 0; who < 2; who++)
+        if (auto& claim = data->claims[who][k]; (who ? theirs <= mine : mine <= theirs) && distance < claim.distance)
+            claim = {distance, self};
     if (!words.empty())
         hint(act, words, distance);
-    return used(act) == self;
+    return used(act) == self || (data->partner.acts[k] && !data->partnerBefore[k] && data->claimed[1][k].by == self);
 }
 std::optional<size_t> Components::used(Act act) const {
     const auto k = size_t(act);
-    return data->acts[k] && !data->before[k] && data->claimed[k].by != SIZE_MAX ? std::optional(data->claimed[k].by) : std::nullopt;
+    return data->acts[k] && !data->before[k] && data->claimed[0][k].by != SIZE_MAX ? std::optional(data->claimed[0][k].by) : std::nullopt;
 }
 bool Components::sentBack() { return std::exchange(data->back, false); }
 const std::map<std::string, float>& Components::kept() const { return data->kept; }
@@ -2533,6 +2640,19 @@ const FlatView& Components::look() const {
     static const FlatView none;
     return data->flat ? *data->flat : none;
 }
+const std::optional<Components::Second>& Components::second() const { return data->second; }
+void Components::second(std::optional<Second> who) { data->second = std::move(who); }
+bool Components::splits() const { return data->second && data->second->split < 2 && plane() == Plane::None && !(data->film && data->film->camera) && !eye(); }
+void Components::partner(const Partner& input) { data->partner = input; }
+const Partner& Components::partner() const { return data->partner; }
+Components::Moved Components::moved() { return std::exchange(data->moved, {}); }
+float Components::nearest(Vec3 at) const {
+    float out = walker() ? length(middle() - at) : 1e9f;
+    if (data->second)
+        out = std::min(out, length(data->second->middle - at));
+    return out;
+}
+const Level& Components::level() const { return data->level; }
 const Character* Components::walker() const { return data->walker; }
 const Character* Components::walkerOf(size_t object) const { return data->follow && data->follow->object == object ? data->walker : nullptr; }
 std::vector<Physics::Contact> Components::contacts() { return std::exchange(data->contacts, {}); }
@@ -2581,7 +2701,7 @@ void Components::move(size_t index, Vec3 position, Vec3 rotation) {
     auto& o = data->level.objects.at(index);
     if (o.body == Body::Dynamic)
         throw std::invalid_argument("Physics moves a dynamic body");
-    if (o.body == Body::Fixed && o.components.empty()) // Physics made it for good.
+    if (o.body == Body::Fixed && !data->physics.canMove(index)) // Physics made it for good.
         throw std::invalid_argument(o.name + " is static and has no component, so it cannot move");
     if (!std::isfinite(length(position)) || !std::isfinite(length(rotation)))
         throw std::invalid_argument("Invalid position");

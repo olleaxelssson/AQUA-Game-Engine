@@ -32,6 +32,22 @@ bool isHole(const Level& level, size_t object); // It cuts the object above it, 
 void cutHole(std::vector<LitVertex>& mesh, std::vector<LitVertex> hole);
 std::vector<Vec3> pointsOf(const Level& level, std::span<const Matrix> poses, size_t object);
 std::vector<LitVertex> stairsMesh(const Component& stairs, const Matrix& pose);
+// The rooms of a dungeon, on a floor of squares. Each room can be reached from each other one, and the first is in the middle.
+struct RoomPlan {
+    struct Room {
+        int x, z, wide, deep;
+    };
+    int wide, deep;
+    float side; // Meters of a square.
+    std::vector<char> open; // One for each square, in rows along x.
+    std::vector<Room> rooms;
+    bool at(int x, int z) const { return x >= 0 && z >= 0 && x < wide && z < deep && open[size_t(z * wide + x)]; }
+};
+RoomPlan roomPlan(const Component& rooms, Vec3 size);
+std::vector<LitVertex> roomsMesh(const Component& rooms, int part, const Matrix& pose); // part: 0 walls, 1 floor, 2 ceiling.
+// The Building or the Rooms of an object. One in a part of it is of the object above, see wholeOf.
+const Component* partsOf(const Object& object);
+const Component* wholeOf(const Level& level, const Object& part); // Null: it is not a part of another one.
 std::vector<LitVertex> buildingMesh(const Component& building, int part, const Matrix& pose); // part: 0 walls, 1 roof, 2 glass, 3 floors.
 std::vector<LitVertex> blendMesh(const Level& level, std::span<const Matrix> poses, size_t object); // Without shapes: empty.
 std::vector<LitVertex> pathMesh(const Level& level, std::span<const Matrix> poses, size_t object);

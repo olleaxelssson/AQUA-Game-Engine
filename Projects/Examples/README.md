@@ -25,6 +25,8 @@ Small levels that show one feature each. Open `Examples.aqua-proj` in AQUA, open
 | Wave | Characters that wave while they walk | Click **Play**. The guard waves while you stand on the mat. Hold E to wave back |
 | States | Characters that choose their clips with a state graph | Open **Tools > State graph** and select **Guard**, then **Play**: the state that plays has a yellow frame |
 | Minds | Characters with brains: two teams fight with cover, a pack hunts a deer, and two people go from place to place | Open **Tools > Brain**, select **Wolf 1**, then **Play** |
+| Rules | Rules without code: three coins open the gate to rooms from numbers. Cars that drive themselves, colored glass, a mirror, a screen with a camera, a round tower, and time that goes back | Walk to the coins. Hold Q for time. Press Tab. Open **Tools > Brain** and select **Rules** |
+| Together | Two players at one screen | W, A, S and D for the one, the arrow keys or a controller for the other |
 | Story | A story with dialogue, answers, two goals on the map, a gate and a number | Open **Tools > Story** and add a step, then **Play** |
 
 `Scripts\TestFeatures.ps1` opens each level in AQUA, changes it with commands and with the mouse, exports it, and compares the game with AQUA on Direct3D 11, Vulkan and OpenGL. `-Only Joints,Settings` selects levels.

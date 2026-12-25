@@ -634,6 +634,7 @@ class Physics {
     // Moves a Fixed object with components, or one without a body, to a pose (local to its parent) in the next step
     // of `dt` seconds. It carries bodies that stand on it, except with an exact mesh shape. Call it before each step.
     void drive(size_t object, Vec3 position, Vec3 rotation, float dt);
+    bool canMove(size_t object) const; // A fixed one: it has a component, or the part "move" of a .brain file has its name.
     void enable(size_t object, bool on);
     void resize(size_t object, Vec3 scale); // Its body gets the shape that it had at the scale in liveLevel(), but this large.
 
@@ -770,6 +771,7 @@ class Lighting {
     struct Data;
     std::unique_ptr<Data> data;
     uint32_t drawShadows(const Level& level, std::span<const Matrix> poses, uint16_t view);
+    void drawPanes(const Level& level, std::span<const Matrix> poses, uint16_t first);
     uint32_t drawLamps(const Level& level, std::span<const Matrix> poses, uint16_t view);
     // sign: draws nothing, and gives a number that changes when the picture would.
     uint32_t drawCasters(const Level& level, std::span<const Matrix> poses, uint16_t view, size_t map, uint64_t* sign = nullptr);
@@ -876,5 +878,13 @@ class Lighting {
     Stats render(const Level& level, std::span<const Matrix> poses, const Camera& camera, uint16_t width,
                  uint16_t height, const PostSettings& post, uint16_t firstView = 0, uint16_t framebuffer = UINT16_MAX,
                  uint16_t x = 0, uint16_t y = 0);
+    // Which picture the next render is: 0 is that of the player. Another number for each other one in the same frame, because
+    // smooth edges and motion blur need the same picture of the frame before.
+    void choose(size_t which);
+    // Draws the scene into the image that an object with a Monitor shows: monitorImage and its number, see Components::screens. Before
+    // the picture that shows it, in the same frame. Returns the next free view.
+    static constexpr const char* monitorImage = "@monitor";
+    uint16_t monitor(const std::string& image, const Level& level, std::span<const Matrix> poses, const Camera& camera, uint16_t width,
+                     uint16_t height, PostSettings post, uint16_t firstView);
 };
 } // namespace engine

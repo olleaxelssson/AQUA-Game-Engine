@@ -5,7 +5,7 @@ An object can make a sound while the scene plays. The sound is quieter far away,
 ## Add a sound
 
 1. Select an object.
-2. Click **Add component** and select **Sound**. Choose a `.wav`, `.mp3`, `.m4a` or `.flac` file. You can also double-click the file in **Content**.
+2. Click **Add component** and select **Sound**. Choose a `.wav`, `.ogg`, `.mp3`, `.m4a` or `.flac` file. You can also double-click the file in **Content**.
 3. In the **Sound** section, select when it plays.
 4. Click **Listen** to hear the file.
 5. Click **Play** to hear it in the scene.
@@ -28,15 +28,17 @@ The command `sound <file|none> [play|touch|channel|script] [volume] [reach] [loo
 
 To make a room sound like a room, add an object as large as the room and give it the component **Echo**.
 
+To make many sounds quieter at once, put their objects in one object with the component **SoundGroup**. Its `channel` can turn that on, such as for a menu or a cellar.
+
 Give an object that speaks the component **Speech**. The music is then quieter while it speaks. With the component **Doppler** on one object of the level, sounds that come nearer are higher.
 
 Under the water of a **Water** component, sounds are dull. To make short sounds, use **Tools → Sound maker**, see [Studio-tools.md](Studio-tools.md).
 
 ## Limits
 
-- 1 or 2 channels. A `.wav` file must have PCM of 8 to 32 bits or 32-bit float. Convert OGG files first.
-- For a loop without a gap, use `.wav` or `.flac`. The other types add a short silence.
-- Windows reads the compressed files. Windows N needs the Media Feature Pack from Microsoft for them. Without it, the game runs, but these sounds are silent.
+- 1 or 2 channels. A `.wav` file must have PCM of 8 to 32 bits or 32-bit float. An `.ogg` file must have Vorbis sound, not Opus.
+- For a loop without a gap, use `.wav`, `.ogg` or `.flac`. The other types add a short silence.
+- AQUA reads `.ogg` files itself. Windows reads the other compressed files. Windows N needs the Media Feature Pack from Microsoft for them. Without it, the game runs, but these sounds are silent.
 - A song larger than 1 MB plays while Windows reads it, 2 s ahead, and uses little memory. This is for a sound with **Loop** or **Same everywhere**. Other large files load while the game plays, and start when they are there. AQUA reads smaller files before Play starts. The longest sound that loads as a whole is about 19 minutes.
 - An object has one sound of its own. Add the component **ExtraSound** for each other one.
 - A sound that starts again before its end goes on to its end, below the new one. An object has at most four at once. A sound that loops starts anew.

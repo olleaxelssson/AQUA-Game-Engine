@@ -145,12 +145,13 @@ struct Rewind : Behaviour {
     struct Moment {
         std::vector<std::pair<size_t, Physics::Pose>> bodies;
         std::optional<Vec3> feet;
+        Components::Change change; // From the moment before.
     };
     std::deque<Moment> past;
     size_t most;
     int speed, channel, key, tell;
-    bool back = false;
-    explicit Rewind(const Component& c) : most(size_t(c.values.at("seconds") * 60)), speed(int(c.values.at("speed"))), channel(int(c.values.at("channel"))), key(int(c.values.at("key"))), tell(int(c.values.at("tell"))) {}
+    bool back = false, all;
+    explicit Rewind(const Component& c) : most(size_t(c.values.at("seconds") * 60)), speed(int(c.values.at("speed"))), channel(int(c.values.at("channel"))), key(int(c.values.at("key"))), tell(int(c.values.at("tell"))), all(c.values.at("all") > 0) {}
     void update(float) override {
         const bool wanted = (channel && world->on(channel)) || (key && world->held(Act(key - 1)));
         const bool now = wanted && !past.empty();
@@ -164,14 +165,22 @@ struct Rewind : Behaviour {
                     moment.bodies.push_back({i, world->physics().pose(i)});
             if (auto* person = world->walker())
                 moment.feet = person->feet();
+            if (all)
+                moment.change = world->remember();
             if (past.size() > most)
                 past.pop_front();
             return;
         }
         if (past.empty())
             return;
+        if (all) {
+            world->undo(world->remember(), channel); // What the others did since.
+            for (size_t i = 0; i < world->size(); i++)
+                if (auto& o = world->object(i); !o.components.empty() && !findComponent(o, "SecondPlayer") && !(channel && world->sends(i, channel))) // Who turns it on can turn it off.
+                    world->pace(i, 0);
+        }
         for (int i = 0; i < speed && past.size() > 1; i++) // The first one stays: time stands still there.
-            past.pop_back();
+            world->undo(past.back().change, channel), past.pop_back();
         const auto& moment = past.back();
         for (auto& [i, pose] : moment.bodies)
             if (i < world->size() && world->object(i).body == Body::Dynamic)
@@ -206,12 +215,13 @@ std::vector<ComponentType> elementTypes() {
          Needs::Nothing,
          makeBehaviour<Storm>},
         {"Rewind",
-         "Time goes back: all dynamic bodies and the player go the way that they came, while a key is down or a channel is on. After that they go on from there. Once in a level. Other components do not go back",
+         "Time goes back: all dynamic bodies, the player, doors, characters, counters and what else a component remembers go the way that they came, while a key is down or a channel is on. After that they go on from there. Once in a level",
          {{"seconds", 10, .1f, 120, false, "How far back it can go"},
           {"speed", 1, 1, 8, true, "Times as fast as it went"},
           {"key", 5, 0, int(Act::Count), true, "", "None\0Use\0Attack\0Jump\0Dash\0Reload\0Aim\0Crouch\0"},
           {"channel", 0, 0, 64, true, "0: none. Else also while this channel is on"},
-          {"tell", 0, 0, 64, true, "A channel that is on while time goes back, such as for a sound"}},
+          {"tell", 0, 0, 64, true, "A channel that is on while time goes back, such as for a sound"},
+          {"all", 1, 0, 1, true, "Off: only bodies and the player go back"}},
          Needs::Nothing,
          makeBehaviour<Rewind>},
     };

@@ -37,6 +37,19 @@ bool hasSlider(const Level& level, const std::string& name) {
 static size_t lettersIn(const std::string& s) {
     return size_t(std::count_if(s.begin(), s.end(), [](char c) { return (c & 0xc0) != 0x80; }));
 }
+std::vector<std::pair<size_t, Control*>> loadingScreen(std::vector<std::pair<size_t, Control*>> all, const std::function<int(size_t)>& parent) {
+    std::set<int> screens;
+    for (auto& [i, c] : all)
+        if (c->kind == Control::Kind::Canvas && c->of("loading") > 0)
+            screens.insert(int(i)), c->open = true, c->seen = 1;
+    std::erase_if(all, [&](auto& one) {
+        int at = one.second->loose ? -1 : int(one.first);
+        while (at >= 0 && !screens.contains(at))
+            at = parent(size_t(at));
+        return at < 0;
+    });
+    return all;
+}
 std::string keptWords(const std::map<std::string, float>& kept, const std::string& name) {
     std::string out;
     for (int i = 0;; i++) {
@@ -451,6 +464,10 @@ struct Screen : Behaviour {
         const int clicks = std::exchange(c.clicks, 0);
         switch (c.kind) {
         case Control::Kind::Canvas:
+            if (c.of("loading") > 0) {
+                c.open = c.powered = false, c.seen = 0;
+                break;
+            }
             if (const bool on = channel && world->on(channel); on != std::exchange(c.powered, on) && on && c.of("stays") > 0)
                 c.open = true;
             if (c.of("stays") > 0 && !c.open)
@@ -461,6 +478,8 @@ struct Screen : Behaviour {
             break;
         case Control::Kind::Button:
             hold(c.of("stays") > 0 ? sends != (clicks % 2 == 1) : clicks > 0); // Else on for one step.
+            if (clicks > 0 && c.of("does") > 0)
+                world->ask(Components::Ask(int(c.of("does"))));
             break;
         case Control::Kind::Entry:
             if (std::exchange(c.changed, false))
@@ -517,7 +536,8 @@ std::vector<ComponentType> screenTypes() {
               {"menu", 0, 0, 1, true, "The player stands still and uses it with the mouse, the arrow keys, Enter or a gamepad. Esc closes it."},
               {"order", 0, -100, 100, true, "Those with a higher number are in front"},
               {"stays", 0, 0, 1, true, "When its channel goes on, it stays until something closes it. Else it goes with the channel."},
-              {"fade", 0, 0, 10, false, "Seconds to come and to go"}},
+              {"fade", 0, 0, 10, false, "Seconds to come and to go"},
+              {"loading", 0, 0, 1, true, "Only shows in the exported game, while this level loads. {loading%} in a Text below it is how far that is"}},
              Needs::Nothing, make, ""},
             {"Image", "A picture, or a colored box without a file. Below a Canvas.", with(400, 300, {{"corner", 0, 0, 1000, false, "Round corners, for a box"}, {"arrange", 0, 0, 3, true, "Puts what is in it in order. 0 no, 1 one below the other, 2 side by side, 3 in columns. What fills shares the rest."},
                                                                           {"gap", 8, 0, 1000, false, "With arrange: between them and at the edge"}, {"columns", 3, 1, 50, true, "With arrange 3"},
@@ -526,7 +546,8 @@ std::vector<ComponentType> screenTypes() {
              with(400, 40, {size, {"align", 0, 0, 2, true, "0 left, 1 middle, 2 right"}}), Needs::Nothing, make, "", true},
             {"Button", "Turns a channel on when the player clicks it. In a Canvas with menu on.",
              with(240, 48, {size, {"channel", 0, 0, 64, true, "Goes on"}, {"stays", 0, 0, 1, true, "On until the next click. Else only for a moment."},
-                            {"closes", 0, 0, 1, true, "Also closes the menu"}}, blue), Needs::Nothing, make, "", true},
+                            {"closes", 0, 0, 1, true, "Also closes the menu"},
+                            {"does", 0, 0, 3, true, "What else it does. This level anew: also the kept numbers are as they were when the player came here", "Only its channel\0This level anew\0A new game\0Quit the game\0"}}, blue), Needs::Nothing, make, "", true},
             {"Slider", "Changes the kept number with the name in its text. setting.sound, setting.mouse, setting.view, setting.vibration and setting.language are settings of the game. In a Canvas with menu on.",
              with(240, 28, {{"low", 0, -10000, 10000, false, "At the left end"}, {"high", 1, -10000, 10000, false, "At the right end"}, {"value", .5f, -10000, 10000, false, "When nothing kept the number yet"}}, blue),
              Needs::Nothing, make, "", true},

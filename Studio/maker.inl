@@ -8,6 +8,7 @@
     arcade::Voice toneVoice;
     textures::Recipe pattern;
     std::optional<textures::Recipe> patternShown;
+    std::string toneFile, patternFile; // What is open, to save it again.
     bgfx::TextureHandle patternPicture = BGFX_INVALID_HANDLE;
     int patternSize = 1024;
     // One slider for each number.
@@ -24,9 +25,27 @@
         }
     }
     void playTone() { toneVoice.play(sounds::make(tone)); }
-    std::string saveTone() { // Its file.
-        const auto path = newAsset("Audio", toneName, ".wav");
+    // A file that a maker made has its numbers, see keepRecipe.
+    template <class Recipe> static Recipe madeFrom(const std::string& path, std::optional<Recipe> (*read)(const std::string&)) {
+        if (auto r = read(keptRecipe(path)))
+            return *r;
+        throw std::runtime_error(fs::path(path).filename().string() + " was not made here, so its sliders are not known");
+    }
+    void openTone(const std::string& path) {
+        tone = madeFrom(path, &sounds::recipe), toneFile = path, soundsOpen = true;
+        snprintf(toneName, sizeof(toneName), "%s", fs::path(path).stem().string().c_str());
+        playTone();
+    }
+    void openPattern(const std::string& path) {
+        pattern = madeFrom(path, &textures::recipe), patternFile = path, texturesOpen = true;
+        snprintf(patternName, sizeof(patternName), "%s", fs::path(path).stem().string().c_str());
+    }
+    void openMade(const std::string& path) { extension(path) == ".wav" ? openTone(path) : openPattern(path); }
+    std::string saveTone(std::string path = {}) { // Its file. Empty: a new one.
+        if (path.empty())
+            path = newAsset("Audio", toneName, ".wav");
         writeFile(path, sounds::wav(sounds::make(tone)));
+        keepRecipe(toneFile = path, sounds::text(tone));
         message = "Saved " + fs::path(path).filename().string();
         return path;
     }
@@ -65,7 +84,7 @@
             ui::SetNextItemWidth(-1);
             if (ui::Combo("##wave kind", &wave, "Square\0Saw\0Sine\0Triangle\0Noise\0"))
                 tone.wave = sounds::Wave(wave), playTone();
-            ui::BeginChild("sound fields", {0, -2 * ui::GetFrameHeightWithSpacing()});
+            ui::BeginChild("sound fields", {0, -3 * ui::GetFrameHeightWithSpacing()});
             makerFields(sounds::fields, tone.values);
             if (ui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && ui::IsMouseReleased(0) && !(tone == tonePlayed))
                 playTone();
@@ -85,18 +104,31 @@
                 attempt([&] { setSound(saveTone()); });
             check.mark("sound use");
             ui::EndDisabled();
+            if (ui::Button("Open..."))
+                if (auto from = pickFile("Sounds\0*.wav\0"); !from.empty())
+                    attempt([&] { openTone(from); });
+            ui::SetItemTooltip("A sound that was made here, with its sliders");
+            if (!toneFile.empty()) {
+                ui::SameLine();
+                if (ui::Button(("Save over " + fs::path(toneFile).filename().string()).c_str()))
+                    attempt([&] { saveTone(toneFile); });
+                check.mark("sound over");
+            }
         }
         ui::End();
     }
     // Three pictures and a material that uses them. Its file.
-    std::string savePattern() {
-        const auto path = newAsset("Materials", patternName, ".material"), stem = path.substr(0, path.size() - 9);
+    std::string savePattern(std::string path = {}) { // Empty: a new one.
+        if (path.empty())
+            path = newAsset("Materials", patternName, ".material");
+        const auto stem = path.substr(0, path.size() - 9);
         const auto maps = textures::make(pattern, patternSize);
-        Material m;
+        Material m = fs::exists(path) ? loadMaterial(path) : Material{}; // What else one changed in it stays.
         m.texture = stem + ".png", m.normal = stem + " normal.png", m.surface = stem + " surface.png", m.metallic = m.roughness = 1;
         for (auto& [image, file] : {std::pair{&maps.color, &m.texture}, {&maps.normal, &m.normal}, {&maps.surface, &m.surface}})
             savePng(*image, *file);
         saveMaterial(m, path);
+        keepRecipe(patternFile = path, textures::text(pattern));
         message = "Saved " + fs::path(path).filename().string();
         return path;
     }
@@ -164,6 +196,16 @@
                 attempt([&] { importModel(savePattern()); });
             check.mark("texture use");
             ui::EndDisabled();
+            if (ui::Button("Open..."))
+                if (auto from = pickFile("Materials\0*.material\0"); !from.empty())
+                    attempt([&] { openPattern(from); });
+            ui::SetItemTooltip("A material that was made here, with its sliders");
+            if (!patternFile.empty()) {
+                ui::SameLine();
+                if (ui::Button(("Save over " + fs::path(patternFile).filename().string()).c_str()))
+                    attempt([&] { savePattern(patternFile); });
+                check.mark("texture over");
+            }
             ui::EndChild();
             ui::SameLine();
             if (bgfx::isValid(patternPicture)) { // Four times, so that one sees if it has a seam.

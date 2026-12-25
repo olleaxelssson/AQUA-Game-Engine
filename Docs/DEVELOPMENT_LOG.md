@@ -2,6 +2,31 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-25 (131) — Fifteen big steps: two players, rules without code, mirrors, OGG, rooms from numbers and recorded play
+
+1. **SecondPlayer:** two people at one screen, side by side or one above the other, with a controller or the arrow keys.
+2. **Monitor:** a mirror, or a screen with what a camera sees.
+3. **OGG:** our own Vorbis decoder, written from the public specification. Windows is not needed for it.
+4. **SoundGroup:** many sounds get quieter or duller together.
+5. **Rules:** what happens in a level, without code: when something becomes true, things happen. The Brain window edits them.
+6. **Driver:** cars follow a Road by themselves, brake for bends and stop behind others.
+7. **Rewind takes everything back:** doors, switches, brains, health and kept numbers, not only bodies.
+8. **A brain in another brain,** and saved games keep the notes of characters and what a rule did already.
+9. **Buildings:** round towers with a cone or a flat roof, and railings beside the stairs and on the roof.
+10. **Clips between characters with other bone names:** it finds hips, spine, arms and legs by what the names mean.
+11. **Colored shadows:** the sun through red glass is red on the floor.
+12. **Rooms:** a dungeon from numbers. One can reach each room.
+13. **Buttons to begin again, for a new game or to quit, and a loading screen** that the creator draws.
+14. **The makers remember their sliders:** open a sound or a texture again, change it and save it over the old one.
+15. **Recorded play:** AQUA plays a scene again with the same keys after a change, and says what is different.
+
+- Step 9 was to be linked prefabs in prefabs. They were linked already, and only the roadmap said otherwise.
+- Examples: the levels **Rules** and **Together** in `Projects/Examples`.
+- Found and fixed while testing: the check of recorded play took steps of 1/60 s, and AQUA takes 1/120 s, which only the test with the mouse showed. A loading screen covered the scene while one edits. A second player with the shape Bean stood in the floor. Rules could not ask how near the player is to an object with a name. A thing that kept the channel of Rewind on could never let go. Rules could not move walls that have no component. A camera with a shape of its own saw its own inside. One more line in the Tools menu pushed the last ones off the screen at 125 %, so Recorded play is in the Developer menu.
+- Checks: all 13 engine tests (new in core, features and gpu for each step), `TestStudio`, `TestTabs`, `TestLaunch`, `TestDeveloper`, `TestLevels`, `TestEdits`, `TestBrains`, `TestAssets`, `TestInterface`, `TestRecovery`, `TestCreate` (new: a made sound and texture open again, play is recorded, and a wall in the way is noticed), and `TestFeatures` with 24 levels on three graphics APIs. Looked at in AQUA: both new levels, the mirror, the screen, split screen, the Rules in the Brain window and Recorded play.
+- Not checked: a real controller for the second player, OGG files from many programs, and how the loading screen looks in a large exported game.
+- Not done: more than two players, colored light of lamps through glass, clicks in menus in recorded play, and buildings with a corner in their plan.
+
 ## 2026-12-25 (130) — Fifteen big steps for the AI of characters: senses, memory, trees of choices, teamwork and a Brain window
 
 1. **Team:** characters have foes of any team, not only the player. The player can change sides.

@@ -5,6 +5,7 @@
 #include <engine/math.hpp>
 #include <engine/surface.hpp>
 #include <functional>
+#include <random>
 namespace engine {
 namespace {
 Vec3 through(Vec3 p, const Matrix& m) {
@@ -71,10 +72,10 @@ void flight(Blocks& to, Vec3 at, float width, float height, float run, int steps
     }
 }
 struct Walls {
-    float height, window, wall, pitch, tile;
-    bool door, stairs;
+    float height, window, wall, pitch, tile, rail;
+    bool door, stairs, round;
     explicit Walls(const Component& c)
-        : height(valueOf(c, "floor", 3)), window(valueOf(c, "window", 2.5f)), wall(valueOf(c, "wall", .25f)), pitch(valueOf(c, "pitch", 35) * pi / 180), tile(std::max(.05f, valueOf(c, "tile", 2))), door(valueOf(c, "door", 1) > 0), stairs(valueOf(c, "stairs", 1) > 0) {}
+        : height(valueOf(c, "floor", 3)), window(valueOf(c, "window", 2.5f)), wall(valueOf(c, "wall", .25f)), pitch(valueOf(c, "pitch", 35) * pi / 180), tile(std::max(.05f, valueOf(c, "tile", 2))), rail(valueOf(c, "rail", 0)), door(valueOf(c, "door", 1) > 0), stairs(valueOf(c, "stairs", 1) > 0), round(valueOf(c, "round", 0) > 0) {}
 };
 } // namespace
 std::vector<LitVertex> stairsMesh(const Component& c, const Matrix& pose) {
@@ -118,6 +119,17 @@ std::vector<LitVertex> stairsMesh(const Component& c, const Matrix& pose) {
         }
     return to.placed(rigid);
 }
+void railing(Blocks& to, Vec3 a, Vec3 b, float high) {
+    if (high <= 0 || length(b - a) < .01f)
+        return;
+    const int posts = std::max(1, int(std::ceil(length(b - a))));
+    for (int i = 0; i <= posts; i++) {
+        const Vec3 at = a + (b - a) * (float(i) / float(posts));
+        to.box(at - Vec3{.03f, 0, .03f}, at + Vec3{.03f, high, .03f});
+    }
+    for (float up : {.35f, .68f, 1.f})
+        to.beam(a + Vec3{0, high * up, 0}, b + Vec3{0, high * up, 0}, up == 1 ? .08f : .04f);
+}
 std::vector<LitVertex> buildingMesh(const Component& c, int part, const Matrix& pose) {
     enum { Outer, Roof, Glass, Inner };
     const Walls w(c);
@@ -126,13 +138,48 @@ std::vector<LitVertex> buildingMesh(const Component& c, int part, const Matrix& 
     const Vec3 half = size * .5f;
     const int floors = std::clamp(int(std::lround(size.y / w.height)), 1, 200);
     const float tall = size.y / float(floors), wall = std::min({w.wall, half.x * .5f, half.z * .5f});
+    constexpr int around = 48; // Straight pieces of a round building.
+    auto rim = [&](float turn, float in) { return Vec3{(half.x - in) * std::sin(turn), 0, -(half.z - in) * std::cos(turn)}; }; // 0: the front.
+    auto slab = [&](Vec3 a, Vec3 b) { // The part of a box that is in the building.
+        if (!w.round)
+            return to.box(a, b);
+        const Vec3 most{half.x - wall / 2, 0, half.z - wall / 2};
+        auto cut = [&](float z) { // From and to, along x.
+            const float reach = most.x * std::sqrt(std::max(0.f, 1 - z * z / (most.z * most.z)));
+            return std::pair{std::clamp(a.x, -reach, reach), std::clamp(b.x, -reach, reach)};
+        };
+        for (int i = 0; i < around / 2; i++) {
+            const float z0 = std::max(a.z, -most.z * std::cos(2 * pi * float(i) / around)), z1 = std::min(b.z, -most.z * std::cos(2 * pi * float(i + 1) / around));
+            if (z1 - z0 < 1e-4f)
+                continue;
+            const auto [l0, r0] = cut(z0);
+            const auto [l1, r1] = cut(z1);
+            if (r0 - l0 + r1 - l1 > 1e-3f)
+                to.block({{l0, a.y, z0}, {r0, a.y, z0}, {r1, a.y, z1}, {l1, a.y, z1}, {l0, b.y, z0}, {r0, b.y, z0}, {r1, b.y, z1}, {l1, b.y, z1}});
+        }
+    };
     if (part == Outer || part == Glass)
-        for (int side = 0; side < 4; side++) { // The front, which looks to -z, the back, the left and the right.
+        for (int side = 0; side < (w.round ? 1 : 4); side++) { // The front, which looks to -z, the back, the left and the right.
             const bool along = side < 2;
-            const float whole = along ? size.x : size.z - 2 * wall, start = -whole / 2;
+            const float ring = pi * (3 * (half.x + half.z) - std::sqrt((3 * half.x + half.z) * (half.x + 3 * half.z))); // Around an ellipse, as Ramanujan found.
+            const float whole = w.round ? ring : along ? size.x : size.z - 2 * wall, start = -whole / 2;
             const int bays = std::clamp(int(std::lround(whole / w.window)), 1, 500);
             const float bay = whole / float(bays);
             auto put = [&](float a, float b, float low, float high, float out, float in) { // out and in: from the outer side.
+                if (w.round) {
+                    if (b - a < 1e-4f || high - low < 1e-4f)
+                        return;
+                    const float turn = 2 * pi / whole, front = start + bay * (float(bays / 2) + .5f);
+                    const int pieces = std::max(1, int(std::ceil((b - a) * turn * around / (2 * pi) - .01f)));
+                    for (int i = 0; i < pieces; i++) {
+                        const float t0 = (a + (b - a) * float(i) / float(pieces) - front) * turn, t1 = (a + (b - a) * float(i + 1) / float(pieces) - front) * turn;
+                        Vec3 p[8]{rim(t0, out), rim(t1, out), rim(t1, in), rim(t0, in)};
+                        for (int k = 0; k < 4; k++)
+                            p[k + 4] = p[k] + Vec3{0, high, 0}, p[k].y = low;
+                        to.block(p);
+                    }
+                    return;
+                }
                 const float face = along ? half.z : half.x, sign = side % 2 ? 1.f : -1.f, near_ = sign * (face - out), far_ = sign * (face - in);
                 const float lowest = std::min(near_, far_), highest = std::max(near_, far_);
                 along ? to.box({a, low, lowest}, {b, high, highest}) : to.box({lowest, low, a}, {highest, high, b});
@@ -153,8 +200,25 @@ std::vector<LitVertex> buildingMesh(const Component& c, int part, const Matrix& 
         }
     else if (part == Roof) {
         constexpr float over = .35f, thick = .18f;
-        if (w.pitch < .02f) {
+        const bool flat = w.pitch < .02f;
+        if (w.round) { // A disc or a cone.
+            const float up = flat ? 0 : std::min(half.x, half.z) * std::tan(w.pitch), high = flat ? thick : thick / std::cos(w.pitch);
+            for (int i = 0; i < around; i++) {
+                auto edge = [&](int k) {
+                    const Vec3 at = rim(2 * pi * float(k) / around, 0);
+                    return at * (1 + over / length(at)) + Vec3{0, half.y - up * over / length(at), 0};
+                };
+                const Vec3 a = edge(i), b = edge(i + 1), top{0, half.y + up, 0}, rise{0, high, 0};
+                to.block({a, b, top, top, a + rise, b + rise, top + rise, top + rise});
+                if (flat && i % 2 == 0)
+                    railing(to, rim(2 * pi * float(i) / around, .1f) + Vec3{0, half.y + thick, 0}, rim(2 * pi * float(i + 2) / around, .1f) + Vec3{0, half.y + thick, 0}, w.rail);
+            }
+        } else if (flat) {
             to.box({-half.x - over, half.y, -half.z - over}, {half.x + over, half.y + thick, half.z + over});
+            const Vec3 at{half.x - .1f, half.y + thick, half.z - .1f};
+            const Vec3 corners[]{{-at.x, at.y, -at.z}, {at.x, at.y, -at.z}, at, {-at.x, at.y, at.z}};
+            for (int i = 0; i < 4; i++)
+                railing(to, corners[i], corners[(i + 1) % 4], w.rail);
         } else { // The ridge goes along the longer side.
             const bool along = size.x >= size.z;
             const float wide = along ? half.z : half.x, far0 = along ? half.x : half.z, rise = std::tan(w.pitch), up = wide * rise, drop = over * rise, high = thick / std::cos(w.pitch);
@@ -172,19 +236,99 @@ std::vector<LitVertex> buildingMesh(const Component& c, int part, const Matrix& 
         const Vec3 in{half.x - wall, half.y, half.z - wall};
         constexpr float thick = .2f, broad = 1.1f, space = 1;
         const int steps = std::max(1, int(std::ceil(tall / .19f)));
-        const float run = float(steps) * .27f, from = -in.z + space;
-        const bool climbs = w.stairs && floors > 1 && 2 * in.z > run + 2 * space && 2 * in.x > broad + 1;
-        to.box({-in.x, -half.y, -in.z}, {in.x, -half.y + .04f, in.z}); // Thin, so that the door has no step.
+        const float run = float(steps) * .27f, from = w.round ? -run / 2 : -in.z + space;
+        // In a round one the stairs are as far to the side as there is room for them and a landing at each end.
+        const float left = w.round ? -in.x * std::sqrt(std::max(0.f, 1 - std::pow((run / 2 + space) / in.z, 2.f))) : -in.x;
+        const bool climbs = w.stairs && floors > 1 && 2 * in.z > run + 2 * space && -2 * left > broad + 1;
+        slab({-in.x, -half.y, -in.z}, {in.x, -half.y + .04f, in.z}); // Thin, so that the door has no step.
         for (int f = 1; f <= floors; f++) {
             const float top = -half.y + tall * float(f), low = top - thick;
             if (climbs && f < floors) {
-                to.box({-in.x + broad, low, -in.z}, {in.x, top, in.z});
-                to.box({-in.x, low, -in.z}, {-in.x + broad, top, from}), to.box({-in.x, low, from + run}, {-in.x + broad, top, in.z});
-                flight(to, {-in.x, top - tall, from}, broad, tall, run, steps, .3f);
+                slab({left + broad, low, -in.z}, {in.x, top, in.z});
+                slab({left, low, -in.z}, {left + broad, top, from}), slab({left, low, from + run}, {left + broad, top, in.z});
+                if (w.round)
+                    slab({-in.x, low, -in.z}, {left, top, in.z}), railing(to, {left - .05f, top, from}, {left - .05f, top, from + run}, w.rail);
+                flight(to, {left, top - tall, from}, broad, tall, run, steps, .3f);
+                railing(to, {left + broad + .05f, top, from}, {left + broad + .05f, top, from + run}, w.rail);
+                if (f == floors - 1) // Below it, the next stairs begin there.
+                    railing(to, {left, top, from - .05f}, {left + broad + .05f, top, from - .05f}, w.rail);
             } else
-                to.box({-in.x, low, -in.z}, {in.x, top, in.z});
+                slab({-in.x, low, -in.z}, {in.x, top, in.z});
         }
     }
+    return to.placed(rigid);
+}
+RoomPlan roomPlan(const Component& c, Vec3 size) {
+    const float wish = std::max({valueOf(c, "square", 2), size.x / 200, size.z / 200, .25f});
+    RoomPlan out{std::max(5, int(size.x / wish)), std::max(5, int(size.z / wish)), wish, {}, {}};
+    out.open.resize(size_t(out.wide * out.deep));
+    std::minstd_rand random(unsigned(valueOf(c, "seed", 1)) + 1);
+    random.discard(3);
+    auto pick = [&](int low, int high) { return low + int(random() % unsigned(std::max(1, high - low + 1))); };
+    const int small = std::max(1, int(valueOf(c, "smallest", 3))), large = std::max(small, int(valueOf(c, "largest", 6))), path = std::max(1, int(valueOf(c, "corridor", 1)));
+    auto dig = [&](int x0, int z0, int x1, int z1) { // Never the squares at the edge: there are walls.
+        for (int z = std::max(1, z0); z <= std::min(out.deep - 2, z1); z++)
+            for (int x = std::max(1, x0); x <= std::min(out.wide - 2, x1); x++)
+                out.open[size_t(z * out.wide + x)] = 1;
+    };
+    const int most = std::max(1, int(valueOf(c, "rooms", 8)));
+    for (int tries = 0; tries < most * 40 && int(out.rooms.size()) < most; tries++) {
+        RoomPlan::Room r{0, 0, std::min(pick(small, large), out.wide - 2), std::min(pick(small, large), out.deep - 2)};
+        if (out.rooms.empty())
+            r.x = (out.wide - r.wide) / 2, r.z = (out.deep - r.deep) / 2;
+        else
+            r.x = pick(1, out.wide - 1 - r.wide), r.z = pick(1, out.deep - 1 - r.deep);
+        if (std::ranges::any_of(out.rooms, [&](auto& o) { return r.x <= o.x + o.wide && o.x <= r.x + r.wide && r.z <= o.z + o.deep && o.z <= r.z + r.deep; }))
+            continue;
+        out.rooms.push_back(r);
+    }
+    auto join = [&](const RoomPlan::Room& a, const RoomPlan::Room& b) { // Around one corner.
+        const int ax = a.x + a.wide / 2, az = a.z + a.deep / 2, bx = b.x + b.wide / 2, bz = b.z + b.deep / 2;
+        const bool first = pick(0, 1);
+        const int cx = first ? bx : ax, cz = first ? az : bz;
+        dig(std::min(ax, cx), std::min(az, cz), std::max(ax, cx) + path - 1, std::max(az, cz) + path - 1);
+        dig(std::min(bx, cx), std::min(bz, cz), std::max(bx, cx) + path - 1, std::max(bz, cz) + path - 1);
+    };
+    for (size_t k = 0; k < out.rooms.size(); k++) {
+        auto& r = out.rooms[k];
+        dig(r.x, r.z, r.x + r.wide - 1, r.z + r.deep - 1);
+        if (!k)
+            continue;
+        auto far = [&](const RoomPlan::Room& o) { return std::abs(2 * o.x + o.wide - 2 * r.x - r.wide) + std::abs(2 * o.z + o.deep - 2 * r.z - r.deep); };
+        join(*std::ranges::min_element(out.rooms.begin(), out.rooms.begin() + ptrdiff_t(k), {}, far), r); // The nearest one that has a way already.
+    }
+    for (int k = 0; k < int(std::lround(valueOf(c, "loops", .25f) * float(out.rooms.size()))) && out.rooms.size() > 2; k++)
+        join(out.rooms[size_t(pick(0, int(out.rooms.size()) - 1))], out.rooms[size_t(pick(0, int(out.rooms.size()) - 1))]);
+    if (valueOf(c, "door", 1) > 0) { // Straight in, to the first square that is open or to the room in the middle.
+        const int x = out.wide / 2;
+        for (int z = 0; z < out.deep && !out.at(x, z); z++)
+            for (int k = 0; k < path && x + k < out.wide - 1; k++)
+                out.open[size_t(z * out.wide + x + k)] = 1;
+    }
+    return out;
+}
+std::vector<LitVertex> roomsMesh(const Component& c, int part, const Matrix& pose) {
+    const auto [size, rigid] = boxOf(pose);
+    const auto plan = roomPlan(c, size);
+    Blocks to{std::max(.05f, valueOf(c, "tile", 2))};
+    const float x0 = -float(plan.wide) * plan.side / 2, z0 = -float(plan.deep) * plan.side / 2, low = -size.y / 2, high = size.y / 2, thick = std::min(.2f, size.y / 4);
+    for (int z = 0; z < plan.deep; z++)
+        for (int x = 0; x < plan.wide;) { // The same in a row is one block.
+            auto wants = [&](int at) {
+                if (plan.at(at, z) || part)
+                    return part && plan.at(at, z);
+                for (int k = 0; k < 9; k++) // Only where one sees it.
+                    if (plan.at(at + k % 3 - 1, z + k / 3 - 1))
+                        return true;
+                return false;
+            };
+            int end = x;
+            while (end < plan.wide && wants(end))
+                end++;
+            if (end > x)
+                to.box({x0 + float(x) * plan.side, part == 2 ? high - thick : low, z0 + float(z) * plan.side}, {x0 + float(end) * plan.side, part == 1 ? low + thick : high, z0 + float(z + 1) * plan.side});
+            x = std::max(end, x + 1);
+        }
     return to.placed(rigid);
 }
 namespace {

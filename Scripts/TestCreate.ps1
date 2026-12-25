@@ -61,6 +61,24 @@ $made=Get-ChildItem "$root/makers" -Recurse -Include 'Laser.wav','Bricks.materia
 if(@($made).Count -ne 6 -or @($made | Where-Object {$_.Length -lt 100})){throw "The makers wrote only $($made.Name)"}
 $text=Get-Content "$root/makers/Game/Levels/Room.level" -Raw
 if($text -notmatch 'Laser\.wav' -or $text -notmatch 'Bricks normal\.png'){throw 'The box does not use what was made'}
+# Both open again with their sliders. A change goes over the same file, and the box keeps it.
+New-Item "$root/Opened" -ItemType Directory | Out-Null
+Copy-Item "$root/makers/Game/*" "$root/Opened" -Recurse
+$laser=(Get-Item "$root/Opened/*/Laser.wav").FullName;$sound="Game/"+(Split-Path (Split-Path $laser) -Leaf)+'/Laser.wav'
+Wait-All @((Start-Studio 'again' "$root/Opened" @("maker $($sound.Substring(5))",'maker Materials/Bricks.material') 170 '--ui-test --clicks "-|-|texture other|-|texture over|-|sound over|-|-"'),
+# A person plays, and AQUA plays the same again. After a wall is in the way, it says so.
+           (Start-Studio 'record' "$root/Game" 'goto 0 0 0' 200 '--ui-test --clicks "developer|recorded play|-|playtest record|-|key:W|key:W|key:D|-|-|playtest stop|-|playtest check|-|-"'))
+foreach($made in 'Audio/Laser.wav.meta','Materials/Bricks.material.meta'){if((Get-Content "$root/again/Game/$made" -Raw) -notmatch '(?m)^ASSET1 \S+\r?\nRECIPE '){throw "$made has no recipe"}}
+if((Get-FileHash "$root/again/Game/Audio/Laser.wav").Hash -ne (Get-FileHash $laser).Hash){throw 'The same sliders gave another sound'}
+if((Get-Content "$root/again/Game/Materials/Bricks.material.meta" -Raw) -eq (Get-Content "$root/makers/Game/Materials/Bricks.material.meta" -Raw)){throw 'The material did not change'}
+if((Get-Content "$root/record/Studio.log" -Raw) -notmatch 'Recorded play Play: the same'){throw 'The recording does not go the same way'}
+New-Item "$root/Blocked" -ItemType Directory | Out-Null
+Copy-Item "$root/record/Game/*" "$root/Blocked" -Recurse
+$path="$root/Blocked/Levels/Room.level"
+$text=[IO.File]::ReadAllText($path) -replace '^LEVEL9 2 ','LEVEL9 3 ' -replace '(?m)^ASSETS 0',($ground.Replace('"Ground"','"Wall"').Replace('0 -0.5 0 0 0 0 40 1 40','0 1 0 0 0 0 40 4 40')+"`nASSETS 0")
+[IO.File]::WriteAllText($path,$text)
+Wait-All @(Start-Studio 'walled' "$root/Blocked" 'playtest check Play' 60)
+if((Get-Content "$root/walled/Studio.log" -Raw) -notmatch 'Recorded play Play: After [\d.]+ s the player is'){throw 'The wall in the way was not noticed'}
 # The mouse draws a curve between two keys, and then the brush puts stones on a box, on the ground and nowhere else.
 New-Item "$root/Stones/Levels" -ItemType Directory -Force | Out-Null
 Copy-Item "$root/Game/Levels/Room.level" "$root/Stones/Levels"

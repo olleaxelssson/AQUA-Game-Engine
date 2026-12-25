@@ -469,14 +469,29 @@
             parts->light(*l);
     }
     void followExit() { // Between steps, when an exit asked for another level.
-        if (!parts || !parts->leaving())
+        if (!parts)
             return;
-        auto exit = *parts->leaving();
-        auto kept = parts->kept();
         auto path = [](const fs::path& p) { return fs::weakly_canonical(fs::absolute(p)); };
+        const auto wish = parts->asked();
+        if (wish == Components::Ask::Quit) // Ends a recording too.
+            return togglePlay();
+        if (!parts->leaving() && wish == Components::Ask::None)
+            return;
+        const bool anew = wish != Components::Ask::None;
+        keepPlay();
+        auto exit = anew ? Components::Exit{wish == Components::Ask::New || playFile.empty() ? path(file).string() : playFile, playStart, false} : *parts->leaving();
+        auto kept = wish == Components::Ask::Again ? playKept : wish == Components::Ask::New ? std::map<std::string, float>{} : parts->kept();
+        if (anew && !walker) { // Nobody walks, so there may be no place to begin at.
+            togglePlay(), togglePlay();
+            return;
+        }
+        if (wish == Components::Ask::New)
+            playLeft.clear(), exit.start = 0;
         auto next = path(exit.level) == path(file) ? (playHome ? playHome->level : level) : Level::load(exit.level);
         auto name = fs::path(exit.level).filename().string();
         auto start = playerStart(next, exit.start);
+        if (!start && anew)
+            start = PlayerStart{walkStart, walkYaw};
         if (!start)
             throw std::runtime_error(name + " needs an object named Player start" + (exit.start > 1 ? " " + std::to_string(exit.start) : ""));
         const auto here = playFile.empty() ? path(file).string() : playFile, there = path(exit.level).string();
@@ -496,7 +511,7 @@
         select(0);
         gpu->request(level, jobs);
         startSim(std::move(kept), start->position, back ? &*back : nullptr);
-        playFile = there;
+        playFile = there, playStart = exit.start;
         walkStart = sim->standing(start->position);
         walkVelocity = {}, walkYaw = start->yaw, walkPitch = 0;
         flatWalker.reset();
@@ -504,12 +519,14 @@
             flatWalker.emplace(level), flatWalker->enter(walker, *sim, walkStart);
         else
             walker.emplace(*sim, walkStart);
-        message = "Entered " + name;
+        message = (anew ? "Began again in " : "Entered ") + name;
         info("studio", "{}", message);
     }
     // at: where the player begins, else at the camera.
+    std::map<std::string, float> playKept; // When this level began.
+    int playStart = 0;                     // Where: for playerStart.
     void startSim(std::map<std::string, float> kept = {}, std::optional<Vec3> at = {}, const Progress* from = nullptr) {
-        playFile.clear(), playOwn = level.objects.size();
+        playFile.clear(), playOwn = level.objects.size(), playKept = kept, playStart = 0;
         windSeconds = 0;
         playAir = {};
         heard.reset();
@@ -540,14 +557,9 @@
         windSeconds += clock.step;
         if (walker)
             walkStep(float(clock.step));
-        if (parts) {
-            parts->step(float(clock.step), walker ? &*walker : nullptr);
-            if (walker) {
-                parts->settle(*walker, walkVelocity, walkStart, flatWalker ? &*flatWalker : nullptr);
-                const auto [side, up] = parts->turned();
-                walkYaw += side, walkPitch = std::clamp(walkPitch + up, -1.45f, 1.45f);
-            }
-        } else
+        else if (parts)
+            parts->step(float(clock.step), nullptr);
+        else
             sim->step(float(clock.step));
     }
 
@@ -595,27 +607,27 @@
         walker.emplace(*sim, walkStart);
         message = "Walking. W A S D move, right drag looks, Shift runs, Space jumps, E uses, Esc stops.";
     }
+    PartnerInput pads; // Of a second player.
+    bool walkSkip = false;
     void walkStep(float dt) { // One physics step.
-        auto down = [](ImGuiKey key) { return float(ui::IsKeyDown(key)); };
-        bool typing = ui::GetIO().WantTextInput;
-        float ahead = typing ? 0 : down(ImGuiKey_W) - down(ImGuiKey_S), side = typing ? 0 : down(ImGuiKey_D) - down(ImGuiKey_A);
-        auto forward = heading(walkYaw);
-        Vec3 wish = forward * ahead + Vec3{forward.z, 0, -forward.x} * side;
-        if (length(wish) > 0)
-            wish = unit(wish) * (ui::GetIO().KeyShift ? parts->stride().run : parts->stride().speed);
-        if (parts->film() || screens.menu())
-            wish = {}, ahead = side = 0;
-        const bool still = typing || parts->film() || screens.menu();
-        parts->press(Act::Use, !still && ui::IsKeyDown(ImGuiKey_E), "E"), parts->press(Act::Attack, !still && !ui::GetIO().WantCaptureMouse && ui::IsMouseDown(0), "Left mouse button");
-        parts->press(Act::Jump, !still && ui::IsKeyDown(ImGuiKey_Space), "Space"), parts->press(Act::Dash, !still && ui::IsKeyDown(ImGuiKey_Q), "Q");
-        parts->press(Act::Reload, !still && ui::IsKeyDown(ImGuiKey_R), "R"), parts->press(Act::Aim, !still && !ui::GetIO().WantCaptureMouse && ui::IsMouseDown(1), "Right mouse button");
-        parts->press(Act::Crouch, !still && ui::IsKeyDown(ImGuiKey_C) && !ui::GetIO().KeyCtrl, "C");
-        parts->steer(flatWalker ? Vec3{side, ahead, 0} : wish, heading(walkYaw) * std::cos(walkPitch) + Vec3{0, std::sin(walkPitch), 0});
-        const bool jumps = std::exchange(walkJump, false);
-        walkVelocity = flatWalker ? flatWalker->walk(*walker, walkVelocity, side, ahead, ui::GetIO().KeyShift, jumps, ui::IsKeyDown(ImGuiKey_Space), dt)
-                                  : engine::walk(*walker, walkVelocity, wish, jumps, dt, parts->stride());
-        if (walker->feet().y < (flatWalker ? flatWalker->bottom : walkStart.y - 60)) // Fell out of the level.
-            parts->sendBack();
+        auto down = [](ImGuiKey key) { return ui::IsKeyDown(key); };
+        const bool typing = ui::GetIO().WantTextInput, still = typing || parts->film() || screens.menu(), mouse = !ui::GetIO().WantCaptureMouse;
+        PlayMoment m{.yaw = walkYaw, .pitch = walkPitch};
+        if (!still)
+            m.ahead = float(down(ImGuiKey_W)) - float(down(ImGuiKey_S)), m.side = float(down(ImGuiKey_D)) - float(down(ImGuiKey_A));
+        const bool acts[]{down(ImGuiKey_E), mouse && ui::IsMouseDown(0), down(ImGuiKey_Space), down(ImGuiKey_Q), down(ImGuiKey_R), mouse && ui::IsMouseDown(1), down(ImGuiKey_C) && !ui::GetIO().KeyCtrl};
+        for (size_t i = 0; i < std::size(acts); i++)
+            m.keys |= uint16_t(!still && acts[i]) << i;
+        m.keys |= (ui::GetIO().KeyShift ? PlayMoment::Run : 0) | (down(ImGuiKey_Space) ? PlayMoment::Hold : 0) | (std::exchange(walkJump, false) ? PlayMoment::Jump : 0) | (std::exchange(walkSkip, false) ? PlayMoment::Skip : 0);
+        if (hasPartner(level))
+            parts->partner(still || automated ? Partner{} : pads.poll());
+        const auto [side, up] = playMoment({*sim, *parts, *walker, flatWalker ? &*flatWalker : nullptr, walkVelocity, walkStart}, m, dt);
+        walkYaw += side, walkPitch = std::clamp(walkPitch + up, -1.45f, 1.45f);
+        if (playRecord) {
+            playRecord->add(m, walker->feet());
+            if (playRecord->moments.size() >= PlayRecord::most)
+                keepPlay();
+        }
     }
     Camera walkCamera() {
         auto& io = ui::GetIO();
@@ -625,8 +637,8 @@
             walkPitch = std::clamp(walkPitch - io.MouseDelta.y * speed, -1.45f, 1.45f);
         }
         if (!io.WantTextInput && !screens.menu() && ui::IsKeyPressed(ImGuiKey_Space, false))
-            parts->film() ? parts->skip() : void(walkJump = true);
-        auto c = *parts->view(&*walker, walkYaw, walkPitch, playSetting("setting.view", 70), vw / vh);
+            (parts->film() ? walkSkip : walkJump) = true;
+        auto c = *parts->view(&*walker, walkYaw, walkPitch, playSetting("setting.view", 70), partAspect(&*parts, vw / vh));
         if (!flatWalker)
             c.farPlane = camera.farPlane;
         return c;
@@ -1465,6 +1477,25 @@
                              playStep();
                      }};
         c["poses"] = {"poses <file>", "Write where the objects are", 1, [this](Words a) { writePoses(a[0], level, sim ? sim->matrices() : level.matrices()); }};
+        c["maker"] = {"maker <file>", "Open a sound or a material that was made here, with its sliders", 1, [this](Words a) { openMade(fs::absolute(std::string(a[0])).string()); }};
+        c["playtest"] = {"playtest record [name] | stop | check [name]", "Record play, save it, or check that recordings still go the same way", 1, [this](Words a) {
+                             if (a[0] == "record") {
+                                 if (a.size() > 1)
+                                     snprintf(playName, sizeof(playName), "%s", std::string(a[1]).c_str());
+                                 recordPlay();
+                             } else if (a[0] == "stop") {
+                                 if (!playRecord)
+                                     throw std::runtime_error("Nothing records");
+                                 togglePlay();
+                             } else if (a[0] == "check" && a.size() > 1) {
+                                 const auto path = projectRoot() / "Playtests" / (std::string(a[1]) + ".play");
+                                 checkPlayFile(path);
+                                 print("{}: {}", a[1], playResults[path.string()].empty() ? "the same" : playResults[path.string()]);
+                             } else if (a[0] == "check")
+                                 checkPlays(), print("{}", message);
+                             else
+                                 throw std::runtime_error("Use record, stop or check");
+                         }};
         c["walk"] = {"walk", "Walk through the scene", 0, [this](Words) { walk(); }};
         c["save"] = {"save", "Save the scene", 0, [this, editing](Words) {
                          editing(), save(file);
@@ -1971,6 +2002,9 @@
                     reportOpen = !reportOpen;
                 };
             check.mark("open report");
+            if (ui::MenuItem("Recorded play", nullptr, playtestOpen))
+                playtestOpen = !playtestOpen;
+            check.mark("recorded play");
             if (ui::MenuItem("Take screenshot"))
                 run = [this] { screenshot(""); };
             ui::Separator();

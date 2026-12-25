@@ -2,6 +2,7 @@
 // Makes files: sounds and textures from numbers, and models from objects. For tools.
 #include <engine/studio.hpp>
 #include <array>
+#include <optional>
 #include <span>
 namespace engine {
 struct MakerField {
@@ -25,6 +26,8 @@ Recipe some(size_t kind, unsigned seed); // One of a kind, by chance. The same s
 Recipe like(Recipe recipe, unsigned seed); // A little different.
 std::vector<short> make(const Recipe& recipe); // Mono, 44100 each second.
 std::string wav(std::span<const short> samples); // The bytes of a file.
+std::string text(const Recipe& recipe); // For keepRecipe.
+std::optional<Recipe> recipe(const std::string& text); // None when it is of something else, or broken.
 } // namespace sounds
 // A texture that goes on without a seam at its sides.
 namespace textures {
@@ -43,7 +46,12 @@ struct Maps {
     Image color, normal, surface; // As Material wants them.
 };
 Maps make(const Recipe& recipe, int size); // size: pixels on each side, 8 to 4096.
+std::string text(const Recipe& recipe);
+std::optional<Recipe> recipe(const std::string& text);
 } // namespace textures
+// What a file was made from stands in its .meta file, so it goes along when the file moves.
+void keepRecipe(const std::filesystem::path& file, const std::string& recipe);
+std::string keptRecipe(const std::filesystem::path& file); // Empty: none.
 // The bytes of a GLB file with these objects and all below them: their shapes, materials and pictures. Hidden objects, lights and
 // other components are not in it, and characters stand in their rest pose. importGltf reads it. Throws when there is no shape.
 std::string writeGlb(const Level& level, const std::vector<int>& objects);

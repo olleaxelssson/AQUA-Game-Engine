@@ -7,10 +7,13 @@
 //     if "" what 0                      a condition, with what to do while it holds
 //       attack "Punch" reach 2          a task, with its text and its numbers. Those that are not there have their default
 //     patrol "Post 1, Post 2" speed 1.5
+//
+// One that begins with rules is for the component Rules: what happens in a level, without a character.
 #include "component.hpp"
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 namespace engine {
@@ -42,11 +45,16 @@ struct Brain {
     static Brain parse(const std::string& text, const std::string& file = "brain");
     static Brain load(const std::filesystem::path& file);
     void save(const std::filesystem::path& file) const; // Keeps the old file when it fails.
+    // The same with the brains of all "brain" parts in their place. file: where this one is, and those beside it. places: of each
+    // part here, the place that it has there. Throws for one that is inside itself.
+    Brain flat(const std::filesystem::path& file, std::vector<size_t>* places = nullptr, int deep = 0) const;
+    bool rules() const { return !nodes.empty() && nodes[0].kind == "rules"; } // For the component Rules.
     struct Ready {
         const char *name, *help, *text;
     };
     static const std::vector<Ready>& ready(); // To begin with.
 };
+std::set<std::string> movedNames(const Level& level); // By the "move" parts of its Brain and Rules components.
 // What the characters of a level know, by object. A foe can also be player.
 struct Minds {
     struct Known {
@@ -61,7 +69,7 @@ struct Minds {
         std::optional<Vec3> odd;   // A noise, or something that it half saw.
         float oddAgo = 0, hurtAgo = 1e9f;
         float sees = 0, angle = 0; // Of its Senses, for drawing. angle: half of it, in radians.
-        std::map<std::string, float> notes; // Also for scripts.
+        std::map<std::string, float> notes; // Also for scripts. The Brain saves those that it uses.
         enum Result : char { No, Works, Fails, Goes };
         std::vector<Result> nodes; // Of its Brain in the last step, for AQUA.
         const Known* about() const { // Its foe.

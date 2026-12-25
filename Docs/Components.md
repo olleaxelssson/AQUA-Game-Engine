@@ -69,7 +69,7 @@ To use a key and not a plate, give an object **Press** in place of Switch, and t
 | Weather | Clouds, and rain or snow with a grey sky and fog | `rain`, `snow` and `clouds` from 0 to 1, `channel`, `fade` in seconds |
 | Storm | Lightning around the player. The flash lights the level, and the thunder comes later: the sound of this object, with **Same everywhere**. Make one with **Tools → Sound maker**. What it strikes is hurt, or burns when it has Fire. Use it together with Weather | `every` in seconds, `reach` in meters, `harm`, `bright`, `channel` |
 | Fire | The object can burn: flames, light and harm. The heat goes over to others near it that have Fire. Rain puts it out under the open sky. Burned, it is black | `burning`: 1 burns as play begins. `channel`, `tell`: a channel that is on while it burns, `seconds`, `spread` in meters, `warm`: seconds until a neighbor burns, `harm`, `gone` |
-| Rewind | Time goes back: all dynamic bodies and the player go the way that they came, while the key is down. After that they go on from there. Once in a level. Other components do not go back: a door that moved stays | `seconds`, `speed`, `key`, `channel`, `tell` |
+| Rewind | Time goes back: all dynamic bodies and the player go the way that they came, while the key is down. After that they go on from there. Once in a level. With `all`, doors, switches, brains, health and kept numbers go back too, and stand still while the key is down. Menus, and an object that keeps the `channel` on, do not. Things that a script made or removed stay | `seconds`, `speed`, `all`, `key`, `channel`, `tell` |
 | Muffle | Walls make the sounds behind them quieter and dull. One object does it for the whole level | `through`: the volume behind a wall |
 | Lamp | A light that moves with the object. A Spot and a Sun shine along the blue axis of the object | `kind` (Point, Spot or Sun), color, `intensity`, `range` in meters, `angle` and `soft` for a Spot, `shadows`, `channel`, and `fade`: the seconds to go on or off with the channel. An object can have more than one |
 | Camera | The view of the game, along the blue axis of the object. It comes before the view of the player, and after a cutscene. In a 2D level, **Camera2D** has the view | `angle` in degrees from top to bottom, `on`, and `channel`: only while this channel is on. A Camera with a channel that is on takes the view from one without |
@@ -86,8 +86,13 @@ To use a key and not a plate, give an object **Press** in place of Switch, and t
 | Cut | A door or a window: takes the shape of each child whose name begins with **Hole** out of this object, in the picture and in the physics. **Add a hole** in the Inspector makes a door. Move it and change its size as any object | The text is another name in place of **Hole** |
 | Blend | Melts the shapes inside this object into one, for rocks, caves, snow or a statue. Boxes, cylinders and balls count as they are, and other shapes as a ball of their size. A shape whose name begins with **Hole** takes away. The material is that of this object. With a Static body it is solid | `smooth`: meters over which they flow into each other, `rough` and `size`: bumps as on rock, `detail`, `tile` |
 | Stairs | Stairs in the box of the object. They go up along the blue axis, or wind around the middle. With a Static body one can walk on them | `step`: meters, `turn`: degrees, `full`: down to the ground, `rail`, `tile` |
-| Building | Floors, windows and a door in the box of the object. The front looks against the blue axis. **Add roof, glass and floors** in the Inspector makes objects inside it for them, each with its own material. With a Static body one can walk in and climb the stairs | `floor`: meters from floor to floor, `window`: meters from window to window, `wall`, `pitch` of the roof, `door`, `stairs`, `tile`, `part` |
-| Glass | Light goes through the object, in its color. A rough one is frosted. It bends what is behind it. It casts no shadow, and glass does not show other glass behind it | `clear`, `bend` |
+| Building | Floors, windows and a door in the box of the object. The front looks against the blue axis. **Add roof, glass and floors** in the Inspector makes objects inside it for them, each with its own material. With a Static body one can walk in and climb the stairs | `floor`: meters from floor to floor, `window`: meters from window to window, `wall`, `pitch` of the roof, `door`, `stairs`, `rail`: how high a railing is beside the stairs and around a flat roof, `round`: a tower with a cone or a flat roof, `tile`, `part` |
+| Rooms | A dungeon in the box of the object: rooms with corridors, other ones for each `seed`. One can reach each room. **Add floor and ceiling** in the Inspector makes objects inside it for them. With a Static body one can walk in | `seed`, `rooms`, `smallest`, `largest`, `corridor`: in squares, `door`, `loops`: ways around, `square`: meters, `tile`, `part` |
+| Monitor | The front of the object shows what a camera sees, or is a mirror. Write the name of the object that looks | `kind`, `pixels`, `reach`, `channel` |
+| Driver | A Vehicle follows a Road by itself. It is slower in bends and stops behind what is in its way. Write the name of the Road | `speed`, `side`, `loop`, `stops`, `channel` |
+| SecondPlayer | A second player at the same screen. See **Let two people play** below | `split`, `distance`, `height`, `damage`, `reach` |
+| SoundGroup | The sounds of this object and of those below it get quieter or duller together, also while a channel is on | `volume`, `dull`, `channel`, `seconds` |
+| Glass | Light goes through the object, in its color. A rough one is frosted. It bends what is behind it. The light of the sun gets its color, so a red pane makes a red place on the floor. A picture on the glass does not count for that, and lamps go through without a color. Glass does not show other glass behind it | `clear`, `bend` |
 | Mist | Mist or smoke in the box of the object, in the color of its material. Lamps and the sun shine into it. The box does not show | `thick`: .05 for a hazy hall, .5 to see hardly anything. `uneven`, `drift` |
 | PhotoMode | The menu of the exported game gets **Photo mode**: a free camera while the game stands still. Once in a 3D level. See [Export.md](Export.md) | `distance`: meters that the camera can go away |
 | Row | A fence, a rail or a row of posts along a line through the children of the object. The model and the scale of the object are one piece. With a Static body it is solid | `spacing` in meters, `pieces`: posts with this space between them, or panels that go from one place to the next, `loop`, `ground`: the pieces stand on the terrain |
@@ -571,6 +576,28 @@ The first part is **First that works**: it tries its children from the top in ea
 
 A brain takes the place of Agent and EnemyAIComponent on the same object. A script reads and writes the same knowledge with `world->minds()`. Include `<engine/brain.hpp>`.
 
+## Make rules for a level
+
+Rules say what happens in a level, without code. They are a `.brain` file, as for characters, but no character is needed. The example is the level `Rules` in `Projects/Examples`: three coins open a gate.
+
+1. Make an empty object. Open **Tools > Brain** and make a new one from **Rules**. The object gets the component **Rules**.
+2. Click **Part** and add **When**. Select what must become true: the player is nearer than some meters, a key is down, a kept number is at least a value, an object is gone, or some seconds of play are over.
+3. Add parts below the When. It does them in order: **Kept number**, **Show or hide**, **Move an object**, **Make a copy**, **Play a sound**, **Hurt or heal**, **Bring the player**, **Say**, **Channel** or **Begin again or quit**.
+4. Set `times` of the When to 1 for something that happens once. 0 is always.
+
+- For **The player is nearer than**, write the name of the object. Without a name it is the object with the Rules.
+- **Move an object** also moves a wall or a door with a Static body.
+- **Another brain** does what another `.brain` file of the same folder does. So many brains share a part.
+- A saved game keeps what was already done, and the notes of each character.
+
+## Let two people play
+
+1. Add an object for the second player, such as a **Bean** or a character. It needs no body.
+2. Add the component **SecondPlayer**.
+3. Click **Play**. The picture is divided. `split` sets how.
+
+With one controller, it is for the second player, and the first one has the keys and the mouse. Without a controller, the second player has the arrow keys, right Shift to jump, Enter to use and right Ctrl to attack. A 2D level has one picture for both. The example is the level `Together`.
+
 ## Make a 2D game
 
 1. In the project library, click **New project** and select **2D game**. Begin with **Platformer**, **From above** or **Empty**. For an existing level, change **3D level** to a 2D level under **SCENE** in the Inspector.
@@ -664,6 +691,8 @@ To make one yourself:
 
 - To make a list that scrolls, add an **Image** and set `scroll` to 1. Put the buttons and texts of the list below it, one under the other with `anchor_y` 0. What does not fit is cut at its edges. The mouse wheel, the arrow keys and the bar at its right side move the list. While you edit, all of the list shows.
 - To put things in order, set `arrange` of the **Image** around them: 1 is one below the other, 2 is side by side, 3 is in columns. `gap` is the space between them. Things with `fill_x` or `fill_y` share the space that is left. `x` and `y` still move each one a little. Set `opacity` to 0 if you do not want to see the Image.
+- Set `does` of a Button to begin the level again, to begin a new game or to quit.
+- Turn on `loading` of a Canvas for the screen that a game shows while a level loads. `{loading%}` in a text is how far it is. The quick way is **Game screen > Loading screen**. While you edit, it shows only when it is selected.
 - Set `fade` of the Canvas to the seconds that the screen needs to come and to go.
 - Set `stays` of the Canvas if a Button opens it. The Button turns the channel on for a moment, and the screen stays until something closes it.
 - The names `setting.sound`, `setting.mouse`, `setting.view`, `setting.vibration` and `setting.language` are the player's own settings. The game saves them.

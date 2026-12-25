@@ -183,7 +183,7 @@ Pcm decode(const std::filesystem::path& file, const std::string&) { throw std::r
 SoundClip loadSound(const std::filesystem::path& file) {
     auto fail = [&](const char* why) { throw std::runtime_error(file.string() + ": " + why); };
     if (assetFolder(file) != "Audio")
-        fail("not a sound. Use .wav, .mp3, .m4a or .flac");
+        fail("not a sound. Use .wav, .ogg, .mp3, .m4a or .flac");
     const auto bytesOnDisk = readFile(file);
     if (bytesOnDisk.size() > largest)
         fail("the sound is larger than 200 MB");
@@ -196,12 +196,20 @@ SoundClip loadSound(const std::filesystem::path& file) {
     };
     uint32_t kind = 0, channels = 0, rate = 0, bits = 0;
     size_t from = 0, size = 0;
-    if (extensionOf(file) != ".wav") {
+    if (extensionOf(file) == ".ogg") {
+        try {
+            const auto pcm = readVorbis(bytesOnDisk, largest / 2);
+            d.resize(pcm.samples.size() * 2), std::memcpy(d.data(), pcm.samples.data(), d.size());
+            size = d.size(), channels = pcm.channels, rate = pcm.rate, kind = 1, bits = 16;
+        } catch (const std::runtime_error& e) {
+            fail(e.what());
+        }
+    } else if (extensionOf(file) != ".wav") {
         auto pcm = decode(file, bytesOnDisk);
         d = std::move(pcm.bytes), size = d.size(), channels = pcm.channels, rate = pcm.rate, kind = 1, bits = 16;
     } else if (d.size() < 12 || std::memcmp(d.data(), "RIFF", 4) || std::memcmp(d.data() + 8, "WAVE", 4))
         fail("not a .wav file");
-    for (size_t at = 12; at + 8 <= d.size() && !size;) {
+    for (size_t at = 12; extensionOf(file) == ".wav" && at + 8 <= d.size() && !size;) {
         size_t length = number(at + 4, 4), body = at + 8, left = d.size() - body;
         if (!std::memcmp(&d[at], "fmt ", 4) && length >= 16 && length <= left) {
             kind = number(body, 2), channels = number(body + 2, 2), rate = number(body + 4, 4), bits = number(body + 14, 2);
@@ -302,9 +310,10 @@ struct Sounds::Data {
         float pitch = 1, own = 1; // From play(), and of this start: see SoundSource::vary.
         bool on = false, ending = false, played = false; // played: its music is not at the beginning.
         std::optional<Vec3> left;  // Where its object was, when that is gone.
+        float group = 1;           // From the SoundGroups around it.
         float behind = 0;          // A wall: 1 far from its ends.
         float away = -1, shift = 1; // Meters to the ear, and what its speed does to the pitch.
-        float low = 0, bright = 1; // The filter that takes the treble away.
+        float low = 0, high = 0, bright = 1; // The filter that takes the treble away.
         float force = 1, wanted[2]{1, 1}, now[2]{}; // force: from play(). The rest: left and right, from update().
     };
     mutable std::mutex lock;
@@ -321,6 +330,7 @@ struct Sounds::Data {
     void cut(size_t object) { std::erase_if(tails, [&](auto& t) { return t.first.first == object; }); }
     bool paused = false, audible = false;
     float limit = 1, volume = 1;
+    std::map<size_t, std::pair<float, float>> groups; // What each SoundGroup does now: its volume, and how dull.
     float music = 1;  // While someone speaks: less.
     double clock = 0; // Of the world, at the last update.
     std::minstd_rand random;
@@ -332,7 +342,7 @@ struct Sounds::Data {
     std::condition_variable wake;
     bool stop = false;
     std::thread reader;
-    static bool streams(const SoundSource& s) { return s.start != SoundSource::Start::Touch && (s.loop || s.reach <= 0) && fileSize(s.file) > 1'000'000; }
+    static bool streams(const SoundSource& s) { return s.start != SoundSource::Start::Touch && (s.loop || s.reach <= 0) && fileSize(s.file) > 1'000'000 && extensionOf(s.file) != ".ogg"; } // Windows does not read .ogg in parts.
     std::shared_ptr<Music> song(const SoundSource& s) {
         auto out = std::make_shared<Music>();
         out->file = s.file, out->loop = s.loop;
@@ -617,6 +627,16 @@ void Sounds::update(Components& world, const std::vector<Matrix>& places, const 
         for (auto [object, now] : loud)
             world.voice(object, now);
         data->music += std::clamp(quiet - data->music, -passed / fade, passed / fade);
+        for (size_t i = 0; i < world.size(); i++)
+            if (auto* c = world.object(i).components.empty() ? nullptr : findComponent(world.object(i), "SoundGroup")) {
+                const int channel = int(valueOf(*c, "channel", 0));
+                const bool on = !channel || world.on(channel);
+                const float loud = (on ? valueOf(*c, "volume", 1) : 1) * (c->text.empty() ? 1 : std::clamp(world.kept(c->text, 1), 0.f, 1.f)), dull = on ? valueOf(*c, "dull", 0) : 0;
+                const float step = passed / std::max(valueOf(*c, "seconds", .5f), .001f);
+                auto [it, first] = data->groups.try_emplace(i, loud, dull);
+                it->second.first += std::clamp(loud - it->second.first, -step, step), it->second.second += std::clamp(dull - it->second.second, -step, step);
+            } else
+                data->groups.erase(i);
         const bool under = ear.ortho <= 0 && world.water(ear.eye).value_or(-INFINITY) > ear.eye.y; // The ear is in water: all is dull.
         data->each([&](auto& key, auto& v) {
             const size_t i = key.first;
@@ -644,7 +664,13 @@ void Sounds::update(Components& world, const std::vector<Matrix>& places, const 
             if (v.sound.loop && world.hidden().contains(i))
                 v.wanted[0] = v.wanted[1] = 0;
             else if (v.sound.reach <= 0)
-                v.wanted[0] = v.wanted[1] = v.sound.loop ? data->music : 1;
+                v.wanted[0] = v.wanted[1] = v.sound.loop ? data->music : 1, v.behind = 0;
+            if (!data->groups.empty() && !v.left) // A sound without its object keeps what it had.
+                for (int at = (v.group = 1, int(i)); at >= 0 && size_t(at) < world.size(); at = world.object(size_t(at)).parent)
+                    if (auto it = data->groups.find(size_t(at)); it != data->groups.end())
+                        v.group *= it->second.first, v.behind = std::max(v.behind, it->second.second);
+            for (float& w : v.wanted)
+                w *= v.group;
         });
     }
     hear(world);
@@ -683,7 +709,7 @@ void Sounds::play(size_t object, float volume, float from, float pitch, size_t s
             v.music->seek = from, v.music->next.clear(), v.music->ended = false, data->wake.notify_one();
         from = 0, v.played = true;
     }
-    v.on = true, v.ending = false, v.at = std::floor(double(from) * AudioStream::rate), v.pitch = pitch, v.force = volume, v.low = 0, v.bright = std::pow(dullest, v.behind);
+    v.on = true, v.ending = false, v.at = std::floor(double(from) * AudioStream::rate), v.pitch = pitch, v.force = volume, v.low = v.high = 0, v.bright = std::pow(dullest, v.behind);
     v.own = 1 + v.sound.vary * (float(data->random() % 2001) / 1000 - 1);
     for (int c : {0, 1})
         v.now[c] = v.wanted[c] * v.force * v.sound.volume; // At once: a fade would soften a knock.
@@ -727,6 +753,8 @@ void Sounds::mix(float* samples, int frames) {
             float left = engine::mix(float(s[i * 2]), float(s[after * 2]), part) / 32768, right = engine::mix(float(s[i * 2 + 1]), float(s[after * 2 + 1]), part) / 32768;
             if (v.sound.reach > 0) // A place in the world has one ear's worth of sound, not a stereo width.
                 left = right = v.low += ((left + right) / 2 - v.low) * (v.bright + change * float(k));
+            else if (v.bright < 1 || bright < 1)
+                left = v.low += (left - v.low) * (v.bright + change * float(k)), right = v.high += (right - v.high) * (v.bright + change * float(k));
             if (v.sound.reach > 0)
                 data->room[size_t(k)] += left * (v.now[0] + v.now[1] + (step[0] + step[1]) * float(k)) / 2;
             sum[size_t(k) * 2] += left * (v.now[0] + step[0] * float(k));

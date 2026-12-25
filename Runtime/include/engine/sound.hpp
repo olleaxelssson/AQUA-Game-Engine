@@ -8,7 +8,7 @@ namespace engine {
 struct SoundClip {
     std::vector<short> samples;
 };
-// Reads a .wav file (whole numbers of 8 to 32 bits, or 32-bit decimals), or .mp3, .m4a and .flac with the decoders of Windows.
+// Reads a .wav file (whole numbers of 8 to 32 bits, or 32-bit decimals), .ogg with Vorbis sound, or .mp3, .m4a and .flac with the decoders of Windows.
 // 1 or 2 channels. Throws for other files.
 SoundClip loadSound(const std::filesystem::path& file);
 // The sounds of a level's objects, by file. A sound that cannot be read is logged and left out.

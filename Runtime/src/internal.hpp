@@ -6,6 +6,11 @@
 #include <cctype>
 #include <cmath>
 namespace engine {
+struct VorbisSound {
+    uint32_t channels = 0, rate = 0;
+    std::vector<short> samples; // The channels in turn.
+};
+VorbisSound readVorbis(std::string_view file, size_t most); // An .ogg file. most: samples. Throws for others.
 std::vector<LitVertex> readGltfPrimitive(const std::string& key); // "<file>#mesh<M>.<P>", or "#pose<N>.<P>" at rest
 void computeTangents(std::vector<LitVertex>& triangles); // Where there are none.
 std::vector<std::string> gltfBuffers(const std::string& path);    // The files with its geometry, relative to it.

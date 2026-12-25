@@ -6,7 +6,10 @@
     bool brainOpen = false, brainFocused = false, showMinds = false;
     int brainChosen = -1;
     static constexpr float brainWide = 176, brainHigh = 46, brainAcross = 214, brainDown = 58;
-    static const Component* brainOf(const Object& o) { return findComponent(o, "Brain"); }
+    static const Component* brainOf(const Object& o) {
+        auto* brain = findComponent(o, "Brain");
+        return brain ? brain : findComponent(o, "Rules");
+    }
     void brainFollow() { // As the State graph window.
         if (!brainFile.settled())
             return;
@@ -26,31 +29,31 @@
     }
     // Gives the selected object this brain, and what it needs. It takes the place of other components that walk.
     void useBrain(const std::string& path) {
-        Brain::load(path);
+        const bool rules = Brain::load(path).rules();
         if (level.objects.empty() || selected < 0)
             throw std::runtime_error("Select an object first");
         auto next = level;
         auto& o = next.objects[size_t(selected)];
-        const auto others = std::erase_if(o.components, [](auto& c) {
+        const auto others = rules ? 0 : std::erase_if(o.components, [](auto& c) {
             auto* type = findComponent(c.type);
             return type && type->walks && c.type != "Brain";
         });
-        for (const char* type : {"Team", "Senses", "Brain"})
+        for (const char* type : rules ? std::vector{"Rules"} : std::vector{"Team", "Senses", "Brain"})
             if (!findComponent(o, type)) {
                 if (auto problem = componentProblem(o, {type, {}}); !problem.empty())
                     throw std::runtime_error(problem);
                 o.components.push_back({type, {}});
             }
         if (o.components.size() > 8)
-            throw std::runtime_error("An object can have 8 components. A brain needs three: Team, Senses and Brain");
+            throw std::runtime_error("An object can have 8 components. A brain needs three, Team, Senses and Brain, and rules need one");
         for (auto& c : o.components)
-            if (c.type == "Brain")
+            if (c.type == (rules ? "Rules" : "Brain"))
                 c.file = fs::absolute(path).lexically_normal().string();
         next.validate();
         replace(std::move(next), selected);
         brainOpen = true;
         const bool maps = std::ranges::any_of(level.objects, [](auto& one) { return findComponent(one, "Navigation") != nullptr; });
-        message = others ? "The brain takes the place of the other component that walked" : maps ? "It thinks now. Press Play" : "It thinks now. Add Navigation to an empty object, so that it finds its way around walls";
+        message = rules ? "The rules work when you press Play" : others ? "The brain takes the place of the other component that walked" : maps ? "It thinks now. Press Play" : "It thinks now. Add Navigation to an empty object, so that it finds its way around walls";
     }
     void newBrain(const Brain::Ready& ready) {
         if (level.objects.empty() || selected < 0)
@@ -75,7 +78,7 @@
     }
     static bool brainNamed(const Brain::Node& n) { // Its text is only a name for people. An If and a Score need it only for a number.
         const auto first = [&] { return int(n.values[0]); };
-        return n.kind == "if" ? first() != 7 && first() != 8 : n.kind == "score" ? first() != 3 : !Brain::kind(n.kind).text;
+        return n.kind == "if" || n.kind == "when" ? first() != 7 && first() != 8 && first() != 16 : n.kind == "score" ? first() != 3 : !Brain::kind(n.kind).text;
     }
     static std::string brainWords(const Brain::Node& n) { // What it says under its name.
         auto& k = Brain::kind(n.kind);
@@ -92,8 +95,8 @@
                     out = "Not: " + out;
             } else if (field.choices)
                 out += (out.empty() ? "" : ", ") + choice(field.choices, int(n.values[f]));
-            else if (field.name == "value" && n.kind == "if") {
-                if (const int what = int(n.values[0]); what > 2)
+            else if (field.name == "value" && (n.kind == "if" || n.kind == "when")) {
+                if (const int what = int(n.values[0]); what > 2 && what != 13 && what != 16)
                     out += std::format(" {:g}", n.values[f]);
             } else if (n.values[f] != field.value || f == 0)
                 out += (out.empty() ? "" : ", ") + field.name + std::format(" {:g}", n.values[f]);
@@ -209,22 +212,27 @@
         field(brainNamed(n) ? "Name" : "Text");
         char buffer[301];
         snprintf(buffer, sizeof(buffer), "%s", n.text.c_str());
-        const bool clip = n.kind == "clip" || n.kind == "attack", object = n.kind == "go" || n.kind == "patrol" || n.kind == "use";
-        if (clip || object)
+        const bool clip = n.kind == "clip" || n.kind == "attack", object = !brainNamed(n) && (n.kind == "if" || n.kind == "when" ? int(n.values[0]) == 16 || int(n.values[0]) == 14 : std::ranges::count(std::vector<std::string>{"go", "patrol", "use", "show", "move", "copy", "sound", "harm", "bring"}, n.kind) > 0), other = n.kind == "brain";
+        if (clip || object || other)
             ui::SetNextItemWidth(ui::GetContentRegionAvail().x - ui::GetFrameHeight() - ui::GetStyle().ItemSpacing.x);
         if (ui::InputText("##text", buffer, sizeof(buffer)))
             brainFile.change(), n.text = buffer;
         check.mark("part text");
         ui::SetItemTooltip("%s", brainNamed(n) ? "Only for you: what this part is for" : k.text);
-        if (clip || object) {
+        if (clip || object || other) {
             ui::SameLine();
             if (ui::BeginCombo("##names", nullptr, ImGuiComboFlags_NoPreview | ImGuiComboFlags_PopupAlignLeft)) {
                 std::vector<std::string> names;
                 if (clip) {
                     if (auto* clips = clipsBelow(placeOf(brainOwner)))
                         names = *clips;
+                } else if (other) {
+                    std::error_code none;
+                    for (auto& e : fs::directory_iterator(fs::path(brainFile.path).parent_path(), none))
+                        if (e.path().extension() == ".brain" && e.path().filename() != fs::path(brainFile.path).filename())
+                            names.push_back(e.path().stem().string());
                 } else {
-                    if (n.kind == "go")
+                    if (n.kind == "go" || n.kind == "harm")
                         names.push_back("player");
                     for (auto& o : level.objects)
                         if ((n.kind != "use" || findComponent(o, "Spot")) && !std::ranges::count(names, o.name))
@@ -236,7 +244,7 @@
                         n.text = n.kind == "patrol" && !n.text.empty() ? n.text + ", " + name : name;
                     }
                 if (names.empty())
-                    ui::TextDisabled("%s", clip ? "The character has no clips" : "Add an object with a Spot first");
+                    ui::TextDisabled("%s", clip ? "The character has no clips" : other ? "There is no other .brain file in this folder" : "Add an object with a Spot first");
                 ui::EndCombo();
             }
             check.mark("part names");
@@ -297,6 +305,8 @@
     }
     void readyBrains(bool character, const std::function<void(const Brain::Ready&)>& run) {
         for (auto& one : Brain::ready()) {
+            if (character && std::string_view(one.name) == "Rules")
+                continue;
             if (ui::MenuItem(one.name))
                 run(one);
             check.mark((character ? "+ " : "brain ") + std::string(one.name));
@@ -326,7 +336,7 @@
                     readyBrains(false, [&](auto& one) { attempt([&] { newBrain(one); }); });
             };
             if (brainFile.path.empty()) {
-                ui::TextWrapped("A brain decides what a character does: walk around, hunt, hide, search or sit on a bench. %s", can ? "Choose one to begin with, and change it." : "Select an object to give it one.");
+                ui::TextWrapped("A brain decides what a character does: walk around, hunt, hide, search or sit on a bench. Rules decide what happens in the level, without code. %s", can ? "Choose one to begin with, and change it." : "Select an object to give it one.");
                 fresh("Brain for the selected object");
             } else if (b.nodes.empty()) // Editing would write over a file that has an error.
                 ui::TextWrapped("%s cannot be read. See the Console.", brainFile.path.c_str());
@@ -343,6 +353,9 @@
                         ui::SeparatorText(heads[group]);
                         for (auto& k : Brain::kinds())
                             if ((k.most == 0 ? 2 : k.most == 1 ? 1 : 0) == group) {
+                                static const std::set<std::string> walks{"go", "patrol", "wander", "attack", "circle", "cover", "flee", "search", "look", "use"};
+                                if (std::string_view(k.name) == "rules" || (b.rules() && walks.contains(k.name)))
+                                    continue; // The first part of a file, and what only a character can do.
                                 if (ui::MenuItem(k.title))
                                     attempt([&] { addPart(k.name); });
                                 check.mark(std::string("+ part ") + k.name);

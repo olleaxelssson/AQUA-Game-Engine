@@ -29,7 +29,12 @@ uniform vec4 u_maps; // w: full texture radius in meters, zero uses automatic mi
 #include "clouds.sh"
 #include "fade.sh"
 SAMPLER2D(s_tracks,14); // Marks in the snow, see Tracks in studio.hpp. x depth, y height.
-uniform vec4 u_tracks;  // xy the middle of the map, z on
+uniform vec4 u_tracks;  // xy the middle of the map, z on, w glass colors the sun's light
+#ifdef GROUND
+SAMPLER2D(s_panes,0); // All 16 are in use, and the ground has no s_base.
+#else
+SAMPLER2D(s_panes,10); // As s_depth: the color of the glass that the sun shines through, and w its depth.
+#endif
 SAMPLER3D(s_rooms,15);     // The light in rooms, see bounce.hpp and Lighting::Data::rooms.
 uniform vec4 u_rooms;      // x rooms, y slices of the texture
 uniform vec4 u_roomLow[4]; // xyz the lowest corner, w the first slice
@@ -242,6 +247,20 @@ float sunShadow(vec3 world,vec3 n,vec3 l,int c){
     }
     return vis;
 }
+// What glass between the sun and here leaves of its light.
+vec3 paneLight(vec3 world,int c){
+    vec4 p=mul(u_cascadeVP[c],vec4(world,1.0));
+    vec3 q=p.xyz/p.w,sum=vec3_splat(0.0);
+    vec2 uv=vec2(q.x,q.y*u_shadowInfo.x)*0.5+0.5;
+    float z=mix(q.z,0.5*q.z+0.5,u_shadowInfo.y);
+    if(max(abs(q.x),abs(q.y))>=0.98) return vec3_splat(1.0);
+    uv.x=(uv.x+float(c))/3.0;
+    for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
+        vec4 pane=texture2DLod(s_panes,uv+vec2(float(i)/3.0,float(j))*u_shadowInfo.w,0.0);
+        sum+=mix(vec3_splat(1.0),pane.rgb,step(pane.a+0.0015*(1.0+float(c)),z));
+    }
+    return sum/9.0;
+}
 #ifndef MIST
 void main(){
     float cover=1.0;
@@ -387,10 +406,12 @@ void main(){
 #endif
     vec3 l=normalize(u_sunPower.xyz);
     float vis=1.0;
+    vec3 sunLight=u_sunColor.rgb;
     float depth=dot(world-u_eyeRough.xyz,u_camForward.xyz);
     if(u_cascade.w>0.0 && depth<u_cascade.z){
         int c=depth<u_cascade.x?0:(depth<u_cascade.y?1:2);
         vis=sunShadow(world,n,l,c);
+        if(u_tracks.w>0.5) sunLight*=paneLight(world,c);
         // The last tenth of a cascade goes over into the next one, and the last one into light. See cascades() in lighting.cpp.
         float over=smoothstep(0.9,1.0,depth/(c==0?u_cascade.x:(c==1?u_cascade.y:u_cascade.z)));
         if(over>0.0) vis=mix(vis,c<2?sunShadow(world,n,l,c+1):1.0,over);
@@ -427,7 +448,7 @@ void main(){
     vec3 specular=mirror*(f0*ab.x+ab.y);
     vec3 diffuse=around*base*(1.0-metal)/3.141593;
     vec3 ambient=(diffuse+specular*strength)*ao*texture2D(s_ao,gl_FragCoord.xy*u_viewTexel.xy).r;
-    vec3 rgb=ambient+brdf(n,v,l,base,metal,rough)*u_sunColor.rgb*vis;
+    vec3 rgb=ambient+brdf(n,v,l,base,metal,rough)*sunLight*vis;
     for(int i=0;i<16;i++){
         if(float(i)>=u_lightCount.x) break;
         vec4 P=u_lightPos[i];

@@ -101,7 +101,25 @@ The method is that of sfxr by Tomas Pettersson (MIT license). The code is our ow
 2. Move the sliders. The picture shows the texture two times across and two times down, so that you can see that it has no seam.
 3. Type a name. Click **Save and use on the selection**, or **Save**. This makes a material and its three pictures in the folder `Materials`: color, normals and roughness.
 
-A saved file does not remember its sliders. To change it, make it again.
+## Change a sound or a texture again
+
+1. In **Content**, right-click the file and select **Open in its maker**. You can also click **Open...** in the maker.
+2. Move the sliders.
+3. Click **Save over**. Everything that uses the file gets the change.
+
+The numbers are in the `.meta` file beside it, so they go along when you move the file in AQUA. A file from before this version, or from another program, has none.
+
+## Check that a level still goes the same way
+
+1. Save the scene. Open **Developer → Recorded play**.
+2. Type a name and click **Record**. Play the scene from its start.
+3. Click **Stop and save**. This makes a file in the folder `Playtests` of the project.
+4. After a change, click **Check** or **Check all**. AQUA plays the scene again with the same keys, faster than you did. It says when the player is at another place, or when a kept number is different at the end.
+
+- The commands are `playtest record`, `playtest stop` and `playtest check`.
+- A recording is at most ten minutes. It ends when the player goes to another level.
+- Clicks in menus are not recorded. A scene with regions or a second player cannot be recorded.
+- A script that takes numbers by chance goes the same way with `any(low, high)`. With `rand` or a clock it does not.
 
 ## Save objects for Blender and other programs
 

@@ -4,8 +4,10 @@
 #include <entry/entry.h>
 #include <entry/input.h>
 #include <cstdlib>
+#include <functional>
 namespace engine {
-inline void readEntryInput(Actions& actions, const entry::MouseState* mouse = nullptr) {
+// change: can set other buttons before the actions get them.
+inline void readEntryInput(Actions& actions, const entry::MouseState* mouse = nullptr, const std::function<void()>& change = nullptr) {
     using K = entry::Key;
     using B = Button;
     struct Pair {
@@ -47,6 +49,8 @@ inline void readEntryInput(Actions& actions, const entry::MouseState* mouse = nu
     axis(B::PadLeftX, G::LeftX, 32767), axis(B::PadLeftY, G::LeftY, -32767);
     axis(B::PadRightX, G::RightX, 32767), axis(B::PadRightY, G::RightY, -32767);
     axis(B::PadTriggerL, G::LeftZ, 255), axis(B::PadTriggerR, G::RightZ, 255);
+    if (change)
+        change();
     actions.update();
 }
 } // namespace engine

@@ -1,5 +1,6 @@
 #include "internal.hpp"
 #include <engine/animation.hpp>
+#include <engine/brain.hpp>
 #include <engine/component.hpp>
 #include <engine/log.hpp>
 #include <engine/states.hpp>
@@ -1933,6 +1934,8 @@ size_t packLevels(std::vector<std::pair<std::string, Level>> levels, const std::
                 }
             if (ext == ".states") // One file has all its inner graphs.
                 StateGraph::load(from).flat(from).save(place);
+            if (ext == ".brain")
+                Brain::load(from).flat(from).save(place);
             if (const auto clips = Rig::borrowedFile(from.string()); fs::exists(clips))
                 copy(clips, Rig::borrowedFile(place.string()));
             for (auto& file : sizeFiles(from))
@@ -1973,6 +1976,10 @@ std::vector<std::filesystem::path> assetDependencies(const std::filesystem::path
         for (auto& s : StateGraph::load(file).states)
             if (s.graph())
                 add(file.parent_path() / s.clip);
+    } else if (ext == ".brain") {
+        for (auto& n : Brain::load(file).nodes)
+            if (n.kind == "brain" && !n.text.empty())
+                add(file.parent_path() / (n.text + ".brain"));
     } else if (ext == ".material") {
         auto m = loadMaterial(file);
         mapFiles(m, add);
@@ -2024,7 +2031,7 @@ std::vector<std::filesystem::path> findDependents(const std::filesystem::path& r
             continue;
         }
         auto ext = extensionOf(it->path());
-        if (ext != ".level" && ext != ".prefab" && ext != ".material" && ext != ".gltf" && ext != ".states")
+        if (ext != ".level" && ext != ".prefab" && ext != ".material" && ext != ".gltf" && ext != ".states" && ext != ".brain")
             continue;
         try {
             auto deps = assetDependencies(it->path());

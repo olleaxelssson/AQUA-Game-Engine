@@ -1,0 +1,16 @@
+brain 1
+rules "Three coins open the gate"
+  when "It begins" what 17 value 0.5 times 1
+    say "Find three coins. Hold Q to take time back" seconds 5
+  when "Coin 1" what 14 value 1.3 times 1
+    number "coins" value 1
+    show "Coin 1" on 0
+  when "Coin 2" what 14 value 1.3 times 1
+    number "coins" value 1
+    show "Coin 2" on 0
+  when "Coin 3" what 14 value 1.3 times 1
+    number "coins" value 1
+    show "Coin 3" on 0
+  when "coins" what 8 value 3 times 1
+    say "The gate is open" seconds 3
+    move "Gate" y 2.6 seconds 1.5
