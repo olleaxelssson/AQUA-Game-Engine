@@ -1,0 +1,8 @@
+brain 1
+first "Villager"
+  if "Afraid" what 1
+    flee ""
+  if "What was that?" what 2
+    look ""
+  use ""
+  wander ""

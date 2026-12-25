@@ -51,6 +51,10 @@ $features=@(
       click='Red door';clicks='transform|material|slide:value wide|Undo|slide:value deep|Save'
       clicked='(?m)^10 SpawnerComponent \d .*deep (?!9)'
       moves={param($p) $p['Blue'][0] -gt 6 -and $p['Red'][0] -lt -6}}
+    @{name='Minds';frame=300;edit='select Deer','component Senses sees 18';has='(?m)^\d+ Senses .*sees 18','(?m)^\d+ 2 "../Brains/Animal.brain"$'
+      click='Mud';clicks='transform|material|slide:value cost|Undo|slide:value cost|Save'
+      clicked='(?m)^\d+ Zone \d .*cost (?!8 )'
+      moves={param($p) [Math]::Abs($p['Deer'][2]-$p['Wolf 3'][2]) -lt 6 -and $p['Deer'][2] -lt -10 -and $p['Mia'][0] -lt -12.5 -and $p['Red 1'][0] -lt 8}}
     @{name='Prefabs';frame=130;edit='select Foot','component Spin y 2';has='(?m)^PREFABS 3$','(?m)^3 2048 "Foot"$','(?m)^7 32 "Bulb"$','(?m)^-1 0 "Foot"$'
       click='Blue lamp';clicks='object menu|reset prefab|Undo|object menu|reset prefab|Save'
       clicked='(?ms)^PREFABS 1\r?$.*^-1 0 "Foot"\r?$'

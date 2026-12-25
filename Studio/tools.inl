@@ -825,6 +825,9 @@
             if (ui::MenuItem("State graph", nullptr, statesOpen))
                 statesOpen = !statesOpen;
             check.mark("state graph");
+            if (ui::MenuItem("Brain", nullptr, brainOpen))
+                brainOpen = !brainOpen;
+            check.mark("brain");
             if (ui::MenuItem("Animator", nullptr, animOpen))
                 animOpen = !animOpen;
             check.mark("animator");

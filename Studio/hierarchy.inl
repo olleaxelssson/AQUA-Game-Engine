@@ -64,6 +64,7 @@
                 item(shape.name, nullptr, [this, &shape, parent] { add(shape.model, parent); });
         });
         if (parent < 0) {
+            inside("Character with a brain", [&] { readyBrains(true, [&](auto& one) { run = [this, &one] { addCharacter(one); }; }); });
             inside("Game screen", [&] {
                 for (auto [name, help] : gameScreens)
                     item(name, help, [this, name] { addScreen(name); });

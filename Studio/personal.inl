@@ -217,7 +217,7 @@
     }
     // --- Workspaces: where the panels are and which tools are open, under a name.
     std::vector<std::pair<const char*, bool*>> toolFlags() {
-        return {{"physics", &physicsOpen}, {"assets", &assetsOpen}, {"cutscene", &cutOpen}, {"story", &storyOpen}, {"states", &statesOpen}, {"animator", &animOpen},
+        return {{"physics", &physicsOpen}, {"assets", &assetsOpen}, {"cutscene", &cutOpen}, {"story", &storyOpen}, {"states", &statesOpen}, {"brain", &brainOpen}, {"animator", &animOpen},
                 {"pixels", &artOpen}, {"sounds", &soundsOpen}, {"textures", &texturesOpen}, {"scripts", &scriptsOpen}, {"collector", &collectorOpen}, {"terrain", &terrainOpen},
                 {"place", &placeOpen}, {"tiles", &tilesOpen}, {"performance", &performanceOpen}, {"report", &reportOpen}, {"commands", &commandOpen}, {"history", &historyOpen}, {"help", &helpOpen}};
     }

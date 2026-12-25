@@ -2,6 +2,32 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-25 (130) — Fifteen big steps for the AI of characters: senses, memory, trees of choices, teamwork and a Brain window
+
+1. **Team:** characters have foes of any team, not only the player. The player can change sides.
+2. **Senses:** sees with an angle, hears noises, feels hits. It takes time to be sure, and remembers where a foe was.
+3. **Friends tell each other** what they see.
+4. **Brain:** a tree of choices in a `.brain` file, with 26 parts. What is on top interrupts what is below.
+5. **Notes and conditions:** 13 things that an If can ask.
+6. **Best score:** chooses by distance, health, time since the last one, notes or chance.
+7. **Movement:** go, patrol, wander, flee, search and look.
+8. **Attack:** hits or shoots, never through a friend, and only so many at once.
+9. **Go around the foe:** those that wait spread out on all sides.
+10. **Take cover:** finds places by itself. Two never take the same one.
+11. **Zone:** parts of the walking map that cost more, such as mud.
+12. **Spot:** places to use, one person at a time.
+13. **Brain window,** in **Tools:** it lays the tree out by itself. While the game plays, it shows what runs and what the character knows.
+14. **What characters see and know** in the 3D view.
+15. **Six ready-made brains,** and characters with one in the menu of the hierarchy. Far characters think four times less often.
+
+- Example: the level **Minds** in `Projects/Examples`.
+- Our own code. The names of the choices follow what is usual for behavior trees.
+- Found and fixed while testing: in a preset, those that waited for their turn never came near. A character that went to an object with a body never arrived. The player was always of team 1.
+- Measured: 100 soldiers in one fight take 2.6 ms a step in the features test, with the map of the floor included.
+- Checks: all 13 engine tests (new: the brain file, senses, friends, scores, turns, cover, shots, flight, spots, zones, a 2D level and each ready brain), `TestBrains` (new), `TestStudio`, `TestDeveloper`, `TestEdits`, `TestTabs`, `TestCreate`, `TestAssets`, `TestLevels`, `TestInterface`, `TestRecovery`, `TestLaunch`, and `TestFeatures` with the new level on three graphics APIs. `TestStudio` once took too long on OpenGL while other tests ran beside it, and passed alone.
+- Not checked: brains in a 2D game from the side, with imported characters and their clips, and with 100 characters in AQUA itself.
+- Not done: a brain inside another one, and saved notes. A character that comes back with a Region knows its home, but has forgotten its foes and notes. EnemyAIComponent and the scripts like it stay as they were, and see only the player.
+
 ## 2026-12-25 (129) — Fifteen big steps for the interface: themes, own keys, workspaces, history, help and game screens
 
 - **Themes and accents,** in the Editor settings: Night, Black, Grey and Light, and eight accents. All colors go through `rgb`.

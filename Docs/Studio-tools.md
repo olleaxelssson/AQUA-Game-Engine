@@ -13,6 +13,7 @@ Start AQUA.exe from D:\Github\Engine. Open Settings in the project library or on
 | Turn the view | Click an axis of the cube at the upper right, or drag the cube. The eye button hides it. |
 | Rename an object | Press Ctrl+R, or right-click it and select **Rename**. |
 | Go back many steps | Press Ctrl+H for the list of steps. Click one. |
+| Edit what a character decides | Open **Tools > Brain**. See [Give a character a brain](Components.md#give-a-character-a-brain). |
 | Find a setting | Write a part of its name in **Find a setting...** at the top of the Inspector. Enter goes to the next one. |
 | Organize objects | Create a Group. Drag an object onto it in the hierarchy, or select the parent under Body and parent. The object stays where it is. To take it out, drag it below the last row or select Root. An object with a physics body cannot have a parent. If you add an object to a copy of a prefab, only that copy has it. Click Apply to prefab to give it to all copies. Expand and collapse branches with the arrow. Use the eye to change visibility. These edits change the saved objects and support Undo. |
 | Transform an object | Use Q, W, E and R for selection, movement, rotation and scaling. Switch between Local and World for movement and rotation. Scale uses local axes. Click the step beside the magnet to edit increments. |

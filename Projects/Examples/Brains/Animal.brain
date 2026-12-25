@@ -1,0 +1,10 @@
+brain 1
+first "Animal"
+  if "" what 1
+    flee "" speed 7 distance 20
+  if "" what 2
+    flee "" speed 7 distance 12
+  random ""
+    limit "" seconds 12
+      wander "" speed 1 radius 12
+    wait "" low 3 high 8

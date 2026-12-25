@@ -173,8 +173,8 @@ int WalkMap::nearest(Vec3 at, float reach) const {
                     least = d, best = i;
     return best;
 }
-void WalkMap::block(const Physics::Box& b, int by) {
-    float x = settings.radius, z = settings.radius;
+template <class F> void WalkMap::inside(const Physics::Box& b, float margin, F each) {
+    float x = margin, z = margin;
     for (auto& a : b.axes)
         x += std::abs(a.x), z += std::abs(a.z);
     auto cellOf = [&](float v, float low) { return std::floor((v - low) / settings.cell); };
@@ -188,13 +188,21 @@ void WalkMap::block(const Physics::Box& b, int by) {
                 for (auto& a : b.axes) {
                     const float half = std::max(length(a), 1e-4f);
                     const auto way = a * (1 / half);
-                    in &= std::abs(dot(d, way)) <= half + settings.radius * std::sqrt(std::max(0.f, 1 - way.y * way.y));
+                    in &= std::abs(dot(d, way)) <= half + margin * std::sqrt(std::max(0.f, 1 - way.y * way.y));
                 }
                 if (in)
-                    blocks[size_t(i)] = uint16_t(blocks[size_t(i)] + by);
+                    each(size_t(i));
             }
 }
-bool WalkMap::straight(int from, int to) const {
+void WalkMap::block(const Physics::Box& b, int by) {
+    inside(b, settings.radius, [&](size_t i) { blocks[i] = uint16_t(blocks[i] + by); });
+}
+void WalkMap::cost(const Zones& zones) {
+    costs.assign(zones.empty() ? 0 : cells.size(), 1);
+    for (auto& [object, zone] : zones)
+        inside(zone.first, 0, [&](size_t i) { costs[i] = std::max(costs[i], zone.second); });
+}
+bool WalkMap::straight(int from, int to, float most) const {
     int at = from;
     const int dx = cells[size_t(to)].x - cells[size_t(from)].x, dz = cells[size_t(to)].z - cells[size_t(from)].z;
     const int nx = std::abs(dx), nz = std::abs(dz), sx = dx > 0 ? 1 : 0, sz = dz > 0 ? 3 : 2;
@@ -209,6 +217,8 @@ bool WalkMap::straight(int from, int to) const {
             return false;
         else
             a < b ? x++ : z++;
+        if (costOf(at) > most)
+            return false;
     }
     return at == to;
 }
@@ -246,7 +256,7 @@ Route WalkMap::route(Vec3 from, Vec3 to, const std::vector<Link>& links) const {
         }
         const float cost = seen[size_t(i)].cost;
         auto reach = [&](int n, bool link) {
-            const float c = cost + length(center(n) - center(i));
+            const float c = cost + length(center(n) - center(i)) * (link ? 1 : (costOf(n) + costOf(i)) / 2); // At least 1, so left() is never too much.
             auto& s = seen[size_t(n)];
             if (s.done || c >= s.cost)
                 return;
@@ -275,7 +285,7 @@ Route WalkMap::route(Vec3 from, Vec3 to, const std::vector<Link>& links) const {
     for (size_t i = 0; i + 1 < path.size();) { // The farthest cell in a straight line.
         size_t k = i + 1;
         const bool link = seen[size_t(path[k])].link;
-        while (!link && k + 1 < path.size() && !seen[size_t(path[k + 1])].link && straight(path[i], path[k + 1]))
+        while (!link && k + 1 < path.size() && !seen[size_t(path[k + 1])].link && straight(path[i], path[k + 1], std::max(costOf(path[i]), costOf(path[k + 1]))))
             k++;
         out.points.push_back({center(path[k]), link});
         i = k;
@@ -311,6 +321,7 @@ std::vector<std::array<Vec3, 4>> WalkMap::areas() const {
 void Navigation::add(size_t object, std::shared_ptr<WalkMap> map) {
     for (auto& [other, box] : boxes)
         map->block(box, 1);
+    map->cost(zones);
     all[object] = std::move(map), changes++;
 }
 void Navigation::obstacle(size_t object, const std::optional<Physics::Box>& box) {
@@ -346,8 +357,23 @@ void Navigation::link(size_t object, const std::optional<std::pair<Vec3, Vec3>>&
         return;
     ways[object] = {ends->first, ends->second, back}, changes++;
 }
+void Navigation::zone(size_t object, const std::optional<std::pair<Physics::Box, float>>& zone) {
+    auto it = zones.find(object);
+    if (!zone) {
+        if (it == zones.end())
+            return;
+        zones.erase(it);
+    } else {
+        if (it != zones.end() && length(zone->first.center - it->second.first.center) < .1f)
+            return;
+        zones[object] = *zone;
+    }
+    for (auto& [other, map] : all)
+        map->cost(zones);
+    changes++;
+}
 void Navigation::remove(size_t object) {
-    obstacle(object, {}), link(object, {});
+    obstacle(object, {}), link(object, {}), zone(object, {});
     changes += int(all.erase(object)), routes.erase(object);
 }
 Route Navigation::route(Vec3 from, Vec3 to) const {
@@ -526,6 +552,18 @@ struct Agent : Part {
     std::vector<float> save() const override { return {lift}; }
     void load(const std::vector<float>& v) override { lift = v.at(0); }
 };
+struct Zone : Part {
+    Vec3 half;
+    float cost;
+    int channel;
+    explicit Zone(const Component& c) : half{c.values.at("width") / 2, c.values.at("height") / 2, c.values.at("depth") / 2}, cost(c.values.at("cost")), channel(int(c.values.at("channel"))) {}
+    void start() override { Part::start(), update(0); }
+    void update(float) override {
+        if (world->hidden().contains(self) || (channel && !world->on(channel)))
+            return nav->zone(self, {});
+        nav->zone(self, std::pair{Physics::Box{world->position(self), {Vec3{half.x, 0, 0}, Vec3{0, half.y, 0}, Vec3{0, 0, half.z}}}, cost});
+    }
+};
 } // namespace
 std::vector<ComponentType> walkTypes() {
     using Needs = ComponentType::Needs;
@@ -554,6 +592,13 @@ std::vector<ComponentType> walkTypes() {
               {"z", 3, -1000, 1000, false, "Meters from the object to the other end"},
               {"back", 1, 0, 1, true, "Also the other way"},
               {"channel", 0, 0, 64, true, "0: always open. Else only while this channel is on."}},
-             Needs::Nothing, makeBehaviour<Crossing>}};
+             Needs::Nothing, makeBehaviour<Crossing>},
+            {"Zone", "A part of the walking map that characters avoid: mud, water, fire or a road. They go through it only when the way around is longer.",
+             {{"width", 4, .1f, 2000, false, "Meters along x, with the object in the middle"},
+              {"height", 3, .1f, 1000, false, "Meters up, with the object in the middle"},
+              {"depth", 4, .1f, 2000, false, "Meters along z, with the object in the middle"},
+              {"cost", 5, 1, 100, false, "One meter in it counts as this many"},
+              {"channel", 0, 0, 64, true, "0: always. Else only while this channel is on."}},
+             Needs::Nothing, makeBehaviour<Zone>}};
 }
 } // namespace engine

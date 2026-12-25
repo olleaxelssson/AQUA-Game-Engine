@@ -380,6 +380,7 @@
         }
         jointLines(poses);
         walkLines(poses);
+        mindLines(poses);
         regionLines(poses);
         if (showLights) {
             auto toSun = unit(level.sun);
@@ -886,6 +887,7 @@
         session("plant_limit", &plantLimit, 0, float(Terrain::mostPlants), "Maximum plants per terrain for this view");
         session("grid", &showGrid, 0, 1, "Floor grid overlay");
         session("walkable", &showWalkable, 0, 1, "Walkable floor and routes overlay");
+        session("minds", &showMinds, 0, 1, "What characters with Senses see and know, overlay");
         session("colliders", &showColliders, 0, 1, "Collision shapes overlay");
         session("joints", &showJoints, 0, 1, "Joints overlay");
         session("bounds", &showBounds, 0, 1, "Bounding boxes overlay");
@@ -989,6 +991,11 @@
                     }};
         c["guide"] = {"guide <words>", "Open the help at these words", 1, [this](Words a) { openHelp(a[0]); }};
         c["only"] = {"only", "Show only the selection, or all again", 0, [this](Words) { toggleSolo(); }};
+        c["brain"] = {"brain <name|file>", "Give the selected object a ready-made brain, such as Guard, or that of a file", 1, [this, editing](Words a) {
+                          editing();
+                          const auto it = std::ranges::find(Brain::ready(), a[0], [](auto& b) { return std::string(b.name); });
+                          it == Brain::ready().end() ? useBrain(a[0]) : newBrain(*it);
+                      }};
         c["glb"] = {"glb <file>", "Save the selection as a GLB model for other programs", 1, [this](Words a) { saveGlb(a[0]), print("{}", message); }};
         c["spawn"] = {"spawn <box|sphere|bean|cylinder|cone|pyramid|ramp|ring|circle|square|file>", "Add an object at the view target", 1, [this, editing](Words a) {
                           editing();
@@ -1934,6 +1941,7 @@
         ui::MenuItem("Joints", nullptr, &showJoints);
         ui::MenuItem("Bounding boxes", nullptr, &showBounds);
         ui::MenuItem("Walkable floor and routes", nullptr, &showWalkable);
+        ui::MenuItem("What characters see and know", nullptr, &showMinds);
         ui::MenuItem("Regions", nullptr, &showRegions);
         check.mark("overlay regions");
         ui::SetItemTooltip("What each Region loads, as boxes, and how near the player must be");

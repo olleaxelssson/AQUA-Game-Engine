@@ -293,6 +293,7 @@ class Components {
     std::vector<size_t> find(const std::string& name) const; // Every object with this name.
     Physics& physics();
     const std::shared_ptr<class Navigation>& navigation() const; // See navigation.hpp.
+    const std::shared_ptr<struct Minds>& minds() const; // What the characters know, see brain.hpp.
     void move(size_t object, Vec3 position, Vec3 rotation); // Not for Dynamic. Carries bodies that stand on it.
     void resize(size_t object, Vec3 scale); // Not for Dynamic. Its body grows with it, but not its extra triggers.
     void show(size_t object, bool on); // Also takes its body out of the world.

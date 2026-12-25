@@ -110,6 +110,7 @@ To use a key and not a plate, give an object **Press** in place of Switch, and t
 | Portrait | The picture of a person who speaks in a Story | A square picture file. Put it on the object that a **Say** or **Choose** step names |
 | Ragdoll | An imported character falls with loose limbs | See **Let a character fall** below |
 | Navigation, Agent, Obstacle, Link | Characters find their way around walls and closed doors | See **Let a character find its way** below |
+| Team, Senses, Brain, Spot, Zone | Characters that see, remember, decide and work together | See **Give a character a brain** below |
 | Canvas, Image, Text, Button, Slider, Toggle, Entry | Menus and scores over the picture | See **Make a menu** below |
 | Story | Dialogue, answers, goals on the map, and what they change | See **Write a story** below |
 | Language | The words of the game in other languages | See **Translate a game** below |
@@ -538,6 +539,37 @@ AQUA makes one body for each bone that has enough skin. Small parts, such as fin
 - During Play, the overlay shows each route: yellow goes to the goal, red ends before it.
 - Agents go around each other. When many have the same goal, the ones behind wait, and their `arrived` is on too. They also go around the player, but not when they want to go to the player. Clear `avoid` for one that walks through the others. EnemyAIComponent, CompanionFollowComponent, DayScheduleComponent and FormationSlotComponent do the same.
 - A script gets a route with `world->navigation()->route(from, to)`. Include `<engine/navigation.hpp>`.
+
+## Give a character a brain
+
+A brain is a tree of choices in a `.brain` file. The example is the level `Minds` in `Projects/Examples`: two teams shoot at each other, a pack hunts a deer, and two people go from place to place.
+
+1. Right-click below the list in the hierarchy. Select **Character with a brain** and one of the six: Guard, Soldier, Villager, Animal, Pack hunter or Companion. For an object that you have, select it, open **Tools > Brain** and click **Brain for the selected object**.
+2. Add **Navigation** to an empty object, so that the characters find their way around walls. See **Let a character find its way** above.
+3. Click **Play**. The parts that run have a yellow frame. Green parts worked, and red parts failed. On the right is what the character knows.
+4. Click **Stop**. Select a part to change its numbers. Click **Part** to add one. Drag a part onto another one to move it there. **Earlier** and **Later** change the order.
+
+The first part is **First that works**: it tries its children from the top in each step, so the most important one is on top.
+
+| Part | What it does |
+| --- | --- |
+| First that works, One after the other, Best score, One by chance, All at once | Choose which children run |
+| If | Runs its child only while something is true: it sees its foe, its health is low, a channel is on, a note has a value |
+| Score | For Best score: how good a child is now, by distance, health, time or chance |
+| Again and again, Not again before, For some seconds, Always works | Change when a child ends |
+| Go to, Patrol, Wander, Flee, Search, Look at, Wait | Movement |
+| Attack, Go around the foe, Take cover | Fights. `most` of Attack is how many of a team attack one foe at once |
+| Use a place, Play a clip, Say, Channel, Note | Everything else |
+
+**What characters know**
+
+- **Team** gives the side. Characters hunt those of other teams, not only the player. Team 0 is nobody's foe. The player has team 1. A Team with `who` at **The player** changes that.
+- **Senses** sees and hears. It needs `notice` seconds to be sure. It remembers a foe for `forget` seconds, and tells friends that are nearer than `tells`. Walls hide a foe. StealthVisibilityComponent makes the player harder to see.
+- **Show in 3D** in the Brain window draws what each character sees and knows. Red goes to its foe, and orange to others that it knows. A thin line is a memory.
+- **Spot** is a place to use, such as a bench. **Use a place** goes to a free one. The text of the Spot is a clip, and its `channel` is on while somebody uses it.
+- **Zone** is a part of the floor that characters avoid, such as mud. With `cost` 5, one meter counts as five.
+
+A brain takes the place of Agent and EnemyAIComponent on the same object. A script reads and writes the same knowledge with `world->minds()`. Include `<engine/brain.hpp>`.
 
 ## Make a 2D game
 

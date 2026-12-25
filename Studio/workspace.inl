@@ -166,6 +166,7 @@
         addCommand("Animator", "", "rotate", [this] { animOpen = true; });
         addCommand("Story", "", "list", [this] { storyOpen = true; });
         addCommand("State graph", "", "rotate", [this] { statesOpen = true; });
+        addCommand("Brain", "", "rotate", [this] { brainOpen = true; });
         addCommand("Pixel art", "", "image", [this] { artOpen = true; });
         addCommand("Sound maker", "", "play", [this] { soundsOpen = true; });
         addCommand("Texture maker", "", "image", [this] { texturesOpen = true; });

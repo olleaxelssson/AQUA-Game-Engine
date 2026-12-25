@@ -6,6 +6,7 @@
 #include <engine/flat.hpp>
 #include <engine/interface.hpp>
 #include <engine/navigation.hpp>
+#include <engine/brain.hpp>
 #include <engine/make.hpp>
 #include <engine/math.hpp>
 #include <engine/story.hpp>
@@ -2539,9 +2540,227 @@ static int paths() {
     std::cout << "Paths and heights passed\n";
     return 0;
 }
+static int brains() {
+    // The file: what is written comes back, and wrong ones say why.
+    for (auto& ready : Brain::ready()) {
+        auto b = Brain::parse(ready.text, ready.name);
+        CHECK(b.nodes.size() > 3 && Brain::parse(b.text()).text() == b.text())
+    }
+    for (const char* wrong : {"states 1\n", "brain 1\n", "brain 1\nfly \"\"\n", "brain 1\nif \"\" what 13\n", "brain 1\nwait \"\"\n  wait \"\"\n", "brain 1\nfirst \"\"\nwait \"\"\n",
+                              "brain 1\nif \"\"\n  wait \"\"\n  wait \"\"\n", "brain 1\nfirst \"\"\n    wait \"\"\n", "brain 1\nwait \"\" low nan\n"}) {
+        bool threw = false;
+        try {
+            Brain::parse(wrong);
+        } catch (const std::exception&) {
+            threw = true;
+        }
+        CHECK(threw)
+    }
+    Brain b;
+    b.add(0, "first");
+    const auto one = b.add(0, "if"), deep = b.add(one, "wait"), two = b.add(0, "wander");
+    CHECK(deep == 2 && two == 3 && !b.takes(one) && b.takes(0) && b.parent(deep) == int(one) && b.children(0).size() == 2)
+    CHECK(b.shift(one, 1) == 2 && b.nodes[1].kind == "wander" && b.nodes[3].kind == "wait" && b.shift(2, -1) == 1 && b.shift(1, -1) == 1)
+    CHECK(b.move(1, 2) == 1 && b.move(1, 3) == 1 && b.move(3, 1) == 3) // Not into itself, not into a task, and an If has one child.
+    b.remove(2);
+    CHECK(b.move(2, 1) == 2 && b.nodes[2].depth == 2 && b.parent(2) == 1 && Brain::parse(b.text()).nodes.size() == 3)
+    b.move(2, 0), b.remove(1);
+    CHECK(b.nodes.size() == 2 && b.nodes[1].kind == "wander")
+
+    // A yard of 40 meters with a wall in the middle. Each test puts its own characters in it.
+    const auto play = [](std::vector<Object> all, const std::string& tree, float seconds, const std::function<void(Components&, float)>& each, bool walls = true) {
+        std::ofstream("feature.brain") << tree;
+        Level l;
+        l.objects.push_back(thing("Floor", {0, -.5f, 0}, {40, 1, 40}, Body::Fixed));
+        l.objects.push_back(thing("Wall", {0, 1.5f, walls ? 0.f : 19.f}, {6, 3, .5f}, Body::Fixed));
+        Object area;
+        area.name = "Area", area.model = "", area.transform.position = {0, 2, 0};
+        area.components = {{"Navigation", {{"width", 42}, {"depth", 42}, {"height", 6}}}};
+        l.objects.push_back(area);
+        for (auto& o : all)
+            l.objects.push_back(o);
+        l.validate();
+        Physics physics(l);
+        Components parts(physics);
+        for (int i = 0; i < int(seconds * 60); i++)
+            parts.step(1 / 60.f), each(parts, float(i) / 60);
+    };
+    const auto man = [](const char* name, Vec3 at, int team, std::vector<Component> more = {}) {
+        auto o = thing(name, at, {.6f, 1.8f, .6f}, Body::Fixed, {{"Team", {{"team", float(team)}}}}); o.transform.rotation.y = 3.14159f; // To -z.
+        for (auto& c : more)
+            o.components.push_back(c);
+        return o;
+    };
+    const Component brain{"Brain", {}, "feature.brain"}, senses{"Senses", {}};
+    const auto id = [](Components& c, const char* name) { return c.find(name).at(0); };
+    const auto apart = [](Components& c, size_t a, size_t c2) { return length(c.position(a) - c.position(c2)); };
+
+    // It sees the foe in front of it, not the one behind it, not a friend, and not one behind the wall.
+    bool saw = false, late = true;
+    float when = 0;
+    play({man("Eye", {0, .9f, -5}, 2, {senses}), man("Front", {0, .9f, -12}, 1), man("Back", {0, .9f, -1.5f}, 1), man("Friend", {1, .9f, -12}, 2), man("Hidden", {0, .9f, 6}, 1)}, "brain 1\nwait \"\"\n", 1.5f, [&](Components& c, float t) {
+        auto& m = c.minds()->minds.at(id(c, "Eye"));
+        if (m.foe && !std::exchange(saw, true))
+            when = t;
+        late &= m.known.size() <= 1 && (!m.foe || *m.foe == id(c, "Front"));
+    });
+    CHECK(saw && late && when > .2f && when < 1)
+
+    // It tells a friend who looks away, but not one far away. A shot from behind also shows who it was.
+    bool told = false, far = false, felt = false, heard = false;
+    play({man("Eye", {-8, .9f, -5}, 2, {senses}), man("Foe", {-8, .9f, -12}, 1), man("Near", {-8, .9f, 5}, 2, {{"Senses", {{"sees", 3}}}}), man("Far", {15, .9f, 15}, 2, {{"Senses", {{"sees", 3}}}})}, "brain 1\nwait \"\"\n", 3,
+         [&](Components& c, float t) {
+             auto& all = c.minds()->minds;
+             told |= all.at(id(c, "Near")).foe.has_value();
+             far |= t < 1.5f && (all.at(id(c, "Far")).foe || all.at(id(c, "Far")).odd);
+             if (t > 1.5f && t < 1.518f)
+                 c.noise({10, 1, 15}, 8);
+             heard |= t > 1.6f && all.at(id(c, "Far")).odd;
+             if (t > 2 && t < 2.02f)
+                 c.hurt(id(c, "Far"), 1, c.position(id(c, "Foe")));
+             felt |= t > 2.1f && all.at(id(c, "Far")).foe == id(c, "Foe");
+         });
+    CHECK(told && !far && heard && felt)
+
+    // The order of the choices: it goes to the object, and stops for the channel. A note counts the rounds.
+    float stopped = 0;
+    play({man("Bot", {-10, .9f, -5}, 2, {brain}), man("Goal", {-10, .9f, 10}, 0)}, "brain 1\nfirst \"\"\n  if \"\" what 6 value 3\n    wait \"\"\n  repeat \"\"\n    steps \"\"\n      go \"Goal\" to 3 speed 4\n      note \"rounds\" add 1\n      wait \"\" low 1 high 1\n", 8,
+         [&](Components& c, float t) {
+             const auto bot = id(c, "Bot");
+             if (t > 1 && t < 1.02f)
+                 c.send(3, true), stopped = c.position(bot).z;
+             if (t > 2 && t < 2.02f)
+                 c.send(3, false), stopped = std::abs(c.position(bot).z - stopped);
+             auto& m = c.minds()->minds.at(bot);
+             if (t > 7.95f)
+                 far = apart(c, bot, id(c, "Goal")) < 1.6f && m.notes.at("rounds") >= 2 && m.notes.at("rounds") <= 5;
+         });
+    CHECK(far && stopped < .2f)
+
+    // The best score: near it hits, far away it waits. Pause keeps the time between.
+    int blows = 0;
+    play({man("Bot", {0, .9f, -5}, 2, {brain, senses}), man("Foe", {0, .9f, -6.2f}, 1, {{"Spin", {}}})}, "brain 1\nbest \"\"\n  score \"\" by 1 low 10 high 0\n    pause \"\" seconds 1\n      attack \"\" damage 7 times 1\n  score \"\" weight 0.1\n    wait \"\"\n", 5, [&](Components& c, float) {
+        auto& at = c.minds()->attackers;
+        static double last = 0;
+        if (at.contains(id(c, "Foe")) && !at.at(id(c, "Foe")).empty())
+            if (const double now = at.at(id(c, "Foe")).begin()->second; now > last + .5)
+                last = now, blows++;
+    });
+    CHECK(blows >= 3 && blows <= 5)
+
+    // Four around one foe: two attack, and the others stand on different sides.
+    size_t most = 0;
+    float spread = 0;
+    std::vector<Object> pack{man("Foe", {0, .9f, -9}, 1)};
+    for (int k = 0; k < 4; k++)
+        pack.push_back(man(("Wolf " + std::to_string(k)).c_str(), {-3.f + 2 * float(k), .9f, -3}, 2, {{"Senses", {{"angle", 360}}}, brain}));
+    play(pack, "brain 1\nfirst \"\"\n  attack \"\" reach 1.6 most 2\n  if \"\" what 12 value 2\n    circle \"\" distance 4 speed 4\n  steps \"\"\n    limit \"\" seconds 3\n      circle \"\" distance 4 speed 4\n    go \"\" speed 4 near 1.4\n", 12, [&](Components& c, float t) {
+        if (auto it = c.minds()->attackers.find(id(c, "Foe")); it != c.minds()->attackers.end())
+            most = std::max(most, it->second.size());
+        if (t > 2.9f && t < 2.95f)
+            spread = std::min(apart(c, id(c, "Wolf 0"), id(c, "Wolf 1")), apart(c, id(c, "Wolf 1"), id(c, "Wolf 2")));
+    });
+    CHECK(most == 2 && spread > 2.5f)
+
+    // Cover: it goes behind the wall, and two take different places. A shot goes through nobody of its team.
+    bool hides = false;
+    play({man("Foe", {0, .9f, 9}, 1), man("One", {4, .9f, 5}, 2, {{"Senses", {{"angle", 360}}}, brain}), man("Two", {-4, .9f, 5}, 2, {{"Senses", {{"angle", 360}}}, brain})}, "brain 1\nfirst \"\"\n  cover \"\" seconds 60\n  wait \"\"\n", 7, [&](Components& c, float t) {
+        if (t < 6.9f)
+            return;
+        const auto a = c.position(id(c, "One")), b2 = c.position(id(c, "Two"));
+        const auto blocked = [&](Vec3 p) { const auto way = c.position(id(c, "Foe")) - p; auto hit = c.physics().raycast(p, way, length(way), 0xffff, id(c, "One")); return hit && c.object(hit->object).name == "Wall"; };
+        hides = a.z < 0 && b2.z < 0 && length(a - b2) > .9f && blocked(a);
+    });
+    CHECK(hides)
+    int shots = 0;
+    for (const bool friendly : {false, true}) {
+        shots = 0;
+        std::vector<Object> all{man("Gun", {0, .9f, -4}, 2, {senses, brain}), man("Foe", {0, .9f, -12}, 1)};
+        if (friendly)
+            all.push_back(man("Friend", {0, .9f, -8}, 2));
+        play(all, "brain 1\nfirst \"\"\n  attack \"\" reach 20 shoots 1 noise 5\n  wait \"\"\n", 3, [&](Components& c, float) { shots += !c.particles().empty(); });
+        CHECK(friendly ? shots == 0 : shots > 0)
+    }
+
+    // It runs away, and it takes the free one of two places.
+    float gone = 0;
+    play({man("Foe", {8, .9f, -8}, 1), man("Hare", {5, .9f, -5}, 2, {{"Senses", {{"angle", 360}, {"sees", 30}}}, brain})}, "brain 1\nflee \"\" speed 6 distance 14\n", 6, [&](Components& c, float) { gone = std::max(gone, apart(c, id(c, "Foe"), id(c, "Hare"))); });
+    CHECK(gone > 13)
+    bool used = false, both = false;
+    auto bench = thing("Bench", {-8, 0, -8}, {1, 1, 1}, Body::None, {{"Spot", {{"low", 1}, {"high", 1}, {"channel", 7}}}});
+    bench.model = "";
+    auto bar = bench;
+    bar.transform.position = {-8, 0, 8};
+    play({bench, bar, man("A", {-6, .9f, -2}, 0, {brain}), man("B", {-6, .9f, 2}, 0, {brain})}, "brain 1\nuse \"Bench\" speed 4\n", 12, [&](Components& c, float) {
+        used |= c.on(7);
+        both |= apart(c, id(c, "A"), id(c, "B")) < .5f;
+    });
+    CHECK(used && !both)
+
+    // Mud between here and there: around it when that is shorter, and through it when it costs little.
+    for (const float cost : {1.2f, 10.f}) {
+        auto mud = thing("Mud", {-10, 0, 0}, {1, 1, 1}, Body::None, {{"Zone", {{"width", 6}, {"depth", 6}, {"cost", cost}}}});
+        mud.model = "";
+        float inside = 0;
+        play({mud, man("Bot", {-10, .9f, -8}, 0, {brain}), man("Goal", {-10, .9f, 8}, 0)}, "brain 1\ngo \"Goal\" to 3 speed 5\n", 6, [&](Components& c, float) {
+            const auto p = c.position(id(c, "Bot"));
+            inside += std::abs(p.x + 10) < 2.7f && std::abs(p.z) < 2.7f;
+            gone = apart(c, id(c, "Bot"), id(c, "Goal"));
+        });
+        CHECK(gone < 1.2f && (cost > 5 ? inside == 0 : inside > 30))
+    }
+    // Two soldiers shoot at each other, with cover between them. With the team of the player at 0, nobody goes for it.
+    int hits = 0;
+    bool calm = true;
+    play({man("A", {-6, .9f, -7}, 3, {senses, brain}), man("B", {-6, .9f, -17}, 4, {{"Senses", {{"angle", 360}}}, brain}), man("Peace", {15, .9f, 15}, 0, {{"Team", {{"team", 0}, {"who", 1}}}})}, Brain::ready()[1].text, 15, [&](Components& c, float) {
+        for (const char* name : {"A", "B"})
+            hits += c.minds()->minds.at(id(c, name)).hurtAgo < .01f;
+        calm &= c.minds()->team(player) == 0 && !c.minds()->foes(id(c, "A"), player);
+    });
+    CHECK(hits > 6 && calm)
+    // Every ready brain plays, with a foe and without one.
+    for (auto& ready : Brain::ready())
+        for (const int team : {1, 2}) {
+            float moved = 0;
+            Vec3 last{4, .9f, -3};
+            play({man("Bot", last, 2, {senses, brain}), man("Foe", {5, .9f, -10}, team)}, ready.text, 12, [&](Components& c, float) {
+                moved += length(c.position(id(c, "Bot")) - std::exchange(last, c.position(id(c, "Bot"))));
+            });
+            if (std::string(ready.name) != "Companion" || team == 1)
+                CHECK(moved > .5f)
+        }
+    { // From above in 2D, without a map: a guard sees its foe, goes there and hits it. Behind a wall it does not see it.
+        std::ofstream("feature.brain") << Brain::ready()[0].text;
+        for (const bool wall : {false, true}) {
+            Level l;
+            l.plane = Plane::Above;
+            l.objects = {man("Bot", {0, 0, 0}, 2, {senses, brain}), man("Foe", {6, 0, 0}, 1), thing("Wall", {3, wall ? 0.f : 30.f, 0}, {.5f, 12, 1}, Body::Fixed)};
+            for (auto& o : l.objects)
+                o.transform.rotation = {};
+            l.validate();
+            Physics physics(l);
+            Components parts(physics);
+            bool knew = false, hit = false;
+            for (int i = 0; i < 240; i++)
+                parts.step(1 / 60.f), knew |= parts.minds()->minds.at(0).foe.has_value(), hit |= parts.minds()->attackers.contains(1) && !parts.minds()->attackers.at(1).empty();
+            CHECK(wall ? !knew && !hit : knew && hit && length(parts.position(0) - parts.position(1)) < 2)
+        }
+    }
+    std::vector<Object> crowd;
+    for (int k = 0; k < 100; k++)
+        crowd.push_back(man(("Man " + std::to_string(k)).c_str(), {-18.f + 4 * float(k % 10), .9f, -18.f + 4 * float(k / 10) + (k >= 50 ? 1 : 0)}, k < 50 ? 3 : 4, {senses, brain}));
+    const auto began = std::chrono::steady_clock::now();
+    play(crowd, Brain::ready()[1].text, 5, [](Components&, float) {});
+    const double each = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count() / 300;
+    std::cout << "100 soldiers in a fight: " << each << " ms a step\n";
+    CHECK(each < 15)
+    fs::remove("feature.brain");
+    std::cout << "Brains passed\n";
+    return 0;
+}
 int main(int argc, char** argv) {
     try {
-        return voices(argc > 1 ? argv[1] : "Runtime/assets") || rooms() || paths() || shapes() || elements() || makers(argc > 1 ? argv[1] : "Runtime/assets") || limbs(argc > 1 ? argv[1] : "Runtime/assets") || waterClothAndWheels() || viewsAndLooks() || physicsMaterials() || detailGroups() || particles() || configurableJoints() || ragdoll(argc > 1 ? argv[1] : "Runtime/assets") || screens() || navigation() || stories() || words() || growth() || bones() || movingParts() || flatLevels() || flatGames(argc > 1 ? argv[1] : "Runtime/assets") || followers(argc > 1 ? argv[1] : "Runtime/assets");
+        return voices(argc > 1 ? argv[1] : "Runtime/assets") || rooms() || paths() || shapes() || elements() || makers(argc > 1 ? argv[1] : "Runtime/assets") || limbs(argc > 1 ? argv[1] : "Runtime/assets") || waterClothAndWheels() || viewsAndLooks() || physicsMaterials() || detailGroups() || particles() || configurableJoints() || ragdoll(argc > 1 ? argv[1] : "Runtime/assets") || screens() || navigation() || brains() || stories() || words() || growth() || bones() || movingParts() || flatLevels() || flatGames(argc > 1 ? argv[1] : "Runtime/assets") || followers(argc > 1 ? argv[1] : "Runtime/assets");
     } catch (const std::exception& e) {
         std::cerr << "Unexpected exception: " << e.what() << "\n";
         return 1;

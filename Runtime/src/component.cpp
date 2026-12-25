@@ -4,6 +4,7 @@
 #include <engine/keyframes.hpp>
 #include <engine/log.hpp>
 #include <engine/math.hpp>
+#include <engine/brain.hpp>
 #include <engine/navigation.hpp>
 #include <engine/states.hpp>
 #include <engine/surface.hpp>
@@ -14,6 +15,7 @@ std::unique_ptr<Behaviour> makeRagdoll(const Component& c); // ragdoll.cpp
 std::unique_ptr<Behaviour> makeBoneFollow(const Component& c);
 std::vector<ComponentType> screenTypes();                   // interface.cpp
 std::vector<ComponentType> walkTypes();                     // navigation.cpp
+std::vector<ComponentType> mindTypes();                     // brain.cpp
 std::vector<ComponentType> flatTypes();                     // flat.cpp
 std::vector<ComponentType> storyTypes();                    // story.cpp
 std::vector<ComponentType> wordTypes();                     // words.cpp
@@ -1124,7 +1126,7 @@ std::vector<ComponentType>& types() {
          Needs::Nothing,
          makeBoneFollow},
     };
-    static const bool more = (std::ranges::move(walkTypes(), std::back_inserter(list)), std::ranges::move(screenTypes(), std::back_inserter(list)), std::ranges::move(flatTypes(), std::back_inserter(list)), std::ranges::move(storyTypes(), std::back_inserter(list)), std::ranges::move(wordTypes(), std::back_inserter(list)), std::ranges::move(surfaceTypes(), std::back_inserter(list)), std::ranges::move(bodyTypes(), std::back_inserter(list)), std::ranges::move(elementTypes(), std::back_inserter(list)), true);
+    static const bool more = (std::ranges::move(walkTypes(), std::back_inserter(list)), std::ranges::move(mindTypes(), std::back_inserter(list)), std::ranges::move(screenTypes(), std::back_inserter(list)), std::ranges::move(flatTypes(), std::back_inserter(list)), std::ranges::move(storyTypes(), std::back_inserter(list)), std::ranges::move(wordTypes(), std::back_inserter(list)), std::ranges::move(surfaceTypes(), std::back_inserter(list)), std::ranges::move(bodyTypes(), std::back_inserter(list)), std::ranges::move(elementTypes(), std::back_inserter(list)), true);
     (void)more;
     return list;
 }
@@ -1342,6 +1344,7 @@ struct Components::Data {
     std::vector<Part> parts;
     std::vector<std::vector<size_t>> of; // Parts of each object.
     std::shared_ptr<Navigation> walks = std::make_shared<Navigation>();
+    std::shared_ptr<Minds> minds = std::make_shared<Minds>();
     struct Walker {
         Vec3 at, velocity, goal;
         float radius;
@@ -1816,7 +1819,7 @@ std::optional<Air> Components::light(Level& level) const {
 void Components::step(float dt, const Character* walker) {
     auto& d = *data;
     d.air.lastRain = std::exchange(d.air.rain, 0.f), d.air.lastSnow = std::exchange(d.air.snow, 0.f);
-    d.air.clouds = d.air.flash = 0, d.air.walls = 1, d.air.doppler = 0, d.air.seconds += dt, d.steps++;
+    d.air.clouds = d.air.flash = 0, d.air.walls = 1, d.air.doppler = 0, d.air.seconds += dt, d.steps++, d.minds->now += dt;
     d.rumble = {}, d.boost = {1, 1, 1, 1}, d.carry = {}, d.shake = 0, d.last = dt, d.safe = false, d.zoom = 1;
     d.rode = std::exchange(d.ride, {}), d.crouch.reset();
     d.concealed = std::exchange(d.conceal, 1.f), d.slowing = d.exposure = 1, d.fog = 0;
@@ -2564,6 +2567,7 @@ Matrix Components::pose(size_t index) const {
     return m;
 }
 const std::shared_ptr<Navigation>& Components::navigation() const { return data->walks; }
+const std::shared_ptr<Minds>& Components::minds() const { return data->minds; }
 size_t Components::size() const { return data->level.objects.size(); }
 std::vector<size_t> Components::find(const std::string& name) const {
     std::vector<size_t> out;

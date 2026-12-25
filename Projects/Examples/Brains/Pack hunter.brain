@@ -1,0 +1,16 @@
+brain 1
+first "Pack hunter"
+  attack "" reach 1.6 damage 6 every 0.8 most 2
+  if "No room" what 12 value 2
+    limit "" seconds 1.5
+      circle "" speed 4 distance 4
+  if "Around it" what 3 value 9
+    steps ""
+      limit "" seconds 2
+        circle "" speed 4 distance 4
+      go "" speed 6 near 1.2
+  if "" what 1
+    go "" speed 6 near 1.2
+  if "" what 2
+    search "" speed 4
+  wander "" radius 10

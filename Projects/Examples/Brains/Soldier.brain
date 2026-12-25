@@ -1,0 +1,19 @@
+brain 1
+first "Soldier"
+  if "Weak" what 4 value 30
+    pause "" seconds 8
+      cover "" within 20 seconds 4
+  if "Fight" what 0
+    best ""
+      score "Shoot" by 1 low 40 high 0
+        attack "" reach 25 damage 8 every 0.4 times 5 shoots 1 noise 30
+      score "Hide" by 4 low 0 high 8 weight 0.9
+        cover "" seconds 1.5
+      score "Closer" weight 0.2
+        limit "" seconds 2
+          go "" speed 3.5 near 10
+  if "Lost it" what 1
+    search "" speed 3
+  if "What was that?" what 2
+    search ""
+  wander ""

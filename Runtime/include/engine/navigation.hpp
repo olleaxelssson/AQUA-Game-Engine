@@ -28,6 +28,8 @@ class WalkMap {
     size_t size() const { return cells.size(); }
     bool blocked(int cell) const { return blocks[size_t(cell)] > 0; }
     void block(const Physics::Box& box, int by); // by: 1 or -1.
+    using Zones = std::map<size_t, std::pair<Physics::Box, float>>; // By object. The number: how many times longer the way is in it.
+    void cost(const Zones& zones); // In place of those before. Where two are, the higher one counts.
     struct Link {
         int from, to;
     };
@@ -44,9 +46,12 @@ class WalkMap {
     std::vector<Cell> cells;
     std::vector<int> first; // Of each column, in cells. One more at the end.
     std::vector<uint16_t> blocks;
+    std::vector<float> costs; // Empty: 1 everywhere.
+    float costOf(int cell) const { return costs.empty() ? 1 : costs[size_t(cell)]; }
+    template <class F> void inside(const Physics::Box& box, float margin, F each); // Calls each(cell).
     int width = 0, depth = 0;
     int step(int cell, int side) const; // To a free cell, or -1.
-    bool straight(int from, int to) const;
+    bool straight(int from, int to, float most = 1e9f) const; // most: the highest cost on the way.
     friend class Navigation;
 };
 // All maps of a scene that plays, with what is in the way now.
@@ -55,6 +60,7 @@ class Navigation {
     void add(size_t object, std::shared_ptr<WalkMap> map);
     void obstacle(size_t object, const std::optional<Physics::Box>& box);
     void link(size_t object, const std::optional<std::pair<Vec3, Vec3>>& ends, bool back = true);
+    void zone(size_t object, const std::optional<std::pair<Physics::Box, float>>& zone);
     void remove(size_t object); // All of the object.
     // On the map that has both ends.
     Route route(Vec3 from, Vec3 to) const;
@@ -62,6 +68,7 @@ class Navigation {
     bool straight(Vec3 from, Vec3 to) const; // There is floor all the way, and nothing between.
     int version() const { return changes; }    // Another number when a way opened or closed.
     const std::map<size_t, std::shared_ptr<WalkMap>>& maps() const { return all; }
+    const WalkMap::Zones& costly() const { return zones; }
     std::map<size_t, Route> routes; // Of the agents, for drawing.
 
   private:
@@ -72,6 +79,7 @@ class Navigation {
     std::map<size_t, std::shared_ptr<WalkMap>> all;
     std::map<size_t, Physics::Box> boxes;
     std::map<size_t, Way> ways;
+    WalkMap::Zones zones;
     int changes = 0;
 };
 // The map for a Navigation component, from the Fixed bodies. Objects with an Obstacle or an Agent are left out.

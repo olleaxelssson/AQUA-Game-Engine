@@ -11,6 +11,7 @@
 #include <engine/story.hpp>
 #include <engine/words.hpp>
 #include <engine/navigation.hpp>
+#include <engine/brain.hpp>
 #include <engine/simulation.hpp>
 #include <engine/log.hpp>
 #include <engine/math.hpp>
@@ -912,6 +913,8 @@ struct Studio : entry::AppI {
             useStory(path);
         else if (ext == ".states")
             useStates(path);
+        else if (ext == ".brain")
+            useBrain(path);
         else if (assetFolder(path) == "Audio")
             setSound(path);
         else
@@ -1070,6 +1073,10 @@ struct Studio : entry::AppI {
             undoKey ? storyFile.travel(storyFile.undo, storyFile.redo) : storyFile.travel(storyFile.redo, storyFile.undo);
         else if (statesFocused && !statesFile.path.empty() && !sim && (undoKey || redoKey))
             undoKey ? statesFile.travel(statesFile.undo, statesFile.redo) : statesFile.travel(statesFile.redo, statesFile.undo);
+        else if (brainFocused && !brainFile.path.empty() && !sim && (undoKey || redoKey))
+            undoKey ? brainFile.travel(brainFile.undo, brainFile.redo) : brainFile.travel(brainFile.redo, brainFile.undo);
+        else if (brainFocused && !sim && deleteKey)
+            removePart();
         else if (statesFocused && !sim && deleteKey)
             removeState();
         else if (storyFocused && !sim && deleteKey)
@@ -1449,6 +1456,8 @@ struct Studio : entry::AppI {
             return "story";
         if (ext == ".states")
             return "states";
+        if (ext == ".brain")
+            return "brain";
         if (assetFolder("a" + ext) == "Audio")
             return "sound";
         return ext == ".level" ? "level" : nullptr;
@@ -2092,6 +2101,7 @@ struct Studio : entry::AppI {
 #include "graph.inl"
 #include "story.inl"
 #include "states.inl"
+#include "brain.inl"
 #include "walking.inl"
 #include "timeline.inl"
 #include "animator.inl"
@@ -2955,6 +2965,7 @@ struct Studio : entry::AppI {
         animatorPanel();
         storyPanel();
         statesPanel();
+        brainPanel();
         pixelPanel();
         soundPanel();
         texturePanel();
