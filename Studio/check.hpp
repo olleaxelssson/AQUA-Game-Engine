@@ -17,7 +17,7 @@ struct EditorCheck {
     int clearedAt = 0, stage = 0;
     bool won = false, stopBig = false; // stopBig: end the component check in the big view.
     bool enabled = false, hub = false; // hub: the project hub schedule instead of the editor one.
-    std::vector<std::string> steps; // From --clicks a|b|c: the marks to click, ten frames apart. "slide:<mark>" drags to the right, "type:<text>" types and presses Enter, "right:<mark>" clicks the right button, "ctrl:<mark>" clicks with Ctrl, "key:Tab", "key:E", "key:ctrl+C" and "key:ctrl+V" press that key, "close window" does what the X of the window does.
+    std::vector<std::string> steps; // From --clicks a|b|c: the marks to click, ten frames apart. "slide:<mark>" drags to the right, "type:<text>" types and presses Enter, "right:<mark>" clicks the right button, "ctrl:<mark>" clicks with Ctrl, "key:Tab", "key:E", "key:ctrl+C" and "key:shift+H" press that key, "box:x,y,x,y" drags from one point to another, "close window" does what the X of the window does.
     std::string log = "ui.log";
     std::map<std::string, ImVec2> where; // Centre of each marked widget in the last frame it was drawn.
     void mark(const std::string& name) {
@@ -281,11 +281,15 @@ struct EditorCheck {
                         inputChar(1, ch);
                     }
                 inputSetKeyState(entry::Key::Return, 0, frame == now + 5);
-            } else if (s == "key:ctrl+C" || s == "key:ctrl+V" || s == "key:ctrl+G") {
-                if (frame == now + 1 || frame == now + 2)
-                    inputSetKeyState(s.back() == 'C' ? entry::Key::KeyC : s.back() == 'G' ? entry::Key::KeyG : entry::Key::KeyV, ctrl, true);
-            } else if (s == "key:Tab" || s == "key:E")
-                inputSetKeyState(s == "key:E" ? entry::Key::KeyE : entry::Key::Tab, 0, frame > now && frame < now + 5);
+            } else if (s.starts_with("key:")) { // A letter, with ctrl+ or shift+, or Tab.
+                const auto mods = s.starts_with("key:ctrl+") ? ctrl : s.starts_with("key:shift+") ? shift : uint8_t(0);
+                const bool down = frame > now && frame < now + (mods ? 3 : 5);
+                inputSetKeyState(s == "key:Tab" ? entry::Key::Tab : entry::Key::Enum(entry::Key::KeyA + (s.back() - 'A')), down ? mods : uint8_t(0), down);
+            } else if (int a, b, c, d; std::sscanf(s.c_str(), "box:%d,%d,%d,%d", &a, &b, &c, &d) == 4) { // The left button, from one point to another.
+                const int part = std::clamp(frame - now - 2, 0, 4);
+                m.m_mx = a + (c - a) * part / 4, m.m_my = b + (d - b) * part / 4;
+                m.m_buttons[entry::MouseButton::Left] = frame > now + 1 && frame < now + 8;
+            }
             else if (s == "close window") {
                 if (frame == now)
                     closeWindow();

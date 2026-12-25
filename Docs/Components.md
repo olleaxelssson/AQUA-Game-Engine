@@ -620,6 +620,10 @@ A story is a graph of steps in a `.story` file. The example is the level `Story`
 
 ## Make a menu
 
+The quick way: right-click below the list in the hierarchy and select **Game screen**. There is a main menu, a pause menu (Tab), settings, health and score, and a screen for the end. They are made of the parts below, so you can change all of it. The status bar says which channel opens a screen. **Health and score** shows the kept numbers `health` and `score`, which HealthComponent keeps.
+
+To make one yourself:
+
 1. Make an empty object and add **Canvas**. Its `width` and `height` are the units for all that is in it. The picture grows and shrinks with the window.
 2. Make objects below it, and add Image, Text, Button, Slider or Toggle. Each one is placed in its parent: `anchor_x` 0 is the left side, 0.5 the middle, 1 the right side. `x` and `y` move it from there. `fill_x` and `fill_y` make it as large as the parent.
 3. For a menu, turn on `menu`. The mouse is free and the player stands still. Turn on `key` to open and close it with Tab, or set `channel` to open it from a Switch.
@@ -627,10 +631,13 @@ A story is a graph of steps in a `.story` file. The example is the level `Story`
 5. To show a number, write its name in braces in a text: `{coins}`, or `{setting.sound%}` for percent.
 
 - To make a list that scrolls, add an **Image** and set `scroll` to 1. Put the buttons and texts of the list below it, one under the other with `anchor_y` 0. What does not fit is cut at its edges. The mouse wheel, the arrow keys and the bar at its right side move the list. While you edit, all of the list shows.
+- To put things in order, set `arrange` of the **Image** around them: 1 is one below the other, 2 is side by side, 3 is in columns. `gap` is the space between them. Things with `fill_x` or `fill_y` share the space that is left. `x` and `y` still move each one a little. Set `opacity` to 0 if you do not want to see the Image.
+- Set `fade` of the Canvas to the seconds that the screen needs to come and to go.
+- Set `stays` of the Canvas if a Button opens it. The Button turns the channel on for a moment, and the screen stays until something closes it.
 - The names `setting.sound`, `setting.mouse`, `setting.view`, `setting.vibration` and `setting.language` are the player's own settings. The game saves them.
 - The arrow keys or the left stick move the selection and change sliders. Enter or A clicks. Esc or B closes a menu that has a key or a channel.
 - Without `menu`, a Canvas only shows things. Only the menu in front takes input. The game does not pause.
-- Select an object of a closed menu to see the menu while you edit. To move a part, drag it in the picture, or change `x` and `y` in the Inspector. Its sides and its middle snap to those of the other parts, and a pink line shows where. Hold Ctrl to move it freely. A side that `fill_x` or `fill_y` fills does not move. A part that fills both sides, such as a background, cannot be dragged.
+- While you edit, a menu shows only when it or a part of it is selected. Then the other screens do not show. To move a part, drag it in the picture, or change `x` and `y` in the Inspector. Its sides and its middle snap to those of the other parts, and a pink line shows where. Hold Ctrl to move it freely. A side that `fill_x` or `fill_y` fills does not move. A part that fills both sides, such as a background, cannot be dragged.
 
 ## Move a face
 

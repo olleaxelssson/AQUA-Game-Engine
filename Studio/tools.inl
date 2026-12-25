@@ -94,6 +94,10 @@
             if (tick("Big 3D view", &big))
                 setBigView(big);
             ui::SetItemTooltip("Small panels at the edges, and the 3D view in the rest of the window");
+            themeSettings();
+            if (button("Shortcut keys...", "settings", Look::Filled, ui::GetContentRegionAvail().x / s))
+                keysOpen = true, settingsOpen = false;
+            check.mark("shortcut keys");
             head("Camera");
             slider("##fov", &camera.fov, 15, 110, "Field of view  %.0f deg", ImGuiSliderFlags_AlwaysClamp);
             slider("##near", &camera.nearPlane, .01f, 5.f, "Near plane  %.2f m", ImGuiSliderFlags_AlwaysClamp);

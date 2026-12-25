@@ -2,6 +2,27 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-25 (129) — Fifteen big steps for the interface: themes, own keys, workspaces, history, help and game screens
+
+- **Themes and accents,** in the Editor settings: Night, Black, Grey and Light, and eight accents. All colors go through `rgb`.
+- **Notices:** new messages show over the 3D view. Before, they were only in the status bar.
+- **Shortcut keys:** a list of all, and each can change. New keys: Ctrl+R rename, Ctrl+A all, H hide, Shift+H show only the selection, Ctrl+H history, F1 help, F5 play.
+- **Workspaces,** in the new menu **Window:** six ready ones, and own ones with a name.
+- **History:** the list of undo steps with what each one did.
+- **Hierarchy:** rename in the list, the arrow keys, open and close all groups, show only the selection, and an object that is selected elsewhere comes into view.
+- **Content:** the path with a button for each folder, favorite folders, kinds of files, and the size of the pictures.
+- **Console:** search, the number of messages, warnings and errors, the same message only once, copy and clear. The page Issues is gone: the numbers do this.
+- **Find a setting** in the Inspector. **Find anything** (Ctrl+K): also objects, files, components and the guides. The last commands come first.
+- **3D view:** a cube of directions, a box that selects, and a menu on the right button.
+- **Help** (F1): the guides of `Docs` in AQUA, with search and links. A component's menu goes to its place.
+- **Game screens:** main menu, pause, settings, health and score, and the end.
+- **Screens in the engine:** `arrange` on Image (column, row, columns), `fade` and `stays` on Canvas. **Screen shape** shows a game as on a wide screen or a phone.
+- Changed: while one edits, a menu shows only when it is selected. A main menu would cover the scene.
+- Found and fixed while testing: `TestLaunch` compared bytes, and Git gives its sample other line endings, so it failed on this computer also before.
+- Checks: all 13 engine tests (new: the places in rows and columns, and a screen that opens, stays, fades and closes), `TestInterface` (new), `TestStudio`, `TestDeveloper`, `TestEdits`, `TestTabs`, `TestCreate`, `TestAssets`, `TestLevels`, `TestFeatures`, `TestRecovery` and `TestLaunch`. Pictures of the themes, the help, the settings and the menus in play were looked at.
+- Not checked: the notices and the cube by hand, the light theme in each tool window, and the new screens in an exported game.
+- Not done: scripts must be built again after this version, because the engine's Control has a new field. The dark drawing areas of the animator, story and state graph stay dark in the light theme. There is no button that starts the level again.
+
 ## 2026-12-25 (128) — Fifteen big steps: glass, drawn lines, caves, buildings, fire, storms, and makers for sounds and textures
 
 - **Glass:** clear or frosted, colored, with what is behind it bent.

@@ -31,10 +31,10 @@ if((Get-FileHash "$root/project.tga").Hash -eq (Get-FileHash "$root/play.tga").H
 Find-Log 'Forest'
 # An earlier project: opening it gives it the new file.
 $old="$root/Projects/Flux Run"
-$before=Get-FileHash "$old/Flux Run.aqua-proj"
+$before=Get-Content "$old/Flux Run.aqua-proj"
 Rename-Item "$old/Flux Run.aqua-proj" 'project.engine'
 Open-File 'Edit.aqua' earlier
-if((Test-Path "$old/project.engine") -or (Get-FileHash "$old/Flux Run.aqua-proj").Hash -ne $before.Hash){throw 'The earlier project was not converted'}
+if((Test-Path "$old/project.engine") -or "$(Get-Content "$old/Flux Run.aqua-proj")" -ne "$before"){throw 'The earlier project was not converted'}
 # A game: AQUA starts it and closes at once. The Player has no game here, and says so in a file.
 $said="$engine/build/cmake/bgfx/player-error.txt"
 Remove-Item $said -ErrorAction SilentlyContinue

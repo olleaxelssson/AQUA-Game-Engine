@@ -8,15 +8,36 @@ Start AQUA.exe from D:\Github\Engine. Open Settings in the project library or on
 | Change graphics API | Select the renderer in Settings. Close Studio and launch it again. Studio.renderer stores the choice. Use AQUA.exe --d3d11 to override it if the driver fails. |
 | Adjust the view | Settings controls the field of view, clipping planes and VSync. Use Perspective above the 3D view to look from above, the front or the right. **2D** shows a 3D level flat: drag with the right button to move, and use the wheel to zoom. These views use perspective, unless **2D** is on. Press F to center the selection. |
 | Arrange panels | Drag tabs and panel borders. Use Ctrl+Space to maximize or restore the viewport. Tools → Reset layout restores the default dock positions. Use Ctrl+K to find commands on narrow screens. |
+| Select many objects | Drag a box in the 3D view, from an empty place. It takes what is completely in it. Hold Ctrl to add to the selection. Ctrl+A selects all. |
+| Work on a few objects | Press Shift+H to show only the selection, and again to show all. The scene does not change. H hides the selection in the scene itself. |
+| Turn the view | Click an axis of the cube at the upper right, or drag the cube. The eye button hides it. |
+| Rename an object | Press Ctrl+R, or right-click it and select **Rename**. |
+| Go back many steps | Press Ctrl+H for the list of steps. Click one. |
+| Find a setting | Write a part of its name in **Find a setting...** at the top of the Inspector. Enter goes to the next one. |
 | Organize objects | Create a Group. Drag an object onto it in the hierarchy, or select the parent under Body and parent. The object stays where it is. To take it out, drag it below the last row or select Root. An object with a physics body cannot have a parent. If you add an object to a copy of a prefab, only that copy has it. Click Apply to prefab to give it to all copies. Expand and collapse branches with the arrow. Use the eye to change visibility. These edits change the saved objects and support Undo. |
 | Transform an object | Use Q, W, E and R for selection, movement, rotation and scaling. Switch between Local and World for movement and rotation. Scale uses local axes. Click the step beside the magnet to edit increments. |
-| Browse assets | The button at the right of the search box in Content switches between a list and large pictures. Drag a model into the viewport. Right-click a file and select Inspect dependencies. The Asset inspector shows the file, the objects of this level that use it, and the files that it uses. It also shows pending loads and failures. Click **Load changes** to load changed files again. |
+| Browse assets | The button at the right of the search box in Content switches between a list and large pictures. The button with layers chooses the kinds of files and the size of the pictures. The star keeps folders. Click a folder in the path to go there. Drag a model into the viewport. Right-click a file and select Inspect dependencies. The Asset inspector shows the file, the objects of this level that use it, and the files that it uses. It also shows pending loads and failures. Click **Load changes** to load changed files again. |
 | Choose a startup level | Save a level in the open project. Use File → Set as startup scene. The choice changes the .aqua-proj file. |
 | Edit surfaces | Expand Material → PBR maps. Choose or drop a normal, packed metallic/roughness, occlusion or emission image. Edit the strengths and emissive color. The packed map uses green for roughness and blue for metallic. Save the scene to save linked material changes. |
 | Edit lights and post-processing | Expand Lighting for sun, shadows, additional lights and the HDR environment. Rendering controls exposure, bloom, FXAA and ambient occlusion. Console → Profiler shows timing information. |
 | Set collisions | Under Body and parent, give a root mesh a static or dynamic body. Select its collision shape. Set its layer and its 16-bit collision mask. Enable Trigger on static bodies for overlap events. Only static bodies support triggers. |
 | Debug physics | Press Play. Open Tools → Physics debugger. Cast a ray from the camera toward the center of the view. Choose a layer or all layers, and click **Cast and select**. Rays ignore triggers. Select a dynamic body to apply a custom impulse. Pause and Step to inspect contact and trigger events. |
 | Drive and edit traffic | Stop scene simulation. Open Tools → Highland driving. Use W/S to drive, A/D to steer and Space to brake. Edit daylight, trees, shadows and colors. Expand AI traffic to change a vehicle speed. This pauses driving. Press Drive to resume. The AI can adjust the speed again. |
+
+## Make the editor your own
+
+These choices are for you, not for the project. The files `Studio.theme`, `Studio.keys`, `Studio.favorites` and the folder `Studio.workspaces` beside AQUA keep them.
+
+- **Colors:** open **Editor settings** (the sliders at the upper right). Choose a **Theme** (Night, Black, Grey or Light) and an **Accent**.
+- **Keys:** select **Window → Shortcut keys**. Click a key and press the new one. If another action has this key, that action loses it.
+- **Workspaces:** select **Window** and choose one of the ready ones, such as **Animate**. To keep your own, arrange the panels, write a name in the **Window** menu and click **Save**.
+- **Notices:** new messages show for a moment at the lower right of the 3D view. Errors stay longer. Click one to close it. The eye button turns them off.
+
+## See a game on other screens
+
+1. Click **Perspective** above the 3D view and select **Screen shape**.
+2. Choose a shape, such as 21:9 or a phone. The menus and the scores of the game take their places in it.
+3. Choose **As the window** to go back.
 
 ## Animate an object
 

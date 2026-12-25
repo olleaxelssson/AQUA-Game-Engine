@@ -167,7 +167,7 @@
             check.mark("swatch " + std::to_string(i));
             auto a = ui::GetItemRectMin(), b = ui::GetItemRectMax();
             const bool now = artColor == std::array<uint8_t, 4>{uint8_t(swatches[i] >> 16), uint8_t(swatches[i] >> 8), uint8_t(swatches[i]), 255};
-            ui::GetWindowDrawList()->AddRectFilled(a, b, ui::GetColorU32(rgb(swatches[i])), 2 * s);
+            ui::GetWindowDrawList()->AddRectFilled(a, b, ui::GetColorU32(plain(swatches[i])), 2 * s);
             ui::GetWindowDrawList()->AddRect(a, b, now || ui::IsItemHovered() ? IM_COL32(255, 255, 255, 255) : IM_COL32(255, 255, 255, 35), 2 * s, now ? 2 * s : 1.f);
             ui::PopID();
         }

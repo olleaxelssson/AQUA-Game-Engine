@@ -113,7 +113,7 @@
             const int mine = selected < int(level.objects.size()) ? canvasOf(selected) : -1;
             for (auto& [object, c] : drafts) {
                 if (c.kind == Control::Kind::Canvas)
-                    c.open |= int(object) == mine; // Also one that is closed when play starts.
+                    c.open = int(object) == mine || (mine < 0 && c.open && c.of("menu") == 0), c.seen = float(c.open); // A menu would cover the scene, so only while it is selected.
                 if (c.kind == Control::Kind::Image)
                     c.settings.values["scroll"] = 0; // To see all of a list.
                 if (c.kind == Control::Kind::Slider)
@@ -141,4 +141,87 @@
     }
     float playSetting(const char* name, float otherwise) const { // From a Slider with this name, as Player does.
         return parts ? parts->kept(name, otherwise) : otherwise;
+    }
+    // --- Ready-made screens, from the same parts that one makes by hand.
+    static constexpr std::pair<const char*, const char*> gameScreens[]{{"Main menu", "Play, Settings. It shows when the level begins"},
+                                                                       {"Pause menu", "Tab, or Back on a gamepad, opens it"},
+                                                                       {"Settings screen", "Sound, mouse, view and vibration. A channel opens it"},
+                                                                       {"Health and score", "The kept numbers health and score, over the game"},
+                                                                       {"You win", "A channel opens it, for example of a Switch"}};
+    int freeChannel(const Level& in) const {
+        std::set<int> used;
+        for (auto& o : in.objects)
+            for (auto& c : o.components)
+                for (auto& [name, value] : c.values)
+                    if (name.find("channel") != name.npos)
+                        used.insert(int(value));
+        for (int k = 1; k <= 64; k++)
+            if (!used.contains(k))
+                return k;
+        throw std::runtime_error("All 64 channels are in use");
+    }
+    // Returns the channel that opens it, or 0.
+    int buildScreen(Level& next, std::string_view kind) const {
+        using Values = std::map<std::string, float>;
+        auto put = [&](int parent, const char* type, std::string name, Values values, std::string text = {}) {
+            Object o;
+            o.name = std::move(name), o.model = "", o.parent = parent;
+            o.components = {{type, std::move(values), "", std::move(text)}};
+            next.objects.push_back(std::move(o));
+            return int(next.objects.size()) - 1;
+        };
+        const auto dark = [&](int screen, float opacity) { put(screen, "Image", "Background", {{"width", 0}, {"height", 0}, {"fill_x", 1}, {"fill_y", 1}, {"red", .04f}, {"green", .06f}, {"blue", .09f}, {"opacity", opacity}}); };
+        const auto title = [&](int in, float y, float size, const char* text) { put(in, "Text", "Title", {{"width", 1000}, {"height", size * 1.4f}, {"anchor_y", 0}, {"y", y}, {"size", size}, {"align", 1}}, text); };
+        const auto list = [&](int in, float y, float wide, float high) { return put(in, "Image", "List", {{"width", wide}, {"height", high}, {"anchor_y", 0}, {"y", y}, {"opacity", 0}, {"arrange", 1}, {"gap", 12}}); };
+        const auto press = [&](int in, const char* text, Values values) {
+            values.insert({{"width", 0}, {"fill_x", 1}});
+            put(in, "Button", text, std::move(values), text);
+        };
+        if (kind == "Health and score") {
+            const int screen = put(-1, "Canvas", "Health and score", {});
+            const int list = put(screen, "Image", "List", {{"width", 260}, {"height", 100}, {"anchor_x", 0}, {"anchor_y", 0}, {"x", 20}, {"y", 20}, {"corner", 10}, {"red", .04f}, {"green", .06f}, {"blue", .09f}, {"opacity", .6f}, {"arrange", 1}, {"gap", 6}});
+            put(list, "Text", "Health", {{"width", 16}, {"fill_x", 1}}, "Health  {health}");
+            put(list, "Text", "Score", {{"width", 16}, {"fill_x", 1}}, "Score  {score}");
+            return 0;
+        }
+        if (kind == "Settings screen") {
+            for (auto& o : next.objects) // One is enough for all menus.
+                if (o.name == "Settings screen")
+                    for (auto& c : o.components)
+                        if (c.type == "Canvas" && c.values.contains("channel"))
+                            return int(c.values.at("channel"));
+            const int channel = freeChannel(next);
+            const int screen = put(-1, "Canvas", "Settings screen", {{"channel", float(channel)}, {"stays", 1}, {"menu", 1}, {"order", 10}, {"fade", .2f}});
+            dark(screen, 1), title(screen, 90, 44, "Settings");
+            const int rows = list(screen, 180, 460, 460);
+            for (auto [name, text, low, high, value] : {std::tuple{"setting.sound", "Sound   {setting.sound%}", 0.f, 1.f, 1.f}, {"setting.mouse", "Mouse   {setting.mouse%}", .1f, 4.f, 1.f},
+                                                        {"setting.view", "Field of view   {setting.view}", 50.f, 110.f, 70.f}, {"setting.vibration", "Vibration   {setting.vibration%}", 0.f, 1.f, 1.f}}) {
+                put(rows, "Text", text, {{"width", 0}, {"fill_x", 1}, {"height", 30}, {"size", 20}}, text);
+                put(rows, "Slider", name, {{"width", 0}, {"fill_x", 1}, {"low", low}, {"high", high}, {"value", value}}, name);
+            }
+            press(rows, "Back", {{"closes", 1}});
+            return channel;
+        }
+        const bool pause = kind == "Pause menu", win = kind == "You win";
+        const int settings = win ? 0 : buildScreen(next, "Settings screen"), channel = win ? freeChannel(next) : 0;
+        const int screen = put(-1, "Canvas", std::string(kind), {{"menu", 1}, {"key", float(pause)}, {"channel", float(channel)}, {"stays", float(win)}, {"fade", win ? .6f : .25f}});
+        dark(screen, pause || win ? .75f : 1.f), title(screen, 150, 72, pause ? "Pause" : win ? "You win!" : "My game");
+        if (win)
+            put(screen, "Text", "Score", {{"width", 600}, {"anchor_y", 0}, {"y", 270}, {"size", 28}, {"align", 1}}, "Score  {score}");
+        const int buttons = list(screen, 340, 320, 200);
+        press(buttons, pause || win ? "Continue" : "Play", {{"closes", 1}});
+        if (!win)
+            press(buttons, "Settings", {{"channel", float(settings)}});
+        return channel;
+    }
+    void addScreen(const std::string& kind) {
+        if (sim)
+            return;
+        Level next = level;
+        const int channel = buildScreen(next, kind), at = int(std::ranges::find(next.objects, kind, &Object::name) - next.objects.begin());
+        if (next.objects.size() == level.objects.size())
+            throw std::runtime_error("The scene has this screen already");
+        next.validate();
+        replace(std::move(next), at);
+        message = channel ? std::format("Added {}. Channel {} opens it", kind, channel) : "Added " + kind;
     }

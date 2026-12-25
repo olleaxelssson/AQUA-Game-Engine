@@ -611,6 +611,7 @@
         auto it = c.values.find(f.name);
         float value = it == c.values.end() ? f.value : it->second;
         ui::PushID(f.name.c_str());
+        findRow(f.name);
         ui::AlignTextToFramePadding();
         ui::TextDisabled("%s", f.name.c_str());
         if (!f.help.empty())
@@ -753,6 +754,8 @@
         for (size_t k = 0; k < o.components.size(); k++) {
             auto& c = o.components[k];
             auto* type = findComponent(c.type);
+            if (!rowQuery.empty() && !matches(c.type, rowQuery.c_str()) && (!type || std::ranges::none_of(type->fields, [](auto& f) { return matches(f.name, rowQuery.c_str()); })))
+                continue; // The search looks for something else.
             bool script = fs::exists(scriptFile(c.type));
             ui::PushID(int(k));
             float right = ui::GetCursorPosX() + ui::GetContentRegionAvail().x;
@@ -777,6 +780,9 @@
                     edit = [k](auto& list) { std::swap(list[k], list[k - 1]); };
                 if (ui::MenuItem("Move down", nullptr, false, k + 1 < o.components.size()))
                     edit = [k](auto& list) { std::swap(list[k], list[k + 1]); };
+                if (type && !script && ui::MenuItem("Help"))
+                    openHelp(c.type, "Components.md");
+                check.mark("component help");
                 if (script) {
                     scriptItems(scriptFile(c.type));
                     saveItem(c.type);

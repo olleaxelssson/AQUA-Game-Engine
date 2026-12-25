@@ -760,14 +760,14 @@
         check.mark("arrange");
         std::function<void()> run;
         if (Menu menu("Arrange objects", Menu::Below, 290); menu) {
-            if (ui::MenuItem("Copy", "Ctrl+C"))
+            if (ui::MenuItem("Copy", keyFor("copy").c_str()))
                 run = [this] { copyObjects(); };
-            if (ui::MenuItem("Paste", "Ctrl+V", false, !clipboard.objects.empty()))
+            if (ui::MenuItem("Paste", keyFor("paste").c_str(), false, !clipboard.objects.empty()))
                 run = [this] { pasteObjects(); };
-            if (ui::MenuItem("Drop to floor", "End"))
+            if (ui::MenuItem("Drop to floor", keyFor("drop").c_str()))
                 run = [this] { dropToFloor(); };
             check.mark("drop to floor");
-            if (ui::MenuItem("Group", "Ctrl+G"))
+            if (ui::MenuItem("Group", keyFor("group").c_str()))
                 run = [this] { group(); };
             check.mark("group");
             ui::BeginDisabled(topmost(level, chosen()).size() < 2);
@@ -874,6 +874,11 @@
         out["big_view"] = {[this] { return float(bigView); }, [this](float v) { setBigView(v > 0); }, "Small panels and a big 3D view, 0 or 1"};
         session("fov", &camera.fov, 15, 110, "Editor camera field of view");
         session("time_scale", &timeScale, .05f, 4, "Simulation speed");
+        session("theme", &theme, 0, float(std::size(themeNames) - 1), "Colors of the editor: 0 night, 1 black, 2 grey, 3 light");
+        session("accent", &accent, 0, float(std::size(accents) - 1), "Accent color of the editor");
+        session("view_cube", &showCube, 0, 1, "Cube of directions over the 3D view");
+        session("notices", &showNotices, 0, 1, "Show new messages over the 3D view");
+        session("screen_shape", &screenShape, 0, float(std::size(screenShapes) - 1), "Shape of the 3D view: 0 the window, 1 16:9, 2 16:10, 3 21:9, 4 4:3, 5 and 6 a phone");
         session("view", &renderView, 0, float(std::size(viewNames) - 1), "Render view number, 0 is shaded");
         session("detail", &detailError, 0, 100, "Error of far objects in pixels, 0 draws all in full");
         session("textures", &textureQuality, 0, float(std::size(textureQualities) - 1), "Texture quality: 0 low, 1 medium, 2 high, 3 ultra");
@@ -973,6 +978,17 @@
                            exportTo(a[0], a.size() > 1 ? a[1] : gameName());
                            print("{}", message);
                        }};
+        c["workspace"] = {"workspace <name>", "Put the panels and tools as in this workspace", 1, [this](Words a) { useWorkspace(a[0]); }};
+        c["workspace_save"] = {"workspace_save <name>", "Keep the panels and tools that show now under a name", 1, [this](Words a) { saveWorkspace(a[0]); }};
+        c["key"] = {"key <action> <key>", "Change a shortcut key, such as: key focus Ctrl+F", 2, [this](Words a) {
+                        const auto it = std::ranges::find(shortcutKeys, a[0], [](auto& k) { return std::string(k.id); });
+                        const auto chord = chordOf(a[1]);
+                        if (it == shortcutKeys.end() || (!chord && a[1] != "none"))
+                            throw std::runtime_error("Unknown action or key");
+                        setKey(size_t(it - shortcutKeys.begin()), chord);
+                    }};
+        c["guide"] = {"guide <words>", "Open the help at these words", 1, [this](Words a) { openHelp(a[0]); }};
+        c["only"] = {"only", "Show only the selection, or all again", 0, [this](Words) { toggleSolo(); }};
         c["glb"] = {"glb <file>", "Save the selection as a GLB model for other programs", 1, [this](Words a) { saveGlb(a[0]), print("{}", message); }};
         c["spawn"] = {"spawn <box|sphere|bean|cylinder|cone|pyramid|ramp|ring|circle|square|file>", "Add an object at the view target", 1, [this, editing](Words a) {
                           editing();
@@ -1923,6 +1939,9 @@
         ui::SetItemTooltip("What each Region loads, as boxes, and how near the player must be");
         ui::MenuItem("Lights", nullptr, &showLights);
         ui::MenuItem("Names", nullptr, &showNames);
+        ui::MenuItem("Cube of directions", nullptr, &showCube);
+        ui::MenuItem("Notices", nullptr, &showNotices);
+        ui::SetItemTooltip("Each new message shows for a moment over the view");
         ui::MenuItem("Time and weather", nullptr, &showAir);
         ui::SetItemTooltip("The hour of Day and the rain or snow of Weather, as play begins");
     }
@@ -1932,10 +1951,10 @@
         check.mark("developer");
         std::function<void()> run;
         if (Menu menu("Developer menu"); menu) {
-            if (ui::MenuItem("Command line", "F2", commandOpen))
+            if (ui::MenuItem("Command line", keyFor("commands").c_str(), commandOpen))
                 commandOpen ? void(commandOpen = false) : openCommands();
             check.mark("open command line");
-            if (ui::MenuItem("Performance", "F4", performanceOpen))
+            if (ui::MenuItem("Performance", keyFor("performance").c_str(), performanceOpen))
                 performanceOpen = !performanceOpen;
             check.mark("open performance");
             if (ui::MenuItem("Scene report", nullptr, reportOpen))

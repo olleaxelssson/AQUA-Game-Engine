@@ -51,6 +51,15 @@
 #include "highland/scene.h"
 
 using namespace engine;
+struct Message : std::string { // What the status bar says. told: how many there were, so that the same words count again.
+    using std::string::string;
+    int told = 0;
+    template <class T> Message& operator=(T&& text) {
+        assign(std::forward<T>(text)), told++;
+        return *this;
+    }
+};
+template <> struct std::formatter<Message> : std::formatter<std::string> {};
 namespace ui = ImGui;
 namespace fs = std::filesystem;
 #include "campaign.hpp"
@@ -292,7 +301,8 @@ struct Studio : entry::AppI {
     FrameTime timer;
     Level level = starter(), before;
     std::vector<Level> undo, redo;
-    std::string file = "Studio.level", message = "Ready";
+    std::string file = "Studio.level";
+    Message message = "Ready";
     int selected = 2, tool = 0; // selected is the primary object: the Inspector and Focus use it.
     std::set<int> selection{2};  // Always holds selected. Clone, Delete and the gizmo act on all of it.
     bool dragging = false;
@@ -350,6 +360,8 @@ struct Studio : entry::AppI {
             }
         // Users keep their panel layout. Automated runs always start from the default layout.
         ui::GetIO().IniFilename = automated ? nullptr : layoutFile.c_str();
+        loadPersonal();
+        showNotices = showCube = !automated; // Tests compare pictures. A command turns them on.
         check.log = (engineRoot / "ui.log").string();
         if (auto icon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1))) // icons.rc
             for (WPARAM size : {ICON_BIG, ICON_SMALL})
@@ -1019,16 +1031,26 @@ struct Studio : entry::AppI {
     }
     void shortcuts() {
         auto& io = ui::GetIO();
-        if (ui::IsKeyPressed(ImGuiKey_F2, false)) // Also while typing in it.
+        if (keyAsked >= 0)
+            return; // The next key is for the list of keys.
+        auto anywhere = [&](const char* id) { // F1 to F12 also while typing.
+            const int key = shortcut(id).now & ~ImGuiMod_Mask_;
+            return pressed(id) && (!io.WantTextInput || (key >= ImGuiKey_F1 && key <= ImGuiKey_F12));
+        };
+        if (anywhere("commands"))
             commandOpen ? void(commandOpen = false) : openCommands();
-        if (ui::IsKeyPressed(ImGuiKey_F4, false))
+        if (anywhere("performance"))
             performanceOpen = !performanceOpen;
+        if (!course && !tactical && anywhere("help")) // Their F1 goes back to the editor.
+            helpOpen = !helpOpen;
         if (io.WantTextInput || dragging || (parts && screens.typing()) || ui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup))
             return;
         if (shapeSlot >= 0 && ui::IsKeyPressed(ImGuiKey_Escape, false)) {
             finishShapeEdit();
             return;
         }
+        if (pressed("play"))
+            return togglePlay();
         if (walker) { // The other keys walk.
             if (ui::IsKeyPressed(ImGuiKey_Escape, false))
                 togglePlay();
@@ -1037,8 +1059,9 @@ struct Studio : entry::AppI {
         if (ui::IsMouseDown(1))
             return; // Flying.
         bool ctrl = io.KeyCtrl;
-        const bool undoKey = ctrl && ui::IsKeyPressed(ImGuiKey_Z, false) && !io.KeyShift;
-        const bool redoKey = ctrl && (ui::IsKeyPressed(ImGuiKey_Y, false) || (io.KeyShift && ui::IsKeyPressed(ImGuiKey_Z, false)));
+        const bool undoKey = pressed("undo");
+        const bool redoKey = pressed("redo") || pressed("redo2"), copyKey = pressed("copy"), pasteKey = pressed("paste"), saveKey = pressed("save");
+        const bool deleteKey = pressed("delete");
         if (animFocused && !animPath.empty() && (undoKey || redoKey))
             undoKey ? animTravel(animUndo, animRedo) : animTravel(animRedo, animUndo);
         else if (artFocused && !artPath.empty() && (undoKey || redoKey))
@@ -1047,59 +1070,65 @@ struct Studio : entry::AppI {
             undoKey ? storyFile.travel(storyFile.undo, storyFile.redo) : storyFile.travel(storyFile.redo, storyFile.undo);
         else if (statesFocused && !statesFile.path.empty() && !sim && (undoKey || redoKey))
             undoKey ? statesFile.travel(statesFile.undo, statesFile.redo) : statesFile.travel(statesFile.redo, statesFile.undo);
-        else if (statesFocused && !sim && ui::IsKeyPressed(ImGuiKey_Delete, false))
+        else if (statesFocused && !sim && deleteKey)
             removeState();
-        else if (storyFocused && !sim && ui::IsKeyPressed(ImGuiKey_Delete, false))
+        else if (storyFocused && !sim && deleteKey)
             removeStep();
-        else if (animFocused && !animPath.empty() && !sim && ui::IsKeyPressed(ImGuiKey_Delete, false))
+        else if (animFocused && !animPath.empty() && !sim && deleteKey)
             removeKeys();
-        else if (animFocused && !animPath.empty() && !sim && ctrl && ui::IsKeyPressed(ImGuiKey_C, false))
+        else if (animFocused && !animPath.empty() && !sim && copyKey)
             copyAnimKeys();
-        else if (animFocused && !animPath.empty() && !sim && ctrl && ui::IsKeyPressed(ImGuiKey_V, false))
+        else if (animFocused && !animPath.empty() && !sim && pasteKey)
             pasteAnimKeys();
-        else if ((animFocused || artFocused) && ui::IsKeyPressed(ImGuiKey_Delete, false)) // Not the object behind the panel.
+        else if ((animFocused || artFocused) && deleteKey) // Not the object behind the panel.
             return;
-        else if (cutFocused && cut && ctrl && ui::IsKeyPressed(ImGuiKey_S, false))
+        else if (cutFocused && cut && saveKey)
             saveCut();
-        else if (cutFocused && ctrl && ui::IsKeyPressed(ImGuiKey_Z, false))
-            io.KeyShift ? cutTravel(cutRedo, cutUndo) : cutTravel(cutUndo, cutRedo);
-        else if (cutFocused && ctrl && ui::IsKeyPressed(ImGuiKey_Y, false))
-            cutTravel(cutRedo, cutUndo);
-        else if (cutFocused && cut && ui::IsKeyPressed(ImGuiKey_Delete, false))
+        else if (cutFocused && (undoKey || redoKey))
+            undoKey ? cutTravel(cutUndo, cutRedo) : cutTravel(cutRedo, cutUndo);
+        else if (cutFocused && cut && deleteKey)
             removeKey();
-        else if (cutFocused && cut && ctrl && ui::IsKeyPressed(ImGuiKey_C, false))
+        else if (cutFocused && cut && copyKey)
             copyKeys();
-        else if (cutFocused && cut && ctrl && ui::IsKeyPressed(ImGuiKey_V, false))
+        else if (cutFocused && cut && pasteKey)
             pasteKeys();
-        else if (ctrl && ui::IsKeyPressed(ImGuiKey_C, false))
+        else if (copyKey)
             copyObjects();
-        else if (ctrl && ui::IsKeyPressed(ImGuiKey_V, false))
+        else if (pasteKey)
             pasteObjects();
-        else if (ui::IsKeyPressed(ImGuiKey_End, false))
+        else if (pressed("drop"))
             dropToFloor();
-        else if (ctrl && ui::IsKeyPressed(ImGuiKey_K,false))
+        else if (pressed("find"))
             requestCommands = true;
-        else if (ctrl && ui::IsKeyPressed(ImGuiKey_Space,false))
+        else if (pressed("maximize"))
             immersive = !immersive;
-        else if (ctrl && ui::IsKeyPressed(ImGuiKey_S, false) && !sim)
+        else if (saveKey && !sim)
             save(file);
-        else if (ctrl && ui::IsKeyPressed(ImGuiKey_Z, false) && !sim)
-            io.KeyShift ? travel(redo, undo) : travel(undo, redo);
-        else if (ctrl && ui::IsKeyPressed(ImGuiKey_Y, false) && !sim)
-            travel(redo, undo);
-        else if (ctrl && ui::IsKeyPressed(ImGuiKey_D, false))
+        else if ((undoKey || redoKey) && !sim)
+            undoKey ? travel(undo, redo) : travel(redo, undo);
+        else if (pressed("clone"))
             duplicate();
-        else if (ctrl && ui::IsKeyPressed(ImGuiKey_G, false))
+        else if (pressed("group"))
             group();
+        else if (pressed("all"))
+            selectAll();
+        else if (pressed("rename"))
+            renameObject();
+        else if (pressed("hide"))
+            hideSelection();
+        else if (pressed("solo"))
+            toggleSolo();
+        else if (pressed("history"))
+            historyOpen = !historyOpen;
         else if (!sim && viewKeys(ctrl))
             return;
-        else if (ui::IsKeyPressed(ImGuiKey_Delete, false))
+        else if (deleteKey)
             remove();
-        else if (!ctrl && ui::IsKeyPressed(ImGuiKey_F, false))
+        else if (pressed("focus"))
             focus();
-        else if (!ctrl && !sim)
-            for (auto [key, index] : {std::pair{ImGuiKey_Q, 0}, {ImGuiKey_W, 1}, {ImGuiKey_E, 2}, {ImGuiKey_R, 3}})
-                if (ui::IsKeyPressed(key, false))
+        else if (!sim)
+            for (auto [key, index] : {std::pair{"select", 0}, {"move", 1}, {"rotate", 2}, {"scale", 3}})
+                if (pressed(key))
                     tool = index;
     }
     void dialogs() {
@@ -1176,18 +1205,73 @@ struct Studio : entry::AppI {
             error("studio", "Autosave failed: {}", e.what());
         }
     }
-    bool issuesOnly = false;
+    std::array<bool, 3> shownKinds{true, true, true}; // Messages, warnings and errors.
+    char logQuery[64]{};
+    double logFrom = 0; // Clear hides what is older.
+    bool logOnce = true;
     void console() {
         ui::Begin("Console", nullptr, ImGuiWindowFlags_NoCollapse);
-        if (page("Log", showConsole && !issuesOnly))
-            showConsole = true, showProfiler = issuesOnly = false;
+        if (page("Log", showConsole))
+            showConsole = true, showProfiler = false;
         ui::SameLine();
         if (page("Profiler", showProfiler))
             showConsole = false, showProfiler = true;
-        ui::SameLine();
-        if (page("Issues", showConsole && issuesOnly))
-            showConsole = issuesOnly = true, showProfiler = false;
-        ui::SetItemTooltip("Only warnings and errors");
+        struct Line {
+            const LogEntry* entry;
+            int times;
+        };
+        const auto history = showConsole ? logHistory() : std::vector<LogEntry>{};
+        std::vector<Line> lines;
+        if (showConsole) {
+            std::array<int, 3> counts{};
+            for (auto& entry : history) {
+                const size_t kind = entry.severity == Severity::Error ? 2 : entry.severity == Severity::Warning ? 1 : 0;
+                if (entry.seconds < logFrom)
+                    continue;
+                counts[kind]++;
+                if (!shownKinds[kind] || (!matches(entry.text, logQuery) && !matches(entry.channel, logQuery)))
+                    continue;
+                if (logOnce && !lines.empty() && lines.back().entry->text == entry.text && lines.back().entry->channel == entry.channel)
+                    lines.back().times++, lines.back().entry = &entry;
+                else
+                    lines.push_back({&entry, 1});
+            }
+            static constexpr std::tuple<const char*, const char*, unsigned> kinds[]{{"list", "Messages", 0xa1afbf}, {"warning", "Warnings", 0xffcb76}, {"close", "Errors", 0xff7366}};
+            for (size_t k = 0; k < 3; k++) {
+                auto [picture, name, color] = kinds[k];
+                const auto text = std::to_string(counts[k]);
+                if (!flow(wideOf(text.c_str(), true)))
+                    ui::NewLine();
+                ui::PushID(name);
+                if (button(text, picture, shownKinds[k] ? Look::On : Look::Flat))
+                    shownKinds[k] = !shownKinds[k];
+                check.mark(std::string("log ") + name);
+                ui::PopID();
+                ui::SetItemTooltip("%s: %s", name, shownKinds[k] ? "shown" : "hidden");
+            }
+            flow(150 * scaleFactor());
+            ui::SetNextItemWidth(std::max(90 * scaleFactor(), std::min(220 * scaleFactor(), ui::GetContentRegionAvail().x - 3 * (ui::GetFrameHeight() + 6 * scaleFactor()))));
+            searchBox("##log", "Search...", logQuery, sizeof(logQuery));
+            check.mark("log search");
+            flow(ui::GetFrameHeight());
+            if (button("##once", "layers", logOnce ? Look::On : Look::Flat))
+                logOnce = !logOnce;
+            ui::SetItemTooltip("Show the same message in a row only once, with its number");
+            flow(ui::GetFrameHeight());
+            if (button("##copy", "copy")) {
+                std::string all;
+                for (auto& line : lines)
+                    all += std::format("{:.2f} {} {}\n", line.entry->seconds, line.entry->channel, line.entry->text);
+                ui::SetClipboardText(all.c_str());
+                message = std::format("Copied {} lines", lines.size());
+            }
+            ui::SetItemTooltip("Copy the lines that show");
+            flow(ui::GetFrameHeight());
+            if (button("##clear", "trash"))
+                logFrom = history.empty() ? 0 : std::nextafter(history.back().seconds, 1e30);
+            check.mark("log clear");
+            ui::SetItemTooltip("Clear. The file Studio.log keeps all");
+        }
         ui::BeginChild("Log");
         ui::PushFont(ImGui::Font::Mono, 14);
         const float letter = ui::CalcTextSize("0").x;
@@ -1195,20 +1279,25 @@ struct Studio : entry::AppI {
             for (auto& sample : profileResults())
                 ui::Text("%-18s %7.3f ms  %u calls", sample.name.c_str(), sample.milliseconds, sample.calls);
         if (showConsole) {
-            bool any = false;
             ui::PushTextWrapPos(0);
-            for (auto& entry : logHistory()) {
-                if (issuesOnly && entry.severity < Severity::Warning)
-                    continue;
-                any = true;
+            for (auto& [at, times] : lines) {
+                auto& entry = *at;
+                ui::PushID(at);
                 ui::TextDisabled("%7.2f %s", entry.seconds, entry.channel.c_str());
                 if (const float column = std::max(18.f, 9.f + entry.channel.size()) * letter; ui::GetContentRegionAvail().x > column + 20 * letter)
                     ui::SameLine(column); // Else the text goes below.
                 ui::TextColored(rgb(entry.severity == Severity::Error ? 0xff7366 : entry.severity == Severity::Warning ? 0xffcb76 : 0xe4eaf2), "%s", entry.text.c_str());
+                if (ui::IsItemClicked(1))
+                    ui::SetClipboardText(entry.text.c_str()), message = "Copied the line";
+                if (times > 1) {
+                    ui::SameLine();
+                    ui::TextDisabled("x %d", times);
+                }
+                ui::PopID();
             }
             ui::PopTextWrapPos();
-            if (!any)
-                ui::TextDisabled(issuesOnly ? "No warnings or errors" : "No messages");
+            if (lines.empty())
+                ui::TextDisabled(history.empty() || logFrom > history.back().seconds ? "No messages" : "Nothing fits the search and the kinds above");
             if (ui::GetScrollY() >= ui::GetScrollMaxY())
                 ui::SetScrollHereY(1);
         }
@@ -1292,6 +1381,7 @@ struct Studio : entry::AppI {
             ui::DockSpaceOverViewport(id,vp,ImGuiDockNodeFlags_KeepAliveOnly | ImGuiDockNodeFlags_PassthruCentralNode);
             vx=vp->WorkPos.x; vy=vp->WorkPos.y;
             vw=vp->WorkSize.x; vh=vp->WorkSize.y;
+            fitShape();
             return;
         }
         if ((resetLayout && appliedScale == scalePercent) || !ui::DockBuilderGetNode(id)) { // A new scale applies next frame.
@@ -1334,6 +1424,7 @@ struct Studio : entry::AppI {
             vw = std::min(std::floor(centre->Size.x), float(width) - vx);
             vh = std::min(std::floor(centre->Size.y), float(height) - vy);
         }
+        fitShape();
     }
     // Folders and supported files below the working folder. Double click imports; drag onto the view or a
     // texture slot.
@@ -1682,12 +1773,48 @@ struct Studio : entry::AppI {
         }
     }
     bool thumbnails = false;
+    static constexpr std::pair<const char*, std::string_view> assetGroups[]{{"All files", ""}, {"Models", " model prefab "}, {"Pictures", " image environment "}, {"Materials", " material physics "},
+                                                                            {"Sounds", " sound "}, {"Levels", " level "}, {"Animation and story", " cutscene animation story states "}};
+    int assetGroup = 0;
+    float pictureSide = 64;
+    std::vector<std::string> favorites; // Folders, of all projects.
+    void markFolder(const std::string& folder) { // Adds it, or takes it away.
+        if (!std::erase(favorites, folder))
+            favorites.push_back(folder);
+        if (automated)
+            return;
+        std::ofstream out(engineRoot / "Studio.favorites");
+        for (auto& f : favorites)
+            out << f << '\n';
+    }
+    void pathBar(const fs::path& root, float room) { // Each folder down to the shown one. The first ones go when there is no room.
+        std::vector<fs::path> steps{browseDir.lexically_normal()};
+        while (steps.back() != root && steps.back() != steps.back().parent_path())
+            steps.push_back(steps.back().parent_path());
+        auto name = [&](const fs::path& p) { return p == root ? std::string("Project") : p.has_filename() ? p.filename().string() : p.string(); };
+        const float arrow = ui::CalcTextSize(">").x + 2 * ui::GetStyle().ItemSpacing.x;
+        size_t shown = 0;
+        for (float wide = 0; shown < steps.size() && (wide += wideOf(name(steps[shown]).c_str()) + arrow) < room;)
+            shown++;
+        for (size_t k = shown; k-- > 0;) {
+            ui::PushID(int(k));
+            const auto here = steps[k]; // The click changes browseDir.
+            if (flatButton(name(here).c_str()))
+                browseDir = here;
+            check.mark("path " + name(here));
+            ui::PopID();
+            ui::SameLine();
+            if (k) {
+                ui::TextDisabled(">");
+                ui::SameLine();
+            }
+        }
+    }
     void content() {
         auto root = fs::current_path();
         std::error_code ec;
         if (!fs::is_directory(browseDir, ec))
             browseDir = root;
-        auto shown = browseDir.lexically_proximate(root).generic_string();
         const bool inside = browseDir.lexically_normal() != root.lexically_normal();
         ui::BeginDisabled(!inside);
         if (button("##up", "undo", Look::Filled))
@@ -1696,17 +1823,50 @@ struct Studio : entry::AppI {
         ui::EndDisabled();
         ui::SameLine();
         const float searchWide = std::clamp(ui::GetContentRegionAvail().x * .45f, 90 * scaleFactor(), 220 * scaleFactor());
-        const float searchAt = ui::GetCursorPosX() + ui::GetContentRegionAvail().x - searchWide - ui::GetFrameHeight() - ui::GetStyle().ItemSpacing.x;
-        if (ui::GetCursorPosX() + ui::CalcTextSize(shown.c_str()).x + 10 < searchAt) {
-            ui::AlignTextToFramePadding();
-            ui::TextUnformatted(shown == "." ? "Project" : shown.c_str());
-            ui::SameLine();
-        }
+        const float searchAt = ui::GetCursorPosX() + ui::GetContentRegionAvail().x - searchWide - 3 * (ui::GetFrameHeight() + ui::GetStyle().ItemSpacing.x);
+        pathBar(root.lexically_normal(), searchAt - ui::GetCursorPosX());
         ui::SetCursorPosX(std::max(ui::GetCursorPosX(), searchAt));
         ui::SetNextItemWidth(searchWide);
         searchBox("##search", "Search assets...", search, sizeof(search));
         check.mark("search");
         ui::SetItemTooltip("Search %s and subfolders", browseDir.string().c_str());
+        ui::SameLine();
+        const auto folder = browseDir.lexically_normal().string();
+        const bool marked = std::ranges::find(favorites, folder) != favorites.end();
+        if (button("##favorites", "star", marked ? Look::On : Look::Filled))
+            ui::OpenPopup("Favorites");
+        check.mark("favorites");
+        ui::SetItemTooltip("Favorite folders");
+        if (Menu menu("Favorites"); menu) {
+            if (ui::MenuItem(marked ? "Take this folder away" : "Add this folder"))
+                markFolder(folder);
+            check.mark("mark folder");
+            for (auto& f : favorites) {
+                const auto to = fs::path(f).lexically_relative(root);
+                if (to.empty() || *to.begin() == "..") // Of another project.
+                    continue;
+                if (ui::MenuItem((to == "." ? "Project" : to.generic_string()).c_str(), nullptr, f == folder))
+                    browseDir = f;
+                check.mark("favorite " + to.generic_string());
+            }
+        }
+        ui::SameLine();
+        if (button("##kinds", "layers", assetGroup ? Look::On : Look::Filled))
+            ui::OpenPopup("Kinds");
+        check.mark("kinds");
+        ui::SetItemTooltip("Which files show, and how large");
+        if (Menu menu("Kinds"); menu) {
+            for (int i = 0; i < int(std::size(assetGroups)); i++) {
+                if (ui::MenuItem(assetGroups[i].first, nullptr, assetGroup == i))
+                    assetGroup = i;
+                check.mark(std::string("kind ") + assetGroups[i].first);
+            }
+            ui::Separator();
+            ui::SetNextItemWidth(-1);
+            if (ui::SliderFloat("##side", &pictureSide, 40, 200, "Pictures  %.0f", ImGuiSliderFlags_AlwaysClamp))
+                thumbnails = true;
+            check.mark("picture size");
+        }
         ui::SameLine();
         if (button("##grid", thumbnails ? "list" : "tiles", Look::Filled))
             thumbnails = !thumbnails;
@@ -1724,7 +1884,7 @@ struct Studio : entry::AppI {
             auto name = e.path().filename().string();
             if (e.is_directory(ec))
                 folders.push_back(e.path());
-            else if (assetKind(extension(name)) && lower(name).find(query) != std::string::npos)
+            else if (auto* kind = assetKind(extension(name)); kind && lower(name).find(query) != std::string::npos && (!assetGroup || assetGroups[assetGroup].second.find(std::format(" {} ", kind)) != std::string_view::npos))
                 files.push_back(e.path());
         };
         constexpr size_t limit = 2000;
@@ -1733,7 +1893,7 @@ struct Studio : entry::AppI {
             for (auto& e : fs::directory_iterator(browseDir, options, ec))
                 if (!e.path().filename().string().starts_with(".") && folders.size() + files.size() < limit)
                     consider(e);
-        } else if (auto key = browseDir.string() + "\n" + query; key == foundFor && ui::GetTime() < foundUntil)
+        } else if (auto key = std::format("{}\n{}\n{}", browseDir.string(), query, assetGroup); key == foundFor && ui::GetTime() < foundUntil)
             files = found;
         else {
             auto start = std::chrono::steady_clock::now();
@@ -1756,8 +1916,8 @@ struct Studio : entry::AppI {
         contentShown = int(files.size());
         ui::BeginChild("##assets");
         std::optional<fs::path> enter;
-        const float s = scaleFactor(), icon = (thumbnails ? 64.f : 28.f) * s;
-        float cell = 112 * scaleFactor();
+        const float s = scaleFactor(), icon = (thumbnails ? pictureSide : 28.f) * s;
+        float cell = std::max(112.f, pictureSide + 16) * scaleFactor();
         int column = 0, columns = std::max(1, int(ui::GetContentRegionAvail().x / cell));
         for (auto& f : folders) {
             auto name = f.filename().string();
@@ -1767,6 +1927,7 @@ struct Studio : entry::AppI {
             auto* draw = ui::GetWindowDrawList();
             this->icon(draw, {a.x + 18 * s, middle}, "folder", ui::GetColorU32(ImGuiCol_TextDisabled), 16 * s);
             draw->AddText({a.x + 36 * s, y}, ui::GetColorU32(ImGuiCol_Text), name.c_str());
+            check.mark("folder:" + name);
             if (ui::IsItemHovered() && ui::IsMouseDoubleClicked(0))
                 enter = f;
         }
@@ -1855,6 +2016,8 @@ struct Studio : entry::AppI {
         }
         if (files.empty() && !query.empty())
             ui::TextDisabled("No files match \"%s\".", search);
+        else if (files.empty() && assetGroup)
+            ui::TextDisabled("No %s in this folder.", assetGroups[assetGroup].first);
         ui::EndChild();
         renameDialog();
         deleteDialog();
@@ -1907,6 +2070,10 @@ struct Studio : entry::AppI {
         }
         put(std::move(o), parent);
     }
+#include "personal.inl"
+#include "history.inl"
+#include "viewport.inl"
+#include "help.inl"
 #include "director.inl"
 #include "campaign.inl"
 #include "shooter.inl"
@@ -2605,11 +2772,6 @@ struct Studio : entry::AppI {
         const Vec3 right = unit(cross(camera.up, unit(camera.target - camera.eye)));
         return camera.eye + right * ((mouse.m_mx - vx - vw / 2) * camera.ortho / vh) + camera.up * ((vy + vh / 2 - mouse.m_my) * camera.ortho / vh);
     }
-    void pick(const std::vector<Matrix>& poses) {
-        if (auto ray = ui::IsMouseClicked(0) ? mouseRay() : std::nullopt)
-            if (auto hit = gpu->pick(level, poses, mouseEye(), *ray))
-                select(int(*hit), ui::GetIO().KeyCtrl);
-    }
     bool update() override {
         if (entry::processWindowEvents(window, debug, resetFlags) || quitting)
             return false;
@@ -2629,6 +2791,7 @@ struct Studio : entry::AppI {
             bgfx::frame();
             return true;
         }
+        followTheme();
         if(appliedScale!=scalePercent){
             applyScale();
             persistScale();
@@ -2677,7 +2840,7 @@ struct Studio : entry::AppI {
             hubScreen();
             scaleSettings();
             bgfx::setViewRect(0, 0, 0, uint16_t(width), uint16_t(height));
-            bgfx::setViewClear(0, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH, 0x0d1117ff);
+            bgfx::setViewClear(0, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH, themed(0x0d1117) << 8 | 255);
             bgfx::touch(0);
             check.verify(int(level.objects.size()), 0, false, 0, int(recent.size()), project.has_value());
             imguiEndFrame();
@@ -2725,9 +2888,27 @@ struct Studio : entry::AppI {
             ui::End();
             ui::Begin("Inspector", nullptr, docked);
             const bool adds = !sim && !level.objects.empty() && level.objects[selected].role == GameRole::None;
+            if (!sim) {
+                ui::SetNextItemWidth(*rowText ? -ui::GetFrameHeight() - ui::GetStyle().ItemSpacing.x : -1.f);
+                if (searchBox("##row", "Find a setting...", rowText, sizeof(rowText), ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_EscapeClearsAll) && rowHits)
+                    rowAim = (rowAim + 1) % rowHits, rowJump = true, ui::SetKeyboardFocusHere(-1);
+                if (ui::IsItemEdited())
+                    rowAim = 0, rowJump = true;
+                check.mark("find setting");
+                ui::SetItemTooltip(*rowText ? "%d found. Enter goes to the next one" : "Opens the sections and marks the rows with this name", rowHits);
+                if (*rowText) {
+                    ui::SameLine();
+                    if (button("##norow", "close"))
+                        rowText[0] = 0;
+                    if (!rowHits && !rowJump)
+                        hint("This object has no setting with this name.");
+                }
+            }
             ui::BeginChild("Fields", {0, adds ? -ui::GetFrameHeight() - 2 * ui::GetStyle().ItemSpacing.y : 0});
             try {
+                rowQuery = sim ? "" : rowText, rowHits = 0;
                 inspector();
+                rowQuery.clear(), rowJump = false;
             } catch (const std::exception& e) {
                 message = e.what();
                 error("studio", "{}", e.what());
@@ -2763,6 +2944,11 @@ struct Studio : entry::AppI {
         assetPanel();
         terrainPanel();
         placePanel();
+        historyPanel();
+        keysPanel();
+        helpPanel();
+        viewMenu();
+        viewCube();
         tilesPanel();
         developerPanels();
         cutPanel();
@@ -2856,7 +3042,7 @@ struct Studio : entry::AppI {
             pick(poses);
         } else if (auto through = cutFrame(poses))
             shownCamera = *through;
-        else if (!walker && !(sim && screens.menu()) && !pickForStory(poses) && !placeBrush(poses) && !sculpt(poses, float(bx::toSeconds<double>(timer.getDeltaTime()))) && !paintTiles(poses) && !dragScreen() && !gizmo(poses))
+        else if (!walker && !(sim && screens.menu()) && !boxSelect(poses) && !pickForStory(poses) && !placeBrush(poses) && !sculpt(poses, float(bx::toSeconds<double>(timer.getDeltaTime()))) && !paintTiles(poses) && !dragScreen() && !gizmo(poses))
             pick(poses);
         if (parts)
             if (parts->film()) {
@@ -2906,7 +3092,7 @@ struct Studio : entry::AppI {
         bgfx::setViewName(0, "Window");
         // View 0 clears the whole window. The scene uses views from 1 and lands in the viewport rectangle.
         bgfx::setViewRect(0, 0, 0, uint16_t(width), uint16_t(height));
-        bgfx::setViewClear(0, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH, 0x0d1117ff);
+        bgfx::setViewClear(0, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH, themed(0x0d1117) << 8 | 255);
         bgfx::touch(0);
         shareMaterials();
         updatePreviews();
@@ -2930,6 +3116,12 @@ struct Studio : entry::AppI {
             sounds->update(*parts, poses, shownCamera, paused);
         auto acting = std::exchange(cutMotions, {});
         auto without = parts ? animations->shown(*gpu, level, parts->motions(), parts->hidden(), parts->tints()) : animations->shown(*gpu, level, acting);
+        std::optional<Soloed> only;
+        if (!sim) {
+            if (soloCount != level.objects.size())
+                solo.clear();
+            only.emplace(level, solo);
+        }
         gpu->sprites(parts ? parts->pictures(poses, shownCamera, vw / vh) : sprites(level, poses, shownCamera, vw / vh));
         gpu->lamps(parts ? parts->lamps(poses) : lamps(level, poses));
         gpu->push(parts ? parts->pushing(camera.eye) : std::vector<std::array<float, 4>>{});
@@ -2950,6 +3142,8 @@ struct Studio : entry::AppI {
         check.verify(int(level.objects.size()), tool, sim.has_value(), int(selection.size()), contentShown,
                      int(std::count_if(level.objects.begin(), level.objects.end(),
                                        [](auto& o) { return !o.materialFile.empty(); })));
+        only.reset();
+        noticePanel();
         imguiEndFrame();
         bgfx::frame();
         return true;

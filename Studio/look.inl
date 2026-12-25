@@ -157,11 +157,27 @@
         icon(ui::GetWindowDrawList(), {a.x + 15 * s, (a.y + b.y) / 2}, picture, ui::GetColorU32(ImGuiCol_Text), 14 * s);
         return edited;
     }
+    // The search of the Inspector marks the rows with these words. Only while the Inspector draws.
+    static inline std::string rowQuery;
+    static inline int rowHits = 0, rowAim = 0; // rowAim: the one that Enter reached.
+    static inline bool rowJump = false;
+    char rowText[64]{};
+    std::map<ImGuiID, bool> sectionsBefore; // Of the search, which opens them all.
+    static void findRow(std::string_view name) {
+        if (rowQuery.empty() || !matches(std::string(name), rowQuery.c_str()))
+            return;
+        const bool here = rowHits++ == rowAim;
+        const auto p = ui::GetCursorScreenPos();
+        ui::GetWindowDrawList()->AddRectFilled({p.x - 4, p.y}, {p.x + ui::GetContentRegionAvail().x + 4, p.y + ui::GetFrameHeight()}, ui::GetColorU32(rgb(here ? 0x21696d : 0x215157)), 3);
+        if (here && rowJump)
+            ui::SetScrollFromPosY(p.y - ui::GetWindowPos().y, .3f);
+    }
     // A row of the Inspector: its name at the left, and the next item in the rest of the row.
     static void field(const char* name, float share = .37f) {
         const float left = ui::GetCursorStartPos().x, right = ui::GetCursorPosX() + ui::GetContentRegionAvail().x;
         const float column = std::floor(left + (right - left) * share);
         const auto p = ui::GetCursorScreenPos();
+        findRow(name);
         ui::AlignTextToFramePadding();
         ui::PushClipRect(p, {p.x + column - ui::GetCursorPosX() - 4, p.y + ui::GetFrameHeight()}, true);
         ui::TextDisabled("%s", name);
@@ -200,6 +216,7 @@
         return gap + std::strspn(gap, " ");
     }
     static bool tick(const char* label, bool* on) {
+        findRow(std::string_view(label, size_t(ui::FindRenderedTextEnd(label) - label)));
         const float s = ui::GetStyle().FontScaleMain, drop = std::floor((ui::GetFrameHeight() - ui::GetTextLineHeight() - 2 * s) / 2);
         auto& at = ui::GetCurrentWindow()->DC;
         const bool first = !at.IsSameLine;
@@ -261,6 +278,14 @@
         d->AddLine({ui::GetWindowPos().x, p.y - 3 * s}, {ui::GetWindowPos().x + ui::GetWindowWidth(), p.y - 3 * s}, ui::GetColorU32(ImGuiCol_Border));
         for (auto c : {ImGuiCol_Header, ImGuiCol_HeaderHovered, ImGuiCol_HeaderActive, ImGuiCol_Text})
             ui::PushStyleColor(c, ImVec4{});
+        if (const auto id = ui::GetID(name); !rowQuery.empty()) {
+            sectionsBefore.try_emplace(id, ui::GetStateStorage()->GetInt(id, open) != 0);
+            ui::SetNextItemOpen(true);
+            findRow(name);
+        } else if (auto it = sectionsBefore.find(id); it != sectionsBefore.end()) {
+            ui::SetNextItemOpen(it->second);
+            sectionsBefore.erase(it);
+        }
         const bool shown = ui::CollapsingHeader(name, flags | (open ? ImGuiTreeNodeFlags_DefaultOpen : 0));
         ui::PopStyleColor(4);
         const float middle = p.y + ui::GetFrameHeight() / 2;

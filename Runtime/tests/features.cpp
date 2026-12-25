@@ -545,6 +545,66 @@ static int screens() {
         Components next(still, page.kept());
         CHECK(next.running() == 4 && next.controls()[1].second->typed == "Åsa€")
     }
+    { // Boxes that put what is in them in order, and a screen that a channel opens, that stays, fades and closes.
+        Level rows;
+        auto put = [&](const std::string& name, int parent, Component c) {
+            Object o;
+            o.name = name, o.model = "", o.parent = parent, o.components = {std::move(c)};
+            rows.objects.push_back(o);
+            return int(rows.objects.size()) - 1;
+        };
+        const int canvas = put("Screen", -1, {"Canvas", {{"menu", 1}}});
+        const int column = put("Column", canvas, {"Image", {{"width", 300}, {"height", 400}, {"anchor_x", 0}, {"anchor_y", 0}, {"arrange", 1}, {"gap", 10}}});
+        const int top = put("Top", column, {"Button", {{"width", 0}, {"fill_x", 1}, {"height", 50}, {"channel", 7}}, "", "Open"});
+        const int middle = put("Middle", column, {"Image", {{"width", 0}, {"fill_x", 1}, {"fill_y", 1}, {"arrange", 2}, {"gap", 0}}});
+        const int last = put("Last", column, {"Text", {{"height", 40}}, "", "x"});
+        const int left = put("Left", middle, {"Image", {{"width", 100}}}), right = put("Right", middle, {"Image", {{"fill_x", 1}}});
+        const int grid = put("Grid", canvas, {"Image", {{"width", 320}, {"height", 200}, {"anchor_x", 0}, {"anchor_y", 0}, {"x", 400}, {"arrange", 3}, {"gap", 10}, {"columns", 3}}});
+        int cells[5];
+        for (int i = 0; i < 5; i++)
+            cells[i] = put("Cell", grid, {"Image", {{"height", i == 1 ? 60.f : 40.f}}});
+        const int menu = put("Menu", -1, {"Canvas", {{"menu", 1}, {"channel", 7}, {"stays", 1}, {"fade", .5f}, {"order", 1}}});
+        const int back = put("Back", menu, {"Button", {{"closes", 1}, {"opacity", .8f}}, "", "Back"});
+        Physics still(rows);
+        Components page(still);
+        Interface view;
+        std::vector<ScreenShape> seen;
+        auto turn = [&](ScreenInput in = {}) {
+            seen = view.frame(page.controls(), [&](size_t i) { return page.object(i).parent; }, page.kept(), in, 1280, 720);
+            page.step(1 / 60.f);
+        };
+        auto is = [&](int object, float x, float y, float w, float h) {
+            for (auto& p : view.places())
+                if (int(p.object) == object)
+                    return same(p.x, x) && same(p.y, y) && same(p.w, w) && same(p.h, h);
+            return false;
+        };
+        auto fadeOf = [&] {
+            for (auto& s : seen)
+                if (s.text == "Back")
+                    return s.opacity;
+            return 0.f;
+        };
+        turn();
+        CHECK(is(top, 0, 10, 300, 50) && is(middle, 0, 70, 300, 270) && same(view.places().front().w, 1280))
+        CHECK(is(left, 0, 55, 100, 300) && is(right, 100, 55, 200, 300))
+        CHECK(is(cells[0], 410, 10, 93.333f, 40) && is(cells[2], 616.667f, 10, 93.333f, 40) && is(cells[3], 410, 80, 93.333f, 40) && is(cells[4], 513.333f, 80, 93.333f, 40))
+        CHECK(std::ranges::any_of(view.places(), [&](auto& p) { return int(p.object) == last && same(p.y, 350); }) && fadeOf() == 0)
+        for (int round = 0; round < 2; round++) {
+            turn({.accept = true}); // The button holds its channel for one step.
+            for (int i = 0; i < 10; i++)
+                turn();
+            CHECK(fadeOf() > .1f && fadeOf() < .5f && view.focused() == size_t(back))
+            for (int i = 0; i < 40; i++)
+                turn();
+            CHECK(std::abs(fadeOf() - .8f) < .001f)
+            turn({.accept = true}), turn();
+            CHECK(fadeOf() > .5f && fadeOf() < .8f && view.focused() == size_t(top)) // It goes, and takes no clicks.
+            for (int i = 0; i < 40; i++)
+                turn();
+            CHECK(fadeOf() == 0)
+        }
+    }
     { // A list of 10 buttons in a box for 4. The third column of the test: wheel, keys, and what is cut.
         Level rows;
         auto put = [&](const std::string& name, int parent, Component c) {

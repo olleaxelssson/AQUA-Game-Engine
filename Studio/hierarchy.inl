@@ -1,6 +1,18 @@
     // The list of objects: search, and a tree with a picture for each kind of object.
     std::set<int> folded;
     int rowsShown = 0;
+    int rowSeen = 0;      // The selected object in the last frame.
+    int renamingRow = -1; // Its name is a field now.
+    bool renameStarts = false;
+    char rowName[192]{};
+    void renameObject() {
+        if (sim || level.objects.empty())
+            return;
+        immersive = false;
+        renamingRow = selected, renameStarts = true, rowSeen = -1, sceneFilter[0] = 0;
+        std::snprintf(rowName, sizeof(rowName), "%s", level.objects[selected].name.c_str());
+        ui::SetWindowFocus("Scene");
+    }
     static const char* shapeIcon(std::string_view model) { return model == "@box" ? "cube" : model == "@circle" ? "disc" : model == "@square" ? "plane" : model.data() + 1; }
     // The icon of an object, and its color: teal for things, yellow for groups, pink for flat pictures.
     static std::pair<std::string_view, unsigned> kindOf(const Object& o) {
@@ -52,6 +64,10 @@
                 item(shape.name, nullptr, [this, &shape, parent] { add(shape.model, parent); });
         });
         if (parent < 0) {
+            inside("Game screen", [&] {
+                for (auto [name, help] : gameScreens)
+                    item(name, help, [this, name] { addScreen(name); });
+            });
             ui::Separator();
             item("Import a model...", nullptr, [this] { importDialog(); });
         }
@@ -64,6 +80,22 @@
             ui::PopFont();
             ui::SameLine();
             ui::TextDisabled("%zu", level.objects.size());
+            if (std::ranges::any_of(level.objects, [](auto& o) { return o.parent >= 0; })) {
+                atRight(2 * ui::GetFrameHeight() + 4 * s);
+                if (button("##close all", "right"))
+                    for (auto& o : level.objects)
+                        if (o.parent >= 0)
+                            folded.insert(o.parent);
+                check.mark("close all");
+                ui::SetItemTooltip("Close all groups");
+                ui::SameLine(0, 4 * s);
+                if (button("##open all", "down"))
+                    folded.clear();
+                check.mark("open all");
+                ui::SetItemTooltip("Open all groups");
+            }
+            if (!solo.empty() && button(std::format("Only {} show. Show all", solo.size()), "eye", Look::On, ui::GetContentRegionAvail().x / s))
+                solo.clear();
         }
         ui::SetNextItemWidth(*sceneFilter ? -ui::GetFrameHeight() - ui::GetStyle().ItemSpacing.x : -1.f);
         searchBox("##objects", "Find object...", sceneFilter, sizeof(sceneFilter));
@@ -99,6 +131,19 @@
             for (auto it = children[i].rbegin(); it != children[i].rend(); ++it)
                 stack.push_back({*it, depth + 1});
         }
+        // An object that was selected somewhere else comes into view.
+        if (std::exchange(rowSeen, selected) != selected && !*sceneFilter && selected < root) {
+            bool hidden = false;
+            for (int p = level.objects[selected].parent; p >= 0; p = level.objects[p].parent)
+                hidden |= folded.erase(p) > 0;
+            if (hidden)
+                rowSeen = -1; // The rows are there in the next frame.
+            else if (const auto at = std::ranges::find(rows, selected, &Line::object); at != rows.end()) {
+                const float high = std::floor(24 * s), y = float(at - rows.begin()) * high, page = ui::GetWindowHeight();
+                if (y < ui::GetScrollY() || y + high > ui::GetScrollY() + page)
+                    ui::SetScrollY(std::max(0.f, y - page * .4f));
+            }
+        }
         std::optional<std::pair<int, int>> dropped; // The object and its new parent.
         std::function<void()> run;                  // From the menu of a row, after the list.
         int shown = int(rows.size());
@@ -131,6 +176,14 @@
                     select(i, ui::GetIO().KeyCtrl, false);
             }
             const bool over = ui::IsItemHovered(ImGuiHoveredFlags_AllowWhenOverlappedByItem);
+            if (ui::IsItemFocused() && ui::GetCurrentContext()->NavCursorVisible && !ui::GetIO().WantTextInput) { // The arrow keys walk through the list.
+                if (selected != i && (ui::IsKeyPressed(ImGuiKey_UpArrow) || ui::IsKeyPressed(ImGuiKey_DownArrow)))
+                    select(i), rowSeen = i;
+                if (parent && ui::IsKeyPressed(ImGuiKey_LeftArrow, false))
+                    folded.insert(i);
+                if (parent && ui::IsKeyPressed(ImGuiKey_RightArrow, false))
+                    folded.erase(i);
+            }
             if (ui::IsItemHovered() && ui::IsMouseDoubleClicked(0)) {
                 select(i);
                 focus();
@@ -152,21 +205,32 @@
             if (Menu menu("row menu", Menu::Mouse); menu) {
                 if (ui::IsWindowAppearing() && !chosenRow)
                     select(i);
-                if (ui::MenuItem("Focus", "F"))
+                if (ui::MenuItem("Focus", keyFor("focus").c_str()))
                     run = [this] { focus(); };
                 if (level.plane == Plane::None && ui::MenuItem("Look from here"))
                     run = [this] { viewFromObject(); };
                 ui::SetItemTooltip("Along its blue axis, as a camera from a glTF file looks");
                 ui::BeginDisabled(sim.has_value());
-                if (ui::MenuItem("Clone", "Ctrl+D"))
+                if (ui::MenuItem("Rename", keyFor("rename").c_str()))
+                    run = [this] { renameObject(); };
+                check.mark("rename object");
+                if (ui::MenuItem("Clone", keyFor("clone").c_str()))
                     run = [this] { duplicate(); };
+                if (ui::MenuItem(solo.empty() ? "Show only this" : "Show all again", keyFor("solo").c_str()))
+                    run = [this] { toggleSolo(); };
+                check.mark("show only");
+                if (!children[i].empty() && ui::MenuItem("Select all in it"))
+                    run = [this, i] {
+                        for (int k : familyOf(level, i))
+                            selection.insert(k);
+                    };
                 if (ui::MenuItem("Take out of its parent", nullptr, false, o.parent >= 0))
                     run = [this] { reparent(chosen(), -1); };
                 ui::Separator();
                 ui::TextDisabled("Add inside it");
                 addItems(run, i);
                 ui::Separator();
-                if (dangerItem("Delete", "Del"))
+                if (dangerItem("Delete", keyFor("delete").c_str()))
                     run = [this] { remove(); };
                 ui::EndDisabled();
             } else
@@ -190,6 +254,26 @@
                     d->AddText({right - wide + 6 * s, middle - letter / 2}, ui::GetColorU32(rgb(0xb3c4f7)), text.c_str());
                     right -= wide + 4 * s;
                 }
+            }
+            if (i == renamingRow) {
+                ui::SetCursorScreenPos({x + 34 * s, p.y});
+                ui::SetNextItemWidth(std::max(60 * s, right - x - 34 * s));
+                if (std::exchange(renameStarts, false))
+                    ui::SetKeyboardFocusHere();
+                ui::PushStyleVar(ImGuiStyleVar_FramePadding, {4 * s, (high - ui::GetTextLineHeight()) / 2});
+                const bool enter = ui::InputText("##new name", rowName, sizeof(rowName), ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+                ui::PopStyleVar();
+                check.mark("row name");
+                if (enter || ui::IsItemDeactivated()) {
+                    if (*rowName && o.name != rowName && !ui::IsKeyPressed(ImGuiKey_Escape, false))
+                        run = [this, i, name = std::string(rowName)] {
+                            auto old = level;
+                            level.objects.at(size_t(i)).name = name;
+                            history(std::move(old));
+                        };
+                    renamingRow = -1;
+                }
+                right = x + 34 * s; // The old name does not show below it.
             }
             d->PushClipRect(p, {right, p.y + high}, true);
             d->AddText({x + 36 * s, middle - letter / 2}, ui::GetColorU32(rgb(o.visible ? 0xe4eaf2 : 0x6b7a8c)), o.name.c_str());
@@ -244,11 +328,11 @@
             if (button("##clone", "copy"))
                 duplicate();
             check.mark("Clone");
-            ui::SetItemTooltip("Clone   Ctrl+D");
+            ui::SetItemTooltip("%s", withKey("Clone", "clone").c_str());
             ui::SameLine(0, 4 * s);
             if (button("##delete", "trash"))
                 remove();
-            ui::SetItemTooltip("Delete   Del");
+            ui::SetItemTooltip("%s", withKey("Delete", "delete").c_str());
             ui::SameLine(0, 4 * s);
         }
         if (button("##home", "home"))
@@ -259,6 +343,6 @@
             if (button("##focus", "focus"))
                 focus();
             check.mark("Focus");
-            ui::SetItemTooltip("Focus on the selection   F");
+            ui::SetItemTooltip("%s", withKey("Focus on the selection", "focus").c_str());
         }
     }

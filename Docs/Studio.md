@@ -6,9 +6,11 @@ Double-click **AQUA.exe** in D:\Github\Engine. This is the program of Studio. Ma
 
 ## Workspace
 
-Use **Ctrl+K** or the Find a command box (a magnifying glass in smaller windows) to search common actions. Use arrows and Enter to run a command. **Ctrl+Space** maximizes or restores the viewport. File holds New scene, Starter scene, Open scene, Save as, Export game and Import model. See [Export.md](Export.md) to make a game that runs without Studio. Play and Stop remain available with panels hidden.
+Use **Ctrl+K** or the Find anything box (a magnifying glass in smaller windows) to search commands, objects, files, components and the guides. Use arrows and Enter to run a result. **Ctrl+Space** maximizes or restores the viewport. File holds New scene, Starter scene, Open scene, Save as, Export game and Import model. See [Export.md](Export.md) to make a game that runs without Studio. Play and Stop remain available with panels hidden.
 
-Search the hierarchy by object name and double-click to focus. Filtering keeps the current selection, including hidden objects. Clear the filter with X before Shift-selecting a range. The step beside the magnet opens the snap settings. In Console, Issues shows only warnings and errors.
+Search the hierarchy by object name and double-click to focus. Filtering keeps the current selection, including hidden objects. Clear the filter with X before Shift-selecting a range. The step beside the magnet opens the snap settings. In Console, the three buttons with numbers show or hide messages, warnings and errors.
+
+Press **F1** for these guides in AQUA. See [Make the editor your own](Studio-tools.md#make-the-editor-your-own) for colors, keys and workspaces.
 
 See [Editor UI research and walkthrough](Editor-UI.md) for design references and verification.
 
@@ -21,7 +23,7 @@ See [Editor UI research and walkthrough](Editor-UI.md) for design references and
 5. Under Body and parent, assign a static or dynamic body to a root object. Set the mass in kilograms, friction and bounce. To give an object a parent, drag it onto the parent in the hierarchy. Choose No body for the child.
 6. Press Play to simulate at 120 Hz. Select a dynamic body and press Apply impulse. Pause and Step advance the simulation one tick at a time. Stop returns to the authored transforms.
 7. Save with Save or Ctrl+S. The initial destination is Studio.level. New and Starter use Untitled.level, or Untitled 1.level and so on when that name is taken. Use As... for another name. Open loads another level. Startup loads Studio.level if present. The window title shows `*` when there are unsaved changes. Studio asks before New, Starter, Open or a dropped level replaces them. Every 60 s it writes unsaved changes to `<level>.autosave`. On the next start it offers to recover a newer autosave. Edited model and texture files reload within about a second. The top bar shows assets still loading. The status line reports assets that fail to load. On exit with unsaved changes it writes the autosave first and then asks whether to save. The file stores asset paths. Keep the referenced files available. Camera position and live physics velocities are not saved.
-8. Shortcuts: Ctrl+S save, Ctrl+Z undo, Ctrl+Y or Ctrl+Shift+Z redo, Ctrl+D duplicate, Delete removes the selection, F focuses it, Q, W, E and R choose Select, Move, Rotate and Scale. Shortcuts are off while a text field has focus.
+8. Shortcuts: Ctrl+S save, Ctrl+Z undo, Ctrl+Y or Ctrl+Shift+Z redo, Ctrl+D duplicate, Delete removes the selection, F focuses it, Q, W, E and R choose Select, Move, Rotate and Scale. **Window → Shortcut keys** has all of them, and changes them. Shortcuts are off while a text field has focus.
 9. The bottom panel shows the log. Select Profiler for per-frame CPU timings. Studio.log in the working folder keeps the full log.
 
 ## Runtime integration

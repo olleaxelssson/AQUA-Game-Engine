@@ -17,11 +17,13 @@ struct Control {
     bool changed = false;
     // Canvas: open is by its key or from the start, powered is by its channel, and closed hides it until that goes off.
     bool open = false, powered = false, closed = false;
+    float seen = 0; // Of a Canvas with fade: how much of it shows now.
     float scrolled = 0, longer = 0; // Image with scroll, in units of the Canvas: how far, and how far it can go.
     bool loose = false; // Not of an object in the level. It belongs to the loose Canvas before it.
     explicit Control(const Component& full);
     float of(const char* field) const { return settings.values.at(field); }
     bool shown() const { return open || (powered && !closed); }
+    float strength() const { return of("fade") > 0 ? seen : float(shown()); } // Of a Canvas. It also shows while it fades out.
 };
 // A loose one, for Behaviour::screen. The other fields have their defaults.
 Control part(const char* type, std::string text, std::map<std::string, float> values);

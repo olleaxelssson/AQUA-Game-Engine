@@ -2,9 +2,6 @@
     bool immersive = false, requestCommands = false;
     char sceneFilter[128]{}, projectFilter[128]{}, query[128]{};
     int commandIndex = 0;
-    static ImVec4 rgb(unsigned c) {
-        return {float(c >> 16) / 255, float((c >> 8) & 255) / 255, float(c & 255) / 255, 1};
-    }
     void workspaceStyle() {
         auto& s = ui::GetStyle();
         s.WindowPadding = {10, 9};
@@ -34,7 +31,8 @@
         c[ImGuiCol_TabSelected] = c[ImGuiCol_TabDimmedSelected] = rgb(0x191f28); // As the panel below it.
         c[ImGuiCol_UnsavedMarker] = rgb(0xffcb76);
         c[ImGuiCol_Button] = c[ImGuiCol_TableHeaderBg] = rgb(0x303b4b);
-        c[ImGuiCol_Header] = rgb(0x215157);
+        c[ImGuiCol_Header] = c[ImGuiCol_CheckboxSelectedBg] = c[ImGuiCol_ResizeGrip] = rgb(0x215157);
+        c[ImGuiCol_ResizeGripHovered] = rgb(0x385566), c[ImGuiCol_ResizeGripActive] = rgb(0x21696d);
         c[ImGuiCol_ButtonHovered] = c[ImGuiCol_HeaderHovered] = c[ImGuiCol_TabHovered] = c[ImGuiCol_FrameBgHovered] =
             rgb(0x385566);
         c[ImGuiCol_ButtonActive] = c[ImGuiCol_HeaderActive] = c[ImGuiCol_FrameBgActive] = rgb(0x21696d);
@@ -98,8 +96,29 @@
                                            return std::tolower(a) == std::tolower(b);
                                        }) != value.end();
     }
+    std::vector<std::string> recentCommands; // The newest first.
+    std::future<std::vector<std::string>> scanning;
+    std::vector<std::string> projectFiles; // For the search, from the last time that it opened.
+    void scanProject() {
+        if (!scanning.valid())
+            scanning = std::async(std::launch::async, [root = fs::current_path()] {
+                std::vector<std::string> out;
+                std::error_code ec;
+                for (auto it = fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied, ec); !ec && it != decltype(it)() && out.size() < 20000; it.increment(ec)) {
+                    std::error_code unread;
+                    if (it->path().filename().string().starts_with("."))
+                        it.disable_recursion_pending();
+                    else if (assetKind(extension(it->path().string())) && !it->is_directory(unread))
+                        out.push_back(it->path().lexically_proximate(root).generic_string());
+                }
+                return out;
+            });
+    }
     void commands() {
+        if (scanning.valid() && scanning.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+            projectFiles = scanning.get();
         if (requestCommands) {
+            scanProject();
             ui::OpenPopup("Commands");
             requestCommands = false;
             query[0] = 0;
@@ -113,20 +132,19 @@
         if (ui::IsWindowAppearing())
             ui::SetKeyboardFocusHere();
         ui::SetNextItemWidth(-1);
-        if (searchBox("##command", "Find a command", query, sizeof(query)))
+        if (searchBox("##command", "Find a command, an object, a file or a guide", query, sizeof(query)))
             commandIndex = 0;
         struct Action {
-            const char* label;
-            const char* key;
+            std::string label, key;
             const char* picture;
             std::function<void()> run;
         };
         std::vector<Action> actions;
-        auto addCommand = [&](const char* label, const char* key, const char* picture, std::function<void()> run) {
+        auto addCommand = [&](const std::string& label, const std::string& key, const char* picture, std::function<void()> run) {
             if (matches(label, query))
                 actions.push_back({label, key, picture, std::move(run)});
         };
-        addCommand(immersive ? "Restore panels" : "Maximize viewport", "Ctrl+Space", "maximize",
+        addCommand(immersive ? "Restore panels" : "Maximize viewport", keyFor("maximize"), "maximize",
                    [this] { immersive = !immersive; });
         addCommand(bigView ? "Normal view" : "Big view", "", "panels", [this] { setBigView(!bigView); });
         addCommand("Smaller interface", "Ctrl -", "search", [this] { zoomUi(-1); });
@@ -137,8 +155,8 @@
         addCommand("Physics debugger", "", "magnet", [this] { physicsOpen = true; });
         if(project && !sim)addCommand("Campaign and sound", "", "sound",[this]{campaignOpen=true;});
         addCommand("Asset inspector", "", "file", [this] { assetsOpen = true; });
-        addCommand("Command line", "F2", "list", [this] { openCommands(); });
-        addCommand("Performance", "F4", "list", [this] { performanceOpen = true; });
+        addCommand("Command line", keyFor("commands"), "list", [this] { openCommands(); });
+        addCommand("Performance", keyFor("performance"), "list", [this] { performanceOpen = true; });
         addCommand("Scene report", "", "list", [this] {
             inspectScene();
             reportOpen = true;
@@ -170,24 +188,56 @@
             addCommand(flatLook ? "3D view" : "2D view", "", "plane", [this] { flatLook = !flatLook; });
         addCommand("Home view", "", "home", [this] { homeView(); });
         if (!level.objects.empty())
-            addCommand("Focus selection", "F", "focus", [this] { focus(); });
-        addCommand(sim ? "Stop simulation" : "Play simulation", "", "play", [this] { togglePlay(); });
+            addCommand("Focus selection", keyFor("focus"), "focus", [this] { focus(); });
+        addCommand(sim ? "Stop simulation" : "Play simulation", keyFor("play"), "play", [this] { togglePlay(); });
         if (!sim) {
-            addCommand("Save scene", "Ctrl+S", "save", [this] { save(file); });
+            addCommand("Save scene", keyFor("save"), "save", [this] { save(file); });
             addCommand("Open scene", "", "folder", [this] { openDialog(); });
             addCommand("Import model", "", "import", [this] { importDialog(); });
             addCommand("Projects", "", "layers", [this] { showHub(); });
-            addCommand("Copy objects", "Ctrl+C", "copy", [this] { copyObjects(); });
-            addCommand("Paste objects", "Ctrl+V", "copy", [this] { pasteObjects(); });
-            addCommand("Group selection", "Ctrl+G", "folder", [this] { group(); });
+            addCommand("Copy objects", keyFor("copy"), "copy", [this] { copyObjects(); });
+            addCommand("Paste objects", keyFor("paste"), "copy", [this] { pasteObjects(); });
+            addCommand("Group selection", keyFor("group"), "folder", [this] { group(); });
             addCommand("Repeat selection", "", "tiles", [this] { arrayObjects(arrayCount, arrayStep); });
-            addCommand("Drop to floor", "End", "import", [this] { dropToFloor(); });
+            addCommand("Drop to floor", keyFor("drop"), "import", [this] { dropToFloor(); });
             addCommand("Toggle snapping", "", "magnet", [this] { snap = !snap; });
-            addCommand("Select tool", "Q", "select", [this] { tool = 0; });
-            addCommand("Move tool", "W", "move", [this] { tool = 1; });
-            addCommand("Rotate tool", "E", "rotate", [this] { tool = 2; });
-            addCommand("Scale tool", "R", "scale", [this] { tool = 3; });
+            addCommand("Select tool", keyFor("select"), "select", [this] { tool = 0; });
+            addCommand("Move tool", keyFor("move"), "move", [this] { tool = 1; });
+            addCommand("Rotate tool", keyFor("rotate"), "rotate", [this] { tool = 2; });
+            addCommand("Scale tool", keyFor("scale"), "scale", [this] { tool = 3; });
         }
+        addCommand("Select all", keyFor("all"), "select", [this] { selectAll(); });
+        addCommand(solo.empty() ? "Show only the selection" : "Show all objects again", keyFor("solo"), "eye", [this] { toggleSolo(); });
+        addCommand("History", keyFor("history"), "undo", [this] { historyOpen = true; });
+        addCommand("Shortcut keys", "", "settings", [this] { keysOpen = true; });
+        addCommand("Help", keyFor("help"), "file", [this] { helpOpen = true; });
+        for (auto [name, tools] : readyWorkspaces)
+            addCommand(std::string("Workspace: ") + name, "", "panels", [this, name] { useWorkspace(name); });
+        if (std::strlen(query) > 1) { // Then also what is in the scene, the project and the guides.
+            size_t most = 0; // At most 25 of each.
+            auto more = [&] { return actions.size() < most; };
+            most = actions.size() + 25;
+            for (size_t i = 0; i < level.objects.size() && more(); i++)
+                addCommand(level.objects[i].name, "Object", kindOf(level.objects[i]).first.data(), [this, i] { select(int(i)), focus(); });
+            most = actions.size() + 25;
+            for (size_t i = 0; !sim && i < projectFiles.size() && more(); i++)
+                if (const std::string file = projectFiles[i]; matches(file.substr(file.rfind('/') + 1), query))
+                    addCommand(file, "File", "file", [this, file] { importModel(file); });
+            most = actions.size() + 25;
+            if (!sim && !level.objects.empty())
+                for (auto& t : componentTypes())
+                    if (const std::string name = t.name; more())
+                        addCommand("Add " + name, "Component", "plus", [this, name] { addComponent(name); });
+            loadHelp();
+            most = actions.size() + 25;
+            for (auto& page : helpPages)
+                for (auto& b : page.blocks)
+                    if (b.kind == HelpBlock::Head && more()) {
+                        const std::string words = b.plain.substr(1), file = page.file;
+                        addCommand(words, "Help", "file", [this, words, file] { openHelp(words, file); });
+                    }
+        } else if (!*query)
+            std::ranges::stable_sort(actions, {}, [&](auto& a) { return std::ranges::find(recentCommands, a.label) - recentCommands.begin(); });
         int count = int(actions.size()), chosen = -1;
         if (ui::IsKeyPressed(ImGuiKey_UpArrow))
             --commandIndex;
@@ -207,14 +257,14 @@
             auto& action = actions[i];
             const auto p = ui::GetCursorScreenPos();
             ui::PushStyleColor(ImGuiCol_Header, rgb(0x385566));
-            if (ui::Selectable(std::format("##{}", action.label).c_str(), i == commandIndex, 0, {0, high}))
+            if (ui::Selectable(std::format("##{} {}", i, action.label).c_str(), i == commandIndex, 0, {0, high}))
                 chosen = i;
             ui::PopStyleColor();
             const float right = ui::GetItemRectMax().x - 8 * s, fine = ui::GetFontSize() * 11 / 13;
             auto* d = ui::GetWindowDrawList();
             icon(d, {p.x + 16 * s, p.y + high / 2}, action.picture, ui::GetColorU32(rgb(0xa1afbf)), 15 * s);
-            d->AddText({p.x + 32 * s, std::floor(p.y + (high - ui::GetTextLineHeight()) / 2)}, ui::GetColorU32(ImGuiCol_Text), action.label);
-            d->AddText(nullptr, fine, {right - ui::CalcTextSize(action.key).x * 11 / 13, std::floor(p.y + (high - fine) / 2)}, ui::GetColorU32(ImGuiCol_TextDisabled), action.key);
+            d->AddText({p.x + 32 * s, std::floor(p.y + (high - ui::GetTextLineHeight()) / 2)}, ui::GetColorU32(ImGuiCol_Text), action.label.c_str());
+            d->AddText(nullptr, fine, {right - ui::CalcTextSize(action.key.c_str()).x * 11 / 13, std::floor(p.y + (high - fine) / 2)}, ui::GetColorU32(ImGuiCol_TextDisabled), action.key.c_str());
             check.mark(std::string("command:") + action.label);
             if (i == commandIndex && (ui::IsKeyPressed(ImGuiKey_UpArrow) || ui::IsKeyPressed(ImGuiKey_DownArrow)))
                 ui::SetScrollHereY();
@@ -235,8 +285,14 @@
         if (chosen >= 0)
             ui::CloseCurrentPopup();
         ui::EndPopup();
-        if (chosen >= 0)
+        if (chosen >= 0) {
+            if (!*query || actions[chosen].key != "Object") {
+                std::erase(recentCommands, actions[chosen].label);
+                recentCommands.insert(recentCommands.begin(), actions[chosen].label);
+                recentCommands.resize(std::min<size_t>(recentCommands.size(), 5));
+            }
             actions[chosen].run();
+        }
     }
     void openDialog() {
         guard([this] {
@@ -337,24 +393,24 @@
                 if (button("##save", "save"))
                     pending = [this] { save(file); };
                 check.mark("Save");
-                ui::SetItemTooltip("Save   Ctrl+S");
+                ui::SetItemTooltip("%s", withKey("Save", "save").c_str());
                 barLine();
                 ui::BeginDisabled(undo.empty());
                 if (button("##undo", "undo"))
                     pending = [this] { travel(undo, redo); };
                 check.mark("Undo");
-                ui::SetItemTooltip("Undo   Ctrl+Z");
+                ui::SetItemTooltip("%s", withKey("Undo", "undo").c_str());
                 ui::EndDisabled();
                 ui::SameLine();
                 ui::BeginDisabled(redo.empty());
                 if (button("##redo", "redo"))
                     pending = [this] { travel(redo, undo); };
                 check.mark("Redo");
-                ui::SetItemTooltip("Redo   Ctrl+Y");
+                ui::SetItemTooltip("%s", withKey("Redo", "redo").c_str());
                 ui::EndDisabled();
                 ui::EndDisabled();
                 // The width of the group at the right end, to keep Play clear of it.
-                const float right = vp->Size.x - 12 * s - ui::CalcTextSize("ToolsDeveloper").x - 4 * ui::GetFrameHeight() - (compact ? 72 : 236) * s;
+                const float right = vp->Size.x - 12 * s - ui::CalcTextSize("ToolsWindowDeveloper").x - 5 * ui::GetFrameHeight() - (compact ? 72 : 236) * s;
                 if (!twoRows)
                     ui::SameLine(std::max(ui::GetItemRectMax().x + 12,
                                           std::min(vp->Size.x / 2 - (sim ? 110.f : 44.f) * s, right - (sim ? 232.f : 100.f) * s)));
@@ -382,12 +438,14 @@
                     ui::SameLine();
                 toolMenu();
                 ui::SameLine();
+                windowMenu();
+                ui::SameLine();
                 developerMenu();
                 barLine();
                 if (compact ? button("##find", "search") : searchCommand())
                     requestCommands = true;
                 check.mark("commands");
-                ui::SetItemTooltip("Find a command   Ctrl+K");
+                ui::SetItemTooltip("%s", withKey("Find a command, an object, a file or a guide", "find").c_str());
                 ui::SameLine();
                 if (button("##settings", "settings"))
                     settingsOpen = true;
@@ -402,7 +460,7 @@
                 if (button("##maximize", "maximize", immersive ? Look::On : Look::Flat))
                     immersive = !immersive;
                 check.mark("maximize");
-                ui::SetItemTooltip("Only the 3D view   Ctrl+Space");
+                ui::SetItemTooltip("%s", withKey("Only the 3D view", "maximize").c_str());
                 ui::EndDisabled();
                 if (pending)
                     pending();
@@ -479,11 +537,11 @@
         ui::PopStyleVar();
         ui::PopStyleColor();
         const auto a = ui::GetItemRectMin(), b = ui::GetItemRectMax();
-        const float middle = (a.y + b.y) / 2, y = std::floor(middle - ui::GetTextLineHeight() / 2), keys = ui::CalcTextSize("Ctrl+K").x;
+        const float middle = (a.y + b.y) / 2, y = std::floor(middle - ui::GetTextLineHeight() / 2), keys = ui::CalcTextSize(keyFor("find").c_str()).x;
         auto* d = ui::GetWindowDrawList();
         icon(d, {a.x + 15 * s, middle}, "search", ui::GetColorU32(ImGuiCol_Text), 14 * s);
-        d->AddText({a.x + 28 * s, y}, ui::GetColorU32(ImGuiCol_TextDisabled), "Find a command");
-        d->AddText({b.x - keys - 8 * s, y}, ui::GetColorU32(rgb(0x6b7a8c)), "Ctrl+K");
+        d->AddText({a.x + 28 * s, y}, ui::GetColorU32(ImGuiCol_TextDisabled), "Find anything");
+        d->AddText({b.x - keys - 8 * s, y}, ui::GetColorU32(rgb(0x6b7a8c)), keyFor("find").c_str());
         return hit;
     }
     void toolsRow() {
@@ -500,14 +558,14 @@
         }
         const char* labels[] = {"Select", "Move", "Rotate", "Scale"};
         const char* icons[] = {"select", "move", "rotate", "scale"};
-        const char* keys[] = {"Q", "W", "E", "R"};
+        const char* keys[] = {"select", "move", "rotate", "scale"};
         for (int i = 0; i < 4; i++) {
             if (i)
                 ui::SameLine(0, 4 * s);
             if (button(std::string("##") + labels[i], icons[i], tool == i ? Look::On : Look::Flat))
                 tool = i;
             check.mark(labels[i]);
-            ui::SetItemTooltip("%s   %s", labels[i], keys[i]);
+            ui::SetItemTooltip("%s", withKey(labels[i], keys[i]).c_str());
         }
         barLine();
         if (button("##snap", "magnet", snap ? Look::On : Look::Flat))
@@ -577,7 +635,12 @@
                     keepView(int(free - views.begin()));
                 check.mark("keep view");
                 ui::Separator();
-                if (ui::MenuItem("Frame selection", "F"))
+                if (Menu inner("Screen shape", Menu::Inside, 170); inner)
+                    for (int i = 0; i < int(std::size(screenShapes)); i++) {
+                        if (ui::MenuItem(screenShapes[i].first, nullptr, screenShape == i))
+                            screenShape = i;
+                    }
+                if (ui::MenuItem("Frame selection", keyFor("focus").c_str()))
                     focus();
                 if (ui::MenuItem("Reset layout"))
                     resetLayout = true;

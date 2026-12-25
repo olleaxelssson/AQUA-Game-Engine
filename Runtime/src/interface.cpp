@@ -115,6 +115,58 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
         if (c->loose)
             c->kind == Kind::Canvas ? canvas = int(object) : loose[object] = canvas;
     }
+    auto above = [&](size_t object) { // The object with the control around it. -1: none.
+        int up = loose.contains(object) ? loose.at(object) : parent(object);
+        while (up >= 0 && !first.contains(size_t(up)))
+            up = parent(size_t(up));
+        return up;
+    };
+    std::map<int, std::vector<size_t>> rows; // What is in each control, in order.
+    for (auto& [object, c] : first)
+        if (c->kind != Kind::Canvas)
+            rows[above(object)].push_back(object);
+    // An Image with arrange gives each thing in it a place: from its corner, and how long it is, in units. -1: as it says itself.
+    struct Slot {
+        float x = 0, y = 0, w = -1, h = -1;
+        bool down = false, right = false;
+    };
+    auto slotOf = [&](const Control& box, const std::vector<size_t>& all, size_t object, float wide, float high) {
+        Slot out;
+        const int way = int(box.of("arrange"));
+        const float gap = box.of("gap");
+        if (way == 3) {
+            const int columns = std::max(1, int(box.of("columns")));
+            out.w = std::max(0.f, (wide - gap * float(columns + 1)) / float(columns)), out.y = gap, out.down = out.right = true;
+            float row = 0;
+            for (size_t k = 0; k < all.size(); k++) {
+                if (k && int(k) % columns == 0)
+                    out.y += std::exchange(row, 0.f) + gap;
+                out.x = gap + float(int(k) % columns) * (out.w + gap);
+                if (all[k] == object)
+                    return out;
+                row = std::max(row, first.at(all[k])->of("height"));
+            }
+            return out;
+        }
+        const bool down = way == 1;
+        const char *own = down ? "height" : "width", *fill = down ? "fill_y" : "fill_x";
+        float rest = (down ? high : wide) - gap * float(all.size() + 1), at = gap;
+        int fills = 0;
+        for (size_t o : all)
+            first.at(o)->of(fill) > 0 ? void(fills++) : void(rest -= first.at(o)->of(own));
+        const float share = fills ? std::max(0.f, rest / float(fills)) : 0; // What fills gets the same part of the rest.
+        for (size_t o : all) {
+            const bool full = first.at(o)->of(fill) > 0;
+            if (o == object) {
+                (down ? out.y : out.x) = at, (down ? out.down : out.right) = true;
+                if (full)
+                    (down ? out.h : out.w) = share;
+                break;
+            }
+            at += (full ? share : first.at(o)->of(own)) + gap;
+        }
+        return out;
+    };
     std::function<const Box&(size_t)> boxOf;
     auto inside = [&](size_t object, const Control& c) {
         Box out;
@@ -122,15 +174,14 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
             const float scale = std::min(width / c.of("width"), height / c.of("height"));
             return Box{const_cast<Control*>(&c), 0, 0, width, height, scale, {object}, {0, 0, width, height}};
         }
-        int above = c.loose ? loose.at(object) : parent(object);
-        while (above >= 0 && !first.contains(size_t(above)))
-            above = parent(size_t(above));
-        if (above < 0)
+        const int up = above(object);
+        if (up < 0)
             return out;
-        auto p = boxOf(size_t(above));
+        auto p = boxOf(size_t(up));
         if (!p.canvas)
             return out;
-        if (auto* box = first.at(size_t(above)); box->kind == Kind::Image && box->of("scroll") > 0) {
+        auto* box = first.at(size_t(up));
+        if (box->kind == Kind::Image && box->of("scroll") > 0) {
             p.list = box, p.top = p.y, p.high = p.h;
             p.cut = {std::max(p.cut[0], p.x), std::max(p.cut[1], p.y), std::min(p.cut[2], p.x + p.w), std::min(p.cut[3], p.y + p.h)};
             p.y -= box->scrolled * p.scale;
@@ -143,6 +194,15 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
         };
         span(p.x, p.w, "fill_x", "width", "anchor_x", "x", out.x, out.w);
         span(p.y, p.h, "fill_y", "height", "anchor_y", "y", out.y, out.h);
+        if (box->kind == Kind::Image && box->of("arrange") > 0) {
+            const auto slot = slotOf(*box, rows.at(up), object, p.w / p.scale, p.h / p.scale);
+            auto put = [&](bool set, float from, float at, float length, const char* own, const char* offset, float& to, float& size) {
+                if (set)
+                    to = from + (at + c.of(offset)) * p.scale, size = (length >= 0 ? length : c.of(own)) * p.scale;
+            };
+            put(slot.right, p.x, slot.x, slot.w, "width", "x", out.x, out.w);
+            put(slot.down, p.y, slot.y, slot.h, "height", "y", out.y, out.h);
+        }
         out.path.push_back(object);
         return out;
     };
@@ -154,7 +214,7 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
     };
     std::vector<std::pair<Box, Place>> all;
     for (auto& [object, c] : controls)
-        if (auto b = first[object] == c ? boxOf(object) : inside(object, *c); b.canvas && b.canvas->shown())
+        if (auto b = first[object] == c ? boxOf(object) : inside(object, *c); b.canvas && b.canvas->strength() + float(b.canvas->shown()) > 0)
             all.push_back({b, {object, c, b.x, b.y, b.w, b.h, b.scale, b.cut}});
     std::stable_sort(all.begin(), all.end(), [](auto& a, auto& b) {
         const float x = a.first.canvas->of("order"), y = b.first.canvas->of("order");
@@ -164,7 +224,7 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
     top = nullptr;
     for (auto& [b, p] : all) {
         shown.push_back(p);
-        if (b.canvas->of("menu") > 0)
+        if (b.canvas->of("menu") > 0 && b.canvas->shown())
             top = b.canvas;
     }
     closable = top && (top->of("channel") > 0 || top->of("key") > 0);
@@ -281,7 +341,8 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
         top->open = false, top->closed = true;
 
     std::vector<ScreenShape> out;
-    for (auto& p : shown) {
+    for (size_t place = 0; place < shown.size(); place++) {
+        auto& p = shown[place];
         auto& c = *p.control;
         if (c.kind == Kind::Canvas)
             continue;
@@ -348,7 +409,7 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
         default: break;
         }
         for (size_t k = begin; k < out.size(); k++)
-            out[k].cut = p.cut;
+            out[k].cut = p.cut, out[k].opacity *= all[place].first.canvas->strength();
     }
     return out;
 }
@@ -386,12 +447,17 @@ struct Screen : Behaviour {
         world->keep(c.settings.text + "." + std::to_string(n), 0);
         world->keep(c.settings.text, float(n)); // How many, for conditions.
     }
-    void update(float) override {
+    void update(float dt) override {
         const int clicks = std::exchange(c.clicks, 0);
         switch (c.kind) {
         case Control::Kind::Canvas:
-            c.powered = channel && world->on(channel);
+            if (const bool on = channel && world->on(channel); on != std::exchange(c.powered, on) && on && c.of("stays") > 0)
+                c.open = true;
+            if (c.of("stays") > 0 && !c.open)
+                c.closed = true; // Something closed it: the channel must go off and on.
             c.closed &= c.powered;
+            if (const float fade = c.of("fade"); fade > 0)
+                c.seen = std::clamp(c.seen + (c.shown() ? dt : -dt) / fade, 0.f, 1.f);
             break;
         case Control::Kind::Button:
             hold(c.of("stays") > 0 ? sends != (clicks % 2 == 1) : clicks > 0); // Else on for one step.
@@ -449,9 +515,13 @@ std::vector<ComponentType> screenTypes() {
               {"channel", 0, 0, 64, true, "Shows while this channel is on. 0 and no key: always."},
               {"key", 0, 0, 1, true, "Tab, or Back on a gamepad, opens and closes it"},
               {"menu", 0, 0, 1, true, "The player stands still and uses it with the mouse, the arrow keys, Enter or a gamepad. Esc closes it."},
-              {"order", 0, -100, 100, true, "Those with a higher number are in front"}},
+              {"order", 0, -100, 100, true, "Those with a higher number are in front"},
+              {"stays", 0, 0, 1, true, "When its channel goes on, it stays until something closes it. Else it goes with the channel."},
+              {"fade", 0, 0, 10, false, "Seconds to come and to go"}},
              Needs::Nothing, make, ""},
-            {"Image", "A picture, or a colored box without a file. Below a Canvas.", with(400, 300, {{"corner", 0, 0, 1000, false, "Round corners, for a box"}, {"scroll", 0, 0, 1, true, "A list: what is below it is cut at its edges, and moves with the wheel and the arrow keys. While you edit, all of it shows"}}), Needs::Nothing, make, ".png"},
+            {"Image", "A picture, or a colored box without a file. Below a Canvas.", with(400, 300, {{"corner", 0, 0, 1000, false, "Round corners, for a box"}, {"arrange", 0, 0, 3, true, "Puts what is in it in order. 0 no, 1 one below the other, 2 side by side, 3 in columns. What fills shares the rest."},
+                                                                          {"gap", 8, 0, 1000, false, "With arrange: between them and at the edge"}, {"columns", 3, 1, 50, true, "With arrange 3"},
+                                                                          {"scroll", 0, 0, 1, true, "A list: what is below it is cut at its edges, and moves with the wheel and the arrow keys. While you edit, all of it shows"}}), Needs::Nothing, make, ".png"},
             {"Text", "Words. {coins} shows the kept number coins, and {setting.sound%} shows one in percent. Below a Canvas.",
              with(400, 40, {size, {"align", 0, 0, 2, true, "0 left, 1 middle, 2 right"}}), Needs::Nothing, make, "", true},
             {"Button", "Turns a channel on when the player clicks it. In a Canvas with menu on.",

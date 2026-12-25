@@ -25,7 +25,7 @@ This review compared published editor documentation with Studio's working interf
 2. Enter **plinth** in Find object. Double-click the result, then clear the field with X. Verify that the Inspector still shows the same object. Filtering does not deselect hidden objects. Check the selection count before cloning or deleting.
 3. Press **Ctrl+K**, type **rot** and press **Enter**. Press **W** for Move. Use the three dots beside Snap to edit increments. Holding Ctrl during a drag inverts snapping.
 4. Press **Ctrl+Space** to expand the view. Press it again or click Restore. Use Play, Pause, Step and Stop for simulation. Inspect the mode text in the lower left.
-5. Turn on Issues in Console to isolate warnings and errors. Toggle it off to see informational messages again. On a smaller window, hover an asset to read the full path and type.
+5. Click the number of messages in Console to hide them and see only warnings and errors. Click it again to see them. On a smaller window, hover an asset to read the full path and type.
 
 ## Engineering and validation
 
