@@ -154,6 +154,7 @@ struct Code : Behaviour {
     }
     const Particles* particles() override { return &shots; }
     std::vector<float> save() const override { return {float(loaded)}; }
+    void inspect(Values& v) override { v("loaded", loaded); }
     void load(const std::vector<float>& v) override {
         if (!v.empty())
             loaded = std::min(int(v[0]), magazine), tell();
@@ -177,5 +178,5 @@ Script script({.name = "WeaponComponent",
                           {"charge", 0, 0, 60, false, "Seconds to hold the button for the strongest shot: three times the speed, or the damage without bullets. 0: it fires at once"},
                           {"copies", 0, 0, 2000, true, "Makes more bullets until there are this many. 0: only those in the level"}},
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

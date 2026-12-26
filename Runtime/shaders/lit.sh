@@ -1,11 +1,20 @@
 #include <bgfx_shader.sh>
 SAMPLER2D(s_base,0);
 SAMPLER2D(s_depth,1);
+#ifndef WATER // It has its rings there.
 SAMPLER2D(s_normal,2);
+#endif
 SAMPLER2D(s_surface,3);
 SAMPLER2D(s_occlusion,4);
+#ifdef GROUND
+SAMPLER2D(s_lampList,5); // The ground needs all 16 places. With many lamps its picture that glows gives way.
+#define s_emission s_lampList
+#else
 SAMPLER2D(s_emission,5);
-SAMPLER2D(s_ao,6); // Screen-space AO, white when off.
+SAMPLER2D(s_lampList,12);
+#endif
+#include "lamps.sh"
+SAMPLER2D(s_ao,6); // Screen-space AO, and in a the short shadows of the sun. White when off.
 SAMPLER2D(s_env,7); // Prefiltered equirectangular radiance. Mip k is roughness k/5.
 uniform vec4 u_sh[9]; // Irradiance spherical harmonics (see Environment in studio.hpp).
 uniform vec4 u_env;   // x ambient scale, y how wet the rain made what lies open, z the snow that lies there
@@ -19,11 +28,7 @@ uniform vec4 u_shadowInfo;   // x: y sign, y: homogeneous depth, w: 1 / cascade 
 uniform vec4 u_cascade;      // xyz: far depth of each cascade, w: shadows on
 uniform vec4 u_camForward;
 uniform mat4 u_cascadeVP[3];
-uniform vec4 u_lightCount;     // x lights, y Lighting::View, z pixels of a shadow map
-uniform vec4 u_lightPos[16];   // xyz position, w type (0 directional, 1 point, 2 spot)
-uniform vec4 u_lightDir[16];   // xyz direction of travel, w range (0: unlimited)
-uniform vec4 u_lightColor[16]; // rgb color times intensity
-uniform vec4 u_lightCone[16];  // x cos inner, y cos outer, z first shadow map + 1 (0: none), w reach of the shadows
+uniform vec4 u_lightSide[32];  // Of an area light: half of its width and half of its height, as ways
 uniform vec4 u_emissive; // w how much light goes through the material
 uniform vec4 u_maps; // w: full texture radius in meters, zero uses automatic mip selection
 // Levels of GraphicsSettings, 0 to 3. [0]: noise, normal maps, roughness maps, shadows. [1]: scattering, reflections, caustics, rim light.
@@ -38,7 +43,7 @@ uniform vec4 u_sea[3];
 #include "cut.sh"
 #endif
 SAMPLER2D(s_tracks,14); // Marks in the snow, see Tracks in studio.hpp. x depth, y height.
-uniform vec4 u_tracks;  // xy the middle of the map, z on, w glass colors the sun's light
+uniform vec4 u_tracks;  // xy the middle of the map, z on, w glass colors the light: 1 of the sun, 2 also of lamps
 #ifdef GROUND
 SAMPLER2D(s_panes,0); // All 16 are in use, and the ground has no s_base.
 #else
@@ -47,7 +52,7 @@ SAMPLER2D(s_panes,10); // As s_depth: the color of the glass that the sun shines
 SAMPLER3D(s_rooms,15);     // The light in rooms, see bounce.hpp and Lighting::Data::rooms.
 uniform vec4 u_rooms;      // x rooms, y slices of the texture
 uniform vec4 u_roomLow[4]; // xyz the lowest corner, w the first slice
-uniform vec4 u_roomHigh[4]; // xyz the highest corner, w reflections
+uniform vec4 u_roomHigh[4]; // xyz the highest corner, w 1: reflections, 2: outdoors
 uniform vec4 u_roomGrid[4]; // xyz points
 float trackAt(vec2 p,float height){
     vec2 t=texture2DLod(s_tracks,p/64.0,0.0).xy;
@@ -102,6 +107,11 @@ float uneven(vec2 m,float level){
     float sum=0.45*spot(m*0.11)+0.3*spot(m*0.83)+0.25*spot(m*4.7);
     return level<2.5?sum:sum+0.16*(spot(m*17.0)-0.5);
 }
+#ifdef SURFACE // Of a surface that somebody made, see shading.cpp.
+#define OWN_LIT 1
+#include "own.sh"
+#include "own_code.sh"
+#endif
 #ifdef GROUND // Terrain: four layers mixed by a weight texture over the whole field.
 SAMPLER2D(s_weights,8);
 SAMPLER2D(s_layer0,9);
@@ -176,6 +186,7 @@ float streaks(vec2 p,vec2 flow){
 vec3 waterNormal(vec2 p,float far,vec2 flow){
     vec4 slope=waveHeight()*cos(wavePhase(p))*6.283185/waveLength()*saturate(waveLength()*40.0/max(far,0.1));
     vec2 s=vec2(dot(slope,vec4(0.9553,0.6216,0.3624,-0.4161)),dot(slope,vec4(0.2955,-0.7833,0.9320,0.9093)));
+    s+=ringSlope(p);
     vec2 q=p*2.3;
     float r=ripple(q,flow);
     s+=vec2(ripple(q+vec2(0.1,0.0),flow)-r,ripple(q+vec2(0.0,0.1),flow)-r)*(0.35+saturate(u_water.x*4.0)*0.65)*(1.0-smoothstep(20.0,90.0,far));
@@ -244,6 +255,31 @@ vec3 brdfMore(vec3 n,vec3 v,vec3 l,vec3 albedo,float metal,float rough,vec3 f0,v
     }
     return nl*c;
 }
+// The light of a rectangle that shines to one side: a and b are half of its sides, D its way. For a white light of 1.
+// What it gives to a dull surface is exact (Lambert's sum over the edges, with a fit for what is below the horizon). What a smooth one
+// mirrors comes from the place in the rectangle that is nearest to the mirrored way (Karis, "Real Shading in Unreal Engine 4", 2013).
+vec3 areaLight(vec3 world,vec3 n,vec3 v,vec3 albedo,float metal,float rough,vec3 P,vec3 D,vec3 a,vec3 b){
+    vec3 to=P-world;
+    if(dot(to,D)>=0.0) return vec3_splat(0.0);
+    float la=max(length(a),0.001),lb=max(length(b),0.001),size=4.0*la*lb;
+    vec3 c0=normalize(to-a-b),c1=normalize(to+a-b),c2=normalize(to+a+b),c3=normalize(to-a+b);
+    vec4 k=clamp(vec4(dot(c0,c1),dot(c1,c2),dot(c2,c3),dot(c3,c0)),-0.9999,0.9999),e=acos(k)*inversesqrt(1.0-k*k);
+    vec3 f=(cross(c0,c1)*e.x+cross(c1,c2)*e.y+cross(c2,c3)*e.z+cross(c3,c0)*e.w)*0.1591549;
+    if(dot(f,to)<0.0) f=-f;
+    float len=length(f),up=dot(n,f)/max(len,0.00001),form=max((len*len+up)/(len+1.0),0.0)*len;
+    vec3 f0=mix(vec3_splat(0.04),albedo,metal);
+    vec3 r=reflect(-v,n);
+    float down=dot(r,D);
+    vec3 hit=r*(down<-0.01?dot(to,D)/down:length(to))-to;
+    vec3 near_=to+a/la*clamp(dot(hit,a)/la,-la,la)+b/lb*clamp(dot(hit,b)/lb,-lb,lb);
+    float d2=max(dot(near_,near_),0.0001);
+    vec3 l=near_*inversesqrt(d2),h=normalize(v+l);
+    float nl=max(dot(n,l),0.0),nv=max(dot(n,v),0.001),nh=max(dot(n,h),0.0),r1=max(rough,0.08),al=r1*r1;
+    float wide=saturate(al+sqrt(la*lb)*0.5*inversesqrt(d2)),d=nh*nh*(al*al-1.0)+1.0,kk=(r1+1.0)*(r1+1.0)*0.125;
+    float shine=al*al/(3.141593*d*d)*(al/wide)*(al/wide)*nl/((nv*(1.0-kk)+kk)*(nl*(1.0-kk)+kk)*4.0);
+    vec3 F=f0+(1.0-f0)*pow(1.0-saturate(dot(v,h)),5.0);
+    return (1.0-F)*(1.0-metal)*albedo*form/size+F*min(shine*saturate(-dot(l,D))/d2,1.0/size);
+}
 vec2 equirect(vec3 d){return vec2(atan2(d.z,d.x)*0.1591549+0.5,acos(clamp(d.y,-1.0,1.0))*0.3183099);}
 #include "fog.sh"
 vec3 irradiance(vec3 n){
@@ -256,7 +292,10 @@ float inRoom(vec3 world,vec3 n,vec3 back,float rough,inout vec3 light,inout vec3
     for(int i=0;i<4;i++){
         if(float(i)>=u_rooms.x) break;
         vec3 low=u_roomLow[i].xyz,high=u_roomHigh[i].xyz,grid=u_roomGrid[i].xyz,off=max(low-p,p-high);
+        bool open_=u_roomHigh[i].w>1.5; // Outdoors it ends softly, and smooth things show the sky.
+        vec3 border=(high-low)*0.12;
         float part=1.0-smoothstep(0.0,0.3,max(off.x,max(off.y,off.z)));
+        if(open_) off=1.0+off/border,part=1.0-saturate(max(off.x,max(off.y,off.z)));
         if(part<=0.0) continue;
         vec3 g=clamp((p-low)/(high-low)*grid,vec3_splat(0.5),grid-0.5);
         vec3 size=vec3(128.0,64.0,u_rooms.y),at=vec3(g.xy,u_roomLow[i].w+g.z)/size;
@@ -265,6 +304,7 @@ float inRoom(vec3 world,vec3 n,vec3 back,float rough,inout vec3 light,inout vec3
                           dot(texture3DLod(s_rooms,at+vec3(grid.x/size.x,0.0,0.0),0.0),way),
                           dot(texture3DLod(s_rooms,at+vec3(2.0*grid.x/size.x,0.0,0.0),0.0),way)),vec3_splat(0.0));
         light=mix(light,own,part);
+        if(open_) return part;
         if(u_roomHigh[i].w>0.5){
             // Where the ray leaves the box, seen from the middle.
             vec3 b=back+vec3_splat(0.00001),wall=max((low-p)/b,(high-p)/b);
@@ -283,8 +323,8 @@ vec2 envBrdf(float rough,float nv){
     return vec2(-1.04,1.04)*a+r.zw;
 }
 vec2 disc(int i,float count,float turn){float a=float(i)*2.39996+turn;return vec2(cos(a),sin(a))*sqrt((float(i)+0.5)/count);} // Places of a disc, evenly.
-// The part of the light that arrives, 0 to 1. P and D: the light's position and direction, K: its cone.
-float lampShadow(vec3 world,vec3 n,vec4 P,vec4 D,vec4 K){
+// Where a place is in the shadow maps of a lamp: xy in all of them, z meters that a pixel is wide there, w meters away, or 0.
+vec4 lampPlace(vec3 world,vec3 n,vec4 P,vec4 D,vec4 K){
     vec3 away=world-P.xyz;
     vec3 a=abs(away);
     float map=K.z-1.0, wide=1.0, dist=max(a.x,max(a.y,a.z));
@@ -295,13 +335,19 @@ float lampShadow(vec3 world,vec3 n,vec4 P,vec4 D,vec4 K){
     }
     float texel=2.0*wide*dist/u_lightCount.z; // Meters.
     vec4 q=mul(u_lampVP[int(map+0.5)],vec4(world+n*texel*1.5,1.0));
-    if(q.w<=0.1) return 1.0;
+    if(q.w<=0.1) return vec4_splat(0.0);
     vec2 uv=clamp(vec2(q.x,q.y*u_shadowInfo.x)/q.w*0.5+0.5,0.003,0.997);
     float row=floor(map/4.0+0.01);
-    uv=(uv+vec2(map-4.0*row,u_shadowInfo.x>0.0?3.0-row:row))*0.25;
-    float vis=1.0,soft=u_graphics[0].w;
+    return vec4((uv+vec2(map-4.0*row,u_shadowInfo.x>0.0?3.0-row:row))*0.25,texel,q.w);
+}
+// The part of the light that arrives, 0 to 1. P and D: the light's position and direction, K: its cone.
+float lampShadow(vec3 world,vec3 n,vec4 P,vec4 D,vec4 K){
+    vec4 q=lampPlace(world,n,P,D,K);
+    if(q.w<=0.1) return 1.0;
+    vec2 uv=q.xy;
+    float vis=1.0,soft=u_graphics[0].w,texel=q.z;
     if(soft<0.5) return 1.0-step(0.1*K.w/(K.w-texture2DLod(s_lamps,uv,0.0).r*(K.w-0.1))+0.01+texel,q.w);
-    float wider=soft<1.5?1.0:soft<2.5?1.6:2.2; // Between the nine places.
+    float wider=(soft<1.5?1.0:soft<2.5?1.6:2.2)*(P.w>2.5?2.0:1.0); // Between the nine places.
     for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
         float z=texture2DLod(s_lamps,uv+vec2(float(i),float(j))*wider/(4.0*u_lightCount.z),0.0).r;
         float nearest=0.1*K.w/(K.w-z*(K.w-0.1)); // Back to meters.
@@ -354,12 +400,25 @@ vec3 paneLight(vec3 world,int c){
     vec2 uv=vec2(q.x,q.y*u_shadowInfo.x)*0.5+0.5;
     float z=mix(q.z,0.5*q.z+0.5,u_shadowInfo.y);
     if(max(abs(q.x),abs(q.y))>=0.98) return vec3_splat(1.0);
-    uv.x=(uv.x+float(c))/3.0;
+    uv=vec2((uv.x+float(c))/3.0,uv.y*0.5+(u_shadowInfo.x>0.0?0.5:0.0)); // The lamps have the other half.
     for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
-        vec4 pane=texture2DLod(s_panes,uv+vec2(float(i)/3.0,float(j))*u_shadowInfo.w,0.0);
+        vec4 pane=texture2DLod(s_panes,uv+vec2(float(i)/3.0,float(j)*0.5)*u_shadowInfo.w,0.0);
         sum+=mix(vec3_splat(1.0),pane.rgb,step(pane.a+0.0015*(1.0+float(c)),z));
     }
     return sum/9.0;
+}
+// The same for a lamp with shadows.
+vec3 lampPane(vec3 world,vec3 n,vec4 P,vec4 D,vec4 K){
+    vec4 q=lampPlace(world,n,P,D,K);
+    if(q.w<=0.1) return vec3_splat(1.0);
+    vec3 sum=vec3_splat(0.0);
+    for(int i=0;i<2;i++)for(int j=0;j<2;j++){
+        vec2 uv=q.xy+(vec2(float(i),float(j))-0.5)*u_shadowInfo.w;
+        vec4 pane=texture2DLod(s_panes,vec2(uv.x/3.0,uv.y*0.5+(u_shadowInfo.x>0.0?0.0:0.5)),0.0);
+        float there=0.1*K.w/(K.w-pane.a*(K.w-0.1));
+        sum+=mix(vec3_splat(1.0),pane.rgb,step(there*1.004+0.02,q.w));
+    }
+    return sum*0.25;
 }
 #ifndef MIST
 // How many meters the sun's light goes through a thing before it comes out here.
@@ -452,7 +511,7 @@ void main(){
 #else
     foam=max(foam,u_water.z*v_tangent.z*smoothstep(0.3,0.7,0.5*ripple(world.xz*2.9,flow*1.26)+0.1)); // Rapids.
 #endif
-    foam=saturate(foam);
+    foam=saturate(foam+u_water.z*smoothstep(0.35,0.9,length(ringSlope(world.xz))));
     if(under){n=-n;clear=vec3_splat(1.0);foam=0.0;} // From below: the air is behind it.
     clear*=1.0-foam;
     vec3 base=mix(v_tint.rgb,vec3_splat(0.9),foam)*(1.0-clear);
@@ -484,6 +543,7 @@ void main(){
     // over the next 25% of the radius, keeping anisotropic filtering on the terrain.
     float radius=u_maps.w;
     float footprint=radius>0.0?smoothstep(radius,radius+max(1.0,0.25*radius),length(u_eyeRough.xyz-world)):1.0;
+    footprint*=u_lightCount.w; // A smaller picture that is made large again needs the detail of the large one.
     vec2 dx=dFdx(v_uv)*footprint, dy=dFdy(v_uv)*footprint;
 #ifdef FADE
     if(fadedOut(v_fade,gl_FragCoord.xy)) discard;
@@ -492,6 +552,10 @@ void main(){
     vec3 n=normalize(v_norm),share=vec3_splat(-1.0),p=world,px=vec3_splat(0.0),py=vec3_splat(0.0);
 #if defined(CUT)||defined(FADE)
     if(cutOut(v_uv)) discard;
+#ifdef SURFACE
+    if(ownHole(world,n,v_uv)) discard;
+    if(dot(n,u_eyeRough.xyz-world)<0.0) n=-n;
+#endif
     if(u_cut.x>0.0&&dot(n,u_eyeRough.xyz-world)<0.0) n=-n; // The back of a leaf.
 #endif
 #ifndef GROUND
@@ -529,6 +593,9 @@ void main(){
     vec3 orm=vec3(mapped(s_occlusion,uv,dx,dy,share,p,px,py).r,mapped(s_surface,uv,sx,sy,share,p,px*coarse,py*coarse).gb);
     float rough=v_tint.w*orm.g;
     vec3 glow=mapped(s_emission,uv,dx,dy,share,p,px,py).rgb;
+#ifdef GROUND
+    if(u_blocks[3].w>0.5) glow=vec3_splat(1.0);
+#endif
     vec3 t=v_tangent.xyz-n*dot(n,v_tangent.xyz);
 #ifndef GROUND
     if(share.x>=0.0&&u_graphics[0].y>0.5){ // Each side adds its slope to the two axes that it shows.
@@ -574,6 +641,10 @@ void main(){
     float metal=u_tintMetal.w*orm.b;
     float ao=mix(1.0,orm.r,u_maps.y);
     float view=u_lightCount.y;
+#ifdef SURFACE
+    vec3 shine=vec3_splat(0.0);
+    ownSurface(world,uv,n,base,metal,rough,shine);
+#endif
     if(view>5.5&&view<6.5){base=vec3_splat(0.5);rough=0.8;metal=0.0;} // Clay
 #if !defined(OVER)&&!defined(GROUND)
     if(u_more[2].y>0.0){ // Moss grows on what faces up and in corners. It stays in the world, also on steep sides.
@@ -640,6 +711,7 @@ void main(){
         float over=smoothstep(0.9,1.0,depth/(c==0?u_cascade.x:(c==1?u_cascade.y:u_cascade.z)));
         if(over>0.0) vis=mix(vis,c<2?sunShadow(world,n,l,c+1,turn):1.0,over);
     }
+    vis*=texture2D(s_ao,gl_FragCoord.xy*u_viewTexel.xy).a;
     if(u_clouds.x>0.0) vis*=1.0-0.65*cloudCover(l,cloudPlace(l,world),false); // The same place that hides the sun in the sky.
 #if !defined(WATER)&&!defined(GLASS)
     if(u_graphics[1].z>0.5&&u_sea[0].w>0.5) sunLight*=underSea(world,n,l,length(world-u_eyeRough.xyz));
@@ -739,11 +811,13 @@ void main(){
             rgb+=base*(1.0-metal)*sunLight*l.y*(caustic(world.xz+n.xz*over_)-0.45)*saturate(0.5-n.y)*0.16*(1.0-over_/9.0);
     }
 #endif
-    for(int i=0;i<16;i++){
-        if(float(i)>=u_lightCount.x) break;
-        vec4 P=u_lightPos[i];
-        vec4 D=u_lightDir[i];
-        vec3 L=-normalize(D.xyz);
+    vec2 list=lampsAt(world);
+    LOOP for(int i=0;i<80;i++){
+        if(float(i)>=list.y) break;
+        Lamp lamp=lampOf(i,list);
+        vec4 P=lamp.pos;
+        vec4 D=lamp.dir;
+        vec3 L=-normalize(D.xyz),light=lamp.color.rgb;
         float att=1.0;
         if(P.w>0.5){
             vec3 delta=P.xyz-world;
@@ -754,18 +828,31 @@ void main(){
                 float f=saturate(1.0-pow(sqrt(d2)/D.w,4.0));
                 att*=f*f;
             }
-            vec4 K=u_lightCone[i];
+            vec4 K=lamp.cone;
+            if(P.w>2.5){
+                float seen_=saturate((dot(-L,normalize(D.xyz))-K.y)*8.0); // Its maps end at 70 degrees.
+                att*=max(d2,0.25); // The range alone.
+                if(K.z>0.5&&seen_>0.0){
+                    att*=mix(1.0,lampShadow(world,n,P,D,K),seen_);
+                    if(u_tracks.w>1.5) light*=mix(vec3_splat(1.0),lampPane(world,n,P,D,K),seen_);
+                }
+                bool few=u_blocks[3].w<0.5;
+                vec3 wide=few?u_lightSide[2*(i%16)].xyz:listed(lamp.at*6.0+4.0).xyz,high=few?u_lightSide[2*(i%16)+1].xyz:listed(lamp.at*6.0+5.0).xyz;
+                rgb+=areaLight(world,n,v,base,metal,rough,P.xyz,normalize(D.xyz),wide,high)*light*att;
+                continue;
+            }
             if(P.w>1.5){
                 att*=saturate((dot(-L,normalize(D.xyz))-K.y)/max(K.x-K.y,0.0001));
             }
             if(K.z>0.5&&att>0.0) att*=lampShadow(world,n,P,D,K);
+            if(K.z>0.5&&att>0.0&&u_tracks.w>1.5) light*=lampPane(world,n,P,D,K);
         }
 #ifdef MORE
         if(more){
-            if(att>0.0) rgb+=(brdfMore(n,v,L,base,metal,rough,f0,lines)+inside*base*around_(n,L)/3.141593)*u_lightColor[i].rgb*att;
+            if(att>0.0) rgb+=(brdfMore(n,v,L,base,metal,rough,f0,lines)+inside*base*around_(n,L)/3.141593)*light*att;
         }else
 #endif
-        rgb+=(brdf(n,v,L,base,metal,rough)+inside*base*around_(n,L)/3.141593)*u_lightColor[i].rgb*att;
+        rgb+=(brdf(n,v,L,base,metal,rough)+inside*base*around_(n,L)/3.141593)*light*att;
     }
 #ifdef WATER
     rgb+=through*clear*(1.0-ab.y);
@@ -796,6 +883,9 @@ void main(){
     }
 #endif
     rgb+=pow(glow,vec3_splat(2.2))*u_emissive.rgb;
+#ifdef SURFACE
+    rgb+=shine;
+#endif
     rgb=max(rgb,vec3_splat(0.0));
     if(u_fog.x>0.0){
         vec4 fog=fogAt(world,u_eyeRough.xyz,l);

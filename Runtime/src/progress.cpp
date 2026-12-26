@@ -34,13 +34,20 @@ struct Out {
         f << m.sent.size() << " ";
         for (auto& [channel, count] : m.sent)
             f << channel << " " << count << " ";
-        if (m.clips.empty())
-            return;
-        f << "\nCLIPS " << m.clips.size();
+        if (!m.clips.empty())
+            f << "\nCLIPS " << m.clips.size();
         for (auto& [n, l] : m.clips) {
             f << "\n" << n << " " << std::quoted(l.clip) << " " << l.loop << " ", put(l.speed), put(l.fade), put(l.time), f << l.also.size() << " ";
             for (auto& a : l.also)
                 f << std::quoted(a.clip) << " ", put(a.part);
+        }
+        if (p.rows.empty())
+            return;
+        f << "\nROWS " << std::quoted(p.file);
+        for (auto& r : p.rows) {
+            f << "\n" << r.id << " " << std::quoted(r.name) << " " << r.types.size();
+            for (auto& type : r.types)
+                f << " " << std::quoted(type);
         }
     }
     void state(const Progress& p) {
@@ -52,6 +59,11 @@ struct Out {
             f << "\nCOPIES " << p.copies.size();
             for (int root : p.copies)
                 f << " " << root;
+            if (p.sizes.size() == p.copies.size()) {
+                f << "\nSIZES";
+                for (auto n : p.sizes)
+                    f << " " << n;
+            }
         }
     }
 };
@@ -123,13 +135,7 @@ struct In {
             int channel = whole(1, INT_MAX);
             m.sent[channel] = whole(-100000, 100000);
         }
-        const auto here = f.tellg();
-        std::string next;
-        if (!(f >> next) || next != "CLIPS") { // An older file, or nothing plays.
-            f.clear(), f.seekg(here);
-            return p;
-        }
-        for (size_t n = count(); n--;) {
+        for (size_t n = follows("CLIPS") ? count() : 0; n--;) {
             auto& l = m.clips[object()];
             l.clip = quoted(), l.loop = whole(0, 1), l.speed = number(), l.fade = number(), l.time = number();
             for (size_t k = count(); k--;) {
@@ -137,7 +143,26 @@ struct In {
                 l.also.push_back({name, number()});
             }
         }
+        if (follows("ROWS")) {
+            p.file = quoted();
+            for (size_t i = 0; i < objects; i++) {
+                auto& r = p.rows.emplace_back();
+                if (!(f >> r.id))
+                    bad();
+                r.name = quoted();
+                for (size_t k = count(); k--;)
+                    r.types.push_back(quoted());
+            }
+        }
         return p;
+    }
+    bool follows(const char* word) { // Older files do not have all words.
+        const auto here = f.tellg();
+        std::string next;
+        if (f >> next && next == word)
+            return true;
+        f.clear(), f.seekg(here);
+        return false;
     }
     std::string state(Progress& p) { // Returns the word after it.
         p.own = part();
@@ -148,6 +173,8 @@ struct In {
         if (next == "COPIES") {
             for (size_t n = count(); n--;)
                 p.copies.push_back(whole(0, int(maxObjects) - 1));
+            for (size_t n = follows("SIZES") ? p.copies.size() : 0; n--;)
+                p.sizes.push_back(size_t(whole(1, int(maxObjects))));
             f >> next;
         }
         return next;
@@ -157,6 +184,9 @@ struct In {
 void Progress::save(const std::filesystem::path& file) const {
     if (file.has_parent_path())
         std::filesystem::create_directories(file.parent_path());
+    writeFile(file, text());
+}
+std::string Progress::text() const {
     Out out;
     out.f << std::setprecision(9) << "PROGRESS1\n" << std::quoted(game) << " " << std::quoted(level) << "\n";
     out.put(feet), out.put(home), out.put(yaw);
@@ -167,10 +197,11 @@ void Progress::save(const std::filesystem::path& file) const {
     for (auto& l : left)
         out.f << "\nLEFT " << std::quoted(l.level), out.state(l);
     out.f << "\nEND\n";
-    writeFile(file, out.f.str());
+    return out.f.str();
 }
-Progress Progress::load(const std::filesystem::path& file) {
-    In in{std::istringstream(readText(file))};
+Progress Progress::load(const std::filesystem::path& file) { return read(readText(file)); }
+Progress Progress::read(const std::string& text) {
+    In in{std::istringstream(text)};
     Progress p;
     in.word("PROGRESS1");
     p.game = in.quoted(), p.level = in.quoted();

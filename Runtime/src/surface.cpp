@@ -2,6 +2,7 @@
 #include <engine/flat.hpp>
 #include <engine/math.hpp>
 #include <engine/surface.hpp>
+#include <engine/voxels.hpp>
 #include <engine/component.hpp>
 #include <bx/math.h>
 #include <map>
@@ -28,6 +29,93 @@ float Waves::at(float x, float z, double seconds) const {
     for (int i = 0; i < 4; i++)
         sum += height * part[i] * std::sin((x * wayX[i] + z * wayZ[i]) * 2 * pi / (length * longer[i]) - phase[size_t(i)]);
     return sum;
+}
+static int slotOf(int cell) { return ((cell % Ripples::cells) + Ripples::cells) % Ripples::cells; }
+Ripples::Ripples(size_t object, Vec3 middle)
+    : object(object), height(size_t(cells) * cells), rises(height.size()), open(height.size(), 1.f), firstX(int(std::lround(middle.x / cell)) - cells / 2), firstZ(int(std::lround(middle.z / cell)) - cells / 2) {
+    edges();
+}
+void Ripples::edges() { // The last 4 m take the waves away, so that none comes back from the edge.
+    for (auto [keep, first] : {std::pair{&keepX, firstX}, {&keepZ, firstZ}})
+        for (int k = 0; k < cells; k++) {
+            const float in = float(std::min(k, cells - 1 - k)) / 16;
+            (*keep)[size_t(slotOf(first + k))] = in < 1 ? 1 - .15f * (1 - in) * (1 - in) : 1;
+        }
+}
+void Ripples::center(Vec3 at) {
+    const int x = int(std::lround(at.x / cell)) - cells / 2, z = int(std::lround(at.z / cell)) - cells / 2;
+    if (std::max(std::abs(x - firstX), std::abs(z - firstZ)) < 8) // Not back and forth at each step.
+        return;
+    auto stays = [](int slot, int from, int to) { return from + slotOf(slot - from) == to + slotOf(slot - to); }; // The slot keeps its place in the world.
+    for (int j = 0; j < cells; j++)
+        for (int i = 0; i < cells; i++)
+            if (!stays(i, firstX, x) || !stays(j, firstZ, z)) {
+                const auto k = size_t(j) * cells + size_t(i);
+                height[k] = rises[k] = 0, open[k] = 1;
+            }
+    firstX = x, firstZ = z, version++;
+    edges();
+}
+void Ripples::push(Vec3 at, float radius, Vec3 velocity, float seconds) {
+    const float r = std::max(radius, 1.5f * cell), most = .1f + .4f * r, part = (radius / r) * (radius / r); // A small thing moves little water.
+    if (length(velocity) < .02f)
+        return;
+    calm = false;
+    const int reach = int(std::ceil(2.5f * r / cell)), x = int(std::floor(at.x / cell)), z = int(std::floor(at.z / cell));
+    for (int j = std::max(z - reach, firstZ); j <= std::min(z + reach, firstZ + cells - 1); j++)
+        for (int i = std::max(x - reach, firstX); i <= std::min(x + reach, firstX + cells - 1); i++) {
+            const float dx = ((float(i) + .5f) * cell - at.x) / r, dz = ((float(j) + .5f) * cell - at.z) / r, away = dx * dx + dz * dz;
+            const auto k = size_t(slotOf(j)) * cells + size_t(slotOf(i));
+            // The sum over all cells is 0 for both parts: no water comes or goes.
+            const float more = (.3f * velocity.y * (1 - away) + 1.5f * (velocity.x * dx + velocity.z * dz)) * std::exp(-away) * seconds * part * open[k];
+            height[k] = std::clamp(height[k] + more, std::min(height[k], -most), std::max(height[k], most));
+        }
+}
+void Ripples::step(float seconds) {
+    if (calm)
+        return;
+    if (seconds > .04f) // More than a cell and a half at once would make the waves grow.
+        return step(seconds / 2), step(seconds / 2);
+    const float pull = speed * speed / (cell * cell) * seconds, keep = std::exp(-.5f * seconds);
+    for (int j = 0; j < cells; j++) {
+        const auto row = size_t(j) * cells, up = size_t(slotOf(j - 1)) * cells, down = size_t(slotOf(j + 1)) * cells;
+        const float *h = &height[row], *hu = &height[up], *hd = &height[down], *o = &open[row], *ou = &open[up], *od = &open[down];
+        float* v = &rises[row];
+        const float kept = keep * keepZ[size_t(j)];
+        auto one = [&](int i, int left, int right) { // A closed cell gives nothing: the wave turns back.
+            const float bend = o[left] * (h[left] - h[i]) + o[right] * (h[right] - h[i]) + ou[i] * (hu[i] - h[i]) + od[i] * (hd[i] - h[i]);
+            v[i] = (v[i] + pull * bend) * kept * keepX[size_t(i)];
+        };
+        one(0, cells - 1, 1);
+        for (int i = 1; i < cells - 1; i++)
+            one(i, i - 1, i + 1);
+        one(cells - 1, cells - 2, 0);
+    }
+    float most = 0;
+    const float level = 1 - .2f * seconds;
+    for (size_t k = 0; k < height.size(); k++) {
+        rises[k] *= open[k];
+        height[k] = (height[k] * level + rises[k] * seconds) * open[k];
+        most = std::max(most, std::abs(height[k]));
+    }
+    if (calm = most < .0005f; calm)
+        std::ranges::fill(height, 0.f), std::ranges::fill(rises, 0.f);
+    version++;
+}
+void Ripples::look(int count, const std::function<bool(float x, float z)>& blocked) {
+    for (; count > 0; count--, next = (next + 1) % (cells * cells)) {
+        const int i = firstX + slotOf(next % cells - firstX), j = firstZ + slotOf(next / cells - firstZ);
+        open[size_t(next)] = blocked((float(i) + .5f) * cell, (float(j) + .5f) * cell) ? 0.f : 1.f;
+    }
+}
+float Ripples::sample(const std::vector<float>& of, float x, float z) const {
+    if (std::max(std::abs(x - middleX()), std::abs(z - middleZ())) >= width / 2 - cell)
+        return 0;
+    const float u = x / cell - .5f, v = z / cell - .5f;
+    const int i = int(std::floor(u)), j = int(std::floor(v));
+    const float a = u - float(i), b = v - float(j);
+    auto get = [&](int di, int dj) { return of[size_t(slotOf(j + dj)) * cells + size_t(slotOf(i + di))]; };
+    return (get(0, 0) * (1 - a) + get(1, 0) * a) * (1 - b) + (get(0, 1) * (1 - a) + get(1, 1) * a) * b;
 }
 Matrix waterPlace(const Matrix& pose) {
     Matrix out = pose;
@@ -264,7 +352,9 @@ std::vector<LitVertex> roadMesh(std::span<const Vec3> points, float width, bool 
 bool followsPath(const Object& o) { return !o.components.empty() && (findComponent(o, "Road") || findComponent(o, "Row") || findComponent(o, "River") || findComponent(o, "Cut") || findComponent(o, "Blend") || findComponent(o, "Stairs") || partsOf(o)); }
 const Component* partsOf(const Object& o) {
     auto* building = findComponent(o, "Building");
-    return building ? building : findComponent(o, "Rooms");
+    if (!building)
+        building = findComponent(o, "Rooms");
+    return building ? building : findComponent(o, "Voxels");
 }
 const Component* wholeOf(const Level& level, const Object& o) {
     auto* own = partsOf(o);
@@ -502,6 +592,10 @@ std::vector<LitVertex> pathMesh(const Level& level, std::span<const Matrix> pose
     if (auto* c = partsOf(o)) { // The roof, the glass and the floors of a building take its size and its values.
         const auto part = int(valueOf(*c, "part", 0));
         auto* whole = wholeOf(level, o);
+        if (c->type == "Voxels") {
+            const auto at = whole ? size_t(o.parent) : object;
+            return placed(Voxels::of(level.objects[at])->mesh(part), Voxels::place(poses[at]));
+        }
         return (c->type == "Rooms" ? roomsMesh : buildingMesh)(whole ? *whole : *c, part, poses[whole ? size_t(o.parent) : object]);
     }
     const auto points = pointsOf(level, poses, object);
@@ -745,17 +839,78 @@ struct River : Behaviour { // Lighting draws it.
     }
 };
 struct Water : Behaviour { // Lighting reads the values.
-    float lift, drag, flow;
+    float lift, drag, flow, rings, splash;
     Image picture;
-    explicit Water(const Component& c) : lift(c.values.at("lift")), drag(c.values.at("drag")), flow(c.values.at("flow")) {}
+    std::shared_ptr<Ripples> ripples;
+    std::map<size_t, bool> wasIn; // For the splash. player: the player.
+    std::optional<Vec3> feet;     // Of the player, in the step before.
+    struct Drop {
+        float age, life;
+    };
+    std::vector<Drop> drops; // One for each particle.
+    Particles spray;
+    std::minstd_rand random;
+    explicit Water(const Component& c) : lift(c.values.at("lift")), drag(c.values.at("drag")), flow(c.values.at("flow")), rings(c.values.at("rings")), splash(c.values.at("splash")) {}
+    const Particles* particles() override { return spray.all.empty() ? nullptr : &spray; }
+    // Something at the surface: top is the height of the water there, and half how far it goes up and down.
+    void stir(size_t who, Vec3 at, float half, float radius, Vec3 velocity, float top, float dt) {
+        const bool in = at.y - half < top && at.y + half > top - 1;
+        if (in && at.y + half > top - .2f && ripples)
+            ripples->push(at, radius, velocity * rings, dt);
+        if (const auto [it, fresh] = wasIn.try_emplace(who, in); !fresh && in && !it->second && velocity.y < -1.5f) {
+            if (ripples) // All at once: a strong push at each step would make floating things swing by themselves.
+                ripples->push(at, radius, {0, velocity.y * rings, 0}, .4f);
+            burst({at.x, top, at.z}, radius, -velocity.y);
+        }
+        wasIn[who] = in;
+    }
+    void burst(Vec3 at, float radius, float speed) {
+        std::uniform_real_distribution<float> part(0, 1);
+        const int count = int(std::min(60.f, (6 + speed * 5) * splash));
+        for (int k = 0; k < count && spray.all.size() < 400; k++) {
+            const Vec3 way = heading(part(random) * 2 * pi);
+            const float fast = std::min(speed, 9.f) * (.35f + .5f * part(random));
+            drops.push_back({0, 2 * fast / 9.81f + .1f});
+            spray.all.push_back({at + way * radius, way * (fast * (.2f + .3f * part(random))) + Vec3{0, fast, 0}, {.9f, .95f, 1}, .8f, .03f + .05f * part(random) * std::sqrt(std::min(1.f, radius)), 0});
+        }
+    }
+    void fall(float dt) {
+        for (size_t k = 0; k < drops.size();)
+            if ((drops[k].age += dt) >= drops[k].life)
+                drops[k] = drops.back(), spray.all[k] = spray.all.back(), drops.pop_back(), spray.all.pop_back();
+            else {
+                auto& p = spray.all[k++];
+                p.velocity.y -= 9.81f * dt, p.position = p.position + p.velocity * dt;
+            }
+    }
     void start() override {
         if (world->plane() != Plane::None)
             throw std::runtime_error("it is for a 3D level");
         world->air(); // Its clock moves the waves in the picture too.
         if (auto& file = findComponent(world->object(self), "Water")->file; flow > 0 && !file.empty())
             picture = readImage(file);
+        random.seed(unsigned(self) + 1), spray.stretch = .03f;
+    }
+    void answer(const Matrix& inverse, float still, float dt) { // The rings go on, around the player. Without one: around the middle.
+        auto* who = world->walker();
+        const Vec3 middle = who ? who->feet() : world->position(self);
+        const bool fresh = !ripples;
+        if (fresh) {
+            ripples = std::make_shared<Ripples>(self, middle);
+            auto& all = world->air().ripples;
+            std::erase_if(all, [&](auto& r) { return r->object == self; });
+            all.push_back(ripples);
+        }
+        ripples->center(middle);
+        ripples->look(fresh ? Ripples::cells * Ripples::cells : 128, [&](float x, float z) {
+            if (const auto p = through({x, still, z}, inverse); std::abs(p.x) > .5f || std::abs(p.z) > .5f)
+                return true;
+            return world->physics().filled({x, still, z}, {.2f, .1f, .2f}, self, true);
+        });
+        ripples->step(dt);
     }
     void update(float dt) override {
+        fall(dt);
         if (world->hidden().contains(self))
             return;
         auto& water = *findComponent(world->object(self), "Water");
@@ -763,14 +918,24 @@ struct Water : Behaviour { // Lighting reads the values.
         if (auto* who = flow > 0 ? world->walker() : nullptr) // In water to the hips.
             if (const auto top = waterOver(water, pose, who->feet(), world->air().seconds); top && *top > who->feet().y + who->height() * .5f)
                 world->carry(flowAt(water, picture, pose, who->feet()));
-        if (lift <= 0)
-            return;
         auto& sim = world->physics();
         const Matrix place = waterPlace(world->pose(self));
         Matrix inverse;
         bx::mtxInverse(inverse.m, place.m);
         const Waves waves(water);
         const double seconds = world->air().seconds;
+        auto current = [&](Vec3 at) { return flow > 0 ? flowAt(water, picture, pose, at) : Vec3{}; };
+        if (rings > 0)
+            answer(inverse, place.m[13], dt);
+        if (auto* who = world->walker()) {
+            const Vec3 now = who->feet(), middle = now + Vec3{0, who->height() / 2, 0};
+            const auto p = through(middle, inverse);
+            if (feet && std::abs(p.x) < .5f && std::abs(p.z) < .5f && length(now - *feet) < 1) // Farther: it was put there.
+                stir(player, middle, who->height() / 2, .35f, (now - *feet) * (1 / dt) - current(now), place.m[13] + waves.at(now.x, now.z, seconds), dt);
+            feet = now;
+        }
+        if (lift <= 0 && !ripples)
+            return;
         for (size_t i = 0; i < world->size(); i++) {
             if (world->object(i).body != Body::Dynamic || world->hidden().contains(i))
                 continue;
@@ -778,14 +943,50 @@ struct Water : Behaviour { // Lighting reads the values.
             if (!box)
                 continue;
             const float half = std::max(.05f, std::abs(box->axes[0].y) + std::abs(box->axes[1].y) + std::abs(box->axes[2].y));
-            if (const auto p = through(box->center, inverse); std::abs(p.x) > .5f || std::abs(p.z) > .5f || p.y < -1.5f || box->center.y - half > place.m[13] + waves.height)
+            if (const auto p = through(box->center, inverse); std::abs(p.x) > .5f || std::abs(p.z) > .5f || p.y < -1.5f || box->center.y - half > place.m[13] + waves.height) {
+                wasIn[i] = false;
+                continue;
+            }
+            const auto body = sim.pose(i);
+            const float wide = std::max(.1f, std::min(std::hypot(box->axes[0].x, box->axes[1].x, box->axes[2].x), std::hypot(box->axes[0].z, box->axes[1].z, box->axes[2].z)));
+            const float rise = ripples ? ripples->rise(box->center.x, box->center.z) : 0;
+            stir(i, box->center, half, wide, body.velocity - current(box->center) - Vec3{0, rise, 0}, place.m[13] + waves.at(box->center.x, box->center.z, seconds), dt);
+            if (lift <= 0)
                 continue;
             floats(*world, i, *box, lift, drag, dt, [&](Vec3 at) {
-                const float now = waves.at(at.x, at.z, seconds);
-                const Vec3 along = flow > 0 ? flowAt(water, picture, pose, at) : Vec3{};
-                return std::pair{place.m[13] + now, Vec3{along.x, (now - waves.at(at.x, at.z, seconds - dt)) / dt, along.z}}; // It drags things along, also up and down.
+                const float now = waves.at(at.x, at.z, seconds), ring = ripples ? ripples->at(at.x, at.z) : 0;
+                const Vec3 along = current(at);
+                const float up = (now - waves.at(at.x, at.z, seconds - dt)) / dt + (ripples ? ripples->rise(at.x, at.z) : 0);
+                return std::pair{place.m[13] + now + ring, Vec3{along.x, up, along.z}}; // It drags things along, also up and down.
             });
         }
+    }
+};
+struct VoxelGround : Behaviour {
+    std::shared_ptr<const Voxels> before;
+    std::shared_ptr<Voxels> now;
+    mutable std::vector<float> kept;
+    mutable size_t keptAt = 0;
+    explicit VoxelGround(const Component&) {}
+    void start() override {
+        if (wholeOf(world->level(), world->object(self)))
+            return;
+        if (world->plane() != Plane::None)
+            throw std::runtime_error("it is for 3D levels");
+        before = Voxels::of(world->object(self)), now = std::make_shared<Voxels>(*before);
+    }
+    std::shared_ptr<Voxels> voxels() override { return now; }
+    std::vector<float> save() const override {
+        if (now && (kept.empty() || keptAt != now->version))
+            kept = now->changes(*before), keptAt = now->version;
+        return kept;
+    }
+    void load(const std::vector<float>& v) override {
+        if (!now || v == save())
+            return;
+        now->changes(*before, v);
+        const auto fresh = now->refresh();
+        world->physics().reshape(self, *now, fresh);
     }
 };
 struct Cloth : Behaviour {
@@ -1148,7 +1349,9 @@ std::vector<ComponentType> surfaceTypes() {
           {"lift", 1.6f, 0, 20, false, "More than 1: things float. Less: they sink slowly. 0: they fall through"},
           {"drag", 2, 0, 20, false, "How fast things come to rest in it"},
           {"flow", 0, 0, 20, false, "Meters per second of the current. It takes along what floats, and the player"},
-          {"turn", 0, -360, 360, false, "Degrees: where the current goes. 0 is along z. With a flow map, the map says it"}},
+          {"turn", 0, -360, 360, false, "Degrees: where the current goes. 0 is along z. With a flow map, the map says it"},
+          {"rings", 1, 0, 3, false, "How much things that fall, swim and walk in it make waves, up to 24 m around the player. 0: it does not answer"},
+          {"splash", 1, 0, 3, false, "How many drops fly up when something falls into it. 0: none"}},
          Needs::Nothing,
          makeBehaviour<Water>,
          ".png"},
@@ -1173,7 +1376,7 @@ std::vector<ComponentType> surfaceTypes() {
          .help = "Holes in this object's model, for doors and windows: each object inside it whose name begins with Hole takes its shape away, and does not show. With a Fixed body one can go through. A hole is a box or another shape without dents. Text: another word than Hole",
          .needs = Needs::Still,
          .make = makeBehaviour<Still>,
-         .text = true},
+         .text = true, .names = true},
         {"Blend",
          "Melts the shapes inside this object into one: rocks, caves, snow, a statue. Boxes, cylinders and balls count as they are, and others as a ball of their size. A shape whose name begins with Hole takes away. The material is that of this object. With a Fixed body it is solid",
          {{"smooth", .5f, 0, 100, false, "Meters over which the shapes flow into each other"},
@@ -1222,6 +1425,21 @@ std::vector<ComponentType> surfaceTypes() {
           {"tile", 2, .05f, 1000, false, "Meters that the picture of the material covers"}},
          Needs::Still,
          makeBehaviour<Still>},
+        {"Voxels",
+         "Ground of small cells in the box of this object, with caves and overhangs. DigComponent and scripts dig and fill it while the game plays, and the window Terrain does it by hand. Add materials in the Inspector makes objects inside this one for what is below the top. Give this object a Fixed body",
+         {{"part", 0, 0, 3, true, "Those other than Whole take the values and the size of the ground that they are in", "Whole and top\0Below the top\0Veins\0By hand\0"},
+          {"look", 0, 0, 1, true, "Blocks: each cell is a cube", "Smooth\0Blocks\0"},
+          {"cell", .5f, .1f, 10, false, "Meters of a cell. Half of it means eight times as many"},
+          {"ground", .5f, 0, 1, false, "How much of the box is full. 0: nothing, to build with a brush or a script. 1: all"},
+          {"hills", 2, 0, 200, false, "Meters that the ground goes up and down"},
+          {"width", 20, 1, 1000, false, "Meters from one hill to the next"},
+          {"caves", 0, 0, 1, false, "How much of the ground is long holes"},
+          {"top", 1, 0, 100, false, "Meters down to the second material"},
+          {"veins", 0, 0, 1, false, "How much of the ground below the top is of the third material"},
+          {"seed", 1, 0, 100000, true, "Another number, another ground"},
+          {"tile", 2, .05f, 1000, false, "Meters that the picture of the material covers"}},
+         Needs::Still,
+         makeBehaviour<VoxelGround>},
         {"PhotoMode",
          "Lets the player take pictures: the menu of the exported game gets Photo mode, with a free camera while the game stands still. Once in a 3D level",
          {{"distance", 15, 1, 1000, false, "Meters that the camera can go away"}},
@@ -1244,6 +1462,35 @@ std::vector<ComponentType> surfaceTypes() {
          makeBehaviour<Still>,
          "",
          true},
+        {"SoundBus",
+         "Sets one channel of the mixer for the whole level: all music, all effects, all voices or all surroundings. The window Mixer makes these. With a channel, it is so while that is on, such as dull music in a menu",
+         {{"bus", 0, 0, 3, true, "Which sounds", "Effects\0Music\0Voices\0Surroundings\0"},
+          {"volume", 1, 0, 1, false, ""},
+          {"dull", 0, 0, 1, false, "1: as behind a thick wall, or under water"},
+          {"echo", 0, 0, 1, false, "How loud their echo is"},
+          {"tail", 1.5f, .1f, 10, false, "Seconds until the echo is gone"},
+          {"most", 1, .05f, 1, false, "They never get louder than this together: the loud ones are pressed down. 1: only when all sounds together are too loud"},
+          {"channel", 0, 0, 64, true, "Only while this channel is on. 0: always"},
+          {"seconds", .5f, 0, 60, false, "Of a change"}},
+         Needs::Nothing,
+         makeBehaviour<Still>},
+        {"Music",
+         "Music in layers that keep the same beat. Give the same object a MusicLayer for each file, and it can get more danger or calm without a break",
+         {{"tempo", 120, 20, 400, false, "Beats in a minute"},
+          {"bar", 4, 1, 32, true, "Beats in a bar"},
+          {"channel", 0, 0, 64, true, "Only while this channel is on: it begins at its start, and ends at the next beat or bar of its layers. 0: always"}},
+         Needs::Nothing,
+         makeBehaviour<Still>},
+        {.name = "MusicLayer",
+         .help = "One file of the Music on this object. It comes in and goes out on the beat, with a channel or with a kept number. It can have many",
+         .fields = {{"plays", 0, 0, 2, true, "Another piece begins at its beginning when it comes in. Once is for a short piece over the music, such as a win", "In step with the others\0From its beginning, again and again\0From its beginning, once\0"},
+                    {"channel", 0, 0, 64, true, "Only while this channel is on. 0: always"},
+                    {"volume", 1, 0, 1, false, "The name of a kept number under it makes it softer: at 0 nothing, at 1 this volume. Such as danger"},
+                    {"change", 2, 0, 2, true, "When it comes in or goes out", "At once\0On the next beat\0On the next bar\0"},
+                    {"seconds", .05f, 0, 60, false, "Of the fade when it comes in or goes out"}},
+         .make = makeBehaviour<Still>,
+         .file = ".wav.ogg.mp3.m4a.flac",
+         .text = true},
         {"Echo",
          "A room, a cave or a church sounds like one: while the player is in the object's box, the sounds around come back from its walls. Of boxes in each other, the smallest counts. The box does not show",
          {{"seconds", 1.5f, .1f, 10, false, "Until the echo is gone. A living room .4, a hall 2, a cathedral 6"},
@@ -1285,7 +1532,7 @@ std::vector<ComponentType> surfaceTypes() {
                     {"channel", 0, 0, 64, true, "The motor only runs while this channel is on. 0: always"}},
          .needs = Needs::Solid,
          .make = makeBehaviour<Drive>,
-         .text = true},
+         .text = true, .names = true},
         {.name = "Driver",
          .help = "Drives the Vehicle of this object along a Road, or along the points inside another object. It slows down in bends, waits behind others, at crossings and for the player, and gets out when it is stuck. A player who rides in it drives. Text: the name of the Road",
          .fields = {{"speed", 12, 1, 100, false, "The most, in meters per second"},
@@ -1311,10 +1558,11 @@ std::vector<ComponentType> surfaceTypes() {
          Needs::Nothing,
          makeBehaviour<Still>},
         {"RoomLight",
-         "Light that bounces, in the box of this object: walls light each other, daylight comes only through openings, and smooth things show the room in place of the sky. Make the box as large as the room inside. The nearest 4 are in a picture. It follows doors and lamps after a moment",
+         "Light that bounces, in the box of this object: walls light each other, daylight comes only through openings, and smooth things show the room in place of the sky. Make the box as large as the room inside. The nearest 4 are in a picture. It follows doors and lamps after a moment. Outdoors, one box that goes along with the camera gives streets and valleys the light of their walls",
          {{"spacing", 1, .25f, 10, false, "Meters between the points that hold the light. Less is finer and takes longer"},
           {"strength", 1, 0, 8, false, "1: as real light"},
-          {"reflections", 1, 0, 1, true, "Smooth things show the room"}},
+          {"reflections", 1, 0, 1, true, "Smooth things show the room. Not outdoors"},
+          {"outdoors", 0, 0, 1, true, "The box goes along with the camera. The size of the object is how far the light reaches, such as 90 x 30 x 90 with a spacing of 4"}},
          Needs::Nothing,
          makeBehaviour<Still>},
         {"Road",

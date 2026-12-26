@@ -95,8 +95,14 @@ std::vector<std::string> wordsOf(const Level& level) {
     std::vector<std::string> out;
     for (auto& o : level.objects)
         for (auto& c : o.components) {
-            if (c.type == "Text" || c.type == "Button" || c.type == "Toggle" || c.type == "Press")
+            if (c.type == "Text" || c.type == "Button" || c.type == "Toggle" || c.type == "Press" || c.type == "Image")
                 out.push_back(c.text);
+            if (auto* type = findComponent(c.type))
+                for (auto& f : type->fields)
+                    if (f.kind == ComponentType::Field::Kind::Words) {
+                        auto it = c.words.find(f.name);
+                        out.push_back(it == c.words.end() ? f.words : it->second);
+                    }
             if (c.file.empty())
                 continue;
             if (c.type == "Story") {
@@ -121,15 +127,17 @@ std::vector<std::string> wordsOf(const Level& level) {
 }
 std::vector<std::string> menuWords() {
     std::vector<std::string> out{"Resume", "Controls", "Settings", "Saved games", "New game", "Quit", "Back", "Begin again", "Begin again? This game's progress is lost.",
-                                 "Empty: begin a new game", "First level", "(now)",
+                                 "Empty: begin a new game", "First level", "(now)", "Save this place", "Remove", "There is no more room. Remove a save first.",
                                  "Default controls", "Press a key", "None", "Forward", "Left", "Right", "Run", "Jump", "Use", "Attack", "Dash", "Reload", "Aim", "Crouch",
                                  "Sound", "Mouse speed", "Field of view", "Vibration", "Quality: High", "Quality: Low", "Follow the screen's rate: On", "Follow the screen's rate: Off", "Full screen: On", "Full screen: Off",
-                                 "Size of texts", "Camera shake", "Motion blur: On", "Motion blur: Off", "Colors: As made", "Colors: Help for red", "Colors: Help for green", "Colors: Help for blue",
-                                 "Graphics", "Graphics API: Direct3D 11", "Graphics API: Vulkan", "Graphics API: OpenGL", "Graphics API: Direct3D 12", "The new API starts the next time.", "Photo mode", "Save a picture", "The picture is saved", "The picture is not saved"};
+                                 "Easier to see and play", "Size of texts", "Size of subtitles", "Dark behind subtitles", "Run, aim, crouch: Hold the key", "Run, aim, crouch: Press once", "Camera shake", "Motion blur: On", "Motion blur: Off", "Colors: As made", "Colors: Help for red", "Colors: Help for green", "Colors: Help for blue",
+                                 "Graphics", "Graphics API: Direct3D 11", "Graphics API: Vulkan", "Graphics API: OpenGL", "Graphics API: Direct3D 12", "The new API starts the next time.", "Photo mode", "Save a picture", "The picture is saved", "The picture is not saved",
+                                 "Play together", "Host this game", "Join", "Address", "Leave", "Players", "The others can join at", "Looking for games in this network",
+                                 "Music", "Effects", "Voices", "Motion blur", "Colors", "Quality", "Textures", "On", "Off", "button", "slider", "switch", "line to write", "of", "Mods", "Up", "Play its level", "Open the folder", "Put files with the ending .mod in this folder", "Start the game again to use what you changed", "Start again now", "Speak menus: On", "Speak menus: Off", "Speak subtitles: On", "Speak subtitles: Off"};
     for (auto& t : textureQualities)
         out.push_back(std::string("Textures: ") + t.name);
     for (auto& o : graphicsOptions)
-        for (auto* level : o.levels)
+        for (auto* level : std::span(o.levels).first(size_t(o.highest()) + 1))
             out.push_back(std::string(o.label) + ": " + level);
     return out;
 }

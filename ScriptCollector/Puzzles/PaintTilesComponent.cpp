@@ -61,5 +61,5 @@ Script script({.name = "PaintTilesComponent",
                           {"blue", 1, 0, 1, false, "Color"},
                           {"channel", 1, 0, 64, true, "On when all have the color"}},
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

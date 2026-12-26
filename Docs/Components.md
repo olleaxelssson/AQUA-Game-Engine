@@ -71,15 +71,15 @@ To use a key and not a plate, give an object **Press** in place of Switch, and t
 | Fire | The object can burn: flames, light and harm. The heat goes over to others near it that have Fire. Rain puts it out under the open sky. Burned, it is black | `burning`: 1 burns as play begins. `channel`, `tell`: a channel that is on while it burns, `seconds`, `spread` in meters, `warm`: seconds until a neighbor burns, `harm`, `gone` |
 | Rewind | Time goes back: all dynamic bodies and the player go the way that they came, while the key is down. After that they go on from there. Once in a level. With `all`, doors, switches, brains, health and kept numbers go back too, and stand still while the key is down. Menus, and an object that keeps the `channel` on, do not. A thing that was made goes away, and a thing that a script removed comes back | `seconds`, `speed`, `all`, `key`, `channel`, `tell` |
 | Muffle | Walls make the sounds behind them quieter and dull. One object does it for the whole level | `through`: the volume behind a wall |
-| Lamp | A light that moves with the object. A Spot and a Sun shine along the blue axis of the object | `kind` (Point, Spot or Sun), color, `intensity`, `range` in meters, `angle` and `soft` for a Spot, `shadows`, `channel`, and `fade`: the seconds to go on or off with the channel. An object can have more than one |
-| Camera | The view of the game, along the blue axis of the object. It comes before the view of the player, and after a cutscene. In a 2D level, **Camera2D** has the view | `angle` in degrees from top to bottom, `on`, and `channel`: only while this channel is on. A Camera with a channel that is on takes the view from one without |
+| Lamp | A light that moves with the object. A Spot and a Sun shine along the blue axis of the object | `kind` (Point, Spot, Sun or Area), color, `intensity`, `range` in meters, `angle` and `soft` for a Spot, `shadows`, `channel`, and `fade`: the seconds to go on or off with the channel. An **Area** is a bright rectangle of `wide` x `high` meters, such as a window or a screen: it makes soft light, and glossy things show its shape. An object can have more than one |
+| Camera | The view of the game, along the blue axis of the object. It comes before the view of the player, and after a cutscene. In a 2D level, **Camera2D** has the view | `angle` in degrees from top to bottom, `on`, and `channel`: only while this channel is on. A Camera with a channel that is on takes the view from one without. `blend`: seconds to go over from the view before. With the name of an object (or `player`) the camera follows it: `follow` selects if it looks at it, goes along, or both, and `soft` is the seconds that it stays behind |
 | Motor | Turns hinges and moves sliders | `turn` in degrees per second for a hinge, `slide` in meters per second for a slider, `force`, `channel`, `back` to run back while the channel is off |
 | Spring | Pulls hinges and sliders back to the start, and makes ropes stretch | `bounces` each second, `damping`: 1 stops without swinging |
 | Break | Lets go of the joints when the pull is too strong | `force` in newton. A thing that hangs still pulls with about 10 for each kilogram |
 | Particles | Smoke, sparks, water | See **Make particles** below |
 | JointDrive | Moves a Configurable joint to a place or keeps it at a speed | `axis` and `how`. `target` while `channel` is on, and `other` while it is off, in meters or degrees. `force`. See **Joints** in [Studio-developer.md](Studio-developer.md) |
 | Cord | Draws the Rope joints of its object. A rope that is longer than the way hangs down | `width` in meters, `red`, `green`, `blue`. `bend`: **Straight**, **Swings** (a slack rope lies on what is below it, and a tight one goes straight through a corner), or **Around corners** (it pulls around walls and beams that stand still, with the length that the joint has). Around corners is for 3D levels, and Spring stops working on a rope at its first corner |
-| Water | The box of the object is water with waves, foam at the shore and reflections. Dynamic bodies float in it. A player can swim in it with **WaterVolumeComponent** on the same object | `height` and `length` of the waves, `speed`, `clear`: meters that you can see into it, `foam`, `lift`: more than 1 lets things float, `drag`, `flow`: meters per second of a current that takes along things and the player, `turn`: where it goes. **Flow around things** in the Inspector draws a flow map: the current then goes around the ground and the things that stand in the water. You can also choose a PNG of your own: red is the way along the x of the object, green along its z, 128 is still, and the top of the picture is at +z |
+| Water | The box of the object is water with waves, foam at the shore and reflections. Dynamic bodies float in it. A player can swim in it with **WaterVolumeComponent** on the same object | `height` and `length` of the waves, `speed`, `clear`: meters that you can see into it, `foam`, `lift`: more than 1 lets things float, `drag`, `flow`: meters per second of a current that takes along things and the player, `turn`: where it goes, `rings`: how much things that fall, swim and walk in it make waves, `splash`: how many drops fly up at a hard hit. The rings turn back at walls and move what floats, up to 24 m around the player. **Flow around things** in the Inspector draws a flow map: the current then goes around the ground and the things that stand in the water. You can also choose a PNG of your own: red is the way along the x of the object, green along its z, 128 is still, and the top of the picture is at +z |
 | Decal | Puts the material of the object on what is behind it, such as a stain or a sign. The object is the box that it reaches. It goes along the blue axis | `opacity` |
 | Road | A road through the children of the object, in their order. It lies on the terrain. **Level the ground** in the Inspector brings the terrain to the height of the road. With a Static body the road is solid, which a bridge needs | `width`, `loop`. `bridges`: the road goes straight over a valley, with sides and a deck, and **Level the ground** leaves the valley as it is |
 | River | A river through the children of the object, in their order. It flows from the first to the last and takes things and swimmers along. **Dig the bed** in the Inspector brings the terrain below the water | `width`, `depth`, `speed`, `clear`, `foam`, `lift`, `drag` |
@@ -96,12 +96,16 @@ To use a key and not a plate, give an object **Press** in place of Switch, and t
 | Mist | Mist or smoke in the box of the object, in the color of its material. Lamps and the sun shine into it. The box does not show | `thick`: .05 for a hazy hall, .5 to see hardly anything. `uneven`, `drift` |
 | PhotoMode | The menu of the exported game gets **Photo mode**: a free camera while the game stands still. Once in a 3D level. See [Export.md](Export.md) | `distance`: meters that the camera can go away |
 | Row | A fence, a rail or a row of posts along a line through the children of the object. The model and the scale of the object are one piece. With a Static body it is solid | `spacing` in meters, `pieces`: posts with this space between them, or panels that go from one place to the next, `loop`, `ground`: the pieces stand on the terrain |
-| RoomLight | Light that bounces from wall to wall in the box of the object. Daylight comes in only through openings, and smooth things show the room and not the sky. Make the box as large as the room inside. The box does not show. The 4 nearest are in the picture. It follows doors and lamps after a moment | `spacing`: meters between the points that hold the light, `strength`, `reflections` |
+| RoomLight | Light that bounces from wall to wall in the box of the object. Daylight comes in only through openings, and smooth things show the room and not the sky. Make the box as large as the room inside. The box does not show. The 4 nearest are in the picture. It follows doors and lamps after a moment | `spacing`: meters between the points that hold the light, `strength`, `reflections`, and `outdoors`: the box goes along with the camera, for streets and valleys. The size of the object is then how far the light reaches. Use about 90 x 30 x 90 with a spacing of 4 |
+| Scatter | Places copies of objects by rules, on any ground, see [below](#place-things-by-rules) | Which objects, and the rules |
 | Echo | A room, a cave or a church sounds like one while the player is in the box of the object. The box does not show. The smallest box counts. Sounds with **Same everywhere** have no echo | `seconds` until the echo is gone: .4 for a living room, 2 for a hall, 6 for a cathedral. `strength` |
 | Shatter | The object breaks into pieces that fall and roll. The object needs a body. A hit, damage (when it has no Health) or a channel breaks it. A model that is not convex breaks as if it was filled | `pieces`, `hit`: meters per second that a hit needs, `again`: how many times a piece breaks into four when it hits something as fast as `hit`, `channel`, `hollow`: meters that the walls of a pot or a barrel are thick, 0 for full, `burst`, `seconds` until the pieces go away |
 | Cloth | A sheet that hangs, folds and lies over bodies. Use the shape **Square** for the object | `hangs`: the top side, the left side as a flag, or the top corners. `wind`, `turn`, `weight`, `stiff`, `detail` |
 | Vehicle | Wheels with springs, a motor and gears. The object is a Dynamic body, and the objects below it without a body, with the name **Wheel**, are the wheels. Its text can give another name. **MountRiderComponent** on the same object lets the player drive. It keeps the numbers `speed` (km/h) and `gear` | `speed`, `torque`, `brake`, `steer`, `grip`, `spring`, `travel`, `radius`, `drives`: back, front or all, `channel` |
 | ExtraSound | One more sound of the object, beside its own. Add it again for more | The file, `start`, `loop`, `channel`, `volume`, `reach`, `vary` |
+| SoundBus | Sets one channel of the mixer. **Tools > Mixer** makes these | `bus`, `volume`, `dull`, `echo`, `tail`, `most`, `channel`, `seconds` |
+| Music | Music in layers that keep the same beat | `tempo`, `bar`, `channel` |
+| MusicLayer | One file of the Music on the same object. It can have many | The file, `plays`, `channel`, `volume`, `change`, `seconds`, and the name of a kept number |
 | Speech | While a sound of this object plays, the music is quieter. Music is a sound with **Loop** and **Same everywhere** | `music`: how much is left, `seconds` |
 | Doppler | Sounds that come nearer are higher, such as a car that passes. Once in a level | `strength`: 1 is as in air |
 | BoneLimit | Another limit for one bone of a Ragdoll. Use one for each bone | The bone, `bend` and `twist` in degrees |
@@ -129,6 +133,22 @@ To use a key and not a plate, give an object **Press** in place of Switch, and t
 - An exact mesh shape that a component moves carries what stands on it. Terrain does not.
 - Time trials do not run components.
 - An older build of Studio cannot open a level with components.
+
+## Place things by rules
+
+A **Scatter** places copies of some objects on whatever is below its box: terrain, floors, roofs and rocks.
+
+1. Make the originals, for example a tree and a stone. Put them away from the scene, for example far below the ground. Set `floor` to the height that they stand on.
+2. Add an empty object and give it the component **Scatter**.
+3. Write the names of the originals, one on each line. `Tree x3` comes three times as often as `Stone`.
+4. Set the box (`wide`, `high`, `deep`), and how many for 100 square meters (`density`).
+5. Click **Place things**. The command `scatter` does the same.
+
+- Other rules: `apart`, `slope`, `lowest` and `highest`, sizes from `small` to `large`, `turn`, `lean`, `sink`, and `clumps` for groups.
+- The same `seed` gives the same places. Another number gives others.
+- A Scatter with the kind **Keeps this place free** has no copies in its box. Use it for paths and houses.
+- **Place things** first takes away all copies of the last time. Do not put your own objects in a Scatter: they go too.
+- Copies with a body are beside the Scatter in the list, with its name in front. If you give the Scatter another name, delete those old copies yourself.
 
 ## Go to another level
 
@@ -259,6 +279,7 @@ A level can have 32,768 objects. A large world is one level that loads others ar
 | FlockingComponent | Flies in a group: birds, fish and insects | `speed`, `sees`, `radius` |
 | HighlightComponent | Shines while the player looks at it | `reach`, `looks`, `glow`, `red`, `green`, `blue` |
 | TintComponent | Changes its color while a channel is on | `red`, `green`, `blue`, `part`, `glow`, `seconds`, `channel` |
+| SurfaceNumberComponent | Changes a **Changing number** of the object's own surface | `number`, `from`, `to`, `seconds`, `back`, `channel` |
 | WorldMarkerComponent | Words over an object, also through walls | `text`, `reach`, `over`, `meters`, `channel` |
 | MinimapComponent | A small map. `text`: the names of the objects to show | `text`, `reach`, `turns` |
 | FootstepAudioComponent | Plays its sound at each step of the player | `step` |
@@ -334,7 +355,7 @@ A level can have 32,768 objects. A large world is one level that loads others ar
 | BobbingComponent | Goes up and down | `height`, `seconds` |
 | WindSwayComponent | Sways like a plant | `degrees`, `seconds`, `phase` |
 | FollowComponent | Walks after the player | `speed`, `sees`, `stop` |
-| LookAtComponent | Turns to the player | `sees`, `speed` |
+| LookAtComponent | Turns to the player, or to another object | `sees`, `speed`, `target` |
 | OrbitComponent | Goes around its place | `radius`, `seconds`, `channel` |
 | PulseComponent | Gets larger and smaller | `size`, `seconds`, `channel` |
 | ShakeComponent | Shakes in its place | `strength`, `speed`, `channel` |
@@ -476,7 +497,16 @@ A script is a C++ file in `GameScripts/` that makes one component type.
 - `Scripts/BuildScripts.cmd` builds the scripts for AQUA (`build/GameScripts.dll`) and for exported games (`Player.exe`).
 - An object keeps a script that is not built. It does nothing until the build is complete.
 - To delete a script, remove it from the objects, delete the file and build again.
-- Fields hold numbers. A type can also use one file: set `ComponentType::file` to its extension and read `Component::file`. A whole number from 0 to 1 is a check box.
+- Fields hold numbers. A whole number from 0 to 1 is a check box. A field can also have another kind:
+
+| In the list of fields | In the Inspector | Read it with |
+|---|---|---|
+| `ComponentType::Field::color("glow", 0xff8000, "Help")` | A color | `colorOf(c, "glow")` |
+| `ComponentType::Field::object("target", "Help")` | A list of the objects of the level | `c.words.at("target")`, a name for `world->find`. Empty: none |
+| `ComponentType::Field::text("title", "Hello", "Help")` | Words. The component Language translates them too | `c.words.at("title")` |
+
+- A type can also use one file: set `ComponentType::file` to its extension and read `Component::file`.
+- If you give an object another name, change it in the fields that use it too.
 - The command `script Bounce` does step 2.
 - The build needs the Visual Studio build tools, and one earlier run of `Scripts/BuildStudio.cmd`.
 
@@ -522,7 +552,9 @@ For drops and sparks, turn on `solid`: while the game plays, they hit the ground
 
 For sparks, rockets and falling stones, set `trail`: the seconds of a tail that stays where the particle was. It bends with the way, gets thinner and fades. A tail has the color of its particle, and it goes when the particle goes, so let `end_opacity` be 0. `stretch` is cheaper, but its streak is always straight. With a picture, the tail uses the middle row of the picture.
 
-One picture has at most 16,384 particles and pieces of tails (up to 9 for each particle), and the nearest ones stay. Fog covers them. Particles have no shadow. They become softer where they meet a surface. This needs **Ambient occlusion**: without it, and in flat views such as 2D levels, they show a hard line there.
+For many small ones, such as dust, snow or sparks, turn on `card`. The graphics card then moves them, up to 100,000. They have no tails, and they are not sorted by distance. With `solid` they hit what the picture shows. `wind`, `wind_turn` and `swirl` move them along; `wind` needs `drag`.
+
+Without `card`, one picture has at most 16,384 particles and pieces of tails (up to 9 for each particle), and the nearest ones stay. Fog covers them. Particles have no shadow. They become softer where they meet a surface. This needs **Ambient occlusion**: without it, and in flat views such as 2D levels, they show a hard line there.
 
 ## Let a character fall
 

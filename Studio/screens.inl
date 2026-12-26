@@ -125,7 +125,13 @@
             screens = {};
             return;
         }
+        std::optional<ScreenTouches> before;
+        if (playRecord)
+            before.emplace(controls);
         auto shapes = screens.frame(controls, [&](size_t i) { return level.objects[i].parent; }, numbers, in, float(vw), float(vh));
+        if (before)
+            for (auto& t : before->take(in.typed))
+                playTouches.push_back(std::move(t));
         canvas()->PushClipRect({float(vx), float(vy)}, {float(vx + vw), float(vy + vh)});
         drawInterface(*canvas(), shapes, *gpu, float(vx), float(vy));
         for (auto& p : screens.places()) {

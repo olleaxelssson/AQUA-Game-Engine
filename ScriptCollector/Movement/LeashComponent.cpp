@@ -31,5 +31,5 @@ Script script({.name = "LeashComponent",
                .fields = {{"length", 3, .1f, 1000, false, "Meters"}},
                .needs = ComponentType::Needs::Still,
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

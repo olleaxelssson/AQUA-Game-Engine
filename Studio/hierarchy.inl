@@ -270,6 +270,7 @@
                         run = [this, i, name = std::string(rowName)] {
                             auto old = level;
                             level.objects.at(size_t(i)).name = name;
+                            tellRenamed(i, old.objects[size_t(i)].name);
                             history(std::move(old));
                         };
                     renamingRow = -1;

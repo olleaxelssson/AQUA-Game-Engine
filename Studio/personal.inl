@@ -217,9 +217,9 @@
     }
     // --- Workspaces: where the panels are and which tools are open, under a name.
     std::vector<std::pair<const char*, bool*>> toolFlags() {
-        return {{"physics", &physicsOpen}, {"assets", &assetsOpen}, {"cutscene", &cutOpen}, {"story", &storyOpen}, {"states", &statesOpen}, {"brain", &brainOpen}, {"animator", &animOpen},
-                {"pixels", &artOpen}, {"sounds", &soundsOpen}, {"textures", &texturesOpen}, {"playtest", &playtestOpen}, {"scripts", &scriptsOpen}, {"collector", &collectorOpen}, {"terrain", &terrainOpen},
-                {"place", &placeOpen}, {"tiles", &tilesOpen}, {"performance", &performanceOpen}, {"report", &reportOpen}, {"commands", &commandOpen}, {"history", &historyOpen}, {"help", &helpOpen}};
+        return {{"physics", &physicsOpen}, {"assets", &assetsOpen}, {"cutscene", &cutOpen}, {"story", &storyOpen}, {"states", &statesOpen}, {"surface", &surfaceOpen}, {"mixer", &mixerOpen}, {"look", &lookOpen}, {"timeline", &timelineOpen}, {"brain", &brainOpen}, {"animator", &animOpen},
+                {"pixels", &artOpen}, {"sounds", &soundsOpen}, {"textures", &texturesOpen}, {"playtest", &playtestOpen}, {"explorer", &explorerOpen}, {"scripts", &scriptsOpen}, {"collector", &collectorOpen}, {"terrain", &terrainOpen},
+                {"place", &placeOpen}, {"tiles", &tilesOpen}, {"performance", &performanceOpen}, {"report", &reportOpen}, {"commands", &commandOpen}, {"history", &historyOpen}, {"compare", &compareOpen}, {"check", &checkOpen}, {"help", &helpOpen}};
     }
     static constexpr std::pair<const char*, const char*> readyWorkspaces[]{
         {"Normal", ""}, {"Build a world", " terrain place "}, {"Animate", " animator cutscene states "}, {"Write a story", " story "}, {"Draw and record", " pixels sounds textures "}, {"Script", " scripts commands "}};

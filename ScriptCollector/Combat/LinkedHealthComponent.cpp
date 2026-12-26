@@ -38,5 +38,5 @@ Script script({.name = "LinkedHealthComponent",
                .help = "A hit on this object also hurts the objects with the names in the text: a weak point, twins or an arm of a boss",
                .fields = {{"times", 1, 0, 100, false, "Times the damage"}},
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

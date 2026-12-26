@@ -310,6 +310,7 @@ struct Sounds::Data {
         float pitch = 1, own = 1; // From play(), and of this start: see SoundSource::vary.
         bool on = false, ending = false, played = false; // played: its music is not at the beginning.
         std::optional<Vec3> left;  // Where its object was, when that is gone.
+        SoundBus bus = SoundBus::Effects;
         float group = 1;           // From the SoundGroups around it.
         float behind = 0;          // A wall: 1 far from its ends.
         float away = -1, shift = 1; // Meters to the ear, and what its speed does to the pitch.
@@ -327,17 +328,60 @@ struct Sounds::Data {
         for (auto& [i, v] : tails)
             call(i, v);
     }
+    template <class F> void layers(F call) {
+        for (auto& [i, song] : songs)
+            for (auto& l : song.layers)
+                call(l);
+    }
     void cut(size_t object) { std::erase_if(tails, [&](auto& t) { return t.first.first == object; }); }
     bool paused = false, audible = false;
-    float limit = 1, volume = 1;
+    float limit = 1, volume = 1, peak = 0;
+    struct Bus { // Of the mixer.
+        std::vector<float> sum, room; // room: what sounds at a place, for the hall of all.
+        Hall hall;
+        float player = 1, level = 1, dull = 0, most = 1; // The last three: of the level, at this moment.
+        float now = 1, bright = 1, low[2]{}, limit = 1, peak = 0;
+        std::optional<std::map<std::string, float>> tuned;
+        bool known = false; // It has values.
+    };
+    std::array<Bus, size_t(SoundBus::Count)> buses;
+    struct Layer { // Of music, see the component MusicLayer.
+        size_t slot = 0;
+        std::string file;
+        std::shared_ptr<const SoundClip> clip;
+        int plays = 0;
+        float seconds = 0, goal = 0, now = 0, asked = 0; // asked: what the last update wanted.
+        std::optional<std::pair<float, uint64_t>> next;  // Another goal, from that sample of the song on.
+        uint64_t start = 0;
+    };
+    struct Song {
+        double beat = 0; // Samples.
+        int bar = 4;
+        uint64_t clock = 0;            // Samples since it began. All layers count from here, so they never drift apart.
+        float wanted = 1, loud = 0;    // Of the groups around it, someone who speaks and the pause. Without waiting for a beat.
+        bool on = false;
+        std::vector<Layer> layers;
+        bool ready() const { return std::ranges::all_of(layers, [](auto& l) { return bool(l.clip); }); }
+        uint64_t border(int change) const { // The first sample of the next beat or bar.
+            if (!change)
+                return clock;
+            const double length = beat * (change == 2 ? bar : 1);
+            uint64_t k = uint64_t(double(clock) / length), at;
+            while ((at = uint64_t(std::llround(double(k) * length))) < clock)
+                k++;
+            return at;
+        }
+    };
+    std::map<size_t, Song> songs; // By object.
+    void play(Song& song, int frames);
     std::map<size_t, std::pair<float, float>> groups; // What each SoundGroup does now: its volume, and how dull.
     float music = 1;  // While someone speaks: less.
     double clock = 0; // Of the world, at the last update.
     std::minstd_rand random;
-    std::vector<float> sum, room; // room: what sounds at a place, for the hall.
+    std::vector<float> sum, room, mono; // room: what sounds at a place, for the hall.
     Hall hall;
     // Reads for all music. It holds what it reads weakly: a voice that goes away ends that.
-    std::vector<std::weak_ptr<Music>> songs;
+    std::vector<std::weak_ptr<Music>> reading;
     std::vector<std::shared_ptr<Music>> broken; // These could not be read in parts. update() loads them whole.
     std::condition_variable wake;
     bool stop = false;
@@ -346,7 +390,7 @@ struct Sounds::Data {
     std::shared_ptr<Music> song(const SoundSource& s) {
         auto out = std::make_shared<Music>();
         out->file = s.file, out->loop = s.loop;
-        songs.push_back(out);
+        reading.push_back(out);
         if (!reader.joinable())
             reader = std::thread([this] { read(); });
         wake.notify_one();
@@ -376,7 +420,7 @@ void Sounds::Data::read() {
     std::unique_lock hold(lock);
     while (!stop) {
         std::erase_if(open, [](auto& o) { return o.song.expired(); });
-        for (auto& s : std::exchange(songs, {}))
+        for (auto& s : std::exchange(reading, {}))
             open.push_back({s, nullptr});
         hold.unlock();
         bool all = true; // Each has enough.
@@ -424,42 +468,60 @@ void Sounds::Data::read() {
             }
         }
         hold.lock();
-        if (all && !stop && songs.empty())
+        if (all && !stop && reading.empty())
             wake.wait_for(hold, std::chrono::milliseconds(100));
     }
 #else
     std::lock_guard hold(lock);
-    for (auto& s : std::exchange(songs, {}))
+    for (auto& s : std::exchange(reading, {}))
         if (auto song = s.lock())
             broken.push_back(song);
 #endif
 }
+// The layers of an object's Music, with their places in its components.
+static std::vector<std::pair<size_t, const Component*>> layersOf(const Object& o) {
+    std::vector<std::pair<size_t, const Component*>> out;
+    if (!o.components.empty() && findComponent(o, "Music"))
+        for (size_t k = 0; k < o.components.size(); k++)
+            if (auto& c = o.components[k]; c.type == "MusicLayer" && !c.file.empty())
+                out.emplace_back(k, &c);
+    return out;
+}
 SoundClips loadSounds(const Level& level) {
     SoundClips out;
-    for (auto& o : level.objects)
-        for (auto& [slot, s] : soundsOf(o))
-            if (!out.contains(s.file))
+    for (auto& o : level.objects) {
+        auto read = [&](const std::string& file) {
+            if (!out.contains(file))
                 try {
-                    if (!Sounds::Data::streams(s))
-                        out[s.file] = std::make_shared<const SoundClip>(loadSound(s.file));
+                    out[file] = std::make_shared<const SoundClip>(loadSound(file));
                 } catch (const std::exception& e) {
                     warn("audio", "{} has no sound. {}", o.name, e.what());
                 }
+        };
+        for (auto& [slot, s] : soundsOf(o))
+            if (!Sounds::Data::streams(s))
+                read(s.file);
+        for (auto& [slot, c] : layersOf(o)) // Whole, because layers begin at the same sample.
+            read(c->file);
+    }
     return out;
 }
 Sounds::Sounds(const Level& level, bool audible) : data(std::make_unique<Data>()) {
     data->audible = audible;
     Level brief; // The level begins without waiting for long music. A sound that starts before it is there begins when it is.
-    for (auto& o : level.objects)
-        for (auto& [slot, s] : soundsOf(o)) {
-            const auto& file = s.file;
-            if (data->loading.contains(file) || Data::streams(s))
-                continue;
-            if (fileSize(file) > 1'000'000)
+    for (auto& o : level.objects) {
+        auto later = [&](const std::string& file) {
+            if (!data->loading.contains(file) && fileSize(file) > 1'000'000)
                 data->loading[file] = std::async(std::launch::async, [file] { return std::make_shared<const SoundClip>(loadSound(file)); });
-            else
+            return data->loading.contains(file);
+        };
+        for (auto& [slot, s] : soundsOf(o))
+            if (!Data::streams(s) && !later(s.file))
                 brief.objects.push_back({.name = o.name, .sound = s});
-        }
+        for (auto& [slot, c] : layersOf(o))
+            if (!later(c->file))
+                brief.objects.push_back({.name = o.name, .components = {Component{"Music"}, *c}});
+    }
     std::vector<size_t> all(level.objects.size());
     for (size_t i = 0; i < all.size(); i++)
         all[i] = i;
@@ -479,7 +541,7 @@ void Sounds::add(const std::vector<size_t>& at, const Level& level, const SoundC
                 if (!streams && clip == clips.end())
                     continue;
                 auto& v = data->voices[{i, slot}] = {};
-                v.sound = s;
+                v.sound = s, v.bus = busOf(level.objects[i], s);
                 if (streams)
                     v.music = data->song(s);
                 else
@@ -488,8 +550,18 @@ void Sounds::add(const std::vector<size_t>& at, const Level& level, const SoundC
                 if (s.reach > 0) // Silent until update() knows where it is.
                     v.wanted[0] = v.wanted[1] = 0;
             }
+            Data::Song song;
+            for (auto& [slot, c] : layersOf(level.objects[i]))
+                if (const auto clip = clips.find(c->file); clip != clips.end())
+                    song.layers.push_back({.slot = slot, .file = c->file, .clip = clip->second, .plays = int(valueOf(*c, "plays", 0)), .seconds = valueOf(*c, "seconds", .05f)});
+            if (!song.layers.empty()) {
+                auto& c = *findComponent(level.objects[i], "Music");
+                song.beat = 60. * AudioStream::rate / valueOf(c, "tempo", 120), song.bar = int(valueOf(c, "bar", 4));
+                data->songs[i] = std::move(song);
+            } else
+                data->songs.erase(i);
         }
-        if (!data->audible || data->stream || data->voices.empty())
+        if (!data->audible || data->stream || (data->voices.empty() && data->songs.empty()))
             return;
     }
     data->stream.emplace([this](float* samples, int frames) { mix(samples, frames); });
@@ -497,7 +569,7 @@ void Sounds::add(const std::vector<size_t>& at, const Level& level, const SoundC
 void Sounds::remove(const std::vector<size_t>& at) {
     std::lock_guard hold(data->lock);
     for (auto i : at)
-        std::erase_if(data->voices, [&](auto& v) { return v.first.first == i; }), data->cut(i);
+        std::erase_if(data->voices, [&](auto& v) { return v.first.first == i; }), data->cut(i), data->songs.erase(i);
 }
 void Sounds::leave(const std::vector<size_t>& at, Components& world) {
     hear(world);
@@ -521,7 +593,7 @@ void Sounds::copy(size_t from, size_t to) {
     for (auto& [key, of] : data->voices)
         if (key.first == from) {
             auto& v = made.emplace_back(Data::Key{to, key.second}, Data::Voice{}).second;
-            v.sound = of.sound, v.clip = of.clip;
+            v.sound = of.sound, v.clip = of.clip, v.bus = of.bus;
             if (of.music)
                 v.music = data->song(v.sound);
             if (v.sound.reach > 0)
@@ -529,6 +601,13 @@ void Sounds::copy(size_t from, size_t to) {
         }
     for (auto& [key, v] : made)
         data->voices.insert_or_assign(key, std::move(v));
+    if (auto it = data->songs.find(from); it != data->songs.end()) {
+        auto song = it->second;
+        song.clock = 0, song.loud = 0, song.on = false;
+        for (auto& l : song.layers)
+            l.goal = l.now = l.asked = 0, l.next.reset();
+        data->songs[to] = std::move(song);
+    }
 }
 Sounds::~Sounds() = default;
 // How much the walls between two places take away, 0 to 1. Sound that goes a little out of its way, around a corner or through a
@@ -588,11 +667,15 @@ void Sounds::update(Components& world, const std::vector<Matrix>& places, const 
             if (later.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
                 return false;
             try {
-                data->each([&, clip = later.get()](auto&, auto& v) { if (v.sound.file == file && !v.music) v.clip = clip; });
+                const auto clip = later.get();
+                data->each([&](auto&, auto& v) { if (v.sound.file == file && !v.music) v.clip = clip; });
+                data->layers([&](auto& l) { if (l.file == file) l.clip = clip; });
             } catch (const std::exception& e) {
                 warn("audio", "No sound. {}", e.what());
                 std::erase_if(data->voices, [&](auto& v) { return v.second.sound.file == file; });
                 std::erase_if(data->tails, [&](auto& t) { return t.second.sound.file == file; });
+                for (auto& [i, song] : data->songs)
+                    std::erase_if(song.layers, [&](auto& l) { return l.file == file; });
             }
             return true;
         });
@@ -637,6 +720,66 @@ void Sounds::update(Components& world, const std::vector<Matrix>& places, const 
                 it->second.first += std::clamp(loud - it->second.first, -step, step), it->second.second += std::clamp(dull - it->second.second, -step, step);
             } else
                 data->groups.erase(i);
+        std::array<const std::map<std::string, float>*, size_t(SoundBus::Count)> always{}, some{}; // The settings of each channel of the mixer. some: with a channel that is on. They win.
+        for (size_t k = 0; k < data->buses.size(); k++)
+            if (data->buses[k].tuned)
+                always[k] = &*data->buses[k].tuned;
+        for (size_t i = 0; i < world.size(); i++)
+            for (auto& c : world.object(i).components)
+                if (c.type == "SoundBus") {
+                    const auto k = std::min(size_t(valueOf(c, "bus", 0)), size_t(SoundBus::Count) - 1);
+                    const int channel = int(valueOf(c, "channel", 0));
+                    if (channel ? world.on(channel) : !always[k])
+                        (channel ? some : always)[k] = &c.values;
+                }
+        for (size_t k = 0; k < data->buses.size(); k++) {
+            auto& bus = data->buses[k];
+            const auto* from = some[k] ? some[k] : always[k];
+            auto of = [&](const char* name, float normal) {
+                if (!from)
+                    return normal;
+                auto it = from->find(name);
+                return it == from->end() ? normal : it->second;
+            };
+            const float level = of("volume", 1), dull = of("dull", 0), back = of("echo", 0), most = of("most", 1), seconds = bus.tuned && !some[k] ? .05f : of("seconds", .5f);
+            const float step = std::exchange(bus.known, true) ? passed / std::max(seconds, .001f) : 1;
+            bus.level += std::clamp(level - bus.level, -step, step), bus.dull += std::clamp(dull - bus.dull, -step, step), bus.most += std::clamp(most - bus.most, -step, step);
+            bus.hall.wanted = back;
+            if (back > 0)
+                bus.hall.seconds = of("tail", 1.5f);
+        }
+        for (auto& [i, song] : data->songs) {
+            if (i >= world.size() || !song.ready())
+                continue;
+            auto& o = world.object(i);
+            auto* c = findComponent(o, "Music");
+            const int channel = c ? int(valueOf(*c, "channel", 0)) : 0;
+            const bool on = c && !world.hidden().contains(i) && (!channel || world.on(channel));
+            song.on |= on;
+            song.wanted = paused ? 0 : data->music;
+            for (int at = int(i); at >= 0 && size_t(at) < world.size(); at = world.object(size_t(at)).parent)
+                if (auto it = data->groups.find(size_t(at)); it != data->groups.end())
+                    song.wanted *= it->second.first; // shortcut: how dull a group is does not count for layers. Use a SoundBus.
+            bool heard = false;
+            for (auto& l : song.layers) {
+                auto& part = o.components.at(l.slot);
+                const int with = int(valueOf(part, "channel", 0)), change = int(valueOf(part, "change", 2));
+                const float want = !on || (with && !world.on(with)) ? 0 : valueOf(part, "volume", 1) * (part.text.empty() ? 1 : std::clamp(world.kept(part.text, 0), 0.f, 1.f));
+                const float before = std::exchange(l.asked, want);
+                if (l.plays == 2) {
+                    if (want > 0 && before == 0)
+                        l.next = {want, song.border(change)};
+                } else if (l.next)
+                    l.next->first = want;
+                else if (l.goal > 0 && want > 0) // It is here already: louder or softer without waiting.
+                    l.goal = want;
+                else if (want != l.goal)
+                    l.next = {want, song.border(change)};
+                heard |= l.next || l.goal > 0 || l.now > 0;
+            }
+            if (!on && !heard)
+                song.on = false, song.clock = 0;
+        }
         const bool under = ear.ortho <= 0 && world.water(ear.eye).value_or(-INFINITY) > ear.eye.y; // The ear is in water: all is dull.
         data->each([&](auto& key, auto& v) {
             const size_t i = key.first;
@@ -664,7 +807,7 @@ void Sounds::update(Components& world, const std::vector<Matrix>& places, const 
             if (v.sound.loop && world.hidden().contains(i))
                 v.wanted[0] = v.wanted[1] = 0;
             else if (v.sound.reach <= 0)
-                v.wanted[0] = v.wanted[1] = v.sound.loop ? data->music : 1, v.behind = 0;
+                v.wanted[0] = v.wanted[1] = v.bus == SoundBus::Music ? data->music : 1, v.behind = 0;
             if (!data->groups.empty() && !v.left) // A sound without its object keeps what it had.
                 for (int at = (v.group = 1, int(i)); at >= 0 && size_t(at) < world.size(); at = world.object(size_t(at)).parent)
                     if (auto it = data->groups.find(size_t(at)); it != data->groups.end())
@@ -716,17 +859,88 @@ void Sounds::play(size_t object, float volume, float from, float pitch, size_t s
 }
 size_t Sounds::playing() const {
     std::lock_guard hold(data->lock);
-    return size_t(std::count_if(data->voices.begin(), data->voices.end(), [](auto& v) { return v.second.on; })) + data->tails.size();
+    size_t more = data->tails.size();
+    data->layers([&](auto& l) { more += l.now > 0; });
+    return size_t(std::count_if(data->voices.begin(), data->voices.end(), [](auto& v) { return v.second.on; })) + more;
+}
+std::vector<MemoryUse> Sounds::memory() const {
+    std::lock_guard hold(data->lock);
+    std::map<std::string, size_t> files;
+    auto add = [&](const std::string& file, const std::shared_ptr<const SoundClip>& clip) {
+        if (clip)
+            files[file] = clip->samples.capacity() * sizeof(short);
+    };
+    data->each([&](auto&, auto& v) { add(v.sound.file, v.clip); });
+    data->layers([&](auto& l) { add(l.file, l.clip); });
+    std::vector<MemoryUse> out;
+    for (auto& [file, bytes] : files)
+        out.push_back({"Sound", file, bytes, false});
+    return out;
 }
 void Sounds::volume(float volume) {
     std::lock_guard hold(data->lock);
     data->volume = std::clamp(volume, 0.f, 1.f);
 }
+void Sounds::volume(SoundBus bus, float volume) {
+    std::lock_guard hold(data->lock);
+    data->buses.at(size_t(bus)).player = std::clamp(volume, 0.f, 1.f);
+}
+void Sounds::tune(SoundBus bus, std::map<std::string, float> values) {
+    std::lock_guard hold(data->lock);
+    auto& tuned = data->buses.at(size_t(bus)).tuned;
+    values.empty() ? tuned.reset() : void(tuned = std::move(values));
+}
+std::array<float, size_t(SoundBus::Count) + 1> Sounds::levels() {
+    std::lock_guard hold(data->lock);
+    std::array<float, size_t(SoundBus::Count) + 1> out{};
+    for (size_t k = 0; k < data->buses.size(); k++)
+        out[k] = std::exchange(data->buses[k].peak, 0.f);
+    out.back() = std::exchange(data->peak, 0.f);
+    return out;
+}
+void Sounds::Data::play(Song& song, int frames) {
+    if (!song.on || !song.ready() || (paused && song.loud == 0))
+        return;
+    auto& sum = buses[size_t(SoundBus::Music)].sum;
+    const float to = (paused ? 0 : song.wanted) * volume;
+    if (!song.clock) // At once: a fade would soften its first beat.
+        song.loud = to;
+    const float step = (to - song.loud) / float(frames);
+    for (auto& l : song.layers) {
+        const auto& s = l.clip->samples;
+        const uint64_t length = s.size() / 2;
+        const float fade = l.seconds > 0 ? 1 / (l.seconds * AudioStream::rate) : 1;
+        for (int k = 0; k < frames; k++) {
+            const uint64_t t = song.clock + uint64_t(k);
+            if (l.next && t >= l.next->second) {
+                l.goal = l.next->first;
+                if (l.goal > 0 && (l.plays == 2 || l.now == 0))
+                    l.start = l.next->second;
+                l.next.reset();
+            }
+            l.now += std::clamp(l.goal - l.now, -fade, fade);
+            if (l.now <= 0 || !length)
+                continue;
+            uint64_t at = l.plays ? t - l.start : t;
+            if (at >= length && l.plays == 2) {
+                l.goal = l.now = 0;
+                continue;
+            }
+            at %= length;
+            const float loud = l.now * (song.loud + step * float(k)) / 32768;
+            sum[size_t(k) * 2] += float(s[at * 2]) * loud, sum[size_t(k) * 2 + 1] += float(s[at * 2 + 1]) * loud;
+        }
+    }
+    song.loud = to, song.clock += uint64_t(frames);
+}
 void Sounds::mix(float* samples, int frames) {
     std::lock_guard hold(data->lock);
     auto& sum = data->sum;
     sum.assign(size_t(frames) * 2, 0), data->room.assign(size_t(frames), 0);
+    for (auto& bus : data->buses)
+        bus.sum.assign(size_t(frames) * 2, 0), bus.room.assign(size_t(frames), 0);
     data->each([&](auto&, auto& v) {
+        auto &sum = data->buses[size_t(v.bus)].sum, &room = data->buses[size_t(v.bus)].room;
         if (!v.on || (!v.clip && !v.music))
             return;
         std::unique_lock<std::mutex> in;
@@ -756,7 +970,7 @@ void Sounds::mix(float* samples, int frames) {
             else if (v.bright < 1 || bright < 1)
                 left = v.low += (left - v.low) * (v.bright + change * float(k)), right = v.high += (right - v.high) * (v.bright + change * float(k));
             if (v.sound.reach > 0)
-                data->room[size_t(k)] += left * (v.now[0] + v.now[1] + (step[0] + step[1]) * float(k)) / 2;
+                room[size_t(k)] += left * (v.now[0] + v.now[1] + (step[0] + step[1]) * float(k)) / 2;
             sum[size_t(k) * 2] += left * (v.now[0] + step[0] * float(k));
             sum[size_t(k) * 2 + 1] += right * (v.now[1] + step[1] * float(k));
             if ((v.at += double(v.pitch) * v.own * v.shift) >= double(length) && !v.music)
@@ -771,12 +985,46 @@ void Sounds::mix(float* samples, int frames) {
             v.on = v.ending = false;
     });
     std::erase_if(data->tails, [](auto& t) { return !t.second.on; });
+    for (auto& [i, song] : data->songs)
+        data->play(song, frames);
+    for (auto& bus : data->buses) {
+        auto& wave = bus.sum;
+        const float gain = bus.level * bus.player, bright = std::pow(dullest, bus.dull);
+        const float up = (gain - bus.now) / float(frames), clear = (bright - bus.bright) / float(frames);
+        if (gain != 1 || bus.now != 1)
+            for (int k = 0; k < frames; k++) {
+                const float g = bus.now + up * float(k);
+                wave[size_t(k) * 2] *= g, wave[size_t(k) * 2 + 1] *= g, bus.room[size_t(k)] *= g;
+            }
+        if (bright < 1 || bus.bright < 1)
+            for (int k = 0; k < frames; k++)
+                for (size_t c : {0, 1}) {
+                    float& x = wave[size_t(k) * 2 + c];
+                    x = bus.low[c] += (x - bus.low[c]) * (bus.bright + clear * float(k));
+                }
+        bus.now = gain, bus.bright = bright;
+        if (bus.hall.wanted > 0 || bus.hall.left > 0) {
+            data->mono.resize(size_t(frames));
+            for (size_t k = 0; k < size_t(frames); k++)
+                data->mono[k] = (wave[k * 2] + wave[k * 2 + 1]) / 2;
+            bus.hall.add(data->mono, wave.data(), frames);
+        }
+        float peak = 0;
+        for (float x : wave)
+            peak = std::max(peak, std::abs(x));
+        const float before = bus.limit, after = bus.most < 1 ? std::min({1.f, bus.most / std::max(peak, 1e-6f), before + .02f}) : 1, scale = std::min(after, before); // As that of everything, below.
+        bus.limit = after, bus.peak = std::max(bus.peak, peak * scale);
+        for (size_t k = 0; k < wave.size(); k++)
+            sum[k] += wave[k] * scale;
+        for (size_t k = 0; k < bus.room.size(); k++)
+            data->room[k] += bus.room[k] * scale;
+    }
     data->hall.add(data->room, sum.data(), frames);
     float peak = 0;
     for (float x : sum)
         peak = std::max(peak, std::abs(x));
     const float before = data->limit, after = std::min({1.f, .95f / std::max(peak, 1e-6f), before + .02f}); // Down at once, up slowly.
-    data->limit = after;
+    data->limit = after, data->peak = std::max(data->peak, peak * std::min(after, before));
     for (size_t k = 0; k < sum.size(); k++)
         samples[k] += sum[k] * std::min(after, before);
 }

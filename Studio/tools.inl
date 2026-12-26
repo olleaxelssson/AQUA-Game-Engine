@@ -279,31 +279,49 @@
         }
     }
     void collisionFields(Object& o) {
-        const char* shapes[] = {"Automatic shape", "Box", "Sphere", "Capsule", "Convex hull", "Exact mesh"};
+        const char* shapes[] = {"Automatic shape", "Box", "Sphere", "Capsule", "Convex hull", "Exact mesh", "Parts"};
         if (!o.terrain)
             field("Shape");
         if (!o.terrain && ui::BeginCombo("##collider", shapes[int(o.collider)])) {
             for (int i = 0; i < int(Collider::Count); i++) {
-                bool exact = Collider(i) == Collider::Mesh, allowed = !exact || (o.body == Body::Fixed && !o.trigger);
+                bool exact = Collider(i) == Collider::Mesh, allowed = (!exact || (o.body == Body::Fixed && !o.trigger)) && (!o.model.empty() || Collider(i) == Collider::Parts);
                 if (ui::Selectable(shapes[i], i == int(o.collider), allowed ? 0 : ImGuiSelectableFlags_Disabled) && i != int(o.collider)) {
                     history(level);
                     setCollider(o, Collider(i));
                 }
                 if (exact)
                     ui::SetItemTooltip("Follows every triangle. Only for static bodies that are not triggers.");
+                if (Collider(i) == Collider::Parts)
+                    ui::SetItemTooltip("Falls as it looks: a chair, a cup or an arch in convex parts, with all that is below it.");
+                check.mark(std::string("shape ") + shapeNames[i]);
             }
             ui::EndCombo();
         }
         if (!o.terrain)
             ui::SetItemTooltip("The shape that collides. Developer > Overlays > Colliders shows it.");
+        if (o.collider == Collider::Parts) {
+            static int most = ConvexParts::normal;
+            field("Most parts");
+            ui::SetNextItemWidth(ui::GetContentRegionAvail().x * .55f);
+            ui::SliderInt("##parts", &most, 1, ConvexParts::highest);
+            ui::SetItemTooltip("More parts follow the shape better, and cost more. The number belongs to the model.");
+            ui::SameLine();
+            if (ui::Button("Cut"))
+                attempt([&] { cutParts(selected, most); });
+            check.mark("cut parts");
+        }
         if (!o.terrain)
             colliderParts(o);
+        Field layers = fieldOf(FIELD(layer));
+        layers.low = 0, layers.high = 15;
+        shared(std::move(layers));
         int layer = o.layer;
         if (slider("##layer", &layer, 0, 15, "Layer  %d", ImGuiSliderFlags_AlwaysClamp))
             o.layer = uint8_t(layer);
         changed();
         if (o.body == Body::Fixed && !o.terrain) {
             ui::BeginDisabled(std::any_of(o.colliders.begin(), o.colliders.end(), [](auto& p) { return !p.trigger; }));
+            shared(FIELD(trigger), fieldNoMenu);
             if (tick("Primary trigger", &o.trigger) && o.collider == Collider::Mesh)
                 o.collider = Collider::Hull; // Triggers cannot use the exact mesh.
             if (o.trigger)
@@ -582,7 +600,7 @@
                 const auto name = fs::path(inspectAsset).filename().string();
                 if (section((name + "###inspected").c_str(), true)) {
                     const std::string kind = assetKind(extension(name));
-                    const bool image = kind == "image" || kind == "environment", rendered = kind == "model" || kind == "prefab" || kind == "material";
+                    const bool image = kind == "image" || kind == "environment", rendered = kind == "model" || kind == "prefab" || kind == "material" || kind == "surface";
                     const auto texture = image ? thumbnailFor(inspectAsset) : rendered ? previewFor(inspectAsset) : bgfx::TextureHandle BGFX_INVALID_HANDLE;
                     if (bgfx::isValid(texture)) {
                         const float side = 120 * s;
@@ -624,10 +642,60 @@
     bool maps(Material& m) {
         if (section("Surface effects"))
             for (auto& v : materialValues) {
+                if (std::string_view(v.key).starts_with("dial"))
+                    continue;
+                shared([value = v.value](auto& x) -> auto& { return x.material.*value; }, fieldMaterial);
                 slider((std::string("##surface ") + v.key).c_str(), &(m.*v.value), v.low, v.high, (std::string(v.label) + "  %.2f").c_str(), ImGuiSliderFlags_AlwaysClamp);
                 ui::SetItemTooltip("%s: %s", v.label, v.help);
                 changed();
             }
+        if (section("Own surface")) {
+            field("Surface");
+            const std::string now = m.graph.empty() ? "Choose..." : fs::path(m.graph).filename().string();
+            std::optional<std::string> next;
+            const float room = ui::GetContentRegionAvail().x;
+            ui::SetNextItemWidth(m.graph.empty() ? room : room - wideOf("Clear") - ui::GetStyle().ItemSpacing.x);
+            if (ui::BeginCombo("##own surface", now.c_str())) {
+                if (ui::IsWindowAppearing())
+                    findFiles(".surface");
+                if (ui::Selectable("New surface"))
+                    next = "new";
+                check.mark("own surface new");
+                for (auto& path : fileChoices)
+                    if (ui::Selectable(fs::path(path).lexically_relative(filesBase()).generic_string().c_str(), path == m.graph))
+                        next = path;
+                ui::EndCombo();
+            }
+            check.mark("own surface");
+            if (!m.graph.empty()) {
+                ui::SameLine();
+                if (flatButton("Clear"))
+                    next = "";
+                check.mark("own surface clear");
+                static constexpr float Material::*dials[]{&Material::dial1, &Material::dial2, &Material::dial3, &Material::dial4};
+                const auto names = dialsOf(m.graph);
+                for (size_t k = 0; k < names.size(); k++)
+                    if (!names[k].empty()) {
+                        field(names[k].c_str());
+                        ui::PushID(int(k));
+                        ui::DragFloat("##dial", &(m.*dials[k]), .01f, -10000, 10000, "%.3g", ImGuiSliderFlags_AlwaysClamp);
+                        changed();
+                        check.mark(std::format("dial {}", k + 1));
+                        ui::PopID();
+                    }
+                if (ui::Button("Open"))
+                    attempt([&] { openSurface(m.graph); });
+            }
+            if (next) {
+                if (next->empty()) {
+                    Level copy = level;
+                    useSurface(copy.objects[selected].material, "");
+                    replace(std::move(copy), selected);
+                } else
+                    attempt([&] { *next == "new" ? newSurface() : useSurfaceFile(*next); });
+                return true;
+            }
+        }
         if (!section("PBR maps"))
             return false;
         field("Emissive");
@@ -831,6 +899,14 @@
             if (ui::MenuItem("State graph", nullptr, statesOpen))
                 statesOpen = !statesOpen;
             check.mark("state graph");
+            if (ui::MenuItem("Surface", nullptr, surfaceOpen))
+                surfaceOpen = !surfaceOpen;
+            check.mark("surface");
+            if (ui::MenuItem("Mixer", nullptr, mixerOpen))
+                mixerOpen = !mixerOpen;
+            check.mark("mixer");
+            if (ui::MenuItem("Look back", nullptr, lookOpen))
+                lookOpen = !lookOpen;
             if (ui::MenuItem("Brain", nullptr, brainOpen))
                 brainOpen = !brainOpen;
             check.mark("brain");
@@ -862,6 +938,7 @@
                 tilesOpen = !tilesOpen;
             check.mark("tiles");
             ui::Separator();
+            ownToolMenu();
             if(ui::MenuItem("Campaign and sound",nullptr,campaignOpen,project.has_value()&&!sim))campaignOpen=!campaignOpen;
             check.mark("campaign");
             if(ui::MenuItem("Match Designer",nullptr,matchOpen,project.has_value()&&!sim))matchOpen=!matchOpen;

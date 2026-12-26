@@ -61,11 +61,12 @@
         contacts.clear();
         if (sim) {
             attempt([&] { keepPlay(); });
+            playWatch.reset();
             stopWalking();
             regions.reset();
             sounds.reset();
             parts.reset();
-            sim.reset();
+            sim.reset(), recorder.reset(), lookStep.reset();
             backHome();
             silence();
             if(course){
@@ -162,14 +163,23 @@
             inspectScene();
             reportOpen = true;
         });
+        addCommand("Compare scenes", "", "list", [this] { compareOpen = true; });
+        addCommand("Check the project", "", "list", [this] { checkOpen = true; });
         addCommand("Take screenshot", "", "camera", [this] { screenshot(""); });
         addCommand("Cutscene editor", "", "camera", [this] { cutOpen = true; });
         addCommand("Animator", "", "rotate", [this] { animOpen = true; });
         addCommand("Story", "", "list", [this] { storyOpen = true; });
         addCommand("State graph", "", "rotate", [this] { statesOpen = true; });
+        addCommand("Timeline", "", "chart", [this] { timelineOpen = true; });
+        addCommand("Look back", "", "undo", [this] { lookOpen = true; });
+        addCommand("Mixer", "", "sound", [this] { mixerOpen = true; });
+        addCommand("Surface", "", "layers", [this] { surfaceOpen = true; });
+        for (auto& t : toolTypes())
+            addCommand(t.name, "", "wrench", [this, name = t.name] { openTool(name); });
         addCommand("Brain", "", "rotate", [this] { brainOpen = true; });
         addCommand("Pixel art", "", "image", [this] { artOpen = true; });
         addCommand("Sound maker", "", "play", [this] { soundsOpen = true; });
+        addCommand("Test players", "", "play", [this] { explorerOpen = true; });
         addCommand("Recorded play", "", "play", [this] { playtestOpen = true; });
         addCommand("Texture maker", "", "image", [this] { texturesOpen = true; });
         addCommand("Scripts", "", "file", [this] { scriptsOpen = true; });
@@ -335,6 +345,7 @@
                 ui::BeginDisabled(sim.has_value() || dragging);
                 if (flatButton("File"))
                     ui::OpenPopup("File actions");
+                check.mark("file menu");
                 std::function<void()> pending;
                 if (Menu menu("File actions"); menu) {
                     if (ui::MenuItem("New scene"))
@@ -385,6 +396,28 @@
                         };
                     check.mark("export game");
                     ui::SetItemTooltip("Make a program that runs without AQUA. In a project, it begins in the startup scene.");
+                    if (ui::MenuItem("Export a patch..."))
+                        pending = [this] { patchDialog(); };
+                    check.mark("export patch");
+                    ui::SetItemTooltip("A small file with what changed since an export that players already have. They put it beside the game.");
+                    if (ui::MenuItem("Export a mod..."))
+                        modAsked = true;
+                    check.mark("export mod");
+                    ui::SetItemTooltip("This level, or new pictures and sounds, for somebody else's game made with AQUA");
+                    if (project && ui::MenuItem("Players can add mods", nullptr, project->mods))
+                        pending = [this] {
+                            auto next = *project;
+                            next.mods = !next.mods;
+                            next.save(), project = next;
+                            message = next.mods ? "The next export has the page Mods in its menu" : "The next export takes no mods";
+                        };
+                    check.mark("allow mods");
+                    if (partnersOf(level)) {
+                        if (ui::MenuItem("Play in two windows"))
+                            pending = [this] { playMatch(); };
+                        check.mark("play match");
+                        ui::SetItemTooltip("Exports the game and starts it twice: one window has the match, and the other joins it over the network.");
+                    }
                     if (ui::MenuItem("Import model..."))
                         pending = [this] { importDialog(); };
                 }
@@ -431,9 +464,14 @@
                     if (button("##step", "step", Look::Filled))
                         pending = [this] {
                             paused = true;
-                            playStep();
+                            playStep(), followAir();
                         };
                     ui::SetItemTooltip("One step");
+                    ui::SameLine();
+                    if (button("##look", "undo", lookOpen ? Look::On : Look::Filled))
+                        lookOpen = !lookOpen;
+                    check.mark("look back");
+                    ui::SetItemTooltip("Look back in time");
                 }
                 if (!twoRows)
                     ui::SameLine(std::max(ui::GetItemRectMax().x - vp->Pos.x + 12 * s, right));
@@ -505,13 +543,13 @@
     }
     std::string gameName() const { return project ? project->name : fs::path(file).stem().string(); }
     // The player starts at the object named "Player start", which the game does not show, or else where the view points.
-    void exportTo(const fs::path& folder, const std::string& name) {
+    void exportTo(const fs::path& folder, const std::string& name, bool here = false) { // here: it begins in the open scene.
         // A project begins in its startup scene. Other levels come from their files, so those must be saved.
         for (int i = 0; i < int(scenes.size()); i++)
             if (i != active && scenes[i].dirty())
                 throw std::runtime_error("Save or close this tab first: " + fs::path(scenes[i].file).filename().string());
         auto same = [](const fs::path& a, const fs::path& b) { return fs::weakly_canonical(fs::absolute(a)) == fs::weakly_canonical(fs::absolute(b)); };
-        auto first = project ? project->folder / project->level : fs::path(file);
+        auto first = project && !here ? project->folder / project->level : fs::path(file);
         bool open = same(first, file) || !fs::exists(first);
         if (open)
             first = file;
@@ -528,8 +566,18 @@
             game.start = surfaceBelow(scene, scene.matrices(), camera.target) + Vec3{0, .1f, 0};
         else
             throw std::runtime_error(project->level + " needs an object named Player start, because the game begins there.");
+        game.mods = project && project->mods;
         exportGame(scene, game, engineRoot, folder);
         message = "Exported " + (folder / (name + ".exe")).string() + ", which begins in " + first.filename().string();
+    }
+    void playMatch() {
+        const auto name = gameName() + " test"; // Not the saved games of the real one.
+        const auto to = fs::temp_directory_path() / "AQUA-match" / name;
+        exportTo(to, name);
+        for (auto* what : {L"--host", L"--join 127.0.0.1"})
+            if (!automated && reinterpret_cast<intptr_t>(ShellExecuteW(nullptr, L"open", (to / (name + ".exe")).c_str(), what, to.c_str(), SW_SHOWNORMAL)) <= 32)
+                throw std::runtime_error("Cannot start " + name);
+        message = "Two windows play " + name;
     }
     // A button that looks like a search box: it opens the list of commands.
     bool searchCommand() {
@@ -574,7 +622,7 @@
         if (button("##snap", "magnet", snap ? Look::On : Look::Flat))
             snap = !snap;
         check.mark("snap");
-        ui::SetItemTooltip("Snap to steps. Hold Ctrl while dragging to invert");
+        ui::SetItemTooltip("Snap to steps. Hold Ctrl while dragging to invert.\nWith the Move tool, hold V and drag a corner of the selection to a corner of something else");
         ui::SameLine(0, 4 * s);
         if (flatButton((tool == 2 ? std::format("{:.0f}\xC2\xB0", snapAngle) : tool == 3 ? std::format("{:.2f} x", snapScale) : std::format("{:.2f} m", snapMove)).append("###step").c_str()))
             ui::OpenPopup("Snap settings");
@@ -586,6 +634,7 @@
             slider("##rotate", &snapAngle, 1, 90, "Rotate  %.0f deg", ImGuiSliderFlags_AlwaysClamp);
             slider("##scale", &snapScale, .01f, 1, "Scale  %.2f x", ImGuiSliderFlags_AlwaysClamp);
             smallText(snap ? "Hold Ctrl to move freely for one drag." : "Hold Ctrl to snap for one drag.");
+            smallText("Hold V and drag a corner to another corner.");
             ui::PopStyleVar();
         }
         ui::SameLine(0, 4 * s);

@@ -86,5 +86,5 @@ Script script({.name = "WheeledVehicleComponent",
                           {"channel", 0, 0, 64, true, "The motor only runs while this channel is on, see FuelConsumptionComponent. 0: always"}},
                .needs = ComponentType::Needs::Solid,
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

@@ -2,6 +2,7 @@
 // A height field with four painted surface layers. An Object whose model is "@terrain" holds one. Treat a Terrain in a
 // level as read-only: to change it, copy it, edit the copy and store the copy. Undo then keeps the old one, and the
 // renderer uploads only the parts that differ.
+#include "field.hpp"
 #include "runtime.hpp"
 #include <array>
 #include <optional>
@@ -20,19 +21,22 @@ struct Terrain {
             return color.r == o.color.r && color.g == o.color.g && color.b == o.color.b && texture == o.texture && tile == o.tile && vary == o.vary;
         }
     };
-    int cells = 128;  // Along each side: 32, 64, 128 or 256.
+    static constexpr int mostCells = 2048;
+    int cells = 128;  // Along each side: 32, 64, 128, 256, 512, 1024 or 2048.
     float size = 128; // Meters along each side, 8 to 4096. The middle is at the object's origin.
-    std::vector<float> heights;                  // (cells + 1)^2 meters, row by row along +Z, each row along +X.
-    std::vector<std::array<uint8_t, 4>> weights; // The share of each layer at the same points. Each sums to 255.
+    Field<float> heights;                  // (cells + 1)^2 meters, row by row along +Z, each row along +X.
+    Field<std::array<uint8_t, 4>> weights; // The share of each layer at the same points. Each sums to 255.
     // Empty, or 1 at each point that is cut out. The cells around it have no ground: nothing is drawn there, and things fall through.
-    std::vector<uint8_t> holes;
-    std::array<Layer, 4> layers;                 // Grass, earth, rock and sand to start with.
+    Field<uint8_t> holes;
+    std::array<Layer, 4> layers;           // Grass, earth, rock and sand to start with.
     // 0 to 1. 0: the layers fade into each other. More: what stands high in a layer's texture sticks out of the next layer. The height
     // is the alpha of the texture, or its brightness when it has no alpha.
     float blend = 0;
 
     explicit Terrain(int cells = 128, float size = 128); // Flat, all in the first layer.
-    void validate() const;
+    void validate(const Terrain* known = nullptr) const; // known: one that is valid. What they share is not looked at again.
+    std::pair<float, float> extent() const;              // The lowest and the highest height.
+    Terrain coarse(int most) const;                      // The same land with at most this many cells, for things that need no more.
     float height(float x, float z) const; // Local meters. Positions outside use the nearest edge.
     bool hole(int x, int z) const; // In cells.
     // The distance to the surface in lengths of ray, from local eye along ray. filled: as if it had no holes.
@@ -43,6 +47,8 @@ struct Terrain {
     // A square part, then the same with 2, 4 and 8 cells as one. Skirts hang from its sides, so that parts of different levels
     // have no gap between them. With a hole, only the full one.
     DetailedMesh detailed(int x, int z, int width) const;
+    // A square of width * width squares, each of step * step cells. Skirts of this length hang from its sides.
+    std::vector<LitVertex> tile(int x, int z, int width, int step, float skirt) const;
 
     struct Brush {
         enum class Kind : uint8_t { Raise, Smooth, Flatten, Paint, Hole } kind = Kind::Raise;

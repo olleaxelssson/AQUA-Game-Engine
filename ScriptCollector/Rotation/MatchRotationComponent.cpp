@@ -25,5 +25,5 @@ Script script({.name = "MatchRotationComponent",
                .fields = {{"smooth", .3f, .001f, 60, false, "Seconds that it comes behind"}},
                .needs = ComponentType::Needs::Still,
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

@@ -543,6 +543,17 @@
             ui::SetItemTooltip("Redo");
             ui::EndDisabled();
             ui::SameLine();
+            ui::BeginDisabled(bool(sim) || making);
+            if (button("##Movie", "camera"))
+                run = [this] {
+                    if (cutPath.empty() || cutDirty())
+                        throw std::runtime_error("Save the cutscene first");
+                    makeMovie(fs::path(cutPath).stem().string(), cut->end, {}, cutPath);
+                };
+            check.mark("cut movie");
+            ui::SetItemTooltip("Make a movie of it: an MP4 file in the folder Movies. Tools > Recorded play has the size.");
+            ui::EndDisabled();
+            ui::SameLine();
             if (button(cutPlaying ? "Pause" : "Play", cutPlaying ? "pause" : "play", Look::Filled)) {
                 cutPlaying = !cutPlaying;
                 if (cutPlaying) {

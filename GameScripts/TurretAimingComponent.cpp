@@ -95,5 +95,5 @@ Script script({.name = "TurretAimingComponent",
                           {"channel", 0, 0, 64, true, "On while it points at the target. 0: none"}},
                .needs = ComponentType::Needs::Still,
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

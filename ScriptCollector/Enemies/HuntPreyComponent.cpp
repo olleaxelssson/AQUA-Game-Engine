@@ -46,5 +46,5 @@ Script script({.name = "HuntPreyComponent",
                           {"again", 1, .1f, 60, false, "Seconds between two bites"}},
                .needs = ComponentType::Needs::Still,
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

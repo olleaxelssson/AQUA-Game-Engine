@@ -10,16 +10,17 @@ float hash(int x, int z, uint32_t seed) {
     h = (h ^ (h >> 13)) * 1274126177u;
     return float((h ^ (h >> 16)) & 0xffffff) / 0xffffff;
 }
-float noise(float x, float z, uint32_t seed) { // 0 to 1, smooth.
+} // namespace
+float noise(float x, float z, uint32_t seed) {
     float fx = std::floor(x), fz = std::floor(z);
     int i = int(fx), k = int(fz);
     float u = ease(x - fx), v = ease(z - fz);
     return mix(mix(hash(i, k, seed), hash(i + 1, k, seed), u), mix(hash(i, k + 1, seed), hash(i + 1, k + 1, seed), u), v);
 }
-} // namespace
+static bool allowed(int cells) { return cells >= 32 && cells <= Terrain::mostCells && !(cells & (cells - 1)); }
 Terrain::Terrain(int n, float meters) : cells(n), size(meters) {
-    if ((n != 32 && n != 64 && n != 128 && n != 256) || !(meters >= 8 && meters <= 4096))
-        throw std::invalid_argument("Use 32, 64, 128 or 256 cells and 8 to 4096 meters");
+    if (!allowed(n) || !(meters >= 8 && meters <= 4096))
+        throw std::invalid_argument("Use 32, 64, 128, 256, 512, 1024 or 2048 cells and 8 to 4096 meters");
     heights.assign(size_t(n + 1) * (n + 1), 0);
     weights.assign(heights.size(), {255, 0, 0, 0});
     layers[0].color = {.13f, .19f, .06f};
@@ -27,15 +28,15 @@ Terrain::Terrain(int n, float meters) : cells(n), size(meters) {
     layers[2].color = {.24f, .23f, .22f};
     layers[3].color = {.55f, .44f, .27f};
 }
-void Terrain::validate() const {
-    if ((cells != 32 && cells != 64 && cells != 128 && cells != 256) || !(size >= 8 && size <= 4096) ||
+void Terrain::validate(const Terrain* known) const {
+    if (!allowed(cells) || !(size >= 8 && size <= 4096) ||
         heights.size() != size_t(cells + 1) * (cells + 1) || weights.size() != heights.size() || (!holes.empty() && holes.size() != heights.size()))
         throw std::runtime_error("Invalid terrain size");
-    for (float h : heights)
-        if (!(std::abs(h) <= highest))
+    for (size_t k = 0; k < heights.parts(); k++)
+        if (!(known && heights.shares(known->heights, k)) && !std::ranges::all_of(heights.part(k), [](float h) { return std::abs(h) <= highest; }))
             throw std::runtime_error("Terrain heights go from -4000 to 4000 meters");
-    for (auto& w : weights)
-        if (w[0] + w[1] + w[2] + w[3] != 255)
+    for (size_t k = 0; k < weights.parts(); k++)
+        if (!(known && weights.shares(known->weights, k)) && !std::ranges::all_of(weights.part(k), [](auto& w) { return w[0] + w[1] + w[2] + w[3] == 255; }))
             throw std::runtime_error("Invalid terrain layers");
     for (auto& l : layers)
         if (!(l.tile >= .05f && l.tile <= 1000) || !(std::min({l.color.r, l.color.g, l.color.b}) >= 0) || !std::isfinite(l.color.r + l.color.g + l.color.b))
@@ -51,6 +52,31 @@ void Terrain::validate() const {
     for (auto& p : plants)
         if (p.kind < 0 || p.kind >= int(kinds.size()) || !(std::abs(p.x) <= size && std::abs(p.z) <= size) || !(p.size > 0 && p.size <= 100) || !std::isfinite(p.turn))
             throw std::runtime_error("Invalid plant");
+}
+std::pair<float, float> Terrain::extent() const {
+    std::pair out{heights[0], heights[0]};
+    for (size_t k = 0; k < heights.parts(); k++) {
+        const auto [low, high] = std::ranges::minmax(heights.part(k));
+        out = {std::min(out.first, low), std::max(out.second, high)};
+    }
+    return out;
+}
+Terrain Terrain::coarse(int most) const {
+    if (cells <= most)
+        return *this;
+    Terrain out(most, size);
+    out.layers = layers, out.blend = blend;
+    if (!holes.empty())
+        out.holes.assign(out.heights.size(), 0);
+    const int step = cells / most;
+    for (int z = 0; z <= most; z++)
+        for (int x = 0; x <= most; x++) {
+            const size_t to = size_t(z) * size_t(most + 1) + size_t(x), from = size_t(z * step) * size_t(cells + 1) + size_t(x * step);
+            out.heights[to] = heights[from], out.weights[to] = weights[from];
+            if (!holes.empty())
+                out.holes[to] = holes[from];
+        }
+    return out;
 }
 size_t Terrain::plant(int kind, float x, float z, float radius, float tries, uint32_t seed) {
     if (kind < 0 || kind >= int(kinds.size()) || !(radius > 0) || !(tries > 0 && tries <= 100) || !std::isfinite(x + z + radius))
@@ -104,16 +130,16 @@ bool Terrain::hole(int x, int z) const {
     if (holes.empty())
         return false;
     x = std::clamp(x, 0, cells - 1), z = std::clamp(z, 0, cells - 1);
-    auto* p = &holes[size_t(z) * (cells + 1) + x];
-    return p[0] || p[1] || p[cells + 1] || p[cells + 2];
+    const size_t p = size_t(z) * (cells + 1) + x;
+    return holes[p] || holes[p + 1] || holes[p + cells + 1] || holes[p + cells + 2];
 }
 float Terrain::height(float x, float z) const {
     float k = cells / size;
     x = std::clamp((x + size / 2) * k, 0.f, float(cells)), z = std::clamp((z + size / 2) * k, 0.f, float(cells));
     int i = std::min(int(x), cells - 1), j = std::min(int(z), cells - 1);
     float u = x - i, v = z - j;
-    auto* p = &heights[size_t(j) * (cells + 1) + i];
-    float a = p[0], b = p[1], c = p[cells + 1], d = p[cells + 2];
+    const size_t p = size_t(j) * (cells + 1) + i;
+    float a = heights[p], b = heights[p + 1], c = heights[p + cells + 1], d = heights[p + cells + 2];
     return v >= u ? a + (d - c) * u + (c - a) * v : a + (b - a) * u + (d - b) * v; // Jolt splits cells the same way.
 }
 std::optional<float> Terrain::raycast(Vec3 eye, Vec3 ray, bool filled) const {
@@ -134,8 +160,8 @@ std::optional<float> Terrain::raycast(Vec3 eye, Vec3 ray, bool filled) const {
     auto cell = [&](float o, float d) { return std::clamp(int(std::floor(o + d * from + (d > 0 ? 1e-4f : d < 0 ? -1e-4f : 0))), 0, cells - 1); };
     int i = cell(ox, dx), j = cell(oz, dz);
     for (int guard = 0; guard < 2 * cells + 4; guard++) {
-        auto* p = &heights[size_t(j) * (cells + 1) + i];
-        float a = p[0], b = p[1], c = p[cells + 1], d = p[cells + 2], best = INFINITY;
+        const size_t p = size_t(j) * (cells + 1) + i;
+        float a = heights[p], b = heights[p + 1], c = heights[p + cells + 1], d = heights[p + cells + 2], best = INFINITY;
         for (bool second : {false, true}) {
             // Height = a + sx * u + sz * v inside this triangle.
             float sx = second ? b - a : d - c, sz = second ? d - b : c - a;
@@ -182,6 +208,39 @@ std::vector<LitVertex> Terrain::mesh(int x0, int z0, int width, int depth) const
             const bool open = hole(x0 + x, z0 + z); // Then without a surface: the number of triangles stays the same.
             for (auto i : {a, c, c + 1, a, c + 1, a + 1})
                 out.push_back(points[open ? a : i]);
+        }
+    return out;
+}
+std::vector<LitVertex> Terrain::tile(int x0, int z0, int width, int step, float skirt) const {
+    if (x0 < 0 || z0 < 0 || width < 1 || step < 1 || x0 + width * step > cells || z0 + width * step > cells)
+        throw std::invalid_argument("Outside the terrain");
+    const float meters = size / float(cells);
+    auto at = [&](int x, int z) { return heights[size_t(std::clamp(z, 0, cells)) * size_t(cells + 1) + size_t(std::clamp(x, 0, cells))]; };
+    std::vector<LitVertex> points, out;
+    points.reserve(size_t(width + 1) * size_t(width + 1)), out.reserve(size_t(width) * size_t(width + 4) * 6);
+    for (int k = 0; k <= width; k++)
+        for (int i = 0; i <= width; i++) {
+            const int x = x0 + i * step, z = z0 + k * step;
+            LitVertex v{};
+            v.pos = {float(x) * meters - size / 2, at(x, z), float(z) * meters - size / 2};
+            v.normal = unit(Vec3{at(x - step, z) - at(x + step, z), 2 * meters * float(step), at(x, z - step) - at(x, z + step)});
+            v.u = float(x) / float(cells), v.v = float(z) / float(cells);
+            points.push_back(v);
+        }
+    for (int z = 0; z < width; z++)
+        for (int x = 0; x < width; x++) {
+            const size_t a = size_t(z * (width + 1) + x), c = a + size_t(width) + 1;
+            const bool open = step == 1 && hole(x0 + x, z0 + z);
+            for (auto i : {a, c, c + 1, a, c + 1, a + 1})
+                out.push_back(points[open ? a : i]);
+        }
+    const bool inside[]{z0 > 0, z0 + width * step < cells, x0 > 0, x0 + width * step < cells};
+    for (int side = 0; side < 4; side++)
+        for (int i = 0; inside[side] && skirt > 1e-4f && i < width; i++) {
+            auto corner = [&](int n) { return points[size_t(side < 2 ? (side ? width : 0) * (width + 1) + n : n * (width + 1) + (side == 3 ? width : 0))]; };
+            LitVertex a = corner(i), b = corner(i + 1), c = a, d = b;
+            c.pos.y -= skirt, d.pos.y -= skirt;
+            out.insert(out.end(), {a, c, d, a, d, b});
         }
     return out;
 }
@@ -254,11 +313,12 @@ void Terrain::apply(const Brush& b) {
     float step = size / cells;
     const bool cuts = b.kind == Brush::Kind::Hole;
     const float radius = cuts ? std::max(b.radius, step * .71f) : b.radius; // Always reaches a point.
-    if (cuts)
-        holes.resize(heights.size());
+    if (cuts && holes.empty())
+        holes.assign(heights.size(), 0);
     auto low = [&](float p) { return std::clamp(int(std::ceil((p - radius + size / 2) / step)), 0, cells); };
     auto high = [&](float p) { return std::clamp(int(std::floor((p + radius + size / 2) / step)), 0, cells); };
-    auto old = b.kind == Brush::Kind::Smooth ? heights : std::vector<float>{};
+    auto old = b.kind == Brush::Kind::Smooth ? heights : Field<float>{};
+    const auto& before = old;
     for (int z = low(b.z); z <= high(b.z); z++)
         for (int x = low(b.x); x <= high(b.x); x++) {
             float dx = x * step - size / 2 - b.x, dz = z * step - size / 2 - b.z, d = (dx * dx + dz * dz) / (radius * radius);
@@ -276,7 +336,7 @@ void Terrain::apply(const Brush& b) {
                 float sum = 0;
                 for (int j = -1; j <= 1; j++)
                     for (int k = -1; k <= 1; k++)
-                        sum += old[size_t(std::clamp(z + j, 0, cells)) * (cells + 1) + std::clamp(x + k, 0, cells)];
+                        sum += before[size_t(std::clamp(z + j, 0, cells)) * (cells + 1) + std::clamp(x + k, 0, cells)];
                 heights[i] = mix(heights[i], sum / 9, part);
             } else {
                 auto& w = weights[i];
@@ -387,8 +447,8 @@ void Terrain::erode(int drops, uint32_t seed) {
         h = std::clamp(h, -highest, highest);
 }
 void Terrain::paintBySlope() {
-    float step = size / cells, bottom = *std::min_element(heights.begin(), heights.end()), top = *std::max_element(heights.begin(), heights.end());
-    auto at = [&](int x, int z) { return heights[size_t(std::clamp(z, 0, cells)) * (cells + 1) + std::clamp(x, 0, cells)]; };
+    float step = size / cells, bottom = extent().first, top = extent().second;
+    auto at = [&, from = heights](int x, int z) { return from[size_t(std::clamp(z, 0, cells)) * (cells + 1) + std::clamp(x, 0, cells)]; };
     for (int z = 0; z <= cells; z++)
         for (int x = 0; x <= cells; x++) {
             float slope = std::hypot(at(x + 1, z) - at(x - 1, z), at(x, z + 1) - at(x, z - 1)) / (2 * step);

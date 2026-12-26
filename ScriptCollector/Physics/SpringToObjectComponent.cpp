@@ -35,5 +35,5 @@ Script script({.name = "SpringToObjectComponent",
                           {"length", 0, 0, 1000, false, "Meters at which it does not pull yet"}},
                .needs = ComponentType::Needs::Solid,
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

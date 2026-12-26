@@ -93,6 +93,84 @@ size_t Interface::focused() const {
             return p.object;
     return SIZE_MAX;
 }
+static std::string textOf(const Control& c, const std::map<std::string, float>& kept) { return fillText(c.said.empty() ? c.settings.text : c.said, kept); }
+std::string nameOf(const std::vector<Interface::Place>& all, const Interface::Place& one, const std::map<std::string, float>& kept) {
+    using Kind = Control::Kind;
+    const bool own = one.control->kind == Kind::Button || one.control->kind == Kind::Toggle;
+    if (auto text = textOf(*one.control, kept); own && !text.empty())
+        return text;
+    std::string best;
+    float least = INFINITY;
+    for (auto& p : all) {
+        if (p.canvas != one.canvas || (p.control->kind != Kind::Text && p.control->kind != Kind::Image))
+            continue;
+        const auto text = textOf(*p.control, kept);
+        if (text.empty())
+            continue;
+        const float x = p.x + p.w / 2, y = p.y + p.h / 2, away = one.x - p.x, up = one.y - p.y;
+        float far_ = INFINITY;
+        if (x >= one.x && x <= one.x + one.w && y >= one.y && y <= one.y + one.h)
+            far_ = 0;
+        else if (one.control->kind == Kind::Button)
+            continue;
+        else if (y >= one.y - one.h / 2 && y <= one.y + one.h * 1.5f && away > 0) // Beside it.
+            far_ = 1 + away;
+        else if (up > 0 && up < 3 * std::max(one.h, p.h) && p.x < one.x + one.w && p.x + p.w > one.x) // Above it.
+            far_ = 10000 + up;
+        if (far_ < least)
+            least = far_, best = text;
+    }
+    return best;
+}
+MenuWords Interface::words(const std::map<std::string, float>& kept, const std::function<std::string(const std::string&)>& say) const {
+    using Kind = Control::Kind;
+    MenuWords out;
+    if (!top)
+        return out;
+    std::vector<const Place*> all;
+    for (auto& p : shown)
+        if (p.canvas == top)
+            all.push_back(&p);
+        else if (p.control == top)
+            out.page = std::to_string(p.object);
+    std::ranges::stable_sort(all, [](auto* a, auto* b) { return a->y != b->y ? a->y < b->y : a->x < b->x; });
+    if (out.page.empty())
+        out.page = "menu";
+    std::set<std::string> names; // They are said with their parts.
+    for (auto* p : all) {
+        if (p->control->kind < Kind::Button)
+            continue;
+        auto name = nameOf(shown, *p, kept);
+        names.insert(name), out.of++;
+        if (p->control != focus)
+            continue;
+        auto& c = *p->control;
+        const auto& text = c.settings.text;
+        out.at = out.of;
+        const char* kinds[]{"", "", "", "button", "slider", "switch", "line to write"};
+        out.kind = say(kinds[size_t(c.kind)]);
+        out.name = !name.empty() ? name : text.starts_with("setting.") ? text.substr(8) : c.kind != Kind::Button && !text.empty() ? text : std::exchange(out.kind, {}); // Better than nothing.
+        if (c.kind == Kind::Slider)
+            out.value = std::max(std::abs(c.of("low")), std::abs(c.of("high"))) <= 1 ? std::format("{:.0f} %", c.value * 100) : std::format("{:g}", std::round(double(c.value) * 100) / 100);
+        if (c.kind == Kind::Toggle)
+            out.value = say(c.value > 0 ? "On" : "Off");
+        if (c.kind == Kind::Entry)
+            out.value = c.typed;
+    }
+    for (auto* p : all)
+        if (p->control->kind < Kind::Button && p->x < p->cut[2] && p->y < p->cut[3] && p->x + p->w > p->cut[0] && p->y + p->h > p->cut[1])
+            if (auto text = textOf(*p->control, kept); !text.empty() && !names.contains(text))
+                out.texts.push_back(std::move(text));
+    return out;
+}
+std::vector<std::string> Interface::hints(const std::map<std::string, float>& kept) const {
+    std::vector<std::string> out;
+    for (auto& p : shown)
+        if (p.control->loose && p.canvas != top && p.control->kind == Control::Kind::Text)
+            if (auto text = textOf(*p.control, kept); std::ranges::any_of(withoutDigits(text), [](unsigned char c) { return c >= 128 || std::isalpha(c); }))
+                out.push_back(std::move(text));
+    return out;
+}
 Control part(const char* type, std::string text, std::map<std::string, float> values) {
     Component c{type, {}};
     for (auto& f : findComponent(type)->fields)
@@ -103,6 +181,57 @@ Control part(const char* type, std::string text, std::map<std::string, float> va
     Control out(c);
     out.loose = true;
     return out;
+}
+void Control::type(const std::string& letters) {
+    bool cut = false;
+    for (char c : letters) {
+        const bool begins = (c & 0xc0) != 0x80;
+        if (c == '\b') {
+            while (!typed.empty() && (typed.back() & 0xc0) == 0x80)
+                typed.pop_back();
+            if (!typed.empty())
+                typed.pop_back();
+            changed = true;
+        } else if (uint8_t(c) >= 32 && c != 127 && (begins ? lettersIn(typed) < size_t(of("most")) : !cut))
+            typed += c, changed = true, cut = false;
+        else if (begins)
+            cut = true; // The rest of this letter does not fit either.
+    }
+}
+ScreenTouches::ScreenTouches(std::vector<std::pair<size_t, Control*>> all) : controls(std::move(all)) {
+    for (auto& [object, c] : controls)
+        before.push_back({c->value, c->clicks, c->changed, c->open, c->closed, c->typed});
+}
+std::vector<ScreenTouch> ScreenTouches::take(const std::string& letters) {
+    std::vector<ScreenTouch> out;
+    for (size_t i = 0; i < controls.size(); i++) {
+        auto& [object, c] = controls[i];
+        auto& b = before[i];
+        if (c->settings.text.starts_with("setting.") || (c->value == b.value && c->clicks == b.clicks && c->open == b.open && c->closed == b.closed && c->typed == b.typed)) // Settings are of this player alone.
+            continue;
+        ScreenTouch t{.object = object, .clicks = c->clicks - b.clicks, .value = c->value, .open = c->open, .closed = c->closed};
+        t.typed = c->typed == b.typed ? "" : letters;
+        for (size_t k = i; k-- > 0 && controls[k].first == object;)
+            t.place += 1;
+        out.push_back(std::move(t));
+        c->value = b.value, c->clicks = b.clicks, c->changed = b.changed, c->open = b.open, c->closed = b.closed, c->typed = b.typed;
+    }
+    return out;
+}
+void touch(const std::vector<std::pair<size_t, Control*>>& controls, const ScreenTouch& t) {
+    auto it = std::ranges::find(controls, t.object, [](auto& c) { return c.first; });
+    if (it == controls.end() || size_t(controls.end() - it) <= t.place || it[ptrdiff_t(t.place)].first != t.object)
+        return; // It went away in the meantime.
+    auto& c = *it[ptrdiff_t(t.place)].second;
+    c.clicks += t.clicks;
+    if (c.kind == Control::Kind::Slider && t.value != c.value)
+        c.value = std::clamp(t.value, std::min(c.of("low"), c.of("high")), std::max(c.of("low"), c.of("high"))), c.changed = true;
+    if (c.kind == Control::Kind::Toggle)
+        c.value = t.value > 0 ? 1.f : 0.f;
+    if (c.kind == Control::Kind::Canvas)
+        c.open = t.open, c.closed = t.closed;
+    if (c.kind == Control::Kind::Entry)
+        c.type(t.typed);
 }
 std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::function<int(size_t)>& parent, const std::map<std::string, float>& kept,
                                           const ScreenInput& in, float width, float height) {
@@ -228,7 +357,7 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
     std::vector<std::pair<Box, Place>> all;
     for (auto& [object, c] : controls)
         if (auto b = first[object] == c ? boxOf(object) : inside(object, *c); b.canvas && b.canvas->strength() + float(b.canvas->shown()) > 0)
-            all.push_back({b, {object, c, b.x, b.y, b.w, b.h, b.scale, b.cut}});
+            all.push_back({b, {object, c, b.x, b.y, b.w, b.h, b.scale, b.cut, b.canvas}});
     std::stable_sort(all.begin(), all.end(), [](auto& a, auto& b) {
         const float x = a.first.canvas->of("order"), y = b.first.canvas->of("order");
         return x != y ? x < y : a.first.path < b.first.path;
@@ -296,7 +425,6 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
         to = std::clamp(whole(c) ? std::round(to) : to, low, high);
         c.changed |= to != c.value, c.value = to;
     };
-    bool cut = false;
     auto step = [&](int by) {
         auto it = std::find_if(list.begin(), list.end(), [&](auto* p) { return p->control == focus; });
         if (it != list.end())
@@ -313,20 +441,7 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
     }
     wasDown = in.down;
     if (focus && focus->kind == Kind::Entry)
-        for (char c : in.typed) {
-            auto& t = focus->typed;
-            const bool begins = (c & 0xc0) != 0x80;
-            if (c == '\b') {
-                while (!t.empty() && (t.back() & 0xc0) == 0x80)
-                    t.pop_back();
-                if (!t.empty())
-                    t.pop_back();
-                focus->changed = true;
-            } else if (uint8_t(c) >= 32 && c != 127 && (begins ? lettersIn(t) < size_t(focus->of("most")) : !cut))
-                t += c, focus->changed = true, cut = false;
-            else if (begins)
-                cut = true; // The rest of this letter does not fit either.
-        }
+        focus->type(in.typed);
     if (in.along)
         step(in.along);
     if (in.across && focus)
@@ -541,7 +656,7 @@ std::vector<ComponentType> screenTypes() {
              Needs::Nothing, make, ""},
             {"Image", "A picture, or a colored box without a file. Below a Canvas.", with(400, 300, {{"corner", 0, 0, 1000, false, "Round corners, for a box"}, {"arrange", 0, 0, 3, true, "Puts what is in it in order. 0 no, 1 one below the other, 2 side by side, 3 in columns. What fills shares the rest."},
                                                                           {"gap", 8, 0, 1000, false, "With arrange: between them and at the edge"}, {"columns", 3, 1, 50, true, "With arrange 3"},
-                                                                          {"scroll", 0, 0, 1, true, "A list: what is below it is cut at its edges, and moves with the wheel and the arrow keys. While you edit, all of it shows"}}), Needs::Nothing, make, ".png"},
+                                                                          {"scroll", 0, 0, 1, true, "A list: what is below it is cut at its edges, and moves with the wheel and the arrow keys. While you edit, all of it shows"}}), Needs::Nothing, make, ".png", true},
             {"Text", "Words. {coins} shows the kept number coins, and {setting.sound%} shows one in percent. Below a Canvas.",
              with(400, 40, {size, {"align", 0, 0, 2, true, "0 left, 1 middle, 2 right"}}), Needs::Nothing, make, "", true},
             {"Button", "Turns a channel on when the player clicks it. In a Canvas with menu on.",

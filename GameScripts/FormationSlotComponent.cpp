@@ -58,5 +58,5 @@ Script script({.name = "FormationSlotComponent",
                .needs = ComponentType::Needs::Still,
                .make = makeBehaviour<Code>,
                .text = true,
-               .walks = true});
+               .walks = true, .names = true});
 }

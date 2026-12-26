@@ -98,5 +98,5 @@ Script script({.name = "GridPlacementComponent",
                           {"channel", 0, 0, 64, true, "Only while this channel is on. 0: always"},
                           {"copies", 0, 0, 2000, true, "Makes copies until there are this many. 0: only those in the level"}},
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

@@ -73,11 +73,11 @@ A terrain can have up to 200,000 plants: copies of a few objects that stand on t
 
 ## Limits
 
-- A side has 32, 64, 128 or 256 cells, and 8 to 4096 m. A large field with few cells has coarse ground.
+- A side has 32, 64, 128, 256, 512, 1024 or 2048 cells, and 8 to 4096 m. A large field with few cells has coarse ground.
 - Terrain cannot have caves or overhangs. Make a hole, and use a model with an exact mesh shape for these.
 - Terrain cannot be dynamic or a trigger.
-- The whole field is drawn with full detail at each distance.
-- The heights are in the level file. A field with 256 cells adds about 1.2 MB.
+- Far parts of the field have fewer triangles.
+- The heights are in the level file. A field with 256 cells adds about 1.2 MB, and one with 2,048 cells about 12 MB.
 - An older build of Studio cannot open a level with terrain or plants.
 - A solid trunk always stands straight up. **Overlays → Colliders** shows the trunks that are less than 40 m from the eye.
 - An older build of Studio cannot open a level with solid plants.

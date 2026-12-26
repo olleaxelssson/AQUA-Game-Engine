@@ -33,5 +33,5 @@ Script script({.name = "StretchBetweenComponent",
                .fields = {{"thick", .1f, .001f, 100, false, "Meters"}},
                .needs = ComponentType::Needs::Still,
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

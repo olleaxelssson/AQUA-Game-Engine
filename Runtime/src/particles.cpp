@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <atomic>
 #include <bx/math.h>
 #include <engine/component.hpp>
 #include <engine/math.hpp>
@@ -12,12 +13,24 @@ Emitter::Emitter(const Component& c, unsigned seed) : random(seed + 1) {
     from = {get("red"), get("green"), get("blue")}, to = {get("end_red"), get("end_green"), get("end_blue")};
     opacity = get("opacity"), endOpacity = get("end_opacity"), seconds = get("seconds"), loop = get("loop") > 0;
     most = size_t(get("most"));
+    swirl = get("swirl") * pi / 180, wind = Vec3{std::sin(get("wind_turn") * pi / 180), 0, std::cos(get("wind_turn") * pi / 180)} * get("wind");
+    if (get("card") > 0) {
+        static std::atomic<uint64_t> count = 0;
+        shown.cloud = Particles::Cloud{++count, 0, 0, std::min(most, Particles::mostInCloud), gravity, drag, swirl, life, vary, speed, cone, radius, bounce, get("solid") > 0, wind, {}, from, to, opacity, endOpacity, size, grow, turn};
+    } else
+        most = std::min<size_t>(most, 5000);
     shown.texture = c.file, shown.glow = get("glow"), shown.stretch = get("stretch"), trail = get("trail");
 }
 void Emitter::step(float dt, const Matrix& pose, bool on, const Wall& wall) {
     std::erase_if(all, [&](auto& p) { return (p.age += dt) >= p.life; });
+    const Vec3 middle{pose.m[12], pose.m[13], pose.m[14]}, up = unit(Vec3{pose.m[4], pose.m[5], pose.m[6]});
+    auto swirled = [&, c = std::cos(swirl * dt), s = std::sin(swirl * dt)](Vec3 v) { return v * c + cross(up, v) * s + up * (dot(up, v) * (1 - c)); };
+    if (shown.cloud)
+        shown.cloud->clock += dt, shown.cloud->pose = pose;
     for (auto& p : all) {
-        p.velocity = (p.velocity + Vec3{0, -gravity * dt, 0}) * std::exp(-drag * dt);
+        p.velocity = (p.velocity + Vec3{0, -gravity * dt, 0} - wind) * std::exp(-drag * dt) + wind;
+        if (swirl != 0)
+            p.velocity = swirled(p.velocity), p.position = middle + swirled(p.position - middle);
         // A ray for each particle in each step would be slow, so one tells about the next tenth of a second.
         if (constexpr float ahead = .1f; wall && (p.look -= dt) <= 0) {
             const auto way = p.velocity + Vec3{0, -gravity * ahead / 2, 0};
@@ -45,6 +58,10 @@ void Emitter::step(float dt, const Matrix& pose, bool on, const Wall& wall) {
     auto next = [&] { return float(random() % 65536) / 65536; };
     auto some = [&](float v) { return v * (1 + vary * (next() * 2 - 1)); };
     auto add = [&] {
+        if (shown.cloud) {
+            shown.cloud->born++;
+            return;
+        }
         if (all.size() >= most)
             return;
         // Even over the part of a ball around the object's up, and over a flat ring on its ground.

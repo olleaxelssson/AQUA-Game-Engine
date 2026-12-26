@@ -15,6 +15,7 @@ struct Code : Behaviour {
         world->move(self, home + Vec3{0, up, 0}, world->object(self).transform.rotation);
     }
     void touch(size_t other, bool began) override {}
+    void inspect(Values& v) override { v("time", time), v("home", home); }
 };
 Script script({"Sample",
                "Goes up and down",

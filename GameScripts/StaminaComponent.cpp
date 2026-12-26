@@ -26,6 +26,7 @@ struct Code : Behaviour {
             world->boost({1, how.speed / how.run, 1, 1});
     }
     std::vector<float> save() const override { return {float(tired)}; }
+    void inspect(Values& v) override { v("tired", tired); }
     void load(const std::vector<float>& v) override { tired = v.at(0) > 0; }
 };
 Script script({"StaminaComponent",

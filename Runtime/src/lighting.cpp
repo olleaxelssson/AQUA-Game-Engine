@@ -1,11 +1,14 @@
 #include "internal.hpp"
 #include "compress.hpp"
 #include "occlusion.hpp"
+#include <execution>
 #include <engine/animation.hpp>
 #include <engine/bounce.hpp>
 #include <engine/flat.hpp>
 #include <engine/log.hpp>
+#include <engine/shading.hpp>
 #include <engine/surface.hpp>
+#include <engine/voxels.hpp>
 #include <engine/graph.hpp>
 #include <bgfx/bgfx.h>
 #include <bx/math.h>
@@ -331,12 +334,12 @@ struct Lighting::Data : Kept {
         const auto nearRooms = roomsOf(level, poses, cam.eye);
         auto same = [](const Room& a, const Room& b) { return length(a.low - b.low) + length(a.high - b.high) < .01f; };
         for (auto& r : nearRooms)
-            if (auto it = litRooms.find(r.object); it != litRooms.end() && !same(it->second.of, r))
+            if (auto it = litRooms.find(r.object); it != litRooms.end() && !same(it->second.of, r) && !(r.outdoors && it->second.of.outdoors)) // That one stays until the next is ready.
                 litRooms.erase(it);
         if (jobs && !nearRooms.empty() && !roomJob.valid() && !(envJob.valid() && !envMade)) {
             const Room* next = nullptr;
             for (auto& r : nearRooms)
-                if (!next && !litRooms.contains(r.object))
+                if (auto it = litRooms.find(r.object); !next && (it == litRooms.end() || !same(it->second.of, r)))
                     next = &r;
             uint64_t state = 0;
             auto stateOf = [&](const Room& r) { return roomState(r, level, poses, lights) ^ std::hash<std::string>{}(envKey); };
@@ -371,7 +374,7 @@ struct Lighting::Data : Kept {
         for (size_t k = 0; k < roomsIn.size(); k++) {
             auto& [room, light, a, b, c] = litRooms.at(roomsIn[k].first);
             const size_t nx = size_t(light.size[0]), ny = size_t(light.size[1]), nz = size_t(light.size[2]);
-            const float low[]{room.low.x, room.low.y, room.low.z, float(slice)}, high[]{room.high.x, room.high.y, room.high.z, light.mirror.empty() ? 0.f : 1.f}, grid[]{float(nx), float(ny), float(nz), 0};
+            const float low[]{room.low.x, room.low.y, room.low.z, float(slice)}, high[]{room.high.x, room.high.y, room.high.z, room.outdoors ? 2.f : light.mirror.empty() ? 0.f : 1.f}, grid[]{float(nx), float(ny), float(nz), 0};
             std::copy(low, low + 4, roomLow[k]), std::copy(high, high + 4, roomHigh[k]), std::copy(grid, grid + 4, roomGrid[k]);
             const size_t blurs = light.mirror.empty() ? 0 : RoomLight::blurs;
             texels.resize((slice + nz + blurs) * w * h * 4);
@@ -506,7 +509,7 @@ struct Lighting::Data : Kept {
         bool operator()(const Material* a, const Material* b) const {
             auto all = [](const Material& m) {
                 return std::tie(m.metallic, m.emissive.r, m.emissive.g, m.emissive.b, m.normalScale, m.occlusionStrength, m.uneven, m.scatter, m.specular, m.coat, m.sheen, m.grain,
-                                m.film, m.depth, m.detail, m.sides, m.capture, m.roots, m.moss, m.shades, m.cutout, m.texture, m.surface, m.normal, m.occlusion, m.emission);
+                                m.film, m.depth, m.detail, m.sides, m.capture, m.roots, m.moss, m.shades, m.cutout, m.dial1, m.dial2, m.dial3, m.dial4, m.texture, m.surface, m.normal, m.occlusion, m.emission, m.graph);
             };
             return a != b && all(*a) < all(*b);
         }
@@ -517,9 +520,8 @@ struct Lighting::Data : Kept {
         const Impostor* impostor = nullptr;
         const Material* material = nullptr; // Not set for shadows, apart from those with holes.
         bool fading = false; // A mesh that comes or goes.
-        int cell = 0; // Which part of the world, when there are more lights than one thing can have.
         bool operator<(const Look& o) const {
-            auto first = [](const Look& l) { return std::tie(*l.model, l.level, l.impostor, l.fading, l.cell); };
+            auto first = [](const Look& l) { return std::tie(*l.model, l.level, l.impostor, l.fading); };
             if (material == o.material || first(*this) != first(o))
                 return first(*this) < first(o);
             if (!material || !o.material)
@@ -528,7 +530,84 @@ struct Lighting::Data : Kept {
         }
     };
     static bool hasHoles(const Material& m) { return m.cutout > 0 && !m.texture.empty(); }
-    static const Material* holesOf(const Material& m) { return hasHoles(m) ? &m : nullptr; }
+    // The shaders of a surface that somebody made, see shading.hpp.
+    struct Own {
+        std::map<std::string, bgfx::ProgramHandle> programs; // lit, many and skin, and the same with " depth".
+        bool changes = false; // It has holes, or its corners move: then depth and shadows need its shaders too.
+        std::filesystem::file_time_type times[2]; // Of the graph and of the shaders.
+    };
+    std::map<std::string, Own> owns;
+    std::set<std::string> oldOwns; // See oldSurfaces().
+    std::filesystem::path shaderFolder;
+    bx::Vec3 watcher{0, 0, 0}; // The eye of this picture.
+    static std::array<std::filesystem::file_time_type, 2> ownTimes(const std::string& file) {
+        std::error_code ec;
+        const auto a = std::filesystem::last_write_time(file, ec), b = std::filesystem::last_write_time(madeSurface(file), ec);
+        return {a, b};
+    }
+    void loadOwn(const std::string& file) {
+        auto [it, fresh] = owns.try_emplace(file);
+        if (!fresh)
+            return;
+        auto& own = it->second;
+        const auto times = ownTimes(file);
+        own.times[0] = times[0], own.times[1] = times[1];
+        const auto type = bgfx::getRendererType();
+        const std::string api = type == bgfx::RendererType::Vulkan ? "spirv" : type == bgfx::RendererType::OpenGL ? "glsl" : "dxbc";
+        try {
+            const auto made = MadeSurface::load(file, shaderFolder, api);
+            if (!made.now)
+                oldOwns.insert(file);
+            if (made.shaders.empty())
+                return;
+            own.changes = made.holes || made.moves;
+            auto from = [](const std::string& bytes) {
+                auto h = bgfx::createShader(bgfx::copy(bytes.data(), uint32_t(bytes.size())));
+                if (!bgfx::isValid(h))
+                    throw std::runtime_error("Invalid shader");
+                return h;
+            };
+            for (std::string vertex : {"lit", "many", "skin"})
+                for (std::string depth : {"", " depth"}) {
+                    auto h = bgfx::createProgram(from(made.moves ? made.shaders.at("vs_" + vertex) : readFile(shaderFolder / api / ("vs_" + vertex + ".bin"))), from(made.shaders.at(depth.empty() ? "fs" : "fs_depth")), true);
+                    if (!bgfx::isValid(h))
+                        throw std::runtime_error("Shader link failed");
+                    own.programs[vertex + depth] = h;
+                }
+        } catch (const std::exception& e) {
+            warn("assets", "The surface {} does not show: {}", file, e.what());
+            freeOwn(own);
+            oldOwns.insert(file);
+        }
+    }
+    static void freeOwn(Own& own) {
+        for (auto& [name, h] : own.programs)
+            bgfx::destroy(h);
+        own.programs.clear(), own.changes = false;
+    }
+    const Own* ownOf(const Material& m) const {
+        if (m.graph.empty())
+            return nullptr;
+        auto it = owns.find(m.graph);
+        return it == owns.end() || it->second.programs.empty() ? nullptr : &it->second;
+    }
+    void setOwn(const Material& m, bool depth) const { // depth: also the pictures, which the scene pass sets itself.
+        const float v[8]{m.dial1, m.dial2, m.dial3, m.dial4, float(std::fmod(air.seconds, 4096.)), watcher.x, watcher.y, watcher.z};
+        bgfx::setUniform(uniform.at("u_own"), v, 2);
+        if (!depth)
+            return;
+        auto picture = [&](uint8_t slot, const char* name, const std::string& key, const char* fallback) {
+            auto it = images.find(key);
+            bgfx::setTexture(slot, uniform.at(name), it != images.end() ? it->second : images.at(fallback));
+        };
+        picture(0, "s_base", m.texture, ""), picture(2, "s_normal", m.normal.empty() ? "@normal" : m.normal, "@normal"), picture(3, "s_surface", m.surface, "");
+        picture(4, "s_occlusion", m.occlusion, ""), picture(5, "s_emission", m.emission, "");
+    }
+    // The material, when a shadow or the depth of the thing is not only that of its triangles.
+    const Material* holesOf(const Material& m) const {
+        auto* own = ownOf(m);
+        return hasHoles(m) || (own && own->changes) ? &m : nullptr;
+    }
     void setCut(const Material& m) const { // For the shaders with cut.sh.
         const bool holes = hasHoles(m);
         const float v[4]{holes ? m.cutout : 0};
@@ -558,6 +637,7 @@ struct Lighting::Data : Kept {
     using Batches = std::map<Look, std::vector<Instance>>;
     // The frame being rendered: what the camera sees and what casts into each cascade. Without terrain and dynamic meshes.
     Batches seen, casters[3];
+    std::vector<size_t> ownCasters; // Terrain, roads and meshes that move: each on its own.
     // Shadow maps of lights beside the sun, and the view from above that keeps rain out of buildings: squares in one atlas.
     static constexpr int lampSide = 4, lampMaps = lampSide * lampSide;
     int lampSize = 512; // Of one, 1024 with the highest level of GraphicsSettings::lamps.
@@ -566,7 +646,7 @@ struct Lighting::Data : Kept {
     std::vector<Matrix> lampVP;
     std::vector<std::pair<bx::Vec3, float>> lampAt; // The place and reach of each map's light.
     std::vector<Batches> lampCasters;
-    static constexpr size_t mostLights = 128, mostShine = 16; // In a picture, and on one thing.
+    static constexpr size_t mostLights = 1024, mostShine = 16; // In a picture, and as uniforms: see blockLights.
     int lampFirst[mostLights]{};    // The first map of each light, plus 1. 0: no shadows.
     float lampReach[mostLights]{};  // Meters.
     int roof = -1;          // The map for rain.
@@ -575,6 +655,7 @@ struct Lighting::Data : Kept {
     std::span<const std::pair<size_t, const Component*>> glassNow; // The part of `glass` that Mode::Glass draws.
     std::vector<std::pair<size_t, const Component*>> panes; // All glass that the sun shines through, and the map of what it leaves of the light.
     bgfx::FrameBufferHandle paneMap = BGFX_INVALID_HANDLE;   // Made at the first use.
+    bool lampPanes = false; // Glass is between a lamp and something.
     bool tinted = false;                                     // It is of this picture.
     bool after = false; // Something is, so particles are too.
     std::vector<size_t> others; // Of those: terrain, changing meshes, and meshes that still load. They are not in seen.
@@ -589,9 +670,20 @@ struct Lighting::Data : Kept {
         bgfx::TextureHandle colors = BGFX_INVALID_HANDLE; // Of a stand-in.
         std::future<StandIn> job;
         Matrix place; // For this picture.
+        struct Chunk { // Of the ground of a Voxels.
+            Voxels::Mesh mesh;
+            Bounds bounds{};
+            bgfx::VertexBufferHandle buffer = BGFX_INVALID_HANDLE;
+        };
+        std::vector<Chunk> chunks;
+        bool shows() const { return bgfx::isValid(buffer) || !chunks.empty(); }
     };
     std::map<size_t, Laid> laid; // By object.
+    std::map<size_t, std::shared_ptr<const Voxels>> dug; // From Lighting::voxels.
     static void release(Laid& l) {
+        for (auto& c : l.chunks)
+            if (bgfx::isValid(c.buffer))
+                bgfx::destroy(c.buffer);
         if (bgfx::isValid(l.buffer))
             bgfx::destroy(l.buffer);
         if (bgfx::isValid(l.colors))
@@ -610,6 +702,39 @@ struct Lighting::Data : Kept {
         if (!bgfx::isValid(l.buffer))
             throw std::runtime_error("Mesh upload failed");
     }
+    void updateVoxels(Laid& l, const Level& level, std::span<const Matrix> poses, size_t i) {
+        const auto whole = wholeOf(level, level.objects[i]) ? size_t(level.objects[i].parent) : i;
+        const auto part = size_t(std::clamp(Voxels::part(level.objects[i]), 0, Voxels::kinds - 1));
+        l.place = Voxels::place(poses[whole]);
+        std::shared_ptr<const Voxels> now;
+        if (auto it = dug.find(whole); it != dug.end())
+            now = it->second;
+        else
+            try {
+                now = Voxels::of(level.objects[whole]);
+            } catch (const std::exception&) { // Too many cells: Components and the Inspector say so.
+            }
+        const size_t count = now ? now->pieces.size() : 0;
+        for (size_t k = count; k < l.chunks.size(); k++)
+            if (bgfx::isValid(l.chunks[k].buffer))
+                bgfx::destroy(l.chunks[k].buffer), uploads++;
+        l.chunks.resize(count);
+        for (size_t k = 0; k < count; k++) {
+            auto& c = l.chunks[k];
+            auto& mesh = now->pieces[k][part];
+            if (c.mesh == mesh)
+                continue;
+            if (bgfx::isValid(c.buffer))
+                bgfx::destroy(c.buffer);
+            c = {.mesh = mesh}, uploads++;
+            if (!mesh)
+                continue;
+            c.bounds = boundsOf(*mesh);
+            c.buffer = bgfx::createVertexBuffer(bgfx::copy(mesh->data(), uint32_t(mesh->size() * sizeof(LitVertex))), layout);
+            if (!bgfx::isValid(c.buffer))
+                throw std::runtime_error("Mesh upload failed");
+        }
+    }
     void updateLaid(const Level& level, std::span<const Matrix> poses, const Camera& cam) {
         std::erase_if(laid, [&](auto& l) {
             if (l.first < level.objects.size() && (l.second.file.empty() ? followsPath(level.objects[l.first]) : farOf(level.objects[l.first])))
@@ -625,7 +750,9 @@ struct Lighting::Data : Kept {
             auto& o = level.objects[i];
             if (o.components.empty())
                 continue;
-            if (followsPath(o))
+            if (findComponent(o, "Voxels"))
+                updateVoxels(laid[i], level, poses, i);
+            else if (followsPath(o))
                 roads.push_back(i), points.emplace_back();
             else if (auto* c = farOf(o))
                 updateStandIn(laid[i], c->file, poses[i]);
@@ -712,12 +839,93 @@ struct Lighting::Data : Kept {
     std::map<size_t, Worn> worn; // By object.
     Air air;
     std::vector<Particles> particles;
+    struct Moved { // The particles of one Particles::Cloud: where they are and how fast, twice. One is read while the other is written.
+        bgfx::TextureHandle state[2][2];
+        bgfx::FrameBufferHandle to[2];
+        uint16_t rows;
+        int now = 0;
+        bool fresh = true;
+        uint64_t born = 0;
+        double clock = 0;
+    };
+    std::map<uint64_t, Moved> clouds;
+    bgfx::VertexBufferHandle cloudCorners = BGFX_INVALID_HANDLE;
+    bgfx::IndexBufferHandle cloudOrder = BGFX_INVALID_HANDLE;
+    static void release(Moved& m) {
+        for (int k : {0, 1}) {
+            bgfx::destroy(m.to[k]);
+            for (auto t : m.state[k])
+                bgfx::destroy(t);
+        }
+    }
+    // One step for each cloud that had time since the last one. depth: of the scene, for solid ones, or an invalid one.
+    void moveClouds(uint16_t view, const Camera& cam, const Matrix& look, const Matrix& proj, uint16_t w, uint16_t h, bgfx::TextureHandle depth) {
+        for (auto& p : particles) {
+            if (!p.cloud)
+                continue;
+            auto& c = *p.cloud;
+            auto it = clouds.find(c.id);
+            if (it == clouds.end()) {
+                Moved m;
+                m.rows = uint16_t((std::min(c.most, Particles::mostInCloud) + 511) / 512);
+                for (int k : {0, 1}) {
+                    for (auto& t : m.state[k])
+                        t = bgfx::createTexture2D(512, m.rows, false, 1, bgfx::TextureFormat::RGBA32F, BGFX_TEXTURE_RT | BGFX_SAMPLER_POINT | BGFX_SAMPLER_UVW_CLAMP);
+                    m.to[k] = bgfx::createFrameBuffer(2, m.state[k]);
+                    if (!bgfx::isValid(m.to[k]))
+                        throw std::runtime_error("No memory for particles on the graphics card");
+                }
+                it = clouds.emplace(c.id, m).first;
+            }
+            auto& m = it->second;
+            const double gone = c.clock - m.clock;
+            if (gone <= 0 && !m.fresh)
+                continue;
+            const auto most = std::min(c.most, Particles::mostInCloud);
+            const auto fresh = std::min<uint64_t>(c.born - m.born, most);
+            const float cosine = std::cos(c.cone);
+            const auto& at = c.pose.m;
+            const Vec3 x = unit(Vec3{at[0], at[1], at[2]}), y = unit(Vec3{at[4], at[5], at[6]}), z = unit(Vec3{at[8], at[9], at[10]});
+            const float values[8][4]{
+                {float(std::min(gone, .1)), float((c.born - fresh) % most), float(fresh), float(most)},
+                {float(std::min<double>(gone, c.life)), c.gravity, c.drag, c.swirl},
+                {c.wind.x, c.wind.y, c.wind.z, float(c.born % 4093)},
+                {c.life, c.vary, c.speed, cosine},
+                {x.x, x.y, x.z, c.radius},
+                {y.x, y.y, y.z, c.bounce},
+                {z.x, z.y, z.z, c.solid && bgfx::isValid(depth) ? 1.f : 0.f},
+                {at[12], at[13], at[14], m.fresh ? 1.f : 0.f}};
+            const int next = 1 - m.now;
+            bgfx::setViewName(view, "Particles on the card");
+            bgfx::setViewFrameBuffer(view, m.to[next]);
+            bgfx::setViewRect(view, 0, 0, 512, m.rows);
+            bgfx::setViewClear(view, BGFX_CLEAR_NONE);
+            bgfx::setViewTransform(view, look.m, proj.m);
+            bgfx::setUniform(uniform.at("u_cloud"), values, 8);
+            const auto* caps = bgfx::getCaps();
+            const float info[]{caps->originBottomLeft ? 1.f : -1.f, caps->homogeneousDepth ? 1.f : 0.f, 1.f / float(w), 1.f / float(h)}, eye[]{cam.eye.x, cam.eye.y, cam.eye.z, 0};
+            bgfx::setUniform(uniform.at("u_shadowInfo"), info), bgfx::setUniform(uniform.at("u_eyeRough"), eye);
+            bgfx::setTexture(0, uniform.at("s_tex0"), m.state[m.now][0]);
+            bgfx::setTexture(1, uniform.at("s_tex1"), m.state[m.now][1]);
+            bgfx::setTexture(2, uniform.at("s_visible"), bgfx::isValid(depth) ? depth : images.at(""), BGFX_SAMPLER_POINT | BGFX_SAMPLER_UVW_CLAMP);
+            bgfx::setVertexBuffer(0, screen);
+            bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A);
+            bgfx::submit(view++, post.at("cloud"));
+            m.now = next, m.fresh = false, m.born = c.born, m.clock = c.clock;
+        }
+    }
     std::vector<Sprites> sprites;
     std::vector<Light> lamps, lights; // Of the objects for the next picture, and all lights of this one.
     bgfx::VertexBufferHandle drops = BGFX_INVALID_HANDLE;
     static constexpr int mostDrops = 12000;
     bgfx::TextureHandle tracks = BGFX_INVALID_HANDLE; // Air::tracks.
     std::array<uint32_t, Tracks::tiles * Tracks::tiles> tracksSeen{};
+    struct Rings {
+        bgfx::TextureHandle map;
+        uint32_t seen;
+        float x, z; // The middle.
+    };
+    std::map<size_t, Rings> rings; // By the object with the Water, see Air::ripples.
     static constexpr float rainWidth = 24, roofWidth = 40; // Meters around the camera.
     Jobs* jobs = nullptr; // Of the last request.
     std::filesystem::file_time_type envTime{}; // Of the file of the last environment.
@@ -739,6 +947,9 @@ struct Lighting::Data : Kept {
         envJob = jobs->run([file = level.environment, z = level.zenith, h = level.horizon, g = level.ground, turn = level.turn] { return buildEnvironment(file, z, h, g, turn); });
         nextSky.reset();
     }
+    float held = 60, drawn = 1; // Frames per second to hold, and the part of the width and height that is drawn.
+    DrawnSize pace;
+    int64_t paced = 0;
     std::optional<Level> nextSky; // Waits for the sky that is being built. Only its environment and colors are set.
     bool builds() const { return envJob.valid() && !(envJobKey.starts_with("@sky") && bgfx::isValid(env)); } // Something to wait for.
     void gatherLights(const Level& level, const Camera& cam) {
@@ -748,6 +959,8 @@ struct Lighting::Data : Kept {
         std::stable_sort(lamps.begin(), lamps.end(), [&](auto& a, auto& b) { return away(a) < away(b); });
         lights.insert(lights.end(), lamps.begin(), lamps.begin() + std::min(lamps.size(), mostLights - lights.size()));
         lamps.clear();
+        if (lights.size() > mostShine)
+            std::ranges::stable_partition(lights, [](auto& l) { return l.type == Light::Type::Directional; });
         if (graphics.lamps > 1 || level.plane != Plane::None) // A dark 2D level needs its lamps.
             return;
         std::ranges::stable_sort(lights, {}, away);
@@ -755,6 +968,134 @@ struct Lighting::Data : Kept {
         lights.resize(std::min(lights.size(), size_t(end) + (graphics.lamps ? 32 : 0)));
         for (auto& l : lights)
             l.shadows = false;
+    }
+    // More lights than fit in the uniforms: the view is cut into 32 x 18 blocks and 24 steps of depth, and each gets the numbers of the
+    // lights that reach it. lamps.sh reads them. The texture, 1024 wide: 6 texels for each light, from 6144 on where the list of
+    // each block starts and how long it is, two in a texel, then the lists, four numbers in a texel.
+    static constexpr int blocksWide = 32, blocksHigh = 18, blocksDeep = 24, listRows = 128, mostInBlock = 64;
+    float blocks[4][4]{};
+    std::vector<bgfx::TextureHandle> lists; // One for each view of a frame: all changes of a texture come before the first draw.
+    size_t listNow = 0;
+    int64_t listFrame = 0;
+    void blockLights(const Camera& cam, const Matrix& view, float aspect) {
+        blocks[3][3] = 0;
+        if (lights.size() <= mostShine)
+            return;
+        ENGINE_PROFILE("Light blocks");
+        const bool flat = cam.ortho > 0;
+        const float high = flat ? cam.ortho / 2 : std::tan(bx::toRad(cam.fov) / 2), wide = high * aspect;
+        struct Ball {
+            float x, y, z, reach, power;
+            uint16_t light;
+        };
+        std::vector<Ball> balls;
+        const size_t everywhere = size_t(std::ranges::count_if(lights, [](auto& l) { return l.type == Light::Type::Directional; }));
+        const float nearest = std::max(cam.nearPlane, .5f);
+        float farthest = nearest * 2;
+        std::vector<float> reaches(lights.size());
+        for (size_t i = everywhere; i < lights.size(); i++) {
+            auto& l = lights[i];
+            const float power = l.intensity * std::max({l.color.r, l.color.g, l.color.b});
+            // Without a range: to where the light is weaker than 0.0025. It ends softly, as with a range.
+            reaches[i] = l.range > 0 ? l.range : std::clamp(20 * std::sqrt(power), 1.f, 500.f);
+            const auto at = bx::mul(vec(l.position), view.m);
+            if (power <= 0 || at.z + reaches[i] < 0)
+                continue;
+            balls.push_back({at.x, at.y, at.z, reaches[i], power, uint16_t(i)});
+            farthest = std::max(farthest, at.z + reaches[i]);
+        }
+        farthest = std::max(nearest * 2, std::min(farthest, cam.farPlane));
+        const float step = std::log2(farthest / nearest) / blocksDeep;
+        for (int k = 0; k < 3; k++) {
+            blocks[0][k] = view.m[k * 4] / wide, blocks[1][k] = view.m[k * 4 + 1] / high, blocks[2][k] = view.m[k * 4 + 2];
+            blocks[3][k] = (&cam.eye.x)[k];
+        }
+        blocks[0][3] = 1 / step, blocks[1][3] = -std::log2(nearest) / step, blocks[2][3] = flat, blocks[3][3] = float(1 + everywhere);
+        constexpr int inSlice = blocksWide * blocksHigh;
+        struct Slice {
+            std::array<uint16_t, inSlice> count;
+            std::vector<uint16_t> list;
+        };
+        std::vector<Slice> slices(blocksDeep);
+        std::for_each(std::execution::par, slices.begin(), slices.end(), [&](Slice& s) {
+            const int k = int(&s - slices.data());
+            const float from = k ? nearest * std::exp2(step * float(k)) : flat ? -1e6f : 0, to = k + 1 < blocksDeep ? nearest * std::exp2(step * float(k + 1)) : std::max(cam.farPlane, farthest);
+            // The box around each column and row, as seen by the eye. A little wider, for things that reach over the edge.
+            auto sides = [&](auto& out, int count, float half) {
+                for (int i = 0; i < count; i++) {
+                    const float low = (2 * float(i) / float(count) - 1) * half * (i ? 1 : 1.05f), top = (2 * float(i + 1) / float(count) - 1) * half * (i + 1 < count ? 1 : 1.05f);
+                    out[size_t(i)] = flat ? std::pair{low, top} : std::pair{std::min(low * from, low * to), std::max(top * from, top * to)};
+                }
+            };
+            std::array<std::pair<float, float>, blocksWide> columns;
+            std::array<std::pair<float, float>, blocksHigh> rows;
+            sides(columns, blocksWide, wide), sides(rows, blocksHigh, high);
+            struct Found {
+                float weight;
+                uint16_t light;
+            };
+            std::vector<std::vector<Found>> found(inSlice);
+            auto away = [](float v, float low, float top) { const float d = std::max({low - v, v - top, 0.f}); return d * d; };
+            for (auto& b : balls) {
+                const float z = away(b.z, from, to), all = b.reach * b.reach;
+                if (z > all)
+                    continue;
+                for (int y = 0; y < blocksHigh; y++) {
+                    const float zy = z + away(b.y, rows[size_t(y)].first, rows[size_t(y)].second);
+                    if (zy > all)
+                        continue;
+                    for (int x = 0; x < blocksWide; x++)
+                        if (const float d = zy + away(b.x, columns[size_t(x)].first, columns[size_t(x)].second); d <= all)
+                            found[size_t(y * blocksWide + x)].push_back({b.power / std::max(d, .25f), b.light});
+                }
+            }
+            for (size_t i = 0; i < inSlice; i++) {
+                auto& in = found[i];
+                if (in.size() > mostInBlock) // shortcut: in a place with more than 64 the weakest do not shine there. Raise the loops in the shaders too.
+                    std::ranges::nth_element(in, in.begin() + mostInBlock, std::greater{}, &Found::weight), in.resize(mostInBlock);
+                s.count[i] = uint16_t(in.size());
+                for (auto& f : in)
+                    s.list.push_back(f.light);
+            }
+        });
+        constexpr size_t first = 6 * mostLights, start = first + size_t(inSlice) * blocksDeep / 2, room = (1024 * size_t(listRows) - start) * 4;
+        size_t all = 0;
+        for (auto& s : slices)
+            all += s.list.size();
+        const size_t texels = start + (std::min(all, room) + 3) / 4;
+        const auto tall = uint16_t((texels + 1023) / 1024);
+        auto* memory = bgfx::alloc(uint32_t(tall) * 1024 * 16);
+        auto* out = reinterpret_cast<float*>(memory->data);
+        std::fill(out, out + size_t(tall) * 4096, 0.f);
+        for (size_t i = 0; i < lights.size(); i++)
+            writeLight(i, reaches[i], out + i * 24, out + i * 24 + 4, out + i * 24 + 8, out + i * 24 + 12, out + i * 24 + 16);
+        size_t at = 0, block = first * 2;
+        for (auto& s : slices) {
+            size_t in = 0;
+            for (auto n : s.count) {
+                const size_t fits = std::min<size_t>(n, room - at);
+                out[block * 2] = float(start * 4 + at), out[block * 2 + 1] = float(fits), block++;
+                std::copy_n(s.list.begin() + ptrdiff_t(in), fits, out + start * 4 + at);
+                at += fits, in += n;
+            }
+        }
+        if (const auto frame = bgfx::getStats()->cpuTimeBegin; frame != listFrame)
+            listFrame = frame, listNow = 0;
+        else
+            listNow = (listNow + 1) % 64;
+        if (listNow >= lists.size())
+            lists.push_back(bgfx::createTexture2D(1024, listRows, false, 1, bgfx::TextureFormat::RGBA32F, BGFX_SAMPLER_POINT | BGFX_SAMPLER_UVW_CLAMP));
+        bgfx::updateTexture2D(lists[listNow], 0, 0, 0, 0, 1024, tall, memory);
+    }
+    // As the shaders read it. reach: for a light without a range.
+    void writeLight(size_t i, float reach, float* pos, float* dir, float* rgb, float* cone, float* side) const {
+        auto& l = lights[i];
+        const auto n = l.type == Light::Type::Point ? bx::Vec3{0, -1, 0} : bx::normalize(vec(l.direction));
+        const float values[]{l.position.x, l.position.y, l.position.z, float(int(l.type)), n.x, n.y, n.z, l.range > 0 ? l.range : reach,
+                             l.color.r * l.intensity, l.color.g * l.intensity, l.color.b * l.intensity, 0, std::cos(l.inner), std::cos(l.outer), float(lampFirst[i]), lampReach[i]};
+        std::copy_n(values, 4, pos), std::copy_n(values + 4, 4, dir), std::copy_n(values + 8, 4, rgb), std::copy_n(values + 12, 4, cone);
+        const float sides[]{l.wide.x, l.wide.y, l.wide.z, 0, l.high.x, l.high.y, l.high.z, 0};
+        std::copy_n(sides, 8, side);
     }
     void placeLamps(bool on, const Camera& cam, const Matrix& cameraVP, bool homogeneous) {
         lampVP.clear(), lampAt.clear(), lampCasters.clear(), roof = -1;
@@ -876,6 +1217,7 @@ struct Lighting::Data : Kept {
         }
         auto& upload = compact.empty() ? v : compact;
         uploads++;
+        meshBytes[key] = upload.size() * sizeof(LitVertex) + (shape.indices ? shape.indices->order.size() * (upload.size() > UINT16_MAX ? 4 : 2) * (bgfx::isValid(shape.indices->positions) ? 2 : 1) : 0);
         auto h = bgfx::createVertexBuffer(bgfx::copy(upload.data(), uint32_t(upload.size() * sizeof(LitVertex))), layout);
         if (!bgfx::isValid(h))
             throw std::runtime_error("Mesh upload failed: " + key);
@@ -903,10 +1245,13 @@ struct Lighting::Data : Kept {
         ENGINE_PROFILE("Collect draws");
         if (poses.size() != level.objects.size())
             throw std::invalid_argument("Invalid transform count");
-        seen.clear(), others.clear(), water.clear(), decals.clear(), mists.clear(), glass.clear(), panes.clear(), tinted = false;
+        seen.clear(), others.clear(), ownCasters.clear(), water.clear(), decals.clear(), mists.clear(), glass.clear(), panes.clear(), tinted = false;
         for (auto& c : casters)
             c.clear();
-        counted = {}, twice = 0;
+        counted = {}, twice = 0, watcher = vec(cam.eye);
+        for (auto& o : level.objects)
+            if (!o.material.graph.empty())
+                loadOwn(o.material.graph);
         std::optional<size_t> wanted;
         const bool homogeneous = bgfx::getCaps()->homogeneousDepth;
         cascades(level, cam, float(width) / height, homogeneous, cascadeVP, splits);
@@ -916,6 +1261,7 @@ struct Lighting::Data : Kept {
         bx::mtxMul(cameraVP.m, view.m, proj.m);
         gatherLights(level, cam);
         placeLamps(far, cam, cameraVP, homogeneous);
+        blockLights(cam, view, float(width) / height);
         if (far)
             updateRooms(level, poses, cam);
         // Pixels one meter fills at 1 m. A flat view shows all as large as at its target.
@@ -945,7 +1291,7 @@ struct Lighting::Data : Kept {
         std::vector<const Impostor*> made(poses.size());
         auto pickImpostor = [&](size_t i, const Shape& s, float scale, float distance, bool wants = false) -> const Impostor* {
             auto& o = level.objects[i];
-            if (!s.grassCounts.empty() || !far || s.radius <= 0)
+            if (!s.grassCounts.empty() || !far || s.radius <= 0 || !o.material.graph.empty()) // Its pictures would not have the surface.
                 return nullptr;
             if (!wants && (!o.impostor || detail <= 0 || 2 * s.radius * scale * perMeter > (1 + fadeBand) * detail * stretch * used * picture * distance))
                 return nullptr;
@@ -1003,6 +1349,10 @@ struct Lighting::Data : Kept {
         occlusion.begin(width, height, cameraVP, cam.nearPlane);
         for (auto& [i, ground] : grounds) {
             const float scale = largestScale(poses[i]);
+            if (!ground.nodes.empty()) { // shortcut: "full detail" is a quarter of a pixel here, as all cells do not fit in the memory of the card.
+                pickTiles(ground, poses[i], vec(cam.eye), [&](float away) { return std::max(detail, .25f) * std::max(away, cam.nearPlane) / (perMeter * scale); });
+                continue;
+            }
             for (auto& p : ground.parts) {
                 const auto middle = bx::mul(bx::Vec3{p.bounds.center[0], p.bounds.center[1], p.bounds.center[2]}, poses[i].m);
                 p.level = coarser(p, 0, detail * std::max(bx::length(bx::sub(middle, vec(cam.eye))) - radiusOf(p.bounds, poses[i]), cam.nearPlane) / (perMeter * scale));
@@ -1020,11 +1370,62 @@ struct Lighting::Data : Kept {
         size_t testable = 0;
         std::vector<Wall> walls;
         const Sides suns[3] = {{cascadeVP[0], homogeneous}, {cascadeVP[1], homogeneous}, {cascadeVP[2], homogeneous}};
+        // Who sees it: bit 0 the camera, 1 to 3 the cascades of the sun, and the lamps from bit 4.
+        auto seers = [&](const Object& o, const Bounds& box, const Matrix& pose, bx::Vec3 center, float round) {
+            uint32_t out = camera.sees(center, round) && !outside(box, pose, cameraVP, homogeneous); // The sphere is a quick first check.
+            for (int c = 0; c < 3 && level.shadows && o.cast; c++)
+                out |= uint32_t(suns[c].sees(center, round) && receivers[c].reaches(center, round) && !outside(box, pose, cascadeVP[c], homogeneous)) << (1 + c);
+            static_assert(lampMaps <= 28);
+            for (size_t k = 0; k < lampVP.size() && o.cast; k++)
+                out |= uint32_t(bx::length(bx::sub(center, lampAt[k].first)) - round <= lampAt[k].second && !outside(box, pose, lampVP[k], homogeneous)) << (4 + k);
+            return out;
+        };
+        // Most objects of a large level are plain, and nobody sees them now.
+        struct Plain {
+            decltype(shapes)::const_iterator shape;
+            bx::Vec3 center{0, 0, 0};
+            float scale = 0, round = 0;
+            uint32_t seers = 0;
+            bool plain = false;
+            bool own = false; // It is not in a batch, see drawCasters.
+        };
+        std::vector<Plain> plains(poses.size());
+        inParts(poses.size(), [&](size_t from, size_t to) {
+            for (size_t i = from; i < to; i++) {
+                auto& o = level.objects[i];
+                if (o.terrain || worn.contains(i) || laid.contains(i) || moves(o.model)) {
+                    plains[i].own = o.cast;
+                    continue;
+                }
+                auto s = o.components.empty() ? shapes.find(o.model) : shapes.end();
+                if (s == shapes.end())
+                    continue;
+                auto& box = bounds.at(o.model);
+                auto& p = plains[i];
+                p.shape = s, p.plain = true;
+                p.center = bx::mul(bx::Vec3{box.center[0], box.center[1], box.center[2]}, poses[i].m);
+                p.scale = largestScale(poses[i]), p.round = radiusOf(box, poses[i]);
+                p.seers = seers(o, box, poses[i], p.center, p.round);
+            }
+        });
         std::vector<bool> visible;
         for (size_t i = 0; i < poses.size(); i++) {
             auto& o = level.objects[i];
             visible.push_back(o.visible && (o.parent < 0 || visible.at(o.parent)));
-            auto s = shapes.find(o.model);
+            auto& known = plains[i];
+            if (visible.back() && known.own)
+                ownCasters.push_back(i);
+            if (known.plain && !visible.back())
+                continue;
+            if (known.plain && !known.seers && o.details.empty() && !o.impostor) {
+                auto& shape = known.shape->second;
+                const float distance = bx::length(bx::sub(known.center, vec(cam.eye)));
+                want(o.material, sharpest(shape.radius * known.scale, distance) * known.scale, shape.uv); // The camera can turn fast.
+                details[i].size = 2 * shape.radius * known.scale * perMeter / (height * std::max(distance, cam.nearPlane));
+                counted.queued++, counted.culled++;
+                continue;
+            }
+            auto s = known.plain ? known.shape : shapes.find(o.model);
             const bool lies = visible.back() && !o.components.empty() && far && cam.ortho <= 0; // Else its box shows.
             auto *pool = lies ? findComponent(o, "Water") : nullptr, *mark = lies ? findComponent(o, "Decal") : nullptr;
             if (pool || mark) {
@@ -1047,12 +1448,12 @@ struct Lighting::Data : Kept {
                     mists.emplace_back(i, mist);
                 continue;
             }
-            if (worn.contains(i)) {
+            if (!known.plain && worn.contains(i)) {
                 if (visible.back())
                     others.push_back(i), want(o.material, 1, 0);
                 continue;
             }
-            if (auto l = laid.find(i); visible.back() && l != laid.end() && bgfx::isValid(l->second.buffer)) {
+            if (auto l = known.plain ? laid.end() : laid.find(i); visible.back() && l != laid.end() && l->second.shows()) {
                 auto* region = l->second.file.empty() ? nullptr : farOf(o);
                 if (!region || (valueOf(*region, "loaded", 0) == 0 && length(flat(Vec3{poses[i].m[12], 0, poses[i].m[14]} - cam.eye)) < valueOf(*region, "far", 0))) {
                     others.push_back(i);
@@ -1064,7 +1465,7 @@ struct Lighting::Data : Kept {
             }
             if (visible.back() && !o.model.empty() && (o.terrain || s == shapes.end()) && (others.empty() || others.back() != i))
                 others.push_back(i);
-            if (auto p = visible.back() ? posed.find(o.model) : posed.end(); p != posed.end()) {
+            if (auto p = visible.back() && !known.plain ? posed.find(o.model) : posed.end(); p != posed.end()) {
                 auto& b = bounds.at(o.model);
                 const float scale = largestScale(poses[i]), away = bx::length(bx::sub(bx::mul(bx::Vec3{b.center[0], b.center[1], b.center[2]}, poses[i].m), vec(cam.eye)));
                 p->second.level = coarser(*p->second.skin, 0, detail * std::max(away - radiusOf(b, poses[i]), cam.nearPlane) / (perMeter * scale));
@@ -1094,8 +1495,8 @@ struct Lighting::Data : Kept {
                 continue;
             }
             auto& box = bounds.at(o.model);
-            float scale = largestScale(poses[i]);
-            auto center = bx::mul(bx::Vec3{box.center[0], box.center[1], box.center[2]}, poses[i].m);
+            const float scale = known.plain ? known.scale : largestScale(poses[i]);
+            const auto center = known.plain ? known.center : bx::mul(bx::Vec3{box.center[0], box.center[1], box.center[2]}, poses[i].m);
             float distance = bx::length(bx::sub(center, vec(cam.eye)));
             const auto picked = choose(i, &s->first, &s->second, scale, distance, &details[i]);
             auto& pick = picked.main;
@@ -1106,9 +1507,9 @@ struct Lighting::Data : Kept {
                 if (!c.none && !c.flat)
                     want(o.material, sharpest(c.shape->radius * scale, distance) * scale, c.shape->uv);
             counted.queued++;
-            // The sphere around the box is a quick first check.
-            const float round = radiusOf(box, poses[i]);
-            if (!camera.sees(center, round) || outside(box, poses[i], cameraVP, homogeneous))
+            const float round = known.plain ? known.round : radiusOf(box, poses[i]);
+            const uint32_t by = known.plain ? known.seers : seers(o, box, poses[i], center, round);
+            if (!(by & 1))
                 counted.culled++;
             else {
                 const bool blades = !pick.shape->grassCounts.empty(); // They move out of their box.
@@ -1119,18 +1520,17 @@ struct Lighting::Data : Kept {
                 inView.push_back({i, picked, test ? &box : nullptr});
                 // A wall is drawn with all its triangles, and with few.
                 const float size = 2 * round * perMeter / (height * std::max(distance - round, cam.nearPlane));
-                if (hiding && size > .3f && !blades && !pick.level && !pick.flat && o.details.empty() && !hasHoles(o.material))
+                if (hiding && size > .3f && !blades && !pick.level && !pick.flat && o.details.empty() && !hasHoles(o.material) && o.material.graph.empty())
                     if (auto mesh = triangles.find(o.model); mesh != triangles.end() && mesh->second.size() <= 3 * 256)
                         walls.push_back({size, distance, i, &mesh->second});
             }
             if (pick.none)
                 continue;
-            if (level.shadows && o.cast)
-                for (int c = 0; c < 3; c++)
-                    if (suns[c].sees(center, round) && receivers[c].reaches(center, round) && !outside(box, poses[i], cascadeVP[c], homogeneous))
-                        casters[c][{pick.model, pickShadow(*pick.shape, pick.level, scale, c), nullptr, holesOf(o.material)}].push_back(instance(poses[i].m, o.material));
-            for (size_t k = 0; k < lampVP.size() && o.cast; k++)
-                if (bx::length(bx::sub(center, lampAt[k].first)) - round <= lampAt[k].second && !outside(box, poses[i], lampVP[k], homogeneous))
+            for (int c = 0; c < 3; c++)
+                if (by >> (1 + c) & 1)
+                    casters[c][{pick.model, pickShadow(*pick.shape, pick.level, scale, c), nullptr, holesOf(o.material)}].push_back(instance(poses[i].m, o.material));
+            for (size_t k = 0; k < lampVP.size(); k++)
+                if (by >> (4 + k) & 1)
                     lampCasters[k][{pick.model, pick.level, nullptr, holesOf(o.material)}].push_back(instance(poses[i].m, o.material));
         }
         for (auto& [i, ground] : grounds)
@@ -1172,15 +1572,12 @@ struct Lighting::Data : Kept {
                 gatherPlants(level, poses, i, ground, vec(cam.eye), camera, suns, receivers, choose, pickShadow, sharpest);
         return wanted;
     }
-    static Look lookOf(const Choice& c, const Material& m) { return {c.model, c.level, c.flat, &m, !c.flat && c.fade != 0}; }
+    static Look lookOf(const Choice& c, const Material& m) { return {c.model, c.level, c.flat, &m, !c.flat && c.fade != 0 && m.graph.empty()}; }
     void queue(const Choice& c, const Material& m, Instance one) {
         one.matrix[3] = c.fade;
         if (c.none)
             return;
-        auto look = lookOf(c, m);
-        if (lights.size() > mostShine) // shortcut: plants have the lights nearest to the camera.
-            look.cell = 1 + (int(std::floor(one.matrix[12] / 12)) & 0x7fff) * 0x8000 + (int(std::floor(one.matrix[14] / 12)) & 0x7fff);
-        seen[look].push_back(one);
+        seen[lookOf(c, m)].push_back(one);
     }
     struct Wall { // A large solid object in view, for what it hides.
         float size, distance;
@@ -1479,8 +1876,96 @@ struct Lighting::Data : Kept {
             std::vector<DetailedMesh::Level> levels;
             int level = 0; // For this picture, also in shadows: else a hill throws one on itself.
         };
-        std::vector<Part> parts;
+        std::vector<Part> parts; // Of large land only the ones for this camera: they are in tiles too.
         bgfx::TextureHandle weights = BGFX_INVALID_HANDLE;
+        // Large land: squares of 32 * 32 cells, then of 64 * 64 with every second point, and so on up to one for all of it.
+        // Each picture takes the largest ones that are true enough at their distance.
+        struct Node {
+            float low, high, error; // Meters. How far its mesh can be from the field.
+            bool open;              // It has a hole, so only the full mesh is right.
+        };
+        std::vector<std::vector<Node>> nodes; // Empty for a small one.
+        struct Tile {
+            Part part;
+            uint64_t used;
+        };
+        std::map<std::array<int, 3>, Tile> tiles; // Level, x and z.
+        uint64_t picks = 0;
+        bool late = false; // `under` is of an older field, and empty until the brush rests.
+        struct Rect { // Points of the field, with the last ones.
+            int x0 = INT_MAX, z0 = INT_MAX, x1 = -1, z1 = -1;
+            bool empty() const { return x1 < x0; }
+            void add(int x, int z) { x0 = std::min(x0, x), z0 = std::min(z0, z), x1 = std::max(x1, x), z1 = std::max(z1, z); }
+            void add(const Rect& o) {
+                if (!o.empty())
+                    add(o.x0, o.z0), add(o.x1, o.z1);
+            }
+            bool meets(int ax, int az, int bx, int bz) const { return x0 <= bx && ax <= x1 && z0 <= bz && az <= z1; }
+        };
+        template <class T> static Rect difference(const Field<T>& a, const Field<T>& b, int row) {
+            Rect out;
+            const bool alone = a.size() != b.size(); // Holes: the other one has none.
+            auto& of = a.empty() ? b : a;
+            for (size_t k = 0; k < of.parts(); k++) {
+                if (!alone && a.shares(b, k))
+                    continue;
+                const auto here = of.part(k);
+                for (size_t i = 0; i < here.size(); i++)
+                    if (alone ? here[i] != T{} : here[i] != b.part(k)[i]) {
+                        const size_t at = k * Field<T>::page + i;
+                        out.add(int(at % size_t(row)), int(at / size_t(row)));
+                    }
+            }
+            return out;
+        }
+        void measure(const Terrain& t, const Rect& changed) {
+            const size_t row = size_t(t.cells) + 1;
+            const int side = t.cells / part;
+            const bool fresh = nodes.empty();
+            for (int level = 0, n = side; n; level++, n /= 2) {
+                if (fresh)
+                    nodes.emplace_back(size_t(n) * size_t(n));
+                const int step = 1 << level, wide = part * step;
+                for (int z = 0; z < n; z++)
+                    for (int x = 0; x < n; x++) {
+                        if (!changed.meets(x * wide, z * wide, (x + 1) * wide, (z + 1) * wide))
+                            continue;
+                        Node one{INFINITY, -INFINITY, 0, false};
+                        if (!level) {
+                            for (int k = 0; k <= part; k++)
+                                for (int i = 0; i <= part; i++) {
+                                    const float h = t.heights[size_t(z * part + k) * row + size_t(x * part + i)];
+                                    one.low = std::min(one.low, h), one.high = std::max(one.high, h);
+                                    one.open |= i < part && k < part && t.hole(x * part + i, z * part + k);
+                                }
+                        } else {
+                            for (int k = 0; k < 4; k++) {
+                                auto& c = nodes[size_t(level) - 1][size_t(z * 2 + k / 2) * size_t(n) * 2 + size_t(x * 2 + k % 2)];
+                                one = {std::min(one.low, c.low), std::max(one.high, c.high), std::max(one.error, c.error), one.open || c.open};
+                            }
+                            // Both split their squares the same way, so the two are farthest from each other at the points that this one leaves out.
+                            float more = 0;
+                            auto at = [&](int i, int k) { return t.heights[size_t(z * wide + k * step / 2) * row + size_t(x * wide + i * step / 2)]; };
+                            for (int k = 0; k < part * 2; k += 2)
+                                for (int i = 0; i < part * 2; i += 2) {
+                                    const float a = at(i, k), b = at(i + 2, k), c = at(i, k + 2), d = at(i + 2, k + 2);
+                                    for (float off : {at(i + 1, k) - (a + b) / 2, at(i, k + 1) - (a + c) / 2, at(i + 1, k + 1) - (a + d) / 2, at(i + 2, k + 1) - (b + d) / 2, at(i + 1, k + 2) - (c + d) / 2})
+                                        more = std::max(more, std::abs(off));
+                                }
+                            one.error += more;
+                        }
+                        nodes[size_t(level)][size_t(z) * size_t(n) + size_t(x)] = one;
+                    }
+            }
+            std::erase_if(tiles, [&](auto& tile) {
+                const auto [level, x, z] = tile.first;
+                const int step = 1 << level, wide = part * step;
+                if (!changed.meets(x * wide - step, z * wide - step, (x + 1) * wide + step, (z + 1) * wide + step))
+                    return false;
+                bgfx::destroy(tile.second.part.buffer);
+                return true;
+            });
+        }
         // The plants in squares of the field, so that whole squares outside the view are skipped.
         struct Root {
             Vec3 at;
@@ -1503,12 +1988,15 @@ struct Lighting::Data : Kept {
         };
         std::vector<Foot> feet;
         // The layers, with the shade under the plants in place of the last one: that is what the others leave.
-        std::vector<std::array<uint8_t, 4>> shaded(const Terrain& t) const {
+        std::vector<std::array<uint8_t, 4>> shaded(const Terrain& t, const Rect& r) const {
             const float step = t.size / t.cells;
-            const int row = t.cells + 1;
-            std::vector<float> shade(t.weights.size());
+            const int row = r.x1 - r.x0 + 1, rows = r.z1 - r.z0 + 1;
+            std::vector<float> shade(size_t(row) * size_t(rows));
             auto stand = [&](float left, float top, float half) { // One larger than a cell counts at more points.
                 if (half <= 0)
+                    return;
+                const float cx = (left + t.size / 2) / step, cz = (top + t.size / 2) / step, reach = half / step + 1;
+                if (cx + reach < float(r.x0) || cz + reach < float(r.z0) || cx - reach > float(r.x1) || cz - reach > float(r.z1))
                     return;
                 const int n = std::min(int(std::ceil(2 * half / step)), t.cells);
                 const float most = 3.14159f * half * half / (step * step * n * n);
@@ -1516,18 +2004,21 @@ struct Lighting::Data : Kept {
                     const float x = (left + half * ((2 * (i % n) + 1.f) / n - 1) + t.size / 2) / step, z = (top + half * ((2 * (i / n) + 1.f) / n - 1) + t.size / 2) / step;
                     if (!(x >= 0 && z >= 0 && x < t.cells && z < t.cells))
                         continue;
-                    const size_t at = size_t(z) * row + size_t(x);
                     const float u = x - std::floor(x), v = z - std::floor(z);
-                    shade[at] += most * (1 - u) * (1 - v), shade[at + 1] += most * u * (1 - v), shade[at + row] += most * (1 - u) * v, shade[at + row + 1] += most * u * v;
+                    auto add = [&](int px, int pz, float much) {
+                        if (px >= r.x0 && px <= r.x1 && pz >= r.z0 && pz <= r.z1)
+                            shade[size_t(pz - r.z0) * size_t(row) + size_t(px - r.x0)] += much;
+                    };
+                    add(int(x), int(z), most * (1 - u) * (1 - v)), add(int(x) + 1, int(z), most * u * (1 - v)), add(int(x), int(z) + 1, most * (1 - u) * v), add(int(x) + 1, int(z) + 1, most * u * v);
                 }
             };
             for (auto& p : t.plants)
                 stand(p.x, p.z, dark[size_t(p.kind)] * p.size);
             for (auto& f : feet)
                 stand(f.x, f.z, f.half);
-            auto out = t.weights;
+            std::vector<std::array<uint8_t, 4>> out(shade.size());
             for (size_t i = 0; i < out.size(); i++)
-                out[i][3] = uint8_t(255 * std::min(shade[i], 1.f));
+                out[i] = t.weights[(size_t(r.z0) + i / size_t(row)) * size_t(t.cells + 1) + size_t(r.x0) + i % size_t(row)], out[i][3] = uint8_t(255 * std::min(shade[i], 1.f));
             return out;
         }
         void setPlants(const Terrain& t) {
@@ -1553,7 +2044,10 @@ struct Lighting::Data : Kept {
     std::map<size_t, Ground> grounds;
     static void release(Ground& g) {
         for (auto& p : g.parts)
-            bgfx::destroy(p.buffer);
+            if (g.nodes.empty())
+                bgfx::destroy(p.buffer);
+        for (auto& [key, tile] : g.tiles)
+            bgfx::destroy(tile.part.buffer);
         if (bgfx::isValid(g.weights))
             bgfx::destroy(g.weights);
         g = {};
@@ -1567,6 +2061,52 @@ struct Lighting::Data : Kept {
             return o.material.roots;
         auto& extent = bounds.at(o.model).extent;
         return largestScale(pose) * std::max(extent[0], extent[2]);
+    }
+    bgfx::VertexBufferHandle upload(const std::vector<LitVertex>& v) {
+        uploads++;
+        auto h = bgfx::createVertexBuffer(bgfx::copy(v.data(), uint32_t(v.size() * sizeof(LitVertex))), layout);
+        if (!bgfx::isValid(h))
+            throw std::runtime_error("Terrain upload failed");
+        return h;
+    }
+    static std::vector<LitVertex> underOf(const Terrain& t) {
+        const auto [low, high] = t.extent();
+        return high - low > 3 ? underTerrain(t) : std::vector<LitVertex>{}; // Too flat to hide enough for its cost.
+    }
+    // allowed: the error in meters at a distance. The distance is to the nearest place of a box.
+    void pickTiles(Ground& g, const Matrix& pose, bx::Vec3 eye, auto allowed) {
+        const auto& t = *g.shown;
+        const float cell = t.size / float(t.cells);
+        g.parts.clear(), g.picks++;
+        auto pick = [&](auto& self, int level, int x, int z) -> void {
+            const int n = t.cells / part >> level, step = 1 << level;
+            const auto& node = g.nodes[size_t(level)][size_t(z) * size_t(n) + size_t(x)];
+            const float wide = float(part * step) * cell;
+            const Bounds box{{(float(x) + .5f) * wide - t.size / 2, (node.low + node.high) / 2, (float(z) + .5f) * wide - t.size / 2}, {wide / 2, (node.high - node.low) / 2, wide / 2}};
+            const auto middle = bx::mul(bx::Vec3{box.center[0], box.center[1], box.center[2]}, pose.m);
+            if (level && (node.open || node.error > allowed(bx::length(bx::sub(middle, eye)) - radiusOf(box, pose)))) {
+                for (int k = 0; k < 4; k++)
+                    self(self, level - 1, x * 2 + k % 2, z * 2 + k / 2);
+                return;
+            }
+            auto [it, fresh] = g.tiles.try_emplace({level, x, z});
+            if (fresh) {
+                // The one beside it is not as far from the field as the square around this one, or that one was here in place of the four.
+                const float skirt = size_t(level) + 1 < g.nodes.size() ? 4 * g.nodes[size_t(level) + 1][size_t(z / 2) * size_t(n / 2) + size_t(x / 2)].error : 0;
+                const auto v = t.tile(x * part * step, z * part * step, part, step, skirt);
+                it->second.part = {upload(v), boundsOf(v), {{0, uint32_t(v.size()), node.error}}};
+            }
+            it->second.used = g.picks;
+            g.parts.push_back(it->second.part);
+        };
+        pick(pick, int(g.nodes.size()) - 1, 0, 0);
+        if (g.tiles.size() > 768)
+            std::erase_if(g.tiles, [&](auto& tile) {
+                if (tile.second.used + 60 > g.picks)
+                    return false;
+                bgfx::destroy(tile.second.part.buffer);
+                return true;
+            });
     }
     void updateGrounds(const Level& level, std::span<const Matrix> poses) {
         std::erase_if(grounds, [&](auto& g) {
@@ -1609,55 +2149,71 @@ struct Lighting::Data : Kept {
                     feet.push_back({at.x, at.z, darkness(o, poses[k]) / largestScale(poses[i])});
             }
             const bool changed = g.dark != kinds || g.feet != feet;
+            if (g.shown == t && std::exchange(g.late, false))
+                g.under = underOf(*t);
             if (g.shown == t && !changed)
                 continue;
             ENGINE_PROFILE("Upload terrain");
-            t->validate();
-            int side = t->cells / part, row = t->cells + 1;
+            t->validate(g.shown.get());
+            const int side = t->cells / part, row = t->cells + 1;
             if (g.shown && (g.shown->cells != t->cells || g.shown->size != t->size))
                 release(g);
             g.dark = std::move(kinds), g.feet = std::move(feet);
-            if (!g.shown || g.shown->plants != t->plants || g.shown->heights != t->heights)
+            const bool fresh = !g.shown;
+            const Ground::Rect all{0, 0, t->cells, t->cells};
+            auto shape = fresh ? all : Ground::difference(t->heights, g.shown->heights, row);
+            if (!fresh)
+                shape.add(Ground::difference(t->holes, g.shown->holes, row));
+            if (fresh || !shape.empty() || g.shown->plants != t->plants)
                 g.setPlants(*t);
-            if (!g.shown || g.shown->heights != t->heights || g.shown->holes != t->holes)
-                if (auto [low, high] = std::minmax_element(t->heights.begin(), t->heights.end()); *high - *low > 3)
-                    g.under = underTerrain(*t);
-                else
-                    g.under.clear(); // Too flat to hide enough for its cost.
-            bool fresh = !g.shown;
-            for (int z = 0; z < side; z++)
-                for (int x = 0; x < side; x++) {
-                    if (!fresh) { // Normals also use the points one step outside.
-                        bool same = true;
-                        int x0 = std::max(0, x * part - 1), x1 = std::min(row, (x + 1) * part + 2);
-                        for (int k = std::max(0, z * part - 1); k < std::min(row, (z + 1) * part + 2) && same; k++)
-                            same = std::equal(&t->heights[size_t(k) * row + x0], &t->heights[size_t(k) * row + x0] + (x1 - x0), &g.shown->heights[size_t(k) * row + x0]);
-                        for (int k = z * part; k < (z + 1) * part && same && g.shown->holes != t->holes; k++)
-                            for (int c = x * part; c < (x + 1) * part && same; c++)
-                                same = t->hole(c, k) == g.shown->hole(c, k);
-                        if (same)
+            if (fresh)
+                g.under = underOf(*t);
+            else if (!shape.empty())
+                g.under.clear(), g.late = true;
+            if (t->cells > 256) { // Its meshes are made when a camera needs them, see pickTiles.
+                if (!shape.empty())
+                    g.measure(*t, shape);
+            } else
+                for (int z = 0; z < side; z++)
+                    for (int x = 0; x < side; x++) {
+                        if (!shape.meets(x * part - 1, z * part - 1, (x + 1) * part + 1, (z + 1) * part + 1)) // Normals also use the points one step outside.
                             continue;
+                        auto [v, levels, from] = t->detailed(x * part, z * part, part);
+                        Ground::Part made{upload(v), boundsOf(v), std::move(levels)};
+                        if (fresh)
+                            g.parts.push_back(std::move(made));
+                        else {
+                            auto& p = g.parts[size_t(z) * side + x];
+                            bgfx::destroy(p.buffer);
+                            p = std::move(made);
+                        }
                     }
-                    auto [v, levels, from] = t->detailed(x * part, z * part, part);
-                    uploads++;
-                    auto h = bgfx::createVertexBuffer(bgfx::copy(v.data(), uint32_t(v.size() * sizeof(LitVertex))), layout);
-                    if (!bgfx::isValid(h))
-                        throw std::runtime_error("Terrain upload failed");
-                    if (fresh)
-                        g.parts.push_back({h, boundsOf(v), std::move(levels)});
-                    else {
-                        auto& p = g.parts[size_t(z) * side + x];
-                        bgfx::destroy(p.buffer);
-                        p = {h, boundsOf(v), std::move(levels)};
-                    }
-                }
             if (fresh)
                 g.weights = bgfx::createTexture2D(uint16_t(row), uint16_t(row), false, 1, bgfx::TextureFormat::RGBA8, BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP);
             if (!bgfx::isValid(g.weights))
                 throw std::runtime_error("Terrain upload failed");
-            if (fresh || changed || g.shown->weights != t->weights || g.shown->plants != t->plants) {
-                const auto shaded = g.shaded(*t);
-                bgfx::updateTexture2D(g.weights, 0, 0, 0, 0, uint16_t(row), uint16_t(row), bgfx::copy(shaded.data(), uint32_t(shaded.size() * 4)));
+            auto paint = fresh || changed ? all : Ground::difference(t->weights, g.shown->weights, row);
+            if (!fresh && !changed && g.shown->plants != t->plants) { // Planting adds at the end, and removing keeps the order.
+                auto& old = g.shown->plants;
+                auto shades = [&](const Terrain::Plant& p) {
+                    const float cell = t->size / float(t->cells), reach = (size_t(p.kind) < g.dark.size() ? g.dark[size_t(p.kind)] : 0) * p.size + 2 * cell;
+                    auto point = [&](float v) { return std::clamp(int((v + t->size / 2) / cell), 0, t->cells); };
+                    paint.add(point(p.x - reach), point(p.z - reach)), paint.add(point(p.x + reach), point(p.z + reach));
+                };
+                size_t next = 0;
+                for (auto& p : old)
+                    if (next < t->plants.size() && t->plants[next] == p)
+                        next++;
+                    else
+                        shades(p);
+                for (; next < t->plants.size(); next++)
+                    shades(t->plants[next]);
+                if (g.shown->kinds != t->kinds)
+                    paint = all;
+            }
+            if (!paint.empty()) {
+                const auto shaded = g.shaded(*t, paint);
+                bgfx::updateTexture2D(g.weights, 0, 0, uint16_t(paint.x0), uint16_t(paint.z0), uint16_t(paint.x1 - paint.x0 + 1), uint16_t(paint.z1 - paint.z0 + 1), bgfx::copy(shaded.data(), uint32_t(shaded.size() * 4)));
             }
             g.shown = t;
         }
@@ -1694,6 +2250,8 @@ struct Lighting::Data : Kept {
     std::map<std::string, std::vector<LitVertex>> triangles;
     std::map<std::string, Bounds> bounds;
     std::map<std::string, bgfx::TextureHandle> images;
+    std::map<std::string, size_t> imageBytes, meshBytes; // In the graphics card.
+    size_t envBytes = 0;
     std::map<std::string, std::future<DetailedMesh>> meshJobs;
     struct Picture {
         Image image; // With mipmaps.
@@ -1734,6 +2292,8 @@ struct Lighting::Data : Kept {
     }
     // pixels: how many one unit of the mesh fills. uv: how much of the texture is on one unit.
     void want(const std::string& key, float pixels, float uv) {
+        if (key.empty())
+            return;
         if (auto s = sized.find(key); s != sized.end())
             s->second.wanted = std::max(s->second.wanted, uv > 0 ? pixels / uv : 1e9f);
     }
@@ -1859,6 +2419,8 @@ struct Lighting::Data : Kept {
             bgfx::destroy(v.buffer);
         for (auto& [key, v] : skins)
             release(v);
+        for (auto& [file, own] : owns)
+            freeOwn(own);
         for (auto& [key, v] : images)
             bgfx::destroy(v);
         for (auto& [key, v] : uniform)
@@ -1872,6 +2434,14 @@ struct Lighting::Data : Kept {
             bgfx::destroy(paneMap);
         if (bgfx::isValid(tracks))
             bgfx::destroy(tracks);
+        for (auto& [object, r] : rings)
+            bgfx::destroy(r.map);
+        for (auto& [id, m] : clouds)
+            release(m);
+        if (bgfx::isValid(cloudCorners))
+            bgfx::destroy(cloudCorners), bgfx::destroy(cloudOrder);
+        for (auto t : lists)
+            bgfx::destroy(t);
         if (bgfx::isValid(drops))
             bgfx::destroy(drops);
         if (bgfx::isValid(lit))
@@ -1887,6 +2457,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     auto root =
         shaders /
         (type == bgfx::RendererType::Vulkan ? "spirv" : type == bgfx::RendererType::OpenGL ? "glsl" : "dxbc");
+    d.shaderFolder = shaders;
     d.lit = program(root, "lit");
     d.depth = program(root, "", "depth");
     d.prepass = program(root, "prepass", "lit");
@@ -1899,9 +2470,10 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     d.rooms = bgfx::createTexture3D(1, 1, 1, false, bgfx::TextureFormat::RGBA16F, 0, bgfx::copy(flat, sizeof(flat)));
     d.stops = bgfx::createTexture2D(256, 16, false, 1, bgfx::TextureFormat::R32F, BGFX_SAMPLER_POINT | BGFX_SAMPLER_V_CLAMP);
     d.flatLighting();
-    for (auto name : {"bright", "down", "up", "tonemap", "fxaa", "ssao", "blur", "copy", "same", "shafts", "dof", "adapt", "steady", "motion", "mistover", "ink", "under"})
+    for (auto name : {"bright", "down", "up", "tonemap", "fxaa", "ssao", "blur", "copy", "same", "shafts", "dof", "adapt", "steady", "motion", "mistover", "ink", "under", "cloud"})
         d.post[name] = program(root, name, "screen");
     d.extra["particles"] = program(root, "particles");
+    d.extra["cloud"] = program(root, "particles", "cloud");
     d.extra["sprite"] = program(root, "sprite");
     d.extra["water"] = program(root, "water");
     d.extra["river"] = program(root, "river");
@@ -1960,7 +2532,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     d.weightLayout.begin().add(bgfx::Attrib::Indices, 4, bgfx::AttribType::Float).add(bgfx::Attrib::Weight, 4, bgfx::AttribType::Float).end();
     d.uniform["u_bones"] = bgfx::createUniform("u_bones", bgfx::UniformType::Vec4, uint16_t(3 * mostBones));
     d.uniform["u_bonesWas"] = bgfx::createUniform("u_bonesWas", bgfx::UniformType::Vec4, uint16_t(3 * mostBones));
-    for (auto key : {"s_base", "s_depth", "s_panes", "s_normal", "s_surface", "s_occlusion", "s_emission", "s_tex0", "s_tex1", "s_visible", "s_ao", "s_env", "s_weights", "s_layer0", "s_layer1", "s_layer2", "s_layer3", "s_lamps", "s_tracks", "s_rooms", "s_last", "s_moves", "s_flow"})
+    for (auto key : {"s_base", "s_depth", "s_panes", "s_normal", "s_surface", "s_occlusion", "s_emission", "s_tex0", "s_tex1", "s_visible", "s_ao", "s_env", "s_weights", "s_layer0", "s_layer1", "s_layer2", "s_layer3", "s_lamps", "s_tracks", "s_rooms", "s_last", "s_moves", "s_flow", "s_lampList", "s_rings"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Sampler);
     d.uniform["u_normalMtx"] = bgfx::createUniform("u_normalMtx", bgfx::UniformType::Mat4);
     d.uniform["u_cascadeVP"] = bgfx::createUniform("u_cascadeVP", bgfx::UniformType::Mat4, 3);
@@ -1969,16 +2541,21 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Mat4);
     for (auto key : {"u_roomLow", "u_roomHigh", "u_roomGrid"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4, 4);
+    d.uniform["u_own"] = bgfx::createUniform("u_own", bgfx::UniformType::Vec4, 2);
     d.uniform["u_more"] = bgfx::createUniform("u_more", bgfx::UniformType::Vec4, 3);
     d.uniform["u_graphics"] = bgfx::createUniform("u_graphics", bgfx::UniformType::Vec4, 2);
     d.uniform["u_sea"] = bgfx::createUniform("u_sea", bgfx::UniformType::Vec4, 3);
     d.uniform["u_layer"] = bgfx::createUniform("u_layer", bgfx::UniformType::Vec4, 5);
+    d.uniform["u_lightSide"] = bgfx::createUniform("u_lightSide", bgfx::UniformType::Vec4, 32);
+    d.uniform["u_cloud"] = bgfx::createUniform("u_cloud", bgfx::UniformType::Vec4, 8);
+    d.uniform["u_cloudLook"] = bgfx::createUniform("u_cloudLook", bgfx::UniformType::Vec4, 4);
+    d.uniform["u_blocks"] = bgfx::createUniform("u_blocks", bgfx::UniformType::Vec4, 4);
     d.uniform["u_push"] = bgfx::createUniform("u_push", bgfx::UniformType::Vec4, 8);
     d.uniform["u_sh"] = bgfx::createUniform("u_sh", bgfx::UniformType::Vec4, 9);
     for (auto key : {"u_lightPos", "u_lightDir", "u_lightColor", "u_lightCone"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4, 16);
     for (auto key : {"u_tintMetal", "u_eyeRough", "u_sunPower", "u_clouds", "u_flat", "u_lightCount", "u_cascade", "u_camForward", "u_shadowInfo", "u_emissive",
-                     "u_maps", "u_post", "u_texel", "u_depthProj", "u_ssao", "u_env", "u_fog", "u_ground", "u_grass", "u_impostor", "u_atlas", "u_frame", "u_sunColor", "u_drop", "u_fall", "u_tracks", "u_grade", "u_gradeTint", "u_sway", "u_water", "u_waterMore", "u_waves", "u_flow", "u_decal", "u_decalWay", "u_shafts", "u_dof", "u_adapt", "u_rooms", "u_steady", "u_mirror", "u_mist", "u_glass", "u_film", "u_ink", "u_steps", "u_sky", "u_cut"})
+                     "u_rings", "u_maps", "u_post", "u_texel", "u_depthProj", "u_ssao", "u_contact", "u_env", "u_fog", "u_ground", "u_grass", "u_impostor", "u_atlas", "u_frame", "u_sunColor", "u_drop", "u_fall", "u_tracks", "u_grade", "u_gradeTint", "u_sway", "u_water", "u_waterMore", "u_waves", "u_flow", "u_decal", "u_decalWay", "u_shafts", "u_dof", "u_adapt", "u_rooms", "u_steady", "u_mirror", "u_mist", "u_glass", "u_film", "u_ink", "u_steps", "u_sky", "u_cut"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4);
     auto flags = BGFX_TEXTURE_RT | BGFX_SAMPLER_MIN_POINT | BGFX_SAMPLER_MAG_POINT | BGFX_SAMPLER_U_CLAMP |
                  BGFX_SAMPLER_V_CLAMP;
@@ -2114,6 +2691,23 @@ void Lighting::sky(const Level& level, Jobs& jobs) {
 void Lighting::air(const Air& air) {
     auto& d = *data;
     d.air = air;
+    std::erase_if(d.rings, [&](auto& r) {
+        const bool gone = std::ranges::none_of(air.ripples, [&](auto& a) { return a->object == r.first; });
+        if (gone)
+            bgfx::destroy(r.second.map);
+        return gone;
+    });
+    for (auto& a : air.ripples) {
+        auto it = d.rings.find(a->object);
+        if (it == d.rings.end())
+            it = d.rings.emplace(a->object, Data::Rings{bgfx::createTexture2D(Ripples::cells, Ripples::cells, false, 1, bgfx::TextureFormat::R16F), a->version - 1, 0, 0}).first;
+        it->second.x = a->middleX(), it->second.z = a->middleZ();
+        if (std::exchange(it->second.seen, a->version) == a->version)
+            continue;
+        auto* memory = bgfx::alloc(Ripples::cells * Ripples::cells * 2);
+        std::ranges::transform(a->height, reinterpret_cast<uint16_t*>(memory->data), [](float h) { return bx::halfFromFloat(h); });
+        bgfx::updateTexture2D(it->second.map, 0, 0, 0, 0, Ripples::cells, Ripples::cells, memory);
+    }
     if (!air.tracks)
         return;
     auto& t = *air.tracks;
@@ -2134,7 +2728,15 @@ uint16_t Lighting::pictureOf(const std::string& file) const {
     auto it = data->images.find(file);
     return it == data->images.end() ? UINT16_MAX : it->second.idx;
 }
-void Lighting::particles(std::vector<Particles> emitters) { data->particles = std::move(emitters); }
+void Lighting::particles(std::vector<Particles> emitters) {
+    data->particles = std::move(emitters);
+    std::erase_if(data->clouds, [&](auto& c) {
+        const bool gone = std::ranges::none_of(data->particles, [&](auto& p) { return p.cloud && p.cloud->id == c.first; });
+        if (gone)
+            Data::release(c.second);
+        return gone;
+    });
+}
 void Lighting::meshes(std::map<size_t, std::vector<LitVertex>> objects) {
     auto& d = *data;
     std::erase_if(d.worn, [&](auto& w) {
@@ -2192,7 +2794,7 @@ void Lighting::setImage(const std::string& key, const Image& image) {
         throw std::runtime_error("Texture upload failed: " + key);
     if (auto old = data->images.find(key); old != data->images.end())
         bgfx::destroy(old->second);
-    data->images[key] = h;
+    data->images[key] = h, data->imageBytes[key] = bytes.size();
     data->forget(key);
 }
 size_t Lighting::poll() {
@@ -2239,6 +2841,7 @@ size_t Lighting::poll() {
             if (img.width < 1 || img.height < 1 || uint32_t(img.width) > limit || uint32_t(img.height) > limit)
                 throw std::runtime_error("Texture size unsupported by this GPU: " + key);
             using Pixels = decltype(img.pixels);
+            const size_t size = img.pixels.size();
             auto* pixels = new Pixels(std::move(img.pixels)); // Not copied: 89 MB for 4096 x 4096.
             auto h = bgfx::createTexture2D(uint16_t(img.width), uint16_t(img.height), true, 1,
                                            blocks ? bgfx::TextureFormat::BC7 : bgfx::TextureFormat::RGBA8,
@@ -2246,6 +2849,7 @@ size_t Lighting::poll() {
                                            bgfx::makeRef(pixels->data(), uint32_t(pixels->size()), [](void*, void* p) { delete static_cast<Pixels*>(p); }, pixels));
             if (!bgfx::isValid(h))
                 throw std::runtime_error("Texture upload failed: " + key);
+            d.imageBytes[key] = size;
             if (!sizes.empty())
                 d.sized[key].files = std::move(sizes);
             if (auto s = d.sized.find(key); s != d.sized.end())
@@ -2283,7 +2887,7 @@ size_t Lighting::poll() {
                     throw std::runtime_error("Environment upload failed");
                 if (bgfx::isValid(d.env))
                     bgfx::destroy(d.env);
-                d.env = t;
+                d.env = t, d.envBytes = halves.size() * 2;
                 for (int k = 0; k < 9; k++)
                     for (int c = 0; c < 3; c++)
                         d.sh[k][c] = e.sh[k][c];
@@ -2338,11 +2942,24 @@ size_t Lighting::reload(const Level& level, Jobs& jobs) {
         for (auto& [i, room] : d.litRooms)
             room.state = 0;
     }
+    for (auto it = d.owns.begin(); it != d.owns.end();) {
+        const auto times = Data::ownTimes(it->first);
+        const auto file = times[0] != it->second.times[0] || times[1] != it->second.times[1] ? it->first : "";
+        ++it;
+        if (!file.empty())
+            forgetSurface(file);
+    }
     if (!level.environment.empty() && d.wantedEnv == d.skyKey(level) && !d.envJob.valid() && d.timeOf(level.environment) != d.envTime) {
         info("assets", "Reloading {}", level.environment);
         d.jobs = &jobs, d.startSky(level), changed++;
     }
     return changed;
+}
+std::set<std::string> Lighting::oldSurfaces() const { return data->oldOwns; }
+void Lighting::forgetSurface(const std::string& file) {
+    data->oldOwns.erase(file);
+    if (auto it = data->owns.find(file); it != data->owns.end())
+        Data::freeOwn(it->second), data->owns.erase(it);
 }
 size_t Lighting::pending() const {
     return data->meshJobs.size() + data->imageJobs.size() + data->builds();
@@ -2352,6 +2969,7 @@ void Lighting::show(View view) {
         throw std::invalid_argument("Unknown view");
     data->show = view;
 }
+void Lighting::voxels(std::map<size_t, std::shared_ptr<const Voxels>> objects) { data->dug = std::move(objects); }
 void Lighting::push(std::vector<std::array<float, 4>> places) {
     for (size_t i = 0; i < 8; i++)
         std::ranges::copy(i < places.size() ? places[i] : std::array<float, 4>{}, data->pushes[i]);
@@ -2381,9 +2999,33 @@ bool Lighting::hasGrass() const {
     return std::any_of(data->shapes.begin(), data->shapes.end(), [](auto& p) { return !p.second.grassCounts.empty(); });
 }
 void Lighting::textureQuality(int size) { data->largestTexture = size; }
+float DrawnSize::next(double ms, double goal) {
+    constexpr int fewest = 10, most = 20;
+    if (ms <= 0 || goal <= 0)
+        return float(steps) / most;
+    if (wait) { // The time belongs to a picture of some frames ago.
+        wait--, usual = ms;
+        return float(steps) / most;
+    }
+    usual += (ms - usual) * .2;
+    // The time grows at most with the number of pixels. So a step up that fits by that rule never has to be taken back.
+    const double larger = usual * (steps + 1) * (steps + 1) / (steps * steps);
+    calm = steps < most && larger < .85 * goal ? calm + 1 : 0;
+    if (usual > .95 * goal && steps > fewest)
+        steps = std::clamp(int(steps * std::sqrt(.85 * goal / usual)), fewest, steps - 1), wait = 8, calm = 0;
+    else if (calm > 45)
+        steps++, wait = 8, calm = 0;
+    return float(steps) / most;
+}
+void Lighting::hold(float framesPerSecond) {
+    if (!(framesPerSecond >= 10 && framesPerSecond <= 1000))
+        throw std::invalid_argument("Invalid frame rate");
+    data->held = framesPerSecond;
+}
+float Lighting::drawnSize() const { return data->drawn; }
 void Lighting::graphics(const GraphicsSettings& levels) {
     for (auto& o : graphicsOptions)
-        if (levels.*o.value < 0 || levels.*o.value > 3)
+        if (levels.*o.value < 0 || levels.*o.value > o.highest())
             throw std::invalid_argument(std::string("Invalid graphics level: ") + o.key);
     data->graphics = levels;
     if (const int size = levels.lamps > 2 ? 1024 : 512; size != data->lampSize) { // drawLamps makes the maps again.
@@ -2418,6 +3060,23 @@ std::optional<Lighting::MeshInfo> Lighting::mesh(const std::string& key) const {
             out.levels.push_back({l.count / 3, l.error});
     return out;
 }
+std::vector<MemoryUse> Lighting::memory() const {
+    auto& d = *data;
+    std::vector<MemoryUse> out;
+    for (auto& [key, image] : d.images)
+        if (auto it = d.imageBytes.find(key); it != d.imageBytes.end())
+            out.push_back({"Picture", key, it->second, true});
+    for (auto& [key, model] : d.models)
+        if (auto it = d.meshBytes.find(key); it != d.meshBytes.end())
+            out.push_back({"Mesh", key, it->second, true});
+    for (auto& [key, mesh] : d.triangles)
+        out.push_back({"Mesh", key, mesh.capacity() * sizeof(LitVertex), false}); // For the mouse and for impostors.
+    for (auto& [key, mesh] : d.dynamics)
+        out.push_back({"Mesh", key, mesh.capacity * sizeof(LitVertex), true});
+    if (d.envBytes)
+        out.push_back({"Surroundings", d.envKey, d.envBytes, true});
+    return out;
+}
 std::map<std::string, std::string> Lighting::failures() const { return data->failed; }
 void Lighting::prepare(const Level& level, Jobs& jobs) {
     ENGINE_PROFILE("Prepare assets");
@@ -2435,8 +3094,55 @@ void Lighting::prepare(const Level& level, Jobs& jobs) {
         if (data->wantedMeshes.contains(key) || data->wantedImages.contains(key) || key == data->wantedEnv)
             throw std::runtime_error(message);
 }
+static bool shown(const Level& level, size_t i) {
+    for (int p = int(i); p >= 0; p = level.objects.at(size_t(p)).parent)
+        if (!level.objects[size_t(p)].visible)
+            return false;
+    return true;
+}
+std::optional<Vec3> Lighting::corner(const Level& level, std::span<const Matrix> poses, Vec3 eye, Vec3 ray, float reach, bool flat, const std::function<bool(size_t)>& of) const {
+    const Vec3 way = unit(ray, {0, 0, 1});
+    std::vector<std::pair<float, Vec3>> found; // How far beside the ray, and where.
+    for (size_t i = 0; i < poses.size(); i++) {
+        auto mesh = data->triangles.find(level.objects[i].model);
+        if (mesh == data->triangles.end() || level.objects[i].terrain || data->laid.contains(i) || !of(i) || !shown(level, i))
+            continue;
+        const auto to = [&](const bx::Vec3& p) { // Its way along the ray and beside it.
+            const Vec3 off = Vec3{p.x, p.y, p.z} - eye;
+            const float along = dot(off, way);
+            return std::pair{along, length(off - way * along)};
+        };
+        if (auto box = data->bounds.find(mesh->first); box != data->bounds.end()) {
+            auto &c = box->second.center, &e = box->second.extent;
+            float radius = 0;
+            for (int k = 0; k < 3; k++)
+                radius += e[k] * length(Vec3{poses[i].m[k * 4], poses[i].m[k * 4 + 1], poses[i].m[k * 4 + 2]});
+            const auto [along, beside] = to(bx::mul(bx::Vec3{c[0], c[1], c[2]}, poses[i].m));
+            if (along + radius < 0 || beside - radius > reach * (flat ? 1 : along + radius))
+                continue;
+        }
+        for (auto& v : mesh->second) {
+            const auto p = bx::mul(vec(v.pos), poses[i].m);
+            const auto [along, beside] = to(p);
+            if (along > .01f && beside <= reach * (flat ? 1 : along))
+                found.push_back({beside / (flat ? 1 : along), {p.x, p.y, p.z}});
+        }
+    }
+    std::ranges::sort(found, {}, [](auto& f) { return f.first; });
+    int tried = 0;
+    for (size_t k = 0; k < found.size() && tried < 8; k++) {
+        const Vec3 at = found[k].second, from = flat ? at - way * dot(at - eye, way) : eye;
+        if (k && length(at - found[k - 1].second) < 1e-5f)
+            continue; // The triangles of a mesh share it.
+        tried++;
+        float first = 1;
+        if (!pick(level, poses, from, at - from, &first, nullptr, of) || first > .999f)
+            return at;
+    }
+    return {};
+}
 std::optional<size_t> Lighting::pick(const Level& level, std::span<const Matrix> poses, Vec3 eye,
-                                     Vec3 ray, float* distance, Vec3* normal) const {
+                                     Vec3 ray, float* distance, Vec3* normal, const std::function<bool(size_t)>& of) const {
     if (poses.size() != level.objects.size())
         throw std::invalid_argument("Invalid pose count");
     level.validate();
@@ -2452,17 +3158,12 @@ std::optional<size_t> Lighting::pick(const Level& level, std::span<const Matrix>
             *normal = *normal * -1.f;
     };
     for (size_t i = 0; i < poses.size(); i++) {
-        bool shown = true;
-        for (int p = int(i); p >= 0; p = level.objects.at(p).parent) {
-            if (!level.objects[p].visible) {
-                shown = false;
-                break;
-            }
-        }
+        if ((of && !of(i)) || !shown(level, i))
+            continue;
         auto& terrain = level.objects[i].terrain;
         auto own = data->laid.find(i); // A stand-in is not there for the hand.
         const bool road = own != data->laid.end() && own->second.file.empty();
-        if (!shown || (!terrain && !road && !data->triangles.contains(level.objects[i].model)))
+        if (!terrain && !road && !data->triangles.contains(level.objects[i].model))
             continue;
         Matrix inverse;
         bx::mtxInverse(inverse.m, road ? own->second.place.m : poses[i].m);
@@ -2483,7 +3184,27 @@ std::optional<size_t> Lighting::pick(const Level& level, std::span<const Matrix>
             }
             continue;
         }
-        auto& mesh = road ? own->second.mesh : data->triangles.at(level.objects[i].model); // Loaded meshes only, checked above.
+        if (auto box = data->bounds.find(level.objects[i].model); !road && box != data->bounds.end()) { // Most objects end here, before their triangles.
+            float from = 0, to = closest;
+            for (int k = 0; k < 3; k++) {
+                const float at = (&origin.x)[k], way = (&direction.x)[k], c = box->second.center[k], e = box->second.extent[k] * 1.001f + 1e-4f;
+                if (std::abs(way) < 1e-12f) {
+                    if (std::abs(at - c) > e)
+                        to = -1;
+                    continue;
+                }
+                const float a = (c - e - at) / way, b = (c + e - at) / way;
+                from = std::max(from, std::min(a, b)), to = std::min(to, std::max(a, b));
+            }
+            if (from > to)
+                continue;
+        }
+        std::vector<LitVertex> pieces; // Of a Voxels.
+        if (road)
+            for (auto& c : own->second.chunks)
+                if (c.mesh)
+                    pieces.insert(pieces.end(), c.mesh->begin(), c.mesh->end());
+        auto& mesh = !pieces.empty() ? pieces : road ? own->second.mesh : data->triangles.at(level.objects[i].model); // Loaded meshes only, checked above.
         for (size_t t = 0; t < mesh.size(); t += 3) {
             auto a = vec(mesh[t].pos);
             auto ab = bx::sub(vec(mesh[t + 1].pos), a), ac = bx::sub(vec(mesh[t + 2].pos), a);
@@ -2546,28 +3267,34 @@ uint32_t Lighting::drawShadows(const Level& level, std::span<const Matrix> poses
             draws += drawCasters(level, poses, uint16_t(first + c), c);
     return draws;
 }
-void Lighting::drawPanes(const Level& level, std::span<const Matrix> poses, uint16_t first) {
+void Lighting::drawPanes(const Level& level, std::span<const Matrix> poses, uint16_t view, size_t map) {
     auto& d = *data;
     if (!bgfx::isValid(d.paneMap)) {
-        auto map = bgfx::createTexture2D(resolution * 3, resolution, false, 1, bgfx::TextureFormat::RGBA16F, BGFX_TEXTURE_RT | BGFX_SAMPLER_POINT | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP);
+        auto map = bgfx::createTexture2D(resolution * 3, resolution * 2, false, 1, bgfx::TextureFormat::RGBA16F, BGFX_TEXTURE_RT | BGFX_SAMPLER_POINT | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP);
         d.paneMap = bgfx::createFrameBuffer(1, &map, true);
         if (!bgfx::isValid(d.paneMap))
             throw std::runtime_error("Framebuffer for the light through glass unavailable");
     }
     Matrix identity;
-    for (uint16_t c = 0; c < 3; c++) {
-        const auto view = uint16_t(first + c);
+    {
+        // The cascades are in the upper half. The maps of the lamps are in a square below them.
+        const auto k = map - 3;
+        const auto small = uint16_t(resolution / Data::lampSide);
+        const auto& vp = map < 3 ? d.cascadeVP[map] : d.lampVP.at(k);
         bgfx::setViewName(view, "Light through glass");
-        bgfx::setViewRect(view, uint16_t(c * resolution), 0, resolution, resolution);
+        if (map < 3)
+            bgfx::setViewRect(view, uint16_t(map * resolution), 0, resolution, resolution);
+        else
+            bgfx::setViewRect(view, uint16_t(k % Data::lampSide * small), uint16_t(resolution + k / Data::lampSide * small), small, small);
         bgfx::setViewFrameBuffer(view, d.paneMap);
         bgfx::setViewClear(view, BGFX_CLEAR_COLOR, 0xffffffff);
-        bgfx::setViewTransform(view, identity.m, d.cascadeVP[c].m);
+        bgfx::setViewTransform(view, identity.m, vp.m);
         bgfx::touch(view);
         for (auto [i, pane] : d.panes) {
             auto& o = level.objects[i];
-            if (outside(d.bounds.at(o.model), poses[i], d.cascadeVP[c], bgfx::getCaps()->homogeneousDepth))
+            if (outside(d.bounds.at(o.model), poses[i], vp, bgfx::getCaps()->homogeneousDepth))
                 continue;
-            // shortcut: the color of the material without its picture, and only for the sun. Stained glass needs both in fs_pane.
+            // shortcut: the color of the material without its picture. Stained glass needs it in fs_pane.
             const float clear = valueOf(*pane, "clear", .95f), tint[]{o.material.color.r * clear, o.material.color.g * clear, o.material.color.b * clear, 0};
             bgfx::setTransform(poses[i].m);
             bgfx::setUniform(d.uniform.at("u_tintMetal"), tint);
@@ -2683,19 +3410,22 @@ uint32_t Lighting::drawCasters(const Level& level, std::span<const Matrix> poses
     auto addHoles = [&](const Material& m) { // The picture can come later, and in another size.
         const auto picture = d.cutImage(m);
         add(&m.cutout, sizeof(m.cutout)), add(&picture, sizeof(picture));
+        if (d.ownOf(m))
+            add(&d.air.seconds, sizeof(d.air.seconds)), add(&m.dial1, 4 * sizeof(float)), add(&d.watcher, sizeof(d.watcher));
     };
-    for (size_t i = 0; i < poses.size(); i++) {
+    for (size_t i : d.ownCasters) { // The others are in casters.
         auto& o = level.objects[i];
         const auto own = d.worn.find(i);
         const bool wears = own != d.worn.end();
         auto path = o.components.empty() ? d.laid.end() : d.laid.find(i);
-        if (path != d.laid.end() && (!path->second.file.empty() || !bgfx::isValid(path->second.buffer)))
+        if (path != d.laid.end() && (!path->second.file.empty() || !path->second.shows()))
             path = d.laid.end();
         const bool lies = path != d.laid.end();
-        if (!d.shown[i] || !o.cast || (!o.terrain && !wears && !lies && !d.moves(o.model)))
-            continue; // The others are in casters.
+        if (!o.terrain && !wears && !lies && !d.moves(o.model))
+            continue;
         const Matrix pose = wears ? Transform{}.matrix() : lies ? path->second.place : poses[i];
-        const bool holes = Data::hasHoles(o.material) && (!o.terrain || wears || lies);
+        const auto* made = d.ownOf(o.material);
+        const bool holes = d.holesOf(o.material) && (!o.terrain || wears || lies);
         auto submit = [&](const Bounds& box, auto bind) {
             if (outside(box, pose, vp, bgfx::getCaps()->homogeneousDepth))
                 return;
@@ -2717,12 +3447,18 @@ uint32_t Lighting::drawCasters(const Level& level, std::span<const Matrix> poses
             const bool skinned = !wears && !lies && d.posed.contains(o.model);
             if (holes)
                 d.setCut(o.material);
-            bgfx::submit(view, holes ? d.extra.at(skinned ? "skin cut depth" : "lit cut depth") : skinned ? d.extra.at("skin shadow") : d.depth);
+            if (holes && made)
+                d.setOwn(o.material, true);
+            bgfx::submit(view, holes && made ? made->programs.at(skinned ? "skin depth" : "lit depth") : holes ? d.extra.at(skinned ? "skin cut depth" : "lit cut depth") : skinned ? d.extra.at("skin shadow") : d.depth);
             draws++;
         };
         if (wears)
             submit(own->second.bounds, [&] { bgfx::setVertexBuffer(0, own->second.buffer, 0, own->second.count); });
-        else if (lies)
+        else if (lies && !path->second.chunks.empty()) {
+            for (auto& c : path->second.chunks)
+                if (c.mesh)
+                    submit(c.bounds, [&] { bgfx::setVertexBuffer(0, c.buffer); });
+        } else if (lies)
             submit(path->second.bounds, [&] { bgfx::setVertexBuffer(0, path->second.buffer); });
         else if (o.terrain)
             for (auto& p : d.grounds.at(i).parts) {
@@ -2758,13 +3494,16 @@ uint32_t Lighting::drawCasters(const Level& level, std::span<const Matrix> poses
         else if (!d.setInstances(copies))
             continue;
         d.bind(*look.model, uint8_t(look.level), !look.material); // Without holes, only the places of the corners count.
+        const auto* made = look.material && !blades ? d.ownOf(*look.material) : nullptr;
         if (look.material)
             d.setCut(*look.material);
+        if (made)
+            d.setOwn(*look.material, true);
         bgfx::setState(state);
         if (blades)
             bgfx::setUniform(d.uniform.at("u_grass"), d.grassUniform);
         d.setSway();
-        bgfx::submit(view, one ? d.depth : d.extra.at(look.material ? (blades ? "grass cut depth" : "many cut depth") : blades ? "grass shadow" : "many shadow"));
+        bgfx::submit(view, one ? d.depth : made ? made->programs.at("many depth") : d.extra.at(look.material ? (blades ? "grass cut depth" : "many cut depth") : blades ? "grass shadow" : "many shadow"));
         draws++;
     }
     return draws;
@@ -2864,44 +3603,12 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         float values[] = {a, b, c, f};
         bgfx::setUniform(u.at(key), values);
     };
-    // Light arrays for the shader. Directions are normalized here so the shader can trust them.
+    // The lights as uniforms. Of more, these are the ones nearest to the camera, for rain and for flat pictures.
     constexpr size_t most = Data::mostShine;
-    float pos[most][4]{}, dir[most][4]{}, rgb[most][4]{}, cone[most][4]{};
-    size_t shining = 0;
-    auto shine = [&](size_t i) {
-        auto& l = d.lights[i];
-        auto n = l.type == Light::Type::Point ? bx::Vec3{0, -1, 0} : bx::normalize(vec(l.direction));
-        float p[4] = {l.position.x, l.position.y, l.position.z, float(int(l.type))};
-        float q[4] = {n.x, n.y, n.z, l.range};
-        float c[4] = {l.color.r * l.intensity, l.color.g * l.intensity, l.color.b * l.intensity, 0};
-        float k[4] = {std::cos(l.inner), std::cos(l.outer), float(d.lampFirst[i]), d.lampReach[i]};
-        std::copy(p, p + 4, pos[shining]);
-        std::copy(q, q + 4, dir[shining]);
-        std::copy(c, c + 4, rgb[shining]);
-        std::copy(k, k + 4, cone[shining++]);
-    };
-    auto shineFirst = [&] {
-        shining = 0;
-        for (size_t i = 0; i < std::min(d.lights.size(), most); i++)
-            shine(i);
-    };
-    shineFirst();
-    std::vector<std::pair<float, size_t>> strongest;
-    auto shineOn = [&](bx::Vec3 middle, float radius) { // The lights that count most for a thing.
-        if (d.lights.size() <= most || mode == Mode::Depth)
-            return;
-        strongest.clear();
-        for (size_t i = 0; i < d.lights.size(); i++) {
-            auto& l = d.lights[i];
-            const float away = l.type == Light::Type::Directional ? 0 : std::max(0.f, bx::length(bx::sub(vec(l.position), middle)) - radius);
-            if (l.range <= 0 || away < l.range)
-                strongest.push_back({-l.intensity * std::max({l.color.r, l.color.g, l.color.b}) / (l.type == Light::Type::Directional ? .01f : std::max(away * away, .25f)), i});
-        }
-        std::partial_sort(strongest.begin(), strongest.begin() + ptrdiff_t(std::min(most, strongest.size())), strongest.end());
-        shining = 0;
-        for (size_t k = 0; k < std::min(most, strongest.size()); k++)
-            shine(strongest[k].second);
-    };
+    float pos[most][4]{}, dir[most][4]{}, rgb[most][4]{}, cone[most][4]{}, side[most][8]{};
+    const size_t shining = std::min(d.lights.size(), most);
+    for (size_t i = 0; i < shining; i++)
+        d.writeLight(i, 0, pos[i], dir[i], rgb[i], cone[i], side[i]);
     auto forward = bx::normalize(bx::sub(focus, vec(cam.eye)));
     auto environment = bgfx::isValid(d.env) ? d.env : d.flatEnv;
     Stats stats = d.counted;
@@ -2910,7 +3617,10 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         bgfx::setUniform(u.at("u_lightDir"), dir, 16);
         bgfx::setUniform(u.at("u_lightColor"), rgb, 16);
         bgfx::setUniform(u.at("u_lightCone"), cone, 16);
-        vec4("u_lightCount", float(shining), float(int(d.view)), float(d.lampSize), 0);
+        bgfx::setUniform(u.at("u_lightSide"), side, 32);
+        vec4("u_lightCount", float(shining), float(int(d.view)), float(d.lampSize), d.drawn);
+        bgfx::setUniform(u.at("u_blocks"), d.blocks, 4);
+        bgfx::setTexture(12, u.at("s_lampList"), d.blocks[3][3] > 0 ? d.lists[d.listNow] : d.images.at(""));
     };
     auto clouds = [&] { vec4("u_clouds", d.graphics.sky ? std::clamp(d.air.clouds, 0.f, 1.f) : 0.f, float(std::fmod(d.air.seconds * .006, 4096.)), level.sunlight, 0); };
     // What every lit draw needs, apart from the object's own values.
@@ -2953,7 +3663,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         vec4("u_rooms", linear ? float(d.roomsIn.size()) : 0.f, d.roomSlices, 0, 0);
         bgfx::setUniform(u.at("u_roomLow"), d.roomLow, 4), bgfx::setUniform(u.at("u_roomHigh"), d.roomHigh, 4), bgfx::setUniform(u.at("u_roomGrid"), d.roomGrid, 4);
         bgfx::setTexture(14, u.at("s_tracks"), d.air.tracks ? d.tracks : d.images.at(""));
-        vec4("u_tracks", d.air.tracks ? d.air.tracks->middleX() : 0, d.air.tracks ? d.air.tracks->middleZ() : 0, d.air.tracks ? 1.f : 0.f, d.tinted ? 1.f : 0.f);
+        vec4("u_tracks", d.air.tracks ? d.air.tracks->middleX() : 0, d.air.tracks ? d.air.tracks->middleZ() : 0, d.air.tracks ? 1.f : 0.f, !d.tinted ? 0.f : d.lampPanes ? 2.f : 1.f);
         bgfx::setTexture(10, u.at("s_panes"), d.tinted ? bgfx::getTexture(d.paneMap) : d.images.at(""));
         vec4("u_env", level.ambient, d.roof >= 0 ? std::clamp(d.air.wet, 0.f, 1.f) : 0.f, d.roof >= 0 ? std::clamp(d.air.white, 0.f, 1.f) : 0.f, 0);
         vec4("u_fog", d.fog[0], d.fog[1], d.fog[2], d.fog[3]);
@@ -2994,7 +3704,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             std::ranges::sort(d.mists, std::greater{}, [&](auto& w) { return length(Vec3{poses[w.first].m[12], poses[w.first].m[13], poses[w.first].m[14]} - cam.eye); });
             for (auto [i, c] : d.mists) {
                 auto& at = poses[i];
-                place(at), shineOn({at.m[12], at.m[13], at.m[14]}, bx::length({length(side(at, 0)), length(side(at, 1)), length(side(at, 2))}) / 2);
+                place(at);
                 lighting(level.objects[i].material), scene(*c, {1, 1, 1});
                 vec4("u_mist", valueOf(*c, "thick", .15f), valueOf(*c, "uneven", .5f), float(std::fmod(d.air.seconds * valueOf(*c, "drift", .3f) * .45, 4096.)), float(6 << d.graphics.air));
                 bgfx::setVertexBuffer(0, d.screen);
@@ -3011,7 +3721,6 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
                 Matrix inverse, normal;
                 bx::mtxInverse(inverse.m, poses[i].m), bx::mtxTranspose(normal.m, inverse.m);
                 bgfx::setTransform(poses[i].m), bgfx::setUniform(u.at("u_normalMtx"), normal.m);
-                shineOn(bx::mul(bx::Vec3{box.center[0], box.center[1], box.center[2]}, poses[i].m), radiusOf(box, poses[i]));
                 lighting(o.material), textures(o.material), scene(*c, {1, 1, 1});
                 bgfx::setTexture(9, u.at("s_last"), {nearest}, BGFX_SAMPLER_UVW_CLAMP);
                 vec4("u_glass", valueOf(*c, "clear", .95f), valueOf(*c, "bend", .1f), 0, 0);
@@ -3059,6 +3768,10 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
                     bgfx::setTexture(9, u.at("s_last"), shown->second, BGFX_SAMPLER_UVW_CLAMP), bgfx::setUniform(u.at("u_before"), d.sea->mirrored.m);
             } else
                 bgfx::setTexture(9, u.at("s_last"), d.images.at(""));
+            const auto rings = d.rings.find(i);
+            const bool answers = rings != d.rings.end() && !flows;
+            vec4("u_rings", answers ? rings->second.x : 0, answers ? rings->second.z : 0, answers ? 1.f : 0.f, 0);
+            bgfx::setTexture(2, u.at("s_rings"), answers ? rings->second.map : d.images.at(""));
             const auto phase = waves.phases(d.air.seconds);
             vec4("u_waves", phase[0], phase[1], phase[2], phase[3]);
             bgfx::setTexture(0, u.at("s_base"), {nearest}, BGFX_SAMPLER_UVW_CLAMP);
@@ -3110,7 +3823,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
     else for (size_t i : d.others) {
         auto& o = level.objects[i];
         auto own = d.laid.find(i);
-        if (own != d.laid.end() && !bgfx::isValid(own->second.buffer))
+        if (own != d.laid.end() && !own->second.shows())
             own = d.laid.end();
         const auto worn = d.worn.find(i);
         const bool wears = worn != d.worn.end(), other = wears || own != d.laid.end(); // other: not its model.
@@ -3132,7 +3845,6 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             }
             bgfx::setTransform(pose.m);
             bind();
-            shineOn(bx::mul(bx::Vec3{box.center[0], box.center[1], box.center[2]}, pose.m), radiusOf(box, pose));
             static const Material dull{.roughness = .9f};
             const bool far = !wears && other && bgfx::isValid(own->second.colors);
             Material glass; // Of a monitor: only the light of its picture.
@@ -3144,13 +3856,17 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             bx::mtxInverse(inverse.m, pose.m);
             bx::mtxTranspose(normal.m, inverse.m);
             bgfx::setUniform(u.at("u_normalMtx"), normal.m);
-            const bool holes = !far && (!o.terrain || other) && Data::hasHoles(m);
+            const auto* made = far || monitor || (o.terrain && !other) ? nullptr : d.ownOf(m);
+            const bool holes = !far && (!o.terrain || other) && (made ? made->changes || Data::hasHoles(m) : Data::hasHoles(m));
             if (holes)
                 d.setCut(m);
+            if (made)
+                d.setCut(m), d.setOwn(m, mode == Mode::Depth);
             const std::string cut = skinned && !other ? "skin cut" : "lit cut";
+            const std::string kind = skinned && !other ? "skin" : "lit";
             if (mode == Mode::Depth) {
                 bgfx::setState(BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS);
-                bgfx::submit(color, holes ? d.extra.at(cut + " depth") : skinned && !other ? d.extra.at("skin depth") : d.prepass);
+                bgfx::submit(color, holes && made ? made->programs.at(kind + " depth") : holes ? d.extra.at(cut + " depth") : skinned && !other ? d.extra.at("skin depth") : d.prepass);
                 stats.draws++;
                 stats.objects++;
                 stats.triangles += vertices / 3;
@@ -3177,17 +3893,23 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
                 }
                 bgfx::setTexture(8, u.at("s_weights"), d.grounds.at(i).weights);
                 bgfx::setTexture(0, u.at("s_panes"), d.tinted ? bgfx::getTexture(d.paneMap) : d.images.at(""));
+                // Without lists, this slot has the picture of the material that glows.
+                bgfx::setTexture(5, u.at("s_lampList"), d.blocks[3][3] > 0 ? d.lists[d.listNow] : image(m.emission, ""));
                 bgfx::setUniform(u.at("u_layer"), layers, 5);
                 vec4("u_ground", float(t.cells), t.size, t.blend, 0);
             }
-            bgfx::submit(color, holes ? d.extra.at(cut) : other ? d.lit : o.terrain ? d.ground : skinned ? d.extra.at("skin") : d.lit);
+            bgfx::submit(color, made ? made->programs.at(kind) : holes ? d.extra.at(cut) : other ? d.lit : o.terrain ? d.ground : skinned ? d.extra.at("skin") : d.lit);
             stats.draws++;
             stats.objects++;
             stats.triangles += vertices / 3;
         };
         if (wears)
             submit(worn->second.bounds, worn->second.count, [&] { bgfx::setVertexBuffer(0, worn->second.buffer, 0, worn->second.count); });
-        else if (other)
+        else if (other && !own->second.chunks.empty()) {
+            for (auto& c : own->second.chunks)
+                if (c.mesh)
+                    submit(c.bounds, uint32_t(c.mesh->size()), [&] { bgfx::setVertexBuffer(0, c.buffer); });
+        } else if (other)
             submit(own->second.bounds, uint32_t(own->second.mesh.size()), [&] { bgfx::setVertexBuffer(0, own->second.buffer); });
         else if (o.terrain)
             for (auto& p : d.grounds.at(i).parts)
@@ -3202,7 +3924,9 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         const bool blades = !d.shapes.at(*look.model).grassCounts.empty();
         if (blades && !d.vertices(*look.model, uint8_t(look.level)))
             continue;
-        const bool flat = look.impostor, one = copies.size() == 1 && !flat && !blades && !look.fading && !copies[0].matrix[7] && m.roots <= 0 && m.shades <= 0 && !Data::hasHoles(m);
+        const auto* made = blades || look.impostor ? nullptr : d.ownOf(m);
+        const bool holes = Data::hasHoles(m) || (made && made->changes); // Also corners that move.
+        const bool flat = look.impostor, one = copies.size() == 1 && !flat && !blades && !look.fading && !copies[0].matrix[7] && m.roots <= 0 && m.shades <= 0 && !holes;
         uint32_t count = one ? 1 : d.setInstances(copies);
         stats.dropped += uint32_t(copies.size()) - count;
         if (!count)
@@ -3225,10 +3949,11 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
                     bgfx::setTexture(8, u.at("s_visible"), {nearest}, BGFX_SAMPLER_POINT | BGFX_SAMPLER_UVW_CLAMP);
             }
         } else {
-            const bool holes = Data::hasHoles(m);
             d.bind(*look.model, uint8_t(look.level), depth && !holes);
-            if (holes || look.fading) // Without holes, the shaders of things that change must know it too.
+            if (holes || look.fading || made) // Without holes, the shaders of things that change must know it too.
                 d.setCut(m);
+            if (made)
+                d.setOwn(m, depth && holes);
             vertices = d.vertices(*look.model, uint8_t(look.level));
             if (!depth)
                 textures(m);
@@ -3244,17 +3969,6 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         if (wire)
             d.bindEdges(vertices, &d.shapes.at(*look.model), look.level);
         if (!depth) {
-            if (look.cell) {
-                bx::Vec3 low{INFINITY, INFINITY, INFINITY}, high{-INFINITY, -INFINITY, -INFINITY};
-                float wide = 0;
-                for (auto& c : copies) {
-                    const bx::Vec3 at{c.matrix[12], c.matrix[13], c.matrix[14]};
-                    low = bx::min(low, at), high = bx::max(high, at);
-                    wide = std::max({wide, bx::length({c.matrix[0], c.matrix[1], c.matrix[2]}), bx::length({c.matrix[4], c.matrix[5], c.matrix[6]}), bx::length({c.matrix[8], c.matrix[9], c.matrix[10]})});
-                }
-                shineOn(bx::mul(bx::add(low, high), .5f), bx::length(bx::sub(high, low)) / 2 + wide * d.shapes.at(flat ? look.impostor->model : *look.model).radius);
-            } else if (d.lights.size() > most)
-                shineFirst();
             lighting(m);
             if (one) // A single plant has its own shade.
                 vec4("u_tintMetal", copies[0].tint[0], copies[0].tint[1], copies[0].tint[2], m.metallic);
@@ -3265,15 +3979,13 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             bgfx::setUniform(u.at("u_grass"), d.grassUniform);
             bgfx::submit(color, d.extra.at(Data::hasHoles(m) ? (depth ? "grass cut depth" : "grass cut") : depth ? "grass depth" : "grass"));
         } else
-            bgfx::submit(color, flat ? d.extra.at(depth ? "depth" : nearest != UINT16_MAX ? "color after depth" : "color") : one ? (depth ? d.prepass : d.lit) : d.extra.at(look.fading ? (depth ? "fade depth" : "fade") : Data::hasHoles(m) ? (depth ? "many cut depth" : "many cut") : depth ? "many depth" : "many"));
+            bgfx::submit(color, made && (holes || !depth) ? made->programs.at(std::string(one ? "lit" : "many") + (depth ? " depth" : "")) : flat ? d.extra.at(depth ? "depth" : nearest != UINT16_MAX ? "color after depth" : "color") : one ? (depth ? d.prepass : d.lit) : d.extra.at(look.fading ? (depth ? "fade depth" : "fade") : Data::hasHoles(m) ? (depth ? "many cut depth" : "many cut") : depth ? "many depth" : "many"));
         stats.draws++;
         stats.objects += count;
         stats.impostors += flat ? count : 0;
         stats.triangles += vertices / 3 * count;
     }
     stats.objects -= std::min<uint32_t>(stats.objects, uint32_t(d.twice));
-    if (d.lights.size() > most)
-        shineFirst(); // For pictures and particles.
     if (linear && mode != Mode::Depth && mode != Mode::Decals && mode != Mode::Mist && mode != Mode::Glass && (d.view == View::Shaded || d.view == View::Clay)) {
         if (cam.ortho <= 0 && !over) { // The environment behind everything: drawn on the far plane where nothing else wrote depth.
             bgfx::setVertexBuffer(0, d.screen);
@@ -3355,6 +4067,27 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         std::sort(order.begin(), order.end(), [](auto& a, auto& b) { return a.distance < b.distance; });
         if (order.size() > mostParticles)
             stats.dropped += uint32_t(order.size() - mostParticles), order.resize(mostParticles);
+        auto litDots = [&](const Particles& of) {
+            const float sky = level.ambient / 3.14159f, direct = level.sunlight * .25f; // The sun shines through it.
+            vec4("u_tintMetal", d.sh[0][0] * sky, d.sh[0][1] * sky, d.sh[0][2] * sky, 0);
+            vec4("u_sunColor", level.sunColor.r * direct, level.sunColor.g * direct, level.sunColor.b * direct, 0);
+            bgfx::setUniform(u.at("u_cascadeVP"), d.cascadeVP, 3);
+            vec4("u_cascade", d.splits[0], d.splits[1], d.splits[2], level.shadows && level.sunlight > 0 && linear ? 1.f : 0.f);
+            vec4("u_camForward", forward.x, forward.y, forward.z, 0);
+            vec4("u_shadowInfo", caps->originBottomLeft ? 1.f : -1.f, caps->homogeneousDepth ? 1.f : 0.f, 0, 1.f / resolution);
+            bgfx::setTexture(1, u.at("s_depth"), bgfx::getTexture(d.shadow));
+            vec4("u_eyeRough", cam.eye.x, cam.eye.y, cam.eye.z, 0);
+            const bool soft = behind != UINT16_MAX && !of.cord;
+            vec4("u_drop", 0, of.cord ? 2.f : of.texture.empty() ? 0.f : 1.f, soft, caps->homogeneousDepth);
+            if (soft) {
+                vec4("u_depthProj", 0, 0, proj.m[10], proj.m[14]);
+                bgfx::setTexture(8, u.at("s_visible"), {behind}, BGFX_SAMPLER_POINT | BGFX_SAMPLER_UVW_CLAMP);
+            }
+            vec4("u_sunPower", sun.x, sun.y, sun.z, 0);
+            vec4("u_fog", d.fog[0], d.fog[1], d.fog[2], d.fog[3]);
+            bgfx::setTexture(7, u.at("s_env"), environment);
+            lamplight();
+        };
         std::vector<Instance> copies;
         for (size_t end = order.size(); end;) {
             auto& of = *order[end - 1].of;
@@ -3379,37 +4112,53 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             stats.dropped += uint32_t(copies.size()) - count;
             if (!count)
                 continue;
-            const float sky = level.ambient / 3.14159f, direct = level.sunlight * .25f; // The sun shines through it.
-            vec4("u_tintMetal", d.sh[0][0] * sky, d.sh[0][1] * sky, d.sh[0][2] * sky, 0);
-            vec4("u_sunColor", level.sunColor.r * direct, level.sunColor.g * direct, level.sunColor.b * direct, 0);
-            bgfx::setUniform(u.at("u_cascadeVP"), d.cascadeVP, 3);
-            vec4("u_cascade", d.splits[0], d.splits[1], d.splits[2], level.shadows && level.sunlight > 0 && linear ? 1.f : 0.f);
-            vec4("u_camForward", forward.x, forward.y, forward.z, 0);
-            vec4("u_shadowInfo", caps->originBottomLeft ? 1.f : -1.f, caps->homogeneousDepth ? 1.f : 0.f, 0, 1.f / resolution);
-            bgfx::setTexture(1, u.at("s_depth"), bgfx::getTexture(d.shadow));
-            vec4("u_eyeRough", cam.eye.x, cam.eye.y, cam.eye.z, 0);
-            const bool soft = behind != UINT16_MAX && !of.cord;
-            vec4("u_drop", 0, of.cord ? 2.f : of.texture.empty() ? 0.f : 1.f, soft, caps->homogeneousDepth);
-            if (soft) {
-                vec4("u_depthProj", 0, 0, proj.m[10], proj.m[14]);
-                bgfx::setTexture(8, u.at("s_visible"), {behind}, BGFX_SAMPLER_POINT | BGFX_SAMPLER_UVW_CLAMP);
-            }
-            vec4("u_sunPower", sun.x, sun.y, sun.z, 0);
-            vec4("u_fog", d.fog[0], d.fog[1], d.fog[2], d.fog[3]);
-            bgfx::setTexture(7, u.at("s_env"), environment);
-            lamplight();
+            litDots(of);
             bgfx::setTexture(0, u.at("s_base"), image(of.texture, ""), BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP);
             bgfx::setVertexBuffer(0, d.quad);
             bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_DEPTH_TEST_LEQUAL | BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_ONE, BGFX_STATE_BLEND_INV_SRC_ALPHA));
             bgfx::submit(color, d.extra.at("particles"));
             stats.draws++, stats.objects += count, stats.triangles += count * 2;
         }
+        if (!d.after || over) // shortcut: all of them come over the others, and each is as it was born. Sort them when large ones that cover are needed.
+            for (auto& p : d.particles) {
+                const auto it = p.cloud ? d.clouds.find(p.cloud->id) : d.clouds.end();
+                if (it == d.clouds.end() || it->second.fresh)
+                    continue;
+                if (!bgfx::isValid(d.cloudCorners)) {
+                    constexpr auto all = uint32_t(Particles::mostInCloud);
+                    bgfx::VertexLayout layout;
+                    layout.begin().add(bgfx::Attrib::Position, 3, bgfx::AttribType::Float).end();
+                    auto *corners = bgfx::alloc(all * 48), *numbers = bgfx::alloc(all * 24);
+                    auto* c = reinterpret_cast<float*>(corners->data);
+                    auto* n = reinterpret_cast<uint32_t*>(numbers->data);
+                    for (uint32_t k = 0; k < all; k++) {
+                        for (auto [cx, cy] : {std::pair{-1.f, -1.f}, {1.f, -1.f}, {1.f, 1.f}, {-1.f, 1.f}})
+                            *c++ = cx, *c++ = cy, *c++ = float(k);
+                        for (uint32_t v : {0u, 1u, 2u, 0u, 2u, 3u})
+                            *n++ = k * 4 + v;
+                    }
+                    d.cloudCorners = bgfx::createVertexBuffer(corners, layout), d.cloudOrder = bgfx::createIndexBuffer(numbers, BGFX_BUFFER_INDEX32);
+                }
+                auto& c = *p.cloud;
+                litDots(p);
+                const float values[4][4]{{c.from.r, c.from.g, c.from.b, c.opacity}, {c.to.r, c.to.g, c.to.b, c.endOpacity}, {c.size, c.grow, c.vary, c.life}, {p.stretch, c.turn, p.glow, 0}};
+                bgfx::setUniform(u.at("u_cloudLook"), values, 4);
+                bgfx::setTexture(0, u.at("s_base"), image(p.texture, ""), BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP);
+                bgfx::setTexture(2, u.at("s_tex0"), it->second.state[it->second.now][0]);
+                bgfx::setTexture(3, u.at("s_tex1"), it->second.state[it->second.now][1]);
+                const auto count = uint32_t(std::min<uint64_t>(std::min(c.most, Particles::mostInCloud), it->second.born));
+                bgfx::setVertexBuffer(0, d.cloudCorners);
+                bgfx::setIndexBuffer(d.cloudOrder, 0, count * 6);
+                bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_DEPTH_TEST_LEQUAL | BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_ONE, BGFX_STATE_BLEND_INV_SRC_ALPHA));
+                bgfx::submit(color, d.extra.at("cloud"));
+                stats.draws++, stats.objects += count, stats.triangles += count * 2;
+            }
     }
     return stats;
 }
 void Lighting::choose(size_t which) { data->choose(which); }
 static PostSettings bare(PostSettings post) { // What needs the lens in its middle, costs much, or would come twice with that of the whole picture.
-    post.ssao = post.steady = false, post.motion = post.mirrors = post.focus = post.shafts = post.adapt = post.ink = post.bloom = post.flare = post.grain = post.fringe = post.vignette = 0;
+    post.ssao = post.steady = false, post.motion = post.mirrors = post.contact = post.focus = post.shafts = post.adapt = post.ink = post.bloom = post.flare = post.grain = post.fringe = post.vignette = 0;
     post.exposure = post.contrast = post.saturation = 1, post.tint = {1, 1, 1}, post.sight = 0, post.tones = 0;
     return post;
 }
@@ -3468,7 +4217,7 @@ uint16_t Lighting::drawInto(const std::string& image, const Level& level, std::s
         auto target = bgfx::createFrameBuffer(1, &t, false);
         if (!bgfx::isValid(target))
             throw std::runtime_error("Monitor target allocation failed");
-        d.images[image] = t;
+        d.images[image] = t, d.imageBytes[image] = size_t(w) * h * (camera.above ? 8 : 4);
         it = d.monitors.emplace(image, Data::Monitor{d.nextPicture++, target, {w, h}}).first;
     }
     d.choose(it->second.picture);
@@ -3480,12 +4229,29 @@ uint16_t Lighting::drawInto(const std::string& image, const Level& level, std::s
     } back{d, shown};
     return uint16_t(first + render(level, poses, camera, w, h, post, first, it->second.target.idx).views);
 }
-Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const Camera& camera, uint16_t w,
-                       uint16_t h, const PostSettings& settings, uint16_t first, uint16_t output, uint16_t x,
+Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const Camera& camera, uint16_t shownWide,
+                       uint16_t shownHigh, const PostSettings& settings, uint16_t first, uint16_t output, uint16_t x,
                        uint16_t y) {
     ENGINE_PROFILE("Render frame");
-    if (!w || !h)
+    if (!shownWide || !shownHigh)
         throw std::invalid_argument("Invalid render size");
+    uint16_t w = shownWide, h = shownHigh; // What is drawn. "Steady edges" makes it as large as what is shown.
+    if (!data->plain) {
+        const int size = data->show == View::Shaded || data->show == View::Clay ? data->graphics.size : 0;
+        if (const auto* s = bgfx::getStats(); size == 4 && s->cpuTimeBegin != data->paced)
+            data->paced = s->cpuTimeBegin, data->pace.next(s->gpuTimerFreq > 0 ? double(s->gpuTimeEnd - s->gpuTimeBegin) * 1000 / double(s->gpuTimerFreq) : 0, 1000 / data->held);
+        data->drawn = camera.ortho > 0 ? 1 : std::array{1.f, .77f, .67f, .5f, float(data->pace.steps) / 20}[size_t(size)];
+    }
+    struct Back { // A picture in the picture, such as a mirror, is drawn as it is.
+        float& now;
+        float was;
+        ~Back() { now = was; }
+    } back{data->drawn, data->drawn};
+    if (data->plain)
+        data->drawn = 1;
+    const float drawn = data->drawn;
+    if (drawn < 1)
+        w = uint16_t(std::max(1.f, std::round(w * drawn))), h = uint16_t(std::max(1.f, std::round(h * drawn)));
     settings.validate();
     auto post = settings;
     auto cam = camera;
@@ -3504,20 +4270,22 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
     if (raw || cam.ortho > 0)
         post.focus = post.shafts = 0;
     if (!level.shadows || level.sunlight <= 0)
-        post.shafts = 0; // Nothing would stop the light, so there is nothing to see.
+        post.shafts = post.contact = 0; // Nothing would stop the light, so there is nothing to see.
     if (data->view == View::Wireframe || cam.ortho > 0)
         post.ssao = false; // Its depth prepass would hide the edges.
     if (raw || cam.ortho > 0)
-        post.steady = false, post.motion = post.mirrors = post.ink = 0;
+        post.steady = false, post.motion = post.mirrors = post.contact = post.ink = 0;
     if (raw)
         post.flare = 0;
     if (!levels.occlusion)
-        post.ssao = false;
+        post.ssao = false, post.contact = 0;
     if (!levels.rays)
         post.shafts = 0;
     const int bloomed = levels.bloom * 2 + 1; // How often it is made smaller. The sum of all has the same light.
     post.bloom *= levels.bloom ? 5.f / bloomed : 0;
-    if (post.mirrors > 0 && !post.ssao)
+    const auto clouds = data->plain || cam.ortho > 0 && raw ? 0 : std::ranges::count_if(data->particles, [](auto& p) { return bool(p.cloud); });
+    const bool stopped = clouds && cam.ortho <= 0 && data->view != View::Wireframe && std::ranges::any_of(data->particles, [](auto& p) { return p.cloud && p.cloud->solid; });
+    if ((post.mirrors > 0 || post.contact > 0 || stopped) && !post.ssao)
         post.ssao = true, post.aoStrength = 0;
     auto& d = *data;
     auto& u = d.uniform;
@@ -3525,6 +4293,8 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
     bx::mtxLookAt(look.m, vec(cam.eye), vec(cam.target), vec(cam.up));
     lens(still.m, cam, float(w) / h, bgfx::getCaps()->homogeneousDepth);
     bx::mtxMul(nowVP.m, look.m, still.m);
+    if (drawn < 1)
+        post.steady = true;
     if (post.steady) {
         post.antialias = false;
         auto part = [](uint32_t n, uint32_t base) { // Halton's numbers.
@@ -3533,15 +4303,15 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
                 f /= float(base), sum += f * float(n % base);
             return sum - .5f;
         };
-        const uint32_t n = d.turns++ % 8 + 1;
+        const uint32_t n = d.turns++ % uint32_t(8 / (drawn * drawn)) + 1; // A smaller picture needs more places to fill the large one.
         cam.shift[0] = 2 * part(n, 2) / w, cam.shift[1] = 2 * part(n, 3) / h;
     }
     if (post.steady || post.mirrors > 0) {
-        if (!bgfx::isValid(d.past) || d.pastSize[0] != w || d.pastSize[1] != h) {
+        if (!bgfx::isValid(d.past) || d.pastSize[0] != shownWide || d.pastSize[1] != shownHigh) {
             if (bgfx::isValid(d.past))
                 bgfx::destroy(d.past);
-            d.past = bgfx::createTexture2D(w, h, false, 1, bgfx::TextureFormat::RGBA16F, BGFX_TEXTURE_BLIT_DST | BGFX_SAMPLER_UVW_CLAMP);
-            d.pastSize[0] = w, d.pastSize[1] = h, d.pastKept = false;
+            d.past = bgfx::createTexture2D(shownWide, shownHigh, false, 1, bgfx::TextureFormat::RGBA16F, BGFX_TEXTURE_BLIT_DST | BGFX_SAMPLER_UVW_CLAMP);
+            d.pastSize[0] = shownWide, d.pastSize[1] = shownHigh, d.pastKept = false;
         }
     } else
         d.pastKept = false;
@@ -3568,17 +4338,28 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
         d.water.clear(), d.decals.clear(), d.mists.clear(), d.glass.clear();
     const bool rays = post.shafts > 0;
     d.after = !raw && cam.ortho <= 0 && (!d.water.empty() || !d.decals.empty() || rays);
-    d.tinted = !d.panes.empty() && level.shadows && level.sunlight > 0;
+    d.lampPanes = std::ranges::any_of(d.panes, [&](auto& p) {
+        for (size_t k = size_t(d.roof + 1); k < d.lampVP.size(); k++)
+            if (!outside(d.bounds.at(level.objects[p.first].model), poses[p.first], d.lampVP[k], bgfx::getCaps()->homogeneousDepth))
+                return true;
+        return false;
+    });
+    const bool sunPanes = !d.panes.empty() && level.shadows && level.sunlight > 0;
+    d.tinted = sunPanes || d.lampPanes;
     g.pass("Sun cascades", {}, {atlas}, [&](const FrameGraph::Context& c) {
         casters += drawShadows(level, poses, c.view);
-        if (d.tinted)
-            drawPanes(level, poses, uint16_t(c.view + 3));
-    }, d.tinted ? 6 : 3);
+        if (sunPanes)
+            for (uint16_t k = 0; k < 3; k++)
+                drawPanes(level, poses, uint16_t(c.view + 3 + k), k);
+    }, sunPanes ? 6 : 3);
     auto lamps = g.import("Lamp shadow atlas");
     if (!d.lampVP.empty())
         g.pass("Lamp shadows", {}, {lamps}, [&](const FrameGraph::Context& c) {
             casters += drawLamps(level, poses, c.view);
-        }, uint16_t(d.lampVP.size()));
+            if (d.lampPanes)
+                for (size_t k = 0; k < d.lampVP.size(); k++)
+                    drawPanes(level, poses, uint16_t(c.view + d.lampVP.size() + k), 3 + k);
+        }, uint16_t(d.lampVP.size() * (d.lampPanes ? 2 : 1)));
     auto vec4 = [&](const char* key, float a, float b, float c, float f) {
         float values[] = {a, b, c, f};
         bgfx::setUniform(u.at(key), values);
@@ -3597,7 +4378,7 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
         vec4("u_gradeTint", post.tint.r, post.tint.g, post.tint.b, 0);
         vec4("u_film", post.grain, post.fringe, post.flare, float(d.grains++ % 61) * 7.31f);
         if (std::string_view(program) == "ink")
-            vec4("u_ink", post.ink, std::max(1.f, h / 900.f), 2 * std::tan(bx::toRad(cam.fov) / 2) / h, 1 / cam.nearPlane);
+            vec4("u_ink", post.ink, std::max(1.f, shownHigh / 900.f), 2 * std::tan(bx::toRad(cam.fov) / 2) / h, 1 / cam.nearPlane);
         else
             vec4("u_ink", float(post.tones), 0, 0, 0);
         vec4("u_post", post.threshold, post.bloom, post.exposure, raw ? 1.f : d.plain || level.plane != Plane::None ? 2.f : std::array{2.f, 3.f, 0.f, 4.f}[size_t(levels.tones)]);
@@ -3615,6 +4396,17 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
         });
     };
     const TextureDesc half{uint16_t(std::max(1, w / 2)), uint16_t(std::max(1, h / 2)), F::RGBA8}, measured{half.width, half.height, F::RG16F}; // measured: with the distance.
+    auto moveClouds = [&] { // Before they are drawn.
+        if (!clouds)
+            return;
+        auto made = g.import("Particles on the card");
+        g.pass("Particles on the card", copied ? std::vector{*copied} : std::vector<FrameGraph::Resource>{}, {made}, [&](const FrameGraph::Context& c) {
+            Matrix lensNow;
+            lens(lensNow.m, cam, float(w) / h, bgfx::getCaps()->homogeneousDepth);
+            d.moveClouds(c.view, cam, look, lensNow, w, h, copied ? bgfx::TextureHandle{c.texture(*copied)} : bgfx::TextureHandle BGFX_INVALID_HANDLE);
+        }, uint16_t(clouds));
+        g.output(made);
+    };
     Stats prepass; // Outlives the branch: passes run after compile().
     if (post.ssao) {
         g.pass("Depth prepass", {}, {depth}, [&](const FrameGraph::Context& c) {
@@ -3622,7 +4414,7 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
         });
         const bool sharp = levels.occlusion > 2;
         const TextureDesc half{sharp ? w : measured.width, sharp ? h : measured.height, F::RGBA8}; // At the full size when it is high.
-        auto raw = g.create("AO", {half.width, half.height, F::RG16F}), blurred = g.create("AO blurred", half);
+        auto raw = g.create("AO", {half.width, half.height, post.contact > 0 ? F::RGBA16F : F::RG16F}), blurred = g.create("AO blurred", half);
         g.pass("SSAO", {depth}, {raw}, [&, half, depth, sharp](const FrameGraph::Context& c) {
             auto caps = bgfx::getCaps();
             Matrix proj;
@@ -3631,6 +4423,8 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
             vec4("u_steps", levels.occlusion < 2 ? 6.f : sharp ? 20.f : 12.f, sharp ? 50.f : 25.f, sharp ? 120.f : 60.f, 0);
             vec4("u_ssao", post.aoRadius, post.aoStrength, caps->homogeneousDepth ? 1.f : 0.f,
                  caps->originBottomLeft ? 1.f : -1.f);
+            const auto sun = bx::mulXyz0(bx::normalize(vec(level.sun)), look.m); // As the camera sees it.
+            vec4("u_contact", sun.x, sun.y, sun.z, post.contact);
             screen(c, "SSAO", "ssao", half.width, half.height, {depth}, {w, h},
                    clamp | BGFX_SAMPLER_MIN_POINT | BGFX_SAMPLER_MAG_POINT);
         });
@@ -3640,19 +4434,22 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
         // Impostors and particles compare with a copy of the depth, because the depth buffer itself is in use.
         std::vector<FrameGraph::Resource> inputs{atlas, lamps, blurred, depth};
         const bool far = d.occludeImpostors && std::any_of(d.seen.begin(), d.seen.end(), [](auto& batch) { return batch.first.impostor; });
-        const bool soft = std::any_of(d.particles.begin(), d.particles.end(), [](auto& p) { return !p.cord && !p.all.empty(); });
+        const bool soft = std::any_of(d.particles.begin(), d.particles.end(), [](auto& p) { return !p.cord && (!p.all.empty() || p.cloud); });
         const bool shows = d.mirrored;
         if (far || soft || shows)
             copyDepth(), inputs.push_back(*copied);
+        moveClouds();
         g.pass("Scene", inputs, {hdr, depth}, [&, blurred, far, soft, shows, nearest = inputs.back()](const FrameGraph::Context& c) {
             stats = drawColor(level, poses, cam, w, h, c.view, true, true, c.framebuffer, Mode::AfterDepth,
                               c.texture(blurred), far ? c.texture(nearest) : UINT16_MAX, soft || shows ? c.texture(nearest) : UINT16_MAX);
             stats.draws += prepass.draws;
         });
-    } else
+    } else {
+        moveClouds();
         g.pass("Scene", {atlas, lamps}, {hdr, depth}, [&](const FrameGraph::Context& c) {
             stats = drawColor(level, poses, cam, w, h, c.view, true, true, c.framebuffer);
         });
+    }
     if (d.after) {
         if (!copied)
             copyDepth();
@@ -3786,6 +4583,8 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
     std::optional<FrameGraph::Resource> moves;
     if (post.motion > 0 || post.steady) {
         for (size_t i = 0; i < poses.size() && d.pastPoses.size() == poses.size(); i++) {
+            if (d.posed.empty() && !std::memcmp(&poses[i], &d.pastPoses[i], sizeof(Matrix)))
+                continue;
             auto& key = level.objects[i].model;
             if (!d.shown[i] || level.objects[i].terrain || key.empty() || !d.loaded(key) || d.worn.contains(i) || d.laid.contains(i))
                 continue;
@@ -3839,11 +4638,12 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
     };
     const std::vector<FrameGraph::Resource> followedFrom = moves ? std::vector{hdr, depth, *moves} : std::vector{hdr, depth};
     if (post.steady) {
-        auto steady = shown = g.create("Steady", {w, h, F::RGBA16F});
+        auto steady = shown = g.create("Steady", {shownWide, shownHigh, F::RGBA16F});
         g.pass("Steady edges", followedFrom, {steady}, [&](const FrameGraph::Context& c) {
             followed(c, d.pastKept ? .1f : 1.f);
             bgfx::setTexture(2, u.at("s_visible"), d.past);
-            screen(c, "Steady edges", "steady", w, h, {hdr, depth}, {w, h}, clamp);
+            vec4("u_steady", d.pastKept ? .1f : 1.f, drawn, cam.shift[0] / 2, cam.shift[1] / 2 * (bgfx::getCaps()->originBottomLeft ? 1 : -1));
+            screen(c, "Steady edges", "steady", shownWide, shownHigh, {hdr, depth}, {w, h}, clamp);
         });
     }
     if (post.steady || post.mirrors > 0) {
@@ -3866,7 +4666,7 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
             if (!top || *top < cam.eye.y)
                 continue;
             const auto dry = shown;
-            shown = g.create("Under water", {w, h, F::RGBA16F});
+            shown = g.create("Under water", {shownWide, shownHigh, F::RGBA16F});
             g.pass("Under water", {dry, depth}, {shown}, [&, dry, i, pool](const FrameGraph::Context& c) {
                 Matrix proj;
                 lens(proj.m, cam, float(w) / h, bgfx::getCaps()->homogeneousDepth);
@@ -3875,36 +4675,36 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
                 vec4("u_water", body.r, body.g, body.b, std::max(.05f, valueOf(*pool, "clear", 5)));
                 const float sun = std::max(level.sunColor.r, std::max(level.sunColor.g, level.sunColor.b)) * level.sunlight * std::max(0.f, unit(level.sun).y);
                 vec4("u_waterMore", float(std::fmod(d.air.seconds, 4096.)), (d.sh[0][1] * level.ambient + sun * .6f) / 3.14159f, 0, 0);
-                screen(c, "Under water", "under", w, h, {dry, depth}, {w, h}, clamp);
+                screen(c, "Under water", "under", shownWide, shownHigh, {dry, depth}, {shownWide, shownHigh}, clamp);
             });
             break;
         }
     if (post.ink > 0) {
         const auto plain = shown;
-        shown = g.create("Ink", {w, h, F::RGBA16F});
+        shown = g.create("Ink", {shownWide, shownHigh, F::RGBA16F});
         g.pass("Ink", {plain, depth}, {shown}, [&, plain](const FrameGraph::Context& c) {
-            screen(c, "Ink", "ink", w, h, {plain, depth}, {w, h}, clamp | BGFX_SAMPLER_POINT, false, BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A);
+            screen(c, "Ink", "ink", shownWide, shownHigh, {plain, depth}, {shownWide, shownHigh}, clamp | BGFX_SAMPLER_POINT, false, BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A);
         });
     }
     if (post.focus > 0) {
         const auto sharp = shown;
-        shown = g.create("In focus", {w, h, F::RGBA16F});
+        shown = g.create("In focus", {shownWide, shownHigh, F::RGBA16F});
         g.pass("Depth of field", {sharp, depth}, {shown}, [&, sharp](const FrameGraph::Context& c) {
             Matrix proj;
             lens(proj.m, cam, float(w) / h, bgfx::getCaps()->homogeneousDepth);
             vec4("u_depthProj", bgfx::getCaps()->homogeneousDepth, 0, proj.m[10], proj.m[14]);
-            vec4("u_dof", post.focus, post.blur * .03f * h, .014f * h, 0);
-            screen(c, "Depth of field", "dof", w, h, {sharp, depth}, {w, h}, clamp | BGFX_SAMPLER_POINT);
+            vec4("u_dof", post.focus, post.blur * .03f * shownHigh, .014f * shownHigh, 0);
+            screen(c, "Depth of field", "dof", shownWide, shownHigh, {sharp, depth}, {shownWide, shownHigh}, clamp | BGFX_SAMPLER_POINT);
         });
     }
     if (post.motion > 0) {
         const auto sharp = shown;
-        shown = g.create("Moved", {w, h, F::RGBA16F});
+        shown = g.create("Moved", {shownWide, shownHigh, F::RGBA16F});
         auto from = followedFrom;
         from[0] = sharp;
         g.pass("Motion blur", from, {shown}, [&, sharp](const FrameGraph::Context& c) {
             followed(c, post.motion);
-            screen(c, "Motion blur", "motion", w, h, {sharp, depth}, {w, h}, clamp);
+            screen(c, "Motion blur", "motion", shownWide, shownHigh, {sharp, depth}, {shownWide, shownHigh}, clamp);
         });
     }
     std::vector<FrameGraph::Resource> tonemapInputs{shown};
@@ -3927,7 +4727,7 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
     } else
         d.adapted.reset();
     if (post.bloom > 0 || post.flare > 0) {
-        std::vector<std::pair<FrameGraph::Resource, TextureDesc>> chain{{shown, {w, h, F::RGBA16F}}};
+        std::vector<std::pair<FrameGraph::Resource, TextureDesc>> chain{{shown, {shownWide, shownHigh, F::RGBA16F}}};
         for (int level = 0; level < std::max(bloomed, 3); level++) {
             auto [src, desc] = chain.back();
             TextureDesc next{uint16_t(std::max(1, desc.width / 2)), uint16_t(std::max(1, desc.height / 2)), F::RGBA16F};
@@ -3953,7 +4753,7 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
         }
         tonemapInputs.insert(tonemapInputs.begin() + 1, up.first);
     }
-    auto ldr = post.antialias ? g.create("Tone mapped", {w, h, F::RGBA8}) : out;
+    auto ldr = post.antialias ? g.create("Tone mapped", {shownWide, shownHigh, F::RGBA8}) : out;
     g.pass("Tone mapping", tonemapInputs, {ldr}, [&, tonemapInputs](const FrameGraph::Context& c) {
         auto inputs = tonemapInputs;
         if (post.adapt > 0)
@@ -3961,12 +4761,12 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
         bgfx::setTexture(2, u.at("s_visible"), post.adapt > 0 ? bgfx::getTexture(d.eyeUsed[0]) : d.images.at(""), BGFX_SAMPLER_POINT | clamp);
         if (inputs.size() == 1)
             inputs.push_back(shown); // Bloom is off: u_post.y is 0, so the second input adds nothing.
-        screen(c, "Tone mapping", "tonemap", w, h, inputs, {w, h}, BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP,
+        screen(c, "Tone mapping", "tonemap", shownWide, shownHigh, inputs, {shownWide, shownHigh}, BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP,
                ldr == out);
     });
     if (post.antialias)
         g.pass("FXAA", {ldr}, {out}, [&](const FrameGraph::Context& c) {
-            screen(c, "FXAA", "fxaa", w, h, {ldr}, {w, h}, BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP, true);
+            screen(c, "FXAA", "fxaa", shownWide, shownHigh, {ldr}, {shownWide, shownHigh}, BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP, true);
         });
     g.output(out);
     auto& plan = g.compile();

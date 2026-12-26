@@ -10,6 +10,7 @@ struct Room {
     float spacing; // Meters between points. More when the box would have too many.
     bool mirror;   // Smooth things show the room.
     float strength;
+    bool outdoors = false; // The box goes along with the camera, and its edge is soft.
 };
 std::vector<Room> roomsOf(const Level& level, std::span<const Matrix> poses, Vec3 eye); // The nearest, at most mostRooms.
 constexpr size_t mostRooms = 4;

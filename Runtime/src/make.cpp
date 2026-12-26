@@ -1,4 +1,5 @@
 #include "internal.hpp"
+#include <engine/animation.hpp>
 #include <engine/component.hpp>
 #include <engine/flat.hpp>
 #include <engine/make.hpp>
@@ -277,7 +278,7 @@ Matrix acrossZ(Matrix m) { // As the import does.
 }
 } // namespace
 std::string writeGlb(const Level& level, const std::vector<int>& objects) {
-    std::string bin, nodes, meshes, materials, pictures, views, accessors, roots, lights, cameras;
+    std::string bin, nodes, meshes, materials, pictures, views, accessors, roots, lights, cameras, skins, clips;
     auto item = [](std::string& list, const std::string& text) { // Its index.
         const size_t index = list.empty() ? 0 : size_t(std::ranges::count(list, '\n')) + 1;
         list += (list.empty() ? "" : ",\n") + text;
@@ -336,6 +337,66 @@ std::string writeGlb(const Level& level, const std::vector<int>& objects) {
             it->second = item(materials, text);
         return it->second;
     };
+    auto list = [&](const auto& data, size_t count, int kind, const char* type, int target, const std::string& more = "") { // target: 0 when it is not of a mesh.
+        const auto view = bytes(data.data(), data.size() * sizeof(data[0]), target == 34963 ? ",\"target\":34963" : target ? ",\"target\":34962" : "");
+        return item(accessors, std::format("{{\"bufferView\":{},\"componentType\":{},\"count\":{},\"type\":\"{}\"{}}}", view, kind, count, type, more));
+    };
+    auto limits = [](const std::vector<Vec3>& places) {
+        Vec3 low{INFINITY, INFINITY, INFINITY}, high = low * -1;
+        for (auto& p : places)
+            low = {std::min(low.x, p.x), std::min(low.y, p.y), std::min(low.z, p.z)}, high = {std::max(high.x, p.x), std::max(high.y, p.y), std::max(high.z, p.z)};
+        return std::format(",\"min\":[{},{},{}],\"max\":[{},{},{}]", low.x, low.y, low.z, high.x, high.y, high.z);
+    };
+    // A mesh that follows bones or has shapes. rest: how much of each shape.
+    auto bent = [&](const RigSkin& skin, size_t material, const std::vector<std::string>& names, const std::vector<float>& rest) {
+        std::vector<std::vector<std::pair<Vec3, Vec3>>> moves(skin.shapes.size(), std::vector<std::pair<Vec3, Vec3>>(skin.vertices.size()));
+        for (size_t s = 0; s < skin.shapes.size(); s++)
+            for (auto& m : skin.shapes[s])
+                moves[s][m.vertex] = {m.pos, m.normal};
+        std::unordered_map<std::string, uint32_t> seen;
+        std::vector<Vec3> places, normals;
+        std::vector<std::vector<Vec3>> placesTo(moves.size()), normalsTo(moves.size());
+        std::vector<float> uvs;
+        std::vector<std::array<uint16_t, 4>> joints;
+        std::vector<std::array<float, 4>> weights;
+        std::vector<uint32_t> order;
+        for (size_t i = 0; i + 2 < skin.vertices.size(); i += 3)
+            for (size_t k : {i, i + 2, i + 1}) {
+                auto& v = skin.vertices[k];
+                std::string key;
+                auto add = [&](const auto& what) { key.append(reinterpret_cast<const char*>(&what), sizeof(what)); };
+                const float own[]{v.pos.x, v.pos.y, v.pos.z, v.normal.x, v.normal.y, v.normal.z, v.u, v.v};
+                add(own), add(skin.joints[k]), add(skin.weights[k]);
+                for (auto& m : moves)
+                    add(m[k]);
+                auto [it, fresh] = seen.try_emplace(std::move(key), uint32_t(places.size()));
+                if (fresh) {
+                    places.push_back({v.pos.x, v.pos.y, -v.pos.z}), normals.push_back(unit(Vec3{v.normal.x, v.normal.y, -v.normal.z}, {0, 1, 0}));
+                    uvs.push_back(v.u), uvs.push_back(v.v), joints.push_back(skin.joints[k]), weights.push_back(skin.weights[k]);
+                    for (size_t s = 0; s < moves.size(); s++)
+                        placesTo[s].push_back({moves[s][k].first.x, moves[s][k].first.y, -moves[s][k].first.z}), normalsTo[s].push_back({moves[s][k].second.x, moves[s][k].second.y, -moves[s][k].second.z});
+                }
+                order.push_back(it->second);
+            }
+        std::string text = std::format("{{\"primitives\":[{{\"attributes\":{{\"POSITION\":{}", list(places, places.size(), 5126, "VEC3", 34962, limits(places)));
+        text += std::format(",\"NORMAL\":{}", list(normals, normals.size(), 5126, "VEC3", 34962));
+        text += std::format(",\"TEXCOORD_0\":{}", list(uvs, places.size(), 5126, "VEC2", 34962));
+        text += std::format(",\"JOINTS_0\":{}", list(joints, joints.size(), 5123, "VEC4", 34962));
+        text += std::format(",\"WEIGHTS_0\":{}}}", list(weights, weights.size(), 5126, "VEC4", 34962));
+        text += std::format(",\"indices\":{},\"material\":{}", list(order, order.size(), 5125, "SCALAR", 34963), material);
+        std::string targets, amounts, called;
+        for (size_t s = 0; s < moves.size(); s++) {
+            const char* comma = s ? "," : "";
+            const auto at = list(placesTo[s], placesTo[s].size(), 5126, "VEC3", 34962, limits(placesTo[s]));
+            targets += std::format("{}{{\"POSITION\":{},\"NORMAL\":{}}}", comma, at, list(normalsTo[s], normalsTo[s].size(), 5126, "VEC3", 34962));
+            amounts += std::format("{}{}", comma, s < rest.size() ? rest[s] : 0), called += comma + quoted(s < names.size() ? names[s] : "shape" + std::to_string(s));
+        }
+        if (!moves.empty())
+            text += ",\"targets\":[" + targets + "]}],\"weights\":[" + amounts + "],\"extras\":{\"targetNames\":[" + called + "]}}";
+        else
+            text += "}]}";
+        return item(meshes, text);
+    };
     auto shape = [&](const std::vector<LitVertex>& mesh, size_t material) { // Each corner once.
         struct Hash {
             size_t operator()(const std::array<float, 8>& a) const { return std::hash<std::string_view>()({reinterpret_cast<const char*>(a.data()), sizeof(a)}); }
@@ -344,49 +405,113 @@ std::string writeGlb(const Level& level, const std::vector<int>& objects) {
         std::vector<Vec3> places, normals;
         std::vector<float> uvs;
         std::vector<uint32_t> order;
-        Vec3 low{INFINITY, INFINITY, INFINITY}, high = low * -1;
         for (size_t i = 0; i + 2 < mesh.size(); i += 3)
             for (size_t k : {i, i + 2, i + 1}) { // The other way around, because Z is mirrored.
                 auto& v = mesh[k];
                 const Vec3 p{v.pos.x, v.pos.y, -v.pos.z}, n = unit(Vec3{v.normal.x, v.normal.y, -v.normal.z}, {0, 1, 0});
                 auto [it, fresh] = seen.try_emplace({p.x, p.y, p.z, n.x, n.y, n.z, v.u, v.v}, uint32_t(places.size()));
-                if (fresh) {
+                if (fresh)
                     places.push_back(p), normals.push_back(n), uvs.push_back(v.u), uvs.push_back(v.v);
-                    low = {std::min(low.x, p.x), std::min(low.y, p.y), std::min(low.z, p.z)}, high = {std::max(high.x, p.x), std::max(high.y, p.y), std::max(high.z, p.z)};
-                }
                 order.push_back(it->second);
             }
-        auto list = [&](const auto& data, size_t count, int kind, const char* type, int target, const std::string& more = "") {
-            const auto view = bytes(data.data(), data.size() * sizeof(data[0]), target == 34963 ? ",\"target\":34963" : ",\"target\":34962");
-            return item(accessors, std::format("{{\"bufferView\":{},\"componentType\":{},\"count\":{},\"type\":\"{}\"{}}}", view, kind, count, type, more));
-        };
-        const auto at = list(places, places.size(), 5126, "VEC3", 34962, std::format(",\"min\":[{},{},{}],\"max\":[{},{},{}]", low.x, low.y, low.z, high.x, high.y, high.z));
+        const auto at = list(places, places.size(), 5126, "VEC3", 34962, limits(places));
         const auto normal = list(normals, normals.size(), 5126, "VEC3", 34962), uv = list(uvs, places.size(), 5126, "VEC2", 34962), index = list(order, order.size(), 5125, "SCALAR", 34963);
         return item(meshes, std::format("{{\"primitives\":[{{\"attributes\":{{\"POSITION\":{},\"NORMAL\":{},\"TEXCOORD_0\":{}}},\"indices\":{},\"material\":{}}}]}}", at, normal, uv, index, material));
     };
     const auto poses = level.matrices();
     const auto tops = topmost(level, objects);
     std::vector<int> node(level.objects.size(), -1);
-    std::vector<std::vector<size_t>> below(level.objects.size());
+    std::vector<std::vector<size_t>> below; // Of texts.
     std::vector<std::string> texts;
+    auto newNode = [&](std::string text, int above) { // Without its end.
+        const size_t index = texts.size();
+        texts.push_back(std::move(text)), below.emplace_back();
+        above >= 0 ? below[size_t(above)].push_back(index) : void(roots += (roots.empty() ? "" : ",") + std::to_string(index));
+        return index;
+    };
+    // The bones and clips of a character, once for all its parts. They are below the first of them. Gives the node of each bone.
+    std::map<std::string, std::pair<std::shared_ptr<const Rig>, std::vector<size_t>>> characters;
+    auto character = [&](const std::string& model, const Matrix& pose, int above) -> auto& {
+        const auto file = model.substr(0, fileEnd(model));
+        auto key = file;
+        for (float f : pose.m)
+            key += std::format(" {:.4f}", f);
+        auto [it, fresh] = characters.try_emplace(key);
+        auto& [rig, at] = it->second;
+        if (!fresh)
+            return it->second;
+        rig = Rig::load(file), at.resize(rig->rest.size());
+        for (auto n : rig->order) {
+            auto& r = rig->rest[n];
+            at[n] = newNode(std::format("{{\"name\":{},\"translation\":[{},{},{}],\"rotation\":[{},{},{},{}],\"scale\":[{},{},{}]", quoted(rig->names[n]), r.move.x, r.move.y, r.move.z, r.turn.x, r.turn.y, r.turn.z, r.turn.w, r.scale.x, r.scale.y, r.scale.z),
+                            rig->parents[n] < 0 ? above : int(at[size_t(rig->parents[n])]));
+        }
+        return it->second;
+    };
+    // shortcut: the clips of the file, and those that it borrowed. Those of an Animator or a state graph need their own way into glTF.
+    std::map<size_t, std::vector<size_t>> shaped; // The nodes that have the shapes of a node of the rig, by the node of the bone.
+    auto writeClips = [&] {
+        for (auto& [key, one] : characters)
+            for (auto& clip : one.first->clips) {
+                std::string channels, samplers;
+                auto add = [&](const Rig::Track& t, const std::vector<float>& values, size_t count, const char* type, const char* path, const std::vector<size_t>& to) {
+                    const auto in = list(t.times, t.times.size(), 5126, "SCALAR", 0, std::format(",\"min\":[{}],\"max\":[{}]", t.times.front(), t.times.back()));
+                    const auto sampler = item(samplers, std::format("{{\"input\":{},\"output\":{},\"interpolation\":\"{}\"}}", in, list(values, count, 5126, type, 0), t.step ? "STEP" : t.cubic ? "CUBICSPLINE" : "LINEAR"));
+                    for (auto n : to)
+                        item(channels, std::format("{{\"sampler\":{},\"target\":{{\"node\":{},\"path\":\"{}\"}}}}", sampler, n, path));
+                };
+                for (auto& t : clip.tracks) {
+                    const auto bone = one.second[t.node];
+                    std::vector<float> values;
+                    if (t.part != Rig::Part::Shape) {
+                        const bool turn = t.part == Rig::Part::Turn;
+                        for (auto& v : t.values) {
+                            values.insert(values.end(), {v.x, v.y, v.z});
+                            if (turn)
+                                values.push_back(v.w);
+                        }
+                        add(t, values, t.values.size(), turn ? "VEC4" : "VEC3", turn ? "rotation" : t.part == Rig::Part::Move ? "translation" : "scale", {bone});
+                    } else if (t.shape == 0 && shaped.contains(bone)) { // glTF has all shapes of a mesh in one track, and so had the file.
+                        const size_t all = one.first->rest[t.node].shapes.size();
+                        values.resize(t.values.size() * all);
+                        for (auto& other : clip.tracks)
+                            if (other.node == t.node && other.part == t.part && other.values.size() == t.values.size())
+                                for (size_t k = 0; k < t.values.size(); k++)
+                                    values[k * all + other.shape] = other.values[k].x;
+                        add(t, values, values.size(), "SCALAR", "weights", shaped[bone]);
+                    }
+                }
+                if (!channels.empty())
+                    item(clips, std::format("{{\"name\":{},\"channels\":[{}],\"samplers\":[{}]}}", quoted(clip.name), channels, samplers));
+            }
+    };
+    // A character of glTF looks along Z, which is behind here. Then all of it turns around.
+    const bool turned = std::ranges::any_of(level.objects, [&](auto& o) {
+        if (!isRigModel(o.model))
+            return false;
+        for (int k = int(&o - level.objects.data()); k >= 0; k = level.objects[size_t(k)].parent)
+            if (std::ranges::find(tops, k) != tops.end())
+                return true;
+        return false;
+    });
     for (size_t i = 0; i < level.objects.size(); i++) {
         auto& o = level.objects[i];
         const bool top = std::ranges::find(tops, int(i)) != tops.end();
         const int above = !top && o.parent >= 0 ? node[size_t(o.parent)] : -1;
         if ((!top && above < 0) || !o.visible)
             continue;
-        node[i] = int(texts.size());
-        above >= 0 ? below[size_t(above)].push_back(texts.size()) : void(roots += (roots.empty() ? "" : ",") + std::to_string(texts.size()));
         Matrix back, place = poses[i];
         if (above >= 0)
             bx::mtxInverse(back.m, poses[size_t(o.parent)].m), bx::mtxMul(place.m, poses[i].m, back.m);
+        else if (turned)
+            bx::mtxRotateY(back.m, pi), bx::mtxMul(place.m, poses[i].m, back.m);
         std::string text = std::format("{{\"name\":{},\"matrix\":[", quoted(o.name));
         const auto m = acrossZ(place);
         for (int k = 0; k < 16; k++)
             text += (k ? "," : "") + std::format("{}", k % 4 == 3 ? (k == 15 ? 1.f : 0.f) : m.m[k]);
         text += "]";
-        const bool path = followsPath(o);
-        if ((path || o.terrain || !o.model.empty()) && !isHole(level, i)) {
+        const bool path = followsPath(o), bones = isRigModel(o.model);
+        if (!bones && (path || o.terrain || !o.model.empty()) && !isHole(level, i)) {
             auto material = o.material;
             if (o.terrain) // shortcut: a terrain gets the look of its first layer, until glTF can mix them.
                 material.color = o.terrain->layers[0].color, material.texture = o.terrain->layers[0].texture;
@@ -411,17 +536,29 @@ std::string writeGlb(const Level& level, const std::vector<int>& objects) {
                 text += std::format(",\"mesh\":{}", it->second);
         }
         if (auto* c = findComponent(o, "Lamp")) { // Both shine and look along -Z there, which is +Z here.
-            const int kind = int(valueOf(*c, "kind", 0));
-            const float range = valueOf(*c, "range", 0), outer = valueOf(*c, "angle", 50) * pi / 360;
+            const bool area = valueOf(*c, "kind", 0) > 2; // glTF has none. A wide spot is the nearest.
+            const int kind = area ? 1 : int(valueOf(*c, "kind", 0));
+            const float range = valueOf(*c, "range", 0), outer = (area ? 140 : valueOf(*c, "angle", 50)) * pi / 360;
             text += std::format(",\"extensions\":{{\"KHR_lights_punctual\":{{\"light\":{}}}}}",
                                 item(lights, std::format("{{\"type\":\"{}\",\"color\":[{},{},{}],\"intensity\":{}{}{}}}", kind == 0 ? "point" : kind == 1 ? "spot" : "directional", valueOf(*c, "red", 1), valueOf(*c, "green", .7f), valueOf(*c, "blue", .4f), valueOf(*c, "intensity", 20),
                                                          range > 0 && kind < 2 ? std::format(",\"range\":{}", range) : "", kind == 1 ? std::format(",\"spot\":{{\"innerConeAngle\":{},\"outerConeAngle\":{}}}", outer * std::min(1 - valueOf(*c, "soft", .3f), .999f), outer) : "")));
         }
         if (auto* c = findComponent(o, "Camera"))
             text += std::format(",\"camera\":{}", item(cameras, std::format("{{\"type\":\"perspective\",\"perspective\":{{\"yfov\":{},\"znear\":0.1}}}}", valueOf(*c, "angle", 58) * pi / 180)));
-        texts.push_back(std::move(text));
+        node[i] = int(newNode(std::move(text), above));
+        if (bones) {
+            auto& [rig, at] = character(o.model, poses[i], node[i]);
+            const auto skin = RigSkin::load(o.model);
+            const auto mesh = bent(skin, look(o.material), rig->shapes[skin.node], rig->rest[skin.node].shapes);
+            std::string joints;
+            for (auto n : skin.nodes)
+                joints += (joints.empty() ? "" : ",") + std::to_string(at[n]);
+            const auto binds = list(skin.binds, skin.binds.size(), 5126, "MAT4", 0);
+            shaped[at[skin.node]].push_back(newNode(std::format("{{\"name\":{},\"mesh\":{},\"skin\":{}", quoted(o.name + " mesh"), mesh, item(skins, std::format("{{\"inverseBindMatrices\":{},\"joints\":[{}]}}", binds, joints))), node[i]));
+        }
     }
-    if (shapes.empty() && lights.empty() && cameras.empty())
+    writeClips();
+    if (meshes.empty() && lights.empty() && cameras.empty())
         throw std::runtime_error("There is no shape, lamp or camera in these objects");
     for (size_t i = 0; i < texts.size(); i++) {
         for (size_t k = 0; k < below[i].size(); k++)
@@ -433,7 +570,7 @@ std::string writeGlb(const Level& level, const std::vector<int>& objects) {
         item(maps, std::format("{{\"source\":{}}}", i));
     // An empty list is not allowed in glTF.
     std::string lists;
-    for (auto& [name, list] : {std::pair{"meshes", &meshes}, {"materials", &materials}, {"textures", &maps}, {"images", &pictures}, {"bufferViews", &views}, {"accessors", &accessors}, {"cameras", &cameras}})
+    for (auto& [name, list] : {std::pair{"meshes", &meshes}, {"materials", &materials}, {"textures", &maps}, {"images", &pictures}, {"bufferViews", &views}, {"accessors", &accessors}, {"cameras", &cameras}, {"skins", &skins}, {"animations", &clips}})
         if (!list->empty())
             lists += std::format(",\"{}\":[{}]", name, *list);
     if (!lights.empty())

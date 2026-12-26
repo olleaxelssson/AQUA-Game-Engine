@@ -42,5 +42,5 @@ Script script({.name = "BountyWantedComponent",
                           {"most", 5, 1, 10, true, "The most stars"},
                           {"channel", 10, 1, 64, true, "The channel of the first star. The next stars have the channels after it"}},
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

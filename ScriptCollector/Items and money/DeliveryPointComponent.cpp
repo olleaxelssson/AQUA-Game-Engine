@@ -40,5 +40,5 @@ Script script({.name = "DeliveryPointComponent",
                .fields = {{"reach", 1.5f, .1f, 1000, false, "Meters"},
                           {"channel", 0, 0, 64, true, "On when all of them were here. 0: none"}},
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

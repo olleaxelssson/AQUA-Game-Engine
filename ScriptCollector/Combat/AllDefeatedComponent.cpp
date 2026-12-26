@@ -38,5 +38,5 @@ Script script({.name = "AllDefeatedComponent",
                .fields = {{"channel", 1, 0, 64, true, "On when they are gone"},
                           {"stays", 1, 0, 1, true, "It stays on when one of them comes back"}},
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

@@ -29,9 +29,11 @@ void main(){
         float thick=u_mist.x*smoothstep(0.0,0.12,min(q.x,min(q.y,q.z)));
         thick*=mix(1.0,smoothstep(0.3,0.7,dust(p))*2.0,u_mist.y);
         vec3 light=sky*0.3183099+sun*sunReaches(p);
-        for(int k=0;k<16;k++){
-            if(float(k)>=u_lightCount.x) break;
-            vec4 P=u_lightPos[k],D=u_lightDir[k],K=u_lightCone[k];
+        vec2 list=lampsAt(p);
+        LOOP for(int k=0;k<80;k++){
+            if(float(k)>=list.y) break;
+            Lamp lamp=lampOf(k,list);
+            vec4 P=lamp.pos,D=lamp.dir,K=lamp.cone;
             float att=1.0;
             if(P.w>0.5){
                 vec3 way=P.xyz-p;
@@ -41,7 +43,7 @@ void main(){
                 if(P.w>1.5) att*=saturate((dot(-way*inversesqrt(d2),normalize(D.xyz))-K.y)/max(K.x-K.y,0.0001));
                 if(K.z>0.5&&att>0.0001) att*=lampShadow(p,vec3_splat(0.0),P,D,K);
             }
-            light+=u_lightColor[k].rgb*att*0.16;
+            light+=lamp.color.rgb*att*0.16;
         }
         float now=exp(-thick*size);
         sum+=left*(1.0-now)*light;

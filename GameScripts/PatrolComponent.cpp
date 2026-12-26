@@ -34,6 +34,7 @@ struct Code : Behaviour {
         world->move(self, t.position, t.rotation);
     }
     std::vector<float> save() const override { return {float(next), left}; }
+    void inspect(Values& v) override { v("next", next), v("left", left); }
     void load(const std::vector<float>& v) override { next = size_t(v.at(0)) % places.size(), left = v.at(1); }
 };
 Script script({.name = "PatrolComponent",
@@ -43,5 +44,5 @@ Script script({.name = "PatrolComponent",
                           {"turn", 1, 0, 1, true, "Look where it goes. Off for a lift"}},
                .needs = ComponentType::Needs::Still,
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

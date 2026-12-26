@@ -41,4 +41,4 @@ Assign a track or Off to each course under Course soundtrack. Click **Save campa
 
 Studio reads earlier levels and campaigns. Components added in this release use LEVEL11. Campaign music uses FLUX2. Older builds cannot load these formats. Keep a backup before saving an older project with this version.
 
-Run Scripts/TestDirector.ps1 to verify authoring, checkpoint recovery, music export and the complete campaign in an isolated folder. Scripts/TestCampaign.ps1, TestCourse.ps1 and TestStudio.ps1 cover the pre-existing workflows.
+Run Scripts/TestCampaign.ps1 to verify authoring, checkpoint recovery, music export and the complete campaign in an isolated folder. TestCourse.ps1 and TestStudio.ps1 cover the pre-existing workflows.

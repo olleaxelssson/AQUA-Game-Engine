@@ -231,8 +231,11 @@
     }
     void unloadScripts() {
         keepComponents(builtInTypes); // First: their code is in the file.
+        for (auto& [name, own] : ownTools)
+            own.code.reset(), own.error.clear();
+        forgetTools();
         if (scriptCode)
-            FreeLibrary(std::exchange(scriptCode, nullptr));
+            profileFrame(), FreeLibrary(std::exchange(scriptCode, nullptr)); // First: names of its scopes are in the file.
         std::error_code ec;
         fs::remove(scriptCopy, ec);
     }
@@ -252,8 +255,9 @@
         scriptCode = LoadLibraryW(copy.c_str()); // Each Script in it registers its type.
         if (!scriptCode)
             throw std::runtime_error(std::format("Cannot load the scripts (error {}). Close AQUA and run Scripts/BuildStudio.cmd.", GetLastError()));
-        for (auto& problem : scriptProblems())
-            error("scripts", "{}", problem);
+        for (auto* list : {&scriptProblems(), &toolProblems()})
+            for (auto& problem : *list)
+                error("scripts", "{}", problem);
     }
     fs::path scriptLog() const { return engineRoot / "build/scripts.log"; }
     void buildScripts() {
@@ -294,10 +298,10 @@
         scriptsLookAt = now + .5;
         std::map<std::string, fs::file_time_type> times;
         std::error_code ec;
-        for (fs::directory_iterator it(engineRoot / "GameScripts", ec), end; !ec && it != end; it.increment(ec))
+        for (fs::recursive_directory_iterator it(engineRoot / "GameScripts", ec), end; !ec && it != end; it.increment(ec)) // Also those in Tools.
             if (const auto ext = it->path().extension(); ext == ".cpp" || ext == ".hpp") {
                 std::error_code gone;
-                times[it->path().filename().string()] = it->last_write_time(gone);
+                times[it->path().string()] = it->last_write_time(gone);
             }
         if (ec && fs::exists(engineRoot / "GameScripts")) // Not readable now is not the same as no scripts.
             return;
@@ -441,6 +445,7 @@
         return names ? &names->clips : nullptr;
     }
     std::vector<std::string> fileChoices; // While the list is open.
+    char objectQuery[64]{};
     static std::string fileWord(const std::string& types) { return types.find('.', 1) == types.npos ? types.substr(1) : "sound"; }
     void findFiles(const std::string& types) { // Of the project. types: such as ".wav.mp3".
         fileChoices.clear();
@@ -474,6 +479,15 @@
             history(level), c.file = path;
         message = std::to_string(count) + " new texts in " + fs::path(path).filename().string();
     }
+    std::string scatterNow() {
+        auto old = level;
+        int at = selected;
+        const auto count = scatter(level, at);
+        history(std::move(old));
+        select(at);
+        gpu->request(level, jobs);
+        return message = std::format("{} things", count);
+    }
     std::string drawFlow() { // Always a new picture: the old one can be painted by hand.
         if (selected < 0)
             throw std::runtime_error("Select an object with Water");
@@ -495,6 +509,7 @@
         ui::PushID("text");
         ui::AlignTextToFramePadding();
         ui::TextDisabled("%s", c.type == "Slider" || c.type == "Entry" ? "name" : c.type == "Shape" || c.type == "Lips" ? "shape" : c.type == "Clip" || c.type == "BoneLimit" || c.type == "BoneFollow" ? "bone" : c.type == "Agent" ? "goal" : "text");
+        rowLabel = {ui::GetItemRectMin(), ui::GetItemRectMax()};
         ui::SameLine(label);
         ui::SetNextItemWidth(-1);
         if (c.type == "Shape" || c.type == "Lips" || c.type == "Clip" || c.type == "BoneLimit" || c.type == "BoneFollow") {
@@ -527,21 +542,24 @@
         char text[1001];
         snprintf(text, sizeof(text), "%s", c.text.c_str());
         const float lines = 1 + float(std::min<ptrdiff_t>(std::count(c.text.begin(), c.text.end(), '\n'), 4));
+        sharedComponent(c, std::string{}, 0, [](auto& x) { return x.text; }, [](auto& x, auto& v) { x.text = std::get<std::string>(v); });
         if (c.type == "Slider" || c.type == "Entry" || c.type == "Agent" || c.type == "Press" ? ui::InputText("##value", text, sizeof(text))
                                : ui::InputTextMultiline("##value", text, sizeof(text), {-1, lines * ui::GetTextLineHeight() + 2 * ui::GetStyle().FramePadding.y}, ImGuiInputTextFlags_CtrlEnterForNewLine))
             c.text = text;
         changed();
         check.mark("text " + c.type);
-        ui::SetItemTooltip(c.type == "Agent" ? "The name of an object, or player" : c.type == "Press" ? "What the key does, such as Open the door. The player sees it near the object, after the name of the key." : c.type == "Slider" ? "The kept number that it changes, such as setting.sound" : c.type != "Text" && c.type != "Button" && c.type != "Toggle" ? findComponent(c.type)->help.c_str() : "{coins} shows the kept number coins. Ctrl+Enter begins a line.");
+        ui::SetItemTooltip(c.type == "Agent" ? "The name of an object, or player" : c.type == "Press" ? "What the key does, such as Open the door. The player sees it near the object, after the name of the key." : c.type == "Slider" ? "The kept number that it changes, such as setting.sound" : c.type == "Image" ? "What the picture shows, for players who hear the menus. It does not show. Empty: it is only for the eye" : c.type != "Text" && c.type != "Button" && c.type != "Toggle" ? findComponent(c.type)->help.c_str() : "{coins} shows the kept number coins. Ctrl+Enter begins a line.");
         ui::PopID();
     }
     void componentFile(Component& c, const std::string& type, float label) {
         ui::PushID("file");
         ui::AlignTextToFramePadding();
         ui::TextDisabled("%s", c.type == "Water" ? "flow map" : fileWord(type).c_str());
+        rowLabel = {ui::GetItemRectMin(), ui::GetItemRectMax()};
         ui::SameLine(label);
         ui::SetNextItemWidth(-1);
-        if (ui::BeginCombo("##file", c.file.empty() ? "Choose..." : fs::path(c.file).filename().string().c_str())) {
+        const bool mixed = sharedComponent(c, std::string{}, fieldList | fieldPath, [](auto& x) { return x.file; }, [](auto& x, auto& v) { x.file = std::get<std::string>(v); });
+        if (ui::BeginCombo("##file", mixed ? "-" : c.file.empty() ? "Choose..." : fs::path(c.file).filename().string().c_str())) {
             const auto base = filesBase();
             if (ui::IsWindowAppearing())
                 findFiles(type);
@@ -552,6 +570,7 @@
                 }
             ui::EndCombo();
         }
+        fieldDone();
         if (!c.file.empty())
             ui::SetItemTooltip("%s", c.file.c_str());
         ui::PopID();
@@ -565,8 +584,17 @@
         ui::PushID(f->name.c_str());
         ui::AlignTextToFramePadding();
         ui::TextDisabled("%s", f->name == "red" ? "color" : (f->name.substr(0, f->name.size() - 3) + "color").c_str());
+        rowLabel = {ui::GetItemRectMin(), ui::GetItemRectMax()};
         ui::SameLine(label);
         ui::SetNextItemWidth(-1);
+        const std::array names{f[0].name, f[1].name, f[2].name};
+        const std::array plain{f[0].value, f[1].value, f[2].value};
+        sharedComponent(c, Color{plain[0], plain[1], plain[2]}, 0,
+                        [names, plain](auto& x) { return Color{valueOf(x, names[0].c_str(), plain[0]), valueOf(x, names[1].c_str(), plain[1]), valueOf(x, names[2].c_str(), plain[2])}; },
+                        [names](auto& x, auto& v) {
+                            const auto color = std::get<Color>(v);
+                            x.values[names[0]] = color.r, x.values[names[1]] = color.g, x.values[names[2]] = color.b;
+                        });
         if (ui::ColorEdit3("##value", v, ImGuiColorEditFlags_NoInputs))
             for (int k = 0; k < 3; k++)
                 c.values[f[k].name] = v[k];
@@ -583,7 +611,7 @@
     size_t solidsOf = 0;             // See bodiesNow.
     void showParticles(std::span<const Matrix> poses) {
         if (parts)
-            return emitters.clear(), gpu->particles(parts->particles());
+            return emitters.clear(), gpu->particles(lookStep ? std::vector<Particles>{} : parts->particles()); // Those of the past are not kept.
         std::vector<Component> now;
         if (!sim && selected < int(level.objects.size()))
             for (auto c : level.objects[selected].components)
@@ -631,17 +659,75 @@
         findRow(f.name);
         ui::AlignTextToFramePadding();
         ui::TextDisabled("%s", f.name.c_str());
+        rowLabel = {ui::GetItemRectMin(), ui::GetItemRectMax()};
         if (!f.help.empty())
             ui::SetItemTooltip("%s", f.help.c_str());
         ui::SameLine(label);
+        using Kind = ComponentType::Field::Kind;
+        if (f.kind >= Kind::Object) {
+            auto old = c.words.find(f.name);
+            const std::string now = old == c.words.end() ? f.words : old->second;
+            ui::SetNextItemWidth(-1);
+            auto word = [&](int how) {
+                return sharedComponent(c, f.words, how, [name = f.name, plain = f.words](auto& x) {
+                    auto it = x.words.find(name);
+                    return it == x.words.end() ? plain : it->second;
+                }, [name = f.name](auto& x, auto& v) { x.words[name] = std::get<std::string>(v); });
+            };
+            if (f.kind == Kind::Words) {
+                char text[1001];
+                snprintf(text, sizeof(text), "%s", now.c_str());
+                word(0);
+                if (ui::InputText("##value", text, sizeof(text)))
+                    c.words[f.name] = text;
+                changed();
+            } else {
+                auto chosenName = now;
+                if (objectChoice(chosenName, word(fieldList)))
+                    history(level), c.words[f.name] = chosenName;
+                fieldDone();
+            }
+            check.mark("value " + f.name);
+            if (!f.help.empty())
+                ui::SetItemTooltip("%s", f.help.c_str());
+            ui::PopID();
+            return;
+        }
+        if (f.kind == Kind::Color) {
+            const Color from{unsigned(value)};
+            sharedComponent(c, Color{unsigned(f.value)}, 0, [name = f.name, plain = f.value](auto& x) { return Color{unsigned(valueOf(x, name.c_str(), plain))}; },
+                            [name = f.name](auto& x, auto& v) {
+                                const auto k = std::get<Color>(v);
+                                x.values[name] = float(uint32_t(std::lround(k.r * 255)) << 16 | uint32_t(std::lround(k.g * 255)) << 8 | uint32_t(std::lround(k.b * 255)));
+                            });
+            float v[]{from.r, from.g, from.b};
+            ui::SetNextItemWidth(-1);
+            if (ui::ColorEdit3("##value", v, ImGuiColorEditFlags_NoInputs))
+                c.values[f.name] = float(uint32_t(std::lround(v[0] * 255)) << 16 | uint32_t(std::lround(v[1] * 255)) << 8 | uint32_t(std::lround(v[2] * 255)));
+            changed();
+            check.mark("value " + f.name);
+            if (!f.help.empty())
+                ui::SetItemTooltip("%s", f.help.c_str());
+            ui::PopID();
+            return;
+        }
         bool edited;
         const bool isClip = f.name == "clip" || (c.type == "Animate" && f.name == "other") || (c.type == "Walk" && f.whole && f.high == 255);
         auto* clips = isClip ? clipsBelow(selected) : nullptr;
-        if (clips && !clips->empty()) {
+        const bool list = clips && !clips->empty(), yes = !list && f.whole && f.low == 0 && f.high == 1;
+        const bool mixed = sharedComponent(c, yes ? FieldValue(f.value > 0) : FieldValue(f.value), list ? fieldList : 0,
+                                           [name = f.name, plain = f.value, yes](auto& x) {
+                                               const float v = valueOf(x, name.c_str(), plain);
+                                               return yes ? FieldValue(v > 0) : FieldValue(v);
+                                           },
+                                           [name = f.name, yes, whole = f.whole](auto& x, auto& v) {
+                                               x.values[name] = yes ? float(std::get<bool>(v)) : whole ? std::round(std::get<float>(v)) : std::get<float>(v);
+                                           }, f.low, f.high);
+        if (list) {
             int chosen = int(value);
             ui::SetNextItemWidth(-1);
             edited = false;
-            if (ui::BeginCombo("##value", chosen < 0 ? "None" : chosen < int(clips->size()) ? (*clips)[chosen].c_str() : "Missing clip")) {
+            if (ui::BeginCombo("##value", mixed ? "-" : chosen < 0 ? "None" : chosen < int(clips->size()) ? (*clips)[chosen].c_str() : "Missing clip")) {
                 for (int i = int(f.low); i < int(clips->size()); i++) {
                     ui::PushID(i);
                     if (ui::Selectable(i < 0 ? "None" : (*clips)[i].c_str(), i == chosen) && i != chosen) {
@@ -652,7 +738,7 @@
                 }
                 ui::EndCombo();
             }
-        } else if (f.whole && f.low == 0 && f.high == 1) {
+        } else if (yes) {
             bool on = value > 0;
             edited = tick("##value", &on);
             value = on;
@@ -729,22 +815,31 @@
             ui::TextWrapped("It needs a body or a trigger.");
         if (s.start == SoundSource::Start::Channel) {
             ui::SetNextItemWidth(-1);
+            sharedSound(FIELD(channel));
             slider("##channel", &s.channel, 1, 64, "Channel  %d", ImGuiSliderFlags_AlwaysClamp);
             changed();
             ui::SetItemTooltip("A Switch with this number starts it");
         }
         if (s.start != SoundSource::Start::Touch) {
+            sharedSound(FIELD(loop));
             tick("Loop", &s.loop);
             changed();
         }
         ui::SetNextItemWidth(-1);
+        sharedSound(FIELD(volume));
         slider("##volume", &s.volume, 0, 1, "Volume  %.2f", ImGuiSliderFlags_AlwaysClamp);
         changed();
         ui::SetNextItemWidth(-1);
+        sharedSound(FIELD(vary));
         slider("##vary", &s.vary, 0, .5f, s.vary > 0 ? "Pitch varies  %.2f" : "Always the same pitch", ImGuiSliderFlags_AlwaysClamp);
         changed();
         check.mark("vary");
         ui::SetItemTooltip("Each start is a little higher or lower, so that steps and hits do not sound the same.");
+        field("Mixer");
+        if (int bus = s.bus; ui::Combo("##bus", &bus, "By itself\0Effects\0Music\0Voices\0Surroundings\0"))
+            history(level), s.bus = bus;
+        check.mark("sound bus");
+        ui::SetItemTooltip("The channel of the window Mixer. By itself: %s", soundBusNames[int(busOf(level.objects[selected], SoundSource{s.file, s.start, s.loop, s.channel, s.volume, s.reach}))]);
         bool everywhere = s.reach <= 0;
         if (tick("Same everywhere", &everywhere))
             s.reach = everywhere ? 0.f : 20.f;
@@ -752,6 +847,7 @@
         ui::SetItemTooltip("For music and wind. Else the sound comes from the object.");
         if (!everywhere) {
             ui::SetNextItemWidth(-1);
+            sharedSound(FIELD(reach));
             drag("##reach", &s.reach, .2f, .5f, 10000, "Silent at  %.1f m", ImGuiSliderFlags_AlwaysClamp);
             changed();
         }
@@ -785,7 +881,7 @@
             check.mark("menu:" + c.type);
             if (Menu menu("component menu"); menu) {
                 if (ui::MenuItem("Reset"))
-                    edit = [k](auto& list) { list[k].values.clear(); };
+                    edit = [k](auto& list) { list[k].values.clear(), list[k].words.clear(); };
                 if (ui::MenuItem("Copy"))
                     copiedComponent = c;
                 if (ui::MenuItem("Paste values", nullptr, false, copiedComponent && copiedComponent->type == c.type))
@@ -858,8 +954,8 @@
                         check.mark("add a hole");
                         ui::SetItemTooltip("A door in the middle of this object. Move it and change its size as any object.");
                     }
-                    if ((c.type == "Building" || c.type == "Rooms") && valueOf(c, "part", 0) == 0) {
-                        if (ui::Button(c.type == "Rooms" ? "Add floor and ceiling" : "Add roof, glass and floors"))
+                    if ((c.type == "Building" || c.type == "Rooms" || c.type == "Voxels") && valueOf(c, "part", 0) == 0) {
+                        if (ui::Button(c.type == "Voxels" ? "Add materials" : c.type == "Rooms" ? "Add floor and ceiling" : "Add roof, glass and floors"))
                             attempt([&] { addBuildingParts(); });
                         check.mark("building parts");
                         ui::SetItemTooltip("Objects inside this one for them, so that each has its own material. They follow the size of this one.");
@@ -870,6 +966,12 @@
                                 attempt([&] { borrowFor(selected, from); });
                         check.mark("borrow clips");
                         ui::SetItemTooltip("Reads the clips of a file with a person in it, such as from Mixamo, Unreal, Blender or VRM, and fits them to this character.\nThey stay in a file beside it, and appear in the list of clips.");
+                    }
+                    if (c.type == "Scatter" && valueOf(c, "kind", 0) == 0) {
+                        if (ui::Button("Place things"))
+                            attempt([&] { scatterNow(); });
+                        check.mark("place things");
+                        ui::SetItemTooltip("Everything that is in this object goes, and new copies come in its place.\nThose with a body are beside it, with its name in front.");
                     }
                     if (c.type == "Navigation") {
                         tick("Show the walkable floor", &showWalkable);
@@ -936,7 +1038,7 @@
                 pick = std::move(run);
         };
         auto body = [&](const char* name, const char* help, Body kind, bool trigger) {
-            std::string problem = o.model.empty() ? "A group has no shape." : o.parent >= 0 ? "An object with a parent cannot have a body." : o.terrain && (trigger || kind == Body::Dynamic) ? "Terrain can only be static." : "";
+            std::string problem = o.model.empty() && !holdsModel(selected) ? "A group has no shape." : o.parent >= 0 ? "An object with a parent cannot have a body." : o.terrain && (trigger || kind == Body::Dynamic) ? "Terrain can only be static." : "";
             entry("Physics", name, help, problem, [this, kind, trigger] {
                 auto next = level;
                 auto& target = next.objects.at(selected);

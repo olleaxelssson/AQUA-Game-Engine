@@ -16,6 +16,7 @@ struct Code : Behaviour {
             world->shake(strength * left / seconds), left -= dt;
     }
     std::vector<float> save() const override { return {float(was)}; }
+    void inspect(Values& v) override { v("was", was); }
     void load(const std::vector<float>& v) override { was = v.at(0) > 0; }
 };
 Script script({"CameraShakeComponent",

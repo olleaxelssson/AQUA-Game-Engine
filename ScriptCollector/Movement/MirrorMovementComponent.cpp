@@ -27,5 +27,5 @@ Script script({.name = "MirrorMovementComponent",
                           {"z", -1, -10, 10, false, "Times its way along z"}},
                .needs = ComponentType::Needs::Still,
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

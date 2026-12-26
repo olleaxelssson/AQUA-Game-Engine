@@ -34,6 +34,17 @@ Give an object that speaks the component **Speech**. The music is then quieter w
 
 Under the water of a **Water** component, sounds are dull. To make short sounds, use **Tools → Sound maker**, see [Studio-tools.md](Studio-tools.md).
 
+## Music that follows the game
+
+1. Add the component **Music** to an object. Set the `tempo` (beats in a minute) and the `bar` (beats in a bar) of your files.
+2. Add a **MusicLayer** for each file, such as calm, drums and danger. The files must have the same tempo, and a length of whole bars.
+3. Give a layer a `channel`, or write the name of a kept number under it. The layer comes in on the next bar, and all layers keep the same beat.
+4. For a short piece over the music, such as a win, set `plays` to **Once**.
+
+## Mix
+
+**Tools → Mixer** has the channels Effects, Music, Voices and Surroundings. A sound chooses its channel by itself: a loop that is the same everywhere is Music, an object with **Speech** is Voices, another loop is Surroundings, and the rest is Effects. **Mixer** in the Sound section changes that. The settings are components **SoundBus**, so one with a `channel` can make the music dull in a menu.
+
 ## Limits
 
 - 1 or 2 channels. A `.wav` file must have PCM of 8 to 32 bits or 32-bit float. An `.ogg` file must have Vorbis sound, not Opus.

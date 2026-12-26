@@ -19,6 +19,7 @@ struct Code : Behaviour {
             world->sendBack(), left = seconds;
     }
     std::vector<float> save() const override { return {left, float(sent)}; }
+    void inspect(Values& v) override { v("left", left), v("sent", sent); }
     void load(const std::vector<float>& v) override {
         left = v.at(0);
         if (v.at(1) > 0 && done)

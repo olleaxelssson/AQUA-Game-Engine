@@ -15,6 +15,10 @@ Start AQUA.exe from D:\Github\Engine. Open Settings in the project library or on
 | Go back many steps | Press Ctrl+H for the list of steps. Click one. |
 | Edit what a character decides | Open **Tools > Brain**. See [Give a character a brain](Components.md#give-a-character-a-brain). |
 | Find a setting | Write a part of its name in **Find a setting...** at the top of the Inspector. Enter goes to the next one. |
+| See what you changed | A line at the left of a setting shows that it is not as at the start: grey when it differs from the default, bright when it differs from the prefab. |
+| Put one setting back, or copy it | Right-click the name of the setting. Select **Reset to prefab**, **Reset to default**, **Copy** or **Paste**. The menu shows the value that you get. With many objects selected, all of them change. |
+| Edit many objects that differ | Select them. A setting shows **-** where their values differ. Change it to give all of them the same value. |
+| Put corner to corner | Select the Move tool. Hold V, drag a corner of the selection, and let go on a corner of another object. |
 | Organize objects | Create a Group. Drag an object onto it in the hierarchy, or select the parent under Body and parent. The object stays where it is. To take it out, drag it below the last row or select Root. An object with a physics body cannot have a parent. If you add an object to a copy of a prefab, only that copy has it. Click Apply to prefab to give it to all copies. Expand and collapse branches with the arrow. Use the eye to change visibility. These edits change the saved objects and support Undo. |
 | Transform an object | Use Q, W, E and R for selection, movement, rotation and scaling. Switch between Local and World for movement and rotation. Scale uses local axes. Click the step beside the magnet to edit increments. |
 | Browse assets | The button at the right of the search box in Content switches between a list and large pictures. The button with layers chooses the kinds of files and the size of the pictures. The star keeps folders. Click a folder in the path to go there. Drag a model into the viewport. Right-click a file and select Inspect dependencies. The Asset inspector shows the file, the objects of this level that use it, and the files that it uses. It also shows pending loads and failures. Click **Load changes** to load changed files again. |
@@ -120,15 +124,51 @@ The numbers are in the `.meta` file beside it, so they go along when you move th
 
 - The commands are `playtest record`, `playtest stop` and `playtest check`.
 - A recording is at most ten minutes. It ends when the player goes to another level.
-- Clicks in menus are not recorded. A scene with regions or a second player cannot be recorded.
+- Clicks in menus are recorded, and regions load as in the game. A scene with a second player cannot be recorded.
 - A script that takes numbers by chance goes the same way with `any(low, high)`. With `rand` or a clock it does not.
+
+## Import FBX
+
+Drop an `.fbx` file into the 3D view or Content, as a glTF file. Meshes, materials, pictures, bones and clips come along. It must be a binary file of version 7.1 to 7.7, as Blender and most stores make. Lights, cameras and face shapes of the file do not come along.
+
+## Make an own surface
+
+1. Select an object, then **Tools → Surface** and **New surface**.
+2. Click **Box** to add a box, and pull a line from the point at its right to an input of another box.
+3. The box **Surface** has the inputs that count: color, glow, holes and others. An input without a line uses the number of the material.
+4. The picture shows the result at once. **Put it on the object** uses it.
+
+A box **Changing number** is a number that a script or the component **SurfaceNumberComponent** can change while the game plays. A graph has the five pictures of the material and none of its own.
+
+## Mix the sounds
+
+**Tools → Mixer** has a strip for effects, music, voices and surroundings, with volume, dullness, echo and a limit. Play the scene to hear a change and to see the meters. A change stays after Stop. See [Sound.md](Sound.md).
+
+## Look back while playing
+
+AQUA keeps the last part of play. Stop the time with **Pause**, open **Tools → Look back**, and drag the bar to see the scene as it was. The window has the values of the scripts of the selected object. **Now** goes back to the present. Particles, the shapes of ropes and cloth, the sun and screen texts are not kept.
+
+## See what a frame does
+
+**Developer → Timeline** shows the work of each thread as bars. Click a frame above to see it. **Hold** keeps the frames. **Save** writes `timeline.json` for [ui.perfetto.dev](https://ui.perfetto.dev) or `chrome://tracing`. The page **Memory** lists what uses memory, and how much. The commands are `timeline [file]` and `memory [rows]`.
+
+## Make a tool of your own
+
+1. Open **Tools → Own tools**, write a name and click **Make**. AQUA writes a C++ file in `GameScripts/Tools` and opens it.
+2. Change the file and save it. AQUA builds it, and the tool's window opens from the same menu, from Ctrl+K and with the command `tool`.
+
+A change by a tool is one step of undo. A tool with a fault stops, and AQUA goes on. Exported games do not have tools. Look at `RingOfCopiesTool.cpp` for an example.
+
+## Compare and join two versions of a level
+
+**Find anything → Compare scenes** shows what is different in another file, object by object. Click a row to select the object. You can take over one object or join both versions. In a Git project, the same window can teach Git to join levels: a change of an object on one side and of another on the other side then need no hand.
 
 ## Save objects for Blender and other programs
 
 1. Select one or more objects.
 2. In the Inspector, open the menu beside the name and select **Save as GLB...**.
 
-The file has the shapes, the materials, the pictures and the groups of the selection and all in it. Roads, buildings, blends and terrain are in it as they look. A **Lamp** and a **Camera** are in it too. Hidden objects, sounds and other components are not. A character stands in its rest pose, and a terrain has the look of its first layer. The command is `glb <file>`.
+The file has the shapes, the materials, the pictures and the groups of the selection and all in it. Roads, buildings, blends and terrain are in it as they look. A **Lamp** and a **Camera** are in it too. A character has its bones, its shapes and its clips. Clips of an Animator or a StateGraph, hidden objects, sounds and other components are not in it. A terrain has the look of its first layer. The command is `glb <file>`.
 
 ## Save and return
 

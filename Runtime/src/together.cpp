@@ -4,6 +4,7 @@
 #include <engine/component.hpp>
 #include <engine/flat.hpp>
 #include <engine/math.hpp>
+#include <engine/playtest.hpp>
 namespace engine {
 namespace {
 struct SecondPlayer : Behaviour {
@@ -59,6 +60,8 @@ struct SecondPlayer : Behaviour {
         else if (moved.launch)
             velocity.y = flatly ? flatly->launch(*moved.launch) : stride.rise(*moved.launch);
         auto in = world->film() ? Partner{} : world->partner(number);
+        if (in.look)
+            yaw = (*in.look)[0], pitch = (*in.look)[1];
         yaw += in.turn * 2.6f * dt, pitch = std::clamp(pitch + in.tilt * 2 * dt, -1.45f, 1.45f);
         const bool jump = pressed(Act::Jump, jumped);
         const auto ahead = heading(yaw);
@@ -67,7 +70,7 @@ struct SecondPlayer : Behaviour {
             wish = unit(wish);
         velocity = flatly ? flatly->walk(*body, velocity, in.side, in.ahead, in.run, jump, in.acts[size_t(Act::Jump)], dt)
                           : walk(*body, velocity, wish * (in.run ? stride.run : stride.speed), jump, dt, stride);
-        if (body->feet().y < (flatly ? flatly->bottom : home.y - 60)) // Fell out of the level.
+        if (flatly ? body->feet().y < flatly->bottom : fellOut(world->physics(), world->level(), body->feet(), home))
             body->place(home), velocity = {};
         const auto& t = world->object(self).transform;
         auto turn = t.rotation;
@@ -78,13 +81,9 @@ struct SecondPlayer : Behaviour {
         wait -= dt;
         if (pressed(Act::Attack, hit) && damage > 0 && wait <= 0)
             strike(ahead), wait = .4f;
-        Camera eye;
-        eye.eye = body->feet() + Vec3{0, height, 0};
-        const auto look = ahead * std::cos(pitch) + Vec3{0, std::sin(pitch), 0};
-        eye.target = eye.eye + look, eye.nearPlane = .05f, eye.fov = 70;
-        const auto wall = world->physics().raycast(eye.eye, look * -1.f, distance + .25f);
-        eye.eye = eye.eye - look * (wall ? std::max(.1f, wall->distance - .25f) : distance);
-        world->other(Components::Second{number, self, &*body, body->feet() + Vec3{0, flatly ? 0 : .9f, 0}, eye, split});
+        Components::Second me{number, self, &*body, body->feet() + Vec3{0, flatly ? 0 : .9f, 0}, {}, yaw, distance, split};
+        me.neck = body->feet() + Vec3{0, height, 0}, me.eye = world->eyeOf(me, yaw, pitch);
+        world->other(me);
     }
     void strike(Vec3 ahead) {
         const auto from = body->feet() + (flatly ? Vec3{} : Vec3{0, .9f, 0});
@@ -218,7 +217,7 @@ std::vector<ComponentType> togetherTypes() {
          Needs::Nothing,
          makeBehaviour<Monitor>,
          "",
-         true},
+         true, false, false, true},
     };
 }
 } // namespace engine

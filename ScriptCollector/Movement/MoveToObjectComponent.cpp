@@ -50,5 +50,5 @@ Script script({.name = "MoveToObjectComponent",
                           {"arrived", 0, 0, 64, true, "On when it is there. 0: none"}},
                .needs = ComponentType::Needs::Still,
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

@@ -17,7 +17,7 @@ struct EditorCheck {
     int clearedAt = 0, stage = 0;
     bool won = false, stopBig = false; // stopBig: end the component check in the big view.
     bool enabled = false, hub = false; // hub: the project hub schedule instead of the editor one.
-    std::vector<std::string> steps; // From --clicks a|b|c: the marks to click, ten frames apart. "slide:<mark>" drags to the right, "type:<text>" types and presses Enter, "right:<mark>" clicks the right button, "ctrl:<mark>" clicks with Ctrl, "key:Tab", "key:E", "key:ctrl+C" and "key:shift+H" press that key, "box:x,y,x,y" drags from one point to another, "close window" does what the X of the window does.
+    std::vector<std::string> steps; // From --clicks a|b|c: the marks to click, ten frames apart. "slide:<mark>" drags to the right, "type:<text>" types and presses Enter, "text:<text>" only types, "right:<mark>" clicks the right button, "ctrl:<mark>" clicks with Ctrl, "key:Tab", "key:E", "key:ctrl+C" and "key:shift+H" press that key, "box:x,y,x,y" drags from one point to another and "line:<mark>><mark>" from one mark to another, "corner:<mark>><mark>" the same with V, "close window" does what the X of the window does.
     std::string log = "ui.log";
     std::map<std::string, ImVec2> where; // Centre of each marked widget in the last frame it was drawn.
     void mark(const std::string& name) {
@@ -274,13 +274,13 @@ struct EditorCheck {
             if (at >= steps.size())
                 return;
             const int now = int(at) * 10 + 8;
-            if (auto& s = steps[at]; s.starts_with("type:")) {
+            if (auto& s = steps[at]; s.starts_with("type:") || s.starts_with("text:")) {
                 if (frame == now)
                     for (char c : s.substr(5)) {
                         const uint8_t ch[4] = {uint8_t(c), 0, 0, 0};
                         inputChar(1, ch);
                     }
-                inputSetKeyState(entry::Key::Return, 0, frame == now + 5);
+                inputSetKeyState(entry::Key::Return, 0, s[1] == 'y' && frame == now + 5);
             } else if (s.starts_with("key:")) { // A letter, with ctrl+ or shift+, or Tab.
                 const auto mods = s.starts_with("key:ctrl+") ? ctrl : s.starts_with("key:shift+") ? shift : uint8_t(0);
                 const bool down = frame > now && frame < now + (mods ? 3 : 5);
@@ -289,6 +289,17 @@ struct EditorCheck {
                 const int part = std::clamp(frame - now - 2, 0, 4);
                 m.m_mx = a + (c - a) * part / 4, m.m_my = b + (d - b) * part / 4;
                 m.m_buttons[entry::MouseButton::Left] = frame > now + 1 && frame < now + 8;
+            }
+            else if (const auto to = s.find('>'); (s.starts_with("line:") || s.starts_with("corner:")) && to != s.npos) { // The same, between two marks.
+                const size_t from = s.find(':') + 1;
+                if (from == 7)
+                    inputSetKeyState(entry::Key::KeyV, 0, frame < now + 9);
+                const auto a = where.find(s.substr(from, to - from)), b = where.find(s.substr(to + 1));
+                if (a != where.end() && b != where.end()) {
+                    const float part = float(std::clamp(frame - now - 2, 0, 4)) / 4;
+                    m.m_mx = int(std::lerp(a->second.x, b->second.x, part)), m.m_my = int(std::lerp(a->second.y, b->second.y, part));
+                    m.m_buttons[entry::MouseButton::Left] = frame > now + 1 && frame < now + 8;
+                }
             }
             else if (s == "close window") {
                 if (frame == now)
@@ -596,8 +607,9 @@ struct EditorCheck {
         click(385, "scale150");
         click(405, "scale125");
         click(416, "settings done");
-        click(428, "tools");
-        click(438, "drive");
+        key(428, entry::Key::KeyK, ctrl); // Not from the menu Tools: its last items need scrolling at this size.
+        type(434, "highland");
+        key(445, entry::Key::Return, 0);
         click(456, "road save");
         click(466, "road back");
         click(480, "Play");

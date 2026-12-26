@@ -2,6 +2,13 @@
 uniform vec4 u_water;     // x height of the waves, y length of the longest, z how much foam, w meters that the eye sees into it
 uniform vec4 u_waterMore; // x seconds, y the size in meters, z the speed of a river, w: there is a picture of what it mirrors
 uniform vec4 u_waves;     // The phase of each wave.
+uniform vec4 u_rings;     // xy the middle of the map of rings, z is there one
+SAMPLER2D(s_rings,2);     // Their height, see Ripples in surface.hpp. The map repeats.
+float rings(vec2 p){
+    vec2 off=abs(p-u_rings.xy);
+    return u_rings.z>0.5&&max(off.x,off.y)<23.5?texture2DLod(s_rings,p/48.0,0.0).r:0.0;
+}
+vec2 ringSlope(vec2 p){return vec2(rings(p+vec2(0.25,0.0))-rings(p-vec2(0.25,0.0)),rings(p+vec2(0.0,0.25))-rings(p-vec2(0.0,0.25)))*2.0;}
 vec4 waveLength(){return u_water.y*vec4(1.0,0.62,0.41,0.27);}
 vec4 waveHeight(){return u_water.x*vec4(0.5,0.26,0.15,0.09);}
 vec4 wavePhase(vec2 p){

@@ -1,0 +1,40 @@
+# The Inspector shows where the selected objects differ, gives them all one value, and sets one value back to the default or to the
+# prefab, copies it and pastes it. The Move tool puts a corner on another corner. The command line offers what can follow.
+. "$PSScriptRoot/Testing.ps1"
+$game="$root/Game"
+Write-Game $game (Format-Object Small '0 1 0' -Body 2 -Mass 2),(Format-Object Big '3 1 0' '2 2 2' -Body 2 -Mass 5),(Format-Object 'Far box' '-4 1 3')
+$room=@{Game=$game}
+$prefabs=@{Game="$EngineRoot/Projects/Examples";Level='Prefabs'}
+$line='developer|open command line|command line'
+Wait-Runs @(
+    Start-Aqua differ @room -Clicks 'row:0|ctrl:row:1|body'
+    Start-Aqua typed @room -Clicks 'row:0|ctrl:row:1|body|ctrl:mass|type:5|Save'
+    Start-Aqua both @room -Clicks 'row:0|ctrl:row:1|body|right:mass|field default|Save'
+    Start-Aqua pasted @room -Clicks 'row:0|body|right:friction|field copy|right:mass|field paste|Save'
+    Start-Aqua refused @room -Clicks 'row:0|body|right:mass|field copy|right:layer|field paste|right:friction|field paste|Save'
+    Start-Aqua moved @prefabs -Clicks 'row:4|slide:value y|Save'
+    Start-Aqua reset @prefabs -Clicks 'row:4|slide:value y|right:value y|field prefab|Save'
+    Start-Aqua undone @prefabs -Clicks 'row:4|slide:value y|right:value y|field prefab|Undo|Save'
+    Start-Aqua corner @room -Clicks 'row:0|Move|corner:corner Small>corner Big|Save'
+    Start-Aqua tips @room -Clicks "$line|text:paren|tip parent|text:Bi|tip Big|type:|Save" -Commands 'select "Far box"'
+    Start-Aqua tab @room -Clicks "$line|text:select far|key:Tab|type:|type:delete|Save"
+)
+function Get-Object($run,$name){ # Its numbers in the file: place, turn, size, color, metal, roughness, body, mass, friction, bounce, visible, shadow, parent.
+    if((Read-Text "$root/$run/Game/Levels/Room.level") -notmatch "(?m)^`"$name`" `"[^`"]*`" `"[^`"]*`" ([^`"]*)"){throw "No $name in $run"}
+    [double[]]($Matches[1].Trim() -split ' ')
+}
+function Assert-Mass($run,$small,$big){
+    $have=(Get-Object $run Small)[15],(Get-Object $run Big)[15]
+    if("$have" -ne "$small $big"){throw "Masses in ${run}: $have"}
+}
+Assert-Mass typed 5 5
+Assert-Mass both 1 1
+Assert-Mass pasted 0.5 5
+if((Get-Object refused Small)[16] -ne 2){throw 'The mass did not go to the friction'}
+$y=foreach($run in 'moved','reset','undone'){[double][regex]::Match((Read-Text "$root/$run/Game/Levels/Prefabs.level"),'(?m)^4 Move \d+ .*\by (\S+)').Groups[1].Value}
+if($y[0] -le .11 -or !(Test-Near $y[1] .1 1e-4) -or $y[2] -ne $y[0]){throw "Values after a drag, a reset and an undo: $y"}
+$at=Get-Object corner Small
+if(!(Test-Near $at[0] 2.5 .001) -or !(Test-Near $at[1] 1.5 .001) -or !(Test-Near $at[2] -.5 .001)){throw "The corner is not on the other one: $($at[0..2])"}
+if((Get-Object tips 'Far box')[20] -lt 0){throw 'The offered words did not make the command'}
+if((Read-Text "$root/tab/Game/Levels/Room.level") -match 'Far box'){throw 'Tab did not complete a name with a space'}
+'Fields passed'

@@ -19,6 +19,7 @@ struct Partner { // What another player does with a controller or with the keys,
     float side = 0, ahead = 0, turn = 0, tilt = 0; // -1 to 1.
     bool run = false;
     std::array<bool, size_t(Act::Count)> acts{};
+    std::optional<std::array<float, 2>> look{}; // Yaw and pitch, in place of turn and tilt: of a player at another computer.
 };
 using Partners = std::array<Partner, 3>; // The second player and up to the fourth.
 constexpr size_t player = SIZE_MAX; // "other" in touch(), for the Character given to Components::step.
@@ -27,6 +28,41 @@ struct Pane { // Of the picture, in pixels.
 };
 // Where each player is, the first one first. Of three, the first one has a half and the others a quarter each.
 std::vector<Pane> divide(size_t players, bool down, uint16_t w, uint16_t h);
+struct Value { // Of a script, for a person who looks at it while it plays.
+    enum class Kind : uint8_t { Number, Whole, Switch, Place, Words } kind;
+    std::string name;
+    Vec3 now{};         // x of a Number, a Whole and a Switch.
+    std::string words{}; // Only to read.
+};
+class Values { // See Behaviour::inspect.
+  public:
+    std::vector<Value> all;
+    const Value* change = nullptr; // Goes into the one with this name.
+    void operator()(const char* name, float& v) { one(name, Value::Kind::Number, v); }
+    void operator()(const char* name, int& v) { one(name, Value::Kind::Whole, v); }
+    void operator()(const char* name, size_t& v) { one(name, Value::Kind::Whole, v); }
+    void operator()(const char* name, bool& v) { one(name, Value::Kind::Switch, v); }
+    void operator()(const char* name, Vec3& v) {
+        if (change && change->name == name)
+            v = change->now;
+        all.push_back({Value::Kind::Place, name, v});
+    }
+    void operator()(const char* name, const std::string& v) { all.push_back({Value::Kind::Words, name, {}, v}); }
+
+  private:
+    template <class T> void one(const char* name, Value::Kind kind, T& v) {
+        if (change && change->name == name)
+            v = std::is_same_v<T, bool> ? T(change->now.x != 0) : std::is_same_v<T, size_t> ? T(std::max(change->now.x, 0.f)) : T(change->now.x);
+        all.push_back({kind, name, {float(v), 0, 0}});
+    }
+};
+struct Stop { // Holds the time when a value passes a limit, see Components::watch.
+    std::string value, object; // value: of one of its scripts, such as fuel or home.y. Else speed, x, y or z of the object.
+    char how = '>';            // Or < or =.
+    float limit = 0;
+    std::string text() const;
+    static Stop parse(const std::string& text); // speed of Ball > 10
+};
 // The code of one component on one object. Destroyed when play stops.
 class Behaviour {
   public:
@@ -47,9 +83,12 @@ class Behaviour {
     // save, after start.
     virtual std::vector<float> save() const { return {}; }
     virtual void load(const std::vector<float>&) {}
+    // What a person can see and change in AQUA while it plays. One line: v("fuel", fuel), v("home", home);
+    virtual void inspect(Values&) {}
     virtual const Particles* particles() { return nullptr; } // To draw now.
     virtual const std::vector<LitVertex>* mesh() { return nullptr; } // To draw now in place of the model, in the world.
     virtual std::optional<float> water(Vec3) const { return {}; }    // How high its water is at a place.
+    virtual std::shared_ptr<class Voxels> voxels() { return nullptr; } // Its ground, see Components::dig.
     virtual struct Control* control() { return nullptr; }    // Of a screen, see interface.hpp.
     virtual std::vector<struct Control*> screen() { return {}; } // Of its own, without objects: a Canvas and then its parts, all loose.
     // An exception from any of these is logged and stops this component only.
@@ -76,7 +115,8 @@ class Emitter {
     };
     std::vector<One> all;
     std::minstd_rand random;
-    float rate, life, speed, cone, radius, gravity, drag, size, grow, vary, turn, opacity, endOpacity, seconds, bounce, trail, owed = 0;
+    float rate, life, speed, cone, radius, gravity, drag, size, grow, vary, turn, opacity, endOpacity, seconds, bounce, trail, swirl, owed = 0;
+    Vec3 wind;
     Color from{1, 1, 1}, to{1, 1, 1};
     int burst;
     size_t most;
@@ -99,22 +139,33 @@ struct ComponentType {
         bool whole = false;     // Whole numbers only. A whole field from 0 to 1 is a switch.
         std::string help;
         const char* choices = nullptr; // Names for 0, 1 and so on, each with a \0 behind it.
+        // Color: read it with colorOf. Object: the name of one in the level, or empty, in Component::words. Words: any text, also there.
+        enum class Kind : uint8_t { Number, Color, Object, Words };
+        Kind kind = Kind::Number;
+        std::string words{}; // The default of the last two.
+        static Field color(std::string name, uint32_t rgb, std::string help) { return {std::move(name), float(rgb), 0, 0xffffff, true, std::move(help), nullptr, Kind::Color}; }
+        static Field object(std::string name, std::string help) { return {std::move(name), 0, 0, 0, false, std::move(help), nullptr, Kind::Object}; }
+        static Field text(std::string name, std::string words, std::string help) { return {std::move(name), 0, 0, 0, false, std::move(help), nullptr, Kind::Words, std::move(words)}; }
     };
     // Still: the object is not Dynamic. Solid: it has a body or is a trigger. Joined: it has a joint.
     enum class Needs : uint8_t { Nothing, Still, Solid, Joined };
     std::string name, help; // The name has letters, digits and underscores.
     std::vector<Field> fields;
     Needs needs = Needs::Nothing;
-    std::function<std::unique_ptr<Behaviour>(const Component&)> make; // Gets a value for every field.
+    std::function<std::unique_ptr<Behaviour>(const Component&)> make; // Gets a value or words for every field.
     std::string file; // The type of Component::file, such as ".level". Empty: it uses no file.
     bool text = false; // It uses Component::text.
     bool player = false; // Its object is the player of a 3D level: it has no body and no parent, and the game begins where it is.
     bool walks = false;  // Its object walks away, so a Navigation has floor where it stands at the start.
+    bool names = false;  // Component::text has names of objects: one, or more with commas, lines or = between them. See followName.
 };
 // Spin, Move, Switch, Press, Rumble, Push, Vanish, Animate, Walk, Clip, StateGraph, Shape, Avatar, Cutscene, Exit, Remember, Region, Day, Weather, Lamp, Motor, Spring, Break, Animator, Particles, Ragdoll and those of interface.hpp and navigation.hpp, then the program's own. Call registerComponent before play, on the main thread.
 const std::vector<ComponentType>& componentTypes();
+inline Color colorOf(const Component& c, const std::string& field) { return Color(unsigned(c.values.at(field))); }
 // All sounds of an object: 0 is Object::sound, and 1 more than its place in the components for a ExtraSound. Only those with a file.
 std::vector<std::pair<size_t, SoundSource>> soundsOf(const Object& object);
+// Its own choice. Else Voices for an object with Speech, Music for what repeats and is as loud everywhere, Surroundings for the rest that repeats, and Effects.
+SoundBus busOf(const Object& object, const SoundSource& sound);
 void registerComponent(ComponentType type);
 void keepComponents(size_t count); // Forgets the types after the first ones, and scriptProblems. For a program that loads its scripts again.
 const ComponentType* findComponent(const std::string& name); // Null when this program does not have it.
@@ -134,6 +185,10 @@ std::string componentProblem(const Object& object, const Component& component);
 bool isPlayer(const Object& object); // It has a component with ComponentType::player.
 // The lights of the Lamp components, where their objects are. For Lighting::lamps, while nothing plays. hidden: from Components.
 std::vector<Light> lamps(const Level& level, std::span<const Matrix> poses, const std::set<size_t>& hidden = {});
+// Places the things of the Scatter component of this object, as its children. Those that it placed before go. Returns how many. Throws, with the level as
+// it was, when something is wrong.
+// Its number changes when some of those are before it.
+size_t scatter(Level& level, int& object);
 // The time and the weather when play begins, from the Day and Weather components. For setAir, while nothing plays.
 Air startAir(const Level& level);
 
@@ -223,6 +278,14 @@ struct FlatView {
     Vec3 centre(float aspect) const; // Inside the edges.
 };
 
+// Something that a step did, for Recorder.
+struct Happening {
+    enum Kind : uint8_t { Channel, Kept, Shown, Clip, Touch, Sound };
+    Kind kind;
+    size_t object, other; // As Recorder::Event, and value and text too.
+    float value = 0;
+    std::string text{};
+};
 class Components {
     struct Data;
     std::unique_ptr<Data> data;
@@ -246,6 +309,7 @@ class Components {
         std::vector<std::vector<float>> saved; // Of each component.
         std::map<int, int> sent;               // Channels that it left on.
         std::map<size_t, Motion::Layer> clips; // That animate() plays.
+        std::set<size_t> fresh;                // Objects that were not there then: they begin as the level has them.
     };
     void add(const std::vector<size_t>& objects, const Level& level, const Memory* memory = nullptr);
     // Detach bodies, deliver contact ends, save scripts, then empty the slots. Channels stay on until reload.
@@ -272,6 +336,20 @@ class Components {
     bool sends(size_t object, int channel) const;
     std::vector<Physics::Contact> contacts(); // Instead of Physics::contacts(), which step() empties.
     size_t running() const;
+    std::vector<Value> values(size_t object, size_t slot); // What the script in this place of the object's list shows.
+    void change(size_t object, size_t slot, const Value& value);
+    // What the components cost. on: from the next step. costs(): of the steps since the last call, the most first.
+    struct Cost {
+        std::string type;
+        size_t count = 0;         // Components.
+        float mean = 0, worst = 0; // Milliseconds of all of them in one step.
+    };
+    void measure(bool on);
+    std::vector<Cost> costs();
+    // stopped() tells why, once, after the step in which a limit is passed. faults: also when a script throws. It throws when
+    // no object has the name.
+    void watch(std::vector<Stop> stops, bool faults);
+    std::string stopped();
     // Objects that show(false) hid, with their descendants. Give the renderer a level with these invisible.
     const std::set<size_t>& hidden() const;
 
@@ -286,6 +364,7 @@ class Components {
     };
     std::vector<Heard> sounds();
     std::vector<Particles> particles() const; // Of the objects that show, for Lighting::particles.
+    std::map<size_t, std::shared_ptr<const class Voxels>> voxels() const; // For Lighting::voxels.
     std::map<size_t, std::vector<LitVertex>> meshes() const; // Of the objects that show, for Lighting::meshes.
     std::vector<Sprites> pictures(std::span<const Matrix> poses, const Camera& camera, float aspect) const; // For Lighting::sprites.
     std::vector<std::array<float, 4>> pushing(Vec3 eye) const; // The player and what moves near the eye, for Lighting::push.
@@ -293,9 +372,11 @@ class Components {
     std::vector<std::pair<size_t, Control*>> controls() const; // Of the objects that show, for Interface. Loose ones have numbers after the last object.
     // Colors over those of the level, for Animations::shown. They also count for the objects below.
     struct Tint {
-        Color color;
-        float part;     // 1: only this color. 0: that of the object.
+        Color color{0, 0, 0};
+        float part = 0; // 1: only this color. 0: that of the object.
         float glow = 0; // How much it shines in this color.
+        std::array<std::optional<float>, 4> dials{}; // Set by dial().
+        bool paints = true; // Else only dials.
     };
     const std::map<size_t, Tint>& tints() const;
     const std::map<size_t, Motion>& motions() const; // By object, for Animations::shown.
@@ -303,6 +384,7 @@ class Components {
     // cutscenes and Cameras. Nothing without any of them.
     // A 2D level always has one. aspect is for that: the width of the picture through its height.
     std::optional<Camera> eye() const; // The Camera component that has the view.
+    std::optional<size_t> lens() const; // Its object.
     std::optional<Camera> view(const Character* walker, float yaw, float pitch, float fov, float aspect = 16 / 9.f) const;
     // The cutscene that plays, until the next step or remove(). Draw its line and black, see host/film.hpp, and let the player stand still.
     const std::optional<Sequence::Frame>& film() const;
@@ -313,11 +395,15 @@ class Components {
         const Character* body; // Only during a step.
         Vec3 middle;
         Camera eye;
+        float yaw, distance; // Where it looks, and how far behind it the eye is at most.
         int split; // The picture is divided: 0 side by side, 1 one above the other, 2 not at all.
+        Vec3 neck{}; // What the eye turns around.
     };
     const std::vector<Second>& others() const; // By number.
     void other(const Second& who);
     std::vector<Vec3> players() const; // The middles of all of them, the first player too, after the last step.
+    void apart(bool on);                // The players are at different computers: no divided picture.
+    Camera eyeOf(const Second& who, float yaw, float pitch) const; // The same eye when it looks another way.
     bool splits() const;                // Each player has a picture now: not in a cutscene, in a 2D level or for a Camera.
     void partners(const Partners& input); // For the program that reads the keys, before each step.
     const Partner& partner(size_t number) const;
@@ -347,6 +433,8 @@ class Components {
     void ask(Ask what);
     Ask asked() const;
     const std::map<std::string, float>& kept() const;
+    std::set<int> channels() const; // Those that are on.
+    void tell(std::vector<Happening>* to); // It adds to this from now on, and must not outlive it. Null: no more.
 
     // For behaviours.
     const Level& level() const;
@@ -354,6 +442,18 @@ class Components {
     Vec3 position(size_t object) const; // In the world, also for an object with a parent and for a Dynamic one.
     Matrix pose(size_t object) const;   // The same, with its turn and scale.
     std::optional<float> water(Vec3 at) const; // How high the surface of a Water is there, with its waves. No value: there is none.
+    // The ground of all Voxels in a ball: it goes, or comes as one of the materials 0 to 3. radius 0: one cell. What comes leaves the
+    // players and the things that fall free. Returns the cubic meters of each material.
+    std::array<float, 4> dig(Vec3 at, float radius);
+    std::array<float, 4> fill(Vec3 at, float radius, int material = 0);
+    struct Cell {
+        size_t object;
+        Vec3 middle, beside; // Of the cell that the ray hits, and of the free one before it.
+        Vec3 point, normal;
+        float size;
+        int material;
+    };
+    std::optional<Cell> cell(Vec3 from, Vec3 direction, float length) const; // Nothing when something else is in the way.
     size_t size() const; // Objects in the scene.
     std::vector<size_t> find(const std::string& name) const; // Every object with this name.
     Physics& physics();
@@ -446,6 +546,7 @@ class Components {
     void made(const Wish& wish, size_t object);
     // In this step only, in the picture: a color, words, and a bar with a part of 0 to 1 filled.
     void tint(size_t object, const Tint& how);
+    void dial(size_t object, int number, float value); // The same for a number of its own surface (Material::graph), 1 to 4.
     void label(Vec3 at, const std::string& words, Color color = {1, 1, 1}, float size = 22);
     void bar(Vec3 at, float part, Color color);
     // Turns where the player looks, in radians: the kick of a weapon, or help to aim. zoom: in this step only, 2 is twice as near.

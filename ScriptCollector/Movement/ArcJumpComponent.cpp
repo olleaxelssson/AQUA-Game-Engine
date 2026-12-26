@@ -37,5 +37,5 @@ Script script({.name = "ArcJumpComponent",
                           {"wait", 1, 0, 600, false, "Seconds until the next one"}},
                .needs = ComponentType::Needs::Still,
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

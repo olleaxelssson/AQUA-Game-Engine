@@ -54,8 +54,10 @@ std::vector<LitVertex> underTerrain(const Terrain& t) {
             bool open = false; // Something can be seen through a hole.
             for (int i = 0; i < step * step && !t.holes.empty(); i++)
                 open |= t.hole(x * step + i % step, z * step + i / step);
+            if (open && low.holes.empty())
+                low.holes.assign(low.heights.size(), 0);
             if (open)
-                low.holes.resize(low.heights.size()), low.holes[a] = 1;
+                low.holes[a] = 1;
             for (int half = 0; half < 2; half++) {
                 auto& c = corners[half];
                 const float h[3] = {low.heights[c[0]], low.heights[c[1]], low.heights[c[2]]};

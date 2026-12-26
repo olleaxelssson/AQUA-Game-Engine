@@ -51,6 +51,7 @@ struct Code : Behaviour {
         world->move(self, place(at), t.rotation);
     }
     std::vector<float> save() const override { return {at}; }
+    void inspect(Values& v) override { v("at", at); }
     void load(const std::vector<float>& v) override { at = v.at(0); }
 };
 Script script({.name = "SplineFollowerComponent",
@@ -62,5 +63,5 @@ Script script({.name = "SplineFollowerComponent",
                           {"channel", 0, 0, 64, true, "Only while this channel is on. 0: always"}},
                .needs = ComponentType::Needs::Still,
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

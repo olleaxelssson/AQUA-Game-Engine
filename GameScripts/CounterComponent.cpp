@@ -23,6 +23,7 @@ struct Code : Behaviour {
             world->send(done, sent = true);
     }
     std::vector<float> save() const override { return {float(was), float(sent)}; }
+    void inspect(Values& v) override { v("was", was), v("sent", sent); }
     void load(const std::vector<float>& v) override {
         was = v.at(0) > 0;
         if (v.at(1) > 0 && done)

@@ -8,8 +8,10 @@
 #include <future>
 #include <functional>
 #include <map>
+#include <set>
 #include <memory>
 #include <string>
+namespace bgfx { struct CallbackI; }
 namespace engine {
 class Jobs {
     std::mutex lock;
@@ -34,11 +36,23 @@ class Jobs {
         return future;
     }
 };
+// Runs fn for all of 0 to count, in parts at the same time when there are many. fn must not throw.
+void inParts(size_t count, const std::function<void(size_t from, size_t to)>& fn);
+void eachAtOnce(size_t count, const std::function<void(size_t)>& fn); // For a few things that each take long. It must not throw.
 struct LitVertex {
     Vec3 pos, normal;
     float u = 0, v = 0;
     float tangent[4]{}; // xyz and handedness. Computed from UVs when the source has none.
 };
+// For bgfx::Init::callback. Says in the log why the graphics driver stopped. Without it bgfx ends the program without a reason.
+bgfx::CallbackI& graphicsCallback();
+// One thing that takes memory, for a list.
+struct MemoryUse {
+    std::string kind, name; // kind: Picture, Mesh, Sound and so on.
+    size_t bytes;
+    bool card; // In the graphics card. Else in the computer.
+};
+std::vector<MemoryUse> memoryOf(const struct Level& level); // Of its objects and terrains.
 struct Image {
     int width, height;
     std::vector<uint8_t> pixels;
@@ -78,14 +92,15 @@ inline constexpr int normalTextures = 1; // Medium.
 // What the computer of the player draws, from 0 (off) to 3 (high). How a level looks is in PostSettings and Material: a level can
 // only show less or more of that. The first values give the look that levels had before these settings.
 struct GraphicsSettings {
-    int noise = 2, normals = 2, roughness = 2, occlusion = 2, shadows = 1, scattering = 2, reflections = 1, caustics = 0, rim = 0, air = 2, bloom = 2, tones = 2, sky = 1, rays = 2, lamps = 2;
+    int noise = 2, normals = 2, roughness = 2, occlusion = 2, shadows = 1, scattering = 2, reflections = 1, caustics = 0, rim = 0, air = 2, bloom = 2, tones = 2, sky = 1, rays = 2, lamps = 2, size = 0;
     bool operator==(const GraphicsSettings&) const = default;
 };
 struct GraphicsOption { // For menus and files with settings.
     const char *key, *label;
     int GraphicsSettings::*value;
-    const char* levels[4];
+    const char* levels[5]; // The last can be missing.
     const char* help;
+    int highest() const { return levels[4] ? 4 : 3; }
 };
 inline constexpr GraphicsOption graphicsOptions[]{
     {"noise", "Procedural noise", &GraphicsSettings::noise, {"Off", "Low", "Medium", "High"}, "Uneven color on terrain, and on materials with Uneven. Medium: also how smooth they are. High: also small bumps"},
@@ -102,7 +117,15 @@ inline constexpr GraphicsOption graphicsOptions[]{
     {"tones", "Tone mapping", &GraphicsSettings::tones, {"Off", "Simple", "Film", "Film, rich"}, "How bright light fits the screen. Off: it is cut. Rich: bright colors turn white, as on film"},
     {"sky", "Procedural sky", &GraphicsSettings::sky, {"Off", "Low", "Medium", "High"}, "Off: only its colors. Low: sun, stars and clouds. Medium: the air shines around the sun. High: also redder and hazier at the horizon, and deeper clouds"},
     {"rays", "God rays", &GraphicsSettings::rays, {"Off", "Low", "Medium", "High"}, "Light shafts of the sun between shadows: 8, 32 or 64 steps"},
-    {"lamps", "Point lights", &GraphicsSettings::lamps, {"Off", "Low", "Medium", "High"}, "Lamps in 3D levels. Low: the 32 nearest, without shadows. High: shadows with twice the detail"}};
+    {"lamps", "Point lights", &GraphicsSettings::lamps, {"Off", "Low", "Medium", "High"}, "Lamps in 3D levels. Low: the 32 nearest, without shadows. High: shadows with twice the detail"},
+    {"size", "Drawn size", &GraphicsSettings::size, {"Full", "Quality", "Balanced", "Fast", "Hold the frame rate"}, "3D is drawn with 77, 67 or 50 % of the width and height, and made large again from several pictures. Hold: as large as the graphics card can do in time"}};
+// Chooses the drawn size that holds a frame rate, from the time that the graphics card needs. Steps of 5 %, between half and full.
+struct DrawnSize {
+    int steps = 20;      // Of 5 %.
+    double usual = 0;    // Milliseconds, over some frames.
+    int wait = 0, calm = 0;
+    float next(double ms, double goal); // Once for each frame. ms 0: not known.
+};
 // Box-filtered copy whose longer side is at most size pixels. Smaller images are returned unchanged.
 Image thumbnail(const Image& image, int size);
 // glTF metallic-roughness material. Texture strings are image keys. Empty means none.
@@ -119,6 +142,8 @@ struct Material {
     float uneven = 0;  // 0 to 1: spots in the color. They stay in the world, so this is for things that stand still.
     float scatter = 0; // 0 to 1: how much light goes through it, as in leaves, wax and ice.
     float specular = 1, coat = 0, sheen = 0, grain = 0, film = 0, depth = 0, detail = 0, sides = 0, capture = 0, shades = 0, roots = 0, moss = 0, cutout = 0; // See materialValues.
+    std::string graph;                              // A surface of your own, see shading.hpp.
+    float dial1 = 0, dial2 = 0, dial3 = 0, dial4 = 0; // Its numbers.
     bool operator==(const Material&) const = default;
 };
 struct MaterialValue { // For the Inspector, for files and for checks. Files keep the values that differ from usual.
@@ -143,7 +168,11 @@ inline constexpr MaterialValue materialValues[]{
     {"shades", "Many shades", &Material::shades, 0, 1, "Each copy leans to yellow or to blue, and so do large patches of a field: for grass and leaves. The place decides, so this is for things that stand still"},
     {"roots", "Dark roots", &Material::roots, 0, 5, "Meters. It is darker up to here from its foot, and plants also darken the terrain under them. Not on an impostor"},
     {"moss", "Moss", &Material::moss, 0, 1, "Moss on what faces up and in corners. It stays in the world: for things that stand still"},
-    {"cutout", "Cut out", &Material::cutout, 0, 1, "Nothing is there where the color picture is more see-through than this: for leaves, fences and nets. 0: off, and 0.5 is usual. Use the shape Sheet for one flat picture. Not with From three sides"}};
+    {"cutout", "Cut out", &Material::cutout, 0, 1, "Nothing is there where the color picture is more see-through than this: for leaves, fences and nets. 0: off, and 0.5 is usual. Use the shape Sheet for one flat picture. Not with From three sides"},
+    {"dial1", "Number 1", &Material::dial1, -10000, 10000, "A number of the surface that you made"},
+    {"dial2", "Number 2", &Material::dial2, -10000, 10000, "A number of the surface that you made"},
+    {"dial3", "Number 3", &Material::dial3, -10000, 10000, "A number of the surface that you made"},
+    {"dial4", "Number 4", &Material::dial4, -10000, 10000, "A number of the surface that you made"}};
 // The text of a file that the engine wrote, in UTF-8. Empty when it cannot be read. Earlier editors wrote paths in the
 // Windows code page; in a program that uses UTF-8 paths, those letters are changed to UTF-8.
 std::string readText(const std::filesystem::path& file);
@@ -157,6 +186,8 @@ uint64_t fileSize(const std::filesystem::path& file); // 0 when it is not there.
 // Open it before other threads read.
 void writePack(const std::filesystem::path& folder, const std::filesystem::path& file);
 void openPack(const std::filesystem::path& file, const std::filesystem::path& folder);
+// From now on no file outside the pack and these folders is read. For levels from strangers.
+void keepInside(std::vector<std::filesystem::path> allowed);
 // Stable asset IDs. Each referenced file gets a sidecar "<file>.meta" holding a random 128-bit ID, created the
 // first time a level, prefab or material that uses it is saved. Those files store an ID table, so a reference
 // to a missing file is found again by ID when the file was renamed or moved together with its .meta.
@@ -186,7 +217,8 @@ enum class Body { None, Fixed, Dynamic };
 // The shape a body collides with. Auto: a sphere for @sphere, a capsule for @bean, a hull for the other built-in shapes, else the model's bounding box. Capsule follows the
 // longest side of the bounding box. Hull wraps the model without hollows. Mesh is the exact triangles, for Fixed
 // bodies that are not triggers.
-enum class Collider : uint8_t { Auto, Box, Sphere, Capsule, Hull, Mesh, Count };
+// Parts: convex parts that follow the model and those below it, see partsOfModel. For bodies that move, and also for groups.
+enum class Collider : uint8_t { Auto, Box, Sphere, Capsule, Hull, Mesh, Parts, Count };
 enum class GameRole { None, Player, Pickup, Hazard, Finish, Sweeper, Shield, Boost, Checkpoint };
 // Holds a Dynamic object to another body or to the world. The two bodies do not collide with each other.
 // One of the six ways that a Configurable joint can move: along x, y and z, then around them.
@@ -219,9 +251,13 @@ struct Component {
     std::map<std::string, float> values; // A field that is not here has its type's default.
     std::string file;                    // For a type that uses one, such as the level of an Exit.
     std::string text;                    // The same, such as the words of a Button.
+    std::map<std::string, std::string> words; // Of the fields that are no numbers, see ComponentType::Field.
     bool operator==(const Component&) const = default;
 };
 // A sound that an object makes while the scene plays. sound.hpp plays it.
+// The channels of the mixer. Each has its own loudness and effects, see the component SoundBus and Sounds::volume.
+enum class SoundBus : uint8_t { Effects, Music, Voices, Surroundings, Count };
+inline constexpr const char* soundBusNames[]{"Effects", "Music", "Voices", "Surroundings"};
 struct SoundSource {
     // Play: from the start. Touch: when something hits or enters the object, louder for a harder hit. Channel: when a
     // component turns the channel on. Script: only Components::play.
@@ -233,6 +269,7 @@ struct SoundSource {
     float volume = 1;  // 0 to 1.
     float reach = 20;  // Meters to silence. 0: equally loud everywhere, for music.
     float vary = 0;    // 0 to 0.5: each start has another pitch, up to this part higher or lower.
+    int bus = 0;       // 1 more than its SoundBus. 0: as busOf finds.
     bool operator==(const SoundSource&) const = default;
 };
 // One step of an object's detail group: how to draw it while it fills less than `below` of the picture's height.
@@ -303,6 +340,7 @@ struct Object {
     std::shared_ptr<const PrefabParts> parts;
     int part = -1;
     uint32_t own = 0; // Only when parts->names: the fields that differ from the file.
+    uint64_t id = 0; // Stays the same when the object gets another name or place in the list. 0: not given yet, see giveIds.
     void use(const PhysicsMaterial& m) { friction = m.friction, bounce = m.bounce; }
 };
 struct PrefabParts {
@@ -326,7 +364,7 @@ Environment buildEnvironment(const std::string& file, Color zenith, Color horizo
 // A light beside the sun. Point and spot lights fall off with inverse square distance. A positive range
 // fades them smoothly to zero at that distance. Cone angles are half-angles in radians.
 struct Light {
-    enum class Type : uint8_t { Directional, Point, Spot };
+    enum class Type : uint8_t { Directional, Point, Spot, Area }; // Area: a rectangle that shines to one side. Only from a Lamp.
     Type type = Type::Point;
     Vec3 position{-2, 3, -2}, direction{0, -1, 0}; // Direction the light travels.
     Color color = 0xffac68;
@@ -335,6 +373,7 @@ struct Light {
     // Lighting::draw has no such shadows.
     bool shadows = false;
     std::vector<float> stops; // In a 2D level: how far it shines in each of 256 directions, from -x and turning left. Empty: nothing is in its way.
+    Vec3 wide{}, high{}; // Area: half of its sides.
     int channel = 0; // 1 to 64: while the scene plays, on only while components have this channel on. See Components::light.
 };
 // Post-processing and fog for Lighting::render. Level::look stores a scene's own.
@@ -361,6 +400,7 @@ struct PostSettings {
     float mirrors = 0;                  // 0 to 1: how much smooth things show what else is in the picture. Uses the depth prepass of ssao.
     float grain = 0, fringe = 0, flare = 0; // 0 to 1: grain as of film, colors that part at the edges, and bright light in the lens.
     float ink = 0;                      // 0 to 1: how dark the lines around things are, as in a drawing.
+    float contact = 0;                  // 0 to 1: short shadows of the sun where things touch, which the shadow maps are too coarse for. Uses the depth prepass of ssao.
     int tones = 0;                      // Steps between dark and light, as in a drawing. 0: smooth.
     int sight = 0;                      // For a player who does not see red (1), green (2) or blue (3) well: other colors help. Levels do not store it.
     void validate() const; // Throws when a value is out of range.
@@ -400,6 +440,7 @@ struct Air {
     float white = 0;          // The snow that lies there, 0 to 1. It melts after the snowfall, and faster in rain.
     double seconds = 0;       // Moves the drops and the clouds.
     std::shared_ptr<const Tracks> tracks; // Empty: nothing walked in the snow.
+    std::vector<std::shared_ptr<const class Ripples>> ripples; // Of the Water components, see surface.hpp.
 };
 // What one emitter shows, see Emitter in component.hpp.
 struct Particles {
@@ -421,6 +462,20 @@ struct Particles {
         Color color;
     };
     std::vector<Piece> trails;
+    // Particles that the graphics card moves, see Lighting::render: it keeps them by id, and does what happened since the picture before.
+    struct Cloud {
+        uint64_t id, born = 0;  // born: how many in all.
+        double clock = 0;       // Seconds in all.
+        size_t most;            // At the same time. At most mostInCloud.
+        float gravity, drag, swirl, life, vary, speed, cone, radius, bounce; // swirl: radians per second around the object's up.
+        bool solid;             // Stopped by what the picture shows.
+        Vec3 wind;
+        Matrix pose;
+        Color from, to;
+        float opacity, endOpacity, size, grow, turn;
+    };
+    static constexpr size_t mostInCloud = 100000;
+    std::optional<Cloud> cloud;
 };
 // The pictures of one object, see sprites() in flat.hpp. Higher layers cover lower ones, then nearer ones cover farther ones.
 struct Sprites {
@@ -472,6 +527,15 @@ void placeObjects(const std::vector<Object>& objects, std::vector<Matrix>& out, 
 void mapReferences(Object& object, const std::function<int(int)>& fn);
 // Adds objects whose references count from the start of their own list. Returns the index of the first.
 int appendObjects(Level& level, std::vector<Object> objects);
+// Gives an id to each object without one, and to all but the first of those with the same one, such as copies. Level::load
+// gives objects of older files the ids that follow from their names, so that two versions of a file agree. Call this before
+// saving a level that a person changed.
+void giveIds(Level& level);
+// After the object got its name: what names it in the components of the level names it so too. Nothing changes when another
+// object still has the old name. Returns how many components changed. Files such as a .brain are not changed, see filesNaming.
+size_t followName(Level& level, size_t object, const std::string& old);
+std::vector<std::string> linkedNames(const Component& component); // The names of objects that it looks for.
+std::vector<std::filesystem::path> filesNaming(const Level& level, const std::string& name); // Of its components, with this name in quotes.
 // Gives objects another parent, or none with -1. They stay where they are in the world, but a turned object under an
 // unevenly scaled parent can change shape. An object whose own parent is listed too stays with it. Throws for a physics body,
 // and for a parent inside the object. Parents must come first, so the order can change: returns the new index of each object.
@@ -508,6 +572,7 @@ void savePrefab(const Level& level, int root, const std::filesystem::path& path)
 // what differs from the file belongs to this instance: changed fields, new objects and removed parts.
 void linkPrefab(Level& level, int root, const std::filesystem::path& path);
 std::vector<std::string> prefabChanges(const Level& level, int root); // These differences, one line for each object.
+const Object* prefabPart(const Level& level, int object); // The object as its prefab has it. Null when it is in none, or when the file was not read.
 std::vector<Object> loadPrefab(const std::filesystem::path& path);
 // Thumbnail scenes for editors. previewLevel shows one file: a model (OBJ, glTF, GLB), a prefab, or a
 // material on a sphere; it throws for other files. previewCamera frames the visible objects from above and
@@ -525,6 +590,7 @@ std::string assetFolder(const std::filesystem::path& file);
 struct Project {
     std::string name;
     std::string level = "Levels/Main.level";
+    bool mods = false;                  // Players can add mods to the game, see addon.hpp.
     std::filesystem::path folder, file; // Absolute.
     static Project load(const std::filesystem::path& path);
     void save();
@@ -560,6 +626,7 @@ struct Game {
     float yaw = 0;
     std::filesystem::path file; // For exportGame: the level's own file, so that exits of other levels can lead back.
     std::filesystem::path icon; // For exportGame: a picture. Empty: the standard icon.
+    bool mods = false;          // As in Project.
     std::string stamp;          // From load. Changes when an export has other levels.
     static Game load(const std::filesystem::path& data);
 };
@@ -571,7 +638,7 @@ void exportGame(Level level, const Game& game, const std::filesystem::path& engi
 // prefabs and material files. Throws when a file is missing. Returns the number of files.
 size_t packLevel(Level level, const std::filesystem::path& folder);
 // The same for more levels, each with its file name. They share the assets. Paths to levels stay as they are.
-size_t packLevels(std::vector<std::pair<std::string, Level>> levels, const std::filesystem::path& folder);
+size_t packLevels(std::vector<std::pair<std::string, Level>> levels, const std::filesystem::path& folder, const std::string& assets = "assets");
 // Recently opened projects, newest first (RECENT1 text file). A missing file reads as an empty list.
 struct RecentProject {
     std::filesystem::path folder;
@@ -595,6 +662,18 @@ void releaseImports();
 // The outline of the shape Physics makes for the object's body: pairs of points, scaled, but not yet turned or
 // moved by the object's transform. Reads the model file. Throws when the shape cannot be made.
 std::vector<Vec3> colliderEdges(const Object& object);
+std::vector<Vec3> colliderEdges(const Level& level, size_t object); // Also for Parts with other objects below it.
+struct ConvexParts {
+    static constexpr int normal = 16, highest = 64;
+    int most = normal;
+    std::vector<std::vector<Vec3>> parts; // The corners of each.
+};
+// Cuts triangles into at most this many convex parts that are close to the shape. Open meshes work too: as a thin skin.
+std::vector<std::vector<Vec3>> convexParts(const std::vector<LitVertex>& mesh, int most);
+// Of a model, from the file beside it: ".parts/<name>.parts". Made when there is none, or the model changed. most 0: as many as
+// the file says, or the normal number. For all threads.
+std::shared_ptr<const ConvexParts> partsOfModel(const std::string& model, int most = 0);
+std::filesystem::path partsFile(const std::string& model); // Empty for the shapes of the engine.
 // The solid part of a plant of a terrain: an upright cylinder. at: its foot on the ground, before the scale of the terrain.
 struct Trunk {
     Vec3 at;
@@ -613,6 +692,7 @@ class Physics {
     std::unique_ptr<Data> data;
 
   public:
+    size_t memory() const; // Bytes of its bodies and their shapes.
     explicit Physics(const Level& level);
     ~Physics();
     // Parts of a level that come and go, see Regions. add: the objects with these indexes, in rising order, are new or
@@ -663,7 +743,7 @@ class Physics {
         std::array<Vec3, 3> axes; // From the center to the middle of three sides.
     };
     std::optional<Box> box(size_t object) const; // Around its body now. Nothing without one, or when it is disabled.
-    bool filled(Vec3 center, Vec3 size, size_t without = SIZE_MAX) const; // Something solid is in this upright box.
+    bool filled(Vec3 center, Vec3 size, size_t without = SIZE_MAX, bool still = false) const; // Something solid is in this upright box. still: dynamic bodies do not count.
     Vec3 standing(Vec3 at) const; // Just above the first body below the point. The point itself when there is none.
     struct Contact {
         size_t a, b;  // Object indices, a < b.
@@ -703,6 +783,8 @@ class Physics {
     void drive(size_t object, Vec3 position, Vec3 rotation, float dt);
     bool canMove(size_t object) const; // A fixed one: it has a component, or the part "move" of a .brain file has its name.
     void enable(size_t object, bool on);
+    // The ground of a Voxels changed in these chunks. What lies on it wakes up.
+    void reshape(size_t object, const class Voxels& ground, const std::vector<size_t>& chunks);
     void resize(size_t object, Vec3 scale); // Its body gets the shape that it had at the scale in liveLevel(), but this large.
 
   private:
@@ -838,7 +920,7 @@ class Lighting {
     struct Data;
     std::unique_ptr<Data> data;
     uint32_t drawShadows(const Level& level, std::span<const Matrix> poses, uint16_t view);
-    void drawPanes(const Level& level, std::span<const Matrix> poses, uint16_t first);
+    void drawPanes(const Level& level, std::span<const Matrix> poses, uint16_t first, size_t map); // map: as drawCasters.
     uint32_t drawLamps(const Level& level, std::span<const Matrix> poses, uint16_t view);
     // sign: draws nothing, and gives a number that changes when the picture would.
     uint32_t drawCasters(const Level& level, std::span<const Matrix> poses, uint16_t view, size_t map, uint64_t* sign = nullptr);
@@ -878,6 +960,8 @@ class Lighting {
     void fullTextureDistance(float meters);
     // Limits images that have sizes, see imageSizes. Under the limit, poll loads the size that the nearest object needs.
     void textureQuality(int size);
+    void hold(float framesPerSecond); // For GraphicsSettings::size 4. 60 if not called.
+    float drawnSize() const;          // Of the last picture: 1 is full.
     void graphics(const GraphicsSettings& levels); // Throws when a level is not 0 to 3.
     int textureSize(const std::string& key) const; // The size in use of such an image, or 0.
     // Draw only the first N plants of each terrain, in saved order, including their shadows.
@@ -888,6 +972,7 @@ class Lighting {
     static constexpr size_t mostParticles = 16384; // In a picture. The nearest stay; Stats::dropped has the others.
     void particles(std::vector<Particles> emitters); // Until the next call.
     void sprites(std::vector<Sprites> pictures);      // The same.
+    void voxels(std::map<size_t, std::shared_ptr<const class Voxels>> objects); // The same: how the ground of a Voxels is now. Others are as the level has them.
     void meshes(std::map<size_t, std::vector<LitVertex>> objects); // The same: what an object shows in place of its model, in the world. From Components.
     void lamps(std::vector<Light> lights); // For the next picture, with those of the level. The nearest stay: 128 in all, and the 16 strongest for each thing.
     uint16_t pictureOf(const std::string& file) const; // The texture of a component's picture. UINT16_MAX: not there.
@@ -920,12 +1005,20 @@ class Lighting {
     // Hot reload: drops assets whose source file changed since its load started and requests them again,
     // including earlier failures. Returns the number of assets reloaded. Call about once per second.
     size_t reload(const Level& level, Jobs& jobs);
+    // Surfaces (Material::graph) whose shaders are not there or are of an older graph: call makeSurface for them, in a job. Then forgetSurface,
+    // so that the next picture has the new ones. A material with such a surface shows without it.
+    std::set<std::string> oldSurfaces() const;
+    void forgetSurface(const std::string& file);
     size_t pending() const;
     std::map<std::string, std::string> failures() const; // Key to error message.
     // request, wait for every load, poll. Throws the first failure. For tools and tests.
     void prepare(const Level& level, Jobs& jobs);
     std::optional<size_t> pick(const Level& level, std::span<const Matrix> poses, Vec3 eye, Vec3 ray,
-                               float* distance = nullptr, Vec3* normal = nullptr) const; // distance: in lengths of ray. normal: to the eye.
+                               float* distance = nullptr, Vec3* normal = nullptr, const std::function<bool(size_t)>& of = {}) const; // distance: in lengths of ray. normal: to the eye. of: only these objects.
+    // The corner of a mesh nearest to the ray, that nothing hides. reach: how far beside the ray it can be, in meters for each meter
+    // of the way, or in meters when flat (all rays have one direction). Only the objects `of` count, also as what hides.
+    // Not for terrain, roads and voxels.
+    std::optional<Vec3> corner(const Level& level, std::span<const Matrix> poses, Vec3 eye, Vec3 ray, float reach, bool flat, const std::function<bool(size_t)>& of) const;
     // A loaded mesh. No value while it loads, and none for terrain.
     struct MeshInfo {
         Vec3 center, extent; // Local bounding box. extent is half its size.
@@ -937,6 +1030,7 @@ class Lighting {
         std::vector<Level> levels; // The full mesh first. Empty for a mesh from updateMesh.
     };
     std::optional<MeshInfo> mesh(const std::string& key) const;
+    std::vector<MemoryUse> memory() const; // Meshes, pictures and the surroundings. Without its targets, see bgfx::getStats.
     // Uses four consecutive views: three sun shadow cascades, then color into the view's own framebuffer.
     // Tone mapping happens in the material shader. Use render for the HDR path.
     Stats draw(const Level& level, std::span<const Matrix> poses, const Camera& camera, uint16_t width,

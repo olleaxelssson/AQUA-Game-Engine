@@ -3,8 +3,10 @@
 #include <engine/brain.hpp>
 #include <engine/component.hpp>
 #include <engine/log.hpp>
+#include <engine/shading.hpp>
 #include <engine/states.hpp>
 #include <algorithm>
+#include <execution>
 #include <cmath>
 #include <fstream>
 #include <sstream>
@@ -13,6 +15,7 @@
 #include <bx/file.h>
 #include <meshoptimizer.h>
 #include <random>
+#include <unordered_set>
 #include <stdexcept>
 #define TINYOBJLOADER_IMPLEMENTATION
 #include <tiny_obj_loader.h>
@@ -22,12 +25,29 @@
 #include <stb_image.h>
 namespace engine {
 #include "old_names.inl"
+void inParts(size_t count, const std::function<void(size_t from, size_t to)>& fn) {
+    constexpr size_t part = 2048; // Under some 0.1 ms of work, other threads do not help.
+    if (count <= part)
+        return fn(0, count);
+    std::vector<size_t> starts;
+    for (size_t at = 0; at < count; at += part)
+        starts.push_back(at);
+    std::for_each(std::execution::par, starts.begin(), starts.end(), [&](size_t at) { fn(at, std::min(count, at + part)); });
+}
+void eachAtOnce(size_t count, const std::function<void(size_t)>& fn) {
+    if (count == 1)
+        return fn(0);
+    std::vector<size_t> all(count);
+    std::iota(all.begin(), all.end(), size_t(0));
+    std::for_each(std::execution::par, all.begin(), all.end(), fn);
+}
 Jobs::Jobs(unsigned count) {
     if (!count || count > 64)
         throw std::invalid_argument("Invalid worker count");
     try {
         for (unsigned i = 0; i < count; i++)
-            pool.emplace_back([this] {
+            pool.emplace_back([this, i] {
+                nameProfileThread("Worker " + std::to_string(i + 1));
                 while (true) {
                     std::function<void()> job;
                     {
@@ -113,7 +133,7 @@ std::map<int, std::string> imageSizes(const std::string& key) {
 std::vector<std::filesystem::path> sizeFiles(const std::filesystem::path& asset) {
     auto ext = extensionOf(asset);
     std::vector<std::string> names;
-    if (ext == ".gltf" || ext == ".glb")
+    if (ext == ".gltf" || ext == ".glb" || ext == ".fbx")
         names = gltfImageNames(asset.string());
     else if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".tga" || ext == ".bmp")
         names = {asset.stem().string()};
@@ -439,10 +459,11 @@ void PostSettings::validate() const {
         throw std::invalid_argument("Invalid fog");
     if (!(in(contrast, 0, 4) && in(saturation, 0, 4) && in(vignette, 0, 1) && in(tint.r, 0, 4) && in(tint.g, 0, 4) && in(tint.b, 0, 4)))
         throw std::invalid_argument("Invalid color grading");
-    if (!(in(shafts, 0, 10) && in(focus, 0, 1e5f) && in(blur, 0, 1) && in(adapt, 0, 1) && in(motion, 0, 1) && in(mirrors, 0, 1) && sight >= 0 && sight <= 3 && in(grain, 0, 1) && in(fringe, 0, 1) && in(flare, 0, 1) && in(ink, 0, 1) && tones >= 0 && tones <= 16))
+    if (!(in(shafts, 0, 10) && in(focus, 0, 1e5f) && in(blur, 0, 1) && in(adapt, 0, 1) && in(motion, 0, 1) && in(mirrors, 0, 1) && in(contact, 0, 1) && sight >= 0 && sight <= 3 && in(grain, 0, 1) && in(fringe, 0, 1) && in(flare, 0, 1) && in(ink, 0, 1) && tones >= 0 && tones <= 16))
         throw std::invalid_argument("Invalid lens settings");
 }
 void Level::validate() const {
+    ENGINE_PROFILE("Check scene");
     look.validate();
     auto color = [](Color c) { return c.r >= 0 && c.r <= 1 && c.g >= 0 && c.g <= 1 && c.b >= 0 && c.b <= 1; };
     if (objects.size() > maxObjects || !good(sun) || sun.y < .01f || !(sunlight >= 0 && sunlight <= 100) ||
@@ -452,7 +473,7 @@ void Level::validate() const {
     for (auto& l : lights) {
         auto d = l.direction;
         bool aimed = l.type == Light::Type::Point || d.x * d.x + d.y * d.y + d.z * d.z > 1e-8f;
-        if (!color(l.color) || !good(l.position) || !good(d) || !aimed || int(l.type) > 2 ||
+        if (!color(l.color) || !good(l.position) || !good(d) || !aimed || l.type > Light::Type::Area ||
             !(l.intensity >= 0 && l.intensity <= 100000 && l.range >= 0 && l.range <= 100000 && l.inner >= 0 &&
               l.inner <= l.outer && l.outer <= 1.56f && l.channel >= 0 && l.channel <= 64))
             throw std::runtime_error("Invalid light");
@@ -475,7 +496,7 @@ void Level::validate() const {
             throw std::runtime_error("Invalid player handling");
         if (o.layer > 15 || (o.trigger && o.body != Body::Fixed))
             throw std::runtime_error("Use layer 0 to 15. A trigger must be a Fixed body: " + o.name);
-        if (o.model.empty() && o.body != Body::None)
+        if (o.model.empty() && o.body != Body::None && o.collider != Collider::Parts)
             throw std::runtime_error("A group has no shape for a physics body: " + o.name);
         if (o.parent < -1 || o.parent >= int(i) || (o.parent >= 0 && o.body != Body::None))
             throw std::runtime_error("Use an earlier parent. Physics bodies must be roots.");
@@ -536,7 +557,7 @@ void Level::validate() const {
         if (o.components.size() > 8)
             throw std::runtime_error("Use at most 8 components: " + o.name);
         for (auto& c : o.components)
-            if (!validComponentName(c.type) || c.values.size() > 32 || c.text.size() > (c.type == "Tiles" ? 1u << 20 : 1000u) ||
+            if (!validComponentName(c.type) || c.values.size() > 32 || c.words.size() > 32 || std::ranges::any_of(c.words, [](auto& w) { return !validComponentName(w.first) || w.second.size() > 1000; }) || c.text.size() > (c.type == "Voxels" ? 1u << 26 : c.type == "Tiles" ? 1u << 20 : 1000u) ||
                 std::any_of(c.values.begin(), c.values.end(), [](auto& v) { return !validComponentName(v.first) || !std::isfinite(v.second); }))
                 throw std::runtime_error("Invalid component on " + o.name);
         if (o.sound.start >= SoundSource::Start::Count || !(o.sound.volume >= 0 && o.sound.volume <= 1) || !(o.sound.reach >= 0 && o.sound.reach <= 10000) ||
@@ -570,7 +591,7 @@ template <class Fn> static std::string mapFile(const std::string& key, Fn fn) {
     return fn(std::filesystem::path(key.substr(0, hash))) + key.substr(hash);
 }
 template <class Fn> static void mapFiles(Material& m, Fn fn) {
-    for (auto* key : {&m.texture, &m.surface, &m.normal, &m.occlusion, &m.emission})
+    for (auto* key : {&m.texture, &m.surface, &m.normal, &m.occlusion, &m.emission, &m.graph})
         *key = mapFile(*key, fn);
 }
 template <class Fn> static void mapTerrain(Object& o, Fn fn) {
@@ -727,6 +748,15 @@ std::vector<std::string> prefabChanges(const Level& level, int root) {
     for (int i : in.added)
         lines.push_back(level.objects[size_t(i)].name + ": added");
     return lines;
+}
+const Object* prefabPart(const Level& level, int object) {
+    auto& o = level.objects.at(size_t(object));
+    int root = object;
+    while (root >= 0 && level.objects[size_t(root)].prefab.empty())
+        root = level.objects[size_t(root)].parent;
+    if (root < 0 || !o.parts || o.parts->names || o.parts != level.objects[size_t(root)].parts || o.part < 0 || o.part >= int(o.parts->objects.size()))
+        return nullptr;
+    return &o.parts->objects[size_t(o.part)];
 }
 // Path helpers for files that store paths relative to themselves.
 static auto relativeTo(const std::filesystem::path& file) {
@@ -908,9 +938,11 @@ static std::ostream& writeMaterial(std::ostream& f, const Material& m) {
              << std::quoted(m.surface) << " " << std::quoted(m.normal) << " " << std::quoted(m.occlusion) << " "
              << std::quoted(m.emission) << " " << m.emissive << m.normalScale << " " << m.occlusionStrength;
 }
-static bool hasMore(const Material& m) { return std::ranges::any_of(materialValues, [&](auto& v) { return m.*v.value != v.usual(); }); } // Only then files have these values.
+static bool hasMore(const Material& m) { return !m.graph.empty() || std::ranges::any_of(materialValues, [&](auto& v) { return m.*v.value != v.usual(); }); } // Only then files have these values.
 static void writeMore(std::ostream& f, const Material& m) {
-    f << std::ranges::count_if(materialValues, [&](auto& v) { return m.*v.value != v.usual(); });
+    f << std::ranges::count_if(materialValues, [&](auto& v) { return m.*v.value != v.usual(); }) + !m.graph.empty();
+    if (!m.graph.empty())
+        f << " graph " << std::quoted(m.graph);
     for (auto& v : materialValues)
         if (m.*v.value != v.usual())
             f << " " << v.key << " " << m.*v.value;
@@ -918,11 +950,16 @@ static void writeMore(std::ostream& f, const Material& m) {
 static bool readMore(std::istream& f, Material& m) {
     size_t n = 0;
     std::string key;
-    if (!(f >> n) || n > std::size(materialValues))
+    if (!(f >> n) || n > std::size(materialValues) + 1)
         return false;
     while (n--) {
         if (!(f >> key))
             return false;
+        if (key == "graph") {
+            if (!(f >> std::quoted(m.graph)))
+                return false;
+            continue;
+        }
         auto v = std::ranges::find_if(materialValues, [&](auto& one) { return key == one.key; });
         if (v == std::end(materialValues) || !(f >> m.*v->value))
             return false;
@@ -1075,6 +1112,13 @@ void Level::save(const std::filesystem::path& path) const {
             f << i << " " << t.cells << " " << t.size;
             for (auto& l : t.layers)
                 f << " " << l.color << std::quoted(l.texture) << " " << l.tile;
+            if (t.cells > 256) { // As text it takes tens of megabytes.
+                std::vector<uint32_t> bits(t.heights.size()), shares(t.weights.size());
+                for (size_t k = 0; k < bits.size(); k++)
+                    bits[k] = std::bit_cast<uint32_t>(t.heights[k]), shares[k] = std::bit_cast<uint32_t>(t.weights[k]);
+                f << "\n" << packRows(bits, size_t(t.cells) + 1) << "\n" << packRows(shares, size_t(t.cells) + 1) << "\n";
+                continue;
+            }
             for (size_t k = 0; k < t.heights.size(); k++)
                 f << (k % size_t(t.cells + 1) ? " " : "\n") << t.heights[k];
             for (size_t k = 0; k < t.weights.size(); k++) {
@@ -1139,6 +1183,17 @@ void Level::save(const std::filesystem::path& path) const {
                 if (auto& text = objects[i].components[k].text; !text.empty())
                     f << i << " " << k << " " << std::quoted(text) << "\n";
     }
+    size_t named = 0;
+    for (auto& o : objects)
+        for (auto& c : o.components)
+            named += c.words.size();
+    if (named) {
+        f << "WORDS " << named << "\n";
+        for (size_t i = 0; i < objects.size(); i++)
+            for (size_t k = 0; k < objects[i].components.size(); k++)
+                for (auto& [name, words] : objects[i].components[k].words)
+                    f << i << " " << k << " " << name << " " << std::quoted(words) << "\n";
+    }
     auto special = [](const Light& l) { return l.shadows || l.channel; };
     auto lamps = std::count_if(lights.begin(), lights.end(), special);
     if (lamps || sunColor.r != 1 || sunColor.g != 1 || sunColor.b != 1) {
@@ -1189,6 +1244,8 @@ void Level::save(const std::filesystem::path& path) const {
         f << "MOTION " << look.steady << " " << look.motion << "\n";
     if (look.mirrors > 0)
         f << "MIRRORS " << look.mirrors << "\n";
+    if (look.contact > 0)
+        f << "CONTACT " << look.contact << "\n";
     if (look.grain > 0 || look.fringe > 0 || look.flare > 0 || look.ink > 0 || look.tones)
         f << "FILM " << look.grain << " " << look.fringe << " " << look.flare << " " << look.ink << " " << look.tones << "\n";
     if (auto n = std::count_if(objects.begin(), objects.end(), [](auto& o) { return o.sound.vary > 0 && !o.sound.file.empty(); })) {
@@ -1196,6 +1253,12 @@ void Level::save(const std::filesystem::path& path) const {
         for (size_t i = 0; i < objects.size(); i++)
             if (auto& s = objects[i].sound; s.vary > 0 && !s.file.empty())
                 f << i << " " << s.vary << "\n";
+    }
+    if (auto n = std::count_if(objects.begin(), objects.end(), [](auto& o) { return o.sound.bus > 0 && !o.sound.file.empty(); })) {
+        f << "BUS " << n << "\n";
+        for (size_t i = 0; i < objects.size(); i++)
+            if (auto& s = objects[i].sound; s.bus > 0 && !s.file.empty())
+                f << i << " " << s.bus << "\n";
     }
     if (auto n = std::count_if(objects.begin(), objects.end(), [](auto& o) { return o.terrain && !o.terrain->holes.empty(); })) {
         f << "HOLES " << n << "\n";
@@ -1238,8 +1301,8 @@ void Level::save(const std::filesystem::path& path) const {
     if (auto n = std::ranges::count_if(objects, [](auto& o) { return hasMore(o.material); })) {
         f << "SURFACES " << n << "\n";
         for (size_t i = 0; i < objects.size(); i++)
-            if (auto& m = objects[i].material; hasMore(m))
-                writeMore(f << i << " ", m), f << "\n";
+            if (auto m = objects[i].material; hasMore(m))
+                m.graph = mapFile(m.graph, relative), writeMore(f << i << " ", m), f << "\n";
     }
     // What each prefab instance has of its own. For each part of the file: its object, its own fields, and its name in the file.
     auto instances = prefabInstances(*this);
@@ -1252,7 +1315,30 @@ void Level::save(const std::filesystem::path& path) const {
                 f << in.at[k] << " " << in.own[k] << " " << std::quoted(objects[size_t(root)].parts->objects[k].name) << "\n";
         }
     }
+    if (std::ranges::any_of(objects, [](auto& o) { return o.id != 0; })) {
+        f << "IDS" << std::hex;
+        for (auto& o : objects)
+            f << " " << o.id;
+        f << std::dec << "\n";
+    }
     writeFile(path, f.str());
+}
+// For the objects of files without ids: from the names on the way to the object, and how many had the same before it.
+static void idsFromNames(Level& level) {
+    std::unordered_set<uint64_t> used;
+    for (auto& o : level.objects)
+        if (o.id && !used.insert(o.id).second)
+            o.id = 0;
+    for (auto& o : level.objects) {
+        if (o.id)
+            continue;
+        uint64_t id = 14695981039346656037ull ^ (o.parent >= 0 ? level.objects[size_t(o.parent)].id : 0);
+        for (unsigned char c : o.name)
+            id = (id ^ c) * 1099511628211ull;
+        while (!id || !used.insert(id).second)
+            id = (id ^ 0x9e3779b97f4a7c15ull) * 1099511628211ull;
+        o.id = id;
+    }
 }
 Level Level::load(const std::filesystem::path& path, bool asSaved) {
     Level level;
@@ -1396,7 +1482,7 @@ Level Level::load(const std::filesystem::path& path, bool asSaved) {
             throw std::runtime_error("Invalid components");
         while (n--) {
             Component c;
-            if (!(f >> index >> c.type >> values) || index >= level.objects.size() || values > 32)
+            if (!(f >> index >> c.type >> values) || index >= level.objects.size() || values > 64)
                 throw std::runtime_error("Invalid components");
             if (auto* now = std::ranges::find(oldNames, c.type, [](auto& p) { return p.first; }); now != std::end(oldNames) && !findComponent(c.type))
                 c.type = now->second;
@@ -1423,9 +1509,21 @@ Level Level::load(const std::filesystem::path& path, bool asSaved) {
             auto t = std::make_shared<Terrain>(cells, size); // Refuses sizes that it does not support.
             for (auto& l : t->layers)
                 f >> l.color >> std::quoted(l.texture) >> l.tile;
-            for (auto& h : t->heights)
+            if (cells > 256) {
+                std::string heights, shares;
+                f >> heights >> shares;
+                const auto bits = unpackRows(heights, t->heights.size(), size_t(cells) + 1), parts = unpackRows(shares, t->weights.size(), size_t(cells) + 1);
+                t->heights = Field<float>(std::span(reinterpret_cast<const float*>(bits.data()), bits.size()));
+                t->weights = Field<std::array<uint8_t, 4>>(std::span(reinterpret_cast<const std::array<uint8_t, 4>*>(parts.data()), parts.size()));
+            }
+            for (auto& h : t->heights) {
+                if (cells > 256)
+                    break;
                 f >> h;
+            }
             for (auto& w : t->weights) {
+                if (cells > 256)
+                    break;
                 int a = 0, b = 0, c = 0;
                 if (!(f >> a >> b >> c) || std::min({a, b, c}) < 0 || std::max({a, b, c}) > 255 || a + b + c > 255)
                     throw std::runtime_error("Invalid terrain");
@@ -1526,6 +1624,18 @@ Level Level::load(const std::filesystem::path& path, bool asSaved) {
         }
         more = bool(f >> magic);
     }
+    if (more && magic == "WORDS") {
+        size_t n = 0, index = 0, k = 0;
+        if (!(f >> n) || n > level.objects.size() * 8 * 32)
+            throw std::runtime_error("Invalid component words");
+        while (n--) {
+            std::string name, words;
+            if (!(f >> index >> k >> name >> std::quoted(words)) || index >= level.objects.size() || k >= level.objects[index].components.size())
+                throw std::runtime_error("Invalid component words");
+            level.objects[index].components[k].words[name] = words;
+        }
+        more = bool(f >> magic);
+    }
     if (more && magic == "LAMPS") {
         size_t n = 0, index = 0;
         if (!(f >> level.sunColor >> n) || n > level.lights.size())
@@ -1616,6 +1726,11 @@ Level Level::load(const std::filesystem::path& path, bool asSaved) {
             throw std::runtime_error("Invalid reflections");
         more = bool(f >> magic);
     }
+    if (more && magic == "CONTACT") {
+        if (!(f >> level.look.contact))
+            throw std::runtime_error("Invalid contact shadows");
+        more = bool(f >> magic);
+    }
     if (more && magic == "FILM") {
         auto& k = level.look;
         if (!(f >> k.grain >> k.fringe >> k.flare >> k.ink >> k.tones))
@@ -1632,6 +1747,15 @@ Level Level::load(const std::filesystem::path& path, bool asSaved) {
                 throw std::runtime_error("Invalid pitch");
             level.objects[index].sound.vary = vary;
         }
+        more = bool(f >> magic);
+    }
+    if (more && magic == "BUS") {
+        size_t n = 0, index = 0;
+        if (!(f >> n) || n > level.objects.size())
+            throw std::runtime_error("Invalid channels of the mixer");
+        for (int bus = 0; n--; level.objects[index].sound.bus = bus)
+            if (!(f >> index >> bus) || index >= level.objects.size() || bus < 1 || bus > int(SoundBus::Count))
+                throw std::runtime_error("Invalid channels of the mixer");
         more = bool(f >> magic);
     }
     if (more && magic == "HOLES") {
@@ -1704,6 +1828,8 @@ Level Level::load(const std::filesystem::path& path, bool asSaved) {
         while (n--) {
             if (!(f >> index) || index >= level.objects.size() || !readMore(f, level.objects[index].material))
                 throw std::runtime_error("Invalid surfaces");
+            auto& graph = level.objects[index].material.graph;
+            graph = mapFile(mapFile(graph, local), links.relinker(local, path));
         }
         more = bool(f >> magic);
     }
@@ -1732,10 +1858,19 @@ Level Level::load(const std::filesystem::path& path, bool asSaved) {
         }
         more = bool(f >> magic);
     }
+    if (more && magic == "IDS") {
+        f >> std::hex;
+        for (auto& o : level.objects)
+            if (!(f >> o.id))
+                throw std::runtime_error("Invalid ids of objects");
+        f >> std::dec;
+        more = bool(f >> magic);
+    }
     if (more)
         throw std::runtime_error("Trailing data");
     if (asSaved) {
         level.validate();
+        idsFromNames(level);
         return level;
     }
     for (auto& o : level.objects)
@@ -1755,6 +1890,7 @@ Level Level::load(const std::filesystem::path& path, bool asSaved) {
         warn("assets", "{}: a changed prefab does not fit: {} Keeping the saved parts of all prefabs.", path.string(), e.what());
         level = std::move(saved);
     }
+    idsFromNames(level);
     return level;
 }
 static bool leadsTo(const std::filesystem::path& prefab, const std::filesystem::path& to, int deep = 0) { // By the prefabs inside it.
@@ -1899,6 +2035,7 @@ void refreshPrefabs(Level& level, bool keepMissing) {
                 next.joints = o.joints;
             next.prefab = n ? "" : o.prefab;
             next.parts = now, next.part = int(n), next.own = 0;
+            next.id = o.id;
             o = std::move(next);
         }
         for (int n : moved) { // The file can have a new order that makes a circle with these.
@@ -1931,14 +2068,17 @@ Level previewLevel(const std::filesystem::path& file) {
         Object o;
         o.model = file.string();
         level.objects.push_back(o);
-    } else if (ext == ".gltf" || ext == ".glb")
+    } else if (ext == ".gltf" || ext == ".glb" || ext == ".fbx")
         level.objects = importGltf(file.string());
     else if (ext == ".prefab")
         level.objects = loadPrefab(file);
-    else if (ext == ".material") {
+    else if (ext == ".material" || ext == ".surface") {
         Object ball;
         ball.model = "@sphere";
-        ball.material = loadMaterial(file);
+        if (ext == ".material")
+            ball.material = loadMaterial(file);
+        else
+            useSurface(ball.material, file);
         level.objects.push_back(ball);
     } else
         throw std::runtime_error("No preview for " + file.filename().string());
@@ -1999,9 +2139,10 @@ size_t packLevel(Level level, const std::filesystem::path& folder) {
     one.emplace_back("game.level", std::move(level));
     return packLevels(std::move(one), folder);
 }
-size_t packLevels(std::vector<std::pair<std::string, Level>> levels, const std::filesystem::path& folder) {
+size_t packLevels(std::vector<std::pair<std::string, Level>> levels, const std::filesystem::path& folder, const std::string& assets) {
     namespace fs = std::filesystem;
     std::map<fs::path, std::string> packed;
+    std::set<fs::path> parts; // See partsOfModel.
     auto copy = [](const fs::path& from, const fs::path& to) {
         std::error_code ec;
         fs::create_directories(to.parent_path());
@@ -2015,7 +2156,7 @@ size_t packLevels(std::vector<std::pair<std::string, Level>> levels, const std::
         auto& to = packed[from];
         if (to.empty()) {
             // A folder for each file: names stay the same, and none can clash.
-            auto place = folder / "assets" / std::to_string(packed.size()) / from.filename();
+            auto place = folder / assets / std::to_string(packed.size()) / from.filename();
             copy(from, place);
             auto ext = extensionOf(from);
             if (ext == ".gltf")
@@ -2031,14 +2172,27 @@ size_t packLevels(std::vector<std::pair<std::string, Level>> levels, const std::
                 Brain::load(from).flat(from).save(place);
             if (const auto clips = Rig::borrowedFile(from.string()); fs::exists(clips))
                 copy(clips, Rig::borrowedFile(place.string()));
+            if (ext == ".surface") {
+                if (!fs::exists(madeSurface(from)))
+                    throw std::runtime_error("The shaders of " + from.string() + " are not made. Open the project in AQUA first.");
+                copy(madeSurface(from), madeSurface(place));
+            }
             for (auto& file : sizeFiles(from))
                 copy(file, place.parent_path() / ".sizes" / file.filename());
+            for (auto& file : parts)
+                if (file.parent_path().parent_path() == from.parent_path() && file.filename().string().starts_with(from.filename().string() + "."))
+                    copy(file, place.parent_path() / ".parts" / file.filename());
             to = place.string();
         }
         return to;
     };
     fs::create_directories(folder);
     for (auto& [name, level] : levels) {
+        std::set<int> solid; // Those with Parts, and all below: the files with their parts go along.
+        for (size_t i = 0; i < level.objects.size(); i++)
+            if (auto& o = level.objects[i]; (o.body != Body::None && o.collider == Collider::Parts) || solid.contains(o.parent))
+                if (solid.insert(int(i)); !o.model.empty() && o.model[0] != '@' && o.model.find("#pose") == std::string::npos)
+                    partsOfModel(o.model), parts.insert(partsFile(o.model));
         for (auto& o : level.objects)
             o.prefab.clear(), o.materialFile.clear(), o.physicsFile.clear(); // The level holds their contents.
         mapFiles(level, pack);

@@ -26,6 +26,7 @@ struct Code : Behaviour {
             left = holds, world->show(self, true);
     }
     std::vector<float> save() const override { return {float(left), gone}; }
+    void inspect(Values& v) override { v("left", left), v("gone", gone); }
     void load(const std::vector<float>& v) override {
         left = int(v.at(0)), gone = v.at(1);
         if (left <= 0)

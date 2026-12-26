@@ -48,6 +48,7 @@ struct Code : Behaviour {
         world->bring(*next, at), brought++;
     }
     std::vector<float> save() const override { return {left, float(brought), float(sent)}; }
+    void inspect(Values& v) override { v("left", left), v("brought", brought), v("sent", sent); }
     void load(const std::vector<float>& v) override {
         left = v.at(0);
         if (v.size() > 2)
@@ -66,5 +67,5 @@ Script script({.name = "SpawnerComponent",
                           {"done", 0, 0, 64, true, "On when all of the wave are gone. 0: none"},
                           {"copies", 0, 0, 2000, true, "Makes copies until there are this many. 0: only those in the level"}},
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

@@ -53,5 +53,5 @@ Script script({.name = "ZiplineComponent",
                .fields = {{"speed", 6, .1f, 100, false, "The slowest, in meters per second. Downhill it gets faster"},
                           {"reach", 2.5f, .1f, 50, false, "The player can take an end from here, in meters"}},
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

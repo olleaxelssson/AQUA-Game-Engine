@@ -37,6 +37,7 @@ struct Code : Behaviour {
             world->play(self);
     }
     std::vector<float> save() const override { return {age}; }
+    void inspect(Values& v) override { v("age", age); }
     void load(const std::vector<float>& v) override { age = std::min(seconds, v.at(0)), grow(); }
 };
 Script script({.name = "CropGrowthComponent",

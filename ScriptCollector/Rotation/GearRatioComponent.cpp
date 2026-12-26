@@ -30,5 +30,5 @@ Script script({.name = "GearRatioComponent",
                           {"axis", 1, 0, 2, true, "The axis that it turns around", "X\0Y\0Z\0"}},
                .needs = ComponentType::Needs::Still,
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

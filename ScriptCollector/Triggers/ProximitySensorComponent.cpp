@@ -33,5 +33,5 @@ Script script({.name = "ProximitySensorComponent",
                           {"channel", 1, 0, 64, true, "On while something is near"},
                           {"other", 0, 0, 1, true, "The other way round: on while nothing is near"}},
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

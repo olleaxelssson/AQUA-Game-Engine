@@ -28,6 +28,7 @@ struct Code : Behaviour {
         done = 0, deal.make(*world);
     }
     std::vector<float> save() const override { return {done}; }
+    void inspect(Values& v) override { v("done", done); }
     void load(const std::vector<float>& v) override { done = v.at(0); }
 };
 Script script({.name = "ProductionQueueComponent",

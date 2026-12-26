@@ -2,7 +2,117 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
-## 2026-12-26 (144) � Fifteen big steps: four players, overtaking, ropes around corners, hollow pots and time that brings things back
+## 2026-12-26 (149) — Ideas from six other projects
+
+Read in their source: Dear ImGui 34e18a4, Flax 9967750, Lumix b449003, X-Ray 2a8e514, Spartan 78da9d7 and Overload 26efaa5. No code was copied: these are own implementations, and the licences of Flax, Spartan and X-Ray do not permit a copy here.
+
+| What | Idea from |
+| --- | --- |
+| Inspector: marks for changed settings, reset, copy and paste of one, `-` where the selection differs | Flax `CustomEditors/CustomEditor.cs`, `GUI/PropertyNameLabel.cs`; ImGui `ImGuiItemFlags_MixedValue` |
+| V drags a corner to a corner | Lumix `renderer/editor/scene_view.cpp`, Flax `Gizmo/TransformGizmoBase.cs` |
+| Command line: suggestions while you type | X-Ray `xrEngine/XR_IOConsole.cpp` |
+| Crash report tells what ran, down to the script | Spartan `error_handling/breadcrumbs.h` |
+| Contact shadows | Spartan `screen_space_shadows/bend_sss.hlsl` |
+
+- An edit in the Inspector with many objects selected changes only the setting that you touched.
+- Contact shadows share the pass of ambient occlusion and its blur. In the forest of DetailTests at 2560 x 1440 (RTX 3050), the difference is less than the noise of the measurement: about 7.1 ms with and without.
+
+**Found on the way, and corrected.** A call of `abort` and a fatal fault of the graphics driver left no crash report.
+
+**Verified.** All 15 engine tests (contact shadows on Direct3D 11 and 12, Vulkan and OpenGL) and all 42 editor scripts, with the new `Scripts/TestFields.ps1` and a crash both ways in `TestRecovery.ps1`. TestCharacter, TestStudio and TestScripts reached their time limit while six scripts ran at the same time, and passed alone.
+
+**Limits.** The marks are not on the settings of Scene, Lighting and Rendering. Contact shadows come only from the sun, and a thing outside the picture gives none.
+
+## 2026-12-26 (148) — Water that answers
+
+Step 6 of [ROADMAP-NEXT.md](ROADMAP-NEXT.md). What falls into a Water makes rings and drops, what swims and walks leaves waves, walls send them back, and floating things move with them. The values are `rings` and `splash`. At 0, the water is as before.
+
+- `Ripples` is the wave equation on 192 x 192 cells of 25 cm around the player. The map repeats, as the one for tracks in snow, so nothing moves in it when the player walks.
+- A thing that drifts with the current makes no waves: its speed counts against the water.
+- A step costs 0.3 ms, and 3 ms once at the start.
+
+**Found on the way, and corrected.** After a step while paused, AQUA drew the old light, weather and water.
+
+**Verified.** Core tests `rings` and `waterAnswers`, the gpu test on Direct3D 11 and 12, Vulkan and OpenGL, and `Scripts/TestWater.ps1` in AQUA and in exported games.
+
+**Limits.** Only one field for each water, around the first player: in split screen, the others see rings only near that player. River has none. The rings are not saved.
+
+## 2026-12-26 (147) — A test suite of two thirds the size
+
+| | Before | After |
+| --- | ---: | ---: |
+| Test code, lines | 17,151 | 14,256 |
+| Test code, bytes | 1,068,496 | 869,841 |
+| Fixtures and test data, bytes | 444,859 | 162,977 |
+| All, bytes | 1,513,355 | 1,032,818 |
+| Lines of the engine that the tests run | 93.24 % | 93.27 % |
+
+- `Runtime/tests/check.hpp` has what the test programs share (checks, small objects and levels, steps, the list of tests), and `window.hpp` what those with pictures share. A test program runs only the tests that its arguments name. CoreTests is 83 tests with names now, and not one function.
+- `Scripts/Testing.ps1` has what the editor scripts share: a home for AQUA, starting and waiting, projects and levels in short form, checks of files and pictures. TestDirector is a part of TestCampaign, and Picture.ps1 of Testing.ps1.
+- Smaller files with the same cases: the chime is 0.5 s long, the FBX worm has 3 bones, and the course for TestCampaign has 29 objects and not 657.
+- Each editor script has one folder with its own name in `build/studio-checks`, and empties it at the start. Before, each run left a new folder: 858 of them had taken about 300 GB.
+- CMake gives each test its own folder, because they run at the same time and some write files with the same name.
+
+**Found on the way, and corrected.** A level with dug ground could not be loaded (a limit of 1,000 letters for the text of a component). The Inspector showed no live values while a game plays. DetailTests wrote past the end of a list, and used Direct3D 11 when asked for 12. TestColliders never checked the missing model of a plant.
+
+**Verified.** All 15 engine tests, three times at the same time as each other, and all 40 editor scripts. Every check that went was compared with what took its place, and about 100 values were broken on purpose to see the tests fail. Coverage with `Microsoft.CodeCoverage.Console`.
+
+**Open.** An impulse on a body in the step before it falls asleep is lost. No test reads damaged sound data in an OGG file: all 59 damaged ones already fail in their header.
+
+## 2026-12-26 (146) — The 15 steps of ROADMAP-15: projects that hold together, larger scenes, FBX, own surfaces and tools, mods
+
+The roadmap with its evidence and checks is [ROADMAP-15.md](ROADMAP-15.md). Numbers are from an i5-13400F with an RTX 3050 OEM.
+
+1. **Links that survive a new name.** Each object has an id. A new name goes into every field, script field and file that names the object.
+2. **Compare and join levels**, field by field: `merge.hpp`, the window **Compare scenes**, `AQUA.exe --merge` and a button that teaches Git to use it.
+3. **One command** checks, plays and exports a project: `AQUA.exe --build`, with a text or JUnit report and an exit code. The window **Check the project** shows the same.
+4. **Up to 1,024 lamps** in a picture and 64 for each part of it. 300 lamps over one floor all light it on four APIs, for less than 0.9 ms of the processor. Canopy with few lamps is within 0.5 % of before.
+5. **Drawn size** (Quality, Balanced, Fast, Hold the frame rate). At 67 % the picture is 3 times nearer to the full one than a stretched picture. Canopy at 1440p goes from 123 to 188 FPS with Balanced.
+6. **Particles on the graphics card** (`card` in Particles), up to 100,000, for about 0.13 ms. New for all particles: `wind`, `wind_turn` and `swirl`.
+7. **Land of 2,048 x 2,048 cells**: loads in 0.1 s, a stroke of the brush takes 1 ms, and an exported 4 km land takes 1.23 ms of the graphics card at 1080p.
+8. **FBX**, binary 7.1 to 7.7, with an own reader. Files from Blender 5.1 match the same scene as GLB within 0.004 mm, also in moving clips. Of 400 damaged files, none stops the program.
+9. **Own surfaces**: a graph of boxes that makes a shader (`shading.hpp`, **Tools > Surface**), and SurfaceNumberComponent to change it while playing.
+10. **Own tools**: each file in `GameScripts/Tools` is a window in AQUA (`tool.hpp`). Two examples.
+11. **Music in layers and a mixer**: Music, MusicLayer and SoundBus. After 10 minutes, three layers have not one wrong sample. Games have a volume for music, effects and voices.
+12. **Look back** at the last part of play, with the values of scripts. A step costs 0.067 ms to keep.
+13. **Timeline** of all threads and a list of memory (**Developer**). A scope costs 45 ns.
+14. **Menus that speak** in exported games, F2, with the voice of Windows.
+15. **Patches and mods**: `addon.hpp`, **Export a patch**, **Export a mod** and the page **Mods** in the game. In the test, one new picture and one new level are 226 KB for a game of 3,155 KB, and the patched files are the same to the last byte as a new export.
+
+**Verified.** All 15 engine tests, and the editor scripts, with new ones: TestProject, TestSurface, TestTools, TestMixer, TestLook, TestTimeline, TestSpeech and TestMods. TestStudio opens Highland with Ctrl+K now, because the menu **Tools** became longer than a small window at 125 % (it scrolls).
+
+**Limits.** Older versions of AQUA cannot open levels that use the new parts. A patch cannot change the program. The check sum of patches and mods finds damage, not a forger. FBX has no face shapes, lights or cameras.
+
+**Not checked.** FBX files from Mixamo (they need a login), the sound of music and voice by ear, menus with a person who uses a screen reader, **Hold the frame rate** in a real game (only with made-up times), and mods between two computers that play together.
+
+## 2026-12-26 (145) — Fifteen big steps from research: play over a network, area lights, Scatter, movies and light that bounces outdoors
+
+Compared with Godot 4.6 and 4.7, Unity 6.3 and 6.4, Unreal Engine 5.7 and 5.8, and the game accessibility guidelines. The list is in [ROADMAP.md](ROADMAP.md).
+
+1. **Network link, play together, smooth moves, Host and Join** (steps 1 to 4): `engine/match.hpp`. Each computer calculates the whole game with the same steps, and only the keys go over UDP. A part that gets lost is sent again. Exported games have **Play together** in the menu, and AQUA has **Play in two windows**. See [Export.md](Export.md).
+2. **Area lights** (5): Lamp of the kind Area, a bright rectangle.
+3. **Lamps through glass** (6) color their light, as the sun did already.
+4. **Scatter** (7): copies of objects by rules, on any ground. See [Components.md](Components.md).
+5. **Cameras** (8) go over into each other (`blend`) and follow an object or the player.
+6. **Movies** (9): MP4 files with sound, of a scene, a recorded play or a cutscene. It uses the encoder of Windows, so there is no new library.
+7. **Help for players** (10): **Settings > Easier to see and play**, with the size of subtitles, how dark it is behind them, and one press in place of holding a key.
+8. **Fields of scripts** (11) can be a color, an object of the level, or words. LookAtComponent uses one: `target`.
+9. **Save as GLB** (12) has characters with their bones, shapes and clips.
+10. **Recorded play** (13) has clicks in menus, and regions.
+11. **Large levels** (14): what nobody sees is found on all processor cores, shadows look only at what is not in a batch, and AQUA keeps no new copy of the scene while there is no input.
+12. **Light that bounces outdoors** (15): `outdoors` on RoomLight. The box goes along with the camera, in steps.
+
+- Measured in AQUA with a hidden window, Direct3D 11, i5-13400F and RTX 3050 OEM, 30,000 objects: 17.7 ms a frame before, 11.8 ms after. In play 17.5 and 11.9 ms. Shadow cascades 1.2 to 0.07 ms, the copy of the scene 3.2 to 0.07 ms, collecting draws 6.6 to 5.0 ms.
+- Network test on one computer, with 10 % of the packets lost and 30 ms of delay: both games have the same places in all steps that both wrote down (119 of 119).
+- Slower: the first start of each new program on OpenGL takes about 3 s longer (8.6 and 12.3 s, two runs each), because the driver compiles larger shaders. Later starts take 0.8 s. The other APIs do not have this.
+- Canopy at 1920 x 1080, Direct3D 11, the build of 02:54 (before entry 144) against this one, medians of three runs in turns: Grove 230 and 229 FPS, Woodland 208 and 208, Canopy 186 and 184, Full mesh 135 and 135. One of the new runs was 6 % slower, the two others were equal. So the new lights cost nothing where they are not used.
+- Outdoor light in the forest, box 90 x 30 x 90 m, spacing 4: 0.4 s in the background for each step of the camera. The old light stays until then, and the picture waits 0.1 ms.
+- Checks: 14 of 14 CTest cases, TestStudio, TestExport, TestDeveloper, TestLevels, TestRegions, TestInterface, TestCreate, TestPhysics, TestFeatures (24 levels on three APIs), and the new TestMatch and TestMovie. Seen in AQUA and in a game: a street with and without outdoor light, an area lamp, a red pane, Scatter, the object field, the menu and **Easier to see and play**.
+- Limits: IPv4 only, and across the internet the first computer must open UDP port 27045. There is no password. Regions load around the first player only. An Area lamp has shadows inside 140 degrees. Lamps through glass use the color of the material without its picture. A Scatter with another name leaves its old copies with bodies. Clips of a StateGraph are not in a GLB. A new name of an object does not change the fields of scripts that name it. Outdoors, light can come through walls that are thinner than the spacing.
+- Not checked: two real computers, and controllers in a network game.
+- Own scripts must be built again, because engine headers changed. Levels with new fields of words do not open in older builds.
+
+## 2026-12-26 (144) — Fifteen big steps: four players, overtaking, ropes around corners, hollow pots and time that brings things back
 
 1. **Three and four players:** more objects with SecondPlayer. The picture is in quarters.
 2. **2D for all players:** `everyone` on Camera2D zooms out until all are in the picture.

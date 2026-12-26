@@ -113,6 +113,7 @@ struct Code : Behaviour {
             world->cover(self, clip, .1f, 1, false);
     }
     std::vector<float> save() const override { return {home.x, home.y, home.z}; }
+    void inspect(Values& v) override { v("home", home); }
     void load(const std::vector<float>& v) override { goal = home = {v.at(0), v.at(1), v.at(2)}, state = Idle; }
 };
 Script script({.name = "EnemyAIComponent",

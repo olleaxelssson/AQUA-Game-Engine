@@ -1,4 +1,4 @@
-// glTF 2.0 and GLB import through cgltf 1.15 (bgfx/3rdparty/cgltf, MIT).
+// glTF 2.0 and GLB import through cgltf 1.15 (bgfx/3rdparty/cgltf, MIT). FBX files come here as a GLB, see fbx.cpp.
 #include "internal.hpp"
 #include <engine/animation.hpp>
 #include <engine/log.hpp>
@@ -17,7 +17,7 @@ std::vector<Rig::Clip> readClips(const Rig& rig, const std::string& file); // In
 namespace {
 struct Gltf {
     cgltf_data* data = nullptr;
-    std::string file;
+    std::string file, made; // made: the GLB of an FBX file. data points into it.
     std::vector<bool> moves;   // The nodes that a clip or a skin moves.
     std::vector<bool> follows; // The nodes whose mesh a Rig changes: with shapes, with a skin, held by a joint or moved by a clip.
     ~Gltf() { cgltf_free(data); }
@@ -69,7 +69,10 @@ Shared parse(const std::string& file) {
     g->file = file;
     cgltf_options options{};
     options.file.read = readBytes;
-    if (cgltf_parse_file(&options, file.c_str(), &g->data) != cgltf_result_success)
+    const bool fbx = extensionOf(file) == ".fbx";
+    if (fbx)
+        g->made = glbFromFbx(file);
+    if ((fbx ? cgltf_parse(&options, g->made.data(), g->made.size(), &g->data) : cgltf_parse_file(&options, file.c_str(), &g->data)) != cgltf_result_success)
         throw std::runtime_error("glTF parse failed: " + file);
     if (cgltf_load_buffers(&options, g->data, file.c_str()) != cgltf_result_success)
         throw std::runtime_error("glTF buffers missing: " + file);
@@ -565,7 +568,7 @@ std::vector<Object> importGltf(const std::string& file) {
             if (!d.nodes[i].parent)
                 visit(visit, &d.nodes[i], top);
     if (out.empty())
-        throw std::runtime_error("glTF file has no nodes: " + file);
+        throw std::runtime_error("The file has no objects: " + file);
     info("assets", "Imported {} objects from {}", out.size(), file);
     return out;
 }

@@ -29,5 +29,5 @@ Script script({.name = "FollowObjectComponent",
                           {"smooth", .4f, .01f, 60, false, "Seconds that it comes behind"}},
                .needs = ComponentType::Needs::Still,
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

@@ -55,12 +55,15 @@
         history(std::move(old));
         select(int(level.objects.size()) - 1);
     }
-    void addBuildingParts() { // Or those of Rooms.
+    void addBuildingParts() {
         auto old = level;
-        const auto at = size_t(selected);
+        putParts(level, size_t(selected));
+        history(std::move(old));
+    }
+    static void putParts(Level& level, size_t at) { // Of a Building, of Rooms or of Voxels.
         const std::string type = partsOf(level.objects[at])->type;
         using Part = std::tuple<const char*, float, uint32_t>;
-        for (auto [name, part, color] : type == "Rooms" ? std::vector<Part>{{"Floor", 1.f, 0x6f6a62u}, {"Ceiling", 2.f, 0x55504au}} : std::vector<Part>{{"Roof", 1.f, 0x8a3b2au}, {"Glass", 2.f, 0xd5e8eeu}, {"Floors", 3.f, 0x9b7a55u}}) {
+        for (auto [name, part, color] : type == "Voxels" ? std::vector<Part>{{"Below the top", 1.f, 0x7a5a3au}, {"Veins", 2.f, 0xc9a23au}, {"By hand", 3.f, 0x8f9296u}} : type == "Rooms" ? std::vector<Part>{{"Floor", 1.f, 0x6f6a62u}, {"Ceiling", 2.f, 0x55504au}} : std::vector<Part>{{"Roof", 1.f, 0x8a3b2au}, {"Glass", 2.f, 0xd5e8eeu}, {"Floors", 3.f, 0x9b7a55u}}) {
             if (std::ranges::any_of(level.objects, [&](auto& o) { return o.parent == int(at) && wholeOf(level, o) && valueOf(*partsOf(o), "part", 0) == part; }))
                 continue;
             Object o;
@@ -69,7 +72,145 @@
                 o.components.push_back({.type = "Glass", .values = {{"bend", .02f}}}), o.material.roughness = .05f;
             level.objects.push_back(o);
         }
+    }
+    // The ground of a Voxels: a stroke changes a copy, and its end writes what changed into the component.
+    static constexpr const char* digNames[] = {"Dig", "Fill", "Smooth", "Paint"};
+    static constexpr const char* digMaterials[] = {"Top", "Below the top", "Veins", "By hand"};
+    int digTool = 0, digMaterial = 0;
+    float digSize = 2;
+    std::shared_ptr<Voxels> digging;
+    int diggingAt = -1;
+    double digLast = 0;
+    int selectedVoxels() const { // The object with the box, also when one of its materials is selected.
+        if (level.objects.empty() || level.objects[size_t(selected)].components.empty() || !findComponent(level.objects[size_t(selected)], "Voxels"))
+            return -1;
+        return wholeOf(level, level.objects[size_t(selected)]) ? level.objects[size_t(selected)].parent : selected;
+    }
+    void addVoxels(Vec3 size, float cell, bool blocks) {
+        Object o;
+        o.name = "Ground", o.model = "@box", o.body = Body::Fixed, o.transform.scale = size;
+        o.material.color = 0x5f8a3cu, o.material.roughness = .95f;
+        o.components = {{.type = "Voxels", .values = {{"cell", cell}, {"look", float(blocks)}}}};
+        Voxels::of(o); // Throws when there are too many.
+        auto old = level;
+        level.objects.push_back(o);
+        putParts(level, level.objects.size() - 1);
         history(std::move(old));
+        select(int(level.objects.size()) - 4);
+        camera.target = {}, elevation = .6f, distance = std::min(150.f, std::max(size.x, size.z) * .9f);
+    }
+    static std::string& digText(Object& o) { return std::ranges::find(o.components, "Voxels", &Component::type)->text; }
+    void startDigging(int at) {
+        digging = std::make_shared<Voxels>(*Voxels::of(level.objects[size_t(at)])), diggingAt = at;
+    }
+    void endDigging() {
+        if (!digging)
+            return;
+        auto now = std::exchange(digging, nullptr);
+        auto next = level;
+        auto& o = next.objects.at(size_t(diggingAt));
+        auto& text = digText(o);
+        text.clear();
+        text = Voxels::text(now->changes(*Voxels::of(o)));
+        if (text == digText(level.objects[size_t(diggingAt)]))
+            return;
+        Voxels::keep(o, std::move(now));
+        const auto old = std::exchange(level, std::move(next));
+        history(old);
+    }
+    std::array<float, 4> digOnce(int at, Voxels::How how, Vec3 place, float radius, int material) { // place: in the world.
+        startDigging(at);
+        Matrix back;
+        bx::mtxInverse(back.m, Voxels::place(level.matrices()[size_t(at)]).m);
+        const auto out = digging->change(along(back, place), radius, how, material);
+        digging->refresh();
+        endDigging();
+        return out;
+    }
+    bool digBrush(const std::vector<Matrix>& poses) { // As sculpt.
+        const int at = selectedVoxels();
+        if (sim || !terrainShown || !sculpting || at < 0 || !level.objects[size_t(at)].visible) {
+            endDigging();
+            return false;
+        }
+        if (!ui::IsMouseDown(0) || (digging && diggingAt != at))
+            endDigging();
+        auto ray = mouseRay();
+        if (!ray)
+            return true;
+        std::shared_ptr<const Voxels> now = digging;
+        try {
+            now = now ? now : Voxels::of(level.objects[size_t(at)]);
+        } catch (const std::exception&) { // Too many cells. The Inspector says so.
+            return false;
+        }
+        const auto place = Voxels::place(poses[size_t(at)]);
+        Matrix back;
+        bx::mtxInverse(back.m, place.m);
+        const auto from = along(back, mouseEye()), way = along(back, *ray, 0);
+        const auto hit = now->raycast(from, way);
+        if (!hit)
+            return true;
+        const auto spot = from + way * *hit;
+        int tool = digTool;
+        if (ui::GetIO().KeyShift && tool < 2)
+            tool = 1 - tool;
+        if (ui::IsMouseClicked(0))
+            startDigging(at), digLast = -1;
+        if (digging && ui::GetTime() - digLast > .1) {
+            digging->change(spot, digSize, Voxels::How(tool), digMaterial), digging->refresh();
+            digLast = ui::GetTime();
+        }
+        aim(camera);
+        canvas()->PushClipRect({vx, vy}, {vx + vw, vy + vh});
+        const auto color = tool == 0 ? IM_COL32(255, 150, 90, 255) : tool == 3 ? IM_COL32(120, 230, 120, 255) : IM_COL32(120, 200, 255, 255);
+        for (int axis = 0; axis < 3; axis++)
+            for (int i = 0; i < 48; i++) {
+                auto edge = [&](int k) {
+                    const float a = std::cos(2 * pi * float(k) / 48) * digSize, b = std::sin(2 * pi * float(k) / 48) * digSize;
+                    return along(place, spot + (axis == 0 ? Vec3{0, a, b} : axis == 1 ? Vec3{a, 0, b} : Vec3{a, b, 0}));
+                };
+                line(edge(i), edge(i + 1), color, 1.5f);
+            }
+        canvas()->PopClipRect();
+        return true;
+    }
+    void digFields() {
+        const auto& o = level.objects[size_t(selectedVoxels())];
+        std::shared_ptr<const Voxels> now;
+        try {
+            now = Voxels::of(o);
+        } catch (const std::exception& e) {
+            return hint(e.what());
+        }
+        hint(std::format("{}: {} x {} x {} cells of {:g} m", o.name, now->x, now->y, now->z, now->size));
+        tick("Brush in the 3D view", &sculpting);
+        for (int i = 0; i < 4; i++) {
+            if (i)
+                flow(wideOf(digNames[i]));
+            if (choice(digNames[i], digTool == i))
+                digTool = i, sculpting = true;
+            check.mark(std::string("voxels ") + digNames[i]);
+        }
+        slider("##dig size", &digSize, now->size / 2, 20, "Size  %.1f m", ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_Logarithmic);
+        title("Material");
+        for (int i = 0; i < 4; i++) {
+            if (i)
+                flow(wideOf(digMaterials[i]));
+            if (choice(digMaterials[i], digMaterial == i))
+                digMaterial = i;
+            check.mark(std::string("dig material ") + std::to_string(i + 1));
+        }
+        hint("Shift swaps Dig and Fill. The hills and caves are in the Inspector, at Voxels. What you do by hand stays when you change them.");
+        if (!findComponent(o, "Voxels")->text.empty()) {
+            if (ui::Button("Take back all by hand"))
+                attempt([&] {
+                    const auto old = level;
+                    digText(level.objects[size_t(selectedVoxels())]).clear();
+                    history(old);
+                });
+            check.mark("clear voxels");
+        }
     }
     void addKind(const Terrain::Kind& kind) {
         if (kind.object == selected)
@@ -331,12 +472,14 @@
             auto* t = selectedTerrain();
             if (sim)
                 ui::TextWrapped("Stop the simulation to change the terrain.");
+            else if (selectedVoxels() >= 0)
+                digFields();
             else if (!t) {
                 title("No terrain is selected");
                 ui::TextWrapped("Add one, then raise hills and plant trees with a brush.");
                 field("Cells");
                 if (ui::BeginCombo("##cells", std::format("{} x {} cells", newCells, newCells).c_str())) {
-                    for (int n : {32, 64, 128, 256})
+                    for (int n = 32; n <= Terrain::mostCells; n *= 2)
                         if (ui::Selectable(std::format("{} x {} cells", n, n).c_str(), n == newCells))
                             newCells = n;
                     ui::EndCombo();
@@ -346,6 +489,15 @@
                 if (button("Add terrain", "mountain", Look::Primary, ui::GetContentRegionAvail().x / scaleFactor()))
                     addTerrain(newCells, newSize);
                 check.mark("add terrain");
+                title("Or ground to dig in");
+                ui::TextWrapped("Of small cells, with caves and overhangs. Players and scripts can change it.");
+                for (bool blocks : {false, true}) {
+                    if (blocks)
+                        flow(wideOf("Add blocks"));
+                    if (ui::Button(blocks ? "Add blocks" : "Add smooth ground"))
+                        attempt([&] { addVoxels({64, 24, 64}, blocks ? 1.f : .5f, blocks); });
+                    check.mark(blocks ? "add blocks" : "add ground");
+                }
             } else {
                 hint(std::format("{}: {} x {} cells, {:.0f} m", level.objects[selected].name, t->cells, t->cells, t->size));
                 tick("Brush in the 3D view", &sculpting);

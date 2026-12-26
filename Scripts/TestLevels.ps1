@@ -1,149 +1,132 @@
 # A project with two levels: goes through an exit in AQUA and back with Stop, then exports the game, plays it with a changed key and goes on after a restart.
-$EngineRoot=Split-Path $PSScriptRoot -Parent
-$ErrorActionPreference='Stop'
-$root=Join-Path $EngineRoot ('build/studio-checks/'+[guid]::NewGuid().ToString('N'))
-Write-Output $root
-New-Item "$root/build/cmake/bgfx","$root/Runtime","$root/Game/Levels" -ItemType Directory -Force | Out-Null
-Copy-Item "$EngineRoot/Runtime/shaders","$EngineRoot/Runtime/assets" "$root/Runtime" -Recurse
-Copy-Item "$EngineRoot/build/cmake/bgfx/Player.exe","$EngineRoot/build/cmake/bgfx/redist" "$root/build/cmake/bgfx" -Recurse
-foreach($license in Get-Item "$EngineRoot/ThirdParty/*/LICENSE*","$EngineRoot/ThirdParty/bgfx/3rdparty/*/LICENSE*","$EngineRoot/ThirdParty/bimg/3rdparty/*/LICENSE*","$EngineRoot/ThirdParty/bimg/3rdparty/tinyexr/deps/miniz/LICENSE*"){
-    $to=$root+$license.FullName.Substring($EngineRoot.Length)
-    New-Item (Split-Path $to) -ItemType Directory -Force | Out-Null
-    Copy-Item $license.FullName $to
-}
-function Save-Level($name,$objects){
-    $rows=foreach($o in $objects){"`"$($o[0])`" `"@box`" `"`" $($o[1]) 0 $($o[2]) 0 $($o[3]) 0.5 0.5 0.5 0 0.9 1 1 0.5 0.2 1 1 -1 `"`" `"`" `"`" `"`" 0 0 0 1 1 `"`" `"`" 0 65535 $($o[4])"}
-    [IO.File]::WriteAllText("$root/Game/Levels/$name.level","LEVEL9 $(@($objects).Count) 0.8 1 -0.38 3.4 60 1 0 0.4 0.2 0.4 0.7 0.7 0.8 0.9 0.3 0.3 0.25 `"`"`n$($rows -join "`n")`nASSETS 0`n")
-}
-# In Main the player walks +Z over the plate and through the gate. In Cave the player looks at +X, where a gate leads back.
-Save-Level 'Main' @(@('Floor','0 -0.5 0','0','30 1 30',0),@('Player start','0 0 -6','0','1 1 1',0),@('Plate','0 0.5 -5','0','1 1 0.4',1),@('Gate','0 1 -3.6','0','2 2 0.4',1),@('Trap','8 1 0','0','1 2 1',1))
-Save-Level 'Cave' @(@('Floor','0 -0.5 0','0','30 1 30',0),@('Player start 2','5 0 5','-1.5708','1 1 1',0),@('Way back','10 1 5','0','0.4 2 2',1))
+. "$PSScriptRoot/Testing.ps1"
 Add-Type -AssemblyName System.Drawing
+$limit=40
+New-Home $root -Export
+$levels="$root/Game/Levels"
+$floor=Format-Object Floor '0 -0.5 0' '30 1 30' 1
+# In Main the player walks +Z over the plate and through the gate. In Cave the player looks at +X, where a gate leads back.
+Write-Level "$levels/Cave.level" $floor,(Format-Object 'Player start 2' '5 0 5' -Body 1 -Turn '0 -1.5708 0'),(Format-Object 'Way back' '10 1 5' '0.4 2 2' 1 -Trigger 1)
+Write-Game "$root/Game" $floor,(Format-Object 'Player start' '0 0 -6' -Body 1),(Format-Object Plate '0 0.5 -5' '1 1 0.4' 1 -Trigger 1),(Format-Object Gate '0 1 -3.6' '2 2 0.4' 1 -Trigger 1),(Format-Object Trap '8 1 0' '1 2 1' 1 -Trigger 1) @() Main 'Two Levels'
 $picture=New-Object Drawing.Bitmap 200,100
 [Drawing.Graphics]::FromImage($picture).Clear([Drawing.Color]::FromArgb(255,250,20,90))
 $picture.Save("$root/Game/Icon.png")
-[IO.File]::WriteAllText("$root/Game/Game.aqua-proj","PROJECT1 `"Two Levels`" `"Levels/Main.level`"`n")
-function Invoke-Studio($run,$level,$commands,$then){
-    Set-Content "$root/$run.txt" $commands -Encoding ascii
-    Set-Content "$root/$run-then.txt" $then -Encoding ascii
-    $p=Start-Process "$EngineRoot/AQUA.exe" -WorkingDirectory $root -WindowStyle Hidden -PassThru -ArgumentList "--d3d11 --project Game/Game.aqua-proj --open Levels/$level.level --screenshot $run --screenshot-frame 260 --run ../$run.txt --then 180 ../$run-then.txt"
-    $null=$p.Handle
-    if(!$p.WaitForExit(40000)){$p.Kill();throw "Studio did not finish: $run"}
-    if($p.ExitCode){throw "Studio failed: $run"}
-    Get-Content "$root/Studio.log" -Raw
+$log="$root/Studio.log"
+function Invoke-Level($run,$level,$commands,$then){ # Leaves only the log of this run.
+    Remove-Item $log -ErrorAction SilentlyContinue
+    Invoke-Aqua $run "--project Game --open Levels/$level.level" -Commands $commands -Then $then -Frame 260
 }
 $exit='component Exit level Levels'
-$null=Invoke-Studio 'prepare' 'Main' "select Gate`n$exit/Cave.level start 2 stay 1`ncomponent Vanish`nselect Plate`ncomponent Switch channel 3`ncomponent Remember channel 3`nselect Trap`n$exit/Cave.level start 2`ncomponent Move x 0 y 0 z 4 seconds 1 wait 0.5`nsave" ''
-$null=Invoke-Studio 'cave' 'Cave' "select `"Way back`"`n$exit/Main.level`nsave" ''
-$main=[IO.File]::ReadAllText("$root/Game/Levels/Main.level")
-if($main -notmatch 'FILES 2' -or $main -notmatch '"Cave.level"'){throw 'The exits were not saved with a path beside the level'}
+Invoke-Level prepare Main 'select Gate',"$exit/Cave.level start 2 stay 1",'component Vanish','select Plate','component Switch channel 3','component Remember channel 3','select Trap',"$exit/Cave.level start 2",'component Move x 0 y 0 z 4 seconds 1 wait 0.5','save'
+Invoke-Level cave Cave 'select "Way back"',"$exit/Main.level",'save'
+Assert-File "$levels/Main.level" 'FILES 2','"Cave\.level"' # A path beside the level.
+$main=[IO.File]::ReadAllText("$levels/Main.level")
 # The trap comes to a player who stands still. Stop brings back the scene, and saving it changes nothing.
-$log=Invoke-Studio 'play' 'Main' "goto 8 1 4`nwalk" "stop`nselect Gate`nsave"
-if($log -notmatch 'Entered Cave.level'){throw "The exit did nothing in AQUA: $log"}
-if($log -match '\[error\]' -or $log -match 'No object'){throw "Stop did not bring back the scene: $log"}
-if([IO.File]::ReadAllText("$root/Game/Levels/Main.level") -ne $main){throw 'Playing changed the scene'}
+Invoke-Level play Main 'goto 8 1 4','walk' (180,'stop','select Gate','save')
+Assert-File $log 'Entered Cave\.level' '\[error\]','No object'
+if([IO.File]::ReadAllText("$levels/Main.level") -ne $main){throw 'Playing changed the scene'}
 # The export begins in the startup scene, not in the open one.
-$log=Invoke-Studio 'export' 'Cave' 'export "../out/Two Levels" "Two Levels"' ''
-if($log -notmatch 'begins in Main.level'){throw "Nothing exported: $log"}
+Invoke-Level export Cave 'export "../out/Two Levels" "Two Levels"'
+Assert-File $log 'begins in Main\.level'
 & "$PSScriptRoot/Unpack.ps1" "$root/out/Two Levels/data.pack" "$root/unpacked"
 $made=(Get-ChildItem "$root/unpacked" -Filter *.level).Name -join ' '
 if($made -ne 'game.level level1.level'){throw "The game has the levels $made"}
 if(Select-String -Quiet ':[/\\]' "$root/unpacked/*.level"){throw 'A level names a folder of this computer'}
-$icon=[Drawing.Icon]::ExtractAssociatedIcon("$root/out/Two Levels/Two Levels.exe").ToBitmap()
+$icon=[Drawing.Icon]::ExtractAssociatedIcon("$root/out/Two Levels/Two Levels.exe".Replace('/','\')).ToBitmap()
 $middle=$icon.GetPixel($icon.Width/2,$icon.Height/2)
 if([math]::Abs($middle.R-250)+[math]::Abs($middle.G-20)+[math]::Abs($middle.B-90) -gt 6 -or $icon.GetPixel($icon.Width/2,1).A){throw "The game does not have the project's icon: $middle"}
+# A later version of the game: the floor is a new object at the end of the list, so all others have other places in it.
+Invoke-Level later Main 'select Floor','duplicate','select Floor','delete','select "Floor copy"','save','export "../out/Later" "Two Levels"'
+if([IO.File]::ReadAllText("$levels/Main.level") -eq $main){throw 'The later version is the same'}
 # An exit to a level without that start is refused, by name.
-[IO.File]::WriteAllText("$root/Game/Levels/Main.level",($main -replace '(Exit \d+ )start 2','$1start 4'))
-$log=Invoke-Studio 'refuse' 'Main' 'export "../out/Broken" "Broken"' ''
-if($log -notmatch 'Cave.level needs an object named Player start 4'){throw "A missing start was not reported: $log"}
+[IO.File]::WriteAllText("$levels/Main.level",($main -replace '(Exit \d+ )start 2','$1start 4'))
+Invoke-Level refuse Main 'export "../out/Broken" "Broken"'
+Assert-File $log 'Cave\.level needs an object named Player start 4'
 if(Test-Path "$root/out/Broken"){throw 'A refused export left files'}
 # The first language of a level is not saved as the choice of the player.
-Save-Level 'Speak' @(@('Floor','0 -0.5 0','0','30 1 30',0),@('Player start','0 0 -6','0','1 1 1',0),@('Words','8 1 0','0','1 1 1',0))
+Write-Game "$root/Game" $floor,(Format-Object 'Player start' '0 0 -6' -Body 1),(Format-Object Words '8 1 0' -Body 1) @() Speak
 [IO.File]::WriteAllText("$root/Game/Words.csv","Words,Svenska`nHello,Hej`n")
-[IO.File]::WriteAllText("$root/Game/Game.aqua-proj","PROJECT1 `"Two Levels`" `"Levels/Speak.level`"`n")
-$null=Invoke-Studio 'words' 'Speak' "select Words`ncomponent Language first 1 csv Words.csv`nsave" ''
-$log=Invoke-Studio 'speak' 'Speak' 'export "../out/Speak" "Speak"' ''
-$p=Start-Process "$root/out/Speak/Speak.exe" '--d3d11 --ui-test --screenshot speak --screenshot-frame 345 --progress' -WorkingDirectory "$root/out/Speak" -WindowStyle Hidden -PassThru
-$null=$p.Handle
-if(!$p.WaitForExit(40000)){$p.Kill();throw 'Speak did not finish'}
-if($p.ExitCode -or [IO.File]::ReadAllText("$root/out/Speak/Progress.txt") -notmatch 'setting\.language'){throw "The level did not speak: $log"}
-if((Get-Content "$root/out/Speak/Settings.txt" -Raw -ErrorAction SilentlyContinue) -match 'language [0-9]'){throw 'The first language was saved as a choice'}
+Invoke-Level words Speak 'select Words','component Language first 1 csv Words.csv','save'
+Invoke-Level speak Speak 'export "../out/Speak" "Speak"'
+Wait-Runs (Start-Game speak "$root/out/Speak/Speak.exe" '--ui-test --progress' -Frame 345)
+Assert-File "$root/speak/Progress.txt" 'setting\.language'
+if(Test-Path "$root/speak/Settings.txt"){Assert-File "$root/speak/Settings.txt" $null 'language [0-9]'}
 $away=Join-Path $env:TEMP "engine levels $PID"
 Move-Item "$root/out/Two Levels" $away
 Rename-Item "$root/Game" 'Gone' # The game must not use the project.
-function Start-Game($api,$run,$frames=400,$more='--progress'){
-    $cwd="$root/$api"
-    New-Item $cwd -ItemType Directory -Force | Out-Null
-    Remove-Item "$cwd/levels.log" -ErrorAction SilentlyContinue
-    $p=Start-Process "$away/Two Levels.exe" "--$api --ui-test --screenshot $run --screenshot-frame $frames $more" -WorkingDirectory $cwd -WindowStyle Hidden -PassThru
-    $null=$p.Handle
-    @{name="$api $run";cwd=$cwd;process=$p}
+function Start-Level($api,$frame=60,$flags='--progress',$game="$away/Two Levels.exe",$folder=$api){
+    Remove-Item "$root/$folder/levels.log" -ErrorAction SilentlyContinue
+    Start-Game $folder $game "--ui-test $flags" -Frame $frame -Api $api
 }
 # Frame, feet, yaw, objects in the level, kept values, the key for Forward, hidden objects.
-function Read-Game($r){
-    if(!$r.process.WaitForExit(40000)){$r.process.Kill();throw "$($r.name) did not finish"}
-    if($r.process.ExitCode){throw "$($r.name) failed: $(Get-Content "$($r.cwd)/player-error.txt" -ErrorAction SilentlyContinue)"}
+function Read-Game($api){
     $rows=@{}
-    Get-Content "$($r.cwd)/levels.log" | ForEach-Object {$w=$_ -split ' ';$rows[[int]$w[0]]=$w}
+    Read-Rows "$root/$api/levels.log" | ForEach-Object {$rows[[int]$_[0]]=$_}
     $rows
 }
+# True if two rows have the player in one place.
+function Test-Place($a,$b,$by=.05){(Test-Near $a[1] $b[1] $by) -and (Test-Near $a[3] $b[3] $by)}
+# Where a saved game ended, as a row.
+function Read-Place($file){@(0)+([IO.File]::ReadAllLines($file)[2] -split ' ')}
 try{
-    $games='d3d11','vk','gl' | ForEach-Object {Start-Game $_ 'first' 345}
-    $games | ForEach-Object {$null=$_.process.WaitForExit(40000)}
-    foreach($r in $games){
-        $rows=Read-Game $r
-        $a=$rows[20];$b=$rows[140];$c=$rows[340]
-        if($a[5] -ne '5' -or $a[6] -ne '0' -or $a[7] -ne 'W'){throw "$($r.name) starts at $a"}
-        if($b[5] -ne '3' -or $b[6] -ne '1' -or [math]::Abs([double]$b[4]-1.57) -gt .01 -or [math]::Abs([double]$b[3]-5) -gt .1 -or [double]$b[1] -lt 5){throw "$($r.name) did not go to the cave: $b"}
-        if($rows[220][7] -ne 'I'){throw "$($r.name) did not change the key: $($rows[220])"}
-        if($c[5] -ne '5' -or $c[6] -ne '1'){throw "$($r.name) did not go back with the new key: $c"}
-        if($a[8] -ne '0' -or $b[8] -ne '0' -or $c[8] -ne '1'){throw "$($r.name): the gate that vanished when the player left is there again: $c"}
-    }
-    # After a restart the player stands where the game ended, with the kept value. Then New game in the menu.
+    Wait-Runs @(foreach($api in $apis){Start-Level $api 345})
     $ends=@{}
-    $games=foreach($r in $games){
-        $api=$r.name.Split(' ')[0]
-        $ends[$api]=[IO.File]::ReadAllLines("$($r.cwd)/Progress.txt")
-        if($ends[$api][1] -notmatch '"game.level"' -or $ends[$api][-1] -ne 'END'){throw "$api did not save: $($ends[$api][1])"}
-        if($api -eq 'vk'){Copy-Item "$($r.cwd)/Progress.txt" "$root/kept.txt"}
-        Start-Game $api 'on' 701
+    foreach($api in $apis){
+        $rows=Read-Game $api
+        $a=$rows[20];$b=$rows[140];$c=$rows[340]
+        if($a[5] -ne '5' -or $a[6] -ne '0' -or $a[7] -ne 'W'){throw "$api starts at $a"}
+        if($b[5] -ne '3' -or $b[6] -ne '1' -or !(Test-Near $b[4] 1.57 .01) -or !(Test-Near $b[3] 5 .1) -or [double]$b[1] -lt 5){throw "$api did not go to the cave: $b"}
+        if($rows[220][7] -ne 'I'){throw "$api did not change the key: $($rows[220])"}
+        if($c[5] -ne '5' -or $c[6] -ne '1'){throw "$api did not go back with the new key: $c"}
+        if($a[8] -ne '0' -or $b[8] -ne '0' -or $c[8] -ne '1'){throw "${api}: the gate that vanished when the player left is there again: $c"}
+        Assert-File "$root/$api/Progress.txt" '\A.*\n.*"game\.level"','^END\n?\z'
+        $ends[$api]=Read-Place "$root/$api/Progress.txt"
     }
-    $games | ForEach-Object {$null=$_.process.WaitForExit(40000)}
-    foreach($r in $games){
-        $rows=Read-Game $r
-        $feet=$ends[$r.name.Split(' ')[0]][2] -split ' '
-        $a=$rows[20];$n=$rows[400]
-        if([math]::Abs([double]$a[1]-[double]$feet[0]) -gt .05 -or [math]::Abs([double]$a[3]-[double]$feet[2]) -gt .05 -or $a[6] -ne '1'){throw "$($r.name) did not go on at $feet : $a"}
-        if([math]::Abs([double]$a[3]+6) -lt .3){throw "$($r.name) ended at the start, so this shows nothing"}
-        if([math]::Abs([double]$n[1]) -gt .05 -or [math]::Abs([double]$n[3]+6) -gt .05 -or $n[6] -ne '0'){throw "New game did nothing in $($r.name): $n"}
+    $kept="$root/kept.txt"
+    Copy-Item "$root/vk/Progress.txt" $kept
+    # After a restart the player stands where the game ended, with the kept value. Then New game in the menu.
+    Wait-Runs @(foreach($api in $apis){Start-Level $api 1000})
+    foreach($api in $apis){
+        $rows=Read-Game $api
+        $a=$rows[20];$new=$rows[400]
+        if(!(Test-Place $a $ends[$api]) -or $a[6] -ne '1'){throw "$api did not go on at $($ends[$api]): $a"}
+        if(Test-Near $a[3] -6 .3){throw "$api ended at the start, so this shows nothing"}
+        if(!(Test-Place $new (0,0,0,-6)) -or $new[6] -ne '0'){throw "New game did nothing in ${api}: $new"}
         # The second saved game begins at the start and walks. Then the first one goes on where it was.
         $one=$rows[500];$two=$rows[520];$walked=$rows[600];$back=$rows[700]
-        if([double]$one[3] -lt -5.8 -or [math]::Abs([double]$two[3]+6) -gt .05 -or [double]$walked[3] -lt [double]$one[3]+1 -or [math]::Abs([double]$back[3]-[double]$one[3]) -gt .05){throw "Saved games in $($r.name): $one / $two / $walked / $back"}
-        $files=foreach($f in 'Progress.txt','Progress 2.txt'){[IO.File]::ReadAllLines("$($r.cwd)/$f")[1] -replace '^"\d+" '}
-        if("$files" -ne '"game.level" "level1.level"'){throw "Files of saved games in $($r.name): $files"}
-        $set=Get-Content "$($r.cwd)/Settings.txt" -Raw
-        if($set -notmatch 'sound 0\.(49|5)' -or $set -notmatch 'quality 0' -or $set -notmatch 'sync 0' -or $set -notmatch 'textures 2' -or $set -notmatch 'graphics.bloom 3' -or $set -notmatch 'api 1'){throw "$($r.name) did not save the settings: $set"}
+        if([double]$one[3] -lt -5.8 -or !(Test-Near $two[3] -6 .05) -or [double]$walked[3] -lt [double]$one[3]+1 -or !(Test-Near $back[3] $one[3] .05)){throw "Saved games in ${api}: $one / $two / $walked / $back"}
+        # Saved by hand, then 1.5 m further, and back to that save. Its picture shows the game and not the menu.
+        $hand,$gone,$again=$rows[760],$rows[880],$rows[960]
+        $far=foreach($row in $gone,$again){[math]::Abs([double]$row[3]-[double]$hand[3])+[math]::Abs([double]$row[1]-[double]$hand[1])}
+        if($far[0] -lt 1 -or $far[1] -gt .05){throw "Saved by hand in ${api}: $hand / $gone / $again"}
+        $shot=[Drawing.Image]::FromFile("$root/$api/Saves/Save 1.png");$wide=$shot.Width;$shot.Dispose()
+        if($wide -ne 320 -or !(Test-Path "$root/$api/Saves/Save 1.txt")){throw "The picture of the save is $wide wide in $api"}
+        Assert-File "$root/$api/Progress.txt" '\A.*\n"\d+" "game\.level"$'
+        Assert-File "$root/$api/Progress 2.txt" '\A.*\n"\d+" "level1\.level"$'
+        Assert-File "$root/$api/Settings.txt" 'sound 0\.(49|5)','music 0\.(49|5)','effects 1','quality 0','sync 0','textures 2','graphics.bloom 3','api 1'
     }
     # A damaged file is set aside. A game with other levels begins at the start, with the kept value.
-    Set-Content "$root/d3d11/Progress.txt" ((Get-Content "$root/kept.txt" -Raw).Substring(0,200))
-    [IO.File]::WriteAllText("$root/vk/Progress.txt",([IO.File]::ReadAllText("$root/kept.txt") -replace '(?<=^PROGRESS1\s+)"\d+"','"1"'))
-    $cut=Start-Game 'd3d11' 'cut' 60; $new=Start-Game 'vk' 'new' 60
-    $cut,$new | ForEach-Object {$null=$_.process.WaitForExit(40000)}
-    $c=(Read-Game $cut)[20];$n=(Read-Game $new)[20]
-    if($c[3] -ne '-6' -or $c[6] -ne '0' -or !(Test-Path "$root/d3d11/Progress.txt.broken")){throw "A damaged file: $c"}
-    if($n[3] -ne '-6' -or $n[6] -ne '1'){throw "Other levels: $n"}
+    Set-Content "$root/d3d11/Progress.txt" (Get-Content $kept -Raw).Substring(0,200)
+    [IO.File]::WriteAllText("$root/vk/Progress.txt",((Read-Text $kept) -replace '(?m)^(ROWS|\d+) ".*\n','' -replace '(?<=^PROGRESS1\s+)"\d+"','"1"'))
+    # But a saved game that knows its objects goes on in the changed level: at its place, and with the gate gone.
+    New-Item "$root/later" -ItemType Directory | Out-Null
+    Copy-Item $kept "$root/later/Progress.txt"
     # The saved game that was played last goes on.
-    [IO.File]::WriteAllText("$root/gl/Progress 2.txt",(Get-Content "$root/kept.txt" -Raw))
+    Copy-Item $kept "$root/gl/Progress 2.txt"
     (Get-Item "$root/gl/Progress 2.txt").LastWriteTime=(Get-Date).AddMinutes(1)
-    $l=(Read-Game (Start-Game 'gl' 'last' 60))[20];$feet=[IO.File]::ReadAllLines("$root/kept.txt")[2] -split ' '
-    if([math]::Abs([double]$l[3]-[double]$feet[2]) -gt .05 -or $l[6] -ne '1'){throw "The last saved game did not go on: $l"}
+    Wait-Runs @((Start-Level d3d11),(Start-Level vk),(Start-Level gl),(Start-Level d3d11 -Game "$root/out/Later/Two Levels.exe" -Folder later))
+    $cut,$other,$last,$later=foreach($run in 'd3d11','vk','gl','later'){,(Read-Game $run)[20]}
+    $place=Read-Place $kept
+    if($cut[3] -ne '-6' -or $cut[6] -ne '0' -or !(Test-Path "$root/d3d11/Progress.txt.broken")){throw "A damaged file: $cut"}
+    if($other[3] -ne '-6' -or $other[6] -ne '1'){throw "Other levels: $other"}
+    if(!(Test-Near $last[3] $place[3] .05) -or $last[6] -ne '1'){throw "The last saved game did not go on: $last"}
+    if(!(Test-Place $later $place) -or $later[6] -ne '1' -or $later[8] -ne '1'){throw "The later version did not go on at $place : $later"}
     # The key stays after a restart, so W does nothing. A broken file gives the default keys.
     Set-Content "$root/vk/Controls.txt" 'jump Banana'
-    $again=Start-Game 'd3d11' 'again' 400 ''; $broken=Start-Game 'vk' 'broken' 400 ''
-    $again,$broken | ForEach-Object {$null=$_.process.WaitForExit(40000)}
-    $rows=Read-Game $again
-    if($rows[20][7] -ne 'I' -or $rows[140][5] -ne '5' -or [math]::Abs([double]$rows[140][3]+6) -gt .1){throw "The new key did not stay: $($rows[140])"}
-    if((Read-Game $broken)[20][7] -ne 'W'){throw 'A broken controls file did not give the default keys'}
+    Wait-Runs @((Start-Level d3d11 400 ''),(Start-Level vk 400 ''))
+    $rows=Read-Game d3d11
+    if($rows[20][7] -ne 'I' -or $rows[140][5] -ne '5' -or !(Test-Near $rows[140][3] -6 .1)){throw "The new key did not stay: $($rows[140])"}
+    if((Read-Game vk)[20][7] -ne 'W'){throw 'A broken controls file did not give the default keys'}
 }finally{
     Remove-Item -LiteralPath $away -Recurse -Force
 }

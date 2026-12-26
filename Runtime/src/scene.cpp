@@ -1,7 +1,16 @@
 #include <bx/math.h>
 #include <engine/runtime.hpp>
+#include <engine/log.hpp>
 #include <engine/studio.hpp>
+#include <engine/component.hpp>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <random>
 #include <set>
+#include <sstream>
+#include <unordered_set>
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -133,14 +142,19 @@ std::vector<Matrix> placeObjects(const std::vector<Object>& objects, const std::
     return out;
 }
 void placeObjects(const std::vector<Object>& objects, std::vector<Matrix>& out, const std::function<std::optional<Matrix>(size_t)>& body) {
-    out.clear();
-    out.reserve(objects.size());
+    ENGINE_PROFILE("Place objects");
+    out.resize(objects.size());
+    if (!body)
+        inParts(objects.size(), [&](size_t from, size_t to) {
+            for (size_t i = from; i < to; i++)
+                out[i] = objects[i].transform.matrix();
+        });
     for (size_t i = 0; i < objects.size(); i++) {
         auto& o = objects[i];
         if (auto pose = body ? body(i) : std::nullopt)
-            out.push_back(*pose);
-        else
-            out.push_back(o.parent < 0 ? o.transform.matrix() : mul(o.transform.matrix(), out.at(o.parent)));
+            out[i] = *pose;
+        else if (body || o.parent >= 0)
+            out[i] = o.parent < 0 ? o.transform.matrix() : mul(body ? o.transform.matrix() : out[i], out.at(o.parent));
     }
 }
 void mapReferences(Object& o, const std::function<int(int)>& fn) {
@@ -158,6 +172,87 @@ int appendObjects(Level& level, std::vector<Object> objects) {
         level.objects.push_back(std::move(o));
     }
     return first;
+}
+void giveIds(Level& level) {
+    static std::mt19937_64 random{(uint64_t(std::random_device{}()) << 32) ^ std::random_device{}() ^ uint64_t(std::chrono::steady_clock::now().time_since_epoch().count())};
+    std::unordered_set<uint64_t> used;
+    for (auto& o : level.objects)
+        while (!o.id || !used.insert(o.id).second)
+            o.id = random();
+}
+// Gives each name in the text to fn, and puts what it returns in its place. Spaces and a count such as "Tree x3" or "8 Shop" stay.
+template <class Fn> static std::string eachName(const std::string& text, const std::string& old, Fn fn) {
+    std::string out;
+    for (size_t at = 0; at <= text.size();) {
+        const size_t end = std::min(text.find_first_of(",\n=", at), text.size());
+        const auto one = text.substr(at, end - at);
+        size_t from = one.find_first_not_of(" \r"), to = one.find_last_not_of(" \r") + 1;
+        auto is = [&] { return from < to && one.compare(from, to - from, old) == 0; };
+        if (from != one.npos && !is()) {
+            const auto digits = [&](size_t a, size_t b) { return a < b && one.find_first_not_of("0123456789.", a) >= b; };
+            if (const auto x = one.rfind(" x", to); x != one.npos && x > from && digits(x + 2, to))
+                to = one.find_last_not_of(' ', x) + 1;
+            else if (const auto gap = one.find(' ', from); gap < to && digits(from, gap))
+                from = one.find_first_not_of(' ', gap);
+        }
+        out += from != one.npos ? one.substr(0, from) + fn(one.substr(from, to - from)) + one.substr(to) : one;
+        if (end < text.size())
+            out += text[end];
+        at = end + 1;
+    }
+    return out;
+}
+size_t followName(Level& level, size_t object, const std::string& old) {
+    const auto name = level.objects.at(object).name;
+    if (old.empty() || name.empty() || name == old || std::ranges::any_of(level.objects, [&](auto& o) { return o.name == old; }))
+        return 0;
+    size_t changed = 0;
+    for (auto& o : level.objects)
+        for (auto& c : o.components) {
+            const auto* type = findComponent(c.type);
+            if (!type)
+                continue;
+            const auto before = c;
+            if (type->names)
+                c.text = eachName(c.text, old, [&](const std::string& one) { return one == old ? name : one; });
+            for (auto& f : type->fields)
+                if (auto it = c.words.find(f.name); f.kind == ComponentType::Field::Kind::Object && it != c.words.end() && it->second == old)
+                    it->second = name;
+            changed += !(c == before);
+        }
+    return changed;
+}
+std::vector<std::string> linkedNames(const Component& c) {
+    std::vector<std::string> out;
+    const auto* type = findComponent(c.type);
+    if (!type)
+        return out;
+    if (type->names) {
+        const auto middle = c.text.find('='); // Before it: a price, such as "wood 2 = Wall".
+        eachName(middle == c.text.npos ? c.text : c.text.substr(middle + 1), "", [&](const std::string& one) { return out.push_back(one), one; });
+        if (c.type == "HandReach" && out.size() > 1) // The second is a bone.
+            out.resize(1);
+    }
+    for (auto& f : type->fields)
+        if (auto it = c.words.find(f.name); f.kind == ComponentType::Field::Kind::Object && it != c.words.end() && !it->second.empty())
+            out.push_back(it->second);
+    return out;
+}
+std::vector<std::filesystem::path> filesNaming(const Level& level, const std::string& name) {
+    std::set<std::filesystem::path> files, found;
+    for (auto& o : level.objects)
+        for (auto& c : o.components)
+            if (const auto ext = std::filesystem::path(c.file).extension(); ext == ".brain" || ext == ".story" || ext == ".sequence" || ext == ".anim")
+                files.insert(c.file);
+    std::ostringstream quoted;
+    quoted << std::quoted(name);
+    for (auto& file : files) {
+        std::ifstream f(file, std::ios::binary);
+        const std::string text{std::istreambuf_iterator<char>(f), {}};
+        if (text.find(quoted.str()) != text.npos)
+            found.insert(file);
+    }
+    return {found.begin(), found.end()};
 }
 // Without the objects that move with a listed ancestor already.
 std::vector<int> topmost(const Level& level, const std::vector<int>& objects) {
@@ -268,12 +363,26 @@ std::vector<int> familyOf(const Level& level, int root) {
             all.push_back(i);
     return all;
 }
+std::vector<MemoryUse> memoryOf(const Level& level) {
+    std::vector<MemoryUse> out{{"Level", "Objects", level.objects.capacity() * sizeof(Object), false}};
+    std::set<const Terrain*> seen;
+    for (auto& o : level.objects) {
+        for (auto& c : o.components) { // About.
+            out[0].bytes += sizeof(Component) + c.type.capacity() + c.text.capacity() + c.file.capacity();
+            for (auto& [name, value] : c.values)
+                out[0].bytes += sizeof(std::pair<const std::string, float>) + 32;
+        }
+        if (auto* t = o.terrain.get(); t && seen.insert(t).second)
+            out.push_back({"Terrain", o.name, t->heights.size() * sizeof(float) + t->weights.size() * 4 + t->holes.size() + t->plants.capacity() * sizeof(Terrain::Plant), false});
+    }
+    return out;
+}
 std::vector<int> duplicateObjects(Level& level, const std::vector<int>& objects) {
     std::set<int> listed(objects.begin(), objects.end());
     std::vector<int> copyOf(level.objects.size(), -1), copies;
     for (int i : listed) {
         auto o = level.objects.at(i);
-        o.name += " copy";
+        o.name += " copy", o.id = 0;
         copyOf[i] = int(level.objects.size());
         copies.push_back(copyOf[i]);
         level.objects.push_back(std::move(o));

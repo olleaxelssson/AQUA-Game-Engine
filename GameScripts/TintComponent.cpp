@@ -16,6 +16,7 @@ struct Code : Behaviour {
             world->tint(self, {color, now * part, now * glow});
     }
     std::vector<float> save() const override { return {now}; }
+    void inspect(Values& v) override { v("now", now); }
     void load(const std::vector<float>& v) override { now = v.at(0); }
 };
 Script script({"TintComponent",

@@ -14,7 +14,9 @@ add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/engine.def"
     COMMAND ${CMAKE_COMMAND} -E __create_def "${CMAKE_CURRENT_BINARY_DIR}/engine.all.def" "${CMAKE_CURRENT_BINARY_DIR}/engine.objects"
     COMMAND ${CMAKE_COMMAND} "-DIN=${CMAKE_CURRENT_BINARY_DIR}/engine.all.def" "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/engine.def" -P "${CMAKE_CURRENT_LIST_DIR}/exports.cmake"
     DEPENDS EngineRuntime $<TARGET_OBJECTS:EngineRuntime> "${CMAKE_CURRENT_LIST_DIR}/exports.cmake" VERBATIM)
-add_library(GameScripts MODULE EXCLUDE_FROM_ALL "${CMAKE_CURRENT_LIST_DIR}/scripts.cpp" ${GAME_SCRIPTS})
+# Tools for AQUA itself. Not in Player, so exported games do not have them.
+file(GLOB GAME_TOOLS CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/../GameScripts/Tools/*.cpp")
+add_library(GameScripts MODULE EXCLUDE_FROM_ALL "${CMAKE_CURRENT_LIST_DIR}/scripts.cpp" ${GAME_SCRIPTS} ${GAME_TOOLS})
 target_link_libraries(GameScripts PRIVATE Studio)
 target_include_directories(GameScripts PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../Runtime/include")
 target_compile_features(GameScripts PRIVATE cxx_std_20)

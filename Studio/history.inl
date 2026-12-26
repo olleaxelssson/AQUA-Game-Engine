@@ -85,7 +85,10 @@
                 stepsOf = key, steps.clear();
                 auto state = [&](size_t k) -> const Level& { return k < now ? undo[k] : k == now ? level : redo[all - k]; };
                 for (size_t k = 0; k < all; k++)
-                    steps.push_back(describe(state(k), state(k + 1)));
+                    if (auto named = std::ranges::find_if(fileSteps, [&](auto& f) { return f.at == k && f.path.empty(); }); named != fileSteps.end())
+                        steps.push_back(named->after);
+                    else
+                        steps.push_back(describe(state(k), state(k + 1)));
             }
             ui::BeginDisabled(sim.has_value() || dragging);
             std::optional<size_t> chosen;

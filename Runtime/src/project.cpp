@@ -1,7 +1,9 @@
 // Projects for editors: the project file, new-project templates and the recent-projects list.
 #include "internal.hpp"
 #include <engine/flat.hpp>
+#include <engine/addon.hpp>
 #include <engine/log.hpp>
+#include <engine/shading.hpp>
 #include <engine/math.hpp>
 #include <engine/world.hpp>
 #include <algorithm>
@@ -52,7 +54,7 @@ std::string readText(const fs::path& file) {
 }
 std::string assetFolder(const std::filesystem::path& file) {
     auto ext = extensionOf(file);
-    for (auto [type, exts] : {std::pair{"Models", ".obj .gltf .glb .bin"}, {"Textures", ".png .jpg .jpeg .tga .bmp .ppm .hdr"},
+    for (auto [type, exts] : {std::pair{"Models", ".obj .gltf .glb .fbx .bin"}, {"Textures", ".png .jpg .jpeg .tga .bmp .ppm .hdr"},
                               {"Materials", ".material .physics"}, {"Prefabs", ".prefab"}, {"Audio", ".wav .ogg .mp3 .m4a .flac"}, {"Levels", ".level"}})
         if (!ext.empty() && (std::string(" ") + exts + " ").find(" " + ext + " ") != std::string::npos)
             return type;
@@ -117,11 +119,12 @@ Project Project::load(const fs::path& path) {
     Project p;
     if (!(f >> magic) || magic != "PROJECT1")
         throw std::runtime_error("Not an engine project: " + folder.string());
-    if (!(f >> std::quoted(p.name) >> std::quoted(p.level)) || (f >> extra))
+    if (!(f >> std::quoted(p.name) >> std::quoted(p.level)) || ((f >> extra) && (extra != "mods" || (f >> extra))))
         throw std::runtime_error("Invalid project file in " + folder.string());
     checkName(p.name);
     if (p.level.empty() || fs::path(p.level).is_absolute() || p.level.find("..") != p.level.npos)
         throw std::runtime_error("The start level must be inside the project: " + p.level);
+    p.mods = extra == "mods";
     p.folder = fs::absolute(folder).lexically_normal();
     p.file = fs::absolute(file).lexically_normal();
     return p;
@@ -130,7 +133,7 @@ void Project::save() {
     checkName(name);
     auto target = file.extension() == ".aqua-proj" ? file : folder / (name + ".aqua-proj");
     std::ostringstream f;
-    f << "PROJECT1\n" << std::quoted(name) << "\n" << std::quoted(level) << "\n";
+    f << "PROJECT1\n" << std::quoted(name) << "\n" << std::quoted(level) << (mods ? "\nmods\n" : "\n");
     writeFile(target, f.str());
     file = target;
     fs::remove(folder / "project.engine"); // Only after the new file is complete.
@@ -248,9 +251,10 @@ Game Game::load(const fs::path& data) {
     Game g;
     if (!(f >> magic) || magic != "GAME1")
         throw std::runtime_error("No game in " + data.string());
-    if (!(f >> std::quoted(g.name) >> g.start.x >> g.start.y >> g.start.z >> g.yaw >> g.stamp) || (f >> extra))
+    if (!(f >> std::quoted(g.name) >> g.start.x >> g.start.y >> g.start.z >> g.yaw >> g.stamp) || ((f >> extra) && (extra != "mods" || (f >> extra))))
         throw std::runtime_error("Invalid file " + (data / "game.txt").string());
     checkName(g.name);
+    g.mods = extra == "mods";
     return g;
 }
 // Puts a picture into a program file as its icon, resource 1.
@@ -323,24 +327,15 @@ static void writeLicenses(const fs::path& libraries, const fs::path& file) {
         out << "\n\n==== " << name << " ====\n\n" << in.rdbuf();
     }
 }
-void exportGame(Level level, const Game& game, const fs::path& engine, const fs::path& folder) {
-    checkName(game.name);
-    auto bin = engine / "build/cmake/bgfx";
-    if (!fs::exists(bin / "Player.exe"))
-        throw std::runtime_error("Player.exe is not built. Run Scripts/BuildStudio.cmd.");
-    const auto old = folder / "data", pack = folder / "data.pack", fresh = folder / "data.new"; // old: from before there were packs.
-    std::optional<Image> icon;
-    if (!game.icon.empty())
-        icon = readImage(game.icon.string());
-    if (fs::exists(folder) && !fs::is_empty(folder) && !fs::exists(pack) && !fs::exists(old / "game.txt") && !fs::exists(fresh))
-        throw std::runtime_error("This folder has other files in it: " + folder.string());
+// The level and all that its exits and regions lead to, with new names. file: its own, or empty.
+std::vector<std::pair<std::string, Level>> levelsFrom(Level level, const fs::path& file, const std::string& first, const std::string& others, const fs::path& fresh) {
     std::vector<std::pair<std::string, Level>> levels;
-    levels.emplace_back("game.level", std::move(level));
+    levels.emplace_back(first, std::move(level));
     auto place = [](const fs::path& p) { return fs::weakly_canonical(fs::absolute(p)); };
     std::map<fs::path, std::string> names;
     std::vector<std::string> regions;
-    if (!game.file.empty())
-        names[place(game.file)] = "game.level";
+    if (!file.empty())
+        names[place(file)] = first;
     for (size_t k = 0; k < levels.size(); k++) { // Grows while exits lead to more.
         auto from = levels[k].second; // A copy: the list moves.
         auto where = k ? "The level " + levels[k].first : std::string("The first level");
@@ -360,7 +355,7 @@ void exportGame(Level level, const Game& game, const fs::path& engine, const fs:
                 auto target = place(c.file);
                 auto& name = names[target];
                 if (name.empty()) {
-                    name = "level" + std::to_string(levels.size()) + ".level";
+                    name = others + std::to_string(levels.size()) + ".level";
                     levels.emplace_back(name, Level::load(target));
                 }
                 if (c.type == "Region") {
@@ -376,12 +371,30 @@ void exportGame(Level level, const Game& game, const fs::path& engine, const fs:
             }
         levels[k].second = std::move(from);
     }
+    return levels;
+}
+void exportGame(Level level, const Game& game, const fs::path& engine, const fs::path& folder) {
+    checkName(game.name);
+    auto bin = engine / "build/cmake/bgfx";
+    if (!fs::exists(bin / "Player.exe"))
+        throw std::runtime_error("Player.exe is not built. Run Scripts/BuildStudio.cmd.");
+    const auto old = folder / "data", pack = folder / "data.pack", fresh = folder / "data.new"; // old: from before there were packs.
+    std::optional<Image> icon;
+    if (!game.icon.empty())
+        icon = readImage(game.icon.string());
+    if (fs::exists(folder) && !fs::is_empty(folder) && !fs::exists(pack) && !fs::exists(old / "game.txt") && !fs::exists(fresh))
+        throw std::runtime_error("This folder has other files in it: " + folder.string());
+    auto levels = levelsFrom(std::move(level), game.file, "game.level", "level", fresh);
     fs::create_directories(folder);
     fs::remove_all(fresh); // Left by an export that failed.
     try {
         std::vector<std::string> files;
         for (auto& l : levels)
             files.push_back(l.first);
+        for (auto& [name, one] : levels)
+            for (auto& o : one.objects)
+                if (auto& graph = o.material.graph; !graph.empty() && !surfaceReady(graph, engine / "Runtime/shaders"))
+                    makeSurface(graph, engine / "Runtime/shaders", engine);
         packLevels(std::move(levels), fresh);
         fs::create_directories(fresh / "shaders");
         for (auto api : {"dxbc", "glsl", "spirv"})
@@ -393,8 +406,9 @@ void exportGame(Level level, const Game& game, const fs::path& engine, const fs:
         std::ofstream f(fresh / "game.txt");
         f.exceptions(std::ios::failbit | std::ios::badbit);
         f << std::setprecision(9) << "GAME1\n" << std::quoted(game.name) << "\n"
-          << game.start.x << " " << game.start.y << " " << game.start.z << " " << game.yaw << "\n" << stamp << "\n";
+          << game.start.x << " " << game.start.y << " " << game.start.z << " " << game.yaw << "\n" << stamp << (game.mods ? " mods\n" : "\n");
         f.close();
+        writeFile(fresh / "version.txt", versionOf(fresh));
         writePack(fresh, folder / "data.pack.new");
         writeLicenses(engine / "ThirdParty", folder / "Licenses.txt");
         // Fails while the game runs, before the old data goes.

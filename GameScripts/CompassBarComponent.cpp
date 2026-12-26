@@ -51,5 +51,5 @@ Script script({.name = "CompassBarComponent",
                .help = "A band at the top with north, east, south and west. Text: the names of objects to show on it, such as Goal, Enemy",
                .fields = {{"reach", 200, 1, 100000, false, "Meters from which an object shows"}},
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

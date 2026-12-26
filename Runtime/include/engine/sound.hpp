@@ -2,6 +2,7 @@
 // Plays the sounds that a level's objects make (see engine::SoundSource).
 #include "audio.hpp"
 #include "component.hpp"
+#include <array>
 #include <filesystem>
 namespace engine {
 // A decoded sound: left and right samples in turn, at AudioStream::rate.
@@ -33,8 +34,12 @@ class Sounds {
     // Once each frame. places: the objects' world matrices, from Physics::matrices.
     void update(Components& world, const std::vector<Matrix>& places, const Camera& ear, bool paused = false);
     void volume(float volume); // Of everything, 0 to 1.
+    void volume(SoundBus bus, float volume); // Of one channel of the mixer: what the player chose. It comes on top of what the level says.
+    void tune(SoundBus bus, std::map<std::string, float> values); // As its SoundBus without a channel, for the window Mixer. Empty: as the level says.
+    std::array<float, size_t(SoundBus::Count) + 1> levels(); // The loudest sample of each since the last call, and of everything at the end.
     void play(size_t object, float volume = 1, float from = 0, float pitch = 1, size_t slot = 0); // slot: see soundsOf. from: seconds after the beginning. pitch: 2 is twice as fast and an octave higher. Volume 0 fades it out.
     size_t playing() const;
+    std::vector<MemoryUse> memory() const; // Of the files that it holds.
     void mix(float* samples, int frames); // Adds to the samples. The audio device calls it.
 };
 } // namespace engine

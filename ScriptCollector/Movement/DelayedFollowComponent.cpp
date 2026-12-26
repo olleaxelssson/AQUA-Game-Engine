@@ -33,5 +33,5 @@ Script script({.name = "DelayedFollowComponent",
                .fields = {{"delay", 1, .05f, 60, false, "Seconds later"}},
                .needs = ComponentType::Needs::Still,
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

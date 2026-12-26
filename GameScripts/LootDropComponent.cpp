@@ -47,5 +47,5 @@ Script script({.name = "LootDropComponent",
                           {"speed", 2.5f, 0, 100, false, "Meters per second that dynamic ones fly apart"},
                           {"copies", 0, 0, 2000, true, "Makes copies until there are this many. 0: only those in the level"}},
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

@@ -60,5 +60,5 @@ Script script({.name = "HiddenObjectHuntComponent",
                           {"takes", 1, 0, 1, true, "A found object goes away. Else it shines"},
                           {"channel", 1, 0, 64, true, "On when all are found"}},
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

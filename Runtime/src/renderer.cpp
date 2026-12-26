@@ -1,9 +1,12 @@
 #include "internal.hpp"
 #include <algorithm>
 #include <bgfx/bgfx.h>
+#include <bimg/bimg.h>
+#include <bx/file.h>
 #include <bx/math.h>
 #include <cmath>
-#include <engine/runtime.hpp>
+#include <engine/log.hpp>
+#include <engine/studio.hpp>
 #include <fstream>
 #include <map>
 #include <stdexcept>
@@ -235,5 +238,34 @@ Stats Renderer::submit(uint16_t width, uint16_t height, const Camera& cam, uint1
         }
     }
     return stats;
+}
+bgfx::CallbackI& graphicsCallback() {
+    static struct : bgfx::CallbackI {
+        void fatal(const char*, uint16_t, bgfx::Fatal::Enum, const char* text) override {
+            error("graphics", "{}", text); // Such as: Device is lost, with the reason.
+            std::abort();                  // Nothing can be drawn from here on. reportCrashes writes the report.
+        }
+        void traceVargs(const char*, uint16_t, const char*, va_list) override {}
+        void screenShot(const char* path, uint32_t w, uint32_t h, uint32_t pitch, bgfx::TextureFormat::Enum format, const void* data, uint32_t, bool flip) override {
+            std::vector<uint8_t> pixels(size_t(w) * h * 4);
+            for (uint32_t y = 0; y < h; y++) {
+                auto* from = static_cast<const uint8_t*>(data) + size_t(y) * pitch;
+                auto* to = pixels.data() + size_t(y) * w * 4;
+                if (format == bgfx::TextureFormat::BGRA8)
+                    std::copy_n(from, size_t(w) * 4, to);
+                else if (format == bgfx::TextureFormat::RGBA8)
+                    for (size_t x = 0; x < size_t(w) * 4; x += 4)
+                        to[x] = from[x + 2], to[x + 1] = from[x + 1], to[x + 2] = from[x], to[x + 3] = from[x + 3];
+                else
+                    return warn("graphics", "No picture: the window has the format {}", int(format));
+            }
+            bx::FileWriter out;
+            if (!bx::open(&out, (std::string(path) + ".tga").c_str()))
+                return warn("graphics", "Cannot write {}.tga", path);
+            bimg::imageWriteTga(&out, w, h, w * 4, pixels.data(), false, flip);
+            bx::close(&out);
+        }
+    } callback;
+    return callback;
 }
 } // namespace engine

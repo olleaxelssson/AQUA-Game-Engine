@@ -32,5 +32,5 @@ Script script({.name = "CompassNeedleComponent",
                           {"damping", 1.5f, .01f, 100, false, "How soon it stops swinging"}},
                .needs = ComponentType::Needs::Still,
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

@@ -39,5 +39,5 @@ Script script({.name = "BombDropComponent",
                           {"again", 1, 0, 3600, false, "Seconds until the next one"},
                           {"key", 4, 0, 6, true, "The key of the player", "Use\0Attack\0Jump\0Dash\0Reload\0Aim\0Crouch\0"}},
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

@@ -62,5 +62,5 @@ Script script({.name = "LightsOutComponent",
                           {"blue", .3f, 0, 1, false, "Color"},
                           {"channel", 1, 0, 64, true, "On when all are on"}},
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

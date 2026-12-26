@@ -15,7 +15,7 @@ inline void readEntryInput(Actions& actions, const entry::MouseState* mouse = nu
         K::Enum key;
     };
     static constexpr Pair pairs[] = {
-        {B::Esc, K::Esc}, {B::Enter, K::Return}, {B::Tab, K::Tab}, {B::Space, K::Space}, {B::Backspace, K::Backspace},
+        {B::Esc, K::Esc}, {B::Enter, K::Return}, {B::Tab, K::Tab}, {B::Space, K::Space}, {B::Backspace, K::Backspace}, {B::F2, K::F2},
         {B::Up, K::Up}, {B::Down, K::Down}, {B::Left, K::Left}, {B::Right, K::Right}, {B::Insert, K::Insert},
         {B::Delete, K::Delete}, {B::Home, K::Home}, {B::End, K::End}, {B::PageUp, K::PageUp}, {B::PageDown, K::PageDown},
         {B::PadA, K::GamepadA}, {B::PadB, K::GamepadB}, {B::PadX, K::GamepadX}, {B::PadY, K::GamepadY},

@@ -3,11 +3,17 @@
 #include "entry/cmd.h"
 #include "imgui/imgui.h"
 #include <dear-imgui/imgui_internal.h> // DockBuilder
+#include <charconv>
+#include <variant>
 #include <format>
 #include <engine/studio.hpp>
 #include "../Runtime/host/graphics_api.hpp"
 #include <engine/component.hpp>
 #include <engine/flat.hpp>
+#include <engine/shading.hpp>
+#include <engine/addon.hpp>
+#include <engine/tool.hpp>
+#include <engine/recorder.hpp>
 #include <engine/states.hpp>
 #include <engine/story.hpp>
 #include <engine/words.hpp>
@@ -19,8 +25,10 @@
 #include <engine/sequence.hpp>
 #include <engine/keyframes.hpp>
 #include <engine/make.hpp>
+#include <engine/explore.hpp>
 #include <engine/playtest.hpp>
 #include <engine/surface.hpp>
+#include <engine/voxels.hpp>
 #include <engine/animation.hpp>
 #include <engine/world.hpp>
 #include <bimg/bimg.h>
@@ -29,6 +37,7 @@
 #include <windows.h>
 #include <commdlg.h>
 #include <shellapi.h>
+#include <psapi.h>
 #include <shlobj.h>
 #include <algorithm>
 #include <array>
@@ -88,7 +97,7 @@ const char* levels = "Engine scene\0*.level\0";
 const char* materials = "Material\0*.material\0";
 const char* physicsFiles = "Physics material\0*.physics\0";
 const char* prefabs = "Prefab\0*.prefab\0";
-const char* models = "Models (OBJ, glTF, GLB)\0*.obj;*.gltf;*.glb\0";
+const char* models = "Models (OBJ, glTF, GLB, FBX)\0*.obj;*.gltf;*.glb;*.fbx\0";
 const char* images = "Texture\0*.png;*.jpg;*.jpeg;*.bmp;*.tga;*.ppm\0";
 const char* soundFiles = "Sound\0*.wav;*.ogg;*.mp3;*.m4a;*.flac\0";
 const char* environments = "Equirectangular environment\0*.hdr;*.png;*.jpg;*.jpeg;*.bmp;*.tga;*.ppm\0";
@@ -110,7 +119,7 @@ const std::vector<std::string> arguments = [] {
 }();
 // After all other globals of the program, and before its window.
 #pragma section(".CRT$XCZ", read)
-extern "C" __declspec(allocate(".CRT$XCZ")) void(__cdecl* const checkPlayFirst)() = launch::checkPlayAlone;
+extern "C" __declspec(allocate(".CRT$XCZ")) void(__cdecl* const checkPlayFirst)() = launch::alone;
 #pragma comment(linker, "/include:checkPlayFirst")
 struct Studio : entry::AppI {
     using AppI::AppI;
@@ -222,7 +231,7 @@ struct Studio : entry::AppI {
     bool dirty() const { return revision != savedRevision; }
     // Scenes open in tabs. The active scene lives in Studio's own members (level, undo, file, selection,
     // camera); scenes[active] is only a placeholder until another tab is chosen.
-    // An undo step that also wrote a file: Apply to prefab. Undo and redo write it again.
+    // An undo step that also wrote a file: Apply to prefab. Undo and redo write it again. Without a path: one of a tool, and `after` is its name.
     struct FileStep {
         size_t at; // Of the level before it, in the undo list.
         std::string path, before, after;
@@ -322,6 +331,7 @@ struct Studio : entry::AppI {
     Stats stats;
     int preferredApi = 0;
     void init(int, const char* const*, uint32_t w, uint32_t h) override {
+        nameProfileThread("Main");
         std::vector<const char*> words;
         for (auto& a : arguments)
             words.push_back(a.c_str());
@@ -340,6 +350,7 @@ struct Studio : entry::AppI {
         info("studio", "Starting on {}", bgfx::getRendererName(args.m_type));
         bgfx::Init init;
         init.type = args.m_type;
+        init.callback = &graphicsCallback();
         init.vendorId = args.m_pciId;
         init.swapChain.nwh = entry::getNativeWindowHandle(entry::kDefaultWindowHandle);
         init.swapChain.width = w;
@@ -481,11 +492,21 @@ struct Studio : entry::AppI {
         timer.reset();
     }
     void history(Level old) {
-        size_t kept = old.objects.size(); // A full scene takes about 8 MB.
-        for (auto& l : undo)
-            kept += l.objects.size();
+        auto cost = [](const Level& l, const Level& next) { // About kilobytes: the objects, and the ground that the next step does not share.
+            size_t all = l.objects.size();
+            for (size_t i = 0; i < l.objects.size(); i++)
+                if (auto& t = l.objects[i].terrain; t && !(i < next.objects.size() && next.objects[i].terrain == t)) {
+                    auto* other = i < next.objects.size() ? next.objects[i].terrain.get() : nullptr;
+                    for (size_t k = 0; k < t->heights.parts(); k++)
+                        all += 16 * (!other || !t->heights.shares(other->heights, k)) + 16 * (!other || !t->weights.shares(other->weights, k));
+                }
+            return all;
+        };
+        size_t kept = cost(old, level);
+        for (size_t i = 0; i < undo.size(); i++)
+            kept += cost(undo[i], i + 1 < undo.size() ? undo[i + 1] : old);
         while (undo.size() >= 80 || (!undo.empty() && kept > 20 * 8192)) {
-            kept -= undo.front().objects.size();
+            kept -= cost(undo.front(), undo.size() > 1 ? undo[1] : old);
             undo.erase(undo.begin());
             std::erase_if(fileSteps, [](auto& f) { return !f.at--; });
         }
@@ -502,7 +523,7 @@ struct Studio : entry::AppI {
         finishShapeEdit();
         folded.clear();
         sceneFilter[0]=0;
-        level = std::move(scene.level);
+        level = std::move(scene.level), quiet = 0;
         undo = std::move(scene.undo);
         redo = std::move(scene.redo);
         file = scene.file;
@@ -824,12 +845,21 @@ struct Studio : entry::AppI {
         for (auto& o : level.objects)
             if (!o.physicsFile.empty() && written.insert(o.physicsFile).second)
                 sharePhysics({o.friction, o.bounce}, o.physicsFile);
+        giveIds(level);
         level.save(path);
         dropAutosave(); // Of the earlier name, after Save as.
         markSaved(path);
         dropAutosave();
         message = "Saved " + file;
         info("studio", "Saved {}", file);
+    }
+    void tellRenamed(int i, const std::string& old) { // After the object got its new name.
+        const auto links = followName(level, size_t(i), old);
+        if (links)
+            message = std::format("{} component{} now name{} it {}", links, links == 1 ? "" : "s", links == 1 ? "s" : "", level.objects[size_t(i)].name);
+        for (auto& file : filesNaming(level, old))
+            if (std::ranges::none_of(level.objects, [&](auto& o) { return o.name == old; }))
+                message = std::format("{} still has the name {}", file.filename().string(), old), warn("studio", "{}. Change it there too", message);
     }
     // Runs the action now, or after the user saves or discards unsaved changes.
     void guard(std::function<void()> action) {
@@ -859,7 +889,7 @@ struct Studio : entry::AppI {
     }
     void importModel(const std::string& path) {
         auto ext = extension(path);
-        if (ext == ".gltf" || ext == ".glb") {
+        if (ext == ".gltf" || ext == ".glb" || ext == ".fbx") {
             Level next = level;
             int first = appendObjects(next, importGltf(path));
             replace(std::move(next), first);
@@ -918,6 +948,8 @@ struct Studio : entry::AppI {
             useStory(path);
         else if (ext == ".states")
             useStates(path);
+        else if (ext == ".surface")
+            useSurfaceFile(path);
         else if (ext == ".brain")
             useBrain(path);
         else if (assetFolder(path) == "Audio")
@@ -1078,6 +1110,10 @@ struct Studio : entry::AppI {
             undoKey ? storyFile.travel(storyFile.undo, storyFile.redo) : storyFile.travel(storyFile.redo, storyFile.undo);
         else if (statesFocused && !statesFile.path.empty() && !sim && (undoKey || redoKey))
             undoKey ? statesFile.travel(statesFile.undo, statesFile.redo) : statesFile.travel(statesFile.redo, statesFile.undo);
+        else if (surfaceFocused && !surfaceFile.path.empty() && !sim && (undoKey || redoKey))
+            undoKey ? surfaceFile.travel(surfaceFile.undo, surfaceFile.redo) : surfaceFile.travel(surfaceFile.redo, surfaceFile.undo);
+        else if (surfaceFocused && !sim && deleteKey)
+            removeBox();
         else if (brainFocused && !brainFile.path.empty() && !sim && (undoKey || redoKey))
             undoKey ? brainFile.travel(brainFile.undo, brainFile.redo) : brainFile.travel(brainFile.redo, brainFile.undo);
         else if (brainFocused && !sim && deleteKey)
@@ -1318,12 +1354,15 @@ struct Studio : entry::AppI {
         ui::End();
     }
     void changed() {
+        fieldDone();
         if (ui::IsItemActivated())
             before = frameStart;
         if (ui::IsItemDeactivatedAfterEdit())
             history(before);
     }
     Level frameStart;
+    int quiet = 0; // Frames without input.
+    uint64_t keptRevision = 0;
     void replace(Level next, int index) {
         finishShapeEdit();
         folded.clear();
@@ -1358,7 +1397,7 @@ struct Studio : entry::AppI {
             return;
         const bool back = &a == &undo;
         for (auto& f : fileSteps)
-            if (f.at == undo.size() - back)
+            if (f.at == undo.size() - back && !f.path.empty())
                 attempt([&] {
                     if (readFile(f.path) != (back ? f.after : f.before))
                         throw std::runtime_error(fs::path(f.path).filename().string() + " was changed later, so it stays as it is");
@@ -1441,7 +1480,7 @@ struct Studio : entry::AppI {
     // Folders and supported files below the working folder. Double click imports; drag onto the view or a
     // texture slot.
     static const char* assetKind(const std::string& ext) {
-        if (ext == ".obj" || ext == ".gltf" || ext == ".glb")
+        if (ext == ".obj" || ext == ".gltf" || ext == ".glb" || ext == ".fbx")
             return "model";
         if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp" || ext == ".tga" || ext == ".ppm")
             return "image";
@@ -1461,6 +1500,8 @@ struct Studio : entry::AppI {
             return "story";
         if (ext == ".states")
             return "states";
+        if (ext == ".surface")
+            return "surface";
         if (ext == ".brain")
             return "brain";
         if (assetFolder("a" + ext) == "Audio")
@@ -1743,7 +1784,7 @@ struct Studio : entry::AppI {
     // Once per frame: start the next ready preview's loads, or render the one whose loads finished.
     void updatePreviews() {
         dropPictures();
-        if (previews.empty())
+        if (previews.empty() && !surfaceOpen)
             return;
         if (!previewGpu)
             previewGpu.emplace(engineRoot / "Runtime/shaders");
@@ -1787,7 +1828,7 @@ struct Studio : entry::AppI {
         }
     }
     bool thumbnails = false;
-    static constexpr std::pair<const char*, std::string_view> assetGroups[]{{"All files", ""}, {"Models", " model prefab "}, {"Pictures", " image environment "}, {"Materials", " material physics "},
+    static constexpr std::pair<const char*, std::string_view> assetGroups[]{{"All files", ""}, {"Models", " model prefab "}, {"Pictures", " image environment "}, {"Materials", " material surface physics "},
                                                                             {"Sounds", " sound "}, {"Levels", " level "}, {"Animation and story", " cutscene animation story states "}};
     int assetGroup = 0;
     float pictureSide = 64;
@@ -1996,7 +2037,7 @@ struct Studio : entry::AppI {
             // Thumbnails for images, rendered previews for models, prefabs and materials, only for rows in view.
             std::string type = kind;
             bool image = type == "image" || type == "environment",
-                 rendered = type == "model" || type == "prefab" || type == "material";
+                 rendered = type == "model" || type == "prefab" || type == "material" || type == "surface";
             auto texture = !ui::IsItemVisible() ? bgfx::TextureHandle BGFX_INVALID_HANDLE
                            : image              ? thumbnailFor(path)
                            : rendered           ? previewFor(path)
@@ -2009,7 +2050,7 @@ struct Studio : entry::AppI {
                 draw->AddRectFilled(origin, {origin.x + icon, origin.y + icon}, IM_COL32(13, 17, 26, 160), 4);
             const float inset = thumbnails ? 0 : 3 * s; // Rows of a list touch, so their pictures are smaller.
             if (!bgfx::isValid(texture))
-                this->icon(draw, {origin.x + icon / 2 + (thumbnails ? 0 : 4 * s), origin.y + icon / 2}, image ? "image" : type == "sound" ? "sound" : type == "material" ? "layers" : type == "model" || type == "prefab" ? "cube" : "file", ui::GetColorU32(ImGuiCol_TextDisabled), (thumbnails ? 28 : 16) * s);
+                this->icon(draw, {origin.x + icon / 2 + (thumbnails ? 0 : 4 * s), origin.y + icon / 2}, image ? "image" : type == "sound" ? "sound" : type == "material" || type == "surface" ? "layers" : type == "model" || type == "prefab" ? "cube" : "file", ui::GetColorU32(ImGuiCol_TextDisabled), (thumbnails ? 28 : 16) * s);
             else
                 // Render targets read bottom-up where the origin is bottom left (OpenGL).
                 draw->AddImage(ImGui::toId(texture, IMGUI_FLAGS_ALPHA_BLEND, 0), {origin.x + inset + (thumbnails ? 0 : 4 * s), origin.y + inset},
@@ -2089,6 +2130,7 @@ struct Studio : entry::AppI {
     }
 #include "personal.inl"
 #include "history.inl"
+#include "project.inl"
 #include "viewport.inl"
 #include "help.inl"
 #include "director.inl"
@@ -2096,6 +2138,7 @@ struct Studio : entry::AppI {
 #include "shooter.inl"
 #include "game.inl"
 #include "collider_edit.inl"
+#include "fields.inl"
 #include "tools.inl"
 #include "developer.inl"
 #include "terrain.inl"
@@ -2104,12 +2147,19 @@ struct Studio : entry::AppI {
 #include "collector.inl"
 #include "maker.inl"
 #include "playtest.inl"
+#include "explorer.inl"
 #include "details.inl"
 #include "screens.inl"
 #include "flat.inl"
 #include "graph.inl"
 #include "story.inl"
 #include "states.inl"
+#include "surfaces.inl"
+#include "owntools.inl"
+#include "mixer.inl"
+#include "lookback.inl"
+#include "frames.inl"
+#include "addons.inl"
 #include "brain.inl"
 #include "walking.inl"
 #include "timeline.inl"
@@ -2119,15 +2169,18 @@ struct Studio : entry::AppI {
 #include "hub.inl"
 #include "hierarchy.inl"
 #include "workspace.inl"
-    void vectorFields(const char* mark, const char* label, Vec3& v, float speed, bool scale = false) {
+    template <class Get> void vectorFields(const char* mark, const char* label, Vec3& v, float speed, bool scale, Get get, int how) {
         axes(label, &v.x, speed, scale ? .01f : 0, scale ? 10000.f : 0, "%.2f", [&](int i) {
             changed();
             check.mark(std::string(mark) + "XYZ"[i]);
             ui::SetItemTooltip("%s  /  %c", label, "XYZ"[i]);
-        });
+        }, [&](int i) { shared([get, i](auto& x) -> auto& { return (&get(x).x)[i]; }, how | fieldPart); });
+        Field all = fieldOf(get, how); // The name of the row: the three together.
+        compareField(all);
+        markField(all, rowLabel);
     }
     // What the Inspector changed on the primary object goes to the rest of the selection, field by field.
-    void shareEdit(const Object& was) {
+    void shareEdit(const Object& was, const std::vector<Field>& typed) { // typed: fields that differed. All get the value, also when the primary had it.
         const Object now = level.objects[selected];
         Level next = level;
         bool any = false;
@@ -2135,18 +2188,20 @@ struct Studio : entry::AppI {
             if (i == selected)
                 continue;
             auto& o = next.objects[i];
+            for (auto& f : typed)
+                if (f.get(o))
+                    f.put(o, *f.get(now)), any = true;
             auto each = [&](auto... get) {
                 (..., [&] {
                     if (!(get(was) == get(now)))
                         get(o) = get(now), any = true;
                 }());
             };
-#define FIELD(name) [](auto& x) -> auto& { return x.name; }
             each(FIELD(visible), FIELD(cast));
             each(FIELD(transform.rotation.x), FIELD(transform.rotation.y), FIELD(transform.rotation.z));
             each(FIELD(transform.scale.x), FIELD(transform.scale.y), FIELD(transform.scale.z));
             each(FIELD(materialFile), FIELD(material.color.r), FIELD(material.color.g), FIELD(material.color.b), FIELD(material.metallic), FIELD(material.roughness));
-            each(FIELD(material.texture), FIELD(material.surface), FIELD(material.normal), FIELD(material.occlusion), FIELD(material.emission));
+            each(FIELD(material.texture), FIELD(material.surface), FIELD(material.normal), FIELD(material.occlusion), FIELD(material.emission), FIELD(material.graph));
             each(FIELD(material.emissive.r), FIELD(material.emissive.g), FIELD(material.emissive.b), FIELD(material.normalScale), FIELD(material.occlusionStrength));
             for (auto& v : materialValues)
                 each([&](auto& x) -> auto& { return x.material.*v.value; });
@@ -2154,8 +2209,7 @@ struct Studio : entry::AppI {
                 each(FIELD(impostor), FIELD(body), FIELD(trigger), FIELD(collider));
             each(FIELD(physicsFile), FIELD(mass), FIELD(friction), FIELD(bounce), FIELD(layer), FIELD(collides));
             if (!o.sound.file.empty())
-                each(FIELD(sound.start), FIELD(sound.loop), FIELD(sound.channel), FIELD(sound.volume), FIELD(sound.reach), FIELD(sound.vary));
-#undef FIELD
+                each(FIELD(sound.start), FIELD(sound.loop), FIELD(sound.channel), FIELD(sound.volume), FIELD(sound.reach), FIELD(sound.vary), FIELD(sound.bus));
             o.transform.scale = allowedScale(o, o.transform.scale);
             if (was.components.size() != now.components.size())
                 continue; // Added or removed: that is for the primary alone.
@@ -2188,9 +2242,17 @@ struct Studio : entry::AppI {
         if (!sim && selection.size() > 1 && !level.objects.empty())
             was = level.objects[selected];
         const int primary = selected;
+        fieldsOn = !sim && !level.objects.empty();
+        fieldPrefab = fieldsOn ? prefabPart(level, selected) : nullptr;
+        fieldsTyped.clear();
         inspectorFields();
+        fieldsOn = false;
         if (was && selection.size() > 1 && selected == primary) // Else something replaced the scene.
-            shareEdit(*was);
+            shareEdit(*was, fieldsTyped);
+        if (!sim && !level.objects.empty()) {
+            fieldPrefab = prefabPart(level, selected);
+            fieldMenu();
+        }
     }
     void inspectorFields() {
         ui::PushItemWidth(-1);
@@ -2215,6 +2277,8 @@ struct Studio : entry::AppI {
                 if (ui::InputText("##name", name, sizeof(name)))
                     o.name = name;
                 changed();
+                if (ui::IsItemDeactivatedAfterEdit() && size_t(selected) < before.objects.size())
+                    tellRenamed(selected, before.objects[size_t(selected)].name);
                 ui::SameLine();
                 if (button("##object menu", "more", Look::Filled))
                     ui::OpenPopup("Object menu");
@@ -2294,12 +2358,15 @@ struct Studio : entry::AppI {
                     }
                 }
                 if(tactical) ui::TextDisabled("FPS roles in Tools > Match Designer"); else rolePicker(o);
+                shared(FIELD(visible));
                 tick("Visible", &o.visible);
                 changed();
                 if(ui::GetContentRegionAvail().x>193*scaleFactor())ui::SameLine();
+                shared(FIELD(cast));
                 tick("Cast shadow", &o.cast);
                 changed();
                 if (!o.terrain && !o.model.empty() && o.details.empty()) {
+                    shared(FIELD(impostor));
                     tick("Impostor when far", &o.impostor);
                     if (ui::IsItemHovered())
                         ui::SetTooltip("Far away, draw pictures of the object in place of its mesh.\nFor trees and rocks that repeat. Uses about 23 MB for each model.");
@@ -2308,16 +2375,17 @@ struct Studio : entry::AppI {
                 bool placing = section("Transform", true);
                 check.mark("transform");
                 if (placing) {
-                vectorFields("Position", "Position (m)", t.position, .025f);
-                vectorFields("Rotation", "Rotation (rad)", t.rotation, .015f);
+                vectorFields("Position", "Position (m)", t.position, .025f, false, FIELD(transform.position), fieldOwn | fieldPlace);
+                vectorFields("Rotation", "Rotation (rad)", t.rotation, .015f, false, FIELD(transform.rotation), fieldPlace);
                 if (o.model == "@sphere") {
                     field("Scale");
+                    shared(FIELD(transform.scale), fieldPlace);
                     if (ui::DragFloat("##scale", &t.scale.x, .02f, .01f, 10000, "%.2f",
                                       ImGuiSliderFlags_AlwaysClamp))
                         t.scale.z = t.scale.y = t.scale.x;
                     changed();
                 } else
-                    vectorFields("Scale", "Scale", t.scale, .02f, true);
+                    vectorFields("Scale", "Scale", t.scale, .02f, true, FIELD(transform.scale), fieldPlace);
                 }
                 const float right = ui::GetCursorPosX() + ui::GetContentRegionAvail().x;
                 bool lookShown = section("Material", true, ImGuiTreeNodeFlags_AllowOverlap);
@@ -2360,10 +2428,13 @@ struct Studio : entry::AppI {
                                  users == 1 ? "object" : "objects");
                     }
                     field("Color");
+                    shared(FIELD(material.color), fieldMaterial);
                     ui::ColorEdit3("##tint", &m.color.r);
                     changed();
+                    shared(FIELD(material.metallic), fieldMaterial);
                     slider("##metal", &m.metallic, 0, 1, "Metallic  %.2f", ImGuiSliderFlags_AlwaysClamp);
                     changed();
+                    shared(FIELD(material.roughness), fieldMaterial);
                     slider("##rough", &m.roughness, .08f, 1, "Roughness  %.2f", ImGuiSliderFlags_AlwaysClamp);
                     changed();
                     if (o.terrain && ui::Button("Sculpt and paint..."))
@@ -2403,23 +2474,28 @@ struct Studio : entry::AppI {
                 bool bodyShown = section("Body and parent");
                 check.mark("body");
                 if (bodyShown) {
-                    if (o.role==GameRole::None && o.parent < 0 && !o.model.empty()) {
+                    if (o.role==GameRole::None && o.parent < 0 && (!o.model.empty() || holdsModel(selected))) {
                         int body = int(o.body);
                         field("Body");
+                        shared(FIELD(body), fieldNoMenu);
                         if (ui::Combo("##body", &body, o.terrain ? "No body\0Static\0" : "No body\0Static\0Dynamic\0")) {
                             history(level);
                             setBody(o, Body(body));
                             dropJoints();
                         }
+                        fieldDone();
                         if (body) {
                             collisionFields(o);
+                            shared(FIELD(mass));
                             slider("##mass", &o.mass, .1f, 100, "Mass  %.1f kg", ImGuiSliderFlags_AlwaysClamp);
                             check.mark("mass");
                             changed();
                             physicsFields(o);
+                            shared(FIELD(friction), fieldPhysics);
                             slider("##friction", &o.friction, 0, 2, "Friction  %.2f", ImGuiSliderFlags_AlwaysClamp);
                             check.mark("friction");
                             changed();
+                            shared(FIELD(bounce), fieldPhysics);
                             slider("##bounce", &o.bounce, 0, 1, "Bounce  %.2f", ImGuiSliderFlags_AlwaysClamp);
                             changed();
                             if (o.body == Body::Dynamic)
@@ -2563,7 +2639,7 @@ struct Studio : entry::AppI {
                     replace(std::move(next), selected);
                 }
             }
-            if (level.lights.size() < 16 && ui::Button("+ Light")) {
+            if (level.lights.size() < 128 && ui::Button("+ Light")) {
                 history(level);
                 Light l;
                 l.position = camera.target;
@@ -2605,6 +2681,9 @@ struct Studio : entry::AppI {
             slider("##mirrors", &look.mirrors, 0, 1, look.mirrors > 0 ? "Reflections  %.2f" : "Reflections  off", ImGuiSliderFlags_AlwaysClamp);
             changed();
             ui::SetItemTooltip("Smooth things show what else is in the picture. Things outside it do not show.");
+            slider("##contact", &look.contact, 0, 1, look.contact > 0 ? "Contact shadows  %.2f" : "Contact shadows  off", ImGuiSliderFlags_AlwaysClamp);
+            changed();
+            ui::SetItemTooltip("Short shadows of the sun where things touch: under small things, feet and edges.");
             slider("##ink", &look.ink, 0, 1, look.ink > 0 ? "Drawn lines  %.2f" : "Drawn lines  off", ImGuiSliderFlags_AlwaysClamp);
             changed();
             ui::SetItemTooltip("Dark lines around things and along their edges, as in a drawing.");
@@ -2646,6 +2725,8 @@ struct Studio : entry::AppI {
         }
         if (!sim && !level.objects.empty() && level.objects[selected].role == GameRole::None)
             soundFields(), componentFields(); // Last, just above Add component.
+        else if (parts && !course && !lookStep && size_t(selected) < level.objects.size())
+            playingComponents();
         ui::PopItemWidth();
     }
     void orbit() {
@@ -2683,6 +2764,56 @@ struct Studio : entry::AppI {
         camera.eye = {camera.target.x + std::sin(angle) * d, camera.target.y + distance * std::sin(elevation),
                       camera.target.z - std::cos(angle) * d};
     }
+    // With V, the Move tool takes a corner of the selection and puts it on a corner of something else.
+    std::optional<Vec3> corner, cornerHeld; // The one that moves, as it was. Where the mouse took it, at the same distance.
+    bool moveCorner(std::vector<Matrix>& poses) {
+        auto& io = ui::GetIO();
+        if (!corner && (dragging || tool != 1 || ImGuizmo::IsUsing() || !ui::IsKeyDown(ImGuiKey_V) || io.KeyCtrl || io.WantTextInput))
+            return false;
+        const auto ray = mouseRay(corner.has_value());
+        const float s = scaleFactor(), reach = 14 * s * (camera.ortho > 0 ? camera.ortho : 2 * std::tan(camera.fov * .008726646f)) / vh;
+        std::vector<char> mine(level.objects.size()); // The selection and all in it.
+        for (size_t i = 0; i < mine.size(); i++)
+            mine[i] = selection.contains(int(i)) || (level.objects[i].parent >= 0 && mine[size_t(level.objects[i].parent)]);
+        auto nearest = [&](bool own) {
+            return !ray ? std::nullopt : gpu->corner(level, poses, mouseEye(), *ray, reach, camera.ortho > 0, [&](size_t i) { return bool(mine[i]) == own && (solo.empty() || solo.contains(int(i))); });
+        };
+        auto draw = [&](Vec3 at, unsigned color) {
+            const auto p = screenPoint(at - camera.eye);
+            canvas()->AddRectFilled({p.x - 5 * s, p.y - 5 * s}, {p.x + 5 * s, p.y + 5 * s}, IM_COL32(0, 0, 0, 200));
+            canvas()->AddRectFilled({p.x - 3 * s, p.y - 3 * s}, {p.x + 3 * s, p.y + 3 * s}, ui::GetColorU32(rgb(color)));
+        };
+        const Vec3 ahead = unit(camera.target - camera.eye);
+        auto beside = [&](Vec3 at) { return mouseEye() + *ray * (dot(at - mouseEye(), ahead) / std::max(dot(*ray, ahead), 1e-4f)); }; // The mouse, as far away as at.
+        if (!corner) {
+            const auto at = nearest(true);
+            if (!at)
+                return false;
+            draw(*at, 0x63e1cf);
+            if (ui::IsMouseClicked(0))
+                corner = at, cornerHeld = beside(*at), dragStart = level, dragging = true;
+            return true;
+        }
+        if (ray && ui::IsMouseDragging(0, 3)) {
+            const auto other = nearest(false);
+            Vec3 to = other ? *other : *corner + beside(*corner) - *cornerHeld;
+            if (level.plane != Plane::None)
+                to.z = corner->z;
+            for (int i : selection)
+                level.objects[size_t(i)].transform = dragStart.objects[size_t(i)].transform;
+            Matrix move;
+            move.m[12] = to.x - corner->x, move.m[13] = to.y - corner->y, move.m[14] = to.z - corner->z;
+            transformObjects(level, chosen(), move);
+            level.matrices(poses);
+            draw(to, other ? 0xffcb76 : 0x63e1cf);
+        }
+        if (!ui::IsMouseDown(0)) {
+            if (level.objects[size_t(selected)].transform.position != dragStart.objects[size_t(selected)].transform.position)
+                history(std::move(dragStart));
+            corner.reset(), dragging = false;
+        }
+        return true;
+    }
     bool gizmo(std::vector<Matrix>& poses) {
         auto recorded = animPose();
         if (sim || poses.empty() || recorded || animPlaying)
@@ -2705,6 +2836,12 @@ struct Studio : entry::AppI {
         if (check.enabled) {
             Matrix seen, world;
             bx::mtxMul(seen.m, local.m, view.m), bx::mtxMul(world.m, seen.m, projection.m);
+            for (size_t i = 0; i < level.objects.size() && i < 20; i++)
+                if (auto info = meshOf(level.objects[i])) { // One corner of each box.
+                    const auto &m = info->center, &e = info->extent;
+                    const auto at = bx::mul(bx::Vec3{m.x - e.x, m.y + e.y, m.z - e.z}, poses[i].m);
+                    check.where["corner " + level.objects[i].name] = screenPoint(Vec3{at.x, at.y, at.z} - camera.eye);
+                }
             check.where["gizmo"] = {vx + vw * (.5f + world.m[12] / world.m[15] / 2), vy + vh * (.5f - world.m[13] / world.m[15] / 2)};
         }
         // Snap steps: meters, degrees or scale factor. Ctrl inverts the Snap setting while dragging.
@@ -2713,6 +2850,8 @@ struct Studio : entry::AppI {
         auto& target = level.objects[selected];
         if (auto* part = partAt(target, shapeSlot))
             return shapeGizmo(target, *part, view, projection, operation, snapping ? steps : nullptr);
+        if (!recorded && moveCorner(poses))
+            return true;
         if (ImGuizmo::Manipulate(view.m, projection.m, operation, worldAxes && tool!=3 ? ImGuizmo::WORLD : ImGuizmo::LOCAL, local.m, nullptr,
                                  snapping ? steps : nullptr)) {
             if (recorded) { // The object keeps its place in the scene, and the animation gets a key.
@@ -2868,7 +3007,27 @@ struct Studio : entry::AppI {
             bgfx::frame();
             return true;
         }
-        frameStart = level;
+        {
+            ENGINE_PROFILE("Keep scene"); // For history. Not when nothing can change it: no input for a second.
+            auto& io = ui::GetIO();
+            bool input = check.enabled || ui::IsAnyItemActive() || io.MouseWheel != 0 || io.InputQueueCharacters.Size || revision != keptRevision;
+            const bool flying = !io.WantCaptureMouse && (ui::IsMouseDown(1) || ui::IsMouseDown(2)); // The keys and the mouse move the camera then.
+            for (int b = 0; b < 5; b++)
+                input |= !(flying && b) && (ui::IsMouseDown(b) || ui::IsMouseReleased(b));
+            for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_MouseLeft && !input && !flying; k++)
+                input = ui::IsKeyDown(ImGuiKey(k)) || ui::IsKeyReleased(ImGuiKey(k));
+            quiet = input ? 0 : quiet + 1, keptRevision = revision;
+            const bool same = frameStart.objects.size() == level.objects.size();
+            if (quiet > 60 && same)
+                ;
+            else if (same) { // All else goes the usual way.
+                inParts(level.objects.size(), [&](size_t from, size_t to) { std::copy(level.objects.begin() + from, level.objects.begin() + to, frameStart.objects.begin() + from); });
+                std::vector<Object> kept = std::move(frameStart.objects), own = std::move(level.objects);
+                frameStart = level;
+                level.objects = std::move(own), frameStart.objects = std::move(kept);
+            } else
+                frameStart = level;
+        }
         if (!window.m_dropFile.isEmpty()) {
             std::string dropped = window.m_dropFile.getCPtr();
             window.m_dropFile.clear(); // The host keeps the path until the next event.
@@ -2886,6 +3045,7 @@ struct Studio : entry::AppI {
             cutDialog();
             rebuildDialog();
             saveScriptDialog();
+            modDialog();
             autosave(bx::toSeconds<double>(timer.getDeltaTime()));
         } catch (const std::exception& e) {
             message = e.what();
@@ -2898,9 +3058,11 @@ struct Studio : entry::AppI {
         workspaceBars();
         layout();
         if (!immersive) {
+            ENGINE_PROFILE("Panels");
             constexpr auto docked = ImGuiWindowFlags_NoCollapse;
             ui::Begin("Scene", nullptr, docked);
             try {
+                ENGINE_PROFILE("Object list");
                 hierarchy();
             } catch (const std::exception& e) {
                 message = e.what();
@@ -2966,6 +3128,8 @@ struct Studio : entry::AppI {
         terrainPanel();
         placePanel();
         historyPanel();
+        comparePanel();
+        checkPanel();
         keysPanel();
         helpPanel();
         viewMenu();
@@ -2976,11 +3140,17 @@ struct Studio : entry::AppI {
         animatorPanel();
         storyPanel();
         statesPanel();
+        surfacePanel();
+        ownToolPanels();
+        mixerPanel();
+        lookPanel();
+        timelinePanel();
         brainPanel();
         pixelPanel();
         soundPanel();
         texturePanel();
         playtestPanel();
+        explorerPanel();
         scriptPanel();
         collectorPanel();
         if(!campaignOpen || sim){
@@ -3007,13 +3177,16 @@ struct Studio : entry::AppI {
         screenFrame();
         if (!walker)
             orbit();
-        auto shownCamera = walker ? walkCamera() : camera;
+        auto shownCamera = walker ? lookStep ? past.eye : walkCamera() : camera;
         const bool sideways = !walker && flatLook && level.plane == Plane::None;
         if (sideways)
             shownCamera.nearPlane = .1f, shownCamera.farPlane = 2 * sideAway;
         if (sim && !paused && !course)
             try {
-                clock.advance(laterCommands.empty() ? bx::toSeconds<double>(timer.getDeltaTime()) * timeScale * (parts ? parts->slowed() : 1) : 1. / 60., [&] { playStep(); });
+                clock.advance(laterCommands.empty() ? bx::toSeconds<double>(timer.getDeltaTime()) * timeScale * (parts ? parts->slowed() : 1) : 1. / 60., [&] {
+                    if (!paused) // A stop in this frame.
+                        playStep();
+                });
                 followExit();
                 followRegions();
                 followAir();
@@ -3029,7 +3202,7 @@ struct Studio : entry::AppI {
         motors.set(feels ? Rumble{parts->rumble().strong * force, parts->rumble().weak * force} : Rumble{});
         auto& poses = framePoses;
         if (sim)
-            sim->matrices(poses);
+            sim->matrices(poses), lookPoses(poses);
         else {
             try {
                 level.validate();
@@ -3065,7 +3238,7 @@ struct Studio : entry::AppI {
             pick(poses);
         } else if (auto through = cutFrame(poses))
             shownCamera = *through;
-        else if (!walker && !(sim && screens.menu()) && !boxSelect(poses) && !pickForStory(poses) && !placeBrush(poses) && !sculpt(poses, float(bx::toSeconds<double>(timer.getDeltaTime()))) && !paintTiles(poses) && !dragScreen() && !gizmo(poses))
+        else if (!walker && !(sim && screens.menu()) && !boxSelect(poses) && !pickForStory(poses) && !placeBrush(poses) && !digBrush(poses) && !sculpt(poses, float(bx::toSeconds<double>(timer.getDeltaTime()))) && !paintTiles(poses) && !dragScreen() && !gizmo(poses))
             pick(poses);
         if (parts)
             if (parts->film()) {
@@ -3074,7 +3247,10 @@ struct Studio : entry::AppI {
                 drawFilm(*canvas(), *parts->film(), vx, vy, vw, vh, walker ? "Skip: Space" : "");
                 canvas()->PopClipRect();
             }
-        overlays(poses, shownCamera);
+        {
+            ENGINE_PROFILE("Overlays");
+            overlays(poses, shownCamera);
+        }
         if (check.developer && (check.frame == 322 || check.frame == 345))
             std::ofstream(engineRoot / "fly.log", std::ios::app) << camera.eye.z << " " << length(camera.target - camera.eye) << "\n";
         if (check.developer && (check.frame == 190 || check.frame == 239 || check.frame == 305 || check.frame == 320)) {
@@ -3110,6 +3286,8 @@ struct Studio : entry::AppI {
             setAir(level, morning.own, air);
             air.seconds = ui::GetTime();
         }
+        if (!sim && surfaceOpen) // Surfaces that move.
+            air.seconds = ui::GetTime();
         if (parts || !ui::IsAnyItemActive()) // While editing, not at each move of a slider.
             gpu->sky(level, jobs);
         bgfx::setViewName(0, "Window");
@@ -3118,7 +3296,9 @@ struct Studio : entry::AppI {
         bgfx::setViewClear(0, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH, themed(0x0d1117) << 8 | 255);
         bgfx::touch(0);
         shareMaterials();
+        makeSurfaces();
         updatePreviews();
+        surfacePreview();
         gpu->show(Lighting::View(renderView));
         gpu->detail(detailError);
         gpu->occlusion(occlusion);
@@ -3139,17 +3319,18 @@ struct Studio : entry::AppI {
         if (sounds && parts)
             sounds->update(*parts, poses, shownCamera, paused);
         auto acting = std::exchange(cutMotions, {});
-        auto without = parts ? animations->shown(*gpu, level, parts->motions(), parts->hidden(), parts->tints()) : animations->shown(*gpu, level, acting);
+        auto without = parts ? animations->shown(*gpu, level, lookStep ? past.motions : parts->motions(), lookStep ? past.hidden : parts->hidden(), parts->tints()) : animations->shown(*gpu, level, acting);
         std::optional<Soloed> only;
         if (!sim) {
             if (soloCount != level.objects.size())
                 solo.clear();
             only.emplace(level, solo);
         }
-        gpu->sprites(parts ? parts->pictures(poses, shownCamera, vw / vh) : sprites(level, poses, shownCamera, vw / vh));
+        gpu->sprites(lookStep ? sprites(level, poses, shownCamera, vw / vh, past.hidden) : parts ? parts->pictures(poses, shownCamera, vw / vh) : sprites(level, poses, shownCamera, vw / vh));
         gpu->lamps(parts ? parts->lamps(poses) : lamps(level, poses));
         gpu->push(parts ? parts->pushing(camera.eye) : std::vector<std::array<float, 4>>{});
-        gpu->meshes(parts ? parts->meshes() : std::map<size_t, std::vector<LitVertex>>{});
+        gpu->voxels(parts ? parts->voxels() : digging ? std::map<size_t, std::shared_ptr<const Voxels>>{{size_t(diggingAt), digging}} : std::map<size_t, std::shared_ptr<const Voxels>>{});
+        gpu->meshes(parts && !lookStep ? parts->meshes() : std::map<size_t, std::vector<LitVertex>>{});
         auto post = parts ? parts->mood(level.look) : level.look;
         if (sideways) // The camera is far away, so fog would hide all.
             post.fog = 0;
@@ -3237,11 +3418,14 @@ struct Studio : entry::AppI {
             }
         settleSettings(MB_YESNO);
         stopPlayChecks();
+        stopExploring();
         unloadScripts();
         info("studio", "Exit");
         gpu.reset();
         forgetCaches();
         previewGpu.reset();
+        if (bgfx::isValid(surfaceBall))
+            bgfx::destroy(surfaceBall);
         roadRenderer.destroy();
         imguiDestroy();
         bgfx::shutdown();

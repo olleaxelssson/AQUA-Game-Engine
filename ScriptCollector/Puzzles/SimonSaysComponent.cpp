@@ -83,5 +83,5 @@ Script script({.name = "SimonSaysComponent",
                           {"starts", 1, 0, 1, true, "It begins when the player comes near this object. Else at once"},
                           {"channel", 1, 0, 64, true, "On when all rounds were right"}},
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

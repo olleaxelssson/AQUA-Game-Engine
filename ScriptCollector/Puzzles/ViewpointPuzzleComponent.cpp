@@ -44,5 +44,5 @@ Script script({.name = "ViewpointPuzzleComponent",
                           {"seconds", 1, 0, 60, false, "How long"},
                           {"channel", 1, 0, 64, true, "On after that"}},
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

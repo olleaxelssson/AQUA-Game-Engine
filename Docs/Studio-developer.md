@@ -6,7 +6,7 @@ Start AQUA.exe and open a project. The **Developer** button is in the top bar. T
 
 | Task | Control |
 | --- | --- |
-| Run commands | Press **F2**. Type **help** and press Enter. Tab completes a name. Up and Down show earlier commands. |
+| Run commands | Press **F2**. Type **help** and press Enter. While you type, a list shows the commands that fit, with their values and what they do, and then the words that a command takes. Tab completes, or click a row. Up and Down show earlier commands. |
 | Measure the frame | Press **F4**. The panel shows frame and GPU time, the GPU time of each pass and the CPU sections. **Record 600 frames** writes Studio.performance.csv in the engine folder. |
 | Find problems in a scene | Select **Scene report**. Click a problem to select its object. The report lists missing files, assets that did not load, duplicates in one place, empty groups and the triangles of each model. |
 | See one input of the lighting | Select **Render view**: base color, normals, roughness, metallic, occlusion, clay, shadow cascades, depth or wireframe. A label in the view shows the active mode. |
@@ -109,4 +109,4 @@ Use `detail` and `impostor` to control how far objects are drawn. See [Distance-
 
 ## Crash reports
 
-When AQUA stops by a fault, it writes two files in the folder `Crashes`, next to `AQUA.exe`: a text file with the fault and the end of the log, and a `.dmp` file. Open the `.dmp` file in Visual Studio to see the line. An exported game writes them next to its saved progress. The newest 10 stay. Nothing is sent. The command `crash` tries it: save first.
+When AQUA stops by a fault, it writes two files in the folder `Crashes`, next to `AQUA.exe`: a text file with the fault and the end of the log, and a `.dmp` file. Open the `.dmp` file in Visual Studio to see the line. An exported game writes them next to its saved progress. The newest 10 stay. Nothing is sent. The text file also tells what the program was doing, for example `Main was in: Frame > Components > DoorHingeComponent`: a crash in a script names the script. A fault of the graphics driver and a call of `abort` leave a report too. The commands `crash` and `crash abort` try it: save first.

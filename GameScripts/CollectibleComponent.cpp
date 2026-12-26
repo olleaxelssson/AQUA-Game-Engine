@@ -30,6 +30,7 @@ struct Code : Behaviour {
             world->send(channel, true);
     }
     std::vector<float> save() const override { return {float(taken)}; }
+    void inspect(Values& v) override { v("taken", taken); }
     void load(const std::vector<float>& v) override {
         if (v.at(0) > 0)
             take();

@@ -96,11 +96,27 @@
         std::string error;
         int seen = 0; // Frame.
     };
-    static constexpr const char* shapeNames[] = {"auto", "box", "sphere", "capsule", "hull", "mesh"};
+    static constexpr const char* shapeNames[] = {"auto", "box", "sphere", "capsule", "hull", "mesh", "parts"};
     std::map<std::string, Outline> outlines;
     const Outline& outline(const Object& o, bool wait = false) {
         auto& s = o.transform.scale;
         auto key = std::format("{} {} {} {} {}", int(o.collider), s.x, s.y, s.z, o.model);
+        Level own; // With what is below it, for Parts.
+        own.objects = {o}, own.objects[0].parent = -1;
+        if (o.collider == Collider::Parts) {
+            std::map<int, int> place{{int(&o - level.objects.data()), 0}};
+            for (int i = place.begin()->first + 1; i < int(level.objects.size()); i++)
+                if (auto it = place.find(level.objects[size_t(i)].parent); it != place.end()) {
+                    auto& part = level.objects[size_t(i)];
+                    place[i] = int(own.objects.size());
+                    own.objects.push_back(part), own.objects.back().parent = it->second;
+                    const auto m = part.transform.matrix();
+                    key += part.model + (part.visible ? "+" : "-");
+                    for (float v : m.m)
+                        key += std::format(" {:g}", v);
+                }
+            key += std::format(" {}", partsMade);
+        }
         if (auto& p = o.customShape)
             key += std::format(" {} {} {} {} {} {} {} {} {}", p->center.x, p->center.y, p->center.z,
                                p->rotation.x, p->rotation.y, p->rotation.z, p->size.x, p->size.y, p->size.z);
@@ -110,7 +126,7 @@
         const bool fresh = it == outlines.end();
         if (fresh) {
             it = outlines.try_emplace(key).first;
-            it->second.job = jobs.run([o] { return colliderEdges(o); });
+            it->second.job = jobs.run([own] { return colliderEdges(own, 0); });
         }
         auto& out = it->second;
         out.seen = ui::GetFrameCount();
@@ -174,8 +190,8 @@
         for (size_t i = 0; i < poses.size(); i++) {
             auto& o = from.objects[i];
             if (o.terrain) {
-                auto [lo, hi] = std::minmax_element(o.terrain->heights.begin(), o.terrain->heights.end());
-                out.push_back({poses[i], {0, (*lo + *hi) / 2, 0}, {o.terrain->size / 2, (*hi - *lo) / 2, o.terrain->size / 2}});
+                auto [lo, hi] = o.terrain->extent();
+                out.push_back({poses[i], {0, (lo + hi) / 2, 0}, {o.terrain->size / 2, (hi - lo) / 2, o.terrain->size / 2}});
             } else if (!o.model.empty() && o.visible) {
                 auto [it, fresh] = sizes.try_emplace(o.model);
                 if (fresh) {
@@ -232,10 +248,23 @@
         if (o.terrain && body == Body::Dynamic)
             throw std::runtime_error("Terrain cannot be dynamic");
         o.body = body;
+        if (o.model.empty()) // Only what is in a group has a shape.
+            o.collider = body == Body::None ? Collider::Auto : Collider::Parts;
         if (body != Body::Fixed)
             o.trigger = false;
         if (body == Body::Dynamic && o.collider == Collider::Mesh)
             o.collider = Collider::Hull; // Moving bodies cannot use the exact mesh.
+    }
+    bool holdsModel(int group) const {
+        const auto all = familyOf(level, group);
+        return std::ranges::any_of(all, [&](int i) { return !level.objects[size_t(i)].model.empty(); });
+    }
+    int partsMade = 0; // Rises when a number of parts changes, so that the outlines come again.
+    void cutParts(int object, int most) {
+        for (int i : familyOf(level, object))
+            if (auto& model = level.objects[size_t(i)].model; !model.empty() && !level.objects[size_t(i)].terrain)
+                partsOfModel(model, std::clamp(most, 1, ConvexParts::highest));
+        partsMade++;
     }
     void dropJoints() { // After a change of body or trigger.
         if (int n = removeInvalidJoints(level))
@@ -246,6 +275,8 @@
             throw std::runtime_error("An exact mesh needs a static body that is not a trigger");
         if (o.terrain && shape != Collider::Auto)
             throw std::runtime_error("Terrain collides with its own surface");
+        if (o.model.empty() && shape != Collider::Parts)
+            throw std::runtime_error("A group collides with the parts that are in it");
         o.customShape.reset();
         o.collider = shape;
     }
@@ -314,8 +345,8 @@
         if (!o.terrain)
             return gpu->mesh(o.model);
         auto& t = *o.terrain;
-        auto [lo, hi] = std::minmax_element(t.heights.begin(), t.heights.end());
-        return Lighting::MeshInfo{{0, (*lo + *hi) / 2, 0}, {t.size / 2, (*hi - *lo) / 2, t.size / 2}, size_t(t.cells) * t.cells * 2};
+        auto [lo, hi] = t.extent();
+        return Lighting::MeshInfo{{0, (lo + hi) / 2, 0}, {t.size / 2, (hi - lo) / 2, t.size / 2}, size_t(t.cells) * t.cells * 2};
     }
     void overlays(const std::vector<Matrix>& poses, const Camera& view) {
         aim(view);
@@ -383,6 +414,10 @@
         walkLines(poses);
         mindLines(poses);
         regionLines(poses);
+        exploredMarks();
+        if (!sim && selected >= 0 && size_t(selected) < level.objects.size())
+            if (auto* c = findComponent(level.objects[size_t(selected)], "Scatter"))
+                boxLines(poses[size_t(selected)], {}, Vec3{valueOf(*c, "wide", 20), valueOf(*c, "high", 20), valueOf(*c, "deep", 20)} * .5f, valueOf(*c, "kind", 0) > 0 ? IM_COL32(255, 120, 110, 200) : IM_COL32(120, 230, 140, 200));
         if (showLights) {
             auto toSun = unit(level.sun);
             line(view.target, view.target + toSun * 3, IM_COL32(255, 225, 120, 255), 2.5f);
@@ -406,6 +441,11 @@
                     circle(l.position + way * reach, side * r, over * r, color);
                     for (Vec3 e : {side, -side, over, -over})
                         line(l.position, l.position + way * reach + e * r, color);
+                } else if (l.type == Light::Type::Area) {
+                    const Vec3 corners[]{l.wide + l.high, l.wide - l.high, -l.wide - l.high, l.high - l.wide};
+                    for (int k = 0; k < 4; k++)
+                        line(l.position + corners[k], l.position + corners[(k + 1) % 4], color);
+                    line(l.position, l.position + way, color);
                 } else
                     line(l.position, l.position + way * 2, color, 2.5f);
                 note(l.position, i < own ? std::format("Light {}", i + 1) : "Lamp", color);
@@ -420,6 +460,7 @@
     }
 
     // --- Playing: the scene's components run on its physics. A time trial has rules of its own and no components.
+    std::optional<Recorder> recorder; // Of the level that plays. Before parts, which tell it things.
     std::optional<Components> parts; // Declared after sim, so it is destroyed first.
     std::optional<Sounds> sounds;    // While the scene plays.
     std::optional<Animations> animations{std::in_place};
@@ -501,7 +542,7 @@
             playLeft.push_back(progressOf(here, playOwn, *sim, *parts, regions ? &*regions : nullptr));
         std::optional<Progress> back;
         if (auto it = std::ranges::find(playLeft, there, &Progress::level); it != playLeft.end())
-            back = std::move(*it), playLeft.erase(it), addCopies(next, *back);
+            back = fit(next, std::move(*it)), playLeft.erase(it), addCopies(next, *back);
         walker.reset();
         regions.reset();
         sounds.reset();
@@ -536,6 +577,12 @@
         if (from)
             placeBodies(*sim, level, *from);
         parts.emplace(*sim, std::move(kept), from ? &from->own.memory : nullptr);
+        recorder.emplace(), recorder->add(*parts, camera);
+        try {
+            parts->watch(stops, stopFaults);
+        } catch (const std::exception& e) {
+            warn("studio", "No stops: {}", e.what());
+        }
         sounds.emplace(level, !automated);
         if (hasRegions(level) || parts->wishing() || (from && !from->copies.empty())) {
             rememberHome();
@@ -555,6 +602,7 @@
             message = std::format("{} components cannot run. See the console.", all - parts->running());
     }
     void playStep() {
+        lookStep.reset();
         windSeconds += clock.step;
         if (walker)
             walkStep(float(clock.step));
@@ -562,6 +610,9 @@
             parts->step(float(clock.step), nullptr);
         else
             sim->step(float(clock.step));
+        if (recorder && parts)
+            recorder->add(*parts, walker ? walkCamera() : camera);
+        playStopped();
     }
 
     // --- Walk mode: first person, inside the running simulation.
@@ -622,10 +673,30 @@
         m.keys |= (ui::GetIO().KeyShift ? PlayMoment::Run : 0) | (down(ImGuiKey_Space) ? PlayMoment::Hold : 0) | (std::exchange(walkJump, false) ? PlayMoment::Jump : 0) | (std::exchange(walkSkip, false) ? PlayMoment::Skip : 0);
         if (const auto others = partnersOf(level))
             parts->partners(still || automated ? Partners{} : pads.poll(others, level.plane != Plane::None));
-        const auto [side, up] = playMoment({*sim, *parts, *walker, flatWalker ? &*flatWalker : nullptr, walkVelocity, walkStart}, m, dt);
+        if (playWatch) {
+            if (watchAt >= playWatch->moments.size()) {
+                playWatch.reset(), paused = true;
+                message = std::format("The end of the recorded play. The player is {:.2f} m from the recorded way. Esc stops.", watchOff);
+                info("studio", "{}", message);
+                return;
+            }
+            if (auto it = playWatch->touches.find(watchAt); it != playWatch->touches.end())
+                playTouches = it->second;
+            m = playWatch->moments[watchAt++], walkYaw = m.yaw, walkPitch = m.pitch;
+        }
+        const PlayPerson who{*sim, *parts, *walker, flatWalker ? &*flatWalker : nullptr, walkVelocity, walkStart};
+        const auto [side, up] = playRecord || playWatch ? playTurn(who, {{m}, playTouches}, dt) : playMoment(who, m, dt);
         walkYaw += side, walkPitch = std::clamp(walkPitch + up, -1.45f, 1.45f);
+        if (playWatch) {
+            playTouches.clear(), followRegions(true);
+            if (watchAt % PlayRecord::rate == 0)
+                watchOff = std::max(watchOff, length(walker->feet() - playWatch->places[watchAt / PlayRecord::rate - 1]));
+        }
         if (playRecord) {
+            if (!playTouches.empty())
+                playRecord->touches[playRecord->moments.size()] = std::exchange(playTouches, {});
             playRecord->add(m, walker->feet());
+            followRegions(true);
             if (playRecord->moments.size() >= PlayRecord::most)
                 keepPlay();
         }
@@ -862,6 +933,7 @@
         stored("shafts", [](Level& l) -> auto& { return l.look.shafts; }, "Sunlight that the air shows, 0 is off");
         stored("motion_blur", [](Level& l) -> auto& { return l.look.motion; }, "Blur when the view moves, 0 to 1");
         stored("mirrors", [](Level& l) -> auto& { return l.look.mirrors; }, "Smooth things show the picture, 0 to 1");
+        stored("contact", [](Level& l) -> auto& { return l.look.contact; }, "Short shadows of the sun where things touch, 0 to 1");
         stored("ink", [](Level& l) -> auto& { return l.look.ink; }, "Dark lines around things, 0 to 1");
         stored("tones", [](Level& l) -> auto& { return l.look.tones; }, "Steps between dark and light, 0 is smooth");
         stored("grain", [](Level& l) -> auto& { return l.look.grain; }, "Film grain, 0 to 1");
@@ -897,7 +969,7 @@
         session("detail", &detailError, 0, 100, "Error of far objects in pixels, 0 draws all in full");
         session("textures", &textureQuality, 0, float(std::size(textureQualities) - 1), "Texture quality: 0 low, 1 medium, 2 high, 3 ultra");
         for (auto& o : graphicsOptions)
-            session((std::string("graphics_") + o.key).c_str(), &(graphics.*o.value), 0, 3, o.help);
+            session((std::string("graphics_") + o.key).c_str(), &(graphics.*o.value), 0, o.highest(), o.help);
         session("occlusion", &occlusion, 0, 1, "Leave out objects that are hidden behind others");
         session("plant_limit", &plantLimit, 0, float(Terrain::mostPlants), "Maximum plants per terrain for this view");
         session("grid", &showGrid, 0, 1, "Floor grid overlay");
@@ -995,6 +1067,14 @@
                            exportTo(a[0], a.size() > 1 ? a[1] : gameName());
                            print("{}", message);
                        }};
+        c["export_patch"] = {"export_patch <folder of the released game> <file>", "Make a file with what changed since an export", 2, [this](Words a) {
+                                 exportPatchTo(a[0], a[1]);
+                                 print("{}", message);
+                             }};
+        c["export_mod"] = {"export_mod <file> <name>", "Make a mod of this level, and of the folder Replace", 2, [this](Words a) {
+                               exportModTo(a[0], {a[1]}, true);
+                               print("{}", message);
+                           }};
         c["workspace"] = {"workspace <name>", "Put the panels and tools as in this workspace", 1, [this](Words a) { useWorkspace(a[0]); }};
         c["workspace_save"] = {"workspace_save <name>", "Keep the panels and tools that show now under a name", 1, [this](Words a) { saveWorkspace(a[0]); }};
         c["key"] = {"key <action> <key>", "Change a shortcut key, such as: key focus Ctrl+F", 2, [this](Words a) {
@@ -1054,13 +1134,16 @@
                          editing(), dropToFloor();
                          print("{}", message);
                      }};
-        c["collider"] = {"collider <auto|box|sphere|capsule|hull|mesh>", "Set the collision shape of the selected bodies", 1, [this, editing](Words a) {
+        c["collider"] = {"collider <auto|box|sphere|capsule|hull|mesh|parts> [most parts]", "Set the collision shape of the selected bodies", 1, [this, editing](Words a) {
                              editing();
                              auto it = std::find(std::begin(shapeNames), std::end(shapeNames), a[0]);
                              if (it == std::end(shapeNames))
                                  throw std::runtime_error("Unknown shape " + a[0]);
                              auto next = level;
                              int n = 0;
+                             if (a.size() > 1 && a[0] == "parts")
+                                 for (int i : selection)
+                                     cutParts(i, int(number(a[1])));
                              for (int i : selection)
                                  if (auto& o = next.objects.at(i); o.body != Body::None)
                                      setCollider(o, Collider(it - std::begin(shapeNames))), n++;
@@ -1147,7 +1230,7 @@
                          auto next = level;
                          int n = 0;
                          for (int i : selection)
-                             if (auto& o = next.objects.at(i); o.parent < 0 && !o.model.empty() && o.role == GameRole::None)
+                             if (auto& o = next.objects.at(i); o.parent < 0 && (!o.model.empty() || holdsModel(i)) && o.role == GameRole::None)
                                  setBody(o, kind), n++;
                          if (!n)
                              throw std::runtime_error("Select an object with a model that is not a child or a gameplay object");
@@ -1253,7 +1336,7 @@
                                   if (it == o.components.end())
                                       it = o.components.insert(it, Component{a[0], {}}), freeForPlayer(o, type);
                                   for (size_t k = 1; k < a.size(); k += 2) {
-                                      if (!type->file.empty() && a[k] == type->file.substr(1)) { // Exit level Levels/Cave.level
+                                      if (!type->file.empty() && (a[k] == "file" || a[k] == type->file.substr(1))) { // Exit level Levels/Cave.level
                                           if (!fs::is_regular_file(a[k + 1]))
                                               throw std::runtime_error("No file " + a[k + 1]);
                                           it->file = fs::absolute(a[k + 1]).lexically_normal().string();
@@ -1266,6 +1349,10 @@
                                       auto f = std::find_if(type->fields.begin(), type->fields.end(), [&](auto& x) { return x.name == a[k]; });
                                       if (f == type->fields.end())
                                           throw std::runtime_error(a[0] + " has no field " + a[k]);
+                                      if (f->kind >= ComponentType::Field::Kind::Object) {
+                                          it->words[a[k]] = a[k + 1];
+                                          continue;
+                                      }
                                       float v = number(a[k + 1]);
                                       if (!(v >= f->low && v <= f->high))
                                           throw std::runtime_error(std::format("{} is from {} to {}", f->name, f->low, f->high));
@@ -1318,6 +1405,8 @@
                            newScript(a[0]);
                            print("{}", message);
                        }};
+        c["tool"] = {"tool <name> [button]", "Open one of your own tools, or press a button in it", 1, [this](Words a) { openTool(a[0], a.size() > 1 ? a[1] : ""); }};
+        c["new_tool"] = {"new_tool <name>", "Make a C++ file with a tool for AQUA", 1, [this](Words a) { newTool(a[0]), print("{}", message); }};
         c["uncomponent"] = {"uncomponent [type]", "Remove components from the selection", 0, [this, editing](Words a) {
                                 editing();
                                 auto old = level;
@@ -1352,6 +1441,26 @@
                            editTerrain([&](Terrain& t) { t.apply(brush); });
                            print("Terrain height {:.2f}", selectedTerrain()->height(brush.x, brush.z));
                        }};
+        c["voxels"] = {"voxels <smooth|blocks> [cell] [x] [y] [z]", "Add ground that can be dug, with a box of this many meters", 1, [this, editing](Words a) {
+                           editing();
+                           if (a[0] != "smooth" && a[0] != "blocks")
+                               throw std::runtime_error("Use smooth or blocks");
+                           auto of = [&](size_t i, float otherwise) { return a.size() > i ? number(a[i]) : otherwise; };
+                           addVoxels({of(2, 64), of(3, 24), of(4, 64)}, of(1, .5f), a[0] == "blocks");
+                           print("Added ground to dig in");
+                       }};
+        c["dig"] = {"dig <dig|fill|smooth|paint> <x> <y> <z> <radius> [material 1-4]", "Change the selected ground of cells once, at a place in the world. Radius 0: one cell", 5, [this, editing](Words a) {
+                        editing();
+                        const int at = selectedVoxels();
+                        if (at < 0)
+                            throw std::runtime_error("Select an object with Voxels first");
+                        const auto how = std::ranges::find(digNames, a[0], [](const char* n) { std::string s = n; s[0] = char(std::tolower(s[0])); return s; });
+                        const float material = a.size() > 5 ? number(a[5]) : 1;
+                        if (how == std::end(digNames) || !(material >= 1 && material <= 4))
+                            throw std::runtime_error("Use dig, fill, smooth or paint, and a material of 1 to 4");
+                        const auto some = digOnce(at, Voxels::How(how - std::begin(digNames)), {number(a[1]), number(a[2]), number(a[3])}, number(a[4]), int(material) - 1);
+                        print("{:.2f} m3 changed", some[0] + some[1] + some[2] + some[3]);
+                    }};
         c["place"] = {"place <object> <x> <y> <z> <radius> <tries>", "Put copies of an object on the surfaces below a point. The settings are those of the window Place objects", 6, [this, editing](Words a) {
                           editing();
                           const float tries = number(a[5]);
@@ -1373,7 +1482,10 @@
                           editTerrain([&](Terrain& t) { t.hills(uint32_t(seed), top, width); });
                           print("Made hills");
                       }};
-        c["crash"] = {"crash", "Stop AQUA by a fault, to see that the crash report works. What is not saved is lost", 0, [](Words) {
+        c["crash"] = {"crash [abort]", "Stop AQUA by a fault, or as the graphics driver does it, to see that the crash report works. What is not saved is lost", 0, [](Words a) {
+                          ENGINE_PROFILE("the command crash");
+                          if (!a.empty())
+                              std::abort();
                           volatile int* nothing = nullptr;
                           *nothing = 1;
                       }};
@@ -1398,6 +1510,10 @@
                                 editing();
                                 print("{}", drawFlow());
                             }};
+        c["scatter"] = {"scatter", "Place the things of the selected Scatter", 0, [this, editing](Words) {
+                            editing();
+                            print("{}", scatterNow());
+                        }};
         c["slopes"] = {"slopes", "Paint the terrain by slope and height", 0, [this, editing](Words) {
                            editing();
                            editTerrain([](Terrain& t) { t.paintBySlope(); });
@@ -1482,10 +1598,49 @@
                          if (!sim)
                              togglePlay();
                      }};
-        c["stop"] = {"stop", "Stop the simulation", 0, [this](Words) {
-                         if (sim)
-                             togglePlay();
+        c["stop"] = {"stop [when <value> of <object> > <number> | when fault | list | never]", "Stop the simulation, or hold it when a value of a script passes a limit", 0, [this](Words a) {
+                         if (a.empty())
+                             return sim ? togglePlay() : void();
+                         std::string text;
+                         for (size_t i = 1; i < a.size(); i++)
+                             text += std::string(a[i]) + " ";
+                         if (a[0] == "when" && text == "fault ")
+                             setStops(stops, true);
+                         else if (a[0] == "when") {
+                             auto next = stops;
+                             next.push_back(Stop::parse(text));
+                             setStops(std::move(next), stopFaults);
+                         } else if (a[0] == "never")
+                             setStops({}, false);
+                         else if (a[0] != "list")
+                             throw std::runtime_error("Use when, list or never");
+                         for (auto& s : stops)
+                             print("Stop when {}", s.text());
+                         print("{}", stopFaults ? "Stop when a script throws" : stops.empty() ? "No stops" : "Scripts that throw do not stop the time");
                      }};
+        c["values"] = {"values [name] [number]", "The values that the scripts of the selected object show, or change one", 0, [this](Words a) {
+                           if (!parts || selected < 0)
+                               throw std::runtime_error("Play the scene and select an object");
+                           for (size_t k = 0; k < level.objects[size_t(selected)].components.size(); k++)
+                               for (auto value : parts->values(size_t(selected), k)) {
+                                   if (!a.empty() && value.name != a[0])
+                                       continue;
+                                   if (a.size() > 1)
+                                       value.now.x = number(a[1]), changeValue(k, value);
+                                   print("{} {} = {}", level.objects[size_t(selected)].components[k].type, value.name, value.kind == Value::Kind::Words ? value.words : value.kind == Value::Kind::Place ? std::format("{:g} {:g} {:g}", value.now.x, value.now.y, value.now.z) : std::format("{:g}", value.now.x));
+                               }
+                       }};
+        c["costs"] = {"costs [steps]", "What each type of component costs in one step", 0, [this](Words a) {
+                          if (!parts)
+                              throw std::runtime_error("Use play first");
+                          const int steps = a.empty() ? 120 : int(std::clamp(number(a[0]), 1.f, 10000.f));
+                          parts->measure(true), parts->costs();
+                          for (int i = 0; i < steps; i++)
+                              playStep();
+                          for (auto& c : parts->costs())
+                              print("{} x {}: {:.3f} ms, worst {:.3f}", c.type, c.count, c.mean, c.worst);
+                          parts->measure(performanceOpen);
+                      }};
         c["step"] = {"step [n]", "Pause and advance n physics steps", 0, [this](Words a) {
                          if (!sim || (walker && !flatWalker && !needsPlayer()))
                              throw std::runtime_error("Use play first");
@@ -1493,10 +1648,21 @@
                          if (!(n >= 1 && n <= 10000))
                              throw std::runtime_error("Use 1 to 10000 steps");
                          paused = true;
-                         for (int i = 0; i < int(n); i++)
+                         paused = false;
+                         for (int i = 0; i < int(n) && !paused; i++) // A stop ends it.
                              playStep();
+                         paused = true, followAir();
                      }};
-        c["poses"] = {"poses <file>", "Write where the objects are", 1, [this](Words a) { writePoses(a[0], level, sim ? sim->matrices() : level.matrices()); }};
+        c["poses"] = {"poses <file>", "Write where the objects are", 1, [this](Words a) { writePoses(a[0], level, lookStep ? framePoses : sim ? sim->matrices() : level.matrices()); }};
+        c["look_back"] = {"look_back <seconds>", "Show how all was that long ago. 0: now", 1, [this](Words a) {
+                              if (!recorder || recorder->empty())
+                                  throw std::runtime_error("Play the game first");
+                              const float ago = number(a[0]) * 60;
+                              if (!(ago >= 0))
+                                  throw std::runtime_error("Use 0 seconds or more");
+                              lookAt(recorder->last() - std::min(size_t(ago + .5f), recorder->last() - recorder->first()));
+                              print("Step {} of {}", lookStep.value_or(recorder->last()), recorder->last());
+                          }};
         c["maker"] = {"maker <file>", "Open a sound or a material that was made here, with its sliders", 1, [this](Words a) { openMade(fs::absolute(std::string(a[0])).string()); }};
         c["playtest"] = {"playtest record [name] | stop | check [name]", "Record play, save it, or check that recordings still go the same way", 1, [this](Words a) {
                              if (a[0] == "record") {
@@ -1515,6 +1681,18 @@
                              else
                                  throw std::runtime_error("Use record, stop or check");
                          }};
+        c["explore"] = {"explore [players] [minutes]", "Test players look for faults in the scene", 0, [this](Words a) {
+                            if (!a.empty())
+                                explorePlayers = std::clamp(int(number(a[0])), 1, 16);
+                            if (a.size() > 1)
+                                exploreMinutes = std::clamp(number(a[1]), 1.f, 600.f);
+                            explorerOpen = true, startExploring();
+                            print("{}", message);
+                        }};
+        c["movie"] = {"movie <seconds> [recording]", "Make an MP4 of the scene from its start, or of a recorded play", 1, [this](Words a) {
+                          makeMovie(a.size() > 1 ? std::string(a[1]) : fs::path(file).stem().string(), std::clamp(number(a[0]), .1f, 3600.f), a.size() > 1 ? projectRoot() / "Playtests" / (std::string(a[1]) + ".play") : fs::path{});
+                          print("{}", message);
+                      }};
         c["walk"] = {"walk", "Walk through the scene", 0, [this](Words) { walk(); }};
         c["save"] = {"save", "Save the scene", 0, [this, editing](Words) {
                          editing(), save(file);
@@ -1522,12 +1700,37 @@
                      }};
         c["undo"] = {"undo", "Undo the last change", 0, [this, editing](Words) { editing(), travel(undo, redo); }};
         c["redo"] = {"redo", "Redo", 0, [this, editing](Words) { editing(), travel(redo, undo); }};
+        c["check"] = {"check", "Check all levels of the project", 0, [this](Words) {
+                          startCheck();
+                          print("The check runs");
+                      }};
+        c["compare"] = {"compare <level file>", "Show what differs between this scene and a file", 1, [this](Words a) {
+                            compareWith(a[0]);
+                            print("{} differences", differences.size());
+                            for (auto& d : differences)
+                                print("  {}", d.name);
+                        }};
+        c["rename"] = {"rename <new name>", "Rename the selected object. Links by name follow", 1, [this, editing](Words a) {
+                           editing();
+                           auto old = level;
+                           level.objects.at(size_t(selected)).name = a[0];
+                           tellRenamed(selected, old.objects[size_t(selected)].name);
+                           history(std::move(old));
+                           print("{}", message);
+                       }};
         c["report"] = {"report", "Check the scene for problems", 0, [this](Words) {
                            inspectScene();
                            reportOpen = true;
                            print("{} objects, {} triangles, {} problems", level.objects.size(), report.triangles, report.problems.size());
                            for (auto& p : report.problems)
                                print("{}", p.text);
+                       }};
+        c["timeline"] = {"timeline [file]", "Show what each thread did in each frame, or save it for chrome://tracing", 0, [this](Words a) { a.empty() ? void(timelineOpen = true) : saveTimeline(a[0]); }};
+        c["memory"] = {"memory [rows]", "What uses the most memory", 0, [this](Words a) {
+                           const auto all = memoryNow();
+                           for (size_t i = 0; i < std::min(all.size(), a.empty() ? size_t(10) : size_t(std::max(number(a[0]), 1.f))); i++)
+                               print("{:9} {:9} {} {}", sizeWords(all[i].bytes), all[i].card ? "card" : "computer", all[i].kind, fs::path(all[i].name).filename().string());
+                           print("All of AQUA: {}", sizeWords(processBytes()));
                        }};
         c["performance"] = {"performance", "Show frame timings", 0, [this](Words) { performanceOpen = true; }};
         c["record"] = {"record [frames]", "Write frame timings to a CSV file", 0, [this](Words a) {
@@ -1592,8 +1795,129 @@
         std::erase_if(all, [](auto& e) { return e.channel != "command"; });
         return all;
     }
+    struct Tip {
+        std::string text, shown, help; // text: for the last word of the line. Empty: only to read.
+    };
+    std::vector<Tip> tips;     // For the line that is typed.
+    std::string tipsFor;
+    bool tipsHeld = false;     // The mouse is over them: a click takes the keyboard from the line.
+    bool commandAtEnd = false; // After a click: go on after the text, without a selection.
+    // What can follow: the commands and settings with this start, then those with it elsewhere, or the choices of a word that a command takes.
+    std::vector<Tip> commandTips(const std::string& line) {
+        std::vector<Tip> out;
+        size_t start = 0, word = 0; // Of the last word, and which it is.
+        bool quoted = false;
+        for (size_t i = 0; i < line.size(); i++)
+            if (line[i] == '"')
+                quoted = !quoted;
+            else if (line[i] == ' ' && !quoted) {
+                word += i > start, start = i + 1;
+            }
+        std::string typedNow = line.substr(start);
+        std::erase(typedNow, '"');
+        const auto commands = commandTable();
+        const auto settings = settingsTable();
+        auto fits = [&](const std::string& name) { return matches(name, typedNow.c_str()) ? (matches(name.substr(0, typedNow.size()), typedNow.c_str()) ? 1 : 2) : 0; };
+        if (!word) {
+            if (typedNow.empty())
+                return out;
+            std::vector<Tip> later;
+            for (auto& [name, x] : commands)
+                if (int how = fits(name))
+                    (how == 1 ? out : later).push_back({name, x.usage, x.help});
+            for (auto& [name, x] : settings)
+                if (int how = fits(name))
+                    (how == 1 ? out : later).push_back({name, std::format("{} = {}", name, x.get()), x.help});
+            out.insert(out.end(), later.begin(), later.end());
+            return out;
+        }
+        const auto name = line.substr(0, line.find(' '));
+        if (auto s = settings.find(name); s != settings.end())
+            return {{"", std::format("{} = {}", name, s->second.get()), s->second.help}};
+        const auto c = commands.find(name);
+        if (c == commands.end())
+            return out;
+        out.push_back({"", c->second.usage, c->second.help});
+        std::string takes; // This word in the usage: between < and >, or [ and ].
+        const std::string usage = c->second.usage;
+        size_t at = 0;
+        for (size_t k = 0; k < word && at != usage.npos; k++)
+            if (at = usage.find_first_of("<[", at); at != usage.npos) {
+                const size_t end = usage.find(usage[at] == '<' ? '>' : ']', at);
+                takes = usage.substr(at + 1, end - at - 1), at = end;
+            }
+        if (at == usage.npos || takes.find(' ') != std::string::npos)
+            return out;
+        std::set<std::string> choices;
+        std::istringstream options(takes);
+        const bool several = takes.find('|') != std::string::npos;
+        for (std::string one; std::getline(options, one, '|');)
+            if (one == "object" || (one == "name" && (name == "select" || name == "parent" || name == "joint")))
+                for (auto& o : level.objects)
+                    choices.insert(o.name);
+            else if (one == "type")
+                for (auto& t : componentTypes())
+                    choices.insert(t.name);
+            else if (several && one != "name" && one != "file" && one != "percent" && one != "number" && one.find('-') == std::string::npos && one.find(':') == std::string::npos)
+                choices.insert(one);
+        for (int how : {1, 2})
+            for (auto& one : choices)
+                if (one != typedNow && fits(one) == how)
+                    out.push_back({(one.find(' ') != std::string::npos) ? '"' + one + '"' : one, one, ""});
+        return out;
+    }
+    void takeTip(const Tip& tip) {
+        std::string line = commandText;
+        size_t start = 0;
+        bool quoted = false;
+        for (size_t i = 0; i < line.size(); i++)
+            if (line[i] == '"')
+                quoted = !quoted;
+            else if (line[i] == ' ' && !quoted)
+                start = i + 1;
+        snprintf(commandText, sizeof(commandText), "%s%s ", line.substr(0, start).c_str(), tip.text.c_str());
+        focusCommand = commandAtEnd = true;
+    }
+    void commandTipList(ImVec2 below, float width) { // Above the line.
+        constexpr size_t most = 8;
+        const float s = scaleFactor();
+        ui::SetNextWindowPos({below.x, below.y - 4 * s}, ImGuiCond_Always, {0, 1});
+        ui::SetNextWindowSizeConstraints({width, 0}, {width, FLT_MAX});
+        if (ui::Begin("##command tips", nullptr, ImGuiWindowFlags_Tooltip | ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_AlwaysAutoResize)) {
+            auto* d = ui::GetWindowDrawList();
+            for (size_t i = 0; i < std::min(tips.size(), most); i++) {
+                const auto p = ui::GetCursorScreenPos();
+                const float room = ui::GetContentRegionAvail().x;
+                ui::PushID(int(i));
+                if (tips[i].text.empty())
+                    ui::Dummy({room, ui::GetTextLineHeight()});
+                else if (ui::Selectable("##tip", false, ImGuiSelectableFlags_SelectOnClick))
+                    takeTip(Tip(tips[i]));
+                ui::PopID();
+                check.mark("tip " + tips[i].text);
+                ui::PushFont(ImGui::Font::Mono, 14);
+                const float wide = ui::CalcTextSize(tips[i].shown.c_str()).x;
+                ui::RenderTextEllipsis(d, p, {p.x + room, p.y + ui::GetTextLineHeight()}, p.x + room, tips[i].shown.c_str(), nullptr, nullptr);
+                ui::PopFont();
+                if (const float left = p.x + std::max(wide + 16 * s, room * .4f); left < p.x + room && !tips[i].help.empty()) {
+                    ui::PushStyleColor(ImGuiCol_Text, ui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+                    ui::RenderTextEllipsis(d, {left, p.y}, {p.x + room, p.y + ui::GetTextLineHeight()}, p.x + room, tips[i].help.c_str(), nullptr, nullptr);
+                    ui::PopStyleColor();
+                }
+            }
+            if (tips.size() > most)
+                ui::TextDisabled("%d more", int(tips.size() - most));
+            tipsHeld = ui::IsWindowHovered();
+        }
+        ui::End();
+    }
     static int commandEdit(ImGuiInputTextCallbackData* data) {
         auto& s = *static_cast<Studio*>(data->UserData);
+        if (data->EventFlag == ImGuiInputTextFlags_CallbackAlways) {
+            if (std::exchange(s.commandAtEnd, false))
+                data->CursorPos = data->SelectionStart = data->SelectionEnd = data->BufTextLen;
+            return 0;
+        }
         auto put = [&](const std::string& text) {
             data->DeleteChars(0, data->BufTextLen);
             data->InsertChars(0, text.c_str());
@@ -1607,6 +1931,15 @@
             put(s.recall < 0 ? "" : s.typed[s.recall]);
         } else if (data->EventFlag == ImGuiInputTextFlags_CallbackCompletion) {
             std::string start(data->Buf, data->BufTextLen), common;
+            if (start.find(' ') != std::string::npos) { // A word that the command takes. The list shows them.
+                const auto all = s.commandTips(start);
+                if (const auto first = std::ranges::find_if(all, [](auto& t) { return !t.text.empty(); }); first != all.end()) {
+                    snprintf(s.commandText, sizeof(s.commandText), "%s", start.c_str());
+                    s.takeTip(*first);
+                    put(s.commandText);
+                }
+                return 0;
+            }
             std::vector<std::string> fits;
             for (auto& [name, x] : s.commandTable())
                 if (name.starts_with(start))
@@ -1646,7 +1979,7 @@
             ui::PushFont(ImGui::Font::Mono, 14);
             ui::PushTextWrapPos(0);
             if (lines.size() == cleared)
-                ui::TextDisabled("Type help and press Enter. Tab completes a name.");
+                ui::TextDisabled("Type help and press Enter. Tab completes a word.");
             for (size_t i = cleared; i < lines.size(); i++)
                 ui::TextColored(rgb(lines[i].severity == Severity::Error ? 0xff7066 : lines[i].text.starts_with("> ") ? 0xe4eaf2 : 0xa1afbf), "%s", lines[i].text.c_str());
             ui::PopTextWrapPos();
@@ -1657,8 +1990,10 @@
             if (std::exchange(focusCommand, false))
                 ui::SetKeyboardFocusHere();
             ui::SetNextItemWidth(-1);
+            const auto corner = ui::GetCursorScreenPos();
+            const float width = ui::GetContentRegionAvail().x;
             if (searchBox("##line", "Command", commandText, sizeof(commandText),
-                          ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackHistory | ImGuiInputTextFlags_CallbackCompletion, "terminal", commandEdit)) {
+                          ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackHistory | ImGuiInputTextFlags_CallbackCompletion | ImGuiInputTextFlags_CallbackAlways, "terminal", commandEdit)) {
                 std::string text = commandText;
                 commandText[0] = 0;
                 recall = -1;
@@ -1669,6 +2004,10 @@
                 }
             }
             check.mark("command line");
+            if (tipsFor != commandText)
+                tips = commandTips(tipsFor = commandText);
+            if (!tips.empty() && (ui::IsItemActive() || focusCommand || std::exchange(tipsHeld, false)))
+                commandTipList(corner, width);
         }
         ui::End();
         if (!pendingCommand.empty())
@@ -1721,7 +2060,7 @@
                 print("Recording finished");
             }
         }
-        uint32_t wanted = performanceOpen ? debug | BGFX_DEBUG_PROFILER : debug & ~uint32_t(BGFX_DEBUG_PROFILER);
+        uint32_t wanted = performanceOpen || timelineOpen ? debug | BGFX_DEBUG_PROFILER : debug & ~uint32_t(BGFX_DEBUG_PROFILER);
         if (wanted != debug)
             bgfx::setDebug(debug = wanted); // GPU times for each pass cost a little, so only while shown.
     }
@@ -1780,7 +2119,7 @@
             if (levelsOpen) { // As the player of a game sees it. Not saved with the level.
                 for (auto& o : graphicsOptions) {
                     int& now = graphics.*o.value;
-                    slider((std::string("##graphics ") + o.key).c_str(), &now, 0, 3, (std::string(o.label) + "  " + o.levels[now]).c_str(), ImGuiSliderFlags_AlwaysClamp);
+                    slider((std::string("##graphics ") + o.key).c_str(), &now, 0, o.highest(), (std::string(o.label) + "  " + o.levels[now]).c_str(), ImGuiSliderFlags_AlwaysClamp);
                     ui::SetItemTooltip("%s: %s", o.label, o.help);
                 }
                 if (flatButton("Back to normal##graphics"))
@@ -1822,6 +2161,11 @@
                 }
                 ui::EndTable();
             }
+            if (section("Scripts in play"))
+                scriptCosts();
+            else if (parts)
+                parts->measure(false);
+            check.mark("script costs");
             if (section("CPU sections", true) && ui::BeginTable("sections", 3, ImGuiTableFlags_RowBg)) {
                 ui::TableSetupColumn("Section", ImGuiTableColumnFlags_WidthStretch);
                 ui::TableSetupColumn("ms", ImGuiTableColumnFlags_WidthFixed, 60 * s);
@@ -1938,7 +2282,7 @@
             if (section("Contents", true)) {
                 if (ui::BeginTable("contents", 2, ImGuiTableFlags_RowBg)) {
                     for (auto& [name, value] : {std::pair{"Objects", spaced(level.objects.size())}, {"Triangles", spaced(report.triangles)}, {"Textures", spaced(report.textures)},
-                                                {"Bodies", spaced(report.bodies)}, {"Lights", std::format("{} of 16", level.lights.size())}}) {
+                                                {"Bodies", spaced(report.bodies)}, {"Lights", std::format("{} of 128", level.lights.size())}}) {
                         ui::TableNextRow();
                         ui::TableNextColumn();
                         ui::TextUnformatted(name);
@@ -2023,6 +2367,9 @@
             if (ui::MenuItem("Command line", keyFor("commands").c_str(), commandOpen))
                 commandOpen ? void(commandOpen = false) : openCommands();
             check.mark("open command line");
+            if (ui::MenuItem("Timeline", nullptr, timelineOpen))
+                timelineOpen = !timelineOpen;
+            check.mark("timeline");
             if (ui::MenuItem("Performance", keyFor("performance").c_str(), performanceOpen))
                 performanceOpen = !performanceOpen;
             check.mark("open performance");
@@ -2032,9 +2379,18 @@
                     reportOpen = !reportOpen;
                 };
             check.mark("open report");
+            if (ui::MenuItem("Check the project", nullptr, checkOpen))
+                checkOpen = !checkOpen;
+            check.mark("open check");
+            if (ui::MenuItem("Compare scenes", nullptr, compareOpen))
+                compareOpen = !compareOpen;
+            check.mark("open compare");
             if (ui::MenuItem("Recorded play", nullptr, playtestOpen))
                 playtestOpen = !playtestOpen;
             check.mark("recorded play");
+            if (ui::MenuItem("Test players", nullptr, explorerOpen))
+                explorerOpen = !explorerOpen;
+            check.mark("test players");
             if (ui::MenuItem("Take screenshot"))
                 run = [this] { screenshot(""); };
             ui::Separator();

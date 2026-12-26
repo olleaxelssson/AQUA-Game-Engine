@@ -29,5 +29,5 @@ struct Code : Behaviour {
 Script script({.name = "RandomStartComponent",
                .help = "The player begins at one of some objects, another one each time. Text: the names of those objects",
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

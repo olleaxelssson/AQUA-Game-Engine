@@ -173,6 +173,7 @@
             ui::SetScrollFromPosY(p.y - ui::GetWindowPos().y, .3f);
     }
     // A row of the Inspector: its name at the left, and the next item in the rest of the row.
+    inline static ImRect rowLabel; // Of the last one.
     static void field(const char* name, float share = .37f) {
         const float left = ui::GetCursorStartPos().x, right = ui::GetCursorPosX() + ui::GetContentRegionAvail().x;
         const float column = std::floor(left + (right - left) * share);
@@ -182,11 +183,12 @@
         ui::PushClipRect(p, {p.x + column - ui::GetCursorPosX() - 4, p.y + ui::GetFrameHeight()}, true);
         ui::TextDisabled("%s", name);
         ui::PopClipRect();
+        rowLabel = {p, {p.x + column - ui::GetCursorStartPos().x, p.y + ui::GetFrameHeight()}};
         ui::SameLine(column);
         ui::SetNextItemWidth(-1);
     }
-    // A row of three numbers with the colors of the axes. each: after every number.
-    static bool axes(const char* name, float* v, float speed, float low = 0, float high = 0, const char* format = "%.2f", const std::function<void(int)>& each = {}) {
+    // A row of three numbers with the colors of the axes. first and each: before and after every number.
+    static bool axes(const char* name, float* v, float speed, float low = 0, float high = 0, const char* format = "%.2f", const std::function<void(int)>& each = {}, const std::function<void(int)>& first = {}) {
         field(name);
         ui::PushID(name);
         bool edited = false;
@@ -196,6 +198,8 @@
                 ui::SameLine();
             ui::PushID(i);
             ui::SetNextItemWidth(width);
+            if (first)
+                first(i);
             edited |= ui::DragFloat("##value", v + i, speed, low, high, format, low < high ? ImGuiSliderFlags_AlwaysClamp : 0);
             const auto a = ui::GetItemRectMin(), b = ui::GetItemRectMax();
             static constexpr unsigned colors[]{0xff9090, 0x82ddb1, 0x87beff};
@@ -235,7 +239,7 @@
     // A slider that fills up to its value.
     static bool filled(const char* id, ImGuiDataType type, void* value, const void* low, const void* high, const char* format, ImGuiSliderFlags flags) {
         format = named(format);
-        const bool typing = ui::TempInputIsActive(ui::GetID(id));
+        const bool typing = ui::TempInputIsActive(ui::GetID(id)) || ui::GetCurrentContext()->CurrentItemFlags & ImGuiItemFlags_MixedValue; // Then "-" is all there is to show.
         for (auto c : {ImGuiCol_SliderGrab, ImGuiCol_SliderGrabActive, ImGuiCol_Text})
             ui::PushStyleColor(c, c == ImGuiCol_Text && typing ? ui::GetStyleColorVec4(c) : ImVec4{});
         const bool edited = ui::SliderScalar(id, type, value, low, high, format, flags);

@@ -38,7 +38,8 @@ struct Scenery {
     std::vector<Triangle> triangles;
     std::vector<Look> looks;
     std::vector<Node> nodes;
-    Scenery(const Level& level, std::span<const Matrix> poses, RoomFiles& files) {
+    Scenery(const Level& level, std::span<const Matrix> poses, RoomFiles& files, const Room& room) {
+        const float reach = room.outdoors ? 100 : INFINITY; // What is farther away shades and lights hardly anything there.
         auto& [meshes, means] = files;
         auto mean = [&](const std::string& texture) {
             auto [it, fresh] = means.try_emplace(texture, Color{1, 1, 1});
@@ -60,7 +61,7 @@ struct Scenery {
             Color base = o.material.color * (1 - o.material.metallic);
             try {
                 if (o.terrain) {
-                    ground = o.terrain->mesh();
+                    ground = o.terrain->coarse(256).mesh();
                     base = o.terrain->layers[0].color * mean(o.terrain->layers[0].texture); // shortcut: one color for the whole field.
                 } else if (path)
                     ground = pathMesh(level, poses, i), base = base * mean(o.material.texture);
@@ -77,6 +78,13 @@ struct Scenery {
             for (size_t k = 0; k + 2 < mesh->size(); k += 3) {
                 auto* v = &(*mesh)[k];
                 const Vec3 a = through(v[0].pos, pose), b = through(v[1].pos, pose), c = through(v[2].pos, pose);
+                bool near = true;
+                for (int axis = 0; axis < 3 && near; axis++) {
+                    const float x = (&a.x)[axis], y = (&b.x)[axis], z = (&c.x)[axis];
+                    near = std::max({x, y, z}) > (&room.low.x)[axis] - reach && std::min({x, y, z}) < (&room.high.x)[axis] + reach;
+                }
+                if (!near)
+                    continue;
                 Vec3 normal = cross(b - a, c - a);
                 if (!(dot(normal, normal) > 1e-16f))
                     continue;
@@ -150,6 +158,7 @@ struct Scenery {
         return hit;
     }
 };
+int cellsOf(float size, float spacing, int axis) { return std::clamp(int(std::ceil(size / std::max(spacing, .1f))), 1, axis == 1 ? 12 : 24); }
 Vec3 directionOf(float u, float v) { // As equirect() in lit.sh.
     const float turn = (u - .5f) * 2 * pi, down = v * pi;
     return {std::sin(down) * std::cos(turn), std::cos(down), std::sin(down) * std::sin(turn)};
@@ -163,8 +172,17 @@ std::vector<Room> roomsOf(const Level& level, std::span<const Matrix> poses, Vec
         if (auto* c = findComponent(level.objects[i], "RoomLight")) {
             auto& m = poses[i].m;
             const Vec3 half{(std::abs(m[0]) + std::abs(m[4]) + std::abs(m[8])) / 2, (std::abs(m[1]) + std::abs(m[5]) + std::abs(m[9])) / 2, (std::abs(m[2]) + std::abs(m[6]) + std::abs(m[10])) / 2}, middle{m[12], m[13], m[14]};
-            if (std::min({half.x, half.y, half.z}) > .01f)
-                rooms.push_back({i, middle - half, middle + half, valueOf(*c, "spacing", 1), valueOf(*c, "reflections", 1) > 0, valueOf(*c, "strength", 1)});
+            if (std::min({half.x, half.y, half.z}) <= .01f)
+                continue;
+            const bool outdoors = valueOf(*c, "outdoors", 0) > 0;
+            Vec3 at = middle;
+            if (outdoors) // In steps, so that the light is made again only now and then.
+                for (int k = 0; k < 3; k++) {
+                    const int cells = cellsOf(2 * (&half.x)[k], valueOf(*c, "spacing", 1), k);
+                    const float step = 2 * (&half.x)[k] / float(cells) * float(std::max(1, cells / 8)); // The points stay in place.
+                    (&at.x)[k] = std::round((&eye.x)[k] / step) * step;
+                }
+            rooms.push_back({i, at - half, at + half, valueOf(*c, "spacing", 1), !outdoors && valueOf(*c, "reflections", 1) > 0, valueOf(*c, "strength", 1), outdoors});
         }
     auto away = [&](const Room& r) {
         const Vec3 d{std::max({r.low.x - eye.x, eye.x - r.high.x, 0.f}), std::max({r.low.y - eye.y, eye.y - r.high.y, 0.f}), std::max({r.low.z - eye.z, eye.z - r.high.z, 0.f})};
@@ -209,12 +227,12 @@ uint64_t roomState(const Room& room, const Level& level, std::span<const Matrix>
 }
 RoomLight lightRoom(const Room& room, const Level& level, std::span<const Matrix> poses, std::span<const Light> lights, const Environment& sky, RoomFiles& files) {
     ENGINE_PROFILE("Light in a room");
-    const Scenery scene(level, poses, files);
+    const Scenery scene(level, poses, files, room);
     RoomLight out;
     const Vec3 size = room.high - room.low;
     size_t count = 1;
     for (int k = 0; k < 3; k++)
-        out.size[k] = std::clamp(int(std::ceil((&size.x)[k] / std::max(room.spacing, .1f))), 1, k == 1 ? 12 : 24), count *= size_t(out.size[k]);
+        out.size[k] = cellsOf((&size.x)[k], room.spacing, k), count *= size_t(out.size[k]);
     const Vec3 cell{size.x / float(out.size[0]), size.y / float(out.size[1]), size.z / float(out.size[2])};
     auto place = [&](size_t i) { // The middles of the cells, so none is in a wall.
         const int x = int(i) % out.size[0], y = int(i) / out.size[0] % out.size[1], z = int(i) / out.size[0] / out.size[1];
@@ -238,7 +256,7 @@ RoomLight lightRoom(const Room& room, const Level& level, std::span<const Matrix
                     const float f = std::clamp(1 - std::pow(away / l.range, 4.f), 0.f, 1.f);
                     part *= f * f;
                 }
-                if (l.type == Light::Type::Spot)
+                if (l.type == Light::Type::Spot || l.type == Light::Type::Area)
                     part *= std::clamp((-dot(way, unit(l.direction)) - std::cos(l.outer)) / std::max(std::cos(l.inner) - std::cos(l.outer), 1e-4f), 0.f, 1.f);
             }
             if (const float c = dot(n, way); c > 0 && part * c > 1e-4f && open(p, way, away - .02f)) // The lamp's own shade can be there.

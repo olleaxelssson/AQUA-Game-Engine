@@ -38,5 +38,5 @@ Script script({.name = "LootVacuumComponent",
                .fields = {{"reach", 4, .1f, 1000, false, "Meters"},
                           {"speed", 8, .1f, 1000, false, "Meters per second"}},
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

@@ -12,6 +12,34 @@ struct Waves {
     float at(float x, float z, double seconds) const; // Over the surface at rest.
 };
 Matrix waterPlace(const Matrix& pose); // The surface is the top of the object's box: this has its middle.
+// Rings on one water, in a square around the player: the wave equation on a grid. As Tracks, the map repeats, so nothing moves in
+// it when the player walks. At its edge the waves die out.
+class Ripples {
+  public:
+    static constexpr int cells = 192;
+    static constexpr float cell = .25f, width = cells * cell, speed = 3; // Meters, and meters per second.
+    explicit Ripples(size_t object, Vec3 middle);
+    void center(Vec3 at);
+    // Something at the surface that moves: water goes down below what falls into it, and up in front of what swims.
+    void push(Vec3 at, float radius, Vec3 velocity, float seconds);
+    void step(float seconds);
+    void look(int count, const std::function<bool(float x, float z)>& blocked); // The next cells: is something in the water there?
+    float at(float x, float z) const { return sample(height, x, z); } // Over the other waves.
+    float rise(float x, float z) const { return sample(rises, x, z); } // Meters per second.
+    float middleX() const { return float(firstX + cells / 2) * cell; }
+    float middleZ() const { return float(firstZ + cells / 2) * cell; }
+    size_t object;            // The one with the Water.
+    std::vector<float> height; // In rows along x.
+    uint32_t version = 0;     // Another number when the heights are others.
+
+  private:
+    float sample(const std::vector<float>& of, float x, float z) const;
+    void edges();
+    std::vector<float> rises, open; // open: 0 where something still stands in the water.
+    std::array<float, cells> keepX, keepZ;
+    int firstX, firstZ, next = 0;
+    bool calm = true;
+};
 // How high the surface is at a place. No value: that is beside the water, or deeper than its box.
 std::optional<float> waterOver(const Component& water, const Matrix& pose, Vec3 at, double seconds);
 // The current of a Water. Its picture shows the water from above: red goes along the object's x, green along its z, and 128 is still.

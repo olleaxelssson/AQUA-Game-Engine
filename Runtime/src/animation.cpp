@@ -683,13 +683,20 @@ std::optional<Level> Animations::shown(Lighting& gpu, const Level& level, const 
     for (auto i : hidden)
         shown.objects[i].visible = false;
     if (!tints.empty())
-        for (size_t i = 0; i < shown.objects.size(); i++)
+        for (size_t i = 0; i < shown.objects.size(); i++) {
+            auto& m = shown.objects[i].material;
+            float Material::*const dials[]{&Material::dial1, &Material::dial2, &Material::dial3, &Material::dial4};
+            bool painted = false, set[4]{}; // The nearest one wins.
             for (int k = int(i); k >= 0; k = shown.objects[k].parent)
                 if (auto it = tints.find(size_t(k)); it != tints.end()) {
-                    auto& m = shown.objects[i].material;
-                    m.color = mix(m.color, it->second.color, it->second.part), m.emissive = m.emissive + it->second.color * it->second.glow;
-                    break;
+                    auto& t = it->second;
+                    if (t.paints && !std::exchange(painted, true))
+                        m.color = mix(m.color, t.color, t.part), m.emissive = m.emissive + t.color * t.glow;
+                    for (size_t n = 0; n < 4; n++)
+                        if (t.dials[n] && !std::exchange(set[n], true))
+                            m.*dials[n] = *t.dials[n];
                 }
+        }
     bool loaded = false;
     struct Posed {
         std::vector<Matrix> nodes;

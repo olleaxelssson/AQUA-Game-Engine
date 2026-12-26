@@ -1,6 +1,7 @@
 #include <engine/brain.hpp>
 #include <engine/flat.hpp>
 #include <engine/surface.hpp>
+#include <engine/voxels.hpp>
 #include <engine/math.hpp>
 #include <engine/studio.hpp>
 #include <Jolt/Jolt.h>
@@ -18,6 +19,7 @@
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
 #include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
 #include <Jolt/Physics/Collision/Shape/CylinderShape.h>
+#include <Jolt/Physics/Collision/Shape/MutableCompoundShape.h>
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 #include <Jolt/Physics/Collision/ObjectLayerPairFilterMask.h>
 #include <Jolt/Physics/Collision/BroadPhase/BroadPhaseLayerInterfaceMask.h>
@@ -156,6 +158,54 @@ void setDrives(JPH::SixDOFConstraint& c, const std::array<JointAxis, 6>& axes) {
     c.SetTargetPositionCS({place[0], place[1], place[2]}), c.SetTargetVelocityCS({speed[0], speed[1], speed[2]});
     c.SetTargetOrientationCS(JPH::Quat::sEulerAngles({place[3], place[4], place[5]})), c.SetTargetAngularVelocityCS({speed[3], speed[4], speed[5]});
 }
+// The corners of each convex part of the object and of what is below it, from the body without its scale.
+std::vector<JPH::Array<JPH::Vec3>> solidParts(const Object& o, const Level* level, size_t at) {
+    std::vector<JPH::Array<JPH::Vec3>> out;
+    auto add = [&](const std::string& model, const Matrix* local) {
+        for (auto& part : partsOfModel(model)->parts) {
+            auto& points = out.emplace_back();
+            for (auto p : part) {
+                const auto q = local ? bx::mul(bx::Vec3{p.x, p.y, p.z}, local->m) : bx::Vec3{p.x, p.y, p.z};
+                points.push_back(JPH::Vec3(q.x, q.y, q.z) * j(o.transform.scale));
+            }
+        }
+    };
+    if (!o.model.empty())
+        add(o.model, nullptr);
+    std::map<int, Matrix> below;
+    for (size_t i = at + 1; level && i < level->objects.size(); i++) {
+        auto& part = level->objects[i];
+        const auto above = below.find(part.parent);
+        if (!part.visible || (part.parent != int(at) && above == below.end()))
+            continue;
+        auto local = part.transform.matrix();
+        if (above != below.end())
+            bx::mtxMul(local.m, part.transform.matrix().m, above->second.m);
+        below[int(i)] = local;
+        if (!part.model.empty() && !part.terrain && !followsPath(part) && part.model.find("#pose") == std::string::npos)
+            add(part.model, &local);
+    }
+    if (out.empty())
+        throw std::runtime_error("The group " + o.name + " has no model in it, so it cannot have a body");
+    return out;
+}
+JPH::RefConst<JPH::Shape> chunkShape(const std::array<Voxels::Mesh, Voxels::kinds>& piece) {
+    JPH::VertexList points;
+    JPH::IndexedTriangleList triangles;
+    for (auto& mesh : piece)
+        for (size_t i = 0; mesh && i < mesh->size(); i += 3) {
+            const auto n = uint32_t(points.size());
+            for (size_t k = 0; k < 3; k++)
+                points.push_back({(*mesh)[i + k].pos.x, (*mesh)[i + k].pos.y, (*mesh)[i + k].pos.z});
+            triangles.push_back(JPH::IndexedTriangle(n, n + 1, n + 2, 0));
+        }
+    if (triangles.empty())
+        return new JPH::EmptyShape;
+    JPH::MeshShapeSettings settings(std::move(points), std::move(triangles)); // It joins equal corners.
+    settings.mBuildQuality = JPH::MeshShapeSettings::EBuildQuality::FavorBuildSpeed;
+    const auto out = settings.Create();
+    return out.HasError() ? JPH::RefConst<JPH::Shape>(new JPH::EmptyShape) : out.Get();
+}
 JPH::RefConst<JPH::Shape> primaryShape(const Object& o, const Level* level = nullptr, size_t at = 0) {
     if (auto* tiles = findComponent(o, "Tiles")) {
         const auto s = j(o.transform.scale);
@@ -181,7 +231,7 @@ JPH::RefConst<JPH::Shape> primaryShape(const Object& o, const Level* level = nul
     if (auto& t = o.terrain) {
         t->validate();
         float step = t->size / t->cells;
-        auto heights = t->heights;
+        auto heights = t->heights.flat();
         for (size_t i = 0; i < t->holes.size(); i++)
             if (t->holes[i])
                 heights[i] = JPH::HeightFieldShapeConstants::cNoCollisionValue;
@@ -207,6 +257,15 @@ JPH::RefConst<JPH::Shape> primaryShape(const Object& o, const Level* level = nul
         }
         return made(JPH::MeshShapeSettings(triangles), o);
     };
+    if (level && findComponent(o, "Voxels") && !wholeOf(*level, o)) { // One part for each chunk, see reshape.
+        const auto ground = Voxels::of(o);
+        std::vector<JPH::RefConst<JPH::Shape>> parts(ground->pieces.size());
+        eachAtOnce(parts.size(), [&](size_t i) { parts[i] = chunkShape(ground->pieces[i]); });
+        JPH::MutableCompoundShapeSettings all;
+        for (auto& p : parts)
+            all.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), p);
+        return made(all, o);
+    }
     if (level && followsPath(o)) { // From the world to the body, which has no scale.
         const auto poses = level->matrices();
         auto mesh = pathMesh(*level, poses, at);
@@ -233,6 +292,12 @@ JPH::RefConst<JPH::Shape> primaryShape(const Object& o, const Level* level = nul
             return new JPH::CylinderShape(scale.GetY() * .5f, scale.GetX() * .5f, std::min(.01f, scale.ReduceMin() * .25f));
         const bool flat = o.model == "@circle" || o.model == "@square" || o.model == "@sheet";
         kind = o.model == "@bean" ? Collider::Capsule : findShape(o.model) && !flat ? Collider::Hull : Collider::Box;
+    }
+    if (kind == Collider::Parts) {
+        JPH::StaticCompoundShapeSettings all;
+        for (auto& points : solidParts(o, level, at))
+            all.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), made(JPH::ConvexHullShapeSettings(points, .01f), o));
+        return all.mSubShapes.size() == 1 ? JPH::RefConst<JPH::Shape>(all.mSubShapes[0].mShapePtr) : made(all, o);
     }
     auto vertices = readModel(o.model);
     if (kind == Collider::Hull) {
@@ -283,7 +348,8 @@ JPH::RefConst<JPH::Shape> shapeFor(const Object& o, const Level* level, size_t a
 struct SharedShapes {
     std::map<std::tuple<std::string, Collider, float, float, float>, JPH::RefConst<JPH::Shape>> known;
     JPH::RefConst<JPH::Shape> of(const Object& o, const Level& level, size_t at) {
-        if (o.model.empty() || o.terrain || o.customShape || !o.colliders.empty() || findComponent(o, "Tiles") || followsPath(o))
+        const auto below = [&] { return std::any_of(level.objects.begin() + ptrdiff_t(at) + 1, level.objects.end(), [&](auto& c) { return c.parent == int(at); }); };
+        if (o.model.empty() || (o.collider == Collider::Parts && below()) || o.terrain || o.customShape || !o.colliders.empty() || findComponent(o, "Tiles") || followsPath(o))
             return shapeFor(o, &level, at);
         const auto s = o.transform.scale;
         auto& shape = known[{o.model, o.collider, s.x, s.y, s.z}];
@@ -294,6 +360,12 @@ struct SharedShapes {
 };
 } // namespace
 std::vector<Vec3> colliderEdges(const Object& object) {
+    Level one;
+    one.objects = {object};
+    return colliderEdges(one, 0);
+}
+std::vector<Vec3> colliderEdges(const Level& level, size_t at) {
+    auto& object = level.objects.at(at);
     struct Release {
         ~Release() { releaseImports(); }
     } release;
@@ -315,7 +387,7 @@ std::vector<Vec3> colliderEdges(const Object& object) {
     if (followsPath(object)) // Its mesh shows.
         return {};
     registerTypes();
-    auto shape = primaryShape(object);
+    auto shape = primaryShape(object, &level, at);
     // Jolt lists triangles for the inner shape only.
     auto offset = JPH::Vec3::sZero();
     auto turn = JPH::Quat::sIdentity();
@@ -336,10 +408,13 @@ std::vector<Vec3> colliderEdges(const Object& object) {
     std::map<std::pair<Key, Key>, Edge> edges;
     auto key = [](const JPH::Float3& p) { return Key{int(std::lround(p.x * 2000)), int(std::lround(p.y * 2000)), int(std::lround(p.z * 2000))}; };
     JPH::Shape::GetTrianglesContext context;
-    shape->GetTrianglesStart(context, JPH::AABox::sBiggest(), offset + turn * shape->GetCenterOfMass(), turn, JPH::Vec3::sReplicate(1));
     constexpr int batch = 256;
     std::vector<JPH::Float3> points(batch * 3);
-    while (int n = shape->GetTrianglesNext(context, batch, points.data()))
+    std::vector<Vec3> out;
+    auto add = [&](const JPH::Shape& shape, JPH::Vec3 middle, JPH::Quat turn) {
+    edges.clear();
+    shape.GetTrianglesStart(context, JPH::AABox::sBiggest(), middle, turn, JPH::Vec3::sReplicate(1));
+    while (int n = shape.GetTrianglesNext(context, batch, points.data()))
         for (int t = 0; t < n; t++) {
             auto* p = &points[t * 3];
             auto normal = (JPH::Vec3(p[1]) - JPH::Vec3(p[0])).Cross(JPH::Vec3(p[2]) - JPH::Vec3(p[0])).NormalizedOr(JPH::Vec3::sZero());
@@ -355,10 +430,15 @@ std::vector<Vec3> colliderEdges(const Object& object) {
                     e.a = {a.x, a.y, a.z}, e.b = {b.x, b.y, b.z}, e.normal = normal;
             }
         }
-    std::vector<Vec3> out;
     for (auto& [k, e] : edges)
         if (e.sharp || e.uses == 1)
             out.insert(out.end(), {e.a, e.b});
+    };
+    if (shape->GetSubType() == JPH::EShapeSubType::StaticCompound)
+        for (auto& part : static_cast<const JPH::StaticCompoundShape&>(*shape).GetSubShapes())
+            add(*part.mShape, offset + turn * (shape->GetCenterOfMass() + part.GetPositionCOM()), turn * part.GetRotation());
+    else
+        add(*shape, offset + turn * shape->GetCenterOfMass(), turn);
     return out;
 }
 // Records contact begin and end events. Jolt calls it from its worker threads during step().
@@ -714,6 +794,38 @@ void Physics::add(const std::vector<size_t>& at, const Level& level, const Shape
         }
 }
 Physics::~Physics() = default;
+void Physics::reshape(size_t index, const Voxels& ground, const std::vector<size_t>& chunks) {
+    auto& d = *data;
+    const auto id = index < d.ids.size() ? d.ids[index] : JPH::BodyID();
+    if (id.IsInvalid() || chunks.empty())
+        return;
+    auto& api = d.system.GetBodyInterface();
+    auto shape = api.GetShape(id);
+    if (shape->GetSubType() != JPH::EShapeSubType::MutableCompound)
+        return;
+    std::vector<JPH::RefConst<JPH::Shape>> parts(chunks.size());
+    eachAtOnce(parts.size(), [&](size_t i) { parts[i] = chunkShape(ground.pieces[chunks[i]]); });
+    if (shape->GetRefCount() > 2) { // Another copy of the object has it too.
+        shape = static_cast<const JPH::MutableCompoundShape&>(*shape).Clone();
+        api.SetShape(id, shape, false, JPH::EActivation::DontActivate);
+    }
+    auto& all = const_cast<JPH::MutableCompoundShape&>(static_cast<const JPH::MutableCompoundShape&>(*shape));
+    const auto middle = all.GetCenterOfMass();
+    JPH::AABox around;
+    const auto pose = api.GetWorldTransform(id);
+    for (size_t i = 0; i < chunks.size(); i++) {
+        auto& old = *all.GetSubShape(uint32_t(chunks[i])).mShape;
+        for (auto* s : {&old, parts[i].GetPtr()})
+            if (s->GetSubType() != JPH::EShapeSubType::Empty)
+                around.Encapsulate(s->GetWorldSpaceBounds(pose.PreTranslated(s->GetCenterOfMass()), JPH::Vec3::sReplicate(1)));
+        all.ModifyShape(uint32_t(chunks[i]), JPH::Vec3::sZero(), JPH::Quat::sIdentity(), parts[i]);
+    }
+    api.NotifyShapeChanged(id, middle, false, JPH::EActivation::DontActivate);
+    if (around.IsValid()) {
+        around.ExpandBy(JPH::Vec3::sReplicate(.1f));
+        api.ActivateBodiesInAABox(around, {}, {});
+    }
+}
 void Physics::resize(size_t index, Vec3 scale) {
     auto& d = *data;
     const auto id = d.ids.at(index);
@@ -853,6 +965,16 @@ void Physics::spin(size_t index, Vec3 radians) {
         throw std::invalid_argument("Expected dynamic body");
     data->system.GetBodyInterface().SetAngularVelocity(data->ids.at(index), j(radians));
 }
+size_t Physics::memory() const {
+    size_t bytes = 0;
+    JPH::Shape::VisitedShapes seen;
+    JPH::BodyIDVector all;
+    data->system.GetBodies(all);
+    for (auto id : all)
+        if (auto shape = data->system.GetBodyInterface().GetShape(id))
+            bytes += sizeof(JPH::Body) + shape->GetStatsRecursive(seen).mSizeBytes;
+    return bytes;
+}
 std::vector<Matrix> Physics::matrices() const {
     std::vector<Matrix> out;
     matrices(out);
@@ -919,14 +1041,16 @@ std::optional<Physics::Box> Physics::box(size_t object) const {
     auto half = local.GetExtent();
     return Box{v(pose * local.GetCenter()), {v(pose.GetAxisX() * half.GetX()), v(pose.GetAxisY() * half.GetY()), v(pose.GetAxisZ() * half.GetZ())}};
 }
-bool Physics::filled(Vec3 center, Vec3 size, size_t without) const {
+bool Physics::filled(Vec3 center, Vec3 size, size_t without, bool still) const {
     if (!(size.x > 0 && size.y > 0 && size.z > 0))
         throw std::invalid_argument("Invalid box");
     struct Solid : JPH::BodyFilter {
         JPH::BodyID without;
+        bool still;
         bool ShouldCollide(const JPH::BodyID& id) const override { return id != without; }
-        bool ShouldCollideLocked(const JPH::Body& body) const override { return !body.IsSensor() && !body.IsSoftBody(); }
+        bool ShouldCollideLocked(const JPH::Body& body) const override { return !body.IsSensor() && !body.IsSoftBody() && !(still && body.IsDynamic()); }
     } solid;
+    solid.still = still;
     if (without < data->ids.size())
         solid.without = data->ids[without];
     const JPH::BoxShape box(j(size * .5f), 0);

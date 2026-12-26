@@ -53,5 +53,5 @@ Script script({.name = "LightningBoltComponent",
                           {"blue", 1, 0, 1, false, "Color"},
                           {"channel", 0, 0, 64, true, "Only while this channel is on. 0: always"}},
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

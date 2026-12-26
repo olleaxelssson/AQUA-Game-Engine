@@ -3,7 +3,9 @@
 // end. AQUA records it, and checks later that a level still goes the same way after a change.
 #include <engine/component.hpp>
 #include <engine/flat.hpp>
+#include <engine/interface.hpp>
 #include <engine/simulation.hpp>
+#include <engine/world.hpp>
 #include <filesystem>
 namespace engine {
 struct PlayMoment { // What the player does in one step.
@@ -19,8 +21,19 @@ struct PlayPerson { // Who walks in a level that plays.
     FlatPlayer* flat; // In a 2D level.
     Vec3 &velocity, &home;
 };
+bool fellOut(const Physics& sim, const Level& level, Vec3 feet, Vec3 home); // Far below where the player came in, and not above a terrain.
+struct PlayTurn { // What all players do in one step.
+    std::array<PlayMoment, 4> who{}; // The first player, and those of the SecondPlayers.
+    std::vector<ScreenTouch> touches{};
+    std::array<uint16_t, 4> used{}; // For Match: the number of the moment that counts here, of each guest.
+};
+struct PlayExtra {
+    std::vector<std::string> keys{}; // Their names by Act, for hints. Empty: those of AQUA.
+    std::optional<Vec3> way{};       // In place of side and ahead, in meters per second.
+};
 // One whole step of a level with a player. Returns how much the camera turns by itself.
-std::array<float, 2> playMoment(PlayPerson who, const PlayMoment& moment, float seconds);
+std::array<float, 2> playMoment(PlayPerson who, const PlayMoment& moment, float seconds, const PlayExtra& extra = {});
+std::array<float, 2> playTurn(PlayPerson who, const PlayTurn& turn, float seconds, const PlayExtra& extra = {}); // The same with the others.
 struct PlayRecord {
     static constexpr size_t rate = size_t(1 / FixedClock<>::step + .5); // Steps in a second.
     static constexpr size_t most = rate * 60 * 10;                    // Ten minutes.
@@ -28,11 +41,25 @@ struct PlayRecord {
     Vec3 start{};      // The feet.
     float yaw = 0;
     std::vector<PlayMoment> moments;
+    std::map<size_t, std::vector<ScreenTouch>> touches; // Before the step with this number.
     std::vector<Vec3> places; // Of the feet, after each second.
     std::map<std::string, float> kept; // At the end, without the settings of the player.
     void add(const PlayMoment& moment, Vec3 feet); // After the step.
     void save(const std::filesystem::path& file) const; // Keeps the old file when it fails.
     static PlayRecord load(const std::filesystem::path& file);
+};
+struct PlayWorld { // A level that plays without a picture or sound.
+    Level shown; // With its regions.
+    Physics sim;
+    Components parts{sim};
+    Sounds quiet{shown, false};
+    Jobs jobs;
+    Regions regions{shown, sim, parts, quiet, jobs};
+    std::optional<FlatPlayer> flat;
+    std::optional<Character> body;
+    Vec3 velocity{}, home;
+    PlayWorld(const Level& level, Vec3 start);
+    void step(const PlayTurn& turn);
 };
 void playByNumbers(); // Behaviour::any gives the same numbers from here on. Call it before the level starts, to record and to check.
 // Plays it in this level, as fast as it goes. Empty: all is as it was. Else what differs first.

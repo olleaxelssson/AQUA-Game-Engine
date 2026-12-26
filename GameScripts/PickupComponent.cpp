@@ -27,6 +27,7 @@ struct Code : Behaviour {
             world->play(self);
     }
     std::vector<float> save() const override { return {float(taken)}; }
+    void inspect(Values& v) override { v("taken", taken); }
     void load(const std::vector<float>& v) override {
         if ((taken = v.at(0) > 0))
             world->show(self, false);

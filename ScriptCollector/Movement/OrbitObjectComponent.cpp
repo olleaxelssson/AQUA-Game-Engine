@@ -36,5 +36,5 @@ Script script({.name = "OrbitObjectComponent",
                           {"seconds", 3, .1f, 3600, false, "For one round"}},
                .needs = ComponentType::Needs::Still,
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

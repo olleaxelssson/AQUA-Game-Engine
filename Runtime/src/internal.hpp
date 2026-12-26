@@ -1,4 +1,6 @@
 #pragma once
+#include <map>
+#include <memory>
 // Private to Engine::Runtime.
 #include <engine/studio.hpp>
 #include <bx/math.h>
@@ -11,9 +13,11 @@ struct VorbisSound {
     std::vector<short> samples; // The channels in turn.
 };
 VorbisSound readVorbis(std::string_view file, size_t most); // An .ogg file. most: samples. Throws for others.
+float noise(float x, float z, uint32_t seed); // 0 to 1, smooth. See terrain.cpp.
 std::vector<LitVertex> readGltfPrimitive(const std::string& key); // "<file>#mesh<M>.<P>", or "#pose<N>.<P>" at rest
 void computeTangents(std::vector<LitVertex>& triangles); // Where there are none.
 std::vector<std::string> gltfBuffers(const std::string& path);    // The files with its geometry, relative to it.
+std::string glbFromFbx(const std::string& file); // The file as a GLB. Throws when it cannot be read.
 std::vector<uint8_t> readGltfImage(const std::string& key);       // "<file>#image<I>"
 std::vector<std::string> gltfImageNames(const std::string& path); // Empty for one without a name.
 // Where the file part of an asset key ends: at glTF's "#mesh", "#pose" or "#image", else at the end of the key.
@@ -27,8 +31,11 @@ inline std::string extensionOf(const std::filesystem::path& file) {
     std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return char(std::tolower(c)); });
     return ext;
 }
-// The triangles of an object, also of a terrain.
-inline std::vector<LitVertex> readMesh(const Object& o) { return o.terrain ? o.terrain->mesh() : readModel(o.model); }
+// Numbers as short text without a change: rows of a field, in pieces that all processor cores read and write at once.
+std::string packRows(std::span<const uint32_t> values, size_t row);
+std::vector<uint32_t> unpackRows(std::string_view text, size_t count, size_t row); // Throws when it is damaged.
+// The triangles of an object, also of a terrain. shortcut: of very large land a coarse one, since each cell takes 300 bytes here.
+inline std::vector<LitVertex> readMesh(const Object& o) { return o.terrain ? o.terrain->coarse(512).mesh() : readModel(o.model); }
 Color meanColor(const std::string& texture); // Linear. White for no texture.
 struct Bounds {
     float center[3], extent[3];
@@ -60,4 +67,16 @@ inline bool outside(const Bounds& bounds, const Matrix& model, const Matrix& vp,
 }
 // Linear RGB floats from a Radiance .hdr or an LDR image (gamma 2.2 removed). Throws on failure.
 std::vector<float> readRadiance(const std::string& file, int& width, int& height);
+// The open pack, for addon.cpp.
+struct PackPlace {
+    uint64_t at, stored, size;
+    std::shared_ptr<const std::filesystem::path> from; // The pack that has it.
+};
+using PackFiles = std::map<std::string, PackPlace>; // Names in small letters.
+PackFiles listPack(const std::filesystem::path& file); // Throws when it is damaged.
+std::string readPlace(const PackPlace& place, const std::string& name);
+void sealFile(const std::filesystem::path& file); // Adds the sum that patches and mods have.
+PackFiles& openedFiles();
+const std::filesystem::path& openedFolder();
+std::vector<std::pair<std::string, Level>> levelsFrom(Level first, const std::filesystem::path& file, const std::string& name, const std::string& others, const std::filesystem::path& folder);
 } // namespace engine

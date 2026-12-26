@@ -26,6 +26,7 @@ struct Code : Behaviour {
         key ? world->hint(Act(key - 1), words, .5f) : world->hint(words, .5f);
     }
     std::vector<float> save() const override { return {float(done)}; }
+    void inspect(Values& v) override { v("done", done); }
     void load(const std::vector<float>& v) override {
         if (v.at(0) > 0 && !std::exchange(done, true) && channel)
             world->send(channel, true);

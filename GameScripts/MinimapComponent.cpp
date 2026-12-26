@@ -62,5 +62,5 @@ Script script({.name = "MinimapComponent",
                .fields = {{"reach", 30, 1, 10000, false, "Meters from the middle to the edge"},
                           {"turns", 1, 0, 1, true, "Up is where the player looks. Off: always the same way"}},
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

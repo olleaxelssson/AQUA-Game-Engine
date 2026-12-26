@@ -16,6 +16,7 @@ struct Code : Behaviour {
         world->move(self, home + Vec3{std::cos(angle), 0, std::sin(angle)} * radius, world->object(self).transform.rotation);
     }
     std::vector<float> save() const override { return {part}; }
+    void inspect(Values& v) override { v("part", part); }
     void load(const std::vector<float>& v) override { part = v.at(0); }
 };
 Script script({"OrbitComponent",

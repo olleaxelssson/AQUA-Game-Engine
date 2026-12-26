@@ -62,5 +62,5 @@ Script script({.name = "FoliageScatterComponent",
                           {"seed", 1, 0, 1000000, true, "Each number gives other places. 0: other places each time"},
                           {"copies", 0, 0, 2000, true, "Makes copies until there are this many of each name. 0: only those in the level"}},
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

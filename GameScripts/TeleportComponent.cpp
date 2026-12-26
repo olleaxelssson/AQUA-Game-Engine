@@ -36,5 +36,5 @@ Script script({.name = "TeleportComponent",
                .help = "Takes the player who touches it to another object. Text: the name of that object. Two of them can lead to each other",
                .needs = ComponentType::Needs::Solid,
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

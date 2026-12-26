@@ -28,6 +28,7 @@ struct Code : Behaviour {
             world->show(self, true), time = -1;
     }
     std::vector<float> save() const override { return {time}; }
+    void inspect(Values& v) override { v("time", time); }
     void load(const std::vector<float>& v) override { time = v.at(0); }
 };
 Script script({"SpeedBoostComponent",

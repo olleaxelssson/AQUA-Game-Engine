@@ -30,5 +30,5 @@ Script script({.name = "FaceObjectComponent",
                .fields = {{"speed", 180, 1, 10000, false, "Degrees per second"}},
                .needs = ComponentType::Needs::Still,
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

@@ -53,5 +53,5 @@ Script script({.name = "OrderButtonsComponent",
                .fields = {{"reach", 2, .1f, 100, false, "Meters from the player"},
                           {"channel", 1, 0, 64, true, "On when the order was right"}},
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

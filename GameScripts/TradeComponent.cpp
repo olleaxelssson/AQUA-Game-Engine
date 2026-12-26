@@ -40,6 +40,7 @@ struct Code : Behaviour {
             world->play(self);
     }
     std::vector<float> save() const override { return {float(times), float(on && deal.gives.empty())}; }
+    void inspect(Values& v) override { v("times", times); }
     void load(const std::vector<float>& v) override {
         times = int(v.at(0));
         if (v.at(1) > 0)

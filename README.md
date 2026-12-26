@@ -17,7 +17,7 @@ See [Docs/ROADMAP.md](Docs/ROADMAP.md) for the status of every engine system and
 | `ScriptCollector/` | 299 ready C++ scripts in categories, and those that you save. **Tools → Script collector** copies one into `GameScripts/`. |
 | `Projects/Examples/` | Levels that show and test the features. See [its README](Projects/Examples/README.md). |
 | `ThirdParty/` | External source trees: bgfx, bx, bimg, bgfx.cmake (with local changes), tinyrenderer, JoltPhysics, tinyobjloader. |
-| `Scripts/` | Build and test scripts: BuildEngine.cmd, BuildStudio.cmd, BuildScripts.cmd, build.cmd, TestStudio.ps1, TestRecovery.ps1, TestTabs.ps1, TestEdits.ps1, TestAssets.ps1, TestCharacter.ps1, TestLevels.ps1, TestRegions.ps1, TestWeather.ps1, TestParents.ps1, TestCreate.ps1, TestFeatures.ps1, TestLaunch.ps1, TestDeveloper.ps1, Test.ps1, TestSwitch.ps1, and the demo launchers. |
+| `Scripts/` | Build and test scripts: BuildEngine.cmd, BuildStudio.cmd, BuildScripts.cmd, build.cmd, the editor tests `Test*.ps1` with what they share in Testing.ps1, and the demo launchers. |
 | `Docs/` | Roadmap, development log and the Studio guide. |
 | `build/` | Generated: compiled programs (`build/cmake/bgfx`), the engine build (`build/engine`), test captures and logs (`build/logs`). Safe to delete; the scripts recreate it, except `build/bgfx.cmake/bin/shaderc.exe` (see Docs/Studio.md). |
 

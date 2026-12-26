@@ -38,5 +38,5 @@ Script script({.name = "RisingStepsComponent",
                           {"seconds", .6f, .05f, 600, false, "For one of them"},
                           {"channel", 1, 1, 64, true, "While this channel is on"}},
                .make = makeBehaviour<Code>,
-               .text = true});
+               .text = true, .names = true});
 }

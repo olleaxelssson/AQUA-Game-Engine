@@ -3,6 +3,7 @@
 // Toggle make them, each inside its parent object. AQUA and Player give Interface the input and draw what it returns, see
 // host/interface.hpp.
 #include "component.hpp"
+#include "voice.hpp"
 #include <array>
 #include <optional>
 namespace engine {
@@ -23,6 +24,7 @@ struct Control {
     explicit Control(const Component& full);
     float of(const char* field) const { return settings.values.at(field); }
     bool shown() const { return open || (powered && !closed); }
+    void type(const std::string& letters); // In an Entry. \b takes the last letter away.
     float strength() const { return of("fade") > 0 ? seen : float(shown()); } // Of a Canvas. It also shows while it fades out.
 };
 // A loose one, for Behaviour::screen. The other fields have their defaults.
@@ -38,6 +40,30 @@ std::vector<std::pair<size_t, Control*>> loadingScreen(std::vector<std::pair<siz
 // The words of an Entry are in the kept numbers name.0, name.1 and on: a letter each, and 0 after the last one.
 std::string keptWords(const std::map<std::string, float>& kept, const std::string& name);
 std::optional<Control::Kind> controlKind(const std::string& component);
+// What a player did to one control: play can be written down or sent to another computer with it.
+struct ScreenTouch {
+    size_t object = 0, place = 0; // place: of the controls of the same object.
+    int clicks = 0;
+    float value = 0;
+    bool open = false, closed = false;
+    std::string typed{}; // The new letters.
+    bool operator==(const ScreenTouch&) const = default;
+};
+class ScreenTouches { // Around Interface::frame: take() gives what it changed, and puts it back. touch() does it later, in a step.
+    struct Was {
+        float value;
+        int clicks;
+        bool changed, open, closed;
+        std::string typed;
+    };
+    std::vector<std::pair<size_t, Control*>> controls;
+    std::vector<Was> before;
+
+  public:
+    explicit ScreenTouches(std::vector<std::pair<size_t, Control*>> all);
+    std::vector<ScreenTouch> take(const std::string& letters);
+};
+void touch(const std::vector<std::pair<size_t, Control*>>& controls, const ScreenTouch& t);
 struct ScreenInput {
     float x = -1, y = -1; // The mouse, from the corner of the picture in pixels.
     bool down = false;
@@ -63,6 +89,7 @@ class Interface {
         Control* control;
         float x, y, w, h, scale;
         std::array<float, 4> cut; // As ScreenShape::cut: the lists that it is in.
+        const Control* canvas;
     };
     // Moves the focus and changes the controls, then gives the picture in the order to draw it.
     std::vector<ScreenShape> frame(const Controls& controls, const std::function<int(size_t)>& parent, const std::map<std::string, float>& kept,
@@ -72,6 +99,9 @@ class Interface {
     bool closes() const { return top && closable; } // back closes it.
     bool typing() const { return top && focus && focus->kind == Control::Kind::Entry; } // Letters are for an Entry, not for keys of the game.
     size_t focused() const;                         // An object, or SIZE_MAX.
+    // For Voice. say: gives the words of this program in the language of the player.
+    MenuWords words(const std::map<std::string, float>& kept, const std::function<std::string(const std::string&)>& say) const;
+    std::vector<std::string> hints(const std::map<std::string, float>& kept) const; // The texts that scripts show over the game: hints and what people say.
 
   private:
     std::vector<Place> shown;
@@ -80,6 +110,8 @@ class Interface {
     bool closable = false, wasDown = false;
     float lastX = -1, lastY = -1;
 };
+// The words of a button and the like: its own, or those of a Text or Image on it, or for a Slider, Toggle and Entry those beside or above it. Else empty.
+std::string nameOf(const std::vector<Interface::Place>& all, const Interface::Place& one, const std::map<std::string, float>& kept);
 // All of them in a scene that does not play.
 std::vector<std::pair<size_t, Control>> controlsOf(const Level& level);
 // "{coins}" becomes the kept number, and "{setting.sound%}" becomes it in percent.

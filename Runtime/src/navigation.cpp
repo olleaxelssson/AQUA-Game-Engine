@@ -584,7 +584,7 @@ std::vector<ComponentType> walkTypes() {
               {"channel", 0, 0, 64, true, "0: always. Else it only walks while this channel is on."},
               {"arrived", 0, 0, 64, true, "This channel is on while it is at the goal"},
               {"avoid", 1, 0, 1, true, "Goes around others that walk, and waits behind those that are at the goal"}},
-             Needs::Still, makeBehaviour<Agent>, "", true, false, true},
+             Needs::Still, makeBehaviour<Agent>, "", true, false, true, true},
             {"Obstacle", "Agents walk around it, also when it moves. For doors, lifts and crates. Needs a body.", {}, Needs::Solid, makeBehaviour<Obstacle>},
             {"Link", "Agents can cross from this object to another place without a floor between: a jump, a ladder or a gap.",
              {{"x", 0, -1000, 1000, false, "Meters from the object to the other end"},

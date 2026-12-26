@@ -37,6 +37,7 @@ struct Code : Behaviour {
         }
     }
     std::vector<float> save() const override { return {float(done)}; }
+    void inspect(Values& v) override { v("done", done); }
     void load(const std::vector<float>& v) override { done = v.at(0) > 0; }
 };
 Script script({"ExplosionComponent",

@@ -838,7 +838,7 @@ std::vector<ComponentType> bodyTypes() {
          Needs::Nothing,
          makeBehaviour<HandReach>,
          "",
-         true},
+         true, false, false, true},
         {"SpringBone",
          "Hair, a tail or a cape of an imported character swings after its moves. The text is the first bone of it: those below it swing too. Write commas between more of them.",
          {{"stiffness", 6, 0, 200, false, "How fast it goes back to its shape"}, {"drag", 3, 0, 60, false, "How fast it stops to swing"}, {"gravity", 4, 0, 60, false, "How much it hangs"}},

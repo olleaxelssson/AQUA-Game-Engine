@@ -1,15 +1,20 @@
 #include <engine/log.hpp>
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <csignal>
 #include <deque>
 #include <fstream>
 #include <map>
 #include <mutex>
+#include <set>
+#include <tuple>
+#include <vector>
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <dbghelp.h>
-#include <algorithm>
 #include <exception>
-#include <vector>
 #endif
 
 namespace engine {
@@ -17,6 +22,7 @@ namespace {
 struct LogState {
     std::mutex lock;
     std::deque<LogEntry> history;
+    uint64_t count = 0;
     std::ofstream file;
     std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
 };
@@ -24,15 +30,47 @@ LogState& logState() {
     static LogState state;
     return state;
 }
+int64_t profileClock() { return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+struct ProfileThread {
+    std::mutex lock; // Only profileFrame() and its own thread take it, so it is nearly always free.
+    std::vector<ProfileSpan> spans;
+    std::string name;
+    bool used = false;
+    std::array<std::atomic<const char*>, 16> doing{}; // Without the lock: the report of a crash reads it.
+    std::atomic<int> deep{0};                         // Can be more than doing has.
+};
 struct ProfileState {
     std::mutex lock;
-    std::map<std::string, ProfileSample> current;
+    std::deque<std::unique_ptr<ProfileThread>> threads; // They stay, also when their thread ends.
+    std::set<std::string, std::less<>> names;
     std::vector<ProfileSample> published;
+    std::deque<std::shared_ptr<const ProfileFrame>> frames;
+    int64_t start = profileClock();
 };
 ProfileState& profileState() {
-    static ProfileState state;
+    static auto& state = *new ProfileState; // Never destroyed: threads can end after main.
     return state;
 }
+struct ProfileSeat {
+    ProfileThread* mine;
+    uint16_t number = 0, depth = 0;
+    ProfileSeat() {
+        auto& s = profileState();
+        std::lock_guard guard(s.lock);
+        while (number < s.threads.size() && s.threads[number]->used)
+            number++;
+        if (number == s.threads.size())
+            s.threads.push_back(std::make_unique<ProfileThread>());
+        mine = s.threads[number].get(), mine->used = true, mine->name = number ? "Thread " + std::to_string(number + 1) : "Main";
+        mine->spans.reserve(256);
+    }
+    ~ProfileSeat() {
+        std::lock_guard guard(profileState().lock);
+        mine->used = false;
+    }
+};
+thread_local ProfileSeat profileSeat;
+constexpr size_t mostSpans = 20000; // Of a thread in a frame, and of a program that never calls profileFrame().
 constexpr const char* names[] = {"trace", "info", "warning", "error"};
 } // namespace
 
@@ -45,8 +83,14 @@ void log(Severity severity, std::string_view channel, std::string text) {
         s.file.flush(); // Keep the file complete if the process crashes.
     }
     s.history.push_back({t, severity, std::string(channel), std::move(text)});
+    s.count++;
     if (s.history.size() > 512)
         s.history.pop_front();
+}
+uint64_t logCount() {
+    auto& s = logState();
+    std::lock_guard guard(s.lock);
+    return s.count;
 }
 std::vector<LogEntry> logHistory() {
     auto& s = logState();
@@ -95,7 +139,18 @@ DWORD WINAPI writeReport(void* data) { // On a thread of its own: that of the fa
         GetModuleFileNameW(module, path, MAX_PATH);
     const auto where = std::format("{} stopped by the fault {:08x} in {} at {:x}", reports.program, uint32_t(e.ExceptionCode), std::filesystem::path(path).filename().string(), uintptr_t(e.ExceptionAddress) - uintptr_t(module));
     std::ofstream out(reports.folder / (name + ".txt"));
-    out << where << "\n\n";
+    out << where << "\n";
+    if (auto& p = profileState(); p.lock.try_lock()) {
+        for (auto& t : p.threads) {
+            const int deep = std::min(t->deep.load(), int(t->doing.size()));
+            for (int i = 0; i < deep; i++)
+                out << (i ? " > " : t->name + " was in: ") << t->doing[size_t(i)].load();
+            if (deep)
+                out << "\n";
+        }
+        p.lock.unlock();
+    }
+    out << "\n";
     auto& s = logState();
     if (s.lock.try_lock()) { // The fault can be in the log itself.
         if (s.file.is_open())
@@ -124,6 +179,7 @@ void reportCrashes(const std::filesystem::path& folder, const std::string& progr
         reports.dump = reinterpret_cast<decltype(reports.dump)>(GetProcAddress(help, "MiniDumpWriteDump"));
     SetUnhandledExceptionFilter(onFault);
     std::set_terminate([] { RaiseException(0xE0000001, EXCEPTION_NONCONTINUABLE, 0, nullptr); }); // An exception that nobody caught.
+    std::signal(SIGABRT, [](int) { RaiseException(0xE0000002, EXCEPTION_NONCONTINUABLE, 0, nullptr); }); // abort() alone would end without a word.
     ULONG spare = 64 * 1024; // So that the filter also runs after a stack overflow.
     SetThreadStackGuarantee(&spare);
     std::error_code ec;
@@ -143,26 +199,104 @@ void assertionFailed(const char* expression, const char* file, int line) {
     log(Severity::Error, "assert", text);
     throw AssertionError(text);
 }
+Doing::Doing(const char* name) {
+    auto& mine = *profileSeat.mine;
+    const int deep = mine.deep.load(std::memory_order_relaxed);
+    if (deep < int(mine.doing.size()))
+        mine.doing[size_t(deep)].store(name, std::memory_order_relaxed);
+    mine.deep.store(deep + 1, std::memory_order_relaxed);
+}
+Doing::~Doing() {
+    auto& deep = profileSeat.mine->deep;
+    deep.store(deep.load(std::memory_order_relaxed) - 1, std::memory_order_relaxed);
+}
+ProfileScope::ProfileScope(const char* n) : name(n), doing(n) { profileSeat.depth++, start = profileClock(); }
 ProfileScope::~ProfileScope() {
-    double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-    auto& s = profileState();
-    std::lock_guard guard(s.lock);
-    auto& sample = s.current[name];
-    sample.name = name;
-    sample.milliseconds += ms;
-    sample.calls++;
+    const auto end = profileClock();
+    auto& seat = profileSeat;
+    seat.depth--;
+    std::lock_guard guard(seat.mine->lock);
+    if (seat.mine->spans.size() < mostSpans)
+        seat.mine->spans.push_back({name, start, end, seat.depth, seat.number});
 }
 void profileFrame() {
     auto& s = profileState();
     std::lock_guard guard(s.lock);
+    auto frame = std::make_shared<ProfileFrame>();
+    frame->start = s.start, frame->end = s.start = profileClock();
+    for (auto& t : s.threads) {
+        const size_t first = frame->spans.size();
+        {
+            std::lock_guard its(t->lock);
+            frame->spans.insert(frame->spans.end(), t->spans.begin(), t->spans.end());
+            t->spans.clear();
+        }
+        std::ranges::sort(frame->spans.begin() + ptrdiff_t(first), frame->spans.end(), [](auto& a, auto& b) { return std::tie(a.start, a.depth) < std::tie(b.start, b.depth); });
+    }
+    std::map<std::string_view, ProfileSample> sums;
+    for (auto& p : frame->spans) {
+        auto it = s.names.find(std::string_view(p.name));
+        if (it == s.names.end())
+            it = s.names.insert(p.name).first;
+        p.name = it->c_str(); // The code with the first one can go away.
+        auto& sum = sums[*it];
+        sum.milliseconds += double(p.end - p.start) / 1e6, sum.calls++;
+    }
     s.published.clear();
-    for (auto& [key, sample] : s.current)
-        s.published.push_back(sample);
-    s.current.clear();
+    for (auto& [name, sum] : sums)
+        s.published.push_back({std::string(name), sum.milliseconds, sum.calls});
+    s.frames.push_back(std::move(frame));
+    if (s.frames.size() > 300)
+        s.frames.pop_front();
 }
 std::vector<ProfileSample> profileResults() {
     auto& s = profileState();
     std::lock_guard guard(s.lock);
     return s.published;
+}
+std::vector<std::shared_ptr<const ProfileFrame>> profileFrames() {
+    auto& s = profileState();
+    std::lock_guard guard(s.lock);
+    return {s.frames.begin(), s.frames.end()};
+}
+std::vector<std::string> profileThreads() {
+    auto& s = profileState();
+    std::lock_guard guard(s.lock);
+    std::vector<std::string> out;
+    for (auto& t : s.threads)
+        out.push_back(t->name);
+    return out;
+}
+void nameProfileThread(const std::string& name) {
+    auto* mine = profileSeat.mine;
+    std::lock_guard guard(profileState().lock);
+    mine->name = name;
+}
+void saveProfile(const std::vector<std::shared_ptr<const ProfileFrame>>& frames, const std::filesystem::path& file) {
+    auto quoted = [](std::string_view text) {
+        std::string out = "\"";
+        for (char c : text)
+            out += c == '"' || c == '\\' ? std::string("\\") + c : uint8_t(c) < 32 ? std::string(" ") : std::string(1, c);
+        return out + "\"";
+    };
+    std::ofstream f(file, std::ios::binary);
+    f << "{\"traceEvents\":[";
+    const char* between = "\n";
+    const auto threads = profileThreads();
+    for (size_t i = 0; i < threads.size(); i++, between = ",\n")
+        f << between << std::format("{{\"name\":\"thread_name\",\"ph\":\"M\",\"pid\":1,\"tid\":{},\"args\":{{\"name\":{}}}}}", i, quoted(threads[i]));
+    const int64_t begin = frames.empty() ? 0 : frames[0]->start;
+    auto add = [&](std::string_view name, int64_t from, int64_t to, size_t thread) {
+        f << between << std::format("{{\"name\":{},\"ph\":\"X\",\"ts\":{:.3f},\"dur\":{:.3f},\"pid\":1,\"tid\":{}}}", quoted(name), double(from - begin) / 1000, double(to - from) / 1000, thread);
+        between = ",\n";
+    };
+    for (size_t i = 0; i < frames.size(); i++) {
+        add("Frame " + std::to_string(i + 1), frames[i]->start, frames[i]->end, threads.size()); // A row of their own.
+        for (auto& p : frames[i]->spans)
+            add(p.name, p.start, p.end, p.thread);
+    }
+    f << "\n]}\n";
+    if (!f.flush())
+        throw std::runtime_error("Could not write " + file.string());
 }
 } // namespace engine
