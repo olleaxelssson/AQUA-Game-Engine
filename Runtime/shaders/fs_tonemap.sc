@@ -5,11 +5,10 @@ $input v_uv
 SAMPLER2D(s_tex0,0);
 SAMPLER2D(s_tex1,1);
 SAMPLER2D(s_visible,2); // One pixel, from fs_adapt.
-uniform vec4 u_post;
 uniform vec4 u_grade; // contrast, saturation, vignette, how much the exposure follows the picture
 uniform vec4 u_gradeTint;
-uniform vec4 u_texel; // z: 1 red, 2 green or 3 blue is hard to see for this player
-uniform vec4 u_film; // x grain, y how far the colors part at the edges, z light in the lens, w another number for each picture
+uniform vec4 u_texel; // z: 1 red, 2 green or 3 blue is hard to see for this player, w: fs_sharp comes after this, and adds the noise
+#include "noisy.sh"
 uniform vec4 u_ink;  // x steps of light. 0: as it is
 // What the eye does not see of a color goes to those that it does. How it sees: Machado, Oliveira and Fernandes (2009). The step after
 // that: Fidaner, Lin and Ozguven (2005). Both of linear light.
@@ -20,7 +19,7 @@ vec3 helped(vec3 c){
     vec3 lost=c-seen;
     return saturate(c+(u_texel.z<2.5?vec3(0.0,0.7*lost.r+lost.g,0.7*lost.r+lost.b):vec3(lost.r+0.7*lost.b,lost.g+0.7*lost.b,0.0)));
 }
-// The curve of film with its colors: Stephen Hill's fit of ACES, MIT License, https://github.com/TheRealMJP/BakingLab.
+// The curve of film with its colors: Stephen Hill's fit of ACES, MIT License, https://github.com/TheRealMJP/BakingLab, see ThirdParty/ShaderParts/LICENSE.
 vec3 richFilm(vec3 c){
     c=vec3(dot(c,vec3(0.59719,0.35458,0.04823)),dot(c,vec3(0.07600,0.90834,0.01566)),dot(c,vec3(0.02840,0.13383,0.83777)))*2.0;
     c=(c*(c+0.0245786)-0.000090537)/(c*(0.983729*c+0.4329510)+0.238081);
@@ -56,8 +55,7 @@ void main(){
     }
     c=(c-0.5)*u_grade.x+0.5;
     c=saturate(c*(1.0-u_grade.z*smoothstep(0.25,0.75,length(v_uv-0.5))));
-    if(u_post.w<0.5||u_post.w>2.5) c=saturate(c+(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))))-0.5)/255.0); // So that a sky has no steps.
-    if(u_film.x>0.0) c=saturate(c+(fract(sin(dot(gl_FragCoord.xy+u_film.w,vec2(12.9898,78.233)))*43758.5453)-0.5)*u_film.x*0.25);
+    if(u_texel.w<0.5) c=noisy(c,gl_FragCoord.xy);
     if(u_texel.z>0.5) c=pow(helped(pow(c,vec3_splat(2.2))),vec3_splat(1.0/2.2));
     gl_FragColor=vec4(c,dot(c,vec3(0.299,0.587,0.114)));
 }

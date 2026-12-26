@@ -3303,6 +3303,15 @@ struct Studio : entry::AppI {
         gpu->detail(detailError);
         gpu->occlusion(occlusion);
         gpu->forceDetail(sim || shownDetail < 0 ? std::nullopt : std::optional{std::pair{size_t(selected), shownDetail}});
+        std::vector<size_t> marked; // The selection, with what is below it.
+        if (!sim && showOutline)
+            for (size_t i = 0; i < level.objects.size(); i++)
+                for (int up = int(i); up >= 0; up = level.objects[size_t(up)].parent)
+                    if (selection.contains(up)) {
+                        marked.push_back(i);
+                        break;
+                    }
+        gpu->mark(std::move(marked));
         gpu->fullTextureDistance(textureDistance);
         gpu->textureQuality(textureQualities[textureQuality].size);
         gpu->graphics(graphics);

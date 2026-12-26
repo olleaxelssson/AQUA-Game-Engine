@@ -59,8 +59,8 @@ To use a key and not a plate, give an object **Press** in place of Switch, and t
 | Clip | Plays a clip over those of Walk or Animate, for the whole body or a part of it | `bone`: only this bone and those below it. `when`: While a channel is on, Rises, Falls or Lands. `loop`, `channel`, `fade`, `speed`. See **Animate a character** below |
 | Animator | Moves, turns and scales the object, and objects below it, with keys from a file. See **Animate an object** in [Studio-tools.md](Studio-tools.md) | `anim`: the file. `loop`, `speed`, `channel` |
 | Shape | Changes a shape of an imported character, such as a smile | The name of the shape. `value`: 1 is all of it. `channel` 0: always. `fade`: seconds. See **Move a face** below |
-| StateGraph | Chooses the clip with a graph of states. Use it in place of Walk | The `.states` file. `face`: turn to where it goes. See **Draw a state graph** below |
-| Avatar | The player is this object, seen from behind | `distance` from the camera, `height` where the camera looks, in meters |
+| StateGraph | Chooses the clip with a graph of states. Use it in place of Walk | The `.states` file. `face`: turn to where it goes, but not in a state that has clips for directions. See **Draw a state graph** below |
+| Avatar | The player is this object, seen from behind | `distance` from the camera, `height` where the camera looks, in meters. `look`: it turns to where it goes, or always to where the player looks, as in a shooter |
 | Cutscene | Plays a cutscene | `sequence`: the file. `channel` 0: when play starts. `once`: not again when the player comes back |
 | Exit | Takes the player to another level | `level`, `start` for the place to arrive, `stay` |
 | Remember | Keeps a channel on after it was on once, also in other levels | `channel` |
@@ -222,7 +222,7 @@ A level can have 32,768 objects. A large world is one level that loads others ar
 - Rain stops at objects that cast shadows, up to 20 m from the camera. It has no sound. Add the sound yourself.
 - Rain makes what lies open wet: darker, smoother, and with pools on flat ground. Full rain does this in 10 seconds, and it dries in 60. Below a roof it stays dry. Farther than 20 m from the camera, all is wet.
 - Snow lies on what faces up, first in patches and after 60 seconds of full snow as a whole cover. It melts in 120 seconds, or in 30 when it rains. A level that begins with snow begins white. The rules for roofs are those of the rain. Objects that move get snow too.
-- Clouds move with the wind and hide the sun, the moon and the stars. They throw soft shadows that move over the ground: where the ground is dark, a cloud covers the sun. They do not show in reflections, and they do not make smoke and pictures darker.
+- Clouds move with the wind and hide the sun, the moon and the stars. They throw soft shadows that move over the ground: where the ground is dark, a cloud covers the sun. They have a bottom, sides and a top, from 160 to 250 m: bright at the edges to the sun, grey below. **Clouds** in the graphics settings changes that: **Flat** is a thin layer, as before, and **With depth, fine** is sharper but needs a fast graphics card. Mirrors and monitors show the flat ones. They do not show in reflections, and they do not make smoke and pictures darker.
 - The player leaves footprints in the snow that lies. Dynamic objects and objects that components move leave marks where they touch the ground. New snow fills the marks. They are gone farther than 32 m from the player, and after a save.
 - For a mark of your own, such as the wheel of a car or a character without a body, call `world->track(from, to, radius)` in a script. The points are on the ground.
 - Each level begins at its own `hour`.
@@ -756,6 +756,7 @@ A state graph chooses the clip of a character: stand, walk, run, jump, land. The
 2. Pull the dot of a state to a free place to make a new state, or to another state to make a way.
 3. Select a state to choose its name, clip and speed. **As fast as it moves** keeps the feet on the ground. **Again and again** off: the clip plays one time.
    To mix clips by speed, click **Clip for another speed**, and give each clip the speed that fits its steps. 0 m/s is for standing. The state then goes from stand to walk to run without other states. The guard in the example does this.
+   To mix clips by direction, give each clip a direction too: **For** is ahead and below 0 is back, and **To the right** is below 0 for left. For example, 2 and 0 for walk, -2 and 0 for walk back, 0 and 2 for a step to the right. The character then does not turn by itself in this state. For the player, set **look** of Avatar to **Where the player looks**.
 4. Select the arrow of a way to choose when the character takes it. All conditions of one way must be true. For one or the other, make two ways.
 5. Click **Play**. The state that plays has a yellow frame.
 

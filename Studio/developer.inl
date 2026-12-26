@@ -9,7 +9,7 @@
     GrassSettings grass;
     double windSeconds = 0;
     float timeScale = 1;
-    bool showGrid = false, showColliders = false, showJoints = false, showBounds = false, showLights = false, showNames = false, showAir = false;
+    bool showGrid = false, showColliders = false, showJoints = false, showBounds = false, showOutline = true, showLights = false, showNames = false, showAir = false;
     static constexpr const char* viewNames[] = {"Shaded",    "Base color", "Normals", "Roughness", "Metallic",
                                                 "Occlusion", "Clay",       "Shadow cascades", "Depth", "Wireframe"};
     static_assert(std::size(viewNames) == size_t(Lighting::View::Count));
@@ -978,6 +978,7 @@
         session("colliders", &showColliders, 0, 1, "Collision shapes overlay");
         session("joints", &showJoints, 0, 1, "Joints overlay");
         session("bounds", &showBounds, 0, 1, "Bounding boxes overlay");
+        session("outline", &showOutline, 0, 1, "The line around what is selected");
         session("regions", &showRegions, 0, 1, "Regions overlay");
         session("lights", &showLights, 0, 1, "Lights overlay");
         session("names", &showNames, 0, 1, "Object names overlay");
@@ -2344,6 +2345,7 @@
         ui::MenuItem("Floor grid", nullptr, &showGrid);
         ui::MenuItem("Colliders", nullptr, &showColliders);
         ui::MenuItem("Joints", nullptr, &showJoints);
+        ui::MenuItem("Outline of the selection", nullptr, &showOutline);
         ui::MenuItem("Bounding boxes", nullptr, &showBounds);
         ui::MenuItem("Walkable floor and routes", nullptr, &showWalkable);
         ui::MenuItem("What characters see and know", nullptr, &showMinds);

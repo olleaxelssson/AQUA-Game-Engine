@@ -313,7 +313,8 @@ static void writeLicenses(const fs::path& libraries, const fs::path& file) {
            "https://www.apache.org/licenses/LICENSE-2.0), Font Awesome (SIL Open Font License 1.1, https://openfontlicense.org)\n"
            "and Kenney Icon Font (CC0).\n";
     for (auto [name, path] : {std::pair{"bgfx", "bgfx/LICENSE"}, {"bx", "bx/LICENSE"}, {"bimg", "bimg/LICENSE"}, {"Jolt Physics", "JoltPhysics/LICENSE"},
-                              {"tinyobjloader", "tinyobjloader/LICENSE"}, {"Dear ImGui", "bgfx/3rdparty/dear-imgui/LICENSE.txt"},
+                              {"tinyobjloader", "tinyobjloader/LICENSE"}, {"MikkTSpace", "MikkTSpace/LICENSE"}, {"Lumix Engine (parts of)", "Lumix/LICENSE"},
+                              {"FidelityFX CAS", "FidelityFX-CAS/LICENSE"}, {"Parts of shaders", "ShaderParts/LICENSE"}, {"Dear ImGui", "bgfx/3rdparty/dear-imgui/LICENSE.txt"},
                               {"meshoptimizer", "bgfx/3rdparty/meshoptimizer/LICENSE.md"}, {"cgltf", "bgfx/3rdparty/cgltf/LICENSE"},
                               {"stb", "bgfx/3rdparty/stb/LICENSE"}, {"IconFontCppHeaders", "bgfx/3rdparty/iconfontheaders/LICENSE"},
                               {"DirectX-Headers", "bgfx/3rdparty/directx-headers/LICENSE"}, {"LodePNG", "bimg/3rdparty/lodepng/LICENSE"},

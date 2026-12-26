@@ -712,7 +712,7 @@ void main(){
         if(over>0.0) vis=mix(vis,c<2?sunShadow(world,n,l,c+1,turn):1.0,over);
     }
     vis*=texture2D(s_ao,gl_FragCoord.xy*u_viewTexel.xy).a;
-    if(u_clouds.x>0.0) vis*=1.0-0.65*cloudCover(l,cloudPlace(l,world),false); // The same place that hides the sun in the sky.
+    if(u_clouds.x>0.0) vis*=cloudLight(l,world);
 #if !defined(WATER)&&!defined(GLASS)
     if(u_graphics[1].z>0.5&&u_sea[0].w>0.5) sunLight*=underSea(world,n,l,length(world-u_eyeRough.xyz));
 #endif

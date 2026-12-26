@@ -40,7 +40,7 @@ Sizes are relative: M is about a tenth of the largest system in the engine, L tw
 | 4 | Things that fall as they look | B | L | none | Done |
 | 5 | Ground to dig and build | B | XL | 1, for saved ground | Done |
 | 6 | Water that answers | B | L | none | Done |
-| 7 | Clouds with depth | B | L | none | Planned |
+| 7 | Clouds with depth | B | L | none | Done |
 | 8 | Pictures that look after themselves | B | L | none | Planned |
 | 9 | Sound from all sides and through doors | B | L | none | Planned |
 | 10 | Shapes made by hand | C | XL | 4, for their bodies | Planned |
@@ -177,6 +177,8 @@ Sizes are relative: M is about a tenth of the largest system in the engine, L tw
 **Risks and open questions.** Cost on the graphics card. Mirrors, the reflections in the sky picture and split screen have no history: they use the flat ones.
 
 **Done when.** A GPU test on four APIs finds clouds that are brighter toward the sun, darker below, move with the wind and hide the sun. At 1080p they cost under 1.5 ms on the RTX 3050. Levels without clouds do not get slower.
+
+**Changed while building.** No pictures are kept from frame to frame. Four neighbours take their steps at different heights and the sky takes their mean, so nothing trails behind and split screen has the clouds too. Mirrors and monitors keep the flat ones. The shadows on the ground leave out the smallest puffs. Measured at 1920 x 1080 on the RTX 3050: 0.4 ms when the camera looks ahead and 1.34 ms when the whole picture is sky. The level **With depth, fine** draws them at the full size and needs up to 6.6 ms.
 
 ### 8. Pictures that look after themselves
 

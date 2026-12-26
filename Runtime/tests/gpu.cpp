@@ -48,6 +48,10 @@ int brightest(const Picture& p, auto value) { // The largest value of a pixel.
 }
 int green(const unsigned char* pixel) { return pixel[1]; }
 int at(const Picture& p, float x, float y, int color = 0) { return p[(size_t(y * sizePx) * sizePx + size_t(x * sizePx)) * 4 + size_t(color)]; } // 0 to 1, from the first corner.
+// Another number of steps changes little, but the same picture is exactly the same.
+int other(const Picture& a, const Picture& b) {
+    return count([](auto* x, auto* y) { return std::memcmp(x, y, 3) != 0; }, a, b);
+}
 int pixel(const Picture& p, float x, int color = 0) { return at(p, .5f + x / 2, .5f, color); } // In the middle row, from -1 to 1.
 Picture columns(const Picture& p, int from, int to) {
     Picture part;
@@ -129,10 +133,10 @@ struct Tests { // The parts share one renderer, because starting it is slow.
         return p;
     }
     void firstRenderer(), shadowCasters(), crystal(), beaconMaps(), lampShadows(), plantShadows(), grading(), water(), flatLamp();
-    void weather(), clouds(), particles(), frameGraph(), culling(), wall(), hills(), character(), shadowEnd(), corners(), mirror();
+    void weather(), clouds(), deepClouds(), particles(), frameGraph(), culling(), wall(), hills(), character(), shadowEnd(), corners(), mirror();
     void voxels(), showroom(), graphics(), materials(), surfaces(), bounces(), manyLamps(), rebuilt(), cardParticles(), steady();
     void contactShadows(), shinyFloor(), mist(), sight(), glass(), shadedSmoke(), redLight(), drawing(), fringes(), underwater(), plants(), cutOut();
-    void loading(), terrain(), largeLand(), layers();
+    void loading(), terrain(), largeLand(), layers(), sharpness(), outline();
 };
 void Tests::firstRenderer() {
     Vertex triangles[] = {{-1, -1, 0, ~0u}, {1, -1, 0, ~0u}, {0, 1, 0, ~0u}};
@@ -505,19 +509,58 @@ void Tests::clouds() {
     CHECK(some > 1000 && all > area * 9 / 10 && some < all * 9 / 10 && drift > 500);
     // Where the ground is dark, a cloud covers the sun in the sky.
     stage.sun = {.3f, .6f, .6f};
-    int darkSpots = 0, sunnySpots = 0, wrong = 0;
-    for (int i = 0; i < 24; i++) {
-        look = {.eye = {float(i % 6) * 70 - 175, 20, float(i / 6) * 70 - 105}};
-        auto differs = [&](Vec3 way) {
-            look.target = look.eye + way;
-            return std::abs(pixel(under({}), 0) - pixel(under({.clouds = .4f}), 0));
-        };
-        const int sky = differs(stage.sun), soil = differs({0, -1, .01f});
-        darkSpots += soil > 30, sunnySpots += soil < 3;
-        wrong += (soil > 30 && sky < 10) || (soil < 3 && sky > 15);
+    for (int kind : {1, 2}) { // Flat, and with depth. The shadows of those leave out their smallest puffs.
+        light.graphics({.clouds = kind});
+        int darkSpots = 0, sunnySpots = 0, wrong = 0;
+        for (int i = 0; i < 24; i++) {
+            look = {.eye = {float(i % 6) * 70 - 175, 20, float(i / 6) * 70 - 105}};
+            auto differs = [&](Vec3 way) {
+                look.target = look.eye + way;
+                return std::abs(pixel(under({}), 0) - pixel(under({.clouds = .25f}), 0));
+            };
+            stage.sunlight = kind > 1 ? 0.f : 3.f; // Before the sun, the thinnest veil of those with depth shines.
+            const int sky = differs(stage.sun);
+            stage.sunlight = 3;
+            const int soil = differs({0, -1, .01f});
+            darkSpots += soil > 30, sunnySpots += soil < 3;
+            wrong += (soil > 30 && sky < 10) || (soil < 3 && sky > 15);
+        }
+        print("in the shadow of a cloud/in the sun/not as in the sky", darkSpots, sunnySpots, wrong);
+        CHECK(darkSpots > 2 && sunnySpots > 2 && wrong < kind);
     }
-    print("in the shadow of a cloud/in the sun/not as in the sky", darkSpots, sunnySpots, wrong);
-    CHECK(darkSpots > 2 && sunnySpots > 2 && wrong == 0);
+    light.graphics({});
+}
+// Clouds with depth: bright edges at the sun, dark below, they move and hide the sun, and an empty sky stays as it was.
+void Tests::deepClouds() {
+    begin(3, .4f, false), stage.zenith = stage.horizon = 0x305080, stage.sun = {0, .5f, 1};
+    auto toward = [&](Vec3 way, const Air& air) {
+        look = {.eye = {0, 2, 0}, .target = Vec3{0, 2, 0} + way, .fov = 60};
+        return under(air);
+    };
+    auto cloudy = [&](Vec3 way, float part) { // The mean brightness of what is cloud.
+        const auto none = toward(way, {}), some = toward(way, {.clouds = part});
+        double sum = 0;
+        int n = 0;
+        for (size_t i = 0; i < none.size(); i += 4)
+            if (std::abs(some[i] - none[i]) > 25)
+                sum += some[i], n++;
+        return n ? sum / n : 0;
+    };
+    const Vec3 sunward{0, .5f, 1}, away{0, .5f, -1}, above{0, 1, .01f};
+    const double front = cloudy(sunward, .4f), back = cloudy(away, .4f), thin = cloudy(above, .4f), thick = cloudy(above, 1);
+    const auto now = toward(away, {.clouds = .5f}), later = toward(away, {.clouds = .5f, .seconds = 20});
+    light.graphics({.sky = 2}); // The sun shows without a Day.
+    const int seen = pixel(toward(sunward, {}), 0), hidden = pixel(toward(sunward, {.clouds = 1}), 0);
+    light.graphics({});
+    print("deep clouds toward the sun/away", front, back, "few/many from below", thin, thick, "moved", changed(now, later), "sun", seen, hidden);
+    CHECK(front > back * 1.05 && thick < thin * .9 && changed(now, later) > 500 && hidden < seen - 20);
+    CHECK(other(now, toward(away, {.clouds = .5f})) == 0);
+    const auto clear = toward(away, {});
+    light.graphics({.clouds = 1});
+    CHECK(other(clear, toward(away, {})) == 0 && changed(now, toward(away, {.clouds = .5f})) > 500);
+    light.graphics({.clouds = 0});
+    CHECK(other(clear, toward(away, {.clouds = .5f})) == 0);
+    light.graphics({});
 }
 void Tests::particles() {
     beginDark(), stage.zenith = stage.horizon = 0x8090a0;
@@ -879,10 +922,6 @@ void Tests::showroom() {
     light.prepare(stage, jobs);
     light.air({.clouds = .4f, .seconds = 5});
 }
-// Another number of steps changes little, but the same picture is exactly the same.
-int other(const Picture& a, const Picture& b) {
-    return count([](auto* x, auto* y) { return std::memcmp(x, y, 3) != 0; }, a, b);
-}
 // Each level of each graphics setting changes the picture, and the first levels change nothing.
 void Tests::graphics() {
     showroom();
@@ -988,7 +1027,7 @@ void Tests::surfaces() {
         o.material.metallic = 0;
     const auto usual = newShot();
     stage.objects[0].material.graph = simple;
-    CHECK(differ(usual, shot(), 0) == 0 && light.oldSurfaces().contains(simple)); // Its shaders are not made: the material as it is.
+    CHECK(differ(usual, shot(), 1) == 0 && light.oldSurfaces().contains(simple)); // Its shaders are not made: the material as it is. By 1: drawn alone, OpenGL rounds in another way.
     const auto start = GetTickCount64();
     makeSurface(simple, shaders, engine), makeSurface(full, shaders, engine);
     print("two surfaces made in", GetTickCount64() - start, "ms");
@@ -1746,16 +1785,91 @@ void Tests::layers() {
     CHECK(same < 100 && other > 2000 && std::abs(brightness(first) - brightness(one)) < brightness(first) * .05);
     light.graphics({});
 }
+// Fine lines stand out more with each level, also after FXAA, and what is even stays as it is.
+void Tests::sharpness() {
+    begin(0, 1, false), stage.zenith = stage.horizon = stage.ground = 0x808080;
+    look.eye = {0, 0, -3};
+    light.setImage("@test lines", paint([](int x, int) { // Even on the left, lines on the right.
+        const float v = x < 32 ? .3f : x % 2 ? .4f : .2f;
+        return std::array{v, v, v, 1.f};
+    }));
+    put({}, {8, 8, .1f}, 0xffffff).material.texture = "@test lines";
+    std::vector<Picture> all;
+    std::vector<int> range; // From the darkest to the brightest, in the part with lines.
+    for (bool smooth : {false, true})
+        for (int k = 0; k < 4; k++) {
+            post.antialias = smooth, light.graphics({.sharp = k});
+            const auto& p = all.emplace_back(newShot());
+            int least = 255, most = 0;
+            for (int x = half + 8; x < sizePx - 8; x++) {
+                const int v = p[(size_t(half) * sizePx + size_t(x)) * 4];
+                least = std::min(least, v), most = std::max(most, v);
+            }
+            range.push_back(most - least);
+        }
+    post.antialias = false, light.graphics({});
+    print("the range of lines without sharpness and at each level", range[0], range[1], range[2], range[3], "after FXAA", range[4], range[5], range[6], range[7], "what is even", differ(columns(all[0], 8, half - 8), columns(all[3], 8, half - 8), 1));
+    for (int k : {1, 2, 3, 5, 6, 7})
+        CHECK(range[k] > range[k - 1]);
+    CHECK(other(all[0], newShot()) == 0 && differ(columns(all[0], 8, half - 8), columns(all[3], 8, half - 8), 1) == 0);
+}
+// An orange line around what is marked, also behind others, and nothing in it or elsewhere.
+void Tests::outline() {
+    begin(0, 1, false), stage.zenith = stage.horizon = stage.ground = 0x808080;
+    put({-1, 0, 0}, {1, 1, 1}, 0x4040c0), put({1.2f, 0, 0}, {1, 1, 1}, 0x4040c0), put({1.2f, 0, -1}, {1.6f, 1.6f, .1f}, 0x40c040);
+    auto lines = [](const Picture& p, int from, int to) { return count([](auto* c) { return c[0] > 230 && c[1] > 100 && c[1] < 155 && c[2] < 30; }, columns(p, from, to)); };
+    for (bool smooth : {false, true}) {
+        post.antialias = smooth;
+        const auto plain = newShot();
+        light.mark({0});
+        const auto left = shot();
+        light.mark({1});
+        const auto hidden = shot();
+        light.mark({0, 1, 99});
+        const auto both = shot();
+        light.mark({});
+        print("orange pixels: none", lines(plain, 0, sizePx), "the left one", lines(left, 0, half), lines(left, half, sizePx), "one behind a wall", lines(hidden, 0, half), lines(hidden, half, sizePx));
+        CHECK(!lines(plain, 0, sizePx) && lines(left, 0, half) > 60 && !lines(left, half, sizePx) && !lines(hidden, 0, half) && lines(hidden, half, sizePx) > 60);
+        CHECK(other(plain, left) == lines(left, 0, sizePx) && lines(both, 0, half) == lines(left, 0, half) && lines(both, half, sizePx) == lines(hidden, half, sizePx));
+        CHECK(other(plain, shot()) == 0);
+    }
+    // A character: the line is around the pose that shows, not around the one of the file.
+    stage = {}, stage.shadows = false, look = {.eye = {2.2f, 1.6f, -2.6f}, .target = {0, .9f, 0}};
+    const auto rigged = asset("walker.glb");
+    appendObjects(stage, importGltf(rigged));
+    light.prepare(stage, jobs);
+    std::vector<size_t> all;
+    const auto nodes = Rig::load(rigged)->solve({{{"walk", 1, 0, true, .3f, 1}}});
+    auto posed = [&](const std::vector<Matrix>& pose) {
+        for (size_t i : all) {
+            const auto model = stage.objects[i].model.substr(stage.objects[i].model.find(' ') + 1);
+            const auto skin = RigSkin::load(model);
+            if (!light.hasSkin(model))
+                light.setSkin(model, skin);
+            light.poseMesh("@marked " + model, model, skinBones(skin, pose));
+        }
+        const auto plain = shot();
+        light.mark(all);
+        const auto marked = shot();
+        light.mark({});
+        CHECK(other(plain, marked) == lines(marked, 0, sizePx) && lines(marked, 0, sizePx) > 100);
+        return marked;
+    };
+    for (size_t i = 0; i < stage.objects.size(); i++)
+        if (isRigModel(stage.objects[i].model))
+            stage.objects[i].model = "@marked " + stage.objects[i].model, all.push_back(i);
+    CHECK(all.size() == 2 && changed(posed(Rig::load(rigged)->solve({})), posed(nodes)) > 100);
+}
 int main(int argc, char** argv) {
     if (argc != 4)
         return 1;
     return withGraphics(argv[1], [&] {
         Tests tests(argv[2], argv[3]);
         for (auto part : {&Tests::firstRenderer, &Tests::shadowCasters, &Tests::crystal, &Tests::beaconMaps, &Tests::lampShadows, &Tests::plantShadows, &Tests::grading, &Tests::water, &Tests::flatLamp,
-                          &Tests::weather, &Tests::clouds, &Tests::particles, &Tests::frameGraph, &Tests::culling, &Tests::wall, &Tests::hills, &Tests::character, &Tests::shadowEnd, &Tests::corners,
+                          &Tests::weather, &Tests::clouds, &Tests::deepClouds, &Tests::particles, &Tests::frameGraph, &Tests::culling, &Tests::wall, &Tests::hills, &Tests::character, &Tests::shadowEnd, &Tests::corners,
                           &Tests::mirror, &Tests::voxels, &Tests::graphics, &Tests::materials, &Tests::surfaces, &Tests::bounces, &Tests::manyLamps, &Tests::rebuilt, &Tests::cardParticles, &Tests::steady,
                           &Tests::contactShadows, &Tests::shinyFloor, &Tests::mist, &Tests::sight, &Tests::glass, &Tests::shadedSmoke, &Tests::redLight, &Tests::drawing, &Tests::fringes, &Tests::underwater, &Tests::plants,
-                          &Tests::cutOut, &Tests::loading, &Tests::terrain, &Tests::largeLand, &Tests::layers})
+                          &Tests::cutOut, &Tests::loading, &Tests::terrain, &Tests::largeLand, &Tests::layers, &Tests::sharpness, &Tests::outline})
             (tests.*part)();
     });
 }

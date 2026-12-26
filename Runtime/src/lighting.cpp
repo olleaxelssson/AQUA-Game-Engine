@@ -650,6 +650,7 @@ struct Lighting::Data : Kept {
     int lampFirst[mostLights]{};    // The first map of each light, plus 1. 0: no shadows.
     float lampReach[mostLights]{};  // Meters.
     int roof = -1;          // The map for rain.
+    std::vector<size_t> marked; // See Lighting::mark.
     std::vector<bool> shown; // Objects that are visible, with their parents.
     std::vector<std::pair<size_t, const Component*>> water, decals, mists, glass; // Of those, in view. They are drawn over the scene.
     std::span<const std::pair<size_t, const Component*>> glassNow; // The part of `glass` that Mode::Glass draws.
@@ -2368,6 +2369,44 @@ struct Lighting::Data : Kept {
         }
     }
     size_t nextPicture = 100;
+    // Clouds with depth. See fs_deepclouds.sc.
+    bgfx::ProgramHandle deepClouds = BGFX_INVALID_HANDLE;
+    bgfx::TextureHandle cloudNumbers = BGFX_INVALID_HANDLE, puffs = BGFX_INVALID_HANDLE;
+    bgfx::TextureHandle deepSky = BGFX_INVALID_HANDLE; // Their picture, for the sky of this picture.
+    uint16_t deepSkySize[2]{};
+    float cloudy() const { return graphics.sky && graphics.clouds ? std::clamp(air.clouds, 0.f, 1.f) : 0.f; }
+    void fillClouds() {
+        if (bgfx::isValid(puffs))
+            return;
+        auto part = [](float x) { return x - std::floor(x); };
+        std::vector<uint8_t> numbers(256 * 256);
+        for (int y = 0; y < 256; y++)
+            for (int x = 0; x < 256; x++) { // As hash() in clouds.sh, so the shadows on the ground fit.
+                float a = part(float(x) * .1031f), b = part(float(y) * .1031f), c = a;
+                const float more = a * (b + 33.33f) + b * (c + 33.33f) + c * (a + 33.33f);
+                a += more, b += more, c += more;
+                numbers[size_t(y) * 256 + x] = uint8_t(part((a + b) * c) * 255 + .5f);
+            }
+        cloudNumbers = bgfx::createTexture2D(256, 256, false, 1, bgfx::TextureFormat::R8, 0, bgfx::copy(numbers.data(), uint32_t(numbers.size())));
+        // Round puffs: 1 at a point in each of 4 x 4 x 4 cells, less with the distance. It repeats without an edge.
+        constexpr int size = 32, cells = 4;
+        std::mt19937 random(7);
+        Vec3 points[cells * cells * cells];
+        for (auto& p : points)
+            p = {random() % 1000 / 1000.f, random() % 1000 / 1000.f, random() % 1000 / 1000.f};
+        std::vector<uint8_t> round(size * size * size);
+        for (int i = 0; i < int(round.size()); i++) {
+            const Vec3 at = Vec3{i % size + .5f, i / size % size + .5f, i / size / size + .5f} * (float(cells) / size);
+            float nearest = 9;
+            for (int k = 0; k < 27; k++) {
+                const int x = int(at.x) + k % 3 - 1, y = int(at.y) + k / 3 % 3 - 1, z = int(at.z) + k / 9 - 1;
+                auto wrap = [](int n) { return (n + cells) % cells; };
+                nearest = std::min(nearest, length(points[(wrap(z) * cells + wrap(y)) * cells + wrap(x)] + Vec3{float(x), float(y), float(z)} - at));
+            }
+            round[size_t(i)] = uint8_t(std::clamp(1 - nearest, 0.f, 1.f) * 255);
+        }
+        puffs = bgfx::createTexture3D(size, size, size, false, bgfx::TextureFormat::R8, 0, bgfx::copy(round.data(), uint32_t(round.size())));
+    }
     bool plain = false;                                    // A monitor's picture: the one that shows it does the tone mapping.
     bgfx::VertexBufferHandle upside = BGFX_INVALID_HANDLE; // As screen, for a picture that a material shows. Only OpenGL needs another one.
     void releaseMonitor(Monitor& m) {
@@ -2442,6 +2481,10 @@ struct Lighting::Data : Kept {
             bgfx::destroy(cloudCorners), bgfx::destroy(cloudOrder);
         for (auto t : lists)
             bgfx::destroy(t);
+        if (bgfx::isValid(deepClouds))
+            bgfx::destroy(deepClouds);
+        if (bgfx::isValid(puffs))
+            bgfx::destroy(puffs), bgfx::destroy(cloudNumbers);
         if (bgfx::isValid(drops))
             bgfx::destroy(drops);
         if (bgfx::isValid(lit))
@@ -2462,6 +2505,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     d.depth = program(root, "", "depth");
     d.prepass = program(root, "prepass", "lit");
     d.sky = program(root, "sky");
+    d.deepClouds = program(root, "deepclouds", "sky");
     d.falling = program(root, "falling");
     d.ground = program(root, "ground", "lit");
     uint16_t flat[4] = {bx::halfFromFloat(.237f), bx::halfFromFloat(.237f), bx::halfFromFloat(.237f),
@@ -2470,7 +2514,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     d.rooms = bgfx::createTexture3D(1, 1, 1, false, bgfx::TextureFormat::RGBA16F, 0, bgfx::copy(flat, sizeof(flat)));
     d.stops = bgfx::createTexture2D(256, 16, false, 1, bgfx::TextureFormat::R32F, BGFX_SAMPLER_POINT | BGFX_SAMPLER_V_CLAMP);
     d.flatLighting();
-    for (auto name : {"bright", "down", "up", "tonemap", "fxaa", "ssao", "blur", "copy", "same", "shafts", "dof", "adapt", "steady", "motion", "mistover", "ink", "under", "cloud"})
+    for (auto name : {"bright", "down", "up", "tonemap", "fxaa", "ssao", "blur", "copy", "same", "shafts", "dof", "adapt", "steady", "motion", "mistover", "ink", "under", "cloud", "sharp", "outline"})
         d.post[name] = program(root, name, "screen");
     d.extra["particles"] = program(root, "particles");
     d.extra["cloud"] = program(root, "particles", "cloud");
@@ -2484,6 +2528,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     for (std::string vertex : {"lit", "many", "grass", "skin"})
         d.extra[vertex + " cut"] = program(root, "litcut", vertex), d.extra[vertex + " cut depth"] = program(root, "prepasscut", vertex);
     d.extra["moving"] = program(root, "moving");
+    d.extra["marked"] = program(root, "marked", "moving"), d.extra["marked skin"] = program(root, "marked", "movingskin");
     d.extra["moving skin"] = program(root, "moving", "movingskin");
     const uint16_t still[2]{bx::halfFromFloat(1000), bx::halfFromFloat(1000)};
     d.nothingMoves = bgfx::createTexture2D(1, 1, false, 1, bgfx::TextureFormat::RG16F, BGFX_SAMPLER_POINT, bgfx::copy(still, sizeof(still)));
@@ -2532,7 +2577,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     d.weightLayout.begin().add(bgfx::Attrib::Indices, 4, bgfx::AttribType::Float).add(bgfx::Attrib::Weight, 4, bgfx::AttribType::Float).end();
     d.uniform["u_bones"] = bgfx::createUniform("u_bones", bgfx::UniformType::Vec4, uint16_t(3 * mostBones));
     d.uniform["u_bonesWas"] = bgfx::createUniform("u_bonesWas", bgfx::UniformType::Vec4, uint16_t(3 * mostBones));
-    for (auto key : {"s_base", "s_depth", "s_panes", "s_normal", "s_surface", "s_occlusion", "s_emission", "s_tex0", "s_tex1", "s_visible", "s_ao", "s_env", "s_weights", "s_layer0", "s_layer1", "s_layer2", "s_layer3", "s_lamps", "s_tracks", "s_rooms", "s_last", "s_moves", "s_flow", "s_lampList", "s_rings"})
+    for (auto key : {"s_base", "s_depth", "s_panes", "s_normal", "s_surface", "s_occlusion", "s_emission", "s_tex0", "s_tex1", "s_visible", "s_ao", "s_env", "s_weights", "s_layer0", "s_layer1", "s_layer2", "s_layer3", "s_lamps", "s_tracks", "s_rooms", "s_last", "s_moves", "s_flow", "s_lampList", "s_rings", "s_puffs"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Sampler);
     d.uniform["u_normalMtx"] = bgfx::createUniform("u_normalMtx", bgfx::UniformType::Mat4);
     d.uniform["u_cascadeVP"] = bgfx::createUniform("u_cascadeVP", bgfx::UniformType::Mat4, 3);
@@ -2984,6 +3029,7 @@ void Lighting::detail(float pixels) {
     data->detail = pixels;
 }
 Lighting::Detail Lighting::detailOf(size_t object) const { return object < data->details.size() ? data->details[object] : Detail{}; }
+void Lighting::mark(std::vector<size_t> objects) { data->marked = std::move(objects); }
 void Lighting::forceDetail(std::optional<std::pair<size_t, int>> step) { data->forced = step; }
 void Lighting::grass(GrassSettings settings, float seconds, bool wind) {
     if (settings.density < 0 || settings.density > 100 || !(settings.height >= .25f && settings.height <= 3) ||
@@ -3622,7 +3668,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         bgfx::setUniform(u.at("u_blocks"), d.blocks, 4);
         bgfx::setTexture(12, u.at("s_lampList"), d.blocks[3][3] > 0 ? d.lists[d.listNow] : d.images.at(""));
     };
-    auto clouds = [&] { vec4("u_clouds", d.graphics.sky ? std::clamp(d.air.clouds, 0.f, 1.f) : 0.f, float(std::fmod(d.air.seconds * .006, 4096.)), level.sunlight, 0); };
+    auto clouds = [&] { vec4("u_clouds", d.cloudy(), float(std::fmod(d.air.seconds * .006, 4096.)), level.sunlight, d.graphics.clouds > 1 ? 1.f : 0.f); };
     // What every lit draw needs, apart from the object's own values.
     auto lighting = [&](const Material& m) {
         bgfx::setUniform(u.at("u_cascadeVP"), d.cascadeVP, 3);
@@ -3997,7 +4043,9 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             const float shines = d.graphics.sky > 1 && level.environment.empty() && level.sunlight > 0 && height > 0 ? clear * std::clamp((d.air.hour < 0 ? sun.y : height) * 8, 0.f, 1.f) : 0.f;
             vec4("u_sunPower", sun.x, sun.y, sun.z, !d.graphics.sky ? 0.f : d.air.hour < 0 ? shines * 40 : clear * std::clamp(std::abs(height) * 12, 0.f, 1.f) * (height < 0 ? 2.f : 40.f));
             vec4("u_sunColor", level.sunColor.r, level.sunColor.g, level.sunColor.b, d.graphics.sky ? clear * std::clamp(-height * 4, 0.f, 1.f) : 0.f);
-            vec4("u_sky", shines, d.graphics.sky > 2 ? 1.f : 0.f, 0, 0);
+            const bool deep = bgfx::isValid(d.deepSky);
+            vec4("u_sky", shines, d.graphics.sky > 2 ? 1.f : 0.f, deep ? .5f / d.deepSkySize[0] : 0, deep ? .5f / d.deepSkySize[1] : 0);
+            bgfx::setTexture(1, u.at("s_tex0"), deep ? d.deepSky : d.images.at(""), BGFX_SAMPLER_UVW_CLAMP);
             vec4("u_eyeRough", cam.eye.x, cam.eye.y, cam.eye.z, 0);
             clouds();
             bgfx::submit(color, d.sky);
@@ -4366,6 +4414,7 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
     };
     constexpr uint32_t clamp = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;
     // Draws one screen triangle. Texel offsets are in units of the first input's size.
+    const bool sharpen = levels.sharp > 0 && !raw && !d.plain;
     auto screen = [&](const FrameGraph::Context& c, const char* name, const char* program, uint16_t ow, uint16_t oh,
                       std::vector<FrameGraph::Resource> inputs, TextureDesc source,
                       uint32_t sampler = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP, bool final = false, uint64_t state = BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A) {
@@ -4373,7 +4422,7 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
         bgfx::setViewFrameBuffer(c.view, {c.framebuffer});
         bgfx::setViewRect(c.view, final ? x : 0, final ? y : 0, ow, oh); // Only the output is offset.
         bgfx::setViewClear(c.view, BGFX_CLEAR_NONE);
-        vec4("u_texel", 1.f / source.width, 1.f / source.height, float(post.sight), 0);
+        vec4("u_texel", 1.f / source.width, 1.f / source.height, float(post.sight), sharpen);
         vec4("u_grade", post.contrast, post.saturation, post.vignette, post.adapt);
         vec4("u_gradeTint", post.tint.r, post.tint.g, post.tint.b, 0);
         vec4("u_film", post.grain, post.fringe, post.flare, float(d.grains++ % 61) * 7.31f);
@@ -4407,6 +4456,38 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
         }, uint16_t(clouds));
         g.output(made);
     };
+    // shortcut: mirrors and monitors show the flat clouds. Give them these when somebody looks at the sky in one.
+    std::optional<FrameGraph::Resource> deepSky;
+    const bool fine = d.graphics.clouds > 2;
+    const TextureDesc skySize{fine ? w : half.width, fine ? h : half.height, F::RGBA16F};
+    if (d.cloudy() > 0 && d.graphics.clouds > 1 && !d.plain && !raw && cam.ortho <= 0) {
+        d.fillClouds();
+        g.pass("Clouds", {}, {*(deepSky = g.create("Clouds", skySize))}, [&](const FrameGraph::Context& c) {
+            Matrix proj;
+            lens(proj.m, cam, float(w) / h, bgfx::getCaps()->homogeneousDepth);
+            bgfx::setViewName(c.view, "Clouds");
+            bgfx::setViewFrameBuffer(c.view, {c.framebuffer});
+            bgfx::setViewRect(c.view, 0, 0, skySize.width, skySize.height);
+            bgfx::setViewClear(c.view, BGFX_CLEAR_NONE);
+            bgfx::setViewTransform(c.view, look.m, proj.m);
+            const auto sun = unit(level.sun);
+            vec4("u_sunPower", sun.x, sun.y, sun.z, 0);
+            vec4("u_sunColor", level.sunColor.r, level.sunColor.g, level.sunColor.b, 0);
+            vec4("u_eyeRough", cam.eye.x, cam.eye.y, cam.eye.z, 0);
+            vec4("u_clouds", d.cloudy(), float(std::fmod(d.air.seconds * .006, 4096.)), level.sunlight, 1);
+            vec4("u_steps", fine ? 40.f : 32.f, 0, 0, 0);
+            bgfx::setTexture(0, u.at("s_env"), bgfx::isValid(d.env) ? d.env : d.flatEnv);
+            bgfx::setTexture(1, u.at("s_tex1"), d.cloudNumbers);
+            bgfx::setTexture(2, u.at("s_puffs"), d.puffs);
+            bgfx::setVertexBuffer(0, d.screen);
+            bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A);
+            bgfx::submit(c.view, d.deepClouds);
+        });
+    }
+    auto showClouds = [&](const FrameGraph::Context& c) {
+        d.deepSky = deepSky ? bgfx::TextureHandle{c.texture(*deepSky)} : bgfx::TextureHandle BGFX_INVALID_HANDLE;
+        d.deepSkySize[0] = skySize.width, d.deepSkySize[1] = skySize.height;
+    };
     Stats prepass; // Outlives the branch: passes run after compile().
     if (post.ssao) {
         g.pass("Depth prepass", {}, {depth}, [&](const FrameGraph::Context& c) {
@@ -4439,14 +4520,19 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
         if (far || soft || shows)
             copyDepth(), inputs.push_back(*copied);
         moveClouds();
-        g.pass("Scene", inputs, {hdr, depth}, [&, blurred, far, soft, shows, nearest = inputs.back()](const FrameGraph::Context& c) {
+        const auto nearest = inputs.back();
+        if (deepSky)
+            inputs.push_back(*deepSky);
+        g.pass("Scene", inputs, {hdr, depth}, [&, blurred, far, soft, shows, nearest](const FrameGraph::Context& c) {
+            showClouds(c);
             stats = drawColor(level, poses, cam, w, h, c.view, true, true, c.framebuffer, Mode::AfterDepth,
                               c.texture(blurred), far ? c.texture(nearest) : UINT16_MAX, soft || shows ? c.texture(nearest) : UINT16_MAX);
             stats.draws += prepass.draws;
         });
     } else {
         moveClouds();
-        g.pass("Scene", {atlas, lamps}, {hdr, depth}, [&](const FrameGraph::Context& c) {
+        g.pass("Scene", deepSky ? std::vector{atlas, lamps, *deepSky} : std::vector{atlas, lamps}, {hdr, depth}, [&](const FrameGraph::Context& c) {
+            showClouds(c);
             stats = drawColor(level, poses, cam, w, h, c.view, true, true, c.framebuffer);
         });
     }
@@ -4753,7 +4839,7 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
         }
         tonemapInputs.insert(tonemapInputs.begin() + 1, up.first);
     }
-    auto ldr = post.antialias ? g.create("Tone mapped", {shownWide, shownHigh, F::RGBA8}) : out;
+    const auto ldr = post.antialias || sharpen ? g.create("Tone mapped", {shownWide, shownHigh, sharpen ? F::RGBA16F : F::RGBA8}) : out;
     g.pass("Tone mapping", tonemapInputs, {ldr}, [&, tonemapInputs](const FrameGraph::Context& c) {
         auto inputs = tonemapInputs;
         if (post.adapt > 0)
@@ -4764,10 +4850,43 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
         screen(c, "Tone mapping", "tonemap", shownWide, shownHigh, inputs, {shownWide, shownHigh}, BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP,
                ldr == out);
     });
+    const auto smooth = !post.antialias ? ldr : sharpen ? g.create("Smooth edges", {shownWide, shownHigh, F::RGBA16F}) : out;
     if (post.antialias)
-        g.pass("FXAA", {ldr}, {out}, [&](const FrameGraph::Context& c) {
-            screen(c, "FXAA", "fxaa", shownWide, shownHigh, {ldr}, {shownWide, shownHigh}, BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP, true);
+        g.pass("FXAA", {ldr}, {smooth}, [&](const FrameGraph::Context& c) {
+            screen(c, "FXAA", "fxaa", shownWide, shownHigh, {ldr}, {shownWide, shownHigh}, BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP, smooth == out);
         });
+    if (sharpen)
+        g.pass("Sharpness", {smooth}, {out}, [&](const FrameGraph::Context& c) {
+            vec4("u_steps", (levels.sharp - 1) / 2.f, 0, 0, 0);
+            screen(c, "Sharpness", "sharp", shownWide, shownHigh, {smooth}, {shownWide, shownHigh}, clamp | BGFX_SAMPLER_POINT, true);
+        });
+    std::vector<size_t> marked;
+    if (!d.plain)
+        for (size_t i : d.marked)
+            if (i < level.objects.size() && d.shown[i] && !level.objects[i].terrain && !level.objects[i].model.empty() && d.loaded(level.objects[i].model) && !d.worn.contains(i) && !d.laid.contains(i))
+                marked.push_back(i);
+    if (!marked.empty()) {
+        auto mask = g.create("Selected", {shownWide, shownHigh, F::RGBA8});
+        g.pass("Selected", {}, {mask}, [&](const FrameGraph::Context& c) {
+            bgfx::setViewName(c.view, "Selected");
+            bgfx::setViewFrameBuffer(c.view, {c.framebuffer});
+            bgfx::setViewRect(c.view, 0, 0, shownWide, shownHigh);
+            bgfx::setViewClear(c.view, BGFX_CLEAR_COLOR, 0);
+            bgfx::setViewTransform(c.view, look.m, still.m);
+            bgfx::touch(c.view);
+            for (size_t i : marked) {
+                auto& o = level.objects[i];
+                bgfx::setTransform(poses[i].m);
+                d.bind(o.model, 0, false);
+                d.setCut(o.material);
+                bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A);
+                bgfx::submit(c.view, d.extra.at(d.posed.contains(o.model) ? "marked skin" : "marked"));
+            }
+        });
+        g.pass("Outline", {mask}, {out}, [&, mask](const FrameGraph::Context& c) {
+            screen(c, "Outline", "outline", shownWide, shownHigh, {mask}, {shownWide, shownHigh}, clamp | BGFX_SAMPLER_POINT, true);
+        });
+    }
     g.output(out);
     auto& plan = g.compile();
     if (first + plan.views > bgfx::getCaps()->limits.maxViews)

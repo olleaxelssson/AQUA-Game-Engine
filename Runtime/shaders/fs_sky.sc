@@ -1,10 +1,11 @@
 $input v_world
 #include <bgfx_shader.sh>
 SAMPLER2D(s_env,0);
+SAMPLER2D(s_tex0,1);     // The clouds with depth, of fs_deepclouds, when u_sky.z is not 0
 uniform vec4 u_sunPower; // xyz toward the sun or the moon, w its brightness in the sky (0: not shown)
 uniform vec4 u_sunColor; // w stars
 uniform vec4 u_eyeRough; // xyz the camera
-uniform vec4 u_sky;      // x how much the air scatters the sun, y 1: also with the length of the way through the air
+uniform vec4 u_sky;      // x how much the air scatters the sun, y 1: also with the length of the way through the air, zw half of a pixel of s_tex0
 #include "clouds.sh"
 vec2 equirect(vec3 d){return vec2(atan2(d.z,d.x)*0.1591549+0.5,acos(clamp(d.y,-1.0,1.0))*0.3183099);}
 // Light that the air sends on from the sun. turn: the cosine of the angle to the sun. Rayleigh by gas (blue goes to all sides) and
@@ -24,7 +25,12 @@ void main(){
         c*=mix(vec3_splat(1.0),scattered(turn,haze)/scattered(high*l.y,haze)*tint,u_sky.x*smoothstep(-0.1,0.02,d.y));
     }
     float above=smoothstep(0.0,0.06,d.y),cover=0.0,shade=0.0;
-    if(u_clouds.x>0.0&&d.y>0.0){
+    vec4 deep=vec4(0.0,0.0,0.0,1.0);
+    if(u_sky.z>0.0){ // Four looks, one pixel apart: the pattern of 2 x 2 steps is gone.
+        vec2 uv=gl_FragCoord.xy*u_viewTexel.xy;
+        deep=0.25*(texture2DLod(s_tex0,uv+u_sky.zw,0.0)+texture2DLod(s_tex0,uv-u_sky.zw,0.0)+texture2DLod(s_tex0,uv+vec2(u_sky.z,-u_sky.w),0.0)+texture2DLod(s_tex0,uv+vec2(-u_sky.z,u_sky.w),0.0));
+        cover=1.0-deep.a;
+    }else if(u_clouds.x>0.0&&d.y>0.0){
         vec2 p=cloudPlace(d,u_eyeRough.xyz);
         cover=cloudCover(d,p,true);
         shade=cloud(p+normalize(u_sunPower.xyz+vec3(0.001,0.0,0.0)).xz*0.22,true); // What is between this part and the sun.
@@ -41,7 +47,8 @@ void main(){
         float size=length(q-cell-0.5);
         c+=vec3(0.8,0.88,1.0)*step(0.996,h)*smoothstep(0.35,0.05,size)*(h-0.995)*140.0*u_sunColor.w*above*(1.0-cover);
     }
-    if(cover>0.0){
+    if(u_sky.z>0.0) c=c*deep.a+deep.rgb;
+    else if(cover>0.0){
         vec3 around=texture2DLod(s_env,equirect(normalize(vec3(d.x,0.35,d.z))),4.0).rgb;
         vec3 grey=vec3_splat(dot(around,vec3(0.3333,0.3333,0.3333)));
         vec3 light=mix(grey,around,0.35)*(1.05-0.35*shade)+u_sunColor.rgb*u_clouds.z*0.2*(1.0-0.65*shade);

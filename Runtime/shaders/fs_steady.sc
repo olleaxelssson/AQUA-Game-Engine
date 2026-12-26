@@ -9,7 +9,7 @@ uniform vec4 u_texel,u_shadowInfo,u_steady; // u_steady x: the part of the new p
 #include "motion.sh"
 vec3 even(vec3 c){return c/(1.0+max(c.r,max(c.g,c.b)));} // A bright pixel does not win over the others.
 vec3 back(vec3 c){return c/max(1.0-max(c.r,max(c.g,c.b)),0.0001);}
-// The picture before between its pixels, sharp: Catmull-Rom with nine looks, after Matt Pettineo, 2016 (MIT).
+// The picture before between its pixels, sharp: Catmull-Rom with nine looks, after Matt Pettineo, 2016, MIT License, see ThirdParty/ShaderParts/LICENSE.
 vec3 kept(vec2 uv){
     vec2 size=vec2(textureSize(s_visible,0)),at=uv*size,mid=floor(at-0.5)+0.5,f=at-mid;
     vec2 w0=f*(-0.5+f*(1.0-0.5*f)),w1=1.0+f*f*(-2.5+1.5*f),w2=f*(0.5+f*(2.0-1.5*f)),w3=f*f*(-0.5+0.5*f),w=w1+w2;

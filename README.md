@@ -58,6 +58,8 @@ The library sources are part of this repository. JoltPhysics is without its samp
 | [bimg](https://github.com/bkaradzic/bimg) | 8ac8ecf85671 | Image decoding |
 | [bgfx.cmake](https://github.com/bkaradzic/bgfx.cmake) | bde764cb5c70 | Build targets |
 | [TinyRenderer](https://github.com/ssloy/tinyrenderer) | 97eb7a480e76 | CPU triangle rasterizer |
+| [Dear ImGui](https://github.com/ocornut/imgui) | b8287e7 (docking), in place of the one of bgfx | The interface of AQUA and of games |
+| [MikkTSpace](http://www.mikktspace.com) | as in Flax 9967750 | Tangents for normal maps |
 
 TinyRenderer reads three OBJ meshes and their maps. It writes an 800 × 800 framebuffer.tga in build/cmake/bgfx. The modified bgfx/examples/01-cubes/cubes.cpp loads that file through bimg and displays it as a texture in an ImGui panel. The CPU image is static. The GPU scene updates every frame. This file interface keeps the two renderers independent of each other's window, camera and depth buffer. The lighting example uses bgfx alone.
 

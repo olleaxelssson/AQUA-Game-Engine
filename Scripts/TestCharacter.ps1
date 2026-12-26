@@ -12,7 +12,7 @@ Invoke-Aqua prepare $open -Commands 'spawn Runtime/assets/walker.glb','select wa
 Assert-File $scene 'walker\.glb#pose1\.0','walker\.glb#pose1\.1',' Animate'
 $look='cutscene act.sequence','cut_preview 1'
 foreach($api in $apis){
-    Wait-Runs @((Start-Aqua "$api-rest" $open -Api $api -Commands 'select Floor'),
+    Wait-Runs @((Start-Aqua "$api-rest" $open -Api $api -Commands 'select Floor','outline 0'),
         (Start-Aqua "$api-idle" $open -Api $api -Commands 'select Floor','play'),
         (Start-Aqua "$api-walk" $open -Frame 75 -Api $api -Commands 'select walker','component Animate clip 1','select Floor','play'),
         (Start-Aqua "$api-cutidle" $open -Api $api -Commands ($look+'cut_time 0.5')),

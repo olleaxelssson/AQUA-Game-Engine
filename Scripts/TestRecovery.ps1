@@ -52,7 +52,7 @@ foreach($way in @{command='crash';fault='c0000005'},@{command='crash abort';faul
     if(!$crash.process.ExitCode){throw "AQUA had no fault after $($way.command)"}
     $report=@(Get-Item "$root/Crashes/crash-*.txt" -ErrorAction SilentlyContinue)
     if($report.Count -ne 1){throw "No crash report after $($way.command)"}
-    Assert-File $report[0].FullName "\AAQUA stopped by the fault $($way.fault) in ",'Main was in: .*the command crash','Starting on'
+    Assert-File $report[0].FullName "\AAQUA stopped by the fault $($way.fault) in ",'Main was in: .*the command crash','(?m)^  AQUA\.exe\+[0-9a-f]+ \S+.*main\.cpp:\d+','(?m)^  kernel32\.dll\+[0-9a-f]+ BaseThreadInitThunk','Starting on'
     if([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($report[0].FullName.Replace('.txt','.dmp')),0,4) -ne 'MDMP'){throw 'No dump for Visual Studio'}
     Assert-File $log "stopped by the fault $($way.fault)"
 }

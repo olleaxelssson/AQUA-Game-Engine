@@ -194,12 +194,15 @@ struct Animate : Behaviour {
 };
 // Turns an object towards the way it goes, in some steps.
 void turnTo(Components& world, size_t object, Vec3 way, float dt) {
+    if (world.looks(object))
+        way = flat(world.aim());
     auto& t = world.object(object).transform;
     const float yaw = t.rotation.y;
     world.move(object, t.position, {0, yaw + wrap(-std::atan2(way.x, way.z) - yaw) * std::min(1.f, dt * 10), 0}); // bx turns the other way.
 }
 struct Pace { // How fast an object goes along the ground.
     float speed = 0;
+    Vec3 flow{}; // The same with its direction.
     std::optional<Vec3> last;
     Vec3 step(Components& world, size_t object, float dt) { // The way that it goes, each second.
         auto& o = world.object(object);
@@ -209,6 +212,7 @@ struct Pace { // How fast an object goes along the ground.
         if (length(way) > 100) // It was put somewhere else.
             way = {};
         speed = mix(speed, length(way), std::min(1.f, dt * 10)); // Over 0.1 s: a body shakes a little.
+        flow = flow + (way - flow) * std::min(1.f, dt * 10);
         return way;
     }
 };
@@ -396,9 +400,10 @@ struct Stater : Behaviour { // Runs a StateGraph.
     struct Point {
         float pace;
         std::string clip;
-        float length;
+        float length, side;
     };
     std::map<int, std::vector<Point>> points; // The clips of each state, slow ones first.
+    std::map<int, Around> around;             // Of the states with clips for directions.
     std::map<int, float> lengths;             // Of the first clip.
     int now;
     float time = 0; // In the clip.
@@ -416,20 +421,40 @@ struct Stater : Behaviour { // Runs a StateGraph.
                 throw std::runtime_error(std::string("remove ") + other + ", because both would choose the clip");
         for (auto& s : graph.states) {
             auto& list = points[s.id];
-            auto add = [&](float pace, const std::string& clip) {
+            auto add = [&](float pace, const std::string& clip, float side = 0) {
                 const float length = world->clipLength(self, clip); // Throws for an unknown clip.
-                list.push_back({pace, clip, length > 0 ? length : 1});
+                list.push_back({pace, clip, length > 0 ? length : 1, side});
             };
             add(s.pace, s.clip);
             for (auto& m : s.mixes)
-                add(m.pace, m.clip);
+                add(m.pace, m.clip, m.side);
             std::ranges::stable_sort(list, {}, &Point::pace);
+            if (s.sideways()) {
+                std::vector<std::array<float, 2>> places;
+                for (auto& p : list)
+                    places.push_back({p.side, p.pace});
+                around.emplace(s.id, Around(std::move(places)));
+            }
             lengths[s.id] = s.mixes.empty() ? world->clipLength(self, s.clip) : list[0].length;
         }
         play(0);
     }
     float rate(std::vector<Motion::Also>* also = nullptr) const { // Of the first clip.
         auto& p = points.at(now);
+        if (auto it = around.find(now); it != around.end()) {
+            const float yaw = world->object(self).transform.rotation.y;
+            const Vec3 ahead{-std::sin(yaw), 0, std::cos(yaw)}, right{std::cos(yaw), 0, std::sin(yaw)};
+            const auto parts = it->second.at(dot(gait.flow, right), dot(gait.flow, ahead));
+            float round = 0, way = 0, sum = parts[0];
+            bool stands = false;
+            for (size_t i = 0; i < p.size(); i++) {
+                const float pace = std::hypot(p[i].pace, p[i].side);
+                round += parts[i] * p[i].length, way += parts[i] * pace * p[i].length, stands |= pace == 0 && parts[i] > 0;
+                if (i && also)
+                    sum += parts[i], also->push_back({p[i].clip, parts[i] > 0 ? parts[i] / sum : 0}); // Each covers those before it.
+            }
+            return graph.find(now)->speed * p[0].length / round * (stands || way <= 0 ? 1 : std::clamp(gait.speed * round / way, .3f, 3.f));
+        }
         const float speed = gait.speed;
         float round = p[0].length, way = p[0].pace * round; // The seconds and meters of one round of the mix.
         for (size_t i = 1; i < p.size(); i++) {
@@ -484,7 +509,7 @@ struct Stater : Behaviour { // Runs a StateGraph.
             now = next->to, time = 0, fade = next->fade;
         }
         play(fade);
-        if (face && world->object(self).body != Body::Dynamic && length(way) > .1f)
+        if (face && !around.contains(now) && world->object(self).body != Body::Dynamic && length(way) > .1f)
             turnTo(*world, self, way, dt);
     }
     std::vector<float> save() const override { return {float(now), time}; }
@@ -496,11 +521,12 @@ struct Stater : Behaviour { // Runs a StateGraph.
 };
 struct Avatar : Behaviour {
     float distance, height;
-    explicit Avatar(const Component& c) : distance(c.values.at("distance")), height(c.values.at("height")) {}
+    bool look;
+    explicit Avatar(const Component& c) : distance(c.values.at("distance")), height(c.values.at("height")), look(c.values.at("look") > 0) {}
     void start() override {
         if (auto& o = world->object(self); o.body != Body::None || o.parent >= 0)
             throw std::runtime_error("it must have no body and no parent. The player has a body of its own.");
-        world->follow(self, distance, height);
+        world->follow(self, distance, height, look);
     }
     void update(float dt) override {
         auto* walker = world->walkerOf(self);
@@ -509,7 +535,7 @@ struct Avatar : Behaviour {
         auto& t = world->object(self).transform;
         auto way = flat(walker->feet() - t.position);
         world->move(self, walker->feet(), t.rotation);
-        if (length(way) > .2f * dt && length(way) < 100 * dt)
+        if (look || (length(way) > .2f * dt && length(way) < 100 * dt))
             turnTo(*world, self, way, dt);
     }
 };
@@ -1080,14 +1106,15 @@ std::vector<ComponentType>& types() {
          true},
         {"StateGraph",
          "Chooses the clip with a graph of states, such as stand, run, jump and land. Edit it in Tools > State graph. Use it in place of Walk.",
-         {{"face", 1, 0, 1, true, "Turn to where it goes. Not for a dynamic body"}},
+         {{"face", 1, 0, 1, true, "Turn to where it goes. Not for a dynamic body, and not in a state with clips for directions"}},
          Needs::Nothing,
          makeBehaviour<Stater>,
          ".states"},
         {"Avatar",
          "The player is this object, seen from behind. Add Walk or StateGraph for its clips.",
          {{"distance", 3.5f, .5f, 50, false, "Meters from the camera to the player. Less near a wall."},
-          {"height", 1.5f, 0, 20, false, "Meters above the feet where the camera looks"}},
+          {"height", 1.5f, 0, 20, false, "Meters above the feet where the camera looks"},
+          {"look", 0, 0, 1, true, "What it turns to. A StateGraph with clips for directions needs the second", "Where it goes\0Where the player looks\0"}},
          Needs::Nothing,
          makeBehaviour<Avatar>},
         {"Cutscene",
@@ -1647,6 +1674,7 @@ struct Components::Data {
     struct Follow {
         size_t object;
         float distance, height;
+        bool looks;
     };
     std::optional<Follow> follow;
     std::optional<FlatView> flat;
@@ -2966,7 +2994,8 @@ void Components::film(std::optional<Sequence::Frame> frame, std::set<size_t> act
 bool Components::acts(size_t object) const { return data->actors.contains(object); }
 void Components::skip() { data->skip = true; }
 bool Components::skipped() const { return data->skip; }
-void Components::follow(size_t object, float distance, float height) { data->follow = {object, distance, height}; }
+void Components::follow(size_t object, float distance, float height, bool looks) { data->follow = {object, distance, height, looks}; }
+bool Components::looks(size_t object) const { return data->follow && data->follow->object == object && data->follow->looks; }
 void Components::set(size_t object, const std::string& type, const std::string& field, float value, size_t slot) {
     auto& all = data->level.objects.at(object).components;
     for (auto& c : all)

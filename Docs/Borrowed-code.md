@@ -1,0 +1,55 @@
+# Code from other projects
+
+Asked by Olle on 2026-12-26: bring the most valuable parts of six repositories into AQUA, with the licences checked first. This page has the plan, the licences and, for each part, where it is. The texts of the licences go with every exported game (`Licenses.txt`).
+
+AQUA has no licence file of its own. So code that comes in must not put conditions on the whole engine or on the games: MIT, zlib, BSD, Apache 2.0 fit. GPL and licences with fees do not.
+
+## The licences
+
+| Repository | Read at | Licence | Copy? |
+| --- | --- | --- | --- |
+| [Dear ImGui](https://github.com/ocornut/imgui) | 34e18a4 (master), b8287e7 (docking) | MIT, Omar Cornut | Yes, with the notice |
+| [Lumix](https://github.com/nem0/LumixEngine) | b449003 | MIT, Mikulas Florek | Yes, with the notice |
+| [Overload](https://github.com/Overload-Technologies/Overload) | 26efaa5 | MIT, Overload Tech. | Yes, with the notice |
+| [Flax](https://github.com/FlaxEngine/FlaxEngine) | 9967750 | Flax Engine EULA | **No** |
+| [Spartan](https://github.com/PanosK92/SpartanEngine) | ece217b | Spartan Engine License 2.0: a fee above an income, and a written agreement for code inside an engine for others (3.3) | **No** |
+| [xray-16](https://github.com/OpenXRay/xray-16) | 2a8e514 | MIT only for the changes of OpenXRay. The code of GSC Game World under them has no free licence, and the two are mixed in the files | **No** |
+
+Parts by others inside Flax and Spartan have their own licences: MikkTSpace (zlib), AMD CAS (MIT) and CORTAO (MIT) may be copied.
+
+## The plan
+
+| Part | What AQUA lacks now | From | Why this one |
+| --- | --- | --- | --- |
+| Dear ImGui, newest docking version | Faults that 1.93.1 and 1.93.2 repair: numbers that jump to the wrong end while dragged, a table and tab fault, and corners that the MSVC optimizer draws wrong | Dear ImGui | AQUA uses it already |
+| Exact tangents | AQUA computes nearly the tangents of Blender, Substance and others. Normal maps baked there show faint seams | MikkTSpace, the standard | Lumix and Overload use their own or Assimp |
+| Sharpness | "Steady edges" and a smaller drawn size make the picture soft. Nothing makes it sharp again | AMD FidelityFX CAS | Lumix and Overload have none |
+| Clips by direction | A state mixes clips by speed only. A character that walks sideways or back plays the clip for ahead | Lumix, `animation/nodes.cpp` and `editor_nodes.cpp` | Overload has no blending of this kind |
+| Call stack in the crash report | One address, no names | Lumix, `core/win/debug.cpp` | Overload has none |
+| Outline of what is selected | Only a box around it, and only with Bounds on | Lumix, `selection_outline.hlsl` | Overload draws wide lines, which Direct3D does not have |
+
+## Where it is
+
+| Part | Files | Changed |
+| --- | --- | --- |
+| Dear ImGui 1.93.2 WIP (19313), before 1.93.1 WIP (19302) | `ThirdParty/bgfx/3rdparty/dear-imgui` | Nothing. The files of bgfx beside it (`imconfig.h`, `imgui_user.*`, `widgets`) stay |
+| MikkTSpace | `ThirdParty/MikkTSpace`, used by `computeTangents` in `Runtime/src/assets.cpp` | Nothing in the library |
+| Sharpness | `Runtime/shaders/fs_sharp.sc` | Rewritten for shaderc from `CasFilter` without scaling, with the exact division and root |
+| Clips by direction | `Around` in `Runtime/src/states.cpp`, `Stater` in `Runtime/src/component.cpp` | Triangles between the clips as in Lumix. Own: places outside, the pace of the feet, the file format (`go`) |
+| Call stack | `writeCalls` in `Runtime/src/log.cpp` | Loads `dbghelp.dll` before the fault, and writes the place in the module where there are no names |
+| Outline | `Runtime/shaders/fs_outline.sc`, `fs_marked.sc`, `Lighting::mark` | Own corners, so that a slope has no gaps. |
+
+Older pieces that had no licence text in exported games have it now (`ThirdParty/ShaderParts`): the fit of ACES by Stephen Hill, the Catmull-Rom filter by Matt Pettineo, and the hash by Dave Hoskins.
+
+## What was read of the restricted ones
+
+For this page: only licence files, lists of files, and the separately licensed parts. No code of Flax, Spartan or X-Ray came in.
+
+Before it, on the same day (log entry 149), single files of the three were read, and AQUA got own versions of those ideas: marks and reset in the Inspector and V for corners (Flax `CustomEditor.cs`, `PropertyNameLabel.cs`, `TransformGizmoBase.cs`), suggestions in the command line (X-Ray `XR_IOConsole.cpp`), and the trail in the crash report and contact shadows (Spartan `breadcrumbs.h`, `bend_sss.hlsl`). They are not copies, but they were not written without knowledge of the source. Before AQUA is sold, decide if these should be written anew by someone who did not read it.
+
+## Left out
+
+- **Overload:** the outline was its best candidate. Its bloom, FXAA, exposure, hub, console and skinning do what AQUA does already.
+- **CORTAO:** better corners than AQUA's shade, but a set of its own passes and tables. AQUA's shade shares its pass with the contact shadows, so it would be a second system.
+- **Lumix:** its navigation (Recast), terrain, particles, scripts (Evox) and node textures. AQUA has its own of the first three, uses C++ only, and node textures are large work of their own.
+- **Flax, Spartan, xray-16:** all of their own code.

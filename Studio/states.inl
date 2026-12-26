@@ -227,7 +227,7 @@
             for (auto& m : s.mixes)
                 gone |= !std::ranges::count(clips, m.clip), all += " + " + m.clip;
             const bool first = &s == &g.states[0];
-            box(s.id, s.x, s.y, stateName(s.id), gone ? "Choose a clip" : std::string(first ? "Start: " : "") + all + (s.graph() ? "" : !s.mixes.empty() ? ", by speed" : s.pace > 0 ? ", as fast as it goes" : s.loop ? "" : ", one time"),
+            box(s.id, s.x, s.y, stateName(s.id), gone ? "Choose a clip" : std::string(first ? "Start: " : "") + all + (s.graph() ? "" : !s.mixes.empty() ? (s.sideways() ? ", by direction" : ", by speed") : s.pace > 0 ? ", as fast as it goes" : s.loop ? "" : ", one time"),
                 first ? IM_COL32(57, 181, 138, 255) : IM_COL32(79, 143, 232, 255), gone);
         }
         for (int k = 0; k < int(arrows.size()); k++) {
@@ -305,13 +305,17 @@
         }
         if (!s.mixes.empty())
             statesNumber("For", s.pace, 0, 100, "%.2f m/s");
+        constexpr auto directions = "Meters per second, where the object looks. Below 0: back or to the left.\nAs soon as one clip has a direction, the state mixes those around the way that the character goes, and it does not turn by itself.";
         int out = -1;
         for (int k = 0; k < int(s.mixes.size()); k++) {
             ui::PushID(k);
             ui::Separator();
             clipField(s.mixes[k].clip);
             check.mark("state mix " + std::to_string(k + 1));
-            statesNumber("For", s.mixes[k].pace, 0, 100, "%.2f m/s");
+            statesNumber("For", s.mixes[k].pace, -100, 100, "%.2f m/s");
+            ui::SetItemTooltip("%s", directions);
+            statesNumber("To the right", s.mixes[k].side, -100, 100, "%.2f m/s");
+            ui::SetItemTooltip("%s", directions);
             if (flatButton("Remove"))
                 out = k;
             ui::PopID();
@@ -326,7 +330,7 @@
             statesFile.change(), s.mixes.push_back({std::min(most + 1.5f, 100.f), clip});
         }
         check.mark("state + mix");
-        ui::SetItemTooltip("This state then mixes its clips by the speed of the character, for example stand, walk and run.\n0 m/s is for standing. Use the speed that fits the steps of the clip.");
+        ui::SetItemTooltip("This state then mixes its clips by the speed of the character, for example stand, walk and run, or by its direction, for example to the left and back.\n0 m/s is for standing. Use the speed that fits the steps of the clip.");
         if (!s.mixes.empty())
             ui::Separator();
         statesNumber("Speed", s.speed, .1f, 10, "%.2f x");

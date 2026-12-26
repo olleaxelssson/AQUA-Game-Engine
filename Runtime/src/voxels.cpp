@@ -270,7 +270,7 @@ std::array<Voxels::Mesh, Voxels::kinds> Voxels::piece(size_t at) const {
             v[n].pos = (zero + p[n]) * size, v[n].normal = normal[n];
             v[n].u = dot(v[n].pos, along) / tile, v[n].v = dot(v[n].pos, down) / tile;
             const auto t = unit(along - normal[n] * dot(along, normal[n]), along);
-            v[n].tangent[0] = t.x, v[n].tangent[1] = t.y, v[n].tangent[2] = t.z, v[n].tangent[3] = dot(cross(normal[n], t), down) < 0 ? -1.f : 1.f;
+            v[n].tangent[0] = t.x, v[n].tangent[1] = t.y, v[n].tangent[2] = t.z, v[n].tangent[3] = dot(cross(normal[n], t), down) < 0 ? 1.f : -1.f; // Green in a normal map is up.
         }
         for (size_t n : turned ? std::array<size_t, 6>{0, 2, 1, 0, 3, 2} : std::array<size_t, 6>{0, 1, 2, 0, 2, 3})
             made[size_t(material)].push_back(v[n]);

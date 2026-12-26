@@ -2030,6 +2030,84 @@ static void speedMix() { // One state with a clip for each speed: between two sp
     CHECK(running(l) == 0)
     fs::remove(path);
 }
+static void directions() { // Clips around the way that an object goes, while it looks another way.
+    auto about = [](float a, float b, float by = 1e-4f) { return std::abs(a - b) < by; };
+    // The weights: 1 at a point, their mean place is the place asked for, and outside it is the nearest of the rim.
+    std::mt19937 random(5);
+    std::uniform_real_distribution<float> any(-3, 3);
+    std::vector<std::vector<std::array<float, 2>>> sets{{{0, 0}, {0, 2}, {2, 0}, {0, -2}, {-2, 0}, {2, 2}, {-2, 2}, {2, -2}, {-2, -2}}, {{0, 0}, {0, 2}, {2, 0}, {0, -2}, {-2, 0}, {0, 5}}};
+    for (int i = 0; i < 40; i++)
+        for (auto& set = sets.emplace_back(); set.size() < 3 + size_t(i) % 7;)
+            set.push_back({any(random), any(random)});
+    for (auto& set : sets) {
+        const Around around(set);
+        for (size_t i = 0; i < set.size(); i++)
+            CHECK(around.at(set[i][0], set[i][1])[i] > .99f)
+        for (int k = 0; k < 50; k++) { // A place that is surely inside: a mean of the points.
+            float x = 0, y = 0, all = 0;
+            for (auto& p : set) {
+                const float w = any(random) + 3;
+                x += p[0] * w, y += p[1] * w, all += w;
+            }
+            x /= all, y /= all;
+            const auto w = around.at(x, y);
+            float px = 0, py = 0, sum = 0;
+            for (size_t i = 0; i < set.size(); i++)
+                px += set[i][0] * w[i], py += set[i][1] * w[i], sum += w[i];
+            CHECK(about(px, x, .01f) && about(py, y, .01f) && about(sum, 1, 1e-4f) && std::ranges::min(w) >= 0 && std::ranges::count_if(w, [](float v) { return v > 0; }) <= 3)
+        }
+    }
+    const Around line({{-2, 0}, {0, 0}, {2, 0}}), cross(sets[1]);
+    CHECK(about(line.at(1, 5)[1], .5f) && about(line.at(1, 5)[2], .5f) && line.at(-9, 0)[0] == 1 && Around({{1, 1}}).at(4, 4)[0] == 1)
+    CHECK(cross.at(30, 0)[2] == 1 && about(cross.at(9, 9)[2] + cross.at(9, 9)[5], 1) && Around({{0, 0}, {0, 0}}).at(1, 1)[0] == 1)
+
+    StateGraph g;
+    auto& go = g.add("idle", 0, 0);
+    go.mixes = {{2, "walk"}, {0, "wave", 2}, {-2, "walk"}, {0, "wave", -2}};
+    const auto text = g.text();
+    CHECK(StateGraph::parse(text).text() == text && StateGraph::parse(text).states[0].mixes[3].side == -2 && StateGraph::parse(text).states[0].sideways())
+    CHECK(throws<std::runtime_error>([] { StateGraph::parse("states 1\nstate 1 0 0 \"a\" \"b\" 1 1 0\ngo 0 101 \"c\"\n"); }))
+    const auto path = fs::absolute("way-test.states").string();
+    g.save(path);
+    auto l = walker({{"StateGraph", {}, path}});
+    for (float yaw : {0.f, -pi / 2, 1.f}) { // The same clips, whichever way it looks.
+        l.objects[0].transform.rotation.y = yaw;
+        Physics sim(l);
+        Components act(l, sim);
+        Vec3 place{};
+        auto after = [&](float right, float ahead) {
+            for (int i = 0; i < 240; i++) {
+                place = place + (Vec3{std::cos(yaw), 0, std::sin(yaw)} * right + Vec3{-std::sin(yaw), 0, std::cos(yaw)} * ahead) * (1 / 120.f);
+                act.move(0, place, {0, yaw, 0}), act.step(1 / 120.f);
+            }
+            std::map<std::string, float> out; // How much of each clip shows.
+            auto layer = act.motions().at(0).layers.back();
+            out[layer.clip] = 1;
+            for (auto& a : layer.also) {
+                for (auto& [_, w] : out)
+                    w *= 1 - a.part;
+                out[a.clip] += a.part;
+            }
+            CHECK(about(act.object(0).transform.rotation.y, yaw, .001f)) // It does not turn to its way.
+            return out;
+        };
+        CHECK(about(after(0, 0)["idle"], 1, .02f) && about(after(0, 2)["walk"], 1, .02f) && about(after(2, 0)["wave"], 1, .02f) && about(after(-2, 0)["wave"], 1, .02f))
+        auto half = after(1, 1);
+        CHECK(about(half["walk"], .5f, .02f) && about(half["wave"], .5f, .02f) && about(after(0, -1)["walk"], .5f, .02f))
+    }
+    fs::remove(path);
+    // The player's character turns to where the player looks, also when it goes to the side.
+    for (float look : {0.f, 1.f}) {
+        auto own = walker({{"Avatar", {{"look", look}}}, {"Walk", {{"walk", 0}}}});
+        Physics sim(own);
+        Components act(own, sim);
+        Hero me(sim, act, {5, 0, 5});
+        me.wish = {1, 0, 0}, me.look = heading(2);
+        me.play(120);
+        const float yaw = act.object(0).transform.rotation.y;
+        CHECK(about(yaw, look > 0 ? -2.f : -pi / 2, .05f))
+    }
+}
 static void clipsOverWalk() { // Clips cover those of Walk, the lowest one wins, and Walk continues.
     auto l = walker({{"Clip", {{"clip", 1}, {"channel", 5}, {"loop", 0}, {"fade", 0}}}, {"Clip", {{"clip", 1}, {"when", 2}, {"fade", 0}}}, {"Avatar", {}}, {"Walk", {{"walk", 0}}}});
     // Counts the steps that show "walk", which only a Clip plays here.
@@ -3891,7 +3969,7 @@ int main(int argc, char** argv) {
                      {"fileReferences", fileReferences}, {"assetIds", assetIds}, {"previews", previews}, {"dependencies", dependencies},
                      {"packedLevel", packedLevel}, {"projects", projects}, {"character", character}, {"animation", animation},
                      {"morphs", morphs}, {"rigs", rigs}, {"walks", walks}, {"keys", keys}, {"rumble", rumble}, {"snowTracks", snowTracks}, {"rings", rings}, {"waterAnswers", waterAnswers},
-                     {"stateGraphs", stateGraphs}, {"speedMix", speedMix}, {"clipsOverWalk", clipsOverWalk},
+                     {"stateGraphs", stateGraphs}, {"speedMix", speedMix}, {"directions", directions}, {"clipsOverWalk", clipsOverWalk},
                      {"clipForOneBone", clipForOneBone}, {"sequences", sequences}, {"switches", switches}, {"platforms", platforms},
                      {"spinAndPush", spinAndPush}, {"ownComponent", ownComponent}, {"motors", motors}, {"surfaceNumber", surfaceNumber},
                      {"exits", exits}, {"regions", regions}, {"days", days}, {"cutscenes", cutscenes}, {"builtInModels", builtInModels},

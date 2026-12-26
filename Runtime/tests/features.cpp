@@ -1416,6 +1416,16 @@ static void followers(const fs::path& assets) {
                     return Vec3{v.tangent[0], v.tangent[1], v.tangent[2]};
             return Vec3{};
         };
+        // A picture that is mirrored in half of the shape has the other sign there, and the same axis.
+        write("mirror.obj", "v 0 0 0\nv 1 0 0\nv 1 0 1\nv 0 0 1\nv -1 0 0\nv -1 0 1\nvn 0 1 0\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nf 1/1/1 4/4/1 2/2/1\nf 1/1/1 5/2/1 4/4/1\n");
+        const auto pair = readModel("mirror.obj");
+        fs::remove("mirror.obj");
+        for (size_t i : {0, 3}) { // Green in a normal map is up, as in glTF, and v goes down.
+            auto &a = pair[i], &b = pair[i + 1], &c = pair[i + 2];
+            const Vec3 e = b.pos - a.pos, f = c.pos - a.pos, down = (f * (b.u - a.u) - e * (c.u - a.u)) * (1 / ((b.u - a.u) * (c.v - a.v) - (c.u - a.u) * (b.v - a.v)));
+            CHECK(dot(cross(a.normal, {a.tangent[0], a.tangent[1], a.tangent[2]}) * a.tangent[3], down) < -.99f)
+        }
+        CHECK(pair.size() == 6 && pair[0].tangent[3] == -pair[3].tangent[3] && std::abs(pair[0].tangent[0]) > .99f && pair[0].tangent[0] == -pair[3].tangent[0])
         const auto whole = corner("f 1/1/1 4/4/1 2/2/1\n"), two = corner("f 1/1/1 3/3/1 2/2/1\nf 1/1/1 4/4/1 3/3/1\n");
         fs::remove("cut.obj");
         CHECK(length(whole) > .9f && length(whole - two) < .001f)

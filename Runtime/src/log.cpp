@@ -110,13 +110,53 @@ struct {
     std::filesystem::path folder;
     std::string program;
     bool tell = false;
-    decltype(&MiniDumpWriteDump) dump = nullptr; // Loaded before the fault: after it, less works.
+    // Loaded before the fault: after it, less works.
+    decltype(&MiniDumpWriteDump) dump = nullptr;
+    decltype(&SymInitialize) begin = nullptr;
+    decltype(&StackWalk64) walk = nullptr;
+    decltype(&SymFunctionTableAccess64) table = nullptr;
+    decltype(&SymGetModuleBase64) base = nullptr;
+    decltype(&SymFromAddr) name = nullptr;
+    decltype(&SymGetLineFromAddr64) line = nullptr;
 } reports;
 std::atomic<bool> crashed{false};
 struct Fault {
     EXCEPTION_POINTERS* about;
     DWORD thread;
 };
+// Who called whom until the fault. The names need the .pdb of the program: without it, the place in the module, which is the same in
+// each run. Adapted from the Lumix Engine (core/win/debug.cpp), MIT License, Copyright (c) 2013-9001 Mikulas Florek, see
+// ThirdParty/Lumix/LICENSE.
+void writeCalls(std::ostream& out, const Fault& fault) {
+    auto& r = reports;
+    const HANDLE process = GetCurrentProcess(), thread = OpenThread(THREAD_ALL_ACCESS, FALSE, fault.thread);
+    if (!thread || !r.begin || !r.walk || !r.table || !r.base || !r.name || !r.line || !r.begin(process, nullptr, TRUE))
+        return;
+    CONTEXT context = *fault.about->ContextRecord; // The walk changes it.
+    STACKFRAME64 frame{};
+    frame.AddrPC.Offset = context.Rip, frame.AddrStack.Offset = context.Rsp, frame.AddrFrame.Offset = context.Rbp;
+    frame.AddrPC.Mode = frame.AddrStack.Mode = frame.AddrFrame.Mode = AddrModeFlat;
+    out << "Calls, the last one first:\n";
+    for (int i = 0; i < 48 && r.walk(IMAGE_FILE_MACHINE_AMD64, process, thread, &frame, &context, nullptr, r.table, r.base, nullptr) && frame.AddrPC.Offset; i++) {
+        const DWORD64 at = frame.AddrPC.Offset - (i ? 1 : 0), base = r.base(process, at); // Of a caller: the call, not what comes after it.
+        wchar_t path[MAX_PATH]{};
+        if (base)
+            GetModuleFileNameW(HMODULE(base), path, MAX_PATH);
+        out << std::format("  {}+{:x}", std::filesystem::path(path).filename().string(), at - base);
+        alignas(SYMBOL_INFO) char space[sizeof(SYMBOL_INFO) + 256]{};
+        auto& symbol = *reinterpret_cast<SYMBOL_INFO*>(space);
+        symbol.SizeOfStruct = sizeof(SYMBOL_INFO), symbol.MaxNameLen = 256;
+        DWORD64 past = 0;
+        if (r.name(process, at, &past, &symbol))
+            out << " " << symbol.Name;
+        IMAGEHLP_LINE64 line{.SizeOfStruct = sizeof(IMAGEHLP_LINE64)};
+        DWORD beside = 0;
+        if (r.line(process, at, &beside, &line))
+            out << std::format(" {}:{}", std::filesystem::path(line.FileName).filename().string(), line.LineNumber);
+        out << "\n";
+    }
+    CloseHandle(thread);
+}
 DWORD WINAPI writeReport(void* data) { // On a thread of its own: that of the fault can have no stack left.
     auto& fault = *static_cast<Fault*>(data);
     SYSTEMTIME t{};
@@ -150,6 +190,8 @@ DWORD WINAPI writeReport(void* data) { // On a thread of its own: that of the fa
         }
         p.lock.unlock();
     }
+    out << "\n" << std::flush; // The walk through a broken stack can fail too.
+    writeCalls(out, fault);
     out << "\n";
     auto& s = logState();
     if (s.lock.try_lock()) { // The fault can be in the log itself.
@@ -175,8 +217,11 @@ LONG WINAPI onFault(EXCEPTION_POINTERS* about) {
 } // namespace
 void reportCrashes(const std::filesystem::path& folder, const std::string& program, bool tell) {
     reports.folder = std::filesystem::absolute(folder), reports.program = program, reports.tell = tell;
-    if (HMODULE help = LoadLibraryExW(L"dbghelp.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32); help && !reports.dump)
-        reports.dump = reinterpret_cast<decltype(reports.dump)>(GetProcAddress(help, "MiniDumpWriteDump"));
+    if (HMODULE help = LoadLibraryExW(L"dbghelp.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32); help && !reports.dump) {
+        auto find = [&](auto& to, const char* name) { to = reinterpret_cast<std::remove_reference_t<decltype(to)>>(GetProcAddress(help, name)); };
+        find(reports.dump, "MiniDumpWriteDump"), find(reports.begin, "SymInitialize"), find(reports.walk, "StackWalk64"), find(reports.table, "SymFunctionTableAccess64");
+        find(reports.base, "SymGetModuleBase64"), find(reports.name, "SymFromAddr"), find(reports.line, "SymGetLineFromAddr64");
+    }
     SetUnhandledExceptionFilter(onFault);
     std::set_terminate([] { RaiseException(0xE0000001, EXCEPTION_NONCONTINUABLE, 0, nullptr); }); // An exception that nobody caught.
     std::signal(SIGABRT, [](int) { RaiseException(0xE0000002, EXCEPTION_NONCONTINUABLE, 0, nullptr); }); // abort() alone would end without a word.

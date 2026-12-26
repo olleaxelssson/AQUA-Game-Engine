@@ -100,7 +100,7 @@ $features=@(
       clicked='^2 Clip 3 channel 2 clip 2 speed ','^2 3 "r_fore"$'
       moves={param($p) $p['Guard'][2] -gt 1 -and $p['Guard'][2] -lt 5}} # The arms are compared in the pictures.
     @{name='States';frame=200;edit='select Guard','component StateGraph face 0';has=' StateGraph 1 face 0$','^2 1 "../Animations/Hero.states"$','^5 1 "../Animations/Guard.states"$'
-      click='Hero';clicks='tools|state graph|state way 3|state end|state + State|state undo|state 4|state name|type:!|slide:state Speed|state 2|state + mix|slide:state For|transform|slide:value distance|Save'
+      click='Hero';clicks='tools|state graph|state way 3|state end|state + State|state undo|state 4|state name|type:!|slide:state Speed|state 2|state + mix|slide:state For|slide:state To the right|transform|slide:value distance|Save'
       clicked=' Avatar 1 distance (?!3\.5)'
       moves={param($p) $p['Guard'][2] -gt 3 -and $p['Guard'][2] -lt 7 -and (Test-Near $p['Guard'][0] 3 .01)}}
 )
@@ -183,7 +183,7 @@ if($features.name -contains 'Settings'){ # The menu with the keys, and with the 
     }
 }
 if($features.name -contains 'States'){ # What the mouse did to the graph. Undo took the new state 5 away.
-    Assert-File "$root/States-clicks/Game/Animations/Hero.states" '^way 2 3 0\.25 1$','^state 4 280 200 "(!|Jump!)" "walk" (?!0\.3 )\S+ 0 0$','^state 2 .*\nmix (?!3 )\S+ "wave"$' '^state 5 '
+    Assert-File "$root/States-clicks/Game/Animations/Hero.states" '^way 2 3 0\.25 1$','^state 4 280 200 "(!|Jump!)" "walk" (?!0\.3 )\S+ 0 0$','^state 2 .*\ngo (?!3 )\S+ (?!0 )\S+ "wave"$' '^state 5 '
 }
 if($features.name -contains 'Story'){ # What the mouse did to the graph, and the exported story to its end with the keys and with the mouse.
     Assert-File "$root/Story-clicks/Game/Stories/Gate.story" 'node 5 goal \S+ \S+ 1 1\.5 "Place 1"','node 7 .*\nway 15 ""','node 15 say \S+ \S+ 0 0 "Mira" "Hello\n?"\nway 9 ""\n\z'

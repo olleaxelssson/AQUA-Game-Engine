@@ -494,7 +494,8 @@ class Components {
     Vec3 ground(Vec3 way) const; // The part of a way that a walker can go: level in 3D, to the sides in 2D from the side, and all of x and y from above.
     void look(const FlatView& view);
     const FlatView& look() const;
-    void follow(size_t object, float distance, float height); // The player is this object, seen from behind.
+    void follow(size_t object, float distance, float height, bool looks = false); // The player is this object, seen from behind. looks: it turns only to where the player looks.
+    bool looks(size_t object) const;
     float nearest(Vec3 at) const;                             // Meters to the nearest player. Very far without one.
     const Character* walker() const;                          // During update, the player. Null when nobody walks.
     const Character* walkerOf(size_t object) const;           // During update, when the player is this object. Else null.

@@ -13,7 +13,7 @@
 #include <iomanip>
 #include <bimg/bimg.h>
 #include <bx/file.h>
-#include <meshoptimizer.h>
+#include <mikktspace.h>
 #include <random>
 #include <unordered_set>
 #include <stdexcept>
@@ -202,60 +202,41 @@ static Vec3 normal(Vec3 a, Vec3 b) {
         return {};
     return {n.x / len, n.y / len, n.z / len};
 }
-// Tangents from UV derivatives, orthogonalized against each vertex normal. Triangles that share a corner share the
-// mean tangent, so normal maps have no seams there and the GPU shades the corner once.
-// Each triangle counts by its angle at the corner, as in MikkTSpace, so the way that a face is cut does not matter.
+// The tangents of MikkTSpace, as in Blender and the programs that bake normal maps, for the triangles that have none.
 void computeTangents(std::vector<LitVertex>& out) {
-    std::vector<float> made(out.size()); // The angle there. 0: it came with a tangent.
-    for (size_t i = 0; i + 2 < out.size(); i += 3) {
-        auto& a = out[i];
-        auto& b = out[i + 1];
-        auto& c = out[i + 2];
-        if (a.tangent[0] || a.tangent[1] || a.tangent[2])
-            continue;
-        Vec3 e1 = sub(b.pos, a.pos), e2 = sub(c.pos, a.pos);
-        float du1 = b.u - a.u, dv1 = b.v - a.v, du2 = c.u - a.u, dv2 = c.v - a.v;
-        float det = du1 * dv2 - du2 * dv1;
-        float r = std::abs(det) > 1e-12f ? 1 / det : 0;
-        Vec3 t{(e1.x * dv2 - e2.x * dv1) * r, (e1.y * dv2 - e2.y * dv1) * r, (e1.z * dv2 - e2.z * dv1) * r};
-        Vec3 bt{(e2.x * du1 - e1.x * du2) * r, (e2.y * du1 - e1.y * du2) * r, (e2.z * du1 - e1.z * du2) * r};
-        for (auto* v : {&a, &b, &c}) {
-            auto n = v->normal;
-            float d = n.x * t.x + n.y * t.y + n.z * t.z;
-            Vec3 o{t.x - n.x * d, t.y - n.y * d, t.z - n.z * d};
-            float len = std::sqrt(o.x * o.x + o.y * o.y + o.z * o.z);
-            if (!(len > 1e-8f)) { // No usable UVs: any axis perpendicular to the normal.
-                o = std::abs(n.x) < .9f ? Vec3{0, -n.z, n.y} : Vec3{n.z, 0, -n.x};
-                len = std::sqrt(o.x * o.x + o.y * o.y + o.z * o.z);
-            }
-            Vec3 cr{n.y * o.z - n.z * o.y, n.z * o.x - n.x * o.z, n.x * o.y - n.y * o.x};
-            float w = cr.x * bt.x + cr.y * bt.y + cr.z * bt.z < 0 ? -1.f : 1.f;
-            v->tangent[0] = o.x / len;
-            v->tangent[1] = o.y / len;
-            v->tangent[2] = o.z / len;
-            v->tangent[3] = w;
-            const Vec3 to = v == &a ? e1 : v == &b ? sub(c.pos, b.pos) : e2, other = v == &a ? e2 : v == &b ? e1 : sub(c.pos, b.pos);
-            const Vec3 one = unit(to), two = unit(other); // At b and c one or both point the other way.
-            const float angle = std::acos(std::clamp(one.x * two.x + one.y * two.y + one.z * two.z, -1.f, 1.f));
-            made[v - out.data()] = std::max(v == &b ? pi - angle : angle, 1e-4f);
-        }
-    }
-    if (out.empty())
+    struct Work {
+        std::vector<LitVertex>& all;
+        std::vector<int> first; // The first corner of each triangle.
+    } work{out, {}};
+    for (size_t i = 0; i + 2 < out.size(); i += 3)
+        if (auto& t = out[i].tangent; !t[0] && !t[1] && !t[2])
+            work.first.push_back(int(i));
+    if (work.first.empty())
         return;
-    const meshopt_Stream same[]{{out.data(), offsetof(LitVertex, tangent), sizeof(LitVertex)}, {&out[0].tangent[3], sizeof(float), sizeof(LitVertex)}};
-    std::vector<unsigned> corner(out.size());
-    std::vector<Vec3> sum(meshopt_generateVertexRemapMulti(corner.data(), nullptr, out.size(), out.size(), same, 2));
-    for (size_t i = 0; i < out.size(); i++)
-        if (made[i]) {
-            auto& s = sum[corner[i]];
-            s = {s.x + out[i].tangent[0] * made[i], s.y + out[i].tangent[1] * made[i], s.z + out[i].tangent[2] * made[i]};
-        }
-    for (size_t i = 0; i < out.size(); i++) {
-        auto& s = sum[corner[i]];
-        float len = std::sqrt(s.x * s.x + s.y * s.y + s.z * s.z);
-        if (made[i] && len > 1e-4f) // Opposite tangents have no mean.
-            out[i].tangent[0] = s.x / len, out[i].tangent[1] = s.y / len, out[i].tangent[2] = s.z / len;
-    }
+    static constexpr auto corner = [](const SMikkTSpaceContext* c, int face, int k) -> LitVertex& {
+        auto& w = *static_cast<Work*>(c->m_pUserData);
+        return w.all[size_t(w.first[size_t(face)] + k)];
+    };
+    SMikkTSpaceInterface calls{};
+    calls.m_getNumFaces = [](const SMikkTSpaceContext* c) { return int(static_cast<Work*>(c->m_pUserData)->first.size()); };
+    calls.m_getNumVerticesOfFace = [](const SMikkTSpaceContext*, int) { return 3; };
+    calls.m_getPosition = [](const SMikkTSpaceContext* c, float* to, int face, int k) { std::memcpy(to, &corner(c, face, k).pos, 12); };
+    calls.m_getNormal = [](const SMikkTSpaceContext* c, float* to, int face, int k) { std::memcpy(to, &corner(c, face, k).normal, 12); };
+    calls.m_getTexCoord = [](const SMikkTSpaceContext* c, float* to, int face, int k) { to[0] = corner(c, face, k).u, to[1] = corner(c, face, k).v; };
+    calls.m_setTSpace = [](const SMikkTSpaceContext* c, const float* tangent, const float* across, float, float, tbool, int face, int k) {
+        auto& v = corner(c, face, k);
+        const auto n = v.normal;
+        const Vec3 t{tangent[0], tangent[1], tangent[2]}, b{across[0], across[1], across[2]};
+        auto o = t - n * dot(n, t);
+        if (!(length(o) > 1e-3f)) // No usable UVs: any axis perpendicular to the normal.
+            o = std::abs(n.x) < .9f ? Vec3{0, -n.z, n.y} : Vec3{n.z, 0, -n.x};
+        o = unit(o, {1, 0, 0});
+        v.tangent[0] = o.x, v.tangent[1] = o.y, v.tangent[2] = o.z;
+        v.tangent[3] = dot(cross(n, o), b) < 0 ? 1.f : -1.f; // Green in a normal map is up, as in glTF, and v goes down.
+    };
+    const SMikkTSpaceContext context{&calls, &work};
+    if (!genTangSpaceDefault(&context))
+        throw std::runtime_error("Not enough memory for the tangents of a mesh");
 }
 // One side of a box: the direction (axis i, sign) and the corners.
 static void side(std::vector<LitVertex>& out, Vec3 lo, Vec3 hi, int i, int sign, std::optional<std::pair<float, float>> uv = {}) {

@@ -92,7 +92,7 @@ inline constexpr int normalTextures = 1; // Medium.
 // What the computer of the player draws, from 0 (off) to 3 (high). How a level looks is in PostSettings and Material: a level can
 // only show less or more of that. The first values give the look that levels had before these settings.
 struct GraphicsSettings {
-    int noise = 2, normals = 2, roughness = 2, occlusion = 2, shadows = 1, scattering = 2, reflections = 1, caustics = 0, rim = 0, air = 2, bloom = 2, tones = 2, sky = 1, rays = 2, lamps = 2, size = 0;
+    int noise = 2, normals = 2, roughness = 2, occlusion = 2, shadows = 1, scattering = 2, reflections = 1, caustics = 0, rim = 0, air = 2, bloom = 2, tones = 2, sky = 1, clouds = 2, rays = 2, lamps = 2, size = 0, sharp = 0;
     bool operator==(const GraphicsSettings&) const = default;
 };
 struct GraphicsOption { // For menus and files with settings.
@@ -116,8 +116,10 @@ inline constexpr GraphicsOption graphicsOptions[]{
     {"bloom", "Bloom", &GraphicsSettings::bloom, {"Off", "Low", "Medium", "High"}, "Glow around bright things. Higher: wider"},
     {"tones", "Tone mapping", &GraphicsSettings::tones, {"Off", "Simple", "Film", "Film, rich"}, "How bright light fits the screen. Off: it is cut. Rich: bright colors turn white, as on film"},
     {"sky", "Procedural sky", &GraphicsSettings::sky, {"Off", "Low", "Medium", "High"}, "Off: only its colors. Low: sun, stars and clouds. Medium: the air shines around the sun. High: also redder and hazier at the horizon, and deeper clouds"},
+    {"clouds", "Clouds", &GraphicsSettings::clouds, {"Off", "Flat", "With depth", "With depth, fine"}, "The clouds of Weather, and their shadows. Off with Procedural sky off"},
     {"rays", "God rays", &GraphicsSettings::rays, {"Off", "Low", "Medium", "High"}, "Light shafts of the sun between shadows: 8, 32 or 64 steps"},
     {"lamps", "Point lights", &GraphicsSettings::lamps, {"Off", "Low", "Medium", "High"}, "Lamps in 3D levels. Low: the 32 nearest, without shadows. High: shadows with twice the detail"},
+    {"sharp", "Sharpness", &GraphicsSettings::sharp, {"Off", "Low", "Medium", "High"}, "Brings back fine detail that steady edges and a smaller drawn size make soft"},
     {"size", "Drawn size", &GraphicsSettings::size, {"Full", "Quality", "Balanced", "Fast", "Hold the frame rate"}, "3D is drawn with 77, 67 or 50 % of the width and height, and made large again from several pictures. Hold: as large as the graphics card can do in time"}};
 // Chooses the drawn size that holds a frame rate, from the time that the graphics card needs. Steps of 5 %, between half and full.
 struct DrawnSize {
@@ -949,6 +951,7 @@ class Lighting {
         int step = 0;
     };
     Detail detailOf(size_t object) const;
+    void mark(std::vector<size_t> objects); // An orange line around these, also through others, until the next call. For editors.
     void forceDetail(std::optional<std::pair<size_t, int>> step); // Draws one object with this step at any distance.
     // Plants bend away from these places: xyz the feet, and how many meters around. The first 8 count. See Components::pushing.
     void push(std::vector<std::array<float, 4>> places);

@@ -2,6 +2,36 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-26 (151) — Code from other projects
+
+Asked by Olle: bring the best code of six repositories into AQUA, with the licences checked first. The licences, the plan, the files and what was left out are in [Borrowed-code.md](Borrowed-code.md).
+
+- **Dear ImGui** 1.93.2 WIP (docking b8287e7) in place of 1.93.1 WIP.
+- **Tangents** from MikkTSpace (zlib), as in Blender. A model of 2,901 corners, exported by Blender 5.1 with and without tangents: the mean difference is 0.2°, and one corner is more than 1° away. It has no area in the picture.
+- That comparison found an old fault: shapes without tangents had green in a normal map pointing down, so bumps looked like dents when the light came from above or below. The texture maker, glTF, and the sides without UVs all use green as up. Fixed in `computeTangents` and in the ground of Voxels. Normal maps on boxes and other shapes therefore look different now.
+- **Sharpness** (AMD CAS, MIT): the seventeenth graphics effect, off at the start. The noise that hides steps in a sky, and the film grain, come after it, so it does not make them stronger.
+- **Clips by direction** (Lumix, MIT): a state can have clips for ahead, back, left and right, and mixes the three that are nearest to the way that the character goes. `look` of Avatar turns the character to where the player looks.
+- **Calls in the crash report** (Lumix, MIT): the functions with file and line in AQUA, and the place in the module in an exported game, which has no names.
+- **Outline of the selection** (Lumix, MIT), also behind other objects and around the pose of a character. **Developer → Overlays** turns it off.
+
+**Verified.** All 15 parts of ctest, on four backends, with new tests: `sharpness` and `outline` in RenderTests, `directions` in CoreTests, mirrored UVs in FeatureTests. All 42 editor scripts: TestCharacter needed a change, because its picture at rest had the new line, and passes. TestRecovery asks for the calls, TestExport for the licence texts, and TestFeatures sets a direction with the mouse. The line, sharpness and the state graph were looked at in AQUA. A program without names wrote the place of each call.
+
+**Cost.** Sharpness: about 0.1 to 0.4 ms at 1920 x 1080 (RTX 3050, Direct3D 11; the timer is not exact for so short a pass). Tangents take longer to compute: 200 ms in place of 30 ms for 200,000 triangles, once at loading, and only for models that come without them. One comparison in the `graph` test allows a difference of 1 now, because OpenGL rounds an object that is drawn alone in another way.
+
+**Limits.** Terrain, decals, clothes and objects without a model get no outline. Clips by direction were tested with the walk and the wave of `walker.glb`, because there are no real clips for going sideways in the repository. No crash was made in an exported game itself.
+
+## 2026-12-26 (150) — Clouds with depth
+
+Step 7 of [ROADMAP-NEXT.md](ROADMAP-NEXT.md). The clouds of Weather have a bottom, sides and a top. Their edges shine at the sun, they are grey below, warm in the evening and dark at night, and the same clouds throw the shadows on the ground. New graphics setting **Clouds**: Off, Flat (as before), With depth (at the start), With depth, fine.
+
+- After "The Real-time Volumetric Cloudscapes of Horizon Zero Dawn" (Schneider, 2015), own code: 32 steps through the layer and 3 to the sun from each place in a cloud, at half the size.
+- Four neighbouring pixels take their steps at different heights, and the sky takes their mean. So no picture must be kept, and the same moment always gives the same picture.
+- Cost at 1920 x 1080 on the RTX 3050, Direct3D 11, for the pass: 0.4 ms ahead over a forest, 1.34 ms when the whole picture is sky. Fine: 1.5 and 6.6 ms. A sky without clouds costs the same as before.
+
+**Verified.** `clouds` and `deepClouds` in RenderTests on four backends. All 15 parts of ctest: `core` failed once in `rings`, a time limit on a busy computer, and passed alone. Editor scripts TestWeather, TestInterface, TestExport, TestDeveloper, TestWater and TestFeatures. Pictures at noon, in the evening, at night and in rain looked at.
+
+**Limits.** Mirrors and monitors show the flat clouds. The smallest puffs throw no shadow. The pattern of all clouds repeats after 25 km. In the evening, faint lines can show on high sides.
+
 ## 2026-12-26 (149) — Ideas from six other projects
 
 Read in their source: Dear ImGui 34e18a4, Flax 9967750, Lumix b449003, X-Ray 2a8e514, Spartan 78da9d7 and Overload 26efaa5. No code was copied: these are own implementations, and the licences of Flax, Spartan and X-Ray do not permit a copy here.
