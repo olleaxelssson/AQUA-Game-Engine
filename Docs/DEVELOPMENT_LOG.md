@@ -2,6 +2,21 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-26 (143) — Benchmark: the entries 134 to 142 cost nothing where they are not used
+
+Canopy (its level has none of the new values), commit 03999cd against ff3f8e4, Direct3D 11, i5-13400F and RTX 3050 OEM. Three runs each, in turns. Each number is the median of the average FPS.
+
+| Scene | 1280 x 720 before | after | 1920 x 1080 before | after | 2560 x 1421 before | after |
+|---|---|---|---|---|---|---|
+| Grove, 390 trees | 372 | 377 | 222 | 226 | 150 | 150 |
+| Woodland, 5,000 trees | 350 | 352 | 201 | 202 | 130 | 131 |
+| Canopy, 10,000 trees | 318 | 318 | 179 | 179 | 113 | 116 |
+| Full mesh, 390 trees | 155 | 155 | 129 | 131 | 110 | 111 |
+
+- 2560 x 1440 was asked for, but Windows made the window 1421 high, because its title bar must fit on the screen.
+- The differences are at most 3 %. Runs of the same build differ by up to 6 %. The triangles are the same.
+- The graphics card is the limit in all four scenes, so the savings on the CPU from entry 134 do not show here.
+
 ## 2026-12-26 (142) — A stream through the forest
 
 - `Forest.level` has a stream 11 m behind the campfire, from one side of the terrain to the other. Its way was searched between the trees: 185 of the 10,000 trees moved to the bank, 15 of them among the first 390. Eight stones from far away stand in it.
