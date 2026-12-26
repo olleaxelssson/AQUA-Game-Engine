@@ -28,12 +28,15 @@ uniform vec4 u_emissive; // w how much light goes through the material
 uniform vec4 u_maps; // w: full texture radius in meters, zero uses automatic mip selection
 // Levels of GraphicsSettings, 0 to 3. [0]: noise, normal maps, roughness maps, shadows. [1]: scattering, reflections, caustics, rim light.
 uniform vec4 u_graphics[2];
-// Of the material, see materialValues in studio.hpp. [0]: specular, coat, sheen, grain. [1]: film, depth, detail, sides. [2]: x capture.
+// Of the material, see materialValues in studio.hpp. [0]: specular, coat, sheen, grain. [1]: film, depth, detail, sides. [2]: capture, moss, roots, shades.
 uniform vec4 u_more[3];
 // The water that throws caustics. [0]: x its height, y seconds, z how clear, w is there one. [1]: its two sides over their length squared. [2]: xy its middle.
 uniform vec4 u_sea[3];
 #include "clouds.sh"
 #include "fade.sh"
+#if defined(CUT)||(defined(FADE)&&!defined(IMPOSTOR))
+#include "cut.sh"
+#endif
 SAMPLER2D(s_tracks,14); // Marks in the snow, see Tracks in studio.hpp. x depth, y height.
 uniform vec4 u_tracks;  // xy the middle of the map, z on, w glass colors the sun's light
 #ifdef GROUND
@@ -105,18 +108,39 @@ SAMPLER2D(s_layer0,9);
 SAMPLER2D(s_layer1,10);
 SAMPLER2D(s_layer2,11);
 SAMPLER2D(s_layer3,12);
-uniform vec4 u_ground;   // x cells, y meters
-uniform vec4 u_layer[4]; // rgb color, w copies of the texture over the field
+uniform vec4 u_ground;   // x cells, y meters, z how much the layers meet by height
+uniform vec4 u_layer[5]; // rgb color, w copies of the texture over the field. [4]: which layers hide their repeats
+// How high a point of a layer is, 0 to 1: the alpha of its picture, or without alpha its brightness beside the mean of the picture.
+float rise(vec4 c,vec4 mean){
+    vec3 gray=vec3(0.299,0.587,0.114);
+    return mean.a<0.99?c.a:saturate(0.5*dot(c.rgb,gray)/max(dot(mean.rgb,gray),0.02));
+}
+// Patches of the texture, each moved by another amount, hide that it repeats. After the idea in "Texture repetition" by
+// Inigo Quilez, without its preference for the brighter patch: that made the ground lighter.
+vec4 layer(sampler2D s,vec2 uv,vec2 dx,vec2 dy,float hide){
+    if(hide<=0.0) return texture2DGrad(s,uv,dx,dy);
+    float place=spot(uv*0.35)*8.0,at=floor(place);
+    vec4 a=texture2DGrad(s,uv+sin(vec2(3.0,7.0)*at),dx,dy),b=texture2DGrad(s,uv+sin(vec2(3.0,7.0)*(at+1.0)),dx,dy);
+    return mix(a,b,smoothstep(0.3,0.7,place-at));
+}
 vec3 ground(vec2 uv, vec2 dx, vec2 dy){
     vec4 w=texture2D(s_weights,(uv*u_ground.x+0.5)/(u_ground.x+1.0));
+    float shade=w.w; // Under plants with dark roots.
+    w.w=saturate(1.0-w.x-w.y-w.z);
     w/=max(dot(w,vec4_splat(1.0)),0.001);
-    vec3 c=pow(texture2DGrad(s_layer0,uv*u_layer[0].w,dx*u_layer[0].w,dy*u_layer[0].w).rgb,vec3_splat(2.2))*u_layer[0].rgb*w.x
-          +pow(texture2DGrad(s_layer1,uv*u_layer[1].w,dx*u_layer[1].w,dy*u_layer[1].w).rgb,vec3_splat(2.2))*u_layer[1].rgb*w.y
-          +pow(texture2DGrad(s_layer2,uv*u_layer[2].w,dx*u_layer[2].w,dy*u_layer[2].w).rgb,vec3_splat(2.2))*u_layer[2].rgb*w.z
-          +pow(texture2DGrad(s_layer3,uv*u_layer[3].w,dx*u_layer[3].w,dy*u_layer[3].w).rgb,vec3_splat(2.2))*u_layer[3].rgb*w.w;
+    vec4 c0=layer(s_layer0,uv*u_layer[0].w,dx*u_layer[0].w,dy*u_layer[0].w,u_layer[4].x*w.x);
+    vec4 c1=layer(s_layer1,uv*u_layer[1].w,dx*u_layer[1].w,dy*u_layer[1].w,u_layer[4].y*w.y);
+    vec4 c2=layer(s_layer2,uv*u_layer[2].w,dx*u_layer[2].w,dy*u_layer[2].w,u_layer[4].z*w.z);
+    vec4 c3=layer(s_layer3,uv*u_layer[3].w,dx*u_layer[3].w,dy*u_layer[3].w,u_layer[4].w*w.w);
+    if(u_ground.z>0.0){ // What stands high in its picture covers the others. Far away the pictures are even, and the layers fade as without this.
+        w*=exp2(12.0*u_ground.z*vec4(rise(c0,texture2DLod(s_layer0,uv,12.0)),rise(c1,texture2DLod(s_layer1,uv,12.0)),rise(c2,texture2DLod(s_layer2,uv,12.0)),rise(c3,texture2DLod(s_layer3,uv,12.0))));
+        w/=max(dot(w,vec4_splat(1.0)),0.001);
+    }
+    vec3 c=pow(c0.rgb,vec3_splat(2.2))*u_layer[0].rgb*w.x+pow(c1.rgb,vec3_splat(2.2))*u_layer[1].rgb*w.y
+          +pow(c2.rgb,vec3_splat(2.2))*u_layer[2].rgb*w.z+pow(c3.rgb,vec3_splat(2.2))*u_layer[3].rgb*w.w;
     // Uneven brightness at three sizes hides the repeats and gives plain colors some texture.
     vec2 m=uv*u_ground.y;
-    return c*(0.7+0.6*uneven(m,u_graphics[0].x));
+    return c*(0.7+0.6*uneven(m,u_graphics[0].x))*(1.0-0.6*shade);
 }
 #endif
 
@@ -129,7 +153,25 @@ float ripple(vec2 p,vec2 flow){
     return mix(noise(one)+noise(one*1.7),noise(two)+noise(two*1.7),abs(1.0-2.0*a));
 }
 #else
-float ripple(vec2 p,vec2 flow){return noise(p+vec2(u_waterMore.x*0.9,0.0))+noise(p*1.7-vec2(0.0,u_waterMore.x*1.1));}
+SAMPLER2D(s_flow,11); // Where the water goes, see flowAxes in surface.hpp.
+uniform vec4 u_flow;  // Meters per second in the world, xz: for red in xy, and for green in zw.
+float calm(vec2 p){return noise(p+vec2(u_waterMore.x*0.9,0.0))+noise(p*1.7-vec2(0.0,u_waterMore.x*1.1));}
+float ripple(vec2 p,vec2 flow){
+    if(dot(u_flow,u_flow)<=0.0) return calm(p);
+    float a=fract(u_waterMore.x*0.5),b=fract(u_waterMore.x*0.5+0.5);
+    return mix(calm(p-flow*a*2.0),calm(p-flow*b*2.0),abs(1.0-2.0*a));
+}
+// Lines of foam along the current, 0 to 1: noise that is smeared in its direction, and that it takes along.
+float streaks(vec2 p,vec2 flow){
+    float speed=length(flow),a=fract(u_waterMore.x*0.5),b=fract(u_waterMore.x*0.5+0.5),one=0.0,two=0.0;
+    if(speed<0.01) return 0.0;
+    vec2 along=flow/speed*0.3;
+    for(int i=-4;i<5;i++){
+        vec2 q=p+along*float(i);
+        one+=noise((q-flow*a*2.0)*3.1),two+=noise((q-flow*b*2.0+17.0)*3.1);
+    }
+    return smoothstep(0.56,0.72,mix(one,two,abs(1.0-2.0*a))/9.0);
+}
 #endif
 vec3 waterNormal(vec2 p,float far,vec2 flow){
     vec4 slope=waveHeight()*cos(wavePhase(p))*6.283185/waveLength()*saturate(waveLength()*40.0/max(far,0.1));
@@ -391,7 +433,7 @@ void main(){
     vec3 up=normalize(v_norm),n=normalize(up+waterNormal(world.xz,away,flow)*vec3(1.0,0.0,1.0));
     bool under=dot(up,u_eyeRough.xyz-world)<0.0;
 #else
-    vec2 flow=vec2_splat(0.0);
+    vec2 way=max((texture2D(s_flow,v_uv).xy*255.0-128.0)/127.0,-vec2_splat(1.0)),flow=(way.x*u_flow.xy+way.y*u_flow.zw)*2.3;
     vec3 n=waterNormal(world.xz,away,flow);
     bool under=u_eyeRough.y<world.y;
 #endif
@@ -405,7 +447,9 @@ void main(){
     vec3 body=v_tint.rgb/max(max(v_tint.r,max(v_tint.g,v_tint.b)),0.001);
     vec3 clear=exp(-max(deep,0.0)/u_water.w*(1.8-1.3*body)); // Its own color goes the farthest.
     float foam=u_water.z*(1.0-smoothstep(0.0,0.7,deep*max(dot(n,normalize(u_eyeRough.xyz-world)),0.1)))*smoothstep(0.35,0.75,0.5*ripple(world.xz*2.1,flow)+0.15);
-#ifdef RIVER
+#ifndef RIVER
+    if(dot(u_flow,u_flow)>0.0) foam=max(foam,0.7*u_water.z*saturate(length(way))*(1.0-smoothstep(30.0,90.0,away))*streaks(world.xz,flow/2.3));
+#else
     foam=max(foam,u_water.z*v_tangent.z*smoothstep(0.3,0.7,0.5*ripple(world.xz*2.9,flow*1.26)+0.1)); // Rapids.
 #endif
     foam=saturate(foam);
@@ -446,6 +490,10 @@ void main(){
 #endif
     vec2 uv=v_uv;
     vec3 n=normalize(v_norm),share=vec3_splat(-1.0),p=world,px=vec3_splat(0.0),py=vec3_splat(0.0);
+#if defined(CUT)||defined(FADE)
+    if(cutOut(v_uv)) discard;
+    if(u_cut.x>0.0&&dot(n,u_eyeRough.xyz-world)<0.0) n=-n; // The back of a leaf.
+#endif
 #ifndef GROUND
     if(u_more[1].w>0.0){
         share=pow(abs(n),vec3_splat(6.0)),share/=share.x+share.y+share.z;
@@ -527,6 +575,17 @@ void main(){
     float ao=mix(1.0,orm.r,u_maps.y);
     float view=u_lightCount.y;
     if(view>5.5&&view<6.5){base=vec3_splat(0.5);rough=0.8;metal=0.0;} // Clay
+#if !defined(OVER)&&!defined(GROUND)
+    if(u_more[2].y>0.0){ // Moss grows on what faces up and in corners. It stays in the world, also on steep sides.
+        vec2 q=world.xz+world.y*vec2(0.73,0.41);
+        float patches=0.55*spot(q*0.9)+0.3*spot(q*3.7)+0.15*spot(q*14.0);
+        float grow=smoothstep(0.0,0.2,1.5*u_more[2].y-patches-0.75*(1.0-smoothstep(-0.3,0.8,n.y))+0.3*(1.0-ao));
+        vec3 green=mix(vec3(0.028,0.05,0.009),vec3(0.13,0.17,0.032),0.5*spot(q*0.7+31.0)+0.5*spot(q*23.0));
+        base=mix(base,green,grow);
+        rough=mix(rough,0.95,grow);
+        metal*=1.0-grow;
+    }
+#endif
 #ifndef WATER
     if(u_env.y+u_env.z>0.0){
         // The first lamp map looks down from above. A point a little outside the surface, so that a wall is open too.

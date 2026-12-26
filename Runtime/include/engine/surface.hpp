@@ -14,6 +14,14 @@ struct Waves {
 Matrix waterPlace(const Matrix& pose); // The surface is the top of the object's box: this has its middle.
 // How high the surface is at a place. No value: that is beside the water, or deeper than its box.
 std::optional<float> waterOver(const Component& water, const Matrix& pose, Vec3 at, double seconds);
+// The current of a Water. Its picture shows the water from above: red goes along the object's x, green along its z, and 128 is still.
+// These are meters per second in the world for full red and for full green. Without a picture there is only the first, in the
+// direction of the field turn.
+std::pair<Vec3, Vec3> flowAxes(const Component& water, const Matrix& pose);
+Vec3 flowAt(const Component& water, const Image& picture, const Matrix& pose, Vec3 at); // picture: empty without one.
+// Draws that picture: water that goes into the direction turn (radians) and around the ground, and all that stands in it and does not move.
+// Throws when nothing can flow. shortcut: no plants, and no objects that follow points.
+Image flowAround(const Level& level, size_t water, float turn);
 using Ground = std::function<std::optional<float>(float x, float z)>; // Its height, where there is some.
 std::vector<Vec3> pathThrough(std::span<const Vec3> points, bool loop, float step); // A smooth line with a place at least at each step.
 // A ribbon through the points. bridges: where the points are over the ground it stays up there, with sides and a lower face.

@@ -3003,7 +3003,7 @@ int run(int argc, char** argv) {
             // Built-in shapes: closed bounds, normals that point out, and a body that rests on the floor.
             const std::map<std::string, size_t> budgets{
                 {"@box", 12}, {"@sphere", 360}, {"@bean", 256}, {"@cylinder", 80}, {"@cone", 40},
-                {"@pyramid", 6}, {"@ramp", 8}, {"@ring", 384}, {"@circle", 80}, {"@square", 12}};
+                {"@pyramid", 6}, {"@ramp", 8}, {"@ring", 384}, {"@circle", 80}, {"@square", 12}, {"@sheet", 2}};
             for (auto& s : builtInShapes) {
                 auto mesh = readModel(s.model);
                 CHECK(mesh.size() <= 3 * budgets.at(s.model))
@@ -3915,7 +3915,7 @@ int run(int argc, char** argv) {
         Object o;
         o.name = "Land", o.model = "@terrain", o.body = Body::Fixed;
         o.transform.position = {5, -3, 2}, o.transform.scale = {1.5f, 2, 1.25f};
-        t.layers[1].texture = "missing-ground.ppm";
+        t.layers[1].texture = "missing-ground.ppm", t.blend = .625f, t.layers[1].vary = true;
         o.terrain = std::make_shared<Terrain>(t);
         world.objects = {o};
         {
@@ -3981,7 +3981,7 @@ int run(int argc, char** argv) {
         auto back = Level::load(file);
         CHECK(back.objects.size() == 3 && back.objects[2].impostor && !back.objects[1].impostor && !back.objects[0].impostor)
         auto& r = *back.objects.at(0).terrain;
-        CHECK(r.heights == t.heights && r.weights == t.weights && r.size == t.size && std::filesystem::path(r.layers[1].texture).filename() == "missing-ground.ppm" &&
+        CHECK(r.heights == t.heights && r.weights == t.weights && r.size == t.size && r.blend == .625f && r.layers[1].vary && !r.layers[2].vary && std::filesystem::path(r.layers[1].texture).filename() == "missing-ground.ppm" &&
               std::filesystem::path(r.layers[1].texture).is_absolute() && r.layers[0] == t.layers[0])
         std::filesystem::remove(file);
         auto refuses = [](auto fn) {

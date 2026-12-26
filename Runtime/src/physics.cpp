@@ -230,7 +230,7 @@ JPH::RefConst<JPH::Shape> primaryShape(const Object& o, const Level* level = nul
             return new JPH::BoxShape(scale * .5f, std::min(.01f, scale.ReduceMin() * .25f));
         if (o.model == "@cylinder" && scale.GetX() == scale.GetZ()) // Round, so it rolls: the drawn one has flat sides.
             return new JPH::CylinderShape(scale.GetY() * .5f, scale.GetX() * .5f, std::min(.01f, scale.ReduceMin() * .25f));
-        const bool flat = o.model == "@circle" || o.model == "@square";
+        const bool flat = o.model == "@circle" || o.model == "@square" || o.model == "@sheet";
         kind = o.model == "@bean" ? Collider::Capsule : findShape(o.model) && !flat ? Collider::Hull : Collider::Box;
     }
     auto vertices = readModel(o.model);
@@ -417,7 +417,7 @@ struct Listener : JPH::ContactListener, JPH::SoftBodyContactListener {
 struct Physics::Data {
     Level level;
     JPH::TempAllocatorImplWithMallocFallback temp{16 * 1024 * 1024};
-    JPH::JobSystemThreadPool jobs{JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, 3};
+    JPH::JobSystemThreadPool jobs{JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, std::clamp(int(std::thread::hardware_concurrency()) - 1, 1, 7)}; // More than 7 was not measured.
     JPH::BroadPhaseLayerInterfaceMask layers{1};
     JPH::ObjectLayerPairFilterMask pairs;
     JPH::ObjectVsBroadPhaseLayerFilterMask broad{layers};

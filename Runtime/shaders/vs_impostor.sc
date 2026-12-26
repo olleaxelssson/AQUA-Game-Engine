@@ -2,6 +2,7 @@ $input a_position, i_data0, i_data1, i_data2, i_data3, i_data4
 $output v_world, v_norm, v_grid, v_tint, v_col0, v_col1, v_col2, v_fade
 #include <bgfx_shader.sh>
 #include "impostor.sh"
+#include "plants.sh"
 uniform vec4 u_eyeRough;
 // i_data0 to 3 are the object's matrix. The quad is built in the object's own space, so any scale works.
 void main(){
@@ -21,7 +22,7 @@ void main(){
     v_grid=vec4(cell,g-cell);
     v_world=p;
     v_norm=p-eye;
-    v_tint=i_data4;
+    v_tint=vec4(shaded(i_data4.rgb,i_data3.xz,sin(i_data3.x*127.1+i_data3.z*311.7)),i_data4.w); // As in many.sh.
     v_fade=i_data0.w;
     v_col0=vec4(a,i_data3.x);
     v_col1=vec4(b,i_data3.y);

@@ -328,7 +328,7 @@ std::string writeGlb(const Level& level, const std::vector<int>& objects) {
         const auto text = std::format("{{\"pbrMetallicRoughness\":{{\"baseColorFactor\":[{},{},{},1],\"metallicFactor\":{},\"roughnessFactor\":{}{}{}}}{}{}{},\"emissiveFactor\":[{},{},{}]{}}}", m.color.r, m.color.g, m.color.b, m.metallic,
                                       m.roughness, slot("baseColorTexture", m.texture), slot("metallicRoughnessTexture", m.surface), slot("normalTexture", m.normal, std::format(",\"scale\":{}", m.normalScale)),
                                       slot("occlusionTexture", m.occlusion, std::format(",\"strength\":{}", m.occlusionStrength)), slot("emissiveTexture", m.emission), m.emissive.r / strength, m.emissive.g / strength, m.emissive.b / strength,
-                                      more.empty() ? "" : ",\"extensions\":{" + more.substr(1) + "}");
+                                      (m.cutout > 0 ? std::format(",\"alphaMode\":\"MASK\",\"alphaCutoff\":{}", m.cutout) : "") + (more.empty() ? "" : ",\"extensions\":{" + more.substr(1) + "}"));
         auto [it, fresh] = looks.try_emplace(text);
         if (fresh)
             it->second = item(materials, text);

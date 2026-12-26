@@ -13,7 +13,7 @@
         std::snprintf(rowName, sizeof(rowName), "%s", level.objects[selected].name.c_str());
         ui::SetWindowFocus("Scene");
     }
-    static const char* shapeIcon(std::string_view model) { return model == "@box" ? "cube" : model == "@circle" ? "disc" : model == "@square" ? "plane" : model.data() + 1; }
+    static const char* shapeIcon(std::string_view model) { return model == "@box" ? "cube" : model == "@circle" ? "disc" : model == "@square" || model == "@sheet" ? "plane" : model.data() + 1; }
     // The icon of an object, and its color: teal for things, yellow for groups, pink for flat pictures.
     static std::pair<std::string_view, unsigned> kindOf(const Object& o) {
         constexpr unsigned thing = 0x63e1cf, flatThing = 0xe58ae0;

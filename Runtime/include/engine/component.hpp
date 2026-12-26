@@ -65,10 +65,12 @@ class Emitter {
         float age, life, size, angle, turn;
         Vec3 wall{}, normal{}; // What is in its way. A normal of zero: nothing.
         float look = 0;        // Seconds until it looks again.
+        std::vector<Vec3> been{}; // For the trail: where it was, the newest first.
+        float since = 0;          // Seconds since the first of them.
     };
     std::vector<One> all;
     std::minstd_rand random;
-    float rate, life, speed, cone, radius, gravity, drag, size, grow, vary, turn, opacity, endOpacity, seconds, bounce, owed = 0;
+    float rate, life, speed, cone, radius, gravity, drag, size, grow, vary, turn, opacity, endOpacity, seconds, bounce, trail, owed = 0;
     Color from{1, 1, 1}, to{1, 1, 1};
     int burst;
     size_t most;

@@ -1,5 +1,5 @@
 $input a_position
-$output v_world, v_tint
+$output v_world, v_uv, v_tint
 #include <bgfx_shader.sh>
 #include "water.sh"
 uniform mat4 u_normalMtx; // From the world to the water.
@@ -10,6 +10,7 @@ void main(){
     vec2 g=a_position.xy;
     vec2 eye=clamp(mul(u_normalMtx,vec4(u_eyeRough.xyz,1.0)).xz,-0.5,0.5);
     vec2 p=clamp(eye+g*g*g,-0.5,0.5);
+    v_uv=vec2(p.x+0.5,0.5-p.y);
     v_world=mul(u_model[0],vec4(p.x,0.0,p.y,1.0)).xyz;
     v_world.y+=waterHeight(v_world.xz,max(abs(g.x),abs(g.y))*max(abs(g.x),abs(g.y))*u_waterMore.y*3.0/64.0);
     v_tint=vec4(u_tintMetal.rgb,u_eyeRough.w);

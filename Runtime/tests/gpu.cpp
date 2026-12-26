@@ -124,6 +124,9 @@ void exercise(const char* root, std::filesystem::path runtime) {
                 return result;
         throw std::runtime_error("GPU timeout");
     };
+    auto own = [](const std::string& name) { // The tests of all graphics APIs run at the same time, in one folder.
+        return std::filesystem::absolute(std::string(bgfx::getRendererName(bgfx::getRendererType())) + "-" + name);
+    };
     auto changed = [](const auto& a, const auto& b) {
         size_t count = 0;
         for (size_t i = 0; i < a.size(); i += 4)
@@ -375,6 +378,32 @@ void exercise(const char* root, std::filesystem::path runtime) {
             const auto covers = changed(dry, wet), waves = changed(wet, moving);
             std::cout << "water covers/moves " << covers << " " << waves << "\n";
             CHECK(covers > sizePx * sizePx / 4 && waves > 1000);
+            { // A current moves the water, by a picture only where that one says it: here the left half stands still.
+                auto& water = room.objects.back().components[0];
+                Image way{64, 64, std::vector<uint8_t>(64 * 64 * 4, 255)};
+                for (size_t i = 0; i < way.pixels.size(); i += 4)
+                    way.pixels[i] = 128, way.pixels[i + 1] = i / 4 % 64 < 32 ? 128 : 255;
+                const auto file = own("way.png");
+                savePng(way, file);
+                water.file = file.string();
+                light.prepare(room, jobs);
+                light.air({.seconds = 1.5});
+                const auto still = view(eye);
+                water.values["flow"] = 3;
+                const auto flows = view(eye);
+                water.file.clear();
+                const auto all = view(eye);
+                int left = 0, right = 0, before = 0, whole = 0;
+                for (size_t i = 0; i < flows.size(); i += 4) {
+                    const bool side = i / 4 % sizePx < sizePx / 2;
+                    auto other = [&](auto& a) { return std::abs(a[i] - moving[i]) + std::abs(a[i + 1] - moving[i + 1]) > 6; };
+                    before += other(still), whole += other(all), (side ? left : right) += other(flows);
+                }
+                std::cout << "water with a current: changed left/right by the picture " << left << " " << right << ", all " << whole << "\n";
+                CHECK(before == 0 && right > 500 && left < right / 5 && whole > right * 3 / 2);
+                light.air({}), water.values.erase("flow");
+                std::filesystem::remove(file);
+            }
             room.objects.pop_back();
             Object mark;
             mark.name = "Mark", mark.transform.position = {-1, -2.5f, 5}, mark.transform.scale = {2, 2, 1}, mark.transform.rotation.x = -pi / 2, mark.material.color = 0x20ff20;
@@ -513,6 +542,36 @@ void exercise(const char* root, std::filesystem::path runtime) {
         post.ssao = false;
         std::cout << "at the ground: hard/soft/before it/a cord " << hard << " " << soft << " " << clearOf << " " << sharp << "\n";
         CHECK(hard > 80 && soft < hard * .85f && soft > 0 && clearOf > hard * .8f && sharp > hard * .8f);
+        { // Emitters with another glow go together in one draw: black smoke still covers, and light still adds.
+            cam.eye = {0, 9, 0}, cam.target = {0, 9, 5};
+            Particles light1{.glow = 1}, smoke;
+            const auto clear = view(cam);
+            const auto draws = stats.draws;
+            for (int i = 0; i < 5; i++) {
+                light1.all.push_back({{-1, 9, 5 + i * .2f}, {}, 0xffffffu, .3f, 1, 0});
+                smoke.all.push_back({{1, 9, 5.1f + i * .2f}, {}, 0u, .5f, 1, 0});
+            }
+            light.particles({light1, smoke});
+            const auto with = view(cam);
+            const auto more = stats.draws - draws;
+            light.particles({});
+            const float x = 1.1f / (5 * std::tan(cam.fov * 3.14159f / 360)) / 2;
+            std::cout << "light and smoke in " << more << " draws: " << level(clear, .5f - x, .5f) << " to " << level(with, .5f - x, .5f) << ", " << level(clear, .5f + x, .5f) << " to " << level(with, .5f + x, .5f) << "\n";
+            CHECK(more == 1 && level(with, .5f - x, .5f) > level(clear, .5f - x, .5f) + 20 && level(with, .5f + x, .5f) < level(clear, .5f + x, .5f) / 2);
+        }
+        { // A trail of two pieces around a corner has no gap and no seam where they meet, and fades to its end.
+            cam.eye = {0, 9, 0}, cam.target = {0, 9, 5};
+            auto clear = view(cam);
+            Particles p{.glow = 1};
+            const Particles::Piece::End a{{-1, 9, 5}, {1, 0, 0}, 1, .8f}, b{{0, 9, 5}, {1, -1, 0}, .5f, .8f}, c{{0, 8, 5}, {0, -1, 0}, 0, .8f};
+            p.trails = {{a, b, 0xffffffu}, {b, c, 0xffffffu}};
+            light.particles({p});
+            auto with = view(cam);
+            light.particles({});
+            auto at = [&](float x, float y) { const float half = 5 * std::tan(cam.fov * 3.14159f / 360); return level(with, .5f + x / half / 2, .5f - y / half / 2) - level(clear, .5f + x / half / 2, .5f - y / half / 2); };
+            std::cout << "trail: start/before/at/after the corner/end/beside " << at(-.9f, 0) << " " << at(-.1f, 0) << " " << at(0, 0) << " " << at(0, -.1f) << " " << at(0, -.95f) << " " << at(-.7f, -.7f) << "\n";
+            CHECK(at(-.9f, 0) > at(-.1f, 0) && at(0, 0) > 20 && std::abs(at(-.1f, 0) - at(0, 0)) < 25 && std::abs(at(0, -.1f) - at(0, 0)) < 25 && at(0, -.95f) < at(0, 0) / 2 && at(-.7f, -.7f) == 0);
+        }
         // The ground gets wet in the open and stays the same under a roof.
         cam.eye = {0, 1.7f, 0}, cam.target = {0, -1, 3}; // Only what the map from above has.
         room.objects[0].material.roughness = .8f;
@@ -1086,6 +1145,8 @@ void exercise(const char* root, std::filesystem::path runtime) {
         stage.lights[0].shadows = false;
         const auto plain = shot({});
         for (auto& v : materialValues) {
+            if (v.value == &Material::cutout) // It needs a picture with holes, see below.
+                continue;
             auto& m = stage.objects[1].material; // The wall.
             const float before = m.*v.value;
             m.*v.value = v.usual();
@@ -1413,6 +1474,139 @@ void exercise(const char* root, std::filesystem::path runtime) {
         auto differs = [&](const auto& a, const auto& b) { return std::ranges::count_if(std::views::iota(0, int(a.size() / 4)), [&](int k) { const size_t i = size_t(k); return std::abs(a[i * 4] - b[i * 4]) > 12; }); };
         std::cout << "pixels that change when someone stands in plants/is gone " << differs(alone, parted) << " " << differs(alone, back_) << "\n";
         CHECK(differs(alone, parted) > sizePx && differs(alone, back_) == 0);
+
+        // Dark roots: the foot of plants is darker and their top is not, and so is the terrain under them. Many shades: they get different colors.
+        auto darker = [&](const auto& a, const auto& b, bool upper) { // Pixels of b in one half of the picture. -1: one is brighter.
+            int n = 0;
+            const size_t from = upper != bgfx::getCaps()->originBottomLeft ? 0 : a.size() / 2;
+            for (size_t i = from; i < from + a.size() / 2; i += 4)
+                if (b[i] > a[i] + 2)
+                    return -1;
+                else
+                    n += b[i] + 12 < a[i];
+            return n;
+        };
+        auto& plant = stage.objects[0].material;
+        plant.roots = .5f;
+        const auto rooted = shot(2);
+        std::cout << "pixels that dark roots change above/below " << darker(alone, rooted, true) << " " << darker(alone, rooted, false) << "\n";
+        CHECK(darker(alone, rooted, true) == 0 && darker(alone, rooted, false) > 100);
+        plant.roots = 0, plant.shades = 1;
+        CHECK(differs(alone, shot(2)) > 100);
+        plant.shades = 0;
+        look.eye = {0, 8, -.1f}, look.target = {0, 0, 0};
+        for (int cells : {32, 64}) { // The second one has another size: its texture is made again.
+            auto bare = std::make_shared<Terrain>(cells, 16.f);
+            bare->kinds = land->kinds, bare->plants = land->plants;
+            bare->kinds[0].distance = 1; // Too far away to be drawn: only the ground is left.
+            auto& shown = stage.objects[1].terrain;
+            shown = bare, plant.roots = 0;
+            const auto before = shot(2);
+            plant.roots = .5f;
+            const auto under = shot(2);
+            auto none = std::make_shared<Terrain>(*bare);
+            none->plants.clear(), shown = none;
+            const auto cleared = shot(2);
+            std::cout << "ground under dark roots, " << cells << " cells: " << darker(before, under, true) + darker(before, under, false) << ", without the plants " << differs(before, cleared) << "\n";
+            CHECK(darker(before, under, true) >= 0 && darker(before, under, false) > 50 && differs(before, cleared) == 0);
+        }
+        { // Grass that stands on the terrain as an object darkens all of its square. Without blades only the ground is left.
+            Object grass;
+            grass.model = (runtime / "assets/grass.glb#mesh0.0").string();
+            stage.objects.push_back(grass);
+            light.prepare(stage, jobs), light.grass({.density = 0}, 0, false);
+            const auto before = shot(2);
+            stage.objects[2].material.roots = .1f;
+            const auto under = shot(2);
+            stage.objects[2].visible = false;
+            std::cout << "ground under grass with dark roots " << darker(before, under, true) + darker(before, under, false) << ", hidden " << differs(before, shot(2)) << "\n";
+            CHECK(darker(before, under, true) > 500 && darker(before, under, false) > 500 && differs(before, shot(2)) == 0);
+            light.grass({}, 0, false);
+        }
+        { // Cut out: half of a red card is not there. That half shows the wall behind it, and casts no shadow on it.
+            const auto halfFile = own("half.png");
+            Image half{64, 64, std::vector<uint8_t>(64 * 64 * 4, 255)};
+            for (size_t i = 0; i < half.pixels.size(); i += 4)
+                half.pixels[i + 1] = half.pixels[i + 2] = 0, half.pixels[i + 3] = i / 4 % 64 < 32 ? 0 : 255;
+            savePng(half, halfFile);
+            auto count = [&](const auto& p, auto fits) {
+                int n = 0;
+                for (size_t i = 0; i < p.size(); i += 4)
+                    n += fits(int(p[i]), int(p[i + 1]));
+                return n;
+            };
+            auto reds = [&](const auto& p) { return count(p, [](int r, int g) { return r > g + 50; }); };
+            auto darks = [&](const auto& p) { return count(p, [](int r, int g) { return r < 90 && g < 90; }); };
+            auto isHalf = [](int part, int whole) { return whole > 300 && part > whole * .4f && part < whole * .6f; };
+            stage = {}, stage.lights.clear(), stage.ambient = .05f, stage.sun = {-.7f, .02f, -1};
+            put({0, 0, 3}, {20, 20, .1f}, 0xffffffu), put({-.8f, 0, 0}, {1.6f, 1.6f, 1.6f}, 0xffffffu);
+            auto& card = stage.objects[1];
+            card.model = "@sheet", card.material.texture = halfFile.string();
+            look = {}, look.eye = {0, 0, -5}, look.target = {0, 0, 0};
+            light.prepare(stage, jobs);
+            for (bool lamp : {false, true}) {
+                if (lamp)
+                    stage.sunlight = 0, stage.lights = {{.type = Light::Type::Point, .position = {-3, 0, -3}, .color = 0xffffff, .intensity = 90, .range = 60, .shadows = true}};
+                for (bool first : {false, true}) { // With SSAO the depth is drawn first.
+                    post.ssao = first;
+                    card.material.cutout = 0;
+                    const auto whole = shot(2);
+                    card.material.cutout = .5f;
+                    const auto part = shot(2);
+                    std::cout << "a card and its half, red " << reds(whole) << " " << reds(part) << ", shadow " << darks(whole) << " " << darks(part) << "\n";
+                    CHECK(isHalf(reds(part), reds(whole)) && isHalf(darks(part), darks(whole)));
+                }
+            }
+            post.ssao = false, stage.lights.clear(), stage.sunlight = 1;
+            // Its back is as bright as a front that faces the light.
+            stage.shadows = false, card.material.cutout = .5f;
+            auto brightest = [&](const auto& p) {
+                int most = 0;
+                for (size_t i = 0; i < p.size(); i += 4)
+                    most = p[i] > p[i + 1] + 50 ? std::max(most, int(p[i])) : most;
+                return most;
+            };
+            const int front = brightest(shot(2));
+            card.transform.rotation = {0, 3.14159f, 0};
+            const int behind = brightest(shot(2));
+            card.transform.rotation = {};
+            std::cout << "brightness of the front and the back of a card " << front << " " << behind << "\n";
+            CHECK(front > 100 && std::abs(front - behind) < 30);
+            // The picture of it for far away has the same hole.
+            card.details = {{DetailStep::Show::Impostor, .9f}};
+            look.eye = {-.8f, 0, -4}, look.target = {-.8f, 0, 0}, look.fov = 90;
+            const int pictured = reds(shot(3)), flat = int(stats.impostors), few = int(stats.triangles);
+            card.details[0].below = light.detailOf(1).size; // At the limit both are drawn, and each has a part of the pixels.
+            const int changing = reds(shot(3)), alsoFlat = int(stats.impostors), drawn = int(stats.triangles);
+            card.material.cutout = 0;
+            const int whole = reds(shot(3));
+            std::cout << "red of a card/with a hole/as a picture/on the way to it " << whole << " " << pictured << " " << changing << ", triangles as a picture/on the way " << few << " " << drawn << "\n";
+            CHECK(flat == 1 && isHalf(pictured, whole) && isHalf(changing, whole) && alsoFlat == 1 && drawn > few);
+            card.details.clear();
+            // Nothing is left of a picture that is see-through everywhere: also of a character with bones.
+            for (size_t i = 3; i < half.pixels.size(); i += 4)
+                half.pixels[i] = 0;
+            savePng(half, own("none.png"));
+            card.material.texture = own("none.png").string(), card.material.cutout = .5f, stage.shadows = true;
+            card.visible = false;
+            light.prepare(stage, jobs);
+            const auto empty = shot(2);
+            card.visible = true;
+            CHECK(changed(empty, shot(2)) == 0);
+            RigSkin skin;
+            skin.vertices = readModel("@box");
+            skin.nodes = {0}, skin.binds = {Matrix{}};
+            skin.joints.assign(skin.vertices.size(), {}), skin.weights.assign(skin.vertices.size(), {1, 0, 0, 0});
+            light.setSkin("@boned", skin);
+            const Matrix rest;
+            light.poseMesh("@posed box", "@boned", std::span(&rest, 1));
+            card.model = "@posed box", card.material.cutout = 0;
+            const auto boned = changed(empty, shot(2));
+            card.material.cutout = .5f;
+            std::cout << "pixels of a character without/with holes " << boned << " " << changed(empty, shot(2)) << "\n";
+            CHECK(boned > 100 && changed(empty, shot(2)) == 0);
+            std::filesystem::remove(halfFile), std::filesystem::remove(own("none.png"));
+        }
         light.prepare(beacon, jobs);
     }
     {
@@ -1528,6 +1722,71 @@ void exercise(const char* root, std::filesystem::path runtime) {
         CHECK(changed(textured, complete) == 0);
         float reach = 0;
         CHECK(light.pick(field, field.matrices(), {0, 50, 2}, {0, -1, 0}, &reach) == 0 && std::abs(reach - 41) < .01f);
+        // Layers that meet by height: bright stripes of the first come through the second. Then the same with the height in the alpha.
+        Terrain two(32, 64);
+        for (size_t i = 0; i < two.weights.size(); i++)
+            if (i % 33 > 16)
+                two.weights[i] = {128, 127, 0, 0};
+        two.layers[0].color = {1, 0, 0}, two.layers[1].color = {0, 1, 0}, two.layers[0].tile = 16;
+        for (bool alpha : {false, true}) {
+            Image stripes{64, 64, std::vector<uint8_t>(64 * 64 * 4, 255)};
+            for (size_t i = 0; i < stripes.pixels.size(); i++)
+                if (i / 4 % 64 < 32 && (i % 4 == 3) == alpha)
+                    stripes.pixels[i] = 100;
+            const auto file = own(alpha ? "stripes-alpha.png" : "stripes.png");
+            savePng(stripes, file);
+            two.layers[0].texture = file.string();
+            auto show = [&](float blend) {
+                two.blend = blend;
+                field.objects[0].terrain = std::make_shared<Terrain>(two);
+                light.prepare(field, jobs);
+                return look(light);
+            };
+            // The red pixels with some green in the half that has both, and those of the other half that changed.
+            const auto fade = show(0), meet = show(1);
+            int before = 0, after = 0, alone = 0, sides[2]{};
+            for (size_t i = 0; i < fade.size(); i += 4) {
+                const bool mixed = fade[i + 1] > 60;
+                sides[mixed]++;
+                auto red = [&](auto& p) { return p[i] > p[i + 1] * 3 / 2; };
+                before += mixed && red(fade), after += mixed && red(meet);
+                alone += fade[i] > 60 && fade[i + 1] < 20 && std::abs(fade[i] - meet[i]) > 3;
+            }
+            std::cout << "red where two layers fade/meet by height " << before << " " << after << " of " << sides[1] << ", changes in the layer alone " << alone << "\n";
+            CHECK(sides[1] > 1000 && before < sides[1] / 50 && after > sides[1] / 4 && after < sides[1] * 3 / 4 && alone == 0);
+            std::filesystem::remove(file);
+        }
+        { // A step of one copy of the texture to the side gives the same picture, but not when the layer hides its repeats.
+            Image spots{64, 64, std::vector<uint8_t>(64 * 64 * 4, 255)};
+            for (size_t i = 0; i < spots.pixels.size(); i++)
+                if (i % 4 != 3 && (i / 4 % 64 < 24) && i / 256 < 24)
+                    spots.pixels[i] = 40;
+            const auto file = own("spots.png");
+            savePng(spots, file);
+            Terrain wide(32, 512);
+            wide.layers[0] = {0xffffff, file.string(), 8};
+            light.graphics({.noise = 0});
+            auto at = [&](float x) {
+                field.objects[0].terrain = std::make_shared<Terrain>(wide), field.objects[0].transform.position.x = x;
+                light.prepare(field, jobs);
+                return look(light);
+            };
+            auto bright = [](const auto& p) {
+                double sum = 0;
+                for (size_t i = 0; i < p.size(); i += 4)
+                    sum += p[i];
+                return sum / double(p.size() / 4);
+            };
+            const auto same = changed(at(0), at(8));
+            const auto plain = bright(at(0));
+            wide.layers[0].vary = true;
+            const auto one = at(0);
+            const auto other = changed(one, at(8));
+            std::cout << "pixels that differ one copy further/with hidden repeats " << same << " " << other << ", brightness " << plain << " " << bright(one) << "\n";
+            CHECK(same < 100 && other > 2000 && std::abs(plain - bright(one)) < plain * .05);
+            light.graphics({}), field.objects[0].transform.position.x = 0;
+            std::filesystem::remove(file);
+        }
         field.objects.clear();
         look(light); // Frees the terrain.
     }

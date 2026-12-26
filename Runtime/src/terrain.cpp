@@ -40,6 +40,8 @@ void Terrain::validate() const {
     for (auto& l : layers)
         if (!(l.tile >= .05f && l.tile <= 1000) || !(std::min({l.color.r, l.color.g, l.color.b}) >= 0) || !std::isfinite(l.color.r + l.color.g + l.color.b))
             throw std::runtime_error("Invalid terrain layer");
+    if (!(blend >= 0 && blend <= 1))
+        throw std::runtime_error("The layers of a terrain meet by height from 0 to 1");
     if (kinds.size() > mostKinds || plants.size() > mostPlants)
         throw std::runtime_error("A terrain has at most 16 kinds of plants and 200000 plants");
     for (auto& k : kinds)

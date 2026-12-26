@@ -374,6 +374,10 @@ std::vector<LitVertex> readModel(const std::string& path) {
         for (auto& v : out)
             if (v.normal.z)
                 v.u = .5f - v.pos.x * v.normal.z, v.v = .5f - v.pos.y;
+    } else if (path == "@sheet") {
+        side(out, {-.5f, -.5f, 0}, {.5f, .5f, 0}, 2, -1);
+        for (auto& v : out)
+            v.u = .5f + v.pos.x, v.v = .5f - v.pos.y;
     } else if (path == "@pyramid") {
         flatSides(out, {{-.5f, -.5f, -.5f}, {.5f, -.5f, -.5f}, {.5f, -.5f, .5f}, {-.5f, -.5f, .5f}, {0, .5f, 0}},
                   {{0, 1, 2, 3}, {0, 1, 4}, {1, 2, 4}, {2, 3, 4}, {3, 0, 4}});
@@ -646,7 +650,7 @@ static uint32_t ownFields(const Object& o, const PrefabParts& parts) {
         auto kinds = a.kinds;
         for (size_t k = 0; k < kinds.size() && k < b.kinds.size(); k++)
             kinds[k].object = b.kinds[k].object; // One counts in the level, the other in the file.
-        if (a.cells != b.cells || a.size != b.size || a.heights != b.heights || a.holes != b.holes || a.weights != b.weights || a.layers != b.layers || a.plants != b.plants || kinds != b.kinds)
+        if (a.cells != b.cells || a.size != b.size || a.heights != b.heights || a.holes != b.holes || a.weights != b.weights || a.layers != b.layers || a.blend != b.blend || a.plants != b.plants || kinds != b.kinds)
             own |= ownModel;
     }
     return own & ~ownParent;
@@ -1206,6 +1210,23 @@ void Level::save(const std::filesystem::path& path) const {
             f << "\n";
         }
     }
+    if (auto n = std::ranges::count_if(objects, [](auto& o) { return o.terrain && o.terrain->blend > 0; })) {
+        f << "BLENDS " << n << "\n";
+        for (size_t i = 0; i < objects.size(); i++)
+            if (objects[i].terrain && objects[i].terrain->blend > 0)
+                f << i << " " << objects[i].terrain->blend << "\n";
+    }
+    auto varies = [](auto& o) { return o.terrain && std::ranges::any_of(o.terrain->layers, &Terrain::Layer::vary); };
+    if (auto n = std::ranges::count_if(objects, varies)) {
+        f << "VARIED " << n << "\n"; // The object, then 0 or 1 for each layer.
+        for (size_t i = 0; i < objects.size(); i++)
+            if (varies(objects[i])) {
+                f << i;
+                for (auto& l : objects[i].terrain->layers)
+                    f << " " << l.vary;
+                f << "\n";
+            }
+    }
     std::ostringstream swaying;
     size_t sways = 0;
     for (size_t i = 0; i < objects.size(); i++)
@@ -1627,6 +1648,36 @@ Level Level::load(const std::filesystem::path& path, bool asSaved) {
                     throw std::runtime_error("Invalid holes");
                 t->holes[at] = 1;
             }
+            level.objects[index].terrain = std::move(t);
+        }
+        more = bool(f >> magic);
+    }
+    if (more && magic == "BLENDS") {
+        size_t n = 0, index = 0;
+        float blend = 0;
+        if (!(f >> n) || n > level.objects.size())
+            throw std::runtime_error("Invalid blend of layers");
+        while (n--) {
+            if (!(f >> index >> blend) || index >= level.objects.size() || !level.objects[index].terrain)
+                throw std::runtime_error("Invalid blend of layers");
+            auto t = std::make_shared<Terrain>(*level.objects[index].terrain);
+            t->blend = blend;
+            t->validate();
+            level.objects[index].terrain = std::move(t);
+        }
+        more = bool(f >> magic);
+    }
+    if (more && magic == "VARIED") {
+        size_t n = 0, index = 0;
+        if (!(f >> n) || n > level.objects.size())
+            throw std::runtime_error("Invalid layers that hide their repeats");
+        while (n--) {
+            if (!(f >> index) || index >= level.objects.size() || !level.objects[index].terrain)
+                throw std::runtime_error("Invalid layers that hide their repeats");
+            auto t = std::make_shared<Terrain>(*level.objects[index].terrain);
+            for (auto& l : t->layers)
+                if (!(f >> l.vary))
+                    throw std::runtime_error("Invalid layers that hide their repeats");
             level.objects[index].terrain = std::move(t);
         }
         more = bool(f >> magic);

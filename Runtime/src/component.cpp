@@ -1089,6 +1089,7 @@ std::vector<ComponentType>& types() {
           {"size", .3f, .005f, 50, false, "Meters across"},
           {"grow", 1, 0, 50, false, "The size at the end, times the size at the start"},
           {"stretch", 0, 0, 1, false, "Draws a streak of this many seconds along its way"},
+          {"trail", 0, 0, 10, false, "Seconds of a tail that stays where the particle was, and fades"},
           {"turn", 0, -720, 720, false, "Degrees per second"},
           {"vary", .3f, 0, 1, false, "How much life, speed, size and turn differ"},
           {"red", 1, 0, 1, false, "Color at the start"}, {"green", 1, 0, 1, false, "Color at the start"}, {"blue", 1, 0, 1, false, "Color at the start"},

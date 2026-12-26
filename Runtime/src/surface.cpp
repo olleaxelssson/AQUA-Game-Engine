@@ -43,6 +43,142 @@ std::optional<float> waterOver(const Component& c, const Matrix& pose, Vec3 at, 
         return {};
     return place.m[13] + Waves(c).at(at.x, at.z, seconds);
 }
+std::pair<Vec3, Vec3> flowAxes(const Component& c, const Matrix& pose) {
+    const float speed = valueOf(c, "flow", 0);
+    if (c.file.empty())
+        return {heading(valueOf(c, "turn", 0) * pi / 180) * speed, {}};
+    return {unit(flat({pose.m[0], 0, pose.m[2]})) * speed, unit(flat({pose.m[8], 0, pose.m[10]})) * speed};
+}
+Vec3 flowAt(const Component& c, const Image& picture, const Matrix& pose, Vec3 at) {
+    const auto [red, green] = flowAxes(c, pose);
+    if (picture.pixels.empty())
+        return red;
+    Matrix inverse;
+    bx::mtxInverse(inverse.m, pose.m);
+    const Vec3 p = through(at, inverse);
+    const float x = std::clamp((p.x + .5f) * float(picture.width) - .5f, 0.f, float(picture.width - 1)), y = std::clamp((.5f - p.z) * float(picture.height) - .5f, 0.f, float(picture.height - 1));
+    const int i = std::min(int(x), std::max(0, picture.width - 2)), k = std::min(int(y), std::max(0, picture.height - 2));
+    float way[2];
+    for (int n = 0; n < 2; n++) {
+        auto pixel = [&](int dx, int dy) { return std::max(-1.f, (float(picture.pixels[(size_t(std::min(k + dy, picture.height - 1)) * picture.width + std::min(i + dx, picture.width - 1)) * 4 + n]) - 128) / 127); };
+        way[n] = std::lerp(std::lerp(pixel(0, 0), pixel(1, 0), x - float(i)), std::lerp(pixel(0, 1), pixel(1, 1), x - float(i)), y - float(k));
+    }
+    return red * way[0] + green * way[1];
+}
+Image flowAround(const Level& level, size_t water, float turn) {
+    constexpr int n = 128;
+    const auto poses = level.matrices();
+    if (water >= level.objects.size() || !findComponent(level.objects[water], "Water"))
+        throw std::runtime_error("Select an object with Water");
+    const Matrix place = waterPlace(poses[water]);
+    Matrix inverse;
+    bx::mtxInverse(inverse.m, place.m);
+    const Vec3 x{place.m[0], 0, place.m[2]}, z{place.m[8], 0, place.m[10]};
+    const float wide = engine::length(x) / n, deep = engine::length(z) / n; // Meters of a cell.
+    if (!(wide > 0 && deep > 0))
+        throw std::runtime_error("The water has no size");
+    std::vector<char> solid(n * n);
+    auto mark = [&](float u, float v) { // On the surface, -.5 to .5. Rows go along z here.
+        if (const int i = int(std::floor((u + .5f) * n)), k = int(std::floor((v + .5f) * n)); i >= 0 && k >= 0 && i < n && k < n)
+            solid[size_t(k * n + i)] = 1;
+    };
+    std::vector<bool> shown;
+    for (size_t i = 0; i < level.objects.size(); i++) {
+        auto& o = level.objects[i];
+        shown.push_back(o.visible && (o.parent < 0 || shown[size_t(o.parent)]));
+        if (!shown.back() || i == water || o.body == Body::Dynamic || o.trigger || followsPath(o) || onlyPlace(o) || findComponent(o, "Water") || findComponent(o, "Decal"))
+            continue;
+        if (o.terrain) {
+            Matrix back;
+            bx::mtxInverse(back.m, poses[i].m);
+            for (int k = 0; k < n * n; k++) {
+                const float u = (k % n + .5f) / n - .5f, v = (k / n + .5f) / n - .5f;
+                const Vec3 p = through(through({u, 0, v}, place), back);
+                if (std::max(std::abs(p.x), std::abs(p.z)) <= o.terrain->size / 2 && o.terrain->height(p.x, p.z) > p.y)
+                    mark(u, v);
+            }
+            continue;
+        }
+        if (o.model.empty())
+            continue;
+        const auto mesh = readModel(o.model);
+        std::vector<std::vector<float>> crossings(n); // Of its outline with the middle of each row, to fill it.
+        for (size_t k = 0; k + 2 < mesh.size(); k += 3) { // Where the surface cuts its triangles.
+            Vec3 p[3], cut[3];
+            int cuts = 0;
+            for (int c = 0; c < 3; c++)
+                p[c] = through(through(mesh[k + size_t(c)].pos, poses[i]), inverse);
+            for (int c = 0; c < 3; c++)
+                if (const auto &a = p[c], &b = p[(c + 1) % 3]; (a.y > 0) != (b.y > 0))
+                    cut[cuts++] = mix(a, b, a.y / (a.y - b.y));
+            if (cuts < 2)
+                continue;
+            const Vec3 a = flat(cut[0]), b = flat(cut[1]);
+            const int steps = 1 + int(std::min(engine::length(b - a), 500.f) * n * 2);
+            for (int s = 0; s <= steps; s++)
+                mark(std::lerp(a.x, b.x, float(s) / float(steps)), std::lerp(a.z, b.z, float(s) / float(steps)));
+            for (int row = 0; row < n; row++)
+                if (const float v = (row + .5f) / n - .5f; (a.z > v) != (b.z > v))
+                    crossings[size_t(row)].push_back(std::lerp(a.x, b.x, (v - a.z) / (b.z - a.z)));
+        }
+        for (int row = 0; row < n; row++) {
+            auto& at = crossings[size_t(row)];
+            std::ranges::sort(at);
+            for (size_t k = 0; at.size() % 2 == 0 && k < at.size(); k += 2) // Odd: the mesh is not closed.
+                for (int i = 0; i < n; i++)
+                    if (const float u = (i + .5f) / n - .5f; u > at[k] && u < at[k + 1])
+                        mark(u, (row + .5f) / n - .5f);
+        }
+    }
+    // Water without whirls is the slope of a potential that is even (Laplace). Nothing goes through a side of something solid. At the
+    // edges of the water it is that of a straight current.
+    const Vec3 way = heading(turn);
+    const float alongX = dot(way, unit(x)), alongZ = dot(way, unit(z)), sideX = 1 / (wide * wide), sideZ = 1 / (deep * deep);
+    std::vector<float> height(n * n);
+    for (int k = 0; k < n * n; k++)
+        height[size_t(k)] = float(k % n) * wide * alongX + float(k / n) * deep * alongZ;
+    for (int round = 0; round < 1500; round++) // Over-relaxation: far fewer rounds than without. With 1.94, a closed bay keeps a current.
+        for (int k = 1; k < n - 1; k++)
+            for (int i = 1; i < n - 1; i++) {
+                const int at = k * n + i;
+                if (solid[size_t(at)])
+                    continue;
+                float sum = 0, weight = 0;
+                for (auto [next, w] : {std::pair{at - 1, sideX}, {at + 1, sideX}, {at - n, sideZ}, {at + n, sideZ}})
+                    if (!solid[size_t(next)])
+                        sum += w * height[size_t(next)], weight += w;
+                if (weight > 0)
+                    height[size_t(at)] += 1.98f * (sum / weight - height[size_t(at)]);
+            }
+    std::vector<Vec3> flow(n * n);
+    std::vector<float> speeds;
+    for (int k = 0; k < n; k++)
+        for (int i = 0; i < n; i++) {
+            const int at = k * n + i;
+            if (solid[size_t(at)])
+                continue;
+            auto slope = [&](bool first, bool last, int step, float meters) { // The mean of what goes through its two sides.
+                const float before = first ? 0 : solid[size_t(at - step)] ? 0 : (height[size_t(at)] - height[size_t(at - step)]) / meters, after = last ? 0 : solid[size_t(at + step)] ? 0 : (height[size_t(at + step)] - height[size_t(at)]) / meters;
+                return first ? after : last ? before : (before + after) / 2;
+            };
+            flow[size_t(at)] = {slope(i == 0, i == n - 1, 1, wide), 0, slope(k == 0, k == n - 1, n, deep)};
+            speeds.push_back(engine::length(flow[size_t(at)]));
+        }
+    if (speeds.empty())
+        throw std::runtime_error("The ground is over all of the water");
+    std::ranges::sort(speeds);
+    const float fast = speeds[speeds.size() * 95 / 100];
+    if (!(fast > .02f))
+        throw std::runtime_error("Land is around the water, so nothing can flow. Let the water reach the edge of its box on two sides");
+    Image out{n, n, std::vector<uint8_t>(n * n * 4, 255)};
+    for (int k = 0; k < n * n; k++) {
+        auto v = flow[size_t(k)] * (1 / fast);
+        v = v * (1 / std::max(1.f, engine::length(v)));
+        auto* pixel = &out.pixels[size_t((n - 1 - k / n) * n + k % n) * 4];
+        pixel[0] = uint8_t(std::lround(128 + 127 * v.x)), pixel[1] = uint8_t(std::lround(128 + 127 * v.z)), pixel[2] = 128;
+    }
+    return out;
+}
 std::vector<Vec3> pathThrough(std::span<const Vec3> points, bool loop, float step) {
     std::vector<Vec3> way;
     const int n = int(points.size()), pieces = loop && n > 2 ? n : n - 1;
@@ -609,21 +745,31 @@ struct River : Behaviour { // Lighting draws it.
     }
 };
 struct Water : Behaviour { // Lighting reads the values.
-    float lift, drag;
-    explicit Water(const Component& c) : lift(c.values.at("lift")), drag(c.values.at("drag")) {}
+    float lift, drag, flow;
+    Image picture;
+    explicit Water(const Component& c) : lift(c.values.at("lift")), drag(c.values.at("drag")), flow(c.values.at("flow")) {}
     void start() override {
         if (world->plane() != Plane::None)
             throw std::runtime_error("it is for a 3D level");
         world->air(); // Its clock moves the waves in the picture too.
+        if (auto& file = findComponent(world->object(self), "Water")->file; flow > 0 && !file.empty())
+            picture = readImage(file);
     }
     void update(float dt) override {
-        if (lift <= 0 || world->hidden().contains(self))
+        if (world->hidden().contains(self))
+            return;
+        auto& water = *findComponent(world->object(self), "Water");
+        const Matrix pose = world->pose(self);
+        if (auto* who = flow > 0 ? world->walker() : nullptr) // In water to the hips.
+            if (const auto top = waterOver(water, pose, who->feet(), world->air().seconds); top && *top > who->feet().y + who->height() * .5f)
+                world->carry(flowAt(water, picture, pose, who->feet()));
+        if (lift <= 0)
             return;
         auto& sim = world->physics();
         const Matrix place = waterPlace(world->pose(self));
         Matrix inverse;
         bx::mtxInverse(inverse.m, place.m);
-        const Waves waves(*findComponent(world->object(self), "Water"));
+        const Waves waves(water);
         const double seconds = world->air().seconds;
         for (size_t i = 0; i < world->size(); i++) {
             if (world->object(i).body != Body::Dynamic || world->hidden().contains(i))
@@ -636,7 +782,8 @@ struct Water : Behaviour { // Lighting reads the values.
                 continue;
             floats(*world, i, *box, lift, drag, dt, [&](Vec3 at) {
                 const float now = waves.at(at.x, at.z, seconds);
-                return std::pair{place.m[13] + now, Vec3{0, (now - waves.at(at.x, at.z, seconds - dt)) / dt, 0}}; // It drags things along up and down.
+                const Vec3 along = flow > 0 ? flowAt(water, picture, pose, at) : Vec3{};
+                return std::pair{place.m[13] + now, Vec3{along.x, (now - waves.at(at.x, at.z, seconds - dt)) / dt, along.z}}; // It drags things along, also up and down.
             });
         }
     }
@@ -924,9 +1071,12 @@ std::vector<ComponentType> surfaceTypes() {
           {"clear", 5, .05f, 1000, false, "Meters that one can see into it"},
           {"foam", .6f, 0, 1, false, "White where it meets the shore and other things"},
           {"lift", 1.6f, 0, 20, false, "More than 1: things float. Less: they sink slowly. 0: they fall through"},
-          {"drag", 2, 0, 20, false, "How fast things come to rest in it"}},
+          {"drag", 2, 0, 20, false, "How fast things come to rest in it"},
+          {"flow", 0, 0, 20, false, "Meters per second of the current. It takes along what floats, and the player"},
+          {"turn", 0, -360, 360, false, "Degrees: where the current goes. 0 is along z. With a flow map, the map says it"}},
          Needs::Nothing,
-         makeBehaviour<Water>},
+         makeBehaviour<Water>,
+         ".png"},
         {"River",
          "Water that flows through the objects inside this one, in their order, from the first to the last. It takes along what floats in it, and the player. Color and roughness are those of its material. Dig the bed brings the terrain below it",
          {{"width", 8, .5f, 200, false, "Meters"},

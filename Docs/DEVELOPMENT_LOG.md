@@ -2,6 +2,95 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-26 (142) — A stream through the forest
+
+- `Forest.level` has a stream 11 m behind the campfire, from one side of the terrain to the other. Its way was searched between the trees: 185 of the 10,000 trees moved to the bank, 15 of them among the first 390. Eight stones from far away stand in it.
+- The terrain now has 256 x 256 cells of 2 m, not 32 x 32 of 16 m, so that it can have a bed. Earth and gravel are painted along it, with **Meet by height** at 0.5. The file is 0.9 MB, not 0.4 MB. 37 patches of grass moved away, because they do not bend with the ground.
+- Three **Water** objects lie one after the other, each with a flow map from **Flow around things** (`forest-stream*.png`). The middle one is 64 m long, so its map is finer. Draw the maps again after you move a stone in the water.
+- i5-13400F and RTX 3050 OEM, Direct3D 11, 1280 x 720, three runs each, against entry 141: about 0.15 ms more on the graphics card with 390 trees (2.16 to 2.30 ms) and with 10,000 trees (3.15 to 3.29 ms), and about 0.1 ms more to submit. The runs without the stream differed by up to 0.13 ms.
+- Correction: the entries 136, 137, 138 and 141 said 10,000 trees, but those numbers are from 390 trees. The texts are changed.
+- The test of the forest now knows water: the wireframe view shows it as a box, and hiding impostors needs no pass of its own next to water.
+- Checks: 14 of 14 CTest cases, TestLaunch, TestDeveloper and TestColliders.
+
+## 2026-12-26 (141) — The forest uses the new values
+
+- `Forest.level`: Many shades and Dark roots on trees, branches and grass, Moss on the 165 stones, no visible repeats in the ground, and a campfire whose sparks pull a tail. See [Forest.md](Forest.md).
+- Not used there, because nothing fits: Cut out (the leaves are meshes), Meet by height (only one ground layer is painted) and flow maps (there is no water).
+- 390 trees, i5-13400F and RTX 3050 OEM, Direct3D 11, 1280 x 720, three runs each: 2.08 to 2.10 ms on the graphics card, and 0.58 to 0.64 ms to submit. This test does not draw the flames or the light of the campfire.
+- The test of the forest counted each component as wind. It now looks at the objects that sway, and all others must stand still.
+- Checks: 14 of 14 CTest cases, TestLaunch, TestDeveloper and TestColliders. Only the level and a test changed, so the other scripts did not run again.
+
+## 2026-12-26 (140) — Trails behind particles
+
+- **Particles** has a new value `trail`: the seconds of a tail that stays where the particle was. It bends, gets thinner and fades to nothing. 0 at the start: as before.
+- Each particle keeps up to 9 points of its way (`been` in `Emitter`). `Particles::Piece` is the part between two of them. Two pieces share the corners where they meet, so there is no gap and no bright seam.
+- The pieces go through the shader of the particles, in the same draw. `glow` now comes with each particle and not with each draw: before, light and smoke behind each other made a draw for each change. A test scene with three emitters needs 6 draws and not 462.
+- 5,000 particles with a trail on the i5-13400F: 0.05 ms a step (0.03 ms without), and 1.0 ms for each picture to make 40,000 pieces. A picture shows at most 16,384 particles and pieces, the nearest ones.
+- Not there: a picture along the tail, and a tail that outlives its particle. The script TrailRendererComponent still draws dots.
+- Checks: 14 of 14 CTest cases (new ones for the points of a trail, a corner in the picture, and light and smoke in one draw, on four graphics APIs), TestStudio, Developer, Export, Levels, Interface, Create, Features and Slipline.
+
+## 2026-12-26 (139) — Water with a current, and flow maps
+
+- **Water** has two new values: `flow`, the meters per second of a current, and `turn`, where it goes. It takes along what floats in it, and the player. 0 at the start: then the picture is as before.
+- A PNG on the component is a flow map: red goes along the x of the object, green along its z, and 128 is still.
+- **Flow around things** in the Inspector (command `flow_around`) draws one of 128 x 128 (`flowAround` in `surface.cpp`): the slope of a potential that is even (Laplace, by over-relaxation, 0.36 s). Terrain and all shown meshes that do not move and cross the surface are in the way. A harbour is still. When land is all around, it says so. Each click makes a new picture in `Pictures`.
+- The ripples go along with the current, and lines of foam show it (`streaks` in `lit.sh`). They follow `foam`.
+- Not in the way: plants of a terrain, and roads, rows and buildings from components. The large waves do not follow the current. No whirls behind stones.
+- One stream with six stones, i5-13400F and RTX 3050 OEM, Direct3D 11, three runs each: about 0.10 ms more on the graphics card with a current (0.81 to 0.91 ms, one slower run left out).
+- Checks: 14 of 14 CTest cases (new ones for the map, a floating box, turned water, a harbour, and the picture), TestStudio, Developer, Export, Levels, Interface, Create, Features and Slipline.
+
+## 2026-12-26 (138) — Ground textures without visible repeats
+
+- A switch for each terrain layer hides that its texture repeats (`Terrain::Layer::vary`, off at the start, command `vary`). Patches of the texture are each moved by another amount (`layer` in `lit.sh`). After the idea in "Texture repetition" by Inigo Quilez, own code.
+- Without the preference of that method for the brighter patch: it made a test picture 5% lighter. Now the difference is below 1%.
+- For grass, earth and sand. Bricks and stones with clear edges get blurry where two patches join.
+- The level file has a new section `VARIED`, only when a layer uses it.
+- Forest at 390 trees, i5-13400F and RTX 3050 OEM, Direct3D 11, three runs each: 2.07 to 2.08 ms on the graphics card without, 2.09 to 2.10 ms with it on the grass (and **Meet by height** at 0.5).
+- The picture files of the GPU tests of 136 and 137 now have the graphics API in their name, as these tests run at the same time.
+- Checks: 14 of 14 CTest cases, TestStudio, Developer, Export, Levels, Interface, Create, Features and Slipline.
+
+## 2026-12-26 (137) — Ground layers meet by height
+
+- **Meet by height**, a slider under **Layers** in the Terrain window (`Terrain::blend`, 0 to 1, 0 at the start, command `meet`). Where two layers meet, the high parts of a texture stick out of the other layer: grass between stones in place of a fade.
+- The height is the alpha of the texture. Without alpha it is the brightness beside the mean of the picture. A layer without a texture is flat.
+- The share of a layer is multiplied by 2 to the power of 12 x blend x height (`ground` in `lit.sh`). So a layer never shows where it is not painted, and 0 gives the picture from before.
+- The level file has a new section `BLENDS`, only when a terrain uses it.
+- Forest at 390 trees, i5-13400F and RTX 3050 OEM, Direct3D 11, three runs each: 2.07 ms on the graphics card at 0, 2.08 ms at 0.5.
+- Checks: 14 of 14 CTest cases (new ones for both kinds of height, a layer alone, and the level file), TestStudio, Developer, Export, Levels, Interface, Create, Features and Slipline.
+
+## 2026-12-26 (136) — Pictures with holes (alpha masking)
+
+- **Cut out**, a new value under **Surface effects**: nothing is there where the color picture is more see-through than this. 0 is off, and 0.5 is usual. For leaves, ferns, fences and nets.
+- The same pixels are left out of the view, the depth, the shadows of the sun and of lamps, the cover for rain, motion blur and the pictures for far away (`cut.sh`). It works for objects, plants, grass, cloth and characters. Things without holes keep their shaders.
+- The back of a leaf gets light as a front does. Far away, the smaller mipmaps count as less see-through, so that thin things stay.
+- **Sheet**, a new shape: one flat layer. A **Square** has a back with the picture the other way around, which shows through the holes.
+- glTF: `alphaMode` MASK is read and written. BLEND is still solid: set **Cut out** by hand.
+- Not with **From three sides**. A click, a bullet and a body still hit the whole shape. `MakeTextureSizes.py` still refuses such pictures.
+- Forest at 390 trees, i5-13400F and RTX 3050 OEM, Direct3D 11: 2.07 ms on the graphics card without holes, and 2.25 ms with the value on for each tree, branch and stone. Not compared with a build from before this change.
+- Checks: 14 of 14 CTest cases (new ones for the view, both kinds of shadow, the back, the picture for far away, the change to it, characters and glTF), TestStudio, Developer, Export, Levels, Interface, Create, Features and Slipline.
+
+## 2026-12-26 (135) — Shades of green, dark roots and moss
+
+Three new values under **Surface effects** of a material. All are 0 at the start, so existing levels look the same.
+
+- **Many shades:** each plant leans to yellow or to blue, and so do patches of about 40 m. In grass each blade has its own shade. The place decides, in the vertex shader (`plants.sh`).
+- **Dark roots:** meters from the foot that are darker. Plants of a terrain also darken the ground under them, and so does grass that stands on a terrain as an object. The shade is in the fourth channel of the layer texture: the fourth layer is what the other three leave.
+- **Moss:** on what faces up and in corners, in patches. Not on terrain.
+- Not on characters with bones: Many shades and Dark roots. Dark roots does not show on an impostor. The shade of the ground is as fine as the cells of the terrain (16 m in the forest).
+- Forest at 10,000 trees with all three, i5-13400F and RTX 3050 OEM, Direct3D 11: at most 0.09 ms more on the graphics card and about 0.04 ms more to submit.
+- Checks: 14 of 14 CTest cases (new ones for roots, the ground under plants and grass, and a terrain that changes size), TestStudio, Developer, Export, Levels, Interface, Features and Slipline.
+
+## 2026-12-26 (134) — Less CPU time for many objects, plants and bodies
+
+- **Collect draws:** a `Look` compares the numbers of a material before its texture names. Parts of plants that look the same share one material, so that most comparisons are of an address.
+- **Physics** uses up to 7 worker threads, one less than the processor has. It was always 3.
+
+Measured with the last commit and this one, i5-13400F, RTX 3050 OEM, Direct3D 11, 1280 x 720, median: collecting 8,192 objects 3.3 to 2.8 ms, with 400 materials 5.3 to 3.8 ms, the forest 1.34 to 1.05 ms. The forest waits for the graphics card, so its frame is not faster. A step with 2,000 boxes 6.8 to 5.3 ms, with 500 boxes the same. 1, 3 and 7 threads put 2,000 boxes in exactly the same places after 300 steps.
+
+Tried and left out: AVX2 (nothing for drawing, some 10 % for physics, and older processors cannot start the game), Jolt without its profiler (no clear difference), and lists that are used again (the forest was 15 % slower). `occlusion.cpp` already fills only between the edges of a triangle, and takes under 0.02 ms in these scenes.
+
+Verified: 14 of 14 CTest cases, TestStudio, TestDeveloper, TestExport, TestLevels, TestFeatures and TestSlipline.
+
 ## 2026-12-25 (133) — Sky, god rays and lamps with levels, surface effects, Direct3D 12 and no frame limit in Slipline
 
 - **Graphics settings:** three more, so fifteen. **Procedural sky** scatters the light of the sun in the air (Rayleigh and Henyey-Greenstein) and has clouds. **God rays** takes 8, 32 or 64 steps. **Point lights** sets how many lamps there are, their shadows and the size of those.

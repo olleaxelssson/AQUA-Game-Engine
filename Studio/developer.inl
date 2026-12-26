@@ -1012,7 +1012,7 @@
                           it == Brain::ready().end() ? useBrain(a[0]) : newBrain(*it);
                       }};
         c["glb"] = {"glb <file>", "Save the selection as a GLB model for other programs", 1, [this](Words a) { saveGlb(a[0]), print("{}", message); }};
-        c["spawn"] = {"spawn <box|sphere|bean|cylinder|cone|pyramid|ramp|ring|circle|square|file>", "Add an object at the view target", 1, [this, editing](Words a) {
+        c["spawn"] = {"spawn <box|sphere|bean|cylinder|cone|pyramid|ramp|ring|circle|square|sheet|file>", "Add an object at the view target", 1, [this, editing](Words a) {
                           editing();
                           const auto count = level.objects.size();
                           if (findShape("@" + a[0]))
@@ -1394,6 +1394,10 @@
                                  editing();
                                  print("Changed {} terrains", levelRoad());
                              }};
+        c["flow_around"] = {"flow_around", "Draw a flow map for the selected Water: around what stands in it", 0, [this, editing](Words) {
+                                editing();
+                                print("{}", drawFlow());
+                            }};
         c["slopes"] = {"slopes", "Paint the terrain by slope and height", 0, [this, editing](Words) {
                            editing();
                            editTerrain([](Terrain& t) { t.paintBySlope(); });
@@ -1445,6 +1449,19 @@
                           gpu->request(level, jobs);
                           print("Layer {} uses {}", int(n), a[1]);
                       }};
+        c["vary"] = {"vary <1-4> <0|1>", "Hide that the texture of a terrain layer repeats", 2, [this, editing](Words a) {
+                         editing();
+                         const float n = number(a[0]);
+                         if (!(n >= 1 && n <= 4))
+                             throw std::runtime_error("Use layer 1 to 4");
+                         editTerrain([&](Terrain& t) { t.layers[size_t(n) - 1].vary = number(a[1]) != 0; });
+                         print("Layer {} hides its repeats: {}", int(n), a[1]);
+                     }};
+        c["meet"] = {"meet <0-1>", "How much the terrain layers meet by height", 1, [this, editing](Words a) {
+                         editing();
+                         editTerrain([&](Terrain& t) { t.blend = number(a[0]); });
+                         print("Layers meet by height: {}", a[0]);
+                     }};
         c["copy"] = {"copy", "Copy the selection", 0, [this, editing](Words) {
                          editing(), copyObjects();
                          print("{}", message);

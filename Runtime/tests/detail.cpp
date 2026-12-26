@@ -272,6 +272,7 @@ void exercise(const std::filesystem::path& runtime, const std::string& name, con
     for (size_t i = 0; i < forest.objects.size(); ++i)
         if (forest.objects[i].impostor)
             impostorObjects.push_back(i);
+    const auto waters = std::ranges::count_if(forest.objects, [](auto& o) { return !o.components.empty() && o.components[0].type == "Water"; });
     bool smooth = true;
     auto shoot = [&](float detail, bool pictures, const char* file, int frames = 40) {
         for (auto i : impostorObjects)
@@ -329,7 +330,7 @@ void exercise(const std::filesystem::path& runtime, const std::string& name, con
         light.impostorOcclusion(false);
         auto reference = shoot(1, true, "unculled", 5);
         light.impostorOcclusion(true);
-        CHECK(culled.stats.passes == reference.stats.passes + 1);
+        CHECK(culled.stats.passes == reference.stats.passes + (waters ? 0 : 1)); // Water needs the copy of the depth anyway.
         CHECK(culled.stats.triangles == reference.stats.triangles);
         CHECK(culled.pixels == reference.pixels);
     };
@@ -340,7 +341,8 @@ void exercise(const std::filesystem::path& runtime, const std::string& name, con
     // Wireframe builds its own edge indices from the same LOD ranges.
     light.show(Lighting::View::Wireframe);
     auto wire = shoot(1, true, "wire", 3);
-    CHECK(!wire.stats.impostors && wire.stats.triangles == levels.stats.triangles && !wire.stats.dropped);
+    CHECK(!wire.stats.impostors && wire.stats.triangles + uint32_t(waters) * (128 * 128 * 2 - 12) == levels.stats.triangles && // It shows water as its box, without waves.
+          !wire.stats.dropped);
     CHECK(differ(levels, wire) > .01);
     light.show(Lighting::View::Shaded);
     if (!scene.empty()) {
@@ -395,7 +397,7 @@ void exercise(const std::filesystem::path& runtime, const std::string& name, con
             wind.step(1.f / 120);
         auto rest = poses;
         poses = physics.matrices();
-        size_t trees = 0, branches = 0;
+        size_t trees = 0, branches = 0, sways = 0;
         for (size_t i = 0; i < poses.size(); ++i) {
             auto& o = forest.objects[i];
             auto changed = [&](int start, int end) {
@@ -406,16 +408,16 @@ void exercise(const std::filesystem::path& runtime, const std::string& name, con
             };
             if (o.parent < 0)
                 CHECK(!changed(12, 15));
-            if (o.components.empty()) {
+            if (o.components.empty() || o.components[0].type != "WindSwayComponent") { // The campfire and the stream stand still.
                 CHECK(!changed(0, 16));
-            } else if (changed(0, 12))
+            } else if (sways++; changed(0, 12))
                 (o.parent < 0 ? trees : branches)++;
         }
         animation = &wind;
         simulation = &physics;
         auto gust = shoot(1, true, "wind");
         std::cout << trees << " tree templates and " << branches << " branches moved, image change " << differ(flat, gust) << "\n";
-        CHECK(trees && branches && trees + branches == wind.running() && differ(flat, gust) > .01);
+        CHECK(trees && branches && trees + branches == sways && wind.running() == sways + 6 && differ(flat, gust) > .01);
         // Textures in sizes: the nearest object and the quality decide.
         animation = nullptr, simulation = nullptr, sway = false, poses = forest.matrices();
         auto settle = [&] {
@@ -427,7 +429,7 @@ void exercise(const std::filesystem::path& runtime, const std::string& name, con
         };
         std::string stone, tree;
         for (auto& o : forest.objects)
-            if (o.model.find("stone.glb") != o.model.npos)
+            if (o.parent < 0 && o.model.find("stone.glb") != o.model.npos)
                 stone = o.material.texture, cam.target = o.transform.position;
             else if (o.model.find("tree.glb") != o.model.npos)
                 tree = o.material.texture;

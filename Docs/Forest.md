@@ -10,6 +10,18 @@ The slider limits the number of placements before camera and distance culling. I
 
 The limit applies to each terrain in the current tab. It does not change the saved level or remove plants. The command `plant_limit 390` restores the launcher setting.
 
+## Surface, campfire and stream
+
+The level uses these values. You can change each of them in the Inspector.
+
+- **Many shades** and **Dark roots** on the trees, the branches and the grass, and **Moss** on the stones.
+- **tiles** is on for the grass ground of the terrain, so you do not see that its texture repeats.
+- **Campfire**, at x -2 and z 5: seven stones, four logs, a **Fire** that does not go out, a **Lamp**, and **Sparks**, which pull a tail (`trail`). It burns while the level plays. Delete the object Campfire to measure without it.
+
+- **Stream**, **Stream west** and **Stream east**: water with a current, in a bed of the terrain. After you move a stone in the water, select the Stream and click **Flow around things**.
+
+Measurements from before 2026-12-26 do not have these. Together they add about 0.2 ms on the graphics card and 0.2 ms to submit, with 390 trees and with 10,000 (RTX 3050 OEM, Direct3D 11, 1280 x 720). The flames and the light of the campfire are not in these numbers.
+
 ## Texture distance
 
 In **F4 → Level of detail**, drag **Full textures** to choose a camera radius from 0 to 200 m. Ctrl-click to enter meters. Choose **Auto textures** or 0 m to restore automatic mip selection. The setting lasts for this editor session.

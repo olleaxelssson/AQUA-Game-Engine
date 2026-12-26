@@ -15,8 +15,9 @@ struct Terrain {
         Color color = 0xffffff;
         std::string texture; // Multiplies the color. Empty: the color alone.
         float tile = 4;      // Meters that one copy of the texture covers.
+        bool vary = false;   // Hides that the texture repeats. Not for bricks or stones with clear edges: they get blurry where two parts join.
         bool operator==(const Layer& o) const {
-            return color.r == o.color.r && color.g == o.color.g && color.b == o.color.b && texture == o.texture && tile == o.tile;
+            return color.r == o.color.r && color.g == o.color.g && color.b == o.color.b && texture == o.texture && tile == o.tile && vary == o.vary;
         }
     };
     int cells = 128;  // Along each side: 32, 64, 128 or 256.
@@ -26,6 +27,9 @@ struct Terrain {
     // Empty, or 1 at each point that is cut out. The cells around it have no ground: nothing is drawn there, and things fall through.
     std::vector<uint8_t> holes;
     std::array<Layer, 4> layers;                 // Grass, earth, rock and sand to start with.
+    // 0 to 1. 0: the layers fade into each other. More: what stands high in a layer's texture sticks out of the next layer. The height
+    // is the alpha of the texture, or its brightness when it has no alpha.
+    float blend = 0;
 
     explicit Terrain(int cells = 128, float size = 128); // Flat, all in the first layer.
     void validate() const;

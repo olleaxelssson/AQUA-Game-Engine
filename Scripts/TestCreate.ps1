@@ -1,5 +1,5 @@
 # Makes things as a creator does, with the mouse: spawns shapes, drops scripts on them, records an animation and draws a picture.
-# Then an exported game must show the same scene on each graphics API, and the ten shapes must all load.
+# Then an exported game must show the same scene on each graphics API, and the eleven shapes must all load.
 $EngineRoot=Split-Path $PSScriptRoot -Parent
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot/Picture.ps1"
@@ -33,7 +33,7 @@ function Wait-All($runs){
     foreach($r in $runs){if(!$r.process.WaitForExit(60000)){$runs | ForEach-Object {if(!$_.process.HasExited){$_.process.Kill()}};throw "$($r.name) did not finish"}}
     foreach($r in $runs){if($r.process.ExitCode){throw "$($r.name) failed"}}
 }
-$shapes='box','sphere','bean','cylinder','cone','pyramid','ramp','ring','circle','square'
+$shapes='box','sphere','bean','cylinder','cone','pyramid','ramp','ring','circle','square','sheet'
 Wait-All @(Start-Studio 'make' "$root/Game" 'help' 420 '--ui-test --create-check')
 $level=Get-Content "$root/make/Game/Levels/Room.level" -Raw
 foreach($part in '"Bean" "@bean"','"Ring" "@ring"','"Picture" "../Pictures/Picture.png"','(?m)^2 AimAssistComponent ','(?m)^3 AuraComponent ','(?m)^2 Animator ','"../Animations/Bean\.anim"'){
@@ -104,7 +104,7 @@ if($size -ne 16 -or !$cleared -or $red -lt 3 -or $red -gt 12 -or $other){throw "
 $x=-5.2
 $row=foreach($shape in $shapes){"goto $x 1 3";"spawn $shape";$x+=1.3} # Behind what was made.
 Wait-All @(Start-Studio 'export' "$root/make/Game" (@($row)+'save','export "../out/Room" "Room"') 40)
-$names=Get-Content "$root/export/Game/Levels/Room.level" | Select-Object -Skip 6 -First 10 | ForEach-Object {($_ -split '"')[1].ToLower()}
+$names=Get-Content "$root/export/Game/Levels/Room.level" | Select-Object -Skip 6 -First $shapes.Count | ForEach-Object {($_ -split '"')[1].ToLower()}
 if("$names" -ne "$shapes"){throw "Wrong shapes: $names"}
 $games=foreach($run in 'd3d11 100','vk 100','gl 100','d3d11 160'){
     $api,$frame=$run -split ' '
@@ -120,4 +120,4 @@ $moved=[Picture]::Differ($views[0],$views[3])
 if($moved -lt .1){throw "Nothing moves in the game: $moved"}
 $others=[Picture]::Differ($views[0],$views[1]),[Picture]::Differ($views[0],$views[2])
 if(($others | Measure-Object -Maximum).Maximum -gt .5){throw "The games do not agree: $others"}
-'Ten shapes, scripts by dragging, a recorded animation, pixel art and the exported game passed. Differences, 0 to 255: Vulkan {0:n2}, OpenGL {1:n2}, later {2:n2}' -f $others[0],$others[1],$moved
+'Eleven shapes, scripts by dragging, a recorded animation, pixel art and the exported game passed. Differences, 0 to 255: Vulkan {0:n2}, OpenGL {1:n2}, later {2:n2}' -f $others[0],$others[1],$moved

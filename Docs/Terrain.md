@@ -18,6 +18,8 @@ To make hills look natural, click **Let it rain**. Water cuts valleys and fills 
 - Hold Shift to swap Raise and Lower. Flatten uses the height where you press the button.
 - One stroke is one undo step.
 - A layer has a color and an optional texture. The meters show how much ground one copy of the texture covers.
+- To make stones stick out of the grass where two layers meet, set **Meet by height** below the layers. Start with 0.5. The height is the alpha of the texture. Without alpha, bright parts are high.
+- To hide that a texture repeats, click the button with the tiles in the row of the layer. Use it for grass, earth and sand. Do not use it for bricks or for stones with clear edges: they get blurry in some places.
 - To select and move objects, clear **Brush in the 3D view**, or show another tab in front of Terrain.
 - **Make hills** replaces all heights. **Paint by slope** replaces all paint.
 
@@ -41,6 +43,10 @@ A terrain can have up to 200,000 plants: copies of a few objects that stand on t
 - **Drawn to** is the distance where the plants stop. They shrink in the last 15% of it. Use a short distance for grass.
 - Plants sway while the game plays. Impostors and solid trunks stand still.
 - Plants that sway, and grass, bend away from the player, from characters and from things that move. The 8 nearest within 40 m count.
+- For more shades of green, set **Many shades** in the material, under **Surface effects**. Start with 0.7.
+- To make the foot of the plants and the ground under them darker, set **Dark roots**: about 0.2 for grass and 1.2 for a tree. Set it on each part of the plant.
+- To use a picture of leaves with see-through parts, put it on the shape **Sheet** and set **Cut out** to 0.5 in the material. Two sheets that cross look full from all sides.
+- To put moss on stones, set **Moss** in the material of the stone. Start with 0.5.
 - If you delete the object, its plants also go away. Undo brings them back.
 - To save time, clear **Cast shadow** on small plants.
 
@@ -62,6 +68,8 @@ A terrain can have up to 200,000 plants: copies of a few objects that stand on t
 | `plant 1 0 0 50 2 7` | Plant number 1 in a circle of 50 m, with density 2 and seed 7 |
 | `unplant all 0 0 10` | Remove all plants in a circle of 10 m |
 | `layer 1 grass.png 4` | Set the texture of layer 1. `none` removes it |
+| `vary 1 1` | Hide that the texture of layer 1 repeats. `vary 1 0` shows it as it is |
+| `meet 0.5` | Let the layers meet by height, 0 to 1 |
 
 ## Limits
 
@@ -73,6 +81,7 @@ A terrain can have up to 200,000 plants: copies of a few objects that stand on t
 - An older build of Studio cannot open a level with terrain or plants.
 - A solid trunk always stands straight up. **Overlays → Colliders** shows the trunks that are less than 40 m from the eye.
 - An older build of Studio cannot open a level with solid plants.
+- An older build of Studio cannot open a level that uses **Meet by height** or hides repeats.
 - All plants of one kind move together when a script turns their object.
 - The size of a plant does not change its spacing.
 - 100,000 plants add about 4 MB to the level file.

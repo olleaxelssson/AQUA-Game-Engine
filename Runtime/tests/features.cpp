@@ -213,6 +213,26 @@ static int particles() {
     Components back(third, {}, &memory);
     for (auto& e : run(back, .1f))
         CHECK(e.glow == 0)
+    { // A trail: it stays where the particle was, as long as it says, without gaps, and it fades to nothing.
+        Level l;
+        l.objects = {thing("Rocket", {0, 0, 0}, {1, 1, 1}, Body::None)};
+        l.objects[0].model.clear();
+        l.objects[0].components = {smoke({{"rate", 0}, {"burst", 1}, {"loop", 0}, {"seconds", 1}, {"life", 2}, {"vary", 0}, {"speed", 10}, {"cone", 0}, {"gravity", 10}, {"trail", .4f}, {"opacity", 1}, {"end_opacity", 1}})};
+        Physics still(l);
+        Components parts(still);
+        for (float seconds : {.1f, .7f}) { // At .1 s it is not longer than the way so far. Then .8 s.
+            const auto now = run(parts, seconds);
+            const auto& trail = now[0].trails;
+            const float age = seconds < .5f ? .1f : .8f, tail = std::max(0.f, age - .4f);
+            CHECK(now[0].all.size() == 1 && !trail.empty() && trail.size() <= 9 && length(trail[0].from.at - now[0].all[0].position) < .001f && trail[0].from.opacity > .99f)
+            for (size_t k = 1; k < trail.size(); k++)
+                CHECK(length(trail[k].from.at - trail[k - 1].to.at) < .001f && length(trail[k].from.along - trail[k - 1].to.along) < .001f && trail[k].from.opacity == trail[k - 1].to.opacity && trail[k].to.size < trail[k].from.size)
+            const auto end = trail.back().to;
+            std::cout << "trail of " << trail.size() << " ends at " << end.at.y << ", opacity " << end.opacity << "\n";
+            CHECK(std::abs(end.at.y - (10 * tail - 5 * tail * tail)) < .6f && (age < .4f ? end.opacity > .7f : end.opacity < .01f))
+        }
+        CHECK(run(parts, 1.5f).empty())
+    }
     // On a floor with an edge: they bounce and lie there, and those next to it fall on.
     Level tray;
     tray.objects = {thing("Tap", {0, 3, 0}, {1, 1, 1}, Body::None), thing("Tray", {1, -.5f, 0}, {2, 1, 6}, Body::Fixed)};
@@ -260,6 +280,20 @@ static int particles() {
     auto begin = std::chrono::steady_clock::now();
     CHECK(run(many, 1)[0].all.size() == 5000)
     std::cout << "5,000 particles take " << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count() / 120 << " ms a step\n";
+    l.objects[0].components[0].values["trail"] = .5f;
+    {
+        Physics sim(l);
+        Components tails(sim);
+        run(tails, 3);
+        const auto start = std::chrono::steady_clock::now();
+        const auto now = run(tails, 1);
+        CHECK(now[0].trails.size() > 40000)
+        const auto step = std::chrono::steady_clock::now();
+        for (int i = 0; i < 20; i++)
+            CHECK(tails.particles()[0].trails.size() > 40000)
+        std::cout << "5,000 trails take " << std::chrono::duration<double, std::milli>(step - start).count() / 120 << " ms a step, " << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - step).count() / 20 << " ms a picture\n";
+    }
+    l.objects[0].components[0].values["trail"] = 0;
     l.objects[0].components[0].values["solid"] = 1, l.objects[0].components[0].values["gravity"] = 5;
     l.objects.push_back(thing("Floor", {0, -.5f, 0}, {90, 1, 90}, Body::Fixed));
     Physics fifth(l);
@@ -1695,6 +1729,61 @@ static int waterClothAndWheels() {
         CHECK(low > -1 && high < 1 && high - low > .05f && off < .6f)
         CHECK(!parts.water({30, 0, 0}) && !parts.water({0, -5, 0}))
     }
+    { // A current takes a box along. With a flow map it goes around a pillar, also when the water is turned and longer than wide.
+        Level l;
+        l.objects = {thing("Stream", {0, -2, 0}, {24, 4, 48}, Body::None, {values("Water", {{"height", 0.f}, {"flow", 2.f}, {"turn", 90.f}})}), thing("Box", {-.3f, 0, -16}, {.6f, .6f, .6f}, Body::Dynamic), thing("Pillar", {0, 0, 0}, {6, 10, 6}, Body::Fixed)};
+        l.objects[2].model = "@cylinder";
+        auto& water = l.objects[0].components[0];
+        auto ride = [&](int steps) {
+            Physics sim(l);
+            Components parts(l, sim);
+            float near = 99;
+            play(parts, steps, [&] { near = std::min(near, length(flat(sim.position(1)))); });
+            return std::pair{sim.position(1), near};
+        };
+        const auto [straight, none] = ride(180);
+        CHECK(straight.x > 2 && std::abs(straight.z + 16) < .5f)
+        water.values["turn"] = 0;
+        CHECK(ride(1200).first.z < -3) // It gets stuck at the pillar.
+        const auto start = std::chrono::steady_clock::now();
+        const auto picture = flowAround(l, 0, 0);
+        std::cout << "flow map in " << std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() << " s\n";
+        const auto file = (fs::temp_directory_path() / "aqua-flow.png").string();
+        savePng(picture, file);
+        water.file = file;
+        const auto poses = l.matrices();
+        auto flow = [&](float x, float z) { return flowAt(water, readImage(file), poses[0], {x, 0, z}); };
+        // Slow before and behind the pillar, fast and straight at its sides, and the same to the left as to the right.
+        CHECK(flow(0, -4).z < .8f && flow(0, 4).z < .8f && flow(4.5f, 0).z > 1.4f && std::abs(flow(4.5f, 0).x) < .1f && flow(0, 0).z < .1f)
+        CHECK(flow(3, -4).x > .3f && std::abs(flow(3, -4).x + flow(-3, -4).x) < .06f && std::abs(flow(3, -4).z - flow(-3, -4).z) < .06f && flow(3, 4).x < -.3f)
+        const auto [past, near] = ride(1200);
+        std::cout << "the box went to " << past.x << " " << past.z << ", at least " << near << " m from the pillar\n";
+        CHECK(past.z > 6 && near > 3)
+        { // The same water, turned a quarter: its z now points to -x.
+            auto turned = l;
+            turned.objects[0].transform.rotation.y = pi / 2;
+            turned.objects[1].transform.position = {16, 0, .3f};
+            Physics sim(turned);
+            Components parts(turned, sim);
+            play(parts, 1200, [] {});
+            std::cout << "in turned water to " << sim.position(1).x << " " << sim.position(1).z << ", its z goes along " << turned.matrices()[0].m[8] << "\n";
+            CHECK(sim.position(1).x < -6)
+        }
+        auto closed = l;
+        for (float side : {-1.f, 1.f})
+            closed.objects.push_back(thing("Wall", {12 * side, 0, 0}, {2, 9, 60}, Body::Fixed)), closed.objects.push_back(thing("Wall", {0, 0, 24 * side}, {60, 9, 2}, Body::Fixed));
+        for (size_t i = 3; i < 7; i++)
+            closed.objects[i].model = "@box";
+        { // A harbour, open to where the water comes from: it is still in there, and the water flows past it.
+            auto harbour = l;
+            for (auto [at, size] : {std::pair{Vec3{-4, 0, 14}, Vec3{1, 9, 10}}, {{4, 0, 14}, {1, 9, 10}}, {{0, 0, 19}, {9, 9, 1}}})
+                harbour.objects.push_back(thing("Wall", at, size, Body::Fixed)), harbour.objects.back().model = "@box";
+            savePng(flowAround(harbour, 0, 0), file);
+            CHECK(length(flow(0, 16)) < .1f && flow(8, 14).z > 1.2f)
+        }
+        CHECK(rejects([&] { flowAround(closed, 0, 0); }) && rejects([&] { flowAround(l, 1, 0); }))
+        fs::remove(file);
+    }
     { // A cloth hangs from its top side, follows its object, lies on a ball, and lets rays through.
         Level l;
         auto ball = thing("Ball", {0, 1, 0}, {2, 2, 2}, Body::Fixed);
@@ -2672,7 +2761,7 @@ static int makers(const std::string& assets) {
     l.objects[3].parent = 0, l.objects[3].visible = false;
     auto& look = l.objects[1].material;
     look.texture = assets + "/grid.ppm", look.color = {.5f, .25f, 1}, look.metallic = .7f, look.roughness = .2f, look.emissive = {4, 2, 0};
-    look.coat = .5f, look.sheen = .25f, look.grain = -.75f, look.film = .125f, look.specular = 1.5f;
+    look.coat = .5f, look.sheen = .25f, look.grain = -.75f, look.film = .125f, look.specular = 1.5f, look.cutout = .375f;
     l.objects[2].material.specular = .5f;
     writeFile(file, writeGlb(l, {0, 1, 2}));
     releaseImports();
@@ -2706,7 +2795,7 @@ static int makers(const std::string& assets) {
     }
     auto& same = back.objects[1].material;
     CHECK(std::abs(same.color.g - .25f) < 1e-5f && std::abs(same.metallic - .7f) < 1e-5f && std::abs(same.roughness - .2f) < 1e-5f && std::abs(same.emissive.r - 4) < 1e-4f && std::abs(same.emissive.g - 2) < 1e-4f)
-    CHECK(same.coat == .5f && same.sheen == .25f && std::abs(same.grain + .75f) < 1e-5f && same.film == .125f && same.specular == 1.5f && back.objects[2].material.specular == .5f && back.objects[2].material.coat == 0)
+    CHECK(same.coat == .5f && same.sheen == .25f && std::abs(same.grain + .75f) < 1e-5f && same.film == .125f && same.specular == 1.5f && same.cutout == .375f && back.objects[2].material.cutout == 0 && back.objects[2].material.specular == .5f && back.objects[2].material.coat == 0)
     const auto was = readImage(look.texture), is = readImage(same.texture);
     CHECK(is.width == was.width && is.pixels == was.pixels)
     CHECK(rejects([&] { writeGlb(l, {3}); }))

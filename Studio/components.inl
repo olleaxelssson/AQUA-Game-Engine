@@ -474,6 +474,23 @@
             history(level), c.file = path;
         message = std::to_string(count) + " new texts in " + fs::path(path).filename().string();
     }
+    std::string drawFlow() { // Always a new picture: the old one can be painted by hand.
+        if (selected < 0)
+            throw std::runtime_error("Select an object with Water");
+        auto& parts = level.objects.at(size_t(selected)).components;
+        const auto water = std::ranges::find(parts, "Water", &Component::type);
+        if (water == parts.end())
+            throw std::runtime_error("Select an object with Water");
+        const auto picture = flowAround(level, size_t(selected), valueOf(*water, "turn", 0) * pi / 180);
+        const auto path = newAsset("Pictures", "Flow", ".png");
+        savePng(picture, path);
+        history(level);
+        water->file = path;
+        if (valueOf(*water, "flow", 0) <= 0)
+            water->values["flow"] = 1;
+        gpu->request(level, jobs);
+        return message = "The water flows by " + fs::path(path).filename().string();
+    }
     void componentText(Component& c, float label) {
         ui::PushID("text");
         ui::AlignTextToFramePadding();
@@ -521,7 +538,7 @@
     void componentFile(Component& c, const std::string& type, float label) {
         ui::PushID("file");
         ui::AlignTextToFramePadding();
-        ui::TextDisabled("%s", fileWord(type).c_str());
+        ui::TextDisabled("%s", c.type == "Water" ? "flow map" : fileWord(type).c_str());
         ui::SameLine(label);
         ui::SetNextItemWidth(-1);
         if (ui::BeginCombo("##file", c.file.empty() ? "Choose..." : fs::path(c.file).filename().string().c_str())) {
@@ -828,6 +845,12 @@
                             attempt([&] { levelRoad(); });
                         check.mark("level the ground");
                         ui::SetItemTooltip("%s", c.type == "River" ? "Brings the terrain below the water, with banks at its sides." : "Brings the terrain to the height of the road. With bridges: not where the ground is far below it.");
+                    }
+                    if (c.type == "Water") {
+                        if (ui::Button("Flow around things"))
+                            attempt([&] { drawFlow(); });
+                        check.mark("flow around things");
+                        ui::SetItemTooltip("Draws a flow map: the current goes into the direction of turn, and around the ground and the things that stand in the water.\nClick it again after you move them.");
                     }
                     if (c.type == "Cut") {
                         if (ui::Button("Add a hole"))

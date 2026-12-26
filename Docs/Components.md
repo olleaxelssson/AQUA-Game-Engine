@@ -79,7 +79,7 @@ To use a key and not a plate, give an object **Press** in place of Switch, and t
 | Particles | Smoke, sparks, water | See **Make particles** below |
 | JointDrive | Moves a Configurable joint to a place or keeps it at a speed | `axis` and `how`. `target` while `channel` is on, and `other` while it is off, in meters or degrees. `force`. See **Joints** in [Studio-developer.md](Studio-developer.md) |
 | Cord | Draws the Rope joints of its object. A rope that is longer than the way hangs down | `width` in meters, `red`, `green`, `blue`. With `bend` it swings while the game plays, and a slack rope lies on what is below it. A tight one goes straight, also through a corner |
-| Water | The box of the object is water with waves, foam at the shore and reflections. Dynamic bodies float in it. A player can swim in it with **WaterVolumeComponent** on the same object | `height` and `length` of the waves, `speed`, `clear`: meters that you can see into it, `foam`, `lift`: more than 1 lets things float, `drag` |
+| Water | The box of the object is water with waves, foam at the shore and reflections. Dynamic bodies float in it. A player can swim in it with **WaterVolumeComponent** on the same object | `height` and `length` of the waves, `speed`, `clear`: meters that you can see into it, `foam`, `lift`: more than 1 lets things float, `drag`, `flow`: meters per second of a current that takes along things and the player, `turn`: where it goes. **Flow around things** in the Inspector draws a flow map: the current then goes around the ground and the things that stand in the water. You can also choose a PNG of your own: red is the way along the x of the object, green along its z, 128 is still, and the top of the picture is at +z |
 | Decal | Puts the material of the object on what is behind it, such as a stain or a sign. The object is the box that it reaches. It goes along the blue axis | `opacity` |
 | Road | A road through the children of the object, in their order. It lies on the terrain. **Level the ground** in the Inspector brings the terrain to the height of the road. With a Static body the road is solid, which a bridge needs | `width`, `loop`. `bridges`: the road goes straight over a valley, with sides and a deck, and **Level the ground** leaves the valley as it is |
 | River | A river through the children of the object, in their order. It flows from the first to the last and takes things and swimmers along. **Dig the bed** in the Inspector brings the terrain below the water | `width`, `depth`, `speed`, `clear`, `foam`, `lift`, `drag` |
@@ -520,7 +520,9 @@ In a behaviour, `world` has `move`, `show`, `find` (objects by name), `leave`, `
 
 For drops and sparks, turn on `solid`: while the game plays, they hit the ground and other bodies. `bounce` is the part of the speed that is left. The preview in AQUA shows this also, when you let go of what you move.
 
-One picture has at most 16,384 particles, and the nearest ones stay. Fog covers them. Particles have no shadow. They become softer where they meet a surface. This needs **Ambient occlusion**: without it, and in flat views such as 2D levels, they show a hard line there.
+For sparks, rockets and falling stones, set `trail`: the seconds of a tail that stays where the particle was. It bends with the way, gets thinner and fades. A tail has the color of its particle, and it goes when the particle goes, so let `end_opacity` be 0. `stretch` is cheaper, but its streak is always straight. With a picture, the tail uses the middle row of the picture.
+
+One picture has at most 16,384 particles and pieces of tails (up to 9 for each particle), and the nearest ones stay. Fog covers them. Particles have no shadow. They become softer where they meet a surface. This needs **Ambient occlusion**: without it, and in flat views such as 2D levels, they show a hard line there.
 
 ## Let a character fall
 

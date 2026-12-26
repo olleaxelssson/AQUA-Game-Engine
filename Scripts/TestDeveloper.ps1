@@ -137,7 +137,7 @@ if([double]$fly[1][0]-[double]$fly[0][0] -lt .5 -or [math]::Abs([double]$fly[1][
 select terrain
 body dynamic
 '@ | Set-Content "$root/heavy.txt" -Encoding ascii
-"terrain 64 100`nhills 3 20 40`nslopes`nlayer 1 Runtime/assets/grid.ppm 6`nsculpt flatten 0 0 14 1 9`nsculpt paint 0 0 10 1 2`nplants copper 4 .5 1 5 300 .2`nplant 1 0 0 200 2`nunplant all 0 0 15`nsave`nplants terrain" | Set-Content "$root/land.txt" -Encoding ascii
+"terrain 64 100`nhills 3 20 40`nslopes`nlayer 1 Runtime/assets/grid.ppm 6`nmeet .5`nvary 1 1`nsculpt flatten 0 0 14 1 9`nsculpt paint 0 0 10 1 2`nplants copper 4 .5 1 5 300 .2`nplant 1 0 0 200 2`nunplant all 0 0 15`nsave`nplants terrain" | Set-Content "$root/land.txt" -Encoding ascii
 Remove-Item "$root/Studio.level"
 Wait-Studio (Start-Studio d3d11 brushes 380 '--ui-test --terrain-check') brushes
 $lines=Get-Content "$root/Studio.level"
@@ -158,6 +158,8 @@ Wait-Studio (Start-Studio d3d11 land 60 '--run land.txt') land
 foreach($line in 'Added terrain','Made hills','Painted by slope','Layer 1 uses','Terrain height 9.00','Plant 1 is copper','Planted ','Removed ','cannot be its own plant'){Expect $log $line}
 if(!(Select-String -Quiet '^TRUNKS 1$' "$root/Studio.level") -or !(Select-String -Quiet '^\d+ 0 0\.2' "$root/Studio.level")){throw 'The level does not store the solid plants'}
 if(!(Select-String -Quiet 'Runtime/assets/grid.ppm" 6 ' "$root/Studio.level")){throw 'The level does not store the layer texture'}
+if(!(Select-String -Quiet '^BLENDS 1$' "$root/Studio.level")){throw 'The level does not store how the layers meet'}
+if(!(Select-String -Quiet '^\d+ 1 0 0 0$' "$root/Studio.level")){throw 'The level does not store which layers hide their repeats'}
 Wait-Studio (Start-Studio d3d11 heavy 60 '--run heavy.txt') heavy
 Expect $log 'Terrain cannot be dynamic'
 # Components in the Inspector: find, remove, a built script and a new script. Then the big view, and back.

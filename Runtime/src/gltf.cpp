@@ -131,6 +131,8 @@ Material material(const Gltf& g, const cgltf_material* m) {
         out.roughness = std::clamp(p.roughness_factor, 0.f, 1.f);
         out.texture = texture(g, p.base_color_texture);
         out.surface = texture(g, p.metallic_roughness_texture);
+        if (m->alpha_mode == cgltf_alpha_mode_mask)
+            out.cutout = std::clamp(m->alpha_cutoff / std::max(p.base_color_factor[3], .001f), 0.f, 1.f);
     }
     auto part = [](float v) { return std::clamp(v, 0.f, 1.f); };
     if (m->has_clearcoat)

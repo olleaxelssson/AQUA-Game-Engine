@@ -1,23 +1,28 @@
-$input a_position, i_data0, i_data1, i_data2
+$input a_position, i_data0, i_data1, i_data2, i_data3, i_data4
 $output v_uv, v_light, v_world, v_fade
 #include <bgfx_shader.sh>
 // A square that faces the camera. i_data0: place and size. i_data1: color and opacity. i_data2: velocity times stretch, angle.
+// i_data4.w: glow. With a width in i_data3.w it is a piece of a trail. i_data0: its start and the width there. i_data1: color and opacity there.
+// i_data2: the way there, and the opacity at the end. i_data3: the end and the width there. i_data4: the way there.
 uniform vec4 u_eyeRough;   // xyz eye
 uniform vec4 u_tintMetal;  // rgb light of the sky and the sun
-uniform vec4 u_drop;       // x glow, y has a texture
 uniform vec4 u_lightCount; // The lights as in lit.sh. They have no shadows here.
 uniform vec4 u_lightPos[16];
 uniform vec4 u_lightDir[16];
 uniform vec4 u_lightColor[16];
 uniform vec4 u_lightCone[16];
 void main(){
-    vec3 world=i_data0.xyz;
+    bool trail=i_data3.w>0.0,end=trail&&a_position.y>0.0;
+    vec4 at=end?i_data3:i_data0;
+    vec3 world=at.xyz;
     vec3 look=normalize(world-u_eyeRough.xyz+vec3(0.0,0.0,0.00001));
-    vec2 corner=a_position.xy*i_data0.w*0.5;
-    float pull=length(i_data2.xyz);
-    vec3 up=pull>0.0001?i_data2.xyz/pull:vec3(0.0,1.0,0.0);
+    vec2 corner=a_position.xy*at.w*0.5;
+    vec3 way=end?i_data4.xyz:i_data2.xyz;
+    float pull=length(way);
+    vec3 up=pull>0.0001?way/pull:vec3(0.0,1.0,0.0);
     vec3 side=normalize(cross(up,look)+vec3(0.00001,0.0,0.0));
-    if(pull>0.0001) corner.y+=a_position.y*0.5*pull; // A streak along its way.
+    if(trail) corner.y=0.0; // Two pieces share the corners where they meet.
+    else if(pull>0.0001) corner.y+=a_position.y*0.5*pull; // A streak along its way.
     else{
         up=cross(look,side);
         float s=sin(i_data2.w),c=cos(i_data2.w);
@@ -36,9 +41,9 @@ void main(){
         if(P.w>1.5) att*=saturate((dot(-delta/max(far,0.001),D.xyz)-u_lightCone[i].y)/max(u_lightCone[i].x-u_lightCone[i].y,0.0001));
         light+=u_lightColor[i].rgb*att;
     }
-    v_fade=i_data0.w*0.35; // Meters in front of a surface where it shows in full.
-    v_uv=a_position.xy*0.5+0.5;
-    v_light=vec4(i_data1.rgb*(u_drop.x>0.0?vec3_splat(u_drop.x):light),i_data1.a);
+    v_fade=at.w*(i_data4.w>0.0?-0.35:0.35); // Meters in front of a surface where it shows in full. Below 0: it glows.
+    v_uv=vec2(a_position.x*0.5+0.5,trail?0.5:a_position.y*0.5+0.5);
+    v_light=vec4(i_data1.rgb*(i_data4.w>0.0?vec3_splat(i_data4.w):light),end?i_data2.w:i_data1.a);
     v_world=world+side*corner.x+up*corner.y;
     gl_Position=mul(u_viewProj,vec4(v_world,1.0));
 }

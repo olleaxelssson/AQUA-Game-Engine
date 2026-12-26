@@ -44,12 +44,14 @@ struct Image {
     std::vector<uint8_t> pixels;
 };
 void savePng(const Image& image, const std::filesystem::path& file); // Keeps the old file when it fails.
-// The shapes that need no file. Each fits in a cube of 1 m, but the bean is 2 m tall. Circle and Square stand up and show a picture.
+// The shapes that need no file. Each fits in a cube of 1 m, but the bean is 2 m tall. Circle, Square and Sheet stand up and show a picture.
+// A Square can be read from both sides. A Sheet is one flat layer, for pictures with holes (Material::cutout).
 struct BuiltInShape {
     const char *name, *model;
 };
 inline constexpr BuiltInShape builtInShapes[]{{"Box", "@box"},   {"Sphere", "@sphere"},   {"Bean", "@bean"}, {"Cylinder", "@cylinder"}, {"Cone", "@cone"},
-                                              {"Pyramid", "@pyramid"}, {"Ramp", "@ramp"}, {"Ring", "@ring"}, {"Circle", "@circle"},     {"Square", "@square"}};
+                                              {"Pyramid", "@pyramid"}, {"Ramp", "@ramp"}, {"Ring", "@ring"}, {"Circle", "@circle"},     {"Square", "@square"},
+                                              {"Sheet", "@sheet"}};
 inline const BuiltInShape* findShape(const std::string& model) {
     for (auto& s : builtInShapes)
         if (s.model == model)
@@ -116,7 +118,7 @@ struct Material {
     float normalScale = 1, occlusionStrength = 1;
     float uneven = 0;  // 0 to 1: spots in the color. They stay in the world, so this is for things that stand still.
     float scatter = 0; // 0 to 1: how much light goes through it, as in leaves, wax and ice.
-    float specular = 1, coat = 0, sheen = 0, grain = 0, film = 0, depth = 0, detail = 0, sides = 0, capture = 0; // See materialValues.
+    float specular = 1, coat = 0, sheen = 0, grain = 0, film = 0, depth = 0, detail = 0, sides = 0, capture = 0, shades = 0, roots = 0, moss = 0, cutout = 0; // See materialValues.
     bool operator==(const Material&) const = default;
 };
 struct MaterialValue { // For the Inspector, for files and for checks. Files keep the values that differ from usual.
@@ -137,7 +139,11 @@ inline constexpr MaterialValue materialValues[]{
     {"depth", "Depth", &Material::depth, 0, .5f, "Meters. The alpha of the normal map is the height, and holes look deep (parallax occlusion mapping). Not with From three sides, and not on an impostor"},
     {"detail", "Fine detail", &Material::detail, 0, 64, "The pictures once more, this many times smaller, when one comes close. Not on an impostor"},
     {"sides", "From three sides", &Material::sides, 0, 100, "Meters. The pictures come from the world and are this large: no stretching on rocks. 0: the model decides (triplanar). Not on an impostor"},
-    {"capture", "Painted light", &Material::capture, 0, 1, "The color picture is a ball with its light painted on, and is seen by where a surface points (MatCap). Not on an impostor"}};
+    {"capture", "Painted light", &Material::capture, 0, 1, "The color picture is a ball with its light painted on, and is seen by where a surface points (MatCap). Not on an impostor"},
+    {"shades", "Many shades", &Material::shades, 0, 1, "Each copy leans to yellow or to blue, and so do large patches of a field: for grass and leaves. The place decides, so this is for things that stand still"},
+    {"roots", "Dark roots", &Material::roots, 0, 5, "Meters. It is darker up to here from its foot, and plants also darken the terrain under them. Not on an impostor"},
+    {"moss", "Moss", &Material::moss, 0, 1, "Moss on what faces up and in corners. It stays in the world: for things that stand still"},
+    {"cutout", "Cut out", &Material::cutout, 0, 1, "Nothing is there where the color picture is more see-through than this: for leaves, fences and nets. 0: off, and 0.5 is usual. Use the shape Sheet for one flat picture. Not with From three sides"}};
 // The text of a file that the engine wrote, in UTF-8. Empty when it cannot be read. Earlier editors wrote paths in the
 // Windows code page; in a program that uses UTF-8 paths, those letters are changed to UTF-8.
 std::string readText(const std::filesystem::path& file);
@@ -407,6 +413,14 @@ struct Particles {
     float stretch = 0;   // Seconds of its way that a particle is drawn along.
     bool cord = false;   // Pieces of a cord: they cover what is behind, and stay sharp where they meet a surface.
     std::vector<One> all;
+    struct Piece { // Of a trail. The next one begins where this one ends, with the same values.
+        struct End {
+            Vec3 at, along; // along: the way of the trail there.
+            float opacity, size;
+        } from, to;
+        Color color;
+    };
+    std::vector<Piece> trails;
 };
 // The pictures of one object, see sprites() in flat.hpp. Higher layers cover lower ones, then nearer ones cover farther ones.
 struct Sprites {

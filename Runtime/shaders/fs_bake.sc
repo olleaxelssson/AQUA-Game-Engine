@@ -5,9 +5,11 @@ SAMPLER2D(s_normal,2);
 SAMPLER2D(s_surface,3);
 SAMPLER2D(s_occlusion,4);
 SAMPLER2D(s_emission,5);
+#include "cut.sh"
 uniform vec4 u_maps;
 uniform vec4 u_frame; // xyz direction of the picture, w minus the center's place along it, both over the radius
 void main(){
+    if(cutOut(v_uv)) discard;
     vec3 n=normalize(v_norm);
     vec3 t=v_tangent.xyz-n*dot(n,v_tangent.xyz);
     if(dot(t,t)>1e-8){

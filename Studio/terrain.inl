@@ -173,18 +173,27 @@
             changed();
             ui::SetItemTooltip("Color. It multiplies the texture.");
             rowItem(side + gap);
+            const float tools = 60 * scaleFactor() + (layer.texture.empty() ? 2 : 3) * (side + gap);
             ui::AlignTextToFramePadding();
             const auto name = layer.texture.empty() ? "Layer " + std::string(layerNames[i]) : fs::path(layer.texture).stem().string();
-            ui::PushClipRect(ui::GetCursorScreenPos(), {ui::GetCursorScreenPos().x + ui::GetContentRegionAvail().x - 2 * side - 66 * scaleFactor(), ui::GetCursorScreenPos().y + side}, true);
+            ui::PushClipRect(ui::GetCursorScreenPos(), {ui::GetCursorScreenPos().x + ui::GetContentRegionAvail().x - tools - 6 * scaleFactor(), ui::GetCursorScreenPos().y + side}, true);
             ui::TextUnformatted(name.c_str());
             ui::PopClipRect();
-            rowItem(-2 * side - 60 * scaleFactor());
+            rowItem(-tools);
             ui::SetNextItemWidth(60 * scaleFactor());
             if (ui::DragFloat("##tile", &layer.tile, .05f, .05f, 1000, "%.2f m", ImGuiSliderFlags_AlwaysClamp))
                 store();
             changed();
             ui::SetItemTooltip("Meters that one copy of the texture covers");
             ui::SameLine();
+            if (!layer.texture.empty()) {
+                if (button("##vary", "tiles", layer.vary ? Look::On : Look::Flat)) {
+                    layer.vary = !layer.vary;
+                    editTerrain([&](Terrain& next) { next.layers[i] = layer; });
+                }
+                ui::SetItemTooltip("Hide that the texture repeats. For grass, earth and sand. Not for bricks or stones with clear edges: they get blurry where two parts join.");
+                ui::SameLine();
+            }
             std::optional<std::string> file;
             bool browse = button("##texture", "image");
             ui::SetItemTooltip("%s", layer.texture.empty() ? "Choose a texture, or drag one here" : layer.texture.c_str());
@@ -210,6 +219,14 @@
             }
             ui::PopID();
         }
+        float blend = t.blend;
+        if (slider("##blend", &blend, 0, 1, "Meet by height  %.2f", ImGuiSliderFlags_AlwaysClamp)) {
+            auto next = std::make_shared<Terrain>(*selectedTerrain());
+            next->blend = blend;
+            level.objects[selected].terrain = std::move(next);
+        }
+        changed();
+        ui::SetItemTooltip("Where two layers meet, the high parts of a texture stick out of the other layer. 0: they fade into each other. The height is the alpha of the texture, or its brightness without alpha.");
     }
     void plantFields(const Terrain& t) {
         if (t.kinds.empty())
