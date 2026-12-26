@@ -168,7 +168,7 @@ struct Rewind : Behaviour {
             if (all)
                 moment.change = world->remember();
             if (past.size() > most)
-                past.pop_front();
+                world->forget(past.front().change), past.pop_front();
             return;
         }
         if (past.empty())
@@ -183,7 +183,7 @@ struct Rewind : Behaviour {
             world->undo(past.back().change, channel), past.pop_back();
         const auto& moment = past.back();
         for (auto& [i, pose] : moment.bodies)
-            if (i < world->size() && world->object(i).body == Body::Dynamic)
+            if (world->lived(i, all ? moment.change : Components::Change{.born = SIZE_MAX}) && world->object(i).body == Body::Dynamic)
                 world->physics().pose(i, pose);
         if (moment.feet && world->walker())
             world->place(*moment.feet);
@@ -215,7 +215,7 @@ std::vector<ComponentType> elementTypes() {
          Needs::Nothing,
          makeBehaviour<Storm>},
         {"Rewind",
-         "Time goes back: all dynamic bodies, the player, doors, characters, counters and what else a component remembers go the way that they came, while a key is down or a channel is on. After that they go on from there. Once in a level",
+         "Time goes back: all dynamic bodies, the player, doors, characters, counters and what else a component remembers go the way that they came, while a key is down or a channel is on. Things that were made go away, and things that went away come back. After that they go on from there. Once in a level",
          {{"seconds", 10, .1f, 120, false, "How far back it can go"},
           {"speed", 1, 1, 8, true, "Times as fast as it went"},
           {"key", 5, 0, int(Act::Count), true, "", "None\0Use\0Attack\0Jump\0Dash\0Reload\0Aim\0Crouch\0"},

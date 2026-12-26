@@ -116,7 +116,7 @@ The numbers are in the `.meta` file beside it, so they go along when you move th
 1. Save the scene. Open **Developer → Recorded play**.
 2. Type a name and click **Record**. Play the scene from its start.
 3. Click **Stop and save**. This makes a file in the folder `Playtests` of the project.
-4. After a change, click **Check** or **Check all**. AQUA plays the scene again with the same keys, faster than you did. It says when the player is at another place, or when a kept number is different at the end.
+4. After a change, click **Check** or **Check all**. AQUA plays the scene again with the same keys, faster than you did. It says when the player is at another place, or when a kept number is different at the end. The checks run in the background, some at once, and you can go on.
 
 - The commands are `playtest record`, `playtest stop` and `playtest check`.
 - A recording is at most ten minutes. It ends when the player goes to another level.
@@ -128,7 +128,7 @@ The numbers are in the `.meta` file beside it, so they go along when you move th
 1. Select one or more objects.
 2. In the Inspector, open the menu beside the name and select **Save as GLB...**.
 
-The file has the shapes, the materials, the pictures and the groups of the selection and all in it. Roads, buildings, blends and terrain are in it as they look. Hidden objects, lights, sounds and components are not. A character stands in its rest pose, and a terrain has the look of its first layer. The command is `glb <file>`.
+The file has the shapes, the materials, the pictures and the groups of the selection and all in it. Roads, buildings, blends and terrain are in it as they look. A **Lamp** and a **Camera** are in it too. Hidden objects, sounds and other components are not. A character stands in its rest pose, and a terrain has the look of its first layer. The command is `glb <file>`.
 
 ## Save and return
 

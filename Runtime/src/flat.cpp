@@ -370,15 +370,26 @@ struct Player2D : Behaviour {
 struct Camera2D : Behaviour {
     FlatView view;
     Vec3 offset;
-    float smooth;
+    float smooth, size;
+    bool all;
     explicit Camera2D(const Component& c) {
         auto get = [&](const char* name) { return c.values.at(name); };
         view = {{}, get("size"), get("left"), get("right"), get("bottom"), get("top"), {get("red"), get("green"), get("blue")}, get("light")};
-        offset = {get("offset_x"), get("offset_y"), 0}, smooth = get("smooth");
+        offset = {get("offset_x"), get("offset_y"), 0}, smooth = get("smooth"), size = view.size, all = get("everyone") > 0;
     }
     void start() override { view.at = world->position(self) + offset, world->look(view); }
     void update(float dt) override {
-        view.at = mix(view.at, world->position(self) + offset, smooth > 0 ? approach(1 / smooth, dt) : 1.f);
+        auto to = world->position(self);
+        float high = size;
+        if (const auto who = world->players(); all && who.size() > 1) {
+            Vec3 low = who[0], top = who[0];
+            for (auto& p : who)
+                low = {std::min(low.x, p.x), std::min(low.y, p.y), 0}, top = {std::max(top.x, p.x), std::max(top.y, p.y), 0};
+            to = (low + top) * .5f;
+            high = std::clamp(std::max(top.y - low.y, (top.x - low.x) * 9 / 16) + size / 2, size, 500.f); // For a picture of 16 to 9. A quarter of the usual size stays free on each side.
+        }
+        const float part = smooth > 0 ? approach(1 / smooth, dt) : 1.f;
+        view.at = mix(view.at, to + offset, part), view.size += (high - view.size) * part;
         world->look(view);
     }
     std::vector<float> save() const override { return {view.at.x, view.at.y}; }
@@ -461,7 +472,8 @@ std::vector<ComponentType> flatTypes() {
           {"left", 0, -1e5f, 1e5f, false, "Edges that it does not look over. Not used while right is not more than left"}, {"right", 0, -1e5f, 1e5f, false, ""},
           {"bottom", 0, -1e5f, 1e5f, false, "Not used while top is not more than bottom"}, {"top", 0, -1e5f, 1e5f, false, ""},
           {"red", .42f, 0, 1, false, "Behind everything"}, {"green", .68f, 0, 1, false, ""}, {"blue", .92f, 0, 1, false, ""},
-          {"light", 1, 0, 1, false, "1: day. Less: darker, and the objects with a Lamp shine"}},
+          {"light", 1, 0, 1, false, "1: day. Less: darker, and the objects with a Lamp shine"},
+          {"everyone", 0, 0, 1, true, "With more players: it shows all of them, and more of the level when they are far apart"}},
          Needs::Nothing,
          makeBehaviour<Camera2D>},
         {"Parallax",

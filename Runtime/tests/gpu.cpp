@@ -1368,6 +1368,39 @@ void exercise(const char* root, std::filesystem::path runtime) {
         std::cout << "glass: green/red of the light behind it " << pixel(clear, .5f, 1) << " " << pixel(clear, .5f, 0) << ", its edge clear/frosted/solid " << step(clear, .06f) << " " << step(frosted, .06f) << " " << step(solid, .06f) << "\n";
         CHECK(pixel(clear, .5f, 1) > pixel(clear, .5f, 0) + 60 && pixel(clear, .5f, 1) > pixel(clear, -.5f, 1) + 60 && step(clear, .06f) > 60 && step(frosted, .06f) < step(clear, .06f) * 3 / 4 && std::abs(step(solid, .06f)) < 12);
 
+        // Behind green glass there is red glass: next to nothing is left of the white light, while each alone shows its color.
+        stage = {}, stage.lights.clear(), stage.shadows = false, stage.sunlight = 0, stage.ambient = 1;
+        put({0, 0, 6}, {60, 60, 1}, 0x000000u), put({0, 0, 2}, {40, 40, .1f}, 0xff2020u), put({-10, 0, 0}, {20, 40, .1f}, 0x20ff20u);
+        stage.objects[0].material.emissive = {.5f, .5f, .5f};
+        for (size_t i : {1, 2})
+            stage.objects[i].components.push_back({.type = "Glass", .values = {{"clear", 1.f}, {"bend", 0.f}}}), stage.objects[i].material.roughness = .05f, stage.objects[i].material.metallic = 0;
+        light.prepare(stage, jobs);
+        const auto twice = shot();
+        std::cout << "red glass red/green " << pixel(twice, .5f, 0) << " " << pixel(twice, .5f, 1) << ", and behind green glass " << pixel(twice, -.5f, 0) << " " << pixel(twice, -.5f, 1) << "\n";
+        CHECK(pixel(twice, .5f, 0) > pixel(twice, .5f, 1) + 60 && pixel(twice, -.5f, 0) < pixel(twice, .5f, 0) - 40 && pixel(twice, -.5f, 1) < pixel(twice, .5f, 0) - 40);
+
+        // White smoke in the sun, and the same in the shadow of a wall that is behind the camera.
+        stage = {}, stage.lights.clear(), stage.sun = unit(Vec3{0, .02f, -1}), stage.sunlight = 3, stage.ambient = .1f;
+        put({0, 0, 60}, {200, 200, 1}, 0x000000u), put({5, 0, -30}, {10, 60, .1f}, 0xffffffu);
+        light.prepare(stage, jobs);
+        Particles puffs;
+        for (float x : {-2.f, 2.f})
+            puffs.all.push_back({.position = {x, 0, 6}, .velocity = {}, .color = 0xffffffu, .opacity = 1, .size = 2.5f, .angle = 0});
+        light.particles({puffs});
+        const auto inShade = shot();
+        stage.objects[1].cast = false;
+        const auto sunny = shot();
+        light.particles({});
+        auto brightest = [&](const auto& p, bool right) {
+            int most = 0;
+            for (int y = 0; y < sizePx; y++)
+                for (int x = right ? sizePx / 2 : 0; x < (right ? sizePx : sizePx / 2); x++)
+                    most = std::max(most, int(p[size_t(y * sizePx + x) * 4 + 1]));
+            return most;
+        };
+        std::cout << "smoke in the sun/in the shadow " << brightest(inShade, false) << " " << brightest(inShade, true) << ", without the wall " << brightest(sunny, true) << "\n";
+        CHECK(brightest(inShade, true) < brightest(inShade, false) - 50 && std::abs(brightest(sunny, true) - brightest(sunny, false)) < 6);
+
         // The sun shines through red glass on a white wall: red light on it, and white beside it. Nothing when it casts none.
         stage = {}, stage.lights.clear(), stage.sun = unit(Vec3{0, .02f, -1}), stage.sunlight = 1.5f, stage.ambient = .1f;
         put({0, 0, 6}, {60, 60, 1}, 0xffffffu), put({0, 40, 0}, {60, 60, .1f}, 0xff1010u);

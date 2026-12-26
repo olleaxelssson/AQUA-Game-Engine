@@ -108,6 +108,10 @@ const std::vector<std::string> arguments = [] {
         ExitProcess(1);
     }
 }();
+// After all other globals of the program, and before its window.
+#pragma section(".CRT$XCZ", read)
+extern "C" __declspec(allocate(".CRT$XCZ")) void(__cdecl* const checkPlayFirst)() = launch::checkPlayAlone;
+#pragma comment(linker, "/include:checkPlayFirst")
 struct Studio : entry::AppI {
     using AppI::AppI;
     // The engine's own files (shaders, sample assets, layout, logs) stay where Studio started. A project
@@ -480,7 +484,7 @@ struct Studio : entry::AppI {
         size_t kept = old.objects.size(); // A full scene takes about 8 MB.
         for (auto& l : undo)
             kept += l.objects.size();
-        while (undo.size() >= 80 || (!undo.empty() && kept > 20 * maxObjects)) {
+        while (undo.size() >= 80 || (!undo.empty() && kept > 20 * 8192)) {
             kept -= undo.front().objects.size();
             undo.erase(undo.begin());
             std::erase_if(fileSteps, [](auto& f) { return !f.at--; });
@@ -3232,6 +3236,7 @@ struct Studio : entry::AppI {
                 MessageBoxA(nullptr, e.what(), "AQUA could not save", MB_OK | MB_ICONERROR);
             }
         settleSettings(MB_YESNO);
+        stopPlayChecks();
         unloadScripts();
         info("studio", "Exit");
         gpu.reset();

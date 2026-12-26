@@ -18,6 +18,7 @@ namespace {
 struct Gltf {
     cgltf_data* data = nullptr;
     std::string file;
+    std::vector<bool> moves;   // The nodes that a clip or a skin moves.
     std::vector<bool> follows; // The nodes whose mesh a Rig changes: with shapes, with a skin, held by a joint or moved by a clip.
     ~Gltf() { cgltf_free(data); }
 };
@@ -45,7 +46,8 @@ cgltf_result readBytes(const cgltf_memory_options*, const cgltf_file_options*, c
 size_t shapesOf(const cgltf_node& node) { return node.mesh && node.mesh->primitives_count ? node.mesh->primitives[0].targets_count : 0; }
 void markFollowers(Gltf& g) {
     auto& d = *g.data;
-    std::vector<bool> moves(d.nodes_count);
+    auto& moves = g.moves;
+    moves.resize(d.nodes_count);
     for (size_t s = 0; s < d.skins_count; s++)
         for (size_t j = 0; j < d.skins[s].joints_count; j++)
             moves[cgltf_node_index(&d, d.skins[s].joints[j])] = true;
@@ -525,6 +527,16 @@ std::vector<Object> importGltf(const std::string& file) {
                 o.components.back().values["angle"] = std::clamp(bx::toDeg(node->camera->data.perspective.yfov), 5.f, 150.f);
             if (node->light)
                 o.components.push_back(lamp(d, *node->light));
+            if (rig && (node->camera || node->light)) // A lamp on a helmet goes along.
+                for (auto *n = node, *named = node; n; n = n->parent) {
+                    if (!named->name || !*named->name)
+                        named = n;
+                    if (g->moves[cgltf_node_index(&d, n)]) {
+                        if (named->name && *named->name)
+                            o.components.push_back({"BoneFollow", {}, "", named->name});
+                        break;
+                    }
+                }
             self_index = int(out.size());
             out.push_back(o);
         }

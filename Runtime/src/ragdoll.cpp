@@ -7,6 +7,7 @@
 #include <engine/flat.hpp>
 #include <engine/log.hpp>
 #include <engine/studio.hpp>
+#include <engine/surface.hpp>
 #include "internal.hpp"
 namespace engine {
 namespace {
@@ -567,8 +568,9 @@ struct Piece {
 struct Shatter : Behaviour {
     size_t count;
     int again; // How many times a piece can break.
-    float hit, burst, seconds, time = 0;
+    float hit, burst, seconds, hollow, time = 0;
     int channel;
+    std::optional<Piece> inside; // What is empty in it.
     enum { Whole, Broken, Gone } state = Whole;
     std::vector<Piece> pieces; // Seen from the object, but as large as it is.
     std::vector<Vec3> middles;
@@ -578,7 +580,7 @@ struct Shatter : Behaviour {
     std::unique_ptr<Ragdoll> bodies;
     std::vector<LitVertex> own, shown;
     std::vector<size_t> from; // The first corner of each piece in own.
-    explicit Shatter(const Component& c) : count(size_t(c.values.at("pieces"))), again(int(c.values.at("again"))), hit(c.values.at("hit")), burst(c.values.at("burst")), seconds(c.values.at("seconds")), channel(int(c.values.at("channel"))) {}
+    explicit Shatter(const Component& c) : count(size_t(c.values.at("pieces"))), again(int(c.values.at("again"))), hit(c.values.at("hit")), burst(c.values.at("burst")), seconds(c.values.at("seconds")), hollow(c.values.at("hollow")), channel(int(c.values.at("channel"))) {}
     void start() override {
         auto& o = world->object(self);
         if (o.body == Body::None || o.trigger || o.model.empty() || o.terrain || world->plane() != Plane::None)
@@ -620,6 +622,13 @@ struct Shatter : Behaviour {
                 d = std::max(d, dot(n, v.pos));
             whole.cut(n, d), done.push_back(n);
         }
+        if (hollow > 0) {
+            auto less = whole;
+            for (auto& s : whole.sides)
+                less.cut(s.normal, dot(s.normal, s.points[0]) - hollow);
+            if (less.sides.size() > 3)
+                inside = std::move(less);
+        }
         for (auto& [piece, middle] : shards(whole, count, unsigned(self) + 1))
             pieces.push_back(std::move(piece)), middles.push_back(middle), broken.push_back(0);
         if (pieces.size() < 2)
@@ -627,7 +636,7 @@ struct Shatter : Behaviour {
         skin();
     }
     // Each shard is what is nearest to one of some points by chance (Voronoi). With its middle.
-    static std::vector<std::pair<Piece, Vec3>> shards(const Piece& whole, size_t count, unsigned seed) {
+    std::vector<std::pair<Piece, Vec3>> shards(const Piece& whole, size_t count, unsigned seed) const {
         Vec3 from = whole.sides[0].points[0], to = from;
         for (auto& s : whole.sides)
             for (auto& p : s.points)
@@ -637,7 +646,8 @@ struct Shatter : Behaviour {
         std::vector<Vec3> points;
         for (int tries = 0; points.size() < count && tries < 4000; tries++) {
             const Vec3 p{mix(from.x, to.x, part()), mix(from.y, to.y, part()), mix(from.z, to.z, part())};
-            if (std::ranges::all_of(whole.sides, [&](auto& s) { return dot(s.normal, p - s.points[0]) < 0; }))
+            auto in = [&](const Piece& of) { return std::ranges::all_of(of.sides, [&](auto& s) { return dot(s.normal, p - s.points[0]) < 0; }); };
+            if (in(whole) && !(inside && in(*inside)))
                 points.push_back(p);
         }
         std::vector<std::pair<Piece, Vec3>> out;
@@ -660,8 +670,8 @@ struct Shatter : Behaviour {
         own.clear(), from.clear();
         const Vec3 full = high - low;
         auto part01 = [](float v, float whole) { return whole > 1e-5f ? v / whole : 0; };
-        for (auto& piece : pieces) {
-            from.push_back(own.size());
+        std::vector<LitVertex> hole;
+        auto add = [&](const Piece& piece, std::vector<LitVertex>& to) {
             for (auto& s : piece.sides)
                 for (size_t i = 1; i + 1 < s.points.size(); i++) {
                     auto a = s.points[0], b = s.points[i], c = s.points[i + 1];
@@ -673,9 +683,19 @@ struct Shatter : Behaviour {
                         const Vec3 q = p - low, n{std::abs(s.normal.x), std::abs(s.normal.y), std::abs(s.normal.z)}; // The texture as on a box.
                         const float x = part01(q.x, full.x), y = part01(q.y, full.y), z = part01(q.z, full.z);
                         v.u = n.x > n.y && n.x > n.z ? z : x, v.v = n.y >= n.x && n.y >= n.z ? z : 1 - y;
-                        own.push_back(v);
+                        to.push_back(v);
                     }
                 }
+        };
+        if (inside)
+            add(*inside, hole);
+        for (auto& piece : pieces) {
+            from.push_back(own.size());
+            std::vector<LitVertex> mesh;
+            add(piece, mesh);
+            if (inside)
+                cutHole(mesh, hole);
+            own.insert(own.end(), mesh.begin(), mesh.end());
         }
         from.push_back(own.size());
         computeTangents(own);
@@ -699,8 +719,14 @@ struct Shatter : Behaviour {
     }
     Ragdoll::Bone bone(size_t i, const Matrix& now, Vec3 speed) const {
         Ragdoll::Bone b{-1, middles[i], {}, now};
-        for (auto& s : pieces[i].sides)
-            b.points.insert(b.points.end(), s.points.begin(), s.points.end());
+        if (inside) { // Without the empty part, so that things can fall into a pot that broke.
+            Vec3 sum{};
+            for (size_t k = from[i]; k < from[i + 1]; k++)
+                b.points.push_back(own[k].pos), sum += own[k].pos;
+            b.at = sum * (1 / std::max(1.f, float(b.points.size())));
+        } else
+            for (auto& s : pieces[i].sides)
+                b.points.insert(b.points.end(), s.points.begin(), s.points.end());
         b.push = speed;
         return b;
     }
@@ -726,6 +752,11 @@ struct Shatter : Behaviour {
         if (hits.empty())
             return;
         const auto now = bodies->now();
+        struct Way {
+            size_t of;
+            Vec3 speed;
+        };
+        std::vector<Way> ways;
         std::vector<Ragdoll::Bone> parts;
         decltype(pieces) old;
         decltype(middles) at;
@@ -741,10 +772,13 @@ struct Shatter : Behaviour {
             for (auto& [piece, middle] : small) {
                 pieces.push_back(piece), middles.push_back(middle), broken.push_back(times[i] + splits);
                 const Vec3 out = splits ? (along(now[i], unit(middle - at[i], {0, 1, 0})) - along(now[i], {})) * (burst * .5f) : Vec3{};
-                parts.push_back(bone(pieces.size() - 1, now[i], motion[i].first + out)), parts.back().spin = motion[i].second;
+                ways.push_back({i, motion[i].first + out});
             }
         }
-        skin(), release(parts);
+        skin();
+        for (size_t k = 0; k < ways.size(); k++)
+            parts.push_back(bone(k, now[ways[k].of], ways[k].speed)), parts.back().spin = motion[ways[k].of].second;
+        release(parts);
         sound();
     }
     void gone() { state = Gone, bodies.reset(), world->show(self, false); }
@@ -827,11 +861,12 @@ std::vector<ComponentType> bodyTypes() {
          "",
          true},
         {"Shatter",
-         "Breaks into pieces that fall and roll. By a hit, by damage when it has no Health, or by a channel. A hollow model breaks as if it was full.",
+         "Breaks into pieces that fall and roll. By a hit, by damage when it has no Health, or by a channel. A model that is not convex breaks as if it was filled.",
          {{"pieces", 14, 2, 40, true, "How many"},
           {"hit", 5, 0, 100, false, "Meters per second at which something must hit it. 0: hits do nothing."},
           {"channel", 0, 0, 64, true, "0: none. Else it breaks when this channel is on."},
           {"again", 0, 0, 3, true, "Times that a piece breaks into four when it hits something as fast as hit. At most 64 pieces in all"},
+          {"hollow", 0, 0, 100, false, "Meters that its walls are thick, for a pot or a barrel. 0: it is full"},
           {"burst", 1, 0, 50, false, "Meters per second that the pieces fly apart"},
           {"seconds", 10, 0, 600, false, "Until the pieces go away. 0: they stay."}},
          Needs::Solid,

@@ -1,4 +1,4 @@
-// A second player, and objects that show another place: Monitor.
+// The players after the first, and objects that show another place: Monitor.
 #include "internal.hpp"
 #include <engine/brain.hpp>
 #include <engine/component.hpp>
@@ -9,6 +9,7 @@ namespace {
 struct SecondPlayer : Behaviour {
     float distance, height, damage, reach;
     int split;
+    size_t number = 0; // Of the SecondPlayers before this one.
     std::optional<Character> body; // Of a scene that lives longer than this.
     std::optional<FlatPlayer> flatly;
     Vec3 velocity{}, home{};
@@ -25,6 +26,10 @@ struct SecondPlayer : Behaviour {
         auto& o = world->object(self);
         if (o.body != Body::None || o.parent >= 0)
             throw std::runtime_error("it must have no body and no parent. The player has a body of its own.");
+        for (size_t i = 0; i < self; i++)
+            number += findComponent(world->object(i), "SecondPlayer") != nullptr;
+        if (number >= Partners{}.size())
+            throw std::runtime_error("four players are the most, the first one included");
         home = o.transform.position, yaw = -o.transform.rotation.y; // bx turns the other way.
         if (world->plane() != Plane::None)
             flatly.emplace(world->level()), flatly->enter(body, world->physics(), home);
@@ -37,13 +42,13 @@ struct SecondPlayer : Behaviour {
         minds->teams.try_emplace(self, 1); // As the first player. A Team on the object wins.
     }
     bool pressed(Act act, bool& before) const {
-        const bool now = world->partner().acts[size_t(act)];
+        const bool now = world->partner(number).acts[size_t(act)];
         return !std::exchange(before, now) && now;
     }
     void update(float dt) override {
         if (!world->walker()) // Nobody plays: in AQUA, Play without walking.
             return;
-        const auto moved = world->moved();
+        const auto moved = world->moved(number);
         const auto stride = world->stride();
         if (auto& at = world->checkpoint())
             home = *at;
@@ -53,7 +58,7 @@ struct SecondPlayer : Behaviour {
             body->place(*moved.place), velocity = {};
         else if (moved.launch)
             velocity.y = flatly ? flatly->launch(*moved.launch) : stride.rise(*moved.launch);
-        auto in = world->film() ? Partner{} : world->partner();
+        auto in = world->film() ? Partner{} : world->partner(number);
         yaw += in.turn * 2.6f * dt, pitch = std::clamp(pitch + in.tilt * 2 * dt, -1.45f, 1.45f);
         const bool jump = pressed(Act::Jump, jumped);
         const auto ahead = heading(yaw);
@@ -79,7 +84,7 @@ struct SecondPlayer : Behaviour {
         eye.target = eye.eye + look, eye.nearPlane = .05f, eye.fov = 70;
         const auto wall = world->physics().raycast(eye.eye, look * -1.f, distance + .25f);
         eye.eye = eye.eye - look * (wall ? std::max(.1f, wall->distance - .25f) : distance);
-        world->second(Components::Second{self, &*body, body->feet() + Vec3{0, flatly ? 0 : .9f, 0}, eye, split});
+        world->other(Components::Second{number, self, &*body, body->feet() + Vec3{0, flatly ? 0 : .9f, 0}, eye, split});
     }
     void strike(Vec3 ahead) {
         const auto from = body->feet() + (flatly ? Vec3{} : Vec3{0, .9f, 0});
@@ -181,12 +186,23 @@ std::vector<Components::Screen> Components::screens(const Camera& from, float as
         out.push_back(std::move(found[i].second));
     return out;
 }
+std::vector<Pane> divide(size_t players, bool down, uint16_t w, uint16_t h) {
+    const uint16_t halfW = w / 2, halfH = h / 2, right = uint16_t(w - halfW), low = uint16_t(h - halfH);
+    if (players < 2)
+        return {{0, 0, w, h}};
+    if (players == 2)
+        return down ? std::vector<Pane>{{0, 0, w, halfH}, {0, low, w, halfH}} : std::vector<Pane>{{0, 0, halfW, h}, {right, 0, halfW, h}};
+    const Pane a{0, 0, halfW, halfH}, b{right, 0, halfW, halfH}, c{0, low, halfW, halfH}, d{right, low, halfW, halfH};
+    if (players == 3)
+        return down ? std::vector<Pane>{{0, 0, w, halfH}, c, d} : std::vector<Pane>{{0, 0, halfW, h}, b, d};
+    return {a, b, c, d};
+}
 std::vector<ComponentType> togetherTypes() {
     using Needs = ComponentType::Needs;
     return {
         {"SecondPlayer",
-         "A second player at the same screen is this object. With one controller, it is for this player, and the keys are for the first one. Without: the arrow keys, right Shift to jump, Enter to use, right Ctrl to attack",
-         {{"split", 0, 0, 2, true, "How the picture is divided. A 2D level always has one picture", "Side by side\0One above the other\0Not divided\0"},
+         "Another player at the same screen is this object. Up to three of them: the second, third and fourth player, in the order of the Hierarchy. The first player has the keys, and each controller is for one of the others. Without one: the arrow keys, right Shift to jump, Enter to use, right Ctrl to attack",
+         {{"split", 0, 0, 2, true, "How the picture is divided. That of the second player counts. With four players, each has a quarter. A 2D level always has one picture", "Side by side\0One above the other\0Not divided\0"},
           {"distance", 3.5f, .5f, 50, false, "Meters from the camera to the player. Less near a wall"},
           {"height", 1.5f, 0, 20, false, "Meters above the feet where the camera looks"},
           {"damage", 10, 0, 100000, false, "Health that an attack takes from what is in front. 0: this player does not attack"},

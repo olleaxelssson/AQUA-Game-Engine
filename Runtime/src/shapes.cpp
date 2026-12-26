@@ -137,12 +137,20 @@ std::vector<LitVertex> buildingMesh(const Component& c, int part, const Matrix& 
     Blocks to{w.tile};
     const Vec3 half = size * .5f;
     const int floors = std::clamp(int(std::lround(size.y / w.height)), 1, 200);
-    const float tall = size.y / float(floors), wall = std::min({w.wall, half.x * .5f, half.z * .5f});
+    // The corner at the back and to +x can be missing. Then these are the inner sides, and otherwise the outer ones.
+    const float lessX = std::clamp(valueOf(c, "corner_x", 0), 0.f, .8f), lessZ = std::clamp(valueOf(c, "corner_z", 0), 0.f, .8f);
+    const bool corner = !w.round && lessX > .01f && lessZ > .01f;
+    const float cx = corner ? half.x - size.x * lessX : half.x, cz = corner ? half.z - size.z * lessZ : half.z;
+    const float tall = size.y / float(floors), wall = std::min({w.wall, half.x * .5f, half.z * .5f, (cx + half.x) * .25f, (cz + half.z) * .25f});
     constexpr int around = 48; // Straight pieces of a round building.
     auto rim = [&](float turn, float in) { return Vec3{(half.x - in) * std::sin(turn), 0, -(half.z - in) * std::cos(turn)}; }; // 0: the front.
     auto slab = [&](Vec3 a, Vec3 b) { // The part of a box that is in the building.
-        if (!w.round)
-            return to.box(a, b);
+        if (!w.round) {
+            to.box(a, {corner ? std::min(b.x, cx - wall) : b.x, b.y, b.z});
+            if (corner)
+                to.box({std::max(a.x, cx - wall), a.y, a.z}, {b.x, b.y, std::min(b.z, cz - wall)});
+            return;
+        }
         const Vec3 most{half.x - wall / 2, 0, half.z - wall / 2};
         auto cut = [&](float z) { // From and to, along x.
             const float reach = most.x * std::sqrt(std::max(0.f, 1 - z * z / (most.z * most.z)));
@@ -158,11 +166,18 @@ std::vector<LitVertex> buildingMesh(const Component& c, int part, const Matrix& 
                 to.block({{l0, a.y, z0}, {r0, a.y, z0}, {r1, a.y, z1}, {l1, a.y, z1}, {l0, b.y, z0}, {r0, b.y, z0}, {r1, b.y, z1}, {l1, b.y, z1}});
         }
     };
+    struct Side {
+        bool along; // x, or z.
+        float face, from, to;
+    };
+    std::vector<Side> sides{{true, -half.z, -half.x, half.x}, {true, half.z, -half.x, cx}, {false, -half.x, -half.z + wall, half.z - wall}, {false, half.x, -half.z + wall, cz - wall}}; // The front looks to -z.
+    if (corner)
+        sides.push_back({true, cz, cx - wall, half.x}), sides.push_back({false, cx, cz, half.z - wall});
     if (part == Outer || part == Glass)
-        for (int side = 0; side < (w.round ? 1 : 4); side++) { // The front, which looks to -z, the back, the left and the right.
-            const bool along = side < 2;
+        for (size_t side = 0; side < (w.round ? 1 : sides.size()); side++) {
+            const auto [along, face, from, until] = sides[side];
             const float ring = pi * (3 * (half.x + half.z) - std::sqrt((3 * half.x + half.z) * (half.x + 3 * half.z))); // Around an ellipse, as Ramanujan found.
-            const float whole = w.round ? ring : along ? size.x : size.z - 2 * wall, start = -whole / 2;
+            const float whole = w.round ? ring : until - from, start = w.round ? -whole / 2 : from;
             const int bays = std::clamp(int(std::lround(whole / w.window)), 1, 500);
             const float bay = whole / float(bays);
             auto put = [&](float a, float b, float low, float high, float out, float in) { // out and in: from the outer side.
@@ -180,7 +195,7 @@ std::vector<LitVertex> buildingMesh(const Component& c, int part, const Matrix& 
                     }
                     return;
                 }
-                const float face = along ? half.z : half.x, sign = side % 2 ? 1.f : -1.f, near_ = sign * (face - out), far_ = sign * (face - in);
+                const float sign = side ? (side == 2 ? -1.f : 1.f) : -1.f, near_ = face - sign * out, far_ = face - sign * in;
                 const float lowest = std::min(near_, far_), highest = std::max(near_, far_);
                 along ? to.box({a, low, lowest}, {b, high, highest}) : to.box({lowest, low, a}, {highest, high, b});
             };
@@ -214,23 +229,35 @@ std::vector<LitVertex> buildingMesh(const Component& c, int part, const Matrix& 
                     railing(to, rim(2 * pi * float(i) / around, .1f) + Vec3{0, half.y + thick, 0}, rim(2 * pi * float(i + 2) / around, .1f) + Vec3{0, half.y + thick, 0}, w.rail);
             }
         } else if (flat) {
-            to.box({-half.x - over, half.y, -half.z - over}, {half.x + over, half.y + thick, half.z + over});
-            const Vec3 at{half.x - .1f, half.y + thick, half.z - .1f};
-            const Vec3 corners[]{{-at.x, at.y, -at.z}, {at.x, at.y, -at.z}, at, {-at.x, at.y, at.z}};
-            for (int i = 0; i < 4; i++)
-                railing(to, corners[i], corners[(i + 1) % 4], w.rail);
-        } else { // The ridge goes along the longer side.
-            const bool along = size.x >= size.z;
-            const float wide = along ? half.z : half.x, far0 = along ? half.x : half.z, rise = std::tan(w.pitch), up = wide * rise, drop = over * rise, high = thick / std::cos(w.pitch);
-            auto at = [&](float a, float b, float y) { return along ? Vec3{a, y, b} : Vec3{b, y, a}; };
-            for (float s : {-1.f, 1.f}) {
-                Vec3 p[8]{at(-far0 - over, s * (wide + over), half.y - drop), at(far0 + over, s * (wide + over), half.y - drop), at(far0 + over, 0, half.y + up), at(-far0 - over, 0, half.y + up)};
-                for (int k = 0; k < 4; k++)
-                    p[k + 4] = p[k] + Vec3{0, high, 0};
-                to.block(p);
-                const float out = s * far0, in = s * (far0 - wall); // The wall under the ridge.
-                to.block({at(out, -wide, half.y), at(out, wide, half.y), at(in, wide, half.y), at(in, -wide, half.y), at(out, 0, half.y + up), at(out, 0, half.y + up), at(in, 0, half.y + up), at(in, 0, half.y + up)});
-            }
+            to.box({-half.x - over, half.y, -half.z - over}, {cx + over, half.y + thick, half.z + over});
+            to.box({cx + over, half.y, -half.z - over}, {half.x + over, half.y + thick, cz + over});
+            const float y = half.y + thick, in = .1f;
+            std::vector<Vec3> corners{{in - half.x, y, in - half.z}, {half.x - in, y, in - half.z}, {half.x - in, y, cz - in}, {cx - in, y, cz - in}, {cx - in, y, half.z - in}, {in - half.x, y, half.z - in}};
+            for (size_t i = 0; i < corners.size(); i++)
+                railing(to, corners[i], corners[(i + 1) % corners.size()], w.rail);
+        } else {
+            const float rise = std::tan(w.pitch), drop = over * rise, high = thick / std::cos(w.pitch);
+            // A ridge in the middle between two sides. ends: at which of its ends there is a wall under it.
+            auto gable = [&](bool along, float a0, float a1, float b0, float b1, std::array<bool, 2> ends) {
+                const float mid = (b0 + b1) / 2, wide = (b1 - b0) / 2, up = wide * rise, from = a0 - (ends[0] ? over : 0), until = a1 + (ends[1] ? over : 0);
+                auto at = [&](float a, float b, float y) { return along ? Vec3{a, y, mid + b} : Vec3{mid + b, y, a}; };
+                for (float s : {-1.f, 1.f}) {
+                    Vec3 p[8]{at(from, s * (wide + over), half.y - drop), at(until, s * (wide + over), half.y - drop), at(until, 0, half.y + up), at(from, 0, half.y + up)};
+                    for (int k = 0; k < 4; k++)
+                        p[k + 4] = p[k] + Vec3{0, high, 0};
+                    to.block(p);
+                    if (!ends[s > 0])
+                        continue;
+                    const float out = s > 0 ? a1 : a0, in = out - s * wall;
+                    to.block({at(out, -wide, half.y), at(out, wide, half.y), at(in, wide, half.y), at(in, -wide, half.y), at(out, 0, half.y + up), at(out, 0, half.y + up), at(in, 0, half.y + up), at(in, 0, half.y + up)});
+                }
+            };
+            if (!corner) // The ridge goes along the longer side.
+                size.x >= size.z ? gable(true, -half.x, half.x, -half.z, half.z, {true, true}) : gable(false, -half.z, half.z, -half.x, half.x, {true, true});
+            else if (cx + half.x >= cz + half.z) // The wider wing has the higher ridge. That of the other one goes into its side.
+                gable(false, -half.z, half.z, -half.x, cx, {true, true}), gable(true, (cx - half.x) / 2, half.x, -half.z, cz, {false, true});
+            else
+                gable(true, -half.x, half.x, -half.z, cz, {true, true}), gable(false, (cz - half.z) / 2, half.z, -half.x, cx, {false, true});
         }
     } else if (part == Inner) {
         const Vec3 in{half.x - wall, half.y, half.z - wall};
@@ -239,7 +266,7 @@ std::vector<LitVertex> buildingMesh(const Component& c, int part, const Matrix& 
         const float run = float(steps) * .27f, from = w.round ? -run / 2 : -in.z + space;
         // In a round one the stairs are as far to the side as there is room for them and a landing at each end.
         const float left = w.round ? -in.x * std::sqrt(std::max(0.f, 1 - std::pow((run / 2 + space) / in.z, 2.f))) : -in.x;
-        const bool climbs = w.stairs && floors > 1 && 2 * in.z > run + 2 * space && -2 * left > broad + 1;
+        const bool climbs = w.stairs && floors > 1 && 2 * in.z > run + 2 * space && (corner ? cx - wall - left : -2 * left) > broad + 1;
         slab({-in.x, -half.y, -in.z}, {in.x, -half.y + .04f, in.z}); // Thin, so that the door has no step.
         for (int f = 1; f <= floors; f++) {
             const float top = -half.y + tall * float(f), low = top - thick;

@@ -18,7 +18,7 @@
             throw std::runtime_error("Stop play first");
         if (dirty() || !fs::exists(file))
             throw std::runtime_error("Save the scene first: the check plays its file");
-        if (hasRegions(level) || hasPartner(level))
+        if (hasRegions(level) || partnersOf(level))
             throw std::runtime_error("A scene with regions or a second player cannot be recorded");
         playByNumbers();
         walk();
@@ -41,26 +41,78 @@
         message = std::format("Saved {}, {:.1f} s", fs::path(path).filename().string(), float(record.moments.size()) / PlayRecord::rate);
         info("studio", "{}", message);
     }
-    // shortcut: AQUA stands still while it checks, about a second for a minute of play in a small level. A long list needs a job.
-    bool checkPlayFile(const fs::path& path) {
-        std::string result;
-        try {
-            const auto record = PlayRecord::load(path);
-            result = checkPlay(record, Level::load(projectRoot() / record.level));
-        } catch (const std::exception& e) {
-            result = e.what();
-        }
-        playResults[path.string()] = result;
-        const auto name = path.stem().string();
-        result.empty() ? info("studio", "Recorded play {}: the same", name) : error("studio", "Recorded play {}: {}", name, result);
-        return result.empty();
+    struct PlayCheck { // Another AQUA that plays it, see launch::checkPlayAlone.
+        fs::path file, result;
+        HANDLE process = nullptr; // Null: it waits.
+    };
+    std::vector<PlayCheck> playChecks;
+    size_t playGood = 0, playAll = 0; // Of those since the list was empty.
+    bool checksPlay(const fs::path& f) const { return std::ranges::any_of(playChecks, [&](auto& c) { return c.file == f; }); }
+    void checkPlayFile(const fs::path& path) {
+        if (checksPlay(path))
+            return;
+        if (playChecks.empty())
+            playGood = playAll = 0;
+        playResults.erase(path.string());
+        playChecks.push_back({path, fs::temp_directory_path() / std::format("AQUA-play-{}-{}.txt", GetCurrentProcessId(), playAll++)});
     }
     void checkPlays() {
-        const auto all = playFiles();
-        const auto good = std::ranges::count_if(all, [&](auto& f) { return checkPlayFile(f); });
-        message = std::format("{} of {} recordings go the same way", good, all.size());
+        for (auto& f : playFiles())
+            checkPlayFile(f);
+        message = std::format("Plays {} recordings. You can go on.", playChecks.size());
+    }
+    void startPlayCheck(PlayCheck& c) {
+        const auto exe = launch::program();
+        std::wstring line;
+        for (auto& word : {exe, fs::path("--check-play"), scriptCode ? scriptCopy : fs::path("-"), projectRoot(), c.file, c.result})
+            line += L"\"" + word.wstring() + L"\" ";
+        STARTUPINFOW start{sizeof(start)};
+        PROCESS_INFORMATION process{};
+        if (!CreateProcessW(exe.c_str(), line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS, nullptr, nullptr, &start, &process))
+            throw std::runtime_error("Cannot start " + exe.string());
+        CloseHandle(process.hThread);
+        c.process = process.hProcess;
+    }
+    void followPlayChecks() { // Each frame.
+        const size_t most = std::clamp(std::thread::hardware_concurrency() / 4, 1u, 8u);
+        for (size_t i = 0; i < playChecks.size();) {
+            auto& c = playChecks[i];
+            std::string result;
+            try {
+                if (!c.process && i < most)
+                    startPlayCheck(c);
+                if (!c.process || WaitForSingleObject(c.process, automated ? 30000 : 0) != WAIT_OBJECT_0) { // A test has few frames.
+                    i++;
+                    continue;
+                }
+                DWORD code = 0;
+                GetExitCodeProcess(c.process, &code), CloseHandle(std::exchange(c.process, nullptr));
+                result = code ? std::format("The play stopped with error {:x}", code) : readFile(c.result);
+            } catch (const std::exception& e) {
+                result = e.what();
+            }
+            std::error_code none;
+            fs::remove(c.result, none);
+            const auto name = c.file.stem().string();
+            result.empty() ? info("studio", "Recorded play {}: the same", name) : error("studio", "Recorded play {}: {}", name, result);
+            playGood += result.empty();
+            playResults[c.file.string()] = result;
+            playChecks.erase(playChecks.begin() + ptrdiff_t(i));
+            if (playChecks.empty())
+                message = std::format("{} of {} recordings go the same way", playGood, playAll);
+        }
+    }
+    void stopPlayChecks() {
+        for (auto& c : playChecks)
+            if (c.process) {
+                TerminateProcess(c.process, 1), WaitForSingleObject(c.process, 1000), CloseHandle(c.process);
+                std::error_code none;
+                fs::remove(c.result, none);
+            }
+        playChecks.clear();
     }
     void playtestPanel() {
+        followPlayChecks();
         if (!playtestOpen)
             return;
         const float s = scaleFactor();
@@ -95,7 +147,8 @@
             fs::path gone;
             for (auto& f : all) {
                 ui::PushID(f.string().c_str());
-                ui::BeginDisabled(bool(sim));
+                const bool busy = checksPlay(f);
+                ui::BeginDisabled(bool(sim) || busy);
                 if (ui::SmallButton("Check"))
                     checkPlayFile(f);
                 ui::SameLine();
@@ -104,6 +157,8 @@
                 ui::EndDisabled();
                 ui::SameLine();
                 ui::TextUnformatted(f.stem().string().c_str());
+                if (busy)
+                    ui::SameLine(), ui::TextDisabled("Plays...");
                 if (auto it = playResults.find(f.string()); it != playResults.end()) {
                     ui::SameLine();
                     if (it->second.empty())

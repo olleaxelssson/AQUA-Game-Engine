@@ -1,4 +1,6 @@
 #include "internal.hpp"
+#include <engine/component.hpp>
+#include <engine/flat.hpp>
 #include <engine/make.hpp>
 #include <engine/math.hpp>
 #include <engine/surface.hpp>
@@ -275,7 +277,7 @@ Matrix acrossZ(Matrix m) { // As the import does.
 }
 } // namespace
 std::string writeGlb(const Level& level, const std::vector<int>& objects) {
-    std::string bin, nodes, meshes, materials, pictures, views, accessors, roots;
+    std::string bin, nodes, meshes, materials, pictures, views, accessors, roots, lights, cameras;
     auto item = [](std::string& list, const std::string& text) { // Its index.
         const size_t index = list.empty() ? 0 : size_t(std::ranges::count(list, '\n')) + 1;
         list += (list.empty() ? "" : ",\n") + text;
@@ -408,10 +410,19 @@ std::string writeGlb(const Level& level, const std::vector<int>& objects) {
             if (it != shapes.end())
                 text += std::format(",\"mesh\":{}", it->second);
         }
+        if (auto* c = findComponent(o, "Lamp")) { // Both shine and look along -Z there, which is +Z here.
+            const int kind = int(valueOf(*c, "kind", 0));
+            const float range = valueOf(*c, "range", 0), outer = valueOf(*c, "angle", 50) * pi / 360;
+            text += std::format(",\"extensions\":{{\"KHR_lights_punctual\":{{\"light\":{}}}}}",
+                                item(lights, std::format("{{\"type\":\"{}\",\"color\":[{},{},{}],\"intensity\":{}{}{}}}", kind == 0 ? "point" : kind == 1 ? "spot" : "directional", valueOf(*c, "red", 1), valueOf(*c, "green", .7f), valueOf(*c, "blue", .4f), valueOf(*c, "intensity", 20),
+                                                         range > 0 && kind < 2 ? std::format(",\"range\":{}", range) : "", kind == 1 ? std::format(",\"spot\":{{\"innerConeAngle\":{},\"outerConeAngle\":{}}}", outer * std::min(1 - valueOf(*c, "soft", .3f), .999f), outer) : "")));
+        }
+        if (auto* c = findComponent(o, "Camera"))
+            text += std::format(",\"camera\":{}", item(cameras, std::format("{{\"type\":\"perspective\",\"perspective\":{{\"yfov\":{},\"znear\":0.1}}}}", valueOf(*c, "angle", 58) * pi / 180)));
         texts.push_back(std::move(text));
     }
-    if (shapes.empty())
-        throw std::runtime_error("There is no shape in these objects");
+    if (shapes.empty() && lights.empty() && cameras.empty())
+        throw std::runtime_error("There is no shape, lamp or camera in these objects");
     for (size_t i = 0; i < texts.size(); i++) {
         for (size_t k = 0; k < below[i].size(); k++)
             texts[i] += (k ? "," : ",\"children\":[") + std::to_string(below[i][k]);
@@ -420,8 +431,17 @@ std::string writeGlb(const Level& level, const std::vector<int>& objects) {
     std::string maps;
     for (size_t i = 0; i < files.size(); i++)
         item(maps, std::format("{{\"source\":{}}}", i));
-    std::string json = std::format("{{\"asset\":{{\"version\":\"2.0\",\"generator\":\"AQUA\"}},\"extensionsUsed\":[\"KHR_materials_emissive_strength\",\"KHR_materials_clearcoat\",\"KHR_materials_sheen\",\"KHR_materials_anisotropy\",\"KHR_materials_iridescence\",\"KHR_materials_specular\"],\"scene\":0,\"scenes\":[{{\"nodes\":[{}]}}],\"nodes\":[{}],\"meshes\":[{}],\"materials\":[{}],{}\"bufferViews\":[{}],\"accessors\":[{}],\"buffers\":[{{\"byteLength\":{}}}]}}",
-                                   roots, nodes, meshes, materials, files.empty() ? "" : std::format("\"textures\":[{}],\"images\":[{}],", maps, pictures), views, accessors, bin.size());
+    // An empty list is not allowed in glTF.
+    std::string lists;
+    for (auto& [name, list] : {std::pair{"meshes", &meshes}, {"materials", &materials}, {"textures", &maps}, {"images", &pictures}, {"bufferViews", &views}, {"accessors", &accessors}, {"cameras", &cameras}})
+        if (!list->empty())
+            lists += std::format(",\"{}\":[{}]", name, *list);
+    if (!lights.empty())
+        lists += ",\"extensions\":{\"KHR_lights_punctual\":{\"lights\":[" + lights + "]}}";
+    if (!bin.empty())
+        lists += std::format(",\"buffers\":[{{\"byteLength\":{}}}]", bin.size());
+    std::string json = std::format("{{\"asset\":{{\"version\":\"2.0\",\"generator\":\"AQUA\"}},\"extensionsUsed\":[\"KHR_materials_emissive_strength\",\"KHR_materials_clearcoat\",\"KHR_materials_sheen\",\"KHR_materials_anisotropy\",\"KHR_materials_iridescence\",\"KHR_materials_specular\",\"KHR_lights_punctual\"],\"scene\":0,\"scenes\":[{{\"nodes\":[{}]}}],\"nodes\":[{}]{}}}",
+                                   roots, nodes, lists);
     json.resize((json.size() + 3) / 4 * 4, ' ');
     if (json.size() + bin.size() > 0xfffffff0u - 28)
         throw std::runtime_error("The model is too large for a GLB file");

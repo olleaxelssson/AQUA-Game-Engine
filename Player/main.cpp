@@ -461,7 +461,7 @@ class Player : public entry::AppI {
         const float force = automated || !actions.gamepad() ? 0 : settings.vibration; // Not when the player uses the keys.
         motors.set({r.strong * force, r.weak * force});
     }
-    Partner together; // Of the second player.
+    Partners together; // Of the players besides the first.
     bool unsavedSettings = false;
     std::optional<float> spoken; // The language that the level began with.
     void followAir() { // The sun, the sky and the lamps of this moment.
@@ -883,10 +883,10 @@ class Player : public entry::AppI {
                 pointer.m_mx = int32_t(x * width), pointer.m_my = int32_t(y * height), pointer.m_buttons[entry::MouseButton::Left] = part >= 3 && part < 8;
         }
         frame += ready;
-        const bool two = hasPartner(level);
-        readEntryInput(actions, &pointer, two ? [this] { together = pads.poll(&actions); } : std::function<void()>{});
-        if (parts && two)
-            parts->partner(automated || !focused || paused ? Partner{} : together);
+        const auto others = partnersOf(level);
+        readEntryInput(actions, &pointer, others ? [&] { together = pads.poll(others, level.plane != Plane::None, &actions); } : std::function<void()>{});
+        if (parts && others)
+            parts->partners(automated || !focused || paused ? Partners{} : together);
         bool front = GetForegroundWindow() == HWND(entry::getNativeWindowHandle(entry::kDefaultWindowHandle));
         if (std::exchange(focused, front) && !front && !test && !automated)
             paused = true;

@@ -2,6 +2,31 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-26 (144) — Fifteen big steps: four players, overtaking, ropes around corners, hollow pots and time that brings things back
+
+1. **Three and four players:** more objects with SecondPlayer. The picture is in quarters.
+2. **2D for all players:** `everyone` on Camera2D zooms out until all are in the picture.
+3. **Overtaking:** a Driver passes a slower one when the road ahead is straight and free (`overtake`).
+4. **Crossings:** where two ways cross, the first to come goes first. Bridges do not count.
+5. **Buildings with a corner:** the plan is an L (`corner_x`, `corner_z`), with floors, stairs and roof.
+6. **Particles in the shadow** of the sun.
+7. **Longer trails:** 8 to 48 points, by how long the tail is.
+8. **Glass behind glass:** up to four panes deep, each with its own copy of the picture.
+9. **Ropes around corners:** `bend` on **Around corners**. The rope is a pulley between its outer corners, so its length stays the same.
+10. **Hollow pots:** `hollow` on Shatter. The pieces are parts of the wall, in the picture and in the physics.
+11. **Rewind for things that were made or removed.** What `discard` takes stays hidden for as long as time can go back.
+12. **Many recorded plays at once,** each in an AQUA of its own without a window. AQUA goes on meanwhile.
+13. **GLB with lamps and cameras.**
+14. **Lamps and cameras on animated bones** of an imported file go along with them.
+15. **32,768 objects** at once. It was 8,192.
+
+- Measured in AQUA with a hidden window, Direct3D 11, i5-13400F and RTX 3050 OEM: 18 ms a frame with 30,000 objects (1,000 of them move), and 5 ms with 8,000. 5,000 particles with trails take 1.2 ms on the CPU.
+- Found and fixed: Rewind knew components by their place in the list. After a copy was gone, that place was of another component, which got the wrong values. A key for a later player worked for one step only. The distance of glass was that of its middle, so a large pane near the camera could count as far.
+- Regions already had stand-ins, and text input already existed (Entry). The roadmap said that they were open.
+- Checks: 14 of 14 CTest cases, `TestStudio`, `TestExport`, `TestDeveloper`, `TestLevels`, `TestRegions`, `TestInterface`, `TestCreate`, `TestPhysics` and `TestFeatures`. Slipline builds. The rope, the pot, the glass, the smoke, the L buildings and four players were looked at in AQUA.
+- Limits: a rope sees only corners that stand still, and loses its Spring there. More than 8,192 bodies that move and touch each other at once can miss contacts. Older builds cannot open a level with more than 8,192 objects. A copy that Rewind hid stays in the level, so a Brain that makes copies after each rewind fills it slowly.
+- Not checked: real controllers for the third and the fourth player, and Rewind together with regions.
+
 ## 2026-12-26 (143) â€” Benchmark: the entries 134 to 142 cost nothing where they are not used
 
 Canopy (its level has none of the new values), commit 03999cd against ff3f8e4, Direct3D 11, i5-13400F and RTX 3050 OEM. Three runs each, in turns. Each number is the median of the average FPS.

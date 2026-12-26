@@ -1248,8 +1248,11 @@ int run(int argc, char** argv) {
         source.objects = {crate, lid};
         savePrefab(source, 0, "prefab-test/crate.prefab");
         Level full, nested;
-        for (size_t i = 0; i < maxObjects / 2; i++)
-            put(full, "prefab-test/crate.prefab", -1);
+        put(full, "prefab-test/crate.prefab", -1);
+        while (full.objects.size() < maxObjects) { // Not from the file each time: that takes long.
+            full.objects.push_back(full.objects[0]), full.objects.push_back(full.objects[1]);
+            full.objects.back().parent = int(full.objects.size()) - 2;
+        }
         full.save("prefab-test/full.level");
         nested.objects = {other};
         put(nested, "prefab-test/crate.prefab", 0);

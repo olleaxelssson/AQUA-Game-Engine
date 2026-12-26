@@ -15,12 +15,18 @@ enum class Act : uint8_t { Use, Attack, Jump, Dash, Reload, Aim, Crouch, Count }
 struct Rumble { // Of a controller, each 0 to 1. strong: the slow, heavy motor. weak: the fast, light one.
     float strong = 0, weak = 0;
 };
-struct Partner { // What the second player does with a controller or with the keys, see SecondPlayer.
+struct Partner { // What another player does with a controller or with the keys, see SecondPlayer.
     float side = 0, ahead = 0, turn = 0, tilt = 0; // -1 to 1.
     bool run = false;
     std::array<bool, size_t(Act::Count)> acts{};
 };
+using Partners = std::array<Partner, 3>; // The second player and up to the fourth.
 constexpr size_t player = SIZE_MAX; // "other" in touch(), for the Character given to Components::step.
+struct Pane { // Of the picture, in pixels.
+    uint16_t x, y, w, h;
+};
+// Where each player is, the first one first. Of three, the first one has a half and the others a quarter each.
+std::vector<Pane> divide(size_t players, bool down, uint16_t w, uint16_t h);
 // The code of one component on one object. Destroyed when play stops.
 class Behaviour {
   public:
@@ -248,14 +254,21 @@ class Components {
     void hold(const Memory& memory);                    // Turns its channels on until add gets it.
     // How all was before the step that differs, for Rewind. What a component gives to save(), the objects that they move, what is
     // hidden and the kept numbers. remember() gives what changed since the last call, and undo() goes back over that.
+    // What discard() takes stays, hidden and still, so that undo() can bring it back. forget() lets it go: give it each change
+    // that is too old for undo(). A copy that was made since is hidden again, and stays for the one that made it.
     struct Change {
-        std::vector<std::pair<size_t, std::vector<float>>> parts;
+        size_t born = 0; // Objects and components that came after this are of a later time.
+        std::vector<size_t> gone;
+        std::vector<std::pair<size_t, std::vector<float>>> parts; // By Data::Part::born.
         std::vector<std::pair<size_t, Transform>> moved;
         std::vector<std::pair<size_t, bool>> hidden;
         std::vector<std::pair<std::string, std::optional<float>>> kept;
     };
     Change remember();
     void undo(const Change& change, int channel = 0); // Not for objects that keep this channel on.
+    void forget(const Change& change);
+    bool lived(size_t object, const Change& change) const; // It is still the same object as then.
+    bool leaving(size_t object) const;                     // Only undo() can bring it back.
     bool sends(size_t object, int channel) const;
     std::vector<Physics::Contact> contacts(); // Instead of Physics::contacts(), which step() empties.
     size_t running() const;
@@ -293,25 +306,27 @@ class Components {
     std::optional<Camera> view(const Character* walker, float yaw, float pitch, float fov, float aspect = 16 / 9.f) const;
     // The cutscene that plays, until the next step or remove(). Draw its line and black, see host/film.hpp, and let the player stand still.
     const std::optional<Sequence::Frame>& film() const;
-    // The second player: an object with the component SecondPlayer, which gives this in each step.
+    // The players besides the first: objects with the component SecondPlayer, which gives this in each step.
     struct Second {
+        size_t number; // 0: the second player, and up to 2.
         size_t object;
         const Character* body; // Only during a step.
         Vec3 middle;
         Camera eye;
         int split; // The picture is divided: 0 side by side, 1 one above the other, 2 not at all.
     };
-    const std::optional<Second>& second() const;
-    void second(std::optional<Second> who);
-    bool splits() const;                // There are two pictures now: not in a cutscene, in a 2D level or for a Camera.
-    void partner(const Partner& input); // For the program that reads the keys, before each step.
-    const Partner& partner() const;
-    struct Moved { // What sendBack, place and launch asked for the second player, because that one touched something.
+    const std::vector<Second>& others() const; // By number.
+    void other(const Second& who);
+    std::vector<Vec3> players() const; // The middles of all of them, the first player too, after the last step.
+    bool splits() const;                // Each player has a picture now: not in a cutscene, in a 2D level or for a Camera.
+    void partners(const Partners& input); // For the program that reads the keys, before each step.
+    const Partner& partner(size_t number) const;
+    struct Moved { // What sendBack, place and launch asked for one of the others, because that one touched something.
         bool back = false;
         std::optional<Vec3> place;
         std::optional<float> launch;
     };
-    Moved moved(); // Since the last call.
+    Moved moved(size_t number); // Since the last call.
     // The pictures that objects with a Monitor show now, for Lighting::monitor. from: where the player looks.
     struct Screen {
         std::string image;

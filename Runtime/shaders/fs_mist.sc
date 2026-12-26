@@ -4,14 +4,7 @@ $input v_uv
 // The component Mist: the light that a box of mist throws to the eye (rgb), and how much of what is behind it shows (a).
 uniform vec4 u_mist; // x how thick per meter, y how uneven, z how far it went, w steps
 float dust(vec3 p){return 0.5*(spot(p.xz*0.45+vec2(u_mist.z,p.y*0.3))+spot(p.zy*0.6-vec2(u_mist.z*0.7,p.x*0.3)));}
-float sunReaches(vec3 p){ // One look at the map: the steps make it soft.
-    float depth=dot(p-u_eyeRough.xyz,u_camForward.xyz);
-    if(u_cascade.w<0.5||depth>=u_cascade.z) return 1.0;
-    int c=depth<u_cascade.x?0:(depth<u_cascade.y?1:2);
-    vec4 q=mul(u_cascadeVP[c],vec4(p,1.0));
-    vec2 uv=vec2(q.x,q.y*u_shadowInfo.x)*0.5+0.5;
-    return step(mix(q.z,0.5*q.z+0.5,u_shadowInfo.y),texture2DLod(s_depth,vec2((uv.x+float(c))/3.0,uv.y),0.0).r+0.001);
-}
+#include "reaches.sh" // One look for each step: the steps make it soft.
 void main(){
     float seen=texture2DLod(s_visible,v_uv,0.0).r;
     vec4 far=mul(u_invViewProj,vec4(v_uv.x*2.0-1.0,(v_uv.y*2.0-1.0)*u_shadowInfo.x,u_shadowInfo.y>0.5?seen*2.0-1.0:seen,1.0));

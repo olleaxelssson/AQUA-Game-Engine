@@ -608,7 +608,7 @@
         walker.emplace(*sim, walkStart);
         message = "Walking. W A S D move, right drag looks, Shift runs, Space jumps, E uses, Esc stops.";
     }
-    PartnerInput pads; // Of a second player.
+    PartnerInput pads; // Of the other players.
     bool walkSkip = false;
     void walkStep(float dt) { // One physics step.
         auto down = [](ImGuiKey key) { return ui::IsKeyDown(key); };
@@ -620,8 +620,8 @@
         for (size_t i = 0; i < std::size(acts); i++)
             m.keys |= uint16_t(!still && acts[i]) << i;
         m.keys |= (ui::GetIO().KeyShift ? PlayMoment::Run : 0) | (down(ImGuiKey_Space) ? PlayMoment::Hold : 0) | (std::exchange(walkJump, false) ? PlayMoment::Jump : 0) | (std::exchange(walkSkip, false) ? PlayMoment::Skip : 0);
-        if (hasPartner(level))
-            parts->partner(still || automated ? Partner{} : pads.poll());
+        if (const auto others = partnersOf(level))
+            parts->partners(still || automated ? Partners{} : pads.poll(others, level.plane != Plane::None));
         const auto [side, up] = playMoment({*sim, *parts, *walker, flatWalker ? &*flatWalker : nullptr, walkVelocity, walkStart}, m, dt);
         walkYaw += side, walkPitch = std::clamp(walkPitch + up, -1.45f, 1.45f);
         if (playRecord) {
@@ -1509,8 +1509,7 @@
                                  togglePlay();
                              } else if (a[0] == "check" && a.size() > 1) {
                                  const auto path = projectRoot() / "Playtests" / (std::string(a[1]) + ".play");
-                                 checkPlayFile(path);
-                                 print("{}: {}", a[1], playResults[path.string()].empty() ? "the same" : playResults[path.string()]);
+                                 checkPlayFile(path); // The console shows what it finds.
                              } else if (a[0] == "check")
                                  checkPlays(), print("{}", message);
                              else

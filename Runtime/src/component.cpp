@@ -102,7 +102,10 @@ struct Press : Behaviour {
         const bool can = shares ? world->use(act, words, far) : fresh && close;
         if (close && !shares && !words.empty())
             world->hint(act, words, FLT_MAX); // One at an object goes before one for everywhere.
-        if (bool on = stay ? sent != can : can || (sent && down); on != sent)
+        bool holds = down;
+        for (size_t i = 0; i < Partners{}.size(); i++)
+            holds |= world->partner(i).acts[size_t(act)];
+        if (bool on = stay ? sent != can : can || (sent && holds); on != sent)
             world->send(channel, sent = on);
     }
     std::vector<float> save() const override { return {stay && sent ? 1.f : 0.f}; }
@@ -630,10 +633,78 @@ struct Cord : Behaviour {
     Particles now;
     std::map<size_t, SoftBody> ropes; // By joint, when they bend.
     static constexpr uint32_t pieces = 24;
+    std::map<size_t, std::pair<Vec3, Vec3>> before; // By joint: where its ends were, when it goes around corners.
     explicit Cord(const Component& c) : settings(c) {}
+    // What stands still between two places: from a, where the line goes in.
+    std::optional<Physics::Hit> wall(Vec3 a, Vec3 b, int to) const {
+        const float far = length(b - a);
+        if (far < .02f)
+            return {};
+        auto hit = world->physics().raycast(a, (b - a) * (1 / far), far - .01f, 0xffff, self);
+        return hit && int(hit->object) != to && world->object(hit->object).body == Body::Fixed ? hit : std::nullopt;
+    }
+    void corners() {
+        for (auto& end : world->physics().joints()) {
+            if (end.object != self || world->object(self).joints[end.joint].type != BodyJoint::Type::Rope)
+                continue;
+            const int to = world->object(self).joints[end.joint].to;
+            auto bends = end.bends;
+            auto& was = before.try_emplace(end.joint, end.on, end.other).first->second;
+            for (bool last : {false, true}) { // The two pieces at its ends move. Those between corners do not.
+                auto line = [&](float t) {
+                    const Vec3 on = mix(was.first, end.on, t), other = mix(was.second, end.other, t);
+                    return bends.empty() ? std::pair{on, other} : last ? std::pair{bends.back(), other} : std::pair{on, bends.front()};
+                };
+                const auto [a, b] = line(1);
+                const auto [c, e] = line(0);
+                if (bends.size() < 16 && wall(a, b, to) && !wall(c, e, to)) {
+                    float open = 0, shut = 1; // The moment that it comes to the corner.
+                    for (int i = 0; i < 12; i++) {
+                        const float t = (open + shut) / 2;
+                        const auto [p, q] = line(t);
+                        (wall(p, q, to) ? shut : open) = t;
+                    }
+                    const auto [p, q] = line(shut);
+                    const auto [u, v] = line(open);
+                    const auto hit = wall(p, q, to);
+                    const Vec3 way = unit(v - u), beside = u + way * dot(hit->point - u, way);
+                    bends.insert(last ? bends.end() : bends.begin(), beside + unit(beside - hit->point, hit->normal) * .02f);
+                }
+                if (!bends.empty()) { // Straight again when nothing is between the two places beside a corner, and inside the bend.
+                    const size_t at = last ? bends.size() - 1 : 0;
+                    const Vec3 left = at ? bends[at - 1] : end.on, right = at + 1 < bends.size() ? bends[at + 1] : end.other;
+                    if (!wall(left, right, to) && std::ranges::none_of(std::array{.25f, .5f, .75f}, [&](float t) { return wall(bends[at], mix(left, right, t), to).has_value(); }))
+                        bends.erase(bends.begin() + ptrdiff_t(at));
+                }
+            }
+            was = {end.on, end.other};
+            if (bends.size() != end.bends.size() || !std::ranges::equal(bends, end.bends, [](Vec3 a, Vec3 b) { return length(a - b) < 1e-6f; }))
+                world->physics().bend(self, end.joint, bends);
+        }
+    }
+    std::vector<float> save() const override {
+        std::vector<float> out;
+        for (auto& end : world->physics().joints())
+            if (end.object == self)
+                for (auto& p : end.bends)
+                    out.insert(out.end(), {float(end.joint), p.x, p.y, p.z});
+        return out;
+    }
+    void load(const std::vector<float>& v) override {
+        std::map<size_t, std::vector<Vec3>> all;
+        for (size_t i = 0; i + 3 < v.size(); i += 4)
+            all[size_t(v[i])].push_back({v[i + 1], v[i + 2], v[i + 3]});
+        for (auto& [joint, bends] : all)
+            if (joint < world->object(self).joints.size() && world->object(self).joints[joint].type == BodyJoint::Type::Rope)
+                world->physics().bend(self, joint, bends);
+        before.clear();
+    }
     void update(float dt) override {
-        if (settings.values.at("bend") <= 0 || world->plane() != Plane::None)
+        const float bend = settings.values.at("bend");
+        if (bend <= 0 || world->plane() != Plane::None)
             return;
+        if (bend > 1)
+            return corners();
         std::set<size_t> there;
         for (auto& end : world->physics().joints()) {
             if (end.object != self)
@@ -672,7 +743,11 @@ struct Cord : Behaviour {
         now.all.clear();
         for (auto& end : world->physics().joints()) // Not those that Break has removed.
             if (auto& j = world->object(end.object).joints[end.joint]; end.object == self && j.type == BodyJoint::Type::Rope) {
-                auto one = cord(settings, end.on, end.other, world->plane() == Plane::Above ? 0 : length(j.rope));
+                auto one = end.bends.empty() ? cord(settings, end.on, end.other, world->plane() == Plane::Above ? 0 : length(j.rope)) : cord(settings, end.on, end.bends[0], 0);
+                for (size_t k = 0; k < end.bends.size(); k++) {
+                    const auto more = cord(settings, end.bends[k], k + 1 < end.bends.size() ? end.bends[k + 1] : end.other, 0);
+                    one.all.insert(one.all.end(), more.all.begin(), more.all.end());
+                }
                 if (auto it = ropes.find(end.joint); it != ropes.end()) {
                     const auto points = it->second.points();
                     for (size_t k = 0; k < pieces && k < one.all.size(); k++)
@@ -1058,7 +1133,7 @@ std::vector<ComponentType>& types() {
          "Draws the ropes of this object. A rope that is longer than the way hangs down",
          {{"width", .04f, .005f, 2, false, "Meters across"},
           {"red", .35f, 0, 1, false, "Its color"}, {"green", .24f, 0, 1, false, "Its color"}, {"blue", .13f, 0, 1, false, "Its color"},
-          {"bend", 0, 0, 1, true, "While it plays it swings, and lies over what is in its way. It pulls straight, also around a corner"}},
+          {"bend", 0, 0, 2, true, "Swings: it lies over what is in its way, but pulls straight. Around corners: it pulls around walls and beams that stand still", "Straight\0Swings\0Around corners\0"}},
          Needs::Joined,
          makeBehaviour<Cord>},
         {"Break",
@@ -1342,8 +1417,11 @@ struct Components::Data {
         std::string type;
         size_t object;
         std::unique_ptr<Behaviour> code; // Null after an error.
+        size_t born;                     // Rising in the list.
     };
     std::vector<Part> parts;
+    size_t births = 0;
+    std::map<size_t, size_t> born; // Objects that came later than the level.
     std::vector<std::vector<size_t>> of; // Parts of each object.
     std::shared_ptr<Navigation> walks = std::make_shared<Navigation>();
     std::shared_ptr<Minds> minds = std::make_shared<Minds>();
@@ -1454,9 +1532,9 @@ struct Components::Data {
     std::map<size_t, float> voices;
     std::map<std::string, float> kept;
     struct { // By remember().
-        std::vector<std::vector<float>> parts;
+        std::map<size_t, std::vector<float>> parts;
         std::map<size_t, Transform> moved;
-        std::set<size_t> hidden;
+        std::set<size_t> hidden, made, gone, leaving; // made and gone: since the last call.
         std::map<std::string, float> kept;
         bool any = false;
     } known;
@@ -1486,12 +1564,13 @@ struct Components::Data {
         float distance = INFINITY;
         size_t by = SIZE_MAX;
     };
-    std::array<std::array<Claim, size_t(Act::Count)>, 2> claims, claimed; // Who wants a key, by player and Act. claimed: in the last step.
-    std::optional<Second> second;
-    Partner partner;
-    Moved moved;
-    bool theirs = false; // The second player touches something: what it asks is for that one.
-    std::array<bool, size_t(Act::Count)> before = [] { std::array<bool, size_t(Act::Count)> all; all.fill(true); return all; }(), partnerBefore = before; // The keys of the last step. A key that is down when the level begins does nothing.
+    std::array<std::array<Claim, size_t(Act::Count)>, 4> claims, claimed; // Who wants a key, by player and Act. claimed: in the last step.
+    std::vector<Second> others;
+    std::vector<Vec3> players;
+    Partners partners, partnersBefore = [] { Partners all; for (auto& p : all) p.acts.fill(true); return all; }();
+    std::array<Moved, 3> moved;
+    size_t theirs = 0; // The second player or a later one, from 1, touches something: what it asks is for that one.
+    std::array<bool, size_t(Act::Count)> before = [] { std::array<bool, size_t(Act::Count)> all; all.fill(true); return all; }(); // The keys of the last step. A key that is down when the level begins does nothing.
     std::vector<Control> hintParts;
     struct Hit {
         size_t who;
@@ -1539,12 +1618,13 @@ struct Components::Data {
         auto& c = *camera;
         const Vec3 ahead = unit(c.target - c.eye), right = unit(cross(c.up, ahead)), up = cross(ahead, right);
         const float high = c.ortho > 0 ? c.ortho / 2 : std::tan(c.fov * pi / 360);
-        // With a second player, this one has only the left or the upper half.
-        const int half = second && second->split < 2 && !flat && level.plane == Plane::None ? second->split : 2;
-        const float whole = half == 0 ? aspect * 2 : half == 1 ? aspect / 2 : aspect;
+        // With more players, this one has only the left half, the upper half or a quarter.
+        const bool divided = !others.empty() && others[0].split < 2 && !flat && level.plane == Plane::None;
+        const float wide = divided && (others.size() > 2 || others[0].split == 0) ? .5f : 1.f, tall = divided && (others.size() > 2 || others[0].split == 1) ? .5f : 1.f;
+        const float whole = aspect * tall / wide;
         const float allAcross = std::max(1280.f, 720 * whole), allDown = std::max(720.f, 1280 / whole); // The units of the picture, see Canvas.
-        const float across = half == 0 ? allAcross / 2 : allAcross, down = half == 1 ? allDown / 2 : allDown;
-        const Vec3 off{half == 0 ? -across / 2 : 0, half == 1 ? -down / 2 : 0, 0};
+        const float across = allAcross * wide, down = allDown * tall;
+        const Vec3 off{(across - allAcross) / 2, (down - allDown) / 2, 0};
         markParts.push_back(part("Canvas", "", {{"order", -30}}));
         for (auto& m : marks) {
             const auto way = m.at - c.eye;
@@ -1683,6 +1763,7 @@ void Components::add(const std::vector<size_t>& at, const Level& source, const M
     d.of.resize(level.objects.size());
     const size_t first = d.parts.size();
     for (auto i : at) {
+        d.born[i] = ++d.births;
         for (auto& c : level.objects.at(i).components) {
             auto problem = componentProblem(level.objects[i], c);
             Component full = c;
@@ -1707,7 +1788,7 @@ void Components::add(const std::vector<size_t>& at, const Level& source, const M
             else
                 code->world = this, code->self = i, code->slot = size_t(&c - level.objects[i].components.data());
             d.of[i].push_back(d.parts.size());
-            d.parts.push_back({c.type, i, std::move(code)});
+            d.parts.push_back({c.type, i, std::move(code), ++d.births});
         }
     }
     for (auto i : at)
@@ -1749,6 +1830,9 @@ void Components::add(const std::vector<size_t>& at, const Level& source, const M
         d.owed.push_back({4, memory->sent});
     }
     d.findHidden();
+    for (auto i : at) // So it came, and undo() leaves it.
+        if (d.known.any && d.off.contains(i))
+            d.known.hidden.insert(i);
     if (!d.rigs.empty())
         releaseImports();
 }
@@ -1760,18 +1844,18 @@ Components::Change Components::remember() {
     for (size_t i = 0; i < d.level.objects.size() && first; i++) // Where they are before they move.
         if (auto& o = d.level.objects[i]; o.body == Body::None || (o.body == Body::Fixed && d.physics.canMove(i)))
             k.moved.emplace(i, o.transform);
-    k.parts.resize(d.parts.size());
+    out.born = d.births, out.gone.assign(k.gone.begin(), k.gone.end()), k.gone.clear();
     const auto runs = d.runs;
-    for (size_t i = 0; i < d.parts.size(); i++) {
+    for (auto& p : d.parts) {
         std::vector<float> now;
-        d.run(d.parts[i], [&](Behaviour& b) {
+        d.run(p, [&](Behaviour& b) {
             if (!b.control()) // Menus are of the player, not of the time.
                 now = b.save();
         });
-        if (now != k.parts[i]) {
-            if (!first && !k.parts[i].empty())
-                out.parts.emplace_back(i, std::move(k.parts[i]));
-            k.parts[i] = std::move(now);
+        if (auto& was = k.parts[p.born]; now != was) {
+            if (!first && !was.empty())
+                out.parts.emplace_back(p.born, std::move(was));
+            was = std::move(now);
         }
     }
     d.runs = runs;
@@ -1779,6 +1863,9 @@ Components::Change Components::remember() {
         if (const auto& t = d.level.objects[i].transform; d.level.objects[i].body != Body::Dynamic)
             if (auto [it, fresh] = k.moved.try_emplace(i, t); !fresh && std::memcmp(&it->second, &t, sizeof(t)))
                 out.moved.emplace_back(i, std::exchange(it->second, t));
+    for (auto i : std::exchange(k.made, {})) // Before it was there, nobody saw it.
+        if (!d.off.contains(i))
+            k.hidden.insert(i);
     if (k.hidden != d.off) {
         for (auto i : d.off)
             if (!first && !k.hidden.contains(i))
@@ -1806,18 +1893,20 @@ void Components::undo(const Change& change, int channel) {
     auto& k = d.known;
     const auto runs = d.runs;
     for (auto& [i, values] : change.parts)
-        if (i < d.parts.size() && !(channel && sends(d.parts[i].object, channel)))
-            d.run(d.parts[i], [&](Behaviour& b) { b.load(values); }), k.parts[i] = values;
+        if (auto p = std::ranges::lower_bound(d.parts, i, {}, &Data::Part::born); p != d.parts.end() && p->born == i && !(channel && sends(p->object, channel)))
+            d.run(*p, [&](Behaviour& b) { b.load(values); }), k.parts[i] = values;
     d.runs = runs;
+    for (auto i : change.gone)
+        k.leaving.erase(i);
     for (auto& [i, t] : change.moved)
-        if (i < d.level.objects.size()) {
+        if (lived(i, change)) {
             const auto now = d.level.objects[i].transform.scale;
             if (now.x != t.scale.x || now.y != t.scale.y || now.z != t.scale.z)
                 resize(i, t.scale);
             move(i, t.position, t.rotation), k.moved[i] = d.level.objects[i].transform;
         }
     for (auto& [i, hide] : change.hidden)
-        if (i < d.level.objects.size())
+        if (lived(i, change))
             show(i, !hide), hide ? void(k.hidden.insert(i)) : void(k.hidden.erase(i));
     for (auto& [name, value] : change.kept)
         if (value)
@@ -1825,6 +1914,16 @@ void Components::undo(const Change& change, int channel) {
         else
             d.kept.erase(name), k.kept.erase(name);
 }
+void Components::forget(const Change& change) {
+    for (auto i : change.gone)
+        if (data->known.leaving.erase(i))
+            data->discarded.insert(i);
+}
+bool Components::lived(size_t object, const Change& change) const {
+    const auto it = data->born.find(object);
+    return object < data->level.objects.size() && (it == data->born.end() || it->second <= change.born);
+}
+bool Components::leaving(size_t object) const { return data->known.leaving.contains(object); }
 Components::Memory Components::memory(const std::vector<size_t>& at) {
     auto& d = *data;
     Memory out;
@@ -1865,12 +1964,16 @@ Components::Memory Components::remove(const std::vector<size_t>& at) {
     for (auto i : at) {
         d.moving.erase(i), d.off.erase(i), d.walkers.erase(i);
         d.sent.erase(i), d.motions.erase(i), d.covered.erase(i), d.rigs.erase(i), d.waiting.erase(i);
+        d.known.moved.erase(i), d.known.hidden.erase(i), d.known.made.erase(i), d.known.gone.erase(i), d.known.leaving.erase(i);
+        d.born[i] = ++d.births;
+        if (findComponent(d.level.objects[i], "Rewind")) // Nobody asks for the past any more.
+            d.discarded.merge(d.known.leaving), d.known = {};
         d.level.objects[i] = {.name = "(empty)", .model = ""};
     }
     std::erase_if(d.walked, [&](auto& p) { return gone.contains(p.first); });
     std::erase_if(d.heard, [&](auto& h) { return gone.contains(h.object); });
     std::erase_if(d.contacts, [&](auto& c) { return gone.contains(c.a) || gone.contains(c.b); });
-    std::erase_if(d.parts, [&](auto& p) { return gone.contains(p.object); });
+    std::erase_if(d.parts, [&](auto& p) { return gone.contains(p.object) && (d.known.parts.erase(p.born), true); });
     for (auto& list : d.of)
         list.clear();
     for (size_t k = 0; k < d.parts.size(); k++)
@@ -1918,11 +2021,11 @@ void Components::step(float dt, const Character* walker) {
     d.claimed = std::exchange(d.claims, {});
     d.pacing = std::exchange(d.paces, {});
     d.tints.clear(), d.marks.clear();
-    d.walker = walker, d.second.reset();
+    d.walker = walker;
     for (auto& [i, motion] : d.motions)
         motion.shapes.clear(), motion.plants.clear(), motion.turns.clear(), motion.reaches.clear();
     for (auto& p : d.parts) {
-        float times = 1;
+        float times = d.known.leaving.contains(p.object) ? 0.f : 1.f;
         if (!d.pacing.empty())
             if (auto it = d.pacing.find(p.object); it != d.pacing.end())
                 for (auto& one : it->second)
@@ -1943,7 +2046,7 @@ void Components::step(float dt, const Character* walker) {
         else if (h.who == player)
             for (auto& p : d.parts)
                 d.run(p, [&](Behaviour& b) { b.blocked(h.amount, h.from); });
-    d.slow = d.slowing, std::copy(std::begin(d.acts), std::end(d.acts), d.before.begin()), d.partnerBefore = d.partner.acts;
+    d.slow = d.slowing, std::copy(std::begin(d.acts), std::end(d.acts), d.before.begin()), d.partnersBefore = d.partners;
     d.walker = nullptr, d.skip = false;
     d.air.wet = std::clamp(d.air.wet + (d.air.rain > 0 ? dt * d.air.rain / 10 : -dt / 60), 0.f, std::max(d.air.wet, d.air.rain)); // Wet in 10 seconds, dry in 60.
     d.air.white = std::clamp(d.air.white + (d.air.snow > 0 ? dt * d.air.snow / 60 : d.air.rain > 0 ? -dt / 30 : -dt / 120), 0.f, std::max(d.air.white, d.air.snow)); // White in 60 seconds, gone in 120.
@@ -1973,20 +2076,26 @@ void Components::step(float dt, const Character* walker) {
     if (walker)
         for (auto i : walker->contactSlots())
             walked.insert(i);
-    const auto first = walked;
-    if (d.second && d.second->body) // For what they touch, both are the player. It begins with the one and ends with the last.
-        for (auto i : d.second->body->contactSlots())
-            walked.insert(i);
+    std::erase_if(d.others, [](auto& o) { return !o.body; }); // Gone. Until here, those of the last step count for what runs before them.
+    d.players.clear();
+    if (walker)
+        d.players.push_back(walker->feet() + Vec3{0, d.level.plane == Plane::Above ? 0 : walker->height() / 2, 0});
+    std::map<decltype(walked)::value_type, size_t> whose;
+    for (auto& o : d.others) { // For what they touch, all are the player. It begins with the first one and ends with the last.
+        d.players.push_back(o.middle);
+        for (auto i : o.body->contactSlots())
+            if (walked.insert(i).second)
+                whose[i] = o.number + 1;
+        o.body = nullptr;
+    }
     auto old = std::exchange(d.walked, walked);
     for (auto i : walked)
         if (!old.contains(i))
-            d.theirs = !first.contains(i), d.touch(i.first, player, true, i.second), d.hit(i.first, 1);
-    d.theirs = false;
+            d.theirs = whose.contains(i) ? whose[i] : 0, d.touch(i.first, player, true, i.second), d.hit(i.first, 1);
+    d.theirs = 0;
     for (auto i : old)
         if (!walked.contains(i))
             d.touch(i.first, player, false, i.second);
-    if (d.second)
-        d.second->body = nullptr;
     std::erase_if(d.owed, [&](auto& o) {
         if (--o.steps > 0)
             return false;
@@ -2023,10 +2132,10 @@ void Components::leave(const std::string& level, int start, bool stay) {
     if (!data->leaving)
         data->leaving = {level, start, stay};
 }
-void Components::sendBack() { (data->theirs ? data->moved.back : data->back) = true; }
+void Components::sendBack() { (data->theirs ? data->moved[data->theirs - 1].back : data->back) = true; }
 void Components::checkpoint(Vec3 feet) { data->checkpoint = feet; }
-void Components::place(Vec3 feet) { (data->theirs ? data->moved.place : data->placed) = feet; }
-void Components::launch(float height) { (data->theirs ? data->moved.launch : data->launched) = std::max(height, 0.f); }
+void Components::place(Vec3 feet) { (data->theirs ? data->moved[data->theirs - 1].place : data->placed) = feet; }
+void Components::launch(float height) { (data->theirs ? data->moved[data->theirs - 1].launch : data->launched) = std::max(height, 0.f); }
 void Components::stride(const Stride& how) { data->stride = how; }
 Stride Components::stride() const {
     auto &s = data->stride, &b = data->boost;
@@ -2123,7 +2232,10 @@ std::vector<Components::Wish> Components::wishes() { return std::exchange(data->
 bool Components::wishing() const { return !data->wishes.empty(); }
 void Components::discard(size_t index) {
     show(index, false);
-    data->discarded.insert(index);
+    if (auto& k = data->known; !k.any)
+        data->discarded.insert(index);
+    else if (k.leaving.insert(index).second)
+        k.gone.insert(index);
 }
 std::set<size_t> Components::discarded() { return std::exchange(data->discarded, {}); }
 void Components::speak(std::shared_ptr<const Words> words) { data->words = std::move(words); }
@@ -2134,6 +2246,8 @@ std::string Components::say(const std::string& words) const {
     return words;
 }
 void Components::made(const Wish& wish, size_t object) {
+    if (data->known.any)
+        data->known.made.insert(object);
     data->run(data->parts.at(wish.part), [&](Behaviour& b) { b.made(object); });
 }
 void Components::tint(size_t object, const Tint& how) { data->tints.insert_or_assign(object, how); }
@@ -2209,13 +2323,19 @@ bool Components::use(Act act, const std::string& words, float distance) {
     const auto k = size_t(act);
     const auto at = position(self);
     // The nearer player has it, and with the same distance both.
-    const float mine = walker() ? length(middle() - at) : 0, theirs = data->second ? length(data->second->middle - at) : INFINITY;
-    for (size_t who = 0; who < 2; who++)
-        if (auto& claim = data->claims[who][k]; (who ? theirs <= mine : mine <= theirs) && distance < claim.distance)
+    std::array<float, 4> far{walker() ? length(middle() - at) : 0, INFINITY, INFINITY, INFINITY};
+    for (auto& o : data->others)
+        far[o.number + 1] = length(o.middle - at);
+    const float least = *std::ranges::min_element(far);
+    for (size_t who = 0; who < far.size(); who++)
+        if (auto& claim = data->claims[who][k]; far[who] <= least && distance < claim.distance)
             claim = {distance, self};
     if (!words.empty())
         hint(act, words, distance);
-    return used(act) == self || (data->partner.acts[k] && !data->partnerBefore[k] && data->claimed[1][k].by == self);
+    bool theirs = false;
+    for (size_t i = 0; i < data->partners.size(); i++)
+        theirs |= data->partners[i].acts[k] && !data->partnersBefore[i].acts[k] && data->claimed[i + 1][k].by == self;
+    return theirs || used(act) == self;
 }
 std::optional<size_t> Components::used(Act act) const {
     const auto k = size_t(act);
@@ -2641,16 +2761,20 @@ const FlatView& Components::look() const {
     static const FlatView none;
     return data->flat ? *data->flat : none;
 }
-const std::optional<Components::Second>& Components::second() const { return data->second; }
-void Components::second(std::optional<Second> who) { data->second = std::move(who); }
-bool Components::splits() const { return data->second && data->second->split < 2 && plane() == Plane::None && !(data->film && data->film->camera) && !eye(); }
-void Components::partner(const Partner& input) { data->partner = input; }
-const Partner& Components::partner() const { return data->partner; }
-Components::Moved Components::moved() { return std::exchange(data->moved, {}); }
+const std::vector<Components::Second>& Components::others() const { return data->others; }
+void Components::other(const Second& who) {
+    auto at = std::ranges::lower_bound(data->others, who.number, {}, &Second::number);
+    at != data->others.end() && at->number == who.number ? void(*at = who) : void(data->others.insert(at, who));
+}
+std::vector<Vec3> Components::players() const { return data->players; }
+bool Components::splits() const { return !data->others.empty() && data->others[0].split < 2 && plane() == Plane::None && !(data->film && data->film->camera) && !eye(); }
+void Components::partners(const Partners& input) { data->partners = input; }
+const Partner& Components::partner(size_t number) const { return data->partners.at(number); }
+Components::Moved Components::moved(size_t number) { return std::exchange(data->moved.at(number), {}); }
 float Components::nearest(Vec3 at) const {
     float out = walker() ? length(middle() - at) : 1e9f;
-    if (data->second)
-        out = std::min(out, length(data->second->middle - at));
+    for (auto& o : data->others)
+        out = std::min(out, length(o.middle - at));
     return out;
 }
 const Level& Components::level() const { return data->level; }

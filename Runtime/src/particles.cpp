@@ -3,8 +3,8 @@
 #include <engine/component.hpp>
 #include <engine/math.hpp>
 namespace engine {
-constexpr int trailPoints = 8;
-static float trailStep(float trail) { return std::max(trail / trailPoints, 1 / 60.f); }
+static size_t trailPoints(float trail) { return size_t(std::clamp(trail * 16, 8.f, 48.f)); } // So a long one bends as smoothly as a short one.
+static float trailStep(float trail) { return std::max(trail / float(trailPoints(trail)), 1 / 60.f); }
 Emitter::Emitter(const Component& c, unsigned seed) : random(seed + 1) {
     auto get = [&](const char* name) { return c.values.at(name); };
     rate = get("rate"), burst = int(get("burst")), life = get("life"), speed = get("speed"), cone = get("cone") * pi / 180, radius = get("radius");
@@ -37,7 +37,7 @@ void Emitter::step(float dt, const Matrix& pose, bool on, const Wall& wall) {
         p.angle += p.turn * dt;
         if (trail > 0 && (p.since += dt) >= trailStep(trail)) {
             p.since = std::fmod(p.since, trailStep(trail));
-            if (p.been.size() > trailPoints)
+            if (p.been.size() > trailPoints(trail))
                 p.been.pop_back();
             p.been.insert(p.been.begin(), p.position - p.velocity * p.since);
         }

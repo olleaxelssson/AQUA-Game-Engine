@@ -31,6 +31,7 @@
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/GroupFilterTable.h>
 #include <Jolt/Physics/Constraints/DistanceConstraint.h>
+#include <Jolt/Physics/Constraints/PulleyConstraint.h>
 #include <Jolt/Physics/Constraints/FixedConstraint.h>
 #include <Jolt/Physics/Constraints/HingeConstraint.h>
 #include <Jolt/Physics/Constraints/PointConstraint.h>
@@ -427,6 +428,7 @@ struct Physics::Data {
     struct Link {
         size_t object, joint;
         JPH::Ref<JPH::TwoBodyConstraint> constraint;
+        std::vector<Vec3> bends;
     };
     std::vector<Link> links;
     std::set<size_t> driven; // Fixed objects without components that a .brain file moves.
@@ -570,7 +572,9 @@ Physics::Physics(const Level& level) {
     data = std::make_unique<Data>();
     auto& d = *data;
     d.layers.ConfigureLayer(JPH::BroadPhaseLayer(0), 0xffff, 0);
-    d.system.Init(maxObjects + 1024, 0, 16 * maxObjects, 8 * maxObjects, // Bodies, mutexes, pairs, contacts: a box between others has 13 pairs.
+    // Bodies, mutexes, pairs, contacts: a box between others has 13 pairs.
+    // shortcut: enough for 8,192 bodies that move and touch. Each further one costs 5 kB in every level, so raise it when a game needs that.
+    d.system.Init(maxObjects + 1024, 0, 16 * 8192, 8 * 8192,
                   d.layers, d.broad, d.pairs);
     d.system.SetContactListener(&d.listener), d.system.SetSoftBodyContactListener(&d.listener);
     std::vector<size_t> all(level.objects.size());
@@ -705,7 +709,7 @@ void Physics::add(const std::vector<size_t>& at, const Level& level, const Shape
                 s.mMaxDistance = j(link.rope).Length();
                 create(s);
             }
-            d.links.push_back({i, k, made});
+            d.links.push_back({i, k, made, {}});
             d.system.AddConstraint(made);
         }
 }
@@ -1027,9 +1031,37 @@ std::vector<Physics::JointEnds> Physics::joints() const {
             return Vec3{float(p.GetX()), float(p.GetY()), float(p.GetZ())};
         };
         auto& c = *l.constraint;
-        out.push_back({l.object, l.joint, end(*c.GetBody2(), c.GetConstraintToBody2Matrix()), end(*c.GetBody1(), c.GetConstraintToBody1Matrix())});
+        out.push_back({l.object, l.joint, end(*c.GetBody2(), c.GetConstraintToBody2Matrix()), end(*c.GetBody1(), c.GetConstraintToBody1Matrix()), l.bends});
     }
     return out;
+}
+void Physics::bend(size_t object, size_t joint, std::vector<Vec3> places) {
+    auto& d = *data;
+    const auto l = std::ranges::find_if(d.links, [&](auto& l) { return l.object == object && l.joint == joint; });
+    if (l == d.links.end() || d.level.objects[object].joints[joint].type != BodyJoint::Type::Rope)
+        throw std::invalid_argument("Only a rope can bend");
+    auto &other = *l->constraint->GetBody1(), &self = *l->constraint->GetBody2();
+    const auto at = [](const JPH::Body& b, const JPH::Mat44& local) { return b.GetCenterOfMassTransform() * local.GetTranslation(); };
+    const auto a = at(other, l->constraint->GetConstraintToBody1Matrix()), b = at(self, l->constraint->GetConstraintToBody2Matrix());
+    float whole = j(d.level.objects[object].joints[joint].rope).Length();
+    JPH::Ref<JPH::TwoBodyConstraint> made;
+    if (places.empty()) {
+        JPH::DistanceConstraintSettings s;
+        s.mPoint1 = a, s.mPoint2 = b, s.mMinDistance = 0, s.mMaxDistance = whole;
+        made = s.Create(other, self);
+    } else {
+        for (size_t k = 1; k < places.size(); k++)
+            whole -= length(places[k] - places[k - 1]);
+        JPH::PulleyConstraintSettings s;
+        s.mBodyPoint1 = a, s.mBodyPoint2 = b, s.mFixedPoint1 = j(places.back()), s.mFixedPoint2 = j(places.front());
+        s.mMinLength = 0, s.mMaxLength = std::max(whole, .01f);
+        made = s.Create(other, self);
+    }
+    // shortcut: a Spring on this rope is lost with its first corner. Keep its settings in Link when somebody needs both.
+    d.system.RemoveConstraint(l->constraint);
+    d.system.AddConstraint(made);
+    l->constraint = made, l->bends = std::move(places);
+    d.stir(*l);
 }
 void Physics::motor(size_t object, float turn, float slide, float force) {
     if (!std::isfinite(turn) || !std::isfinite(slide) || !(force >= 0))
@@ -1099,6 +1131,7 @@ float Physics::strain(size_t object) const {
         case JPH::EConstraintSubType::Point: pull = static_cast<JPH::PointConstraint&>(*l.constraint).GetTotalLambdaPosition().Length(); break;
         case JPH::EConstraintSubType::Hinge: pull = static_cast<JPH::HingeConstraint&>(*l.constraint).GetTotalLambdaPosition().Length(); break;
         case JPH::EConstraintSubType::Distance: pull = std::abs(static_cast<JPH::DistanceConstraint&>(*l.constraint).GetTotalLambdaPosition()); break;
+        case JPH::EConstraintSubType::Pulley: pull = std::abs(static_cast<JPH::PulleyConstraint&>(*l.constraint).GetTotalLambdaPosition()); break;
         case JPH::EConstraintSubType::Slider: {
             auto& c = static_cast<JPH::SliderConstraint&>(*l.constraint);
             auto across = c.GetTotalLambdaPosition();

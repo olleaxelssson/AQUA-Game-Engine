@@ -270,7 +270,7 @@ void Regions::restore(const std::vector<Progress::Part>& parts) {
 std::pair<std::vector<int>, std::vector<size_t>> Regions::copies() const {
     std::pair<std::vector<int>, std::vector<size_t>> out;
     for (auto& c : data->copies)
-        if (size_t(c.root) < data->own)
+        if (size_t(c.root) < data->own && !data->parts.leaving(c.slots[0]))
             out.first.push_back(c.root), out.second.insert(out.second.end(), c.slots.begin(), c.slots.end());
     return out;
 }

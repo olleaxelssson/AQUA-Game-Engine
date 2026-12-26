@@ -438,7 +438,7 @@ struct Sprites {
 float sunHeight(float hour); // 1 at noon, 0 at 6 and 18, -1 at midnight.
 // A 2D level lies in the plane z = 0 and is seen along +Z. Dynamic bodies stay in it. Side: they fall down. Above: they do not fall.
 enum class Plane : uint8_t { None, Side, Above, Count };
-constexpr size_t maxObjects = 8192; // Of a level, and of a world with its loaded regions.
+constexpr size_t maxObjects = 32768; // Of a level, and of a world with its loaded regions.
 struct Level {
     std::vector<Object> objects;
     // The sun is the shadowed directional light. Its shadows use cascades out to shadowDistance.
@@ -680,8 +680,11 @@ class Physics {
     struct JointEnds {
         size_t object, joint; // The joint is objects[object].joints[joint].
         Vec3 on, other;       // The end on the object, and the end on the other body or the world.
+        std::vector<Vec3> bends; // Of a rope, see bend().
     };
     std::vector<JointEnds> joints() const;
+    // A rope goes through these places in the world, from the object on. So it pulls around a corner. None: straight.
+    void bend(size_t object, size_t joint, std::vector<Vec3> places);
     // These act on all joints that the object itself has.
     // Hinges turn with `turn` radians and sliders move with `slide` meters each second, along the axis, and hold still at 0.
     // force: the most that the motor can do, in newton meters for a hinge and newton for a slider.

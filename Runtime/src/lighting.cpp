@@ -572,6 +572,7 @@ struct Lighting::Data : Kept {
     int roof = -1;          // The map for rain.
     std::vector<bool> shown; // Objects that are visible, with their parents.
     std::vector<std::pair<size_t, const Component*>> water, decals, mists, glass; // Of those, in view. They are drawn over the scene.
+    std::span<const std::pair<size_t, const Component*>> glassNow; // The part of `glass` that Mode::Glass draws.
     std::vector<std::pair<size_t, const Component*>> panes; // All glass that the sun shines through, and the map of what it leaves of the light.
     bgfx::FrameBufferHandle paneMap = BGFX_INVALID_HANDLE;   // Made at the first use.
     bool tinted = false;                                     // It is of this picture.
@@ -3004,8 +3005,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             return;
         }
         if (mode == Mode::Glass) {
-            std::ranges::sort(d.glass, std::greater{}, [&](auto& w) { return length(Vec3{poses[w.first].m[12], poses[w.first].m[13], poses[w.first].m[14]} - cam.eye); });
-            for (auto [i, c] : d.glass) {
+            for (auto [i, c] : d.glassNow) {
                 auto& o = level.objects[i];
                 auto& box = d.bounds.at(o.model);
                 Matrix inverse, normal;
@@ -3334,7 +3334,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             bgfx::submit(color, d.extra.at("sprite"));
             stats.draws++, stats.objects += count, stats.triangles += count * 2;
         }
-        // Particles, far ones first. shortcut: no shadow, and a hard line where they cut a surface without a prepass: SSAO off, or a flat view.
+        // Particles, far ones first. shortcut: a hard line where they cut a surface without a prepass: SSAO off, or a flat view.
         struct Far {
             float distance;
             const Particles* of;
@@ -3379,11 +3379,14 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             stats.dropped += uint32_t(copies.size()) - count;
             if (!count)
                 continue;
-            float sky[3];
-            const float direct[]{level.sunColor.r, level.sunColor.g, level.sunColor.b};
-            for (int i = 0; i < 3; i++)
-                sky[i] = d.sh[0][i] / 3.14159f * level.ambient + direct[i] * level.sunlight * .25f; // The sun shines through it.
-            vec4("u_tintMetal", sky[0], sky[1], sky[2], 0);
+            const float sky = level.ambient / 3.14159f, direct = level.sunlight * .25f; // The sun shines through it.
+            vec4("u_tintMetal", d.sh[0][0] * sky, d.sh[0][1] * sky, d.sh[0][2] * sky, 0);
+            vec4("u_sunColor", level.sunColor.r * direct, level.sunColor.g * direct, level.sunColor.b * direct, 0);
+            bgfx::setUniform(u.at("u_cascadeVP"), d.cascadeVP, 3);
+            vec4("u_cascade", d.splits[0], d.splits[1], d.splits[2], level.shadows && level.sunlight > 0 && linear ? 1.f : 0.f);
+            vec4("u_camForward", forward.x, forward.y, forward.z, 0);
+            vec4("u_shadowInfo", caps->originBottomLeft ? 1.f : -1.f, caps->homogeneousDepth ? 1.f : 0.f, 0, 1.f / resolution);
+            bgfx::setTexture(1, u.at("s_depth"), bgfx::getTexture(d.shadow));
             vec4("u_eyeRough", cam.eye.x, cam.eye.y, cam.eye.z, 0);
             const bool soft = behind != UINT16_MAX && !of.cord;
             vec4("u_drop", 0, of.cord ? 2.f : of.texture.empty() ? 0.f : 1.f, soft, caps->homogeneousDepth);
@@ -3714,15 +3717,68 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
     if (!raw && !d.glass.empty()) {
         if (!copied)
             copyDepth();
-        auto behind = g.create("Behind the glass", {w, h, F::RGBA16F});
-        g.pass("Behind the glass", {hdr}, {behind}, [&](const FrameGraph::Context& c) {
-            vec4("u_tintMetal", 1, 1, 1, 0);
-            screen(c, "Behind the glass", "same", w, h, {hdr}, {w, h});
-        });
-        g.pass("Glass", {atlas, lamps, *copied, behind, hdr, depth}, {hdr, depth}, [&, behind](const FrameGraph::Context& c) {
-            const auto over = drawColor(level, poses, cam, w, h, c.view, false, true, c.framebuffer, Mode::Glass, UINT16_MAX, c.texture(behind), c.texture(*copied));
-            stats.draws += over.draws, stats.triangles += over.triangles;
-        });
+        // Far ones first. One that is before another in the picture needs a new copy of it, with that one in it.
+        auto away = [&](const std::pair<size_t, const Component*>& p) { // To the nearest place of its box: the middle of a large pane says little.
+            const auto& box = d.bounds.at(level.objects[p.first].model);
+            Matrix inverse;
+            bx::mtxInverse(inverse.m, poses[p.first].m);
+            auto at = bx::mul(vec(cam.eye), inverse.m);
+            for (int k = 0; k < 3; k++)
+                (&at.x)[k] = std::clamp((&at.x)[k], box.center[k] - box.extent[k], box.center[k] + box.extent[k]);
+            return bx::length(bx::sub(bx::mul(at, poses[p.first].m), vec(cam.eye)));
+        };
+        std::ranges::sort(d.glass, std::greater{}, away);
+        Matrix look, lens0, both;
+        bx::mtxLookAt(look.m, vec(cam.eye), vec(cam.target), vec(cam.up));
+        lens(lens0.m, cam, float(w) / h, bgfx::getCaps()->homogeneousDepth);
+        bx::mtxMul(both.m, look.m, lens0.m);
+        std::vector<std::array<float, 4>> spots; // Left, low, right, high of each.
+        std::vector<std::pair<size_t, const Component*>> ordered;
+        std::vector<size_t> ends;
+        constexpr size_t mostLayers = 4; // Each copies the whole picture.
+        std::vector<size_t> layer;
+        for (auto [i, c] : d.glass) {
+            const auto& box = d.bounds.at(level.objects[i].model);
+            std::array<float, 4> spot{INFINITY, INFINITY, -INFINITY, -INFINITY};
+            for (int k = 0; k < 8; k++) {
+                const auto world = bx::mul(bx::Vec3{box.center[0] + (k & 1 ? 1 : -1) * box.extent[0], box.center[1] + (k & 2 ? 1 : -1) * box.extent[1], box.center[2] + (k & 4 ? 1 : -1) * box.extent[2]}, poses[i].m);
+                const float in[]{world.x, world.y, world.z, 1};
+                float out[4];
+                bx::vec4MulMtx(out, in, both.m);
+                if (out[3] < .01f) { // Behind the eye: anywhere.
+                    spot = {-INFINITY, -INFINITY, INFINITY, INFINITY};
+                    break;
+                }
+                const float x = out[0] / out[3], y = out[1] / out[3];
+                spot = {std::min(spot[0], x), std::min(spot[1], y), std::max(spot[2], x), std::max(spot[3], y)};
+            }
+            size_t at = 0;
+            for (size_t k = 0; k < spots.size(); k++)
+                if (auto& o = spots[k]; o[0] < spot[2] && spot[0] < o[2] && o[1] < spot[3] && spot[1] < o[3])
+                    at = std::max(at, layer[k] + 1);
+            spots.push_back(spot), layer.push_back(at);
+        }
+        const size_t deepest = std::ranges::max(layer);
+        for (size_t l = deepest >= mostLayers ? deepest - mostLayers + 1 : 0; l <= deepest; l++) { // Of more, the farthest ones go together.
+            for (size_t k = 0; k < layer.size(); k++)
+                if (layer[k] == l || (ends.empty() && layer[k] < l))
+                    ordered.push_back(d.glass[k]);
+            ends.push_back(ordered.size());
+        }
+        d.glass = std::move(ordered);
+        for (size_t l = 0; l < ends.size(); l++) {
+            const size_t from = l ? ends[l - 1] : 0, count = ends[l] - from;
+            auto behind = g.create("Behind the glass", {w, h, F::RGBA16F});
+            g.pass("Behind the glass", {hdr}, {behind}, [&, hdr](const FrameGraph::Context& c) {
+                vec4("u_tintMetal", 1, 1, 1, 0);
+                screen(c, "Behind the glass", "same", w, h, {hdr}, {w, h});
+            });
+            g.pass("Glass", {atlas, lamps, *copied, behind, hdr, depth}, {hdr, depth}, [&, behind, from, count](const FrameGraph::Context& c) {
+                d.glassNow = std::span(d.glass).subspan(from, count);
+                const auto over = drawColor(level, poses, cam, w, h, c.view, false, true, c.framebuffer, Mode::Glass, UINT16_MAX, c.texture(behind), c.texture(*copied));
+                stats.draws += over.draws, stats.triangles += over.triangles;
+            });
+        }
     }
     auto shown = hdr;
     // What moves by itself: how far each of its pixels went in the picture.

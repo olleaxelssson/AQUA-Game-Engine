@@ -69,7 +69,7 @@ To use a key and not a plate, give an object **Press** in place of Switch, and t
 | Weather | Clouds, and rain or snow with a grey sky and fog | `rain`, `snow` and `clouds` from 0 to 1, `channel`, `fade` in seconds |
 | Storm | Lightning around the player. The flash lights the level, and the thunder comes later: the sound of this object, with **Same everywhere**. Make one with **Tools → Sound maker**. What it strikes is hurt, or burns when it has Fire. Use it together with Weather | `every` in seconds, `reach` in meters, `harm`, `bright`, `channel` |
 | Fire | The object can burn: flames, light and harm. The heat goes over to others near it that have Fire. Rain puts it out under the open sky. Burned, it is black | `burning`: 1 burns as play begins. `channel`, `tell`: a channel that is on while it burns, `seconds`, `spread` in meters, `warm`: seconds until a neighbor burns, `harm`, `gone` |
-| Rewind | Time goes back: all dynamic bodies and the player go the way that they came, while the key is down. After that they go on from there. Once in a level. With `all`, doors, switches, brains, health and kept numbers go back too, and stand still while the key is down. Menus, and an object that keeps the `channel` on, do not. Things that a script made or removed stay | `seconds`, `speed`, `all`, `key`, `channel`, `tell` |
+| Rewind | Time goes back: all dynamic bodies and the player go the way that they came, while the key is down. After that they go on from there. Once in a level. With `all`, doors, switches, brains, health and kept numbers go back too, and stand still while the key is down. Menus, and an object that keeps the `channel` on, do not. A thing that was made goes away, and a thing that a script removed comes back | `seconds`, `speed`, `all`, `key`, `channel`, `tell` |
 | Muffle | Walls make the sounds behind them quieter and dull. One object does it for the whole level | `through`: the volume behind a wall |
 | Lamp | A light that moves with the object. A Spot and a Sun shine along the blue axis of the object | `kind` (Point, Spot or Sun), color, `intensity`, `range` in meters, `angle` and `soft` for a Spot, `shadows`, `channel`, and `fade`: the seconds to go on or off with the channel. An object can have more than one |
 | Camera | The view of the game, along the blue axis of the object. It comes before the view of the player, and after a cutscene. In a 2D level, **Camera2D** has the view | `angle` in degrees from top to bottom, `on`, and `channel`: only while this channel is on. A Camera with a channel that is on takes the view from one without |
@@ -78,7 +78,7 @@ To use a key and not a plate, give an object **Press** in place of Switch, and t
 | Break | Lets go of the joints when the pull is too strong | `force` in newton. A thing that hangs still pulls with about 10 for each kilogram |
 | Particles | Smoke, sparks, water | See **Make particles** below |
 | JointDrive | Moves a Configurable joint to a place or keeps it at a speed | `axis` and `how`. `target` while `channel` is on, and `other` while it is off, in meters or degrees. `force`. See **Joints** in [Studio-developer.md](Studio-developer.md) |
-| Cord | Draws the Rope joints of its object. A rope that is longer than the way hangs down | `width` in meters, `red`, `green`, `blue`. With `bend` it swings while the game plays, and a slack rope lies on what is below it. A tight one goes straight, also through a corner |
+| Cord | Draws the Rope joints of its object. A rope that is longer than the way hangs down | `width` in meters, `red`, `green`, `blue`. `bend`: **Straight**, **Swings** (a slack rope lies on what is below it, and a tight one goes straight through a corner), or **Around corners** (it pulls around walls and beams that stand still, with the length that the joint has). Around corners is for 3D levels, and Spring stops working on a rope at its first corner |
 | Water | The box of the object is water with waves, foam at the shore and reflections. Dynamic bodies float in it. A player can swim in it with **WaterVolumeComponent** on the same object | `height` and `length` of the waves, `speed`, `clear`: meters that you can see into it, `foam`, `lift`: more than 1 lets things float, `drag`, `flow`: meters per second of a current that takes along things and the player, `turn`: where it goes. **Flow around things** in the Inspector draws a flow map: the current then goes around the ground and the things that stand in the water. You can also choose a PNG of your own: red is the way along the x of the object, green along its z, 128 is still, and the top of the picture is at +z |
 | Decal | Puts the material of the object on what is behind it, such as a stain or a sign. The object is the box that it reaches. It goes along the blue axis | `opacity` |
 | Road | A road through the children of the object, in their order. It lies on the terrain. **Level the ground** in the Inspector brings the terrain to the height of the road. With a Static body the road is solid, which a bridge needs | `width`, `loop`. `bridges`: the road goes straight over a valley, with sides and a deck, and **Level the ground** leaves the valley as it is |
@@ -86,19 +86,19 @@ To use a key and not a plate, give an object **Press** in place of Switch, and t
 | Cut | A door or a window: takes the shape of each child whose name begins with **Hole** out of this object, in the picture and in the physics. **Add a hole** in the Inspector makes a door. Move it and change its size as any object | The text is another name in place of **Hole** |
 | Blend | Melts the shapes inside this object into one, for rocks, caves, snow or a statue. Boxes, cylinders and balls count as they are, and other shapes as a ball of their size. A shape whose name begins with **Hole** takes away. The material is that of this object. With a Static body it is solid | `smooth`: meters over which they flow into each other, `rough` and `size`: bumps as on rock, `detail`, `tile` |
 | Stairs | Stairs in the box of the object. They go up along the blue axis, or wind around the middle. With a Static body one can walk on them | `step`: meters, `turn`: degrees, `full`: down to the ground, `rail`, `tile` |
-| Building | Floors, windows and a door in the box of the object. The front looks against the blue axis. **Add roof, glass and floors** in the Inspector makes objects inside it for them, each with its own material. With a Static body one can walk in and climb the stairs | `floor`: meters from floor to floor, `window`: meters from window to window, `wall`, `pitch` of the roof, `door`, `stairs`, `rail`: how high a railing is beside the stairs and around a flat roof, `round`: a tower with a cone or a flat roof, `tile`, `part` |
+| Building | Floors, windows and a door in the box of the object. The front looks against the blue axis. **Add roof, glass and floors** in the Inspector makes objects inside it for them, each with its own material. With a Static body one can walk in and climb the stairs | `floor`: meters from floor to floor, `window`: meters from window to window, `wall`, `pitch` of the roof, `door`, `stairs`, `rail`: how high a railing is beside the stairs and around a flat roof, `corner_x` and `corner_z`: the parts of the width and the depth that are missing at one corner, so that the plan is an L, `round`: a tower with a cone or a flat roof, `tile`, `part` |
 | Rooms | A dungeon in the box of the object: rooms with corridors, other ones for each `seed`. One can reach each room. **Add floor and ceiling** in the Inspector makes objects inside it for them. With a Static body one can walk in | `seed`, `rooms`, `smallest`, `largest`, `corridor`: in squares, `door`, `loops`: ways around, `square`: meters, `tile`, `part` |
 | Monitor | The front of the object shows what a camera sees, or is a mirror. Write the name of the object that looks | `kind`, `pixels`, `reach`, `channel` |
-| Driver | A Vehicle follows a Road by itself. It is slower in bends and stops behind what is in its way. Write the name of the Road | `speed`, `side`, `loop`, `stops`, `channel` |
-| SecondPlayer | A second player at the same screen. See **Let two people play** below | `split`, `distance`, `height`, `damage`, `reach` |
+| Driver | A Vehicle follows a Road by itself. It is slower in bends and stops behind what is in its way. Where two ways cross, the first one to come goes first. Write the name of the Road | `overtake`: meters to the left when it passes a slower one on a straight and free road, 0 for never, `speed`, `side`, `loop`, `stops`, `channel` |
+| SecondPlayer | A second player at the same screen. See **Let two to four people play** below | `split`, `distance`, `height`, `damage`, `reach` |
 | SoundGroup | The sounds of this object and of those below it get quieter or duller together, also while a channel is on | `volume`, `dull`, `channel`, `seconds` |
-| Glass | Light goes through the object, in its color. A rough one is frosted. It bends what is behind it. The light of the sun gets its color, so a red pane makes a red place on the floor. A picture on the glass does not count for that, and lamps go through without a color. Glass does not show other glass behind it | `clear`, `bend` |
+| Glass | Light goes through the object, in its color. A rough one is frosted. It bends what is behind it. The light of the sun gets its color, so a red pane makes a red place on the floor. A picture on the glass does not count for that, and lamps go through without a color. Glass shows other glass behind it, up to four panes deep | `clear`, `bend` |
 | Mist | Mist or smoke in the box of the object, in the color of its material. Lamps and the sun shine into it. The box does not show | `thick`: .05 for a hazy hall, .5 to see hardly anything. `uneven`, `drift` |
 | PhotoMode | The menu of the exported game gets **Photo mode**: a free camera while the game stands still. Once in a 3D level. See [Export.md](Export.md) | `distance`: meters that the camera can go away |
 | Row | A fence, a rail or a row of posts along a line through the children of the object. The model and the scale of the object are one piece. With a Static body it is solid | `spacing` in meters, `pieces`: posts with this space between them, or panels that go from one place to the next, `loop`, `ground`: the pieces stand on the terrain |
 | RoomLight | Light that bounces from wall to wall in the box of the object. Daylight comes in only through openings, and smooth things show the room and not the sky. Make the box as large as the room inside. The box does not show. The 4 nearest are in the picture. It follows doors and lamps after a moment | `spacing`: meters between the points that hold the light, `strength`, `reflections` |
 | Echo | A room, a cave or a church sounds like one while the player is in the box of the object. The box does not show. The smallest box counts. Sounds with **Same everywhere** have no echo | `seconds` until the echo is gone: .4 for a living room, 2 for a hall, 6 for a cathedral. `strength` |
-| Shatter | The object breaks into pieces that fall and roll. The object needs a body. A hit, damage (when it has no Health) or a channel breaks it. A hollow model breaks as if it was full | `pieces`, `hit`: meters per second that a hit needs, `again`: how many times a piece breaks into four when it hits something as fast as `hit`, `channel`, `burst`, `seconds` until the pieces go away |
+| Shatter | The object breaks into pieces that fall and roll. The object needs a body. A hit, damage (when it has no Health) or a channel breaks it. A model that is not convex breaks as if it was filled | `pieces`, `hit`: meters per second that a hit needs, `again`: how many times a piece breaks into four when it hits something as fast as `hit`, `channel`, `hollow`: meters that the walls of a pot or a barrel are thick, 0 for full, `burst`, `seconds` until the pieces go away |
 | Cloth | A sheet that hangs, folds and lies over bodies. Use the shape **Square** for the object | `hangs`: the top side, the left side as a flag, or the top corners. `wind`, `turn`, `weight`, `stiff`, `detail` |
 | Vehicle | Wheels with springs, a motor and gears. The object is a Dynamic body, and the objects below it without a body, with the name **Wheel**, are the wheels. Its text can give another name. **MountRiderComponent** on the same object lets the player drive. It keeps the numbers `speed` (km/h) and `gear` | `speed`, `torque`, `brake`, `steer`, `grip`, `spring`, `travel`, `radius`, `drives`: back, front or all, `channel` |
 | ExtraSound | One more sound of the object, beside its own. Add it again for more | The file, `start`, `loop`, `channel`, `volume`, `reach`, `vary` |
@@ -169,7 +169,7 @@ To use a key and not a plate, give an object **Press** in place of Switch, and t
 
 ## Make a large world from regions
 
-A level can have 8,192 objects. A large world is one level that loads others around the player.
+A level can have 32,768 objects. A large world is one level that loads others around the player.
 
 1. Make a level for each part of the world. Build each part around the point 0, 0, 0. Save them.
 2. Make the world level. Set its sun, sky and lights. Add the `Player start`.
@@ -182,7 +182,7 @@ A level can have 8,192 objects. A large world is one level that loads others aro
 - While a region is away, its switches keep their channels on. Objects of the world level that stand in it wait.
 - An object belongs to its region. If the player pushes it into the next region, it still goes with its own.
 - Regions do not use their own lights, sky, turn or size, and cannot have regions of their own.
-- All loaded parts together can have 8,192 objects. If a part does not fit or its file is missing, the console says so.
+- All loaded parts together can have 32,768 objects. If a part does not fit or its file is missing, the console says so.
 - A script that must remember something: override `save` to give its numbers, and `load` to take them back. Exported games use the same for their saved progress, in all levels. A script without them begins anew.
 
 ## Make a day, a night and rain
@@ -405,7 +405,7 @@ These scripts are in `GameScripts/`. Right-click one and select **Edit script** 
 - To remove a copy for good, call `world->discard(object)`. All below it goes too. A sound that does not repeat plays to its end. Then forget its number: the next copy can get it. An object of the level itself only hides.
 - `world->resize(object, size)` changes the size of a Static object, of its body and of its triggers. A ball stays round.
 - The object must not have a parent, or a joint to an object that is not below it.
-- A level can have 8,192 objects at once. Above that, AQUA writes a warning and makes no more.
+- A level can have 32,768 objects at once. Above that, AQUA writes a warning and makes no more.
 - The game saves the copies when the player stops, and they are there when the player goes on. Copies of an object that a **Region** loaded are not saved.
 
 ## Choose the code editor
@@ -592,13 +592,14 @@ Rules say what happens in a level, without code. They are a `.brain` file, as fo
 - **Another brain** does what another `.brain` file of the same folder does. So many brains share a part.
 - A saved game keeps what was already done, and the notes of each character.
 
-## Let two people play
+## Let two to four people play
 
 1. Add an object for the second player, such as a **Bean** or a character. It needs no body.
 2. Add the component **SecondPlayer**.
-3. Click **Play**. The picture is divided. `split` sets how.
+3. For a third and a fourth player, add more objects with **SecondPlayer**. Their order in the Hierarchy is their number.
+4. Click **Play**. The picture is divided, for three or four players into quarters. `split` sets how for two.
 
-With one controller, it is for the second player, and the first one has the keys and the mouse. Without a controller, the second player has the arrow keys, right Shift to jump, Enter to use and right Ctrl to attack. A 2D level has one picture for both. The example is the level `Together`.
+With one controller, it is for the second player, and the first one has the keys and the mouse. Without a controller, the second player has the arrow keys, right Shift to jump, Enter to use and right Ctrl to attack. With three or four players, one of the others can have the arrow keys. The rest need a controller each. A 2D level has one picture for all: set `everyone` on **Camera2D** to keep all players in it. The example is the level `Together`.
 
 ## Make a 2D game
 
@@ -620,7 +621,7 @@ With one controller, it is for the second player, and the first one has the keys
 | Tiles | A painted map | `layer`, `columns`, `rows`, `opacity`, `smooth`. `rises` and `falls`: the pictures that are slopes, or -1. `gentle_rises` and `gentle_falls`: the left one of two pictures that are one slope. `edges`: the upper left picture of the 3 x 3 with edges, or -1. `corners`: the upper left picture of the 2 x 2 around a hole |
 | OneWay | A floor to jump through from below. Also in 3D, without the way down | None. For a Static object, also with Tiles |
 | Player2D | The player | `speed`, `run`, `jump` in meters, `jumps` (2 for a double jump), `gravity`, `width`, `height` |
-| Camera2D | The view follows this object | `size` in meters, `smooth`, `left`, `right`, `bottom` and `top` as edges, `light` (1 is day), and the color behind everything |
+| Camera2D | The view follows this object | `size` in meters, `smooth`, `left`, `right`, `bottom` and `top` as edges, `everyone`: zooms out until all players are in the picture, `light` (1 is day), and the color behind everything |
 | Parallax | Moves with the view, like far hills | `x` and `y`: 0 stays, 1 goes along |
 | Hurt, Checkpoint | Sends the player back, and sets the place to come back to. Also in 3D | Use them on a trigger |
 

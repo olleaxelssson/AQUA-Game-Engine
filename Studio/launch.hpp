@@ -1,8 +1,10 @@
 // What a double-click on an .aqua or .aqua-proj file does, and the link in Windows that makes it work.
 #pragma once
+#include <engine/playtest.hpp>
 #include <engine/studio.hpp>
 #include <windows.h>
 #include <shlobj.h>
+#include <fstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -28,6 +30,26 @@ inline void startGame(const std::string& name, const std::vector<std::string>& o
         throw std::runtime_error("Cannot start " + exe.string());
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
+}
+// Plays recorded play in a program of its own, so that AQUA goes on and more of them play at once:
+// AQUA --check-play <the scripts, or -> <folder of the project> <the .play file> <file for what differs>
+inline void checkPlayAlone() {
+    if (__argc != 6 || std::strcmp(__argv[1], "--check-play"))
+        return;
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+    std::string result;
+    try {
+        if (std::strcmp(__argv[2], "-") && !LoadLibraryW(fs::path(__argv[2]).c_str()))
+            throw std::runtime_error("Cannot load the scripts");
+        const auto record = engine::PlayRecord::load(__argv[4]);
+        result = engine::checkPlay(record, engine::Level::load(fs::path(__argv[3]) / record.level));
+    } catch (const std::exception& e) {
+        result = e.what();
+    }
+    std::ofstream out(__argv[5], std::ios::binary);
+    const bool good = bool(out << result << std::flush);
+    out.close();
+    TerminateProcess(GetCurrentProcess(), good ? 0 : 1); // The scripts and the workers need no farewell.
 }
 // Makes this program open both file types for the current user. classes is a key under HKEY_CURRENT_USER.
 inline void linkFiles(const std::wstring& classes = L"Software\\Classes\\") {

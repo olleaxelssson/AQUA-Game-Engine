@@ -886,26 +886,61 @@ struct Cloth : Behaviour {
 };
 struct Driver { // Follows a line with a vehicle: it looks ahead, slows down in bends, and waits for what is in its way.
     std::vector<Vec3> way;
+    struct Crossing { // Where the way of another one goes over this one.
+        size_t at;
+        Vec3 place;
+        std::vector<size_t> cars; // Those on the other way.
+    };
+    std::vector<Crossing> crossings;
+    float pass, lane = 0;              // Meters to the left, to go past somebody, and how much of it now.
+    std::optional<size_t> slow;        // Whom it goes past.
     bool loop, stops;
     float speed, side, back = 0, stuck = 0;
     int channel;
     size_t at = 0; // The place on the way that it is next to.
     bool there = false;
     Driver(const Components& world, const Component& c, Vec3 from)
-        : loop(valueOf(c, "loop", 1) > 0), stops(valueOf(c, "stops", 1) > 0), speed(valueOf(c, "speed", 12)), side(valueOf(c, "side", 0)), channel(int(valueOf(c, "channel", 0))) {
-        const auto lines = world.find(c.text);
-        if (c.text.empty() || lines.empty())
-            throw std::runtime_error("write the name of the Road, or of an object with the points of the way inside it");
-        std::vector<Vec3> points;
-        for (size_t i = 0; i < world.size(); i++)
-            if (world.object(i).parent == int(lines.front()))
-                points.push_back(world.position(i));
-        if (points.size() < 2)
-            throw std::runtime_error("the way needs 2 or more points");
-        way = pathThrough(points, loop, 1);
+        : loop(valueOf(c, "loop", 1) > 0), stops(valueOf(c, "stops", 1) > 0), speed(valueOf(c, "speed", 12)), side(valueOf(c, "side", 0)), channel(int(valueOf(c, "channel", 0))), pass(valueOf(c, "overtake", 0)) {
+        way = wayOf(world, c);
+        if (way.empty())
+            throw std::runtime_error(c.text.empty() || world.find(c.text).empty() ? "write the name of the Road, or of an object with the points of the way inside it" : "the way needs 2 or more points");
+        if (stops)
+            findCrossings(world, c.text);
         for (size_t i = 0; i < way.size(); i++)
             if (length(flat(way[i] - from)) < length(flat(way[at] - from)))
                 at = i;
+    }
+    static std::vector<Vec3> wayOf(const Components& world, const Component& c) {
+        std::vector<Vec3> points;
+        if (const auto lines = c.text.empty() ? std::vector<size_t>{} : world.find(c.text); !lines.empty())
+            for (size_t i = 0; i < world.size(); i++)
+                if (world.object(i).parent == int(lines.front()))
+                    points.push_back(world.position(i));
+        return points.size() < 2 ? std::vector<Vec3>{} : pathThrough(points, valueOf(c, "loop", 1) > 0, 1);
+    }
+    void findCrossings(const Components& world, const std::string& mine) {
+        std::map<std::string, std::pair<const Component*, std::vector<size_t>>> roads;
+        for (size_t i = 0; i < world.size(); i++)
+            if (auto* c = findComponent(world.object(i), "Driver")) {
+                auto& road = roads[c->text];
+                road.first = c, road.second.push_back(i);
+            }
+        auto side = [](Vec3 a, Vec3 b, Vec3 p) { return (b.x - a.x) * (p.z - a.z) - (b.z - a.z) * (p.x - a.x); };
+        for (auto& [name, road] : roads) {
+            const bool own = name == mine; // A way can cross itself, like an 8.
+            const auto other = own ? way : wayOf(world, *road.first);
+            for (size_t i = 0; i + 1 < way.size(); i++)
+                for (size_t k = own ? i + 10 : 0; k + 1 < other.size(); k++) {
+                    const auto a = way[i], b = way[i + 1], c = other[k], d = other[k + 1];
+                    if (std::max(std::abs(a.x - c.x), std::abs(a.z - c.z)) > 4 || std::abs(a.y - c.y) > 2.5f || (own && loop && i + way.size() - k < 10)) // Far away, a bridge, or where the round closes.
+                        continue;
+                    if (side(a, b, c) * side(a, b, d) >= 0 || side(c, d, a) * side(c, d, b) >= 0)
+                        continue;
+                    crossings.push_back({i, a, road.second});
+                    if (own)
+                        crossings.push_back({k, a, road.second});
+                }
+        }
     }
     Vec3 place(size_t i) const { return way[loop ? i % way.size() : std::min(i, way.size() - 1)]; }
     struct Wish {
@@ -925,7 +960,7 @@ struct Driver { // Follows a line with a vehicle: it looks ahead, slows down in 
             return {0, 0, 1};
         auto beside = [&](size_t i) {
             const auto along = unit(flat(place(i + 1) - place(i)), nose);
-            return place(i) + Vec3{along.z, 0, -along.x} * side;
+            return place(i) + Vec3{along.z, 0, -along.x} * (side - lane);
         };
         auto step = [&](float meters) { // Places on the way until it is this far from here.
             size_t k = 1;
@@ -951,13 +986,53 @@ struct Driver { // Follows a line with a vehicle: it looks ahead, slows down in 
                 left += length(way[k + 1] - way[k]);
             most = std::min(most, std::sqrt(2 * 3 * std::max(0.f, left - 1)) + .5f);
         }
+        for (auto& c : crossings) { // Who would be there first goes first. That is the same for all, so nobody waits for somebody who waits.
+            const float zone = reach + 4, far = length(flat(c.place - pose.position));
+            const size_t steps = c.at >= at ? c.at - at : loop ? c.at + way.size() - at : way.size();
+            if (far < zone || float(steps) > look + zone + 15 || back > 0)
+                continue;
+            const float mine = (far - zone) / std::max(now, 2.f);
+            for (auto i : c.cars) {
+                if (i == self || world.hidden().contains(i))
+                    continue;
+                const auto body = world.physics().pose(i);
+                const auto front = unit(flat(Quat{body.rotation[0], body.rotation[1], body.rotation[2], body.rotation[3]}.rotate({0, 0, 1}))), to2 = flat(c.place - body.position);
+                const float left = length(to2);
+                if (dot(front, nose) > .7f || std::abs(body.position.y - c.place.y) > 4 || (left > zone && dot(front, unit(to2, front)) < .5f))
+                    continue; // On the same way, on a bridge, or it goes elsewhere.
+                const float theirs = std::max(0.f, left - zone) / std::max(length(flat(body.velocity)), 2.f);
+                if (left < zone || theirs < mine || (theirs == mine && i < self)) {
+                    most = std::min(most, std::sqrt(2 * 3 * std::max(0.f, far - zone - 1)));
+                    if (most < 1)
+                        stuck = 0;
+                }
+            }
+        }
+        if (slow) { // Past it, or somebody comes.
+            const auto away = world.physics().pose(*slow).position - pose.position;
+            if (dot(away, nose) < -2 * reach - 3 || length(away) > 60 || world.hidden().contains(*slow))
+                slow.reset();
+        }
+        lane += std::clamp((slow ? pass : 0) - lane, -2.5f * dt, 2.5f * dt);
         if (stops && back <= 0) { // Three rays from its nose along where it will go.
             const float see = reach + 2 + now * now / 10;
             const auto along = unit(nose + unit(to, nose), nose);
             float gap = INFINITY;
+            size_t who = SIZE_MAX;
             for (float s : {-.7f, 0.f, .7f})
-                if (auto hit = world.physics().raycast(pose.position + right * s + Vec3{0, .15f, 0}, along, see, 0xffff, self); hit && std::abs(hit->normal.y) < .6f)
-                    gap = std::min(gap, hit->distance - reach);
+                if (auto hit = world.physics().raycast(pose.position + right * s + Vec3{0, .15f, 0}, along, see, 0xffff, self); hit && std::abs(hit->normal.y) < .6f && hit->distance - reach < gap && !(slow && hit->object == *slow))
+                    gap = hit->distance - reach, who = hit->object;
+            if (pass != 0 && !slow && who != SIZE_MAX && findComponent(world.object(who), "Driver")) {
+                const auto other = world.physics().pose(who);
+                const float quicker = speed - dot(other.velocity, nose), need = 2 * speed * ((std::max(gap, 0.f) + 4 * reach + 6) / std::max(quicker, 1.f) + 2); // Its own way past it, and as much for one who comes.
+                const auto far = unit(flat(place(at + size_t(need)) - place(at)), nose), near0 = unit(flat(place(at + 4) - place(at)), nose);
+                auto open = [&](Vec3 way0, float meters) {
+                    return std::ranges::none_of(std::array{-.8f, 0.f, .8f}, [&](float s) { return world.physics().raycast(pose.position + Vec3{near0.z, 0, -near0.x} * (s - pass) + Vec3{0, .15f, 0}, way0, meters, 0xffff, self).has_value(); });
+                };
+                const bool crossing = std::ranges::any_of(crossings, [&](auto& c) { return length(flat(c.place - pose.position)) < need; });
+                if (dot(other.velocity, nose) > -.5f && dot(other.velocity, nose) < speed * .75f && dot(far, near0) > .985f && dot(nose, near0) > .95f && !crossing && open(near0, need) && open(near0 * -1.f, 15))
+                    slow = who, gap = INFINITY;
+            }
             if (world.walker())
                 if (const auto person = world.middle() - pose.position; dot(person, along) > 0 && dot(person, along) < see && std::abs(dot(person, Vec3{along.z, 0, -along.x})) < 1.3f && std::abs(person.y) < 2.5f)
                     gap = std::min(gap, dot(person, along) - reach);
@@ -1128,6 +1203,8 @@ std::vector<ComponentType> surfaceTypes() {
           {"stairs", 1, 0, 1, true, "From floor to floor, when there is room for them"},
           {"rail", 0, 0, 3, false, "Meters that a railing is high, beside the holes for the stairs and around a flat roof. 0: none"},
           {"round", 0, 0, 1, true, "A tower: the walls go around, and a steep roof is a cone"},
+          {"corner_x", 0, 0, .8f, false, "With corner_z: the plan is an L. This part of the width is missing at the back, at its right side as seen from the back axis. 0: a plain box"},
+          {"corner_z", 0, 0, .8f, false, "The part of the depth that is missing there"},
           {"tile", 2, .05f, 1000, false, "Meters that the picture of the material covers"}},
          Needs::Still,
          makeBehaviour<Still>},
@@ -1210,11 +1287,12 @@ std::vector<ComponentType> surfaceTypes() {
          .make = makeBehaviour<Drive>,
          .text = true},
         {.name = "Driver",
-         .help = "Drives the Vehicle of this object along a Road, or along the points inside another object. It slows down in bends, waits behind others and for the player, and gets out when it is stuck. A player who rides in it drives. Text: the name of the Road",
+         .help = "Drives the Vehicle of this object along a Road, or along the points inside another object. It slows down in bends, waits behind others, at crossings and for the player, and gets out when it is stuck. A player who rides in it drives. Text: the name of the Road",
          .fields = {{"speed", 12, 1, 100, false, "The most, in meters per second"},
                     {"side", 0, -50, 50, false, "Meters to the right of the middle of the road. Below 0: to the left"},
                     {"loop", 1, 0, 1, true, "After the last point it goes on to the first one. If not, it stops there"},
-                    {"stops", 1, 0, 1, true, "It waits for what is in its way"},
+                    {"stops", 1, 0, 1, true, "It waits for what is in its way. Where the ways of two drivers cross, who is there first goes first"},
+                    {"overtake", 0, -20, 20, false, "Meters to the left where it goes past a slower driver, when the road is straight and nobody comes. Below 0: to the right. 0: it stays behind"},
                     {"channel", 0, 0, 64, true, "It only drives while this channel is on. 0: always"}},
          .needs = Needs::Solid,
          .make = makeBehaviour<Still>,
