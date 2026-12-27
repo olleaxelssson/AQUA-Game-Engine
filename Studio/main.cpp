@@ -145,7 +145,7 @@ struct Studio : host::App {
     int projectKind = 0; // 3D, 2D, or from a template of the person.
     uint32_t width = 0, height = 0, debug = 0, resetFlags = 0;
     float skyHaze = 3;
-    std::string dropped; // A file from Explorer, in this frame.
+    std::vector<std::string> dropped; // Files from Explorer, in this frame.
     host::MouseState mouse{};
     uint64_t revision = 0, savedRevision = 0, autosavedRevision = 0;
     size_t failures = 0;
@@ -3126,10 +3126,10 @@ struct Studio : host::App {
             } else
                 frameStart = level;
         }
-        if (!dropped.empty()) {
+        for (auto& path : dropped) { // One that fails does not stop the others.
             try {
                 if (!sim)
-                    importModel(dropped);
+                    importModel(path);
             } catch (const std::exception& e) {
                 message = e.what();
                 error("studio", "{}", e.what());

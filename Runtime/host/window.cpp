@@ -239,11 +239,16 @@ LRESULT CALLBACK message(HWND w, UINT id, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_DROPFILES: {
+        // From Godot, DropTargetWindows::handle_hdrop_format (platform/windows/drop_target_windows.cpp), MIT, (c) 2014-present Godot Engine
+        // contributors, (c) 2007-2014 Juan Linietsky, Ariel Manzur. See Docs/Borrowed-code.md.
         const auto drop = HDROP(wp);
-        std::wstring name(DragQueryFileW(drop, 0, nullptr, 0), 0);
-        DragQueryFileW(drop, 0, name.data(), UINT(name.size() + 1));
+        const UINT count = DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
+        for (UINT i = 0; i < count; i++) {
+            std::wstring name(DragQueryFileW(drop, i, nullptr, 0), 0);
+            if (DragQueryFileW(drop, i, name.data(), UINT(name.size() + 1)))
+                tell({Event::Drop, 0, 0, 0, narrow(name)});
+        }
         DragFinish(drop);
-        tell({Event::Drop, 0, 0, 0, narrow(name)});
         return 0;
     }
     case setTitle: {
@@ -315,7 +320,7 @@ int work(int argc, const char* const* argv, std::unique_ptr<App> (*make)()) {
 }
 } // namespace
 
-bool processEvents(uint32_t& width, uint32_t& height, uint32_t resetFlags, MouseState* mouse, std::string* dropped) {
+bool processEvents(uint32_t& width, uint32_t& height, uint32_t resetFlags, MouseState* mouse, std::vector<std::string>* dropped) {
     std::vector<Event> now;
     {
         std::lock_guard guard(lock);
@@ -349,7 +354,7 @@ bool processEvents(uint32_t& width, uint32_t& height, uint32_t resetFlags, Mouse
             break;
         case Event::Drop:
             if (dropped)
-                *dropped = std::move(e.text);
+                dropped->push_back(std::move(e.text));
             break;
         case Event::Leave: // It does not hear when they go up.
             seen.keys = {};

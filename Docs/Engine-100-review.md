@@ -281,7 +281,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Test.** `FeatureTests` `searching` and `sums`. `HostTests` `clipboard` and `drops`, in a window station of their own, so the clipboard of the user stays as it is. `TestFields.ps1`: `(2+0.5)*2` in the mass gives 5.
 
-**Commits.** `e834a08`, `c92c729`
+**Commits.** `e834a08`, `c92c729`, `5ec53b9`
 
 ### 12 · Piccolo
 

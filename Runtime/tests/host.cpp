@@ -4,6 +4,7 @@
 #include "../host/window.hpp"
 #include "check.hpp"
 #include <windows.h>
+#include <shlobj.h>
 #include <functional>
 namespace host = engine::host;
 static host::MouseState mouse;
@@ -35,6 +36,23 @@ static void clipboard() {
     host::copyText("");
     CHECK(host::copiedText().empty())
 }
+static void drops() { // Two files from Explorer.
+    const wchar_t names[] = L"C:\\one.glb\0C:\\two \u00e5.png\0";
+    const HGLOBAL memory = GlobalAlloc(GHND, sizeof(DROPFILES) + sizeof(names));
+    auto* drop = static_cast<DROPFILES*>(GlobalLock(memory));
+    drop->pFiles = sizeof(DROPFILES), drop->fWide = TRUE;
+    std::memcpy(drop + 1, names, sizeof(names));
+    GlobalUnlock(memory);
+    PostMessageW(HWND(host::window()), WM_DROPFILES, WPARAM(memory), 0);
+    std::vector<std::string> got, now;
+    uint32_t width = 0, height = 0;
+    for (int i = 0; i < 500 && got.size() < 2; i++) {
+        host::processEvents(width, height, 0, nullptr, &now);
+        got.insert(got.end(), now.begin(), now.end());
+        Sleep(2);
+    }
+    CHECK(got == std::vector<std::string>({"C:\\one.glb", "C:\\two \xc3\xa5.png"}))
+}
 struct Program : host::App {
     int argc = 0, result = 0;
     const char* const* argv = nullptr;
@@ -45,7 +63,7 @@ struct Program : host::App {
         CHECK(bgfx::init(how))
     }
     bool update() override {
-        result = runTests(argc, const_cast<char**>(argv), 1, {{"clipboard", clipboard}});
+        result = runTests(argc, const_cast<char**>(argv), 1, {{"clipboard", clipboard}, {"drops", drops}});
         return false;
     }
     int shutdown() override {

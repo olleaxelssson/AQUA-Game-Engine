@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 namespace engine::host {
 struct MouseButton {
     enum Enum { None, Left, Middle, Right, Count };
@@ -46,9 +47,9 @@ template <class T> int run(int argc, const char* const* argv, const char* title)
     return run(argc, argv, title, []() -> std::unique_ptr<App> { return std::make_unique<T>(); });
 }
 // The rest is for the thread of the App.
-// Takes the news of the window, and calls bgfx::reset for a new size or other flags. dropped: a file from Explorer, else empty.
+// Takes the news of the window, and calls bgfx::reset for a new size or other flags. dropped: the files from Explorer, else empty.
 // True: the user wants to close the window. It stays open until update returns false, so call keepOpen to go on.
-bool processEvents(uint32_t& width, uint32_t& height, uint32_t resetFlags, MouseState* mouse = nullptr, std::string* dropped = nullptr);
+bool processEvents(uint32_t& width, uint32_t& height, uint32_t resetFlags, MouseState* mouse = nullptr, std::vector<std::string>* dropped = nullptr);
 void keepOpen();
 void restart(const std::string& arguments); // The next processEvents returns true, and the program starts again with these.
 void* window(); // Its HWND.
