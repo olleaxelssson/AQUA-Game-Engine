@@ -12,6 +12,7 @@ struct Control {
     enum class Kind : uint8_t { Canvas, Image, Text, Button, Slider, Toggle, Entry, Count } kind;
     Component settings; // With a value for every field.
     std::string typed;  // Of an Entry.
+    size_t caret = 0;   // Of an Entry: how many bytes are behind the cursor.
     std::string said;   // Its text in the language of the player. Empty: as in settings.
     float value = 0;    // Of a Slider. 1: a Toggle that is on.
     int clicks = 0;     // That the component has not handled yet.
@@ -24,7 +25,8 @@ struct Control {
     explicit Control(const Component& full);
     float of(const char* field) const { return settings.values.at(field); }
     bool shown() const { return open || (powered && !closed); }
-    void type(const std::string& letters); // In an Entry. \b takes the last letter away.
+    enum Keys : char { Left = 0x1c, Right, Home, End, Delete = 0x7f }; // Among the letters.
+    void type(const std::string& letters); // In an Entry, at the cursor. \b takes the letter before it away.
     float strength() const { return of("fade") > 0 ? seen : float(shown()); } // Of a Canvas. It also shows while it fades out.
 };
 // A loose one, for Behaviour::screen. The other fields have their defaults.
@@ -55,6 +57,7 @@ class ScreenTouches { // Around Interface::frame: take() gives what it changed, 
         int clicks;
         bool changed, open, closed;
         std::string typed;
+        size_t caret;
     };
     std::vector<std::pair<size_t, Control*>> controls;
     std::vector<Was> before;
@@ -69,7 +72,7 @@ struct ScreenInput {
     bool down = false;
     int across = 0, along = 0;                        // 1 or -1 in the frame that a key for right, left, down or up goes down.
     bool accept = false, back = false, screen = false; // The same. screen: opens and closes each Canvas with a key.
-    std::string typed = {};                            // Of the keyboard since the last frame, for an Entry. \b takes the last letter away.
+    std::string typed = {};                            // Of the keyboard since the last frame, for an Entry. See Control::type.
     float wheel = 0;                                   // Of the mouse, in steps. More than 0 is up.
 };
 struct ScreenShape {

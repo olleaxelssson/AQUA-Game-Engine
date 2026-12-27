@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 54 copied, 5 design only, 3 open, 38 skipped.
+**Now.** 55 copied, 5 design only, 2 open, 38 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -96,7 +96,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 84 | [ScrapEngine](https://github.com/ScrappyCocco/ScrapEngine) | `719c7f5379` | Skipped |
 | 85 | [Era Engine](https://github.com/EldarMuradau/EraEngine) | `1feb1eb534` | Skipped |
 | 86 | [o2 Engine](https://github.com/o2-engine/o2) | `42e2f90709` | Copied, changed |
-| 87 | [Little Engine Vulkan](https://github.com/karnkaul/LittleEngineVk) | `518eab7d3f` | Open |
+| 87 | [Little Engine Vulkan](https://github.com/karnkaul/LittleEngineVk) | `518eab7d3f` | Copied, changed |
 | 88 | [Crystal Engine](https://github.com/neilmewada/CrystalEngine) | `5744440c8a` | Skipped |
 | 89 | [Flameberry Engine](https://github.com/flameberry/FlameberryEngine) | `00b9563cf6` | Skipped |
 | 90 | [Scion2D](https://github.com/dwjclark11/Scion2D) | `40596918d5` | Open |
@@ -1589,11 +1589,23 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Test.** `FeatureTests` `flowingKeys`: the same speed before and after the key, no way back, the other ends as they were, and a key before a stand still stays one. `TestEdits.ps1`, run `flow`: the entry of the list makes two curves in the file.
 
+**Commits.** `c8c4916`
+
 ### 87 · Little Engine Vulkan
 
 [karnkaul/LittleEngineVk](https://github.com/karnkaul/LittleEngineVk/tree/518eab7d3f6d1be2590a698100e34e31de487ecb) at `518eab7d3f6d1be2590a698100e34e31de487ecb`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** MIT, (c) 2023 Karn Kaul and contributors.
+
+**Read.** `scene/src/ui/input_text.cpp` (whole), the functions of `engine/src/graphics/geometry.cpp`. `node_tree.cpp`, `collision.cpp`, `particle.cpp`, `console_window.cpp` and `engine_stats.cpp` were fetched and not read closely.
+
+**Taken.** `InputText`: `write`, `backspace`, `delete_front`, `step_front`, `step_back`, `goto_home`, `goto_end` and `paste_clipboard`, for the **Entry** of a game. Before, a player could only write at the end and take the last letter away.
+
+**Left out.** The blinking of its cursor, and its shapes, which AQUA has.
+
+**Test.** `FeatureTests` `linesToWrite`: each key beside letters of two and three bytes, the most letters, words that a script writes while the cursor is in them (this failed first), and the same keys as another player gets them. The older test for text without such keys is as it was, so a recording from before gives the same words. The keys in the window of an exported game (`Player/main.cpp`) were built and not pressed.
 
 ### 88 · Crystal Engine
 

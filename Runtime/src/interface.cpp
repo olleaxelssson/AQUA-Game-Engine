@@ -262,39 +262,61 @@ Control part(const char* type, std::string text, std::map<std::string, float> va
     out.loose = true;
     return out;
 }
+// From Little Engine Vulkan, ui::InputText, MIT License, Copyright (c) 2023 Karn Kaul and contributors. See Docs/Borrowed-code.md.
+// Changed: letters of more than one byte, and the cursor counts from the end.
 void Control::type(const std::string& letters) {
     bool cut = false;
+    caret = std::min(caret, typed.size()); // A script can write in it too.
+    const auto inside = [&](size_t at) { return at < typed.size() && (typed[at] & 0xc0) == 0x80; }; // Of a letter that begins before.
+    const auto before = [&](size_t at) { // Where the letter before this place begins.
+        while (at && inside(--at)) {
+        }
+        return at;
+    };
+    const auto after = [&](size_t at) {
+        while (at < typed.size() && inside(++at)) {
+        }
+        return at;
+    };
     for (char c : letters) {
         const bool begins = (c & 0xc0) != 0x80;
-        if (c == '\b') {
-            while (!typed.empty() && (typed.back() & 0xc0) == 0x80)
-                typed.pop_back();
-            if (!typed.empty())
-                typed.pop_back();
-            changed = true;
-        } else if (uint8_t(c) >= 32 && c != 127 && (begins ? lettersIn(typed) < size_t(of("most")) : !cut))
-            typed += c, changed = true, cut = false;
+        const size_t position = typed.size() - caret;
+        if (c == '\b')
+            typed.erase(before(position), position - before(position)), changed = true;
+        else if (c == Delete) {
+            const size_t end = after(position);
+            typed.erase(position, end - position), caret = typed.size() - position, changed = true;
+        } else if (c == Left)
+            caret = typed.size() - before(position);
+        else if (c == Right)
+            caret = typed.size() - after(position);
+        else if (c == Home)
+            caret = typed.size();
+        else if (c == End)
+            caret = 0;
+        else if (uint8_t(c) >= 32 && (begins ? lettersIn(typed) < size_t(of("most")) : !cut))
+            typed.insert(position, 1, c), changed = true, cut = false;
         else if (begins)
             cut = true; // The rest of this letter does not fit either.
     }
 }
 ScreenTouches::ScreenTouches(std::vector<std::pair<size_t, Control*>> all) : controls(std::move(all)) {
     for (auto& [object, c] : controls)
-        before.push_back({c->value, c->clicks, c->changed, c->open, c->closed, c->typed});
+        before.push_back({c->value, c->clicks, c->changed, c->open, c->closed, c->typed, c->caret});
 }
 std::vector<ScreenTouch> ScreenTouches::take(const std::string& letters) {
     std::vector<ScreenTouch> out;
     for (size_t i = 0; i < controls.size(); i++) {
         auto& [object, c] = controls[i];
         auto& b = before[i];
-        if (c->settings.text.starts_with("setting.") || (c->value == b.value && c->clicks == b.clicks && c->open == b.open && c->closed == b.closed && c->typed == b.typed)) // Settings are of this player alone.
+        if (c->settings.text.starts_with("setting.") || (c->value == b.value && c->clicks == b.clicks && c->open == b.open && c->closed == b.closed && c->typed == b.typed && c->caret == b.caret)) // Settings are of this player alone.
             continue;
         ScreenTouch t{.object = object, .clicks = c->clicks - b.clicks, .value = c->value, .open = c->open, .closed = c->closed};
-        t.typed = c->typed == b.typed ? "" : letters;
+        t.typed = c->typed == b.typed && c->caret == b.caret ? "" : letters;
         for (size_t k = i; k-- > 0 && controls[k].first == object;)
             t.place += 1;
         out.push_back(std::move(t));
-        c->value = b.value, c->clicks = b.clicks, c->changed = b.changed, c->open = b.open, c->closed = b.closed, c->typed = b.typed;
+        c->value = b.value, c->clicks = b.clicks, c->changed = b.changed, c->open = b.open, c->closed = b.closed, c->typed = b.typed, c->caret = b.caret;
     }
     return out;
 }
@@ -688,7 +710,10 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
             box(p.x, p.y, p.w, p.h, {.09f, .1f, .13f}, opacity, 4);
             ring(p.x, p.y, p.w, p.h);
             const float edge = 10 * p.scale;
-            out.push_back({ScreenShape::Kind::Text, p.x + edge, p.y, std::max(0.f, p.w - 2 * edge), p.h, color, opacity, c.of("size") * p.scale, 0, c.typed + (lit ? "|" : "")});
+            auto words = c.typed;
+            if (lit)
+                words.insert(words.size() - std::min(c.caret, words.size()), "|");
+            out.push_back({ScreenShape::Kind::Text, p.x + edge, p.y, std::max(0.f, p.w - 2 * edge), p.h, color, opacity, c.of("size") * p.scale, 0, words});
             break;
         }
         case Kind::Slider: {

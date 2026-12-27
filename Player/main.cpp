@@ -1730,6 +1730,20 @@ class Player : public host::App {
             while (auto* letter = host::nextLetter())
                 in.typed.append(reinterpret_cast<const char*>(letter), strnlen(reinterpret_cast<const char*>(letter), 4));
             const bool typing = screens.typing();
+            std::erase_if(in.typed, [](char c) { return (uint8_t(c) < 32 && c != '\b' && c != '\r') || c == Control::Delete; }); // What Windows sends for keys with Ctrl.
+            if (typing) {
+                for (auto [key, sign] : {std::pair{ImGuiKey_LeftArrow, Control::Left}, {ImGuiKey_RightArrow, Control::Right}, {ImGuiKey_Home, Control::Home}, {ImGuiKey_End, Control::End}, {ImGuiKey_Delete, Control::Delete}})
+                    if (ui::IsKeyPressed(key))
+                        in.typed += char(sign);
+                if (ui::GetIO().KeyCtrl && ui::IsKeyPressed(ImGuiKey_V)) {
+                    auto text = host::copiedText();
+                    std::erase_if(text, [](char c) { return uint8_t(c) < 32 || c == Control::Delete; });
+                    size_t end = std::min<size_t>(text.size(), 200); // More does not go over the network at once.
+                    while (end < text.size() && (text[end] & 0xc0) == 0x80)
+                        end--;
+                    in.typed += text.substr(0, end);
+                }
+            }
             if (typing)
                 in.along = in.across = 0; // W, A, S and D are letters.
             in.accept = typing ? in.typed.find('\r') != std::string::npos : actions.pressed("accept"), in.back = actions.pressed("back"), in.screen = actions.pressed("screen");

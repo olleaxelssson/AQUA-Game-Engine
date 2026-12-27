@@ -5043,6 +5043,41 @@ static void flowingKeys() { // A motion through a key, without a stop there.
     k.flow(0), k.flow(3);
     CHECK(speed(0) > .4f && k.keys[3].way == Keyframes::Way::Hold)
 }
+static void linesToWrite() { // The keys for the cursor of an Entry, with letters of more than one byte.
+    Level form;
+    control(form, noParent, {"Canvas", {{"menu", 1}}}), control(form, 0, {"Entry", {{"most", 5}}, "", "hero"});
+    Page page(form), other(form);
+    page.turn(), other.turn();
+    using C = Control;
+    auto type = [](std::string keys) { return ScreenInput{.typed = std::move(keys)}; };
+    page.play(2, type("bår"));
+    page.play(2, type({C::Left, C::Left}));
+    CHECK(page.count("b|år"))
+    page.play(2, type("å")), page.play(2, type({C::Right}));
+    CHECK(page.count("båå|r"))
+    page.play(2, type("\b"));
+    CHECK(page.count("bå|r"))
+    page.play(2, type({C::Home, C::Right, C::Delete}));
+    CHECK(page.count("b|r") && page.parts.kept("hero") == 2)
+    page.play(2, type({C::Home, C::Left, '\b'})), page.play(2, type("å"));
+    CHECK(page.count("å|br"))
+    page.play(2, type({C::End, C::Right, C::Delete})), page.play(2, type("€xy")); // Five letters are the most.
+    CHECK(page.count("åbr€x|") && keptWords(page.parts.kept(), "hero") == "åbr€x")
+    page.play(2, type({C::Home}));
+    page.parts.controls()[1].second->typed = "a"; // A script writes there.
+    page.play(2, type("å"));
+    CHECK(page.count("å|a"))
+    // A game for more players sends the keys, also those that only move the cursor.
+    for (const std::string keys : {std::string("åä"), std::string{C::Left}, std::string("ö"), std::string{C::Home, C::Delete}}) {
+        ScreenTouches all(other.parts.controls());
+        const Control before = *other.parts.controls()[1].second;
+        other.look(type(keys));
+        const auto touches = all.take(keys);
+        CHECK(touches.size() == 1 && touches[0].typed == keys && other.parts.controls()[1].second->typed == before.typed && other.parts.controls()[1].second->caret == before.caret)
+        touch(other.parts.controls(), touches[0]);
+    }
+    CHECK(other.parts.controls()[1].second->typed == "öä")
+}
 int main(int argc, char** argv) { // The assets, then the names of the tests to run. None: all of them.
     const std::string assets = argc > 1 ? argv[1] : "Runtime/assets";
     return runTests(argc, argv, 2, {
@@ -5054,5 +5089,5 @@ int main(int argc, char** argv) { // The assets, then the names of the tests to 
         {"quakeMaps", quakeMaps}, {"oldMaterials", oldMaterials}, {"copyNames", copyNames}, {"colors", colors}, {"stlFiles", stlFiles}, {"sums", sums}, {"searching", searching}, {"cameras", cameras}, {"movies", movies}, {"fields", fields}, {"matches", matches}, {"matchFar", matchFar}, {"stories", stories}, {"words", words}, {"pictureFonts", pictureFonts}, {"mixedColors", mixedColors}, {"growth", growth},
         {"bones", bones}, {"movingParts", movingParts}, {"flatLevels", flatLevels}, {"drawnBodies", drawnBodies}, {"swings", swings}, {"tiledMaps", tiledMaps}, {"flatGames", [&] { flatGames(assets); }},
         {"inspection", inspection}, {"variables", variables}, {"solidParts", solidParts}, {"handShapes", handShapes}, {"voxels", voxels}, {"followers", [&] { followers(assets); }},
-        {"blackShapes", blackShapes}, {"flowingKeys", flowingKeys}});
+        {"blackShapes", blackShapes}, {"flowingKeys", flowingKeys}, {"linesToWrite", linesToWrite}});
 }
