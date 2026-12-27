@@ -1,5 +1,5 @@
 # The Inspector shows where the selected objects differ, gives them all one value, and sets one value back to the default or to the
-# prefab, copies it and pastes it. The Move tool puts a corner on another corner. The command line offers what can follow.
+# prefab, copies it and pastes it. A number field also takes a sum. The Move tool puts a corner on another corner. The command line offers what can follow.
 . "$PSScriptRoot/Testing.ps1"
 $game="$root/Game"
 Write-Game $game (Format-Object Small '0 1 0' -Body 2 -Mass 2),(Format-Object Big '3 1 0' '2 2 2' -Body 2 -Mass 5),(Format-Object 'Far box' '-4 1 3')
@@ -8,7 +8,7 @@ $prefabs=@{Game="$EngineRoot/Projects/Examples";Level='Prefabs'}
 $line='developer|open command line|command line'
 Wait-Runs @(
     Start-Aqua differ @room -Clicks 'row:0|ctrl:row:1|body'
-    Start-Aqua typed @room -Clicks 'row:0|ctrl:row:1|body|ctrl:mass|type:5|Save'
+    Start-Aqua typed @room -Clicks 'row:0|ctrl:row:1|body|ctrl:mass|type:(2+0.5)*2|Save'
     Start-Aqua both @room -Clicks 'row:0|ctrl:row:1|body|right:mass|field default|Save'
     Start-Aqua pasted @room -Clicks 'row:0|body|right:friction|field copy|right:mass|field paste|Save'
     Start-Aqua refused @room -Clicks 'row:0|body|right:mass|field copy|right:layer|field paste|right:friction|field paste|Save'

@@ -1,6 +1,8 @@
 #include <engine/typed.hpp>
 #include <algorithm>
+#include <charconv>
 #include <cmath>
+#include <numbers>
 #include <vector>
 namespace engine {
 namespace {
@@ -124,5 +126,101 @@ int searchCut(std::span<const int> scores) {
         sum += s;
     const double mean = sum / double(scores.size());
     return int(std::ceil(std::min(30., std::lerp(mean, double(std::ranges::max(scores)), .1))));
+}
+
+namespace {
+// From Godot, Expression::_get_token and _parse_expression (core/math/expression.cpp), MIT, (c) 2014-present Godot Engine contributors,
+// (c) 2007-2014 Juan Linietsky, Ariel Manzur. See Docs/Borrowed-code.md.
+struct Sum {
+    enum Op { Number, Power, Negate, Multiply, Divide, Modulo, Add, Subtract };
+    struct Node {
+        Op op;
+        double value = 0;
+    };
+    std::string_view text;
+    size_t at = 0;
+    void skip() {
+        while (at < text.size() && text[at] <= ' ' && text[at] >= 0)
+            at++;
+    }
+    bool take(char c) {
+        skip();
+        return at < text.size() && text[at] == c ? ++at : false;
+    }
+    std::optional<double> value() {
+        if (take('(')) {
+            auto v = parse();
+            return v && take(')') ? v : std::nullopt;
+        }
+        for (auto [name, v] : {std::pair{std::string_view("PI"), std::numbers::pi}, {"TAU", 2 * std::numbers::pi}})
+            if (lower(text.substr(at, name.size())) == lower(name))
+                return at += name.size(), v;
+        double v = 0;
+        const auto [end, problem] = std::from_chars(text.data() + at, text.data() + text.size(), v);
+        if (at >= text.size() || !((text[at] >= '0' && text[at] <= '9') || text[at] == '.') || problem != std::errc{})
+            return {};
+        return at = size_t(end - text.data()), v;
+    }
+    std::optional<double> parse() {
+        std::vector<Node> nodes;
+        for (;;) {
+            if (take('-')) {
+                nodes.push_back({Negate});
+                continue;
+            }
+            if (take('+')) // It changes nothing.
+                continue;
+            const auto v = value();
+            if (!v)
+                return {};
+            nodes.push_back({Number, *v});
+            if (take('*'))
+                nodes.push_back({at < text.size() && text[at] == '*' ? ++at, Power : Multiply});
+            else if (take('/'))
+                nodes.push_back({Divide});
+            else if (take('%'))
+                nodes.push_back({Modulo});
+            else if (take('+'))
+                nodes.push_back({Add});
+            else if (take('-'))
+                nodes.push_back({Subtract});
+            else
+                break;
+        }
+        while (nodes.size() > 1) { // The strongest operator first, and of equal ones the left one.
+            constexpr int priorities[]{99, 0, 2, 3, 3, 3, 4, 4};
+            const size_t next = size_t(std::ranges::min_element(nodes, {}, [&](auto& n) { return priorities[n.op]; }) - nodes.begin());
+            if (nodes[next].op == Negate) {
+                size_t number = next;
+                while (nodes[number].op != Number)
+                    number++; // The last one is always a number.
+                for (size_t i = number; i-- > next;)
+                    nodes[i] = {Number, -nodes[i + 1].value}, nodes.erase(nodes.begin() + std::ptrdiff_t(i) + 1);
+                continue;
+            }
+            if (nodes[next + 1].op != Number)
+                return {}; // Two operators, as in 2 ** -1.
+            const double a = nodes[next - 1].value, b = nodes[next + 1].value;
+            switch (nodes[next].op) {
+            case Power: nodes[next - 1].value = std::pow(a, b); break;
+            case Multiply: nodes[next - 1].value = a * b; break;
+            case Divide: nodes[next - 1].value = a / b; break;
+            case Modulo: nodes[next - 1].value = std::fmod(a, b); break;
+            case Add: nodes[next - 1].value = a + b; break;
+            default: nodes[next - 1].value = a - b;
+            }
+            nodes.erase(nodes.begin() + std::ptrdiff_t(next), nodes.begin() + std::ptrdiff_t(next) + 2);
+        }
+        return nodes[0].value;
+    }
+};
+} // namespace
+std::optional<double> calculate(std::string_view text) {
+    if (std::ranges::count(text, '(') > 64) // Each one goes deeper.
+        return {};
+    Sum sum{text};
+    const auto v = sum.parse();
+    sum.skip();
+    return v && sum.at == text.size() && std::isfinite(*v) ? v : std::nullopt;
 }
 } // namespace engine

@@ -1,10 +1,13 @@
 #include "ui.hpp"
 #include <bgfx/embedded_shader.h>
+#include <engine/typed.hpp>
 #include <bx/math.h>
 #include <dear-imgui/imgui_internal.h>
 #include <algorithm>
+#include <charconv>
 #include <cstdlib>
 #include <cstring>
+#include <format>
 #include <iterator>
 // The shaders and letters that come with bgfx, as data.
 #include <common/imgui/fs_ocornut_imgui.bin.h>
@@ -73,6 +76,23 @@ void follow(ImTextureData& t) {
     } else if (t.Status == ImTextureStatus_WantDestroy) {
         bgfx::destroy(handleOf(t.GetTexID()));
         t.SetTexID(ImTextureID_Invalid), t.SetStatus(ImTextureStatus_Destroyed);
+    }
+}
+void finishSum() { // The user leaves a number field with a sum such as 2*1.5 in it: it gets the result.
+    auto& g = *ImGui::GetCurrentContext();
+    auto* state = g.TempInputId && g.ActiveId == g.TempInputId ? ImGui::GetInputTextState(g.TempInputId) : nullptr;
+    const bool leaves = ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false) || ImGui::IsKeyPressed(ImGuiKey_Tab, false) ||
+                        (ImGui::IsMouseClicked(0) && g.HoveredIdPreviousFrame != g.TempInputId);
+    if (!state || !leaves)
+        return;
+    const std::string_view text(state->TextA.Data, size_t(state->TextLen));
+    float plain;
+    if (const auto [end, problem] = std::from_chars(text.data(), text.data() + text.size(), plain); problem == std::errc{} && end == text.data() + text.size())
+        return;
+    if (const auto result = calculate(text)) {
+        const auto number = std::format("{:.10g}", *result); // The field has room for 31 letters.
+        std::memcpy(state->TextA.Data, number.c_str(), number.size() + 1);
+        state->TextLen = int(number.size()), state->CursorClamp();
     }
 }
 void draw(const ImDrawData& d) {
@@ -182,6 +202,7 @@ void uiBegin(const MouseState& mouse, uint32_t width, uint32_t height) {
         io.AddInputCharacter(code);
     }
     ImGui::NewFrame();
+    finishSum();
     ImGuizmo::BeginFrame();
 }
 void uiEnd() {

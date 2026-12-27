@@ -4609,6 +4609,18 @@ static void searching() {
     const int scores[]{200, 190, 20, 8};
     CHECK(searchCut(scores) == 30 && searchCut({}) == 0 && searchCut(std::array{8}) == 8)
 }
+static void sums() {
+    auto is = [](const char* text, double want) {
+        const auto got = calculate(text);
+        return got && std::abs(*got - want) < 1e-9;
+    };
+    CHECK(is("2+3*4", 14) && is("(2 + 3) * 4", 20) && is("10-4-3", 3) && is("12/4/3", 1) && is("7 % 4", 3) && is("1/4", .25))
+    CHECK(is("-2**2", -4) && is("2**3*2", 16) && is("2*-3", -6) && is("3--2", 5) && is("+5", 5) && is(".5e1", 5) && is("--1", 1) && is("2 ** 3 ** 2", 64))
+    CHECK(is("pi/2", 1.5707963267948966) && is("TAU", 6.283185307179586) && is("1.5", 1.5))
+    for (auto text : {"", " ", "2+", "*3", "2 3", "(2", "2)", "()", "1/0", "2**-1", "two", "2x", "PIE", "1e999", "nan", "inf"})
+        CHECK(!calculate(text))
+    CHECK(!calculate(std::string(100000, '(')) && !calculate(std::string("1\xff", 2)))
+}
 int main(int argc, char** argv) { // The assets, then the names of the tests to run. None: all of them.
     const std::string assets = argc > 1 ? argv[1] : "Runtime/assets";
     return runTests(argc, argv, 2, {
@@ -4617,7 +4629,7 @@ int main(int argc, char** argv) { // The assets, then the names of the tests to 
         {"waterClothAndWheels", waterClothAndWheels}, {"viewsAndLooks", viewsAndLooks}, {"physicsMaterials", physicsMaterials},
         {"detailGroups", detailGroups}, {"particles", particles}, {"configurableJoints", configurableJoints}, {"ragdoll", [&] { ragdoll(assets); }},
         {"screens", screens}, {"speech", speech}, {"navigation", navigation}, {"leaps", leaps}, {"timeTrial", timeTrial}, {"brains", brains}, {"together", together}, {"scatters", scatters},
-        {"searching", searching}, {"cameras", cameras}, {"movies", movies}, {"fields", fields}, {"matches", matches}, {"matchFar", matchFar}, {"stories", stories}, {"words", words}, {"growth", growth},
+        {"sums", sums}, {"searching", searching}, {"cameras", cameras}, {"movies", movies}, {"fields", fields}, {"matches", matches}, {"matchFar", matchFar}, {"stories", stories}, {"words", words}, {"growth", growth},
         {"bones", bones}, {"movingParts", movingParts}, {"flatLevels", flatLevels}, {"drawnBodies", drawnBodies}, {"swings", swings}, {"tiledMaps", tiledMaps}, {"flatGames", [&] { flatGames(assets); }},
         {"inspection", inspection}, {"variables", variables}, {"solidParts", solidParts}, {"handShapes", handShapes}, {"voxels", voxels}, {"followers", [&] { followers(assets); }}});
 }
