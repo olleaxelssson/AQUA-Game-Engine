@@ -135,7 +135,7 @@ struct Tests { // The parts share one renderer, because starting it is slow.
     void firstRenderer(), shadowCasters(), crystal(), beaconMaps(), lampShadows(), beams(), plantShadows(), grading(), water(), flatLamp();
     void weather(), clouds(), deepClouds(), cloudsInMirror(), particles(), frameGraph(), culling(), wall(), hills(), character(), faces(), shadowEnd(), shadowEdges(), towerShadow(), corners(), mirror();
     void voxels(), showroom(), graphics(), materials(), surfaces(), bounces(), manyLamps(), rebuilt(), cardParticles(), steady(), cleanBlur();
-    void contactShadows(), twoFaces(), shinyFloor(), mist(), sight(), glass(), shadedSmoke(), redLight(), drawing(), fringes(), whites(), splitColors(), fogStart(), oldScreens(), underwater(), plants(), cutOut();
+    void contactShadows(), twoFaces(), shinyFloor(), mist(), sight(), glass(), shadedSmoke(), redLight(), drawing(), fringes(), whites(), splitColors(), fogStart(), oldScreens(), underwater(), plants(), cutOut(), fur();
     void loading(), terrain(), largeLand(), layers(), sharpness(), outline();
 };
 void Tests::firstRenderer() {
@@ -1926,6 +1926,36 @@ void Tests::cutOut() {
     print("pixels of a character without/with holes", boned, holed);
     CHECK(boned > 100 && holed == 0);
 }
+// Fur: hairs stand out of a ball and of a character, a shorter one has fewer, and far away there are none.
+void Tests::fur() {
+    begin(3.4f, .4f), stage.shadows = false, stage.zenith = stage.horizon = stage.ground = 0x4040ff, look.eye = {0, 0, -5}, look.target = {};
+    auto& ball = put({}, {1, 1, 1}, 0xff4020u);
+    ball.model = "@sphere";
+    auto reds = [](const Picture& p) { return count([](auto* c) { return c[0] > c[2]; }, p); };
+    light.prepare(stage, jobs);
+    RigSkin skin;
+    skin.vertices = readModel("@sphere");
+    skin.nodes = {0}, skin.binds = {Matrix{}};
+    skin.joints.assign(skin.vertices.size(), {}), skin.weights.assign(skin.vertices.size(), {1, 0, 0, 0});
+    light.setSkin("@ball with bones", skin);
+    const Matrix rest;
+    light.poseMesh("@posed ball", "@ball with bones", std::span(&rest, 1));
+    for (bool bones : {false, true}) {
+        ball.model = bones ? "@posed ball" : "@sphere";
+        for (bool first : {false, true}) { // With SSAO the depth is drawn first.
+            post.ssao = first;
+            int seen[3];
+            uint32_t draws[3];
+            for (int i = 0; i < 3; i++)
+                ball.material.fur = float(i) * .1f, seen[i] = reds(shot(2)), draws[i] = stats.draws;
+            print("a ball without fur, with short and with long hairs", seen[0], seen[1], seen[2], "draws", draws[0], draws[1], draws[2]);
+            CHECK(seen[0] > 100 && seen[1] > seen[0] * 1.1f && seen[2] > seen[1] * 1.1f && draws[1] >= draws[0] + 4 && draws[2] >= draws[1]);
+            ball.material.fur = .005f;
+            shot(2);
+            CHECK(stats.draws == draws[0]); // Thinner than a pixel.
+        }
+    }
+}
 // Background loading: nothing is drawn before poll uploads it, then everything is.
 void Tests::loading() {
     beginBeacon();
@@ -2191,7 +2221,7 @@ int main(int argc, char** argv) {
                           &Tests::weather, &Tests::clouds, &Tests::deepClouds, &Tests::cloudsInMirror, &Tests::particles, &Tests::frameGraph, &Tests::culling, &Tests::wall, &Tests::hills, &Tests::character, &Tests::faces, &Tests::shadowEnd, &Tests::shadowEdges, &Tests::towerShadow, &Tests::corners,
                           &Tests::mirror, &Tests::voxels, &Tests::graphics, &Tests::materials, &Tests::surfaces, &Tests::bounces, &Tests::manyLamps, &Tests::rebuilt, &Tests::cardParticles, &Tests::steady, &Tests::cleanBlur,
                           &Tests::contactShadows, &Tests::twoFaces, &Tests::shinyFloor, &Tests::mist, &Tests::sight, &Tests::glass, &Tests::shadedSmoke, &Tests::redLight, &Tests::drawing, &Tests::fringes, &Tests::whites, &Tests::splitColors, &Tests::fogStart, &Tests::oldScreens, &Tests::underwater, &Tests::plants,
-                          &Tests::cutOut, &Tests::loading, &Tests::terrain, &Tests::largeLand, &Tests::layers, &Tests::sharpness, &Tests::outline})
+                          &Tests::cutOut, &Tests::fur, &Tests::loading, &Tests::terrain, &Tests::largeLand, &Tests::layers, &Tests::sharpness, &Tests::outline})
             (tests.*part)();
     });
 }

@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 50 copied, 5 design only, 7 open, 38 skipped.
+**Now.** 51 copied, 5 design only, 6 open, 38 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -72,7 +72,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 60 | [Viry3D](https://github.com/stackos/Viry3D) | `a57638c4b8` | Skipped |
 | 61 | [Radium Engine](https://github.com/STORM-IRIT/Radium-Engine) | `90a82818d2` | Copied, changed |
 | 62 | [pmtech](https://github.com/polymonster/pmtech) | `1c4d681083` | Skipped |
-| 63 | [EveryRay](https://github.com/steaklive/EveryRay-Rendering-Engine) | `6b18366c57` | Open |
+| 63 | [EveryRay](https://github.com/steaklive/EveryRay-Rendering-Engine) | `6b18366c57` | Copied, changed |
 | 64 | [Doriax](https://github.com/doriaxengine/doriax) | `ef9be7ac64` | Copied, changed |
 | 65 | [Intel OSPRay](https://github.com/RenderKit/ospray) | `a74e267013` | Copied, changed |
 | 66 | [Simple Software Graphics Engine](https://github.com/Angelo1211/SoftwareRenderer) | `72413c7de8` | Skipped |
@@ -1191,7 +1191,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [steaklive/EveryRay-Rendering-Engine](https://github.com/steaklive/EveryRay-Rendering-Engine/tree/6b18366c57b370aeaf21774233c91095ebb1d309) at `6b18366c57b370aeaf21774233c91095ebb1d309`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** MIT, Gen Afanasev.
+
+**Read.** `content/shaders/FurShell.hlsl`, `ER_FurShellMaterial.cpp`.
+
+**Taken.** `VSMain` and `PSMain` (L54-122): 4 to 16 layers, and none where the hairs are thinner than a pixel. 0 at the start: then the old shaders run, and their compiled files did not change.
+
+**Left out.** Pictures for the height, the mask and the color of the hairs, and wind. Fur has no shadow of its own, and there is none on cloth, terrain, impostors, far copies that fade, plants that the graphics card picks, and surfaces of your own.
+
+**Test.** `Tests::fur`: hairs stand out of a ball and of the same ball with bones, longer ones more, and far away nothing is drawn. `Tests::materials` takes the new value too. `gpu-d3d11`, `gpu-d3d12`, `gpu-vk` and `gpu-gl` pass. Time of the graphics card at 1920 x 1080 on Direct3D 11, median of 90 frames, two rounds: a character that fills the height of the picture 1.25 to 3.2 ms, a carpet that fills most of the picture 1.6 to 9.7 ms, the same things 14 m away 1.1 to 1.25 ms. With 24 layers the carpet took 13.3 ms and looked the same. Pictures of a character, a carpet and a ball were looked at. Not checked: the flicker of thin hairs in motion.
 
 ### 64 · Doriax
 
@@ -1226,6 +1236,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 **Left out.** Stereo, a part of the round, and data in the file that says it is a 360 degree picture. Some pages need to be told.
 
 **Test.** `CoreTests`: six painted sides give the right color for every way, also at the seams, for a wide and for a high window. `TestCharacter.ps1`: size and the two ends on Direct3D 11, Vulkan and OpenGL (0.41 of 255). Seams in a level with 24 boxes, shadows and ambient occlusion: the mean step to the next pixel is 1.9 of 255 at a side seam and 1.0 beside it, and 1.2 and 1.3 at the seams to above and below. The largest one is about 5, from ambient occlusion on a dark box close to the camera. Not checked: particles, which face the camera and can show a step, water, and a viewer for such pictures.
+
+**Commits.** `24c6615`
 
 ### 66 · Simple Software Graphics Engine
 

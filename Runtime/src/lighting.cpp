@@ -563,7 +563,7 @@ struct Lighting::Data : Kept {
         bool operator()(const Material* a, const Material* b) const {
             auto all = [](const Material& m) {
                 return std::tie(m.metallic, m.emissive.r, m.emissive.g, m.emissive.b, m.normalScale, m.occlusionStrength, m.uneven, m.scatter, m.specular, m.coat, m.sheen, m.grain,
-                                m.film, m.depth, m.detail, m.sides, m.capture, m.roots, m.moss, m.shades, m.cutout, m.dial1, m.dial2, m.dial3, m.dial4, m.texture, m.surface, m.normal, m.occlusion, m.emission, m.graph);
+                                m.film, m.depth, m.detail, m.sides, m.capture, m.roots, m.moss, m.shades, m.cutout, m.fur, m.dial1, m.dial2, m.dial3, m.dial4, m.texture, m.surface, m.normal, m.occlusion, m.emission, m.graph);
             };
             return a != b && all(*a) < all(*b);
         }
@@ -779,8 +779,8 @@ struct Lighting::Data : Kept {
         bgfx::setInstanceDataBuffer(cardPicked, cardLists[b.list].first, cardLists[b.list].room);
         return cardLists[b.list].room;
     }
-    void submit(uint16_t view, bgfx::ProgramHandle with, const Batch& b) const {
-        b.copies ? bgfx::submit(view, with) : bgfx::submit(view, with, cardOrders, b.list, 1);
+    void submit(uint16_t view, bgfx::ProgramHandle with, const Batch& b, uint8_t discard = BGFX_DISCARD_ALL) const {
+        b.copies ? bgfx::submit(view, with, 0, discard) : bgfx::submit(view, with, cardOrders, b.list, 1, 0, discard);
     }
     // The frame being rendered: what the camera sees and what casts into each cascade. Without terrain and dynamic meshes.
     Batches seen, casters[3];
@@ -3109,6 +3109,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     d.extra["grass shadow"] = program(root, "", "grassdepth");
     d.extra["many shadow"] = program(root, "", "manydepth");
     d.extra["skin"] = program(root, "lit", "skin");
+    d.extra["many fur"] = program(root, "fur", "manyfur"), d.extra["skin fur"] = program(root, "fur", "skinfur");
     d.extra["skin depth"] = program(root, "prepass", "skin");
     d.extra["skin shadow"] = program(root, "", "skindepth");
     // One triangle covering the screen. UVs follow the backend's texture origin.
@@ -3171,7 +3172,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     for (auto key : {"u_lightPos", "u_lightDir", "u_lightColor", "u_lightCone"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4, 16);
     for (auto key : {"u_tintMetal", "u_eyeRough", "u_sunPower", "u_clouds", "u_flat", "u_lightCount", "u_cascade", "u_camForward", "u_shadowInfo", "u_emissive",
-                     "u_rings", "u_maps", "u_post", "u_texel", "u_depthProj", "u_ssao", "u_contact", "u_env", "u_fog", "u_fogStart", "u_ground", "u_grass", "u_impostor", "u_atlas", "u_frame", "u_sunColor", "u_drop", "u_fall", "u_tracks", "u_grade", "u_gradeTint", "u_sway", "u_water", "u_waterMore", "u_waves", "u_flow", "u_decal", "u_decalWay", "u_shafts", "u_dof", "u_adapt", "u_rooms", "u_steady", "u_mirror", "u_mist", "u_glass", "u_film", "u_screen", "u_ink", "u_steps", "u_sky", "u_cut"})
+                     "u_rings", "u_maps", "u_post", "u_texel", "u_depthProj", "u_ssao", "u_contact", "u_env", "u_fog", "u_fogStart", "u_ground", "u_grass", "u_impostor", "u_atlas", "u_frame", "u_sunColor", "u_drop", "u_fall", "u_tracks", "u_grade", "u_gradeTint", "u_sway", "u_water", "u_waterMore", "u_waves", "u_flow", "u_decal", "u_decalWay", "u_shafts", "u_dof", "u_adapt", "u_rooms", "u_steady", "u_mirror", "u_mist", "u_glass", "u_film", "u_screen", "u_ink", "u_steps", "u_sky", "u_cut", "u_fur"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4);
     auto flags = BGFX_TEXTURE_RT | BGFX_SAMPLER_MIN_POINT | BGFX_SAMPLER_MAG_POINT | BGFX_SAMPLER_U_CLAMP |
                  BGFX_SAMPLER_V_CLAMP;
@@ -4468,6 +4469,30 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             bgfx::submit(color, d.post.at("same"));
         }
     };
+    // How many layers of fur a thing needs whose nearest place is so far away. None where it is thinner than a pixel.
+    auto layers = [&](const Material& m, const Matrix& at, const Bounds& box) {
+        if (m.fur <= 0 || mode == Mode::Depth || d.view == View::Wireframe)
+            return 0;
+        Vec3 to = cam.eye - Vec3{at.m[12], at.m[13], at.m[14]}, sides[3];
+        float away = 0;
+        for (int i = 0; i < 3; i++)
+            sides[i] = {at.m[i * 4], at.m[i * 4 + 1], at.m[i * 4 + 2]}, to = to - sides[i] * box.center[i];
+        for (int i = 0; i < 3; i++) // Of its box, along each side.
+            if (const float wide = length(sides[i]); wide > 0)
+                away += std::pow(std::max(std::abs(dot(to, sides[i])) / wide - box.extent[i] * wide, 0.f), 2.f);
+        away = std::max(std::sqrt(away), cam.nearPlane);
+        const float pixels = m.fur * h / (cam.ortho > 0 ? cam.ortho : 2 * std::tan(bx::toRad(cam.fov) / 2) * away);
+        return pixels < 1 ? 0 : std::clamp(int(pixels / 2), 4, 16);
+    };
+    // Draws them with all that is bound, after the thing itself with BGFX_DISCARD_NONE.
+    auto drawFur = [&](const Material& m, int count, uint32_t triangles, auto submit) {
+        bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS);
+        for (int i = count; i; i--) { // From the outside in: then the card leaves out what lies under hairs.
+            vec4("u_fur", float(i) / float(count), m.fur, std::clamp(m.fur / 12, .001f, .01f), 0);
+            submit(i == 1 ? BGFX_DISCARD_ALL : BGFX_DISCARD_NONE);
+            stats.draws++, stats.triangles += triangles;
+        }
+    };
     const uint64_t lit = BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A |
                          (mode == Mode::AfterDepth ? BGFX_STATE_DEPTH_TEST_LEQUAL : BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS);
     if (mode >= Mode::Decals)
@@ -4550,7 +4575,10 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
                 bgfx::setUniform(u.at("u_layer"), layers, 5);
                 vec4("u_ground", float(t.cells), t.size, t.blend, 0);
             }
-            bgfx::submit(color, made ? made->programs.at(kind) : holes ? d.extra.at(cut) : other ? d.lit : o.terrain ? d.ground : skinned ? d.extra.at("skin") : d.lit);
+            const int fur = skinned && !other && !made ? layers(m, pose, box) : 0;
+            bgfx::submit(color, made ? made->programs.at(kind) : holes ? d.extra.at(cut) : other ? d.lit : o.terrain ? d.ground : skinned ? d.extra.at("skin") : d.lit, 0, fur ? BGFX_DISCARD_NONE : BGFX_DISCARD_ALL);
+            if (fur)
+                drawFur(m, fur, vertices / 3, [&](uint8_t discard) { bgfx::submit(color, d.extra.at("skin fur"), 0, discard); });
             stats.draws++;
             stats.objects++;
             stats.triangles += vertices / 3;
@@ -4580,7 +4608,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             continue;
         const auto* made = blades || look.impostor ? nullptr : d.ownOf(m);
         const bool holes = Data::hasHoles(m) || (made && made->changes); // Also corners that move.
-        const bool flat = look.impostor, one = copies.size() == 1 && !flat && !blades && !look.fading && !copies[0].matrix[7] && m.roots <= 0 && m.shades <= 0 && !holes;
+        const bool flat = look.impostor, one = copies.size() == 1 && !flat && !blades && !look.fading && !copies[0].matrix[7] && m.roots <= 0 && m.shades <= 0 && m.fur <= 0 && !holes;
         uint32_t count = one ? 1 : d.setCopies(batch);
         if (!count)
             continue;
@@ -4635,8 +4663,18 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         if (blades) {
             bgfx::setUniform(u.at("u_grass"), d.grassUniform);
             d.submit(color, d.extra.at(Data::hasHoles(m) ? (depth ? "grass cut depth" : "grass cut") : depth ? "grass depth" : "grass"), batch);
-        } else
-            d.submit(color, made && (holes || !depth) ? made->programs.at(std::string(one ? "lit" : "many") + (depth ? " depth" : "")) : flat ? d.extra.at(depth ? "depth" : nearest != UINT16_MAX ? "color after depth" : "color") : one ? (depth ? d.prepass : d.lit) : d.extra.at(look.fading ? (depth ? "fade depth" : "fade") : Data::hasHoles(m) ? (depth ? "many cut depth" : "many cut") : depth ? "many depth" : "many"), batch);
+        } else {
+            int fur = 0;
+            if (!flat && !made && !look.fading)
+                for (auto& c : copies) {
+                    Matrix at;
+                    std::copy(std::begin(c.matrix), std::end(c.matrix), at.m);
+                    fur = std::max(fur, layers(m, at, d.bounds.at(*look.model)));
+                }
+            d.submit(color, made && (holes || !depth) ? made->programs.at(std::string(one ? "lit" : "many") + (depth ? " depth" : "")) : flat ? d.extra.at(depth ? "depth" : nearest != UINT16_MAX ? "color after depth" : "color") : one ? (depth ? d.prepass : d.lit) : d.extra.at(look.fading ? (depth ? "fade depth" : "fade") : Data::hasHoles(m) ? (depth ? "many cut depth" : "many cut") : depth ? "many depth" : "many"), batch, fur ? BGFX_DISCARD_NONE : BGFX_DISCARD_ALL);
+            if (fur)
+                drawFur(m, fur, vertices / 3 * count, [&](uint8_t discard) { d.submit(color, d.extra.at("many fur"), batch, discard); });
+        }
         stats.draws++;
         stats.objects += count;
         stats.impostors += flat ? count : 0;

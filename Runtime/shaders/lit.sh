@@ -37,6 +37,9 @@ uniform vec4 u_more[3];
 // The water that throws caustics. [0]: x its height, y seconds, z how clear, w is there one. [1]: its two sides over their length squared. [2]: xy its middle.
 uniform vec4 u_sea[3];
 #include "clouds.sh"
+#ifdef FUR
+#include "fur.sh"
+#endif
 #include "fade.sh"
 #if defined(CUT)||(defined(FADE)&&!defined(IMPOSTOR))
 #include "cut.sh"
@@ -99,6 +102,20 @@ uniform vec4 u_depthProj; // z P22, w P32
 float ahead(float d){return u_depthProj.w/((u_shadowInfo.y>0.5?d*2.0-1.0:d)-u_depthProj.z);}
 #endif
 float spot(vec2 p){return noise(p);}
+#ifdef FUR
+// How far out the hair at this place goes, 0 to 1, and a shade of its own. p is the place on the model in meters, so the hairs move with it.
+vec2 hairAt(vec3 p){
+    vec3 px=dFdx(p),py=dFdy(p),side=abs(cross(px,py));
+    vec2 q=side.y>=side.x&&side.y>=side.z?p.xz:side.x>=side.z?p.zy:p.xy;
+    q+=(vec2(spot(q*9.0),spot(q*9.0+37.0))-0.5)*u_fur.x*u_fur.x*u_fur.y; // Tufts lean together.
+    // Far away hairs get wider, so that one is never smaller than a pixel.
+    float wide=u_fur.z*exp2(max(ceil(log2(max(min(length(px),length(py))*1.2/u_fur.z,1e-6))),0.0));
+    vec2 cell=floor(q/wide),at=q/wide-cell-0.5;
+    float a=hash(cell),b=hash(cell+71.3);
+    at+=(vec2(a,b)-0.5)*0.5;
+    return vec2((0.45+0.55*hash(cell+13.7))*(1.0-dot(at,at)*2.6),b);
+}
+#endif
 // Uneven brightness, 0 to 1 with the mean 0.5. Low has only large spots, and High also grains.
 float uneven(vec2 m,float level){
     if(level<0.5) return 0.5;
@@ -557,6 +574,10 @@ void main(){
 #ifdef FADE
     if(fadedOut(v_fade,gl_FragCoord.xy)) discard;
 #endif
+#ifdef FUR
+    vec2 hair_=hairAt(v_light.xyz);
+    if(hair_.x<u_fur.x) discard;
+#endif
     vec2 uv=v_uv;
     vec3 n=normalize(v_norm),share=vec3_splat(-1.0),p=world,px=vec3_splat(0.0),py=vec3_splat(0.0);
 #if defined(CUT)||defined(FADE)
@@ -646,6 +667,9 @@ void main(){
         }
     }
 #endif
+#endif
+#ifdef FUR
+    base*=mix(0.25,1.0,u_fur.x)*mix(0.7,1.15,hair_.y); // Less light comes to the feet of the hairs.
 #endif
     float metal=u_tintMetal.w*orm.b;
     float ao=mix(1.0,orm.r,u_maps.y);
