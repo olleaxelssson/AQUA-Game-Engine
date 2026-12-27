@@ -432,6 +432,17 @@ void Tests::water() {
     const double day = mean(1);
     stage.sunlight = .05f, stage.lights.clear(), stage.zenith = stage.horizon = 0x040608;
     const double adapted = mean(1), night = mean(0);
+    // A small bright lamp does not make the room dark.
+    stage.objects.clear(), stage.zenith = stage.horizon = stage.ground = 0x000000, look = {.eye = {0, 0, -6}};
+    put({0, 0, 6}, {60, 60, 1}, 0x000000u).material.emissive = {.1f, .1f, .1f};
+    auto& lamp = put({1.5f, 1.5f, 0}, {.9f, .9f, .9f}, 0x000000u);
+    lamp.material.emissive = {900, 900, 900}, lamp.visible = false;
+    auto room = [&] { post.adapt = 0, newShot(), post.adapt = 1; return pixel(shot(), -.6f, 1); };
+    const int unlit = room();
+    stage.objects[1].visible = true;
+    const int withLamp = room();
+    print("a room with the eye adapted, without/with a small bright lamp", unlit, withLamp);
+    CHECK(unlit > 60 && std::abs(unlit - withLamp) < 6);
     print("blurred", soft, "shafts", rays, "brightness by day/adapted at night/not adapted", day, adapted, night);
     CHECK(soft > 300 && rays > 500 && adapted > night * 1.3 && adapted < day);
 }

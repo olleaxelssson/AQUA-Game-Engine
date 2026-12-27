@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 35 copied, 4 design only, 18 open, 43 skipped.
+**Now.** 36 copied, 4 design only, 17 open, 43 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -29,7 +29,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 17 | [Axmol](https://github.com/axmolengine/axmol) | `bed2d3554b` | Copied, changed |
 | 18 | [GamePlay3D](https://github.com/gameplay3d/gameplay) | `70c90a49df` | Design only |
 | 19 | [Magnum](https://github.com/mosra/magnum) | `b45274c9da` | Skipped |
-| 20 | [Lumos](https://github.com/jmorton06/Lumos) | `50ac714464` | Open |
+| 20 | [Lumos](https://github.com/jmorton06/Lumos) | `50ac714464` | Copied, changed |
 | 21 | [VulkanSceneGraph](https://github.com/vsg-dev/VulkanSceneGraph) | `fc57a20454` | Skipped |
 | 22 | [OGRE](https://github.com/OGRECave/ogre) | `8801885cae` | Skipped |
 | 23 | [Acid](https://github.com/EQMG/Acid) | `2ff8adee30` | Open |
@@ -213,7 +213,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Test.** `Tests::fogStart`: with fog from 20 m on, a near box is as without fog (15, and 70 with fog from the eye on), and a far one is hidden as before (152). The level round trip is in `FeatureTests`. `gpu-d3d11`, `gpu-d3d12`, `gpu-vk` and `gpu-gl` pass.
 
-**Commits.** `3b7e034`
+**Commits.** `3b7e034`, `1629d37`
 
 ### 6 · OGRE-Next
 
@@ -447,7 +447,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [jmorton06/Lumos](https://github.com/jmorton06/Lumos/tree/50ac714464ee0576a6b741c31ac607231edc5a2c) at `50ac714464ee0576a6b741c31ac607231edc5a2c`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** MIT, Joseph Morton.
+
+**Read.** `LuminanceAverage.comp`, `ToneMapping.frag`, `Debanding.frag`, `FilmicGrain.frag`, `TAA.frag`, `SSR.frag`, `ContactShadows.frag`, `VolumetricFog.frag`, `LightCulling.comp`, `Maths/Frustum.cpp`, `Graphics/MeshOptimiser.cpp`.
+
+**Taken.** The mean of the histogram without its ends, in `fs_adapt.sc`. This changes the exposure of levels that have the adapting eye on: it repairs a fault, so it has no switch.
+
+**Left out.** Order of triangles for the cache of the graphics card (`MeshOptimiser.cpp`): AQUA has meshoptimizer and does not use this part. A candidate for later, with a measurement. The fast test of a box and the view: AQUA tests a ball first, then the turned box.
+
+**Test.** `Tests` for the eye: a room has brightness 132 without a lamp. With a small bright lamp it was 110 with the old shader and is 132 now. `gpu-d3d11`, `gpu-d3d12`, `gpu-vk` and `gpu-gl` pass.
 
 ### 21 · VulkanSceneGraph
 
