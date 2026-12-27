@@ -13,6 +13,7 @@ The best code of 100 open engines that the license permits, one commit for each.
 - **7 Lumix.** The Texture maker has **Bend**, for walls and floors made by hand. The warp is copied. Saved textures from before open as they were.
 - **16 Cocos2d-x.** A Sprite with Exact mesh or Convex hull has a body with the shape of its picture, so one drawn picture can be the ground of a level. Copied from `AutoPolygon::marchSquare` and `rdp`.
 - **17 Axmol.** `border` of an Image: a frame, a panel or a speech bubble of any size keeps its corners. Copied from the SLICE9 part of `Sprite::updatePoly`.
+- **30 nCine.** `loop` of SpriteAnimation can go back and forth, for breathing and swinging. The idea is from `RectAnimation`, the code is our own.
 - **34 Hyperion.** `mountains <seed> <height> <width>` and **Make mountains** in the Terrain window: mountains with ridges, and low land between them. Copied from `TerrainGenerator::SampleProceduralBaseHeight` and `TerrainNoise`.
 - **42 FlexEngine.** The Sound maker has 43 ready sounds: steps on seven grounds, animals, tools, wind, waves, a campfire, calm music. The recipes are copied.
 - **53 olcPixelGameEngine.** Camera2D can stay until the object leaves a box, or go screen by screen. The rules are copied. The screens below 0 were wrong in the original and are right here.

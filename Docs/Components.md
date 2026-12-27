@@ -695,7 +695,7 @@ With one controller, it is for the second player, and the first one has the keys
 | Type | Use | Fields |
 |---|---|---|
 | Sprite | A flat picture with clear parts | `layer`: higher ones cover lower ones. `columns`, `rows` and `frame` for a sheet. `face` mirrors it when it moves left. `repeat_x`, `repeat_y` for a background |
-| SpriteAnimation | Plays pictures of the sheet | `first`, `last`, `speed`, `loop`, `when`, `channel` |
+| SpriteAnimation | Plays pictures of the sheet | `first`, `last`, `speed`, `loop` (once, again and again, or back and forth), `when`, `channel` |
 | Tiles | A painted map | `layer`, `columns`, `rows`, `opacity`, `smooth`. `rises` and `falls`: the pictures that are slopes, or -1. `gentle_rises` and `gentle_falls`: the left one of two pictures that are one slope. `edges`: the upper left picture of the 3 x 3 with edges, or -1. `corners`: the upper left picture of the 2 x 2 around a hole |
 | OneWay | A floor to jump through from below. Also in 3D, without the way down | None. For a Static object, also with Tiles |
 | Player2D | The player | `speed`, `run`, `jump` in meters, `jumps` (2 for a double jump), `gravity`, `width`, `height` |

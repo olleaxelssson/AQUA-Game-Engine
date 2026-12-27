@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 14 copied, 75 open, 11 skipped.
+**Now.** 14 copied, 1 design only, 74 open, 11 skipped.
 
 **Next action.** Integrate the batches of the three workers. Each open entry below has no result yet.
 
@@ -39,7 +39,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 27 | [Diligent Engine](https://github.com/DiligentGraphics/DiligentCore) | `ab0a6e9b75` | Open |
 | 28 | [NVIDIA Donut](https://github.com/NVIDIAGameWorks/Donut) | `6feeeb6614` | Open |
 | 29 | [Microsoft MiniEngine](https://github.com/microsoft/DirectX-Graphics-Samples) | `6cbc15a09b` | Open |
-| 30 | [nCine](https://github.com/nCine/nCine) | `ec524f1691` | Open |
+| 30 | [nCine](https://github.com/nCine/nCine) | `ec524f1691` | Design only |
 | 31 | [Atlas Engine](https://github.com/tippesi/Atlas-Engine) | `76e4916e55` | Open |
 | 32 | [Fury3D](https://github.com/sindney/fury3d) | `53fa715dab` | Open |
 | 33 | [Skylicht Engine](https://github.com/skylicht-lab/skylicht-engine) | `6c2631b61b` | Open |
@@ -295,6 +295,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Test.** `FeatureTests`: balls lie on both sides of a drawn hill and in its dent, within 5 cm, also when the Sprite is mirrored. A lone pixel gives no body, and an absent picture gives the old shape. The tests ran on the tree with all changes of this batch, not on each commit.
 
+**Commits.** `a47e2e1`
+
 ### 17 · Axmol
 
 [axmolengine/axmol](https://github.com/axmolengine/axmol/tree/bed2d3554b3f74a2d77bda00aad9902c14529bb7) at `bed2d3554b3f74a2d77bda00aad9902c14529bb7`.
@@ -421,7 +423,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [nCine/nCine](https://github.com/nCine/nCine/tree/ec524f1691a4eba9f01ac143a39c4851a57aa847) at `ec524f1691a4eba9f01ac143a39c4851a57aa847`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Design only
+
+**License.** MIT, (c) Angelo Theodorou. Nothing was copied.
+
+**Read.** `RectAnimation.cpp`: `updateFrame` (L20-68); `ParticleAffectors.cpp`, `ImageLoaderQoi.cpp`, `TextureLoaderDds.cpp`, `FrameTimer.cpp`.
+
+**Taken.** The idea of `RewindMode::BACKWARD`: `loop` of **SpriteAnimation** can go back and forth. AQUA finds the picture from the time, so the state of nCine did not fit, and the line is our own.
+
+**Left out.** The affectors: effects have curves for size, color, opacity and speed. QOI and DDS: AQUA packs its pictures itself, and drawing programs save PNG.
+
+**Test.** `FeatureTests`: pictures 1 to 3 show as 1 2 3 2 1 2 3 2 1. Old levels keep their loop: 0 is once and 1 is again and again. The tests ran on the tree with all changes of this batch, not on each commit.
 
 ### 31 · Atlas Engine
 

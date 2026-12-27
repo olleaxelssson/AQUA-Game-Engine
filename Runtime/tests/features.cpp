@@ -1377,6 +1377,19 @@ static void drawnBodies() {
     (void)colliderEdges(level.objects[0]);
     fs::remove("feature-hill.png");
 }
+static void swings() { // Back and forth: 1 2 3 2 1.
+    auto level = flatLevel(Plane::Side);
+    level.objects = {holder("Bat", {{"Sprite", {{"columns", 8}}}, {"SpriteAnimation", {{"first", 1}, {"last", 3}, {"speed", 10}, {"loop", 2}}}})};
+    level.objects[0].model = "@square";
+    auto [sim, parts] = Playing(level);
+    std::string seen;
+    for (int i = 0; i < 9; i++) {
+        frames(parts, i ? 6 : 4);
+        seen += std::to_string(int(valueOf(*findPicture(parts.object(0)), "frame", 0)));
+    }
+    std::cout << "back and forth " << seen << "\n";
+    CHECK(seen == "123212321")
+}
 static void flatGames(const fs::path& assets) {
     struct Way {
         float x, y;             // y: from above only.
@@ -4497,6 +4510,6 @@ int main(int argc, char** argv) { // The assets, then the names of the tests to 
         {"detailGroups", detailGroups}, {"particles", particles}, {"configurableJoints", configurableJoints}, {"ragdoll", [&] { ragdoll(assets); }},
         {"screens", screens}, {"speech", speech}, {"navigation", navigation}, {"leaps", leaps}, {"timeTrial", timeTrial}, {"brains", brains}, {"together", together}, {"scatters", scatters},
         {"cameras", cameras}, {"movies", movies}, {"fields", fields}, {"matches", matches}, {"matchFar", matchFar}, {"stories", stories}, {"words", words}, {"growth", growth},
-        {"bones", bones}, {"movingParts", movingParts}, {"flatLevels", flatLevels}, {"drawnBodies", drawnBodies}, {"flatGames", [&] { flatGames(assets); }},
+        {"bones", bones}, {"movingParts", movingParts}, {"flatLevels", flatLevels}, {"drawnBodies", drawnBodies}, {"swings", swings}, {"flatGames", [&] { flatGames(assets); }},
         {"inspection", inspection}, {"variables", variables}, {"solidParts", solidParts}, {"handShapes", handShapes}, {"voxels", voxels}, {"followers", [&] { followers(assets); }}});
 }

@@ -406,19 +406,20 @@ struct SpriteAnimation : Behaviour {
     enum When { Always, Stands, Moves, Rises, Falls, Channel };
     int first, last, when, channel, shown = -1;
     float speed, time = 0;
-    bool loop, was = false;
+    int loop;
+    bool was = false;
     Vec3 before;
     explicit SpriteAnimation(const Component& c)
         : first(int(c.values.at("first"))), last(std::max(first, int(c.values.at("last")))), when(int(c.values.at("when"))), channel(int(c.values.at("channel"))),
-          speed(c.values.at("speed")), loop(c.values.at("loop") > 0) {}
+          speed(c.values.at("speed")), loop(int(c.values.at("loop"))) {}
     void start() override {
         if (!findComponent(world->object(self), "Sprite"))
             throw std::runtime_error("it needs a Sprite on the same object");
         before = world->position(self);
     }
     void update(float dt) override {
-        const auto at = world->position(self);
-        const auto v = (at - std::exchange(before, at)) * (1 / dt);
+        const auto now_ = world->position(self);
+        const auto v = (now_ - std::exchange(before, now_)) * (1 / dt);
         auto* walker = world->walkerOf(self);
         const bool above = world->plane() == Plane::Above, air = !above && (walker ? !walker->grounded() : std::abs(v.y) > .5f);
         const bool moves = std::hypot(v.x, above ? v.y : 0) > .3f;
@@ -430,7 +431,8 @@ struct SpriteAnimation : Behaviour {
         }
         if (!std::exchange(was, true))
             time = 0;
-        const int step = int(time * speed), count = last - first + 1, frame = first + (loop ? step % count : std::min(step, count - 1));
+        const int step = int(time * speed), count = last - first + 1, round = std::max(1, 2 * count - 2), at = step % round;
+        const int frame = first + (loop == 2 ? at < count ? at : round - at : loop ? step % count : std::min(step, count - 1));
         time += dt;
         if (std::exchange(shown, frame) != frame)
             world->set(self, "Sprite", "frame", float(frame));
@@ -550,7 +552,7 @@ std::vector<ComponentType> flatTypes() {
         {"SpriteAnimation",
          "Shows pictures of the sheet one after the other. Use one for each way that the object moves.",
          {{"first", 0, 0, 4095, true, "Its first picture"}, {"last", 3, 0, 4095, true, "Its last picture"}, {"speed", 8, 0, 60, false, "Pictures each second"},
-          {"loop", 1, 0, 1, true, "Again and again. Off: it stops at the last one"},
+          {"loop", 1, 0, 2, true, "Back and forth: 1 2 3 2 1, for breathing and swinging", "Once\0Again and again\0Back and forth\0"},
           {"when", 0, 0, 5, true, "When it plays", "Always\0Stands\0Moves\0Rises\0Falls\0While a channel is on\0"},
           {"channel", 0, 0, 64, true, "For: While a channel is on"}},
          Needs::Nothing,
