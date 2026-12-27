@@ -17,7 +17,7 @@
 namespace engine::host {
 namespace {
 constexpr uint32_t startWidth = 1280, startHeight = 720;
-enum : UINT { setTitle = WM_APP + 1, setSize, setFull, setLock, finished };
+enum : UINT { setTitle = WM_APP + 1, setSize, setFull, setLock, setShape, finished };
 constexpr UINT_PTR drawTimer = 1;
 
 struct Event {
@@ -124,8 +124,27 @@ struct Frame { // What the window remembers.
     int turned = 0, notches = 0, held = 0; // Of the wheel, and the buttons that are down.
     wchar_t half = 0;                      // The first part of a letter that comes in two.
     bool locked = false, done = false;
+    HCURSOR cursor = LoadCursor(nullptr, IDC_ARROW);
     WINDOWPLACEMENT before{sizeof(WINDOWPLACEMENT)}; // Full screen.
 } frame;
+// From Yave, to_windows_cursor_icon and Window::set_cursor_shape (yave/window/Win32Window.cpp), MIT, (c) 2016-2026 Gregoire Angerand.
+// See Docs/Borrowed-code.md.
+HCURSOR cursorOf(Cursor shape) {
+    auto* name = IDC_ARROW;
+    switch (shape) {
+    case Cursor::None: return nullptr;
+    case Cursor::Text: name = IDC_IBEAM; break;
+    case Cursor::Move: name = IDC_SIZEALL; break;
+    case Cursor::ResizeWide: name = IDC_SIZEWE; break;
+    case Cursor::ResizeHigh: name = IDC_SIZENS; break;
+    case Cursor::ResizeRising: name = IDC_SIZENESW; break;
+    case Cursor::ResizeFalling: name = IDC_SIZENWSE; break;
+    case Cursor::Hand: name = IDC_HAND; break;
+    case Cursor::No: name = IDC_NO; break;
+    default: break;
+    }
+    return LoadCursor(nullptr, name);
+}
 POINT middle() {
     RECT r{};
     GetClientRect(hwnd, &r);
@@ -249,6 +268,20 @@ LRESULT CALLBACK message(HWND w, UINT id, WPARAM wp, LPARAM lp) {
                 tell({Event::Drop, 0, 0, 0, narrow(name)});
         }
         DragFinish(drop);
+        return 0;
+    }
+    case WM_SETCURSOR:
+        if (LOWORD(lp) != HTCLIENT)
+            break; // Windows has the shapes for the edge.
+        SetCursor(frame.cursor);
+        return 1;
+    case setShape: {
+        frame.cursor = cursorOf(Cursor(wp));
+        POINT p{};
+        RECT r{};
+        GetClientRect(w, &r);
+        if (GetCursorPos(&p) && (frame.held || WindowFromPoint(p) == w) && ScreenToClient(w, &p) && (frame.held || PtInRect(&r, p)))
+            SetCursor(frame.cursor); // Else Windows asks when the mouse comes back.
         return 0;
     }
     case setTitle: {
@@ -425,6 +458,11 @@ void setWindowTitle(const std::string& title) {
     auto text = std::make_unique<std::wstring>(wide(title));
     if (PostMessageW(hwnd, setTitle, 0, LPARAM(text.get())))
         text.release(), last = title;
+}
+void showCursor(Cursor shape) {
+    static Cursor last = Cursor::Arrow; // Programs set it in each frame.
+    if (std::exchange(last, shape) != shape)
+        PostMessageW(hwnd, setShape, WPARAM(shape), 0);
 }
 void toggleFullscreen() { PostMessageW(hwnd, setFull, 0, 0); }
 void lockMouse(bool lock) {

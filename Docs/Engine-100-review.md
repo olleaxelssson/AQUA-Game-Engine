@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 20 copied, 2 design only, 34 open, 44 skipped.
+**Now.** 21 copied, 2 design only, 33 open, 44 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -57,7 +57,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 45 | [ÖbEngine](https://github.com/ObEngine/ObEngine) | `932ad92df7` | Open |
 | 46 | [Thunder Engine](https://github.com/thunder-engine/thunder) | `5b58859ff6` | Skipped |
 | 47 | [NcEngine](https://github.com/NcStudios/NcEngine) | `be32e08ae7` | Skipped |
-| 48 | [Yave](https://github.com/gan74/Yave) | `702171e816` | Open |
+| 48 | [Yave](https://github.com/gan74/Yave) | `702171e816` | Copied, changed |
 | 49 | [Garden](https://github.com/cfnptr/garden) | `f4c1b528cd` | Open |
 | 50 | [MoerEngine](https://github.com/NJUCG/MoerEngine) | `ff9cb79a79` | Open |
 | 51 | [Echo Engine](https://github.com/timi-liuliang/echo) | `ad6a6bcd5a` | Open |
@@ -281,7 +281,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Test.** `FeatureTests` `searching` and `sums`. `HostTests` `clipboard` and `drops`, in a window station of their own, so the clipboard of the user stays as it is. `TestFields.ps1`: `(2+0.5)*2` in the mass gives 5.
 
-**Commits.** `e834a08`, `c92c729`, `5ec53b9`
+**Commits.** `e834a08`, `c92c729`, `5ec53b9`, `aae3e6b`
 
 ### 12 · Piccolo
 
@@ -737,7 +737,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [gan74/Yave](https://github.com/gan74/Yave/tree/702171e8168cf6683dc613eb28da02dde7dbc267) at `702171e8168cf6683dc613eb28da02dde7dbc267`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** MIT, (c) 2016-2026 Grégoire Angerand, in the headers.
+
+**Read.** `editor/ImGuiPlatform.cpp`, `yave/window/Win32Window.cpp`, `editor/utils/StringMatcher.cpp`, `editor/utils/CameraController.cpp`, `editor/utils/crashhandler.cpp`, `editor/widgets/Gizmo.cpp`, `EngineView.cpp`, `Outliner.cpp`, `editor/systems/UndoRedoSystem.cpp`.
+
+**Taken.** `to_cursor_shape`, `to_windows_cursor_icon` and `set_cursor_shape`. The pointer in AQUA was always an arrow. Now it shows what a drag at the edge of a panel does, and a line over text.
+
+**Left out.** The search for words in any order: the one of Godot does this too. The crash handler: that of AQUA tells more. Gizmo and undo: AQUA has them.
+
+**Test.** `HostTests` `cursors`: the shape that the window sets for each part. The pointer over real panels was not looked at, as a picture of the editor does not have it.
 
 ### 49 · Garden
 

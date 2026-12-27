@@ -57,6 +57,8 @@ void copyText(const std::string& text); // To the clipboard of Windows, for all 
 std::string copiedText();               // Empty: no text is there.
 void setWindowSize(uint32_t width, uint32_t height);
 void setWindowTitle(const std::string& title);
+enum class Cursor { None, Arrow, Text, Move, ResizeWide, ResizeHigh, ResizeRising, ResizeFalling, Hand, No }; // The two before Hand: in the direction of / and of \ .
+void showCursor(Cursor shape); // Over the inside of the window.
 void toggleFullscreen();
 void lockMouse(bool lock);  // Hides it and keeps it in the middle. MouseState stands still then.
 void mouseMoved(float& x, float& y); // While it is locked: since the last call, in parts of the window.

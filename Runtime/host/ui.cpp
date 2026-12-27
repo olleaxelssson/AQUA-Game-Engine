@@ -38,6 +38,21 @@ struct {
 constexpr ImTextureID blends = ImTextureID(1) << 16, valid = ImTextureID(1) << 32;
 bgfx::TextureHandle handleOf(ImTextureID id) { return {uint16_t(id & 0xffff)}; }
 
+// From Yave, to_cursor_shape (editor/ImGuiPlatform.cpp), MIT, (c) 2016-2026 Gregoire Angerand. See Docs/Borrowed-code.md.
+Cursor cursorOf(ImGuiMouseCursor shape) {
+    switch (shape) {
+    case ImGuiMouseCursor_None: return Cursor::None;
+    case ImGuiMouseCursor_TextInput: return Cursor::Text;
+    case ImGuiMouseCursor_ResizeAll: return Cursor::Move;
+    case ImGuiMouseCursor_ResizeEW: return Cursor::ResizeWide;
+    case ImGuiMouseCursor_ResizeNS: return Cursor::ResizeHigh;
+    case ImGuiMouseCursor_ResizeNESW: return Cursor::ResizeRising;
+    case ImGuiMouseCursor_ResizeNWSE: return Cursor::ResizeFalling;
+    case ImGuiMouseCursor_Hand: return Cursor::Hand;
+    case ImGuiMouseCursor_NotAllowed: return Cursor::No;
+    default: return Cursor::Arrow;
+    }
+}
 void nameKeys() {
     auto row = [](Key::Enum from, Key::Enum to, ImGuiKey first) {
         for (int k = from; k <= to; k++)
@@ -150,7 +165,7 @@ void uiCreate(float size) {
     ImGui::CreateContext();
     auto& io = ImGui::GetIO();
     io.IniFilename = nullptr;
-    io.BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset | ImGuiBackendFlags_RendererHasTextures;
+    io.BackendFlags |= ImGuiBackendFlags_HasMouseCursors | ImGuiBackendFlags_RendererHasVtxOffset | ImGuiBackendFlags_RendererHasTextures;
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable | ImGuiConfigFlags_NavEnableGamepad | ImGuiConfigFlags_NavEnableKeyboard;
     if (fixedStep() <= 0) { // A test leaves the clipboard of the user alone, and copies only inside the program.
         auto& platform = ImGui::GetPlatformIO();
@@ -214,6 +229,7 @@ void uiBegin(const MouseState& mouse, uint32_t width, uint32_t height) {
     ImGuizmo::BeginFrame();
 }
 void uiEnd() {
+    showCursor(cursorOf(ImGui::GetMouseCursor()));
     ImGui::Render();
     draw(*ImGui::GetDrawData());
 }
