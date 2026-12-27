@@ -103,6 +103,12 @@ static void quick() { // All of it between two pictures.
     }
     CHECK(keys == 1 && clicks == 1 && letters == 2 && mouse.x == 300 && !host::keyDown(host::Key::KeyE) && !mouse.buttons[host::MouseButton::Left])
 }
+static void sticks() {
+    const auto [x, y] = host::stickOf(20000, 5000, 7849);
+    CHECK(x > 13000 && x < 18000 && std::abs(x - 4 * y) <= 4)
+    CHECK(host::stickOf(5000, -5000, 7849) == std::pair(0, 0) && host::stickOf(7900, 0, 7849).first < 100)
+    CHECK(host::stickOf(32767, 0, 7849) == std::pair(32767, 0) && host::stickOf(-32768, -32768, 7849) == std::pair(-32767, -32767))
+}
 struct Program : host::App {
     int argc = 0, result = 0;
     const char* const* argv = nullptr;
@@ -114,7 +120,7 @@ struct Program : host::App {
         CHECK(bgfx::init(how))
     }
     bool update() override {
-        result = runTests(argc, const_cast<char**>(argv), 1, {{"clipboard", clipboard}, {"drops", drops}, {"cursors", cursors}, {"quick", quick}});
+        result = runTests(argc, const_cast<char**>(argv), 1, {{"clipboard", clipboard}, {"drops", drops}, {"cursors", cursors}, {"quick", quick}, {"sticks", sticks}});
         return false;
     }
     int shutdown() override {

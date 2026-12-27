@@ -68,6 +68,7 @@ uint8_t modifiers(); // Of all keys that are down.
 void setKey(Key::Enum key, uint8_t modifiers, bool down); // As if somebody pressed it.
 void typeLetter(uint8_t length, const uint8_t letter[4]); // One letter in UTF-8.
 const uint8_t* nextLetter(); // Four bytes, filled up with 0. Null: no more.
+std::pair<int, int> stickOf(int x, int y, int dead); // Without the dead zone in the middle: 0 at its edge, 32767 at the end.
 int32_t padAxis(int pad, GamepadAxis::Enum axis); // pad: 0 to 3.
 float fixedStep(); // Seconds, for tests that must do the same each time. 0: the real time.
 class FrameClock {

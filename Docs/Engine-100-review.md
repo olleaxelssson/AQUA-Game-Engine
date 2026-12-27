@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 27 copied, 3 design only, 26 open, 44 skipped.
+**Now.** 28 copied, 3 design only, 25 open, 44 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -50,7 +50,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 38 | [Hork Engine](https://github.com/Hork-Engine/Hork-Source) | `7aafa023cb` | Open |
 | 39 | [Rayne](https://github.com/uberpixel/Rayne) | `d2f3bd6582` | Skipped |
 | 40 | [RaZ](https://github.com/Razakhel/RaZ) | `a7b66134f3` | Open |
-| 41 | [Isetta Engine](https://github.com/Isetta-Team/Isetta-Engine) | `9f9bd0a278` | Open |
+| 41 | [Isetta Engine](https://github.com/Isetta-Team/Isetta-Engine) | `9f9bd0a278` | Copied, changed |
 | 42 | [FlexEngine](https://github.com/ajweeks/FlexEngine) | `03aab46224` | Copied, changed |
 | 43 | [FOnline](https://github.com/cvet/fonline) | `f0d5a3da76` | Skipped |
 | 44 | [XLE](https://github.com/xlgames-inc/XLE) | `69cc4f2aa4` | Skipped |
@@ -348,6 +348,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 **Left out.** Undo, text fields and the color picker: ImGui and the history of AQUA do more. The left and right sides: from Torque 3D, see there.
 
 **Test.** `TestFields.ps1`, run `gaps`: boxes of 1, 1 and 2 m on X end at -4, -0.75 and 3, with 2.25 m between them.
+
+**Commits.** `6b8d480`
 
 ### 16 · Cocos2d-x
 
@@ -677,7 +679,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [Isetta-Team/Isetta-Engine](https://github.com/Isetta-Team/Isetta-Engine/tree/9f9bd0a2785ee7d944c4e251127ff57970f25754) at `9f9bd0a2785ee7d944c4e251127ff57970f25754`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** MIT, (c) 2018 The-Engine-Process.
+
+**Read.** `Isetta/IsettaEngine/Input/InputModule.cpp`, `Core/Filesystem.cpp`, `Core/Debug/DebugDraw.cpp`, `Core/Debug/Logger.cpp`, `Core/Config/Config.cpp`, `Core/DataStructures/Trie.cpp`, `Components/Editor/Console.cpp`, `Core/Math/Util.cpp`, `Graphics/GUI.cpp`.
+
+**Taken.** `InputModule::DeadZoneOptimize`, as `stickOf`. AQUA cut the dead zone from each axis alone: a stick a little beside an axis went exactly along it, and the movement began with a jump to 24%.
+
+**Left out.** The console with completion: AQUA has it. Debug lines: AQUA has them. The file module reads at once and in threads of Windows, which AQUA does with its jobs.
+
+**Test.** `HostTests` `sticks`: the direction stays the same, 0 inside of the zone, slow at its edge, full at the end. Not tried with a real controller.
 
 ### 42 · FlexEngine
 

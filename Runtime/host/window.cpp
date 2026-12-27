@@ -113,8 +113,12 @@ class Pads {
                 if (was != is)
                     tell({Event::Axis, int(i), which, std::abs(is) > dead ? std::clamp(is * way, -32767, 32767) : 0});
             };
-            axis(GamepadAxis::LeftX, a.sThumbLX, b.sThumbLX, XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE, 1), axis(GamepadAxis::LeftY, a.sThumbLY, b.sThumbLY, XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE, -1);
-            axis(GamepadAxis::RightX, a.sThumbRX, b.sThumbRX, XINPUT_GAMEPAD_RIGHT_THUMB_DEADZONE, 1), axis(GamepadAxis::RightY, a.sThumbRY, b.sThumbRY, XINPUT_GAMEPAD_RIGHT_THUMB_DEADZONE, -1);
+            auto stick = [&](GamepadAxis::Enum x, GamepadAxis::Enum y, int wasX, int wasY, int isX, int isY, int dead) {
+                const auto was = stickOf(wasX, wasY, dead), is = stickOf(isX, isY, dead);
+                axis(x, was.first, is.first, 0, 1), axis(y, was.second, is.second, 0, -1);
+            };
+            stick(GamepadAxis::LeftX, GamepadAxis::LeftY, a.sThumbLX, a.sThumbLY, b.sThumbLX, b.sThumbLY, XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE);
+            stick(GamepadAxis::RightX, GamepadAxis::RightY, a.sThumbRX, a.sThumbRY, b.sThumbRX, b.sThumbRY, XINPUT_GAMEPAD_RIGHT_THUMB_DEADZONE);
             axis(GamepadAxis::LeftZ, a.bLeftTrigger, b.bLeftTrigger, XINPUT_GAMEPAD_TRIGGER_THRESHOLD, 1), axis(GamepadAxis::RightZ, a.bRightTrigger, b.bRightTrigger, XINPUT_GAMEPAD_TRIGGER_THRESHOLD, 1);
             last[i] = b;
         }
@@ -505,6 +509,14 @@ const uint8_t* nextLetter() {
     seen.letter = seen.letters.front();
     seen.letters.pop_front();
     return seen.letter.data();
+}
+// From Isetta, InputModule::DeadZoneOptimize (Input/InputModule.cpp), MIT, (c) 2018 The-Engine-Process. See Docs/Borrowed-code.md.
+std::pair<int, int> stickOf(int x, int y, int dead) {
+    const float length = std::hypot(float(x), float(y));
+    if (length <= float(dead))
+        return {};
+    const float part = (length - float(dead)) / float(32767 - dead) * 32767 / length;
+    return {std::clamp(int(float(x) * part), -32767, 32767), std::clamp(int(float(y) * part), -32767, 32767)};
 }
 int32_t padAxis(int pad, GamepadAxis::Enum axis) { return seen.axes[pad][axis]; }
 float fixedStep() { return seen.step; }

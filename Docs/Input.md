@@ -43,6 +43,8 @@ Make an `Actions` with the default bindings, in the same format as the file. Cal
 
 A key or button that goes down and up again while the game draws one picture still counts, also when the game is slow.
 
+The sticks of a controller have a small dead zone in the middle. From its edge, the movement begins slowly in each direction, also between the axes.
+
 Controllers must support XInput. All connected controllers control the same player. In a level with a **SecondPlayer**, each of the other players takes a controller of their own, see [Components.md](Components.md).
 
 ## Vibration
