@@ -828,22 +828,24 @@ class Converter {
                 json += std::format(",\"{}\":[{}]", name, *list_);
         if (!bin.empty())
             json += std::format(",\"buffers\":[{{\"byteLength\":{}}}]", bin.size());
-        json += "}";
-        json.resize((json.size() + 3) / 4 * 4, ' ');
-        if (json.size() + bin.size() > 0xfffffff0u - 28)
-            throw std::runtime_error("it is too large");
-        std::string out;
-        auto put = [&](size_t v) {
-            const auto n = uint32_t(v);
-            out.append(reinterpret_cast<const char*>(&n), 4);
-        };
-        out += "glTF", put(2), put(28 + json.size() + bin.size());
-        put(json.size()), out += "JSON", out += json;
-        put(bin.size()), out.append("BIN\0", 4), out += bin;
-        return out;
+        return glbOf(json + "}", bin);
     }
 };
 } // namespace
+std::string glbOf(std::string json, const std::string& bin) {
+    json.resize((json.size() + 3) / 4 * 4, ' ');
+    if (json.size() + bin.size() > 0xfffffff0u - 28)
+        throw std::runtime_error("it is too large");
+    std::string out;
+    auto put = [&](size_t v) {
+        const auto n = uint32_t(v);
+        out.append(reinterpret_cast<const char*>(&n), 4);
+    };
+    out += "glTF", put(2), put(28 + json.size() + bin.size());
+    put(json.size()), out += "JSON", out += json;
+    put(bin.size()), out.append("BIN\0", 4), out += bin;
+    return out;
+}
 std::string glbFromFbx(const std::string& file) {
     ENGINE_PROFILE("Read FBX");
     try {

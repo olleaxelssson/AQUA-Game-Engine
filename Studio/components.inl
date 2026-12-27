@@ -1013,10 +1013,10 @@
                     }
                     if (c.type == "Animate") {
                         if (ui::Button("Clips of another character..."))
-                            if (auto from = pickFile(models); !from.empty())
+                            if (auto from = pickFile("Characters (glTF, GLB, FBX) and motion capture (BVH)\0*.gltf;*.glb;*.fbx;*.bvh\0"); !from.empty())
                                 attempt([&] { borrowFor(selected, from); });
                         check.mark("borrow clips");
-                        ui::SetItemTooltip("Reads the clips of a file with a person in it, such as from Mixamo, Unreal, Blender or VRM, and fits them to this character.\nThey stay in a file beside it, and appear in the list of clips.");
+                        ui::SetItemTooltip("Reads the clips of a file with a person in it, such as from Mixamo, Unreal, Blender or VRM, or of motion capture (.bvh), and fits them to this character.\nThey stay in a file beside it, and appear in the list of clips.");
                     }
                     if (c.type == "Animate" || c.type == "StateGraph" || c.type == "Walk") {
                         if (ui::Button("Make clips by hand"))

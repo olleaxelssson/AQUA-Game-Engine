@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 38 copied, 4 design only, 15 open, 43 skipped.
+**Now.** 39 copied, 4 design only, 14 open, 43 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -49,7 +49,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 37 | [Blueshift Engine](https://github.com/PolygonTek/BlueshiftEngine) | `fbc374cbc3` | Skipped |
 | 38 | [Hork Engine](https://github.com/Hork-Engine/Hork-Source) | `7aafa023cb` | Open |
 | 39 | [Rayne](https://github.com/uberpixel/Rayne) | `d2f3bd6582` | Skipped |
-| 40 | [RaZ](https://github.com/Razakhel/RaZ) | `a7b66134f3` | Open |
+| 40 | [RaZ](https://github.com/Razakhel/RaZ) | `a7b66134f3` | Copied, changed |
 | 41 | [Isetta Engine](https://github.com/Isetta-Team/Isetta-Engine) | `9f9bd0a278` | Copied, changed |
 | 42 | [FlexEngine](https://github.com/ajweeks/FlexEngine) | `03aab46224` | Copied, changed |
 | 43 | [FOnline](https://github.com/cvet/fonline) | `f0d5a3da76` | Skipped |
@@ -230,6 +230,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 **Left out.** Which mirrors to update: AQUA makes one mirror for the water. The other planes of an IES file: upstream uses only the first one too, so a lamp that is not round is not exact.
 
 **Test.** `Tests::beams`: a file with a ring makes the middle dark (218 to 47) and the ring brighter than the middle (142), on 0 and 20 other lamps, Point and Spot. Four bad files are refused. `FeatureTests growth`: the component reads a file, and a missing file leaves the lamp as it was. `gpu-d3d11`, `gpu-d3d12`, `gpu-vk` and `gpu-gl` pass. Not checked: files of real makers, and picking a file by hand in the editor.
+
+**Commits.** `9e31ea5`
 
 ### 7 · Lumix Engine
 
@@ -779,7 +781,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [Razakhel/RaZ](https://github.com/Razakhel/RaZ/tree/a7b66134f32a089fabce62f3234132914e4cc264) at `a7b66134f32a089fabce62f3234132914e4cc264`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** MIT, (c) 2016-2026 Romain Milbert.
+
+**Read.** `BvhFormat.cpp` (all), `MarchingSquares.cpp`, `MarchingCubes.cpp`, `Microphone.cpp`, `Overlay.cpp`, `ObjSave.cpp`, `PerlinNoise.cpp`, `SoundEffect.cpp`.
+
+**Taken.** The reading of the joints of a motion capture file: `loadJoint` in `Runtime/src/bvh.cpp`. The button **Clips of another character** and the command `borrow` now take `.bvh` files. RaZ reads the bones only ("TODO: import animation"). The motion, other joint names (LeftKnee for LeftLeg), the place on the ground and the GLB are our own.
+
+**Left out.** Marching squares and cubes: AQUA has both. The microphone: only calls of OpenAL, and AQUA uses another library. The overlay: a wrapper of Dear ImGui. Writing OBJ and noise: AQUA has them.
+
+**Test.** `FeatureTests` `limbs`: a file with turns about two axes in the order Z, X, Y moves the leg of the example character to the right direction within 0.01, its hips go as far as the legs are long, and the clip starts at the place of the character. A file that promises 9,000,000 frames is refused. In the editor `borrow kick.bvh` gave the clip. Not tried: a long recording from a real studio. The tests ran on the tree with all changes of this batch, not on each commit.
 
 ### 41 · Isetta Engine
 

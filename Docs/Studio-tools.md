@@ -109,6 +109,8 @@ A tool that would leave a shape with faults does nothing, and AQUA says why. To 
 
 The clips appear in the list of **Animate**, **Walk** and the State graph. They are in a file beside the character, such as `hero.glb.clips`. Keep the two files together. AQUA moves and exports both. Undo does not remove the clips: delete the file to do that. The command is `borrow <file>`.
 
+The file can also be motion capture in a **.bvh** file. It has bones and one clip, but no mesh, so do not import it: do only steps 2 and 3. The clip gets the name of the file. AQUA reads a T-pose or arms that hang down as the rest pose. The clip starts at the place of your character, and its steps fit the length of the legs.
+
 ## Make a clip for a character
 
 1. Select an imported character and open **Tools → Clip maker**, or press **Make clips by hand** in the Inspector.

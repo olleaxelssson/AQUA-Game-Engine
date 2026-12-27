@@ -20,6 +20,8 @@ std::vector<LitVertex> readGltfPrimitive(const std::string& key); // "<file>#mes
 void computeTangents(std::vector<LitVertex>& triangles); // Where there are none.
 std::vector<std::string> gltfBuffers(const std::string& path);    // The files with its geometry, relative to it.
 std::string glbFromFbx(const std::string& file); // The file as a GLB. Throws when it cannot be read.
+std::string glbFromBvh(const std::string& file); // The same.
+std::string glbOf(std::string json, const std::string& bin);
 std::vector<uint8_t> readGltfImage(const std::string& key);       // "<file>#image<I>"
 std::vector<std::string> gltfImageNames(const std::string& path); // Empty for one without a name.
 // Where the file part of an asset key ends: at glTF's "#mesh", "#pose" or "#image", else at the end of the key.

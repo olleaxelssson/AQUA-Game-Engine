@@ -2295,6 +2295,66 @@ static void limbs(const fs::path& assets) {
         releaseImports();
         CHECK(Rig::load(moved)->clips.size() == 8 && !fs::exists(Rig::borrowedFile(copy)))
         fs::remove_all(root);
+        { // Motion capture. Left leg: 40 degrees about X, then 30 about Z. The hips are 90 high, go 45 and start far away. solve() mirrors Z.
+            std::ofstream("one step.bvh") << R"(HIERARCHY
+ROOT Hips
+{
+  OFFSET 0 0 0
+  CHANNELS 6 Xposition Yposition Zposition Zrotation Xrotation Yrotation
+  JOINT Chest
+  {
+    OFFSET 0 20 0
+    CHANNELS 3 Zrotation Xrotation Yrotation
+    End Site
+    {
+      OFFSET 0 30 0
+    }
+  }
+  JOINT LeftHip
+  {
+    OFFSET 10 0 0
+    CHANNELS 3 Zrotation Xrotation Yrotation
+    JOINT LeftKnee
+    {
+      OFFSET 0 -45 0
+      CHANNELS 3 Zrotation Xrotation Yrotation
+      JOINT LeftAnkle
+      {
+        OFFSET 0 -40 0
+        CHANNELS 3 Zrotation Xrotation Yrotation
+        End Site
+        {
+          OFFSET 0 -5 10
+        }
+      }
+    }
+  }
+}
+MOTION
+Frames: 2
+Frame Time: .5
+500 90 300 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+500 90 345 0 0 0 0 0 0 30 40 0 0 0 0 0 0 0
+)";
+            const auto pose = [&] {
+                auto r = *rig;
+                r.clips = rig->borrow(*Rig::load("one step.bvh"));
+                CHECK(r.clips.size() == 1 && r.clips[0].name == "one_step" && r.clips[0].length == .5f)
+                return std::pair{r.solve({{{"one_step", 1, 0, false, 0, 1}}}), r.solve({{{"one_step", 1, 0, false, .5f, 1}}})};
+            }();
+            const auto leg = unit(place(pose.second[node("l_shin")]) - place(pose.second[node("l_thigh")])), went = place(pose.second[node("hips")]) - place(pose.first[node("hips")]);
+            const float high = place(rig->solve()[node("hips")]).y, c = std::cos(40 * pi / 180), s = std::sin(40 * pi / 180);
+            std::cout << "Motion capture: the leg points to " << leg.x << " " << leg.y << " " << leg.z << ", the hips went " << went.x << " " << went.y << " " << went.z << " and are " << high << " high\n";
+            CHECK(length(leg - Vec3{c * .5f, -c * std::cos(pi / 6), s}) < .01f && length(went + Vec3{0, 0, high / 2}) < .01f)
+            CHECK(std::abs(place(pose.first[node("hips")]).y - high) < .01f && std::abs(place(pose.first[node("hips")]).x) < .01f)
+            std::ofstream("one step.bvh") << "HIERARCHY ROOT My Hips { OFFSET 0 0 0 CHANNELS 3 Zrotation Xrotation Yrotation } MOTION Frames: 1 Frame Time: .1 0 0 0";
+            releaseImports();
+            CHECK(Rig::load("one step.bvh")->names == std::vector<std::string>{"My Hips"})
+            std::ofstream("one step.bvh") << "HIERARCHY ROOT Hips\n{ OFFSET 0 0 0 CHANNELS 3 Zrotation Xrotation Yrotation } MOTION Frames: 9000000 Frame Time: .1 0 0 0";
+            releaseImports();
+            CHECK(rejects([] { Rig::load("one step.bvh"); }))
+            fs::remove("one step.bvh");
+        }
         Rig stranger;
         stranger.names = {"a"}, stranger.rest.resize(1), stranger.parents = {-1}, stranger.order = {0};
         CHECK(rejects([&] { stranger.borrow(*rig); }))
