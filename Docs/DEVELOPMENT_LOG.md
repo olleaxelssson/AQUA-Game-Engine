@@ -8,6 +8,7 @@ Newest entry first. Each entry states what changed, how it was verified, and wha
 The best code of 100 open engines that the license permits, one commit for each. See [Engine-100-review.md](Engine-100-review.md) and [Borrowed-code.md](Borrowed-code.md).
 
 - **64 Doriax.** `slump <passes> <degrees>` and **Let it slide** in the Terrain window: soil slides down slopes that are too steep. Copied from `TerrainErosion::thermal`.
+- **78 ThorVG.** Movies can be GIF files: **GIF** in Developer > Recorded play, or `movie 3 gif`. The encoder is copied.
 <!-- /engines -->
 
 ## 2026-12-27 (174) — Scripts name their variables once

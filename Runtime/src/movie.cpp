@@ -1,4 +1,5 @@
 #include <engine/movie.hpp>
+#include "gif.hpp"
 #include <algorithm>
 #include <cstring>
 #include <format>
@@ -44,6 +45,7 @@ const Encoders& encoders() {
     return all;
 }
 constexpr LONGLONG second = 10'000'000;
+constexpr uint32_t gifSide = 640, gifEach = 3, gifTime = 5; // At most so wide, one of three pictures, and each for 5/100 s.
 } // namespace
 struct Movie::Data {
     uint32_t width, height;
@@ -52,7 +54,11 @@ struct Movie::Data {
     ComPtr<IMFSinkWriter> writer;
     DWORD seen = 0, heard = 0;
     size_t pictures = 0, samples = 0;
+    GifWriter gif{};
+    std::vector<uint8_t> pixels; // Of the GIF: smaller, and red comes first.
+    uint32_t part = 1;           // Pixels of the movie, along each side, in one of the GIF.
     ~Data() {
+        gifEnd(&gif);
         writer.Reset();
         if (SUCCEEDED(com))
             CoUninitialize();
@@ -75,6 +81,13 @@ Movie::Movie(const std::filesystem::path& file, uint32_t width, uint32_t height)
     if (!width || !height || width % 2 || height % 2)
         throw std::invalid_argument("A movie needs even numbers of pixels");
     d.width = width, d.height = height;
+    if (file.extension() == ".gif") {
+        d.part = (std::max(width, height) + gifSide - 1) / gifSide;
+        d.pixels.resize(size_t(width / d.part) * (height / d.part) * 4, 255);
+        if (!gifBegin(&d.gif, file, width / d.part, height / d.part, gifTime))
+            throw std::runtime_error("Cannot write " + file.string());
+        return;
+    }
     auto& all = encoders();
     check(all.writer(file.c_str(), nullptr, nullptr, &d.writer), "the file cannot be made");
     auto type = [&](const GUID& major, const GUID& sub) {
@@ -109,6 +122,23 @@ Movie::~Movie() = default;
 void Movie::picture(const void* pixels, uint32_t pitch, bool upsideDown) {
     auto& d = *data;
     std::scoped_lock hold(d.lock);
+    if (d.gif.f) {
+        if (d.pictures++ % gifEach)
+            return;
+        const uint32_t wide = d.width / d.part, high = d.height / d.part, all = d.part * d.part;
+        for (uint32_t y = 0; y < high; y++)
+            for (uint32_t x = 0; x < wide; x++) {
+                uint32_t sum[3] = {};
+                for (uint32_t j = y * d.part; j < (y + 1) * d.part; j++)
+                    for (uint32_t i = x * d.part; i < (x + 1) * d.part; i++)
+                        for (uint32_t c = 0; c < 3; c++)
+                            sum[c] += static_cast<const uint8_t*>(pixels)[size_t(upsideDown ? d.height - 1 - j : j) * pitch + size_t(i) * 4 + 2 - c];
+                for (uint32_t c = 0; c < 3; c++)
+                    d.pixels[(size_t(y) * wide + x) * 4 + c] = uint8_t((sum[c] + all / 2) / all);
+            }
+        gifWriteFrame(&d.gif, d.pixels.data(), wide, high, gifTime, false);
+        return;
+    }
     const auto at = LONGLONG(d.pictures) * second / rate, to = LONGLONG(d.pictures + 1) * second / rate;
     d.write(d.seen, d.width * d.height * 4, at, to, [&](BYTE* into) {
         for (uint32_t y = 0; y < d.height; y++)
@@ -119,6 +149,8 @@ void Movie::picture(const void* pixels, uint32_t pitch, bool upsideDown) {
 void Movie::sound(const float* samples, int frames) {
     auto& d = *data;
     std::scoped_lock hold(d.lock);
+    if (d.gif.f)
+        return;
     const auto at = LONGLONG(d.samples) * second / AudioStream::rate, to = LONGLONG(d.samples + size_t(frames)) * second / AudioStream::rate;
     d.write(d.heard, DWORD(frames) * 4, at, to, [&](BYTE* into) {
         for (int i = 0; i < frames * 2; i++) {
@@ -134,6 +166,11 @@ size_t Movie::pictures() const {
 }
 void Movie::finish() {
     std::scoped_lock hold(data->lock);
+    if (data->gif.f) {
+        if (!gifEnd(&data->gif))
+            throw std::runtime_error("The GIF cannot be written. Is the disk full?");
+        return;
+    }
     check(data->writer->Finalize(), "the end cannot be written");
 }
 #else

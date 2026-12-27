@@ -62,4 +62,5 @@ Asked by Olle on 2026-12-27. What was read of each engine, and what was left out
 | Engine | Original | In AQUA | Kept | Changed |
 | --- | --- | --- | --- | --- |
 | 64 Doriax `ef9be7ac64`, MIT | [`editor/util/TerrainErosion.cpp` L198-242](https://github.com/doriaxengine/doriax/blob/ef9be7ac64d448f3476195cddecebadaf7e4ecb2/editor/util/TerrainErosion.cpp#L198-L242), and `add` of `HeightField` L42-51 | `Terrain::slump` in `Runtime/src/terrain.cpp` | The excess of each side, the half that moves, the copy that is read, `landed` | Heights in meters and not 0 to 1, an angle, many passes with an early end, the whole field and not the stamp of a brush |
+| 78 ThorVG `e035986caf`, MIT, on public domain code by Charlie Tangora | [`src/modules/gif/save/tvgGifEncoder.cpp`](https://github.com/thorvg/thorvg/blob/e035986caf7ea9a792f5d65ab947aaa648e50d63/src/modules/gif/save/tvgGifEncoder.cpp) and `.h`, whole files | `Runtime/src/gif.cpp`, `gif.hpp`, used by `Movie` in `Runtime/src/movie.cpp` | Everything: the boxes of colors, the search tree, only changed pixels, LZW | No headers of ThorVG, a wide file name, failed writes are reported |
 <!-- /engines -->

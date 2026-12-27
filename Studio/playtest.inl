@@ -98,11 +98,12 @@
     struct Making {
         HANDLE process;
         fs::path folder; // Of the game and the movie. It goes at the end.
-        std::string name;
+        std::string name, type; // .mp4 or .gif.
     };
     std::optional<Making> making;
     float movieSeconds = 10;
     int movieSize = 1;
+    bool movieGif = false;
     static constexpr std::array<std::pair<int, int>, 4> movieSizes{{{1280, 720}, {1920, 1080}, {2560, 1440}, {3840, 2160}}};
     void makeMovie(const std::string& name, float seconds, const fs::path& play = {}, const std::string& cutscene = {}) {
         if (making)
@@ -126,7 +127,8 @@
             }
             exportTo(folder, "Movie", true);
         }
-        auto line = std::format(L"\"{}\" --movie Movie.mp4 {} --size {} {}", (folder / "Movie.exe").wstring(), seconds, movieSizes[size_t(movieSize)].first, movieSizes[size_t(movieSize)].second);
+        const std::string type = movieGif ? ".gif" : ".mp4";
+        auto line = std::format(L"\"{}\" --movie Movie{} {} --size {} {}", (folder / "Movie.exe").wstring(), fs::path(type).wstring(), seconds, movieSizes[size_t(movieSize)].first, movieSizes[size_t(movieSize)].second);
         if (!play.empty())
             line += L" --play \"" + fs::absolute(play).wstring() + L"\"";
         if (!film.play.empty())
@@ -136,7 +138,7 @@
         if (!CreateProcessW((folder / "Movie.exe").c_str(), line.data(), nullptr, nullptr, FALSE, BELOW_NORMAL_PRIORITY_CLASS, nullptr, folder.c_str(), &start, &process))
             throw std::runtime_error("Cannot start the game of the movie");
         CloseHandle(process.hThread);
-        making = Making{process.hProcess, folder, name};
+        making = Making{process.hProcess, folder, name, type};
         message = "Makes the movie " + name + ". You can go on.";
     }
     void followMovie() { // Each frame.
@@ -146,12 +148,12 @@
         GetExitCodeProcess(making->process, &code), CloseHandle(making->process);
         const auto done = *std::exchange(making, {});
         attempt([&] {
-            if (code || !fs::exists(done.folder / "Movie.mp4")) {
+            if (code || !fs::exists(done.folder / ("Movie" + done.type))) {
                 const auto why = done.folder / "player-error.txt";
                 throw std::runtime_error("The movie is not made. " + (fs::exists(why) ? readFile(why) : std::format("Error {:x}", code)));
             }
-            const auto to = newAsset("Movies", done.name, ".mp4");
-            fs::copy_file(done.folder / "Movie.mp4", to);
+            const auto to = newAsset("Movies", done.name, done.type);
+            fs::copy_file(done.folder / ("Movie" + done.type), to);
             message = "Made " + to;
             info("studio", "{}", message);
         });
@@ -209,6 +211,10 @@
             }
             check.mark("movie size");
             ui::SetItemTooltip("Pixels of the movies that you make here and in Cutscene");
+            ui::SameLine();
+            ui::Checkbox("GIF", &movieGif);
+            check.mark("movie gif");
+            ui::SetItemTooltip("Make a GIF for a web page or a message: at most 640 pixels wide, 20 pictures each second, no sound.\nKeep it below 10 seconds, because the file grows fast.");
             ui::SameLine();
             ui::SetNextItemWidth(90 * s);
             ui::DragFloat("##seconds", &movieSeconds, .1f, .1f, 3600, "%.1f s", ImGuiSliderFlags_AlwaysClamp);

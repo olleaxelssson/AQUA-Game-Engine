@@ -1,5 +1,6 @@
 #pragma once
 // Writes an .mp4 file, with the encoders of Windows: H.264 pictures, 60 each second, and AAC sound.
+// A file with the name .gif becomes a GIF: at most 640 pixels wide, 20 pictures each second, no sound. It plays again and again.
 #include "audio.hpp"
 #include <cstdint>
 #include <filesystem>

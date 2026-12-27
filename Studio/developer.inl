@@ -1804,7 +1804,11 @@
                             explorerOpen = true, startExploring();
                             print("{}", message);
                         }};
-        c["movie"] = {"movie <seconds> [recording] | movie <file.sequence>", "Make an MP4 of the scene from its start, of a recorded play, or of a cutscene or film", 1, [this](Words a) {
+        c["movie"] = {"movie <seconds> [recording] [gif] | movie <file.sequence> [gif]", "Make an MP4 or a GIF of the scene from its start, of a recorded play, or of a cutscene or film", 1, [this](Words given) {
+                          auto a = given;
+                          movieGif = a.size() > 1 && a.back() == "gif";
+                          if (movieGif)
+                              a.pop_back();
                           if (const auto name = std::string(a[0]); name.ends_with(".sequence")) {
                               makeMovie(fs::path(name).stem().string(), Sequence::load(name).end, {}, name);
                               return print("{}", message);

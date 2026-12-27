@@ -158,8 +158,9 @@ AQUA makes MP4 files with 60 pictures a second and sound. The movie is not made 
 - **Developer > Recorded play**: **Movie of the scene**, or **Movie** beside a recording. Select the size and the seconds there.
 - In the cutscene window, the camera button **Movie** makes one of the saved cutscene.
 - A film shows recorded play from other sides, also slower: see **Film recorded play** in [Studio-developer.md](Studio-developer.md).
-- The commands are `movie <seconds> [recording]` and `movie <file.sequence>`.
-- The file is `Movies/<name>.mp4` in the project.
+- Select **GIF** for a file that plays by itself on a web page or in a message: at most 640 pixels wide, 20 pictures a second, no sound. Keep it below 10 seconds, because the file grows fast.
+- The commands are `movie <seconds> [recording] [gif]` and `movie <file.sequence> [gif]`.
+- The file is `Movies/<name>.mp4` or `Movies/<name>.gif` in the project.
 - Save the scene and the cutscene first. The movie is of the files.
 - It needs the media parts of Windows. Windows editions with an N in the name do not have them at the start.
 

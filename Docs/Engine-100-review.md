@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 1 copied, 99 open.
+**Now.** 2 copied, 98 open.
 
 **Next action.** Integrate the batches of the three workers. Each open entry below has no result yet.
 
@@ -87,7 +87,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 75 | [Razix](https://github.com/Pikachuxxxx/Razix) | `c25c028814` | Open |
 | 76 | [Vulkanizer](https://github.com/milkru/vulkanizer) | `a71d60aed9` | Open |
 | 77 | [Skia](https://github.com/google/skia) | `26927bacbb` | Open |
-| 78 | [ThorVG](https://github.com/thorvg/thorvg) | `e035986caf` | Open |
+| 78 | [ThorVG](https://github.com/thorvg/thorvg) | `e035986caf` | Copied, changed |
 | 79 | [Solar2D](https://github.com/coronalabs/corona) | `46c564b598` | Open |
 | 80 | [Simple Render Engine](https://github.com/mortennobel/SimpleRenderEngine) | `fb00a04cb3` | Open |
 | 81 | [Lugdunum](https://github.com/Lugdunum3D/Lugdunum) | `f40d85998b` | Open |
@@ -507,6 +507,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Test.** `FeatureTests`: a pillar of 12 m on cells of 1 m becomes a heap. The steepest step goes from 12 m to 1 m at 45 degrees, no soil is lost, both sides are the same. `TestDeveloper.ps1` runs the command in the editor, and `TestExport.ps1` finds the notice in an exported game.
 
+**Commits.** `ac7aa13`
+
 ### 65 · Intel OSPRay
 
 [RenderKit/ospray](https://github.com/RenderKit/ospray/tree/a74e2670136d664eb1bf185b95c80829e2f859d7) at `a74e2670136d664eb1bf185b95c80829e2f859d7`.
@@ -589,7 +591,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [thorvg/thorvg](https://github.com/thorvg/thorvg/tree/e035986caf7ea9a792f5d65ab947aaa648e50d63) at `e035986caf7ea9a792f5d65ab947aaa648e50d63`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** MIT, ThorVG project. The encoder is based on `gif.h` by Charlie Tangora, public domain, and names it. `src/modules/lottie/jerryscript` (Apache-2.0) was not touched.
+
+**Read.** `src/modules/gif/save/tvgGifEncoder.cpp` (whole), `tvgGifEncoder.h`, `tvgGifSaver.cpp`, `src/renderer/cpu_engine/tvgSwStroke.cpp` `_borderArcTo`.
+
+**Taken.** The whole encoder is `Runtime/src/gif.cpp` and `gif.hpp`. `Movie` uses it for a file with the name `.gif`. AQUA wrote only MP4, which many pages and chats do not play by themselves. Reached with **GIF** in Developer > Recorded play and the command `movie 3 gif`.
+
+**Left out.** Round joins of strokes: ImGui draws the lines of the editor well enough, and a second drawing of lines is no gain. The SVG and Lottie loaders: large, and with their own renderer.
+
+**Test.** `TestMovie.ps1`: AQUA makes a GIF of 1 s, and Windows reads 20 pictures of 640 x 360 with 5/100 s each and 244 colors in the last one. The picture was looked at. `TestFilm.ps1` still passes for MP4.
 
 ### 79 · Solar2D
 
