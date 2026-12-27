@@ -372,7 +372,7 @@
             auto& f = cut->fades[cutKey.index];
             slider("##Black", &f.black, 0, 1, "Black  %.2f", ImGuiSliderFlags_AlwaysClamp), done();
             field("Comes and goes");
-            constexpr const char* names[]{"All at once", "As a circle"};
+            constexpr const char* names[]{"All at once", "As a circle", "From the left", "In strips"};
             static_assert(std::size(names) == Sequence::Shapes);
             if (ui::BeginCombo("##Shape", names[f.shape])) {
                 for (int i = 0; i < Sequence::Shapes; i++) {

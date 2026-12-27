@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 52 copied, 5 design only, 5 open, 38 skipped.
+**Now.** 53 copied, 5 design only, 4 open, 38 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -86,7 +86,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 74 | [RealEngine](https://github.com/zhaijialong/RealEngine) | `f0d2d6aa64` | Skipped |
 | 75 | [Razix](https://github.com/Pikachuxxxx/Razix) | `c25c028814` | Skipped |
 | 76 | [Vulkanizer](https://github.com/milkru/vulkanizer) | `a71d60aed9` | Skipped |
-| 77 | [Skia](https://github.com/google/skia) | `26927bacbb` | Open |
+| 77 | [Skia](https://github.com/google/skia) | `26927bacbb` | Copied, changed |
 | 78 | [ThorVG](https://github.com/thorvg/thorvg) | `e035986caf` | Copied, changed |
 | 79 | [Solar2D](https://github.com/coronalabs/corona) | `46c564b598` | Copied, changed |
 | 80 | [Simple Render Engine](https://github.com/mortennobel/SimpleRenderEngine) | `fb00a04cb3` | Skipped |
@@ -1433,7 +1433,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [google/skia](https://github.com/google/skia/tree/26927bacbb64eeaa051923d8a912b8d9073d4d54) at `26927bacbb64eeaa051923d8a912b8d9073d4d54`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** BSD 3-Clause, (c) 2011 Google Inc. Both files name (c) 2019 Google LLC and point to this license.
+
+**Read.** `modules/skottie/src/effects/LinearWipeEffect.cpp`, `VenetianBlindsEffect.cpp`, `RadialWipeEffect.cpp`, `src/effects/SkHighContrastFilter.cpp` with its shader and test, `modules/skottie/src/layers/shapelayer/Polystar.cpp`. `SkCubicMap.cpp`, `SkCornerPathEffect.cpp`, `SkDashPathEffect.cpp`, `SkContourMeasure.cpp`, `SkStroke.cpp` and `SkMagnifierImageFilter.cpp` were fetched and not read closely.
+
+**Taken.** `onMakeMask` of the linear wipe and of the blinds: the black of a cutscene comes **From the left** or **In strips**. It is the same word after `fade` as the circle of Solar2D.
+
+**Left out.** The wipe like the hand of a clock: three shapes are enough. The high contrast filter: AQUA has a setting for the contrast of a level and for players who see few colors. Curves like in CSS: the Animator has them. Dashes and strokes: AQUA draws no such lines in a game.
+
+**Test.** `FeatureTests` `blackShapes`: the sweep covers and uncovers from the left, nothing shows at its start, and twelve strips are together as black as they should be, within 3 parts of 100. Its picture was seen for the circle and for these two in AQUA, on Direct3D 11.
 
 ### 78 · ThorVG
 
@@ -1468,6 +1478,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 **Left out.** The other wipes: those of Skia have soft edges at both ends. The width of paths, the task of the guide: AQUA draws no such paths in a game.
 
 **Test.** `FeatureTests` `blackShapes`: the circle gets smaller all the time, is gone at the end and opens as it closed; a wrong word is refused. `TestEdits.ps1`, run `shape`: chosen with the mouse, and in the saved file. Its picture was looked at. The exported game uses the same function to draw, and was not looked at.
+
+**Commits.** `f9b936f`
 
 ### 80 · Simple Render Engine
 

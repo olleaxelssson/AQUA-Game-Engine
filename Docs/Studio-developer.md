@@ -88,7 +88,7 @@ A cutscene is a `.sequence` text file. The format is in Runtime/include/engine/s
 3. Select the shot. To make the camera travel, select **Move from the last view**. **Set from view** stores the current view in it.
 4. Type an actor name and click **Actor mark**. An object at the top level of the scene with the same name moves with the marks in the preview. If the object has bones, it plays the clip that the mark names.
 5. Add speech, fades and events. Drag an entry to change its time. Press Delete to remove it.
-   - A fade says how the black comes and goes from the fade before it: **All at once**, or **As a circle** that closes and opens in the middle.
+   - A fade says how the black comes and goes from the fade before it: **All at once**, **As a circle** that closes and opens in the middle, **From the left** to the right, or **In strips** like blinds.
    - Hold Ctrl and click to select more entries. Drag one of them to move all.
    - Press Ctrl+C to copy the selected entries. Click the ruler and press Ctrl+V: the first one goes to the white line.
 6. Click **Play** to look through the camera. Clear **Preview** to see the camera path and the actors in the scene.

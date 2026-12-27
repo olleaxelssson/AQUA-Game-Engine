@@ -4,7 +4,8 @@
 //
 //   length 24
 //   fade 0 1                      time, black (0 to 1); values in between are eased
-//   fade 2 0 circle               the black gets to this as a circle that opens or closes
+//   fade 2 0 circle               the black gets to this as a circle that opens or closes. sweep: from the left to the right.
+//                                 blinds: in twelve strips
 //   shot 0 eye 1 2 3 look 0 1 9 fov 40    a cut to a new shot
 //   move 6 eye 4 2 3 look 0 1 9 fov 35    the camera arrives here, smoothly, within the same shot
 //   mark 0 tove at 0 0 4 face 90 play idle
@@ -39,7 +40,7 @@ class Sequence {
         float start, length;
         std::string speaker, text;
     };
-    enum Shape : uint8_t { Even, Circle, Shapes }; // How the black comes and goes.
+    enum Shape : uint8_t { Even, Circle, Sweep, Blinds, Shapes }; // How the black comes and goes.
     struct Stop {
         float at, black;
     };
@@ -49,7 +50,9 @@ class Sequence {
         const Line* line = nullptr;
         float black = 0;
         Shape shape = Even;
-        // Where the black of a shape begins and ends in a picture of w x h, with straight ways between: pixels from the middle.
+        bool leaves = false; // The black gets less.
+        // Where the black of a shape begins and ends in a picture of w x h, with straight ways between: pixels from the middle
+        // for Circle, else from the left side. Black must be more than 0 and less than 1.
         std::vector<Stop> stops(float w, float h) const;
         int shot = -1;
         float blur = 0; // Of what is not at Camera::target. See PostSettings::blur.

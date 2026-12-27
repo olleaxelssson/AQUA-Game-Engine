@@ -5005,6 +5005,21 @@ static void blackShapes() {
         CHECK(r <= last && (t > 0 || r == 251) && (t < 2 || r == 0))
         last = r;
     }
+    const auto s = Sequence::parse("length 9\nfade 0 0\nfade 2 1 sweep\nfade 4 0 sweep\nfade 6 1 blinds\nfade 8 0 blinds\n");
+    CHECK(s.text().find("fade 2 1 sweep\n") != std::string::npos && s.text().find("fade 8 0 blinds\n") != std::string::npos)
+    CHECK(dark(s.sample(1), 50) == 1 && dark(s.sample(1), 350) == 0 && dark(s.sample(3), 50) == 0 && dark(s.sample(3), 350) == 1) // It goes on to the right.
+    CHECK(dark(s.sample(.05f), 5) < .1f && dark(s.sample(1.95f), 395) > .9f)
+    for (float t = 4.1f; t < 8; t += .1f) { // Twelve strips, each as black as the whole.
+        float sum = 0, least = 1, most = 0;
+        for (float at = .5f; at < 400; at++) {
+            const float v = dark(s.sample(t), at);
+            sum += v / 400;
+            if (at > 200 && at < 233)
+                least = std::min(least, v), most = std::max(most, v);
+        }
+        CHECK(std::abs(sum - s.sample(t).black) < .03f && least >= 0 && most <= 1)
+        CHECK(std::abs(s.sample(t).black - .5f) > .3f || (least == 0 && most == 1))
+    }
     CHECK(std::abs(q.sample(1).stops(400, 300)[1].at - q.sample(3).stops(400, 300)[1].at) < .5f) // It opens as it closed.
 }
 int main(int argc, char** argv) { // The assets, then the names of the tests to run. None: all of them.

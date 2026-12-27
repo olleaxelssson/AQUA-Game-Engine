@@ -9,7 +9,7 @@
 #include <stdexcept>
 namespace engine {
 static constexpr const char* holds[]{"", "watch", "follow", "ride"};
-static constexpr const char* shapes[]{"even", "circle"}; // As Shape.
+static constexpr const char* shapes[]{"even", "circle", "sweep", "blinds"}; // As Shape.
 static_assert(std::size(shapes) == Sequence::Shapes);
 void Sequence::View::place(const Matrix& object) {
     const auto to = [&](Vec3 v) {
@@ -309,12 +309,34 @@ Sequence::Frame Sequence::sample(float time, const Place& place) const {
             out.black = fades[k].black, out.shape = fades[k].shape;
         if (fades[k].time <= time && k + 1 < fades.size() && fades[k + 1].time > time) {
             out.black = mix(fades[k].black, fades[k + 1].black, ease((time - fades[k].time) / (fades[k + 1].time - fades[k].time)));
-            out.shape = fades[k + 1].shape;
+            out.shape = fades[k + 1].shape, out.leaves = fades[k + 1].black < fades[k].black;
         }
     }
     return out;
 }
+// From Skia, LinearWipeAdapter and VenetianBlindsAdapter::onMakeMask, BSD 3-Clause License, Copyright (c) 2011 Google Inc.
+// See Docs/Borrowed-code.md. Changed: only from the left to the right, a softness of its own, and what comes covers the picture.
+static std::vector<Sequence::Stop> wiped(const Sequence::Frame& f, float w) {
+    const float t = f.leaves ? 1 - f.black : f.black;               // How much of the old is gone.
+    const auto left = [&](float old) { return f.leaves ? old : 1 - old; }; // Old is the black, or the picture under it.
+    if (f.shape == Sequence::Sweep) { // The soft part is outside of the picture at the start and at the end.
+        const float feather = .1f * w, at = t * (w + feather) - feather;
+        return {{std::min(at, 0.f), left(0)}, {at, left(0)}, {at + feather, left(1)}, {std::max(at + feather, w), left(1)}};
+    }
+    constexpr int strips = 12;
+    constexpr float df = .1f; // The soft part of a strip.
+    const float df0 = .5f * std::min(df, t), df1 = .5f * std::min(df, 1 - t);
+    const float g01 = std::max(0.f, .5f * (1 + (0 - t) / df)), g23 = std::min(1.f, .5f * (1 + (1 - t) / df)); // The least and the most in a narrow one.
+    std::vector<Sequence::Stop> out;
+    for (int k = -1; k < strips; k++)
+        for (auto [at, old] : {std::pair{df0, g01}, {t - df0, g01}, {t + df1, g23}, {1 - df1, g23}})
+            out.push_back({(float(k) + at) * w / strips, left(old)});
+    out.push_back({(strips + df0) * w / strips, left(g01)});
+    return out;
+}
 std::vector<Sequence::Stop> Sequence::Frame::stops(float w, float h) const {
+    if (shape != Circle)
+        return wiped(*this, w);
     // From Solar2D, kernel_filter_iris_gl.lua, MIT License, Copyright (c) 2020-2021 Solar2D. See Docs/Borrowed-code.md.
     // Changed: in pixels, the center is the middle, and the border is always a tenth as soft as it can be.
     const float thickness = .05f * h, mostDistance = std::sqrt(w * w + h * h) / 2 + thickness; // The border can move out of view.

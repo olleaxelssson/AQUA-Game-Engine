@@ -21,6 +21,14 @@ inline void drawFilm(ImDrawList& d, const Sequence::Frame& frame, float x, float
                 for (int i : {0, 1, sides + 2, 0, sides + 2, sides + 1})
                     d.PrimWriteIdx(ImDrawIdx(begin + s * (sides + 1) + k + i));
         d.PopClipRect();
+    } else if (frame.black > 0 && frame.black < 1 && frame.shape != Sequence::Even) {
+        const auto stops = frame.stops(w, h);
+        d.PushClipRect({x, y}, {x + w, y + h}, true);
+        for (size_t k = 1; k < stops.size(); k++) {
+            const auto from = IM_COL32(0, 0, 0, int(stops[k - 1].black * 255)), to = IM_COL32(0, 0, 0, int(stops[k].black * 255));
+            d.AddRectFilledMultiColor({x + stops[k - 1].at, y}, {x + stops[k].at, y + h}, from, to, to, from);
+        }
+        d.PopClipRect();
     } else if (frame.black > 0)
         d.AddRectFilled({x, y}, {x + w, y + h}, IM_COL32(0, 0, 0, int(frame.black * 255)));
     auto* font = ImGui::GetFont();

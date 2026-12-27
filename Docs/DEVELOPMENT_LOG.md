@@ -62,6 +62,7 @@ The best code of 100 open engines that the license permits, one commit for each.
 - **71 Cycles.** Any color can be that of a real light, from a candle to a blue sky: right-click its name, then **Warmth**. The curve is copied.
 - **72 appleseed.** **Real sky** gives a level the colors of nature for the height of its sun and for the haze. The model of the sky is copied.
 - **73 LuxCoreRender.** The light in rooms goes on until it hardly changes, in place of four bounces always. Bright rooms are brighter and right within 2%. The test for the end is copied.
+- **77 Skia.** The black of a cutscene comes from the left or in strips. Copied from `LinearWipeAdapter` and `VenetianBlindsAdapter`.
 - **78 ThorVG.** Movies can be GIF files: **GIF** in Developer > Recorded play, or `movie 3 gif`. The encoder is copied.
 - **79 Solar2D.** The black of a cutscene closes and opens as a circle. Copied from the iris filter.
 - **82 Drag[en]gine.** `pull`, `pull_reach` and `pull_fade` of Particles and effects: a black hole, a portal or magic that charges up. The force with its falloff is copied.
