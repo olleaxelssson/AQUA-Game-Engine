@@ -194,7 +194,8 @@ Seen play(const ComponentType& type, bool with) {
         const auto stride = parts.stride();
         sum.add("player", stride.speed + stride.run * 2 + stride.jump * 3 + stride.gravity * 4, who->height());
         sum.add("time", parts.slowed());
-        sum.add("picture", parts.mood({}).exposure, parts.mood({}).fog);
+        const auto picture = parts.mood({});
+        sum.add("picture", picture.exposure, picture.fog, picture.saturation, picture.contrast), sum.add("picture", picture.warmth, picture.vignette);
         const auto& air = parts.air();
         sum.add("weather", air.hour, air.rain, air.snow, air.clouds);
         for (auto& l : parts.lamps(sim.matrices()))

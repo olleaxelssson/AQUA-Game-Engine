@@ -464,6 +464,18 @@ void worlds() {
         CHECK(std::abs(g.parts->mood({}).exposure - .5f) < .01f && std::abs(g.parts->mood({}).fog - .05f) < .001f);
     }
     {
+        Game g({spot("Swamp", {-30, 0, 0}, {part("PostProcessVolumeComponent", {{"color", .2f}, {"contrast", 1.5f}, {"warmth", -.6f}, {"corners", .8f}, {"reach", 10}, {"edge", 6}, {"fade", .1f}})})});
+        const PostSettings own{.contrast = 2, .saturation = 2, .vignette = .5f, .warmth = -.1f};
+        g.go({-19, 0, 0}), g.play(30);
+        CHECK(g.parts->mood(own) == own);
+        g.go({-23, 0, 0}), g.play(30);
+        CHECK(std::abs(g.parts->mood(own).saturation - 1.2f) < .1f && std::abs(g.parts->mood(own).warmth + .4f) < .04f);
+        g.go({-30, 0, 0}), g.play(30);
+        const auto look = g.parts->mood(own);
+        CHECK(std::abs(look.saturation - .4f) < .001f && look.contrast == 3 && std::abs(look.warmth + .7f) < .001f && look.vignette == 1);
+        look.validate();
+    }
+    {
         Game g({person("Foe", {1, 1, 10}), rules({part("AimAssistComponent")}), rules({part("GhostReplayComponent", {{"channel", 2}})}),
                 rules({part("BountyWantedComponent", {{"more", 1}, {"cools", 1}, {"channel", 20}}, "Foe")})});
         g.keys = {Act::Aim}, g.play(240);

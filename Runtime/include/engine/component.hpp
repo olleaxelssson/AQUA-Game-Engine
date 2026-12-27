@@ -644,6 +644,7 @@ class Components {
     void slow(float times); // In this step only: the whole game runs this many times slower or faster.
     float slowed() const;   // Of the last step, by all together. For the program that has the clock, and to count real seconds.
     void mood(float exposure, float fog); // In this step only: times the brightness of the picture, and more fog per meter.
+    void tone(float color, float contrast, float warmth, float corners); // The same: times how strong the colors and the contrast are, more warmth and darker corners.
     PostSettings mood(PostSettings look) const; // For the program that draws.
     // What shows and is within reach of a place, the nearest first, with the distance to its box. Without triggers.
     std::vector<std::pair<size_t, float>> around(Vec3 at, float reach) const;

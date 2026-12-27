@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 48 copied, 5 design only, 9 open, 38 skipped.
+**Now.** 49 copied, 5 design only, 8 open, 38 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -79,7 +79,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 67 | [Hybrid Rendering Engine](https://github.com/Angelo1211/HybridRenderingEngine) | `67a03045e7` | Skipped |
 | 68 | [pbrt-v4](https://github.com/mmp/pbrt-v4) | `b606ad9939` | Copied, changed |
 | 69 | [Mitsuba 3](https://github.com/mitsuba-renderer/mitsuba3) | `a000d03bd0` | Copied, changed |
-| 70 | [Intrinsic](https://github.com/begla/Intrinsic) | `bbe988993d` | Open |
+| 70 | [Intrinsic](https://github.com/begla/Intrinsic) | `bbe988993d` | Copied, changed |
 | 71 | [Cycles](https://github.com/blender/cycles) | `7c48cb71e9` | Copied, changed |
 | 72 | [appleseed](https://github.com/appleseedhq/appleseed) | `c4ba82893f` | Copied, changed |
 | 73 | [LuxCoreRender](https://github.com/luxcorerender/LuxCore) | `e4d5ba5d79` | Copied, changed |
@@ -1291,7 +1291,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [begla/Intrinsic](https://github.com/begla/Intrinsic/tree/bbe988993d09cb282a6629db412d764d0daa2e06) at `bbe988993d09cb282a6629db412d764d0daa2e06`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** Apache License 2.0, Copyright 2017 Benjamin Glatzel. The repository has no NOTICE file at its root.
+
+**Read.** `IntrinsicCoreComponentsPostEffectVolume.cpp`, `IntrinsicCoreResourcesPostEffect.h`, the swarm, the decal, the camera controller and the player.
+
+**Taken.** The blend factor of `blendPostEffects` (L62-115), as new fields of a component that AQUA has. `GameScripts` has no comments, so the source is only named in the docs.
+
+**Left out.** A file for a look: the fields are enough. The sun and the sky by place: the light would jump in shadows.
+
+**Test.** `ScriptTests`: outside, on the way in and inside, and the values of the level count too. The older test of `light`, `fog`, `reach` and `fade` passes without a change. `CollectorTests` pass. A picture from an exported game was looked at: little color and dark corners. With two such places at once, their looks are multiplied. This was not tested.
 
 ### 71 · Cycles
 
@@ -1706,6 +1716,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 **Left out.** Bold, italic, size, pictures and links in a text: AQUA has one font, and nobody needs them yet. `rgb()`: `#` does the same.
 
 **Test.** `FeatureTests`: marks in marks, numbers, marks that are not known or not closed, and the name of a button that a voice reads. `TestCutscene.ps1`: the words are blue in an exported game on Direct3D 11, Vulkan and OpenGL. A picture of a line of two rows in the editor was looked at. `TestInterface.ps1` and `TestSpeech.ps1` pass. Not checked by picture: a story and a button with a color. They use the same function as the cutscene. A saved level that already has the text `[color=red]` would show it as a color now.
+
+**Commits.** `5319d03`
 
 ### 100 · ETEngine
 

@@ -1883,7 +1883,7 @@ struct Components::Data {
     std::optional<Ride> ride, rode; // rode: of the last step.
     std::unique_ptr<Course> course;
     std::optional<float> crouch;
-    float conceal = 1, concealed = 1, slow = 1, slowing = 1, exposure = 1, fog = 0; // slow: of the last whole step.
+    float conceal = 1, concealed = 1, slow = 1, slowing = 1, exposure = 1, fog = 0, colorful = 1, contrast = 1, warmth = 0, corners = 0; // slow: of the last whole step.
     struct Pace {
         float times;
         const Part* by;
@@ -2368,7 +2368,7 @@ void Components::step(float dt, const Character* walker) {
     d.air.clouds = d.air.flash = 0, d.air.walls = 1, d.air.doppler = 0, d.air.seconds += dt, d.steps++, d.minds->now += dt;
     d.rumble = {}, d.boost = {1, 1, 1, 1}, d.carry = {}, d.shake = 0, d.last = dt, d.safe = false, d.zoom = 1;
     d.rode = std::exchange(d.ride, {}), d.crouch.reset();
-    d.concealed = std::exchange(d.conceal, 1.f), d.slowing = d.exposure = 1, d.fog = 0;
+    d.concealed = std::exchange(d.conceal, 1.f), d.slowing = d.exposure = d.colorful = d.contrast = 1, d.fog = d.warmth = d.corners = 0;
     d.claimed = std::exchange(d.claims, {});
     d.pacing = std::exchange(d.paces, {});
     d.tints.clear(), d.marks.clear();
@@ -2709,8 +2709,13 @@ void Components::pace(size_t object, float times) { data->paces[object].push_bac
 void Components::slow(float times) { data->slowing *= std::clamp(times, .02f, 4.f); }
 float Components::slowed() const { return data->slow; }
 void Components::mood(float exposure, float fog) { data->exposure *= std::max(exposure, 0.f), data->fog += std::max(fog, 0.f); }
+void Components::tone(float color, float contrast, float warmth, float corners) {
+    data->colorful *= std::max(color, 0.f), data->contrast *= std::max(contrast, 0.f), data->warmth += warmth, data->corners += corners;
+}
 PostSettings Components::mood(PostSettings look) const {
     look.exposure = std::clamp(look.exposure * data->exposure, .01f, 100.f), look.fog = std::min(look.fog + data->fog, 1.f);
+    look.saturation = std::min(look.saturation * data->colorful, 4.f), look.contrast = std::min(look.contrast * data->contrast, 4.f);
+    look.warmth = std::clamp(look.warmth + data->warmth, -1.f, 1.f), look.vignette = std::clamp(look.vignette + data->corners, 0.f, 1.f);
     if (data->course && look.bloom > 0)
         look.bloom = .18f;
     if (auto& film = data->film; film && film->camera && film->blur > 0)

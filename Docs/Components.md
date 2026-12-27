@@ -328,7 +328,7 @@ A level can have 32,768 objects. A large world is one level that loads others ar
 | TrailRendererComponent | A glowing line behind an object that moves: a sword, a bullet or a car | `seconds`, `size`, `glow`, `red`, `green`, `blue`, `channel` |
 | GravityWellComponent | Pulls dynamic objects and the player to it, stronger when they are near: a magnet, a black hole or a vortex | `pull`, `reach`, `player`, `channel` |
 | WindZoneComponent | Wind in this trigger: it pushes dynamic objects and the player. With Y above 0 it carries them up, like a fan | `x`, `y`, `z`, `gusts`, `channel` |
-| PostProcessVolumeComponent | Makes the picture darker or brighter, or foggy, near this object or while a channel is on: a cave, a swamp or a dream | `light`, `fog`, `reach`, `fade`, `channel` |
+| PostProcessVolumeComponent | Gives a place its own look: brightness, fog, colors, contrast, warmth and dark corners. Near this object, or while a channel is on: a cave, a swamp or a dream. With `edge`, the look comes step by step as the player walks in. It changes the look of the level, which stays outside | `light`, `fog`, `color`, `contrast`, `warmth`, `corners`, `reach`, `edge`, `fade`, `channel` |
 | CompassBarComponent | A band at the top with north, east, south and west. Text: the names of objects to show on it, such as Goal, Enemy | `text`, `reach` |
 | CrosshairSpreadComponent | A cross in the middle of the picture. It opens while the player moves or fires, and is red over something with HealthComponent | `gap`, `size`, `reach` |
 | TutorialPromptComponent | Shows a key and the words in the text until the player has pressed it | `text`, `key`, `times`, `reach`, `needs`, `channel` |
