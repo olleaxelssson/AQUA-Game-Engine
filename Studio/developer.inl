@@ -1528,6 +1528,7 @@
                               next.validate();
                               history(level);
                               level = std::move(next);
+                              gpu->request(level, jobs); // It can have a file now.
                               print("{} on {} objects", a[0], n);
                           }};
         c["sound"] = {"sound <file|none> [play|touch|channel|script] [volume] [reach] [loop 0|1] [channel]", "Set the sound of the selection", 1,
