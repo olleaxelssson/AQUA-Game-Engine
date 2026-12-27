@@ -666,6 +666,9 @@
         if (Menu menu("Snap settings", Menu::Below, 290); menu) {
             ui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {6 * s, 6 * s});
             slider("##move", &snapMove, .01f, 10, "Move  %.2f m", ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_Logarithmic);
+            ui::Checkbox("Move to the grid of the world", &snapGrid);
+            check.mark("snap grid");
+            ui::SetItemTooltip("Off: steps from where the object was");
             slider("##rotate", &snapAngle, 1, 90, "Rotate  %.0f deg", ImGuiSliderFlags_AlwaysClamp);
             slider("##scale", &snapScale, .01f, 1, "Scale  %.2f x", ImGuiSliderFlags_AlwaysClamp);
             smallText(snap ? "Hold Ctrl to move freely for one drag." : "Hold Ctrl to snap for one drag.");

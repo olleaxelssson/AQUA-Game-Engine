@@ -4,13 +4,13 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 23 copied, 3 design only, 30 open, 44 skipped.
+**Now.** 24 copied, 3 design only, 29 open, 44 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
 | # | Engine | Revision | Status |
 |---|---|---|---|
-| 1 | [ezEngine](https://github.com/ezEngine/ezEngine) | `68df33e579` | Open |
+| 1 | [ezEngine](https://github.com/ezEngine/ezEngine) | `68df33e579` | Copied, changed |
 | 2 | [Crown](https://github.com/crownengine/crown) | `df909afc81` | Copied, changed |
 | 3 | [rbfx](https://github.com/rbfx/rbfx) | `90357695bb` | Copied, changed |
 | 4 | [Open 3D Engine • Atom](https://github.com/o3de/o3de) | `c72d584e1b` | Open |
@@ -117,7 +117,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [ezEngine/ezEngine](https://github.com/ezEngine/ezEngine/tree/68df33e57949e9fe0a83716d01674750f0012787) at `68df33e57949e9fe0a83716d01674750f0012787`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** MIT, (c) 2024 ezEngine Project. The file has the name of the engine only.
+
+**Read.** `Code/Editor/EditorFramework/Gizmos/Implementation/SnapProvider.cpp` (whole), `Assets/Implementation/AssetCurator.cpp` (parts), `Code/Engine/Foundation/Math/Implementation/Color.cpp`, `Foundation/CodeUtils/Expression/Implementation/ExpressionParser.cpp`.
+
+**Taken.** `ezSnapProvider::SnapTranslation`: the place itself is rounded, not the way. AQUA rounded only the way of a drag, so an object that began at x 0.1 ended at 0.35. The snap settings have the choice **Move to the grid of the world**. It is off, so nothing changes by itself.
+
+**Left out.** `SnapTranslationInLocalSpace` and the steps for turning and scaling: AQUA has them through ImGuizmo. `ezColor::MakeFromKelvinTemperature`: AQUA has no color temperature for lamps. It would fit, and is an idea for a next round. The expression parser: the one of Godot is smaller, and one is enough. The curator that rebuilds assets: AQUA has its own import cache.
+
+**Test.** `TestEdits.ps1`, run `grid`: an anvil at x 0.1, z 4.1 is dragged and ends on steps of 0.25 along the ways that it moved.
 
 ### 2 · Crown
 
@@ -456,6 +466,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 **Left out.** The clipboard: ANSI text only, that of Godot is better. The soft snap to other objects: AQUA has the corners with V, and Drop to floor.
 
 **Test.** `TestFields.ps1`, runs `low` and `high`: boxes of 1, 2 and 1 m stand on one floor, or end at one height.
+
+**Commits.** `18c4b7b`
 
 ### 26 · The Forge
 

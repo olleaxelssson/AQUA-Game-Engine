@@ -7,6 +7,7 @@ Newest entry first. Each entry states what changed, how it was verified, and wha
 
 The best code of 100 open engines that the license permits, one commit for each. See [Engine-100-review.md](Engine-100-review.md) and [Borrowed-code.md](Borrowed-code.md).
 
+- **1 ezEngine.** **Move to the grid of the world** in the snap settings: objects end on the grid, also when they began beside it. Copied from `ezSnapProvider::SnapTranslation`.
 - **2 Crown.** Exported games use an even frame time: uneven frames do not make motion jump, and no time is lost. Copied from `DeltaTimeFilter::filter`.
 - **3 rbfx.** `curl` and `curl_size` of Particles and of the parts of an effect: whirls in the air carry smoke, magic and leaves about. Copied from `CurlNoise3DInstance::Generate` and `PerlinNoise::GetDouble`.
 - **5 Wicked Engine.** SpringBone: hair, a tail or a cape goes around the body, and `limit` holds how far it turns. The push out of capsules and the limit are copied.

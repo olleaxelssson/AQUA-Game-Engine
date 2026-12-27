@@ -33,6 +33,7 @@ Wait-Runs @(
     Start-Aqua keys @lift -Commands 'select Wall' -Clicks 'tools|animator|anim key 1|ctrl:anim key 2|key:ctrl+C|anim ruler|key:ctrl+V|slide:anim key 4'
     Start-Aqua own @lift -Commands 'select Wall' -Clicks 'tools|animator|anim own|anim key 0|ctrl:anim key 1|anim delete|Save'
     Start-Aqua snapped @particles -Commands 'select Anvil','focus' -Clicks 'Move|snap|slide:gizmo|Save'
+    Start-Aqua grid @particles -Commands 'select Anvil','focus' -Clicks 'ctrl:value x|type:0.1|ctrl:value z|type:4.1|Move|snap|snap settings|snap grid|Move|slide:gizmo|Save'
     Start-Aqua pair @particles -Clicks "$two|Move|slide:gizmo|Save"
     Start-Aqua share @particles -Clicks "$two|body|slide:friction|Save"
     Start-Aqua grouped @particles -Clicks 'row:4|ctrl:row:6|key:ctrl+G|Save'
@@ -65,6 +66,9 @@ function Get-Row($run,$name){
 function Get-Moved($run,$name){$a=Get-Row '' $name;$b=Get-Row $run $name;0..2 | ForEach-Object {[double]$b[$_]-[double]$a[$_]}}
 $by=Get-Moved snapped Anvil
 if(!($by | Where-Object {[Math]::Abs($_) -gt .2}) -or ($by | Where-Object {!(Test-Near ($_*4) ([Math]::Round($_*4)) .001)})){throw "The drag did not snap: $by"}
+$at=(Get-Row grid Anvil)[0..2];$was=.1,.5,4.1 # On the grid along the ways that it moved, and as it was along the others.
+$off=0..2 | Where-Object {!(Test-Near $at[$_] $was[$_] 1e-4) -and !(Test-Near ([double]$at[$_]*4) ([Math]::Round([double]$at[$_]*4)) .001)}
+if($off -or !(0..2 | Where-Object {!(Test-Near $at[$_] $was[$_] .1)})){throw "The drag did not end on the grid: $at"}
 $a=Get-Moved pair Chimney;$b=Get-Moved pair Basin
 if((Test-Near $a[0] 0 .1) -or (0..2 | Where-Object {!(Test-Near $a[$_] $b[$_] .001)}) -or ((Get-Moved pair Anvil) | Where-Object {$_})){throw "The two did not move together: $a and $b"}
 $a,$b,$c=foreach($name in 'Chimney','Basin','Anvil'){,(Get-Row share $name)}

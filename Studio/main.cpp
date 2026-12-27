@@ -217,6 +217,7 @@ struct Studio : host::App {
     std::string previewing;
     PreviewScene previewScene;
     float vx = 0, vy = 0, vw = 1, vh = 1; // 3D viewport: the dock space's central area, in window pixels.
+    bool snapGrid = false; // Moves end on the steps of the world, and not on steps from where the object was.
     float snapMove = .25f, snapAngle = 15, snapScale = .1f;
     fs::path browseDir = fs::absolute(fs::exists("Runtime/assets") ? "Runtime/assets" : ".");
     double autosaveTimer = 0, reloadTimer = 0;
@@ -2954,8 +2955,17 @@ struct Studio : host::App {
             return shapeGizmo(target, *part, view, projection, operation, snapping ? steps : nullptr);
         if (!recorded && moveCorner(poses))
             return true;
+        // A turned object keeps its own steps with local axes, as the axes of the world are not where the user pulls.
+        const bool onGrid = snapGrid && snapping && tool == 1 && (worldAxes || std::ranges::all_of(std::array{0, 4, 8}, [&](int row) {
+            const float x = std::abs(local.m[row]), y = std::abs(local.m[row + 1]), z = std::abs(local.m[row + 2]);
+            return std::max({x, y, z}) > .9999f * std::sqrt(x * x + y * y + z * z);
+        }));
         if (ImGuizmo::Manipulate(view.m, projection.m, operation, worldAxes && tool!=3 ? ImGuizmo::WORLD : ImGuizmo::LOCAL, local.m, nullptr,
-                                 snapping ? steps : nullptr)) {
+                                 snapping && !onGrid ? steps : nullptr)) {
+            if (onGrid) // From ezEngine, ezSnapProvider::SnapTranslation (EditorFramework/Gizmos/Implementation/SnapProvider.cpp), MIT, (c) 2024 ezEngine Project. See Docs/Borrowed-code.md.
+                for (int i = 12; i < 15; i++)
+                    if (std::abs(local.m[i] - poses[selected].m[i]) > 1e-5f) // Only the axes that move.
+                        local.m[i] = std::round(local.m[i] / snapMove) * snapMove;
             if (recorded) { // The object keeps its place in the scene, and the animation gets a key.
                 if (int p = level.objects[selected].parent; p >= 0) {
                     Matrix inv, global = local;
