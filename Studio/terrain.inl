@@ -550,6 +550,11 @@
                         attempt([&] { editTerrain([&](Terrain& next) { next.hills(uint32_t(hillSeed), hillTop, hillWidth); }); });
                     check.mark("make hills");
                     ui::SetItemTooltip("Replaces the heights. Undo brings them back.");
+                    flow(wideOf("Make mountains"));
+                    if (ui::Button("Make mountains"))
+                        attempt([&] { editTerrain([&](Terrain& next) { next.mountains(uint32_t(hillSeed), hillTop, hillWidth); }); });
+                    check.mark("make mountains");
+                    ui::SetItemTooltip("Mountains with ridges, and lower land between them. Replaces the heights. Undo brings them back.");
                     flow(wideOf("Paint by slope"));
                     if (ui::Button("Paint by slope"))
                         attempt([&] { editTerrain([](Terrain& next) { next.paintBySlope(); }); });

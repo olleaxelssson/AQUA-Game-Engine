@@ -69,6 +69,8 @@ struct Terrain {
     void slump(int passes, float degrees);
     // Replaces the heights with rolling hills from noise. width is the size of the largest hills in meters.
     void hills(uint32_t seed, float height, float width);
+    // The same with mountains that have ridges, and lower land between them.
+    void mountains(uint32_t seed, float height, float width);
     void paintBySlope(); // Rock on steep ground, earth below it, sand in the lowest places, grass elsewhere.
     // Plants: many copies of a few objects, standing on the ground. They follow the heights. They are not objects of the
     // level, so they do not count against its limit. Only their trunks are solid.

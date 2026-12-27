@@ -1581,6 +1581,14 @@
                           editTerrain([&](Terrain& t) { t.hills(uint32_t(seed), top, width); });
                           print("Made hills");
                       }};
+        c["mountains"] = {"mountains <seed> <height> <width>", "Replace the heights of the terrain with mountains that have ridges, and low land between them", 3, [this, editing](Words a) {
+                              editing();
+                              const float seed = number(a[0]), top = number(a[1]), width = number(a[2]);
+                              if (!(seed >= 0 && seed <= 1e6f))
+                                  throw std::runtime_error("Use a seed from 0 to 1000000");
+                              editTerrain([&](Terrain& t) { t.mountains(uint32_t(seed), top, width); });
+                              print("Made mountains");
+                          }};
         c["crash"] = {"crash [abort]", "Stop AQUA by a fault, or as the graphics driver does it, to see that the crash report works. What is not saved is lost", 0, [](Words a) {
                           ENGINE_PROFILE("the command crash");
                           if (!a.empty())

@@ -3405,6 +3405,21 @@ static void paths() {
     again.erode(25000, 1);
     CHECK(again.heights == rough.heights)
 
+    // Mountains: the same for the same seed, as high as asked, with both low land and peaks, and without steps between the cells.
+    Terrain range(256, 1024), other(256, 1024);
+    range.mountains(3, 200, 300), other.mountains(4, 200, 300);
+    range.validate();
+    const auto [lowest, peak] = std::ranges::minmax(range.heights);
+    const auto plain = std::ranges::count_if(range.heights, [](float h) { return std::abs(h) < 20; });
+    float jump = 0;
+    for (size_t i = 0; i + 1 < range.heights.size(); i++)
+        if ((i + 1) % 257)
+            jump = std::max(jump, std::abs(range.heights[i + 1] - range.heights[i]));
+    std::cout << "Mountains from " << lowest << " to " << peak << " m, " << plain * 100 / std::ssize(range.heights) << " percent low land, steepest step " << jump << " m\n";
+    CHECK(lowest > -20 && peak > 100 && peak < 220 && plain > 3000 && jump < 20 && range.heights != other.heights)
+    other.mountains(3, 200, 300);
+    CHECK(range.heights == other.heights && rejects([&] { other.mountains(3, 200, 0); }))
+
     // A pillar becomes a heap: no slope is steeper than asked, and no soil is lost.
     Terrain heap(64, 64);
     for (int z = 28; z <= 36; z++)

@@ -21,7 +21,7 @@ To make hills look natural, click **Let it rain**. Water cuts valleys and fills 
 - To make stones stick out of the grass where two layers meet, set **Meet by height** below the layers. Start with 0.5. The height is the alpha of the texture. Without alpha, bright parts are high.
 - To hide that a texture repeats, click the button with the tiles in the row of the layer. Use it for grass, earth and sand. Do not use it for bricks or for stones with clear edges: they get blurry in some places.
 - To select and move objects, clear **Brush in the 3D view**, or show another tab in front of Terrain.
-- **Make hills** replaces all heights. **Paint by slope** replaces all paint.
+- **Make hills** and **Make mountains** replace all heights. Mountains have sharp ridges, with lower land between them. **Paint by slope** replaces all paint.
 
 - **Hole** opens the ground, for a cave or a cellar. Put a model with an exact mesh shape below it. Things fall through a hole, and its plants go away. **Fill** closes it. Shift swaps the two. The edge of a hole follows the cells.
 
@@ -56,6 +56,7 @@ A terrain can have up to 200,000 plants: copies of a few objects that stand on t
 |---|---|
 | `terrain 128 200` | Add a terrain with 128 x 128 cells, 200 m on each side |
 | `hills 3 20 60` | Make hills with seed 3, 20 m high and 60 m wide |
+| `mountains 3 120 200` | Make mountains with seed 3, about 120 m high and 200 m wide |
 | `slopes` | Paint by slope |
 | `heightmap island.png 80` | Heights from a gray picture. White is 80 m high |
 | `erode 100000 1` | Let 100,000 drops of rain fall, with seed 1 |

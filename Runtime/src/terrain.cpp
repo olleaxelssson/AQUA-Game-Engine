@@ -10,6 +10,45 @@ float hash(int x, int z, uint32_t seed) {
     h = (h ^ (h >> 13)) * 1274126177u;
     return float((h ^ (h >> 16)) & 0xffffff) / 0xffffff;
 }
+// From Hyperion, TerrainNoise.cpp and TerrainNoise.hpp, MIT, (c) The Hyperion Contributors. See Docs/Borrowed-code.md.
+uint32_t mixed(uint32_t v) {
+    v = (v ^ (v >> 16)) * 0x7FEB352Du;
+    v = (v ^ (v >> 15)) * 0x846CA68Bu;
+    return v ^ (v >> 16);
+}
+float simplex(uint32_t seed, float x, float y) { // -1 to 1.
+    static constexpr float ways[8][2]{{1, 1}, {-1, 1}, {1, -1}, {-1, -1}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+    constexpr float F = .36602540378443865f, G = .21132486540518713f; // (sqrt(3) - 1) / 2 and (3 - sqrt(3)) / 6
+    const float s = (x + y) * F;
+    const int i = int(std::floor(x + s)), j = int(std::floor(y + s));
+    const float t = float(i + j) * G, x0 = x - (float(i) - t), y0 = y - (float(j) - t);
+    const int right = x0 > y0;
+    auto corner = [&](int a, int b, float dx, float dy) {
+        const float near_ = .5f - dx * dx - dy * dy;
+        if (near_ <= 0)
+            return 0.f;
+        const auto& way = ways[mixed(mixed(seed * 0x9E3779B9u + uint32_t(a) * 0x85EBCA6Bu) + uint32_t(b) * 0xC2B2AE35u) & 7];
+        return near_ * near_ * near_ * near_ * (way[0] * dx + way[1] * dy);
+    };
+    return 70 * (corner(i, j, x0, y0) + corner(i + right, j + 1 - right, x0 - float(right) + G, y0 - float(1 - right) + G) + corner(i + 1, j + 1, x0 - 1 + 2 * G, y0 - 1 + 2 * G));
+}
+uint32_t octaveSeed(uint32_t seed, int octave, uint32_t salt) { return mixed(seed + (uint32_t(octave) + 1) * 0x9E3779B9u + salt * 0x85EBCA77u); }
+float layered(uint32_t seed, float x, float y, int octaves) {
+    float sum = 0, force = 1, f = 1, all = 0;
+    for (int o = 0; o < octaves; o++, force *= .5f, f *= 2)
+        sum += force * simplex(octaveSeed(seed, o, 0), x * f, y * f), all += force;
+    return sum / std::max(all, 1e-6f);
+}
+float ridged(uint32_t seed, float x, float y, int octaves) { // Sharp where the noise goes through 0, and rough only near those lines.
+    float sum = 0, force = 1, f = 1, all = 0, weight = 1;
+    for (int o = 0; o < octaves; o++, force *= .4f, f *= 2.02f) {
+        float signal = 1 - std::abs(simplex(octaveSeed(seed, o, 1), x * f, y * f));
+        signal *= signal * weight;
+        weight = std::clamp(signal * 2, 0.f, 1.f);
+        sum += signal * force, all += force;
+    }
+    return sum / std::max(all, 1e-6f);
+}
 } // namespace
 float noise(float x, float z, uint32_t seed) {
     float fx = std::floor(x), fz = std::floor(z);
@@ -364,6 +403,32 @@ void Terrain::hills(uint32_t seed, float top, float width) {
                 sum += force * noise(x * step * f + 17.3f * o, z * step * f - 9.1f * o, seed + o), all += force;
             float h = all > 0 ? sum / all : 0;
             heights[size_t(z) * (cells + 1) + x] = top * h * h * (3 - 2 * h);
+        }
+}
+// From Hyperion, TerrainGenerator::SampleProceduralBaseHeight, MIT, (c) The Hyperion Contributors. See Docs/Borrowed-code.md.
+void Terrain::mountains(uint32_t seed, float top, float width) {
+    if (!(std::abs(top) <= highest / 2) || !(width >= 1 && width <= 100000))
+        throw std::invalid_argument("Invalid mountains");
+    const float step = size / float(cells), warp = 1 / (width * 1.57f), region = 1 / (width * 3.14f), low = 1 / (width * .57f), high = 1 / width;
+    auto octaves = [&](float f, int most) { // Without those that are finer than the cells.
+        int n = 1;
+        for (f *= 2; n < most && step * f < .5f; f *= 2)
+            n++;
+        return n;
+    };
+    auto smooth = [](float from, float to, float v) { return ease((v - from) / (to - from)); };
+    const int warps = octaves(warp, 3), regions = octaves(region, 3), lows = octaves(low, 6), highs = octaves(high * .6f, 6), ridges = octaves(high, 4);
+    for (int z = 0; z <= cells; z++)
+        for (int x = 0; x <= cells; x++) {
+            const float wx = float(x) * step, wz = float(z) * step;
+            const float px = wx + layered(seed ^ 0x51ED2701u, wx * warp + 11.3f, wz * warp + 7.7f, warps) * width * .114f;
+            const float pz = wz + layered(seed ^ 0x68BC21EBu, wx * warp + 3.1f, wz * warp + 17.9f, warps) * width * .114f;
+            float h = layered(seed ^ 0x11F0A3E9u, px * low, pz * low, lows) * .083f;
+            if (const float mask = smooth(.2f, .55f, layered(seed ^ 0x77E1D2A4u, wx * region, wz * region, regions) * .5f + .5f); mask > 0) {
+                const float massif = layered(seed ^ 0x3A1F77C3u, px * high * .6f, pz * high * .6f, highs) * .5f + .5f;
+                h += mask * std::pow(smooth(.2f, .85f, massif), 1.3f) * (.6f + .4f * ridged(seed ^ 0x22B7C9F5u, px * high, pz * high, ridges));
+            }
+            heights[size_t(z) * size_t(cells + 1) + size_t(x)] = top * h;
         }
 }
 void Terrain::follow(const std::vector<Vec3>& line, float half, float soft, bool bridges) {

@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 10 copied, 79 open, 11 skipped.
+**Now.** 11 copied, 78 open, 11 skipped.
 
 **Next action.** Integrate the batches of the three workers. Each open entry below has no result yet.
 
@@ -43,7 +43,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 31 | [Atlas Engine](https://github.com/tippesi/Atlas-Engine) | `76e4916e55` | Open |
 | 32 | [Fury3D](https://github.com/sindney/fury3d) | `53fa715dab` | Open |
 | 33 | [Skylicht Engine](https://github.com/skylicht-lab/skylicht-engine) | `6c2631b61b` | Open |
-| 34 | [Hyperion Engine](https://github.com/HyperionGameTech/HyperionEngine) | `7ca241e2a4` | Open |
+| 34 | [Hyperion Engine](https://github.com/HyperionGameTech/HyperionEngine) | `7ca241e2a4` | Copied, changed |
 | 35 | [Grit Engine](https://github.com/grit-engine/grit-engine) | `772ec99daf` | Skipped |
 | 36 | [Nazara Engine](https://github.com/NazaraEngine/NazaraEngine) | `fe41fa1f15` | Skipped |
 | 37 | [Blueshift Engine](https://github.com/PolygonTek/BlueshiftEngine) | `fbc374cbc3` | Open |
@@ -411,7 +411,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [HyperionGameTech/HyperionEngine](https://github.com/HyperionGameTech/HyperionEngine/tree/7ca241e2a46b5eb2da38a5992235c36f85baf323) at `7ca241e2a46b5eb2da38a5992235c36f85baf323`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** MIT, (c) 2026 Andrew J. MacDonald. The files say "The Hyperion Contributors". `THIRD_PARTY_NOTICES.md` names nothing for these files.
+
+**Read.** `TerrainNoise.cpp` and `.hpp` (all), `TerrainGenerator.cpp`: `SampleProceduralBaseHeight` (L658-705), `TerrainGenerationParams`, `TerrainBrush.cpp`, `PLYModelLoader.cpp`.
+
+**Taken.** Simplex noise, its sum over octaves, its ridged sum, and the way the generator puts hills, mountain regions and ridges together run as `Terrain::mountains` in `Runtime/src/terrain.cpp`. AQUA had rolling hills only. Called by the button **Make mountains** in the Terrain window and by the command `mountains`.
+
+**Left out.** The loader for PLY: it reads points only, without faces. The brushes: AQUA has the same ones and more. The erosion and the cells of an endless terrain: AQUA has `erode`, and one field for each terrain.
+
+**Test.** `FeatureTests`: a field of 1 km with mountains of 200 m goes from -12 to 183 m, 31 percent of it is low land, and the same seed gives the same heights. `TestDeveloper.ps1` runs the command in the editor. The tests ran on the tree with all changes of this batch, not on each commit.
 
 ### 35 · Grit Engine
 
@@ -745,7 +755,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Test.** `FeatureTests makers`: a candle is red, 6500 K is almost white, and there is no step anywhere between 100 and 20000 K. `TestFields.ps1` sets the sun to a light bulb with the mouse and reads the saved level.
 
-**Commits.** `374c6cd`
+**Commits.** `5b8d716`
 
 ### 72 · appleseed
 
