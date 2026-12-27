@@ -44,6 +44,7 @@ struct Effect {
         Curve sizes, opacities, speeds; // Times size, opacity and speed.
         std::vector<Shade> colors{{0, {1, 1, 1}}}; // In the order of time.
         Color color(float t) const;
+        int mixColors(size_t k); // Puts up to 7 colors between color k and the next one, around the color wheel. How many.
         bool operator==(const Part&) const = default;
     };
     struct Field {

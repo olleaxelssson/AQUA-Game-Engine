@@ -15,7 +15,7 @@ An effect is one file, `.effect`. It has parts that work together: fire, smoke, 
 3. Set the numbers. Hold the mouse over a number to read what it does.
 4. For **Made by**, select the effect or a part that is before this one. **When** is the moment: when a particle is born, on its way, when it hits, or at its end. For "when it hits", the other part needs **solid**.
 5. Select **Size**, **Opacity** or **Speed** to change a curve. It goes from the birth at the left to the end at the right. Click to add a point, and drag it. Drag the blue handle to bend the curve. The right button takes a point away, or makes a bent handle straight.
-6. Click the color bar to add a color.
+6. Click the color bar to add a color. Two colors that are far apart, such as orange and blue, are grey in the middle. Select the first one and press **Mix without grey**: AQUA adds colors between it and the next one, around the color wheel.
 7. Drag the time bar below the picture to see one moment. Drag the picture to look around.
 
 **Ctrl+Z** takes back one change. The file is saved after each change. **Put it in the level** makes an object with it.

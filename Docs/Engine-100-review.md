@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 46 copied, 5 design only, 11 open, 38 skipped.
+**Now.** 47 copied, 5 design only, 10 open, 38 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -102,7 +102,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 90 | [Scion2D](https://github.com/dwjclark11/Scion2D) | `40596918d5` | Open |
 | 91 | [Termina](https://github.com/AmelieHeinrich/Termina) | `c3b9efec94` | Skipped |
 | 92 | [StarEngine](https://github.com/StarEngine/engine) | `c8ede28ac6` | Skipped |
-| 93 | [IceShard Engine](https://github.com/iceshard-engine/engine) | `7586d224a3` | Open |
+| 93 | [IceShard Engine](https://github.com/iceshard-engine/engine) | `7586d224a3` | Copied, changed |
 | 94 | [Gsage](https://github.com/gsage/engine) | `d1492700d6` | Skipped |
 | 95 | [Octave](https://github.com/mholtkamp/octave) | `3a9b562e74` | Skipped |
 | 96 | [Arcane Engine](https://github.com/Ershany/Arcane-Engine) | `f407b47923` | Skipped |
@@ -1057,6 +1057,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Test.** `FeatureTests pictureFonts`: a file is read, å is there, a letter grows by one and a half, the picture goes along in a packed level, and damaged files are refused. Seen in pictures: the editor and an exported game with å, a Russian and a Chinese letter from the normal font; a damaged .fnt and a missing picture with an error in the console and the normal font; a file that was damaged and made good again while AQUA was open; a package that was let in elsewhere. The tests without gpu, `TestInterface`, `TestExport` and `TestPackages` passed on this commit.
 
+**Commits.** `8e4cf34`
+
 ### 55 · Fling Engine
 
 [flingengine/FlingEngine](https://github.com/flingengine/FlingEngine/tree/aacc9cbe1943f5a5f6ea0c3bf5d2b45bdef7a632) at `aacc9cbe1943f5a5f6ea0c3bf5d2b45bdef7a632`.
@@ -1597,7 +1599,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [iceshard-engine/engine](https://github.com/iceshard-engine/engine/tree/7586d224a329a86ce376a1c90b6ef142e7826833) at `7586d224a329a86ce376a1c90b6ef142e7826833`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** MIT, (c) 2019-2026 Daniel Penkala. `color_details.hxx` also has functions of Björn Ottosson, MIT, (c) 2021, with the full text in the file. Both texts are in `LICENSE-IceShard.txt`.
+
+**Read.** `color_details.hxx`, `color_data.hxx`, `colors.hxx`, `devui_colorpicker_oklch.cxx`, `i18n_resource_database.cxx`, `trait_camera.cxx`, `input_action_executor.cxx`, `asset_tilemap_oven_tmx.cxx`.
+
+**Taken.** The way from linear light to OKLCH and back, and the fit into what a screen can show, in `Runtime/src/oklch.cpp`. The button **Mix without grey** in the Effect window puts up to 7 colors between two of them. The short way around the hue is ours: IceShard has no function that mixes two colors.
+
+**Left out.** The conversions to and from sRGB, as the colors of an effect are linear in the shader. The color picker, Display P3 and the packed forms. Texts, actions, cameras and Tiled maps: AQUA has them.
+
+**Test.** `FeatureTests mixedColors`: the middle of orange-yellow and blue has a strength of 0 with the plain mix, and 1 with the new one; all colors stay in range, also with glow, white and black. `TestEffects.ps1` presses the button. A picture of a game with both mixes side by side: orange to blue goes over pink and not over cream, and green to red over yellow. Yellow to red looks almost the same with both. The tests without gpu passed.
 
 ### 94 · Gsage
 

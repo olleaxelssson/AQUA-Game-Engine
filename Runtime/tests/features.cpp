@@ -1527,6 +1527,28 @@ static void flatGames(const fs::path& assets) {
         std::cout << name << " can be won in " << step / 120 << " s\n";
     }
 }
+static void mixedColors() {
+    auto strong = [](Color c) { return 1 - std::min({c.r, c.g, c.b}) / std::max({c.r, c.g, c.b}); }; // 0: grey.
+    for (auto [a, b] : {std::pair<Color, Color>{{1, .8f, .1f}, {.1f, .3f, 1}}, {{1, .1f, .1f}, {.1f, .9f, .3f}}, {{40, 2, 8}, {.1f, 1, .4f}}, {{1, 0, 0}, {0, 0, 1}}}) {
+        Effect::Part p;
+        p.colors = {{0, a}, {1, b}};
+        const float plain = strong(p.color(.5f));
+        CHECK(p.mixColors(0) == 7 && p.colors.size() == 9 && p.colors[0].color == a && p.colors[8].color == b && p.colors[4].at == .5f)
+        for (auto& c : p.colors)
+            CHECK(std::min({c.color.r, c.color.g, c.color.b}) >= 0 && std::max({c.color.r, c.color.g, c.color.b}) <= std::max({a.r, a.g, a.b, b.r, b.g, b.b}) + 1e-4f)
+        std::cout << "strength of the color in the middle: " << plain << " plain, " << strong(p.color(.5f)) << " mixed\n";
+        CHECK(strong(p.color(.5f)) > plain - .001f)
+        Effect e;
+        e.parts = {p};
+        e.check();
+    }
+    Effect::Part grey;
+    grey.colors = {{0, {1, 1, 1}}, {.5f, {0, 0, 0}}, {.52f, {1, 0, 0}}};
+    CHECK(grey.mixColors(0) == 7 && grey.mixColors(8) == 0 && grey.mixColors(9) == 0 && grey.mixColors(99) == 0) // No room, the last one, and none.
+    for (auto& c : grey.colors)
+        CHECK(std::isfinite(c.color.r + c.color.g + c.color.b))
+    CHECK(std::abs(grey.colors[4].color.r - grey.colors[4].color.b) < .01f)
+}
 static void pictureFonts() {
     const fs::path root = fs::absolute("picture-fonts");
     fs::create_directories(root / "Pixel");
@@ -4961,7 +4983,7 @@ int main(int argc, char** argv) { // The assets, then the names of the tests to 
         {"waterClothAndWheels", waterClothAndWheels}, {"viewsAndLooks", viewsAndLooks}, {"physicsMaterials", physicsMaterials},
         {"detailGroups", detailGroups}, {"particles", particles}, {"configurableJoints", configurableJoints}, {"ragdoll", [&] { ragdoll(assets); }},
         {"screens", screens}, {"speech", speech}, {"navigation", navigation}, {"leaps", leaps}, {"timeTrial", timeTrial}, {"brains", brains}, {"together", together}, {"scatters", scatters},
-        {"quakeMaps", quakeMaps}, {"oldMaterials", oldMaterials}, {"copyNames", copyNames}, {"colors", colors}, {"stlFiles", stlFiles}, {"sums", sums}, {"searching", searching}, {"cameras", cameras}, {"movies", movies}, {"fields", fields}, {"matches", matches}, {"matchFar", matchFar}, {"stories", stories}, {"words", words}, {"pictureFonts", pictureFonts}, {"growth", growth},
+        {"quakeMaps", quakeMaps}, {"oldMaterials", oldMaterials}, {"copyNames", copyNames}, {"colors", colors}, {"stlFiles", stlFiles}, {"sums", sums}, {"searching", searching}, {"cameras", cameras}, {"movies", movies}, {"fields", fields}, {"matches", matches}, {"matchFar", matchFar}, {"stories", stories}, {"words", words}, {"pictureFonts", pictureFonts}, {"mixedColors", mixedColors}, {"growth", growth},
         {"bones", bones}, {"movingParts", movingParts}, {"flatLevels", flatLevels}, {"drawnBodies", drawnBodies}, {"swings", swings}, {"tiledMaps", tiledMaps}, {"flatGames", [&] { flatGames(assets); }},
         {"inspection", inspection}, {"variables", variables}, {"solidParts", solidParts}, {"handShapes", handShapes}, {"voxels", voxels}, {"followers", [&] { followers(assets); }}});
 }

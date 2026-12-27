@@ -7,12 +7,12 @@ $first='tools|effect|new effect|new effect Empty|below|curve 0.5 0.75|line:curve
 $parts='effect + Part|new Particles|part name|text: B|effect made by|by Part|effect + Part|new Light|effect + Part|new Sound|effect Sound|choose Coin'
 Wait-Runs @((Start-Aqua made -Game $game -Commands 'goto 0 0 0' -Clicks "$first|part name|ctrl:effect rate|type:60|ctrl:effect size|type:0.6|$parts|effect use|Save"),
     (Start-Aqua undone -Game $game -Commands 'goto 0 0 0' -Clicks "$first|effect undo|effect undo|effect undo"),
-    (Start-Aqua boom -Game $game -Commands 'goto 0 0 0','effect @Boom' -Clicks 'tools|effect|effect own|part Tails|delete part|part Smoke|effect play|effect time 0.25|Save'))
+    (Start-Aqua boom -Game $game -Commands 'goto 0 0 0','effect @Boom' -Clicks 'tools|effect|effect own|part Tails|delete part|part Smoke|effect color 0|effect mix|effect play|effect time 0.25|Save'))
 $text=Get-Content "$root/made/Game/Effects/Effect.effect" -Raw
 Assert-File "$root/made/Game/Effects/Effect.effect" '^part particles point effect -1 "Part"','^  rate 60$','^  size 0\.6$','^  sizes 3  0 1 -  0\.5 0\.7\d* -?\d\S*  1 1 -$','^  colors 2 ',
     '^part particles point end 0 "Particles.*"','^part light point effect -1 "Light"','^part sound point effect -1 "Sound" "@Coin"'
 Assert-File "$root/undone/Game/Effects/Effect.effect" '^part particles point effect -1 "Part"' '^  sizes'
-Assert-File "$root/boom/Game/Effects/Boom.effect" '"Pieces"' '"Tails"'
+Assert-File "$root/boom/Game/Effects/Boom.effect" '"Pieces"','^  colors 9 ' '"Tails"'
 Assert-File "$root/made/Game/Levels/Room.level" ' Effect ','Effects/Effect.effect'
 Assert-File "$root/boom/Game/Levels/Room.level" ' Effect ','Effects/Boom.effect'
 foreach($run in 'made','undone','boom'){Assert-File "$root/$run/Studio.log" $null ' error .*',' warning .*not run'}
@@ -23,4 +23,4 @@ foreach($run in 'made','boom'){
     "The effect $run changes $moved pixels in the game"
     if($moved -lt 3000){throw "The game does not show the effect $run"}
 }
-'Effect checks passed: window, curve, colors, parts, undo, one of the engine, export'
+'Effect checks passed: window, curve, colors, a mix without grey, parts, undo, one of the engine, export'

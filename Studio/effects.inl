@@ -390,6 +390,12 @@
         if (ui::ColorEdit3("##color", &c.r, ImGuiColorEditFlags_Float))
             effectFile.change(), colors[size_t(effectColor)].color = {std::clamp(c.r, 0.f, 100.f), std::clamp(c.g, 0.f, 100.f), std::clamp(c.b, 0.f, 100.f)};
         check.mark("effect color");
+        ui::BeginDisabled(effectColor + 1 >= int(colors.size()) || colors.size() >= 32);
+        if (ui::Button("Mix without grey"))
+            effectFile.change(), part.mixColors(size_t(effectColor));
+        check.mark("effect mix");
+        ui::SetItemTooltip("Adds colors between this one and the next, around the color wheel.\nA plain mix of red and green or blue and orange is grey in the middle");
+        ui::EndDisabled();
     }
     void effectFields(int index) {
         using Kind = Effect::Kind;
