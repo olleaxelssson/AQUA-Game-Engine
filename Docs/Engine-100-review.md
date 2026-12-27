@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 15 copied, 1 design only, 73 open, 11 skipped.
+**Now.** 15 copied, 2 design only, 72 open, 11 skipped.
 
 **Next action.** Integrate the batches of the three workers. Each open entry below has no result yet.
 
@@ -27,7 +27,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 15 | [Torque 2D](https://github.com/GarageGames/Torque2D) | `72c8891f19` | Open |
 | 16 | [Cocos2d-x](https://github.com/cocos2d/cocos2d-x) | `7a5282a301` | Copied, changed |
 | 17 | [Axmol](https://github.com/axmolengine/axmol) | `bed2d3554b` | Copied, changed |
-| 18 | [GamePlay3D](https://github.com/gameplay3d/gameplay) | `70c90a49df` | Open |
+| 18 | [GamePlay3D](https://github.com/gameplay3d/gameplay) | `70c90a49df` | Design only |
 | 19 | [Magnum](https://github.com/mosra/magnum) | `b45274c9da` | Skipped |
 | 20 | [Lumos](https://github.com/jmorton06/Lumos) | `50ac714464` | Open |
 | 21 | [VulkanSceneGraph](https://github.com/vsg-dev/VulkanSceneGraph) | `fc57a20454` | Skipped |
@@ -239,6 +239,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Test.** `FeatureTests`: the same map in XML, Base64 and Base64 with zlib gives the same cells, bodies and places. A map that is cut at 1 of 7 places never crashes, and 8 wrong maps say why. `TestDeveloper.ps1` puts a map in a level with `spawn`. Not tried: a large map from Tiled itself. The tests ran on the tree with all changes of this batch, not on each commit.
 
+**Commits.** `13ece64`
+
 ### 11 · Godot
 
 [godotengine/godot](https://github.com/godotengine/godot/tree/1d0a6fe97e8e19781f4915dafa6f745f795ce73e) at `1d0a6fe97e8e19781f4915dafa6f745f795ce73e`.
@@ -329,7 +331,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [gameplay3d/gameplay](https://github.com/gameplay3d/gameplay/tree/70c90a49dffda3b287487d261ada9c7f889c8eb0) at `70c90a49dffda3b287487d261ada9c7f889c8eb0`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Design only
+
+**License.** Apache-2.0 by the sentence in `README.md`. There is no license file and no notice in the source files at this revision, so no code was copied.
+
+**Read.** `PhysicsVehicle.cpp`: `applyDownforce` (L346-355), `getSteering`, `getBraking`; `Curve.cpp`, `RacerGame.cpp`, `NormalMapGenerator.cpp`.
+
+**Taken.** The idea that the air presses a fast car on the road: the field `downforce` of **Vehicle**, in `Runtime/src/surface.cpp`. The line is our own, from the common formula with the square of the speed, and counted in the weight of the car. Off by default.
+
+**Left out.** Steering that gets less with speed: Drive has it. The curves: AQUA has its own. The maker of normal maps: AQUA makes them in the shader and in the surface graph.
+
+**Test.** `FeatureTests`: with downforce 2 a car at 45 m/s lies 11 cm lower and gets 58 m to the side in a bend where it got 15 m. At rest nothing changes. The tests ran on the tree with all changes of this batch, not on each commit.
 
 ### 19 · Magnum
 

@@ -2036,6 +2036,20 @@ static void waterClothAndWheels() {
         std::cout << "crossing: nearest " << near0 << " m, then " << last[0] << " " << last[1] << " " << last[2] << " " << last[3] << "\n";
         CHECK(near0 > 3.2f && std::ranges::all_of(last, [](float v) { return v > 30; }))
     }
+    { // The air presses a fast car down, so it turns more in the same bend. A slow one feels nothing.
+        float across[2]{}, high[2]{}, slow[2]{};
+        for (int k : {0, 1}) {
+            Level l{.objects = {flatFloor(800)}};
+            addCar(l, {0, 1.2f, -380}, {{"Vehicle", {{"speed", 45}, {"torque", 1500}, {"downforce", float(k) * 2}}}});
+            auto [sim, parts] = Playing(l);
+            auto drive = [&](float seconds, Vec3 way) { frames(parts, int(seconds * 60), [&] { parts.ride(1, {}, 0), parts.steer(way, {0, 0, 1}); }); };
+            drive(2, {}), slow[k] = sim.pose(1).position.y;
+            drive(10, {0, 0, 1}), high[k] = sim.pose(1).position.y;
+            drive(2, {1, 0, .3f}), across[k] = sim.pose(1).position.x;
+        }
+        std::cout << "downforce: from " << high[0] << " to " << high[1] << " m high, and " << across[0] << " to " << across[1] << " m to the side\n";
+        CHECK(slow[0] == slow[1] && high[1] < high[0] - .03f && across[1] > across[0] * 1.1f)
+    }
     { // A car stands on its wheels, drives, steers, brakes and stays where it is.
         Level l{.objects = {flatFloor(800)}};
         addCar(l, {0, 1.2f, 0}, {{"Vehicle", {{"speed", 20}}}});

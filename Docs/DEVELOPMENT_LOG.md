@@ -14,6 +14,7 @@ The best code of 100 open engines that the license permits, one commit for each.
 - **10 Urho3D.** Drop a `.tmx` map of Tiled on the view: its layers become Tiles, its picture objects Sprites and its rectangles triggers. Copied from `TmxFile2D`.
 - **16 Cocos2d-x.** A Sprite with Exact mesh or Convex hull has a body with the shape of its picture, so one drawn picture can be the ground of a level. Copied from `AutoPolygon::marchSquare` and `rdp`.
 - **17 Axmol.** `border` of an Image: a frame, a panel or a speech bubble of any size keeps its corners. Copied from the SLICE9 part of `Sprite::updatePoly`.
+- **18 GamePlay3D.** `downforce` of Vehicle: the air presses a fast car on the road, so it holds in fast bends. The idea is from `PhysicsVehicle::applyDownforce`, the code is our own.
 - **30 nCine.** `loop` of SpriteAnimation can go back and forth, for breathing and swinging. The idea is from `RectAnimation`, the code is our own.
 - **34 Hyperion.** `mountains <seed> <height> <width>` and **Make mountains** in the Terrain window: mountains with ridges, and low land between them. Copied from `TerrainGenerator::SampleProceduralBaseHeight` and `TerrainNoise`.
 - **42 FlexEngine.** The Sound maker has 43 ready sounds: steps on seven grounds, animals, tools, wind, waves, a campfire, calm music. The recipes are copied.

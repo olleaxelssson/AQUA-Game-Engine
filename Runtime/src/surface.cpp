@@ -1276,13 +1276,13 @@ struct Driver { // Follows a line with a vehicle: it looks ahead, slows down in 
 struct Drive : Behaviour {
     std::optional<Driver> driver;
     Vehicle::Settings settings;
-    float radius, travel;
+    float radius, travel, downforce;
     int drives, channel;
     std::string name;
     std::optional<Vehicle> car;
     std::vector<std::pair<size_t, Quat>> wheels; // As they were turned at the start.
     explicit Drive(const Component& c)
-        : settings{c.values.at("speed"), c.values.at("torque"), c.values.at("brake"), c.values.at("steer") * pi / 180, c.values.at("grip"), c.values.at("spring")}, radius(c.values.at("radius")), travel(c.values.at("travel")),
+        : settings{c.values.at("speed"), c.values.at("torque"), c.values.at("brake"), c.values.at("steer") * pi / 180, c.values.at("grip"), c.values.at("spring")}, radius(c.values.at("radius")), travel(c.values.at("travel")), downforce(c.values.at("downforce")),
           drives(int(c.values.at("drives"))), channel(int(c.values.at("channel"))), name(c.text) {}
     void start() override {
         if (world->object(self).body != Body::Dynamic || world->plane() != Plane::None)
@@ -1324,6 +1324,8 @@ struct Drive : Behaviour {
             car->drive(wish.ahead, wish.right, wish.brake, wish.brake >= 1 && std::abs(now) < .5f ? 1.f : 0.f);
         } else
             car->drive(stops ? 0 : stick.z, stick.x / (1 + std::abs(now) / 25), stops ? std::abs(stick.z) : 0, !mine || world->held(Act::Jump) ? 1.f : 0.f);
+        if (downforce > 0)
+            world->physics().impulse(self, {0, -downforce * 9.81f * world->object(self).mass * now * now / (27.8f * 27.8f) * dt, 0}); // 27.8 m/s is 100 km/h.
         const auto poses = car->wheels();
         const auto size = world->object(self).transform.scale;
         for (size_t k = 0; k < wheels.size(); k++) {
@@ -1552,6 +1554,7 @@ std::vector<ComponentType> surfaceTypes() {
                     {"grip", 1.2f, .05f, 10, false, "Of the tires. Ice: .1"},
                     {"spring", 1.5f, .5f, 10, false, "Swings in a second. More is stiffer"},
                     {"travel", .25f, .02f, 3, false, "Meters that a wheel goes up and down"},
+                    {"downforce", 0, 0, 5, false, "How hard the air presses it on the road at 100 km/h, times its weight. It grips better in fast bends. A racing car: 1"},
                     {"radius", .35f, .05f, 5, false, "Of a wheel, in meters"},
                     {"drives", 0, 0, 2, true, "The wheels with the motor", "Back\0Front\0All\0"},
                     {"channel", 0, 0, 64, true, "The motor only runs while this channel is on. 0: always"}},
