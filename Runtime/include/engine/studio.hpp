@@ -133,6 +133,10 @@ struct DrawnSize {
 };
 // Box-filtered copy whose longer side is at most size pixels. Smaller images are returned unchanged.
 Image thumbnail(const Image& image, int size);
+// A picture of everything around a place: from its left to its right all the way round, from its top to its bottom from up to down.
+// It is made of six pictures, one for each side, that a little more than meet. aspect: of these.
+Camera roundCamera(Vec3 eye, float yaw, size_t side, float aspect);
+Image roundPicture(const std::array<Image, 6>& sides);
 // glTF metallic-roughness material. Texture strings are image keys. Empty means none.
 struct Material {
     Color color = 0xffffff;

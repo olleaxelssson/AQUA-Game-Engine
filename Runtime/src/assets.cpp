@@ -167,6 +167,46 @@ Image thumbnail(const Image& image, int size) {
         }
     return out;
 }
+static constexpr Vec3 roundAhead[]{{0, 0, 1}, {1, 0, 0}, {0, 0, -1}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}}, roundUp[]{{0, 1, 0}, {0, 1, 0}, {0, 1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}};
+static float roundReach(float aspect) { return 1.15f * std::max(1.f, 1 / aspect); } // From the middle to the upper edge, at 1 m. 1 is a right angle.
+Camera roundCamera(Vec3 eye, float yaw, size_t side, float aspect) {
+    const auto turned = [&](Vec3 v) { return heading(yaw) * v.z + heading(yaw + pi / 2) * v.x + Vec3{0, v.y, 0}; };
+    Camera c;
+    c.eye = eye, c.target = eye + turned(roundAhead[side]), c.up = turned(roundUp[side]);
+    c.fov = 2 * std::atan(roundReach(aspect)) * 180 / pi, c.nearPlane = .05f;
+    return c;
+}
+// From OSPRay, PanoramicCamera_initRay, Apache-2.0, (c) 2009 Intel Corporation. See Docs/Borrowed-code.md.
+// Changed: the way of a pixel finds its place in one of six pictures and not a ray, ahead is in the middle, and no stereo.
+Image roundPicture(const std::array<Image, 6>& sides) {
+    for (auto& s : sides)
+        if (s.width < 2 || s.height < 2 || s.width != sides[0].width || s.height != sides[0].height)
+            throw std::invalid_argument("The six pictures need the same size");
+    const int w = sides[0].width, h = sides[0].height;
+    const float aspect = float(w) / float(h), reach = roundReach(aspect);
+    const int high = std::clamp(int(float(h) * pi / 2 / reach), 1, 4096); // As fine as the middle of a side.
+    Image out{high * 2, high, {}};
+    out.pixels.resize(size_t(out.width) * size_t(high) * 4, 255);
+    for (int y = 0; y < high; y++)
+        for (int x = 0; x < out.width; x++) {
+            const float phi = 2 * pi * (float(x) + .5f) / float(out.width), theta = pi * (float(y) + .5f) / float(high);
+            const Vec3 way{-std::sin(phi) * std::sin(theta), std::cos(theta), -std::cos(phi) * std::sin(theta)};
+            size_t side = 0;
+            for (size_t i = 1; i < 6; i++)
+                if (dot(way, roundAhead[i]) > dot(way, roundAhead[side]))
+                    side = i;
+            const float deep = dot(way, roundAhead[side]) * reach;
+            const float u = std::clamp((dot(way, cross(roundUp[side], roundAhead[side])) / deep / aspect * .5f + .5f) * float(w) - .5f, 0.f, float(w) - 1.001f);
+            const float v = std::clamp((.5f - dot(way, roundUp[side]) / deep * .5f) * float(h) - .5f, 0.f, float(h) - 1.001f);
+            const int left = int(u), top = int(v);
+            const float a = u - float(left), b = v - float(top);
+            const auto* from = &sides[side].pixels[(size_t(top) * size_t(w) + size_t(left)) * 4];
+            for (size_t c = 0; c < 3; c++)
+                out.pixels[(size_t(y) * size_t(out.width) + size_t(x)) * 4 + c] =
+                    uint8_t(std::lround(mix(mix(float(from[c]), float(from[c + 4]), a), mix(float(from[size_t(w) * 4 + c]), float(from[size_t(w) * 4 + c + 4]), a), b)));
+        }
+    return out;
+}
 void Terrain::fromImage(const std::string& file, float top) {
     if (!(std::abs(top) <= 4000))
         throw std::invalid_argument("Terrain heights go from -4000 to 4000 meters");

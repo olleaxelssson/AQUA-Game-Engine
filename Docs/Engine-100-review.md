@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 49 copied, 5 design only, 8 open, 38 skipped.
+**Now.** 50 copied, 5 design only, 7 open, 38 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -74,7 +74,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 62 | [pmtech](https://github.com/polymonster/pmtech) | `1c4d681083` | Skipped |
 | 63 | [EveryRay](https://github.com/steaklive/EveryRay-Rendering-Engine) | `6b18366c57` | Open |
 | 64 | [Doriax](https://github.com/doriaxengine/doriax) | `ef9be7ac64` | Copied, changed |
-| 65 | [Intel OSPRay](https://github.com/RenderKit/ospray) | `a74e267013` | Open |
+| 65 | [Intel OSPRay](https://github.com/RenderKit/ospray) | `a74e267013` | Copied, changed |
 | 66 | [Simple Software Graphics Engine](https://github.com/Angelo1211/SoftwareRenderer) | `72413c7de8` | Skipped |
 | 67 | [Hybrid Rendering Engine](https://github.com/Angelo1211/HybridRenderingEngine) | `67a03045e7` | Skipped |
 | 68 | [pbrt-v4](https://github.com/mmp/pbrt-v4) | `b606ad9939` | Copied, changed |
@@ -1215,7 +1215,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [RenderKit/ospray](https://github.com/RenderKit/ospray/tree/a74e2670136d664eb1bf185b95c80829e2f859d7) at `a74e2670136d664eb1bf185b95c80829e2f859d7`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** Apache License 2.0, Copyright 2009 Intel Corporation. No NOTICE file was found in the list of files.
+
+**Read.** `modules/cpu/camera/PanoramicCamera.ispc`.
+
+**Taken.** The angles of `PanoramicCamera_initRay`. The game draws six sides that overlap by 15 %, three frames each, and makes one PNG from them. Bloom, dark corners, fringes, flare, grain, contact shadows, mirrors in the picture, god rays, blur and the adapting eye are off in it.
+
+**Left out.** Stereo, a part of the round, and data in the file that says it is a 360 degree picture. Some pages need to be told.
+
+**Test.** `CoreTests`: six painted sides give the right color for every way, also at the seams, for a wide and for a high window. `TestCharacter.ps1`: size and the two ends on Direct3D 11, Vulkan and OpenGL (0.41 of 255). Seams in a level with 24 boxes, shadows and ambient occlusion: the mean step to the next pixel is 1.9 of 255 at a side seam and 1.0 beside it, and 1.2 and 1.3 at the seams to above and below. The largest one is about 5, from ambient occlusion on a dark box close to the camera. Not checked: particles, which face the camera and can show a step, water, and a viewer for such pictures.
 
 ### 66 · Simple Software Graphics Engine
 
@@ -1302,6 +1312,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 **Left out.** A file for a look: the fields are enough. The sun and the sky by place: the light would jump in shadows.
 
 **Test.** `ScriptTests`: outside, on the way in and inside, and the values of the level count too. The older test of `light`, `fog`, `reach` and `fade` passes without a change. `CollectorTests` pass. A picture from an exported game was looked at: little color and dark corners. With two such places at once, their looks are multiplied. This was not tested.
+
+**Commits.** `9183deb`
 
 ### 71 · Cycles
 

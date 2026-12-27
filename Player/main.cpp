@@ -537,6 +537,8 @@ class Player : public host::App {
         l.sight = settings.sight;
         if (!settings.blur || photo)
             l.motion = 0;
+        if (roundAt >= 0) // What knows the edge of the picture or its middle would show where the sides meet.
+            l.vignette = l.fringe = l.flare = l.shafts = l.contact = l.mirrors = l.adapt = l.bloom = l.grain = l.screen = l.focus = 0, l.rows = 0, l.steady = false;
         if (film && filmFrame.camera)
             l.focus = filmFrame.blur > 0 ? length(filmFrame.camera->target - filmFrame.camera->eye) : level.look.focus, l.blur = filmFrame.blur > 0 ? filmFrame.blur : level.look.blur;
         return l;
@@ -1375,6 +1377,10 @@ class Player : public host::App {
     fs::path shot;     // The picture that bgfx writes, and the frame when it began.
     int shotAt = -1;
     bool shotSmall = false; // For the menu of saved games.
+    static constexpr int sideFrames = 3;
+    int roundAt = -1; // The frame when a picture all around began. Each of its six sides stays for some frames.
+    int roundSide() const { return roundAt < 0 ? -1 : (frame - roundAt) / sideFrames; }
+    fs::path sideFile(int side) const { return shot.string() + std::format(" side {}", side); }
     const Component* photoMode() const {
         for (auto& o : level.objects)
             if (auto* c = findComponent(o, "PhotoMode"); c && !flatly)
@@ -1386,13 +1392,23 @@ class Player : public host::App {
         photo = Photo{from.eye, from.eye, yawOf(way), std::asin(std::clamp(way.y, -1.f, 1.f)), from.fov, valueOf(*photoMode(), "distance", 15)};
     }
     Camera photoCamera() const {
+        if (roundAt >= 0)
+            return roundCamera(photo->eye, photo->yaw, size_t(std::clamp(roundSide(), 0, 5)), float(width) / float(height));
         Camera c;
         c.eye = photo->eye, c.target = c.eye + heading(photo->yaw) * std::cos(photo->pitch) + Vec3{0, std::sin(photo->pitch), 0};
         c.fov = photo->fov, c.nearPlane = .05f;
         return c;
     }
-    void photoFrame(float dt, Vec3 turn, float wheel, bool accepts) {
+    void photoFrame(float dt, Vec3 turn, float wheel, bool accepts, bool around) {
         auto& p = *photo;
+        if (roundAt >= 0) {
+            const int side = roundSide(), of = (frame - roundAt) % sideFrames;
+            if (side < 6 && !of)
+                gpu->cut();
+            else if (side < 6 && of == sideFrames - 1)
+                bgfx::requestScreenShot(BGFX_INVALID_HANDLE, sideFile(side).string().c_str()), shotAt = frame;
+            return;
+        }
         const float slow = p.fov / 70; // A long lens turns slower.
         if (locked && !automated)
             p.yaw += turn.x * .0022f * settings.mouse * slow, p.pitch -= turn.y * .0022f * settings.mouse * slow;
@@ -1404,24 +1420,39 @@ class Player : public host::App {
             if (auto to = p.eye + way; length(to - p.home) < p.distance && !physics->raycast(p.eye, way, far_ + .2f)) // Not through walls.
                 p.eye = to;
         p.said = std::max(0.f, p.said - dt);
-        if (accepts && shotAt < 0)
+        if ((accepts || around) && shotAt < 0)
             attempt([&] {
                 const auto folder = photoFolder();
                 fs::create_directories(folder);
                 int n = 1;
                 while (fs::exists(folder / std::format("{} {:03}.png", game.name, n)))
                     n++;
-                shot = folder / std::format("{} {:03}", game.name, n), shotAt = frame, shotSmall = false;
+                shot = folder / std::format("{} {:03}", game.name, n), shotSmall = false;
+                if (around)
+                    return void(roundAt = frame + 1);
+                shotAt = frame;
                 bgfx::requestScreenShot(BGFX_INVALID_HANDLE, shot.string().c_str()); // Of this frame, which has no words. Adds .tga.
             }, "The picture is not saved");
     }
     void keepPhoto() { // As PNG, when bgfx is ready.
         if (shotAt < 0 || frame < shotAt + 5)
             return;
-        const auto raw = fs::path(shot.string() + ".tga");
+        std::vector<fs::path> raws{shot.string() + ".tga"};
+        if (std::exchange(roundAt, -1) >= 0) {
+            raws.clear();
+            for (int i = 0; i < 6; i++)
+                raws.push_back(sideFile(i).string() + ".tga");
+        }
         bool good = false;
         try {
-            auto image = readImage(raw.string());
+            Image image;
+            if (raws.size() == 6) {
+                std::array<Image, 6> sides;
+                for (size_t i = 0; i < 6; i++)
+                    sides[i] = readImage(raws[i].string());
+                image = roundPicture(sides);
+            } else
+                image = readImage(raws[0].string());
             for (size_t i = 3; i < image.pixels.size(); i += 4)
                 image.pixels[i] = 255;
             savePng(shotSmall ? thumbnail(image, 320) : image, shot.string() + ".png");
@@ -1431,8 +1462,9 @@ class Player : public host::App {
             error("player", "{}", e.what());
         }
         std::error_code ignored;
-        if (good)
-            fs::remove(raw, ignored);
+        if (good || raws.size() == 6)
+            for (auto& raw : raws)
+                fs::remove(raw, ignored);
         shotAt = -1;
         if (shotSmall && !games.empty())
             openGames();
@@ -1440,12 +1472,13 @@ class Player : public host::App {
             photo->said = 2, photo->saved = good;
     }
     void photoWords() {
-        if (shotAt == frame) // Not in the picture.
+        if (shotAt == frame || roundAt >= 0) // Not in the picture.
             return;
         const auto text = photo->said > 0 ? said(photo->saved ? "The picture is saved" : "The picture is not saved")
-                                          : said("Save a picture") + ": " + actions.label("attack", 1) + "     " + said("Back") + ": " + actions.label("menu", 1);
+                                          : said("Save a picture") + ": " + actions.label("attack", 1) + "     " + said("Save a picture all around") + ": " + actions.label("use", 1) + "     " + said("Back") + ": " + actions.label("menu", 1);
         auto* font = ui::GetFont();
-        const float size = std::max(ui::GetFontSize(), height / 40.f) * settings.text;
+        float size = std::max(ui::GetFontSize(), height / 40.f) * settings.text;
+        size *= std::min(1.f, width * .95f / font->CalcTextSizeA(size, FLT_MAX, 0, text.c_str()).x);
         const auto box = font->CalcTextSizeA(size, FLT_MAX, 0, text.c_str());
         const ImVec2 at{(width - box.x) / 2, height * .95f - box.y};
         auto* d = ui::GetForegroundDrawList();
@@ -1722,7 +1755,7 @@ class Player : public host::App {
             shapes = covered ? screens.frame(list, parent, numbers, {}, float(width), float(height)) : std::vector<ScreenShape>{};
             screens = {};
         }
-        if (!rebind() && actions.pressed("menu") && !screenClosed)
+        if (!rebind() && actions.pressed("menu") && !screenClosed && roundAt < 0)
             photo ? photo.reset() : void(paused = !paused), choosing = setting = detailed = asking = together_ = modding = false, beginIn = "game.level", finder.reset(), closeGames();
         if ((paused && !std::exchange(wasPaused, paused)) || unsaved > 60)
             saveProgress();
@@ -1734,7 +1767,7 @@ class Player : public host::App {
         auto turn = mouse.moved();
         keepPhoto();
         if (photo && !menuHeld)
-            photoFrame(dt, turn, float(wheel), actions.pressed("attack") || actions.pressed("accept"));
+            photoFrame(dt, turn, float(wheel), actions.pressed("attack") || actions.pressed("accept"), actions.pressed("use"));
         menuHeld = photo && pointer.buttons[host::MouseButton::Left] && menuHeld;
         if (ready && (!paused || match) && !joining) {
             if (!parts->film() && !screens.menu() && !paused) {

@@ -909,6 +909,34 @@ static void thumbnails() {
     auto t = thumbnail(src, 2);
     CHECK(t.width == 2 && t.height == 1 && t.pixels.size() == 8 && t.pixels[0] == 127 && t.pixels[3] == 255)
     CHECK(thumbnail(src, 8).width == 4)
+    // Six pictures that show the way of each pixel as a color give a round picture that does the same, also at the seams.
+    for (auto [w, h] : {std::pair{320, 180}, {120, 200}}) {
+        const auto tint = [](Vec3 way, size_t c) { return 127.5f + 100 * (c == 0 ? way.x : c == 1 ? way.y : way.z); };
+        std::array<Image, 6> sides;
+        for (size_t i = 0; i < 6; i++) {
+            const auto cam = roundCamera({1, 2, 3}, .7f, i, float(w) / float(h));
+            const auto ahead = cam.target - cam.eye, right = cross(cam.up, ahead);
+            const float up = std::tan(cam.fov * pi / 360);
+            sides[i] = {w, h, std::vector<uint8_t>(size_t(w * h * 4), 255)};
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++) {
+                    const auto way = unit(ahead + right * ((float(x) + .5f) / float(w) * 2 - 1) * (up * float(w) / float(h)) + cam.up * ((1 - (float(y) + .5f) / float(h) * 2) * up));
+                    for (size_t c = 0; c < 3; c++)
+                        sides[i].pixels[size_t(y * w + x) * 4 + c] = uint8_t(std::lround(tint(way, c)));
+                }
+        }
+        const auto all = roundPicture(sides);
+        CHECK(all.width == all.height * 2 && all.height > std::min(w, h))
+        float worst = 0;
+        for (int y = 0; y < all.height; y++)
+            for (int x = 0; x < all.width; x++) {
+                const float turn = .7f + (float(x) + .5f) / float(all.width) * 2 * pi - pi, down = (float(y) + .5f) / float(all.height) * pi;
+                const auto way = heading(turn) * std::sin(down) + Vec3{0, std::cos(down), 0};
+                for (size_t c = 0; c < 3; c++)
+                    worst = std::max(worst, std::abs(float(all.pixels[size_t(y * all.width + x) * 4 + c]) - tint(way, c)));
+            }
+        CHECK(worst < 1.6f)
+    }
     auto tall = thumbnail(Image{3, 300, std::vector<uint8_t>(3 * 300 * 4, 9)}, 64);
     CHECK(tall.width == 1 && tall.height == 64 && tall.pixels[0] == 9)
 }

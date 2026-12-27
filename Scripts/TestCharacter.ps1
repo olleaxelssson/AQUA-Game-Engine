@@ -44,4 +44,18 @@ foreach($r in $photos){
     $made=@(Get-ChildItem "$($r.cwd)/Photos" -File -ErrorAction SilentlyContinue)
     if($made.Count -ne 1 -or $made[0].Extension -ne '.png' -or $made[0].Length -lt 10000){throw "$($r.name): $($made.Name)"}
 }
+# The picture all around: twice as wide as high, and its left edge goes on at its right one.
+Add-Type -AssemblyName System.Drawing
+$photos=foreach($api in $apis){Start-Game "around-$api" $walk '--press "Esc|0.5,0.55|Up|Up|E"' -Frame 190 -Api $api}
+Wait-Runs $photos
+foreach($r in $photos){
+    $made=@(Get-ChildItem "$($r.cwd)/Photos" -File -ErrorAction SilentlyContinue)
+    if($made.Count -ne 1 -or $made[0].Extension -ne '.png'){throw "$($r.name): $($made.Name)"}
+    $picture=[Drawing.Bitmap]::new($made[0].FullName)
+    $step=0;foreach($y in 0..($picture.Height-1)){$a=$picture.GetPixel(0,$y);$b=$picture.GetPixel($picture.Width-1,$y);$step+=[Math]::Abs($a.R-$b.R)+[Math]::Abs($a.G-$b.G)+[Math]::Abs($a.B-$b.B)}
+    $step/=$picture.Height*3
+    "$($r.name): $($picture.Width) x $($picture.Height), its ends differ by $($step.ToString('0.00')) of 255"
+    if($picture.Width -ne 2*$picture.Height -or $step -gt 3){throw "$($r.name) is not whole"}
+    $picture.Dispose()
+}
 'An imported character, its clips in play, a blend on the cutscene timeline and an exported game passed on Direct3D 11, Vulkan and OpenGL'
