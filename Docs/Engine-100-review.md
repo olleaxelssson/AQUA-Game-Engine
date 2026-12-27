@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 55 copied, 5 design only, 2 open, 38 skipped.
+**Now.** 56 copied, 5 design only, 1 open, 38 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -99,7 +99,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 87 | [Little Engine Vulkan](https://github.com/karnkaul/LittleEngineVk) | `518eab7d3f` | Copied, changed |
 | 88 | [Crystal Engine](https://github.com/neilmewada/CrystalEngine) | `5744440c8a` | Skipped |
 | 89 | [Flameberry Engine](https://github.com/flameberry/FlameberryEngine) | `00b9563cf6` | Skipped |
-| 90 | [Scion2D](https://github.com/dwjclark11/Scion2D) | `40596918d5` | Open |
+| 90 | [Scion2D](https://github.com/dwjclark11/Scion2D) | `40596918d5` | Copied, changed |
 | 91 | [Termina](https://github.com/AmelieHeinrich/Termina) | `c3b9efec94` | Skipped |
 | 92 | [StarEngine](https://github.com/StarEngine/engine) | `c8ede28ac6` | Skipped |
 | 93 | [IceShard Engine](https://github.com/iceshard-engine/engine) | `7586d224a3` | Copied, changed |
@@ -1607,6 +1607,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Test.** `FeatureTests` `linesToWrite`: each key beside letters of two and three bytes, the most letters, words that a script writes while the cursor is in them (this failed first), and the same keys as another player gets them. The older test for text without such keys is as it was, so a recording from before gives the same words. The keys in the window of an exported game (`Player/main.cpp`) were built and not pressed.
 
+**Commits.** `890fb45`
+
 ### 88 · Crystal Engine
 
 [neilmewada/CrystalEngine](https://github.com/neilmewada/CrystalEngine/tree/5744440c8a33d68258090d8c2cac55ad6e721ff5) at `5744440c8a33d68258090d8c2cac55ad6e721ff5`.
@@ -1643,7 +1645,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [dwjclark11/Scion2D](https://github.com/dwjclark11/Scion2D/tree/40596918d5b2a2626cd4c1ff2812608f5c24424a) at `40596918d5b2a2626cd4c1ff2812608f5c24424a`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** MIT, (c) 2023 Dustin Clark. The file says that its functions come from Robert Penner and has his BSD license. Both texts are in `LICENSE-Scion2D.txt`.
+
+**Read.** `SCION_UTILITIES/src/Tween.cpp`, `SCION_CORE/src/CoreUtilities/FollowCamera.cpp`, `SCION_EDITOR/src/editor/tools/RectFillTool.cpp`, `SCION_LOGGER/src/CrashLogger.cpp` (its beginning).
+
+**Taken.** `ElasticOut`, as the way **Springs into place** between two keys. It was looked at first if AQUA has this: **Own curve** has two handles and passes the place one time at most, **Too far, then back** passes it one time, and **Bounce** stays on one side.
+
+**Left out.** The other functions of the file: AQUA has them, or they are the same with an own curve. The box of tiles and the 2D camera: AQUA has them.
+
+**Test.** `FeatureTests` `springyKeys`: it passes the place five times or more, at most 0.4 too far, and ends there; the word comes back from the file.
 
 ### 91 · Termina
 

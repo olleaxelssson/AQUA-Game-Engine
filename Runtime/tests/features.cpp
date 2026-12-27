@@ -5078,6 +5078,21 @@ static void linesToWrite() { // The keys for the cursor of an Entry, with letter
     }
     CHECK(other.parts.controls()[1].second->typed == "öä")
 }
+static void springyKeys() { // It swings around the next key, less and less.
+    const std::string rest = " 0 0 turn 0 0 0 scale 1 1 1 ";
+    const auto k = Keyframes::parse("length 1\nkey 0 move 0" + rest + "spring\nkey 1 move 1" + rest + "hold\n");
+    CHECK(k.text().find(" spring\n") != std::string::npos && Keyframes::parse(k.text()).text() == k.text())
+    CHECK(std::abs(k.sample(0).move.x) < .001f && k.sample(1).move.x == 1 && std::abs(k.sample(.999f).move.x - 1) < .002f)
+    int crossed = 0;
+    float most = 0, least = 2;
+    for (float t = .01f; t < 1; t += .01f) {
+        const float was = k.sample(t - .01f).move.x - 1, now = k.sample(t).move.x - 1;
+        crossed += was * now < 0, most = std::max(most, now + 1);
+        if (t > .15f)
+            least = std::min(least, now + 1);
+    }
+    CHECK(crossed >= 5 && most > 1.3f && most < 1.4f && least > .8f && least < .95f)
+}
 int main(int argc, char** argv) { // The assets, then the names of the tests to run. None: all of them.
     const std::string assets = argc > 1 ? argv[1] : "Runtime/assets";
     return runTests(argc, argv, 2, {
@@ -5089,5 +5104,5 @@ int main(int argc, char** argv) { // The assets, then the names of the tests to 
         {"quakeMaps", quakeMaps}, {"oldMaterials", oldMaterials}, {"copyNames", copyNames}, {"colors", colors}, {"stlFiles", stlFiles}, {"sums", sums}, {"searching", searching}, {"cameras", cameras}, {"movies", movies}, {"fields", fields}, {"matches", matches}, {"matchFar", matchFar}, {"stories", stories}, {"words", words}, {"pictureFonts", pictureFonts}, {"mixedColors", mixedColors}, {"growth", growth},
         {"bones", bones}, {"movingParts", movingParts}, {"flatLevels", flatLevels}, {"drawnBodies", drawnBodies}, {"swings", swings}, {"tiledMaps", tiledMaps}, {"flatGames", [&] { flatGames(assets); }},
         {"inspection", inspection}, {"variables", variables}, {"solidParts", solidParts}, {"handShapes", handShapes}, {"voxels", voxels}, {"followers", [&] { followers(assets); }},
-        {"blackShapes", blackShapes}, {"flowingKeys", flowingKeys}, {"linesToWrite", linesToWrite}});
+        {"blackShapes", blackShapes}, {"flowingKeys", flowingKeys}, {"linesToWrite", linesToWrite}, {"springyKeys", springyKeys}});
 }

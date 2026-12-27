@@ -6,7 +6,7 @@
 #include <sstream>
 #include <stdexcept>
 namespace engine {
-static constexpr const char* ways[]{"smooth", "straight", "hold", "in", "out", "over", "bounce", "curve"}; // As Way.
+static constexpr const char* ways[]{"smooth", "straight", "hold", "in", "out", "over", "bounce", "curve", "spring"}; // As Way.
 static_assert(std::size(ways) == size_t(Keyframes::Way::Count));
 // Over and Bounce are Robert Penner's easing functions (BSD licence).
 float Keyframes::Key::along(float t) const {
@@ -30,6 +30,11 @@ float Keyframes::Key::along(float t) const {
             (at(curve[0], curve[2], middle) < t ? low : high) = middle;
         }
         return at(curve[1], curve[3], (low + high) / 2);
+    }
+    // From Scion2D, ElasticOut in Tween.cpp, MIT License, Copyright (c) 2023 Dustin Clark, after Robert Penner (BSD). See Docs/Borrowed-code.md.
+    case Way::Spring: {
+        constexpr float p = .3f, s = p / 4;
+        return t >= 1 ? 1 : std::pow(2.f, -10 * t) * std::sin((t - s) * 2 * pi / p) + 1;
     }
     default: return t;
     }
@@ -167,7 +172,7 @@ Keyframes Keyframes::parse(const std::string& text, const std::string& file) {
                 fail("Expected key, a time, move, turn and scale with three numbers each, and the way to the next key");
             auto found = std::find(std::begin(ways), std::end(ways), way);
             if (found == std::end(ways))
-                fail("Expected smooth, straight, hold, in, out, over, bounce or curve");
+                fail("Expected smooth, straight, hold, in, out, over, bounce, spring or curve");
             k.way = Way(found - std::begin(ways));
             if (k.way == Way::Curve) {
                 auto& c = k.curve;

@@ -328,7 +328,7 @@
         edited |= axes("Scale", &k.scale.x, .01f, .01f, 100, "%.2f", [](int) { ui::SetItemTooltip("1 is its own size"); });
         field("To the next");
         ui::SetNextItemWidth(-wideOf("Delete key") - ui::GetStyle().ItemSpacing.x);
-        constexpr const char* names[]{"Smooth", "Straight", "Hold, then jump", "Slow start", "Slow end", "Too far, then back", "Bounce", "Own curve"};
+        constexpr const char* names[]{"Smooth", "Straight", "Hold, then jump", "Slow start", "Slow end", "Too far, then back", "Bounce", "Own curve", "Springs into place"};
         static_assert(std::size(names) == size_t(Keyframes::Way::Count));
         bool draws = false; // The curve.
         if (ui::BeginCombo("##way", names[size_t(k.way)])) {

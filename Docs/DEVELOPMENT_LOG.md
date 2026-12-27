@@ -68,6 +68,7 @@ The best code of 100 open engines that the license permits, one commit for each.
 - **82 Drag[en]gine.** `pull`, `pull_reach` and `pull_fade` of Particles and effects: a black hole, a portal or magic that charges up. The force with its falloff is copied.
 - **86 o2.** **Do not stop at this key** in the Animator: an object goes through a key with one speed. Copied from `CurvesEditor::SmoothKey`.
 - **87 Little Engine Vulkan.** An **Entry** has a cursor: Left, Right, Home, End, Delete, and Ctrl+V. Copied from `InputText`.
+- **90 Scion2D.** **Springs into place** between two keys of the Animator. Copied from `ElasticOut`.
 - **93 IceShard.** **Mix without grey** in the Effect window: colors between two others, around the color wheel. The conversions to OKLCH are copied, with those of Björn Ottosson; the mix is ours.
 - **97 Explosion Engine.** Design only: recorded play can be checked in a project at the root of a drive.
 - **99 GlistEngine.** `[color=red]words[/color]` gives words a color in stories, in the lines of a cutscene and in Text, Button and Toggle. Other words in square brackets show as they are. The reader of the marks is copied.
