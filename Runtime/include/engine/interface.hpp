@@ -80,7 +80,9 @@ struct ScreenShape {
     int align = 0;               // Text: 0 left, 1 middle, 2 right. Always in the middle of the height.
     std::string text;            // Or the file of a picture.
     std::array<float, 4> cut{};  // Only this part of the picture shows it: left, top, right, bottom.
+    std::array<float, 4> from{0, 0, 1, 1}; // Of a picture: the part of the file that fills it, in the same order.
 };
+void forgetBorders(); // The files of pictures changed.
 class Interface {
   public:
     using Controls = std::vector<std::pair<size_t, Control*>>; // With their objects, in rising order.

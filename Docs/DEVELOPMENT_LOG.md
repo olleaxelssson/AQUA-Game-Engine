@@ -11,6 +11,7 @@ The best code of 100 open engines that the license permits, one commit for each.
 - **5 Wicked Engine.** SpringBone: hair, a tail or a cape goes around the body, and `limit` holds how far it turns. The push out of capsules and the limit are copied.
 **5 Wicked Engine.** **Fog from** in Rendering and the command `fog_start`: near things stay clear, and the fog begins at a distance. The way it begins is copied.
 - **7 Lumix.** The Texture maker has **Bend**, for walls and floors made by hand. The warp is copied. Saved textures from before open as they were.
+- **17 Axmol.** `border` of an Image: a frame, a panel or a speech bubble of any size keeps its corners. Copied from the SLICE9 part of `Sprite::updatePoly`.
 - **34 Hyperion.** `mountains <seed> <height> <width>` and **Make mountains** in the Terrain window: mountains with ridges, and low land between them. Copied from `TerrainGenerator::SampleProceduralBaseHeight` and `TerrainNoise`.
 - **42 FlexEngine.** The Sound maker has 43 ready sounds: steps on seven grounds, animals, tools, wind, waves, a campfire, calm music. The recipes are copied.
 - **53 olcPixelGameEngine.** Camera2D can stay until the object leaves a box, or go screen by screen. The rules are copied. The screens below 0 were wrong in the original and are right here.

@@ -3346,7 +3346,7 @@ struct Studio : host::App {
         if (reloadTimer >= 1) {
             reloadTimer = 0;
             if (auto n = gpu->reload(level, jobs))
-                outlines.clear(), pictureSizes.clear(), animations.emplace(), rigNames.clear(), message = "Reloading " + std::to_string(n) + " changed assets";
+                outlines.clear(), pictureSizes.clear(), forgetBorders(), animations.emplace(), rigNames.clear(), message = "Reloading " + std::to_string(n) + " changed assets";
         }
         gpu->poll();
         if (auto failed = gpu->failures().size(); failed != failures) {

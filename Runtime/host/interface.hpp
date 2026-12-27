@@ -15,7 +15,7 @@ inline void drawInterface(ImDrawList& d, const std::vector<ScreenShape>& shapes,
             d.AddRect(a, b, color, s.size * 2, s.size);
         else if (s.kind == ScreenShape::Kind::Picture) {
             if (auto t = gpu.pictureOf(s.text); t != UINT16_MAX)
-                d.AddImage(host::uiPicture(bgfx::TextureHandle{t}), a, b, {0, 0}, {1, 1}, color);
+                d.AddImage(host::uiPicture(bgfx::TextureHandle{t}), a, b, {s.from[0], s.from[1]}, {s.from[2], s.from[3]}, color);
         } else {
             auto* font = ImGui::GetFont();
             float size = s.size * text, wrap = 0;

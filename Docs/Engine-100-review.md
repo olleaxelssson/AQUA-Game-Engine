@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 12 copied, 77 open, 11 skipped.
+**Now.** 13 copied, 76 open, 11 skipped.
 
 **Next action.** Integrate the batches of the three workers. Each open entry below has no result yet.
 
@@ -26,7 +26,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 14 | [Overload](https://github.com/Overload-Technologies/Overload) | `26efaa5dc9` | Open |
 | 15 | [Torque 2D](https://github.com/GarageGames/Torque2D) | `72c8891f19` | Open |
 | 16 | [Cocos2d-x](https://github.com/cocos2d/cocos2d-x) | `7a5282a301` | Open |
-| 17 | [Axmol](https://github.com/axmolengine/axmol) | `bed2d3554b` | Open |
+| 17 | [Axmol](https://github.com/axmolengine/axmol) | `bed2d3554b` | Copied, changed |
 | 18 | [GamePlay3D](https://github.com/gameplay3d/gameplay) | `70c90a49df` | Open |
 | 19 | [Magnum](https://github.com/mosra/magnum) | `b45274c9da` | Skipped |
 | 20 | [Lumos](https://github.com/jmorton06/Lumos) | `50ac714464` | Open |
@@ -140,6 +140,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 **Left out.** The IK solvers: AQUA has its own for feet, hands and heads. The easing: AQUA has curves and the ways of keyframes. `TickSynchronizer`: `Match` has its own clock. The circle: effects have rings.
 
 **Test.** `FeatureTests`: 400 particles without a speed stay in place without curl. With 2 m/s they move 2 m in a second to all sides, up to 2.9 m up or down, and the cloud as a whole moves 0.4 m. 5,000 particles without curl still take 0.07 ms a step; the cost with curl was not measured. The tests ran on the tree with all changes of this batch, not on each commit.
+
+**Commits.** `dbe5b3d`
 
 ### 4 · Open 3D Engine • Atom
 
@@ -287,7 +289,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [axmolengine/axmol](https://github.com/axmolengine/axmol/tree/bed2d3554b3f74a2d77bda00aad9902c14529bb7) at `bed2d3554b3f74a2d77bda00aad9902c14529bb7`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** MIT, (c) 2019-present Simdsoft Limited and other Axmol contributors. The file also names Ricardo Quesada, cocos2d-x.org, Zynga, Chukong and Xiamen Yaji.
+
+**Read.** `axmol/2d/Sprite.cpp`: `updatePoly` (L461-697) and `setCenterRectNormalized`, `Scale9Sprite.cpp`, `NinePatchImageParser.cpp`, `TMXXMLParser.cpp`, `FastTMXLayer.cpp`, `TweenFunction.cpp`, `AutoPolygon.cpp`.
+
+**Taken.** The part SLICE9 of `updatePoly`: the field `border` of **Image** in a menu keeps the corners of a picture at their size, and only the middle stretches. In `Runtime/src/interface.cpp`, drawn by `Runtime/host/interface.hpp`. AQUA stretched the whole picture.
+
+**Left out.** Turned and mirrored pictures: a menu has none. The reader for the lines in `.9.png` files: one number does it here. The reader for TMX: taken from Urho3D, see 10. The easing: AQUA has it.
+
+**Test.** `FeatureTests`: a frame of 400 x 100 from a picture of 32 x 16 has nine parts that fill it without a gap, with corners of 4. A box that is too narrow has two halves. `TestInterface.ps1` passes. A picture of 48 x 48 with border 16 was looked at in the editor on Direct3D 11: the corners stay round and in place. At their edge a pixel of a corner can smear a little into the stretched side. The tests ran on the tree with all changes of this batch, not on each commit.
 
 ### 18 · GamePlay3D
 

@@ -1054,6 +1054,20 @@ static void stories() {
         CHECK(ends.size() == 1 && ends[0].volume == 0)
         fs::remove(spoken);
     }
+    { // The picture of a frame: its corners keep their size, and all parts together fill the box without a gap.
+        savePng({32, 16, std::vector<uint8_t>(32 * 16 * 4, 255)}, "feature-frame.png");
+        for (auto [border, wide, corner] : {std::array{0.f, 400.f, 400.f}, {4.f, 400.f, 4.f}, {4.f, 6.f, 3.f}}) {
+            Page page(Level{.objects = {holder("Screen", {{"Canvas", {}}}), holder("Panel", {{"Image", {{"width", wide}, {"height", 100}, {"border", border}}, "feature-frame.png"}})}});
+            page.view.frame(page.parts.controls(), [](size_t i) { return int(i) - 1; }, {}, {}, 1280, 720);
+            const auto shapes = page.view.frame(page.parts.controls(), [](size_t i) { return int(i) - 1; }, {}, {}, 1280, 720);
+            float area = 0;
+            for (auto& s : shapes)
+                area += s.w * s.h;
+            CHECK(shapes.size() == (border == 0 ? 1u : wide < 8 ? 6u : 9u) && std::abs(area - wide * 100) < 1 && std::abs(shapes[0].w - corner) < .01f)
+            CHECK(border == 0 || (std::abs(shapes[0].from[2] - .125f) < 1e-5f && std::abs(shapes[0].from[3] - .25f) < 1e-5f && shapes.back().from[2] == 1 && shapes.back().from[3] == 1))
+        }
+        fs::remove("feature-frame.png");
+    }
     { // With a picture of Mira, the words are beside it.
         auto seen = l;
         seen.objects.push_back(holder("Mira", {{"Portrait", {}, "mira.png"}}));

@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <map>
 #include <set>
 namespace engine {
 static constexpr const char* kinds[]{"Canvas", "Image", "Text", "Button", "Slider", "Toggle", "Entry"};
@@ -232,6 +233,39 @@ void touch(const std::vector<std::pair<size_t, Control*>>& controls, const Scree
         c.open = t.open, c.closed = t.closed;
     if (c.kind == Control::Kind::Entry)
         c.type(t.typed);
+}
+static std::map<std::string, std::array<float, 2>> borderSizes; // Of pictures with a border, in pixels. 0: it cannot be read.
+void forgetBorders() { borderSizes.clear(); }
+// From Axmol, Sprite::updatePoly, MIT, (c) Ricardo Quesada, cocos2d-x.org, Zynga, Chukong, Xiamen Yaji and Simdsoft. See Docs/Borrowed-code.md.
+static void framed(std::vector<ScreenShape>& out, const ScreenShape& whole, float border, float scale) {
+    std::array<float, 2> pixels{};
+    if (border > 0) {
+        const auto [it, fresh] = borderSizes.try_emplace(whole.text);
+        if (fresh)
+            try {
+                const auto image = readImage(whole.text);
+                it->second = {float(image.width), float(image.height)};
+            } catch (const std::exception&) { // The renderer says that it is absent.
+            }
+        pixels = it->second;
+    }
+    if (pixels[0] <= 0 || pixels[1] <= 0)
+        return out.push_back(whole);
+    const float cx = std::min(border / pixels[0], .5f), cy = std::min(border / pixels[1], .5f); // The corner as a part of the picture.
+    float w0 = pixels[0] * cx * scale, h0 = pixels[1] * cy * scale;
+    if (whole.w < 2 * w0) // Too narrow for both sides.
+        w0 = whole.w / 2;
+    if (whole.h < 2 * h0)
+        h0 = whole.h / 2;
+    const float xs[]{whole.x, whole.x + w0, whole.x + whole.w - w0, whole.x + whole.w}, ys[]{whole.y, whole.y + h0, whole.y + whole.h - h0, whole.y + whole.h};
+    const float us[]{0, cx, 1 - cx, 1}, vs[]{0, cy, 1 - cy, 1};
+    for (int k = 0; k < 9; k++) {
+        const int i = k % 3, j = k / 3;
+        auto piece = whole;
+        piece.x = xs[i], piece.y = ys[j], piece.w = xs[i + 1] - xs[i], piece.h = ys[j + 1] - ys[j], piece.from = {us[i], vs[j], us[i + 1], vs[j + 1]};
+        if (piece.w > 0 && piece.h > 0)
+            out.push_back(std::move(piece));
+    }
 }
 std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::function<int(size_t)>& parent, const std::map<std::string, float>& kept,
                                           const ScreenInput& in, float width, float height) {
@@ -495,7 +529,7 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
             if (c.settings.file.empty())
                 box(p.x, p.y, p.w, p.h, color, opacity, c.of("corner"));
             else
-                out.push_back({ScreenShape::Kind::Picture, p.x, p.y, p.w, p.h, color, opacity, 0, 0, c.settings.file});
+                framed(out, {ScreenShape::Kind::Picture, p.x, p.y, p.w, p.h, color, opacity, 0, 0, c.settings.file}, c.of("border"), p.scale);
             if (c.longer > 0) { // Where the list is.
                 const float whole = p.h / p.scale + c.longer, wide = 5 * p.scale;
                 box(p.x + p.w - wide - 2 * p.scale, p.y + p.h * c.scrolled / whole, wide, p.h * p.h / p.scale / whole, {1, 1, 1}, .5f, 2);
@@ -655,7 +689,7 @@ std::vector<ComponentType> screenTypes() {
               {"loading", 0, 0, 1, true, "Only shows in the exported game, while this level loads. {loading%} in a Text below it is how far that is"}},
              Needs::Nothing, make, ""},
             {"Image", "A picture, or a colored box without a file. Below a Canvas.", with(400, 300, {{"corner", 0, 0, 1000, false, "Round corners, for a box"}, {"arrange", 0, 0, 3, true, "Puts what is in it in order. 0 no, 1 one below the other, 2 side by side, 3 in columns. What fills shares the rest."},
-                                                                          {"gap", 8, 0, 1000, false, "With arrange: between them and at the edge"}, {"columns", 3, 1, 50, true, "With arrange 3"},
+                                                                          {"gap", 8, 0, 1000, false, "With arrange: between them and at the edge"}, {"columns", 3, 1, 50, true, "With arrange 3"}, {"border", 0, 0, 1000, false, "For the picture of a frame: so many of its pixels at each side keep their size, and only the middle stretches"},
                                                                           {"scroll", 0, 0, 1, true, "A list: what is below it is cut at its edges, and moves with the wheel and the arrow keys. While you edit, all of it shows"}}), Needs::Nothing, make, ".png", true},
             {"Text", "Words. {coins} shows the kept number coins, and {setting.sound%} shows one in percent. Below a Canvas.",
              with(400, 40, {size, {"align", 0, 0, 2, true, "0 left, 1 middle, 2 right"}}), Needs::Nothing, make, "", true},

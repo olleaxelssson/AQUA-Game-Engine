@@ -771,6 +771,7 @@ To make one yourself:
 5. To show a number, write its name in braces in a text: `{coins}`, or `{setting.sound%}` for percent.
 
 - To make a list that scrolls, add an **Image** and set `scroll` to 1. Put the buttons and texts of the list below it, one under the other with `anchor_y` 0. What does not fit is cut at its edges. The mouse wheel, the arrow keys and the bar at its right side move the list. While you edit, all of the list shows.
+- For a frame, a panel or a speech bubble of any size, give the **Image** a picture and set `border` to the width of its edge in pixels of the picture. The corners keep their size, the sides stretch along, and only the middle stretches both ways.
 - To put things in order, set `arrange` of the **Image** around them: 1 is one below the other, 2 is side by side, 3 is in columns. `gap` is the space between them. Things with `fill_x` or `fill_y` share the space that is left. `x` and `y` still move each one a little. Set `opacity` to 0 if you do not want to see the Image.
 - Set `does` of a Button to begin the level again, to begin a new game or to quit.
 - Turn on `loading` of a Canvas for the screen that a game shows while a level loads. `{loading%}` in a text is how far it is. The quick way is **Game screen > Loading screen**. While you edit, it shows only when it is selected.
