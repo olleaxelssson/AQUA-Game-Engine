@@ -377,6 +377,41 @@ void keepOpen() { seen.closing = false; }
 void restart(const std::string& arguments) { seen.again = arguments, seen.closing = true; }
 void* window() { return hwnd; }
 // Posted, not sent: the thread of the window can be waiting for a picture of this one.
+// From Godot, DisplayServerWindows::clipboard_set and clipboard_get (platform/windows/display_server_windows.cpp), MIT,
+// (c) 2014-present Godot Engine contributors, (c) 2007-2014 Juan Linietsky, Ariel Manzur. See Docs/Borrowed-code.md.
+void copyText(const std::string& text) {
+    std::wstring lines; // Other programs want both characters at the end of a line.
+    for (wchar_t c : wide(text)) {
+        if (c == L'\n' && !lines.ends_with(L'\r'))
+            lines += L'\r';
+        lines += c;
+    }
+    if (!OpenClipboard(hwnd))
+        return;
+    EmptyClipboard();
+    const size_t bytes = (lines.size() + 1) * sizeof(wchar_t);
+    if (HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes)) {
+        std::memcpy(GlobalLock(memory), lines.c_str(), bytes);
+        GlobalUnlock(memory);
+        if (!SetClipboardData(CF_UNICODETEXT, memory))
+            GlobalFree(memory); // Else it belongs to Windows.
+    }
+    CloseClipboard();
+}
+std::string copiedText() {
+    std::string out;
+    if (!OpenClipboard(hwnd))
+        return out;
+    if (HANDLE memory = GetClipboardData(CF_UNICODETEXT)) // Windows makes it from other kinds of text.
+        if (auto* text = static_cast<const wchar_t*>(GlobalLock(memory))) {
+            out = narrow({text, wcsnlen(text, GlobalSize(memory) / sizeof(wchar_t))});
+            GlobalUnlock(memory);
+        }
+    CloseClipboard();
+    for (size_t at = 0; (at = out.find("\r\n", at)) != out.npos;)
+        out.erase(at, 1);
+    return out;
+}
 void setWindowSize(uint32_t width, uint32_t height) { PostMessageW(hwnd, setSize, width, LPARAM(height)); }
 void setWindowTitle(const std::string& title) {
     static std::string last; // Programs set it in each frame.

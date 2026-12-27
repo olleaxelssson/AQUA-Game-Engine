@@ -152,6 +152,14 @@ void uiCreate(float size) {
     io.IniFilename = nullptr;
     io.BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset | ImGuiBackendFlags_RendererHasTextures;
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable | ImGuiConfigFlags_NavEnableGamepad | ImGuiConfigFlags_NavEnableKeyboard;
+    if (fixedStep() <= 0) { // A test leaves the clipboard of the user alone, and copies only inside the program.
+        auto& platform = ImGui::GetPlatformIO();
+        platform.Platform_SetClipboardTextFn = [](ImGuiContext*, const char* text) { copyText(text); };
+        platform.Platform_GetClipboardTextFn = [](ImGuiContext*) {
+            static std::string text;
+            return (text = copiedText()).c_str();
+        };
+    }
     ImGui::StyleColorsDark();
     ImGui::GetStyle().FrameRounding = 4, ImGui::GetStyle().WindowBorderSize = 0;
     nameKeys();

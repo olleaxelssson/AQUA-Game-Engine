@@ -52,6 +52,8 @@ bool processEvents(uint32_t& width, uint32_t& height, uint32_t resetFlags, Mouse
 void keepOpen();
 void restart(const std::string& arguments); // The next processEvents returns true, and the program starts again with these.
 void* window(); // Its HWND.
+void copyText(const std::string& text); // To the clipboard of Windows, for all programs.
+std::string copiedText();               // Empty: no text is there.
 void setWindowSize(uint32_t width, uint32_t height);
 void setWindowTitle(const std::string& title);
 void toggleFullscreen();
