@@ -61,6 +61,126 @@ Map sky(Color zenith, Color horizon, Color ground) {
     }
     return m;
 }
+// The colors of a real sky. From appleseed, preethamenvironmentedf.cpp and SunLight::compute_sun_radiance of sunlight.cpp, MIT License,
+// Copyright (c) 2010-2013 Francois Beaune, Jupiter Jazz Limited, (c) 2014-2018 Francois Beaune, The appleseedhq Organization.
+// Changed: three wavelengths for the sun in place of 31, and no spectra for the sky. See Docs/Borrowed-code.md.
+// clang-format off
+// Compute the coefficients of the luminance distribution function.
+void compute_Y_coefficients(
+    const float turbidity,
+    float coeffs[5])
+{
+    coeffs[0] =  0.1787f * turbidity - 1.4630f;
+    coeffs[1] = -0.3554f * turbidity + 0.4275f;
+    coeffs[2] = -0.0227f * turbidity + 5.3251f;
+    coeffs[3] =  0.1206f * turbidity - 2.5771f;
+    coeffs[4] = -0.0670f * turbidity + 0.3703f;
+}
+
+// Compute the coefficients of the x chromaticity distribution function.
+void compute_x_coefficients(
+    const float turbidity,
+    float coeffs[5])
+{
+    coeffs[0] = -0.0193f * turbidity - 0.2592f;
+    coeffs[1] = -0.0665f * turbidity + 0.0008f;
+    coeffs[2] = -0.0004f * turbidity + 0.2125f;
+    coeffs[3] = -0.0641f * turbidity - 0.8989f;
+    coeffs[4] = -0.0033f * turbidity + 0.0452f;
+}
+
+// Compute the coefficients of the y chromaticity distribution function.
+void compute_y_coefficients(
+    const float turbidity,
+    float coeffs[5])
+{
+    coeffs[0] = -0.0167f * turbidity - 0.2608f;
+    coeffs[1] = -0.0950f * turbidity + 0.0092f;
+    coeffs[2] = -0.0079f * turbidity + 0.2102f;
+    coeffs[3] = -0.0441f * turbidity - 1.6537f;
+    coeffs[4] = -0.0109f * turbidity + 0.0529f;
+}
+
+// Compute the luminance at zenith, in cd.m^-2.
+float compute_zenith_Y(
+    const float turbidity,
+    const float sun_theta)
+{
+    const float chi = ((4.0f / 9.0f) - turbidity / 120.0f) * (pi - 2.0f * sun_theta);
+    return 1000.0f * ((4.0453f * turbidity - 4.9710f) * std::tan(chi) - 0.2155f * turbidity + 2.4192f);
+}
+
+// Compute the x chromaticity at zenith.
+float compute_zenith_x(
+    const float turbidity,
+    const float sun_theta)
+{
+    const float a = ( 0.00166f * turbidity - 0.02903f) * turbidity + 0.11693f;
+    const float b = (-0.00375f * turbidity + 0.06377f) * turbidity - 0.21196f;
+    const float c = ( 0.00209f * turbidity - 0.03202f) * turbidity + 0.06052f;
+    const float d = (                        0.00394f) * turbidity + 0.25886f;
+    return ((a * sun_theta + b) * sun_theta + c) * sun_theta + d;
+}
+
+// Compute the y chromaticity at zenith.
+float compute_zenith_y(
+    const float turbidity,
+    const float sun_theta)
+{
+    const float e = ( 0.00275f * turbidity - 0.04214f) * turbidity + 0.15346f;
+    const float f = (-0.00610f * turbidity + 0.08970f) * turbidity - 0.26756f;
+    const float g = ( 0.00317f * turbidity - 0.04153f) * turbidity + 0.06670f;
+    const float h = (                        0.00516f) * turbidity + 0.26688f;
+    return ((e * sun_theta + f) * sun_theta + g) * sun_theta + h;
+}
+
+// Perez formula describing the sky luminance distribution.
+float perez(
+    const float rcp_cos_theta,
+    const float gamma,
+    const float cos_gamma,
+    const float coeffs[5])
+{
+    const float u = 1.0f + coeffs[0] * std::exp(coeffs[1] * rcp_cos_theta);
+    const float v = 1.0f + coeffs[2] * std::exp(coeffs[3] * gamma)
+                         + coeffs[4] * cos_gamma * cos_gamma;
+    return u * v;
+}
+
+// Compute one the three quantity defining the sky aspect: the sky luminance Y and the sky chromaticities x and y.
+float compute_quantity(
+    const float rcp_cos_theta,
+    const float gamma,
+    const float cos_gamma,
+    const float sun_theta,
+    const float cos_sun_theta,
+    const float zenith_val,
+    const float coeffs[5])
+{
+    return
+          zenith_val
+        * perez(rcp_cos_theta, gamma, cos_gamma, coeffs)
+        / perez(1.0f, sun_theta, cos_sun_theta, coeffs);     // todo: build into zenith_val
+}
+// clang-format on
+Color skyAt(Vec3 way, Vec3 sun, float turbidity) { // Linear, in thousands of candela per square meter.
+    const float sun_theta = std::acos(sun.y), cos_gamma = std::clamp(dot(way, sun), -1.f, 1.f), gamma = std::acos(cos_gamma), rcp_cos_theta = 1 / way.y;
+    float x_coeffs[5], y_coeffs[5], Y_coeffs[5];
+    compute_x_coefficients(turbidity, x_coeffs), compute_y_coefficients(turbidity, y_coeffs), compute_Y_coefficients(turbidity, Y_coeffs);
+    const float x = compute_quantity(rcp_cos_theta, gamma, cos_gamma, sun_theta, sun.y, compute_zenith_x(turbidity, sun_theta), x_coeffs);
+    const float y = compute_quantity(rcp_cos_theta, gamma, cos_gamma, sun_theta, sun.y, compute_zenith_y(turbidity, sun_theta), y_coeffs);
+    const float Y = compute_quantity(rcp_cos_theta, gamma, cos_gamma, sun_theta, sun.y, compute_zenith_Y(turbidity, sun_theta), Y_coeffs) / 1000;
+    const float X = Y / y * x, Z = Y / y * (1 - x - y);
+    return {3.2406f * X - 1.5372f * Y - .4986f * Z, -.9689f * X + 1.8758f * Y + .0415f * Z, .0557f * X - .2040f * Y + 1.0570f * Z};
+}
+Color sunThrough(float cos_theta, float turbidity) { // What the air leaves of the light of the sun.
+    const float theta_delta = 93.885f - std::acos(cos_theta) * 180 / pi;
+    const float m = 1 / (cos_theta + .15f * std::pow(theta_delta, -1.253f)), beta = .04608f * turbidity - .04586f;
+    auto part = [&](float um, float ozone) {
+        return std::exp(m * -.008735f * std::pow(um, -4.08f)) * std::exp(-beta * m * std::pow(um, -1.3f)) * std::exp(-ozone * .35f * m);
+    };
+    return {part(.61f, .12f), part(.55f, .085f), part(.46f, .006f)};
+}
 Map load(const std::string& file) {
     int w = 0, h = 0;
     auto rgb = readRadiance(file, w, h);
@@ -156,6 +276,28 @@ Environment buildEnvironment(const std::string& file, Color zenith, Color horizo
         env.mips.push_back(std::move(mip));
     }
     return env;
+}
+void realSky(Level& level, float haze) {
+    if (!(haze >= 2 && haze <= 10))
+        throw std::invalid_argument("The haze goes from 2 to 10");
+    Vec3 sun = unit(level.sun);
+    sun.y = std::max(sun.y, .02f), sun = unit(sun); // The formulas are for a sun above the horizon.
+    auto whole = [](Color c, float most) { return Color{std::max(c.r, 0.f), std::max(c.g, 0.f), std::max(c.b, 0.f)} * (1 / most); };
+    Color horizon{0, 0, 0}; // All the way round, as the sky of a level is the same to all sides.
+    for (int i = 0; i < 32; i++) {
+        const float turn = (float(i) + .5f) / 32 * 2 * pi;
+        horizon = horizon + whole(skyAt(unit(Vec3{std::sin(turn), .12f, std::cos(turn)}), sun, haze), 32);
+    }
+    // As a camera with a fixed exposure, but one that opens a little in the evening.
+    auto shown = [&](Color c) {
+        c = c * (.05f / std::pow(sun.y, .35f));
+        const float over = std::max({c.r, c.g, c.b, 1.f});
+        auto screen = [&](float v) { return std::pow(std::max(v, 0.f) / over, 1 / 2.2f); };
+        return Color{screen(c.r), screen(c.g), screen(c.b)};
+    };
+    level.zenith = shown(skyAt({0, 1, 0}, sun, haze)), level.horizon = shown(horizon);
+    const Color light = sunThrough(sun.y, haze);
+    level.sunColor = light * (1 / std::max({light.r, light.g, light.b}));
 }
 float sunHeight(float hour) { return std::sin((hour - 6) / 12 * pi); }
 void setAir(Level& level, const Level& base, const Air& air) {

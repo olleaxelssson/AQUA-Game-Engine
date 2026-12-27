@@ -498,6 +498,7 @@ struct Sprites {
     std::vector<One> all;
 };
 float sunHeight(float hour); // 1 at noon, 0 at 6 and 18, -1 at midnight.
+void realSky(Level& level, float haze); // Colors of the sun, the zenith and the horizon as in nature, for where the sun is. haze: 2 clear mountain air, 10 thick haze.
 // A 2D level lies in the plane z = 0 and is seen along +Z. Dynamic bodies stay in it. Side: they fall down. Above: they do not fall.
 enum class Plane : uint8_t { None, Side, Above, Count };
 constexpr size_t maxObjects = 32768; // Of a level, and of a world with its loaded regions.

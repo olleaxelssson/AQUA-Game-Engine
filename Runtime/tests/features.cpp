@@ -3270,6 +3270,26 @@ static void elements() {
     }
 }
 static void makers(const std::string& assets) {
+    { // The colors of a real sky: blue above at noon, a red sun and a warm horizon in the evening, and pale with much haze.
+        auto at = [](float degrees, float haze) {
+            Level l;
+            l.sun = {0, std::sin(degrees * pi / 180), std::cos(degrees * pi / 180)};
+            realSky(l, haze);
+            for (auto c : {l.sunColor, l.zenith, l.horizon})
+                CHECK(std::min({c.r, c.g, c.b}) >= 0 && std::max({c.r, c.g, c.b}) <= 1.0001f)
+            std::cout << degrees << " deg, haze " << haze;
+            for (auto c : {l.sunColor, l.zenith, l.horizon})
+                std::cout << " | " << c.r << " " << c.g << " " << c.b;
+            std::cout << "\n";
+            return l;
+        };
+        const auto noon = at(60, 3), evening = at(3, 3), thick = at(60, 9);
+        for (float d : {1.f, 10.f, 20.f, 40.f, 89.f})
+            at(d, 2.5f);
+        CHECK(noon.zenith.b > noon.zenith.r * 1.5f && noon.sunColor.b > .8f && evening.sunColor.b < .3f)
+        CHECK(evening.horizon.r / evening.horizon.b > 1.3f * noon.horizon.r / noon.horizon.b)
+        CHECK(thick.zenith.r / thick.zenith.b > noon.zenith.r / noon.zenith.b)
+    }
     { // Warm light is red, cold light is blue, and 6500 K is almost white. It goes over without a step.
         const Color candle = warmth(1900), day = warmth(6500), sky = warmth(12000);
         CHECK(candle.r == 1 && candle.g < .4f && candle.b < .05f && sky.b == 1 && sky.r < .6f)

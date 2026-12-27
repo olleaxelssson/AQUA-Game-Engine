@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 17 copied, 2 design only, 70 open, 11 skipped.
+**Now.** 18 copied, 2 design only, 69 open, 11 skipped.
 
 **Next action.** Integrate the batches of the three workers. Each open entry below has no result yet.
 
@@ -81,7 +81,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 69 | [Mitsuba 3](https://github.com/mitsuba-renderer/mitsuba3) | `a000d03bd0` | Open |
 | 70 | [Intrinsic](https://github.com/begla/Intrinsic) | `bbe988993d` | Open |
 | 71 | [Cycles](https://github.com/blender/cycles) | `7c48cb71e9` | Copied, changed |
-| 72 | [appleseed](https://github.com/appleseedhq/appleseed) | `c4ba82893f` | Open |
+| 72 | [appleseed](https://github.com/appleseedhq/appleseed) | `c4ba82893f` | Copied, changed |
 | 73 | [LuxCoreRender](https://github.com/luxcorerender/LuxCore) | `e4d5ba5d79` | Copied, changed |
 | 74 | [RealEngine](https://github.com/zhaijialong/RealEngine) | `f0d2d6aa64` | Open |
 | 75 | [Razix](https://github.com/Pikachuxxxx/Razix) | `c25c028814` | Open |
@@ -244,6 +244,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 **Left out.** The emitters and forces: effects have rings, boxes and swirl, and curl comes from rbfx. The steering of `contrib/src/ai`: `Agent` and `Brain` do it with paths. The brushes and the curve fitter: AQUA has them.
 
 **Test.** `CoreTests`: for both kinds, the loudest value, the most quiet one and one between come out within 2 of 32768. No file from a real recorder was tried. The tests ran on the tree with all changes of this batch, not on each commit.
+
+**Commits.** `dc775ef`
 
 ### 10 · Urho3D
 
@@ -857,7 +859,19 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [appleseedhq/appleseed](https://github.com/appleseedhq/appleseed/tree/c4ba82893febd711befb194f905e955d3ee143a3) at `c4ba82893febd711befb194f905e955d3ee143a3`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** MIT, Francois Beaune, Jupiter Jazz Limited, The appleseedhq Organization. The table of the Hosek sky has a license of its own and was not used.
+
+**Read.** `preethamenvironmentedf.cpp`, `sunlight.cpp`, `tonemapapplier.cpp`, the lists of `foundation/math` and `renderer/modeling`.
+
+**Taken.** The sky of Preetham and the light of the sun through the air, as `realSky` in `Runtime/src/environment.cpp`. **Lighting** has **Haze** and **Real sky**: the sun, the zenith and the horizon get their colors from nature for where the sun stands. Command `sky <haze>`.
+
+**Left out.** The tone curves: AQUA has three, and one of theirs comes from Shadertoy. The bounding trees: entry 68 did this for the light in rooms.
+
+**Limits.** The sky of a level is the same to all sides, so the horizon is the mean of 32 directions. The colors stay when the sun moves later: select **Real sky** again. The component Day has colors of its own.
+
+**Test.** `FeatureTests makers`: blue above at noon, red light and a warm horizon in the evening, paler with haze. `TestFields.ps1` selects the button and reads the saved level. Looked at in the editor at three heights of the sun with two hazes, on Direct3D 11.
 
 ### 73 · LuxCoreRender
 

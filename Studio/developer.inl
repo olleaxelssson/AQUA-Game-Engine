@@ -1856,6 +1856,11 @@
                            for (auto& p : report.problems)
                                print("{}", p.text);
                        }};
+        c["sky"] = {"sky <haze>", "Give the sun and the sky the colors of a real one for where the sun is: 2 for clear air, 10 for thick haze", 1, [this](Words a) {
+                        Level next = level;
+                        realSky(next, number(a[0]));
+                        replace(std::move(next), selected);
+                    }};
         c["timeline"] = {"timeline [file]", "Show what each thread did in each frame, or save it for chrome://tracing", 0, [this](Words a) { a.empty() ? void(timelineOpen = true) : saveTimeline(a[0]); }};
         c["memory"] = {"memory [rows]", "What uses the most memory", 0, [this](Words a) {
                            const auto all = memoryNow();

@@ -25,6 +25,7 @@ The best code of 100 open engines that the license permits, one commit for each.
 - **64 Doriax.** `slump <passes> <degrees>` and **Let it slide** in the Terrain window: soil slides down slopes that are too steep. Copied from `TerrainErosion::thermal`.
 - **68 pbrt-v4.** The light in rooms is made in half the time (4.9 s to 2.3 s in a room with 4,608 points), with the same result. The split of the tree is copied.
 - **71 Cycles.** Any color can be that of a real light, from a candle to a blue sky: right-click its name, then **Warmth**. The curve is copied.
+- **72 appleseed.** **Real sky** gives a level the colors of nature for the height of its sun and for the haze. The model of the sky is copied.
 - **73 LuxCoreRender.** The light in rooms goes on until it hardly changes, in place of four bounces always. Bright rooms are brighter and right within 2%. The test for the end is copied.
 - **78 ThorVG.** Movies can be GIF files: **GIF** in Developer > Recorded play, or `movie 3 gif`. The encoder is copied.
 <!-- /engines -->

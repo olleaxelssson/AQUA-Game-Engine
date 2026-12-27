@@ -143,6 +143,7 @@ struct Studio : host::App {
     int starterTemplate = 1, flatTemplate = 1;
     int projectKind = 0; // 3D, 2D, or from a template of the person.
     uint32_t width = 0, height = 0, debug = 0, resetFlags = 0;
+    float skyHaze = 3;
     std::string dropped; // A file from Explorer, in this frame.
     host::MouseState mouse{};
     uint64_t revision = 0, savedRevision = 0, autosavedRevision = 0;
@@ -2684,6 +2685,14 @@ struct Studio : host::App {
                 slider("##turn", &level.turn, -180, 180, "Turned  %.0f deg", ImGuiSliderFlags_AlwaysClamp); // Built again as the colors are.
                 check.mark("environment turn");
                 changed();
+            }
+            if (level.environment.empty()) {
+                slider("##haze", &skyHaze, 2, 10, "Haze  %.1f", ImGuiSliderFlags_AlwaysClamp);
+                if (ui::Button("Real sky"))
+                    history(level), realSky(level, skyHaze);
+                check.mark("real sky");
+                ui::SetItemTooltip("Gives the sun, the zenith and the horizon the colors that they have in nature when the sun stands there.");
+                ui::SameLine();
             }
             if (ui::Button("Environment...")) {
                 auto file = pickFile(environments);
