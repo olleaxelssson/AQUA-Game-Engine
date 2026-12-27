@@ -593,6 +593,20 @@ static void screens() {
             CHECK(s[2].cut[2] >= s[2].x + s[2].w && s[2].cut[1] <= s[2].y)
         }
     }
+    for (float part : {0.f, .05f, .125f, .3f, .5f, .77f, .95f, 1.f}) { // The dial covers that angle of the square, along the clock and with its edge on that of the square.
+        const auto dial = dialOf(part);
+        float angle = 0;
+        for (size_t k = 1; k < dial.size(); k++) {
+            const float x = dial[k][0] - .5f, y = dial[k][1] - .5f;
+            CHECK(same(std::max(std::abs(x), std::abs(y)), .5f))
+            if (k > 1) {
+                const float bx = dial[k - 1][0] - .5f, by = dial[k - 1][1] - .5f, turn = std::atan2(bx * y - by * x, bx * x + by * y);
+                CHECK(turn > -.001f)
+                angle += turn;
+            }
+        }
+        CHECK(same(dial[0][0], .5f) && same(dial[1][0], .5f) && same(dial[1][1], 0) && same(angle, part * 2 * pi))
+    }
     { // An Entry takes letters of 1 to 4 bytes up to its number, and what it keeps goes on to the next level and into texts.
         Level form;
         control(form, noParent, {"Canvas", {{"menu", 1}}}), control(form, 0, {"Entry", {{"most", 6}}, "", "hero"});

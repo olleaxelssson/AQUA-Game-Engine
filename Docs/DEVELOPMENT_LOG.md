@@ -24,7 +24,7 @@ The best code of 100 open engines that the license permits, one commit for each.
 - **14 Overload.** Each copy of an object has a name of its own: **Box copy**, **Box copy (1)**. Copied from `String::GenerateUnique`.
 - **15 Torque 2D.** **Equal gaps** in Arrange and `spread x gaps`: the same empty space between objects of different sizes. Copied from `GuiEditCtrl::justifySelection`.
 - **16 Cocos2d-x.** A Sprite with Exact mesh or Convex hull has a body with the shape of its picture, so one drawn picture can be the ground of a level. Copied from `AutoPolygon::marchSquare` and `rdp`.
-- **17 Axmol.** `border` of an Image: a frame, a panel or a speech bubble of any size keeps its corners. Copied from the SLICE9 part of `Sprite::updatePoly`.
+- **17 Axmol.** `border` of an Image: a frame, a panel or a speech bubble of any size keeps its corners. Copied from the SLICE9 part of `Sprite::updatePoly`. Later: `filled` can go around as a clock, for cooldowns. Copied from `ProgressTimer::updateRadial`.
 - **18 GamePlay3D.** `downforce` of Vehicle: the air presses a fast car on the road, so it holds in fast bends. The idea is from `PhysicsVehicle::applyDownforce`, the code is our own.
 - **20 Lumos.** With the eye that adapts, a small bright lamp or the sun does not make the whole room dark. The mean of the middle of the histogram is copied.
 - **23 Acid.** **Big pixels** and **Old television** in Rendering, and the commands `rows` and `screen`: looks of old games. The glass, the lines and the big pixels are copied.

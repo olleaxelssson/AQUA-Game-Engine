@@ -413,13 +413,13 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **License.** MIT, (c) 2019-present Simdsoft Limited and other Axmol contributors. The file also names Ricardo Quesada, cocos2d-x.org, Zynga, Chukong and Xiamen Yaji.
 
-**Read.** `axmol/2d/Sprite.cpp`: `updatePoly` (L461-697) and `setCenterRectNormalized`, `Scale9Sprite.cpp`, `NinePatchImageParser.cpp`, `TMXXMLParser.cpp`, `FastTMXLayer.cpp`, `TweenFunction.cpp`, `AutoPolygon.cpp`.
+**Read.** `axmol/2d/Sprite.cpp`: `updatePoly` (L461-697) and `setCenterRectNormalized`, `Scale9Sprite.cpp`, `NinePatchImageParser.cpp`, `TMXXMLParser.cpp`, `FastTMXLayer.cpp`, `TweenFunction.cpp`, `AutoPolygon.cpp`, `ProgressTimer.cpp`.
 
-**Taken.** The part SLICE9 of `updatePoly`: the field `border` of **Image** in a menu keeps the corners of a picture at their size, and only the middle stretches. In `Runtime/src/interface.cpp`, drawn by `Runtime/host/interface.hpp`. AQUA stretched the whole picture.
+**Taken.** The part SLICE9 of `updatePoly`: the field `border` of **Image** in a menu keeps the corners of a picture at their size, and only the middle stretches. In `Runtime/src/interface.cpp`, drawn by `Runtime/host/interface.hpp`. AQUA stretched the whole picture. Later also `ProgressTimer::updateRadial`: an **Image** with `filled` on **Around** shows a kept number as a clock does, such as the time until an attack is ready.
 
 **Left out.** Turned and mirrored pictures: a menu has none. The reader for the lines in `.9.png` files: one number does it here. The reader for TMX: taken from Urho3D, see 10. The easing: AQUA has it.
 
-**Test.** `FeatureTests`: a frame of 400 x 100 from a picture of 32 x 16 has nine parts that fill it without a gap, with corners of 4. A box that is too narrow has two halves. `TestInterface.ps1` passes. A picture of 48 x 48 with border 16 was looked at in the editor on Direct3D 11: the corners stay round and in place. At their edge a pixel of a corner can smear a little into the stretched side. The tests ran on the tree with all changes of this batch, not on each commit.
+**Test.** `FeatureTests`: a frame of 400 x 100 from a picture of 32 x 16 has nine parts that fill it without a gap, with corners of 4. A box that is too narrow has two halves. `TestInterface.ps1` passes. A picture of 48 x 48 with border 16 was looked at in the editor on Direct3D 11: the corners stay round and in place. At their edge a pixel of a corner can smear a little into the stretched side. The tests ran on the tree with all changes of this batch, not on each commit. The dial: `FeatureTests screens` checks its angle and its edge at eight values, and a box and a picture were looked at in the editor on Direct3D 11.
 
 **Commits.** `f07e3d1`
 
@@ -908,6 +908,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 **Left out.** The import of maps from Tiled would be of use, but this code does not work as it is: it gives base64 text to the unpacking without decoding it, puts four bytes before zlib data that do not belong there, goes on forever after an error in it, reads no CSV, and takes the first number of the last tile set for all layers. It also needs pugixml, which AQUA does not have. What would stay is a list of attributes. The camera, the handles, undo and sprite cutting: AQUA has each of them.
 
 **Test.** `FeatureTests screens`: five numbers, below 0 to above full, from the left and from the bottom, after saving and loading. `TestInterface` passes. Looked at in the editor on Direct3D 11.
+
+**Commits.** `dc34525`
 
 ### 47 · NcEngine
 

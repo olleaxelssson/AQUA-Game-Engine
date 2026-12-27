@@ -9,7 +9,19 @@ inline void drawInterface(ImDrawList& d, const std::vector<ScreenShape>& shapes,
         d.PushClipRect({x + s.cut[0], y + s.cut[1]}, {x + s.cut[2], y + s.cut[3]}, true);
         const ImVec2 a{x + s.x, y + s.y}, b{a.x + s.w, a.y + s.h};
         const auto color = ImGui::ColorConvertFloat4ToU32({s.color.r, s.color.g, s.color.b, s.opacity});
-        if (s.kind == ScreenShape::Kind::Box)
+        if (s.around < 1) {
+            const auto dial = dialOf(s.around);
+            std::vector<ImVec2> points;
+            for (auto& p : dial)
+                points.emplace_back(a.x + s.w * p[0], a.y + s.h * p[1]);
+            if (s.kind == ScreenShape::Kind::Box)
+                d.AddConcavePolyFilled(points.data(), int(points.size()), color);
+            else if (auto t = gpu.pictureOf(s.text); t != UINT16_MAX)
+                for (size_t k = 1; k + 1 < points.size(); k++) {
+                    auto uv = [&](size_t n) { return ImVec2(dial[n][0], dial[n][1]); };
+                    d.AddImageQuad(host::uiPicture(bgfx::TextureHandle{t}), points[0], points[k], points[k + 1], points[k + 1], uv(0), uv(k), uv(k + 1), uv(k + 1), color);
+                }
+        } else if (s.kind == ScreenShape::Kind::Box)
             d.AddRectFilled(a, b, color, s.size);
         else if (s.kind == ScreenShape::Kind::Line)
             d.AddRect(a, b, color, s.size * 2, s.size);
