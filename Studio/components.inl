@@ -382,7 +382,7 @@
             save(file);
         auto args = std::to_wstring(GetCurrentProcessId()) + L" \"" + fs::absolute(file).wstring() + L"\"";
         if (project)
-            args += L" \"" + project->folder.wstring() + L"\"";
+            args += L" " + launch::quoted(project->folder);
         if (reinterpret_cast<intptr_t>(ShellExecuteW(nullptr, L"open", tool.wstring().c_str(), args.c_str(), engineRoot.wstring().c_str(), SW_SHOWNORMAL)) <= 32)
             throw std::runtime_error("Cannot start " + tool.string());
         quitting = true;

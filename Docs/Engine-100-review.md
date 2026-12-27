@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 30 copied, 3 design only, 23 open, 44 skipped.
+**Now.** 30 copied, 4 design only, 23 open, 43 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -106,7 +106,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 94 | [Gsage](https://github.com/gsage/engine) | `d1492700d6` | Skipped |
 | 95 | [Octave](https://github.com/mholtkamp/octave) | `3a9b562e74` | Skipped |
 | 96 | [Arcane Engine](https://github.com/Ershany/Arcane-Engine) | `f407b47923` | Skipped |
-| 97 | [Explosion Engine](https://github.com/ExplosionEngine/Explosion) | `23cb10847d` | Skipped |
+| 97 | [Explosion Engine](https://github.com/ExplosionEngine/Explosion) | `23cb10847d` | Design only |
 | 98 | [Eagle](https://github.com/IceLuna/Eagle) | `159c91a32b` | Skipped |
 | 99 | [GlistEngine](https://github.com/GlistEngine/GlistEngine) | `437d9c090d` | Open |
 | 100 | [ETEngine](https://github.com/Illation/ETEngine) | `8a51e77a59` | Open |
@@ -342,6 +342,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 **Left out.** The icon of an exported program: AQUA sets it already. The camera and the gizmo: AQUA has ImGuizmo, viewpoints and focus. A picker with a search: AQUA has one.
 
 **Test.** `FeatureTests` `copyNames`: copies, copies of copies, names with a number of their own, and several at once. Objects that the Place tool puts down keep one name, as that tool finds them by it.
+
+**Commits.** `740326f`
 
 ### 15 · Torque 2D
 
@@ -1487,15 +1489,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [ExplosionEngine/Explosion](https://github.com/ExplosionEngine/Explosion/tree/23cb10847d14d8885183de4ec6481841afdaefd7) at `23cb10847d14d8885183de4ec6481841afdaefd7`.
 
-**Status.** Skipped
+**Status.** Design only
 
 **License.** MIT, Explosion.
 
 **Read.** `Engine/Source/Common/Src/Process.cpp`, `Editor/Src/Tab/LogTab.cpp`, the start of `AssetFileSystem.cpp`, and the part of `RenderGraph.cpp` that finds what a pass reads and writes.
 
-**Left out.** Words for another program with the right quotes: AQUA puts quotes around a path, and a path that ends with a backslash would break. That is only the root of a drive. Its effect was not tried, so this is a note and not a fix. The log, the graph of passes and the list of files: AQUA has them.
+**Taken.** An idea, no code: check the quotes around the words for another program. AQUA had the fault. In a project at the root of a drive, `D:\` took the quote with it, and the check of recorded play never ended. `launch::quoted` in `Studio/launch.hpp` repairs it, also for **Build AQUA**.
 
-**Test.** None. No code was changed, and nothing was measured.
+**Left out.** The log, the graph of passes and the list of files: AQUA has them.
+
+**Test.** By hand, with a project on a drive of its own: before, the check hung and an AQUA without a window stayed. After, it gives its result. **Build AQUA** from there was not tried.
 
 ### 98 · Eagle
 

@@ -44,6 +44,7 @@ The best code of 100 open engines that the license permits, one commit for each.
 - **72 appleseed.** **Real sky** gives a level the colors of nature for the height of its sun and for the haze. The model of the sky is copied.
 - **73 LuxCoreRender.** The light in rooms goes on until it hardly changes, in place of four bounces always. Bright rooms are brighter and right within 2%. The test for the end is copied.
 - **78 ThorVG.** Movies can be GIF files: **GIF** in Developer > Recorded play, or `movie 3 gif`. The encoder is copied.
+- **97 Explosion Engine.** Design only: recorded play can be checked in a project at the root of a drive.
 <!-- /engines -->
 
 ## 2026-12-27 (174) — Scripts name their variables once

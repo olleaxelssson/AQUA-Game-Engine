@@ -22,6 +22,8 @@ inline fs::path program() {
     GetModuleFileNameW(nullptr, path, DWORD(std::size(path)));
     return path;
 }
+// A path as one word for another program. The backslash at the end of D:\ would take the quote with it.
+inline std::wstring quoted(const fs::path& p) { return L"\"" + p.wstring() + (p.wstring().ends_with(L'\\') ? L".\"" : L"\""); }
 // Starts a game from the engine's build folder. Without options it uses Direct3D 11, as the games expect.
 inline void startGame(const std::string& name, const std::vector<std::string>& options) {
     auto folder = program().parent_path() / "build/cmake/bgfx";
@@ -79,7 +81,7 @@ inline void mergeAlone() {
 inline HANDLE startSelf(const std::vector<fs::path>& words) { // This program again, without a window.
     auto line = L"\"" + program().wstring() + L"\"";
     for (auto& w : words)
-        line += L" \"" + w.wstring() + L"\"";
+        line += L" " + quoted(w);
     STARTUPINFOW start{sizeof(start)};
     PROCESS_INFORMATION process{};
     if (!CreateProcessW(program().c_str(), line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS, nullptr, nullptr, &start, &process))
