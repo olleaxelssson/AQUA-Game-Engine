@@ -45,6 +45,13 @@ std::optional<float> hitPicture(const Object& object, const Component& picture, 
 // Around the parts of a Sprite's picture that are not clear, in the object's space, with what is solid at the left of the way.
 // Holes count as solid. None: a picture that is clear, repeats or cannot be read.
 std::vector<std::vector<Vec3>> pictureOutlines(const Object& object);
+// A map of the free editor Tiled (.tmx): Tiles for each layer, Sprites for its pictures, and triggers for its
+// rectangles. A layer with the property solid gets a body. Its picture files stay where they are.
+struct TiledMap {
+    std::vector<Object> objects;
+    std::string left; // What did not come along, as sentences with ". " before each.
+};
+TiledMap importTiled(const std::filesystem::path& file);
 Level flatLevel(Plane plane); // An empty one, for a new scene: no lamp and no shadows.
 // How the player of a 2D level moves: the values of the level's Player2D component, or their defaults.
 class FlatPlayer {

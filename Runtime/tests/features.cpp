@@ -1390,6 +1390,50 @@ static void swings() { // Back and forth: 1 2 3 2 1.
     std::cout << "back and forth " << seen << "\n";
     CHECK(seen == "123212321")
 }
+static void tiledMaps() {
+    write("feature.tsx", "<?xml version=\"1.0\"?>\n<tileset version=\"1.10\" name=\"Far\" tilewidth=\"16\" tileheight=\"16\"><image source=\"far.png\" width=\"32\" height=\"32\"/></tileset>");
+    const auto map = [](const std::string& sky, const std::string& more = {}, const std::string& kind = "orthogonal") {
+        return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- <layer> --><map version=\"1.10\" orientation=\"" + kind + "\" width=\"3\" height=\"2\" tilewidth=\"16\" tileheight=\"16\" infinite=\"0\">"
+               "<tileset firstgid=\"1\" name=\"Ground\" tilewidth=\"16\" tileheight=\"16\"><image source=\"art/ground.png\" width=\"64\" height=\"16\"/></tileset><tileset firstgid=\"5\" source=\"feature.tsx\"/>"
+               "<layer id=\"1\" name=\"Sky\" width=\"3\" height=\"2\" opacity=\"0.5\">" + sky + "</layer>"
+               "<layer id=\"2\" name=\"Rock &amp; ice\" width=\"3\" height=\"2\"><properties><property name=\"solid\" type=\"bool\" value=\"true\"/></properties><data encoding=\"csv\">\n0,0,2,\n1,2147483649,3\n</data></layer>" + more + "</map>";
+    };
+    const std::string plain = "<data><tile gid=\"5\"/><tile/><tile gid=\"8\"/><tile/><tile/><tile/></data>";
+    // The same cells as integers of 32 bits, and those also packed with zlib.
+    for (auto& sky : {plain, std::string("<data encoding=\"base64\">\n BQAAAAAAAAAIAAAAAAAAAAAAAAAAAAAA\n</data>"), std::string("<data encoding=\"base64\" compression=\"zlib\">eJxjZYAADigNAwABEAAO</data>")}) {
+        write("feature.tmx", map(sky, "<objectgroup name=\"Things\"><object id=\"1\" name=\"Door\" x=\"16\" y=\"0\" width=\"16\" height=\"32\"/><object id=\"2\" name=\"Gem\" gid=\"6\" x=\"32\" y=\"32\" width=\"16\" height=\"16\"/><object id=\"3\" name=\"Start\" x=\"8\" y=\"24\"><point/></object></objectgroup>"));
+        const auto got = importTiled("feature.tmx");
+        CHECK(got.objects.size() == 5 && got.left.find("1 tiles") != std::string::npos)
+        auto &far_ = got.objects[0], &rock = got.objects[1], &door = got.objects[2], &gem = got.objects[3], &start = got.objects[4];
+        const TileMap a(far_.components[0].text), b(rock.components[0].text);
+        CHECK(far_.name == "Sky" && far_.material.texture == "far.png" && far_.body == Body::None && a.at(0, 1) == 1 && a.at(2, 1) == 4 && a.at(1, 1) == 0 && a.at(0, 0) == 0)
+        CHECK(rock.name == "Rock & ice" && rock.material.texture == "art/ground.png" && rock.body == Body::Fixed && b.at(2, 1) == 2 && b.at(0, 0) == 1 && b.at(1, 0) == 1 && b.at(2, 0) == 3)
+        CHECK(valueOf(far_.components[0], "layer", 0) == -2 && valueOf(rock.components[0], "layer", 0) == -1 && valueOf(far_.components[0], "opacity", 1) == .5f && valueOf(rock.components[0], "columns", 1) == 4)
+        CHECK(door.trigger && door.transform.position.x == 1.5f && door.transform.position.y == 1 && door.transform.scale.y == 2)
+        CHECK(gem.transform.position.x == 2.5f && gem.transform.position.y == .5f && valueOf(gem.components[0], "frame", 0) == 1)
+        CHECK(start.model.empty() && start.transform.position.x == .5f && start.transform.position.y == .5f)
+        auto level = flatLevel(Plane::Side);
+        level.objects = got.objects;
+        level.validate();
+        Physics sim(level);
+        const auto ground = sim.raycast({.5f, 5, 0}, {0, -1, 0}, 10);
+        CHECK(ground && ground->object == 1 && std::abs(ground->distance - 4) < .02f)
+    }
+    // Damaged files and those that AQUA cannot use say why, and nothing else happens.
+    const auto good = map(plain);
+    for (size_t cut = 0; cut < good.size(); cut += 7) {
+        write("feature.tmx", good.substr(0, cut));
+        try {
+            (void)importTiled("feature.tmx");
+        } catch (const std::runtime_error&) {
+        }
+    }
+    for (auto& bad : {std::string("no map"), map(plain, "", "isometric"), map("<data><tile gid=\"5\"/></data>"), map("<data encoding=\"csv\">99,0,0,0,0,0</data>"), map("<data encoding=\"csv\">99999999999,0,0,0,0,0</data>"), map("<data encoding=\"base64\" compression=\"zlib\">AAAA</data>"), map("<data encoding=\"base64\" compression=\"zstd\">AAAA</data>"), map("")}) {
+        write("feature.tmx", bad);
+        CHECK(rejects([] { importTiled("feature.tmx"); }))
+    }
+    fs::remove("feature.tmx"), fs::remove("feature.tsx");
+}
 static void flatGames(const fs::path& assets) {
     struct Way {
         float x, y;             // y: from above only.
@@ -4510,6 +4554,6 @@ int main(int argc, char** argv) { // The assets, then the names of the tests to 
         {"detailGroups", detailGroups}, {"particles", particles}, {"configurableJoints", configurableJoints}, {"ragdoll", [&] { ragdoll(assets); }},
         {"screens", screens}, {"speech", speech}, {"navigation", navigation}, {"leaps", leaps}, {"timeTrial", timeTrial}, {"brains", brains}, {"together", together}, {"scatters", scatters},
         {"cameras", cameras}, {"movies", movies}, {"fields", fields}, {"matches", matches}, {"matchFar", matchFar}, {"stories", stories}, {"words", words}, {"growth", growth},
-        {"bones", bones}, {"movingParts", movingParts}, {"flatLevels", flatLevels}, {"drawnBodies", drawnBodies}, {"swings", swings}, {"flatGames", [&] { flatGames(assets); }},
+        {"bones", bones}, {"movingParts", movingParts}, {"flatLevels", flatLevels}, {"drawnBodies", drawnBodies}, {"swings", swings}, {"tiledMaps", tiledMaps}, {"flatGames", [&] { flatGames(assets); }},
         {"inspection", inspection}, {"variables", variables}, {"solidParts", solidParts}, {"handShapes", handShapes}, {"voxels", voxels}, {"followers", [&] { followers(assets); }}});
 }

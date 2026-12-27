@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 14 copied, 1 design only, 74 open, 11 skipped.
+**Now.** 15 copied, 1 design only, 73 open, 11 skipped.
 
 **Next action.** Integrate the batches of the three workers. Each open entry below has no result yet.
 
@@ -19,7 +19,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 7 | [Lumix Engine](https://github.com/nem0/LumixEngine) | `b4490031ca` | Copied, changed |
 | 8 | [bgfx](https://github.com/bkaradzic/bgfx) | `9c4e632e52` | Skipped |
 | 9 | [Panda3D](https://github.com/panda3d/panda3d) | `f6514c6c1d` | Open |
-| 10 | [Urho3D](https://github.com/urho3d/Urho3D) | `e0ce107356` | Open |
+| 10 | [Urho3D](https://github.com/urho3d/Urho3D) | `e0ce107356` | Copied, changed |
 | 11 | [Godot](https://github.com/godotengine/godot) | `1d0a6fe97e` | Open |
 | 12 | [Piccolo](https://github.com/BoomingTech/Piccolo) | `f5053707fe` | Skipped |
 | 13 | [MxEngine](https://github.com/ASC-Community/MxEngine) | `599eb5f4e5` | Skipped |
@@ -227,7 +227,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [urho3d/Urho3D](https://github.com/urho3d/Urho3D/tree/e0ce107356b255bf2e24d94a41d00b512b9ce633) at `e0ce107356b255bf2e24d94a41d00b512b9ce633`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** MIT, (c) 2008-2023 the Urho3D project. The license is in `licenses/urho3d/LICENSE`, and the file says the same.
+
+**Read.** `TmxFile2D.cpp`: `TmxTileLayer2D::Load` (L76-196), `StoreObject` (L228-303), `LoadTileSet` (L599-760), `EndLoad`; `ParticleEffect2D.cpp`, `SpriteSheet2D.cpp`.
+
+**Taken.** The reading of layers (XML, CSV and Base64), tile sets with their first number, and objects: `importTiled` in `Runtime/src/tiled.cpp`. Drop a `.tmx` file on the view: layers become **Tiles**, picture objects **Sprites**, rectangles triggers. AQUA could not read maps of another program.
+
+**Left out.** Isometric, staggered and hexagonal maps: Tiles has squares only. One picture for each tile: Tiles needs a sheet. Shapes for the bodies of single tiles, polygons and image layers: no place for them yet. The particle files of Particle Designer: they need a table of blend modes, and AQUA has its own effects. The XML reader is a small one of our own, because AQUA has none.
+
+**Test.** `FeatureTests`: the same map in XML, Base64 and Base64 with zlib gives the same cells, bodies and places. A map that is cut at 1 of 7 places never crashes, and 8 wrong maps say why. `TestDeveloper.ps1` puts a map in a level with `spawn`. Not tried: a large map from Tiled itself. The tests ran on the tree with all changes of this batch, not on each commit.
 
 ### 11 · Godot
 
@@ -434,6 +444,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 **Left out.** The affectors: effects have curves for size, color, opacity and speed. QOI and DDS: AQUA packs its pictures itself, and drawing programs save PNG.
 
 **Test.** `FeatureTests`: pictures 1 to 3 show as 1 2 3 2 1 2 3 2 1. Old levels keep their loop: 0 is once and 1 is again and again. The tests ran on the tree with all changes of this batch, not on each commit.
+
+**Commits.** `602edaf`
 
 ### 31 · Atlas Engine
 
