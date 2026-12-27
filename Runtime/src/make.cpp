@@ -8,6 +8,7 @@
 #include <format>
 #include <map>
 #include <fstream>
+#include <iterator>
 #include <random>
 #include <sstream>
 #include <unordered_map>
@@ -164,13 +165,21 @@ const std::array<MakerField, Count> fields{{
     {"Grain", "Small spots and bumps", .35f, 0, 1, "%.2f"},
     {"Rough", "0 shines like glass", .8f, .04f, 1, "%.2f"},
     {"Metal", "The pieces are of metal", 0, 0, 1, "%.2f"},
+    {"Bend", "Crooked lines, for walls and floors made by hand", 0, 0, 1, "%.2f"},
 }};
 Recipe::Recipe() { std::ranges::transform(fields, values.begin(), &MakerField::value); }
 std::string text(const Recipe& r) { return written("texture", int(r.pattern), r.values) + std::format(" {} {} {} {} {} {} {}", r.color.r, r.color.g, r.color.b, r.gap.r, r.gap.g, r.gap.b, r.seed); }
 std::optional<Recipe> recipe(const std::string& text) {
     Recipe r;
     int kind = 0;
-    std::istringstream in(text);
+    std::istringstream in(text), count(text);
+    const std::vector<std::string> words{std::istream_iterator<std::string>(count), {}};
+    if (words.size() == 18) { // From before Bend was there.
+        std::string longer;
+        for (size_t i = 0; i < words.size(); i++)
+            longer += (i == 11 ? "0 " : "") + words[i] + " ";
+        in.str(longer);
+    }
     if (!readRecipe(in, "texture", kind, fields, r.values) || kind < 0 || kind > int(Pattern::Plaster))
         return {};
     r.pattern = Pattern(kind);
@@ -194,9 +203,9 @@ Maps make(const Recipe& r, int size) {
         return float((h ^ (h >> 16)) & 0xffff) / 65535.f;
     };
     auto wrapped = [](int a, int n) { return (a % n + n) % n; };
-    auto cloud = [&](float x, float y, int wide, int high, int what) { // x and y: 0 to 1 over the texture. 0 to 1.
+    auto cloud = [&](float x, float y, int wide, int high, int what, int octaves = 4) { // x and y: 0 to 1 over the texture. 0 to 1.
         float sum = 0, part = .5f, all = 0;
-        for (int octave = 0; octave < 4 && std::max(wide, high) <= size / 2; octave++, wide *= 2, high *= 2, part *= .5f) {
+        for (int octave = 0; octave < octaves && std::max(wide, high) <= size / 2; octave++, wide *= 2, high *= 2, part *= .5f) {
             const float a = x * float(wide), b = y * float(high);
             const int i = int(std::floor(a)), j = int(std::floor(b));
             const float u = ease(a - float(i)), w = ease(b - float(j));
@@ -253,6 +262,32 @@ Maps make(const Recipe& r, int size) {
             out.color.pixels[at] = shown(c.r), out.color.pixels[at + 1] = shown(c.g), out.color.pixels[at + 2] = shown(c.b);
             out.surface.pixels[at] = 255, out.surface.pixels[at + 1] = byte(mix(1.f, v[Rough] + (spots - .5f) * v[Grain] * .3f, body)), out.surface.pixels[at + 2] = byte(v[Metal] * body);
         }
+    if (v[Bend] > 0) {
+        // From Lumix Engine, WarpNode in composite_texture.cpp, MIT, Copyright (c) 2013-9001 Mikulas Florek. Changed: the pattern is the
+        // cloud from above, and each value comes from four pixels. See Docs/Borrowed-code.md.
+        std::vector<float> pattern(pixels);
+        for (int j = 0; j < size; j++)
+            for (int i = 0; i < size; i++)
+                pattern[size_t(j) * size_t(size) + size_t(i)] = cloud((float(i) + .5f) / float(size), (float(j) + .5f) / float(size), 3, 3, 50, 2);
+        auto place = [&](int i, int j) { return size_t(wrapped(j, size)) * size_t(size) + size_t(wrapped(i, size)); };
+        const float intensity = v[Bend] * float(size) * float(size) * .02f;
+        const auto from = out;
+        const auto flat = height;
+        for (int j = 0; j < size; j++)
+            for (int i = 0; i < size; i++) {
+                const float dx = pattern[place(i + 1, j)] - pattern[place(i - 1, j)];
+                const float dy = pattern[place(i, j + 1)] - pattern[place(i, j - 1)];
+                const float a = float(i) + dx * intensity, b = float(j) + dy * intensity;
+                const int p = int(std::floor(a)), q = int(std::floor(b));
+                const size_t of[]{place(p, q), place(p + 1, q), place(p, q + 1), place(p + 1, q + 1)}, at = place(i, j);
+                auto between = [&](auto value) { return mix(mix(value(of[0]), value(of[1]), a - float(p)), mix(value(of[2]), value(of[3]), a - float(p)), b - float(q)); };
+                height[at] = between([&](size_t k) { return flat[k]; });
+                for (size_t c = 0; c < 3; c++) {
+                    out.color.pixels[at * 4 + c] = uint8_t(between([&](size_t k) { return float(from.color.pixels[k * 4 + c]); }) + .5f);
+                    out.surface.pixels[at * 4 + c] = uint8_t(between([&](size_t k) { return float(from.surface.pixels[k * 4 + c]); }) + .5f);
+                }
+            }
+    }
     const float steep = v[Deep] * float(size) / float(16 * std::max(across, down));
     auto of = [&](int i, int j) { return height[size_t(wrapped(j, size)) * size_t(size) + size_t(wrapped(i, size))]; };
     for (int j = 0; j < size; j++)

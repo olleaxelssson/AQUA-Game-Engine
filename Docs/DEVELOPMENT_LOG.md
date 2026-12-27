@@ -7,6 +7,7 @@ Newest entry first. Each entry states what changed, how it was verified, and wha
 
 The best code of 100 open engines that the license permits, one commit for each. See [Engine-100-review.md](Engine-100-review.md) and [Borrowed-code.md](Borrowed-code.md).
 
+- **7 Lumix.** The Texture maker has **Bend**, for walls and floors made by hand. The warp is copied. Saved textures from before open as they were.
 - **42 FlexEngine.** The Sound maker has 43 ready sounds: steps on seven grounds, animals, tools, wind, waves, a campfire, calm music. The recipes are copied.
 - **53 olcPixelGameEngine.** Camera2D can stay until the object leaves a box, or go screen by screen. The rules are copied. The screens below 0 were wrong in the original and are right here.
 - **61 Radium.** **Round** in Edit shape makes a shape by hand rounder with Catmull-Clark subdivision. The rules for faces, edges and corners are copied.

@@ -40,7 +40,7 @@ std::optional<Recipe> recipe(const std::string& text); // None when it is of som
 // A texture that goes on without a seam at its sides.
 namespace textures {
 enum class Pattern { Bricks, Tiles, Planks, Cobbles, Plaster };
-enum Field { Across, Down, Gap, Round, Deep, Uneven, Grain, Rough, Metal, Count };
+enum Field { Across, Down, Gap, Round, Deep, Uneven, Grain, Rough, Metal, Bend, Count };
 extern const std::array<MakerField, Count> fields;
 struct Recipe {
     Recipe();

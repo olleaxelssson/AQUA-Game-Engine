@@ -145,7 +145,7 @@ The method is that of sfxr by Tomas Pettersson (MIT license). The code is our ow
 
 ## Make a texture
 
-1. Select **Tools → Texture maker**. Choose bricks, tiles, planks, cobbles or plaster.
+1. Select **Tools → Texture maker**. Choose bricks, tiles, planks, cobbles or plaster. **Bend** makes the lines crooked, as in a wall made by hand.
 2. Move the sliders. The picture shows the texture two times across and two times down, so that you can see that it has no seam.
 3. Type a name. Click **Save and use on the selection**, or **Save**. This makes a material and its three pictures in the folder `Materials`: color, normals and roughness.
 

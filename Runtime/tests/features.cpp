@@ -3133,28 +3133,33 @@ static void makers(const std::string& assets) {
         const auto file = sounds::wav(sound);
         CHECK(std::abs(ups - 440) <= 1 && file.size() == 44 + sound.size() * 2 && file.starts_with("RIFF"))
     }
-    for (auto pattern : {textures::Pattern::Bricks, textures::Pattern::Tiles, textures::Pattern::Planks, textures::Pattern::Cobbles, textures::Pattern::Plaster}) {
-        textures::Recipe recipe;
-        recipe.pattern = pattern;
-        const auto maps = textures::make(recipe, 128);
-        // The step over the seam is not larger than those inside the picture.
-        auto step = [&](const Image& p, int from, int to, bool rows) {
-            int sum = 0;
-            for (int k = 0; k < 128; k++)
-                for (int c = 0; c < 3; c++)
-                    sum += std::abs(p.pixels[size_t(((rows ? from : k) * 128 + (rows ? k : from)) * 4 + c)] - p.pixels[size_t(((rows ? to : k) * 128 + (rows ? k : to)) * 4 + c)]);
-            return sum;
-        };
-        for (auto* image : {&maps.color, &maps.normal, &maps.surface})
-            for (bool rows : {false, true}) {
-                int most = 0;
-                for (int k = 0; k + 1 < 128; k++)
-                    most = std::max(most, step(*image, k, k + 1, rows));
-                CHECK(most > 0 && step(*image, 127, 0, rows) <= most * 5 / 4)
-            }
-        CHECK(textures::make(recipe, 128).color.pixels == maps.color.pixels)
-    }
+    for (auto pattern : {textures::Pattern::Bricks, textures::Pattern::Tiles, textures::Pattern::Planks, textures::Pattern::Cobbles, textures::Pattern::Plaster})
+        for (float bend : {0.f, 1.f}) {
+            textures::Recipe recipe;
+            recipe.pattern = pattern, recipe.values[textures::Bend] = bend;
+            const auto maps = textures::make(recipe, 128);
+            // The step over the seam is not larger than those inside the picture.
+            auto step = [&](const Image& p, int from, int to, bool rows) {
+                int sum = 0;
+                for (int k = 0; k < 128; k++)
+                    for (int c = 0; c < 3; c++)
+                        sum += std::abs(p.pixels[size_t(((rows ? from : k) * 128 + (rows ? k : from)) * 4 + c)] - p.pixels[size_t(((rows ? to : k) * 128 + (rows ? k : to)) * 4 + c)]);
+                return sum;
+            };
+            for (auto* image : {&maps.color, &maps.normal, &maps.surface})
+                for (bool rows : {false, true}) {
+                    int most = 0;
+                    for (int k = 0; k + 1 < 128; k++)
+                        most = std::max(most, step(*image, k, k + 1, rows));
+                    CHECK(most > 0 && step(*image, 127, 0, rows) <= most * 5 / 4)
+                }
+            CHECK(textures::make(recipe, 128).color.pixels == maps.color.pixels && textures::recipe(textures::text(recipe)) == recipe)
+            recipe.values[textures::Bend] = 1 - bend;
+            CHECK(textures::make(recipe, 128).color.pixels != maps.color.pixels)
+        }
     CHECK(rejects([] { textures::make({}, 4); }))
+    const auto old = textures::recipe("texture 2 4 8 0.08 0.06 1 0.35 0.35 0.8 0.25 0.1 0.2 0.3 0.4 0.5 0.6 7"); // From before Bend.
+    CHECK(old && old->values[textures::Metal] == .25f && old->values[textures::Bend] == 0 && old->color.r == .1f && old->gap.b == .6f && old->seed == 7)
 
     // What goes out comes back: places, shapes, materials and pictures.
     const std::string file = "out.glb";

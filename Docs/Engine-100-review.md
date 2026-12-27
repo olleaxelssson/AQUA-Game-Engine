@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 5 copied, 95 open.
+**Now.** 6 copied, 94 open.
 
 **Next action.** Integrate the batches of the three workers. Each open entry below has no result yet.
 
@@ -16,7 +16,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 4 | [Open 3D Engine • Atom](https://github.com/o3de/o3de) | `c72d584e1b` | Open |
 | 5 | [Wicked Engine](https://github.com/turanszkij/WickedEngine) | `f6e2196bf7` | Open |
 | 6 | [OGRE-Next](https://github.com/OGRECave/ogre-next) | `eabd215893` | Open |
-| 7 | [Lumix Engine](https://github.com/nem0/LumixEngine) | `b4490031ca` | Open |
+| 7 | [Lumix Engine](https://github.com/nem0/LumixEngine) | `b4490031ca` | Copied, changed |
 | 8 | [bgfx](https://github.com/bkaradzic/bgfx) | `9c4e632e52` | Open |
 | 9 | [Panda3D](https://github.com/panda3d/panda3d) | `f6514c6c1d` | Open |
 | 10 | [Urho3D](https://github.com/urho3d/Urho3D) | `e0ce107356` | Open |
@@ -153,7 +153,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [nem0/LumixEngine](https://github.com/nem0/LumixEngine/tree/b4490031ca9b5e39463a2d86599fec187c60eaff) at `b4490031ca9b5e39463a2d86599fec187c60eaff`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** MIT, Mikulas Florek. In `composite_texture.cpp` the nodes for wave noise, cellular noise and their hash come from Shadertoy, where works are CC BY-NC-SA when nothing else is said. They are **not** copied. The gradient noise names an MIT source.
+
+**Read.** `src/renderer/editor/composite_texture.cpp`, `src/renderer/editor/procedural_mesh.cpp`, `src/renderer/culling_system.cpp`, `src/core/geometry.cpp`, `src/editor/spline_editor.cpp`, `data/shaders/curve_decal.hlsl`, `ribbon.hlsl`, `parallax.shd`, `impostor.hlsl`.
+
+**Taken.** `WarpNode` runs in `textures::make` in `Runtime/src/make.cpp`. The Texture maker has the slider **Bend**: crooked lines for walls and floors made by hand, for all five patterns. Before this run, AQUA already took the call stack of a crash, the clip for each direction and the outline from Lumix (commit `9077640`, see the older part of `Docs/Borrowed-code.md`).
+
+**Left out.** Culling by cells: AQUA culls with a tree and SIMD. The spline editor: Road and Mover have points in the scene. A graph of nodes for textures: the maker with sliders does the same with less to learn. `parallax.shd` goes to the rendering entries.
+
+**Test.** `FeatureTests makers`: with and without Bend each pattern fits at its seams, is the same each time and goes through its text. A recipe from before Bend opens with the right numbers. The pictures were looked at. `TestCreate.ps1` saves a material and opens it again with its sliders.
 
 ### 8 · bgfx
 
@@ -454,6 +464,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 **Left out.** Drawing to the screen by pixel, the sound extension and the window: AQUA has bgfx, its own mixer and its own window.
 
 **Test.** `FeatureTests flatLevels`: a player walks left, stands and walks right, and the view is on the right screen each time, or two meters behind with a box. `TestFeatures.ps1`: all 24 example levels, in AQUA and exported, on Direct3D 11, Vulkan and OpenGL.
+
+**Commits.** `a6e56b1`
 
 ### 54 · LÖVE
 
