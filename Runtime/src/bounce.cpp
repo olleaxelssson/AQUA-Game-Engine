@@ -34,6 +34,7 @@ struct Scenery {
     struct Node {
         Vec3 low, high;
         uint32_t first, count; // count 0: the first of two children.
+        int axis = 0;          // Of the children: the first one is before the second one on it.
     };
     std::vector<Triangle> triangles;
     std::vector<Look> looks;
@@ -98,27 +99,75 @@ struct Scenery {
         if (!triangles.empty())
             nodes.push_back({}), split(0, 0, uint32_t(triangles.size()));
     }
-    void split(size_t at, uint32_t from, uint32_t to) {
-        Vec3 low{INFINITY, INFINITY, INFINITY}, high = -low, first = low, last = high;
-        auto grow = [](Vec3& a, Vec3& b, Vec3 p) {
-            a = {std::min(a.x, p.x), std::min(a.y, p.y), std::min(a.z, p.z)}, b = {std::max(b.x, p.x), std::max(b.y, p.y), std::max(b.z, p.z)};
+    // From pbrt-v4, BVHAggregate::buildRecursive (SplitMethod::SAH) and the order of BVHAggregate::Intersect, Apache License 2.0,
+    // Copyright(c) 1998-2020 Matt Pharr, Wenzel Jakob, and Greg Humphreys. Changed: on the triangles in place, with one thread, and
+    // half of them on each side when all lie in one part. See Docs/Borrowed-code.md.
+    void split(size_t at, uint32_t from, uint32_t to, int depth = 0) {
+        struct Box {
+            Vec3 low{INFINITY, INFINITY, INFINITY}, high = -low;
+            void grow(Vec3 a, Vec3 b) { low = {std::min(low.x, a.x), std::min(low.y, a.y), std::min(low.z, a.z)}, high = {std::max(high.x, b.x), std::max(high.y, b.y), std::max(high.z, b.z)}; }
+            float area() const {
+                const Vec3 d = high - low;
+                return d.x < 0 ? 0 : 2 * (d.x * d.y + d.x * d.z + d.y * d.z);
+            }
+        };
+        auto around = [&](const Triangle& t) {
+            Box b;
+            b.grow(t.a, t.a), b.grow(t.a + t.ab, t.a + t.ab), b.grow(t.a + t.ac, t.a + t.ac);
+            return b;
         };
         auto middle = [&](const Triangle& t, int k) { return (&t.a.x)[k] + ((&t.ab.x)[k] + (&t.ac.x)[k]) / 3; };
+        Box bounds, centroidBounds;
         for (uint32_t i = from; i < to; i++) {
-            auto& t = triangles[i];
-            grow(low, high, t.a), grow(low, high, t.a + t.ab), grow(low, high, t.a + t.ac), grow(first, last, {middle(t, 0), middle(t, 1), middle(t, 2)});
+            const auto b = around(triangles[i]);
+            const Vec3 c{middle(triangles[i], 0), middle(triangles[i], 1), middle(triangles[i], 2)};
+            bounds.grow(b.low, b.high), centroidBounds.grow(c, c);
         }
-        nodes[at] = {low, high, from, to - from};
-        if (to - from <= 4)
-            return;
-        const Vec3 size = last - first;
+        const Vec3 size = centroidBounds.high - centroidBounds.low;
         const int axis = size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
-        const uint32_t half = (from + to) / 2;
-        std::nth_element(triangles.begin() + from, triangles.begin() + half, triangles.begin() + to, [&](auto& a, auto& b) { return middle(a, axis) < middle(b, axis); });
+        const float start = (&centroidBounds.low.x)[axis], whole = (&size.x)[axis];
+        nodes[at] = {bounds.low, bounds.high, from, to - from, axis};
+        if (to - from <= 2 || (whole <= 0 && to - from <= 4))
+            return;
+        // Initialize buckets for SAH partition
+        constexpr int nBuckets = 12;
+        struct {
+            int count = 0;
+            Box bounds;
+        } buckets[nBuckets];
+        auto bucketOf = [&](const Triangle& t) { return whole > 0 ? std::min(int(nBuckets * ((middle(t, axis) - start) / whole)), nBuckets - 1) : 0; };
+        for (uint32_t i = from; i < to; i++) {
+            auto& b = buckets[bucketOf(triangles[i])];
+            const auto own = around(triangles[i]);
+            b.count++, b.bounds.grow(own.low, own.high);
+        }
+        // Compute costs for splitting after each bucket: a forward scan over splits, and a backward scan
+        constexpr int nSplits = nBuckets - 1;
+        float costs[nSplits] = {};
+        int countBelow = 0, countAbove = 0;
+        Box boundBelow, boundAbove;
+        for (int i = 0; i < nSplits; ++i) {
+            boundBelow.grow(buckets[i].bounds.low, buckets[i].bounds.high);
+            countBelow += buckets[i].count;
+            costs[i] += float(countBelow) * boundBelow.area();
+        }
+        for (int i = nSplits; i >= 1; --i) {
+            boundAbove.grow(buckets[i].bounds.low, buckets[i].bounds.high);
+            countAbove += buckets[i].count;
+            costs[i - 1] += float(countAbove) * boundAbove.area();
+        }
+        // Find bucket to split at that minimizes SAH metric
+        const int minCostSplitBucket = int(std::ranges::min_element(costs) - costs);
+        const float minCost = .5f + costs[minCostSplitBucket] / std::max(bounds.area(), 1e-20f);
+        if (to - from <= 4 && minCost >= float(to - from))
+            return;
+        uint32_t mid = uint32_t(std::partition(triangles.begin() + from, triangles.begin() + to, [&](auto& t) { return bucketOf(t) <= minCostSplitBucket; }) - triangles.begin());
+        if (mid == from || mid == to || depth > 32) // The stack of cast has room for 64.
+            mid = (from + to) / 2;
         const auto below = uint32_t(nodes.size());
         nodes[at].first = below, nodes[at].count = 0;
         nodes.resize(nodes.size() + 2);
-        split(below, from, half), split(below + 1, half, to);
+        split(below, from, mid, depth + 1), split(below + 1, mid, to, depth + 1);
     }
     Hit cast(Vec3 from, Vec3 way, float most = INFINITY, bool any = false) const {
         Hit hit{most};
@@ -137,7 +186,9 @@ struct Scenery {
             if (enter > leave)
                 continue;
             if (!n.count) {
-                stack[left++] = n.first, stack[left++] = n.first + 1;
+                // Put far BVH node on the stack, advance to near node
+                const uint32_t near = (&way.x)[n.axis] < 0;
+                stack[left++] = n.first + 1 - near, stack[left++] = n.first + near;
                 continue;
             }
             for (uint32_t i = n.first; i < n.first + n.count; i++) {

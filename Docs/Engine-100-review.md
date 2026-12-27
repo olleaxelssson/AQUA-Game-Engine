@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 7 copied, 92 open, 1 skipped.
+**Now.** 8 copied, 91 open, 1 skipped.
 
 **Next action.** Integrate the batches of the three workers. Each open entry below has no result yet.
 
@@ -77,7 +77,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 65 | [Intel OSPRay](https://github.com/RenderKit/ospray) | `a74e267013` | Open |
 | 66 | [Simple Software Graphics Engine](https://github.com/Angelo1211/SoftwareRenderer) | `72413c7de8` | Open |
 | 67 | [Hybrid Rendering Engine](https://github.com/Angelo1211/HybridRenderingEngine) | `67a03045e7` | Open |
-| 68 | [pbrt-v4](https://github.com/mmp/pbrt-v4) | `b606ad9939` | Open |
+| 68 | [pbrt-v4](https://github.com/mmp/pbrt-v4) | `b606ad9939` | Copied, changed |
 | 69 | [Mitsuba 3](https://github.com/mitsuba-renderer/mitsuba3) | `a000d03bd0` | Open |
 | 70 | [Intrinsic](https://github.com/begla/Intrinsic) | `bbe988993d` | Open |
 | 71 | [Cycles](https://github.com/blender/cycles) | `7c48cb71e9` | Open |
@@ -152,6 +152,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 **Left out.** Bones that stretch and wind on springs.
 
 **Test.** `FeatureTests limbs`: an arm that hangs loose came 5 mm near the spine, and stays 38 mm away now. A limit of 20 degrees holds at 20.0. Not checked: a character with real hair or a cape, and a tail that goes through a thin part within one frame.
+
+**Commits.** `3b7e034`
 
 ### 6 · OGRE-Next
 
@@ -597,7 +599,19 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [mmp/pbrt-v4](https://github.com/mmp/pbrt-v4/tree/b606ad9939ba076952c99e3a1a3e0a5d10f37fd9) at `b606ad9939ba076952c99e3a1a3e0a5d10f37fd9`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** Apache License 2.0, Matt Pharr, Wenzel Jakob and Greg Humphreys. The sky data in `src/ext/skymodel` has a license of its own (BSD).
+
+**Read.** `src/pbrt/cpu/aggregates.cpp` (build and intersect), `src/pbrt/lightsamplers.cpp`, the list of `util/`.
+
+**Taken.** The split of `BVHAggregate::buildRecursive` by the surface area heuristic, and the order near child first of `BVHAggregate::Intersect`, in `Scenery::split` and `Scenery::cast` in `Runtime/src/bounce.cpp`. This is the tree of the light in rooms (the component RoomLight). It split in the middle before.
+
+**Measured.** A closed room with 260 spheres and rings, 4,608 points, best of 3, three runs each, on this computer with other work on it: 5023, 4947 and 4458 ms before, 2467, 2383 and 2190 ms after. The sum over all points is the same to six digits.
+
+**Left out.** Choosing lights by chance (`PowerLightSampler`, `BVHLightSampler`): the light in a room takes all lamps with the same rays each time, so it has no noise. Building in parallel: the light runs on a job already.
+
+**Test.** `FeatureTests rooms` passes as before. The measurement is not in the tests.
 
 ### 69 · Mitsuba 3
 
