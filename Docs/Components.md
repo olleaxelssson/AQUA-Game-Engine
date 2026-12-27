@@ -704,6 +704,7 @@ With one controller, it is for the second player, and the first one has the keys
 | Hurt, Checkpoint | Sends the player back, and sets the place to come back to. Also in 3D | Use them on a trigger |
 
 - All other components work too: Move for a lift, Switch and channels, CollectibleComponent for coins, Canvas for a score. Dynamic bodies stay in the plane. From above, nothing falls.
+- For a body with the shape of the picture, select the Sprite and set its shape in **Body and parent** to **Exact mesh** (Static only) or **Convex hull**. AQUA goes around the parts that are not clear. **Exact mesh** also follows dents, so one drawn picture can be the ground of a level. **Convex hull** fills dents, and works for bodies that move. Holes in the middle count as full. The body does not change with an animation.
 - For night or a cave, set `light` of **Camera2D** below 1, and add a **Lamp** to each object that shines. Set `range` of the Lamp. The view in the editor shows it at once. At most 16 lamps shine in one picture. Turn on `shadows` of the Lamp to let bodies stop its light. You see these shadows only while the game plays.
 - A slope goes over one tile, at 45 degrees when the tiles are square. A gentle slope goes over two tiles, at 27 degrees. The player cannot stand on a floor that is steeper than 50 degrees.
 - Ground of only one tile wide or high has no picture of its own: it shows the middle one, or the upper one. A tile with two open corners shows one of them.

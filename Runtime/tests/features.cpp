@@ -1341,6 +1341,42 @@ static void flatLevels() {
     CHECK(back && !told.sentBack() && told.checkpoint() && told.checkpoint()->x > 3.5f && told.checkpoint()->x < 5.5f)
 }
 // Plays the two games that a new 2D project can begin with, to the end.
+static void drawnBodies() {
+    // A picture of a hill with a dent: half of it is clear. Its body follows the picture, and a body that moves gets the hull.
+    Image image{64, 32, std::vector<uint8_t>(64 * 32 * 4, 255)};
+    for (int y = 0; y < 32; y++)
+        for (int x = 0; x < 64; x++) { // The surface is 24 pixels high at the sides and 8 in the dent. A lone pixel hangs above it.
+            const int top = x < 20 || x >= 44 ? 24 : 8;
+            image.pixels[size_t(y * 64 + x) * 4 + 3] = 31 - y < top || (x == 40 && y == 2) ? 255 : 0;
+        }
+    savePng(image, "feature-hill.png");
+    auto drawn = thing("Hill", {0, 0, 0}, {8, 4, 1}, Body::Fixed, {{"Sprite", {}}});
+    drawn.model = "@square", drawn.collider = Collider::Mesh, drawn.material.texture = "feature-hill.png";
+    const auto lines = pictureOutlines(drawn);
+    CHECK(lines.size() == 1 && lines[0].size() == 8) // Without the lone pixel.
+    auto level = flatLevel(Plane::Side);
+    level.objects = {drawn};
+    for (float x : {-3.f, 0.f, 3.f})
+        level.objects.push_back(ballOf({x, 4, 0}, .5f));
+    for (bool mirror : {false, true}) {
+        level.objects[0].components[0].values["flip_y"] = mirror;
+        Physics sim(level);
+        for (int i = 0; i < 120 * 4; i++)
+            sim.step(1 / 120.f);
+        std::cout << "balls on a drawn hill" << (mirror ? ", mirrored: " : ": ") << sim.pose(1).position.y << " " << sim.pose(2).position.y << " " << sim.pose(3).position.y << "\n";
+        for (int k : {1, 2, 3}) // Upside down, its flat side is up.
+            CHECK(std::abs(sim.pose(size_t(k)).position.y - (mirror ? 2.25f : k == 2 ? -.75f : 1.25f)) < .05f)
+    }
+    for (auto& o : level.objects)
+        o.collider = Collider::Hull;
+    level.objects[0].body = Body::Dynamic;
+    const auto hull = colliderEdges(level.objects[0]);
+    CHECK(!hull.empty() && std::ranges::all_of(hull, [](Vec3 p) { return std::abs(p.x) < 4.02f && std::abs(p.z) < .52f; }))
+    level.objects[0].material.texture = "absent.png"; // Then the shape of the model.
+    CHECK(pictureOutlines(level.objects[0]).empty())
+    (void)colliderEdges(level.objects[0]);
+    fs::remove("feature-hill.png");
+}
 static void flatGames(const fs::path& assets) {
     struct Way {
         float x, y;             // y: from above only.
@@ -4461,6 +4497,6 @@ int main(int argc, char** argv) { // The assets, then the names of the tests to 
         {"detailGroups", detailGroups}, {"particles", particles}, {"configurableJoints", configurableJoints}, {"ragdoll", [&] { ragdoll(assets); }},
         {"screens", screens}, {"speech", speech}, {"navigation", navigation}, {"leaps", leaps}, {"timeTrial", timeTrial}, {"brains", brains}, {"together", together}, {"scatters", scatters},
         {"cameras", cameras}, {"movies", movies}, {"fields", fields}, {"matches", matches}, {"matchFar", matchFar}, {"stories", stories}, {"words", words}, {"growth", growth},
-        {"bones", bones}, {"movingParts", movingParts}, {"flatLevels", flatLevels}, {"flatGames", [&] { flatGames(assets); }},
+        {"bones", bones}, {"movingParts", movingParts}, {"flatLevels", flatLevels}, {"drawnBodies", drawnBodies}, {"flatGames", [&] { flatGames(assets); }},
         {"inspection", inspection}, {"variables", variables}, {"solidParts", solidParts}, {"handShapes", handShapes}, {"voxels", voxels}, {"followers", [&] { followers(assets); }}});
 }

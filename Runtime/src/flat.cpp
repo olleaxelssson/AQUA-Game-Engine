@@ -2,6 +2,7 @@
 #include <bx/math.h>
 #include <engine/flat.hpp>
 #include <engine/math.hpp>
+#include <set>
 #include <sstream>
 namespace engine {
 // Two of these for a cell. Without the quote and the backslash, which a level file would double.
@@ -231,6 +232,94 @@ std::optional<float> hitPicture(const Object& o, const Component& c, Vec3 origin
         return std::max(std::abs(x), std::abs(y)) < TileMap::most * 2.f && TileMap(c.text).at(int(std::floor(x)), int(std::floor(y))) ? std::optional(t) : std::nullopt;
     const bool sheet = valueOf(c, "columns", 1) * valueOf(c, "rows", 1) > 1;
     return std::abs(x) <= (sheet ? .5f : .5f * valueOf(c, "repeat_x", 1)) && std::abs(y) <= (sheet ? .5f : .5f * valueOf(c, "repeat_y", 1)) ? std::optional(t) : std::nullopt;
+}
+// From Cocos2d-x, AutoPolygon::marchSquare, getSquareValue and rdp, MIT, (c) Ricardo Quesada, cocos2d-x.org, Zynga, Chukong and Xiamen Yaji. See Docs/Borrowed-code.md.
+using Outline = std::vector<std::array<int, 2>>;
+static Outline around(const std::vector<uint8_t>& solid, int width, int height, int x, int y) { // From the upper left corner of its first pixel.
+    const int fromX = x, fromY = y;
+    std::set<int> been9, been6; // Where two pixels touch by a corner only, the second time goes the other way.
+    Outline out;
+    int wasX = 0, wasY = 0;
+    do {
+        auto full = [&](int a, int b) { return a >= 0 && b >= 0 && a < width && b < height && solid[size_t(b) * size_t(width) + size_t(a)]; };
+        int stepX = 0, stepY = 0;
+        switch (full(x - 1, y - 1) + 2 * full(x, y - 1) + 4 * full(x - 1, y) + 8 * full(x, y)) {
+        case 1: case 5: case 13: stepY = -1; break;
+        case 8: case 10: case 11: stepY = 1; break;
+        case 4: case 12: case 14: stepX = -1; break;
+        case 2: case 3: case 7: stepX = 1; break;
+        case 9: stepY = been9.insert(y * (width + 1) + x).second ? -1 : 1; break;
+        case 6: stepX = been6.insert(y * (width + 1) + x).second ? 1 : -1; break;
+        default: return {};
+        }
+        x += stepX, y += stepY;
+        if (stepX == wasX && stepY == wasY)
+            out.back() = {x, y};
+        else
+            out.push_back({x, y});
+        wasX = stepX, wasY = stepY;
+    } while (x != fromX || y != fromY);
+    return out;
+}
+static void simplify(const Outline& all, size_t from, size_t to, float most, Outline& out) { // Adds the points after from, up to to.
+    const float ax = float(all[from][0]), ay = float(all[from][1]), wx = float(all[to][0]) - ax, wy = float(all[to][1]) - ay, whole = wx * wx + wy * wy;
+    size_t far_ = from;
+    float worst = most;
+    for (size_t i = from + 1; i < to; i++) {
+        const float px = float(all[i][0]) - ax, py = float(all[i][1]) - ay, t = whole > 0 ? std::clamp((px * wx + py * wy) / whole, 0.f, 1.f) : 0;
+        if (const float away = std::hypot(px - wx * t, py - wy * t); away > worst)
+            worst = away, far_ = i;
+    }
+    if (far_ == from)
+        return out.push_back(all[to]);
+    simplify(all, from, far_, most, out), simplify(all, far_, to, most, out);
+}
+std::vector<std::vector<Vec3>> pictureOutlines(const Object& o) {
+    std::vector<std::vector<Vec3>> out;
+    auto* c = findPicture(o);
+    if (!c || c->type != "Sprite" || o.material.texture.empty())
+        return out;
+    const int columns = std::max(1, int(valueOf(*c, "columns", 1))), rows = std::max(1, int(valueOf(*c, "rows", 1)));
+    if (columns * rows == 1 && std::max(valueOf(*c, "repeat_x", 1), valueOf(*c, "repeat_y", 1)) > 1)
+        return out;
+    Image image;
+    try {
+        image = readImage(o.material.texture);
+    } catch (const std::exception&) { // The renderer says that it is absent.
+        return out;
+    }
+    const int frame = std::clamp(int(valueOf(*c, "frame", 0)), 0, columns * rows - 1), width = image.width / columns, height = image.height / rows;
+    std::vector<uint8_t> solid(size_t(width) * size_t(height));
+    for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+            solid[size_t(y) * size_t(width) + size_t(x)] = image.pixels[(size_t(frame / columns * height + y) * size_t(image.width) + size_t(frame % columns * width + x)) * 4 + 3] > 127;
+    const float right = valueOf(*c, "flip_x", 0) > 0 ? -1.f : 1.f, up = valueOf(*c, "flip_y", 0) > 0 ? -1.f : 1.f;
+    std::vector<size_t> next;
+    for (size_t i = 0; i < solid.size(); i++) {
+        if (!solid[i])
+            continue;
+        const auto all = around(solid, width, height, int(i) % width, int(i) / width);
+        Outline few;
+        if (all.size() > 3)
+            simplify(all, 0, all.size() - 1, 1, few), few.push_back(all[0]);
+        if (few.size() > 2) {
+            auto& points = out.emplace_back();
+            for (auto& [x, y] : few)
+                points.push_back({(float(x) / float(width) - .5f) * right, (.5f - float(y) / float(height)) * up, 0});
+            if (right * up < 0)
+                std::ranges::reverse(points);
+        }
+        solid[i] = 0, next = {i}; // This part is done.
+        while (!next.empty()) {
+            const auto at = next.back();
+            next.pop_back();
+            const auto x = at % size_t(width);
+            for (auto [there, to] : {std::pair{x > 0, at - 1}, {x + 1 < size_t(width), at + 1}, {at >= size_t(width), at - size_t(width)}, {at + size_t(width) < solid.size(), at + size_t(width)}})
+                if (there && solid[to])
+                    solid[to] = 0, next.push_back(to);
+        }
+    }
+    return out;
 }
 Level flatLevel(Plane plane) {
     Level level;

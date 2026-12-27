@@ -42,6 +42,9 @@ float valueOf(const Component& component, const char* field, float otherwise);
 std::vector<Sprites> sprites(const Level& level, std::span<const Matrix> poses, const Camera& camera, float aspect, const std::set<size_t>& hidden = {});
 // Where a ray in the object's space goes through a picture, in lengths of the direction.
 std::optional<float> hitPicture(const Object& object, const Component& picture, Vec3 origin, Vec3 direction);
+// Around the parts of a Sprite's picture that are not clear, in the object's space, with what is solid at the left of the way.
+// Holes count as solid. None: a picture that is clear, repeats or cannot be read.
+std::vector<std::vector<Vec3>> pictureOutlines(const Object& object);
 Level flatLevel(Plane plane); // An empty one, for a new scene: no lamp and no shadows.
 // How the player of a 2D level moves: the values of the level's Player2D component, or their defaults.
 class FlatPlayer {

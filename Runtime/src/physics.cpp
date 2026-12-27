@@ -306,6 +306,20 @@ JPH::RefConst<JPH::Shape> primaryShape(const Object& o, const Level* level = nul
             all.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), made(JPH::ConvexHullShapeSettings(points, .01f), o));
         return all.mSubShapes.size() == 1 ? JPH::RefConst<JPH::Shape>(all.mSubShapes[0].mShapePtr) : made(all, o);
     }
+    if (kind == Collider::Hull || kind == Collider::Mesh)
+        if (const auto outlines = pictureOutlines(o); !outlines.empty()) { // A Sprite: as its picture, and as deep as the object.
+            JPH::Array<JPH::Vec3> points;
+            std::vector<LitVertex> walls;
+            for (auto& line : outlines)
+                for (size_t k = 0; k < line.size(); k++) {
+                    const Vec3 a = line[k], b = line[(k + 1) % line.size()], out = unit(Vec3{b.y - a.y, a.x - b.x, 0});
+                    const Vec3 corners[]{{a.x, a.y, -.5f}, {b.x, b.y, -.5f}, {b.x, b.y, .5f}, {a.x, a.y, .5f}};
+                    points.push_back(j(corners[0]) * scale), points.push_back(j(corners[3]) * scale);
+                    for (int n : {0, 1, 2, 0, 2, 3})
+                        walls.push_back({.pos = {corners[n].x, corners[n].y, corners[n].z}, .normal = {out.x, out.y, out.z}});
+                }
+            return kind == Collider::Mesh ? meshOf(walls, scale) : made(JPH::ConvexHullShapeSettings(points, .01f), o);
+        }
     auto vertices = readModel(o.model);
     if (kind == Collider::Hull) {
         JPH::Array<JPH::Vec3> points;
@@ -359,7 +373,13 @@ struct SharedShapes {
         if (o.model.empty() || (o.collider == Collider::Parts && below()) || o.terrain || o.customShape || !o.colliders.empty() || findComponent(o, "Tiles") || followsPath(o))
             return shapeFor(o, &level, at);
         const auto s = o.transform.scale;
-        auto& shape = known[{o.model, o.collider, s.x, s.y, s.z}];
+        auto name = o.model;
+        if (auto* c = findComponent(o, "Sprite"); c && (o.collider == Collider::Hull || o.collider == Collider::Mesh)) { // By its picture.
+            name += "|" + o.material.texture;
+            for (auto* field : {"columns", "rows", "frame", "flip_x", "flip_y", "repeat_x", "repeat_y"})
+                name += "|" + std::to_string(int(valueOf(*c, field, -1)));
+        }
+        auto& shape = known[{name, o.collider, s.x, s.y, s.z}];
         if (!shape)
             shape = shapeFor(o, &level, at);
         return shape;

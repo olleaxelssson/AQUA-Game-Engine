@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 13 copied, 76 open, 11 skipped.
+**Now.** 14 copied, 75 open, 11 skipped.
 
 **Next action.** Integrate the batches of the three workers. Each open entry below has no result yet.
 
@@ -25,7 +25,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 13 | [MxEngine](https://github.com/ASC-Community/MxEngine) | `599eb5f4e5` | Skipped |
 | 14 | [Overload](https://github.com/Overload-Technologies/Overload) | `26efaa5dc9` | Open |
 | 15 | [Torque 2D](https://github.com/GarageGames/Torque2D) | `72c8891f19` | Open |
-| 16 | [Cocos2d-x](https://github.com/cocos2d/cocos2d-x) | `7a5282a301` | Open |
+| 16 | [Cocos2d-x](https://github.com/cocos2d/cocos2d-x) | `7a5282a301` | Copied, changed |
 | 17 | [Axmol](https://github.com/axmolengine/axmol) | `bed2d3554b` | Copied, changed |
 | 18 | [GamePlay3D](https://github.com/gameplay3d/gameplay) | `70c90a49df` | Open |
 | 19 | [Magnum](https://github.com/mosra/magnum) | `b45274c9da` | Skipped |
@@ -283,7 +283,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [cocos2d/cocos2d-x](https://github.com/cocos2d/cocos2d-x/tree/7a5282a301a13e467bdcc3466d3cd3883862aadf) at `7a5282a301a13e467bdcc3466d3cd3883862aadf`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** MIT, (c) Ricardo Quesada, cocos2d-x.org, Zynga, Chukong and Xiamen Yaji.
+
+**Read.** `CCAutoPolygon.cpp`: `trace`, `getSquareValue`, `marchSquare`, `rdp`, `reduce`, `expand`, `triangulate`; `CCProgressTimer.cpp`, `CCTweenFunction.cpp`.
+
+**Taken.** The walk around the parts of a picture that are not clear, and the way to fewer points: `pictureOutlines` in `Runtime/src/flat.cpp`. A **Sprite** with the shape **Exact mesh** or **Convex hull** now has the body of its picture. Before, it had the flat square.
+
+**Left out.** `expand` and `triangulate`: they need Clipper and poly2tri, and a body needs no triangles. The round progress bar: Image has no such look yet, a later candidate. The easing: AQUA has it.
+
+**Test.** `FeatureTests`: balls lie on both sides of a drawn hill and in its dent, within 5 cm, also when the Sprite is mirrored. A lone pixel gives no body, and an absent picture gives the old shape. The tests ran on the tree with all changes of this batch, not on each commit.
 
 ### 17 · Axmol
 
@@ -300,6 +310,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 **Left out.** Turned and mirrored pictures: a menu has none. The reader for the lines in `.9.png` files: one number does it here. The reader for TMX: taken from Urho3D, see 10. The easing: AQUA has it.
 
 **Test.** `FeatureTests`: a frame of 400 x 100 from a picture of 32 x 16 has nine parts that fill it without a gap, with corners of 4. A box that is too narrow has two halves. `TestInterface.ps1` passes. A picture of 48 x 48 with border 16 was looked at in the editor on Direct3D 11: the corners stay round and in place. At their edge a pixel of a corner can smear a little into the stretched side. The tests ran on the tree with all changes of this batch, not on each commit.
+
+**Commits.** `f07e3d1`
 
 ### 18 · GamePlay3D
 
