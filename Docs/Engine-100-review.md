@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 25 copied, 3 design only, 28 open, 44 skipped.
+**Now.** 26 copied, 3 design only, 27 open, 44 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -54,7 +54,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 42 | [FlexEngine](https://github.com/ajweeks/FlexEngine) | `03aab46224` | Copied, changed |
 | 43 | [FOnline](https://github.com/cvet/fonline) | `f0d5a3da76` | Skipped |
 | 44 | [XLE](https://github.com/xlgames-inc/XLE) | `69cc4f2aa4` | Skipped |
-| 45 | [ÖbEngine](https://github.com/ObEngine/ObEngine) | `932ad92df7` | Open |
+| 45 | [ÖbEngine](https://github.com/ObEngine/ObEngine) | `932ad92df7` | Copied, changed |
 | 46 | [Thunder Engine](https://github.com/thunder-engine/thunder) | `5b58859ff6` | Skipped |
 | 47 | [NcEngine](https://github.com/NcStudios/NcEngine) | `be32e08ae7` | Skipped |
 | 48 | [Yave](https://github.com/gan74/Yave) | `702171e816` | Copied, changed |
@@ -723,7 +723,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [ObEngine/ObEngine](https://github.com/ObEngine/ObEngine/tree/932ad92df724caf202c0cf89d1f6dd393c1ff192) at `932ad92df724caf202c0cf89d1f6dd393c1ff192`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** MIT, (c) 2016-2021 ObEngine. The file has no header of its own.
+
+**Read.** `src/Core/Graphics/Color.cpp`, `src/Core/Graphics/NinePatch.cpp`, `src/Core/System/MountablePath.cpp`, `Path.cpp`, `Cursor.cpp`, `src/Core/Utils/MathUtils.cpp`, `StringUtils.cpp`, `src/Core/Input/InputButtonMonitor.cpp`.
+
+**Taken.** The table of color names and the reading of a name or `#rgb`, as `readColor`. A color field takes them when you paste. Before, only `#rrggbb` and three numbers worked.
+
+**Left out.** Pictures with nine parts: AQUA has none, but no part of its menus asks for one yet. Paths with mounts: they need a second way to find files. Cursor: see Yave.
+
+**Test.** `FeatureTests` `colors`: names in any case, both short and long numbers, and nine wrong texts. The right-click menu in the editor was not run for it: it calls the same function.
 
 ### 46 · Thunder Engine
 
@@ -796,6 +806,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 **Left out.** The thread that waits for a fault from the start of the program and its fixed memory: AQUA makes the thread at the fault. This is weaker when no memory is left. It would be a second system for the same task.
 
 **Test.** `TestRecovery.ps1`: three AQUA that crash at the same time leave three texts and three dumps. The program before the change did not pass: one of the three did not end in time. Why it hung was not found out. The dump that fails was not made to happen.
+
+**Commits.** `0cba55d`
 
 ### 51 · Echo Engine
 

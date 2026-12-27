@@ -207,11 +207,9 @@
             return text;
         if (like.index() == 0)
             return text == "on" || text == "true" || text == "1" ? std::optional<FieldValue>(true) : text == "off" || text == "false" || text == "0" ? std::optional<FieldValue>(false) : std::nullopt;
-        if (like.index() == 4 && text.size() == 7 && text[0] == '#') {
-            unsigned rgb = 0;
-            const auto [next, problem] = std::from_chars(text.data() + 1, text.data() + 7, rgb, 16);
-            return problem == std::errc{} && next == text.data() + 7 ? std::optional<FieldValue>(Color{rgb}) : std::nullopt;
-        }
+        if (like.index() == 4)
+            if (const auto rgb = readColor(text))
+                return Color{*rgb};
         const auto n = numbers(like.index() >= 3 ? 3 : 1);
         if (!n)
             return {};

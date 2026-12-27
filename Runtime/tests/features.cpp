@@ -4636,6 +4636,12 @@ static void stlFiles() {
     }
     CHECK(previewLevel(root / "words.stl").objects.size() == 1 && assetFolder("a.STL") == "Models")
 }
+static void colors() {
+    CHECK(readColor("tomato") == 0xff6347u && readColor("DarkSlateGray") == 0x2f4f4fu && readColor("black") == 0u)
+    CHECK(readColor("#15BDD2") == 0x15bdd2u && readColor("#f80") == 0xff8800u && readColor("#000") == 0u)
+    for (auto text : {"", "#", "#12345", "#12345g", "#-12", "#ff", "15bdd2", "tomat", "#1234567"})
+        CHECK(!readColor(text))
+}
 static void sums() {
     auto is = [](const char* text, double want) {
         const auto got = calculate(text);
@@ -4656,7 +4662,7 @@ int main(int argc, char** argv) { // The assets, then the names of the tests to 
         {"waterClothAndWheels", waterClothAndWheels}, {"viewsAndLooks", viewsAndLooks}, {"physicsMaterials", physicsMaterials},
         {"detailGroups", detailGroups}, {"particles", particles}, {"configurableJoints", configurableJoints}, {"ragdoll", [&] { ragdoll(assets); }},
         {"screens", screens}, {"speech", speech}, {"navigation", navigation}, {"leaps", leaps}, {"timeTrial", timeTrial}, {"brains", brains}, {"together", together}, {"scatters", scatters},
-        {"stlFiles", stlFiles}, {"sums", sums}, {"searching", searching}, {"cameras", cameras}, {"movies", movies}, {"fields", fields}, {"matches", matches}, {"matchFar", matchFar}, {"stories", stories}, {"words", words}, {"growth", growth},
+        {"colors", colors}, {"stlFiles", stlFiles}, {"sums", sums}, {"searching", searching}, {"cameras", cameras}, {"movies", movies}, {"fields", fields}, {"matches", matches}, {"matchFar", matchFar}, {"stories", stories}, {"words", words}, {"growth", growth},
         {"bones", bones}, {"movingParts", movingParts}, {"flatLevels", flatLevels}, {"drawnBodies", drawnBodies}, {"swings", swings}, {"tiledMaps", tiledMaps}, {"flatGames", [&] { flatGames(assets); }},
         {"inspection", inspection}, {"variables", variables}, {"solidParts", solidParts}, {"handShapes", handShapes}, {"voxels", voxels}, {"followers", [&] { followers(assets); }}});
 }
