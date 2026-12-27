@@ -369,15 +369,38 @@ struct Player2D : Behaviour {
 };
 struct Camera2D : Behaviour {
     FlatView view;
-    Vec3 offset;
+    Vec3 offset, part, spot; // The spot is where the view goes. With a box, it stays until the object leaves the box.
     float smooth, size;
+    int way;
     bool all;
     explicit Camera2D(const Component& c) {
         auto get = [&](const char* name) { return c.values.at(name); };
         view = {{}, get("size"), get("left"), get("right"), get("bottom"), get("top"), {get("red"), get("green"), get("blue")}, get("light")};
         offset = {get("offset_x"), get("offset_y"), 0}, smooth = get("smooth"), size = view.size, all = get("everyone") > 0;
+        way = int(get("way")), part = {get("part_x"), get("part_y"), 0};
     }
-    void start() override { view.at = world->position(self) + offset, world->look(view); }
+    // From olcUTIL_Camera2D.h 1.01, EdgeMove, FixedScreens and SlideScreens, OLC-3 license, Copyright 2018 - 2025 OneLoneCoder.com.
+    // Changed: screens start at the edges of the level and go below 0 too. See Docs/Borrowed-code.md.
+    Vec3 target(Vec3 to) const {
+        if (way == 1) {
+            const Vec3 most{part.x > 0 ? part.x : size / 4, part.y > 0 ? part.y : size / 4, 0}, over = to - spot;
+            Vec3 at = spot;
+            if (over.x > most.x) at.x += over.x - most.x;
+            if (over.x < -most.x) at.x += over.x + most.x;
+            if (over.y > most.y) at.y += over.y - most.y;
+            if (over.y < -most.y) at.y += over.y + most.y;
+            return at;
+        }
+        if (way == 2) {
+            const Vec3 screen{part.x > 0 ? part.x : size * 16 / 9, part.y > 0 ? part.y : size, 0}, from{view.right > view.left ? view.left : 0, view.top > view.bottom ? view.bottom : 0, 0};
+            return {(std::floor((to.x - from.x) / screen.x) + .5f) * screen.x + from.x, (std::floor((to.y - from.y) / screen.y) + .5f) * screen.y + from.y, 0};
+        }
+        return to;
+    }
+    void start() override {
+        spot = world->position(self) + offset;
+        view.at = spot = target(spot), world->look(view);
+    }
     void update(float dt) override {
         auto to = world->position(self);
         float high = size;
@@ -388,12 +411,13 @@ struct Camera2D : Behaviour {
             to = (low + top) * .5f;
             high = std::clamp(std::max(top.y - low.y, (top.x - low.x) * 9 / 16) + size / 2, size, 500.f); // For a picture of 16 to 9. A quarter of the usual size stays free on each side.
         }
-        const float part = smooth > 0 ? approach(1 / smooth, dt) : 1.f;
-        view.at = mix(view.at, to + offset, part), view.size += (high - view.size) * part;
+        const float step = smooth > 0 ? approach(1 / smooth, dt) : 1.f;
+        spot = target(to + offset);
+        view.at = mix(view.at, spot, step), view.size += (high - view.size) * step;
         world->look(view);
     }
     std::vector<float> save() const override { return {view.at.x, view.at.y}; }
-    void load(const std::vector<float>& v) override { view.at.x = v.at(0), view.at.y = v.at(1), world->look(view); }
+    void load(const std::vector<float>& v) override { view.at.x = v.at(0), view.at.y = v.at(1), spot = view.at, world->look(view); }
 };
 struct Parallax : Behaviour {
     float x, y;
@@ -473,7 +497,10 @@ std::vector<ComponentType> flatTypes() {
           {"bottom", 0, -1e5f, 1e5f, false, "Not used while top is not more than bottom"}, {"top", 0, -1e5f, 1e5f, false, ""},
           {"red", .42f, 0, 1, false, "Behind everything"}, {"green", .68f, 0, 1, false, ""}, {"blue", .92f, 0, 1, false, ""},
           {"light", 1, 0, 1, false, "1: day. Less: darker, and the objects with a Lamp shine"},
-          {"everyone", 0, 0, 1, true, "With more players: it shows all of them, and more of the level when they are far apart"}},
+          {"everyone", 0, 0, 1, true, "With more players: it shows all of them, and more of the level when they are far apart"},
+          {"way", 0, 0, 2, true, "How it follows. In a box: it stays while the object is near its middle. Screen by screen: for rooms and puzzles", "All the time\0When it leaves a box\0Screen by screen\0"},
+          {"part_x", 0, 0, 1000, false, "Meters. For a box: how far the object goes from its middle. For screens: how wide one is. 0: a size that fits"},
+          {"part_y", 0, 0, 1000, false, "The same for up and down"}},
          Needs::Nothing,
          makeBehaviour<Camera2D>},
         {"Parallax",

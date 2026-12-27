@@ -1174,6 +1174,28 @@ static void flatLevels() {
     game.go(900, 1);
     CHECK(body->feet().x < 15 && body->feet().x > 9) // The wall holds the player, and the box the player pushes.
 
+    // Screen by screen, also left of 0, and a box that the player pushes along.
+    auto wide = flatLevel(Plane::Side);
+    wide.objects.push_back(thing("Floor", {0, -.5f, 0}, {90, 1, 1}, Body::Fixed));
+    auto seen = [&](Component eye, float way) {
+        auto now = wide;
+        now.objects.push_back(holder("Player", {{"Player2D"}, std::move(eye)}, {3, .5f, 0}));
+        FlatGame walk(now, {3, 0, 0});
+        walk.go(120, way);
+        return std::pair{walk.parts.look().at, walk.body->feet().x};
+    };
+    const float across = 160 / 9.f;
+    for (float way : {-1.f, 0.f, 1.f}) {
+        const auto [at, feet_x] = seen({"Camera2D", {{"size", 10}, {"way", 2}, {"smooth", 0}}}, way);
+        CHECK(std::abs(at.x - (std::floor(feet_x / across) + .5f) * across) < .01f && std::abs(at.y - 5) < .01f && (way >= 0 || at.x < 0))
+        const auto [edge, x] = seen({"Camera2D", {{"size", 10}, {"way", 1}, {"part_x", 2}, {"smooth", 0}}}, way);
+        CHECK(std::abs(x - edge.x - way * 2) < .02f)
+    }
+    {
+        const auto [at, x] = seen({"Camera2D", {{"size", 10}, {"way", 2}, {"smooth", 0}, {"left", 1}, {"right", 90}, {"part_x", 4}}}, 1);
+        CHECK(std::abs(at.x - (std::floor((x - 1) / 4) * 4 + 3)) < .01f)
+    }
+
     FlatGame over(make(Plane::Above), {3, 2, 0});
     over.go(120, 0, 1, true, true);
     CHECK(over.body->feet().y > 5 && std::abs(over.body->feet().x - 3) < .01f && std::abs(over.sim.matrices()[2].m[13] - 3) < .01f) // Nothing falls.

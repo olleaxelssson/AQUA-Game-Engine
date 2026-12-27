@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 4 copied, 96 open.
+**Now.** 5 copied, 95 open.
 
 **Next action.** Integrate the batches of the three workers. Each open entry below has no result yet.
 
@@ -62,7 +62,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 50 | [MoerEngine](https://github.com/NJUCG/MoerEngine) | `ff9cb79a79` | Open |
 | 51 | [Echo Engine](https://github.com/timi-liuliang/echo) | `ad6a6bcd5a` | Open |
 | 52 | [StereoKit](https://github.com/StereoKit/StereoKit) | `422752b4b2` | Open |
-| 53 | [olcPixelGameEngine](https://github.com/OneLoneCoder/olcPixelGameEngine) | `257469ce0e` | Open |
+| 53 | [olcPixelGameEngine](https://github.com/OneLoneCoder/olcPixelGameEngine) | `257469ce0e` | Copied, changed |
 | 54 | [LÖVE](https://github.com/love2d/love) | `cd273035e9` | Open |
 | 55 | [Fling Engine](https://github.com/flingengine/FlingEngine) | `aacc9cbe19` | Open |
 | 56 | [Supernova Engine](https://github.com/skaarj1989/SupernovaEngine) | `ed04baf18e` | Open |
@@ -441,7 +441,19 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [OneLoneCoder/olcPixelGameEngine](https://github.com/OneLoneCoder/olcPixelGameEngine/tree/257469ce0ed7342034f865c7eec6cea0c87aea75) at `257469ce0ed7342034f865c7eec6cea0c87aea75`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** OLC-3 (three clauses like BSD), OneLoneCoder.com. The file has the license and the copyright in its header.
+
+**Read.** `utilities/olcUTIL_Camera2D.h` (whole), `olcPixelGameEngine.h` (sprites, layers, decals), the lists of `extensions/` and `utilities/`.
+
+**Taken.** The ways EdgeMove, FixedScreens and SlideScreens of the camera run in `Camera2D::target` in `Runtime/src/flat.cpp`. The component **Camera2D** has the setting `way`: all the time, when the object leaves a box, or screen by screen. `smooth` makes the slide, at 0 it jumps. AQUA could only follow all the time.
+
+**Changed.** The original cuts numbers toward zero, so the screens left of 0 and below 0 were wrong. Here they are rounded down. Screens start at the edges `left` and `bottom` when those are used.
+
+**Left out.** Drawing to the screen by pixel, the sound extension and the window: AQUA has bgfx, its own mixer and its own window.
+
+**Test.** `FeatureTests flatLevels`: a player walks left, stands and walks right, and the view is on the right screen each time, or two meters behind with a box. `TestFeatures.ps1`: all 24 example levels, in AQUA and exported, on Direct3D 11, Vulkan and OpenGL.
 
 ### 54 · LÖVE
 
@@ -500,6 +512,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 **Left out.** The operations that are kept to apply the steps again to a moved mesh, and the triangles at the end: a shape by hand keeps faces with four corners. Loop subdivision: it is for triangles only. Dual quaternion skinning: open, a second look comes with the rendering entries.
 
 **Test.** `FeatureTests handShapes`: the numbers of corners and faces, exact places after one step, and the volume after three steps against an own calculation in Python (2.66462). An open box keeps its rim. Fifty random shapes stay closed. `TestShapes.ps1` presses the button twice and finds 96 faces in the saved level.
+
+**Commits.** `36aed38`
 
 ### 62 · pmtech
 

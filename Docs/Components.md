@@ -697,7 +697,7 @@ With one controller, it is for the second player, and the first one has the keys
 | Tiles | A painted map | `layer`, `columns`, `rows`, `opacity`, `smooth`. `rises` and `falls`: the pictures that are slopes, or -1. `gentle_rises` and `gentle_falls`: the left one of two pictures that are one slope. `edges`: the upper left picture of the 3 x 3 with edges, or -1. `corners`: the upper left picture of the 2 x 2 around a hole |
 | OneWay | A floor to jump through from below. Also in 3D, without the way down | None. For a Static object, also with Tiles |
 | Player2D | The player | `speed`, `run`, `jump` in meters, `jumps` (2 for a double jump), `gravity`, `width`, `height` |
-| Camera2D | The view follows this object | `size` in meters, `smooth`, `left`, `right`, `bottom` and `top` as edges, `everyone`: zooms out until all players are in the picture, `light` (1 is day), and the color behind everything |
+| Camera2D | The view follows this object | `size` in meters, `smooth`, `left`, `right`, `bottom` and `top` as edges, `everyone`: zooms out until all players are in the picture, `way`: all the time, when the object leaves a box, or screen by screen, `part_x` and `part_y`: the size of the box or of a screen, `light` (1 is day), and the color behind everything |
 | Parallax | Moves with the view, like far hills | `x` and `y`: 0 stays, 1 goes along |
 | Hurt, Checkpoint | Sends the player back, and sets the place to come back to. Also in 3D | Use them on a trigger |
 
