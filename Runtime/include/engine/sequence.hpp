@@ -10,7 +10,17 @@
 //   mark 5 tove at 0 0 9 face 0 play walk it walks from the earlier mark and arrives here at 5
 //   say 1.5 4 Tove Words until the end of the line
 //   event 7 door
+//
+// A camera can hold on to an object, or to Player: watch keeps the eye still and looks at it, follow goes along with it, and ride also
+// turns with it. Then look, and for the last two eye, count from the object. blur is for what is nearer or farther than the look point.
+//   shot 9 eye 0 2 -5 look 0 1 0 fov 50 blur 0.6 follow "Red car"
+//
+// A film of recorded play (playtest.hpp) begins with the file and the second of it. It has cameras, words and fades, but no marks or events:
+//   play 3.5 "Playtests/Jump.play"
+//   figure "Man"                  this object of the scene shows where the player is
+//   speed 2 0.25                  from 2 s on the play goes at a quarter of its speed. 0: it stands still
 #include <engine/math.hpp>
+#include <functional>
 #include <map>
 #include <string>
 namespace engine {
@@ -34,10 +44,12 @@ class Sequence {
         const Line* line = nullptr;
         float black = 0;
         int shot = -1;
+        float blur = 0; // Of what is not at Camera::target. See PostSettings::blur.
     };
     static Sequence load(const std::filesystem::path& file);
     static Sequence parse(const std::string& text, const std::string& file = "sequence");
-    Frame sample(float time) const;
+    using Place = std::function<std::optional<Matrix>(const std::string&)>; // Where an object is now. Nothing: there is none.
+    Frame sample(float time, const Place& place = {}) const;
     // Events with from < time <= to. Pass a negative `from` for the first step so that events at 0 count.
     std::vector<std::string> events(float from, float to) const;
     float length() const { return end; }
@@ -48,6 +60,11 @@ class Sequence {
         bool cut; // shot, not move.
         Vec3 eye, look;
         float fov;
+        float blur = 0;
+        enum Hold : uint8_t { Free, Watch, Follow, Ride } hold = Free;
+        std::string on{}; // The object.
+        // The two points in the world while the object is there, and back.
+        void place(const Matrix& object), unplace(const Matrix& object);
     };
     struct Mark {
         float time;
@@ -56,6 +73,11 @@ class Sequence {
         std::string clip;
     };
     float end = 0;
+    std::string play, figure; // Not empty: a film of this recording, from the folder of the project.
+    float from = 0;           // The second of the recording at the start.
+    std::vector<std::pair<float, float>> speeds;
+    static constexpr float fastest = 8;
+    double played(float time) const; // The second of the recording at this time.
     std::vector<View> views;
     std::map<std::string, std::vector<Mark>> marks;
     std::vector<Line> lines;

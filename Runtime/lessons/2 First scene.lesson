@@ -1,0 +1,60 @@
+lesson First scene
+about A floor, a ball that falls, and how to save
+level Levels/Main.level
+
+step Add a box
+text This scene is empty, and it becomes your game. Right-click below the list in the Hierarchy. Select 3D object, and then Box.
+do right:below the rows|3D object|+ Box
+check has "Box"
+
+step Give it a name
+text The Inspector at the right shows the object. Click the name at its top and write Floor. Press Enter.
+do object name|key:ctrl+A|type:Floor
+check has "Floor"
+
+step Make it wide
+text Ctrl+click the first number of Scale and write 20. Do the same with the third number.
+do ctrl:ScaleX|type:20|ctrl:ScaleZ|type:20
+check value "Floor" scale x > 19
+check value "Floor" scale z > 19
+
+step Put it lower
+text The second number of Position is the height. Make it -0.5. Then the top of the floor is at 0.
+do ctrl:PositionY|type:-0.5
+check value "Floor" position y < -0.4
+check value "Floor" position y > -0.6
+
+step Make it solid
+text Things fall through an object without a body. Click Add component at the bottom of the Inspector. Write static, and select Static collider.
+do add component|text:static|type: collider
+check value "Floor" body is > 0
+
+step Add a ball
+text Right-click below the list again. Select 3D object, and then Sphere.
+do right:below the rows|3D object|+ Sphere
+check has "Sphere"
+
+step Lift it
+text Make the second number of its Position 4.
+do ctrl:PositionY|type:4
+check value "Sphere" position y > 3
+
+step Let it fall
+text Click Add component, write rigid, and select Rigid body.
+do add component|text:rigid|type: body
+check value "Sphere" body is > 1
+
+step Save
+text Click Save, or press Ctrl+S. A star beside the name of the scene means that something is not saved.
+do Save
+check is saved
+
+step Play
+text Click Play and look at the ball.
+do Play
+check is playing
+
+step Stop
+text Click Stop. The ball is up again.
+do Play
+check not playing

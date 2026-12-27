@@ -48,7 +48,7 @@ Players can choose other keys in the menu, under **Controls**. The game saves th
 
 **Play together** is in the menu of a level with SecondPlayer, see [below](#play-together-over-a-network).
 
-**Settings** has the sound with one slider each for music, effects and voices, the speed of the mouse, the field of view, the vibration of the controller, the quality, the size of the textures (see [Textures.md](Textures.md)), the screen's rate and full screen. **Easier to see and play** has larger texts (up to 175 %), larger subtitles (up to twice as large again), how dark it is behind them, less camera shake, other colors for those who do not see red, green or blue well, and one press in place of holding the key to run, aim and crouch. Motion blur can go off too. The game saves them in `Settings.txt`, in the same folder. **Quality: Low** has no ambient occlusion, no bloom and no smoothing, and shows distant models with fewer triangles.
+**Settings** has the sound with one slider each for music, effects and voices, speakers or headphones (**Listen with**), the speed of the mouse, the field of view, the vibration of the controller, the quality, the size of the textures (see [Textures.md](Textures.md)), the screen's rate and full screen. **Easier to see and play** has larger texts (up to 175 %), larger subtitles (up to twice as large again), how dark it is behind them, less camera shake, other colors for those who do not see red, green or blue well, and one press in place of holding the key to run, aim and crouch. Motion blur can go off too. The game saves them in `Settings.txt`, in the same folder. **Quality: Low** has no ambient occlusion, no bloom and no smoothing, and shows distant models with fewer triangles.
 
 **Graphics** in **Settings** has seventeen effects with four levels each: procedural noise, normal maps, roughness maps, ambient occlusion, soft shadows, subsurface scattering, water reflections, water caustics, rim light, volumetric fog, bloom, tone mapping, procedural sky, clouds, sharpness, god rays and point lights. A level only has an effect where the scene uses it: an effect that the level or **Quality: Low** turns off stays off. **Graphics API** selects Direct3D 11, Vulkan, OpenGL or Direct3D 12 for the next start. If the computer does not have it, the game uses another one that works.
 
@@ -136,7 +136,8 @@ AQUA makes MP4 files with 60 pictures a second and sound. The movie is not made 
 
 - **Developer > Recorded play**: **Movie of the scene**, or **Movie** beside a recording. Select the size and the seconds there.
 - In the cutscene window, the camera button **Movie** makes one of the saved cutscene.
-- The command is `movie <seconds> [recording]`.
+- A film shows recorded play from other sides, also slower: see **Film recorded play** in [Studio-developer.md](Studio-developer.md).
+- The commands are `movie <seconds> [recording]` and `movie <file.sequence>`.
 - The file is `Movies/<name>.mp4` in the project.
 - Save the scene and the cutscene first. The movie is of the files.
 - It needs the media parts of Windows. Windows editions with an N in the name do not have them at the start.

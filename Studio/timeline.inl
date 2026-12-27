@@ -1,5 +1,5 @@
     // Cutscene editor for .sequence files (engine/sequence.hpp): a timeline, a preview and the camera's path.
-    enum class Track { None, View, Mark, Line, Fade, Cue };
+    enum class Track { None, View, Mark, Line, Fade, Cue, Speed };
     struct CutKey { // One entry of the timeline.
         Track track = Track::None;
         std::string actor; // For marks.
@@ -27,7 +27,7 @@
         cutSaved = std::move(saved);
         cutUndo.clear(), cutRedo.clear();
         cutBefore.reset();
-        cutKey = {}, cutMore.clear();
+        cutKey = {}, cutMore.clear(), cutTakeShown = false;
         cutTime = 0;
         cutPlaying = false;
         cutOpen = true;
@@ -106,6 +106,7 @@
         case Track::Line: return &in.lines.at(k.index).start;
         case Track::Fade: return &in.fades.at(k.index).first;
         case Track::Cue: return &in.cues.at(k.index).first;
+        case Track::Speed: return &in.speeds.at(k.index).first;
         default: return nullptr;
         }
     }
@@ -132,6 +133,7 @@
                 cutMore.clear();
             cutKey = key;
         }
+        cutTakeShown = false;
     }
     void copyKeys() {
         const auto all = cutKeys();
@@ -146,11 +148,16 @@
             case Track::Line: cutCopied.lines.push_back(c.lines[k.index]); break;
             case Track::Fade: cutCopied.fades.push_back(c.fades[k.index]); break;
             case Track::Cue: cutCopied.cues.push_back(c.cues[k.index]); break;
+            case Track::Speed: cutCopied.speeds.push_back(c.speeds[k.index]); break;
             default: break;
             }
         message = std::format("Copied {} cutscene entr{}", all.size(), all.size() == 1 ? "y" : "ies");
     }
     void pasteKeys() { // The first one goes to the playhead. A cutscene that is too short gets longer.
+        if (cut->play.empty() ? !cutCopied.speeds.empty() : !cutCopied.marks.empty() || !cutCopied.cues.empty()) {
+            message = "A film of recorded play has speeds, and other cutscenes have marks and events";
+            return;
+        }
         std::vector<CutKey> fresh;
         const Sequence old = *cut;
         auto add = [&](Track track, const std::string& actor, auto& to, const auto& from) {
@@ -160,6 +167,7 @@
         add(Track::View, "", cut->views, cutCopied.views);
         for (auto& [actor, list] : cutCopied.marks)
             add(Track::Mark, actor, cut->marks[actor], list);
+        add(Track::Speed, "", cut->speeds, cutCopied.speeds);
         add(Track::Line, "", cut->lines, cutCopied.lines);
         add(Track::Fade, "", cut->fades, cutCopied.fades);
         add(Track::Cue, "", cut->cues, cutCopied.cues);
@@ -192,6 +200,7 @@
             case Track::Line: order(cut->lines, [](auto& l) { return l.start; }); break;
             case Track::Fade: order(cut->fades, [](auto& f) { return f.first; }); break;
             case Track::Cue: order(cut->cues, [](auto& c) { return c.first; }); break;
+            case Track::Speed: order(cut->speeds, [](auto& c) { return c.first; }); break;
             default: break;
             }
         };
@@ -204,7 +213,7 @@
     void addKey(Track track) {
         cutHistory(*cut);
         auto& c = *cut;
-        cutKey = {track, "", 0}, cutMore.clear();
+        cutKey = {track, "", 0}, cutMore.clear(), cutTakeShown = false;
         float t = std::round(cutTime * 100) / 100;
         auto push = [&](auto& list, auto entry) {
             list.push_back(std::move(entry));
@@ -226,6 +235,7 @@
         case Track::Line: push(c.lines, Sequence::Line{t, std::min(2.f, std::max(.1f, c.end - t)), "Speaker", "New line"}); break;
         case Track::Fade: push(c.fades, std::pair{t, c.sample(t).black}); break;
         case Track::Cue: push(c.cues, std::pair{t, std::string("event")}); break;
+        case Track::Speed: push(c.speeds, std::pair{t, .25f}); break;
         default: break;
         }
         settle();
@@ -244,6 +254,7 @@
             case Track::Line: drop(cut->lines); break;
             case Track::Fade: drop(cut->fades); break;
             case Track::Cue: drop(cut->cues); break;
+            case Track::Speed: drop(cut->speeds); break;
             default: break;
             }
         }
@@ -274,6 +285,7 @@
                           : cutKey.track == Track::Mark ? std::format("{}, mark {}", cutKey.actor, cutKey.index + 1)
                           : cutKey.track == Track::Line ? "Speech"
                           : cutKey.track == Track::Fade ? "Fade"
+                          : cutKey.track == Track::Speed ? "Speed of the play"
                                                         : "Event";
         const bool gone = headTrash(name.c_str());
         check.mark("cut delete");
@@ -297,14 +309,36 @@
             axes("Camera", &v.eye.x, .05f, 0, 0, "%.2f", each);
             axes("Look at", &v.look.x, .05f, 0, 0, "%.2f", each);
             slider("##fov", &v.fov, 5, 120, "View angle  %.0f deg", ImGuiSliderFlags_AlwaysClamp), done();
+            slider("##blur", &v.blur, 0, 1, "Blur  %.2f", ImGuiSliderFlags_AlwaysClamp), done();
+            check.mark("cut blur");
+            ui::SetItemTooltip("Of what is nearer or farther away than the point that the camera looks at");
+            field("Holds on to");
+            if (auto name = v.on; objectChoice(name, false, "Player")) {
+                cutHistory(start);
+                holdView(v, v.hold ? v.hold : Sequence::View::Follow, name);
+            }
+            check.mark("cut hold");
+            if (v.hold) {
+                field("How");
+                int how = v.hold - 1;
+                if (ui::Combo("##how", &how, "Looks at it\0Goes along with it\0Goes along and turns\0"))
+                    cutHistory(start), holdView(v, Sequence::View::Hold(how + 1), std::string(v.on));
+                check.mark("cut how");
+                ui::SetItemTooltip("Camera and Look at then count from the object");
+            }
             if (ui::Button("Set from view")) {
                 cutHistory(start);
-                v.eye = camera.eye, v.look = camera.target, v.fov = std::clamp(camera.fov, 5.f, 120.f);
+                const auto how = v.hold;
+                const auto on = v.on;
+                v.hold = Sequence::View::Free, v.eye = camera.eye, v.look = camera.target, v.fov = std::clamp(camera.fov, 5.f, 120.f);
+                if (how)
+                    holdView(v, how, on);
             }
             check.mark("set from view");
             ui::SameLine();
             if (ui::Button("Go to view")) {
-                viewFrom(v.eye, v.look);
+                const auto now = inWorld(v);
+                viewFrom(now.eye, now.look);
                 camera.fov = std::clamp(v.fov, 15.f, 110.f);
                 cutPreview = false;
             }
@@ -335,6 +369,11 @@
             break;
         }
         case Track::Fade: slider("##Black", &cut->fades[cutKey.index].second, 0, 1, "Black  %.2f", ImGuiSliderFlags_AlwaysClamp), done(); break;
+        case Track::Speed:
+            slider("##Speed", &cut->speeds[cutKey.index].second, 0, Sequence::fastest, "%.2f times", ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_Logarithmic), done();
+            check.mark("cut speed");
+            hint("From here on. Below 1 is slow motion, and at 0 the play stands still.");
+            break;
         case Track::Cue:
             field("Name");
             textField("##Name", cut->cues[cutKey.index].second, true), done();
@@ -363,7 +402,8 @@
     void timeline(const Sequence& start) {
         float s = scaleFactor(), row = ui::GetTextLineHeight() + 8 * s, label = 90 * s;
         auto& c = *cut;
-        int rows = 5 + int(c.marks.size());
+        const bool film = !c.play.empty();
+        int rows = film ? 6 : 5 + int(c.marks.size());
         auto p = ui::GetCursorScreenPos();
         float width = std::max(ui::GetContentRegionAvail().x, 200.f), span = width - label - 12 * s;
         auto* draw = ui::GetWindowDrawList();
@@ -464,7 +504,22 @@
         for (int i = 0; i < int(c.fades.size()); i++)
             entry({Track::Fade, "", i}, c.fades[i].first, c.fades[i].first, IM_COL32(150, 160, 175, 255), std::format("Black {:.2f}", c.fades[i].second), true);
         y += row;
-        heading("Events");
+        if (film) {
+            heading("Play");
+            const auto name = fs::path(c.play).stem().string();
+            ui::SetCursorScreenPos({x(0), y});
+            if (ui::InvisibleButton("recording", {span, row}))
+                cutTakeShown = true, cutKey = {}, cutMore.clear();
+            check.mark("cut play bar");
+            draw->AddRectFilled({x(0), y + 2}, {x(c.end), y + row - 2}, IM_COL32(120, 200, 120, 255), 3);
+            draw->AddRect({x(0), y + 2}, {x(c.end), y + row - 2}, cutTakeShown ? IM_COL32_WHITE : IM_COL32(0, 0, 0, 160), 3);
+            draw->AddText({x(0) + 4 * s, y + 4 * s}, IM_COL32(9, 37, 39, 255), name.c_str());
+            y += row;
+            heading("Speed");
+            for (int i = 0; i < int(c.speeds.size()); i++)
+                entry({Track::Speed, "", i}, c.speeds[i].first, i + 1 < int(c.speeds.size()) ? c.speeds[i + 1].first : c.end, IM_COL32(255, 203, 118, 255), std::format("{:.2g}x", c.speeds[i].second), false);
+        } else
+            heading("Events");
         for (int i = 0; i < int(c.cues.size()); i++)
             entry({Track::Cue, "", i}, c.cues[i].first, c.cues[i].first, IM_COL32(255, 203, 118, 255), c.cues[i].second, true);
         float now = x(cutTime);
@@ -477,6 +532,16 @@
             resort = false;
             settle();
         }
+    }
+    float lastEntry() const { // The end cannot pass an entry.
+        float last = .5f;
+        for (auto& v : cut->views) last = std::max(last, v.time);
+        for (auto& [actor, list] : cut->marks) for (auto& m : list) last = std::max(last, m.time);
+        for (auto& l : cut->lines) last = std::max(last, l.start);
+        for (auto& f : cut->fades) last = std::max(last, f.first);
+        for (auto& e : cut->cues) last = std::max(last, e.first);
+        for (auto& e : cut->speeds) last = std::max(last, e.first);
+        return last;
     }
     float grabOffset = 0;
     bool resort = false;
@@ -551,7 +616,7 @@
                     makeMovie(fs::path(cutPath).stem().string(), cut->end, {}, cutPath);
                 };
             check.mark("cut movie");
-            ui::SetItemTooltip("Make a movie of it: an MP4 file in the folder Movies. Tools > Recorded play has the size.");
+            ui::SetItemTooltip("Make a movie of it: an MP4 file in the folder Movies. Developer > Recorded play has the size.");
             ui::EndDisabled();
             ui::SameLine();
             if (button(cutPlaying ? "Pause" : "Play", cutPlaying ? "pause" : "play", Look::Filled)) {
@@ -576,28 +641,30 @@
             plus("Camera", Track::View);
             plus("Speech", Track::Line);
             plus("Fade", Track::Fade);
-            plus("Event", Track::Cue);
-            ui::BeginDisabled(!*cutActor);
-            plus("Actor mark", Track::Mark);
-            ui::EndDisabled();
-            flow(90 * s);
-            ui::SetNextItemWidth(90 * s);
-            ui::InputTextWithHint("##actor", "Actor name", cutActor, sizeof(cutActor), ImGuiInputTextFlags_CharsNoBlank);
-            check.mark("actor name");
-            ui::SetItemTooltip("The next actor mark is for this object. It moves with its marks.");
+            if (cut->play.empty()) {
+                plus("Event", Track::Cue);
+                ui::BeginDisabled(!*cutActor);
+                plus("Actor mark", Track::Mark);
+                ui::EndDisabled();
+                flow(90 * s);
+                ui::SetNextItemWidth(90 * s);
+                ui::InputTextWithHint("##actor", "Actor name", cutActor, sizeof(cutActor), ImGuiInputTextFlags_CharsNoBlank);
+                check.mark("actor name");
+                ui::SetItemTooltip("The next actor mark is for this object. It moves with its marks.");
+                flow(wideOf("Recorded play"));
+                if (ui::Button("Recorded play"))
+                    run = [this] { addRecording(); };
+                check.mark("+ Recorded play");
+                ui::SetItemTooltip("Make this a film of play that you recorded: Developer > Recorded play.\nThen its cameras show that play from any side, also slower.");
+            } else
+                plus("Speed", Track::Speed);
             const auto now = std::format("{:.2f} of", cutTime);
             atRight(ui::CalcTextSize(now.c_str()).x + 75 * s + tickWide("Preview") + tickWide("Path") + 3 * ui::GetStyle().ItemSpacing.x);
             ui::AlignTextToFramePadding();
             ui::TextDisabled("%s", now.c_str());
             ui::SameLine();
             ui::SetNextItemWidth(75 * s);
-            float last = .5f; // The end cannot pass an entry.
-            for (auto& v : cut->views) last = std::max(last, v.time);
-            for (auto& [actor, list] : cut->marks) for (auto& m : list) last = std::max(last, m.time);
-            for (auto& l : cut->lines) last = std::max(last, l.start);
-            for (auto& f : cut->fades) last = std::max(last, f.first);
-            for (auto& e : cut->cues) last = std::max(last, e.first);
-            ui::DragFloat("##length", &cut->end, .05f, last, 3600, "%.2f s", ImGuiSliderFlags_AlwaysClamp);
+            ui::DragFloat("##length", &cut->end, .05f, lastEntry(), 3600, "%.2f s", ImGuiSliderFlags_AlwaysClamp);
             check.mark("cut length");
             cutChanged(start);
             ui::SetItemTooltip("Length");
@@ -614,7 +681,9 @@
             ui::EndChild();
             ui::SameLine();
             ui::BeginChild("entry", {0, 0});
-            if (cutKey.track != Track::None)
+            if (cutTakeShown && !cut->play.empty())
+                takeFields(start);
+            else if (cutKey.track != Track::None)
                 keyFields(start);
             else
                 hint("Select an entry to edit it, or drag it to another time. Ctrl selects more than one.");
@@ -656,6 +725,8 @@
     }
     // Moves level objects named after the cutscene's actors, and returns the camera to draw with.
     std::optional<Camera> cutFrame(std::vector<Matrix>& poses) {
+        cutNow.reset();
+        followTake();
         if (!cut || !cutOpen || sim)
             return {};
         if (cutPlaying) {
@@ -663,8 +734,18 @@
             if (cutTime >= cut->end)
                 cutTime = cut->end, cutPlaying = false;
         }
-        if (!cutPreview)
+        if (cutTake) {
+            stepCut(poses);
+            std::copy_n(cutStep.poses.begin(), std::min(poses.size(), cutStep.poses.size()), poses.begin());
+            cutMotions = cutStep.motions;
+            if (!cutPreview) // The play, from any side.
+                return camera;
+            return throughCut();
+        }
+        if (!cutPreview) {
+            stepCut(poses);
             return {};
+        }
         auto frame = cut->sample(cutTime);
         Level posed = level;
         bool moved = false;
@@ -683,7 +764,13 @@
         }
         if (moved)
             poses = posed.matrices();
-        auto view = camera;
+        stepCut(poses);
+        return throughCut();
+    }
+    Camera throughCut() {
+        cutNow = cut->sample(cutTime, placesOf(cutLevel(), cutStep));
+        auto& frame = *cutNow;
+        auto view = cutTake ? cutStep.eye : camera;
         if (frame.camera)
             view.eye = frame.camera->eye, view.target = frame.camera->target, view.fov = frame.camera->fov;
         auto* d = canvas();
@@ -696,8 +783,9 @@
         if (!cut || !cutOpen || cutPreview || !cutPathShown || sim)
             return;
         auto path = IM_COL32(99, 225, 207, 255), chosen = IM_COL32(255, 255, 255, 255), person = IM_COL32(140, 180, 255, 255);
+        const auto place = placesOf(cutLevel(), cutStep);
         for (int i = 0; i < int(cut->views.size()); i++) {
-            auto& v = cut->views[i];
+            const auto v = inWorld(cut->views[i]);
             auto color = cutKey == CutKey{Track::View, "", i} ? chosen : path;
             auto f = unit(v.look - v.eye), r = unit(cross({0, 1, 0}, f), {1, 0, 0}), u = cross(f, r);
             float h = std::tan(v.fov * .5f * pi / 180) * .6f, w = h * 16 / 9;
@@ -710,7 +798,7 @@
                 for (int k = 0; k < 24; k++) {
                     float a = v.time, span = cut->views[i + 1].time - a;
                     if (span > 0) // Stop just before the next view, which may be followed by a cut.
-                        line(cut->sample(a + span * k / 24).camera->eye, cut->sample(a + span * (k + .99f) / 24).camera->eye, path);
+                        line(cut->sample(a + span * k / 24, place).camera->eye, cut->sample(a + span * (k + .99f) / 24, place).camera->eye, path);
                 }
         }
         auto now = cut->sample(cutTime);

@@ -4,6 +4,17 @@ Studio is the level editor for [AQUA Engine](../README.md) (Axelsson Quantum Uni
 
 Double-click **AQUA.exe** in D:\Github\Engine. This is the program of Studio. Make a shortcut to it if you want one, but keep the file there: it uses the folders beside it. The default backend is Direct3D 11. Run **AQUA.exe --vk** or **AQUA.exe --gl** to select another backend. Save first and reopen the same level. Use **BuildAQUA.exe** to rebuild the editor. **BuildEngine.cmd** builds and tests the reusable library independently.
 
+## Learn AQUA
+
+Click **Learn** in the hub, or **Window → Learn** in the editor. Six short lessons lead to a small game: move around, a first scene, something that moves, a coin and a door, a shape and an effect, and export.
+
+- A yellow light shows the part to click. When the step is done, the next one comes by itself. The way that you did it does not matter.
+- **Show me** takes the mouse and does the step for you. **Back** shows the step before.
+- The lessons have a project of their own, `Documents/Engine Projects/AQUA lessons`. Your project is closed first, and nothing in it changes. Save your work before.
+- Lessons 3 to 6 go on with the scene of the ones before. **Begin again** in the list makes the two scenes new, and moves the old ones to the recycle bin.
+
+A lesson is a text file in `Runtime/lessons`. The words of it are in `Runtime/include/engine/lesson.hpp`. After a change, run `Scripts/TestLessons.ps1`: it does each step.
+
 ## Workspace
 
 Use **Ctrl+K** or the Find anything box (a magnifying glass in smaller windows) to search commands, objects, files, components and the guides. Use arrows and Enter to run a result. **Ctrl+Space** maximizes or restores the viewport. File holds New scene, Starter scene, Open scene, Save as, Export game and Import model. See [Export.md](Export.md) to make a game that runs without Studio. Play and Stop remain available with panels hidden.

@@ -17,6 +17,7 @@
 #include <engine/story.hpp>
 #include <engine/surface.hpp>
 #include <engine/terrain.hpp>
+#include <engine/handshape.hpp>
 #include <engine/voxels.hpp>
 #include <engine/words.hpp>
 #include <engine/world.hpp>
@@ -2305,6 +2306,162 @@ static void mixer() {
     for (auto& path : {click, other, third, steady, brief})
         fs::remove(path), fs::remove(path + ".meta");
 }
+static void handShapes() {
+    using Shape = HandShape;
+    const auto box = Shape::from(readModel("@box")).scaled({2, 2, 2});
+    auto facing = [](const Shape& s, Vec3 way) {
+        for (size_t f = 0; f < s.faces.size(); f++)
+            if (dot(s.normal(f), way) > .999f)
+                return int(f);
+        return -1;
+    };
+    auto is = [](const Shape& s, size_t corners, size_t faces, float volume, bool closed = true) {
+        const bool good = s.points.size() == corners && s.faces.size() == faces && std::abs(s.volume() - volume) < 1e-3f && s.closed() == closed && s.problem().empty();
+        if (!good)
+            std::cout << "corners " << s.points.size() << " faces " << s.faces.size() << " volume " << s.volume() << " closed " << s.closed() << " " << s.problem() << "\n";
+        return good;
+    };
+    CHECK(is(box, 8, 6, 8))
+    const int top = facing(box, {0, 1, 0}), below = facing(box, {0, -1, 0}), right = facing(box, {1, 0, 0});
+    CHECK(top >= 0 && below >= 0 && right >= 0)
+    auto a = box;
+    a.pullOut({top}, 1);
+    CHECK(is(a, 12, 10, 12) && a.points[size_t(a.faces[size_t(top)].corners[0])].y == 2)
+    a = box, a.pullOut({top, right}, 1); // Around a bend, both go out by 1 m.
+    CHECK(is(a, 14, 12, 18))
+    a = box, a.inset({top}, .5f);
+    CHECK(is(a, 12, 10, 8))
+    for (int c : a.faces[size_t(top)].corners)
+        CHECK(std::abs(std::abs(a.points[size_t(c)].x) - .5f) < 1e-5f && std::abs(std::abs(a.points[size_t(c)].z) - .5f) < 1e-5f)
+    a.pullOut({top}, -1);
+    CHECK(is(a, 16, 14, 7))
+    a = box, a.bevel({*box.edges().begin()}, .5f);
+    CHECK(is(a, 10, 7, 7.75f))
+    a = box, a.bevel(box.edges(), .5f);
+    CHECK(is(a, 24, 26, 17.f / 3))
+    a = box;
+    const auto ring = a.cutRing(*box.edges().begin(), .25f);
+    CHECK(is(a, 12, 10, 8) && ring.size() == 4)
+    a.removeEdges(ring);
+    CHECK(is(a, 8, 6, 8))
+    a = box, a.remove({top});
+    CHECK(a.faces.size() == 5 && !a.closed())
+    auto open = a;
+    const auto rim = Shape::edge(box.faces[size_t(top)].corners[0], box.faces[size_t(top)].corners[1]), other = Shape::edge(box.faces[size_t(top)].corners[2], box.faces[size_t(top)].corners[3]);
+    a.fill({rim});
+    CHECK(is(a, 8, 6, 8))
+    open.bridge(rim, other);
+    CHECK(is(open, 8, 6, 8))
+    a = box, a.inset({top}, .5f), a.inset({below}, .5f), a.bridge(top, below);
+    CHECK(is(a, 16, 16, 6))
+    const auto tunnel = a;
+    a = box, a.join({box.faces[size_t(top)].corners[0], box.faces[size_t(top)].corners[1]});
+    CHECK(a.points.size() == 7 && a.faces.size() == 6 && a.closed())
+    a = box, a.removePoints({0});
+    CHECK(a.points.size() == 7 && a.faces.size() == 4 && a.closed())
+    Matrix up;
+    up.m[13] = 1;
+    a = box, a.move(box.cornersOf({top}), up);
+    CHECK(is(a, 8, 6, 12))
+    // What cannot be: nothing changes.
+    a = box;
+    CHECK(rejects([&] { a.bridge(top, below); }) && rejects([&] { a.fill({*box.edges().begin()}); }) && rejects([&] { a.remove({0, 1, 2, 3, 4, 5}); }) && rejects([&] { a.bevel({}, 1); }) && a.faces == box.faces && a.points == box.points)
+    // All shapes of AQUA, and the text.
+    for (auto& shape : builtInShapes) {
+        const auto one = Shape::from(readModel(shape.model));
+        CHECK(one.problem().empty() && one.closed() == (std::string(shape.model) != "@sheet"))
+        const auto again = Shape::read(one.text());
+        CHECK(again.points == one.points && again.faces == one.faces)
+        const float drawn = ::volume(readModel(shape.model));
+        CHECK(!one.closed() || std::abs(one.volume() - std::abs(drawn)) < 1e-3f || one.volume() > 0)
+    }
+    for (auto text : {"p 0 0", "p 0 0 0 f 0 0 3 0 0 0", "f 0 0 3 0 1 2", "p 1 1 1", "x", "f 0 0 99999999 1", "p 0 0 0 p 1 0 0 p 0 1 0 f 0 0 3 0 1"})
+        CHECK(rejects([&] { Shape::read(text); }))
+    // The picture lies in meters, also on an object with a scale, and each side has as much of it as it is large.
+    {
+        const auto mesh = box.mesh(-1, pose({5, 0, 0}, Quat::euler({0, 30, 0}), {1, 3, 1}), 2);
+        for (size_t i = 0; i < mesh.size(); i += 3)
+            for (size_t k = 0; k < 3; k++) {
+                auto &p = mesh[i + k], &q = mesh[i + (k + 1) % 3];
+                CHECK(std::abs(std::hypot(p.u - q.u, p.v - q.v) * 2 - length(p.pos - q.pos)) < 1e-3f)
+            }
+    }
+    // Many tools in a row.
+    std::mt19937 random(7);
+    std::map<std::string, std::pair<int, int>> done; // Worked, refused.
+    auto now = box;
+    size_t largest = 0;
+    for (int i = 0; i < 2000; i++) {
+        if (now.faces.size() > 250)
+            now = box;
+        auto pick = [&](size_t n) { return int(random() % n); };
+        auto edges = now.edges();
+        auto anEdge = [&] { return *std::next(edges.begin(), pick(edges.size())); };
+        const bool closed = now.closed();
+        const auto was = now;
+        const char* names[]{"pull out", "inset", "bevel", "ring", "bridge", "move", "remove edge", "remove corner", "join", "remove face and fill"};
+        const int tool = pick(10);
+        try {
+            const float size = .02f + .3f * float(random() % 100) / 100;
+            switch (tool) {
+            case 0: now.pullOut({pick(now.faces.size()), pick(now.faces.size())}, size); break;
+            case 1: now.inset({pick(now.faces.size()), pick(now.faces.size())}, size); break;
+            case 2: now.bevel({anEdge(), anEdge()}, size); break;
+            case 3: now.cutRing(anEdge(), .3f); break;
+            case 4: now.bridge(pick(now.faces.size()), pick(now.faces.size())); break;
+            case 5: { Matrix m; m.m[12] = size, m.m[13] = -size / 2; now.move({pick(now.points.size())}, m); break; }
+            case 6: now.removeEdges({anEdge()}); break;
+            case 7: now.removePoints({pick(now.points.size())}); break;
+            case 8: { const auto e = anEdge(); now.join({e.first, e.second}); break; }
+            default: {
+                const int f = pick(now.faces.size());
+                const auto c = now.faces[size_t(f)].corners;
+                const auto at = now.points[size_t(c[0])], to = now.points[size_t(c[1])];
+                now.remove({f});
+                const auto e = now.edges();
+                const auto it = std::ranges::find_if(e, [&](auto& x) { return (now.points[size_t(x.first)] == at && now.points[size_t(x.second)] == to) || (now.points[size_t(x.first)] == to && now.points[size_t(x.second)] == at); });
+                try {
+                    now.fill({it == e.end() ? *e.begin() : *it});
+                } catch (const std::exception&) {
+                    now = was;
+                    throw;
+                }
+            }
+            }
+            done[names[tool]].first++;
+        } catch (const std::exception&) {
+            done[names[tool]].second++;
+            CHECK(now.faces == was.faces && now.points == was.points)
+        }
+        CHECK(now.problem().empty() && (now.closed() || !closed))
+        for (size_t f = 0; f < now.faces.size(); f++)
+            if (now.triangles(f).size() != now.faces[f].corners.size() - 2)
+                CHECK(false)
+        largest = std::max(largest, now.faces.size());
+    }
+    for (auto& [name, n] : done) {
+        std::cout << name << " " << n.first << " times, refused " << n.second << "; ";
+        CHECK(n.first > 20)
+    }
+    std::cout << "at most " << largest << " faces\n";
+    // The body: a ball falls through the tunnel, a crate lies on the ground, and a part has its own mesh.
+    Level l{.objects = {flatFloor(40), thing("Ring", {0, 3, 0}, {1, 1, 1}, Body::Fixed, {{"HandShape"}}), thing("Crate", {6, 3, 0}, {1, 1, 1}, Body::Dynamic, {{"HandShape"}})}};
+    l.objects[1].components[0].text = tunnel.text(), l.objects[2].components[0].text = box.text();
+    const auto ball = add(l, ballOf({0, 6, 0}, .3f)), beside = add(l, ballOf({.8f, 6, 0}, .1f));
+    l.objects[size_t(ball)].body = l.objects[size_t(beside)].body = Body::Dynamic;
+    l.validate();
+    Physics sim(l);
+    frames(sim, 90);
+    std::cout << "ball " << sim.position(ball).y << " beside " << sim.position(beside).y << " crate " << sim.position(2).y << "\n";
+    CHECK(sim.position(ball).y < 1 && sim.position(beside).y > 3.9f && std::abs(sim.position(2).y - 1) < .05f)
+    auto painted = tunnel;
+    painted.faces[3].part = 1;
+    l.objects[1].components[0].text = painted.text();
+    auto part = thing("Red", {}, {1, 1, 1}, Body::None, {{"HandShape", {{"part", 1}}}});
+    const auto red = add(l, part, 1);
+    const auto poses = l.matrices();
+    CHECK(pathMesh(l, poses, red).size() == 6 && pathMesh(l, poses, red).size() + pathMesh(l, poses, 1).size() == pathMesh(Level{.objects = {[&] { auto o = l.objects[1]; o.components[0].text = tunnel.text(); return o; }()}}, std::array{poses[1]}, 0).size())
+}
 static void shapes() {
     auto volume = [](const std::vector<LitVertex>& mesh) { // Below zero when the sides are inside out.
         for (size_t i = 0; i + 2 < mesh.size(); i += 3)
@@ -3818,5 +3975,5 @@ int main(int argc, char** argv) { // The assets, then the names of the tests to 
         {"screens", screens}, {"speech", speech}, {"navigation", navigation}, {"brains", brains}, {"together", together}, {"scatters", scatters},
         {"cameras", cameras}, {"movies", movies}, {"fields", fields}, {"matches", matches}, {"stories", stories}, {"words", words}, {"growth", growth},
         {"bones", bones}, {"movingParts", movingParts}, {"flatLevels", flatLevels}, {"flatGames", [&] { flatGames(assets); }},
-        {"inspection", inspection}, {"solidParts", solidParts}, {"voxels", voxels}, {"followers", [&] { followers(assets); }}});
+        {"inspection", inspection}, {"solidParts", solidParts}, {"handShapes", handShapes}, {"voxels", voxels}, {"followers", [&] { followers(assets); }}});
 }

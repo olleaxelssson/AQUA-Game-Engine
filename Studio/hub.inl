@@ -168,6 +168,20 @@
                 offerLost();
         }
         check.mark("leave hub");
+        ui::SameLine(0, 8 * s);
+        if (flatButton("Learn")) // The first lesson that is not done.
+            try {
+                openLearn();
+                int next = 0;
+                while (next + 1 < int(lessons.size()) && lessonsDone.contains(next + 1))
+                    next++;
+                beginLesson(next);
+            } catch (const std::exception& e) {
+                hubMessage = e.what();
+                error("studio", "{}", e.what());
+            }
+        check.mark("learn");
+        ui::SetItemTooltip("Six short lessons, from the first click to a game");
         ui::PopStyleVar();
         ui::SetCursorPos({left, top + 226 * s});
         ui::PushFont(strong, ui::GetStyle().FontSizeBase * 16 / 13);

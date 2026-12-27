@@ -1,8 +1,11 @@
 #include <engine/sound.hpp>
 #include <engine/flat.hpp>
 #include <engine/log.hpp>
+#include <engine/make.hpp>
 #include <engine/math.hpp>
+#include "head.hpp"
 #include "internal.hpp"
+#include "soundways.hpp"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -182,9 +185,11 @@ Pcm decode(const std::filesystem::path& file, const std::string&) { throw std::r
 } // namespace
 SoundClip loadSound(const std::filesystem::path& file) {
     auto fail = [&](const char* why) { throw std::runtime_error(file.string() + ": " + why); };
-    if (assetFolder(file) != "Audio")
+    const auto name = file.string();
+    const auto made = std::ranges::find_if(sounds::kinds, [&](auto* kind) { return name == std::string("@") + kind; });
+    if (made == sounds::kinds.end() && assetFolder(file) != "Audio")
         fail("not a sound. Use .wav, .ogg, .mp3, .m4a or .flac");
-    const auto bytesOnDisk = readFile(file);
+    const auto bytesOnDisk = made != sounds::kinds.end() ? sounds::wav(sounds::make(sounds::some(size_t(made - sounds::kinds.begin()), 0))) : readFile(file);
     if (bytesOnDisk.size() > largest)
         fail("the sound is larger than 200 MB");
     std::vector<unsigned char> d(bytesOnDisk.begin(), bytesOnDisk.end());
@@ -316,11 +321,18 @@ struct Sounds::Data {
         float away = -1, shift = 1; // Meters to the ear, and what its speed does to the pitch.
         float low = 0, high = 0, bright = 1; // The filter that takes the treble away.
         float force = 1, wanted[2]{1, 1}, now[2]{}; // force: from play(). The rest: left and right, from update().
+        Vec3 way{0, 0, 1};               // For headphones: to the right, up and ahead.
+        std::optional<head::Head> head;  // While it plays for headphones.
+        std::optional<SoundWays::Way> around; // The way around walls that it takes, if there is one.
+        double looked = -1;              // When that was found, or not.
+        Vec3 aside{};                    // From the straight direction to the one that it comes from.
+        float detour = 0;                // How loud it is on that way.
     };
     mutable std::mutex lock;
     std::map<Key, Voice> voices;
     static constexpr size_t mostTails = 3; // Of each object.
     std::map<std::string, std::future<std::shared_ptr<const SoundClip>>> loading; // Long sounds. Until then their voices have no clip.
+    std::map<std::string, std::shared_ptr<const SoundClip>> blasts; // Those of effects, by file. Null: it cannot be read.
     std::vector<std::pair<Key, Voice>> tails; // Sounds that began again before their end. They go on to it.
     template <class F> void each(F call) {
         for (auto& [i, v] : voices)
@@ -334,7 +346,9 @@ struct Sounds::Data {
                 call(l);
     }
     void cut(size_t object) { std::erase_if(tails, [&](auto& t) { return t.first.first == object; }); }
-    bool paused = false, audible = false;
+    bool paused = false, audible = false, headphones = false;
+    SoundWays ways;
+    double searched = -1;
     float limit = 1, volume = 1, peak = 0;
     struct Bus { // Of the mixer.
         std::vector<float> sum, room; // room: what sounds at a place, for the hall of all.
@@ -501,6 +515,14 @@ SoundClips loadSounds(const Level& level) {
         for (auto& [slot, s] : soundsOf(o))
             if (!Sounds::Data::streams(s))
                 read(s.file);
+        for (auto& c : o.components)
+            if (c.type == "Effect" && !c.file.empty())
+                try {
+                    for (auto& p : Effect::of(c.file).parts)
+                        if (p.kind == Effect::Kind::Sound)
+                            read(p.file);
+                } catch (const std::exception&) { // The component says it when it starts.
+                }
         for (auto& [slot, c] : layersOf(o)) // Whole, because layers begin at the same sample.
             read(c->file);
     }
@@ -521,6 +543,9 @@ Sounds::Sounds(const Level& level, bool audible) : data(std::make_unique<Data>()
         for (auto& [slot, c] : layersOf(o))
             if (!later(c->file))
                 brief.objects.push_back({.name = o.name, .components = {Component{"Music"}, *c}});
+        for (auto& c : o.components)
+            if (c.type == "Effect")
+                brief.objects.push_back({.name = o.name, .components = {c}});
     }
     std::vector<size_t> all(level.objects.size());
     for (size_t i = 0; i < all.size(); i++)
@@ -533,6 +558,7 @@ Sounds::Sounds(const Level& level, bool audible) : data(std::make_unique<Data>()
 void Sounds::add(const std::vector<size_t>& at, const Level& level, const SoundClips& clips) {
     {
         std::lock_guard hold(data->lock);
+        data->ways.clear();
         for (auto i : at) {
             data->cut(i);
             for (auto& [slot, s] : soundsOf(level.objects[i])) {
@@ -550,6 +576,10 @@ void Sounds::add(const std::vector<size_t>& at, const Level& level, const SoundC
                 if (s.reach > 0) // Silent until update() knows where it is.
                     v.wanted[0] = v.wanted[1] = 0;
             }
+            for (auto& c : level.objects[i].components)
+                if (c.type == "Effect")
+                    for (auto& [file, clip] : clips)
+                        data->blasts.try_emplace(file, clip);
             Data::Song song;
             for (auto& [slot, c] : layersOf(level.objects[i]))
                 if (const auto clip = clips.find(c->file); clip != clips.end())
@@ -561,13 +591,46 @@ void Sounds::add(const std::vector<size_t>& at, const Level& level, const SoundC
             } else
                 data->songs.erase(i);
         }
-        if (!data->audible || data->stream || (data->voices.empty() && data->songs.empty()))
+        if (data->voices.empty() && data->songs.empty())
             return;
     }
-    data->stream.emplace([this](float* samples, int frames) { mix(samples, frames); });
+    open();
+}
+void Sounds::open() {
+    if (data->audible && !data->stream)
+        data->stream.emplace([this](float* samples, int frames) { mix(samples, frames); });
+}
+// shortcut: a sound that no Effect of the level has is read here, in the middle of the game. Read it on another thread when one is long.
+void Sounds::blast(const std::string& file, Vec3 at, float volume, float pitch, float reach) {
+    {
+        std::lock_guard hold(data->lock);
+        auto it = data->blasts.find(file);
+        if (it == data->blasts.end()) {
+            std::shared_ptr<const SoundClip> clip;
+            try {
+                clip = std::make_shared<const SoundClip>(loadSound(file));
+            } catch (const std::exception& e) {
+                warn("audio", "No sound. {}", e.what());
+            }
+            it = data->blasts.emplace(file, std::move(clip)).first;
+        }
+        if (!it->second)
+            return;
+        constexpr Data::Key nobody{size_t(-1), size_t(-1)};
+        auto same = [&](auto& t) { return t.first == nobody; };
+        if (std::ranges::count_if(data->tails, same) >= 32)
+            data->tails.erase(std::ranges::find_if(data->tails, same)); // The oldest.
+        auto& v = data->tails.emplace_back(nobody, Data::Voice{}).second;
+        v.sound.file = file, v.sound.loop = false, v.sound.volume = volume, v.sound.reach = reach, v.clip = it->second, v.left = at, v.on = true;
+        v.pitch = std::clamp(pitch, .1f, 4.f);
+        if (reach > 0) // Silent until update() knows where it is.
+            v.wanted[0] = v.wanted[1] = 0;
+    }
+    open();
 }
 void Sounds::remove(const std::vector<size_t>& at) {
     std::lock_guard hold(data->lock);
+    data->ways.clear();
     for (auto i : at)
         std::erase_if(data->voices, [&](auto& v) { return v.first.first == i; }), data->cut(i), data->songs.erase(i);
 }
@@ -611,15 +674,12 @@ void Sounds::copy(size_t from, size_t to) {
 }
 Sounds::~Sounds() = default;
 // How much the walls between two places take away, 0 to 1. Sound that goes a little out of its way, around a corner or through a
-// door, loses less. shortcut: it looks 1 and 2.5 m beside the wall that it hits, so not around two corners.
+// door, loses less. It looks 1 and 2.5 m beside the wall that it hits. SoundWays finds the longer ways.
 static float behindWall(Components& world, const Camera& ear, Vec3 from, Vec3 to, size_t sound) {
-    auto wall = [&](Vec3 a, Vec3 b) {
-        auto hit = world.physics().raycast(a, b - a, length(b - a), 0xffff, sound);
-        return hit && world.object(hit->object).body == Body::Fixed ? hit : std::nullopt;
-    };
-    const auto hit = wall(from, to);
-    if (!hit)
+    auto wall = [&](Vec3 a, Vec3 b) { return SoundWays::wall(world, a, b, sound); };
+    if (!wall(from, to))
         return 0;
+    const auto hit = world.physics().raycast(from, to - from, length(to - from), 0xffff, sound);
     const Vec3 way = unit(to - from), at = from + way * std::max(0.f, hit->distance - .02f);
     const Vec3 side = unit(cross(ear.ortho > 0 ? ear.target - ear.eye : std::abs(way.y) < .9f ? Vec3{0, 1, 0} : Vec3{1, 0, 0}, way));
     const Vec3 up = ear.ortho > 0 ? side : cross(way, side); // In a flat view, nothing goes past in front of the level.
@@ -780,6 +840,14 @@ void Sounds::update(Components& world, const std::vector<Matrix>& places, const 
             if (!on && !heard)
                 song.on = false, song.clock = 0;
         }
+        const bool walled = world.air().walls < 1;
+        if (!walled)
+            data->ways.clear();
+        else if (data->ways.look(world, air.seconds))
+            data->each([&](auto&, auto& v) { v.looked = -1; });
+        Data::Voice* due = nullptr; // Finds its way anew in this frame: the one that waited the longest.
+        size_t dueObject = 0;
+        const Vec3 ears = ear.ortho > 0 ? ear.target : ear.eye;
         const bool under = ear.ortho <= 0 && world.water(ear.eye).value_or(-INFINITY) > ear.eye.y; // The ear is in water: all is dull.
         data->each([&](auto& key, auto& v) {
             const size_t i = key.first;
@@ -792,17 +860,49 @@ void Sounds::update(Components& world, const std::vector<Matrix>& places, const 
                     const float to = air.doppler > 0 && std::abs(speed) < 150 ? std::clamp(343 / std::max(343 + speed * air.doppler, 1.f), .5f, 2.f) : 1; // Faster than that is a jump.
                     v.shift = engine::mix(v.shift, to, 1 - std::exp(-12 * passed)), v.away = far0;
                 }
-                float side = far0 > 1e-3f ? dot(way, right) / std::max(far0, 1.f) : 0; // Within a meter it moves to the middle.
                 v.behind = 0;
+                Vec3 from = far0 > 1e-3f ? way * (1 / far0) : Vec3{}, aside{};
+                float detour = 0;
                 if (const float walls = world.air().walls; walls < 1 && loud > 0 && far0 > .1f) {
-                    const Vec3 from = ear.ortho > 0 ? ear.target : ear.eye;
-                    v.behind = behindWall(world, ear, from, from + way, i);
+                    v.behind = behindWall(world, ear, ears, ears + way, i);
                     loud *= 1 - v.behind * (1 - std::sqrt(walls)); // Its square is the volume.
+                    if (v.behind > 0) {
+                        if (v.around && !v.around->stands(world, ears, ears + way, i))
+                            v.around.reset(), v.looked = -1;
+                        if (v.on && air.seconds - v.looked > .25 && (!due || v.looked < due->looked))
+                            due = &v, dueObject = i;
+                        if (v.around) {
+                            v.around->measure(ears, ears + way);
+                            detour = std::max(0.f, 1 - v.around->length / v.sound.reach) * std::exp(-.12f * v.around->turn);
+                            aside = unit(v.around->bends.empty() ? way : v.around->bends.front() - ears) - from;
+                        }
+                    } else
+                        v.around.reset(), v.looked = -1;
                 }
+                const float soon = passed > 0 && v.away >= 0 && v.detour + detour > 0 ? 1 - std::exp(-10 * passed) : 1;
+                v.detour = engine::mix(v.detour, detour, soon);
+                if (v.detour > 1e-3f) {
+                    const float a = loud * loud, b = v.detour * v.detour, share = b * b / (a * a + b * b);
+                    if (detour > 0)
+                        v.aside = v.aside + (aside - v.aside) * soon;
+                    from = unit(from + v.aside * share, from);
+                    if (v.behind > 0)
+                        v.behind = engine::mix(v.behind, std::min(v.behind, .25f * (v.around ? v.around->turn : 1)), share);
+                    loud = std::max(loud, v.detour);
+                } else
+                    v.aside = {};
+                from = from * std::min(far0, 1.f); // Within a meter it moves to the middle.
+                const float side = dot(from, right);
                 if (under)
                     v.behind = std::max(v.behind, .9f);
-                v.wanted[0] = loud * loud * std::cos((side + 1) * pi / 4) * 1.4142f;
-                v.wanted[1] = loud * loud * std::sin((side + 1) * pi / 4) * 1.4142f;
+                if (data->headphones) {
+                    const Vec3 front = unit(ahead), up = cross(front, right);
+                    v.way = {side, dot(from, up), dot(from, front) + 1 - std::min(far0, 1.f)};
+                    v.wanted[0] = v.wanted[1] = loud * loud;
+                } else {
+                    v.wanted[0] = loud * loud * std::cos((side + 1) * pi / 4) * 1.4142f;
+                    v.wanted[1] = loud * loud * std::sin((side + 1) * pi / 4) * 1.4142f;
+                }
             }
             if (v.sound.loop && world.hidden().contains(i))
                 v.wanted[0] = v.wanted[1] = 0;
@@ -815,12 +915,28 @@ void Sounds::update(Components& world, const std::vector<Matrix>& places, const 
             for (float& w : v.wanted)
                 w *= v.group;
         });
+        if (due && std::abs(air.seconds - data->searched) > .02) { // shortcut: one search in 20 ms. With many sounds behind walls, each waits for its turn.
+            const Vec3 at = due->left ? *due->left : Vec3{places.at(dueObject).m[12], places.at(dueObject).m[13], places.at(dueObject).m[14]};
+            int flat = -1;
+            if (ear.ortho > 0)
+                flat = std::abs(ahead.x) > std::max(std::abs(ahead.y), std::abs(ahead.z)) ? 0 : std::abs(ahead.y) > std::abs(ahead.z) ? 1 : 2;
+            SoundWays::Way way;
+            const auto found = data->ways.find(world, ears, at, dueObject, std::min(due->sound.reach, 60.f), flat, way);
+            if (found == SoundWays::Found::Yes)
+                due->around = std::move(way);
+            else if (found == SoundWays::Found::No)
+                due->around.reset();
+            if (found != SoundWays::Found::Later)
+                due->looked = data->searched = air.seconds;
+        }
     }
     hear(world);
 }
 void Sounds::hear(Components& world) {
     for (auto& e : world.sounds())
-        if (e.keep) {
+        if (!e.file.empty())
+            blast(e.file, e.at, e.volume, e.pitch, e.reach);
+        else if (e.keep) {
             std::lock_guard hold(data->lock);
             if (auto it = data->voices.find({e.object, e.slot}); it != data->voices.end())
                 it->second.force = e.volume, it->second.pitch = e.pitch > 0 ? e.pitch : it->second.pitch; // mix() goes there without a jump.
@@ -880,6 +996,10 @@ std::vector<MemoryUse> Sounds::memory() const {
 void Sounds::volume(float volume) {
     std::lock_guard hold(data->lock);
     data->volume = std::clamp(volume, 0.f, 1.f);
+}
+void Sounds::headphones(bool on) {
+    std::lock_guard hold(data->lock);
+    data->headphones = on;
 }
 void Sounds::volume(SoundBus bus, float volume) {
     std::lock_guard hold(data->lock);
@@ -959,6 +1079,12 @@ void Sounds::mix(float* samples, int frames) {
         for (int c : {0, 1}) // Reaches the new loudness at the end of the block, without a click.
             goal[c] = quiet ? 0 : v.wanted[c] * v.force * v.sound.volume * data->volume, step[c] = (goal[c] - v.now[c]) / float(frames);
         const float bright = std::pow(dullest, v.behind), change = (bright - v.bright) / float(frames);
+        if (v.sound.reach > 0 && data->headphones) {
+            if (!v.head)
+                v.head.emplace();
+            v.head->block(head::way(v.way.x, v.way.y, v.way.z), frames);
+        } else
+            v.head.reset();
         for (int k = 0; k < frames && v.on; k++) {
             if (v.music && v.at >= double(length))
                 break; // The rest is not there yet, or that was all.
@@ -971,6 +1097,10 @@ void Sounds::mix(float* samples, int frames) {
                 left = v.low += (left - v.low) * (v.bright + change * float(k)), right = v.high += (right - v.high) * (v.bright + change * float(k));
             if (v.sound.reach > 0)
                 room[size_t(k)] += left * (v.now[0] + v.now[1] + (step[0] + step[1]) * float(k)) / 2;
+            if (v.head) {
+                const auto both = (*v.head)(left);
+                left = both[0], right = both[1];
+            }
             sum[size_t(k) * 2] += left * (v.now[0] + step[0] * float(k));
             sum[size_t(k) * 2 + 1] += right * (v.now[1] + step[1] * float(k));
             if ((v.at += double(v.pitch) * v.own * v.shift) >= double(length) && !v.music)

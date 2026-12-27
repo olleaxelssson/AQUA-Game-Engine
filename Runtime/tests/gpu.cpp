@@ -607,6 +607,16 @@ void Tests::particles() {
     const float wide = 5 * std::tan(look.fov * pi / 360), x = 1.1f / wide; // Half of the view at 5 m, and where they are in it.
     print("light and smoke in", more, "draws:", pixel(clear, -x), "to", pixel(with, -x), pixel(clear, x), "to", pixel(with, x));
     CHECK(more == 1 && pixel(with, -x) > pixel(clear, -x) + 20 && pixel(with, x) < pixel(clear, x) / 2);
+    // Pictures beside and below each other: an older puff is thinner, along each row and from row to row.
+    std::vector<int> thin;
+    for (int cell : {0, 3, 7, 15}) {
+        Particles puff{.texture = "@puffs", .columns = 4, .rows = 4, .glow = 1};
+        puff.all.push_back({{0, 9, 5}, {}, 0xffffffu, 1, 4, 0, float(cell)});
+        const auto p = showing({puff});
+        thin.push_back(int(changed(clear, p)));
+    }
+    print("puffs of four ages cover", thin[0], thin[1], thin[2], thin[3]);
+    CHECK(thin[0] > thin[1] && thin[1] > thin[2] && thin[2] > thin[3] && thin[3] > 50);
     // A trail of two pieces around a corner has no gap and no seam where they meet, and fades to its end.
     Particles trail{.glow = 1};
     const Particles::Piece::End a{{-1, 9, 5}, {1, 0, 0}, 1, .8f}, b{{0, 9, 5}, {1, -1, 0}, .5f, .8f}, c{{0, 8, 5}, {0, -1, 0}, 0, .8f};

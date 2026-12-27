@@ -208,6 +208,7 @@ inline void buildAlone() {
         };
         const auto root = fs::exists("Runtime/shaders") ? fs::current_path() : program().parent_path();
         const auto project = engine::Project::load(place);
+        engine::pictureFolder(root / "Cache");
         bool good = part("Scripts", [&] {
             std::vector<engine::ProjectProblem> all;
             if (const auto dll = root / "build/GameScripts.dll"; fs::exists(dll)) { // A copy, so that they can be built meanwhile.

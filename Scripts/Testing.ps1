@@ -40,7 +40,7 @@ function Wait-Runs($runs,$code=0,$seconds=$limit){
 # A folder in which AQUA works as in the engine folder. The file .studio-test lets --ui-test move the mouse.
 function New-Home($folder,[switch]$Export){
     New-Item "$folder/Runtime" -ItemType Directory -Force | Out-Null
-    Copy-Item "$EngineRoot/Runtime/shaders","$EngineRoot/Runtime/assets" "$folder/Runtime" -Recurse
+    Copy-Item "$EngineRoot/Runtime/shaders","$EngineRoot/Runtime/assets","$EngineRoot/Runtime/lessons" "$folder/Runtime" -Recurse
     New-Item "$folder/.studio-test" -ItemType File | Out-Null
     if(!$Export){return}
     New-Item "$folder/build/cmake/bgfx" -ItemType Directory -Force | Out-Null

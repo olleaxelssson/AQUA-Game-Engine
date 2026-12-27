@@ -23,11 +23,15 @@
 #include <engine/log.hpp>
 #include <engine/math.hpp>
 #include <engine/sequence.hpp>
+#include <engine/take.hpp>
+#include <engine/lesson.hpp>
 #include <engine/keyframes.hpp>
 #include <engine/make.hpp>
+#include <engine/package.hpp>
 #include <engine/explore.hpp>
 #include <engine/playtest.hpp>
 #include <engine/surface.hpp>
+#include <engine/handshape.hpp>
 #include <engine/voxels.hpp>
 #include <engine/animation.hpp>
 #include <engine/world.hpp>
@@ -360,6 +364,7 @@ struct Studio : entry::AppI {
             std::abort();
         imguiCreate();
         addStrongFont();
+        pictureFolder(engineRoot / "Cache");
         for (int i = 1; i < argc; i++) {
             std::string arg = argv[i];
             scripted |= arg == "--simulate";
@@ -889,6 +894,8 @@ struct Studio : entry::AppI {
     }
     void importModel(const std::string& path) {
         auto ext = extension(path);
+        if (ext == ".aqua-pack")
+            return lookAtPackage(path);
         if (ext == ".gltf" || ext == ".glb" || ext == ".fbx") {
             Level next = level;
             int first = appendObjects(next, importGltf(path));
@@ -952,6 +959,8 @@ struct Studio : entry::AppI {
             useSurfaceFile(path);
         else if (ext == ".brain")
             useBrain(path);
+        else if (ext == ".effect")
+            useEffect(path);
         else if (assetFolder(path) == "Audio")
             setSound(path);
         else
@@ -1089,6 +1098,14 @@ struct Studio : entry::AppI {
             finishShapeEdit();
             return;
         }
+        if (posing && !sim && ui::IsKeyPressed(ImGuiKey_Escape, false)) {
+            finishPosing();
+            return;
+        }
+        if (shaping >= 0 && !sim && ui::IsKeyPressed(ImGuiKey_Escape, false)) {
+            shaping = -1;
+            return;
+        }
         if (pressed("play"))
             return togglePlay();
         if (walker) { // The other keys walk.
@@ -1102,7 +1119,11 @@ struct Studio : entry::AppI {
         const bool undoKey = pressed("undo");
         const bool redoKey = pressed("redo") || pressed("redo2"), copyKey = pressed("copy"), pasteKey = pressed("paste"), saveKey = pressed("save");
         const bool deleteKey = pressed("delete");
-        if (animFocused && !animPath.empty() && (undoKey || redoKey))
+        if (posing && !sim && (undoKey || redoKey || deleteKey || copyKey || pasteKey))
+            attempt([&] { undoKey ? poseTravel(posing->undo, posing->redo) : redoKey ? poseTravel(posing->redo, posing->undo) : deleteKey ? poseRemove() : copyKey ? poseCopy() : posePaste(); });
+        else if (shaping >= 0 && !sim && deleteKey)
+            attempt([&] { shapeTool("delete", 0); });
+        else if (animFocused && !animPath.empty() && (undoKey || redoKey))
             undoKey ? animTravel(animUndo, animRedo) : animTravel(animRedo, animUndo);
         else if (artFocused && !artPath.empty() && (undoKey || redoKey))
             undoKey ? artTravel(artUndo, artRedo) : artTravel(artRedo, artUndo);
@@ -1112,6 +1133,10 @@ struct Studio : entry::AppI {
             undoKey ? statesFile.travel(statesFile.undo, statesFile.redo) : statesFile.travel(statesFile.redo, statesFile.undo);
         else if (surfaceFocused && !surfaceFile.path.empty() && !sim && (undoKey || redoKey))
             undoKey ? surfaceFile.travel(surfaceFile.undo, surfaceFile.redo) : surfaceFile.travel(surfaceFile.redo, surfaceFile.undo);
+        else if (effectFocused && !effectFile.path.empty() && !sim && (undoKey || redoKey))
+            undoKey ? effectFile.travel(effectFile.undo, effectFile.redo) : effectFile.travel(effectFile.redo, effectFile.undo);
+        else if (effectFocused && !effectFile.path.empty() && !sim && deleteKey)
+            removeEffectPart();
         else if (surfaceFocused && !sim && deleteKey)
             removeBox();
         else if (brainFocused && !brainFile.path.empty() && !sim && (undoKey || redoKey))
@@ -1504,6 +1529,8 @@ struct Studio : entry::AppI {
             return "surface";
         if (ext == ".brain")
             return "brain";
+        if (ext == ".effect")
+            return "effect";
         if (assetFolder("a" + ext) == "Audio")
             return "sound";
         return ext == ".level" ? "level" : nullptr;
@@ -1784,7 +1811,7 @@ struct Studio : entry::AppI {
     // Once per frame: start the next ready preview's loads, or render the one whose loads finished.
     void updatePreviews() {
         dropPictures();
-        if (previews.empty() && !surfaceOpen)
+        if (previews.empty() && !surfaceOpen && !effectOpen)
             return;
         if (!previewGpu)
             previewGpu.emplace(engineRoot / "Runtime/shaders");
@@ -1829,7 +1856,7 @@ struct Studio : entry::AppI {
     }
     bool thumbnails = false;
     static constexpr std::pair<const char*, std::string_view> assetGroups[]{{"All files", ""}, {"Models", " model prefab "}, {"Pictures", " image environment "}, {"Materials", " material surface physics "},
-                                                                            {"Sounds", " sound "}, {"Levels", " level "}, {"Animation and story", " cutscene animation story states "}};
+                                                                            {"Sounds", " sound "}, {"Levels", " level "}, {"Animation and story", " cutscene animation story states effect "}};
     int assetGroup = 0;
     float pictureSide = 64;
     std::vector<std::string> favorites; // Folders, of all projects.
@@ -2133,11 +2160,14 @@ struct Studio : entry::AppI {
 #include "project.inl"
 #include "viewport.inl"
 #include "help.inl"
+#include "lessons.inl"
 #include "director.inl"
 #include "campaign.inl"
 #include "shooter.inl"
 #include "game.inl"
 #include "collider_edit.inl"
+#include "shaping.inl"
+#include "posing.inl"
 #include "fields.inl"
 #include "tools.inl"
 #include "developer.inl"
@@ -2155,6 +2185,8 @@ struct Studio : entry::AppI {
 #include "story.inl"
 #include "states.inl"
 #include "surfaces.inl"
+#include "effects.inl"
+#include "packages.inl"
 #include "owntools.inl"
 #include "mixer.inl"
 #include "lookback.inl"
@@ -2163,6 +2195,7 @@ struct Studio : entry::AppI {
 #include "brain.inl"
 #include "walking.inl"
 #include "timeline.inl"
+#include "filming.inl"
 #include "animator.inl"
 #include "pixels.inl"
 #include "look.inl"
@@ -2277,6 +2310,7 @@ struct Studio : entry::AppI {
                 if (ui::InputText("##name", name, sizeof(name)))
                     o.name = name;
                 changed();
+                check.mark("object name");
                 if (ui::IsItemDeactivatedAfterEdit() && size_t(selected) < before.objects.size())
                     tellRenamed(selected, before.objects[size_t(selected)].name);
                 ui::SameLine();
@@ -2833,7 +2867,7 @@ struct Studio : entry::AppI {
         auto operation = tool == 1 ? (flat ? ImGuizmo::TRANSLATE_X | ImGuizmo::TRANSLATE_Y : ImGuizmo::TRANSLATE) : tool == 2 ? (flat ? ImGuizmo::ROTATE_Z : ImGuizmo::ROTATE)
                                                                                                                    : (flat ? ImGuizmo::SCALE_X | ImGuizmo::SCALE_Y : ImGuizmo::SCALE);
         auto local = poses[selected];
-        if (check.enabled) {
+        if (check.on()) {
             Matrix seen, world;
             bx::mtxMul(seen.m, local.m, view.m), bx::mtxMul(world.m, seen.m, projection.m);
             for (size_t i = 0; i < level.objects.size() && i < 20; i++)
@@ -3132,15 +3166,19 @@ struct Studio : entry::AppI {
         checkPanel();
         keysPanel();
         helpPanel();
+        learnPanel();
         viewMenu();
         viewCube();
         tilesPanel();
         developerPanels();
         cutPanel();
         animatorPanel();
+        posesPanel();
         storyPanel();
         statesPanel();
         surfacePanel();
+        effectPanel();
+        packagesPanel();
         ownToolPanels();
         mixerPanel();
         lookPanel();
@@ -3238,7 +3276,7 @@ struct Studio : entry::AppI {
             pick(poses);
         } else if (auto through = cutFrame(poses))
             shownCamera = *through;
-        else if (!walker && !(sim && screens.menu()) && !boxSelect(poses) && !pickForStory(poses) && !placeBrush(poses) && !digBrush(poses) && !sculpt(poses, float(bx::toSeconds<double>(timer.getDeltaTime()))) && !paintTiles(poses) && !dragScreen() && !gizmo(poses))
+        else if (!walker && !(sim && screens.menu()) && !poseByHand(poses) && !shapeByHand(poses) && !boxSelect(poses) && !pickForStory(poses) && !placeBrush(poses) && !digBrush(poses) && !sculpt(poses, float(bx::toSeconds<double>(timer.getDeltaTime()))) && !paintTiles(poses) && !dragScreen() && !gizmo(poses))
             pick(poses);
         if (parts)
             if (parts->film()) {
@@ -3298,13 +3336,14 @@ struct Studio : entry::AppI {
         shareMaterials();
         makeSurfaces();
         updatePreviews();
-        surfacePreview();
+        if (!effectPreview())
+            surfacePreview();
         gpu->show(Lighting::View(renderView));
         gpu->detail(detailError);
         gpu->occlusion(occlusion);
         gpu->forceDetail(sim || shownDetail < 0 ? std::nullopt : std::optional{std::pair{size_t(selected), shownDetail}});
         std::vector<size_t> marked; // The selection, with what is below it.
-        if (!sim && showOutline)
+        if (!sim && showOutline && !cutNow)
             for (size_t i = 0; i < level.objects.size(); i++)
                 for (int up = int(i); up >= 0; up = level.objects[size_t(up)].parent)
                     if (selection.contains(up)) {
@@ -3314,6 +3353,7 @@ struct Studio : entry::AppI {
         gpu->mark(std::move(marked));
         gpu->fullTextureDistance(textureDistance);
         gpu->textureQuality(textureQualities[textureQuality].size);
+        gpu->textureMemory(size_t(textureMemory) << 20);
         gpu->graphics(graphics);
         if (check.forest && (check.frame == 40 || check.frame == 65 || check.frame == 73))
             std::ofstream(engineRoot / "texture.log", std::ios::app) << textureDistance << "\n";
@@ -3326,37 +3366,47 @@ struct Studio : entry::AppI {
         if (check.forest && (check.frame == 40 || check.frame == 65))
             std::ofstream(engineRoot / "forest.log", std::ios::app) << plantLimit << " " << bool(sim) << " " << dirty() << "\n";
         if (sounds && parts)
-            sounds->update(*parts, poses, shownCamera, paused);
+            sounds->headphones(headphones), sounds->update(*parts, poses, shownCamera, paused);
         auto acting = std::exchange(cutMotions, {});
-        auto without = parts ? animations->shown(*gpu, level, lookStep ? past.motions : parts->motions(), lookStep ? past.hidden : parts->hidden(), parts->tints()) : animations->shown(*gpu, level, acting);
+        const Level& base = filmed() ? cutTake->world->shown : level; // The recorded play has its own things, such as those of regions.
+        const auto& basePoses = filmed() ? cutStep.poses : poses;
+        auto without = parts ? animations->shown(*gpu, level, lookStep ? past.motions : parts->motions(), lookStep ? past.hidden : parts->hidden(), parts->tints()) : animations->shown(*gpu, base, acting, filmed() ? cutHidden : std::set<size_t>{});
         std::optional<Soloed> only;
         if (!sim) {
             if (soloCount != level.objects.size())
                 solo.clear();
             only.emplace(level, solo);
         }
-        gpu->sprites(lookStep ? sprites(level, poses, shownCamera, vw / vh, past.hidden) : parts ? parts->pictures(poses, shownCamera, vw / vh) : sprites(level, poses, shownCamera, vw / vh));
-        gpu->lamps(parts ? parts->lamps(poses) : lamps(level, poses));
+        gpu->sprites(lookStep ? sprites(level, poses, shownCamera, vw / vh, past.hidden) : parts ? parts->pictures(poses, shownCamera, vw / vh) : sprites(base, basePoses, shownCamera, vw / vh));
+        auto shining = parts ? parts->lamps(poses) : lamps(base, basePoses);
+        for (auto& e : shownEffects)
+            e.player.lights(shining);
+        gpu->lamps(std::move(shining));
         gpu->push(parts ? parts->pushing(camera.eye) : std::vector<std::array<float, 4>>{});
         gpu->voxels(parts ? parts->voxels() : digging ? std::map<size_t, std::shared_ptr<const Voxels>>{{size_t(diggingAt), digging}} : std::map<size_t, std::shared_ptr<const Voxels>>{});
         gpu->meshes(parts && !lookStep ? parts->meshes() : std::map<size_t, std::vector<LitVertex>>{});
+        if (const int now = shownShot(); now != std::exchange(shotSeen, now))
+            gpu->cut();
         auto post = parts ? parts->mood(level.look) : level.look;
         if (sideways) // The camera is far away, so fog would hide all.
             post.fog = 0;
-        stats = renderAll(*gpu, parts ? &*parts : nullptr, without ? *without : level, poses, shownCamera, uint16_t(vw), uint16_t(vh), post, 1, uint16_t(vx), uint16_t(vy));
+        if (cutNow && cutNow->camera && cutNow->blur > 0)
+            post.focus = length(cutNow->camera->target - cutNow->camera->eye), post.blur = cutNow->blur;
+        stats = renderAll(*gpu, parts ? &*parts : nullptr, without ? *without : base, basePoses, shownCamera, uint16_t(vw), uint16_t(vh), post, 1, uint16_t(vx), uint16_t(vy));
         if(check.course && check.frame==930 && !sim && !level.objects.empty())
             std::ofstream(engineRoot/"course-return.log")<<level.objects.front().driveSpeed<<" "<<level.objects.front().transform.position.z<<" "<<dirty()<<"\n";
         if(check.enabled && !check.course && !check.campaign && check.frame==520)
             std::ofstream(engineRoot/"ray.log")<<bool(hit)<<" "<<!contacts.empty()<<"\n";
         if(check.enabled && !check.course && !check.campaign && check.frame==530)
             std::ofstream(engineRoot/"tools.log")<<appliedScale<<" "<<physicsOpen<<" "<<roadLoaded<<" "<<bool(sim)<<" "<<level.objects.size()<<"\n";
-        check.where["view"] = {vx + vw / 2, vy + vh / 2};
+        check.area("view", {vx, vy}, {vx + vw, vy + vh});
         check.workspace(immersive,rowsShown,tool,vw);
         check.verify(int(level.objects.size()), tool, sim.has_value(), int(selection.size()), contentShown,
                      int(std::count_if(level.objects.begin(), level.objects.end(),
                                        [](auto& o) { return !o.materialFile.empty(); })));
         only.reset();
         noticePanel();
+        followLesson();
         imguiEndFrame();
         bgfx::frame();
         return true;
@@ -3433,6 +3483,8 @@ struct Studio : entry::AppI {
         gpu.reset();
         forgetCaches();
         previewGpu.reset();
+        if (bgfx::isValid(effectPicture))
+            bgfx::destroy(effectPicture);
         if (bgfx::isValid(surfaceBall))
             bgfx::destroy(surfaceBall);
         roadRenderer.destroy();

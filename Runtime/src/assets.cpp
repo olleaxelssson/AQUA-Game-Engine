@@ -1,4 +1,5 @@
 #include "internal.hpp"
+#include "pictures.hpp"
 #include <engine/animation.hpp>
 #include <engine/brain.hpp>
 #include <engine/component.hpp>
@@ -87,19 +88,21 @@ Image readImage(const std::string& path) {
         return {1, 1, {255, 255, 255, 255}};
     if (path == "@normal")
         return {1, 1, {128, 128, 255, 255}};
+    if (path == "@puffs")
+        return puffs();
+    return decodeImage(imageSource(path), path);
+}
+std::vector<uint8_t> imageSource(const std::string& key) {
+    if (fileEnd(key) != key.size())
+        return readGltfImage(key);
+    const auto bytes = readFile(key);
+    return {bytes.begin(), bytes.end()};
+}
+Image decodeImage(std::span<const uint8_t> source, const std::string& path) {
+    if (source.size() > INT32_MAX)
+        throw std::runtime_error("Image too large: " + path);
     int w, h, n;
-    unsigned char* decoded = nullptr;
-    if (path.find('#') != path.npos) {
-        auto bytes = readGltfImage(path);
-        if (bytes.size() > INT32_MAX)
-            throw std::runtime_error("Image too large: " + path);
-        decoded = stbi_load_from_memory(bytes.data(), int(bytes.size()), &w, &h, &n, 4);
-    } else {
-        auto bytes = readFile(path);
-        if (bytes.size() > INT32_MAX)
-            throw std::runtime_error("Image too large: " + path);
-        decoded = stbi_load_from_memory(reinterpret_cast<const unsigned char*>(bytes.data()), int(bytes.size()), &w, &h, &n, 4);
-    }
+    auto* decoded = stbi_load_from_memory(source.data(), int(source.size()), &w, &h, &n, 4);
     std::unique_ptr<unsigned char, decltype(&stbi_image_free)> ptr(decoded, stbi_image_free);
     if (!ptr)
         throw std::runtime_error("Cannot decode " + path);
@@ -538,7 +541,7 @@ void Level::validate() const {
         if (o.components.size() > 8)
             throw std::runtime_error("Use at most 8 components: " + o.name);
         for (auto& c : o.components)
-            if (!validComponentName(c.type) || c.values.size() > 32 || c.words.size() > 32 || std::ranges::any_of(c.words, [](auto& w) { return !validComponentName(w.first) || w.second.size() > 1000; }) || c.text.size() > (c.type == "Voxels" ? 1u << 26 : c.type == "Tiles" ? 1u << 20 : 1000u) ||
+            if (!validComponentName(c.type) || c.values.size() > 32 || c.words.size() > 32 || std::ranges::any_of(c.words, [](auto& w) { return !validComponentName(w.first) || w.second.size() > 1000; }) || c.text.size() > (c.type == "Voxels" ? 1u << 26 : c.type == "HandShape" ? 1u << 22 : c.type == "Tiles" ? 1u << 20 : 1000u) ||
                 std::any_of(c.values.begin(), c.values.end(), [](auto& v) { return !validComponentName(v.first) || !std::isfinite(v.second); }))
                 throw std::runtime_error("Invalid component on " + o.name);
         if (o.sound.start >= SoundSource::Start::Count || !(o.sound.volume >= 0 && o.sound.volume <= 1) || !(o.sound.reach >= 0 && o.sound.reach <= 10000) ||
@@ -594,7 +597,7 @@ template <class Fn> static void mapFiles(Object& o, Fn fn) {
         if (!file->empty())
             *file = fn(*file);
     for (auto& c : o.components)
-        if (!c.file.empty())
+        if (!c.file.empty() && c.file[0] != '@') // "@Boom": an effect of the engine.
             c.file = fn(c.file);
 }
 void mapFiles(Level& level, const std::function<std::string(const std::filesystem::path&)>& fn) {
@@ -986,6 +989,29 @@ void saveMaterial(const Material& material, const std::filesystem::path& path) {
     links.write(f);
     writeFile(path, f.str());
 }
+Effect Effect::load(const std::filesystem::path& file) {
+    const auto text = readText(file);
+    auto e = parse(text, file.filename().string());
+    AssetLinks links;
+    if (const auto at = text.rfind("\nASSETS "); at != text.npos) {
+        std::istringstream f(text.substr(at));
+        links.read(f);
+    }
+    for (auto* key : e.files())
+        *key = mapFile(mapFile(*key, resolvedFrom(file)), links.relinker(resolvedFrom(file), file));
+    return e;
+}
+void Effect::save(const std::filesystem::path& file) const {
+    check();
+    auto stored = *this;
+    AssetLinks links;
+    for (auto* key : stored.files())
+        *key = mapFile(*key, links.recorder(relativeTo(file)));
+    std::ostringstream f;
+    f << stored.text();
+    links.write(f);
+    writeFile(file, f.str());
+}
 PhysicsMaterial loadPhysicsMaterial(const std::filesystem::path& path) {
     std::istringstream f(readText(path));
     std::string version, extra;
@@ -1152,7 +1178,7 @@ void Level::save(const std::filesystem::path& path) const {
         for (size_t i = 0; i < objects.size(); i++)
             for (size_t k = 0; k < objects[i].components.size(); k++)
                 if (auto& file = objects[i].components[k].file; !file.empty())
-                    f << i << " " << k << " " << std::quoted(relative(file)) << "\n";
+                    f << i << " " << k << " " << std::quoted(file[0] == '@' ? file : relative(file)) << "\n";
     }
     size_t texts = 0;
     for (auto& o : objects)
@@ -1589,7 +1615,7 @@ Level Level::load(const std::filesystem::path& path, bool asSaved) {
             std::string file;
             if (!(f >> index >> k >> std::quoted(file)) || index >= level.objects.size() || k >= level.objects[index].components.size() || file.empty())
                 throw std::runtime_error("Invalid component files");
-            level.objects[index].components[k].file = links.relinker(local, path)(local(file));
+            level.objects[index].components[k].file = file[0] == '@' ? file : links.relinker(local, path)(local(file));
         }
         more = bool(f >> magic);
     }
@@ -2130,7 +2156,7 @@ size_t packLevels(std::vector<std::pair<std::string, Level>> levels, const std::
         if (!fs::copy_file(from, to, fs::copy_options::overwrite_existing, ec))
             throw std::runtime_error("Cannot copy " + from.string() + ": " + ec.message());
     };
-    auto pack = [&](const fs::path& p) {
+    std::function<std::string(const fs::path&)> pack = [&](const fs::path& p) {
         if (extensionOf(p) == ".level")
             return p.string();
         auto from = fs::absolute(p).lexically_normal();
@@ -2151,6 +2177,12 @@ size_t packLevels(std::vector<std::pair<std::string, Level>> levels, const std::
                 StateGraph::load(from).flat(from).save(place);
             if (ext == ".brain")
                 Brain::load(from).flat(from).save(place);
+            if (ext == ".effect") {
+                auto effect = Effect::load(from);
+                for (auto* key : effect.files())
+                    *key = mapFile(*key, pack);
+                effect.save(place);
+            }
             if (const auto clips = Rig::borrowedFile(from.string()); fs::exists(clips))
                 copy(clips, Rig::borrowedFile(place.string()));
             if (ext == ".surface") {
@@ -2179,6 +2211,16 @@ size_t packLevels(std::vector<std::pair<std::string, Level>> levels, const std::
         mapFiles(level, pack);
         level.save(folder / name);
     }
+    std::set<std::string> pictures; // Ready for the graphics card, see pictureFolder.
+    for (auto& [name, level] : levels)
+        for (auto& key : picturesOf(level))
+            if (auto sizes = imageSizes(key); sizes.empty())
+                pictures.insert(key);
+            else
+                for (auto& [_, file] : sizes)
+                    pictures.insert(file);
+    for (auto& key : pictures)
+        packPicture(key, folder / ".pictures");
     releaseImports();
     for (auto& [from, to] : packed) // Saving gives IDs to files, for editors.
         fs::remove(to + ".meta");
@@ -2208,6 +2250,10 @@ std::vector<std::filesystem::path> assetDependencies(const std::filesystem::path
         for (auto& n : Brain::load(file).nodes)
             if (n.kind == "brain" && !n.text.empty())
                 add(file.parent_path() / (n.text + ".brain"));
+    } else if (ext == ".effect") {
+        auto e = Effect::load(file);
+        for (auto* key : e.files())
+            mapFile(*key, add);
     } else if (ext == ".material") {
         auto m = loadMaterial(file);
         mapFiles(m, add);
@@ -2234,7 +2280,7 @@ std::vector<std::filesystem::path> assetDependencies(const std::filesystem::path
             if (!o.sound.file.empty())
                 add(o.sound.file);
             for (auto& c : o.components)
-                if (!c.file.empty())
+                if (!c.file.empty() && c.file[0] != '@')
                     add(c.file);
             if (!o.physicsFile.empty())
                 add(o.physicsFile);
@@ -2259,7 +2305,7 @@ std::vector<std::filesystem::path> findDependents(const std::filesystem::path& r
             continue;
         }
         auto ext = extensionOf(it->path());
-        if (ext != ".level" && ext != ".prefab" && ext != ".material" && ext != ".gltf" && ext != ".states" && ext != ".brain")
+        if (ext != ".level" && ext != ".prefab" && ext != ".material" && ext != ".gltf" && ext != ".states" && ext != ".brain" && ext != ".effect")
             continue;
         try {
             auto deps = assetDependencies(it->path());

@@ -11,8 +11,12 @@
 #include <engine/log.hpp>
 #include <engine/simulation.hpp>
 #include <engine/states.hpp>
+#include <engine/lesson.hpp>
+#include <engine/take.hpp>
 #include <engine/world.hpp>
+#include <engine/package.hpp>
 #include <bit>
+#include <complex>
 #include <cstring>
 #include <random>
 static fs::path assets;
@@ -1304,6 +1308,125 @@ static void packedLevel() { // It stands alone: its files move with it, and noth
     releaseImports();
     fs::remove_all(base);
 }
+namespace engine { // Of internal.hpp.
+void sealFile(const fs::path& file);
+std::string sumOfBytes(const std::string& bytes);
+} // namespace engine
+static void packages() { // A prefab with a model, two pictures and a script goes to an empty project, gets a new version, and goes away.
+    const auto root = fs::absolute(freshFolder("package-test")), file = root / "Oak Door.aqua-pack";
+    const PackagePlaces a{root / "A", root / "A-scripts"}, b{root / "B", root / "B-scripts"};
+    for (auto p : {"A/Assets/Models", "A/Assets/Textures", "A/Assets/Prefabs", "A-scripts", "B/Assets/Models", "B-scripts"})
+        fs::create_directories(root / p);
+    fs::copy_file(assets / "crystal.obj", a.project / "Assets/Models/door.obj");
+    auto picture = [&](const PackagePlaces& to, const char* name, uint8_t red) { savePng({1, 1, {red, 0, 0, 255}}, to.project / "Assets/Textures" / name); };
+    picture(a, "wood.png", 10), picture(a, "lock.png", 20), picture(a, "unused.png", 30);
+    write(a.scripts / "PackageDoor.cpp", "#include \"PackageHelp.hpp\"\n// 1"), write(a.scripts / "PackageHelp.hpp", "// help"), write(a.scripts / "Another.cpp", "// no");
+    Level level;
+    Object door;
+    door.name = "Door", door.model = (a.project / "Assets/Models/door.obj").string();
+    door.material.texture = (a.project / "Assets/Textures/wood.png").string(), door.material.normal = (a.project / "Assets/Textures/lock.png").string();
+    door.components = {{"PackageDoor", {}}};
+    level.objects = {door};
+    const auto prefab = a.project / "Assets/Prefabs/Door.prefab";
+    savePrefab(level, 0, prefab);
+    Package made{"Oak Door", "Maker", "A door"};
+    made.files = gather(a, {prefab}, {});
+    std::set<std::string> names;
+    for (auto& f : made.files)
+        names.insert(f.name);
+    CHECK((names == std::set<std::string>{"Assets/Prefabs/Door.prefab", "Assets/Models/door.obj", "Assets/Textures/wood.png", "Assets/Textures/lock.png", "PackageDoor.cpp", "PackageHelp.hpp"}))
+    exportPackage(a, made, file);
+    auto read = readPackage(file);
+    CHECK(read.name == "Oak Door" && read.maker == "Maker" && read.version == 1 && read.files.size() == 6 && read.scripts() == 2 && read.id() == "oak-door")
+    for (auto& f : read.files)
+        if (f.name == "PackageDoor.cpp")
+            CHECK(readPackageFile(read, f).ends_with("// 1"))
+    auto count = [&](const PackagePlaces& to, PackageChange::What what) {
+        return std::ranges::count(comparePackage(readPackage(file), to), what, &PackageChange::what);
+    };
+    const Discard gone = [](const fs::path& p) { fs::remove(p); };
+    CHECK(count(a, PackageChange::Same) == 6 && count(b, PackageChange::New) == 6)
+    addPackage(read, b, {}, gone);
+    fs::rename(a.project, root / "gone"); // Nothing in B can use the files of A.
+    auto there = loadPrefab(b.project / "Assets/Prefabs/Door.prefab");
+    CHECK(there.size() == 1 && there[0].components[0].type == "PackageDoor" && readModel(there[0].model).size() > 3)
+    CHECK(readImage(there[0].material.texture).pixels[0] == 10 && readImage(there[0].material.normal).pixels[0] == 20)
+    CHECK(assetId(b.project / "Assets/Models/door.obj") == assetId(root / "gone/Assets/Models/door.obj") && fs::exists(b.scripts / "PackageHelp.hpp"))
+    fs::rename(root / "gone", a.project);
+
+    // A new version: one picture is different. The user changed the other one, and moved the model.
+    const auto wood = b.project / "Assets/Textures/wood.png", lock = b.project / "Assets/Textures/lock.png", moved = b.project / "Assets/Models/Doors/oak.obj";
+    picture(b, "lock.png", 99), fs::create_directories(moved.parent_path()), moveAsset(b.project / "Assets/Models/door.obj", moved);
+    picture(a, "wood.png", 11), picture(a, "lock.png", 21);
+    made.version = 2, exportPackage(a, made, file);
+    CHECK(count(b, PackageChange::Newer) == 1 && count(b, PackageChange::Changed) == 1 && count(b, PackageChange::Same) == 4)
+    addPackage(readPackage(file), b, {}, gone);
+    CHECK(readImage(wood.string()).pixels[0] == 11 && readImage(lock.string()).pixels[0] == 99 && fs::exists(moved) && !fs::exists(b.project / "Assets/Models/door.obj"))
+    CHECK(packagesIn(b.project).size() == 1 && packagesIn(b.project)[0].version == 2 && count(b, PackageChange::Changed) == 1)
+    addPackage(readPackage(file), b, {"Assets/Textures/lock.png"}, gone); // The user wants that of the package after all.
+    CHECK(readImage(lock.string()).pixels[0] == 21 && count(b, PackageChange::Same) == 6)
+
+    // A second package has the same script and picture. They stay until it goes too. A third is new, without the lock.
+    const auto second = root / "Second.aqua-pack";
+    Package other{"Second", "Maker"};
+    other.files = gather(a, {a.project / "Assets/Textures/wood.png"}, {"PackageDoor"});
+    CHECK(other.files.size() == 3)
+    exportPackage(a, other, second), addPackage(readPackage(second), b, {}, gone);
+    made.version = 3, std::erase_if(made.files, [](auto& f) { return f.name == "Assets/Textures/lock.png"; });
+    const auto whole = readFile(file);
+    { // A prefab in it uses that picture, so it cannot come in. Nothing changes.
+        exportPackage(a, made, root / "part.aqua-pack");
+        CHECK(rejects([&] { addPackage(readPackage(root / "part.aqua-pack"), b, {}, gone); }))
+        CHECK(packagesIn(b.project)[0].version == 2 && fs::exists(lock) && !fs::exists(b.project / "Packages/.new"))
+    }
+    CHECK(removePackage(packagesIn(b.project)[0], b, true, gone).empty() && fs::exists(wood) && fs::exists(b.scripts / "PackageDoor.cpp") && !fs::exists(lock) && !fs::exists(moved))
+    CHECK(removePackage(packagesIn(b.project)[0], b, true, gone).empty())
+    size_t left = 0;
+    for (auto& at : {b.project, b.scripts})
+        for (auto& e : fs::recursive_directory_iterator(at))
+            left += e.is_regular_file();
+    CHECK(left == 0 && !fs::exists(b.project / "Packages") && !fs::exists(moved.parent_path()))
+
+    // What was there before stays, and so does what the user changed.
+    write(b.scripts / "PackageDoor.cpp", "// mine"), fs::copy_file(a.project / "Assets/Models/door.obj", b.project / "Assets/Models/door.obj");
+    CHECK(count(b, PackageChange::Other) == 1 && count(b, PackageChange::Same) == 1)
+    addPackage(readPackage(file), b, {}, gone);
+    write(b.scripts / "PackageHelp.hpp", "// changed");
+    CHECK((removePackage(packagesIn(b.project)[0], b, true, gone) == std::vector<std::string>{"PackageHelp.hpp"}))
+    CHECK(readFile(b.scripts / "PackageDoor.cpp") == "// mine" && fs::exists(b.project / "Assets/Models/door.obj") && !fs::exists(wood))
+
+    // Refused: damage, places outside, programs, and a level that points outside.
+    auto broken = whole;
+    broken[broken.size() / 2] ^= 1, writeFile(root / "broken.aqua-pack", broken);
+    CHECK(rejects([&] { readPackage(root / "broken.aqua-pack"); }))
+    writeFile(root / "short.aqua-pack", whole.substr(0, whole.size() - 9));
+    CHECK(rejects([&] { readPackage(root / "short.aqua-pack"); }))
+    auto forged = [&](const std::string& name, const std::string& bytes, const char* kind = "file") {
+        const auto at = root / "forged";
+        fs::remove_all(at), fs::create_directories(at / "files"), fs::create_directories(at / "scripts");
+        write(at / "package.txt", "PACKAGE1 1\n\"Bad\"\n\"\"\n\"\"\n1\n" + std::string(kind) + " 1 - " + sumOfBytes(bytes) + " \"" + name + "\"\n");
+        const auto to = at / (kind == std::string("file") ? "files" : "scripts") / (name.find(':') == name.npos && name[0] != '/' ? name : "in.txt");
+        std::error_code none;
+        fs::create_directories(to.parent_path(), none);
+        if (std::ofstream out(to, std::ios::binary); out)
+            out << bytes;
+        writePack(at, root / "forged.aqua-pack"), sealFile(root / "forged.aqua-pack");
+        const auto p = readPackage(root / "forged.aqua-pack");
+        addPackage(p, b, {}, gone);
+    };
+    forged("Assets/good.txt", "good"); // Else the others would fail for another reason.
+    CHECK(fs::exists(b.project / "Assets/good.txt"))
+    for (auto name : {"../out.txt", "Assets/../../out.txt", "C:/out.txt", "/out.txt", "Assets/.. /out.txt", "Assets/NUL.txt", "Packages/bad.package", "Assets/a.exe", "Assets/a.cmd", "Assets/a.aqua", "Other.aqua-proj", "Assets/a.cpp"})
+        CHECK(rejects([&] { forged(name, "bad"); }))
+    CHECK(rejects([&] { forged("Bad.exe", "bad", "script"); }) && rejects([&] { forged("in/Bad.cpp", "bad", "script"); }))
+    Level outside;
+    outside.objects.resize(1), outside.objects[0].material.texture = (root / "secret.png").string();
+    fs::create_directories(root / "B/Levels"), savePng({1, 1, {1, 2, 3, 255}}, root / "secret.png"), outside.save(root / "B/Levels/Out.level");
+    CHECK(rejects([&] { forged("Levels/New.level", readFile(root / "B/Levels/Out.level")); }) && !fs::exists(b.project / "Levels/New.level"))
+    CHECK(rejects([&] { gather(b, {root / "secret.png"}, {}); }) && rejects([&] { gather(b, {}, {"Missing"}); }))
+    releaseImports();
+    fs::remove_all(root);
+}
 static void projects() { // Templates, the project file and the recent list.
     const auto root = freshFolder("project-test"), folder = root / "My Game";
     auto game = createProject(folder, "My Game", true, assets);
@@ -1505,6 +1628,283 @@ static Vec3 nearest(Vec3 p, Vec3 a, Vec3 b, Vec3 c) { // On a triangle. Ericson:
     if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) return b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6)));
     const float n = 1 / (va + vb + vc);
     return a + ab * (vb * n) + ac * (vc * n);
+}
+static void effects(const std::filesystem::path& assets) {
+    using Born = Effect::Born;
+    constexpr Matrix still{{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}};
+    auto close = [](float a, float b) { return near(a, b, 1e-3f); };
+    using Kind = Effect::Kind;
+    const float slope = 2;
+    const Curve curve{{{0, 0}, {.5f, 1, slope}, {1, 0}}}; // Straight at its ends, with a handle in the middle.
+    CHECK(curve.at(-1) == 0 && curve.at(0) == 0 && curve.at(.5f) == 1 && curve.at(1) == 0 && curve.at(2) == 0 && close(curve.at(.25f), .5f))
+    CHECK(close(curve.at(.75f), .5f + .5f * (slope - -2) / 8)) // Hermite: the slopes at both sides move the middle.
+    const Curve line{{{0, 2}, {1, 4}}}, flat{{{.5f, 3}}};
+    CHECK(close(line.at(.25f), 2.5f) && flat.at(0) == 3)
+    Effect e;
+    e.seconds = 1;
+    auto add = [&](const char* name, Born born, int parent) -> Effect::Part& {
+        auto& p = e.parts.emplace_back();
+        p.name = name, p.born = born, p.parent = parent, p.rate = 0, p.vary = 0;
+        return p;
+    };
+    auto& balls = add("Balls", Born::Effect, -1);
+    balls.burst = 10, balls.life = 1, balls.speed = 0, balls.gravity = 10, balls.solid = 1, balls.bounce = 0, balls.start = Effect::Start::Box, balls.wide = 4, balls.high = 0, balls.deep = 4;
+    balls.size = 2, balls.sizes = curve, balls.colors = {{0, {1, 0, 0}}, {1, {0, 0, 1}}};
+    auto& late = add("Late", Born::Effect, -1);
+    late.delay = .5f, late.rate = 20, late.seconds = .25f, late.life = .3f;
+    auto& tail = add("Tail", Born::Way, 0);
+    tail.rate = 10, tail.life = .2f, tail.speed = 0;
+    auto& dust = add("Dust", Born::Hit, 0);
+    dust.burst = 3, dust.life = .1f, dust.cone = 0, dust.speed = 1;
+    auto& last = add("Last", Born::End, 0);
+    last.burst = 2, last.life = .3f;
+    auto& more = add("More", Born::Birth, 4);
+    more.burst = 2, more.life = .1f;
+    auto& lamp = add("Lamp", Born::Effect, -1);
+    lamp.kind = Kind::Light, lamp.burst = 1, lamp.life = .5f, lamp.speed = 0, lamp.bright = 8, lamp.opacities = {{{0, 1}, {1, 0}}};
+    auto& bang = add("Bang", Born::Hit, 0);
+    bang.kind = Kind::Sound, bang.burst = 1, bang.file = "@Click", bang.reach = 20;
+    CHECK(Effect::parse(e.text(), "again") == e && close(e.length(), 1.4f))
+    const Emitter::Wall ground = [](Vec3 from, Vec3 way, float far) -> std::optional<std::pair<Vec3, Vec3>> { // 45 cm below: hit after .3 s.
+        const float down = way.y < 0 ? (-.45f - from.y) * length(way) / way.y : -1;
+        return down >= -.05f && down <= far ? std::optional(std::pair{Vec3{from.x, -.45f, from.z}, Vec3{0, 1, 0}}) : std::nullopt;
+    };
+    const auto shared = std::make_shared<const Effect>(e);
+    auto play = [&](unsigned seed, float until, size_t* sounds = nullptr) {
+        EffectPlayer player(shared, seed);
+        for (int k = 0; k < int(std::lround(until * 120)); k++) {
+            player.step(1 / 120.f, still, true, ground);
+            if (sounds)
+                *sounds += player.noises.size();
+        }
+        return player;
+    };
+    auto counts = [&](float until) {
+        auto player = play(1, until);
+        std::vector<size_t> out;
+        for (size_t k = 0; k < e.parts.size() - 1; k++)
+            out.push_back(player.count(k));
+        return out;
+    };
+    using Counts = std::vector<size_t>;
+    CHECK(counts(.05f) == Counts({10, 0, 0, 0, 0, 0, 1}))
+    CHECK(counts(.27f) == Counts({10, 0, 20, 0, 0, 0, 1})) // Two tails of each: at .1 and .2 s.
+    CHECK(counts(.35f) == Counts({10, 0, 20, 30, 0, 0, 1}))
+    CHECK(counts(.68f)[1] == 3 && counts(.68f)[6] == 0 && counts(.78f)[1] == 5 && counts(.88f)[1] == 4)
+    CHECK(counts(1.05f) == Counts({0, 0, 10, 0, 20, 40, 0})) // Those of the end make more when they are born.
+    CHECK(counts(1.25f) == Counts({0, 0, 0, 0, 20, 0, 0}) && !play(1, 1.25f).done() && play(1, 1.4f).done())
+    size_t clicks = 0;
+    play(1, 1, &clicks);
+    CHECK(clicks == 10)
+    auto drawn = [&](unsigned seed) {
+        std::vector<Particles> out;
+        auto player = play(seed, .25f);
+        player.particles(out);
+        std::vector<Light> lights;
+        player.lights(lights);
+        const float t = (30 - 1) / 120.f; // They were born at the end of the first step.
+        CHECK(lights.size() == 1 && close(lights[0].intensity, 8 * (1 - t * 2)))
+        CHECK(close(out.at(0).all.at(0).size, 2 * curve.at(t)) && close(out[0].all[0].color.r, 1 - t) && close(out[0].all[0].color.b, t))
+        return out[0].all[0].position;
+    };
+    CHECK(drawn(1) == drawn(1) && !(drawn(1) == drawn(2)))
+    auto refused = [&](auto change) {
+        auto other = e;
+        change(other);
+        try {
+            other.check();
+        } catch (const std::exception&) {
+            return true;
+        }
+        return false;
+    };
+    CHECK(refused([](auto& e) { e.parts[2].parent = 2; }) && refused([](auto& e) { e.parts[0].parent = 4, e.parts[0].born = Born::End; }) && refused([](auto& e) { e.parts[0].rate = 1e9f; }))
+    CHECK(refused([](auto& e) { e.parts[0].sizes.points = {}; }) && refused([](auto& e) { e.parts[0].sizes.points[1].at = 0; }) && !refused([](auto&) {}))
+    auto less = e;
+    less.remove(0);
+    CHECK(less.parts.size() == 2 && less.parts[0].name == "Late" && less.parts[1].name == "Lamp")
+    auto fast = e; // It must not run away.
+    fast.parts = {fast.parts[0], fast.parts[2], fast.parts[2]};
+    fast.parts[0].burst = 5000, fast.parts[0].most = 5000, fast.parts[1].parent = 0, fast.parts[1].rate = 5000, fast.parts[1].life = 2, fast.parts[2].parent = 1, fast.parts[2].rate = 5000;
+    EffectPlayer full(std::make_shared<const Effect>(fast));
+    for (int k = 0; k < 10; k++)
+        full.step(1 / 120.f, still);
+    CHECK(full.count(0) == 5000 && full.count(1) == 500 && full.count(2) == 500)
+    // The surface of a cube, twice as high as wide.
+    Effect skin;
+    skin.parts = {{.start = Effect::Start::Model, .rate = 0, .burst = 400, .cone = 0, .vary = 0}};
+    EffectPlayer cube(std::make_shared<const Effect>(skin), 3, 1, "@box");
+    auto tall = still;
+    tall.m[5] = 2;
+    cube.step(1 / 120.f, tall);
+    std::vector<Particles> out;
+    cube.particles(out);
+    for (auto& p : out.at(0).all) {
+        const float x = std::abs(p.position.x), y = std::abs(p.position.y), z = std::abs(p.position.z);
+        CHECK(close(std::max({x * 2, y, z * 2}), 1) && close(length(p.velocity), 1) && dot(p.velocity, p.position) > 0)
+    }
+    // The files stay with it when it is saved, and go along into a game.
+    namespace fs = std::filesystem;
+    const auto folder = fs::absolute("effects");
+    fs::remove_all(folder);
+    fs::create_directories(folder / "Sounds");
+    fs::copy_file(assets / "knock.wav", folder / "Sounds/knock.wav");
+    savePng(puffs(), folder / "puff.png");
+    e.parts[0].file = (folder / "puff.png").string(), e.parts.back().file = (folder / "Sounds" / "knock.wav").string();
+    e.save(folder / "Bang.effect");
+    CHECK(readFile(folder / "Bang.effect").find("\"Sounds/knock.wav\"") != std::string::npos && Effect::load(folder / "Bang.effect") == e)
+    CHECK(assetDependencies(folder / "Bang.effect").size() == 2)
+    moveAsset(folder / "puff.png", folder / "Sounds/puff.png");
+    CHECK(fs::path(Effect::load(folder / "Bang.effect").parts[0].file) == folder / "Sounds" / "puff.png")
+    Level level;
+    level.objects = {{.name = "Spot", .model = "", .components = {{"Effect", {{"start", 0}}, {}}}}, {.name = "Fire", .model = "", .components = {{"Effect", {}, {}}}}};
+    level.objects[0].components[0].file = (folder / "Bang.effect").string(), level.objects[1].components[0].file = "@Fire";
+    packLevel(level, folder / "Out");
+    const auto game = Level::load(folder / "Out/game.level");
+    const auto packed = Effect::load(game.objects[0].components[0].file);
+    CHECK(fs::exists(packed.parts[0].file) && fs::path(packed.parts[0].file).generic_string().find("/Out/") != std::string::npos && fs::exists(packed.parts.back().file))
+    CHECK(game.objects[1].components[0].file == "@Fire" && loadSounds(game).contains(packed.parts.back().file))
+    // In a level: by its component, and from a script.
+    auto playing = game;
+    Physics physics(playing);
+    Components parts(playing, physics);
+    auto steps = [&](float seconds) {
+        for (int k = 0; k < int(std::lround(seconds * 120)); k++)
+            parts.step(1 / 120.f);
+    };
+    steps(.5f);
+    CHECK(parts.particles().size() == 3 && !parts.lamps(playing.matrices()).empty()) // The fire. The other one waits for a script.
+    parts.show(1, false);
+    CHECK(parts.particles().empty() && parts.lamps(playing.matrices()).empty())
+    parts.sounds();
+    parts.effect("Boom", {0, 5, 0});
+    parts.effect("Bang", {0, 9, 0});
+    steps(.05f);
+    CHECK(parts.particles().size() >= 6 && parts.lamps(playing.matrices()).size() == 2)
+    const auto heard = parts.sounds();
+    CHECK(heard.size() == 1 && heard[0].file == "@Explosion" && heard[0].at == Vec3(0, 5, 0) && heard[0].reach == 80)
+    steps(8);
+    CHECK(parts.particles().empty())
+    bool said = false;
+    try {
+        parts.effect("Nothing", {});
+    } catch (const std::invalid_argument&) {
+        said = true;
+    }
+    CHECK(said)
+    for (auto& name : Effect::ready()) {
+        const auto ready = std::make_shared<const Effect>(Effect::of("@" + name));
+        EffectPlayer player(ready);
+        size_t most = 0;
+        for (int k = 0; k < 240; k++) {
+            player.step(1 / 120.f, still, true, ground);
+            size_t all = 0;
+            for (size_t i = 0; i < ready->parts.size(); i++)
+                all += player.count(i);
+            most = std::max(most, all);
+        }
+        CHECK(most > 20 && most < 2500)
+    }
+    fs::remove_all(folder);
+}
+static void clipsByHand() { // Poses for a character, pulled at its hand, and clips from them.
+    const auto root = freshFolder("poses-test");
+    const auto file = (root / "walker.glb").string();
+    fs::copy_file(assets / "walker.glb", file);
+    const auto rig = Rig::load(file);
+    auto node = [&](const std::string& name) { return size_t(std::ranges::find(rig->names, name) - rig->names.begin()); };
+    auto place = [](const Matrix& m) { return Vec3{m.m[12], m.m[13], m.m[14]}; };
+    auto apart = [&](const std::vector<Rig::Node>& a, const std::vector<Rig::Node>& b) {
+        const auto x = rig->place(a), y = rig->place(b);
+        float most = 0;
+        for (size_t i = 0; i < x.size(); i++)
+            for (int k = 0; k < 16; k++)
+                most = std::max(most, std::abs(x[i].m[k] - y[i].m[k]));
+        return most;
+    };
+    CHECK(apart(rig->back(rig->place(rig->rest), rig->rest), rig->rest) < 1e-4f)
+    const auto pairs = rig->pairs();
+    CHECK(pairs[node("l_arm")] == node("r_arm") && pairs[node("r_foot")] == node("l_foot") && pairs[node("spine")] == node("spine"))
+    auto strange = *rig;
+    for (size_t i = 0; i < strange.names.size(); i++)
+        strange.names[i] = "thing" + std::to_string(i);
+    CHECK(strange.pairs() == pairs) // By their places.
+    CHECK(pullOf(*rig, pairs, node("hips")) == Pull::Move && pullOf(*rig, pairs, node("l_foot")) == Pull::Bend && pullOf(*rig, pairs, node("l_shin")) == Pull::Turn && pullOf(*rig, pairs, node("spine")) == Pull::None)
+    // The end of the arm at a point, and only the arm goes there.
+    const auto ends = boneEnds(*rig, {RigSkin::load(file + "#pose1.0"), RigSkin::load(file + "#pose1.1")});
+    const auto end = ends.at(node("r_fore"));
+    auto tip = [&](const std::vector<Matrix>& m) { return place(m[node("r_fore")]) + Vec3{end.x * m[node("r_fore")].m[0] + end.y * m[node("r_fore")].m[4] + end.z * m[node("r_fore")].m[8], end.x * m[node("r_fore")].m[1] + end.y * m[node("r_fore")].m[5] + end.z * m[node("r_fore")].m[9], end.x * m[node("r_fore")].m[2] + end.y * m[node("r_fore")].m[6] + end.z * m[node("r_fore")].m[10]}; };
+    const auto still = rig->place(rig->rest);
+    CHECK(near(length(tip(still) - place(still[node("r_fore")])), .34f, .03f))
+    const auto shoulder = place(still[node("r_arm")]);
+    for (Vec3 to : {Vec3{.1f, .3f, -.2f}, Vec3{-.2f, .1f, -.3f}, Vec3{0, -.35f, .1f}}) {
+        auto posed = still;
+        pullBone(*rig, pairs, posed, node("r_fore"), shoulder + to, &end);
+        CHECK(length(tip(posed) - shoulder - to) < .01f && length(place(posed[node("l_fore")]) - place(still[node("l_fore")])) < 1e-5f)
+        const auto again = rig->place(rig->back(posed, rig->rest)); // As the file keeps it.
+        CHECK(length(tip(again) - shoulder - to) < .01f)
+    }
+    { // The hips go down and the feet stay. A foot goes to its point and keeps its direction.
+        auto posed = still;
+        pullBone(*rig, pairs, posed, node("hips"), place(still[node("hips")]) + Vec3{0, -.2f, 0});
+        CHECK(near(place(posed[node("head")]).y, place(still[node("head")]).y - .2f, .001f) && length(place(posed[node("l_foot")]) - place(still[node("l_foot")])) < .005f)
+        pullBone(*rig, pairs, posed, node("l_foot"), place(still[node("l_foot")]) + Vec3{0, .2f, -.1f});
+        CHECK(length(place(posed[node("l_foot")]) - place(still[node("l_foot")]) - Vec3{0, .2f, -.1f}) < .01f && near(posed[node("l_foot")].m[5], still[node("l_foot")].m[5], .001f))
+    }
+    // Three poses. The mirror of the mirror is the pose, and the hand is on the other side.
+    auto raised = still;
+    pullBone(*rig, pairs, raised, node("r_fore"), shoulder + Vec3{-.1f, .4f, 0}, &end);
+    swing(*rig, raised, node("spine"), Quat::axis({0, 0, 1}, .2f));
+    const auto up = rig->back(raised, rig->rest), other = rig->mirrored(up);
+    CHECK(apart(rig->mirrored(other), up) < 2e-4f)
+    for (auto name : {"r_fore", "l_fore", "head", "l_foot"}) {
+        const auto a = place(rig->place(up)[node(name)]), b = place(rig->place(other)[pairs[node(name)]]);
+        CHECK(length(Vec3{-a.x, a.y, a.z} - b) < .002f)
+    }
+    PoseClip hello{"hello", 1.5f, {{0, rig->rest}}};
+    CHECK(hello.set(1.5f, rig->rest) == 1 && hello.set(.5f, other) == 1 && hello.set(.502f, up) == 1 && hello.set(1, up) == 2 && hello.keys.size() == 4)
+    CHECK(apart(hello.at(*rig, .5f), up) < 1e-4f && apart(hello.at(*rig, .75f), up) < 1e-4f && apart(hello.at(*rig, 0), rig->rest) < 1e-4f) // Between equal poses nothing moves.
+    keepClip(file, hello);
+    auto loaded = Rig::load(file);
+    CHECK(loaded->clips.size() == 5 && loaded->find("hello")->byHand && !loaded->find("walk")->byHand)
+    const auto again = PoseClip::of(*loaded, *loaded->find("hello"));
+    CHECK(again.keys.size() == 4 && again.length == 1.5f)
+    for (float t : {0.f, .3f, .5f, .8f, 1.2f, 1.5f})
+        CHECK(apart(again.at(*rig, t), hello.at(*rig, t)) < 1e-4f)
+    // The same pose in play. Another name, a name of the model, and gone again.
+    CHECK(apart(rig->back(loaded->solve({{{"hello", 1, 0, true, .3f, 1}}}), rig->rest), hello.at(*rig, .3f)) < 1e-3f)
+    hello.name = "salute";
+    keepClip(file, hello, "hello");
+    CHECK(Rig::load(file)->clips.size() == 5 && Rig::load(file)->find("salute"))
+    hello.name = "walk";
+    CHECK(rejects([&] { keepClip(file, hello, "salute"); }) && rejects([&] { dropClip(file, "walk"); }))
+    hello.name = "still", hello.keys = {{0, rig->rest}, {1, rig->rest}};
+    keepClip(file, hello);
+    CHECK(PoseClip::of(*rig, *Rig::load(file)->find("still")).keys.size() == 2)
+    // A clip of the model with fewer keys: each bone and the end of the arm within 1 cm, also between the keys.
+    for (auto name : {"walk", "wave", "idle"}) {
+        const auto& from = *rig->find(name);
+        auto made = PoseClip::of(*rig, from);
+        size_t most = 0;
+        for (auto& t : from.tracks)
+            most = std::max(most, t.times.size());
+        made.name = std::string(name) + "_hand";
+        keepClip(file, made);
+        const auto kept = Rig::load(file);
+        float off = 0;
+        for (int k = 0; k <= 200; k++) {
+            const float t = from.length * float(k) / 200;
+            const auto a = rig->solve({{{name, 1, 0, false, t, 1}}}), b = kept->solve({{{made.name, 1, 0, false, t, 1}}});
+            for (size_t i = 0; i < a.size(); i++)
+                off = std::max(off, length(place(a[i]) - place(b[i])));
+            off = std::max(off, length(tip(a) - tip(b)));
+        }
+        std::cout << name << ": " << most << " keys to " << made.keys.size() << ", " << off * 100 << " cm off\n";
+        CHECK(off < .01f && made.keys.size() <= most)
+    }
+    dropClip(file, "salute"), dropClip(file, "still"), dropClip(file, "walk_hand"), dropClip(file, "wave_hand"), dropClip(file, "idle_hand");
+    CHECK(!fs::exists(Rig::borrowedFile(file)))
+    fs::remove_all(root);
 }
 static void rigs() { // A character from a glTF file.
     auto file = (assets / "walker.glb").string();
@@ -2206,6 +2606,80 @@ static void sequences() {
     again.lines[0].speaker.clear(); // The first word would become the speaker.
     CHECK(rejects([&] { again.save("test.sequence"); }) && Sequence::load("test.sequence").lines[0].text == "Hello there")
     fs::remove("test.sequence");
+}
+// The files of the lessons in AQUA, and how a step knows that it is done.
+static void lessons() {
+    auto read = [](const std::string& more) { return Lesson::parse("lesson Test\nlevel a.level\nstep One\n" + more); };
+    const auto l = read("text Click\ntext here.\ndo tools|+ Box|type:a b\ncheck has \"Red box\" Spin\ncheck is selected Red box\n");
+    CHECK(l.steps.size() == 1 && l.steps[0].text == "Click here." && l.steps[0].acts == std::vector<std::string>({"tools", "+ Box", "type:a b"}))
+    for (auto* wrong : {"check has\n", "check value \"A\" Move y = 1\n", "check value \"A\" Move y >\n", "check hops \"A\"\n", "check changed \"A\" x\n", "text\n", "jump a\n"})
+        CHECK(rejects([&] { read(wrong); }))
+    CHECK(rejects([] { Lesson::parse("lesson A\nlevel b\n"); }))
+    Level level;
+    Object box;
+    box.name = "Red box", box.model = "@box", box.components = {{"Move", {}}};
+    level.objects = {box};
+    LessonState state{&level, placesIn(level), {"playing"}};
+    auto is = [&](const std::string& what) { return holds(read("check " + what + "\n").steps[0].checks[0], state); };
+    CHECK(is("has \"Red box\"") && is("has \"Red box\" Move") && !is("has \"Red box\" Spin") && !is("has \"Red\""))
+    CHECK(is("value \"Red box\" Move y > 1.9") && !is("value \"Red box\" Move y < 1.9") && !is("value \"Red box\" Move nothing < 9"))
+    level.objects[0].components[0].values["y"] = 5;
+    level.objects[0].transform.scale.z = 7;
+    CHECK(is("value \"Red box\" Move y > 4") && is("value \"Red box\" scale z > 6") && !is("value \"Red box\" body is > 0"))
+    CHECK(is("back \"Red box\"") && !is("changed \"Red box\""))
+    level.objects[0].transform.position.x = 1;
+    CHECK(!is("back \"Red box\"") && is("changed \"Red box\"") && !is("changed \"Other\"") && !is("back \"Other\""))
+    CHECK(is("is playing") && is("not saved") && !is("not playing") && !is("is saved"))
+    int files = 0;
+    for (auto& e : std::filesystem::directory_iterator(assets.parent_path() / "lessons")) {
+        const auto lesson = Lesson::load(e.path());
+        files++;
+        for (auto& s : lesson.steps)
+            CHECK(!s.text.empty() && s.acts.empty() == s.checks.empty())
+    }
+    CHECK(files == 6)
+}
+// A film of recorded play: its time, cameras that hold on to a thing, and the play between two steps.
+static void films() {
+    const auto f = Sequence::parse("length 10\n# The jump\nplay 3 \"Playtests/My play.play\"\nfigure \"The man\"\nspeed 2 0.25\nspeed 6 0\nspeed 8 2\n"
+                                   "shot 0 eye 0 1 -4 look 0 1 0 fov 50 blur 0.5 follow \"Red car\"\nshot 3 eye 9 9 9 look 0 0 1 fov 40 watch \"Red car\"\n"
+                                   "shot 5 eye 0 2 0 look 0 2 5 fov 40 ride \"Red car\"\nmove 7 eye 4 2 0 look 4 2 5 fov 40 blur 1 ride \"Red car\"\n");
+    CHECK(near(float(f.played(0)), 3, 1e-5f) && near(float(f.played(2)), 5, 1e-5f) && near(float(f.played(4)), 5.5f, 1e-5f) && near(float(f.played(7)), 6, 1e-5f) && near(float(f.played(9)), 8, 1e-5f))
+    CHECK(f.play == "Playtests/My play.play" && f.figure == "The man" && Sequence::parse(f.text()).text() == f.text() && f.notes.size() == 1)
+    const auto car = pose({10, 0, 0}, Quat::axis({0, 1, 0}, pi / 2), {3, 3, 3}); // It looks to +X.
+    const Sequence::Place place = [&](const std::string& name) { return name == "Red car" ? std::optional(car) : std::nullopt; };
+    auto at = [&](float time) { return *f.sample(time, place).camera; };
+    CHECK(near(at(1).eye, {10, 1, -4}, 1e-4f) && near(at(1).target, {10, 1, 0}, 1e-4f) && f.sample(1, place).blur == .5f)
+    CHECK(near(at(4).eye, {9, 9, 9}, 1e-4f) && near(at(4).target, {10, 0, 1}, 1e-4f) && f.sample(4, place).blur == 0)
+    CHECK(near(at(5).eye, {10, 2, 0}, 1e-4f) && near(at(5).target, {15, 2, 0}, 1e-4f) && near(at(6).eye, {10, 2, -2}, 1e-4f) && near(f.sample(6, place).blur, .5f, 1e-4f))
+    for (auto v : f.views) { // To the world and back.
+        const auto was = v;
+        v.place(car), v.unplace(car);
+        CHECK(near(v.eye, was.eye, 1e-4f) && near(v.look, was.look, 1e-4f))
+    }
+    for (auto bad : {"length 5\nspeed 1 .5\n", "length 5\nplay 0 \"a\"\nevent 1 5\n", "length 5\nplay 0 \"a\"\nspeed 1 9\n", "length 5\nplay 0\n", "length 5\nplay -1 \"a\"\n",
+                     "length 5\nshot 0 eye 0 0 0 look 0 0 1 fov 50 follow\n", "length 5\nshot 0 eye 0 0 0 look 0 0 1 fov 50 blur 2\n", "length 5\nshot 0 eye 0 0 0 look 0 0 1 fov 50 near \"a\"\n"})
+        CHECK(rejects([&] { Sequence::parse(bad); }))
+
+    TakeStep a{.poses = {pose({0, 0, 0}, {}, {2, 2, 2}), pose({0, 1, 0}), pose({0, 0, 0})}}, b = a;
+    b.poses[0] = pose({1, 0, 0}, Quat::axis({0, 1, 0}, pi / 3), {2, 2, 2}), b.poses[2] = pose({90, 0, 0});
+    a.motions[1].layers = {{.clip = "walk", .time = 1}}, b.motions[1].layers = {{.clip = "walk", .time = 2}};
+    b.walk = a.walk.next({.05f, 0, 0}, 0, .01f);
+    const auto half = between(a, b, .5f);
+    const auto row = [](const Matrix& m, int k) { return Vec3{m.m[k * 4], m.m[k * 4 + 1], m.m[k * 4 + 2]}; };
+    CHECK(near(row(half.poses[0], 3), {.5f, 0, 0}, 1e-5f) && near(row(half.poses[0], 2), heading(pi / 6) * 2, 1e-4f))
+    CHECK(near(row(half.poses[2], 3), {90, 0, 0}, 1e-5f) && half.motions.at(1).layers[0].time == 1.5f) // The last thing went to another place at once.
+    CHECK(!std::memcmp(between(a, b, 1).poses.data(), b.poses.data(), sizeof(Matrix) * 3) && b.walk.way == TakeWalk::Runs)
+    // The figure stands at the feet, with what is below it, and shows itself.
+    Level l{.objects = {thing("Man", {5, 0, 0}, {1, 1, 1}, Body::None, {}), thing("Hat", {0, 2, 0}, {1, 1, 1}, Body::None, {})}};
+    l.objects[1].parent = 0, l.objects[0].model.clear(), l.objects[1].model.clear(), l.objects[0].visible = false;
+    TakeStep s{.poses = l.matrices()};
+    s.walk = {.feet = {0, 3, 0}, .yaw = pi / 2, .way = TakeWalk::Walks};
+    const TakeFigure man(l, "Man", [](size_t) { return std::vector<std::string>{"Idle", "Man_Walk"}; });
+    man.put(l, s, 4);
+    CHECK(l.objects[0].visible && near(row(s.poses[0], 3), {0, 3, 0}, 1e-4f) && near(row(s.poses[0], 2), {1, 0, 0}, 1e-4f) && near(row(s.poses[1], 3), {0, 5, 0}, 1e-4f))
+    CHECK(s.motions.at(0).layers.size() == 1 && s.motions.at(0).layers[0].clip == "Man_Walk" && s.motions.at(0).layers[0].time == 4)
+    CHECK(rejects([&] { TakeFigure(l, "Nobody", {}); }))
 }
 static void switches() { // A ball on a plate lifts a box that sleeps on a platform. Without the ball the platform comes back.
     Level l;
@@ -3389,6 +3863,171 @@ static void muffledSounds() { // A wall between the ear and the radio.
     CHECK(end > free * .85f && end < free - .003f && near(near1, end, .003f) && near2 < near1 - .05f * free && near2 > dull + .05f * free && near(past, free, .003f)) // Around its end.
     fs::remove("tone.wav"), fs::remove("buzz.wav");
 }
+// The sound pressure on a stiff ball where the angle to the sound is angle, compared to no ball: the exact sum of Rayleigh, for far sounds.
+static double onBall(double frequency, double angle) {
+    using C = std::complex<double>;
+    const double m = 2 * 3.14159265358979 * frequency * .0875 / 343, x = std::cos(angle);
+    C h0 = std::exp(C(0, m)) / C(0, m), h1 = h0 * C(1 / m, -1), sum = 0, turn(0, -1); // Spherical Hankel functions, of the order n and the next.
+    turn = 1;
+    double p0 = 1, p1 = x; // Legendre polynomials.
+    for (int n = 0; n < 60; n++) {
+        const C slope = double(n) / m * h0 - h1;
+        sum += turn * double(2 * n + 1) * p0 / slope;
+        turn *= C(0, -1);
+        const C h2 = double(2 * n + 3) / m * h1 - h0;
+        h0 = h1, h1 = h2;
+        const double p2 = ((2 * n + 3) * x * p1 - (n + 1) * p0) / (n + 2);
+        p0 = p1, p1 = p2;
+        if (std::abs(h0) > 1e200)
+            break;
+    }
+    return std::abs(sum) / (m * m);
+}
+static void headphones() { // Time and level between the ears, front and behind, above, and a way around the head.
+    wav("click.wav", 1, 44100, 16, 6000, [](int i, int) { return i == 3000 ? .9 : 0; });
+    struct Ears {
+        std::array<std::vector<double>, 2> wave;
+        double time(int e) const { // Of the first peak, between two samples.
+            const auto& w = wave[size_t(e)];
+            const auto k = size_t(std::ranges::max_element(w, {}, [](double v) { return std::abs(v); }) - w.begin());
+            const double a = std::abs(w[k - 1]), b = std::abs(w[k]), c = std::abs(w[k + 1]);
+            return double(k) + (a - c) / (2 * (a - 2 * b + c));
+        }
+        double level(int e, double frequency) const {
+            std::complex<double> sum = 0;
+            for (size_t k = 0; k < wave[size_t(e)].size(); k++)
+                sum += wave[size_t(e)][k] * std::exp(std::complex<double>(0, -2 * 3.14159265358979 * frequency / 44100 * double(k)));
+            return std::abs(sum);
+        }
+    };
+    auto listen = [&](Vec3 way) {
+        Level l;
+        l.objects = {speaker("Click", way * 5, {"click.wav"})};
+        Listener at(l, {.eye = {}, .target = {0, 0, 1}});
+        at.sounds.headphones(true);
+        Ears out;
+        for (int block = 0; block < 6; block++) {
+            at.update();
+            const auto heard = at.mix(735);
+            for (size_t k = 0; k < heard.size() && block > 3; k++)
+                out.wave[k % 2].push_back(heard[k]);
+        }
+        return out;
+    };
+    double worstTime = 0, worstLevel = 0, fromBall = 0;
+    for (int degrees = 10; degrees <= 90; degrees += 10) {
+        const double a = degrees * 3.14159265358979 / 180;
+        const auto ears = listen({float(std::sin(a)), 0, float(std::cos(a))});
+        const double time = (ears.time(0) - ears.time(1)) / 44100, formula = .0875 / 343 * (a + std::sin(a)); // Woodworth.
+        worstTime = std::max(worstTime, std::abs(time / formula - 1));
+        for (double f : {500., 1000., 2000., 4000., 8000.}) { // Brown and Duda.
+            auto shade = [&](double angle) {
+                const std::complex<double> s(0, 2 * 3.14159265358979 * f), edge = 2 * 343 / .0875;
+                return std::abs(((1.05 + .95 * std::cos(angle * 1.2)) * s + edge) / (s + edge));
+            };
+            const double near0 = 3.14159265358979 / 2 - a, far0 = 3.14159265358979 / 2 + a, measured = ears.level(1, f) / ears.level(0, f);
+            worstLevel = std::max(worstLevel, std::abs(measured / (shade(near0) / shade(far0)) - 1));
+            fromBall = std::max(fromBall, std::abs(20 * std::log10(measured / (onBall(f, near0) / onBall(f, far0)))));
+        }
+    }
+    std::cout << "between the ears: time within " << worstTime * 100 << " %, level within " << worstLevel * 100 << " % of the formulas, and " << fromBall << " dB of the exact ball\n";
+    CHECK(worstTime < .1 && worstLevel < .1)
+    const auto ahead = listen({0, 0, 1}), behind = listen({0, 0, -1}), above = listen({0, 1, 0}), below = listen({0, -1, 0});
+    auto apart = [&](const Ears& a, const Ears& b) { // The largest difference in dB, of the shape and not the loudness.
+        double most = -1e9, least = 1e9;
+        for (double f = 500; f < 14000; f += 500) {
+            const double d = 20 * std::log10(a.level(0, f) / b.level(0, f));
+            most = std::max(most, d), least = std::min(least, d);
+        }
+        return most - least;
+    };
+    std::cout << "ahead to behind/above/below " << apart(ahead, behind) << " " << apart(ahead, above) << " " << apart(ahead, below) << ", above to behind " << apart(above, behind) << " dB\n";
+    CHECK(apart(ahead, behind) > 4 && apart(ahead, above) > 4 && apart(ahead, below) > 4 && apart(above, behind) > 4)
+    CHECK(near(float(ahead.level(0, 3000)), float(ahead.level(1, 3000)), .001f))
+    // Two times around the head in a second: a click would be a sharp bend in the wave.
+    wav("hum300.wav", 1, 44100, 16, 44100, [](int i, int) { return .5 * std::sin(i * 2 * 3.14159265358979 * 300 / 44100); });
+    Level l;
+    l.objects = {speaker("Hum", {0, 0, 4}, {.file = "hum300.wav", .loop = true})};
+    Listener at(l, {.eye = {}, .target = {0, 0, 1}});
+    at.sounds.headphones(true);
+    std::array<std::vector<float>, 2> heard;
+    for (int block = 0; block < 180; block++) {
+        const float a = float(block) * 2 * pi / 30;
+        at.ear.target = {std::sin(a), std::sin(a * .37f), std::cos(a)};
+        at.update();
+        const auto out = at.mix(735);
+        for (size_t k = 0; k < out.size() && block > 2; k++)
+            heard[k % 2].push_back(out[k]);
+    }
+    float bend = 0, most = 0;
+    for (auto& w : heard)
+        for (size_t k = 1; k + 1 < w.size(); k++)
+            bend = std::max(bend, std::abs(w[k - 1] - 2 * w[k] + w[k + 1])), most = std::max(most, std::abs(w[k]));
+    const float smooth = most * std::pow(2 * pi * 300 / 44100, 2.f);
+    std::cout << "around the head: the sharpest bend is " << bend / smooth << " of that of the plain hum\n";
+    CHECK(most > .1f && bend < smooth * 2.5f)
+    fs::remove("click.wav"), fs::remove("hum300.wav");
+}
+static void soundWays() { // Two rooms with a door between them. The ear is in one, and a radio in the other.
+    wav("hiss.wav", 1, 44100, 16, 44100, [](int i, int) { return double(i * 7919ll % 10007) / 10007 - .5; });
+    auto rooms = [&](int radios) {
+        Level l;
+        auto wall = [&](const char* name, Vec3 at, Vec3 size) { l.objects.push_back(thing(name, at, size, Body::Fixed)); };
+        wall("Floor", {5, -.25f, 0}, {20.5f, .5f, 20.5f}), wall("Roof", {5, 3.25f, 0}, {20.5f, .5f, 20.5f});
+        wall("West", {-5, 1.5f, 0}, {.3f, 3, 20}), wall("East", {15, 1.5f, 0}, {.3f, 3, 20}), wall("South", {5, 1.5f, -10}, {20, 3, .3f}), wall("North", {5, 1.5f, 10}, {20, 3, .3f});
+        wall("Between", {5, 1.5f, -3.6f}, {.2f, 3, 12.8f}), wall("Between 2", {5, 1.5f, 6.8f}, {.2f, 3, 6.4f}), wall("Over the door", {5, 2.6f, 3.2f}, {.2f, .8f, .8f}); // The hole: z 2.8 to 3.6, 2.2 m high.
+        l.objects.push_back(thing("Door", {5, 1.1f, 5}, {.15f, 2.2f, .9f}, Body::Fixed, {{"SoundGroup", {}}})); // Beside its hole.
+        l.objects.push_back(marker("Rule", {}, {{"Muffle", {{"through", .1f}}}}));
+        for (int i = 0; i < radios; i++)
+            l.objects.push_back(speaker("Radio", {8 + float(i % 6), 1, -4 + float(i / 6)}, {.file = "hiss.wav", .loop = true, .reach = 30}));
+        return l;
+    };
+    auto listen = [&](Listener& at, int blocks) { // How loud the left and the right are at the end.
+        Vec3 sum{};
+        for (int k = 0; k < blocks; k++) {
+            at.parts.step(1 / 120.f), at.parts.step(1 / 120.f), at.update();
+            const auto out = at.mix(735);
+            for (size_t i = 0; i < out.size() && k + 6 >= blocks; i += 2)
+                sum = sum + Vec3{out[i] * out[i], out[i + 1] * out[i + 1], 0};
+        }
+        return Vec3{std::sqrt(sum.x / (6 * 735)), std::sqrt(sum.y / (6 * 735)), 0};
+    };
+    const auto l = rooms(1);
+    const size_t door = 9;
+    Listener at(l, {.eye = {1, 1.6f, -4}, .target = {2, 1.6f, -4}}); // The radio is straight ahead, behind the wall. The door is on the left.
+    const auto open = listen(at, 90);
+    at.sim.place(door, {5, 1.1f, 3.2f});
+    const auto closed = listen(at, 60);
+    at.sim.place(door, {5, 1.1f, 5});
+    const auto again = listen(at, 60);
+    std::cout << "two rooms, left and right: open " << open.x << " " << open.y << ", closed " << closed.x << " " << closed.y << ", open again " << again.x << " " << again.y << "\n";
+    CHECK(open.x > open.y * 1.5f && near(closed.x, closed.y, closed.x * .05f)) // From the door, and through the wall.
+    CHECK(open.x + open.y > (closed.x + closed.y) * 2 && near(again.x, open.x, open.x * .1f) && near(again.y, open.y, open.y * .1f))
+    Level flat; // A 2D level: a wall with its end 3 m above, or without one.
+    flat.objects = {thing("Wall", {5, -8.5f, 0}, {.5f, 23, 1}, Body::Fixed), marker("Rule", {}, {{"Muffle", {{"through", .1f}}}}), speaker("Radio", {10, 0, 0}, {.file = "hiss.wav", .loop = true, .reach = 30})};
+    Listener over(flat, {.eye = {0, 0, -10}, .target = {0, 0, 0}, .ortho = 8});
+    flat.objects[0].transform.scale.y = 200;
+    Listener none(flat, over.ear);
+    const auto past = listen(over, 60), shut = listen(none, 60);
+    CHECK(past.x > shut.x * 2 && past.y > past.x * 1.1f)
+    // The same with 32, headphones and an ear that walks.
+    Listener many(rooms(32), {.eye = {1, 1.6f, -4}, .target = {2, 1.6f, -4}});
+    many.sounds.headphones(true);
+    listen(many, 30);
+    double worst = 0, all = 0;
+    for (int k = 0; k < 300; k++) {
+        many.parts.step(1 / 60.f);
+        many.ear.eye.z = many.ear.target.z = -4 + float(k) * .02f;
+        const auto places = many.sim.matrices();
+        const auto from = std::chrono::steady_clock::now();
+        many.sounds.update(many.parts, places, many.ear), many.mix(735);
+        const double took = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
+        worst = std::max(worst, took), all += took;
+    }
+    std::cout << "32 sounds for headphones around walls: " << all / 50 << " % of a core, at most " << worst << " ms in a frame\n"; // 300 frames are 5000 ms.
+    CHECK(many.sounds.playing() == 32 && all / 50 < 10)
+    fs::remove("hiss.wav");
+}
 static void knocks() { // What starts a sound.
     const auto l = radio();
     Listener at(l);
@@ -3967,17 +4606,17 @@ int main(int argc, char** argv) {
                      {"edits", edits}, {"parents", parents}, {"thumbnails", thumbnails}, {"materials", materials}, {"prefabs", prefabs},
                      {"prefabInstances", prefabInstances}, {"prefabsInPrefabs", prefabsInPrefabs}, {"fullLevel", fullLevel},
                      {"fileReferences", fileReferences}, {"assetIds", assetIds}, {"previews", previews}, {"dependencies", dependencies},
-                     {"packedLevel", packedLevel}, {"projects", projects}, {"character", character}, {"animation", animation},
+                     {"packedLevel", packedLevel}, {"packages", packages}, {"projects", projects}, {"character", character}, {"animation", animation},
                      {"morphs", morphs}, {"rigs", rigs}, {"walks", walks}, {"keys", keys}, {"rumble", rumble}, {"snowTracks", snowTracks}, {"rings", rings}, {"waterAnswers", waterAnswers},
                      {"stateGraphs", stateGraphs}, {"speedMix", speedMix}, {"directions", directions}, {"clipsOverWalk", clipsOverWalk},
-                     {"clipForOneBone", clipForOneBone}, {"sequences", sequences}, {"switches", switches}, {"platforms", platforms},
+                     {"clipForOneBone", clipForOneBone}, {"sequences", sequences}, {"films", films}, {"lessons", lessons}, {"switches", switches}, {"platforms", platforms},
                      {"spinAndPush", spinAndPush}, {"ownComponent", ownComponent}, {"motors", motors}, {"surfaceNumber", surfaceNumber},
                      {"exits", exits}, {"regions", regions}, {"days", days}, {"cutscenes", cutscenes}, {"builtInModels", builtInModels},
                      {"keyframes", keyframes}, {"groupKeyframes", groupKeyframes}, {"oldScriptName", oldScriptName},
                      {"movingScripts", movingScripts}, {"playerScripts", playerScripts}, {"shootingScripts", shootingScripts},
                      {"fightingScripts", fightingScripts}, {"fistsAndSteps", fistsAndSteps}, {"soundFiles", soundFiles},
                      {"compressedSounds", compressedSounds}, {"longMusic", longMusic}, {"pitches", pitches}, {"hearing", hearing},
-                     {"echoes", echoes}, {"muffledSounds", muffledSounds}, {"knocks", knocks}, {"manySounds", manySounds},
+                     {"echoes", echoes}, {"muffledSounds", muffledSounds}, {"effects", [&] { effects(assets); }}, {"clipsByHand", clipsByHand}, {"headphones", headphones}, {"soundWays", soundWays}, {"knocks", knocks}, {"manySounds", manySounds},
                      {"soundsInLevels", soundsInLevels}, {"actions", actions}, {"terrain", terrain}, {"holes", holes},
                      {"largeTerrain", largeTerrain}, {"plants", plants}, {"solidPlants", solidPlants}, {"detailLevels", detailLevels},
                      {"occlusion", occlusion}, {"logs", logs}, {"profiler", profiler}});

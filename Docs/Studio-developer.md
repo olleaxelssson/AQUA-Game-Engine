@@ -95,6 +95,28 @@ A cutscene is a `.sequence` text file. The format is in Runtime/include/engine/s
 
 The cutscene has its own Undo and Redo, separate from the scene. To play it in the game, see **Play a cutscene in the game** in [Components.md](Components.md).
 
+A camera has two more settings:
+
+- **Holds on to** an object or **Player**. **Looks at it**: the camera stays and turns. **Goes along with it**: the camera moves too. **Goes along and turns**: it is fixed to the object, such as in a car.
+- **Blur**, for what is nearer or farther away than the point that the camera looks at.
+
+## Film recorded play
+
+You play once. After that you film the same play from any side, with cuts and slow motion.
+
+1. Save the scene. Open **Developer → Recorded play**, click **Record**, play, and click **Stop and save**.
+2. Open **Tools → Cutscene editor** and click **New cutscene**. Click **Recorded play**. The film uses the newest recording of this scene and gets its length.
+3. In **Player shows as**, select an object that stands where the player is. It can be hidden in the scene. If it has clips with idle, walk or run in their names, they play. Its pivot must be at its feet.
+4. Click the ruler to go to a moment. Clear **Preview** to fly around in the play. Click **+ Camera** to film it from there.
+5. Click **+ Speed** to change the speed from the white line on. Below 1 is slow motion. At 0 the play stands still. The sound goes with the speed.
+6. Click the green bar **Play** to change the recording, the second that it begins at, and the figure. **Film to the end of the play** gives the film the length that it needs.
+7. Save. Click the camera button to make the movie. Command: `movie <file.sequence>`.
+
+- A film has one recording and no marks or events, because the play has its own. A game cannot show a film: make a movie of it.
+- The text and buttons of the game do not show through a camera of the film. Before the first shot, the film shows what the player saw.
+- The preview shows objects and clips. Particles, lamps that scripts change and sound are only in the movie.
+- After a change of the scene, the preview plays the recording again. If the play then goes another way, record it again.
+
 ## Verification
 
 Run Scripts/TestDeveloper.ps1. It operates the panels with clicks and keys in an isolated folder, then compares render views on Direct3D 11, Vulkan and OpenGL.

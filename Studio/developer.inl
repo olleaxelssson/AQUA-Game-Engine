@@ -4,6 +4,7 @@
     float detailError = 1; // Pixels. See Lighting::detail.
     float textureDistance = 0;
     int textureQuality = normalTextures; // Of textureQualities.
+    int textureMemory = 0;               // MB. 0: half of the graphics card.
     GraphicsSettings graphics;
     int plantLimit = int(Terrain::mostPlants);
     GrassSettings grass;
@@ -342,6 +343,15 @@
     }
     // The size of an object's mesh, also of a terrain. No value while it loads.
     std::optional<Lighting::MeshInfo> meshOf(const Object& o) const {
+        if (!o.terrain && !o.components.empty() && findComponent(o, "HandShape") && !findComponent(o, "HandShape")->text.empty())
+            try {
+                Vec3 lo{1e9f, 1e9f, 1e9f}, hi = lo * -1.f;
+                const auto shape = HandShape::of(o);
+                for (auto& p : shape->points)
+                    lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)}, hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+                return Lighting::MeshInfo{(lo + hi) * .5f, (hi - lo) * .5f, shape->faces.size()};
+            } catch (const std::exception&) { // The log says it.
+            }
         if (!o.terrain)
             return gpu->mesh(o.model);
         auto& t = *o.terrain;
@@ -968,6 +978,8 @@
         session("view", &renderView, 0, float(std::size(viewNames) - 1), "Render view number, 0 is shaded");
         session("detail", &detailError, 0, 100, "Error of far objects in pixels, 0 draws all in full");
         session("textures", &textureQuality, 0, float(std::size(textureQualities) - 1), "Texture quality: 0 low, 1 medium, 2 high, 3 ultra");
+        session("headphones", &headphones, 0, 1, "Sounds for headphones, with a head between the ears");
+        session("texture_memory", &textureMemory, 0, 65536, "MB that the pictures of materials may take. 0: half of the graphics card");
         for (auto& o : graphicsOptions)
             session((std::string("graphics_") + o.key).c_str(), &(graphics.*o.value), 0, o.highest(), o.help);
         session("occlusion", &occlusion, 0, 1, "Leave out objects that are hidden behind others");
@@ -1076,6 +1088,7 @@
                                exportModTo(a[0], {a[1]}, true);
                                print("{}", message);
                            }};
+        c["package"] = {"package <file>", "Look into an .aqua-pack file, before it goes into the project", 1, [this](Words a) { lookAtPackage(a[0]); }};
         c["workspace"] = {"workspace <name>", "Put the panels and tools as in this workspace", 1, [this](Words a) { useWorkspace(a[0]); }};
         c["workspace_save"] = {"workspace_save <name>", "Keep the panels and tools that show now under a name", 1, [this](Words a) { saveWorkspace(a[0]); }};
         c["key"] = {"key <action> <key>", "Change a shortcut key, such as: key focus Ctrl+F", 2, [this](Words a) {
@@ -1092,7 +1105,89 @@
                           const auto it = std::ranges::find(Brain::ready(), a[0], [](auto& b) { return std::string(b.name); });
                           it == Brain::ready().end() ? useBrain(a[0]) : newBrain(*it);
                       }};
+        c["lesson"] = {"lesson <1 to 6>", "Begin a lesson in the project for lessons", 1, [this](Words a) {
+                           const float n = number(a[0]);
+                           openLearn();
+                           if (!(n >= 1 && n <= float(lessons.size())))
+                               throw std::runtime_error("There is no such lesson");
+                           beginLesson(int(n) - 1);
+                       }};
+        c["effect"] = {"effect <name|file>", "Put an effect in the level, such as @Boom, or that of a file", 1, [this, editing](Words a) { editing(), useEffect(a[0]); }};
         c["glb"] = {"glb <file>", "Save the selection as a GLB model for other programs", 1, [this](Words a) { saveGlb(a[0]), print("{}", message); }};
+        c["pose"] = {"pose <new|open|time|mirror|copy|paste|rest|remove|done> [name or seconds]", "Make a clip for the selected character: pose new wave, pose time 0.5", 1, [this, editing](Words a) {
+                         editing();
+                         const auto& what = a[0];
+                         if (what == "new" || what == "open") {
+                             if (a.size() < 2)
+                                 throw std::runtime_error("Give the name of the clip");
+                             what == "new" ? newPoses(a[1]) : openPoses(a[1]);
+                         } else if (what == "done")
+                             finishPosing();
+                         else if (!posing)
+                             throw std::runtime_error("Use pose new or pose open first");
+                         else if (what == "time")
+                             posing->time = std::clamp(a.size() > 1 ? number(a[1]) : 0, 0.f, posing->clip.length), posing->key = -1;
+                         else if (what == "mirror")
+                             poseSet(posing->rig->mirrored(posing->now()));
+                         else if (what == "copy")
+                             poseCopy();
+                         else if (what == "paste")
+                             posePaste();
+                         else if (what == "rest")
+                             poseRest(true);
+                         else if (what == "remove")
+                             poseRemove();
+                         else
+                             throw std::runtime_error("There is no such word: " + what);
+                         if (posing)
+                             print("{}: {} keys, {:.2f} s", posing->clip.name, posing->clip.keys.size(), posing->clip.length);
+                     }};
+        c["shape"] = {"shape <new|edit|done|corners|edges|faces|pull|inset|bevel|ring|bridge|fill|join|delete|smooth|flat|move|material> ...", "Change a HandShape: shape faces 3 chooses, shape edges 0 1 one between two corners, shape faces all, shape pull 0.5, shape move 0 1 0, shape material 1 or new", 1, [this, editing](Words a) {
+                          editing();
+                          const auto& what = a[0];
+                          if (what == "new")
+                              addHandShape();
+                          else if (what == "edit")
+                              startShaping(selected);
+                          else if (what == "done")
+                              return void(shaping = -1);
+                          else if (shaping < 0)
+                              throw std::runtime_error("Use shape edit first");
+                          else if (what == "corners" || what == "edges" || what == "faces") {
+                              const auto shape = HandShape::of(level.objects[size_t(shaping)]);
+                              shapeMode = what == "corners" ? 0 : what == "edges" ? 1 : 2, clearShapeChoice();
+                              const bool all = a.size() == 2 && a[1] == "all";
+                              std::vector<int> n;
+                              for (size_t i = 1; i < a.size() && !all; i++)
+                                  if (n.push_back(int(number(a[i]))); n.back() < 0 || size_t(n.back()) >= (shapeMode == 2 ? shape->faces.size() : shape->points.size()))
+                                      throw std::runtime_error("There is no number " + a[i]);
+                              if (all)
+                                  for (int i = 0; i < int(shapeMode == 2 ? shape->faces.size() : shape->points.size()); i++)
+                                      n.push_back(i);
+                              if (shapeMode == 0)
+                                  shapeCorners.insert(n.begin(), n.end());
+                              else if (shapeMode == 2)
+                                  shapeFaces.insert(n.begin(), n.end());
+                              else if (all)
+                                  shapeEdges = shape->edges();
+                              else
+                                  for (size_t i = 0; i + 1 < n.size(); i += 2)
+                                      if (const auto e = HandShape::edge(n[i], n[i + 1]); shape->edges().contains(e))
+                                          shapeEdges.insert(e);
+                                      else
+                                          throw std::runtime_error("There is no edge between these corners");
+                          } else if (what == "move") {
+                              if (a.size() != 4)
+                                  throw std::runtime_error("Use shape move <x> <y> <z>");
+                              Matrix by;
+                              by.m[12] = number(a[1]), by.m[13] = number(a[2]), by.m[14] = number(a[3]);
+                              useShapeTool([&](auto& s) { s.move(shapeMoves(s), by); });
+                          } else if (what == "material")
+                              shapeMaterial(a.size() > 1 && a[1] != "new" ? int(number(a[1])) : -1);
+                          else
+                              shapeTool(what, a.size() > 1 ? number(a[1]) : shapeStep);
+                          print("{}", shapeNumbers());
+                      }};
         c["spawn"] = {"spawn <box|sphere|bean|cylinder|cone|pyramid|ramp|ring|circle|square|sheet|file>", "Add an object at the view target", 1, [this, editing](Words a) {
                           editing();
                           const auto count = level.objects.size();
@@ -1690,7 +1785,11 @@
                             explorerOpen = true, startExploring();
                             print("{}", message);
                         }};
-        c["movie"] = {"movie <seconds> [recording]", "Make an MP4 of the scene from its start, or of a recorded play", 1, [this](Words a) {
+        c["movie"] = {"movie <seconds> [recording] | movie <file.sequence>", "Make an MP4 of the scene from its start, of a recorded play, or of a cutscene or film", 1, [this](Words a) {
+                          if (const auto name = std::string(a[0]); name.ends_with(".sequence")) {
+                              makeMovie(fs::path(name).stem().string(), Sequence::load(name).end, {}, name);
+                              return print("{}", message);
+                          }
                           makeMovie(a.size() > 1 ? std::string(a[1]) : fs::path(file).stem().string(), std::clamp(number(a[0]), .1f, 3600.f), a.size() > 1 ? projectRoot() / "Playtests" / (std::string(a[1]) + ".play") : fs::path{});
                           print("{}", message);
                       }};
@@ -2103,7 +2202,10 @@
                 check.mark("LOD error");
                 ui::SetItemTooltip("Drag left for more detail. Higher values simplify meshes sooner.\nCtrl-click to enter a value.");
                 slider("##textureQuality", &textureQuality, 0, int(std::size(textureQualities)) - 1, (std::string("Texture quality  ") + textureQualities[textureQuality].name).c_str(), ImGuiSliderFlags_AlwaysClamp);
-                ui::SetItemTooltip("The largest size of textures that have sizes: 512, 1024, 2048 or 4096 pixels.\nFar from the camera, smaller ones are loaded.");
+                ui::SetItemTooltip("The largest size of textures: 512, 1024, 2048 or 4096 pixels.\nFar from the camera, smaller ones are loaded.");
+                slider("##textureMemory", &textureMemory, 0, 4096, textureMemory ? "Texture memory  %d MB" : "Texture memory  Automatic", ImGuiSliderFlags_AlwaysClamp);
+                check.mark("texture memory");
+                ui::SetItemTooltip("The pictures of materials stay below this. Those that show least get smaller first.\nAutomatic: half of the memory of the graphics card.");
                 slider("##fullTextures", &textureDistance, 0, 200, textureDistance > 0 ? "Full textures  %.1f m" : "Full textures  Automatic", ImGuiSliderFlags_AlwaysClamp);
                 check.mark("full textures");
                 ui::SetItemTooltip("Use full-resolution textures within this distance. 0 m = automatic.\nLong distances can cause shimmer. Ctrl-click to type meters.");
@@ -2111,7 +2213,7 @@
                     detailError = 0;
                 ui::SameLine();
                 if (flatButton("Back to normal"))
-                    detailError = 1, textureDistance = 0, textureQuality = normalTextures;
+                    detailError = 1, textureDistance = 0, textureQuality = normalTextures, textureMemory = 0;
                 check.mark("auto textures");
                 ui::SetItemTooltip("LOD error 1 px, automatic textures");
             }

@@ -2,6 +2,106 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-27 (159) — Lessons inside AQUA
+
+Step 15 of [ROADMAP-NEXT.md](ROADMAP-NEXT.md), the last one. See **Learn AQUA** in [Studio.md](Studio.md).
+
+- `Runtime/src/lesson.cpp`: reads a lesson, and says if a check holds in a scene. The six are in `Runtime/lessons`.
+- `Studio/lessons.inl`: the window Learn, the light, and the project of the lessons. Command `lesson <1 to 6>`.
+- `Studio/check.hpp`: the steps of `--clicks` are now a function that **Show me** uses too, slower and with a pointer.
+- The guides about effects and packages are now in Help.
+
+**Verified.** `lessons` in CoreTests. `Scripts/TestLessons.ps1`: all steps of the six lessons with the mouse, each check open before and done after; the game of the last one starts; the files of the user's project are the same; with unsaved work it stays open; the way from the hub, a lesson too early, and Begin again.
+
+**The whole set, after steps 8 to 15.** All 15 engine tests pass, on four graphics APIs. Of the 47 editor scripts, 46 pass. `TestSpeech` failed once while others ran beside it, and passed 8 times alone. The cause is not known: for a moment another slider had the focus.
+
+**Limits.** The words are only in English. **Show me** cannot click in windows of Windows, so it puts the exported game in the folder `Exports` of the project. Nobody who is new to AQUA has tried the lessons yet.
+
+## 2026-12-27 (158) — Films from recorded play
+
+Step 14 of [ROADMAP-NEXT.md](ROADMAP-NEXT.md). See **Film recorded play** in [Studio-developer.md](Studio-developer.md).
+
+- `Sequence` can hold a recording, its speeds and a figure. Each camera can hold on to an object and can blur. The cameras work in cutscenes of games too.
+- `Runtime/src/take.cpp`: the play between two steps, and the figure at the place of the player.
+- Player: `--film <file>` with `--movie` and `--play`. Each picture is an exact time of the play. The sound is stretched with the speed. `--stills` writes pictures for tests.
+- `Studio/filming.inl`: AQUA plays the recording once in the memory and keeps each step, so the preview shows any moment from any side.
+- **Fixed:** all movies had red and blue swapped. A cut showed the blur of the jump between the cameras (`Lighting::cut`).
+
+**Verified.** `films` in CoreTests. `Scripts/TestFilm.ps1`: a cut in picture 90, a box within 6 pixels of where the play has it at four times, movement between two steps at a quarter of the speed, a stop, 4 s of movie, 8 pictures that are the same in two runs, and a film made with the mouse. By hand: a person who walks, with cameras that follow and ride, and a tone of 110 Hz that is 28 Hz at a quarter of the speed.
+
+**Limits.** One recording in a film. Particles go in steps, also in slow motion. The preview has no particles and no sound. Steps over 512 MB are not kept: then the preview begins later.
+
+## 2026-12-27 (157) — Packages between projects
+
+Step 13 of [ROADMAP-NEXT.md](ROADMAP-NEXT.md). See [Packages.md](Packages.md).
+
+- `Runtime/src/package.cpp`: gather, make, read, compare, add and remove. The file has the seal of patches and mods. The project keeps the sum of each file that it took, so AQUA knows what was changed by hand.
+- `Studio/packages.inl`: **Tools → Packages**, with the packages of the project, the shelf in `Packages/` of AQUA, and a page to make one. Command `package`.
+
+**Verified.** `packages` in CoreTests: a prefab with a model, two pictures and scripts in an empty project while the first project is away; an update that changes one picture, keeps a changed one and follows a moved model; removal that leaves no file; two packages with the same files; damage, 14 bad places or programs, and a level that points outside. `Scripts/TestPackages.ps1`: the same with the mouse, without trust nothing goes in, and the exported game moves the door by its script.
+
+**Limits.** The sum finds damage. It does not prove who made the package.
+
+## 2026-12-27 (156) — Effects of many parts
+
+Step 12 of [ROADMAP-NEXT.md](ROADMAP-NEXT.md). See [Effects.md](Effects.md).
+
+- `Effect` in `Runtime/src/effect.cpp`: the file, curves with handles, limits and the six ready-made effects. `EffectPlayer` in `particles.cpp` plays it, with the `Emitter` of Particles.
+- Component **Effect**, `world->effect("Boom", place)`, and pictures with frames in `vs_particles`.
+- `Studio/effects.inl`: **Tools → Effect**, with the list, the curves, the colors and a picture with a time bar. Command `effect`.
+- Repaired: a picture that cannot be read stopped the export since entry 152. Now AQUA warns and copies it as before. Pictures that the engine makes had no smaller sizes, so particles with them did not show.
+
+**Verified.** `effects` in CoreTests: numbers of each kind at given times, exact values of curves, the same effect with the same seed, refusals and packing. `Runtime/tests/gpu.cpp`: frames of a picture on four APIs. The particles of HEAD and of now compared for 10 cases of the component Particles, 7,299 lines of exact numbers: all equal. `Scripts/TestEffects.ps1`: an effect made with the mouse, undo, one of the engine changed, and both in exported games.
+
+**Limits.** Frames are not blended. The window plays no sound.
+
+## 2026-12-26 (155) — Clips for characters made by hand
+
+Step 11 of [ROADMAP-NEXT.md](ROADMAP-NEXT.md). See **Make a clip for a character** in [Studio-tools.md](Studio-tools.md).
+
+- `PoseClip` in `Runtime/src/animation.cpp`: whole poses at some times, with a smooth way that does not go past a key. Saved in `<model>.clips` beside the model (now `CLIPS2`; older files load).
+- `pullBone`: a hand or foot goes to a point and its limb bends; the hips move and the feet stay. `Rig::mirrored` finds the pairs by name, and else by place.
+- `Studio/posing.inl`: **Tools → Clip maker**, with the bones in the 3D view. Command `pose`.
+
+**Verified.** `clipsByHand` in CoreTests: the end of the arm within 1 cm of three points, feet that stay, mirror and back, equal poses that stand still, the same poses after saving, names, and copies of walk, wave and idle within 0.44, 0.83 and 0.28 cm with 18 of 25, 7 of 17 and 4 of 17 keys. `Scripts/TestClips.ps1`: with the mouse in AQUA, three keys, undo, mirror, a copy of the walk, and an exported game where Clip and StateGraph play the clip.
+
+**Limits.** The faces of characters are not in these clips; use Shape or Lips. Tried with one figure only.
+
+## 2026-12-26 (154) — Shapes made by hand
+
+Step 10 of [ROADMAP-NEXT.md](ROADMAP-NEXT.md). See **Shape an object by hand** in [Studio-tools.md](Studio-tools.md).
+
+- `Runtime/src/handshape.cpp`: a mesh of faces with any number of corners, and the tools: move, pull out, inset, bevel, cut ring, bridge, fill, join, remove. Each tool works on a copy, and the shape stays as it was if the result is not whole.
+- Component **HandShape** keeps it as text. The parts with their own material are objects inside it. Pictures lie in meters.
+- `Studio/shaping.inl`: corners, edges and faces with the mouse in the 3D view, with the same handles, snapping and undo as objects. Command `shape`.
+
+**Verified.** `handShapes` in FeatureTests: each tool by corners, faces, closed and volume, and 2,000 random tools (at most 261 faces). A ball falls through a hole, and a crate rests at the right height. `Scripts/TestShapes.ps1`: a house with roof, room and second material made with the mouse, undone, saved, written as GLB, walked into in AQUA and in the exported game. All FeatureTests, TestVoxels, TestCreate, TestAssets.
+
+**Limits.** At most 20,000 corners or faces. A dynamic body is the hull around the shape. Two parts that go through each other are not joined to one.
+
+## 2026-12-26 (153) — Sound from all sides and through doors
+
+Step 9 of [ROADMAP-NEXT.md](ROADMAP-NEXT.md). See [Sound.md](Sound.md).
+
+- `Runtime/src/head.hpp`: time and shade between the ears for headphones, after Brown and Duda (1998), and one own reflection of the outer ear. The player chooses **Listen with** in Settings.
+- `Runtime/src/soundways.cpp`: with **Muffle** in a level, a sound finds the open way around walls and through doors (A* on squares of 0.75 m), and comes from the last opening. A door on a hinge counts as a wall now.
+
+**Verified.** `headphones` and `soundWays` in CoreTests: time within 2 % and level within 6 % of the formulas, 9 dB between front and behind and 14 dB between front and above in some part of the sound, no clicks around the head; through the door the left ear hears 5.8 times as much as the right, and with a closed door the sound is 3.8 times quieter; a 2D level; 32 sounds take 5 % of a core and at most 1.7 ms in a frame. TestExport, TestMixer, TestLevels and TestSpeech. The setting used with the keys in an exported game, and it is saved.
+
+**Limits.** Not judged by ear. One search in 20 ms, so with many sounds behind walls each waits for its turn.
+
+## 2026-12-26 (152) — Pictures that look after themselves
+
+Step 8 of [ROADMAP-NEXT.md](ROADMAP-NEXT.md). AQUA makes the smaller sizes of each picture and compresses them, also with alpha and inside model files, and keeps them in `Cache` (at most 2 GB, cleans itself). Exports contain them. The pictures stay below a limit of memory: `Lighting::textureMemory`, command `texture_memory`. See [Textures.md](Textures.md).
+
+- New: `Runtime/src/pictures.cpp`. The name of a file is the hash of its source, so equal pictures share one file and a changed picture gets a new one.
+- **Texture quality** starts at High now.
+- Mods may contain prepared pictures, but cannot replace those of the game.
+
+**Verified.** `ownPictures` in DetailTests on three backends: 85 to 21 MB, mean difference 0.63 of 255 (with a normal map), second start 11 to 15 times faster, forty pictures at most 53 MB with a limit of 64 MB, damaged and missing files. TestExport, TestMods, TestDeveloper and TestAssets. An own picture of 2048 looked at in AQUA and in an exported game.
+
+**Limits.** BC7 uses only its mode 6. The export is larger, as it also has the originals.
+
 ## 2026-12-26 (151) — Code from other projects
 
 Asked by Olle: bring the best code of six repositories into AQUA, with the licences checked first. The licences, the plan, the files and what was left out are in [Borrowed-code.md](Borrowed-code.md).

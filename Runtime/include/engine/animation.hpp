@@ -76,6 +76,7 @@ struct Rig {
         std::string name; // Without spaces, so that a cutscene can name it.
         float length = 0;
         std::vector<Track> tracks;
+        bool byHand = false; // A PoseClip can change it.
     };
     std::vector<Node> rest;
     std::vector<std::string> names; // Of the nodes. Empty: it has none.
@@ -90,6 +91,14 @@ struct Rig {
     Vec3 travel(const Motion& motion, size_t node, float seconds) const;
     // Each node, in the space of the skin: Z ahead of the file is behind here. Skips clips it does not have. blended gets the nodes with their shapes.
     std::vector<Matrix> solve(const Motion& motion = {}, std::vector<Node>* blended = nullptr) const;
+    std::vector<Matrix> place(const std::vector<Node>& nodes) const; // As solve gives them.
+    std::vector<Node> back(const std::vector<Matrix>& places, std::vector<Node> nodes) const; // And the other way. nodes: for their shapes.
+    // The bone of the other side, by its name or its place. Itself for one in the middle.
+    std::vector<size_t> pairs() const;
+    std::vector<Node> mirrored(const std::vector<Node>& nodes) const; // Left and right change places.
+    // Bends two bones, so that a point that goes with the second one is at the goal, or as near as they reach. A straight limb bends
+    // to the hint. Returns how the second one turned.
+    Quat bend(std::vector<Matrix>& places, size_t upper, size_t lower, Vec3 end, Vec3 goal, Vec3 hint) const;
     // The clips of another character for this one, by the names of the bones. Bones that this one does not have are left out.
     // Throws when fewer than three are the same.
     std::vector<Clip> borrow(const Rig& from) const;
@@ -98,6 +107,34 @@ struct Rig {
 };
 // Gives a character the clips of another one. Returns how many. A clip that it took before under the same name changes.
 size_t borrowClips(const std::string& character, const std::string& from);
+struct RigSkin;
+// A clip made by hand: whole poses at some times, and a smooth way between them that never goes past them. When the last pose is as
+// the first, it goes on without a stop. The faces of characters are not in it.
+struct PoseClip {
+    struct Key {
+        float time;
+        std::vector<Rig::Node> nodes;
+    };
+    std::string name;
+    float length = 1;
+    std::vector<Key> keys; // In order of time. Never empty.
+    std::vector<Rig::Node> at(const Rig& rig, float time) const;
+    size_t set(float time, std::vector<Rig::Node> nodes); // Changes the key there, or adds one. Returns its place in the list.
+    Rig::Clip clip(const Rig& rig) const;
+    // The same keys when it was made by hand. Else as few as keep each bone within about 5 mm, for a grown person.
+    static PoseClip of(const Rig& rig, const Rig::Clip& clip);
+};
+// In the file beside the character. A clip of the model itself keeps its name for itself: this throws. was: its name before.
+void keepClip(const std::string& character, const PoseClip& clip, const std::string& was = {});
+void dropClip(const std::string& character, const std::string& name);
+// For bones without others below them: where they end, seen from the bone.
+std::map<size_t, Vec3> boneEnds(const Rig& rig, const std::vector<RigSkin>& skins);
+// What a pull at a bone does: nothing, turns the one above, bends the two above, or moves all of it.
+enum class Pull : uint8_t { None, Turn, Bend, Move };
+Pull pullOf(const Rig& rig, const std::vector<size_t>& pairs, size_t bone);
+// Pulls a bone, or its end, to a place. It keeps its direction. feet: those stay where they are when all of it moves.
+void pullBone(const Rig& rig, const std::vector<size_t>& pairs, std::vector<Matrix>& places, size_t bone, Vec3 to, const Vec3* end = nullptr, bool feet = true);
+Quat turnOf(const Matrix& m);
 // Turns a node and those below it around its place, and moves them.
 void swing(const Rig& rig, std::vector<Matrix>& nodes, size_t node, Quat by, Vec3 move = {});
 // The model "<file>#pose<N>.<P>": a primitive that follows bones or has shapes (morph targets). importGltf makes objects with it.

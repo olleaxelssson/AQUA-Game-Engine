@@ -48,7 +48,6 @@ void sealFile(const fs::path& file) {
     if (!out.flush())
         throw std::runtime_error("Cannot write " + file.string());
 }
-namespace {
 std::string checkSeal(const fs::path& file) { // Gives the sum.
     std::error_code gone;
     const auto size = fs::file_size(file, gone);
@@ -82,19 +81,21 @@ std::string oneLine(std::string text, size_t most) {
             text.pop_back();
     return text;
 }
-struct Folder { // For the files of a new one. It goes away at the end.
-    fs::path at;
-    explicit Folder(const fs::path& file) : at(file.string() + ".parts") { fs::remove_all(at), fs::create_directories(at); }
-    ~Folder() {
-        std::error_code none;
-        fs::remove_all(at, none);
-    }
-};
-void finish(const Folder& parts, const fs::path& file) {
+PartsFolder::PartsFolder(const fs::path& file) : at(file.string() + ".parts") { fs::remove_all(at), fs::create_directories(at); }
+PartsFolder::~PartsFolder() {
+    std::error_code none;
+    fs::remove_all(at, none);
+}
+std::string sumOfBytes(const std::string& bytes) {
+    Sum sum;
+    sum.add(bytes.data(), bytes.size());
+    return sum.text();
+}
+void finishPack(const fs::path& parts, const fs::path& file) {
     auto fresh = file;
     fresh += ".new";
     try {
-        writePack(parts.at, fresh), sealFile(fresh);
+        writePack(parts, fresh), sealFile(fresh);
         fs::rename(fresh, file);
     } catch (...) {
         std::error_code none;
@@ -102,6 +103,7 @@ void finish(const Folder& parts, const fs::path& file) {
         throw;
     }
 }
+namespace {
 std::string part(const PackFiles& files, const std::string& name) {
     auto it = files.find(name);
     if (it == files.end())
@@ -157,7 +159,7 @@ void exportPatch(const fs::path& from, const fs::path& to, const fs::path& file)
     for (auto& [n, p] : old)
         sizes.emplace(p.size, n);
     fs::create_directories(fs::absolute(file).parent_path());
-    Folder parts(file);
+    PartsFolder parts(file);
     std::ostringstream list;
     list << "PATCH1 " << std::quoted(name) << " " << before << " " << after << "\n";
     for (auto& [n, p] : fresh) {
@@ -176,7 +178,7 @@ void exportPatch(const fs::path& from, const fs::path& to, const fs::path& file)
         if (!fresh.contains(n))
             list << "gone " << std::quoted(n) << "\n";
     writeFile(parts.at / "patch.txt", list.str());
-    finish(parts, file);
+    finishPack(parts.at, file);
     info("project", "The patch {} has {} KB", file.string(), fs::file_size(file) >> 10);
 }
 std::vector<std::string> applyPatches(const fs::path& folder) {
@@ -240,7 +242,8 @@ std::vector<std::string> applyPatches(const fs::path& folder) {
             problems.push_back(p.file.filename().string() + ": It is for another version of the game");
     return problems;
 }
-std::string Mod::id() const {
+std::string Mod::id() const { return shortName(name, "mod"); }
+std::string shortName(const std::string& name, const char* what) {
     std::string out;
     for (char c : name)
         if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z'))
@@ -250,17 +253,17 @@ std::string Mod::id() const {
     while (!out.empty() && out.back() == '-')
         out.pop_back();
     if (out.empty() || out.size() > 40)
-        throw std::runtime_error("Give the mod a name of 1 to 40 letters from A to Z or digits");
+        throw std::runtime_error(std::format("Give the {} a name of 1 to 40 letters from A to Z or digits", what));
     return out;
 }
-static bool isProgram(const std::string& name) { // The game starts none of them. But they have no use in a mod, so somebody is up to something.
+bool isProgram(const std::string& name) { // The game starts none of them. But they have no use in a mod, so somebody is up to something.
     static const std::set<std::string> kinds{".exe", ".dll", ".com", ".scr", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".msi", ".lnk", ".sys", ".cpp", ".hpp", ".h", ".sc", ".sh"};
     return kinds.contains(extensionOf(name));
 }
 void exportMod(std::optional<Level> level, const fs::path& levelFile, Mod mod, const fs::path& replace, const fs::path& file) {
     const auto id = mod.id();
     fs::create_directories(fs::absolute(file).parent_path());
-    Folder parts(file);
+    PartsFolder parts(file);
     if (level) {
         if (auto copy = *level; !playerStart(copy))
             throw std::runtime_error("The level of a mod needs an object named Player start");
@@ -288,7 +291,7 @@ void exportMod(std::optional<Level> level, const fs::path& levelFile, Mod mod, c
     std::ostringstream f;
     f << "MOD1\n" << std::quoted(oneLine(mod.name, 60)) << "\n" << std::quoted(oneLine(mod.maker, 60)) << "\n" << std::quoted(oneLine(mod.about, 300)) << "\n" << std::quoted(mod.level) << "\n";
     writeFile(parts.at / "mod.txt", f.str());
-    finish(parts, file);
+    finishPack(parts.at, file);
     readMod(file); // Players would get the same problem.
     info("project", "Exported the mod {} to {}", mod.name, file.string());
 }
@@ -310,7 +313,8 @@ Mod readMod(const fs::path& file) {
         if (isProgram(name))
             throw std::runtime_error("It has a program: " + name);
         const bool level = name == own + ".level" || (name.starts_with(own + "-") && name.ends_with(".level") && name.find('/') == name.npos);
-        if (name != "mod.txt" && !level && !name.starts_with("mods/" + id + "/") && !(name.starts_with("replace/") && name.find('/', 8) == name.npos))
+        const bool picture = name.starts_with(".pictures/") && name.find('/', 10) == name.npos && name.ends_with(".picture"); // See pictureFolder.
+        if (name != "mod.txt" && !level && !picture && !name.starts_with("mods/" + id + "/") && !(name.starts_with("replace/") && name.find('/', 8) == name.npos))
             throw std::runtime_error("It has a file that a mod cannot have: " + name);
     }
     if (!mod.level.empty() && (mod.level != own + ".level" || !files.contains(mod.level)))
@@ -340,7 +344,9 @@ std::vector<std::string> addMod(const Mod& mod) {
                 }
                 if (!count)
                     unused.push_back(own);
-            } else if (name != "mod.txt")
+            } else if (name.starts_with(".pictures/"))
+                all.try_emplace(name, p); // A mod cannot change the pictures of the game by their prepared ones.
+            else if (name != "mod.txt")
                 all[name] = p;
         for (auto& [name, p] : files) {
             if (!name.ends_with(".level"))

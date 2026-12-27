@@ -1,6 +1,7 @@
 #include "internal.hpp"
 #include <engine/flat.hpp>
 #include <engine/math.hpp>
+#include <engine/handshape.hpp>
 #include <engine/surface.hpp>
 #include <engine/voxels.hpp>
 #include <engine/component.hpp>
@@ -354,7 +355,9 @@ const Component* partsOf(const Object& o) {
     auto* building = findComponent(o, "Building");
     if (!building)
         building = findComponent(o, "Rooms");
-    return building ? building : findComponent(o, "Voxels");
+    if (!building)
+        building = findComponent(o, "Voxels");
+    return building ? building : findComponent(o, "HandShape");
 }
 const Component* wholeOf(const Level& level, const Object& o) {
     auto* own = partsOf(o);
@@ -595,6 +598,10 @@ std::vector<LitVertex> pathMesh(const Level& level, std::span<const Matrix> pose
         if (c->type == "Voxels") {
             const auto at = whole ? size_t(o.parent) : object;
             return placed(Voxels::of(level.objects[at])->mesh(part), Voxels::place(poses[at]));
+        }
+        if (c->type == "HandShape") {
+            const auto at = whole ? size_t(o.parent) : object;
+            return HandShape::of(level.objects[at])->mesh(part, poses[at], valueOf(whole ? *whole : *c, "tile", 1));
         }
         return (c->type == "Rooms" ? roomsMesh : buildingMesh)(whole ? *whole : *c, part, poses[whole ? size_t(o.parent) : object]);
     }
@@ -1424,6 +1431,12 @@ std::vector<ComponentType> surfaceTypes() {
           {"square", 2, .25f, 50, false, "Meters. All walls stand on a floor of such squares"},
           {"tile", 2, .05f, 1000, false, "Meters that the picture of the material covers"}},
          Needs::Still,
+         makeBehaviour<Still>},
+        {"HandShape",
+         "The shape of this object can be changed by hand: Edit shape in the Inspector shows its corners, edges and faces in the 3D view, and tools to pull them out, to cut them and more. A face can have its own material: that makes an object inside this one for it",
+         {{"part", 0, 0, 63, true, "0: the shape. Others: the faces with this number of the shape that this object is in"},
+          {"tile", 1, .05f, 1000, false, "Meters that the picture of the material covers"}},
+         Needs::Nothing,
          makeBehaviour<Still>},
         {"Voxels",
          "Ground of small cells in the box of this object, with caves and overhangs. DigComponent and scripts dig and fill it while the game plays, and the window Terrain does it by hand. Add materials in the Inspector makes objects inside this one for what is below the top. Give this object a Fixed body",

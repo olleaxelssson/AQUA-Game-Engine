@@ -1,0 +1,13 @@
+lesson Export
+about A program that runs without AQUA
+level Levels/Main.level
+needs has "Player" CharacterMovementComponent
+needs has "Door" Move
+
+step Export the game
+text Open the menu File and click Export game. Choose a folder. AQUA makes a folder there with your game in it.
+do file menu|export game
+check is exported
+
+step Play your game
+text Open that folder and double-click My first game. It runs on every computer with Windows, also without AQUA. Give the whole folder to a friend. The guides are in Window, Help.

@@ -45,6 +45,18 @@ Under the water of a **Water** component, sounds are dull. To make short sounds,
 
 **Tools → Mixer** has the channels Effects, Music, Voices and Surroundings. A sound chooses its channel by itself: a loop that is the same everywhere is Music, an object with **Speech** is Voices, another loop is Surroundings, and the rest is Effects. **Mixer** in the Sound section changes that. The settings are components **SoundBus**, so one with a `channel` can make the music dull in a menu.
 
+## Walls and doors
+
+Walls do nothing to a sound, until an object of the level has the component **Muffle**. Then a Static body, or a door on a hinge, between the listener and the sound makes it quieter and dull. If there is an open way of at most 60 m, such as through a door and around a corner, the sound comes from there: from the direction of the door, quieter for the longer way, and a little dull for each turn. A door that closes ends that way at once. In a 2D level this works in its plane.
+
+AQUA looks for ways in squares of 0.75 m. A hole that is smaller than that can be missed.
+
+## Headphones
+
+With headphones, a player can hear if a sound is behind, above or below. In a game: **Settings → Listen with: Headphones**. In AQUA: **Tools → Mixer → Headphones**, or the command `headphones 1`.
+
+The engine computes when and how loud a sound reaches each ear, and what the outer ear does to it. With speakers this would sound wrong, so it is off at the start.
+
 ## Limits
 
 - 1 or 2 channels. A `.wav` file must have PCM of 8 to 32 bits or 32-bit float. An `.ogg` file must have Vorbis sound, not Opus.
@@ -53,7 +65,8 @@ Under the water of a **Water** component, sounds are dull. To make short sounds,
 - A song larger than 1 MB plays while Windows reads it, 2 s ahead, and uses little memory. This is for a sound with **Loop** or **Same everywhere**. Other large files load while the game plays, and start when they are there. AQUA reads smaller files before Play starts. The longest sound that loads as a whole is about 19 minutes.
 - An object has one sound of its own. Add the component **ExtraSound** for each other one.
 - A sound that starts again before its end goes on to its end, below the new one. An object has at most four at once. A sound that loops starts anew.
-- Walls do nothing to a sound, until an object of the level has the component **Muffle**. Then a Static body between the listener and the sound makes it quieter and dull. Near the end of a wall, or beside an open door, the sound loses less. AQUA looks for a way 1 m and 2.5 m beside the place where the straight line meets the wall, so not around two corners.
+- A general head is not the head of a player. Most people hear left, right and the distance well, and mix up front and behind now and then.
+- Ground that somebody digs in play counts for the ways of sound after 10 s.
 - A sound from an object plays in mono. With **Same everywhere**, it keeps its stereo.
 - Time trials and Breakwater have their own sounds and do not play these.
 - Windows only.

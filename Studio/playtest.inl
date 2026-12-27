@@ -109,6 +109,9 @@
             throw std::runtime_error("A movie is being made. Wait for it");
         if (play.empty() && cutscene.empty() && playRecord)
             throw std::runtime_error("Stop the recording first");
+        const auto film = cutscene.empty() ? Sequence{} : Sequence::load(cutscene);
+        if (!film.play.empty())
+            recordOfScene(projectRoot() / film.play); // Throws when it is of another scene.
         const auto folder = fs::temp_directory_path() / std::format("AQUA-movie-{}", GetCurrentProcessId());
         {
             struct Restore { // The cutscene is in the exported scene alone.
@@ -116,7 +119,7 @@
                 size_t count;
                 ~Restore() { level.objects.resize(count); }
             } restore{level, level.objects.size()};
-            if (!cutscene.empty()) {
+            if (!cutscene.empty() && film.play.empty()) {
                 Object o;
                 o.name = "Movie", o.components.push_back({.type = "Cutscene", .file = cutscene});
                 level.objects.push_back(o);
@@ -126,6 +129,8 @@
         auto line = std::format(L"\"{}\" --movie Movie.mp4 {} --size {} {}", (folder / "Movie.exe").wstring(), seconds, movieSizes[size_t(movieSize)].first, movieSizes[size_t(movieSize)].second);
         if (!play.empty())
             line += L" --play \"" + fs::absolute(play).wstring() + L"\"";
+        if (!film.play.empty())
+            line += L" --play \"" + (projectRoot() / film.play).wstring() + L"\" --film \"" + fs::absolute(cutscene).wstring() + L"\"";
         STARTUPINFOW start{sizeof(start)};
         PROCESS_INFORMATION process{};
         if (!CreateProcessW((folder / "Movie.exe").c_str(), line.data(), nullptr, nullptr, FALSE, BELOW_NORMAL_PRIORITY_CLASS, nullptr, folder.c_str(), &start, &process))
@@ -232,9 +237,7 @@
                 ui::BeginDisabled(bool(making));
                 if (ui::SmallButton("Movie"))
                     attempt([&] {
-                        const auto r = PlayRecord::load(f);
-                        if (fs::weakly_canonical(projectRoot() / r.level) != fs::weakly_canonical(fs::absolute(file)))
-                            throw std::runtime_error("Open " + r.level + " first: this recording is of that scene");
+                        const auto r = recordOfScene(f);
                         makeMovie(f.stem().string(), float(r.moments.size()) / PlayRecord::rate, f);
                     });
                 check.mark("movie play");

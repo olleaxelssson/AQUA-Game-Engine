@@ -1,5 +1,5 @@
     // The window Mixer: a strip for each channel, see the component SoundBus. While the game plays, one hears each change, and Stop keeps it.
-    bool mixerOpen = false;
+    bool mixerOpen = false, headphones = false; // headphones: for this session.
     std::array<float, size_t(SoundBus::Count) + 1> mixerShown{}; // The meters. They fall slowly.
     std::map<int, std::map<std::string, float>> mixerTuned;      // Changed while the game plays.
     // The SoundBus without a channel of the level, or nothing.
@@ -103,6 +103,9 @@
             ui::TextUnformatted("All");
             meter(size_t(SoundBus::Count));
             ui::EndGroup();
+            ui::Checkbox("Headphones", &headphones);
+            check.mark("headphones");
+            ui::SetItemTooltip("Hear with a head between the ears: also what is behind, above and below.\nPlayers of a game choose this in Settings.");
             if (!sim)
                 hint("Play the game to see the meters move.");
         }

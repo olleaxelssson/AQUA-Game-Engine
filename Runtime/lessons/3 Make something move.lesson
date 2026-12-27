@@ -1,0 +1,49 @@
+lesson Make something move
+about A coin that turns, with a component
+level Levels/Main.level
+needs has "Floor"
+
+step Add a coin
+text A coin is a flat cylinder. Right-click below the list in the Hierarchy. Select 3D object, and then Cylinder.
+do right:below the rows|3D object|+ Cylinder
+check has "Cylinder"
+
+step Name it
+text Write Coin as its name.
+do object name|key:ctrl+A|type:Coin
+check has "Coin"
+
+step Make it flat
+text Make the second number of its Scale 0.1.
+do ctrl:ScaleY|type:0.1
+check value "Coin" scale y < 0.2
+
+step Stand it up
+text Rotation turns an object. Ctrl+click its first number and write 1.57. That is a quarter of a turn.
+do ctrl:RotationX|type:1.57
+check value "Coin" rotation x > 1.4
+check value "Coin" rotation x < 1.7
+
+step Put it in the air
+text Make its Position 0, 1 and -2.
+do ctrl:PositionX|type:0|ctrl:PositionY|type:1|ctrl:PositionZ|type:-2
+check value "Coin" position y > 0.8
+check value "Coin" position y < 1.3
+check value "Coin" position z < -1.5
+check value "Coin" position z > -2.5
+
+step Give it something to do
+text Components make objects do things. Click Add component, write Spin, and press Enter. Spin turns the object.
+do add component|type:Spin
+check has "Coin" Spin
+
+step Play
+text Click Play and look at the coin.
+do Play
+check is playing
+
+step Stop and save
+text Click Stop. Then click Save.
+do Play|Save
+check not playing
+check is saved

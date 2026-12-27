@@ -343,6 +343,133 @@ void Tests::grassAndWind() {
     CHECK(trees && branches && trees + branches == sways && wind.running() == sways + 6 && differ(flat, gust) > .01);
     move = {}, poses = rest;
 }
+// Own pictures of 2048 x 2048: one with holes, one inside a model file and one of bumps. The engine makes their sizes and compresses them, keeps
+// them for the next start, and stays below a limit of memory.
+void ownPictures(const fs::path& runtime, const std::string& api) {
+    constexpr int size = 2048;
+    const auto root = fs::absolute("own-pictures-" + api);
+    fs::remove_all(root), fs::create_directories(root);
+    auto made = [&](auto color) {
+        Image image{size, size, std::vector<uint8_t>(size_t(size) * size * 4)};
+        inParts(size, [&](size_t from, size_t to) {
+            for (size_t y = from; y < to; y++)
+                for (size_t x = 0; x < size; x++) {
+                    const std::array<float, 4> c = color(float(x) / size, float(y) / size);
+                    for (int k = 0; k < 4; k++)
+                        image.pixels[(y * size + x) * 4 + size_t(k)] = uint8_t(std::clamp(c[size_t(k)], 0.f, 1.f) * 255 + .5f);
+                }
+        });
+        return image;
+    };
+    auto wave = [](float x, float y, float n) { return .5f + .25f * std::sin(x * n) + .25f * std::cos(y * n * 1.3f + x * n * .4f); };
+    std::vector<Image> images{
+        made([&](float x, float y) { const float a = wave(x, y, 90), b = wave(y, x, 400); return std::array{.3f + .5f * a, .25f + .3f * b, .2f + .2f * a * b, 1.f}; }),
+        made([&](float x, float y) { const float a = wave(x, y, 60); return std::array{.2f, .3f + .4f * a, .1f, std::clamp((a - .4f) * 12, 0.f, 1.f)}; }),
+        made([&](float x, float y) { const float a = wave(x, y, 200); return std::array{.6f * a, .5f, .3f + .4f * wave(y, x, 30), 1.f}; }),
+        made([](float x, float y) {
+            const float dx = .5f * std::cos(x * 150), dy = .4f * std::sin(y * 210), l = std::sqrt(dx * dx + dy * dy + 1);
+            return std::array{.5f + .5f * dx / l, .5f + .5f * dy / l, .5f + .5f / l, 1.f};
+        })};
+    std::vector<std::string> files;
+    for (size_t i = 0; i < images.size(); i++)
+        files.push_back((root / (std::to_string(i) + ".png")).string());
+    eachAtOnce(images.size(), [&](size_t i) { savePng(images[i], files[i]); });
+    { // The third goes into a GLB: a header, a part of text and a part of bytes.
+        auto bytes = readFile(files[2]);
+        const size_t length = bytes.size();
+        bytes.resize((length + 3) / 4 * 4);
+        auto text = std::format(R"({{"asset":{{"version":"2.0"}},"buffers":[{{"byteLength":{}}}],"bufferViews":[{{"buffer":0,"byteLength":{}}}],"images":[{{"bufferView":0,"mimeType":"image/png"}}]}})", bytes.size(), length);
+        text.resize((text.size() + 3) / 4 * 4, ' ');
+        std::string glb;
+        auto number = [&](size_t v) { for (int i = 0; i < 4; i++) glb += char(v >> 8 * i); };
+        number(0x46546C67), number(2), number(28 + text.size() + bytes.size());
+        number(text.size()), number(0x4E4F534A), glb += text;
+        number(bytes.size()), number(0x004E4942), glb += bytes;
+        files[2] = (root / "part.glb").string(), writeFile(files[2], glb), files[2] += "#image0";
+    }
+    auto scene = [&](bool plain) {
+        Level l;
+        for (int i = 0; i < 3; i++) {
+            auto& o = l.objects.emplace_back(thing("Wall", {i * 2.05f - 2.05f, 0, 0}, {2, 2, 2}));
+            o.model = "@box", o.material.roughness = .8f, o.material.metallic = 0;
+            o.material.texture = plain ? "@plain" + std::to_string(i) : files[size_t(i)];
+        }
+        l.objects[0].material.normal = plain ? "@plain3" : files[3];
+        return l;
+    };
+    Camera cam;
+    cam.eye = {0, 0, -3.2f}, cam.target = {};
+    Target target(W, H);
+    auto pictures = [&](const Lighting& light) {
+        size_t all = 0;
+        for (auto& m : light.memory())
+            all += m.kind == "Picture" ? m.bytes : 0;
+        return all;
+    };
+    auto settle = [&](Lighting& light, const Level& l) {
+        for (int i = 0; i < 3; Sleep(1))
+            draw(light, l, cam, target), i = light.poll() ? 0 : i + 1;
+        draw(light, l, cam, target);
+        return target.read();
+    };
+    Jobs jobs;
+    Shot views[3];
+    size_t bytes[3];
+    double took[3];
+    for (int run = 0; run < 3; run++) { // As before, the first start and the second one.
+        pictureFolder(run ? root / "kept" : fs::path{});
+        Lighting light(runtime / "shaders");
+        const auto l = scene(!run);
+        if (!run)
+            for (size_t i = 0; i < images.size(); i++)
+                light.setImage("@plain" + std::to_string(i), images[i]);
+        const auto start = now();
+        light.prepare(l, jobs), took[run] = since(start);
+        views[run].pixels = settle(light, l), bytes[run] = pictures(light);
+        savePng({W, H, views[run].pixels}, root / ("view" + std::to_string(run) + ".png"));
+        if (run)
+            for (auto& f : files)
+                CHECK(light.textureSize(f) == size);
+    }
+    print("own pictures", bytes[0] >> 20, "MB before,", bytes[1] >> 20, "MB now, first start", took[1], "ms, second", took[2], "ms, difference", differ(views[0], views[1]));
+    CHECK(bytes[1] < bytes[0] * .3 && differ(views[0], views[1]) < 1 && differ(views[1], views[2]) < .01 && took[2] * 5 < took[1]);
+    // Forty large ones, in a row away from the camera, with 64 MB.
+    Lighting light(runtime / "shaders");
+    constexpr size_t limit = size_t(64) << 20;
+    light.textureMemory(limit), light.textureQuality(size);
+    Level many;
+    for (int i = 0; i < 40; i++) {
+        const auto file = root / ("copy" + std::to_string(i) + ".png");
+        fs::copy_file(files[size_t(i % 2)], file);
+        auto& o = many.objects.emplace_back(thing("Wall", {(i % 2) * 3.f - 1.5f, 0, float(i)}, {2, 2, .1f}));
+        o.model = "@box", o.material.texture = file.string();
+    }
+    cam.eye = {0, .5f, -2.5f}, cam.target = {0, 0, 10};
+    light.request(many, jobs);
+    size_t most = 0;
+    for (int i = 0; i < 3; Sleep(1))
+        draw(light, many, cam, target), i = light.poll() ? 0 : i + 1, most = std::max(most, pictures(light));
+    const int near0 = light.textureSize(many.objects[0].material.texture), far0 = light.textureSize(many.objects[39].material.texture);
+    print("forty pictures: at most", most >> 20, "MB, in the end", pictures(light) >> 20, "MB, the nearest", near0, "the farthest", far0);
+    CHECK(most <= limit && near0 >= 1024 && far0 <= 256 && far0 > 0);
+    light.textureMemory(size_t(8) << 20); // Less while it runs.
+    for (int i = 0; i < 3; Sleep(1))
+        draw(light, many, cam, target), i = light.poll() ? 0 : i + 1;
+    CHECK(pictures(light) <= size_t(8) << 20 && light.textureSize(many.objects[0].material.texture) >= light.textureSize(many.objects[39].material.texture));
+    // The folder cleans itself, and can be missing or damaged.
+    auto kept = [&] { size_t n = 0, all = 0; for (auto& e : fs::directory_iterator(root / "kept")) n++, all += e.file_size(); return std::pair{n, all}; };
+    CHECK(kept().first == 4);
+    pictureFolder(root / "kept", 12 << 20);
+    CHECK(kept().second <= 12 << 20);
+    for (auto& e : fs::directory_iterator(root / "kept"))
+        std::ofstream(e.path()) << "damaged";
+    Lighting again(runtime / "shaders");
+    cam.eye = {0, 0, -3.2f}, cam.target = {};
+    again.prepare(scene(false), jobs);
+    CHECK(differ(views[1], Shot{settle(again, scene(false))}) < .01);
+    pictureFolder({});
+    fs::remove_all(root);
+}
 // Textures in sizes: the nearest object and the quality decide.
 void Tests::textureSizes() {
     auto settle = [&] {
@@ -380,7 +507,7 @@ void Tests::textureSizes() {
     settle();
     const auto after = shoot(0, false, "textures-far-small", 3);
     print("from 300 m: stone", light.textureSize(stone), used(), "MB, difference", differ(large, after));
-    CHECK(light.textureSize(stone) <= 128 && differ(large, after) < .2);
+    CHECK(light.textureSize(stone) <= 128 && differ(large, after) < 1.5); // One step of 255: the blocks of a large one round otherwise than a small one.
 }
 bool empty(const Shot& s, size_t x, size_t y) { // Shows the color of the background, see nothing below.
     auto* p = &s.pixels[(y * W + x) * 4];
@@ -537,6 +664,7 @@ int main(int argc, char** argv) {
             Jobs jobs;
             terrainChange(light, jobs, forest), groups(light, jobs, forest);
         }
+        ownPictures(runtime, argv[1]);
         Tests t{.runtime = runtime, .name = argv[1], .folder = argc > 3 ? argv[3] : "", .cam = {.eye = {0, 12, -225}, .target = {0, 8, -100}, .farPlane = 900}};
         t.light.occlusion(false); // The counts are compared, and its hills hide more at full detail.
         setModels(t.light), t.use(forest);

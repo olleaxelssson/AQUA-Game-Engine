@@ -16,7 +16,7 @@
         std::string title, file;
         std::vector<HelpBlock> blocks;
     };
-    static constexpr const char* helpFiles[]{"Studio-tools", "Components", "Terrain", "Sound", "Input", "Export", "LowPoly", "Textures", "Distance-detail", "Aqua-files", "Studio-developer", "Studio", "Editor-UI"};
+    static constexpr const char* helpFiles[]{"Studio-tools", "Components", "Terrain", "Effects", "Sound", "Input", "Export", "Packages", "LowPoly", "Textures", "Distance-detail", "Aqua-files", "Studio-developer", "Studio", "Editor-UI"};
     std::vector<HelpPage> helpPages;
     int helpPage = 0, helpGoTo = -1, helpLit = -1; // The block to show, and the one that stays marked.
     float helpWide = 0;

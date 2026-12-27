@@ -1,6 +1,22 @@
-# Texture sizes
+# Textures
 
-The four sample textures have seven sizes: 64, 128, 256, 512, 1024, 2048 and 4096 pixels. They are the grass ground, the bark, the granite and the grass blades.
+Drop any picture or model into a project. AQUA makes smaller sizes of each picture, compresses them for the graphics card (BC7, a quarter of the memory) and keeps the result. This also works for pictures with transparent parts and for pictures inside a model file.
+
+## The folder Cache
+
+The prepared pictures are in the folder `Cache` beside `AQUA.exe`. You can delete it at any time: AQUA makes the files again. It never becomes larger than 2 GB. Then the files that nobody used for the longest time go. AQUA also leaves 1 GB of the disk free.
+
+An export puts the prepared pictures into the game, so a player never waits for them.
+
+Four pictures of 2048 x 2048 take 21 MB and not 85 MB. They load in 0.3 to 0.4 s the first time, and in about 0.03 s after that (i5-13400F).
+
+## Memory
+
+The pictures of materials together stay below a limit. When they do not fit, the picture that is the largest for what the camera sees of it gets smaller first. A larger size waits until there is room.
+
+- The normal limit is half of the memory of the graphics card.
+- To try another limit, press F4 and move **Texture memory**. The command `texture_memory 256` does the same, in MB.
+- **Timeline → Memory** lists each picture with the size that is in use.
 
 ## Quality
 
@@ -8,12 +24,12 @@ The quality sets the largest size that the engine uses.
 
 | Quality | Largest size | Graphics memory for textures, Forest level near a stone |
 |---|---|---|
-| Low | 512 | 11 MB |
-| Medium (normal) | 1024 | 32 MB |
-| High | 2048 | 32 MB |
-| Ultra | 4096 | 116 MB |
+| Low | 512 | 12 MB |
+| Medium | 1024 | 11 MB |
+| High (normal) | 2048 | 28 MB |
+| Ultra | 4096 | 100 MB |
 
-Textures of 2048 and 4096 pixels are compressed when they load (BC7, a quarter of the memory). Without that, High uses 116 MB and Ultra 451 MB. Smaller ones save little, so they stay as they are.
+Pictures of 512 pixels and more are compressed. Smaller ones save little, so they stay as they are.
 
 - In a game: open **Settings** and select **Textures**. The game saves the choice in `Settings.txt`.
 - In AQUA: press F4 and move **Texture quality**. The command `textures 0` to `textures 3` does the same. AQUA does not save this choice, and it does not change the exported game.
@@ -22,7 +38,7 @@ Textures of 2048 and 4096 pixels are compressed when they load (BC7, a quarter o
 
 Below that limit, the engine selects the size by itself. It uses the nearest object with the texture, its size on the screen, and how the texture lies on the mesh. For ground, it uses the distance to the camera. A larger size loads a little early. A smaller size loads only when it is a quarter of the current size or less, so that small steps do not cause many loads.
 
-From 300 m above the Forest level, the textures use 4 MB and not 32 MB, and the picture is the same.
+From 300 m above the Forest level, the textures use 5 MB and not 28 MB. A color changes by at most about two steps of 255.
 
 Particles, screens and sprites always use the largest size. **Full textures** in the Performance panel does the same for all.
 
@@ -41,7 +57,9 @@ A later check at 1920 x 1080, six runs each, gave 181 FPS for both 64 and 4096. 
 
 Repeat one run with `Canopy.exe --d3d11 --auto-exit --size 2560 1440 --textures 4096`.
 
-## Add sizes to your own texture
+## Your own picture for a size
+
+You do not need this. The four sample textures have it: files with sizes of 64 to 4096 pixels in the folder `.sizes`, with invented detail above the original size.
 
 1. Install Python with Pillow and numpy.
 2. Run the script with a square picture of 64 to 4096 pixels, where the size is a power of two, or with a `.glb` that has such pictures in it:
@@ -54,10 +72,10 @@ The script writes `.sizes/wall.64.png` to `.sizes/wall.4096.jpg` next to the pic
 
 ## Limits
 
-- Sizes larger than the original have invented detail. The script makes it from the fine grain of the picture itself.
-- The script refuses a picture with transparent parts.
-- If you rename or move a picture, move its files in `.sizes` too. If they are not found, the engine uses the picture itself.
+- For a picture with files in `.sizes`: if you rename or move it, move its files too. If they are not found, the engine uses the picture itself.
+- The script for `.sizes` refuses a picture with transparent parts.
 - Each model file loads its own copy, also when two models have the same picture.
 - On Ultra, a new size can stop the game for about 8 ms on Direct3D 11 and 20 ms on Vulkan (RTX 3050).
-- Compression takes time, not in the frame but on the other processor cores. The four textures need 1.2 s on Ultra and 0.35 s on High. Until then the size before it stays on the screen.
-- Only textures with sizes are compressed.
+- A picture that compression would spoil visibly stays uncompressed. A width or height that is not a multiple of 4 becomes up to 3 pixels larger.
+- A file that a mod replaces is prepared in the game at each start, not before.
+- The export has the original pictures and the prepared ones, so it is larger on the disk.

@@ -107,7 +107,7 @@
         }
         void say(const std::string& words) override { s.message = words; }
     };
-    bool objectChoice(std::string& value, bool mixed = false) { // A list with the names of the scene.
+    bool objectChoice(std::string& value, bool mixed = false, const char* also = "") { // A list with the names of the scene. also: one more.
         bool edited = false;
         if (!ui::BeginCombo("##value", mixed ? "-" : value.empty() ? "None" : value.c_str()))
             return false;
@@ -115,7 +115,7 @@
             objectQuery[0] = 0, ui::SetKeyboardFocusHere();
         ui::SetNextItemWidth(-1);
         searchBox("##find object", "Find object...", objectQuery, sizeof(objectQuery));
-        std::set<std::string> names{""};
+        std::set<std::string> names{"", also};
         for (auto& o : level.objects)
             names.insert(o.name);
         for (auto& name : names) // shortcut: all rows are drawn. Use a clipper when a level with thousands of names is slow here.

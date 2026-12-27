@@ -168,12 +168,14 @@
         addCommand("Take screenshot", "", "camera", [this] { screenshot(""); });
         addCommand("Cutscene editor", "", "camera", [this] { cutOpen = true; });
         addCommand("Animator", "", "rotate", [this] { animOpen = true; });
+        addCommand("Clip maker", "", "rotate", [this] { posesOpen = true; });
         addCommand("Story", "", "list", [this] { storyOpen = true; });
         addCommand("State graph", "", "rotate", [this] { statesOpen = true; });
         addCommand("Timeline", "", "chart", [this] { timelineOpen = true; });
         addCommand("Look back", "", "undo", [this] { lookOpen = true; });
         addCommand("Mixer", "", "sound", [this] { mixerOpen = true; });
         addCommand("Surface", "", "layers", [this] { surfaceOpen = true; });
+        addCommand("Effect", "", "star", [this] { effectOpen = true; });
         for (auto& t : toolTypes())
             addCommand(t.name, "", "wrench", [this, name = t.name] { openTool(name); });
         addCommand("Brain", "", "rotate", [this] { brainOpen = true; });
@@ -184,6 +186,7 @@
         addCommand("Texture maker", "", "image", [this] { texturesOpen = true; });
         addCommand("Scripts", "", "file", [this] { scriptsOpen = true; });
         addCommand("Script collector", "", "file", [this] { collectorOpen = true; });
+        addCommand("Packages", "", "layers", [this] { packagesOpen = true; });
         if (!course && !walker)
             addCommand("Terrain", "", "mountain", [this] { terrainOpen = true; });
         addCommand("Place objects", "", "tree", [this] { placeOpen = true; });
@@ -224,6 +227,7 @@
         addCommand("History", keyFor("history"), "undo", [this] { historyOpen = true; });
         addCommand("Shortcut keys", "", "settings", [this] { keysOpen = true; });
         addCommand("Help", keyFor("help"), "file", [this] { helpOpen = true; });
+        addCommand("Learn", "", "play", [this] { openLearn(); });
         for (auto [name, tools] : readyWorkspaces)
             addCommand(std::string("Workspace: ") + name, "", "panels", [this, name] { useWorkspace(name); });
         if (std::strlen(query) > 1) { // Then also what is in the scene, the project and the guides.
@@ -388,10 +392,14 @@
                     ui::Separator();
                     if (ui::MenuItem("Export game..."))
                         pending = [this] {
-                            if (auto folder = pickFolder(L"Choose where to put the game's folder"); !folder.empty()) {
+                            const bool shows = !check.showing.empty(); // Show me of a lesson cannot click in a window of Windows.
+                            if (auto folder = shows ? (project->folder / "Exports").string() : pickFolder(L"Choose where to put the game's folder"); !folder.empty()) {
                                 auto to = fs::path(folder) / gameName();
+                                for (int n = 2; shows && fs::exists(to); n++)
+                                    to = fs::path(folder) / std::format("{} {}", gameName(), n);
                                 exportTo(to, gameName());
-                                ShellExecuteW(nullptr, L"open", to.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                                if (!automated)
+                                    ShellExecuteW(nullptr, L"open", to.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
                             }
                         };
                     check.mark("export game");
@@ -568,6 +576,7 @@
             throw std::runtime_error(project->level + " needs an object named Player start, because the game begins there.");
         game.mods = project && project->mods;
         exportGame(scene, game, engineRoot, folder);
+        lessonExported = true;
         message = "Exported " + (folder / (name + ".exe")).string() + ", which begins in " + first.filename().string();
     }
     void playMatch() {

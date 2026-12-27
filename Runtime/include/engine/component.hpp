@@ -1,6 +1,7 @@
 #pragma once
 // Gameplay on objects. A level stores each object's components: a type name and some numbers. A program registers the
 // types it has, and Components runs them on a Physics scene.
+#include "effect.hpp"
 #include "sequence.hpp"
 #include "studio.hpp"
 #include <array>
@@ -63,6 +64,7 @@ struct Stop { // Holds the time when a value passes a limit, see Components::wat
     std::string text() const;
     static Stop parse(const std::string& text); // speed of Ball > 10
 };
+class EffectPlayer;
 // The code of one component on one object. Destroyed when play stops.
 class Behaviour {
   public:
@@ -86,6 +88,7 @@ class Behaviour {
     // What a person can see and change in AQUA while it plays. One line: v("fuel", fuel), v("home", home);
     virtual void inspect(Values&) {}
     virtual const Particles* particles() { return nullptr; } // To draw now.
+    virtual EffectPlayer* effect() { return nullptr; }       // The same with its lights and sounds. update() steps it.
     virtual const std::vector<LitVertex>* mesh() { return nullptr; } // To draw now in place of the model, in the world.
     virtual std::optional<float> water(Vec3) const { return {}; }    // How high its water is at a place.
     virtual std::shared_ptr<class Voxels> voxels() { return nullptr; } // Its ground, see Components::dig.
@@ -112,6 +115,7 @@ class Emitter {
         float look = 0;        // Seconds until it looks again.
         std::vector<Vec3> been{}; // For the trail: where it was, the newest first.
         float since = 0;          // Seconds since the first of them.
+        float cell = 0;           // By chance, 0 to 1.
     };
     std::vector<One> all;
     std::minstd_rand random;
@@ -122,15 +126,55 @@ class Emitter {
     size_t most;
     bool loop, was = false;
     Particles shown;
+    std::optional<Effect::Part> part; // Of an effect: its curves, and where they begin.
+    std::shared_ptr<const std::vector<Vec3>> surface; // Three corners for each triangle, for Start::Model.
+    std::vector<float> areas; // Rising sums.
+    Vec3 grown{1, 1, 1};      // The scale of the object, for its own surface.
+    using Axes = std::array<Vec3, 3>;
+    void bear(Vec3 at, const Axes& axes, Vec3 along);
 
   public:
+    struct Event { // Of one particle.
+        Effect::Born what; // Birth, Hit or End.
+        Vec3 at, velocity, normal;
+    };
+    std::vector<Event> events; // Of the last step, for a part of an effect.
     float time = 0; // Since it went on.
     explicit Emitter(const Component& c, unsigned seed = 0);
+    Emitter(const Effect::Part& part, unsigned seed, float size, std::shared_ptr<const std::vector<Vec3>> surface);
     // The point and the direction of the surface that a ray hits.
     using Wall = std::function<std::optional<std::pair<Vec3, Vec3>>(Vec3 from, Vec3 way, float far)>;
     void step(float seconds, const Matrix& pose, bool on = true, const Wall& wall = nullptr); // Off: no new ones. The others live on.
     const Particles& particles();
     void resume(float at) { was = true, time = at; } // Without the burst of the start.
+    void follow(const Emitter& parent, float seconds, const Matrix& pose); // After the steps of both: what the particles of the other one make.
+    void again() { time = 0; } // The next round of an effect.
+    friend class EffectPlayer;
+};
+// An effect that plays. Step it with the same lengths and it does the same.
+class EffectPlayer {
+    std::shared_ptr<const Effect> effect;
+    std::vector<Emitter> emitters; // Of each part.
+    float time = 0, size;
+    unsigned rounds = 0;
+    bool was = false;
+
+  public:
+    // own: the model of the object that has it. size: times all lengths.
+    explicit EffectPlayer(std::shared_ptr<const Effect> effect, unsigned seed = 0, float size = 1, const std::string& own = {});
+    void step(float seconds, const Matrix& pose, bool on = true, const Emitter::Wall& wall = nullptr); // Off: it makes no more. On again: it starts anew.
+    void particles(std::vector<Particles>& out); // Adds those to draw.
+    void lights(std::vector<Light>& out) const;
+    struct Noise {
+        std::string file; // Or "@Explosion", see loadSound.
+        Vec3 at;
+        float volume, pitch, reach;
+    };
+    std::vector<Noise> noises; // That begin in the last step.
+    size_t count(size_t part) const { return emitters.at(part).all.size(); }
+    float seconds() const { return time; } // In this round.
+    void resume(float at); // As if it plays since then, but without what flies.
+    bool done() const;     // Nothing flies, and nothing more comes.
 };
 struct ComponentType {
     struct Field {
@@ -361,6 +405,9 @@ class Components {
         float from = 0;    // Seconds of its beginning that are left out.
         float pitch = 1;   // 0, with keep: as it was.
         size_t slot = 0;   // See soundsOf.
+        std::string file{}; // Of an effect, without an object: it sounds once, at this place.
+        Vec3 at{};
+        float reach = 0;
     };
     std::vector<Heard> sounds();
     std::vector<Particles> particles() const; // Of the objects that show, for Lighting::particles.
@@ -456,6 +503,7 @@ class Components {
     std::optional<Cell> cell(Vec3 from, Vec3 direction, float length) const; // Nothing when something else is in the way.
     size_t size() const; // Objects in the scene.
     std::vector<size_t> find(const std::string& name) const; // Every object with this name.
+    std::optional<Matrix> placeOf(const std::string& name) const; // Of the first one with it. "Player": the feet, turned to where it looks.
     Physics& physics();
     const std::shared_ptr<class Navigation>& navigation() const; // See navigation.hpp.
     const std::shared_ptr<struct Minds>& minds() const; // What the characters know, see brain.hpp.
@@ -521,6 +569,11 @@ class Components {
     // Enemies see the player only at this part of their distance, 0 to 1. concealed: of the last step.
     void conceal(float part);
     float concealed() const;
+    // Plays an effect once, or a round of one that goes on and on. name: a file without its .effect, that some Effect component of the
+    // level has, or one that comes with the engine: Boom, Fire, Smoke, Sparks, Magic, Splash.
+    // A script gets it from the next step on.
+    void effect(const std::string& name, Vec3 at, Vec3 up = {0, 1, 0}, float size = 1);
+    void blast(const EffectPlayer::Noise& noise); // A sound at a place, without an object.
     void noise(Vec3 at, float reach); // The components of the objects within reach hear it in this step.
     // In the next step, the components of an object live this many times faster. 0: they stop. Not the one that calls.
     void pace(size_t object, float times);

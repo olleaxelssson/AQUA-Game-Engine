@@ -117,7 +117,7 @@ std::vector<ProjectProblem> checkProject(const Project& project, bool play) {
         if (it->is_directory(none)) {
             if (it->path().filename().string().starts_with("."))
                 it.disable_recursion_pending();
-        } else if (const auto ext = it->path().extension(); ext == ".level" || ext == ".prefab" || ext == ".material" || ext == ".surface")
+        } else if (const auto ext = it->path().extension(); ext == ".level" || ext == ".prefab" || ext == ".material" || ext == ".surface" || ext == ".effect")
             files.push_back(it->path());
     std::ranges::sort(files);
     if (!fs::exists(project.folder / project.level))
@@ -127,6 +127,13 @@ std::vector<ProjectProblem> checkProject(const Project& project, bool play) {
         try {
             if (path.extension() == ".surface") {
                 SurfaceGraph::load(path).check();
+                continue;
+            }
+            if (path.extension() == ".effect") {
+                auto e = Effect::load(path);
+                for (auto* key : e.files())
+                    if (key->find('#') == key->npos && !fs::exists(*key, none))
+                        out.push_back({true, file, "", "the file " + fs::path(*key).filename().string() + " is missing"});
                 continue;
             }
             if (path.extension() == ".material") {

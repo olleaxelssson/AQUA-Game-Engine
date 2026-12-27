@@ -1,5 +1,6 @@
 #include <engine/brain.hpp>
 #include <engine/flat.hpp>
+#include <engine/handshape.hpp>
 #include <engine/surface.hpp>
 #include <engine/voxels.hpp>
 #include <engine/math.hpp>
@@ -265,6 +266,12 @@ JPH::RefConst<JPH::Shape> primaryShape(const Object& o, const Level* level = nul
         for (auto& p : parts)
             all.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), p);
         return made(all, o);
+    }
+    if (level && findComponent(o, "HandShape") && o.body == Body::Dynamic) { // Only a shape without dents can fall.
+        JPH::Array<JPH::Vec3> points;
+        for (auto& p : HandShape::of(o)->points)
+            points.push_back(j(p) * scale);
+        return made(JPH::ConvexHullShapeSettings(points, .01f), o);
     }
     if (level && followsPath(o)) { // From the world to the body, which has no scale.
         const auto poses = level->matrices();

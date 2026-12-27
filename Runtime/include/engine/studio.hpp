@@ -81,6 +81,9 @@ Image readImage(const std::string& path);
 // The files with an image in other sizes, by size: ".sizes/<name>.<64 to 4096>.png" or ".jpg" in the folder of the image. The
 // name is that of its file, or of the picture in a glTF file. Scripts/MakeTextureSizes.py makes them.
 std::map<int, std::string> imageSizes(const std::string& key);
+// Where pictures are kept with all their sizes, compressed for the graphics card, so that the next start is fast. One can delete it at any
+// time. limit: bytes on the disk, then the ones that nobody used for the longest time go. 0: only read, as in an exported game.
+void pictureFolder(const std::filesystem::path& folder, uint64_t limit = uint64_t(2) << 30);
 std::vector<std::filesystem::path> sizeFiles(const std::filesystem::path& asset); // Of all images in it. They must be copied with it.
 // The largest size that is used of an image that has sizes.
 struct TextureQuality {
@@ -88,7 +91,7 @@ struct TextureQuality {
     int size;
 };
 inline constexpr TextureQuality textureQualities[]{{"Low", 512}, {"Medium", 1024}, {"High", 2048}, {"Ultra", 4096}};
-inline constexpr int normalTextures = 1; // Medium.
+inline constexpr int normalTextures = 2; // High. Compressed, it takes no more than Medium did before.
 // What the computer of the player draws, from 0 (off) to 3 (high). How a level looks is in PostSettings and Material: a level can
 // only show less or more of that. The first values give the look that levels had before these settings.
 struct GraphicsSettings {
@@ -450,8 +453,10 @@ struct Particles {
         Vec3 position, velocity;
         Color color;
         float opacity, size, angle; // Meters across, radians.
+        float cell = 0;             // Which picture of the texture, from the left and then down.
     };
     std::string texture; // Empty: a soft dot.
+    int columns = 1, rows = 1; // Pictures in the texture.
     float glow = 0;      // 0: the scene lights it, and it covers what is behind. More: it shines, and adds to what is behind.
     float stretch = 0;   // Seconds of its way that a particle is drawn along.
     bool cord = false;   // Pieces of a cord: they cover what is behind, and stay sharp where they meet a surface.
@@ -963,6 +968,8 @@ class Lighting {
     void fullTextureDistance(float meters);
     // Limits images that have sizes, see imageSizes. Under the limit, poll loads the size that the nearest object needs.
     void textureQuality(int size);
+    // Pictures of materials together stay below this. The ones that the camera sees least of get smaller first. 0: half of the graphics card.
+    void textureMemory(size_t bytes);
     void hold(float framesPerSecond); // For GraphicsSettings::size 4. 60 if not called.
     float drawnSize() const;          // Of the last picture: 1 is full.
     void graphics(const GraphicsSettings& levels); // Throws when a level is not 0 to 3.
@@ -1048,6 +1055,7 @@ class Lighting {
     // Which picture the next render is: 0 is that of the player. Another number for each other one in the same frame, because
     // smooth edges and motion blur need the same picture of the frame before.
     void choose(size_t which);
+    void cut(); // The next picture is of another camera: nothing of the one before shows in it, such as motion blur.
     // Draws the scene into the image that an object with a Monitor shows: monitorImage and its number, see Components::screens. Before
     // the picture that shows it, in the same frame. Returns the next free view.
     static constexpr const char* monitorImage = "@monitor";

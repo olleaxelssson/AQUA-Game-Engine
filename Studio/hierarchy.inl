@@ -62,8 +62,13 @@
         inside("3D object", [&] {
             for (auto& shape : builtInShapes)
                 item(shape.name, nullptr, [this, &shape, parent] { add(shape.model, parent); });
+            item("Shape by hand", "A box with corners, edges and faces to pull and cut", [this, parent] { addHandShape(parent); });
         });
         if (parent < 0) {
+            inside("Effect", [&] {
+                for (auto& name : Effect::ready())
+                    item(name.c_str(), nullptr, [this, name] { useEffect("@" + name, true); });
+            });
             inside("Character with a brain", [&] { readyBrains(true, [&](auto& one) { run = [this, &one] { addCharacter(one); }; }); });
             inside("Game screen", [&] {
                 for (auto [name, help] : gameScreens)
@@ -190,6 +195,7 @@
                 focus();
             }
             check.mark("row:" + std::to_string(i));
+            check.mark("row:" + level.objects[size_t(i)].name);
             if (!sim && ui::BeginDragDropSource()) {
                 ui::SetDragDropPayload("STUDIO_ROW", &i, sizeof i);
                 ui::Text("%s", o.name.c_str());

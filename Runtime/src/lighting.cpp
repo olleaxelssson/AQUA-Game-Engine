@@ -1,5 +1,5 @@
 #include "internal.hpp"
-#include "compress.hpp"
+#include "pictures.hpp"
 #include "occlusion.hpp"
 #include <execution>
 #include <engine/animation.hpp>
@@ -10,6 +10,7 @@
 #include <engine/surface.hpp>
 #include <engine/voxels.hpp>
 #include <engine/graph.hpp>
+#include <engine/handshape.hpp>
 #include <bgfx/bgfx.h>
 #include <bx/math.h>
 #include <meshoptimizer.h>
@@ -198,25 +199,6 @@ float largestScale(const Matrix& m) {
 float radiusOf(const Bounds& b, const Matrix& m) {
     const bx::Vec3 x = bx::mul(bx::Vec3{m.m[0], m.m[1], m.m[2]}, b.extent[0]), y = bx::mul(bx::Vec3{m.m[4], m.m[5], m.m[6]}, b.extent[1]), z = bx::mul(bx::Vec3{m.m[8], m.m[9], m.m[10]}, b.extent[2]);
     return std::sqrt(bx::dot(x, x) + bx::dot(y, y) + bx::dot(z, z) + 2 * (std::abs(bx::dot(x, y)) + std::abs(bx::dot(y, z)) + std::abs(bx::dot(z, x))));
-}
-// The image followed by its mipmaps, each half the size of the one before, as bgfx expects them.
-Image mipmaps(Image image) {
-    int w = image.width, h = image.height;
-    for (size_t from = 0; w > 1 || h > 1;) {
-        int nw = std::max(1, w / 2), nh = std::max(1, h / 2);
-        size_t to = image.pixels.size();
-        image.pixels.resize(to + size_t(nw) * nh * 4);
-        auto* p = image.pixels.data();
-        for (int y = 0; y < nh; y++)
-            for (int x = 0; x < nw; x++)
-                for (int c = 0; c < 4; c++) {
-                    int x1 = std::min(2 * x + 1, w - 1), y1 = std::min(2 * y + 1, h - 1);
-                    auto at = [&](int sx, int sy) { return int(p[from + (size_t(sy) * w + sx) * 4 + c]); };
-                    p[to + (size_t(y) * nw + x) * 4 + c] = uint8_t((at(2 * x * (w > 1), 2 * y * (h > 1)) + at(x1, 2 * y * (h > 1)) + at(2 * x * (w > 1), y1) + at(x1, y1) + 2) / 4);
-                }
-        from = to, w = nw, h = nh;
-    }
-    return image;
 }
 } // namespace
 namespace {
@@ -736,6 +718,32 @@ struct Lighting::Data : Kept {
                 throw std::runtime_error("Mesh upload failed");
         }
     }
+    void updateHandShape(Laid& l, const Level& level, std::span<const Matrix> poses, size_t i) {
+        const auto whole = wholeOf(level, level.objects[i]) ? size_t(level.objects[i].parent) : i;
+        auto& o = level.objects[whole];
+        auto& c = *findComponent(o, "HandShape");
+        Matrix size;
+        l.place = poses[whole];
+        for (int k = 0; k < 3; k++) { // The place has no size, so that one that moves needs no new mesh.
+            size.m[5 * k] = std::max(length(Vec3{l.place.m[4 * k], l.place.m[4 * k + 1], l.place.m[4 * k + 2]}), 1e-6f);
+            for (int r = 0; r < 3; r++)
+                l.place.m[4 * k + r] /= size.m[5 * k];
+        }
+        const int part = HandShape::part(level.objects[i]);
+        const float tile = valueOf(c, "tile", 1);
+        const auto hash = std::hash<std::string>{}(c.text.empty() ? o.model : c.text);
+        std::vector<float> of{size.m[0], size.m[5], size.m[10], tile, float(part), float(hash & 0xffffff), float(hash >> 24 & 0xffffff)};
+        if (of == l.of)
+            return;
+        std::vector<LitVertex> mesh;
+        try {
+            mesh = HandShape::of(o)->mesh(part, size, tile);
+        } catch (const std::exception& e) {
+            error("scene", "{}: {}", o.name, e.what());
+        }
+        upload(l, std::move(mesh));
+        l.of = std::move(of);
+    }
     void updateLaid(const Level& level, std::span<const Matrix> poses, const Camera& cam) {
         std::erase_if(laid, [&](auto& l) {
             if (l.first < level.objects.size() && (l.second.file.empty() ? followsPath(level.objects[l.first]) : farOf(level.objects[l.first])))
@@ -753,6 +761,8 @@ struct Lighting::Data : Kept {
                 continue;
             if (findComponent(o, "Voxels"))
                 updateVoxels(laid[i], level, poses, i);
+            else if (findComponent(o, "HandShape"))
+                updateHandShape(laid[i], level, poses, i);
             else if (followsPath(o))
                 roads.push_back(i), points.emplace_back();
             else if (auto* c = farOf(o))
@@ -2254,42 +2264,45 @@ struct Lighting::Data : Kept {
     std::map<std::string, size_t> imageBytes, meshBytes; // In the graphics card.
     size_t envBytes = 0;
     std::map<std::string, std::future<DetailedMesh>> meshJobs;
-    struct Picture {
-        Image image; // With mipmaps.
-        std::map<int, std::string> sizes; // See imageSizes, with the image itself. Empty when it has no others.
-        bool blocks = false;              // The pixels are BC7.
-        void finish() {
-            image = mipmaps(std::move(image));
-            if (sizes.empty() || image.width < 2048 || !(bgfx::getCaps()->formats[bgfx::TextureFormat::BC7] & BGFX_CAPS_FORMAT_TEXTURE_2D))
-                return; // It takes time, and small ones save little.
-            if (auto fewer = compress(image); !fewer.empty())
-                image.pixels = std::move(fewer), blocks = true;
-        }
-    };
     std::map<std::string, std::future<Picture>> imageJobs;
     struct Sized {
-        std::map<int, std::string> files;
+        std::map<int, Picture::Size> files;
         int now;
         float wanted = 0; // Pixels across that the nearest object since the last poll shows.
     };
     std::map<std::string, Sized> sized; // Of images.
     std::set<std::string> alwaysLarge;  // Images on particles and screens.
     int largestTexture = textureQualities[normalTextures].size;
-    bool measured = false; // Wanted sizes are known.
-    static int sizeUnder(const std::map<int, std::string>& files, int most) {
+    size_t textureLimit = 0; // Bytes. 0: half of the memory of the graphics card.
+    bool measured = false;   // Wanted sizes are known.
+    static int sizeUnder(const std::map<int, Picture::Size>& files, int most) {
         auto next = files.upper_bound(most);
         return next == files.begin() ? next->first : std::prev(next)->first;
     }
-    static Picture loadPicture(const std::string& key, int most) {
-        Picture p{{}, imageSizes(key)};
-        p.image = readImage(key);
-        if (!p.sizes.empty()) {
-            p.sizes[p.image.width] = key;
-            if (int size = sizeUnder(p.sizes, most); size != p.image.width)
-                p.image = readImage(p.sizes[size]);
-        }
-        p.finish();
+    static size_t roughly(int size) { return size_t(size) * size_t(size) * (size >= smallestCompressed && canCompress() ? 1 : 4) * 4 / 3; } // Bytes of a picture with its smaller sizes.
+    static bool canCompress() { return bgfx::getCaps()->formats[bgfx::TextureFormat::BC7] & BGFX_CAPS_FORMAT_TEXTURE_2D; }
+    static Picture loadPicture(const std::string& key, int most, bool blocks) {
+        const auto own = imageSizes(key);
+        if (own.empty())
+            return readPicture(key, most, blocks);
+        std::map<int, Picture::Size> sizes;
+        for (auto& [size, file] : own)
+            sizes[size] = {file, roughly(size)};
+        if (const int whole = readImage(key).width; !sizes.contains(whole))
+            sizes[whole] = {key, roughly(whole)};
+        auto p = readPicture(sizes.at(sizeUnder(sizes, most)).key, 1 << 20, blocks);
+        p.sizes = std::move(sizes);
         return p;
+    }
+    size_t mostTextures() const {
+        const auto card = bgfx::getStats()->gpuMemoryMax; // Direct3D 11 and OpenGL do not always tell it.
+        return textureLimit ? textureLimit : card > 0 ? size_t(card) / 2 : size_t(2) << 30;
+    }
+    size_t textureBytes() const {
+        size_t all = 0;
+        for (auto& [_, bytes] : imageBytes)
+            all += bytes;
+        return all;
     }
     // pixels: how many one unit of the mesh fills. uv: how much of the texture is on one unit.
     void want(const std::string& key, float pixels, float uv) {
@@ -2306,22 +2319,58 @@ struct Lighting::Data : Kept {
     void pickSizes() {
         if (!std::exchange(measured, false))
             return;
+        struct Choice {
+            const std::string* key;
+            Sized* picture;
+            float wanted;
+            int best; // Without the limit.
+            int size;
+        };
+        std::vector<Choice> all;
+        size_t bytes = textureBytes(); // Once all have the chosen size.
         for (auto& [key, s] : sized) {
-            const float wanted = alwaysLarge.contains(key) ? 1e9f : std::exchange(s.wanted, 0.f);
-            if (imageJobs.contains(key) || !images.contains(key))
+            const float wanted = std::exchange(s.wanted, 0.f);
+            if (!images.contains(key))
                 continue;
-            const int most = sizeUnder(s.files, largestTexture);
+            const bool large = alwaysLarge.contains(key);
+            const int most = large ? s.files.rbegin()->first : sizeUnder(s.files, largestTexture);
             auto enough = s.files.lower_bound(int(std::min(wanted * 1.25f, 1e6f))); // A little early, as loading takes time.
-            const int best = enough == s.files.end() ? most : std::min(enough->first, most);
+            const int best = large || enough == s.files.end() ? most : std::min(enough->first, most);
             // Smaller only when it saves much, so that a small step back and forth does not load again and again.
-            if (best > s.now || s.now > most || best * 4 <= s.now)
-                imageJobs.emplace(key, jobs->run([file = s.files.at(best), files = s.files] {
-                    Picture p{readImage(file), files};
-                    p.finish();
-                    return p;
-                }));
+            const int size = best > s.now || s.now > most || best * 4 <= s.now ? best : s.now;
+            all.push_back({&key, &s, large ? 1e9f : std::max(wanted, 1.f), size, size});
+            bytes = bytes - std::min(bytes, imageBytes[key]) + s.files.at(size).bytes;
         }
+        // Too much for the graphics card: first the ones that are the largest for what the camera sees of them.
+        const size_t limit = mostTextures();
+        while (bytes > limit) {
+            Choice* most = nullptr;
+            for (auto& c : all)
+                if (c.size > c.picture->files.begin()->first && (!most || float(c.size) / c.wanted > float(most->size) / most->wanted))
+                    most = &c;
+            if (!most)
+                break;
+            const auto it = most->picture->files.find(most->size);
+            bytes -= it->second.bytes - std::prev(it)->second.bytes, most->size = std::prev(it)->first;
+        }
+        size_t now = textureBytes(); // Larger ones wait until the smaller ones made room.
+        for (auto& [key, bytes] : coming)
+            now += bytes;
+        auto start = [&](const Choice& c) {
+            coming[*c.key] = c.picture->files.at(c.size).bytes;
+            imageJobs.emplace(*c.key, jobs->run([size = c.size, files = c.picture->files, blocks = canCompress()] {
+                auto p = readPicture(files.at(size).key, size, blocks);
+                p.sizes = files;
+                return p;
+            }));
+        };
+        for (const bool larger : {false, true})
+            for (auto& c : all)
+                if (c.size != c.picture->now && (c.size > c.picture->now) == larger && !imageJobs.contains(*c.key))
+                    if (const size_t bytes = c.picture->files.at(c.size).bytes; !larger || now + bytes <= limit + imageBytes[*c.key])
+                        start(c), now += larger ? bytes : 0;
     }
+    std::map<std::string, size_t> coming; // Bytes of the new sizes that load.
     std::set<std::string> wantedMeshes, wantedImages{"", "@normal"};
     std::map<std::string, std::string> failed;
     std::map<std::string, std::filesystem::file_time_type> stamps; // File time when each load started.
@@ -2635,26 +2684,26 @@ void Lighting::request(const Level& level, Jobs& jobs) {
     auto& d = *data;
     d.jobs = &jobs;
     d.alwaysLarge.clear();
-    std::set<std::string> meshes, images{"", "@normal"};
+    std::set<std::string> meshes, images{"", "@normal", "@puffs"};
     for (size_t i = 0; i < level.objects.size(); i++)
         if (!level.objects[i].components.empty() && findComponent(level.objects[i], "Monitor"))
             images.insert(monitorImage + std::to_string(i));
     for (auto& o : level.objects) {
-        if (o.terrain)
-            for (auto& l : o.terrain->layers)
-                images.insert(l.texture);
-        else if (!o.model.empty())
+        if (!o.terrain && !o.model.empty())
             meshes.insert(o.model);
         for (auto& s : o.details)
             if (!s.model.empty())
                 meshes.insert(s.model);
-        auto& m = o.material;
-        for (auto* key : {&m.texture, &m.surface, &m.normal, &m.occlusion, &m.emission})
-            images.insert(*key);
         for (auto& c : o.components)
             if (c.file.ends_with(".png"))
-                images.insert(c.file), d.alwaysLarge.insert(c.file); // Of particles and screens.
+                d.alwaysLarge.insert(c.file); // Of particles and screens.
+            else if (c.type == "Effect")
+                d.alwaysLarge.merge(picturesOf(Level{.objects = {{.components = {c}}}}));
+        for (auto* key : {&o.material.texture, &o.material.surface, &o.material.normal, &o.material.occlusion, &o.material.emission})
+            if (key->starts_with('@'))
+                images.insert(*key);
     }
+    images.merge(picturesOf(level));
     // AQUA changes its working folder when a project opens, maybe before a job starts.
     auto whole = [](const std::string& key) { return key.empty() || key[0] == '@' ? key : std::filesystem::absolute(key).string(); };
     for (auto& key : meshes)
@@ -2663,11 +2712,15 @@ void Lighting::request(const Level& level, Jobs& jobs) {
             d.stamps[key] = stamp(key);
             d.meshJobs.emplace(key, jobs.run([key = whole(key)] { return loadDetailed(key); }));
         }
+    const auto fresh = size_t(std::ranges::count_if(images, [&](auto& key) { return !d.images.contains(key); }));
+    int most = d.largestTexture; // Many at once begin small when they do not fit all. pickSizes makes the near ones larger.
+    for (const size_t limit = d.mostTextures(), used = std::min(limit, d.textureBytes()); fresh && most > 64 && Data::roughly(most) * fresh > limit - used;)
+        most /= 2;
     for (auto& key : images)
         if (!d.images.contains(key) && !d.imageJobs.contains(key) && !key.starts_with(monitorImage)) { // monitor() makes those.
             d.failed.erase(key);
             d.stamps[key] = stamp(key);
-            d.imageJobs.emplace(key, jobs.run([key = whole(key), most = d.largestTexture] { return Data::loadPicture(key, most); }));
+            d.imageJobs.emplace(key, jobs.run([key = whole(key), most = d.alwaysLarge.contains(key) ? 1 << 20 : most, blocks = Data::canCompress()] { return Data::loadPicture(key, most, blocks); }));
         }
     auto prune = [](auto& cache, auto& keep) {
         for (auto it = cache.begin(); it != cache.end();) {
@@ -2880,7 +2933,8 @@ size_t Lighting::poll() {
         it = d.imageJobs.erase(it);
         finished = true;
         try {
-            auto [img, sizes, blocks] = job.get();
+            d.coming.erase(key);
+            auto [img, sizes, blocks, pixelArt] = job.get();
             if (!d.wantedImages.contains(key))
                 continue;
             if (img.width < 1 || img.height < 1 || uint32_t(img.width) > limit || uint32_t(img.height) > limit)
@@ -2890,15 +2944,15 @@ size_t Lighting::poll() {
             auto* pixels = new Pixels(std::move(img.pixels)); // Not copied: 89 MB for 4096 x 4096.
             auto h = bgfx::createTexture2D(uint16_t(img.width), uint16_t(img.height), true, 1,
                                            blocks ? bgfx::TextureFormat::BC7 : bgfx::TextureFormat::RGBA8,
-                                           sizes.empty() && std::max(img.width, img.height) <= 64 ? BGFX_SAMPLER_MAG_POINT : 0, // Pixel art stays sharp.
+                                           pixelArt && sizes.size() < 2 ? BGFX_SAMPLER_MAG_POINT : 0, // Pixel art stays sharp.
                                            bgfx::makeRef(pixels->data(), uint32_t(pixels->size()), [](void*, void* p) { delete static_cast<Pixels*>(p); }, pixels));
             if (!bgfx::isValid(h))
                 throw std::runtime_error("Texture upload failed: " + key);
             d.imageBytes[key] = size;
-            if (!sizes.empty())
+            if (sizes.size() > 1)
                 d.sized[key].files = std::move(sizes);
             if (auto s = d.sized.find(key); s != d.sized.end())
-                s->second.now = img.width;
+                s->second.now = std::max(img.width, img.height);
             if (auto old = d.images.find(key); old != d.images.end()) { // Another size of the same picture.
                 bgfx::destroy(old->second);
                 old->second = h, resized = true;
@@ -3045,6 +3099,7 @@ bool Lighting::hasGrass() const {
     return std::any_of(data->shapes.begin(), data->shapes.end(), [](auto& p) { return !p.second.grassCounts.empty(); });
 }
 void Lighting::textureQuality(int size) { data->largestTexture = size; }
+void Lighting::textureMemory(size_t bytes) { data->textureLimit = bytes; }
 float DrawnSize::next(double ms, double goal) {
     constexpr int fewest = 10, most = 20;
     if (ms <= 0 || goal <= 0)
@@ -3111,7 +3166,7 @@ std::vector<MemoryUse> Lighting::memory() const {
     std::vector<MemoryUse> out;
     for (auto& [key, image] : d.images)
         if (auto it = d.imageBytes.find(key); it != d.imageBytes.end())
-            out.push_back({"Picture", key, it->second, true});
+            out.push_back({"Picture", d.sized.contains(key) ? std::format("{}, {} pixels", key, d.sized.at(key).now) : key, it->second, true});
     for (auto& [key, model] : d.models)
         if (auto it = d.meshBytes.find(key); it != d.meshBytes.end())
             out.push_back({"Mesh", key, it->second, true});
@@ -4153,8 +4208,8 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
                 auto& one = *order[end - 1].one;
                 const float pull = order[end - 1].of->stretch;
                 float v[]{one.position.x, one.position.y, one.position.z, one.size, one.color.r, one.color.g, one.color.b, one.opacity,
-                          one.velocity.x * pull, one.velocity.y * pull, one.velocity.z * pull, one.angle};
-                std::copy(v, v + 12, i.matrix);
+                          one.velocity.x * pull, one.velocity.y * pull, one.velocity.z * pull, one.angle, one.cell, float(order[end - 1].of->columns), float(order[end - 1].of->rows), 0};
+                std::copy(v, v + 16, i.matrix);
             }
             const auto count = d.setInstances(copies);
             stats.dropped += uint32_t(copies.size()) - count;
@@ -4205,6 +4260,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
     return stats;
 }
 void Lighting::choose(size_t which) { data->choose(which); }
+void Lighting::cut() { data->pastVP.reset(), data->pastKept = false, data->pastPoses.clear(); }
 static PostSettings bare(PostSettings post) { // What needs the lens in its middle, costs much, or would come twice with that of the whole picture.
     post.ssao = post.steady = false, post.motion = post.mirrors = post.contact = post.focus = post.shafts = post.adapt = post.ink = post.bloom = post.flare = post.grain = post.fringe = post.vignette = 0;
     post.exposure = post.contrast = post.saturation = 1, post.tint = {1, 1, 1}, post.sight = 0, post.tones = 0;

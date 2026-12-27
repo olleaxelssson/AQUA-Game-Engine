@@ -10,7 +10,7 @@
             if (ui::IsMouseDown(1) || ui::IsMouseDown(2))
                 turnTo.reset();
         }
-        check.where["view"] = {vx + vw / 2, vy + vh / 2};
+        check.area("view", {vx, vy}, {vx + vw, vy + vh});
         const float s = scaleFactor(), side = 92 * s, reach = 31 * s, r = 9.5f * s;
         if (!showCube || walker || level.plane != Plane::None || vw < 3 * side || vh < 2 * side)
             return;

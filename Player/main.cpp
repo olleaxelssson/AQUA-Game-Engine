@@ -14,6 +14,7 @@
 #include <engine/log.hpp>
 #include <engine/math.hpp>
 #include <engine/simulation.hpp>
+#include <engine/take.hpp>
 #include <engine/voice.hpp>
 #include <engine/world.hpp>
 #include "../Runtime/host/entry_input.hpp"
@@ -24,6 +25,8 @@
 #include "../Runtime/host/partner.hpp"
 #include "../Runtime/host/poses.hpp"
 #include "../Runtime/host/rumble.hpp"
+#include <bimg/bimg.h>
+#include <bx/file.h>
 #include <chrono>
 #include <ctime>
 #include <fstream>
@@ -72,6 +75,7 @@ struct Settings { // Of the player, in Settings.txt.
     bool blur = true;                            // Of what moves.
     float captions = 1, plate = .67f;            // Subtitles: their size, compared with the other texts, and how dark it is behind them.
     bool once = false;                           // One press of the keys to run, aim and crouch holds them until the next.
+    bool headphones = false;                     // Sounds have a direction for ears.
     bool speak = false, speakLines = false;      // The menus, and the lines of cutscenes too.
     GraphicsSettings graphics;
     int api = 0; // Of graphicsApis. For the next start.
@@ -117,6 +121,8 @@ struct Settings { // Of the player, in Settings.txt.
                 plate = std::clamp(v, 0.f, 1.f);
             else if (name == "once")
                 once = v != 0;
+            else if (name == "headphones")
+                headphones = v != 0;
             else if (name == "speak")
                 speak = v != 0;
             else if (name == "lines")
@@ -134,7 +140,7 @@ struct Settings { // Of the player, in Settings.txt.
             fs::create_directories(file.parent_path(), ignored);
         std::ofstream f(file);
         f << "sound " << sound << "\nmusic " << music << "\neffects " << effects << "\nvoices " << voices << "\nmouse " << mouse << "\nview " << view << "\nvibration " << vibration << "\nlanguage " << language << "\nquality " << best << "\ntextures " << textures << "\nsync " << sync << "\nfull " << full << "\n";
-        f << "text " << text << "\nshake " << shake << "\nsight " << sight << "\nblur " << blur << "\ncaptions " << captions << "\nplate " << plate << "\nonce " << once << "\nspeak " << speak << "\nlines " << speakLines << "\napi " << api << "\n";
+        f << "text " << text << "\nshake " << shake << "\nsight " << sight << "\nblur " << blur << "\ncaptions " << captions << "\nplate " << plate << "\nonce " << once << "\nheadphones " << headphones << "\nspeak " << speak << "\nlines " << speakLines << "\napi " << api << "\n";
         for (auto& o : graphicsOptions)
             f << "graphics." << o.key << " " << graphics.*o.value << "\n";
         return bool(f.flush());
@@ -181,6 +187,7 @@ class RawMouse {
 struct Filming : bgfx::CallbackI {
     fs::path file;
     size_t most = 0; // Pictures.
+    std::set<size_t> stills; // --stills, for tests: these pictures, from 0, also as still-<number>.tga.
     std::mutex lock; // The pictures come from the thread that draws.
     std::optional<Movie> movie;
     std::vector<float> waits; // Sound from before the first picture.
@@ -209,13 +216,38 @@ struct Filming : bgfx::CallbackI {
     }
     void captureFrame(const void* data, uint32_t) override {
         attempt([&] {
-            if (movie && movie->pictures() < most)
-                movie->picture(data, pitch, flipped);
+            if (!movie || movie->pictures() >= most)
+                return;
+            if (const auto n = movie->pictures(); stills.contains(n)) {
+                bx::FileWriter out;
+                if (!bx::open(&out, std::format("still-{}.tga", n).c_str()))
+                    throw std::runtime_error("Cannot write a still");
+                bimg::imageWriteTga(&out, wide, high, pitch, data, false, flipped);
+                bx::close(&out);
+            }
+            movie->picture(data, pitch, flipped);
         });
     }
-    void sound(Sounds& from) { // Of one picture.
-        std::vector<float> now(size_t(AudioStream::rate / Movie::rate) * 2);
-        from.mix(now.data(), int(now.size() / 2));
+    // Of one picture. speed: of the play. At half of it the sound is twice as long and lower, and when the play stands still there is none.
+    void sound(Sounds& from, float speed = 1, bool keeps = true) {
+        constexpr size_t one = AudioStream::rate / Movie::rate;
+        const size_t frames = size_t(std::lround(one * speed));
+        std::vector<float> heard(frames * 2), now(one * 2);
+        if (frames)
+            from.mix(heard.data(), int(frames));
+        for (size_t i = 0; frames && i < one; i++) {
+            const size_t begin = i * frames / one, end = std::max(begin + 1, (i + 1) * frames / one);
+            for (size_t side = 0; side < 2; side++) {
+                for (size_t k = begin; k < end; k++) // Faster: the middle of those that go into one.
+                    now[i * 2 + side] += heard[k * 2 + side] / float(end - begin);
+                if (frames < one) { // Slower: between two.
+                    const float part = float(i * frames % one) / one;
+                    now[i * 2 + side] = mix(heard[begin * 2 + side], heard[std::min(begin + 1, frames - 1) * 2 + side], part);
+                }
+            }
+        }
+        if (!keeps)
+            return;
         attempt([&] {
             waits.insert(waits.end(), now.begin(), now.end());
             if (movie)
@@ -257,6 +289,41 @@ class Player : public entry::AppI {
     PlayRecord played;              // For --play: what the player does in it.
     size_t playedAt = 0;
     bool filmed = false; // It has begun.
+    std::optional<Sequence> film; // For --film: this shows the recorded play, in place of the player's eyes.
+    std::string filmFile;
+    TakeFigure figure;
+    TakeStep before, after, take; // take: what this picture shows, between the two steps.
+    Sequence::Frame filmFrame;
+    size_t filmPictures = 0;
+    double filmPlayed = 0;
+    float filmSpeed = 1;
+    int shotSeen = -1; // Of a film or a cutscene.
+    bool filmWaits = false; // It plays up to where the film begins.
+    TakeStep takeNow(float aspect) {
+        TakeStep out{.motions = parts->motions(), .eye = *parts->view(&*body, yaw, pitch, settings.view, aspect)};
+        physics->matrices(out.poses);
+        return out;
+    }
+    void followFilm(float aspect) { // One picture of it.
+        constexpr double rate = PlayRecord::rate;
+        const size_t lead = size_t(std::lround(film->from * Movie::rate)), n = filmPictures++;
+        filmWaits = n < lead;
+        const float time = filmWaits ? 0 : float(n - lead) / Movie::rate;
+        const auto end = double(played.moments.size()) / rate;
+        const auto was = std::exchange(filmPlayed, std::min(filmWaits ? double(n) / Movie::rate : film->played(time), end));
+        filmSpeed = float((filmPlayed - was) * Movie::rate);
+        const double at = filmPlayed * rate;
+        const auto steps = size_t(std::ceil(at - 1e-6));
+        if (!n)
+            after = takeNow(aspect), after.walk.feet = body->feet(), after.walk.yaw = yaw;
+        for (; playedAt < steps; ) {
+            step(float(clock.step));
+            before = std::move(after), after = takeNow(aspect), after.walk = before.walk.next(body->feet(), yaw, float(clock.step));
+        }
+        take = steps ? between(before, after, float(1 - (double(steps) - at))) : after;
+        figure.put(level, take, float(filmPlayed));
+        filmFrame = film->sample(time, placesOf(level, take));
+    }
     int posesAt = 0; // For --poses: each frame is 1/60 s, and poses.txt gets the places of the objects in this frame.
     Air air;
     std::optional<Character> body;
@@ -325,6 +392,12 @@ class Player : public entry::AppI {
                     std::getline(list, presses.emplace_back(), '|');
             if (std::string(argv[i]) == "--movie" && i + 2 < argc) // A file and seconds.
                 filming.emplace(), filming->file = argv[i + 1], filming->most = size_t(std::max(1., std::atof(argv[i + 2]) * Movie::rate)), automated = true, flags = 0;
+            if (std::string(argv[i]) == "--film" && i + 1 < argc) // With --movie and --play.
+                filmFile = argv[i + 1];
+            if (std::string(argv[i]) == "--stills" && i + 1 < argc && filming)
+                for (std::istringstream list(argv[i + 1]); list.good();)
+                    if (std::string number; std::getline(list, number, ','))
+                        filming->stills.insert(size_t(std::atoi(number.c_str())));
             if (std::string(argv[i]) == "--play" && i + 1 < argc)
                 playFile = argv[i + 1];
             logs |= std::string(argv[i]) == "--match-log";
@@ -348,6 +421,7 @@ class Player : public entry::AppI {
         try {
             if (auto pack = here() / "data.pack"; fs::exists(pack))
                 openPack(pack, data), notes = applyPatches(here());
+            pictureFolder(data / ".pictures", 0);
             game = Game::load(data);
             auto folder = _wgetenv(L"APPDATA");
             controls = automated || !folder ? fs::path("Controls.txt") : fs::path(folder) / game.name / "Controls.txt";
@@ -362,7 +436,7 @@ class Player : public entry::AppI {
         init.type = args.m_type == bgfx::RendererType::Count ? graphicsApis[settings.api].second : args.m_type;
         init.callback = &graphicsCallback();
         if (filming)
-            init.type = bgfx::RendererType::Direct3D11, init.callback = &*filming;
+            init.type = bgfx::RendererType::Direct3D11, init.callback = &*filming, init.swapChain.formatColor = bgfx::TextureFormat::RGBA8; // bgfx swaps red and blue of any window that it captures.
         init.vendorId = args.m_pciId;
         init.swapChain.nwh = entry::getNativeWindowHandle(entry::kDefaultWindowHandle);
         init.swapChain.width = w;
@@ -418,7 +492,11 @@ class Player : public entry::AppI {
             }
             if (!played.moments.empty()) {
                 auto first = level;
+                if (!filmFile.empty())
+                    film = Sequence::load(filmFile), TakeFigure(first, film->figure, [](size_t) { return std::vector<std::string>{}; }); // It shows.
                 enter(std::move(first), played.start, played.yaw, {});
+                if (film)
+                    figure = TakeFigure(level, film->figure, [&](size_t i) { return parts->clips(i); });
             }
             mouse.open();
             if (hostNow)
@@ -448,7 +526,7 @@ class Player : public entry::AppI {
     void loudness() {
         if (!sounds)
             return;
-        sounds->volume(settings.sound);
+        sounds->volume(settings.sound), sounds->headphones(settings.headphones);
         for (auto [bus, volume] : {std::pair{SoundBus::Music, settings.music}, {SoundBus::Voices, settings.voices}, {SoundBus::Effects, settings.effects}, {SoundBus::Surroundings, settings.effects}})
             sounds->volume(bus, volume);
     }
@@ -460,6 +538,8 @@ class Player : public entry::AppI {
         l.sight = settings.sight;
         if (!settings.blur || photo)
             l.motion = 0;
+        if (film && filmFrame.camera)
+            l.focus = filmFrame.blur > 0 ? length(filmFrame.camera->target - filmFrame.camera->eye) : level.look.focus, l.blur = filmFrame.blur > 0 ? filmFrame.blur : level.look.blur;
         return l;
     }
     std::vector<Progress> left; // Levels that stay as the player left them.
@@ -1027,7 +1107,8 @@ class Player : public entry::AppI {
                 turn.touches = it->second;
             playedAt++, yaw = turn.who[0].yaw, pitch = turn.who[0].pitch;
             playTurn({*physics, *parts, *body, flatly ? &*flatly : nullptr, velocity, home}, turn, dt, extra);
-            regions->update(body->feet(), true);
+            if (regions->update(body->feet(), true)) // A movie waits for the pictures: each time it is the same.
+                gpu->prepare(level, *jobs);
             parts->contacts();
             return;
         }
@@ -1196,6 +1277,8 @@ class Player : public entry::AppI {
         done |= slider("Music", "Music", settings.music, 0, 1);
         done |= slider("Effects", "Effects", settings.effects, 0, 1);
         done |= slider("Voices", "Voices", settings.voices, 0, 1);
+        if (button(settings.headphones ? "Listen with: Headphones" : "Listen with: Speakers", "Headphones"))
+            settings.headphones = !settings.headphones;
         done |= slider("Mouse speed", "Mouse", settings.mouse, .1f, 4);
         done |= slider("Field of view", "View", settings.view, 50, 110, 1, "%.0f\xC2\xB0");
         done |= slider("Vibration", "Vibration", settings.vibration, 0, 1);
@@ -1218,7 +1301,7 @@ class Player : public entry::AppI {
         for (auto [name, value] : levelSettings())
             if (parts->kept().contains(name))
                 parts->keep(name, *value);
-        done |= old.best != settings.best || old.textures != settings.textures || old.sync != settings.sync || old.full != settings.full || old.blur != settings.blur;
+        done |= old.headphones != settings.headphones || old.best != settings.best || old.textures != settings.textures || old.sync != settings.sync || old.full != settings.full || old.blur != settings.blur;
         apply();
         if (done)
             problem = settings.save(controls.parent_path() / "Settings.txt") ? "" : "These settings are not saved.";
@@ -1632,11 +1715,13 @@ class Player : public entry::AppI {
                 size_t steps = 0;
                 clock.advance(dt * (match->hosts() ? parts->slowed() : 1), [&] { steps++; });
                 matchSteps(steps);
-            } else
+            } else if (film)
+                followFilm(partAspect(&*parts, float(width) / height));
+            else
                 clock.advance(dt * parts->slowed(), [&] { step(float(clock.step)); });
             unsaved += dt;
             followSliders();
-            if (!match) {
+            if (!match && !film) { // A recording ends where the level does.
                 follow();
                 if (regions->update(body->feet()))
                     gpu->request(level, *jobs);
@@ -1649,10 +1734,11 @@ class Player : public entry::AppI {
             return true;
         }
         const float aspect = partAspect(&*parts, float(width) / height);
-        physics->matrices(places);
+        const bool filmsNow = film && filmPictures;
+        filmsNow ? void(places = take.poses) : physics->matrices(places);
         guessAhead(dt);
         const auto guest = guestEye();
-        const Camera camera = photo ? photoCamera() : guest ? *guest : *parts->view(&*body, yaw, pitch, settings.view, aspect);
+        const Camera camera = photo ? photoCamera() : guest ? *guest : filmsNow ? filmFrame.camera.value_or(take.eye) : *parts->view(&*body, yaw, pitch, settings.view, aspect);
         gpu->sprites(parts->pictures(places, camera, aspect));
         gpu->lamps(parts->lamps(places));
         gpu->push(parts->pushing(camera.eye));
@@ -1662,17 +1748,21 @@ class Player : public entry::AppI {
             writePoses("poses.txt", level, places);
         if (ready)
             sounds->update(*parts, places, camera, paused);
-        auto shown = animations->shown(*gpu, level, parts->motions(), parts->hidden(), parts->tints());
+        auto shown = animations->shown(*gpu, level, filmsNow ? take.motions : parts->motions(), parts->hidden(), parts->tints());
+        if (const int now = filmsNow ? filmFrame.shot : parts->film() ? parts->film()->shot : -1; now != std::exchange(shotSeen, now))
+            gpu->cut();
         renderAll(*gpu, photo ? nullptr : &*parts, shown ? *shown : level, places, camera, uint16_t(width), uint16_t(height), look());
         taken &= pointer.m_buttons[entry::MouseButton::Left] != 0;
         imguiBeginFrame(pointer.m_mx, pointer.m_my, paused && !taken && pointer.m_buttons[entry::MouseButton::Left] ? IMGUI_MBUT_LEFT : 0, pointer.m_mz, uint16_t(width),
                         uint16_t(height));
         if ((!ready && !covered) || joining)
             ui::GetForegroundDrawList()->AddText({24, height - 40.f}, IM_COL32(255, 255, 255, 220), joining ? "Joining..." : "Loading...");
-        if (!photo)
+        if (!photo && !(filmsNow && filmFrame.camera))
             drawInterface(*ui::GetBackgroundDrawList(), shapes, *gpu, 0, 0, settings.text);
         if (parts->film() && !photo)
             drawFilm(*ui::GetBackgroundDrawList(), *parts->film(), 0, 0, float(width), float(height), filming ? "" : "Skip: " + actions.label("jump", 1), settings.text * settings.captions, settings.plate);
+        if (filmsNow)
+            drawFilm(*ui::GetBackgroundDrawList(), filmFrame, 0, 0, float(width), float(height), "", settings.text * settings.captions, settings.plate);
         if (photo)
             photoWords();
         else if (saveHere) // Without the menu in its picture.
@@ -1682,13 +1772,15 @@ class Player : public entry::AppI {
         speak(ready);
         imguiEndFrame();
         const float spent = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - began).count();
-        if (filming && ready) {
+        if (filming && ready && filmWaits)
+            filming->sound(*sounds, 1, false);
+        else if (filming && ready) {
             if (!std::exchange(filmed, true)) { // Not with flags: processEvents only looks at them when there is an event.
                 bgfx::SwapChain same;
-                same.nwh = entry::getNativeWindowHandle(entry::kDefaultWindowHandle), same.width = width, same.height = height;
+                same.nwh = entry::getNativeWindowHandle(entry::kDefaultWindowHandle), same.width = width, same.height = height, same.formatColor = bgfx::TextureFormat::RGBA8;
                 bgfx::reset(BGFX_RESET_CAPTURE, &same);
             }
-            filming->sound(*sounds);
+            filming->sound(*sounds, film ? std::max(filmSpeed, 0.f) : 1);
             quit |= filming->done();
         }
         bgfx::frame();

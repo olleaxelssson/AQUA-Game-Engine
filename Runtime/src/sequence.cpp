@@ -1,10 +1,45 @@
 #include <engine/studio.hpp>
 #include <engine/sequence.hpp>
+#include <engine/runtime.hpp>
+#include <bx/math.h>
 #include <format>
+#include <iomanip>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
 namespace engine {
+static constexpr const char* holds[]{"", "watch", "follow", "ride"};
+void Sequence::View::place(const Matrix& object) {
+    const auto to = [&](Vec3 v) {
+        const auto& m = object.m;
+        const Vec3 at{m[12], m[13], m[14]};
+        return hold == Ride ? at + unit(Vec3{m[0], m[1], m[2]}) * v.x + unit(Vec3{m[4], m[5], m[6]}) * v.y + unit(Vec3{m[8], m[9], m[10]}) * v.z : at + v;
+    };
+    if (hold != Free)
+        look = to(look);
+    if (hold > Watch)
+        eye = to(eye);
+}
+void Sequence::View::unplace(const Matrix& object) {
+    const auto to = [&](Vec3 v) {
+        const auto& m = object.m;
+        v = v - Vec3{m[12], m[13], m[14]};
+        return hold == Ride ? Vec3{dot(v, unit(Vec3{m[0], m[1], m[2]})), dot(v, unit(Vec3{m[4], m[5], m[6]})), dot(v, unit(Vec3{m[8], m[9], m[10]}))} : v;
+    };
+    if (hold != Free)
+        look = to(look);
+    if (hold > Watch)
+        eye = to(eye);
+}
+double Sequence::played(float time) const {
+    double out = from, since = 0, speed = 1;
+    for (auto& [at, next] : speeds) {
+        if (at >= time)
+            break;
+        out += (at - since) * speed, since = at, speed = next;
+    }
+    return out + (time - since) * speed;
+}
 Sequence Sequence::load(const std::filesystem::path& file) {
     return parse(readFile(file, true), file.string());
 }
@@ -28,6 +63,16 @@ Sequence Sequence::parse(const std::string& text, const std::string& file) {
         std::string word;
         if (!(in >> word))
             continue;
+        if (word == "play" || word == "figure") {
+            if (word == "play" && (!(in >> s.from) || !(s.from >= 0 && s.from <= 3600)))
+                fail("Expected a time in seconds after play");
+            if (!(in >> std::quoted(word == "play" ? s.play : s.figure)) || !(in >> std::ws).eof())
+                fail("Expected a name in quotes");
+            for (auto& note : waiting)
+                s.notes.push_back({-1, note});
+            waiting.clear();
+            continue;
+        }
         float time = 0;
         if (!(in >> time) || !(time >= 0 && time <= 3600))
             fail("Expected a time in seconds after " + word);
@@ -65,6 +110,17 @@ Sequence Sequence::parse(const std::string& text, const std::string& file) {
                 fail("Expected a field of view from 5 to 120");
             if (!v.cut && s.views.empty())
                 fail("Start with a shot");
+            for (std::string part; in >> part;)
+                if (part == "blur") {
+                    if (!(in >> v.blur) || !(v.blur >= 0 && v.blur <= 1))
+                        fail("Expected a blur from 0 to 1");
+                } else if (const auto way = std::ranges::find(holds + 1, std::end(holds), part); way != std::end(holds)) {
+                    v.hold = View::Hold(way - holds);
+                    if (!(in >> std::quoted(v.on)) || v.on.empty())
+                        fail("Expected an object in quotes after " + part);
+                } else
+                    fail("Unexpected " + part);
+            in.clear();
             s.views.push_back(v);
         } else if (word == "mark") {
             std::string actor;
@@ -93,6 +149,12 @@ Sequence Sequence::parse(const std::string& text, const std::string& file) {
             if (!(in >> black) || !(black >= 0 && black <= 1))
                 fail("Expected black from 0 to 1");
             s.fades.push_back({time, black});
+        } else if (word == "speed") {
+            float speed;
+            later(s.speeds, [](auto& f) { return f.first; });
+            if (!(in >> speed) || !(speed >= 0 && speed <= fastest))
+                fail(std::format("Expected a speed from 0 to {}", fastest));
+            s.speeds.push_back({time, speed});
         } else if (word == "event") {
             std::string name;
             later(s.cues, [](auto& c) { return c.first; });
@@ -107,6 +169,8 @@ Sequence Sequence::parse(const std::string& text, const std::string& file) {
     }
     if (!(s.end > 0))
         fail("The sequence has no length");
+    if (!s.play.empty() ? !s.marks.empty() || !s.cues.empty() : !s.speeds.empty() || !s.figure.empty())
+        fail(s.play.empty() ? "Only a film of recorded play has a speed and a figure" : "A film of recorded play has no marks and events: the play has its own");
     for (auto& note : waiting)
         s.notes.push_back({s.end, note});
     return s;
@@ -121,10 +185,22 @@ void Sequence::sort() {
     by(lines, [](auto& l) { return l.start; });
     by(fades, [](auto& f) { return f.first; });
     by(cues, [](auto& c) { return c.first; });
+    by(speeds, [](auto& s) { return s.first; });
     by(notes, [](auto& n) { return n.first; });
 }
 std::string Sequence::text() const {
     std::vector<std::pair<float, std::string>> rows;
+    auto named = [](const std::string& name) {
+        std::ostringstream out;
+        out << std::quoted(name);
+        return out.str();
+    };
+    if (!play.empty())
+        rows.push_back({-.25f, std::format("play {:.6g} {}", from, named(play))});
+    if (!figure.empty())
+        rows.push_back({-.25f, "figure " + named(figure)});
+    for (auto& [time, speed] : speeds)
+        rows.push_back({time, std::format("speed {:.6g} {:.6g}", time, speed)});
     auto at = [](Vec3 v) { return std::format("{:.6g} {:.6g} {:.6g}", v.x, v.y, v.z); };
     for (auto& [time, note] : notes)
         rows.push_back({time, "# " + note});
@@ -132,7 +208,8 @@ std::string Sequence::text() const {
     for (auto& [time, black] : fades)
         rows.push_back({time, std::format("fade {:.6g} {:.6g}", time, black)});
     for (auto& v : views)
-        rows.push_back({v.time, std::format("{} {:.6g} eye {} look {} fov {:.6g}", v.cut ? "shot" : "move", v.time, at(v.eye), at(v.look), v.fov)});
+        rows.push_back({v.time, std::format("{} {:.6g} eye {} look {} fov {:.6g}", v.cut ? "shot" : "move", v.time, at(v.eye), at(v.look), v.fov) +
+                                    (v.blur > 0 ? std::format(" blur {:.6g}", v.blur) : "") + (v.hold ? std::format(" {} {}", holds[v.hold], named(v.on)) : "")});
     for (auto& [name, list] : marks)
         for (auto& m : list)
             rows.push_back({m.time, std::format("mark {:.6g} {} at {} face {:.6g} play {}", m.time, name, at(m.position), m.yaw * 180 / pi, m.clip)});
@@ -152,9 +229,14 @@ void Sequence::save(const std::filesystem::path& file) const {
     for (auto& l : lines)
         if (l.speaker.empty()) // Loading would take the first word as the speaker.
             throw std::runtime_error(std::format("Give the line at {:.6g} s a speaker", l.start));
+    for (auto& v : views)
+        if (v.hold && v.on.find_first_of("#\n") != v.on.npos) // # starts a comment.
+            throw std::runtime_error("A camera cannot hold on to " + v.on + ": give the object a name without #");
+    if ((play + figure).find('#') != std::string::npos)
+        throw std::runtime_error("The recording and the figure need names without #");
     writeFile(file, content);
 }
-Sequence::Frame Sequence::sample(float time) const {
+Sequence::Frame Sequence::sample(float time, const Place& place) const {
     Frame out;
     int n = int(views.size()), i = -1;
     while (i + 1 < n && views[i + 1].time <= time)
@@ -164,6 +246,11 @@ Sequence::Frame Sequence::sample(float time) const {
     if (i >= 0) {
         View a = views[i], b = i + 1 < n && !views[i + 1].cut ? views[i + 1] : a;
         View before = !a.cut ? views[i - 1] : a, after = i + 2 < n && b.time > a.time && !views[i + 2].cut ? views[i + 2] : b;
+        if (place)
+            for (auto* v : {&a, &b, &before, &after})
+                if (v->hold)
+                    if (const auto at = place(v->on))
+                        v->place(*at);
         float span = b.time - a.time, t = span > 0 ? std::clamp((time - a.time) / span, 0.f, 1.f) : 0;
         // Ease at the ends of a shot and pass smoothly through the views inside it.
         auto curve = [&](Vec3 View::*m) {
@@ -176,7 +263,7 @@ Sequence::Frame Sequence::sample(float time) const {
         c.eye = curve(&View::eye);
         c.target = curve(&View::look);
         c.fov = mix(a.fov, b.fov, ease(t));
-        out.camera = c;
+        out.camera = c, out.blur = mix(a.blur, b.blur, ease(t));
     }
     for (auto& [name, list] : marks) {
         size_t k = 0;

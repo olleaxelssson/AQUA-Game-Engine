@@ -550,6 +550,8 @@ struct Cutscene : Behaviour {
         if (c.file.empty())
             throw std::runtime_error("Choose the .sequence file of the Cutscene.");
         film = Sequence::load(c.file);
+        if (!film.play.empty())
+            throw std::runtime_error(name + " is a film of recorded play. AQUA makes a movie of it, and a game cannot show it.");
     }
     void start() override {
         name = "cutscene " + world->object(self).name + " " + name;
@@ -560,6 +562,9 @@ struct Cutscene : Behaviour {
                 if (world->object(i).parent < 0)
                     cast[i] = world->clips(i);
             }
+        for (auto& view : film.views)
+            if (view.hold && view.on != "Player" && world->find(view.on).empty())
+                throw std::runtime_error("a camera holds on to " + view.on + ", and the scene has none");
         if (once && world->kept(name) > 0)
             time = film.end, go(-1);
         else if (!channel)
@@ -572,7 +577,7 @@ struct Cutscene : Behaviour {
             if (std::from_chars(event.data(), end, number).ptr == end && number >= 1 && number <= 64)
                 world->send(number, true);
         }
-        auto frame = film.sample(time);
+        auto frame = film.sample(time, [&](const std::string& on) { return world->placeOf(on); });
         std::set<size_t> actors;
         for (auto& [i, clips] : cast) {
             auto& a = frame.actors.at(world->object(i).name);
@@ -973,6 +978,13 @@ std::vector<std::string>& problems() {
     static std::vector<std::string> list; // In a function: scripts register before main.
     return list;
 }
+Emitter::Wall wallOf(Components& world, size_t self) {
+    return [&world, self](Vec3 from, Vec3 way, float far) -> std::optional<std::pair<Vec3, Vec3>> {
+        if (auto hit = world.physics().raycast(from, way, far, 0xffff, self))
+            return std::pair{hit->point, hit->normal};
+        return {};
+    };
+}
 struct ParticleSource : Behaviour {
     Emitter emitter;
     Component settings;
@@ -980,18 +992,42 @@ struct ParticleSource : Behaviour {
     explicit ParticleSource(const Component& c) : emitter(c), settings(c), channel(channelOf(c)) {}
     void start() override { emitter = Emitter(settings, unsigned(self)); } // Two of the same differ.
     void update(float dt) override {
-        const Emitter::Wall wall = [this](Vec3 from, Vec3 way, float far) -> std::optional<std::pair<Vec3, Vec3>> {
-            if (auto hit = world->physics().raycast(from, way, far, 0xffff, self))
-                return std::pair{hit->point, hit->normal};
-            return {};
-        };
-        emitter.step(dt, world->pose(self), !channel || world->on(channel), settings.values.at("solid") > 0 ? wall : nullptr);
+        emitter.step(dt, world->pose(self), !channel || world->on(channel), settings.values.at("solid") > 0 ? wallOf(*world, self) : nullptr);
     }
     const Particles* particles() override { return &emitter.particles(); }
     std::vector<float> save() const override { return {emitter.time}; }
     void load(const std::vector<float>& v) override {
         if (v.at(0) > 0)
             emitter.resume(v[0]);
+    }
+};
+struct EffectSource : Behaviour {
+    std::shared_ptr<const Effect> file;
+    std::optional<EffectPlayer> player;
+    int channel;
+    float size, again, wait = 0;
+    bool begins, on = false;
+    explicit EffectSource(const Component& c) : channel(channelOf(c)), size(c.values.at("size")), again(c.values.at("again")), begins(c.values.at("start") > 0) {
+        if (c.file.empty())
+            throw std::runtime_error("Choose the .effect file of the Effect.");
+        file = std::make_shared<const Effect>(Effect::of(c.file));
+    }
+    void start() override { player.emplace(file, unsigned(self), size, world->object(self).model); }
+    void update(float dt) override {
+        on = begins && (!channel || world->on(channel)) && !world->hidden().contains(self);
+        const bool stop = on && again > 0 && !file->loop && player->done() && (wait += dt) >= again; // One step off: then it starts anew.
+        player->step(dt, world->pose(self), on && !stop, wallOf(*world, self));
+        if (stop)
+            wait = 0;
+        for (auto& n : player->noises)
+            world->blast(n);
+    }
+    EffectPlayer* effect() override { return player ? &*player : nullptr; }
+    std::vector<float> save() const override { return {on ? player->seconds() : -1, wait}; }
+    void load(const std::vector<float>& v) override {
+        wait = v.at(1);
+        if (v[0] >= 0)
+            player->resume(v[0]);
     }
 };
 } // namespace
@@ -1173,8 +1209,8 @@ std::vector<ComponentType>& types() {
          .make = makeBehaviour<ExtraSound>,
          .file = ".wav.ogg.mp3.m4a.flac"},
         {"Muffle",
-         "Walls between the player and a sound make it quieter and dull. One object does it for all sounds of the level that have a reach",
-         {{"through", .3f, 0, 1, false, "The volume behind a wall. Static bodies are walls"}},
+         "Walls between the player and a sound make it quieter and dull, and it comes through the open door. One object does it for all sounds of the level that have a reach",
+         {{"through", .3f, 0, 1, false, "The volume behind a wall. Static bodies and doors on a hinge are walls"}},
          Needs::Nothing,
          makeBehaviour<Muffle>},
         {"Lamp",
@@ -1281,6 +1317,15 @@ std::vector<ComponentType>& types() {
          Needs::Nothing,
          makeBehaviour<ParticleSource>,
          ".png"},
+        {"Effect",
+         "Plays an effect of many parts: fire with smoke and light, an explosion with sparks and a sound. Make one in the Effect window.",
+         {{"start", 1, 0, 1, true, "Plays when the level starts, or when the channel goes on. Off: only scripts play it, with world->effect"},
+          {"again", 0, 0, 600, false, "For one that ends: seconds until it plays again. 0: once"},
+          {"size", 1, .01f, 100, false, "Times all lengths of the effect"},
+          needs},
+         Needs::Nothing,
+         makeBehaviour<EffectSource>,
+         ".effect"},
         {"Ragdoll",
          "An imported character falls as a body with loose limbs. Put it on the object with its Walk or Animate.",
          {{"channel", 0, 0, 64, true, "0: when play starts. Else while a Switch has this channel on; after that its clips go on."},
@@ -1567,6 +1612,14 @@ struct Components::Data {
     std::optional<size_t> sender;              // The object whose code runs.
     size_t runs = 0;                           // Its component, while sender has a value.
     std::vector<Wish> wishes;
+    struct Loose { // From Components::effect.
+        EffectPlayer player;
+        Matrix pose;
+        float left; // Seconds until it makes no more: one that repeats has one round.
+    };
+    std::vector<Loose> effects;
+    std::map<std::string, std::shared_ptr<const Effect>> effectFiles; // By name.
+    unsigned effectSeed = 0;
     std::set<size_t> discarded;
     std::shared_ptr<const Words> words;
     Sequence::Line said; // The line of the cutscene, in the language of the player.
@@ -2215,6 +2268,12 @@ void Components::step(float dt, const Character* walker) {
                 d.run(p, update);
     }
     d.now = nullptr;
+    std::erase_if(d.effects, [&](auto& e) {
+        e.player.step(dt, e.pose, e.left > 0, wallOf(*this, size_t(-1))), e.left -= dt;
+        for (auto& n : e.player.noises)
+            blast(n);
+        return e.player.done();
+    });
     for (auto& n : std::exchange(d.noises, {}))
         for (auto& p : d.parts)
             if (!d.hidden.contains(p.object) && length(position(p.object) - n.at) <= n.reach)
@@ -2433,6 +2492,26 @@ Vec3 Components::stick() const {
 void Components::crouch(float height) { data->crouch = std::min(data->crouch.value_or(height), height); }
 void Components::conceal(float part) { data->conceal *= std::clamp(part, 0.f, 1.f); }
 float Components::concealed() const { return data->concealed; }
+void Components::blast(const EffectPlayer::Noise& n) { data->heard.push_back({.object = size_t(-1), .volume = n.volume, .pitch = n.pitch, .file = n.file, .at = n.at, .reach = n.reach}); }
+void Components::effect(const std::string& name, Vec3 at, Vec3 up, float size) {
+    auto& d = *data;
+    auto& file = d.effectFiles[name];
+    if (!file) {
+        std::string from;
+        for (auto& o : d.level.objects)
+            for (auto& c : o.components)
+                if (c.type == "Effect" && std::filesystem::path(c.file).stem() == name)
+                    from = c.file;
+        if (from.empty() && !std::ranges::count(Effect::ready(), name))
+            throw std::invalid_argument("There is no effect " + name + ". Give an object of the level an Effect with that file. Its start can be off.");
+        file = std::make_shared<const Effect>(Effect::of(from.empty() ? "@" + name : from));
+    }
+    if (d.effects.size() >= 256)
+        d.effects.erase(d.effects.begin()); // The oldest.
+    up = unit(up, {0, 1, 0});
+    const Vec3 side = unit(cross(up, std::abs(up.z) < .9f ? Vec3{0, 0, 1} : Vec3{0, 1, 0})), ahead = cross(side, up);
+    d.effects.push_back({EffectPlayer(file, d.effectSeed++, size), Matrix{{side.x, side.y, side.z, 0, up.x, up.y, up.z, 0, ahead.x, ahead.y, ahead.z, 0, at.x, at.y, at.z, 1}}, file->length()});
+}
 void Components::noise(Vec3 at, float reach) { data->noises.push_back({at, reach}); }
 void Components::pace(size_t object, float times) { data->paces[object].push_back({std::clamp(times, 0.f, 10.f), data->now}); }
 void Components::slow(float times) { data->slowing *= std::clamp(times, .02f, 4.f); }
@@ -2440,6 +2519,8 @@ float Components::slowed() const { return data->slow; }
 void Components::mood(float exposure, float fog) { data->exposure *= std::max(exposure, 0.f), data->fog += std::max(fog, 0.f); }
 PostSettings Components::mood(PostSettings look) const {
     look.exposure = std::clamp(look.exposure * data->exposure, .01f, 100.f), look.fog = std::min(look.fog + data->fog, 1.f);
+    if (auto& film = data->film; film && film->camera && film->blur > 0)
+        look.focus = length(film->camera->target - film->camera->eye), look.blur = film->blur;
     return look;
 }
 std::vector<std::pair<size_t, float>> Components::around(Vec3 at, float reach) const {
@@ -2629,7 +2710,11 @@ std::vector<Particles> Components::particles() const {
             data->run(p, [&](Behaviour& b) {
                 if (auto* now = b.particles(); now && (!now->all.empty() || now->cloud))
                     out.push_back(*now);
+                if (auto* e = b.effect())
+                    e->particles(out);
             });
+    for (auto& e : data->effects)
+        e.player.particles(out);
     return out;
 }
 std::map<size_t, std::shared_ptr<const Voxels>> Components::voxels() const {
@@ -2839,6 +2924,14 @@ std::vector<Light> Components::lamps(std::span<const Matrix> poses) const {
         }
         out.push_back(l);
     }
+    for (auto& p : data->parts)
+        if (!data->hidden.contains(p.object))
+            data->run(p, [&](Behaviour& b) {
+                if (auto* e = b.effect())
+                    e->lights(out);
+            });
+    for (auto& e : data->effects)
+        e.player.lights(out);
     return out;
 }
 std::vector<std::pair<size_t, Control*>> Components::controls() const {
@@ -3191,6 +3284,14 @@ Matrix Components::pose(size_t index) const {
 const std::shared_ptr<Navigation>& Components::navigation() const { return data->walks; }
 const std::shared_ptr<Minds>& Components::minds() const { return data->minds; }
 size_t Components::size() const { return data->level.objects.size(); }
+std::optional<Matrix> Components::placeOf(const std::string& name) const {
+    if (name == "Player") {
+        const auto feet = data->walker ? std::optional(data->walker->feet()) : data->feet;
+        return feet ? std::optional(engine::pose(*feet, Quat::axis({0, 1, 0}, yawOf(data->aim)))) : std::nullopt;
+    }
+    const auto all = find(name);
+    return all.empty() ? std::nullopt : std::optional(pose(all[0]));
+}
 std::vector<size_t> Components::find(const std::string& name) const {
     std::vector<size_t> out;
     for (size_t i = 0; i < data->level.objects.size(); i++)

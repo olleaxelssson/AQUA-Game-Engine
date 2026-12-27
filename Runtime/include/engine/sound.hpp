@@ -21,7 +21,9 @@ class Sounds {
     friend SoundClips loadSounds(const Level& level);
     struct Data;
     std::unique_ptr<Data> data;
+    void open(); // The device, when there is something to hear.
     void hear(Components& world); // What the scripts want to play.
+    void blast(const std::string& file, Vec3 at, float volume, float pitch, float reach); // Once, at a place. reach 0: everywhere.
 
   public:
     explicit Sounds(const Level& level, bool audible = true); // false: no audio device, for automated runs.
@@ -34,6 +36,7 @@ class Sounds {
     // Once each frame. places: the objects' world matrices, from Physics::matrices.
     void update(Components& world, const std::vector<Matrix>& places, const Camera& ear, bool paused = false);
     void volume(float volume); // Of everything, 0 to 1.
+    void headphones(bool on);  // For ears instead of speakers: one also hears what is behind, above and below. Off at the start.
     void volume(SoundBus bus, float volume); // Of one channel of the mixer: what the player chose. It comes on top of what the level says.
     void tune(SoundBus bus, std::map<std::string, float> values); // As its SoundBus without a channel, for the window Mixer. Empty: as the level says.
     std::array<float, size_t(SoundBus::Count) + 1> levels(); // The loudest sample of each since the last call, and of everything at the end.

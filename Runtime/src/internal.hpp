@@ -76,6 +76,19 @@ using PackFiles = std::map<std::string, PackPlace>; // Names in small letters.
 PackFiles listPack(const std::filesystem::path& file); // Throws when it is damaged.
 std::string readPlace(const PackPlace& place, const std::string& name);
 void sealFile(const std::filesystem::path& file); // Adds the sum that patches and mods have.
+// For patches, mods and packages. All throw when something is wrong.
+std::string checkSeal(const std::filesystem::path& file); // Gives the sum.
+void checkNames(const PackFiles& files);                  // None leads outside, and it is not too large.
+std::string sumOfBytes(const std::string& bytes);         // Not for safety: it finds changes.
+std::string oneLine(std::string text, size_t most);
+std::string shortName(const std::string& name, const char* what); // In small letters and digits.
+bool isProgram(const std::string& name);
+struct PartsFolder { // For the files of a new one. It goes away at the end.
+    std::filesystem::path at;
+    explicit PartsFolder(const std::filesystem::path& file);
+    ~PartsFolder();
+};
+void finishPack(const std::filesystem::path& parts, const std::filesystem::path& file);
 PackFiles& openedFiles();
 const std::filesystem::path& openedFolder();
 std::vector<std::pair<std::string, Level>> levelsFrom(Level first, const std::filesystem::path& file, const std::string& name, const std::string& others, const std::filesystem::path& folder);

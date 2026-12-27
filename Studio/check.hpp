@@ -1,6 +1,7 @@
 #pragma once
 #include <entry/input.h>
 #include <filesystem>
+#include <cmath>
 #include <map>
 #include <string>
 #include <vector>
@@ -20,20 +21,160 @@ struct EditorCheck {
     std::vector<std::string> steps; // From --clicks a|b|c: the marks to click, ten frames apart. "slide:<mark>" drags to the right, "type:<text>" types and presses Enter, "text:<text>" only types, "right:<mark>" clicks the right button, "ctrl:<mark>" clicks with Ctrl, "key:Tab", "key:E", "key:ctrl+C" and "key:shift+H" press that key, "box:x,y,x,y" drags from one point to another and "line:<mark>><mark>" from one mark to another, "corner:<mark>><mark>" the same with V, "close window" does what the X of the window does.
     std::string log = "ui.log";
     std::map<std::string, ImVec2> where; // Centre of each marked widget in the last frame it was drawn.
+    std::string wanted; // The mark of the next step, which comes into view.
     void mark(const std::string& name) {
-        if (enabled) {
+        if (on()) {
             auto a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-            auto mid = where[name] = {(a.x + b.x) / 2, (a.y + b.y) / 2};
-            if (size_t next = size_t(std::max(0, frame - 3)) / 10; next < steps.size() && steps[next].ends_with(name) &&
-                !ImGui::IsRectVisible(mid, {mid.x + 1, mid.y + 1}))
+            const auto mid = ImVec2((a.x + b.x) / 2, (a.y + b.y) / 2);
+            const bool visible = ImGui::IsRectVisible(mid, {mid.x + 1, mid.y + 1});
+            if (visible)
+                area(name, a, b);
+            else
+                where[name] = mid;
+            if (!visible && !wanted.empty() && wanted.ends_with(name))
                 ImGui::SetScrollHereY(); // The next step finds it in view.
+        }
+    }
+    // Press on frame 1, release on 3. A double click repeats that on 4 and 6.
+    void press(entry::MouseState& m, int t, const char* name, bool twice = false, uint8_t mods = 0, entry::MouseButton::Enum button = entry::MouseButton::Left) {
+        auto it = where.find(name);
+        if (t < 0 || t > 7 || it == where.end())
+            return;
+        inputSetKeyState(entry::Key::None, mods, mods != 0); // Modifiers count only while a key is down.
+        m.m_mx = int(it->second.x);
+        m.m_my = int(it->second.y);
+        m.m_buttons[button] = t == 1 || t == 2 || (twice && (t == 4 || t == 5));
+    }
+    // One of the steps, t frames after its begin. Lessons add two: "look:x,y" turns the view, and "hold:W" or "fly:W" holds a key down until its time is over.
+    void act(entry::MouseState& m, const std::string& s, int t) {
+        const auto ctrl = uint8_t(entry::Modifier::LeftCtrl), shift = uint8_t(entry::Modifier::LeftShift);
+        if (int x, y; std::sscanf(s.c_str(), "look:%d,%d", &x, &y) == 2) {
+            const float part = float(std::clamp(t - 2, 0, 24)) / 24;
+            m.m_mx = int(where["view"].x + float(x) * part), m.m_my = int(where["view"].y + float(y) * part);
+            m.m_buttons[entry::MouseButton::Right] = t > 0 && t < 28;
+            return;
+        }
+        if (s.starts_with("hold:") || s.starts_with("fly:")) {
+            if (s[0] == 'f')
+                m.m_mx = int(where["view"].x), m.m_my = int(where["view"].y), m.m_buttons[entry::MouseButton::Right] = t > 0 && t < lasts(s) - 1;
+            inputSetKeyState(entry::Key::Enum(entry::Key::KeyA + (s.back() - 'A')), 0, t > 2 && t < lasts(s) - 2);
+            return;
+        }
+        if (s.starts_with("type:") || s.starts_with("text:")) {
+            if (t == 0)
+                for (char c : s.substr(5)) {
+                    const uint8_t ch[4] = {uint8_t(c), 0, 0, 0};
+                    inputChar(1, ch);
+                }
+            inputSetKeyState(entry::Key::Return, 0, s[1] == 'y' && t == 5);
+        } else if (s.starts_with("key:")) { // A letter, with ctrl+ or shift+, or Tab.
+            const auto mods = s.starts_with("key:ctrl+") ? ctrl : s.starts_with("key:shift+") ? shift : uint8_t(0);
+            const bool down = t > 0 && t < (mods ? 3 : 5);
+            inputSetKeyState(s == "key:Tab" ? entry::Key::Tab : entry::Key::Enum(entry::Key::KeyA + (s.back() - 'A')), down ? mods : uint8_t(0), down);
+        } else if (int a, b, c, d; std::sscanf(s.c_str(), "box:%d,%d,%d,%d", &a, &b, &c, &d) == 4) { // The left button, from one point to another.
+            const int part = std::clamp(t - 2, 0, 4);
+            m.m_mx = a + (c - a) * part / 4, m.m_my = b + (d - b) * part / 4;
+            m.m_buttons[entry::MouseButton::Left] = t > 1 && t < 8;
+        }
+        else if (const auto to = s.find('>'); (s.starts_with("line:") || s.starts_with("corner:")) && to != s.npos) { // The same, between two marks.
+            const size_t from = s.find(':') + 1;
+            if (from == 7)
+                inputSetKeyState(entry::Key::KeyV, 0, t < 9);
+            const auto a = where.find(s.substr(from, to - from)), b = where.find(s.substr(to + 1));
+            if (a != where.end() && b != where.end()) {
+                const float part = float(std::clamp(t - 2, 0, 4)) / 4;
+                m.m_mx = int(std::lerp(a->second.x, b->second.x, part)), m.m_my = int(std::lerp(a->second.y, b->second.y, part));
+                m.m_buttons[entry::MouseButton::Left] = t > 1 && t < 8;
+            }
+        }
+        else if (s == "close window") {
+            if (t == 0)
+                closeWindow();
+        } else if (s.starts_with("ctrl:"))
+            press(m, t, s.substr(5).c_str(), false, ctrl);
+        else if (s.starts_with("right:"))
+            press(m, t, s.substr(6).c_str(), false, 0, entry::MouseButton::Right);
+        else if (!s.starts_with("slide:"))
+            press(m, t, s.c_str());
+        else if (auto it = where.find(s.substr(6)); it != where.end() && t < 9) {
+            m.m_mx = int(it->second.x) + std::max(0, t - 2) * 8, m.m_my = int(it->second.y);
+            m.m_buttons[entry::MouseButton::Left] = t > 1 && t < 8;
+        }
+    }
+    static int lasts(const std::string& s) { return s.starts_with("look:") ? 30 : s.starts_with("hold:") ? 400 : s.starts_with("fly:") ? 50 : 10; }
+    // Lessons. Marks count also without a test then, and showing has the steps that Show me does, slowly enough to follow.
+    struct Spot {
+        ImVec2 a, b;
+        int seen; // The frame of ImGui.
+    };
+    bool lesson = false;
+    std::map<std::string, Spot> spots;
+    std::vector<std::string> showing;
+    size_t shown = 0;
+    int showTime = 0, showPause = 45;
+    float showPart = 0;
+    ImVec2 hand{}; // Where Show me has the mouse.
+    bool on() const { return enabled || lesson; }
+    static std::string nameIn(const std::string& s) { // The mark that a step uses. Empty: none.
+        for (auto* none : {"type:", "text:", "key:", "box:"})
+            if (s.starts_with(none))
+                return {};
+        if (s.starts_with("look:") || s.starts_with("fly:") || s.starts_with("hold:"))
+            return "view";
+        for (std::string way : {"ctrl:", "right:", "slide:", "line:", "corner:"})
+            if (s.starts_with(way))
+                return s.substr(way.size(), s.find('>') - (s.find('>') == s.npos ? 0 : way.size()));
+        return s;
+    }
+    void area(const std::string& name, ImVec2 a, ImVec2 b) {
+        where[name] = {(a.x + b.x) / 2, (a.y + b.y) / 2};
+        if (lesson)
+            spots[name] = {a, b, ImGui::GetFrameCount()};
+    }
+    void show(std::vector<std::string> acts) { showing = std::move(acts), shown = 0, showTime = -showPause, showPart = 0, hand = ImGui::GetIO().MousePos; }
+    void stopShow() {
+        if (showing.empty())
+            return; // The keys are those of the user.
+        showing.clear();
+        for (int k = 0; k < 26; k++)
+            inputSetKeyState(entry::Key::Enum(entry::Key::KeyA + k), 0, false);
+        for (auto k : {entry::Key::Return, entry::Key::None, entry::Key::Tab})
+            inputSetKeyState(k, 0, false);
+    }
+    void showStep(entry::MouseState& m) {
+        for (auto b : {entry::MouseButton::Left, entry::MouseButton::Right, entry::MouseButton::Middle})
+            m.m_buttons[b] = false;
+        inputSetKeyState(entry::Key::None, 0, false); // Ctrl of the last click.
+        auto& s = showing[shown];
+        wanted = nameIn(s);
+        m.m_mx = int(hand.x), m.m_my = int(hand.y);
+        if (showTime < 0) { // On its way there.
+            if (auto to = where.find(wanted); to != where.end()) {
+                const float part = 1.f / float(-showTime);
+                m.m_mx = int(std::lerp(hand.x, to->second.x, part)), m.m_my = int(std::lerp(hand.y, to->second.y, part));
+            }
+        } else
+            act(m, s, showTime);
+        hand = {float(m.m_mx), float(m.m_my)};
+        // At most 60 steps in a second, so that a fast screen does not make the keys shorter.
+        for (showPart = enabled ? 1 : std::min(showPart + ImGui::GetIO().DeltaTime * 60, 1.f); showPart >= 1; showPart = 0)
+            showTime++;
+        if (showTime >= lasts(s)) {
+            showTime = -showPause;
+            if (++shown == showing.size())
+                stopShow();
         }
     }
     static void closeWindow() { PostMessageW(HWND(entry::getNativeWindowHandle(entry::kDefaultWindowHandle)), WM_CLOSE, 0, 0); }
     void input(entry::MouseState& m) {
+        if (!showing.empty())
+            return showStep(m);
+        wanted.clear();
         if (!enabled)
             return;
         ++frame;
+        if (const size_t next = size_t(std::max(0, frame - 3)) / 10; next < steps.size())
+            wanted = steps[next];
         m.m_buttons[entry::MouseButton::Left] = m.m_buttons[entry::MouseButton::Right] = false;
         m.m_buttons[entry::MouseButton::Middle] = false;
         // Modifiers ride on key events; Key::None carries them for clicks. Keys go up unless pressed below.
@@ -41,18 +182,9 @@ struct EditorCheck {
         for (auto k : {entry::Key::KeyK, entry::Key::Space, entry::Key::KeyD, entry::Key::Delete, entry::Key::KeyS,
                        entry::Key::Return, entry::Key::KeyC, entry::Key::KeyV, entry::Key::KeyG})
             inputSetKeyState(k, 0, false);
-        auto ctrl = uint8_t(entry::Modifier::LeftCtrl), shift = uint8_t(entry::Modifier::LeftShift);
-        // Press on frame at + 1, release on at + 3. A double click repeats that on at + 4 and at + 6.
-        auto click = [&](int at, const char* name, bool twice = false, uint8_t mods = 0,
-                         entry::MouseButton::Enum button = entry::MouseButton::Left) {
-            auto it = where.find(name);
-            if (frame < at || frame > at + 7 || it == where.end())
-                return;
-            inputSetKeyState(entry::Key::None, mods, mods != 0); // Modifiers count only while a key is down.
-            m.m_mx = int(it->second.x);
-            m.m_my = int(it->second.y);
-            int t = frame - at;
-            m.m_buttons[button] = t == 1 || t == 2 || (twice && (t == 4 || t == 5));
+        [[maybe_unused]] auto ctrl = uint8_t(entry::Modifier::LeftCtrl), shift = uint8_t(entry::Modifier::LeftShift);
+        auto click = [&](int at, const char* name, bool twice = false, uint8_t mods = 0, entry::MouseButton::Enum button = entry::MouseButton::Left) {
+            press(m, frame - at, name, twice, mods, button);
         };
         auto make = [&](int at, const char* shape) { // With the menu below the list of objects. Takes 16 frames.
             click(at, "below the rows", false, 0, entry::MouseButton::Right);
@@ -273,47 +405,7 @@ struct EditorCheck {
             size_t at = size_t(std::max(0, frame - 8)) / 10;
             if (at >= steps.size())
                 return;
-            const int now = int(at) * 10 + 8;
-            if (auto& s = steps[at]; s.starts_with("type:") || s.starts_with("text:")) {
-                if (frame == now)
-                    for (char c : s.substr(5)) {
-                        const uint8_t ch[4] = {uint8_t(c), 0, 0, 0};
-                        inputChar(1, ch);
-                    }
-                inputSetKeyState(entry::Key::Return, 0, s[1] == 'y' && frame == now + 5);
-            } else if (s.starts_with("key:")) { // A letter, with ctrl+ or shift+, or Tab.
-                const auto mods = s.starts_with("key:ctrl+") ? ctrl : s.starts_with("key:shift+") ? shift : uint8_t(0);
-                const bool down = frame > now && frame < now + (mods ? 3 : 5);
-                inputSetKeyState(s == "key:Tab" ? entry::Key::Tab : entry::Key::Enum(entry::Key::KeyA + (s.back() - 'A')), down ? mods : uint8_t(0), down);
-            } else if (int a, b, c, d; std::sscanf(s.c_str(), "box:%d,%d,%d,%d", &a, &b, &c, &d) == 4) { // The left button, from one point to another.
-                const int part = std::clamp(frame - now - 2, 0, 4);
-                m.m_mx = a + (c - a) * part / 4, m.m_my = b + (d - b) * part / 4;
-                m.m_buttons[entry::MouseButton::Left] = frame > now + 1 && frame < now + 8;
-            }
-            else if (const auto to = s.find('>'); (s.starts_with("line:") || s.starts_with("corner:")) && to != s.npos) { // The same, between two marks.
-                const size_t from = s.find(':') + 1;
-                if (from == 7)
-                    inputSetKeyState(entry::Key::KeyV, 0, frame < now + 9);
-                const auto a = where.find(s.substr(from, to - from)), b = where.find(s.substr(to + 1));
-                if (a != where.end() && b != where.end()) {
-                    const float part = float(std::clamp(frame - now - 2, 0, 4)) / 4;
-                    m.m_mx = int(std::lerp(a->second.x, b->second.x, part)), m.m_my = int(std::lerp(a->second.y, b->second.y, part));
-                    m.m_buttons[entry::MouseButton::Left] = frame > now + 1 && frame < now + 8;
-                }
-            }
-            else if (s == "close window") {
-                if (frame == now)
-                    closeWindow();
-            } else if (s.starts_with("ctrl:"))
-                click(now, s.substr(5).c_str(), false, ctrl);
-            else if (s.starts_with("right:"))
-                click(now, s.substr(6).c_str(), false, 0, entry::MouseButton::Right);
-            else if (!s.starts_with("slide:"))
-                click(now, s.c_str());
-            else if (auto it = where.find(s.substr(6)); it != where.end() && frame < now + 9) {
-                m.m_mx = int(it->second.x) + std::max(0, frame - now - 2) * 8, m.m_my = int(it->second.y);
-                m.m_buttons[entry::MouseButton::Left] = frame > now + 1 && frame < now + 8;
-            }
+            act(m, steps[at], frame - int(at) * 10 - 8);
             return;
         }
         if (colliderCheck) {

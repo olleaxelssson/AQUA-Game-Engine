@@ -1,0 +1,39 @@
+# The words of these files are in Runtime/include/engine/lesson.hpp. Scripts/TestLessons.ps1 does every step.
+lesson Move around
+about Look, fly, select, move, undo and play
+level Levels/Sample.level
+
+step Look around
+text The large picture is the 3D view. Hold the right mouse button in it and move the mouse.
+do look:-120,40
+check is view turned
+
+step Fly
+text Hold the right mouse button, and hold W too. S goes back, A and D go to the sides, E goes up and Q goes down.
+do fly:W
+check is view moved
+
+step Select a thing
+text Click the ball Copper in the 3D view, or its name in the Hierarchy at the left. The Hierarchy has all objects of the scene.
+do row:Copper
+check is selected Copper
+
+step Move it
+text Click the Move tool above the 3D view. Then drag the ball, or one of its three arrows.
+do Move|slide:gizmo
+check changed "Copper"
+
+step Undo
+text Everything can be undone. Click Undo, or press Ctrl+Z, until the ball is back.
+do Undo
+check back "Copper"
+
+step Play
+text Click Play. Now things fall and roll.
+do Play
+check is playing
+
+step Stop
+text Click Stop. All is as it was before you clicked Play.
+do Play
+check not playing

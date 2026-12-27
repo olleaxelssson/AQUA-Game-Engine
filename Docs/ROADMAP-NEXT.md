@@ -41,14 +41,14 @@ Sizes are relative: M is about a tenth of the largest system in the engine, L tw
 | 5 | Ground to dig and build | B | XL | 1, for saved ground | Done |
 | 6 | Water that answers | B | L | none | Done |
 | 7 | Clouds with depth | B | L | none | Done |
-| 8 | Pictures that look after themselves | B | L | none | Planned |
-| 9 | Sound from all sides and through doors | B | L | none | Planned |
-| 10 | Shapes made by hand | C | XL | 4, for their bodies | Planned |
-| 11 | Clips for characters made by hand | C | XL | none | Planned |
-| 12 | Effects of many parts | C | L | none | Planned |
-| 13 | Packages between projects | D | L | none | Planned |
-| 14 | Films from recorded play | D | L | none | Planned |
-| 15 | Lessons inside AQUA | D | M | 10 and 12, which they teach | Planned |
+| 8 | Pictures that look after themselves | B | L | none | Done |
+| 9 | Sound from all sides and through doors | B | L | none | Done |
+| 10 | Shapes made by hand | C | XL | 4, for their bodies | Done |
+| 11 | Clips for characters made by hand | C | XL | none | Done |
+| 12 | Effects of many parts | C | L | none | Done |
+| 13 | Packages between projects | D | L | none | Done |
+| 14 | Films from recorded play | D | L | none | Done |
+| 15 | Lessons inside AQUA | D | M | 10 and 12, which they teach | Done |
 
 ---
 
@@ -195,6 +195,8 @@ Sizes are relative: M is about a tenth of the largest system in the engine, L tw
 
 **Done when.** A test loads own 2048 pictures (one with alpha, one inside a GLB): they take at most 30 % of the memory of before, and look the same within a small difference. The second start is at least 5 times faster for them. With a limit of 64 MB, a scene with 40 large pictures stays below it.
 
+**Changed while building.** **Texture quality** starts at High (2048) in place of Medium, because the compressed sizes take less memory than Medium did. Measured: 85 MB before, 21 MB now; second start 11 to 15 times faster; forty pictures at most 53 MB.
+
 ### 9. Sound from all sides and through doors
 
 **Outcome.** With headphones, a player hears if something is behind, above or in front. A voice in the next room comes from the door, not through the wall.
@@ -209,6 +211,8 @@ Sizes are relative: M is about a tenth of the largest system in the engine, L tw
 **Risks and open questions.** Front and behind are hard to tell with a general head. Only a person can judge it by ear.
 
 **Done when.** A test measures the time and level between the ears within 10 % of the formula for a ball-shaped head, different sounds for front and behind and for above, and no clicks when a sound goes around the head. In a level with two rooms, the sound comes from the door, and closing it makes it quieter. 32 sounds cost under 10 % of one processor core.
+
+**Changed while building.** The formula for the level is that of Brown and Duda (1998), a simple filter in place of the exact ball. Measured: time within 2 % and level within 6 % of the formulas. The exact ball differs from this filter by up to 10 dB at single high frequencies. 32 sounds behind walls for headphones: 5 % of a core. Nobody has judged it by ear yet.
 
 ---
 
@@ -230,6 +234,8 @@ Sizes are relative: M is about a tenth of the largest system in the engine, L tw
 
 **Done when.** Tests check each tool by numbers: corners, faces, closed, volume. 2,000 random tools in a row leave a valid mesh. A script builds a small house with the mouse in AQUA, walks into it, undoes and saves it, and the exported game shows it.
 
+**Changed while building.** The mesh is text in the component **HandShape** of the object, not a file of its own. So undo, copies, prefabs, saved levels and exports work as for all components. A material group is an object inside the shape, so each group has all settings of a material. Of the 2,000 random tools, AQUA refuses about one in ten, because the result would not be whole; the shape then stays as it was.
+
 ### 11. Clips for characters made by hand
 
 **Outcome.** A user opens an imported character, turns its bones or pulls its hand, sets keys, and gets a clip that Animate, Clip and the state graph can use. An existing clip can be changed too.
@@ -246,6 +252,8 @@ Sizes are relative: M is about a tenth of the largest system in the engine, L tw
 
 **Done when.** A script poses the sample walker with the mouse, sets three keys, and the game plays the clip through Clip and StateGraph. A hand pulled to a point is there within 1 cm. A clip saved and loaded gives the same poses, and a converted clip stays within 1 cm of its source.
 
+**Changed while building.** The clips go into the file that already holds the clips of other characters, `<model>.clips`, so copies, moves and exports have them. A key is a whole pose, not a key for each bone. That is simpler to use and to mirror, but a copied walk keeps 18 of its 25 keys, because each limb has its turning points at other times. The poses near are shown as bones, not as ghosts of the whole figure. The sample figure has no hand bone, so AQUA finds the end of the arm from the skin.
+
 ### 12. Effects of many parts
 
 **Outcome.** An explosion with a flash, sparks that leave smoke, a ring and a light is one file that a user edits in a window with curves and a live picture.
@@ -261,6 +269,8 @@ Sizes are relative: M is about a tenth of the largest system in the engine, L tw
 **Risks and open questions.** The existing component must look the same. Limits, so that particles that make particles do not run away.
 
 **Done when.** A test counts the particles of each kind at given times, curves give the exact values, and the same seed gives the same effect. The window makes an effect with the mouse, and an exported game plays it. Old levels with Particles do not change.
+
+**Changed while building.** The parts use the emitter of the component Particles, which did not get a second one beside it. A part can only be made by a part before it in the list, so there are no circles. The six ready-made effects are in the engine as `@Boom` and so on, not as files in each project: a copy is made when the user changes one.
 
 ---
 
@@ -281,6 +291,8 @@ Sizes are relative: M is about a tenth of the largest system in the engine, L tw
 
 **Done when.** A test moves a prefab with a model, two pictures and a script to an empty project, where it works. An update changes one picture and keeps a file that was changed by hand. Removal leaves no file behind. Paths that lead outside and damaged files are refused.
 
+**Changed while building.** Scripts are in one folder for all projects, so removal asks if the scripts go too. A file outside the project is refused and not copied, because its links would change. Two packages with the same script name: the second one shows **You have another one**, and the user decides.
+
 ### 14. Films from recorded play
 
 **Outcome.** The user plays once. After that they film the same play from any side, with several cameras, slow motion and cuts, and save it as a movie.
@@ -297,6 +309,8 @@ Sizes are relative: M is about a tenth of the largest system in the engine, L tw
 
 **Done when.** A script records a play, sets two cameras and a slow part, and the movie has the right length, a cut in the right picture, and a moving object at the place that the record says. The same film twice gives the same pictures.
 
+**Changed while building.** The film is a `.sequence` file with a recording, so it has the same editor. The figure of the player is an object of the scene. Found with it: red and blue were swapped in all movies since they exist, because bgfx swaps them when it captures. Fixed. A cut in a cutscene also showed one picture with the blur of the jump. Fixed.
+
 ### 15. Lessons inside AQUA
 
 **Outcome.** A new user opens **Learn**, and AQUA shows where to click, waits until it is done, and checks it. After six lessons they have a small finished game.
@@ -312,6 +326,8 @@ Sizes are relative: M is about a tenth of the largest system in the engine, L tw
 **Risks and open questions.** Users do things in another order: checks look at the result, not at the click.
 
 **Done when.** A script goes through all six lessons with the mouse, and each check fails before its step and passes after it. The game of the last lesson starts. Lessons leave the user's own project alone.
+
+**Changed while building.** The light, **Show me** and the test read the same line of the lesson, so a lesson cannot say one thing and show another. The lessons share one scene, because they end in one game. The window lies over the Console: at the first place it covered the tools for shapes, which the test found.
 
 ---
 

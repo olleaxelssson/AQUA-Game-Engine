@@ -1,0 +1,50 @@
+lesson A shape and an effect
+about A tower that you shape by hand, and a fire
+level Levels/Main.level
+needs has "Door" Move
+
+step Add a box for a tower
+text Right-click below the list in the Hierarchy. Select 3D object, and then Box.
+do right:below the rows|3D object|+ Box
+check has "Box"
+
+step Name it
+text Write Tower as its name.
+do object name|key:ctrl+A|type:Tower
+check has "Tower"
+
+step Put it beside the door
+text Make its Position 3, 1 and 3.
+do ctrl:PositionX|type:3|ctrl:PositionY|type:1|ctrl:PositionZ|type:3
+check value "Tower" position x > 2.5
+check value "Tower" position y > 0.8
+
+step Shape it by hand
+text Click Add component, write HandShape, and press Enter. Then you can change each corner, edge and face.
+do add component|type:HandShape
+check has "Tower" HandShape
+
+step Open the shape tools
+text Click Edit shape in the Inspector. The tools come up above the 3D view.
+do edit shape
+check is shaping
+
+step Make a roof
+text Click Faces, and click the top of the tower. Drag the arrow that points up. Then click Done.
+do shape Faces|face 3|line:shape up>shape higher|shape Done
+check not shaping
+
+step Make a fire
+text Open Tools, and then Effect. Click New and select Fire. The project gets a file of its own, so you can change each part of it. Click Put it in the level.
+do row:Floor|tools|effect|new effect|new effect Fire|effect use
+check has "Fire" Effect
+
+step Put the fire at the tower
+text Make its Position -3, 0 and 3.
+do ctrl:PositionX|type:-3|ctrl:PositionY|type:0|ctrl:PositionZ|type:3
+check value "Fire" position x < -2.5
+
+step Save
+text Close the window Effect, and click Save.
+do Save
+check is saved

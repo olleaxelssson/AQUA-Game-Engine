@@ -217,12 +217,12 @@
     }
     // --- Workspaces: where the panels are and which tools are open, under a name.
     std::vector<std::pair<const char*, bool*>> toolFlags() {
-        return {{"physics", &physicsOpen}, {"assets", &assetsOpen}, {"cutscene", &cutOpen}, {"story", &storyOpen}, {"states", &statesOpen}, {"surface", &surfaceOpen}, {"mixer", &mixerOpen}, {"look", &lookOpen}, {"timeline", &timelineOpen}, {"brain", &brainOpen}, {"animator", &animOpen},
-                {"pixels", &artOpen}, {"sounds", &soundsOpen}, {"textures", &texturesOpen}, {"playtest", &playtestOpen}, {"explorer", &explorerOpen}, {"scripts", &scriptsOpen}, {"collector", &collectorOpen}, {"terrain", &terrainOpen},
+        return {{"physics", &physicsOpen}, {"assets", &assetsOpen}, {"cutscene", &cutOpen}, {"story", &storyOpen}, {"states", &statesOpen}, {"surface", &surfaceOpen}, {"effect", &effectOpen}, {"mixer", &mixerOpen}, {"look", &lookOpen}, {"timeline", &timelineOpen}, {"brain", &brainOpen}, {"animator", &animOpen}, {"clips", &posesOpen},
+                {"pixels", &artOpen}, {"sounds", &soundsOpen}, {"textures", &texturesOpen}, {"playtest", &playtestOpen}, {"explorer", &explorerOpen}, {"scripts", &scriptsOpen}, {"collector", &collectorOpen}, {"packages", &packagesOpen}, {"terrain", &terrainOpen},
                 {"place", &placeOpen}, {"tiles", &tilesOpen}, {"performance", &performanceOpen}, {"report", &reportOpen}, {"commands", &commandOpen}, {"history", &historyOpen}, {"compare", &compareOpen}, {"check", &checkOpen}, {"help", &helpOpen}};
     }
     static constexpr std::pair<const char*, const char*> readyWorkspaces[]{
-        {"Normal", ""}, {"Build a world", " terrain place "}, {"Animate", " animator cutscene states "}, {"Write a story", " story "}, {"Draw and record", " pixels sounds textures "}, {"Script", " scripts commands "}};
+        {"Normal", ""}, {"Build a world", " terrain place "}, {"Animate", " animator clips cutscene states "}, {"Write a story", " story "}, {"Draw and record", " pixels sounds textures "}, {"Script", " scripts commands "}};
     char workspaceName[41]{};
     fs::path workspaceFolder() const { return engineRoot / "Studio.workspaces"; }
     void openTools(const std::string& names) { // " a b "
@@ -308,6 +308,9 @@
             if (ui::MenuItem("Help", keyFor("help").c_str(), helpOpen))
                 helpOpen = !helpOpen;
             check.mark("open help");
+            if (ui::MenuItem("Learn", nullptr, learnOpen))
+                learnOpen ? void(learnOpen = false) : openLearn();
+            check.mark("open learn");
         }
         attempt(run);
     }

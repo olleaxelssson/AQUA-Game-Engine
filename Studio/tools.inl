@@ -902,6 +902,9 @@
             if (ui::MenuItem("Surface", nullptr, surfaceOpen))
                 surfaceOpen = !surfaceOpen;
             check.mark("surface");
+            if (ui::MenuItem("Effect", nullptr, effectOpen))
+                effectOpen = !effectOpen;
+            check.mark("effect");
             if (ui::MenuItem("Mixer", nullptr, mixerOpen))
                 mixerOpen = !mixerOpen;
             check.mark("mixer");
@@ -913,6 +916,9 @@
             if (ui::MenuItem("Animator", nullptr, animOpen))
                 animOpen = !animOpen;
             check.mark("animator");
+            if (ui::MenuItem("Clip maker", nullptr, posesOpen))
+                posesOpen = !posesOpen;
+            check.mark("clip maker");
             if (ui::MenuItem("Pixel art", nullptr, artOpen))
                 artOpen = !artOpen;
             check.mark("pixel art");
@@ -928,6 +934,9 @@
             if (ui::MenuItem("Script collector", nullptr, collectorOpen))
                 collectorOpen = !collectorOpen;
             check.mark("script collector");
+            if (ui::MenuItem("Packages", nullptr, packagesOpen))
+                packagesOpen = !packagesOpen;
+            check.mark("packages");
             if (ui::MenuItem("Terrain", nullptr, terrainOpen))
                 terrainOpen = !terrainOpen;
             check.mark("terrain");

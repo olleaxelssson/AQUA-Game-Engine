@@ -61,6 +61,30 @@ These choices are for you, not for the project. The files `Studio.theme`, `Studi
 - An object with a Dynamic body cannot have an Animator. The size of a collision shape does not change with the scale.
 - The format is in Runtime/include/engine/keyframes.hpp. The curves are the easing functions of Robert Penner (BSD license). The code is our own.
 
+## Shape an object by hand
+
+Make a house, a ramp or a crate without another program.
+
+1. Right-click in the Hierarchy and select **3D object → Shape by hand**. For a box or a model of at most 5,000 triangles that is in the scene, add the component **HandShape** and press **Edit shape** in the Inspector.
+2. Select **Corners**, **Edges** or **Faces**. Click one in the 3D view. **Ctrl** adds another one. Drag over an empty place to select all in a box. **All** selects all of them.
+3. Drag the handles to move, turn or scale the selection. The magnet snaps, as for objects. Hold **Shift** with a face to pull out a new part.
+4. Use a tool. **Step** is its size in meters.
+
+| Tool | Select | Result |
+|---|---|---|
+| Pull out | Faces | New sides around them. With a step below 0 they go in, as for a room |
+| Inset | Faces | A smaller face in each one |
+| Bevel | Edges | A small face in place of a sharp edge |
+| Cut ring | One edge | A cut around the shape, through the middle of the edge |
+| Bridge | Two faces, or two edges at holes | A tunnel through the shape, or a face between the edges |
+| Fill | Edges of a hole | A face that closes it |
+| Join | Corners, or an edge | All of them become one corner, in their middle |
+| Smooth, Flat | Faces | How light goes over their edges |
+
+**Delete** takes away faces and leaves a hole. For a corner or an edge, the faces around it become one. **Ctrl+Z** takes back one tool. **Material** gives the selected faces a material of their own: it is an object inside the shape. **Done** or **Esc** ends.
+
+A tool that would leave a shape with faults does nothing, and AQUA says why. To write the shape for other programs, press **…** beside the name in the Inspector, then **Save as GLB...**. A shape with a dynamic body falls as the hull around it.
+
 ## Place objects on any surface
 
 1. Make the object one time, for example a stone. It must not be inside another object.
@@ -81,6 +105,20 @@ These choices are for you, not for the project. The files `Studio.theme`, `Studi
 3. Click **Clips of another character...** and choose the file of the other one.
 
 The clips appear in the list of **Animate**, **Walk** and the State graph. They are in a file beside the character, such as `hero.glb.clips`. Keep the two files together. AQUA moves and exports both. Undo does not remove the clips: delete the file to do that. The command is `borrow <file>`.
+
+## Make a clip for a character
+
+1. Select an imported character and open **Tools → Clip maker**, or press **Make clips by hand** in the Inspector.
+2. Press **New clip**, or select a clip. A clip of the model itself stays as it is: you get a copy with fewer keys, with `_own` in its name.
+3. Click the ruler to select a time.
+4. Click a dot in the 3D view. Blue-green dots are bones, and yellow dots are the ends of the last bones.
+   - **W**: pull it. A hand, a foot or the end of an arm takes its limb along. The hips move the figure, and with **Feet stay** the legs bend.
+   - **E**: turn it, with all that is below it.
+5. Each change sets a key at the white line. Drag a key to another time, and press **Delete** to remove it.
+
+**Copy** and **Paste** take a pose to another time, also to another clip of the same character. **Mirror** exchanges left and right. **Poses near** shows the bones at the key before (blue) and after (green). If the last pose is the same as the first, the clip goes around without a stop.
+
+Each change is saved at once, in the file `<model>.clips` beside the model. The model file does not change. The components Animate, Clip and Walk and the state graph find the clip after those of the model. **Clips of another character** also takes these clips.
 
 ## Draw pixel art
 
@@ -140,6 +178,14 @@ Drop an `.fbx` file into the 3D view or Content, as a glTF file. Meshes, materia
 4. The picture shows the result at once. **Put it on the object** uses it.
 
 A box **Changing number** is a number that a script or the component **SurfaceNumberComponent** can change while the game plays. A graph has the five pictures of the material and none of its own.
+
+## Use parts of another project
+
+**Tools → Packages** takes prefabs, levels and scripts to another project, with all that they need. See [Packages.md](Packages.md).
+
+## Make an effect
+
+**Tools → Effect** makes fire, smoke and explosions from many parts. See [Effects.md](Effects.md).
 
 ## Mix the sounds
 

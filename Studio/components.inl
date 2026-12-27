@@ -563,6 +563,11 @@
             const auto base = filesBase();
             if (ui::IsWindowAppearing())
                 findFiles(type);
+            for (auto& name : Effect::ready())
+                if (type == ".effect" && ui::Selectable((name + " of the engine").c_str(), c.file == "@" + name)) {
+                    history(level);
+                    c.file = "@" + name;
+                }
             for (auto& path : fileChoices)
                 if (ui::Selectable(fs::path(path).lexically_relative(base).generic_string().c_str(), path == c.file) && path != c.file) {
                     history(level);
@@ -607,11 +612,37 @@
     // The particles of the selected object while nothing plays.
     std::vector<std::pair<Component, Emitter>> emitters;
     int previewed = -1;
+    struct ShownEffect { // Of the selected object, the same way.
+        Component of;
+        fs::file_time_type time;
+        EffectPlayer player;
+    };
+    std::vector<ShownEffect> shownEffects;
+    int effectsOf = -1;
     std::unique_ptr<Physics> solids; // What stops solid ones.
     size_t solidsOf = 0;             // See bodiesNow.
+    EffectPlayer playerOf(const Component& c) { return EffectPlayer(std::make_shared<const Effect>(Effect::of(c.file)), unsigned(selected), valueOf(c, "size", 1), level.objects[selected].model); }
+    bool showEffects() { // True when one needs the ground.
+        std::vector<const Component*> now;
+        if (!sim && selected >= 0 && selected < int(level.objects.size()))
+            for (auto& c : level.objects[selected].components)
+                if (c.type == "Effect" && !c.file.empty())
+                    now.push_back(&c);
+        std::error_code none;
+        auto same = [&](auto* c, auto& e) { return *c == e.of && fs::last_write_time(c->file, none) == e.time; };
+        if (std::exchange(effectsOf, selected) != selected || !std::equal(now.begin(), now.end(), shownEffects.begin(), shownEffects.end(), same)) {
+            shownEffects.clear();
+            for (auto* c : now)
+                try {
+                    shownEffects.push_back({*c, fs::last_write_time(c->file, none), playerOf(*c)});
+                } catch (const std::exception&) { // It says so when it plays.
+                }
+        }
+        return !shownEffects.empty();
+    }
     void showParticles(std::span<const Matrix> poses) {
         if (parts)
-            return emitters.clear(), gpu->particles(lookStep ? std::vector<Particles>{} : parts->particles()); // Those of the past are not kept.
+            return emitters.clear(), shownEffects.clear(), gpu->particles(lookStep ? std::vector<Particles>{} : parts->particles()); // Those of the past are not kept.
         std::vector<Component> now;
         if (!sim && selected < int(level.objects.size()))
             for (auto c : level.objects[selected].components)
@@ -625,7 +656,8 @@
             for (auto& c : now)
                 emitters.emplace_back(c, Emitter(c, unsigned(selected)));
         }
-        if (std::none_of(now.begin(), now.end(), [](auto& c) { return c.values.at("solid") > 0; }))
+        const bool other = showEffects();
+        if (!other && std::none_of(now.begin(), now.end(), [](auto& c) { return c.values.at("solid") > 0; }))
             solids.reset(), solidsOf = 0;
         else if (const auto is = bodiesNow(); is != solidsOf && !ui::IsAnyItemActive() && !ui::IsMouseDown(0)) { // Not at each move of a drag.
             solidsOf = is, solids.reset();
@@ -640,6 +672,12 @@
         for (auto& [c, emitter] : emitters) {
             emitter.step(std::min(ui::GetIO().DeltaTime, .05f), poses[selected], true, solids && c.values.at("solid") > 0 ? wall : nullptr);
             out.push_back(emitter.particles());
+        }
+        for (auto& e : shownEffects) {
+            if (e.player.done()) // Again and again.
+                attempt([&] { e.player = playerOf(e.of); });
+            e.player.step(std::min(ui::GetIO().DeltaTime, .05f), poses[selected], true, solids ? wall : nullptr);
+            e.player.particles(out);
         }
         if (!sim)
             for (size_t i = 0; i < level.objects.size(); i++)
@@ -948,6 +986,12 @@
                         check.mark("flow around things");
                         ui::SetItemTooltip("Draws a flow map: the current goes into the direction of turn, and around the ground and the things that stand in the water.\nClick it again after you move them.");
                     }
+                    if (c.type == "Effect") {
+                        const bool own = !c.file.empty() && c.file[0] != '@';
+                        if (ui::Button(own ? "Open the Effect window" : c.file.empty() ? "Make a new one" : "Make it your own"))
+                            attempt([&, name = c.file.empty() ? c.file : c.file.substr(1)] { own ? openEffect(c.file) : newEffect(name); });
+                        check.mark("change effect");
+                    }
                     if (c.type == "Cut") {
                         if (ui::Button("Add a hole"))
                             attempt([&] { addHole(); });
@@ -960,12 +1004,23 @@
                         check.mark("building parts");
                         ui::SetItemTooltip("Objects inside this one for them, so that each has its own material. They follow the size of this one.");
                     }
+                    if (c.type == "HandShape" && valueOf(c, "part", 0) == 0) {
+                        if (ui::Button(shaping == selected ? "Done editing" : "Edit shape"))
+                            attempt([&] { shaping == selected ? void(shaping = -1) : startShaping(selected); });
+                        check.mark("edit shape");
+                        ui::SetItemTooltip("Shows the corners, edges and faces of this object in the 3D view, with tools to change them.");
+                    }
                     if (c.type == "Animate") {
                         if (ui::Button("Clips of another character..."))
                             if (auto from = pickFile(models); !from.empty())
                                 attempt([&] { borrowFor(selected, from); });
                         check.mark("borrow clips");
                         ui::SetItemTooltip("Reads the clips of a file with a person in it, such as from Mixamo, Unreal, Blender or VRM, and fits them to this character.\nThey stay in a file beside it, and appear in the list of clips.");
+                    }
+                    if (c.type == "Animate" || c.type == "StateGraph" || c.type == "Walk") {
+                        if (ui::Button("Make clips by hand"))
+                            posesOpen = true;
+                        check.mark("make clips");
                     }
                     if (c.type == "Scatter" && valueOf(c, "kind", 0) == 0) {
                         if (ui::Button("Place things"))

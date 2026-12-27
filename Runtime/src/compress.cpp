@@ -1,4 +1,4 @@
-#include "compress.hpp"
+#include "pictures.hpp"
 #include <algorithm>
 #include <climits>
 #include <cmath>
@@ -10,7 +10,7 @@ namespace engine {
 // Khronos Data Format Specification, chapter BPTC.
 namespace {
 constexpr int places[16] = {0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64}; // Of 64.
-void encode(const uint8_t (&px)[16][4], uint8_t* out) {
+int encode(const uint8_t (&px)[16][4], uint8_t* out) { // Gives the sum of the squared differences.
     float mean[4]{}, low[4], high[4];
     bool solid = true; // Alpha.
     for (auto& p : px) {
@@ -130,9 +130,10 @@ void encode(const uint8_t (&px)[16][4], uint8_t* out) {
         put(at[i], i ? 4 : 3);
     for (int i = 0; i < 16; i++)
         out[i] = uint8_t(bits[i / 8] >> i % 8 * 8);
+    return best;
 }
 } // namespace
-std::vector<uint8_t> compress(const Image& image) {
+std::vector<uint8_t> compress(const Image& image, double* error) {
     if (image.width % 4 || image.height % 4)
         return {};
     std::vector<uint8_t> out;
@@ -141,6 +142,7 @@ std::vector<uint8_t> compress(const Image& image) {
         const int across = (w + 3) / 4;
         const size_t at = out.size();
         std::vector<int> rows((h + 3) / 4);
+        std::vector<double> off(rows.size());
         std::iota(rows.begin(), rows.end(), 0);
         out.resize(at + size_t(across) * rows.size() * 16);
         std::for_each(std::execution::par, rows.begin(), rows.end(), [&](int y) {
@@ -150,9 +152,11 @@ std::vector<uint8_t> compress(const Image& image) {
                     auto* p = &image.pixels[from + (size_t(std::min(y * 4 + i / 4, h - 1)) * w + std::min(x * 4 + i % 4, w - 1)) * 4];
                     std::copy(p, p + 4, px[i]);
                 }
-                encode(px, &out[at + (size_t(y) * across + x) * 16]);
+                off[size_t(y)] += encode(px, &out[at + (size_t(y) * across + x) * 16]);
             }
         });
+        if (error && !from)
+            *error = std::accumulate(off.begin(), off.end(), 0.) / (4. * w * h);
         from += size_t(w) * h * 4, w = std::max(1, w / 2), h = std::max(1, h / 2);
     }
     return out;
