@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 53 copied, 5 design only, 4 open, 38 skipped.
+**Now.** 54 copied, 5 design only, 3 open, 38 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -95,7 +95,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 83 | [3dzavr](https://github.com/vectozavr/3dzavr) | `04cb1e438a` | Skipped |
 | 84 | [ScrapEngine](https://github.com/ScrappyCocco/ScrapEngine) | `719c7f5379` | Skipped |
 | 85 | [Era Engine](https://github.com/EldarMuradau/EraEngine) | `1feb1eb534` | Skipped |
-| 86 | [o2 Engine](https://github.com/o2-engine/o2) | `42e2f90709` | Open |
+| 86 | [o2 Engine](https://github.com/o2-engine/o2) | `42e2f90709` | Copied, changed |
 | 87 | [Little Engine Vulkan](https://github.com/karnkaul/LittleEngineVk) | `518eab7d3f` | Open |
 | 88 | [Crystal Engine](https://github.com/neilmewada/CrystalEngine) | `5744440c8a` | Skipped |
 | 89 | [Flameberry Engine](https://github.com/flameberry/FlameberryEngine) | `00b9563cf6` | Skipped |
@@ -1445,6 +1445,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Test.** `FeatureTests` `blackShapes`: the sweep covers and uncovers from the left, nothing shows at its start, and twelve strips are together as black as they should be, within 3 parts of 100. Its picture was seen for the circle and for these two in AQUA, on Direct3D 11.
 
+**Commits.** `592724f`
+
 ### 78 · ThorVG
 
 [thorvg/thorvg](https://github.com/thorvg/thorvg/tree/e035986caf7ea9a792f5d65ab947aaa648e50d63) at `e035986caf7ea9a792f5d65ab947aaa648e50d63`.
@@ -1575,7 +1577,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [o2-engine/o2](https://github.com/o2-engine/o2/tree/42e2f907098efed68d4a5b20adc2ffc0c43aa15b) at `42e2f907098efed68d4a5b20adc2ffc0c43aa15b`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** MIT, (c) 2020 Zenkovich Andrey.
+
+**Read.** `Editor/Sources/o2Editor/UI/CurveEditor/CurvesEditor.cpp` (`SmoothKey`, `OnTransformFrameTransformed`), `Framework/Sources/o2/Utils/Math/Math.cpp`, `ColorGradient.cpp`. The functions of `RotateTool.cpp`, `FrameHandles.cpp` and `ColorPickerDlg.cpp` were only seen as a list.
+
+**Taken.** `SmoothKey` and `CalculateEllipseTangent`, as **Do not stop at this key** in the list of ways of the Animator. With **Smooth** an object stops at each key. Now it can go through a key with one speed.
+
+**Left out.** The frame that makes the time between several keys longer: an idea for later. The gradient: AQUA has no value that is a gradient.
+
+**Test.** `FeatureTests` `flowingKeys`: the same speed before and after the key, no way back, the other ends as they were, and a key before a stand still stays one. `TestEdits.ps1`, run `flow`: the entry of the list makes two curves in the file.
 
 ### 87 · Little Engine Vulkan
 

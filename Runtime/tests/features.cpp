@@ -7,6 +7,7 @@
 #include <engine/course.hpp>
 #include <engine/flat.hpp>
 #include <engine/interface.hpp>
+#include <engine/keyframes.hpp>
 #include <engine/log.hpp>
 #include <engine/make.hpp>
 #include <engine/match.hpp>
@@ -5022,6 +5023,26 @@ static void blackShapes() {
     }
     CHECK(std::abs(q.sample(1).stops(400, 300)[1].at - q.sample(3).stops(400, 300)[1].at) < .5f) // It opens as it closed.
 }
+static void flowingKeys() { // A motion through a key, without a stop there.
+    const std::string rest = " 0 0 turn 0 0 0 scale 1 1 1 ";
+    auto k = Keyframes::parse("length 4\nkey 0 move 0" + rest + "smooth\nkey 1 move 1" + rest + "smooth\nkey 3 move 5" + rest + "smooth\nkey 4 move 5" + rest + "hold\n");
+    auto speed = [&](float t) { return (k.sample(t + .01f).move.x - k.sample(t).move.x) / .01f; };
+    CHECK(speed(.985f) < .2f && speed(1.005f) < .2f)
+    k.flow(1);
+    CHECK(speed(.985f) > .8f && std::abs(speed(.985f) - speed(1.005f)) < .15f * speed(1.005f) && std::abs(k.sample(1).move.x - 1) < 1e-4f)
+    CHECK(speed(0) < .2f && speed(2.985f) < .2f) // The other ends are as they were.
+    float last = 0;
+    for (float t = 0; t <= 4; t += .05f) {
+        const float x = k.sample(t).move.x;
+        CHECK(x >= last - 1e-4f && x < 5.001f)
+        last = x;
+    }
+    CHECK(Keyframes::parse(k.text()).text() == k.text())
+    k.flow(2); // After it the object stands still.
+    CHECK(speed(2.985f) < .1f && k.keys[2].way == Keyframes::Way::Smooth)
+    k.flow(0), k.flow(3);
+    CHECK(speed(0) > .4f && k.keys[3].way == Keyframes::Way::Hold)
+}
 int main(int argc, char** argv) { // The assets, then the names of the tests to run. None: all of them.
     const std::string assets = argc > 1 ? argv[1] : "Runtime/assets";
     return runTests(argc, argv, 2, {
@@ -5033,5 +5054,5 @@ int main(int argc, char** argv) { // The assets, then the names of the tests to 
         {"quakeMaps", quakeMaps}, {"oldMaterials", oldMaterials}, {"copyNames", copyNames}, {"colors", colors}, {"stlFiles", stlFiles}, {"sums", sums}, {"searching", searching}, {"cameras", cameras}, {"movies", movies}, {"fields", fields}, {"matches", matches}, {"matchFar", matchFar}, {"stories", stories}, {"words", words}, {"pictureFonts", pictureFonts}, {"mixedColors", mixedColors}, {"growth", growth},
         {"bones", bones}, {"movingParts", movingParts}, {"flatLevels", flatLevels}, {"drawnBodies", drawnBodies}, {"swings", swings}, {"tiledMaps", tiledMaps}, {"flatGames", [&] { flatGames(assets); }},
         {"inspection", inspection}, {"variables", variables}, {"solidParts", solidParts}, {"handShapes", handShapes}, {"voxels", voxels}, {"followers", [&] { followers(assets); }},
-        {"blackShapes", blackShapes}});
+        {"blackShapes", blackShapes}, {"flowingKeys", flowingKeys}});
 }

@@ -337,6 +337,15 @@
                     k.way = Keyframes::Way(i), edited = true, draws = k.way == Keyframes::Way::Curve;
                 check.mark("anim way " + std::to_string(i));
             }
+            ui::Separator();
+            if (ui::Selectable("Do not stop at this key")) {
+                animChange();
+                for (int i = 0; i < int(anim.keys.size()); i++)
+                    if (keyPicked(i))
+                        anim.flow(size_t(i));
+            }
+            check.mark("anim flow");
+            ui::SetItemTooltip("The object goes through the key with one speed. The ways to it and from it become your own curves.");
             ui::EndCombo();
         }
         check.mark("anim way");

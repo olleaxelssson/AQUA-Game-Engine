@@ -54,7 +54,7 @@ These choices are for you, not for the project. The files `Studio.theme`, `Studi
 
 1. Select an object. Select **Tools → Animator** and click **Animate**. This makes an `.anim` file in the folder `Animations` and adds the component Animator.
 2. Click the ruler to set the time. **Recording** is on, so each change in the 3D view with Move, Rotate or Scale makes a key at that time.
-3. Drag a key to change its time. Click it to type its values, or to select how it goes to the next key: smooth, straight, a jump at the next key, a slow start, a slow end, a little too far and back, a bounce, or your own curve. For **Own curve**, drag the two blue points. Right-click the list to open the curve again.
+3. Drag a key to change its time. Click it to type its values, or to select how it goes to the next key: smooth, straight, a jump at the next key, a slow start, a slow end, a little too far and back, a bounce, or your own curve. For **Own curve**, drag the two blue points. Right-click the list to open the curve again. With **Smooth** the object stops at each key. To go through a key with one speed, select **Do not stop at this key** in the same list. It makes your own curves on both sides of the key.
 4. Click **Play** in the panel to look at it. Click **Recording** to stop recording. The object keeps its own place in the scene.
 
 - One file can move a group. Select an object inside the animated one: its keys go in the same file, and blue dots show the keys of the others. The file finds the objects by their names, so do not change a name after that.

@@ -27,6 +27,7 @@ struct Keyframes {
     struct Part;
     std::vector<Part> parts; // Of objects below it.
     std::vector<Key>& of(const std::string& path); // The keys of a part, which is new when it is missing. Empty: keys.
+    void flow(size_t key); // The motion goes through this key and does not stop there. The ways to it and from it become curves.
     Key sample(float time) const; // Before the first key and after the last one it stands still.
     Transform pose(const Transform& home, float time) const;
     // Changes the key at this time, or adds one, so that the object is at `pose` then. Returns its place in the list.

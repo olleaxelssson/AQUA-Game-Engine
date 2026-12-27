@@ -42,6 +42,48 @@ std::vector<Keyframes::Key>& Keyframes::of(const std::string& path) {
         it = parts.insert(it, {path, {length}});
     return it->keys.keys;
 }
+// From o2, CalculateEllipseTangent and CurvesEditor::SmoothKey, MIT License, Copyright (c) 2020 Zenkovich Andrey. See Docs/Borrowed-code.md.
+// Changed: the curve is the way that the object has gone, and a handle never goes past the next key. x is time, y is that way.
+static Vec3 ellipseTangent(Vec3 begin, Vec3 middle, Vec3 end) {
+    const Vec3 axis = end - begin;
+    const float axisLength = length(axis);
+    const Vec3 axisNorm = axis * (1 / axisLength), perpendicular{-axisNorm.y, axisNorm.x, 0}, centerToMiddle = middle - (begin + end) * .5f;
+    const float xFromCenter = dot(axisNorm, middle - begin) - axisLength * .5f, ssq = axisLength * axisLength * .25f - xFromCenter * xFromCenter;
+    const float circleY = ssq > 0 ? std::sqrt(ssq) : .00001f;
+    const Vec3 toCirclePoint = axisNorm * xFromCenter + perpendicular * circleY, circleTangent = unit(Vec3{toCirclePoint.y, -toCirclePoint.x, 0});
+    return unit(axisNorm * dot(axisNorm, circleTangent) + perpendicular * (dot(perpendicular, circleTangent) * dot(perpendicular, centerToMiddle) / circleY));
+}
+void Keyframes::flow(size_t place) {
+    constexpr float autoSmoothCoef = .5f;
+    const auto way = [&](size_t from) { // To the next key.
+        const Key &a = keys[from], &b = keys[from + 1];
+        return Vec3{b.time - a.time, engine::length(b.move - a.move) + engine::length(b.turn - a.turn) + engine::length(b.scale - a.scale), 0};
+    };
+    const bool first = !place, last = place + 1 >= keys.size();
+    if (last && first)
+        return;
+    const Vec3 before = first ? Vec3{} : way(place - 1), after = last ? Vec3{} : way(place);
+    Vec3 support = (first ? after : before) * autoSmoothCoef;
+    if (!first && !last)
+        support = ellipseTangent(before * -1, {}, after) * (std::min(engine::length(before), engine::length(after)) * autoSmoothCoef);
+    if ((!first && before.y < 1e-5f) || (!last && after.y < 1e-5f)) // It stands still there.
+        support = {std::min(first ? after.x : before.x, last ? before.x : after.x) * autoSmoothCoef, 0, 0};
+    const auto put = [&](Key& key, size_t handle, Vec3 whole) {
+        if (key.way == Way::Hold || whole.y < 1e-5f)
+            return;
+        if (key.way != Way::Curve) { // As the way was, for the end that stays.
+            constexpr float a = 1 / 3.f, b = 2 / 3.f;
+            key.curve = key.way == Way::Straight ? std::array{a, a, b, b} : key.way == Way::In ? std::array{a, 0.f, b, a} : key.way == Way::Out ? std::array{a, b, b, 1.f} : std::array{a, 0.f, b, 1.f};
+            key.way = Way::Curve;
+        }
+        const Vec3 part = support * std::min({1.f, whole.x / support.x, support.y > 0 ? whole.y / support.y : 1.f});
+        key.curve[handle] = handle ? 1 - part.x / whole.x : part.x / whole.x, key.curve[handle + 1] = handle ? 1 - part.y / whole.y : part.y / whole.y;
+    };
+    if (!first)
+        put(keys[place - 1], 2, before);
+    if (!last)
+        put(keys[place], 0, after);
+}
 Keyframes::Key Keyframes::sample(float time) const {
     if (keys.empty())
         return {time};

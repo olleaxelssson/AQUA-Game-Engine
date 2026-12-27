@@ -35,6 +35,7 @@ Wait-Runs @(
     Start-Aqua lost '--hub' -Folder "$root/lost" -Clicks 'leave hub|Recover|Save'
     Start-Aqua gone '--hub' -Folder "$root/gone" -Clicks 'right:project:Examples|delete project|delete project folder'
     Start-Aqua keys @lift -Commands 'select Wall' -Clicks 'tools|animator|anim key 1|ctrl:anim key 2|key:ctrl+C|anim ruler|key:ctrl+V|slide:anim key 4'
+    Start-Aqua flow @lift -Commands 'select Wall' -Clicks 'tools|animator|anim key 1|anim way|anim flow|Save'
     Start-Aqua own @lift -Commands 'select Wall' -Clicks 'tools|animator|anim own|anim key 0|ctrl:anim key 1|anim delete|Save'
     Start-Aqua snapped @particles -Commands 'select Anvil','focus' -Clicks 'Move|snap|slide:gizmo|Save'
     Start-Aqua grid @particles -Commands 'select Anvil','focus' -Clicks 'ctrl:value x|type:0.1|ctrl:value z|type:4.1|Move|snap|snap settings|snap grid|Move|slide:gizmo|Save'
@@ -70,6 +71,8 @@ function Get-Row($run,$name){
     $Matches[1] -split ' '
 }
 Assert-File "$root/shape/Game/round.sequence" 'fade 1 1$','fade 2 0 circle$'
+$flowing=@([regex]::Matches((Read-Text (Get-ChildItem "$root/flow/Game" -Recurse -Filter *.anim | Select-Object -First 1).FullName),'(?m) curve .*$')).Count
+if($flowing -ne 2){throw "Do not stop made $flowing curves in place of two"}
 function Get-Moved($run,$name){$a=Get-Row '' $name;$b=Get-Row $run $name;0..2 | ForEach-Object {[double]$b[$_]-[double]$a[$_]}}
 $by=Get-Moved snapped Anvil
 if(!($by | Where-Object {[Math]::Abs($_) -gt .2}) -or ($by | Where-Object {!(Test-Near ($_*4) ([Math]::Round($_*4)) .001)})){throw "The drag did not snap: $by"}
