@@ -123,6 +123,58 @@ std::string texture(const Gltf& g, const cgltf_texture_view& view) {
     }
     return g.file + "#image" + std::to_string(cgltf_image_index(g.data, image));
 }
+// Files from before 2022 can say how much a surface shines in a color, and not how much it is a metal.
+bool isOldKind(const cgltf_material& m) { return m.has_pbr_specular_glossiness && !m.has_pbr_metallic_roughness; }
+struct MetallicBaseColor {
+    Vec3 color;
+    float metallic;
+};
+constexpr float dielectric = .04f; // What all but metals reflect.
+// From Oxylus, SpecularGlossiness.cpp, Apache-2.0, (c) 2026 Hatrickek. Changed: other types. See Docs/Borrowed-code.md.
+float perceivedBrightness(Vec3 c) { return std::sqrt(dot({c.x * c.x, c.y * c.y, c.z * c.z}, {.299f, .587f, .114f})); }
+float solveMetallic(float diffuse, float specular, float oneMinusSpecularStrength) { // For the mix that gives this diffuse and specular.
+    if (specular < dielectric)
+        return 0;
+    const float a = dielectric, b = diffuse * oneMinusSpecularStrength / (1 - dielectric) + specular - 2 * dielectric, c = dielectric - specular;
+    return std::clamp((-b + std::sqrt(std::max(b * b - 4 * a * c, 0.f))) / (2 * a), 0.f, 1.f);
+}
+MetallicBaseColor toMetallicBaseColor(Vec3 diffuse, Vec3 specular) {
+    constexpr float epsilon = 1e-6f;
+    const float strength = 1 - std::max({specular.x, specular.y, specular.z});
+    const float metallic = solveMetallic(perceivedBrightness(diffuse), perceivedBrightness(specular), strength);
+    const float byDiffuse = strength / (1 - dielectric) / std::max(1 - metallic, epsilon), byMetal = 1 / std::max(metallic, epsilon), less = dielectric * (1 - metallic);
+    auto one = [&](float d, float s) { return std::max(std::lerp(d * byDiffuse, (s - less) * byMetal, metallic * metallic), 0.f); };
+    return {{one(diffuse.x, specular.x), one(diffuse.y, specular.y), one(diffuse.z, specular.z)}, metallic};
+}
+// The two pictures of such a material as those that AQUA uses: its color, or how rough and how metallic it is. As a TGA file.
+std::vector<uint8_t> converted(const Gltf& g, const cgltf_pbr_specular_glossiness& p, bool forColor) {
+    auto diffuse = readImage(texture(g, p.diffuse_texture)), shine = readImage(texture(g, p.specular_glossiness_texture)); // White without a picture.
+    const int width = std::max(diffuse.width, shine.width), height = std::max(diffuse.height, shine.height);
+    if (std::max(width, height) > 65535)
+        throw std::runtime_error("Image too large: " + g.file);
+    std::array<float, 256> linear;
+    for (int i = 0; i < 256; i++)
+        linear[size_t(i)] = i <= 10 ? float(i) / 255 / 12.92f : std::pow((float(i) / 255 + .055f) / 1.055f, 2.4f);
+    std::vector<uint8_t> out{0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, uint8_t(width), uint8_t(width >> 8), uint8_t(height), uint8_t(height >> 8), 32, 0x28};
+    const size_t start = out.size();
+    out.resize(start + size_t(width) * size_t(height) * 4);
+    auto byte = [](float v) { return uint8_t(std::clamp(v, 0.f, 1.f) * 255 + .5f); };
+    auto bright = [&](float v) { return byte(v <= .0031308f ? v * 12.92f : 1.055f * std::pow(v, 1 / 2.4f) - .055f); };
+    eachAtOnce(size_t(height), [&](size_t y) {
+        auto at = [&](const Image& image, size_t x) { return &image.pixels[(y * size_t(image.height) / size_t(height) * size_t(image.width) + x * size_t(image.width) / size_t(width)) * 4]; };
+        auto color = [&](const uint8_t* c, const float* by) { return Vec3{linear[c[0]] * by[0], linear[c[1]] * by[1], linear[c[2]] * by[2]}; };
+        for (size_t x = 0; x < size_t(width); x++) {
+            const auto *d = at(diffuse, x), *s = at(shine, x);
+            const auto made = toMetallicBaseColor(color(d, p.diffuse_factor), color(s, p.specular_factor));
+            auto* to = &out[start + (y * size_t(width) + x) * 4]; // Blue comes first.
+            if (forColor)
+                to[0] = bright(made.color.z), to[1] = bright(made.color.y), to[2] = bright(made.color.x), to[3] = d[3];
+            else
+                to[0] = byte(made.metallic), to[1] = byte(1 - float(s[3]) / 255 * p.glossiness_factor), to[2] = 255, to[3] = 255;
+        }
+    });
+    return out;
+}
 Color color(const float* c) { return {std::clamp(c[0], 0.f, 1.f), std::clamp(c[1], 0.f, 1.f), std::clamp(c[2], 0.f, 1.f)}; }
 Material material(const Gltf& g, const cgltf_material* m) {
     Material out;
@@ -137,6 +189,22 @@ Material material(const Gltf& g, const cgltf_material* m) {
         out.surface = texture(g, p.metallic_roughness_texture);
         if (m->alpha_mode == cgltf_alpha_mode_mask)
             out.cutout = std::clamp(m->alpha_cutoff / std::max(p.base_color_factor[3], .001f), 0.f, 1.f);
+    } else if (isOldKind(*m)) {
+        auto& p = m->pbr_specular_glossiness;
+        const Vec3 specular{p.specular_factor[0], p.specular_factor[1], p.specular_factor[2]};
+        const bool shine = !texture(g, p.specular_glossiness_texture).empty();
+        out.texture = texture(g, p.diffuse_texture);
+        if (shine || (!out.texture.empty() && perceivedBrightness(specular) >= dielectric)) { // Each point is another mix.
+            const auto id = std::to_string(cgltf_material_index(g.data, m));
+            out.texture = g.file + "#imagecolor" + id, out.surface = g.file + "#imagesurface" + id;
+            out.color = Color(1, 1, 1), out.metallic = out.roughness = 1;
+        } else {
+            const auto made = toMetallicBaseColor({p.diffuse_factor[0], p.diffuse_factor[1], p.diffuse_factor[2]}, specular);
+            out.color = color(&made.color.x), out.metallic = made.metallic;
+            out.roughness = std::clamp(1 - p.glossiness_factor, 0.f, 1.f);
+        }
+        if (m->alpha_mode == cgltf_alpha_mode_mask)
+            out.cutout = std::clamp(m->alpha_cutoff / std::max(p.diffuse_factor[3], .001f), 0.f, 1.f);
     }
     auto part = [](float v) { return std::clamp(v, 0.f, 1.f); };
     if (m->has_clearcoat)
@@ -453,13 +521,21 @@ std::vector<LitVertex> readGltfPrimitive(const std::string& key) {
 std::vector<std::string> gltfBuffers(const std::string& path) {
     auto g = open(path);
     std::vector<std::string> files;
+    auto add = [&](const char* uri) {
+        if (!uri || std::string_view(uri).substr(0, 5) == "data:")
+            return;
+        std::string name = uri;
+        cgltf_decode_uri(name.data());
+        name.resize(std::strlen(name.c_str()));
+        files.push_back(std::move(name));
+    };
     for (size_t i = 0; i < g->data->buffers_count; i++)
-        if (auto* uri = g->data->buffers[i].uri; uri && std::string_view(uri).substr(0, 5) != "data:") {
-            std::string name = uri;
-            cgltf_decode_uri(name.data());
-            name.resize(std::strlen(name.c_str()));
-            files.push_back(std::move(name));
-        }
+        add(g->data->buffers[i].uri);
+    for (size_t i = 0; i < g->data->materials_count; i++) // Pictures that are made from these.
+        if (auto& m = g->data->materials[i]; isOldKind(m))
+            for (auto* t : {m.pbr_specular_glossiness.diffuse_texture.texture, m.pbr_specular_glossiness.specular_glossiness_texture.texture})
+                if (t && t->image)
+                    add(t->image->uri);
     return files;
 }
 std::vector<std::string> gltfImageNames(const std::string& path) {
@@ -477,6 +553,12 @@ std::vector<std::string> gltfImageNames(const std::string& path) {
 std::vector<uint8_t> readGltfImage(const std::string& key) {
     auto [file, part] = split(key);
     unsigned i = 0;
+    if (const bool forColor = std::sscanf(part.c_str(), "imagecolor%u", &i) == 1; forColor || std::sscanf(part.c_str(), "imagesurface%u", &i) == 1) {
+        auto g = open(file);
+        if (i >= g->data->materials_count || !isOldKind(g->data->materials[i]))
+            throw std::runtime_error("glTF material reference out of range: " + key);
+        return converted(*g, g->data->materials[i].pbr_specular_glossiness, forColor);
+    }
     if (std::sscanf(part.c_str(), "image%u", &i) != 1)
         throw std::runtime_error("Invalid glTF image reference: " + key);
     auto g = open(file);

@@ -112,7 +112,7 @@ Image wholeBlocks(const Image& from) { // Up to 3 pixels wider and higher, as co
 std::string prepare(const std::string& key) {
     std::vector<uint8_t> source;
     const bool inModel = fileEnd(key) != key.size();
-    const auto name = !inModel ? nameOf(source = imageSource(key)) : kept("picture", key, [&](auto&) { return nameOf(source = imageSource(key)); });
+    const auto name = !inModel ? nameOf(source = imageSource(key)) : kept("picture", key, [&](auto& from) { return buffersOf(key, from), nameOf(source = imageSource(key)); });
     const auto file = keptAt(name);
     auto fits = [](const std::string& bytes) {
         Header h;

@@ -177,6 +177,8 @@ The numbers are in the `.meta` file beside it, so they go along when you move th
 
 Drop an `.fbx` file into the 3D view or Content, as a glTF file. Meshes, materials, pictures, bones and clips come along. It must be a binary file of version 7.1 to 7.7, as Blender and most stores make. Lights, cameras and face shapes of the file do not come along.
 
+Older glTF files say how much a material shines, and in which color, and not how much of a metal it is (`KHR_materials_pbrSpecularGlossiness`). AQUA changes these materials and their pictures to its own kind. The files stay as they are.
+
 ## Make an own surface
 
 1. Select an object, then **Tools → Surface** and **New surface**.

@@ -18,11 +18,11 @@ VorbisSound readVorbis(std::string_view file, size_t most); // An .ogg file. mos
 float noise(float x, float z, uint32_t seed); // 0 to 1, smooth. See terrain.cpp.
 std::vector<LitVertex> readGltfPrimitive(const std::string& key); // "<file>#mesh<M>.<P>", or "#pose<N>.<P>" at rest
 void computeTangents(std::vector<LitVertex>& triangles); // Where there are none.
-std::vector<std::string> gltfBuffers(const std::string& path);    // The files with its geometry, relative to it.
+std::vector<std::string> gltfBuffers(const std::string& path);    // The files with its geometry, and the pictures it converts. Relative to it.
 std::string glbFromFbx(const std::string& file); // The file as a GLB. Throws when it cannot be read.
 std::string glbFromBvh(const std::string& file); // The same.
 std::string glbOf(std::string json, const std::string& bin);
-std::vector<uint8_t> readGltfImage(const std::string& key);       // "<file>#image<I>"
+std::vector<uint8_t> readGltfImage(const std::string& key);       // "<file>#image<I>". "#imagecolor<M>" and "#imagesurface<M>": made for material M.
 std::vector<std::string> gltfImageNames(const std::string& path); // Empty for one without a name.
 // Where the file part of an asset key ends: at glTF's "#mesh", "#pose" or "#image", else at the end of the key.
 inline size_t fileEnd(const std::string& key) {

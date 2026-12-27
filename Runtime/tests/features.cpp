@@ -1621,6 +1621,52 @@ static void movingParts() { // A clip that moves a part of a machine: no skin an
     releaseImports(), fs::remove("lift.bin"), fs::remove("lift.gltf");
     CHECK(std::abs(first - 1) < .001f && std::abs(later - 2.5f) < .001f)
 }
+static void oldMaterials() { // glTF with specular and glossiness: a red metal beside dull gray, in pictures of two sizes. Then gold and plastic without one.
+    savePng({2, 1, {0, 0, 0, 255, 188, 188, 188, 100}}, "old diffuse.png");
+    savePng({4, 1, {231, 124, 89, 255, 231, 124, 89, 255, 56, 56, 56, 51, 56, 56, 56, 51}}, "old shine.png"); // Red: .8, .2, .1.
+    write("old.bin", bytesOf<float>({0, 0, 0, 1, 0, 0, 0, 1, 0}));
+    write("old.gltf", R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],"buffers":[{"uri":"old.bin","byteLength":36}],"bufferViews":[{"buffer":0,"byteLength":36}],
+"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]}],"extensionsUsed":["KHR_materials_pbrSpecularGlossiness"],
+"images":[{"uri":"old%20diffuse.png"},{"uri":"old%20shine.png"}],"textures":[{"source":0},{"source":1}],"materials":[
+{"alphaMode":"MASK","extensions":{"KHR_materials_pbrSpecularGlossiness":{"diffuseTexture":{"index":0},"specularGlossinessTexture":{"index":1}}}},
+{"extensions":{"KHR_materials_pbrSpecularGlossiness":{"diffuseFactor":[0,0,0,1],"specularFactor":[1,0.77,0.34],"glossinessFactor":0.8}}},
+{"extensions":{"KHR_materials_pbrSpecularGlossiness":{"diffuseTexture":{"index":0},"specularFactor":[0.03,0.03,0.03],"glossinessFactor":0.25}}},
+{"pbrMetallicRoughness":{"metallicFactor":0.5},"extensions":{"KHR_materials_pbrSpecularGlossiness":{"glossinessFactor":0.25}}}],
+"meshes":[{"primitives":[{"attributes":{"POSITION":0},"material":0},{"attributes":{"POSITION":0},"material":1},{"attributes":{"POSITION":0},"material":2},{"attributes":{"POSITION":0},"material":3}]}]})");
+    std::vector<Material> all;
+    for (auto& o : importGltf("old.gltf"))
+        if (!o.model.empty())
+            all.push_back(o.material);
+    CHECK(all.size() == 4 && all[0].cutout == .5f)
+    const auto color = readImage(all[0].texture), surface = readImage(all[0].surface);
+    CHECK(color.width == 4 && color.height == 1 && surface.width == 4)
+    auto is = [](const Image& i, size_t x, std::array<int, 4> want) {
+        std::cout << "a point of an old material: " << int(i.pixels[x * 4]) << " " << int(i.pixels[x * 4 + 1]) << " " << int(i.pixels[x * 4 + 2]) << " " << int(i.pixels[x * 4 + 3]) << "\n";
+        for (size_t k = 0; k < 4; k++)
+            if (std::abs(i.pixels[x * 4 + k] - want[k]) > 2)
+                return false;
+        return true;
+    };
+    CHECK(is(color, 1, {231, 124, 89, 255}) && is(surface, 1, {255, 0, 255, 255})) // Smooth metal.
+    CHECK(is(color, 3, {188, 188, 188, 100}) && is(surface, 3, {255, 204, 0, 255})) // Rough, and no metal.
+    CHECK(all[1].metallic > .99f && std::abs(all[1].color.g - .77f) < .01f && std::abs(all[1].roughness - .2f) < .001f && all[1].texture.empty())
+    CHECK(all[2].metallic == 0 && all[2].texture == "old diffuse.png" && all[2].surface.empty() && all[2].roughness == .75f)
+    CHECK(all[3].metallic == .5f && all[3].roughness == 1) // The file has the new kind too.
+    const auto game = freshFolder("old-game");
+    Level l{.objects = importGltf("old.gltf")};
+    packLevel(l, game);
+    size_t found = 0;
+    for (auto& o : Level::load(game / "game.level").objects)
+        if (o.material.texture.find("#imagecolor0") != std::string::npos) {
+            found++;
+            CHECK(is(readImage(o.material.texture), 1, {231, 124, 89, 255})) // Its pictures went along.
+        }
+    CHECK(found == 1)
+    releaseImports();
+    for (auto name : {"old.gltf", "old.bin", "old diffuse.png", "old shine.png"})
+        fs::remove(name);
+    fs::remove_all(game);
+}
 static void bones() { // Six bones move each corner. The four strongest stay, and make one together.
     std::string bin = bytesOf<float>({0, 0, 0, 1, 0, 0, 0, 1, 0});
     for (auto& set : {bytesOf<uint8_t>({0, 1, 2, 3}), bytesOf<uint8_t>({4, 5, 0, 0}), bytesOf<float>({.05f, .1f, .2f, .05f}), bytesOf<float>({.4f, .2f, 0, 0})})
@@ -4744,7 +4790,7 @@ int main(int argc, char** argv) { // The assets, then the names of the tests to 
         {"waterClothAndWheels", waterClothAndWheels}, {"viewsAndLooks", viewsAndLooks}, {"physicsMaterials", physicsMaterials},
         {"detailGroups", detailGroups}, {"particles", particles}, {"configurableJoints", configurableJoints}, {"ragdoll", [&] { ragdoll(assets); }},
         {"screens", screens}, {"speech", speech}, {"navigation", navigation}, {"leaps", leaps}, {"timeTrial", timeTrial}, {"brains", brains}, {"together", together}, {"scatters", scatters},
-        {"copyNames", copyNames}, {"colors", colors}, {"stlFiles", stlFiles}, {"sums", sums}, {"searching", searching}, {"cameras", cameras}, {"movies", movies}, {"fields", fields}, {"matches", matches}, {"matchFar", matchFar}, {"stories", stories}, {"words", words}, {"growth", growth},
+        {"oldMaterials", oldMaterials}, {"copyNames", copyNames}, {"colors", colors}, {"stlFiles", stlFiles}, {"sums", sums}, {"searching", searching}, {"cameras", cameras}, {"movies", movies}, {"fields", fields}, {"matches", matches}, {"matchFar", matchFar}, {"stories", stories}, {"words", words}, {"growth", growth},
         {"bones", bones}, {"movingParts", movingParts}, {"flatLevels", flatLevels}, {"drawnBodies", drawnBodies}, {"swings", swings}, {"tiledMaps", tiledMaps}, {"flatGames", [&] { flatGames(assets); }},
         {"inspection", inspection}, {"variables", variables}, {"solidParts", solidParts}, {"handShapes", handShapes}, {"voxels", voxels}, {"followers", [&] { followers(assets); }}});
 }

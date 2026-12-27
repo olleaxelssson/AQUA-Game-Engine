@@ -46,6 +46,7 @@ The best code of 100 open engines that the license permits, one commit for each.
 - **51 Echo.** A short press of a key or button counts also when the game is slow. Own code, after the event queue of Echo.
 - **52 StereoKit.** Import of STL models. Copied from `modelfmt_stl_binary_flat` and `modelfmt_stl_text_flat`.
 - **53 olcPixelGameEngine.** Camera2D can stay until the object leaves a box, or go screen by screen. The rules are copied. The screens below 0 were wrong in the original and are right here.
+- **59 Oxylus.** glTF files with old materials (`KHR_materials_pbrSpecularGlossiness`) come in with their colors, metal and pictures, and no longer in white. Copied from `SpecularGlossiness.cpp` (Apache-2.0, changed).
 - **61 Radium.** **Round** in Edit shape makes a shape by hand rounder with Catmull-Clark subdivision. The rules for faces, edges and corners are copied.
 - **64 Doriax.** `slump <passes> <degrees>` and **Let it slide** in the Terrain window: soil slides down slopes that are too steep. Copied from `TerrainErosion::thermal`.
 - **68 pbrt-v4.** The light in rooms is made in half the time (4.9 s to 2.3 s in a room with 4,608 points), with the same result. The split of the tree is copied.

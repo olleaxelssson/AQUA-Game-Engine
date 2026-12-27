@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 39 copied, 4 design only, 14 open, 43 skipped.
+**Now.** 40 copied, 4 design only, 13 open, 43 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -68,7 +68,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 56 | [Supernova Engine](https://github.com/skaarj1989/SupernovaEngine) | `ed04baf18e` | Skipped |
 | 57 | [RavEngine](https://github.com/RavEngine/RavEngine) | `f5853bcb50` | Skipped |
 | 58 | [Pragma](https://github.com/Silverlan/pragma) | `5f6ba22452` | Skipped |
-| 59 | [Oxylus](https://github.com/oxylusengine/Oxylus) | `a422ecb7c4` | Open |
+| 59 | [Oxylus](https://github.com/oxylusengine/Oxylus) | `a422ecb7c4` | Copied, changed |
 | 60 | [Viry3D](https://github.com/stackos/Viry3D) | `a57638c4b8` | Skipped |
 | 61 | [Radium Engine](https://github.com/STORM-IRIT/Radium-Engine) | `90a82818d2` | Copied, changed |
 | 62 | [pmtech](https://github.com/polymonster/pmtech) | `1c4d681083` | Skipped |
@@ -793,6 +793,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Test.** `FeatureTests` `limbs`: a file with turns about two axes in the order Z, X, Y moves the leg of the example character to the right direction within 0.01, its hips go as far as the legs are long, and the clip starts at the place of the character. A file that promises 9,000,000 frames is refused. In the editor `borrow kick.bvh` gave the clip. Not tried: a long recording from a real studio. The tests ran on the tree with all changes of this batch, not on each commit.
 
+**Commits.** `767edf1`
+
 ### 41 · Isetta Engine
 
 [Isetta-Team/Isetta-Engine](https://github.com/Isetta-Team/Isetta-Engine/tree/9f9bd0a2785ee7d944c4e251127ff57970f25754) at `9f9bd0a2785ee7d944c4e251127ff57970f25754`.
@@ -1095,7 +1097,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [oxylusengine/Oxylus](https://github.com/oxylusengine/Oxylus/tree/a422ecb7c4dadb4f64c67c81c004d31b210a12d6) at `a422ecb7c4dadb4f64c67c81c004d31b210a12d6`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** Apache-2.0, (c) 2026 Hatrickek. No NOTICE file, and no header in the source file. The comment at the code says that it was changed.
+
+**Read.** `SpecularGlossiness.cpp` (all), `VertexSnap.cpp`, `RuntimeConsole.cpp`, `terrain_generate` shader, `Cinematic`.
+
+**Taken.** The change of old glTF materials with specular and glossiness to base color, metal and roughness, for single values and for each point of the pictures: `toMetallicBaseColor` and `converted` in `Runtime/src/gltf.cpp`. Before, such a model came in white and dull. A file that also has the newer values stays as it was.
+
+**Left out.** Vertex snapping, the console, the terrain and the cinematics: AQUA has its own.
+
+**Test.** `FeatureTests` `oldMaterials`: a red metal and a dull gray in two pictures of other sizes come back within 2 of 255, gold without a picture gets metal 1, plastic with a picture keeps that picture, and an exported game takes the source pictures along. The time for large pictures was not measured; the result is kept after the first time. The tests ran on the tree with all changes of this batch, not on each commit.
 
 ### 60 · Viry3D
 
