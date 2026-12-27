@@ -4636,6 +4636,18 @@ static void stlFiles() {
     }
     CHECK(previewLevel(root / "words.stl").objects.size() == 1 && assetFolder("a.STL") == "Models")
 }
+static void copyNames() {
+    Level level;
+    level.objects.resize(3);
+    level.objects[0].name = "Box", level.objects[1].name = "Box (2)", level.objects[2].name = "Tree copy (x)";
+    auto clone = [&](std::vector<int> from) {
+        const auto made = duplicateObjects(level, from);
+        nameCopies(level, made);
+        return level.objects[size_t(made.back())].name;
+    };
+    CHECK(clone({0}) == "Box copy" && clone({0}) == "Box copy (1)" && clone({3}) == "Box copy (2)" && clone({4}) == "Box copy (3)")
+    CHECK(clone({1}) == "Box (2) copy" && clone({0, 0, 1}) == "Box (2) copy (1)" && level.objects[size_t(level.objects.size() - 2)].name == "Box copy (4)")
+}
 static void colors() {
     CHECK(readColor("tomato") == 0xff6347u && readColor("DarkSlateGray") == 0x2f4f4fu && readColor("black") == 0u)
     CHECK(readColor("#15BDD2") == 0x15bdd2u && readColor("#f80") == 0xff8800u && readColor("#000") == 0u)
@@ -4662,7 +4674,7 @@ int main(int argc, char** argv) { // The assets, then the names of the tests to 
         {"waterClothAndWheels", waterClothAndWheels}, {"viewsAndLooks", viewsAndLooks}, {"physicsMaterials", physicsMaterials},
         {"detailGroups", detailGroups}, {"particles", particles}, {"configurableJoints", configurableJoints}, {"ragdoll", [&] { ragdoll(assets); }},
         {"screens", screens}, {"speech", speech}, {"navigation", navigation}, {"leaps", leaps}, {"timeTrial", timeTrial}, {"brains", brains}, {"together", together}, {"scatters", scatters},
-        {"colors", colors}, {"stlFiles", stlFiles}, {"sums", sums}, {"searching", searching}, {"cameras", cameras}, {"movies", movies}, {"fields", fields}, {"matches", matches}, {"matchFar", matchFar}, {"stories", stories}, {"words", words}, {"growth", growth},
+        {"copyNames", copyNames}, {"colors", colors}, {"stlFiles", stlFiles}, {"sums", sums}, {"searching", searching}, {"cameras", cameras}, {"movies", movies}, {"fields", fields}, {"matches", matches}, {"matchFar", matchFar}, {"stories", stories}, {"words", words}, {"growth", growth},
         {"bones", bones}, {"movingParts", movingParts}, {"flatLevels", flatLevels}, {"drawnBodies", drawnBodies}, {"swings", swings}, {"tiledMaps", tiledMaps}, {"flatGames", [&] { flatGames(assets); }},
         {"inspection", inspection}, {"variables", variables}, {"solidParts", solidParts}, {"handShapes", handShapes}, {"voxels", voxels}, {"followers", [&] { followers(assets); }}});
 }

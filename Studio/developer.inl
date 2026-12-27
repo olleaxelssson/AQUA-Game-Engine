@@ -859,6 +859,7 @@
         auto all = selection;
         for (int k = 1; k <= copies; k++) {
             auto made = duplicateObjects(next, chosen());
+            nameCopies(next, made);
             Matrix move = Transform{step * float(k)}.matrix();
             transformObjects(next, made, move);
             all.insert(made.begin(), made.end());

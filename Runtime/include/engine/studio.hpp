@@ -571,6 +571,7 @@ int removeInvalidJoints(Level& level);
 void mapFiles(Level& level, const std::function<std::string(const std::filesystem::path&)>& fn);
 // Appends copies. A copied child of a copied parent links to the parent's copy. Returns the copies' indices.
 std::vector<int> duplicateObjects(Level& level, const std::vector<int>& objects);
+void nameCopies(Level& level, const std::vector<int>& copies); // The new ones of duplicateObjects: "Box copy", then "Box copy (1)", so that each has a name of its own.
 std::vector<int> familyOf(const Level& level, int root); // The object and all below it, in rising order.
 // Prefabs are level files with one root (index 0) and its descendants. savePrefab writes objects[root] and
 // its descendants, with the root at the origin and no prefab link of its own. A prefab inside it stays linked in the file: a change of that file

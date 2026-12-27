@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 29 copied, 3 design only, 24 open, 44 skipped.
+**Now.** 30 copied, 3 design only, 23 open, 44 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -23,7 +23,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 11 | [Godot](https://github.com/godotengine/godot) | `1d0a6fe97e` | Copied, changed |
 | 12 | [Piccolo](https://github.com/BoomingTech/Piccolo) | `f5053707fe` | Skipped |
 | 13 | [MxEngine](https://github.com/ASC-Community/MxEngine) | `599eb5f4e5` | Skipped |
-| 14 | [Overload](https://github.com/Overload-Technologies/Overload) | `26efaa5dc9` | Open |
+| 14 | [Overload](https://github.com/Overload-Technologies/Overload) | `26efaa5dc9` | Copied, changed |
 | 15 | [Torque 2D](https://github.com/GarageGames/Torque2D) | `72c8891f19` | Copied, changed |
 | 16 | [Cocos2d-x](https://github.com/cocos2d/cocos2d-x) | `7a5282a301` | Copied, changed |
 | 17 | [Axmol](https://github.com/axmolengine/axmol) | `bed2d3554b` | Copied, changed |
@@ -331,7 +331,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [Overload-Technologies/Overload](https://github.com/Overload-Technologies/Overload/tree/26efaa5dc92b09195913edb4a2cb0e3cb8783f59) at `26efaa5dc92b09195913edb4a2cb0e3cb8783f59`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** MIT, (c) 2020 Overload Tech. The file has only this notice.
+
+**Read.** `OvTools/Utils/String.cpp`, `OvTools/Utils/SystemCalls.cpp`, `OvEditor/Core/EditorActions.cpp` (`FindDuplicatedActorUniqueName`, `DuplicateActor`), `Core/CameraController.cpp`, `Core/GizmoBehaviour.cpp`, `Panels/Hierarchy.cpp`, `ItemPicker.cpp`, `AssetBrowser.cpp`, `Inspector.cpp`, `Console.cpp`, `Rendering/GridRenderPass.cpp`.
+
+**Taken.** `String::GenerateUnique`, for Clone and Repeat. AQUA gave **Box copy copy** to a copy of a copy, and Repeat gave one name to all copies, so commands that take a name found only the first. Now: **Box copy**, **Box copy (1)**.
+
+**Left out.** The icon of an exported program: AQUA sets it already. The camera and the gizmo: AQUA has ImGuizmo, viewpoints and focus. A picker with a search: AQUA has one.
+
+**Test.** `FeatureTests` `copyNames`: copies, copies of copies, names with a number of their own, and several at once. Objects that the Place tool puts down keep one name, as that tool finds them by it.
 
 ### 15 · Torque 2D
 
@@ -826,6 +836,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 **Left out.** The log with a search and levels: AQUA has it. Watching files, languages and settings: AQUA has them.
 
 **Test.** `TestEdits.ps1`, runs `near` and `far`: with 100 objects, a drag to the lower edge ends in O21, and one that waits there ends in O27, which was out of view.
+
+**Commits.** `3ed358b`
 
 ### 50 · MoerEngine
 

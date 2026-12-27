@@ -980,6 +980,7 @@ struct Studio : host::App {
         auto next = level;
         auto ids = chosen();
         auto copies = duplicateObjects(next, ids);
+        nameCopies(next, copies);
         for (int c : copies)
             if (next.objects[c].parent < int(level.objects.size())) // Copies under a copied parent follow it.
                 next.objects[c].transform.position.x += 1.2f;

@@ -391,4 +391,30 @@ std::vector<int> duplicateObjects(Level& level, const std::vector<int>& objects)
         mapReferences(level.objects[c], [&](int k) { return copyOf[k] >= 0 ? copyOf[k] : k; });
     return copies;
 }
+// From Overload, OvTools::Utils::String::GenerateUnique (OvTools/Utils/String.cpp), MIT, (c) 2020 Overload Tech.
+// See Docs/Borrowed-code.md.
+static std::string uniqueName(const std::string& source, const std::unordered_set<std::string>& taken) {
+    auto stem = source;
+    size_t counter = 1;
+    if (const auto open = source.rfind(" ("); open != source.npos && source.ends_with(')')) {
+        const auto between = source.substr(open + 2, source.size() - open - 3);
+        if (!between.empty() && between.size() < 9 && between.find_first_not_of("0123456789") == between.npos)
+            counter = std::stoul(between), stem = source.substr(0, open);
+    }
+    auto result = stem;
+    while (taken.contains(result))
+        result = std::format("{} ({})", stem, counter++);
+    return result;
+}
+void nameCopies(Level& level, const std::vector<int>& copies) {
+    std::unordered_set<std::string> taken;
+    for (int i = 0; i < (copies.empty() ? 0 : copies.front()); i++)
+        taken.insert(level.objects[size_t(i)].name);
+    for (int i : copies) {
+        auto& name = level.objects.at(size_t(i)).name;
+        const auto from = name.substr(0, name.size() - std::string_view(" copy").size()); // A copy of a copy counts on.
+        const bool again = from.ends_with(" copy") || (from.ends_with(')') && from.find(" copy (") != from.npos);
+        taken.insert(name = uniqueName(again ? from : name, taken));
+    }
+}
 } // namespace engine
