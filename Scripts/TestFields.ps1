@@ -25,6 +25,7 @@ Wait-Runs @(
     Start-Aqua high @room -Clicks 'row:0|ctrl:row:1|ctrl:row:2|arrange|high Y|Save|Save'
     Start-Aqua gaps @room -Clicks 'row:0|ctrl:row:1|ctrl:row:2|arrange|gaps X|Save|Save'
     Start-Aqua tips @room -Clicks "$line|text:paren|tip parent|text:Bi|tip Big|type:|Save" -Commands 'select "Far box"'
+    Start-Aqua begun @room -Clicks "$line|type:help|text:select Big|key:Down|key:Up|key:Down|type:|type:delete|Save"
     Start-Aqua tab @room -Clicks "$line|text:select far|key:Tab|type:|type:delete|Save"
 )
 function Get-Object($run,$name){ # Its numbers in the file: place, turn, size, color, metal, roughness, body, mass, friction, bounce, visible, shadow, parent.
@@ -55,5 +56,6 @@ foreach($side in @{run='low';y=.5,1,.5},@{run='high';y=1.5,1,1.5}){
 $x=foreach($name in 'Far box','Small','Big'){(Get-Object gaps $name)[0]}
 if(0..2 | Where-Object {!(Test-Near $x[$_] (-4,-.75,3)[$_] .001)}){throw "The gaps are not equal: $x"}
 if((Get-Object tips 'Far box')[20] -lt 0){throw 'The offered words did not make the command'}
+if((Read-Text "$root/begun/Game/Levels/Room.level") -match '"Big"'){throw 'Down did not give back the line that was begun'}
 if((Read-Text "$root/tab/Game/Levels/Room.level") -match 'Far box'){throw 'Tab did not complete a name with a space'}
 'Fields passed'

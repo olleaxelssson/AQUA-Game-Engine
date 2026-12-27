@@ -18,7 +18,7 @@ struct EditorCheck {
     int clearedAt = 0, stage = 0;
     bool won = false, stopBig = false; // stopBig: end the component check in the big view.
     bool enabled = false, hub = false; // hub: the project hub schedule instead of the editor one.
-    std::vector<std::string> steps; // From --clicks a|b|c: the marks to click, ten frames apart. "slide:<mark>" drags to the right, "type:<text>" types and presses Enter, "text:<text>" only types, "right:<mark>" clicks the right button, "ctrl:<mark>" clicks with Ctrl, "key:Tab", "key:E", "key:ctrl+C" and "key:shift+H" press that key, "box:x,y,x,y" drags from one point to another and "line:<mark>><mark>" from one mark to another, "drag:<mark>><mark>" the same without letting go, "held:<mark>" stays there with the button down, "corner:<mark>><mark>" the same with V, "close window" does what the X of the window does.
+    std::vector<std::string> steps; // From --clicks a|b|c: the marks to click, ten frames apart. "slide:<mark>" drags to the right, "type:<text>" types and presses Enter, "text:<text>" only types, "right:<mark>" clicks the right button, "ctrl:<mark>" clicks with Ctrl, "key:Tab", "key:Up", "key:Down", "key:E", "key:ctrl+C" and "key:shift+H" press that key, "box:x,y,x,y" drags from one point to another and "line:<mark>><mark>" from one mark to another, "drag:<mark>><mark>" the same without letting go, "held:<mark>" stays there with the button down, "corner:<mark>><mark>" the same with V, "close window" does what the X of the window does.
     std::string log = "ui.log";
     std::map<std::string, ImVec2> where; // Centre of each marked widget in the last frame it was drawn.
     std::string wanted; // The mark of the next step, which comes into view.
@@ -67,10 +67,10 @@ struct EditorCheck {
                     host::typeLetter(1, ch);
                 }
             host::setKey(host::Key::Return, 0, s[1] == 'y' && t == 5);
-        } else if (s.starts_with("key:")) { // A letter, with ctrl+ or shift+, or Tab.
+        } else if (s.starts_with("key:")) { // A letter, with ctrl+ or shift+, or Tab, Up or Down.
             const auto mods = s.starts_with("key:ctrl+") ? ctrl : s.starts_with("key:shift+") ? shift : uint8_t(0);
             const bool down = t > 0 && t < (mods ? 3 : 5);
-            host::setKey(s == "key:Tab" ? host::Key::Tab : host::Key::Enum(host::Key::KeyA + (s.back() - 'A')), down ? mods : uint8_t(0), down);
+            host::setKey(s == "key:Tab" ? host::Key::Tab : s == "key:Up" ? host::Key::Up : s == "key:Down" ? host::Key::Down : host::Key::Enum(host::Key::KeyA + (s.back() - 'A')), down ? mods : uint8_t(0), down);
         } else if (int a, b, c, d; std::sscanf(s.c_str(), "box:%d,%d,%d,%d", &a, &b, &c, &d) == 4) { // The left button, from one point to another.
             const int part = std::clamp(t - 2, 0, 4);
             m.x = a + (c - a) * part / 4, m.y = b + (d - b) * part / 4;

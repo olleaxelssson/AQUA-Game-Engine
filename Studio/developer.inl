@@ -958,6 +958,7 @@
     // --- Command line.
     std::vector<std::string> typed; // Newest last.
     int recall = -1;
+    std::string begun; // The line before Up.
     char commandText[512]{};
     size_t cleared = 0; // Log lines hidden by "clear".
     bool focusCommand = false, commandTail = false;
@@ -2121,12 +2122,16 @@
             data->InsertChars(0, text.c_str());
         };
         if (data->EventFlag == ImGuiInputTextFlags_CallbackHistory && !s.typed.empty()) {
-            int last = int(s.typed.size()) - 1;
-            if (data->EventKey == ImGuiKey_UpArrow)
+            // From ETEngine, DebugConsole::TextCallback, MIT License, Copyright (c) 2020 Leah Lindner. See Docs/Borrowed-code.md.
+            const int last = int(s.typed.size()) - 1, before = s.recall;
+            if (data->EventKey == ImGuiKey_UpArrow) {
+                if (s.recall < 0)
+                    s.begun.assign(data->Buf, size_t(data->BufTextLen));
                 s.recall = s.recall < 0 ? last : std::max(0, s.recall - 1);
-            else if (s.recall >= 0)
+            } else if (s.recall >= 0)
                 s.recall = s.recall == last ? -1 : s.recall + 1;
-            put(s.recall < 0 ? "" : s.typed[s.recall]);
+            if (s.recall != before)
+                put(s.recall < 0 ? s.begun : s.typed[size_t(s.recall)]);
         } else if (data->EventFlag == ImGuiInputTextFlags_CallbackCompletion) {
             std::string start(data->Buf, data->BufTextLen), common;
             if (start.find(' ') != std::string::npos) { // A word that the command takes. The list shows them.

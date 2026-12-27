@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 56 copied, 5 design only, 1 open, 38 skipped.
+**Now.** 57 copied, 5 design only, 38 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -109,7 +109,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 97 | [Explosion Engine](https://github.com/ExplosionEngine/Explosion) | `23cb10847d` | Design only |
 | 98 | [Eagle](https://github.com/IceLuna/Eagle) | `159c91a32b` | Skipped |
 | 99 | [GlistEngine](https://github.com/GlistEngine/GlistEngine) | `437d9c090d` | Copied, changed |
-| 100 | [ETEngine](https://github.com/Illation/ETEngine) | `8a51e77a59` | Open |
+| 100 | [ETEngine](https://github.com/Illation/ETEngine) | `8a51e77a59` | Copied, changed |
 
 ## The entries
 
@@ -1657,6 +1657,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Test.** `FeatureTests` `springyKeys`: it passes the place five times or more, at most 0.4 too far, and ends there; the word comes back from the file.
 
+**Commits.** `5608641`
+
 ### 91 · Termina
 
 [AmelieHeinrich/Termina](https://github.com/AmelieHeinrich/Termina/tree/c3b9efec9481fd2c76e5c5d0a477859de6279ad0) at `c3b9efec9481fd2c76e5c5d0a477859de6279ad0`.
@@ -1807,4 +1809,14 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [Illation/ETEngine](https://github.com/Illation/ETEngine/tree/8a51e77a59cdeef216d4b6c41e4b882677db9596) at `8a51e77a59cdeef216d4b6c41e4b882677db9596`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** MIT, (c) 2020 Leah Lindner.
+
+**Read.** `Engine/source/EtRuntime/Debug/DebugConsole.cpp` (`TextCallback`), `EtGUI/Fonts/FontEffects.cpp`. `Path.cpp`, `TickManager.cpp`, `Triangulator.cpp`, `EditorToolNode.cpp` and `ToolHierachyHandle.cpp` were fetched and not read closely.
+
+**Taken.** The history of `TextCallback`: it keeps the line that was begun, and changes the text only when the place in the list changed. In the command line of AQUA, Up and then Down lost the line, and Down alone emptied it.
+
+**Left out.** The outline and the glow of letters: they need fonts with distances, which AQUA has not. The completion with Tab: AQUA has it.
+
+**Test.** `TestFields.ps1`, run `begun`: a line is begun, Down, Up and Down follow, and the line still selects its object. The run was not tried with the old code.
