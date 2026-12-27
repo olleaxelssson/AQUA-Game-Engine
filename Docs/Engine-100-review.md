@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 43 copied, 4 design only, 10 open, 43 skipped.
+**Now.** 44 copied, 4 design only, 10 open, 42 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -91,7 +91,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 79 | [Solar2D](https://github.com/coronalabs/corona) | `46c564b598` | Open |
 | 80 | [Simple Render Engine](https://github.com/mortennobel/SimpleRenderEngine) | `fb00a04cb3` | Skipped |
 | 81 | [Lugdunum](https://github.com/Lugdunum3D/Lugdunum) | `f40d85998b` | Skipped |
-| 82 | [Drag[en]gine](https://github.com/LordOfDragons/dragengine) | `1e03e147e0` | Skipped |
+| 82 | [Drag[en]gine](https://github.com/LordOfDragons/dragengine) | `1e03e147e0` | Copied, changed |
 | 83 | [3dzavr](https://github.com/vectozavr/3dzavr) | `04cb1e438a` | Skipped |
 | 84 | [ScrapEngine](https://github.com/ScrappyCocco/ScrapEngine) | `719c7f5379` | Skipped |
 | 85 | [Era Engine](https://github.com/EldarMuradau/EraEngine) | `1feb1eb534` | Skipped |
@@ -1277,6 +1277,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Test.** `RenderTests`, `twoFaces`.
 
+**Commits.** `9909cd2`
+
 ### 70 · Intrinsic
 
 [begla/Intrinsic](https://github.com/begla/Intrinsic/tree/bbe988993d09cb282a6629db412d764d0daa2e06) at `bbe988993d09cb282a6629db412d764d0daa2e06`.
@@ -1447,15 +1449,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [LordOfDragons/dragengine](https://github.com/LordOfDragons/dragengine/tree/1e03e147e0020fb8ac6f9c1746b311d199d2ecb0) at `1e03e147e0020fb8ac6f9c1746b311d199d2ecb0`.
 
-**Status.** Skipped
+**Status.** Copied, changed
 
 **License.** MIT, DragonDreams GmbH. Code by others is in `extern/licenses`.
 
-**Read.** `ceSpeechAnimation.cpp` in the conversation editor, `reCreateRigShape.cpp`, `aeWakeboard.cpp`, `projDownSizer.cpp`, `deoalSoundLevelMeter.cpp`.
+**Read.** `ceSpeechAnimation.cpp` in the conversation editor, `reCreateRigShape.cpp`, `aeWakeboard.cpp`, `projDownSizer.cpp`, `deoalSoundLevelMeter.cpp`. Second look: `debpForceField.cpp`, `debpFFVortex.cpp` and the forces in `debpParticleEmitterInstanceType.cpp`.
 
-**Left out.** Mouths with a shape for each sound of a word: the best find. It needs a list of the sounds of each word, made by hand, and a face with one shape for each sound. **Lips** opens the mouth with the loudness and needs neither. This stays an idea for later. Shapes of a rig, the board that tilts for a test of feet, smaller pictures at the export and the meter for sounds: they are thin parts around the own classes of that engine.
+**Taken.** The force field that acts on particles, from `debpParticleEmitterInstanceType::ApplyForceField`: `pull`, `pull_reach` and `pull_fade` of **Particles** and of the parts of an effect, in `Runtime/src/particles.cpp`. AQUA particles could swirl and whirl, but nothing drew them to a point.
 
-**Test.** None. No code was changed, and nothing was measured.
+**Left out.** Mouths with a shape for each sound of a word: the best find. It needs a list of the sounds of each word, made by hand, and a face with one shape for each sound. **Lips** opens the mouth with the loudness and needs neither. This stays an idea for later. Shapes of a rig, the board that tilts for a test of feet, smaller pictures at the export and the meter for sounds: they are thin parts around the own classes of that engine. Of the force field: the one with a single direction (AQUA has wind), the change by chance, and the forces by surface, mass and speed. The vortices only count their time there.
+
+**Test.** `FeatureTests particles`: 200 particles at rest stay without a pull. With one they come nearer, less with `pull_fade`, go away when it is below 0, and those outside of the reach stay. `TestEffects` passes. Looked at in the editor on Direct3D 11. Not looked at: a pull in a part of an effect.
 
 ### 83 · 3dzavr
 

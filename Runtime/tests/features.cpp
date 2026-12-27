@@ -300,6 +300,21 @@ static void particles() {
             CHECK(curl > 0 ? moved > .5f && moved < 3 && high > .5f && length(middle) < moved / 2 : moved == 0)
         }
     }
+    { // A pull takes those in its reach to the middle, or away from it. The same with fade is weaker. Those outside stay.
+        auto far = [&](float pull, float reach, float fade) {
+            auto [still, parts] = Playing({.objects = {holder("Hole", {{"Particles", {{"rate", 0}, {"burst", 200}, {"loop", 0}, {"life", 9}, {"vary", 0}, {"speed", 0}, {"radius", 4}, {"gravity", 0}, {"pull", pull}, {"pull_reach", reach}, {"pull_fade", fade}}}})}});
+            const auto before = run(parts, .05f), after = run(parts, .5f);
+            float inside = 0, outside = 0;
+            for (size_t k = 0; k < 200; k++) {
+                const float was = length(before[0].all[k].position);
+                (was < reach ? inside : outside) += length(after[0].all[k].position) - was;
+            }
+            return std::pair{inside, outside};
+        };
+        const auto none = far(0, 9, 0), all = far(4, 9, 0), faded = far(4, 9, 1), away = far(-4, 9, 0), some = far(4, 2, 0);
+        std::cout << "pull none " << none.first << ", all " << all.first << ", fading " << faded.first << ", away " << away.first << ", up to 2 m " << some.first << " and past it " << some.second << "\n";
+        CHECK(none.first == 0 && all.first < -50 && faded.first < 0 && faded.first > all.first * .9f && away.first > 50 && some.first < 0 && some.second == 0)
+    }
     // On a floor with an edge: they bounce and lie there, and those next to it fall on.
     Level tray{.objects = {thing("Tap", {0, 3, 0}), thing("Tray", {1, -.5f, 0}, {2, 1, 6}, Body::Fixed)}};
     for (bool solid : {false, true}) {

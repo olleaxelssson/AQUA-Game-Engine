@@ -599,6 +599,8 @@ For many small ones, such as dust, snow or sparks, turn on `card`. The graphics 
 
 For smoke, magic and falling leaves, set `curl`: whirls in the air carry the particles about at about this many meters per second. `curl_size` is how many meters across a whirl is. It does not work with `card`. The parts of an effect have it too.
 
+To draw particles to a point, as in a black hole or while magic charges up, set `pull`: meters per second squared to the object. Below 0 it pushes them away. `pull_reach` is how far it works. With `pull_fade` it gets weaker with the distance. Add some `drag`, so that they gather in the middle and do not fly past it. It does not work with `card`. The parts of an effect have it too.
+
 Without `card`, one picture has at most 16,384 particles and pieces of tails (up to 9 for each particle), and the nearest ones stay. Fog covers them. Particles have no shadow. They become softer where they meet a surface. This needs **Ambient occlusion**: without it, and in flat views such as 2D levels, they show a hard line there.
 
 ## Let a character fall
