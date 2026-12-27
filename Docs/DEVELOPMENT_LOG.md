@@ -14,6 +14,10 @@ The best code of 100 open engines that the license permits, one commit for each.
 - **7 Lumix.** The Texture maker has **Bend**, for walls and floors made by hand. The warp is copied. Saved textures from before open as they were.
 - **9 Panda3D.** `.wav` files with A-law or µ-law play. Copied from the tables of `wavAudioCursor.cxx`.
 - **10 Urho3D.** Drop a `.tmx` map of Tiled on the view: its layers become Tiles, its picture objects Sprites and its rectangles triggers. Copied from `TmxFile2D`.
+- **11 Godot.** Ctrl+K finds commands, objects and files with letters left out, the best first. Copied from `FuzzySearch`.
+**11 Godot.** Number fields take sums such as `(2+0.5)*2`. Copied from `Expression`.
+**11 Godot.** Copy and paste between AQUA and other programs. Copied from `DisplayServerWindows::clipboard_set` and `clipboard_get`.
+**11 Godot.** All files of a drop from Explorer come in, not only the first. Copied from `DropTargetWindows::handle_hdrop_format`.
 - **16 Cocos2d-x.** A Sprite with Exact mesh or Convex hull has a body with the shape of its picture, so one drawn picture can be the ground of a level. Copied from `AutoPolygon::marchSquare` and `rdp`.
 - **17 Axmol.** `border` of an Image: a frame, a panel or a speech bubble of any size keeps its corners. Copied from the SLICE9 part of `Sprite::updatePoly`.
 - **18 GamePlay3D.** `downforce` of Vehicle: the air presses a fast car on the road, so it holds in fast bends. The idea is from `PhysicsVehicle::applyDownforce`, the code is our own.

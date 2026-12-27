@@ -117,6 +117,20 @@
                 return out;
             });
     }
+    std::string searchedFor;
+    std::vector<size_t> foundObjects, foundFiles;
+    template <class F> std::vector<size_t> bestOf(size_t count, F nameOf) { // The numbers of the 25 that fit the search best.
+        std::vector<std::pair<int, size_t>> all;
+        for (size_t i = 0; i < count; i++)
+            if (const auto score = searchScore(query, nameOf(i)))
+                all.push_back({-*score, i});
+        const size_t most = std::min<size_t>(all.size(), 25);
+        std::ranges::partial_sort(all, all.begin() + std::ptrdiff_t(most));
+        std::vector<size_t> out;
+        for (size_t k = 0; k < most; k++)
+            out.push_back(all[k].second);
+        return out;
+    }
     void commands() {
         if (scanning.valid() && scanning.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
             projectFiles = scanning.get();
@@ -141,11 +155,12 @@
             std::string label, key;
             const char* picture;
             std::function<void()> run;
+            int score;
         };
         std::vector<Action> actions;
         auto addCommand = [&](const std::string& label, const std::string& key, const char* picture, std::function<void()> run) {
-            if (matches(label, query))
-                actions.push_back({label, key, picture, std::move(run)});
+            if (const auto score = searchScore(query, label))
+                actions.push_back({label, key, picture, std::move(run), *score});
         };
         addCommand(immersive ? "Restore panels" : "Maximize viewport", keyFor("maximize"), "maximize",
                    [this] { immersive = !immersive; });
@@ -232,30 +247,38 @@
         for (auto [name, tools] : readyWorkspaces)
             addCommand(std::string("Workspace: ") + name, "", "panels", [this, name] { useWorkspace(name); });
         if (std::strlen(query) > 1) { // Then also what is in the scene, the project and the guides.
-            size_t most = 0; // At most 25 of each.
-            auto more = [&] { return actions.size() < most; };
-            most = actions.size() + 25;
-            for (size_t i = 0; i < level.objects.size() && more(); i++)
+            // There can be thousands of objects and files, so the search only runs again after a change.
+            if (auto now = std::format("{}|{}|{}", query, level.objects.size(), projectFiles.size()); searchedFor != now) {
+                searchedFor = std::move(now);
+                foundObjects = bestOf(level.objects.size(), [&](size_t i) -> auto& { return level.objects[i].name; });
+                foundFiles = bestOf(projectFiles.size(), [&](size_t i) -> auto& { return projectFiles[i]; });
+            }
+            for (size_t i : foundObjects)
                 addCommand(level.objects[i].name, "Object", kindOf(level.objects[i]).first.data(), [this, i] { select(int(i)), focus(); });
-            most = actions.size() + 25;
-            for (size_t i = 0; !sim && i < projectFiles.size() && more(); i++)
-                if (const std::string file = projectFiles[i]; matches(file.substr(file.rfind('/') + 1), query))
-                    addCommand(file, "File", "file", [this, file] { importModel(file); });
-            most = actions.size() + 25;
+            if (!sim)
+                for (size_t i : foundFiles)
+                    addCommand(projectFiles[i], "File", "file", [this, file = projectFiles[i]] { importModel(file); });
             if (!sim && !level.objects.empty())
                 for (auto& t : componentTypes())
-                    if (const std::string name = t.name; more())
-                        addCommand("Add " + name, "Component", "plus", [this, name] { addComponent(name); });
+                    addCommand("Add " + std::string(t.name), "Component", "plus", [this, name = std::string(t.name)] { addComponent(name); });
             loadHelp();
-            most = actions.size() + 25;
             for (auto& page : helpPages)
                 for (auto& b : page.blocks)
-                    if (b.kind == HelpBlock::Head && more()) {
+                    if (b.kind == HelpBlock::Head) {
                         const std::string words = b.plain.substr(1), file = page.file;
                         addCommand(words, "Help", "file", [this, words, file] { openHelp(words, file); });
                     }
         } else if (!*query)
             std::ranges::stable_sort(actions, {}, [&](auto& a) { return std::ranges::find(recentCommands, a.label) - recentCommands.begin(); });
+        if (*query) { // The best first. At most 25 of each kind.
+            std::vector<int> scores;
+            for (auto& a : actions)
+                scores.push_back(a.score);
+            std::erase_if(actions, [cut = searchCut(scores)](auto& a) { return a.score < cut; });
+            std::ranges::stable_sort(actions, {}, [](auto& a) { return std::pair(-a.score, a.label.size()); });
+            std::map<std::string, int> kinds;
+            std::erase_if(actions, [&](auto& a) { return (a.key == "Object" || a.key == "File" || a.key == "Component" || a.key == "Help") && ++kinds[a.key] > 25; });
+        }
         int count = int(actions.size()), chosen = -1;
         if (ui::IsKeyPressed(ImGuiKey_UpArrow))
             --commandIndex;

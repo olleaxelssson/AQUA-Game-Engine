@@ -18,6 +18,7 @@
 #include <engine/story.hpp>
 #include <engine/surface.hpp>
 #include <engine/terrain.hpp>
+#include <engine/typed.hpp>
 #include <engine/handshape.hpp>
 #include <engine/voxels.hpp>
 #include <engine/words.hpp>
@@ -4597,6 +4598,17 @@ static void inspection() {
     CHECK(costs.size() == 1 && costs[0].type == "SlowTest" && costs[0].count == 1 && costs[0].mean > .19f && costs[0].mean < 1 && costs[0].worst >= costs[0].mean)
     keepComponents(before);
 }
+static void searching() {
+    auto better = [](const char* query, const char* a, const char* b) { return searchScore(query, a) > searchScore(query, b); }; // None is the lowest.
+    CHECK(better("rot", "Rotate tool", "Brain of the robot") && better("scripts", "Scripts", "Build scripts"))
+    CHECK(searchScore("reslay", "Reset layout") && searchScore("tool rot", "Rotate tool") && searchScore("ROTATE", "Rotate tool") && searchScore("", "Any") == 0)
+    CHECK(better("rotate tool", "Rotate tool", "Tool to rotate"))
+    CHECK(searchScore("maximise view", "Maximize viewport") && !searchScore("max viewportq", "Mixer") && !searchScore("zz", "Rotate tool") && !searchScore("q", "Rotate tool"))
+    CHECK(better("door", "Levels/Door.glb", "Doors/Readme.png") && !searchScore("roo", "Rot")) // The name of the file counts more than its folder.
+    CHECK(!searchScore("rotate rotate", "Rotate tool")) // Two words cannot share letters.
+    const int scores[]{200, 190, 20, 8};
+    CHECK(searchCut(scores) == 30 && searchCut({}) == 0 && searchCut(std::array{8}) == 8)
+}
 int main(int argc, char** argv) { // The assets, then the names of the tests to run. None: all of them.
     const std::string assets = argc > 1 ? argv[1] : "Runtime/assets";
     return runTests(argc, argv, 2, {
@@ -4605,7 +4617,7 @@ int main(int argc, char** argv) { // The assets, then the names of the tests to 
         {"waterClothAndWheels", waterClothAndWheels}, {"viewsAndLooks", viewsAndLooks}, {"physicsMaterials", physicsMaterials},
         {"detailGroups", detailGroups}, {"particles", particles}, {"configurableJoints", configurableJoints}, {"ragdoll", [&] { ragdoll(assets); }},
         {"screens", screens}, {"speech", speech}, {"navigation", navigation}, {"leaps", leaps}, {"timeTrial", timeTrial}, {"brains", brains}, {"together", together}, {"scatters", scatters},
-        {"cameras", cameras}, {"movies", movies}, {"fields", fields}, {"matches", matches}, {"matchFar", matchFar}, {"stories", stories}, {"words", words}, {"growth", growth},
+        {"searching", searching}, {"cameras", cameras}, {"movies", movies}, {"fields", fields}, {"matches", matches}, {"matchFar", matchFar}, {"stories", stories}, {"words", words}, {"growth", growth},
         {"bones", bones}, {"movingParts", movingParts}, {"flatLevels", flatLevels}, {"drawnBodies", drawnBodies}, {"swings", swings}, {"tiledMaps", tiledMaps}, {"flatGames", [&] { flatGames(assets); }},
         {"inspection", inspection}, {"variables", variables}, {"solidParts", solidParts}, {"handShapes", handShapes}, {"voxels", voxels}, {"followers", [&] { followers(assets); }}});
 }

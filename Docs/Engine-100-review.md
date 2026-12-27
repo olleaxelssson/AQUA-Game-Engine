@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 19 copied, 2 design only, 50 open, 29 skipped.
+**Now.** 20 copied, 2 design only, 34 open, 44 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -20,7 +20,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 8 | [bgfx](https://github.com/bkaradzic/bgfx) | `9c4e632e52` | Skipped |
 | 9 | [Panda3D](https://github.com/panda3d/panda3d) | `f6514c6c1d` | Copied, changed |
 | 10 | [Urho3D](https://github.com/urho3d/Urho3D) | `e0ce107356` | Copied, changed |
-| 11 | [Godot](https://github.com/godotengine/godot) | `1d0a6fe97e` | Open |
+| 11 | [Godot](https://github.com/godotengine/godot) | `1d0a6fe97e` | Copied, changed |
 | 12 | [Piccolo](https://github.com/BoomingTech/Piccolo) | `f5053707fe` | Skipped |
 | 13 | [MxEngine](https://github.com/ASC-Community/MxEngine) | `599eb5f4e5` | Skipped |
 | 14 | [Overload](https://github.com/Overload-Technologies/Overload) | `26efaa5dc9` | Open |
@@ -41,7 +41,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 29 | [Microsoft MiniEngine](https://github.com/microsoft/DirectX-Graphics-Samples) | `6cbc15a09b` | Open |
 | 30 | [nCine](https://github.com/nCine/nCine) | `ec524f1691` | Design only |
 | 31 | [Atlas Engine](https://github.com/tippesi/Atlas-Engine) | `76e4916e55` | Skipped |
-| 32 | [Fury3D](https://github.com/sindney/fury3d) | `53fa715dab` | Open |
+| 32 | [Fury3D](https://github.com/sindney/fury3d) | `53fa715dab` | Skipped |
 | 33 | [Skylicht Engine](https://github.com/skylicht-lab/skylicht-engine) | `6c2631b61b` | Copied, changed |
 | 34 | [Hyperion Engine](https://github.com/HyperionGameTech/HyperionEngine) | `7ca241e2a4` | Copied, changed |
 | 35 | [Grit Engine](https://github.com/grit-engine/grit-engine) | `772ec99daf` | Skipped |
@@ -71,30 +71,30 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 59 | [Oxylus](https://github.com/oxylusengine/Oxylus) | `a422ecb7c4` | Open |
 | 60 | [Viry3D](https://github.com/stackos/Viry3D) | `a57638c4b8` | Skipped |
 | 61 | [Radium Engine](https://github.com/STORM-IRIT/Radium-Engine) | `90a82818d2` | Copied, changed |
-| 62 | [pmtech](https://github.com/polymonster/pmtech) | `1c4d681083` | Open |
+| 62 | [pmtech](https://github.com/polymonster/pmtech) | `1c4d681083` | Skipped |
 | 63 | [EveryRay](https://github.com/steaklive/EveryRay-Rendering-Engine) | `6b18366c57` | Open |
 | 64 | [Doriax](https://github.com/doriaxengine/doriax) | `ef9be7ac64` | Copied, changed |
 | 65 | [Intel OSPRay](https://github.com/RenderKit/ospray) | `a74e267013` | Open |
-| 66 | [Simple Software Graphics Engine](https://github.com/Angelo1211/SoftwareRenderer) | `72413c7de8` | Open |
-| 67 | [Hybrid Rendering Engine](https://github.com/Angelo1211/HybridRenderingEngine) | `67a03045e7` | Open |
+| 66 | [Simple Software Graphics Engine](https://github.com/Angelo1211/SoftwareRenderer) | `72413c7de8` | Skipped |
+| 67 | [Hybrid Rendering Engine](https://github.com/Angelo1211/HybridRenderingEngine) | `67a03045e7` | Skipped |
 | 68 | [pbrt-v4](https://github.com/mmp/pbrt-v4) | `b606ad9939` | Copied, changed |
 | 69 | [Mitsuba 3](https://github.com/mitsuba-renderer/mitsuba3) | `a000d03bd0` | Open |
 | 70 | [Intrinsic](https://github.com/begla/Intrinsic) | `bbe988993d` | Open |
 | 71 | [Cycles](https://github.com/blender/cycles) | `7c48cb71e9` | Copied, changed |
 | 72 | [appleseed](https://github.com/appleseedhq/appleseed) | `c4ba82893f` | Copied, changed |
 | 73 | [LuxCoreRender](https://github.com/luxcorerender/LuxCore) | `e4d5ba5d79` | Copied, changed |
-| 74 | [RealEngine](https://github.com/zhaijialong/RealEngine) | `f0d2d6aa64` | Open |
-| 75 | [Razix](https://github.com/Pikachuxxxx/Razix) | `c25c028814` | Open |
-| 76 | [Vulkanizer](https://github.com/milkru/vulkanizer) | `a71d60aed9` | Open |
+| 74 | [RealEngine](https://github.com/zhaijialong/RealEngine) | `f0d2d6aa64` | Skipped |
+| 75 | [Razix](https://github.com/Pikachuxxxx/Razix) | `c25c028814` | Skipped |
+| 76 | [Vulkanizer](https://github.com/milkru/vulkanizer) | `a71d60aed9` | Skipped |
 | 77 | [Skia](https://github.com/google/skia) | `26927bacbb` | Open |
 | 78 | [ThorVG](https://github.com/thorvg/thorvg) | `e035986caf` | Copied, changed |
 | 79 | [Solar2D](https://github.com/coronalabs/corona) | `46c564b598` | Open |
 | 80 | [Simple Render Engine](https://github.com/mortennobel/SimpleRenderEngine) | `fb00a04cb3` | Skipped |
-| 81 | [Lugdunum](https://github.com/Lugdunum3D/Lugdunum) | `f40d85998b` | Open |
-| 82 | [Drag[en]gine](https://github.com/LordOfDragons/dragengine) | `1e03e147e0` | Open |
-| 83 | [3dzavr](https://github.com/vectozavr/3dzavr) | `04cb1e438a` | Open |
-| 84 | [ScrapEngine](https://github.com/ScrappyCocco/ScrapEngine) | `719c7f5379` | Open |
-| 85 | [Era Engine](https://github.com/EldarMuradau/EraEngine) | `1feb1eb534` | Open |
+| 81 | [Lugdunum](https://github.com/Lugdunum3D/Lugdunum) | `f40d85998b` | Skipped |
+| 82 | [Drag[en]gine](https://github.com/LordOfDragons/dragengine) | `1e03e147e0` | Skipped |
+| 83 | [3dzavr](https://github.com/vectozavr/3dzavr) | `04cb1e438a` | Skipped |
+| 84 | [ScrapEngine](https://github.com/ScrappyCocco/ScrapEngine) | `719c7f5379` | Skipped |
+| 85 | [Era Engine](https://github.com/EldarMuradau/EraEngine) | `1feb1eb534` | Skipped |
 | 86 | [o2 Engine](https://github.com/o2-engine/o2) | `42e2f90709` | Open |
 | 87 | [Little Engine Vulkan](https://github.com/karnkaul/LittleEngineVk) | `518eab7d3f` | Open |
 | 88 | [Crystal Engine](https://github.com/neilmewada/CrystalEngine) | `5744440c8a` | Skipped |
@@ -105,9 +105,9 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 93 | [IceShard Engine](https://github.com/iceshard-engine/engine) | `7586d224a3` | Skipped |
 | 94 | [Gsage](https://github.com/gsage/engine) | `d1492700d6` | Skipped |
 | 95 | [Octave](https://github.com/mholtkamp/octave) | `3a9b562e74` | Skipped |
-| 96 | [Arcane Engine](https://github.com/Ershany/Arcane-Engine) | `f407b47923` | Open |
-| 97 | [Explosion Engine](https://github.com/ExplosionEngine/Explosion) | `23cb10847d` | Open |
-| 98 | [Eagle](https://github.com/IceLuna/Eagle) | `159c91a32b` | Open |
+| 96 | [Arcane Engine](https://github.com/Ershany/Arcane-Engine) | `f407b47923` | Skipped |
+| 97 | [Explosion Engine](https://github.com/ExplosionEngine/Explosion) | `23cb10847d` | Skipped |
+| 98 | [Eagle](https://github.com/IceLuna/Eagle) | `159c91a32b` | Skipped |
 | 99 | [GlistEngine](https://github.com/GlistEngine/GlistEngine) | `437d9c090d` | Open |
 | 100 | [ETEngine](https://github.com/Illation/ETEngine) | `8a51e77a59` | Open |
 
@@ -269,7 +269,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [godotengine/godot](https://github.com/godotengine/godot/tree/1d0a6fe97e8e19781f4915dafa6f745f795ce73e) at `1d0a6fe97e8e19781f4915dafa6f745f795ce73e`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** MIT, (c) 2014-present Godot Engine contributors, (c) 2007-2014 Juan Linietsky, Ariel Manzur. All four files have this header. None of them is in `COPYRIGHT.txt` as code of others, and none is in `thirdparty/`.
+
+**Read.** `core/string/fuzzy_search.cpp` with its header and its test, `core/math/expression.cpp`, `platform/windows/display_server_windows.cpp` (clipboard, cursor, windows), `platform/windows/drop_target_windows.cpp`, `editor/gui/editor_spin_slider.cpp`, `scene/gui/color_picker.cpp`, `core/math/color.cpp`, `core/math/color_names.inc`, `scene/resources/gradient.cpp`.
+
+**Taken.** 1. The search with a few letters (`FuzzySearch`): `searchScore` in `Runtime/src/typed.cpp`, for Ctrl+K with commands, objects and files. 2. `Expression::_get_token` and `_parse_expression` for sums in number fields: `calculate`. 3. `clipboard_set` and `clipboard_get`: ImGui had no clipboard of Windows, so text could not go to another program. 4. `handle_hdrop_format`: only the first of several files was taken.
+
+**Left out.** The names of functions, texts and vectors of `Expression`: a number field needs numbers only. The color picker: that of ImGui does the same. OLE drop targets: `WM_DROPFILES` is enough for files. Following a change of the DPI: it could not be tried, the screen here has 96 dpi. The place of the IME window: no way to try it here.
+
+**Test.** `FeatureTests` `searching` and `sums`. `HostTests` `clipboard` and `drops`, in a window station of their own, so the clipboard of the user stays as it is. `TestFields.ps1`: `(2+0.5)*2` in the mass gives 5.
 
 ### 12 · Piccolo
 
@@ -503,7 +513,15 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [sindney/fury3d](https://github.com/sindney/fury3d/tree/53fa715dabfb63c57345dac3a8b4346eb7915555) at `53fa715dabfb63c57345dac3a8b4346eb7915555`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** MIT, sindney.
+
+**Read.** `ProbePlacement.cpp`, `ProbeTracer.cpp`, `BuoyancyComponent.cpp`, `WaveSampler.cpp`, `AnimationUtil.cpp`, `StaticMeshMerger.cpp`, `CRT.glsl`, the list of `engine/Fury`.
+
+**Left out.** More light points near walls (`BuildProbePlacement`): it needs a second texture that says where each group of points is, and the box of a Room light with its `spacing` gives most of this. Fewer keys in a clip (`OptimizeAnimClip`): it compares the direction of quaternions without their last number, so it can lose turns. The limit on the drag of thin floating planks: calculated for AQUA. Its factor is 1.47 at the highest drag, and it gets unstable only above 2. Old television: entry 23. Joining of meshes: AQUA has it.
+
+**Test.** No code was changed.
 
 ### 33 · Skylicht Engine
 
@@ -522,6 +540,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 **Limits.** The outline is text, there is no curve to draw with the mouse. A body that moves is a box or a hull, as for Stairs.
 
 **Test.** `FeatureTests`: a cylinder from four points has the right volume and normals; all five shapes are closed with their sides out; a ball lies on one. Looked at in the editor on Direct3D 11.
+
+**Commits.** `3c3bebf`
 
 ### 34 · Hyperion Engine
 
@@ -871,7 +891,15 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [polymonster/pmtech](https://github.com/polymonster/pmtech/tree/1c4d6810836f6da2b8d9f4955aead7b9048e0b83) at `1c4d6810836f6da2b8d9f4955aead7b9048e0b83`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** MIT, Alex Dixon. `volume_generator.cpp` uses `sdf_gen`, which is by others and was not checked.
+
+**Read.** The scalar tests of `core/put/source/ecs/ecs_cull.cpp`, the start of `volume_generator.cpp` and of the tool `mesh_opt.cpp`, and the list of functions in `post_process.pmfx` and `ray_march.pmfx`.
+
+**Left out.** Culling of many boxes at once: AQUA tests a ball and then the box of each object, and the graphics card tests the plants. Nothing showed that this is slow, and it was not measured. Volumes from a scene: AQUA has no renderer that would show them. The old television, depth of field and steady edges: AQUA has them.
+
+**Test.** None. No code was changed, and nothing was measured.
 
 ### 63 · EveryRay
 
@@ -907,13 +935,29 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [Angelo1211/SoftwareRenderer](https://github.com/Angelo1211/SoftwareRenderer/tree/72413c7de8b1ea820e21938761cd1318700412da) at `72413c7de8b1ea820e21938761cd1318700412da`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** MIT, Angel Ortiz.
+
+**Read.** `src/rasterizer.cpp` (lines and triangles). `camera.cpp`, `softwareRenderer.cpp`, `objParser.cpp` and `include/shader.h` were fetched, but not read in full.
+
+**Left out.** A renderer on the processor: AQUA draws on the graphics card, and a second renderer has no use there. The reader for OBJ: AQUA has tinyobjloader. The rules for edges of triangles: the graphics card has them.
+
+**Test.** None. No code was changed, and nothing was measured.
 
 ### 67 · Hybrid Rendering Engine
 
 [Angelo1211/HybridRenderingEngine](https://github.com/Angelo1211/HybridRenderingEngine/tree/67a03045e7a96df491b3b0f21ef52c453798eafb) at `67a03045e7a96df491b3b0f21ef52c453798eafb`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** MIT, Angel Ortiz.
+
+**Read.** `clusterCullLightShader.comp`, the first half of `PBRClusteredShader.frag`, and the list of functions in `src/renderManager.cpp` and `src/scene.cpp`.
+
+**Left out.** Lists of lamps for each part of the view: AQUA has its own lists of lamps (`lamps.sh`). Shadows of point lights in a cube: AQUA has maps for them in one picture. Light from the surroundings: AQUA has it.
+
+**Test.** None. No code was changed, and nothing was measured.
 
 ### 68 · pbrt-v4
 
@@ -1009,19 +1053,43 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [zhaijialong/RealEngine](https://github.com/zhaijialong/RealEngine/tree/f0d2d6aa64b0b964361ff39803a9435bbdf3f082) at `f0d2d6aa64b0b964361ff39803a9435bbdf3f082`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** MIT, Jialong Zhai. `dof_common.hlsli` points to code by others.
+
+**Read.** `shaders/motion_blur/reconstruction_filter.hlsl`, `source/world/animation.cpp`, a part of `source/renderer/lighting/gi_denoiser.cpp`.
+
+**Left out.** The motion blur with tiles: it needs three more passes, and AQUA got its weights from MiniEngine (29). The noise filter for traced light: AQUA traces no rays in a picture. Clips: AQUA has more. The hair light with its table was seen in the list of files, but not read.
+
+**Test.** None. No code was changed, and nothing was measured.
 
 ### 75 · Razix
 
 [Pikachuxxxx/Razix](https://github.com/Pikachuxxxx/Razix/tree/c25c028814125c1b5cda4a57a76a89739cee8861) at `c25c028814125c1b5cda4a57a76a89739cee8861`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** Apache License 2.0. Some shaders (the clouds and the sky) name Shadertoy as their source, so they were left out at once.
+
+**Read.** `WinCrashDumpHandler.cpp`. The sound engine, `RZColorUtilities.cpp`, the decals and the color shader were fetched, but only searched for notes on licenses.
+
+**Left out.** The crash dump: its two functions are empty, and AQUA writes crash dumps. Decals: AQUA has them. Clouds and sky: the license is not clear.
+
+**Test.** None. No code was changed, and nothing was measured.
 
 ### 76 · Vulkanizer
 
 [milkru/vulkanizer](https://github.com/milkru/vulkanizer/tree/a71d60aed98a79a302c612eaa558044b4aa073bf) at `a71d60aed98a79a302c612eaa558044b4aa073bf`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** MIT, milkru.
+
+**Read.** `src/frame_pacing.cpp`, `src/shaders/generate_draws.comp`. `gpu_profiler.cpp`, `draw.cpp` and `hzb_downsample` were fetched, but not read in full.
+
+**Left out.** Frame pacing: it only makes the semaphores of Vulkan, which bgfx does. Hidden objects tested against a small depth picture: AQUA leaves out hidden objects, and picks plants on the graphics card. Times of the graphics card: the Profiler shows them.
+
+**Test.** None. No code was changed, and nothing was measured.
 
 ### 77 · Skia
 
@@ -1073,31 +1141,71 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [Lugdunum3D/Lugdunum](https://github.com/Lugdunum3D/Lugdunum/tree/f40d85998b39e639a547b1c06ced09c3a71778ed) at `f40d85998b39e639a547b1c06ced09c3a71778ed`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** MIT, Lugdunum3D.
+
+**Read.** `src/lug/Graphics/Render/ShadowCascade.cpp`, the start of `src/lug/Core/Input/ActionMap.cpp`, `MemoryMarker.hpp`. The bloom, `Frustum.inl` and the forward shader were fetched, but not read.
+
+**Left out.** Shadow maps: AQUA moves them in whole pixels, and takes the height of the casters from Donut (28). Lugdunum also keeps half a pixel free at the edge of the map. AQUA does not. It is one pixel in 1024, and no fault was seen, so nothing was changed. Files with keys for actions: AQUA has actions with keys that the player changes. Marks in memory: the debug build of Visual C++ has them.
+
+**Test.** None. No code was changed, and nothing was measured.
 
 ### 82 · Drag[en]gine
 
 [LordOfDragons/dragengine](https://github.com/LordOfDragons/dragengine/tree/1e03e147e0020fb8ac6f9c1746b311d199d2ecb0) at `1e03e147e0020fb8ac6f9c1746b311d199d2ecb0`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** MIT, DragonDreams GmbH. Code by others is in `extern/licenses`.
+
+**Read.** `ceSpeechAnimation.cpp` in the conversation editor, `reCreateRigShape.cpp`, `aeWakeboard.cpp`, `projDownSizer.cpp`, `deoalSoundLevelMeter.cpp`.
+
+**Left out.** Mouths with a shape for each sound of a word: the best find. It needs a list of the sounds of each word, made by hand, and a face with one shape for each sound. **Lips** opens the mouth with the loudness and needs neither. This stays an idea for later. Shapes of a rig, the board that tilts for a test of feet, smaller pictures at the export and the meter for sounds: they are thin parts around the own classes of that engine.
+
+**Test.** None. No code was changed, and nothing was measured.
 
 ### 83 · 3dzavr
 
 [vectozavr/3dzavr](https://github.com/vectozavr/3dzavr/tree/04cb1e438afb27c092b99262c99779fc3042e447) at `04cb1e438afb27c092b99262c99779fc3042e447`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** MIT, Ivan Ilin.
+
+**Read.** `engine/animation/ShowCreation.h`, `Interpolation.h`, `Timeline.cpp`, `objects/Camera.cpp`, `components/physics/RigidObject.cpp`.
+
+**Left out.** Collisions (GJK) and the timeline: AQUA has Jolt and cutscenes. The camera cuts triangles on the processor, which the graphics card does. `ShowCreation` draws a thing triangle by triangle: nice to see, but the order comes from the file, so it looks random for most models, and the mesh is sent again in each picture.
+
+**Test.** None. No code was changed, and nothing was measured.
 
 ### 84 · ScrapEngine
 
 [ScrappyCocco/ScrapEngine](https://github.com/ScrappyCocco/ScrapEngine/tree/719c7f53795bdc9225669936dae552d1a38cc5b7) at `719c7f53795bdc9225669936dae552d1a38cc5b7`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** MIT, Michele.
+
+**Read.** `AudioManager.cpp`, `WavAudioBuffer.cpp`, `MultiRaycast.cpp`, `CameraFrustum.cpp`.
+
+**Left out.** Sound: it reads only 16-bit WAV, and AQUA reads more. Rays through many things: the function stops its result at the engine that it wraps, and Jolt has this. The test of the view: AQUA has the same. Shadow maps and triggers were fetched, but not read.
+
+**Test.** None. No code was changed, and nothing was measured.
 
 ### 85 · Era Engine
 
 [EldarMuradau/EraEngine](https://github.com/EldarMuradau/EraEngine/tree/1feb1eb534f6a4bf614fe1e1ad9c0cdf4ae7038a) at `1feb1eb534f6a4bf614fe1e1ad9c0cdf4ae7038a`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** Apache License 2.0 at the root. `grass.cpp`, `audio/synth.h` and `audio/reverb.h` say "All rights reserved", so nothing may come from them. `inertial_blend_sampler` and the solver for the whole body have no notice.
+
+**Read.** `animation/inertial_blend_sampler.h` and `.cpp`, `full_body_ik_solver.cpp` (its functions), `vehicle_controller.cpp` (its functions), `synth.h`, and a part of `grass.cpp`, only for its license and what it does.
+
+**Left out.** A change of clips that goes on with the speed of the old one: it needs the last two poses of each character. In AQUA a pose comes only from the clips and their times, and saved games, network play and Rewind use that. The change would touch all of them. A change that is broken off does not jump in AQUA, because the old clips stay below the new one. The solver for the whole body: too large for this run, and AQUA has reaching hands, feet on the ground and ragdolls.
+
+**Test.** None. No code was changed, and nothing was measured.
 
 ### 86 · o2 Engine
 
@@ -1233,19 +1341,43 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [Ershany/Arcane-Engine](https://github.com/Ershany/Arcane-Engine/tree/f407b479233174c722e3d3d11b7efb5178ba4947) at `f407b479233174c722e3d3d11b7efb5178ba4947`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** MIT, Brady Jessup. SMAA in it is by others.
+
+**Read.** `PoseAnimator.cpp`, `FilmGrain.glsl`, a part of `Water.glsl` and of `ForwardProbePass.cpp`.
+
+**Left out.** Water with a mirror picture, foam and depth, grain, and light in rooms: AQUA has all of them. Clips: AQUA has more. The clouds, the terrain and the outline were fetched, but not read. SMAA: a third way for smooth edges, beside FXAA and Steady edges.
+
+**Test.** None. No code was changed, and nothing was measured.
 
 ### 97 · Explosion Engine
 
 [ExplosionEngine/Explosion](https://github.com/ExplosionEngine/Explosion/tree/23cb10847d14d8885183de4ec6481841afdaefd7) at `23cb10847d14d8885183de4ec6481841afdaefd7`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** MIT, Explosion.
+
+**Read.** `Engine/Source/Common/Src/Process.cpp`, `Editor/Src/Tab/LogTab.cpp`, the start of `AssetFileSystem.cpp`, and the part of `RenderGraph.cpp` that finds what a pass reads and writes.
+
+**Left out.** Words for another program with the right quotes: AQUA puts quotes around a path, and a path that ends with a backslash would break. That is only the root of a drive. Its effect was not tried, so this is a note and not a fix. The log, the graph of passes and the list of files: AQUA has them.
+
+**Test.** None. No code was changed, and nothing was measured.
 
 ### 98 · Eagle
 
 [IceLuna/Eagle](https://github.com/IceLuna/Eagle/tree/159c91a32bd353ef12adec1d72fc48fd448e5d05) at `159c91a32bd353ef12adec1d72fc48fd448e5d05`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** Apache License 2.0. The sound is FMOD, which has its own license.
+
+**Read.** `shaders/volumetric_light.comp`, `postprocessing_utils.h`, `Reverb3D.cpp`, `Notifications.cpp`, a part of `VolumetricLightTask.cpp`, the functions of `ContentBrowserPanel.cpp`.
+
+**Left out.** Light in the air from the sun and lamps: AQUA has shafts, mist and beams of lamps. Shadows with the color of glass: AQUA has them. Echo: it only selects ready values of FMOD, and AQUA has its own echo. Tone curves and fog: AQUA has its own.
+
+**Test.** None. No code was changed, and nothing was measured.
 
 ### 99 · GlistEngine
 

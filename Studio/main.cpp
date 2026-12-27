@@ -20,6 +20,7 @@
 #include <engine/log.hpp>
 #include <engine/math.hpp>
 #include <engine/sequence.hpp>
+#include <engine/typed.hpp>
 #include <engine/take.hpp>
 #include <engine/lesson.hpp>
 #include <engine/keyframes.hpp>

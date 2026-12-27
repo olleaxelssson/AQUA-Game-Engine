@@ -17,7 +17,7 @@ A lesson is a text file in `Runtime/lessons`. The words of it are in `Runtime/in
 
 ## Workspace
 
-Use **Ctrl+K** or the Find anything box (a magnifying glass in smaller windows) to search commands, objects, files, components and the guides. Use arrows and Enter to run a result. **Ctrl+Space** maximizes or restores the viewport. File holds New scene, Starter scene, Open scene, Save as, Export game and Import model. See [Export.md](Export.md) to make a game that runs without Studio. Play and Stop remain available with panels hidden.
+Use **Ctrl+K** or the Find anything box (a magnifying glass in smaller windows) to search commands, objects, files, components and the guides. The best answer is first. You can leave letters out and type the words in any order: **reslay** finds **Reset layout**. Use arrows and Enter to run a result. **Ctrl+Space** maximizes or restores the viewport. File holds New scene, Starter scene, Open scene, Save as, Export game and Import model. See [Export.md](Export.md) to make a game that runs without Studio. Play and Stop remain available with panels hidden.
 
 Search the hierarchy by object name and double-click to focus. Filtering keeps the current selection, including hidden objects. Clear the filter with X before Shift-selecting a range. The step beside the magnet opens the snap settings. In Console, the three buttons with numbers show or hide messages, warnings and errors.
 
