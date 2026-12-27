@@ -15,10 +15,11 @@ if($keys.Count -ne 2 -or $keys[1] -notmatch '^key 1 move (\S+) (\S+) (\S+) ' -or
 # a model, and the first two go on the selected object.
 $animate='tools|animator|animate object|-|-|-|-|-|anim ruler|anim add|-'
 Wait-Runs @((Start-Aqua both -Game $game -Commands 'goto 0 1 0','spawn box','spawn sphere','parent Box','select Box' -Clicks "$animate|-|-|-" -Then 80,'select Sphere'),
-    (Start-Aqua makers -Game $game -Commands 'goto 0 1 0','spawn box','glb Box.glb' -Clicks 'tools|sound maker|-|sound Laser|-|sound use|-|tools|sound maker|-|tools|texture maker|-|-|texture use|-|-|Save|-|-'))
+    (Start-Aqua makers -Game $game -Commands 'goto 0 1 0','spawn box','glb Box.glb' -Clicks 'tools|sound maker|-|sound Laser|-|sound use|-|sound nature|-|nature Footstep wood|-|sound like|-|sound save|-|tools|sound maker|-|tools|texture maker|-|-|texture use|-|-|Save|-|-'))
 Assert-File "$root/both/Game/Animations/Box.anim" '\Alength 2\nkey 0 .*\nobject Sphere.*\nkey 0 .*\nkey [\d.]+ .*\n\z'
 $made=@(Get-ChildItem "$root/makers/Game" -Recurse -Include 'Laser.wav','Bricks.material','Bricks.png','Bricks normal.png','Bricks surface.png','Box.glb')
 if($made.Count -ne 6 -or ($made | Where-Object {$_.Length -lt 100})){throw "The makers wrote only $($made.Name)"}
+Assert-File "$root/makers/Game/Audio/Footstep wood.wav.meta" '^RECIPE nature 4 1'
 Assert-File "$root/makers/Game/Levels/Room.level" 'Laser\.wav','Bricks normal\.png'
 # Both open again with their sliders. A change goes over the same file, and the box keeps it.
 Wait-Runs @((Start-Aqua again -Game "$root/makers/Game" -Commands 'maker Audio/Laser.wav','maker Materials/Bricks.material' -Clicks '-|-|texture other|-|texture over|-|sound over|-|-'),

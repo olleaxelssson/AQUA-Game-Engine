@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 2 copied, 98 open.
+**Now.** 3 copied, 97 open.
 
 **Next action.** Integrate the batches of the three workers. Each open entry below has no result yet.
 
@@ -51,7 +51,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 39 | [Rayne](https://github.com/uberpixel/Rayne) | `d2f3bd6582` | Open |
 | 40 | [RaZ](https://github.com/Razakhel/RaZ) | `a7b66134f3` | Open |
 | 41 | [Isetta Engine](https://github.com/Isetta-Team/Isetta-Engine) | `9f9bd0a278` | Open |
-| 42 | [FlexEngine](https://github.com/ajweeks/FlexEngine) | `03aab46224` | Open |
+| 42 | [FlexEngine](https://github.com/ajweeks/FlexEngine) | `03aab46224` | Copied, changed |
 | 43 | [FOnline](https://github.com/cvet/fonline) | `f0d5a3da76` | Open |
 | 44 | [XLE](https://github.com/xlgames-inc/XLE) | `69cc4f2aa4` | Open |
 | 45 | [ÖbEngine](https://github.com/ObEngine/ObEngine) | `932ad92df7` | Open |
@@ -363,7 +363,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [ajweeks/FlexEngine](https://github.com/ajweeks/FlexEngine/tree/03aab462249bd2332673021e07f5809e9a3639ba) at `03aab462249bd2332673021e07f5809e9a3639ba`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** MIT, AJ Weeks. The two files have no other notice. The noise filter by Paul Kellet and the filters of the RBJ cookbook in them are published formulas.
+
+**Read.** `FlexEngine/src/Audio/SoundRecipes.cpp` and `SoundSynth.cpp` with their headers (whole), `src/GameSounds.cpp` (playing), `src/Scene/Objects/Road.cpp` L187-300, `src/Scene/Objects/GerstnerWave.cpp` (list of functions), `src/Cameras/VehicleCamera.cpp`.
+
+**Taken.** Both sound files are `Runtime/src/nature.cpp`: 43 sounds from numbers, with 124 variants. The Sound maker had only short game sounds (coin, laser). Now its list has steps on seven grounds, landings, digging, animals, wind, waves, crickets, a campfire and calm music. They are saved as WAV files, and open again in the maker.
+
+**Left out.** The road: AQUA has a Road with banks and its own ground. Gerstner waves: Water has its own sum of waves. The camera of a vehicle: the vehicles of AQUA have one. The cache of sounds: one sound takes a few milliseconds.
+
+**Test.** `FeatureTests makers`: all 43 are loud enough and do not clip, variants differ, the seam of each loop has no step. `TestCreate.ps1` chooses a step with the mouse, takes the next variant and saves it. Nobody listened to them with ears yet.
 
 ### 43 · FOnline
 
@@ -602,6 +612,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 **Left out.** Round joins of strokes: ImGui draws the lines of the editor well enough, and a second drawing of lines is no gain. The SVG and Lottie loaders: large, and with their own renderer.
 
 **Test.** `TestMovie.ps1`: AQUA makes a GIF of 1 s, and Windows reads 20 pictures of 640 x 360 with 5/100 s each and 244 colors in the last one. The picture was looked at. `TestFilm.ps1` still passes for MP4.
+
+**Commits.** `e3fdf6f`
 
 ### 79 · Solar2D
 

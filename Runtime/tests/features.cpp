@@ -3074,6 +3074,19 @@ static void makers(const std::string& assets) {
             CHECK(sounds::some(kind, seed) == recipe && !(sounds::like(recipe, seed) == recipe) && seconds > .02f && seconds < 6 && std::sqrt(power / double(sound.size())) > 300)
             CHECK(std::abs(sound.back()) < 700) // It does not end in a click.
         }
+    // The ready ones: heard, never cut off by the limit, each variant another sound, and a loop has no step at its seam.
+    for (size_t kind = 0; kind < sounds::nature().size(); kind++) {
+        const auto& n = sounds::nature()[kind];
+        const auto one = sounds::natural(kind, 0);
+        const auto loudest = std::abs(int(*std::ranges::max_element(one, {}, [](short s) { return std::abs(int(s)); })));
+        int step = 0;
+        for (size_t i = 1; i < one.size(); i++)
+            step = std::max(step, std::abs(one[i] - one[i - 1]));
+        CHECK(!n.name.empty() && one.size() > 2000 && loudest > 15000 && loudest < 32000)
+        CHECK(!n.loop || std::abs(one.front() - one.back()) <= step)
+        CHECK(n.variants == 1 || n.name.starts_with("Music") || sounds::natural(kind, 1) != one)
+    }
+    CHECK(sounds::nature().size() == 43 && sounds::natural(0, 0) == sounds::natural(0, sounds::nature()[0].variants))
     {
         sounds::Recipe tone;
         tone.wave = sounds::Wave::Sine, tone.values[sounds::Hold] = 1, tone.values[sounds::Fade] = .01f;

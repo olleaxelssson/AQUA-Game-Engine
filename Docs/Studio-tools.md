@@ -138,6 +138,8 @@ For the Developer menu, walk mode, fog and the cutscene editor, see [Studio-deve
 3. Click **A little different**, or move the sliders. The sound plays when you let go.
 4. Type a name. Click **Save and use on the selected object**, or **Save**. This makes a WAV file in the folder `Audio`.
 
+For a sound of nature, open the list **Steps, animals, weather, tools...**. It has steps on seven grounds, landings, digging, ten animals, wind, waves, crickets, a campfire, calm music and more. **A little different** gives the next variant. Use some variants of a step, so that a walk does not sound like a machine.
+
 The method is that of sfxr by Tomas Pettersson (MIT license). The code is our own (`engine/make.hpp`).
 
 ## Make a texture

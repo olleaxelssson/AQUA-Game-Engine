@@ -5,6 +5,8 @@
     std::vector<short> toneWave;
     sounds::Recipe toneShown;
     unsigned toneSeed = 1;
+    int natureKind = -1, natureTurn = 0; // One of sounds::nature() and not the sliders. The window makes it.
+    bool natureShown = false;
     arcade::Voice toneVoice;
     textures::Recipe pattern;
     std::optional<textures::Recipe> patternShown;
@@ -24,7 +26,18 @@
             ui::PopID();
         }
     }
-    void playTone() { toneVoice.play(sounds::make(tone)); }
+    const std::vector<short>& toneNow() {
+        if (toneWave.empty() || natureShown != (natureKind >= 0) || (natureKind < 0 && !(tone == toneShown)))
+            toneWave = natureKind >= 0 ? sounds::natural(size_t(natureKind), natureTurn) : sounds::make(tone), toneShown = tone, natureShown = natureKind >= 0;
+        return toneWave;
+    }
+    void playTone() { toneVoice.play(toneNow()); }
+    void playNature(int kind, int turn) {
+        const auto& n = sounds::nature().at(size_t(kind));
+        natureKind = kind, natureTurn = std::max(turn, 0) % n.variants, toneWave.clear();
+        snprintf(toneName, sizeof(toneName), "%s", n.name.c_str());
+        playTone();
+    }
     // A file that a maker made has its numbers, see keepRecipe.
     template <class Recipe> static Recipe madeFrom(const std::string& path, std::optional<Recipe> (*read)(const std::string&)) {
         if (auto r = read(keptRecipe(path)))
@@ -32,9 +45,16 @@
         throw std::runtime_error(fs::path(path).filename().string() + " was not made here, so its sliders are not known");
     }
     void openTone(const std::string& path) {
-        tone = madeFrom(path, &sounds::recipe), toneFile = path, soundsOpen = true;
+        int kind = -1, turn = 0;
+        const bool natural = sscanf(keptRecipe(path).c_str(), "nature %d %d", &kind, &turn) == 2 && kind >= 0 && kind < int(sounds::nature().size());
+        if (!natural)
+            tone = madeFrom(path, &sounds::recipe), natureKind = -1;
+        toneFile = path, soundsOpen = true;
+        if (natural)
+            playNature(kind, turn);
         snprintf(toneName, sizeof(toneName), "%s", fs::path(path).stem().string().c_str());
-        playTone();
+        if (!natural)
+            playTone();
     }
     void openPattern(const std::string& path) {
         pattern = madeFrom(path, &textures::recipe), patternFile = path, texturesOpen = true;
@@ -44,8 +64,8 @@
     std::string saveTone(std::string path = {}) { // Its file. Empty: a new one.
         if (path.empty())
             path = newAsset("Audio", toneName, ".wav");
-        writeFile(path, sounds::wav(sounds::make(tone)));
-        keepRecipe(toneFile = path, sounds::text(tone));
+        writeFile(path, sounds::wav(toneNow()));
+        keepRecipe(toneFile = path, natureKind >= 0 ? std::format("nature {} {}", natureKind, natureTurn) : sounds::text(tone));
         message = "Saved " + fs::path(path).filename().string();
         return path;
     }
@@ -60,18 +80,33 @@
                 if (k % 3)
                     ui::SameLine();
                 if (ui::Button(sounds::kinds[k], {(ui::GetContentRegionAvail().x - float(2 - k % 3) * ui::GetStyle().ItemSpacing.x) / float(3 - k % 3), 0}))
-                    tone = sounds::some(k, toneSeed++), snprintf(toneName, sizeof(toneName), "%s", sounds::kinds[k]), playTone();
+                    tone = sounds::some(k, toneSeed++), natureKind = -1, snprintf(toneName, sizeof(toneName), "%s", sounds::kinds[k]), playTone();
                 check.mark(std::string("sound ") + sounds::kinds[k]);
                 ui::SetItemTooltip("Makes a new one. Each time it is another.");
             }
+            ui::SetNextItemWidth(-1);
+            const auto& ready = sounds::nature();
+            if (ui::BeginCombo("##nature", natureKind < 0 ? "Steps, animals, weather, tools..." : ready[size_t(natureKind)].name.c_str(), ImGuiComboFlags_HeightLarge)) {
+                for (int i = 0; i < int(ready.size()); i++) {
+                    if (ui::Selectable((ready[size_t(i)].name + (ready[size_t(i)].loop ? " (loop)" : "")).c_str(), i == natureKind))
+                        playNature(i, 0);
+                    check.mark("nature " + ready[size_t(i)].name);
+                }
+                ui::EndCombo();
+            }
+            check.mark("sound nature");
+            ui::SetItemTooltip("Ready sounds. A loop goes on without a seam: turn on Loop at the object.");
+            const bool several = natureKind < 0 || ready[size_t(natureKind)].variants > 1;
+            ui::BeginDisabled(!several);
             if (ui::Button("A little different"))
-                tone = sounds::like(tone, toneSeed++), playTone();
+                natureKind >= 0 ? playNature(natureKind, natureTurn + 1) : (tone = sounds::like(tone, toneSeed++), playTone());
+            check.mark("sound like");
+            ui::EndDisabled();
             ui::SameLine();
             if (button("Play", "play", Look::Filled))
                 playTone();
             check.mark("sound play");
-            if (toneWave.empty() || !(tone == toneShown))
-                toneWave = sounds::make(tone), toneShown = tone;
+            toneNow();
             ui::PlotLines("##wave", [](void* data, int i) {
                 auto& all = *static_cast<std::vector<short>*>(data);
                 const size_t step = std::max<size_t>(1, all.size() / 120), from = size_t(i / 2) * step; // The highest and the lowest of each part.
@@ -79,6 +114,7 @@
                     return 0.f;
                 const auto part = std::ranges::minmax(std::span(all).subspan(from, std::min(step, all.size() - from)));
                 return float(i % 2 ? part.min : part.max); }, &toneWave, 240, 0, std::format("{:.2f} s", float(toneWave.size()) / 44100).c_str(), -32768, 32767, {ui::GetContentRegionAvail().x, 70 * s});
+            ui::BeginDisabled(natureKind >= 0);
             field("Wave", .42f);
             int wave = int(tone.wave);
             ui::SetNextItemWidth(-1);
@@ -91,6 +127,7 @@
             if (!ui::IsMouseDown(0))
                 tonePlayed = tone;
             ui::EndChild();
+            ui::EndDisabled();
             field("Name", .42f);
             ui::SetNextItemWidth(-1);
             ui::InputText("##name", toneName, sizeof(toneName));

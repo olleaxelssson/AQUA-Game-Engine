@@ -25,6 +25,14 @@ extern const std::array<const char*, 9> kinds;
 Recipe some(size_t kind, unsigned seed); // One of a kind, by chance. The same seed gives the same one.
 Recipe like(Recipe recipe, unsigned seed); // A little different.
 std::vector<short> make(const Recipe& recipe); // Mono, 44100 each second.
+// Sounds that are ready: steps on seven grounds, tools, animals, wind, waves, a fire, calm music. The same variant is always the same.
+struct Natural {
+    std::string name;
+    int variants;
+    bool loop; // Its end goes on in its start.
+};
+const std::vector<Natural>& nature();
+std::vector<short> natural(size_t kind, int variant); // As make.
 std::string wav(std::span<const short> samples); // The bytes of a file.
 std::string text(const Recipe& recipe); // For keepRecipe.
 std::optional<Recipe> recipe(const std::string& text); // None when it is of something else, or broken.
