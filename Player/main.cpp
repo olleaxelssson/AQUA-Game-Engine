@@ -332,6 +332,7 @@ class Player : public host::App {
     int frame = 0;
     FixedClock<> clock;
     host::FrameClock timer;
+    FrameFilter evenTime;
     RawMouse mouse;
     host::MouseState pointer{};
     int32_t lastWheel = 0;
@@ -1636,6 +1637,8 @@ class Player : public host::App {
             playByHand(n);
         timer.frame();
         float dt = posesAt || filming ? 1 / 60.f : std::min(.1f, float(timer.delta()));
+        if (!posesAt && !filming && host::fixedStep() <= 0)
+            dt = float(evenTime.filter(dt));
         const auto began = std::chrono::steady_clock::now();
         const size_t waits = gpu->poll();
         loading &= waits > 0, toLoad = std::max(toLoad, waits);

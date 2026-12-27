@@ -4,14 +4,14 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 15 copied, 2 design only, 72 open, 11 skipped.
+**Now.** 16 copied, 2 design only, 71 open, 11 skipped.
 
 **Next action.** Integrate the batches of the three workers. Each open entry below has no result yet.
 
 | # | Engine | Revision | Status |
 |---|---|---|---|
 | 1 | [ezEngine](https://github.com/ezEngine/ezEngine) | `68df33e579` | Open |
-| 2 | [Crown](https://github.com/crownengine/crown) | `df909afc81` | Open |
+| 2 | [Crown](https://github.com/crownengine/crown) | `df909afc81` | Copied, changed |
 | 3 | [rbfx](https://github.com/rbfx/rbfx) | `90357695bb` | Copied, changed |
 | 4 | [Open 3D Engine • Atom](https://github.com/o3de/o3de) | `c72d584e1b` | Open |
 | 5 | [Wicked Engine](https://github.com/turanszkij/WickedEngine) | `f6e2196bf7` | Copied, changed |
@@ -123,7 +123,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [crownengine/crown](https://github.com/crownengine/crown/tree/df909afc81c249c380ae4846f44c82aca140590c) at `df909afc81c249c380ae4846f44c82aca140590c`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** MIT for the Crown Runtime, by `LICENSE` and the SPDX line of the file, (c) 2012-2026 Daniele Bartolini et al. The tools of Crown are GPL, and nothing was read from them.
+
+**Read.** `src/device/delta_time_filter.cpp` and `.h`, `src/resource/sound_wav.cpp`, `src/resource/expression_language.cpp`, `src/world/sprite_animation_player.cpp`.
+
+**Taken.** `DeltaTimeFilter::filter` runs as `FrameFilter` in `Runtime/include/engine/simulation.hpp`. The Player uses it for the time of each frame, so motion does not jump when the clock of the frames does.
+
+**Left out.** The language for expressions: AQUA has scripts and state graphs. The WAV reader: ours reads more kinds. The animation of sprites: AQUA has it.
+
+**Test.** `CoreTests`: frames of 14.7 and 18.7 ms in turn change by 4 ms from one to the next before, and by less than 0.001 ms after. One frame of 100 ms is made up for, and at the end 4 ms are open. This is a made row of times. The gain on a real screen was not measured. Play in the editor still uses the plain time. `TestExport.ps1` and one level of `TestFeatures.ps1` pass with the new Player. The tests ran on the tree with all changes of this batch, not on each commit.
 
 ### 3 · rbfx
 
@@ -342,6 +352,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 **Left out.** Steering that gets less with speed: Drive has it. The curves: AQUA has its own. The maker of normal maps: AQUA makes them in the shader and in the surface graph.
 
 **Test.** `FeatureTests`: with downforce 2 a car at 45 m/s lies 11 cm lower and gets 58 m to the side in a bend where it got 15 m. At rest nothing changes. The tests ran on the tree with all changes of this batch, not on each commit.
+
+**Commits.** `70d72b3`
 
 ### 19 · Magnum
 

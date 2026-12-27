@@ -577,6 +577,18 @@ static void timing() {
         clock.advance(10, [&] { ++ticks; });
         CHECK(ticks == 150)
     }
+    { // Frames that come unevenly look even, and in the end no time is lost.
+        FrameFilter even;
+        double real = 0, given = 0, rough = 0, smooth = 0, was = 1 / 60., before = 1 / 60., most = 0;
+        for (int i = 0; i < 1200; i++) {
+            const double dt = i == 600 ? .1 : i % 2 ? .0187 : .0147, now = even.filter(dt); // 60 frames in a second, and one that is late.
+            if (i > 60 && i < 600)
+                rough = std::max(rough, std::abs(dt - was)), smooth = std::max(smooth, std::abs(now - before));
+            was = dt, before = now, real += dt, given += now, most = std::max(most, std::abs(given - real));
+        }
+        std::cout << "from one frame to the next: " << rough * 1000 << " ms became " << smooth * 1000 << " ms, behind at most " << most * 1000 << " ms, at the end " << (given - real) * 1000 << " ms\n";
+        CHECK(smooth < rough / 5 && most < .11 && std::abs(given - real) < .02)
+    }
     CellWindow<int, 16, 1, 2> cells;
     cells.update(-.01);
     CHECK(cells.center == -1 && cells.cells.size() == 4 && cells.cells.contains(-2))
