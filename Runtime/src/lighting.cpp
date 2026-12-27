@@ -928,10 +928,12 @@ struct Lighting::Data : Kept {
             const auto scale = o.transform.scale;
             std::vector<float> of{scale.x, scale.y, scale.z, float(std::hash<std::string>{}(o.model) & 0xffffff)};
             for (auto& c : o.components)
-                if (c.type == "Road" || c.type == "Row" || c.type == "River" || c.type == "Blend" || c.type == "Stairs" || c.type == "Building" || c.type == "Rooms")
+                if (c.type == "Road" || c.type == "Row" || c.type == "River" || c.type == "Blend" || c.type == "Stairs" || c.type == "Lathe" || c.type == "Building" || c.type == "Rooms") {
+                    of.push_back(float(std::hash<std::string>{}(c.text) & 0xffffff));
                     for (auto& [name, value] : c.values)
                         of.push_back(value);
-            const bool cut = findComponent(o, "Cut") || findComponent(o, "Blend") || partsOf(o) || findComponent(o, "Stairs"), river = findComponent(o, "River");
+                }
+            const bool cut = findComponent(o, "Cut") || findComponent(o, "Blend") || partsOf(o) || findComponent(o, "Stairs") || findComponent(o, "Lathe"), river = findComponent(o, "River");
             if (cut) {
                 of.insert(of.end(), poses[roads[k]].m, poses[roads[k]].m + 16);
                 if (auto* whole = wholeOf(level, o)) {

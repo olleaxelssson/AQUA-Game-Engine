@@ -350,7 +350,7 @@ std::vector<LitVertex> roadMesh(std::span<const Vec3> points, float width, bool 
     }
     return out;
 }
-bool followsPath(const Object& o) { return !o.components.empty() && (findComponent(o, "Road") || findComponent(o, "Row") || findComponent(o, "River") || findComponent(o, "Cut") || findComponent(o, "Blend") || findComponent(o, "Stairs") || partsOf(o)); }
+bool followsPath(const Object& o) { return !o.components.empty() && (findComponent(o, "Road") || findComponent(o, "Row") || findComponent(o, "River") || findComponent(o, "Cut") || findComponent(o, "Blend") || findComponent(o, "Stairs") || findComponent(o, "Lathe") || partsOf(o)); }
 const Component* partsOf(const Object& o) {
     auto* building = findComponent(o, "Building");
     if (!building)
@@ -592,6 +592,8 @@ std::vector<LitVertex> pathMesh(const Level& level, std::span<const Matrix> pose
         return blendMesh(level, poses, object);
     if (auto* c = findComponent(o, "Stairs"))
         return stairsMesh(*c, poses[object]);
+    if (auto* c = findComponent(o, "Lathe"))
+        return latheMesh(*c, poses[object]);
     if (auto* c = partsOf(o)) { // The roof, the glass and the floors of a building take its size and its values.
         const auto part = int(valueOf(*c, "part", 0));
         auto* whole = wholeOf(level, o);
@@ -1416,6 +1418,14 @@ std::vector<ComponentType> surfaceTypes() {
           {"tile", 2, .05f, 1000, false, "Meters that the picture of the material covers"}},
          Needs::Still,
          makeBehaviour<Still>},
+        {.name = "Lathe",
+         .help = "A round shape in the box of this object, turned around its green axis: a vase, a column, a bowl, or one of your own. Text: the outline from below, as pairs of how far out and how high, both 0 to 1, such as 0 0, 1 0, .5 .5, 1 1",
+         .fields = {{"kind", 1, 0, 5, true, "Your own is the text", "Your own\0Vase\0Column\0Bowl\0Barrel\0Bottle\0"},
+                    {"sides", 24, 3, 128, true, "Around it. More is rounder"},
+                    {"smooth", 1, 0, 1, true, "Soft bends look round. Corners stay sharp"},
+                    {"tile", 1, .05f, 1000, false, "Meters that the picture of the material covers"}},
+         .make = makeBehaviour<Still>,
+         .text = true},
         {"Building",
          "A building with floors, windows and a door in the box of this object. The front is against its blue axis. Add roof, glass and floors in the Inspector makes objects inside this one for them, each with its own material. With a Fixed body one can walk in",
          {{"part", 0, 0, 3, true, "Those other than Walls take the values and the size of the building that they are in", "Walls\0Roof\0Glass\0Floors\0"},

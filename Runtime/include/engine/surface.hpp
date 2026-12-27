@@ -68,6 +68,7 @@ bool isHole(const Level& level, size_t object); // It cuts the object above it, 
 void cutHole(std::vector<LitVertex>& mesh, std::vector<LitVertex> hole);
 std::vector<Vec3> pointsOf(const Level& level, std::span<const Matrix> poses, size_t object);
 std::vector<LitVertex> stairsMesh(const Component& stairs, const Matrix& pose);
+std::vector<LitVertex> latheMesh(const Component& lathe, const Matrix& pose);
 // The rooms of a dungeon, on a floor of squares. Each room can be reached from each other one, and the first is in the middle.
 struct RoomPlan {
     struct Room {

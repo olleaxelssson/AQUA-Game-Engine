@@ -4,9 +4,9 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 18 copied, 2 design only, 69 open, 11 skipped.
+**Now.** 19 copied, 2 design only, 50 open, 29 skipped.
 
-**Next action.** Integrate the batches of the three workers. Each open entry below has no result yet.
+**Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
 | # | Engine | Revision | Status |
 |---|---|---|---|
@@ -40,34 +40,34 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 28 | [NVIDIA Donut](https://github.com/NVIDIAGameWorks/Donut) | `6feeeb6614` | Open |
 | 29 | [Microsoft MiniEngine](https://github.com/microsoft/DirectX-Graphics-Samples) | `6cbc15a09b` | Open |
 | 30 | [nCine](https://github.com/nCine/nCine) | `ec524f1691` | Design only |
-| 31 | [Atlas Engine](https://github.com/tippesi/Atlas-Engine) | `76e4916e55` | Open |
+| 31 | [Atlas Engine](https://github.com/tippesi/Atlas-Engine) | `76e4916e55` | Skipped |
 | 32 | [Fury3D](https://github.com/sindney/fury3d) | `53fa715dab` | Open |
-| 33 | [Skylicht Engine](https://github.com/skylicht-lab/skylicht-engine) | `6c2631b61b` | Open |
+| 33 | [Skylicht Engine](https://github.com/skylicht-lab/skylicht-engine) | `6c2631b61b` | Copied, changed |
 | 34 | [Hyperion Engine](https://github.com/HyperionGameTech/HyperionEngine) | `7ca241e2a4` | Copied, changed |
 | 35 | [Grit Engine](https://github.com/grit-engine/grit-engine) | `772ec99daf` | Skipped |
 | 36 | [Nazara Engine](https://github.com/NazaraEngine/NazaraEngine) | `fe41fa1f15` | Skipped |
-| 37 | [Blueshift Engine](https://github.com/PolygonTek/BlueshiftEngine) | `fbc374cbc3` | Open |
+| 37 | [Blueshift Engine](https://github.com/PolygonTek/BlueshiftEngine) | `fbc374cbc3` | Skipped |
 | 38 | [Hork Engine](https://github.com/Hork-Engine/Hork-Source) | `7aafa023cb` | Open |
-| 39 | [Rayne](https://github.com/uberpixel/Rayne) | `d2f3bd6582` | Open |
+| 39 | [Rayne](https://github.com/uberpixel/Rayne) | `d2f3bd6582` | Skipped |
 | 40 | [RaZ](https://github.com/Razakhel/RaZ) | `a7b66134f3` | Open |
 | 41 | [Isetta Engine](https://github.com/Isetta-Team/Isetta-Engine) | `9f9bd0a278` | Open |
 | 42 | [FlexEngine](https://github.com/ajweeks/FlexEngine) | `03aab46224` | Copied, changed |
-| 43 | [FOnline](https://github.com/cvet/fonline) | `f0d5a3da76` | Open |
-| 44 | [XLE](https://github.com/xlgames-inc/XLE) | `69cc4f2aa4` | Open |
+| 43 | [FOnline](https://github.com/cvet/fonline) | `f0d5a3da76` | Skipped |
+| 44 | [XLE](https://github.com/xlgames-inc/XLE) | `69cc4f2aa4` | Skipped |
 | 45 | [ÖbEngine](https://github.com/ObEngine/ObEngine) | `932ad92df7` | Open |
 | 46 | [Thunder Engine](https://github.com/thunder-engine/thunder) | `5b58859ff6` | Skipped |
-| 47 | [NcEngine](https://github.com/NcStudios/NcEngine) | `be32e08ae7` | Open |
+| 47 | [NcEngine](https://github.com/NcStudios/NcEngine) | `be32e08ae7` | Skipped |
 | 48 | [Yave](https://github.com/gan74/Yave) | `702171e816` | Open |
 | 49 | [Garden](https://github.com/cfnptr/garden) | `f4c1b528cd` | Open |
 | 50 | [MoerEngine](https://github.com/NJUCG/MoerEngine) | `ff9cb79a79` | Open |
 | 51 | [Echo Engine](https://github.com/timi-liuliang/echo) | `ad6a6bcd5a` | Open |
 | 52 | [StereoKit](https://github.com/StereoKit/StereoKit) | `422752b4b2` | Open |
 | 53 | [olcPixelGameEngine](https://github.com/OneLoneCoder/olcPixelGameEngine) | `257469ce0e` | Copied, changed |
-| 54 | [LÖVE](https://github.com/love2d/love) | `cd273035e9` | Open |
+| 54 | [LÖVE](https://github.com/love2d/love) | `cd273035e9` | Skipped |
 | 55 | [Fling Engine](https://github.com/flingengine/FlingEngine) | `aacc9cbe19` | Open |
-| 56 | [Supernova Engine](https://github.com/skaarj1989/SupernovaEngine) | `ed04baf18e` | Open |
-| 57 | [RavEngine](https://github.com/RavEngine/RavEngine) | `f5853bcb50` | Open |
-| 58 | [Pragma](https://github.com/Silverlan/pragma) | `5f6ba22452` | Open |
+| 56 | [Supernova Engine](https://github.com/skaarj1989/SupernovaEngine) | `ed04baf18e` | Skipped |
+| 57 | [RavEngine](https://github.com/RavEngine/RavEngine) | `f5853bcb50` | Skipped |
+| 58 | [Pragma](https://github.com/Silverlan/pragma) | `5f6ba22452` | Skipped |
 | 59 | [Oxylus](https://github.com/oxylusengine/Oxylus) | `a422ecb7c4` | Open |
 | 60 | [Viry3D](https://github.com/stackos/Viry3D) | `a57638c4b8` | Skipped |
 | 61 | [Radium Engine](https://github.com/STORM-IRIT/Radium-Engine) | `90a82818d2` | Copied, changed |
@@ -89,7 +89,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 77 | [Skia](https://github.com/google/skia) | `26927bacbb` | Open |
 | 78 | [ThorVG](https://github.com/thorvg/thorvg) | `e035986caf` | Copied, changed |
 | 79 | [Solar2D](https://github.com/coronalabs/corona) | `46c564b598` | Open |
-| 80 | [Simple Render Engine](https://github.com/mortennobel/SimpleRenderEngine) | `fb00a04cb3` | Open |
+| 80 | [Simple Render Engine](https://github.com/mortennobel/SimpleRenderEngine) | `fb00a04cb3` | Skipped |
 | 81 | [Lugdunum](https://github.com/Lugdunum3D/Lugdunum) | `f40d85998b` | Open |
 | 82 | [Drag[en]gine](https://github.com/LordOfDragons/dragengine) | `1e03e147e0` | Open |
 | 83 | [3dzavr](https://github.com/vectozavr/3dzavr) | `04cb1e438a` | Open |
@@ -97,14 +97,14 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 85 | [Era Engine](https://github.com/EldarMuradau/EraEngine) | `1feb1eb534` | Open |
 | 86 | [o2 Engine](https://github.com/o2-engine/o2) | `42e2f90709` | Open |
 | 87 | [Little Engine Vulkan](https://github.com/karnkaul/LittleEngineVk) | `518eab7d3f` | Open |
-| 88 | [Crystal Engine](https://github.com/neilmewada/CrystalEngine) | `5744440c8a` | Open |
-| 89 | [Flameberry Engine](https://github.com/flameberry/FlameberryEngine) | `00b9563cf6` | Open |
+| 88 | [Crystal Engine](https://github.com/neilmewada/CrystalEngine) | `5744440c8a` | Skipped |
+| 89 | [Flameberry Engine](https://github.com/flameberry/FlameberryEngine) | `00b9563cf6` | Skipped |
 | 90 | [Scion2D](https://github.com/dwjclark11/Scion2D) | `40596918d5` | Open |
-| 91 | [Termina](https://github.com/AmelieHeinrich/Termina) | `c3b9efec94` | Open |
-| 92 | [StarEngine](https://github.com/StarEngine/engine) | `c8ede28ac6` | Open |
-| 93 | [IceShard Engine](https://github.com/iceshard-engine/engine) | `7586d224a3` | Open |
-| 94 | [Gsage](https://github.com/gsage/engine) | `d1492700d6` | Open |
-| 95 | [Octave](https://github.com/mholtkamp/octave) | `3a9b562e74` | Open |
+| 91 | [Termina](https://github.com/AmelieHeinrich/Termina) | `c3b9efec94` | Skipped |
+| 92 | [StarEngine](https://github.com/StarEngine/engine) | `c8ede28ac6` | Skipped |
+| 93 | [IceShard Engine](https://github.com/iceshard-engine/engine) | `7586d224a3` | Skipped |
+| 94 | [Gsage](https://github.com/gsage/engine) | `d1492700d6` | Skipped |
+| 95 | [Octave](https://github.com/mholtkamp/octave) | `3a9b562e74` | Skipped |
 | 96 | [Arcane Engine](https://github.com/Ershany/Arcane-Engine) | `f407b47923` | Open |
 | 97 | [Explosion Engine](https://github.com/ExplosionEngine/Explosion) | `23cb10847d` | Open |
 | 98 | [Eagle](https://github.com/IceLuna/Eagle) | `159c91a32b` | Open |
@@ -489,7 +489,15 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [tippesi/Atlas-Engine](https://github.com/tippesi/Atlas-Engine/tree/76e4916e55706c0f6eac971d17d65bd8feacf70e) at `76e4916e55706c0f6eac971d17d65bd8feacf70e`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** MIT, Simon Tippe.
+
+**Read.** `ddgi.hsh`, `probeUpdate.csh`, `probeState.csh`, `IrradianceVolume.cpp`, `TerrainTool.cpp`, `ocean/caustics.csh`, `ocean/underwater.csh`, `clouds/*`, `wind.hsh`, `Path.cpp`, `Piecewise.cpp`.
+
+**Left out.** Light points that see walls by distance (`GetLocalIrradianceFromCascade`): needs ray tracing on the graphics card for each frame. AQUA makes the light in rooms on the processor and keeps the distance to the wall on six sides of each point, which stops the light behind a thin wall. Points that move out of walls: AQUA fills a point in a wall from those beside it, and the walls around it stop what is wrong. The light patterns under water come from Shadertoy, without a license that we could check. Clouds, wind and brushes for the ground: AQUA has them.
+
+**Test.** No code was changed.
 
 ### 32 · Fury3D
 
@@ -501,7 +509,19 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [skylicht-lab/skylicht-engine](https://github.com/skylicht-lab/skylicht-engine/tree/6c2631b61b9158c53dedba4721d1d16ee90e97d2) at `6c2631b61b9158c53dedba4721d1d16ee90e97d2`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** MIT, Skylicht Technology CO., LTD.
+
+**Read.** `CLightProbes.cpp`, `CLathe.cpp` and the files of `LatheMesh`, `CParticleTrail.cpp`, `CPolyLine.cpp`, `CInterpolator.cpp`, `CPath.cpp`, `CKDTree3f.cpp`, the lists of `Engine/Utils`, `Tween`, `Motion` and the screen shaders.
+
+**Taken.** The lathe: an outline turned around an axis (`CLatheMesh::initLatheMesh`). The component **Lathe** makes a vase, a column, a bowl, a barrel, a bottle, or a shape from an outline of your own. It shows while editing and in games, and it is solid with a Static body.
+
+**Left out.** Light points of `CLightProbes`: Room light of AQUA keeps the light with the points and finds walls. Trails, tweens and paths: AQUA has them.
+
+**Limits.** The outline is text, there is no curve to draw with the mouse. A body that moves is a box or a hull, as for Stairs.
+
+**Test.** `FeatureTests`: a cylinder from four points has the right volume and normals; all five shapes are closed with their sides out; a ball lies on one. Looked at in the editor on Direct3D 11.
 
 ### 34 · Hyperion Engine
 
@@ -557,7 +577,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [PolygonTek/BlueshiftEngine](https://github.com/PolygonTek/BlueshiftEngine/tree/fbc374cbc391e1147c744649f405a66a27c35d89) at `fbc374cbc391e1147c744649f405a66a27c35d89`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** Apache-2.0. No NOTICE file.
+
+**Read.** `ComCharacterJoint.cpp`, `AnimBlendTree.cpp`, `ComSpline.cpp`, `ComCharacterController.cpp`, `ComVehicleWheel.cpp`, `tween.lua`.
+
+**Taken.** Nothing.
+
+**Left out.** Joints with limits for each axis, blend trees, splines, wheels and tweens: AQUA has all of them, and the files are thin layers over Bullet and its own engine types.
+
+**Test.** None: no code was added.
 
 ### 38 · Hork Engine
 
@@ -569,7 +599,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [uberpixel/Rayne](https://github.com/uberpixel/Rayne/tree/d2f3bd65826a4aa8f1a55692a0482bcb77cc56bc) at `d2f3bd65826a4aa8f1a55692a0482bcb77cc56bc`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** MIT by `LICENSE.md`, (c) 2020 Nils Daumann and Sidney Just. But the six files looked at, also in the Jolt module, say "All rights reserved. Unauthorized use is punishable" at their top. So all of it was for comparison only.
+
+**Read.** `RNJoltKinematicController.cpp`, `RNVoxelEntity.cpp`, `RNParticleEmitter.cpp`, `RNRandom.cpp`, `RNSplashShape.cpp`, `RNUILabel.cpp`.
+
+**Taken.** Nothing.
+
+**Left out.** Voxels, particles, random numbers, soft edges of shapes and labels: AQUA has these. No code was copied.
+
+**Test.** None: no code was added.
 
 ### 40 · RaZ
 
@@ -605,13 +645,33 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [cvet/fonline](https://github.com/cvet/fonline/tree/f0d5a3da766318b500b87eb0fdaf38d032473141) at `f0d5a3da766318b500b87eb0fdaf38d032473141`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** MIT, (c) 2004-2026 FOnline Community.
+
+**Read.** `ModelCut.cpp`, `FogOfWar.cpp`, `LineTracer.cpp`, `ImageRecipe.cpp`, `ImageTransforms.cpp`, `SpriteMeshing.cpp`, `Movement.cpp`, `AnimationMovement.cpp`.
+
+**Taken.** Nothing.
+
+**Left out.** The fog of war and the lines belong to hexagons and to messages of its server. `ModelCut` makes holes in characters for clothes: the idea fits AQUA, but it needs its vertex type and a place in the editor, a later candidate. Outlines of sprites came with 16 Cocos2d-x.
+
+**Test.** None: no code was added.
 
 ### 44 · XLE
 
 [xlgames-inc/XLE](https://github.com/xlgames-inc/XLE/tree/69cc4f2aa4faf12ed15bb4291c6992c83597899c) at `69cc4f2aa4faf12ed15bb4291c6992c83597899c`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** MIT, (c) 2015 XLGAMES Inc.
+
+**Read.** `VegetationSpawn.cpp`, `Erosion.cpp`, `SunFlare.cpp`, `Rain.cpp`, `Noise.cpp`, `AnimationDecisionTree.h`, `StringFormatTime.cpp`.
+
+**Taken.** Nothing.
+
+**Left out.** Plants, erosion, the flare of the sun, rain and noise: AQUA has them. The rest of these files are calls of its own layer for Direct3D 11.
+
+**Test.** None: no code was added.
 
 ### 45 · ÖbEngine
 
@@ -639,7 +699,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [NcStudios/NcEngine](https://github.com/NcStudios/NcEngine/tree/be32e08ae771cfc31039eb674f447f0ef64d43ed) at `be32e08ae771cfc31039eb674f447f0ef64d43ed`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** MIT, (c) 2019-2026 Jaremie Romer and McCallister Romer.
+
+**Read.** `Vehicle.cpp`, `EmitterState.cpp`, `CollisionQuery.cpp`, `Config.cpp`, `GeometryAnalysis.cpp`.
+
+**Taken.** Nothing.
+
+**Left out.** The vehicle and the queries are short calls of Jolt, which AQUA makes too. Its particles have fewer settings than ours.
+
+**Test.** None: no code was added.
 
 ### 48 · Yave
 
@@ -695,7 +765,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [love2d/love](https://github.com/love2d/love/tree/cd273035e9b06cc3d5e2e73a3df0deaada25443d) at `cd273035e9b06cc3d5e2e73a3df0deaada25443d`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** zlib for LÖVE. `license.txt` names the licenses of the parts from others; nothing from those was read.
+
+**Read.** `Polyline.cpp`, `BezierCurve.cpp`, `ParticleSystem.cpp`, `MathModule.cpp`, `Joystick.cpp`, `BMFontRasterizer.cpp`, `Effect.cpp`.
+
+**Taken.** Nothing.
+
+**Left out.** Particles, curves, triangles and rumble: AQUA has them. Audio effects are parameters of OpenAL, which AQUA does not use. Lines with corners have no user here yet. Fonts from pictures: a later candidate.
+
+**Test.** None: no code was added.
 
 ### 55 · Fling Engine
 
@@ -707,19 +787,49 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [skaarj1989/SupernovaEngine](https://github.com/skaarj1989/SupernovaEngine/tree/ed04baf18e4f722b0f67c75d11c08f02b960a777) at `ed04baf18e4f722b0f67c75d11c08f02b960a777`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** MIT, (c) 2023-2024 Dawid Kurek.
+
+**Read.** `ShapeCreatorWidget.cpp`, `CharacterVirtual.cpp`, `OutlineRenderer.cpp`, `tween.lua`, `CharacterController.lua`.
+
+**Taken.** Nothing.
+
+**Left out.** Bodies of several shapes, a character of Jolt, outlines and tweens: AQUA has them.
+
+**Test.** None: no code was added.
 
 ### 57 · RavEngine
 
 [RavEngine/RavEngine](https://github.com/RavEngine/RavEngine/tree/f5853bcb50a5b80f79fcfae515f06cc2c7a4db48) at `f5853bcb50a5b80f79fcfae515f06cc2c7a4db48`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** Apache-2.0.
+
+**Read.** `AudioPlayer.cpp`, `InputManager.cpp`, `PhysicsSolver.cpp`, `Tween.hpp`, `NavMeshComponent.cpp`.
+
+**Taken.** Nothing.
+
+**Left out.** Navigation is a sample of Recast, and AQUA has its own. The rest is thin code over PhysX, SDL and a tween library.
+
+**Test.** None: no code was added.
 
 ### 58 · Pragma
 
 [Silverlan/pragma](https://github.com/Silverlan/pragma/tree/5f6ba22452dae3c03bea7c21316d8bcfe910b3bc) at `5f6ba22452dae3c03bea7c21316d8bcfe910b3bc`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** MIT (c) 2019 Silverlan, with SPDX lines in the files. `buss_ik` is the work of Samuel Buss with its own notice.
+
+**Read.** Console with completion and history (`gui/console.cpp`, `gui/command_line_entry.cpp`, `lua_run_autocomplete.cpp`, `line_noise.cpp`, `convar.cpp`), windows that snap (`gui/transformable.cpp`), fire (`base_flammable.cpp`), eyes (`eye_util.cpp`, only its beginning). The water surface simulator was only seen as a list of functions.
+
+**Taken.** Nothing.
+
+**Left out.** The console, the snapping windows and fire are in AQUA already, and go as far or further. The file for eyes is tied to the eye data of its own model format, which AQUA has not. The task of the guide, acoustic probes, needs a baked sound system that AQUA has not.
+
+**Test.** None. Nothing was changed.
 
 ### 59 · Oxylus
 
@@ -873,6 +983,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Test.** `FeatureTests makers`: blue above at noon, red light and a warm horizon in the evening, paler with haze. `TestFields.ps1` selects the button and reads the saved level. Looked at in the editor at three heights of the sun with two hazes, on Direct3D 11.
 
+**Commits.** `fc0a590`
+
 ### 73 · LuxCoreRender
 
 [luxcorerender/LuxCore](https://github.com/luxcorerender/LuxCore/tree/e4d5ba5d7943b5b9d2a71bc2e0aeb9ab256456bb) at `e4d5ba5d7943b5b9d2a71bc2e0aeb9ab256456bb`.
@@ -945,7 +1057,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [mortennobel/SimpleRenderEngine](https://github.com/mortennobel/SimpleRenderEngine/tree/fb00a04cb38e2227adf4bdb17e1b38ec160632c2) at `fb00a04cb38e2227adf4bdb17e1b38ec160632c2`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** MIT (c) 2017 Morten Nobel-Jørgensen.
+
+**Read.** `Mesh.cpp` (sphere, torus, cube, quad), `Inspector.cpp` (its sections), `Camera.cpp` (ray through a point of the screen). `RenderPass.cpp` and `SpriteAtlas.cpp` were fetched and not read closely.
+
+**Taken.** Nothing.
+
+**Left out.** AQUA has a ring, a sphere, a box and a square, rays from the mouse, and a profiler. The inspector shows draw calls and memory of the engine's own renderer.
+
+**Test.** None. Nothing was changed.
 
 ### 81 · Lugdunum
 
@@ -993,13 +1115,33 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [neilmewada/CrystalEngine](https://github.com/neilmewada/CrystalEngine/tree/5744440c8a33d68258090d8c2cac55ad6e721ff5) at `5744440c8a33d68258090d8c2cac55ad6e721ff5`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** Apache-2.0.
+
+**Read.** `NumericEditorField.cpp`, `ColorPickerTool.cpp`, `CScrollBehavior.cpp`, part of `CTextInput.cpp`. `ArrayPropertyEditor.cpp`, `AssetBrowser.cpp` and `ActorDetailsTab.cpp` were only seen as lists of functions.
+
+**Taken.** Nothing.
+
+**Left out.** Number fields, scrolling and text fields are tied to its own widgets, and Dear ImGui does the same in AQUA. One thing is better there: `ColorPickerTool::ParseHexInput` reads short colors, such as F80. The field for this in AQUA is inside Dear ImGui, in ThirdParty, which we do not change.
+
+**Test.** None. Nothing was changed.
 
 ### 89 · Flameberry Engine
 
 [flameberry/FlameberryEngine](https://github.com/flameberry/FlameberryEngine/tree/00b9563cf6b20b09d150a065b58fa0381d30b688) at `00b9563cf6b20b09d150a065b58fa0381d30b688`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** Apache-2.0.
+
+**Read.** `Physics.cpp`, `ContentBrowserPanel.cpp`, `EditorCameraController.cpp`.
+
+**Taken.** Nothing.
+
+**Left out.** Bodies, a browser for files and a camera for the editor: AQUA has more of each.
+
+**Test.** None: no code was added.
 
 ### 90 · Scion2D
 
@@ -1011,31 +1153,81 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [AmelieHeinrich/Termina](https://github.com/AmelieHeinrich/Termina/tree/c3b9efec9481fd2c76e5c5d0a477859de6279ad0) at `c3b9efec9481fd2c76e5c5d0a477859de6279ad0`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** MIT text (c) 2026 Amélie Heinrich.
+
+**Read.** `WorldHierarchyPanel.cpp`, `ViewportPanel.cpp`, `CharacterController.cpp`, the functions of `UIUtils.cpp`. `InputSystem.cpp`, `ContentViewerPanel.cpp` and `LauncherApplication.cpp` were fetched and not read closely.
+
+**Taken.** Nothing.
+
+**Left out.** The hierarchy (copy, cut, duplicate, a parent by dragging), the gizmo and the character are in AQUA already, with more in them. The rest wraps Dear ImGui and Jolt, which AQUA uses itself.
+
+**Test.** None. Nothing was changed.
 
 ### 92 · StarEngine
 
 [StarEngine/engine](https://github.com/StarEngine/engine/tree/c8ede28ac6a56640f54cb94f8af9c2cb44fb6cf3) at `c8ede28ac6a56640f54cb94f8af9c2cb44fb6cf3`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** MIT, (c) 2013 Cédric Van De Walle, Glen De Cauwsemaecker, Pieter Vantorre and Simon Vanhauwaert.
+
+**Read.** `SwipeGesture.cpp`, `TapGesture.cpp`, `SlideScene.cpp`, `TiledScene.cpp`, `UISlider.cpp`.
+
+**Taken.** Nothing.
+
+**Left out.** Swipes and taps are for telephones, and AQUA games run on Windows. Tiled maps came with 10 Urho3D.
+
+**Test.** None: no code was added.
 
 ### 93 · IceShard Engine
 
 [iceshard-engine/engine](https://github.com/iceshard-engine/engine/tree/7586d224a329a86ce376a1c90b6ef142e7826833) at `7586d224a329a86ce376a1c90b6ef142e7826833`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** MIT, (c) 2019-2026 Daniel Penkala.
+
+**Read.** `devui_colorpicker_oklch.cxx`, `i18n_resource_database.cxx`, `trait_camera.cxx`, `input_action_executor.cxx`, `asset_tilemap_oven_tmx.cxx`.
+
+**Taken.** Nothing.
+
+**Left out.** The color picker with OKLCH is good, but it belongs to Studio: a hint for worker 3. Texts, actions, cameras and Tiled maps: AQUA has them.
+
+**Test.** None: no code was added.
 
 ### 94 · Gsage
 
 [gsage/engine](https://github.com/gsage/engine/tree/d1492700d60fb9142c83a861ae091bdd3fc3ae08) at `d1492700d60fb9142c83a861ae091bdd3fc3ae08`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** MIT, (c) 2014-2016 Artem Chernyshev.
+
+**Read.** `MovementComponent.cpp`, `RecastWrapper.cpp`, `GameDataManager.cpp`, `AnimationScheduler.cpp`.
+
+**Taken.** Nothing.
+
+**Left out.** Moving to a point, navigation, saves and a queue of clips: AQUA has them.
+
+**Test.** None: no code was added.
 
 ### 95 · Octave
 
 [mholtkamp/octave](https://github.com/mholtkamp/octave/tree/3a9b562e74ff4a8704cae9184cd0ecc443f07cc3) at `3a9b562e74ff4a8704cae9184cd0ecc443f07cc3`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** MIT, (c) 2022 Martin Holtkamp.
+
+**Read.** `TextMesh3d.cpp`, `PaintManager.cpp`, `Maths.cpp`, `Spline3d.cpp`, `InstancedMesh3d.cpp`, `NetworkManager.cpp`: the functions for relevance, `Utilities.cpp`.
+
+**Taken.** Nothing.
+
+**Left out.** Sending each player only what is near: `Match` of AQUA sends its state in pieces to all, so this is a real idea, but the code belongs to messages for single nodes. Painting colors on a mesh needs a vertex color in every model, a large change. Splines, copies and smooth values: AQUA has them.
+
+**Test.** None: no code was added.
 
 ### 96 · Arcane Engine
 

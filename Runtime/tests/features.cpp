@@ -2908,6 +2908,24 @@ static void shapes() {
             CHECK(std::abs(top - 3) < .1f)
         }
     }
+    { // Shapes from a lathe: a cylinder of the outline 0 0, 1 0, 1 1, 0 1, and each of the known ones is closed and has its sides out.
+        Level l{.objects = {thing("Pot", {3, 1, 0}, {2, 2, 2}, Body::Fixed, {{"Lathe", {{"kind", 0}, {"sides", 64}}}})}};
+        auto& pot = l.objects[0].components[0];
+        pot.text = "0 0, 1 0, 1 1, 0 1";
+        const auto round = pathMesh(l, l.matrices(), 0);
+        CHECK(std::abs(volume(round) - 2 * pi) < .02f && round.size() == 64 * 12)
+        CHECK(std::ranges::all_of(round, [](auto& v) { return std::abs(v.normal.y) > .999f || std::abs(dot(v.normal, unit(Vec3{v.pos.x - 3, 0, v.pos.z})) - 1) < .001f; }))
+        for (int kind = 1; kind <= 5; kind++) {
+            pot.values["kind"] = float(kind);
+            const auto mesh = pathMesh(l, l.matrices(), 0);
+            size_t good = 0;
+            for (size_t i = 0; i < mesh.size(); i += 3)
+                good += dot(cross(mesh[i + 1].pos - mesh[i].pos, mesh[i + 2].pos - mesh[i].pos), mesh[i].normal + mesh[i + 1].normal + mesh[i + 2].normal) > 0;
+            std::cout << "lathe " << kind << ": " << volume(mesh) << " m3, " << good << " of " << mesh.size() / 3 << " triangles\n";
+            CHECK(volume(mesh) > .3f && volume(mesh) < 6.3f && good == mesh.size() / 3)
+        }
+        CHECK(drop(l, {3, 4, 0}, 60).y > 1.5f) // The bottle carries a ball.
+    }
     { // A building: solid floors, an open door, and a roof over all.
         Level l{.objects = {thing("House", {0, 3, 0}, {12, 6, 9}, Body::Fixed, {{"Building"}})}};
         for (float part : {1.f, 2.f, 3.f})

@@ -6,6 +6,7 @@
 #include <engine/surface.hpp>
 #include <functional>
 #include <random>
+#include <sstream>
 namespace engine {
 namespace {
 Vec3 through(Vec3 p, const Matrix& m) {
@@ -117,6 +118,79 @@ std::vector<LitVertex> stairsMesh(const Component& c, const Matrix& pose) {
                     to.beam(foot + Vec3{0, .9f, 0}, edge(float(i + 1) / float(posts), right, .05f) + Vec3{0, .9f, 0}, .06f);
             }
         }
+    return to.placed(rigid);
+}
+std::vector<LitVertex> latheMesh(const Component& c, const Matrix& pose) {
+    static const std::string known[]{"",
+                                     "0 0  .45 0  .5 .03  .72 .15  .9 .3  .98 .42  .95 .55  .78 .7  .52 .82  .42 .89  .45 .95  .58 1  .5 1  .36 .93  .34 .87  .42 .8  .68 .68  .86 .54  .88 .42  .8 .3  .6 .15  .4 .06  0 .05",
+                                     "0 0  1 0  1 .04  .9 .05  .97 .07  .9 .09  .78 .1  .76 .35  .7 .65  .64 .9  .72 .91  .75 .92  .72 .93  .9 .96  1 .965  1 1  0 1",
+                                     "0 0  .4 0  .4 .1  .3 .14  .62 .3  .84 .55  .96 .8  1 1  .93 1  .88 .8  .76 .57  .55 .35  .25 .22  0 .2",
+                                     "0 0  .76 0  .88 .15  .96 .32  1 .5  .96 .68  .88 .85  .76 1  .7 1  .7 .95  0 .95",
+                                     "0 0  .9 0  1 .03  1 .5  .95 .58  .7 .66  .42 .74  .34 .8  .32 .93  .4 .94  .4 .98  .32 1  0 1"};
+    auto read = [](std::string text) { // Pairs of how far out and how high, from below.
+        std::ranges::replace(text, ',', ' ');
+        std::vector<Vec3> line;
+        std::istringstream in(text);
+        for (float out, up; line.size() < 256 && in >> out >> up;)
+            line.push_back({0, std::clamp(up, 0.f, 1.f) - .5f, std::clamp(out, 0.f, 1.f) / 2});
+        return line;
+    };
+    const auto [size, rigid] = boxOf(pose);
+    const int kind = std::clamp(int(valueOf(c, "kind", 1)), 0, 5), step = std::clamp(int(valueOf(c, "sides", 24)), 3, 128);
+    auto line = read(kind ? known[kind] : c.text);
+    if (line.size() < 2)
+        line = read(known[1]);
+    if (line.front().z > 0) // It has no holes at its ends.
+        line.insert(line.begin(), {0, line.front().y, 0});
+    if (line.back().z > 0)
+        line.push_back({0, line.back().y, 0});
+    std::ranges::reverse(line);
+    const float wide = std::max(size.x, size.z), tile = std::max(.05f, valueOf(c, "tile", 1));
+    std::vector<Vec3> normals; // Of each piece of the line.
+    for (size_t j = 0; j + 1 < line.size(); j++) {
+        const Vec3 way{0, (line[j].y - line[j + 1].y) * size.y, (line[j].z - line[j + 1].z) * wide};
+        normals.push_back(unit({0, -way.z, way.y}, {0, 0, 0}));
+    }
+    struct Outline {
+        std::vector<Vec3> points, normals;
+    } outline;
+    for (size_t j = 0; j < line.size(); j++) { // A sharp corner is there twice.
+        const Vec3 before = normals[j ? j - 1 : 0], after = normals[std::min(j, normals.size() - 1)];
+        if (dot(before, after) > (valueOf(c, "smooth", 1) > 0 ? .7f : .999f))
+            outline.points.push_back(line[j]), outline.normals.push_back(unit(before + after));
+        else
+            outline.points.insert(outline.points.end(), 2, line[j]), outline.normals.insert(outline.normals.end(), {before, after});
+    }
+    // From Skylicht Engine, CLatheMesh::initLatheMesh, MIT License, Copyright (c) 2019 Skylicht Technology CO., LTD.
+    // Changed: triangles without indices, pictures in meters, and the normals of a box that is not a cube. See Docs/Borrowed-code.md.
+    const int numPoint = int(outline.points.size());
+    const float angleStep = 2.0f * pi / float(step), turns = std::max(1.f, std::round(wide * pi / tile));
+    std::vector<LitVertex> vb;
+    float along = 0;
+    for (int j = 0; j < numPoint; j++) {
+        const Vec3 p = outline.points[size_t(j)], n = outline.normals[size_t(j)];
+        if (j)
+            along += std::hypot((p.y - outline.points[size_t(j - 1)].y) * size.y, (p.z - outline.points[size_t(j - 1)].z) * wide);
+        for (int i = 0; i <= step; i++) {
+            const float s = std::sin(angleStep * float(i)), co = std::cos(angleStep * float(i));
+            LitVertex v{};
+            v.pos = {s * p.z * size.x, p.y * size.y, co * p.z * size.z};
+            v.normal = unit(Vec3{s * n.z * wide / size.x, n.y, co * n.z * wide / size.z}, {0, 1, 0});
+            v.u = float(i) / float(step) * turns;
+            v.v = along / tile;
+            vb.push_back(v);
+        }
+    }
+    Blocks to{tile};
+    int vId = 0;
+    for (int j = 0; j < numPoint - 1; j++) {
+        const int c1 = step + 1;
+        for (int i = 0; i < c1 - 1; i++)
+            for (auto [a, b, d] : {std::array{vId + i, vId + c1 + i, vId + c1 + i + 1}, std::array{vId + i, vId + c1 + i + 1, vId + i + 1}})
+                if (length(cross(vb[size_t(b)].pos - vb[size_t(a)].pos, vb[size_t(d)].pos - vb[size_t(a)].pos)) > 1e-9f)
+                    to.out.insert(to.out.end(), {vb[size_t(a)], vb[size_t(b)], vb[size_t(d)]});
+        vId += c1;
+    }
     return to.placed(rigid);
 }
 void railing(Blocks& to, Vec3 a, Vec3 b, float high) {
