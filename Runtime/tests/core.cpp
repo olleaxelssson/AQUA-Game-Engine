@@ -3958,6 +3958,21 @@ static void hearing() { // Where a sound comes from.
     CHECK(hear().x > .1f)
     fs::remove("tone.wav");
 }
+// The sound of a forest is as loud everywhere in its box, and gets less from its nearest side. One from its middle is not. The box is turned.
+static void wideSounds() {
+    tone();
+    auto hear = [](float box, Vec3 at) {
+        auto forest = marker("Forest", {}, {{"ExtraSound", {{"loop", 1}, {"reach", 6}, {"box", box}}, "tone.wav"}});
+        forest.transform.scale = {4, 4, 20}, forest.transform.rotation.y = pi / 2; // Long along x.
+        Listener ear(Level{.objects = {forest}}, {.eye = at, .target = at + Vec3{0, 0, 1}});
+        ear.parts.step(1 / 60.f), ear.update();
+        const auto h = ear.hear();
+        return h.x + h.y;
+    };
+    const float middle = hear(1, {}), inside = hear(1, {8, 0, 0}), outside = hear(1, {13, 0, 0}), beside = hear(1, {8, 0, 5}), gone = hear(1, {17, 0, 0}), point = hear(0, {8, 0, 0});
+    std::cout << "a wide sound in the middle " << middle << ", at its end " << inside << ", 3 m past that " << outside << ", 3 m beside it " << beside << ", 7 m away " << gone << ", from one point " << point << "\n";
+    CHECK(middle > .1f && near(inside, middle, .01f) && outside > 0 && outside < middle / 2 && beside > 0 && beside < middle / 2 && gone == 0 && point == 0)
+}
 static void echoes() { // A knock in a hall is there for 2 s, and 60 dB softer then. Outside there is nothing after it.
     wav("knock-once.wav", 1, 44100, 16, 2205, [](int i, int) { return i * 7919 % 101 / 50. - 1; });
     auto level = [&](float ear, double from) { // How loud it is then, for 50 ms.
@@ -4771,7 +4786,7 @@ int main(int argc, char** argv) {
                      {"movingScripts", movingScripts}, {"playerScripts", playerScripts}, {"shootingScripts", shootingScripts},
                      {"fightingScripts", fightingScripts}, {"fistsAndSteps", fistsAndSteps}, {"soundFiles", soundFiles},
                      {"compressedSounds", compressedSounds}, {"longMusic", longMusic}, {"pitches", pitches}, {"hearing", hearing},
-                     {"echoes", echoes}, {"muffledSounds", muffledSounds}, {"effects", [&] { effects(assets); }}, {"clipsByHand", clipsByHand}, {"headphones", headphones}, {"soundWays", soundWays}, {"knocks", knocks}, {"manySounds", manySounds},
+                     {"echoes", echoes}, {"wideSounds", wideSounds}, {"muffledSounds", muffledSounds}, {"effects", [&] { effects(assets); }}, {"clipsByHand", clipsByHand}, {"headphones", headphones}, {"soundWays", soundWays}, {"knocks", knocks}, {"manySounds", manySounds},
                      {"soundsInLevels", soundsInLevels}, {"actions", actions}, {"terrain", terrain}, {"holes", holes},
                      {"largeTerrain", largeTerrain}, {"plants", plants}, {"solidPlants", solidPlants}, {"detailLevels", detailLevels},
                      {"occlusion", occlusion}, {"logs", logs}, {"profiler", profiler}});

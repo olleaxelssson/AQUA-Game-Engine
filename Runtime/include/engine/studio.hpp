@@ -275,6 +275,7 @@ struct SoundSource {
     float reach = 20;  // Meters to silence. 0: equally loud everywhere, for music.
     float vary = 0;    // 0 to 0.5: each start has another pitch, up to this part higher or lower.
     int bus = 0;       // 1 more than its SoundBus. 0: as busOf finds.
+    bool box = false;  // It comes from all of the object's box: full inside it, and by the distance to its nearest side outside. Only ExtraSound sets it.
     bool operator==(const SoundSource&) const = default;
 };
 // One step of an object's detail group: how to draw it while it fills less than `below` of the picture's height.

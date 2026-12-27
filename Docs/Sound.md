@@ -64,6 +64,7 @@ The engine computes when and how loud a sound reaches each ear, and what the out
 - AQUA reads `.ogg` files itself. Windows reads the other compressed files. Windows N needs the Media Feature Pack from Microsoft for them. Without it, the game runs, but these sounds are silent.
 - A song larger than 1 MB plays while Windows reads it, 2 s ahead, and uses little memory. This is for a sound with **Loop** or **Same everywhere**. Other large files load while the game plays, and start when they are there. AQUA reads smaller files before Play starts. The longest sound that loads as a whole is about 19 minutes.
 - An object has one sound of its own. Add the component **ExtraSound** for each other one.
+- For rain on a yard, a forest or a river, make an empty object, scale it over the place, add **ExtraSound** and turn on `loop` and `box`. The sound is loud everywhere in the box, and `reach` counts from its nearest side.
 - A sound that starts again before its end goes on to its end, below the new one. An object has at most four at once. A sound that loops starts anew.
 - A general head is not the head of a player. Most people hear left, right and the distance well, and mix up front and behind now and then.
 - Ground that somebody digs in play counts for the ways of sound after 10 s.

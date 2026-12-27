@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 45 copied, 4 design only, 10 open, 41 skipped.
+**Now.** 45 copied, 5 design only, 11 open, 39 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -40,7 +40,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 28 | [NVIDIA Donut](https://github.com/NVIDIAGameWorks/Donut) | `6feeeb6614` | Copied, changed |
 | 29 | [Microsoft MiniEngine](https://github.com/microsoft/DirectX-Graphics-Samples) | `6cbc15a09b` | Copied, changed |
 | 30 | [nCine](https://github.com/nCine/nCine) | `ec524f1691` | Design only |
-| 31 | [Atlas Engine](https://github.com/tippesi/Atlas-Engine) | `76e4916e55` | Skipped |
+| 31 | [Atlas Engine](https://github.com/tippesi/Atlas-Engine) | `76e4916e55` | Design only |
 | 32 | [Fury3D](https://github.com/sindney/fury3d) | `53fa715dab` | Skipped |
 | 33 | [Skylicht Engine](https://github.com/skylicht-lab/skylicht-engine) | `6c2631b61b` | Copied, changed |
 | 34 | [Hyperion Engine](https://github.com/HyperionGameTech/HyperionEngine) | `7ca241e2a4` | Copied, changed |
@@ -63,7 +63,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 51 | [Echo Engine](https://github.com/timi-liuliang/echo) | `ad6a6bcd5a` | Design only |
 | 52 | [StereoKit](https://github.com/StereoKit/StereoKit) | `422752b4b2` | Copied, changed |
 | 53 | [olcPixelGameEngine](https://github.com/OneLoneCoder/olcPixelGameEngine) | `257469ce0e` | Copied, changed |
-| 54 | [LÖVE](https://github.com/love2d/love) | `cd273035e9` | Skipped |
+| 54 | [LÖVE](https://github.com/love2d/love) | `cd273035e9` | Open |
 | 55 | [Fling Engine](https://github.com/flingengine/FlingEngine) | `aacc9cbe19` | Copied, changed |
 | 56 | [Supernova Engine](https://github.com/skaarj1989/SupernovaEngine) | `ed04baf18e` | Skipped |
 | 57 | [RavEngine](https://github.com/RavEngine/RavEngine) | `f5853bcb50` | Skipped |
@@ -413,15 +413,15 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **License.** MIT, (c) 2019-present Simdsoft Limited and other Axmol contributors. The file also names Ricardo Quesada, cocos2d-x.org, Zynga, Chukong and Xiamen Yaji.
 
-**Read.** `axmol/2d/Sprite.cpp`: `updatePoly` (L461-697) and `setCenterRectNormalized`, `Scale9Sprite.cpp`, `NinePatchImageParser.cpp`, `TMXXMLParser.cpp`, `FastTMXLayer.cpp`, `TweenFunction.cpp`, `AutoPolygon.cpp`, `ProgressTimer.cpp`.
+**Read.** `axmol/2d/Sprite.cpp`: `updatePoly` (L461-697) and `setCenterRectNormalized`, `Scale9Sprite.cpp`, `NinePatchImageParser.cpp`, `TMXXMLParser.cpp`, `FastTMXLayer.cpp`, `TweenFunction.cpp`, `AutoPolygon.cpp`.
 
-**Taken.** The part SLICE9 of `updatePoly`: the field `border` of **Image** in a menu keeps the corners of a picture at their size, and only the middle stretches. In `Runtime/src/interface.cpp`, drawn by `Runtime/host/interface.hpp`. AQUA stretched the whole picture. Later also `ProgressTimer::updateRadial`: an **Image** with `filled` on **Around** shows a kept number as a clock does, such as the time until an attack is ready.
+**Taken.** The part SLICE9 of `updatePoly`: the field `border` of **Image** in a menu keeps the corners of a picture at their size, and only the middle stretches. In `Runtime/src/interface.cpp`, drawn by `Runtime/host/interface.hpp`. AQUA stretched the whole picture.
 
 **Left out.** Turned and mirrored pictures: a menu has none. The reader for the lines in `.9.png` files: one number does it here. The reader for TMX: taken from Urho3D, see 10. The easing: AQUA has it.
 
-**Test.** `FeatureTests`: a frame of 400 x 100 from a picture of 32 x 16 has nine parts that fill it without a gap, with corners of 4. A box that is too narrow has two halves. `TestInterface.ps1` passes. A picture of 48 x 48 with border 16 was looked at in the editor on Direct3D 11: the corners stay round and in place. At their edge a pixel of a corner can smear a little into the stretched side. The tests ran on the tree with all changes of this batch, not on each commit. The dial: `FeatureTests screens` checks its angle and its edge at eight values, and a box and a picture were looked at in the editor on Direct3D 11.
+**Test.** `FeatureTests`: a frame of 400 x 100 from a picture of 32 x 16 has nine parts that fill it without a gap, with corners of 4. A box that is too narrow has two halves. `TestInterface.ps1` passes. A picture of 48 x 48 with border 16 was looked at in the editor on Direct3D 11: the corners stay round and in place. At their edge a pixel of a corner can smear a little into the stretched side. The tests ran on the tree with all changes of this batch, not on each commit.
 
-**Commits.** `f07e3d1`
+**Commits.** `f07e3d1`, `58d409e`
 
 ### 18 · GamePlay3D
 
@@ -645,15 +645,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [tippesi/Atlas-Engine](https://github.com/tippesi/Atlas-Engine/tree/76e4916e55706c0f6eac971d17d65bd8feacf70e) at `76e4916e55706c0f6eac971d17d65bd8feacf70e`.
 
-**Status.** Skipped
+**Status.** Design only
 
 **License.** MIT, Simon Tippe.
 
-**Read.** `ddgi.hsh`, `probeUpdate.csh`, `probeState.csh`, `IrradianceVolume.cpp`, `TerrainTool.cpp`, `ocean/caustics.csh`, `ocean/underwater.csh`, `clouds/*`, `wind.hsh`, `Path.cpp`, `Piecewise.cpp`.
+**Read.** `ddgi.hsh`, `probeUpdate.csh`, `probeState.csh`, `IrradianceVolume.cpp`, `TerrainTool.cpp`, `ocean/caustics.csh`, `ocean/underwater.csh`, `clouds/*`, `wind.hsh`, `Path.cpp`, `Piecewise.cpp`. Second look: `AudioVolumeComponent.cpp`, `AABB.cpp`.
+
+**Taken.** An idea, no code: a sound that fills a box and counts the distance to its nearest side (`AudioVolumeComponent`). In AQUA: `box` of **ExtraSound**, in `Runtime/src/audio.cpp`. The box can be turned, and it goes with the ways of sound around walls.
 
 **Left out.** Light points that see walls by distance (`GetLocalIrradianceFromCascade`): needs ray tracing on the graphics card for each frame. AQUA makes the light in rooms on the processor and keeps the distance to the wall on six sides of each point, which stops the light behind a thin wall. Points that move out of walls: AQUA fills a point in a wall from those beside it, and the walls around it stop what is wrong. The light patterns under water come from Shadertoy, without a license that we could check. Clouds, wind and brushes for the ground: AQUA has them.
 
-**Test.** No code was changed.
+**Test.** `CoreTests wideSounds`: as loud at the end of the box as in the middle, less outside, nothing past its reach, and a turned box counts as turned. The tests for walls, echo, headphones and many sounds pass. Nobody listened to it.
 
 ### 32 · Fury3D
 
@@ -1041,17 +1043,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [love2d/love](https://github.com/love2d/love/tree/cd273035e9b06cc3d5e2e73a3df0deaada25443d) at `cd273035e9b06cc3d5e2e73a3df0deaada25443d`.
 
-**Status.** Skipped
-
-**License.** zlib for LÖVE, (c) 2006-2026 LOVE Development Team. `license.txt` names the licenses of the parts from others; nothing from those was read.
-
-**Read.** `Polyline.cpp`, `BezierCurve.cpp`, `ParticleSystem.cpp`, `MathModule.cpp`, `Joystick.cpp`, `Effect.cpp`. Second look: `BMFontRasterizer.cpp`, `ImageRasterizer.cpp`.
-
-**Taken.** Nothing.
-
-**Left out.** Fonts from pictures are chosen for batch 3 and not built yet: `BMFontLine` and `parseConfig` of `BMFontRasterizer.cpp`. Dear ImGui takes a font from a loader of our own (`ImFontConfig::FontLoader`), so the same text drawing can show it. `ImageRasterizer.cpp` needs a list of the letters beside the picture, so it stays out. Particles, curves, triangles and rumble: AQUA has them. Audio effects are parameters of OpenAL, which AQUA does not use. Lines with corners have no user here yet.
-
-**Test.** None: no code was added.
+**Status.** Open. Not reviewed yet.
 
 ### 55 · Fling Engine
 

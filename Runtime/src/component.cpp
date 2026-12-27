@@ -631,7 +631,7 @@ struct Day : Behaviour {
     void load(const std::vector<float>& v) override { hour = v.at(0), update(0); }
 };
 SoundSource soundOf(const Component& c) {
-    return {c.file, SoundSource::Start(int(valueOf(c, "start", 0))), valueOf(c, "loop", 0) > 0, int(valueOf(c, "channel", 1)), valueOf(c, "volume", 1), valueOf(c, "reach", 20), valueOf(c, "vary", 0), int(valueOf(c, "bus", 0))};
+    return {c.file, SoundSource::Start(int(valueOf(c, "start", 0))), valueOf(c, "loop", 0) > 0, int(valueOf(c, "channel", 1)), valueOf(c, "volume", 1), valueOf(c, "reach", 20), valueOf(c, "vary", 0), int(valueOf(c, "bus", 0)), valueOf(c, "box", 0) > 0};
 }
 struct ExtraSound : Behaviour { // Sounds plays it.
     SoundSource sound;
@@ -1231,7 +1231,8 @@ std::vector<ComponentType>& types() {
                     {"volume", 1, 0, 1, false, ""},
                     {"reach", 20, 0, 10000, false, "Meters to silence. 0: equally loud everywhere, for music"},
                     {"vary", 0, 0, .5f, false, "Each start is up to this part higher or lower"},
-                    {"bus", 0, 0, 4, true, "Its channel of the mixer", "By itself\0Effects\0Music\0Voices\0Surroundings\0"}},
+                    {"bus", 0, 0, 4, true, "Its channel of the mixer", "By itself\0Effects\0Music\0Voices\0Surroundings\0"},
+                    {"box", 0, 0, 1, true, "It fills the box of the object, such as rain on a yard, a forest or a river: loud everywhere inside, and reach counts from its nearest side"}},
          .make = makeBehaviour<ExtraSound>,
          .file = ".wav.ogg.mp3.m4a.flac"},
         {"Muffle",

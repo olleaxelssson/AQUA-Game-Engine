@@ -24,7 +24,7 @@ The best code of 100 open engines that the license permits, one commit for each.
 - **14 Overload.** Each copy of an object has a name of its own: **Box copy**, **Box copy (1)**. Copied from `String::GenerateUnique`.
 - **15 Torque 2D.** **Equal gaps** in Arrange and `spread x gaps`: the same empty space between objects of different sizes. Copied from `GuiEditCtrl::justifySelection`.
 - **16 Cocos2d-x.** A Sprite with Exact mesh or Convex hull has a body with the shape of its picture, so one drawn picture can be the ground of a level. Copied from `AutoPolygon::marchSquare` and `rdp`.
-- **17 Axmol.** `border` of an Image: a frame, a panel or a speech bubble of any size keeps its corners. Copied from the SLICE9 part of `Sprite::updatePoly`. Later: `filled` can go around as a clock, for cooldowns. Copied from `ProgressTimer::updateRadial`.
+- **17 Axmol.** `border` of an Image: a frame, a panel or a speech bubble of any size keeps its corners. Copied from the SLICE9 part of `Sprite::updatePoly`.
 - **18 GamePlay3D.** `downforce` of Vehicle: the air presses a fast car on the road, so it holds in fast bends. The idea is from `PhysicsVehicle::applyDownforce`, the code is our own.
 - **20 Lumos.** With the eye that adapts, a small bright lamp or the sun does not make the whole room dark. The mean of the middle of the histogram is copied.
 - **23 Acid.** **Big pixels** and **Old television** in Rendering, and the commands `rows` and `screen`: looks of old games. The glass, the lines and the big pixels are copied.
@@ -34,6 +34,7 @@ The best code of 100 open engines that the license permits, one commit for each.
 - **28 Donut.** A tall tower, a mountain or a thing high in the air keeps its shadow. Before, all that was more than 60 m toward the sun from the view was cut off. The reach of the map is copied.
 - **29 MiniEngine.** Motion blur: what stands still, such as the player, leaves no smear on the background that moves. The weights are copied.
 - **30 nCine.** `loop` of SpriteAnimation can go back and forth, for breathing and swinging. The idea is from `RectAnimation`, the code is our own.
+- **31 Atlas Engine.** Design only: `box` of **ExtraSound**, a sound that fills a place, such as a forest or a river.
 - **33 Skylicht Engine.** The component **Lathe** turns an outline around an axis: vases, columns, bowls, barrels, bottles and own shapes. The code that makes the mesh is copied.
 - **34 Hyperion.** `mountains <seed> <height> <width>` and **Make mountains** in the Terrain window: mountains with ridges, and low land between them. Copied from `TerrainGenerator::SampleProceduralBaseHeight` and `TerrainNoise`.
 - **38 Hork.** Drop a `.map` of TrenchBroom or Quake on the view: brushes, triggers, lamps and entities become objects of AQUA. Copied from `ConvexHull` and `ConvexHullVerticesFromPlanes2`.

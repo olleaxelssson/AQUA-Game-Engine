@@ -893,12 +893,21 @@ void Sounds::update(Components& world, const std::vector<Matrix>& places, const 
         Data::Voice* due = nullptr; // Finds its way anew in this frame: the one that waited the longest.
         size_t dueObject = 0;
         const Vec3 ears = ear.ortho > 0 ? ear.target : ear.eye;
+        auto placeOf = [&](size_t i, const Data::Voice& v) {
+            if (v.left)
+                return *v.left;
+            const auto& m = places.at(i).m;
+            Vec3 at{m[12], m[13], m[14]};
+            for (int k = 0; v.sound.box && k < 12; k += 4) // The point of the box that is nearest to the ear.
+                if (const Vec3 axis{m[k], m[k + 1], m[k + 2]}; dot(axis, axis) > 0)
+                    at = at + axis * std::clamp(dot(ears - Vec3{m[12], m[13], m[14]}, axis) / dot(axis, axis), -.5f, .5f);
+            return at;
+        };
         const bool under = ear.ortho <= 0 && world.water(ear.eye).value_or(-INFINITY) > ear.eye.y; // The ear is in water: all is dull.
         data->each([&](auto& key, auto& v) {
             const size_t i = key.first;
             if (v.sound.reach > 0) {
-                auto place = [&] { auto& m = places.at(i).m; return Vec3{m[12], m[13], m[14]}; };
-                Vec3 way = (v.left ? *v.left : place()) - (ear.ortho > 0 ? ear.target : ear.eye); // A flat view hears from its middle.
+                Vec3 way = placeOf(i, v) - ears; // A flat view hears from its middle.
                 float far0 = length(way), loud = std::clamp(1 - far0 / v.sound.reach, 0.f, 1.f);
                 if (passed > 0) {
                     const float speed = v.away >= 0 ? (far0 - v.away) / passed : 0;
@@ -961,7 +970,7 @@ void Sounds::update(Components& world, const std::vector<Matrix>& places, const 
                 w *= v.group;
         });
         if (due && std::abs(air.seconds - data->searched) > .02) { // shortcut: one search in 20 ms. With many sounds behind walls, each waits for its turn.
-            const Vec3 at = due->left ? *due->left : Vec3{places.at(dueObject).m[12], places.at(dueObject).m[13], places.at(dueObject).m[14]};
+            const Vec3 at = placeOf(dueObject, *due);
             int flat = -1;
             if (ear.ortho > 0)
                 flat = std::abs(ahead.x) > std::max(std::abs(ahead.y), std::abs(ahead.z)) ? 0 : std::abs(ahead.y) > std::abs(ahead.z) ? 1 : 2;
