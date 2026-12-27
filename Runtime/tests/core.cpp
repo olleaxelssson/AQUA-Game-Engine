@@ -3798,6 +3798,16 @@ static void soundFiles() {
         auto clip = loadSound("other.wav");
         CHECK(clip.samples.size() == 4000 && near(clip.samples[2000], 16384, 200) && near(clip.samples[2001], -8192, 200))
     }
+    for (const bool alaw : {false, true}) { // Two kinds with 8 bits for 16: the loudest, the most quiet, and one between.
+        auto bytes = wav("other.wav", 1, 44100, 8, 3, [](int, int) { return 0.; });
+        bytes[20] = alaw ? 6 : 7;
+        const std::string loud = alaw ? "\xaa\xd5\x80" : "\x80\xff\x9f";
+        bytes.replace(44, 3, loud);
+        write("other.wav", bytes);
+        const auto clip = loadSound("other.wav");
+        std::cout << (alaw ? "A-law " : "mu-law ") << clip.samples[0] << " " << clip.samples[2] << " " << clip.samples[4] << "\n";
+        CHECK(clip.samples.size() == 6 && near(clip.samples[0], alaw ? 32256 : 32124, 2) && near(clip.samples[2], alaw ? 8 : 0, 2) && near(clip.samples[4], alaw ? 5504 : 8316, 2))
+    }
     // Half the rate: a tone of 5 kHz keeps its strength also between the samples of the file.
     wav("other.wav", 1, 22050, 16, 2205, [](int i, int) { return .5 * std::sin(i * 2 * 3.14159265 * 5000 / 22050); });
     auto clip = loadSound("other.wav");

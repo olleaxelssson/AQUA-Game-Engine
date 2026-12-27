@@ -59,7 +59,7 @@ The engine computes when and how loud a sound reaches each ear, and what the out
 
 ## Limits
 
-- 1 or 2 channels. A `.wav` file must have PCM of 8 to 32 bits or 32-bit float. An `.ogg` file must have Vorbis sound, not Opus.
+- 1 or 2 channels. A `.wav` file must have PCM of 8 to 32 bits, 32-bit float, A-law or µ-law. An `.ogg` file must have Vorbis sound, not Opus.
 - For a loop without a gap, use `.wav`, `.ogg` or `.flac`. The other types add a short silence.
 - AQUA reads `.ogg` files itself. Windows reads the other compressed files. Windows N needs the Media Feature Pack from Microsoft for them. Without it, the game runs, but these sounds are silent.
 - A song larger than 1 MB plays while Windows reads it, 2 s ahead, and uses little memory. This is for a sound with **Loop** or **Same everywhere**. Other large files load while the game plays, and start when they are there. AQUA reads smaller files before Play starts. The longest sound that loads as a whole is about 19 minutes.

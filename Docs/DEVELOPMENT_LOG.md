@@ -12,6 +12,7 @@ The best code of 100 open engines that the license permits, one commit for each.
 - **5 Wicked Engine.** SpringBone: hair, a tail or a cape goes around the body, and `limit` holds how far it turns. The push out of capsules and the limit are copied.
 **5 Wicked Engine.** **Fog from** in Rendering and the command `fog_start`: near things stay clear, and the fog begins at a distance. The way it begins is copied.
 - **7 Lumix.** The Texture maker has **Bend**, for walls and floors made by hand. The warp is copied. Saved textures from before open as they were.
+- **9 Panda3D.** `.wav` files with A-law or µ-law play. Copied from the tables of `wavAudioCursor.cxx`.
 - **10 Urho3D.** Drop a `.tmx` map of Tiled on the view: its layers become Tiles, its picture objects Sprites and its rectangles triggers. Copied from `TmxFile2D`.
 - **16 Cocos2d-x.** A Sprite with Exact mesh or Convex hull has a body with the shape of its picture, so one drawn picture can be the ground of a level. Copied from `AutoPolygon::marchSquare` and `rdp`.
 - **17 Axmol.** `border` of an Image: a frame, a panel or a speech bubble of any size keeps its corners. Copied from the SLICE9 part of `Sprite::updatePoly`.

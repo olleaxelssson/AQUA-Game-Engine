@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 16 copied, 2 design only, 71 open, 11 skipped.
+**Now.** 17 copied, 2 design only, 70 open, 11 skipped.
 
 **Next action.** Integrate the batches of the three workers. Each open entry below has no result yet.
 
@@ -18,7 +18,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 6 | [OGRE-Next](https://github.com/OGRECave/ogre-next) | `eabd215893` | Open |
 | 7 | [Lumix Engine](https://github.com/nem0/LumixEngine) | `b4490031ca` | Copied, changed |
 | 8 | [bgfx](https://github.com/bkaradzic/bgfx) | `9c4e632e52` | Skipped |
-| 9 | [Panda3D](https://github.com/panda3d/panda3d) | `f6514c6c1d` | Open |
+| 9 | [Panda3D](https://github.com/panda3d/panda3d) | `f6514c6c1d` | Copied, changed |
 | 10 | [Urho3D](https://github.com/urho3d/Urho3D) | `e0ce107356` | Copied, changed |
 | 11 | [Godot](https://github.com/godotengine/godot) | `1d0a6fe97e` | Open |
 | 12 | [Piccolo](https://github.com/BoomingTech/Piccolo) | `f5053707fe` | Skipped |
@@ -135,6 +135,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Test.** `CoreTests`: frames of 14.7 and 18.7 ms in turn change by 4 ms from one to the next before, and by less than 0.001 ms after. One frame of 100 ms is made up for, and at the end 4 ms are open. This is a made row of times. The gain on a real screen was not measured. Play in the editor still uses the plain time. `TestExport.ps1` and one level of `TestFeatures.ps1` pass with the new Player. The tests ran on the tree with all changes of this batch, not on each commit.
 
+**Commits.** `0ed5b33`
+
 ### 3 · rbfx
 
 [rbfx/rbfx](https://github.com/rbfx/rbfx/tree/90357695bb54a56933b7fee388398103e18e666d) at `90357695bb54a56933b7fee388398103e18e666d`.
@@ -231,7 +233,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [panda3d/panda3d](https://github.com/panda3d/panda3d/tree/f6514c6c1d74ed12f1bd7549ae35498263a94aaf) at `f6514c6c1d74ed12f1bd7549ae35498263a94aaf`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** BSD with 3 clauses, (c) 2008 Carnegie Mellon University.
+
+**Read.** `wavAudioCursor.cxx` (tables L20-88, reading L430-450), `ringEmitter`, `tangentRingEmitter`, `boxEmitter`, `lineEmitter`, `linearNoiseForce`, `linearCylinderVortexForce`, `curveFitter`, `pnmBrush`, `pursue`, `evade`, `obstacleAvoidance`.
+
+**Taken.** The tables for A-law and µ-law: `loadSound` in `Runtime/src/audio.cpp` reads such `.wav` files, as telephones, old recorders and speech archives make. Before, it refused them.
+
+**Left out.** The emitters and forces: effects have rings, boxes and swirl, and curl comes from rbfx. The steering of `contrib/src/ai`: `Agent` and `Brain` do it with paths. The brushes and the curve fitter: AQUA has them.
+
+**Test.** `CoreTests`: for both kinds, the loudest value, the most quiet one and one between come out within 2 of 32768. No file from a real recorder was tried. The tests ran on the tree with all changes of this batch, not on each commit.
 
 ### 10 · Urho3D
 
