@@ -135,7 +135,7 @@ struct Tests { // The parts share one renderer, because starting it is slow.
     void firstRenderer(), shadowCasters(), crystal(), beaconMaps(), lampShadows(), beams(), plantShadows(), grading(), water(), flatLamp();
     void weather(), clouds(), deepClouds(), cloudsInMirror(), particles(), frameGraph(), culling(), wall(), hills(), character(), faces(), shadowEnd(), shadowEdges(), towerShadow(), corners(), mirror();
     void voxels(), showroom(), graphics(), materials(), surfaces(), bounces(), manyLamps(), rebuilt(), cardParticles(), steady(), cleanBlur();
-    void contactShadows(), shinyFloor(), mist(), sight(), glass(), shadedSmoke(), redLight(), drawing(), fringes(), whites(), splitColors(), fogStart(), oldScreens(), underwater(), plants(), cutOut();
+    void contactShadows(), twoFaces(), shinyFloor(), mist(), sight(), glass(), shadedSmoke(), redLight(), drawing(), fringes(), whites(), splitColors(), fogStart(), oldScreens(), underwater(), plants(), cutOut();
     void loading(), terrain(), largeLand(), layers(), sharpness(), outline();
 };
 void Tests::firstRenderer() {
@@ -1526,6 +1526,18 @@ void Tests::contactShadows() {
     CHECK(!light.corner(stage, poses, look.eye, at - look.eye, .02f, false, [](size_t i) { return i != 1; }));
     CHECK(!light.corner(stage, poses, look.eye, Vec3{-.1f, 0, .3f} - look.eye, .01f, false, all));
 }
+// A pane mirrors at its front and at its back: twice 4 % of the sky, less what goes around between them.
+void Tests::twoFaces() {
+    begin(0, 1, false), stage.zenith = stage.horizon = stage.ground = 0xffffffu;
+    put({0, 0, 3}, {40, 40, 1}, 0x000000u), put({0, 0, 0}, {40, 40, .1f}, 0xffffffu);
+    stage.objects[0].material.metallic = 1, stage.objects[1].material.metallic = 0, stage.objects[1].material.roughness = .05f;
+    stage.objects[1].visible = false;
+    const int dark = pixel(newShot(3), 0);
+    stage.objects[1].visible = true, stage.objects[1].components = {{"Glass", {{"clear", 1}}}};
+    const int pane = pixel(newShot(3), 0);
+    print("black/behind a pane of glass", dark, pane);
+    CHECK(dark < 15 && pane > 75 && pane < 105);
+}
 void Tests::shinyFloor() {
     begin(0, 1, false), look = {.eye = {0, 1.5f, -4}, .target = {0, .5f, 4}};
     put({0, -.5f, 0}, {20, 1, 20}, 0xffffffu), put({0, 2, 5}, {20, 4, 1}, 0x000000u);
@@ -2178,7 +2190,7 @@ int main(int argc, char** argv) {
         for (auto part : {&Tests::firstRenderer, &Tests::shadowCasters, &Tests::crystal, &Tests::beaconMaps, &Tests::lampShadows, &Tests::beams, &Tests::plantShadows, &Tests::grading, &Tests::water, &Tests::flatLamp,
                           &Tests::weather, &Tests::clouds, &Tests::deepClouds, &Tests::cloudsInMirror, &Tests::particles, &Tests::frameGraph, &Tests::culling, &Tests::wall, &Tests::hills, &Tests::character, &Tests::faces, &Tests::shadowEnd, &Tests::shadowEdges, &Tests::towerShadow, &Tests::corners,
                           &Tests::mirror, &Tests::voxels, &Tests::graphics, &Tests::materials, &Tests::surfaces, &Tests::bounces, &Tests::manyLamps, &Tests::rebuilt, &Tests::cardParticles, &Tests::steady, &Tests::cleanBlur,
-                          &Tests::contactShadows, &Tests::shinyFloor, &Tests::mist, &Tests::sight, &Tests::glass, &Tests::shadedSmoke, &Tests::redLight, &Tests::drawing, &Tests::fringes, &Tests::whites, &Tests::splitColors, &Tests::fogStart, &Tests::oldScreens, &Tests::underwater, &Tests::plants,
+                          &Tests::contactShadows, &Tests::twoFaces, &Tests::shinyFloor, &Tests::mist, &Tests::sight, &Tests::glass, &Tests::shadedSmoke, &Tests::redLight, &Tests::drawing, &Tests::fringes, &Tests::whites, &Tests::splitColors, &Tests::fogStart, &Tests::oldScreens, &Tests::underwater, &Tests::plants,
                           &Tests::cutOut, &Tests::loading, &Tests::terrain, &Tests::largeLand, &Tests::layers, &Tests::sharpness, &Tests::outline})
             (tests.*part)();
     });

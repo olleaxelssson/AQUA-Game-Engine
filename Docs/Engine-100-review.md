@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 42 copied, 4 design only, 11 open, 43 skipped.
+**Now.** 43 copied, 4 design only, 10 open, 43 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -78,7 +78,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 66 | [Simple Software Graphics Engine](https://github.com/Angelo1211/SoftwareRenderer) | `72413c7de8` | Skipped |
 | 67 | [Hybrid Rendering Engine](https://github.com/Angelo1211/HybridRenderingEngine) | `67a03045e7` | Skipped |
 | 68 | [pbrt-v4](https://github.com/mmp/pbrt-v4) | `b606ad9939` | Copied, changed |
-| 69 | [Mitsuba 3](https://github.com/mitsuba-renderer/mitsuba3) | `a000d03bd0` | Open |
+| 69 | [Mitsuba 3](https://github.com/mitsuba-renderer/mitsuba3) | `a000d03bd0` | Copied, changed |
 | 70 | [Intrinsic](https://github.com/begla/Intrinsic) | `bbe988993d` | Open |
 | 71 | [Cycles](https://github.com/blender/cycles) | `7c48cb71e9` | Copied, changed |
 | 72 | [appleseed](https://github.com/appleseedhq/appleseed) | `c4ba82893f` | Copied, changed |
@@ -1067,6 +1067,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Test.** `FeatureTests` `words`: English, Polish, French, Japanese and Swedish texts in a table, and single numbers in six more languages. No person who speaks them read the texts. The tests ran on the tree with all changes of this batch, not on each commit.
 
+**Commits.** `8bf3e85`
+
 ### 56 · Supernova Engine
 
 [skaarj1989/SupernovaEngine](https://github.com/skaarj1989/SupernovaEngine/tree/ed04baf18e4f722b0f67c75d11c08f02b960a777) at `ed04baf18e4f722b0f67c75d11c08f02b960a777`.
@@ -1259,7 +1261,21 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [mitsuba-renderer/mitsuba3](https://github.com/mitsuba-renderer/mitsuba3/tree/a000d03bd0a5c2efb0faf085b784ffc5cc488b98) at `a000d03bd0a5c2efb0faf085b784ffc5cc488b98`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** BSD-3-Clause, Wenzel Jakob.
+
+**Read.** `src/bsdfs/thindielectric.cpp` as a whole.
+
+**Taken.** The sum of the light that goes around between the two faces of a pane, from `ThinDielectric::sample`, in the glass part of `Runtime/shaders/lit.sh`. AQUA mirrored at the front face only, so glass was too dark in front of dark things.
+
+**Measured.** A clear pane before a black wall, under a white sky: 58 of 255 before, 90 after, the same on Direct3D 11 and 12, Vulkan and OpenGL. Without the pane it is 8.
+
+**Changed for users.** All glass mirrors about twice as much when you look straight at it. There is no switch: this is what glass does.
+
+**Left out.** Choosing a ray by chance and the polarized parts: AQUA draws both at once.
+
+**Test.** `RenderTests`, `twoFaces`.
 
 ### 70 · Intrinsic
 

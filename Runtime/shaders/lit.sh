@@ -883,7 +883,10 @@ void main(){
     }
     vec3 shine=ambient-diffuse*ao; // What mirrors stays, and its own color goes as it gets clearer.
     vec3 bright=max(rgb-ambient,vec3_splat(0.0));
-    rgb=mix(rgb,max(shine,vec3_splat(0.0))+bright*0.35+through*base*(1.0-saturate(ab.x*0.04+ab.y)),u_glass.x);
+    // From Mitsuba 3, ThinDielectric::sample, BSD-3-Clause, Copyright (c) 2017 Wenzel Jakob. See Docs/Borrowed-code.md.
+    // Account for internal reflections: r' = r + trt + tr^3t + ..
+    float r=saturate(ab.x*0.04+ab.y),both=2.0/(1.0+r);
+    rgb=mix(rgb,max(shine,vec3_splat(0.0))*both+bright*0.35+through*base*(1.0-r*both),u_glass.x);
 #endif
 #if defined(MORE)&&!defined(IMPOSTOR)
     if(u_more[2].x>0.0){
