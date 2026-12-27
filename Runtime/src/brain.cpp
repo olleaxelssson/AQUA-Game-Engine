@@ -806,7 +806,7 @@ struct Thinker : Behaviour {
             auto& nav = world->navigation();
             const Vec3 feet{0, legs.above(), 0};
             for (size_t k = 0; k < std::min<size_t>(found.size(), 4) && !r.has; k++) // A way to it takes the most time to find.
-                if (!nav || nav->maps().empty() || nav->route(at() - feet, found[k].second - feet).complete)
+                if (!nav || nav->maps().empty() || nav->route(at() - feet, found[k].second - feet, legs.can).complete)
                     r.to = found[k].second, r.has = true;
             if (!r.has)
                 return Mind::Fails;
@@ -834,7 +834,7 @@ struct Thinker : Behaviour {
             const Vec3 feet{0, legs.above(), 0};
             for (int k = 0; k < 12; k++) {
                 auto p = stand(at() + around(float(k) * pi / 6, 5));
-                if (!p || (nav && !nav->maps().empty() && !nav->route(at() - feet, *p - feet).complete))
+                if (!p || (nav && !nav->maps().empty() && !nav->route(at() - feet, *p - feet, legs.can).complete))
                     continue;
                 if (const float good = length(world->ground(*p - *from)) + (nav && nav->maps().empty() && !open(*world, at(), self, *p, self) ? -10 : 0); good > best)
                     best = good, r.to = *p, r.has = true;

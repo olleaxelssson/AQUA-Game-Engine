@@ -1,12 +1,12 @@
 #pragma once
 // Letters that the built-in font does not have: Cyrillic, Greek, Japanese, Korean, Chinese and signs, from the fonts of Windows.
-#include <imgui/imgui.h>
+#include "ui.hpp"
 #include <windows.h>
 #include <string>
 #include <utility>
 #include <vector>
 namespace engine {
-// Call it after imguiCreate, for each font. The files are mapped, not read: only the letters that are drawn cost memory. No
+// Call it after host::uiCreate, for each font. The files are mapped, not read: only the letters that are drawn cost memory. No
 // text from right to left and no joined letters, as Arabic, Hebrew and Thai need.
 inline void addWindowsLetters(ImFont* font, float size) {
     static const auto files = [] {

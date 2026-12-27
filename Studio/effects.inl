@@ -138,7 +138,7 @@
             const bool up = bgfx::getCaps()->originBottomLeft;
             ui::InvisibleButton("effect picture", {wide, high});
             check.mark("effect picture");
-            ui::GetWindowDrawList()->AddImage(ImGui::toId(bgfx::getTexture(effectPicture), IMGUI_FLAGS_ALPHA_BLEND, 0), p, {p.x + wide, p.y + high}, {0, up ? 1.f : 0.f}, {1, up ? 0.f : 1.f});
+            ui::GetWindowDrawList()->AddImage(host::uiPicture(bgfx::getTexture(effectPicture)), p, {p.x + wide, p.y + high}, {0, up ? 1.f : 0.f}, {1, up ? 0.f : 1.f});
             ui::SetItemTooltip("Drag to look around, scroll to go nearer");
             if (ui::IsItemActive())
                 effectEye[0] += ui::GetIO().MouseDelta.x * .01f, effectEye[1] = std::clamp(effectEye[1] + ui::GetIO().MouseDelta.y * .01f, -.1f, 1.5f);

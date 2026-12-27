@@ -1,7 +1,7 @@
 #pragma once
 // The black and the words of a cutscene, over a picture at x, y with size w, h.
 #include <engine/sequence.hpp>
-#include <imgui/imgui.h>
+#include "ui.hpp"
 #include <algorithm>
 namespace engine {
 inline void drawFilm(ImDrawList& d, const Sequence::Frame& frame, float x, float y, float w, float h, const std::string& hint = {}, float text = 1, float plate = .67f) { // plate: how dark it is behind the words.

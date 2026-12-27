@@ -70,8 +70,9 @@
             backHome();
             silence();
             if(course){
-                course.reset();
+                course=nullptr;
                 playSource={};
+                courseKept.reset();
                 pendingStage=stageIndex=-1;
                 menuOpen=false;
                 gpu->request(level,jobs);
@@ -389,6 +390,15 @@
                             message = "Startup scene: " + next.level;
                         };
                     }
+                    if (project) {
+                        if (ui::MenuItem("Project settings..."))
+                            projectEdit = project;
+                        check.mark("project settings");
+                        if (ui::MenuItem("Save as template..."))
+                            templateAsked = true, std::snprintf(newTitle, sizeof(newTitle), "%s", project->name.c_str());
+                        check.mark("save template");
+                        ui::SetItemTooltip("New projects can begin as a copy of this one");
+                    }
                     ui::Separator();
                     if (ui::MenuItem("Export game..."))
                         pending = [this] {
@@ -412,14 +422,6 @@
                         modAsked = true;
                     check.mark("export mod");
                     ui::SetItemTooltip("This level, or new pictures and sounds, for somebody else's game made with AQUA");
-                    if (project && ui::MenuItem("Players can add mods", nullptr, project->mods))
-                        pending = [this] {
-                            auto next = *project;
-                            next.mods = !next.mods;
-                            next.save(), project = next;
-                            message = next.mods ? "The next export has the page Mods in its menu" : "The next export takes no mods";
-                        };
-                    check.mark("allow mods");
                     if (partnersOf(level)) {
                         if (ui::MenuItem("Play in two windows"))
                             pending = [this] { playMatch(); };
@@ -574,7 +576,8 @@
             game.start = surfaceBelow(scene, scene.matrices(), camera.target) + Vec3{0, .1f, 0};
         else
             throw std::runtime_error(project->level + " needs an object named Player start, because the game begins there.");
-        game.mods = project && project->mods;
+        if (project)
+            game.mods = project->mods, game.version = project->version, game.first = project->first;
         exportGame(scene, game, engineRoot, folder);
         lessonExported = true;
         message = "Exported " + (folder / (name + ".exe")).string() + ", which begins in " + first.filename().string();

@@ -317,8 +317,7 @@ static void blocks(std::vector<LitVertex>& out, const std::string& path) {
     if (out.empty())
         throw std::runtime_error("The picture has no pixels to show: " + path);
 }
-std::vector<LitVertex> readModel(const std::string& path) {
-    ENGINE_PROFILE("Read model");
+static std::vector<LitVertex> makeModel(const std::string& path) {
     std::vector<LitVertex> out;
     if (path.find('#') != path.npos) {
         out = readGltfPrimitive(path);
@@ -430,6 +429,26 @@ std::vector<LitVertex> readModel(const std::string& path) {
     if (out.empty() || out.size() > 12000000)
         throw std::runtime_error("Invalid model size");
     computeTangents(out);
+    return out;
+}
+void buffersOf(const std::string& key, std::vector<std::filesystem::path>& from) {
+    const std::filesystem::path file = key.substr(0, fileEnd(key));
+    if (extensionOf(file) == ".gltf")
+        for (auto& name : gltfBuffers(file.string()))
+            from.push_back(file.parent_path() / name);
+}
+std::vector<LitVertex> readModel(const std::string& path) {
+    ENGINE_PROFILE("Read model");
+    if (path.empty() || path[0] == '@')
+        return makeModel(path);
+    std::vector<LitVertex> out;
+    const auto bytes = kept("model", path, [&](auto& from) {
+        ToBytes to;
+        to(out = makeModel(path)), buffersOf(path, from);
+        return std::move(to.bytes);
+    });
+    if (out.empty())
+        FromBytes{bytes}(out);
     return out;
 }
 static bool good(Vec3 v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
@@ -2228,7 +2247,8 @@ size_t packLevels(std::vector<std::pair<std::string, Level>> levels, const std::
         fs::remove(folder / (name + ".meta"));
     return packed.size();
 }
-std::vector<std::filesystem::path> assetDependencies(const std::filesystem::path& file) {
+// The prefabs too: which files of an object count depends on them.
+static std::vector<std::filesystem::path> readDependencies(const std::filesystem::path& file) {
     namespace fs = std::filesystem;
     auto ext = extensionOf(file);
     std::vector<fs::path> found;
@@ -2292,6 +2312,34 @@ std::vector<std::filesystem::path> assetDependencies(const std::filesystem::path
     }
     return found;
 }
+static const std::set<std::string> usesOthers{".level", ".prefab", ".material", ".gltf", ".states", ".brain", ".effect"};
+std::vector<std::filesystem::path> assetDependencies(const std::filesystem::path& file) {
+    if (!usesOthers.contains(extensionOf(file)))
+        return {};
+    std::vector<std::string> names;
+    FromBytes{kept("uses", file.string(), [&](auto& from) {
+        for (auto& p : readDependencies(file))
+            names.push_back(p.string());
+        std::set<std::string> prefabs;
+        const std::function<void(const std::vector<std::string>&)> follow = [&](auto& list) {
+            for (auto& name : list)
+                if (extensionOf(name) == ".prefab" && prefabs.insert(name).second) {
+                    from.push_back(name);
+                    std::error_code ec;
+                    std::vector<std::string> more;
+                    if (std::filesystem::exists(name, ec))
+                        for (auto& p : assetDependencies(name))
+                            more.push_back(p.string());
+                    follow(more);
+                }
+        };
+        follow(names);
+        ToBytes to;
+        to(names), names.clear();
+        return std::move(to.bytes);
+    })}(names);
+    return {names.begin(), names.end()};
+}
 std::vector<std::filesystem::path> findDependents(const std::filesystem::path& root, const std::filesystem::path& file) {
     namespace fs = std::filesystem;
     auto target = fs::absolute(file).lexically_normal();
@@ -2304,8 +2352,7 @@ std::vector<std::filesystem::path> findDependents(const std::filesystem::path& r
             it.disable_recursion_pending();
             continue;
         }
-        auto ext = extensionOf(it->path());
-        if (ext != ".level" && ext != ".prefab" && ext != ".material" && ext != ".gltf" && ext != ".states" && ext != ".brain" && ext != ".effect")
+        if (!usesOthers.contains(extensionOf(it->path())))
             continue;
         try {
             auto deps = assetDependencies(it->path());

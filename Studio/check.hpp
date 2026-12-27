@@ -1,5 +1,4 @@
 #pragma once
-#include <entry/input.h>
 #include <filesystem>
 #include <cmath>
 #include <map>
@@ -7,6 +6,7 @@
 #include <vector>
 // Deterministic 1280 x 720 input for TestStudio.ps1. Run only inside the isolated test directory.
 // Widgets are found by name (see mark), so the test survives layout changes.
+namespace host = engine::host;
 struct EditorCheck {
     int frame = 0;
     bool director = false, recoveryTest = false;
@@ -36,55 +36,55 @@ struct EditorCheck {
         }
     }
     // Press on frame 1, release on 3. A double click repeats that on 4 and 6.
-    void press(entry::MouseState& m, int t, const char* name, bool twice = false, uint8_t mods = 0, entry::MouseButton::Enum button = entry::MouseButton::Left) {
+    void press(host::MouseState& m, int t, const char* name, bool twice = false, uint8_t mods = 0, host::MouseButton::Enum button = host::MouseButton::Left) {
         auto it = where.find(name);
         if (t < 0 || t > 7 || it == where.end())
             return;
-        inputSetKeyState(entry::Key::None, mods, mods != 0); // Modifiers count only while a key is down.
-        m.m_mx = int(it->second.x);
-        m.m_my = int(it->second.y);
-        m.m_buttons[button] = t == 1 || t == 2 || (twice && (t == 4 || t == 5));
+        host::setKey(host::Key::None, mods, mods != 0); // Modifiers count only while a key is down.
+        m.x = int(it->second.x);
+        m.y = int(it->second.y);
+        m.buttons[button] = t == 1 || t == 2 || (twice && (t == 4 || t == 5));
     }
     // One of the steps, t frames after its begin. Lessons add two: "look:x,y" turns the view, and "hold:W" or "fly:W" holds a key down until its time is over.
-    void act(entry::MouseState& m, const std::string& s, int t) {
-        const auto ctrl = uint8_t(entry::Modifier::LeftCtrl), shift = uint8_t(entry::Modifier::LeftShift);
+    void act(host::MouseState& m, const std::string& s, int t) {
+        const auto ctrl = uint8_t(host::Modifier::LeftCtrl), shift = uint8_t(host::Modifier::LeftShift);
         if (int x, y; std::sscanf(s.c_str(), "look:%d,%d", &x, &y) == 2) {
             const float part = float(std::clamp(t - 2, 0, 24)) / 24;
-            m.m_mx = int(where["view"].x + float(x) * part), m.m_my = int(where["view"].y + float(y) * part);
-            m.m_buttons[entry::MouseButton::Right] = t > 0 && t < 28;
+            m.x = int(where["view"].x + float(x) * part), m.y = int(where["view"].y + float(y) * part);
+            m.buttons[host::MouseButton::Right] = t > 0 && t < 28;
             return;
         }
         if (s.starts_with("hold:") || s.starts_with("fly:")) {
             if (s[0] == 'f')
-                m.m_mx = int(where["view"].x), m.m_my = int(where["view"].y), m.m_buttons[entry::MouseButton::Right] = t > 0 && t < lasts(s) - 1;
-            inputSetKeyState(entry::Key::Enum(entry::Key::KeyA + (s.back() - 'A')), 0, t > 2 && t < lasts(s) - 2);
+                m.x = int(where["view"].x), m.y = int(where["view"].y), m.buttons[host::MouseButton::Right] = t > 0 && t < lasts(s) - 1;
+            host::setKey(host::Key::Enum(host::Key::KeyA + (s.back() - 'A')), 0, t > 2 && t < lasts(s) - 2);
             return;
         }
         if (s.starts_with("type:") || s.starts_with("text:")) {
             if (t == 0)
                 for (char c : s.substr(5)) {
                     const uint8_t ch[4] = {uint8_t(c), 0, 0, 0};
-                    inputChar(1, ch);
+                    host::typeLetter(1, ch);
                 }
-            inputSetKeyState(entry::Key::Return, 0, s[1] == 'y' && t == 5);
+            host::setKey(host::Key::Return, 0, s[1] == 'y' && t == 5);
         } else if (s.starts_with("key:")) { // A letter, with ctrl+ or shift+, or Tab.
             const auto mods = s.starts_with("key:ctrl+") ? ctrl : s.starts_with("key:shift+") ? shift : uint8_t(0);
             const bool down = t > 0 && t < (mods ? 3 : 5);
-            inputSetKeyState(s == "key:Tab" ? entry::Key::Tab : entry::Key::Enum(entry::Key::KeyA + (s.back() - 'A')), down ? mods : uint8_t(0), down);
+            host::setKey(s == "key:Tab" ? host::Key::Tab : host::Key::Enum(host::Key::KeyA + (s.back() - 'A')), down ? mods : uint8_t(0), down);
         } else if (int a, b, c, d; std::sscanf(s.c_str(), "box:%d,%d,%d,%d", &a, &b, &c, &d) == 4) { // The left button, from one point to another.
             const int part = std::clamp(t - 2, 0, 4);
-            m.m_mx = a + (c - a) * part / 4, m.m_my = b + (d - b) * part / 4;
-            m.m_buttons[entry::MouseButton::Left] = t > 1 && t < 8;
+            m.x = a + (c - a) * part / 4, m.y = b + (d - b) * part / 4;
+            m.buttons[host::MouseButton::Left] = t > 1 && t < 8;
         }
         else if (const auto to = s.find('>'); (s.starts_with("line:") || s.starts_with("corner:")) && to != s.npos) { // The same, between two marks.
             const size_t from = s.find(':') + 1;
             if (from == 7)
-                inputSetKeyState(entry::Key::KeyV, 0, t < 9);
+                host::setKey(host::Key::KeyV, 0, t < 9);
             const auto a = where.find(s.substr(from, to - from)), b = where.find(s.substr(to + 1));
             if (a != where.end() && b != where.end()) {
                 const float part = float(std::clamp(t - 2, 0, 4)) / 4;
-                m.m_mx = int(std::lerp(a->second.x, b->second.x, part)), m.m_my = int(std::lerp(a->second.y, b->second.y, part));
-                m.m_buttons[entry::MouseButton::Left] = t > 1 && t < 8;
+                m.x = int(std::lerp(a->second.x, b->second.x, part)), m.y = int(std::lerp(a->second.y, b->second.y, part));
+                m.buttons[host::MouseButton::Left] = t > 1 && t < 8;
             }
         }
         else if (s == "close window") {
@@ -93,12 +93,12 @@ struct EditorCheck {
         } else if (s.starts_with("ctrl:"))
             press(m, t, s.substr(5).c_str(), false, ctrl);
         else if (s.starts_with("right:"))
-            press(m, t, s.substr(6).c_str(), false, 0, entry::MouseButton::Right);
+            press(m, t, s.substr(6).c_str(), false, 0, host::MouseButton::Right);
         else if (!s.starts_with("slide:"))
             press(m, t, s.c_str());
         else if (auto it = where.find(s.substr(6)); it != where.end() && t < 9) {
-            m.m_mx = int(it->second.x) + std::max(0, t - 2) * 8, m.m_my = int(it->second.y);
-            m.m_buttons[entry::MouseButton::Left] = t > 1 && t < 8;
+            m.x = int(it->second.x) + std::max(0, t - 2) * 8, m.y = int(it->second.y);
+            m.buttons[host::MouseButton::Left] = t > 1 && t < 8;
         }
     }
     static int lasts(const std::string& s) { return s.starts_with("look:") ? 30 : s.starts_with("hold:") ? 400 : s.starts_with("fly:") ? 50 : 10; }
@@ -137,25 +137,25 @@ struct EditorCheck {
             return; // The keys are those of the user.
         showing.clear();
         for (int k = 0; k < 26; k++)
-            inputSetKeyState(entry::Key::Enum(entry::Key::KeyA + k), 0, false);
-        for (auto k : {entry::Key::Return, entry::Key::None, entry::Key::Tab})
-            inputSetKeyState(k, 0, false);
+            host::setKey(host::Key::Enum(host::Key::KeyA + k), 0, false);
+        for (auto k : {host::Key::Return, host::Key::None, host::Key::Tab})
+            host::setKey(k, 0, false);
     }
-    void showStep(entry::MouseState& m) {
-        for (auto b : {entry::MouseButton::Left, entry::MouseButton::Right, entry::MouseButton::Middle})
-            m.m_buttons[b] = false;
-        inputSetKeyState(entry::Key::None, 0, false); // Ctrl of the last click.
+    void showStep(host::MouseState& m) {
+        for (auto b : {host::MouseButton::Left, host::MouseButton::Right, host::MouseButton::Middle})
+            m.buttons[b] = false;
+        host::setKey(host::Key::None, 0, false); // Ctrl of the last click.
         auto& s = showing[shown];
         wanted = nameIn(s);
-        m.m_mx = int(hand.x), m.m_my = int(hand.y);
+        m.x = int(hand.x), m.y = int(hand.y);
         if (showTime < 0) { // On its way there.
             if (auto to = where.find(wanted); to != where.end()) {
                 const float part = 1.f / float(-showTime);
-                m.m_mx = int(std::lerp(hand.x, to->second.x, part)), m.m_my = int(std::lerp(hand.y, to->second.y, part));
+                m.x = int(std::lerp(hand.x, to->second.x, part)), m.y = int(std::lerp(hand.y, to->second.y, part));
             }
         } else
             act(m, s, showTime);
-        hand = {float(m.m_mx), float(m.m_my)};
+        hand = {float(m.x), float(m.y)};
         // At most 60 steps in a second, so that a fast screen does not make the keys shorter.
         for (showPart = enabled ? 1 : std::min(showPart + ImGui::GetIO().DeltaTime * 60, 1.f); showPart >= 1; showPart = 0)
             showTime++;
@@ -165,8 +165,8 @@ struct EditorCheck {
                 stopShow();
         }
     }
-    static void closeWindow() { PostMessageW(HWND(entry::getNativeWindowHandle(entry::kDefaultWindowHandle)), WM_CLOSE, 0, 0); }
-    void input(entry::MouseState& m) {
+    static void closeWindow() { PostMessageW(HWND(host::window()), WM_CLOSE, 0, 0); }
+    void input(host::MouseState& m) {
         if (!showing.empty())
             return showStep(m);
         wanted.clear();
@@ -175,19 +175,19 @@ struct EditorCheck {
         ++frame;
         if (const size_t next = size_t(std::max(0, frame - 3)) / 10; next < steps.size())
             wanted = steps[next];
-        m.m_buttons[entry::MouseButton::Left] = m.m_buttons[entry::MouseButton::Right] = false;
-        m.m_buttons[entry::MouseButton::Middle] = false;
+        m.buttons[host::MouseButton::Left] = m.buttons[host::MouseButton::Right] = false;
+        m.buttons[host::MouseButton::Middle] = false;
         // Modifiers ride on key events; Key::None carries them for clicks. Keys go up unless pressed below.
-        inputSetKeyState(entry::Key::None, 0, false);
-        for (auto k : {entry::Key::KeyK, entry::Key::Space, entry::Key::KeyD, entry::Key::Delete, entry::Key::KeyS,
-                       entry::Key::Return, entry::Key::KeyC, entry::Key::KeyV, entry::Key::KeyG})
-            inputSetKeyState(k, 0, false);
-        [[maybe_unused]] auto ctrl = uint8_t(entry::Modifier::LeftCtrl), shift = uint8_t(entry::Modifier::LeftShift);
-        auto click = [&](int at, const char* name, bool twice = false, uint8_t mods = 0, entry::MouseButton::Enum button = entry::MouseButton::Left) {
+        host::setKey(host::Key::None, 0, false);
+        for (auto k : {host::Key::KeyK, host::Key::Space, host::Key::KeyD, host::Key::Delete, host::Key::KeyS,
+                       host::Key::Return, host::Key::KeyC, host::Key::KeyV, host::Key::KeyG})
+            host::setKey(k, 0, false);
+        [[maybe_unused]] auto ctrl = uint8_t(host::Modifier::LeftCtrl), shift = uint8_t(host::Modifier::LeftShift);
+        auto click = [&](int at, const char* name, bool twice = false, uint8_t mods = 0, host::MouseButton::Enum button = host::MouseButton::Left) {
             press(m, frame - at, name, twice, mods, button);
         };
         auto make = [&](int at, const char* shape) { // With the menu below the list of objects. Takes 16 frames.
-            click(at, "below the rows", false, 0, entry::MouseButton::Right);
+            click(at, "below the rows", false, 0, host::MouseButton::Right);
             click(at + 6, "3D object");
             click(at + 12, shape);
         };
@@ -202,20 +202,20 @@ struct EditorCheck {
             return;
         }
         if (developer) {
-            using K = entry::Key;
+            using K = host::Key;
             auto type = [&](int start, const std::string& value) {
                 if (frame >= start && frame < start + int(value.size())) {
                     const uint8_t ch[4] = {uint8_t(value[frame - start]), 0, 0, 0};
-                    inputChar(1, ch);
+                    host::typeLetter(1, ch);
                 }
             };
             for (auto k : {K::KeyW, K::Esc, K::F4, K::End})
-                inputSetKeyState(k, 0, false);
+                host::setKey(k, 0, false);
             // The command line runs a file of commands. It opens a new cutscene at the end.
             click(20, "developer");
             click(30, "open command line");
             type(42, "run commands.txt");
-            inputSetKeyState(K::Return, 0, frame == 62);
+            host::setKey(K::Return, 0, frame == 62);
             // Cutscene editor.
             click(80, "+ Speech");
             click(90, "+ Fade");
@@ -228,22 +228,22 @@ struct EditorCheck {
             if (frame == 158)
                 grip = where["first line"];
             if (frame >= 158 && frame < 176) { // Drag the spoken line to a later time.
-                m.m_mx = int(grip.x) + std::clamp(frame - 161, 0, 10) * 12;
-                m.m_my = int(grip.y);
-                m.m_buttons[entry::MouseButton::Left] = frame >= 160 && frame < 174;
+                m.x = int(grip.x) + std::clamp(frame - 161, 0, 10) * 12;
+                m.y = int(grip.y);
+                m.buttons[host::MouseButton::Left] = frame >= 160 && frame < 174;
             }
             click(180, "cut save");
             // Panels by key, then walk forward and stop with Escape.
-            inputSetKeyState(K::F4, 0, frame == 200);
+            host::setKey(K::F4, 0, frame == 200);
             click(203, "LOD error");
             click(210, "developer");
             click(220, "walk");
-            inputSetKeyState(K::KeyW, 0, frame >= 240 && frame < 300);
-            inputSetKeyState(K::Esc, 0, frame == 310);
+            host::setKey(K::KeyW, 0, frame >= 240 && frame < 300);
+            host::setKey(K::Esc, 0, frame == 310);
             if (frame > 322 && frame < 340) { // Fly: right button and W over the 3D view.
-                m.m_mx = 600, m.m_my = 250;
-                m.m_buttons[entry::MouseButton::Right] = frame > 323;
-                inputSetKeyState(K::KeyW, 0, frame > 324);
+                m.x = 600, m.y = 250;
+                m.buttons[host::MouseButton::Right] = frame > 323;
+                host::setKey(K::KeyW, 0, frame > 324);
             }
             return;
         }
@@ -255,13 +255,13 @@ struct EditorCheck {
             click(10, "Recover");
             click(22, "Save");
             click(34, "new tab");
-            click(46, "asset:hum.wav", false, 0, entry::MouseButton::Right);
+            click(46, "asset:hum.wav", false, 0, host::MouseButton::Right);
             click(56, "rename");
             if (frame >= 66 && frame < 74) {
                 const uint8_t ch[4] = {uint8_t("wind.wav"[frame - 66]), 0, 0, 0};
-                inputChar(1, ch);
+                host::typeLetter(1, ch);
             }
-            inputSetKeyState(entry::Key::Return, 0, frame == 76);
+            host::setKey(host::Key::Return, 0, frame == 76);
             click(84, "tab:a.level");
             click(96, "Save");
             click(108, "asset:c.level", true);
@@ -273,7 +273,7 @@ struct EditorCheck {
             auto type = [&](int start, const std::string& value) {
                 if (frame >= start && frame < start + int(value.size())) {
                     const uint8_t ch[4] = {uint8_t(value[frame - start]), 0, 0, 0};
-                    inputChar(1, ch);
+                    host::typeLetter(1, ch);
                 }
             };
             // Recover a.level, which has a new color for the material it shares with b.level. Save both.
@@ -284,7 +284,7 @@ struct EditorCheck {
             click(60, "tab:b.level");
             click(72, "Save");
             // Rename the open b.level and save it.
-            click(84, "asset:b.level", false, 0, entry::MouseButton::Right);
+            click(84, "asset:b.level", false, 0, host::MouseButton::Right);
             click(94, "rename");
             type(104, "c.level");
             click(126, "Save");
@@ -296,7 +296,7 @@ struct EditorCheck {
             click(174, "body");
             click(184, "mass", false, ctrl);
             type(194, "0");
-            inputSetKeyState(entry::Key::Return, 0, frame == 114 || frame == 155 || frame == 198);
+            host::setKey(host::Key::Return, 0, frame == 114 || frame == 155 || frame == 198);
             click(206, "Save");
             // Two new scenes, next to an Untitled 1.level from an earlier day.
             click(218, "new tab");
@@ -311,8 +311,8 @@ struct EditorCheck {
             if (frame == from)
                 grip = where[what];
             float t = std::clamp((frame - from - 5) / 15.f, 0.f, 1.f);
-            m.m_mx = int(grip.x + (to.x - grip.x) * t), m.m_my = int(grip.y + (to.y - grip.y) * t);
-            m.m_buttons[entry::MouseButton::Left] = frame > from + 2 && frame < from + 28;
+            m.x = int(grip.x + (to.x - grip.x) * t), m.y = int(grip.y + (to.y - grip.y) * t);
+            m.buttons[host::MouseButton::Left] = frame > from + 2 && frame < from + 28;
         };
         if (tree) {
             // The cup goes to the table, which is later in the list, and the arm to the cup. The menu takes the arm out, Undo
@@ -357,7 +357,7 @@ struct EditorCheck {
             click(354, "brush Fill");
             click(364, "canvas");
             click(376, "art undo");
-            click(388, "canvas", false, 0, entry::MouseButton::Right); // Clears the first pixel of the line.
+            click(388, "canvas", false, 0, host::MouseButton::Right); // Clears the first pixel of the line.
             click(400, "art add");
             click(412, "Save");
             return;
@@ -383,17 +383,17 @@ struct EditorCheck {
             // Undo takes away the box only. A second tab deletes the material. At the end, an unsaved campaign edit.
             click(10, "Undo");
             make(14, "+ Box");
-            click(32, "asset:M.material", false, 0, entry::MouseButton::Right);
+            click(32, "asset:M.material", false, 0, host::MouseButton::Right);
             click(42, "rename");
             if (frame >= 52 && frame < 62) {
                 const uint8_t ch[4] = {uint8_t("N.material"[frame - 52]), 0, 0, 0};
-                inputChar(1, ch);
+                host::typeLetter(1, ch);
             }
-            inputSetKeyState(entry::Key::Return, 0, frame == 64);
+            host::setKey(host::Key::Return, 0, frame == 64);
             click(74, "Undo");
             click(84, "Save");
             click(96, "new tab");
-            click(108, "asset:N.material", false, 0, entry::MouseButton::Right);
+            click(108, "asset:N.material", false, 0, host::MouseButton::Right);
             click(118, "delete");
             click(132, "confirm delete");
             click(146, "tools");
@@ -415,9 +415,9 @@ struct EditorCheck {
             const std::string query = "capsule collider";
             if (frame >= 28 && frame < 28 + int(query.size())) {
                 const uint8_t ch[4] = {uint8_t(query[frame - 28]), 0, 0, 0};
-                inputChar(1, ch);
+                host::typeLetter(1, ch);
             }
-            inputSetKeyState(entry::Key::Return, 0, frame == 48);
+            host::setKey(host::Key::Return, 0, frame == 48);
             // Exercise the real viewport handles on the capsule, then on a separate trigger.
             auto dragShape = [&](int start, bool turn = false) {
                 if (frame < start || frame > start + 11)
@@ -426,9 +426,9 @@ struct EditorCheck {
                     grip = where["shape center"];
                 float t = float(std::clamp(frame - start - 2, 0, 7)) / 7;
                 float r = where["shape ring"].x;
-                m.m_mx = int(grip.x + (turn ? r * std::cos(t) : 36 * t));
-                m.m_my = int(grip.y + (turn ? r * std::sin(t) : 0));
-                m.m_buttons[entry::MouseButton::Left] = frame >= start + 2 && frame <= start + 9;
+                m.x = int(grip.x + (turn ? r * std::cos(t) : 36 * t));
+                m.y = int(grip.y + (turn ? r * std::sin(t) : 0));
+                m.buttons[host::MouseButton::Left] = frame >= start + 2 && frame <= start + 9;
             };
             dragShape(56);
             click(70, "Rotate");
@@ -452,11 +452,11 @@ struct EditorCheck {
             return;
         }
         if (components) {
-            using K = entry::Key;
+            using K = host::Key;
             auto type = [&](int start, const std::string& value) {
                 if (frame >= start && frame < start + int(value.size())) {
                     const uint8_t ch[4] = {uint8_t(value[frame - start]), 0, 0, 0};
-                    inputChar(1, ch);
+                    host::typeLetter(1, ch);
                 }
             };
             // Make room, find Spin with Enter, remove it, add the built script, make a new one, then the big view and back.
@@ -471,7 +471,7 @@ struct EditorCheck {
             type(80, "bobbing");
             click(100, "add component");
             type(110, "Bounce");
-            inputSetKeyState(K::Return, 0, frame == 41 || frame == 90 || frame == 120);
+            host::setKey(K::Return, 0, frame == 41 || frame == 90 || frame == 120);
             click(130, "Save");
             click(140, "big view");
             if (stopBig)
@@ -487,8 +487,8 @@ struct EditorCheck {
             click(40, "terrain Raise");
             auto stroke = [&](int from, int x, int y) {
                 if (frame >= from && frame < from + 40) {
-                    m.m_mx = x + std::clamp(frame - from - 4, 0, 30), m.m_my = y;
-                    m.m_buttons[entry::MouseButton::Left] = frame > from + 2 && frame < from + 37;
+                    m.x = x + std::clamp(frame - from - 4, 0, 30), m.y = y;
+                    m.buttons[host::MouseButton::Left] = frame > from + 2 && frame < from + 37;
                 }
             };
             stroke(50, 760, 330);
@@ -509,7 +509,7 @@ struct EditorCheck {
             click(5, "new project");
             if (frame >= 12 && frame < 22) {
                 const uint8_t c[4] = {uint8_t("Breakwater"[frame - 12]), 0, 0, 0};
-                inputChar(1, c);
+                host::typeLetter(1, c);
             }
             click(24, "fps template");
             click(33, "create project");
@@ -518,11 +518,11 @@ struct EditorCheck {
             click(70, "save match");
             click(81, "test match");
             click(94, "deploy");
-            if(frame>=124&&frame<=131)m.m_buttons[entry::MouseButton::Left]=true;
-            inputSetKeyState(entry::Key::KeyW,0,frame>=134&&frame<161);
-            inputSetKeyState(entry::Key::KeyR,0,frame==151);
-            inputSetKeyState(entry::Key::KeyP,0,frame==170||frame==190);
-            inputSetKeyState(entry::Key::F1,0,frame==275);
+            if(frame>=124&&frame<=131)m.buttons[host::MouseButton::Left]=true;
+            host::setKey(host::Key::KeyW,0,frame>=134&&frame<161);
+            host::setKey(host::Key::KeyR,0,frame==151);
+            host::setKey(host::Key::KeyP,0,frame==170||frame==190);
+            host::setKey(host::Key::F1,0,frame==275);
             return;
         }
         if (director) {
@@ -559,13 +559,13 @@ struct EditorCheck {
             return;
         }
         if (campaign) {
-            using K = entry::Key;
+            using K = host::Key;
             click(10, "next choice");
             click(25, "launch run");
             // Drive straight into a fence. Retry, pause, return to menu and wrap back to stage one.
-            inputSetKeyState(K::KeyR, 0, frame == 112);
-            inputSetKeyState(K::KeyP, 0, frame == 118 || frame == 130);
-            inputSetKeyState(K::KeyM, 0, frame == 140);
+            host::setKey(K::KeyR, 0, frame == 112);
+            host::setKey(K::KeyP, 0, frame == 118 || frame == 130);
+            host::setKey(K::KeyM, 0, frame == 140);
             click(150, "previous choice");
             click(162, "launch run");
             if (won && !clearedAt)
@@ -575,31 +575,31 @@ struct EditorCheck {
             if (clearedAt && stage < 3)
                 click(clearedAt + 10, "next course");
             if (recoveryTest && frame >= 350 && frame <= 450) {
-                inputSetKeyState(K::KeyW, 0, false);
-                inputSetKeyState(K::KeyD, 0, frame < 401);
-                inputSetKeyState(K::KeyA, 0, false);
-                inputSetKeyState(K::KeyC, 0, frame == 444);
+                host::setKey(K::KeyW, 0, false);
+                host::setKey(K::KeyD, 0, frame < 401);
+                host::setKey(K::KeyA, 0, false);
+                host::setKey(K::KeyC, 0, frame == 444);
                 return;
             }
             float dx = targetX - marbleX;
             bool drive = frame >= 175 && !won;
-            inputSetKeyState(K::KeyW, 0, (frame > 40 && frame < 100) || (drive && std::abs(dx) < 3.8f));
-            inputSetKeyState(K::KeyA, 0, drive && dx < -.54f);
-            inputSetKeyState(K::KeyD, 0, drive && dx > .54f);
+            host::setKey(K::KeyW, 0, (frame > 40 && frame < 100) || (drive && std::abs(dx) < 3.8f));
+            host::setKey(K::KeyA, 0, drive && dx < -.54f);
+            host::setKey(K::KeyD, 0, drive && dx > .54f);
             return;
         }
         if (course) {
             click(5, "new project");
             if (frame >= 12 && frame < 20) {
                 const uint8_t c[4] = {uint8_t("Flux Run"[frame - 12]), 0, 0, 0};
-                inputChar(1, c);
+                host::typeLetter(1, c);
             }
             click(24, "time trial");
             click(33, "create project");
             click(47, "arcade");
             click(56, "Save");
             click(69, "Play");
-            using K = entry::Key;
+            using K = host::Key;
             // Try straight ahead, then retry with keyboard steering toward each gap.
             float target = marbleZ < 10.5f   ? 0.f
                            : marbleZ < 23.5f ? -4.f
@@ -609,11 +609,11 @@ struct EditorCheck {
                                              : -4.f;
             bool steer = frame > 300 && frame < 910;
             float dx = target - marbleX;
-            inputSetKeyState(K::KeyW, 0, frame >= 120 && frame < 910 && (!steer || std::abs(dx) < 6.f));
-            inputSetKeyState(K::KeyP, 0, frame == 330 || frame == 350);
-            inputSetKeyState(K::KeyR, 0, frame == 290);
-            inputSetKeyState(K::KeyA, 0, steer && dx < -.55f);
-            inputSetKeyState(K::KeyD, 0, steer && dx > .55f);
+            host::setKey(K::KeyW, 0, frame >= 120 && frame < 910 && (!steer || std::abs(dx) < 6.f));
+            host::setKey(K::KeyP, 0, frame == 330 || frame == 350);
+            host::setKey(K::KeyR, 0, frame == 290);
+            host::setKey(K::KeyA, 0, steer && dx < -.55f);
+            host::setKey(K::KeyD, 0, steer && dx > .55f);
             click(920, "game stop");
             return;
         }
@@ -622,14 +622,14 @@ struct EditorCheck {
             click(5, "new project");
             if (frame >= 12 && frame < 21) {
                 const uint8_t ch[4] = {uint8_t("Test Game"[frame - 12]), 0, 0, 0};
-                inputChar(1, ch);
+                host::typeLetter(1, ch);
             }
             click(24, "create project");
             click(40, "projects");
             click(50, "project:Test Game");
             if (frame == 64)
                 closeWindow(); // Back to the hub.
-            click(72, "project:Test Game", false, 0, entry::MouseButton::Right);
+            click(72, "project:Test Game", false, 0, host::MouseButton::Right);
             click(78, "remove project");
             return;
         }
@@ -642,56 +642,56 @@ struct EditorCheck {
         click(65, "Play");                    // Now labelled Stop.
         click(75, "asset:branch.glb", true);  // Content browser: double click imports.
         // Hold a key (with modifiers) on frames at + 1 and at + 2.
-        auto key = [&](int at, entry::Key::Enum k, uint8_t mods) {
+        auto key = [&](int at, host::Key::Enum k, uint8_t mods) {
             if (frame == at + 1 || frame == at + 2)
-                inputSetKeyState(k, mods, true);
+                host::setKey(k, mods, true);
         };
         click(85, "row:1");                // Plinth alone.
         click(91, "row:2", false, ctrl);   // Ctrl adds Copper.
-        key(97, entry::Key::KeyD, ctrl);   // Ctrl+D clones both: 14 objects, 2 selected.
-        key(103, entry::Key::Delete, 0);   // Delete removes both copies: 12 objects, 1 selected.
+        key(97, host::Key::KeyD, ctrl);   // Ctrl+D clones both: 14 objects, 2 selected.
+        key(103, host::Key::Delete, 0);   // Delete removes both copies: 12 objects, 1 selected.
         click(109, "row:0");               // Grid floor alone.
         click(115, "row:3", false, shift); // Shift selects rows 0 to 3.
         click(121, "row:2", false, ctrl);  // Ctrl removes Copper: 3 selected.
         click(130, "search");              // Focus Content's search box and type "steel": one file left.
         if (frame >= 134 && frame < 139) {
             const uint8_t ch[4] = {uint8_t("steel"[frame - 134]), 0, 0, 0};
-            inputChar(1, ch);
+            host::typeLetter(1, ch);
         }
         click(142, "asset:steel.material", true);     // Links the 3 selected objects to the material file.
-        key(152, entry::Key::KeyS, ctrl);             // Ctrl+S saves the level and the material file.
+        key(152, host::Key::KeyS, ctrl);             // Ctrl+S saves the level and the material file.
         click(162, "asset:steel-crate.prefab", true); // Places a crate and lid: 14 objects, 5 using steel.
         // Rename the prefab to crate.prefab: right click, Rename..., type over the selected name, Enter.
-        click(178, "asset:steel-crate.prefab", false, 0, entry::MouseButton::Right);
+        click(178, "asset:steel-crate.prefab", false, 0, host::MouseButton::Right);
         click(184, "rename");
         if (frame >= 190 && frame < 202) {
             const uint8_t ch[4] = {uint8_t("crate.prefab"[frame - 190]), 0, 0, 0};
-            inputChar(1, ch);
+            host::typeLetter(1, ch);
         }
-        key(203, entry::Key::Return, 0);
-        key(208, entry::Key::KeyS, ctrl); // Save: the level must now name crate.prefab.
+        key(203, host::Key::Return, 0);
+        key(208, host::Key::KeyS, ctrl); // Save: the level must now name crate.prefab.
         // Delete steel.material: the dialog lists its users, then Delete removes it and its .meta.
-        click(218, "asset:steel.material", false, 0, entry::MouseButton::Right);
+        click(218, "asset:steel.material", false, 0, host::MouseButton::Right);
         click(224, "delete");
         click(236, "confirm delete");
         // Scene tabs: a new tab, a box in it, back to the first tab, then close the new one without saving.
         click(250, "new tab");
         make(255, "+ Box");
         click(271, "tab:Studio.level");
-        click(278, "tab:Untitled 1.level", false, 0, entry::MouseButton::Middle); // Middle click closes.
+        click(278, "tab:Untitled 1.level", false, 0, host::MouseButton::Middle); // Middle click closes.
         click(286, "Don't save");
-        key(294, entry::Key::KeyK, ctrl);
+        key(294, host::Key::KeyK, ctrl);
         auto type = [&](int start, const std::string& value) {
             if (frame >= start && frame < start + int(value.size())) {
                 const uint8_t ch[4] = {uint8_t(value[frame - start]), 0, 0, 0};
-                inputChar(1, ch);
+                host::typeLetter(1, ch);
             }
         };
         type(300, "rot");
-        key(306, entry::Key::Return, 0);
+        key(306, host::Key::Return, 0);
         click(314, "commands");
         click(323, "command:Maximize viewport");
-        key(335, entry::Key::Space, ctrl);
+        key(335, host::Key::Space, ctrl);
         click(345, "find object");
         type(351, "PLINTH");
         click(362, "clear search");
@@ -699,9 +699,9 @@ struct EditorCheck {
         click(385, "scale150");
         click(405, "scale125");
         click(416, "settings done");
-        key(428, entry::Key::KeyK, ctrl); // Not from the menu Tools: its last items need scrolling at this size.
+        key(428, host::Key::KeyK, ctrl); // Not from the menu Tools: its last items need scrolling at this size.
         type(434, "highland");
-        key(445, entry::Key::Return, 0);
+        key(445, host::Key::Return, 0);
         click(456, "road save");
         click(466, "road back");
         click(480, "Play");

@@ -3,6 +3,8 @@
 #include <memory>
 // Private to Engine::Runtime.
 #include <engine/studio.hpp>
+#include <cstring>
+#include <functional>
 #include <bx/math.h>
 #include <algorithm>
 #include <cctype>
@@ -65,6 +67,65 @@ inline bool outside(const Bounds& bounds, const Matrix& model, const Matrix& vp,
         }
     return false;
 }
+// What make gives. It stays in the folder of pictureFolder, so the next start only reads it. asset: a file, or the key of a part of
+// it. kind: what is made of it. make can add other files to from: when one of them changes, or the program, it is made again.
+std::string kept(const char* kind, const std::string& asset, const std::function<std::string(std::vector<std::filesystem::path>& from)>& make);
+// Values as bytes, for kept.
+struct ToBytes {
+    std::string bytes;
+    template <class T> void operator()(const T& v) {
+        if constexpr (std::is_trivially_copyable_v<T>)
+            bytes.append(reinterpret_cast<const char*>(&v), sizeof(v));
+        else {
+            (*this)(uint64_t(v.size()));
+            if constexpr (std::is_trivially_copyable_v<typename T::value_type>)
+                bytes.append(reinterpret_cast<const char*>(v.data()), v.size() * sizeof(v[0]));
+            else
+                for (auto& each : v)
+                    (*this)(each);
+        }
+    }
+    template <class T> void list(const std::vector<T>& v, auto&& fn) {
+        (*this)(uint64_t(v.size()));
+        for (auto& each : v)
+            fn(each);
+    }
+};
+struct FromBytes {
+    std::string_view bytes;
+    void take(void* to, size_t n) {
+        if (n > bytes.size())
+            throw std::runtime_error("A kept file is too short");
+        if (n)
+            std::memcpy(to, bytes.data(), n), bytes.remove_prefix(n);
+    }
+    template <class T> void operator()(T& v) {
+        if constexpr (std::is_trivially_copyable_v<T>)
+            take(&v, sizeof(v));
+        else {
+            uint64_t n = 0;
+            take(&n, sizeof(n));
+            if (n > bytes.size())
+                throw std::runtime_error("A kept file is too short");
+            v.resize(size_t(n));
+            if constexpr (std::is_trivially_copyable_v<typename T::value_type>)
+                take(v.data(), v.size() * sizeof(v[0]));
+            else
+                for (auto& each : v)
+                    (*this)(each);
+        }
+    }
+    template <class T> void list(std::vector<T>& v, auto&& fn) {
+        uint64_t n = 0;
+        take(&n, sizeof(n));
+        if (n > bytes.size())
+            throw std::runtime_error("A kept file is too short");
+        v.resize(size_t(n));
+        for (auto& each : v)
+            fn(each);
+    }
+};
+void buffersOf(const std::string& key, std::vector<std::filesystem::path>& from); // The files with the geometry of a .gltf file, for kept.
 // Linear RGB floats from a Radiance .hdr or an LDR image (gamma 2.2 removed). Throws on failure.
 std::vector<float> readRadiance(const std::string& file, int& width, int& height);
 // The open pack, for addon.cpp.

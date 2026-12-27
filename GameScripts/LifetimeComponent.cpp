@@ -11,9 +11,7 @@ struct Code : Behaviour {
         else if ((age += dt) > seconds)
             world->show(self, false);
     }
-    std::vector<float> save() const override { return {age}; }
     void inspect(Values& v) override { v("age", age); }
-    void load(const std::vector<float>& v) override { age = v.at(0); }
 };
 Script script({"LifetimeComponent",
                "Goes away after some time. A SpawnerComponent or LootDropComponent can bring it again",

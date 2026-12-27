@@ -1,7 +1,7 @@
 // The parts of the engine that need no graphics card. Arguments: the assets, then the names of the tests to run. None: all of them.
 #include "check.hpp"
 #include <engine/surface.hpp>
-#include "../../Studio/course.hpp"
+#include <engine/course.hpp>
 #include "occlusion.hpp"
 #include <engine/animation.hpp>
 #include <engine/graph.hpp>
@@ -95,18 +95,18 @@ static void course() {
     const auto back = saved(level);
     CHECK(back.objects[0].driveSpeed == 12 && back.objects[0].response == 17)
     Course run(back);
-    run.contact({0, 3, true, true});
+    run.contact(back, {0, 3, true, true});
     run.check(0);
     CHECK(!run.over())
-    run.contact({0, 3, false, true});
-    run.contact({0, 1, true, true});
-    run.contact({0, 1, true, true});
-    CHECK(run.collected == 1 && !run.display.objects[1].visible && back.objects[1].visible)
-    run.contact({0, 3, true, true});
+    run.contact(back, {0, 3, false, true});
+    run.contact(back, {0, 1, true, true});
+    run.contact(back, {0, 1, true, true});
+    CHECK(run.collected == 1 && run.taken == std::set<size_t>{1})
+    run.contact(back, {0, 3, true, true});
     run.check(0);
     CHECK(run.state == Course::State::Finished)
     Course retry(back);
-    retry.contact({0, 2, true, true});
+    retry.contact(back, {0, 2, true, true});
     CHECK(retry.state == Course::State::Crashed && retry.collected == 0)
 }
 static void courseItems() {
@@ -123,18 +123,23 @@ static void courseItems() {
     Physics physics(back);
     Course run(back);
     for (size_t item : {1, 2, 4})
-        run.contact({0, item, true, true});
-    run.capture({0, 1, 40});
-    run.contact({0, 3, true, true});
+        run.contact(back, {0, item, true, true});
+    run.after({0, 1, 40});
+    CHECK(run.saves)
+    run.contact(back, {0, 3, true, true});
     CHECK(run.boostLeft > 0 && run.shieldLeft > 0)
     run.state = Course::State::Running;
-    for (int i = 0; i < 24; i++)
-        run.step(physics, 0, 0, 1.f / 120);
+    for (int i = 0; i < 24; i++) {
+        run.drive(back, physics, 0, 0, 1.f / 120), physics.step(1.f / 120);
+        for (auto& e : physics.contacts())
+            run.contact(back, e);
+        run.after(physics.position(0));
+    }
     CHECK(run.shieldLeft == 0 && !run.over() && physics.position(6).x > -.3f)
     run.check(-10);
-    CHECK(run.resume() && run.collected == 1 && run.shieldLeft > 0 && run.boostLeft == 0)
-    CHECK(!run.display.objects[1].visible && run.display.objects[3].visible && run.elapsed >= 2)
-    CHECK(run.display.objects[0].transform.position.z == 40 && level.objects[0].transform.position.z == 0)
+    CHECK(run.resume(back, physics) && run.collected == 1 && run.shieldLeft > 0 && run.boostLeft == 0)
+    CHECK(run.taken.contains(1) && !run.taken.contains(3) && run.elapsed >= 2)
+    CHECK(physics.position(0).z == 40 && level.objects[0].transform.position.z == 0)
 }
 static void jobs() {
     Jobs jobs(2);
@@ -1278,6 +1283,90 @@ static void dependencies() { // Direct references only, and the reverse lookup.
     CHECK(findDependents(root, root / "my rock.bin") == Files{root / "model.gltf"})
     fs::remove_all(root);
 }
+static void keptImports() { // The next start does not read the models and levels again, but sees each change.
+    const auto root = freshFolder("kept-test"), store = root / "kept";
+    const auto file = [&](const char* name) { return (root / name).string(); };
+    for (auto name : {"beacon.glb", "beacon.gltf", "walker.glb", "face.glb", "crystal.obj"})
+        fs::copy_file(assets / name, root / name);
+    const auto bytesOf = [](const auto& v) { return std::string(reinterpret_cast<const char*>(v.data()), v.size() * sizeof(v[0])); };
+    auto read = [&] { // All that a level takes from them.
+        releaseImports();
+        std::string all;
+        for (auto part : {"beacon.glb#mesh0.0", "beacon.gltf#mesh0.0", "crystal.obj"})
+            all += bytesOf(readModel(file(part)));
+        for (auto name : {"walker.glb", "face.glb"})
+            for (auto& o : importGltf((assets / name).string())) {
+                if (o.model.empty())
+                    continue;
+                const auto key = file(name) + o.model.substr(o.model.rfind('#'));
+                all += bytesOf(readModel(key));
+                if (!isRigModel(key))
+                    continue;
+                const auto skin = RigSkin::load(key);
+                all += bytesOf(skin.vertices) + bytesOf(skin.joints) + bytesOf(skin.weights) + bytesOf(skin.nodes) + bytesOf(skin.binds) + std::to_string(skin.node);
+                for (auto& s : skin.shapes)
+                    all += bytesOf(s);
+                const auto rig = Rig::load(key);
+                all += bytesOf(rig->parents) + bytesOf(rig->order);
+                for (auto& n : rig->names)
+                    all += n + "/";
+                for (auto& s : rig->shapes)
+                    for (auto& n : s)
+                        all += n + "/";
+                all += bytesOf(rig->solve());
+                for (auto& c : rig->clips) {
+                    all += c.name + std::to_string(c.length) + std::to_string(c.byHand);
+                    for (auto& t : c.tracks)
+                        all += std::to_string(t.node) + std::to_string(int(t.part) * 4 + t.step * 2 + t.cubic) + std::to_string(t.shape) + bytesOf(t.times) + bytesOf(t.values);
+                }
+            }
+        return all;
+    };
+    const auto plain = read();
+    pictureFolder(store);
+    CHECK(read() == plain && !fs::is_empty(store))
+    // Other bytes with the same size and time: AQUA does not look into the file, so it cannot see them.
+    auto hide = [&](const fs::path& f) {
+        const auto time = fs::last_write_time(f);
+        write(f, std::string(fs::file_size(f), 'x')), fs::last_write_time(f, time);
+    };
+    for (auto name : {"beacon.glb", "beacon.gltf", "walker.glb", "face.glb", "crystal.obj"})
+        hide(root / name);
+    CHECK(read() == plain)
+    // Damaged and missing kept files, with the models as they were.
+    for (auto name : {"beacon.glb", "beacon.gltf", "walker.glb", "face.glb", "crystal.obj"})
+        fs::copy_file(assets / name, root / name, fs::copy_options::overwrite_existing);
+    int which = 0;
+    for (auto& e : fs::directory_iterator(store)) {
+        auto bytes = readFile(e.path());
+        which++ % 2 ? bytes.resize(bytes.size() / 2) : void(bytes[bytes.size() / 2] ^= 1);
+        write(e.path(), bytes);
+    }
+    CHECK(read() == plain)
+    // A changed file, one that moved, and clips beside a character.
+    const auto before = readModel(file("crystal.obj"));
+    write(root / "crystal.obj", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
+    CHECK(readModel(file("crystal.obj")).size() == 3 && before.size() > 3)
+    fs::rename(root / "beacon.glb", root / "moved.glb"), releaseImports();
+    CHECK(!readModel(file("moved.glb#mesh0.0")).empty() && rejects([&] { readModel(file("beacon.glb#mesh0.0")); }))
+    const auto clips = Rig::load(file("walker.glb"))->clips.size();
+    auto rig = Rig::load(file("walker.glb"));
+    keepClip(file("walker.glb"), {"Mine", 1, {{0, rig->rest}}});
+    CHECK(Rig::load(file("walker.glb"))->clips.size() == clips + 1)
+    // Which files use another one. The level is not read again, but a change of its prefab counts.
+    Level scene;
+    scene.objects.resize(1), scene.objects[0].model = file("crystal.obj");
+    scene.save(root / "a.level");
+    using Files = std::vector<fs::path>;
+    CHECK(findDependents(root, root / "crystal.obj") == Files{root / "a.level"})
+    hide(root / "a.level");
+    CHECK(findDependents(root, root / "crystal.obj") == Files{root / "a.level"})
+    scene.objects[0].model = file("moved.glb#mesh0.0");
+    scene.save(root / "a.level");
+    CHECK(findDependents(root, root / "crystal.obj").empty() && findDependents(root, root / "moved.glb") == Files{root / "a.level"})
+    pictureFolder({}), releaseImports();
+    fs::remove_all(root);
+}
 static void packedLevel() { // It stands alone: its files move with it, and nothing points at where they came from.
     const auto base = freshFolder("pack-test"), from = base / "from";
     fs::create_directories(from / "one"), fs::create_directories(from / "two");
@@ -1481,6 +1570,29 @@ static void projects() { // Templates, the project file and the recent list.
         CHECK(old.name == "Blank" && old.file.filename() == "project.engine")
         old.save();
         CHECK(!fs::exists(root / "Blank/project.engine") && projectFile(root / "Blank") == empty.file && Project::load(empty.file).name == "Blank")
+    }
+    { // A template is a copy, and so is a project that begins with it. Each has its own files.
+        auto project = loaded;
+        project.version = "1.2 \"beta\"", project.mods = true, project.first = {{"full", 1.f}, {"graphics.air", 0.f}};
+        project.save();
+        write(folder / "Levels/Main.level.autosave", "lost"), write(folder / "Exports/My Game/data.pack", "game"), write(folder / ".git/HEAD", "ref");
+        copyProject(Project::load(folder), root / "Template", "Template");
+        const auto made = Project::load(copyProject(Project::load(root / "Template"), root / "Made", "Made").folder);
+        CHECK(made.name == "Made" && made.version == project.version && made.mods && made.first == project.first && made.file.filename() == "Made.aqua-proj")
+        CHECK(!fs::exists(made.folder / "Levels/Main.level.autosave") && !fs::exists(made.folder / "Exports") && !fs::exists(made.folder / ".git") && !fs::exists(made.folder / "Template.aqua-proj"))
+        const auto copied = Level::load(made.folder / made.level);
+        CHECK(copied.objects.size() == 10)
+        for (auto& o : copied.objects)
+            if (!o.model.empty() && o.model[0] != '@')
+                CHECK(fs::path(o.model.substr(0, o.model.find('#'))).lexically_normal().string().starts_with(made.folder.string()))
+        CHECK(rejects([&] { copyProject(made, folder, "Again"); }) && fs::exists(folder / "Levels/Main.level")) // Not over another project,
+        CHECK(rejects([&] { copyProject(made, made.folder / "Copy", "Copy"); }) && !fs::exists(made.folder / "Copy")) // nor in itself.
+        project.version = std::string(25, '1');
+        CHECK(rejects([&] { project.save(); }))
+        for (auto wrong : {"first full", "first full x", "version", "colour 1"}) {
+            write(root / "Wrong/a.aqua-proj", std::string("PROJECT1 \"a\" \"a.level\" ") + wrong);
+            CHECK(rejects([&] { Project::load(root / "Wrong"); }))
+        }
     }
     write(empty.file, "PROJECT1 \"Blank\" \"../outside.level\"");
     CHECK(rejects([&] { Project::load(root / "Blank"); }))
@@ -2780,7 +2892,7 @@ static void ownComponent() { // A program's own type: the order of its callbacks
     type.name = "FromFile";
     Script good(type);
     CHECK(scriptProblems().size() == faults + 1 && findComponent("FromFile"))
-    CHECK(scriptTemplate("Bounce").find("Script script({\"Bounce\",") != std::string::npos && rejects([] { scriptTemplate("two words"); }))
+    CHECK(scriptTemplate("Bounce").find("scriptOf<Code>(\"Bounce\",") != std::string::npos && rejects([] { scriptTemplate("two words"); }))
     { // script.cpp is compiled into this program, so a new script compiles and runs.
         CHECK(readFile(assets / "../tests/script.cpp", true) == scriptTemplate("Sample"))
         Level l;
@@ -4500,6 +4612,27 @@ static void occlusion() { // What is behind other things: each answer is checked
         std::cout << "mesh under a field of " << cells << ": " << highest << " to " << deepest << " m\n";
         CHECK(highest < 0 && deepest > -15)
     }
+    { // Boxes in a ball with many triangles are inside it. One with a hole has none.
+        std::vector<LitVertex> ball;
+        auto at = [](int x, int y) {
+            const float a = float(x % 40) * 2 * pi / 40, b = float(y) * pi / 20;
+            return LitVertex{y % 20 ? Vec3{std::sin(b) * std::cos(a) * 3, std::cos(b), std::sin(b) * std::sin(a)} : Vec3{0, y ? -1.f : 1.f, 0}, {}};
+        };
+        for (int y = 0; y < 20; y++)
+            for (int x = 0; x < 40; x++)
+                ball.insert(ball.end(), {at(x, y), at(x + 1, y + 1), at(x, y + 1), at(x, y), at(x + 1, y), at(x + 1, y + 1)});
+        const auto boxes = solidBoxes(ball);
+        float room = 0;
+        for (auto& b : boxes) {
+            room += 8 * b.extent.x * b.extent.y * b.extent.z;
+            const Vec3 far{std::abs(b.center.x) + b.extent.x, std::abs(b.center.y) + b.extent.y, std::abs(b.center.z) + b.extent.z};
+            CHECK(far.x * far.x / 9 + far.y * far.y + far.z * far.z < 1)
+        }
+        std::cout << boxes.size() << " boxes fill " << room / (4 * pi) * 100 << " percent of a ball\n";
+        CHECK(!boxes.empty() && room > 4 * pi * .4f)
+        ball.resize(ball.size() - 1500);
+        CHECK(solidBoxes(ball).empty())
+    }
     // The time for a full picture.
     Occlusion full;
     auto start = std::chrono::steady_clock::now();
@@ -4605,7 +4738,7 @@ int main(int argc, char** argv) {
                      {"oldLevel", oldLevel}, {"portableLevel", portableLevel}, {"frameGraph", frameGraph}, {"environment", environment},
                      {"edits", edits}, {"parents", parents}, {"thumbnails", thumbnails}, {"materials", materials}, {"prefabs", prefabs},
                      {"prefabInstances", prefabInstances}, {"prefabsInPrefabs", prefabsInPrefabs}, {"fullLevel", fullLevel},
-                     {"fileReferences", fileReferences}, {"assetIds", assetIds}, {"previews", previews}, {"dependencies", dependencies},
+                     {"fileReferences", fileReferences}, {"assetIds", assetIds}, {"previews", previews}, {"dependencies", dependencies}, {"keptImports", keptImports},
                      {"packedLevel", packedLevel}, {"packages", packages}, {"projects", projects}, {"character", character}, {"animation", animation},
                      {"morphs", morphs}, {"rigs", rigs}, {"walks", walks}, {"keys", keys}, {"rumble", rumble}, {"snowTracks", snowTracks}, {"rings", rings}, {"waterAnswers", waterAnswers},
                      {"stateGraphs", stateGraphs}, {"speedMix", speedMix}, {"directions", directions}, {"clipsOverWalk", clipsOverWalk},

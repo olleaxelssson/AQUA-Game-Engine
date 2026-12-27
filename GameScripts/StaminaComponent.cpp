@@ -25,9 +25,7 @@ struct Code : Behaviour {
         if (tired && how.run > how.speed)
             world->boost({1, how.speed / how.run, 1, 1});
     }
-    std::vector<float> save() const override { return {float(tired)}; }
     void inspect(Values& v) override { v("tired", tired); }
-    void load(const std::vector<float>& v) override { tired = v.at(0) > 0; }
 };
 Script script({"StaminaComponent",
                "The player gets tired from running, and must rest. A Text with {stamina} shows it, from 0 to 100",

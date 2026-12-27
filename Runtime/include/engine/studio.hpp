@@ -598,6 +598,8 @@ struct Project {
     std::string name;
     std::string level = "Levels/Main.level";
     bool mods = false;                  // Players can add mods to the game, see addon.hpp.
+    std::string version;                // Of the game, for its menu. Can be empty.
+    std::map<std::string, float> first; // Settings that a new player begins with, by their names in the Settings.txt of the game.
     std::filesystem::path folder, file; // Absolute.
     static Project load(const std::filesystem::path& path);
     void save();
@@ -618,6 +620,9 @@ struct Launch {
 // otherwise the level is empty. start: a level to begin with instead, which is copied with the files beside it.
 Project createProject(const std::filesystem::path& folder, const std::string& name, bool starter,
                       const std::filesystem::path& engineAssets, const std::filesystem::path& start = {});
+// A copy of a project under a new name, in an empty or new folder: a template, or a project made from one. It leaves out Exports,
+// hidden folders such as .git, and unsaved work.
+Project copyProject(const Project& from, const std::filesystem::path& folder, const std::string& name);
 // A game that runs without Studio: the Player program under the game's name, beside a "data" folder with one level, its
 // files and the shaders.
 // The objects named "Player start", "Player start 2" and so on mark where players begin and the way they look.
@@ -634,6 +639,8 @@ struct Game {
     std::filesystem::path file; // For exportGame: the level's own file, so that exits of other levels can lead back.
     std::filesystem::path icon; // For exportGame: a picture. Empty: the standard icon.
     bool mods = false;          // As in Project.
+    std::string version;
+    std::map<std::string, float> first; // For exportGame.
     std::string stamp;          // From load. Changes when an export has other levels.
     static Game load(const std::filesystem::path& data);
 };
@@ -750,7 +757,7 @@ class Physics {
         std::array<Vec3, 3> axes; // From the center to the middle of three sides.
     };
     std::optional<Box> box(size_t object) const; // Around its body now. Nothing without one, or when it is disabled.
-    bool filled(Vec3 center, Vec3 size, size_t without = SIZE_MAX, bool still = false) const; // Something solid is in this upright box. still: dynamic bodies do not count.
+    bool filled(Vec3 center, Vec3 size, size_t without = SIZE_MAX, bool still = false, const std::function<bool(size_t object)>& use = {}) const; // Something solid is in this upright box. still: dynamic bodies do not count.
     Vec3 standing(Vec3 at) const; // Just above the first body below the point. The point itself when there is none.
     struct Contact {
         size_t a, b;  // Object indices, a < b.
@@ -915,6 +922,10 @@ struct DetailedMesh {
     };
     std::vector<Level> levels;
     std::vector<uint32_t> from; // For each vertex after the full mesh: the vertex of the full mesh that it copies.
+    struct Box {
+        Vec3 center, extent;
+    };
+    std::vector<Box> solid; // Fully inside a closed mesh with many triangles, for what it hides.
 };
 // follow: for each vertex, a point that it moves with, such as its bone. Vertices with distant ones stay apart.
 DetailedMesh withDetail(std::vector<LitVertex> mesh, std::span<const Vec3> follow = {});
@@ -976,6 +987,8 @@ class Lighting {
     int textureSize(const std::string& key) const; // The size in use of such an image, or 0.
     // Draw only the first N plants of each terrain, in saved order, including their shadows.
     void plantLimit(size_t count);
+    // The graphics card chooses what to draw of fields with this many plants or more, where it can. SIZE_MAX: never.
+    void plantsOnCard(size_t from = 2000);
     void grass(GrassSettings settings, float seconds, bool wind);
     // For render: the sun or moon and the stars in the sky, and falling rain and snow. Objects that cast shadows keep it out.
     void air(const Air& air);
@@ -1003,10 +1016,10 @@ class Lighting {
     void updateMesh(const std::string& key, std::span<const LitVertex> triangles);
     // The same for a mesh that only follows bones: the GPU moves the vertices of a skin that setSkin uploaded once. bones: as
     // skinBones gives them.
-    static constexpr size_t mostBones = 128;
+    static constexpr size_t mostBones = 128, mostShapes = 128;
     void setSkin(const std::string& model, const RigSkin& skin);
     bool hasSkin(const std::string& model) const; // request frees the skins that the level does not use.
-    void poseMesh(const std::string& key, const std::string& model, std::span<const Matrix> bones); // Far away with fewer triangles.
+    void poseMesh(const std::string& key, const std::string& model, std::span<const Matrix> bones, std::span<const float> shapes = {}); // shapes: as deform takes them. Far away with fewer triangles.
     // Adds or replaces a texture made in code, with mipmaps. Keys work as in setMesh.
     void setImage(const std::string& key, const Image& image);
     // Uploads finished loads. Call once per frame on the render thread. Returns the loads still running.
@@ -1020,6 +1033,7 @@ class Lighting {
     std::set<std::string> oldSurfaces() const;
     void forgetSurface(const std::string& file);
     size_t pending() const;
+    bool skyWaits() const; // Another sky of colors is being built, and the one before still shows. pending does not count it.
     std::map<std::string, std::string> failures() const; // Key to error message.
     // request, wait for every load, poll. Throws the first failure. For tools and tests.
     void prepare(const Level& level, Jobs& jobs);

@@ -558,6 +558,8 @@
         sounds.reset();
         parts.reset();
         rememberHome();
+        if (Course::in(next))
+            playSource = next, courseKept.reset(), stageIndex = -1, bestScene = there, bestTime = records[there];
         level = std::move(next);
         frameStart = level;
         select(0);
@@ -583,10 +585,12 @@
         playAir = {};
         heard.reset();
         animations.emplace(); // Reads the files again.
+        course = nullptr;
         sim.emplace(level);
         if (from)
             placeBodies(*sim, level, *from);
         parts.emplace(*sim, std::move(kept), from ? &from->own.memory : nullptr);
+        course = parts->course();
         recorder.emplace(), recorder->add(*parts, camera);
         try {
             parts->watch(stops, stopFaults);
@@ -676,7 +680,8 @@
         const bool typing = ui::GetIO().WantTextInput, still = typing || parts->film() || screens.menu(), mouse = !ui::GetIO().WantCaptureMouse;
         PlayMoment m{.yaw = walkYaw, .pitch = walkPitch};
         if (!still)
-            m.ahead = float(down(ImGuiKey_W)) - float(down(ImGuiKey_S)), m.side = float(down(ImGuiKey_D)) - float(down(ImGuiKey_A));
+            m.ahead = float(down(ImGuiKey_W) || (course && down(ImGuiKey_UpArrow))) - float(down(ImGuiKey_S) || (course && down(ImGuiKey_DownArrow))),
+            m.side = float(down(ImGuiKey_D) || (course && down(ImGuiKey_RightArrow))) - float(down(ImGuiKey_A) || (course && down(ImGuiKey_LeftArrow)));
         const bool acts[]{down(ImGuiKey_E), mouse && ui::IsMouseDown(0), down(ImGuiKey_Space), down(ImGuiKey_Q), down(ImGuiKey_R), mouse && ui::IsMouseDown(1), down(ImGuiKey_C) && !ui::GetIO().KeyCtrl};
         for (size_t i = 0; i < std::size(acts); i++)
             m.keys |= uint16_t(!still && acts[i]) << i;
@@ -1426,8 +1431,6 @@
                               int n = 0;
                               for (int i : selection) {
                                   auto& o = next.objects.at(i);
-                                  if (o.role != GameRole::None)
-                                      continue;
                                   auto it = std::find_if(o.components.begin(), o.components.end(), [&](auto& p) { return p.type == a[0]; });
                                   if (it == o.components.end())
                                       it = o.components.insert(it, Component{a[0], {}}), freeForPlayer(o, type);
@@ -1459,7 +1462,7 @@
                                   n++;
                               }
                               if (!n)
-                                  throw std::runtime_error("Select an object that is not a time trial object");
+                                  throw std::runtime_error("Select an object");
                               removeInvalidJoints(next);
                               next.validate();
                               history(level);
@@ -1714,16 +1717,24 @@
                              print("Stop when {}", s.text());
                          print("{}", stopFaults ? "Stop when a script throws" : stops.empty() ? "No stops" : "Scripts that throw do not stop the time");
                      }};
-        c["values"] = {"values [name] [number]", "The values that the scripts of the selected object show, or change one", 0, [this](Words a) {
+        c["values"] = {"values [name] [number]", "The values that the scripts of the selected object show, or change one. A place or a color has three numbers", 0, [this](Words a) {
                            if (!parts || selected < 0)
                                throw std::runtime_error("Play the scene and select an object");
                            for (size_t k = 0; k < level.objects[size_t(selected)].components.size(); k++)
-                               for (auto value : parts->values(size_t(selected), k)) {
+                               for (auto all = parts->values(size_t(selected), k); auto& value : all) {
                                    if (!a.empty() && value.name != a[0])
                                        continue;
-                                   if (a.size() > 1)
-                                       value.now.x = number(a[1]), changeValue(k, value);
-                                   print("{} {} = {}", level.objects[size_t(selected)].components[k].type, value.name, value.kind == Value::Kind::Words ? value.words : value.kind == Value::Kind::Place ? std::format("{:g} {:g} {:g}", value.now.x, value.now.y, value.now.z) : std::format("{:g}", value.now.x));
+                                   if (a.size() > 1) {
+                                       if (value.kind >= Value::Kind::Words && value.kind != Value::Kind::Color)
+                                           value.words = a[1];
+                                       else
+                                           value.now.x = number(a[1]);
+                                       if (a.size() > 3)
+                                           value.now.y = number(a[2]), value.now.z = number(a[3]);
+                                       changeValue(k, value);
+                                       value = parts->values(size_t(selected), k).at(size_t(&value - all.data()));
+                                   }
+                                   print("{} {} = {}", level.objects[size_t(selected)].components[k].type, value.name, value.text());
                                }
                        }};
         c["costs"] = {"costs [steps]", "What each type of component costs in one step", 0, [this](Words a) {
@@ -1995,7 +2006,7 @@
                     takeTip(Tip(tips[i]));
                 ui::PopID();
                 check.mark("tip " + tips[i].text);
-                ui::PushFont(ImGui::Font::Mono, 14);
+                ui::PushFont(host::uiMono(), 14);
                 const float wide = ui::CalcTextSize(tips[i].shown.c_str()).x;
                 ui::RenderTextEllipsis(d, p, {p.x + room, p.y + ui::GetTextLineHeight()}, p.x + room, tips[i].shown.c_str(), nullptr, nullptr);
                 ui::PopFont();
@@ -2076,7 +2087,7 @@
             auto lines = commandLines();
             cleared = std::min(cleared, lines.size()); // The log drops its oldest lines.
             ui::BeginChild("Output", {0, -ui::GetFrameHeightWithSpacing()});
-            ui::PushFont(ImGui::Font::Mono, 14);
+            ui::PushFont(host::uiMono(), 14);
             ui::PushTextWrapPos(0);
             if (lines.size() == cleared)
                 ui::TextDisabled("Type help and press Enter. Tab completes a word.");
@@ -2148,7 +2159,7 @@
     }
     void measure() { // Once per frame.
         auto* s = bgfx::getStats();
-        float cpu = float(bx::toMilliseconds<double>(timer.getDeltaTime()));
+        float cpu = float(timer.delta() * 1000);
         float gpuMs = s->gpuTimerFreq > 0 && s->gpuTimeEnd > s->gpuTimeBegin ? float(double(s->gpuTimeEnd - s->gpuTimeBegin) * 1000 / double(s->gpuTimerFreq)) : 0;
         frameTimes[frameAt] = cpu;
         gpuTimes[frameAt] = gpuMs;
@@ -2190,6 +2201,8 @@
                 graph("##cpu", "Frame", frameTimes, 0x63e1cf);
                 graph("##gpu", "GPU", gpuTimes, 0xffcb76);
                 hint(std::format("{} draws, {} triangles, {} objects, {} culled, {} impostors", b->numDraw, b->numPrims[bgfx::Topology::TriList], stats.objects, stats.culled, stats.impostors));
+                if (stats.plants)
+                    hint(std::format("The graphics card picks from {} plants", stats.plants));
                 hint(std::format("{} passes, {} targets, {} textures, {} buffers", stats.passes, stats.targets, b->numTextures, b->numVertexBuffers));
                 if (recordingLeft > 0)
                     ui::TextDisabled("Recording: %d frames left", recordingLeft);

@@ -68,7 +68,7 @@ The engine computes when and how loud a sound reaches each ear, and what the out
 - A general head is not the head of a player. Most people hear left, right and the distance well, and mix up front and behind now and then.
 - Ground that somebody digs in play counts for the ways of sound after 10 s.
 - A sound from an object plays in mono. With **Same everywhere**, it keeps its stereo.
-- Time trials and Breakwater have their own sounds and do not play these.
+- A time trial plays these too. The short sounds for a core, a crash and the finish are only in AQUA. Breakwater has its own sounds.
 - Windows only.
 - An older build of AQUA cannot open a level with sounds.
 

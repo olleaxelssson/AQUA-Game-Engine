@@ -104,9 +104,7 @@
             auto* known = findComponent(type);
             const auto before = o;
             freeForPlayer(o, known);
-            if (o.role != GameRole::None)
-                reason = "Gameplay objects cannot have components";
-            else if (o.components.size() >= 8)
+            if (o.components.size() >= 8)
                 reason = "An object can have 8 components";
             else if (auto problem = known ? componentProblem(o, c) : ""; !problem.empty())
                 reason = problem;
@@ -312,7 +310,8 @@
         else if (scriptsBuildAt && now >= scriptsBuildAt && !scriptBuild)
             attempt([&] { buildScripts(); });
     }
-    // The game goes on where it is, with the new scripts: as for a saved game, each component begins with what its save() gave.
+    // The game goes on where it is, with the new scripts: as for a saved game, each component begins with what its save() gave. Then
+    // its variables come back by name, also those of a script that has more of them now.
     void reloadPlaying() {
         const auto here = playFile;
         rememberHome();
@@ -320,6 +319,7 @@
         auto state = progressOf(here.empty() ? fs::weakly_canonical(fs::absolute(file)).string() : here, playOwn, *sim, *parts, regions ? &*regions : nullptr);
         addCopies(next, state);
         auto kept = parts->kept();
+        const auto live = parts->live();
         std::optional<Vec3> feet;
         if (walker)
             feet = walker->feet();
@@ -328,6 +328,7 @@
         level = std::move(next), frameStart = level;
         gpu->request(level, jobs);
         startSim(std::move(kept), feet, &state);
+        parts->recall(live);
         playFile = here;
         if (feet && level.plane != Plane::None)
             flatWalker.emplace(level), flatWalker->enter(walker, *sim, *feet);
@@ -736,12 +737,12 @@
             sharedComponent(c, Color{unsigned(f.value)}, 0, [name = f.name, plain = f.value](auto& x) { return Color{unsigned(valueOf(x, name.c_str(), plain))}; },
                             [name = f.name](auto& x, auto& v) {
                                 const auto k = std::get<Color>(v);
-                                x.values[name] = float(uint32_t(std::lround(k.r * 255)) << 16 | uint32_t(std::lround(k.g * 255)) << 8 | uint32_t(std::lround(k.b * 255)));
+                                x.values[name] = rgbOf({k.r, k.g, k.b});
                             });
             float v[]{from.r, from.g, from.b};
             ui::SetNextItemWidth(-1);
             if (ui::ColorEdit3("##value", v, ImGuiColorEditFlags_NoInputs))
-                c.values[f.name] = float(uint32_t(std::lround(v[0] * 255)) << 16 | uint32_t(std::lround(v[1] * 255)) << 8 | uint32_t(std::lround(v[2] * 255)));
+                c.values[f.name] = rgbOf({v[0], v[1], v[2]});
             changed();
             check.mark("value " + f.name);
             if (!f.help.empty())

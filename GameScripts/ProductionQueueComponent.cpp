@@ -27,9 +27,7 @@ struct Code : Behaviour {
             return;
         done = 0, deal.make(*world);
     }
-    std::vector<float> save() const override { return {done}; }
     void inspect(Values& v) override { v("done", done); }
-    void load(const std::vector<float>& v) override { done = v.at(0); }
 };
 Script script({.name = "ProductionQueueComponent",
                .help = "Makes something again and again by itself. Text: wood 2 = plank 1. For taxes or a well: = coins 5",

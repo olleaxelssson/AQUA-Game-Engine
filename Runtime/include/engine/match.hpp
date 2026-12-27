@@ -18,7 +18,7 @@ class Match {
     };
     // game: both sides must have the same, see Game::stamp. seats: players besides the host.
     Match(std::string game, std::string name, size_t seats, uint16_t at = port); // The host.
-    Match(std::string game, const std::string& address);                         // A guest. "192.168.1.20" or "192.168.1.20:27045".
+    Match(std::string game, const std::string& address);                         // A guest. "192.168.1.20", "192.168.1.20:27045", "::1", "[::1]:27045" or a name.
     ~Match(); // Tells the others.
     void trouble(const Trouble& t);
     bool hosts() const;
@@ -41,7 +41,7 @@ class Match {
 
     void check(uint64_t sum); // After each PlayRecord::rate steps: when a guest has another sum than the host, somebodyWaits.
 };
-std::string localAddress(); // Of this computer in its network. Empty: it has none.
+std::string localAddress(); // Of this computer in its network: IPv4, IPv6 or "one, the other". Empty: it has none.
 uint64_t sumOf(const Physics& physics, const Components& parts); // The places of all objects and the kept numbers.
 // Looks for hosts in the same network.
 class MatchFinder {

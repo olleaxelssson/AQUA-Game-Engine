@@ -1,9 +1,11 @@
 #include <engine/component.hpp>
+#include <engine/flat.hpp>
 #include <engine/math.hpp>
 #include <engine/navigation.hpp>
 #include <algorithm>
 #include <cmath>
 #include <queue>
+#include <ranges>
 #include <utility>
 namespace engine {
 namespace {
@@ -222,21 +224,92 @@ bool WalkMap::straight(int from, int to, float most) const {
     }
     return at == to;
 }
-Route WalkMap::route(Vec3 from, Vec3 to, const std::vector<Link>& links) const {
+Flight::Flight(Vec3 a, Vec3 b, Route::Way how, float speed) : from(a), to(b), way(how) {
+    const float far = length(flat(b - a)), high = b.y - a.y;
+    if (way == Route::Way::Link)
+        seconds = length(b - a) / std::max(speed, .1f);
+    else if (way == Route::Way::Climb)
+        seconds = .35f + std::abs(high) / 1.6f;
+    else { // At least .3 m over the higher end, and not faster than 6 m/s along the ground.
+        constexpr float g = 9.8f;
+        const float least = far / 6;
+        rise = std::sqrt(2 * g * (std::max(high, 0.f) + .3f));
+        if (least > 0)
+            rise = std::max(rise, high / least + g * least / 2);
+        seconds = (rise + std::sqrt(rise * rise - 2 * g * high)) / g;
+    }
+    seconds = std::max(seconds, .01f);
+}
+Vec3 Flight::at(float t) const {
+    t = std::clamp(t, 0.f, seconds);
+    if (way == Route::Way::Link)
+        return mix(from, to, t / seconds);
+    if (way == Route::Way::Climb) { // Up beside the edge, then over it.
+        const float part = t / seconds, over = ease((part - .7f) / .3f);
+        return {mix(from.x, to.x, over), mix(from.y, to.y, ease(part / .7f)), mix(from.z, to.z, over)};
+    }
+    // Down: first away from the edge, and then it falls.
+    const float far = length(flat(to - from)), along = t >= seconds || far < .01f ? 1 : std::min(1.f, t * std::max(far / seconds, to.y < from.y - .3f ? 4.f : 0.f) / far);
+    return {mix(from.x, to.x, along), t >= seconds ? to.y : from.y + rise * t - 4.9f * t * t, mix(from.z, to.z, along)};
+}
+std::vector<WalkMap::Link> WalkMap::leaps(const Leap& can, const std::function<bool(Vec3, Vec3)>& clear) const {
+    std::vector<Link> out;
+    std::map<std::array<int, 5>, char> taken; // One for each half meter of an edge, side, and kind.
+    const float cell = settings.cell, step = settings.climb, wide = std::max(settings.radius * 2, .1f);
+    const int most = int(std::ceil((std::max(can.gap, .3f) + wide) / cell)) + 1, block = std::max(1, int(.5f / cell));
+    for (int i = 0; i < int(cells.size()); i++)
+        for (int side = 0; side < 4; side++) {
+            auto& c = cells[size_t(i)];
+            if (c.next[size_t(side)] >= 0)
+                continue;
+            bool did[3]{}; // Down, across, up.
+            for (int n = 1; n <= most && !did[1]; n++) {
+                const int x = c.x + sides[side][0] * n, z = c.z + sides[side][1] * n;
+                if (x < 0 || z < 0 || x >= width || z >= depth)
+                    break;
+                const float gap = std::max(0.f, float(n - 1) * cell - wide);
+                for (int k = first[size_t(x + z * width)]; k < first[size_t(x + z * width) + 1]; k++) {
+                    const float high = cells[size_t(k)].floor - c.floor;
+                    const int kind = high > step ? 2 : high < -step ? 0 : 1;
+                    const bool near = gap <= .3f, climbs = kind == 2 && near;
+                    if (did[kind] || (kind == 2 ? high > can.up || (!near && (gap > can.gap || high > 1)) : kind == 0 ? -high > can.down || (!near && gap > can.gap) : gap > can.gap))
+                        continue;
+                    did[kind] = true;
+                    if (kind == 1 && straight(i, k))
+                        continue;
+                    const std::array key{c.x / block, c.z / block, int(std::floor(c.floor / .5f)), side, kind};
+                    if (taken.contains(key))
+                        continue;
+                    const auto a = center(i), b = center(k);
+                    const Flight way(a, b, climbs ? Route::Way::Climb : Route::Way::Jump);
+                    const float tall = settings.height * .95f;
+                    auto fits = [&](float part) { return clear(way.at(way.seconds * part) + Vec3{0, tall / 2 + .04f, 0}, {wide * .85f, tall, wide * .85f}); };
+                    // A wall between the two is what is in the way most often, so the middle comes first.
+                    if (!fits(.5f) || !std::ranges::all_of(std::views::iota(1, 12), [&](int t) { return fits(float(t) / 12); }))
+                        continue;
+                    taken[key] = 1;
+                    out.push_back({i, k, way.way, length(b - a) * 1.2f + 1 + std::abs(high) * (climbs ? 1.f : .5f)});
+                }
+            }
+        }
+    return out; // Already by from.
+}
+Route WalkMap::route(Vec3 from, Vec3 to, const std::vector<Link>& links, const std::vector<Link>& leaps) const {
     const int start = nearest(from), goal = nearest(to);
     if (start < 0 || goal < 0)
         return {};
     struct Seen {
         float cost = 1e9f;
         int before = -1;
-        bool link = false, done = false;
+        Route::Way way = Route::Way::Floor;
+        bool done = false;
     };
     std::vector<Seen> seen(cells.size());
     const auto end = center(goal);
     auto left = [&](int i) { // Never more than the real way. Without links that has only eight directions.
         const auto d = center(i) - end;
         const float x = std::abs(d.x), z = std::abs(d.z);
-        return links.empty() ? std::max(x, z) + (diagonal - 1) * std::min(x, z) : length(d);
+        return links.empty() && leaps.empty() ? std::max(x, z) + (diagonal - 1) * std::min(x, z) : length(d);
     };
     using Entry = std::pair<float, int>;
     std::priority_queue<Entry, std::vector<Entry>, std::greater<>> queue;
@@ -255,25 +328,28 @@ Route WalkMap::route(Vec3 from, Vec3 to, const std::vector<Link>& links) const {
             break;
         }
         const float cost = seen[size_t(i)].cost;
-        auto reach = [&](int n, bool link) {
-            const float c = cost + length(center(n) - center(i)) * (link ? 1 : (costOf(n) + costOf(i)) / 2); // At least 1, so left() is never too much.
+        auto reach = [&](int n, Route::Way way = Route::Way::Floor, float own = 0) {
+            const float far = length(center(n) - center(i)), c = cost + (way == Route::Way::Floor ? far * (costOf(n) + costOf(i)) / 2 : std::max(own, far)); // Not less than far, so left() is never too much.
             auto& s = seen[size_t(n)];
             if (s.done || c >= s.cost)
                 return;
-            s.cost = c, s.before = i, s.link = link;
+            s.cost = c, s.before = i, s.way = way;
             queue.push({c + left(n), n});
         };
         for (int side = 0; side < 4; side++)
             if (int n = step(i, side); n >= 0) {
-                reach(n, false);
+                reach(n);
                 if (side < 2)
                     for (int other : {2, 3})
                         if (int corner = step(n, other), beside = step(i, other); corner >= 0 && beside >= 0 && step(beside, side) == corner)
-                            reach(corner, false);
+                            reach(corner);
             }
         for (auto& l : links)
             if (l.from == i && !blocks[size_t(l.to)])
-                reach(l.to, true);
+                reach(l.to, l.way, l.cost);
+        for (auto& l : std::ranges::equal_range(leaps, i, {}, &Link::from))
+            if (!blocks[size_t(l.to)])
+                reach(l.to, l.way, l.cost);
     }
     std::vector<int> path;
     for (int i = best; i >= 0; i = seen[size_t(i)].before)
@@ -284,10 +360,10 @@ Route WalkMap::route(Vec3 from, Vec3 to, const std::vector<Link>& links) const {
     out.points.push_back({center(start)});
     for (size_t i = 0; i + 1 < path.size();) { // The farthest cell in a straight line.
         size_t k = i + 1;
-        const bool link = seen[size_t(path[k])].link;
-        while (!link && k + 1 < path.size() && !seen[size_t(path[k + 1])].link && straight(path[i], path[k + 1], std::max(costOf(path[i]), costOf(path[k + 1]))))
+        const auto way = seen[size_t(path[k])].way;
+        while (way == Route::Way::Floor && k + 1 < path.size() && seen[size_t(path[k + 1])].way == Route::Way::Floor && straight(path[i], path[k + 1], std::max(costOf(path[i]), costOf(path[k + 1]))))
             k++;
-        out.points.push_back({center(path[k]), link});
+        out.points.push_back({center(path[k]), way});
         i = k;
     }
     // The exact places, when they are in their cells.
@@ -323,6 +399,7 @@ void Navigation::add(size_t object, std::shared_ptr<WalkMap> map) {
         map->block(box, 1);
     map->cost(zones);
     all[object] = std::move(map), changes++;
+    std::erase_if(found, [&](auto& f) { return f.first.first == object; });
 }
 void Navigation::obstacle(size_t object, const std::optional<Physics::Box>& box) {
     auto it = boxes.find(object);
@@ -374,9 +451,10 @@ void Navigation::zone(size_t object, const std::optional<std::pair<Physics::Box,
 }
 void Navigation::remove(size_t object) {
     obstacle(object, {}), link(object, {}), zone(object, {});
-    changes += int(all.erase(object)), routes.erase(object);
+    changes += int(all.erase(object)), routes.erase(object), flights.erase(object);
+    std::erase_if(found, [&](auto& f) { return f.first.first == object; });
 }
-Route Navigation::route(Vec3 from, Vec3 to) const {
+Route Navigation::route(Vec3 from, Vec3 to, const Leap& can) const {
     Route best;
     for (auto& [object, map] : all) {
         std::vector<WalkMap::Link> links;
@@ -386,7 +464,31 @@ Route Navigation::route(Vec3 from, Vec3 to) const {
                 if (w.back)
                     links.push_back({b, a});
             }
-        auto r = map->route(from, to, links);
+        static const std::vector<WalkMap::Link> none;
+        const auto* leaps = &none;
+        if (can && clear) {
+            auto [it, fresh] = found.try_emplace({object, can});
+            auto& f = it->second;
+            if (fresh)
+                f.all = map->leaps(can, clear);
+            if (std::exchange(f.version, changes) != changes) {
+                f.open.clear();
+                std::ranges::copy_if(f.all, std::back_inserter(f.open), [&](auto& l) {
+                    const Flight way(map->center(l.from), map->center(l.to), l.way);
+                    return std::ranges::none_of(boxes, [&](auto& one) {
+                        auto& b = one.second;
+                        for (int t = 1; t < 8; t++) {
+                            const auto d = way.at(way.seconds * float(t) / 8) + Vec3{0, map->settings.height / 2, 0} - b.center;
+                            if (std::ranges::all_of(b.axes, [&](Vec3 a) { return std::abs(dot(d, unit(a))) <= length(a) + map->settings.radius + std::abs(unit(a).y) * map->settings.height / 2; }))
+                                return true;
+                        }
+                        return false;
+                    });
+                });
+            }
+            leaps = &f.open;
+        }
+        auto r = map->route(from, to, links, *leaps);
         if (best.points.empty() || (r.complete && !best.complete))
             best = std::move(r);
     }
@@ -405,17 +507,20 @@ bool Navigation::straight(Vec3 from, Vec3 to) const {
         return a >= 0 && b >= 0 && map.straight(a, b);
     });
 }
+Leap leapOf(const Object& o) {
+    auto* c = findComponent(o, "Leaps");
+    return c ? Leap{valueOf(*c, "gap", 3), valueOf(*c, "up", 2), valueOf(*c, "down", 3)} : Leap{};
+}
+static bool isFloor(const Object& o) { // Not what moves.
+    return o.body == Body::Fixed && !o.trigger && std::none_of(o.components.begin(), o.components.end(), [](auto& k) {
+        auto* type = findComponent(k.type);
+        return k.type == "Obstacle" || (type && type->walks);
+    });
+}
 std::shared_ptr<WalkMap> walkMap(const Physics& physics, const Level& level, Vec3 center, const Component& c) {
     const Vec3 half{c.values.at("width") / 2, c.values.at("height") / 2, c.values.at("depth") / 2};
     WalkSettings s{center - half, center + half, c.values.at("cell"), c.values.at("radius"), c.values.at("tall"), c.values.at("climb"), c.values.at("slope")};
-    return std::make_shared<WalkMap>(physics.surfaces(s.low, s.high, [&](size_t i) {
-        auto& o = level.objects[i];
-        return o.body == Body::Fixed && !o.trigger &&
-               std::none_of(o.components.begin(), o.components.end(), [](auto& k) {
-                   auto* type = findComponent(k.type);
-                   return k.type == "Obstacle" || (type && type->walks);
-               });
-    }), s);
+    return std::make_shared<WalkMap>(physics.surfaces(s.low, s.high, [&](size_t i) { return isFloor(level.objects[i]); }), s);
 }
 namespace {
 struct Part : Behaviour { // Its things go away with it.
@@ -441,6 +546,10 @@ struct Area : Part {
         if (!map->size())
             throw std::runtime_error("There is no floor to walk on in it");
         nav->add(self, std::move(map));
+        nav->clear = [world = world](Vec3 at, Vec3 size) { return !world->physics().filled(at, size, SIZE_MAX, false, [&](size_t i) { return isFloor(world->object(i)); }); };
+        for (size_t i = 0; i < world->size(); i++)
+            if (const auto can = leapOf(world->object(i))) // It looks for the places now, and not in the middle of play.
+                nav->route({}, {}, can);
     }
 };
 struct Obstacle : Part {
@@ -458,8 +567,36 @@ struct Crossing : Part {
         nav->link(self, channel && !world->on(channel) ? std::nullopt : std::optional{std::pair{at, at + way}}, back);
     }
 };
+struct Leaps : Part { // Those that walk read the numbers. See leapOf.
+    int jump, climb;
+    std::vector<std::string> names;
+    explicit Leaps(const Component& c) : jump(int(c.values.at("jump"))), climb(int(c.values.at("climb"))) {}
+    void start() override {
+        Part::start(), names = world->clips(self);
+        if (std::max(jump, climb) >= int(names.size()))
+            throw std::runtime_error(names.empty() ? "no clips in the object or below it" : "it has only " + std::to_string(names.size()) + " clips, and the first is 0");
+    }
+    void update(float) override {
+        if (auto it = nav->flights.find(self); it != nav->flights.end() && it->second.way != Route::Way::Link)
+            if (const int clip = it->second.way == Route::Way::Climb ? climb : jump; clip >= 0)
+                world->cover(self, names[size_t(clip)], .1f, 1, false);
+    }
+    std::vector<float> save() const override { // In the air.
+        auto it = nav->flights.find(self);
+        if (it == nav->flights.end())
+            return {};
+        auto& f = it->second;
+        return {f.from.x, f.from.y, f.from.z, f.to.x, f.to.y, f.to.z, float(f.way), f.time};
+    }
+    void load(const std::vector<float>& v) override {
+        nav->flights.erase(self);
+        if (v.size() == 8)
+            nav->flights[self] = Flight({v[0], v[1], v[2]}, {v[3], v[4], v[5]}, v[6] == float(Route::Way::Climb) ? Route::Way::Climb : Route::Way::Jump), nav->flights[self].time = v[7];
+    }
+};
 struct Agent : Part {
     std::string goal;
+    Leap can;
     float speed, turn, stop;
     int channel, arrived, version = -1;
     Route route;
@@ -473,6 +610,7 @@ struct Agent : Part {
         Part::start();
         if (world->object(self).parent >= 0)
             throw std::runtime_error("It must have no parent");
+        can = leapOf(world->object(self));
     }
     std::optional<Vec3> target() const {
         if (goal.empty() || goal == "player")
@@ -494,7 +632,9 @@ struct Agent : Part {
             lift = std::clamp(t.position.y - *floor, 0.f, 5.f);
         }
         const Vec3 feet = t.position - Vec3{0, lift, 0};
-        const bool crossing = next < route.points.size() && route.points[next].link;
+        if (nav->flights.contains(self)) // Components::step moves it.
+            return void(version = -1);
+        const bool crossing = next < route.points.size() && route.points[next].way == Route::Way::Link;
         auto to = target();
         wait -= dt;
         if (!crossing) {
@@ -508,7 +648,7 @@ struct Agent : Part {
             if (off && wait <= 0 && next < route.points.size() && !nav->straight(feet, route.points[next].at))
                 version = -1;
             if (wait <= 0 && (version != nav->version() || length(*to - aim) > .2f)) {
-                route = nav->route(feet, aim = *to), next = 1, version = nav->version(), wait = .2f, off = false;
+                route = nav->route(feet, aim = *to, can), next = 1, version = nav->version(), wait = .2f, off = false;
                 nav->routes[self] = route;
             }
         }
@@ -516,12 +656,17 @@ struct Agent : Part {
         Vec3 at = feet, way{};
         while (left > 0 && next < route.points.size()) {
             auto& p = route.points[next];
+            if (p.leaps()) { // From here.
+                nav->flights[self] = Flight(at + Vec3{0, lift, 0}, p.at + Vec3{0, lift, 0}, p.way);
+                return arrive(false);
+            }
             auto rest = p.at - at;
-            if (!p.link)
+            const bool link = p.way == Route::Way::Link;
+            if (!link)
                 rest.y = 0;
             const float far = length(rest);
             const bool last = next + 1 == route.points.size();
-            const float go = std::min(left, last && !p.link ? std::max(0.f, far - stop) : far);
+            const float go = std::min(left, last && !link ? std::max(0.f, far - stop) : far);
             if (far > 1e-4f)
                 way = rest * (1 / far), at = at + way * go;
             left -= go;
@@ -530,7 +675,7 @@ struct Agent : Part {
             next++;
         }
         bool waits = false;
-        if (avoid && !crossing && (next >= route.points.size() || !route.points[next].link)) {
+        if (avoid && !crossing && (next >= route.points.size() || route.points[next].way == Route::Way::Floor)) {
             const auto want = flat(at - feet) * (1 / dt);
             const auto goes = world->steer(self, want, aim, [&](Vec3 to) { return nav->straight(feet, feet + to * .25f); });
             waits = !goes;
@@ -593,6 +738,13 @@ std::vector<ComponentType> walkTypes() {
               {"back", 1, 0, 1, true, "Also the other way"},
               {"channel", 0, 0, 64, true, "0: always open. Else only while this channel is on."}},
              Needs::Nothing, makeBehaviour<Crossing>},
+            {"Leaps", "This character jumps over gaps, climbs onto ledges and jumps down, when that is the better way to where it goes. For a character with Agent, Brain or a script that walks. The level needs Navigation.",
+             {{"gap", 3, 0, 20, false, "Meters from edge to edge that it jumps over. 0: it does not"},
+              {"up", 2, 0, 20, false, "Meters of the highest ledge that it climbs. 0: it does not"},
+              {"down", 3, 0, 50, false, "Meters of the deepest place that it jumps down to. 0: it does not"},
+              {"jump", -1, -1, 255, true, "The clip in the air. -1: it has none"},
+              {"climb", -1, -1, 255, true, "The clip that climbs. -1: it has none"}},
+             Needs::Still, makeBehaviour<Leaps>},
             {"Zone", "A part of the walking map that characters avoid: mud, water, fire or a road. They go through it only when the way around is longer.",
              {{"width", 4, .1f, 2000, false, "Meters along x, with the object in the middle"},
               {"height", 3, .1f, 1000, false, "Meters up, with the object in the middle"},

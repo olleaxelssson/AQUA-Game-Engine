@@ -1,4 +1,5 @@
 #include <engine/animation.hpp>
+#include <engine/course.hpp>
 #include <engine/flat.hpp>
 #include <engine/interface.hpp>
 #include <engine/keyframes.hpp>
@@ -51,9 +52,7 @@ struct Spin : Behaviour {
         bx::mtxMul(turned.m, own.m, start0.m);
         world->move(self, world->object(self).transform.position, decompose(turned).rotation);
     }
-    std::vector<float> save() const override { return {angle}; }
     void inspect(Values& v) override { v("angle", angle); }
-    void load(const std::vector<float>& v) override { angle = v.at(0); }
 };
 struct Move : Behaviour {
     Vec3 from, way;
@@ -73,9 +72,7 @@ struct Move : Behaviour {
             direction = -direction, waiting = wait;
         world->move(self, from + way * ease(part), world->object(self).transform.rotation);
     }
-    std::vector<float> save() const override { return {waiting, part, direction}; }
     void inspect(Values& v) override { v("waiting", waiting), v("part", part), v("direction", direction); }
-    void load(const std::vector<float>& v) override { waiting = v.at(0), part = v.at(1), direction = v.at(2); }
 };
 struct Switch : Behaviour {
     int channel, touching = 0;
@@ -140,9 +137,7 @@ struct RumbleOn : Behaviour {
             part *= std::max(0.f, 1 - length(world->position(self) - world->walker()->feet()) / near);
         world->rumble(most.strong * part, most.weak * part);
     }
-    std::vector<float> save() const override { return {float(was)}; } // A door that is open already does not vibrate again.
-    void inspect(Values& v) override { v("was", was); }
-    void load(const std::vector<float>& v) override { was = v.at(0) > 0; }
+    void inspect(Values& v) override { v("was", was); } // A door that is open already does not vibrate again.
 };
 struct Push : Behaviour {
     Vec3 speed;
@@ -309,7 +304,6 @@ struct Clip : Behaviour {
         if (plays && !world->acts(self)) // The cutscene plays its clips.
             world->cover(self, name, fade, speed, loop && when != Lands, bone);
     }
-    std::vector<float> save() const override { return {time, float(was), float(plays)}; }
     void inspect(Values& v) override { v("time", time), v("was", was), v("plays", plays); }
     void load(const std::vector<float>& v) override { time = v.at(0), was = v.at(1) > 0, plays = v.at(2) > 0; }
 };
@@ -391,9 +385,7 @@ struct Shape : Behaviour {
         if (weight > 0)
             world->shape(self, name, value, ease(weight));
     }
-    std::vector<float> save() const override { return {weight}; }
     void inspect(Values& v) override { v("weight", weight); }
-    void load(const std::vector<float>& v) override { weight = v.at(0); }
 };
 struct Stater : Behaviour { // Runs a StateGraph.
     StateGraph graph;
@@ -512,7 +504,6 @@ struct Stater : Behaviour { // Runs a StateGraph.
         if (face && !around.contains(now) && world->object(self).body != Body::Dynamic && length(way) > .1f)
             turnTo(*world, self, way, dt);
     }
-    std::vector<float> save() const override { return {float(now), time}; }
     void inspect(Values& v) override { v("now", now), v("time", time); }
     void load(const std::vector<float>& v) override {
         if (graph.find(int(v.at(0)))) // The file can be another one now.
@@ -600,7 +591,6 @@ struct Cutscene : Behaviour {
         time = from < 0 ? 0 : world->skipped() ? film.end : std::min(film.end, time + dt);
         go(from);
     }
-    std::vector<float> save() const override { return {time}; }
     void inspect(Values& v) override { v("time", time); }
     void load(const std::vector<float>& v) override {
         if (!done && v.at(0) >= 0)
@@ -637,7 +627,6 @@ struct Day : Behaviour {
         if (bool dark = sunHeight(hour) < 0; channel && dark != night)
             world->send(channel, night = dark);
     }
-    std::vector<float> save() const override { return {hour}; }
     void inspect(Values& v) override { v("hour", hour); }
     void load(const std::vector<float>& v) override { hour = v.at(0), update(0); }
 };
@@ -683,9 +672,7 @@ struct Weather : Behaviour {
         auto& air = world->air();
         air.rain = std::max(air.rain, rain * part), air.snow = std::max(air.snow, snow * part), air.clouds = std::max(air.clouds, clouds * part);
     }
-    std::vector<float> save() const override { return {part}; }
     void inspect(Values& v) override { v("part", part); }
-    void load(const std::vector<float>& v) override { part = v.at(0); }
 };
 struct Motor : Behaviour {
     float turn, slide, force;
@@ -726,9 +713,17 @@ struct Cord : Behaviour {
     Particles now;
     std::map<size_t, SoftBody> ropes; // By joint, when they bend.
     static constexpr uint32_t pieces = 24;
-    std::map<size_t, std::pair<Vec3, Vec3>> before; // By joint: where its ends were, when it goes around corners.
+    struct Corner {
+        int object; // The rope moves with it. -1: local is a place in the world.
+        Vec3 local;
+    };
+    struct Around {
+        std::vector<Corner> corners; // From the end on this object.
+        std::vector<Vec3> before;    // Where its ends and corners were in the last step.
+    };
+    std::map<size_t, Around> around; // By joint.
     explicit Cord(const Component& c) : settings(c) {}
-    // What stands still between two places: from a, where the line goes in.
+    // What a weight cannot push away, between two places: from a, where the line goes in.
     std::optional<Physics::Hit> wall(Vec3 a, Vec3 b, int to) const {
         const float far = length(b - a);
         if (far < .02f)
@@ -736,68 +731,101 @@ struct Cord : Behaviour {
         auto hit = world->physics().raycast(a, (b - a) * (1 / far), far - .01f, 0xffff, self);
         return hit && int(hit->object) != to && world->object(hit->object).body == Body::Fixed ? hit : std::nullopt;
     }
-    void corners() {
+    // None: its object is gone. ahead: seconds from now, as fast as it moves.
+    std::optional<Vec3> place(const Corner& c, float ahead = 0) const {
+        if (c.object < 0)
+            return c.local;
+        const auto p = world->physics().pose(size_t(c.object));
+        const Quat q{p.rotation[0], p.rotation[1], p.rotation[2], p.rotation[3]};
+        if (!(q.x || q.y || q.z || q.w))
+            return {};
+        const Vec3 arm = q.rotate(c.local);
+        return p.position + arm + (p.velocity + cross(p.spin, arm)) * ahead;
+    }
+    void corners(float dt) {
         for (auto& end : world->physics().joints()) {
             if (end.object != self || world->object(self).joints[end.joint].type != BodyJoint::Type::Rope)
                 continue;
             const int to = world->object(self).joints[end.joint].to;
-            auto bends = end.bends;
-            auto& was = before.try_emplace(end.joint, end.on, end.other).first->second;
-            for (bool last : {false, true}) { // The two pieces at its ends move. Those between corners do not.
-                auto line = [&](float t) {
-                    const Vec3 on = mix(was.first, end.on, t), other = mix(was.second, end.other, t);
-                    return bends.empty() ? std::pair{on, other} : last ? std::pair{bends.back(), other} : std::pair{on, bends.front()};
-                };
-                const auto [a, b] = line(1);
-                const auto [c, e] = line(0);
-                if (bends.size() < 16 && wall(a, b, to) && !wall(c, e, to)) {
+            auto& [corners, was] = around[end.joint];
+            std::vector<Vec3> now{end.on};
+            for (size_t k = 0; k < corners.size();)
+                if (const auto at = place(corners[k]))
+                    now.push_back(*at), k++;
+                else {
+                    corners.erase(corners.begin() + ptrdiff_t(k));
+                    if (k + 1 < was.size())
+                        was.erase(was.begin() + ptrdiff_t(k) + 1);
+                }
+            now.push_back(end.other);
+            if (was.size() != now.size())
+                was = now;
+            for (size_t k = 0; k + 1 < now.size() && corners.size() < 16; k++) {
+                const auto there = wall(now[k], now[k + 1], to);
+                if (!there)
+                    continue;
+                // The piece before this step, as seen from the thing in its way, which can move too.
+                const auto body = world->physics().pose(there->object);
+                for (float steps : {1.f, 2.f, 3.f}) { // Its speed is only nearly that of the last step.
+                    auto earlier = [&](Vec3 p) { return p + (body.velocity + cross(body.spin, p - body.position)) * (dt * steps); };
+                    const Vec3 c = earlier(was[k]), e = earlier(was[k + 1]);
+                    if (wall(c, e, to))
+                        continue;
                     float open = 0, shut = 1; // The moment that it comes to the corner.
                     for (int i = 0; i < 12; i++) {
                         const float t = (open + shut) / 2;
-                        const auto [p, q] = line(t);
-                        (wall(p, q, to) ? shut : open) = t;
+                        (wall(mix(c, now[k], t), mix(e, now[k + 1], t), to) ? shut : open) = t;
                     }
-                    const auto [p, q] = line(shut);
-                    const auto [u, v] = line(open);
+                    const Vec3 p = mix(c, now[k], shut), q = mix(e, now[k + 1], shut), u = mix(c, now[k], open), v = mix(e, now[k + 1], open);
                     const auto hit = wall(p, q, to);
-                    const Vec3 way = unit(v - u), beside = u + way * dot(hit->point - u, way);
-                    bends.insert(last ? bends.end() : bends.begin(), beside + unit(beside - hit->point, hit->normal) * .02f);
-                }
-                if (!bends.empty()) { // Straight again when nothing is between the two places beside a corner, and inside the bend.
-                    const size_t at = last ? bends.size() - 1 : 0;
-                    const Vec3 left = at ? bends[at - 1] : end.on, right = at + 1 < bends.size() ? bends[at + 1] : end.other;
-                    if (!wall(left, right, to) && std::ranges::none_of(std::array{.25f, .5f, .75f}, [&](float t) { return wall(bends[at], mix(left, right, t), to).has_value(); }))
-                        bends.erase(bends.begin() + ptrdiff_t(at));
+                    const auto held = world->physics().pose(hit->object);
+                    const Vec3 way = unit(v - u), beside = u + way * dot(hit->point - u, way), at = beside + unit(beside - hit->point, hit->normal) * .02f;
+                    corners.insert(corners.begin() + ptrdiff_t(k), {int(hit->object), Quat{held.rotation[0], held.rotation[1], held.rotation[2], held.rotation[3]}.inverse().rotate(at - held.position)});
+                    now.insert(now.begin() + ptrdiff_t(k) + 1, at), was.insert(was.begin() + ptrdiff_t(k) + 1, at);
+                    k++; // The second piece waits for the next step.
+                    break;
                 }
             }
-            was = {end.on, end.other};
-            if (bends.size() != end.bends.size() || !std::ranges::equal(bends, end.bends, [](Vec3 a, Vec3 b) { return length(a - b) < 1e-6f; }))
+            for (size_t k = 1; k + 1 < now.size();) // Straight again when nothing is between the two places beside a corner, and inside the bend.
+                if (!wall(now[k - 1], now[k + 1], to) && std::ranges::none_of(std::array{.25f, .5f, .75f}, [&](float t) { return wall(now[k], mix(now[k - 1], now[k + 1], t), to).has_value(); }))
+                    corners.erase(corners.begin() + ptrdiff_t(k) - 1), now.erase(now.begin() + ptrdiff_t(k));
+                else
+                    k++;
+            was = std::move(now);
+            std::vector<Vec3> bends; // Where they are at the end of this step.
+            for (auto& c : corners)
+                bends.push_back(*place(c, dt));
+            if (bends.size() != end.bends.size() || !std::ranges::equal(bends, end.bends, [](Vec3 a, Vec3 b) { return length(a - b) < 1e-5f; }))
                 world->physics().bend(self, end.joint, bends);
         }
     }
     std::vector<float> save() const override {
         std::vector<float> out;
-        for (auto& end : world->physics().joints())
-            if (end.object == self)
-                for (auto& p : end.bends)
-                    out.insert(out.end(), {float(end.joint), p.x, p.y, p.z});
+        for (auto& [joint, a] : around)
+            for (auto& c : a.corners) {
+                if (out.empty())
+                    out.push_back(-1); // Else from before corners could move: a joint and a place, without this mark.
+                out.insert(out.end(), {float(joint), float(c.object), c.local.x, c.local.y, c.local.z});
+            }
         return out;
     }
     void load(const std::vector<float>& v) override {
-        std::map<size_t, std::vector<Vec3>> all;
-        for (size_t i = 0; i + 3 < v.size(); i += 4)
-            all[size_t(v[i])].push_back({v[i + 1], v[i + 2], v[i + 3]});
-        for (auto& [joint, bends] : all)
-            if (joint < world->object(self).joints.size() && world->object(self).joints[joint].type == BodyJoint::Type::Rope)
-                world->physics().bend(self, joint, bends);
-        before.clear();
+        around.clear();
+        const bool moves = !v.empty() && v[0] == -1;
+        const size_t each = moves ? 5 : 4;
+        for (size_t i = moves; i + each <= v.size(); i += each) {
+            const size_t joint = size_t(v[i]);
+            const int object = moves ? int(v[i + 1]) : -1;
+            if (joint < world->object(self).joints.size() && world->object(self).joints[joint].type == BodyJoint::Type::Rope && object < int(world->level().objects.size()))
+                around[joint].corners.push_back({object, {v[i + each - 3], v[i + each - 2], v[i + each - 1]}});
+        }
     }
     void update(float dt) override {
         const float bend = settings.values.at("bend");
         if (bend <= 0 || world->plane() != Plane::None)
             return;
         if (bend > 1)
-            return corners();
+            return corners(dt);
         std::set<size_t> there;
         for (auto& end : world->physics().joints()) {
             if (end.object != self)
@@ -874,7 +902,6 @@ struct Break : Behaviour {
         if (!broken && world->physics().strain(self) > force)
             world->physics().unjoin(self), broken = true;
     }
-    std::vector<float> save() const override { return {float(broken)}; }
     void inspect(Values& v) override { v("broken", broken); }
     void load(const std::vector<float>& v) override {
         if ((broken = v.at(0) > 0))
@@ -932,7 +959,6 @@ struct Animator : Behaviour {
             world->move(object, t.position, t.rotation), world->resize(object, t.scale);
         }
     }
-    std::vector<float> save() const override { return {time}; }
     void inspect(Values& v) override { v("time", time); }
     void load(const std::vector<float>& v) override { time = v.at(0), update(0); }
 };
@@ -1267,7 +1293,7 @@ std::vector<ComponentType>& types() {
          "Draws the ropes of this object. A rope that is longer than the way hangs down",
          {{"width", .04f, .005f, 2, false, "Meters across"},
           {"red", .35f, 0, 1, false, "Its color"}, {"green", .24f, 0, 1, false, "Its color"}, {"blue", .13f, 0, 1, false, "Its color"},
-          {"bend", 0, 0, 2, true, "Swings: it lies over what is in its way, but pulls straight. Around corners: it pulls around walls and beams that stand still", "Straight\0Swings\0Around corners\0"}},
+          {"bend", 0, 0, 2, true, "Swings: it lies over what is in its way, but pulls straight. Around corners: it pulls around Static objects, also when they move", "Straight\0Swings\0Around corners\0"}},
          Needs::Joined,
          makeBehaviour<Cord>},
         {"Break",
@@ -1384,6 +1410,82 @@ Script::Script(ComponentType type) noexcept {
     }
 }
 const std::vector<std::string>& scriptProblems() { return problems(); }
+std::vector<ComponentType::Field> settingsOf(Behaviour& code) {
+    Values v;
+    code.inspect(v);
+    std::vector<ComponentType::Field> out;
+    using Kind = ComponentType::Field::Kind;
+    for (auto& s : v.all)
+        if (s.setting)
+            out.push_back({s.name, s.kind == Value::Kind::Color ? rgbOf(s.now) : s.now.x, s.low, s.high, s.kind != Value::Kind::Number && s.kind < Value::Kind::Words ? true : s.kind == Value::Kind::Color, s.help, s.choices,
+                           s.kind == Value::Kind::Color ? Kind::Color : s.kind == Value::Kind::Object ? Kind::Object : s.kind == Value::Kind::Words ? Kind::Words : Kind::Number, s.words});
+    return out;
+}
+std::string Value::text() const {
+    if (kind == Kind::Words || kind == Kind::Object)
+        return words;
+    return kind == Kind::Place || kind == Kind::Color ? std::format("{:g} {:g} {:g}", now.x, now.y, now.z) : std::format("{:g}", now.x);
+}
+bool Values::stored(const char* name, Value::Kind kind, float* v, size_t count) {
+    if (write) {
+        write->insert(write->end(), v, v + count);
+        for (const char* c = name; *c; c++)
+            sign = (sign ^ uint8_t(*c)) * 16777619;
+        sign = (sign ^ uint32_t(kind) ^ 0x100) * 16777619;
+    } else if (read)
+        std::copy_n(std::exchange(read, read + count), count, v);
+    return write || read;
+}
+void Values::operator()(const char* name, Vec3& v) {
+    if (stored(name, Value::Kind::Place, &v.x, 3))
+        return;
+    if (change && change->name == name)
+        v = change->now;
+    if (!from)
+        all.push_back({Value::Kind::Place, name, v});
+}
+void Values::operator()(const char* name, const std::string& v) {
+    if (!write && !read && !from)
+        all.push_back({Value::Kind::Words, name, {}, v});
+}
+void Values::operator()(const char* name, Color& v, const char* help) {
+    if (write || read)
+        return;
+    if (from)
+        return void(v = colorOf(*from, name));
+    if (change && change->name == name)
+        v = {std::clamp(change->now.x, 0.f, 1.f), std::clamp(change->now.y, 0.f, 1.f), std::clamp(change->now.z, 0.f, 1.f)};
+    all.push_back({Value::Kind::Color, name, {v.r, v.g, v.b}, {}, true, 0, 0xffffff, help});
+}
+void Values::words(const char* name, Value::Kind kind, std::string& v, const char* help) {
+    if (write || read)
+        return;
+    if (from)
+        return void(v = from->words.at(name));
+    if (change && change->name == name)
+        v = change->words;
+    all.push_back({kind, name, {}, v, true, 0, 0, help});
+}
+std::vector<float> Behaviour::save() const {
+    std::vector<float> out;
+    Values v;
+    v.write = &out;
+    const_cast<Behaviour*>(this)->inspect(v); // It only reads when it writes.
+    if (!out.empty())
+        out.push_back(-16777216.f - float((v.sign & 0x7fffff) * 2)); // So that a script with other variables does not take them. No variable is so low.
+    return out;
+}
+void Behaviour::load(const std::vector<float>& saved) {
+    const auto now = Behaviour::save();
+    if (now.empty())
+        return;
+    const bool old = saved.size() + 1 == now.size() && saved.back() > -16777216.f; // From before 2026-12-27, without the sign.
+    if (!old && (saved.size() != now.size() || saved.back() != now.back()))
+        throw std::runtime_error("the script had other variables");
+    Values v;
+    v.read = saved.data();
+    inspect(v);
+}
 std::string scriptTemplate(const std::string& name) {
     if (!validComponentName(name))
         throw std::invalid_argument("Use letters, digits and underscores for a script name");
@@ -1392,9 +1494,14 @@ std::string scriptTemplate(const std::string& name) {
 using namespace engine;
 namespace {
 struct Code : Behaviour {
-    float height, seconds, time = 0;
+    float height = .5f, seconds = 2, time = 0;
     Vec3 home;
-    explicit Code(const Component& c) : height(c.values.at("height")), seconds(c.values.at("seconds")) {}
+    void inspect(Values& v) override {
+        v("height", height, -100, 100, "Meters up and down from the start");
+        v("seconds", seconds, .1f, 600, "The time for one round");
+        v("time", time);
+        v("home", home);
+    }
     void start() override {
         home = world->object(self).transform.position;
     }
@@ -1404,14 +1511,8 @@ struct Code : Behaviour {
         world->move(self, home + Vec3{0, up, 0}, world->object(self).transform.rotation);
     }
     void touch(size_t other, bool began) override {}
-    void inspect(Values& v) override { v("time", time), v("home", home); }
 };
-Script script({"NAME",
-               "Goes up and down",
-               {{"height", .5f, -100, 100, false, "Meters up and down from the start"},
-                {"seconds", 2, .1f, 600, false, "The time for one round"}},
-               ComponentType::Needs::Still,
-               makeBehaviour<Code>});
+Script script(scriptOf<Code>("NAME", "Goes up and down", ComponentType::Needs::Still));
 }
 )";
     return text.replace(text.find("NAME"), 4, name);
@@ -1511,6 +1612,7 @@ void Legs::start(const Components& world, size_t self) {
     if (world.object(self).parent >= 0)
         throw std::runtime_error("it must have no parent");
     goal = world.object(self).transform.position;
+    can = leapOf(world.object(self));
     if (world.plane() == Plane::None)
         if (auto floor = const_cast<Components&>(world).physics().raycast(goal, {0, -1, 0}, 5, 0xffff, self))
             lift = floor->distance;
@@ -1522,18 +1624,23 @@ bool Legs::go(Components& world, size_t self, Vec3 to, float speed, float dt) {
     Vec3 aim = to;
     auto& nav = world.navigation();
     const bool maps = nav && !nav->maps().empty();
+    if (nav && nav->flights.contains(self)) // Components::step moves it.
+        return plan = 0, true;
     if (maps) {
         if ((plan -= dt) <= 0 || length(goal - to) > 1) {
-            route.clear();
-            for (auto& p : nav->route(t.position - Vec3{0, lift, 0}, to - Vec3{0, lift, 0}).points)
-                route.push_back(p.at);
+            route = nav->route(t.position - Vec3{0, lift, 0}, to - Vec3{0, lift, 0}, can);
             next = 1, plan = .4f;
         }
-        while (next < route.size() && length(flat(route[next] - t.position)) < .15f)
+        const auto& points = route.points;
+        while (next < points.size() && points[next].way == Route::Way::Floor && length(flat(points[next].at - t.position)) < .15f)
             next++;
-        if (next >= route.size())
+        if (next >= points.size())
             return goal = to, false;
-        aim = route[next];
+        if (points[next].way != Route::Way::Floor) {
+            nav->flights[self] = Flight(t.position, points[next].at + Vec3{0, lift, 0}, points[next].way, speed);
+            return goal = to, true;
+        }
+        aim = points[next].at;
     }
     goal = to;
     const auto way = world.ground(aim - t.position);
@@ -1767,6 +1874,7 @@ struct Components::Data {
         float distance;
     };
     std::optional<Ride> ride, rode; // rode: of the last step.
+    std::unique_ptr<Course> course;
     std::optional<float> crouch;
     float conceal = 1, concealed = 1, slow = 1, slowing = 1, exposure = 1, fog = 0; // slow: of the last whole step.
     struct Pace {
@@ -1930,7 +2038,7 @@ struct Components::Data {
                 Values all;
                 run(parts[k], [&](Behaviour& b) { b.inspect(all); });
                 for (auto& v : all.all)
-                    if (v.kind == Value::Kind::Place ? dot_ >= 'x' && dot_ <= 'z' && w.stop.value.compare(0, w.stop.value.size() - 2, v.name) == 0 : v.kind != Value::Kind::Words && v.name == w.stop.value)
+                    if (v.kind == Value::Kind::Place ? dot_ >= 'x' && dot_ <= 'z' && w.stop.value.compare(0, w.stop.value.size() - 2, v.name) == 0 : v.kind < Value::Kind::Place && v.name == w.stop.value)
                         return v.kind == Value::Kind::Place ? (&v.now.x)[dot_ - 'x'] : v.now.x;
             }
         const auto pose = physics.pose(i).position; // Of a root. Below another object, that is its place in it.
@@ -1972,6 +2080,12 @@ Components::Components(Physics& physics, std::map<std::string, float> kept, cons
         all[i] = i;
     if (memory)
         hold(*memory);
+    if (Course::in(level))
+        try {
+            data->course = std::make_unique<Course>(level);
+        } catch (const std::exception& e) {
+            warn("components", "No time trial: {}", e.what());
+        }
     add(all, level, memory);
     data->air.wet = data->air.rain, data->air.white = data->air.snow; // It rained or snowed before.
 }
@@ -2044,7 +2158,7 @@ void Components::add(const std::vector<size_t>& at, const Level& source, const M
                     try {
                         b.load(values);
                     } catch (const std::exception& e) { // From another version of a script.
-                        warn("components", "{} begins anew: {}", d.level.objects[d.parts[k].object].name, e.what());
+                        warn("components", "{} does not go on from what was saved: {}", d.level.objects[d.parts[k].object].name, e.what());
                     }
                 });
         for (size_t n = 0; n < at.size(); n++) // start() can hide what the player saw, such as the objects of a spawner.
@@ -2191,7 +2305,7 @@ Components::Memory Components::remove(const std::vector<size_t>& at) {
                 d.touch(object, other, e.begin, object == e.sensorOwner ? e.sensorSlot : 0);
     auto out = memory(at);
     for (auto i : at) {
-        d.moving.erase(i), d.off.erase(i), d.walkers.erase(i);
+        d.moving.erase(i), d.walks->flights.erase(i), d.off.erase(i), d.walkers.erase(i);
         d.sent.erase(i), d.motions.erase(i), d.covered.erase(i), d.rigs.erase(i), d.waiting.erase(i);
         d.known.moved.erase(i), d.known.hidden.erase(i), d.known.made.erase(i), d.known.gone.erase(i), d.known.leaving.erase(i);
         d.born[i] = ++d.births;
@@ -2268,6 +2382,28 @@ void Components::step(float dt, const Character* walker) {
                 d.run(p, update);
     }
     d.now = nullptr;
+    std::erase_if(d.walks->flights, [&](auto& one) {
+        auto& [object, f] = one;
+        if (d.hidden.contains(object))
+            return true;
+        f.time += dt;
+        auto turn = d.level.objects[object].transform.rotation;
+        if (const auto way = flat(f.to - f.from); length(way) > .05f)
+            turn.y += wrap(-std::atan2(way.x, way.z) - turn.y) * std::min(1.f, dt * 10);
+        move(object, f.at(f.time), turn);
+        return f.time >= f.seconds;
+    });
+    if (auto* course = d.course.get()) {
+        const auto way = stick();
+        if (d.hidden.contains(course->player) || d.level.objects[course->player].body != Body::Dynamic) { // A component took the ball away.
+            if (!course->over())
+                course->state = Course::State::Crashed;
+        } else if (!course->over())
+            course->drive(d.level, d.physics, way.x, way.z, dt);
+        if (course->shieldLeft > 0 || course->boostLeft > 0)
+            tint(course->player, course->shine());
+        ride(course->player, {}, 0);
+    }
     std::erase_if(d.effects, [&](auto& e) {
         e.player.step(dt, e.pose, e.left > 0, wallOf(*this, size_t(-1))), e.left -= dt;
         for (auto& n : e.player.noises)
@@ -2319,11 +2455,21 @@ void Components::step(float dt, const Character* walker) {
         if (e.begin && (e.trigger || e.speed > .3f)) // Slower: it only settles.
             for (auto i : {e.a, e.b})
                 d.hit(i, e.trigger ? 1.f : std::min(1.f, e.speed / 5));
+        if (d.course && !e.sensorSlot)
+            d.course->contact(d.level, e);
         d.impact = e.speed;
         d.touch(e.a, e.b, e.begin, e.a == e.sensorOwner ? e.sensorSlot : 0);
         d.touch(e.b, e.a, e.begin, e.b == e.sensorOwner ? e.sensorSlot : 0);
     }
     d.impact = 0;
+    if (auto* course = d.course.get()) {
+        course->after(d.physics.pose(course->player).position);
+        if (d.back && !course->over()) // A component sends the player back: that ends the run.
+            course->state = Course::State::Crashed;
+        for (auto i : course->taken)
+            if (!d.off.contains(i))
+                show(i, false);
+    }
     decltype(d.walked) walked;
     if (walker)
         for (auto i : walker->contactSlots())
@@ -2396,6 +2542,43 @@ void Components::change(size_t object, size_t slot, const Value& value) {
     Values out;
     out.change = &value;
     data->run(data->parts[data->of.at(object).at(slot)], [&](Behaviour& b) { b.inspect(out); });
+}
+std::map<std::pair<size_t, size_t>, Components::Live> Components::live() {
+    std::map<std::pair<size_t, size_t>, Live> out;
+    for (size_t i = 0; i < data->of.size(); i++)
+        for (size_t slot = 0; slot < data->of[i].size(); slot++) {
+            auto all = values(i, slot);
+            const auto& o = data->level.objects[i];
+            const auto& c = o.components.at(slot);
+            const auto* type = findComponent(c.type);
+            std::erase_if(all, [&](auto& v) {
+                if (!v.setting || !type)
+                    return false;
+                const auto f = std::ranges::find(type->fields, v.name, &ComponentType::Field::name);
+                if (f == type->fields.end())
+                    return false;
+                if (v.kind >= Value::Kind::Words && v.kind != Value::Kind::Color) {
+                    const auto it = c.words.find(v.name);
+                    return v.words == (it == c.words.end() ? f->words : it->second);
+                }
+                const auto it = c.values.find(v.name);
+                const float given = std::clamp(it == c.values.end() ? f->value : it->second, f->low, f->high);
+                return (v.kind == Value::Kind::Color ? rgbOf(v.now) : v.now.x) == (f->whole ? std::round(given) : given);
+            });
+            if (!all.empty())
+                out[{i, slot}] = {o.name, c.type, std::move(all)};
+        }
+    return out;
+}
+void Components::recall(const std::map<std::pair<size_t, size_t>, Live>& live) {
+    for (auto& [at, was] : live)
+        if (at.first < data->of.size() && at.second < data->of[at.first].size())
+            if (auto& o = data->level.objects[at.first]; o.name == was.object && o.components.at(at.second).type == was.type) {
+                const auto now = values(at.first, at.second);
+                for (auto& v : was.values) // Of a variable with another kind, the old value means nothing.
+                    if (std::ranges::any_of(now, [&](auto& n) { return n.name == v.name && n.kind == v.kind; }))
+                        change(at.first, at.second, v);
+            }
 }
 void Components::measure(bool on) {
     if (on != data->measured)
@@ -2482,6 +2665,8 @@ void Components::ride(size_t object, Vec3 seat, float distance) {
         throw std::invalid_argument("The player can only ride in a 3D level");
     data->ride = {object, seat, distance};
 }
+Course* Components::course() { return data->course.get(); }
+const Course* Components::course() const { return data->course.get(); }
 std::optional<size_t> Components::riding() const { return data->rode ? std::optional(data->rode->object) : std::nullopt; }
 Vec3 Components::stick() const {
     if (length(data->way) < .001f)
@@ -2519,6 +2704,8 @@ float Components::slowed() const { return data->slow; }
 void Components::mood(float exposure, float fog) { data->exposure *= std::max(exposure, 0.f), data->fog += std::max(fog, 0.f); }
 PostSettings Components::mood(PostSettings look) const {
     look.exposure = std::clamp(look.exposure * data->exposure, .01f, 100.f), look.fog = std::min(look.fog + data->fog, 1.f);
+    if (data->course && look.bloom > 0)
+        look.bloom = .18f;
     if (auto& film = data->film; film && film->camera && film->blur > 0)
         look.focus = length(film->camera->target - film->camera->eye), look.blur = film->blur;
     return look;
@@ -3056,6 +3243,12 @@ std::optional<Camera> Components::Data::view(const Character* walker, float yaw,
         return d.film->camera;
     const float t = d.air.seconds * 40;
     const Vec3 shaken = Vec3{std::sin(t), std::sin(t * 1.37f + 1), 0} * d.shake;
+    if (d.course) { // From behind and above, along the course.
+        const auto p = d.physics.pose(d.course->player).position;
+        Camera out;
+        out.fov = 57, out.eye = Vec3{p.x * .65f, 5.35f, p.z - 8.25f} + shaken, out.target = Vec3{p.x * .72f, .55f, p.z + 4.2f} + shaken;
+        return out;
+    }
     if (d.level.plane != Plane::None) {
         const auto view = d.flat.value_or(FlatView{});
         Camera out;

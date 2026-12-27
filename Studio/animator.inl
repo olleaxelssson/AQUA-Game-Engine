@@ -386,7 +386,7 @@
                     return ui::End();
                 const bool loop = !c->values.contains("loop") || c->values["loop"] > 0;
                 if (animPlaying) {
-                    animTime += float(bx::toSeconds<double>(timer.getDeltaTime()));
+                    animTime += float(timer.delta());
                     if (animTime >= anim.length)
                         animTime = loop ? std::fmod(animTime, anim.length) : anim.length, animPlaying = loop;
                 }

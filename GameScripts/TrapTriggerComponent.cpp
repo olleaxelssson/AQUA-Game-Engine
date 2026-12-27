@@ -34,7 +34,6 @@ struct Code : Behaviour {
         if (left <= 0)
             world->send(channel, sent = true);
     }
-    std::vector<float> save() const override { return {float(sent)}; }
     void inspect(Values& v) override { v("sent", sent); }
     void load(const std::vector<float>& v) override {
         if (v.at(0) > 0)

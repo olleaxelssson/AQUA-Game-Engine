@@ -2,12 +2,33 @@
 
 Studio can make a game for Windows from the open scene, or from a project with more levels. The game runs on a computer without Studio.
 
+## Project settings
+
+**File → Project settings** has what belongs to the game and not to one level. The `.aqua-proj` file keeps it, and the next export has it.
+
+| Setting | What it does |
+| --- | --- |
+| **Name** | The name of the game, of its program and of its folder with saved games |
+| **Version** | The menu of the game shows it |
+| **Begins in** | The first level |
+| **Icon** | The icon of the program |
+| **Players can add mods** | The menu gets the page **Mods** |
+| **A new player begins with** | Full screen, field of view, sound and graphics levels. When a player changes a setting, their choice counts |
+
+## Templates
+
+1. Open the project that new projects must begin with, and save its scenes.
+2. Select **File → Save as template**, and give a name.
+3. In the hub, select **New project → My templates**, and choose the template.
+
+A template is a copy. A later change in the project does not change it. The folder `Templates` of the engine has them. To delete one, right-click it.
+
 ## Make the game
 
 1. Set the body of the floor to **Static**.
 2. Set the start. Add an object and give it the name `Player start`. Turn it to set the direction (its +Z side). The game does not show this object. Without it, the player starts where the view points.
 3. If the scene has scripts, wait until the status line shows **Scripts loaded**, or click **Build scripts**.
-4. For your own icon, put a square picture with the name `Icon.png` in the project's folder, 256 x 256 pixels or more.
+4. For your own icon, select **File → Project settings → Icon**, and choose a square PNG picture, 256 x 256 pixels or more. The project keeps a copy, `Icon.png`.
 5. Select **File → Export game...** and choose a folder. Studio makes a folder with the name of the project or scene, and opens it.
 6. Double-click the program to try the game. To share it, send the full folder, for example as a zip file.
 
@@ -97,7 +118,7 @@ With a command: `AQUA.exe --build <project> --out <file.patch> --patch <folder o
 
 ## Let players add mods
 
-1. In a project, turn on **File → Players can add mods**, and export the game. Its menu then has the page **Mods**.
+1. In a project, select **File → Project settings**, turn on **Players can add mods**, and export the game. Its menu then has the page **Mods**.
 2. Players put `.mod` files in `%APPDATA%\<name>\Mods`. **Open the folder** in the menu opens it.
 3. On the page, they turn each mod on or off. **Up** moves it up. When two mods replace the same file, the lower one counts. A change needs a new start of the game, and there is a button for it.
 
@@ -124,10 +145,10 @@ A level for more players (with the component SecondPlayer) can also be played on
 - All need the same export of the game. Another version cannot join.
 - To test it on one computer, use **Play in two windows** in AQUA, beside the choice to export the game.
 - Each computer calculates the whole game, and only the keys go over the network. So all see the same, and it needs little data. A slow line gives later moves for the others.
-- Across the internet, the first computer must open UDP port 27045 in its router. Only IPv4 addresses work.
+- Across the internet, the first computer must open UDP port 27045 in its router. IPv4 and IPv6 addresses and names work: `192.168.1.20`, `2001:db8::5`, `[2001:db8::5]:27045`. The list of games uses IPv4 only.
 - Everybody in the same network who has the game can join. There is no password.
 - In first person, the other player shows only if the level gives that player a body (Avatar).
-- Regions load around the first player only.
+- Regions load around each player. A SecondPlayer begins best on ground of the level itself, not on that of a region.
 - For tests: `--host`, `--join <address>`, and `--trouble <part lost> <seconds of delay>`. `Scripts/TestMatch.ps1` does it.
 
 ## Make a movie
@@ -154,7 +175,8 @@ AQUA makes MP4 files with 60 pictures a second and sound. The movie is not made 
 ## Limits
 
 - There are three saved games. The player cannot choose when to save.
-- Time trials and Breakwater are parts of Studio and are not in the game.
+- A time trial plays in the game: **Reload** (R) tries again, and **Crouch** (C) goes on from the checkpoint after a crash. The menu of a campaign and Breakwater are only in AQUA.
+- A saved game of a time trial begins the run anew. The best time holds until the game closes.
 - Windows can show a warning when others open the program, because it has no signature.
 - `data.pack` is compressed, but it is not secret. Pictures and sounds that are already compressed stay as they are. To see what is in it, run `Scripts/Unpack.ps1 <data.pack> <folder>`.
 - A game from before the packs has a folder `data`. If you export to the same place again, the pack replaces it.

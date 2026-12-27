@@ -101,6 +101,10 @@ static void checkName(const std::string& name) {
         name.find_first_not_of(' ') == name.npos || name.back() == '.' || name.back() == ' ')
         throw std::runtime_error("Use a project name of 1 to 64 characters without / \\ : * ? \" < > |");
 }
+static void checkVersion(const std::string& version) {
+    if (version.size() > 24 || std::ranges::any_of(version, [](unsigned char c) { return c < ' '; }))
+        throw std::runtime_error("Use a version of at most 24 characters");
+}
 fs::path projectFile(const fs::path& folder) {
     std::error_code ec;
     fs::path found;
@@ -115,28 +119,75 @@ Project Project::load(const fs::path& path) {
     auto file = fs::is_directory(path) ? projectFile(path) : path;
     auto folder = fs::is_directory(path) ? path : fs::absolute(path).parent_path();
     std::istringstream f(readText(file));
-    std::string magic, extra;
+    std::string magic;
     Project p;
     if (!(f >> magic) || magic != "PROJECT1")
         throw std::runtime_error("Not an engine project: " + folder.string());
-    if (!(f >> std::quoted(p.name) >> std::quoted(p.level)) || ((f >> extra) && (extra != "mods" || (f >> extra))))
+    if (!(f >> std::quoted(p.name) >> std::quoted(p.level)))
         throw std::runtime_error("Invalid project file in " + folder.string());
+    for (std::string word, name; f >> word;)
+        if (float value = 0; word == "mods")
+            p.mods = true;
+        else if (word == "version" && f >> std::quoted(p.version))
+            checkVersion(p.version);
+        else if (word == "first" && f >> name >> value && std::isfinite(value))
+            p.first[name] = value;
+        else
+            throw std::runtime_error("Invalid project file in " + folder.string());
     checkName(p.name);
     if (p.level.empty() || fs::path(p.level).is_absolute() || p.level.find("..") != p.level.npos)
         throw std::runtime_error("The start level must be inside the project: " + p.level);
-    p.mods = extra == "mods";
     p.folder = fs::absolute(folder).lexically_normal();
     p.file = fs::absolute(file).lexically_normal();
     return p;
 }
 void Project::save() {
-    checkName(name);
+    checkName(name), checkVersion(version);
     auto target = file.extension() == ".aqua-proj" ? file : folder / (name + ".aqua-proj");
     std::ostringstream f;
     f << "PROJECT1\n" << std::quoted(name) << "\n" << std::quoted(level) << (mods ? "\nmods\n" : "\n");
+    if (!version.empty())
+        f << "version " << std::quoted(version) << "\n";
+    for (auto& [setting, value] : first)
+        f << "first " << setting << " " << value << "\n";
     writeFile(target, f.str());
     file = target;
     fs::remove(folder / "project.engine"); // Only after the new file is complete.
+}
+Project copyProject(const Project& from, const fs::path& folder, const std::string& name) {
+    checkName(name);
+    std::error_code ec;
+    const bool there = fs::exists(folder);
+    if (there && !fs::is_empty(folder, ec))
+        throw std::runtime_error("Choose an empty or new folder: " + folder.string());
+    const auto source = fs::weakly_canonical(from.folder), target = fs::weakly_canonical(fs::absolute(folder));
+    if (std::ranges::mismatch(source, target).in1 == source.end())
+        throw std::runtime_error("A copy of a project cannot be in the project: " + folder.string());
+    try {
+        fs::create_directories(target);
+        for (auto& e : fs::directory_iterator(source)) {
+            const auto file = e.path().filename().string();
+            if (e.is_directory() ? file.starts_with(".") || file == "Exports" : e.path().extension() == ".aqua-proj" || file == "project.engine")
+                continue;
+            fs::copy(e.path(), target / e.path().filename(), fs::copy_options::recursive);
+        }
+        std::vector<fs::path> lost;
+        for (auto& e : fs::recursive_directory_iterator(target))
+            if (e.path().extension() == ".autosave")
+                lost.push_back(e.path());
+        for (auto& f : lost)
+            fs::remove(f);
+        auto to = from;
+        to.name = name, to.folder = target.lexically_normal(), to.file.clear();
+        to.save();
+        return to;
+    } catch (...) { // No half of a project.
+        for (auto& e : fs::directory_iterator(target, ec))
+            fs::remove_all(e.path(), ec);
+        if (!there)
+            fs::remove(target, ec);
+        throw;
+    }
 }
 Launch Launch::load(const fs::path& file) {
     std::istringstream f(readText(file));
@@ -239,6 +290,9 @@ std::optional<PlayerStart> playerStart(Level& level, int number) {
                 auto& m = poses[i].m;
                 found = {{m[12], m[13] - footOf(level.objects[i]), m[14]}, yawOf({m[8], 0, m[10]})};
             }
+    if (number <= 1 && !found) // A time trial begins at its ball.
+        if (auto it = std::ranges::find(level.objects, GameRole::Player, &Object::role); it != level.objects.end())
+            found = {it->transform.position, 0};
     if (level.plane != Plane::None && number <= 1 && !found) // The same in 2D.
         for (size_t i = 0; i < level.objects.size() && !found; i++)
             if (auto* c = findComponent(level.objects[i], "Player2D"))
@@ -247,14 +301,18 @@ std::optional<PlayerStart> playerStart(Level& level, int number) {
 }
 Game Game::load(const fs::path& data) {
     std::istringstream f(readText(data / "game.txt"));
-    std::string magic, extra;
+    std::string magic;
     Game g;
     if (!(f >> magic) || magic != "GAME1")
         throw std::runtime_error("No game in " + data.string());
-    if (!(f >> std::quoted(g.name) >> g.start.x >> g.start.y >> g.start.z >> g.yaw >> g.stamp) || ((f >> extra) && (extra != "mods" || (f >> extra))))
+    if (!(f >> std::quoted(g.name) >> g.start.x >> g.start.y >> g.start.z >> g.yaw >> g.stamp))
         throw std::runtime_error("Invalid file " + (data / "game.txt").string());
+    for (std::string word; f >> word;)
+        if (word == "mods")
+            g.mods = true;
+        else if (word != "version" || !(f >> std::quoted(g.version)))
+            throw std::runtime_error("Invalid file " + (data / "game.txt").string());
     checkName(g.name);
-    g.mods = extra == "mods";
     return g;
 }
 // Puts a picture into a program file as its icon, resource 1.
@@ -408,7 +466,14 @@ void exportGame(Level level, const Game& game, const fs::path& engine, const fs:
         f.exceptions(std::ios::failbit | std::ios::badbit);
         f << std::setprecision(9) << "GAME1\n" << std::quoted(game.name) << "\n"
           << game.start.x << " " << game.start.y << " " << game.start.z << " " << game.yaw << "\n" << stamp << (game.mods ? " mods\n" : "\n");
+        if (!game.version.empty())
+            f << "version " << std::quoted(game.version) << "\n";
         f.close();
+        std::ostringstream first;
+        for (auto& [setting, value] : game.first)
+            first << setting << " " << value << "\n";
+        if (!game.first.empty())
+            writeFile(fresh / "Settings.txt", first.str());
         writeFile(fresh / "version.txt", versionOf(fresh));
         writePack(fresh, folder / "data.pack.new");
         writeLicenses(engine / "ThirdParty", folder / "Licenses.txt");

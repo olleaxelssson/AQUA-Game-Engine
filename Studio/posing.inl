@@ -211,7 +211,7 @@
                 auto& p = *posing;
                 auto& c = p.clip;
                 if (p.playing)
-                    p.time = std::fmod(p.time + float(bx::toSeconds<double>(timer.getDeltaTime())), c.length), p.key = -1;
+                    p.time = std::fmod(p.time + float(timer.delta()), c.length), p.key = -1;
                 auto tip = [&](const char* mark, const char* text) { check.mark(mark), ui::SetItemTooltip("%s", text), ui::SameLine(); };
                 if (button(p.playing ? "Pause" : "Play", p.playing ? "pause" : "play", Look::Filled))
                     p.playing = !p.playing;

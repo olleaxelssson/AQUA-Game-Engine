@@ -73,11 +73,26 @@ ScreenTouch touchOf(In& in) {
     return t;
 }
 using Bytes = std::vector<uint8_t>;
-class Socket {
+using Address = sockaddr_in6; // An IPv4 address is in it as ::ffff:a.b.c.d.
+Address mapped(uint32_t ip, uint16_t port) {
+    Address a{};
+    a.sin6_family = AF_INET6, a.sin6_port = htons(port), a.sin6_addr.s6_addr[10] = a.sin6_addr.s6_addr[11] = 0xff;
+    ip = htonl(ip), std::memcpy(a.sin6_addr.s6_addr + 12, &ip, 4);
+    return a;
+}
+std::string textOf(const Address& a) {
+    char text[64]{};
+    if (IN6_IS_ADDR_V4MAPPED(&a.sin6_addr))
+        inet_ntop(AF_INET, a.sin6_addr.s6_addr + 12, text, sizeof(text));
+    else
+        getnameinfo(reinterpret_cast<const sockaddr*>(&a), sizeof(a), text, sizeof(text), nullptr, 0, NI_NUMERICHOST); // With the %3 of an address in the own network.
+    return text;
+}
+class Socket { // For IPv4 and IPv6.
     SOCKET s = INVALID_SOCKET;
     struct Late {
         double at;
-        sockaddr_in to;
+        Address to;
         Bytes bytes;
     };
     std::vector<Late> late; // For Trouble.
@@ -88,15 +103,16 @@ class Socket {
     double now = 0;
     explicit Socket(uint16_t port) { // 0: any that is free.
         static const int ready = [] { WSADATA d; return WSAStartup(MAKEWORD(2, 2), &d); }();
-        s = ready ? INVALID_SOCKET : ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+        s = ready ? INVALID_SOCKET : ::socket(AF_INET6, SOCK_DGRAM, IPPROTO_UDP);
         if (s == INVALID_SOCKET)
             throw std::runtime_error("This computer has no network");
-        sockaddr_in a{};
-        a.sin_family = AF_INET, a.sin_port = htons(port), a.sin_addr.s_addr = htonl(INADDR_ANY);
+        Address a{}; // All of this computer.
+        a.sin6_family = AF_INET6, a.sin6_port = htons(port);
         u_long yes = 1;
         BOOL off = FALSE;
         DWORD none = 0;
         int room = 1 << 20;
+        setsockopt(s, IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<char*>(&off), sizeof(off));
         ioctlsocket(s, FIONBIO, &yes), setsockopt(s, SOL_SOCKET, SO_BROADCAST, reinterpret_cast<char*>(&yes), sizeof(int)), setsockopt(s, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<char*>(&room), sizeof(room));
         WSAIoctl(s, _WSAIOW(IOC_VENDOR, 12), &off, sizeof(off), nullptr, 0, &none, nullptr, nullptr); // A side that is gone gives no errors here.
         if (::bind(s, reinterpret_cast<sockaddr*>(&a), sizeof(a))) {
@@ -106,17 +122,13 @@ class Socket {
     }
     ~Socket() { closesocket(s); }
     Socket(const Socket&) = delete;
-    std::string address() const { // Connecting sends nothing. It only chooses the way.
-        sockaddr_in a{};
-        a.sin_family = AF_INET, a.sin_port = htons(9), inet_pton(AF_INET, "192.0.2.1", &a.sin_addr);
-        int size = sizeof(a);
-        if (connect(s, reinterpret_cast<sockaddr*>(&a), sizeof(a)) || getsockname(s, reinterpret_cast<sockaddr*>(&a), &size))
+    std::string address(Address to) const { // Its own one, on the way to there. Connecting sends nothing.
+        int size = sizeof(to);
+        if (connect(s, reinterpret_cast<sockaddr*>(&to), sizeof(to)) || getsockname(s, reinterpret_cast<sockaddr*>(&to), &size))
             return {};
-        char text[64]{};
-        inet_ntop(AF_INET, &a.sin_addr, text, sizeof(text));
-        return text;
+        return textOf(to);
     }
-    void send(const sockaddr_in& to, Bytes bytes) {
+    void send(const Address& to, Bytes bytes) {
         auto part = [&] { return float(random() % 10000) / 10000; };
         if (trouble.loss > 0 && part() < trouble.loss)
             return;
@@ -135,7 +147,7 @@ class Socket {
     template <class F> void receive(F each) { // each(from, in, kind)
         char bytes[2048];
         for (int i = 0; i < 4096; i++) { // A flood must not stop the game.
-            sockaddr_in from{};
+            Address from{};
             int size = sizeof(from);
             const int n = recvfrom(s, bytes, sizeof(bytes), 0, reinterpret_cast<sockaddr*>(&from), &size);
             if (n < 0)
@@ -149,12 +161,8 @@ class Socket {
         }
     }
 };
-bool same(const sockaddr_in& a, const sockaddr_in& b) { return a.sin_addr.s_addr == b.sin_addr.s_addr && a.sin_port == b.sin_port; }
-std::string nameOf(const sockaddr_in& a) {
-    char text[64]{};
-    inet_ntop(AF_INET, &a.sin_addr, text, sizeof(text));
-    return std::format("{}:{}", text, ntohs(a.sin_port));
-}
+bool same(const Address& a, const Address& b) { return IN6_ADDR_EQUAL(&a.sin6_addr, &b.sin6_addr) && a.sin6_port == b.sin6_port; }
+std::string nameOf(const Address& a) { return std::format("{}{}{}:{}", IN6_IS_ADDR_V4MAPPED(&a.sin6_addr) ? "" : "[", textOf(a), IN6_IS_ADDR_V4MAPPED(&a.sin6_addr) ? "" : "]", ntohs(a.sin6_port)); }
 Out message(Kind kind) { return Out{}.put(magic).put(kind); }
 bool after(uint16_t a, uint16_t b) { return int16_t(uint16_t(a - b)) > 0; } // Numbers begin again after 65535.
 constexpr uint16_t edges = PlayMoment::Jump | PlayMoment::Skip;
@@ -174,7 +182,7 @@ struct Match::Data {
     std::map<uint32_t, uint64_t> sums;
     // The host.
     struct Guest {
-        sockaddr_in at{};
+        Address at{};
         uint64_t token = 0;
         double heard = 0, stateSent = -1;
         bool fresh = true; // It waits for state().
@@ -189,7 +197,9 @@ struct Match::Data {
     bool waits = false;
     double repaired = -100, wait = 5;
     // A guest.
-    sockaddr_in to{};
+    std::vector<Address> ways; // A name can have more than one address. Each is asked until one answers.
+    size_t way = 0;
+    Address to{};
     uint64_t token = 0;
     double heard = 0, asked = -100, told = -100;
     std::vector<bool> have;
@@ -209,7 +219,7 @@ struct Match::Data {
         info("match", "Player {} left: {}", i + 2, why);
         guests[i].reset();
     }
-    void hear(const sockaddr_in& from, In& in, Kind kind) {
+    void hear(const Address& from, In& in, Kind kind) {
         if (kind == Kind::Find) {
             if (in.text() == game)
                 socket->send(from, message(Kind::Here).put(game).put(name).put(uint8_t(count() + 1)).put(uint8_t(seats + 1)).bytes);
@@ -305,10 +315,10 @@ struct Match::Data {
         }
     }
     // --- A guest.
-    void listen(const sockaddr_in& from, In& in, Kind kind) {
-        if (!same(from, to) || in.get<uint64_t>() != token)
+    void listen(const Address& from, In& in, Kind kind) {
+        if ((epoch ? !same(from, to) : std::ranges::none_of(ways, [&](auto& w) { return same(from, w); })) || in.get<uint64_t>() != token)
             return;
-        heard = now;
+        heard = now, to = from;
         if (kind == Kind::No)
             problem = in.text();
         else if (kind == Kind::Bye)
@@ -373,13 +383,21 @@ Match::Match(std::string game, std::string name, size_t seats, uint16_t at) : da
 Match::Match(std::string game, const std::string& address) : data(new Data{.game = std::move(game), .host = false}) {
     sameNumbers();
     data->socket.emplace(uint16_t(0));
-    const auto colon = address.rfind(':');
-    const auto name = address.substr(0, colon), service = colon == std::string::npos ? std::to_string(port) : address.substr(colon + 1);
+    // name, name:port, an IPv6 address, or [IPv6 address]:port.
+    const auto colon = address.rfind(':'), close = address.starts_with('[') ? address.find(']') : std::string::npos;
+    const bool ported = close != std::string::npos ? colon == close + 1 : colon != std::string::npos && address.find(':') == colon;
+    const auto name = close != std::string::npos ? address.substr(1, close - 1) : address.substr(0, ported ? colon : std::string::npos), service = ported ? address.substr(colon + 1) : std::to_string(port);
     addrinfo want{}, *found = nullptr;
-    want.ai_family = AF_INET, want.ai_socktype = SOCK_DGRAM;
-    if (name.empty() || getaddrinfo(name.c_str(), service.c_str(), &want, &found) || !found)
+    want.ai_family = AF_INET6, want.ai_socktype = SOCK_DGRAM, want.ai_flags = AI_V4MAPPED | AI_ALL;
+    if (!name.empty() && !getaddrinfo(name.c_str(), service.c_str(), &want, &found))
+        for (auto* a = found; a; a = a->ai_next)
+            if (a->ai_family == AF_INET6 && a->ai_addrlen >= sizeof(Address))
+                std::memcpy(&data->ways.emplace_back(), a->ai_addr, sizeof(Address));
+    if (found)
+        freeaddrinfo(found);
+    if (data->ways.empty())
         throw std::runtime_error("There is no computer with the address " + address);
-    std::memcpy(&data->to, found->ai_addr, sizeof(data->to)), freeaddrinfo(found);
+    data->to = data->ways[0];
     std::random_device chance;
     data->token = uint64_t(chance()) << 32 | chance();
 }
@@ -416,7 +434,7 @@ void Match::update(double now) {
     if (d.problem.empty() && now - d.heard > patience)
         d.problem = d.epoch ? "The host does not answer any more" : "No game answers at this address";
     if (d.epoch == 0 && now - d.asked > .5)
-        d.asked = now, d.socket->send(d.to, message(Kind::Join).put(d.token).put(d.game).bytes);
+        d.asked = now, d.to = d.ways[d.way++ % d.ways.size()], d.socket->send(d.to, message(Kind::Join).put(d.token).put(d.game).bytes);
     if (d.epoch && now - d.told > .05) // Also while this side loads, or has no steps.
         d.tell();
 }
@@ -509,8 +527,11 @@ void Match::check(uint64_t sum) {
 }
 std::string localAddress() {
     try {
-        Socket s(0);
-        return s.address();
+        const auto four = Socket(0).address(mapped(0xc0000201, 9)); // Addresses for examples, which nobody has.
+        Address away{};
+        away.sin6_family = AF_INET6, away.sin6_port = htons(9), inet_pton(AF_INET6, "2001:db8::1", &away.sin6_addr);
+        const auto six = Socket(0).address(away);
+        return four + (four.empty() || six.empty() ? "" : ", ") + six;
     } catch (const std::exception&) {
         return {};
     }
@@ -553,9 +574,7 @@ void MatchFinder::update(double now) {
         return;
     d.asked = now;
     for (auto where : {u_long(INADDR_BROADCAST), u_long(INADDR_LOOPBACK)}) {
-        sockaddr_in to{};
-        to.sin_family = AF_INET, to.sin_port = htons(Match::port), to.sin_addr.s_addr = htonl(where);
-        d.socket.send(to, message(Kind::Find).put(d.game).bytes);
+        d.socket.send(mapped(uint32_t(where), Match::port), message(Kind::Find).put(d.game).bytes);
     }
 }
 std::vector<MatchFinder::Found> MatchFinder::found() const {

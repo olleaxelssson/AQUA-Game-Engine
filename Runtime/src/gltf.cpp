@@ -265,7 +265,7 @@ std::vector<LitVertex> geometry(const cgltf_primitive& prim, const std::string& 
 }
 } // namespace
 
-RigSkin RigSkin::load(const std::string& key) {
+static RigSkin makeSkin(const std::string& key) {
     auto [file, part] = split(key);
     unsigned n = 0, p = 0;
     if (std::sscanf(part.c_str(), "pose%u.%u", &n, &p) != 2)
@@ -294,8 +294,50 @@ RigSkin RigSkin::load(const std::string& key) {
     computeTangents(v);
     return out;
 }
+static void skinBytes(auto& f, auto& s) { // Both ways: f is ToBytes or FromBytes.
+    f(s.vertices), f(s.joints), f(s.weights), f(s.nodes), f(s.binds), f(s.shapes), f(s.node);
+}
+RigSkin RigSkin::load(const std::string& key) {
+    RigSkin out;
+    const auto bytes = kept("skin", key, [&](auto& from) {
+        ToBytes to;
+        skinBytes(to, out = makeSkin(key)), buffersOf(key, from);
+        return std::move(to.bytes);
+    });
+    if (out.vertices.empty()) {
+        FromBytes f{bytes};
+        skinBytes(f, out);
+    }
+    return out;
+}
+static void rigBytes(auto& f, auto& r) {
+    f.list(r.rest, [&](auto& n) { f(n.move), f(n.turn), f(n.scale), f(n.shapes); });
+    f(r.names), f(r.parents), f(r.order), f(r.shapes);
+    f.list(r.clips, [&](auto& c) {
+        f(c.name), f(c.length), f(c.byHand);
+        f.list(c.tracks, [&](auto& t) { f(t.node), f(t.part), f(t.step), f(t.cubic), f(t.times), f(t.values), f(t.shape); });
+    });
+}
+static std::shared_ptr<const Rig> makeRig(const std::string& file);
 std::shared_ptr<const Rig> Rig::load(const std::string& path) {
-    auto g = open(path.substr(0, path.rfind('#')));
+    const auto file = path.substr(0, fileEnd(path));
+    std::shared_ptr<const Rig> made;
+    const auto bytes = kept("rig", file, [&](auto& from) {
+        ToBytes to;
+        rigBytes(to, *(made = makeRig(file))), buffersOf(file, from), from.push_back(borrowedFile(file));
+        return std::move(to.bytes);
+    });
+    if (made)
+        return made;
+    auto out = std::make_shared<Rig>();
+    FromBytes f{bytes};
+    rigBytes(f, *out);
+    return out;
+}
+static std::shared_ptr<const Rig> makeRig(const std::string& path) {
+    using Part = Rig::Part;
+    using Track = Rig::Track;
+    auto g = open(path);
     auto& d = *g->data;
     auto out = std::make_shared<Rig>();
     for (size_t i = 0; i < d.nodes_count; i++) {
@@ -381,7 +423,7 @@ std::shared_ptr<const Rig> Rig::load(const std::string& path) {
             clip.tracks.push_back(std::move(t));
         }
     }
-    if (const auto more = borrowedFile(path.substr(0, path.rfind('#'))); fileSize(more))
+    if (const auto more = Rig::borrowedFile(path); fileSize(more))
         for (auto& clip : readClips(*out, more))
             out->clips.push_back(std::move(clip));
     return out;
@@ -422,10 +464,15 @@ std::vector<std::string> gltfBuffers(const std::string& path) {
     return files;
 }
 std::vector<std::string> gltfImageNames(const std::string& path) {
-    auto g = open(path);
     std::vector<std::string> names;
-    for (size_t i = 0; i < g->data->images_count; i++)
-        names.push_back(g->data->images[i].name ? g->data->images[i].name : "");
+    FromBytes{kept("images", path, [&](auto&) {
+        auto g = open(path);
+        ToBytes to;
+        to(uint64_t(g->data->images_count));
+        for (size_t i = 0; i < g->data->images_count; i++)
+            to(std::string(g->data->images[i].name ? g->data->images[i].name : ""));
+        return std::move(to.bytes);
+    })}(names);
     return names;
 }
 std::vector<uint8_t> readGltfImage(const std::string& key) {

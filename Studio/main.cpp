@@ -1,7 +1,4 @@
-#include "common.h"
-#include "bgfx_utils.h"
-#include "entry/cmd.h"
-#include "imgui/imgui.h"
+#include "../Runtime/host/ui.hpp"
 #include <dear-imgui/imgui_internal.h> // DockBuilder
 #include <charconv>
 #include <variant>
@@ -45,7 +42,6 @@
 #include <shlobj.h>
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <future>
 #include <map>
 #include <set>
@@ -54,6 +50,7 @@
 #include <optional>
 #include <cmath>
 #include <fstream>
+#include "../Runtime/host/course_hud.hpp"
 #include "../Runtime/host/film.hpp"
 #include "../Runtime/host/fonts.hpp"
 #include "../Runtime/host/interface.hpp"
@@ -125,8 +122,8 @@ const std::vector<std::string> arguments = [] {
 #pragma section(".CRT$XCZ", read)
 extern "C" __declspec(allocate(".CRT$XCZ")) void(__cdecl* const checkPlayFirst)() = launch::alone;
 #pragma comment(linker, "/include:checkPlayFirst")
-struct Studio : entry::AppI {
-    using AppI::AppI;
+struct Studio : host::App {
+
     // The engine's own files (shaders, sample assets, layout, logs) stay where Studio started. A project
     // becomes the working folder, so Content and level paths are the project's.
     const fs::path engineRoot = [] {
@@ -138,24 +135,16 @@ struct Studio : entry::AppI {
     std::string layoutFile = (engineRoot / "Studio.layout.ini").string();
     fs::path recentFile = engineRoot / "Studio.projects";
     bool hub = false, fromHub = false; // fromHub: closing the window closes the project and shows the hub again.
-    static inline std::atomic<bool> closing, toHub; // Shared with the window's thread.
-    static inline WNDPROC hostWindow = nullptr;
-    static LRESULT CALLBACK windowMessage(HWND window, UINT id, WPARAM w, LPARAM l) {
-        if (id == WM_CLOSE && toHub) {
-            closing = true;
-            return 0;
-        }
-        return CallWindowProcW(hostWindow, window, id, w, l);
-    }
+    bool closing = false, leaving = false; // The project, or AQUA. They stay true until nothing is left to ask, see settleWork.
     std::vector<RecentProject> recent;
     std::optional<Project> project;
     std::string hubMessage;
     char projectName[65] = "My Project", projectLocation[1024] = "";
     int starterTemplate = 1, flatTemplate = 1;
-    bool flatProject = false;
+    int projectKind = 0; // 3D, 2D, or from a template of the person.
     uint32_t width = 0, height = 0, debug = 0, resetFlags = 0;
-    entry::WindowState window;
-    entry::MouseState mouse{};
+    std::string dropped; // A file from Explorer, in this frame.
+    host::MouseState mouse{};
     uint64_t revision = 0, savedRevision = 0, autosavedRevision = 0;
     size_t failures = 0;
     bool snap = false, resetLayout = false;
@@ -319,7 +308,7 @@ struct Studio : entry::AppI {
     std::optional<Physics> sim;
     std::vector<Matrix> framePoses;
     FixedClock<> clock;
-    FrameTime timer;
+    host::FrameClock timer;
     Level level = starter(), before;
     std::vector<Level> undo, redo;
     std::string file = "Studio.level";
@@ -343,26 +332,26 @@ struct Studio : entry::AppI {
         const char* const* argv = words.data();
         width = w;
         height = h;
-        Args args(argc, argv);
+        host::GraphicsArguments args(argc, argv);
         int api = 0;
         if (std::ifstream(engineRoot / "Studio.renderer") >> api)
             preferredApi = knownApi(api);
-        if (argc == 1 || args.m_type == bgfx::RendererType::Count)
-            args.m_type = graphicsApis[preferredApi].second;
+        if (argc == 1 || args.api == bgfx::RendererType::Count)
+            args.api = graphicsApis[preferredApi].second;
         logToFile("Studio.log");
         reportCrashes("Crashes", "AQUA", std::ranges::none_of(arguments, [](auto& a) { return a == "--screenshot" || a == "--simulate" || a == "--ui-test"; }));
-        info("studio", "Starting on {}", bgfx::getRendererName(args.m_type));
+        info("studio", "Starting on {}", bgfx::getRendererName(args.api));
         bgfx::Init init;
-        init.type = args.m_type;
+        init.type = args.api;
         init.callback = &graphicsCallback();
-        init.vendorId = args.m_pciId;
-        init.swapChain.nwh = entry::getNativeWindowHandle(entry::kDefaultWindowHandle);
+        init.vendorId = args.vendor;
+        init.swapChain.nwh = host::window();
         init.swapChain.width = w;
         init.swapChain.height = h;
         init.reset = resetFlags;
         if (!bgfx::init(init))
             std::abort();
-        imguiCreate();
+        host::uiCreate();
         addStrongFont();
         pictureFolder(engineRoot / "Cache");
         for (int i = 1; i < argc; i++) {
@@ -388,7 +377,6 @@ struct Studio : entry::AppI {
         if (auto icon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1))) // icons.rc
             for (WPARAM size : {ICON_BIG, ICON_SMALL})
                 PostMessageW(HWND(init.swapChain.nwh), WM_SETICON, size, LPARAM(icon));
-        hostWindow = WNDPROC(SetWindowLongPtrW(HWND(init.swapChain.nwh), GWLP_WNDPROC, LONG_PTR(windowMessage)));
         attempt([&] { loadScripts(); });
         gpu.emplace(engineRoot / "Runtime/shaders");
         gpu->request(level, jobs);
@@ -441,7 +429,7 @@ struct Studio : entry::AppI {
             check.director |= check.enabled && arg=="--director-check";
             check.author |= check.enabled && arg=="--campaign-author";
             if (automated && arg == "--compact")
-                entry::setWindowSize(entry::kDefaultWindowHandle, 960, 600);
+                host::setWindowSize(960, 600);
             if (arg == "--project" && i + 1 < argc)
                 try {
                     openProject(argv[++i]);
@@ -749,9 +737,10 @@ struct Studio : entry::AppI {
         fs::current_path(engineRoot); // The hub belongs to no project.
         hub = true;
     }
-    // Asks about unsaved work, one tab at a time, then shows the hub without a project. Cancel keeps the project open.
-    void closeProject() {
-        if (auto window = HWND(entry::getNativeWindowHandle(entry::kDefaultWindowHandle)); IsIconic(window))
+    // Ends what plays and asks about unsaved work, one thing at a time. After each answer again becomes true, so that the next frame
+    // goes on here. Cancel ends it. True: nothing is left to ask.
+    bool settleWork(bool& again) {
+        if (auto window = HWND(host::window()); IsIconic(window))
             ShowWindowAsync(window, SW_RESTORE); // The questions must be seen.
         dragging = roadOpen = false;
         if (battle) {
@@ -761,13 +750,23 @@ struct Studio : entry::AppI {
         }
         if (sim)
             togglePlay();
-        if (cutDirty())
-            return guardCut([this] { cut.reset(), closing = true; });
+        if (cutDirty()) {
+            hub = false; // It does not show the questions.
+            guardCut([this, &again] { cut.reset(), again = true; });
+            return false;
+        }
         for (int i = 0; i < int(scenes.size()); i++)
             if (i == active ? dirty() : scenes[i].dirty()) {
+                hub = false;
                 switchTo(i);
-                return guard([this] { closeActive(), closing = true; });
+                guard([this, &again] { closeActive(), again = true; });
+                return false;
             }
+        return true;
+    }
+    void closeProject() { // Then shows the hub.
+        if (!settleWork(closing))
+            return;
         showHub();
         if (!hub)
             return;
@@ -1346,7 +1345,7 @@ struct Studio : entry::AppI {
             ui::SetItemTooltip("Clear. The file Studio.log keeps all");
         }
         ui::BeginChild("Log");
-        ui::PushFont(ImGui::Font::Mono, 14);
+        ui::PushFont(host::uiMono(), 14);
         const float letter = ui::CalcTextSize("0").x;
         if (showProfiler)
             for (auto& sample : profileResults())
@@ -1835,7 +1834,7 @@ struct Studio : entry::AppI {
                 }
                 break;
             }
-        } else if (previewGpu->pending() == 0) {
+        } else if (previewGpu->pending() == 0 && !previewGpu->skyWaits()) {
             auto& p = previews[previewing];
             const uint16_t wide = p.wide ? 264 : 64, high = p.wide ? 150 : 64;
             if (bgfx::isValid(p.target))
@@ -2080,7 +2079,7 @@ struct Studio : entry::AppI {
                 this->icon(draw, {origin.x + icon / 2 + (thumbnails ? 0 : 4 * s), origin.y + icon / 2}, image ? "image" : type == "sound" ? "sound" : type == "material" || type == "surface" ? "layers" : type == "model" || type == "prefab" ? "cube" : "file", ui::GetColorU32(ImGuiCol_TextDisabled), (thumbnails ? 28 : 16) * s);
             else
                 // Render targets read bottom-up where the origin is bottom left (OpenGL).
-                draw->AddImage(ImGui::toId(texture, IMGUI_FLAGS_ALPHA_BLEND, 0), {origin.x + inset + (thumbnails ? 0 : 4 * s), origin.y + inset},
+                draw->AddImage(host::uiPicture(texture), {origin.x + inset + (thumbnails ? 0 : 4 * s), origin.y + inset},
                                {origin.x + icon - inset + (thumbnails ? 0 : 4 * s), origin.y + icon - inset},
                                {0, rendered && bgfx::getCaps()->originBottomLeft ? 1.f : 0.f},
                                {1, rendered && bgfx::getCaps()->originBottomLeft ? 0.f : 1.f});
@@ -2282,8 +2281,8 @@ struct Studio : entry::AppI {
         fieldsOn = false;
         if (was && selection.size() > 1 && selected == primary) // Else something replaced the scene.
             shareEdit(*was, fieldsTyped);
-        if (!sim && !level.objects.empty()) {
-            fieldPrefab = prefabPart(level, selected);
+        if (!sim) {
+            fieldPrefab = level.objects.empty() ? nullptr : prefabPart(level, selected);
             fieldMenu();
         }
     }
@@ -2566,17 +2565,22 @@ struct Studio : entry::AppI {
         if (section("Scene", true))
             planeField();
         if (section("Lighting")) {
+            setting(FIELD(shadows));
             tick("Sun shadows", &level.shadows);
             changed();
             field("Sun direction");
+            setting(FIELD(sun));
             if (ui::DragFloat3("##sun", &level.sun.x, .015f, -5, 5))
                 level.sun.y = std::max(level.sun.y, .05f);
             changed();
+            setting(FIELD(sunlight));
             slider("##power", &level.sunlight, 0, 10, "Sun  %.2f", ImGuiSliderFlags_AlwaysClamp);
             changed();
             field("Sun color");
+            setting(FIELD(sunColor));
             ui::ColorEdit3("##suncolor", &level.sunColor.r);
             changed();
+            setting(FIELD(shadowDistance));
             slider("##distance", &level.shadowDistance, 5, 500, "Shadow distance  %.0f m",
                             ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
             changed();
@@ -2587,10 +2591,12 @@ struct Studio : entry::AppI {
                 ui::Separator();
                 int type = int(l.type);
                 ui::SetNextItemWidth(ui::GetContentRegionAvail().x - 70);
+                lightSetting(i, FIELD(type));
                 if (ui::Combo("##type", &type, types, 3)) {
                     history(level);
                     l.type = Light::Type(type);
                 }
+                fieldDone();
                 ui::SameLine();
                 if (ui::Button("Remove")) {
                     history(level);
@@ -2600,39 +2606,48 @@ struct Studio : entry::AppI {
                 }
                 if (l.type != Light::Type::Directional) {
                     field("Position");
+                    lightSetting(i, FIELD(position), true);
                     ui::DragFloat3("##position", &l.position.x, .05f);
                     changed();
                 }
                 if (l.type != Light::Type::Point) {
                     field("Direction");
+                    lightSetting(i, FIELD(direction), true);
                     ui::DragFloat3("##direction", &l.direction.x, .015f, -1, 1);
                     changed();
                     if (std::abs(l.direction.x) + std::abs(l.direction.y) + std::abs(l.direction.z) < 1e-3f)
                         l.direction = {0, -1, 0}; // A light needs a direction.
                 }
                 field("Color");
+                lightSetting(i, FIELD(color));
                 ui::ColorEdit3("##color", &l.color.r);
                 changed();
+                lightSetting(i, FIELD(intensity));
                 slider("##intensity", &l.intensity, 0, l.type == Light::Type::Directional ? 10.f : 200.f,
                                 "Intensity  %.2f", ImGuiSliderFlags_AlwaysClamp);
                 changed();
                 if (l.type != Light::Type::Directional) {
+                    lightSetting(i, FIELD(range));
                     slider("##range", &l.range, 0, 100, l.range > 0 ? "Range  %.1f m" : "Range  unlimited",
                                     ImGuiSliderFlags_AlwaysClamp);
                     changed();
                 }
                 if (l.type == Light::Type::Spot) {
+                    lightSetting(i, FIELD(outer));
                     ui::SliderAngle("##outer", &l.outer, 1, 89, named("Outer cone  %.0f deg"));
                     changed();
+                    lightSetting(i, FIELD(inner));
                     ui::SliderAngle("##inner", &l.inner, 0, 89, named("Inner cone  %.0f deg"));
                     changed();
                     l.inner = std::min(l.inner, l.outer);
                 }
                 if (l.type != Light::Type::Directional) {
+                    lightSetting(i, FIELD(shadows));
                     tick("Shadows", &l.shadows);
                     ui::SetItemTooltip("The nearest lights in view get shadows: 16 spots, or 2 points and 4 spots.");
                     changed();
                 }
+                lightSetting(i, FIELD(channel));
                 slider("##channel", &l.channel, 0, 64, l.channel ? "On with  channel %d" : "On with  always", ImGuiSliderFlags_AlwaysClamp);
                 ui::SetItemTooltip("While the scene plays, a Switch or a Day component can turn the light on.");
                 changed();
@@ -2641,18 +2656,20 @@ struct Studio : entry::AppI {
             ui::Separator();
             field("Environment");
             ui::TextUnformatted(level.environment.empty() ? "Sky colors" : fs::path(level.environment).filename().string().c_str());
+            setting(FIELD(ambient));
             slider("##ambient", &level.ambient, 0, 4, "Ambient  %.2f", ImGuiSliderFlags_AlwaysClamp);
             changed();
             if (level.environment.empty()) {
                 // The environment is rebuilt on a job when no control is active (see frame()).
-                for (auto [label, c] : {std::pair{"Zenith", &level.zenith}, {"Horizon", &level.horizon},
-                                        {"Ground", &level.ground}}) {
+                for (auto [label, c] : {std::pair{"Zenith", &Level::zenith}, {"Horizon", &Level::horizon}, {"Ground", &Level::ground}}) {
                     field(label);
-                    ui::ColorEdit3((std::string("##") + label).c_str(), &c->r);
+                    setting([c](auto& x) -> auto& { return x.*c; });
+                    ui::ColorEdit3((std::string("##") + label).c_str(), &(level.*c).r);
                     changed();
                 }
             }
             else {
+                setting(FIELD(turn));
                 slider("##turn", &level.turn, -180, 180, "Turned  %.0f deg", ImGuiSliderFlags_AlwaysClamp); // Built again as the colors are.
                 check.mark("environment turn");
                 changed();
@@ -2685,79 +2702,109 @@ struct Studio : entry::AppI {
         check.mark("rendering");
         if (renderingShown) {
             auto& look = level.look; // Saved in the level.
+            setting(FIELD(look.exposure));
             slider("##exposure", &look.exposure, .1f, 8, "Exposure  %.2f", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+            check.mark("exposure");
             changed();
+            setting(FIELD(look.bloom));
             slider("##bloom", &look.bloom, 0, 1, "Bloom  %.2f", ImGuiSliderFlags_AlwaysClamp);
+            check.mark("bloom");
             changed();
+            setting(FIELD(look.threshold));
             slider("##threshold", &look.threshold, 0, 8, "Bloom threshold  %.2f", ImGuiSliderFlags_AlwaysClamp);
             changed();
+            setting(FIELD(look.contrast));
             slider("##contrast", &look.contrast, .5f, 2, "Contrast  %.2f", ImGuiSliderFlags_AlwaysClamp);
             changed();
+            setting(FIELD(look.saturation));
             slider("##saturation", &look.saturation, 0, 2, "Saturation  %.2f", ImGuiSliderFlags_AlwaysClamp);
             changed();
+            setting(FIELD(look.vignette));
             slider("##vignette", &look.vignette, 0, 1, "Dark corners  %.2f", ImGuiSliderFlags_AlwaysClamp);
             changed();
             field("Tint");
+            setting(FIELD(look.tint));
             ui::ColorEdit3("##grade", &look.tint.r);
             changed();
+            setting(FIELD(look.adapt));
             slider("##adapt", &look.adapt, 0, 1, look.adapt > 0 ? "Exposure follows the scene  %.2f" : "Exposure stays", ImGuiSliderFlags_AlwaysClamp);
             changed();
+            setting(FIELD(look.shafts));
             slider("##shafts", &look.shafts, 0, 10, look.shafts > 0 ? "God rays  %.2f" : "God rays  off", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
             changed();
+            setting(FIELD(look.focus));
             slider("##focus", &look.focus, 0, 500, look.focus > 0 ? "Sharp at  %.1f m" : "All is sharp", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
             changed();
             if (look.focus > 0) {
+                setting(FIELD(look.blur));
                 slider("##blur", &look.blur, 0, 1, "Blur of the rest  %.2f", ImGuiSliderFlags_AlwaysClamp);
                 changed();
             }
+            setting(FIELD(look.motion));
             slider("##motion", &look.motion, 0, 1, look.motion > 0 ? "Motion blur  %.2f" : "Motion blur  off", ImGuiSliderFlags_AlwaysClamp);
             changed();
+            setting(FIELD(look.mirrors));
             slider("##mirrors", &look.mirrors, 0, 1, look.mirrors > 0 ? "Reflections  %.2f" : "Reflections  off", ImGuiSliderFlags_AlwaysClamp);
             changed();
             ui::SetItemTooltip("Smooth things show what else is in the picture. Things outside it do not show.");
+            setting(FIELD(look.contact));
             slider("##contact", &look.contact, 0, 1, look.contact > 0 ? "Contact shadows  %.2f" : "Contact shadows  off", ImGuiSliderFlags_AlwaysClamp);
             changed();
             ui::SetItemTooltip("Short shadows of the sun where things touch: under small things, feet and edges.");
+            setting(FIELD(look.ink));
             slider("##ink", &look.ink, 0, 1, look.ink > 0 ? "Drawn lines  %.2f" : "Drawn lines  off", ImGuiSliderFlags_AlwaysClamp);
             changed();
             ui::SetItemTooltip("Dark lines around things and along their edges, as in a drawing.");
+            setting(FIELD(look.tones));
             ui::SliderInt("##tones", &look.tones, 0, 8, look.tones ? "Steps of light  %d" : "Steps of light  off", ImGuiSliderFlags_AlwaysClamp);
             changed();
+            setting(FIELD(look.grain));
             slider("##grain", &look.grain, 0, 1, look.grain > 0 ? "Film grain  %.2f" : "Film grain  off", ImGuiSliderFlags_AlwaysClamp);
             changed();
+            setting(FIELD(look.fringe));
             slider("##fringe", &look.fringe, 0, 1, look.fringe > 0 ? "Color fringes  %.2f" : "Color fringes  off", ImGuiSliderFlags_AlwaysClamp);
             changed();
+            setting(FIELD(look.flare));
             slider("##flare", &look.flare, 0, 1, look.flare > 0 ? "Lens flare  %.2f" : "Lens flare  off", ImGuiSliderFlags_AlwaysClamp);
             changed();
             ui::SetItemTooltip("Light that is brighter than the bloom threshold shows again on the other side of the middle.");
+            setting(FIELD(look.steady));
             tick("Steady edges", &look.steady);
             changed();
             ui::SetItemTooltip("Antialiasing over several pictures, in place of FXAA. Grass, fences and far things do not flicker.");
+            setting(FIELD(look.antialias));
             tick("FXAA", &look.antialias);
             changed();
+            setting(FIELD(look.ssao));
             tick("Ambient occlusion", &look.ssao);
             changed();
             if (look.ssao) {
+                setting(FIELD(look.aoRadius));
                 slider("##aoRadius", &look.aoRadius, .1f, 3, "AO radius  %.2f m", ImGuiSliderFlags_AlwaysClamp);
                 changed();
+                setting(FIELD(look.aoStrength));
                 slider("##aoStrength", &look.aoStrength, 0, 4, "AO strength  %.2f", ImGuiSliderFlags_AlwaysClamp);
                 changed();
             }
+            setting(FIELD(look.fog));
             slider("##fog", &look.fog, 0, .3f, look.fog > 0 ? "Fog  %.4f / m" : "Fog  off",
                             ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
             changed();
             if (look.fog > 0) {
+                setting(FIELD(look.fogBase));
                 drag("##fogBase", &look.fogBase, .1f, -1000, 1000, "Fog base  %.1f m", ImGuiSliderFlags_AlwaysClamp);
                 changed();
+                setting(FIELD(look.fogHeight));
                 slider("##fogHeight", &look.fogHeight, .5f, 500, "Fog height  %.1f m",
                                 ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
                 changed();
+                setting(FIELD(look.fogSun));
                 slider("##fogSun", &look.fogSun, 0, 4, "Sun glow in fog  %.2f", ImGuiSliderFlags_AlwaysClamp);
                 changed();
             }
             ui::TextWrapped("Frame graph: %u passes, %u textures, %u views.", stats.passes, stats.targets, stats.views);
         }
-        if (!sim && !level.objects.empty() && level.objects[selected].role == GameRole::None)
+        if (!sim && !level.objects.empty())
             soundFields(), componentFields(); // Last, just above Add component.
         else if (parts && !course && !lookStep && size_t(selected) < level.objects.size())
             playingComponents();
@@ -2946,7 +2993,7 @@ struct Studio : entry::AppI {
     }
     // From the camera through the mouse. None when the mouse is outside the 3D view or over a panel.
     std::optional<Vec3> mouseRay(bool carrying = false) const { // carrying: something from a panel.
-        float px = mouse.m_mx - vx, py = mouse.m_my - vy;
+        float px = mouse.x - vx, py = mouse.y - vy;
         if ((ui::GetIO().WantCaptureMouse && !carrying) || px < 0 || py < 0 || px >= vw || py >= vh)
             return {};
         auto vec = [](Vec3 v) { return bx::Vec3{v.x, v.y, v.z}; };
@@ -2964,20 +3011,23 @@ struct Studio : entry::AppI {
         if (camera.ortho <= 0)
             return camera.eye;
         const Vec3 right = unit(cross(camera.up, unit(camera.target - camera.eye)));
-        return camera.eye + right * ((mouse.m_mx - vx - vw / 2) * camera.ortho / vh) + camera.up * ((vy + vh / 2 - mouse.m_my) * camera.ortho / vh);
+        return camera.eye + right * ((mouse.x - vx - vw / 2) * camera.ortho / vh) + camera.up * ((vy + vh / 2 - mouse.y) * camera.ortho / vh);
     }
     bool update() override {
-        if (entry::processWindowEvents(window, debug, resetFlags) || quitting)
+        uint32_t wide = 0, high = 0;
+        if (host::processEvents(wide, high, resetFlags, &mouse, &dropped)) {
+            host::keepOpen(); // Until the questions have an answer.
+            (fromHub && !hub ? closing : leaving) = true;
+        }
+        if (quitting)
             return false;
         followScripts();
-        toHub = fromHub && !hub;
-        if (closing.exchange(false))
+        if (std::exchange(closing, false))
             closeProject();
-        if (window.m_width) {
-            width = window.m_width;
-            height = window.m_height;
-        }
-        mouse = window.m_mouse;
+        if (std::exchange(leaving, false) && settleWork(leaving) && settleSettings())
+            return false;
+        if (wide && high) // Not minimized.
+            width = wide, height = high;
         timer.frame();
         profileFrame();
         ENGINE_PROFILE("Frame");
@@ -2995,12 +3045,8 @@ struct Studio : entry::AppI {
             restoreLayout.clear();
         }
         check.input(mouse);
-        imguiBeginFrame(mouse.m_mx, mouse.m_my,
-                        (mouse.m_buttons[entry::MouseButton::Left] ? IMGUI_MBUT_LEFT : 0) |
-                            (mouse.m_buttons[entry::MouseButton::Right] ? IMGUI_MBUT_RIGHT : 0) |
-                            (mouse.m_buttons[entry::MouseButton::Middle] ? IMGUI_MBUT_MIDDLE : 0),
-                        mouse.m_mz, uint16_t(width), uint16_t(height));
-        if(battle){window.m_dropFile.clear(); matchFrame(); imguiEndFrame(); bgfx::frame();return true;}
+        host::uiBegin(mouse, width, height);
+        if(battle){matchFrame(); host::uiEnd(); bgfx::frame();return true;}
         if (auto& io = ui::GetIO(); io.KeyCtrl) {
             if (ui::IsKeyPressed(ImGuiKey_0, false))
                 scalePercent = 100;
@@ -3013,22 +3059,19 @@ struct Studio : entry::AppI {
         }
         if(course && stopCourse)togglePlay();
         if(course){
-            window.m_dropFile.clear();
             courseFrame();
-            imguiEndFrame();
+            host::uiEnd();
             bgfx::frame();
             return true;
         }
         if(roadOpen){
-            window.m_dropFile.clear();
             roadView();
-            imguiEndFrame();
+            host::uiEnd();
             bgfx::frame();
             return true;
         }
         if (hub) {
-            window.m_dropFile.clear();
-            entry::setWindowTitle(entry::kDefaultWindowHandle, "Projects - AQUA");
+            host::setWindowTitle("Projects - AQUA");
             if(check.enabled && check.frame==4)
                 std::ofstream(engineRoot/"scale.log")<<appliedScale<<"\n";
             hubScreen();
@@ -3037,7 +3080,7 @@ struct Studio : entry::AppI {
             bgfx::setViewClear(0, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH, themed(0x0d1117) << 8 | 255);
             bgfx::touch(0);
             check.verify(int(level.objects.size()), 0, false, 0, int(recent.size()), project.has_value());
-            imguiEndFrame();
+            host::uiEnd();
             bgfx::frame();
             return true;
         }
@@ -3062,9 +3105,7 @@ struct Studio : entry::AppI {
             } else
                 frameStart = level;
         }
-        if (!window.m_dropFile.isEmpty()) {
-            std::string dropped = window.m_dropFile.getCPtr();
-            window.m_dropFile.clear(); // The host keeps the path until the next event.
+        if (!dropped.empty()) {
             try {
                 if (!sim)
                     importModel(dropped);
@@ -3080,13 +3121,14 @@ struct Studio : entry::AppI {
             rebuildDialog();
             saveScriptDialog();
             modDialog();
-            autosave(bx::toSeconds<double>(timer.getDeltaTime()));
+            projectDialog();
+            templateDialog();
+            autosave(timer.delta());
         } catch (const std::exception& e) {
             message = e.what();
             error("studio", "{}", e.what());
         }
-        entry::setWindowTitle(entry::kDefaultWindowHandle,
-                              (fs::path(file).filename().string() + (dirty() ? " *" : "") +
+        host::setWindowTitle((fs::path(file).filename().string() + (dirty() ? " *" : "") +
                                (project ? " - " + project->name : "") + " - AQUA")
                                   .c_str());
         workspaceBars();
@@ -3104,7 +3146,7 @@ struct Studio : entry::AppI {
             }
             ui::End();
             ui::Begin("Inspector", nullptr, docked);
-            const bool adds = !sim && !level.objects.empty() && level.objects[selected].role == GameRole::None;
+            const bool adds = !sim && !level.objects.empty();
             if (!sim) {
                 ui::SetNextItemWidth(*rowText ? -ui::GetFrameHeight() - ui::GetStyle().ItemSpacing.x : -1.f);
                 if (searchBox("##row", "Find a setting...", rowText, sizeof(rowText), ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_EscapeClearsAll) && rowHits)
@@ -3221,7 +3263,7 @@ struct Studio : entry::AppI {
             shownCamera.nearPlane = .1f, shownCamera.farPlane = 2 * sideAway;
         if (sim && !paused && !course)
             try {
-                clock.advance(laterCommands.empty() ? bx::toSeconds<double>(timer.getDeltaTime()) * timeScale * (parts ? parts->slowed() : 1) : 1. / 60., [&] {
+                clock.advance(laterCommands.empty() ? timer.delta() * timeScale * (parts ? parts->slowed() : 1) : 1. / 60., [&] {
                     if (!paused) // A stop in this frame.
                         playStep();
                 });
@@ -3235,7 +3277,7 @@ struct Studio : entry::AppI {
                 message = std::string("Play stopped: ") + e.what();
                 error("studio", "{}", message);
             }
-        const bool feels = parts && walker && !paused && !automated && GetForegroundWindow() == HWND(entry::getNativeWindowHandle(entry::kDefaultWindowHandle));
+        const bool feels = parts && walker && !paused && !automated && GetForegroundWindow() == HWND(host::window());
         const float force = feels ? playSetting("setting.vibration", 1) : 0;
         motors.set(feels ? Rumble{parts->rumble().strong * force, parts->rumble().weak * force} : Rumble{});
         auto& poses = framePoses;
@@ -3276,7 +3318,7 @@ struct Studio : entry::AppI {
             pick(poses);
         } else if (auto through = cutFrame(poses))
             shownCamera = *through;
-        else if (!walker && !(sim && screens.menu()) && !poseByHand(poses) && !shapeByHand(poses) && !boxSelect(poses) && !pickForStory(poses) && !placeBrush(poses) && !digBrush(poses) && !sculpt(poses, float(bx::toSeconds<double>(timer.getDeltaTime()))) && !paintTiles(poses) && !dragScreen() && !gizmo(poses))
+        else if (!walker && !(sim && screens.menu()) && !poseByHand(poses) && !shapeByHand(poses) && !boxSelect(poses) && !pickForStory(poses) && !placeBrush(poses) && !digBrush(poses) && !sculpt(poses, float(timer.delta())) && !paintTiles(poses) && !dragScreen() && !gizmo(poses))
             pick(poses);
         if (parts)
             if (parts->film()) {
@@ -3297,7 +3339,7 @@ struct Studio : entry::AppI {
                 << check.frame << " " << bool(sim) << " " << bool(walker) << " " << performanceOpen << " " << (cutTime > 0) << " "
                 << (length(p - walkStart)) << " " << p.y << " " << detailError << "\n";
         }
-        reloadTimer += bx::toSeconds<double>(timer.getDeltaTime());
+        reloadTimer += timer.delta();
         if (reloadTimer >= 1) {
             reloadTimer = 0;
             if (auto n = gpu->reload(level, jobs))
@@ -3407,17 +3449,17 @@ struct Studio : entry::AppI {
         only.reset();
         noticePanel();
         followLesson();
-        imguiEndFrame();
+        host::uiEnd();
         bgfx::frame();
         return true;
     }
     // Asks about edits in Campaign and Match Designer, which have their own files. False: stay here.
-    bool settleSettings(UINT buttons = MB_YESNOCANCEL) {
+    bool settleSettings() {
         auto settle = [&](const char* what, auto& now, auto& saved, auto save) {
             if (now == saved)
                 return true;
             warn("studio", "Unsaved changes in the {}", what);
-            int answer = automated ? IDNO : MessageBoxA(nullptr, std::format("Save changes to the {}?", what).c_str(), "AQUA", buttons | MB_ICONQUESTION);
+            int answer = automated ? IDNO : MessageBoxA(nullptr, std::format("Save changes to the {}?", what).c_str(), "AQUA", MB_YESNOCANCEL | MB_ICONQUESTION);
             if (answer == IDCANCEL)
                 return false;
             if (answer == IDYES)
@@ -3434,27 +3476,6 @@ struct Studio : entry::AppI {
         bool stages = settle("campaign", campaign, savedCampaign, [&] { saveCampaign(); });
         return stages && settle("match rules", rules, savedRules, [&] { saveRules(); });
     }
-    void exitScene() {
-        if (dirty() && !automated) {
-            // The host has already closed the window. Keep the changes before asking.
-            try {
-                level.save(autosavePath());
-            } catch (const std::exception& e) {
-                error("studio", "Recovery save failed: {}", e.what());
-            }
-            auto question = "Save changes to " + file + "?";
-            if (MessageBoxA(nullptr, question.c_str(), "AQUA", MB_YESNO | MB_ICONQUESTION) == IDYES) {
-                try {
-                    save(file);
-                } catch (const std::exception& e) {
-                    MessageBoxA(nullptr, e.what(), "AQUA could not save", MB_OK | MB_ICONERROR);
-                }
-            } else {
-                std::error_code ignored;
-                fs::remove(autosavePath(), ignored);
-            }
-        }
-    }
     int shutdown() override {
         motors.set({});
         stopWalking();
@@ -3465,17 +3486,7 @@ struct Studio : entry::AppI {
         sim.reset(); // Tabs cannot switch during play.
         backHome();
         dragging = false;
-        for (int i = 0; i < int(scenes.size()); i++) { // Ask about every tab with unsaved changes.
-            switchTo(i, false);
-            exitScene();
-        }
-        if (cutDirty() && !automated && MessageBoxA(nullptr, "Save changes to the cutscene?", "AQUA", MB_YESNO | MB_ICONQUESTION) == IDYES)
-            try {
-                saveCut();
-            } catch (const std::exception& e) {
-                MessageBoxA(nullptr, e.what(), "AQUA could not save", MB_OK | MB_ICONERROR);
-            }
-        settleSettings(MB_YESNO);
+        settleSettings(); // A test ends without the questions in update, and finds this in the log.
         stopPlayChecks();
         stopExploring();
         unloadScripts();
@@ -3488,11 +3499,11 @@ struct Studio : entry::AppI {
         if (bgfx::isValid(surfaceBall))
             bgfx::destroy(surfaceBall);
         roadRenderer.destroy();
-        imguiDestroy();
+        host::uiDestroy();
         bgfx::shutdown();
         return 0;
     }
 };
 } // namespace
-ENTRY_IMPLEMENT_MAIN(Studio, "AQUA", "Engine scene editor", "");
+int main(int argc, char** argv) { return host::run<Studio>(argc, argv, "AQUA"); }
 

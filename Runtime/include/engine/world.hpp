@@ -45,7 +45,7 @@ class Regions {
     // level is the one to draw, and all the others were made from it. All must outlive this.
     Regions(Level& level, Physics& physics, Components& parts, Sounds& sounds, Jobs& jobs);
     ~Regions();
-    // Between steps, once each frame. at: the player. Returns true when level changed: call Lighting::request.
+    // Between steps, once each frame. at: the first player. Those of SecondPlayer count too. Returns true when level changed: call Lighting::request.
     // wait: load everything in reach now, for the start of a level.
     bool update(Vec3 at, bool wait = false);
     std::vector<Progress::Part> remember() const;

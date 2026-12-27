@@ -36,9 +36,7 @@ struct Code : Behaviour {
             world->hurt(player, damage * part, at);
         }
     }
-    std::vector<float> save() const override { return {float(done)}; }
     void inspect(Values& v) override { v("done", done); }
-    void load(const std::vector<float>& v) override { done = v.at(0) > 0; }
 };
 Script script({"ExplosionComponent",
                "Goes away with a bang: throws dynamic objects, and hurts the player and everything near. Add it to a DestructibleComponent with the same channel for a barrel",

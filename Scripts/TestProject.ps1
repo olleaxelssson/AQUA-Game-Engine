@@ -23,6 +23,16 @@ Invoke-Aqua run -Game "$root/Game" -Commands 'select Crate','rename Box','goto 9
 $level="$root/run/Game/Levels/Room.level"
 Assert-File $level '3 0 "Box"','^IDS( [0-9a-f]+){4}\s*$' '"Sphere"' # The link followed, there are ids, and Take removed the sphere.
 Assert-File "$root/run/Studio.log" '1 component now names it Box','3 differences','Check of the project: The project has no problems'
+# The project gets a version and a setting for new players. It becomes a template, and the hub makes a project from that, which exports.
+Invoke-Aqua setup -Game "$root/Game" -Clicks 'file menu|project settings|project version|type:1.5|first full|project save|file menu|save template|template name|type:Hall|template save'
+Assert-File "$root/setup/Game/Game.aqua-proj" 'version "1\.5"','first full 1'
+Invoke-Aqua made '--hub' -Folder "$root/setup" -Clicks 'new project|my templates|template Hall|create project|tools'
+$made=Get-Item "$root/setup/My Project/*.aqua-proj"
+Assert-File $made.FullName '"My Project"','version "1\.5"','first full 1'
+Wait-Runs (Start-Build $made.DirectoryName "$root/MadeOut")
+Wait-Runs (Start-Game versioned "$root/MadeOut/My Project.exe" '--press Escape' -Frame 60)
+Invoke-Aqua gone '--hub' -Folder "$root/setup" -Clicks 'new project|my templates|right:template Hall|delete template|cancel project'
+if(Test-Path "$root/setup/Templates/Hall"){throw 'The template is still there'}
 # Git: one branch moves the box, and the other paints it. Both change the same line.
 function Invoke-Git{$ErrorActionPreference='Continue';& git -C "$root/Joined" @args 2>&1 | Out-String} # Git also writes messages to the error stream.
 function Save-Version($name,$text){[IO.File]::WriteAllText("$root/Joined/Room.level",$text);$null=Invoke-Git add -A;$null=Invoke-Git commit -qm $name}
@@ -41,4 +51,4 @@ Save-Version Paint ($base -replace '("Box" "@box" "" 3 0.5 0 0 0 0 1 1 1) \S+ \S
 $told=Invoke-Git merge -q other -m Join
 if((Read-Text "$root/Joined/Room.level") -notmatch '"Box" "@box" "" 3 0.5 7 0 0 0 1 1 1 0.1\S* 0.2\S* 0.3'){throw "Git did not join the levels: $told"}
 if((Invoke-Git status --porcelain).Trim()){throw 'The join left files behind'}
-'Project checks passed: build, five faults, links, compare and Git'
+'Project checks passed: build, five faults, links, compare, settings, templates and Git'

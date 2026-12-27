@@ -21,13 +21,18 @@ class Occlusion {
     };
     void triangle(const Point& a, Point b, Point c);
     void cover(size_t cell, uint64_t mask, float depth);
+    bool covered(double left, double top, double right, double bottom, double nearest) const; // Pixels and a distance.
 
   public:
     void begin(int width, int height, const Matrix& viewProjection, float nearPlane); // Of a camera with perspective.
     void add(std::span<const LitVertex> triangles, const Matrix& pose);               // The nearest meshes first hide the most.
     bool hides(Vec3 center, Vec3 extent, const Matrix& pose) const;                   // A box. Never one that shows a pixel.
+    bool hides(std::span<const Vec3> points) const;                                   // All that is between these places in the world.
     bool empty() const { return !any; }
 };
+// Boxes that are fully inside a mesh, the largest first. Only parts that are closed count, so nothing can be seen through one.
+std::vector<DetailedMesh::Box> solidBoxes(std::span<const LitVertex> triangles);
+void addBox(Occlusion& to, const DetailedMesh::Box& box, float smaller, const Matrix& pose);
 // A simple mesh of a field for Occlusion: 32 x 32 squares, nowhere above the field. So for an eye above the field, it hides
 // nothing that the field shows.
 std::vector<LitVertex> underTerrain(const Terrain& terrain);

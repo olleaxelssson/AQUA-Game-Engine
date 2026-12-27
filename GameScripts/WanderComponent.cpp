@@ -33,9 +33,7 @@ struct Code : Behaviour {
         }
         world->move(self, t.position, t.rotation);
     }
-    std::vector<float> save() const override { return {to.x, to.y, to.z, left}; }
     void inspect(Values& v) override { v("to", to), v("left", left); }
-    void load(const std::vector<float>& v) override { to = {v.at(0), v.at(1), v.at(2)}, left = v.at(3); }
 };
 Script script({"WanderComponent",
                "Walks to one place after another near its start: animals and people",

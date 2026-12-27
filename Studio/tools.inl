@@ -119,7 +119,7 @@
             head("Computer");
             bool vsync = (resetFlags & BGFX_RESET_VSYNC) != 0;
             if (tick("VSync", &vsync))
-                resetFlags ^= BGFX_RESET_VSYNC; // processWindowEvents applies the new swap chain flags next frame.
+                resetFlags ^= BGFX_RESET_VSYNC; // processEvents applies the new swap chain flags next frame.
             field("Renderer");
             if (ui::Combo("##backend", &preferredApi, [](void*, int i) { return graphicsApis[i].first; }, nullptr, int(std::size(graphicsApis))) && !automated)
                 std::ofstream(engineRoot / "Studio.renderer") << preferredApi;
@@ -607,7 +607,7 @@
                         const auto p = ui::GetCursorScreenPos();
                         const bool below = rendered && bgfx::getCaps()->originBottomLeft;
                         ui::GetWindowDrawList()->AddRectFilled(p, {p.x + side, p.y + side}, ui::GetColorU32(ImGuiCol_FrameBg), 3 * s);
-                        ui::GetWindowDrawList()->AddImage(ImGui::toId(texture, IMGUI_FLAGS_ALPHA_BLEND, 0), p, {p.x + side, p.y + side}, {0, below ? 1.f : 0.f}, {1, below ? 0.f : 1.f});
+                        ui::GetWindowDrawList()->AddImage(host::uiPicture(texture), p, {p.x + side, p.y + side}, {0, below ? 1.f : 0.f}, {1, below ? 0.f : 1.f});
                         ui::Dummy({side, side});
                     }
                     if (const auto [w, h] = kind == "image" ? pictureSize(inspectAsset) : std::pair{0, 0}; w) {
@@ -772,7 +772,7 @@
     void roadView() {
         ui::DockSpaceOverViewport(ui::GetID("StudioDock"), ui::GetMainViewport(),
                                   ImGuiDockNodeFlags_KeepAliveOnly | ImGuiDockNodeFlags_PassthruCentralNode);
-        entry::setWindowTitle(entry::kDefaultWindowHandle, "Highland - AQUA");
+        host::setWindowTitle("Highland - AQUA");
         auto& car = roadScene.car;
         ui::SetNextWindowPos({12, 12}, ImGuiCond_Appearing);
         ui::SetNextWindowSize(
@@ -863,7 +863,7 @@
         if (ui::GetIO().WantTextInput)
             u = {};
         if (!roadPaused)
-            roadClock.advance(bx::toSeconds<double>(timer.getDeltaTime()), [&] {
+            roadClock.advance(timer.delta(), [&] {
                 if (roadPaused)
                     return;
                 bool playing = replay.playing;

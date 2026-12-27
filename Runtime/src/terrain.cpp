@@ -246,7 +246,7 @@ std::vector<LitVertex> Terrain::tile(int x0, int z0, int width, int step, float 
 }
 std::vector<LitVertex> Terrain::mesh() const { return mesh(0, 0, cells, cells); }
 DetailedMesh Terrain::detailed(int x0, int z0, int width) const {
-    DetailedMesh out{mesh(x0, z0, width, width), {}, {}};
+    DetailedMesh out{mesh(x0, z0, width, width), {}, {}, {}};
     auto& v = out.vertices;
     bool open = false;
     for (int i = 0; i < width * width; i++)

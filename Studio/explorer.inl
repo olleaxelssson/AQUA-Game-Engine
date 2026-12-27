@@ -48,28 +48,47 @@
         for (auto value : all) {
             ui::PushID(value.name.c_str());
             field(value.name.c_str(), .32f);
+            if (*value.help)
+                ui::SetItemTooltip("%s", value.help);
             bool changed = false;
             const float wide = ui::GetContentRegionAvail().x;
-            if (value.kind == Value::Kind::Words)
+            if (value.kind == Value::Kind::Words && !value.setting)
                 ui::TextUnformatted(value.words.c_str());
-            else if (value.kind == Value::Kind::Switch) {
+            else if (value.kind == Value::Kind::Words) {
+                char text[1001];
+                snprintf(text, sizeof(text), "%s", value.words.c_str());
+                ui::SetNextItemWidth(-1);
+                changed = ui::InputText("##words", text, sizeof(text)), value.words = text;
+            } else if (value.kind == Value::Kind::Object) {
+                ui::SetNextItemWidth(-1);
+                changed = objectChoice(value.words);
+            } else if (value.kind == Value::Kind::Color) {
+                ui::SetNextItemWidth(-1);
+                changed = ui::ColorEdit3("##color", &value.now.x, ImGuiColorEditFlags_NoInputs);
+            } else if (value.choices) {
+                int chosen = int(value.now.x);
+                ui::SetNextItemWidth(-1);
+                changed = ui::Combo("##choice", &chosen, value.choices), value.now.x = float(chosen);
+            } else if (value.kind == Value::Kind::Switch) {
                 bool on = value.now.x != 0;
                 changed = ui::Checkbox("##on", &on), value.now.x = on;
             } else if (value.kind == Value::Kind::Place) {
                 ui::SetNextItemWidth(-1);
                 changed = ui::DragFloat3("##place", &value.now.x, .02f, 0, 0, "%.2f");
             } else {
-                ui::SetNextItemWidth(wide * .42f);
+                ui::SetNextItemWidth(value.setting ? -1 : wide * .42f);
                 if (value.kind == Value::Kind::Whole) {
                     int whole = int(value.now.x);
-                    changed = ui::DragInt("##whole", &whole, .1f), value.now.x = float(whole);
-                } else
+                    changed = ui::DragInt("##whole", &whole, .1f, int(value.low), int(value.high)), value.now.x = float(whole);
+                } else if (value.setting)
+                    changed = ui::DragFloat("##number", &value.now.x, value.high - value.low > 1000 ? 1.f : .05f, value.low, value.high, "%.2f");
+                else
                     changed = ui::DragFloat("##number", &value.now.x, std::max(.01f, std::abs(value.now.x) * .005f), 0, 0, "%.3g");
             }
             check.mark("live " + value.name);
             if (changed)
                 attempt([&] { changeValue(slot, value); });
-            if (value.kind == Value::Kind::Number || value.kind == Value::Kind::Whole) {
+            if (!value.setting && (value.kind == Value::Kind::Number || value.kind == Value::Kind::Whole)) {
                 const auto [it, fresh] = liveCurves.try_emplace(std::to_string(slot) + value.name);
                 if (fresh)
                     it->second.fill(value.now.x);
@@ -164,6 +183,8 @@
             throw std::runtime_error("The test players still play");
         if (dirty() || !fs::exists(file))
             throw std::runtime_error("Save the scene first: the test players play its file");
+        if (Course::in(level))
+            throw std::runtime_error("The test players cannot play a time trial");
         if (auto marks = level; !playerStart(marks))
             throw std::runtime_error("The scene needs an object with the name Player start");
         exploreFolder = fs::temp_directory_path() / std::format("AQUA-explore-{}", GetCurrentProcessId());

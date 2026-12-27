@@ -153,7 +153,6 @@ struct Code : Behaviour {
             world->play(self);
     }
     const Particles* particles() override { return &shots; }
-    std::vector<float> save() const override { return {float(loaded)}; }
     void inspect(Values& v) override { v("loaded", loaded); }
     void load(const std::vector<float>& v) override {
         if (!v.empty())

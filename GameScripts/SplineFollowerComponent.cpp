@@ -50,9 +50,7 @@ struct Code : Behaviour {
             world->plane() == Plane::None ? t.rotation.y += wrap(-std::atan2(way.x, way.z) - t.rotation.y) : t.rotation.z += wrap(-std::atan2(way.y, way.x) - t.rotation.z);
         world->move(self, place(at), t.rotation);
     }
-    std::vector<float> save() const override { return {at}; }
     void inspect(Values& v) override { v("at", at); }
-    void load(const std::vector<float>& v) override { at = v.at(0); }
 };
 Script script({.name = "SplineFollowerComponent",
                .help = "Moves along a smooth curve: carts, trains and cameras. Text: the name that all the places have. Their order in the hierarchy counts",

@@ -1048,16 +1048,22 @@ std::optional<Physics::Box> Physics::box(size_t object) const {
     auto half = local.GetExtent();
     return Box{v(pose * local.GetCenter()), {v(pose.GetAxisX() * half.GetX()), v(pose.GetAxisY() * half.GetY()), v(pose.GetAxisZ() * half.GetZ())}};
 }
-bool Physics::filled(Vec3 center, Vec3 size, size_t without, bool still) const {
+bool Physics::filled(Vec3 center, Vec3 size, size_t without, bool still, const std::function<bool(size_t object)>& use) const {
     if (!(size.x > 0 && size.y > 0 && size.z > 0))
         throw std::invalid_argument("Invalid box");
     struct Solid : JPH::BodyFilter {
         JPH::BodyID without;
         bool still;
+        const Data* d;
+        const std::function<bool(size_t)>* use;
+        bool Uses(const JPH::Body& b) const {
+            auto it = d->listener.objects.find(b.GetID().GetIndexAndSequenceNumber());
+            return it != d->listener.objects.end() && (*use)(it->second);
+        }
         bool ShouldCollide(const JPH::BodyID& id) const override { return id != without; }
-        bool ShouldCollideLocked(const JPH::Body& body) const override { return !body.IsSensor() && !body.IsSoftBody() && !(still && body.IsDynamic()); }
+        bool ShouldCollideLocked(const JPH::Body& body) const override { return !body.IsSensor() && !body.IsSoftBody() && !(still && body.IsDynamic()) && (!*use || Uses(body)); }
     } solid;
-    solid.still = still;
+    solid.still = still, solid.use = &use, solid.d = data.get();
     if (without < data->ids.size())
         solid.without = data->ids[without];
     const JPH::BoxShape box(j(size * .5f), 0);

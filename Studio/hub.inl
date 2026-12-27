@@ -55,7 +55,7 @@
             const float shape = (b.x - a.x) / (b.y - a.y) * 150 / 264; // Of this place, compared with the picture.
             const float x = shape < 1 ? (1 - shape) / 2 : 0, y = shape > 1 ? (1 - 1 / shape) / 2 : 0;
             const bool below = bgfx::getCaps()->originBottomLeft;
-            d->AddImage(ImGui::toId(bgfx::getTexture(p.target), IMGUI_FLAGS_ALPHA_BLEND, 0), a, b, {x, below ? 1 - y : y}, {1 - x, below ? y : 1 - y});
+            d->AddImage(host::uiPicture(bgfx::getTexture(p.target)), a, b, {x, below ? 1 - y : y}, {1 - x, below ? y : 1 - y});
         } else
             blank(a, b, without, 0x6b7a8c);
         return &p;
@@ -364,13 +364,7 @@
         try {
             auto changed = Project::load(renameThis);
             changed.name = newTitle;
-            changed.save();
-            for (auto& r : recent)
-                if (r.folder == renameThis)
-                    r.name = newTitle;
-            writeRecent(recentFile, recent);
-            if (project && project->folder == changed.folder)
-                project->name = newTitle;
+            keepProject(changed);
             hubMessage.clear();
         } catch (const std::exception& e) {
             hubMessage = e.what();
@@ -378,14 +372,14 @@
         ui::CloseCurrentPopup();
     }
     // One picture to choose, with its name and a line of help.
-    bool card(const char* name, const char* help, bool chosen, float wide, std::function<Level()> make) {
+    bool card(const char* name, const char* help, bool chosen, float wide, std::function<Level()> make, std::string key = {}) {
         const float s = scaleFactor(), high = 148 * s, picture = 79 * s;
         const bool hit = ui::InvisibleButton(name, {wide, high}, ImGuiButtonFlags_EnableNav);
         const auto a = ui::GetItemRectMin(), b = ui::GetItemRectMax();
         auto* d = ui::GetWindowDrawList();
         d->AddRectFilled(a, b, ui::GetColorU32(rgb(0x10151c)), 4 * s);
         if (make)
-            levelPicture("template:" + std::string(name), std::move(make), a, {b.x, a.y + picture});
+            levelPicture(key.empty() ? "template:" + std::string(name) : key, std::move(make), a, {b.x, a.y + picture});
         else
             blank(a, {b.x, a.y + picture}, "plus", 0xa1afbf);
         d->AddRect(a, b, ui::GetColorU32(rgb(chosen ? 0x63e1cf : ui::IsItemHovered() ? 0x385566 : 0x34404e)), 4 * s, chosen ? 1.5f * s : 1);
@@ -393,13 +387,66 @@
         d->AddText(nullptr, ui::GetFontSize() * 11 / 13, {a.x + 11 * s, a.y + picture + 28 * s}, ui::GetColorU32(ImGuiCol_TextDisabled), help, nullptr, wide - 20 * s);
         return hit;
     }
+    std::vector<Project> ownTemplates;
+    std::string ownTemplate; // The name of the chosen one.
+    void readTemplates() {
+        ownTemplates.clear();
+        std::error_code none;
+        for (fs::directory_iterator it(templateFolder(), none), end; !none && it != end; it.increment(none))
+            try {
+                if (!projectFile(it->path()).empty())
+                    ownTemplates.push_back(Project::load(it->path()));
+            } catch (const std::exception& e) {
+                warn("studio", "Cannot use a template: {}", e.what());
+            }
+        std::ranges::sort(ownTemplates, {}, &Project::name);
+        if (std::ranges::find(ownTemplates, ownTemplate, &Project::name) == ownTemplates.end())
+            ownTemplate = ownTemplates.empty() ? "" : ownTemplates[0].name;
+    }
+    void templateCards(float wide, float gap) {
+        if (ownTemplates.empty())
+            return hint("No templates yet. Open a project, and select File > Save as template.");
+        const float s = scaleFactor(), one = std::floor((wide - 3 * gap - ui::GetStyle().ScrollbarSize) / 4);
+        std::optional<fs::path> gone;
+        ui::BeginChild("templates", {0, 148 * s * std::min(2.f, std::ceil(ownTemplates.size() / 4.f)) + gap}, ImGuiChildFlags_NavFlattened);
+        for (size_t i = 0; i < ownTemplates.size(); i++) {
+            auto& t = ownTemplates[i];
+            if (i % 4)
+                ui::SameLine(0, gap);
+            if (card(t.name.c_str(), "Right-click to delete it", ownTemplate == t.name, one, [file = t.folder / t.level] { return Level::load(file); }, t.folder.string()))
+                ownTemplate = t.name;
+            check.mark("template " + t.name);
+            ui::PushID(int(i));
+            ui::OpenPopupOnItemClick("template menu", ImGuiPopupFlags_MouseButtonRight);
+            if (Menu menu("template menu", Menu::Mouse); menu) {
+                if (ui::MenuItem("Delete"))
+                    gone = t.folder;
+                check.mark("delete template");
+                ui::SetItemTooltip("It goes to the Recycle Bin. Projects that began with it stay as they are");
+            }
+            ui::PopID();
+        }
+        ui::EndChild();
+        if (gone)
+            try {
+                recycle(*gone);
+                if (auto it = previews.find(gone->string()); it != previews.end()) {
+                    if (bgfx::isValid(it->second.target))
+                        bgfx::destroy(it->second.target);
+                    previews.erase(it);
+                }
+                readTemplates();
+            } catch (const std::exception& e) {
+                hubMessage = e.what();
+            }
+    }
     void newProject() {
         Dialog dialog("New project", strong, 640);
         if (!dialog)
             return;
         const float s = scaleFactor();
         if (ui::IsWindowAppearing())
-            ui::SetKeyboardFocusHere();
+            readTemplates(), ui::SetKeyboardFocusHere();
         field("Name", .17f);
         ui::InputText("##name", projectName, sizeof(projectName), ImGuiInputTextFlags_AutoSelectAll);
         field("Location", .17f);
@@ -415,12 +462,13 @@
         const float wide = ui::GetContentRegionAvail().x, gap = 8 * s;
         const auto p = ui::GetCursorScreenPos();
         ui::GetWindowDrawList()->AddRectFilled(p, {p.x + wide, p.y + ui::GetFrameHeight()}, ui::GetColorU32(ImGuiCol_FrameBg), 3 * s);
-        for (bool flat : {false, true}) {
-            if (flat)
+        const bool flatProject = projectKind == 1, own = projectKind == 2;
+        for (auto [kind, label, picture, mark] : {std::tuple{0, "3D game", "cube", "3d game"}, {1, "2D game", "sprite", "2d game"}, {2, "My templates", "folder", "my templates"}}) {
+            if (kind)
                 ui::SameLine(0, 0);
-            if (button(flat ? "2D game" : "3D game", flat ? "sprite" : "cube", flatProject == flat ? Look::On : Look::Flat, wide / 2 / s))
-                flatProject = flat;
-            check.mark(flat ? "2d game" : "3d game");
+            if (button(label, picture, projectKind == kind ? Look::On : Look::Flat, wide / 3 / s))
+                projectKind = kind;
+            check.mark(mark);
         }
         struct Choice {
             const char *name, *help, *mark;
@@ -439,7 +487,9 @@
                                 {"Tactical FPS", "Guards, rounds and a site", "fps template", 3, [] { return strike::harbor(); }}};
         int& chosen = flatProject ? flatTemplate : starterTemplate;
         ui::Dummy({0, 1});
-        for (auto& c : choices) {
+        if (own)
+            templateCards(wide, gap);
+        else for (auto& c : choices) {
             if (&c != &choices[0])
                 ui::SameLine(0, gap);
             if (card(c.name, c.help, chosen == c.value, std::floor((wide - gap * (choices.size() - 1)) / choices.size()), c.make))
@@ -461,22 +511,26 @@
         ui::PopClipRect();
         ui::SetItemTooltip("%s", creates.c_str());
         ui::SameLine();
-        switch (dialog.answers(*this, {{"Cancel", "cancel project"}, {"Create", "create project", Look::Primary}})) {
+        switch (dialog.answers(*this, {{"Cancel", "cancel project"}, {"Create", "create project", Look::Primary, own && ownTemplate.empty()}})) {
         case 0:
             ui::CloseCurrentPopup();
             break;
         case 1:
             try {
-                const fs::path start = flatProject && flatTemplate ? assets / "flat" / (flatTemplate == 1 ? "Platformer.level" : "Above.level") : fs::path();
-                auto created = createProject(target, projectName, !flatProject && starterTemplate == 1, assets, start);
-                if (flatProject && !flatTemplate)
-                    flatLevel(Plane::Side).save(created.folder / created.level);
-                if (!flatProject && starterTemplate == 3) {
-                    strike::harbor().save(created.folder / created.level);
-                    strike::Rules{}.save(created.folder);
+                if (own)
+                    copyProject(Project::load(templateFolder() / ownTemplate), target, projectName);
+                else {
+                    const fs::path start = flatProject && flatTemplate ? assets / "flat" / (flatTemplate == 1 ? "Platformer.level" : "Above.level") : fs::path();
+                    auto created = createProject(target, projectName, !flatProject && starterTemplate == 1, assets, start);
+                    if (flatProject && !flatTemplate)
+                        flatLevel(Plane::Side).save(created.folder / created.level);
+                    if (!flatProject && starterTemplate == 3) {
+                        strike::harbor().save(created.folder / created.level);
+                        strike::Rules{}.save(created.folder);
+                    }
+                    if (!flatProject && starterTemplate == 2)
+                        fluxRun().save(created.folder / created.level);
                 }
-                if (!flatProject && starterTemplate == 2)
-                    fluxRun().save(created.folder / created.level);
                 info("studio", "Created project {}", target.string());
                 ui::CloseCurrentPopup();
                 openProject(target);

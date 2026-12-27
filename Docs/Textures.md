@@ -6,6 +6,8 @@ Drop any picture or model into a project. AQUA makes smaller sizes of each pictu
 
 The prepared pictures are in the folder `Cache` beside `AQUA.exe`. You can delete it at any time: AQUA makes the files again. It never becomes larger than 2 GB. Then the files that nobody used for the longest time go. AQUA also leaves 1 GB of the disk free.
 
+It also has what AQUA made of your models, and a list of which files use others. A file that changed, moved or is damaged is read again. The files of the last program are not used after AQUA itself changed.
+
 An export puts the prepared pictures into the game, so a player never waits for them.
 
 Four pictures of 2048 x 2048 take 21 MB and not 85 MB. They load in 0.3 to 0.4 s the first time, and in about 0.03 s after that (i5-13400F).

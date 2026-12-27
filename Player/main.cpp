@@ -1,9 +1,6 @@
 // Runs a game's levels without Studio: with their physics and components. Studio's Export game copies this
 // program beside a "data.pack" (see engine::exportGame), and gives it the name of the game.
-#include "common.h"
-#include "bgfx_utils.h"
-#include "entry/input.h"
-#include "imgui/imgui.h"
+#include "../Runtime/host/ui.hpp"
 #include <dear-imgui/imgui_internal.h> // NavInitWindow
 #include <engine/addon.hpp>
 #include <engine/animation.hpp>
@@ -18,6 +15,7 @@
 #include <engine/voice.hpp>
 #include <engine/world.hpp>
 #include "../Runtime/host/entry_input.hpp"
+#include "../Runtime/host/course_hud.hpp"
 #include "../Runtime/host/film.hpp"
 #include "../Runtime/host/fonts.hpp"
 #include "../Runtime/host/graphics_api.hpp"
@@ -270,7 +268,7 @@ struct Filming : bgfx::CallbackI {
     void traceVargs(const char*, uint16_t, const char*, va_list) override {}
     void screenShot(const char*, uint32_t, uint32_t, uint32_t, bgfx::TextureFormat::Enum, const void*, uint32_t, bool) override {}
 };
-class Player : public entry::AppI {
+class Player : public host::App {
     std::optional<Lighting> gpu;
     std::optional<Jobs> jobs;
     Game game;
@@ -333,11 +331,11 @@ class Player : public entry::AppI {
     bool jump = false, paused = false, focused = false, locked = false, quit = false, automated = false, test = false, failed = false;
     int frame = 0;
     FixedClock<> clock;
-    FrameTime timer;
+    host::FrameClock timer;
     RawMouse mouse;
-    entry::MouseState pointer{};
+    host::MouseState pointer{};
     int32_t lastWheel = 0;
-    uint32_t width = 0, height = 0, debug = 0, flags = BGFX_RESET_VSYNC;
+    uint32_t width = 0, height = 0, flags = BGFX_RESET_VSYNC;
     Actions actions{defaults};
     fs::path controls; // The player's own keys. Not in the game's folder, which can be read-only.
     Settings settings;
@@ -353,7 +351,7 @@ class Player : public entry::AppI {
     std::optional<Match> match;       // With players at other computers.
     std::optional<MatchFinder> finder;
     std::vector<ScreenTouch> touches; // For the next step of a match.
-    char address[64]{};
+    char address[256]{};
     std::string ended;                // Why the match is over.
     bool joining = false, turnTo = false, together_ = false; // together_: its menu is open. turnTo: look where the own figure looks.
     double touchedAt = -100;
@@ -375,10 +373,9 @@ class Player : public entry::AppI {
     std::map<std::string, ImVec2> where; // The centre of each button, for --ui-test.
 
   public:
-    Player(const char* n, const char* d, const char* url) : AppI(n, d, url) {}
     void init(int32_t argc, const char* const* argv, uint32_t w, uint32_t h) override {
         nameProfileThread("Main");
-        Args args(argc, argv);
+        host::GraphicsArguments args(argc, argv);
         width = w, height = h;
         bool keeps = false;
         for (int i = 1; i < argc; i++) {
@@ -408,7 +405,7 @@ class Player : public entry::AppI {
             if (std::string(argv[i]) == "--trouble" && i + 2 < argc) // The part that gets lost, and seconds of delay.
                 trouble = {float(std::atof(argv[i + 1])), std::atof(argv[i + 2]), std::atof(argv[i + 2]) / 4};
             if (std::string(argv[i]) == "--size" && i + 2 < argc)
-                entry::setWindowSize(entry::kDefaultWindowHandle, uint32_t(std::atoi(argv[i + 1])), uint32_t(std::atoi(argv[i + 2])));
+                host::setWindowSize(uint32_t(std::atoi(argv[i + 1])), uint32_t(std::atoi(argv[i + 2])));
             if (std::string(argv[i]) == "--route" && i + 1 < argc) {
                 std::ifstream points(argv[i + 1]);
                 for (Vec3 p{}; points >> p.x >> p.z >> p.y;) // y: meters per second.
@@ -426,6 +423,7 @@ class Player : public entry::AppI {
             auto folder = _wgetenv(L"APPDATA");
             controls = automated || !folder ? fs::path("Controls.txt") : fs::path(folder) / game.name / "Controls.txt";
             settings.speak = !automated && !test && readsScreen(); // Until the player chooses.
+            settings.load(data / "Settings.txt"); // What the maker of the game chose for new players.
             settings.load(controls.parent_path() / "Settings.txt");
             if (game.mods)
                 openMods();
@@ -433,23 +431,23 @@ class Player : public entry::AppI {
             missing = std::current_exception();
         }
         bgfx::Init init;
-        init.type = args.m_type == bgfx::RendererType::Count ? graphicsApis[settings.api].second : args.m_type;
+        init.type = args.api == bgfx::RendererType::Count ? graphicsApis[settings.api].second : args.api;
         init.callback = &graphicsCallback();
         if (filming)
             init.type = bgfx::RendererType::Direct3D11, init.callback = &*filming, init.swapChain.formatColor = bgfx::TextureFormat::RGBA8; // bgfx swaps red and blue of any window that it captures.
-        init.vendorId = args.m_pciId;
-        init.swapChain.nwh = entry::getNativeWindowHandle(entry::kDefaultWindowHandle);
+        init.vendorId = args.vendor;
+        init.swapChain.nwh = host::window();
         init.swapChain.width = w;
         init.swapChain.height = h;
         init.reset = flags;
         if (!bgfx::init(init)) // It uses another API when the computer does not have this one.
             std::abort();
-        imguiCreate();
+        host::uiCreate();
         addWindowsLetters(ui::GetIO().Fonts->Fonts[0], ui::GetIO().Fonts->Sources[0].SizePixels);
         attempt([&] {
             if (missing)
                 std::rethrow_exception(missing);
-            entry::setWindowTitle(entry::kDefaultWindowHandle, game.name.c_str());
+            host::setWindowTitle(game.name.c_str());
             for (auto& problem : scriptProblems())
                 error("player", "{}", problem);
             for (auto& note : notes)
@@ -463,13 +461,13 @@ class Player : public entry::AppI {
             }
             jobs.emplace();
             gpu.emplace(data / "shaders");
-            auto window = HWND(entry::getNativeWindowHandle(entry::kDefaultWindowHandle));
+            auto window = HWND(host::window());
             if (auto icon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1)))
                 for (WPARAM size : {ICON_BIG, ICON_SMALL})
                     PostMessageW(window, WM_SETICON, size, LPARAM(icon));
             apply();
             if (settings.full && !automated)
-                entry::toggleFullscreen(entry::kDefaultWindowHandle);
+                host::toggleFullscreen();
             if (!automated || keeps)
                 for (int n = 1; n <= slots; n++) { // The one that was played last.
                     std::error_code none;
@@ -788,7 +786,11 @@ class Player : public entry::AppI {
         if (fs::path(p.level).filename() != p.level)
             throw std::runtime_error("Not a level of this game: " + p.level);
         auto next = Level::load(here() / "data" / p.level);
-        playerStart(next);
+        const auto start = playerStart(next);
+        if (Course::in(next)) { // A time trial has no saved half. It begins again.
+            levelFile = p.level, left = p.left;
+            return enter(std::move(next), start->position, start->yaw, p.kept);
+        }
         p = fit(next, std::move(p));
         addCopies(next, p);
         levelFile = p.level, left = p.left;
@@ -806,7 +808,41 @@ class Player : public entry::AppI {
             warn("player", "{}", notSaved);
         }
     }
+    // --- A time trial. The menu of the game is its pause.
+    std::optional<Progress> courseKept; // The level as it was at the last checkpoint.
+    std::map<std::string, float> bests; // Seconds, by level, since the game began.
+    void courseFrame() {
+        auto* run = parts->course();
+        if (!run)
+            return;
+        if (std::exchange(run->saves, false))
+            courseKept = progressNow();
+        if (run->state == Course::State::Finished)
+            if (auto [it, first] = bests.try_emplace(levelFile, run->elapsed); !first)
+                it->second = std::min(it->second, run->elapsed);
+        if (!paused && actions.pressed("reload"))
+            anew();
+        else if (!paused && actions.pressed("crouch") && run->canResume() && courseKept) {
+            const Course was = *run;
+            const Progress p = *courseKept;
+            auto next = Level::load(here() / "data" / levelFile);
+            playerStart(next), addCopies(next, p);
+            enter(std::move(next), was.checkpoint.spawn, 0, p.kept, &p);
+            *parts->course() = was, parts->course()->resume(level, *physics), courseKept = p;
+        }
+    }
+    void anew() { // This level, from its start.
+        auto next = Level::load(here() / "data" / levelFile);
+        playerStart(next); // Hides the marks.
+        auto kept = came.kept;
+        for (auto [name, value] : levelSettings())
+            kept.erase(name); // They are of the player, not of the level.
+        enter(std::move(next), came.feet, came.yaw, std::move(kept));
+        body->place(home = physics->standing(came.feet));
+        saveProgress();
+    }
     void enter(Level next, Vec3 feet, float look, std::map<std::string, float> kept, const Progress* from = nullptr) {
+        courseKept.reset();
         body.reset();
         regions.reset();
         sounds.reset();
@@ -867,7 +903,7 @@ class Player : public entry::AppI {
         unsavedSettings |= changes;
         if (changes)
             apply();
-        if (unsavedSettings && !pointer.m_buttons[entry::MouseButton::Left]) // Not at each move of the mouse.
+        if (unsavedSettings && !pointer.buttons[host::MouseButton::Left]) // Not at each move of the mouse.
             unsavedSettings = false, settings.save(controls.parent_path() / "Settings.txt");
     }
     PadRumble motors;
@@ -898,17 +934,7 @@ class Player : public entry::AppI {
         switch (parts->asked()) {
         case Components::Ask::New: again = true; return;
         case Components::Ask::Quit: saveProgress(), quit = true; return;
-        case Components::Ask::Again: {
-            auto next = Level::load(here() / "data" / levelFile);
-            playerStart(next); // Hides the marks.
-            auto kept = came.kept;
-            for (auto [name, value] : levelSettings())
-                kept.erase(name); // They are of the player, not of the level.
-            enter(std::move(next), came.feet, came.yaw, std::move(kept));
-            body->place(home = physics->standing(came.feet));
-            saveProgress();
-            return;
-        }
+        case Components::Ask::Again: anew(); return;
         default: break;
         }
         if (!parts->leaving())
@@ -941,8 +967,8 @@ class Player : public entry::AppI {
             if (automated)
                 std::ofstream("player-error.txt") << e.what();
             else {
-                entry::setMouseLock(entry::kDefaultWindowHandle, false);
-                MessageBoxA(HWND(entry::getNativeWindowHandle(entry::kDefaultWindowHandle)), e.what(), title, MB_ICONERROR);
+                host::lockMouse(false);
+                MessageBoxA(HWND(host::window()), e.what(), title, MB_ICONERROR);
             }
         }
     }
@@ -1100,6 +1126,8 @@ class Player : public entry::AppI {
         return m;
     }
     void step(float dt) {
+        if (auto* run = parts->course(); run && (run->over() || run->saves)) // courseFrame() goes on.
+            return;
         auto extra = keyNames();
         if (playedAt < played.moments.size()) {
             PlayTurn turn{.who = {played.moments[playedAt]}};
@@ -1296,7 +1324,7 @@ class Player : public entry::AppI {
             settings.sync = !settings.sync;
         if (button(settings.full ? "Full screen: On" : "Full screen: Off", "Full")) {
             settings.full = !settings.full;
-            entry::toggleFullscreen(entry::kDefaultWindowHandle);
+            host::toggleFullscreen();
         }
         for (auto [name, value] : levelSettings())
             if (parts->kept().contains(name))
@@ -1531,7 +1559,7 @@ class Player : public entry::AppI {
             int gone = 0;
             for (auto& s : byHand) {
                 if (bgfx::isValid(s.picture))
-                    ui::Image(ImGui::toId(s.picture, 0, 0), {160 * settings.text, 160 * settings.text * s.high / s.wide}), ui::SameLine();
+                    ui::Image(host::uiPicture(s.picture, false), {160 * settings.text, 160 * settings.text * s.high / s.wide}), ui::SameLine();
                 ui::BeginGroup();
                 if (button(s.text.c_str(), std::format("Save {}", s.n).c_str(), 212))
                     fromHand = s.n;
@@ -1582,6 +1610,8 @@ class Player : public entry::AppI {
         if (!game.mods)
             for (auto& note : notes)
                 tell(note);
+        if (!game.version.empty())
+            ui::TextDisabled("%s %s", said("Version").c_str(), game.version.c_str());
         ui::End();
     }
     bool update() override {
@@ -1594,7 +1624,7 @@ class Player : public entry::AppI {
         return s->gpuTimerFreq > 0 ? double(s->gpuTimeEnd - s->gpuTimeBegin) * 1000 / double(s->gpuTimerFreq) : 0;
     }
     bool play() {
-        if (failed || quit || entry::processEvents(width, height, debug, flags, &pointer))
+        if (failed || quit || host::processEvents(width, height, flags, &pointer))
             return false;
         if (std::exchange(again, false)) {
             begin({}, std::exchange(beginIn, "game.level"));
@@ -1605,7 +1635,7 @@ class Player : public entry::AppI {
         if (int n = std::exchange(fromHand, 0))
             playByHand(n);
         timer.frame();
-        float dt = posesAt || filming ? 1 / 60.f : std::min(.1f, bx::toSeconds<float>(timer.getDeltaTime()));
+        float dt = posesAt || filming ? 1 / 60.f : std::min(.1f, float(timer.delta()));
         const auto began = std::chrono::steady_clock::now();
         const size_t waits = gpu->poll();
         loading &= waits > 0, toLoad = std::max(toLoad, waits);
@@ -1613,14 +1643,14 @@ class Player : public entry::AppI {
         if (match)
             followMatch();
         if (test && ready) { // Forward from the start, then the menu, a new key for Forward, on with that key, a new game, the settings, and another saved game and back.
-            inputSetKeyState(entry::Key::KeyW, 0, frame >= 30 && frame < 90);
-            inputSetKeyState(entry::Key::Esc, 0, frame == 150 || frame == 230 || frame == 350 || frame == 430 || frame == 620 || frame == 710 || frame == 770 || frame == 900);
-            inputSetKeyState(entry::Key::KeyI, 0, frame == 210 || (frame >= 240 && frame < 350) || (frame >= 402 && frame < 425) || (frame >= 540 && frame < 600) || (frame >= 780 && frame < 870));
-            pointer.m_buttons[entry::MouseButton::Left] = false;
+            host::setKey(host::Key::KeyW, 0, frame >= 30 && frame < 90);
+            host::setKey(host::Key::Esc, 0, frame == 150 || frame == 230 || frame == 350 || frame == 430 || frame == 620 || frame == 710 || frame == 770 || frame == 900);
+            host::setKey(host::Key::KeyI, 0, frame == 210 || (frame >= 240 && frame < 350) || (frame >= 402 && frame < 425) || (frame >= 540 && frame < 600) || (frame >= 780 && frame < 870));
+            pointer.buttons[host::MouseButton::Left] = false;
             for (auto [at, name] : {std::pair{170, "Controls"}, {190, "Forward"}, {220, "Close controls"}, {360, "New game"}, {372, "Begin again"}, {440, "Settings"}, {446, "Sound"}, {451, "Quality"}, {456, "Sync"}, {461, "Textures"}, {466, "Graphics"}, {472, "bloom"}, {477, "API"}, {482, "Close graphics"}, {488, "Music"}, {493, "Close settings"}, {500, "Saved games"}, {512, "Saved game 2"}, {630, "Saved games"}, {642, "Saved game 1"}, {720, "Saved games"}, {730, "Save this place"}, {910, "Saved games"}, {920, "Save 1"}})
                 if (frame >= at && frame < at + 5 && where.contains(name)) {
-                    pointer.m_mx = int32_t(where[name].x), pointer.m_my = int32_t(where[name].y);
-                    pointer.m_buttons[entry::MouseButton::Left] = frame == at + 2 || frame == at + 3;
+                    pointer.x = int32_t(where[name].x), pointer.y = int32_t(where[name].y);
+                    pointer.buttons[host::MouseButton::Left] = frame == at + 2 || frame == at + 3;
                 }
             if (frame % 20 == 0)
                 std::ofstream("levels.log", std::ios::app) << frame << " " << body->feet().x << " " << body->feet().y << " " << body->feet().z << " " << yaw << " "
@@ -1631,14 +1661,14 @@ class Player : public entry::AppI {
         }
         if (!presses.empty() && ready) {
             const int at = (frame - 30) / 20, part = (frame - 30) % 20;
-            using K = entry::Key;
+            using K = host::Key;
             const std::pair<const char*, K::Enum> keys[]{{"Tab", K::Tab}, {"Up", K::Up}, {"Down", K::Down}, {"Left", K::Left}, {"Right", K::Right}, {"Enter", K::Return}, {"Esc", K::Esc}, {"E", K::KeyE}, {"F2", K::F2}};
             for (auto [name, key] : keys)
-                inputSetKeyState(key, 0, frame >= 30 && at < int(presses.size()) && part < 5 && presses[at] == name);
-            pointer.m_buttons[entry::MouseButton::Left] = false;
+                host::setKey(key, 0, frame >= 30 && at < int(presses.size()) && part < 5 && presses[at] == name);
+            pointer.buttons[host::MouseButton::Left] = false;
             float x, y;
             if (frame >= 30 && at < int(presses.size()) && sscanf(presses[at].c_str(), "%f,%f", &x, &y) == 2)
-                pointer.m_mx = int32_t(x * width), pointer.m_my = int32_t(y * height), pointer.m_buttons[entry::MouseButton::Left] = part >= 3 && part < 8;
+                pointer.x = int32_t(x * width), pointer.y = int32_t(y * height), pointer.buttons[host::MouseButton::Left] = part >= 3 && part < 8;
         }
         frame += ready;
         const auto others = partnersOf(level);
@@ -1648,20 +1678,20 @@ class Player : public entry::AppI {
                 latched[a] ^= actions.pressed(a);
         if (parts && others && !match)
             parts->partners(automated || !focused || paused ? Partners{} : together);
-        bool front = GetForegroundWindow() == HWND(entry::getNativeWindowHandle(entry::kDefaultWindowHandle));
+        bool front = GetForegroundWindow() == HWND(host::window());
         if (std::exchange(focused, front) && !front && !test && !automated)
             paused = true;
         bool screenClosed = false;
-        const int32_t wheel = pointer.m_mz - std::exchange(lastWheel, pointer.m_mz);
+        const int32_t wheel = pointer.wheel - std::exchange(lastWheel, pointer.wheel);
         if (ready && !paused) {
             auto edge = [&](const char* name, float& before) {
                 const float now = actions.value(name) > .5f ? 1.f : actions.value(name) < -.5f ? -1.f : 0.f;
                 return now != std::exchange(before, now) ? int(now) : 0;
             };
-            ScreenInput in{float(pointer.m_mx), float(pointer.m_my), pointer.m_buttons[entry::MouseButton::Left] != 0};
+            ScreenInput in{float(pointer.x), float(pointer.y), pointer.buttons[host::MouseButton::Left] != 0};
             in.wheel = float(wheel);
             in.along = -edge("ahead", along), in.across = edge("side", across);
-            while (auto* letter = inputGetChar())
+            while (auto* letter = host::nextLetter())
                 in.typed.append(reinterpret_cast<const char*>(letter), strnlen(reinterpret_cast<const char*>(letter), 4));
             const bool typing = screens.typing();
             if (typing)
@@ -1697,12 +1727,12 @@ class Player : public entry::AppI {
             saved();
         wasPaused = paused;
         if (bool lock = focused && !flatly && (!paused || photo) && !test && !screens.menu(); lock != locked)
-            entry::setMouseLock(entry::kDefaultWindowHandle, locked = lock);
+            host::lockMouse(locked = lock);
         auto turn = mouse.moved();
         keepPhoto();
         if (photo && !menuHeld)
             photoFrame(dt, turn, float(wheel), actions.pressed("attack") || actions.pressed("accept"));
-        menuHeld = photo && pointer.m_buttons[entry::MouseButton::Left] && menuHeld;
+        menuHeld = photo && pointer.buttons[host::MouseButton::Left] && menuHeld;
         if (ready && (!paused || match) && !joining) {
             if (!parts->film() && !screens.menu() && !paused) {
                 if (locked && !automated) // A test must not feel the real mouse.
@@ -1722,6 +1752,7 @@ class Player : public entry::AppI {
             unsaved += dt;
             followSliders();
             if (!match && !film) { // A recording ends where the level does.
+                courseFrame();
                 follow();
                 if (regions->update(body->feet()))
                     gpu->request(level, *jobs);
@@ -1736,6 +1767,8 @@ class Player : public entry::AppI {
         const float aspect = partAspect(&*parts, float(width) / height);
         const bool filmsNow = film && filmPictures;
         filmsNow ? void(places = take.poses) : physics->matrices(places);
+        if (auto* run = parts->course(); run && !filmsNow)
+            run->pose(level, places);
         guessAhead(dt);
         const auto guest = guestEye();
         const Camera camera = photo ? photoCamera() : guest ? *guest : filmsNow ? filmFrame.camera.value_or(take.eye) : *parts->view(&*body, yaw, pitch, settings.view, aspect);
@@ -1752,13 +1785,19 @@ class Player : public entry::AppI {
         if (const int now = filmsNow ? filmFrame.shot : parts->film() ? parts->film()->shot : -1; now != std::exchange(shotSeen, now))
             gpu->cut();
         renderAll(*gpu, photo ? nullptr : &*parts, shown ? *shown : level, places, camera, uint16_t(width), uint16_t(height), look());
-        taken &= pointer.m_buttons[entry::MouseButton::Left] != 0;
-        imguiBeginFrame(pointer.m_mx, pointer.m_my, paused && !taken && pointer.m_buttons[entry::MouseButton::Left] ? IMGUI_MBUT_LEFT : 0, pointer.m_mz, uint16_t(width),
-                        uint16_t(height));
+        taken &= pointer.buttons[host::MouseButton::Left] != 0;
+        auto forMenu = pointer;
+        forMenu.buttons[host::MouseButton::Left] &= paused && !taken;
+        forMenu.buttons[host::MouseButton::Right] = forMenu.buttons[host::MouseButton::Middle] = 0;
+        host::uiBegin(forMenu, width, height);
         if ((!ready && !covered) || joining)
             ui::GetForegroundDrawList()->AddText({24, height - 40.f}, IM_COL32(255, 255, 255, 220), joining ? "Joining..." : "Loading...");
         if (!photo && !(filmsNow && filmFrame.camera))
             drawInterface(*ui::GetBackgroundDrawList(), shapes, *gpu, 0, 0, settings.text);
+        if (auto* run = parts->course(); run && !photo && !filming)
+            drawCourse(ui::GetBackgroundDrawList(), *run, level,
+                       {"TIME TRIAL", game.name, actions.label("reload"), actions.label("crouch"), actions.label("ahead", 1) + ", " + actions.label("side", -1) + ", " + actions.label("ahead", -1) + ", " + actions.label("side", 1), "", bests.contains(levelFile) ? bests.at(levelFile) : 0, paused},
+                       length(flat(physics->velocity(run->player))), float(width), float(height), std::clamp(std::min(width / 1152.f, height / 648.f), .65f, 2.f) * settings.text);
         if (parts->film() && !photo)
             drawFilm(*ui::GetBackgroundDrawList(), *parts->film(), 0, 0, float(width), float(height), filming ? "" : "Skip: " + actions.label("jump", 1), settings.text * settings.captions, settings.plate);
         if (filmsNow)
@@ -1770,14 +1809,14 @@ class Player : public entry::AppI {
         else if (paused)
             menu();
         speak(ready);
-        imguiEndFrame();
+        host::uiEnd();
         const float spent = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - began).count();
         if (filming && ready && filmWaits)
             filming->sound(*sounds, 1, false);
         else if (filming && ready) {
             if (!std::exchange(filmed, true)) { // Not with flags: processEvents only looks at them when there is an event.
                 bgfx::SwapChain same;
-                same.nwh = entry::getNativeWindowHandle(entry::kDefaultWindowHandle), same.width = width, same.height = height, same.formatColor = bgfx::TextureFormat::RGBA8;
+                same.nwh = host::window(), same.width = width, same.height = height, same.formatColor = bgfx::TextureFormat::RGBA8;
                 bgfx::reset(BGFX_RESET_CAPTURE, &same);
             }
             filming->sound(*sounds, film ? std::max(filmSpeed, 0.f) : 1);
@@ -1806,11 +1845,11 @@ class Player : public entry::AppI {
         sounds.reset();
         parts.reset();
         physics.reset();
-        imguiDestroy();
+        host::uiDestroy();
         gpu.reset();
         jobs.reset();
         bgfx::shutdown();
         return failed;
     }
 };
-ENTRY_IMPLEMENT_MAIN(Player, "Player", "Runs an exported level", "");
+int main(int argc, char** argv) { return host::run<Player>(argc, argv, "Player"); }

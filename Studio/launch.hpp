@@ -253,7 +253,7 @@ inline void buildAlone() {
                         it.disable_recursion_pending();
                     else if (it->path().extension() == ".level") {
                         const auto level = it->path().lexically_relative(project.folder);
-                        if (auto marks = engine::Level::load(it->path()); !engine::playerStart(marks))
+                        if (auto marks = engine::Level::load(it->path()); !engine::playerStart(marks) || engine::Course::in(marks))
                             continue;
                         fs::create_directories(folder);
                         try {
@@ -276,7 +276,7 @@ inline void buildAlone() {
                     engine::exportMod(std::move(level), first, mod, project.folder / "Replace", out);
                     return std::vector<engine::ProjectProblem>{};
                 }
-                game.mods = project.mods;
+                game.mods = project.mods, game.version = project.version, game.first = project.first;
                 if (fs::exists(project.folder / "Icon.png"))
                     game.icon = project.folder / "Icon.png";
                 const auto start = engine::playerStart(level); // checkProject was sure that there is one.

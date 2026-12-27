@@ -133,7 +133,7 @@ struct Tests { // The parts share one renderer, because starting it is slow.
         return p;
     }
     void firstRenderer(), shadowCasters(), crystal(), beaconMaps(), lampShadows(), plantShadows(), grading(), water(), flatLamp();
-    void weather(), clouds(), deepClouds(), particles(), frameGraph(), culling(), wall(), hills(), character(), shadowEnd(), corners(), mirror();
+    void weather(), clouds(), deepClouds(), cloudsInMirror(), particles(), frameGraph(), culling(), wall(), hills(), character(), faces(), shadowEnd(), corners(), mirror();
     void voxels(), showroom(), graphics(), materials(), surfaces(), bounces(), manyLamps(), rebuilt(), cardParticles(), steady();
     void contactShadows(), shinyFloor(), mist(), sight(), glass(), shadedSmoke(), redLight(), drawing(), fringes(), underwater(), plants(), cutOut();
     void loading(), terrain(), largeLand(), layers(), sharpness(), outline();
@@ -562,6 +562,35 @@ void Tests::deepClouds() {
     CHECK(other(clear, toward(away, {.clouds = .5f})) == 0);
     light.graphics({});
 }
+// The sky in a mirror is the sky that one sees in that direction, only turned around. Also its clouds.
+void Tests::cloudsInMirror() {
+    begin(3, .4f, false), stage.zenith = stage.horizon = 0x305080, stage.sun = {0, .5f, 1};
+    const Air air{.clouds = .6f};
+    put({0, 2, 4}, {40, 40, .1f}, 0u).transform.rotation.y = pi;
+    stage.objects.back().components = {{.type = "Monitor", .values = {{"kind", 1}, {"pixels", 2048}}}};
+    look = {.eye = {0, 2, 0}, .target = {0, 4, 4}, .fov = 60};
+    Physics physics(stage);
+    Components parts(physics);
+    light.prepare(stage, jobs), light.air(air), light.meshes(parts.meshes());
+    uint16_t view = 10;
+    const auto poses = stage.matrices();
+    for (auto& s : parts.screens(look, 1))
+        view = light.monitor(s.image, stage, poses, s.camera, s.width, s.height, post, view);
+    light.render(stage, poses, look, sizePx, sizePx, post, view, target.buffer.idx);
+    const auto mirrored = target.read();
+    light.meshes({}), stage.objects.clear();
+    look = {.eye = {0, 2, 7.9f}, .target = {0, 4, 3.9f}, .fov = 60}; // From behind the mirror, whose front is at 3.95.
+    const auto direct = under(air), clear = under({});
+    int clouds = 0, off = 0;
+    for (int y = 0; y < sizePx; y++)
+        for (int x = 0; x < sizePx; x++) {
+            const size_t here = size_t(y * sizePx + x) * 4, there = size_t(y * sizePx + sizePx - 1 - x) * 4;
+            if (std::abs(direct[there] - clear[there]) > 25)
+                clouds++, off += std::abs(direct[there] - mirrored[here]) > 25;
+        }
+    print("clouds in a mirror: pixels/different", clouds, off);
+    CHECK(clouds > 2000 && off < clouds / 20);
+}
 void Tests::particles() {
     beginDark(), stage.zenith = stage.horizon = 0x8090a0;
     put({}, {60, .2f, 60}, 0xffffff);
@@ -724,11 +753,37 @@ void Tests::wall() {
     const auto picture = drawn();
     print("objects behind a wall/all", stats.hidden, all.objects);
     CHECK(picture == reference && !all.hidden && stats.hidden > 10 && stats.objects + stats.hidden == all.objects);
+    // The same wall with 19,200 triangles. Its middle hides them, and most of their shadows would fall behind it too.
+    std::vector<LitVertex> fine, whole = readModel("@box");
+    for (size_t i = 0; i < whole.size(); i += 3)
+        for (int y = 0; y < 40; y++)
+            for (int x = 0; x < 2 * y + 1; x++) {
+                auto at = [&](int row, int along) { // A point of the triangle that is cut into 40 rows.
+                    LitVertex v = whole[i];
+                    v.pos = whole[i].pos + (whole[i + 1].pos - whole[i].pos) * (float(row - along) / 40) + (whole[i + 2].pos - whole[i].pos) * (float(along) / 40);
+                    return v;
+                };
+                const int a = x / 2;
+                if (x % 2)
+                    fine.insert(fine.end(), {at(y, a), at(y + 1, a + 1), at(y, a + 1)});
+                else
+                    fine.insert(fine.end(), {at(y, a), at(y + 1, a), at(y + 1, a + 1)});
+            }
+    light.setMesh("@wall", fine, true);
+    stage.objects[0].model = "@wall", stage.sun = unit(Vec3{.2f, 1, -.1f});
+    put({0, -2.6f, 0}, {40, .1f, 40}, 0xffffff);
+    light.occlusion(false);
+    const auto bare = drawn();
+    const auto shadows = stats.shadows;
+    light.occlusion(true);
+    const auto hiding = drawn();
+    print("behind a wall of", fine.size() / 3, "triangles", stats.hidden, "shadows less", stats.shadows, "pixels that changed", changed(bare, hiding));
+    CHECK(hiding == bare && !shadows && stats.hidden > 10 && stats.shadows > 10);
 }
 // Hills hide objects, plants, characters and their own far parts, and not one other pixel changes. Also with the eye close to
 // the ground, under it, or next to the field.
 void Tests::hills() {
-    stage = {}, stage.shadows = false;
+    stage = {};
     auto field = std::make_shared<Terrain>(128, 200.f);
     field->hills(5, 45, 60);
     field->kinds = {{1, 3}};
@@ -738,7 +793,7 @@ void Tests::hills() {
     for (int i = -1; i < 200; i++) { // The first one is only for the plants.
         const float x = float(i % 20) * 9 - 86, z = float(i / 20) * 18 - 81;
         auto& ball = put({x, field->height(x, z) * 1.2f + 3, z}, {1, 1, 1}, 0xffffff);
-        ball.model = "@fine", ball.cast = false, ball.visible = i >= 0;
+        ball.model = "@fine", ball.visible = i >= 0;
     }
     stage.objects[1].transform.position = {};
     light.setMesh("@fine", fineBall());
@@ -747,20 +802,23 @@ void Tests::hills() {
     for (size_t i = 2; i < stage.objects.size(); i += 8)
         stage.objects[i].model = "@moving";
     const auto place = stage.matrices()[0];
-    uint32_t most = 0;
-    for (int n = 0; n < 24; n++) {
-        const float a = n * 2.4f, r = n % 6 == 5 ? 130.f : float(n * 4), x = std::cos(a) * r, z = std::sin(a) * r;
+    uint32_t most = 0, beside = 0, shadows = 0;
+    for (int n = 0; n < 40; n++) {
+        stage.shadows = n % 2;
+        const float a = n * 2.4f, r = n >= 24 ? 125.f + float(n % 5) * 12 : n % 6 == 5 ? 130.f : float(n * 4), x = std::cos(a) * r, z = std::sin(a) * r;
         auto on = bx::mul(bx::Vec3{x, field->height(x, z) + (n % 6 == 4 ? -1.f : n % 2 ? .5f : 6.f), z}, place.m);
         look = {.eye = {on.x, on.y, on.z}}, look.target = look.eye + Vec3{std::cos(a * 3), n % 3 * -.1f, std::sin(a * 3)};
+        if (n >= 24) // From beside the field, over its edge, at the hills.
+            look.eye.y += float(n % 4) * 14, look.target = {0, 10, 0};
         light.occlusion(false);
         const auto all = drawn();
         CHECK(!stats.hidden);
         light.occlusion(true);
         CHECK(drawn() == all);
-        most = std::max(most, stats.hidden);
+        (n < 24 ? most : beside) = std::max(n < 24 ? most : beside, stats.hidden), shadows = std::max(shadows, stats.shadows);
     }
-    print("behind hills", most);
-    CHECK(most > 30);
+    print("behind hills", most, "from beside the field", beside, "shadows less", shadows);
+    CHECK(most > 30 && beside > 30 && shadows > 0);
 }
 // A character that the GPU bends looks like one that the CPU bends, also its shadow.
 void Tests::character() {
@@ -815,6 +873,62 @@ void Tests::character() {
     CHECK(fewer * 2 < stats.triangles && changed(away, whole) < 8);
     begin(0, 0), light.prepare(stage, jobs);
     CHECK(!light.hasSkin(parts[0].first));
+    releaseImports();
+}
+// The shapes of a face look the same from the graphics card, cost it less time, and are gone when their amount is 0.
+void Tests::faces() {
+    const auto file = asset("face.glb");
+    stage = {}, stage.sun = {.3f, .5f, -.8f}, look = {.target = {}};
+    appendObjects(stage, importGltf(file));
+    light.prepare(stage, jobs);
+    auto rig = Rig::load(file);
+    const auto nodes = rig->solve();
+    light.detail(0);
+    std::vector<std::pair<std::string, std::string>> parts; // Model and key.
+    Vec3 low{9, 9, 9}, high = low * -1.f;
+    std::vector<LitVertex> moved;
+    for (auto& o : stage.objects)
+        if (isRigModel(o.model)) {
+            parts.push_back({o.model, "@face " + o.model}), o.model = parts.back().second;
+            deform(RigSkin::load(parts.back().first), nodes, moved), light.updateMesh(o.model, moved);
+            for (auto& v : moved)
+                low = {std::min(low.x, v.pos.x), std::min(low.y, v.pos.y), std::min(low.z, v.pos.z)}, high = {std::max(high.x, v.pos.x), std::max(high.y, v.pos.y), std::max(high.z, v.pos.z)};
+        }
+    CHECK(parts.size() == 3);
+    look.target = (low + high) * .5f, look.eye = look.target + Vec3{.2f, .1f, -1} * (1.1f * length(high - low));
+    const auto rest = drawn();
+    const std::vector<float> none{0, 0, 0}, talks{.7f, 1, .5f};
+    std::vector<Lighting::MeshInfo> boxes;
+    for (auto& [model, key] : parts)
+        deform(RigSkin::load(model), nodes, moved, talks), light.updateMesh(key, moved), boxes.push_back(*light.mesh(key));
+    const auto bent = drawn();
+    for (auto& [model, key] : parts)
+        light.setSkin(model, RigSkin::load(model)), light.poseMesh(key, model, skinBones(RigSkin::load(model), nodes), talks);
+    for (size_t i = 0; i < parts.size(); i++)
+        for (auto axis : {&Vec3::x, &Vec3::y, &Vec3::z}) {
+            auto now = *light.mesh(parts[i].second);
+            CHECK(now.center.*axis + now.extent.*axis > boxes[i].center.*axis + boxes[i].extent.*axis - 1e-4f && now.center.*axis - now.extent.*axis < boxes[i].center.*axis - boxes[i].extent.*axis + 1e-4f);
+        }
+    const auto posed = drawn();
+    // The same work on both sides, 200 times.
+    std::vector<std::pair<RigSkin, std::vector<Matrix>>> skins;
+    for (auto& [model, key] : parts)
+        skins.push_back({RigSkin::load(model), {}}), skins.back().second = skinBones(skins.back().first, nodes);
+    auto time = [](auto work) {
+        const auto from = std::chrono::steady_clock::now();
+        for (int i = 0; i < 200; i++)
+            work();
+        return std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - from).count() / 200;
+    };
+    const double card = time([&] { for (size_t i = 0; i < parts.size(); i++) light.poseMesh(parts[i].second, parts[i].first, skins[i].second, talks); });
+    const double cpu = time([&] { for (auto& s : skins) deform(s.first, nodes, moved, talks); });
+    for (size_t i = 0; i < parts.size(); i++)
+        light.poseMesh(parts[i].second, parts[i].first, skins[i].second, none);
+    const auto calm = drawn();
+    print("face in rest/CPU to GPU/calm again", changed(rest, bent), changed(bent, posed), changed(rest, calm), "microseconds CPU/GPU", cpu, card);
+    CHECK(changed(rest, bent) > 100 && changed(bent, posed) <= 3 && changed(rest, calm) <= 3 && card < cpu);
+    light.detail(1);
+    begin(0, 0), light.prepare(stage, jobs);
     releaseImports();
 }
 // The roof shades all of the ground up to 14 m. There the light comes back over some rows, not in one.
@@ -1119,6 +1233,14 @@ void Tests::bounces() {
     const double reds = mean(red, sizePx * 2 / 5, sizePx * 3 / 5, 0), greens = mean(red, sizePx * 2 / 5, sizePx * 3 / 5, 1);
     print("red light on the white wall", reds, greens);
     CHECK(reds > 40 && reds > 2 * greens);
+    // A wall of 2 cm across the room, not in the middle between two points of the light: beyond it stays dark, also where the floor meets it.
+    put({.3f, 1.5f, 0}, {.02f, 3, 4}, 0xffffffu);
+    look = {.eye = {1.8f, 2, 0}, .target = {.3f, .2f, 0}, .fov = 80};
+    const auto beside = lit();
+    look = {.eye = {-1.2f, 2, 0}, .target = {.3f, .2f, 0}, .fov = 80};
+    const auto within = shot();
+    print("beside a thin wall in the dark/in the light", mean(beside, 0, sizePx, 0), mean(within, 0, sizePx, 0));
+    CHECK(mean(beside, 0, sizePx, 0) < 2 && mean(within, 0, sizePx, 0) > 40);
 }
 void Tests::manyLamps() {
     begin(0, 0), look = {.eye = {0, 45, 0}, .up = {0, 0, 1}};
@@ -1411,6 +1533,18 @@ void Tests::redLight() {
     auto isRed = [](const Picture& p) { return pixel(p, .5f, 0) > pixel(p, .5f, 1) + 60; };
     print("light through red glass, red/green", pixel(redLight, .5f, 0), pixel(redLight, .5f, 1), "beside it", pixel(redLight, -.5f, 0), pixel(redLight, -.5f, 1), "without", pixel(noLight, .5f, 1));
     CHECK(isRed(redLight) && std::abs(pixel(redLight, -.5f, 0) - pixel(redLight, -.5f, 1)) < 8 && std::abs(pixel(noLight, .5f, 1) - pixel(redLight, -.5f, 1)) < 8);
+    // The picture on a window, red and blue, lies on the wall in the same order as one sees it from the side of the sun.
+    pane.cast = true, pane.transform = {.position = {0, 0, -30}, .scale = {60, 60, .1f}};
+    const auto plain = pane.material;
+    pane.material.color = 0xffffff, pane.material.texture = file("window.png", paint([](int x, int) { return std::array{x < 32 ? 1.f : .05f, .05f, x < 32 ? .05f : 1.f, 1.f}; }));
+    auto sides = [&](const Picture& p) { return std::pair{pixel(p, -.5f, 0) - pixel(p, -.5f, 2), pixel(p, .5f, 0) - pixel(p, .5f, 2)}; }; // How much more red than blue.
+    const auto [left, right] = sides(newShot());
+    const auto eye = look.eye;
+    look.eye = {0, 0, -80};
+    const auto [seenLeft, seenRight] = sides(shot());
+    print("a window in two colors on the wall, red less blue", left, right, "the window", seenLeft, seenRight);
+    CHECK(std::min(std::abs(left), std::abs(right)) > 60 && left * right < 0 && left * seenLeft > 0 && right * seenRight > 0);
+    look.eye = eye, pane.material = plain, pane.transform = {.position = {5, 0, -30}, .scale = {10, 60, .1f}};
     // A lamp shines through the same glass. An area light is as bright as a point from far away, and gives nothing behind it.
     pane.cast = true, pane.transform.position.z = -20, stage.sunlight = 0;
     Light bulb{.type = Light::Type::Spot, .position = {0, 0, -30}, .direction = {0, 0, 1}, .color = 0xffffff, .intensity = 1500, .inner = .5f, .outer = .6f, .shadows = true};
@@ -1876,7 +2010,7 @@ int main(int argc, char** argv) {
     return withGraphics(argv[1], [&] {
         Tests tests(argv[2], argv[3]);
         for (auto part : {&Tests::firstRenderer, &Tests::shadowCasters, &Tests::crystal, &Tests::beaconMaps, &Tests::lampShadows, &Tests::plantShadows, &Tests::grading, &Tests::water, &Tests::flatLamp,
-                          &Tests::weather, &Tests::clouds, &Tests::deepClouds, &Tests::particles, &Tests::frameGraph, &Tests::culling, &Tests::wall, &Tests::hills, &Tests::character, &Tests::shadowEnd, &Tests::corners,
+                          &Tests::weather, &Tests::clouds, &Tests::deepClouds, &Tests::cloudsInMirror, &Tests::particles, &Tests::frameGraph, &Tests::culling, &Tests::wall, &Tests::hills, &Tests::character, &Tests::faces, &Tests::shadowEnd, &Tests::corners,
                           &Tests::mirror, &Tests::voxels, &Tests::graphics, &Tests::materials, &Tests::surfaces, &Tests::bounces, &Tests::manyLamps, &Tests::rebuilt, &Tests::cardParticles, &Tests::steady,
                           &Tests::contactShadows, &Tests::shinyFloor, &Tests::mist, &Tests::sight, &Tests::glass, &Tests::shadedSmoke, &Tests::redLight, &Tests::drawing, &Tests::fringes, &Tests::underwater, &Tests::plants,
                           &Tests::cutOut, &Tests::loading, &Tests::terrain, &Tests::largeLand, &Tests::layers, &Tests::sharpness, &Tests::outline})

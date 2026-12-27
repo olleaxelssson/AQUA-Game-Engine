@@ -290,15 +290,14 @@
         for (int i = 0; i < int(scenes.size()); ++i) {
             auto& current = i == active ? file : scenes[i].file;
             if (fs::absolute(current).lexically_normal() == fs::absolute(path).lexically_normal()) {
-                source = i == active ? level : scenes[i].level;
+                source = i == active ? playHome ? playHome->level : level : scenes[i].level;
                 found = true;
                 break;
             }
         }
         if (!found)
             source = Level::load(path);
-        Course validated(source);
-        gpu->request(source, jobs);
+        playFile = fs::weakly_canonical(fs::absolute(path)).string();
         playSource = std::move(source);
         stageIndex = menuChoice = index;
         menuOpen = menu;
@@ -309,6 +308,7 @@
     }
     void beginCampaign(bool preview = false) {
         silence();
+        playFile.clear();
         stageIndex = -1;
         menuOpen = false;
         pendingStage = -1;

@@ -211,7 +211,7 @@
             if (bgfx::isValid(patternPicture)) { // Four times, so that one sees if it has a seam.
                 const auto room = ui::GetContentRegionAvail();
                 const float side = std::min(room.x, room.y);
-                ui::Image(ImGui::toId(patternPicture, IMGUI_FLAGS_NONE, 0), {side, side}, {0, 0}, {2, 2});
+                ui::Image(host::uiPicture(patternPicture, false), {side, side}, {0, 0}, {2, 2});
                 check.mark("texture picture");
             }
         }

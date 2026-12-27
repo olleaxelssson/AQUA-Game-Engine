@@ -41,6 +41,15 @@ foreach($c in $cases){
     $boxes=@(Get-ChildItem "$root/$($c.name)/Projects/My Project" -Recurse -Filter *.level | Select-String '"Box"').Count
     if($boxes -ne $c.boxes){throw "Close, $($c.name): $boxes levels have the box"}
 }
+# Without the hub the same questions come before the program ends. It ends by itself, or goes on to its picture.
+$answers=@{name='save';click='save changes';saved=$true;stays=$false},@{name='drop';click="Don't save";saved=$false;stays=$false},@{name='cancel';click='keep open';saved=$false;stays=$true}
+foreach($a in $answers){New-Home "$root/leave-$($a.name)"}
+Wait-Runs @(foreach($a in $answers){$at="$root/leave-$($a.name)";Start-Run "leave-$($a.name)" $aqua $at "--d3d11 --screenshot `"$at/end`" --screenshot-frame 400 --ui-test --clicks `"$box|close window|$($a.click)`"" "$at/Studio.log" $(if($a.stays){"$at/end.tga"})}) -Seconds 30
+foreach($a in $answers){
+    $at="$root/leave-$($a.name)"
+    if((Test-Path "$at/end.tga") -ne $a.stays){throw "Leave, $($a.name): it $(if($a.stays){'ended'}else{'went on'})"}
+    if((@(Get-ChildItem $at -Filter *.level | Select-String '"Box"').Count -gt 0) -ne $a.saved){throw "Leave, $($a.name): the box is $(if($a.saved){'lost'}else{'saved'})"}
+}
 # The hub draws the first level of each project. A project that is gone does not stop it.
 Add-Content "$root/save/Studio.projects" "`"$root/gone`" `"Gone`" 1"
 Wait-Runs (Start-Aqua hub '--hub' -Folder "$root/save" -Clicks 'settings|settings done' -Frame 300) -Seconds 30

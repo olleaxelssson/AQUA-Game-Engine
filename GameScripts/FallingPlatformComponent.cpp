@@ -36,9 +36,7 @@ struct Code : Behaviour {
             world->show(self, true), gone = false, time = -1;
         world->move(self, at, world->object(self).transform.rotation);
     }
-    std::vector<float> save() const override { return {time, float(gone)}; }
     void inspect(Values& v) override { v("time", time), v("gone", gone); }
-    void load(const std::vector<float>& v) override { time = v.at(0), gone = v.at(1) > 0; }
 };
 Script script({"FallingPlatformComponent",
                "Falls after the player stands on it, and comes back later",

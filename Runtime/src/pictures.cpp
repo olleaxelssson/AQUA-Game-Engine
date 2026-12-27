@@ -5,6 +5,7 @@
 #include <cstring>
 #include <engine/log.hpp>
 #include <mutex>
+#include <windows.h>
 namespace fs = std::filesystem;
 namespace engine {
 namespace {
@@ -50,7 +51,7 @@ void clean() {
     std::error_code ec;
     store.used = 0;
     for (auto& e : fs::directory_iterator(store.folder, ec))
-        if (e.path().extension() == ".picture") {
+        if (e.path().extension() == ".picture" || e.path().extension() == ".kept") {
             const auto size = e.file_size(ec);
             all.push_back({e.last_write_time(ec), ec ? 0 : size, e.path()}), store.used += all.back().bytes;
         }
@@ -62,10 +63,10 @@ void clean() {
             store.used -= o.bytes;
     }
 }
-void keep(const fs::path& file, const std::string& bytes) {
+void keep(const fs::path& file, const std::string& bytes, bool instead = false) {
     std::lock_guard guard(store.lock);
     std::error_code ec;
-    if (!store.limit || file.parent_path() != store.folder || fs::exists(file, ec))
+    if (!store.limit || file.parent_path() != store.folder || (!instead && fs::exists(file, ec)))
         return;
     const auto room = fs::space(store.folder, ec);
     if (ec || room.available < bytes.size() + (uint64_t(1) << 30)) // Never the last of the disk.
@@ -81,6 +82,17 @@ void keep(const fs::path& file, const std::string& bytes) {
 fs::path keptAt(const std::string& name) {
     std::lock_guard guard(store.lock);
     return store.folder.empty() ? fs::path{} : store.folder / name;
+}
+void inUse(const fs::path& file) { // In a pack this fails, and does nothing.
+    std::error_code ec;
+    if (const auto now = fs::file_time_type::clock::now(); now - fs::last_write_time(file, ec) > std::chrono::hours(1) && !ec)
+        fs::last_write_time(file, now, ec);
+}
+std::string stampOf(const fs::path& file) { // Another text after a change. Also for one that is not there.
+    std::error_code ec;
+    const auto time = fs::last_write_time(file, ec).time_since_epoch().count();
+    const auto size = ec ? 0 : fs::file_size(file, ec);
+    return std::format("{}|{}|{}\n", file.string(), ec ? 0 : size, ec ? 0 : time);
 }
 std::string nameOf(std::span<const uint8_t> source) { return std::format("{:016x}.picture", hashOf(source)); }
 Image wholeBlocks(const Image& from) { // Up to 3 pixels wider and higher, as compressed pictures are made of blocks of 4 x 4.
@@ -98,8 +110,10 @@ Image wholeBlocks(const Image& from) { // Up to 3 pixels wider and higher, as co
 }
 // The whole file: from the folder, or made.
 std::string prepare(const std::string& key) {
-    const auto source = imageSource(key);
-    const auto file = keptAt(nameOf(source));
+    std::vector<uint8_t> source;
+    const bool inModel = fileEnd(key) != key.size();
+    const auto name = !inModel ? nameOf(source = imageSource(key)) : kept("picture", key, [&](auto&) { return nameOf(source = imageSource(key)); });
+    const auto file = keptAt(name);
     auto fits = [](const std::string& bytes) {
         Header h;
         if (bytes.size() < sizeof(h))
@@ -111,15 +125,15 @@ std::string prepare(const std::string& key) {
         try {
             auto bytes = readFile(file);
             if (fits(bytes)) {
-                std::error_code ec;
-                if (const auto now = fs::file_time_type::clock::now(); now - fs::last_write_time(file, ec) > std::chrono::hours(1) && !ec)
-                    fs::last_write_time(file, now, ec); // It is in use. In a pack this fails, and does nothing.
+                inUse(file);
                 return bytes;
             }
             std::error_code ec;
             fs::remove(file, ec); // Damaged.
         } catch (const std::exception&) { // Another program cleaned the folder.
         }
+    if (source.empty())
+        source = imageSource(key);
     auto image = decodeImage(source, key);
     if (std::max(image.width, image.height) >= smallestCompressed && (image.width % 4 || image.height % 4))
         image = wholeBlocks(image);
@@ -133,11 +147,69 @@ std::string prepare(const std::string& key) {
     h.bytes = uint32_t(image.pixels.size());
     std::string bytes(sizeof(h) + image.pixels.size(), '\0');
     std::memcpy(bytes.data(), &h, sizeof(h)), std::memcpy(bytes.data() + sizeof(h), image.pixels.data(), image.pixels.size());
-    if (!file.empty() && std::max(h.width, h.height) > 64) // Smaller ones are as fast to make.
+    if (!file.empty() && (inModel || std::max(h.width, h.height) > 64)) // Smaller ones are as fast to make, but not to find in a model.
         keep(file, bytes);
     return bytes;
 }
 } // namespace
+std::string kept(const char* kind, const std::string& asset, const std::function<std::string(std::vector<fs::path>&)>& make) {
+    std::error_code ec;
+    const auto end = fileEnd(asset);
+    const auto source = fs::absolute(asset.substr(0, end), ec).lexically_normal();
+    std::vector<fs::path> from;
+    const auto open = [] {
+        std::lock_guard guard(store.lock);
+        return store.limit && !store.folder.empty();
+    };
+    if (!open() || !fs::is_regular_file(source, ec))
+        return make(from);
+    // Another build of the program can make other things.
+    static const auto program = [] {
+        wchar_t name[32768]{};
+        GetModuleFileNameW(nullptr, name, DWORD(std::size(name)));
+        return stampOf(name);
+    }();
+    // The file: a mark, the hash of the rest, how long the stamps are, the stamps, and what make gave.
+    constexpr std::string_view mark = "AQKEPT01";
+    constexpr size_t head = 24;
+    auto hash = [](std::string_view s) { return hashOf({reinterpret_cast<const uint8_t*>(s.data()), s.size()}); };
+    const auto name = std::string(kind) + "|" + source.string() + asset.substr(end) + "\n" + program;
+    const auto file = keptAt(std::format("{:016x}.kept", hash(std::string(kind) + "|" + source.string() + asset.substr(end))));
+    if (fs::exists(file, ec))
+        try {
+            const auto bytes = readFile(file);
+            uint64_t sum = 0, long_ = 0;
+            if (bytes.size() >= head && bytes.starts_with(mark)) {
+                std::memcpy(&sum, &bytes[8], 8), std::memcpy(&long_, &bytes[16], 8);
+                const auto rest = std::string_view(bytes).substr(head);
+                if (long_ <= rest.size() && sum == hash(rest) && rest.starts_with(name)) {
+                    auto stamps = rest.substr(name.size(), size_t(long_) - name.size());
+                    bool same = true;
+                    while (same && !stamps.empty()) {
+                        const auto line = stamps.substr(0, stamps.find('\n') + 1);
+                        same = line.size() > 1 && stampOf(std::string(line.substr(0, line.find('|')))) == line;
+                        stamps.remove_prefix(line.size());
+                    }
+                    if (same) {
+                        inUse(file);
+                        return std::string(rest.substr(size_t(long_)));
+                    }
+                }
+            }
+        } catch (const std::exception&) { // Another program cleaned the folder.
+        }
+    auto stamps = name + stampOf(source); // Before it is read, as it can change meanwhile.
+    auto made = make(from);
+    for (auto& f : from)
+        stamps += stampOf(fs::absolute(f, ec).lexically_normal());
+    const uint64_t long_ = stamps.size();
+    stamps += made;
+    const uint64_t sum = hash(stamps);
+    std::string bytes(mark);
+    bytes.append(reinterpret_cast<const char*>(&sum), 8).append(reinterpret_cast<const char*>(&long_), 8).append(stamps);
+    keep(file, bytes, true);
+    return made;
+}
 Image mipmaps(Image image) {
     int w = image.width, h = image.height;
     for (size_t from = 0; w > 1 || h > 1;) {

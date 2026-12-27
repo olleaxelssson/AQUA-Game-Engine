@@ -27,7 +27,6 @@ struct Code : Behaviour {
             return wake();
         world->pace(self, 0);
     }
-    std::vector<float> save() const override { return {float(awake)}; }
     void inspect(Values& v) override { v("awake", awake); }
     void load(const std::vector<float>& v) override {
         if (v.at(0) > 0)

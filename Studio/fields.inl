@@ -20,6 +20,12 @@
         int how = 0;
         float low = -FLT_MAX, high = FLT_MAX;
         bool mixed = false, fromPrefab = false, fromPlain = false;
+        // Of a setting of the scene, in place of get and put.
+        std::function<std::optional<FieldValue>(const Level&)> look;
+        std::function<void(Level&, const FieldValue&)> change;
+        std::optional<FieldValue> of(const Level& scene, int object) const {
+            return look ? look(scene) : size_t(object) < scene.objects.size() ? get(scene.objects[size_t(object)]) : std::nullopt;
+        }
     };
     std::optional<Field> fieldNow, fieldAsked;  // Between shared and fieldDone. With the menu.
     std::vector<Field> fieldsTyped;             // Those with "-" that got a value in this frame.
@@ -31,6 +37,34 @@
         using Kept = std::conditional_t<itself, T, int>;
         static const Object plain;
         return {[get](const Object& o) { return std::optional<FieldValue>(Kept(get(o))); }, [get](Object& o, const FieldValue& v) { get(o) = T(std::get<Kept>(v)); }, Kept(get(plain)), how};
+    }
+    // The same for a setting of the scene: call it before the item, and changed or fieldDone after it.
+    template <class Get> void setting(Get get) {
+        static const Level plain;
+        settingOf([get](auto& scene) { return &get(scene); }, get(plain));
+    }
+    template <class Get> void lightSetting(size_t light, Get get, bool own = false) { // own: a new light has no usual value for it.
+        static const Light plain;
+        settingOf([light, get](auto& scene) { return light < scene.lights.size() ? &get(scene.lights[light]) : nullptr; }, get(plain));
+        if (own && fieldNow)
+            fieldNow->plain.reset(), fieldNow->fromPlain = false;
+    }
+    template <class Find, class T> void settingOf(Find find, const T& plain) {
+        if (sim)
+            return;
+        using Kept = std::conditional_t<std::is_same_v<T, bool> || std::is_same_v<T, float> || std::is_same_v<T, Vec3> || std::is_same_v<T, Color>, T, int>;
+        Field f;
+        f.look = [find](const Level& scene) {
+            auto* v = find(scene);
+            return v ? std::optional<FieldValue>(Kept(*v)) : std::nullopt;
+        };
+        f.change = [find](Level& scene, const FieldValue& v) {
+            if (auto* at = find(scene))
+                *at = T(std::get<Kept>(v));
+        };
+        f.plain = Kept(plain);
+        compareField(f);
+        fieldNow = std::move(f);
     }
     template <class Get> bool shared(Get get, int how = 0) { return shared(fieldOf(get, how)); }
     template <class Get> bool sharedSound(Get get) { // Only objects with a sound have it.
@@ -82,6 +116,11 @@
         return f.get(*file);
     }
     void compareField(Field& f) const {
+        if (f.look) {
+            const auto now = f.look(level);
+            f.fromPlain = now && f.plain && *f.plain != *now;
+            return;
+        }
         auto& o = level.objects[selected];
         const auto now = f.get(o);
         if (!now)
@@ -191,7 +230,12 @@
     void setField(const Field& f, const std::function<std::optional<FieldValue>(int)>& value) {
         attempt([&] {
             Level next = level;
-            for (int i : f.how & fieldOwn ? std::vector{selected} : chosen())
+            if (f.change) {
+                if (auto v = value(selected))
+                    f.change(next, *v);
+                for (auto& l : next.lights)
+                    l.inner = std::min(l.inner, l.outer);
+            } else for (int i : f.how & fieldOwn ? std::vector{selected} : chosen())
                 if (auto v = value(i); v && f.get(next.objects[i])) {
                     f.put(next.objects[i], *v);
                     next.objects[i].transform.scale = allowedScale(next.objects[i], next.objects[i].transform.scale);
@@ -208,7 +252,7 @@
         Menu menu("Field menu", Menu::Mouse);
         if (!menu)
             return;
-        if (!fieldAsked || level.objects.empty() || !fieldAsked->get(level.objects[selected]))
+        if (!fieldAsked || !fieldAsked->of(level, selected))
             return ui::CloseCurrentPopup();
         Field f = *fieldAsked;
         compareField(f);
@@ -216,8 +260,8 @@
             auto text = fieldText(v);
             return text.empty() ? std::string("nothing") : text.size() > 40 ? text.substr(0, 37) + "..." : text;
         };
-        const auto now = *f.get(level.objects[selected]);
-        if (const auto file = prefabValue(f, level.objects[selected], fieldPrefab)) {
+        const auto now = *f.of(level, selected);
+        if (const auto file = f.look ? std::nullopt : prefabValue(f, level.objects[selected], fieldPrefab)) {
             if (ui::MenuItem("Reset to prefab", brief(*file).c_str(), false, f.fromPrefab || f.mixed))
                 setField(f, [&](int i) { return prefabValue(f, level.objects[i], prefabPart(level, i)); });
             check.mark("field prefab");

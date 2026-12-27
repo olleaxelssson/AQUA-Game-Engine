@@ -2,7 +2,7 @@
 // Draws the screens of engine::Interface over a picture at x, y. text: letters are this much larger, where their box has room.
 #include <engine/interface.hpp>
 #include <bgfx/bgfx.h>
-#include <imgui/imgui.h>
+#include "ui.hpp"
 namespace engine {
 inline void drawInterface(ImDrawList& d, const std::vector<ScreenShape>& shapes, const Lighting& gpu, float x, float y, float text = 1) {
     for (auto& s : shapes) {
@@ -15,7 +15,7 @@ inline void drawInterface(ImDrawList& d, const std::vector<ScreenShape>& shapes,
             d.AddRect(a, b, color, s.size * 2, s.size);
         else if (s.kind == ScreenShape::Kind::Picture) {
             if (auto t = gpu.pictureOf(s.text); t != UINT16_MAX)
-                d.AddImage(ImGui::toId(bgfx::TextureHandle{t}, IMGUI_FLAGS_ALPHA_BLEND, 0), a, b, {0, 0}, {1, 1}, color);
+                d.AddImage(host::uiPicture(bgfx::TextureHandle{t}), a, b, {0, 0}, {1, 1}, color);
         } else {
             auto* font = ImGui::GetFont();
             float size = s.size * text, wrap = 0;

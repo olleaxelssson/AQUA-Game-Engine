@@ -1,14 +1,13 @@
 #pragma once
-// Feeds engine::Actions from the bgfx example host. Call once for each frame, after entry::processEvents. Without mouse, its buttons do nothing.
+// Feeds engine::Actions from window.hpp. Call once for each frame, after processEvents. Without mouse, its buttons do nothing.
 #include <engine/input.hpp>
-#include <entry/entry.h>
-#include <entry/input.h>
+#include "window.hpp"
 #include <cstdlib>
 #include <functional>
 namespace engine {
 // change: can set other buttons before the actions get them.
-inline void readEntryInput(Actions& actions, const entry::MouseState* mouse = nullptr, const std::function<void()>& change = nullptr) {
-    using K = entry::Key;
+inline void readEntryInput(Actions& actions, const host::MouseState* mouse = nullptr, const std::function<void()>& change = nullptr) {
+    using K = host::Key;
     using B = Button;
     struct Pair {
         B button;
@@ -23,29 +22,29 @@ inline void readEntryInput(Actions& actions, const entry::MouseState* mouse = nu
         {B::PadShoulderR, K::GamepadShoulderR}, {B::PadUp, K::GamepadUp}, {B::PadDown, K::GamepadDown},
         {B::PadLeft, K::GamepadLeft}, {B::PadRight, K::GamepadRight}, {B::PadBack, K::GamepadBack}, {B::PadStart, K::GamepadStart}};
     for (auto& p : pairs)
-        actions.set(p.button, inputGetKeyState(p.key));
+        actions.set(p.button, host::keyDown(p.key));
     static_assert(K::KeyZ - K::KeyA == 25 && K::Key9 - K::Key0 == 9);
     for (int i = 0; i < 26; i++)
-        actions.set(B(int(B::A) + i), inputGetKeyState(K::Enum(K::KeyA + i)));
+        actions.set(B(int(B::A) + i), host::keyDown(K::Enum(K::KeyA + i)));
     for (int i = 0; i < 10; i++)
-        actions.set(B(int(B::D0) + i), inputGetKeyState(K::Enum(K::Key0 + i)));
-    auto mods = inputGetModifiersState();
-    using M = entry::Modifier;
+        actions.set(B(int(B::D0) + i), host::keyDown(K::Enum(K::Key0 + i)));
+    auto mods = host::modifiers();
+    using M = host::Modifier;
     actions.set(B::Shift, (mods & (M::LeftShift | M::RightShift)) != 0);
     actions.set(B::Ctrl, (mods & (M::LeftCtrl | M::RightCtrl)) != 0);
     actions.set(B::Alt, (mods & (M::LeftAlt | M::RightAlt)) != 0);
     if (mouse)
-        for (auto [button, from] : {std::pair{B::MouseLeft, entry::MouseButton::Left}, {B::MouseRight, entry::MouseButton::Right}, {B::MouseMiddle, entry::MouseButton::Middle}})
-            actions.set(button, mouse->m_buttons[from] != 0);
+        for (auto [button, from] : {std::pair{B::MouseLeft, host::MouseButton::Left}, {B::MouseRight, host::MouseButton::Right}, {B::MouseMiddle, host::MouseButton::Middle}})
+            actions.set(button, mouse->buttons[from] != 0);
     // The host removes the sticks' dead zones and reports up as negative. All controllers steer the same player.
-    auto axis = [&](B button, entry::GamepadAxis::Enum a, float full) {
+    auto axis = [&](B button, host::GamepadAxis::Enum a, float full) {
         int most = 0;
-        for (uint16_t i = 0; i < 4; i++) // ENTRY_CONFIG_MAX_GAMEPADS, which the host keeps private.
-            if (int v = inputGetGamepadAxis({i}, a); std::abs(v) > std::abs(most))
+        for (int i = 0; i < 4; i++)
+            if (int v = host::padAxis(i, a); std::abs(v) > std::abs(most))
                 most = v;
         actions.set(button, most / full);
     };
-    using G = entry::GamepadAxis;
+    using G = host::GamepadAxis;
     axis(B::PadLeftX, G::LeftX, 32767), axis(B::PadLeftY, G::LeftY, -32767);
     axis(B::PadRightX, G::RightX, 32767), axis(B::PadRightY, G::RightY, -32767);
     axis(B::PadTriggerL, G::LeftZ, 255), axis(B::PadTriggerR, G::RightZ, 255);

@@ -215,7 +215,7 @@
             matchPause = !matchPause;
             briefing = false;
         }
-        HWND hwnd = (HWND)entry::getNativeWindowHandle(entry::kDefaultWindowHandle);
+        HWND hwnd = (HWND)host::window();
         if (!automated && GetForegroundWindow() != hwnd)
             matchPause = true;
         if (!matchPause && !b.done() && !leave) {
@@ -237,8 +237,8 @@
                                 float(down(ImGuiKey_W)) - down(ImGuiKey_S),
                                 dx,
                                 dy,
-                                bool(mouse.m_buttons[entry::MouseButton::Left]),
-                                bool(mouse.m_buttons[entry::MouseButton::Right]),
+                                bool(mouse.buttons[host::MouseButton::Left]),
+                                bool(mouse.buttons[host::MouseButton::Right]),
                                 ui::GetIO().KeyShift,
                                 down(ImGuiKey_E),
                                 tap(ImGuiKey_R),
@@ -246,7 +246,7 @@
                                 : tap(ImGuiKey_2) ? 1
                                                   : -1};
             float dt =
-                check.fps ? 1.f / 60 : std::clamp(float(bx::toSeconds<double>(timer.getDeltaTime())), .00001f, .08f);
+                check.fps ? 1.f / 60 : std::clamp(float(timer.delta()), .00001f, .08f);
             int steps = int(ceilf(dt * 120));
             for (int i = 0; i < steps; i++) {
                 b.tick(input, dt / steps);

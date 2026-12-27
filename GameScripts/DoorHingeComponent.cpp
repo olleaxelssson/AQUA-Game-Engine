@@ -16,9 +16,7 @@ struct Code : Behaviour {
         auto right = Vec3{std::cos(home.rotation.y), 0, -std::sin(home.rotation.y)} * aside;
         world->move(self, home.position + (right + Vec3{0, up, 0}) * ease(part), home.rotation + Vec3{0, turn * ease(part), 0});
     }
-    std::vector<float> save() const override { return {part}; }
     void inspect(Values& v) override { v("part", part); }
-    void load(const std::vector<float>& v) override { part = v.at(0); }
 };
 Script script({"DoorHingeComponent",
                "Opens when the player comes near, and closes after",

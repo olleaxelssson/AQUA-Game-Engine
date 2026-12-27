@@ -19,6 +19,9 @@ struct RoomLight {
     int size[3];
     // For each point and each of red, green and blue: a, x, y, z. The light on a surface there is a + dot(xyz, normal).
     std::vector<float> points;
+    // For each point: how far a wall is on the way to the next one, in parts of that way. To less x, y and z, and to more. 1: none.
+    std::vector<float> walls;
+    std::vector<float> sees; // For each point: 1 when it sees the middle, so that the mirror is right there.
     std::vector<float> mirror; // rgb, seen from the middle, with the directions of Environment. Empty: none.
 };
 struct RoomFiles { // What was read, for the next time.

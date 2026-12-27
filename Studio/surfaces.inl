@@ -408,7 +408,7 @@
                     ui::Dummy({side, side});
                 else {
                     const bool up = bgfx::getCaps()->originBottomLeft;
-                    ui::Image(ImGui::toId(bgfx::getTexture(surfaceBall), IMGUI_FLAGS_ALPHA_BLEND, 0), {side, side}, {0, up ? 1.f : 0.f}, {1, up ? 0.f : 1.f});
+                    ui::Image(host::uiPicture(bgfx::getTexture(surfaceBall)), {side, side}, {0, up ? 1.f : 0.f}, {1, up ? 0.f : 1.f});
                     check.mark("surface ball");
                 }
                 std::string wrong;

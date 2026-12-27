@@ -1,8 +1,15 @@
+# The window, its input and Dear ImGui, for programs with the engine.
+file(GLOB DEAR_IMGUI "${BGFX_DIR}/3rdparty/dear-imgui/*.cpp")
+add_library(EngineHost STATIC EXCLUDE_FROM_ALL "${CMAKE_CURRENT_LIST_DIR}/../Runtime/host/window.cpp" "${CMAKE_CURRENT_LIST_DIR}/../Runtime/host/ui.cpp" ${DEAR_IMGUI})
+add_library(Engine::Host ALIAS EngineHost)
+target_include_directories(EngineHost PUBLIC "${BGFX_DIR}/3rdparty" PRIVATE "${BGFX_DIR}/examples")
+target_link_libraries(EngineHost PUBLIC Engine::Runtime bgfx bimg bimg_decode bx PRIVATE shell32)
+target_compile_definitions(EngineHost PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
 # Scripts for objects. Each file registers a component type.
 file(GLOB GAME_SCRIPTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/../GameScripts/*.cpp")
 add_executable(Studio WIN32 EXCLUDE_FROM_ALL "${CMAKE_CURRENT_LIST_DIR}/main.cpp" "${CMAKE_CURRENT_LIST_DIR}/icons.rc" "${CMAKE_CURRENT_LIST_DIR}/../Player/player.manifest" "${CMAKE_CURRENT_BINARY_DIR}/engine.def")
-target_link_libraries(Studio PRIVATE example-common Engine::Runtime comdlg32 shell32 ole32 winmm)
-target_compile_definitions(Studio PRIVATE ENTRY_CONFIG_IMPLEMENT_MAIN=1 NOMINMAX _CRT_SECURE_NO_WARNINGS)
+target_link_libraries(Studio PRIVATE Engine::Host comdlg32 shell32 ole32 winmm)
+target_compile_definitions(Studio PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_link_options(Studio PRIVATE /ENTRY:mainCRTStartup)
 # The editor is AQUA.exe in the engine's folder, so that a double-click starts it.
 get_filename_component(ENGINE_FOLDER "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
@@ -26,8 +33,8 @@ target_compile_options(Studio PRIVATE /Zi /bigobj) # main.cpp includes the whole
 target_link_options(Studio PRIVATE /DEBUG /OPT:REF /OPT:ICF)
 # Runs a level without Studio. Studio copies it when it exports a game, so both have the same scripts.
 add_executable(Player WIN32 EXCLUDE_FROM_ALL "${CMAKE_CURRENT_LIST_DIR}/../Player/main.cpp" "${CMAKE_CURRENT_LIST_DIR}/../Player/player.manifest" ${GAME_SCRIPTS})
-target_link_libraries(Player PRIVATE example-common Engine::Runtime)
-target_compile_definitions(Player PRIVATE ENTRY_CONFIG_IMPLEMENT_MAIN=1 NOMINMAX _CRT_SECURE_NO_WARNINGS)
+target_link_libraries(Player PRIVATE Engine::Host)
+target_compile_definitions(Player PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_link_options(Player PRIVATE /ENTRY:mainCRTStartup)
 set(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP TRUE)
 include(InstallRequiredSystemLibraries)

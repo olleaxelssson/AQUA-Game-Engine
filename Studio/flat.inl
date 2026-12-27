@@ -4,10 +4,12 @@
     void planeField() {
         int plane = int(level.plane);
         field("Kind");
+        setting(FIELD(plane));
         if (ui::Combo("##plane", &plane, "3D level\0002D level, from the side\0002D level, from above\0")) {
             history(level);
             level.plane = Plane(plane);
         }
+        fieldDone();
         check.mark("plane");
         ui::SetItemTooltip("2D: a flat view, and things stay in one plane.\nFrom the side they fall down. From above they do not.");
     }
@@ -27,7 +29,7 @@
         distance = std::clamp(distance, .5f, 1000.f);
         const float k = (before - distance) / vh; // The point under the mouse stays there.
         if (k)
-            camera.target += (right * (mouse.m_mx - vx - vw / 2) + up * (vy + vh / 2 - mouse.m_my)) * k;
+            camera.target += (right * (mouse.x - vx - vw / 2) + up * (vy + vh / 2 - mouse.y)) * k;
         camera.eye = camera.target - ahead * away, camera.up = up;
         camera.ortho = distance;
         flatBack(level, camera);
@@ -142,7 +144,7 @@
         auto* d = ui::GetWindowDrawList();
         d->AddRectFilled(p, {p.x + size.x, p.y + size.y}, IM_COL32(44, 51, 62, 255));
         if (w && handle != UINT16_MAX)
-            d->AddImage(ImGui::toId(bgfx::TextureHandle{handle}, IMGUI_FLAGS_ALPHA_BLEND, 0), p, {p.x + size.x, p.y + size.y});
+            d->AddImage(host::uiPicture(bgfx::TextureHandle{handle}), p, {p.x + size.x, p.y + size.y});
         for (int i = 0; i <= columns; i++)
             d->AddLine({p.x + i * cell.x, p.y}, {p.x + i * cell.x, p.y + size.y}, IM_COL32(255, 255, 255, 45));
         for (int i = 0; i <= rows; i++)
@@ -198,7 +200,7 @@
         const int frame = first + int(ui::GetTime() * valueOf(c, "speed", 8)) % (last - first + 1);
         const auto [w, h] = pictureSize(o.material.texture);
         const float tall = 64 * scaleFactor(), x = float(frame % columns) / columns, y = float(frame / columns) / rows;
-        ui::Image(ImGui::toId(bgfx::TextureHandle{handle}, IMGUI_FLAGS_ALPHA_BLEND, 0), {h ? tall * w / columns * rows / h : tall, tall}, {x, y}, {x + 1.f / columns, y + 1.f / rows});
+        ui::Image(host::uiPicture(bgfx::TextureHandle{handle}), {h ? tall * w / columns * rows / h : tall, tall}, {x, y}, {x + 1.f / columns, y + 1.f / rows});
         ui::SetItemTooltip("How it looks");
     }
 

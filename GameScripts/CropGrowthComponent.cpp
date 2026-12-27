@@ -36,7 +36,6 @@ struct Code : Behaviour {
         if (!world->object(self).sound.file.empty())
             world->play(self);
     }
-    std::vector<float> save() const override { return {age}; }
     void inspect(Values& v) override { v("age", age); }
     void load(const std::vector<float>& v) override { age = std::min(seconds, v.at(0)), grow(); }
 };

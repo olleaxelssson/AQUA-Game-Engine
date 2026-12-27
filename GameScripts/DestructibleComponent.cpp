@@ -37,7 +37,6 @@ struct Code : Behaviour {
         if (channel && !std::exchange(sent, true))
             world->send(channel, true);
     }
-    std::vector<float> save() const override { return {float(hits), float(sent)}; }
     void inspect(Values& v) override { v("hits", hits), v("sent", sent); }
     void load(const std::vector<float>& v) override {
         hits = int(v.at(0));

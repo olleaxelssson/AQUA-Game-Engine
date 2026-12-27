@@ -25,7 +25,6 @@ struct Code : Behaviour {
             fuel = back > 0 ? std::min(seconds, fuel + seconds / back * dt) : seconds;
         world->keep("jet", std::round(fuel / seconds * 100));
     }
-    std::vector<float> save() const override { return {fuel}; }
     void inspect(Values& v) override { v("fuel", fuel); }
     void load(const std::vector<float>& v) override { fuel = std::min(seconds, v.at(0)); }
 };

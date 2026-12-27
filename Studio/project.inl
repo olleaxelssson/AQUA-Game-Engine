@@ -1,3 +1,147 @@
+    // File > Project settings. They are in the .aqua-proj file, and the next export has them.
+    std::optional<Project> projectEdit;
+    std::vector<std::string> projectLevels;
+    std::string projectProblem;
+    fs::path projectIcon;
+    // Saves it, also for the list of projects and the open one.
+    void keepProject(Project next) {
+        next.save();
+        for (auto& r : recent)
+            if (r.folder == next.folder)
+                r.name = next.name;
+        writeRecent(recentFile, recent);
+        if (project && project->folder == next.folder)
+            project = std::move(next);
+    }
+    void projectDialog() {
+        if (projectEdit && !ui::IsPopupOpen("Project settings")) {
+            projectProblem.clear(), projectIcon.clear(), projectLevels.clear();
+            std::snprintf(newTitle, sizeof(newTitle), "%s", projectEdit->name.c_str());
+            std::error_code none;
+            for (fs::recursive_directory_iterator it(projectEdit->folder, fs::directory_options::skip_permission_denied, none), end; !none && it != end; it.increment(none))
+                if (it->is_directory(none) && (it->path().filename() == "Exports" || it->path().filename().string().starts_with(".")))
+                    it.disable_recursion_pending();
+                else if (it->path().extension() == ".level")
+                    projectLevels.push_back(it->path().lexically_relative(projectEdit->folder).generic_string());
+            std::ranges::sort(projectLevels);
+            ui::OpenPopup("Project settings");
+        }
+        Dialog dialog("Project settings", strong, 480);
+        if (!dialog)
+            return;
+        if (!projectEdit)
+            return ui::CloseCurrentPopup();
+        auto& p = *projectEdit;
+        field("Name"), ui::InputText("##project name", newTitle, sizeof(newTitle));
+        check.mark("project name");
+        field("Version");
+        char version[25];
+        std::snprintf(version, sizeof(version), "%s", p.version.c_str());
+        if (ui::InputTextWithHint("##version", "None", version, sizeof(version)))
+            p.version = version;
+        check.mark("project version");
+        ui::SetItemTooltip("The menu of the game shows it");
+        field("Begins in");
+        if (ui::BeginCombo("##start", p.level.c_str())) {
+            for (auto& l : projectLevels) {
+                if (ui::Selectable(l.c_str(), l == p.level))
+                    p.level = l;
+                check.mark("start " + l);
+            }
+            ui::EndCombo();
+        }
+        check.mark("project start");
+        field("Icon");
+        const bool has = fs::exists(p.folder / "Icon.png");
+        if (ui::Button(!projectIcon.empty() ? projectIcon.filename().string().c_str() : has ? "Icon.png" : "Choose a picture...", {-1, 0}))
+            if (auto picture = pickFile("Picture (*.png)\0*.png\0"); !picture.empty())
+                projectIcon = picture;
+        ui::SetItemTooltip("A square picture, 256 x 256 pixels or more. The project keeps a copy, Icon.png");
+        tick("Players can add mods", &p.mods);
+        check.mark("allow mods");
+        ui::Spacing();
+        ui::SeparatorText("A new player begins with");
+        // The names and the usual values of Settings in Player/main.cpp. Only what differs is in the file.
+        auto setting = [&](const std::string& name, float usual, const std::function<void(float&)>& row) {
+            auto it = p.first.find(name);
+            const float was = it == p.first.end() ? usual : it->second;
+            float now = was;
+            row(now);
+            check.mark("first " + name);
+            if (now == usual)
+                p.first.erase(name);
+            else if (now != was)
+                p.first[name] = now;
+        };
+        auto onOff = [](const char* label) { return [label](float& v) { bool on = v != 0; if (tick(label, &on)) v = on; }; };
+        setting("full", 0, onOff("Full screen"));
+        setting("sync", 1, onOff("Wait for the screen (no tearing)"));
+        setting("headphones", 0, onOff("Sounds for headphones"));
+        setting("view", 70, [](float& v) { slider("##first view", &v, 50, 110, "Field of view  %.0f deg", ImGuiSliderFlags_AlwaysClamp), v = std::round(v); });
+        setting("sound", 1, [](float& v) { slider("##first sound", &v, 0, 1, "Sound  %.2f", ImGuiSliderFlags_AlwaysClamp); });
+        setting("music", 1, [](float& v) { slider("##first music", &v, 0, 1, "Music  %.2f", ImGuiSliderFlags_AlwaysClamp); });
+        if (ui::TreeNode("Graphics")) {
+            for (auto& o : graphicsOptions)
+                setting(std::string("graphics.") + o.key, float(GraphicsSettings{}.*o.value), [&](float& v) {
+                    int level = std::clamp(int(v), 0, o.highest());
+                    if (slider((std::string("##first ") + o.key).c_str(), &level, 0, o.highest(), (std::string(o.label) + "  " + o.levels[level]).c_str(), ImGuiSliderFlags_AlwaysClamp))
+                        v = float(level);
+                    ui::SetItemTooltip("%s", o.help);
+                });
+            ui::TreePop();
+        }
+        if (!projectProblem.empty())
+            hint(projectProblem, 0xff7066);
+        const int hit = dialog.answers(*this, {{"Cancel", "project cancel"}, {"Save", "project save", Look::Primary, !*newTitle}});
+        if (hit == 1)
+            try {
+                auto next = p;
+                next.name = newTitle;
+                if (!projectIcon.empty()) {
+                    readImage(projectIcon.string());
+                    if (!samePath(projectIcon, p.folder / "Icon.png"))
+                        fs::copy_file(projectIcon, p.folder / "Icon.png", fs::copy_options::overwrite_existing);
+                }
+                keepProject(next);
+                message = "The project settings are saved. The next export has them";
+                projectEdit.reset(), ui::CloseCurrentPopup();
+            } catch (const std::exception& e) {
+                projectProblem = e.what();
+            }
+        if (hit == 0 || dialog.cancelled)
+            projectEdit.reset(), ui::CloseCurrentPopup();
+    }
+    // File > Save as template. The hub offers these for new projects.
+    bool templateAsked = false;
+    fs::path templateFolder() const { return engineRoot / "Templates"; }
+    void templateDialog() {
+        if (std::exchange(templateAsked, false))
+            projectProblem.clear(), ui::OpenPopup("Save as template");
+        Dialog dialog("Save as template", strong);
+        if (!dialog)
+            return;
+        field("Name"), ui::InputText("##template name", newTitle, sizeof(newTitle), ImGuiInputTextFlags_AutoSelectAll);
+        check.mark("template name");
+        hint("A copy of the project as it is on the disk. New project in the hub shows it under My templates.");
+        if (!projectProblem.empty())
+            hint(projectProblem, 0xff7066);
+        const int hit = dialog.answers(*this, {{"Cancel", "template cancel"}, {"Save", "template save", Look::Primary, !*newTitle || !project}});
+        if (hit == 1)
+            try {
+                for (int i = 0; i < int(scenes.size()); i++)
+                    if (i == active ? dirty() : scenes[i].dirty())
+                        throw std::runtime_error("Save or close this tab first: " + fs::path(i == active ? file : scenes[i].file).filename().string());
+                if (fs::exists(templateFolder() / newTitle))
+                    throw std::runtime_error("You have a template with this name.");
+                copyProject(*project, templateFolder() / newTitle, newTitle);
+                message = std::string("The hub has the template ") + newTitle;
+                ui::CloseCurrentPopup();
+            } catch (const std::exception& e) {
+                projectProblem = e.what();
+            }
+        if (hit == 0 || dialog.cancelled)
+            ui::CloseCurrentPopup();
+    }
     // The whole project: what differs between two versions of the scene, and a check of all levels (checks.hpp).
     bool compareOpen = false, checkOpen = false;
     std::string comparedFile;

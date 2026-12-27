@@ -127,7 +127,7 @@ Set-Content "$root/Studio.editor" "$root/Code.exe" -Encoding ascii
 Invoke-Aqua components '--ui-test --component-check' -Frame 200
 Assert-File $level '^\d+ BobbingComponent 0\s*$','^\d+ Bounce 0\s*$' '^\d+ Spin '
 Assert-File $log 'Opened with Code: ".+" --goto ".+Bounce\.cpp"','\[scripts\] Made .*Bounce\.cpp'
-Assert-File "$root/GameScripts/Bounce.cpp" 'Script script\(\{"Bounce",'
+Assert-File "$root/GameScripts/Bounce.cpp" 'Script script\(scriptOf<Code>\("Bounce",'
 Invoke-Aqua big '--ui-test --component-check --stop-big' -Frame 150
 foreach($api in $apis){
     $views=foreach($view in 0,2,9){Start-Aqua "$api-$view" -Frame 90 -Api $api -Commands "view $view",'grid 1','colliders 1','lights 1'} # Shaded, normals and wireframe.

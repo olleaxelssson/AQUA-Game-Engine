@@ -298,6 +298,11 @@ float inRoom(vec3 world,vec3 n,vec3 back,float rough,inout vec3 light,inout vec3
         if(open_) off=1.0+off/border,part=1.0-saturate(max(off.x,max(off.y,off.z)));
         if(part<=0.0) continue;
         vec3 g=clamp((p-low)/(high-low)*grid,vec3_splat(0.5),grid-0.5);
+        // Where a wall is between two points, only the one on this side of it counts.
+        vec3 close=floor(g),d=g-close-0.5,far=abs(d);
+        ivec3 of=ivec3(int(close.x+grid.x*3.0),int(close.y),int(u_roomLow[i].w+close.z));
+        vec3 stop=mix(texelFetch(s_rooms,of,0).xyz,texelFetch(s_rooms,of+ivec3(int(grid.x),0,0),0).xyz,step(vec3_splat(0.0),d));
+        g=close+0.5+sign(d)*mix(far,step(stop,far),step(stop,vec3_splat(0.999)));
         vec3 size=vec3(128.0,64.0,u_rooms.y),at=vec3(g.xy,u_roomLow[i].w+g.z)/size;
         vec4 way=vec4(1.0,n);
         vec3 own=max(vec3(dot(texture3DLod(s_rooms,at,0.0),way),
@@ -310,7 +315,8 @@ float inRoom(vec3 world,vec3 n,vec3 back,float rough,inout vec3 light,inout vec3
             vec3 b=back+vec3_splat(0.00001),wall=max((low-p)/b,(high-p)/b);
             vec2 uv=equirect(normalize(p+b*max(min(wall.x,min(wall.y,wall.z)),0.0)-(low+high)*0.5));
             vec3 q=vec3(uv.x*126.0+1.0,clamp(uv.y*64.0,0.5,63.5),u_roomLow[i].w+grid.z+0.5+min(rough*5.0,5.0));
-            mirror=mix(mirror,texture3DLod(s_rooms,q/size,0.0).rgb,part);
+            float sees=texture3DLod(s_rooms,at+vec3(3.0*grid.x/size.x,0.0,0.0),0.0).w; // The middle, or there is a wall between.
+            mirror=mix(mirror,mix(own/3.141593,texture3DLod(s_rooms,q/size,0.0).rgb,sees),part);
         }else mirror=mix(mirror,own/3.141593,part);
         return part;
     }

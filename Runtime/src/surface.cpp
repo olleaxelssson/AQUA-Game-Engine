@@ -679,17 +679,29 @@ size_t levelGround(Level& level, size_t road) {
     return changed;
 }
 bool onlyPlace(const Object& o) { return !o.components.empty() && (findComponent(o, "RoomLight") || findComponent(o, "Echo") || findComponent(o, "Mist")); }
-Color meanColor(const std::string& texture) {
-    if (texture.empty())
-        return {1, 1, 1};
-    const auto sizes = imageSizes(texture);
-    const auto image = readImage(sizes.empty() ? texture : sizes.begin()->second);
+static Color meanOf(const Image& image) {
     double sum[3]{};
     for (size_t k = 0; k < image.pixels.size(); k += 4)
         for (size_t i = 0; i < 3; i++)
             sum[i] += std::pow(image.pixels[k + i] / 255., 2.2);
     const double all = std::max<double>(1, double(image.pixels.size() / 4));
     return {float(sum[0] / all), float(sum[1] / all), float(sum[2] / all)};
+}
+Color meanColor(const std::string& texture) {
+    if (texture.empty())
+        return {1, 1, 1};
+    const auto sizes = imageSizes(texture);
+    const auto key = sizes.empty() ? texture : sizes.begin()->second;
+    if (fileEnd(key) != key.size()) { // Not to open the model again only for this.
+        Color mean = 0;
+        FromBytes{kept("mean", key, [&](auto&) {
+            ToBytes to;
+            to(meanOf(readImage(key)));
+            return std::move(to.bytes);
+        })}(mean);
+        return mean;
+    }
+    return meanOf(readImage(key));
 }
 StandIn standIn(const Level& level) {
     StandIn out;

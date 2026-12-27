@@ -331,7 +331,9 @@ bool Regions::update(Vec3 at, bool wait) {
     for (auto& r : d.regions) {
         if (r.failed)
             continue;
-        const float away = length(flat(at - r.at));
+        float away = length(flat(at - r.at));
+        for (auto& o : d.parts.others()) // The nearest player counts.
+            away = std::min(away, length(flat(o.middle - r.at)));
         if (!r.slots.empty()) {
             if (away > r.distance * 1.25f && !changed) // Later than it comes, so that a player at the edge does not load it again and again.
                 d.leave(r), changed = true;

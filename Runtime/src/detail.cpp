@@ -1,4 +1,5 @@
 #include "internal.hpp"
+#include "occlusion.hpp"
 #include <meshoptimizer.h>
 namespace engine {
 DetailPick pickDetail(const std::vector<DetailStep>& steps, float size, float band) {
@@ -11,11 +12,13 @@ DetailPick pickDetail(const std::vector<DetailStep>& steps, float size, float ba
     return {int(steps.size())};
 }
 DetailedMesh withDetail(std::vector<LitVertex> mesh, std::span<const Vec3> follow) {
-    DetailedMesh out{std::move(mesh), {}, {}};
+    DetailedMesh out{std::move(mesh), {}, {}, {}};
     auto full = uint32_t(out.vertices.size());
     out.levels.push_back({0, full, 0});
     if (full < 128 * 3) // Too small to gain from fewer triangles.
         return out;
+    if (follow.empty())
+        out.solid = solidBoxes(out.vertices);
     // Tangents are left out: they differ for each triangle and would keep every edge apart.
     constexpr size_t shared = offsetof(LitVertex, tangent);
     const meshopt_Stream streams[]{{out.vertices.data(), shared, sizeof(LitVertex)}, {follow.data(), sizeof(Vec3), sizeof(Vec3)}};

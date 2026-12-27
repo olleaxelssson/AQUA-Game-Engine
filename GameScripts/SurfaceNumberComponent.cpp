@@ -20,9 +20,7 @@ struct Code : Behaviour {
         }
         world->dial(self, number, from + (to - from) * now);
     }
-    std::vector<float> save() const override { return {now, way}; }
     void inspect(Values& v) override { v("now", now), v("way", way); }
-    void load(const std::vector<float>& v) override { now = v.at(0), way = v.at(1); }
 };
 Script script({"SurfaceNumberComponent",
                "Changes a number of the object's own surface: things that dissolve, shields that light up, lava that wakes",

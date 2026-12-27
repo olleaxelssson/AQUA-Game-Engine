@@ -79,7 +79,7 @@ To use a key and not a plate, give an object **Press** in place of Switch, and t
 | Particles | Smoke, sparks, water | See **Make particles** below |
 | Effect | An explosion, a fire and others, of many parts with a light and a sound | See [Effects.md](Effects.md) |
 | JointDrive | Moves a Configurable joint to a place or keeps it at a speed | `axis` and `how`. `target` while `channel` is on, and `other` while it is off, in meters or degrees. `force`. See **Joints** in [Studio-developer.md](Studio-developer.md) |
-| Cord | Draws the Rope joints of its object. A rope that is longer than the way hangs down | `width` in meters, `red`, `green`, `blue`. `bend`: **Straight**, **Swings** (a slack rope lies on what is below it, and a tight one goes straight through a corner), or **Around corners** (it pulls around walls and beams that stand still, with the length that the joint has). Around corners is for 3D levels, and Spring stops working on a rope at its first corner |
+| Cord | Draws the Rope joints of its object. A rope that is longer than the way hangs down | `width` in meters, `red`, `green`, `blue`. `bend`: **Straight**, **Swings** (a slack rope lies on what is below it, and a tight one goes straight through a corner), or **Around corners** (it pulls around Static objects with the length that the joint has. When such an object moves, such as a lift, the rope goes with its corners, and comes loose again. The object does not feel the rope. A rope goes through Dynamic objects). Around corners is for 3D levels, and Spring stops working on a rope at its first corner |
 | Water | The box of the object is water with waves, foam at the shore and reflections. Dynamic bodies float in it. A player can swim in it with **WaterVolumeComponent** on the same object | `height` and `length` of the waves, `speed`, `clear`: meters that you can see into it, `foam`, `lift`: more than 1 lets things float, `drag`, `flow`: meters per second of a current that takes along things and the player, `turn`: where it goes, `rings`: how much things that fall, swim and walk in it make waves, `splash`: how many drops fly up at a hard hit. The rings turn back at walls and move what floats, up to 24 m around the player. **Flow around things** in the Inspector draws a flow map: the current then goes around the ground and the things that stand in the water. You can also choose a PNG of your own: red is the way along the x of the object, green along its z, 128 is still, and the top of the picture is at +z |
 | Decal | Puts the material of the object on what is behind it, such as a stain or a sign. The object is the box that it reaches. It goes along the blue axis | `opacity` |
 | Road | A road through the children of the object, in their order. It lies on the terrain. **Level the ground** in the Inspector brings the terrain to the height of the road. With a Static body the road is solid, which a bridge needs | `width`, `loop`. `bridges`: the road goes straight over a valley, with sides and a deck, and **Level the ground** leaves the valley as it is |
@@ -94,7 +94,7 @@ To use a key and not a plate, give an object **Press** in place of Switch, and t
 | Driver | A Vehicle follows a Road by itself. It is slower in bends and stops behind what is in its way. Where two ways cross, the first one to come goes first. Write the name of the Road | `overtake`: meters to the left when it passes a slower one on a straight and free road, 0 for never, `speed`, `side`, `loop`, `stops`, `channel` |
 | SecondPlayer | A second player at the same screen. See **Let two to four people play** below | `split`, `distance`, `height`, `damage`, `reach` |
 | SoundGroup | The sounds of this object and of those below it get quieter or duller together, also while a channel is on | `volume`, `dull`, `channel`, `seconds` |
-| Glass | Light goes through the object, in its color. A rough one is frosted. It bends what is behind it. The light of the sun gets its color, so a red pane makes a red place on the floor. A picture on the glass does not count for that, and lamps go through without a color. Glass shows other glass behind it, up to four panes deep | `clear`, `bend` |
+| Glass | Light goes through the object, in its color. A rough one is frosted. It bends what is behind it. The light of the sun gets its color, so a red pane makes a red place on the floor. A window with a picture throws that picture on the floor. Lamps with shadows do the same. Glass shows other glass behind it, up to four panes deep | `clear`, `bend` |
 | Mist | Mist or smoke in the box of the object, in the color of its material. Lamps and the sun shine into it. The box does not show | `thick`: .05 for a hazy hall, .5 to see hardly anything. `uneven`, `drift` |
 | PhotoMode | The menu of the exported game gets **Photo mode**: a free camera while the game stands still. Once in a 3D level. See [Export.md](Export.md) | `distance`: meters that the camera can go away |
 | Row | A fence, a rail or a row of posts along a line through the children of the object. The model and the scale of the object are one piece. With a Static body it is solid | `spacing` in meters, `pieces`: posts with this space between them, or panels that go from one place to the next, `loop`, `ground`: the pieces stand on the terrain |
@@ -120,7 +120,7 @@ To use a key and not a plate, give an object **Press** in place of Switch, and t
 | BoneFollow | Follows a bone of the character that it is below, such as a sword in a hand or a Lamp on a helmet | The bone. Make the object a child of the character, and put it in its place while the character stands in its rest pose |
 | Portrait | The picture of a person who speaks in a Story | A square picture file. Put it on the object that a **Say** or **Choose** step names |
 | Ragdoll | An imported character falls with loose limbs | See **Let a character fall** below |
-| Navigation, Agent, Obstacle, Link | Characters find their way around walls and closed doors | See **Let a character find its way** below |
+| Navigation, Agent, Obstacle, Link, Leaps | Characters find their way around walls and closed doors, over gaps and onto ledges | See **Let a character find its way** below |
 | Team, Senses, Brain, Spot, Zone | Characters that see, remember, decide and work together | See **Give a character a brain** below |
 | Canvas, Image, Text, Button, Slider, Toggle, Entry | Menus and scores over the picture | See **Make a menu** below |
 | Story | Dialogue, answers, goals on the map, and what they change | See **Write a story** below |
@@ -133,7 +133,7 @@ To use a key and not a plate, give an object **Press** in place of Switch, and t
 - A lift that goes fast and stops suddenly throws what stands on it.
 - Move and Spin also work on groups. The children follow.
 - An exact mesh shape that a component moves carries what stands on it. Terrain does not.
-- Time trials do not run components.
+- A time trial runs components too, also on the ball, the cores and the fences. A component that sends the player back ends the run.
 - An older build of Studio cannot open a level with components.
 
 ## Place things by rules
@@ -205,7 +205,7 @@ A level can have 32,768 objects. A large world is one level that loads others ar
 - An object belongs to its region. If the player pushes it into the next region, it still goes with its own.
 - Regions do not use their own lights, sky, turn or size, and cannot have regions of their own.
 - All loaded parts together can have 32,768 objects. If a part does not fit or its file is missing, the console says so.
-- A script that must remember something: override `save` to give its numbers, and `load` to take them back. Exported games use the same for their saved progress, in all levels. A script without them begins anew.
+- A script remembers the variables that its `inspect` names, see [Name the variables of a script](#name-the-variables-of-a-script). Exported games use the same for their saved progress, in all levels. A script without them begins anew.
 
 ## Make a day, a night and rain
 
@@ -494,12 +494,52 @@ A script is a C++ file in `GameScripts/` that makes one component type.
 5. Click **Play**.
 
 - If the build fails, the Console shows the file and the line. The last good scripts continue to work.
-- If you build during play, the game goes on with the new scripts. Objects, bodies, the player and the kept values stay as they are. A script begins again with what its `save()` gave, and without `save()` it begins from the start.
+- If you build during play, the game goes on with the new scripts. Objects, bodies, the player and the kept values stay as they are. The variables that a script names in `inspect` keep their values, also when the new build has more of them. The others begin from the start.
 - If you changed the engine too, AQUA asks to close, build and open again.
 - `Scripts/BuildScripts.cmd` builds the scripts for AQUA (`build/GameScripts.dll`) and for exported games (`Player.exe`).
 - An object keeps a script that is not built. It does nothing until the build is complete.
 - To delete a script, remove it from the objects, delete the file and build again.
-- Fields hold numbers. A whole number from 0 to 1 is a check box. A field can also have another kind:
+
+### Name the variables of a script
+
+Override `inspect` and write one line for each variable. This is the only place with its name.
+
+```cpp
+struct Code : Behaviour {
+    float speed = 2, fuel = 5;
+    Color glow{0xff8000};
+    std::string target;
+    Vec3 home;
+    void inspect(Values& v) override {
+        v("speed", speed, 0, 10, "Meters per second");
+        v("glow", glow, "The color of its light");
+        v.object("target", target, "The object that it goes to");
+        v("fuel", fuel);
+        v("home", home);
+    }
+};
+Script script(scriptOf<Code>("Rocket", "Flies to its target", ComponentType::Needs::Still));
+```
+
+A line with a help text is a **setting**. It becomes a field of the component, and the value in the code is its default. A line with only a name and a variable is a value that the script works with.
+
+| Line | In the Inspector |
+|---|---|
+| `v("speed", speed, 0, 10, "Help")` | A number, `float` or `int`, with its limits |
+| `v("way", way, 0, 2, "Help", "Left\0Right\0Up\0")` | A list, for an `int` |
+| `v("loud", loud, "Help")` | A check box for a `bool`, a color for a `Color`, words for a `std::string` |
+| `v.object("target", target, "Help")` | A list of the objects of the level |
+| `v("fuel", fuel)` | Only during play, with a curve: `float`, `int`, `size_t`, `bool` or `Vec3` |
+
+- Before play, the settings are fields of the component. During play, the Inspector shows all lines, and you can change them. **Stop** brings the level back as it was. The console command `values speed 3` does the same.
+- The values without a help text go into saved games, regions and **Rewind**. To do more when they come back, such as to send a channel again, override `load`. To save other numbers, override `save` too.
+- If you change the names, saved games from before do not fit. The script then begins anew, and the console says so.
+- `inspect` runs before the script has a world. Do not use `world` in it, and always name the same variables.
+- The scripts that have a list of fields and a constructor continue to work. Use that form for a type with a file or a text.
+
+### Fields in a list
+
+Fields hold numbers. A whole number from 0 to 1 is a check box. A field can also have another kind:
 
 | In the list of fields | In the Inspector | Read it with |
 |---|---|---|
@@ -573,13 +613,15 @@ AQUA makes one body for each bone that has enough skin. Small parts, such as fin
 2. If a doorway has no blue floor, make `radius` or `cell` smaller. The area uses the static bodies that are there when play starts.
 3. Add **Agent** to the object that moves. It must have no parent. Set `goal` to the name of an object, or to `player`. Add **Walk** for an imported character.
 4. Add **Obstacle** to each door, lift or crate that moves. Agents take another way while it blocks theirs.
-5. For a gap or a ladder, add **Link** to an object at one end. `x`, `y` and `z` go from there to the other end. The green line shows it.
+5. For a character that jumps and climbs, add **Leaps** to the character. `gap` is the widest gap, `up` is the highest ledge, and `down` is the deepest place that it jumps down to, in meters. `jump` and `climb` are its clips.
+6. For a ladder or another special place, add **Link** to an object at one end. `x`, `y` and `z` go from there to the other end. The green line shows it.
 
 - An agent that cannot reach its goal goes to the nearest place that it can reach. It continues when a way opens.
+- A character with **Leaps** finds the places itself, at the edges of the blue floor. It walks around when that is almost as short. It does not jump through walls or closed doors. The component works with Agent, Brain and the scripts that walk, such as EnemyAIComponent.
 - `arrived` turns a channel on at the goal. `channel` lets the agent walk only while that channel is on.
 - During Play, the overlay shows each route: yellow goes to the goal, red ends before it.
 - Agents go around each other. When many have the same goal, the ones behind wait, and their `arrived` is on too. They also go around the player, but not when they want to go to the player. Clear `avoid` for one that walks through the others. EnemyAIComponent, CompanionFollowComponent, DayScheduleComponent and FormationSlotComponent do the same.
-- A script gets a route with `world->navigation()->route(from, to)`. Include `<engine/navigation.hpp>`.
+- A script gets a route with `world->navigation()->route(from, to)`. With `leapOf(world->object(self))` as the third value, the route also has jumps and climbs. Include `<engine/navigation.hpp>`.
 
 ## Give a character a brain
 

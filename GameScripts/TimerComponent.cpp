@@ -15,9 +15,7 @@ struct Code : Behaviour {
         if (bool on = time >= seconds && (lasts <= 0 || time < seconds + lasts); on != sent)
             world->send(channel, sent = on);
     }
-    std::vector<float> save() const override { return {time}; }
     void inspect(Values& v) override { v("time", time); }
-    void load(const std::vector<float>& v) override { time = v.at(0); }
 };
 Script script({"TimerComponent",
                "Turns a channel on after some time",

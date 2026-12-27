@@ -1064,13 +1064,13 @@ std::optional<Level> Animations::shown(Lighting& gpu, const Level& level, const 
             if (auto it = shapes.find(names[s]); it != shapes.end())
                 amounts[s] = mix(amounts[s], it->second.value, it->second.weight);
         auto key = "@pose " + std::to_string(i) + " " + o.model;
-        if (skin.nodes.size() > Lighting::mostBones || std::any_of(amounts.begin(), amounts.end(), [](float a) { return a != 0; })) {
+        if (skin.nodes.size() > Lighting::mostBones || skin.shapes.size() > Lighting::mostShapes) {
             deform(skin, pose->second.nodes, data->posed, amounts);
             gpu.updateMesh(key, data->posed);
         } else {
             if (data->sent.insert(o.model).second || !gpu.hasSkin(o.model))
                 gpu.setSkin(o.model, skin);
-            gpu.poseMesh(key, o.model, skinBones(skin, pose->second.nodes));
+            gpu.poseMesh(key, o.model, skinBones(skin, pose->second.nodes), amounts);
         }
         o.model = key;
         o.impostor = false;

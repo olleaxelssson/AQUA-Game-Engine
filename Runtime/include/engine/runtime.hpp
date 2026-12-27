@@ -57,6 +57,8 @@ struct Stats {
     uint32_t queued = 0, culled = 0, objects = 0, draws = 0, dropped = 0;
     uint32_t triangles = 0, impostors = 0; // In the color pass. impostors counts objects.
     uint32_t hidden = 0;  // Of culled: behind other objects. See Lighting::occlusion.
+    uint32_t shadows = 0; // Objects that throw no shadow from the sun, because all of it would be behind others.
+    uint32_t plants = 0;  // That the graphics card looked through, see Lighting::plantsOnCard. Only the card knows how many it drew: they are not in objects, triangles and impostors.
     uint32_t loading = 0; // Objects skipped because their mesh is not uploaded.
     uint32_t passes = 0, culledPasses = 0, targets = 0, views = 0; // Frame graph, from Lighting::render.
 };

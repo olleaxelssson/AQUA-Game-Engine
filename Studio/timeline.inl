@@ -730,7 +730,7 @@
         if (!cut || !cutOpen || sim)
             return {};
         if (cutPlaying) {
-            cutTime += float(bx::toSeconds<double>(timer.getDeltaTime())) * timeScale;
+            cutTime += float(timer.delta()) * timeScale;
             if (cutTime >= cut->end)
                 cutTime = cut->end, cutPlaying = false;
         }

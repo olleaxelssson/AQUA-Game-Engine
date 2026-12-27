@@ -2,6 +2,201 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+## 2026-12-27 (174) — Scripts name their variables once
+
+Step 15 of [ROADMAP.md](ROADMAP.md). See [Components.md](Components.md).
+
+- `Behaviour::inspect` was only for the live values of the Inspector. Now it is the one list of the variables of a script. `save` and `load` use it, so a script does not write them again.
+- `scriptOf` makes the fields of a component from the same list. A line with limits and a help text is a setting. The script needs no constructor.
+- During play, the Inspector shows the settings too, with their limits, lists, colors, words and objects. The command `values` changes all of them.
+- When scripts are built during play, variables come back by name. A new variable does not disturb the others. A setting comes back only if somebody changed it during play.
+- New scripts have this form. 32 ready scripts and 11 types of the engine lost their own `save`, and most of them their own `load`.
+
+**Decisions.** A saved state ends with a sign of the names, so a script with other variables does not take wrong numbers. Saved games from before today still load.
+
+**Verified.** FeatureTests `variables`: all kinds of settings, limits, a saved game, one from before, one of another build, and a new build with a variable more, one with another kind and another default. CoreTests, ProjectTests, ScriptTests and CollectorTests. `TestScripts.ps1`: AQUA builds a changed script during play, and its variable is still there. The picture of the Inspector was looked at.
+
+**The whole set, after steps 1 to 15.** All 15 engine tests pass. The five games build, and `TestWorld` and `TestSlipline` pass. All 48 editor scripts pass; `TestDeveloper` still looked for the old form of a new script, and passes with the new one.
+
+**Limits.** Words that a script works with are shown but not saved. Variables of objects in a Region come back as in a saved game, so only when their names are the same.
+
+## 2026-12-27 (173) — Plants chosen on the graphics card
+
+Step 14 of [ROADMAP.md](ROADMAP.md). See [Distance-detail.md](Distance-detail.md).
+
+- A compute shader picks how to draw each plant of a field, and makes the draws. The processor tests only squares of the terrain.
+- `choose` in `lighting.cpp` stays the only place with the rules. The processor asks it once for each range of distances, and gives the shader the answers as a table.
+- Shaders of the type compute are compiled with the others and go into exports.
+
+**Verified.** DetailTests `onCard` draws a forest of 94,609 plants both ways: from the ground, from above, with wind, with a detail group and with a plant limit. At most 0.09 % of the bytes differ on Direct3D 11, Direct3D 12, Vulkan and OpenGL. Processor time for this forest on Direct3D 11: 2.67 ms before, 0.37 ms after. GPU time: 2.74 ms before, 2.80 ms after.
+
+**Limits.** The numbers of objects, triangles and impostors do not include these plants, because only the card knows them. Shadows of lamps are still chosen by the processor.
+
+## 2026-12-27 (172) — Network play over IPv6, and regions around each player
+
+Step 13 of [ROADMAP.md](ROADMAP.md).
+
+- One socket speaks IPv4 and IPv6. A name with more than one address is asked at each of them, until one answers.
+- `Regions::update` counts the nearest player, also those of SecondPlayer. So a region stays while anybody is in it. This holds for two players at one screen too.
+- **Play together** shows the IPv4 and the IPv6 address of the computer.
+
+**Verified.** FeatureTests `matchFar`: two games on `::1`, the guest walks 86 m away from the host. More than 1,000 steps have the same sum on both, and both have the region and the ground under the guest. The list finds a game by its loopback address and by its own one. Addresses in ten forms. FeatureTests `matches`, CoreTests `regions`, and `TestMatch.ps1` with two exported games over `::1` that lose 10 % of the packets.
+
+**Limits.** Not tried between two real computers or across the internet. The list of games sends IPv4 only: in a network with IPv6 alone, type the address.
+
+## 2026-12-27 (171) — Time trials with components
+
+Step 12 of [ROADMAP.md](ROADMAP.md).
+
+- The rules of a time trial moved from the editor to `Runtime/include/engine/course.hpp`. `Components` holds a `Course` when the level is one, and moves it in its own step. So components, scripts, sounds, particles, screens and regions run in a time trial as in all play.
+- The exported game plays time trials, with the same view and numbers on the screen (`Runtime/host/course_hud.hpp`).
+- A checkpoint keeps the whole level, as a saved game does: a door that was open is open after **Continue**.
+- Objects of a time trial (the ball, cores, fences, checkpoint and finish) take components and sounds in the Inspector.
+- A second play path in the editor, with its own world and its own steps, is gone.
+
+**Decisions.** The menu of a campaign and its short sounds stay in AQUA; an exported game plays a level, and exits lead on. A component that sends the player back ends the run. A saved game begins the run anew. The test players refuse a time trial.
+
+**Verified.** FeatureTests `timeTrial`: a core works a switch, a door opens, a crash, the checkpoint with the door still open, the finish, and a level without a finish. CoreTests `course` and `courseItems`. TestCampaign plays four courses twice. TestCourse also exports a course and drives it, and the picture was looked at.
+
+**Limits.** R and C in the exported game were not pressed by a test. The best time is not in a file.
+
+## 2026-12-27 (170) — Characters that jump and climb
+
+Step 11 of [ROADMAP.md](ROADMAP.md).
+
+- The new component **Leaps** says how wide a gap, how high a ledge and how deep a drop a character takes. It works with Agent, Brain and all scripts that walk with `Legs`.
+- `WalkMap::leaps` looks along all edges of the walking map for another floor within reach. A box as large as the character must fit on the whole way. Each half meter of an edge has one such place. `Navigation` keeps them for each set of numbers, and leaves out those that go through an Obstacle.
+- A jump costs its length, a fifth more, and 1 m. So a character takes a bridge that is near, and jumps when the way around is longer.
+- `Navigation::flights` has the characters in the air, and `Components::step` moves them: an arc for a jump, up and then over for a climb. A saved game in the middle of a jump goes on from there.
+- `Legs` now crosses a **Link** in a straight line, as Agent did. Before, it tried to walk there.
+
+**Verified.** FeatureTests `leaps`: an agent and a character with a brain cross a gap of 2.5 m and climb 1.5 m to the goal. Too wide, too high and too deep places are refused, also those with a wall or a closed door in the way. With a bridge, it does not jump. On 100 x 100 m with 300 blocks, AQUA finds 11,460 places in 0.2 s when play begins, and a way across takes 14 ms and not 7 ms.
+
+**Limits.** The places are those of the start of play: a gap that a moving bridge leaves is not one. A character jumps only straight along the X or Z axis of the world. No clip was tried on an imported character.
+
+## 2026-12-27 (169) — Ropes around corners that move
+
+Step 10 of [ROADMAP.md](ROADMAP.md).
+
+- A corner of a rope belongs to the object that it is on, and moves and turns with it. A lift that comes up under a rope takes it along, with the weight on it. When the lift is down, the rope is straight again.
+- Every piece of the rope can get a new corner, not only the two at its ends.
+- `Cord` keeps the corners by object. Saved games from before this open too: there a corner is a place in the world.
+
+**Verified.** FeatureTests: a lift goes up 4 m and down under a rope of 5.02 m. The rope gets three corners, stays within 2 cm of the edges, and is at most 6 cm longer, while the lift is at its fastest. A saved game has the same corners.
+
+**Limits.** The object at the corner feels no force. A rope goes through Dynamic objects.
+
+## 2026-12-27 (168) — Projects with settings and templates
+
+Step 9 of [ROADMAP.md](ROADMAP.md). See **Project settings** and **Templates** in [Export.md](Export.md).
+
+- `.aqua-proj` can have a version, and settings that a new player begins with. An export puts these in `Settings.txt` of its data, and the game reads that file before the one of the player.
+- **File → Save as template** copies a project to `Templates`, and the hub makes new projects from it. A copy leaves out exports, hidden folders and unsaved work. When a copy fails, nothing of it stays.
+- The hub could already move a project to the Recycle Bin.
+- **Players can add mods** moved from the menu **File** to the project settings.
+- **Fixed on the way:** a picture of a level in the hub could have the sky of the picture before it.
+
+**Decided.** An older AQUA cannot open a project file with these new lines. Files without them stay as they were.
+
+**Verified.** CoreTests: a copy of a copy uses only its own files, and wrong files are refused. TestProject does all of it with the mouse, and exports and starts the game. The settings in the exported game were not checked on the screen.
+
+## 2026-12-27 (167) — Marks on the settings of a scene
+
+Step 8 of [ROADMAP.md](ROADMAP.md).
+
+- The settings in **Scene**, **Lighting** and **Rendering** have the gray mark when they differ from a new scene, and the menu with **Reset to default**, **Copy** and **Paste**. A place and a direction of a light have no usual value, so they have no mark.
+- It is the same code as for objects (`Field` in fields.inl): `setting` and `lightSetting` give it a value of the level in place of one of the object.
+
+**Verified.** TestFields types two settings, copies one to the other, resets one, and undoes the reset. It reads each result from the saved level.
+
+## 2026-12-27 (166) — More things that hide others
+
+Step 7 of [ROADMAP.md](ROADMAP.md). See **Hidden objects** in [Distance-detail.md](Distance-detail.md).
+
+- A closed mesh with many triangles hides what is behind it. When it loads, a job finds up to 6 boxes that are fully inside it (`solidBoxes`), so the test costs as little as for a house of boxes. The result stays in `Cache`.
+- A hidden object throws no shadow of the sun when all of the way of that shadow is hidden too. This is also for whole squares of plants.
+- Hills hide things for a camera beside the terrain, where one looks at them over its edge.
+- **Fixed on the way:** a wall that was changing into its far picture, and so was drawn with gaps, could hide things.
+
+**Verified.** RenderTests on four APIs, each against the same picture with the test off, and not one pixel is different: a wall of 19 200 triangles hides 37 of 180 balls and 19 shadows, and hills hide up to 113 things from 16 places beside the field. CoreTests: the boxes in a ball fill 52 percent of it and stay inside, and a ball with a hole has none.
+
+**Limits.** Shadows of lamps are not left out. Those stay in their maps anyway while nothing moves. The time that this saves in a real level was not measured.
+
+## 2026-12-27 (165) — The picture of a window on the floor
+
+Step 6 of [ROADMAP.md](ROADMAP.md). The sun and lamps with shadows throw the picture on a Glass, and not only its color.
+
+**Verified.** `redLight` in RenderTests on four APIs: a window that is half red and half blue lies on the wall in the same two halves as one sees from the side of the sun.
+
+**Limits.** The picture is as fine as the shadow map: one point is about 1 to 3 cm near the camera, and coarser far away. A picture that is laid from three sides (triplanar) comes with the usual places of the mesh.
+
+## 2026-12-27 (164) — Clouds with depth in mirrors
+
+Step 5 of [ROADMAP.md](ROADMAP.md). Mirrors, monitors and the picture in water have the same clouds as the sky, and not the flat ones.
+
+**Verified.** `cloudsInMirror` in RenderTests on four APIs: the sky in a mirror against the same sky without one, turned around. Of 11 317 pixels with clouds 278 are different, all at edges. With the flat clouds it was 9381.
+
+**Limits.** Each mirror in the picture walks through the clouds once more. The graphics setting Clouds at Low gives the flat ones everywhere.
+
+## 2026-12-27 (163) — No light through thin walls
+
+Step 4 of [ROADMAP.md](ROADMAP.md). A dark room beside a bright one in the same RoomLight stays dark, also with a wall of 2 cm.
+
+- Each point of the light knows how far a wall is on its six sides, up to the next point. Where a wall is between two points, a place takes the light only from the point on its own side. The bounces do the same.
+- The reflections of a room are seen from its middle. A point that does not see the middle gives its own light in their place.
+- This costs a pixel in a room three more reads of a texture.
+
+**Verified.** `bounces` in RenderTests on four APIs: beside the wall 0 of 255 and on its bright side 219. Before, 79 came through. `rooms` in FeatureTests: every point behind the wall has no light.
+
+**Limits.** The six ways go straight along the box. A wall that stands at an angle to the box can still let a little light through, and at the end of a wall the light can change in one line on the floor. Turn the room so that its walls go along the box.
+
+## 2026-12-27 (162) — Faces on the graphics card
+
+Step 3 of [ROADMAP.md](ROADMAP.md). A face that smiles does not cost the CPU time for each corner any more.
+
+- The moves of all shapes are in one texture for each mesh, and each corner knows which of them are its own (`skin.sh`). This is for the picture, the shadows, the depth, and the ways of moving things for TAA and motion blur.
+- The box around a face grows with its shapes, so nothing is left out at the edge of the picture.
+- A mesh with more than 128 bones or shapes stays with the CPU.
+
+| `face.glb`, i5-13400F | CPU before | CPU now |
+|---|---|---|
+| One pose of its 3 meshes | 161 to 280 µs | 1 to 8 µs |
+
+**Verified.** `faces` in RenderTests on Direct3D 11 and 12, Vulkan and OpenGL: not one pixel is different from the face that the CPU made, and at amount 0 the face is as at rest.
+
+**Limits.** Far away a face has fewer triangles, and those keep their shapes only at the corners that are left.
+
+## 2026-12-27 (161) — What AQUA read stays for the next start
+
+Step 2 of [ROADMAP.md](ROADMAP.md). See **The folder Cache** in [Textures.md](Textures.md).
+
+- `kept` in `Runtime/src/pictures.cpp`: keeps what was made from a file, with the size and time of each file it came from and a sum over all of it. Another build of the program makes all again, so an old result can never stay after a change of the code.
+- It holds models with their simpler shapes, skins, bones with clips, the names and places of pictures inside models, mean colors, and which files a level, prefab, material, model, effect or brain uses.
+- An exported game does not write there, and reads its models as before.
+
+| i5-13400F | Before | First start | After that |
+|---|---|---|---|
+| Models and pictures of `Forest.level` | 324 ms | 391 ms | 63 ms |
+| Which files use `tree.glb`, 40 forests in a project | | 4582 ms | 15 ms |
+
+**Verified.** `keptImports` in CoreTests: the same bytes from the store as from the file, for OBJ, GLB, glTF, a character with clips and a face with shapes. The second time each file had other bytes with the same size and time, so it was not read. Damaged and shortened files in the store, a changed model, a moved one, clips beside a character, and a level that uses another model.
+
+**Limits.** A file that changes but keeps its size and its time to 100 ns is not seen. The first start takes a fifth longer.
+
+## 2026-12-27 (160) — A window of our own
+
+Step 1 of [ROADMAP.md](ROADMAP.md). AQUA, exported games and the games beside the engine do not use the example code of bgfx any more.
+
+- `Runtime/host/window.cpp`: the window, keys, letters, mouse, controllers and files from Explorer. The first thread has the window and draws. The program runs on a thread of its own, as before.
+- `Runtime/host/ui.cpp`: draws Dear ImGui with bgfx. CMake target `EngineHost`.
+- Closing the window asks first now. Before, a window that was started without the hub closed at once, and the questions came after that in boxes of Windows without Cancel.
+- The window waits at most 16 ms for a picture, so it still answers while a large project loads.
+- **Gone:** the hidden keys of the example code, also in exported games: Ctrl+Q closed the game at once, and F1, F3, F6 to F10 changed the picture. Slipline has Ctrl+Q itself now, and Highland F7.
+
+**Verified.** 47 editor scripts. New in `TestStudio`: closing without the hub with unsaved work, with Save, Do not save and Cancel. `TestWorld` of Highland on three APIs with a change of the API, and a picture of Slipline, Emberline and Firstlight.
+
+**Limits.** Windows only, as sound and controllers are. Not tried with a real controller.
+
 ## 2026-12-27 (159) — Lessons inside AQUA
 
 Step 15 of [ROADMAP-NEXT.md](ROADMAP-NEXT.md), the last one. See **Learn AQUA** in [Studio.md](Studio.md).

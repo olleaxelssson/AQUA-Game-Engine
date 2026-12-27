@@ -166,7 +166,7 @@ class Animations {
     ~Animations();
     // Once each frame. The level to draw instead of this one: an object with a motion, and those below it, have their
     // mesh in that pose, and hidden objects are invisible. Nothing when there is no difference.
-    // The GPU moves the vertices, and the CPU those of a mesh with a shape or with more than Lighting::mostBones.
+    // The GPU moves the vertices, and the CPU those of a mesh with more than Lighting::mostBones or mostShapes.
     std::optional<Level> shown(Lighting& gpu, const Level& level, const std::map<size_t, Motion>& motions, const std::set<size_t>& hidden = {}, const std::map<size_t, Components::Tint>& tints = {});
 };
 } // namespace engine

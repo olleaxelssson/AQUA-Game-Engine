@@ -288,6 +288,14 @@ RoomLight lightRoom(const Room& room, const Level& level, std::span<const Matrix
             const float at = std::clamp((&q.x)[k] / (&cell.x)[k] - .5f, 0.f, float(out.size[k] - 1));
             low[k] = std::min(int(at), std::max(0, out.size[k] - 2)), part[k] = at - float(low[k]);
         }
+        // As inRoom in lit.sh: nothing from behind a wall.
+        const int close[]{low[0] + (part[0] > .5f), low[1] + (part[1] > .5f), low[2] + (part[2] > .5f)};
+        const float* walls = &out.walls[((size_t(close[2]) * size_t(out.size[1]) + size_t(close[1])) * size_t(out.size[0]) + size_t(close[0])) * 6];
+        for (int k = 0; k < 3; k++) {
+            const bool above = close[k] > low[k];
+            if (const float wall = walls[above ? k : k + 3]; wall < 1)
+                part[k] = ((above ? 1 - part[k] : part[k]) > wall) == above ? 0.f : 1.f;
+        }
         float sum[12]{};
         for (int c = 0; c < 8; c++) {
             const int x = std::min(low[0] + (c & 1), out.size[0] - 1), y = std::min(low[1] + (c >> 1 & 1), out.size[1] - 1), z = std::min(low[2] + (c >> 2), out.size[2] - 1);
@@ -300,6 +308,16 @@ RoomLight lightRoom(const Room& room, const Level& level, std::span<const Matrix
             (&light.r)[k] = std::max(0.f, sum[k * 4] + sum[k * 4 + 1] * n.x + sum[k * 4 + 2] * n.y + sum[k * 4 + 3] * n.z);
         return light;
     };
+    out.walls.assign(count * 6, 1);
+    const Vec3 middle = (room.low + room.high) * .5f;
+    for (size_t i = 0; i < count; i++) {
+        out.sees.push_back(open(place(i), middle - place(i), 1) ? 1.f : 0.f);
+        for (int k = 0; k < 6; k++) {
+            Vec3 way{};
+            (&way.x)[k % 3] = (&cell.x)[k % 3] * (k < 3 ? -1.f : 1.f);
+            out.walls[i * 6 + size_t(k)] = std::min(1.f, scene.cast(place(i), way, 1).distance);
+        }
+    }
     // The same ways for each point, so that the light has no noise.
     std::array<Vec3, rays> ways;
     for (int i = 0; i < rays; i++) {
@@ -382,7 +400,6 @@ RoomLight lightRoom(const Room& room, const Level& level, std::span<const Matrix
     }
     if (room.mirror) {
         constexpr int w = RoomLight::wide, h = RoomLight::tall, sw = w / 2, sh = h / 2;
-        const Vec3 middle = (room.low + room.high) * .5f;
         out.mirror.resize(size_t(w) * h * RoomLight::blurs * 3);
         std::vector<Color> small(size_t(sw) * sh, Color{0, 0, 0});
         for (int y = 0; y < h; y++)

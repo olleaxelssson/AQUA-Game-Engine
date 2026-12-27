@@ -47,7 +47,6 @@ struct Code : Behaviour {
         const auto at = world->position(self) + (world->plane() == Plane::Above ? Vec3{x, z, 0} : Vec3{x, 0, world->plane() == Plane::None ? z : 0});
         world->bring(*next, at), brought++;
     }
-    std::vector<float> save() const override { return {left, float(brought), float(sent)}; }
     void inspect(Values& v) override { v("left", left), v("brought", brought), v("sent", sent); }
     void load(const std::vector<float>& v) override {
         left = v.at(0);

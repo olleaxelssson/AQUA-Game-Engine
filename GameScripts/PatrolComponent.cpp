@@ -33,7 +33,6 @@ struct Code : Behaviour {
         }
         world->move(self, t.position, t.rotation);
     }
-    std::vector<float> save() const override { return {float(next), left}; }
     void inspect(Values& v) override { v("next", next), v("left", left); }
     void load(const std::vector<float>& v) override { next = size_t(v.at(0)) % places.size(), left = v.at(1); }
 };

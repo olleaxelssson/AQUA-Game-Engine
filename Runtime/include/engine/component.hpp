@@ -2,9 +2,12 @@
 // Gameplay on objects. A level stores each object's components: a type name and some numbers. A program registers the
 // types it has, and Components runs them on a Physics scene.
 #include "effect.hpp"
+#include "navigation.hpp"
 #include "sequence.hpp"
 #include "studio.hpp"
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <memory>
 #include <random>
 #include <set>
@@ -12,6 +15,7 @@
 namespace engine {
 class Components;
 class FlatPlayer; // flat.hpp
+struct Course;    // course.hpp
 enum class Act : uint8_t { Use, Attack, Jump, Dash, Reload, Aim, Crouch, Count }; // What the player does with a key, besides moving.
 struct Rumble { // Of a controller, each 0 to 1. strong: the slow, heavy motor. weak: the fast, light one.
     float strong = 0, weak = 0;
@@ -30,32 +34,64 @@ struct Pane { // Of the picture, in pixels.
 // Where each player is, the first one first. Of three, the first one has a half and the others a quarter each.
 std::vector<Pane> divide(size_t players, bool down, uint16_t w, uint16_t h);
 struct Value { // Of a script, for a person who looks at it while it plays.
-    enum class Kind : uint8_t { Number, Whole, Switch, Place, Words } kind;
+    enum class Kind : uint8_t { Number, Whole, Switch, Place, Words, Color, Object } kind;
     std::string name;
-    Vec3 now{};         // x of a Number, a Whole and a Switch.
-    std::string words{}; // Only to read.
+    Vec3 now{};          // x of a Number, a Whole and a Switch. Of a Color, x is its red.
+    std::string words{}; // Of Words and an Object. Only to read, if it is not a setting.
+    bool setting = false; // A person chooses it in the level. The rest of them is for this one.
+    float low = 0, high = 0;
+    const char *help = "", *choices = nullptr; // As in ComponentType::Field.
+    std::string text() const;                  // What it is now.
 };
-class Values { // See Behaviour::inspect.
+// The variables of a script, see Behaviour::inspect. Each call does one of these for one variable, and only this list has its name:
+// shows it, changes it, gives it what the level has, or saves it.
+class Values {
   public:
     std::vector<Value> all;
-    const Value* change = nullptr; // Goes into the one with this name.
+    const Value* change = nullptr;   // Goes into the one with this name.
+    const Component* from = nullptr; // The settings take their values from here.
+    // What the script works with.
     void operator()(const char* name, float& v) { one(name, Value::Kind::Number, v); }
     void operator()(const char* name, int& v) { one(name, Value::Kind::Whole, v); }
     void operator()(const char* name, size_t& v) { one(name, Value::Kind::Whole, v); }
     void operator()(const char* name, bool& v) { one(name, Value::Kind::Switch, v); }
-    void operator()(const char* name, Vec3& v) {
-        if (change && change->name == name)
-            v = change->now;
-        all.push_back({Value::Kind::Place, name, v});
-    }
-    void operator()(const char* name, const std::string& v) { all.push_back({Value::Kind::Words, name, {}, v}); }
+    void operator()(const char* name, Vec3& v);
+    void operator()(const char* name, const std::string& v); // Only to look at, and not saved.
+    // Settings: fields of the component in the Inspector. The value that the variable has at first is the default. See scriptOf.
+    void operator()(const char* name, float& v, float low, float high, const char* help) { setting(name, Value::Kind::Number, v, low, high, help); }
+    void operator()(const char* name, int& v, int low, int high, const char* help, const char* choices = nullptr) { setting(name, Value::Kind::Whole, v, float(low), float(high), help, choices); }
+    void operator()(const char* name, bool& v, const char* help) { setting(name, Value::Kind::Switch, v, 0, 1, help); }
+    void operator()(const char* name, Color& v, const char* help);
+    void operator()(const char* name, std::string& v, const char* help) { words(name, Value::Kind::Words, v, help); }
+    void object(const char* name, std::string& v, const char* help) { words(name, Value::Kind::Object, v, help); } // The name of an object of the level.
 
   private:
+    friend class Behaviour;
+    std::vector<float>* write = nullptr; // Only this: the ones that are no settings.
+    const float* read = nullptr;
+    uint32_t sign = 2166136261; // Of their names.
+    bool stored(const char* name, Value::Kind kind, float* v, size_t count);
     template <class T> void one(const char* name, Value::Kind kind, T& v) {
+        const auto set = [&](float to) { v = std::is_same_v<T, bool> ? T(to != 0) : std::is_same_v<T, size_t> ? T(std::max(to, 0.f)) : T(to); };
+        float now = float(v);
+        if (stored(name, kind, &now, 1))
+            return set(now);
         if (change && change->name == name)
-            v = std::is_same_v<T, bool> ? T(change->now.x != 0) : std::is_same_v<T, size_t> ? T(std::max(change->now.x, 0.f)) : T(change->now.x);
-        all.push_back({kind, name, {float(v), 0, 0}});
+            set(change->now.x);
+        if (!from)
+            all.push_back({kind, name, {float(v), 0, 0}});
     }
+    template <class T> void setting(const char* name, Value::Kind kind, T& v, float low, float high, const char* help, const char* choices = nullptr) {
+        if (write || read)
+            return;
+        const auto set = [&](float to) { v = T(std::is_same_v<T, float> ? std::clamp(to, low, high) : std::round(std::clamp(to, low, high))); };
+        if (from)
+            return set(from->values.at(name));
+        if (change && change->name == name)
+            set(change->now.x);
+        all.push_back({kind, name, {float(v), 0, 0}, {}, true, low, high, help, choices});
+    }
+    void words(const char* name, Value::Kind kind, std::string& v, const char* help);
 };
 struct Stop { // Holds the time when a value passes a limit, see Components::watch.
     std::string value, object; // value: of one of its scripts, such as fuel or home.y. Else speed, x, y or z of the object.
@@ -82,10 +118,12 @@ class Behaviour {
     virtual void hear(Vec3 /*at*/, float /*reach*/) {}       // A noise that this object can hear, see Components::noise.
     virtual void made(size_t /*object*/) {}                  // What copy() asked for is there, and hidden. bring() shows it.
     // For a Region that goes away and comes back, and for a player who goes on later, see world.hpp. load gets the values of
-    // save, after start.
-    virtual std::vector<float> save() const { return {}; }
-    virtual void load(const std::vector<float>&) {}
-    // What a person can see and change in AQUA while it plays. One line: v("fuel", fuel), v("home", home);
+    // save, after start. At first these are the variables of inspect. Override load to do more with them, such as to send a channel again.
+    virtual std::vector<float> save() const;
+    virtual void load(const std::vector<float>& saved);
+    // The variables of the script, by name: v("fuel", fuel), v("home", home). A person can see and change them in AQUA while it plays,
+    // and they stay in a saved game, a Region and Rewind, and when the scripts are built during play. It can come before start and
+    // without a world. Settings too: v("height", height, 0, 100, "Meters"), with scriptOf.
     virtual void inspect(Values&) {}
     virtual const Particles* particles() { return nullptr; } // To draw now.
     virtual EffectPlayer* effect() { return nullptr; }       // The same with its lights and sounds. update() steps it.
@@ -206,6 +244,9 @@ struct ComponentType {
 // Spin, Move, Switch, Press, Rumble, Push, Vanish, Animate, Walk, Clip, StateGraph, Shape, Avatar, Cutscene, Exit, Remember, Region, Day, Weather, Lamp, Motor, Spring, Break, Animator, Particles, Ragdoll and those of interface.hpp and navigation.hpp, then the program's own. Call registerComponent before play, on the main thread.
 const std::vector<ComponentType>& componentTypes();
 inline Color colorOf(const Component& c, const std::string& field) { return Color(unsigned(c.values.at(field))); }
+inline float rgbOf(Vec3 color) { // Of a Field with a color. Each 0 to 1.
+    return float(uint32_t(std::lround(color.x * 255)) << 16 | uint32_t(std::lround(color.y * 255)) << 8 | uint32_t(std::lround(color.z * 255)));
+}
 // All sounds of an object: 0 is Object::sound, and 1 more than its place in the components for a ExtraSound. Only those with a file.
 std::vector<std::pair<size_t, SoundSource>> soundsOf(const Object& object);
 // Its own choice. Else Voices for an object with Speech, Music for what repeats and is as loud everywhere, Surroundings for the rest that repeats, and Effects.
@@ -214,6 +255,18 @@ void registerComponent(ComponentType type);
 void keepComponents(size_t count); // Forgets the types after the first ones, and scriptProblems. For a program that loads its scripts again.
 const ComponentType* findComponent(const std::string& name); // Null when this program does not have it.
 template <class T> std::unique_ptr<Behaviour> makeBehaviour(const Component& c) { return std::make_unique<T>(c); }
+std::vector<ComponentType::Field> settingsOf(Behaviour& code); // From its inspect.
+// A type whose fields are the settings that T::inspect names. T needs no constructor.
+template <class T> ComponentType scriptOf(std::string name, std::string help, ComponentType::Needs needs = ComponentType::Needs::Nothing) {
+    T first;
+    return {.name = std::move(name), .help = std::move(help), .fields = settingsOf(first), .needs = needs, .make = [](const Component& c) -> std::unique_ptr<Behaviour> {
+        auto code = std::make_unique<T>();
+        Values v;
+        v.from = &c;
+        static_cast<Behaviour&>(*code).inspect(v);
+        return code;
+    }};
+}
 // Registers a type when the program starts: one global in each file of GameScripts. A fault does not stop the program;
 // scriptProblems has the reason.
 struct Script {
@@ -251,7 +304,7 @@ std::vector<std::string> splitNames(const std::string& text, char by = ',');
 void addLine(Particles& to, Vec3 from, Vec3 end, Color color, float size, float opacity = .6f); // Of dots.
 // Lets an object without a dynamic body walk: on the floor, and around walls when the level has Navigation.
 class Legs {
-    std::vector<Vec3> route;
+    Route route;
     Vec3 goal;
     size_t next = 1;
     float lift = 0, plan = 0; // lift: from the floor to its place.
@@ -261,6 +314,7 @@ class Legs {
     bool go(Components& world, size_t self, Vec3 to, float speed, float dt); // False when it is there, or cannot go on.
     void rest(Components& world, size_t self);                              // Stays there.
     float above() const { return lift; } // From the floor to its place.
+    Leap can;                            // Of the component Leaps.
 };
 
 // The clips that an object plays. A later layer covers the ones before it as its weight goes to 1.
@@ -382,6 +436,14 @@ class Components {
     size_t running() const;
     std::vector<Value> values(size_t object, size_t slot); // What the script in this place of the object's list shows.
     void change(size_t object, size_t slot, const Value& value);
+    // For scripts that are built again during play: what each one has now, by name, and back into those that still have the name. Of
+    // the settings only those that are not as in the level.
+    struct Live {
+        std::string object, type;
+        std::vector<Value> values;
+    };
+    std::map<std::pair<size_t, size_t>, Live> live(); // By object and slot.
+    void recall(const std::map<std::pair<size_t, size_t>, Live>& live);
     // What the components cost. on: from the next step. costs(): of the steps since the last call, the most first.
     struct Cost {
         std::string type;
@@ -564,6 +626,8 @@ class Components {
     // it. The camera is `distance` behind the seat, or as always with 0. riding: the object of the last step, or none.
     void ride(size_t object, Vec3 seat, float distance);
     std::optional<size_t> riding() const;
+    Course* course();             // The rules of the time trial, when this level is one. The player rides its ball.
+    const Course* course() const;
     Vec3 stick() const; // The keys to walk, seen from the player: x to the right and z ahead, each -1 to 1.
     void crouch(float height); // In this step only: the player of a 3D level is this high, in meters. Under a roof it stays low.
     // Enemies see the player only at this part of their distance, 0 to 1. concealed: of the last step.

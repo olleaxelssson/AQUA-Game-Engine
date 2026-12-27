@@ -6,22 +6,31 @@ New-Home $root
 New-Item "$root/Scripts","$root/GameScripts","$root/build","$root/ready" -ItemType Directory | Out-Null
 $log="$root/Studio.log"
 foreach($n in 1,2){
+$more=@('','v("heat", heat), ')[$n-1] # A build with one variable more. The others must stay.
 @"
 #include <engine/component.hpp>
 #include <engine/log.hpp>
 using namespace engine;
 namespace {
 struct Code : Behaviour {
-    explicit Code(const Component&) {}
+    float speed = 2, heat = 1, fuel = 5;
+    Color glow{0xff8000};
+    std::string title = "Hello", target;
+    int way = 1;
+    void inspect(Values& v) override {
+        v("speed", speed, 0, 10, "Meters per second"), v("way", way, 0, 2, "Which way", "Left\0Right\0Up\0");
+        v("glow", glow, "Its color"), v("title", title, "What it says"), v.object("target", target, "Where it goes");
+        $more v("fuel", fuel);
+    }
     void start() override { info("lifter", "Version $n runs on {}", world->object(self).name); }
     bool first = true;
     void update(float) override {
         if (std::exchange(first, false))
-            info("lifter", "Version $n finds {:.0f}", world->position(self).x);
+            info("lifter", "Version $n finds {:.0f} fuel {:g}", world->position(self).x, std::exchange(fuel, 42.f));
         world->move(self, {$($n*10), 0, 0}, {});
     }
 };
-Script script({"Lifter", "Version $n", {}, ComponentType::Needs::Still, makeBehaviour<Code>});
+Script script(scriptOf<Code>("Lifter", "Version $n", ComponentType::Needs::Still));
 }
 "@ | Set-Content "$root/$n.cpp" -Encoding ascii
     Build-Scripts "$root/ready/$n.dll" "$root/$n.cpp"
@@ -40,11 +49,18 @@ $wait='-|'*11+'-' # Hidden windows can draw some hundred frames each second.
 Copy-Item "$root/ready/*.dll" $root
 $run=Start-Aqua scripts -Commands $lifter -Clicks "tools|scripts|build scripts|$wait|Play|$wait|build scripts|$wait|Play|$wait|Play|$wait|Play|build scripts|$wait|Play|$wait"
 Wait-Runs $run
-$found=@([regex]::Matches((Read-Text $log),"Version \d runs|Version \d finds -?\d+|Loaded \d+ scripts|error C2065: 'height'") | ForEach-Object Value)
-$want='Loaded 1 scripts','Version 1 runs','Version 1 finds 0','Version 2 runs','Loaded 1 scripts','Version 2 finds 10','Version 2 runs','Version 2 finds 0',"error C2065: 'height'",'Version 2 runs','Version 2 finds 0'
+$found=@([regex]::Matches((Read-Text $log),"Version \d runs|Version \d finds -?\d+ fuel \d+|Loaded \d+ scripts|error C2065: 'height'") | ForEach-Object Value)
+$want='Loaded 1 scripts','Version 1 runs','Version 1 finds 0 fuel 5','Version 2 runs','Loaded 1 scripts','Version 2 finds 10 fuel 42','Version 2 runs','Version 2 finds 0 fuel 5',"error C2065: 'height'",'Version 2 runs','Version 2 finds 0 fuel 5'
 if(($found -join '|') -ne ($want -join '|')){throw "Wrong order: $($found -join ' | ')"}
 $temp=[IO.Path]::GetTempPath()
 if(Get-ChildItem $temp -Filter "AQUA-scripts-$($run.process.Id)-*.dll"){throw 'AQUA left its copy of the scripts'}
+# The variables of a script are fields before play, and values that change during play.
+Copy-Item "$root/ready/2.dll" "$root/build/GameScripts.dll" -Force
+Invoke-Aqua values -Commands 'spawn box','component Lifter speed 4 title Bye','play','step 2','values','values speed 99','values glow 0 1 0','values title Again','values way 2' -Frame 60
+$said=Read-Text $log
+foreach($line in 'Lifter speed = 4','Lifter title = Bye','Lifter fuel = 42','Lifter speed = 10','Lifter glow = 0 1 0','Lifter title = Again','Lifter way = 2'){
+    if(!$said.Contains($line)){throw "The console does not say: $line"}
+}
 # With Build when a file is saved, a new file and a changed file are enough. Other files and a file that stays the same are not.
 Remove-Item $log
 Set-Content "$root/Studio.scripts" '1' -Encoding ascii

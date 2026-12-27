@@ -22,7 +22,6 @@ struct Code : Behaviour {
         if (done && !sent && world->kept(name) >= goal)
             world->send(done, sent = true);
     }
-    std::vector<float> save() const override { return {float(was), float(sent)}; }
     void inspect(Values& v) override { v("was", was), v("sent", sent); }
     void load(const std::vector<float>& v) override {
         was = v.at(0) > 0;

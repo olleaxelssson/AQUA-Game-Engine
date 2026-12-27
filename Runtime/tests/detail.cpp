@@ -164,7 +164,7 @@ void groups(Lighting& light, Jobs& jobs, Level woods) {
     cam = {.eye = {0, 30, -300}, .farPlane = 2000};
     auto trees = [&](std::vector<DetailStep> steps) {
         woods.objects[1].details = std::move(steps);
-        light.prepare(woods, jobs);
+        light.plantsOnCard(SIZE_MAX), light.prepare(woods, jobs);
         draw(light, woods, cam, target), draw(light, woods, cam, target);
         return draw(light, woods, cam, target);
     };
@@ -209,6 +209,7 @@ struct Tests {
     std::string name; // Of the graphics API, for the files.
     fs::path folder;  // For pictures. Empty: none.
     Lighting light{runtime / "shaders"};
+    bool counted = (light.plantsOnCard(SIZE_MAX), true); // The numbers of plants are only known when the processor picks them.
     Jobs jobs{};
     Target target{W, H};
     Level forest;
@@ -271,7 +272,7 @@ struct Tests {
         CHECK(culled.stats.triangles == reference.stats.triangles);
         CHECK(culled.pixels == reference.pixels);
     }
-    void plantLimits(), grassAndWind(), textureSizes(), plants(), newTextures(), fades();
+    void plantLimits(), grassAndWind(), textureSizes(), onCard(), plants(), newTextures(), fades();
 };
 void Tests::plantLimits() {
     light.fullTextureDistance(1);
@@ -433,6 +434,18 @@ void ownPictures(const fs::path& runtime, const std::string& api) {
     }
     print("own pictures", bytes[0] >> 20, "MB before,", bytes[1] >> 20, "MB now, first start", took[1], "ms, second", took[2], "ms, difference", differ(views[0], views[1]));
     CHECK(bytes[1] < bytes[0] * .3 && differ(views[0], views[1]) < 1 && differ(views[1], views[2]) < .01 && took[2] * 5 < took[1]);
+    double start[3];
+    for (int run = 0; run < 3; run++) { // The forest, in the same way.
+        bgfx::frame(); // Frees what the renderer before had.
+        pictureFolder(run ? root / "forest" : fs::path{}), releaseImports();
+        Lighting light(runtime / "shaders");
+        const auto l = Level::load(runtime / "assets/Forest.level");
+        const auto begin = now();
+        light.prepare(l, jobs), start[run] = since(begin);
+    }
+    print("forest: without kept files", start[0], "ms, first start", start[1], "ms, second", start[2], "ms");
+    CHECK(start[2] * 2 < start[1]);
+    pictureFolder(root / "kept");
     // Forty large ones, in a row away from the camera, with 64 MB.
     Lighting light(runtime / "shaders");
     constexpr size_t limit = size_t(64) << 20;
@@ -457,7 +470,7 @@ void ownPictures(const fs::path& runtime, const std::string& api) {
         draw(light, many, cam, target), i = light.poll() ? 0 : i + 1;
     CHECK(pictures(light) <= size_t(8) << 20 && light.textureSize(many.objects[0].material.texture) >= light.textureSize(many.objects[39].material.texture));
     // The folder cleans itself, and can be missing or damaged.
-    auto kept = [&] { size_t n = 0, all = 0; for (auto& e : fs::directory_iterator(root / "kept")) n++, all += e.file_size(); return std::pair{n, all}; };
+    auto kept = [&] { size_t n = 0, all = 0; for (auto& e : fs::directory_iterator(root / "kept")) n += e.path().extension() == ".picture", all += e.file_size(); return std::pair{n, all}; };
     CHECK(kept().first == 4);
     pictureFolder(root / "kept", 12 << 20);
     CHECK(kept().second <= 12 << 20);
@@ -515,6 +528,38 @@ bool empty(const Shot& s, size_t x, size_t y) { // Shows the color of the backgr
 }
 constexpr uint32_t nothing = 0xff00ffff;
 // The same places as objects and as plants must give the same shapes. Then many more than a level can hold.
+void Tests::onCard() { // The graphics card picks the same plants, from near and far, with shadows, wind, detail groups and a limit.
+    auto compare = [&](const char* what) {
+        const auto before = shoot(1, true, "processor", 60);
+        light.plantsOnCard(0);
+        const auto after = shoot(1, true, "card", 60);
+        light.plantsOnCard(SIZE_MAX);
+        size_t off = 0;
+        for (size_t i = 0; i < before.pixels.size(); i++)
+            off += before.pixels[i] != after.pixels[i];
+        if (off && !folder.empty())
+            fs::copy_file(folder / (name + "-processor.png"), folder / (name + "-processor-" + what + ".png"), fs::copy_options::overwrite_existing), fs::copy_file(folder / (name + "-card.png"), folder / (name + "-card-" + what + ".png"), fs::copy_options::overwrite_existing);
+        print("plants on the card,", what, "- bytes that differ:", off, "of", before.pixels.size());
+        CHECK(!before.stats.plants && after.stats.plants > 1000 && after.stats.objects + 1000 < before.stats.objects && off < before.pixels.size() / 1000 && differ(before, after) < .01);
+    };
+    const auto was = cam;
+    const auto keep = forest;
+    compare("the forest");
+    cam.eye = {40, 30, -120}, cam.target = {20, 0, 0};
+    compare("from above");
+    cam = was;
+    Terrain t = *forest.objects[0].terrain;
+    for (auto& k : t.kinds)
+        k.sway = .1f;
+    forest.objects[0].terrain = std::make_shared<Terrain>(t);
+    compare("wind");
+    forest.objects[1].details = {{DetailStep::Show::Mesh, .2f, 2}, {DetailStep::Show::Impostor, .08f}, {DetailStep::Show::Nothing, .02f}};
+    compare("detail groups");
+    light.plantLimit(20000);
+    compare("a limit");
+    light.plantLimit(Terrain::mostPlants);
+    forest = keep, poses = forest.matrices();
+}
 void Tests::plants() {
     const auto keep = forest;
     const auto old = cam;
@@ -561,6 +606,7 @@ void Tests::plants() {
     CHECK(trees > 8000 && bushes > 50000);
     forest.objects[0].terrain = std::make_shared<Terrain>(t);
     poses = forest.matrices();
+    onCard();
     const auto many = shoot(1, true, "plants");
     checkOcclusion(many);
     CHECK(many.stats.objects > 8000 && many.stats.impostors > 4000 && many.stats.draws < 150 && !many.stats.dropped);
