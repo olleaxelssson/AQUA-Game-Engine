@@ -26,6 +26,7 @@ The best code of 100 open engines that the license permits, one commit for each.
 - **17 Axmol.** `border` of an Image: a frame, a panel or a speech bubble of any size keeps its corners. Copied from the SLICE9 part of `Sprite::updatePoly`.
 - **18 GamePlay3D.** `downforce` of Vehicle: the air presses a fast car on the road, so it holds in fast bends. The idea is from `PhysicsVehicle::applyDownforce`, the code is our own.
 - **20 Lumos.** With the eye that adapts, a small bright lamp or the sun does not make the whole room dark. The mean of the middle of the histogram is copied.
+- **23 Acid.** **Big pixels** and **Old television** in Rendering, and the commands `rows` and `screen`: looks of old games. The glass, the lines and the big pixels are copied.
 - **24 Filament.** **Warmth** and **Green to magenta** in Rendering, and the commands `warmth` and `magenta`: the light of the picture gets warm, cool, green or pink. The white balance is copied.
 - **25 Torque 3D.** **Align low sides** and **Align high sides** in Arrange, `align y low`. Copied from `WorldEditor::alignByBounds`.
 - **27 Diligent Engine.** The shadows of the sun have edges that are 5 to 9 % narrower, at no cost: each shadow map covers the smallest ball around its part of the view.

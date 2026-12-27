@@ -531,7 +531,7 @@ void PostSettings::validate() const {
         throw std::invalid_argument("Invalid fog");
     if (!(in(contrast, 0, 4) && in(saturation, 0, 4) && in(vignette, 0, 1) && in(warmth, -1, 1) && in(magenta, -1, 1) && in(shade.r, 0, 4) && in(shade.g, 0, 4) && in(shade.b, 0, 4) && in(shine.r, 0, 4) && in(shine.g, 0, 4) && in(shine.b, 0, 4) && in(tint.r, 0, 4) && in(tint.g, 0, 4) && in(tint.b, 0, 4)))
         throw std::invalid_argument("Invalid color grading");
-    if (!(in(shafts, 0, 10) && in(focus, 0, 1e5f) && in(blur, 0, 1) && in(adapt, 0, 1) && in(motion, 0, 1) && in(mirrors, 0, 1) && in(contact, 0, 1) && sight >= 0 && sight <= 3 && in(grain, 0, 1) && in(fringe, 0, 1) && in(flare, 0, 1) && in(ink, 0, 1) && tones >= 0 && tones <= 16))
+    if (!(in(shafts, 0, 10) && in(focus, 0, 1e5f) && in(blur, 0, 1) && in(adapt, 0, 1) && in(motion, 0, 1) && in(mirrors, 0, 1) && in(contact, 0, 1) && sight >= 0 && sight <= 3 && in(grain, 0, 1) && in(fringe, 0, 1) && in(flare, 0, 1) && in(ink, 0, 1) && in(screen, 0, 1) && rows >= 0 && rows <= 4096 && tones >= 0 && tones <= 16))
         throw std::invalid_argument("Invalid lens settings");
 }
 void Level::validate() const {
@@ -1345,6 +1345,8 @@ void Level::save(const std::filesystem::path& path) const {
         f << "FILM " << look.grain << " " << look.fringe << " " << look.flare << " " << look.ink << " " << look.tones << "\n";
     if (look.warmth || look.magenta)
         f << "WHITE " << look.warmth << " " << look.magenta << "\n";
+    if (look.screen > 0 || look.rows)
+        f << "SCREEN " << look.screen << " " << look.rows << "\n";
     if (look.fogStart > 0)
         f << "FOGSTART " << look.fogStart << "\n";
     if (PostSettings plain; !(look.shade == plain.shade && look.shine == plain.shine))
@@ -1841,6 +1843,11 @@ Level Level::load(const std::filesystem::path& path, bool asSaved) {
     if (more && magic == "WHITE") {
         if (!(f >> level.look.warmth >> level.look.magenta))
             throw std::runtime_error("Invalid white balance");
+        more = bool(f >> magic);
+    }
+    if (more && magic == "SCREEN") {
+        if (!(f >> level.look.screen >> level.look.rows))
+            throw std::runtime_error("Invalid old screen");
         more = bool(f >> magic);
     }
     if (more && magic == "FOGSTART") {

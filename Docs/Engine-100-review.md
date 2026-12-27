@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 36 copied, 4 design only, 17 open, 43 skipped.
+**Now.** 37 copied, 4 design only, 16 open, 43 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -32,7 +32,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 20 | [Lumos](https://github.com/jmorton06/Lumos) | `50ac714464` | Copied, changed |
 | 21 | [VulkanSceneGraph](https://github.com/vsg-dev/VulkanSceneGraph) | `fc57a20454` | Skipped |
 | 22 | [OGRE](https://github.com/OGRECave/ogre) | `8801885cae` | Skipped |
-| 23 | [Acid](https://github.com/EQMG/Acid) | `2ff8adee30` | Open |
+| 23 | [Acid](https://github.com/EQMG/Acid) | `2ff8adee30` | Copied, changed |
 | 24 | [Filament](https://github.com/google/filament) | `e617d5e7de` | Copied, changed |
 | 25 | [Torque 3D](https://github.com/TorqueGameEngines/Torque3D) | `f4e8f2a22f` | Copied, changed |
 | 26 | [The Forge](https://github.com/ConfettiFX/The-Forge) | `8c368427e8` | Skipped |
@@ -459,6 +459,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Test.** `Tests` for the eye: a room has brightness 132 without a lamp. With a small bright lamp it was 110 with the old shader and is 132 now. `gpu-d3d11`, `gpu-d3d12`, `gpu-vk` and `gpu-gl` pass.
 
+**Commits.** `cdfe09d`
+
 ### 21 · VulkanSceneGraph
 
 [vsg-dev/VulkanSceneGraph](https://github.com/vsg-dev/VulkanSceneGraph/tree/fc57a20454e597cb254e2b2a978c4b1a12575806) at `fc57a20454e597cb254e2b2a978c4b1a12575806`.
@@ -491,7 +493,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [EQMG/Acid](https://github.com/EQMG/Acid/tree/2ff8adee30cfb571d27a1d937689608ccea12734) at `2ff8adee30cfb571d27a1d937689608ccea12734`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** MIT, Matthew Albrecht.
+
+**Read.** `Resources/Shaders/Post`: `Crt`, `Pixel`, `Tiltshift`, `Wobble`, `Lensflare`, and `CrtFilter.cpp`, `Sources/Shadows/ShadowBox.cpp`.
+
+**Taken.** `Crt.frag` and `Pixel.frag`, in the pass of the tone curve. Off at the start. Menus and texts stay sharp. Levels keep both values (tag `SCREEN`, only when used).
+
+**Left out.** `ShadowBox`: AQUA has a tighter fit now (27). `Lensflare` and `Tiltshift`: AQUA has a lens flare and depth of field. `Wobble`: AQUA has the view under water.
+
+**Test.** `Tests::oldScreens`: with 16 rows, each square of 8 x 8 pixels has one color. The corner of an old television is black. `gpu-d3d11`, `gpu-d3d12`, `gpu-vk` and `gpu-gl` pass. Pictures of both were looked at.
 
 ### 24 · Filament
 

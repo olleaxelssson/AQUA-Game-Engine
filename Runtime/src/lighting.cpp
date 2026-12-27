@@ -3165,7 +3165,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     for (auto key : {"u_lightPos", "u_lightDir", "u_lightColor", "u_lightCone"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4, 16);
     for (auto key : {"u_tintMetal", "u_eyeRough", "u_sunPower", "u_clouds", "u_flat", "u_lightCount", "u_cascade", "u_camForward", "u_shadowInfo", "u_emissive",
-                     "u_rings", "u_maps", "u_post", "u_texel", "u_depthProj", "u_ssao", "u_contact", "u_env", "u_fog", "u_fogStart", "u_ground", "u_grass", "u_impostor", "u_atlas", "u_frame", "u_sunColor", "u_drop", "u_fall", "u_tracks", "u_grade", "u_gradeTint", "u_sway", "u_water", "u_waterMore", "u_waves", "u_flow", "u_decal", "u_decalWay", "u_shafts", "u_dof", "u_adapt", "u_rooms", "u_steady", "u_mirror", "u_mist", "u_glass", "u_film", "u_ink", "u_steps", "u_sky", "u_cut"})
+                     "u_rings", "u_maps", "u_post", "u_texel", "u_depthProj", "u_ssao", "u_contact", "u_env", "u_fog", "u_fogStart", "u_ground", "u_grass", "u_impostor", "u_atlas", "u_frame", "u_sunColor", "u_drop", "u_fall", "u_tracks", "u_grade", "u_gradeTint", "u_sway", "u_water", "u_waterMore", "u_waves", "u_flow", "u_decal", "u_decalWay", "u_shafts", "u_dof", "u_adapt", "u_rooms", "u_steady", "u_mirror", "u_mist", "u_glass", "u_film", "u_screen", "u_ink", "u_steps", "u_sky", "u_cut"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4);
     auto flags = BGFX_TEXTURE_RT | BGFX_SAMPLER_MIN_POINT | BGFX_SAMPLER_MAG_POINT | BGFX_SAMPLER_U_CLAMP |
                  BGFX_SAMPLER_V_CLAMP;
@@ -4950,6 +4950,8 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
     bx::mtxMul(nowVP.m, look.m, still.m);
     if (drawn < 1)
         post.steady = true;
+    if (post.rows) // The edges of big pixels stay hard.
+        post.antialias = false;
     if (post.steady) {
         post.antialias = false;
         auto part = [](uint32_t n, uint32_t base) { // Halton's numbers.
@@ -5038,6 +5040,7 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
         const float split[]{post.shade.r, post.shade.g, post.shade.b, 0, post.shine.r, post.shine.g, post.shine.b, 0};
         bgfx::setUniform(u.at("u_split"), split, 2);
         vec4("u_film", post.grain, post.fringe, post.flare, float(d.grains++ % 61) * 7.31f);
+        vec4("u_screen", float(post.rows), float(shownWide) / float(shownHigh), post.screen, 0);
         if (std::string_view(program) == "ink")
             vec4("u_ink", post.ink, std::max(1.f, shownHigh / 900.f), 2 * std::tan(bx::toRad(cam.fov) / 2) / h, 1 / cam.nearPlane);
         else

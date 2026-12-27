@@ -2808,6 +2808,13 @@ struct Studio : host::App {
             slider("##flare", &look.flare, 0, 1, look.flare > 0 ? "Lens flare  %.2f" : "Lens flare  off", ImGuiSliderFlags_AlwaysClamp);
             changed();
             ui::SetItemTooltip("Light that is brighter than the bloom threshold shows again on the other side of the middle.");
+            setting(FIELD(look.rows));
+            ui::SliderInt("##rows", &look.rows, 0, 720, look.rows ? "Big pixels  %d high" : "Big pixels  off", ImGuiSliderFlags_AlwaysClamp);
+            changed();
+            ui::SetItemTooltip("As on an old game machine: so many pixels from the top to the bottom.");
+            setting(FIELD(look.screen));
+            slider("##screen", &look.screen, 0, 1, look.screen > 0 ? "Old television  %.2f" : "Old television  off", ImGuiSliderFlags_AlwaysClamp);
+            changed();
             setting(FIELD(look.steady));
             tick("Steady edges", &look.steady);
             changed();

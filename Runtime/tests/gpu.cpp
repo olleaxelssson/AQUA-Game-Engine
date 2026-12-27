@@ -135,7 +135,7 @@ struct Tests { // The parts share one renderer, because starting it is slow.
     void firstRenderer(), shadowCasters(), crystal(), beaconMaps(), lampShadows(), plantShadows(), grading(), water(), flatLamp();
     void weather(), clouds(), deepClouds(), cloudsInMirror(), particles(), frameGraph(), culling(), wall(), hills(), character(), faces(), shadowEnd(), shadowEdges(), towerShadow(), corners(), mirror();
     void voxels(), showroom(), graphics(), materials(), surfaces(), bounces(), manyLamps(), rebuilt(), cardParticles(), steady(), cleanBlur();
-    void contactShadows(), shinyFloor(), mist(), sight(), glass(), shadedSmoke(), redLight(), drawing(), fringes(), whites(), splitColors(), fogStart(), underwater(), plants(), cutOut();
+    void contactShadows(), shinyFloor(), mist(), sight(), glass(), shadedSmoke(), redLight(), drawing(), fringes(), whites(), splitColors(), fogStart(), oldScreens(), underwater(), plants(), cutOut();
     void loading(), terrain(), largeLand(), layers(), sharpness(), outline();
 };
 void Tests::firstRenderer() {
@@ -1715,6 +1715,26 @@ void Tests::fogStart() {
     print("near/far box without fog", pixel(clear, a), pixel(clear, b), "with", pixel(all, a), pixel(all, b), "from 20 m on", pixel(from, a), pixel(from, b));
     CHECK(pixel(all, a) > pixel(clear, a) + 20 && pixel(from, a) == pixel(clear, a) && pixel(from, b) == pixel(all, b) && pixel(from, b) > pixel(clear, b) + 60);
 }
+// Big pixels are squares of one color. An old television has black corners and lines.
+void Tests::oldScreens() {
+    begin(3.4f, 1, false);
+    put({}, {2, 2, 2}, 0xc04020u).transform.rotation = {.5f, .6f, 0};
+    const auto fine = newShot();
+    post.rows = 16;
+    const auto big = shot();
+    auto uneven = [](const Picture& p) { // Pixels unlike the first one of their square of 8 x 8.
+        int n = 0;
+        for (int y = 0; y < sizePx; y++)
+            for (int x = 0; x < sizePx; x++)
+                n += std::abs(p[size_t(y * sizePx + x) * 4] - p[size_t(y / 8 * 8 * sizePx + x / 8 * 8) * 4]) > 3; // The noise against bands changes 1.
+        return n;
+    };
+    post.rows = 0, post.screen = 1;
+    const auto old = shot();
+    print("pixels unlike their square without/with big pixels", uneven(fine), uneven(big), "corner without/with an old television", at(fine, .004f, .004f, 2), at(old, .004f, .004f, 2), "pixels that change", changed(fine, old));
+    CHECK(uneven(fine) > 300 && uneven(big) == 0 && changed(fine, big) > 100);
+    CHECK(at(fine, .004f, .004f, 2) > 40 && at(old, .004f, .004f, 2) == 0 && changed(fine, old) > area / 4);
+}
 // In water, far things go over into its color.
 void Tests::underwater() {
     begin(3.4f, 1, false);
@@ -2118,7 +2138,7 @@ int main(int argc, char** argv) {
         for (auto part : {&Tests::firstRenderer, &Tests::shadowCasters, &Tests::crystal, &Tests::beaconMaps, &Tests::lampShadows, &Tests::plantShadows, &Tests::grading, &Tests::water, &Tests::flatLamp,
                           &Tests::weather, &Tests::clouds, &Tests::deepClouds, &Tests::cloudsInMirror, &Tests::particles, &Tests::frameGraph, &Tests::culling, &Tests::wall, &Tests::hills, &Tests::character, &Tests::faces, &Tests::shadowEnd, &Tests::shadowEdges, &Tests::towerShadow, &Tests::corners,
                           &Tests::mirror, &Tests::voxels, &Tests::graphics, &Tests::materials, &Tests::surfaces, &Tests::bounces, &Tests::manyLamps, &Tests::rebuilt, &Tests::cardParticles, &Tests::steady, &Tests::cleanBlur,
-                          &Tests::contactShadows, &Tests::shinyFloor, &Tests::mist, &Tests::sight, &Tests::glass, &Tests::shadedSmoke, &Tests::redLight, &Tests::drawing, &Tests::fringes, &Tests::whites, &Tests::splitColors, &Tests::fogStart, &Tests::underwater, &Tests::plants,
+                          &Tests::contactShadows, &Tests::shinyFloor, &Tests::mist, &Tests::sight, &Tests::glass, &Tests::shadedSmoke, &Tests::redLight, &Tests::drawing, &Tests::fringes, &Tests::whites, &Tests::splitColors, &Tests::fogStart, &Tests::oldScreens, &Tests::underwater, &Tests::plants,
                           &Tests::cutOut, &Tests::loading, &Tests::terrain, &Tests::largeLand, &Tests::layers, &Tests::sharpness, &Tests::outline})
             (tests.*part)();
     });

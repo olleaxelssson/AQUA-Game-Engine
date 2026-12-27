@@ -7,6 +7,7 @@ SAMPLER2D(s_tex1,1);
 SAMPLER2D(s_visible,2); // One pixel, from fs_adapt.
 uniform vec4 u_grade; // contrast, saturation, vignette, how much the exposure follows the picture
 uniform vec4 u_gradeTint;
+uniform vec4 u_screen;   // x big pixels from top to bottom, y width / height, z how much of an old television
 uniform vec4 u_split[2]; // Colors of the dark and the bright parts
 uniform vec4 u_white[3]; // White balance: columns
 uniform vec4 u_texel; // z: 1 red, 2 green or 3 blue is hard to see for this player, w: fs_sharp comes after this, and adds the noise
@@ -39,17 +40,30 @@ void main(){
         gl_FragColor=vec4(plain,dot(plain,vec3(0.299,0.587,0.114)));
         return;
     }
-    vec3 seen=texture2D(s_tex0,v_uv).rgb;
-    vec2 out_=v_uv-0.5;
+    // From Acid, Crt.frag and Pixel.frag, MIT, Copyright (c) Matthew Albrecht. See Docs/Borrowed-code.md.
+    vec2 at=v_uv;
+    if(u_screen.z>0.0){
+        vec2 d=abs(0.5-at);
+        d*=d;
+        at.x=(at.x-0.5)*(1.0+d.y*u_screen.z*0.25)+0.5;
+        at.y=(at.y-0.5)*(1.0+d.x*u_screen.z*0.25*u_screen.y)+0.5;
+    }
+    vec2 glass=at;
+    if(u_screen.x>0.5){
+        vec2 count=vec2(floor(u_screen.x*u_screen.y+0.5),u_screen.x);
+        at=(floor(at*count)+0.5)/count;
+    }
+    vec3 seen=texture2D(s_tex0,at).rgb;
+    vec2 out_=at-0.5;
     if(u_film.y>0.0){
         vec2 part=out_*dot(out_,out_)*u_film.y*0.06;
-        seen.r=texture2D(s_tex0,v_uv-part).r,seen.b=texture2D(s_tex0,v_uv+part).b;
+        seen.r=texture2D(s_tex0,at-part).r,seen.b=texture2D(s_tex0,at+part).b;
     }
     if(u_film.z>0.0){ // Bright light goes back and forth between the glasses of a lens, and shows on the other side of the middle.
         vec3 ghosts=texture2D(s_tex1,0.5-out_*0.45).rgb*vec3(1.0,0.75,0.45)+texture2D(s_tex1,0.5-out_*0.8).rgb*vec3(0.5,0.9,1.0)+texture2D(s_tex1,0.5-out_*1.6).rgb*vec3(0.7,0.5,1.0)+texture2D(s_tex1,0.5+out_*0.3).rgb*vec3(0.4,1.0,0.6);
         seen+=ghosts*u_film.z*0.12*(1.0-smoothstep(0.3,0.75,length(out_)));
     }
-    vec3 x=(seen+texture2D(s_tex1,v_uv).rgb*u_post.y)*u_post.z;
+    vec3 x=(seen+texture2D(s_tex1,at).rgb*u_post.y)*u_post.z;
     if(u_grade.w>0.0) x*=pow(clamp(0.16/max(texture2DLod(s_visible,vec2(0.5,0.5),0.0).r,0.0001),0.1,10.0),u_grade.w);
     x=max(u_white[0].rgb*x.r+u_white[1].rgb*x.g+u_white[2].rgb*x.b,vec3_splat(0.0));
     x=split(x);
@@ -65,6 +79,10 @@ void main(){
     }
     c=(c-0.5)*u_grade.x+0.5;
     c=saturate(c*(1.0-u_grade.z*smoothstep(0.25,0.75,length(v_uv-0.5))));
+    if(u_screen.z>0.0){
+        c=saturate(c+sin(glass.y*6.283185*(u_screen.x>0.5?u_screen.x:min(240.0,floor(float(textureSize(s_tex0,0).y)/4.0))))*0.12*u_screen.z);
+        if(glass.x<0.0||glass.x>1.0||glass.y<0.0||glass.y>1.0) c=vec3_splat(0.0);
+    }
     if(u_texel.w<0.5) c=noisy(c,gl_FragCoord.xy);
     if(u_texel.z>0.5) c=pow(helped(pow(c,vec3_splat(2.2))),vec3_splat(1.0/2.2));
     gl_FragColor=vec4(c,dot(c,vec3(0.299,0.587,0.114)));

@@ -400,6 +400,8 @@ struct PostSettings {
     Color tint = 0xffffff;              // Multiplies the finished picture.
     float warmth = 0, magenta = 0;      // -1 to 1: white balance. Warmth from blue to orange, magenta from green to magenta.
     Color shade = 0xffffff, shine = 0xffffff; // Multiply the dark and the bright parts of the picture. White: as they are.
+    float screen = 0;                   // 0 to 1: an old television: a curved glass and dark lines.
+    int rows = 0;                       // Big pixels: so many from the top to the bottom. 0: as fine as the window.
     float shafts = 0;                   // How much of the sunlight the air shows, between shadows. 0: none, and no pass.
     float focus = 0, blur = .5f;        // Meters to what is sharp, and how blurred the rest is. 0: all is sharp.
     float adapt = 0;                    // 0 to 1: how much the exposure follows the brightness of the scene, as an eye does.

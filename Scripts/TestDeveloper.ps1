@@ -116,10 +116,10 @@ Remove-Item $level
 <map version="1.10" orientation="orthogonal" width="2" height="1" tilewidth="16" tileheight="16"><tileset firstgid="1" name="Ground" tilewidth="16" tileheight="16"><image source="Runtime/assets/grid.ppm" width="32" height="16"/></tileset>
 <layer name="Rock" width="2" height="1"><properties><property name="solid" type="bool" value="true"/></properties><data encoding="csv">1,2</data></layer><objectgroup><object name="Door" x="0" y="0" width="16" height="16"/></objectgroup></map>
 '@ | Set-Content "$root/two.tmx" -Encoding ascii
-Invoke-Aqua land -Commands 'spawn two.tmx','terrain 64 100','mountains 3 40 60','hills 3 20 40','slump 50 20','slopes','layer 1 Runtime/assets/grid.ppm 6','meet .5','vary 1 1','sculpt flatten 0 0 14 1 9','sculpt paint 0 0 10 1 2','plants copper 4 .5 1 5 300 .2','plant 1 0 0 200 2','unplant all 0 0 15','save','plants terrain'
+Invoke-Aqua land -Commands 'spawn two.tmx','terrain 64 100','mountains 3 40 60','hills 3 20 40','slump 50 20','slopes','layer 1 Runtime/assets/grid.ppm 6','meet .5','vary 1 1','sculpt flatten 0 0 14 1 9','sculpt paint 0 0 10 1 2','plants copper 4 .5 1 5 300 .2','plant 1 0 0 200 2','unplant all 0 0 15','warmth .25','magenta -.5','fog_start 12','rows 240','screen .5','save','plants terrain'
 Assert-File $log 'Added Rock','Added terrain','Made mountains','Made hills','The soil slid','Painted by slope','Layer 1 uses','Terrain height 9\.00','Plant 1 is copper','Planted ','Removed ','cannot be its own plant'
 # Solid plants, the texture of a layer, how the layers meet, and which of them hide their repeats.
-Assert-File $level '^TRUNKS 1$','^\d+ 0 0\.2','Runtime/assets/grid\.ppm" 6 ','^BLENDS 1$','^\d+ 1 0 0 0$'
+Assert-File $level '^TRUNKS 1$','^\d+ 0 0\.2','Runtime/assets/grid\.ppm" 6 ','^BLENDS 1$','^\d+ 1 0 0 0$','^WHITE 0\.25 -0\.5$','^FOGSTART 12$','^SCREEN 0\.5 240$'
 Invoke-Aqua heavy -Commands 'select terrain','body dynamic'
 Assert-File $log 'Terrain cannot be dynamic'
 # Components in the Inspector: find, remove, a built script and a new script. Then the big view, and back.

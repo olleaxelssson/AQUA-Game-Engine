@@ -1010,6 +1010,8 @@
         stored("grain", [](Level& l) -> auto& { return l.look.grain; }, "Film grain, 0 to 1");
         stored("fringe", [](Level& l) -> auto& { return l.look.fringe; }, "Colors part at the edges, 0 to 1");
         stored("flare", [](Level& l) -> auto& { return l.look.flare; }, "Bright light in the lens, 0 to 1");
+        stored("rows", [](Level& l) -> auto& { return l.look.rows; }, "Big pixels from top to bottom, 0 is off");
+        stored("screen", [](Level& l) -> auto& { return l.look.screen; }, "Look of an old television, 0 to 1");
         stored("steady", [](Level& l) -> auto& { return l.look.steady; }, "Antialiasing over several pictures, 0 or 1");
         stored("focus", [](Level& l) -> auto& { return l.look.focus; }, "Meters to what is sharp, 0: all is");
         stored("blur", [](Level& l) -> auto& { return l.look.blur; }, "How blurred the rest is, 0 to 1");
