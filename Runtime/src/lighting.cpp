@@ -240,7 +240,8 @@ void whiteBalance(float k, float t, float out[12]) {
         out[i * 4] = same ? i == 0 : c.x, out[i * 4 + 1] = same ? i == 1 : c.y, out[i * 4 + 2] = same ? i == 2 : c.z, out[i * 4 + 3] = 0;
     }
 }
-void cascades(const Level& level, const Camera& cam, float aspect, bool homogeneous, Matrix vp[3], float splits[3]) {
+// top: how far things that cast a shadow reach toward the sun, from the eye.
+void cascades(const Level& level, const Camera& cam, float aspect, bool homogeneous, float top, Matrix vp[3], float splits[3]) {
     auto sun = bx::normalize(vec(level.sun));
     auto eye = vec(cam.eye);
     auto forward = bx::normalize(bx::sub(vec(cam.target), eye));
@@ -265,7 +266,9 @@ void cascades(const Level& level, const Camera& cam, float aspect, bool homogene
         radius = std::ceil(radius * 16) / 16; // A stable size keeps the texel grid fixed while turning.
         Matrix lv, lp;
         auto lightUp = std::abs(sun.y) > .99f ? bx::Vec3{1, 0, 0} : bx::Vec3{0, 1, 0};
-        float pull = radius + 60; // Room for casters between the sun and the slice.
+        // Room for casters between the sun and the slice.
+        // From Donut, CascadedShadowMap::SetupForPlanarViewStable (lightSpaceZUp), MIT, (c) NVIDIA Corporation. See Docs/Borrowed-code.md.
+        const float pull = std::max(radius + 60, top - bx::dot(bx::sub(center, eye), sun));
         bx::mtxLookAt(lv.m, bx::add(center, bx::mul(sun, pull)), center, lightUp);
         bx::mtxOrtho(lp.m, -radius, radius, -radius, radius, .1f, pull + radius, 0, homogeneous);
         bx::mtxMul(vp[i].m, lv.m, lp.m);
@@ -1431,7 +1434,25 @@ struct Lighting::Data : Kept {
                 loadOwn(o.material.graph);
         std::optional<size_t> wanted;
         const bool homogeneous = bgfx::getCaps()->homogeneousDepth;
-        cascades(level, cam, float(width) / height, homogeneous, cascadeVP, splits);
+        float top = 0;
+        if (level.shadows)
+            for (size_t i = 0; i < poses.size(); i++) {
+                auto& o = level.objects[i];
+                const auto box = o.visible && o.cast ? bounds.find(o.model) : bounds.end();
+                if (box == bounds.end())
+                    continue;
+                float inside = 0, reach = 0; // How far the eye is from its middle, as a part of the box. And from its middle toward the sun.
+                const float *m = poses[i].m, *c = box->second.center, *e = box->second.extent;
+                const auto away = bx::sub(bx::mul(bx::Vec3{c[0], c[1], c[2]}, m), vec(cam.eye)), sun = bx::normalize(vec(level.sun));
+                for (int k = 0; k < 3; k++) {
+                    const bx::Vec3 axis{m[4 * k], m[4 * k + 1], m[4 * k + 2]};
+                    inside = std::max(inside, std::abs(bx::dot(axis, away)) / std::max(bx::dot(axis, axis) * e[k], 1e-6f));
+                    reach += std::abs(bx::dot(axis, sun)) * e[k];
+                }
+                if (inside > 1 || o.terrain) // Not the ball of a sky that stands around everything.
+                    top = std::max(top, bx::dot(away, sun) + reach);
+            }
+        cascades(level, cam, float(width) / height, homogeneous, std::min(top, 5000.f), cascadeVP, splits);
         Matrix view, proj, cameraVP;
         bx::mtxLookAt(view.m, vec(cam.eye), vec(cam.target), vec(cam.up));
         lens(proj.m, cam, float(width) / height, homogeneous);

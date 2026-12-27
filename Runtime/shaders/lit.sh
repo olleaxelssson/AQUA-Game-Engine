@@ -371,6 +371,10 @@ float sunShadow(vec3 world,vec3 n,vec3 l,int c,float turn){
         uv.x=(uv.x+float(c))/3.0;
         float slope=max(dot(n,l),0.02);
         float bias=(0.0006+0.002*(1.0-saturate(slope)))*(1.0+float(c))*max(1.0,0.25*sqrt(1.0-slope*slope)/slope); // More for a low sun.
+        // In meters it stays the same when the map reaches farther up, for a tall thing.
+        vec3 side_=normalize(cross(l,vec3(0.31,0.17,0.93)));
+        float deep=1.0/(abs(mul(u_cascadeVP[c],vec4(l,0.0)).z)*mix(1.0,0.5,u_shadowInfo.y));
+        bias*=min((2.0/length(mul(u_cascadeVP[c],vec4(side_,0.0)).xy)+60.0)/deep,1.0);
         float soft=u_graphics[0].w;
         if(soft<0.5) return 1.0-step(texture2DLod(s_depth,uv,0.0).r+bias,z);
         if(soft<1.5){

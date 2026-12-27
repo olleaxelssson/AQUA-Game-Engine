@@ -133,7 +133,7 @@ struct Tests { // The parts share one renderer, because starting it is slow.
         return p;
     }
     void firstRenderer(), shadowCasters(), crystal(), beaconMaps(), lampShadows(), plantShadows(), grading(), water(), flatLamp();
-    void weather(), clouds(), deepClouds(), cloudsInMirror(), particles(), frameGraph(), culling(), wall(), hills(), character(), faces(), shadowEnd(), shadowEdges(), corners(), mirror();
+    void weather(), clouds(), deepClouds(), cloudsInMirror(), particles(), frameGraph(), culling(), wall(), hills(), character(), faces(), shadowEnd(), shadowEdges(), towerShadow(), corners(), mirror();
     void voxels(), showroom(), graphics(), materials(), surfaces(), bounces(), manyLamps(), rebuilt(), cardParticles(), steady();
     void contactShadows(), shinyFloor(), mist(), sight(), glass(), shadedSmoke(), redLight(), drawing(), fringes(), whites(), underwater(), plants(), cutOut();
     void loading(), terrain(), largeLand(), layers(), sharpness(), outline();
@@ -963,6 +963,24 @@ void Tests::shadowEdges() {
     light.graphics({});
     print("pixels at the edge of a shadow, with 30 and with 60 degrees", soft[0], soft[1]);
     CHECK(soft[0] > 0 && soft[0] < 1175); // Before the smallest ball around each part of the view: 1218.
+}
+// With a low sun, the top of a tower throws its shadow far. It arrives there, and what is near keeps its light.
+void Tests::towerShadow() {
+    begin(3.4f, .2f), stage.lights = {Light{}}, stage.sun = unit(Vec3{0, .5f, 1}), stage.shadowDistance = 30;
+    put({0, -.5f, 0}, {400, 1, 400}, 0xffffffu);
+    look = {.eye = {0, 3, -4}, .target = {0, 0, 0}};
+    const auto open = newShot();
+    put({0, 60, 100}, {40, 120, 4}, 0xffffffu); // Its shadow goes to 140 m on this side of it.
+    const auto shaded = newShot();
+    const int dark = changed(open, shaded, 30);
+    print("pixels in the shadow of a far tower", dark);
+    CHECK(dark > area / 2);
+    stage.objects.pop_back();
+    put({0, 300, 0}, {2, 1, 2}, 0xffffffu), put({0, .5f, 0}, {.5f, 1, .5f}, 0xffffffu); // The first one is far up, beside the picture.
+    const auto deep = newShot();
+    stage.objects[1].visible = false;
+    print("pixels that change when the maps reach 300 m up", changed(deep, newShot(), 8));
+    CHECK(changed(deep, shot(), 8) < 40);
 }
 // A dark corner that ends before a far red wall: the dark stays on the near things.
 void Tests::corners() {
@@ -2047,7 +2065,7 @@ int main(int argc, char** argv) {
     return withGraphics(argv[1], [&] {
         Tests tests(argv[2], argv[3]);
         for (auto part : {&Tests::firstRenderer, &Tests::shadowCasters, &Tests::crystal, &Tests::beaconMaps, &Tests::lampShadows, &Tests::plantShadows, &Tests::grading, &Tests::water, &Tests::flatLamp,
-                          &Tests::weather, &Tests::clouds, &Tests::deepClouds, &Tests::cloudsInMirror, &Tests::particles, &Tests::frameGraph, &Tests::culling, &Tests::wall, &Tests::hills, &Tests::character, &Tests::faces, &Tests::shadowEnd, &Tests::shadowEdges, &Tests::corners,
+                          &Tests::weather, &Tests::clouds, &Tests::deepClouds, &Tests::cloudsInMirror, &Tests::particles, &Tests::frameGraph, &Tests::culling, &Tests::wall, &Tests::hills, &Tests::character, &Tests::faces, &Tests::shadowEnd, &Tests::shadowEdges, &Tests::towerShadow, &Tests::corners,
                           &Tests::mirror, &Tests::voxels, &Tests::graphics, &Tests::materials, &Tests::surfaces, &Tests::bounces, &Tests::manyLamps, &Tests::rebuilt, &Tests::cardParticles, &Tests::steady,
                           &Tests::contactShadows, &Tests::shinyFloor, &Tests::mist, &Tests::sight, &Tests::glass, &Tests::shadedSmoke, &Tests::redLight, &Tests::drawing, &Tests::fringes, &Tests::whites, &Tests::underwater, &Tests::plants,
                           &Tests::cutOut, &Tests::loading, &Tests::terrain, &Tests::largeLand, &Tests::layers, &Tests::sharpness, &Tests::outline})

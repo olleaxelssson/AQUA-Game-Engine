@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 32 copied, 4 design only, 21 open, 43 skipped.
+**Now.** 33 copied, 4 design only, 20 open, 43 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -37,7 +37,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 25 | [Torque 3D](https://github.com/TorqueGameEngines/Torque3D) | `f4e8f2a22f` | Copied, changed |
 | 26 | [The Forge](https://github.com/ConfettiFX/The-Forge) | `8c368427e8` | Skipped |
 | 27 | [Diligent Engine](https://github.com/DiligentGraphics/DiligentCore) | `ab0a6e9b75` | Copied, changed |
-| 28 | [NVIDIA Donut](https://github.com/NVIDIAGameWorks/Donut) | `6feeeb6614` | Open |
+| 28 | [NVIDIA Donut](https://github.com/NVIDIAGameWorks/Donut) | `6feeeb6614` | Copied, changed |
 | 29 | [Microsoft MiniEngine](https://github.com/microsoft/DirectX-Graphics-Samples) | `6cbc15a09b` | Open |
 | 30 | [nCine](https://github.com/nCine/nCine) | `ec524f1691` | Design only |
 | 31 | [Atlas Engine](https://github.com/tippesi/Atlas-Engine) | `76e4916e55` | Skipped |
@@ -537,11 +537,23 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Test.** `Tests::shadowEdges` counts the pixels between dark and light at a long edge: 1218 to 1112 with a view of 30 degrees, and 909 to 859 with 60 degrees (Direct3D 11). OpenGL: 1237 to 1128, and 980 to 930. `gpu-d3d11`, `gpu-d3d12`, `gpu-vk` and `gpu-gl` pass.
 
+**Commits.** `0ba546a`
+
 ### 28 · NVIDIA Donut
 
 [NVIDIAGameWorks/Donut](https://github.com/NVIDIAGameWorks/Donut/tree/6feeeb6614e82397e0386b8c205bd6cb86ba67b4) at `6feeeb6614e82397e0386b8c205bd6cb86ba67b4`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** MIT, NVIDIA Corporation.
+
+**Read.** `src/render/CascadedShadowMap.cpp`, `PlanarShadowMap.cpp`, `src/engine/BindingCache.cpp`, `shaders/passes` (exposure, histogram, tone mapping, TAA, bloom), `shaders/ies_profile_cs.hlsl`, `include/donut/shaders/sky.hlsli`, `shadows.hlsli`, `brdf.hlsli`.
+
+**Taken.** The way in which `SetupForPlanarViewStable` uses `lightSpaceZUp` (L214). AQUA had a fixed 60 m.
+
+**Left out.** The histogram for the exposure: taken from Lumos (20). IES files: taken from OGRE-Next (6). `BindingCache`: bgfx does this. The sky: AQUA has its own.
+
+**Test.** `Tests::towerShadow`: 0 pixels in the shadow of a far tower before, 13458 after. With a caster 300 m up, a small scene does not change (0 pixels). `gpu-d3d11`, `gpu-d3d12`, `gpu-vk` and `gpu-gl` pass. Not checked: a dome for the sky that is an object with a shadow. It is skipped only when the eye is in it.
 
 ### 29 · Microsoft MiniEngine
 
