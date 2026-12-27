@@ -64,7 +64,7 @@
         afterPackages(p);
     }
     void listForPackage() {
-        findFiles(".prefab.level.glb.gltf.fbx.obj.stl.material.physics.effect.surface.anim.sequence.states.brain.story.csv.png.jpg.jpeg.tga.bmp.hdr.wav.ogg.mp3.m4a.flac");
+        findFiles(".prefab.level.glb.gltf.fbx.obj.stl.material.physics.effect.surface.anim.sequence.states.brain.story.csv.fnt.png.jpg.jpeg.tga.bmp.hdr.wav.ogg.mp3.m4a.flac");
         packageFiles.clear();
         for (auto& f : fileChoices)
             packageFiles.push_back(fs::path(f).lexically_relative(project->folder).generic_string());

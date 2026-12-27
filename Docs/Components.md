@@ -123,7 +123,7 @@ To use a key and not a plate, give an object **Press** in place of Switch, and t
 | Ragdoll | An imported character falls with loose limbs | See **Let a character fall** below |
 | Navigation, Agent, Obstacle, Link, Leaps | Characters find their way around walls and closed doors, over gaps and onto ledges | See **Let a character find its way** below |
 | Team, Senses, Brain, Spot, Zone | Characters that see, remember, decide and work together | See **Give a character a brain** below |
-| Canvas, Image, Text, Button, Slider, Toggle, Entry | Menus and scores over the picture | See **Make a menu** below |
+| Canvas, Image, Text, Button, Slider, Toggle, Entry | Menus and scores over the picture. A Canvas can have a font of its own | See **Make a menu** below |
 | Story | Dialogue, answers, goals on the map, and what they change | See **Write a story** below |
 | Language | The words of the game in other languages | See **Translate a game** below |
 
@@ -779,6 +779,7 @@ To make one yourself:
 - To make a list that scrolls, add an **Image** and set `scroll` to 1. Put the buttons and texts of the list below it, one under the other with `anchor_y` 0. What does not fit is cut at its edges. The mouse wheel, the arrow keys and the bar at its right side move the list. While you edit, all of the list shows.
 - For a frame, a panel or a speech bubble of any size, give the **Image** a picture and set `border` to the width of its edge in pixels of the picture. The corners keep their size, the sides stretch along, and only the middle stretches both ways.
 - For a bar of health, a tank or a heart that fills, write the name of a kept number in `filled_by` of an **Image**. `full` is the number at which all of the picture shows, and `filled` says if it begins at the left or at the bottom, or goes around as a clock, for the time until an attack is ready. For a round one, use a round picture. Put a dark copy behind it for the empty part. While you edit, a bit more than half shows.
+- For letters from a picture, such as those of a pixel art game, choose a `.fnt` file in the **Canvas**. All words below it use them. Programs that make fonts save such a file, for example BMFont and Hiero: choose **text** as its form, Unicode, and a PNG with a clear background. Keep the picture in the folder of the file. White letters take the color of the Text. The letters stay sharp at each size, and best when `size` is the height of a line in the picture, or two or three times that. Letters that the font does not have come from the normal font. The space between two letters is always the same (no kerning). If the file or its picture is damaged, the console says why, and the normal letters show.
 - To put things in order, set `arrange` of the **Image** around them: 1 is one below the other, 2 is side by side, 3 is in columns. `gap` is the space between them. Things with `fill_x` or `fill_y` share the space that is left. `x` and `y` still move each one a little. Set `opacity` to 0 if you do not want to see the Image.
 - Set `does` of a Button to begin the level again, to begin a new game or to quit.
 - Turn on `loading` of a Canvas for the screen that a game shows while a level loads. `{loading%}` in a text is how far it is. The quick way is **Game screen > Loading screen**. While you edit, it shows only when it is selected.

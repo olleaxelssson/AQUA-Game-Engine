@@ -4,6 +4,7 @@
 #include <engine/brain.hpp>
 #include <engine/component.hpp>
 #include <engine/log.hpp>
+#include <engine/picturefont.hpp>
 #include <engine/shading.hpp>
 #include <engine/states.hpp>
 #include <algorithm>
@@ -2289,6 +2290,9 @@ size_t packLevels(std::vector<std::pair<std::string, Level>> levels, const std::
                         throw std::runtime_error("Keep " + name + " in the folder of " + from.string());
                     copy(from.parent_path() / beside, place.parent_path() / beside);
                 }
+            if (ext == ".fnt")
+                for (auto& [id, name] : PictureFont::load(from).pages)
+                    copy(from.parent_path() / name, place.parent_path() / name);
             if (ext == ".states") // One file has all its inner graphs.
                 StateGraph::load(from).flat(from).save(place);
             if (ext == ".brain")
@@ -2359,6 +2363,9 @@ static std::vector<std::filesystem::path> readDependencies(const std::filesystem
         for (auto& name : gltfBuffers(file.string()))
             add(file.parent_path() / name);
         releaseImports();
+    } else if (ext == ".fnt") {
+        for (auto& [id, name] : PictureFont::load(file).pages)
+            add(file.parent_path() / name);
     } else if (ext == ".states") {
         for (auto& s : StateGraph::load(file).states)
             if (s.graph())
@@ -2409,7 +2416,7 @@ static std::vector<std::filesystem::path> readDependencies(const std::filesystem
     }
     return found;
 }
-static const std::set<std::string> usesOthers{".level", ".prefab", ".material", ".gltf", ".states", ".brain", ".effect"};
+static const std::set<std::string> usesOthers{".level", ".prefab", ".material", ".gltf", ".states", ".brain", ".effect", ".fnt"};
 std::vector<std::filesystem::path> assetDependencies(const std::filesystem::path& file) {
     if (!usesOthers.contains(extensionOf(file)))
         return {};

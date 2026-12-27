@@ -82,6 +82,7 @@ struct ScreenShape {
     std::array<float, 4> cut{};  // Only this part of the picture shows it: left, top, right, bottom.
     std::array<float, 4> from{0, 0, 1, 1}; // Of a picture: the part of the file that fills it, in the same order.
     float around = 1;                      // Of a box or a picture: only this part shows, from the top along the clock. See dialOf().
+    std::string font{};                    // Of a text: a .fnt file. Empty: the normal letters.
 };
 std::vector<std::array<float, 2>> dialOf(float part); // The middle and then the edge of that, in a square from 0, 0 at the upper left to 1, 1.
 void forgetBorders(); // The files of pictures changed.

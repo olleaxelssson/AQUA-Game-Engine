@@ -12,6 +12,7 @@
 #include <engine/match.hpp>
 #include <engine/movie.hpp>
 #include <engine/navigation.hpp>
+#include <engine/picturefont.hpp>
 #include <engine/playtest.hpp>
 #include <engine/recorder.hpp>
 #include <engine/sound.hpp>
@@ -1525,6 +1526,63 @@ static void flatGames(const fs::path& assets) {
             throw std::runtime_error(std::format("{}: stuck on the way to {} at {} {}, coins {}", name, ways[std::min(leg, ways.size() - 1)].x, end.x, end.y, parts.kept("taken 1")));
         std::cout << name << " can be won in " << step / 120 << " s\n";
     }
+}
+static void pictureFonts() {
+    const fs::path root = fs::absolute("picture-fonts");
+    fs::create_directories(root / "Pixel");
+    Image page{8, 4, std::vector<uint8_t>(8 * 4 * 4)};
+    for (int y = 0; y < 4; y++) // The left half of the letter is red, and the rest is clear.
+        page.pixels[size_t(y) * 32] = page.pixels[size_t(y) * 32 + 3] = 255;
+    savePng(page, root / "Pixel/my page.png");
+    const auto file = root / "Pixel/Font.fnt";
+    auto write = [&](const std::string& page, const std::string& letter) {
+        std::ofstream(file, std::ios::binary) << "info face=\"My Font\" size=4 unicode=0\r\ncommon lineHeight=5 base=4 pages=1\r\npage id=0 file=" << page << "\r\nchars count=2\r\n" << letter
+                                              << "\r\nchar id=32 x=0 y=0 width=0 height=0 xoffset=0 yoffset=0 xadvance=3 page=0\r\n";
+    };
+    auto wrong = [&] {
+        try {
+            PictureFont::load(file).pictures(file);
+            return false;
+        } catch (const std::exception&) {
+            return true;
+        }
+    };
+    const std::string good = "char id=229   x=0     y=0     width=2     height=4     xoffset=1     yoffset=-1    xadvance=3     page=0  chnl=15";
+    write("\"my page.png\"", good);
+    const auto font = PictureFont::load(file);
+    const auto pictures = font.pictures(file);
+    const auto& c = font.letters.at(229);
+    CHECK(font.high == 5 && font.base == 4 && font.letters.size() == 2 && c.width == 2 && c.left == 1 && c.top == -1 && c.advance == 3 && pictures.at(0).width == 8)
+    const auto large = drawLetter(pictures.at(0), c, 3, 6); // One and a half times: the pixel in the middle is half of each.
+    CHECK(large.size() == 72 && large[3] == 255 && std::abs(large[7] - 128) < 2 && large[4] == 255 && large[5] == 0 && large[11] == 0)
+    CHECK(assetDependencies(file) == std::vector{root / "Pixel/my page.png"})
+    Level l{.objects = {holder("Screen", {{"Canvas", {}, file.string()}}), holder("Words", {{"Text", {}, "", "a"}})}};
+    l.objects[1].parent = 0;
+    {
+        Page page(l);
+        page.view.frame(page.parts.controls(), [](size_t i) { return int(i) - 1; }, {}, {}, 1280, 720);
+        const auto shapes = page.view.frame(page.parts.controls(), [](size_t i) { return int(i) - 1; }, {}, {}, 1280, 720);
+        CHECK(shapes.size() == 1 && shapes[0].font == file.string())
+    }
+    packLevel(l, root / "game");
+    const fs::path packed = Level::load(root / "game/game.level").objects[0].components[0].file;
+    CHECK(packed.filename() == "Font.fnt" && PictureFont::load(packed).pictures(packed).size() == 1)
+    write("\"../my page.png\"", good);
+    CHECK(wrong())
+    write("\"C:/my page.png\"", good);
+    CHECK(wrong())
+    write("other.png", good);
+    CHECK(wrong())
+    for (auto* letter : {"char id=65 x=7 y=0 width=2 height=4 page=0", "char id=65 x=2147483647 y=0 width=2 height=4 page=0", "char id=65 x=0 y=0 width=-1 height=4 page=0",
+                         "char id=65 x=0 y=0 width=1 height=1 page=3", "char id=65 xadvance=-99999999999 page=0"}) {
+        write("\"my page.png\"", letter);
+        CHECK(wrong())
+    }
+    for (auto* text : {"", "<?xml version=\"1.0\"?><font></font>", "BMF\3", "char", "char =", "page id=0 file=\"", "common lineHeight=-4\npage id=0 file=a.png\nchar id=65 page=0"}) {
+        std::ofstream(file, std::ios::binary) << text;
+        CHECK(wrong())
+    }
+    fs::remove_all(root);
 }
 static void words() {
     // The table: commas, quotes, lines and letters come back, also from Excel with ; between the columns.
@@ -4903,7 +4961,7 @@ int main(int argc, char** argv) { // The assets, then the names of the tests to 
         {"waterClothAndWheels", waterClothAndWheels}, {"viewsAndLooks", viewsAndLooks}, {"physicsMaterials", physicsMaterials},
         {"detailGroups", detailGroups}, {"particles", particles}, {"configurableJoints", configurableJoints}, {"ragdoll", [&] { ragdoll(assets); }},
         {"screens", screens}, {"speech", speech}, {"navigation", navigation}, {"leaps", leaps}, {"timeTrial", timeTrial}, {"brains", brains}, {"together", together}, {"scatters", scatters},
-        {"quakeMaps", quakeMaps}, {"oldMaterials", oldMaterials}, {"copyNames", copyNames}, {"colors", colors}, {"stlFiles", stlFiles}, {"sums", sums}, {"searching", searching}, {"cameras", cameras}, {"movies", movies}, {"fields", fields}, {"matches", matches}, {"matchFar", matchFar}, {"stories", stories}, {"words", words}, {"growth", growth},
+        {"quakeMaps", quakeMaps}, {"oldMaterials", oldMaterials}, {"copyNames", copyNames}, {"colors", colors}, {"stlFiles", stlFiles}, {"sums", sums}, {"searching", searching}, {"cameras", cameras}, {"movies", movies}, {"fields", fields}, {"matches", matches}, {"matchFar", matchFar}, {"stories", stories}, {"words", words}, {"pictureFonts", pictureFonts}, {"growth", growth},
         {"bones", bones}, {"movingParts", movingParts}, {"flatLevels", flatLevels}, {"drawnBodies", drawnBodies}, {"swings", swings}, {"tiledMaps", tiledMaps}, {"flatGames", [&] { flatGames(assets); }},
         {"inspection", inspection}, {"variables", variables}, {"solidParts", solidParts}, {"handShapes", handShapes}, {"voxels", voxels}, {"followers", [&] { followers(assets); }}});
 }

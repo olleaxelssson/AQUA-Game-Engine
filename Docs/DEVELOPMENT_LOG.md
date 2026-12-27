@@ -49,6 +49,7 @@ The best code of 100 open engines that the license permits, one commit for each.
 - **51 Echo.** A short press of a key or button counts also when the game is slow. Own code, after the event queue of Echo.
 - **52 StereoKit.** Import of STL models. Copied from `modelfmt_stl_binary_flat` and `modelfmt_stl_text_flat`.
 - **53 olcPixelGameEngine.** Camera2D can stay until the object leaves a box, or go screen by screen. The rules are copied. The screens below 0 were wrong in the original and are right here.
+- **54 LÖVE.** A **Canvas** can take its letters from a picture: a `.fnt` file of BMFont. Letters that it does not have come from the normal font. The reader of the file is copied from `BMFontRasterizer`; the drawing is ours.
 - **55 Fling.** Words that follow a number: `{coins|coin|coins}` in a text, with the right number of forms in each language of a translated game. Copied from `GetPluralCategory`.
 - **59 Oxylus.** glTF files with old materials (`KHR_materials_pbrSpecularGlossiness`) come in with their colors, metal and pictures, and no longer in white. Copied from `SpecularGlossiness.cpp` (Apache-2.0, changed).
 - **61 Radium.** **Round** in Edit shape makes a shape by hand rounder with Catmull-Clark subdivision. The rules for faces, edges and corners are copied.

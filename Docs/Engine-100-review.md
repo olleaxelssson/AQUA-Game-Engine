@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 45 copied, 5 design only, 11 open, 39 skipped.
+**Now.** 46 copied, 5 design only, 11 open, 38 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -63,7 +63,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 51 | [Echo Engine](https://github.com/timi-liuliang/echo) | `ad6a6bcd5a` | Design only |
 | 52 | [StereoKit](https://github.com/StereoKit/StereoKit) | `422752b4b2` | Copied, changed |
 | 53 | [olcPixelGameEngine](https://github.com/OneLoneCoder/olcPixelGameEngine) | `257469ce0e` | Copied, changed |
-| 54 | [LÖVE](https://github.com/love2d/love) | `cd273035e9` | Open |
+| 54 | [LÖVE](https://github.com/love2d/love) | `cd273035e9` | Copied, changed |
 | 55 | [Fling Engine](https://github.com/flingengine/FlingEngine) | `aacc9cbe19` | Copied, changed |
 | 56 | [Supernova Engine](https://github.com/skaarj1989/SupernovaEngine) | `ed04baf18e` | Skipped |
 | 57 | [RavEngine](https://github.com/RavEngine/RavEngine) | `f5853bcb50` | Skipped |
@@ -102,7 +102,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 90 | [Scion2D](https://github.com/dwjclark11/Scion2D) | `40596918d5` | Open |
 | 91 | [Termina](https://github.com/AmelieHeinrich/Termina) | `c3b9efec94` | Skipped |
 | 92 | [StarEngine](https://github.com/StarEngine/engine) | `c8ede28ac6` | Skipped |
-| 93 | [IceShard Engine](https://github.com/iceshard-engine/engine) | `7586d224a3` | Skipped |
+| 93 | [IceShard Engine](https://github.com/iceshard-engine/engine) | `7586d224a3` | Open |
 | 94 | [Gsage](https://github.com/gsage/engine) | `d1492700d6` | Skipped |
 | 95 | [Octave](https://github.com/mholtkamp/octave) | `3a9b562e74` | Skipped |
 | 96 | [Arcane Engine](https://github.com/Ershany/Arcane-Engine) | `f407b47923` | Skipped |
@@ -657,6 +657,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Test.** `CoreTests wideSounds`: as loud at the end of the box as in the middle, less outside, nothing past its reach, and a turned box counts as turned. The tests for walls, echo, headphones and many sounds pass. Nobody listened to it.
 
+**Commits.** `c3f01de`
+
 ### 32 · Fury3D
 
 [sindney/fury3d](https://github.com/sindney/fury3d/tree/53fa715dabfb63c57345dac3a8b4346eb7915555) at `53fa715dabfb63c57345dac3a8b4346eb7915555`.
@@ -1043,7 +1045,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [love2d/love](https://github.com/love2d/love/tree/cd273035e9b06cc3d5e2e73a3df0deaada25443d) at `cd273035e9b06cc3d5e2e73a3df0deaada25443d`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** zlib for LÖVE, (c) 2006-2026 LOVE Development Team. `license.txt` names the licenses of the parts from others; nothing from those was read.
+
+**Read.** `BMFontRasterizer.cpp`, `ImageRasterizer.cpp`, `Polyline.cpp`, `BezierCurve.cpp`, `ParticleSystem.cpp`, `MathModule.cpp`, `Joystick.cpp`, `Effect.cpp`.
+
+**Taken.** `BMFontLine` and the loop of `parseConfig` read the text form of BMFont in `Runtime/src/picturefont.cpp`. A **Canvas** has a file for it, and all words below it use those letters. The drawing (`Runtime/host/picture_font.hpp`) is a font loader of Dear ImGui, written by us, so wrapping and fitting stay the same code. Packages, exports and the list of what a file uses know the picture of the font.
+
+**Left out.** Kerning: Dear ImGui has none. The forms XML and binary of BMFont. `ImageRasterizer.cpp` needs a list of the letters beside the picture. Particles, curves, triangles and rumble: AQUA has them. Audio effects belong to OpenAL. Lines with corners have no user here.
+
+**Test.** `FeatureTests pictureFonts`: a file is read, å is there, a letter grows by one and a half, the picture goes along in a packed level, and damaged files are refused. Seen in pictures: the editor and an exported game with å, a Russian and a Chinese letter from the normal font; a damaged .fnt and a missing picture with an error in the console and the normal font; a file that was damaged and made good again while AQUA was open; a package that was let in elsewhere. The tests without gpu, `TestInterface`, `TestExport` and `TestPackages` passed on this commit.
 
 ### 55 · Fling Engine
 
@@ -1585,17 +1597,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [iceshard-engine/engine](https://github.com/iceshard-engine/engine/tree/7586d224a329a86ce376a1c90b6ef142e7826833) at `7586d224a329a86ce376a1c90b6ef142e7826833`.
 
-**Status.** Skipped
-
-**License.** MIT, (c) 2019-2026 Daniel Penkala. `color_details.hxx` also has functions of Björn Ottosson, MIT, (c) 2021, with the full text in the file.
-
-**Read.** `devui_colorpicker_oklch.cxx`, `i18n_resource_database.cxx`, `trait_camera.cxx`, `input_action_executor.cxx`, `asset_tilemap_oven_tmx.cxx`. Second look: `colors.hxx`, `color_details.hxx`, `color_data.hxx`.
-
-**Taken.** Nothing.
-
-**Left out.** Colors without grey between them are chosen as the second one for batch 3, and not built yet. The way from linear colors to OKLCH and back and the fit into sRGB are code to copy (`to_oklab`, `to_oklch`, `to_lrgb`, `find_cusp`, `find_gamut_intersection`). The engine has no function that mixes two colors: the short way around the hue would be about five lines of ours. Texts, actions, cameras and Tiled maps: AQUA has them.
-
-**Test.** None: no code was added.
+**Status.** Open. Not reviewed yet.
 
 ### 94 · Gsage
 

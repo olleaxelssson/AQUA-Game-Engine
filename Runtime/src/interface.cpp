@@ -643,7 +643,7 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
         default: break;
         }
         for (size_t k = begin; k < out.size(); k++)
-            out[k].cut = cut, out[k].opacity *= all[place].first.canvas->strength();
+            out[k].font = p.canvas->settings.file, out[k].cut = cut, out[k].opacity *= all[place].first.canvas->strength();
     }
     return out;
 }
@@ -749,7 +749,7 @@ std::vector<ComponentType> screenTypes() {
     const Color blue{.13f, .45f, .62f};
     auto make = makeBehaviour<Screen>;
     using Needs = ComponentType::Needs;
-    return {{"Canvas", "A screen over the picture. Objects below it can have an Image, Text, Button, Slider, Toggle or Entry.",
+    return {{"Canvas", "A screen over the picture. Objects below it can have an Image, Text, Button, Slider, Toggle or Entry. Their letters can come from a picture: choose a .fnt file.",
              {{"width", 1280, 100, 10000, false, "Units across a window of the same shape. All below it grows and shrinks with the window."},
               {"height", 720, 100, 10000, false, "Units down"},
               {"channel", 0, 0, 64, true, "Shows while this channel is on. 0 and no key: always."},
@@ -759,7 +759,7 @@ std::vector<ComponentType> screenTypes() {
               {"stays", 0, 0, 1, true, "When its channel goes on, it stays until something closes it. Else it goes with the channel."},
               {"fade", 0, 0, 10, false, "Seconds to come and to go"},
               {"loading", 0, 0, 1, true, "Only shows in the exported game, while this level loads. {loading%} in a Text below it is how far that is"}},
-             Needs::Nothing, make, ""},
+             Needs::Nothing, make, ".fnt"},
             {"Image", "A picture, or a colored box without a file. Below a Canvas.", with(400, 300, {{"corner", 0, 0, 1000, false, "Round corners, for a box"}, {"arrange", 0, 0, 3, true, "Puts what is in it in order. 0 no, 1 one below the other, 2 side by side, 3 in columns. What fills shares the rest."},
                                                                           {"gap", 8, 0, 1000, false, "With arrange: between them and at the edge"}, {"columns", 3, 1, 50, true, "With arrange 3"}, {"border", 0, 0, 1000, false, "For the picture of a frame: so many of its pixels at each side keep their size, and only the middle stretches"},
                                                                           {"scroll", 0, 0, 1, true, "A list: what is below it is cut at its edges, and moves with the wheel and the arrow keys. While you edit, all of it shows"},
