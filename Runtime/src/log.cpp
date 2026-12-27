@@ -161,16 +161,26 @@ DWORD WINAPI writeReport(void* data) { // On a thread of its own: that of the fa
     auto& fault = *static_cast<Fault*>(data);
     SYSTEMTIME t{};
     GetLocalTime(&t);
-    const auto name = std::format("crash-{:04}{:02}{:02}-{:02}{:02}{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
     std::error_code ec;
     std::filesystem::create_directories(reports.folder, ec);
-    if (reports.dump) {
-        HANDLE file = CreateFileW((reports.folder / (name + ".dmp")).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (file != INVALID_HANDLE_VALUE) {
-            MINIDUMP_EXCEPTION_INFORMATION info{fault.thread, fault.about, FALSE};
-            reports.dump(GetCurrentProcess(), GetCurrentProcessId(), file, MINIDUMP_TYPE(MiniDumpWithDataSegs | MiniDumpWithIndirectlyReferencedMemory | MiniDumpWithThreadInfo), &info, nullptr, nullptr);
-            CloseHandle(file);
+    // The name of a report is new, also when two programs stop at the same time, and the text is on the disk before the dump begins, as
+    // the dump can fail too. From MoerEngine, CreateUniqueArtifactPair and WritePreDumpMetadata (WindowsCrashDiagnostics.cpp),
+    // Apache-2.0, (c) 2023-2025 The MoerEngine Contributors. Changed for AQUA. See Docs/Borrowed-code.md.
+    std::string name;
+    HANDLE file = INVALID_HANDLE_VALUE;
+    for (int attempt = 0; attempt < 64; attempt++) {
+        name = std::format("crash-{:04}{:02}{:02}-{:02}{:02}{:02}-{:03}-{}{}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, t.wMilliseconds, GetCurrentProcessId(), attempt ? std::format("-{}", attempt) : "");
+        const HANDLE text = CreateFileW((reports.folder / (name + ".txt")).c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (text == INVALID_HANDLE_VALUE) {
+            if (GetLastError() == ERROR_FILE_EXISTS)
+                continue;
+            break;
         }
+        CloseHandle(text);
+        file = CreateFileW((reports.folder / (name + ".dmp")).c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file != INVALID_HANDLE_VALUE || GetLastError() != ERROR_FILE_EXISTS)
+            break;
+        DeleteFileW((reports.folder / (name + ".txt")).c_str());
     }
     auto& e = *fault.about->ExceptionRecord;
     HMODULE module = nullptr;
@@ -191,6 +201,13 @@ DWORD WINAPI writeReport(void* data) { // On a thread of its own: that of the fa
         p.lock.unlock();
     }
     out << "\n" << std::flush; // The walk through a broken stack can fail too.
+    if (file != INVALID_HANDLE_VALUE) {
+        MINIDUMP_EXCEPTION_INFORMATION info{fault.thread, fault.about, FALSE};
+        const bool made = reports.dump && reports.dump(GetCurrentProcess(), GetCurrentProcessId(), file, MINIDUMP_TYPE(MiniDumpWithDataSegs | MiniDumpWithIndirectlyReferencedMemory | MiniDumpWithThreadInfo), &info, nullptr, nullptr);
+        if (!made)
+            out << std::format("Windows made no dump: {:08x}\n\n", uint32_t(GetLastError())) << std::flush;
+        CloseHandle(file);
+    }
     writeCalls(out, fault);
     out << "\n";
     auto& s = logState();
@@ -230,11 +247,11 @@ void reportCrashes(const std::filesystem::path& folder, const std::string& progr
     std::error_code ec;
     std::vector<std::filesystem::path> old;
     for (std::filesystem::directory_iterator it(reports.folder, ec), end; !ec && it != end; it.increment(ec))
-        if (it->path().extension() == ".dmp" && it->path().filename().string().starts_with("crash-"))
+        if (it->path().extension() == ".txt" && it->path().filename().string().starts_with("crash-"))
             old.push_back(it->path());
     std::ranges::sort(old, std::greater{});
     for (size_t i = 10; i < old.size(); i++)
-        std::filesystem::remove(old[i], ec), std::filesystem::remove(old[i].replace_extension(".txt"), ec);
+        std::filesystem::remove(old[i], ec), std::filesystem::remove(old[i].replace_extension(".dmp"), ec);
 }
 #else
 void reportCrashes(const std::filesystem::path&, const std::string&, bool) {}

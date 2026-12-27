@@ -56,4 +56,11 @@ foreach($way in @{command='crash';fault='c0000005'},@{command='crash abort';faul
     if([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($report[0].FullName.Replace('.txt','.dmp')),0,4) -ne 'MDMP'){throw 'No dump for Visual Studio'}
     Assert-File $log "stopped by the fault $($way.fault)"
 }
+# Three that stop at the same time do not write over each other.
+Remove-Item "$root/Crashes" -Recurse -ErrorAction SilentlyContinue
+$three=1..3 | ForEach-Object {Start-Aqua "crash$_" -Commands 'crash'}
+foreach($crash in $three){if(!$crash.process.WaitForExit($limit*1000)){Stop-Test 'AQUA did not end after three crashes'}}
+$reports=@(Get-Item "$root/Crashes/crash-*.txt")
+if($reports.Count -ne 3 -or @(Get-Item "$root/Crashes/crash-*.dmp" | Where-Object Length -gt 1000).Count -ne 3){throw "Three crashes left $($reports.Count) reports"}
+foreach($report in $reports){Assert-File $report.FullName '\AAQUA stopped by the fault c0000005 in '}
 'Autosave recovery at every way to open and of a scene without a name, renamed sound in another tab, a failed simulation and a crash report passed'

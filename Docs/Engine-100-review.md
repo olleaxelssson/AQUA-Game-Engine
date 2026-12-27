@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 24 copied, 3 design only, 29 open, 44 skipped.
+**Now.** 25 copied, 3 design only, 28 open, 44 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -59,7 +59,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 47 | [NcEngine](https://github.com/NcStudios/NcEngine) | `be32e08ae7` | Skipped |
 | 48 | [Yave](https://github.com/gan74/Yave) | `702171e816` | Copied, changed |
 | 49 | [Garden](https://github.com/cfnptr/garden) | `f4c1b528cd` | Open |
-| 50 | [MoerEngine](https://github.com/NJUCG/MoerEngine) | `ff9cb79a79` | Open |
+| 50 | [MoerEngine](https://github.com/NJUCG/MoerEngine) | `ff9cb79a79` | Copied, changed |
 | 51 | [Echo Engine](https://github.com/timi-liuliang/echo) | `ad6a6bcd5a` | Design only |
 | 52 | [StereoKit](https://github.com/StereoKit/StereoKit) | `422752b4b2` | Copied, changed |
 | 53 | [olcPixelGameEngine](https://github.com/OneLoneCoder/olcPixelGameEngine) | `257469ce0e` | Copied, changed |
@@ -128,6 +128,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 **Left out.** `SnapTranslationInLocalSpace` and the steps for turning and scaling: AQUA has them through ImGuizmo. `ezColor::MakeFromKelvinTemperature`: AQUA has no color temperature for lamps. It would fit, and is an idea for a next round. The expression parser: the one of Godot is smaller, and one is enough. The curator that rebuilds assets: AQUA has its own import cache.
 
 **Test.** `TestEdits.ps1`, run `grid`: an anvil at x 0.1, z 4.1 is dragged and ends on steps of 0.25 along the ways that it moved.
+
+**Commits.** `5e545e3`
 
 ### 2 · Crown
 
@@ -783,7 +785,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [NJUCG/MoerEngine](https://github.com/NJUCG/MoerEngine/tree/ff9cb79a79f6e4405fed026057c6fd7deb6cc9e2) at `ff9cb79a79f6e4405fed026057c6fd7deb6cc9e2`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** Apache-2.0, (c) 2023-2025 The MoerEngine Contributors. No NOTICE file for the engine: those in the project belong to libraries under `3rdparty`.
+
+**Read.** `source/runtime/core/source/platform/Windows/WindowsCrashDiagnostics.cpp` (whole).
+
+**Taken.** `CreateUniqueArtifactPair` and the order of `WritePreDumpMetadata` and `AppendCompletionMetadata`. In AQUA, two programs that stopped in one second wrote one report, and there was no text when the dump failed.
+
+**Left out.** The thread that waits for a fault from the start of the program and its fixed memory: AQUA makes the thread at the fault. This is weaker when no memory is left. It would be a second system for the same task.
+
+**Test.** `TestRecovery.ps1`: three AQUA that crash at the same time leave three texts and three dumps. The program before the change did not pass: one of the three did not end in time. Why it hung was not found out. The dump that fails was not made to happen.
 
 ### 51 · Echo Engine
 
