@@ -63,6 +63,25 @@ These choices are for you, not for the project. The files `Studio.theme`, `Studi
 - An object with a Dynamic body cannot have an Animator. The size of a collision shape does not change with the scale.
 - The format is in Runtime/include/engine/keyframes.hpp. The curves are the easing functions of Robert Penner (BSD license). The code is our own.
 
+## Use a map of TrenchBroom or Quake
+
+You can build a level in the free editor [TrenchBroom](https://trenchbroom.github.io) and use it here.
+
+1. Save the map as a `.map` file. The formats **Standard** and **Valve** of Quake work.
+2. Drop the file on the 3D view, or use the import of models.
+
+| In the map | In AQUA |
+|---|---|
+| Brushes | One **HandShape** with a Fixed body, so **Edit shape** can change it. Each texture has a material |
+| Brushes of an entity such as `func_door` | An object of its own, with the `targetname` as its name |
+| Brushes of a `trigger_` entity | A trigger: a box around them that nobody sees |
+| Brushes with only the texture `clip` | A body that nobody sees |
+| `info_player_start` | **Player start** |
+| `light` | An object with a **Lamp** |
+| Other entities | An empty object with their name |
+
+32 units of the map are 1 meter. AQUA looks for the pictures in the folder of the map, and in a folder `textures` there or beside it. They must be `.png`, `.jpg` or `.tga` files with the name of the texture. A texture without a picture gets a color. Pictures lie straight on each face: their shift, turn and size do not come along. Curved surfaces stay out, and AQUA says so.
+
 ## Shape an object by hand
 
 Make a house, a ramp or a crate without another program.

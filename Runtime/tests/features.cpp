@@ -1621,6 +1621,60 @@ static void movingParts() { // A clip that moves a part of a machine: no skin an
     releaseImports(), fs::remove("lift.bin"), fs::remove("lift.gltf");
     CHECK(std::abs(first - 1) < .001f && std::abs(later - 2.5f) < .001f)
 }
+static void quakeMaps() {
+    auto box = [](Vec3 a, Vec3 b, const std::string& picture, const std::string& how) { // As TrenchBroom writes one.
+        std::string out = "{\n";
+        auto side = [&](Vec3 p, Vec3 q, Vec3 r) {
+            for (auto& v : {p, p + q, p + r})
+                out += std::format("( {} {} {} ) ", v.x, v.y, v.z);
+            out += picture + " " + how + "\n";
+        };
+        side(a, {0, 1, 0}, {0, 0, 1}), side(a, {0, 0, 1}, {1, 0, 0}), side(a, {1, 0, 0}, {0, 1, 0});
+        side(b, {0, 1, 0}, {1, 0, 0}), side(b, {1, 0, 0}, {0, 0, 1}), side(b, {0, 0, 1}, {0, 1, 0});
+        return out;
+    };
+    const std::string plain = "0 0 0 1 1", valve = "[ 1 0 0 16 ] [ 0 -1 0 0 ] 0 0.5 0.5";
+    savePng({1, 1, {9, 9, 9, 255}}, "grass.png");
+    write("feature.map", "// Game: Quake\n// entity 0\n{\n\"classname\" \"worldspawn\"\n" + box({-64, -64, -16}, {64, 64, 16}, "grass", plain) + "}\n" +
+                             box({0, 0, 16}, {128, 128, 144}, "{rock", valve) + "( 1 0 17 ) ( 0 0 16 ) ( 0 1 16 ) grass " + valve + "\n}\n" + // Half of a cube is left.
+                             "{\npatchDef2\n{\ngrass\n( 3 3 0 0 0 )\n(\n( ( 0 0 0 0 0 ) )\n)\n}\n}\n" + box({0, 0, 0}, {32, 32, 32}, "clip", plain) + "}\n}\n" +
+                             "{\n\"classname\" \"func_door\"\n\"targetname\" \"Gate\"\n" + box({320, 0, 0}, {352, 64, 96}, "door", plain) + "}\n}\n" +
+                             "{\n\"classname\" \"trigger_once\"\n" + box({-32, 32, 16}, {32, 64, 80}, "trigger", plain) + "}\n}\n" +
+                             "{\n\"classname\" \"info_player_start\"\n\"origin\" \"32 -32 40\"\n\"angle\" \"90\"\n}\n" +
+                             "{\n\"classname\" \"light\"\n\"origin\" \"0 64 96\"\n\"light\" \"320\"\n\"_color\" \"255 128 0\"\n}\n");
+    const auto map = importQuake("feature.map");
+    for (auto& o : map.objects)
+        std::cout << o.name << " in " << o.parent << " at " << o.transform.position.x << " " << o.transform.position.y << " " << o.transform.position.z << "\n";
+    std::cout << map.left << "\n";
+    CHECK(map.objects.size() == 7 && map.left == ". 1 curved or Doom 3 surfaces stayed out")
+    auto l = Level{.objects = map.objects};
+    l.validate();
+    auto named = [&](const std::string& name) { return size_t(std::ranges::find(l.objects, name, &Object::name) - l.objects.begin()); };
+    const auto land = HandShape::of(l.objects[0]);
+    std::cout << "The land has " << land->volume() << " m3 and " << land->points.size() << " corners\n";
+    CHECK(l.objects[0].name == "feature" && land->closed() && std::abs(land->volume() - 48) < .01f && land->points.size() == 14)
+    CHECK(l.objects[0].material.texture == "grass.png" && l.objects[1].name == "{rock" && l.objects[1].parent == 0 && HandShape::part(l.objects[1]) == 1)
+    CHECK(!l.objects[named("feature clip")].visible && std::abs(HandShape::of(l.objects[named("feature clip")])->volume() - 1) < .001f)
+    CHECK(length(l.objects[named("Gate")].transform.position - Vec3{10.5f, 1.5f, 1}) < .001f)
+    auto& zone = l.objects[named("trigger_once")];
+    CHECK(zone.trigger && length(zone.transform.position - Vec3{0, 1.5f, 1.5f}) < .001f && length(zone.transform.scale - Vec3{2, 2, 1}) < .001f)
+    const auto start = named("Player start");
+    CHECK(length(l.objects[start].transform.position - Vec3{1, .5f, -1}) < .001f && unit(row(l.matrices()[start], 2)).z > .999f) // It looks to the north.
+    auto& lamp = l.objects[named("light")].components.at(0);
+    CHECK(lamp.type == "Lamp" && lamp.values.at("range") == 10 && std::abs(lamp.values.at("green") - .502f) < .001f)
+    l.objects.push_back(thing("Ball", {-1, 3, -1}, {1, 1, 1}, Body::Dynamic)), l.objects.back().model = "@sphere";
+    l.objects.push_back(thing("Other", {1, 5, 3}, {.5f, .5f, .5f}, Body::Dynamic)), l.objects.back().model = "@sphere";
+    auto [physics, parts] = Playing(l);
+    frames(parts, 60);
+    const float ball = physics.position(l.objects.size() - 2).y;
+    std::cout << "A ball lies at " << ball << " and one on the slope is at " << physics.position(l.objects.size() - 1).x << "\n";
+    CHECK(std::abs(ball - 1) < .03f && physics.position(l.objects.size() - 1).x < .9f) // The land goes up to the east.
+    for (auto text : {"{", "{ \"classname\" \"worldspawn\" { ( 0 0", "{ { ( 0 0 x ) } }", "map", "{ { patchDef2 { } "}) {
+        write("feature.map", text);
+        CHECK(rejects([] { importQuake("feature.map"); }))
+    }
+    fs::remove("feature.map"), fs::remove("grass.png");
+}
 static void oldMaterials() { // glTF with specular and glossiness: a red metal beside dull gray, in pictures of two sizes. Then gold and plastic without one.
     savePng({2, 1, {0, 0, 0, 255, 188, 188, 188, 100}}, "old diffuse.png");
     savePng({4, 1, {231, 124, 89, 255, 231, 124, 89, 255, 56, 56, 56, 51, 56, 56, 56, 51}}, "old shine.png"); // Red: .8, .2, .1.
@@ -4790,7 +4844,7 @@ int main(int argc, char** argv) { // The assets, then the names of the tests to 
         {"waterClothAndWheels", waterClothAndWheels}, {"viewsAndLooks", viewsAndLooks}, {"physicsMaterials", physicsMaterials},
         {"detailGroups", detailGroups}, {"particles", particles}, {"configurableJoints", configurableJoints}, {"ragdoll", [&] { ragdoll(assets); }},
         {"screens", screens}, {"speech", speech}, {"navigation", navigation}, {"leaps", leaps}, {"timeTrial", timeTrial}, {"brains", brains}, {"together", together}, {"scatters", scatters},
-        {"oldMaterials", oldMaterials}, {"copyNames", copyNames}, {"colors", colors}, {"stlFiles", stlFiles}, {"sums", sums}, {"searching", searching}, {"cameras", cameras}, {"movies", movies}, {"fields", fields}, {"matches", matches}, {"matchFar", matchFar}, {"stories", stories}, {"words", words}, {"growth", growth},
+        {"quakeMaps", quakeMaps}, {"oldMaterials", oldMaterials}, {"copyNames", copyNames}, {"colors", colors}, {"stlFiles", stlFiles}, {"sums", sums}, {"searching", searching}, {"cameras", cameras}, {"movies", movies}, {"fields", fields}, {"matches", matches}, {"matchFar", matchFar}, {"stories", stories}, {"words", words}, {"growth", growth},
         {"bones", bones}, {"movingParts", movingParts}, {"flatLevels", flatLevels}, {"drawnBodies", drawnBodies}, {"swings", swings}, {"tiledMaps", tiledMaps}, {"flatGames", [&] { flatGames(assets); }},
         {"inspection", inspection}, {"variables", variables}, {"solidParts", solidParts}, {"handShapes", handShapes}, {"voxels", voxels}, {"followers", [&] { followers(assets); }}});
 }

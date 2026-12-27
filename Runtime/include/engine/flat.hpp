@@ -52,6 +52,9 @@ struct TiledMap {
     std::string left; // What did not come along, as sentences with ". " before each.
 };
 TiledMap importTiled(const std::filesystem::path& file);
+// A map of Quake or of the free editor TrenchBroom (.map), for 3D: HandShapes for its brushes, triggers, lamps and named places.
+// 32 of its units are a meter. Pictures come from its folder, or from a folder textures there or beside it.
+TiledMap importQuake(const std::filesystem::path& file);
 Level flatLevel(Plane plane); // An empty one, for a new scene: no lamp and no shadows.
 // How the player of a 2D level moves: the values of the level's Player2D component, or their defaults.
 class FlatPlayer {

@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 40 copied, 4 design only, 13 open, 43 skipped.
+**Now.** 41 copied, 4 design only, 12 open, 43 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -47,7 +47,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 35 | [Grit Engine](https://github.com/grit-engine/grit-engine) | `772ec99daf` | Skipped |
 | 36 | [Nazara Engine](https://github.com/NazaraEngine/NazaraEngine) | `fe41fa1f15` | Skipped |
 | 37 | [Blueshift Engine](https://github.com/PolygonTek/BlueshiftEngine) | `fbc374cbc3` | Skipped |
-| 38 | [Hork Engine](https://github.com/Hork-Engine/Hork-Source) | `7aafa023cb` | Open |
+| 38 | [Hork Engine](https://github.com/Hork-Engine/Hork-Source) | `7aafa023cb` | Copied, changed |
 | 39 | [Rayne](https://github.com/uberpixel/Rayne) | `d2f3bd6582` | Skipped |
 | 40 | [RaZ](https://github.com/Razakhel/RaZ) | `a7b66134f3` | Copied, changed |
 | 41 | [Isetta Engine](https://github.com/Isetta-Team/Isetta-Engine) | `9f9bd0a278` | Copied, changed |
@@ -759,7 +759,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [Hork-Engine/Hork-Source](https://github.com/Hork-Engine/Hork-Source/tree/7aafa023cb19ab63ef528c888a3e59bea6982da9) at `7aafa023cb19ab63ef528c888a3e59bea6982da9`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** MIT, (c) 2017-2025 Alexander Samusev.
+
+**Read.** `MapParser.cpp`, `MapGeometry.cpp`, `ConvexHull.cpp`, `ConvexDecomposition.cpp`, `Freeverb.cpp`, `AudioMixer.cpp`, `NodeMotion.cpp`, `ProceduralMesh.cpp`, `IkLookAtComponent.cpp`, `BehaviorTree.cpp`, the sample with water.
+
+**Taken.** Maps of Quake and TrenchBroom: `importQuake` in `Runtime/src/quake.cpp`. Drop a `.map` file on the view. Brushes become one **HandShape** with a body and a material for each texture, triggers and `clip` brushes become bodies that nobody sees, lights become Lamps, and other entities keep their names and places. The clipping of a plane by all others and the joining of corners are from Hork. The reader is our own.
+
+**Left out.** `CalcTextureVecs`: a HandShape lays its pictures by itself, so shift, turn and size of a picture are lost, and the guide says so. Curved patches and the planes of Doom 3: they stay out with a message. The reverb, IK and behavior trees: AQUA has them.
+
+**Test.** `FeatureTests` `quakeMaps`: a box and half a cube give 48 m3 and 14 corners in a closed shape, a ball lies on it and another one rolls down the slope, and the door, trigger, lamp and start have the right places. Four files that are cut or wrong are refused. In the editor a room was imported and looked at on Direct3D 11. Not tried: a large map of a real game. The tests ran on the tree with all changes of this batch, not on each commit.
 
 ### 39 · Rayne
 
@@ -1108,6 +1118,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 **Left out.** Vertex snapping, the console, the terrain and the cinematics: AQUA has its own.
 
 **Test.** `FeatureTests` `oldMaterials`: a red metal and a dull gray in two pictures of other sizes come back within 2 of 255, gold without a picture gets metal 1, plastic with a picture keeps that picture, and an exported game takes the source pictures along. The time for large pictures was not measured; the result is kept after the first time. The tests ran on the tree with all changes of this batch, not on each commit.
+
+**Commits.** `8cc0b53`
 
 ### 60 · Viry3D
 

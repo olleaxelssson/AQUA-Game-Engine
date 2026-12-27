@@ -99,7 +99,7 @@ const char* levels = "Engine scene\0*.level\0";
 const char* materials = "Material\0*.material\0";
 const char* physicsFiles = "Physics material\0*.physics\0";
 const char* prefabs = "Prefab\0*.prefab\0";
-const char* models = "Models (OBJ, STL, glTF, GLB, FBX) and maps of Tiled\0*.obj;*.stl;*.gltf;*.glb;*.fbx;*.tmx\0";
+const char* models = "Models (OBJ, STL, glTF, GLB, FBX) and maps of Tiled and TrenchBroom\0*.obj;*.stl;*.gltf;*.glb;*.fbx;*.tmx;*.map\0";
 const char* images = "Texture\0*.png;*.jpg;*.jpeg;*.bmp;*.tga;*.ppm\0";
 const char* soundFiles = "Sound\0*.wav;*.ogg;*.mp3;*.m4a;*.flac\0";
 const char* environments = "Equirectangular environment\0*.hdr;*.png;*.jpg;*.jpeg;*.bmp;*.tga;*.ppm\0";
@@ -903,9 +903,9 @@ struct Studio : host::App {
             int first = appendObjects(next, importGltf(path));
             replace(std::move(next), first);
             message = "Imported " + fs::path(path).filename().string();
-        } else if (ext == ".tmx") {
+        } else if (ext == ".tmx" || ext == ".map") {
             Level next = level;
-            auto map = importTiled(path);
+            auto map = ext == ".tmx" ? importTiled(path) : importQuake(path);
             int first = appendObjects(next, std::move(map.objects));
             replace(std::move(next), first);
             message = "Imported " + fs::path(path).filename().string() + map.left;
@@ -1518,7 +1518,7 @@ struct Studio : host::App {
             return "model";
         if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp" || ext == ".tga" || ext == ".ppm")
             return "image";
-        if (ext == ".tmx")
+        if (ext == ".tmx" || ext == ".map")
             return "level";
         if (ext == ".hdr")
             return "environment";
