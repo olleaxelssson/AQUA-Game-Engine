@@ -221,6 +221,25 @@ namespace {
 // Splits the camera frustum up to the shadow distance into three slices ("practical" split: 75% logarithmic).
 // Each slice gets an orthographic sun view around its bounding sphere, snapped to whole shadow-map texels so
 // the shadows do not shimmer while the camera moves.
+// What linear light becomes with this white balance: three columns.
+// From Filament, adaptationTransform and ColorSpaceUtils.h, Apache-2.0, (C) 2020 The Android Open Source Project. See Docs/Borrowed-code.md.
+// Changed: from sRGB light and back, in place of Rec. 2020.
+void whiteBalance(float k, float t, float out[12]) {
+    using Columns = Vec3[3];
+    static constexpr Columns sRGB_to_XYZ{{.4124560f, .2126730f, .0193339f}, {.3575760f, .7151520f, .1191920f}, {.1804380f, .0721750f, .9503040f}},
+        XYZ_to_sRGB{{3.2404542f, -.9692660f, .0556434f}, {-1.5371385f, 1.8760108f, -.2040259f}, {-.4985314f, .0415560f, 1.0572252f}},
+        XYZ_to_CIECAT16{{.401288f, -.250268f, -.002079f}, {.650173f, 1.204414f, .048952f}, {-.051461f, .045854f, .953127f}},
+        CIECAT16_to_XYZ{{1.862068f, .387527f, -.015841f}, {-1.011255f, .621447f, -.034123f}, {.149187f, -.008974f, 1.049964f}};
+    auto mul = [](const Columns& m, Vec3 v) { return m[0] * v.x + m[1] * v.y + m[2] * v.z; };
+    const float x = .31271f - k * (k < 0 ? .0214f : .066f), y = 2.87f * x - 3 * x * x - .275f + t * .066f; // The light that is to look white.
+    const Vec3 lms = mul(XYZ_to_CIECAT16, {x / y, 1, (1 - x - y) / y}), day{.975533f, 1.016483f, 1.084837f};
+    for (int i = 0; i < 3; i++) {
+        const Vec3 seen = mul(XYZ_to_CIECAT16, sRGB_to_XYZ[i]);
+        const Vec3 c = mul(XYZ_to_sRGB, mul(CIECAT16_to_XYZ, {seen.x * day.x / lms.x, seen.y * day.y / lms.y, seen.z * day.z / lms.z}));
+        const bool same = !k && !t; // Without the errors of rounding.
+        out[i * 4] = same ? i == 0 : c.x, out[i * 4 + 1] = same ? i == 1 : c.y, out[i * 4 + 2] = same ? i == 2 : c.z, out[i * 4 + 3] = 0;
+    }
+}
 void cascades(const Level& level, const Camera& cam, float aspect, bool homogeneous, Matrix vp[3], float splits[3]) {
     auto sun = bx::normalize(vec(level.sun));
     auto eye = vec(cam.eye);
@@ -3117,6 +3136,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     d.uniform["u_graphics"] = bgfx::createUniform("u_graphics", bgfx::UniformType::Vec4, 2);
     d.uniform["u_sea"] = bgfx::createUniform("u_sea", bgfx::UniformType::Vec4, 3);
     d.uniform["u_layer"] = bgfx::createUniform("u_layer", bgfx::UniformType::Vec4, 5);
+    d.uniform["u_white"] = bgfx::createUniform("u_white", bgfx::UniformType::Vec4, 3);
     d.uniform["u_lightSide"] = bgfx::createUniform("u_lightSide", bgfx::UniformType::Vec4, 32);
     d.uniform["u_cloud"] = bgfx::createUniform("u_cloud", bgfx::UniformType::Vec4, 8);
     d.uniform["u_cloudLook"] = bgfx::createUniform("u_cloudLook", bgfx::UniformType::Vec4, 4);
@@ -4991,6 +5011,9 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
         vec4("u_texel", 1.f / source.width, 1.f / source.height, float(post.sight), sharpen);
         vec4("u_grade", post.contrast, post.saturation, post.vignette, post.adapt);
         vec4("u_gradeTint", post.tint.r, post.tint.g, post.tint.b, 0);
+        float white[12];
+        whiteBalance(post.warmth, post.magenta, white);
+        bgfx::setUniform(u.at("u_white"), white, 3);
         vec4("u_film", post.grain, post.fringe, post.flare, float(d.grains++ % 61) * 7.31f);
         if (std::string_view(program) == "ink")
             vec4("u_ink", post.ink, std::max(1.f, shownHigh / 900.f), 2 * std::tan(bx::toRad(cam.fov) / 2) / h, 1 / cam.nearPlane);

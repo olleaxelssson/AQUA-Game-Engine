@@ -7,6 +7,7 @@ SAMPLER2D(s_tex1,1);
 SAMPLER2D(s_visible,2); // One pixel, from fs_adapt.
 uniform vec4 u_grade; // contrast, saturation, vignette, how much the exposure follows the picture
 uniform vec4 u_gradeTint;
+uniform vec4 u_white[3]; // White balance: columns
 uniform vec4 u_texel; // z: 1 red, 2 green or 3 blue is hard to see for this player, w: fs_sharp comes after this, and adds the noise
 #include "noisy.sh"
 uniform vec4 u_ink;  // x steps of light. 0: as it is
@@ -43,6 +44,7 @@ void main(){
     }
     vec3 x=(seen+texture2D(s_tex1,v_uv).rgb*u_post.y)*u_post.z;
     if(u_grade.w>0.0) x*=pow(clamp(0.16/max(texture2DLod(s_visible,vec2(0.5,0.5),0.0).r,0.0001),0.1,10.0),u_grade.w);
+    x=max(u_white[0].rgb*x.r+u_white[1].rgb*x.g+u_white[2].rgb*x.b,vec3_splat(0.0));
     if(u_post.w<0.5) x=saturate((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14)); // Narkowicz ACES approximation. A 2D level keeps its colors.
     else if(u_post.w>3.5) x=richFilm(x);
     else if(u_post.w>2.5) {x*=2.0;x=x*(1.0+x/64.0)/(1.0+x);} // Reinhard: 4 is white.

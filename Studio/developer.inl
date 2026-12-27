@@ -997,6 +997,8 @@
         stored("contrast", [](Level& l) -> auto& { return l.look.contrast; }, "Contrast of the picture. 1: as it is");
         stored("saturation", [](Level& l) -> auto& { return l.look.saturation; }, "How strong the colors are. 0: gray, 1: as they are");
         stored("vignette", [](Level& l) -> auto& { return l.look.vignette; }, "How dark the corners are, 0 to 1");
+        stored("warmth", [](Level& l) -> auto& { return l.look.warmth; }, "White balance: -1 is cold, 1 is warm");
+        stored("magenta", [](Level& l) -> auto& { return l.look.magenta; }, "White balance: -1 is green, 1 is magenta");
         stored("adapt", [](Level& l) -> auto& { return l.look.adapt; }, "How much the exposure follows the scene, 0 to 1");
         stored("shafts", [](Level& l) -> auto& { return l.look.shafts; }, "Sunlight that the air shows, 0 is off");
         stored("motion_blur", [](Level& l) -> auto& { return l.look.motion; }, "Blur when the view moves, 0 to 1");

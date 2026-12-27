@@ -135,7 +135,7 @@ struct Tests { // The parts share one renderer, because starting it is slow.
     void firstRenderer(), shadowCasters(), crystal(), beaconMaps(), lampShadows(), plantShadows(), grading(), water(), flatLamp();
     void weather(), clouds(), deepClouds(), cloudsInMirror(), particles(), frameGraph(), culling(), wall(), hills(), character(), faces(), shadowEnd(), corners(), mirror();
     void voxels(), showroom(), graphics(), materials(), surfaces(), bounces(), manyLamps(), rebuilt(), cardParticles(), steady();
-    void contactShadows(), shinyFloor(), mist(), sight(), glass(), shadedSmoke(), redLight(), drawing(), fringes(), underwater(), plants(), cutOut();
+    void contactShadows(), shinyFloor(), mist(), sight(), glass(), shadedSmoke(), redLight(), drawing(), fringes(), whites(), underwater(), plants(), cutOut();
     void loading(), terrain(), largeLand(), layers(), sharpness(), outline();
 };
 void Tests::firstRenderer() {
@@ -1609,6 +1609,24 @@ void Tests::fringes() {
     print("colored pixels at an edge without/with fringes", colored(plain), colored(fringed), "other side of a lamp without/with flare", right(plain), right(flared));
     CHECK(colored(plain) == 0 && colored(fringed) > 2 && right(plain) < 10 && right(flared) > right(plain) + 10);
 }
+// Warmer light has more red and less blue, magenta takes green away, and gray stays as bright as it was.
+void Tests::whites() {
+    begin(0, 0, false);
+    put({0, 0, 6}, {60, 60, 1}, 0x000000u).material.emissive = {.18f, .18f, .18f};
+    newShot();
+    auto with = [&](float warmth, float magenta) {
+        post.warmth = warmth, post.magenta = magenta;
+        const auto p = shot();
+        print("white balance", warmth, magenta, ":", pixel(p, 0, 0), pixel(p, 0, 1), pixel(p, 0, 2));
+        return std::array{pixel(p, 0, 0), pixel(p, 0, 1), pixel(p, 0, 2)};
+    };
+    const auto none = with(0, 0), warm = with(1, 0), cold = with(-1, 0), pink = with(0, 1), green = with(0, -1);
+    CHECK(none[0] == none[1] && none[1] == none[2]);
+    CHECK(warm[0] > none[0] + 15 && warm[2] < none[2] - 15 && cold[0] < none[0] - 5 && cold[2] > none[2] + 5);
+    CHECK(pink[1] < pink[0] - 10 && pink[1] < pink[2] - 10 && green[1] > green[0] + 10 && green[1] > green[2] + 10);
+    for (auto& c : {warm, cold, pink, green})
+        CHECK(std::abs(c[0] * .299 + c[1] * .587 + c[2] * .114 - none[1]) < 12);
+}
 // In water, far things go over into its color.
 void Tests::underwater() {
     begin(3.4f, 1, false);
@@ -2012,7 +2030,7 @@ int main(int argc, char** argv) {
         for (auto part : {&Tests::firstRenderer, &Tests::shadowCasters, &Tests::crystal, &Tests::beaconMaps, &Tests::lampShadows, &Tests::plantShadows, &Tests::grading, &Tests::water, &Tests::flatLamp,
                           &Tests::weather, &Tests::clouds, &Tests::deepClouds, &Tests::cloudsInMirror, &Tests::particles, &Tests::frameGraph, &Tests::culling, &Tests::wall, &Tests::hills, &Tests::character, &Tests::faces, &Tests::shadowEnd, &Tests::corners,
                           &Tests::mirror, &Tests::voxels, &Tests::graphics, &Tests::materials, &Tests::surfaces, &Tests::bounces, &Tests::manyLamps, &Tests::rebuilt, &Tests::cardParticles, &Tests::steady,
-                          &Tests::contactShadows, &Tests::shinyFloor, &Tests::mist, &Tests::sight, &Tests::glass, &Tests::shadedSmoke, &Tests::redLight, &Tests::drawing, &Tests::fringes, &Tests::underwater, &Tests::plants,
+                          &Tests::contactShadows, &Tests::shinyFloor, &Tests::mist, &Tests::sight, &Tests::glass, &Tests::shadedSmoke, &Tests::redLight, &Tests::drawing, &Tests::fringes, &Tests::whites, &Tests::underwater, &Tests::plants,
                           &Tests::cutOut, &Tests::loading, &Tests::terrain, &Tests::largeLand, &Tests::layers, &Tests::sharpness, &Tests::outline})
             (tests.*part)();
     });

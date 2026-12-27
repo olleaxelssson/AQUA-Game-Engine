@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 30 copied, 4 design only, 23 open, 43 skipped.
+**Now.** 31 copied, 4 design only, 22 open, 43 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -33,7 +33,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 21 | [VulkanSceneGraph](https://github.com/vsg-dev/VulkanSceneGraph) | `fc57a20454` | Skipped |
 | 22 | [OGRE](https://github.com/OGRECave/ogre) | `8801885cae` | Skipped |
 | 23 | [Acid](https://github.com/EQMG/Acid) | `2ff8adee30` | Open |
-| 24 | [Filament](https://github.com/google/filament) | `e617d5e7de` | Open |
+| 24 | [Filament](https://github.com/google/filament) | `e617d5e7de` | Copied, changed |
 | 25 | [Torque 3D](https://github.com/TorqueGameEngines/Torque3D) | `f4e8f2a22f` | Copied, changed |
 | 26 | [The Forge](https://github.com/ConfettiFX/The-Forge) | `8c368427e8` | Skipped |
 | 27 | [Diligent Engine](https://github.com/DiligentGraphics/DiligentCore) | `ab0a6e9b75` | Open |
@@ -475,7 +475,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [google/filament](https://github.com/google/filament/tree/e617d5e7de692885c60b940c521f4a9c4eb25e39) at `e617d5e7de692885c60b940c521f4a9c4eb25e39`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** Apache License 2.0, The Android Open Source Project. The repository has no NOTICE file at its root.
+
+**Read.** `filament/src/details/ColorGrading.cpp`, `ToneMapper.cpp`, `ColorSpaceUtils.h`, `ShadowMap.cpp`, the bloom materials, `shaders/src/surface_fog.fs`, `surface_light_punctual.fs`.
+
+**Taken.** `adaptationTransform` (`ColorGrading.cpp` L462-472) makes the matrix that `fs_tonemap.sc` uses before the tone curve. 0 is as before. Levels keep both values (tag `WHITE`, only when used).
+
+**Left out.** Stable texels of the shadow map, the soft knee of the bloom and the tone curves: AQUA has them or its own form. Channel mixer, curves and vibrance: more sliders for little.
+
+**Test.** `Tests::whites` in the GPU test: gray gets warm, cool, green and pink, and 0 changes nothing. The level round trip is in `FeatureTests`. `gpu-d3d11`, `gpu-d3d12`, `gpu-vk` and `gpu-gl` pass.
 
 ### 25 · Torque 3D
 
@@ -731,11 +741,11 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **License.** MIT, (c) 2004-2026 FOnline Community.
 
-**Read.** `ModelCut.cpp`, `FogOfWar.cpp`, `LineTracer.cpp`, `ImageRecipe.cpp`, `ImageTransforms.cpp`, `SpriteMeshing.cpp`, `Movement.cpp`, `AnimationMovement.cpp`.
+**Read.** `ModelCut.cpp` (in parts, again in the second look), `FogOfWar.cpp`, `LineTracer.cpp`, `ImageRecipe.cpp`, `ImageTransforms.cpp`, `SpriteMeshing.cpp`, `Movement.cpp`, `AnimationMovement.cpp`.
 
 **Taken.** Nothing.
 
-**Left out.** The fog of war and the lines belong to hexagons and to messages of its server. `ModelCut` makes holes in characters for clothes: the idea fits AQUA, but it needs its vertex type and a place in the editor, a later candidate. Outlines of sprites came with 16 Cocos2d-x.
+**Left out.** `ModelCut` takes the part of a body away that is inside a box or a round shape, so that it does not show through clothes. It is good code, but 613 lines. It is only of use when a character can put on clothes that follow the bones of another model, and nothing of that kind was found in AQUA. The maker of a model with fixed clothes deletes the hidden skin before the export. Clothes that share a skeleton must come first; then this file is worth another look. The fog of war and the lines belong to hexagons and to messages of its server. Outlines of sprites came with 16 Cocos2d-x.
 
 **Test.** None: no code was added.
 
@@ -797,11 +807,11 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **License.** MIT, (c) 2019-2026 Jaremie Romer and McCallister Romer.
 
-**Read.** `Vehicle.cpp`, `EmitterState.cpp`, `CollisionQuery.cpp`, `Config.cpp`, `GeometryAnalysis.cpp`.
+**Read.** `Vehicle.cpp`, `EmitterState.cpp`, `CollisionQuery.cpp`, `Config.cpp`, `GeometryAnalysis.cpp`. Second look, in parts: the mixing in `AudioSource.cpp` and `NcAudioImpl.cpp`, the changes of state in `SkeletalAnimationController.cpp`, `GizmoToolbar.cpp`, `SpawnPropertyGenerator.h`, the function list of `Random.h`.
 
 **Taken.** Nothing.
 
-**Left out.** The vehicle and the queries are short calls of Jolt, which AQUA makes too. Its particles have fewer settings than ours.
+**Left out.** The vehicle and the queries are short calls of Jolt, which AQUA makes too. Its particles have fewer settings than ours. Sound is a volume for each ear by the direction, the states of clips change on a condition, and the handles are those of ImGuizmo: AQUA has more of each.
 
 **Test.** None: no code was added.
 
@@ -921,13 +931,13 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status.** Skipped
 
-**License.** zlib for LÖVE. `license.txt` names the licenses of the parts from others; nothing from those was read.
+**License.** zlib for LÖVE, (c) 2006-2026 LOVE Development Team. `license.txt` names the licenses of the parts from others; nothing from those was read.
 
-**Read.** `Polyline.cpp`, `BezierCurve.cpp`, `ParticleSystem.cpp`, `MathModule.cpp`, `Joystick.cpp`, `BMFontRasterizer.cpp`, `Effect.cpp`.
+**Read.** `Polyline.cpp`, `BezierCurve.cpp`, `ParticleSystem.cpp`, `MathModule.cpp`, `Joystick.cpp`, `Effect.cpp`. Second look: `BMFontRasterizer.cpp`, `ImageRasterizer.cpp`.
 
 **Taken.** Nothing.
 
-**Left out.** Particles, curves, triangles and rumble: AQUA has them. Audio effects are parameters of OpenAL, which AQUA does not use. Lines with corners have no user here yet. Fonts from pictures: a later candidate.
+**Left out.** Fonts from pictures are chosen for batch 3 and not built yet: `BMFontLine` and `parseConfig` of `BMFontRasterizer.cpp`. Dear ImGui takes a font from a loader of our own (`ImFontConfig::FontLoader`), so the same text drawing can show it. `ImageRasterizer.cpp` needs a list of the letters beside the picture, so it stays out. Particles, curves, triangles and rumble: AQUA has them. Audio effects are parameters of OpenAL, which AQUA does not use. Lines with corners have no user here yet.
 
 **Test.** None: no code was added.
 
@@ -961,11 +971,11 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **License.** Apache-2.0.
 
-**Read.** `AudioPlayer.cpp`, `InputManager.cpp`, `PhysicsSolver.cpp`, `Tween.hpp`, `NavMeshComponent.cpp`.
+**Read.** `AudioPlayer.cpp`, `InputManager.cpp`, `PhysicsSolver.cpp`, `Tween.hpp`, `NavMeshComponent.cpp`. Second look, in parts: `AudioSpace.cpp`, `AudioSpaceBoxReverbation.cpp`, the layers in `AnimatorComponent.cpp`, the function lists of `Light.cpp`, `GUI.cpp`, `VirtualFileSystem.cpp` and `AudioSource.cpp`.
 
 **Taken.** Nothing.
 
-**Left out.** Navigation is a sample of Recast, and AQUA has its own. The rest is thin code over PhysX, SDL and a tween library.
+**Left out.** Its rooms with sound are calls of Steam Audio and Resonance Audio, two large libraries. Its layers of clips are calls of ozz-animation. Navigation is a sample of Recast, and AQUA has its own. The rest is thin code over PhysX, SDL, RmlUi and a tween library.
 
 **Test.** None: no code was added.
 
@@ -1429,13 +1439,13 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status.** Skipped
 
-**License.** MIT, (c) 2019-2026 Daniel Penkala.
+**License.** MIT, (c) 2019-2026 Daniel Penkala. `color_details.hxx` also has functions of Björn Ottosson, MIT, (c) 2021, with the full text in the file.
 
-**Read.** `devui_colorpicker_oklch.cxx`, `i18n_resource_database.cxx`, `trait_camera.cxx`, `input_action_executor.cxx`, `asset_tilemap_oven_tmx.cxx`.
+**Read.** `devui_colorpicker_oklch.cxx`, `i18n_resource_database.cxx`, `trait_camera.cxx`, `input_action_executor.cxx`, `asset_tilemap_oven_tmx.cxx`. Second look: `colors.hxx`, `color_details.hxx`, `color_data.hxx`.
 
 **Taken.** Nothing.
 
-**Left out.** The color picker with OKLCH is good, but it belongs to Studio: a hint for worker 3. Texts, actions, cameras and Tiled maps: AQUA has them.
+**Left out.** Colors without grey between them are chosen as the second one for batch 3, and not built yet. The way from linear colors to OKLCH and back and the fit into sRGB are code to copy (`to_oklab`, `to_oklch`, `to_lrgb`, `find_cusp`, `find_gamut_intersection`). The engine has no function that mixes two colors: the short way around the hue would be about five lines of ours. Texts, actions, cameras and Tiled maps: AQUA has them.
 
 **Test.** None: no code was added.
 
@@ -1447,11 +1457,11 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **License.** MIT, (c) 2014-2016 Artem Chernyshev.
 
-**Read.** `MovementComponent.cpp`, `RecastWrapper.cpp`, `GameDataManager.cpp`, `AnimationScheduler.cpp`.
+**Read.** `MovementComponent.cpp`, `RecastWrapper.cpp`, `GameDataManager.cpp`, `AnimationScheduler.cpp`. Second look, in parts: `CollisionTools.cpp`, `MeshTools.cpp`, `camera.lua`.
 
 **Taken.** Nothing.
 
-**Left out.** Moving to a point, navigation, saves and a queue of clips: AQUA has them.
+**Left out.** Moving to a point, navigation, saves and a queue of clips: AQUA has them. The second look found rays against the triangles of Ogre models and cameras that fly or go around a target: AQUA has these too.
 
 **Test.** None: no code was added.
 
@@ -1463,11 +1473,11 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **License.** MIT, (c) 2022 Martin Holtkamp.
 
-**Read.** `TextMesh3d.cpp`, `PaintManager.cpp`, `Maths.cpp`, `Spline3d.cpp`, `InstancedMesh3d.cpp`, `NetworkManager.cpp`: the functions for relevance, `Utilities.cpp`.
+**Read.** `TextMesh3d.cpp`, `PaintManager.cpp` (the painting again in the second look), `Maths.cpp`, `Spline3d.cpp`, `InstancedMesh3d.cpp`, `NetworkManager.cpp`: the functions for relevance, `Utilities.cpp`.
 
 **Taken.** Nothing.
 
-**Left out.** Sending each player only what is near: `Match` of AQUA sends its state in pieces to all, so this is a real idea, but the code belongs to messages for single nodes. Painting colors on a mesh needs a vertex color in every model, a large change. Splines, copies and smooth values: AQUA has them.
+**Left out.** Painting colors on a mesh: AQUA keeps no vertex colors. `LitVertex` has none, and the import of glTF does not read `COLOR_0`. It would need a color for each corner of each object, a place to save them, another vertex layout and a change in the shaders, while the code to copy is only a loop over the corners in a ball. Its brush for copies: AQUA has one. Sending each player only what is near: `Match` of AQUA sends its state in pieces to all, so this is a real idea, but the code belongs to messages for single nodes. Splines, copies and smooth values: AQUA has them.
 
 **Test.** None: no code was added.
 
@@ -1500,6 +1510,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 **Left out.** The log, the graph of passes and the list of files: AQUA has them.
 
 **Test.** By hand, with a project on a drive of its own: before, the check hung and an AQUA without a window stayed. After, it gives its result. **Build AQUA** from there was not tried.
+
+**Commits.** `ce2ff09`
 
 ### 98 · Eagle
 

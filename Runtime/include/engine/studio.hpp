@@ -397,6 +397,7 @@ struct PostSettings {
     float contrast = 1, saturation = 1; // Of the finished picture. 1: as it is.
     float vignette = 0;                 // 0 to 1: how dark the corners are.
     Color tint = 0xffffff;              // Multiplies the finished picture.
+    float warmth = 0, magenta = 0;      // -1 to 1: white balance. Warmth from blue to orange, magenta from green to magenta.
     float shafts = 0;                   // How much of the sunlight the air shows, between shadows. 0: none, and no pass.
     float focus = 0, blur = .5f;        // Meters to what is sharp, and how blurred the rest is. 0: all is sharp.
     float adapt = 0;                    // 0 to 1: how much the exposure follows the brightness of the scene, as an eye does.

@@ -2749,6 +2749,13 @@ struct Studio : host::App {
             setting(FIELD(look.tint));
             ui::ColorEdit3("##grade", &look.tint.r);
             changed();
+            setting(FIELD(look.warmth));
+            slider("##warmth", &look.warmth, -1, 1, "Warmth  %.2f", ImGuiSliderFlags_AlwaysClamp);
+            changed();
+            ui::SetItemTooltip("White balance. Left: colder light, as in winter. Right: warmer light, as in the evening.");
+            setting(FIELD(look.magenta));
+            slider("##magenta", &look.magenta, -1, 1, "Green to magenta  %.2f", ImGuiSliderFlags_AlwaysClamp);
+            changed();
             setting(FIELD(look.adapt));
             slider("##adapt", &look.adapt, 0, 1, look.adapt > 0 ? "Exposure follows the scene  %.2f" : "Exposure stays", ImGuiSliderFlags_AlwaysClamp);
             changed();

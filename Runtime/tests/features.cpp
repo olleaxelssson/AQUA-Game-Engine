@@ -1759,7 +1759,7 @@ static void viewsAndLooks() {
         l.objects[1].terrain = ground;
         l.objects[0].sound = {"step.wav"}, l.objects[0].sound.vary = .1f;
         l.look.contrast = 1.2f, l.look.saturation = .5f, l.look.vignette = .3f, l.look.tint = {1, .9f, .8f}, l.look.shafts = 2, l.look.focus = 7.5f, l.look.adapt = .5f;
-        l.look.grain = .2f, l.look.fringe = .3f, l.look.flare = .4f, l.look.ink = .5f, l.look.tones = 3;
+        l.look.grain = .2f, l.look.fringe = .3f, l.look.flare = .4f, l.look.ink = .5f, l.look.tones = 3, l.look.warmth = .25f, l.look.magenta = -.5f;
         l.save(file);
         const auto back = Level::load(file);
         CHECK(back.look == l.look && back.objects[0].sound.vary == .1f && back.objects[1].terrain->kinds == ground->kinds)
