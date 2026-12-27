@@ -596,6 +596,8 @@ For sparks, rockets and falling stones, set `trail`: the seconds of a tail that 
 
 For many small ones, such as dust, snow or sparks, turn on `card`. The graphics card then moves them, up to 100,000. They have no tails, and they are not sorted by distance. With `solid` they hit what the picture shows. `wind`, `wind_turn` and `swirl` move them along; `wind` needs `drag`.
 
+For smoke, magic and falling leaves, set `curl`: whirls in the air carry the particles about at about this many meters per second. `curl_size` is how many meters across a whirl is. It does not work with `card`. The parts of an effect have it too.
+
 Without `card`, one picture has at most 16,384 particles and pieces of tails (up to 9 for each particle), and the nearest ones stay. Fog covers them. Particles have no shadow. They become softer where they meet a surface. This needs **Ambient occlusion**: without it, and in flat views such as 2D levels, they show a hard line there.
 
 ## Let a character fall

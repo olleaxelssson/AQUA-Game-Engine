@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 11 copied, 78 open, 11 skipped.
+**Now.** 12 copied, 77 open, 11 skipped.
 
 **Next action.** Integrate the batches of the three workers. Each open entry below has no result yet.
 
@@ -12,7 +12,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 |---|---|---|---|
 | 1 | [ezEngine](https://github.com/ezEngine/ezEngine) | `68df33e579` | Open |
 | 2 | [Crown](https://github.com/crownengine/crown) | `df909afc81` | Open |
-| 3 | [rbfx](https://github.com/rbfx/rbfx) | `90357695bb` | Open |
+| 3 | [rbfx](https://github.com/rbfx/rbfx) | `90357695bb` | Copied, changed |
 | 4 | [Open 3D Engine • Atom](https://github.com/o3de/o3de) | `c72d584e1b` | Open |
 | 5 | [Wicked Engine](https://github.com/turanszkij/WickedEngine) | `f6e2196bf7` | Copied, changed |
 | 6 | [OGRE-Next](https://github.com/OGRECave/ogre-next) | `eabd215893` | Open |
@@ -129,7 +129,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [rbfx/rbfx](https://github.com/rbfx/rbfx/tree/90357695bb54a56933b7fee388398103e18e666d) at `90357695bb54a56933b7fee388398103e18e666d`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** MIT, (c) the rbfx project, on top of Urho3D. Both files have headers of rbfx.
+
+**Read.** `CurlNoise3DInstance.cpp` and `.h`, `PerlinNoise.cpp`, `IKHeadSolver.cpp`, `IKSpineSolver.cpp`, `IKChainSolver.cpp`, `InverseKinematics.cpp`, `Actions/Ease.cpp`, `Replica/TickSynchronizer.cpp`, `Nodes/Circle*`.
+
+**Taken.** Perlin noise and its curl move particles: the fields `curl` and `curl_size` of **Particles** and of the parts of an effect, in `Runtime/src/particles.cpp`. AQUA had wind and one swirl around the middle, but no uneven air. Off by default.
+
+**Left out.** The IK solvers: AQUA has its own for feet, hands and heads. The easing: AQUA has curves and the ways of keyframes. `TickSynchronizer`: `Match` has its own clock. The circle: effects have rings.
+
+**Test.** `FeatureTests`: 400 particles without a speed stay in place without curl. With 2 m/s they move 2 m in a second to all sides, up to 2.9 m up or down, and the cloud as a whole moves 0.4 m. 5,000 particles without curl still take 0.07 ms a step; the cost with curl was not measured. The tests ran on the tree with all changes of this batch, not on each commit.
 
 ### 4 · Open 3D Engine • Atom
 
@@ -422,6 +432,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 **Left out.** The loader for PLY: it reads points only, without faces. The brushes: AQUA has the same ones and more. The erosion and the cells of an endless terrain: AQUA has `erode`, and one field for each terrain.
 
 **Test.** `FeatureTests`: a field of 1 km with mountains of 200 m goes from -12 to 183 m, 31 percent of it is low land, and the same seed gives the same heights. `TestDeveloper.ps1` runs the command in the editor. The tests ran on the tree with all changes of this batch, not on each commit.
+
+**Commits.** `4b613ab`
 
 ### 35 · Grit Engine
 

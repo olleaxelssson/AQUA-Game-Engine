@@ -1339,6 +1339,8 @@ std::vector<ComponentType>& types() {
           {"wind", 0, 0, 50, false, "Meters per second of the air that takes them along. Needs drag"},
           {"wind_turn", 0, 0, 360, false, "Degrees: where the wind goes. 0: along the blue axis of the world, 90: along the red one"},
           {"swirl", 0, -1440, 1440, false, "Degrees per second that they go around the object's up direction"},
+          {"curl", 0, 0, 50, false, "Meters per second of whirls in the air that carry them about. Not with Card"},
+          {"curl_size", 1, .05f, 100, false, "Meters across of a whirl"},
           needs},
          Needs::Nothing,
          makeBehaviour<ParticleSource>,

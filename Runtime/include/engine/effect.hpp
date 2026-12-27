@@ -37,7 +37,7 @@ struct Effect {
         float delay = 0, seconds = 1, rate = 20, burst = 0, most = 500;
         float life = 1, speed = 1, cone = 15, outward = 0, inherit = 0, vary = .3f;
         float wide = 1, high = 1, deep = 1;
-        float gravity = 0, drag = 0, swirl = 0, solid = 0, bounce = .3f;
+        float gravity = 0, drag = 0, swirl = 0, curl = 0, curlSize = 1, solid = 0, bounce = .3f;
         float size = .3f, stretch = 0, trail = 0, turn = 0, opacity = 1, glow = 0;
         float columns = 1, rows = 1, rounds = 1;
         float bright = 10, reach = 0, volume = 1, pitch = 1;

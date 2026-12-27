@@ -285,6 +285,20 @@ static void particles() {
         }
         CHECK(run(parts, 1.5f).empty())
     }
+    { // Whirls carry them to all sides, by about the speed that is asked, and the cloud does not bunch up. Without curl they go straight.
+        for (float curl : {0.f, 2.f}) {
+            auto [still, parts] = Playing({.objects = {holder("Mist", {{"Particles", {{"rate", 0}, {"burst", 400}, {"loop", 0}, {"life", 9}, {"vary", 0}, {"speed", 0}, {"radius", 5}, {"most", 500}, {"curl", curl}, {"curl_size", 2}}}})}});
+            const auto before = run(parts, .1f), after = run(parts, 1);
+            Vec3 middle;
+            float moved = 0, high = 0;
+            for (size_t k = 0; k < 400; k++) {
+                const Vec3 way = after[0].all[k].position - before[0].all[k].position;
+                middle = middle + way * (1 / 400.f), moved += length(way) / 400, high = std::max(high, std::abs(way.y));
+            }
+            std::cout << "curl " << curl << ": moved " << moved << " m, together " << length(middle) << ", up to " << high << " up or down\n";
+            CHECK(curl > 0 ? moved > .5f && moved < 3 && high > .5f && length(middle) < moved / 2 : moved == 0)
+        }
+    }
     // On a floor with an edge: they bounce and lie there, and those next to it fall on.
     Level tray{.objects = {thing("Tap", {0, 3, 0}), thing("Tray", {1, -.5f, 0}, {2, 1, 6}, Body::Fixed)}};
     for (bool solid : {false, true}) {

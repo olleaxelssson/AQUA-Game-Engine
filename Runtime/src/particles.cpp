@@ -1,11 +1,40 @@
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <bx/math.h>
 #include <engine/component.hpp>
 #include <engine/math.hpp>
+#include <numeric>
 #include "internal.hpp"
 namespace engine {
 static size_t trailPoints(float trail) { return size_t(std::clamp(trail * 16, 8.f, 48.f)); } // So a long one bends as smoothly as a short one.
+// From rbfx, PerlinNoise::GetDouble with its helpers, and CurlNoise3DInstance::Generate, MIT, (c) the rbfx project. See Docs/Borrowed-code.md.
+static double perlin(double x, double y, double z) { // -1 to 1, the same again after 256.
+    static const auto p = [] {
+        std::array<int, 512> all;
+        std::iota(all.begin(), all.begin() + 256, 0);
+        std::shuffle(all.begin(), all.begin() + 256, std::minstd_rand{1});
+        std::copy_n(all.begin(), 256, all.begin() + 256);
+        return all;
+    }();
+    auto fade = [](double t) { return t * t * t * (t * (t * 6 - 15) + 10); };
+    const int i = int(std::floor(x)) & 255, j = int(std::floor(y)) & 255, k = int(std::floor(z)) & 255;
+    x -= std::floor(x), y -= std::floor(y), z -= std::floor(z);
+    const double u = fade(x), v = fade(y), w = fade(z);
+    auto corner = [&](int a, int b, int c) {
+        const int h = p[size_t(p[size_t(p[size_t((i + a) & 255)] + ((j + b) & 255))] + ((k + c) & 255))] & 15; // One of 12 directions.
+        const double dx = x - a, dy = y - b, dz = z - c, s = h < 8 ? dx : dy, t = h < 4 ? dy : h == 12 || h == 14 ? dx : dz;
+        return (h & 1 ? -s : s) + (h & 2 ? -t : t);
+    };
+    auto row = [&](int b, int c) { return std::lerp(corner(0, b, c), corner(1, b, c), u); };
+    return std::lerp(std::lerp(row(0, 0), row(1, 0), v), std::lerp(row(0, 1), row(1, 1), v), w);
+}
+static Vec3 whirl(Vec3 at, double time) { // Air that turns: as much comes to each place as goes from it, so nothing heaps up.
+    constexpr double offset = .01;
+    const double x = at.x, y = at.y, z = at.z + time, here = perlin(x, y, z);
+    const double dx = (perlin(x + offset, y, z) - here) / offset, dy = (perlin(x, y + offset, z) - here) / offset, dz = (perlin(x, y, z + offset) - here) / offset;
+    return {float(dz - dy), float(dx - dz), float(dy - dx)};
+}
 static float trailStep(float trail) { return std::max(trail / float(trailPoints(trail)), 1 / 60.f); }
 Emitter::Emitter(const Component& c, unsigned seed) : random(seed + 1) {
     auto get = [&](const char* name) { return c.values.at(name); };
@@ -15,6 +44,7 @@ Emitter::Emitter(const Component& c, unsigned seed) : random(seed + 1) {
     opacity = get("opacity"), endOpacity = get("end_opacity"), seconds = get("seconds"), loop = get("loop") > 0;
     most = size_t(get("most"));
     swirl = get("swirl") * pi / 180, wind = Vec3{std::sin(get("wind_turn") * pi / 180), 0, std::cos(get("wind_turn") * pi / 180)} * get("wind");
+    curl = get("curl"), curlSize = get("curl_size");
     if (get("card") > 0) {
         static std::atomic<uint64_t> count = 0;
         shown.cloud = Particles::Cloud{++count, 0, 0, std::min(most, Particles::mostInCloud), gravity, drag, swirl, life, vary, speed, cone, radius, bounce, get("solid") > 0, wind, {}, from, to, opacity, endOpacity, size, grow, turn};
@@ -25,7 +55,7 @@ Emitter::Emitter(const Component& c, unsigned seed) : random(seed + 1) {
 Emitter::Emitter(const Effect::Part& p, unsigned seed, float scale, std::shared_ptr<const std::vector<Vec3>> corners) : random(seed + 1), part(p), surface(std::move(corners)) {
     rate = p.born == Effect::Born::Effect ? p.rate : 0, burst = p.born == Effect::Born::Effect ? int(p.burst) : 0;
     life = p.kind == Effect::Kind::Sound ? .05f : p.life, speed = p.speed * scale, cone = p.cone * pi / 180, radius = 0;
-    gravity = p.gravity * scale, drag = p.drag, size = p.size * scale, bounce = p.bounce, grow = 1, vary = p.vary, turn = p.turn * pi / 180, swirl = p.swirl * pi / 180;
+    gravity = p.gravity * scale, drag = p.drag, size = p.size * scale, bounce = p.bounce, grow = 1, vary = p.vary, turn = p.turn * pi / 180, swirl = p.swirl * pi / 180, curl = p.curl * scale, curlSize = p.curlSize * scale;
     opacity = p.opacity, endOpacity = 0, seconds = p.seconds, loop = false, most = size_t(p.most), trail = p.trail;
     part->wide *= scale, part->high *= scale, part->deep *= scale;
     shown.texture = p.file, shown.glow = p.glow, shown.stretch = p.stretch, shown.columns = int(p.columns), shown.rows = int(p.rows);
@@ -100,6 +130,7 @@ void Emitter::follow(const Emitter& parent, float dt, const Matrix& pose) {
 }
 void Emitter::step(float dt, const Matrix& pose, bool on, const Wall& wall) {
     events.clear();
+    clock += dt;
     if (part && part->model.empty())
         grown = {length(Vec3{pose.m[0], pose.m[1], pose.m[2]}), length(Vec3{pose.m[4], pose.m[5], pose.m[6]}), length(Vec3{pose.m[8], pose.m[9], pose.m[10]})};
     std::erase_if(all, [&](auto& p) {
@@ -117,13 +148,14 @@ void Emitter::step(float dt, const Matrix& pose, bool on, const Wall& wall) {
         p.velocity = (p.velocity + Vec3{0, -gravity * dt, 0} - wind) * std::exp(-drag * dt) + wind;
         if (swirl != 0)
             p.velocity = swirled(p.velocity), p.position = middle + swirled(p.position - middle);
+        const Vec3 carried = curl > 0 ? whirl(p.position * (1 / curlSize), clock) * curl : Vec3{};
         // A ray for each particle in each step would be slow, so one tells about the next tenth of a second.
         if (constexpr float ahead = .1f; wall && (p.look -= dt) <= 0) {
-            const auto way = p.velocity + Vec3{0, -gravity * ahead / 2, 0};
+            const auto way = p.velocity + carried + Vec3{0, -gravity * ahead / 2, 0};
             const auto hit = length(way) > .001f ? wall(p.position, way, length(way) * ahead + .05f) : std::nullopt;
             p.normal = hit ? hit->second : Vec3{}, p.wall = hit ? hit->first : Vec3{}, p.look = ahead;
         }
-        p.position = p.position + p.velocity * (part ? dt * part->speeds.at(p.age / p.life) : dt);
+        p.position = p.position + carried * dt + p.velocity * (part ? dt * part->speeds.at(p.age / p.life) : dt);
         if (length(p.normal) > 0)
             if (const float over = dot(p.position - p.wall, p.normal) - .01f; over < 0) {
                 p.position = p.position - p.normal * over; // On the surface again.

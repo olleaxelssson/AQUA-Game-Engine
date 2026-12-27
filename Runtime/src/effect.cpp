@@ -45,6 +45,8 @@ const std::vector<Effect::Field>& Effect::fields() {
         {"gravity", &P::gravity, -50, 50, false, "pl", "Meters per second squared, down. Below 0: rises"},
         {"drag", &P::drag, 0, 20, false, "pl", "How fast the air stops them"},
         {"swirl", &P::swirl, -1440, 1440, false, "pl", "Degrees per second around the up direction"},
+        {"curl", &P::curl, 0, 50, false, "pl", "Meters per second of whirls in the air that carry them about"},
+        {"curl_size", &P::curlSize, .05f, 100, false, "pl", "Meters across of a whirl"},
         {"solid", &P::solid, 0, 1, true, "pl", "They hit the ground and other bodies"},
         {"bounce", &P::bounce, 0, 1, false, "pl", "For solid: the part of the speed that is left after a hit"},
         {"size", &P::size, .005f, 100, false, "p", "Meters across"},

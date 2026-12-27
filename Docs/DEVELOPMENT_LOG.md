@@ -7,6 +7,7 @@ Newest entry first. Each entry states what changed, how it was verified, and wha
 
 The best code of 100 open engines that the license permits, one commit for each. See [Engine-100-review.md](Engine-100-review.md) and [Borrowed-code.md](Borrowed-code.md).
 
+- **3 rbfx.** `curl` and `curl_size` of Particles and of the parts of an effect: whirls in the air carry smoke, magic and leaves about. Copied from `CurlNoise3DInstance::Generate` and `PerlinNoise::GetDouble`.
 - **5 Wicked Engine.** SpringBone: hair, a tail or a cape goes around the body, and `limit` holds how far it turns. The push out of capsules and the limit are copied.
 **5 Wicked Engine.** **Fog from** in Rendering and the command `fog_start`: near things stay clear, and the fog begins at a distance. The way it begins is copied.
 - **7 Lumix.** The Texture maker has **Bend**, for walls and floors made by hand. The warp is copied. Saved textures from before open as they were.
