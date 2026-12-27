@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 37 copied, 4 design only, 16 open, 43 skipped.
+**Now.** 38 copied, 4 design only, 15 open, 43 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -15,7 +15,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 3 | [rbfx](https://github.com/rbfx/rbfx) | `90357695bb` | Copied, changed |
 | 4 | [Open 3D Engine • Atom](https://github.com/o3de/o3de) | `c72d584e1b` | Copied, changed |
 | 5 | [Wicked Engine](https://github.com/turanszkij/WickedEngine) | `f6e2196bf7` | Copied, changed |
-| 6 | [OGRE-Next](https://github.com/OGRECave/ogre-next) | `eabd215893` | Open |
+| 6 | [OGRE-Next](https://github.com/OGRECave/ogre-next) | `eabd215893` | Copied, changed |
 | 7 | [Lumix Engine](https://github.com/nem0/LumixEngine) | `b4490031ca` | Copied, changed |
 | 8 | [bgfx](https://github.com/bkaradzic/bgfx) | `9c4e632e52` | Skipped |
 | 9 | [Panda3D](https://github.com/panda3d/panda3d) | `f6514c6c1d` | Copied, changed |
@@ -219,7 +219,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [OGRECave/ogre-next](https://github.com/OGRECave/ogre-next/tree/eabd215893a091d8e5ae5203aea1af4b8f9991a9) at `eabd215893a091d8e5ae5203aea1af4b8f9991a9`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** MIT, Torus Knot Software Ltd.
+
+**Read.** `OgreIesLoader.cpp`, `OgreLightProfiles.cpp`, `OgrePlanarReflections.cpp`.
+
+**Taken.** `loadFromString` and `convertToImage1D` as `loadBeam`. The picture, the mist, particles and the baked light in rooms use it, also with more than 16 lamps. The file is a field of the component Lamp, so the Inspector, scripts and the export know it as they know other files.
+
+**Left out.** Which mirrors to update: AQUA makes one mirror for the water. The other planes of an IES file: upstream uses only the first one too, so a lamp that is not round is not exact.
+
+**Test.** `Tests::beams`: a file with a ring makes the middle dark (218 to 47) and the ring brighter than the middle (142), on 0 and 20 other lamps, Point and Spot. Four bad files are refused. `FeatureTests growth`: the component reads a file, and a missing file leaves the lamp as it was. `gpu-d3d11`, `gpu-d3d12`, `gpu-vk` and `gpu-gl` pass. Not checked: files of real makers, and picking a file by hand in the editor.
 
 ### 7 · Lumix Engine
 
@@ -504,6 +514,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 **Left out.** `ShadowBox`: AQUA has a tighter fit now (27). `Lensflare` and `Tiltshift`: AQUA has a lens flare and depth of field. `Wobble`: AQUA has the view under water.
 
 **Test.** `Tests::oldScreens`: with 16 rows, each square of 8 x 8 pixels has one color. The corner of an old television is black. `gpu-d3d11`, `gpu-d3d12`, `gpu-vk` and `gpu-gl` pass. Pictures of both were looked at.
+
+**Commits.** `46cb6b1`
 
 ### 24 · Filament
 

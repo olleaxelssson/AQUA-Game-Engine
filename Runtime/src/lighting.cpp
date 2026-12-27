@@ -1268,11 +1268,17 @@ struct Lighting::Data : Kept {
     // As the shaders read it. reach: for a light without a range.
     void writeLight(size_t i, float reach, float* pos, float* dir, float* rgb, float* cone, float* side) const {
         auto& l = lights[i];
-        const auto n = l.type == Light::Type::Point ? bx::Vec3{0, -1, 0} : bx::normalize(vec(l.direction));
+        const bool beam = l.beam.size() == Light::beamSteps + 1 && (l.type == Light::Type::Point || l.type == Light::Type::Spot);
+        const auto n = l.type == Light::Type::Point && !beam ? bx::Vec3{0, -1, 0} : bx::normalize(vec(l.direction));
         const float values[]{l.position.x, l.position.y, l.position.z, float(int(l.type)), n.x, n.y, n.z, l.range > 0 ? l.range : reach,
-                             l.color.r * l.intensity, l.color.g * l.intensity, l.color.b * l.intensity, 0, std::cos(l.inner), std::cos(l.outer), float(lampFirst[i]), lampReach[i]};
+                             l.color.r * l.intensity, l.color.g * l.intensity, l.color.b * l.intensity, beam ? l.beam[0] : 0, std::cos(l.inner), std::cos(l.outer), float(lampFirst[i]), lampReach[i]};
         std::copy_n(values, 4, pos), std::copy_n(values + 4, 4, dir), std::copy_n(values + 8, 4, rgb), std::copy_n(values + 12, 4, cone);
-        const float sides[]{l.wide.x, l.wide.y, l.wide.z, 0, l.high.x, l.high.y, l.high.z, 0};
+        float sides[]{l.wide.x, l.wide.y, l.wide.z, 0, l.high.x, l.high.y, l.high.z, 0};
+        if (beam)
+            for (int k = 0; k < 8; k++) { // Two steps in each number.
+                auto part = [&](int step) { return std::round(std::clamp(l.beam[size_t(step + 1)], 0.f, 1.f) * 4095); };
+                sides[k] = part(2 * k) * 4096 + part(2 * k + 1);
+            }
         std::copy_n(sides, 8, side);
     }
     void placeLamps(bool on, const Camera& cam, const Matrix& cameraVP, bool homogeneous) {

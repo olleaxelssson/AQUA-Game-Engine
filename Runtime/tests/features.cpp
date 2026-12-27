@@ -1552,6 +1552,16 @@ static void growth() {
         const auto lit = both.lamps(still.matrices());
         CHECK(lit.size() == 2 && lit[0].intensity == 0 && lit[1].intensity == 4)
     }
+    { // The light of a real lamp, from a file. A lamp with a bad file shines as before.
+        const auto file = std::filesystem::temp_directory_path() / "aqua-lamp.ies";
+        std::ofstream(file) << "IESNA\nTILT=NONE\n1 1 1 2 1 1 2 0 0 0\n1 1 1\n0 90\n0\n8 4\n";
+        Level two{.objects = {holder("Lamp", {{"Lamp", {{"intensity", 8}}}, {"Lamp", {{"intensity", 8}}}}, {0, 5, 0})}};
+        two.objects[0].components[0].file = file.string(), two.objects[0].components[1].file = "none.ies";
+        auto [still, both] = Playing(two);
+        const auto lit = both.lamps(still.matrices());
+        std::filesystem::remove(file);
+        CHECK(lit.size() == 2 && lit[0].beam.size() == Light::beamSteps + 1 && lit[0].beam[1] == 1 && lit[0].beam.back() == .5f && lit[1].beam.empty() && lit[1].intensity == 8)
+    }
     parts.send(3, true), steps(parts, 60);
     CHECK(shine() > 1 && shine() < 3)
     steps(parts, 90);

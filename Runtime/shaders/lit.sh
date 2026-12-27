@@ -28,7 +28,6 @@ uniform vec4 u_shadowInfo;   // x: y sign, y: homogeneous depth, w: 1 / cascade 
 uniform vec4 u_cascade;      // xyz: far depth of each cascade, w: shadows on
 uniform vec4 u_camForward;
 uniform mat4 u_cascadeVP[3];
-uniform vec4 u_lightSide[32];  // Of an area light: half of its width and half of its height, as ways
 uniform vec4 u_emissive; // w how much light goes through the material
 uniform vec4 u_maps; // w: full texture radius in meters, zero uses automatic mip selection
 // Levels of GraphicsSettings, 0 to 3. [0]: noise, normal maps, roughness maps, shadows. [1]: scattering, reflections, caustics, rim light.
@@ -846,14 +845,14 @@ void main(){
                     att*=mix(1.0,lampShadow(world,n,P,D,K),seen_);
                     if(u_tracks.w>1.5) light*=mix(vec3_splat(1.0),lampPane(world,n,P,D,K),seen_);
                 }
-                bool few=u_blocks[3].w<0.5;
-                vec3 wide=few?u_lightSide[2*(i%16)].xyz:listed(lamp.at*6.0+4.0).xyz,high=few?u_lightSide[2*(i%16)+1].xyz:listed(lamp.at*6.0+5.0).xyz;
+                vec3 wide=sideOf(lamp,i,0).xyz,high=sideOf(lamp,i,1).xyz;
                 rgb+=areaLight(world,n,v,base,metal,rough,P.xyz,normalize(D.xyz),wide,high)*light*att;
                 continue;
             }
             if(P.w>1.5){
                 att*=saturate((dot(-L,normalize(D.xyz))-K.y)/max(K.x-K.y,0.0001));
             }
+            att*=beamOf(lamp,i,-L);
             if(K.z>0.5&&att>0.0) att*=lampShadow(world,n,P,D,K);
             if(K.z>0.5&&att>0.0&&u_tracks.w>1.5) light*=lampPane(world,n,P,D,K);
         }

@@ -1252,7 +1252,8 @@ std::vector<ComponentType>& types() {
           {"fade", 0, 0, 60, false, "Seconds to go on or off with the channel. One Lamp of an object can do this"},
           {"wide", 1, .01f, 100, false, "Area: meters along its red axis"}, {"high", 1, .01f, 100, false, "Area: meters along its green axis"}},
          Needs::Nothing,
-         makeBehaviour<Lamp>},
+         makeBehaviour<Lamp>,
+         ".ies"},
         {"Camera",
          "The view of the game, from here along its blue axis. With a channel, it takes the view from the others. To follow something, write the name of an object below, or player",
          {{"angle", 58, 5, 150, false, "Degrees that it sees, from top to bottom"},
@@ -3051,6 +3052,19 @@ SoundBus busOf(const Object& o, const SoundSource& s) {
 std::vector<Sprites> Components::pictures(std::span<const Matrix> poses, const Camera& camera, float aspect) const {
     return sprites(data->level, poses, camera, aspect, data->hidden);
 }
+static const std::vector<float>& beamOf(const std::string& file) { // Kept until the program ends. A file with a fault says so once.
+    static std::mutex lock;
+    static std::map<std::string, std::vector<float>> all;
+    std::scoped_lock hold(lock);
+    auto [it, fresh] = all.try_emplace(file);
+    if (fresh)
+        try {
+            it->second = loadBeam(file);
+        } catch (const std::exception& e) {
+            warn("components", "The light of a Lamp: {}", e.what());
+        }
+    return it->second;
+}
 static std::vector<std::pair<size_t, Light>> lampsOf(const Level& level, std::span<const Matrix> poses, const std::set<size_t>& hidden) { // With their objects.
     std::vector<std::pair<size_t, Light>> out;
     std::vector<bool> shown(level.objects.size());
@@ -3085,6 +3099,8 @@ static std::vector<std::pair<size_t, Light>> lampsOf(const Level& level, std::sp
             if (l.type == Light::Type::Area) // Its shadows see 140 degrees. Around that it gives little.
                 l.wide = unit(Vec3{m[0], m[1], m[2]}) * (v["wide"] / 2), l.high = unit(Vec3{m[4], m[5], m[6]}) * (v["high"] / 2), l.inner = 0, l.outer = 70 * pi / 180;
             l.shadows = v["shadows"] > 0, l.channel = int(v["channel"]);
+            if (!c.file.empty() && l.type != Light::Type::Directional && l.type != Light::Type::Area)
+                l.beam = beamOf(c.file);
             if (auto lit = c.values.find("lit"); lit != c.values.end()) // It fades: see Lamp.
                 l.intensity *= lit->second * lit->second, l.channel = 0;
             out.push_back({i, l});

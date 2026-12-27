@@ -379,8 +379,12 @@ struct Light {
     bool shadows = false;
     std::vector<float> stops; // In a 2D level: how far it shines in each of 256 directions, from -x and turning left. Empty: nothing is in its way.
     Vec3 wide{}, high{}; // Area: half of its sides.
+    std::vector<float> beam; // Point and Spot: how strong it is at beamSteps angles from its direction, beside the strongest. The number before them: the last angle. Empty: the same to all sides. See loadBeam.
+    static constexpr int beamSteps = 16;
     int channel = 0; // 1 to 64: while the scene plays, on only while components have this channel on. See Components::light.
 };
+// Light::beam from an IES file, in which makers of lamps give the light of a real one. Throws when it cannot be read.
+std::vector<float> loadBeam(const std::string& file);
 // Post-processing and fog for Lighting::render. Level::look stores a scene's own.
 struct PostSettings {
     float exposure = 1;    // Multiplies scene light before tone mapping.

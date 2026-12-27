@@ -4,9 +4,10 @@
 uniform vec4 u_lightCount;     // x lights of the uniforms, y Lighting::View, z pixels of a shadow map, w the part of the width that is drawn
 uniform vec4 u_lightPos[16];   // xyz position, w type (0 directional, 1 point, 2 spot, 3 area)
 uniform vec4 u_lightDir[16];   // xyz direction of travel, w range (0: unlimited)
-uniform vec4 u_lightColor[16]; // rgb color times intensity
+uniform vec4 u_lightColor[16]; // rgb color times intensity, w the last angle of its beam (0: it has none)
 uniform vec4 u_lightCone[16];  // x cos inner, y cos outer, z first shadow map + 1 (0: none), w reach of the shadows
 uniform vec4 u_blocks[4];      // xyz of the first three: to the right, up and ahead of the eye. The last: the eye. Each w: two for the depth, 1 for a flat view, 1 + the lights that shine everywhere (0: use the uniforms)
+uniform vec4 u_lightSide[32];  // Of an area light: half of its width and half of its height, as ways. Of a light with a beam: see beamOf
 struct Lamp{vec4 pos;vec4 dir;vec4 color;vec4 cone;float at;}; // at: its number, for lampSide.
 vec4 listed(float at){
     int i=int(at+0.5);
@@ -38,4 +39,20 @@ Lamp lampOf(int i,vec2 list){
     float first=l.at*6.0;
     l.pos=listed(first),l.dir=listed(first+1.0),l.color=listed(first+2.0),l.cone=listed(first+3.0);
     return l;
+}
+vec4 sideOf(Lamp l,int i,int which){return u_blocks[3].w<0.5?u_lightSide[2*(i%16)+which]:listed(l.at*6.0+4.0+float(which));}
+// Light::beam toward a place: 16 steps from the middle to the last angle. way: from the lamp to there.
+float beamStep(vec4 one,vec4 two,float at){
+    float pair=floor(at*0.5),k=pair<3.5?pair:pair-4.0;
+    vec4 four=pair<3.5?one:two;
+    float both=k<0.5?four.x:k<1.5?four.y:k<2.5?four.z:four.w,first=floor(both/4096.0);
+    return (at-pair*2.0<0.5?first:both-first*4096.0)/4095.0;
+}
+float beamOf(Lamp l,int i,vec3 way){
+    if(l.color.w<=0.0||l.pos.w>2.5) return 1.0;
+    float at=acos(clamp(dot(way,l.dir.xyz),-1.0,1.0))/l.color.w*15.0;
+    if(at>15.0) return 0.0;
+    vec4 one=sideOf(l,i,0),two=sideOf(l,i,1);
+    float low=min(floor(at),14.0);
+    return mix(beamStep(one,two,low),beamStep(one,two,low+1.0),at-low);
 }

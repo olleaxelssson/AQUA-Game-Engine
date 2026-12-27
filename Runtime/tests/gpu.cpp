@@ -132,7 +132,7 @@ struct Tests { // The parts share one renderer, because starting it is slow.
         light.air({});
         return p;
     }
-    void firstRenderer(), shadowCasters(), crystal(), beaconMaps(), lampShadows(), plantShadows(), grading(), water(), flatLamp();
+    void firstRenderer(), shadowCasters(), crystal(), beaconMaps(), lampShadows(), beams(), plantShadows(), grading(), water(), flatLamp();
     void weather(), clouds(), deepClouds(), cloudsInMirror(), particles(), frameGraph(), culling(), wall(), hills(), character(), faces(), shadowEnd(), shadowEdges(), towerShadow(), corners(), mirror();
     void voxels(), showroom(), graphics(), materials(), surfaces(), bounces(), manyLamps(), rebuilt(), cardParticles(), steady(), cleanBlur();
     void contactShadows(), shinyFloor(), mist(), sight(), glass(), shadedSmoke(), redLight(), drawing(), fringes(), whites(), splitColors(), fogStart(), oldScreens(), underwater(), plants(), cutOut();
@@ -310,6 +310,46 @@ void Tests::lampShadows() {
             print("lamp", spot, "toward", way.x, way.y, way.z, ": middle", before, "to", middle, "corner", edgeBefore, "to", edge);
             CHECK(before > 60 && middle < 8 && std::abs(edge - edgeBefore) < 6 && (grown > 1 || edge > 30));
         }
+}
+// A lamp with the light of an IES file: a dark middle and a bright ring. Also with more lamps than the uniforms hold.
+void Tests::beams() {
+    const auto path = fs::temp_directory_path() / ("aqua-ring-" + std::to_string(int(bgfx::getRendererType())) + ".ies");
+    auto write = [&](const char* text) { std::ofstream(path) << text; };
+    write("IESNA:LM-63-1995\r\nTILT=NONE\r\n1 1000 1 5 1 1 2 0 0 0\r\n1 1 10\r\n0 20 30 40 60\r\n0\r\n50,50 1000 50 0\r\n");
+    Light lamp{.position = {0, 0, -3}, .direction = {0, 0, 1}, .intensity = 12, .range = 40};
+    lamp.beam = loadBeam(path.string());
+    CHECK(lamp.beam.size() == Light::beamSteps + 1 && std::abs(lamp.beam[0] - pi / 3) < .001f && std::abs(lamp.beam[1] - .05f) < .001f && lamp.beam.back() == 0);
+    begin(0, 0), look = {.eye = {0, 0, -9}, .fov = 58};
+    put({0, 0, .5f}, {30, 30, 1}, 0xffffffu);
+    auto show = [&](const Light& one, size_t others) {
+        std::vector<Light> all{one};
+        for (size_t i = 0; i < others; i++)
+            all.push_back({.position = {float(i) * 3 - 30, 0, -40}, .intensity = .001f, .range = 1});
+        light.lamps(all);
+        return newShot();
+    };
+    auto plain = lamp;
+    plain.beam.clear();
+    const float ring = 3 * std::tan(pi / 6) / (9 * std::tan(look.fov * pi / 360)), out = ring * 2.6f;
+    for (auto type : {Light::Type::Point, Light::Type::Spot})
+        for (size_t others : {0, 20}) {
+            lamp.type = plain.type = type, lamp.inner = plain.inner = 1.3f, lamp.outer = plain.outer = 1.4f;
+            const auto a = show(plain, others), b = show(lamp, others);
+            print("middle/ring/outside of a lamp", pixel(a, 0), pixel(a, ring), pixel(a, out), "with a file", pixel(b, 0), pixel(b, ring), pixel(b, out));
+            CHECK(pixel(a, 0) > pixel(a, ring) && pixel(b, ring) > pixel(b, 0) + 40 && std::abs(pixel(b, ring) - pixel(b, -ring)) < 8);
+            CHECK(pixel(a, out) > 25 && pixel(b, out) < 6);
+        }
+    for (const char* bad : {"no", "IESNA TILT=NONE 1 1 1 99999999 1 1 2 0 0 0 1 1 1", "IESNA TILT=NONE 1 1 1 2 1 1 2 0 0 0 1 1 1 0 90 0 5", "IESNA TILT=NONE 1 1 1 2 1 1 2 0 0 0 1 1 1 0 90 0 0 0"}) {
+        write(bad);
+        bool refused = false;
+        try {
+            loadBeam(path.string());
+        } catch (const std::exception&) {
+            refused = true;
+        }
+        CHECK(refused);
+    }
+    fs::remove(path);
 }
 // Plants cast the shadow of a lamp as objects do, and bend in the wind with their shadow.
 void Tests::plantShadows() {
@@ -2135,7 +2175,7 @@ int main(int argc, char** argv) {
         return 1;
     return withGraphics(argv[1], [&] {
         Tests tests(argv[2], argv[3]);
-        for (auto part : {&Tests::firstRenderer, &Tests::shadowCasters, &Tests::crystal, &Tests::beaconMaps, &Tests::lampShadows, &Tests::plantShadows, &Tests::grading, &Tests::water, &Tests::flatLamp,
+        for (auto part : {&Tests::firstRenderer, &Tests::shadowCasters, &Tests::crystal, &Tests::beaconMaps, &Tests::lampShadows, &Tests::beams, &Tests::plantShadows, &Tests::grading, &Tests::water, &Tests::flatLamp,
                           &Tests::weather, &Tests::clouds, &Tests::deepClouds, &Tests::cloudsInMirror, &Tests::particles, &Tests::frameGraph, &Tests::culling, &Tests::wall, &Tests::hills, &Tests::character, &Tests::faces, &Tests::shadowEnd, &Tests::shadowEdges, &Tests::towerShadow, &Tests::corners,
                           &Tests::mirror, &Tests::voxels, &Tests::graphics, &Tests::materials, &Tests::surfaces, &Tests::bounces, &Tests::manyLamps, &Tests::rebuilt, &Tests::cardParticles, &Tests::steady, &Tests::cleanBlur,
                           &Tests::contactShadows, &Tests::shinyFloor, &Tests::mist, &Tests::sight, &Tests::glass, &Tests::shadedSmoke, &Tests::redLight, &Tests::drawing, &Tests::fringes, &Tests::whites, &Tests::splitColors, &Tests::fogStart, &Tests::oldScreens, &Tests::underwater, &Tests::plants,

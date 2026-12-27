@@ -309,6 +309,11 @@ RoomLight lightRoom(const Room& room, const Level& level, std::span<const Matrix
                 }
                 if (l.type == Light::Type::Spot || l.type == Light::Type::Area)
                     part *= std::clamp((-dot(way, unit(l.direction)) - std::cos(l.outer)) / std::max(std::cos(l.inner) - std::cos(l.outer), 1e-4f), 0.f, 1.f);
+                if (l.beam.size() == Light::beamSteps + 1 && l.type != Light::Type::Area) {
+                    const float at = std::acos(std::clamp(-dot(way, unit(l.direction)), -1.f, 1.f)) / l.beam[0] * (Light::beamSteps - 1);
+                    const auto low = std::min(size_t(at), size_t(Light::beamSteps - 2));
+                    part *= at > Light::beamSteps - 1 ? 0 : std::lerp(l.beam[low + 1], l.beam[low + 2], at - float(low));
+                }
             }
             if (const float c = dot(n, way); c > 0 && part * c > 1e-4f && open(p, way, away - .02f)) // The lamp's own shade can be there.
                 sum += l.color * (part * c);

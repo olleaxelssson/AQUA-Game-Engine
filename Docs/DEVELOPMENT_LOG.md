@@ -13,6 +13,7 @@ The best code of 100 open engines that the license permits, one commit for each.
 - **4 O3DE Atom.** **Dark parts** and **Bright parts** in Rendering: own colors for the shadows and the light, such as blue and orange. The weights are copied.
 - **5 Wicked Engine.** SpringBone: hair, a tail or a cape goes around the body, and `limit` holds how far it turns. The push out of capsules and the limit are copied.
 **5 Wicked Engine.** **Fog from** in Rendering and the command `fog_start`: near things stay clear, and the fog begins at a distance. The way it begins is copied.
+- **6 OGRE-Next.** Lamp: `ies` gives a Point or a Spot the light of a real lamp, from a file of its maker. The reader of the files is copied.
 - **7 Lumix.** The Texture maker has **Bend**, for walls and floors made by hand. The warp is copied. Saved textures from before open as they were.
 - **9 Panda3D.** `.wav` files with A-law or µ-law play. Copied from the tables of `wavAudioCursor.cxx`.
 - **10 Urho3D.** Drop a `.tmx` map of Tiled on the view: its layers become Tiles, its picture objects Sprites and its rectangles triggers. Copied from `TmxFile2D`.

@@ -26,6 +26,7 @@ vec3 dotLight(vec3 world,vec3 corner){
         float att=0.25/max(far*far,0.25);
         if(D.w>0.0){float f=saturate(1.0-pow(far/D.w,4.0)); att*=f*f;}
         if(P.w>1.5) att*=saturate((dot(-delta/max(far,0.001),D.xyz)-lamp.cone.y)/max(lamp.cone.x-lamp.cone.y,0.0001));
+        att*=beamOf(lamp,i,-delta/max(far,0.001));
         light+=lamp.color.rgb*att;
     }
     return light;
