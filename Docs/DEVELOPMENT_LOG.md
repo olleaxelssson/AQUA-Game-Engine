@@ -26,6 +26,7 @@ The best code of 100 open engines that the license permits, one commit for each.
 - **34 Hyperion.** `mountains <seed> <height> <width>` and **Make mountains** in the Terrain window: mountains with ridges, and low land between them. Copied from `TerrainGenerator::SampleProceduralBaseHeight` and `TerrainNoise`.
 - **42 FlexEngine.** The Sound maker has 43 ready sounds: steps on seven grounds, animals, tools, wind, waves, a campfire, calm music. The recipes are copied.
 - **48 Yave.** The mouse pointer shows arrows at the edge of panels and a line over text. Copied from `to_cursor_shape` and `to_windows_cursor_icon`.
+- **51 Echo.** A short press of a key or button counts also when the game is slow. Own code, after the event queue of Echo.
 - **53 olcPixelGameEngine.** Camera2D can stay until the object leaves a box, or go screen by screen. The rules are copied. The screens below 0 were wrong in the original and are right here.
 - **61 Radium.** **Round** in Edit shape makes a shape by hand rounder with Catmull-Clark subdivision. The rules for faces, edges and corners are copied.
 - **64 Doriax.** `slump <passes> <degrees>` and **Let it slide** in the Terrain window: soil slides down slopes that are too steep. Copied from `TerrainErosion::thermal`.

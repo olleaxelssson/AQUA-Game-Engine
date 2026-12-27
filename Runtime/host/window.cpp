@@ -362,7 +362,17 @@ bool processEvents(uint32_t& width, uint32_t& height, uint32_t resetFlags, Mouse
     const auto old = std::pair{seen.width, seen.height};
     if (dropped)
         dropped->clear();
-    for (auto& e : now)
+    std::array<bool, Key::Count> turned{};
+    std::array<bool, MouseButton::Count> clicked{};
+    for (size_t i = 0; i < now.size(); i++) {
+        auto& e = now[i];
+        // The second change waits for the next call, with all that came after it. Also a move after a click: the click was here.
+        if ((e.kind == Event::Press && turned[size_t(e.a)] && keyDown(Key::Enum(e.a)) != (e.c != 0)) || (e.kind == Event::Button && clicked[size_t(e.a)]) ||
+            (e.kind == Event::Move && std::ranges::count(clicked, true) && (e.a != seen.mouse.x || e.b != seen.mouse.y))) {
+            std::lock_guard guard(lock);
+            news.insert(news.begin(), std::make_move_iterator(now.begin() + std::ptrdiff_t(i)), std::make_move_iterator(now.end()));
+            break;
+        }
         switch (e.kind) {
         case Event::Size:
             seen.width = uint32_t(e.a), seen.height = uint32_t(e.b);
@@ -374,9 +384,10 @@ bool processEvents(uint32_t& width, uint32_t& height, uint32_t resetFlags, Mouse
             seen.lookX += float(e.a) / float(std::max(seen.width, 1u)), seen.lookY += float(e.b) / float(std::max(seen.height, 1u));
             break;
         case Event::Button:
-            seen.mouse.buttons[e.a] = uint8_t(e.b);
+            seen.mouse.buttons[e.a] = uint8_t(e.b), clicked[size_t(e.a)] = true;
             break;
         case Event::Press:
+            turned[size_t(e.a)] |= keyDown(Key::Enum(e.a)) != (e.c != 0);
             setKey(Key::Enum(e.a), uint8_t(e.b), e.c != 0);
             break;
         case Event::Letter:
@@ -397,6 +408,7 @@ bool processEvents(uint32_t& width, uint32_t& height, uint32_t resetFlags, Mouse
             seen.closing = true;
             break;
         }
+    }
     width = seen.width, height = seen.height;
     if (mouse)
         *mouse = seen.mouse;

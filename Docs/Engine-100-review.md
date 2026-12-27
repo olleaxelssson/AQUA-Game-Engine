@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 21 copied, 2 design only, 33 open, 44 skipped.
+**Now.** 21 copied, 3 design only, 32 open, 44 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -60,7 +60,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 48 | [Yave](https://github.com/gan74/Yave) | `702171e816` | Copied, changed |
 | 49 | [Garden](https://github.com/cfnptr/garden) | `f4c1b528cd` | Open |
 | 50 | [MoerEngine](https://github.com/NJUCG/MoerEngine) | `ff9cb79a79` | Open |
-| 51 | [Echo Engine](https://github.com/timi-liuliang/echo) | `ad6a6bcd5a` | Open |
+| 51 | [Echo Engine](https://github.com/timi-liuliang/echo) | `ad6a6bcd5a` | Design only |
 | 52 | [StereoKit](https://github.com/StereoKit/StereoKit) | `422752b4b2` | Open |
 | 53 | [olcPixelGameEngine](https://github.com/OneLoneCoder/olcPixelGameEngine) | `257469ce0e` | Copied, changed |
 | 54 | [LÖVE](https://github.com/love2d/love) | `cd273035e9` | Skipped |
@@ -749,6 +749,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Test.** `HostTests` `cursors`: the shape that the window sets for each part. The pointer over real panels was not looked at, as a picture of the editor does not have it.
 
+**Commits.** `81f7f1f`
+
 ### 49 · Garden
 
 [cfnptr/garden](https://github.com/cfnptr/garden/tree/f4c1b528cdebb7a57582497dc1d7d563c0f4e1c7) at `f4c1b528cdebb7a57582497dc1d7d563c0f4e1c7`.
@@ -765,7 +767,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [timi-liuliang/echo](https://github.com/timi-liuliang/echo/tree/ad6a6bcd5ad28d2dacdd8f421525799cd2575b64) at `ad6a6bcd5ad28d2dacdd8f421525799cd2575b64`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Design only
+
+**License.** MIT, (c) 2018 Liang Liu. No code was copied.
+
+**Read.** `engine/core/input/input.cpp` (the queue of events). Most of the `editor` folder is Qt, with licenses that do not fit, and was not opened.
+
+**Taken.** The idea that input stays in its order until the game has seen it. The code in `processEvents` of `Runtime/host/window.cpp` is our own: the second change of a key in one call, and a mouse move after a click, wait for the next frame. Before, a short press between two slow frames was lost, and a click counted at the wrong place.
+
+**Left out.** Other parts of the engine: not looked at in depth.
+
+**Test.** `HostTests` `quick`: key, click and move between two frames. It failed before the change and passes now.
 
 ### 52 · StereoKit
 

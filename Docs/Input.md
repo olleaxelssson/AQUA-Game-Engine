@@ -41,6 +41,8 @@ Call `bind(action, direction, pushed())` after an update in which a key went dow
 
 Make an `Actions` with the default bindings, in the same format as the file. Call `load` with the player's file. Call `readEntryInput(actions, &mouse)` from `Runtime/host/entry_input.hpp` once for each frame, after `processEvents`. Without the second argument, mouse buttons do nothing. Then read `value`, `down`, `pressed` or `released`, and show `label` in hints. A host without the bgfx entry layer calls `set` and `update` itself.
 
+A key or button that goes down and up again while the game draws one picture still counts, also when the game is slow.
+
 Controllers must support XInput. All connected controllers control the same player. In a level with a **SecondPlayer**, each of the other players takes a controller of their own, see [Components.md](Components.md).
 
 ## Vibration

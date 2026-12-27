@@ -80,6 +80,29 @@ static void cursors() {
     CHECK(waitFor([&] { return shapeAt(HTCLIENT) == LoadCursor(nullptr, IDC_IBEAM); }) && shapeAt(HTLEFT) == LoadCursor(nullptr, IDC_SIZEWE))
     host::showCursor(host::Cursor::Arrow);
 }
+static void quick() { // All of it between two pictures.
+    const HWND window = HWND(host::window());
+    frame();
+    PostMessageW(window, WM_KEYDOWN, 'E', 0), PostMessageW(window, WM_KEYUP, 'E', LPARAM(0xC0000001));
+    PostMessageW(window, WM_MOUSEMOVE, 0, MAKELPARAM(10, 20));
+    PostMessageW(window, WM_LBUTTONDOWN, 0, MAKELPARAM(10, 20)), PostMessageW(window, WM_MOUSEMOVE, 0, MAKELPARAM(300, 20));
+    PostMessageW(window, WM_LBUTTONUP, 0, MAKELPARAM(300, 20)), PostMessageW(window, WM_CHAR, 'x', 0); // Windows makes the letter e of the key.
+    Sleep(200);
+    int keys = 0, clicks = 0, letters = 0;
+    bool key = false, button = false;
+    for (int i = 0; i < 6; i++) {
+        frame();
+        if (host::keyDown(host::Key::KeyE) && !std::exchange(key, true))
+            keys++;
+        if (mouse.buttons[host::MouseButton::Left] && !std::exchange(button, true)) {
+            clicks++;
+            CHECK(mouse.x == 10)
+        }
+        while (host::nextLetter())
+            letters++;
+    }
+    CHECK(keys == 1 && clicks == 1 && letters == 2 && mouse.x == 300 && !host::keyDown(host::Key::KeyE) && !mouse.buttons[host::MouseButton::Left])
+}
 struct Program : host::App {
     int argc = 0, result = 0;
     const char* const* argv = nullptr;
@@ -91,7 +114,7 @@ struct Program : host::App {
         CHECK(bgfx::init(how))
     }
     bool update() override {
-        result = runTests(argc, const_cast<char**>(argv), 1, {{"clipboard", clipboard}, {"drops", drops}, {"cursors", cursors}});
+        result = runTests(argc, const_cast<char**>(argv), 1, {{"clipboard", clipboard}, {"drops", drops}, {"cursors", cursors}, {"quick", quick}});
         return false;
     }
     int shutdown() override {

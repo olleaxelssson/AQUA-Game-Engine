@@ -48,6 +48,7 @@ template <class T> int run(int argc, const char* const* argv, const char* title)
 }
 // The rest is for the thread of the App.
 // Takes the news of the window, and calls bgfx::reset for a new size or other flags. dropped: the files from Explorer, else empty.
+// A key or button that goes down and up again since the last call does so in two calls, so that a slow picture does not lose it.
 // True: the user wants to close the window. It stays open until update returns false, so call keepOpen to go on.
 bool processEvents(uint32_t& width, uint32_t& height, uint32_t resetFlags, MouseState* mouse = nullptr, std::vector<std::string>* dropped = nullptr);
 void keepOpen();
