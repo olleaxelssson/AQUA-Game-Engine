@@ -775,6 +775,51 @@
         level = std::move(next);
         message = std::format("{} {} objects", spread ? "Spread" : "Aligned", ids.size());
     }
+    // The corners of a box around these objects, along the axes of the world. low is above high when none of them has a mesh.
+    std::pair<Vec3, Vec3> boxAround(const std::vector<int>& objects, const std::vector<Matrix>& poses) {
+        Vec3 lo{INFINITY, INFINITY, INFINITY}, hi = lo * -1;
+        for (int i : objects)
+            if (auto info = meshOf(level.objects[i]))
+                for (int c = 0; c < 8; c++) {
+                    auto& e = info->extent;
+                    auto p = along(poses[i], info->center + Vec3{c & 1 ? e.x : -e.x, c & 2 ? e.y : -e.y, c & 4 ? e.z : -e.z});
+                    lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+                    hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+                }
+        return {lo, hi};
+    }
+    // Moves the selected objects until their low or high sides are where the side of the outermost one is.
+    // From Torque 3D, WorldEditor::alignByBounds (gui/worldEditor/worldEditor.cpp), MIT, (c) 2012-2016 GarageGames, LLC.
+    // See Docs/Borrowed-code.md.
+    void alignSides(int axis, bool high) {
+        if (sim || level.objects.empty())
+            return;
+        const auto poses = level.matrices();
+        std::map<int, float> sides;
+        for (int top : topmost(level, chosen())) {
+            std::vector<int> parts;
+            for (int i = top; i < int(level.objects.size()); i++)
+                for (int p = i; p >= top; p = level.objects[p].parent)
+                    if (p == top)
+                        parts.push_back(i);
+            if (const auto [lo, hi] = boxAround(parts, poses); lo.x <= hi.x)
+                sides[top] = (&(high ? hi : lo).x)[axis];
+        }
+        if (sides.size() < 2)
+            return void(message = "Select two objects or more");
+        float goal = high ? -INFINITY : INFINITY;
+        for (auto& [i, side] : sides)
+            goal = high ? std::max(goal, side) : std::min(goal, side);
+        Level next = level;
+        for (auto& [i, side] : sides) {
+            Vec3 move{};
+            (&move.x)[axis] = goal - side;
+            transformObjects(next, {i}, Transform{move}.matrix());
+        }
+        history(level);
+        level = std::move(next);
+        message = std::format("Aligned the {} sides of {} objects", high ? "high" : "low", sides.size());
+    }
     void selectUsers(const std::string& path) {
         const auto target = fs::absolute(path).lexically_normal();
         std::set<int> users;
@@ -832,15 +877,7 @@
         }
         int moved = 0;
         for (auto& [top, parts] : groups) {
-            Vec3 lo{INFINITY, INFINITY, INFINITY}, hi = lo * -1;
-            for (int i : parts)
-                if (auto info = meshOf(level.objects[i]))
-                    for (int c = 0; c < 8; c++) {
-                        auto& e = info->extent;
-                        auto p = along(poses[i], info->center + Vec3{c & 1 ? e.x : -e.x, c & 2 ? e.y : -e.y, c & 4 ? e.z : -e.z});
-                        lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
-                        hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
-                    }
+            const auto [lo, hi] = boxAround(parts, poses);
             float distance = 0;
             auto centre = mix(lo, hi, .5f);
             if (lo.x > hi.x || !gpu->pick(others, poses, centre, {0, -1, 0}, &distance))
@@ -871,17 +908,21 @@
                 run = [this] { group(); };
             check.mark("group");
             ui::BeginDisabled(topmost(level, chosen()).size() < 2);
-            for (bool spread : {false, true}) {
-                ui::PushID(spread);
-                field(spread ? "Space evenly" : "Align");
-                ui::SetItemTooltip(spread ? "Equal steps between the first and the last" : "To the object that you selected last");
+            static constexpr struct {
+                const char *label, *tip, *mark;
+            } ways[]{{"Align", "To the object that you selected last", "align "}, {"Align low sides", "To the object that reaches lowest. Y puts all on one floor", "low "},
+                     {"Align high sides", "To the object that reaches highest", "high "}, {"Space evenly", "Equal steps between the first and the last", "spread "}};
+            for (int way = 0; way < 4; way++) {
+                ui::PushID(way);
+                field(ways[way].label);
+                ui::SetItemTooltip("%s", ways[way].tip);
                 for (int axis = 0; axis < 3; axis++) {
                     if (axis)
                         ui::SameLine();
                     const char* names[] = {"X", "Y", "Z"};
                     if (ui::Button(names[axis]))
-                        run = [this, axis, spread] { align(axis, spread); };
-                    check.mark(std::string(spread ? "spread " : "align ") + names[axis]);
+                        run = [this, axis, way] { way == 1 || way == 2 ? alignSides(axis, way == 2) : align(axis, way == 3); };
+                    check.mark(std::string(ways[way].mark) + names[axis]);
                 }
                 ui::PopID();
             }
@@ -1215,13 +1256,16 @@
                        }};
         c["group"] = {"group", "Put the selection in a new group", 0, [this, editing](Words) { editing(), group(), print("{}", message); }};
         for (bool spread : {false, true})
-            c[spread ? "spread" : "align"] = {spread ? "spread <x|y|z>" : "align <x|y|z>", spread ? "Move the selection to equal steps along an axis" : "Move the selection to its main object along an axis", 1,
+            c[spread ? "spread" : "align"] = {spread ? "spread <x|y|z>" : "align <x|y|z> [low|high]", spread ? "Move the selection to equal steps along an axis" : "Move the selection to its main object along an axis, or to its lowest or highest side", 1,
                                               [this, editing, spread](Words a) {
                                                   editing();
                                                   const auto axis = std::string("xyz").find(a[0]);
                                                   if (a[0].size() != 1 || axis > 2)
                                                       throw std::runtime_error("Use x, y or z");
-                                                  align(int(axis), spread), print("{}", message);
+                                                  if (!spread && a.size() > 1 && a[1] != "low" && a[1] != "high")
+                                                      throw std::runtime_error("Use low or high");
+                                                  !spread && a.size() > 1 ? alignSides(int(axis), a[1] == "high") : align(int(axis), spread);
+                                                  print("{}", message);
                                               }};
         c["viewpoint"] = {"viewpoint <1-9> [keep]", "Go to a view that you kept, or keep this one", 1, [this](Words a) {
                          const float k = number(a[0]);

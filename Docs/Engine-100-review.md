@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 22 copied, 3 design only, 31 open, 44 skipped.
+**Now.** 23 copied, 3 design only, 30 open, 44 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -34,7 +34,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 22 | [OGRE](https://github.com/OGRECave/ogre) | `8801885cae` | Skipped |
 | 23 | [Acid](https://github.com/EQMG/Acid) | `2ff8adee30` | Open |
 | 24 | [Filament](https://github.com/google/filament) | `e617d5e7de` | Open |
-| 25 | [Torque 3D](https://github.com/TorqueGameEngines/Torque3D) | `f4e8f2a22f` | Open |
+| 25 | [Torque 3D](https://github.com/TorqueGameEngines/Torque3D) | `f4e8f2a22f` | Copied, changed |
 | 26 | [The Forge](https://github.com/ConfettiFX/The-Forge) | `8c368427e8` | Skipped |
 | 27 | [Diligent Engine](https://github.com/DiligentGraphics/DiligentCore) | `ab0a6e9b75` | Open |
 | 28 | [NVIDIA Donut](https://github.com/NVIDIAGameWorks/Donut) | `6feeeb6614` | Open |
@@ -445,7 +445,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [TorqueGameEngines/Torque3D](https://github.com/TorqueGameEngines/Torque3D/tree/f4e8f2a22f764c444afc74535b36ebec672faf80) at `f4e8f2a22f764c444afc74535b36ebec672faf80`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** MIT, (c) 2012-2016 GarageGames, LLC. `LICENSE.md` of the project also names a tool for lamp profiles and code of the Ray project; both are in other files. The notice in AQUA has the text of the engine only.
+
+**Read.** `Engine/source/gui/worldEditor/worldEditor.cpp` (`alignByBounds`, `alignByAxis`, `dropSelection`, `softSnapSelection`), `gui/worldEditor/gizmo.cpp`, `T3D/decal/decalManager.cpp`, `platformWin32/winInput.cpp`, `winDInputDevice.cpp`, `windowManager/win32/win32Window.cpp`, `math/mathUtils.cpp`.
+
+**Taken.** `WorldEditor::alignByBounds`, as **Align low sides** and **Align high sides** in Arrange and as `align y low`. AQUA aligned only the middles.
+
+**Left out.** The clipboard: ANSI text only, that of Godot is better. The soft snap to other objects: AQUA has the corners with V, and Drop to floor.
+
+**Test.** `TestFields.ps1`, runs `low` and `high`: boxes of 1, 2 and 1 m stand on one floor, or end at one height.
 
 ### 26 · The Forge
 
@@ -796,6 +806,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 **Left out.** PLY: rare for games. Gradients: AQUA has none, and no value in it takes one yet. The smooth way to read STL: faces of CAD models look right with flat ones.
 
 **Test.** `FeatureTests` `stlFiles`: the same shape as text and binary, upright, not mirrored, with its size, and a file that is cut off.
+
+**Commits.** `ed0e615`
 
 ### 53 · olcPixelGameEngine
 

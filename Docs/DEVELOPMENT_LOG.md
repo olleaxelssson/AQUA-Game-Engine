@@ -21,6 +21,7 @@ The best code of 100 open engines that the license permits, one commit for each.
 - **16 Cocos2d-x.** A Sprite with Exact mesh or Convex hull has a body with the shape of its picture, so one drawn picture can be the ground of a level. Copied from `AutoPolygon::marchSquare` and `rdp`.
 - **17 Axmol.** `border` of an Image: a frame, a panel or a speech bubble of any size keeps its corners. Copied from the SLICE9 part of `Sprite::updatePoly`.
 - **18 GamePlay3D.** `downforce` of Vehicle: the air presses a fast car on the road, so it holds in fast bends. The idea is from `PhysicsVehicle::applyDownforce`, the code is our own.
+- **25 Torque 3D.** **Align low sides** and **Align high sides** in Arrange, `align y low`. Copied from `WorldEditor::alignByBounds`.
 - **30 nCine.** `loop` of SpriteAnimation can go back and forth, for breathing and swinging. The idea is from `RectAnimation`, the code is our own.
 - **33 Skylicht Engine.** The component **Lathe** turns an outline around an axis: vases, columns, bowls, barrels, bottles and own shapes. The code that makes the mesh is copied.
 - **34 Hyperion.** `mountains <seed> <height> <width>` and **Make mountains** in the Terrain window: mountains with ridges, and low land between them. Copied from `TerrainGenerator::SampleProceduralBaseHeight` and `TerrainNoise`.

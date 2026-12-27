@@ -1,5 +1,5 @@
 # The Inspector shows where the selected objects differ, gives them all one value, and sets one value back to the default or to the
-# prefab, copies it and pastes it. A number field also takes a sum. The Move tool puts a corner on another corner. The command line offers what can follow.
+# prefab, copies it and pastes it. Arrange lines up their sides. A number field also takes a sum. The Move tool puts a corner on another corner. The command line offers what can follow.
 . "$PSScriptRoot/Testing.ps1"
 $game="$root/Game"
 Write-Game $game (Format-Object Small '0 1 0' -Body 2 -Mass 2),(Format-Object Big '3 1 0' '2 2 2' -Body 2 -Mass 5),(Format-Object 'Far box' '-4 1 3')
@@ -21,6 +21,8 @@ Wait-Runs @(
     Start-Aqua warm @room -Clicks 'lighting|right:sun color|field warmth|Light bulb|Save'
     Start-Aqua sky @room -Clicks 'lighting|real sky|Save'
     Start-Aqua corner @room -Clicks 'row:0|Move|corner:corner Small>corner Big|Save'
+    Start-Aqua low @room -Clicks 'row:0|ctrl:row:1|ctrl:row:2|arrange|low Y|Save'
+    Start-Aqua high @room -Clicks 'row:0|ctrl:row:1|ctrl:row:2|arrange|high Y|Save'
     Start-Aqua tips @room -Clicks "$line|text:paren|tip parent|text:Bi|tip Big|type:|Save" -Commands 'select "Far box"'
     Start-Aqua tab @room -Clicks "$line|text:select far|key:Tab|type:|type:delete|Save"
 )
@@ -45,6 +47,10 @@ $zenith=foreach($run in 'warm','sky'){(Read-Text "$root/$run/Game/Levels/Room.le
 if($zenith[0] -eq $zenith[1]){throw 'The sky has no new colors'}
 $at=Get-Object corner Small
 if(!(Test-Near $at[0] 2.5 .001) -or !(Test-Near $at[1] 1.5 .001) -or !(Test-Near $at[2] -.5 .001)){throw "The corner is not on the other one: $($at[0..2])"}
+foreach($side in @{run='low';y=.5,1,.5},@{run='high';y=1.5,1,1.5}){
+    $y=foreach($name in 'Small','Big','Far box'){(Get-Object $side.run $name)[1]}
+    if(0..2 | Where-Object {!(Test-Near $y[$_] $side.y[$_] .001)}){throw "The $($side.run) sides are not in line: $y"}
+}
 if((Get-Object tips 'Far box')[20] -lt 0){throw 'The offered words did not make the command'}
 if((Read-Text "$root/tab/Game/Levels/Room.level") -match 'Far box'){throw 'Tab did not complete a name with a space'}
 'Fields passed'
