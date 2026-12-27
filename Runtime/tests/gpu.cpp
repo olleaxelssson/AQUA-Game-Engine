@@ -133,7 +133,7 @@ struct Tests { // The parts share one renderer, because starting it is slow.
         return p;
     }
     void firstRenderer(), shadowCasters(), crystal(), beaconMaps(), lampShadows(), plantShadows(), grading(), water(), flatLamp();
-    void weather(), clouds(), deepClouds(), cloudsInMirror(), particles(), frameGraph(), culling(), wall(), hills(), character(), faces(), shadowEnd(), corners(), mirror();
+    void weather(), clouds(), deepClouds(), cloudsInMirror(), particles(), frameGraph(), culling(), wall(), hills(), character(), faces(), shadowEnd(), shadowEdges(), corners(), mirror();
     void voxels(), showroom(), graphics(), materials(), surfaces(), bounces(), manyLamps(), rebuilt(), cardParticles(), steady();
     void contactShadows(), shinyFloor(), mist(), sight(), glass(), shadedSmoke(), redLight(), drawing(), fringes(), whites(), underwater(), plants(), cutOut();
     void loading(), terrain(), largeLand(), layers(), sharpness(), outline();
@@ -944,6 +944,25 @@ void Tests::shadowEnd() {
     }
     print("end of the shadows dark/light/largest step", least, most, jump);
     CHECK(most - least > 60 && jump < (most - least) / 2);
+}
+// How sharp the shadows of the sun are: the pixels between dark and light at a long edge, with a camera that sees little and one that sees much.
+void Tests::shadowEdges() {
+    light.graphics({.shadows = 1}), begin(3.4f, .1f), stage.lights = {Light{}}, stage.sun = {0, 1, 0}, stage.shadowDistance = 2000;
+    put({0, 0, 0}, {900, 1, 900}, 0xffffffu), put({-100, 40, 0}, {200, 1, 900}, 0xffffffu);
+    std::vector<int> soft;
+    for (float fov : {30.f, 60.f}) {
+        look = {.eye = {0, 4, -4}, .target = {0, .5f, 4}, .fov = fov, .farPlane = 2000};
+        const auto p = newShot();
+        int& all = soft.emplace_back();
+        for (int y = 0; y < sizePx; y++)
+            for (int x = 0; x < sizePx; x++) {
+                auto red = [&](int at) { return p[size_t(y * sizePx + at) * 4]; };
+                all += red(sizePx - 4) > red(4) + 60 && red(x) > red(4) + 8 && red(x) < red(sizePx - 4) - 8;
+            }
+    }
+    light.graphics({});
+    print("pixels at the edge of a shadow, with 30 and with 60 degrees", soft[0], soft[1]);
+    CHECK(soft[0] > 0 && soft[0] < 1175); // Before the smallest ball around each part of the view: 1218.
 }
 // A dark corner that ends before a far red wall: the dark stays on the near things.
 void Tests::corners() {
@@ -2028,7 +2047,7 @@ int main(int argc, char** argv) {
     return withGraphics(argv[1], [&] {
         Tests tests(argv[2], argv[3]);
         for (auto part : {&Tests::firstRenderer, &Tests::shadowCasters, &Tests::crystal, &Tests::beaconMaps, &Tests::lampShadows, &Tests::plantShadows, &Tests::grading, &Tests::water, &Tests::flatLamp,
-                          &Tests::weather, &Tests::clouds, &Tests::deepClouds, &Tests::cloudsInMirror, &Tests::particles, &Tests::frameGraph, &Tests::culling, &Tests::wall, &Tests::hills, &Tests::character, &Tests::faces, &Tests::shadowEnd, &Tests::corners,
+                          &Tests::weather, &Tests::clouds, &Tests::deepClouds, &Tests::cloudsInMirror, &Tests::particles, &Tests::frameGraph, &Tests::culling, &Tests::wall, &Tests::hills, &Tests::character, &Tests::faces, &Tests::shadowEnd, &Tests::shadowEdges, &Tests::corners,
                           &Tests::mirror, &Tests::voxels, &Tests::graphics, &Tests::materials, &Tests::surfaces, &Tests::bounces, &Tests::manyLamps, &Tests::rebuilt, &Tests::cardParticles, &Tests::steady,
                           &Tests::contactShadows, &Tests::shinyFloor, &Tests::mist, &Tests::sight, &Tests::glass, &Tests::shadedSmoke, &Tests::redLight, &Tests::drawing, &Tests::fringes, &Tests::whites, &Tests::underwater, &Tests::plants,
                           &Tests::cutOut, &Tests::loading, &Tests::terrain, &Tests::largeLand, &Tests::layers, &Tests::sharpness, &Tests::outline})

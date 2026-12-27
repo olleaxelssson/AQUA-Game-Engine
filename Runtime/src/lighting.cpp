@@ -244,8 +244,6 @@ void cascades(const Level& level, const Camera& cam, float aspect, bool homogene
     auto sun = bx::normalize(vec(level.sun));
     auto eye = vec(cam.eye);
     auto forward = bx::normalize(bx::sub(vec(cam.target), eye));
-    auto right = bx::normalize(bx::cross(vec(cam.up), forward));
-    auto up = bx::cross(forward, right);
     float ty = std::tan(bx::toRad(cam.fov) * .5f), tx = ty * aspect;
     float n = cam.nearPlane, f = std::max(n + 1, std::min(cam.farPlane, level.shadowDistance));
     float from = n;
@@ -253,18 +251,17 @@ void cascades(const Level& level, const Camera& cam, float aspect, bool homogene
         float t = float(i + 1) / 3;
         float to = .75f * n * std::pow(f / n, t) + .25f * (n + (f - n) * t);
         splits[i] = to;
-        std::vector<bx::Vec3> corners;
-        for (float dist : {from, to})
-            for (float sx : {-1.f, 1.f})
-                for (float sy : {-1.f, 1.f})
-                    corners.push_back(bx::add(bx::add(eye, bx::mul(forward, dist)),
-                                           bx::add(bx::mul(right, sx * dist * tx), bx::mul(up, sy * dist * ty))));
-        bx::Vec3 center{0, 0, 0};
-        for (auto& c : corners)
-            center = bx::add(center, bx::mul(c, 1.f / 8));
-        float radius = 0;
-        for (auto& c : corners)
-            radius = std::max(radius, bx::length(bx::sub(c, center)));
+        // The smallest ball around the slice, so that the map wastes the fewest texels.
+        // From Diligent Engine, GetFrustumMinimumBoundingSphere, Apache-2.0, (c) Diligent Graphics LLC. See Docs/Borrowed-code.md.
+        // Changed: it takes the slopes of the sides, not the numbers of the projection.
+        float ahead, radius;
+        if (const float k2 = tx * tx + ty * ty; k2 > (to - from) / (to + from))
+            ahead = to, radius = to * std::sqrt(k2);
+        else {
+            ahead = .5f * (to + from) * (1 + k2);
+            radius = .5f * std::sqrt((to - from) * (to - from) + 2 * (to * to + from * from) * k2 + (to + from) * (to + from) * k2 * k2);
+        }
+        const auto center = bx::add(eye, bx::mul(forward, ahead));
         radius = std::ceil(radius * 16) / 16; // A stable size keeps the texel grid fixed while turning.
         Matrix lv, lp;
         auto lightUp = std::abs(sun.y) > .99f ? bx::Vec3{1, 0, 0} : bx::Vec3{0, 1, 0};
