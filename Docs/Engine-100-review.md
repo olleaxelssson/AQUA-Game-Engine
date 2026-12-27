@@ -183,6 +183,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Test.** `Tests::splitColors`: dark gets blue (-22), bright gets orange (+21), gray in the middle stays (0). The level round trip is in `FeatureTests`. `gpu-d3d11`, `gpu-d3d12`, `gpu-vk` and `gpu-gl` pass.
 
+**Commits.** `b03edcb`
+
 ### 5 · Wicked Engine
 
 [turanszkij/WickedEngine](https://github.com/turanszkij/WickedEngine/tree/f6e2196bf7c28adfbc812c62cede17a019c0125b) at `f6e2196bf7c28adfbc812c62cede17a019c0125b`.

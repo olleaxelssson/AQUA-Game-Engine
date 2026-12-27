@@ -994,6 +994,7 @@
         stored("fog", [](Level& l) -> auto& { return l.look.fog; }, "Fog density for each meter, 0 is off");
         stored("fog_base", [](Level& l) -> auto& { return l.look.fogBase; }, "Height of the densest fog");
         stored("fog_height", [](Level& l) -> auto& { return l.look.fogHeight; }, "Meters until fog thins out");
+        stored("fog_start", [](Level& l) -> auto& { return l.look.fogStart; }, "Meters without fog");
         stored("contrast", [](Level& l) -> auto& { return l.look.contrast; }, "Contrast of the picture. 1: as it is");
         stored("saturation", [](Level& l) -> auto& { return l.look.saturation; }, "How strong the colors are. 0: gray, 1: as they are");
         stored("vignette", [](Level& l) -> auto& { return l.look.vignette; }, "How dark the corners are, 0 to 1");

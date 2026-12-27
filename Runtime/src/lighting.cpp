@@ -440,7 +440,7 @@ struct Lighting::Data : Kept {
     View view = View::Shaded; // Of the frame being rendered. draw() is always shaded.
     bgfx::IndexBufferHandle edges = BGFX_INVALID_HANDLE; // Triangle list to line list, shared by all meshes.
     uint32_t edgeVertices = 0;
-    float fog[4]{0, 0, 1, 0}; // Of the frame being rendered. draw() has none.
+    float fog[4]{0, 0, 1, 0}, fogStart = 0; // Of the frame being rendered. draw() has none.
     bgfx::VertexLayout layout;
     std::map<std::string, bgfx::UniformHandle> uniform;
     std::map<std::string, bgfx::VertexBufferHandle> models;
@@ -3165,7 +3165,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     for (auto key : {"u_lightPos", "u_lightDir", "u_lightColor", "u_lightCone"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4, 16);
     for (auto key : {"u_tintMetal", "u_eyeRough", "u_sunPower", "u_clouds", "u_flat", "u_lightCount", "u_cascade", "u_camForward", "u_shadowInfo", "u_emissive",
-                     "u_rings", "u_maps", "u_post", "u_texel", "u_depthProj", "u_ssao", "u_contact", "u_env", "u_fog", "u_ground", "u_grass", "u_impostor", "u_atlas", "u_frame", "u_sunColor", "u_drop", "u_fall", "u_tracks", "u_grade", "u_gradeTint", "u_sway", "u_water", "u_waterMore", "u_waves", "u_flow", "u_decal", "u_decalWay", "u_shafts", "u_dof", "u_adapt", "u_rooms", "u_steady", "u_mirror", "u_mist", "u_glass", "u_film", "u_ink", "u_steps", "u_sky", "u_cut"})
+                     "u_rings", "u_maps", "u_post", "u_texel", "u_depthProj", "u_ssao", "u_contact", "u_env", "u_fog", "u_fogStart", "u_ground", "u_grass", "u_impostor", "u_atlas", "u_frame", "u_sunColor", "u_drop", "u_fall", "u_tracks", "u_grade", "u_gradeTint", "u_sway", "u_water", "u_waterMore", "u_waves", "u_flow", "u_decal", "u_decalWay", "u_shafts", "u_dof", "u_adapt", "u_rooms", "u_steady", "u_mirror", "u_mist", "u_glass", "u_film", "u_ink", "u_steps", "u_sky", "u_cut"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4);
     auto flags = BGFX_TEXTURE_RT | BGFX_SAMPLER_MIN_POINT | BGFX_SAMPLER_MAG_POINT | BGFX_SAMPLER_U_CLAMP |
                  BGFX_SAMPLER_V_CLAMP;
@@ -4312,6 +4312,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         bgfx::setTexture(10, u.at("s_panes"), d.tinted ? bgfx::getTexture(d.paneMap) : d.images.at(""));
         vec4("u_env", level.ambient, d.roof >= 0 ? std::clamp(d.air.wet, 0.f, 1.f) : 0.f, d.roof >= 0 ? std::clamp(d.air.white, 0.f, 1.f) : 0.f, 0);
         vec4("u_fog", d.fog[0], d.fog[1], d.fog[2], d.fog[3]);
+        vec4("u_fogStart", d.fogStart, 0, 0, 0);
     };
     auto image = [&](const std::string& key, const char* fallback) {
         auto it = d.images.find(key);
@@ -4737,6 +4738,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             }
             vec4("u_sunPower", sun.x, sun.y, sun.z, 0);
             vec4("u_fog", d.fog[0], d.fog[1], d.fog[2], d.fog[3]);
+            vec4("u_fogStart", d.fogStart, 0, 0, 0);
             bgfx::setTexture(7, u.at("s_env"), environment);
             lamplight();
         };
@@ -4972,7 +4974,7 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
     d.mirrors = post.mirrors, d.mirrored = post.mirrors > 0 && d.pastKept;
     d.pastVP = nowVP;
     const float fog[] = {post.fog, post.fogBase, 1 / post.fogHeight, post.fogSun};
-    std::copy(fog, fog + 4, d.fog);
+    std::copy(fog, fog + 4, d.fog), d.fogStart = post.fogStart;
     FrameGraph g;
     using F = TextureFormat;
     auto out = g.import("Output");

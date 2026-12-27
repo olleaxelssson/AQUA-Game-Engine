@@ -394,6 +394,7 @@ struct PostSettings {
     // by a factor e every fogHeight meters. 0 switches it off.
     float fog = 0, fogBase = 0, fogHeight = 30;
     float fogSun = 0; // Extra glow around the sun.
+    float fogStart = 0; // Meters without fog. It is whole at twice as far.
     float contrast = 1, saturation = 1; // Of the finished picture. 1: as it is.
     float vignette = 0;                 // 0 to 1: how dark the corners are.
     Color tint = 0xffffff;              // Multiplies the finished picture.

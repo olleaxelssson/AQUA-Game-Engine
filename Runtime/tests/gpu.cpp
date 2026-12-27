@@ -135,7 +135,7 @@ struct Tests { // The parts share one renderer, because starting it is slow.
     void firstRenderer(), shadowCasters(), crystal(), beaconMaps(), lampShadows(), plantShadows(), grading(), water(), flatLamp();
     void weather(), clouds(), deepClouds(), cloudsInMirror(), particles(), frameGraph(), culling(), wall(), hills(), character(), faces(), shadowEnd(), shadowEdges(), towerShadow(), corners(), mirror();
     void voxels(), showroom(), graphics(), materials(), surfaces(), bounces(), manyLamps(), rebuilt(), cardParticles(), steady(), cleanBlur();
-    void contactShadows(), shinyFloor(), mist(), sight(), glass(), shadedSmoke(), redLight(), drawing(), fringes(), whites(), splitColors(), underwater(), plants(), cutOut();
+    void contactShadows(), shinyFloor(), mist(), sight(), glass(), shadedSmoke(), redLight(), drawing(), fringes(), whites(), splitColors(), fogStart(), underwater(), plants(), cutOut();
     void loading(), terrain(), largeLand(), layers(), sharpness(), outline();
 };
 void Tests::firstRenderer() {
@@ -1691,6 +1691,19 @@ void Tests::splitColors() {
     CHECK(warm(p, -.65f) < -15 && std::abs(warm(p, 0)) < 3 && warm(p, .65f) > 15);
     CHECK(!warm(plain, -.65f) && !warm(plain, 0) && !warm(plain, .65f));
 }
+// The fog leaves a near box as it is, and hides a far one as much as before.
+void Tests::fogStart() {
+    begin(0, 1, false), stage.zenith = stage.horizon = stage.ground = 0x808080;
+    put({-1.5f, 0, 0}, {1, 1, 1}, 0x000000u), put({15, 0, 60}, {12, 12, 1}, 0x000000u);
+    const auto clear = newShot();
+    post.fog = .05f;
+    const auto all = shot();
+    post.fogStart = 20;
+    const auto from = shot();
+    const float a = -.5f, b = .42f;
+    print("near/far box without fog", pixel(clear, a), pixel(clear, b), "with", pixel(all, a), pixel(all, b), "from 20 m on", pixel(from, a), pixel(from, b));
+    CHECK(pixel(all, a) > pixel(clear, a) + 20 && pixel(from, a) == pixel(clear, a) && pixel(from, b) == pixel(all, b) && pixel(from, b) > pixel(clear, b) + 60);
+}
 // In water, far things go over into its color.
 void Tests::underwater() {
     begin(3.4f, 1, false);
@@ -2094,7 +2107,7 @@ int main(int argc, char** argv) {
         for (auto part : {&Tests::firstRenderer, &Tests::shadowCasters, &Tests::crystal, &Tests::beaconMaps, &Tests::lampShadows, &Tests::plantShadows, &Tests::grading, &Tests::water, &Tests::flatLamp,
                           &Tests::weather, &Tests::clouds, &Tests::deepClouds, &Tests::cloudsInMirror, &Tests::particles, &Tests::frameGraph, &Tests::culling, &Tests::wall, &Tests::hills, &Tests::character, &Tests::faces, &Tests::shadowEnd, &Tests::shadowEdges, &Tests::towerShadow, &Tests::corners,
                           &Tests::mirror, &Tests::voxels, &Tests::graphics, &Tests::materials, &Tests::surfaces, &Tests::bounces, &Tests::manyLamps, &Tests::rebuilt, &Tests::cardParticles, &Tests::steady, &Tests::cleanBlur,
-                          &Tests::contactShadows, &Tests::shinyFloor, &Tests::mist, &Tests::sight, &Tests::glass, &Tests::shadedSmoke, &Tests::redLight, &Tests::drawing, &Tests::fringes, &Tests::whites, &Tests::splitColors, &Tests::underwater, &Tests::plants,
+                          &Tests::contactShadows, &Tests::shinyFloor, &Tests::mist, &Tests::sight, &Tests::glass, &Tests::shadedSmoke, &Tests::redLight, &Tests::drawing, &Tests::fringes, &Tests::whites, &Tests::splitColors, &Tests::fogStart, &Tests::underwater, &Tests::plants,
                           &Tests::cutOut, &Tests::loading, &Tests::terrain, &Tests::largeLand, &Tests::layers, &Tests::sharpness, &Tests::outline})
             (tests.*part)();
     });
