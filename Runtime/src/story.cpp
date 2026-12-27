@@ -289,7 +289,7 @@ struct Teller : Behaviour { // Runs a Story.
         }
     }
     void talk(const Story::Node& n) {
-        const auto text = world->say(n.text); // For the room that it needs. The screen translates.
+        const auto text = readMarks(world->say(n.text)); // For the room that it needs. The screen translates.
         if (!n.voice.empty()) {
             for (auto i : world->find(n.voice))
                 if (!voice && !world->object(i).sound.file.empty())

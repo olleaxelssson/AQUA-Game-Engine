@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 47 copied, 5 design only, 10 open, 38 skipped.
+**Now.** 48 copied, 5 design only, 9 open, 38 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -108,7 +108,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 96 | [Arcane Engine](https://github.com/Ershany/Arcane-Engine) | `f407b47923` | Skipped |
 | 97 | [Explosion Engine](https://github.com/ExplosionEngine/Explosion) | `23cb10847d` | Design only |
 | 98 | [Eagle](https://github.com/IceLuna/Eagle) | `159c91a32b` | Skipped |
-| 99 | [GlistEngine](https://github.com/GlistEngine/GlistEngine) | `437d9c090d` | Open |
+| 99 | [GlistEngine](https://github.com/GlistEngine/GlistEngine) | `437d9c090d` | Copied, changed |
 | 100 | [ETEngine](https://github.com/Illation/ETEngine) | `8a51e77a59` | Open |
 
 ## The entries
@@ -1611,6 +1611,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Test.** `FeatureTests mixedColors`: the middle of orange-yellow and blue has a strength of 0 with the plain mix, and 1 with the new one; all colors stay in range, also with glow, white and black. `TestEffects.ps1` presses the button. A picture of a game with both mixes side by side: orange to blue goes over pink and not over cream, and green to red over yellow. Yellow to red looks almost the same with both. The tests without gpu passed.
 
+**Commits.** `fe67f94`
+
 ### 94 · Gsage
 
 [gsage/engine](https://github.com/gsage/engine/tree/d1492700d60fb9142c83a861ae091bdd3fc3ae08) at `d1492700d60fb9142c83a861ae091bdd3fc3ae08`.
@@ -1693,7 +1695,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [GlistEngine/GlistEngine](https://github.com/GlistEngine/GlistEngine/tree/437d9c090d83548118159d22d21261ca624607d4) at `437d9c090d83548118159d22d21261ca624607d4`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** The repository has Apache License 2.0 at its root, but this file has its own notice of the MIT kind: Copyright (c) 2014 Nitra Games Ltd. That notice is in `LICENSE-GlistEngine.txt`.
+
+**Read.** `engine/ui/gGUIBBCodeParser.cpp`.
+
+**Taken.** `parseColor` (L410-522) and the loop of `parse` (L616-821), as `readMarks`. The drawing is new (`Runtime/host/marks.hpp`): lines break as in Dear ImGui. A text without colors goes the same way as before.
+
+**Left out.** Bold, italic, size, pictures and links in a text: AQUA has one font, and nobody needs them yet. `rgb()`: `#` does the same.
+
+**Test.** `FeatureTests`: marks in marks, numbers, marks that are not known or not closed, and the name of a button that a voice reads. `TestCutscene.ps1`: the words are blue in an exported game on Direct3D 11, Vulkan and OpenGL. A picture of a line of two rows in the editor was looked at. `TestInterface.ps1` and `TestSpeech.ps1` pass. Not checked by picture: a story and a button with a color. They use the same function as the cutscene. A saved level that already has the text `[color=red]` would show it as a color now.
 
 ### 100 · ETEngine
 

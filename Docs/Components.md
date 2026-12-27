@@ -745,6 +745,7 @@ A story is a graph of steps in a `.story` file. The example is the level `Story`
 - A red step has a problem, such as an object that is not in this level. Steps find objects by name: if you rename an object, choose it again.
 - Drag the background to move the graph, and turn the wheel to zoom.
 - To show the face of a person beside the words, add **Portrait** to the object of that person and choose a picture. This works for each step that names the object at **Who speaks**.
+- To give words a color, write `[color=red]the sword[/color]`. This works in stories, in the lines of a cutscene, and in each Text, Button and Toggle. A color is a name, such as `red`, `lime`, `cyan`, `orange`, `gold`, `pink` or `gray`, or a number, such as `#ff8800`. Other words in square brackets show as they are.
 - When a saved game goes on in the middle of a line, its voice goes on from that place.
 - To give a line a voice, select a **Say** or **Choose** step and open **Voice**. Choose a sound file below **New, from a sound file**. AQUA makes an object with that sound, below the person who speaks. You can also choose an object that has a sound. The sound starts with the words and stops when the player goes on.
 
@@ -759,7 +760,7 @@ A story is a graph of steps in a `.story` file. The example is the level `Story`
 - `first` is the language until the player chooses one. The game saves the choice.
 - The table also has the words of the menu of an exported game, such as **Resume** and **Settings**.
 - Do not change the first column: AQUA finds the words by it. A cell that is empty shows the words of the level.
-- Keep the names in braces, such as `{coins}`.
+- Keep the names in braces, such as `{coins}`, and the marks for colors, such as `[color=red]` and `[/color]`. You can put a color on other words of the translation.
 - For words that change with a number, such as `{coins} {coins|coin|coins}`, write all forms of the language with `|` between them. Give the language its code in the first row: `Polski (pl)` or only `pl`. Then Polish has three forms, in this order: for 1, for 2 to 4 and for 5: `{coins} {coins|moneta|monety|monet}`. Russian and Ukrainian (`ru`, `uk`) also have three, for 1, 2 and 5. Czech and Slovak (`cs`, `sk`) and Croatian, Serbian and Bosnian (`hr`, `sr`, `bs`) too, as well as Romanian (`ro`, for 1, 2 and 20) and Lithuanian (`lt`, for 1, 2 and 10). Latvian (`lv`) has them for 0, 1 and 2. Japanese, Chinese and Korean have one form. In French and Portuguese (`fr`, `pt`) 0 is as 1. All others have two: for 1, and for the rest.
 - Words that a script makes itself are not in the table. In a script, `world->say("words")` gives the translation. Hints and labels do this already, so add their words to the table by hand.
 - Use the same table in each level: choose the file in the component Language. Letters that the font of the game does not have come from the fonts of Windows: Greek, Cyrillic, Japanese, Korean and Chinese. A computer without these fonts shows a sign in their place. Arabic, Hebrew, Hindi and Thai do not work.

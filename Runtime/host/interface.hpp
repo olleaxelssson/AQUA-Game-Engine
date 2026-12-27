@@ -2,8 +2,8 @@
 // Draws the screens of engine::Interface over a picture at x, y. text: letters are this much larger, where their box has room.
 #include <engine/interface.hpp>
 #include <bgfx/bgfx.h>
+#include "marks.hpp"
 #include "picture_font.hpp"
-#include "ui.hpp"
 namespace engine {
 inline void drawInterface(ImDrawList& d, const std::vector<ScreenShape>& shapes, const Lighting& gpu, float x, float y, float text = 1) {
     for (auto& s : shapes) {
@@ -32,15 +32,17 @@ inline void drawInterface(ImDrawList& d, const std::vector<ScreenShape>& shapes,
         } else {
             auto* own = pictureFont(s.font);
             auto* font = own ? own : ImGui::GetFont();
+            const MarkedWords said(s.text, s.marks);
+            auto& words = said.words;
             float size = own ? std::round(s.size * text) : s.size * text, wrap = 0; // Whole: else ImGui stretches the picture a little.
             auto fit = [&] {
-                wrap = font->CalcTextSizeA(size, FLT_MAX, 0, s.text.c_str()).x > s.w ? s.w : 0;
-                return font->CalcTextSizeA(size, FLT_MAX, wrap, s.text.c_str());
+                wrap = font->CalcTextSizeA(size, FLT_MAX, 0, words.c_str()).x > s.w ? s.w : 0;
+                return font->CalcTextSizeA(size, FLT_MAX, wrap, words.c_str());
             };
             auto box = fit();
             for (; size > s.size && box.y > s.h; box = fit())
                 size = std::max(s.size, size * .93f);
-            d.AddText(font, size, {a.x + (s.w - box.x) * s.align * .5f, a.y + (s.h - box.y) / 2}, color, s.text.c_str(), nullptr, wrap);
+            said.draw(d, font, size, {a.x + (s.w - box.x) * s.align * .5f, a.y + (s.h - box.y) / 2}, color, wrap);
         }
         d.PopClipRect();
     }

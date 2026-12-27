@@ -1117,6 +1117,15 @@ static void stories() {
         }
         fs::remove("feature-frame.png");
     }
+    { // Words in color. What is no mark stays.
+        std::vector<ColoredWords> c;
+        CHECK(readMarks("A [color=red]red [Color = #0f08]or[/color] not[/color] [1] [b]x[/b] [color=nothing]y[/color] [", &c) == "A red or not [1] [b]x[/b] [color=nothing]y[/color] [")
+        CHECK(c.size() == 3 && c[0].from == 2 && c[0].to == 6 && c[1].from == 6 && c[1].to == 8 && c[1].color.g == 1 && std::abs(c[1].opacity - 136 / 255.f) < 1e-5f && c[2].from == 8 && c[2].to == 12 && c[2].color.r == 1)
+        CHECK(readMarks("[color=red") == "[color=red" && readMarks("[/color][color=]") == "[/color][color=]")
+        Page page(Level{.objects = {holder("Screen", {{"Canvas", {{"menu", 1}}}}), holder("Go", {{"Button", {}, "", "[color=gold]Go[/color] on"}})}});
+        page.view.frame(page.parts.controls(), [](size_t i) { return int(i) - 1; }, {}, {}, 1280, 720);
+        CHECK(nameOf(page.view.places(), page.view.places().back(), {}) == "Go on") // A voice does not read the marks.
+    }
     { // With a picture of Mira, the words are beside it.
         auto seen = l;
         seen.objects.push_back(holder("Mira", {{"Portrait", {}, "mira.png"}}));

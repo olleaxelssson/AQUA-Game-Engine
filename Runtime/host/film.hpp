@@ -1,7 +1,7 @@
 #pragma once
 // The black and the words of a cutscene, over a picture at x, y with size w, h.
 #include <engine/sequence.hpp>
-#include "ui.hpp"
+#include "marks.hpp"
 #include <algorithm>
 namespace engine {
 inline void drawFilm(ImDrawList& d, const Sequence::Frame& frame, float x, float y, float w, float h, const std::string& hint = {}, float text = 1, float plate = .67f) { // plate: how dark it is behind the words.
@@ -10,13 +10,14 @@ inline void drawFilm(ImDrawList& d, const Sequence::Frame& frame, float x, float
     auto* font = ImGui::GetFont();
     const float size = std::max(ImGui::GetFontSize(), h / 32) * text, wrap = w * .7f;
     if (frame.line) {
-        auto words = frame.line->speaker + ": " + frame.line->text;
+        const MarkedWords said(frame.line->speaker + ": " + frame.line->text);
+        auto& words = said.words;
         auto box = font->CalcTextSizeA(size, FLT_MAX, wrap, words.c_str());
         ImVec2 at{x + (w - box.x) / 2, y + h * .92f - box.y};
         d.AddRectFilled({at.x - 10, at.y - 5}, {at.x + box.x + 10, at.y + box.y + 5}, IM_COL32(0, 0, 0, int(plate * 255)), 4);
         if (plate < .5f)
             d.AddText(font, size, {at.x + size / 14, at.y + size / 14}, IM_COL32(0, 0, 0, 220), words.c_str(), nullptr, wrap);
-        d.AddText(font, size, at, IM_COL32(255, 255, 255, 255), words.c_str(), nullptr, wrap);
+        said.draw(d, font, size, at, IM_COL32(255, 255, 255, 255), wrap);
     }
     if (!hint.empty()) {
         auto box = font->CalcTextSizeA(size * .75f, FLT_MAX, 0, hint.c_str());

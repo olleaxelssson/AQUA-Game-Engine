@@ -101,13 +101,79 @@ std::string fillText(const std::string& text, const std::map<std::string, float>
     }
     return out;
 }
+// From GlistEngine, gGUIBBCodeParser::parse and parseColor, MIT-style, (c) 2014 Nitra Games Ltd. See Docs/Borrowed-code.md.
+// Changed: only the mark for a color.
+static std::string trimmed(const std::string& s) {
+    const auto from = s.find_first_not_of(" \t");
+    return from == s.npos ? "" : s.substr(from, s.find_last_not_of(" \t") - from + 1);
+}
+static bool parseColor(const std::string& value, Color& color, float& opacity) {
+    if (value.empty())
+        return false;
+    if (value[0] == '#') { // #RGB, #RGBA, #RRGGBB, #RRGGBBAA
+        const auto hex = value.substr(1);
+        const bool one = hex.size() == 3 || hex.size() == 4;
+        if ((!one && hex.size() != 6 && hex.size() != 8) || hex.find_first_not_of("0123456789abcdef") != hex.npos)
+            return false;
+        auto part = [&](size_t i) { return float(one ? std::stoi(hex.substr(i, 1), nullptr, 16) * 17 : std::stoi(hex.substr(i * 2, 2), nullptr, 16)) / 255.f; };
+        color = {part(0), part(1), part(2)}, opacity = hex.size() % 4 ? 1 : part(3);
+        return true;
+    }
+    static const std::map<std::string, Color> named{
+        {"red", {1, 0, 0}}, {"green", {0, .50196f, 0}}, {"lime", {0, 1, 0}}, {"blue", {0, 0, 1}}, {"cyan", {0, 1, 1}}, {"aqua", {0, 1, 1}}, {"magenta", {1, 0, 1}},
+        {"yellow", {1, 1, 0}}, {"black", {0, 0, 0}}, {"white", {1, 1, 1}}, {"gray", {.5f, .5f, .5f}}, {"grey", {.5f, .5f, .5f}}, {"orange", {1, .5f, 0}},
+        {"pink", {1, .69f, .773f}}, {"violet", {.5f, 0, 1}}, {"purple", {.50196f, 0, .50196f}}, {"brown", {.647f, .165f, .165f}}, {"gold", {1, .843f, 0}},
+        {"silver", {.753f, .753f, .753f}}, {"navy", {0, 0, .50196f}}, {"teal", {0, .50196f, .50196f}}, {"maroon", {.50196f, 0, 0}}, {"olive", {.50196f, .50196f, 0}}};
+    const auto it = named.find(value);
+    if (it == named.end())
+        return false;
+    color = it->second, opacity = 1;
+    return true;
+}
+std::string readMarks(const std::string& text, std::vector<ColoredWords>* colored) {
+    std::string out;
+    std::vector<ColoredWords> open; // The last one counts.
+    auto add = [&](const std::string& words) {
+        if (words.empty())
+            return;
+        const size_t from = out.size();
+        out += words;
+        if (!colored || open.empty())
+            return;
+        auto now = open.back();
+        now.from = from, now.to = out.size();
+        colored->push_back(now);
+    };
+    for (size_t at = 0; at < text.size();) {
+        const auto begin = text.find('[', at);
+        add(text.substr(at, begin == text.npos ? begin : begin - at));
+        if (begin == text.npos)
+            break;
+        const auto end = text.find_first_of("[]\n\r", begin + 1);
+        if (end == text.npos || text[end] != ']') {
+            add("["), at = begin + 1;
+            continue;
+        }
+        auto mark = text.substr(begin + 1, end - begin - 1);
+        std::ranges::transform(mark, mark.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+        ColoredWords next{};
+        if (const auto is = mark.find('='); is != mark.npos && trimmed(mark.substr(0, is)) == "color" && parseColor(trimmed(mark.substr(is + 1)), next.color, next.opacity))
+            open.push_back(next);
+        else if (trimmed(mark) == "/color" && !open.empty())
+            open.pop_back();
+        else
+            add(text.substr(begin, end - begin + 1));
+        at = end + 1;
+    }
+    return out;
+}
 size_t Interface::focused() const {
     for (auto& p : shown)
         if (focus && p.control == focus)
             return p.object;
     return SIZE_MAX;
 }
-static std::string textOf(const Control& c, const std::map<std::string, float>& kept) { return fillText(c.said.empty() ? c.settings.text : c.said, kept); }
+static std::string textOf(const Control& c, const std::map<std::string, float>& kept) { return readMarks(fillText(c.said.empty() ? c.settings.text : c.said, kept)); }
 std::string nameOf(const std::vector<Interface::Place>& all, const Interface::Place& one, const std::map<std::string, float>& kept) {
     using Kind = Control::Kind;
     const bool own = one.control->kind == Kind::Button || one.control->kind == Kind::Toggle;
@@ -587,6 +653,7 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
         };
         auto words = [&](float x, float w, int align, Color k) {
             out.push_back({ScreenShape::Kind::Text, x, p.y, w, p.h, k, opacity, c.of("size") * p.scale, align, fillText(c.said.empty() ? c.settings.text : c.said, kept)});
+            out.back().marks = true;
         };
         switch (c.kind) {
         case Kind::Image:

@@ -1201,7 +1201,7 @@ class Player : public host::App {
             hinted = std::move(hints);
         }
         const auto film = parts->film();
-        if (const auto text = !own && film && film->line ? film->line->speaker + ": " + film->line->text : std::string{}; text != lineText) {
+        if (const auto text = !own && film && film->line ? film->line->speaker + ": " + readMarks(film->line->text) : std::string{}; text != lineText) {
             if (settings.speakLines)
                 say(text);
             lineText = text;

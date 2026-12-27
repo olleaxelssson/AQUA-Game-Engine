@@ -83,6 +83,7 @@ struct ScreenShape {
     std::array<float, 4> from{0, 0, 1, 1}; // Of a picture: the part of the file that fills it, in the same order.
     float around = 1;                      // Of a box or a picture: only this part shows, from the top along the clock. See dialOf().
     std::string font{};                    // Of a text: a .fnt file. Empty: the normal letters.
+    bool marks = false;          // Of a text: [color=red]words[/color] show in their color, see readMarks.
 };
 std::vector<std::array<float, 2>> dialOf(float part); // The middle and then the edge of that, in a square from 0, 0 at the upper left to 1, 1.
 void forgetBorders(); // The files of pictures changed.
@@ -122,6 +123,13 @@ std::vector<std::pair<size_t, Control>> controlsOf(const Level& level);
 // "{coins}" becomes the kept number, and "{setting.sound%}" becomes it in percent.
 // {coins} is the kept number, and {coins|coin|coins} one of the words after it, by the number.
 std::string fillText(const std::string& text, const std::map<std::string, float>& kept);
+// The words without the marks [color=red] and [/color]. A mark that is not known stays. colored: where the colors are, in rising order.
+struct ColoredWords {
+    size_t from = 0, to = 0; // Bytes of the words without marks.
+    Color color{1, 1, 1};
+    float opacity = 1;
+};
+std::string readMarks(const std::string& text, std::vector<ColoredWords>* colored = nullptr);
 // Sliders with these names are settings of the player: setting.sound 0 to 1, setting.mouse .1 to 4, setting.view 50 to 110 degrees, setting.vibration 0 to 1.
 bool hasSlider(const Level& level, const std::string& name);
 } // namespace engine
