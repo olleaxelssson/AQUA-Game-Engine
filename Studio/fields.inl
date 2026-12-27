@@ -271,6 +271,16 @@
                 setField(f, [&](int) { return f.plain; });
             check.mark("field default");
         }
+        if (now.index() == 4 && ui::BeginMenu("Warmth")) {
+            for (auto [name, kelvin] : {std::pair{"Candle", 1900}, {"Light bulb", 2700}, {"Halogen lamp", 3200}, {"Fluorescent lamp", 4000}, {"Sun at noon", 5500}, {"Overcast sky", 6500}, {"Shade", 8000}, {"Blue sky", 10000}}) {
+                if (ui::MenuItem(name, std::format("{} K", kelvin).c_str()))
+                    setField(f, [&](int) { return FieldValue(warmth(float(kelvin))); });
+                check.mark(name);
+            }
+            ui::EndMenu();
+        }
+        if (now.index() == 4)
+            check.mark("field warmth");
         if (ui::MenuItem("Copy", brief(now).c_str(), false, !f.mixed))
             ui::SetClipboardText(fieldText(now).c_str());
         check.mark("field copy");

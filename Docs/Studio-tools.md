@@ -16,6 +16,7 @@ Start AQUA.exe from D:\Github\Engine. Open Settings in the project library or on
 | Edit what a character decides | Open **Tools > Brain**. See [Give a character a brain](Components.md#give-a-character-a-brain). |
 | Find a setting | Write a part of its name in **Find a setting...** at the top of the Inspector. Enter goes to the next one. |
 | See what you changed | A line at the left of a setting shows that it is not as at the start: grey when it differs from the default, bright when it differs from the prefab. |
+| Give a light the color of a real one | Right-click the name of a color. Select **Warmth**, then for example **Candle**, **Light bulb** or **Blue sky**. In a script: `warmth(2700)`. |
 | Put one setting back, or copy it | Right-click the name of the setting. This also works in **Scene**, **Lighting** and **Rendering**. Select **Reset to prefab**, **Reset to default**, **Copy** or **Paste**. The menu shows the value that you get. With many objects selected, all of them change. |
 | Edit many objects that differ | Select them. A setting shows **-** where their values differ. Change it to give all of them the same value. |
 | See what is selected | The selection has an orange line around it, also behind other objects, and not while the game plays. **Developer → Overlays → Outline of the selection** turns it off. |

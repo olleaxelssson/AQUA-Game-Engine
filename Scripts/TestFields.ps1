@@ -18,6 +18,7 @@ Wait-Runs @(
     Start-Aqua looks @room -Clicks 'rendering|ctrl:exposure|type:3|ctrl:bloom|type:0.5|Save'
     Start-Aqua lookBack @room -Clicks 'rendering|ctrl:exposure|type:3|right:exposure|field copy|right:bloom|field paste|right:exposure|field default|Save'
     Start-Aqua lookUndone @room -Clicks 'rendering|ctrl:exposure|type:3|right:exposure|field default|Undo|Save'
+    Start-Aqua warm @room -Clicks 'lighting|right:sun color|field warmth|Light bulb|Save'
     Start-Aqua corner @room -Clicks 'row:0|Move|corner:corner Small>corner Big|Save'
     Start-Aqua tips @room -Clicks "$line|text:paren|tip parent|text:Bi|tip Big|type:|Save" -Commands 'select "Far box"'
     Start-Aqua tab @room -Clicks "$line|text:select far|key:Tab|type:|type:delete|Save"
@@ -38,6 +39,7 @@ $y=foreach($run in 'moved','reset','undone'){[double][regex]::Match((Read-Text "
 if($y[0] -le .11 -or !(Test-Near $y[1] .1 1e-4) -or $y[2] -ne $y[0]){throw "Values after a drag, a reset and an undo: $y"}
 $looks=foreach($run in 'looks','lookBack','lookUndone'){if((Read-Text "$root/$run/Game/Levels/Room.level") -match '(?m)^LOOK (\S+) (\S+)'){[double]$Matches[1];[double]$Matches[2]}else{throw "No look in $run"}}
 if(!(Test-Near $looks[0] 3 1e-4) -or !(Test-Near $looks[1] .5 1e-4) -or $looks[2] -ne 1 -or !(Test-Near $looks[3] 3 1e-4) -or !(Test-Near $looks[4] 3 1e-4)){throw "The look after typing, copying, a reset and an undo: $looks"}
+if((Read-Text "$root/warm/Game/Levels/Room.level") -notmatch '(?m)^LAMPS (\S+) (\S+) (\S+)' -or $Matches[1] -ne 1 -or !(Test-Near $Matches[2] .49 .1) -or !(Test-Near $Matches[3] .15 .1)){throw 'The sun is not as warm as a light bulb'}
 $at=Get-Object corner Small
 if(!(Test-Near $at[0] 2.5 .001) -or !(Test-Near $at[1] 1.5 .001) -or !(Test-Near $at[2] -.5 .001)){throw "The corner is not on the other one: $($at[0..2])"}
 if((Get-Object tips 'Far box')[20] -lt 0){throw 'The offered words did not make the command'}

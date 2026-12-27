@@ -3135,6 +3135,16 @@ static void elements() {
     }
 }
 static void makers(const std::string& assets) {
+    { // Warm light is red, cold light is blue, and 6500 K is almost white. It goes over without a step.
+        const Color candle = warmth(1900), day = warmth(6500), sky = warmth(12000);
+        CHECK(candle.r == 1 && candle.g < .4f && candle.b < .05f && sky.b == 1 && sky.r < .6f)
+        CHECK(std::min({day.r, day.g, day.b}) > .9f)
+        for (float k = 100; k < 20000; k += 5) {
+            const Color a = warmth(k), b = warmth(k + 5);
+            CHECK(std::min({a.r, a.g, a.b}) >= 0 && std::max({a.r, a.g, a.b}) == 1)
+            CHECK(std::abs(a.r - b.r) + std::abs(a.g - b.g) + std::abs(a.b - b.b) < .03f)
+        }
+    }
     for (size_t kind = 0; kind < sounds::kinds.size(); kind++)
         for (unsigned seed = 0; seed < 5; seed++) {
             const auto recipe = sounds::some(kind, seed);

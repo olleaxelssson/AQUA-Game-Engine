@@ -2564,7 +2564,9 @@ struct Studio : host::App {
             detailFields(level.objects[selected]);
         if (section("Scene", true))
             planeField();
-        if (section("Lighting")) {
+        const bool lit = section("Lighting");
+        check.mark("lighting");
+        if (lit) {
             setting(FIELD(shadows));
             tick("Sun shadows", &level.shadows);
             changed();
@@ -2577,6 +2579,7 @@ struct Studio : host::App {
             slider("##power", &level.sunlight, 0, 10, "Sun  %.2f", ImGuiSliderFlags_AlwaysClamp);
             changed();
             field("Sun color");
+            check.mark("sun color");
             setting(FIELD(sunColor));
             ui::ColorEdit3("##suncolor", &level.sunColor.r);
             changed();

@@ -8,12 +8,14 @@ Newest entry first. Each entry states what changed, how it was verified, and wha
 The best code of 100 open engines that the license permits, one commit for each. See [Engine-100-review.md](Engine-100-review.md) and [Borrowed-code.md](Borrowed-code.md).
 
 - **5 Wicked Engine.** SpringBone: hair, a tail or a cape goes around the body, and `limit` holds how far it turns. The push out of capsules and the limit are copied.
+**5 Wicked Engine.** **Fog from** in Rendering and the command `fog_start`: near things stay clear, and the fog begins at a distance. The way it begins is copied.
 - **7 Lumix.** The Texture maker has **Bend**, for walls and floors made by hand. The warp is copied. Saved textures from before open as they were.
 - **42 FlexEngine.** The Sound maker has 43 ready sounds: steps on seven grounds, animals, tools, wind, waves, a campfire, calm music. The recipes are copied.
 - **53 olcPixelGameEngine.** Camera2D can stay until the object leaves a box, or go screen by screen. The rules are copied. The screens below 0 were wrong in the original and are right here.
 - **61 Radium.** **Round** in Edit shape makes a shape by hand rounder with Catmull-Clark subdivision. The rules for faces, edges and corners are copied.
 - **64 Doriax.** `slump <passes> <degrees>` and **Let it slide** in the Terrain window: soil slides down slopes that are too steep. Copied from `TerrainErosion::thermal`.
 - **68 pbrt-v4.** The light in rooms is made in half the time (4.9 s to 2.3 s in a room with 4,608 points), with the same result. The split of the tree is copied.
+- **71 Cycles.** Any color can be that of a real light, from a candle to a blue sky: right-click its name, then **Warmth**. The curve is copied.
 - **73 LuxCoreRender.** The light in rooms goes on until it hardly changes, in place of four bounces always. Bright rooms are brighter and right within 2%. The test for the end is copied.
 - **78 ThorVG.** Movies can be GIF files: **GIF** in Developer > Recorded play, or `movie 3 gif`. The encoder is copied.
 <!-- /engines -->

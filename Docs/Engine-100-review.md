@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 9 copied, 90 open, 1 skipped.
+**Now.** 10 copied, 79 open, 11 skipped.
 
 **Next action.** Integrate the batches of the three workers. Each open entry below has no result yet.
 
@@ -17,25 +17,25 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 5 | [Wicked Engine](https://github.com/turanszkij/WickedEngine) | `f6e2196bf7` | Copied, changed |
 | 6 | [OGRE-Next](https://github.com/OGRECave/ogre-next) | `eabd215893` | Open |
 | 7 | [Lumix Engine](https://github.com/nem0/LumixEngine) | `b4490031ca` | Copied, changed |
-| 8 | [bgfx](https://github.com/bkaradzic/bgfx) | `9c4e632e52` | Open |
+| 8 | [bgfx](https://github.com/bkaradzic/bgfx) | `9c4e632e52` | Skipped |
 | 9 | [Panda3D](https://github.com/panda3d/panda3d) | `f6514c6c1d` | Open |
 | 10 | [Urho3D](https://github.com/urho3d/Urho3D) | `e0ce107356` | Open |
 | 11 | [Godot](https://github.com/godotengine/godot) | `1d0a6fe97e` | Open |
-| 12 | [Piccolo](https://github.com/BoomingTech/Piccolo) | `f5053707fe` | Open |
-| 13 | [MxEngine](https://github.com/ASC-Community/MxEngine) | `599eb5f4e5` | Open |
+| 12 | [Piccolo](https://github.com/BoomingTech/Piccolo) | `f5053707fe` | Skipped |
+| 13 | [MxEngine](https://github.com/ASC-Community/MxEngine) | `599eb5f4e5` | Skipped |
 | 14 | [Overload](https://github.com/Overload-Technologies/Overload) | `26efaa5dc9` | Open |
 | 15 | [Torque 2D](https://github.com/GarageGames/Torque2D) | `72c8891f19` | Open |
 | 16 | [Cocos2d-x](https://github.com/cocos2d/cocos2d-x) | `7a5282a301` | Open |
 | 17 | [Axmol](https://github.com/axmolengine/axmol) | `bed2d3554b` | Open |
 | 18 | [GamePlay3D](https://github.com/gameplay3d/gameplay) | `70c90a49df` | Open |
-| 19 | [Magnum](https://github.com/mosra/magnum) | `b45274c9da` | Open |
+| 19 | [Magnum](https://github.com/mosra/magnum) | `b45274c9da` | Skipped |
 | 20 | [Lumos](https://github.com/jmorton06/Lumos) | `50ac714464` | Open |
-| 21 | [VulkanSceneGraph](https://github.com/vsg-dev/VulkanSceneGraph) | `fc57a20454` | Open |
-| 22 | [OGRE](https://github.com/OGRECave/ogre) | `8801885cae` | Open |
+| 21 | [VulkanSceneGraph](https://github.com/vsg-dev/VulkanSceneGraph) | `fc57a20454` | Skipped |
+| 22 | [OGRE](https://github.com/OGRECave/ogre) | `8801885cae` | Skipped |
 | 23 | [Acid](https://github.com/EQMG/Acid) | `2ff8adee30` | Open |
 | 24 | [Filament](https://github.com/google/filament) | `e617d5e7de` | Open |
 | 25 | [Torque 3D](https://github.com/TorqueGameEngines/Torque3D) | `f4e8f2a22f` | Open |
-| 26 | [The Forge](https://github.com/ConfettiFX/The-Forge) | `8c368427e8` | Open |
+| 26 | [The Forge](https://github.com/ConfettiFX/The-Forge) | `8c368427e8` | Skipped |
 | 27 | [Diligent Engine](https://github.com/DiligentGraphics/DiligentCore) | `ab0a6e9b75` | Open |
 | 28 | [NVIDIA Donut](https://github.com/NVIDIAGameWorks/Donut) | `6feeeb6614` | Open |
 | 29 | [Microsoft MiniEngine](https://github.com/microsoft/DirectX-Graphics-Samples) | `6cbc15a09b` | Open |
@@ -44,8 +44,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 32 | [Fury3D](https://github.com/sindney/fury3d) | `53fa715dab` | Open |
 | 33 | [Skylicht Engine](https://github.com/skylicht-lab/skylicht-engine) | `6c2631b61b` | Open |
 | 34 | [Hyperion Engine](https://github.com/HyperionGameTech/HyperionEngine) | `7ca241e2a4` | Open |
-| 35 | [Grit Engine](https://github.com/grit-engine/grit-engine) | `772ec99daf` | Open |
-| 36 | [Nazara Engine](https://github.com/NazaraEngine/NazaraEngine) | `fe41fa1f15` | Open |
+| 35 | [Grit Engine](https://github.com/grit-engine/grit-engine) | `772ec99daf` | Skipped |
+| 36 | [Nazara Engine](https://github.com/NazaraEngine/NazaraEngine) | `fe41fa1f15` | Skipped |
 | 37 | [Blueshift Engine](https://github.com/PolygonTek/BlueshiftEngine) | `fbc374cbc3` | Open |
 | 38 | [Hork Engine](https://github.com/Hork-Engine/Hork-Source) | `7aafa023cb` | Open |
 | 39 | [Rayne](https://github.com/uberpixel/Rayne) | `d2f3bd6582` | Open |
@@ -55,7 +55,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 43 | [FOnline](https://github.com/cvet/fonline) | `f0d5a3da76` | Open |
 | 44 | [XLE](https://github.com/xlgames-inc/XLE) | `69cc4f2aa4` | Open |
 | 45 | [ÖbEngine](https://github.com/ObEngine/ObEngine) | `932ad92df7` | Open |
-| 46 | [Thunder Engine](https://github.com/thunder-engine/thunder) | `5b58859ff6` | Open |
+| 46 | [Thunder Engine](https://github.com/thunder-engine/thunder) | `5b58859ff6` | Skipped |
 | 47 | [NcEngine](https://github.com/NcStudios/NcEngine) | `be32e08ae7` | Open |
 | 48 | [Yave](https://github.com/gan74/Yave) | `702171e816` | Open |
 | 49 | [Garden](https://github.com/cfnptr/garden) | `f4c1b528cd` | Open |
@@ -80,7 +80,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 68 | [pbrt-v4](https://github.com/mmp/pbrt-v4) | `b606ad9939` | Copied, changed |
 | 69 | [Mitsuba 3](https://github.com/mitsuba-renderer/mitsuba3) | `a000d03bd0` | Open |
 | 70 | [Intrinsic](https://github.com/begla/Intrinsic) | `bbe988993d` | Open |
-| 71 | [Cycles](https://github.com/blender/cycles) | `7c48cb71e9` | Open |
+| 71 | [Cycles](https://github.com/blender/cycles) | `7c48cb71e9` | Copied, changed |
 | 72 | [appleseed](https://github.com/appleseedhq/appleseed) | `c4ba82893f` | Open |
 | 73 | [LuxCoreRender](https://github.com/luxcorerender/LuxCore) | `e4d5ba5d79` | Copied, changed |
 | 74 | [RealEngine](https://github.com/zhaijialong/RealEngine) | `f0d2d6aa64` | Open |
@@ -145,13 +145,25 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **License.** MIT, Turánszki János.
 
-**Read.** `WickedEngine/wiScene.cpp` L9954-10325 (springs), `WickedEngine/wiPrimitive.cpp` L327-420 (spheres and capsules). The rendering files are still open.
+**Read.** `WickedEngine/wiScene.cpp` L9954-10325 (springs), `WickedEngine/wiPrimitive.cpp` L327-420 (spheres and capsules). The rendering files: see below.
 
 **Taken.** The push out of capsules and the limit of the angle from `Scene::UpdateSpringsTopDownRecursive` run in `SpringBone::update` in `Runtime/src/ragdoll.cpp`. Hair, a tail or a cape went through the body before. AQUA makes the capsules from the skin of the character, so nobody has to place them.
 
 **Left out.** Bones that stretch and wind on springs.
 
 **Test.** `FeatureTests limbs`: an arm that hangs loose came 5 mm near the spine, and stays 38 mm away now. A limit of 20 degrees holds at 20.0. Not checked: a character with real hair or a cape, and a tail that goes through a thin part within one frame.
+
+## Rendering
+
+**License.** MIT, Turánszki János.
+
+**Read.** `shaders/fogHF.hlsli`, `volumetricCloud_renderCS.hlsl`, `tonemapCS.hlsl`, `crt_screenCS.hlsl`, `lensFlarePS.hlsl`, `temporalaaCS.hlsl`, `underwaterCS.hlsl`, `chromatic_aberrationCS.hlsl`, `wiRenderer.cpp`.
+
+**Taken.** `startDistanceFalloff` of `GetFogAmount` (L18, L40) in `Runtime/shaders/fog.sh`: fog that begins at a distance. 0 is as before. Levels keep it (tag `FOGSTART`, only when used).
+
+**Left out.** Clouds in cameras of their own: AQUA has no such second view. The old television: its shader has a source on Shadertoy without a license, so Acid (23) is used. Lens flare, tone curve: AQUA has them.
+
+**Test.** `Tests::fogStart`: with fog from 20 m on, a near box is as without fog (15, and 70 with fog from the eye on), and a far one is hidden as before (152). The level round trip is in `FeatureTests`. `gpu-d3d11`, `gpu-d3d12`, `gpu-vk` and `gpu-gl` pass.
 
 **Commits.** `3b7e034`
 
@@ -183,7 +195,15 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [bkaradzic/bgfx](https://github.com/bkaradzic/bgfx/tree/9c4e632e52d4b6691807b917c790f43a7a362e6e) at `9c4e632e52d4b6691807b917c790f43a7a362e6e`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** BSD 2-Clause, Branimir Karadzic. The example is by Preetish Kakkar, after hextile-demo by Morten S. Mikkelsen (MIT).
+
+**Read.** `examples/49-hextile/fs_hextile.sc`, `examples/53-sky2/hextile.sh`, `examples/37-gpudrivenrendering`, `examples/45-bokeh/bokeh_dof.sh`, `examples/43-denoise/fs_denoise_txaa.sc`.
+
+**Left out.** Tiles with six sides for ground without repeats: built and taken out again. It kept 93 % of the contrast, and the method of AQUA keeps 92 %. It cut spots at the edges of the tiles, and it reads each texture three times, not two. Plants chosen on the graphics card: AQUA has this (`cs_plants`, `cs_orders`). Bokeh: AQUA has depth of field. Denoise: AQUA has Steady edges.
+
+**Test.** The contrast was measured in the GPU test with both shaders on Direct3D 11, on one texture with dark squares, and the pictures were looked at. No code was changed.
 
 ### 9 · Panda3D
 
@@ -207,13 +227,33 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [BoomingTech/Piccolo](https://github.com/BoomingTech/Piccolo/tree/f5053707fed4d3f94d270a436fb0d3a8ae54e3e5) at `f5053707fed4d3f94d270a436fb0d3a8ae54e3e5`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** MIT for Piccolo itself.
+
+**Read.** `motor_component.cpp`, `camera_component.cpp`, `character_controller.cpp`, `animation_system.cpp`, `skeleton.cpp`, `particle_manager.cpp`.
+
+**Taken.** Nothing.
+
+**Left out.** All are small examples for a course. The character stops when it would overlap something, where AQUA slides, climbs and steps. The jump is faked at the height 0. The three cameras: AQUA has them with collision. Clips with a mask for bones: `Clip` has it. The particles run in the renderer, and AQUA has its own on the graphics card.
+
+**Test.** None, no code changed.
 
 ### 13 · MxEngine
 
 [ASC-Community/MxEngine](https://github.com/ASC-Community/MxEngine/tree/599eb5f4e55c5039a04ff5fe548bfc8d43a3d58a) at `599eb5f4e55c5039a04ff5fe548bfc8d43a3d58a`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** BSD with 3 clauses, (c) 2019-2020 #Momo.
+
+**Read.** `NoiseGenerator.cpp`, `Primitives.cpp`, `CharacterController.cpp`, `InputController.cpp`, `ParticleSystem.cpp`, `Random.cpp`.
+
+**Taken.** Nothing.
+
+**Left out.** The noise is one random number for each pixel. The shapes: AQUA has all of them and more. The character is a body with a ray to the ground, simpler than ours. The shapes for particles are the ones of our effects, except a cross and three axes, which nobody asked for.
+
+**Test.** None, no code changed.
 
 ### 14 · Overload
 
@@ -249,7 +289,15 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [mosra/magnum](https://github.com/mosra/magnum/tree/b45274c9da47bd549e24146731fdadd69a700fa0) at `b45274c9da47bd549e24146731fdadd69a700fa0`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** MIT, Vladimír Vondruš. `ColorMap.cpp` has tables of others with their own terms.
+
+**Read.** `MeshTools/BoundingVolume.cpp`, `MeshTools/Tipsify.cpp`, `DebugTools/ColorMap.cpp`, the list of `Math` and `MeshTools`.
+
+**Left out.** Tight balls around a mesh (`boundingSphereBouncingBubble`): AQUA uses a ball only for a quick first check, and the turned box decides. `Tipsify`: meshoptimizer, which AQUA has, does the same better. Color maps: AQUA has no view that shows a number as a color.
+
+**Test.** No code was changed.
 
 ### 20 · Lumos
 
@@ -261,13 +309,29 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [vsg-dev/VulkanSceneGraph](https://github.com/vsg-dev/VulkanSceneGraph/tree/fc57a20454e597cb254e2b2a978c4b1a12575806) at `fc57a20454e597cb254e2b2a978c4b1a12575806`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** MIT, Robert Osfield. The Vulkan headers have a license of their own.
+
+**Read.** `app/RecordTraversal.cpp`, `lighting/PercentageCloserSoftShadows.cpp`, `lighting/ShadowSettings.h`, `state/ViewDependentState.cpp`, `utils/shaders/pbr_ShaderSet.cpp`, `animation/CameraSampler.cpp`, `text/CpuLayoutTechnique.h`.
+
+**Left out.** Skipping hidden groups early: AQUA leaves out hidden objects before it draws, and it has no tree of groups to walk. Shadows that get softer with distance: AQUA has them (`sunShadow` in `lit.sh`, High). Path of a camera: AQUA has cutscenes. Where to split the shadows (`Cpractical`): AQUA has the same formula.
+
+**Test.** No code was changed.
 
 ### 22 · OGRE
 
 [OGRECave/ogre](https://github.com/OGRECave/ogre/tree/8801885caec9b48614ef6d35b3df042c93d08019) at `8801885caec9b48614ef6d35b3df042c93d08019`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** MIT, Torus Knot Software Ltd. Some samples come from others.
+
+**Read.** `OgreShadowCameraSetupPSSM.cpp`, `Focused`, `LiSPSM`, `Media/RTShaderLib/SGXLib_WBOIT.glsl`, `SGXLib_DualQuaternion.glsl`, `OgreLodCollapseCostCurvature.cpp`, the screen effects `OldTV`, `OldMovie`, `Halftone`, `NightVision`, `ASCII`, `HeatBlur`, `Radial_Blur`.
+
+**Left out.** Where to split the shadows (`calculateSplitPoints`): AQUA has the same formula, 75 % logarithmic. LiSPSM: the edges of shadows would move with the view, and AQUA keeps them still. See-through things in any order (WBOIT): needs two more targets and a second form of all see-through shaders. Bones as dual quaternions: they do not carry the scale of a bone. Screen effects: they need pictures of the samples, or Acid (23) has them. Fewer triangles by curvature: AQUA uses meshoptimizer.
+
+**Test.** No code was changed.
 
 ### 23 · Acid
 
@@ -291,7 +355,15 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [ConfettiFX/The-Forge](https://github.com/ConfettiFX/The-Forge/tree/8c368427e83831b380bfd75a785f8a9d01d81e03) at `8c368427e83831b380bfd75a785f8a9d01d81e03`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** Apache License 2.0, The Forge Interactive Inc. The header of each file names a NOTICE file, and there is none at the root.
+
+**Read.** `VisibilityBuffer/Shaders/FSL/TriangleFiltering.h.fsl`, `09_LightShadowPlayground`: `ScreenSpaceShadowsGenerate.comp.fsl`, `visibilityBufferShade.frag.fsl`, `Renderer/ParticleSystem/ParticleSystem.cpp`, the list of `06_MaterialPlayground` (hair) and `15a_VisibilityBufferOIT`.
+
+**Left out.** Leaving out single triangles before drawing: made for a renderer that writes triangle numbers, and bgfx has no such draw. Short shadows in the picture: AQUA has contact shadows. Shadow tiles that are kept (`ASM`): thousands of lines. Hair: needs hair models and nine compute passes.
+
+**Test.** No code was changed.
 
 ### 27 · Diligent Engine
 
@@ -345,13 +417,33 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [grit-engine/grit-engine](https://github.com/grit-engine/grit-engine/tree/772ec99daffccc99d9b67bd78deacf856cc8d1f9) at `772ec99daffccc99d9b67bd78deacf856cc8d1f9`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** MIT, (c) The Grit Game Engine authors 2016.
+
+**Read.** `streamer.cpp`, `input_filter.cpp`, `physical_material.cpp`, `clutter.cpp`, and the lists of `audio` and `navigation`.
+
+**Taken.** Nothing.
+
+**Left out.** The streamer: `Regions` loads and frees parts of a level around all players, also without its fade for near and far ones, which the detail steps do. The filter for keys: AQUA has actions, menus that take the input, and own keys. The table for pairs of materials: friction of both sides is mixed by Jolt, and no level asked for more. Clutter: the plants of the terrain and Scatter. Navigation is Recast and Detour with changes; AQUA has its own.
+
+**Test.** None, no code changed.
 
 ### 36 · Nazara Engine
 
 [NazaraEngine/NazaraEngine](https://github.com/NazaraEngine/NazaraEngine/tree/fe41fa1f158690916dfdd5b76849e0b1ffb61f4b) at `fe41fa1f158690916dfdd5b76849e0b1ffb61f4b`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** MIT, (c) Jérôme Leclercq. `DDSLoader.cpp` also names Cruden BV.
+
+**Read.** `GIFLoader.cpp`, `DDSLoader.cpp`, `MD5MeshLoader.cpp`, `AnimationBlender.cpp`, `PidController.inl`, `ENetPeer.cpp`.
+
+**Taken.** Nothing.
+
+**Left out.** GIF: stb, which AQUA has, can read moving GIF files too, so an import should use that and not a second reader. DDS: drawing programs save PNG, and AQUA packs for the graphics card itself. MD5: an old format, and glTF and FBX cover characters. The blender for clips by speed: `StateGraph` mixes by speed and direction. The controller: ten lines without a place that needs it. `SimulateNetwork`: `Match` has loss, delay and vary with a seed.
+
+**Test.** None, no code changed.
 
 ### 37 · Blueshift Engine
 
@@ -423,7 +515,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [thunder-engine/thunder](https://github.com/thunder-engine/thunder/tree/5b58859ff62c14d71fe79c7790b9232931d03002) at `5b58859ff62c14d71fe79c7790b9232931d03002`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** Apache-2.0, (c) Evgeniy Prikazchikov. No NOTICE file.
+
+**Read.** `modules/editor/tiledimporter/converter/tiledmapconverter.cpp` and `tiledsetconverter.cpp`, `editor/src/viewport/cameracontroller.cpp`, `handles.cpp`, `editor/src/editor/undostack.cpp`, `editor/src/converters/prefabconverter.cpp`, `modules/editor/texturetools/editor/tools/spritetool.cpp`.
+
+**Taken.** Nothing.
+
+**Left out.** The import of maps from Tiled would be of use, but this code does not work as it is: it gives base64 text to the unpacking without decoding it, puts four bytes before zlib data that do not belong there, goes on forever after an error in it, reads no CSV, and takes the first number of the last tile set for all layers. It also needs pugixml, which AQUA does not have. What would stay is a list of attributes. The camera, the handles, undo and sprite cutting: AQUA has each of them.
+
+**Test.** None. The import from Tiled is an idea for later.
 
 ### 47 · NcEngine
 
@@ -631,7 +733,19 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [blender/cycles](https://github.com/blender/cycles/tree/7c48cb71e997a022595910549ab6c5a8bb6c0e8d) at `7c48cb71e997a022595910549ab6c5a8bb6c0e8d`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** Apache License 2.0, Blender Foundation (`src/kernel/svm/math_util.h` and `src/kernel/tables.h` say so themselves). The LICENSE file lists other licenses for `third_party`.
+
+**Read.** `src/kernel/svm/math_util.h`, `src/kernel/svm/blackbody.h`, `src/kernel/tables.h`, `src/util/ies.cpp`, the lists of `src/kernel/svm` and `src/util`.
+
+**Taken.** `svm_math_blackbody_color_rec709` with its three tables, as `warmth` in `Runtime/src/shading.cpp`. A right-click on the name of any color in the Inspector has **Warmth** with eight lights from a candle to a blue sky. Scripts can call `warmth(kelvin)`.
+
+**Left out.** Files with the light of real lamps (`ies.cpp`): each lamp would need a texture in the shader of the lamps, and its 16 places are full. The nodes for materials: AQUA has a graph for surfaces with noise, bricks and waves.
+
+**Test.** `FeatureTests makers`: a candle is red, 6500 K is almost white, and there is no step anywhere between 100 and 20000 K. `TestFields.ps1` sets the sun to a light bulb with the mouse and reads the saved level.
+
+**Commits.** `374c6cd`
 
 ### 72 · appleseed
 
@@ -656,6 +770,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 **Left out.** The pictures of the camera pipeline: AQUA has its own film looks. The denoisers: the light in rooms has no noise.
 
 **Test.** `FeatureTests rooms`: a closed box whose walls glow. With a reflectance of 0.6 the light must be 2.5 times that of black walls, within 2%. Four bounces give 2.18. All 15 test groups pass on Direct3D 11, Direct3D 12, Vulkan and OpenGL.
+
+**Commits.** `f424a76`
 
 ### 74 · RealEngine
 

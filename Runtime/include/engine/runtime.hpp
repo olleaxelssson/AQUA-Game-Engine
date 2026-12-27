@@ -23,6 +23,7 @@ struct Color {
     bool operator==(const Color&) const = default;
 };
 inline Color mix(Color a, Color b, float t) { return a * (1 - t) + b * t; }
+Color warmth(float kelvin); // Of a light: a candle has 1900, a bulb 2700, the sun at noon 5500 and a blue sky 10000. Its brightest part is 1.
 struct Matrix {
     float m[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
 };
