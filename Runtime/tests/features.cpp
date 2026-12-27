@@ -1982,6 +1982,22 @@ static void rooms() {
     for (int i = 0; i < 48; i++)
         CHECK((split.points[size_t(i) * 12] > .1f) == (i % 4 < 2) && (i % 4 < 2 || split.points[size_t(i) * 12] < 1e-4f))
     l.lights.clear();
+    // A closed box whose walls glow: with a reflectance of r, the light in it is 1 / (1 - r) times that of black walls.
+    {
+        Level box;
+        box.objects.push_back(thing("Room", {0, 1.5f, 0}, {4, 3, 4}, Body::None, {{"RoomLight"}}));
+        for (auto [at, size] : {std::pair{Vec3{0, -.5f, 0}, Vec3{6, 1, 6}}, {{0, 3.5f, 0}, {6, 1, 6}}, {{0, 1.5f, 2.5f}, {6, 3, 1}}, {{0, 1.5f, -2.5f}, {6, 3, 1}}, {{-2.5f, 1.5f, 0}, {1, 3, 6}}, {{2.5f, 1.5f, 0}, {1, 3, 6}}})
+            box.objects.push_back(thing("Wall", at, size, Body::Fixed)), box.objects.back().material.emissive = {1, 1, 1};
+        box.lights.clear(), box.sunlight = 0;
+        auto glow = [&](float r) {
+            for (size_t i = 1; i < box.objects.size(); i++)
+                box.objects[i].material.color = {r, r, r}, box.objects[i].material.metallic = 0;
+            return lightRoom(roomsOf(box, box.matrices(), {}).at(0), box, box.matrices(), box.lights, sky, files).points[0];
+        };
+        const float black = glow(0), grey = glow(.6f);
+        std::cout << "grey walls make it " << grey / black << " times brighter\n";
+        CHECK(std::abs(grey / black - 2.5f) < .05f) // With four bounces it was 2.18.
+    }
     // Outdoors: the box goes along with the eye in steps, and a red wall in the sun lights the ground beside it.
     l.objects.clear(), l.sunlight = 3, l.sun = {1, 1, 0};
     l.objects.push_back(thing("Outdoors", {}, {48, 16, 48}, Body::None, {{"RoomLight", {{"outdoors", 1}, {"spacing", 4}}}}));

@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 8 copied, 91 open, 1 skipped.
+**Now.** 9 copied, 90 open, 1 skipped.
 
 **Next action.** Integrate the batches of the three workers. Each open entry below has no result yet.
 
@@ -82,7 +82,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 70 | [Intrinsic](https://github.com/begla/Intrinsic) | `bbe988993d` | Open |
 | 71 | [Cycles](https://github.com/blender/cycles) | `7c48cb71e9` | Open |
 | 72 | [appleseed](https://github.com/appleseedhq/appleseed) | `c4ba82893f` | Open |
-| 73 | [LuxCoreRender](https://github.com/luxcorerender/LuxCore) | `e4d5ba5d79` | Open |
+| 73 | [LuxCoreRender](https://github.com/luxcorerender/LuxCore) | `e4d5ba5d79` | Copied, changed |
 | 74 | [RealEngine](https://github.com/zhaijialong/RealEngine) | `f0d2d6aa64` | Open |
 | 75 | [Razix](https://github.com/Pikachuxxxx/Razix) | `c25c028814` | Open |
 | 76 | [Vulkanizer](https://github.com/milkru/vulkanizer) | `a71d60aed9` | Open |
@@ -613,6 +613,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Test.** `FeatureTests rooms` passes as before. The measurement is not in the tests.
 
+**Commits.** `d58483d`
+
 ### 69 · Mitsuba 3
 
 [mitsuba-renderer/mitsuba3](https://github.com/mitsuba-renderer/mitsuba3/tree/a000d03bd0a5c2efb0faf085b784ffc5cc488b98) at `a000d03bd0a5c2efb0faf085b784ffc5cc488b98`.
@@ -641,7 +643,19 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [luxcorerender/LuxCore](https://github.com/luxcorerender/LuxCore/tree/e4d5ba5d7943b5b9d2a71bc2e0aeb9ab256456bb) at `e4d5ba5d7943b5b9d2a71bc2e0aeb9ab256456bb`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** Apache License 2.0, the LuxCoreRender authors. `deps/` and the sky data have licenses of their own.
+
+**Read.** `src/slg/film/convtest/filmconvtest.cpp` (whole), the list of `src/slg/film/imagepipeline/plugins/`.
+
+**Taken.** The test of `FilmConvTest::Test`: compare with the pass before, take the largest change, stop when no value changes more than a threshold. In `lightRoom` in `Runtime/src/bounce.cpp`. The light in rooms had four bounces always, so bright rooms were too dark. Now it stops when it hardly changes, after 12 bounces at most.
+
+**What a user sees.** Rooms with bright walls are brighter than before. In the grey room of the measurement for entry 68 it is 20% more light, after 9 bounces. Levels with RoomLight can need a lower `strength` when they were set by eye.
+
+**Left out.** The pictures of the camera pipeline: AQUA has its own film looks. The denoisers: the light in rooms has no noise.
+
+**Test.** `FeatureTests rooms`: a closed box whose walls glow. With a reflectance of 0.6 the light must be 2.5 times that of black walls, within 2%. Four bounces give 2.18. All 15 test groups pass on Direct3D 11, Direct3D 12, Vulkan and OpenGL.
 
 ### 74 · RealEngine
 

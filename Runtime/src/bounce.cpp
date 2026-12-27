@@ -403,7 +403,7 @@ RoomLight lightRoom(const Room& room, const Level& level, std::span<const Matrix
     }
     if (std::ranges::all_of(stuck, [](bool s) { return s; }))
         std::fill(stuck.begin(), stuck.end(), false);
-    for (int bounce = 0; bounce < 4; bounce++) {
+    for (int bounce = 0; bounce < 12; bounce++) { // White walls all around would never end.
         std::vector<float> next(out.points.size());
         for (size_t i = 0; i < count; i++)
             for (size_t k = 0; k < rays; k++) {
@@ -447,7 +447,14 @@ RoomLight lightRoom(const Room& room, const Level& level, std::span<const Matrix
                 }
             }
         }
+        // From LuxCoreRender, FilmConvTest::Test, Apache License 2.0, the LuxCoreRender authors. Changed: on points in place of pixels,
+        // and the threshold is a part of the brightest one. See Docs/Borrowed-code.md.
+        float maxError = 0, brightest = 0;
+        for (size_t i = 0; i < next.size(); i++)
+            maxError = std::max(maxError, std::abs(next[i] - out.points[i])), brightest = std::max(brightest, next[i]);
         out.points = std::move(next);
+        if (maxError <= brightest / 256)
+            break;
     }
     if (room.mirror) {
         constexpr int w = RoomLight::wide, h = RoomLight::tall, sw = w / 2, sh = h / 2;
