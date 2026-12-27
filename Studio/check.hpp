@@ -18,7 +18,7 @@ struct EditorCheck {
     int clearedAt = 0, stage = 0;
     bool won = false, stopBig = false; // stopBig: end the component check in the big view.
     bool enabled = false, hub = false; // hub: the project hub schedule instead of the editor one.
-    std::vector<std::string> steps; // From --clicks a|b|c: the marks to click, ten frames apart. "slide:<mark>" drags to the right, "type:<text>" types and presses Enter, "text:<text>" only types, "right:<mark>" clicks the right button, "ctrl:<mark>" clicks with Ctrl, "key:Tab", "key:E", "key:ctrl+C" and "key:shift+H" press that key, "box:x,y,x,y" drags from one point to another and "line:<mark>><mark>" from one mark to another, "corner:<mark>><mark>" the same with V, "close window" does what the X of the window does.
+    std::vector<std::string> steps; // From --clicks a|b|c: the marks to click, ten frames apart. "slide:<mark>" drags to the right, "type:<text>" types and presses Enter, "text:<text>" only types, "right:<mark>" clicks the right button, "ctrl:<mark>" clicks with Ctrl, "key:Tab", "key:E", "key:ctrl+C" and "key:shift+H" press that key, "box:x,y,x,y" drags from one point to another and "line:<mark>><mark>" from one mark to another, "drag:<mark>><mark>" the same without letting go, "held:<mark>" stays there with the button down, "corner:<mark>><mark>" the same with V, "close window" does what the X of the window does.
     std::string log = "ui.log";
     std::map<std::string, ImVec2> where; // Centre of each marked widget in the last frame it was drawn.
     std::string wanted; // The mark of the next step, which comes into view.
@@ -76,7 +76,7 @@ struct EditorCheck {
             m.x = a + (c - a) * part / 4, m.y = b + (d - b) * part / 4;
             m.buttons[host::MouseButton::Left] = t > 1 && t < 8;
         }
-        else if (const auto to = s.find('>'); (s.starts_with("line:") || s.starts_with("corner:")) && to != s.npos) { // The same, between two marks.
+        else if (const auto to = s.find('>'); (s.starts_with("line:") || s.starts_with("drag:") || s.starts_with("corner:")) && to != s.npos) { // The same, between two marks.
             const size_t from = s.find(':') + 1;
             if (from == 7)
                 host::setKey(host::Key::KeyV, 0, t < 9);
@@ -84,9 +84,11 @@ struct EditorCheck {
             if (a != where.end() && b != where.end()) {
                 const float part = float(std::clamp(t - 2, 0, 4)) / 4;
                 m.x = int(std::lerp(a->second.x, b->second.x, part)), m.y = int(std::lerp(a->second.y, b->second.y, part));
-                m.buttons[host::MouseButton::Left] = t > 1 && t < 8;
+                m.buttons[host::MouseButton::Left] = t > 1 && (t < 8 || s[0] == 'd');
             }
         }
+        else if (auto it = where.find(s.substr(std::min<size_t>(5, s.size()))); s.starts_with("held:") && it != where.end())
+            m.x = int(it->second.x), m.y = int(it->second.y), m.buttons[host::MouseButton::Left] = true;
         else if (s == "close window") {
             if (t == 0)
                 closeWindow();
@@ -121,7 +123,7 @@ struct EditorCheck {
                 return {};
         if (s.starts_with("look:") || s.starts_with("fly:") || s.starts_with("hold:"))
             return "view";
-        for (std::string way : {"ctrl:", "right:", "slide:", "line:", "corner:"})
+        for (std::string way : {"ctrl:", "right:", "slide:", "line:", "drag:", "held:", "corner:"})
             if (s.starts_with(way))
                 return s.substr(way.size(), s.find('>') - (s.find('>') == s.npos ? 0 : way.size()));
         return s;

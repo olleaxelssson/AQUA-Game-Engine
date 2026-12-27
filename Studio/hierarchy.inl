@@ -303,6 +303,17 @@
         }
         ui::PopStyleVar();
         rowsShown = shown;
+        // From Garden, HierarchyEditorSystem::preUiRender (source/editor/system/hierarchy.cpp), Apache-2.0, (c) 2022-2026 Nikita
+        // Fediuchin. Changed for AQUA. See Docs/Borrowed-code.md.
+        if (auto* drag = ui::GetDragDropPayload(); drag && drag->IsDataType("STUDIO_ROW") && ui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) {
+            const float y = ui::GetMousePos().y - ui::GetWindowPos().y, zone = 12 * s, step = std::max(1.f, 240 * s * ui::GetIO().DeltaTime);
+            if (y < zone)
+                ui::SetScrollY(ui::GetScrollY() - step);
+            if (ui::GetWindowHeight() - y < zone)
+                ui::SetScrollY(ui::GetScrollY() + step);
+        }
+        if (check.on())
+            check.area("rows end", {ui::GetWindowPos().x, ui::GetWindowPos().y + ui::GetWindowHeight() - 12 * s}, {ui::GetWindowPos().x + 100 * s, ui::GetWindowPos().y + ui::GetWindowHeight()});
         if (!shown)
             ui::TextDisabled(*sceneFilter ? "No matches" : sim ? "Empty scene" : "Right-click to add an object");
         if (!sim) { // Below the rows: no parent.

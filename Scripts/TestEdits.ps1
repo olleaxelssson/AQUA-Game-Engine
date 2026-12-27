@@ -1,7 +1,7 @@
 # Undo of Apply to prefab also gives the file back. Entries of a cutscene are copied and moved together. A group in a story
 # keeps its steps. The hub gives a project a new name, deletes one, and offers a lost scene when no project is open. Keys of an
 # animation are copied, moved and deleted together, and an object gets its own copy of the file. Several objects are dragged,
-# changed, lined up and grouped together, and a kept view comes back.
+# changed, lined up and grouped together, the list scrolls below a drag, and a kept view comes back.
 . "$PSScriptRoot/Testing.ps1"
 $examples="$EngineRoot/Projects/Examples"
 $particles=@{Game=$examples;Level='Particles'}
@@ -20,6 +20,8 @@ foreach($name in 'hub','gone'){ # The hub knows a project.
 }
 New-Home "$root/lost"
 Copy-Item "$examples/Levels/Keys.level" "$root/lost/Untitled 1.level.autosave"
+Write-Game "$root/Long" (0..99 | ForEach-Object {Format-Object "O$_" "$_ 1 0"})
+$long=@{Game="$root/Long"}
 $apply='select "Lamp 1"','component Spin y 7'
 $two='row:3|ctrl:row:7'
 Wait-Runs @(
@@ -36,6 +38,8 @@ Wait-Runs @(
     Start-Aqua grid @particles -Commands 'select Anvil','focus' -Clicks 'ctrl:value x|type:0.1|ctrl:value z|type:4.1|Move|snap|snap settings|snap grid|Move|slide:gizmo|Save'
     Start-Aqua pair @particles -Clicks "$two|Move|slide:gizmo|Save"
     Start-Aqua share @particles -Clicks "$two|body|slide:friction|Save"
+    Start-Aqua near @long -Clicks 'line:row:0>rows end|Save'
+    Start-Aqua far @long -Clicks 'drag:row:0>rows end|held:rows end|held:rows end|held:rows end|rows end|Save'
     Start-Aqua grouped @particles -Clicks 'row:4|ctrl:row:6|key:ctrl+G|Save'
     Start-Aqua arrange @particles -Clicks 'Save' -Commands 'goto 3 0 -20','viewpoint 1 keep','goto 9 9 9','viewpoint 1','spawn box','select Smoke','component Lamp','select t:Particles','align y','spread x','users Assets/Puff.png','component Spin y 7','select t:Lamp','component Camera'
 )
@@ -69,6 +73,14 @@ if(!($by | Where-Object {[Math]::Abs($_) -gt .2}) -or ($by | Where-Object {!(Tes
 $at=(Get-Row grid Anvil)[0..2];$was=.1,.5,4.1 # On the grid along the ways that it moved, and as it was along the others.
 $off=0..2 | Where-Object {!(Test-Near $at[$_] $was[$_] 1e-4) -and !(Test-Near ([double]$at[$_]*4) ([Math]::Round([double]$at[$_]*4)) .001)}
 if($off -or !(0..2 | Where-Object {!(Test-Near $at[$_] $was[$_] .1)})){throw "The drag did not end on the grid: $at"}
+# At the edge of the list the drag scrolls, so the object lands in one that was out of view.
+$near,$far=foreach($run in 'near','far'){
+    $rows=@([regex]::Matches((Read-Text "$root/$run/Game/Levels/Room.level"),'(?m)^"O(\d+)" "[^"]*" "[^"]*" (.+)$'))
+    $in=($rows | Where-Object {$_.Groups[1].Value -eq '0'}).Groups[2].Value.Trim().Split(' ')[20]
+    if([int]$in -lt 0){throw "The drag $run gave no parent"}
+    [int]$rows[[int]$in].Groups[1].Value
+}
+if($far -lt $near+4){throw "The list did not scroll: $near and $far"}
 $a=Get-Moved pair Chimney;$b=Get-Moved pair Basin
 if((Test-Near $a[0] 0 .1) -or (0..2 | Where-Object {!(Test-Near $a[$_] $b[$_] .001)}) -or ((Get-Moved pair Anvil) | Where-Object {$_})){throw "The two did not move together: $a and $b"}
 $a,$b,$c=foreach($name in 'Chimney','Basin','Anvil'){,(Get-Row share $name)}

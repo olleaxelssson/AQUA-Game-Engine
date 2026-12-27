@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 28 copied, 3 design only, 25 open, 44 skipped.
+**Now.** 29 copied, 3 design only, 24 open, 44 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -58,7 +58,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 46 | [Thunder Engine](https://github.com/thunder-engine/thunder) | `5b58859ff6` | Skipped |
 | 47 | [NcEngine](https://github.com/NcStudios/NcEngine) | `be32e08ae7` | Skipped |
 | 48 | [Yave](https://github.com/gan74/Yave) | `702171e816` | Copied, changed |
-| 49 | [Garden](https://github.com/cfnptr/garden) | `f4c1b528cd` | Open |
+| 49 | [Garden](https://github.com/cfnptr/garden) | `f4c1b528cd` | Copied, changed |
 | 50 | [MoerEngine](https://github.com/NJUCG/MoerEngine) | `ff9cb79a79` | Copied, changed |
 | 51 | [Echo Engine](https://github.com/timi-liuliang/echo) | `ad6a6bcd5a` | Design only |
 | 52 | [StereoKit](https://github.com/StereoKit/StereoKit) | `422752b4b2` | Copied, changed |
@@ -691,6 +691,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Test.** `HostTests` `sticks`: the direction stays the same, 0 inside of the zone, slow at its edge, full at the end. Not tried with a real controller.
 
+**Commits.** `f483559`
+
 ### 42 · FlexEngine
 
 [ajweeks/FlexEngine](https://github.com/ajweeks/FlexEngine/tree/03aab462249bd2332673021e07f5809e9a3639ba) at `03aab462249bd2332673021e07f5809e9a3639ba`.
@@ -813,7 +815,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [cfnptr/garden](https://github.com/cfnptr/garden/tree/f4c1b528cdebb7a57582497dc1d7d563c0f4e1c7) at `f4c1b528cdebb7a57582497dc1d7d563c0f4e1c7`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** Apache-2.0, (c) 2022-2026 Nikita Fediuchin, in the header. No NOTICE file.
+
+**Read.** `source/editor/system/hierarchy.cpp`, `log.cpp`, `transform.cpp`, `render/mesh-gizmos.cpp`, `source/system/file-watcher.cpp`, `locale.cpp`, `settings.cpp`, `input.cpp`, `ui/input.cpp`.
+
+**Taken.** The part of `HierarchyEditorSystem::preUiRender` that scrolls the list while something is dragged at its upper or lower edge. In AQUA, an object could not go to a place that was out of view.
+
+**Left out.** The log with a search and levels: AQUA has it. Watching files, languages and settings: AQUA has them.
+
+**Test.** `TestEdits.ps1`, runs `near` and `far`: with 100 objects, a drag to the lower edge ends in O21, and one that waits there ends in O27, which was out of view.
 
 ### 50 · MoerEngine
 
