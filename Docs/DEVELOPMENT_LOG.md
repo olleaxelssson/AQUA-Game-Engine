@@ -28,6 +28,7 @@ The best code of 100 open engines that the license permits, one commit for each.
 - **25 Torque 3D.** **Align low sides** and **Align high sides** in Arrange, `align y low`. Copied from `WorldEditor::alignByBounds`.
 - **27 Diligent Engine.** The shadows of the sun have edges that are 5 to 9 % narrower, at no cost: each shadow map covers the smallest ball around its part of the view.
 - **28 Donut.** A tall tower, a mountain or a thing high in the air keeps its shadow. Before, all that was more than 60 m toward the sun from the view was cut off. The reach of the map is copied.
+- **29 MiniEngine.** Motion blur: what stands still, such as the player, leaves no smear on the background that moves. The weights are copied.
 - **30 nCine.** `loop` of SpriteAnimation can go back and forth, for breathing and swinging. The idea is from `RectAnimation`, the code is our own.
 - **33 Skylicht Engine.** The component **Lathe** turns an outline around an axis: vases, columns, bowls, barrels, bottles and own shapes. The code that makes the mesh is copied.
 - **34 Hyperion.** `mountains <seed> <height> <width>` and **Make mountains** in the Terrain window: mountains with ridges, and low land between them. Copied from `TerrainGenerator::SampleProceduralBaseHeight` and `TerrainNoise`.

@@ -9,7 +9,14 @@ uniform vec4 u_shadowInfo,u_steady; // u_steady x: the part of the way
 void main(){
     vec2 way=moved(v_uv,texture2DLod(s_tex1,v_uv,0.0).r)*u_steady.x;
     way*=min(1.0,0.06/max(length(way),0.00001));
-    vec3 sum=vec3_splat(0.0);
-    for(int i=0;i<12;i++) sum+=texture2DLod(s_tex0,clamp(v_uv+way*((float(i)+0.5)/12.0-0.5),0.001,0.999),0.0).rgb;
-    gl_FragColor=vec4(sum/12.0,1.0);
+    // What stands still does not smear over what moves behind it: each place counts by its own speed, from 4 pixels on in full.
+    // From MiniEngine, CameraMotionBlurPrePassCS (GetSampleData) and MotionBlurFinalPassPS, MIT, Copyright (c) Microsoft. See Docs/Borrowed-code.md.
+    vec2 size=vec2(textureSize(s_tex0,0));
+    vec4 sum=vec4(texture2DLod(s_tex0,v_uv,0.0).rgb,1.0);
+    if(length(way*size)>0.5) for(int i=0;i<12;i++){
+        vec2 uv=clamp(v_uv+way*((float(i)+0.5)/12.0-0.5),0.001,0.999);
+        float speed=length(moved(uv,texture2DLod(s_tex1,uv,0.0).r)*u_steady.x*size);
+        sum+=vec4(texture2DLod(s_tex0,uv,0.0).rgb,1.0)*saturate(speed/4.0);
+    }
+    gl_FragColor=vec4(sum.rgb/sum.a,1.0);
 }

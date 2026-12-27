@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 33 copied, 4 design only, 20 open, 43 skipped.
+**Now.** 34 copied, 4 design only, 19 open, 43 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -38,7 +38,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 26 | [The Forge](https://github.com/ConfettiFX/The-Forge) | `8c368427e8` | Skipped |
 | 27 | [Diligent Engine](https://github.com/DiligentGraphics/DiligentCore) | `ab0a6e9b75` | Copied, changed |
 | 28 | [NVIDIA Donut](https://github.com/NVIDIAGameWorks/Donut) | `6feeeb6614` | Copied, changed |
-| 29 | [Microsoft MiniEngine](https://github.com/microsoft/DirectX-Graphics-Samples) | `6cbc15a09b` | Open |
+| 29 | [Microsoft MiniEngine](https://github.com/microsoft/DirectX-Graphics-Samples) | `6cbc15a09b` | Copied, changed |
 | 30 | [nCine](https://github.com/nCine/nCine) | `ec524f1691` | Design only |
 | 31 | [Atlas Engine](https://github.com/tippesi/Atlas-Engine) | `76e4916e55` | Skipped |
 | 32 | [Fury3D](https://github.com/sindney/fury3d) | `53fa715dab` | Skipped |
@@ -555,11 +555,23 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Test.** `Tests::towerShadow`: 0 pixels in the shadow of a far tower before, 13458 after. With a caster 300 m up, a small scene does not change (0 pixels). `gpu-d3d11`, `gpu-d3d12`, `gpu-vk` and `gpu-gl` pass. Not checked: a dome for the sky that is an object with a shadow. It is skipped only when the eye is in it.
 
+**Commits.** `4aee8fe`
+
 ### 29 · Microsoft MiniEngine
 
 [microsoft/DirectX-Graphics-Samples](https://github.com/microsoft/DirectX-Graphics-Samples/tree/6cbc15a09be3cfda26a02791e9f9321ba5e62b4e) at `6cbc15a09be3cfda26a02791e9f9321ba5e62b4e`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** MIT, Microsoft.
+
+**Read.** `MiniEngine/Core/MotionBlur.cpp`, `CameraMotionBlurPrePassCS`, `MotionBlurPrePassCS`, `MotionBlurFinalPassPS`, `CameraVelocityCS`, `TemporalBlendCS`, `GenerateHistogramCS`, `AdaptExposureCS`, `SharpenTAACS`, `ToneMappingUtility`.
+
+**Taken.** The weights of `GetSampleData` and the division of the final pass, in `fs_motion.sc`.
+
+**Left out.** The picture of half size: more passes. The test of temporal motion: `fs_steady.sc` has its own. The histogram: taken from Lumos (20).
+
+**Test.** `Tests::cleanBlur`: a red box that stands still before a moving wall covers 780 pixels with the old shader and 676 with the new one. It has 676 when all stands still. `gpu-d3d11`, `gpu-d3d12`, `gpu-vk` and `gpu-gl` pass. The time on the graphics card was not measured: it reads one more texture for each of the 12 samples, and nothing where the picture stands still.
 
 ### 30 · nCine
 

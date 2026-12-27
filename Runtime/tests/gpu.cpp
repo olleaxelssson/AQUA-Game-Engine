@@ -134,7 +134,7 @@ struct Tests { // The parts share one renderer, because starting it is slow.
     }
     void firstRenderer(), shadowCasters(), crystal(), beaconMaps(), lampShadows(), plantShadows(), grading(), water(), flatLamp();
     void weather(), clouds(), deepClouds(), cloudsInMirror(), particles(), frameGraph(), culling(), wall(), hills(), character(), faces(), shadowEnd(), shadowEdges(), towerShadow(), corners(), mirror();
-    void voxels(), showroom(), graphics(), materials(), surfaces(), bounces(), manyLamps(), rebuilt(), cardParticles(), steady();
+    void voxels(), showroom(), graphics(), materials(), surfaces(), bounces(), manyLamps(), rebuilt(), cardParticles(), steady(), cleanBlur();
     void contactShadows(), shinyFloor(), mist(), sight(), glass(), shadedSmoke(), redLight(), drawing(), fringes(), whites(), underwater(), plants(), cutOut();
     void loading(), terrain(), largeLand(), layers(), sharpness(), outline();
 };
@@ -1439,6 +1439,18 @@ void Tests::steady() {
     print("a thing that moves blurs/one that stands", side(moves, 0), side(moves, half));
     CHECK(side(moves, 0) > 15 && side(moves, half) == 0 && side(stands, half) == 0);
 }
+// A thing that stands still leaves no red smear on what moves behind it.
+void Tests::cleanBlur() {
+    begin(0, 1, false), stage.zenith = stage.horizon = stage.ground = 0x808080;
+    put({0, 0, 3}, {40, 40, 1}, 0x208020u), put({0, 0, -1}, {1, 1, 1}, 0xff0000u);
+    auto red = [](const Picture& p) { return count([](auto* c) { return c[0] > c[1]; }, p); };
+    post.motion = 1;
+    const int still = red(newShot(3));
+    stage.objects[0].transform.position.x += .8f;
+    const int moving = red(shot());
+    print("red pixels of a still thing before a still/a moving wall", still, moving);
+    CHECK(still > 300 && moving <= still + 4);
+}
 // A red wall shows in a smooth floor, but not in a rough one.
 // The thing is in no shadow map, as one that is too small for it. Its short shadow is beside it, away from the sun, and only there.
 void Tests::contactShadows() {
@@ -2066,7 +2078,7 @@ int main(int argc, char** argv) {
         Tests tests(argv[2], argv[3]);
         for (auto part : {&Tests::firstRenderer, &Tests::shadowCasters, &Tests::crystal, &Tests::beaconMaps, &Tests::lampShadows, &Tests::plantShadows, &Tests::grading, &Tests::water, &Tests::flatLamp,
                           &Tests::weather, &Tests::clouds, &Tests::deepClouds, &Tests::cloudsInMirror, &Tests::particles, &Tests::frameGraph, &Tests::culling, &Tests::wall, &Tests::hills, &Tests::character, &Tests::faces, &Tests::shadowEnd, &Tests::shadowEdges, &Tests::towerShadow, &Tests::corners,
-                          &Tests::mirror, &Tests::voxels, &Tests::graphics, &Tests::materials, &Tests::surfaces, &Tests::bounces, &Tests::manyLamps, &Tests::rebuilt, &Tests::cardParticles, &Tests::steady,
+                          &Tests::mirror, &Tests::voxels, &Tests::graphics, &Tests::materials, &Tests::surfaces, &Tests::bounces, &Tests::manyLamps, &Tests::rebuilt, &Tests::cardParticles, &Tests::steady, &Tests::cleanBlur,
                           &Tests::contactShadows, &Tests::shinyFloor, &Tests::mist, &Tests::sight, &Tests::glass, &Tests::shadedSmoke, &Tests::redLight, &Tests::drawing, &Tests::fringes, &Tests::whites, &Tests::underwater, &Tests::plants,
                           &Tests::cutOut, &Tests::loading, &Tests::terrain, &Tests::largeLand, &Tests::layers, &Tests::sharpness, &Tests::outline})
             (tests.*part)();
