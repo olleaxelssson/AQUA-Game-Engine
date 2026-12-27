@@ -7,6 +7,7 @@ SAMPLER2D(s_tex1,1);
 SAMPLER2D(s_visible,2); // One pixel, from fs_adapt.
 uniform vec4 u_grade; // contrast, saturation, vignette, how much the exposure follows the picture
 uniform vec4 u_gradeTint;
+uniform vec4 u_split[2]; // Colors of the dark and the bright parts
 uniform vec4 u_white[3]; // White balance: columns
 uniform vec4 u_texel; // z: 1 red, 2 green or 3 blue is hard to see for this player, w: fs_sharp comes after this, and adds the noise
 #include "noisy.sh"
@@ -25,6 +26,12 @@ vec3 richFilm(vec3 c){
     c=vec3(dot(c,vec3(0.59719,0.35458,0.04823)),dot(c,vec3(0.07600,0.90834,0.01566)),dot(c,vec3(0.02840,0.13383,0.83777)))*2.0;
     c=(c*(c+0.0245786)-0.000090537)/(c*(0.983729*c+0.4329510)+0.238081);
     return vec3(dot(c,vec3(1.60475,-0.53108,-0.07367)),dot(c,vec3(-0.10208,1.10813,-0.00605)),dot(c,vec3(-0.00327,-0.07276,1.07602)));
+}
+// From O3DE, ColorGradeShadowsMidtonesHighlights, MIT, Copyright (c) Contributors to the Open 3D Engine Project. See Docs/Borrowed-code.md.
+vec3 split(vec3 c){
+    float light=dot(c,vec3(0.2126,0.7152,0.0722));
+    float shadows=1.0-smoothstep(0.0,0.3,light),highlights=smoothstep(0.55,1.0,light);
+    return c*u_split[0].rgb*shadows+c*(1.0-shadows-highlights)+c*u_split[1].rgb*highlights;
 }
 void main(){
     if(u_post.w>0.5&&u_post.w<1.5){ // Debug view: already display values.
@@ -45,6 +52,7 @@ void main(){
     vec3 x=(seen+texture2D(s_tex1,v_uv).rgb*u_post.y)*u_post.z;
     if(u_grade.w>0.0) x*=pow(clamp(0.16/max(texture2DLod(s_visible,vec2(0.5,0.5),0.0).r,0.0001),0.1,10.0),u_grade.w);
     x=max(u_white[0].rgb*x.r+u_white[1].rgb*x.g+u_white[2].rgb*x.b,vec3_splat(0.0));
+    x=split(x);
     if(u_post.w<0.5) x=saturate((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14)); // Narkowicz ACES approximation. A 2D level keeps its colors.
     else if(u_post.w>3.5) x=richFilm(x);
     else if(u_post.w>2.5) {x*=2.0;x=x*(1.0+x/64.0)/(1.0+x);} // Reinhard: 4 is white.

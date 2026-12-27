@@ -3154,6 +3154,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     d.uniform["u_graphics"] = bgfx::createUniform("u_graphics", bgfx::UniformType::Vec4, 2);
     d.uniform["u_sea"] = bgfx::createUniform("u_sea", bgfx::UniformType::Vec4, 3);
     d.uniform["u_layer"] = bgfx::createUniform("u_layer", bgfx::UniformType::Vec4, 5);
+    d.uniform["u_split"] = bgfx::createUniform("u_split", bgfx::UniformType::Vec4, 2);
     d.uniform["u_white"] = bgfx::createUniform("u_white", bgfx::UniformType::Vec4, 3);
     d.uniform["u_lightSide"] = bgfx::createUniform("u_lightSide", bgfx::UniformType::Vec4, 32);
     d.uniform["u_cloud"] = bgfx::createUniform("u_cloud", bgfx::UniformType::Vec4, 8);
@@ -5032,6 +5033,8 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
         float white[12];
         whiteBalance(post.warmth, post.magenta, white);
         bgfx::setUniform(u.at("u_white"), white, 3);
+        const float split[]{post.shade.r, post.shade.g, post.shade.b, 0, post.shine.r, post.shine.g, post.shine.b, 0};
+        bgfx::setUniform(u.at("u_split"), split, 2);
         vec4("u_film", post.grain, post.fringe, post.flare, float(d.grains++ % 61) * 7.31f);
         if (std::string_view(program) == "ink")
             vec4("u_ink", post.ink, std::max(1.f, shownHigh / 900.f), 2 * std::tan(bx::toRad(cam.fov) / 2) / h, 1 / cam.nearPlane);

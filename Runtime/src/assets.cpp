@@ -529,7 +529,7 @@ void PostSettings::validate() const {
         throw std::invalid_argument("Invalid ambient occlusion settings");
     if (!(in(fog, 0, 10) && in(fogBase, -1e5f, 1e5f) && fogHeight > 0 && in(fogHeight, 0, 1e5f) && in(fogSun, 0, 100)))
         throw std::invalid_argument("Invalid fog");
-    if (!(in(contrast, 0, 4) && in(saturation, 0, 4) && in(vignette, 0, 1) && in(warmth, -1, 1) && in(magenta, -1, 1) && in(tint.r, 0, 4) && in(tint.g, 0, 4) && in(tint.b, 0, 4)))
+    if (!(in(contrast, 0, 4) && in(saturation, 0, 4) && in(vignette, 0, 1) && in(warmth, -1, 1) && in(magenta, -1, 1) && in(shade.r, 0, 4) && in(shade.g, 0, 4) && in(shade.b, 0, 4) && in(shine.r, 0, 4) && in(shine.g, 0, 4) && in(shine.b, 0, 4) && in(tint.r, 0, 4) && in(tint.g, 0, 4) && in(tint.b, 0, 4)))
         throw std::invalid_argument("Invalid color grading");
     if (!(in(shafts, 0, 10) && in(focus, 0, 1e5f) && in(blur, 0, 1) && in(adapt, 0, 1) && in(motion, 0, 1) && in(mirrors, 0, 1) && in(contact, 0, 1) && sight >= 0 && sight <= 3 && in(grain, 0, 1) && in(fringe, 0, 1) && in(flare, 0, 1) && in(ink, 0, 1) && tones >= 0 && tones <= 16))
         throw std::invalid_argument("Invalid lens settings");
@@ -1345,6 +1345,8 @@ void Level::save(const std::filesystem::path& path) const {
         f << "FILM " << look.grain << " " << look.fringe << " " << look.flare << " " << look.ink << " " << look.tones << "\n";
     if (look.warmth || look.magenta)
         f << "WHITE " << look.warmth << " " << look.magenta << "\n";
+    if (PostSettings plain; !(look.shade == plain.shade && look.shine == plain.shine))
+        f << "SPLIT " << look.shade << " " << look.shine << "\n";
     if (auto n = std::count_if(objects.begin(), objects.end(), [](auto& o) { return o.sound.vary > 0 && !o.sound.file.empty(); })) {
         f << "PITCH " << n << "\n";
         for (size_t i = 0; i < objects.size(); i++)
@@ -1837,6 +1839,11 @@ Level Level::load(const std::filesystem::path& path, bool asSaved) {
     if (more && magic == "WHITE") {
         if (!(f >> level.look.warmth >> level.look.magenta))
             throw std::runtime_error("Invalid white balance");
+        more = bool(f >> magic);
+    }
+    if (more && magic == "SPLIT") {
+        if (!(f >> level.look.shade >> level.look.shine))
+            throw std::runtime_error("Invalid colors of dark and bright");
         more = bool(f >> magic);
     }
     if (more && magic == "PITCH") {

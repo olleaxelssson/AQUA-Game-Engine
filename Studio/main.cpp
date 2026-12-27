@@ -2756,6 +2756,16 @@ struct Studio : host::App {
             setting(FIELD(look.magenta));
             slider("##magenta", &look.magenta, -1, 1, "Green to magenta  %.2f", ImGuiSliderFlags_AlwaysClamp);
             changed();
+            field("Dark parts");
+            setting(FIELD(look.shade));
+            ui::ColorEdit3("##shade", &look.shade.r);
+            changed();
+            ui::SetItemTooltip("The color of the shadows, such as blue. White: as they are.");
+            field("Bright parts");
+            setting(FIELD(look.shine));
+            ui::ColorEdit3("##shine", &look.shine.r);
+            changed();
+            ui::SetItemTooltip("The color of what is bright, such as orange. White: as it is.");
             setting(FIELD(look.adapt));
             slider("##adapt", &look.adapt, 0, 1, look.adapt > 0 ? "Exposure follows the scene  %.2f" : "Exposure stays", ImGuiSliderFlags_AlwaysClamp);
             changed();

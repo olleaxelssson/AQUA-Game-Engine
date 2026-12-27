@@ -135,7 +135,7 @@ struct Tests { // The parts share one renderer, because starting it is slow.
     void firstRenderer(), shadowCasters(), crystal(), beaconMaps(), lampShadows(), plantShadows(), grading(), water(), flatLamp();
     void weather(), clouds(), deepClouds(), cloudsInMirror(), particles(), frameGraph(), culling(), wall(), hills(), character(), faces(), shadowEnd(), shadowEdges(), towerShadow(), corners(), mirror();
     void voxels(), showroom(), graphics(), materials(), surfaces(), bounces(), manyLamps(), rebuilt(), cardParticles(), steady(), cleanBlur();
-    void contactShadows(), shinyFloor(), mist(), sight(), glass(), shadedSmoke(), redLight(), drawing(), fringes(), whites(), underwater(), plants(), cutOut();
+    void contactShadows(), shinyFloor(), mist(), sight(), glass(), shadedSmoke(), redLight(), drawing(), fringes(), whites(), splitColors(), underwater(), plants(), cutOut();
     void loading(), terrain(), largeLand(), layers(), sharpness(), outline();
 };
 void Tests::firstRenderer() {
@@ -1676,6 +1676,21 @@ void Tests::whites() {
     for (auto& c : {warm, cold, pink, green})
         CHECK(std::abs(c[0] * .299 + c[1] * .587 + c[2] * .114 - none[1]) < 12);
 }
+// Blue shadows and orange light: gray between them stays.
+void Tests::splitColors() {
+    begin(0, 0, false);
+    for (int i = 0; i < 3; i++) {
+        const float v = std::array{.05f, .42f, 2.f}[size_t(i)];
+        put({float(i - 1) * 2, 0, 0}, {1.8f, 9, 1}, 0x000000u).material.emissive = {v, v, v};
+    }
+    const auto plain = newShot();
+    post.shade = {.5f, .7f, 1}, post.shine = {1, .7f, .4f};
+    const auto p = shot();
+    auto warm = [&](const Picture& all, float x) { return pixel(all, x, 0) - pixel(all, x, 2); };
+    print("red over blue in dark/middle/bright", warm(p, -.65f), warm(p, 0), warm(p, .65f), "before", warm(plain, -.65f), warm(plain, 0), warm(plain, .65f));
+    CHECK(warm(p, -.65f) < -15 && std::abs(warm(p, 0)) < 3 && warm(p, .65f) > 15);
+    CHECK(!warm(plain, -.65f) && !warm(plain, 0) && !warm(plain, .65f));
+}
 // In water, far things go over into its color.
 void Tests::underwater() {
     begin(3.4f, 1, false);
@@ -2079,7 +2094,7 @@ int main(int argc, char** argv) {
         for (auto part : {&Tests::firstRenderer, &Tests::shadowCasters, &Tests::crystal, &Tests::beaconMaps, &Tests::lampShadows, &Tests::plantShadows, &Tests::grading, &Tests::water, &Tests::flatLamp,
                           &Tests::weather, &Tests::clouds, &Tests::deepClouds, &Tests::cloudsInMirror, &Tests::particles, &Tests::frameGraph, &Tests::culling, &Tests::wall, &Tests::hills, &Tests::character, &Tests::faces, &Tests::shadowEnd, &Tests::shadowEdges, &Tests::towerShadow, &Tests::corners,
                           &Tests::mirror, &Tests::voxels, &Tests::graphics, &Tests::materials, &Tests::surfaces, &Tests::bounces, &Tests::manyLamps, &Tests::rebuilt, &Tests::cardParticles, &Tests::steady, &Tests::cleanBlur,
-                          &Tests::contactShadows, &Tests::shinyFloor, &Tests::mist, &Tests::sight, &Tests::glass, &Tests::shadedSmoke, &Tests::redLight, &Tests::drawing, &Tests::fringes, &Tests::whites, &Tests::underwater, &Tests::plants,
+                          &Tests::contactShadows, &Tests::shinyFloor, &Tests::mist, &Tests::sight, &Tests::glass, &Tests::shadedSmoke, &Tests::redLight, &Tests::drawing, &Tests::fringes, &Tests::whites, &Tests::splitColors, &Tests::underwater, &Tests::plants,
                           &Tests::cutOut, &Tests::loading, &Tests::terrain, &Tests::largeLand, &Tests::layers, &Tests::sharpness, &Tests::outline})
             (tests.*part)();
     });

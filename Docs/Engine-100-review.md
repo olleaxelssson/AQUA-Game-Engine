@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 34 copied, 4 design only, 19 open, 43 skipped.
+**Now.** 35 copied, 4 design only, 18 open, 43 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -13,7 +13,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 1 | [ezEngine](https://github.com/ezEngine/ezEngine) | `68df33e579` | Copied, changed |
 | 2 | [Crown](https://github.com/crownengine/crown) | `df909afc81` | Copied, changed |
 | 3 | [rbfx](https://github.com/rbfx/rbfx) | `90357695bb` | Copied, changed |
-| 4 | [Open 3D Engine • Atom](https://github.com/o3de/o3de) | `c72d584e1b` | Open |
+| 4 | [Open 3D Engine • Atom](https://github.com/o3de/o3de) | `c72d584e1b` | Copied, changed |
 | 5 | [Wicked Engine](https://github.com/turanszkij/WickedEngine) | `f6e2196bf7` | Copied, changed |
 | 6 | [OGRE-Next](https://github.com/OGRECave/ogre-next) | `eabd215893` | Open |
 | 7 | [Lumix Engine](https://github.com/nem0/LumixEngine) | `b4490031ca` | Copied, changed |
@@ -171,7 +171,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [o3de/o3de](https://github.com/o3de/o3de/tree/c72d584e1bf0124cbaa91a8604c72a88fcfdd2fa) at `c72d584e1bf0124cbaa91a8604c72a88fcfdd2fa`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** O3DE gives a choice of Apache-2.0 or MIT. Taken under MIT, Contributors to the Open 3D Engine Project. `KelvinToRgb.azsli` and the color blends come from others with CC-BY terms: not taken.
+
+**Read.** `HDRColorGradingCommon.azsl`, `LutGeneration.azsl`, `Tonemap.azsli`, `PaniniProjection.azsl`, `LuminanceHeatmap.azsl`, `LightCullingHeatmap.azsl`, `GoboTexture.azsli`, the morph target pass.
+
+**Taken.** `ColorGradeShadowsMidtonesHighlights` runs before the tone curve. White is as before. Levels keep both colors (tag `SPLIT`, only when used).
+
+**Left out.** GPU face shapes: AQUA has the moves of shapes in one texture. Panini projection: only for very wide views. Pictures in lamps (gobo): needs a place for a texture, and the ground uses all 16. The view of the number of lamps: for engine work only.
+
+**Test.** `Tests::splitColors`: dark gets blue (-22), bright gets orange (+21), gray in the middle stays (0). The level round trip is in `FeatureTests`. `gpu-d3d11`, `gpu-d3d12`, `gpu-vk` and `gpu-gl` pass.
 
 ### 5 · Wicked Engine
 
@@ -572,6 +582,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 **Left out.** The picture of half size: more passes. The test of temporal motion: `fs_steady.sc` has its own. The histogram: taken from Lumos (20).
 
 **Test.** `Tests::cleanBlur`: a red box that stands still before a moving wall covers 780 pixels with the old shader and 676 with the new one. It has 676 when all stands still. `gpu-d3d11`, `gpu-d3d12`, `gpu-vk` and `gpu-gl` pass. The time on the graphics card was not measured: it reads one more texture for each of the 12 samples, and nothing where the picture stands still.
+
+**Commits.** `5ddfa15`
 
 ### 30 · nCine
 

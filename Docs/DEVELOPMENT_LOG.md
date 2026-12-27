@@ -10,6 +10,7 @@ The best code of 100 open engines that the license permits, one commit for each.
 - **1 ezEngine.** **Move to the grid of the world** in the snap settings: objects end on the grid, also when they began beside it. Copied from `ezSnapProvider::SnapTranslation`.
 - **2 Crown.** Exported games use an even frame time: uneven frames do not make motion jump, and no time is lost. Copied from `DeltaTimeFilter::filter`.
 - **3 rbfx.** `curl` and `curl_size` of Particles and of the parts of an effect: whirls in the air carry smoke, magic and leaves about. Copied from `CurlNoise3DInstance::Generate` and `PerlinNoise::GetDouble`.
+- **4 O3DE Atom.** **Dark parts** and **Bright parts** in Rendering: own colors for the shadows and the light, such as blue and orange. The weights are copied.
 - **5 Wicked Engine.** SpringBone: hair, a tail or a cape goes around the body, and `limit` holds how far it turns. The push out of capsules and the limit are copied.
 **5 Wicked Engine.** **Fog from** in Rendering and the command `fog_start`: near things stay clear, and the fog begins at a distance. The way it begins is copied.
 - **7 Lumix.** The Texture maker has **Bend**, for walls and floors made by hand. The warp is copied. Saved textures from before open as they were.
