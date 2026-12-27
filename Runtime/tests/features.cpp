@@ -2158,6 +2158,26 @@ static void limbs(const fs::path& assets) {
         frames(swings, 240);
         std::cout << "The limb is " << off << " m from the object. What swings is " << still << ", " << moving << " and " << lag() << " m off\n";
         CHECK(off < .01f && still < .01f && moving > .05f && lag() < .01f)
+        // An arm that hangs loose, while the figure hurries to one side and the other: it stays out of the body, and in its limit.
+        auto hurry = [&](float body, float limit) {
+            auto [solid, loose] = Playing(person({{"SpringBone", {{"gravity", 0}, {"stiffness", 1}, {"body", body}, {"limit", limit}}, "", "l_arm"}}, 0));
+            float near_ = 1e9f, most = 0;
+            for (float way : {1.f, -1.f}) {
+                loose.move(0, {}, {}), frames(loose, 240);
+                for (int i = 1; i <= 40; i++) {
+                    loose.move(0, {way * float(i) * .08f, 0, 0}, {}), loose.step(1 / 60.f);
+                    const auto& motion = loose.motions().begin()->second;
+                    const auto now = rig->solve(motion), free = rig->solve({motion.layers});
+                    const Vec3 at = place(now[node("l_fore")]), low = place(now[node("spine")]), high = place(now[node("head")]);
+                    near_ = std::min(near_, length(at - low - (high - low) * std::clamp(dot(at - low, high - low) / dot(high - low, high - low), 0.f, 1.f)));
+                    most = std::max(most, std::acos(std::clamp(dot(unit(at - place(now[node("l_arm")])), unit(place(free[node("l_fore")]) - place(free[node("l_arm")]))), -1.f, 1.f)) * 180 / pi);
+                }
+            }
+            return std::pair{near_, most};
+        };
+        const auto through = hurry(0, 0), outside = hurry(1, 0), held = hurry(1, 20);
+        std::cout << "The elbow comes " << through.first << " m near the spine, with the body " << outside.first << ". It turns " << through.second << ", with a limit " << held.second << " degrees\n";
+        CHECK(outside.first > through.first + .03f && through.second > 30 && held.second < 20.1f)
     }
     { // Two rounds of the clip that goes 1.2 m forward.
         auto l = person({{"RootMotion"}}, 3);

@@ -393,16 +393,65 @@ struct HandReach : Limbs {
     void load(const std::vector<float>& v) override { part = v.at(0); }
 };
 struct SpringBone : Limbs { // Each bone has a weight at its end that wants to stay where it is (Verlet).
-    float stiff, drag, gravity;
+    float stiff, drag, gravity, limit;
+    bool around;
     std::string text;
     struct Link {
         size_t node;
         Vec3 tail; // Seen from the bone.
         Vec3 now{}, before{};
+        std::vector<float> room{}; // For each capsule: its radius, or less when the tail is inside it at rest.
     };
     std::vector<Link> links;
+    struct Capsule { // Around the skin of a bone that does not swing, seen from the bone.
+        size_t node;
+        Vec3 base, tip;
+    };
+    std::vector<Capsule> body;
     bool began = false;
-    explicit SpringBone(const Component& c) : stiff(c.values.at("stiffness")), drag(c.values.at("drag")), gravity(c.values.at("gravity")), text(c.text) {}
+    explicit SpringBone(const Component& c) : stiff(c.values.at("stiffness")), drag(c.values.at("drag")), gravity(c.values.at("gravity")), limit(c.values.at("limit") * pi / 180), around(c.values.at("body") > 0), text(c.text) {}
+    static Vec3 nearest(Vec3 a, Vec3 b, Vec3 p) {
+        const float whole = dot(b - a, b - a);
+        return whole > 1e-10f ? a + (b - a) * std::clamp(dot(p - a, b - a) / whole, 0.f, 1.f) : a;
+    }
+    void findBody(const std::vector<Matrix>& rest, const std::vector<char>& inside) {
+        std::vector<std::vector<Vec3>> skin(rest.size());
+        std::vector<LitVertex> posed;
+        for (size_t i = self; i < world->size(); i++)
+            for (int k = int(i); k >= int(self) && isRigModel(world->object(i).model); k = world->object(size_t(k)).parent)
+                if (size_t(k) == self) {
+                    const auto part = RigSkin::load(world->object(i).model);
+                    if (part.nodes.empty() || std::ranges::max(part.nodes) >= rest.size())
+                        break;
+                    deform(part, rest, posed);
+                    for (size_t v = 0; v < posed.size(); v++)
+                        skin[part.nodes[part.joints[v][size_t(std::ranges::max_element(part.weights[v]) - part.weights[v].begin())]]].push_back(posed[v].pos);
+                }
+        for (size_t n = 0; n < rest.size(); n++) {
+            auto& points = skin[n];
+            if (inside[n] || points.size() < 8)
+                continue;
+            Vec3 middle{}, low = points[0], high = low;
+            for (auto& v : points)
+                middle += v * (1 / float(points.size())), low = {std::min(low.x, v.x), std::min(low.y, v.y), std::min(low.z, v.z)}, high = {std::max(high.x, v.x), std::max(high.y, v.y), std::max(high.z, v.z)};
+            const Vec3 size = high - low, joint{rest[n].m[12], rest[n].m[13], rest[n].m[14]};
+            const Vec3 longest = size.x > size.y && size.x > size.z ? Vec3{1, 0, 0} : size.y > size.z ? Vec3{0, 1, 0} : Vec3{0, 0, 1};
+            const Vec3 way = length(middle - joint) > length(size) / 5 ? unit(middle - joint) : longest;
+            float from = 0, to = 0, radius = 0;
+            for (auto& v : points) {
+                const float at = dot(v - middle, way);
+                from = std::min(from, at), to = std::max(to, at), radius += length(v - middle - way * at) / float(points.size());
+            }
+            from = std::min(from + radius, 0.f), to = std::max(to - radius, 0.f);
+            const Vec3 base = middle + way * from, tip = middle + way * to;
+            const auto back = inverse(rest[n]);
+            body.push_back({n, along(back, base), along(back, tip)});
+            for (auto& l : links) {
+                const Vec3 tail = along(rest[l.node], l.tail);
+                l.room.push_back(std::min(radius, length(tail - nearest(base, tip, tail))));
+            }
+        }
+    }
     void start() override {
         Limbs::start();
         const auto rest = rig->solve();
@@ -428,6 +477,8 @@ struct SpringBone : Limbs { // Each bone has a weight at its end that wants to s
         }
         if (links.empty())
             throw std::runtime_error("Write the first bone of the hair or the tail. With commas for more of them");
+        if (around)
+            findBody(rest, inside);
     }
     void update(float dt) override {
         const auto scene = world->pose(mesh), back = inverse(scene);
@@ -435,6 +486,7 @@ struct SpringBone : Limbs { // Each bone has a weight at its end that wants to s
         if (!motion.nodes.empty())
             return void(began = false);
         auto nodes = rig->solve(motion);
+        const float large = length(Vec3{scene.m[4], scene.m[5], scene.m[6]});
         const float pull = 1 - std::exp(-stiff * dt), keep = std::exp(-drag * dt);
         for (auto& l : links) {
             const Vec3 root{nodes[l.node].m[12], nodes[l.node].m[13], nodes[l.node].m[14]}, tail = along(nodes[l.node], l.tail);
@@ -444,7 +496,30 @@ struct SpringBone : Limbs { // Each bone has a weight at its end that wants to s
                 l.now = l.before = wanted;
             Vec3 next = l.now + (l.now - l.before) * keep + Vec3{0, -gravity * dt * dt, 0};
             next = mix(next, wanted, pull);
-            next = from + unit(next - from, wanted - from) * whole;
+            // From Wicked Engine, Scene::UpdateSpringsTopDownRecursive (the limit of the angle and the push out of colliders) and
+            // Sphere::intersects(Capsule), MIT, Copyright (c) 2026 Turanszki Janos. Changed: the capsules come from the skin of the body
+            // and not from components, and a bone keeps the place that it has at rest. See Docs/Borrowed-code.md.
+            const Vec3 boneAxis = unit(wanted - from);
+            auto constrain = [&](Vec3& pos_tail) {
+                Vec3 dir = unit(pos_tail - from, boneAxis);
+                const float cos_limit = std::cos(limit), cos_angle = std::clamp(dot(boneAxis, dir), -1.f, 1.f);
+                if (limit > 0 && cos_angle < cos_limit) {
+                    const Vec3 fallback = std::abs(boneAxis.y) < .99f ? Vec3{0, 1, 0} : Vec3{1, 0, 0};
+                    const Vec3 perp = unit(dir - boneAxis * cos_angle, unit(cross(boneAxis, fallback)));
+                    dir = unit(boneAxis * cos_limit + perp * std::sin(limit));
+                }
+                pos_tail = from + dir * whole;
+            };
+            constrain(next);
+            for (size_t c = 0; c < body.size(); c++) {
+                const Vec3 A = along(scene, along(nodes[body[c].node], body[c].base)), B = along(scene, along(nodes[body[c].node], body[c].tip));
+                const Vec3 D = next - nearest(A, B, next);
+                const float dist = length(D) - l.room[c] * large;
+                if (dist < 0) {
+                    next = next - unit(D, {0, 1, 0}) * dist;
+                    constrain(next);
+                }
+            }
             l.before = l.now, l.now = next;
             const auto by = Quat::between(unit(tail - root), unit(along(back, next) - root));
             swing(*rig, nodes, l.node, by), motion.turns.push_back({l.node, by});
@@ -841,7 +916,8 @@ std::vector<ComponentType> bodyTypes() {
          true, false, false, true},
         {"SpringBone",
          "Hair, a tail or a cape of an imported character swings after its moves. The text is the first bone of it: those below it swing too. Write commas between more of them.",
-         {{"stiffness", 6, 0, 200, false, "How fast it goes back to its shape"}, {"drag", 3, 0, 60, false, "How fast it stops to swing"}, {"gravity", 4, 0, 60, false, "How much it hangs"}},
+         {{"stiffness", 6, 0, 200, false, "How fast it goes back to its shape"}, {"drag", 3, 0, 60, false, "How fast it stops to swing"}, {"gravity", 4, 0, 60, false, "How much it hangs"},
+          {"body", 1, 0, 1, true, "It goes around the body and not through it"}, {"limit", 0, 0, 180, false, "Degrees that a bone can turn away from its shape. 0: all"}},
          Needs::Nothing,
          makeBehaviour<SpringBone>,
          "",

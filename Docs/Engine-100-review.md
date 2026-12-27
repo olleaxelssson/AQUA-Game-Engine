@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 6 copied, 94 open.
+**Now.** 7 copied, 92 open, 1 skipped.
 
 **Next action.** Integrate the batches of the three workers. Each open entry below has no result yet.
 
@@ -14,7 +14,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 2 | [Crown](https://github.com/crownengine/crown) | `df909afc81` | Open |
 | 3 | [rbfx](https://github.com/rbfx/rbfx) | `90357695bb` | Open |
 | 4 | [Open 3D Engine • Atom](https://github.com/o3de/o3de) | `c72d584e1b` | Open |
-| 5 | [Wicked Engine](https://github.com/turanszkij/WickedEngine) | `f6e2196bf7` | Open |
+| 5 | [Wicked Engine](https://github.com/turanszkij/WickedEngine) | `f6e2196bf7` | Copied, changed |
 | 6 | [OGRE-Next](https://github.com/OGRECave/ogre-next) | `eabd215893` | Open |
 | 7 | [Lumix Engine](https://github.com/nem0/LumixEngine) | `b4490031ca` | Copied, changed |
 | 8 | [bgfx](https://github.com/bkaradzic/bgfx) | `9c4e632e52` | Open |
@@ -69,7 +69,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 57 | [RavEngine](https://github.com/RavEngine/RavEngine) | `f5853bcb50` | Open |
 | 58 | [Pragma](https://github.com/Silverlan/pragma) | `5f6ba22452` | Open |
 | 59 | [Oxylus](https://github.com/oxylusengine/Oxylus) | `a422ecb7c4` | Open |
-| 60 | [Viry3D](https://github.com/stackos/Viry3D) | `a57638c4b8` | Open |
+| 60 | [Viry3D](https://github.com/stackos/Viry3D) | `a57638c4b8` | Skipped |
 | 61 | [Radium Engine](https://github.com/STORM-IRIT/Radium-Engine) | `90a82818d2` | Copied, changed |
 | 62 | [pmtech](https://github.com/polymonster/pmtech) | `1c4d681083` | Open |
 | 63 | [EveryRay](https://github.com/steaklive/EveryRay-Rendering-Engine) | `6b18366c57` | Open |
@@ -141,7 +141,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [turanszkij/WickedEngine](https://github.com/turanszkij/WickedEngine/tree/f6e2196bf7c28adfbc812c62cede17a019c0125b) at `f6e2196bf7c28adfbc812c62cede17a019c0125b`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** MIT, Turánszki János.
+
+**Read.** `WickedEngine/wiScene.cpp` L9954-10325 (springs), `WickedEngine/wiPrimitive.cpp` L327-420 (spheres and capsules). The rendering files are still open.
+
+**Taken.** The push out of capsules and the limit of the angle from `Scene::UpdateSpringsTopDownRecursive` run in `SpringBone::update` in `Runtime/src/ragdoll.cpp`. Hair, a tail or a cape went through the body before. AQUA makes the capsules from the skin of the character, so nobody has to place them.
+
+**Left out.** Bones that stretch and wind on springs.
+
+**Test.** `FeatureTests limbs`: an arm that hangs loose came 5 mm near the spine, and stays 38 mm away now. A limit of 20 degrees holds at 20.0. Not checked: a character with real hair or a cape, and a tail that goes through a thin part within one frame.
 
 ### 6 · OGRE-Next
 
@@ -164,6 +174,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 **Left out.** Culling by cells: AQUA culls with a tree and SIMD. The spline editor: Road and Mover have points in the scene. A graph of nodes for textures: the maker with sliders does the same with less to learn. `parallax.shd` goes to the rendering entries.
 
 **Test.** `FeatureTests makers`: with and without Bend each pattern fits at its seams, is the same each time and goes through its text. A recipe from before Bend opens with the right numbers. The pictures were looked at. `TestCreate.ps1` saves a material and opens it again with its sliders.
+
+**Commits.** `5235658`
 
 ### 8 · bgfx
 
@@ -507,7 +519,13 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [stackos/Viry3D](https://github.com/stackos/Viry3D/tree/a57638c4b807faa7cbaa11f2019cab47029ca5ba) at `a57638c4b807faa7cbaa11f2019cab47029ca5ba`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Skipped
+
+**License.** Apache License 2.0, Stack. Two parts look like ports of other work without its notice. `SpringBone.cpp` has the same names and steps as the script SpringBone of Unity-chan, which has a license of its own with limits. `Navigation2D.cpp` and `NavigationPolygon.cpp` have the design and the names of Godot's Navigation2D (MIT). Neither was copied.
+
+**Read.** `lib/src/animation/AnimationCurve.cpp`, `lib/src/physics/SpringBone.cpp`, `lib/src/2d/Navigation2D.cpp`, `lib/src/ui/LineView.cpp`, `lib/src/graphics/CubeMapToSphericalPolynomialTools.cpp`, and the list of all files.
+
+**Why nothing.** The tangents of `AnimationCurve::Evaluate` are the cubic Hermite curve that AQUA has for imported animations (`Track::cubic`), and keys made in AQUA have two handles. AQUA has light from the sky by its own way, a navigation mesh, lists that scroll in menus, and its own spring bones. The other files are the renderer Filament, FFmpeg and VMA from others, under their own licenses.
 
 ### 61 · Radium Engine
 
