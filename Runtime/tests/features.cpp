@@ -595,6 +595,13 @@ static void screens() {
             CHECK(s[2].cut[2] >= s[2].x + s[2].w && s[2].cut[1] <= s[2].y)
         }
     }
+    for (float health : {0.f, 25.f}) { // An empty dial draws nothing, not even a thin line.
+        Level hud;
+        control(hud, noParent, {"Canvas"}), control(hud, 0, {"Image", {{"filled", 2}, {"full", 50}}, "", "", {{"filled_by", "health"}}});
+        Page page(hud);
+        page.parts.keep("health", health), page.turn();
+        CHECK(page.shapes.size() == (health > 0 ? 1 : 0))
+    }
     for (float part : {0.f, .05f, .125f, .3f, .5f, .77f, .95f, 1.f}) { // The dial covers that angle of the square, along the clock and with its edge on that of the square.
         const auto dial = dialOf(part);
         float angle = 0;

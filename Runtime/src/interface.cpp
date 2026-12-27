@@ -683,7 +683,8 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
                 if (const int filled = int(c.of("filled")); filled < 2)
                     cut = filledRegion(cut, p, filled, part);
                 else {
-                    out.push_back({.kind = c.settings.file.empty() ? ScreenShape::Kind::Box : ScreenShape::Kind::Picture, .x = p.x, .y = p.y, .w = p.w, .h = p.h, .color = color, .opacity = opacity, .text = c.settings.file, .around = part});
+                    if (part > 0)
+                        out.push_back({.kind = c.settings.file.empty() ? ScreenShape::Kind::Box : ScreenShape::Kind::Picture, .x = p.x, .y = p.y, .w = p.w, .h = p.h, .color = color, .opacity = opacity, .text = c.settings.file, .around = part});
                     break;
                 }
             }

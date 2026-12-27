@@ -6,7 +6,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Now.** 57 copied, 5 design only, 38 skipped.
 
-**Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
+**Next action.** None: all 100 entries have a result. 57 have copied source that runs in AQUA (all changed to fit), 5 gave only an idea, 38 were skipped with a reason. Later ideas: fog of war (43 has one for tiles with six sides, so AQUA needs its own code). Not checked by hand: a real controller, IES files of lamp makers, letters from the real BMFont, a real character with spring bones, and how the new sounds sound.
 
 | # | Engine | Revision | Status |
 |---|---|---|---|
@@ -419,7 +419,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Left out.** Turned and mirrored pictures: a menu has none. The reader for the lines in `.9.png` files: one number does it here. The reader for TMX: taken from Urho3D, see 10. The easing: AQUA has it.
 
-**Test.** `FeatureTests`: a frame of 400 x 100 from a picture of 32 x 16 has nine parts that fill it without a gap, with corners of 4. A box that is too narrow has two halves. `TestInterface.ps1` passes. A picture of 48 x 48 with border 16 was looked at in the editor on Direct3D 11: the corners stay round and in place. At their edge a pixel of a corner can smear a little into the stretched side. The tests ran on the tree with all changes of this batch, not on each commit.
+**Test.** `FeatureTests`: a frame of 400 x 100 from a picture of 32 x 16 has nine parts that fill it without a gap, with corners of 4. A box that is too narrow has two halves. `TestInterface.ps1` passes. A picture of 48 x 48 with border 16 was looked at in the editor on Direct3D 11: the corners stay round and in place. At their edge a pixel of a corner can smear a little into the stretched side. The tests ran on the tree with all changes of this batch, not on each commit. An exported game shows a bar, a dial and a round picture at 65 % on Direct3D 11, Vulkan and OpenGL. An empty dial left a thin line. That is fixed, with a test in `screens`.
 
 **Commits.** `f07e3d1`, `58d409e`
 
@@ -1820,3 +1820,5 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 **Left out.** The outline and the glow of letters: they need fonts with distances, which AQUA has not. The completion with Tab: AQUA has it.
 
 **Test.** `TestFields.ps1`, run `begun`: a line is begun, Down, Up and Down follow, and the line still selects its object. The run was not tried with the old code.
+
+**Commits.** `0532157`
