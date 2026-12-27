@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 26 copied, 3 design only, 27 open, 44 skipped.
+**Now.** 27 copied, 3 design only, 26 open, 44 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -24,7 +24,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 12 | [Piccolo](https://github.com/BoomingTech/Piccolo) | `f5053707fe` | Skipped |
 | 13 | [MxEngine](https://github.com/ASC-Community/MxEngine) | `599eb5f4e5` | Skipped |
 | 14 | [Overload](https://github.com/Overload-Technologies/Overload) | `26efaa5dc9` | Open |
-| 15 | [Torque 2D](https://github.com/GarageGames/Torque2D) | `72c8891f19` | Open |
+| 15 | [Torque 2D](https://github.com/GarageGames/Torque2D) | `72c8891f19` | Copied, changed |
 | 16 | [Cocos2d-x](https://github.com/cocos2d/cocos2d-x) | `7a5282a301` | Copied, changed |
 | 17 | [Axmol](https://github.com/axmolengine/axmol) | `bed2d3554b` | Copied, changed |
 | 18 | [GamePlay3D](https://github.com/gameplay3d/gameplay) | `70c90a49df` | Design only |
@@ -337,7 +337,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [GarageGames/Torque2D](https://github.com/GarageGames/Torque2D/tree/72c8891f192b44d58a8bd5ec2b293a3b48a818f4) at `72c8891f192b44d58a8bd5ec2b293a3b48a818f4`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** MIT, (c) 2012 GarageGames, LLC, in the header of the file.
+
+**Read.** `engine/source/gui/editor/guiEditCtrl.cc` (`justifySelection`), `gui/editor/guiGraphCtrl.cc`, `gui/guiTextEditCtrl.cc`, `gui/guiTreeViewCtrl.cc` (parts), `gui/guiColorPicker.cc`, `collection/undo.cc`, `platformWin32/winInput.cc`, `winStrings.cc`, `graphics/color.cc`.
+
+**Taken.** The spacing of `GuiEditCtrl::justifySelection`, as **Equal gaps** in Arrange and as `spread x gaps`. **Space evenly** makes equal steps between the middles, so a large object comes close to its neighbor.
+
+**Left out.** Undo, text fields and the color picker: ImGui and the history of AQUA do more. The left and right sides: from Torque 3D, see there.
+
+**Test.** `TestFields.ps1`, run `gaps`: boxes of 1, 1 and 2 m on X end at -4, -0.75 and 3, with 2.25 m between them.
 
 ### 16 · Cocos2d-x
 
@@ -734,6 +744,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 **Left out.** Pictures with nine parts: AQUA has none, but no part of its menus asks for one yet. Paths with mounts: they need a second way to find files. Cursor: see Yave.
 
 **Test.** `FeatureTests` `colors`: names in any case, both short and long numbers, and nine wrong texts. The right-click menu in the editor was not run for it: it calls the same function.
+
+**Commits.** `fd56c61`
 
 ### 46 · Thunder Engine
 

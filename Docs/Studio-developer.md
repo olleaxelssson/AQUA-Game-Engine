@@ -24,7 +24,7 @@ Type a setting name to read it, or a name and a value to change it, for example 
 | Fly | Hold the right mouse button in the view. Use W, A, S and D, and Q and E for down and up. Shift is faster. |
 | Copy between scenes | Press Ctrl+C. Change to another tab. Press Ctrl+V. |
 | Put objects on the floor | Select them and press End. |
-| Line objects up | Select them and select **Arrange**. **Align** moves them to the last one you clicked. **Align low sides** and **Align high sides** use the edges of the objects: with **Y**, small and large objects stand on one floor. **Space evenly** makes equal steps. The commands `align x`, `align y low` and `spread x` do the same. |
+| Line objects up | Select them and select **Arrange**. **Align** moves them to the last one you clicked. **Align low sides** and **Align high sides** use the edges of the objects: with **Y**, small and large objects stand on one floor. **Equal gaps** leaves the same empty space between objects of different sizes. **Space evenly** makes equal steps. The commands `align x`, `align y low`, `spread x gaps` and `spread x` do the same. |
 | Make a row | Select **Arrange**. Set Copies and Step. Click Repeat. |
 
 ## Collision shapes

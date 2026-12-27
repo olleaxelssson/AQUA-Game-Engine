@@ -19,6 +19,7 @@ The best code of 100 open engines that the license permits, one commit for each.
 **11 Godot.** Number fields take sums such as `(2+0.5)*2`. Copied from `Expression`.
 **11 Godot.** Copy and paste between AQUA and other programs. Copied from `DisplayServerWindows::clipboard_set` and `clipboard_get`.
 **11 Godot.** All files of a drop from Explorer come in, not only the first. Copied from `DropTargetWindows::handle_hdrop_format`.
+- **15 Torque 2D.** **Equal gaps** in Arrange and `spread x gaps`: the same empty space between objects of different sizes. Copied from `GuiEditCtrl::justifySelection`.
 - **16 Cocos2d-x.** A Sprite with Exact mesh or Convex hull has a body with the shape of its picture, so one drawn picture can be the ground of a level. Copied from `AutoPolygon::marchSquare` and `rdp`.
 - **17 Axmol.** `border` of an Image: a frame, a panel or a speech bubble of any size keeps its corners. Copied from the SLICE9 part of `Sprite::updatePoly`.
 - **18 GamePlay3D.** `downforce` of Vehicle: the air presses a fast car on the road, so it holds in fast bends. The idea is from `PhysicsVehicle::applyDownforce`, the code is our own.

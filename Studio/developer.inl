@@ -788,14 +788,20 @@
                 }
         return {lo, hi};
     }
-    // Moves the selected objects until their low or high sides are where the side of the outermost one is.
+    // way: 'l' and 'h' move the selected objects until their low or high sides are where the side of the outermost one is, and 'g'
+    // leaves gaps of one size between them, however large each of them is.
     // From Torque 3D, WorldEditor::alignByBounds (gui/worldEditor/worldEditor.cpp), MIT, (c) 2012-2016 GarageGames, LLC.
+    // The gaps are from Torque 2D, GuiEditCtrl::justifySelection (gui/editor/guiEditCtrl.cc), MIT, (c) 2012 GarageGames, LLC.
     // See Docs/Borrowed-code.md.
-    void alignSides(int axis, bool high) {
+    void alignSides(int axis, char way) {
         if (sim || level.objects.empty())
             return;
         const auto poses = level.matrices();
-        std::map<int, float> sides;
+        struct Side {
+            int object;
+            float low, high;
+        };
+        std::vector<Side> sides;
         for (int top : topmost(level, chosen())) {
             std::vector<int> parts;
             for (int i = top; i < int(level.objects.size()); i++)
@@ -803,22 +809,26 @@
                     if (p == top)
                         parts.push_back(i);
             if (const auto [lo, hi] = boxAround(parts, poses); lo.x <= hi.x)
-                sides[top] = (&(high ? hi : lo).x)[axis];
+                sides.push_back({top, (&lo.x)[axis], (&hi.x)[axis]});
         }
-        if (sides.size() < 2)
-            return void(message = "Select two objects or more");
-        float goal = high ? -INFINITY : INFINITY;
-        for (auto& [i, side] : sides)
-            goal = high ? std::max(goal, side) : std::min(goal, side);
+        if (sides.size() < (way == 'g' ? 3u : 2u))
+            return void(message = way == 'g' ? "Select three objects or more" : "Select two objects or more");
+        float least = INFINITY, most = -INFINITY, filled = 0;
+        for (auto& [i, low, high] : sides)
+            least = std::min(least, low), most = std::max(most, high), filled += high - low;
+        std::ranges::stable_sort(sides, {}, &Side::low);
+        const float gap = (most - least - filled) / float(sides.size() - 1);
+        float place = least;
         Level next = level;
-        for (auto& [i, side] : sides) {
+        for (auto& [i, low, high] : sides) {
             Vec3 move{};
-            (&move.x)[axis] = goal - side;
+            (&move.x)[axis] = way == 'h' ? most - high : way == 'l' ? least - low : place - low;
+            place += high - low + gap;
             transformObjects(next, {i}, Transform{move}.matrix());
         }
         history(level);
         level = std::move(next);
-        message = std::format("Aligned the {} sides of {} objects", high ? "high" : "low", sides.size());
+        message = way == 'g' ? std::format("Spread {} objects", sides.size()) : std::format("Aligned the {} sides of {} objects", way == 'h' ? "high" : "low", sides.size());
     }
     void selectUsers(const std::string& path) {
         const auto target = fs::absolute(path).lexically_normal();
@@ -911,8 +921,9 @@
             static constexpr struct {
                 const char *label, *tip, *mark;
             } ways[]{{"Align", "To the object that you selected last", "align "}, {"Align low sides", "To the object that reaches lowest. Y puts all on one floor", "low "},
-                     {"Align high sides", "To the object that reaches highest", "high "}, {"Space evenly", "Equal steps between the first and the last", "spread "}};
-            for (int way = 0; way < 4; way++) {
+                     {"Align high sides", "To the object that reaches highest", "high "}, {"Space evenly", "Equal steps between the first and the last", "spread "},
+                     {"Equal gaps", "The same empty space between large and small objects", "gaps "}};
+            for (int way = 0; way < 5; way++) {
                 ui::PushID(way);
                 field(ways[way].label);
                 ui::SetItemTooltip("%s", ways[way].tip);
@@ -921,7 +932,7 @@
                         ui::SameLine();
                     const char* names[] = {"X", "Y", "Z"};
                     if (ui::Button(names[axis]))
-                        run = [this, axis, way] { way == 1 || way == 2 ? alignSides(axis, way == 2) : align(axis, way == 3); };
+                        run = [this, axis, way] { way % 3 ? alignSides(axis, " lh g"[way]) : align(axis, way == 3); };
                     check.mark(std::string(ways[way].mark) + names[axis]);
                 }
                 ui::PopID();
@@ -1256,15 +1267,15 @@
                        }};
         c["group"] = {"group", "Put the selection in a new group", 0, [this, editing](Words) { editing(), group(), print("{}", message); }};
         for (bool spread : {false, true})
-            c[spread ? "spread" : "align"] = {spread ? "spread <x|y|z>" : "align <x|y|z> [low|high]", spread ? "Move the selection to equal steps along an axis" : "Move the selection to its main object along an axis, or to its lowest or highest side", 1,
+            c[spread ? "spread" : "align"] = {spread ? "spread <x|y|z> [gaps]" : "align <x|y|z> [low|high]", spread ? "Move the selection to equal steps along an axis, or to equal gaps" : "Move the selection to its main object along an axis, or to its lowest or highest side", 1,
                                               [this, editing, spread](Words a) {
                                                   editing();
                                                   const auto axis = std::string("xyz").find(a[0]);
                                                   if (a[0].size() != 1 || axis > 2)
                                                       throw std::runtime_error("Use x, y or z");
-                                                  if (!spread && a.size() > 1 && a[1] != "low" && a[1] != "high")
-                                                      throw std::runtime_error("Use low or high");
-                                                  !spread && a.size() > 1 ? alignSides(int(axis), a[1] == "high") : align(int(axis), spread);
+                                                  if (a.size() > 1 && (spread ? a[1] != "gaps" : a[1] != "low" && a[1] != "high"))
+                                                      throw std::runtime_error(spread ? "Use gaps" : "Use low or high");
+                                                  a.size() > 1 ? alignSides(int(axis), a[1][0]) : align(int(axis), spread);
                                                   print("{}", message);
                                               }};
         c["viewpoint"] = {"viewpoint <1-9> [keep]", "Go to a view that you kept, or keep this one", 1, [this](Words a) {

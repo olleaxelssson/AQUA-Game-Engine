@@ -21,8 +21,9 @@ Wait-Runs @(
     Start-Aqua warm @room -Clicks 'lighting|right:sun color|field warmth|Light bulb|Save'
     Start-Aqua sky @room -Clicks 'lighting|real sky|Save'
     Start-Aqua corner @room -Clicks 'row:0|Move|corner:corner Small>corner Big|Save'
-    Start-Aqua low @room -Clicks 'row:0|ctrl:row:1|ctrl:row:2|arrange|low Y|Save'
-    Start-Aqua high @room -Clicks 'row:0|ctrl:row:1|ctrl:row:2|arrange|high Y|Save'
+    Start-Aqua low @room -Clicks 'row:0|ctrl:row:1|ctrl:row:2|arrange|low Y|Save|Save'
+    Start-Aqua high @room -Clicks 'row:0|ctrl:row:1|ctrl:row:2|arrange|high Y|Save|Save'
+    Start-Aqua gaps @room -Clicks 'row:0|ctrl:row:1|ctrl:row:2|arrange|gaps X|Save|Save'
     Start-Aqua tips @room -Clicks "$line|text:paren|tip parent|text:Bi|tip Big|type:|Save" -Commands 'select "Far box"'
     Start-Aqua tab @room -Clicks "$line|text:select far|key:Tab|type:|type:delete|Save"
 )
@@ -51,6 +52,8 @@ foreach($side in @{run='low';y=.5,1,.5},@{run='high';y=1.5,1,1.5}){
     $y=foreach($name in 'Small','Big','Far box'){(Get-Object $side.run $name)[1]}
     if(0..2 | Where-Object {!(Test-Near $y[$_] $side.y[$_] .001)}){throw "The $($side.run) sides are not in line: $y"}
 }
+$x=foreach($name in 'Far box','Small','Big'){(Get-Object gaps $name)[0]}
+if(0..2 | Where-Object {!(Test-Near $x[$_] (-4,-.75,3)[$_] .001)}){throw "The gaps are not equal: $x"}
 if((Get-Object tips 'Far box')[20] -lt 0){throw 'The offered words did not make the command'}
 if((Read-Text "$root/tab/Game/Levels/Room.level") -match 'Far box'){throw 'Tab did not complete a name with a space'}
 'Fields passed'
