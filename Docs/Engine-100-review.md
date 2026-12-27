@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 41 copied, 4 design only, 12 open, 43 skipped.
+**Now.** 42 copied, 4 design only, 11 open, 43 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -64,7 +64,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 52 | [StereoKit](https://github.com/StereoKit/StereoKit) | `422752b4b2` | Copied, changed |
 | 53 | [olcPixelGameEngine](https://github.com/OneLoneCoder/olcPixelGameEngine) | `257469ce0e` | Copied, changed |
 | 54 | [LÖVE](https://github.com/love2d/love) | `cd273035e9` | Skipped |
-| 55 | [Fling Engine](https://github.com/flingengine/FlingEngine) | `aacc9cbe19` | Open |
+| 55 | [Fling Engine](https://github.com/flingengine/FlingEngine) | `aacc9cbe19` | Copied, changed |
 | 56 | [Supernova Engine](https://github.com/skaarj1989/SupernovaEngine) | `ed04baf18e` | Skipped |
 | 57 | [RavEngine](https://github.com/RavEngine/RavEngine) | `f5853bcb50` | Skipped |
 | 58 | [Pragma](https://github.com/Silverlan/pragma) | `5f6ba22452` | Skipped |
@@ -771,6 +771,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Test.** `FeatureTests` `quakeMaps`: a box and half a cube give 48 m3 and 14 corners in a closed shape, a ball lies on it and another one rolls down the slope, and the door, trigger, lamp and start have the right places. Four files that are cut or wrong are refused. In the editor a room was imported and looked at on Direct3D 11. Not tried: a large map of a real game. The tests ran on the tree with all changes of this batch, not on each commit.
 
+**Commits.** `8226dad`
+
 ### 39 · Rayne
 
 [uberpixel/Rayne](https://github.com/uberpixel/Rayne/tree/d2f3bd65826a4aa8f1a55692a0482bcb77cc56bc) at `d2f3bd65826a4aa8f1a55692a0482bcb77cc56bc`.
@@ -1053,7 +1055,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [flingengine/FlingEngine](https://github.com/flingengine/FlingEngine/tree/aacc9cbe1943f5a5f6ea0c3bf5d2b45bdef7a632) at `aacc9cbe1943f5a5f6ea0c3bf5d2b45bdef7a632`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** MIT, (c) 2019 Ben Hoffman.
+
+**Read.** `Language.cpp` (all), `DisplayText.cpp`, `CrashHandler.cpp`, `SimMath`, `InputRecording.cpp`, `TickLimiter.cpp`.
+
+**Taken.** The rules for words that change with a number: `pluralCategory` in `Runtime/src/words.cpp`. A text can say `{coins} {coins|coin|coins}`, and a translation has as many forms as its language needs. AQUA had one text for all numbers.
+
+**Left out.** Arabic and Hebrew: the texts of AQUA cannot show them. Numbers and dates in the way of a language: no text of a game has shown a need yet, a later candidate. The recording of input: AQUA has the record of a play. The crash reports: AQUA has them.
+
+**Test.** `FeatureTests` `words`: English, Polish, French, Japanese and Swedish texts in a table, and single numbers in six more languages. No person who speaks them read the texts. The tests ran on the tree with all changes of this batch, not on each commit.
 
 ### 56 · Supernova Engine
 

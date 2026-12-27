@@ -6,6 +6,87 @@
 #include <algorithm>
 #include <cmath>
 namespace engine {
+namespace {
+enum class PluralCategory { Zero, One, Two, Few, Many, Other };
+// From Fling, GetPluralCategory in Language.cpp, MIT, (c) 2019 Ben Hoffman. See Docs/Borrowed-code.md.
+PluralCategory pluralCategory(std::string_view code, double number) {
+    using enum PluralCategory;
+    // The rules are those of the Unicode CLDR. whole: without its fraction.
+    const double size = std::min(std::abs(number), 1e15);
+    const auto whole = int64_t(size);
+    const bool part = size != double(whole);
+    const auto mod10 = whole % 10, mod100 = whole % 100;
+    auto isOneOf = [&](std::initializer_list<std::string_view> codes) { return std::ranges::find(codes, code) != codes.end(); };
+    auto inRange = [](int64_t v, int64_t low, int64_t high) { return v >= low && v <= high; };
+    if (isOneOf({"zh", "ja", "ko", "th", "vi", "id", "ms", "lo", "my", "km"}))
+        return Other;
+    if (isOneOf({"fr", "pt", "hi", "fa", "bn", "gu", "kn", "mr", "zu", "am"}))
+        return whole <= 1 ? One : Other;
+    if (isOneOf({"ru", "uk", "be"})) {
+        if (part)
+            return Other;
+        if (mod10 == 1 && mod100 != 11)
+            return One;
+        return inRange(mod10, 2, 4) && !inRange(mod100, 12, 14) ? Few : Many;
+    }
+    if (isOneOf({"hr", "sr", "bs"})) {
+        if (!part && mod10 == 1 && mod100 != 11)
+            return One;
+        return !part && inRange(mod10, 2, 4) && !inRange(mod100, 12, 14) ? Few : Other;
+    }
+    if (code == "pl") {
+        if (part)
+            return Other;
+        if (whole == 1)
+            return One;
+        return inRange(mod10, 2, 4) && !inRange(mod100, 12, 14) ? Few : Many;
+    }
+    if (isOneOf({"cs", "sk"})) {
+        if (part)
+            return Many;
+        return whole == 1 ? One : inRange(whole, 2, 4) ? Few : Other;
+    }
+    if (code == "ro") {
+        if (!part && whole == 1)
+            return One;
+        return part || whole == 0 || inRange(mod100, 2, 19) ? Few : Other;
+    }
+    if (code == "lt") {
+        if (part)
+            return Many;
+        if (mod10 == 1 && !inRange(mod100, 11, 19))
+            return One;
+        return inRange(mod10, 2, 9) && !inRange(mod100, 11, 19) ? Few : Other;
+    }
+    if (code == "lv") {
+        if (!part && (mod10 == 0 || inRange(mod100, 11, 19)))
+            return Zero;
+        return !part && mod10 == 1 && mod100 != 11 ? One : Other;
+    }
+    return !part && whole == 1 ? One : Other;
+}
+// "pl" for "Polski (pl)" and "pt-BR", and nothing for "Polski".
+std::string codeOf(std::string name) {
+    if (const auto from = name.rfind('('); from != name.npos)
+        name = name.substr(from + 1, name.find(')', from) - from - 1);
+    name = name.substr(0, name.find_first_of("-_"));
+    std::ranges::transform(name, name.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+    return name.size() == 2 && std::ranges::all_of(name, [](unsigned char c) { return std::isalpha(c); }) ? name : std::string();
+}
+// "{coins|moneta|monety|monet}" gets the language that its forms follow: "{coins@pl|...".
+std::string withCode(std::string text, const std::string& code) {
+    for (size_t at = 0; !code.empty() && (at = text.find('{', at)) != text.npos; at++)
+        if (const auto bar = text.find_first_of("|}@", at); bar != text.npos && text[bar] == '|')
+            text.insert(bar, "@" + code);
+    return text;
+}
+} // namespace
+size_t pluralOf(std::string_view language, double number) {
+    std::set<PluralCategory> used; // By whole numbers. A fraction can have another one, which gets the last word.
+    for (int n = 0; n < 200; n++)
+        used.insert(pluralCategory(language, n));
+    return size_t(std::distance(used.begin(), used.find(pluralCategory(language, number))));
+}
 WordTable WordTable::parse(const std::string& text) {
     WordTable out;
     out.rows.clear();
@@ -88,7 +169,7 @@ std::shared_ptr<const Components::Words> WordTable::language(int column) const {
     auto out = std::make_shared<Components::Words>();
     for (size_t k = 1; k < rows.size(); k++)
         if (rows[k].size() > size_t(column) && !rows[k][size_t(column)].empty())
-            (*out)[rows[k][0]] = rows[k][size_t(column)];
+            (*out)[rows[k][0]] = withCode(rows[k][size_t(column)], codeOf(rows[0][size_t(column)]));
     return out;
 }
 std::vector<std::string> wordsOf(const Level& level) {

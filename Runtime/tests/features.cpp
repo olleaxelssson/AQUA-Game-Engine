@@ -1486,6 +1486,18 @@ static void words() {
     CHECK(table.rows[1][2] == "Guten \"Tag\"" && table.rows[2][0] == "One\nTwo; three" && table.rows[2][1] == "Ett\nTv\xc3\xa5")
     CHECK(!table.language(0) && !table.language(3) && table.language(1)->size() == 2 && table.language(2)->at("Only") == "Nur")
     CHECK(rejects([] { WordTable::parse("Words,A\n\"no end,b\n"); }) && WordTable::parse("").rows.size() == 1)
+    { // One coin and two coins, in each language.
+        const auto coins = WordTable::parse("Words,Polski (pl),fr-CA,Svenska,ja\n{coins} {coins|coin|coins},{coins} {coins|moneta|monety|monet},{coins} {coins|sou|sous},{coins} {coins|mynt|mynt},{coins} en\n");
+        auto shows = [&](int language, float n) {
+            const auto all = coins.language(language);
+            return fillText(all ? all->begin()->second : coins.rows[1][0], {{"coins", n}});
+        };
+        CHECK(shows(0, 0) == "0 coins" && shows(0, 1) == "1 coin" && shows(0, 1.5f) == "1.5 coins" && shows(3, 1) == "1 mynt" && shows(4, 1) == "1 en")
+        CHECK(shows(1, 1) == "1 moneta" && shows(1, 3) == "3 monety" && shows(1, 5) == "5 monet" && shows(1, 12) == "12 monet" && shows(1, 22) == "22 monety" && shows(1, 21) == "21 monet")
+        CHECK(shows(2, 0) == "0 sou" && shows(2, 1.5f) == "1.5 sou" && shows(2, 2) == "2 sous")
+        CHECK(pluralOf("ru", 21) == 0 && pluralOf("ru", 11) == 2 && pluralOf("cs", 22) == 2 && pluralOf("ro", 120) == 2 && pluralOf("lt", 11) == 2 && pluralOf("lv", 10) == 0 && pluralOf("hr", 101) == 0)
+        CHECK(fillText("{a|one", {}) == "{a|one" && fillText("{a|}", {}).empty() && fillText("{|x|y}", {}) == "y")
+    }
     // A level: what can be read is found once, and rows that are there stay.
     Story s;
     s.add(Story::Kind::Start, 0, 0).ways[0].to = 2;

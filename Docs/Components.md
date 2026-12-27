@@ -758,6 +758,7 @@ A story is a graph of steps in a `.story` file. The example is the level `Story`
 - The table also has the words of the menu of an exported game, such as **Resume** and **Settings**.
 - Do not change the first column: AQUA finds the words by it. A cell that is empty shows the words of the level.
 - Keep the names in braces, such as `{coins}`.
+- For words that change with a number, such as `{coins} {coins|coin|coins}`, write all forms of the language with `|` between them. Give the language its code in the first row: `Polski (pl)` or only `pl`. Then Polish has three forms, in this order: for 1, for 2 to 4 and for 5: `{coins} {coins|moneta|monety|monet}`. Russian and Ukrainian (`ru`, `uk`) also have three, for 1, 2 and 5. Czech and Slovak (`cs`, `sk`) and Croatian, Serbian and Bosnian (`hr`, `sr`, `bs`) too, as well as Romanian (`ro`, for 1, 2 and 20) and Lithuanian (`lt`, for 1, 2 and 10). Latvian (`lv`) has them for 0, 1 and 2. Japanese, Chinese and Korean have one form. In French and Portuguese (`fr`, `pt`) 0 is as 1. All others have two: for 1, and for the rest.
 - Words that a script makes itself are not in the table. In a script, `world->say("words")` gives the translation. Hints and labels do this already, so add their words to the table by hand.
 - Use the same table in each level: choose the file in the component Language. Letters that the font of the game does not have come from the fonts of Windows: Greek, Cyrillic, Japanese, Korean and Chinese. A computer without these fonts shows a sign in their place. Arabic, Hebrew, Hindi and Thai do not work.
 
@@ -771,7 +772,7 @@ To make one yourself:
 2. Make objects below it, and add Image, Text, Button, Slider or Toggle. Each one is placed in its parent: `anchor_x` 0 is the left side, 0.5 the middle, 1 the right side. `x` and `y` move it from there. `fill_x` and `fill_y` make it as large as the parent.
 3. For a menu, turn on `menu`. The mouse is free and the player stands still. Turn on `key` to open and close it with Tab, or set `channel` to open it from a Switch.
 4. Connect it to the game. A Button and a Toggle turn a channel on. A Slider changes the kept number with its name, and scripts read it with `world->kept("name")`. An **Entry** is a line that the player writes, such as a name. If its name is `hero`, write `{hero}` in a Text to show the words. The number `hero` is how many letters it has.
-5. To show a number, write its name in braces in a text: `{coins}`, or `{setting.sound%}` for percent.
+5. To show a number, write its name in braces in a text: `{coins}`, or `{setting.sound%}` for percent. `{coins|coin|coins}` writes the first word for 1, and the second for all other numbers.
 
 - To make a list that scrolls, add an **Image** and set `scroll` to 1. Put the buttons and texts of the list below it, one under the other with `anchor_y` 0. What does not fit is cut at its edges. The mouse wheel, the arrow keys and the bar at its right side move the list. While you edit, all of the list shows.
 - For a frame, a panel or a speech bubble of any size, give the **Image** a picture and set `border` to the width of its edge in pixels of the picture. The corners keep their size, the sides stretch along, and only the middle stretches both ways.

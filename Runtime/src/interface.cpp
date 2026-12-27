@@ -1,4 +1,5 @@
 #include <engine/interface.hpp>
+#include <engine/words.hpp>
 #include <algorithm>
 #include <cmath>
 #include <format>
@@ -74,6 +75,18 @@ std::string fillText(const std::string& text, const std::map<std::string, float>
             continue;
         }
         auto name = text.substr(at + 1, end - at - 1);
+        if (const auto bar = name.find('|'); bar != name.npos) { // One of these words, by the number.
+            auto forms = name.substr(bar + 1);
+            name.resize(bar);
+            const auto sign = name.find('@');
+            const auto code = sign == name.npos ? std::string() : name.substr(sign + 1);
+            name.resize(std::min(sign, bar));
+            const auto it = kept.find(name); // As the text shows it.
+            for (auto n = pluralOf(code, it == kept.end() ? 0 : std::round(double(it->second) * 100) / 100); n && forms.find('|') != forms.npos; n--)
+                forms.erase(0, forms.find('|') + 1);
+            out += forms.substr(0, forms.find('|')), at = end + 1;
+            continue;
+        }
         const bool percent = name.ends_with('%');
         if (percent)
             name.pop_back();
@@ -691,7 +704,7 @@ std::vector<ComponentType> screenTypes() {
             {"Image", "A picture, or a colored box without a file. Below a Canvas.", with(400, 300, {{"corner", 0, 0, 1000, false, "Round corners, for a box"}, {"arrange", 0, 0, 3, true, "Puts what is in it in order. 0 no, 1 one below the other, 2 side by side, 3 in columns. What fills shares the rest."},
                                                                           {"gap", 8, 0, 1000, false, "With arrange: between them and at the edge"}, {"columns", 3, 1, 50, true, "With arrange 3"}, {"border", 0, 0, 1000, false, "For the picture of a frame: so many of its pixels at each side keep their size, and only the middle stretches"},
                                                                           {"scroll", 0, 0, 1, true, "A list: what is below it is cut at its edges, and moves with the wheel and the arrow keys. While you edit, all of it shows"}}), Needs::Nothing, make, ".png", true},
-            {"Text", "Words. {coins} shows the kept number coins, and {setting.sound%} shows one in percent. Below a Canvas.",
+            {"Text", "Words. {coins} shows the kept number coins, {coins|coin|coins} the word that belongs to it, and {setting.sound%} shows one in percent. Below a Canvas.",
              with(400, 40, {size, {"align", 0, 0, 2, true, "0 left, 1 middle, 2 right"}}), Needs::Nothing, make, "", true},
             {"Button", "Turns a channel on when the player clicks it. In a Canvas with menu on.",
              with(240, 48, {size, {"channel", 0, 0, 64, true, "Goes on"}, {"stays", 0, 0, 1, true, "On until the next click. Else only for a moment."},

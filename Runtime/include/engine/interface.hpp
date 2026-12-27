@@ -117,6 +117,7 @@ std::string nameOf(const std::vector<Interface::Place>& all, const Interface::Pl
 // All of them in a scene that does not play.
 std::vector<std::pair<size_t, Control>> controlsOf(const Level& level);
 // "{coins}" becomes the kept number, and "{setting.sound%}" becomes it in percent.
+// {coins} is the kept number, and {coins|coin|coins} one of the words after it, by the number.
 std::string fillText(const std::string& text, const std::map<std::string, float>& kept);
 // Sliders with these names are settings of the player: setting.sound 0 to 1, setting.mouse .1 to 4, setting.view 50 to 110 degrees, setting.vibration 0 to 1.
 bool hasSlider(const Level& level, const std::string& name);

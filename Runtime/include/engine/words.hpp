@@ -13,6 +13,8 @@ struct WordTable {
     size_t add(const std::vector<std::string>& words);  // A row for each that is not there yet. Returns how many.
     std::shared_ptr<const Components::Words> language(int column) const; // Null for 0, the words of the level, and for one that is not there.
 };
+// Which of the words for one and for more belongs to a number, from 0. language: "pl" or "pt-BR". Polish has three: 1 plik, 2 pliki, 5 plikow.
+size_t pluralOf(std::string_view language, double number);
 // What the player can read in this level: screens, stories, cutscenes and the words of keys.
 std::vector<std::string> wordsOf(const Level& level);
 std::vector<std::string> menuWords(); // Of the menu that an exported game has.
