@@ -2530,6 +2530,15 @@ static void handShapes() {
     CHECK(is(a, 16, 14, 7))
     a = box, a.bevel({*box.edges().begin()}, .5f);
     CHECK(is(a, 10, 7, 7.75f))
+    a = box, a.subdivide();
+    CHECK(a.points.size() == 26 && a.faces.size() == 24 && a.closed() && a.problem().empty())
+    auto away = [&](size_t i) { return std::abs(a.points[i].x) + std::abs(a.points[i].y) + std::abs(a.points[i].z); };
+    CHECK(std::abs(away(0) - 5.f / 3) < 1e-5f && std::abs(away(8) - 1) < 1e-5f && std::abs(away(14) - 1.5f) < 1e-5f) // A corner, the middle of a face, and of an edge.
+    a.subdivide(), a.subdivide();
+    CHECK(a.points.size() == 386 && a.faces.size() == 384 && std::abs(a.volume() - 2.66462f) < 1e-4f && a.faces[0].smooth)
+    a = box, a.remove({top}), a.subdivide(); // A rim stays a rim.
+    CHECK(!a.closed() && a.faces.size() == 20 && a.problem().empty())
+    CHECK(rejects([&] { for (int i = 0; i < 8; i++) a.subdivide(); }) && a.problem().empty())
     a = box, a.bevel(box.edges(), .5f);
     CHECK(is(a, 24, 26, 17.f / 3))
     a = box;
@@ -2627,6 +2636,11 @@ static void handShapes() {
             CHECK(now.faces == was.faces && now.points == was.points)
         }
         CHECK(now.problem().empty() && (now.closed() || !closed))
+        if (i % 40 == 0) {
+            auto round = now;
+            round.subdivide();
+            CHECK(round.closed() == now.closed())
+        }
         for (size_t f = 0; f < now.faces.size(); f++)
             if (now.triangles(f).size() != now.faces[f].corners.size() - 2)
                 CHECK(false)

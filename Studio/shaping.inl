@@ -81,6 +81,8 @@
         }
         if (name == "bevel")
             useShapeTool([&](auto& s) { s.bevel(edges, amount); });
+        else if (name == "round")
+            useShapeTool([](auto& s) { s.subdivide(); });
         else if (name == "fill")
             useShapeTool([&](auto& s) { s.fill(edges); });
         else if (name == "join")
@@ -169,6 +171,7 @@
             if (shapeMode < 2)
                 button("Join", "join", "All chosen corners become one, in their middle", shapeMode == 0 ? count > 1 : count);
             button("Delete", "delete", shapeMode == 2 ? "This leaves a hole" : "The faces around become one", count);
+            button("Round", "round", "The whole shape gets rounder, with four times as many faces. To keep a corner sharp, bevel its edges first", true);
             if (ui::Button("All")) {
                 if (shapeMode == 0)
                     for (int i = 0; i < int(shape.points.size()); i++)

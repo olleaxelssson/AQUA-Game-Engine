@@ -76,6 +76,7 @@ Make a house, a ramp or a crate without another program.
 | Inset | Faces | A smaller face in each one |
 | Bevel | Edges | A small face in place of a sharp edge |
 | Cut ring | One edge | A cut around the shape, through the middle of the edge |
+| Round | Nothing: it works on the whole shape | A round shape, with four times as many faces. Bevel an edge first to keep it sharper |
 | Bridge | Two faces, or two edges at holes | A tunnel through the shape, or a face between the edges |
 | Fill | Edges of a hole | A face that closes it |
 | Join | Corners, or an edge | All of them become one corner, in their middle |

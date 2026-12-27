@@ -38,6 +38,7 @@ class HandShape {
     void inset(const std::set<int>& faces, float width);
     void bevel(const std::set<Edge>& edges, float width);
     std::set<Edge> cutRing(Edge start, float part = .5f); // Across faces with four corners, as far as they go. Returns the new edges.
+    void subdivide();                     // Rounds the whole shape: each face becomes as many as it has corners.
     void bridge(int a, int b);            // Two faces with as many corners go, and new ones lead from one to the other.
     void bridge(Edge a, Edge b);          // Two edges at holes get a face between them.
     void fill(const std::set<Edge>& holes); // All holes with one of these edges.

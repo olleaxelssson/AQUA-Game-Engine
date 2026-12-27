@@ -629,6 +629,75 @@ std::set<HandShape::Edge> HandShape::cutRing(Edge start, float part) {
     });
     return made; // Nothing lost its faces, so the numbers of the corners are the same.
 }
+// From Radium Engine, CatmullClarkSubdivider::subdivide, compute_midpoint and update_vertex, Apache License 2.0, (c) the Radium-Engine
+// contributors. Changed: faces with corners in place of half edges, no OpenMP, no list of operations. See Docs/Borrowed-code.md.
+void HandShape::subdivide() {
+    change([](HandShape& s) {
+        const auto old = s;
+        const auto sides = old.sides();
+        const size_t count = old.points.size();
+        auto inner = [&](Edge e) { return sides.contains({e.first, e.second}) && sides.contains({e.second, e.first}); };
+        // Compute face centroid
+        std::vector<int> middles;
+        for (auto& f : old.faces) {
+            Vec3 centroid{};
+            for (int c : f.corners)
+                centroid += old.points[size_t(c)];
+            middles.push_back(int(s.points.size()));
+            s.points.push_back(centroid * (1 / float(f.corners.size())));
+        }
+        // Compute position for new (edge-) vertices
+        std::map<Edge, int> halves;
+        for (auto& e : old.edges()) {
+            Vec3 pos = old.points[size_t(e.first)] + old.points[size_t(e.second)];
+            // boundary edge: just average vertex positions
+            // this yields the [1/2 1/2] mask
+            if (!inner(e))
+                pos = pos * .5f;
+            else { // inner edge: add neighbouring Vertices to sum
+                pos += s.points[size_t(middles[size_t(sides.at({e.first, e.second}).first)])];
+                pos += s.points[size_t(middles[size_t(sides.at({e.second, e.first}).first)])];
+                pos = pos * .25f;
+            }
+            halves[e] = int(s.points.size());
+            s.points.push_back(pos);
+        }
+        // compute new positions for old vertices
+        std::vector<Vec3> ends(count), rims(count), centers(count);
+        std::vector<int> valences(count), open(count);
+        for (auto& [e, half] : halves)
+            for (auto [vh, other] : {e, Edge{e.second, e.first}}) {
+                ends[size_t(vh)] += old.points[size_t(other)], valences[size_t(vh)]++;
+                if (!inner(e))
+                    rims[size_t(vh)] += s.points[size_t(half)], open[size_t(vh)]++;
+            }
+        for (size_t f = 0; f < old.faces.size(); f++)
+            for (int c : old.faces[f].corners)
+                centers[size_t(c)] += s.points[size_t(middles[f])];
+        for (size_t vh = 0; vh < count; vh++) {
+            if (open[vh]) {
+                s.points[vh] = (old.points[vh] + rims[vh]) * (1 / float(1 + open[vh]));
+                continue;
+            }
+            /* For each (non boundary) vertex V, introduce a new vertex whose
+               position is F/n + 2E/n + (n-3)V/n where F is the average of
+               the new face vertices of all faces adjacent to the old vertex
+               V, E is the average of the midpoints of all edges incident
+               on the old vertex V, and n is the number of edges incident on
+               the vertex.
+           */
+            const float valence = float(valences[vh]), inv_v2 = 1 / (valence * valence);
+            s.points[vh] = ends[vh] * inv_v2 + old.points[vh] * ((valence - 2) / valence) + centers[vh] * inv_v2;
+        }
+        // Split an n-gon into n quads by connecting each half of its sides to the middle
+        s.faces.clear();
+        for (size_t f = 0; f < old.faces.size(); f++) {
+            auto& c = old.faces[f].corners;
+            for (size_t i = 0, n = c.size(); i < n; i++)
+                s.faces.push_back({{c[i], halves.at(edge(c[i], c[(i + 1) % n])), middles[f], halves.at(edge(c[before(i, n)], c[i]))}, old.faces[f].part, true});
+        }
+    });
+}
 void HandShape::bridge(int a, int b) {
     change([&](HandShape& s) {
         if (a == b || size_t(std::max(a, b)) >= faces.size() || std::min(a, b) < 0)

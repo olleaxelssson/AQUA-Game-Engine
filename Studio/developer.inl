@@ -1147,7 +1147,7 @@
                          if (posing)
                              print("{}: {} keys, {:.2f} s", posing->clip.name, posing->clip.keys.size(), posing->clip.length);
                      }};
-        c["shape"] = {"shape <new|edit|done|corners|edges|faces|pull|inset|bevel|ring|bridge|fill|join|delete|smooth|flat|move|material> ...", "Change a HandShape: shape faces 3 chooses, shape edges 0 1 one between two corners, shape faces all, shape pull 0.5, shape move 0 1 0, shape material 1 or new", 1, [this, editing](Words a) {
+        c["shape"] = {"shape <new|edit|done|corners|edges|faces|pull|inset|bevel|ring|round|bridge|fill|join|delete|smooth|flat|move|material> ...", "Change a HandShape: shape faces 3 chooses, shape edges 0 1 one between two corners, shape faces all, shape pull 0.5, shape move 0 1 0, shape material 1 or new", 1, [this, editing](Words a) {
                           editing();
                           const auto& what = a[0];
                           if (what == "new")

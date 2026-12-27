@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 3 copied, 97 open.
+**Now.** 4 copied, 96 open.
 
 **Next action.** Integrate the batches of the three workers. Each open entry below has no result yet.
 
@@ -70,7 +70,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 58 | [Pragma](https://github.com/Silverlan/pragma) | `5f6ba22452` | Open |
 | 59 | [Oxylus](https://github.com/oxylusengine/Oxylus) | `a422ecb7c4` | Open |
 | 60 | [Viry3D](https://github.com/stackos/Viry3D) | `a57638c4b8` | Open |
-| 61 | [Radium Engine](https://github.com/STORM-IRIT/Radium-Engine) | `90a82818d2` | Open |
+| 61 | [Radium Engine](https://github.com/STORM-IRIT/Radium-Engine) | `90a82818d2` | Copied, changed |
 | 62 | [pmtech](https://github.com/polymonster/pmtech) | `1c4d681083` | Open |
 | 63 | [EveryRay](https://github.com/steaklive/EveryRay-Rendering-Engine) | `6b18366c57` | Open |
 | 64 | [Doriax](https://github.com/doriaxengine/doriax) | `ef9be7ac64` | Copied, changed |
@@ -375,6 +375,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Test.** `FeatureTests makers`: all 43 are loud enough and do not clip, variants differ, the seam of each loop has no step. `TestCreate.ps1` chooses a step with the mouse, takes the next variant and saves it. Nobody listened to them with ears yet.
 
+**Commits.** `3a89e76`
+
 ### 43 · FOnline
 
 [cvet/fonline](https://github.com/cvet/fonline/tree/f0d5a3da766318b500b87eb0fdaf38d032473141) at `f0d5a3da766318b500b87eb0fdaf38d032473141`.
@@ -487,7 +489,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [STORM-IRIT/Radium-Engine](https://github.com/STORM-IRIT/Radium-Engine/tree/90a82818d28318a900666dea5995986d1544941f) at `90a82818d28318a900666dea5995986d1544941f`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** Apache License 2.0, the Radium-Engine contributors. There is no NOTICE file, and the file has no own header.
+
+**Read.** `src/Core/Geometry/CatmullClarkSubdivider.cpp` (whole), `LoopSubdivider.cpp`, `MeshPrimitives.cpp`, `src/Core/Animation/DualQuaternionSkinning.cpp`.
+
+**Taken.** Catmull-Clark subdivision as `HandShape::subdivide` in `Runtime/src/handshape.cpp`: the middles of faces, the middles of edges, the new places of old corners, the rule for the rim of a hole. The button **Round** of Edit shape and the command `shape round` call it. AQUA could only bevel, so a round shape by hand was not possible.
+
+**Left out.** The operations that are kept to apply the steps again to a moved mesh, and the triangles at the end: a shape by hand keeps faces with four corners. Loop subdivision: it is for triangles only. Dual quaternion skinning: open, a second look comes with the rendering entries.
+
+**Test.** `FeatureTests handShapes`: the numbers of corners and faces, exact places after one step, and the volume after three steps against an own calculation in Python (2.66462). An open box keeps its rim. Fifty random shapes stay closed. `TestShapes.ps1` presses the button twice and finds 96 faces in the saved level.
 
 ### 62 · pmtech
 
