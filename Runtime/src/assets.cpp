@@ -317,6 +317,68 @@ static void blocks(std::vector<LitVertex>& out, const std::string& path) {
     if (out.empty())
         throw std::runtime_error("The picture has no pixels to show: " + path);
 }
+// From StereoKit, modelfmt_stl_binary_flat and modelfmt_stl_text_flat (StereoKitC/asset_types/model_stl.cpp), MIT, (c) 2019 Nick Klingensmith.
+// See Docs/Borrowed-code.md.
+static void readStl(std::vector<LitVertex>& out, const std::string& bytes, const std::string& path) {
+    auto wrong = [&] { return std::runtime_error("STL read failed: " + path); };
+    // Z is up in these files and they are right-handed. Y and Z change places, which makes both right, but turns each triangle around.
+    auto add = [&](Vec3 n, Vec3 a, Vec3 b, Vec3 c) {
+        for (auto* p : {&n, &a, &b, &c})
+            std::swap(p->y, p->z);
+        if (!std::isfinite(a.x + a.y + a.z + b.x + b.y + b.z + c.x + c.y + c.z))
+            throw std::runtime_error("Invalid geometry");
+        const Vec3 own = normal(sub(c, a), sub(b, a));
+        if (!own.x && !own.y && !own.z)
+            return;
+        const float length = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
+        n = length > 0 && std::isfinite(length) ? n * (1 / length) : own; // Many programs write 0 0 0.
+        for (auto& p : {a, c, b})
+            out.push_back({p, n});
+    };
+    constexpr size_t header = 84, each = 50;
+    uint32_t count = 0;
+    if (bytes.size() >= header)
+        std::memcpy(&count, bytes.data() + 80, 4);
+    if (bytes.size() >= header && (bytes.size() - header) / each >= count && (!bytes.starts_with("solid") || bytes.size() == header + size_t(count) * each)) {
+        if (count > 4000000)
+            throw std::runtime_error("Invalid model size");
+        for (uint32_t i = 0; i < count; i++) {
+            Vec3 v[4]; // The normal, and the corners.
+            std::memcpy(v, bytes.data() + header + size_t(i) * each, sizeof(v));
+            add(v[0], v[1], v[2], v[3]);
+        }
+        return;
+    }
+    if (!bytes.starts_with("solid"))
+        throw wrong();
+    std::istringstream file(bytes);
+    Vec3 n, corners[4];
+    int filled = 0;
+    for (std::string line, word; std::getline(file, line);) {
+        std::istringstream words(line);
+        auto numbers = [&] {
+            Vec3 v;
+            if (!(words >> v.x >> v.y >> v.z))
+                throw wrong();
+            return v;
+        };
+        if (!(words >> word))
+            continue;
+        if (word == "facet") {
+            n = {}, filled = 0;
+            if (words >> word && word == "normal")
+                n = numbers();
+        } else if (word == "vertex" && filled < 4)
+            corners[filled++] = numbers();
+        else if (word == "endfacet") {
+            if (filled < 3)
+                throw wrong();
+            add(n, corners[0], corners[1], corners[2]);
+            if (filled == 4)
+                add(n, corners[0], corners[2], corners[3]);
+        }
+    }
+}
 static std::vector<LitVertex> makeModel(const std::string& path) {
     std::vector<LitVertex> out;
     if (path.find('#') != path.npos) {
@@ -389,6 +451,13 @@ static std::vector<LitVertex> makeModel(const std::string& path) {
                   {{0, 1, 2, 3}, {3, 2, 5, 4}, {0, 1, 5, 4}, {0, 3, 4}, {1, 2, 5}});
     } else if (path.ends_with(".png") || path.ends_with(".PNG")) {
         blocks(out, path);
+    } else if (extensionOf(path) == ".stl") {
+        readStl(out, readFile(path), path);
+        float size = 0; // The file does not have its unit. Programs for 3D printers write millimeters.
+        for (auto& v : out)
+            size = std::max({size, std::abs(v.pos.x), std::abs(v.pos.y), std::abs(v.pos.z)});
+        for (auto& v : out)
+            v.pos = size > 10 ? v.pos * .001f : v.pos;
     } else {
         tinyobj::ObjReader reader;
         if (!reader.ParseFromString(readFile(path), ""))
@@ -2090,7 +2159,7 @@ void refreshPrefabs(Level& level, bool keepMissing) {
 Level previewLevel(const std::filesystem::path& file) {
     auto ext = extensionOf(file);
     Level level;
-    if (ext == ".obj") {
+    if (ext == ".obj" || ext == ".stl") {
         Object o;
         o.model = file.string();
         level.objects.push_back(o);

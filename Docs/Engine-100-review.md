@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 21 copied, 3 design only, 32 open, 44 skipped.
+**Now.** 22 copied, 3 design only, 31 open, 44 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -61,7 +61,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 49 | [Garden](https://github.com/cfnptr/garden) | `f4c1b528cd` | Open |
 | 50 | [MoerEngine](https://github.com/NJUCG/MoerEngine) | `ff9cb79a79` | Open |
 | 51 | [Echo Engine](https://github.com/timi-liuliang/echo) | `ad6a6bcd5a` | Design only |
-| 52 | [StereoKit](https://github.com/StereoKit/StereoKit) | `422752b4b2` | Open |
+| 52 | [StereoKit](https://github.com/StereoKit/StereoKit) | `422752b4b2` | Copied, changed |
 | 53 | [olcPixelGameEngine](https://github.com/OneLoneCoder/olcPixelGameEngine) | `257469ce0e` | Copied, changed |
 | 54 | [LÖVE](https://github.com/love2d/love) | `cd273035e9` | Skipped |
 | 55 | [Fling Engine](https://github.com/flingengine/FlingEngine) | `aacc9cbe19` | Open |
@@ -779,11 +779,23 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Test.** `HostTests` `quick`: key, click and move between two frames. It failed before the change and passes now.
 
+**Commits.** `722c84b`
+
 ### 52 · StereoKit
 
 [StereoKit/StereoKit](https://github.com/StereoKit/StereoKit/tree/422752b4b2ec02b2933ae7959acb687b71f17f20) at `422752b4b2ec02b2933ae7959acb687b71f17f20`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** MIT, (c) 2019 Nick Klingensmith. The file has the same notice.
+
+**Read.** `StereoKitC/asset_types/model_stl.cpp`, `model_ply.cpp`, `StereoKitC/systems/input_keyboard.cpp`, `StereoKitC/platforms/win32.cpp`, `platform_common_win.cpp`, `StereoKitC/color.cpp`, `StereoKit/Util/Gradient.cs`.
+
+**Taken.** The import of STL, text and binary, as `readStl`. AQUA had no way to open files from CAD programs and for 3D printing.
+
+**Left out.** PLY: rare for games. Gradients: AQUA has none, and no value in it takes one yet. The smooth way to read STL: faces of CAD models look right with flat ones.
+
+**Test.** `FeatureTests` `stlFiles`: the same shape as text and binary, upright, not mirrored, with its size, and a file that is cut off.
 
 ### 53 · olcPixelGameEngine
 

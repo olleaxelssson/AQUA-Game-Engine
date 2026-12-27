@@ -450,7 +450,7 @@
             effectFile.change(), p.start = Start(start);
         check.mark("effect start");
         if (p.start == Start::Model)
-            effectFileField("Model", p.model, ".obj.glb.gltf.fbx", false);
+            effectFileField("Model", p.model, ".obj.stl.glb.gltf.fbx", false);
         auto shows = [&](std::string_view n) {
             if (n == "delay" || n == "seconds")
                 return p.parent < 0 && (n == "delay" || p.rate > 0);

@@ -99,7 +99,7 @@ const char* levels = "Engine scene\0*.level\0";
 const char* materials = "Material\0*.material\0";
 const char* physicsFiles = "Physics material\0*.physics\0";
 const char* prefabs = "Prefab\0*.prefab\0";
-const char* models = "Models (OBJ, glTF, GLB, FBX) and maps of Tiled\0*.obj;*.gltf;*.glb;*.fbx;*.tmx\0";
+const char* models = "Models (OBJ, STL, glTF, GLB, FBX) and maps of Tiled\0*.obj;*.stl;*.gltf;*.glb;*.fbx;*.tmx\0";
 const char* images = "Texture\0*.png;*.jpg;*.jpeg;*.bmp;*.tga;*.ppm\0";
 const char* soundFiles = "Sound\0*.wav;*.ogg;*.mp3;*.m4a;*.flac\0";
 const char* environments = "Equirectangular environment\0*.hdr;*.png;*.jpg;*.jpeg;*.bmp;*.tga;*.ppm\0";
@@ -908,7 +908,7 @@ struct Studio : host::App {
             int first = appendObjects(next, std::move(map.objects));
             replace(std::move(next), first);
             message = "Imported " + fs::path(path).filename().string() + map.left;
-        } else if (ext == ".obj")
+        } else if (ext == ".obj" || ext == ".stl")
             add(path);
         else if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp" || ext == ".tga" || ext == ".ppm") {
             if (level.plane != Plane::None)
@@ -1512,7 +1512,7 @@ struct Studio : host::App {
     // Folders and supported files below the working folder. Double click imports; drag onto the view or a
     // texture slot.
     static const char* assetKind(const std::string& ext) {
-        if (ext == ".obj" || ext == ".gltf" || ext == ".glb" || ext == ".fbx")
+        if (ext == ".obj" || ext == ".stl" || ext == ".gltf" || ext == ".glb" || ext == ".fbx")
             return "model";
         if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp" || ext == ".tga" || ext == ".ppm")
             return "image";

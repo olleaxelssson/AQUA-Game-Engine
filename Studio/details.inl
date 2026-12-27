@@ -78,13 +78,13 @@
                                 ui::Selectable(fs::path(other.model).filename().string().c_str(), model == other.model))
                                 model = other.model;
                         if (ui::Selectable("Choose a file..."))
-                            if (auto file = pickFile("Model\0*.obj\0"); !file.empty())
+                            if (auto file = pickFile("Model\0*.obj;*.stl\0"); !file.empty())
                                 model = file;
                         ui::EndCombo();
                     }
-                    ui::SetItemTooltip("Or drop an .obj file from Content here");
+                    ui::SetItemTooltip("Or drop an .obj or .stl file from Content here");
                     if (ui::BeginDragDropTarget()) {
-                        if (auto asset = droppedAsset(true); asset && extension(*asset) == ".obj")
+                        if (auto asset = droppedAsset(true); asset && (extension(*asset) == ".obj" || extension(*asset) == ".stl"))
                             model = *asset;
                         ui::EndDragDropTarget();
                     }

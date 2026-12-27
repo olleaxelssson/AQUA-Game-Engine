@@ -55,7 +55,7 @@ std::string readText(const fs::path& file) {
 }
 std::string assetFolder(const std::filesystem::path& file) {
     auto ext = extensionOf(file);
-    for (auto [type, exts] : {std::pair{"Models", ".obj .gltf .glb .fbx .bin"}, {"Textures", ".png .jpg .jpeg .tga .bmp .ppm .hdr"},
+    for (auto [type, exts] : {std::pair{"Models", ".obj .stl .gltf .glb .fbx .bin"}, {"Textures", ".png .jpg .jpeg .tga .bmp .ppm .hdr"},
                               {"Materials", ".material .physics"}, {"Prefabs", ".prefab"}, {"Audio", ".wav .ogg .mp3 .m4a .flac"}, {"Levels", ".level"}})
         if (!ext.empty() && (std::string(" ") + exts + " ").find(" " + ext + " ") != std::string::npos)
             return type;

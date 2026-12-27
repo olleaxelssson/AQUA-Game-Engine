@@ -4609,6 +4609,33 @@ static void searching() {
     const int scores[]{200, 190, 20, 8};
     CHECK(searchCut(scores) == 30 && searchCut({}) == 0 && searchCut(std::array{8}) == 8)
 }
+static void stlFiles() {
+    const auto root = freshFolder("stl");
+    // One side of a roof, seen from above. Z is up in the file.
+    write(root / "words.stl", "solid roof\n facet normal 0 0 1\n  outer loop\n   vertex 0 0 5\n   vertex 2 0 5\n   vertex 0 1 5e0\n  endloop\n endfacet\nendsolid\n");
+    const auto seen = readModel((root / "words.stl").string());
+    CHECK(seen.size() == 3 && near(seen[0].pos, {0, 5, 0}) && near(seen[1].pos, {0, 5, 1}) && near(seen[2].pos, {2, 5, 0}) && near(seen[0].normal, {0, 1, 0}))
+    CHECK(near(unit(cross(seen[1].pos - seen[0].pos, seen[2].pos - seen[0].pos)), {0, 1, 0})) // The front is up too.
+    const auto binary = [](std::string title, uint32_t count, std::vector<float> numbers, size_t less = 0) {
+        title.resize(80);
+        title.append(reinterpret_cast<const char*>(&count), 4).append(reinterpret_cast<const char*>(numbers.data()), numbers.size() * 4).append(2, 0);
+        return title.substr(0, title.size() - less);
+    };
+    const std::vector<float> roof{0, 0, 0, 0, 0, 5, 2, 0, 5, 0, 1, 5}; // Without a normal.
+    for (auto title : {"made by a printer", "solid but binary"}) {
+        write(root / "bytes.stl", binary(title, 1, roof)), fs::last_write_time(root / "bytes.stl", fs::file_time_type::clock::now() + std::chrono::seconds(title[0]));
+        const auto same = readModel((root / "bytes.stl").string());
+        CHECK(same.size() == 3 && near(same[2].pos, seen[2].pos) && near(same[0].normal, {0, 1, 0}))
+    }
+    write(root / "print.stl", "solid\nfacet normal 0 0 1\nvertex 0 0 0\nvertex 50 0 0\nvertex 0 20 0\nendfacet\n");
+    CHECK(near(readModel((root / "print.stl").string())[2].pos, {.05f, 0, 0}, 1e-5f)) // Millimeters.
+    for (auto [name, bytes] : {std::pair{"short.stl", binary("cut", 1, roof, 1)}, {"many.stl", binary("many", 4000000000u, roof)}, {"empty.stl", std::string()}, {"none.stl", std::string("solid x\nendsolid\n")},
+                               {"two.stl", std::string("solid\nfacet normal 0 0 1\nvertex 0 0 0\nvertex 1 0 0\nendfacet\n")}, {"letters.stl", std::string("solid\nfacet normal 0 0 1\nvertex a b c\n")}}) {
+        write(root / name, bytes);
+        CHECK(rejects([&] { readModel((root / name).string()); }))
+    }
+    CHECK(previewLevel(root / "words.stl").objects.size() == 1 && assetFolder("a.STL") == "Models")
+}
 static void sums() {
     auto is = [](const char* text, double want) {
         const auto got = calculate(text);
@@ -4629,7 +4656,7 @@ int main(int argc, char** argv) { // The assets, then the names of the tests to 
         {"waterClothAndWheels", waterClothAndWheels}, {"viewsAndLooks", viewsAndLooks}, {"physicsMaterials", physicsMaterials},
         {"detailGroups", detailGroups}, {"particles", particles}, {"configurableJoints", configurableJoints}, {"ragdoll", [&] { ragdoll(assets); }},
         {"screens", screens}, {"speech", speech}, {"navigation", navigation}, {"leaps", leaps}, {"timeTrial", timeTrial}, {"brains", brains}, {"together", together}, {"scatters", scatters},
-        {"sums", sums}, {"searching", searching}, {"cameras", cameras}, {"movies", movies}, {"fields", fields}, {"matches", matches}, {"matchFar", matchFar}, {"stories", stories}, {"words", words}, {"growth", growth},
+        {"stlFiles", stlFiles}, {"sums", sums}, {"searching", searching}, {"cameras", cameras}, {"movies", movies}, {"fields", fields}, {"matches", matches}, {"matchFar", matchFar}, {"stories", stories}, {"words", words}, {"growth", growth},
         {"bones", bones}, {"movingParts", movingParts}, {"flatLevels", flatLevels}, {"drawnBodies", drawnBodies}, {"swings", swings}, {"tiledMaps", tiledMaps}, {"flatGames", [&] { flatGames(assets); }},
         {"inspection", inspection}, {"variables", variables}, {"solidParts", solidParts}, {"handShapes", handShapes}, {"voxels", voxels}, {"followers", [&] { followers(assets); }}});
 }
