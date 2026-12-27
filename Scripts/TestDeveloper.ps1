@@ -111,8 +111,8 @@ if($from -lt 0){throw 'The brush planted nothing'}
 $planted=[int]($lines[$from+1] -split ' ')[2]
 if($planted -lt 5 -or $planted -gt 60){throw "The brush planted $planted plants"}
 Remove-Item $level
-Invoke-Aqua land -Commands 'terrain 64 100','hills 3 20 40','slopes','layer 1 Runtime/assets/grid.ppm 6','meet .5','vary 1 1','sculpt flatten 0 0 14 1 9','sculpt paint 0 0 10 1 2','plants copper 4 .5 1 5 300 .2','plant 1 0 0 200 2','unplant all 0 0 15','save','plants terrain'
-Assert-File $log 'Added terrain','Made hills','Painted by slope','Layer 1 uses','Terrain height 9\.00','Plant 1 is copper','Planted ','Removed ','cannot be its own plant'
+Invoke-Aqua land -Commands 'terrain 64 100','hills 3 20 40','slump 50 20','slopes','layer 1 Runtime/assets/grid.ppm 6','meet .5','vary 1 1','sculpt flatten 0 0 14 1 9','sculpt paint 0 0 10 1 2','plants copper 4 .5 1 5 300 .2','plant 1 0 0 200 2','unplant all 0 0 15','save','plants terrain'
+Assert-File $log 'Added terrain','Made hills','The soil slid','Painted by slope','Layer 1 uses','Terrain height 9\.00','Plant 1 is copper','Planted ','Removed ','cannot be its own plant'
 # Solid plants, the texture of a layer, how the layers meet, and which of them hide their repeats.
 Assert-File $level '^TRUNKS 1$','^\d+ 0 0\.2','Runtime/assets/grid\.ppm" 6 ','^BLENDS 1$','^\d+ 1 0 0 0$'
 Invoke-Aqua heavy -Commands 'select terrain','body dynamic'

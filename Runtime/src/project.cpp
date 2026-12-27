@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <chrono>
 #include <fstream>
+#include <set>
 #include <sstream>
 #include <iomanip>
 #include <stdexcept>
@@ -385,6 +386,12 @@ static void writeLicenses(const fs::path& libraries, const fs::path& file) {
             throw std::runtime_error("No license file " + (libraries / path).string());
         out << "\n\n==== " << name << " ====\n\n" << in.rdbuf();
     }
+    // Other engines with parts in this one, see Docs/Borrowed-code.md. Each file is LICENSE-<name>.txt.
+    std::set<fs::path> engines;
+    for (auto& e : fs::directory_iterator(libraries / "Engines"))
+        engines.insert(e.path());
+    for (auto& path : engines)
+        out << "\n\n==== " << path.stem().string().substr(8) << " (parts of) ====\n\n" << readFile(path);
 }
 // The level and all that its exits and regions lead to, with new names. file: its own, or empty.
 std::vector<std::pair<std::string, Level>> levelsFrom(Level level, const fs::path& file, const std::string& first, const std::string& others, const fs::path& fresh) {

@@ -11,6 +11,7 @@
     uint32_t plantSeed = 1; // Each planting gets another one.
     float newSize = 128, hillTop = 14, hillWidth = 50, pictureTop = 60;
     int rainDrops = 100000;
+    float restAngle = 35;
     std::optional<Level> strokeStart; // Set while the button is down on a terrain.
     const Terrain* selectedTerrain() const { return level.objects.empty() ? nullptr : level.objects.at(selected).terrain.get(); }
     void addTerrain(int cells, float size) {
@@ -533,6 +534,11 @@
                         attempt([&] { editTerrain([&](Terrain& next) { next.erode(rainDrops, plantSeed++); }); });
                     check.mark("terrain rain");
                     ui::SetItemTooltip("Water carries soil down: it cuts valleys and fills flat ground below them. Again: more of it.");
+                    slider("##rest", &restAngle, 5, 80, "Steepest  %.0f degrees", ImGuiSliderFlags_AlwaysClamp);
+                    if (ui::Button("Let it slide"))
+                        attempt([&] { editTerrain([&](Terrain& next) { next.slump(50, restAngle); }); });
+                    check.mark("terrain slide");
+                    ui::SetItemTooltip("Soil on slopes steeper than this slides down and gathers below. Loose sand rests at about 34 degrees. Again: more of it.");
                 }
                 if (section("Make hills", true)) {
                     field("Seed");

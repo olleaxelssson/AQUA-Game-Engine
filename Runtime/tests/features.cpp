@@ -3304,6 +3304,29 @@ static void paths() {
     auto again = t;
     again.erode(25000, 1);
     CHECK(again.heights == rough.heights)
+
+    // A pillar becomes a heap: no slope is steeper than asked, and no soil is lost.
+    Terrain heap(64, 64);
+    for (int z = 28; z <= 36; z++)
+        for (int x = 28; x <= 36; x++)
+            heap.heights[size_t(z * 65 + x)] = 12;
+    auto sum = [](const Terrain& of) { double all = 0; for (float h : of.heights) all += h; return all; };
+    auto steepest = [](const Terrain& of) {
+        float worst = 0;
+        for (int z = 0; z <= of.cells; z++)
+            for (int x = 0; x < of.cells; x++)
+                worst = std::max({worst, std::abs(of.heights[size_t(z * 65 + x)] - of.heights[size_t(z * 65 + x + 1)]), std::abs(of.heights[size_t(x * 65 + z)] - of.heights[size_t((x + 1) * 65 + z)])});
+        return worst;
+    };
+    const auto pillar = heap;
+    heap.slump(1000, 45);
+    heap.validate();
+    std::cout << "Slope " << steepest(pillar) << " became " << steepest(heap) << "\n";
+    CHECK(steepest(pillar) == 12 && steepest(heap) < 1.05f && std::abs(sum(heap) - sum(pillar)) < .01 * sum(pillar))
+    CHECK(heap.heights[32 * 65 + 24] > 1 && std::abs(heap.heights[32 * 65 + 24] - heap.heights[32 * 65 + 40]) < .001f) // The same on both sides.
+    auto gentle = heap;
+    gentle.slump(50, 60);
+    CHECK(gentle.heights == heap.heights && rejects([&] { gentle.slump(1, 90); }))
 }
 static void brains() {
     // The file: what is written comes back, and wrong ones say why.

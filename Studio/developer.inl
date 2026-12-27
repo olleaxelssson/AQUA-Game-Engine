@@ -1601,6 +1601,14 @@
                           editTerrain([&](Terrain& t) { t.erode(int(drops), uint32_t(seed)); });
                           print("It rained");
                       }};
+        c["slump"] = {"slump <passes> <degrees>", "Let soil slide down slopes of the terrain that are steeper than this", 2, [this, editing](Words a) {
+                          editing();
+                          const float passes = number(a[0]), degrees = number(a[1]);
+                          if (!(passes >= 0 && passes <= 1000))
+                              throw std::runtime_error("Use 0 to 1000 passes");
+                          editTerrain([&](Terrain& t) { t.slump(int(passes), degrees); });
+                          print("The soil slid");
+                      }};
         c["level_ground"] = {"level_ground", "Bring the terrain to the height of the selected Road", 0, [this, editing](Words) {
                                  editing();
                                  print("Changed {} terrains", levelRoad());

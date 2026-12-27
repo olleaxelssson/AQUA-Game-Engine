@@ -65,6 +65,8 @@ struct Terrain {
     void fromImage(const std::string& file, float top);
     // Rain that carries soil down: valleys, gullies and flat ground below them. 100000 drops change a field of 128 cells clearly.
     void erode(int drops, uint32_t seed);
+    // Soil on slopes steeper than this slides down, a little in each pass. It moves soil and takes none away.
+    void slump(int passes, float degrees);
     // Replaces the heights with rolling hills from noise. width is the size of the largest hills in meters.
     void hills(uint32_t seed, float height, float width);
     void paintBySlope(); // Rock on steep ground, earth below it, sand in the lowest places, grass elsewhere.

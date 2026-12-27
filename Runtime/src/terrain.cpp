@@ -446,6 +446,56 @@ void Terrain::erode(int drops, uint32_t seed) {
     for (float& h : heights)
         h = std::clamp(h, -highest, highest);
 }
+// From Doriax, TerrainErosion::thermal, MIT, (c) Eduardo Doria and contributors. See Docs/Borrowed-code.md.
+void Terrain::slump(int passes, float degrees) {
+    if (passes < 0 || passes > 1000 || !(degrees >= 1 && degrees <= 89))
+        throw std::invalid_argument("Use 0 to 1000 passes and a slope from 1 to 89 degrees");
+    const int width = cells + 1;
+    const float limit = std::tan(degrees * 3.14159265f / 180) * size / float(cells), rate = .5f;
+    auto next = heights.flat();
+    auto add = [&](int x, int y, float amount) {
+        float& value = next[size_t(y) * width + x];
+        const float previous = value;
+        value = std::clamp(value + amount, -highest, highest);
+        return value - previous;
+    };
+    for (int pass = 0; pass < passes; pass++) {
+        // Neighbours are read from a copy so the pass doesn't depend on the order of the points.
+        const auto source = next;
+        auto sourceAt = [&](int x, int y) { return source[size_t(y) * width + x]; };
+        bool any = false;
+        for (int y = 0; y < width; y++)
+            for (int x = 0; x < width; x++) {
+                const float current = sourceAt(x, y);
+                const int offsets[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+                float excess[4] = {}, total = 0;
+                for (int n = 0; n < 4; n++) {
+                    const int nx = x + offsets[n][0], ny = y + offsets[n][1];
+                    if (nx < 0 || ny < 0 || nx >= width || ny >= width)
+                        continue;
+                    const float difference = current - sourceAt(nx, ny);
+                    if (difference > limit) {
+                        excess[n] = difference - limit;
+                        total += excess[n];
+                    }
+                }
+                if (total <= 0)
+                    continue;
+                any = true;
+                const float moved = total * .5f * rate;
+                for (int n = 0; n < 4; n++) {
+                    if (excess[n] <= 0)
+                        continue;
+                    const float share = moved * (excess[n] / total);
+                    const float landed = add(x + offsets[n][0], y + offsets[n][1], share);
+                    add(x, y, -landed);
+                }
+            }
+        if (!any)
+            break;
+    }
+    heights = Field<float>(next);
+}
 void Terrain::paintBySlope() {
     float step = size / cells, bottom = extent().first, top = extent().second;
     auto at = [&, from = heights](int x, int z) { return from[size_t(std::clamp(z, 0, cells)) * (cells + 1) + std::clamp(x, 0, cells)]; };

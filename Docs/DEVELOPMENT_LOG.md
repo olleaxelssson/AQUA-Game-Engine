@@ -2,6 +2,14 @@
 
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
+<!-- engines -->
+## 2026-12-27 (175) — Code from 100 engines, outside the roadmap
+
+The best code of 100 open engines that the license permits, one commit for each. See [Engine-100-review.md](Engine-100-review.md) and [Borrowed-code.md](Borrowed-code.md).
+
+- **64 Doriax.** `slump <passes> <degrees>` and **Let it slide** in the Terrain window: soil slides down slopes that are too steep. Copied from `TerrainErosion::thermal`.
+<!-- /engines -->
+
 ## 2026-12-27 (174) — Scripts name their variables once
 
 Step 15 of [ROADMAP.md](ROADMAP.md). See [Components.md](Components.md).

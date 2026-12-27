@@ -53,3 +53,13 @@ Before it, on the same day (log entry 149), single files of the three were read,
 - **CORTAO:** better corners than AQUA's shade, but a set of its own passes and tables. AQUA's shade shares its pass with the contact shadows, so it would be a second system.
 - **Lumix:** its navigation (Recast), terrain, particles, scripts (Evox) and node textures. AQUA has its own of the first three, uses C++ only, and node textures are large work of their own.
 - **Flax, Spartan, xray-16:** all of their own code.
+
+<!-- engines -->
+## From the 100 engines
+
+Asked by Olle on 2026-12-27. What was read of each engine, and what was left out, is in [Engine-100-review.md](Engine-100-review.md). The licenses are in `ThirdParty/Engines` and go with every exported game.
+
+| Engine | Original | In AQUA | Kept | Changed |
+| --- | --- | --- | --- | --- |
+| 64 Doriax `ef9be7ac64`, MIT | [`editor/util/TerrainErosion.cpp` L198-242](https://github.com/doriaxengine/doriax/blob/ef9be7ac64d448f3476195cddecebadaf7e4ecb2/editor/util/TerrainErosion.cpp#L198-L242), and `add` of `HeightField` L42-51 | `Terrain::slump` in `Runtime/src/terrain.cpp` | The excess of each side, the half that moves, the copy that is read, `landed` | Heights in meters and not 0 to 1, an angle, many passes with an early end, the whole field and not the stamp of a brush |
+<!-- /engines -->

@@ -21,7 +21,7 @@ try{
     $made=Get-ChildItem "$root/out/$name","$root/unpacked" -Recurse -File
     foreach($need in "$name.exe",'Licenses.txt','game.level','game.txt','chime.mp3','vcruntime140.dll','msvcp140.dll'){if($made.Name -notcontains $need){throw "The game has no $need"}}
     if(!@($made | Where-Object Extension -eq '.picture').Count){throw 'The game has no prepared pictures'}
-    Assert-File "$root/out/$name/Licenses.txt" 'Morten S\. Mikkelsen','Mikulas Florek','Advanced Micro Devices','2016 MJP','Omar Cornut'
+    Assert-File "$root/out/$name/Licenses.txt" 'Morten S\. Mikkelsen','Mikulas Florek','Advanced Micro Devices','2016 MJP','Omar Cornut','Eduardo Doria'
     if(Test-Path "$root/out/$name/data*" -Exclude data.pack){throw 'The export left its working folder'}
     Assert-File "$root/unpacked/game.level" $null ':[/\\]' # A folder of this computer.
     Move-Item "$root/out/$name" $away

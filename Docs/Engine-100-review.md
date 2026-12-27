@@ -1,0 +1,724 @@
+# Code from 100 engines
+
+Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that makes AQUA better where the license permits it, and commit each integration on its own. The list and the prompt are in the vault (`Projects/Engine/AQUA-100-Claude.md`). The sources, licenses and changes of the code that came in are in [Borrowed-code.md](Borrowed-code.md).
+
+**Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
+
+**Now.** 1 copied, 99 open.
+
+**Next action.** Integrate the batches of the three workers. Each open entry below has no result yet.
+
+| # | Engine | Revision | Status |
+|---|---|---|---|
+| 1 | [ezEngine](https://github.com/ezEngine/ezEngine) | `68df33e579` | Open |
+| 2 | [Crown](https://github.com/crownengine/crown) | `df909afc81` | Open |
+| 3 | [rbfx](https://github.com/rbfx/rbfx) | `90357695bb` | Open |
+| 4 | [Open 3D Engine • Atom](https://github.com/o3de/o3de) | `c72d584e1b` | Open |
+| 5 | [Wicked Engine](https://github.com/turanszkij/WickedEngine) | `f6e2196bf7` | Open |
+| 6 | [OGRE-Next](https://github.com/OGRECave/ogre-next) | `eabd215893` | Open |
+| 7 | [Lumix Engine](https://github.com/nem0/LumixEngine) | `b4490031ca` | Open |
+| 8 | [bgfx](https://github.com/bkaradzic/bgfx) | `9c4e632e52` | Open |
+| 9 | [Panda3D](https://github.com/panda3d/panda3d) | `f6514c6c1d` | Open |
+| 10 | [Urho3D](https://github.com/urho3d/Urho3D) | `e0ce107356` | Open |
+| 11 | [Godot](https://github.com/godotengine/godot) | `1d0a6fe97e` | Open |
+| 12 | [Piccolo](https://github.com/BoomingTech/Piccolo) | `f5053707fe` | Open |
+| 13 | [MxEngine](https://github.com/ASC-Community/MxEngine) | `599eb5f4e5` | Open |
+| 14 | [Overload](https://github.com/Overload-Technologies/Overload) | `26efaa5dc9` | Open |
+| 15 | [Torque 2D](https://github.com/GarageGames/Torque2D) | `72c8891f19` | Open |
+| 16 | [Cocos2d-x](https://github.com/cocos2d/cocos2d-x) | `7a5282a301` | Open |
+| 17 | [Axmol](https://github.com/axmolengine/axmol) | `bed2d3554b` | Open |
+| 18 | [GamePlay3D](https://github.com/gameplay3d/gameplay) | `70c90a49df` | Open |
+| 19 | [Magnum](https://github.com/mosra/magnum) | `b45274c9da` | Open |
+| 20 | [Lumos](https://github.com/jmorton06/Lumos) | `50ac714464` | Open |
+| 21 | [VulkanSceneGraph](https://github.com/vsg-dev/VulkanSceneGraph) | `fc57a20454` | Open |
+| 22 | [OGRE](https://github.com/OGRECave/ogre) | `8801885cae` | Open |
+| 23 | [Acid](https://github.com/EQMG/Acid) | `2ff8adee30` | Open |
+| 24 | [Filament](https://github.com/google/filament) | `e617d5e7de` | Open |
+| 25 | [Torque 3D](https://github.com/TorqueGameEngines/Torque3D) | `f4e8f2a22f` | Open |
+| 26 | [The Forge](https://github.com/ConfettiFX/The-Forge) | `8c368427e8` | Open |
+| 27 | [Diligent Engine](https://github.com/DiligentGraphics/DiligentCore) | `ab0a6e9b75` | Open |
+| 28 | [NVIDIA Donut](https://github.com/NVIDIAGameWorks/Donut) | `6feeeb6614` | Open |
+| 29 | [Microsoft MiniEngine](https://github.com/microsoft/DirectX-Graphics-Samples) | `6cbc15a09b` | Open |
+| 30 | [nCine](https://github.com/nCine/nCine) | `ec524f1691` | Open |
+| 31 | [Atlas Engine](https://github.com/tippesi/Atlas-Engine) | `76e4916e55` | Open |
+| 32 | [Fury3D](https://github.com/sindney/fury3d) | `53fa715dab` | Open |
+| 33 | [Skylicht Engine](https://github.com/skylicht-lab/skylicht-engine) | `6c2631b61b` | Open |
+| 34 | [Hyperion Engine](https://github.com/HyperionGameTech/HyperionEngine) | `7ca241e2a4` | Open |
+| 35 | [Grit Engine](https://github.com/grit-engine/grit-engine) | `772ec99daf` | Open |
+| 36 | [Nazara Engine](https://github.com/NazaraEngine/NazaraEngine) | `fe41fa1f15` | Open |
+| 37 | [Blueshift Engine](https://github.com/PolygonTek/BlueshiftEngine) | `fbc374cbc3` | Open |
+| 38 | [Hork Engine](https://github.com/Hork-Engine/Hork-Source) | `7aafa023cb` | Open |
+| 39 | [Rayne](https://github.com/uberpixel/Rayne) | `d2f3bd6582` | Open |
+| 40 | [RaZ](https://github.com/Razakhel/RaZ) | `a7b66134f3` | Open |
+| 41 | [Isetta Engine](https://github.com/Isetta-Team/Isetta-Engine) | `9f9bd0a278` | Open |
+| 42 | [FlexEngine](https://github.com/ajweeks/FlexEngine) | `03aab46224` | Open |
+| 43 | [FOnline](https://github.com/cvet/fonline) | `f0d5a3da76` | Open |
+| 44 | [XLE](https://github.com/xlgames-inc/XLE) | `69cc4f2aa4` | Open |
+| 45 | [ÖbEngine](https://github.com/ObEngine/ObEngine) | `932ad92df7` | Open |
+| 46 | [Thunder Engine](https://github.com/thunder-engine/thunder) | `5b58859ff6` | Open |
+| 47 | [NcEngine](https://github.com/NcStudios/NcEngine) | `be32e08ae7` | Open |
+| 48 | [Yave](https://github.com/gan74/Yave) | `702171e816` | Open |
+| 49 | [Garden](https://github.com/cfnptr/garden) | `f4c1b528cd` | Open |
+| 50 | [MoerEngine](https://github.com/NJUCG/MoerEngine) | `ff9cb79a79` | Open |
+| 51 | [Echo Engine](https://github.com/timi-liuliang/echo) | `ad6a6bcd5a` | Open |
+| 52 | [StereoKit](https://github.com/StereoKit/StereoKit) | `422752b4b2` | Open |
+| 53 | [olcPixelGameEngine](https://github.com/OneLoneCoder/olcPixelGameEngine) | `257469ce0e` | Open |
+| 54 | [LÖVE](https://github.com/love2d/love) | `cd273035e9` | Open |
+| 55 | [Fling Engine](https://github.com/flingengine/FlingEngine) | `aacc9cbe19` | Open |
+| 56 | [Supernova Engine](https://github.com/skaarj1989/SupernovaEngine) | `ed04baf18e` | Open |
+| 57 | [RavEngine](https://github.com/RavEngine/RavEngine) | `f5853bcb50` | Open |
+| 58 | [Pragma](https://github.com/Silverlan/pragma) | `5f6ba22452` | Open |
+| 59 | [Oxylus](https://github.com/oxylusengine/Oxylus) | `a422ecb7c4` | Open |
+| 60 | [Viry3D](https://github.com/stackos/Viry3D) | `a57638c4b8` | Open |
+| 61 | [Radium Engine](https://github.com/STORM-IRIT/Radium-Engine) | `90a82818d2` | Open |
+| 62 | [pmtech](https://github.com/polymonster/pmtech) | `1c4d681083` | Open |
+| 63 | [EveryRay](https://github.com/steaklive/EveryRay-Rendering-Engine) | `6b18366c57` | Open |
+| 64 | [Doriax](https://github.com/doriaxengine/doriax) | `ef9be7ac64` | Copied, changed |
+| 65 | [Intel OSPRay](https://github.com/RenderKit/ospray) | `a74e267013` | Open |
+| 66 | [Simple Software Graphics Engine](https://github.com/Angelo1211/SoftwareRenderer) | `72413c7de8` | Open |
+| 67 | [Hybrid Rendering Engine](https://github.com/Angelo1211/HybridRenderingEngine) | `67a03045e7` | Open |
+| 68 | [pbrt-v4](https://github.com/mmp/pbrt-v4) | `b606ad9939` | Open |
+| 69 | [Mitsuba 3](https://github.com/mitsuba-renderer/mitsuba3) | `a000d03bd0` | Open |
+| 70 | [Intrinsic](https://github.com/begla/Intrinsic) | `bbe988993d` | Open |
+| 71 | [Cycles](https://github.com/blender/cycles) | `7c48cb71e9` | Open |
+| 72 | [appleseed](https://github.com/appleseedhq/appleseed) | `c4ba82893f` | Open |
+| 73 | [LuxCoreRender](https://github.com/luxcorerender/LuxCore) | `e4d5ba5d79` | Open |
+| 74 | [RealEngine](https://github.com/zhaijialong/RealEngine) | `f0d2d6aa64` | Open |
+| 75 | [Razix](https://github.com/Pikachuxxxx/Razix) | `c25c028814` | Open |
+| 76 | [Vulkanizer](https://github.com/milkru/vulkanizer) | `a71d60aed9` | Open |
+| 77 | [Skia](https://github.com/google/skia) | `26927bacbb` | Open |
+| 78 | [ThorVG](https://github.com/thorvg/thorvg) | `e035986caf` | Open |
+| 79 | [Solar2D](https://github.com/coronalabs/corona) | `46c564b598` | Open |
+| 80 | [Simple Render Engine](https://github.com/mortennobel/SimpleRenderEngine) | `fb00a04cb3` | Open |
+| 81 | [Lugdunum](https://github.com/Lugdunum3D/Lugdunum) | `f40d85998b` | Open |
+| 82 | [Drag[en]gine](https://github.com/LordOfDragons/dragengine) | `1e03e147e0` | Open |
+| 83 | [3dzavr](https://github.com/vectozavr/3dzavr) | `04cb1e438a` | Open |
+| 84 | [ScrapEngine](https://github.com/ScrappyCocco/ScrapEngine) | `719c7f5379` | Open |
+| 85 | [Era Engine](https://github.com/EldarMuradau/EraEngine) | `1feb1eb534` | Open |
+| 86 | [o2 Engine](https://github.com/o2-engine/o2) | `42e2f90709` | Open |
+| 87 | [Little Engine Vulkan](https://github.com/karnkaul/LittleEngineVk) | `518eab7d3f` | Open |
+| 88 | [Crystal Engine](https://github.com/neilmewada/CrystalEngine) | `5744440c8a` | Open |
+| 89 | [Flameberry Engine](https://github.com/flameberry/FlameberryEngine) | `00b9563cf6` | Open |
+| 90 | [Scion2D](https://github.com/dwjclark11/Scion2D) | `40596918d5` | Open |
+| 91 | [Termina](https://github.com/AmelieHeinrich/Termina) | `c3b9efec94` | Open |
+| 92 | [StarEngine](https://github.com/StarEngine/engine) | `c8ede28ac6` | Open |
+| 93 | [IceShard Engine](https://github.com/iceshard-engine/engine) | `7586d224a3` | Open |
+| 94 | [Gsage](https://github.com/gsage/engine) | `d1492700d6` | Open |
+| 95 | [Octave](https://github.com/mholtkamp/octave) | `3a9b562e74` | Open |
+| 96 | [Arcane Engine](https://github.com/Ershany/Arcane-Engine) | `f407b47923` | Open |
+| 97 | [Explosion Engine](https://github.com/ExplosionEngine/Explosion) | `23cb10847d` | Open |
+| 98 | [Eagle](https://github.com/IceLuna/Eagle) | `159c91a32b` | Open |
+| 99 | [GlistEngine](https://github.com/GlistEngine/GlistEngine) | `437d9c090d` | Open |
+| 100 | [ETEngine](https://github.com/Illation/ETEngine) | `8a51e77a59` | Open |
+
+## The entries
+
+### 1 · ezEngine
+
+[ezEngine/ezEngine](https://github.com/ezEngine/ezEngine/tree/68df33e57949e9fe0a83716d01674750f0012787) at `68df33e57949e9fe0a83716d01674750f0012787`.
+
+**Status.** Open. Not reviewed yet.
+
+### 2 · Crown
+
+[crownengine/crown](https://github.com/crownengine/crown/tree/df909afc81c249c380ae4846f44c82aca140590c) at `df909afc81c249c380ae4846f44c82aca140590c`.
+
+**Status.** Open. Not reviewed yet.
+
+### 3 · rbfx
+
+[rbfx/rbfx](https://github.com/rbfx/rbfx/tree/90357695bb54a56933b7fee388398103e18e666d) at `90357695bb54a56933b7fee388398103e18e666d`.
+
+**Status.** Open. Not reviewed yet.
+
+### 4 · Open 3D Engine • Atom
+
+[o3de/o3de](https://github.com/o3de/o3de/tree/c72d584e1bf0124cbaa91a8604c72a88fcfdd2fa) at `c72d584e1bf0124cbaa91a8604c72a88fcfdd2fa`.
+
+**Status.** Open. Not reviewed yet.
+
+### 5 · Wicked Engine
+
+[turanszkij/WickedEngine](https://github.com/turanszkij/WickedEngine/tree/f6e2196bf7c28adfbc812c62cede17a019c0125b) at `f6e2196bf7c28adfbc812c62cede17a019c0125b`.
+
+**Status.** Open. Not reviewed yet.
+
+### 6 · OGRE-Next
+
+[OGRECave/ogre-next](https://github.com/OGRECave/ogre-next/tree/eabd215893a091d8e5ae5203aea1af4b8f9991a9) at `eabd215893a091d8e5ae5203aea1af4b8f9991a9`.
+
+**Status.** Open. Not reviewed yet.
+
+### 7 · Lumix Engine
+
+[nem0/LumixEngine](https://github.com/nem0/LumixEngine/tree/b4490031ca9b5e39463a2d86599fec187c60eaff) at `b4490031ca9b5e39463a2d86599fec187c60eaff`.
+
+**Status.** Open. Not reviewed yet.
+
+### 8 · bgfx
+
+[bkaradzic/bgfx](https://github.com/bkaradzic/bgfx/tree/9c4e632e52d4b6691807b917c790f43a7a362e6e) at `9c4e632e52d4b6691807b917c790f43a7a362e6e`.
+
+**Status.** Open. Not reviewed yet.
+
+### 9 · Panda3D
+
+[panda3d/panda3d](https://github.com/panda3d/panda3d/tree/f6514c6c1d74ed12f1bd7549ae35498263a94aaf) at `f6514c6c1d74ed12f1bd7549ae35498263a94aaf`.
+
+**Status.** Open. Not reviewed yet.
+
+### 10 · Urho3D
+
+[urho3d/Urho3D](https://github.com/urho3d/Urho3D/tree/e0ce107356b255bf2e24d94a41d00b512b9ce633) at `e0ce107356b255bf2e24d94a41d00b512b9ce633`.
+
+**Status.** Open. Not reviewed yet.
+
+### 11 · Godot
+
+[godotengine/godot](https://github.com/godotengine/godot/tree/1d0a6fe97e8e19781f4915dafa6f745f795ce73e) at `1d0a6fe97e8e19781f4915dafa6f745f795ce73e`.
+
+**Status.** Open. Not reviewed yet.
+
+### 12 · Piccolo
+
+[BoomingTech/Piccolo](https://github.com/BoomingTech/Piccolo/tree/f5053707fed4d3f94d270a436fb0d3a8ae54e3e5) at `f5053707fed4d3f94d270a436fb0d3a8ae54e3e5`.
+
+**Status.** Open. Not reviewed yet.
+
+### 13 · MxEngine
+
+[ASC-Community/MxEngine](https://github.com/ASC-Community/MxEngine/tree/599eb5f4e55c5039a04ff5fe548bfc8d43a3d58a) at `599eb5f4e55c5039a04ff5fe548bfc8d43a3d58a`.
+
+**Status.** Open. Not reviewed yet.
+
+### 14 · Overload
+
+[Overload-Technologies/Overload](https://github.com/Overload-Technologies/Overload/tree/26efaa5dc92b09195913edb4a2cb0e3cb8783f59) at `26efaa5dc92b09195913edb4a2cb0e3cb8783f59`.
+
+**Status.** Open. Not reviewed yet.
+
+### 15 · Torque 2D
+
+[GarageGames/Torque2D](https://github.com/GarageGames/Torque2D/tree/72c8891f192b44d58a8bd5ec2b293a3b48a818f4) at `72c8891f192b44d58a8bd5ec2b293a3b48a818f4`.
+
+**Status.** Open. Not reviewed yet.
+
+### 16 · Cocos2d-x
+
+[cocos2d/cocos2d-x](https://github.com/cocos2d/cocos2d-x/tree/7a5282a301a13e467bdcc3466d3cd3883862aadf) at `7a5282a301a13e467bdcc3466d3cd3883862aadf`.
+
+**Status.** Open. Not reviewed yet.
+
+### 17 · Axmol
+
+[axmolengine/axmol](https://github.com/axmolengine/axmol/tree/bed2d3554b3f74a2d77bda00aad9902c14529bb7) at `bed2d3554b3f74a2d77bda00aad9902c14529bb7`.
+
+**Status.** Open. Not reviewed yet.
+
+### 18 · GamePlay3D
+
+[gameplay3d/gameplay](https://github.com/gameplay3d/gameplay/tree/70c90a49dffda3b287487d261ada9c7f889c8eb0) at `70c90a49dffda3b287487d261ada9c7f889c8eb0`.
+
+**Status.** Open. Not reviewed yet.
+
+### 19 · Magnum
+
+[mosra/magnum](https://github.com/mosra/magnum/tree/b45274c9da47bd549e24146731fdadd69a700fa0) at `b45274c9da47bd549e24146731fdadd69a700fa0`.
+
+**Status.** Open. Not reviewed yet.
+
+### 20 · Lumos
+
+[jmorton06/Lumos](https://github.com/jmorton06/Lumos/tree/50ac714464ee0576a6b741c31ac607231edc5a2c) at `50ac714464ee0576a6b741c31ac607231edc5a2c`.
+
+**Status.** Open. Not reviewed yet.
+
+### 21 · VulkanSceneGraph
+
+[vsg-dev/VulkanSceneGraph](https://github.com/vsg-dev/VulkanSceneGraph/tree/fc57a20454e597cb254e2b2a978c4b1a12575806) at `fc57a20454e597cb254e2b2a978c4b1a12575806`.
+
+**Status.** Open. Not reviewed yet.
+
+### 22 · OGRE
+
+[OGRECave/ogre](https://github.com/OGRECave/ogre/tree/8801885caec9b48614ef6d35b3df042c93d08019) at `8801885caec9b48614ef6d35b3df042c93d08019`.
+
+**Status.** Open. Not reviewed yet.
+
+### 23 · Acid
+
+[EQMG/Acid](https://github.com/EQMG/Acid/tree/2ff8adee30cfb571d27a1d937689608ccea12734) at `2ff8adee30cfb571d27a1d937689608ccea12734`.
+
+**Status.** Open. Not reviewed yet.
+
+### 24 · Filament
+
+[google/filament](https://github.com/google/filament/tree/e617d5e7de692885c60b940c521f4a9c4eb25e39) at `e617d5e7de692885c60b940c521f4a9c4eb25e39`.
+
+**Status.** Open. Not reviewed yet.
+
+### 25 · Torque 3D
+
+[TorqueGameEngines/Torque3D](https://github.com/TorqueGameEngines/Torque3D/tree/f4e8f2a22f764c444afc74535b36ebec672faf80) at `f4e8f2a22f764c444afc74535b36ebec672faf80`.
+
+**Status.** Open. Not reviewed yet.
+
+### 26 · The Forge
+
+[ConfettiFX/The-Forge](https://github.com/ConfettiFX/The-Forge/tree/8c368427e83831b380bfd75a785f8a9d01d81e03) at `8c368427e83831b380bfd75a785f8a9d01d81e03`.
+
+**Status.** Open. Not reviewed yet.
+
+### 27 · Diligent Engine
+
+[DiligentGraphics/DiligentCore](https://github.com/DiligentGraphics/DiligentCore/tree/ab0a6e9b75b36e63bda103871cd5e983701ddd38) at `ab0a6e9b75b36e63bda103871cd5e983701ddd38`.
+
+**Status.** Open. Not reviewed yet.
+
+### 28 · NVIDIA Donut
+
+[NVIDIAGameWorks/Donut](https://github.com/NVIDIAGameWorks/Donut/tree/6feeeb6614e82397e0386b8c205bd6cb86ba67b4) at `6feeeb6614e82397e0386b8c205bd6cb86ba67b4`.
+
+**Status.** Open. Not reviewed yet.
+
+### 29 · Microsoft MiniEngine
+
+[microsoft/DirectX-Graphics-Samples](https://github.com/microsoft/DirectX-Graphics-Samples/tree/6cbc15a09be3cfda26a02791e9f9321ba5e62b4e) at `6cbc15a09be3cfda26a02791e9f9321ba5e62b4e`.
+
+**Status.** Open. Not reviewed yet.
+
+### 30 · nCine
+
+[nCine/nCine](https://github.com/nCine/nCine/tree/ec524f1691a4eba9f01ac143a39c4851a57aa847) at `ec524f1691a4eba9f01ac143a39c4851a57aa847`.
+
+**Status.** Open. Not reviewed yet.
+
+### 31 · Atlas Engine
+
+[tippesi/Atlas-Engine](https://github.com/tippesi/Atlas-Engine/tree/76e4916e55706c0f6eac971d17d65bd8feacf70e) at `76e4916e55706c0f6eac971d17d65bd8feacf70e`.
+
+**Status.** Open. Not reviewed yet.
+
+### 32 · Fury3D
+
+[sindney/fury3d](https://github.com/sindney/fury3d/tree/53fa715dabfb63c57345dac3a8b4346eb7915555) at `53fa715dabfb63c57345dac3a8b4346eb7915555`.
+
+**Status.** Open. Not reviewed yet.
+
+### 33 · Skylicht Engine
+
+[skylicht-lab/skylicht-engine](https://github.com/skylicht-lab/skylicht-engine/tree/6c2631b61b9158c53dedba4721d1d16ee90e97d2) at `6c2631b61b9158c53dedba4721d1d16ee90e97d2`.
+
+**Status.** Open. Not reviewed yet.
+
+### 34 · Hyperion Engine
+
+[HyperionGameTech/HyperionEngine](https://github.com/HyperionGameTech/HyperionEngine/tree/7ca241e2a46b5eb2da38a5992235c36f85baf323) at `7ca241e2a46b5eb2da38a5992235c36f85baf323`.
+
+**Status.** Open. Not reviewed yet.
+
+### 35 · Grit Engine
+
+[grit-engine/grit-engine](https://github.com/grit-engine/grit-engine/tree/772ec99daffccc99d9b67bd78deacf856cc8d1f9) at `772ec99daffccc99d9b67bd78deacf856cc8d1f9`.
+
+**Status.** Open. Not reviewed yet.
+
+### 36 · Nazara Engine
+
+[NazaraEngine/NazaraEngine](https://github.com/NazaraEngine/NazaraEngine/tree/fe41fa1f158690916dfdd5b76849e0b1ffb61f4b) at `fe41fa1f158690916dfdd5b76849e0b1ffb61f4b`.
+
+**Status.** Open. Not reviewed yet.
+
+### 37 · Blueshift Engine
+
+[PolygonTek/BlueshiftEngine](https://github.com/PolygonTek/BlueshiftEngine/tree/fbc374cbc391e1147c744649f405a66a27c35d89) at `fbc374cbc391e1147c744649f405a66a27c35d89`.
+
+**Status.** Open. Not reviewed yet.
+
+### 38 · Hork Engine
+
+[Hork-Engine/Hork-Source](https://github.com/Hork-Engine/Hork-Source/tree/7aafa023cb19ab63ef528c888a3e59bea6982da9) at `7aafa023cb19ab63ef528c888a3e59bea6982da9`.
+
+**Status.** Open. Not reviewed yet.
+
+### 39 · Rayne
+
+[uberpixel/Rayne](https://github.com/uberpixel/Rayne/tree/d2f3bd65826a4aa8f1a55692a0482bcb77cc56bc) at `d2f3bd65826a4aa8f1a55692a0482bcb77cc56bc`.
+
+**Status.** Open. Not reviewed yet.
+
+### 40 · RaZ
+
+[Razakhel/RaZ](https://github.com/Razakhel/RaZ/tree/a7b66134f32a089fabce62f3234132914e4cc264) at `a7b66134f32a089fabce62f3234132914e4cc264`.
+
+**Status.** Open. Not reviewed yet.
+
+### 41 · Isetta Engine
+
+[Isetta-Team/Isetta-Engine](https://github.com/Isetta-Team/Isetta-Engine/tree/9f9bd0a2785ee7d944c4e251127ff57970f25754) at `9f9bd0a2785ee7d944c4e251127ff57970f25754`.
+
+**Status.** Open. Not reviewed yet.
+
+### 42 · FlexEngine
+
+[ajweeks/FlexEngine](https://github.com/ajweeks/FlexEngine/tree/03aab462249bd2332673021e07f5809e9a3639ba) at `03aab462249bd2332673021e07f5809e9a3639ba`.
+
+**Status.** Open. Not reviewed yet.
+
+### 43 · FOnline
+
+[cvet/fonline](https://github.com/cvet/fonline/tree/f0d5a3da766318b500b87eb0fdaf38d032473141) at `f0d5a3da766318b500b87eb0fdaf38d032473141`.
+
+**Status.** Open. Not reviewed yet.
+
+### 44 · XLE
+
+[xlgames-inc/XLE](https://github.com/xlgames-inc/XLE/tree/69cc4f2aa4faf12ed15bb4291c6992c83597899c) at `69cc4f2aa4faf12ed15bb4291c6992c83597899c`.
+
+**Status.** Open. Not reviewed yet.
+
+### 45 · ÖbEngine
+
+[ObEngine/ObEngine](https://github.com/ObEngine/ObEngine/tree/932ad92df724caf202c0cf89d1f6dd393c1ff192) at `932ad92df724caf202c0cf89d1f6dd393c1ff192`.
+
+**Status.** Open. Not reviewed yet.
+
+### 46 · Thunder Engine
+
+[thunder-engine/thunder](https://github.com/thunder-engine/thunder/tree/5b58859ff62c14d71fe79c7790b9232931d03002) at `5b58859ff62c14d71fe79c7790b9232931d03002`.
+
+**Status.** Open. Not reviewed yet.
+
+### 47 · NcEngine
+
+[NcStudios/NcEngine](https://github.com/NcStudios/NcEngine/tree/be32e08ae771cfc31039eb674f447f0ef64d43ed) at `be32e08ae771cfc31039eb674f447f0ef64d43ed`.
+
+**Status.** Open. Not reviewed yet.
+
+### 48 · Yave
+
+[gan74/Yave](https://github.com/gan74/Yave/tree/702171e8168cf6683dc613eb28da02dde7dbc267) at `702171e8168cf6683dc613eb28da02dde7dbc267`.
+
+**Status.** Open. Not reviewed yet.
+
+### 49 · Garden
+
+[cfnptr/garden](https://github.com/cfnptr/garden/tree/f4c1b528cdebb7a57582497dc1d7d563c0f4e1c7) at `f4c1b528cdebb7a57582497dc1d7d563c0f4e1c7`.
+
+**Status.** Open. Not reviewed yet.
+
+### 50 · MoerEngine
+
+[NJUCG/MoerEngine](https://github.com/NJUCG/MoerEngine/tree/ff9cb79a79f6e4405fed026057c6fd7deb6cc9e2) at `ff9cb79a79f6e4405fed026057c6fd7deb6cc9e2`.
+
+**Status.** Open. Not reviewed yet.
+
+### 51 · Echo Engine
+
+[timi-liuliang/echo](https://github.com/timi-liuliang/echo/tree/ad6a6bcd5ad28d2dacdd8f421525799cd2575b64) at `ad6a6bcd5ad28d2dacdd8f421525799cd2575b64`.
+
+**Status.** Open. Not reviewed yet.
+
+### 52 · StereoKit
+
+[StereoKit/StereoKit](https://github.com/StereoKit/StereoKit/tree/422752b4b2ec02b2933ae7959acb687b71f17f20) at `422752b4b2ec02b2933ae7959acb687b71f17f20`.
+
+**Status.** Open. Not reviewed yet.
+
+### 53 · olcPixelGameEngine
+
+[OneLoneCoder/olcPixelGameEngine](https://github.com/OneLoneCoder/olcPixelGameEngine/tree/257469ce0ed7342034f865c7eec6cea0c87aea75) at `257469ce0ed7342034f865c7eec6cea0c87aea75`.
+
+**Status.** Open. Not reviewed yet.
+
+### 54 · LÖVE
+
+[love2d/love](https://github.com/love2d/love/tree/cd273035e9b06cc3d5e2e73a3df0deaada25443d) at `cd273035e9b06cc3d5e2e73a3df0deaada25443d`.
+
+**Status.** Open. Not reviewed yet.
+
+### 55 · Fling Engine
+
+[flingengine/FlingEngine](https://github.com/flingengine/FlingEngine/tree/aacc9cbe1943f5a5f6ea0c3bf5d2b45bdef7a632) at `aacc9cbe1943f5a5f6ea0c3bf5d2b45bdef7a632`.
+
+**Status.** Open. Not reviewed yet.
+
+### 56 · Supernova Engine
+
+[skaarj1989/SupernovaEngine](https://github.com/skaarj1989/SupernovaEngine/tree/ed04baf18e4f722b0f67c75d11c08f02b960a777) at `ed04baf18e4f722b0f67c75d11c08f02b960a777`.
+
+**Status.** Open. Not reviewed yet.
+
+### 57 · RavEngine
+
+[RavEngine/RavEngine](https://github.com/RavEngine/RavEngine/tree/f5853bcb50a5b80f79fcfae515f06cc2c7a4db48) at `f5853bcb50a5b80f79fcfae515f06cc2c7a4db48`.
+
+**Status.** Open. Not reviewed yet.
+
+### 58 · Pragma
+
+[Silverlan/pragma](https://github.com/Silverlan/pragma/tree/5f6ba22452dae3c03bea7c21316d8bcfe910b3bc) at `5f6ba22452dae3c03bea7c21316d8bcfe910b3bc`.
+
+**Status.** Open. Not reviewed yet.
+
+### 59 · Oxylus
+
+[oxylusengine/Oxylus](https://github.com/oxylusengine/Oxylus/tree/a422ecb7c4dadb4f64c67c81c004d31b210a12d6) at `a422ecb7c4dadb4f64c67c81c004d31b210a12d6`.
+
+**Status.** Open. Not reviewed yet.
+
+### 60 · Viry3D
+
+[stackos/Viry3D](https://github.com/stackos/Viry3D/tree/a57638c4b807faa7cbaa11f2019cab47029ca5ba) at `a57638c4b807faa7cbaa11f2019cab47029ca5ba`.
+
+**Status.** Open. Not reviewed yet.
+
+### 61 · Radium Engine
+
+[STORM-IRIT/Radium-Engine](https://github.com/STORM-IRIT/Radium-Engine/tree/90a82818d28318a900666dea5995986d1544941f) at `90a82818d28318a900666dea5995986d1544941f`.
+
+**Status.** Open. Not reviewed yet.
+
+### 62 · pmtech
+
+[polymonster/pmtech](https://github.com/polymonster/pmtech/tree/1c4d6810836f6da2b8d9f4955aead7b9048e0b83) at `1c4d6810836f6da2b8d9f4955aead7b9048e0b83`.
+
+**Status.** Open. Not reviewed yet.
+
+### 63 · EveryRay
+
+[steaklive/EveryRay-Rendering-Engine](https://github.com/steaklive/EveryRay-Rendering-Engine/tree/6b18366c57b370aeaf21774233c91095ebb1d309) at `6b18366c57b370aeaf21774233c91095ebb1d309`.
+
+**Status.** Open. Not reviewed yet.
+
+### 64 · Doriax
+
+[doriaxengine/doriax](https://github.com/doriaxengine/doriax/tree/ef9be7ac64d448f3476195cddecebadaf7e4ecb2) at `ef9be7ac64d448f3476195cddecebadaf7e4ecb2`.
+
+**Status.** Copied, changed
+
+**License.** MIT, Eduardo Doria and contributors. The file has its own SPDX line. Nothing from others is in the function.
+
+**Read.** `editor/util/TerrainErosion.cpp`: `hydraulic` (L55-196) and `thermal` (L198-242), `editor/util/TerrainErosion.h`.
+
+**Taken.** `TerrainErosion::thermal` runs as `Terrain::slump` in `Runtime/src/terrain.cpp`. AQUA had rain only, so a steep wall of a raised hill stayed a wall. Called by the button **Let it slide** in the Terrain window and by the command `slump`.
+
+**Left out.** `hydraulic`: AQUA has the same method (`Terrain::erode`), and it works on slopes of the whole field. The region and the falloff of a brush: no brush uses it yet.
+
+**Test.** `FeatureTests`: a pillar of 12 m on cells of 1 m becomes a heap. The steepest step goes from 12 m to 1 m at 45 degrees, no soil is lost, both sides are the same. `TestDeveloper.ps1` runs the command in the editor, and `TestExport.ps1` finds the notice in an exported game.
+
+### 65 · Intel OSPRay
+
+[RenderKit/ospray](https://github.com/RenderKit/ospray/tree/a74e2670136d664eb1bf185b95c80829e2f859d7) at `a74e2670136d664eb1bf185b95c80829e2f859d7`.
+
+**Status.** Open. Not reviewed yet.
+
+### 66 · Simple Software Graphics Engine
+
+[Angelo1211/SoftwareRenderer](https://github.com/Angelo1211/SoftwareRenderer/tree/72413c7de8b1ea820e21938761cd1318700412da) at `72413c7de8b1ea820e21938761cd1318700412da`.
+
+**Status.** Open. Not reviewed yet.
+
+### 67 · Hybrid Rendering Engine
+
+[Angelo1211/HybridRenderingEngine](https://github.com/Angelo1211/HybridRenderingEngine/tree/67a03045e7a96df491b3b0f21ef52c453798eafb) at `67a03045e7a96df491b3b0f21ef52c453798eafb`.
+
+**Status.** Open. Not reviewed yet.
+
+### 68 · pbrt-v4
+
+[mmp/pbrt-v4](https://github.com/mmp/pbrt-v4/tree/b606ad9939ba076952c99e3a1a3e0a5d10f37fd9) at `b606ad9939ba076952c99e3a1a3e0a5d10f37fd9`.
+
+**Status.** Open. Not reviewed yet.
+
+### 69 · Mitsuba 3
+
+[mitsuba-renderer/mitsuba3](https://github.com/mitsuba-renderer/mitsuba3/tree/a000d03bd0a5c2efb0faf085b784ffc5cc488b98) at `a000d03bd0a5c2efb0faf085b784ffc5cc488b98`.
+
+**Status.** Open. Not reviewed yet.
+
+### 70 · Intrinsic
+
+[begla/Intrinsic](https://github.com/begla/Intrinsic/tree/bbe988993d09cb282a6629db412d764d0daa2e06) at `bbe988993d09cb282a6629db412d764d0daa2e06`.
+
+**Status.** Open. Not reviewed yet.
+
+### 71 · Cycles
+
+[blender/cycles](https://github.com/blender/cycles/tree/7c48cb71e997a022595910549ab6c5a8bb6c0e8d) at `7c48cb71e997a022595910549ab6c5a8bb6c0e8d`.
+
+**Status.** Open. Not reviewed yet.
+
+### 72 · appleseed
+
+[appleseedhq/appleseed](https://github.com/appleseedhq/appleseed/tree/c4ba82893febd711befb194f905e955d3ee143a3) at `c4ba82893febd711befb194f905e955d3ee143a3`.
+
+**Status.** Open. Not reviewed yet.
+
+### 73 · LuxCoreRender
+
+[luxcorerender/LuxCore](https://github.com/luxcorerender/LuxCore/tree/e4d5ba5d7943b5b9d2a71bc2e0aeb9ab256456bb) at `e4d5ba5d7943b5b9d2a71bc2e0aeb9ab256456bb`.
+
+**Status.** Open. Not reviewed yet.
+
+### 74 · RealEngine
+
+[zhaijialong/RealEngine](https://github.com/zhaijialong/RealEngine/tree/f0d2d6aa64b0b964361ff39803a9435bbdf3f082) at `f0d2d6aa64b0b964361ff39803a9435bbdf3f082`.
+
+**Status.** Open. Not reviewed yet.
+
+### 75 · Razix
+
+[Pikachuxxxx/Razix](https://github.com/Pikachuxxxx/Razix/tree/c25c028814125c1b5cda4a57a76a89739cee8861) at `c25c028814125c1b5cda4a57a76a89739cee8861`.
+
+**Status.** Open. Not reviewed yet.
+
+### 76 · Vulkanizer
+
+[milkru/vulkanizer](https://github.com/milkru/vulkanizer/tree/a71d60aed98a79a302c612eaa558044b4aa073bf) at `a71d60aed98a79a302c612eaa558044b4aa073bf`.
+
+**Status.** Open. Not reviewed yet.
+
+### 77 · Skia
+
+[google/skia](https://github.com/google/skia/tree/26927bacbb64eeaa051923d8a912b8d9073d4d54) at `26927bacbb64eeaa051923d8a912b8d9073d4d54`.
+
+**Status.** Open. Not reviewed yet.
+
+### 78 · ThorVG
+
+[thorvg/thorvg](https://github.com/thorvg/thorvg/tree/e035986caf7ea9a792f5d65ab947aaa648e50d63) at `e035986caf7ea9a792f5d65ab947aaa648e50d63`.
+
+**Status.** Open. Not reviewed yet.
+
+### 79 · Solar2D
+
+[coronalabs/corona](https://github.com/coronalabs/corona/tree/46c564b5988e938018cd0df79a82c566e49858dc) at `46c564b5988e938018cd0df79a82c566e49858dc`.
+
+**Status.** Open. Not reviewed yet.
+
+### 80 · Simple Render Engine
+
+[mortennobel/SimpleRenderEngine](https://github.com/mortennobel/SimpleRenderEngine/tree/fb00a04cb38e2227adf4bdb17e1b38ec160632c2) at `fb00a04cb38e2227adf4bdb17e1b38ec160632c2`.
+
+**Status.** Open. Not reviewed yet.
+
+### 81 · Lugdunum
+
+[Lugdunum3D/Lugdunum](https://github.com/Lugdunum3D/Lugdunum/tree/f40d85998b39e639a547b1c06ced09c3a71778ed) at `f40d85998b39e639a547b1c06ced09c3a71778ed`.
+
+**Status.** Open. Not reviewed yet.
+
+### 82 · Drag[en]gine
+
+[LordOfDragons/dragengine](https://github.com/LordOfDragons/dragengine/tree/1e03e147e0020fb8ac6f9c1746b311d199d2ecb0) at `1e03e147e0020fb8ac6f9c1746b311d199d2ecb0`.
+
+**Status.** Open. Not reviewed yet.
+
+### 83 · 3dzavr
+
+[vectozavr/3dzavr](https://github.com/vectozavr/3dzavr/tree/04cb1e438afb27c092b99262c99779fc3042e447) at `04cb1e438afb27c092b99262c99779fc3042e447`.
+
+**Status.** Open. Not reviewed yet.
+
+### 84 · ScrapEngine
+
+[ScrappyCocco/ScrapEngine](https://github.com/ScrappyCocco/ScrapEngine/tree/719c7f53795bdc9225669936dae552d1a38cc5b7) at `719c7f53795bdc9225669936dae552d1a38cc5b7`.
+
+**Status.** Open. Not reviewed yet.
+
+### 85 · Era Engine
+
+[EldarMuradau/EraEngine](https://github.com/EldarMuradau/EraEngine/tree/1feb1eb534f6a4bf614fe1e1ad9c0cdf4ae7038a) at `1feb1eb534f6a4bf614fe1e1ad9c0cdf4ae7038a`.
+
+**Status.** Open. Not reviewed yet.
+
+### 86 · o2 Engine
+
+[o2-engine/o2](https://github.com/o2-engine/o2/tree/42e2f907098efed68d4a5b20adc2ffc0c43aa15b) at `42e2f907098efed68d4a5b20adc2ffc0c43aa15b`.
+
+**Status.** Open. Not reviewed yet.
+
+### 87 · Little Engine Vulkan
+
+[karnkaul/LittleEngineVk](https://github.com/karnkaul/LittleEngineVk/tree/518eab7d3f6d1be2590a698100e34e31de487ecb) at `518eab7d3f6d1be2590a698100e34e31de487ecb`.
+
+**Status.** Open. Not reviewed yet.
+
+### 88 · Crystal Engine
+
+[neilmewada/CrystalEngine](https://github.com/neilmewada/CrystalEngine/tree/5744440c8a33d68258090d8c2cac55ad6e721ff5) at `5744440c8a33d68258090d8c2cac55ad6e721ff5`.
+
+**Status.** Open. Not reviewed yet.
+
+### 89 · Flameberry Engine
+
+[flameberry/FlameberryEngine](https://github.com/flameberry/FlameberryEngine/tree/00b9563cf6b20b09d150a065b58fa0381d30b688) at `00b9563cf6b20b09d150a065b58fa0381d30b688`.
+
+**Status.** Open. Not reviewed yet.
+
+### 90 · Scion2D
+
+[dwjclark11/Scion2D](https://github.com/dwjclark11/Scion2D/tree/40596918d5b2a2626cd4c1ff2812608f5c24424a) at `40596918d5b2a2626cd4c1ff2812608f5c24424a`.
+
+**Status.** Open. Not reviewed yet.
+
+### 91 · Termina
+
+[AmelieHeinrich/Termina](https://github.com/AmelieHeinrich/Termina/tree/c3b9efec9481fd2c76e5c5d0a477859de6279ad0) at `c3b9efec9481fd2c76e5c5d0a477859de6279ad0`.
+
+**Status.** Open. Not reviewed yet.
+
+### 92 · StarEngine
+
+[StarEngine/engine](https://github.com/StarEngine/engine/tree/c8ede28ac6a56640f54cb94f8af9c2cb44fb6cf3) at `c8ede28ac6a56640f54cb94f8af9c2cb44fb6cf3`.
+
+**Status.** Open. Not reviewed yet.
+
+### 93 · IceShard Engine
+
+[iceshard-engine/engine](https://github.com/iceshard-engine/engine/tree/7586d224a329a86ce376a1c90b6ef142e7826833) at `7586d224a329a86ce376a1c90b6ef142e7826833`.
+
+**Status.** Open. Not reviewed yet.
+
+### 94 · Gsage
+
+[gsage/engine](https://github.com/gsage/engine/tree/d1492700d60fb9142c83a861ae091bdd3fc3ae08) at `d1492700d60fb9142c83a861ae091bdd3fc3ae08`.
+
+**Status.** Open. Not reviewed yet.
+
+### 95 · Octave
+
+[mholtkamp/octave](https://github.com/mholtkamp/octave/tree/3a9b562e74ff4a8704cae9184cd0ecc443f07cc3) at `3a9b562e74ff4a8704cae9184cd0ecc443f07cc3`.
+
+**Status.** Open. Not reviewed yet.
+
+### 96 · Arcane Engine
+
+[Ershany/Arcane-Engine](https://github.com/Ershany/Arcane-Engine/tree/f407b479233174c722e3d3d11b7efb5178ba4947) at `f407b479233174c722e3d3d11b7efb5178ba4947`.
+
+**Status.** Open. Not reviewed yet.
+
+### 97 · Explosion Engine
+
+[ExplosionEngine/Explosion](https://github.com/ExplosionEngine/Explosion/tree/23cb10847d14d8885183de4ec6481841afdaefd7) at `23cb10847d14d8885183de4ec6481841afdaefd7`.
+
+**Status.** Open. Not reviewed yet.
+
+### 98 · Eagle
+
+[IceLuna/Eagle](https://github.com/IceLuna/Eagle/tree/159c91a32bd353ef12adec1d72fc48fd448e5d05) at `159c91a32bd353ef12adec1d72fc48fd448e5d05`.
+
+**Status.** Open. Not reviewed yet.
+
+### 99 · GlistEngine
+
+[GlistEngine/GlistEngine](https://github.com/GlistEngine/GlistEngine/tree/437d9c090d83548118159d22d21261ca624607d4) at `437d9c090d83548118159d22d21261ca624607d4`.
+
+**Status.** Open. Not reviewed yet.
+
+### 100 · ETEngine
+
+[Illation/ETEngine](https://github.com/Illation/ETEngine/tree/8a51e77a59cdeef216d4b6c41e4b882677db9596) at `8a51e77a59cdeef216d4b6c41e4b882677db9596`.
+
+**Status.** Open. Not reviewed yet.
