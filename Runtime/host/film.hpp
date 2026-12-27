@@ -5,7 +5,23 @@
 #include <algorithm>
 namespace engine {
 inline void drawFilm(ImDrawList& d, const Sequence::Frame& frame, float x, float y, float w, float h, const std::string& hint = {}, float text = 1, float plate = .67f) { // plate: how dark it is behind the words.
-    if (frame.black > 0)
+    if (frame.black > 0 && frame.black < 1 && frame.shape == Sequence::Circle) {
+        constexpr int sides = 128;
+        const auto stops = frame.stops(w, h);
+        d.PushClipRect({x, y}, {x + w, y + h}, true);
+        d.PrimReserve(int(stops.size() - 1) * sides * 6, int(stops.size()) * (sides + 1));
+        const auto begin = d._VtxCurrentIdx;
+        for (auto& s : stops)
+            for (int k = 0; k <= sides; k++) {
+                const float a = k * 2 * pi / sides, r = s.at * 1.001f; // A little more: between two of its corners a circle is nearer.
+                d.PrimWriteVtx({x + w / 2 + r * std::cos(a), y + h / 2 + r * std::sin(a)}, ImGui::GetFontTexUvWhitePixel(), IM_COL32(0, 0, 0, int(s.black * 255)));
+            }
+        for (int s = 0; s + 1 < int(stops.size()); s++)
+            for (int k = 0; k < sides; k++)
+                for (int i : {0, 1, sides + 2, 0, sides + 2, sides + 1})
+                    d.PrimWriteIdx(ImDrawIdx(begin + s * (sides + 1) + k + i));
+        d.PopClipRect();
+    } else if (frame.black > 0)
         d.AddRectFilled({x, y}, {x + w, y + h}, IM_COL32(0, 0, 0, int(frame.black * 255)));
     auto* font = ImGui::GetFont();
     const float size = std::max(ImGui::GetFontSize(), h / 32) * text, wrap = w * .7f;

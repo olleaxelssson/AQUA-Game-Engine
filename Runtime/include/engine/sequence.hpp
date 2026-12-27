@@ -4,6 +4,7 @@
 //
 //   length 24
 //   fade 0 1                      time, black (0 to 1); values in between are eased
+//   fade 2 0 circle               the black gets to this as a circle that opens or closes
 //   shot 0 eye 1 2 3 look 0 1 9 fov 40    a cut to a new shot
 //   move 6 eye 4 2 3 look 0 1 9 fov 35    the camera arrives here, smoothly, within the same shot
 //   mark 0 tove at 0 0 4 face 90 play idle
@@ -38,11 +39,18 @@ class Sequence {
         float start, length;
         std::string speaker, text;
     };
+    enum Shape : uint8_t { Even, Circle, Shapes }; // How the black comes and goes.
+    struct Stop {
+        float at, black;
+    };
     struct Frame {
         std::optional<Camera> camera; // None before the first shot.
         std::map<std::string, Actor> actors;
         const Line* line = nullptr;
         float black = 0;
+        Shape shape = Even;
+        // Where the black of a shape begins and ends in a picture of w x h, with straight ways between: pixels from the middle.
+        std::vector<Stop> stops(float w, float h) const;
         int shot = -1;
         float blur = 0; // Of what is not at Camera::target. See PostSettings::blur.
     };
@@ -81,7 +89,11 @@ class Sequence {
     std::vector<View> views;
     std::map<std::string, std::vector<Mark>> marks;
     std::vector<Line> lines;
-    std::vector<std::pair<float, float>> fades;
+    struct Fade {
+        float time, black;
+        Shape shape = Even; // From the one before to this one.
+    };
+    std::vector<Fade> fades;
     std::vector<std::pair<float, std::string>> cues;
     std::vector<std::pair<float, std::string>> notes; // Comments, with the time of the row after them. -1: before length.
     void sort();

@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 51 copied, 5 design only, 6 open, 38 skipped.
+**Now.** 52 copied, 5 design only, 5 open, 38 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -88,7 +88,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 76 | [Vulkanizer](https://github.com/milkru/vulkanizer) | `a71d60aed9` | Skipped |
 | 77 | [Skia](https://github.com/google/skia) | `26927bacbb` | Open |
 | 78 | [ThorVG](https://github.com/thorvg/thorvg) | `e035986caf` | Copied, changed |
-| 79 | [Solar2D](https://github.com/coronalabs/corona) | `46c564b598` | Open |
+| 79 | [Solar2D](https://github.com/coronalabs/corona) | `46c564b598` | Copied, changed |
 | 80 | [Simple Render Engine](https://github.com/mortennobel/SimpleRenderEngine) | `fb00a04cb3` | Skipped |
 | 81 | [Lugdunum](https://github.com/Lugdunum3D/Lugdunum) | `f40d85998b` | Skipped |
 | 82 | [Drag[en]gine](https://github.com/LordOfDragons/dragengine) | `1e03e147e0` | Copied, changed |
@@ -1203,6 +1203,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Test.** `Tests::fur`: hairs stand out of a ball and of the same ball with bones, longer ones more, and far away nothing is drawn. `Tests::materials` takes the new value too. `gpu-d3d11`, `gpu-d3d12`, `gpu-vk` and `gpu-gl` pass. Time of the graphics card at 1920 x 1080 on Direct3D 11, median of 90 frames, two rounds: a character that fills the height of the picture 1.25 to 3.2 ms, a carpet that fills most of the picture 1.6 to 9.7 ms, the same things 14 m away 1.1 to 1.25 ms. With 24 layers the carpet took 13.3 ms and looked the same. Pictures of a character, a carpet and a ball were looked at. Not checked: the flicker of thin hairs in motion.
 
+**Commits.** `31c5752`
+
 ### 64 · Doriax
 
 [doriaxengine/doriax](https://github.com/doriaxengine/doriax/tree/ef9be7ac64d448f3476195cddecebadaf7e4ecb2) at `ef9be7ac64d448f3476195cddecebadaf7e4ecb2`.
@@ -1455,7 +1457,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [coronalabs/corona](https://github.com/coronalabs/corona/tree/46c564b5988e938018cd0df79a82c566e49858dc) at `46c564b5988e938018cd0df79a82c566e49858dc`.
 
-**Status.** Open. Not reviewed yet.
+**Status.** Copied, changed
+
+**License.** MIT, (c) 2020-2021 Solar2D.
+
+**Read.** `librtt/Display/Shader/kernel_filter_iris_gl.lua`, `kernel_filter_radialWipe_gl.lua`, `kernel_filter_linearWipe_gl.lua`. `Rtt_PhysicsJoint.cpp`, `Rtt_InputAxisDescriptor.cpp` and three more shaders were fetched and not read closely.
+
+**Taken.** The edges of the iris shader: the black of a cutscene closes and opens **As a circle**. A word after the numbers of `fade` says it. Files without the word are as before.
+
+**Left out.** The other wipes: those of Skia have soft edges at both ends. The width of paths, the task of the guide: AQUA draws no such paths in a game.
+
+**Test.** `FeatureTests` `blackShapes`: the circle gets smaller all the time, is gone at the end and opens as it closed; a wrong word is refused. `TestEdits.ps1`, run `shape`: chosen with the mouse, and in the saved file. Its picture was looked at. The exported game uses the same function to draw, and was not looked at.
 
 ### 80 · Simple Render Engine
 

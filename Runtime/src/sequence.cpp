@@ -9,6 +9,8 @@
 #include <stdexcept>
 namespace engine {
 static constexpr const char* holds[]{"", "watch", "follow", "ride"};
+static constexpr const char* shapes[]{"even", "circle"}; // As Shape.
+static_assert(std::size(shapes) == Sequence::Shapes);
 void Sequence::View::place(const Matrix& object) {
     const auto to = [&](Vec3 v) {
         const auto& m = object.m;
@@ -145,10 +147,18 @@ Sequence Sequence::parse(const std::string& text, const std::string& file) {
             s.lines.push_back(l);
         } else if (word == "fade") {
             float black;
-            later(s.fades, [](auto& f) { return f.first; });
+            later(s.fades, [](auto& f) { return f.time; });
             if (!(in >> black) || !(black >= 0 && black <= 1))
                 fail("Expected black from 0 to 1");
-            s.fades.push_back({time, black});
+            Fade f{time, black};
+            if (std::string shape; in >> shape) {
+                const auto it = std::ranges::find(shapes, shape);
+                if (it == std::end(shapes))
+                    fail("There is no black of the shape " + shape);
+                f.shape = Shape(it - shapes);
+            }
+            in.clear();
+            s.fades.push_back(f);
         } else if (word == "speed") {
             float speed;
             later(s.speeds, [](auto& f) { return f.first; });
@@ -183,7 +193,7 @@ void Sequence::sort() {
     for (auto& [name, list] : marks)
         by(list, [](auto& m) { return m.time; });
     by(lines, [](auto& l) { return l.start; });
-    by(fades, [](auto& f) { return f.first; });
+    by(fades, [](auto& f) { return f.time; });
     by(cues, [](auto& c) { return c.first; });
     by(speeds, [](auto& s) { return s.first; });
     by(notes, [](auto& n) { return n.first; });
@@ -205,8 +215,8 @@ std::string Sequence::text() const {
     for (auto& [time, note] : notes)
         rows.push_back({time, "# " + note});
     rows.push_back({-.5f, std::format("length {:.6g}", end)});
-    for (auto& [time, black] : fades)
-        rows.push_back({time, std::format("fade {:.6g} {:.6g}", time, black)});
+    for (auto& f : fades)
+        rows.push_back({f.time, std::format("fade {:.6g} {:.6g}", f.time, f.black) + (f.shape ? std::string(" ") + shapes[f.shape] : "")});
     for (auto& v : views)
         rows.push_back({v.time, std::format("{} {:.6g} eye {} look {} fov {:.6g}", v.cut ? "shot" : "move", v.time, at(v.eye), at(v.look), v.fov) +
                                     (v.blur > 0 ? std::format(" blur {:.6g}", v.blur) : "") + (v.hold ? std::format(" {} {}", holds[v.hold], named(v.on)) : "")});
@@ -295,12 +305,22 @@ Sequence::Frame Sequence::sample(float time, const Place& place) const {
         if (time >= l.start && time < l.start + l.length)
             out.line = &l;
     for (size_t k = 0; k < fades.size(); k++) {
-        if (fades[k].first <= time || !k)
-            out.black = fades[k].second;
-        if (fades[k].first <= time && k + 1 < fades.size() && fades[k + 1].first > time)
-            out.black = mix(fades[k].second, fades[k + 1].second, ease((time - fades[k].first) / (fades[k + 1].first - fades[k].first)));
+        if (fades[k].time <= time || !k)
+            out.black = fades[k].black, out.shape = fades[k].shape;
+        if (fades[k].time <= time && k + 1 < fades.size() && fades[k + 1].time > time) {
+            out.black = mix(fades[k].black, fades[k + 1].black, ease((time - fades[k].time) / (fades[k + 1].time - fades[k].time)));
+            out.shape = fades[k + 1].shape;
+        }
     }
     return out;
+}
+std::vector<Sequence::Stop> Sequence::Frame::stops(float w, float h) const {
+    // From Solar2D, kernel_filter_iris_gl.lua, MIT License, Copyright (c) 2020-2021 Solar2D. See Docs/Borrowed-code.md.
+    // Changed: in pixels, the center is the middle, and the border is always a tenth as soft as it can be.
+    const float thickness = .05f * h, mostDistance = std::sqrt(w * w + h * h) / 2 + thickness; // The border can move out of view.
+    const float upper = (1 - black) * mostDistance, lower = upper - thickness;
+    const float first = std::max(lower, 0.f);
+    return {{first, (first - lower) / thickness}, {std::max(upper, first), 1}, {mostDistance, 1}};
 }
 std::vector<std::string> Sequence::events(float from, float to) const {
     std::vector<std::string> out;

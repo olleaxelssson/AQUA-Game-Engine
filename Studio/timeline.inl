@@ -104,7 +104,7 @@
         case Track::View: return &in.views.at(k.index).time;
         case Track::Mark: return &in.marks.at(k.actor).at(k.index).time;
         case Track::Line: return &in.lines.at(k.index).start;
-        case Track::Fade: return &in.fades.at(k.index).first;
+        case Track::Fade: return &in.fades.at(k.index).time;
         case Track::Cue: return &in.cues.at(k.index).first;
         case Track::Speed: return &in.speeds.at(k.index).first;
         default: return nullptr;
@@ -198,7 +198,7 @@
             case Track::View: order(cut->views, [](auto& v) { return v.time; }); break;
             case Track::Mark: order(cut->marks[k.actor], [](auto& m) { return m.time; }); break;
             case Track::Line: order(cut->lines, [](auto& l) { return l.start; }); break;
-            case Track::Fade: order(cut->fades, [](auto& f) { return f.first; }); break;
+            case Track::Fade: order(cut->fades, [](auto& f) { return f.time; }); break;
             case Track::Cue: order(cut->cues, [](auto& c) { return c.first; }); break;
             case Track::Speed: order(cut->speeds, [](auto& c) { return c.first; }); break;
             default: break;
@@ -233,7 +233,7 @@
             break;
         }
         case Track::Line: push(c.lines, Sequence::Line{t, std::min(2.f, std::max(.1f, c.end - t)), "Speaker", "New line"}); break;
-        case Track::Fade: push(c.fades, std::pair{t, c.sample(t).black}); break;
+        case Track::Fade: push(c.fades, Sequence::Fade{t, c.sample(t).black}); break;
         case Track::Cue: push(c.cues, std::pair{t, std::string("event")}); break;
         case Track::Speed: push(c.speeds, std::pair{t, .25f}); break;
         default: break;
@@ -368,7 +368,24 @@
             textField("##Words", l.text, false), done();
             break;
         }
-        case Track::Fade: slider("##Black", &cut->fades[cutKey.index].second, 0, 1, "Black  %.2f", ImGuiSliderFlags_AlwaysClamp), done(); break;
+        case Track::Fade: {
+            auto& f = cut->fades[cutKey.index];
+            slider("##Black", &f.black, 0, 1, "Black  %.2f", ImGuiSliderFlags_AlwaysClamp), done();
+            field("Comes and goes");
+            constexpr const char* names[]{"All at once", "As a circle"};
+            static_assert(std::size(names) == Sequence::Shapes);
+            if (ui::BeginCombo("##Shape", names[f.shape])) {
+                for (int i = 0; i < Sequence::Shapes; i++) {
+                    if (ui::Selectable(names[i], i == f.shape))
+                        cutHistory(start), f.shape = Sequence::Shape(i);
+                    check.mark("cut shape " + std::to_string(i));
+                }
+                ui::EndCombo();
+            }
+            check.mark("cut shape");
+            ui::SetItemTooltip("How the black gets here from the fade before");
+            break;
+        }
         case Track::Speed:
             slider("##Speed", &cut->speeds[cutKey.index].second, 0, Sequence::fastest, "%.2f times", ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_Logarithmic), done();
             check.mark("cut speed");
@@ -502,7 +519,7 @@
         y += row;
         heading("Fade");
         for (int i = 0; i < int(c.fades.size()); i++)
-            entry({Track::Fade, "", i}, c.fades[i].first, c.fades[i].first, IM_COL32(150, 160, 175, 255), std::format("Black {:.2f}", c.fades[i].second), true);
+            entry({Track::Fade, "", i}, c.fades[i].time, c.fades[i].time, IM_COL32(150, 160, 175, 255), std::format("Black {:.2f}", c.fades[i].black), true);
         y += row;
         if (film) {
             heading("Play");
@@ -538,7 +555,7 @@
         for (auto& v : cut->views) last = std::max(last, v.time);
         for (auto& [actor, list] : cut->marks) for (auto& m : list) last = std::max(last, m.time);
         for (auto& l : cut->lines) last = std::max(last, l.start);
-        for (auto& f : cut->fades) last = std::max(last, f.first);
+        for (auto& f : cut->fades) last = std::max(last, f.time);
         for (auto& e : cut->cues) last = std::max(last, e.first);
         for (auto& e : cut->speeds) last = std::max(last, e.first);
         return last;

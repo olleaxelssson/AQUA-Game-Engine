@@ -12,6 +12,7 @@ $file="$root/Lift/Levels/Particles.level"
 $keys="length 4`nkey 0 move 0 0 0 turn 0 0 0 scale 1 1 1 smooth`nkey 0.5 move 0 1 0 turn 0 0 0 scale 1 1 1 smooth`nkey 1 move 0 2 0 turn 0 0 0 scale 1 1 1 hold`n"
 [IO.File]::WriteAllText("$root/Lift/Assets/Lift.anim",$keys)
 [IO.File]::WriteAllText("$root/Lift/test.sequence","length 10`nshot 0 eye 0 2 -8 look 0 1 0 fov 60`nfade 1 1`nfade 2 0`nevent 3 bell`n")
+[IO.File]::WriteAllText("$root/Lift/round.sequence","length 3`nshot 0 eye 0 2 -8 look 0 1 0 fov 60`nfade 1 1`nfade 2 0`n")
 $lift=@{Game="$root/Lift";Level='Particles'}
 foreach($name in 'hub','gone'){ # The hub knows a project.
     New-Home "$root/$name"
@@ -28,6 +29,7 @@ Wait-Runs @(
     Start-Aqua applied -Game $examples -Level Prefabs -Commands $apply -Clicks 'object menu|apply prefab|Save'
     Start-Aqua undone -Game $examples -Level Prefabs -Commands $apply -Clicks 'object menu|apply prefab|Undo|Save'
     Start-Aqua cut -Game "$root/Lift" -Commands 'cutscene test.sequence' -Clicks 'cut 4 0|ctrl:cut 5 0|key:ctrl+C|ruler|key:ctrl+V|slide:cut 4 2|cut save'
+    Start-Aqua shape -Game "$root/Lift" -Commands 'cutscene round.sequence' -Clicks 'cut 4 1|cut shape|cut shape 1|ruler|cut preview|cut save'
     Start-Aqua group -Game $examples -Level Story -Commands 'select Story' -Clicks 'tools|story|story show all|story step 5|story + Group|story show all|slide:story step 15|Save'
     Start-Aqua hub '--hub' -Folder "$root/hub" -Clicks 'right:project:Examples|rename project|type:New name'
     Start-Aqua lost '--hub' -Folder "$root/lost" -Clicks 'leave hub|Recover|Save'
@@ -67,6 +69,7 @@ function Get-Row($run,$name){
     if((Read-Text $file) -notmatch "(?m)^`"$name`" `"[^`"]*`" `"[^`"]*`" (.+)$"){throw "No $name in $file"}
     $Matches[1] -split ' '
 }
+Assert-File "$root/shape/Game/round.sequence" 'fade 1 1$','fade 2 0 circle$'
 function Get-Moved($run,$name){$a=Get-Row '' $name;$b=Get-Row $run $name;0..2 | ForEach-Object {[double]$b[$_]-[double]$a[$_]}}
 $by=Get-Moved snapped Anvil
 if(!($by | Where-Object {[Math]::Abs($_) -gt .2}) -or ($by | Where-Object {!(Test-Near ($_*4) ([Math]::Round($_*4)) .001)})){throw "The drag did not snap: $by"}

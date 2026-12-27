@@ -4984,6 +4984,29 @@ static void sums() {
         CHECK(!calculate(text))
     CHECK(!calculate(std::string(100000, '(')) && !calculate(std::string("1\xff", 2)))
 }
+// The black of a cutscene that closes as a circle, comes from the side or in strips.
+static void blackShapes() {
+    const auto q = Sequence::parse("length 9\nfade 0 0\nfade 2 1 circle\nfade 4 0 circle\nfade 5 1\n");
+    CHECK(q.text().find("fade 2 1 circle\n") != std::string::npos && q.text().find("fade 5 1\n") != std::string::npos)
+    CHECK(rejects([] { Sequence::parse("length 9\nfade 0 1 star\n"); }) && rejects([] { Sequence::parse("length 9\nfade 0 1 circle 2\n"); }))
+    auto dark = [](const Sequence::Frame& f, float at) { // At this place of the stops, for a picture of 400 x 300.
+        const auto stops = f.stops(400, 300);
+        for (size_t k = 1; k < stops.size(); k++)
+            if (at >= stops[k - 1].at && at <= stops[k].at)
+                return mix(stops[k - 1].black, stops[k].black, (at - stops[k - 1].at) / std::max(stops[k].at - stops[k - 1].at, 1e-6f));
+        return at < stops.front().at ? 0.f : 1.f;
+    };
+    CHECK(q.sample(1).shape == Sequence::Circle && q.sample(4.5f).shape == Sequence::Even)
+    float last = 251;
+    for (float t = 0; t <= 2; t += .25f) { // From the middle to a corner it is 250 pixels.
+        float r = 0;
+        while (r < 251 && dark(q.sample(t), r) < .5f)
+            r++;
+        CHECK(r <= last && (t > 0 || r == 251) && (t < 2 || r == 0))
+        last = r;
+    }
+    CHECK(std::abs(q.sample(1).stops(400, 300)[1].at - q.sample(3).stops(400, 300)[1].at) < .5f) // It opens as it closed.
+}
 int main(int argc, char** argv) { // The assets, then the names of the tests to run. None: all of them.
     const std::string assets = argc > 1 ? argv[1] : "Runtime/assets";
     return runTests(argc, argv, 2, {
@@ -4994,5 +5017,6 @@ int main(int argc, char** argv) { // The assets, then the names of the tests to 
         {"screens", screens}, {"speech", speech}, {"navigation", navigation}, {"leaps", leaps}, {"timeTrial", timeTrial}, {"brains", brains}, {"together", together}, {"scatters", scatters},
         {"quakeMaps", quakeMaps}, {"oldMaterials", oldMaterials}, {"copyNames", copyNames}, {"colors", colors}, {"stlFiles", stlFiles}, {"sums", sums}, {"searching", searching}, {"cameras", cameras}, {"movies", movies}, {"fields", fields}, {"matches", matches}, {"matchFar", matchFar}, {"stories", stories}, {"words", words}, {"pictureFonts", pictureFonts}, {"mixedColors", mixedColors}, {"growth", growth},
         {"bones", bones}, {"movingParts", movingParts}, {"flatLevels", flatLevels}, {"drawnBodies", drawnBodies}, {"swings", swings}, {"tiledMaps", tiledMaps}, {"flatGames", [&] { flatGames(assets); }},
-        {"inspection", inspection}, {"variables", variables}, {"solidParts", solidParts}, {"handShapes", handShapes}, {"voxels", voxels}, {"followers", [&] { followers(assets); }}});
+        {"inspection", inspection}, {"variables", variables}, {"solidParts", solidParts}, {"handShapes", handShapes}, {"voxels", voxels}, {"followers", [&] { followers(assets); }},
+        {"blackShapes", blackShapes}});
 }
