@@ -41,6 +41,7 @@ The best code of 100 open engines that the license permits, one commit for each.
 - **41 Isetta.** The sticks of a controller steer slowly and in each direction. Copied from `InputModule::DeadZoneOptimize`.
 - **42 FlexEngine.** The Sound maker has 43 ready sounds: steps on seven grounds, animals, tools, wind, waves, a campfire, calm music. The recipes are copied.
 - **45 ObEngine.** Paste `tomato` or `#f80` in a color field. Copied from the names of `Color`.
+- **46 Thunder Engine.** An **Image** of a game screen fills with a kept number, from its left or its bottom: health, fuel, hearts.
 - **48 Yave.** The mouse pointer shows arrows at the edge of panels and a line over text. Copied from `to_cursor_shape` and `to_windows_cursor_icon`.
 - **49 Garden.** The list of objects scrolls while you hold a dragged object at its edge. Copied from `HierarchyEditorSystem::preUiRender`.
 - **50 MoerEngine.** Each crash leaves a report of its own, and its text is there also when the dump fails. Copied from `CreateUniqueArtifactPair`.

@@ -116,6 +116,8 @@
                     c.open = int(object) == mine || (mine < 0 && c.open && c.of("menu") == 0 && c.of("loading") == 0), c.seen = float(c.open); // A menu would cover the scene, so only while it is selected.
                 if (c.kind == Control::Kind::Image)
                     c.settings.values["scroll"] = 0; // To see all of a list.
+                if (const auto by = c.settings.words.find("filled_by"); by != c.settings.words.end() && !by->second.empty())
+                    numbers.try_emplace(by->second, c.of("full") * .6f); // To see where it begins.
                 if (c.kind == Control::Kind::Slider)
                     numbers[c.settings.text] = c.value;
                 controls.emplace_back(object, &c);

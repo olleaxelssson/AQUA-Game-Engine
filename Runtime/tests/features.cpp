@@ -575,6 +575,24 @@ static void screens() {
         CHECK(same(p.w, 400 * scale) && same(p.x * 2 + p.w, w) && same(p.y * 2 + p.h, h) && same(at(score).x + at(score).w, w - 10 * scale))
     }
     page.width = 1280, page.height = 720;
+    { // A picture shows as much of itself as a kept number says, from its left or from its bottom, and the number can be too large or absent.
+        Level hud;
+        control(hud, noParent, {"Canvas", {}});
+        for (float from : {0.f, 1.f})
+            control(hud, 0, {"Image", {{"width", 200}, {"height", 100}, {"filled", from}, {"full", 50}}, "", "", {{"filled_by", "health"}}});
+        control(hud, 0, {"Image", {{"width", 200}, {"height", 100}}});
+        hud = saved(hud);
+        Page bars(hud);
+        for (auto [health, part] : {std::pair{-1.f, 0.f}, {0.f, 0.f}, {10.f, .2f}, {50.f, 1.f}, {80.f, 1.f}}) {
+            if (health >= 0)
+                bars.parts.keep("health", health);
+            bars.look();
+            CHECK(bars.shapes.size() == 3)
+            auto& s = bars.shapes;
+            CHECK(same(std::min(s[0].cut[2], s[0].x + s[0].w) - s[0].x, 200 * part) && same(s[1].y + s[1].h - std::max(s[1].cut[1], s[1].y), 100 * part))
+            CHECK(s[2].cut[2] >= s[2].x + s[2].w && s[2].cut[1] <= s[2].y)
+        }
+    }
     { // An Entry takes letters of 1 to 4 bytes up to its number, and what it keeps goes on to the next level and into texts.
         Level form;
         control(form, noParent, {"Canvas", {{"menu", 1}}}), control(form, 0, {"Entry", {{"most", 6}}, "", "hero"});

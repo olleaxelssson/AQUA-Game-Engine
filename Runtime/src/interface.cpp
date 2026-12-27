@@ -280,6 +280,22 @@ static void framed(std::vector<ScreenShape>& out, const ScreenShape& whole, floa
             out.push_back(std::move(piece));
     }
 }
+// The part of an Image that shows, by a kept number.
+static float filledPart(const Component& c, const std::map<std::string, float>& kept) {
+    const auto name = c.words.find("filled_by");
+    if (name == c.words.end() || name->second.empty())
+        return 1;
+    const auto it = kept.find(name->second);
+    return it == kept.end() ? 0 : std::clamp(it->second / c.values.at("full"), 0.f, 1.f);
+}
+// From Thunder Engine, ProgressBar::draw, Apache License 2.0, (c) 2008-2026 Evgeniy Prikazchikov. Changed: from the bottom too. See Docs/Borrowed-code.md.
+static std::array<float, 4> filledRegion(std::array<float, 4> clip, const Interface::Place& p, int orientation, float part) {
+    if (orientation == 0)
+        clip[2] = std::min(clip[2], p.x + p.w * part);
+    else
+        clip[1] = std::max(clip[1], p.y + p.h * (1 - part));
+    return clip;
+}
 std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::function<int(size_t)>& parent, const std::map<std::string, float>& kept,
                                           const ScreenInput& in, float width, float height) {
     using Kind = Control::Kind;
@@ -527,6 +543,7 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
         const Color color{c.of("red"), c.of("green"), c.of("blue")};
         const float opacity = c.of("opacity"), line = 2 * p.scale;
         const bool lit = &c == focus, held = &c == active;
+        auto cut = p.cut;
         auto box = [&](float x, float y, float w, float h, Color k, float alpha, float corner) {
             out.push_back({ScreenShape::Kind::Box, x, y, w, h, k, alpha, corner * p.scale});
         };
@@ -539,6 +556,8 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
         };
         switch (c.kind) {
         case Kind::Image:
+            if (const float part = filledPart(c.settings, kept); part < 1)
+                cut = filledRegion(cut, p, int(c.of("filled")), part);
             if (c.settings.file.empty())
                 box(p.x, p.y, p.w, p.h, color, opacity, c.of("corner"));
             else
@@ -584,7 +603,7 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
         default: break;
         }
         for (size_t k = begin; k < out.size(); k++)
-            out[k].cut = p.cut, out[k].opacity *= all[place].first.canvas->strength();
+            out[k].cut = cut, out[k].opacity *= all[place].first.canvas->strength();
     }
     return out;
 }
@@ -703,7 +722,10 @@ std::vector<ComponentType> screenTypes() {
              Needs::Nothing, make, ""},
             {"Image", "A picture, or a colored box without a file. Below a Canvas.", with(400, 300, {{"corner", 0, 0, 1000, false, "Round corners, for a box"}, {"arrange", 0, 0, 3, true, "Puts what is in it in order. 0 no, 1 one below the other, 2 side by side, 3 in columns. What fills shares the rest."},
                                                                           {"gap", 8, 0, 1000, false, "With arrange: between them and at the edge"}, {"columns", 3, 1, 50, true, "With arrange 3"}, {"border", 0, 0, 1000, false, "For the picture of a frame: so many of its pixels at each side keep their size, and only the middle stretches"},
-                                                                          {"scroll", 0, 0, 1, true, "A list: what is below it is cut at its edges, and moves with the wheel and the arrow keys. While you edit, all of it shows"}}), Needs::Nothing, make, ".png", true},
+                                                                          {"scroll", 0, 0, 1, true, "A list: what is below it is cut at its edges, and moves with the wheel and the arrow keys. While you edit, all of it shows"},
+                                                                          ComponentType::Field::text("filled_by", "", "The name of a kept number that says how much of the picture shows, such as health. Empty: all of it"),
+                                                                          {"full", 1, .001f, 1000000, false, "The number at which all of it shows"},
+                                                                          {"filled", 0, 0, 1, true, "Where it begins", "From the left\0From the bottom\0"}}), Needs::Nothing, make, ".png", true},
             {"Text", "Words. {coins} shows the kept number coins, {coins|coin|coins} the word that belongs to it, and {setting.sound%} shows one in percent. Below a Canvas.",
              with(400, 40, {size, {"align", 0, 0, 2, true, "0 left, 1 middle, 2 right"}}), Needs::Nothing, make, "", true},
             {"Button", "Turns a channel on when the player clicks it. In a Canvas with menu on.",

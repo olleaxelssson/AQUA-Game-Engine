@@ -4,7 +4,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 **Status words.** *Copied*: source of this engine runs in AQUA, and the entry says if it was changed. *Test only*: a case or a reference from it is in the tests. *Design only*: an idea without source. *Skipped*: nothing suitable, with the reasons. *Blocked* and *Open* still need work.
 
-**Now.** 44 copied, 4 design only, 10 open, 42 skipped.
+**Now.** 45 copied, 4 design only, 10 open, 41 skipped.
 
 **Next action.** Land the worktrees: Engine-w3 (tag `w3-batch1`, 15 commits, merged there on main) after its checks, then Engine-w1 (rendering), then Engine-w2 (batch 2: 37 to 59, 89, 92 to 95). Then 69 Mitsuba (reflection of glass panes), 31 to 33, 58, 62, 63, 65 to 67, 70, 74 to 77, 79 to 88, 90, 91, 96 to 100. An entry that is open below has no result on main yet.
 
@@ -55,7 +55,7 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 | 43 | [FOnline](https://github.com/cvet/fonline) | `f0d5a3da76` | Skipped |
 | 44 | [XLE](https://github.com/xlgames-inc/XLE) | `69cc4f2aa4` | Skipped |
 | 45 | [ÖbEngine](https://github.com/ObEngine/ObEngine) | `932ad92df7` | Copied, changed |
-| 46 | [Thunder Engine](https://github.com/thunder-engine/thunder) | `5b58859ff6` | Skipped |
+| 46 | [Thunder Engine](https://github.com/thunder-engine/thunder) | `5b58859ff6` | Copied, changed |
 | 47 | [NcEngine](https://github.com/NcStudios/NcEngine) | `be32e08ae7` | Skipped |
 | 48 | [Yave](https://github.com/gan74/Yave) | `702171e816` | Copied, changed |
 | 49 | [Garden](https://github.com/cfnptr/garden) | `f4c1b528cd` | Copied, changed |
@@ -897,17 +897,17 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 
 [thunder-engine/thunder](https://github.com/thunder-engine/thunder/tree/5b58859ff62c14d71fe79c7790b9232931d03002) at `5b58859ff62c14d71fe79c7790b9232931d03002`.
 
-**Status.** Skipped
+**Status.** Copied, changed
 
 **License.** Apache-2.0, (c) Evgeniy Prikazchikov. No NOTICE file.
 
 **Read.** `modules/editor/tiledimporter/converter/tiledmapconverter.cpp` and `tiledsetconverter.cpp`, `editor/src/viewport/cameracontroller.cpp`, `handles.cpp`, `editor/src/editor/undostack.cpp`, `editor/src/converters/prefabconverter.cpp`, `modules/editor/texturetools/editor/tools/spritetool.cpp`.
 
-**Taken.** Nothing.
+**Taken.** How `ProgressBar::draw` shows a part of a picture: it cuts the region of the picture by the value. In AQUA an **Image** of a Canvas gets `filled_by`, `full` and `filled` in `Runtime/src/interface.cpp`: a bar, a tank or a heart that fills with a kept number.
 
 **Left out.** The import of maps from Tiled would be of use, but this code does not work as it is: it gives base64 text to the unpacking without decoding it, puts four bytes before zlib data that do not belong there, goes on forever after an error in it, reads no CSV, and takes the first number of the last tile set for all layers. It also needs pugixml, which AQUA does not have. What would stay is a list of attributes. The camera, the handles, undo and sprite cutting: AQUA has each of them.
 
-**Test.** None. The import from Tiled is an idea for later.
+**Test.** `FeatureTests screens`: five numbers, below 0 to above full, from the left and from the bottom, after saving and loading. `TestInterface` passes. Looked at in the editor on Direct3D 11.
 
 ### 47 · NcEngine
 
@@ -1460,6 +1460,8 @@ Asked by Olle on 2026-12-27: go through 100 open C++ engines, copy the code that
 **Left out.** Mouths with a shape for each sound of a word: the best find. It needs a list of the sounds of each word, made by hand, and a face with one shape for each sound. **Lips** opens the mouth with the loudness and needs neither. This stays an idea for later. Shapes of a rig, the board that tilts for a test of feet, smaller pictures at the export and the meter for sounds: they are thin parts around the own classes of that engine. Of the force field: the one with a single direction (AQUA has wind), the change by chance, and the forces by surface, mass and speed. The vortices only count their time there.
 
 **Test.** `FeatureTests particles`: 200 particles at rest stay without a pull. With one they come nearer, less with `pull_fade`, go away when it is below 0, and those outside of the reach stay. `TestEffects` passes. Looked at in the editor on Direct3D 11. Not looked at: a pull in a part of an effect.
+
+**Commits.** `098da7c`
 
 ### 83 · 3dzavr
 
