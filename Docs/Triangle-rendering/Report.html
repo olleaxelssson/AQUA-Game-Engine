@@ -1,0 +1,491 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Triangle rendering in AQUA | Performance study</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#162e33;background:#f8faf8;font:17px/1.58 "Segoe UI",sans-serif}main{max-width:1120px;padding:24px 4vw 100px;margin:auto}header{background:#102e34;color:white;padding:42px max(5vw,calc((100vw - 1030px)/2)) 36px}header b{font-size:13px;font-weight:650;letter-spacing:2px;color:#90e6ca}header h1{font-size:clamp(34px,5vw,61px);letter-spacing:-.04em;margin:19px 0;line-height:1.04}header p{font-size:15px;color:#d9ebe7;margin:0}nav{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:14px;padding-top:12px}nav a{text-decoration:none}a{color:#006d68;text-underline-offset:3px}p,li{max-width:88ch}hr{border:0;border-top:1px solid #b7ceca;margin:40px 0 25px}h2,h3{line-height:1.18;color:#0b373c;margin:1.1em 0 .65em;letter-spacing:-.025em}h2{font-size:32px}h3{font-size:23px;margin-top:1.7em}code{font: .84em Consolas,monospace;overflow-wrap:anywhere;background:#e6efec;padding:1px 3px;border-radius:4px}li{padding:3px 4px}li+li{margin-top:7px}.scroll{overflow:auto;margin:22px 0}table{border-collapse:collapse;font-size:15px;line-height:1.42;background:white;width:100%;font-variant-numeric:tabular-nums}th{background:#18494e;color:white;font-weight:600;text-align:left}th,td{padding:11px 12px;border-bottom:1px solid #cfe0da;vertical-align:top}td:first-child{font-weight:600;min-width:120px}td{min-width:85px}td:not([style]){min-width:150px}tr:nth-child(even){background:#edf4f1}tr:hover td{background:#def4ec}.compare{background:#10343a;color:white;padding:20px;border-radius:8px}.compare h3{color:white;margin:.25em 0 .6em}.compare p,.compare label{font-size:15px}.switches{display:flex;flex-wrap:wrap;gap:8px}button{background:#1b454b;border:1px solid #739da0;color:white;border-radius:5px;font:inherit;font-size:14px;padding:7px 12px;cursor:pointer}button[aria-pressed=true]{color:#102e34;background:#94e6c6}.shot{position:relative;line-height:0}.shot img{width:100%}.before{position:absolute;left:0;top:0;clip-path:inset(0 calc(100% - var(--split,50%)) 0 0)}.shot:after{position:absolute;left:var(--split,50%);height:100%;width:2px;background:white;content:"";top:0}.lab{display:flex;justify-content:space-between;font-size:14px;margin:12px 0 8px}input{width:100%;accent-color:#94e6c6;cursor:pointer}main>h1,main>h1+p{display:none}strong{font-weight:650}
+@media(max-width:620px){main{padding:15px}body{font-size:16px}ol,ul{padding-left:20px}h2{font-size:26px}.compare{padding:11px}}
+@media print{body{font-size:10pt;background:white}main,header{padding:0}header h1,header b,header p,th{color:#142d30}nav,.compare{display:none}h2,h3{break-after:avoid}.scroll{overflow:visible}table{font-size:8pt}td,th,td:first-child,td:not([style]){min-width:0;padding:4px}tr{break-inside:avoid}a{color:#164942}}
+</style>
+<header><b>AQUA ENGINE &nbsp; / &nbsp; RENDERING RESEARCH</b><h1>Triangle rendering in AQUA</h1><p>Decision report &nbsp; · &nbsp; 28 December 2026 &nbsp; · &nbsp; Windows x64 &nbsp; · &nbsp; e9e99a9</p></header>
+<main><nav><a href="#decision">Decision</a><a href="#what-runs-today">What runs today</a><a href="#measurements-and-interpretation">Measurements and interpretation</a><a href="#reduction-tools-and-what-they-would-buy">Reduction tools and what they would buy</a><a href="#other-ways-to-cut-geometry-cost">Other ways to cut geometry cost</a><a href="#ranked-implementation-plan">Ranked implementation plan</a><a href="#acceptance-tests">Acceptance tests</a><a href="#limits-and-handoff">Limits and handoff</a></nav><h1 id="triangle-rendering-in-aqua">Triangle rendering in AQUA</h1>
+<p><strong>Decision report · 28 December 2026 · Runtime at e9e99a9 · Windows x64</strong></p>
+<hr/><h2 id="decision">Decision</h2>
+<p><strong>Keep the current 1 px detail setting, impostors and their depth rejection. Start with accurate counters, then prototype reuse of unchanged sun shadow maps and plant draw lists.</strong> This is the best measured opportunity for a stationary view. For moving play, test a cheaper way to select plants on small fields and avoid expensive impostor samples that cannot contribute. Defer a commercial reducer until a production asset fails a documented quality or authoring-time target.</p>
+<p>The project already removes most of the obvious geometry cost. In Forest at 390 trees, the CPU selection path went from <strong>7.27 to 3.82 to 2.51 ms GPU</strong> as I enabled existing levels of detail (LODs) and then impostors. Those gains are already in the engine. With the default GPU selector, increasing the error to 2 px saved 0.28 ms in the same view. It changed 45% of the pixels and visibly softened the crowns. That trade fails the brief.</p>
+<p>The biggest measurement trap is the triangle display. With GPU selection it reported <strong>254,490</strong> triangles at both 390 and 10,000 trees. Direct3D 11 counted <strong>1.91 million and 3.36 million</strong> input primitives across the respective frames. Changing the plant limit affects real work even when the display stands still.</p>
+<p><strong>Scope.</strong> I treated the current best-quality picture as the baseline for regressions and full geometry as a second reference for existing error. No target frame rate, minimum GPU or shipping scene was specified. The strongest evidence is for the included Forest workload on one RTX 3050. A steady image and a moving game have different opportunities. No production code, project assets, runtime settings or Git history were changed by this research.</p>
+<hr/><h2 id="what-runs-today">What runs today</h2>
+<p><strong>Code evidence.</strong> Paths and lines below refer to <code>D:\Github\Engine</code> at <code>e9e99a97f6db03c0d0809074b6f02c418c2f5ce2</code>. The renderer is AQUA's C++20 <code>Engine::Runtime</code> on bgfx. Studio and Player use <code>Lighting</code>. The CPU TinyRenderer demonstration and the smaller <code>Renderer</code> class are separate paths. The verified export is Windows. <code>Runtime/host/graphics_api.hpp</code> lists Direct3D 11, Direct3D 12, Vulkan and OpenGL. <code>Runtime/shaders/compile.ps1</code> builds DXBC shader model 5, SPIR-V and GLSL 330 (430 for compute). Both D3D paths select DXBC. I found no shipping mobile, console or Metal path here. See <code>Docs/Export.md</code> and <code>Runtime/CMakeLists.txt</code>.</p>
+<ol>
+<li><strong>Start at the host.</strong> <code>Studio/main.cpp:3443–3497</code> supplies detail error, selection, texture quality, plant limit, wind, animations and lights. <code>Player/main.cpp:512,1825–1837</code> uses 1 px for Best and 4 px otherwise. <code>Runtime/host/partner.hpp:76–96</code> renders monitors, then the main camera, then any additional players. Each camera can repeat the work. Isolate views before adding a cache.</li>
+<li><strong>Read and prepare.</strong> <code>Runtime/src/assets.cpp:249–282,495–561</code> handles generated meshes, STL, OBJ via tinyobjloader, MikkTSpace for missing tangents and cached model data. <code>gltf.cpp:236–319</code> expands indexed triangle primitives into corners through cgltf, mirrors Z and tangent handedness, handles morph data and keeps up to four skin influences. <code>fbx.cpp</code> converts binary 7.1–7.7 to GLB in memory, with no FBX morph targets. <code>lighting.cpp:162–197,3211–3266,3440–3557</code> prepares meshes on jobs, caches derived data and uploads results. <code>pictures.cpp:155–205</code> checks the program and source dependencies when the cache is enabled. Keep the originals and metadata IDs. Changes to recipes or external tools need their own version in the cache key.</li>
+<li><strong>Generate LODs.</strong> <code>detail.cpp:14–65</code> already uses bundled <strong>meshoptimizer 1.3</strong>. Below 128 triangles it keeps one level. Otherwise it welds using position, normal, UV and optional bone-follow data, excluding tangents at this step. It calls <code>meshopt_simplifyWithAttributes</code> with weighted normals, UVs scaled to their range and optional motion information, absolute error, permissive seams and pruning. It aims to halve each previous level, stops on empty output or a saving below 20%, and caps the chain at eight. It adds errors across steps. This estimate guides selection. It cannot certify image quality or pose fidelity.</li>
+<li><strong>Upload and draw.</strong> <code>lighting.cpp:1348–1426,2325–2342,2736–2755</code> sorts grass by density bucket. For at least 384 corners and fewer than 90% unique records, it shares byte-identical complete vertices, selects 16- or 32-bit indices and, where useful, builds a position-equivalent depth index. Regular straight-through depth can share positions. Cutouts, movement and grass require extra data. A depth index still reads from the shared vertex buffer. CPU picking keeps full geometry. Skinning has separate vertex and joint/morph streams (<code>lighting.cpp:470–495,3972–4004</code>). A rigid-vertex weld would be unsafe there.</li>
+<li><strong>Choose what is visible.</strong> <code>lighting.cpp:1470–1556,1580–1595,1737–1815,1900–1920</code> uses bounds, frusta, receiver tests, optional detail groups and software occlusion. For perspective, allowed local error is approximately <code>pixels × max(distance − scaled radius, near plane) / (focal length in pixels × scale)</code>. The sun can use a coarser mesh within one cascade texel. Software occlusion has cost thresholds around 500 triangles per test and 300,000 across candidates, up to 32 walls, interior boxes and conservative terrain. Terrain has separate chunk selection and skirts (<code>lighting.cpp:2400–2450,2590–2612</code>). Generic <code>updateMesh</code> has no automatic chain. <code>setMesh</code> can opt in. “Full” does not force every terrain cell.</li>
+<li><strong>Batch plants.</strong> Rigid copies share draws. <code>lighting.cpp:698–785,1985–2101,2169–2235,2471–2487,3671–3674</code> and <code>studio.hpp:1006–1008</code> choose GPU work at 2,000 stored roots if compute and indirect draws are available. The limit of 390 is applied later. Each part of a kind can launch over the entire root array. <code>cs_plants.sc:45–84</code> reads three vectors, rejects other kinds and indices outside the limit, selects camera and shadow lists and appends instances. <code>cs_orders.sc</code> clamps counts to list capacity and emits indirect commands. Limits include 256 lists, 16 pieces and a million reserved copies. Preserve the CPU fallback, wireframe, local lamp handling and capacity checks.</li>
+<li><strong>Pay again in other passes.</strong> Three sun cascades, optional lamp maps, the SSAO depth prepass, forward metallic-roughness shading, water, glass, motion, outlines and post-processing can all contribute. Lamp shadows already use change detection (<code>lighting.cpp:3940–3964,4050–4158</code>). Sun draws are rebuilt (<code>3875–3895</code>). The first sun view also runs plant compute. The frame graph keeps the depth pass for several effects even if AO strength is zero. <code>lighting.cpp:5032–5195,5237–5240,5317–5346,5604–5608</code> shows why draws include more passes than triangles. <code>runtime.hpp:57–65</code> documents the GPU-plant exclusion. <code>lighting.cpp:4613–4619</code> explicitly zeros the unknown instance count, and <code>Stats::plants</code> is an estimate of candidates, neither visible copies nor actual compute threads.</li>
+</ol>
+<h3 id="why-fewer-triangles-can-cost-more-per-pixel">Why fewer triangles can cost more per pixel</h3>
+<p>An indexed draw still needs vertex fetch and transformation, primitive assembly, clipping and rasterization. Tiny or thin triangles have poor coverage of the 2×2 pixel groups used for derivatives. Alpha tests, shading and repeated coverage behind leaves can dominate. See <a href="https://learn.microsoft.com/en-us/windows/win32/direct3d11/d3d10-graphics-programming-guide-rasterizer-stage-rules">Microsoft's rasterization rules</a>, <a href="https://developer.nvidia.com/gpugems/gpugems/part-v-performance-and-practicalities/chapter-28-graphics-pipeline-performance">NVIDIA's depth and ordering guidance</a> and <a href="https://dev.epicgames.com/documentation/unreal-engine/working-with-naniteenabled-content">Epic's analysis of aggregate geometry</a>.</p>
+<p>AQUA's impostor draws a two-triangle quad with a 13 × 13 view atlas. At 1 px the nominal switch is 144 px in diameter, with 15% overlap. It bakes at most one missing set per frame. <code>impostor_sample.sh</code> estimates derivatives, samples one or three views, shifts by stored depth, checks coverage and reconstructs material data. <code>fs_farpass.sc</code> also reconstructs depth. In <code>lit.sh:547–565</code>, the copied-depth comparison comes <strong>after</strong> <code>impostor()</code>. The conservative quad placement in <code>vs_impostor.sc</code> can already help hardware depth rejection. The later comparison saves expensive lighting. A quad still costs samples across its footprint. Sun shadows still come from mesh LODs. This explains why measuring only color triangles hides the cost of distant vegetation.</p>
+<hr/><h2 id="measurements-and-interpretation">Measurements and interpretation</h2>
+<h3 id="how-i-measured">How I measured</h3>
+<p>I exported the Git snapshot to a separate directory, built the Release <code>DetailTests</code> target with MSVC 14.50 and Ninja, and ran the unmodified D3D11 Forest test successfully. I then instrumented only that copy. The harness uses the real <code>Runtime/assets/Forest.level</code>, supplied shaders, a hidden Windows window and offscreen target. The original GLB bytes matched the workspace. CPU was an i5-13400F. GPU was a GeForce RTX 3050 OEM, 8 GB, driver 610.60. Fixed camera eye (0, 7, −13), target (0, 3, 25), vertical FOV 58°, far 900. Default post settings included SSAO, bloom and FXAA. No editor UI, full Player loop, frame-rate controller or background-load control.</p>
+<ul>
+<li><strong>Static sweep.</strong> D3D11 at 1280 × 720, 40 warm-up then 64 sampled frames per mode, three launches (E1–E3). Tables give medians of run medians and, where shown, medians of run p95 values. I kept one GPU time per bgfx GPU frame ID within each mode because several reads returned the same result. Samples can lag submission. Submit is the wall time of <code>Lighting::render</code>, excluding <code>bgfx::frame</code>, simulation and readback. CPU and GPU overlap. Do not sum them or infer game FPS.</li>
+<li><strong>Counters.</strong> A separate D3D11 diagnostic run surrounded one settled <code>bgfx::frame</code> per mode with <a href="https://learn.microsoft.com/en-us/windows/win32/api/d3d11/ns-d3d11-d3d11_query_data_pipeline_statistics">pipeline statistics queries</a>. The hidden harness calls <code>bgfx::renderFrame</code> before initialization. The query used the immediate context of the D3D11 device provided by this bgfx build. The synchronous read was excluded from timing comparisons. IA means input-assembler primitives across the frame, including utility draws. VS, PS and CS count vertex, pixel and compute shader invocations. These counts can differ from unique vertices, visible pixels or cycles. No inference of shader occupancy or cache misses.</li>
+<li><strong>Pass times.</strong> Separate bgfx profiler run P, view medians. Timestamps can belong to adjacent frames. Repeated view labels, especially cascade 0 with compute, are ambiguous. Treat them as approximate and do not add them. <strong>Quality</strong> compares final 8-bit RGB per backend and camera. Each still mode saves one end frame. Motion captures ran separately from timed motion.</li>
+<li><strong>Noise.</strong> The stock test's first full-detail result was 14.01 ms. The repeated sweep settled around 7.27 ms. I kept that outlier in the stock log. A later 320-frame profiler run even with a fixed scene had p50/p95 of 3.35/10.37 ms. Spikes also appeared in AO blur, copies and bloom. A later smoke check during concurrent work showed even larger delays. That check was used only to verify the consolidated harness. The computer was in use. I could not isolate GPU scheduling, clock changes or competing work. Small deltas and tail numbers need a quiet-machine repeat.</li>
+</ul>
+<h3 id="what-changes-the-cost">What changes the cost</h3>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>Forest mode</th>
+<th style="text-align: right;">Counted color triangles</th>
+<th style="text-align: right;">Draws¹</th>
+<th style="text-align: right;">IA, millions</th>
+<th style="text-align: right;">VS, millions</th>
+<th style="text-align: right;">PS, millions</th>
+<th style="text-align: right;">GPU p50 / p95 ms</th>
+<th style="text-align: right;">Submit p50 ms</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>390 · full · CPU pick</td>
+<td style="text-align: right;">5,417,766</td>
+<td style="text-align: right;">96</td>
+<td style="text-align: right;">12.375</td>
+<td style="text-align: right;">20.000</td>
+<td style="text-align: right;">5.706</td>
+<td style="text-align: right;">7.27 / 7.97</td>
+<td style="text-align: right;">0.83</td>
+</tr>
+<tr>
+<td>390 · 1 px meshes · CPU</td>
+<td style="text-align: right;">2,504,751</td>
+<td style="text-align: right;">123</td>
+<td style="text-align: right;">5.577</td>
+<td style="text-align: right;">9.976</td>
+<td style="text-align: right;">5.706</td>
+<td style="text-align: right;">3.82 / 4.44</td>
+<td style="text-align: right;">0.87</td>
+</tr>
+<tr>
+<td>390 · 1 px + impostors · CPU</td>
+<td style="text-align: right;">673,610</td>
+<td style="text-align: right;">131</td>
+<td style="text-align: right;">1.914</td>
+<td style="text-align: right;">3.317</td>
+<td style="text-align: right;">8.953</td>
+<td style="text-align: right;">2.51 / 3.14</td>
+<td style="text-align: right;">0.93</td>
+</tr>
+<tr>
+<td>390 · <strong>1 px default GPU pick</strong></td>
+<td style="text-align: right;">254,490¹</td>
+<td style="text-align: right;">154</td>
+<td style="text-align: right;">1.914</td>
+<td style="text-align: right;">3.317</td>
+<td style="text-align: right;">8.952</td>
+<td style="text-align: right;">2.76 / 3.39</td>
+<td style="text-align: right;">1.46</td>
+</tr>
+<tr>
+<td>390 · 2 px · GPU</td>
+<td style="text-align: right;">173,110¹</td>
+<td style="text-align: right;">165</td>
+<td style="text-align: right;">0.917</td>
+<td style="text-align: right;">1.651</td>
+<td style="text-align: right;">11.266</td>
+<td style="text-align: right;">2.48 / 3.10</td>
+<td style="text-align: right;">1.45</td>
+</tr>
+<tr>
+<td>10,000 · 1 px · CPU</td>
+<td style="text-align: right;">876,450</td>
+<td style="text-align: right;">142</td>
+<td style="text-align: right;">3.363</td>
+<td style="text-align: right;">5.772</td>
+<td style="text-align: right;">12.593</td>
+<td style="text-align: right;">3.55 / 4.18</td>
+<td style="text-align: right;">1.53</td>
+</tr>
+<tr>
+<td>10,000 · <strong>1 px default GPU pick</strong></td>
+<td style="text-align: right;">254,490¹</td>
+<td style="text-align: right;">154</td>
+<td style="text-align: right;">3.363</td>
+<td style="text-align: right;">5.772</td>
+<td style="text-align: right;">12.593</td>
+<td style="text-align: right;">3.79 / 4.41</td>
+<td style="text-align: right;">1.43</td>
+</tr>
+<tr>
+<td>10,000 · 2 px · GPU</td>
+<td style="text-align: right;">173,110¹</td>
+<td style="text-align: right;">165</td>
+<td style="text-align: right;">1.832</td>
+<td style="text-align: right;">3.283</td>
+<td style="text-align: right;">15.293</td>
+<td style="text-align: right;">3.35 / 3.99</td>
+<td style="text-align: right;">1.47</td>
+</tr>
+</tbody>
+</table></div>
+<p>¹ Engine <code>Stats</code> values. GPU-picked plants are missing from the color count. The engine includes depth and shadow draws and can submit indirect lists with no live instances. These are not API-wide draw totals. The CPU mode sees 744 and 4,660 impostor instances at 1 px. Branches count separately. The GPU mode reports 165 impostors and 6,745 candidate plant parts at both limits. The CPU path gives a useful cross-check. It cannot supply an exact breakdown of every indirect draw.</p>
+<p><strong>Findings in order of impact on this workload</strong></p>
+<ol>
+<li><strong>At full detail, geometry matters.</strong> Turning on mesh LOD cut IA by 55% and GPU time by 47% with almost unchanged PS invocations. Adding impostors cut IA a further 66% and GPU time by 34%, even as pixel work increased. Fewer draw calls would have been a poor predictor of either result.</li>
+<li><strong>At 1 px, depth and shaded coverage matter together.</strong> At 390 / 10,000 trees the profiler reported 0.67 / 1.09 ms for the depth prepass and 0.98 / 1.13 ms for metallic roughness. The third sun cascade was 0.22 / 0.48 ms. These passes mix costs. A simple material override and hardware throughput capture would be needed to separate raster, bandwidth and ALU limits. A separate D3D11 1080p run took 5.38 / 6.96 ms. Resolution also changes projected LOD, so that comparison alone cannot isolate fill rate.</li>
+<li><strong>Existing visibility work earns its cost.</strong> With impostor depth rejection disabled at 10,000 trees, IA stayed at 3,362,512 while PS rose from 12.59 to 18.39 million and GPU p50 from 3.79 to 5.65 ms. At 390 it rose from 2.76 to 3.42 ms. The paired end images were identical. Removing the depth prepass itself was not tested. Doing so would also change AO and other effects.</li>
+<li><strong>Shadows repeat a large fraction of geometry.</strong> Reuse of the existing atlas after warm-up reduced IA by 665,463 at 390 and 1,707,898 at 10,000, about 35% and 51% of the full frames. GPU p50 went to 2.48 and 3.05 ms. PS stayed almost constant. This is a stronger reason to optimize unchanged shadow work than to cut another layer of leaf geometry.</li>
+<li><strong>Choosing plants can dominate CPU submission in the small case.</strong> GPU selection uses 241,280 CS invocations at both limits in the diagnostic frame. At 390, selecting on the CPU saved 0.53 ms submit and 0.25 ms GPU. At 10,000 it cost 0.10 ms more submit. Large undergrowth, a different field or different hardware could reverse this. The synthetic 94,609-plant result in <code>Docs/DEVELOPMENT_LOG.md:104</code> is historical and on another workload.</li>
+</ol>
+<h3 id="paired-still-view-test">Paired still-view test</h3>
+<p>I left the CPU gather and render graph running. After 25 warm-up frames I retained the existing indirect buffers and sun depth atlas, keeping list offsets valid and skipping the compute dispatches, sun clears and caster draws. I allowed 15 more warm-up frames, then sampled 96. I switched the order of baseline and reuse, and the order of the two limits, over eight pairs per case. Both arms rebuilt data during warm-up. These are <strong>forced hits under unchanged inputs</strong>. They measure potential savings before the cost of a production validity test.</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>D3D11</th>
+<th style="text-align: right;">Limit</th>
+<th style="text-align: right;">GPU p50 base → hit, ms</th>
+<th style="text-align: right;">Median paired saving, ms</th>
+<th style="text-align: right;">Range of savings</th>
+<th style="text-align: right;">Faster pairs p50 / p95</th>
+<th style="text-align: right;">Different RGB pixels</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>720p</td>
+<td style="text-align: right;">390</td>
+<td style="text-align: right;">2.86 → 2.20</td>
+<td style="text-align: right;">0.59</td>
+<td style="text-align: right;">0.43–1.11</td>
+<td style="text-align: right;">8/8 · 7/8</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>720p</td>
+<td style="text-align: right;">10,000</td>
+<td style="text-align: right;">4.05 → 2.89</td>
+<td style="text-align: right;">1.06</td>
+<td style="text-align: right;">0.74–1.43</td>
+<td style="text-align: right;">8/8 · 8/8</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>1080p</td>
+<td style="text-align: right;">390</td>
+<td style="text-align: right;">5.04 → 4.25</td>
+<td style="text-align: right;">0.75</td>
+<td style="text-align: right;">0.31–0.98</td>
+<td style="text-align: right;">8/8 · 8/8</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>1080p</td>
+<td style="text-align: right;">10,000</td>
+<td style="text-align: right;">6.76 → 5.77</td>
+<td style="text-align: right;">1.00</td>
+<td style="text-align: right;">0.67–1.30</td>
+<td style="text-align: right;">8/8 · 8/8</td>
+<td style="text-align: right;">0</td>
+</tr>
+</tbody>
+</table></div>
+<p>The median of paired differences can differ from the difference of the displayed medians. At 720p, skipping plant dispatch alone gave 2.48 / 3.52 ms in the separate three-run sweep. Count only the applicable hits. For example, at 20% full hits, 1.06 ms per hit gives roughly 0.21 ms per frame before lookup and invalidation. In a moving scene the hit rate could be zero.</p>
+<p><strong>Backend cross-check.</strong> Single 720p runs with <em>sun-only</em> reuse at 10,000 gave D3D12 4.49 → 3.78 ms, Vulkan 4.31 → 3.09 and OpenGL 4.52 → 3.79. All six sun-only end images on those three APIs at both limits matched their own baselines. Do not rank the APIs from these samples. At 1080p one Vulkan 390-tree run actually measured combined reuse slower (4.87 → 5.46 ms, repeated baseline 5.95). Only D3D11 received the balanced paired test.</p>
+<h3 id="motion-failed-tests-and-quality">Motion, failed tests and quality</h3>
+<p>I moved the camera forward and sideways and advanced wind and grass four 120 Hz physics steps per frame, after 60 warm-up frames. I timed 160 frames in each of three D3D11 runs at 390. A second sequence captured every tenth frame, 16 samples per limit. Repeating the reference matched exactly. The baseline p50/p95 was <strong>3.26/10.13 ms</strong>. The CPU selector gave <strong>2.96/9.68</strong>, and per-kind buffers <strong>3.23/9.88</strong>. CPU p50 submit medians were 2.31, 1.50 and 1.65 ms respectively, with substantial run-to-run variation. Query samples lag visual frames. Treat these numbers as distributions.</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>Intervention</th>
+<th>Observed outcome</th>
+<th>Decision</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Force the same sun atlas through movement</td>
+<td>At 390, mean RGB absolute difference 12.32/255 across the 16 captures. Up to 480,292 changed pixels in one. Tree and ground shadows visibly detached.</td>
+<td>Reject fixed refresh intervals. Invalidate before any affected draw.</td>
+</tr>
+<tr>
+<td>Select on the CPU</td>
+<td>Static 390 changed 221 pixels, 5 by more than 8 in a channel. In motion, up to 2,116 pixels changed and up to 14 exceeded 8 in one capture. Maximum channel error 45.</td>
+<td>Investigate transform precision, threshold ties and draw order. A global switch fails exact equivalence.</td>
+</tr>
+<tr>
+<td>Group GPU roots by kind, retain original placement index and square</td>
+<td>CS fell <strong>241,280 → 17,216</strong> (93%). IA matched at both limits. Static 2.75 → 2.66 and 3.75 → 3.73 ms versus same-build controls. All 32 sampled moving frames matched.</td>
+<td>Useful work reduction, weak frame-time evidence. Prototype only for fields with many kinds.</td>
+</tr>
+<tr>
+<td>Cache-optimize indices per level then reorder vertex fetch, excluding grass</td>
+<td>Tree level-zero simulated transforms per triangle fell 1.769 → 1.751 (16-entry model). Actual 390 VS fell only 0.09%. Static 2.75 → 2.75 ms, dense 3.75 → 3.71. Static RGB matched. In motion up to 10 pixels differed by at most 2.</td>
+<td>Skip for Forest. An initial harness uploaded indices before the fetch remap, causing visible corruption. I fixed the ordering and excluded those runs.</td>
+</tr>
+<tr>
+<td>Add experimental <code>meshopt_SimplifyErrorClamped</code></td>
+<td>Tree counts and reported errors stayed the same in this test. Default views matched. 390 p50 2.73 vs 2.76 ms in separate launches, dense 4.19 vs 3.76.</td>
+<td>No reliable win. Test again only on high-variance inputs.</td>
+</tr>
+<tr>
+<td>Raise 1 px to 2 px</td>
+<td>390 GPU time fell 10%, IA fell 52%, PS rose 26%. RGB mean error 4.669/255, PSNR 25.84 dB, 189,453 pixels over 8, worst complete 32 × 32 tile mean 35.87. Far foliage lost edge definition.</td>
+<td>Reject as a default. The 1 px baseline itself differs from CPU full detail by 1.462/255 on average.</td>
+</tr>
+</tbody>
+</table></div>
+<p>The per-kind prototype kept the original GPU buffer and allocated an extra 48 bytes per root, about 480 kB for this field plus handles. It does not remove CPU work in <code>pickOnCard</code>. Do not justify it with the 93% figure alone. The motion test sampled stills. It did not include a human blind viewing session or every frame.</p>
+<section class="compare" id="captures"><h3>Inspect the captures</h3><div class="switches"><button type="button" data-id="0" aria-pressed="true">2 px error</button><button type="button" data-id="1" aria-pressed="false">Full geometry</button><button type="button" data-id="2" aria-pressed="false">Valid reuse</button><button type="button" data-id="3" aria-pressed="false">Stale shadows</button></div><div class="pair" ><div class="lab"><strong>Current 1 px</strong><strong>2 px error</strong></div><div class="shot"><img alt="2 px error" src="captures/e1/d3d11-twoGPU.png"><img class="before" alt="Current 1 px" src="captures/e1/d3d11-base.png"></div><p>Look at the crowns on both sides of the stream. The 2 px setting makes some crowns look much softer.</p></div><div class="pair" hidden><div class="lab"><strong>Current 1 px</strong><strong>Full geometry</strong></div><div class="shot"><img alt="Full geometry" src="captures/e1/d3d11-full.png"><img class="before" alt="Current 1 px" src="captures/e1/d3d11-base.png"></div><p>The existing 1 px result already differs from full geometry. Check distant gaps and foreground grass.</p></div><div class="pair" hidden><div class="lab"><strong>Current 1 px</strong><strong>Valid reuse</strong></div><div class="shot"><img alt="Valid reuse" src="captures/e1/d3d11-base.png"><img class="before" alt="Current 1 px" src="captures/e1/d3d11-base.png"></div><p>The two still captures match at every RGB pixel. This experiment forced a hit after warming up.</p></div><div class="pair" hidden><div class="lab"><strong>Updated shadows</strong><strong>Stale shadows</strong></div><div class="shot"><img alt="Stale shadows" src="captures/mstale/159.png"><img class="before" alt="Updated shadows" src="captures/mref/159.png"></div><p>A deliberately invalid hit during wind and camera motion. Watch the light on the nearest tree and the ground.</p></div><label>Move the dividing line<input aria-label="Image split" type="range" min="0" max="100" value="50"></label></section>
+<hr/><h2 id="reduction-tools-and-what-they-would-buy">Reduction tools and what they would buy</h2>
+<h3 id="simplygon-as-the-reference">Simplygon as the reference</h3>
+<p>The <a href="https://www.simplygon.com/features/trianglereducer">Triangle Reducer</a> creates successively simpler versions. The current <a href="https://documentation.simplygon.com/SimplygonSDK_10.4.538.0/api/concepts/processors/reduction.html">10.4.538.0 processor description</a> describes a repair stage with welding, T-junction and duplicate-triangle cleanup, then changing connectivity and removing triangles while carrying data such as UVs and group IDs. The pipeline can recalculate normals and UVs and use the original surface to bake maps. <a href="https://documentation.simplygon.com/SimplygonSDK_10.4.538.0/overview/concepts/reduction.html">Feature weighting</a> controls the relative cost of shape, UV stretch, normals, tangents, colors and skinning. Protect modular borders, use symmetry where appropriate, and give faces or attachment points more importance. Aggressive welding can join parts that must move separately.</p>
+<p><a href="https://documentation.simplygon.com/SimplygonSDK_10.4.538.0/api/reference/processingandmaterialcasting/settingsobject/reductionsettings.html">ReductionSettings</a> accepts triangle count, ratio, maximum deviation and on-screen size. With <strong>Any</strong>, reaching a quality limit can stop a count-driven reduction early. <strong>All</strong> can keep going past one target to satisfy another. Prefer a quality stop, then record the achieved count. The <a href="https://documentation.simplygon.com/SimplygonSDK_10.4.538.0/overview/concepts/deviationscreensize.html">screen-size convention</a> relates deviation in scene units to bounding-sphere diameter divided by target pixel size. A 2 m object at 200 px suggests 0.01 m. It is guidance for choosing a transition. It does not bound every silhouette pixel, specular highlight, moving joint or shadow. Measure the output again using AQUA's camera and importer.</p>
+<p><a href="https://www.simplygon.com/features/materialmerging">Material merging</a> repacks surfaces into atlases to reduce state changes. <a href="https://www.simplygon.com/features/bonereduction">Bone reduction</a> attacks rig complexity. <a href="https://www.simplygon.com/features/remesher">Remeshing</a> rebuilds a proxy surface. These are separate choices. A baked proxy may improve a distant building while losing fine gaps in a canopy. None of the public documents I checked disclosed the exact cost function or solver. I did not run the proprietary SDK.</p>
+<p><strong>Algorithmic background.</strong> <a href="https://www.cs.cmu.edu/~garland/quadrics/quadrics.html">Garland and Heckbert</a> describe quadric error metrics. A face plane contributes a squared distance penalty. Combine penalties at the endpoints, evaluate a candidate replacement, collapse a low-cost admissible pair and update its neighbors. Attribute and boundary costs help prevent UV drift and seam damage. A geometric score alone misses appearance. <a href="https://hhoppe.com/proj/pm/">Hoppe's progressive meshes</a> record reversible refinements and support smooth transitions. These papers explain alternatives without establishing Simplygon's internal algorithm. AQUA currently keeps discrete levels. A continuous morph would need correspondence and extra shader inputs for depth, color, velocity and shadows.</p>
+<h3 id="tool-comparison">Tool comparison</h3>
+<p>Effort below is my planning estimate for one engineer familiar with AQUA. S means 1–3 days to a measured prototype, M about 1–2 weeks, L several weeks, XL multiple months. Art review and production hardening are extra. Prices are vendor listings observed on the research date, in USD where indicated, subject to eligibility and contract.</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Mechanism and fit</th>
+<th>Expected gain and quality risk</th>
+<th>Effort, license and cost</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Bundled meshoptimizer 1.3</strong></td>
+<td>Keep the current attribute-aware chain. Protect critical discontinuities, compare permissive and strict borders, and budget by asset class. Add cache/fetch files to <code>Runtime/CMakeLists.txt</code> only for a proven case.</td>
+<td>Existing large LOD saving measured above. Little extra from clamping or reorder here. Pruning can erase thin disconnected pieces. Test UV and tangent-space highlights.</td>
+<td>S for a recipe. <a href="https://github.com/zeux/meshoptimizer/blob/v1.3/LICENSE.md">MIT</a>, already exported via <code>project.cpp:374–379</code>. See the <a href="https://meshoptimizer.org/">guide</a> and <a href="https://github.com/zeux/meshoptimizer/releases/tag/v1.3">v1.3 changes</a>.</td>
+</tr>
+<tr>
+<td><strong>Simplygon</strong></td>
+<td>Offline SDK via C++ or Python. Best candidate for difficult modular skinned assets, weighted LODs, proxies and rebakes. Consume versioned results in the build.</td>
+<td>Unknown incremental GPU saving at matched quality. Likely value is authoring throughput if many assets need manual correction. Check seams, bones, morphs, pivots, UV channels and baked normals.</td>
+<td>M pilot, L pipeline. <a href="https://www.simplygon.com/">Microsoft's listing</a> shows $42,000 per game title per year, a 30-day evaluation and conditional annual tiers of $6,300, $14,700 and $23,100. Eligibility includes company and financial criteria. Confirm multi-title tool, build server and engine redistribution rights separately.</td>
+</tr>
+<tr>
+<td><strong>Blender + project exporter</strong></td>
+<td>Use asset-specific edits for leaf folds and grass. <a href="https://docs.blender.org/manual/en/latest/modeling/modifiers/generate/decimate.html">Decimate</a> offers collapse, planar dissolve and reversing subdivisions. Keep outputs in a scratch directory.</td>
+<td>Best control for a few assets, no measured margin on current foliage. Generic collapse can break blade topology, texture seams and branch attachment.</td>
+<td>S per asset family. Free <a href="https://www.blender.org/about/license/">GPL application</a>. Use offline and check distributed scripts separately.</td>
+</tr>
+<tr>
+<td><strong>gltfpack</strong></td>
+<td><a href="https://github.com/zeux/meshoptimizer/blob/v1.3/gltf/README.md">Standalone meshoptimizer tool</a> can simplify, merge, quantize, optimize indexing and animations. Trial on copies with a node/material manifest.</td>
+<td>Packaging and loading may improve. Runtime expansion can undo indexing. Merging and pruning can break <code>#mesh0.0</code> references, names and rigs. A compressed file alone saves no triangles.</td>
+<td>S trial, M for validated import. MIT. I found no explicit <a href="https://github.com/KhronosGroup/glTF/blob/main/extensions/2.0/Vendor/EXT_meshopt_compression/README.md">EXT_meshopt_compression</a> decode in AQUA's import path. Test uncompressed output first.</td>
+</tr>
+<tr>
+<td><strong>InstaLOD</strong></td>
+<td><a href="https://instalod.com/">Vendor tool</a> offers polygon and draw-call reduction, baking and automation. Compare artist time and the same output tests against Simplygon.</td>
+<td>Unknown. Recheck atlas bleeding, materials, animation and normals. Vendor ratios do not predict frame time.</td>
+<td>S manual, M+ automation. Pioneer Studio is advertised free for qualifying users under its $100k revenue/funding rule with attribution. Check eligibility, batch and SDK terms separately.</td>
+</tr>
+<tr>
+<td><strong>OpenMesh</strong></td>
+<td><a href="https://www.graphics.rwth-aachen.de/media/openmesh_static/Documentations/OpenMesh-Doc-Latest/a06450.html">Half-edge decimation framework</a> with quadric priority and rejection modules. Useful if a custom constraint is indispensable.</td>
+<td>Unknown. Adds mesh conversion and corner-attribute handling. Little reason to duplicate the current reducer.</td>
+<td>M–L. <a href="https://www.graphics.rwth-aachen.de/software/openmesh/license/">BSD 3-clause for 4.0 onward</a>.</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Purchase test.</strong> Use the same source, material and camera for every tool. Include a large hard-surface asset with UV seams, a modular animated character, a morphing face, folded leaves and an occluded static block. Record preprocessing time, edits per asset, memory, p95 and the best frame time that passes the quality tests. A candidate wins only if it meets quality and reduces measured cost or saves enough verified annual labor to cover its license and maintenance. Obtain a written quote for the actual use. No vendor tool was installed or licensed for this study.</p>
+<hr/><h2 id="other-ways-to-cut-geometry-cost">Other ways to cut geometry cost</h2>
+<p>These estimates apply to the <strong>incremental</strong> opportunity. Unless marked measured, they are hypotheses. In-house techniques below require engineering time and no additional middleware fee assumed. Engine and vendor publications are design references. No third-party engine implementation is proposed for copying.</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>Approach</th>
+<th>How it helps and where it fits</th>
+<th>Expected gain, limits and risk</th>
+<th>Effort and compatibility</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Reuse valid shadows and draw lists</td>
+<td>Compare actual inputs before dispatch and atlas redraw. Keep the two validity decisions independent. <a href="https://dev.epicgames.com/documentation/en-us/unreal-engine/virtual-shadow-maps-in-unreal-engine">Epic's cache invalidation discussion</a> explains why moving casters matter.</td>
+<td>Measured 0.59–1.06 ms per combined hit. Wind, other cameras or stale depth can break it.</td>
+<td>M, all four APIs for sun reuse. Lists require compute and indirect support.</td>
+</tr>
+<tr>
+<td>Reduce candidate work</td>
+<td>Use filtered root ranges or a per-kind buffer in <code>Ground::toCard</code>. Compare CPU selection below an effective workload threshold.</td>
+<td>Measured 93% fewer CS invocations for grouping but little time saved. CPU selection helps this small case. Changes in append order can affect depth ties.</td>
+<td>S–M. Preserve CPU path on all APIs.</td>
+</tr>
+<tr>
+<td>Tighten impostor coverage</td>
+<td>Reject only provably empty regions before parallax and lighting. Try a conservative hull or occupancy mask that includes all contributing atlas cells, mip footprints, fades and depth shifts. Try front-to-back opaque bins first.</td>
+<td>Current depth rejection saved 1.86 ms at 10k. That saving is already realized. Additional gain unknown. Measure PS and texture stalls. False rejection clips leaves. Moving a discard ahead of derivatives can break sampling.</td>
+<td>M. Keep baseline shader for all three shader formats. Added hull geometry and branching can cost more.</td>
+</tr>
+<tr>
+<td>Culling, coarse visibility and HZB</td>
+<td>Start with current software occlusion and authored rooms or clusters. For occluded scenes, build a conservative depth pyramid, test projected bounds, then retest previous-frame rejects with current depth before final shading. <a href="https://advances.realtimerendering.com/s2021/Karis_Nanite_SIGGRAPH_Advances_2021_final.pdf#page=19">Two-pass design</a>.</td>
+<td>Saves every downstream stage of truly hidden work. Forest's reported hidden-object count was zero and omits some group work. No evidence yet to pay for a pyramid here. Avoid near-plane, camera-cut and disocclusion holes.</td>
+<td>M–L. Compute path plus fallback. Start with a solid-occluder scene.</td>
+</tr>
+<tr>
+<td>HLOD, batching and materials</td>
+<td>Group distant, static, spatially close parts into proxy draws, retain separate near meshes and collision. Bake materials where compatible. <a href="https://dev.epicgames.com/documentation/unreal-engine/hierarchical-level-of-detail-overview-in-unreal-engine">HLOD overview</a>.</td>
+<td>Targets CPU submission and state changes. Expected low benefit for instanced trees. Large bounds degrade culling. Atlases require gutters and can lose texel density.</td>
+<td>M–L, common indexed path. Preserve picking, IDs, stream boundaries and overrides.</td>
+</tr>
+<tr>
+<td>Vertex layout, depth streams and indexing</td>
+<td>For opaque rigid depth try a packed position-only buffer. Try exact skin indexing keyed by all attributes and deformation. For general meshes compare cache order, optional overdraw order, then final fetch remap.</td>
+<td>A float3 stream is 12 vs 48 logical bytes for <code>LitVertex</code>. Any bandwidth saving depends on hardware fetch granularity and cache behavior. Added memory and bindings can lose. Never weld by position for active UV cutouts or incompatible deformation.</td>
+<td>S–M for rigid, L for skin. <a href="https://meshoptimizer.org/">meshoptimizer pipeline</a>. Quantization must pass image tests separately.</td>
+</tr>
+<tr>
+<td>Correct face and primitive filtering</td>
+<td>Remove true degenerate and identical duplicate primitives only with semantic checks. Enable winding-based culling only on proven closed, one-sided objects. Preserve determinant sign for mirrors and two-sided leaves.</td>
+<td>Reduces rasterization and PS work. Hardware backface culling still pays vertex costs. Duplicates can encode intentional opposite faces or overlays.</td>
+<td>S–M across all APIs. Current common lit state lacks a global face-cull bit. Never enable globally.</td>
+</tr>
+<tr>
+<td>Better LOD transitions and foliage</td>
+<td>Author silhouette- or coverage-preserving clusters. Use hysteresis at noisy thresholds and the existing soft bands for manual groups. Evaluate terrain tile errors independently.</td>
+<td>Hysteresis can reduce churn, a fade draws both versions, and a geometric error can miss canopy thickness. Expect quality stability first.</td>
+<td>M, CPU and <code>cs_plants.sc</code> must agree. Keep wind bounds, grass order, terrain edges and skirts.</td>
+</tr>
+<tr>
+<td>Meshlets and GPU-driven draws</td>
+<td>Cluster triangles with bounds and normal cones, cull whole clusters, compact indirect work. First use indexed compute-driven draws. Only later consider mesh shaders.</td>
+<td>Attractive on big opaque scans with many hidden clusters. Weak for small, porous, two-sided leaves. Extra dispatch and duplicated boundaries can dominate.</td>
+<td>L for compute, XL for a new backend. <a href="https://developer.nvidia.com/blog/advanced-api-performance-mesh-shaders/">NVIDIA</a> and <a href="https://gpuopen.com/learn/mesh_shaders/mesh_shaders-optimization_and_best_practices/">AMD</a> provide tuning guidance. Test hardware-specific sizes.</td>
+</tr>
+<tr>
+<td>Virtualized geometry</td>
+<td>Hierarchical cluster selection, streaming and occlusion allow very large sources. Control shared boundaries across levels and residency.</td>
+<td>Unknown until a shipping scene exceeds geometry or streaming budgets. Foliage and deforming assets are difficult cases.</td>
+<td>XL. A native mesh stage requires <a href="https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ne-d3d12-d3d12_mesh_shader_tier">D3D12 capability checks</a> or <a href="https://docs.vulkan.org/refpages/latest/refpages/source/VK_EXT_mesh_shader.html">Vulkan support</a>, shader tooling and a fallback. No such stage in the current AQUA path.</td>
+</tr>
+<tr>
+<td>Pixel-only controls</td>
+<td>Resolution scaling, coarser shading and cheaper material variants can help a fill-bound view. Keep resolution fixed while profiling geometry.</td>
+<td>No direct saving in submitted primitives at fixed LOD. Resolution changes also shift AQUA's LOD. Texture, edge and motion detail may drop.</td>
+<td>Existing hold/quality controls or M+ for new paths. Excluded from the no-loss recommendation.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="which-assets-deserve-the-next-trial">Which assets deserve the next trial</h3>
+<p><strong>Measured from the GLBs and instrumented uploads.</strong> <code>Docs/LowPoly.md</code> matches the current assets. <code>Docs/Forest.md</code> describes an older optimization. Do not use its 27,148-triangle tree or previous GPU times as the current baseline. <code>Scripts/OptimizeNature.py</code> assumes particular topology. Never run it against production for a comparison.</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>Asset</th>
+<th style="text-align: right;">Base triangles</th>
+<th>Generated triangle counts after level zero</th>
+<th>Implication</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>tree.glb</td>
+<td style="text-align: right;">12,188</td>
+<td>6,089 · 3,042 · 1,521 · 758 · 379 · 189 · 94</td>
+<td>Preserve canopy coverage and stem highlights. The first two errors measured 0.03723 and 0.10167 local units.</td>
+</tr>
+<tr>
+<td>branch.glb</td>
+<td style="text-align: right;">714</td>
+<td>351 · 175 · 87</td>
+<td>A small recurring part. Keep attachment and sway.</td>
+</tr>
+<tr>
+<td>grass.glb</td>
+<td style="text-align: right;">2,304</td>
+<td>1,152 · 576 · 288 · 144 · 72</td>
+<td>Two triangles per blade. Its tangent fields carry width and density data.</td>
+</tr>
+<tr>
+<td>stone.glb</td>
+<td style="text-align: right;">306</td>
+<td>152 · 76</td>
+<td>Low risk for a closed-object trial, limited absolute saving.</td>
+</tr>
+<tr>
+<td>walker.glb</td>
+<td style="text-align: right;">916</td>
+<td>Source audit only</td>
+<td>2,748 source corners use 744 distinct indices across two primitives. A promising exact-indexing test for crowds.</td>
+</tr>
+<tr>
+<td>face.glb</td>
+<td style="text-align: right;">3,056</td>
+<td>Source audit only</td>
+<td>9,168 corners use 1,731 distinct indices over three primitives, each with three targets. Validate mouth and eyelids through extreme combinations.</td>
+</tr>
+</tbody>
+</table></div>
+<p>The walker and face figures are source-index reuse ceilings for the straightforward one-record-per-index approach. Import-time tangent splits, morph deltas and their per-corner storage can reduce the opportunity. No crowd GPU gain was measured. For LODs, <code>lighting.cpp:3998–4004</code> applies a factor of three to the estimated skin error. Bone-center weighting is a proxy for motion. Check actual poses.</p>
+<hr/><h2 id="ranked-implementation-plan">Ranked implementation plan</h2>
+<p><strong>1 · Instrument first.</strong> Add opt-in, per-camera counters to <code>Runtime/include/engine/runtime.hpp</code> and <code>Lighting::render</code>. Separate direct color, depth, each sun cascade, lamp, water/overlay and impostor draws. Log submitted geometry, indirect lists, nonempty lists, chosen instances, rejected candidates, LODs, transition duplicates, capacity overflow, skin upload bytes and CPU time in gather, <code>pickOnCard</code> and submit. For indirect draws, sum <code>min(count, room) × verticesPerInstance / 3</code> by pass after <code>cs_orders</code>. Use a ring of delayed reductions with a supported staging/readback path, or a backend capture. Never wait on GPU results in the normal render loop. Key samples by frame ID and camera. Validate against counts with CPU selection and the D3D11 query. Allow separately accounted fullscreen, clear and helper primitives. See the <a href="https://bkaradzic.github.io/bgfx/bgfx.html">bgfx reference</a> and the bundled <code>bgfx.h:1192–1268</code>. Confirm disabled-instrumentation cost is within run noise.</p>
+<p><strong>2 · Reuse only proven identical work.</strong> Start behind two independent switches in <code>lighting.cpp</code>. Use existing lamp change detection as a model. Start with one unchanged camera, one persistent atlas and no moving casters. Collect would-hit rates in normal Player and Studio sessions before enabling reuse.</p>
+<ul>
+<li>For the plant lists, compare ordered list descriptors, room and offset assignments, index ranges, buffer generations, source placement and terrain revisions, transformed bounds, active squares, camera, scale, detail, fade, wind inputs, grass, plant limit, all relevant light and receiver data and exact job parameters. Recompute on any uncertainty. Use generation IDs plus equality for validity, never a hash alone.</li>
+<li>For the sun, preserve the atlas and skip clear, touch and caster draws only when cascade matrices, split/receiver selection, depth settings, caster lists, transform and deformation state, material cutouts, texture residency and shadow resources are unchanged. Include terrain edits, GPU plant inputs and custom vertex programs. The lamp signature alone omits indirect instance contents. Invalidate on a cut, resize, reload, another view overwriting the atlas or resource loss. Initially bypass for monitors, split screen, animation, swaying plants, changing grass, dynamic surfaces and glass. If the first view shares compute, keep <code>pickPlants</code> when only the shadow hits. Verify a miss rebuilds before lighting.</li>
+<li>Test the cache disabled, each switch alone and both on. Track hit fraction, validation cost, saved GPU ms and extra VRAM. Change one input at a time and compare the first changed frame with uncached rendering. Require zero pixel differences for deterministic hits. If net time over real traces fails the gate below, keep the feature off.</li>
+</ul>
+<p><strong>3 · Optimize moving plant selection.</strong> Fit a crossover to measured active roots, candidate parts, list count and API. Benchmark 0, 390, 1,999, 2,000, 5,000 and 10,000, then the existing large synthetic forest. Test <code>min(roots.size(), plantLimit)</code> as a small-field hint. It does not account for the CPU scanning spatially sorted placements. Add hysteresis only after establishing a crossover. First reconcile CPU/GPU precision and sort ties. If exact selection cannot be retained, keep the GPU path. For fields with many kinds, try one packed GPU root buffer with offsets and counts per kind, retaining the square ID, kind, shade and original placement index. Compare against the measured extra-buffer prototype. Check empty kinds, reload, list overflow and indirect argument alignment. Do not remove the CPU fallback.</p>
+<p><strong>4 · Reduce shading for dense moving views.</strong> Profile impostor coverage and texture reads with the existing depth optimization enabled. Try conservative empty-region rejection in <code>impostor_sample.sh</code> and <code>fs_farpass.sc</code>, preserving derivatives and agreement with <code>lit.sh</code>. Test extreme viewing angles, mirrored and nonuniform scales, aliasing at mip borders and the one-to-three-view switch. Build all shader formats using the existing script in an isolated checkout. Reject any hole or extra shimmer. If these tests fail or PS work is already low, stop before a larger HZB project.</p>
+<p><strong>5 · Select the next asset-specific trial from captures.</strong> For a character-heavy scene, first deduplicate fully equivalent skinned records after tangent generation, including matching morph deltas and joint weights. Update the weight stream, source mapping, bounds, previous pose and wireframe together. For blocked buildings, measure CPU occlusion, then compare HLOD or a depth pyramid. For imported hero models, evaluate protected seams and authored per-asset LODs before a paid pilot. Store results as versioned derived files. Keep source art, pivots, collision, picking and metadata stable. Never simplify an already precomputed chain a second time.</p>
+<hr/><h2 id="acceptance-tests">Acceptance tests</h2>
+<p>These are proposed release gates. They are stricter than the existing global mean thresholds in <code>Runtime/tests/detail.cpp:251–276</code>.</p>
+<div class="scroll" tabindex="0"><table>
+<thead>
+<tr>
+<th>Test</th>
+<th>Compare before and after</th>
+<th>Pass condition</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Performance for every change</td>
+<td>Fixed playback, fixed physical resolution and FOV, same build flags, power state, AA, mip residency, wind seed and camera. Disable VSync, automatic scaling and the hold controller. Warm all bakes, compare cold load separately. Use at least 8 alternating pairs of 600 measured frames per representative view, on the four APIs and target low-end hardware.</td>
+<td>Report p50/p95/p99 CPU frame, submit, GPU and present intervals, VRAM and cold build/load. Proposed minimum gain is the larger of 0.15 ms or 3% in the constrained stage, with a paired 95% confidence interval above zero using runs as units. Investigate any repeatable p95 regression over 2%. Look for a whole-frame gain.</td>
+</tr>
+<tr>
+<td>Strict equivalence</td>
+<td>Compare deterministic RGB, alpha, depth, object IDs, coverage and shadow maps from the same API. Measure maximum channel change, changed pixels, worst tile and first frame after a miss. Repeat the baseline to measure inherent variance.</td>
+<td>Require exact matches for deterministic work elimination. If baseline varies, isolate the cause and require differences within that envelope. Reject overflow, missing objects or any new hole.</td>
+</tr>
+<tr>
+<td>Simplification and proxies</td>
+<td>Compare original and candidate at matched screen sizes and in posed extremes. Sample both directions across surfaces, edges and UV seams. Measure distance, normal angle, silhouette displacement, alpha coverage, tangent-space highlights and bone/morph drift. Check full-size image error and the worst 32 px tiles using <a href="https://github.com/NVlabs/flip">NVIDIA FLIP</a> at the actual display geometry.</td>
+<td>Compare candidate against current and full references. Require no increase beyond repeatability in protected regions or transition errors. Reject broken seams or contacts. Do not accept solely on a global mean or PSNR. FLIP, geometric distances and raw depth were proposed, not run.</td>
+</tr>
+<tr>
+<td>Temporal and human check</td>
+<td>Replay a dolly through each threshold in both directions. Orbit the canopy and character, pan across silhouettes and shadows, walk behind a wall, cut cameras, change wind and lighting, stream an asset and toggle split screen. Compare frame differences in tracked regions, mask disocclusions and inspect native-speed randomized A/B, slowed replay and 1:1 crops.</td>
+<td>Require no repeatable new popping, ghosting, detached shadows, thinning foliage, crawling highlights or loss of silhouette. Use an independent reviewer. Revert the specific recipe or switch if it fails.</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Regression matrix.</strong> Re-run the stock <code>DetailTests</code>, <code>RenderTests</code> and <code>CoreTests</code> plus relevant Studio and export smoke tests in a separate build. Add Forest GPU-path checks explicitly. <code>Runtime/CMakeLists.txt:69–77</code> registers Forest for D3D11, Vulkan and OpenGL and a separate D3D12 render test. Run the Forest case explicitly on D3D12 as well. Check the first rendered frame after a cache miss, a camera crossing its near plane, a 0% and 100% grass prefix, a mirrored cutout, <code>walker.glb</code> and <code>face.glb</code>. Keep a per-feature fallback until all gates pass.</p>
+<hr/><h2 id="limits-and-handoff">Limits and handoff</h2>
+<ul>
+<li><strong>Open decisions.</strong> Which game, minimum GPU, resolution, refresh rate and worst camera define success? How long do the sun, camera, wind and casters stay unchanged there? How often do several cameras write the same resources? Those answers determine whether the cache pays for itself. The 720p motion tails and one Vulkan reversal make a second machine and controlled load essential.</li>
+<li><strong>Evidence boundaries.</strong> The benchmark was a real level in a test harness. It excludes editor UI and gameplay overhead. Only the original D3D11 Forest test and the isolated probes were run here. I did not perform a full release qualification, per-draw GPU capture, power test, memory-bandwidth measurement or controller test. One RTX configuration cannot establish a fleet-wide bottleneck. Initial stock and instrumented timings are kept separately.</li>
+<li><strong>Source checks.</strong> I checked the vendor feature page, live pricing and current SDK 10.4.538.0 pages. The feature link initially returned an older cached 10.4.391.0 page. I retrieved the current processor, settings, reduction and screen-size pages directly. Some guessed or outdated URLs for bgfx, AMD, OpenMesh, Khronos and Simplygon failed. The linked replacements supplied the relevant material. Direct access to Blender's license page returned 403, so the GPL statement uses its indexed official text. The local URL checker could not validate the OpenMesh site's certificate. The web research service returned both the framework description and the license. I could not verify the proprietary solver, custom license rights or paid tool speed. I did not rely on inaccessible aggregation pages or vendor speed claims.</li>
+<li><strong>Change control.</strong> The tree was initially clean. Concurrent edits appeared while the study ran. The later comparison showed a white-balance helper in <code>lighting.cpp</code> and other unrelated host/asset changes. The measured LOD source, Forest data and shader files still matched the pinned snapshot at review. I left those edits untouched. Rebase the experiment before any integration.</li>
+<li><strong>Reproduction.</strong> The accompanying evidence archive contains the isolated probe generator, scripts, run manifest, raw frame samples, view logs, counters, asset inventory and comparison tables. It needs a local copy of the pinned project, MSVC, CMake, Ninja, Python, NumPy and Pillow. Use the supplied evidence guide in a new scratch folder. Do not run probe generators in a live checkout. Every implementation here is an experiment or recommendation. There is no production patch.</li>
+</ul></main>
+<script>
+const block=document.querySelector('.compare'),slider=block.querySelector('input');
+slider.oninput=()=>block.style.setProperty('--split',slider.value+'%');
+for(const b of block.querySelectorAll('button'))b.onclick=()=>{
+for(const k of block.querySelectorAll('button'))k.setAttribute('aria-pressed',String(b===k));
+block.querySelectorAll('.pair').forEach((p,i)=>p.hidden=i!==Number(b.dataset.id))};
+</script></html>
