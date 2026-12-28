@@ -294,6 +294,24 @@ std::vector<WalkMap::Link> WalkMap::leaps(const Leap& can, const std::function<b
         }
     return out; // Already by from.
 }
+std::vector<bool> WalkMap::reached(Vec3 from, const std::vector<Link>& links) const {
+    std::vector<bool> out(cells.size());
+    std::vector<int> open;
+    auto reach = [&](int cell) {
+        if (cell >= 0 && !blocks[size_t(cell)] && !out[size_t(cell)])
+            out[size_t(cell)] = true, open.push_back(cell);
+    };
+    for (reach(nearest(from)); !open.empty();) {
+        const int i = open.back();
+        open.pop_back();
+        for (int side = 0; side < 4; side++) // A corner has a way along two sides.
+            reach(step(i, side));
+        for (auto& l : links)
+            if (l.from == i)
+                reach(l.to);
+    }
+    return out;
+}
 Route WalkMap::route(Vec3 from, Vec3 to, const std::vector<Link>& links, const std::vector<Link>& leaps) const {
     const int start = nearest(from), goal = nearest(to);
     if (start < 0 || goal < 0)
@@ -454,16 +472,23 @@ void Navigation::remove(size_t object) {
     changes += int(all.erase(object)), routes.erase(object), flights.erase(object);
     std::erase_if(found, [&](auto& f) { return f.first.first == object; });
 }
+std::vector<WalkMap::Link> Navigation::linksOn(const WalkMap& map) const {
+    std::vector<WalkMap::Link> links;
+    for (auto& [other, w] : ways)
+        if (int a = map.nearest(w.from, 1), b = map.nearest(w.to, 1); a >= 0 && b >= 0) {
+            links.push_back({a, b});
+            if (w.back)
+                links.push_back({b, a});
+        }
+    return links;
+}
+std::vector<bool> Navigation::reached(const WalkMap& map, Vec3 from) const {
+    return map.reached(from, linksOn(map));
+}
 Route Navigation::route(Vec3 from, Vec3 to, const Leap& can) const {
     Route best;
     for (auto& [object, map] : all) {
-        std::vector<WalkMap::Link> links;
-        for (auto& [other, w] : ways)
-            if (int a = map->nearest(w.from, 1), b = map->nearest(w.to, 1); a >= 0 && b >= 0) {
-                links.push_back({a, b});
-                if (w.back)
-                    links.push_back({b, a});
-            }
+        const auto links = linksOn(*map);
         static const std::vector<WalkMap::Link> none;
         const auto* leaps = &none;
         if (can && clear) {

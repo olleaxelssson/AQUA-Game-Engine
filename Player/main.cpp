@@ -291,16 +291,18 @@ class Player : public host::App {
         std::ofstream list("places.txt");
         std::set<std::array<int, 3>> known;
         const auto& ways = *parts->navigation();
-        for (auto& [object, map] : ways.maps())
+        for (auto& [object, map] : ways.maps()) {
+            const auto reached = ways.reached(*map, body->feet());
             for (int cell = 0; cell < int(map->size()); cell++) {
                 const auto at = map->center(cell);
                 const std::array<int, 3> square{int(std::floor(at.x / spacing)), int(std::floor(at.y)), int(std::floor(at.z / spacing))};
-                if (known.contains(square) || map->blocked(cell) || !ways.route(body->feet(), at).complete)
+                if (known.contains(square) || !reached[size_t(cell)])
                     continue;
                 known.insert(square), filming->stills.insert(places_.size() * 8 + 6);
                 list << places_.size() * 8 + 6 << " " << at.x << " " << at.y << " " << at.z << "\n";
                 places_.push_back(at);
             }
+        }
         if (places_.empty())
             throw std::runtime_error("--places: Navigation reaches no place");
         filming->most = places_.size() * 8;
@@ -1170,8 +1172,9 @@ class Player : public host::App {
         }
         if (spacing > 0) {
             if (places_.empty())
-                findPlaces();
-            body->place(places_[std::min(placeFrame / 8, places_.size() - 1)] + Vec3{0, .02f, 0}), velocity = {};
+                findPlaces(); // From the start, where a camera measures how far it is from the player.
+            else
+                body->place(places_[std::min(placeFrame / 8, places_.size() - 1)] + Vec3{0, .02f, 0}), velocity = {};
         }
         if (routeAt < route.size()) {
             auto way = flat(route[routeAt] - body->feet());

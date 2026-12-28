@@ -951,8 +951,23 @@ static void navigation() {
     CHECK(up.complete && std::abs(up.points.back().at.y - 1.5f) < .01f)
     auto lost = nav.route({-9, 0, 3}, {0, 1.5f, 8});
     CHECK(!lost.complete && !lost.points.empty())
+    auto same = [&] { // One search for all cells says the same as a route to each.
+        auto& map = *nav.maps().begin()->second;
+        const auto reached = nav.reached(map, {-9, 0, 3});
+        int yes = 0, no = 0;
+        for (int i = 0; i < int(map.size()); i += 7)
+            if (!map.blocked(i)) {
+                if (nav.route({-9, 0, 3}, map.center(i)).complete != reached[size_t(i)])
+                    return 0;
+                (reached[size_t(i)] ? yes : no)++;
+            }
+        return no ? yes : 0;
+    };
+    const int without = same();
+    CHECK(without > 50)
     parts.send(2, true);
     run(1 / 60.f);
+    CHECK(same() > without) // The island too, over the link.
     auto over = nav.route({-9, 0, 3}, {0, 1.5f, 8});
     CHECK(over.complete && std::ranges::count_if(over.points, [](auto& p) { return p.way == Route::Way::Link; }) == 1)
     CHECK(nav.route({0, 1.5f, 8}, {-9, 0, 3}).complete && nav.route({0, 30, 0}, {0, 0, 5}).points.empty())

@@ -57,6 +57,7 @@ class WalkMap {
     };
     // leaps: those of leaps(). Empty without a floor near the start or the goal.
     Route route(Vec3 from, Vec3 to, const std::vector<Link>& links, const std::vector<Link>& leaps = {}) const;
+    std::vector<bool> reached(Vec3 from, const std::vector<Link>& links) const; // Of each cell: a route from here gets there. One search for all.
     // From edges of the floor to another floor, by from. clear: nothing solid is in this upright box.
     std::vector<Link> leaps(const Leap& can, const std::function<bool(Vec3 center, Vec3 size)>& clear) const;
     std::vector<std::array<Vec3, 4>> areas() const; // For drawing.
@@ -89,6 +90,7 @@ class Navigation {
     void remove(size_t object); // All of the object.
     // On the map that has both ends. can: the first time that somebody asks with these numbers, it looks for all such places.
     Route route(Vec3 from, Vec3 to, const Leap& can = {}) const;
+    std::vector<bool> reached(const WalkMap& map, Vec3 from) const; // Without leaps.
     std::function<bool(Vec3 center, Vec3 size)> clear; // For leaps. Without it there are none.
     std::map<size_t, Flight> flights;                   // Of the characters in the air. Components::step moves them.
     std::optional<float> floor(Vec3 at) const; // The height of the nearest one.
@@ -113,6 +115,7 @@ class Navigation {
         int version = -1;
     };
     mutable std::map<std::pair<size_t, Leap>, Leaps> found; // By map.
+    std::vector<WalkMap::Link> linksOn(const WalkMap& map) const;
 };
 // The map for a Navigation component, from the Fixed bodies. Objects with an Obstacle or an Agent are left out.
 std::shared_ptr<WalkMap> walkMap(const Physics& physics, const Level& level, Vec3 center, const Component& navigation);
