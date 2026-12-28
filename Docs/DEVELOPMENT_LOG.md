@@ -3,6 +3,14 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2026-12-28 (179) — People go away with the floor above
+
+- **Fault:** OpenForPlayerComponent did not hide an object with Walk or another animation. A person on the third floor stood in the air above the lobby. Objects with bones are drawn in a loop of their own, and it did not read `open`. It does now. They go at the middle of the fade and do not fade themselves.
+- **StoryWalk** clicks only on what is nearly level. Before, a click could meet a wall and take the player to the ground in front of it.
+- **Hints of keys** do not show while a talk or another menu is open. The keys do nothing then, and the hint was behind the box.
+- **Player** has the key R for `--press`, for tests.
+- Checks: a new part of `detail.cpp` (5250 pixels of a hidden person before, 0 now) and of `features.cpp` (the hint). Both fail without the change.
+
 ## 2026-12-28 (178) — An old drawing over the floor
 
 - **SurveyComponent.** The player holds up a drawing of the floor and marks where the place is different. Each mark is a kept number, so stories can use it. A wrong mark has an answer.

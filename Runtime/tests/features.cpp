@@ -1210,6 +1210,15 @@ static void stories() {
                 c->clicks++;
         later.play(3);
         CHECK(later.view.focused() != SIZE_MAX)
+        auto called = talk; // The hint of a key does not show behind a talk, where the key does nothing.
+        called.objects[0].components.push_back({"Press", {{"channel", 9}, {"near", 0}}, "", "Call"});
+        Page behind(called);
+        const Character caller(behind.sim, {2, 1, 0});
+        behind.who = &caller;
+        behind.play(3);
+        CHECK(says(behind, "Call"))
+        behind.parts.send(7, true), behind.play(3);
+        CHECK(says(behind, "Well?") && !says(behind, "Call"))
         CHECK(says(later, "Ada: You again.\nAda: Well?\n> The letter?") && says(later, "It is mine."))
         for (auto& p : later.view.places())
             CHECK(p.x >= 0 && p.y >= 0 && p.x + p.w <= 1280 && p.y + p.h <= 720)

@@ -1,6 +1,7 @@
 // A forest on a hill, drawn in full, with levels of detail, and with impostors. Checks that the pictures agree and that
 // the work drops, and prints the times. DetailTests <d3d11|vk|gl> <Runtime folder> [folder for pictures] [Forest.level]
 #include "window.hpp"
+#include <engine/animation.hpp>
 constexpr uint16_t W = 1280, H = 720;
 constexpr auto now = std::chrono::steady_clock::now;
 double since(std::chrono::steady_clock::time_point begin) { return std::chrono::duration<double, std::milli>(now() - begin).count(); }
@@ -703,6 +704,15 @@ void Tests::fades() {
     const auto all = drawn(0, 0, "open-0"), half = drawn(.5f, 0, "open-half"), none = drawn(1, 0, "open-1"), holed = drawn(-1, 3, "open-hole"), front = drawn(-1, -3, "open-front");
     print("opened:", all, "pixels", half, none, holed, front);
     CHECK(all > 1000 && std::abs(float(half) / float(all) - .5f) < .05f && !none && holed < all * 99 / 100 && holed > all / 2 && front == all);
+    // Somebody who moves has bones and is drawn alone: away from the middle on.
+    RigSkin skin;
+    skin.vertices = readModel("@box"), skin.nodes = {0}, skin.binds = {Matrix{}};
+    skin.joints.assign(skin.vertices.size(), {}), skin.weights.assign(skin.vertices.size(), {1, 0, 0, 0});
+    light.setSkin("@boned", skin), light.poseMesh("@pose", "@boned", std::vector{Matrix{}});
+    object.model = "@pose";
+    const auto person = drawn(0, 0, "open-person"), gone = drawn(1, 0, "open-person-away");
+    print("opened, with bones:", person, "pixels", gone);
+    CHECK(person > 1000 && !gone);
     object.open = 0;
 }
 int main(int argc, char** argv) {

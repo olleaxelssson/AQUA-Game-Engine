@@ -4696,6 +4696,8 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         drawOver();
     else for (size_t i : d.others) {
         auto& o = level.objects[i];
+        if (o.open >= .5f && d.posed.contains(o.model)) // shortcut: goes at once and does not fade, add the fade to the skin shaders when that shows.
+            continue;
         auto own = d.laid.find(i);
         if (own != d.laid.end() && !own->second.shows())
             own = d.laid.end();
@@ -5581,7 +5583,7 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
             if (d.posed.empty() && !std::memcmp(&poses[i], &d.pastPoses[i], sizeof(Matrix)))
                 continue;
             auto& key = level.objects[i].model;
-            if (!d.shown[i] || level.objects[i].terrain || key.empty() || !d.loaded(key) || d.worn.contains(i) || d.laid.contains(i))
+            if (!d.shown[i] || level.objects[i].open >= .5f || level.objects[i].terrain || key.empty() || !d.loaded(key) || d.worn.contains(i) || d.laid.contains(i))
                 continue;
             const auto bones = d.posed.find(key);
             const auto was = d.pastBones.find(key);

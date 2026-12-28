@@ -1763,7 +1763,7 @@ class Player : public host::App {
         if (!presses.empty() && ready) {
             const int at = (frame - 30) / 20, part = (frame - 30) % 20;
             using K = host::Key;
-            const std::pair<const char*, K::Enum> keys[]{{"Tab", K::Tab}, {"Up", K::Up}, {"Down", K::Down}, {"Left", K::Left}, {"Right", K::Right}, {"Enter", K::Return}, {"Esc", K::Esc}, {"E", K::KeyE}, {"F2", K::F2}};
+            const std::pair<const char*, K::Enum> keys[]{{"Tab", K::Tab}, {"Up", K::Up}, {"Down", K::Down}, {"Left", K::Left}, {"Right", K::Right}, {"Enter", K::Return}, {"Esc", K::Esc}, {"E", K::KeyE}, {"R", K::KeyR}, {"F2", K::F2}};
             for (auto [name, key] : keys)
                 host::setKey(key, 0, frame >= 30 && at < int(presses.size()) && part < 5 && presses[at] == name);
             pointer.buttons[host::MouseButton::Left] = false;

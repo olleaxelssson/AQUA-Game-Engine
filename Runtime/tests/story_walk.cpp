@@ -51,7 +51,7 @@ struct Walk {
     bool clicksOn(Vec3 to) const { // A click on this place of the ground goes there.
         const auto p = at(to);
         const auto hit = p ? w.parts.seen(p->from, p->way) : std::nullopt;
-        return hit && length(hit->point - to) < .5f;
+        return hit && hit->normal.y >= .6f && length(hit->point - to) < .5f; // A click on a wall goes to the ground before it.
     }
     static bool ends(const Route& r, Vec3 to, float radius = .6f) {
         return !r.points.empty() && length(flat(r.points.back().at - to)) <= radius && std::abs(r.points.back().at.y - to.y) < 1.2f;

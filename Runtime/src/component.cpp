@@ -3233,8 +3233,10 @@ std::vector<std::pair<size_t, Control*>> Components::controls() const {
         if (p.code && !data->hidden.contains(p.object))
             for (auto* c : p.code->screen())
                 out.emplace_back(next++, c);
+    const bool menu = std::ranges::any_of(out, [](auto& o) { return o.second->kind == Control::Kind::Canvas && o.second->of("menu") > 0 && o.second->shown(); });
     for (auto& c : data->hintParts)
-        out.emplace_back(next++, &c);
+        if (!menu) // The keys do nothing behind it.
+            out.emplace_back(next++, &c);
     data->showMarks();
     for (auto& c : data->markParts)
         out.emplace_back(next++, &c);
