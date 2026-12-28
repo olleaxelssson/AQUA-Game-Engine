@@ -315,6 +315,10 @@ struct Kept { // What a picture needs of the one before it. Each eye and each mo
 } // namespace
 static std::string seaImage(size_t picture) { return Lighting::monitorImage + std::string(" sea ") + std::to_string(picture); }
 struct Lighting::Data : Kept {
+    using Clock = std::chrono::steady_clock;
+    static double elapsed(Clock::time_point start) { return std::chrono::duration<double, std::milli>(Clock::now() - start).count(); }
+    GeometrySample* sample = nullptr;
+    uint64_t skinBytes = 0;
     bgfx::ProgramHandle lit = BGFX_INVALID_HANDLE, depth = BGFX_INVALID_HANDLE;
     bgfx::ProgramHandle prepass = BGFX_INVALID_HANDLE, sky = BGFX_INVALID_HANDLE, ground = BGFX_INVALID_HANDLE, falling = BGFX_INVALID_HANDLE;
     // Image-based lighting. envKey names the uploaded environment; envJobKey the one being built.
@@ -493,6 +497,7 @@ struct Lighting::Data : Kept {
             follow.insert(follow.end(), {float(first[from]), float(first[from + 1] - first[from])});
         }
         to.vertices = bgfx::createVertexBuffer(bgfx::copy(mesh.vertices.data(), uint32_t(mesh.vertices.size() * sizeof(LitVertex))), layout);
+        skinBytes += mesh.vertices.size() * sizeof(LitVertex) + follow.size() * sizeof(float);
         to.weights = bgfx::createVertexBuffer(bgfx::copy(follow.data(), uint32_t(follow.size() * sizeof(float))), weightLayout);
         to.levels = mesh.levels;
     }
@@ -772,6 +777,12 @@ struct Lighting::Data : Kept {
         // The order decides between parts with the same depth, such as a trunk in its leaves.
         std::stable_sort(out.begin(), out.end(), [](auto& a, auto& b) { return *a.look < *b.look; });
         return out;
+    }
+    void record(const Batch& b, GeometrySample::Pass& pass, int target, uint32_t count, uint32_t vertices) const {
+        if (!b.copies)
+            sample->indirect.push_back({b.list, cardLists[b.list].room, vertices / 3, b.look->impostor ? -1 : b.look->level, target});
+        else if (!b.look->impostor && size_t(b.look->level) < pass.levels.size())
+            pass.levels[b.look->level] += count;
     }
     uint32_t setCopies(const Batch& b) {
         if (b.copies)
@@ -2166,7 +2177,10 @@ struct Lighting::Data : Kept {
             if (inView || casts || !lampsNear.empty())
                 sights.push_back({size_t(&square - ground.squares.data()), bx::length(bx::sub(middle, eye)), radius, inView, {inSun[0], inSun[1], inSun[2]}, std::move(lampsNear)});
         }
+        const auto startPick = sample ? Clock::now() : Clock::time_point{};
         const bool onCard = far && ground.roots.size() >= cardFrom && bgfx::isValid(ground.toCard()) && pickOnCard(level, pose, ground, parts, reach, sights, eye, camera, suns, receivers, choose, lens);
+        if (sample)
+            sample->pickMs += elapsed(startPick);
         for (auto& [index, away_, radius_, seen_, inSun, lampsNear] : sights) {
             if (onCard && lampsNear.empty())
                 continue;
@@ -4049,6 +4063,7 @@ void Lighting::poseMesh(const std::string& key, const std::string& model, std::s
 }
 uint32_t Lighting::drawCasters(const Level& level, std::span<const Matrix> poses, uint16_t view, size_t map, uint64_t* sign) {
     auto& d = *data;
+    auto* pass = d.sample && !sign ? (map < 3 ? &d.sample->sun[map] : &d.sample->lamps) : nullptr;
     auto& vp = map < 3 ? d.cascadeVP[map] : d.lampVP.at(map - 3);
     uint32_t draws = 0;
     constexpr uint64_t state = BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS;
@@ -4074,7 +4089,7 @@ uint32_t Lighting::drawCasters(const Level& level, std::span<const Matrix> poses
         const Matrix pose = wears ? Transform{}.matrix() : lies ? path->second.place : poses[i];
         const auto* made = d.ownOf(o.material);
         const bool holes = d.holesOf(o.material) && (!o.terrain || wears || lies);
-        auto submit = [&](const Bounds& box, auto bind) {
+        auto submit = [&](const Bounds& box, uint32_t vertices, auto bind) {
             if (outside(box, pose, vp, bgfx::getCaps()->homogeneousDepth))
                 return;
             if (sign) {
@@ -4089,6 +4104,8 @@ uint32_t Lighting::drawCasters(const Level& level, std::span<const Matrix> poses
                     d.never++, add(&d.never, sizeof(d.never)); // A mesh that changes in each picture.
                 return;
             }
+            if (pass)
+                pass->triangles += vertices / 3;
             bgfx::setTransform(pose.m);
             bind();
             bgfx::setState(state);
@@ -4101,21 +4118,21 @@ uint32_t Lighting::drawCasters(const Level& level, std::span<const Matrix> poses
             draws++;
         };
         if (wears)
-            submit(own->second.bounds, [&] { bgfx::setVertexBuffer(0, own->second.buffer, 0, own->second.count); });
+            submit(own->second.bounds, own->second.count, [&] { bgfx::setVertexBuffer(0, own->second.buffer, 0, own->second.count); });
         else if (lies && !path->second.chunks.empty()) {
             for (auto& c : path->second.chunks)
                 if (c.mesh)
-                    submit(c.bounds, [&] { bgfx::setVertexBuffer(0, c.buffer); });
+                    submit(c.bounds, uint32_t(c.mesh->size()), [&] { bgfx::setVertexBuffer(0, c.buffer); });
         } else if (lies)
-            submit(path->second.bounds, [&] { bgfx::setVertexBuffer(0, path->second.buffer); });
+            submit(path->second.bounds, uint32_t(path->second.mesh.size()), [&] { bgfx::setVertexBuffer(0, path->second.buffer); });
         else if (o.terrain)
             for (auto& p : d.grounds.at(i).parts) {
                 if (sign)
                     add(&p.level, sizeof(p.level));
-                submit(p.bounds, [&] { bgfx::setVertexBuffer(0, p.buffer, p.levels[size_t(p.level)].first, p.levels[size_t(p.level)].count); });
+                submit(p.bounds, p.levels[size_t(p.level)].count, [&] { bgfx::setVertexBuffer(0, p.buffer, p.levels[size_t(p.level)].first, p.levels[size_t(p.level)].count); });
             }
         else
-            submit(d.bounds.at(o.model), [&] { d.bind(o.model, 0); });
+            submit(d.bounds.at(o.model), d.vertices(o.model, 0), [&] { d.bind(o.model, 0); });
     }
     for (auto& batch : d.batches(map < 3 ? d.casters[map] : d.lampCasters.at(map - 3), map < 3 ? int(map) + 1 : -1)) {
         static const std::vector<Instance> none;
@@ -4142,8 +4159,15 @@ uint32_t Lighting::drawCasters(const Level& level, std::span<const Matrix> poses
         const bool one = copies.size() == 1 && !blades && !copies[0].matrix[7] && !look.material;
         if (one)
             bgfx::setTransform(copies[0].matrix);
-        else if (!d.setCopies(batch))
+        const auto count = one ? 1u : d.setCopies(batch);
+        if (!count)
             continue;
+        if (pass) {
+            const auto vertices = d.vertices(*look.model, uint8_t(look.level));
+            if (batch.copies)
+                pass->triangles += uint64_t(count) * (vertices / 3);
+            d.record(batch, *pass, int(map) + 2, count, vertices);
+        }
         d.bind(*look.model, uint8_t(look.level), !look.material); // Without holes, only the places of the corners count.
         const auto* made = look.material && !blades ? d.ownOf(*look.material) : nullptr;
         if (look.material)
@@ -4157,6 +4181,8 @@ uint32_t Lighting::drawCasters(const Level& level, std::span<const Matrix> poses
         d.submit(view, one ? d.depth : made ? made->programs.at("many depth") : d.extra.at(look.material ? (blades ? "grass cut depth" : "many cut depth") : blades ? "grass shadow" : "many shadow"), batch);
         draws++;
     }
+    if (pass)
+        pass->draws += draws;
     return draws;
 }
 void Lighting::drawFalling(const Level& level, const Camera& cam, uint16_t view, const std::function<void()>& lights) {
@@ -4677,6 +4703,8 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         }
         stats.draws++;
         stats.objects += count;
+        if (d.sample)
+            d.record(batch, depth ? d.sample->depth : d.sample->color, depth ? 1 : 0, count, vertices);
         stats.impostors += flat ? count : 0;
         stats.triangles += vertices / 3 * count;
     }
@@ -4852,6 +4880,12 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
                 stats.draws++, stats.objects += count, stats.triangles += count * 2;
             }
     }
+    if (d.sample) {
+        auto& pass = depth ? d.sample->depth : over ? d.sample->overlays : d.sample->color;
+        pass.draws += stats.draws;
+        pass.triangles += stats.triangles;
+        pass.impostors += stats.impostors;
+    }
     return stats;
 }
 void Lighting::choose(size_t which) { data->choose(which); }
@@ -4957,8 +4991,9 @@ uint16_t Lighting::drawInto(const std::string& image, const Level& level, std::s
 }
 Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const Camera& camera, uint16_t shownWide,
                        uint16_t shownHigh, const PostSettings& settings, uint16_t first, uint16_t output, uint16_t x,
-                       uint16_t y) {
+                       uint16_t y, GeometrySample* sample) {
     ENGINE_PROFILE("Render frame");
+    const auto start = sample ? Data::Clock::now() : Data::Clock::time_point{};
     if (!shownWide || !shownHigh)
         throw std::invalid_argument("Invalid render size");
     uint16_t w = shownWide, h = shownHigh; // What is drawn. "Steady edges" makes it as large as what is shown.
@@ -4986,6 +5021,13 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
     data->findSea(level, poses);
     if (data->sea && levels.reflections > 1 && cam.ortho <= 0 && !data->plain && data->show == View::Shaded)
         first = mirrorWater(level, poses, cam, w, h, first).value_or(first);
+    struct Sampling {
+        Data& d;
+        ~Sampling() { d.sample = nullptr; }
+    } sampling{*data};
+    data->sample = sample;
+    if (sample)
+        *sample = {};
     data->view = data->show;
     data->updateGrounds(level, poses);
     data->updateLaid(level, poses, cam);
@@ -5057,11 +5099,14 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
     uint32_t casters = 0;
     auto atlas = g.import("Sun shadow atlas");
     // Wireframe shows the real triangles, so it has no impostors. One is made in a frame, and used from the next.
+    const auto gathering = sample ? Data::Clock::now() : Data::Clock::time_point{};
     if (auto missing = d.gather(level, poses, cam, w, h, d.view != View::Wireframe)) {
         auto made = g.import("Impostor");
         g.pass("Make impostor", {}, {made}, [&, missing](const FrameGraph::Context& c) { d.bake(level.objects[*missing], c.view); });
         g.output(made);
     }
+    if (sample)
+        sample->gatherMs = Data::elapsed(gathering);
     if (cam.above) // shortcut: water does not mirror other water, decals, mist and glass. They need the depth, and this lens changes it.
         d.water.clear(), d.decals.clear(), d.mists.clear(), d.glass.clear();
     const bool rays = post.shafts > 0;
@@ -5632,6 +5677,14 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
     stats.passes = uint32_t(plan.passes.size());
     stats.culledPasses = plan.culled;
     stats.targets = uint32_t(plan.slots.size());
+    if (sample) {
+        sample->lists = uint32_t(d.cardLists.size());
+        sample->counts = d.cardCounts.idx;
+        sample->candidates = uint32_t(d.cardPicks);
+        sample->duplicates = uint32_t(d.twice);
+        sample->skinBytes = d.skinBytes;
+        sample->renderMs = Data::elapsed(start);
+    }
     stats.views = uint32_t(plan.views + first - begin);
     return stats;
 }

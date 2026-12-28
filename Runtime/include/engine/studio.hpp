@@ -1085,7 +1085,7 @@ class Lighting {
     // viewport. Scene targets are width x height either way.
     Stats render(const Level& level, std::span<const Matrix> poses, const Camera& camera, uint16_t width,
                  uint16_t height, const PostSettings& post, uint16_t firstView = 0, uint16_t framebuffer = UINT16_MAX,
-                 uint16_t x = 0, uint16_t y = 0);
+                 uint16_t x = 0, uint16_t y = 0, GeometrySample* sample = nullptr);
     // Which picture the next render is: 0 is that of the player. Another number for each other one in the same frame, because
     // smooth edges and motion blur need the same picture of the frame before.
     void choose(size_t which);

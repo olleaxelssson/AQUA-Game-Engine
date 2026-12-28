@@ -55,6 +55,28 @@ struct Surface {
     Color tint = 0xffffff;
     Layer layer = Layer::Opaque;
 };
+// Optional, for one Lighting::render call. Direct geometry uses the same conventions as Stats.
+// Fullscreen effects, clears and helper primitives are outside these totals.
+struct GeometrySample {
+    struct Pass {
+        uint64_t triangles = 0, impostors = 0;
+        uint32_t draws = 0;
+        std::array<uint32_t, 8> levels{}; // Direct batched mesh instances.
+    };
+    Pass color, depth, sun[3], lamps, overlays;
+    struct Indirect {
+        uint32_t list, room, triangles;
+        int level; // -1 for an impostor.
+        int pass;  // 0 color, 1 depth, 2..4 sun.
+    };
+    std::vector<Indirect> indirect;
+    // For a single-camera capture tool only. Read this dynamic index buffer at frame end,
+    // before another camera reuses it. Keep the destination alive until bgfx reports ready.
+    uint16_t counts = UINT16_MAX;
+    uint32_t candidates = 0, duplicates = 0, lists = 0;
+    uint64_t skinBytes = 0; // Cumulative buffer uploads on this Lighting instance.
+    double gatherMs = 0, pickMs = 0, renderMs = 0; // Inclusive. pick is inside gather.
+};
 struct Stats {
     uint32_t queued = 0, culled = 0, objects = 0, draws = 0, dropped = 0;
     uint32_t triangles = 0, impostors = 0; // In the color pass. impostors counts objects.
