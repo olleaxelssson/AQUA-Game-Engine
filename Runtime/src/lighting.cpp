@@ -1814,7 +1814,11 @@ struct Lighting::Data : Kept {
             else {
                 auto cost = [](const Choice& c) { return c.none ? 0 : c.flat ? 6 : c.shape->levels[c.level].count; };
                 const auto count = cost(pick) + cost(picked.other);
-                const bool test = hiding && !blades && count >= worth;
+                // Mid-sized rigid meshes can pay for a box query in dense scenes.
+                // Keep the higher threshold for changing geometry and for shadows.
+                const bool rigid = !pick.flat && picked.other.none && o.details.empty() &&
+                                   o.material.graph.empty() && o.material.fur <= 0;
+                const bool test = hiding && !blades && (count >= worth || (count >= 3 * 256 && rigid));
                 testable += test ? count : 0;
                 inView.push_back({i, picked, test ? &box : nullptr});
                 // A wall is drawn with all its triangles, and with few. Or it has boxes in it.
@@ -1890,8 +1894,7 @@ struct Lighting::Data : Kept {
         for (auto& s : inView)
             if (s.box && hides(*s.box, poses[s.object]))
                 counted.culled++, counted.hidden++;
-            else
-{
+            else {
                 auto& m = level.objects[s.object].material;
                 auto one = instance(poses[s.object].m, m);
                 if (m.roots > 0) { // Plants have their foot here already.
@@ -1922,7 +1925,7 @@ struct Lighting::Data : Kept {
         const std::vector<DetailedMesh::Box>* solid = nullptr;
         float smaller = 0; // How much of each box may be missing.
     };
-    static constexpr uint32_t worth = 3 * 500; // Vertices. With fewer, drawing is faster than testing.
+    static constexpr uint32_t worth = 3 * 500; // Vertices for general mesh, terrain and shadow queries.
     bool hides(const Bounds& b, const Matrix& pose) const { return occlusion.hides({b.center[0], b.center[1], b.center[2]}, {b.extent[0], b.extent[1], b.extent[2]}, pose); }
     static bool holds(const Bounds& b, const Matrix& pose, bx::Vec3 at) {
         Matrix inverse;

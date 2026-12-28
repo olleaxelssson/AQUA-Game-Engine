@@ -830,6 +830,25 @@ void Tests::wall() {
     const auto hiding = drawn();
     print("behind a wall of", fine.size() / 3, "triangles", stats.hidden, "shadows less", stats.shadows, "pixels that changed", changed(bare, hiding));
     CHECK(hiding == bare && !shadows && stats.hidden > 10 && stats.shadows > 10);
+
+    // Enough medium meshes for several query ranges. Some peek around the moving edge.
+    stage = {}, stage.lights.clear(), stage.shadows = false;
+    look = {.eye = {0, 1, -9}, .target = {0, 0, 3}, .farPlane = 90};
+    put({}, {15, 9, .4f}, 0xffffff).transform.rotation.y = .23f;
+    for (int i = 0; i < 2880; i++)
+        put({float(i % 30) * .78f - 11.31f, float((i / 30) % 24) * .56f - 5.8f, 5 + float(i % 7) + float(i / 720) * 4},
+            {.74f, .74f, .74f}, 0xe68943).model = "@sphere";
+    light.detail(0);
+    light.prepare(stage, jobs);
+    for (float x : {0.f, 3.5f, -3.5f}) {
+        look.eye.x = x;
+        light.occlusion(false);
+        const auto visible = drawn();
+        light.occlusion(true);
+        const auto culled = drawn();
+        CHECK(culled == visible && stats.hidden > 2048);
+    }
+    light.detail(1);
 }
 // Hills hide objects, plants, characters and their own far parts, and not one other pixel changes. Also with the eye close to
 // the ground, under it, or next to the field.
