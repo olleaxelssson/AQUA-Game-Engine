@@ -88,10 +88,10 @@ struct Game { // A floor, the player at the start, and the objects, which begin 
     Vec3 look() const { return heading(yaw) * std::cos(pitch) + Vec3{0, std::sin(pitch), 0}; }
     void play(int steps) {
         for (int i = 0; i < steps; i++) {
-            for (size_t k = 0; k < size_t(Act::Count); k++)
-                parts->press(Act(k), keys.contains(Act(k)), "key");
             const auto ahead = heading(yaw);
             const auto m = led({.side = stick.x, .ahead = stick.z, .yaw = yaw}, *parts);
+            for (size_t k = 0; k < size_t(Act::Count); k++)
+                parts->press(Act(k), keys.contains(Act(k)) || m.keys >> k & 1, "key");
             const auto wish = (ahead * m.ahead + Vec3{ahead.z, 0, -ahead.x} * m.side) * (fast ? parts->stride().run : parts->stride().speed);
             parts->steer(wish, look());
             velocity = walk(*who, velocity, wish, keys.contains(Act::Jump) && !i, dt, parts->stride());
@@ -151,6 +151,28 @@ void moves() {
         CHECK(length(g.feet() - there) < .05f && there.z > 3);
         click({-9, .2f, 0}), g.play(1500);
         CHECK(length(g.feet() - Vec3{-9, .2f, 0}) < .4f);
+    }
+    { // A click on a thing goes there and uses it, once. Another thing that is nearer to the way does not get it.
+        auto eye = spot("Eye", {0, 20, -20}, {part("Camera", {{"flat", 20}})});
+        eye.transform.rotation = {-pi / 4, 0, 0};
+        const auto door = [](const char* name, Vec3 at, float channel) {
+            return spot(name, at, {part("HighlightComponent", {}, name), part("Press", {{"channel", channel}, {"stay", 1}}, "Open")});
+        };
+        Game g({rules({part("Navigation", {{"width", 30}, {"depth", 30}}), part("ClickToWalkComponent"), part("WalkAlongCameraComponent")}), eye, door("Near", {1.5f, 0, 5}, 5), door("Far", {0, 0, 8}, 6)});
+        const auto point = [&](Vec3 to, bool held) {
+            const auto c = *g.parts->eye();
+            const auto ahead = unit(c.target - c.eye), right = unit(cross(c.up, ahead)), up = cross(ahead, right);
+            auto p = pointAt(c, dot(to - c.eye, right) / (c.ortho / 2 * 1.5f), dot(to - c.eye, up) / (c.ortho / 2), 1.5f);
+            p.held = held, g.parts->point(p), g.play(3);
+        };
+        g.play(5), point({0, 1, 8}, false);
+        CHECK(g.parts->picked() == 4 && g.shows("Far"));
+        point({0, 1, 8}, true), point({0, 1, 8}, false), g.parts->point({}), g.play(1000);
+        CHECK(g.parts->on(6) && !g.parts->on(5) && length(flat(g.feet() - Vec3{0, 0, 8})) < 2.2f);
+        g.press(Act::Dash), g.play(600); // To the next one, without using it.
+        CHECK(length(flat(g.feet() - Vec3{1.5f, 0, 5})) < 1 && !g.parts->on(5));
+        g.press(Act::Use);
+        CHECK(g.parts->on(5) && g.parts->on(6));
     }
     {
         Game g({rules({part("CrouchComponent")}), thing("Roof", {0, 1.6f, 10}, {10, .4f, 6}, Body::Fixed)});

@@ -260,7 +260,7 @@ A level can have 32,768 objects. A large world is one level that loads others ar
 | LockOnCameraComponent | The right mouse button holds the view on an enemy | `reach`, `speed` |
 | CameraZoomComponent | The view comes nearer with the right mouse button | `times`, `seconds` |
 | WalkAlongCameraComponent | The player goes along the view of the **Camera** component, and the mouse does not turn: for a fixed camera, or one from above that follows the player | |
-| ClickToWalkComponent | The player walks to the place on the ground that you click, around what is in the way. The mouse pointer shows. The keys also walk, and stop it. For a **Camera** that is fixed or from above. The level needs **Navigation** | |
+| ClickToWalkComponent | The player walks to the place on the ground that you click, around what is in the way, and after the pointer while the button stays down. A click on an object with **HighlightComponent** goes there and presses Use for it. The Q key, or LB on a controller, goes to the next such object within 12 m. The mouse pointer shows. The keys also walk, and stop it. For a **Camera** that is fixed or from above. The level needs **Navigation** | |
 | StatusEffectComponent | Poison, fire, ice or healing that stays for some time | `seconds`, `damage`, `speed`, `text` |
 | KnockbackComponent | Hits push this object, or the player, away | `push`, `up`, `seconds` |
 | HitFlashComponent | Lights up when something hurts it | `red`, `green`, `blue`, `seconds` |
@@ -282,7 +282,7 @@ A level can have 32,768 objects. A large world is one level that loads others ar
 | SplineFollowerComponent | Moves along a smooth curve through the objects with the name in `text` | `text`, `speed`, `loop`, `turn`, `ahead`, `channel` |
 | FleeComponent | Runs away from the player | `speed`, `sees` |
 | FlockingComponent | Flies in a group: birds, fish and insects | `speed`, `sees`, `radius` |
-| HighlightComponent | Shines while the player looks at it | `reach`, `looks`, `glow`, `red`, `green`, `blue` |
+| HighlightComponent | Shines while the player looks at it. With **ClickToWalkComponent**: while the pointer is on it, and it shows `text` as its name | `text`, `reach`, `looks`, `glow`, `red`, `green`, `blue`. `wide` and `high`: the box for the pointer when the object has no body |
 | TintComponent | Changes its color while a channel is on | `red`, `green`, `blue`, `part`, `glow`, `seconds`, `channel` |
 | SurfaceNumberComponent | Changes a **Changing number** of the object's own surface | `number`, `from`, `to`, `seconds`, `back`, `channel` |
 | WorldMarkerComponent | Words over an object, also through walls | `text`, `reach`, `over`, `meters`, `channel` |

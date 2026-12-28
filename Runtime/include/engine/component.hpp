@@ -688,6 +688,12 @@ class Components {
     const std::optional<Pointer>& pointer() const;         // Nothing while the pointer does not show or is for a menu.
     void go(Vec3 way);  // The player walks this way in the next step, unless a key says another one. Length 1: at full speed.
     Vec3 going() const; // What go() asked in the last step. See led().
+    void tap(Act act);         // The player presses this key in the next step.
+    uint16_t tapping() const;  // The same for tap(), a bit for each Act.
+    // The first thing that the player sees along a ray: walls that nobody sees do not count, but such floors do.
+    std::optional<Physics::Hit> seen(Vec3 from, Vec3 way) const;
+    void pick(size_t object, float distance); // In this step only: the pointer is on this object, so far from the eye. The nearest one counts.
+    std::optional<size_t> picked() const;     // Of the last step.
     Vec3 way() const; // In meters per second. Zero when no key is down.
     Vec3 aim() const; // Length 1. In 2D, where the player went last.
     Vec3 middle() const;            // Of the player. Only when there is a walker().
@@ -705,6 +711,7 @@ class Components {
     // For a key that many objects want, such as Use. Shows the words like hint, and is true in the step in which the key goes down,
     // but only for the nearest object. Without words it only takes the key. Below 0: before all others, for what the player holds.
     bool use(Act act, const std::string& words, float distance);
+    std::optional<size_t> offered(Act act) const; // The object that would get the key now.
     std::optional<size_t> used(Act act) const; // The object that got the key in this step, of the first player.
     void rumble(float strong, float weak); // In this step only: the controller vibrates. The strongest call wins.
     const Rumble& rumble() const;          // Of the last step, for the program that has the controller. See host/rumble.hpp.

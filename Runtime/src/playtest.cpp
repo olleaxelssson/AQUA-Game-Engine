@@ -9,6 +9,7 @@ namespace engine {
 PlayMoment led(PlayMoment m, const Components& parts) {
     if (const auto way = parts.going(), ahead = heading(m.yaw); !m.side && !m.ahead)
         m.side = dot(way, {ahead.z, 0, -ahead.x}), m.ahead = dot(way, ahead);
+    m.keys |= parts.tapping();
     return m;
 }
 bool fellOut(const Physics& sim, const Level& level, Vec3 feet, Vec3 home) {

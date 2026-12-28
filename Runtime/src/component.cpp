@@ -1905,6 +1905,8 @@ struct Components::Data {
     std::array<float, 2> turned{};
     std::optional<Pointer> pointer;
     bool cursor = false;
+    uint16_t taps = 0;
+    Claim pick, picked;
     Vec3 going{};
     float zoom = 1, aspect = 16 / 9.f;
     std::optional<Camera> camera; // Of the last picture.
@@ -2372,7 +2374,7 @@ void Components::step(float dt, const Character* walker) {
     auto& d = *data;
     d.air.lastRain = std::exchange(d.air.rain, 0.f), d.air.lastSnow = std::exchange(d.air.snow, 0.f);
     d.air.clouds = d.air.flash = 0, d.air.walls = 1, d.air.doppler = 0, d.air.seconds += dt, d.steps++, d.minds->now += dt;
-    d.cursor = false, d.going = {}, d.rumble = {}, d.boost = {1, 1, 1, 1}, d.carry = {}, d.shake = 0, d.last = dt, d.safe = false, d.zoom = 1;
+    d.cursor = false, d.going = {}, d.taps = 0, d.picked = std::exchange(d.pick, {}), d.rumble = {}, d.boost = {1, 1, 1, 1}, d.carry = {}, d.shake = 0, d.last = dt, d.safe = false, d.zoom = 1;
     d.rode = std::exchange(d.ride, {}), d.crouch.reset();
     d.concealed = std::exchange(d.conceal, 1.f), d.slowing = d.exposure = d.colorful = d.contrast = 1, d.fog = d.warmth = d.corners = 0;
     d.claimed = std::exchange(d.claims, {});
@@ -2827,6 +2829,25 @@ void Components::point(const std::optional<Pointer>& pointer) { data->pointer = 
 const std::optional<Pointer>& Components::pointer() const { return data->pointer; }
 void Components::go(Vec3 way) { data->going = way; }
 Vec3 Components::going() const { return data->going; }
+void Components::tap(Act act) { data->taps |= uint16_t(1 << size_t(act)); }
+uint16_t Components::tapping() const { return data->taps; }
+std::optional<Physics::Hit> Components::seen(Vec3 from, Vec3 way) const {
+    const auto start = from;
+    for (int i = 0; i < 16; i++) {
+        auto hit = data->physics.raycast(from, way, 1000);
+        if (hit)
+            hit->distance = length(hit->point - start);
+        if (!hit || hit->normal.y >= .6f || (object(hit->object).visible && !hidden().contains(hit->object)))
+            return hit;
+        from = hit->point + unit(way) * .02f;
+    }
+    return {};
+}
+void Components::pick(size_t object, float distance) {
+    if (distance < data->pick.distance)
+        data->pick = {distance, object};
+}
+std::optional<size_t> Components::picked() const { return data->picked.by != SIZE_MAX ? std::optional(data->picked.by) : std::nullopt; }
 Pointer pointAt(const Camera& c, float x, float y, float aspect) {
     const Vec3 ahead = unit(c.target - c.eye), right = unit(cross(c.up, ahead)), up = cross(ahead, right);
     const float high = c.ortho > 0 ? c.ortho / 2 : std::tan(c.fov * pi / 360);
@@ -2902,6 +2923,10 @@ bool Components::use(Act act, const std::string& words, float distance) {
     for (size_t i = 0; i < data->partners.size(); i++)
         theirs |= data->partners[i].acts[k] && !data->partnersBefore[i].acts[k] && data->claimed[i + 1][k].by == self;
     return theirs || used(act) == self;
+}
+std::optional<size_t> Components::offered(Act act) const {
+    const auto by = data->claimed[0][size_t(act)].by;
+    return by != SIZE_MAX ? std::optional(by) : std::nullopt;
 }
 std::optional<size_t> Components::used(Act act) const {
     const auto k = size_t(act);
