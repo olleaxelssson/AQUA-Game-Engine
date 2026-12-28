@@ -9,6 +9,11 @@ void addFrame(inout Far s,vec2 cell,float weight,vec3 p,vec3 ray,float lod){
     vec3 q=p-ray*(dot(p,f)/along);
     vec2 uv=frameUv(cell,vec2(dot(q,r),dot(q,u)));
     float cover=texture2DLod(s_base,uv,lod).a;
+#ifdef COVER_ONLY
+    // Zero coverage leaves q unchanged. The second sample would contribute
+    // zero to both accumulated coverage and position in the depth pass.
+    if(cover==0.0) return;
+#endif
     if(cover>0.02) q+=ray*((texture2DLod(s_normal,uv,lod).a/cover*2.0-1.0)/along);
     vec2 xy=vec2(dot(q,r),dot(q,u));
     if(max(abs(xy.x),abs(xy.y))>1.0) return;
