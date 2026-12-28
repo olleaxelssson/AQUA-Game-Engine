@@ -8,6 +8,7 @@
 #include <engine/input.hpp>
 #include <engine/match.hpp>
 #include <engine/movie.hpp>
+#include <engine/navigation.hpp>
 #include <engine/log.hpp>
 #include <engine/math.hpp>
 #include <engine/simulation.hpp>
@@ -283,6 +284,27 @@ class Player : public host::App {
     size_t toLoad = 0; // Files that this level waited for, at most. // Everything that the start of a level needs. Regions load while the game goes on.
     std::vector<Vec3> route; // For --route: the player goes from point to point, and route.log gets the time of each frame.
     size_t routeAt = 0;
+    float spacing = 0; // For --places with --movie: the player stands on each place of a grid that Navigation reaches, in meters.
+    std::vector<Vec3> places_;
+    size_t placeFrame = 0;
+    void findPlaces() { // Eight pictures at each one. The seventh is still-<number>.tga, and places.txt says where it is.
+        std::ofstream list("places.txt");
+        std::set<std::array<int, 3>> known;
+        const auto& ways = *parts->navigation();
+        for (auto& [object, map] : ways.maps())
+            for (int cell = 0; cell < int(map->size()); cell++) {
+                const auto at = map->center(cell);
+                const std::array<int, 3> square{int(std::floor(at.x / spacing)), int(std::floor(at.y)), int(std::floor(at.z / spacing))};
+                if (known.contains(square) || map->blocked(cell) || !ways.route(body->feet(), at).complete)
+                    continue;
+                known.insert(square), filming->stills.insert(places_.size() * 8 + 6);
+                list << places_.size() * 8 + 6 << " " << at.x << " " << at.y << " " << at.z << "\n";
+                places_.push_back(at);
+            }
+        if (places_.empty())
+            throw std::runtime_error("--places: Navigation reaches no place");
+        filming->most = places_.size() * 8;
+    }
     std::optional<Filming> filming; // For --movie: each frame is 1/60 s.
     PlayRecord played;              // For --play: what the player does in it.
     size_t playedAt = 0;
@@ -397,6 +419,8 @@ class Player : public host::App {
                 for (std::istringstream list(argv[i + 1]); list.good();)
                     if (std::string number; std::getline(list, number, ','))
                         filming->stills.insert(size_t(std::atoi(number.c_str())));
+            if (std::string(argv[i]) == "--places" && i + 1 < argc && filming)
+                spacing = std::max(.25f, float(std::atof(argv[i + 1])));
             if (std::string(argv[i]) == "--play" && i + 1 < argc)
                 playFile = argv[i + 1];
             logs |= std::string(argv[i]) == "--match-log";
@@ -1144,6 +1168,11 @@ class Player : public host::App {
             parts->contacts();
             return;
         }
+        if (spacing > 0) {
+            if (places_.empty())
+                findPlaces();
+            body->place(places_[std::min(placeFrame / 8, places_.size() - 1)] + Vec3{0, .02f, 0}), velocity = {};
+        }
         if (routeAt < route.size()) {
             auto way = flat(route[routeAt] - body->feet());
             extra.way = unit(way) * route[routeAt].y, yaw = yawOf(way);
@@ -1880,6 +1909,7 @@ class Player : public host::App {
                 bgfx::reset(BGFX_RESET_CAPTURE, &same);
             }
             filming->sound(*sounds, film ? std::max(filmSpeed, 0.f) : 1);
+            placeFrame++;
             quit |= filming->done();
         }
         bgfx::frame();

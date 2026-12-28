@@ -1823,10 +1823,13 @@ struct Lighting::Data : Kept {
                                    o.material.graph.empty() && o.material.fur <= 0;
                 const bool test = hiding && !blades && (count >= worth || (count >= 3 * 256 && rigid));
                 testable += test ? count : 0;
-                inView.push_back({i, picked, test ? &box : nullptr});
+                auto view = picked;
+                if (o.open != 0)
+                    view.other = {.none = true}, view.main.none |= o.open >= 1, view.main.fade = o.open > 0 ? o.open - 1 : view.main.flat ? 0 : 2;
+                inView.push_back({i, view, test ? &box : nullptr});
                 // A wall is drawn with all its triangles, and with few. Or it has boxes in it.
                 const float size = 2 * round * perMeter / (height * std::max(distance - round, cam.nearPlane));
-                if (hiding && size > .3f && !blades && !pick.flat && picked.other.none && o.details.empty() && !hasHoles(o.material) && o.material.graph.empty()) {
+                if (hiding && size > .3f && o.open == 0 && !blades && !pick.flat && picked.other.none && o.details.empty() && !hasHoles(o.material) && o.material.graph.empty()) {
                     if (auto mesh = triangles.find(o.model); !pick.level && mesh != triangles.end() && mesh->second.size() <= 3 * 256)
                         walls.push_back({size, distance, i, &mesh->second});
                     else if (!pick.shape->solid.empty()) // The simpler mesh can be that much smaller.
@@ -3326,7 +3329,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     for (auto key : {"u_lightPos", "u_lightDir", "u_lightColor", "u_lightCone"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4, 16);
     for (auto key : {"u_tintMetal", "u_eyeRough", "u_sunPower", "u_clouds", "u_flat", "u_lightCount", "u_cascade", "u_camForward", "u_shadowInfo", "u_emissive",
-                     "u_rings", "u_maps", "u_post", "u_texel", "u_depthProj", "u_ssao", "u_contact", "u_env", "u_fog", "u_fogStart", "u_ground", "u_grass", "u_impostor", "u_atlas", "u_frame", "u_sunColor", "u_drop", "u_fall", "u_tracks", "u_grade", "u_gradeTint", "u_sway", "u_water", "u_waterMore", "u_waves", "u_flow", "u_decal", "u_decalWay", "u_shafts", "u_dof", "u_adapt", "u_rooms", "u_steady", "u_mirror", "u_mist", "u_glass", "u_film", "u_screen", "u_ink", "u_steps", "u_sky", "u_cut", "u_fur"})
+                     "u_rings", "u_maps", "u_open", "u_openWay", "u_post", "u_texel", "u_depthProj", "u_ssao", "u_contact", "u_env", "u_fog", "u_fogStart", "u_ground", "u_grass", "u_impostor", "u_atlas", "u_frame", "u_sunColor", "u_drop", "u_fall", "u_tracks", "u_grade", "u_gradeTint", "u_sway", "u_water", "u_waterMore", "u_waves", "u_flow", "u_decal", "u_decalWay", "u_shafts", "u_dof", "u_adapt", "u_rooms", "u_steady", "u_mirror", "u_mist", "u_glass", "u_film", "u_screen", "u_ink", "u_steps", "u_sky", "u_cut", "u_fur"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4);
     auto flags = BGFX_TEXTURE_RT | BGFX_SAMPLER_MIN_POINT | BGFX_SAMPLER_MAG_POINT | BGFX_SAMPLER_U_CLAMP |
                  BGFX_SAMPLER_V_CLAMP;
@@ -4829,6 +4832,10 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             }
         } else {
             d.bind(*look.model, uint8_t(look.level), depth && !holes);
+            if (look.fading) {
+                const auto back = bx::normalize(bx::sub(vec(cam.eye), vec(cam.target)));
+                vec4("u_open", level.hole.feet.x, level.hole.feet.y, level.hole.feet.z, level.hole.radius), vec4("u_openWay", back.x, back.y, back.z, 0);
+            }
             if (holes || look.fading || made) // Without holes, the shaders of things that change must know it too.
                 d.setCut(m);
             if (made)

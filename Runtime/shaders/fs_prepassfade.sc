@@ -6,6 +6,6 @@ SAMPLER2D(s_base,0);
 // Depth prepass of a mesh that comes or goes. It leaves out the same pixels as fs_litfade.
 void main(){
     if(cutOut(v_uv)) discard;
-    if(fadedOut(v_fade,gl_FragCoord.xy)) discard;
+    if(holed(v_fade,v_world,gl_FragCoord.xy)) discard;
     gl_FragColor=vec4_splat(0.0);
 }

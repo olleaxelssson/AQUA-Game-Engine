@@ -152,6 +152,22 @@ void moves() {
         click({-9, .2f, 0}), g.play(1500);
         CHECK(length(g.feet() - Vec3{-9, .2f, 0}) < .4f);
     }
+    { // An upper floor goes while the player is in the room, and clicks go through it, and through the hole in a wall.
+        auto room = thing("Room", {0, 1, 8}, {4, 2, 4}, Body::None), eye = spot("Eye", {0, 20, -20}, {part("Camera", {{"flat", 20}})});
+        room.visible = false, eye.transform.rotation = {-pi / 4, 0, 0};
+        auto upper = thing("Upper", {0, 3, 8}, {5, .2f, 7}, Body::Fixed, {part("OpenForPlayerComponent", {{"seconds", .1f}}, "Room")}), tree = thing("Tree", {0, 1.5f, -2}, {3, 3, .2f}, Body::Fixed, {part("OpenForPlayerComponent")});
+        Game g({room, upper, tree, eye, rules({part("ClickToWalkComponent"), part("Navigation", {{"width", 30}, {"depth", 30}})})});
+        const auto below = [&](Vec3 to) { return g.parts->seen(to + Vec3{0, 20, -20}, {0, -1, 1})->object; };
+        const auto open = [&] { const auto it = g.parts->tints().find(2); return it == g.parts->tints().end() ? 0 : it->second.open; };
+        g.play(3);
+        CHECK(open() == 0 && below({0, 0, 8}) == 2 && below({0, 1, 0}) == 0 && below({1.4f, 1, -.6f}) == 3); // Object 0 is the floor.
+        g.go({0, 0, 8}), g.play(6);
+        CHECK(open() > .3f && open() < .9f);
+        g.play(20);
+        CHECK(open() == 1 && below({0, 0, 8}) == 0 && below({0, 1, 0}) == 3);
+        g.go({0, 0, 0}), g.play(20);
+        CHECK(open() == 0 && below({0, 0, 8}) == 2);
+    }
     { // A click on a thing goes there and uses it, once. Another thing that is nearer to the way does not get it.
         auto eye = spot("Eye", {0, 20, -20}, {part("Camera", {{"flat", 20}})});
         eye.transform.rotation = {-pi / 4, 0, 0};

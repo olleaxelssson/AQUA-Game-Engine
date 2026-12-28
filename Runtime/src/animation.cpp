@@ -1002,15 +1002,21 @@ std::optional<Level> Animations::shown(Lighting& gpu, const Level& level, const 
             auto& m = shown.objects[i].material;
             float Material::*const dials[]{&Material::dial1, &Material::dial2, &Material::dial3, &Material::dial4};
             bool painted = false, set[4]{}; // The nearest one wins.
+            float open = 0;
             for (int k = int(i); k >= 0; k = shown.objects[k].parent)
                 if (auto it = tints.find(size_t(k)); it != tints.end()) {
                     auto& t = it->second;
                     if (t.paints && !std::exchange(painted, true))
                         m.color = mix(m.color, t.color, t.part), m.emissive = m.emissive + t.color * t.glow;
+                    open = std::max(open, t.open);
+                    if (t.hole.radius > 0)
+                        shown.hole = t.hole, shown.objects[i].open = -1;
                     for (size_t n = 0; n < 4; n++)
                         if (t.dials[n] && !std::exchange(set[n], true))
                             m.*dials[n] = *t.dials[n];
                 }
+            if (open > 0)
+                shown.objects[i].open = open;
         }
     bool loaded = false;
     struct Posed {

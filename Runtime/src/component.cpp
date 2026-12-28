@@ -1907,6 +1907,7 @@ struct Components::Data {
     bool cursor = false;
     uint16_t taps = 0;
     Claim pick, picked;
+    std::map<size_t, Tint> opened; // Of the last step, for seen().
     Vec3 going{};
     float zoom = 1, aspect = 16 / 9.f;
     std::optional<Camera> camera; // Of the last picture.
@@ -2379,6 +2380,10 @@ void Components::step(float dt, const Character* walker) {
     d.concealed = std::exchange(d.conceal, 1.f), d.slowing = d.exposure = d.colorful = d.contrast = 1, d.fog = d.warmth = d.corners = 0;
     d.claimed = std::exchange(d.claims, {});
     d.pacing = std::exchange(d.paces, {});
+    d.opened.clear();
+    for (auto& [i, t] : d.tints)
+        if (t.open > 0 || t.hole.radius > 0)
+            d.opened[i] = t;
     d.tints.clear(), d.marks.clear();
     d.walker = walker;
     for (auto& [i, motion] : d.motions)
@@ -2799,8 +2804,16 @@ void Components::made(const Wish& wish, size_t object) {
 }
 void Components::tint(size_t object, const Tint& how) {
     auto& to = data->tints[object];
-    const auto dials = to.dials;
-    to = how, to.dials = dials;
+    const auto last = to;
+    to = how, to.dials = last.dials, to.open = last.open, to.hole = last.hole;
+}
+void Components::open(size_t object, float part) {
+    auto& to = data->tints.try_emplace(object, Tint{.paints = false}).first->second.open;
+    to = std::max(to, std::clamp(part, 0.f, 1.f));
+}
+void Components::hole(size_t object, float radius) {
+    if (walker())
+        data->tints.try_emplace(object, Tint{.paints = false}).first->second.hole = {walker()->feet(), std::clamp(radius, 0.f, 10.f)};
 }
 void Components::dial(size_t object, int number, float value) {
     if (number < 1 || number > 4 || !(std::abs(value) <= 10000))
@@ -2831,12 +2844,29 @@ void Components::go(Vec3 way) { data->going = way; }
 Vec3 Components::going() const { return data->going; }
 void Components::tap(Act act) { data->taps |= uint16_t(1 << size_t(act)); }
 uint16_t Components::tapping() const { return data->taps; }
+// As holed() in fade.sh. back: to the camera, length 1.
+static bool inHole(const Level::Hole& hole, Vec3 at, Vec3 back) {
+    const Vec3 low = at - hole.feet - Vec3{0, .6f, 0};
+    const float along = dot(low - Vec3{0, .4f, 0}, back);
+    if (hole.radius <= 0 || along < .35f || at.y < hole.feet.y + .3f)
+        return false;
+    const Vec3 to = low - back * dot(low, back), up = (Vec3{0, 1, 0} - back * back.y) * .9f;
+    return length(to - up * std::clamp(dot(to, up) / std::max(dot(up, up), 1e-4f), 0.f, 1.f)) < hole.radius - .15f;
+}
 std::optional<Physics::Hit> Components::seen(Vec3 from, Vec3 way) const {
     const auto start = from;
     for (int i = 0; i < 16; i++) {
         auto hit = data->physics.raycast(from, way, 1000);
         if (hit)
             hit->distance = length(hit->point - start);
+        bool gone = false;
+        for (int k = hit ? int(hit->object) : -1; k >= 0 && !gone; k = object(size_t(k)).parent)
+            if (auto it = data->opened.find(size_t(k)); it != data->opened.end())
+                gone = it->second.open > .5f || inHole(it->second.hole, hit->point, unit(way) * -1);
+        if (gone) {
+            from = hit->point + unit(way) * .02f;
+            continue;
+        }
         if (!hit || hit->normal.y >= .6f || (object(hit->object).visible && !hidden().contains(hit->object)))
             return hit;
         from = hit->point + unit(way) * .02f;

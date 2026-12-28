@@ -572,7 +572,7 @@ void main(){
     footprint*=u_lightCount.w; // A smaller picture that is made large again needs the detail of the large one.
     vec2 dx=dFdx(v_uv)*footprint, dy=dFdy(v_uv)*footprint;
 #ifdef FADE
-    if(fadedOut(v_fade,gl_FragCoord.xy)) discard;
+    if(holed(v_fade,v_world,gl_FragCoord.xy)) discard;
 #endif
 #ifdef FUR
     vec2 hair_=hairAt(v_light.xyz);

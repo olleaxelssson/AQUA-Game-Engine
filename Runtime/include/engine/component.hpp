@@ -490,7 +490,9 @@ class Components {
         float part = 0; // 1: only this color. 0: that of the object.
         float glow = 0; // How much it shines in this color.
         std::array<std::optional<float>, 4> dials{}; // Set by dial().
-        bool paints = true; // Else only dials.
+        bool paints = true; // Else only the others.
+        float open = 0;      // Set by open().
+        Level::Hole hole{};  // Set by hole().
     };
     const std::map<size_t, Tint>& tints() const;
     const std::map<size_t, Motion>& motions() const; // By object, for Animations::shown.
@@ -670,6 +672,11 @@ class Components {
     void made(const Wish& wish, size_t object);
     // In this step only, in the picture: a color, words, and a bar with a part of 0 to 1 filled.
     void tint(size_t object, const Tint& how);
+    // In this step only, for the view of the player: leaves out a part of the pixels of the object and of all in it, 1: all. Or cuts
+    // a hole into what is between the camera and the player, and higher than the feet. radius: meters. The shadow and the body
+    // stay, and seen() goes through.
+    void open(size_t object, float part);
+    void hole(size_t object, float radius);
     void dial(size_t object, int number, float value); // The same for a number of its own surface (Material::graph), 1 to 4.
     void label(Vec3 at, const std::string& words, Color color = {1, 1, 1}, float size = 22);
     void bar(Vec3 at, float part, Color color);

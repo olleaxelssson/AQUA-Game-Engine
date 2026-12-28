@@ -688,6 +688,22 @@ void Tests::fades() {
     cam.eye.z = cam.target.z - (cam.target.z - cam.eye.z) * 4;
     const auto leaving = shoot(1, false, "fade-leaving", 5);
     CHECK(mixed.stats.objects == 1 && leaving.stats.objects == 1 && leaving.stats.triangles > 0 && light.detailOf(tree).size < size / 3);
+    // Opened for the player: half of the pixels, none, and a hole only while somebody stands behind it.
+    object.details.clear(), object.model = "@rock", object.transform.rotation = {}, object.transform.scale = {4, 4, .4f};
+    cam.eye.z = cam.target.z - 12;
+    auto drawn = [&](float open, float behind, const char* file) {
+        object.open = open, forest.hole = {object.transform.position + Vec3{0, -1, behind}, .75f};
+        const auto shot = shoot(1, false, file, 5);
+        size_t n = 0;
+        for (size_t y = 0; y < H; y++)
+            for (size_t x = 0; x < W; x++)
+                n += !empty(shot, x, y);
+        return n;
+    };
+    const auto all = drawn(0, 0, "open-0"), half = drawn(.5f, 0, "open-half"), none = drawn(1, 0, "open-1"), holed = drawn(-1, 3, "open-hole"), front = drawn(-1, -3, "open-front");
+    print("opened:", all, "pixels", half, none, holed, front);
+    CHECK(all > 1000 && std::abs(float(half) / float(all) - .5f) < .05f && !none && holed < all * 99 / 100 && holed > all / 2 && front == all);
+    object.open = 0;
 }
 int main(int argc, char** argv) {
     if (argc < 3 || argc > 5)

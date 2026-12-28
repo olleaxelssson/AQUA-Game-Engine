@@ -282,6 +282,7 @@ A level can have 32,768 objects. A large world is one level that loads others ar
 | SplineFollowerComponent | Moves along a smooth curve through the objects with the name in `text` | `text`, `speed`, `loop`, `turn`, `ahead`, `channel` |
 | FleeComponent | Runs away from the player | `speed`, `sees` |
 | FlockingComponent | Flies in a group: birds, fish and insects | `speed`, `sees`, `radius` |
+| OpenForPlayerComponent | For a camera outside a building: the player is never lost behind this object. The shadow and the body stay, and clicks go through | Empty `text`: a `hole` around the player where the object is in front of the body. `text`: names of box objects, such as `Room 1, Stairs`. While the player is in one of the boxes, the object and all in it go away in `seconds` |
 | HighlightComponent | Shines while the player looks at it. With **ClickToWalkComponent**: while the pointer is on it, and it shows `text` as its name | `text`, `reach`, `looks`, `glow`, `red`, `green`, `blue`. `wide` and `high`: the box for the pointer when the object has no body |
 | TintComponent | Changes its color while a channel is on | `red`, `green`, `blue`, `part`, `glow`, `seconds`, `channel` |
 | SurfaceNumberComponent | Changes a **Changing number** of the object's own surface | `number`, `from`, `to`, `seconds`, `back`, `channel` |

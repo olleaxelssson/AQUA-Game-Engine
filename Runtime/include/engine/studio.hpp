@@ -331,6 +331,7 @@ struct Object {
     SoundSource sound;
     float mass = 1, friction = .6f, bounce = .2f;
     bool visible = true, cast = true;
+    float open = 0; // Only of a picture, see Components::open: the part that is not drawn. -1: only the hole of the Level. The shadow stays.
     // Far away, Lighting::render draws pictures of the object made from many directions. All such objects with the same
     // mesh and textures are one draw. For trees, rocks and buildings that are seen from a distance.
     bool impostor = false;
@@ -537,6 +538,10 @@ struct Level {
     float ambient = .4f;
     Plane plane = Plane::None;
     PostSettings look; // Pass it to Lighting::render. Files store it only when it differs from the defaults.
+    struct Hole {
+        Vec3 feet{};
+        float radius = 0;
+    } hole; // Only of a picture, see Components::hole: around somebody who stands behind things.
     void validate() const;
     std::vector<Matrix> matrices() const;
     void matrices(std::vector<Matrix>& out) const; // Reuse storage between frames.
