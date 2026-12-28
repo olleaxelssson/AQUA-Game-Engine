@@ -4,6 +4,8 @@
 
 [Interactive report](Report.html) · [Evidence and isolated experiments](Evidence.zip) · [Reproduction guide](Reproduce.md)
 
+[Implementation results](Implementation.md) cover the subsequent engine changes, before-and-after timings and rejected trials. The study below describes the earlier revision.
+
 ## Decision
 
 **Keep the current 1 px detail setting, impostors and their depth rejection. Start with accurate counters, then prototype reuse of unchanged sun shadow maps and plant draw lists.** This is the best measured opportunity for a stationary view. For moving play, test a cheaper way to select plants on small fields and avoid expensive impostor samples that cannot contribute. Defer a commercial reducer until a production asset fails a documented quality or authoring-time target.
