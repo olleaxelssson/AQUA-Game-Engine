@@ -3569,6 +3569,16 @@ Vec3 Components::position(size_t index) const {
     auto m = pose(index);
     return {m.m[12], m.m[13], m.m[14]};
 }
+bool Components::inside(size_t object, Vec3 at) const {
+    const auto m = pose(object);
+    const Vec3 to = at - Vec3{m.m[12], m.m[13], m.m[14]};
+    for (int k : {0, 4, 8}) {
+        const Vec3 axis{m.m[k], m.m[k + 1], m.m[k + 2]};
+        if (std::abs(dot(to, axis)) > dot(axis, axis) / 2)
+            return false;
+    }
+    return true;
+}
 Matrix Components::pose(size_t index) const {
     auto& o = object(index);
     if (o.body == Body::Dynamic) {

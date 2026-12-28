@@ -747,14 +747,8 @@ void Sounds::update(Components& world, const std::vector<Matrix>& places, const 
     for (size_t i = 0; i < world.size(); i++)
         if (auto* c = world.object(i).components.empty() ? nullptr : findComponent(world.object(i), "Echo"); c && !world.hidden().contains(i)) {
             const auto m = world.pose(i);
-            const Vec3 to = (ear.ortho > 0 ? ear.target : ear.eye) - Vec3{m.m[12], m.m[13], m.m[14]};
-            bool inside = true;
-            float size = 1;
-            for (int k : {0, 4, 8}) {
-                const Vec3 axis{m.m[k], m.m[k + 1], m.m[k + 2]};
-                inside &= std::abs(dot(to, axis)) <= dot(axis, axis) / 2, size *= length(axis);
-            }
-            if (inside && size < least)
+            const float size = length({m.m[0], m.m[1], m.m[2]}) * length({m.m[4], m.m[5], m.m[6]}) * length({m.m[8], m.m[9], m.m[10]});
+            if (size < least && world.inside(i, ear.ortho > 0 ? ear.target : ear.eye))
                 least = size, echo = {valueOf(*c, "strength", .4f), valueOf(*c, "seconds", 1.5f)};
         }
     {

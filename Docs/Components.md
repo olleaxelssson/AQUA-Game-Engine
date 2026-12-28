@@ -289,7 +289,7 @@ A level can have 32,768 objects. A large world is one level that loads others ar
 | SurfaceNumberComponent | Changes a **Changing number** of the object's own surface | `number`, `from`, `to`, `seconds`, `back`, `channel` |
 | WorldMarkerComponent | Words over an object, also through walls | `text`, `reach`, `over`, `meters`, `channel` |
 | MinimapComponent | A small map. `text`: the names of the objects to show | `text`, `reach`, `turns` |
-| FootstepAudioComponent | Plays its sound at each step of the player | `step` |
+| FootstepAudioComponent | Plays its sound at each step of the player. For grounds that sound different, make one object for each ground, and an invisible box over each ground | `step`, and `text`: names of boxes. It plays only while the player is in one of them |
 | MusicManagerComponent | Its music comes and goes softly with a channel | `channel`, `other`, `seconds` |
 | CrouchComponent | The player gets low with C, and slides when that key goes down while running | `height`, `speed`, `slide`, `seconds`, `stays` |
 | GlidingComponent | The player glides while the jump key is down in the air. Looking down goes faster | `fall`, `speed` |

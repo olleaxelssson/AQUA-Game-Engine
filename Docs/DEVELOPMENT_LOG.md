@@ -3,6 +3,12 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2026-12-28 (181) — Steps that differ by ground
+
+- **FootstepAudioComponent** takes the names of boxes, as OpenForPlayerComponent does. It plays only while the player is in one of them. One object for each ground gives steps on stone, grass and linoleum.
+- `Components::inside(object, at)` tells if a point is in the box of an object. Echo, OpenForPlayerComponent and the steps use it. Before, two of them had their own copy.
+- Check: a new part of `scripts.cpp` walks over two grounds. It fails without the change.
+
 ## 2026-12-28 (179) — People go away with the floor above
 
 - **Fault:** OpenForPlayerComponent did not hide an object with Walk or another animation. A person on the third floor stood in the air above the lobby. Objects with bones are drawn in a loop of their own, and it did not read `open`. It does now. They go at the middle of the fade and do not fade themselves.

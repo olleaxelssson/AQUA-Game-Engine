@@ -168,6 +168,24 @@ void moves() {
         g.go({0, 0, 0}), g.play(20);
         CHECK(open() == 0 && below({0, 0, 8}) == 2);
     }
+    { // Each ground has its own steps, in the boxes that it names.
+        const auto steps = [](const char* name, const char* boxes) { auto o = spot(name, {}, {part("FootstepAudioComponent", {{"step", .7f}}, boxes)}); return o.sound.file = "a.wav", o; };
+        Game g({thing("Stone", {0, 1, 0}, {8, 2, 4}, Body::None), thing("Grass", {0, 1, 6}, {8, 2, 8}, Body::None), steps("Hard", "Stone"), steps("Soft", "Grass"), steps("All", "")});
+        std::array<int, 3> heard{};
+        const auto walk = [&](Vec3 from) {
+            g.go(from), g.play(5), g.parts->sounds(), heard = {}, g.stick.x = 1;
+            for (int i = 0; i < 120; i++) {
+                g.play(1);
+                for (auto& s : g.parts->sounds())
+                    heard.at(s.object - 3)++;
+            }
+            g.stick = {};
+        };
+        walk({-3.5f, 0, 0});
+        CHECK(heard[0] >= 3 && heard[1] == 0 && heard[2] == heard[0]);
+        walk({-3.5f, 0, 6});
+        CHECK(heard[0] == 0 && heard[1] >= 3 && heard[2] == heard[1]);
+    }
     { // An old drawing over the floor: R holds it up, a click or E marks a place, and a click that is far away still walks.
         auto eye = spot("Eye", {0, 20, -20}, {part("Camera", {{"flat", 20}})});
         eye.transform.rotation = {-pi / 4, 0, 0};

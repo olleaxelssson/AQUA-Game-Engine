@@ -16,16 +16,6 @@ struct Code : Behaviour {
             if (world->find(name).empty())
                 throw std::runtime_error("no object is named " + name);
     }
-    bool inside(size_t box, Vec3 at) const { // The box is the object's own one, 1 m wide before its size.
-        const auto m = world->pose(box);
-        const Vec3 to = at - Vec3{m.m[12], m.m[13], m.m[14]};
-        for (int k = 0; k < 3; k++) {
-            const Vec3 axis{m.m[k * 4], m.m[k * 4 + 1], m.m[k * 4 + 2]};
-            if (std::abs(dot(to, axis)) > dot(axis, axis) / 2)
-                return false;
-        }
-        return true;
-    }
     void update(float dt) override {
         if (!world->walker())
             return;
@@ -34,7 +24,7 @@ struct Code : Behaviour {
         bool in = false;
         for (auto& name : names)
             for (auto i : world->find(name))
-                in |= inside(i, world->middle());
+                in |= world->inside(i, world->middle());
         now = now < 0 || seconds <= 0 ? float(in) : std::clamp(now + (in ? dt : -dt) / seconds, 0.f, 1.f);
         if (now > 0)
             world->open(self, now);

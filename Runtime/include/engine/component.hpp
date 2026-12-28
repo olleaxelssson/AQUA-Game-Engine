@@ -558,6 +558,7 @@ class Components {
     const Object& object(size_t index) const; // The transform is local, and is the start pose for a Dynamic object.
     Vec3 position(size_t object) const; // In the world, also for an object with a parent and for a Dynamic one.
     Matrix pose(size_t object) const;   // The same, with its turn and scale.
+    bool inside(size_t object, Vec3 at) const; // In its box, which is 1 m wide before its size, as @box.
     std::optional<float> water(Vec3 at) const; // How high the surface of a Water is there, with its waves. No value: there is none.
     // The ground of all Voxels in a ball: it goes, or comes as one of the materials 0 to 3. radius 0: one cell. What comes leaves the
     // players and the things that fall free. Returns the cubic meters of each material.
