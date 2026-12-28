@@ -19,6 +19,7 @@
 #include <future>
 #include <cstring>
 #include <map>
+#include <mutex>
 #include <random>
 #include <set>
 #include <tuple>
@@ -1513,23 +1514,33 @@ struct Lighting::Data : Kept {
         std::optional<size_t> wanted;
         const bool homogeneous = bgfx::getCaps()->homogeneousDepth;
         float top = 0;
-        if (level.shadows)
-            for (size_t i = 0; i < poses.size(); i++) {
-                auto& o = level.objects[i];
-                const auto box = o.visible && o.cast ? bounds.find(o.model) : bounds.end();
-                if (box == bounds.end())
-                    continue;
-                float inside = 0, reach = 0; // How far the eye is from its middle, as a part of the box. And from its middle toward the sun.
-                const float *m = poses[i].m, *c = box->second.center, *e = box->second.extent;
-                const auto away = bx::sub(bx::mul(bx::Vec3{c[0], c[1], c[2]}, m), vec(cam.eye)), sun = bx::normalize(vec(level.sun));
-                for (int k = 0; k < 3; k++) {
-                    const bx::Vec3 axis{m[4 * k], m[4 * k + 1], m[4 * k + 2]};
-                    inside = std::max(inside, std::abs(bx::dot(axis, away)) / std::max(bx::dot(axis, axis) * e[k], 1e-6f));
-                    reach += std::abs(bx::dot(axis, sun)) * e[k];
+        if (level.shadows) {
+            // The sun frustum must include off-camera casters too. Only the maximum
+            // projected reach is shared between ranges of objects.
+            const auto sun = bx::normalize(vec(level.sun));
+            std::mutex merge;
+            inParts(poses.size(), [&](size_t from, size_t to) {
+                float highest = 0;
+                for (size_t i = from; i < to; i++) {
+                    auto& o = level.objects[i];
+                    const auto box = o.visible && o.cast ? bounds.find(o.model) : bounds.end();
+                    if (box == bounds.end())
+                        continue;
+                    float inside = 0, reach = 0; // How far the eye is from its middle, as a part of the box. And from its middle toward the sun.
+                    const float *m = poses[i].m, *c = box->second.center, *e = box->second.extent;
+                    const auto away = bx::sub(bx::mul(bx::Vec3{c[0], c[1], c[2]}, m), vec(cam.eye));
+                    for (int k = 0; k < 3; k++) {
+                        const bx::Vec3 axis{m[4 * k], m[4 * k + 1], m[4 * k + 2]};
+                        inside = std::max(inside, std::abs(bx::dot(axis, away)) / std::max(bx::dot(axis, axis) * e[k], 1e-6f));
+                        reach += std::abs(bx::dot(axis, sun)) * e[k];
+                    }
+                    if (inside > 1 || o.terrain) // Not the ball of a sky that stands around everything.
+                        highest = std::max(highest, bx::dot(away, sun) + reach);
                 }
-                if (inside > 1 || o.terrain) // Not the ball of a sky that stands around everything.
-                    top = std::max(top, bx::dot(away, sun) + reach);
-            }
+                std::lock_guard lock(merge);
+                top = std::max(top, highest);
+            });
+        }
         cascades(level, cam, float(width) / height, homogeneous, std::min(top, 5000.f), cascadeVP, splits);
         Matrix view, proj, cameraVP;
         bx::mtxLookAt(view.m, vec(cam.eye), vec(cam.target), vec(cam.up));
