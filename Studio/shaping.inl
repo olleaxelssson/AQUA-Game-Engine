@@ -57,6 +57,7 @@
             out.insert(e.first), out.insert(e.second);
         return out;
     }
+    static constexpr float sharpBend = 40; // Degrees. Edges with more keep their place when a shape gets softer.
     void shapeTool(const std::string& name, float amount) {
         if (shaping < 0)
             throw std::runtime_error("Edit a shape first");
@@ -83,6 +84,8 @@
             useShapeTool([&](auto& s) { s.bevel(edges, amount); });
         else if (name == "round")
             useShapeTool([](auto& s) { s.subdivide(); });
+        else if (name == "soften")
+            useShapeTool([&](auto& s) { s.subdivide(amount); });
         else if (name == "fill")
             useShapeTool([&](auto& s) { s.fill(edges); });
         else if (name == "join")
@@ -150,7 +153,7 @@
                     flow(wideOf(label));
                 ui::BeginDisabled(!on);
                 if (ui::Button(label))
-                    run = [this, name] { shapeTool(name, shapeStep); };
+                    run = [this, name] { shapeTool(name, name == "soften" ? sharpBend : shapeStep); };
                 ui::EndDisabled();
                 check.mark(std::string("shape ") + label);
                 if (ui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_ForTooltip))
@@ -171,7 +174,8 @@
             if (shapeMode < 2)
                 button("Join", "join", "All chosen corners become one, in their middle", shapeMode == 0 ? count > 1 : count);
             button("Delete", "delete", shapeMode == 2 ? "This leaves a hole" : "The faces around become one", count);
-            button("Round", "round", "The whole shape gets rounder, with four times as many faces. To keep a corner sharp, bevel its edges first", true);
+            button("Round", "round", "The whole shape gets rounder, with four times as many faces. Its corners go too: Soften keeps them", true);
+            button("Soften", "soften", "As Round, but edges with a bend of more than 40 degrees stay sharp: a cylinder gets rounder and keeps its flat ends. The command shape soften 60 takes other degrees", true);
             if (ui::Button("All")) {
                 if (shapeMode == 0)
                     for (int i = 0; i < int(shape.points.size()); i++)

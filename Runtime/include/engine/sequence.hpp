@@ -41,6 +41,7 @@ class Sequence {
         std::string speaker, text;
     };
     enum Shape : uint8_t { Even, Circle, Sweep, Blinds, Shapes }; // How the black comes and goes.
+    enum Side : uint8_t { Left, Right, Top, Bottom, Sides }; // Where a sweep or the strips come from.
     struct Stop {
         float at, black;
     };
@@ -51,8 +52,11 @@ class Sequence {
         float black = 0;
         Shape shape = Even;
         bool leaves = false; // The black gets less.
+        Side side = Left;
+        std::optional<Vec3> around; // The middle of a circle in the world. None: that of the picture.
+        std::array<float, 2> middle(float w, float h) const; // Of a circle, in pixels. At the edge when it is out of view.
         // Where the black of a shape begins and ends in a picture of w x h, with straight ways between: pixels from the middle
-        // for Circle, else from the left side. Black must be more than 0 and less than 1.
+        // for Circle, else from its side. Black must be more than 0 and less than 1.
         std::vector<Stop> stops(float w, float h) const;
         int shot = -1;
         float blur = 0; // Of what is not at Camera::target. See PostSettings::blur.
@@ -95,6 +99,8 @@ class Sequence {
     struct Fade {
         float time, black;
         Shape shape = Even; // From the one before to this one.
+        Side side = Left;
+        std::string on{};   // The object in the middle of a circle.
     };
     std::vector<Fade> fades;
     std::vector<std::pair<float, std::string>> cues;

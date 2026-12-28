@@ -318,6 +318,14 @@ void setAir(Level& level, const Level& base, const Air& air) {
         level.zenith = mix(mix(Color(0x0c1226), base.zenith, day), Color(0x3b4a86), dusk * .35f);
         level.horizon = mix(mix(Color(0x1b2440), base.horizon, day), Color(0xf0894a), dusk * .65f);
         level.ground = mix(Color(0x0d0f16), base.ground, day);
+        if (air.haze > 0) {
+            Level real;
+            real.sun = {along, std::max(height, .02f), .35f}; // Also a little below the horizon the sky has its light.
+            realSky(real, std::clamp(air.haze, 2.f, 10.f));
+            level.zenith = mix(Color(0x0c1226), real.zenith, day), level.horizon = mix(Color(0x1b2440), real.horizon, day);
+            if (height >= 0)
+                level.sunColor = real.sunColor;
+        }
         level.environment.clear();
         level.look.fogSun *= day;
     }

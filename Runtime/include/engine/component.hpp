@@ -157,7 +157,7 @@ class Emitter {
     };
     std::vector<One> all;
     std::minstd_rand random;
-    float rate, life, speed, cone, radius, gravity, drag, size, grow, vary, turn, opacity, endOpacity, seconds, bounce, trail, swirl, curl, curlSize, pull, pullReach, pullFade, owed = 0, clock = 0;
+    float rate, life, speed, cone, radius, gravity, drag, size, grow, vary, turn, opacity, endOpacity, seconds, bounce, trail, swirl, curl, curlSize, pull, pullReach, pullFade, pullLine, owed = 0, clock = 0;
     Vec3 wind;
     Color from{1, 1, 1}, to{1, 1, 1};
     int burst;

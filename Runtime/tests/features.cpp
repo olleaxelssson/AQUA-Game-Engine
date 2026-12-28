@@ -5100,6 +5100,247 @@ static void springyKeys() { // It swings around the next key, less and less.
     }
     CHECK(crossed >= 5 && most > 1.3f && most < 1.4f && least > .8f && least < .95f)
 }
+// What Docs/Engine-62-expansions.md adds to what came from other engines. The number is that of the engine.
+static bool same(float a, float b) { return std::abs(a - b) < .01f; }
+static void expandedScreens() { // 17, 46 and 55.
+    auto across = [](const std::vector<std::array<float, 2>>& dial) { // Of the unit square, below zero against the clock.
+        float out = 0;
+        for (size_t k = 0; k < dial.size(); k++) {
+            const auto a = dial[k], b = dial[(k + 1) % dial.size()];
+            out += (a[0] * b[1] - b[0] * a[1]) / 2;
+        }
+        return out;
+    };
+    CHECK(same(across(dialOf(.25f)), .25f) && same(across(dialOf(.75f, -.375f)), .75f) && same(across(dialOf(-.25f)), .25f) && same(across(dialOf(.5f, .9f)), .5f) && same(across(dialOf(1, .3f)), 1))
+    CHECK(same(dialOf(.75f, -.375f)[1][0], 0) && same(dialOf(.75f, -.375f)[1][1], 1) && same(dialOf(.75f, -.375f).back()[0], 1) && same(dialOf(.75f, -.375f).back()[1], 1)) // A speedometer.
+    CHECK(same(dialOf(-.25f)[1][0], 0) && same(dialOf(-.25f)[1][1], .5f) && same(dialOf(-.25f).back()[1], 0)) // From the top to the left.
+    Level hud;
+    control(hud, noParent, {"Canvas", {}});
+    for (float from : {3.f, 4.f, 5.f})
+        control(hud, 0, {"Image", {{"width", 200}, {"height", 100}, {"filled", from}, {"full", 50}}, "", "", {{"filled_by", "health"}}});
+    control(hud, 0, {"Image", {{"filled", 2}, {"dial_from", -135}, {"dial_wide", 270}}});
+    hud = saved(hud);
+    Page bars(hud);
+    bars.parts.keep("health", 10), bars.look();
+    CHECK(bars.shapes.size() == 4)
+    auto shown = [&](size_t k) { // Left, top, right and bottom of what shows, from the corner of the picture.
+        auto& s = bars.shapes[k];
+        return std::array{std::max(s.cut[0], s.x) - s.x, std::max(s.cut[1], s.y) - s.y, std::min(s.cut[2], s.x + s.w) - s.x, std::min(s.cut[3], s.y + s.h) - s.y};
+    };
+    auto are = [](std::array<float, 4> a, std::array<float, 4> b) { return same(a[0], b[0]) && same(a[1], b[1]) && same(a[2], b[2]) && same(a[3], b[3]); };
+    CHECK(are(shown(0), {160, 0, 200, 100}) && are(shown(1), {0, 0, 200, 20}) && are(shown(2), {80, 0, 120, 100}))
+    CHECK(same(bars.shapes[3].around, .75f) && same(bars.shapes[3].begin, -.375f)) // An arc without a number.
+    auto form = [](const char* code, double n) { return pluralOf(code, n); };
+    CHECK(form("sl", 101) == 0 && form("sl", 2) == 1 && form("sl", 4) == 2 && form("sl", 5) == 3 && form("cy", 0) == 0 && form("cy", 3) == 3 && form("cy", 6) == 4 && form("cy", 4) == 5)
+    CHECK(form("ga", 6) == 2 && form("ga", 7) == 3 && form("ga", 11) == 4 && form("mt", 0) == 2 && form("mt", 11) == 3 && form("mt", 20) == 4 && form("is", 21) == 0 && form("is", 11) == 1)
+    std::string row;
+    for (int n : {1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 101, 111})
+        row += fillText("{place}{place#|st|nd|rd|th} ", {{"place", float(n)}});
+    CHECK(row == "1st 2nd 3rd 4th 11th 12th 13th 21st 22nd 23rd 101st 111th ")
+    CHECK(fillText("{place}{place#@sv|:a|:e}", {{"place", 2}}) == "2:a" && fillText("{place}{place#@sv|:a|:e}", {{"place", 12}}) == "12:e" && fillText("{place}{place#@fr|er|e}", {{"place", 1}}) == "1er")
+    CHECK(pluralOf("it", 8, true) == 0 && pluralOf("it", 9, true) == 1 && pluralOf("pl", 3, true) == 0)
+}
+static void expandedShapes() { // 33, 52 and 61.
+    Level l{.objects = {thing("Pot", {3, 1, 0}, {2, 2, 3}, Body::Fixed, {{"Lathe", {{"sides", 32}, {"smooth", 0}}}})}};
+    auto& pot = l.objects[0].components[0];
+    for (int kind = 1; kind <= 5; kind++) { // A piece has its part of the volume, all sides out and no hole.
+        pot.values["kind"] = float(kind), pot.values["turn"] = 360;
+        const float whole = volume(pathMesh(l, l.matrices(), 0));
+        for (float turn : {45.f, 180.f, 270.f}) {
+            pot.values["turn"] = turn;
+            const auto mesh = pathMesh(l, l.matrices(), 0);
+            const size_t good = [&] {
+                size_t n = 0;
+                for (size_t i = 0; i < mesh.size(); i += 3)
+                    n += dot(cross(mesh[i + 1].pos - mesh[i].pos, mesh[i + 2].pos - mesh[i].pos), mesh[i].normal + mesh[i + 1].normal + mesh[i + 2].normal) > 0;
+                return n;
+            }();
+            // Each side is flat, so that a slice of 32 sides has the volume of 32 narrower wedges.
+            const float step = turn / 360 * 2 * pi / 32, all = 2 * pi / 32, want = whole * std::sin(step) / std::sin(all);
+            const auto print = writeStl(l, {0});
+            std::cout << "lathe " << kind << ", " << turn << " deg: " << volume(mesh) << " of " << want << " m3, " << mesh.size() / 3 - good << " wrong, " << print.holes << " open\n";
+            CHECK(std::abs(volume(mesh) - want) < .002f * whole && good == mesh.size() / 3 && print.holes == 0)
+        }
+    }
+    // An STL file and back: the same volume and size, on the ground, with what is inside the object and not what is hidden.
+    Level box{.objects = {thing("Box", {5, 7, 1}, {.2f, .1f, .3f}), holder("Hidden", {}), thing("Knob", {0, 1, 0}, {.5f, 1, .5f})}};
+    box.objects[0].transform.rotation = {0, .5f, 0}, box.objects[1].model = "@box", box.objects[1].visible = false, box.objects[1].parent = box.objects[2].parent = 0;
+    const auto print = writeStl(box, {0});
+    const auto file = fs::absolute("feature-print.stl").string();
+    writeFile(file, print.bytes);
+    const auto back = readModel(file);
+    std::vector<Vec3> corners;
+    for (auto& v : back)
+        corners.push_back(v.pos);
+    const auto [low, high] = around(corners);
+    std::cout << "print " << print.triangles << " triangles, " << back.size() << " corners, " << print.holes << " open, " << volume(back) << " m3, " << low.y << " to " << high.y << ", " << print.size.x << " x " << print.size.y << " x " << print.size.z << "\n";
+    CHECK(print.triangles == 24 && back.size() == 72 && print.holes == 0 && std::abs(volume(back) - .2f * .1f * .3f * 1.25f) < 1e-6f)
+    CHECK(std::abs(low.y) < 1e-6f && std::abs(high.y - .2f) < 1e-5f && length(high - low - print.size) < 1e-5f && std::abs(low.x + high.x) < 1e-5f)
+    for (auto& shape : builtInShapes) { // All shapes of AQUA can be printed, but for the flat one.
+        Level one{.objects = {thing("One", {}, {.1f, .1f, .1f})}};
+        one.objects[0].model = shape.model;
+        const auto p = writeStl(one, {0});
+        writeFile(file, p.bytes), fs::last_write_time(file, fs::file_time_type::clock::now() + std::chrono::seconds(10 + &shape - &builtInShapes[0]));
+        const float full = volume(readModel(file));
+        std::cout << shape.model << ": " << p.holes << " open, " << full * 1e6f << " cm3\n";
+        CHECK(std::string(shape.model) == "@sheet" || (p.holes == 0 && full > 1e-5f))
+    }
+    box.objects[2].model = "@sheet";
+    CHECK(writeStl(box, {0}).holes == 4 && rejects([&] { writeStl(box, {1}); }))
+    fs::remove(file);
+    // A cylinder gets rounder and keeps its flat ends. Those of a cube all stay, and with a larger angle all go.
+    using Shape = HandShape;
+    const auto can = Shape::from(readModel("@cylinder"));
+    auto softer = can, round = can;
+    softer.subdivide(40), softer.subdivide(40), round.subdivide();
+    float top = -INFINITY, wide = 0, flat_ = 0, end = 0;
+    for (auto& p : can.points)
+        top = std::max(top, p.y);
+    for (size_t f = 0; f < softer.faces.size(); f++) {
+        const auto n = softer.normal(f);
+        if (std::abs(n.y) > .5f)
+            end += std::abs(std::abs(n.y) - 1), flat_ += softer.faces[f].smooth;
+    }
+    for (auto& p : softer.points)
+        if (std::abs(p.y - top) < 1e-5f)
+            wide = std::max(wide, std::hypot(p.x, p.z));
+    std::cout << "cylinder " << can.volume() << " m3, softer " << softer.volume() << ", round " << round.volume() << ", its end " << wide << " m wide\n";
+    CHECK(softer.closed() && softer.problem().empty() && end < 1e-4f && flat_ == 0 && wide > .48f && softer.volume() > .97f * can.volume() && round.volume() < .95f * can.volume())
+    auto cube = Shape::from(readModel("@box"));
+    const float before = cube.volume();
+    cube.subdivide(40), cube.subdivide(40);
+    CHECK(cube.faces.size() == 96 && std::abs(cube.volume() - before) < 1e-5f && !cube.faces[0].smooth)
+    auto all = Shape::from(readModel("@box")), same2 = all;
+    all.subdivide(100), same2.subdivide();
+    CHECK(all.points == same2.points && all.faces == same2.faces)
+}
+static void expandedLooks() { // 24, 65, 72 and 93.
+    for (auto [k, t] : {std::pair{0.f, 0.f}, {.4f, -.3f}, {-.2f, .2f}}) { // What was white and has a tint gets back to white, from any balance.
+        PostSettings look{.warmth = k, .magenta = t};
+        const Color seen{.74f, .72f, .68f};
+        const float cast = balance(look, seen);
+        const float again = balance(look, {.7f, .7f, .7f}); // Now it is grey: nothing changes any more.
+        std::cout << "white from " << k << " " << t << ": " << look.warmth << " " << look.magenta << ", left " << cast << " and " << again << "\n";
+        CHECK(cast < .01f && again < .01f && std::abs(look.warmth) <= 1 && std::abs(look.magenta) <= 1)
+    }
+    PostSettings warm, cold, strong;
+    balance(warm, {.8f, .75f, .65f}), balance(cold, {.65f, .75f, .8f});
+    CHECK(warm.warmth < -.05f && cold.warmth > .05f && balance(strong, {1, 0, 0}) > .5f && rejects([&] { balance(warm, {0, 0, 0}); }))
+    { // The note in a round picture: the file is whole, and the picture is the same.
+        Image image{8, 4, std::vector<uint8_t>(8 * 4 * 4, 200)};
+        const auto file = fs::absolute("feature-round.png");
+        savePng(image, file);
+        CHECK(readFile(file.string()).find("GPano") == std::string::npos)
+        savePng(image, file, true);
+        const auto bytes = readFile(file.string());
+        auto number = [&](size_t at) { return uint32_t(uint8_t(bytes[at])) << 24 | uint32_t(uint8_t(bytes[at + 1])) << 16 | uint32_t(uint8_t(bytes[at + 2])) << 8 | uint8_t(bytes[at + 3]); };
+        std::string names;
+        size_t at = 8;
+        while (at + 12 <= bytes.size()) {
+            uint32_t sum = ~0u;
+            for (size_t i = at + 4; i < at + 8 + number(at); i++)
+                for (int k = (sum ^= uint8_t(bytes[i]), 0); k < 8; k++)
+                    sum = sum >> 1 ^ (sum & 1 ? 0xedb88320u : 0);
+            names += bytes.substr(at + 4, 4) + " ";
+            CHECK(number(at + 8 + number(at)) == ~sum)
+            at += 12 + number(at);
+        }
+        CHECK(at == bytes.size() && names.starts_with("IHDR iTXt ") && names.ends_with("IEND ") && bytes.find("GPano:FullPanoWidthPixels=\"8\"") != std::string::npos && readImage(file.string()).pixels == image.pixels)
+        fs::remove(file);
+    }
+    { // The day with a real sky: blue at noon, a red sun in the evening, no jump at any time, and the night as before.
+        Level base;
+        base.zenith = base.horizon = Color(0x00ff00);
+        auto at = [&](float hour, float haze) {
+            Level l;
+            setAir(l, base, {.hour = hour, .haze = haze});
+            return l;
+        };
+        const auto noon = at(12, 3), evening = at(17.8f, 3), night = at(0, 3), plain = at(0, 0);
+        for (auto c : {noon.zenith, noon.horizon, noon.sunColor, evening.zenith, evening.horizon, evening.sunColor, night.zenith, night.horizon})
+            std::cout << c.r << " " << c.g << " " << c.b << " | ";
+        std::cout << "\n";
+        CHECK(noon.zenith.b > noon.zenith.r * 1.3f && noon.zenith.b > noon.zenith.g && evening.sunColor.b < .5f && evening.sunColor.r == 1)
+        CHECK(length(Vec3{night.zenith.r - plain.zenith.r, night.zenith.g - plain.zenith.g, night.zenith.b - plain.zenith.b}) < .35f && night.sunColor == plain.sunColor)
+        float jump = 0;
+        for (float h = 0; h < 24; h += .01f) {
+            const auto a = at(h, 3), b = at(h + .001f, 3);
+            for (auto [x, y] : {std::pair{a.zenith, b.zenith}, {a.horizon, b.horizon}, {a.sunColor * a.sunlight, b.sunColor * b.sunlight}})
+                jump = std::max({jump, std::abs(x.r - y.r), std::abs(x.g - y.g), std::abs(x.b - y.b)});
+        }
+        std::cout << "real day: noon " << noon.zenith.r << " " << noon.zenith.g << " " << noon.zenith.b << ", largest step in 4 s " << jump << "\n";
+        CHECK(jump < .01f && at(12, 0).zenith.g > at(12, 0).zenith.b)
+        Level day{.objects = {holder("Time", {{"Day", {{"hour", 8}, {"haze", 4}}}})}};
+        CHECK(startAir(day).haze == 4 && startAir(saved(day)).hour == 8)
+    }
+    for (Color c : {Color{.8f, .2f, .1f}, Color{.1f, .5f, .3f}, Color{4, 2, .4f}}) { // As light to the eye. The one a third on from the one a third back is the color itself.
+        auto light = [](Color a) { return .4122f * a.r + .5363f * a.g + .0514f * a.b; };
+        const auto all = matching(c);
+        for (auto& m : all)
+            CHECK(std::min({m.r, m.g, m.b}) >= 0 && std::max({m.r, m.g, m.b}) <= std::max({c.r, c.g, c.b, 1.f}) && light(m) > light(c) * .5f && light(m) < light(c) * 2)
+        CHECK((all[0].r > all[0].b) != (c.r > c.b) || std::abs(c.r - c.b) < .25f)
+    }
+    CHECK(matching({.5f, .5f, .5f})[0] == (Color{.5f, .5f, .5f}))
+}
+static void expandedMotion() { // 18, 77, 79 and 82.
+    { // The air holds a car back, and less behind another one. Without drag nothing changes.
+        float fast[4]{};
+        for (int k = 0; k < 4; k++) {
+            Level l{.objects = {flatFloor(1000)}};
+            const std::map<std::string, float> own{{"speed", 90}, {"torque", 500}, {"drag", k ? 4.f : 0.f}, {"slipstream", 1}};
+            const size_t car = addCar(l, {0, 1.2f, -480}, {{"Vehicle", own}});
+            size_t other = 0;
+            if (k > 1) // The one ahead: in its way, or at its side.
+                other = addCar(l, {k == 2 ? 0.f : 6.f, 1.2f, -470}, {{"Vehicle", {{"speed", 90}, {"torque", 500}, {"drag", 4}}}});
+            auto [sim, parts] = Playing(l);
+            float most = 0;
+            frames(parts, 60 * 12, [&] {
+                parts.ride(car, {}, 0), parts.steer({0, 0, 1}, {0, 0, 1});
+                if (k > 1) { // It keeps 10 m ahead.
+                    auto p = sim.pose(car);
+                    p.position = p.position + Vec3{k == 2 ? 0.f : 6.f, 0, 10};
+                    sim.pose(other, p);
+                }
+                most = std::max(most, parts.kept("slipstream"));
+            });
+            fast[k] = sim.pose(car).velocity.z;
+            std::cout << "air " << k << ": " << fast[k] << " m/s, shelter " << most << "\n";
+            CHECK(k == 2 ? most > .5f && most <= .61f : most == 0)
+        }
+        CHECK(fast[1] < fast[0] * .9f && fast[2] > fast[1] * 1.05f && std::abs(fast[3] - fast[1]) < .3f)
+    }
+    { // The black of a cutscene comes from each side, and a circle closes on an object.
+        const std::string text = "length 9\nshot 0 eye 0 0 0 look 0 0 10 fov 90\nfade 0 0\nfade 2 1 circle on \"The door\"\nfade 4 0 sweep from right\nfade 6 1 blinds from bottom\nfade 8 0 sweep\n";
+        const auto q = Sequence::parse(text);
+        const auto again = Sequence::parse(q.text());
+        CHECK(again.fades[1].on == "The door" && again.fades[2].side == Sequence::Right && again.fades[3].side == Sequence::Bottom && again.fades[4].side == Sequence::Left && again.text() == q.text())
+        for (auto bad : {"circle from left", "circle on", "sweep from here", "sweep from", "sweep on \"A\"", "even from left"})
+            CHECK(rejects([&] { Sequence::parse(std::string("length 9\nfade 0 1 ") + bad + "\n"); }))
+        auto closes = [&](Vec3 door) {
+            Matrix m;
+            m.m[12] = door.x, m.m[13] = door.y, m.m[14] = door.z;
+            return q.sample(1, [&](const std::string& name) { return name == "The door" ? std::optional(m) : std::nullopt; });
+        };
+        auto at = [&](Vec3 door) { return closes(door).middle(400, 200); };
+        CHECK(same(at({0, 0, 5})[0], 200) && same(at({5, 0, 5})[0], 300) && same(at({5, 0, 5})[1], 100) && same(at({0, 5, 10})[1], 50) && same(at({-99, 0, 5})[0], 0) && same(at({3, 0, -5})[0], 200) && same(q.sample(1).middle(400, 200)[0], 200))
+        CHECK(closes({5, 0, 5}).stops(400, 200).back().at > std::hypot(300.f, 100.f)) // To the farthest corner.
+        CHECK(q.sample(3).side == Sequence::Right && same(q.sample(5).stops(400, 200).back().at, q.sample(5).stops(200, 200).back().at)) // Strips go down the picture.
+    }
+    { // They rise 1 m. A pull to the line leaves that as it is, and one to the middle does not.
+        for (float line : {0.f, 1.f}) {
+            auto [still, parts] = Playing({.objects = {holder("Storm", {{"Particles", {{"rate", 0}, {"burst", 200}, {"loop", 0}, {"life", 9}, {"vary", 0}, {"speed", 2}, {"cone", 0}, {"radius", 4}, {"gravity", 0}, {"pull", 4}, {"pull_reach", 9}, {"pull_line", line}}}})}});
+            auto run = [&](float seconds) { return frames(parts, int(std::lround(seconds * 60)), [] {}), parts.particles(); };
+            const auto before = run(.05f), after = run(.5f);
+            float up = 0, in = 0;
+            for (size_t k = 0; k < 200; k++) {
+                const Vec3 a = before[0].all[k].position, b = after[0].all[k].position;
+                up = std::max(up, std::abs(b.y - a.y - 1)), in += std::hypot(a.x, a.z) - std::hypot(b.x, b.z);
+            }
+            std::cout << "pull line " << line << ": up to " << up << " m from the height without a pull, " << in << " m inward\n";
+            CHECK(in > 30 && (line > 0 ? up < 1e-4f : up > .1f))
+        }
+    }
+}
 int main(int argc, char** argv) { // The assets, then the names of the tests to run. None: all of them.
     const std::string assets = argc > 1 ? argv[1] : "Runtime/assets";
     return runTests(argc, argv, 2, {
@@ -5111,5 +5352,6 @@ int main(int argc, char** argv) { // The assets, then the names of the tests to 
         {"quakeMaps", quakeMaps}, {"oldMaterials", oldMaterials}, {"copyNames", copyNames}, {"colors", colors}, {"stlFiles", stlFiles}, {"sums", sums}, {"searching", searching}, {"cameras", cameras}, {"movies", movies}, {"fields", fields}, {"matches", matches}, {"matchFar", matchFar}, {"stories", stories}, {"words", words}, {"pictureFonts", pictureFonts}, {"mixedColors", mixedColors}, {"growth", growth},
         {"bones", bones}, {"movingParts", movingParts}, {"flatLevels", flatLevels}, {"drawnBodies", drawnBodies}, {"swings", swings}, {"tiledMaps", tiledMaps}, {"flatGames", [&] { flatGames(assets); }},
         {"inspection", inspection}, {"variables", variables}, {"solidParts", solidParts}, {"handShapes", handShapes}, {"voxels", voxels}, {"followers", [&] { followers(assets); }},
-        {"blackShapes", blackShapes}, {"flowingKeys", flowingKeys}, {"linesToWrite", linesToWrite}, {"springyKeys", springyKeys}});
+        {"blackShapes", blackShapes}, {"flowingKeys", flowingKeys}, {"linesToWrite", linesToWrite}, {"springyKeys", springyKeys},
+        {"expandedScreens", expandedScreens}, {"expandedShapes", expandedShapes}, {"expandedLooks", expandedLooks}, {"expandedMotion", expandedMotion}});
 }

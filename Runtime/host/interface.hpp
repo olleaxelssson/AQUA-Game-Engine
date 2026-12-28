@@ -10,8 +10,8 @@ inline void drawInterface(ImDrawList& d, const std::vector<ScreenShape>& shapes,
         d.PushClipRect({x + s.cut[0], y + s.cut[1]}, {x + s.cut[2], y + s.cut[3]}, true);
         const ImVec2 a{x + s.x, y + s.y}, b{a.x + s.w, a.y + s.h};
         const auto color = ImGui::ColorConvertFloat4ToU32({s.color.r, s.color.g, s.color.b, s.opacity});
-        if (s.around < 1) {
-            const auto dial = dialOf(s.around);
+        if (std::abs(s.around) < 1) {
+            const auto dial = dialOf(s.around, s.begin);
             std::vector<ImVec2> points;
             for (auto& p : dial)
                 points.emplace_back(a.x + s.w * p[0], a.y + s.h * p[1]);

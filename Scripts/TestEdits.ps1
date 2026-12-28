@@ -29,7 +29,7 @@ Wait-Runs @(
     Start-Aqua applied -Game $examples -Level Prefabs -Commands $apply -Clicks 'object menu|apply prefab|Save'
     Start-Aqua undone -Game $examples -Level Prefabs -Commands $apply -Clicks 'object menu|apply prefab|Undo|Save'
     Start-Aqua cut -Game "$root/Lift" -Commands 'cutscene test.sequence' -Clicks 'cut 4 0|ctrl:cut 5 0|key:ctrl+C|ruler|key:ctrl+V|slide:cut 4 2|cut save'
-    Start-Aqua shape -Game "$root/Lift" -Commands 'cutscene round.sequence' -Clicks 'cut 4 1|cut shape|cut shape 1|ruler|cut preview|cut save'
+    Start-Aqua shape -Game "$root/Lift" -Commands 'cutscene round.sequence' -Clicks 'cut 4 0|cut shape|cut shape 2|cut side|The top|cut 4 1|cut shape|cut shape 1|cut around|object Ice ball|ruler|cut preview|cut save'
     Start-Aqua group -Game $examples -Level Story -Commands 'select Story' -Clicks 'tools|story|story show all|story step 5|story + Group|story show all|slide:story step 15|Save'
     Start-Aqua hub '--hub' -Folder "$root/hub" -Clicks 'right:project:Examples|rename project|type:New name'
     Start-Aqua lost '--hub' -Folder "$root/lost" -Clicks 'leave hub|Recover|Save'
@@ -70,7 +70,7 @@ function Get-Row($run,$name){
     if((Read-Text $file) -notmatch "(?m)^`"$name`" `"[^`"]*`" `"[^`"]*`" (.+)$"){throw "No $name in $file"}
     $Matches[1] -split ' '
 }
-Assert-File "$root/shape/Game/round.sequence" 'fade 1 1$','fade 2 0 circle$'
+Assert-File "$root/shape/Game/round.sequence" 'fade 1 1 sweep from top$','fade 2 0 circle on "Ice ball"$'
 $flowing=@([regex]::Matches((Read-Text (Get-ChildItem "$root/flow/Game" -Recurse -Filter *.anim | Select-Object -First 1).FullName),'(?m) curve .*$')).Count
 if($flowing -ne 2){throw "Do not stop made $flowing curves in place of two"}
 function Get-Moved($run,$name){$a=Get-Row '' $name;$b=Get-Row $run $name;0..2 | ForEach-Object {[double]$b[$_]-[double]$a[$_]}}

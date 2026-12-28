@@ -1177,6 +1177,7 @@
                            beginLesson(int(n) - 1);
                        }};
         c["effect"] = {"effect <name|file>", "Put an effect in the level, such as @Boom, or that of a file", 1, [this, editing](Words a) { editing(), useEffect(a[0]); }};
+        c["stl"] = {"stl <file>", "Save the selection as an STL file for a 3D printer, in millimeters", 1, [this](Words a) { saveStl(a[0]), print("{}", message); }};
         c["glb"] = {"glb <file>", "Save the selection as a GLB model for other programs", 1, [this](Words a) { saveGlb(a[0]), print("{}", message); }};
         c["pose"] = {"pose <new|open|time|mirror|copy|paste|rest|remove|done> [name or seconds]", "Make a clip for the selected character: pose new wave, pose time 0.5", 1, [this, editing](Words a) {
                          editing();
@@ -1249,7 +1250,7 @@
                           } else if (what == "material")
                               shapeMaterial(a.size() > 1 && a[1] != "new" ? int(number(a[1])) : -1);
                           else
-                              shapeTool(what, a.size() > 1 ? number(a[1]) : shapeStep);
+                              shapeTool(what, a.size() > 1 ? number(a[1]) : what == "soften" ? sharpBend : shapeStep);
                           print("{}", shapeNumbers());
                       }};
         c["spawn"] = {"spawn <box|sphere|bean|cylinder|cone|pyramid|ramp|ring|circle|square|sheet|file>", "Add an object at the view target", 1, [this, editing](Words a) {
@@ -1924,6 +1925,17 @@
                         realSky(next, number(a[0]));
                         replace(std::move(next), selected);
                     }};
+        c["white"] = {"white <color>", "Set warmth and magenta so that what has this color on the screen now, such as #d8c09a, becomes white or grey", 1, [this](Words a) {
+                          const auto rgb = readColor(a[0]);
+                          if (!rgb)
+                              throw std::runtime_error("Give a color such as #d8c09a");
+                          Level next = level;
+                          const float cast = balance(next.look, *rgb);
+                          replace(std::move(next), selected);
+                          print("Warmth {:.2f}, magenta {:.2f}", level.look.warmth, level.look.magenta);
+                          if (cast > .05f)
+                              print("The color is too strong for the white balance: {:.0f}% of it is left", cast * 100);
+                      }};
         c["timeline"] = {"timeline [file]", "Show what each thread did in each frame, or save it for chrome://tracing", 0, [this](Words a) { a.empty() ? void(timelineOpen = true) : saveTimeline(a[0]); }};
         c["memory"] = {"memory [rows]", "What uses the most memory", 0, [this](Words a) {
                            const auto all = memoryNow();

@@ -254,6 +254,13 @@
         }
         ui::End();
     }
+    void saveStl(const std::string& path) {
+        const auto out = writeStl(level, chosen());
+        writeFile(path, out.bytes);
+        message = std::format("Saved {}, {:.0f} x {:.0f} x {:.0f} mm", fs::path(path).filename().string(), out.size.x * 1000, out.size.z * 1000, out.size.y * 1000);
+        if (out.holes)
+            message += std::format(". {} edges are open: a printer wants a closed shape", out.holes);
+    }
     void saveGlb(const std::string& path) {
         if (level.objects.empty())
             throw std::runtime_error("Select an object first");

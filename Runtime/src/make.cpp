@@ -5,6 +5,7 @@
 #include <engine/make.hpp>
 #include <engine/math.hpp>
 #include <engine/surface.hpp>
+#include <cstring>
 #include <format>
 #include <map>
 #include <fstream>
@@ -622,6 +623,60 @@ std::string writeGlb(const Level& level, const std::vector<int>& objects) {
     out += "glTF", put(2), put(uint32_t(28 + json.size() + bin.size()));
     put(uint32_t(json.size())), out += "JSON", out += json;
     put(uint32_t(bin.size())), out.append("BIN\0", 4), out += bin;
+    return out;
+}
+// Turns the layout around that readStl in assets.cpp reads, which comes from StereoKit.
+Print writeStl(const Level& level, const std::vector<int>& objects) {
+    const auto poses = level.matrices();
+    const auto tops = topmost(level, objects);
+    std::vector<char> in(level.objects.size());
+    std::vector<Vec3> corners;
+    for (size_t i = 0; i < level.objects.size(); i++) { // Parents come first.
+        auto& o = level.objects[i];
+        in[i] = o.visible && (std::ranges::find(tops, int(i)) != tops.end() || (o.parent >= 0 && in[size_t(o.parent)]));
+        const bool path = followsPath(o);
+        if (!in[i] || isRigModel(o.model) || isHole(level, i) || (!path && !o.terrain && o.model.empty()))
+            continue;
+        const auto mesh = path ? pathMesh(level, poses, i) : readMesh(o);
+        for (size_t k = 0; k + 2 < mesh.size(); k += 3) {
+            // The lit side is outside: not all shapes have their corners in the same order.
+            const auto &a = mesh[k], &b = mesh[k + 1], &c = mesh[k + 2];
+            const bool turn = dot(cross(b.pos - a.pos, c.pos - a.pos), a.normal + b.normal + c.normal) < 0;
+            for (auto* v : {&a, turn ? &c : &b, turn ? &b : &c}) {
+                const auto p = path ? bx::Vec3{v->pos.x, v->pos.y, v->pos.z} : bx::mul(bx::Vec3{v->pos.x, v->pos.y, v->pos.z}, poses[i].m); // A path is in the world.
+                corners.push_back({p.x, p.y, p.z});
+            }
+        }
+    }
+    if (corners.size() < 3)
+        throw std::runtime_error("There is no shape in these objects");
+    Vec3 low{INFINITY, INFINITY, INFINITY}, high = low * -1;
+    for (auto& p : corners)
+        low = {std::min(low.x, p.x), std::min(low.y, p.y), std::min(low.z, p.z)}, high = {std::max(high.x, p.x), std::max(high.y, p.y), std::max(high.z, p.z)};
+    const Vec3 foot{(low.x + high.x) / 2, low.y, (low.z + high.z) / 2};
+    Print out{.bytes = std::string(84, ' '), .size = high - low};
+    out.bytes.replace(0, 4, "AQUA"); // Not "solid": that is how a file with text begins.
+    using Place = std::array<int64_t, 3>; // In thousandths of a millimeter.
+    std::map<std::pair<Place, Place>, int> edges;
+    for (size_t i = 0; i + 2 < corners.size(); i += 3) {
+        Vec3 v[4]; // The normal, and the corners. Z is up there, and Y and Z change places. That turns the triangle around.
+        Place at[3];
+        for (size_t k = 0; k < 3; k++) {
+            const Vec3 p = (corners[i + (3 - k) % 3] - foot) * 1000;
+            v[k + 1] = {p.x, p.z, p.y}, at[k] = {std::llround(p.x * 1000), std::llround(p.z * 1000), std::llround(p.y * 1000)};
+        }
+        if (at[0] == at[1] || at[1] == at[2] || at[2] == at[0])
+            continue;
+        v[0] = unit(cross(v[2] - v[1], v[3] - v[1]), {0, 0, 0});
+        out.bytes.append(reinterpret_cast<const char*>(v), sizeof(v)).append(2, '\0');
+        out.triangles++;
+        for (size_t k = 0; k < 3; k++)
+            at[k] < at[(k + 1) % 3] ? edges[{at[k], at[(k + 1) % 3]}]++ : edges[{at[(k + 1) % 3], at[k]}]--;
+    }
+    const auto count = uint32_t(out.triangles);
+    std::memcpy(out.bytes.data() + 80, &count, 4);
+    for (auto& [edge, n] : edges)
+        out.holes += size_t(std::abs(n));
     return out;
 }
 } // namespace engine

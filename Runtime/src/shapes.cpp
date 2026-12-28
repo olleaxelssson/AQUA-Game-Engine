@@ -2,6 +2,7 @@
 #include "internal.hpp"
 #include <engine/component.hpp>
 #include <engine/flat.hpp>
+#include <engine/handshape.hpp>
 #include <engine/math.hpp>
 #include <engine/surface.hpp>
 #include <functional>
@@ -164,7 +165,9 @@ std::vector<LitVertex> latheMesh(const Component& c, const Matrix& pose) {
     // From Skylicht Engine, CLatheMesh::initLatheMesh, MIT License, Copyright (c) 2019 Skylicht Technology CO., LTD.
     // Changed: triangles without indices, pictures in meters, and the normals of a box that is not a cube. See Docs/Borrowed-code.md.
     const int numPoint = int(outline.points.size());
-    const float angleStep = 2.0f * pi / float(step), turns = std::max(1.f, std::round(wide * pi / tile));
+    const float whole = std::clamp(valueOf(c, "turn", 360), 1.f, 360.f) * pi / 180, angleStep = whole / float(step);
+    const bool open = whole < 2 * pi - 1e-4f;
+    const float turns = open ? wide * whole / 2 / tile : std::max(1.f, std::round(wide * pi / tile)); // All around, its ends must fit.
     std::vector<LitVertex> vb;
     float along = 0;
     for (int j = 0; j < numPoint; j++) {
@@ -190,6 +193,29 @@ std::vector<LitVertex> latheMesh(const Component& c, const Matrix& pose) {
                 if (length(cross(vb[size_t(b)].pos - vb[size_t(a)].pos, vb[size_t(d)].pos - vb[size_t(a)].pos)) > 1e-9f)
                     to.out.insert(to.out.end(), {vb[size_t(a)], vb[size_t(b)], vb[size_t(d)]});
         vId += c1;
+    }
+    if (open) { // Its two flat sides: the outline, back down along the middle.
+        HandShape cut{.faces = {{}}};
+        for (auto& p : line)
+            cut.faces[0].corners.push_back(int(cut.points.size())), cut.points.push_back({0, p.y * size.y, p.z * wide});
+        const auto pieces = cut.triangles(0);
+        for (float angle : {0.f, whole}) {
+            const float s = std::sin(angle), co = std::cos(angle);
+            const Vec3 out = unit(Vec3{co * size.z, 0, -s * size.x}) * (angle > 0 ? 1.f : -1.f);
+            for (auto& t : pieces) {
+                LitVertex v[3]{};
+                for (size_t k = 0; k < 3; k++) {
+                    const Vec3 p = line[size_t(t[k])];
+                    v[k].pos = {s * p.z * size.x, p.y * size.y, co * p.z * size.z}, v[k].normal = out, v[k].u = p.z * wide / tile, v[k].v = -p.y * size.y / tile;
+                }
+                const Vec3 n = cross(v[1].pos - v[0].pos, v[2].pos - v[0].pos);
+                if (length(n) < 1e-9f)
+                    continue;
+                if (dot(n, out) < 0)
+                    std::swap(v[1], v[2]);
+                to.out.insert(to.out.end(), v, v + 3);
+            }
+        }
     }
     return to.placed(rigid);
 }

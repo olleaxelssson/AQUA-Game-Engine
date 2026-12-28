@@ -11,6 +11,8 @@ namespace engine {
 static constexpr const char* holds[]{"", "watch", "follow", "ride"};
 static constexpr const char* shapes[]{"even", "circle", "sweep", "blinds"}; // As Shape.
 static_assert(std::size(shapes) == Sequence::Shapes);
+static constexpr const char* sides[]{"left", "right", "top", "bottom"}; // As Side.
+static_assert(std::size(sides) == Sequence::Sides);
 void Sequence::View::place(const Matrix& object) {
     const auto to = [&](Vec3 v) {
         const auto& m = object.m;
@@ -156,6 +158,20 @@ Sequence Sequence::parse(const std::string& text, const std::string& file) {
                 if (it == std::end(shapes))
                     fail("There is no black of the shape " + shape);
                 f.shape = Shape(it - shapes);
+                if (std::string more; f.shape && in >> more) {
+                    const bool circle = f.shape == Circle;
+                    if (more != (circle ? "on" : "from"))
+                        fail("Unexpected " + more);
+                    if (circle && (!(in >> std::quoted(f.on)) || f.on.empty()))
+                        fail("Expected an object in quotes after on");
+                    if (!circle) {
+                        in >> more;
+                        const auto side = std::ranges::find(sides, more);
+                        if (!in || side == std::end(sides))
+                            fail("Expected left, right, top or bottom after from");
+                        f.side = Side(side - sides);
+                    }
+                }
             }
             in.clear();
             s.fades.push_back(f);
@@ -216,7 +232,8 @@ std::string Sequence::text() const {
         rows.push_back({time, "# " + note});
     rows.push_back({-.5f, std::format("length {:.6g}", end)});
     for (auto& f : fades)
-        rows.push_back({f.time, std::format("fade {:.6g} {:.6g}", f.time, f.black) + (f.shape ? std::string(" ") + shapes[f.shape] : "")});
+        rows.push_back({f.time, std::format("fade {:.6g} {:.6g}", f.time, f.black) + (f.shape ? std::string(" ") + shapes[f.shape] : "") +
+                                    (f.shape == Circle && !f.on.empty() ? " on " + named(f.on) : f.shape > Circle && f.side ? std::string(" from ") + sides[f.side] : "")});
     for (auto& v : views)
         rows.push_back({v.time, std::format("{} {:.6g} eye {} look {} fov {:.6g}", v.cut ? "shot" : "move", v.time, at(v.eye), at(v.look), v.fov) +
                                     (v.blur > 0 ? std::format(" blur {:.6g}", v.blur) : "") + (v.hold ? std::format(" {} {}", holds[v.hold], named(v.on)) : "")});
@@ -304,18 +321,24 @@ Sequence::Frame Sequence::sample(float time, const Place& place) const {
     for (auto& l : lines)
         if (time >= l.start && time < l.start + l.length)
             out.line = &l;
+    const Fade* now = nullptr;
     for (size_t k = 0; k < fades.size(); k++) {
         if (fades[k].time <= time || !k)
-            out.black = fades[k].black, out.shape = fades[k].shape;
+            out.black = fades[k].black, now = &fades[k];
         if (fades[k].time <= time && k + 1 < fades.size() && fades[k + 1].time > time) {
             out.black = mix(fades[k].black, fades[k + 1].black, ease((time - fades[k].time) / (fades[k + 1].time - fades[k].time)));
-            out.shape = fades[k + 1].shape, out.leaves = fades[k + 1].black < fades[k].black;
+            now = &fades[k + 1], out.leaves = fades[k + 1].black < fades[k].black;
         }
+    }
+    if (now) {
+        out.shape = now->shape, out.side = now->side;
+        if (const auto at = place && !now->on.empty() ? place(now->on) : std::nullopt)
+            out.around = Vec3{at->m[12], at->m[13], at->m[14]};
     }
     return out;
 }
 // From Skia, LinearWipeAdapter and VenetianBlindsAdapter::onMakeMask, BSD 3-Clause License, Copyright (c) 2011 Google Inc.
-// See Docs/Borrowed-code.md. Changed: only from the left to the right, a softness of its own, and what comes covers the picture.
+// See Docs/Borrowed-code.md. Changed: only along the picture or down it, a softness of its own, and what comes covers the picture.
 static std::vector<Sequence::Stop> wiped(const Sequence::Frame& f, float w) {
     const float t = f.leaves ? 1 - f.black : f.black;               // How much of the old is gone.
     const auto left = [&](float old) { return f.leaves ? old : 1 - old; }; // Old is the black, or the picture under it.
@@ -334,12 +357,22 @@ static std::vector<Sequence::Stop> wiped(const Sequence::Frame& f, float w) {
     out.push_back({(strips + df0) * w / strips, left(g01)});
     return out;
 }
+std::array<float, 2> Sequence::Frame::middle(float w, float h) const {
+    if (!around || !camera)
+        return {w / 2, h / 2};
+    const Vec3 ahead = unit(camera->target - camera->eye), right = unit(cross(camera->up, ahead)), to = *around - camera->eye;
+    const float away = dot(to, ahead), scale = h / 2 / std::tan(camera->fov * pi / 360) / away;
+    if (away < camera->nearPlane) // Behind the camera.
+        return {w / 2, h / 2};
+    return {std::clamp(w / 2 + dot(to, right) * scale, 0.f, w), std::clamp(h / 2 - dot(to, cross(ahead, right)) * scale, 0.f, h)};
+}
 std::vector<Sequence::Stop> Sequence::Frame::stops(float w, float h) const {
     if (shape != Circle)
-        return wiped(*this, w);
+        return wiped(*this, side < Top ? w : h);
     // From Solar2D, kernel_filter_iris_gl.lua, MIT License, Copyright (c) 2020-2021 Solar2D. See Docs/Borrowed-code.md.
-    // Changed: in pixels, the center is the middle, and the border is always a tenth as soft as it can be.
-    const float thickness = .05f * h, mostDistance = std::sqrt(w * w + h * h) / 2 + thickness; // The border can move out of view.
+    // Changed: in pixels, the center can be an object, and the border is always a tenth as soft as it can be.
+    const auto [x, y] = middle(w, h);
+    const float thickness = .05f * h, mostDistance = std::hypot(std::max(x, w - x), std::max(y, h - y)) + thickness; // The border can move out of view.
     const float upper = (1 - black) * mostDistance, lower = upper - thickness;
     const float first = std::max(lower, 0.f);
     return {{first, (first - lower) / thickness}, {std::max(upper, first), 1}, {mostDistance, 1}};

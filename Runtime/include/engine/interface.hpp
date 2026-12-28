@@ -84,11 +84,11 @@ struct ScreenShape {
     std::string text;            // Or the file of a picture.
     std::array<float, 4> cut{};  // Only this part of the picture shows it: left, top, right, bottom.
     std::array<float, 4> from{0, 0, 1, 1}; // Of a picture: the part of the file that fills it, in the same order.
-    float around = 1;                      // Of a box or a picture: only this part shows, from the top along the clock. See dialOf().
+    float around = 1, begin = 0;           // Of a box or a picture: only this part of a turn shows, from there on. Below 0: against the clock. See dialOf().
     std::string font{};                    // Of a text: a .fnt file. Empty: the normal letters.
     bool marks = false;          // Of a text: [color=red]words[/color] show in their color, see readMarks.
 };
-std::vector<std::array<float, 2>> dialOf(float part); // The middle and then the edge of that, in a square from 0, 0 at the upper left to 1, 1.
+std::vector<std::array<float, 2>> dialOf(float around, float begin = 0); // In turns, from the top. The middle and then the edge of that, in a square from 0, 0 at the upper left to 1, 1.
 void forgetBorders(); // The files of pictures changed.
 class Interface {
   public:
@@ -124,7 +124,7 @@ std::string nameOf(const std::vector<Interface::Place>& all, const Interface::Pl
 // All of them in a scene that does not play.
 std::vector<std::pair<size_t, Control>> controlsOf(const Level& level);
 // "{coins}" becomes the kept number, and "{setting.sound%}" becomes it in percent.
-// {coins} is the kept number, and {coins|coin|coins} one of the words after it, by the number.
+// {coins} is the kept number, and {coins|coin|coins} one of the words after it, by the number. {place#|st|nd|rd|th}: by the place in a row.
 std::string fillText(const std::string& text, const std::map<std::string, float>& kept);
 // The words without the marks [color=red] and [/color]. A mark that is not known stays. colored: where the colors are, in rising order.
 struct ColoredWords {

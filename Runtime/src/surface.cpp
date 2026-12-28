@@ -1278,13 +1278,14 @@ struct Driver { // Follows a line with a vehicle: it looks ahead, slows down in 
 struct Drive : Behaviour {
     std::optional<Driver> driver;
     Vehicle::Settings settings;
-    float radius, travel, downforce;
+    float radius, travel, downforce, drag, slipstream;
+    std::vector<size_t> others; // With wheels.
     int drives, channel;
     std::string name;
     std::optional<Vehicle> car;
     std::vector<std::pair<size_t, Quat>> wheels; // As they were turned at the start.
     explicit Drive(const Component& c)
-        : settings{c.values.at("speed"), c.values.at("torque"), c.values.at("brake"), c.values.at("steer") * pi / 180, c.values.at("grip"), c.values.at("spring")}, radius(c.values.at("radius")), travel(c.values.at("travel")), downforce(c.values.at("downforce")),
+        : settings{c.values.at("speed"), c.values.at("torque"), c.values.at("brake"), c.values.at("steer") * pi / 180, c.values.at("grip"), c.values.at("spring")}, radius(c.values.at("radius")), travel(c.values.at("travel")), downforce(c.values.at("downforce")), drag(c.values.at("drag")), slipstream(c.values.at("slipstream")),
           drives(int(c.values.at("drives"))), channel(int(c.values.at("channel"))), name(c.text) {}
     void start() override {
         if (world->object(self).body != Body::Dynamic || world->plane() != Plane::None)
@@ -1307,8 +1308,27 @@ struct Drive : Behaviour {
             wheels.emplace_back(i, Quat::euler(r * (180 / pi)));
         }
         car.emplace(world->physics(), self, all, settings);
+        for (size_t i = 0; i < world->level().objects.size(); i++)
+            if (i != self && findComponent(world->object(i), "Vehicle"))
+                others.push_back(i);
         if (auto* c = findComponent(world->object(self), "Driver"))
             driver.emplace(*world, *c, world->position(self));
+    }
+    float shelter() const { // 0 to 1: how much a vehicle that goes the same way keeps the air away.
+        constexpr float reach = 25, wide = 2; // Meters, from middle to middle.
+        const auto body = world->physics().pose(self);
+        const Vec3 way = unit(body.velocity);
+        float most = 0;
+        for (auto i : others) {
+            if (world->hidden().contains(i))
+                continue;
+            const auto other = world->physics().pose(i);
+            const Vec3 to = other.position - body.position;
+            const float ahead = dot(to, way), aside = length(to - way * ahead);
+            if (ahead > 0 && ahead < reach && aside < wide && dot(other.velocity, way) > length(body.velocity) / 2)
+                most = std::max(most, (1 - ahead / reach) * (1 - aside / wide));
+        }
+        return most;
     }
     std::vector<float> save() const override { return driver ? std::vector{float(driver->at)} : std::vector<float>{}; }
     void load(const std::vector<float>& v) override {
@@ -1328,6 +1348,9 @@ struct Drive : Behaviour {
             car->drive(stops ? 0 : stick.z, stick.x / (1 + std::abs(now) / 25), stops ? std::abs(stick.z) : 0, !mine || world->held(Act::Jump) ? 1.f : 0.f);
         if (downforce > 0)
             world->physics().impulse(self, {0, -downforce * 9.81f * world->object(self).mass * now * now / (27.8f * 27.8f) * dt, 0}); // 27.8 m/s is 100 km/h.
+        const float wake = drag > 0 ? shelter() : 0;
+        if (const Vec3 velocity = world->physics().pose(self).velocity; drag > 0 && length(velocity) > 1)
+            world->physics().impulse(self, velocity * (-drag * (1 - slipstream * wake) * world->object(self).mass * length(velocity) / (27.8f * 27.8f) * dt));
         const auto poses = car->wheels();
         const auto size = world->object(self).transform.scale;
         for (size_t k = 0; k < wheels.size(); k++) {
@@ -1338,6 +1361,8 @@ struct Drive : Behaviour {
         }
         if (mine) {
             world->keep("speed", std::round(std::abs(now) * 3.6f)), world->keep("gear", float(std::max(0, car->gear())));
+            if (drag > 0)
+                world->keep("slipstream", std::round(wake * 100) / 100);
             const auto body = world->physics().pose(self);
             if (Quat{body.rotation[0], body.rotation[1], body.rotation[2], body.rotation[3]}.rotate({0, 1, 0}).y < .4f && length(body.velocity) < 2) {
                 world->hint(Act::Reload, "Turn it over", 0);
@@ -1423,7 +1448,8 @@ std::vector<ComponentType> surfaceTypes() {
          .fields = {{"kind", 1, 0, 5, true, "Your own is the text", "Your own\0Vase\0Column\0Bowl\0Barrel\0Bottle\0"},
                     {"sides", 24, 3, 128, true, "Around it. More is rounder"},
                     {"smooth", 1, 0, 1, true, "Soft bends look round. Corners stay sharp"},
-                    {"tile", 1, .05f, 1000, false, "Meters that the picture of the material covers"}},
+                    {"tile", 1, .05f, 1000, false, "Meters that the picture of the material covers"},
+                    {"turn", 360, 1, 360, false, "Degrees around. Less leaves a piece with two flat sides: half a column for a wall, a slice of a cheese, a round bench"}},
          .make = makeBehaviour<Still>,
          .text = true},
         {"Building",
@@ -1567,7 +1593,9 @@ std::vector<ComponentType> surfaceTypes() {
                     {"downforce", 0, 0, 5, false, "How hard the air presses it on the road at 100 km/h, times its weight. It grips better in fast bends. A racing car: 1"},
                     {"radius", .35f, .05f, 5, false, "Of a wheel, in meters"},
                     {"drives", 0, 0, 2, true, "The wheels with the motor", "Back\0Front\0All\0"},
-                    {"channel", 0, 0, 64, true, "The motor only runs while this channel is on. 0: always"}},
+                    {"channel", 0, 0, 64, true, "The motor only runs while this channel is on. 0: always"},
+                    {"drag", 0, 0, 20, false, "How hard the air holds it back at 100 km/h, in meters per second squared. Four times as much at twice the speed. A real car: .3, for a clear slipstream: 2"},
+                    {"slipstream", .5f, 0, 1, false, "The part of that drag that is gone right behind another vehicle. Up to 25 m behind it, less and less. {slipstream%} shows how much shelter there is"}},
          .needs = Needs::Solid,
          .make = makeBehaviour<Drive>,
          .text = true, .names = true},

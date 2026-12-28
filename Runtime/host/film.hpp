@@ -8,13 +8,14 @@ inline void drawFilm(ImDrawList& d, const Sequence::Frame& frame, float x, float
     if (frame.black > 0 && frame.black < 1 && frame.shape == Sequence::Circle) {
         constexpr int sides = 128;
         const auto stops = frame.stops(w, h);
+        const auto middle = frame.middle(w, h);
         d.PushClipRect({x, y}, {x + w, y + h}, true);
         d.PrimReserve(int(stops.size() - 1) * sides * 6, int(stops.size()) * (sides + 1));
         const auto begin = d._VtxCurrentIdx;
         for (auto& s : stops)
             for (int k = 0; k <= sides; k++) {
                 const float a = k * 2 * pi / sides, r = s.at * 1.001f; // A little more: between two of its corners a circle is nearer.
-                d.PrimWriteVtx({x + w / 2 + r * std::cos(a), y + h / 2 + r * std::sin(a)}, ImGui::GetFontTexUvWhitePixel(), IM_COL32(0, 0, 0, int(s.black * 255)));
+                d.PrimWriteVtx({x + middle[0] + r * std::cos(a), y + middle[1] + r * std::sin(a)}, ImGui::GetFontTexUvWhitePixel(), IM_COL32(0, 0, 0, int(s.black * 255)));
             }
         for (int s = 0; s + 1 < int(stops.size()); s++)
             for (int k = 0; k < sides; k++)
@@ -25,8 +26,12 @@ inline void drawFilm(ImDrawList& d, const Sequence::Frame& frame, float x, float
         const auto stops = frame.stops(w, h);
         d.PushClipRect({x, y}, {x + w, y + h}, true);
         for (size_t k = 1; k < stops.size(); k++) {
-            const auto from = IM_COL32(0, 0, 0, int(stops[k - 1].black * 255)), to = IM_COL32(0, 0, 0, int(stops[k].black * 255));
-            d.AddRectFilledMultiColor({x + stops[k - 1].at, y}, {x + stops[k].at, y + h}, from, to, to, from);
+            auto a = stops[k - 1], b = stops[k];
+            const bool down = frame.side >= Sequence::Top;
+            if (frame.side == Sequence::Right || frame.side == Sequence::Bottom)
+                a.at = (down ? h : w) - a.at, b.at = (down ? h : w) - b.at, std::swap(a, b);
+            const auto from = IM_COL32(0, 0, 0, int(a.black * 255)), to = IM_COL32(0, 0, 0, int(b.black * 255));
+            down ? d.AddRectFilledMultiColor({x, y + a.at}, {x + w, y + b.at}, from, from, to, to) : d.AddRectFilledMultiColor({x + a.at, y}, {x + b.at, y + h}, from, to, to, from);
         }
         d.PopClipRect();
     } else if (frame.black > 0)

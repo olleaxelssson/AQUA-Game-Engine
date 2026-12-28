@@ -57,7 +57,7 @@ struct Image {
     int width, height;
     std::vector<uint8_t> pixels;
 };
-void savePng(const Image& image, const std::filesystem::path& file); // Keeps the old file when it fails.
+void savePng(const Image& image, const std::filesystem::path& file, bool round = false); // Keeps the old file when it fails. round: programs show it as a picture of all directions, see roundPicture.
 // The shapes that need no file. Each fits in a cube of 1 m, but the bean is 2 m tall. Circle, Square and Sheet stand up and show a picture.
 // A Square can be read from both sides. A Sheet is one flat layer, for pictures with holes (Material::cutout).
 struct BuiltInShape {
@@ -450,6 +450,7 @@ class Tracks {
 // Time of day and weather while a scene plays. The components Day and Weather set it.
 struct Air {
     float hour = -1;          // 0 to 24. Negative: the level's own sun and sky stay.
+    float haze = 0;           // With hour: the colors of a real sky, see realSky. 0: those of the level.
     float rain = 0, snow = 0; // 0 to 1.
     float clouds = 0;         // The part of the sky that they cover, 0 to 1.
     float flash = 0;          // Lightning: added to the light of the sun.
@@ -513,6 +514,8 @@ struct Sprites {
     std::vector<One> all;
 };
 float sunHeight(float hour); // 1 at noon, 0 at 6 and 18, -1 at midnight.
+// White balance, so that what now has this color on the screen becomes grey or white. Gives the color that is left: 0 is none, 1 is all.
+float balance(PostSettings& look, Color seen);
 void realSky(Level& level, float haze); // Colors of the sun, the zenith and the horizon as in nature, for where the sun is. haze: 2 clear mountain air, 10 thick haze.
 // A 2D level lies in the plane z = 0 and is seen along +Z. Dynamic bodies stay in it. Side: they fall down. Above: they do not fall.
 enum class Plane : uint8_t { None, Side, Above, Count };

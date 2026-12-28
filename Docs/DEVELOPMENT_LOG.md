@@ -3,6 +3,15 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2026-12-28 (176) — 14 of the 62 codes expanded
+
+Each entry, its limits and the reasons for the other 48 are in [Engine-62-expansions.md](Engine-62-expansions.md).
+
+- **Game screens.** Dials begin at any angle, cover a part of a turn and go both ways (17). Bars fill from the right, the top and the middle (46). `{place#|st|nd|rd|th}` for places, and counting rules for five more languages (55).
+- **Shapes.** `turn` of Lathe for half columns and slices (33). **Soften** rounds a shape and keeps its sharp edges (61). **Save for a 3D printer...** writes STL and counts open edges (52).
+- **Light and color.** `white <color>` finds the white balance (24). `haze` of Day gives each hour a real sky (72). **Goes with it** offers five colors that match (93). Round pictures of Photo mode say what they are (65).
+- **Motion.** `drag` and `slipstream` of Vehicle (18). `pull_line` of Particles (82). The black of a cutscene comes from each side (77), or closes around an object (79).
+
 ## 2026-12-27 (175) — Code from 100 engines, outside the roadmap
 
 The best code of 100 open engines that the license permits, one commit for each. See [Engine-100-review.md](Engine-100-review.md) and [Borrowed-code.md](Borrowed-code.md).

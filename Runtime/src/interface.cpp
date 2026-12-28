@@ -81,8 +81,11 @@ std::string fillText(const std::string& text, const std::map<std::string, float>
             const auto sign = name.find('@');
             const auto code = sign == name.npos ? std::string() : name.substr(sign + 1);
             name.resize(std::min(sign, bar));
+            const bool place = name.ends_with('#'); // {place#|st|nd|rd|th}
+            if (place)
+                name.pop_back();
             const auto it = kept.find(name); // As the text shows it.
-            for (auto n = pluralOf(code, it == kept.end() ? 0 : std::round(double(it->second) * 100) / 100); n && forms.find('|') != forms.npos; n--)
+            for (auto n = pluralOf(code, it == kept.end() ? 0 : std::round(double(it->second) * 100) / 100, place); n && forms.find('|') != forms.npos; n--)
                 forms.erase(0, forms.find('|') + 1);
             out += forms.substr(0, forms.find('|')), at = end + 1;
             continue;
@@ -376,46 +379,33 @@ static float filledPart(const Component& c, const std::map<std::string, float>& 
     const auto it = kept.find(name->second);
     return it == kept.end() ? 0 : std::clamp(it->second / c.values.at("full"), 0.f, 1.f);
 }
-// From Thunder Engine, ProgressBar::draw, Apache License 2.0, (c) 2008-2026 Evgeniy Prikazchikov. Changed: from the bottom too. See Docs/Borrowed-code.md.
+// From Thunder Engine, ProgressBar::draw, Apache License 2.0, (c) 2008-2026 Evgeniy Prikazchikov. Changed: from all sides and from the middle. See Docs/Borrowed-code.md.
 static std::array<float, 4> filledRegion(std::array<float, 4> clip, const Interface::Place& p, int orientation, float part) {
-    if (orientation == 0)
-        clip[2] = std::min(clip[2], p.x + p.w * part);
-    else
-        clip[1] = std::max(clip[1], p.y + p.h * (1 - part));
+    enum { Left, Bottom, Around, Right, Top, Middle }; // As the choices of the field.
+    const float none = 1 - part;
+    if (orientation == Bottom || orientation == Top)
+        orientation == Top ? clip[3] = std::min(clip[3], p.y + p.h * part) : clip[1] = std::max(clip[1], p.y + p.h * none);
+    if (orientation == Left || orientation == Middle)
+        clip[2] = std::min(clip[2], p.x + p.w * (orientation == Left ? part : 1 - none / 2));
+    if (orientation == Right || orientation == Middle)
+        clip[0] = std::max(clip[0], p.x + p.w * (orientation == Right ? none : none / 2));
     return clip;
 }
-// From Axmol, ProgressTimer::updateRadial, MIT, (c) Lam Pham, cocos2d-x.org, Chukong, Xiamen Yaji and Simdsoft. See Docs/Borrowed-code.md.
-std::vector<std::array<float, 2>> dialOf(float alpha) {
-    using Point = std::array<float, 2>;
-    const Point midpoint{.5f, .5f}, topMid{.5f, 0}, boundary[]{{1, 0}, {1, 1}, {0, 1}, {0, 0}};
-    const float angle = 2 * pi * alpha;
-    const Point percentage{.5f + std::sin(angle) * .5f, .5f - std::cos(angle) * .5f};
-    int index = 0;
-    Point hit = topMid;
-    if (alpha >= 1)
-        index = 4;
-    else if (alpha > 0) {
-        float nearest = std::numeric_limits<float>::max();
-        for (int i = 0; i <= 4; i++) {
-            Point a = boundary[i % 4], b = boundary[(i + 3) % 4];
-            // The top edge is split in half for the 12 o'clock position.
-            if (i == 0)
-                b = topMid;
-            else if (i == 4)
-                a = topMid;
-            const float ux = b[0] - a[0], uy = b[1] - a[1], vx = percentage[0] - midpoint[0], vy = percentage[1] - midpoint[1], cross = ux * vy - uy * vx;
-            if (std::abs(cross) < 1e-9f)
-                continue;
-            const float wx = midpoint[0] - a[0], wy = midpoint[1] - a[1], s = (wx * vy - wy * vx) / cross, t = (wx * uy - wy * ux) / cross;
-            if ((i == 0 || i == 4) && !(0 <= s && s <= 1))
-                continue;
-            if (t >= 0 && t < nearest)
-                nearest = t, index = i;
-        }
-        hit = {midpoint[0] + (percentage[0] - midpoint[0]) * nearest, midpoint[1] + (percentage[1] - midpoint[1]) * nearest};
-    }
-    std::vector<Point> out{midpoint, topMid};
-    out.insert(out.end(), boundary, boundary + index), out.push_back(hit);
+// After Axmol, ProgressTimer::updateRadial, MIT, (c) Lam Pham, cocos2d-x.org, Chukong, Xiamen Yaji and Simdsoft. See Docs/Borrowed-code.md.
+// Changed: it begins at any angle, and goes both ways.
+std::vector<std::array<float, 2>> dialOf(float around, float begin) {
+    if (around < 0) // The same part, from its other end.
+        begin += around, around = -around;
+    around = std::min(around, 1.f), begin -= std::floor(begin);
+    auto edge = [](float turn) { // Where a hand that points there meets the edge of the square.
+        const float x = std::sin(turn * 2 * pi), y = -std::cos(turn * 2 * pi), far_ = .5f / std::max(std::abs(x), std::abs(y));
+        return std::array{.5f + x * far_, .5f + y * far_};
+    };
+    std::vector<std::array<float, 2>> out{{.5f, .5f}, edge(begin)};
+    for (int k = 0; k < 8; k++) // The corners between the ends.
+        if (const float corner = .125f + .25f * float(k); corner > begin && corner < begin + around)
+            out.push_back(edge(corner));
+    out.push_back(edge(begin + around));
     return out;
 }
 std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::function<int(size_t)>& parent, const std::map<std::string, float>& kept,
@@ -679,12 +669,12 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
         };
         switch (c.kind) {
         case Kind::Image:
-            if (const float part = filledPart(c.settings, kept); part < 1) {
-                if (const int filled = int(c.of("filled")); filled < 2)
+            if (const float part = filledPart(c.settings, kept), turns = c.of("dial_wide") / 360; part < 1 || (c.of("filled") == 2 && std::abs(turns) < 1)) {
+                if (const int filled = int(c.of("filled")); filled != 2)
                     cut = filledRegion(cut, p, filled, part);
                 else {
-                    if (part > 0)
-                        out.push_back({.kind = c.settings.file.empty() ? ScreenShape::Kind::Box : ScreenShape::Kind::Picture, .x = p.x, .y = p.y, .w = p.w, .h = p.h, .color = color, .opacity = opacity, .text = c.settings.file, .around = part});
+                    if (part * turns != 0)
+                        out.push_back({.kind = c.settings.file.empty() ? ScreenShape::Kind::Box : ScreenShape::Kind::Picture, .x = p.x, .y = p.y, .w = p.w, .h = p.h, .color = color, .opacity = opacity, .text = c.settings.file, .around = part * turns, .begin = c.of("dial_from") / 360});
                     break;
                 }
             }
@@ -858,8 +848,10 @@ std::vector<ComponentType> screenTypes() {
                                                                           {"scroll", 0, 0, 1, true, "A list: what is below it is cut at its edges, and moves with the wheel and the arrow keys. While you edit, all of it shows"},
                                                                           ComponentType::Field::text("filled_by", "", "The name of a kept number that says how much of the picture shows, such as health. Empty: all of it"),
                                                                           {"full", 1, .001f, 1000000, false, "The number at which all of it shows"},
-                                                                          {"filled", 0, 0, 2, true, "Where it begins. Around: for a round one, use a round picture", "From the left\0From the bottom\0Around, as a clock\0"}}), Needs::Nothing, make, ".png", true},
-            {"Text", "Words. {coins} shows the kept number coins, {coins|coin|coins} the word that belongs to it, and {setting.sound%} shows one in percent. Below a Canvas.",
+                                                                          {"filled", 0, 0, 5, true, "Where it begins. Around: for a round one, use a round picture", "From the left\0From the bottom\0Around, as a clock\0From the right\0From the top\0From the middle to both sides\0"},
+                                                                          {"dial_from", 0, -360, 360, false, "With Around: the degrees where it begins. 0: at the top, 90: at the right. A speedometer: -135"},
+                                                                          {"dial_wide", 360, -360, 360, false, "With Around: the degrees that it covers when it is full. Below 0: against the clock. A speedometer: 270"}}), Needs::Nothing, make, ".png", true},
+            {"Text", "Words. {coins} shows the kept number coins, {coins|coin|coins} the word that belongs to it, {place}{place#|st|nd|rd|th} a place in a race, and {setting.sound%} shows one in percent. Below a Canvas.",
              with(400, 40, {size, {"align", 0, 0, 2, true, "0 left, 1 middle, 2 right"}}), Needs::Nothing, make, "", true},
             {"Button", "Turns a channel on when the player clicks it. In a Canvas with menu on.",
              with(240, 48, {size, {"channel", 0, 0, 64, true, "Goes on"}, {"stays", 0, 0, 1, true, "On until the next click. Else only for a moment."},

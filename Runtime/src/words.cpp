@@ -20,6 +20,17 @@ PluralCategory pluralCategory(std::string_view code, double number) {
     auto inRange = [](int64_t v, int64_t low, int64_t high) { return v >= low && v <= high; };
     if (isOneOf({"zh", "ja", "ko", "th", "vi", "id", "ms", "lo", "my", "km"}))
         return Other;
+    // Five languages that Fling does not have, by the same rules. Not Arabic and Hebrew: the texts of AQUA cannot show them.
+    if (code == "sl")
+        return part || inRange(mod100, 3, 4) ? Few : mod100 == 1 ? One : mod100 == 2 ? Two : Other;
+    if (code == "cy")
+        return part ? Other : whole == 0 ? Zero : whole == 1 ? One : whole == 2 ? Two : whole == 3 ? Few : whole == 6 ? Many : Other;
+    if (code == "ga")
+        return part ? Other : whole == 1 ? One : whole == 2 ? Two : inRange(whole, 3, 6) ? Few : inRange(whole, 7, 10) ? Many : Other;
+    if (code == "mt")
+        return part ? Other : whole == 1 ? One : whole == 2 ? Two : whole == 0 || inRange(mod100, 3, 10) ? Few : inRange(mod100, 11, 19) ? Many : Other;
+    if (code == "is")
+        return !part && mod10 == 1 && mod100 != 11 ? One : Other;
     if (isOneOf({"fr", "pt", "hi", "fa", "bn", "gu", "kn", "mr", "zu", "am"}))
         return whole <= 1 ? One : Other;
     if (isOneOf({"ru", "uk", "be"})) {
@@ -65,6 +76,29 @@ PluralCategory pluralCategory(std::string_view code, double number) {
     }
     return !part && whole == 1 ? One : Other;
 }
+// The word of a place in a row: 1st, 2nd, 3rd, 4th. By the rules of the CLDR too. A language without a code is taken as English.
+PluralCategory ordinalCategory(std::string_view code, int64_t n) {
+    using enum PluralCategory;
+    const auto mod10 = n % 10, mod100 = n % 100;
+    auto is = [&](std::initializer_list<std::string_view> codes) { return std::ranges::find(codes, code) != codes.end(); };
+    if (is({"", "en"}))
+        return mod10 == 1 && mod100 != 11 ? One : mod10 == 2 && mod100 != 12 ? Two : mod10 == 3 && mod100 != 13 ? Few : Other;
+    if (code == "sv")
+        return (mod10 == 1 || mod10 == 2) && mod100 != 11 && mod100 != 12 ? One : Other;
+    if (is({"fr", "ga", "ms", "vi", "ro", "lo"}))
+        return n == 1 ? One : Other;
+    if (code == "it")
+        return n == 8 || n == 11 || n == 80 || n == 800 ? Many : Other;
+    if (code == "ca")
+        return n == 1 || n == 3 ? One : n == 2 ? Two : n == 4 ? Few : Other;
+    if (code == "hu")
+        return n == 1 || n == 5 ? One : Other;
+    if (code == "uk")
+        return mod10 == 3 && mod100 != 13 ? Few : Other;
+    if (code == "be")
+        return (mod10 == 2 || mod10 == 3) && mod100 != 12 && mod100 != 13 ? Few : Other;
+    return Other;
+}
 // "pl" for "Polski (pl)" and "pt-BR", and nothing for "Polski".
 std::string codeOf(std::string name) {
     if (const auto from = name.rfind('('); from != name.npos)
@@ -81,11 +115,12 @@ std::string withCode(std::string text, const std::string& code) {
     return text;
 }
 } // namespace
-size_t pluralOf(std::string_view language, double number) {
+size_t pluralOf(std::string_view language, double number, bool place) {
+    auto category = [&](double n) { return place ? ordinalCategory(language, int64_t(std::min(std::abs(n), 1e15))) : pluralCategory(language, n); };
     std::set<PluralCategory> used; // By whole numbers. A fraction can have another one, which gets the last word.
     for (int n = 0; n < 200; n++)
-        used.insert(pluralCategory(language, n));
-    return size_t(std::distance(used.begin(), used.find(pluralCategory(language, number))));
+        used.insert(category(n));
+    return size_t(std::distance(used.begin(), used.find(category(number))));
 }
 WordTable WordTable::parse(const std::string& text) {
     WordTable out;

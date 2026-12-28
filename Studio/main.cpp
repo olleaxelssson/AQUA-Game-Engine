@@ -2336,6 +2336,13 @@ struct Studio : host::App {
                                 saveGlb(path);
                         };
                     ui::SetItemTooltip("The shapes, materials and pictures of the selection and all in it, for Blender and other programs");
+                    if (ui::MenuItem("Save for a 3D printer..."))
+                        run = [this] {
+                            if (auto path = pickFile("STL model\0*.stl\0", true, "stl"); !path.empty())
+                                saveStl(path);
+                        };
+                    check.mark("save stl");
+                    ui::SetItemTooltip("The shapes of the selection and all in it, as one STL file in millimeters");
                     if (o.prefab.empty()) {
                         if (ui::MenuItem("Save as prefab..."))
                             run = [this] {

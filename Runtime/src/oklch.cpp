@@ -209,6 +209,18 @@ static Color mixHues(Color a, Color b, float part) {
     const float strong = std::lerp(strongA, strongB, part);
     return {std::clamp(out.r, 0.f, 1.f) * strong, std::clamp(out.g, 0.f, 1.f) * strong, std::clamp(out.b, 0.f, 1.f) * strong};
 }
+std::array<Color, 5> matching(Color color) {
+    const float strong = std::max({color.r, color.g, color.b, 1.f}); // Above 1 it glows.
+    const auto from = to_oklch(color * (1 / strong));
+    std::array<Color, 5> out{color, color, color, color, color};
+    for (size_t k = 0; k < out.size() && from.chroma >= .02f; k++) { // Those of a grey are grey.
+        constexpr float turns[]{180, 120, -120, 30, -30};
+        const auto c = gammut_corrected({from.lightness, from.chroma, from.hue + turns[k] * std::numbers::pi_v<float> / 180});
+        const auto light = from_oklab_to_lrgb({c.lightness, c.chroma * std::cos(c.hue), c.chroma * std::sin(c.hue)});
+        out[k] = Color{std::clamp(light.r, 0.f, 1.f), std::clamp(light.g, 0.f, 1.f), std::clamp(light.b, 0.f, 1.f)} * strong;
+    }
+    return out;
+}
 int Effect::Part::mixColors(size_t k) {
     if (k + 1 >= colors.size() || colors.size() >= 32)
         return 0;

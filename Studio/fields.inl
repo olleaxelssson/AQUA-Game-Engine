@@ -279,6 +279,21 @@
         }
         if (now.index() == 4)
             check.mark("field warmth");
+        if (now.index() == 4 && ui::BeginMenu("Goes with it")) {
+            const auto all = matching(std::get<4>(now));
+            constexpr const char* names[]{"Opposite", "A third on", "A third back", "Next to it", "Next to it, back"};
+            for (size_t k = 0; k < all.size(); k++) {
+                const float side = ui::GetTextLineHeight();
+                ui::ColorButton(names[k], {all[k].r, all[k].g, all[k].b, 1}, ImGuiColorEditFlags_NoTooltip, {side, side});
+                ui::SameLine();
+                if (ui::MenuItem(names[k]))
+                    setField(f, [&](int) { return FieldValue(all[k]); });
+                check.mark(names[k]);
+            }
+            ui::EndMenu();
+        }
+        if (now.index() == 4)
+            check.mark("field matching");
         if (ui::MenuItem("Copy", brief(now).c_str(), false, !f.mixed))
             ui::SetClipboardText(fieldText(now).c_str());
         check.mark("field copy");

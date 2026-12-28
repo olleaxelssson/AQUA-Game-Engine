@@ -4856,6 +4856,33 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
 }
 void Lighting::choose(size_t which) { data->choose(which); }
 void Lighting::cut() { data->pastVP.reset(), data->pastKept = false, data->pastPoses.clear(); }
+float balance(PostSettings& look, Color seen) {
+    if (!(std::min({seen.r, seen.g, seen.b}) >= 0 && std::max({seen.r, seen.g, seen.b}) >= .02f))
+        throw std::invalid_argument("Give the color of something white or grey that is not black");
+    float m[12];
+    auto column = [&](int i) { return Vec3{m[i * 4], m[i * 4 + 1], m[i * 4 + 2]}; };
+    // The light before the white balance that the scene has now.
+    whiteBalance(look.warmth, look.magenta, m);
+    const Vec3 a = column(0), b = column(1), c = column(2), now{std::pow(seen.r, 2.2f), std::pow(seen.g, 2.2f), std::pow(seen.b, 2.2f)};
+    const Vec3 light = Vec3{dot(now, cross(b, c)), dot(a, cross(now, c)), dot(a, cross(b, now))} * (1 / dot(a, cross(b, c)));
+    auto left = [&](float k, float t) { // How far it is from grey.
+        whiteBalance(k, t, m);
+        const Vec3 v = column(0) * light.x + column(1) * light.y + column(2) * light.z;
+        const float most = std::max({v.x, v.y, v.z});
+        return most > 0 ? std::min(1.f, 1 - std::min({v.x, v.y, v.z}) / most) : 1.f;
+    };
+    float k = 0, t = 0, best = left(0, 0);
+    for (float step = .5f; step > 1e-4f; step *= .6f) { // Around the best place so far, in smaller and smaller steps.
+        const float k0 = k, t0 = t;
+        for (int i = 0; i < 25; i++) {
+            const float x = std::clamp(k0 + float(i % 5 - 2) * step, -1.f, 1.f), y = std::clamp(t0 + float(i / 5 - 2) * step, -1.f, 1.f);
+            if (const float cast = left(x, y); cast < best)
+                best = cast, k = x, t = y;
+        }
+    }
+    look.warmth = k, look.magenta = t;
+    return best;
+}
 static PostSettings bare(PostSettings post) { // What needs the lens in its middle, costs much, or would come twice with that of the whole picture.
     post.ssao = post.steady = false, post.motion = post.mirrors = post.contact = post.focus = post.shafts = post.adapt = post.ink = post.bloom = post.flare = post.grain = post.fringe = post.vignette = 0;
     post.exposure = post.contrast = post.saturation = 1, post.tint = {1, 1, 1}, post.sight = 0, post.tones = 0;

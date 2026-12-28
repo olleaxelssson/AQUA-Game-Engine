@@ -45,7 +45,7 @@ Emitter::Emitter(const Component& c, unsigned seed) : random(seed + 1) {
     most = size_t(get("most"));
     swirl = get("swirl") * pi / 180, wind = Vec3{std::sin(get("wind_turn") * pi / 180), 0, std::cos(get("wind_turn") * pi / 180)} * get("wind");
     curl = get("curl"), curlSize = get("curl_size");
-    pull = get("pull"), pullReach = get("pull_reach"), pullFade = get("pull_fade");
+    pull = get("pull"), pullReach = get("pull_reach"), pullFade = get("pull_fade"), pullLine = get("pull_line");
     if (get("card") > 0) {
         static std::atomic<uint64_t> count = 0;
         shown.cloud = Particles::Cloud{++count, 0, 0, std::min(most, Particles::mostInCloud), gravity, drag, swirl, life, vary, speed, cone, radius, bounce, get("solid") > 0, wind, {}, from, to, opacity, endOpacity, size, grow, turn};
@@ -56,7 +56,7 @@ Emitter::Emitter(const Component& c, unsigned seed) : random(seed + 1) {
 Emitter::Emitter(const Effect::Part& p, unsigned seed, float scale, std::shared_ptr<const std::vector<Vec3>> corners) : random(seed + 1), part(p), surface(std::move(corners)) {
     rate = p.born == Effect::Born::Effect ? p.rate : 0, burst = p.born == Effect::Born::Effect ? int(p.burst) : 0;
     life = p.kind == Effect::Kind::Sound ? .05f : p.life, speed = p.speed * scale, cone = p.cone * pi / 180, radius = 0;
-    gravity = p.gravity * scale, drag = p.drag, size = p.size * scale, bounce = p.bounce, grow = 1, vary = p.vary, turn = p.turn * pi / 180, swirl = p.swirl * pi / 180, curl = p.curl * scale, curlSize = p.curlSize * scale, pull = p.pull * scale, pullReach = p.pullReach * scale, pullFade = p.pullFade;
+    gravity = p.gravity * scale, drag = p.drag, size = p.size * scale, bounce = p.bounce, grow = 1, vary = p.vary, turn = p.turn * pi / 180, swirl = p.swirl * pi / 180, curl = p.curl * scale, curlSize = p.curlSize * scale, pull = p.pull * scale, pullReach = p.pullReach * scale, pullFade = p.pullFade, pullLine = p.pullLine;
     opacity = p.opacity, endOpacity = 0, seconds = p.seconds, loop = false, most = size_t(p.most), trail = p.trail;
     part->wide *= scale, part->high *= scale, part->deep *= scale;
     shown.texture = p.file, shown.glow = p.glow, shown.stretch = p.stretch, shown.columns = int(p.columns), shown.rows = int(p.rows);
@@ -156,7 +156,7 @@ void Emitter::step(float dt, const Matrix& pose, bool on, const Wall& wall) {
         shown.cloud->clock += dt, shown.cloud->pose = pose;
     for (auto& p : all) {
         if (pull != 0)
-            p.velocity = p.velocity + pulled(p.position, middle, pull, pullReach, pullFade) * dt;
+            p.velocity = p.velocity + pulled(p.position, pullLine > 0 ? middle + up * dot(p.position - middle, up) : middle, pull, pullReach, pullFade) * dt;
         p.velocity = (p.velocity + Vec3{0, -gravity * dt, 0} - wind) * std::exp(-drag * dt) + wind;
         if (swirl != 0)
             p.velocity = swirled(p.velocity), p.position = middle + swirled(p.position - middle);

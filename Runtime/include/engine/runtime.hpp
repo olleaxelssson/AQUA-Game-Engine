@@ -24,6 +24,7 @@ struct Color {
 };
 inline Color mix(Color a, Color b, float t) { return a * (1 - t) + b * t; }
 Color warmth(float kelvin); // Of a light: a candle has 1900, a bulb 2700, the sun at noon 5500 and a blue sky 10000. Its brightest part is 1.
+std::array<Color, 5> matching(Color color); // As light and as strong to the eye, but of another hue: the opposite one, two thirds of the wheel, and the two beside it.
 struct Matrix {
     float m[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
 };

@@ -14,7 +14,8 @@ struct WordTable {
     std::shared_ptr<const Components::Words> language(int column) const; // Null for 0, the words of the level, and for one that is not there.
 };
 // Which of the words for one and for more belongs to a number, from 0. language: "pl" or "pt-BR". Polish has three: 1 plik, 2 pliki, 5 plikow.
-size_t pluralOf(std::string_view language, double number);
+// place: of a place in a row. English has four: 1st, 2nd, 3rd, 4th.
+size_t pluralOf(std::string_view language, double number, bool place = false);
 // What the player can read in this level: screens, stories, cutscenes and the words of keys.
 std::vector<std::string> wordsOf(const Level& level);
 std::vector<std::string> menuWords(); // Of the menu that an exported game has.

@@ -18,6 +18,7 @@ Start AQUA.exe from D:\Github\Engine. Open Settings in the project library or on
 | See what you changed | A line at the left of a setting shows that it is not as at the start: grey when it differs from the default, bright when it differs from the prefab. |
 | Give a scene the sky of its sun | Under **Lighting**, set **Sun direction** and **Haze**, and select **Real sky**. The sun, the zenith and the horizon get their colors from nature: red when the sun is low, pale with much haze. Command: `sky 3`. |
 | Give a light the color of a real one | Right-click the name of a color. Select **Warmth**, then for example **Candle**, **Light bulb** or **Blue sky**. In a script: `warmth(2700)`. |
+| Find a color that goes with another | Right-click the name of a color and select **Goes with it**. The five colors are as light as the first, but have another hue. |
 | Put one setting back, or copy it | Right-click the name of the setting. This also works in **Scene**, **Lighting** and **Rendering**. Select **Reset to prefab**, **Reset to default**, **Copy** or **Paste**. The menu shows the value that you get. With many objects selected, all of them change. |
 | Edit many objects that differ | Select them. A setting shows **-** where their values differ. Change it to give all of them the same value. |
 | See what is selected | The selection has an orange line around it, also behind other objects, and not while the game plays. **Developer → Overlays → Outline of the selection** turns it off. |
@@ -99,6 +100,7 @@ Make a house, a ramp or a crate without another program.
 | Bevel | Edges | A small face in place of a sharp edge |
 | Cut ring | One edge | A cut around the shape, through the middle of the edge |
 | Round | Nothing: it works on the whole shape | A round shape, with four times as many faces. Bevel an edge first to keep it sharper |
+| Soften | Nothing: it works on the whole shape | As Round, but edges with a bend of more than 40 degrees stay: a cylinder gets rounder and keeps its flat ends. The command `shape soften 60` takes another angle |
 | Bridge | Two faces, or two edges at holes | A tunnel through the shape, or a face between the edges |
 | Fill | Edges of a hole | A face that closes it |
 | Join | Corners, or an edge | All of them become one corner, in their middle |
@@ -245,6 +247,14 @@ A change by a tool is one step of undo. A tool with a fault stops, and AQUA goes
 2. In the Inspector, open the menu beside the name and select **Save as GLB...**.
 
 The file has the shapes, the materials, the pictures and the groups of the selection and all in it. Roads, buildings, blends and terrain are in it as they look. A **Lamp** and a **Camera** are in it too. A character has its bones, its shapes and its clips. Clips of an Animator or a StateGraph, hidden objects, sounds and other components are not in it. A terrain has the look of its first layer. The command is `glb <file>`.
+
+## Print an object on a 3D printer
+
+1. Select one or more objects.
+2. In the Inspector, open the menu beside the name and select **Save for a 3D printer...**. The command is `stl <file>`.
+3. Read the message. It gives the size in millimeters. If it says that edges are open, close the holes of the shape first.
+
+The file is an STL file in the size of the game: 1 m is 1000 mm. Make it smaller in the program of the printer. It has no colors, and characters are not in it.
 
 ## Save and return
 

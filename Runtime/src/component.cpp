@@ -613,17 +613,17 @@ struct Exit : Behaviour {
     }
 };
 struct Day : Behaviour {
-    float hour, minutes;
+    float hour, minutes, haze;
     int channel;
     bool night = false;
-    explicit Day(const Component& c) : hour(c.values.at("hour")), minutes(c.values.at("minutes")), channel(channelOf(c)) {}
+    explicit Day(const Component& c) : hour(c.values.at("hour")), minutes(c.values.at("minutes")), haze(c.values.at("haze")), channel(channelOf(c)) {}
     void start() override { update(0); }
     void update(float dt) override {
         if (dt > 0) // Another component can set the time, such as a bed.
             hour = std::fmod(std::max(world->air().hour, 0.f), 24.f);
         if (minutes > 0)
             hour = std::fmod(hour + dt * 24 / (minutes * 60), 24.f);
-        world->air().hour = hour;
+        world->air().hour = hour, world->air().haze = haze;
         if (bool dark = sunHeight(hour) < 0; channel && dark != night)
             world->send(channel, night = dark);
     }
@@ -1211,7 +1211,8 @@ std::vector<ComponentType>& types() {
          "Moves the sun and the moon and changes the sky colors",
          {{"hour", 9, 0, 24, false, "The time when play starts"},
           {"minutes", 20, 0, 1440, false, "Length of 24 hours. 0: the time stands still"},
-          {"channel", 0, 0, 64, true, "On from 18 to 6 o'clock, for lights and sounds of the night. 0: none"}},
+          {"channel", 0, 0, 64, true, "On from 18 to 6 o'clock, for lights and sounds of the night. 0: none"},
+          {"haze", 0, 0, 10, false, "The colors of a real sky for each time: 2 is clear mountain air, 10 thick haze. 0: the colors of the level, which get orange in the evening"}},
          Needs::Nothing,
          makeBehaviour<Day>},
         {"Weather",
@@ -1346,6 +1347,7 @@ std::vector<ComponentType>& types() {
           {"pull", 0, -200, 200, false, "Meters per second squared to the object, as a black hole. Below 0: away from it. Not with Card"},
           {"pull_reach", 5, .05f, 500, false, "Meters. Those that are further away feel no pull"},
           {"pull_fade", 0, 0, 8, false, "0: the pull is the same up to its reach. 1: it gets weaker with the distance, and more does so faster"},
+          {"pull_line", 0, 0, 1, true, "The pull goes to the green axis of the object at every height, and not to its middle. With swirl: a tornado, a whirlpool, a beam"},
           needs},
          Needs::Nothing,
          makeBehaviour<ParticleSource>,
@@ -1554,7 +1556,7 @@ Air startAir(const Level& level) {
             for (auto& f : findComponent(c.type)->fields)
                 v.try_emplace(f.name, f.value);
             if (c.type == "Day")
-                out.hour = v["hour"];
+                out.hour = v["hour"], out.haze = v["haze"];
             else if (v["channel"] == 0)
                 out.rain = std::max(out.rain, v["rain"]), out.snow = std::max(out.snow, v["snow"]), out.clouds = std::max(out.clouds, v["clouds"]);
         }

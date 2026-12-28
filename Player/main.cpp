@@ -1455,7 +1455,7 @@ class Player : public host::App {
                 image = readImage(raws[0].string());
             for (size_t i = 3; i < image.pixels.size(); i += 4)
                 image.pixels[i] = 255;
-            savePng(shotSmall ? thumbnail(image, 320) : image, shot.string() + ".png");
+            savePng(shotSmall ? thumbnail(image, 320) : image, shot.string() + ".png", raws.size() == 6);
             good = true;
             info("player", "Saved {}.png", shot.string());
         } catch (const std::exception& e) {

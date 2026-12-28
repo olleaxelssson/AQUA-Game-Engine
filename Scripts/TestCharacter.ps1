@@ -56,6 +56,7 @@ foreach($r in $photos){
     $step/=$picture.Height*3
     "$($r.name): $($picture.Width) x $($picture.Height), its ends differ by $($step.ToString('0.00')) of 255"
     if($picture.Width -ne 2*$picture.Height -or $step -gt 3){throw "$($r.name) is not whole"}
+    if(!(Select-String -Path $made[0].FullName -Pattern "GPano:FullPanoWidthPixels=`"$($picture.Width)`"" -SimpleMatch -Quiet)){throw "$($r.name) does not say that it shows all directions"}
     $picture.Dispose()
 }
 'An imported character, its clips in play, a blend on the cutscene timeline and an exported game passed on Direct3D 11, Vulkan and OpenGL'

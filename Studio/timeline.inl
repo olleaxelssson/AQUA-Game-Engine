@@ -372,7 +372,7 @@
             auto& f = cut->fades[cutKey.index];
             slider("##Black", &f.black, 0, 1, "Black  %.2f", ImGuiSliderFlags_AlwaysClamp), done();
             field("Comes and goes");
-            constexpr const char* names[]{"All at once", "As a circle", "From the left", "In strips"};
+            constexpr const char* names[]{"All at once", "As a circle", "From a side", "In strips"};
             static_assert(std::size(names) == Sequence::Shapes);
             if (ui::BeginCombo("##Shape", names[f.shape])) {
                 for (int i = 0; i < Sequence::Shapes; i++) {
@@ -384,6 +384,25 @@
             }
             check.mark("cut shape");
             ui::SetItemTooltip("How the black gets here from the fade before");
+            if (f.shape == Sequence::Circle) {
+                field("Around");
+                if (auto name = f.on; objectChoice(name, false, "Player"))
+                    cutHistory(start), f.on = name;
+                check.mark("cut around");
+                ui::SetItemTooltip("The circle closes on this object, where the camera of the cutscene sees it. None: on the middle of the picture");
+            } else if (f.shape) {
+                field("Comes from");
+                static constexpr const char* sides[]{"The left", "The right", "The top", "The bottom"};
+                if (ui::BeginCombo("##side", sides[f.side])) {
+                    for (int i = 0; i < Sequence::Sides; i++) {
+                        if (ui::Selectable(sides[i], f.side == i) && f.side != i)
+                            cutHistory(start), f.side = Sequence::Side(i);
+                        check.mark(sides[i]);
+                    }
+                    ui::EndCombo();
+                }
+                check.mark("cut side");
+            }
             break;
         }
         case Track::Speed:

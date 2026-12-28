@@ -50,6 +50,7 @@ const std::vector<Effect::Field>& Effect::fields() {
         {"pull", &P::pull, -200, 200, false, "pl", "Meters per second squared to the middle of the effect. Below 0: away from it"},
         {"pull_reach", &P::pullReach, .05f, 500, false, "pl", "Meters. Those that are further away feel no pull"},
         {"pull_fade", &P::pullFade, 0, 8, false, "pl", "0: the same up to its reach. 1: weaker with the distance"},
+        {"pull_line", &P::pullLine, 0, 1, true, "pl", "To the line that goes up through the middle, not to the middle: with swirl a tornado or a beam"},
         {"solid", &P::solid, 0, 1, true, "pl", "They hit the ground and other bodies"},
         {"bounce", &P::bounce, 0, 1, false, "pl", "For solid: the part of the speed that is left after a hit"},
         {"size", &P::size, .005f, 100, false, "p", "Meters across"},

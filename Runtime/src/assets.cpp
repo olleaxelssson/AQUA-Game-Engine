@@ -2286,7 +2286,28 @@ Camera previewCamera(const Level& level, float fov) {
     c.farPlane = distance + radius * 1.5f;
     return c;
 }
-void savePng(const Image& image, const std::filesystem::path& file) {
+// The note by which viewers and web sites know a picture of all directions: XMP in a text chunk of the PNG file.
+static void noteRound(const std::string& file, int width, int height) {
+    auto bytes = readFile(file);
+    constexpr size_t after = 33; // The signature and the first chunk, which must stay the first.
+    if (bytes.size() < after)
+        throw std::runtime_error("Cannot write " + file);
+    std::string chunk = "iTXtXML:com.adobe.xmp";
+    chunk.append(5, '\0'); // The end of the name, not compressed, and no language.
+    chunk += "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description rdf:about=\"\" xmlns:GPano=\"http://ns.google.com/photos/1.0/panorama/\" GPano:ProjectionType=\"equirectangular\" GPano:UsePanoramaViewer=\"True\"";
+    for (auto [name, value] : {std::pair{"CroppedAreaImageWidthPixels", width}, {"CroppedAreaImageHeightPixels", height}, {"FullPanoWidthPixels", width}, {"FullPanoHeightPixels", height}, {"CroppedAreaLeftPixels", 0}, {"CroppedAreaTopPixels", 0}})
+        chunk += std::string(" GPano:") + name + "=\"" + std::to_string(value) + "\"";
+    chunk += "/></rdf:RDF></x:xmpmeta>";
+    uint32_t sum = ~0u; // The CRC-32 of PNG.
+    for (unsigned char c : chunk) {
+        sum ^= c;
+        for (int k = 0; k < 8; k++)
+            sum = sum >> 1 ^ (sum & 1 ? 0xedb88320u : 0);
+    }
+    auto number = [](uint32_t v) { return std::string{char(v >> 24), char(v >> 16), char(v >> 8), char(v)}; };
+    writeFile(file, bytes.insert(after, number(uint32_t(chunk.size() - 4)) + chunk + number(~sum)));
+}
+void savePng(const Image& image, const std::filesystem::path& file, bool round) {
     const auto temp = file.string() + ".tmp";
     bx::FileWriter out;
     bx::Error problem;
@@ -2296,6 +2317,8 @@ void savePng(const Image& image, const std::filesystem::path& file) {
     bx::close(&out);
     if (!problem.isOk())
         throw std::runtime_error("Cannot write " + file.string());
+    if (round)
+        noteRound(temp, image.width, image.height);
     std::filesystem::rename(temp, file);
 }
 size_t packLevel(Level level, const std::filesystem::path& folder) {

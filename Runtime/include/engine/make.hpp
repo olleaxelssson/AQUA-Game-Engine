@@ -63,4 +63,11 @@ std::string keptRecipe(const std::filesystem::path& file); // Empty: none.
 // The bytes of a GLB file with these objects and all below them: their shapes, materials and pictures. Hidden objects, lights and
 // other components are not in it, and characters stand in their rest pose. importGltf reads it. Throws when there is no shape.
 std::string writeGlb(const Level& level, const std::vector<int>& objects);
+// The bytes of an STL file for a 3D printer: the same shapes in one, without materials, in millimeters, on the ground. Characters are not in it.
+struct Print {
+    std::string bytes;
+    Vec3 size;                       // Meters.
+    size_t triangles = 0, holes = 0; // holes: edges without a triangle at the other side. A printer needs 0.
+};
+Print writeStl(const Level& level, const std::vector<int>& objects);
 } // namespace engine

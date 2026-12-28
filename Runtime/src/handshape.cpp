@@ -630,13 +630,18 @@ std::set<HandShape::Edge> HandShape::cutRing(Edge start, float part) {
     return made; // Nothing lost its faces, so the numbers of the corners are the same.
 }
 // From Radium Engine, CatmullClarkSubdivider::subdivide, compute_midpoint and update_vertex, Apache License 2.0, (c) the Radium-Engine
-// contributors. Changed: faces with corners in place of half edges, no OpenMP, no list of operations. See Docs/Borrowed-code.md.
-void HandShape::subdivide() {
-    change([](HandShape& s) {
+// contributors. Changed: faces with corners in place of half edges, no OpenMP, no list of operations, and sharp edges, which follow
+// the rule for the rim of a hole. See Docs/Borrowed-code.md.
+void HandShape::subdivide(float sharp) {
+    change([&](HandShape& s) {
         const auto old = s;
         const auto sides = old.sides();
         const size_t count = old.points.size();
-        auto inner = [&](Edge e) { return sides.contains({e.first, e.second}) && sides.contains({e.second, e.first}); };
+        std::map<Edge, float> bends; // Degrees. Only of edges between two faces.
+        for (auto& [e, one] : sides)
+            if (const auto other = sides.find({e.second, e.first}); other != sides.end())
+                bends[edge(e.first, e.second)] = std::acos(std::clamp(dot(old.normal(size_t(one.first)), old.normal(size_t(other->second.first))), -1.f, 1.f)) * 180 / pi;
+        auto inner = [&](Edge e) { const auto it = bends.find(e); return it != bends.end() && it->second <= sharp; };
         // Compute face centroid
         std::vector<int> middles;
         for (auto& f : old.faces) {
@@ -675,7 +680,9 @@ void HandShape::subdivide() {
             for (int c : old.faces[f].corners)
                 centers[size_t(c)] += s.points[size_t(middles[f])];
         for (size_t vh = 0; vh < count; vh++) {
-            if (open[vh]) {
+            if (open[vh] > 2 && sharp < 180) // Three sharp edges meet in a corner that stays where it is.
+                continue;
+            if (open[vh] > 1) {
                 s.points[vh] = (old.points[vh] + rims[vh]) * (1 / float(1 + open[vh]));
                 continue;
             }
@@ -693,8 +700,12 @@ void HandShape::subdivide() {
         s.faces.clear();
         for (size_t f = 0; f < old.faces.size(); f++) {
             auto& c = old.faces[f].corners;
+            bool smooth = sharp >= 180 || old.faces[f].smooth; // Else one between sharp edges stays flat, such as the end of a cylinder.
             for (size_t i = 0, n = c.size(); i < n; i++)
-                s.faces.push_back({{c[i], halves.at(edge(c[i], c[(i + 1) % n])), middles[f], halves.at(edge(c[before(i, n)], c[i]))}, old.faces[f].part, true});
+                if (const auto it = bends.find(edge(c[i], c[(i + 1) % n])); it != bends.end())
+                    smooth |= it->second > .5f && it->second <= sharp;
+            for (size_t i = 0, n = c.size(); i < n; i++)
+                s.faces.push_back({{c[i], halves.at(edge(c[i], c[(i + 1) % n])), middles[f], halves.at(edge(c[before(i, n)], c[i]))}, old.faces[f].part, smooth});
         }
     });
 }
