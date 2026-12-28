@@ -11,6 +11,7 @@ class Occlusion {
         float depth[2]{};   // 1 / distance: the smallest of a layer.
     };
     std::vector<Part> parts;
+    std::vector<uint8_t> touched; // Whether this frame has used the partial layers of each cell.
     std::vector<float> full; // Of each cell: all its pixels are at least this near, as 1 / distance. 0: not all have something.
     int width = 0, height = 0, across = 0, down = 0; // Pixels and cells.
     float nearPlane = 0;

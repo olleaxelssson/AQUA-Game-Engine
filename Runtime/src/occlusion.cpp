@@ -18,8 +18,13 @@ static void place(const Matrix& pose, const Matrix& vp, Vec3 p, double (&out)[3]
     }
 }
 void Occlusion::add(std::span<const LitVertex> v, const Matrix& pose) {
-    if (!any) // Only a picture with something in it pays for the cells.
-        parts.assign(size_t(across) * down, {}), full.assign(size_t(across) * down, 0), any = true;
+    if (!any) { // Only a picture with something in it pays for the cells.
+        const size_t cells = size_t(across) * down;
+        parts.resize(cells);
+        touched.assign(cells, 0);
+        full.assign(cells, 0);
+        any = true;
+    }
     for (size_t t = 0; t + 2 < v.size(); t += 3) {
         double in[3][3];
         for (int k = 0; k < 3; k++)
@@ -80,6 +85,12 @@ std::vector<LitVertex> underTerrain(const Terrain& t) {
 }
 void Occlusion::cover(size_t cell, uint64_t mask, float z) {
     auto& c = parts[cell];
+    // Only triangles crossing a cell edge need masks. Discard last frame's
+    // partial layers on first use, even if the previous grid had another size.
+    if (!touched[cell]) {
+        c = {};
+        touched[cell] = 1;
+    }
     // Two layers, so that something small in front does not spoil a wall whose triangles meet in this cell.
     int into = 0;
     while (into < 2 && c.mask[into] && !(z < 2 * c.depth[into] && c.depth[into] < 2 * z))

@@ -4614,6 +4614,20 @@ static void occlusion() { // What is behind other things: each answer is checked
     const float tall = 1.5f, wide = tall * h / w;
     std::fill(vp.m, vp.m + 16, 0.f), vp.m[0] = wide, vp.m[5] = tall, vp.m[11] = 1;
     const auto cube = readModel("@box");
+    { // A partial cell must not inherit the other half of a wall from the last frame.
+        Occlusion cells;
+        const auto left = Transform{{-2, 0, 2}, {}, {4, 4, .1f}}.matrix();
+        const auto right = Transform{{2, 0, 2}, {}, {4, 4, .1f}}.matrix();
+        const auto behind = Transform{{0, 0, 5}}.matrix();
+        cells.begin(8, 8, vp, .1f);
+        cells.add(cube, left);
+        CHECK(!cells.hides({}, {.1f, .1f, .1f}, behind));
+        cells.begin(8, 8, vp, .1f);
+        cells.add(cube, right);
+        CHECK(!cells.hides({}, {.1f, .1f, .1f}, behind));
+        cells.add(cube, left);
+        CHECK(cells.hides({}, {.1f, .1f, .1f}, behind));
+    }
     std::mt19937 random(7);
     auto between = [&](float a, float b) { return a + (b - a) * float(random() % 10001) / 10000; };
     auto hit = [&](const Matrix& pose, Vec3 ray) { // The distance along +Z to a unit box. INFINITY: beside it.
