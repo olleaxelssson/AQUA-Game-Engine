@@ -2,6 +2,7 @@
     bool playtestOpen = false;
     std::optional<PlayRecord> playRecord; // While it records.
     std::vector<ScreenTouch> playTouches; // Clicks in menus, for its next step.
+    bool playHeld = false; // The left button, in its last step.
     std::map<std::string, std::string> playResults; // Of each file, from the last check. Empty: the same.
     char playName[64] = "Play";
     fs::path projectRoot() const { return project ? fs::absolute(project->folder) : fs::absolute(file).parent_path(); }

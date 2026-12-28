@@ -26,6 +26,7 @@ bool fellOut(const Physics& sim, const Level& level, Vec3 feet, Vec3 home); // F
 struct PlayTurn { // What all players do in one step.
     std::array<PlayMoment, 4> who{}; // The first player, and those of the SecondPlayers.
     std::vector<ScreenTouch> touches{};
+    std::optional<Pointer> click{}; // In the world, for scripts. In this step only.
     std::array<uint16_t, 4> used{}; // For Match: the number of the moment that counts here, of each guest.
 };
 struct PlayExtra {
@@ -43,9 +44,11 @@ struct PlayRecord {
     float yaw = 0;
     std::vector<PlayMoment> moments;
     std::map<size_t, std::vector<ScreenTouch>> touches; // Before the step with this number.
+    std::map<size_t, Pointer> clicks; // In the world: the step in which the button goes down.
     std::vector<std::string> names; // Of the level's objects, for touches. Empty: not known.
     std::vector<Vec3> places; // Of the feet, after each second.
     std::map<std::string, float> kept; // At the end, without the settings of the player.
+    PlayTurn turn(size_t step) const; // What the player did in it.
     void add(const PlayMoment& moment, Vec3 feet); // After the step.
     void meet(const Level& level); // At the beginning: these are its objects.
     void fit(const Level& level);  // Before it plays again: the level can have other objects before the touched ones.

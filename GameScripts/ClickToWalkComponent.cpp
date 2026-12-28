@@ -29,6 +29,7 @@ struct Code : Behaviour {
         for (auto& point : world->navigation()->route(world->walker()->feet(), to).points)
             route.push_back(point.at);
     }
+    bool takes(size_t object) const { return !findComponent(world->object(object), "HighlightComponent"); } // The click is for a script there, and not to go there.
     void goTo(size_t object, bool use) { stop(), goal = object, uses = use, walkTo(world->position(object)); }
     void click(const Pointer& p) {
         auto hit = world->seen(p.from, p.way);
@@ -57,21 +58,22 @@ struct Code : Behaviour {
         const auto& p = world->pointer();
         const bool now = p && p->held;
         if (std::exchange(ready, false) && p) {
-            if (const auto thing = world->picked())
-                goTo(*thing, true);
-            else
+            const auto thing = world->picked();
+            if (!thing)
                 click(*p);
+            else if (!takes(*thing))
+                goTo(*thing, true);
         }
         ready = now && !held;
         down = now ? down + dt : 0, wait -= dt;
-        if (down > .3f && wait <= 0 && !goal) // The button stays down: after the pointer.
+        if (down > .3f && wait <= 0 && !goal && !(world->picked() && takes(*world->picked()))) // The button stays down: after the pointer.
             click(*p), wait = .15f;
         held = now;
         if (world->held(Act::Dash) && !std::exchange(dashed, true))
             another();
         dashed = world->held(Act::Dash);
         if ((since += dt) < .5f)
-            world->label(mark + Vec3{0, .1f, 0}, "\u00d7", {1, .93f, .75f}, 34 - 28 * since);
+            world->label(mark + Vec3{0, .1f, 0}, "\xc3\x97", {1, .93f, .75f}, 34 - 28 * since);
         const auto way = world->way(), feet = world->walker()->feet();
         if (length(asked) > 0 && length(way) > .001f && dot(unit(way), asked) < .99f) // The keys.
             stop();

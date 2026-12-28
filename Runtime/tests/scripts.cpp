@@ -168,6 +168,58 @@ void moves() {
         g.go({0, 0, 0}), g.play(20);
         CHECK(open() == 0 && below({0, 0, 8}) == 2);
     }
+    { // An old drawing over the floor: R holds it up, a click or E marks a place, and a click that is far away still walks.
+        auto eye = spot("Eye", {0, 20, -20}, {part("Camera", {{"flat", 20}})});
+        eye.transform.rotation = {-pi / 4, 0, 0};
+        const auto place = [](const char* name, Vec3 at) { return thing(name, at, {1, 1, 1}, Body::None); };
+        std::ofstream("survey.txt") << "sheet Low = Ground floor\r\nsheet High = Upper floor\n\nfind Old door = A door, bricked up\nlook Lamp = Only a lamp\nfirst = Look well\nagree = Both agree\n";
+        const auto survey = spot("Survey", {}, {Component{.type = "SurveyComponent", .values = {{"reach", 4.f}}, .file = "survey.txt"}});
+        const std::vector<Object> all{rules({part("Navigation", {{"width", 30}, {"depth", 30}}), part("ClickToWalkComponent"), part("WalkAlongCameraComponent")}), eye, survey, place("Low", {0, 0, 9}), place("High", {0, 3, 9}), place("Old door", {2, .5f, 0}), place("Lamp", {-2, .5f, 0})};
+        Game g(all);
+        const auto at = [&](Vec3 to) {
+            const auto c = *g.parts->eye();
+            const auto ahead = unit(c.target - c.eye), right = unit(cross(c.up, ahead)), up = cross(ahead, right);
+            return pointAt(c, dot(to - c.eye, right) / (c.ortho / 2 * 1.5f), dot(to - c.eye, up) / (c.ortho / 2), 1.5f);
+        };
+        const auto click = [&](Vec3 to) {
+            auto p = at(to);
+            g.parts->point(p), g.play(3), p.held = true, g.parts->point(p), g.play(60), p.held = false, g.parts->point(p), g.play(3);
+        };
+        const size_t low = 4, high = 5; // Object 0 is the floor.
+        g.play(3);
+        CHECK(g.parts->hidden().contains(low) && g.parts->hidden().contains(high));
+        g.press(Act::Reload);
+        CHECK(!g.parts->hidden().contains(low) && g.parts->hidden().contains(high) && g.shows("Look well") && g.shows("Ground floor"));
+        click({0, 0, 2});
+        CHECK(g.shows("Both agree") && length(flat(g.feet())) < .05f);
+        click({-2, 0, 0});
+        CHECK(g.shows("Only a lamp") && !g.kept("mark Lamp") && !g.kept("mark Old door"));
+        click({2, 0, 0});
+        CHECK(g.shows("A door, bricked") && g.shows("Marked: Old door") && g.kept("mark Old door") == 1 && length(flat(g.feet())) < .05f);
+        const auto saved = g.leave();
+        g.goOn(g.level, saved);
+        CHECK(g.kept("mark Old door") == 1 && g.shows("Marked: Old door") && !g.shows("Look well"));
+        click({0, 0, 7}), g.play(1000);
+        CHECK(length(flat(g.feet() - Vec3{0, 0, 7})) < .4f);
+        g.press(Act::Reload);
+        CHECK(g.parts->hidden().contains(low) && !g.shows("Ground floor"));
+        // With E, and a click in recorded play.
+        Game e(all);
+        e.go({-1.4f, 0, 0}), e.press(Act::Reload), e.press(Act::Use);
+        CHECK(e.shows("Only a lamp"));
+        e.go({1.4f, 0, 0}), e.press(Act::Use);
+        CHECK(e.kept("mark Old door") == 1);
+        PlayRecord r{.level = "a.level", .start = {0, .1f, 0}, .moments = std::vector<PlayMoment>(120), .kept = {{"mark Old door", 1.f}}};
+        for (size_t i = 60; i < 63; i++)
+            r.moments[i].keys = 1 << int(Act::Reload);
+        r.places.push_back({}), r.clicks[80] = {Vec3{2, 20, -20}, unit(Vec3{0, -1, 1}), true};
+        r.save("survey.play");
+        const auto again = PlayRecord::load("survey.play");
+        const auto same = checkPlay(again, e.level);
+        std::cout << (same.empty() ? "" : same + "\n");
+        CHECK(same.empty() && again.clicks.size() == 1);
+        std::filesystem::remove("survey.play"), std::filesystem::remove("survey.txt");
+    }
     { // A click on a thing goes there and uses it, once. Another thing that is nearer to the way does not get it.
         auto eye = spot("Eye", {0, 20, -20}, {part("Camera", {{"flat", 20}})});
         eye.transform.rotation = {-pi / 4, 0, 0};

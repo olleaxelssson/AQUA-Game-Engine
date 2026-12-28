@@ -72,9 +72,7 @@
             const auto things = t.world->shown.objects.size();
             while (t.walks.size() <= t.record.moments.size() && (automated || std::chrono::steady_clock::now() - began < std::chrono::milliseconds(8))) {
                 const size_t at = t.walks.size() - 1;
-                PlayTurn turn{.who = {t.record.moments[at]}};
-                if (auto it = t.record.touches.find(at); it != t.record.touches.end())
-                    turn.touches = it->second;
+                const auto turn = t.record.turn(at);
                 t.world->step(turn), t.yaw = turn.who[0].yaw;
                 t.walks.push_back(t.walks.back().next(t.world->body->feet(), t.yaw, float(FixedClock<>::step)));
                 t.keep();

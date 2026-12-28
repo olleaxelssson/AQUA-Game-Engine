@@ -261,6 +261,7 @@ A level can have 32,768 objects. A large world is one level that loads others ar
 | CameraZoomComponent | The view comes nearer with the right mouse button | `times`, `seconds` |
 | WalkAlongCameraComponent | The player goes along the view of the **Camera** component, and the mouse does not turn: for a fixed camera, or one from above that follows the player | |
 | ClickToWalkComponent | The player walks to the place on the ground that you click, around what is in the way, and after the pointer while the button stays down. A click on an object with **HighlightComponent** goes there and presses Use for it. The Q key, or LB on a controller, goes to the next such object within 12 m. The mouse pointer shows. The keys also walk, and stop it. For a **Camera** that is fixed or from above. The level needs **Navigation** | |
+| SurveyComponent | The player holds up an old drawing with R, and marks where the place is different. A click within `reach` marks a place, and E marks the one beside the player. A click that is farther away walks there. See **An old drawing** below | the `.txt` file, `reach` |
 | StatusEffectComponent | Poison, fire, ice or healing that stays for some time | `seconds`, `damage`, `speed`, `text` |
 | KnockbackComponent | Hits push this object, or the player, away | `push`, `up`, `seconds` |
 | HitFlashComponent | Lights up when something hurts it | `red`, `green`, `blue`, `seconds` |
@@ -719,6 +720,26 @@ With one controller, it is for the second player, and the first one has the keys
 - Moving bodies also come up through a **OneWay** floor and stay on it when they fall. Only a floor that is level or a little tilted does this.
 - `Scripts/Make2D.py` draws the pictures and makes the levels of the two starts. They are our own work.
 
+## An old drawing
+
+1. Make a model with the lines of the drawing for each floor. Put it where the floor is. Give it no body and no shadow.
+2. Put a box, without a body and not visible, around each place that has an answer of its own.
+3. Write a `.txt` file. Each line has a word, the name of an object, `=` and the words:
+
+```
+sheet Floor 1 = GROUND FLOOR / Under the stair: a cupboard
+find Old door = A door. The drawing has a cupboard here.
+look Lamp = Nobody draws a lamp.
+first = I mark each place that is different.
+agree = Here the drawing and the building agree.
+```
+
+4. Add **SurveyComponent** to an object and choose the file.
+
+- `sheet`: a drawing. The one of the floor where the player is shows, and its words are in the corner. A `/` begins a new line.
+- `find`: the drawing is wrong here. `look`: it is not, but the place has its own answer. If two places are as near, the first line counts.
+- `first`: what the player reads the first time. `agree`: the answer for all other places.
+
 ## Write a story
 
 A story is a graph of steps in a `.story` file. The example is the level `Story` in `Projects/Examples`.
@@ -748,6 +769,7 @@ A story is a graph of steps in a `.story` file. The example is the level `Story`
 - Each change saves the file at once. The window has its own **Undo** and **Redo**, also Ctrl+Z and Ctrl+Y while you work in it. A new place belongs to the level, so the usual Undo removes it.
 - To show an answer only sometimes, select the **Choose** step and set **Is there** below the answer. Write a reason at **Else, why not** to show the answer in gray with that reason. Without a reason it is hidden. One answer must always be there.
 - **NoteComponent** sets the kept number `read` and the name of its object to 1 when the player reads it. For the object `Letter`, use the number `read Letter`.
+- **SurveyComponent** sets the kept number `mark` and the name of the object to 1 when the player marks a place where the drawing is wrong, such as `mark Old door`.
 - An answer that the player gave before is gray-blue. The game keeps this in the number `story`, the name of the object, `said`, and the words of the answer. If you change the words, the answer is new again.
 - **Earlier** shows the last lines of the talk again.
 - `StoryWalk.exe` in `build/engine/Runtime` plays the story of a level without a window, and goes on to the next levels. It walks to the goals with clicks, uses things and climbs, and reports each goal that it cannot get to. Example: `StoryWalk "Levels/Landing.level" --answers 1,2 --visit "Dog"`. `--one` stops after the first level.

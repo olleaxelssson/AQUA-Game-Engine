@@ -1192,9 +1192,7 @@ class Player : public host::App {
             return;
         auto extra = keyNames();
         if (playedAt < played.moments.size()) {
-            PlayTurn turn{.who = {played.moments[playedAt]}};
-            if (auto it = played.touches.find(playedAt); it != played.touches.end())
-                turn.touches = it->second;
+            const auto turn = played.turn(playedAt);
             playedAt++, yaw = turn.who[0].yaw, pitch = turn.who[0].pitch;
             playTurn({*physics, *parts, *body, flatly ? &*flatly : nullptr, velocity, home}, turn, dt, extra);
             if (regions->update(body->feet(), true)) // A movie waits for the pictures: each time it is the same.

@@ -3,6 +3,13 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2026-12-28 (178) — An old drawing over the floor
+
+- **SurveyComponent.** The player holds up a drawing of the floor and marks where the place is different. Each mark is a kept number, so stories can use it. A wrong mark has an answer.
+- **ClickToWalkComponent** leaves a click to the script that calls `pick` for an object without HighlightComponent. Its mark on the ground was a broken sign and is a cross now.
+- **Recorded play** also has the clicks in the scene. Before, a script that uses the mouse did nothing when the recording played again.
+- Checks: a new test in `scripts.cpp` (marks, save and load, E, a recorded click), all 16 engine tests, and the editor tests TestDeveloper and TestScripts.
+
 ## 2026-12-28 (177) — A title screen, more than one game in a program, and climbing
 
 - **Title screen.** `title` of a Canvas makes its level a main menu: no Esc menu, and the mouse is free. A Button can open a `.level`, and its `game` (1 to 3) chooses the saved game. It says "go on" when there is one. Esc in a game then has **Main menu**, and an Exit to the title ends that game.

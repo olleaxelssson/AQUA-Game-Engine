@@ -703,6 +703,7 @@
             m = led(m, *parts);
         if (const auto others = partnersOf(level))
             parts->partners(still || automated ? Partners{} : pads.poll(others, level.plane != Plane::None));
+        std::optional<Pointer> click; // Of the recording.
         if (playWatch) {
             if (watchAt >= playWatch->moments.size()) {
                 playWatch.reset(), paused = true;
@@ -710,12 +711,11 @@
                 info("studio", "{}", message);
                 return;
             }
-            if (auto it = playWatch->touches.find(watchAt); it != playWatch->touches.end())
-                playTouches = it->second;
-            m = playWatch->moments[watchAt++], walkYaw = m.yaw, walkPitch = m.pitch;
+            const auto turn = playWatch->turn(watchAt++);
+            m = turn.who[0], playTouches = turn.touches, click = turn.click, walkYaw = m.yaw, walkPitch = m.pitch;
         }
         const PlayPerson who{*sim, *parts, *walker, flatWalker ? &*flatWalker : nullptr, walkVelocity, walkStart};
-        const auto [side, up] = playRecord || playWatch ? playTurn(who, {{m}, playTouches}, dt) : playMoment(who, m, dt);
+        const auto [side, up] = playRecord || playWatch ? playTurn(who, {.who = {m}, .touches = playTouches, .click = click}, dt) : playMoment(who, m, dt);
         walkYaw += side, walkPitch = std::clamp(walkPitch + up, -1.45f, 1.45f);
         if (playWatch) {
             playTouches.clear(), followRegions(true);
@@ -725,6 +725,10 @@
         if (playRecord) {
             if (!playTouches.empty())
                 playRecord->touches[playRecord->moments.size()] = std::exchange(playTouches, {});
+            const auto& p = parts->pointer();
+            if (p && p->held && !std::exchange(playHeld, true))
+                playRecord->clicks[playRecord->moments.size()] = *p;
+            playHeld = p && p->held;
             playRecord->add(m, walker->feet());
             followRegions(true);
             if (playRecord->moments.size() >= PlayRecord::most)

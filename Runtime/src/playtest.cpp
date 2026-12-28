@@ -56,7 +56,20 @@ std::array<float, 2> playTurn(PlayPerson who, const PlayTurn& turn, float second
             who.parts.skip();
     }
     who.parts.partners(others);
-    return playMoment(who, turn.who[0], seconds, extra);
+    if (turn.click)
+        who.parts.point(turn.click);
+    const auto turned = playMoment(who, turn.who[0], seconds, extra);
+    if (turn.click)
+        who.parts.point({});
+    return turned;
+}
+PlayTurn PlayRecord::turn(size_t step) const {
+    PlayTurn out{.who = {moments.at(step)}};
+    if (auto it = touches.find(step); it != touches.end())
+        out.touches = it->second;
+    if (auto it = clicks.find(step); it != clicks.end())
+        out.click = it->second;
+    return out;
 }
 void PlayRecord::add(const PlayMoment& moment, Vec3 feet) {
     moments.push_back(moment);
@@ -102,6 +115,8 @@ void PlayRecord::save(const std::filesystem::path& file) const {
     for (auto& [step, all] : touches)
         for (auto& t : all)
             out << std::format("touch {} {} {} {} {} {} {} ", step, t.object, t.place, t.clicks, t.value, int(t.open), int(t.closed)) << std::quoted(t.typed) << "\n";
+    for (auto& [step, c] : clicks)
+        out << std::format("click {} {} {} {} {} {} {}\n", step, c.from.x, c.from.y, c.from.z, c.way.x, c.way.y, c.way.z);
     for (auto& p : places)
         out << std::format("at {} {} {}\n", p.x, p.y, p.z);
     for (auto& [name, value] : kept)
@@ -138,6 +153,11 @@ PlayRecord PlayRecord::load(const std::filesystem::path& file) {
             ScreenTouch t;
             in >> step >> t.object >> t.place >> t.clicks >> t.value >> t.open >> t.closed >> std::quoted(t.typed), good({t.value});
             out.touches[step].push_back(t);
+        } else if (word == "click") {
+            size_t step = 0;
+            Pointer c{.from = {}, .way = {}, .held = true};
+            in >> step >> c.from.x >> c.from.y >> c.from.z >> c.way.x >> c.way.y >> c.way.z, good({c.from.x, c.from.y, c.from.z, c.way.x, c.way.y, c.way.z});
+            out.clicks[step] = c;
         } else if (word == "object") {
             in >> std::quoted(word), out.names.push_back(word);
         } else if (word == "at") {
@@ -172,10 +192,7 @@ std::string checkPlay(PlayRecord record, const Level& level) {
     record.fit(level);
     PlayWorld world(level, record.start);
     for (size_t i = 0; i < record.moments.size(); i++) {
-        PlayTurn turn{.who = {record.moments[i]}};
-        if (auto it = record.touches.find(i); it != record.touches.end())
-            turn.touches = it->second;
-        world.step(turn);
+        world.step(record.turn(i));
         if ((i + 1) % record.rate)
             continue;
         const auto was = record.places[i / record.rate], now = world.body->feet();

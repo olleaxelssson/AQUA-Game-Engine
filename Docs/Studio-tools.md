@@ -192,7 +192,7 @@ The numbers are in the `.meta` file beside it, so they go along when you move th
 
 - The commands are `playtest record`, `playtest stop` and `playtest check`.
 - A recording is at most ten minutes. It ends when the player goes to another level.
-- Clicks in menus are recorded, and regions load as in the game. A click that walks (ClickToWalkComponent) is recorded as the way that the player went. A scene with a second player cannot be recorded.
+- Clicks in menus are recorded, and regions load as in the game. A click that walks (ClickToWalkComponent) is recorded as the way that the player went. Other clicks in the scene are recorded for scripts that use the mouse, such as SurveyComponent. A scene with a second player cannot be recorded.
 - A script that takes numbers by chance goes the same way with `any(low, high)`. With `rand` or a clock it does not.
 
 ## Import FBX
