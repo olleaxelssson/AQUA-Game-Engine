@@ -4464,6 +4464,16 @@ static void matches() {
         r.save("menu.play");
         auto again = PlayRecord::load("menu.play");
         CHECK(again.touches == r.touches && checkPlay(again, l).empty())
+        auto more = l; // With other objects before the menu, the touch still finds it.
+        more.objects.insert(more.objects.begin(), 2, {.name = "New", .model = ""});
+        for (auto& o : more.objects)
+            o.parent += o.parent < 0 ? 0 : 2;
+        CHECK(!checkPlay(again, more).empty()) // Without the names, as older files are.
+        r.meet(l), r.touches[70] = {{.object = l.objects.size() + 2}}, r.save("menu.play"); // The second one is on the screen of a talk.
+        auto named = PlayRecord::load("menu.play");
+        CHECK(named.names == r.names && checkPlay(named, more).empty())
+        named.fit(more);
+        CHECK(named.touches[60][0].object == 5 && named.touches[70][0].object == more.objects.size() + 2)
         again.touches.clear();
         CHECK(checkPlay(again, l).find("power") != std::string::npos)
     }

@@ -35,6 +35,7 @@
         auto r = PlayRecord::load(f);
         if (fs::weakly_canonical(projectRoot() / r.level) != fs::weakly_canonical(fs::absolute(file)))
             throw std::runtime_error("Open " + r.level + " first: this recording is of that scene");
+        r.fit(level);
         return r;
     }
     void followTake() { // Each frame.

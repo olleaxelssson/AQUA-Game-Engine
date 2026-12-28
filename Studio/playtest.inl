@@ -25,7 +25,7 @@
         walk();
         if (!walker)
             return;
-        playRecord = PlayRecord{.level = fs::absolute(file).lexically_proximate(projectRoot()).generic_string(), .start = walkStart, .yaw = walkYaw};
+        playRecord = PlayRecord{.level = fs::absolute(file).lexically_proximate(projectRoot()).generic_string(), .start = walkStart, .yaw = walkYaw}, playRecord->meet(level);
         message = "Recording. Play the scene, then press Stop and save.";
     }
     void keepPlay() { // Ends the recording, also when play ends or goes to another level.

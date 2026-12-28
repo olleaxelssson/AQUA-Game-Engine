@@ -518,7 +518,7 @@ class Player : public host::App {
                 auto first = level;
                 if (!filmFile.empty())
                     film = Sequence::load(filmFile), TakeFigure(first, film->figure, [](size_t) { return std::vector<std::string>{}; }); // It shows.
-                enter(std::move(first), played.start, played.yaw, {});
+                played.fit(first), enter(std::move(first), played.start, played.yaw, {});
                 if (film)
                     figure = TakeFigure(level, film->figure, [&](size_t i) { return parts->clips(i); });
             }

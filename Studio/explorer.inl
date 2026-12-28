@@ -226,7 +226,7 @@
             throw std::runtime_error("Stop play first");
         if (fs::weakly_canonical(projectRoot() / record.level) != fs::weakly_canonical(fs::absolute(file)))
             throw std::runtime_error("Open " + record.level + " first: this recording is of that scene");
-        playByNumbers();
+        playByNumbers(), record.fit(level);
         walk();
         if (!walker)
             return;

@@ -43,9 +43,12 @@ struct PlayRecord {
     float yaw = 0;
     std::vector<PlayMoment> moments;
     std::map<size_t, std::vector<ScreenTouch>> touches; // Before the step with this number.
+    std::vector<std::string> names; // Of the level's objects, for touches. Empty: not known.
     std::vector<Vec3> places; // Of the feet, after each second.
     std::map<std::string, float> kept; // At the end, without the settings of the player.
     void add(const PlayMoment& moment, Vec3 feet); // After the step.
+    void meet(const Level& level); // At the beginning: these are its objects.
+    void fit(const Level& level);  // Before it plays again: the level can have other objects before the touched ones.
     void save(const std::filesystem::path& file) const; // Keeps the old file when it fails.
     static PlayRecord load(const std::filesystem::path& file);
 };
@@ -64,5 +67,5 @@ struct PlayWorld { // A level that plays without a picture or sound.
 };
 void playByNumbers(); // Behaviour::any gives the same numbers from here on. Call it before the level starts, to record and to check.
 // Plays it in this level, as fast as it goes. Empty: all is as it was. Else what differs first.
-std::string checkPlay(const PlayRecord& record, const Level& level);
+std::string checkPlay(PlayRecord record, const Level& level);
 } // namespace engine

@@ -1,6 +1,7 @@
 #include "internal.hpp"
 #include <engine/math.hpp>
 #include <engine/playtest.hpp>
+#include <algorithm>
 #include <cmath>
 #include <format>
 #include <iomanip>
@@ -62,6 +63,29 @@ void PlayRecord::add(const PlayMoment& moment, Vec3 feet) {
     if (moments.size() % rate == 0)
         places.push_back(feet);
 }
+void PlayRecord::meet(const Level& level) {
+    names.clear();
+    for (auto& o : level.objects)
+        names.push_back(o.name);
+}
+void PlayRecord::fit(const Level& level) {
+    if (names.empty())
+        return;
+    const auto was = std::move(names);
+    meet(level);
+    for (auto& [step, all] : touches)
+        for (auto& t : all) {
+            if (t.object >= was.size()) { // Not in the file: of a region, or the screen of a talk.
+                t.object += names.size() - was.size();
+                continue;
+            }
+            const auto same = std::count(was.begin(), was.begin() + ptrdiff_t(t.object), was[t.object]); // Those before it with its name.
+            size_t now = 0;
+            for (ptrdiff_t left = same; now < names.size() && (names[now] != was[t.object] || left--); now++) {
+            }
+            t.object = now < names.size() ? now : SIZE_MAX; // Gone: touches nothing.
+        }
+}
 void PlayRecord::save(const std::filesystem::path& file) const {
     std::ostringstream out;
     out << "play 1\nlevel " << std::quoted(level) << "\n" << std::format("start {} {} {} {}\n", start.x, start.y, start.z, yaw);
@@ -72,6 +96,9 @@ void PlayRecord::save(const std::filesystem::path& file) const {
         auto& m = moments[i];
         out << std::format("do {} {} {} {} {} {}\n", end - i, m.side, m.ahead, m.yaw, m.pitch, m.keys), i = end;
     }
+    if (!touches.empty())
+        for (auto& name : names)
+            out << "object " << std::quoted(name) << "\n";
     for (auto& [step, all] : touches)
         for (auto& t : all)
             out << std::format("touch {} {} {} {} {} {} {} ", step, t.object, t.place, t.clicks, t.value, int(t.open), int(t.closed)) << std::quoted(t.typed) << "\n";
@@ -111,6 +138,8 @@ PlayRecord PlayRecord::load(const std::filesystem::path& file) {
             ScreenTouch t;
             in >> step >> t.object >> t.place >> t.clicks >> t.value >> t.open >> t.closed >> std::quoted(t.typed), good({t.value});
             out.touches[step].push_back(t);
+        } else if (word == "object") {
+            in >> std::quoted(word), out.names.push_back(word);
         } else if (word == "at") {
             Vec3 p;
             in >> p.x >> p.y >> p.z, good({p.x, p.y, p.z}), out.places.push_back(p);
@@ -138,8 +167,9 @@ void PlayWorld::step(const PlayTurn& turn) {
     regions.update(body->feet(), true);
     parts.contacts(); // Empties the list.
 }
-std::string checkPlay(const PlayRecord& record, const Level& level) {
+std::string checkPlay(PlayRecord record, const Level& level) {
     playByNumbers();
+    record.fit(level);
     PlayWorld world(level, record.start);
     for (size_t i = 0; i < record.moments.size(); i++) {
         PlayTurn turn{.who = {record.moments[i]}};
