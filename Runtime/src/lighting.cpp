@@ -251,13 +251,15 @@ void cascades(const Level& level, const Camera& cam, float aspect, bool homogene
     float from = n;
     for (int i = 0; i < 3; i++) {
         float t = float(i + 1) / 3;
-        float to = .75f * n * std::pow(f / n, t) + .25f * (n + (f - n) * t);
+        float to = cam.ortho > 0 ? n + (f - n) * t : .75f * n * std::pow(f / n, t) + .25f * (n + (f - n) * t);
         splits[i] = to;
         // The smallest ball around the slice, so that the map wastes the fewest texels.
         // From Diligent Engine, GetFrustumMinimumBoundingSphere, Apache-2.0, (c) Diligent Graphics LLC. See Docs/Borrowed-code.md.
         // Changed: it takes the slopes of the sides, not the numbers of the projection.
         float ahead, radius;
-        if (const float k2 = tx * tx + ty * ty; k2 > (to - from) / (to + from))
+        if (cam.ortho > 0) // As wide at each distance.
+            ahead = (from + to) / 2, radius = std::hypot(cam.ortho / 2, cam.ortho / 2 * aspect, (to - from) / 2);
+        else if (const float k2 = tx * tx + ty * ty; k2 > (to - from) / (to + from))
             ahead = to, radius = to * std::sqrt(k2);
         else {
             ahead = .5f * (to + from) * (1 + k2);

@@ -2006,6 +2006,13 @@ static void viewsAndLooks() {
         parts.show(0, false);
         CHECK(!parts.view(nullptr, 0, 0, 90))
     }
+    { // A Camera without perspective, with the color of the horizon behind the level.
+        Level l{.objects = {holder("Flat", {{"Camera", {{"flat", 14}}, "", "Car"}}, {0, 5, -10}), holder("Car", {}, {3, 0, 20})}};
+        l.horizon = 0xff8000;
+        auto [sim, parts] = Playing(l);
+        const auto seen = parts.view(nullptr, 0, 0, 90);
+        CHECK(seen && seen->ortho == 14 && seen->clear == 0xff8000ff && length(seen->target - Vec3{0, 5, 20}) < .001f)
+    }
     { // A lamp in a 2D level: a wall to its right stops the light, and its own body does not.
         Level l = flatLevel(Plane::Side);
         l.objects = {thing("Torch", {1, 2, 0}, {.5f, .5f, 1}, Body::Fixed, {{"Lamp", {{"shadows", 1}, {"range", 20}}}}), thing("Wall", {6, 2, 0}, {2, 4, 1}, Body::Fixed)};

@@ -1263,7 +1263,8 @@ std::vector<ComponentType>& types() {
           {"channel", 0, 0, 64, true, "Only while this channel is on. 0: always"},
           {"blend", 0, 0, 30, false, "Seconds in which the view goes over from the one before, and back to the player. 0: at once"},
           {"follow", 0, 0, 2, true, "What it does with the object of the name below", "Looks at it\0Goes along with it\0Goes along and looks at it\0"},
-          {"soft", .4f, 0, 10, false, "Seconds that it is behind when it follows. 0: exactly"}},
+          {"soft", .4f, 0, 10, false, "Seconds that it is behind when it follows. 0: exactly"},
+          {"flat", 0, 0, 1000, false, "A view without perspective, as in an isometric game: the meters from its lower to its upper edge. 0: with perspective"}},
          Needs::Nothing,
          makeBehaviour<Eye>,
          "",
@@ -3256,7 +3257,8 @@ std::optional<Camera> Components::eye() const {
     const auto best = lens();
     if (!best)
         return {};
-    const float angle = valueOf(*findComponent(data->level.objects[*best], "Camera"), "angle", 58);
+    const auto& lens = *findComponent(data->level.objects[*best], "Camera");
+    const float angle = valueOf(lens, "angle", 58), tall = valueOf(lens, "flat", 0);
     const auto m = pose(*best);
     const Vec3 right = unit(Vec3{m.m[0], m.m[1], m.m[2]}), up = unit(Vec3{m.m[4], m.m[5], m.m[6]});
     const float t = data->air.seconds * 40;
@@ -3264,6 +3266,17 @@ std::optional<Camera> Components::eye() const {
     out.eye = Vec3{m.m[12], m.m[13], m.m[14]} + (right * std::sin(t) + up * std::sin(t * 1.37f + 1)) * data->shake;
     out.target = out.eye + unit(Vec3{m.m[8], m.m[9], m.m[10]}), out.up = up;
     out.fov = std::clamp(angle / data->zoom, 1.f, 150.f), out.nearPlane = .05f;
+    if (tall > 0) { // Without perspective, all rays go one way, so the sky is one color.
+        const auto part = [](float v) { return uint32_t(std::lround(std::clamp(v, 0.f, 1.f) * 255)); };
+        const Color sky = data->level.horizon;
+        // The sizes for the detail, and the ear, are those at the target: what it follows, or what is in the middle.
+        const auto all = lens.text.empty() || lens.text == "player" ? std::vector<size_t>{} : find(lens.text);
+        const auto of = !all.empty() ? std::optional(all.front()) : lens.text == "player" && data->follow ? std::optional(data->follow->object) : std::nullopt;
+        const Vec3 ahead = out.target - out.eye;
+        const auto hit = of ? std::nullopt : data->physics.raycast(out.eye, ahead, 1000);
+        out.target = out.eye + ahead * std::max(1.f, of ? dot(position(*of) - out.eye, ahead) : hit ? hit->distance : 100);
+        out.ortho = tall / data->zoom, out.clear = part(sky.r) << 24 | part(sky.g) << 16 | part(sky.b) << 8 | 255;
+    }
     return out;
 }
 std::optional<Camera> Components::Data::view(const Character* walker, float yaw, float pitch, float fov, float aspect) const {
