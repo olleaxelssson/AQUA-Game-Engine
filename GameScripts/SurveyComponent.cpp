@@ -75,12 +75,16 @@ struct Code : Behaviour {
         }
         return length(out);
     }
-    void mark(Vec3 at, float far) {
+    const Place* nearest(Vec3 at, float far) const {
         const Place* best = nullptr;
         for (auto& one : places) // Of two as near, the first one in the text.
             for (size_t i : one.objects)
                 if (const float d = away(i, at); d < far)
                     far = d, best = &one;
+        return best;
+    }
+    void mark(Vec3 at, float far) {
+        const Place* best = nearest(at, far);
         if (best && best->wrong)
             world->keep("mark " + best->name, 1);
         say(best ? best->words : agree);
@@ -102,7 +106,7 @@ struct Code : Behaviour {
         down = now;
         if (!sheet)
             return;
-        if (world->use(Act::Use, "Mark this place, or click on one", 2.4f)) // A note or a person at hand goes before it.
+        if (world->use(Act::Use, "Mark this place, or click on one", nearest(world->middle(), 1) ? 0.f : 2.4f)) // Where nothing is to mark, a note or a person at hand goes before it.
             mark(world->middle(), 1);
         if (p)
             if (const auto hit = world->seen(p->from, p->way); hit && length(hit->point - world->middle()) < reach) {
@@ -120,7 +124,7 @@ struct Code : Behaviour {
                         world->label(world->position(i), "\xc3\x97 " + one.name, {1, .4f, .3f}, 24);
             }
         parts.push_back(part("Canvas", "", {{"order", 15}}));
-        paper(sheet->words + (marked.empty() ? "" : " / Marked: " + marked), 0, 0, 24, 24, 40, 19);
+        paper(sheet->words + (marked.empty() ? "" : " / Marked: " + marked), 0, 0, 24, 84, 40, 19); // Below what the player has to do.
         if (left > 0 && !shown.empty())
             paper(shown, .5f, 1, 0, -36, 64, 23);
     }

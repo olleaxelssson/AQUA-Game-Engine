@@ -1851,6 +1851,7 @@ struct Components::Data {
     const Character* walker = nullptr; // Only during a step.
     bool acts[size_t(Act::Count)]{};                    // By Act.
     Rumble rumble;
+    float letters = 1;
     std::string keys[size_t(Act::Count)], hint, hinted; // hint: for this step. hinted: what the picture shows.
     float hintAt = INFINITY;
     struct Claim {
@@ -2924,6 +2925,8 @@ void Components::rumble(float strong, float weak) {
     r = {std::max(r.strong, strong), std::max(r.weak, weak)};
 }
 const Rumble& Components::rumble() const { return data->rumble; }
+void Components::letters(float larger) { data->letters = larger; }
+float Components::letters() const { return data->letters; }
 void Components::hint(Act act, const std::string& words, float distance) {
     if (distance < data->hintAt)
         data->hintAt = distance, data->hint = data->keys[size_t(act)].empty() ? say(words) : data->keys[size_t(act)] + ": " + say(words);

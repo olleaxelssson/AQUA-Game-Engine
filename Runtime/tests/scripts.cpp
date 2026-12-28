@@ -227,6 +227,13 @@ void moves() {
         CHECK(e.shows("Only a lamp"));
         e.go({1.4f, 0, 0}), e.press(Act::Use);
         CHECK(e.kept("mark Old door") == 1);
+        auto noted = all; // A paper beside the place does not take the key while the drawing is up.
+        noted.push_back(place("Paper", {1.4f, 1, 0})), noted.back().components.push_back({.type = "NoteComponent", .values = {{"reach", 2.5f}, {"channel", 0.f}}, .text = "Title | Words"});
+        Game n(noted);
+        n.go({1.4f, 0, 0}), n.press(Act::Reload), n.press(Act::Use);
+        CHECK(n.kept("mark Old door") == 1 && !n.kept("read Paper"));
+        n.press(Act::Reload), n.press(Act::Use);
+        CHECK(n.kept("read Paper") == 1);
         PlayRecord r{.level = "a.level", .start = {0, .1f, 0}, .moments = std::vector<PlayMoment>(120), .kept = {{"mark Old door", 1.f}}};
         for (size_t i = 60; i < 63; i++)
             r.moments[i].keys = 1 << int(Act::Reload);

@@ -724,6 +724,8 @@ class Components {
     std::optional<size_t> used(Act act) const; // The object that got the key in this step, of the first player.
     void rumble(float strong, float weak); // In this step only: the controller vibrates. The strongest call wins.
     const Rumble& rumble() const;          // Of the last step, for the program that has the controller. See host/rumble.hpp.
+    void letters(float larger); // From the program: what the player chose as Size of texts, 1 to 1.75. The screen draws them so, where their box has room.
+    float letters() const;      // For a screen that a script makes: how much room its texts need.
     // Numbers that go along to the next level: health, coins, a key.
     void keep(const std::string& name, float value);
     float kept(const std::string& name, float otherwise = 0) const;

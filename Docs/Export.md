@@ -53,7 +53,7 @@ The player sees through the eyes of the character. To show the character from be
 
 | Key | Controller | Use |
 |---|---|---|
-| W A S D or arrows | Left stick | Walk |
+| W A S D or arrows | Left stick or D-pad | Walk |
 | Mouse | Right stick | Look |
 | Shift | Left stick button or left trigger | Run |
 | Space | A | Jump. In a cutscene: go to its end |
@@ -64,6 +64,8 @@ The player sees through the eyes of the character. To show the character from be
 | C | B | Crouch and slide: a level with a CrouchComponent. A spaceship goes down |
 | Right mouse button | RB | Aim: CameraZoomComponent and LockOnCameraComponent |
 | Esc | Start | Menu: Resume, Controls, Settings, Saved games, New game, Quit |
+
+With a controller, the D-pad or the left stick goes through a menu and the answers of a talk, A chooses, and B goes back.
 
 Players can choose other keys in the menu, under **Controls**. The game saves them in `%APPDATA%\<name>\Controls.txt`, in the format of [Input.md](Input.md).
 

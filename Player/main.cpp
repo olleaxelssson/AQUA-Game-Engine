@@ -45,8 +45,8 @@ fs::path here() {
     return fs::path(path).parent_path();
 }
 constexpr const char* defaults = R"(
-    ahead  W Up S:-1 Down:-1 PadLeftY
-    side   D Right A:-1 Left:-1 PadLeftX
+    ahead  W Up S:-1 Down:-1 PadLeftY PadUp PadDown:-1
+    side   D Right A:-1 Left:-1 PadLeftX PadRight PadLeft:-1
     turn   PadRightX
     tilt   PadRightY
     run    Shift PadThumbL PadTriggerL
@@ -395,7 +395,7 @@ class Player : public host::App {
     Interface screens;                // Of the level.
     std::vector<ScreenShape> shapes;
     float along = 0, across = 0;      // The movement keys in the frame before.
-    std::vector<std::string> presses; // --press, for tests: keys, and x,y to click there in parts of the window. 20 frames apart.
+    std::vector<std::string> presses; // --press, for tests: keys, controller buttons, x,y to click there in parts of the window, and stick:x,y to hold the left stick. 20 frames apart.
     std::map<std::string, ImVec2> where; // The centre of each button, for --ui-test.
 
   public:
@@ -471,6 +471,7 @@ class Player : public host::App {
         if (!bgfx::init(init)) // It uses another API when the computer does not have this one.
             std::abort();
         host::uiCreate();
+        ui::GetIO().BackendFlags |= ImGuiBackendFlags_HasGamepad; // Else the menu does not hear a controller.
         addWindowsLetters(ui::GetIO().Fonts->Fonts[0], ui::GetIO().Fonts->Sources[0].SizePixels);
         attempt([&] {
             if (missing)
@@ -914,6 +915,7 @@ class Player : public host::App {
         spoken.reset();
         came = {feet, look, kept};
         parts.emplace(*physics, std::move(kept), from ? &from->own.memory : nullptr);
+        parts->letters(settings.text);
         parts->shaking(settings.shake);
         parts->apart(bool(match));
         if (match)
@@ -1763,11 +1765,16 @@ class Player : public host::App {
         if (!presses.empty() && ready) {
             const int at = (frame - 30) / 20, part = (frame - 30) % 20;
             using K = host::Key;
-            const std::pair<const char*, K::Enum> keys[]{{"Tab", K::Tab}, {"Up", K::Up}, {"Down", K::Down}, {"Left", K::Left}, {"Right", K::Right}, {"Enter", K::Return}, {"Esc", K::Esc}, {"E", K::KeyE}, {"R", K::KeyR}, {"F2", K::F2}};
+            const std::pair<const char*, K::Enum> keys[]{{"Tab", K::Tab}, {"Up", K::Up}, {"Down", K::Down}, {"Left", K::Left}, {"Right", K::Right}, {"Enter", K::Return}, {"Esc", K::Esc}, {"E", K::KeyE}, {"R", K::KeyR}, {"F2", K::F2},
+                {"PadA", K::GamepadA}, {"PadB", K::GamepadB}, {"PadX", K::GamepadX}, {"PadY", K::GamepadY}, {"PadShoulderL", K::GamepadShoulderL}, {"PadUp", K::GamepadUp}, {"PadDown", K::GamepadDown},
+                {"PadLeft", K::GamepadLeft}, {"PadRight", K::GamepadRight}, {"PadBack", K::GamepadBack}, {"PadStart", K::GamepadStart}};
             for (auto [name, key] : keys)
                 host::setKey(key, 0, frame >= 30 && at < int(presses.size()) && part < 5 && presses[at] == name);
             pointer.buttons[host::MouseButton::Left] = false;
-            float x, y;
+            float x = 0, y = 0;
+            if (frame < 30 || at >= int(presses.size()) || sscanf(presses[at].c_str(), "stick:%f,%f", &x, &y) != 2)
+                x = y = 0;
+            host::setPadAxis(0, host::GamepadAxis::LeftX, int(x * 32767)), host::setPadAxis(0, host::GamepadAxis::LeftY, int(y * -32767));
             if (frame >= 30 && at < int(presses.size()) && sscanf(presses[at].c_str(), "%f,%f", &x, &y) == 2)
                 pointer.x = int32_t(x * width), pointer.y = int32_t(y * height), pointer.buttons[host::MouseButton::Left] = part >= 3 && part < 8;
         }
@@ -1777,6 +1784,8 @@ class Player : public host::App {
         if (ready && !paused)
             for (auto* a : {"run", "aim", "crouch"})
                 latched[a] ^= actions.pressed(a);
+        if (parts)
+            parts->letters(settings.text);
         if (parts && others && !match)
             parts->partners(automated || !focused || paused ? Partners{} : together);
         bool front = GetForegroundWindow() == HWND(host::window());

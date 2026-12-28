@@ -166,6 +166,7 @@ if($features.name -contains 'Keys'){ # E at the lever opens the door until the n
 }
 if($features.name -contains 'Settings'){ # The menu with the keys, and with the mouse in windows of other shapes.
     $cases=@{api='d3d11';w=1280;h=720;press='Tab|Left|Left|Down|Down|Down|Enter|Esc';sound=.9},
+        @{api='d3d12';w=1280;h=720;press='PadBack|stick:-1,0|-|PadLeft|PadDown|PadDown|PadDown|PadA|PadB';sound=.9},
         @{api='vk';w=1600;h=900;click=@(35,-109),@(-232,60),@(0,166);sound=.5},
         @{api='gl';w=700;h=850;click=@(35,-109),@(-232,60);sound=.5}
     foreach($c in $cases){
@@ -188,7 +189,7 @@ if($features.name -contains 'States'){ # What the mouse did to the graph. Undo t
 if($features.name -contains 'Story'){ # What the mouse did to the graph, and the exported story to its end with the keys and with the mouse.
     Assert-File "$root/Story-clicks/Game/Stories/Gate.story" 'node 5 goal \S+ \S+ 1 1\.5 "Place 1"','node 7 .*\nway 15 ""','node 15 say \S+ \S+ 0 0 "Mira" "Hello\n?"\nway 9 ""\n\z'
     Set-Content "$root/route.txt" '0 13 3','0 40 0.001' -Encoding ascii
-    $cases=@{api='d3d11';press='Enter|Down|Enter|Enter'},@{api='vk';press='0.777,0.918|0.5,0.871|0.777,0.918'}
+    $cases=@{api='d3d11';press='Enter|Down|Enter|Enter'},@{api='vk';press='0.777,0.918|0.5,0.871|0.777,0.918'},@{api='gl';press='PadA|PadDown|PadA|PadA'}
     Invoke-Cases Story $cases 560 '--route ../route.txt'
     foreach($c in $cases){
         $gate=$c.poses['Gate'][1]

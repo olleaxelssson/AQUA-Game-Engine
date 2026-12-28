@@ -519,6 +519,7 @@ std::pair<int, int> stickOf(int x, int y, int dead) {
     return {std::clamp(int(float(x) * part), -32767, 32767), std::clamp(int(float(y) * part), -32767, 32767)};
 }
 int32_t padAxis(int pad, GamepadAxis::Enum axis) { return seen.axes[pad][axis]; }
+void setPadAxis(int pad, GamepadAxis::Enum axis, int32_t value) { seen.axes[pad][axis] = value; }
 float fixedStep() { return seen.step; }
 
 GraphicsArguments::GraphicsArguments(int argc, const char* const* argv) {

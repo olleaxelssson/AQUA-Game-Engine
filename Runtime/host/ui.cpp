@@ -217,8 +217,15 @@ void uiBegin(const MouseState& mouse, uint32_t width, uint32_t height) {
     io.AddKeyEvent(ImGuiMod_Ctrl, held & (Modifier::LeftCtrl | Modifier::RightCtrl));
     io.AddKeyEvent(ImGuiMod_Alt, held & (Modifier::LeftAlt | Modifier::RightAlt));
     io.AddKeyEvent(ImGuiMod_Super, held & (Modifier::LeftMeta | Modifier::RightMeta));
+    auto stick = [](int key) { // ImGui goes through a menu with the D-pad only, so the left stick is one too.
+        for (auto [dpad, axis, way] : {std::tuple{Key::GamepadUp, GamepadAxis::LeftY, -1}, {Key::GamepadDown, GamepadAxis::LeftY, 1}, {Key::GamepadLeft, GamepadAxis::LeftX, -1}, {Key::GamepadRight, GamepadAxis::LeftX, 1}})
+            for (int pad = 0; key == dpad && pad < 4; pad++)
+                if (padAxis(pad, axis) * way > 16000)
+                    return true;
+        return false;
+    };
     for (int k = 1; k < Key::Count; k++)
-        io.AddKeyEvent(data.keys[k], keyDown(Key::Enum(k)));
+        io.AddKeyEvent(data.keys[k], keyDown(Key::Enum(k)) || stick(k));
     while (auto* letter = nextLetter()) {
         unsigned code = 0;
         ImTextCharFromUtf8(&code, reinterpret_cast<const char*>(letter), reinterpret_cast<const char*>(letter) + 4);

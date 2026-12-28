@@ -1205,6 +1205,17 @@ static void stories() {
         const auto all = beside.view.places();
         const auto button = std::ranges::find_if(all, [](auto& p) { return p.control->settings.text == "Earlier"; });
         CHECK(button != all.end() && button->x >= face.x + face.w)
+        Page large(talk); // Larger letters get more room for the words, not only on the buttons.
+        large.parts.letters(1.75f), large.parts.send(7, true), large.play(3);
+        const auto room = [](Page& p) {
+            for (auto& [object, c] : p.parts.controls())
+                if (c->settings.type == "Text" && c->settings.text == "Well?")
+                    return c->of("height");
+            return 0.f;
+        };
+        Page normal(talk);
+        normal.parts.send(7, true), normal.play(3);
+        CHECK(room(normal) == 30 && std::abs(room(large) - 52.5f) < .1f)
         for (auto& [object, c] : later.parts.controls())
             if (c->settings.text == "Earlier")
                 c->clicks++;

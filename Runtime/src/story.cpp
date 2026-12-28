@@ -318,8 +318,8 @@ struct Teller : Behaviour { // Runs a Story.
         if (words.empty())
             return;
         shown.push_back(part("Canvas", "", {{"order", 40}}));
-        shown.push_back(part("Image", "", {{"anchor_y", 0}, {"y", 16}, {"width", std::min(1200.f, 140 + 13.f * float(std::ranges::count_if(world->say(words), begins)))}, {"height", 44}, {"red", .05f}, {"green", .07f}, {"blue", .1f}, {"opacity", .7f}, {"corner", 8}}));
-        shown.push_back(part("Text", world->say(words), {{"anchor_y", 0}, {"y", 16}, {"width", 1200}, {"height", 44}, {"size", 24}, {"align", 1}}));
+        shown.push_back(part("Image", "", {{"anchor_y", 0}, {"y", 16}, {"width", std::min(1200.f, 140 + 13.f * world->letters() * float(std::ranges::count_if(world->say(words), begins)))}, {"height", 44}, {"red", .05f}, {"green", .07f}, {"blue", .1f}, {"opacity", .7f}, {"corner", 8}}));
+        shown.push_back(part("Text", world->say(words), {{"anchor_y", 0}, {"y", 16}, {"width", 1160}, {"height", 44}, {"size", 24}, {"align", 1}}));
     }
     bool enter(const Story::Node& n) { // True: it waits.
         switch (n.kind) {
@@ -384,7 +384,6 @@ struct Teller : Behaviour { // Runs a Story.
                 if (auto* c = findComponent(world->object(i), "Portrait"); c && face.empty())
                     face = c->file;
         const float side = face.empty() ? 0.f : 128.f; // Of the picture, with the words beside it.
-        const size_t most = face.empty() ? 74 : 62;    // Letters of a line.
         const auto linesOf = [](const std::string& s, size_t wide) {
             int lines = s.empty() ? 0 : 1;
             for (size_t i = 0, along = 0; i < s.size(); i++)
@@ -392,7 +391,6 @@ struct Teller : Behaviour { // Runs a Story.
                     lines++, along = 0;
             return lines;
         };
-        const int lines = linesOf(text, most);
         std::vector<std::pair<const Story::Way*, bool>> rows; // And whether it can be chosen.
         open.clear();
         if (n.kind == Kind::Choose)
@@ -403,7 +401,15 @@ struct Teller : Behaviour { // Runs a Story.
                         open.push_back(int(&w - n.ways.data()));
                 }
         const bool asks = !open.empty();
-        const float words = 30.f * float(lines), top = n.object.empty() ? 14.f : 46.f, buttons = 44.f * float(rows.size() + !asks) + (asks && !before.empty() ? 34.f : 0.f), high = std::max(top + words + buttons + 20, side + 24);
+        const float buttons = 44.f * float(rows.size() + !asks) + (asks && !before.empty() ? 34.f : 0.f);
+        int lines = 0;
+        float line = 0, words = 0, top = 0, high = 0; // line: the height of one. Larger letters get it, as far as the screen has room.
+        for (float larger = world->letters();; larger = std::max(1.f, larger * .93f)) {
+            lines = linesOf(text, size_t((face.empty() ? 74 : 62) / larger)), line = 30 * larger, words = line * float(lines);
+            top = n.object.empty() ? 14.f : 16 + line, high = std::max(top + words + buttons + 20, side + 24);
+            if (high < 660 || larger == 1)
+                break;
+        }
         // In units of a 1280 x 720 screen. from: under the upper edge of the box.
         auto at = [&](float from, float h) { return std::map<std::string, float>{{"anchor_y", 1}, {"y", from + h - high - 24}, {"x", side ? side / 2 + 8 : 0}, {"width", side ? 844 - side : 860}, {"height", h}}; };
         auto with = [](std::map<std::string, float> a, std::map<std::string, float> b) { return b.merge(a), b; };
@@ -414,7 +420,7 @@ struct Teller : Behaviour { // Runs a Story.
             shown.back().settings.file = face;
         }
         if (!n.object.empty())
-            shown.push_back(part("Text", n.object, with(at(12, 30), {{"size", 24}, {"red", .46f}, {"green", .93f}, {"blue", .85f}})));
+            shown.push_back(part("Text", n.object, with(at(12, line), {{"size", 24}, {"red", .46f}, {"green", .93f}, {"blue", .85f}})));
         if (lines)
             shown.push_back(part("Text", n.text, with(at(top, words), {{"size", 24}})));
         const auto row = [&](size_t k) { return at(top + words + 10 + 44 * float(k), 38); };
