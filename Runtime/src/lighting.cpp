@@ -2077,17 +2077,19 @@ struct Lighting::Data : Kept {
                 // How far the plants of each square are, counted for scale 1.
                 struct Span {
                     float from, to, smallest, largest;
+                    const PlantSquare* square = nullptr;
+                    uint32_t count = 0;
                 };
                 std::vector<Span> spans;
+                spans.reserve(squares.size());
                 Span whole{INFINITY, 0, 0, 0};
                 for (auto& s : squares) {
                     const float least = s.away - s.radius, most = s.away + s.radius;
-                    if (!ground.squares[s.index].kinds[k] || least > kind.distance) {
-                        spans.push_back({1, 0, 0, 0});
+                    const auto count = ground.squares[s.index].kinds[k];
+                    if (!count || least > kind.distance)
                         continue;
-                    }
                     const float largest = p.scale * ground.sizes[k].second, smallest = p.scale * ground.sizes[k].first * std::clamp((kind.distance - most) / (kind.distance * .15f), 0.f, 1.f), r = p.shape->radius;
-                    spans.push_back({(std::max(least - r * largest, lens.nearest) / largest + r) * .999f, smallest > 0 ? (std::max(most, lens.nearest) / smallest + r) * 1.001f : 1e30f, smallest * .999f, largest * 1.001f});
+                    spans.push_back({(std::max(least - r * largest, lens.nearest) / largest + r) * .999f, smallest > 0 ? (std::max(most, lens.nearest) / smallest + r) * 1.001f : 1e30f, smallest * .999f, largest * 1.001f, &s, count});
                     whole.from = std::min(whole.from, spans.back().from), whole.to = std::max(whole.to, spans.back().to);
                 }
                 if (whole.from >= whole.to)
@@ -2126,24 +2128,22 @@ struct Lighting::Data : Kept {
                     }
                     before = {a.main, a.other};
                     const size_t row = 96 + 11 * (pieces - 1);
-                    for (size_t s = 0; s < squares.size(); s++) {
-                        auto& span = spans[s];
+                    for (auto& span : spans) {
                         if (span.from >= to || span.to <= from)
                             continue;
-                        const auto count = ground.squares[squares[s].index].kinds[k];
                         auto add = [&](int target, const Look& look, float& list) {
                             if (list < 0)
                                 list = float(listOf(target, look));
-                            newLists[size_t(list)].room += count;
+                            newLists[size_t(list)].room += span.count;
                         };
-                        if (squares[s].inView) {
+                        if (span.square->inView) {
                             if (!a.main.none)
                                 add(0, lookOf(a.main, *p.material), job.numbers[4 * (row + 1) + 2]);
                             if (!a.other.none)
                                 add(0, lookOf(a.other, *p.material), job.numbers[4 * (row + 1) + 3]);
                         }
                         for (int c = 0; c < 3 && o.cast && !a.main.none; c++) {
-                            if (!squares[s].inSun[c])
+                            if (!span.square->inSun[c])
                                 continue;
                             auto& all = a.main.shape->levels;
                             for (int m = a.main.level; m < int(all.size()); m++) // Those that pickShadow can give for one of the sizes.
