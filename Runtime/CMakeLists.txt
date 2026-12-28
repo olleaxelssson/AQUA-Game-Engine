@@ -29,6 +29,8 @@ if(ENGINE_TESTS)
     add_executable(ScriptTests tests/scripts.cpp ${GAME_SCRIPTS})
     target_link_libraries(ScriptTests PRIVATE Engine::Runtime)
     add_test(NAME scripts COMMAND ScriptTests)
+    add_executable(StoryWalk tests/story_walk.cpp ${GAME_SCRIPTS}) # Plays the story of a game from start to end.
+    target_link_libraries(StoryWalk PRIVATE Engine::Runtime)
     # Only those that come with the engine: a script that somebody saves there can have the name of one in GameScripts.
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS tests/collector.inl)
     file(READ tests/collector.inl KNOWN_SCRIPTS)

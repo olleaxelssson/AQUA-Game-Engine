@@ -293,6 +293,7 @@ A level can have 32,768 objects. A large world is one level that loads others ar
 | CrouchComponent | The player gets low with C, and slides when that key goes down while running | `height`, `speed`, `slide`, `seconds`, `stays` |
 | GlidingComponent | The player glides while the jump key is down in the air. Looking down goes faster | `fall`, `speed` |
 | ZiplineComponent | A cable to the object with the name in the text. The player slides along it with E, and jumps off | `text`, `speed`, `reach` |
+| ClimbLineComponent | A place to climb: with E, the player goes to the object with the name in the text, up or down a wall or over a gap. Objects with CompanionFollowComponent come after. With a price that is paid once, and what it gives: pitons 1 = Ledge, or pitons 1 = tally 1, Ledge | `text`, `speed`, `reach`, `line`, `during`, `done` |
 | TetherSwingComponent | The player swings on a rope from this object. E takes it, and E or a jump lets go | `reach` |
 | TeleportBlinkComponent | The player is somewhere else at once with Q, but not behind a wall | `reach`, `again` |
 | JetpackComponent | Press the jump key again in the air and hold it: the player flies up. {jet} shows what is left, 0 to 100 | `power`, `seconds`, `back` |
@@ -318,7 +319,7 @@ A level can have 32,768 objects. A large world is one level that loads others ar
 | BossPhaseComponent | A big bar with the name in the text, and channels that go on as its health falls: new weapons, doors, music. Its HealthComponent is for This object | `text`, `reach`, `fight`, `first`, `channel_1`, `second`, `channel_2` |
 | MimicDisguiseComponent | Looks like a thing until the player is near or hits it. Then its other scripts begin, such as EnemyAIComponent | `reach`, `channel` |
 | DirectorAIDifficultyComponent | Makes a fight and a rest take turns. When the player is hurt, the fight ends sooner and the rest is longer. Give SpawnerComponent the same channel | `calm`, `fight`, `low`, `channel` |
-| CompanionFollowComponent | Walks with the player and fights the objects with the names in the text, such as Enemy. They need HealthComponent | `text`, `speed`, `stop`, `sees`, `reach`, `damage`, `every` |
+| CompanionFollowComponent | Walks with the player and fights the objects with the names in the text, such as Enemy. They need HealthComponent. When it was hidden and shows again, or is more than 40 m away, it comes in beside the player. In a level with a Navigation it also comes to other floors | `text`, `speed`, `stop`, `sees`, `reach`, `damage`, `every` |
 | DialogueBarkComponent | Says one of its lines over its head when the player is near. Text: Hello! \| Nice day \| Watch out | `text`, `reach`, `every`, `seconds`, `channel` |
 | DayScheduleComponent | Walks to other places by the time of the Day. Text: 8 Shop, 18 Inn, 22 Home. These are hours and names of objects | `text`, `speed` |
 | FormationSlotComponent | Objects with this keep their places around a leader. Text: the name of the leader. Without text it is the player | `text`, `shape`, `gap`, `speed` |
@@ -734,7 +735,7 @@ A story is a graph of steps in a `.story` file. The example is the level `Story`
 | Say | A person says something. `{coins}` shows the kept number coins |
 | Choose | A question with one to six answers. Each answer has its own next step, and can have a condition: a kept number, or a channel |
 | Goal | The player must go to a place. The screen shows the words and the distance. **Checkpoint**: the player comes back here after a fall |
-| Wait | Some seconds, or until a channel is on or off: a Switch, a CollectibleComponent, a Button |
+| Wait | Some seconds, or until a channel is on or off: a Switch, a CollectibleComponent, a Button. With a text, the player sees it as the goal while the story waits |
 | Check | Goes to **Yes** or **No**: a kept number, or a channel |
 | Change | Sets a kept number or adds to it, or turns a channel on or off: Move, DoorHingeComponent, Cutscene, lights |
 | Object | Shows or hides an object, plays its sound, plays a clip of a character, or goes to the level of the **Exit** that the object has. Make that the last step |
@@ -749,6 +750,7 @@ A story is a graph of steps in a `.story` file. The example is the level `Story`
 - **NoteComponent** sets the kept number `read` and the name of its object to 1 when the player reads it. For the object `Letter`, use the number `read Letter`.
 - An answer that the player gave before is gray-blue. The game keeps this in the number `story`, the name of the object, `said`, and the words of the answer. If you change the words, the answer is new again.
 - **Earlier** shows the last lines of the talk again.
+- `StoryWalk.exe` in `build/engine/Runtime` plays the story of a level without a window, and goes on to the next levels. It walks to the goals with clicks, uses things and climbs, and reports each goal that it cannot get to. Example: `StoryWalk "Levels/Landing.level" --answers 1,2 --visit "Dog"`. `--one` stops after the first level.
 - The check of the project goes through all ways of each story. It warns about steps that nobody gets to and answers that nobody can give. It also finds two objects with the same name and different stories: they would keep their place under one name.
 - A red step has a problem, such as an object that is not in this level. Steps find objects by name: if you rename an object, choose it again.
 - Drag the background to move the graph, and turn the wheel to zoom.
@@ -791,7 +793,8 @@ To make one yourself:
 - For a bar of health, a tank or a heart that fills, write the name of a kept number in `filled_by` of an **Image**. `full` is the number at which all of the picture shows, and `filled` says if it begins at a side or in the middle, or goes around as a clock, for the time until an attack is ready. For a speedometer, choose **Around** and set `dial_from` to -135 and `dial_wide` to 270. Below 0, `dial_wide` goes against the clock. For a round one, use a round picture. Put a dark copy behind it for the empty part. While you edit, a bit more than half shows.
 - For letters from a picture, such as those of a pixel art game, choose a `.fnt` file in the **Canvas**. All words below it use them. Programs that make fonts save such a file, for example BMFont and Hiero: choose **text** as its form, Unicode, and a PNG with a clear background. Keep the picture in the folder of the file. White letters take the color of the Text. The letters stay sharp at each size, and best when `size` is the height of a line in the picture, or two or three times that. Letters that the font does not have come from the normal font. The space between two letters is always the same (no kerning). If the file or its picture is damaged, the console says why, and the normal letters show.
 - To put things in order, set `arrange` of the **Image** around them: 1 is one below the other, 2 is side by side, 3 is in columns. `gap` is the space between them. Things with `fill_x` or `fill_y` share the space that is left. `x` and `y` still move each one a little. Set `opacity` to 0 if you do not want to see the Image.
-- Set `does` of a Button to begin the level again, to begin a new game or to quit.
+- Set `does` of a Button to begin the level again, to begin a new game or to quit. A Button with a `.level` file goes to that level.
+- For a title screen, make a level with a menu in it and set it as the first level of the project. Set `title` of the Canvas to 1. The exported game then always begins there, and its menu has **Main menu**, which saves the game and goes back. An **Exit** to the title screen is the end of the game: its saved game goes away, and the next time it begins anew. Give the Button that begins the game the `.level` file, and set `game` to 1. It goes on with saved game 1, or begins it when there is none. For more games in one program, use `game` 2 and 3. A Text with `{saved 1|Continue|Begin}` says which of the two the Button does.
 - Turn on `loading` of a Canvas for the screen that a game shows while a level loads. `{loading%}` in a text is how far it is. The quick way is **Game screen > Loading screen**. While you edit, it shows only when it is selected.
 - Set `fade` of the Canvas to the seconds that the screen needs to come and to go.
 - Set `stays` of the Canvas if a Button opens it. The Button turns the channel on for a moment, and the screen stays until something closes it.

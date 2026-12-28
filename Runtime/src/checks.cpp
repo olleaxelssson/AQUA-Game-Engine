@@ -40,7 +40,7 @@ void checkLevel(const Project& project, const Level& level, const fs::path& file
             for (auto& name : linkedNames(c))
                 if (!names.contains(name) && !prefab) // A prefab can mean an object of the level that it goes into.
                     problem(o.name, c.type + " looks for " + name + ", and no object has that name");
-            if (c.type == "Exit" && fs::exists(c.file, none))
+            if ((c.type == "Exit" || c.type == "Button") && fs::exists(c.file, none))
                 try {
                     auto to = Level::load(c.file);
                     const int number = c.values.contains("start") ? int(c.values.at("start")) : 0;

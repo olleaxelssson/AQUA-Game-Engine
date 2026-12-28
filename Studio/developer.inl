@@ -537,6 +537,8 @@
             togglePlay(), togglePlay();
             return;
         }
+        if (exit.game) // From the title screen. AQUA has no saved games, so it begins.
+            kept.clear(), playLeft.clear();
         if (wish == Components::Ask::New)
             playLeft.clear(), exit.start = 0;
         auto next = path(exit.level) == path(file) ? (playHome ? playHome->level : level) : Level::load(exit.level);

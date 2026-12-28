@@ -2649,9 +2649,9 @@ void Components::loudness(size_t object, float volume, float pitch) {
 const std::optional<Components::Exit>& Components::leaving() const { return data->leaving; }
 void Components::ask(Ask what) { data->game = what; }
 Components::Ask Components::asked() const { return data->game; }
-void Components::leave(const std::string& level, int start, bool stay) {
+void Components::leave(const std::string& level, int start, bool stay, int game) {
     if (!data->leaving)
-        data->leaving = {level, start, stay};
+        data->leaving = {level, start, stay, game};
 }
 void Components::sendBack() { (data->theirs ? data->moved[data->theirs - 1].back : data->back) = true; }
 void Components::checkpoint(Vec3 feet) { data->checkpoint = feet; }

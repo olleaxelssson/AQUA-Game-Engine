@@ -79,7 +79,7 @@ The game saves by itself, and goes on at the same place the next time. It saves 
 
 **Save this place** in **Saved games** keeps the game as it is now, with a small picture. There is room for 12 of these. Click one to go back to it. That replaces the saved game that is played. **Remove** deletes one.
 
-**Saved games** in the menu has three places, each with its level and time. Click another one to save this game and go on with that one. An empty place begins a new game. The next start goes on with the one that was played last.
+**Saved games** in the menu has three places, each with its level and time. Click another one to save this game and go on with that one. An empty place begins a new game. The next start goes on with the one that was played last. A game with a title screen always begins there, see **Make a menu** in [Components.md](Components.md).
 
 - The files are `Progress.txt`, `Progress 2.txt` and `Progress 3.txt` in `%APPDATA%\<name>`, for each Windows user.
 - It has the level, the place of the player, the kept values, and what moved, vanished or was switched, also in regions.

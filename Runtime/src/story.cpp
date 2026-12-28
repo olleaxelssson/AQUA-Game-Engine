@@ -314,6 +314,13 @@ struct Teller : Behaviour { // Runs a Story.
     bool holds(int mode, float value, const std::string& number) const {
         return mode == 2 ? world->on(int(value)) : (world->kept(number) >= value) == (mode == 0);
     }
+    void banner(const std::string& words) { // What the player has to do, at the top.
+        if (words.empty())
+            return;
+        shown.push_back(part("Canvas", "", {{"order", 40}}));
+        shown.push_back(part("Image", "", {{"anchor_y", 0}, {"y", 16}, {"width", std::min(1200.f, 140 + 13.f * float(std::ranges::count_if(world->say(words), begins)))}, {"height", 44}, {"red", .05f}, {"green", .07f}, {"blue", .1f}, {"opacity", .7f}, {"corner", 8}}));
+        shown.push_back(part("Text", world->say(words), {{"anchor_y", 0}, {"y", 16}, {"width", 1200}, {"height", 44}, {"size", 24}, {"align", 1}}));
+    }
     bool enter(const Story::Node& n) { // True: it waits.
         switch (n.kind) {
         case Kind::Say:
@@ -321,17 +328,16 @@ struct Teller : Behaviour { // Runs a Story.
             talk(n);
             left = 0;
             return true;
-        case Kind::Wait: left = n.value; return true;
+        case Kind::Wait:
+            left = n.value;
+            banner(n.text);
+            return true;
         case Kind::Goal:
             if (world->find(n.object).empty()) {
                 warn("story", "{}: no place named {}", name, n.object);
                 return false; // The story does not stop here for ever.
             }
-            if (!n.text.empty()) {
-                shown.push_back(part("Canvas", "", {{"order", 40}}));
-                shown.push_back(part("Image", "", {{"anchor_y", 0}, {"y", 16}, {"width", std::min(1200.f, 140 + 13.f * float(std::ranges::count_if(world->say(n.text), begins)))}, {"height", 44}, {"red", .05f}, {"green", .07f}, {"blue", .1f}, {"opacity", .7f}, {"corner", 8}}));
-                shown.push_back(part("Text", world->say(n.text), {{"anchor_y", 0}, {"y", 16}, {"width", 1200}, {"height", 44}, {"size", 24}, {"align", 1}}));
-            }
+            banner(n.text);
             return true;
         case Kind::Change:
             if (n.mode < 2)

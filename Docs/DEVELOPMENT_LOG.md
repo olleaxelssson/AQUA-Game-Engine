@@ -3,6 +3,15 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2026-12-28 (177) — A title screen, more than one game in a program, and climbing
+
+- **Title screen.** `title` of a Canvas makes its level a main menu: no Esc menu, and the mouse is free. A Button can open a `.level`, and its `game` (1 to 3) chooses the saved game. It says "go on" when there is one. Esc in a game then has **Main menu**, and an Exit to the title ends that game.
+- **ClimbLineComponent.** Click a place and climb to another one, for a price that is paid once.
+- **CompanionFollowComponent** comes in beside the player after it was hidden or left far behind, and goes to other floors in a level with a Navigation.
+- **Story.** A Wait step can show its text as the goal.
+- **StoryWalk** plays the stories of a game without a window, with clicks, and reports what the player cannot get to.
+- Checks: new tests in `features.cpp` and `scripts.cpp`, and all 16 engine tests.
+
 ## 2026-12-28 (176) — 14 of the 62 codes expanded
 
 Each entry, its limits and the reasons for the other 48 are in [Engine-62-expansions.md](Engine-62-expansions.md).

@@ -787,6 +787,8 @@ struct Screen : Behaviour {
             hold(c.of("stays") > 0 ? sends != (clicks % 2 == 1) : clicks > 0); // Else on for one step.
             if (clicks > 0 && c.of("does") > 0)
                 world->ask(Components::Ask(int(c.of("does"))));
+            if (clicks > 0 && !c.settings.file.empty())
+                world->leave(c.settings.file, 0, false, int(c.of("game")));
             break;
         case Control::Kind::Entry:
             if (std::exchange(c.changed, false))
@@ -844,7 +846,8 @@ std::vector<ComponentType> screenTypes() {
               {"order", 0, -100, 100, true, "Those with a higher number are in front"},
               {"stays", 0, 0, 1, true, "When its channel goes on, it stays until something closes it. Else it goes with the channel."},
               {"fade", 0, 0, 10, false, "Seconds to come and to go"},
-              {"loading", 0, 0, 1, true, "Only shows in the exported game, while this level loads. {loading%} in a Text below it is how far that is"}},
+              {"loading", 0, 0, 1, true, "Only shows in the exported game, while this level loads. {loading%} in a Text below it is how far that is"},
+              {"title", 0, 0, 1, true, "The first level is the title screen: the exported game always begins there, does not save it, and its menu has Main menu. {saved 1|Continue|Begin} in a Text says if there is a saved game 1"}},
              Needs::Nothing, make, ".fnt"},
             {"Image", "A picture, or a colored box without a file. Below a Canvas.", with(400, 300, {{"corner", 0, 0, 1000, false, "Round corners, for a box"}, {"arrange", 0, 0, 3, true, "Puts what is in it in order. 0 no, 1 one below the other, 2 side by side, 3 in columns. What fills shares the rest."},
                                                                           {"gap", 8, 0, 1000, false, "With arrange: between them and at the edge"}, {"columns", 3, 1, 50, true, "With arrange 3"}, {"border", 0, 0, 1000, false, "For the picture of a frame: so many of its pixels at each side keep their size, and only the middle stretches"},
@@ -856,10 +859,11 @@ std::vector<ComponentType> screenTypes() {
                                                                           {"dial_wide", 360, -360, 360, false, "With Around: the degrees that it covers when it is full. Below 0: against the clock. A speedometer: 270"}}), Needs::Nothing, make, ".png", true},
             {"Text", "Words. {coins} shows the kept number coins, {coins|coin|coins} the word that belongs to it, {place}{place#|st|nd|rd|th} a place in a race, and {setting.sound%} shows one in percent. Below a Canvas.",
              with(400, 40, {size, {"align", 0, 0, 2, true, "0 left, 1 middle, 2 right"}}), Needs::Nothing, make, "", true},
-            {"Button", "Turns a channel on when the player clicks it. In a Canvas with menu on.",
+            {"Button", "Turns a channel on when the player clicks it. In a Canvas with menu on. With a .level file, it goes to that level.",
              with(240, 48, {size, {"channel", 0, 0, 64, true, "Goes on"}, {"stays", 0, 0, 1, true, "On until the next click. Else only for a moment."},
                             {"closes", 0, 0, 1, true, "Also closes the menu"},
-                            {"does", 0, 0, 3, true, "What else it does. This level anew: also the kept numbers are as they were when the player came here", "Only its channel\0This level anew\0A new game\0Quit the game\0"}}, blue), Needs::Nothing, make, "", true},
+                            {"does", 0, 0, 3, true, "What else it does. This level anew: also the kept numbers are as they were when the player came here", "Only its channel\0This level anew\0A new game\0Quit the game\0"},
+                            {"game", 0, 0, 3, true, "With a .level: go on with this saved game, or begin it in the level when it is empty. For a title screen with more than one game. 0: only go to the level"}}, blue), Needs::Nothing, make, ".level", true},
             {"Slider", "Changes the kept number with the name in its text. setting.sound, setting.mouse, setting.view, setting.vibration and setting.language are settings of the game. In a Canvas with menu on.",
              with(240, 28, {{"low", 0, -10000, 10000, false, "At the left end"}, {"high", 1, -10000, 10000, false, "At the right end"}, {"value", .5f, -10000, 10000, false, "When nothing kept the number yet"}}, blue),
              Needs::Nothing, make, "", true},

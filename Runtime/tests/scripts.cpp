@@ -222,6 +222,31 @@ void moves() {
         g.play(600);
         CHECK(g.feet().y < .1f && g.feet().z > 40 && !g.parts->hidden().contains(1));
     }
+    { // Up a wall for a price that is paid once, with somebody who comes after, and down again.
+        Game g({spot("Foot", {0, 0, 2}, {part("ClimbLineComponent", {{"done", 5}, {"during", 6}}, "pitons 1 = tally 1, Top")}), spot("Top", {0, 3, 3.6f}, {part("ClimbLineComponent", {}, "Foot")}),
+                thing("Wall", {0, 1.5f, 6}, {8, 3, 6}, Body::Fixed), thing("Friend", {1, .5f, 0}, {.6f, 1, .6f}, Body::None, {part("CompanionFollowComponent")})},
+               {0, 0, 1.5f});
+        g.press(Act::Use), g.play(300);
+        CHECK(g.feet().y < .1f && !g.parts->on(5)); // Not without a piton.
+        g.parts->keep("pitons", 2), g.play(2), g.press(Act::Use), g.play(60);
+        CHECK(g.feet().y > .4f && g.parts->on(6));
+        g.play(400);
+        CHECK(std::abs(g.feet().y - 3) < .1f && g.feet().z > 3.3f && g.parts->on(5) && !g.parts->on(6) && g.kept("pitons") == 1 && g.kept("tally") == 1);
+        g.play(360);
+        CHECK(g.parts->position(4).y > 2.9f);
+        g.press(Act::Use), g.play(500);
+        CHECK(g.feet().y < .1f && g.feet().z < 2.2f);
+        g.press(Act::Use), g.play(500);
+        CHECK(g.feet().y > 2.9f && g.kept("pitons") == 1);
+    }
+    { // A friend that was hidden comes in beside the player, however far away it was.
+        Game g({thing("Friend", {0, .5f, 30}, {.6f, 1, .6f}, Body::None, {part("CompanionFollowComponent"), part("VisibilityComponent", {{"channel", 7}, {"hides", 0}})}),
+                thing("Clock", {0, 0, 0}, {.1f, .1f, .1f}, Body::None, {part("TimerComponent", {{"seconds", 1}, {"lasts", 9}, {"channel", 7}})})});
+        g.play(30);
+        CHECK(g.parts->hidden().contains(1) && g.parts->position(1).z > 29);
+        g.play(120);
+        CHECK(!g.parts->hidden().contains(1) && length(g.parts->position(1) - g.feet()) < 4);
+    }
     {
         Game g({hook({0, 9, 6}), ledge}, {0, 3.9f, 1.5f});
         g.press(Act::Use), g.stick.z = 1;

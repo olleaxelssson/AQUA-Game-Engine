@@ -242,7 +242,7 @@ std::vector<std::string> wordsOf(const Level& level) {
     return out;
 }
 std::vector<std::string> menuWords() {
-    std::vector<std::string> out{"Resume", "Controls", "Settings", "Saved games", "New game", "Quit", "Back", "Begin again", "Begin again? This game's progress is lost.",
+    std::vector<std::string> out{"Resume", "Controls", "Settings", "Saved games", "New game", "Main menu", "Quit", "Back", "Begin again", "Begin again? This game's progress is lost.",
                                  "Empty: begin a new game", "First level", "(now)", "Save this place", "Remove", "There is no more room. Remove a save first.",
                                  "Default controls", "Press a key", "None", "Forward", "Left", "Right", "Run", "Jump", "Use", "Attack", "Dash", "Reload", "Aim", "Crouch",
                                  "Sound", "Mouse speed", "Field of view", "Vibration", "Quality: High", "Quality: Low", "Follow the screen's rate: On", "Follow the screen's rate: Off", "Full screen: On", "Full screen: Off",

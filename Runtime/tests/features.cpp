@@ -3463,6 +3463,14 @@ static void elements() {
                 page.turn({.x = 640, .y = 360, .down = down});
             CHECK(parts.asked() == Components::Ask(int(does)))
         }
+        { // Or go to a level, with a saved game of its own.
+            l.objects.clear();
+            control(l, control(l, noParent, {"Canvas", {{"menu", 1}, {"title", 1}}}), {"Button", {{"game", 2}}, "Other.level"});
+            Page page(l);
+            for (bool down : {false, true, false})
+                page.turn({.x = 640, .y = 360, .down = down});
+            CHECK(page.parts.leaving() && page.parts.leaving()->level == "Other.level" && page.parts.leaving()->game == 2)
+        }
         l.objects = {holder("Loading", {{"Canvas", {{"loading", 1}}}}), holder("Hud", {{"Canvas"}}), holder("A", {{"Text"}}), holder("B", {{"Text"}})};
         l.objects[2].parent = 0, l.objects[3].parent = 1;
         auto [sim, parts] = Playing(l);

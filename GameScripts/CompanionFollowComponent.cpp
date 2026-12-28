@@ -7,6 +7,7 @@ struct Code : Behaviour {
     std::string names;
     std::vector<size_t> foes;
     Legs legs;
+    bool away = false; // It was hidden. When it shows again, it comes in beside the player.
     explicit Code(const Component& c)
         : speed(c.values.at("speed")), stop(c.values.at("stop")), sees(c.values.at("sees")), reach(c.values.at("reach")), damage(c.values.at("damage")), every(c.values.at("every")), names(c.text) {}
     void start() override {
@@ -17,8 +18,10 @@ struct Code : Behaviour {
     }
     void update(float dt) override {
         left -= dt;
-        if (!world->walker() || world->hidden().contains(self))
+        if (!world->walker())
             return;
+        if (world->hidden().contains(self))
+            return void(away = true);
         const auto at = world->position(self), home = world->middle();
         std::optional<size_t> foe;
         float best = sees;
@@ -38,10 +41,16 @@ struct Code : Behaviour {
         }
         const auto feet = world->walker()->feet();
         const float far = length(world->ground(feet - at));
-        if (far > 40)
-            return world->move(self, feet - unit(world->ground(world->aim())) * stop + Vec3{0, legs.above(), 0}, world->object(self).transform.rotation);
+        const bool maps = world->navigation() && !world->navigation()->maps().empty(); // Then it also finds the player on another floor.
+        if (std::exchange(away, false) || far > 40) {
+            auto to = feet - unit(world->ground(world->aim())) * stop;
+            if (maps)
+                if (const auto way = world->navigation()->route(feet, to).points; !way.empty())
+                    to = way.back().at; // Not in a wall, and not beside the floor.
+            return world->move(self, to + Vec3{0, legs.above(), 0}, world->object(self).transform.rotation);
+        }
         if (far > stop)
-            legs.go(*world, self, {feet.x, world->plane() == Plane::Above ? feet.y : world->object(self).transform.position.y, feet.z}, speed * std::clamp((far - stop) / 2, .3f, 1.f), dt);
+            legs.go(*world, self, {feet.x, world->plane() == Plane::Above ? feet.y : maps ? feet.y + legs.above() : world->object(self).transform.position.y, feet.z}, speed * std::clamp((far - stop) / 2, .3f, 1.f), dt);
         else
             legs.rest(*world, self);
     }

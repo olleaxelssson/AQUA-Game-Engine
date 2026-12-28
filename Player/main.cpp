@@ -506,7 +506,8 @@ class Player : public host::App {
             if (!playFile.empty())
                 played = PlayRecord::load(playFile), playByNumbers();
             try {
-                if (progress.empty() || !fs::exists(progress) || !goOn())
+                title = std::ranges::any_of(Level::load(here() / "data/game.level").objects, [](auto& o) { auto* c = findComponent(o, "Canvas"); return c && valueOf(*c, "title", 0) > 0; });
+                if (title || progress.empty() || !fs::exists(progress) || !goOn()) // A title screen comes first, also when there is a saved game.
                     begin({});
             } catch (const std::exception& e) {
                 if (modsOn.empty())
@@ -577,7 +578,12 @@ class Player : public host::App {
         const auto start = playerStart(first); // Hides the marks.
         levelFile = name;
         if (name == "game.level" || !start)
+        {
+            std::error_code none;
+            for (int n = 1; n <= slots && title && !progress.empty(); n++)
+                kept["saved " + std::to_string(n)] = fs::exists(slotFile(n), none);
             return enter(std::move(first), game.start, game.yaw, std::move(kept));
+        }
         enter(std::move(first), start->position, start->yaw, std::move(kept));
         body->place(home = physics->standing(start->position));
     }
@@ -587,7 +593,9 @@ class Player : public host::App {
     std::vector<Mod> modsOn;
     std::vector<std::pair<Mod, std::string>> modsKnown; // For the menu: as in mods. And why it does not work.
     std::string modsFolder;                             // For saved games: they need the same mods.
-    std::string beginIn = "game.level";                 // For Begin again.
+    std::string first = "game.level", beginIn = first;  // Where this saved game began, and for Begin again.
+    bool title = false;                                 // The first level is a title screen.
+    bool titled() const { return title && levelFile == "game.level"; }
     bool modding = false;                               // The page is open.
     fs::path photoFolder() const {
         PWSTR known = nullptr;
@@ -786,6 +794,7 @@ class Player : public host::App {
     }
     void playSlot(int n) {
         saveProgress();
+        first = beginIn = "game.level";
         saved();
         if (!notSaved.empty()) // Else what the player did here is lost.
             return;
@@ -799,9 +808,24 @@ class Player : public host::App {
         }
         paused = false;
     }
+    void openGame(int n, const std::string& in) { // From the title screen.
+        first = beginIn = in, slot = n;
+        if (!progress.empty())
+            progress = slotFile(n);
+        std::error_code none;
+        if (progress.empty() || !fs::exists(progress, none) || !goOn())
+            begin({}, in);
+        saveProgress();
+    }
+    void toTitle() {
+        saveProgress(), saved();
+        if (!notSaved.empty()) // Else what the player did here is lost.
+            return;
+        begin({}), paused = false;
+    }
     void saveProgress() {
         unsaved = 0;
-        if (progress.empty() || !body)
+        if (progress.empty() || !body || titled())
             return;
         saved();
         auto p = progressNow();
@@ -962,7 +986,7 @@ class Player : public host::App {
     } came;
     void follow() { // To the next level, when an exit asked for it, or to the begin.
         switch (parts->asked()) {
-        case Components::Ask::New: again = true; return;
+        case Components::Ask::New: again = true, beginIn = first; return;
         case Components::Ask::Quit: saveProgress(), quit = true; return;
         case Components::Ask::Again: anew(); return;
         default: break;
@@ -970,6 +994,14 @@ class Player : public host::App {
         if (!parts->leaving())
             return;
         auto exit = *parts->leaving();
+        if (exit.game)
+            return openGame(exit.game, fs::path(exit.level).filename().string());
+        if (title && fs::path(exit.level).filename() == "game.level") { // The game ended: next time it begins anew.
+            std::error_code none;
+            if (!progress.empty())
+                fs::remove(progress, none);
+            return begin({});
+        }
         auto kept = parts->kept();
         auto next = Level::load(exit.level);
         auto start = playerStart(next, exit.start);
@@ -1601,7 +1633,7 @@ class Player : public host::App {
             if (button("Begin again"))
                 asking = paused = false, again = true;
             if (button("Back", "Keep my progress"))
-                asking = false, beginIn = "game.level";
+                asking = false, beginIn = first;
             ui::End();
             return;
         }
@@ -1654,12 +1686,14 @@ class Player : public host::App {
             together_ = true;
         if (!match && photoMode() && button("Photo mode"))
             takePhotos(*parts->view(&*body, yaw, pitch, settings.view, float(width) / float(height))), menuHeld = true;
-        if (!match && !progress.empty() && button("Saved games")) {
+        if (!match && !progress.empty() && !titled() && button("Saved games")) {
             saved(); // Opening the menu saved this one.
             openGames();
         }
-        if (!match && !progress.empty() && button("New game"))
+        if (!match && !progress.empty() && !titled() && button("New game"))
             asking = true;
+        if (!match && this->title && !titled() && button("Main menu"))
+            toTitle();
         if (game.mods && !match && button("Mods")) {
             modding = true, problem.clear(), modsKnown.clear();
             const auto own = fs::absolute(controls).parent_path();
@@ -1694,7 +1728,7 @@ class Player : public host::App {
         if (failed || quit || host::processEvents(width, height, flags, &pointer))
             return false;
         if (std::exchange(again, false)) {
-            begin({}, std::exchange(beginIn, "game.level"));
+            begin({}, std::exchange(beginIn, first));
             saveProgress();
         }
         if (int n = std::exchange(another, 0))
@@ -1803,7 +1837,7 @@ class Player : public host::App {
             screens = {};
         }
         if (!rebind() && actions.pressed("menu") && !screenClosed && roundAt < 0)
-            photo ? photo.reset() : void(paused = !paused), choosing = setting = detailed = asking = together_ = modding = false, beginIn = "game.level", finder.reset(), closeGames();
+            photo ? photo.reset() : void(paused = !paused), choosing = setting = detailed = asking = together_ = modding = false, beginIn = first, finder.reset(), closeGames();
         if ((paused && !std::exchange(wasPaused, paused)) || unsaved > 60)
             saveProgress();
         if (saving.valid() && saving.wait_for(std::chrono::seconds(0)) == std::future_status::ready)

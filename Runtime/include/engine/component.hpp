@@ -542,6 +542,7 @@ class Components {
         std::string level; // A file.
         int start;         // For playerStart.
         bool stay;         // This level is the same when the player comes back.
+        int game = 0;      // Not 0: play this saved game, or begin it in the level when it is empty. For the title screen.
     };
     const std::optional<Exit>& leaving() const;
     // What a Button or a rule asks of the game: this level anew, all anew, or the end. Player and AQUA do it after the step.
@@ -617,7 +618,7 @@ class Components {
     const Character* walker() const;                          // During update, the player. Null when nobody walks.
     const Character* walkerOf(size_t object) const;           // During update, when the player is this object. Else null.
     // Ends this level. When the player comes back, it starts anew, or with stay it is as the player left it.
-    void leave(const std::string& level, int start = 0, bool stay = false);
+    void leave(const std::string& level, int start = 0, bool stay = false, int game = 0);
     void sendBack();             // The player goes to the start, or to the last checkpoint.
     void checkpoint(Vec3 feet);
     void place(Vec3 feet);     // The player goes there.

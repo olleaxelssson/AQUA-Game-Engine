@@ -482,6 +482,8 @@
             }
             check.mark("story mode");
         }
+        if (n.kind == Kind::Wait)
+            storyText("Goal", n.text);
         if (n.kind == Kind::Object) {
             storyObject("Object", n.object, false);
             if (n.mode == 3)
