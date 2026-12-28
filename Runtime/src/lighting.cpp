@@ -1650,6 +1650,7 @@ struct Lighting::Data : Kept {
             size_t object;
             Picked picked;
             const Bounds* box;
+            bool hidden = false;
         };
         std::vector<Seen> inView; // Until all walls are known.
         struct Shade {
@@ -1891,8 +1892,17 @@ struct Lighting::Data : Kept {
                 if (s.by >> (1 + c) & 1)
                     casters[c][{s.model, s.level[c], nullptr, holesOf(o.material)}].push_back(instance(poses[s.object].m, o.material));
         }
+        // The coverage grid is complete. Test read-only bounds in parallel, then
+        // submit in the original order, including coplanar and fading surfaces.
+        if (!occlusion.empty())
+            inParts(inView.size(), [&](size_t from, size_t to) {
+                for (size_t i = from; i < to; i++) {
+                    auto& s = inView[i];
+                    s.hidden = s.box && hides(*s.box, poses[s.object]);
+                }
+            });
         for (auto& s : inView)
-            if (s.box && hides(*s.box, poses[s.object]))
+            if (s.hidden)
                 counted.culled++, counted.hidden++;
             else {
                 auto& m = level.objects[s.object].material;
