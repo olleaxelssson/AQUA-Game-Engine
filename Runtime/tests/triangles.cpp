@@ -64,7 +64,7 @@ static void report(const GeometrySample& s) {
     print("total lists nonempty candidates selectedColor overflow cpuDuplicates skinBytes", total, s.lists,
           std::count_if(counts.begin(), counts.begin() + s.lists, [](auto n) { return n != 0; }),
           s.candidates, selected, overflow, s.duplicates, s.skinBytes);
-    print("plants validation ms", s.reusedPlants, s.validationMs);
+    print("plants sun validation ms", s.reusedPlants, s.reusedSun, s.validationMs);
     print("gather pick render ms", s.gatherMs, s.pickMs, s.renderMs);
     CHECK(!overflow);
 }
@@ -96,7 +96,8 @@ int main(int argc, char** argv) {
             return light.render(level, poses, camera, w, h, post, 0, target.buffer.idx, 0, 0, measure ? &sample : nullptr);
         };
         auto set = [&](bool trial) {
-            light.reusePlants(trial && mode == "plants");
+            light.reusePlants(trial && (mode == "plants" || mode == "both"));
+            light.reuseSun(trial && (mode == "sun" || mode == "both"));
             measure = trial && mode == "sample";
             light.plantsOnCard(trial && mode == "cpu" ? SIZE_MAX : 2000);
         };
@@ -106,6 +107,43 @@ int main(int argc, char** argv) {
         print("first frame ms", ms(Clock::now() - start));
         for (int i = 0; i < 80; i++)
             draw(0), bgfx::frame();
+        if (mode == "check") {
+            measure = true;
+            auto capture = [&](int i) {
+                draw(i);
+                return target.read();
+            };
+            auto test = [&](const char* name, auto change, bool lists, bool atlas) {
+                light.reusePlants(true);
+                light.reuseSun(true);
+                capture(0);
+                capture(0);
+                CHECK(sample.reusedPlants && sample.reusedSun);
+                change();
+                auto first = capture(0);
+                print(name, sample.reusedPlants, sample.reusedSun);
+                CHECK(sample.reusedPlants == lists && sample.reusedSun == atlas);
+                auto second = capture(0);
+                light.reusePlants(false);
+                light.reuseSun(false);
+                const auto reference = capture(0);
+                CHECK(first == reference && second == reference);
+            };
+            test("hit", [] {}, true, true);
+            test("cut", [&] { light.cut(); }, false, false);
+            test("camera", [&] { camera.eye.z += 2; }, false, false);
+            test("sun", [&] { level.sun.x += .3f; }, false, false);
+            test("limit", [&] { light.plantLimit(limit / 2); }, false, false);
+            test("time", [&] { light.air({.seconds = 1.25}); }, true, false);
+            test("push", [&] { light.push({{1, 2, 3, 4}}); }, true, false);
+            test("view", [&] { light.choose(1); capture(0); light.choose(0); }, false, false);
+            test("terrain", [&] {
+                for (size_t i = 0; i < level.objects.size(); i++)
+                    if (level.objects[i].terrain)
+                        poses[i].m[12] += 1;
+            }, false, false);
+            return;
+        }
         std::ofstream out(prefix + ".csv");
         CHECK(out.good());
         out << "pair,trial,i,wall,submit,gpuFrame,gpu,present,bytes\n";

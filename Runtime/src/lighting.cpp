@@ -734,14 +734,17 @@ struct Lighting::Data : Kept {
             return hit;
         }
     };
-    Inputs previousPlants, scratch;
-    bool reusePlants = false;
+    Inputs previousPlants, previousSun, scratch;
+    bool reusePlants = false, reuseSun = false, samePlants = false, completeSun = false;
     uint16_t lastWidth = 0, lastHeight = 0;
     void invalidate() {
         previousPlants.bytes.clear();
+        previousSun.bytes.clear();
         scratch.bytes.clear();
+        completeSun = samePlants = false;
     }
     void pickPlants(uint16_t view) {
+        samePlants = false;
         if (cardJobs.empty())
             return;
         uint32_t all = 0;
@@ -774,7 +777,7 @@ struct Lighting::Data : Kept {
             orders[4 * i + 6] = float(l.room);
             slots[2 * i] = float(l.first), slots[2 * i + 1] = float(l.room);
         }
-        if (reusePlants && !current && !plain) {
+        if ((reusePlants || reuseSun) && !current && !plain) {
             const auto start = sample ? Clock::now() : Clock::time_point{};
             auto& key = scratch;
             key.bytes.clear();
@@ -794,10 +797,10 @@ struct Lighting::Data : Kept {
                 key.add(l.look.fading);
                 key.add(l.look.impostor != nullptr);
             }
-            const bool samePlants = previousPlants.replace(key);
+            samePlants = previousPlants.replace(key);
             if (sample)
                 sample->validationMs += elapsed(start);
-            if (samePlants) {
+            if (reusePlants && samePlants) {
                 if (sample)
                     sample->reusedPlants = true;
                 return;
@@ -2957,6 +2960,57 @@ struct Lighting::Data : Kept {
     bgfx::VertexLayout screenLayout;
     std::map<size_t, Kept> kepts; // Of the pictures that are not drawn now, see choose().
     size_t current = 0;
+    // Only opaque, fixed geometry. A change to the animation clock, wind or grass
+    // invalidates even a view whose camera and selected instances stayed identical.
+    bool sameSun(const Level& level, std::span<const Matrix> poses) {
+        const bool valid = completeSun;
+        completeSun = false;
+        if (!level.shadows || current || plain || !panes.empty() || !posed.empty() ||
+            !worn.empty() || !glass.empty() || !monitors.empty())
+            return false;
+        auto& key = scratch;
+        key.bytes.clear();
+        key.add(uploads);
+        key.add(shadow.idx);
+        key.add(cascadeVP);
+        key.add(air.seconds);
+        key.add(pushes);
+        key.add(grassUniform);
+        key.add(grass.density);
+        key.add(ownCasters.size());
+        for (auto i : ownCasters) {
+            if (!level.objects[i].terrain || laid.contains(i))
+                return false;
+            key.add(i);
+            key.add(poses[i].m);
+            const auto& parts = grounds.at(i).parts;
+            key.add(parts.size());
+            for (auto& part : parts) {
+                auto& range = part.levels.at(part.level);
+                key.add(part.buffer.idx);
+                key.add(part.bounds);
+                key.add(part.level);
+                key.add(range.first);
+                key.add(range.count);
+            }
+        }
+        for (auto& cascade : casters) {
+            key.add(cascade.size());
+            for (auto& [look, copies] : cascade) {
+                if (look.material)
+                    return false;
+                key.sequence(*look.model);
+                key.add(look.level);
+                key.sequence(copies);
+            }
+        }
+        key.add(cardLists.size());
+        for (auto& list : cardLists)
+            if (list.target && list.look.material)
+                return false;
+        completeSun = true;
+        return previousSun.replace(key) && valid && (cardJobs.empty() || samePlants);
+    }
     void choose(size_t which) {
         if (which == current)
             return;
@@ -3748,6 +3802,11 @@ void Lighting::reusePlants(bool enabled) {
         data->invalidate();
     data->reusePlants = enabled;
 }
+void Lighting::reuseSun(bool enabled) {
+    if (enabled != data->reuseSun)
+        data->invalidate();
+    data->reuseSun = enabled;
+}
 void Lighting::plantsOnCard(size_t from) { data->cardFrom = bgfx::getCaps()->supported & BGFX_CAPS_COMPUTE && bgfx::getCaps()->supported & BGFX_CAPS_DRAW_INDIRECT ? from : SIZE_MAX; }
 void Lighting::plantLimit(size_t count) {
     data->plantLimit = count;
@@ -3960,7 +4019,20 @@ uint32_t Lighting::drawShadows(const Level& level, std::span<const Matrix> poses
         throw std::invalid_argument("Invalid transform count");
     auto& d = *data;
     uint32_t draws = 0;
-    d.pickPlants(first);
+    d.pickPlants(first); // The scene needs the lists even on a shadow hit.
+    if (d.reuseSun) {
+        const auto start = d.sample ? Data::Clock::now() : Data::Clock::time_point{};
+        const bool hit = d.sameSun(level, poses);
+        if (d.sample) {
+            d.sample->reusedSun = hit;
+            d.sample->validationMs += Data::elapsed(start);
+        }
+        if (hit) {
+            // Compute can still execute in this view. Do not clear the preserved atlas.
+            bgfx::setViewClear(first, BGFX_CLEAR_NONE);
+            return 0;
+        }
+    }
     for (uint16_t c = 0; c < 3; c++) {
         auto view = uint16_t(first + c);
         bgfx::setViewName(view, c == 0 ? "Sun cascade 0" : c == 1 ? "Sun cascade 1" : "Sun cascade 2");
@@ -4228,6 +4300,8 @@ uint32_t Lighting::drawCasters(const Level& level, std::span<const Matrix> poses
         if (one)
             bgfx::setTransform(copies[0].matrix);
         const auto count = one ? 1u : d.setCopies(batch);
+        if (map < 3 && batch.copies && count != copies.size())
+            d.completeSun = false;
         if (!count)
             continue;
         if (pass) {

@@ -1009,6 +1009,7 @@ class Lighting {
     void plantLimit(size_t count);
     // Opt in for a single camera. Call cut() after a renderer reset or a camera cut.
     void reusePlants(bool enabled);
+    void reuseSun(bool enabled);
     // The graphics card chooses what to draw of fields with this many plants or more, where it can. SIZE_MAX: never.
     void plantsOnCard(size_t from = 2000);
     void grass(GrassSettings settings, float seconds, bool wind);
