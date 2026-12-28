@@ -33,6 +33,14 @@ Assert-File "$root/record/Studio.log" 'Recorded play Play: the same'
 Write-Level "$root/record/Game/Levels/Room.level" ($rows+(Format-Object Wall '0 1 0' '40 4 40' 1))
 Invoke-Aqua walled -Game "$root/record/Game" -Commands 'playtest check Play'
 Assert-File "$root/walled/Studio.log" 'Recorded play Play: After [\d.]+ s the player is'
+# A click in the 3D view walks, as in the exported game. The record has the way as keys, so it goes the same way without a mouse.
+$eye=(Format-Object Eye '16 18 -22' -Turn '-0.785398 0.61548 -0.523599' -Visible 0)
+Write-Level "$root/clicked.level" ($rows+$eye) 'COMPONENTS 3','0 Navigation 2 width 30 depth 30','0 ClickToWalkComponent 0','2 Camera 1 flat 13'
+New-Item "$root/Clicked" -ItemType Directory | Out-Null;Copy-Item $game/* "$root/Clicked" -Recurse;Copy-Item "$root/clicked.level" "$root/Clicked/Levels/Room.level"
+Invoke-Aqua click -Game "$root/Clicked" -Commands 'playtest record Click' -Clicks '-|-|-|box:700,330,700,330|-|-|-|-|-|-' -Frame 420 -Then 330,'playtest stop','playtest check Click'
+Assert-File "$root/click/Studio.log" 'Recorded play Click: the same'
+$places=@(Get-Content "$root/click/Game/Playtests/Click.play" | Where-Object {$_ -match '^at '} | ForEach-Object {,[float[]]($_.Substring(3) -split ' ')})
+if([Math]::Abs($places[-1][0]-$places[0][0])+[Math]::Abs($places[-1][2]-$places[0][2]) -lt 1){throw 'A click in the 3D view did not walk'}
 # The mouse draws a curve between two keys, and then the brush puts stones on a box, on the ground and nowhere else.
 Wait-Runs @((Start-Aqua curve -Game $game -Commands 'goto 0 1 0','spawn box' -Clicks "$animate|anim key 0|-|anim way|anim way 7|-|-|slide:anim handle 1|-|-|-"),
     (Start-Aqua brush -Game $game -Commands 'goto 0 .5 0','spawn box','goto 8 1 8','spawn sphere','place Sphere 0 1 0 0.4 5','place Sphere 0 1 0 6 60','select Box' -Clicks 'tools|place objects|-|-|-|slide:view|-|-|Save|-|-'))

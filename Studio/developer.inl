@@ -675,6 +675,17 @@
     }
     PartnerInput pads; // Of the other players.
     bool walkSkip = false;
+    bool clickTaken = false; // The click that closes a menu is not for the world.
+    void walkPointer(const Camera& eye) { // Each frame: the mouse in the world, for scripts that show it, as in the exported game.
+        const auto& io = ui::GetIO();
+        clickTaken = ui::IsMouseDown(0) && (clickTaken || paused || screens.menu());
+        parts->point({});
+        if (!parts->cursorShows() || paused || playWatch || screens.menu() || parts->film() || io.WantCaptureMouse)
+            return;
+        auto at = pointAt(eye, 2 * (io.MousePos.x - vx) / vw - 1, 1 - 2 * (io.MousePos.y - vy) / vh, partAspect(&*parts, vw / vh));
+        at.held = ui::IsMouseDown(0) && !clickTaken;
+        parts->point(at);
+    }
     void walkStep(float dt) { // One physics step.
         auto down = [](ImGuiKey key) { return ui::IsKeyDown(key); };
         const bool typing = ui::GetIO().WantTextInput, still = typing || parts->film() || screens.menu(), mouse = !ui::GetIO().WantCaptureMouse;
@@ -686,6 +697,8 @@
         for (size_t i = 0; i < std::size(acts); i++)
             m.keys |= uint16_t(!still && acts[i]) << i;
         m.keys |= (ui::GetIO().KeyShift ? PlayMoment::Run : 0) | (down(ImGuiKey_Space) ? PlayMoment::Hold : 0) | (std::exchange(walkJump, false) ? PlayMoment::Jump : 0) | (std::exchange(walkSkip, false) ? PlayMoment::Skip : 0);
+        if (!still)
+            m = led(m, *parts);
         if (const auto others = partnersOf(level))
             parts->partners(still || automated ? Partners{} : pads.poll(others, level.plane != Plane::None));
         if (playWatch) {

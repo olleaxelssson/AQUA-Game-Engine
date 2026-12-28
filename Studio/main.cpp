@@ -3325,6 +3325,8 @@ struct Studio : host::App {
         if (!walker)
             orbit();
         auto shownCamera = walker ? lookStep ? past.eye : walkCamera() : camera;
+        if (walker && parts)
+            walkPointer(shownCamera);
         const bool sideways = !walker && flatLook && level.plane == Plane::None;
         if (sideways)
             shownCamera.nearPlane = .1f, shownCamera.farPlane = 2 * sideAway;
