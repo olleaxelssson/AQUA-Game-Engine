@@ -114,6 +114,17 @@ struct Game { // A floor, the player at the start, and the objects, which begin 
     }
 };
 void moves() {
+    { // A camera from above, to the side: W goes away from it, also when the mouse turns.
+        auto eye = spot("Eye", {-10, 12, -10}, {part("Camera")});
+        eye.transform.rotation = {-.955f, -pi / 6, 0};
+        Game g({rules({part("WalkAlongCameraComponent")}), eye});
+        g.yaw = 2, g.pitch = .4f, g.play(1);
+        g.stick.z = 1;
+        for (int i = 0; i < 200; i++)
+            g.yaw += .02f, g.play(2);
+        CHECK(g.feet().z > 7 && std::abs(g.feet().x - g.feet().z) < .3f);
+        CHECK(std::abs(g.yaw - pi / 4) < .01f && std::abs(g.pitch) < .01f);
+    }
     {
         Game g({rules({part("CrouchComponent")}), thing("Roof", {0, 1.6f, 10}, {10, .4f, 6}, Body::Fixed)});
         g.stick.z = 1, g.play(400);

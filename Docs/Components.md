@@ -259,6 +259,7 @@ A level can have 32,768 objects. A large world is one level that loads others ar
 | MeleeComboComponent | The player hits what is near and ahead. Every third hit counts twice | `damage`, `reach`, `angle`, `every`, `behind`, `combo` |
 | LockOnCameraComponent | The right mouse button holds the view on an enemy | `reach`, `speed` |
 | CameraZoomComponent | The view comes nearer with the right mouse button | `times`, `seconds` |
+| WalkAlongCameraComponent | The player goes along the view of the **Camera** component, and the mouse does not turn: for a fixed camera, or one from above that follows the player | |
 | StatusEffectComponent | Poison, fire, ice or healing that stays for some time | `seconds`, `damage`, `speed`, `text` |
 | KnockbackComponent | Hits push this object, or the player, away | `push`, `up`, `seconds` |
 | HitFlashComponent | Lights up when something hurts it | `red`, `green`, `blue`, `seconds` |
