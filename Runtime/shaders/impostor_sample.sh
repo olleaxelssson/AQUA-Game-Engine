@@ -46,7 +46,14 @@ Far impostor(vec4 grid,vec3 p,vec3 toward){
         addFrame(s,cell+(share.x>=max(share.y,share.z)?vec2_splat(0.0):share.y>=share.z?side:vec2_splat(1.0)),1.0,p,ray,lod);
     else {
         addFrame(s,cell,share.x,p,ray,lod);
+#ifdef COVER_ONLY
+        // Remaining samples are at most opaque. Leave room for rounding.
+        if(s.base.a+share.y+share.z<0.499) discard;
+#endif
         addFrame(s,cell+side,share.y,p,ray,lod);
+#ifdef COVER_ONLY
+        if(s.base.a+share.z<0.499) discard;
+#endif
         addFrame(s,cell+vec2(1.0,1.0),share.z,p,ray,lod);
     }
     if(s.base.a<0.5) discard;
