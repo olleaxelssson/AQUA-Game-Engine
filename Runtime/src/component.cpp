@@ -1903,6 +1903,9 @@ struct Components::Data {
     std::vector<Mark> marks;
     std::vector<Control> markParts;
     std::array<float, 2> turned{};
+    std::optional<Pointer> pointer;
+    bool cursor = false;
+    Vec3 going{};
     float zoom = 1, aspect = 16 / 9.f;
     std::optional<Camera> camera; // Of the last picture.
     std::optional<size_t> lens;   // The object whose Camera has the view.
@@ -2369,7 +2372,7 @@ void Components::step(float dt, const Character* walker) {
     auto& d = *data;
     d.air.lastRain = std::exchange(d.air.rain, 0.f), d.air.lastSnow = std::exchange(d.air.snow, 0.f);
     d.air.clouds = d.air.flash = 0, d.air.walls = 1, d.air.doppler = 0, d.air.seconds += dt, d.steps++, d.minds->now += dt;
-    d.rumble = {}, d.boost = {1, 1, 1, 1}, d.carry = {}, d.shake = 0, d.last = dt, d.safe = false, d.zoom = 1;
+    d.cursor = false, d.going = {}, d.rumble = {}, d.boost = {1, 1, 1, 1}, d.carry = {}, d.shake = 0, d.last = dt, d.safe = false, d.zoom = 1;
     d.rode = std::exchange(d.ride, {}), d.crouch.reset();
     d.concealed = std::exchange(d.conceal, 1.f), d.slowing = d.exposure = d.colorful = d.contrast = 1, d.fog = d.warmth = d.corners = 0;
     d.claimed = std::exchange(d.claims, {});
@@ -2818,6 +2821,18 @@ void Components::steer(Vec3 way, Vec3 look) {
         data->aim = unit(way, {1, 0, 0});
 }
 Vec3 Components::way() const { return data->way; }
+void Components::cursor() { data->cursor = true; }
+bool Components::cursorShows() const { return data->cursor; }
+void Components::point(const std::optional<Pointer>& pointer) { data->pointer = pointer; }
+const std::optional<Pointer>& Components::pointer() const { return data->pointer; }
+void Components::go(Vec3 way) { data->going = way; }
+Vec3 Components::going() const { return data->going; }
+Pointer pointAt(const Camera& c, float x, float y, float aspect) {
+    const Vec3 ahead = unit(c.target - c.eye), right = unit(cross(c.up, ahead)), up = cross(ahead, right);
+    const float high = c.ortho > 0 ? c.ortho / 2 : std::tan(c.fov * pi / 360);
+    const Vec3 beside = right * (x * high * aspect) + up * (y * high);
+    return c.ortho > 0 ? Pointer{c.eye + beside, ahead} : Pointer{c.eye, unit(ahead + beside)};
+}
 Vec3 Components::aim() const { return data->aim; }
 Vec3 Components::middle() const { return walker()->feet() + Vec3{0, plane() == Plane::None ? .9f : plane() == Plane::Side ? .5f : 0, 0}; }
 void Components::settle(Character& body, Vec3& velocity, Vec3& home, FlatPlayer* flat) {

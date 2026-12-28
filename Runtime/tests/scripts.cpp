@@ -8,6 +8,7 @@ static int faults = 0;
 #include "check.hpp"
 #include <engine/flat.hpp>
 #include <engine/interface.hpp>
+#include <engine/playtest.hpp>
 #include <engine/world.hpp>
 namespace {
 using Values = std::map<std::string, float>;
@@ -90,7 +91,8 @@ struct Game { // A floor, the player at the start, and the objects, which begin 
             for (size_t k = 0; k < size_t(Act::Count); k++)
                 parts->press(Act(k), keys.contains(Act(k)), "key");
             const auto ahead = heading(yaw);
-            const auto wish = (ahead * stick.z + Vec3{ahead.z, 0, -ahead.x} * stick.x) * (fast ? parts->stride().run : parts->stride().speed);
+            const auto m = led({.side = stick.x, .ahead = stick.z, .yaw = yaw}, *parts);
+            const auto wish = (ahead * m.ahead + Vec3{ahead.z, 0, -ahead.x} * m.side) * (fast ? parts->stride().run : parts->stride().speed);
             parts->steer(wish, look());
             velocity = walk(*who, velocity, wish, keys.contains(Act::Jump) && !i, dt, parts->stride());
             parts->step(dt * parts->slowed(), &*who);
@@ -124,6 +126,31 @@ void moves() {
             g.yaw += .02f, g.play(2);
         CHECK(g.feet().z > 7 && std::abs(g.feet().x - g.feet().z) < .3f);
         CHECK(std::abs(g.yaw - pi / 4) < .01f && std::abs(g.pitch) < .01f);
+    }
+    { // A click on the ground: around a wall, through one that nobody sees, and the keys stop it.
+        auto glass = thing("Glass", {0, 4, -4}, {20, 8, .2f}, Body::Fixed);
+        auto step = thing("Step", {-9, .1f, 0}, {4, .2f, 4}, Body::Fixed); // A floor that nobody sees counts.
+        glass.visible = step.visible = false;
+        auto eye = spot("Eye", {-20, 20, -20}, {part("Camera", {{"flat", 20}})});
+        eye.transform.rotation = {-.955f, -pi / 6, 0};
+        Game g({rules({part("Navigation", {{"width", 30}, {"depth", 30}}), part("ClickToWalkComponent"), part("WalkAlongCameraComponent")}), eye, thing("Wall", {0, 1, 4}, {6, 2, .4f}, Body::Fixed), glass, step});
+        const auto click = [&](Vec3 to) {
+            const auto c = *g.parts->eye();
+            const auto ahead = unit(c.target - c.eye), right = unit(cross(c.up, ahead)), up = cross(ahead, right);
+            auto p = pointAt(c, dot(to - c.eye, right) / (c.ortho / 2 * 1.5f), dot(to - c.eye, up) / (c.ortho / 2), 1.5f);
+            CHECK(length(cross(to - p.from, p.way)) < .01f);
+            p.held = true, g.parts->point(p), g.play(5), p.held = false, g.parts->point(p);
+        };
+        g.play(5);
+        CHECK(g.parts->cursorShows() && length(flat(g.feet())) < .1f);
+        click({0, 0, 7}), g.play(1000);
+        CHECK(length(flat(g.feet() - Vec3{0, 0, 7})) < .4f);
+        click({0, 0, -2}), g.play(60), g.stick.x = 1, g.play(30), g.stick = {}, g.play(60);
+        const auto there = g.feet();
+        g.play(300);
+        CHECK(length(g.feet() - there) < .05f && there.z > 3);
+        click({-9, .2f, 0}), g.play(1500);
+        CHECK(length(g.feet() - Vec3{-9, .2f, 0}) < .4f);
     }
     {
         Game g({rules({part("CrouchComponent")}), thing("Roof", {0, 1.6f, 10}, {10, .4f, 6}, Body::Fixed)});

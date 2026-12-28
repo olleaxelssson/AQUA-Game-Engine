@@ -260,6 +260,7 @@ A level can have 32,768 objects. A large world is one level that loads others ar
 | LockOnCameraComponent | The right mouse button holds the view on an enemy | `reach`, `speed` |
 | CameraZoomComponent | The view comes nearer with the right mouse button | `times`, `seconds` |
 | WalkAlongCameraComponent | The player goes along the view of the **Camera** component, and the mouse does not turn: for a fixed camera, or one from above that follows the player | |
+| ClickToWalkComponent | The player walks to the place on the ground that you click, around what is in the way. The mouse pointer shows. The keys also walk, and stop it. For a **Camera** that is fixed or from above. The level needs **Navigation** | |
 | StatusEffectComponent | Poison, fire, ice or healing that stays for some time | `seconds`, `damage`, `speed`, `text` |
 | KnockbackComponent | Hits push this object, or the player, away | `push`, `up`, `seconds` |
 | HitFlashComponent | Lights up when something hurts it | `red`, `green`, `blue`, `seconds` |

@@ -345,6 +345,7 @@ class Player : public host::App {
     bool detailed = false;            // And its page Graphics.
     bool helping = false;             // And its page with help for eyes and hands.
     const Choice* waiting = nullptr;  // For the next key.
+    bool clickTaken = false;
     bool taken = false;               // The mouse button that goes down became a key, so it is not a click.
     std::string problem;              // With the controls file.
     Vec3 home{};                      // Where the player came into the level.
@@ -1126,7 +1127,7 @@ class Player : public host::App {
         for (size_t i = 0; i < std::size(acts); i++)
             m.keys |= uint16_t(held(acts[i])) << i;
         m.keys |= (held("run") ? PlayMoment::Run : 0) | (actions.down("jump") ? PlayMoment::Hold : 0) | (jumps ? PlayMoment::Jump : 0);
-        return m;
+        return led(m, *parts);
     }
     void step(float dt) {
         if (auto* run = parts->course(); run && (run->over() || run->saves)) // courseFrame() goes on.
@@ -1776,13 +1777,14 @@ class Player : public host::App {
         if (saving.valid() && saving.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
             saved();
         wasPaused = paused;
-        if (bool lock = focused && !flatly && (!paused || photo) && !test && !screens.menu(); lock != locked)
+        if (bool lock = focused && !flatly && (!paused || photo) && !test && !screens.menu() && !(parts->cursorShows() && !photo); lock != locked)
             host::lockMouse(locked = lock);
         auto turn = mouse.moved();
         keepPhoto();
         if (photo && !menuHeld)
             photoFrame(dt, turn, float(wheel), actions.pressed("attack") || actions.pressed("accept"), actions.pressed("use"));
         menuHeld = photo && pointer.buttons[host::MouseButton::Left] && menuHeld;
+        clickTaken = pointer.buttons[host::MouseButton::Left] && (clickTaken || paused || screens.menu()); // The click that closes a menu is not for the world.
         if (ready && (!paused || match) && !joining) {
             if (!parts->film() && !screens.menu() && !paused) {
                 if (locked && !automated) // A test must not feel the real mouse.
@@ -1797,8 +1799,16 @@ class Player : public host::App {
                 matchSteps(steps);
             } else if (film)
                 followFilm(partAspect(&*parts, float(width) / height));
-            else
+            else {
+                parts->point({});
+                if (parts->cursorShows() && !paused && !screens.menu() && !parts->film() && width && height) {
+                    const float aspect = partAspect(&*parts, float(width) / height);
+                    auto at = pointAt(*parts->view(&*body, yaw, pitch, settings.view, aspect), 2.f * pointer.x / width - 1, 1 - 2.f * pointer.y / height, aspect);
+                    at.held = pointer.buttons[host::MouseButton::Left] && !clickTaken;
+                    parts->point(at);
+                }
                 clock.advance(dt * parts->slowed(), [&] { step(float(clock.step)); });
+            }
             unsaved += dt;
             followSliders();
             if (!match && !film) { // A recording ends where the level does.

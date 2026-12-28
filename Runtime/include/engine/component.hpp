@@ -28,6 +28,11 @@ struct Partner { // What another player does with a controller or with the keys,
 };
 using Partners = std::array<Partner, 3>; // The second player and up to the fourth.
 constexpr size_t player = SIZE_MAX; // "other" in touch(), for the Character given to Components::step.
+struct Pointer { // The mouse in the world: from the camera through the place in the picture.
+    Vec3 from, way;
+    bool held = false; // The left button.
+};
+Pointer pointAt(const Camera& camera, float x, float y, float aspect); // x and y: -1 to 1, to the right and up.
 struct Pane { // Of the picture, in pixels.
     uint16_t x, y, w, h;
 };
@@ -676,6 +681,13 @@ class Components {
     void shake(float meters);       // In this step only: the camera shakes. The strongest call wins.
     // Where the player wants to go and looks. For the program that reads the keys, before each step, with press().
     void steer(Vec3 way, Vec3 look);
+    // For a game where you click on things. cursor(): in this step only, the mouse pointer shows and does not turn the view.
+    void cursor();
+    bool cursorShows() const;                              // Of the last step, for the program that has the mouse.
+    void point(const std::optional<Pointer>& pointer);     // For that program, before each step.
+    const std::optional<Pointer>& pointer() const;         // Nothing while the pointer does not show or is for a menu.
+    void go(Vec3 way);  // The player walks this way in the next step, unless a key says another one. Length 1: at full speed.
+    Vec3 going() const; // What go() asked in the last step. See led().
     Vec3 way() const; // In meters per second. Zero when no key is down.
     Vec3 aim() const; // Length 1. In 2D, where the player went last.
     Vec3 middle() const;            // Of the player. Only when there is a walker().

@@ -14,6 +14,7 @@ struct PlayMoment { // What the player does in one step.
     uint16_t keys = 0;
     bool operator==(const PlayMoment&) const = default;
 };
+PlayMoment led(PlayMoment moment, const Components& parts); // With the way of Components::go when no key says one. As keys, so that a record has it too.
 struct PlayPerson { // Who walks in a level that plays.
     Physics& sim;
     Components& parts;
