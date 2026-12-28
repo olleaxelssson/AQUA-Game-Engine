@@ -425,7 +425,7 @@ struct Teller : Behaviour { // Runs a Story.
         }
         if (!before.empty())
             // Lower than the others: a menu begins at the upper button.
-            shown.push_back(part("Button", "Earlier", with(at(top + words + 14 + 44 * float(rows.size()), 28), {{"width", 110}, {"x", -375}, {"size", 18}})));
+            shown.push_back(part("Button", "Earlier", with(at(top + words + 14 + 44 * float(rows.size()), 28), {{"width", 110}, {"x", side ? side - 365 : -375}, {"size", 18}})));
         shown[first].begins = true;
         for (size_t k = 0; k < rows.size(); k++)
             if (!rows[k].second)

@@ -1182,6 +1182,14 @@ static void stories() {
         later.play(2, {.along = 1});
         later.play(3, {.accept = true});
         CHECK(says(later, "It is mine."))
+        auto faced = talk; // The button for the last lines is beside the picture.
+        faced.objects[1].components.push_back({"Portrait", {}, "ada.png"});
+        Page beside(faced, page.parts.kept());
+        beside.parts.send(7, true), beside.play(3), beside.play(3, {.accept = true});
+        const auto face = *std::ranges::find(beside.shapes, "ada.png", &ScreenShape::text);
+        const auto all = beside.view.places();
+        const auto button = std::ranges::find_if(all, [](auto& p) { return p.control->settings.text == "Earlier"; });
+        CHECK(button != all.end() && button->x >= face.x + face.w)
         for (auto& [object, c] : later.parts.controls())
             if (c->settings.text == "Earlier")
                 c->clicks++;
