@@ -75,6 +75,8 @@ struct GeometrySample {
     uint16_t counts = UINT16_MAX;
     uint32_t candidates = 0, duplicates = 0, lists = 0;
     uint64_t skinBytes = 0; // Cumulative buffer uploads on this Lighting instance.
+    bool reusedPlants = false;
+    double validationMs = 0;
     double gatherMs = 0, pickMs = 0, renderMs = 0; // Inclusive. pick is inside gather.
 };
 struct Stats {

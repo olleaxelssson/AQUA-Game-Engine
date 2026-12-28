@@ -1007,6 +1007,8 @@ class Lighting {
     int textureSize(const std::string& key) const; // The size in use of such an image, or 0.
     // Draw only the first N plants of each terrain, in saved order, including their shadows.
     void plantLimit(size_t count);
+    // Opt in for a single camera. Call cut() after a renderer reset or a camera cut.
+    void reusePlants(bool enabled);
     // The graphics card chooses what to draw of fields with this many plants or more, where it can. SIZE_MAX: never.
     void plantsOnCard(size_t from = 2000);
     void grass(GrassSettings settings, float seconds, bool wind);

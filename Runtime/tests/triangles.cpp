@@ -64,6 +64,7 @@ static void report(const GeometrySample& s) {
     print("total lists nonempty candidates selectedColor overflow cpuDuplicates skinBytes", total, s.lists,
           std::count_if(counts.begin(), counts.begin() + s.lists, [](auto n) { return n != 0; }),
           s.candidates, selected, overflow, s.duplicates, s.skinBytes);
+    print("plants validation ms", s.reusedPlants, s.validationMs);
     print("gather pick render ms", s.gatherMs, s.pickMs, s.renderMs);
     CHECK(!overflow);
 }
@@ -95,6 +96,7 @@ int main(int argc, char** argv) {
             return light.render(level, poses, camera, w, h, post, 0, target.buffer.idx, 0, 0, measure ? &sample : nullptr);
         };
         auto set = [&](bool trial) {
+            light.reusePlants(trial && mode == "plants");
             measure = trial && mode == "sample";
             light.plantsOnCard(trial && mode == "cpu" ? SIZE_MAX : 2000);
         };

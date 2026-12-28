@@ -714,6 +714,33 @@ struct Lighting::Data : Kept {
     bgfx::DynamicVertexBufferHandle cardPicked = BGFX_INVALID_HANDLE;
     bgfx::IndirectBufferHandle cardOrders = BGFX_INVALID_HANDLE;
     uint32_t cardRoom = 0;
+    // Compare the data consumed by the GPU. Never keep pointers into a gathered scene,
+    // or assume that a reused handle identifies the same allocation.
+    struct Inputs {
+        std::string bytes;
+        void add(const auto& v) {
+            static_assert(std::is_trivially_copyable_v<std::remove_cvref_t<decltype(v)>>);
+            bytes.append(reinterpret_cast<const char*>(&v), sizeof(v));
+        }
+        void sequence(const auto& v) {
+            add(v.size());
+            if (!v.empty())
+                bytes.append(reinterpret_cast<const char*>(v.data()), v.size() * sizeof(v[0]));
+        }
+        bool replace(Inputs& next) {
+            const bool hit = !bytes.empty() && bytes == next.bytes;
+            bytes.swap(next.bytes);
+            next.bytes.clear();
+            return hit;
+        }
+    };
+    Inputs previousPlants, scratch;
+    bool reusePlants = false;
+    uint16_t lastWidth = 0, lastHeight = 0;
+    void invalidate() {
+        previousPlants.bytes.clear();
+        scratch.bytes.clear();
+    }
     void pickPlants(uint16_t view) {
         if (cardJobs.empty())
             return;
@@ -721,6 +748,7 @@ struct Lighting::Data : Kept {
         for (auto& l : cardLists)
             l.first = all, all += l.room;
         if (all > cardRoom) {
+            invalidate();
             if (bgfx::isValid(cardPicked))
                 bgfx::destroy(cardPicked);
             bgfx::VertexLayout five;
@@ -746,6 +774,36 @@ struct Lighting::Data : Kept {
             orders[4 * i + 6] = float(l.room);
             slots[2 * i] = float(l.first), slots[2 * i + 1] = float(l.room);
         }
+        if (reusePlants && !current && !plain) {
+            const auto start = sample ? Clock::now() : Clock::time_point{};
+            auto& key = scratch;
+            key.bytes.clear();
+            key.add(uploads);
+            key.sequence(orders);
+            key.sequence(slots);
+            key.add(cardJobs.size());
+            for (auto& j : cardJobs) {
+                key.add(j.roots.idx);
+                key.add(j.count);
+                key.add(j.numbers);
+            }
+            for (auto& l : cardLists) {
+                key.add(l.target);
+                key.sequence(*l.look.model);
+                key.add(l.look.level);
+                key.add(l.look.fading);
+                key.add(l.look.impostor != nullptr);
+            }
+            const bool samePlants = previousPlants.replace(key);
+            if (sample)
+                sample->validationMs += elapsed(start);
+            if (samePlants) {
+                if (sample)
+                    sample->reusedPlants = true;
+                return;
+            }
+        } else
+            invalidate();
         auto each = [&](bool empty) {
             orders[0] = empty;
             bgfx::setBuffer(0, cardCounts, bgfx::Access::ReadWrite), bgfx::setBuffer(1, cardOrders, bgfx::Access::Write);
@@ -2178,7 +2236,7 @@ struct Lighting::Data : Kept {
                 sights.push_back({size_t(&square - ground.squares.data()), bx::length(bx::sub(middle, eye)), radius, inView, {inSun[0], inSun[1], inSun[2]}, std::move(lampsNear)});
         }
         const auto startPick = sample ? Clock::now() : Clock::time_point{};
-        const bool onCard = far && ground.roots.size() >= cardFrom && bgfx::isValid(ground.toCard()) && pickOnCard(level, pose, ground, parts, reach, sights, eye, camera, suns, receivers, choose, lens);
+        const bool onCard = far && ground.roots.size() >= cardFrom && bgfx::isValid(ground.toCard(uploads)) && pickOnCard(level, pose, ground, parts, reach, sights, eye, camera, suns, receivers, choose, lens);
         if (sample)
             sample->pickMs += elapsed(startPick);
         for (auto& [index, away_, radius_, seen_, inSun, lampsNear] : sights) {
@@ -2483,8 +2541,9 @@ struct Lighting::Data : Kept {
         };
         std::array<std::pair<float, float>, Terrain::mostKinds> sizes; // The smallest and the largest plant of each kind.
         bgfx::VertexBufferHandle card = BGFX_INVALID_HANDLE; // The roots, for cs_plants.sc.
-        bgfx::VertexBufferHandle toCard() {
+        bgfx::VertexBufferHandle toCard(uint64_t& generation) {
             if (!bgfx::isValid(card)) {
+                generation++;
                 auto* memory = bgfx::alloc(uint32_t(roots.size() * 12 * sizeof(float)));
                 auto* out = reinterpret_cast<float*>(memory->data);
                 for (size_t s = 0; s < squares.size(); s++)
@@ -2901,6 +2960,7 @@ struct Lighting::Data : Kept {
     void choose(size_t which) {
         if (which == current)
             return;
+        invalidate();
         std::swap(kepts[current], static_cast<Kept&>(*this)); // Nothing is there yet, or an empty one.
         if (auto it = kepts.find(which); it != kepts.end())
             std::swap(it->second, static_cast<Kept&>(*this)), kepts.erase(it);
@@ -3551,6 +3611,7 @@ size_t Lighting::poll() {
     return d.meshJobs.size() + d.imageJobs.size() + d.builds();
 }
 size_t Lighting::reload(const Level& level, Jobs& jobs) {
+    data->invalidate();
     ENGINE_PROFILE("Check asset files");
     auto& d = *data;
     size_t changed = 0;
@@ -3682,6 +3743,11 @@ void Lighting::fullTextureDistance(float meters) {
         throw std::invalid_argument("Texture distance must be finite and nonnegative");
     data->textureDistance = meters;
 }
+void Lighting::reusePlants(bool enabled) {
+    if (enabled != data->reusePlants)
+        data->invalidate();
+    data->reusePlants = enabled;
+}
 void Lighting::plantsOnCard(size_t from) { data->cardFrom = bgfx::getCaps()->supported & BGFX_CAPS_COMPUTE && bgfx::getCaps()->supported & BGFX_CAPS_DRAW_INDIRECT ? from : SIZE_MAX; }
 void Lighting::plantLimit(size_t count) {
     data->plantLimit = count;
@@ -3719,6 +3785,7 @@ std::vector<MemoryUse> Lighting::memory() const {
 }
 std::map<std::string, std::string> Lighting::failures() const { return data->failed; }
 void Lighting::prepare(const Level& level, Jobs& jobs) {
+    data->invalidate();
     ENGINE_PROFILE("Prepare assets");
     request(level, jobs);
     for (auto& [key, job] : data->meshJobs)
@@ -3877,6 +3944,7 @@ Stats Lighting::draw(const Level& level, std::span<const Matrix> poses, const Ca
     if (!w || !h || first + 3 >= bgfx::getCaps()->limits.maxViews)
         throw std::invalid_argument("Invalid lighting viewport");
     data->fog[0] = 0;
+    data->invalidate();
     data->view = View::Shaded;
     data->updateGrounds(level, poses);
     data->after = false;
@@ -3892,7 +3960,7 @@ uint32_t Lighting::drawShadows(const Level& level, std::span<const Matrix> poses
         throw std::invalid_argument("Invalid transform count");
     auto& d = *data;
     uint32_t draws = 0;
-    d.pickPlants(first); // Before all that is drawn in this picture.
+    d.pickPlants(first);
     for (uint16_t c = 0; c < 3; c++) {
         auto view = uint16_t(first + c);
         bgfx::setViewName(view, c == 0 ? "Sun cascade 0" : c == 1 ? "Sun cascade 1" : "Sun cascade 2");
@@ -4889,7 +4957,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
     return stats;
 }
 void Lighting::choose(size_t which) { data->choose(which); }
-void Lighting::cut() { data->pastVP.reset(), data->pastKept = false, data->pastPoses.clear(); }
+void Lighting::cut() { data->invalidate(), data->pastVP.reset(), data->pastKept = false, data->pastPoses.clear(); }
 float balance(PostSettings& look, Color seen) {
     if (!(std::min({seen.r, seen.g, seen.b}) >= 0 && std::max({seen.r, seen.g, seen.b}) >= .02f))
         throw std::invalid_argument("Give the color of something white or grey that is not black");
@@ -5025,6 +5093,10 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
         Data& d;
         ~Sampling() { d.sample = nullptr; }
     } sampling{*data};
+    if (data->lastWidth != w || data->lastHeight != h || first != begin || data->plain)
+        data->invalidate();
+    data->lastWidth = w;
+    data->lastHeight = h;
     data->sample = sample;
     if (sample)
         *sample = {};
