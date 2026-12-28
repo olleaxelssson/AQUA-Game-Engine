@@ -61,8 +61,11 @@ std::string Story::text() const {
             out << std::format("size {:.6g} {:.6g}\n", n.wide, n.high);
         if (!n.voice.empty())
             out << "voice " << std::quoted(n.voice) << "\n";
-        for (auto& w : n.ways)
+        for (auto& w : n.ways) {
             out << "way " << w.to << " " << std::quoted(w.text) << "\n";
+            if (w.need >= 0)
+                out << std::format("if {} {:.6g} ", w.need, w.value) << std::quoted(w.number) << " " << std::quoted(w.reason) << "\n";
+        }
     }
     return out.str();
 }
@@ -100,6 +103,10 @@ Story Story::parse(const std::string& text, const std::string& file) {
             if (!(in >> w.to >> std::quoted(w.text)))
                 fail(std::format("step {} has a wrong way", out.nodes.back().id));
             out.nodes.back().ways.push_back(std::move(w));
+        } else if (word == "if" && !out.nodes.empty() && out.nodes.back().kind == Kind::Choose && !out.nodes.back().ways.empty()) {
+            auto& w = out.nodes.back().ways.back();
+            if (!(in >> w.need >> w.value >> std::quoted(w.number) >> std::quoted(w.reason)) || w.need < 0 || w.need > 2 || (w.need == 2 && (w.value < 1 || w.value > 64)))
+                fail(std::format("step {} has an answer with a wrong condition", out.nodes.back().id));
         } else
             fail("unknown word " + word);
     }
@@ -141,13 +148,63 @@ std::string storyProblem(const Story& story, const Story::Node& n, const Level& 
     switch (n.kind) {
     case Kind::Start: return n.ways[0].to ? "" : "Add the first step";
     case Kind::Say: return n.text.empty() ? "Write the words" : "";
-    case Kind::Choose: return std::any_of(n.ways.begin(), n.ways.end(), [](auto& w) { return w.text.empty(); }) ? "An answer has no words" : "";
+    case Kind::Choose:
+        for (auto& w : n.ways)
+            if (w.text.empty() || (w.need >= 0 && w.need < 2 && w.number.empty()))
+                return w.text.empty() ? "An answer has no words" : "Write the name of the number of an answer";
+        return std::ranges::all_of(n.ways, [](auto& w) { return w.need >= 0; }) ? "One answer must always be there" : "";
     case Kind::Goal: return object();
     case Kind::Object: return n.mode == 3 && n.text.empty() ? "Write the name of the clip" : object();
     case Kind::Check:
     case Kind::Change: return !Story::channel(n) && n.text.empty() ? "Write the name of the number" : "";
     default: return "";
     }
+}
+std::vector<std::string> unreachable(const Story& story, const std::set<std::string>& elsewhere) {
+    std::map<std::string, size_t> known; // The numbers that only this story changes.
+    for (auto& n : story.nodes)
+        if (n.kind == Kind::Change && n.mode < 2 && !elsewhere.contains(n.text))
+            known.emplace(n.text, known.size());
+    using State = std::pair<int, std::vector<float>>;
+    const auto can = [&](const State& s, int mode, float value, const std::string& number, bool yes) {
+        const auto it = mode == 2 ? known.end() : known.find(number);
+        return it == known.end() || ((s.second[it->second] >= value) == (mode == 0)) == yes;
+    };
+    std::set<State> seen;
+    std::vector<State> next;
+    std::set<std::pair<int, size_t>> taken;
+    std::set<int> reached;
+    const int first = std::ranges::find(story.nodes, Kind::Start, &Story::Node::kind)->ways[0].to;
+    const auto visit = [&](int to, std::vector<float> numbers) {
+        if (State s{to ? to : first, std::move(numbers)}; s.first && seen.insert(s).second)
+            next.push_back(std::move(s));
+    };
+    visit(first, std::vector<float>(known.size()));
+    while (!next.empty()) {
+        if (seen.size() > 100'000)
+            return {"This story has too many ways to go through all of them"};
+        const auto s = std::move(next.back());
+        next.pop_back(), reached.insert(s.first);
+        auto& n = *story.find(s.first);
+        auto numbers = s.second;
+        if (n.kind == Kind::Change && n.mode < 2)
+            if (auto it = known.find(n.text); it != known.end()) // Not without an end when a story adds each time.
+                numbers[it->second] = std::clamp(n.value + (n.mode ? numbers[it->second] : 0), -100.f, 100.f);
+        for (size_t k = 0; k < n.ways.size(); k++) {
+            auto& w = n.ways[k];
+            if (n.kind == Kind::Check ? can(s, n.mode, n.value, n.text, k == 0) : w.need < 0 || can(s, w.need, w.value, w.number, true))
+                taken.emplace(n.id, k), visit(w.to, numbers);
+        }
+    }
+    std::vector<std::string> out;
+    for (auto& n : story.nodes)
+        if (n.kind != Kind::Start && !Story::silent(n.kind) && !reached.contains(n.id))
+            out.push_back(std::format("nobody gets to step {}{}", n.id, n.text.empty() ? "" : ": " + n.text));
+        else if (n.kind == Kind::Choose)
+            for (size_t k = 0; k < n.ways.size(); k++)
+                if (!taken.contains({n.id, k}))
+                    out.push_back(std::format("nobody can give the answer \"{}\" of step {}", n.ways[k].text, n.id));
+    return out;
 }
 namespace {
 struct Portrait : Behaviour { // Teller::talk reads it from the object.
@@ -166,6 +223,9 @@ struct Teller : Behaviour { // Runs a Story.
     std::vector<Control> shown;   // Its part of the screen.
     size_t first = 0;             // Of the buttons in it.
     std::optional<size_t> voice;  // The object that speaks.
+    std::vector<int> open;        // For each answer on the screen, its place in the step.
+    std::vector<std::string> before; // The last lines, for the player who wants to read them again.
+    bool reading = false;
     explicit Teller(const Component& c) : channel(int(c.values.at("channel"))), once(c.values.at("once") > 0) {
         if (c.file.empty())
             throw std::runtime_error("Choose the .story file, or make one in Tools > Story.");
@@ -192,8 +252,13 @@ struct Teller : Behaviour { // Runs a Story.
         case Kind::Choose:
             left += dt; // How long these words are there.
             for (size_t k = first; k < shown.size(); k++)
-                if (shown[k].clicks)
-                    return go(n->ways[k - first].to);
+                if (shown[k].clicks && k - first < open.size())
+                    return leave(*n, open[k - first]);
+                else if (shown[k].clicks) {
+                    reading = !reading, shown.clear(), talk(*n);
+                    shown[first].begins = false, shown[first + open.size()].begins = true;
+                    return;
+                }
             break;
         case Kind::Goal: {
             auto* walker = world->walker();
@@ -219,6 +284,18 @@ struct Teller : Behaviour { // Runs a Story.
         default: break;
         }
     }
+    std::string used(const Story::Way& w) const { return name + " said " + w.text; }
+    void leave(const Story::Node& n, int way) { // way: -1 when no answer can be given.
+        const auto words = world->say(n.text);
+        if (!words.empty())
+            before.push_back(n.object.empty() ? words : world->say(n.object) + ": " + words);
+        if (n.kind == Kind::Choose && way >= 0)
+            before.push_back("> " + world->say(n.ways[size_t(way)].text)), world->keep(used(n.ways[size_t(way)]), 1);
+        if (before.size() > 30)
+            before.erase(before.begin(), before.end() - 30);
+        reading = false;
+        go(way < 0 ? 0 : n.ways[size_t(way)].to);
+    }
     void go(int to) { // Does each step until one that waits.
         for (int steps = 0;; steps++) {
             now = to, shown.clear();
@@ -231,13 +308,11 @@ struct Teller : Behaviour { // Runs a Story.
                 return;
             if (steps == 1000)
                 throw std::runtime_error("the story goes round without a step that waits");
-            to = n->ways[n->kind == Kind::Check && !holds(*n)].to;
+            to = n->ways[n->kind == Kind::Check && !holds(n->mode, n->value, n->text)].to;
         }
     }
-    bool holds(const Story::Node& n) const {
-        if (n.mode == 2)
-            return world->on(int(n.value));
-        return (world->kept(n.text) >= n.value) == (n.mode == 0);
+    bool holds(int mode, float value, const std::string& number) const {
+        return mode == 2 ? world->on(int(value)) : (world->kept(number) >= value) == (mode == 0);
     }
     bool enter(const Story::Node& n) { // True: it waits.
         switch (n.kind) {
@@ -290,7 +365,7 @@ struct Teller : Behaviour { // Runs a Story.
     }
     void talk(const Story::Node& n) {
         const auto text = readMarks(world->say(n.text)); // For the room that it needs. The screen translates.
-        if (!n.voice.empty()) {
+        if (!n.voice.empty() && !voice) {
             for (auto i : world->find(n.voice))
                 if (!voice && !world->object(i).sound.file.empty())
                     world->play(*(voice = i), 1, left); // left: after a load, the voice goes on.
@@ -304,12 +379,25 @@ struct Teller : Behaviour { // Runs a Story.
                     face = c->file;
         const float side = face.empty() ? 0.f : 128.f; // Of the picture, with the words beside it.
         const size_t most = face.empty() ? 74 : 62;    // Letters of a line.
-        int lines = text.empty() ? 0 : 1;
-        for (size_t i = 0, along = 0; i < text.size(); i++)
-            if (text[i] == '\n' || (begins(text[i]) && ++along > most))
-                lines++, along = 0;
-        const bool asks = n.kind == Kind::Choose;
-        const float words = 30.f * float(lines), top = n.object.empty() ? 14.f : 46.f, buttons = asks ? 44.f * float(n.ways.size()) : 44.f, high = std::max(top + words + buttons + 20, side + 24);
+        const auto linesOf = [](const std::string& s, size_t wide) {
+            int lines = s.empty() ? 0 : 1;
+            for (size_t i = 0, along = 0; i < s.size(); i++)
+                if (s[i] == '\n' || (begins(s[i]) && ++along > wide))
+                    lines++, along = 0;
+            return lines;
+        };
+        const int lines = linesOf(text, most);
+        std::vector<std::pair<const Story::Way*, bool>> rows; // And whether it can be chosen.
+        open.clear();
+        if (n.kind == Kind::Choose)
+            for (auto& w : n.ways)
+                if (const bool can = w.need < 0 || holds(w.need, w.value, w.number); can || !w.reason.empty()) {
+                    rows.emplace_back(&w, can);
+                    if (can)
+                        open.push_back(int(&w - n.ways.data()));
+                }
+        const bool asks = !open.empty();
+        const float words = 30.f * float(lines), top = n.object.empty() ? 14.f : 46.f, buttons = 44.f * float(rows.size() + !asks) + (asks && !before.empty() ? 34.f : 0.f), high = std::max(top + words + buttons + 20, side + 24);
         // In units of a 1280 x 720 screen. from: under the upper edge of the box.
         auto at = [&](float from, float h) { return std::map<std::string, float>{{"anchor_y", 1}, {"y", from + h - high - 24}, {"x", side ? side / 2 + 8 : 0}, {"width", side ? 844 - side : 860}, {"height", h}}; };
         auto with = [](std::map<std::string, float> a, std::map<std::string, float> b) { return b.merge(a), b; };
@@ -323,12 +411,38 @@ struct Teller : Behaviour { // Runs a Story.
             shown.push_back(part("Text", n.object, with(at(12, 30), {{"size", 24}, {"red", .46f}, {"green", .93f}, {"blue", .85f}})));
         if (lines)
             shown.push_back(part("Text", n.text, with(at(top, words), {{"size", 24}})));
+        const auto row = [&](size_t k) { return at(top + words + 10 + 44 * float(k), 38); };
         first = shown.size();
-        if (asks)
-            for (size_t k = 0; k < n.ways.size(); k++)
-                shown.push_back(part("Button", n.ways[k].text, with(at(top + words + 10 + 44 * float(k), 38), {{"size", 22}})));
-        else
-            shown.push_back(part("Button", "Continue", with(at(top + words + 10, 38), {{"width", 150}, {"x", 355}, {"size", 20}})));
+        for (size_t k = 0; k < rows.size(); k++)
+            if (rows[k].second) {
+                shown.push_back(part("Button", rows[k].first->text, with(row(k), {{"size", 22}})));
+                if (world->kept(used(*rows[k].first)) > 0) // Said before.
+                    shown.back().settings.values["red"] = .17f, shown.back().settings.values["green"] = .2f, shown.back().settings.values["blue"] = .25f;
+            }
+        if (!asks) {
+            open.push_back(n.kind == Kind::Choose ? -1 : 0);
+            shown.push_back(part("Button", "Continue", with(row(rows.size()), {{"width", 150}, {"x", 355}, {"size", 20}})));
+        }
+        if (!before.empty())
+            // Lower than the others: a menu begins at the upper button.
+            shown.push_back(part("Button", "Earlier", with(at(top + words + 14 + 44 * float(rows.size()), 28), {{"width", 110}, {"x", -375}, {"size", 18}})));
+        shown[first].begins = true;
+        for (size_t k = 0; k < rows.size(); k++)
+            if (!rows[k].second)
+                shown.push_back(part("Text", world->say(rows[k].first->text) + " (" + world->say(rows[k].first->reason) + ")", with(row(k), {{"size", 22}, {"align", 1}, {"red", .64f}, {"green", .66f}, {"blue", .7f}})));
+        if (reading) { // The last lines that have room above the box.
+            std::string all;
+            int high_ = 0;
+            for (size_t k = before.size(); k-- > 0;) {
+                const int more = linesOf(readMarks(before[k]), 80);
+                if (float(high_ + more) * 26 > 720 - high - 120)
+                    break;
+                all = before[k] + (all.empty() ? "" : "\n") + all, high_ += more;
+            }
+            const float tall = 26.f * float(high_);
+            shown.push_back(part("Image", "", with(at(-tall - 32, tall + 20), {{"x", 0}, {"width", 900}, {"red", .05f}, {"green", .07f}, {"blue", .1f}, {"opacity", .9f}, {"corner", 12}})));
+            shown.push_back(part("Text", all, with(at(-tall - 22, tall), {{"x", 0}, {"width", 860}, {"size", 20}, {"red", .75f}, {"green", .78f}, {"blue", .82f}})));
+        }
     }
     std::vector<Control*> screen() override {
         std::vector<Control*> out;

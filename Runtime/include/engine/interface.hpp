@@ -17,6 +17,7 @@ struct Control {
     float value = 0;    // Of a Slider. 1: a Toggle that is on.
     int clicks = 0;     // That the component has not handled yet.
     bool changed = false;
+    bool begins = false; // The menu goes to this one, once. For a loose one that is new in the place of another.
     // Canvas: open is by its key or from the start, powered is by its channel, and closed hides it until that goes off.
     bool open = false, powered = false, closed = false;
     float seen = 0; // Of a Canvas with fade: how much of it shows now.

@@ -42,7 +42,8 @@ struct Code : Behaviour {
             return void(open = false);
         if (!world->use(Act::Use, open ? "Close" : "Read", far))
             return;
-        open = !open;
+        if (open = !open; open)
+            world->keep("read " + world->object(self).name, 1);
         if (!sent && channel)
             world->send(channel, sent = true);
     }
@@ -54,7 +55,7 @@ struct Code : Behaviour {
     }
 };
 Script script({.name = "NoteComponent",
-               .help = "A letter, a book or a sign that the player reads with E. Text: the title | the first lines | more",
+               .help = "A letter, a book or a sign that the player reads with E. Text: the title | the first lines | more. It sets the kept number read and its name, such as read Letter, to 1",
                .fields = {{"reach", 2.5f, .1f, 100, false, "Meters"},
                           {"channel", 0, 0, 64, true, "On from the first reading. 0: none"}},
                .make = makeBehaviour<Code>,

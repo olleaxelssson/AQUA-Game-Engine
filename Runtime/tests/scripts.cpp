@@ -468,7 +468,7 @@ void worlds() {
         g.play(10);
         CHECK((g.shows("Hello there") || g.shows("Nice day")) && g.shows("Jump") && g.shows("NE") && !g.shows("old mill") && !g.shows("Rich"));
         g.press(Act::Use);
-        CHECK(g.shows("old mill") && g.parts->on(4));
+        CHECK(g.shows("old mill") && g.parts->on(4) && g.parts->kept("read Letter") == 1);
         g.press(Act::Use);
         CHECK(!g.shows("old mill"));
         g.parts->keep("coins", 10), g.press(Act::Jump);

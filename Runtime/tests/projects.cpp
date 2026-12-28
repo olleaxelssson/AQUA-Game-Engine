@@ -176,6 +176,19 @@ static void checks() {
     for (auto& x : found)
         std::cerr << x.file << " " << x.object << ": " << x.text << "\n";
     CHECK(found.empty())
+    { // Stories: an answer that nobody can give, and two people of one name with two stories.
+        const auto story = [&](const char* name, const char* number) {
+            write(root / name, std::string("story 1\nnode 1 start 0 0 0 0 \"\" \"\"\nway 2 \"\"\nnode 2 choose 0 0 0 0 \"\" \"\"\nway 3 \"Yes\"\nway 0 \"No\"\nif 0 5 \"trust\" \"\"\nnode 3 change 0 0 0 1 \"\" \"") + number + "\"\nway 0 \"\"\n");
+            return (root / name).string();
+        };
+        auto a = next, b = next;
+        a.objects.push_back(thing("Ada", {{"Story", {}, story("a.story", "trust")}})), b.objects.push_back(thing("Ada", {{"Story", {}, story("b.story", "luck")}}));
+        a.save(root / "Levels/A.level"), b.save(root / "Levels/B.level");
+        found = checkProject(p, false);
+        CHECK(found.size() == 2 && found[0].serious && found[0].object == "Ada" && has(found[0].text, "A.level") && !found[1].serious && found[1].file == "a.story" && has(found[1].text, "\"No\""))
+        for (auto* gone : {"Levels/A.level", "Levels/B.level", "a.story", "b.story"})
+            fs::remove(root / gone);
+    }
     // Five faults, and all are in the list.
     l.objects[0].material.texture = (root / "gone.png").string();
     l.objects[3].components[0].text = "Nobody";

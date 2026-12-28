@@ -1143,6 +1143,55 @@ static void stories() {
         const auto face = *std::ranges::find(page.shapes, "mira.png", &ScreenShape::text), words = *std::ranges::find(page.shapes, "Hello", &ScreenShape::text);
         CHECK(face.kind == ScreenShape::Kind::Picture && face.w == 128 && face.h == 128 && face.x >= 190 && face.x + face.w < words.x && words.x + words.w <= 1090 && face.y + face.h <= 720)
     }
+    { // Answers with a condition, those that were used, and the last lines.
+        const std::string text = "story 1\nnode 1 start 0 0 0 0 \"\" \"\"\nway 5 \"\"\nnode 5 check 0 0 1 0 \"\" \"trust Ada\"\nway 6 \"\"\nway 2 \"\"\n"
+                                 "node 6 say 0 0 0 0 \"Ada\" \"You again.\"\nway 2 \"\"\n"
+                                 "node 2 choose 0 0 0 0 \"Ada\" \"Well?\"\nway 3 \"Go away.\"\nway 4 \"The letter?\"\nif 0 1 \"read Letter\" \"\"\nway 0 \"Your secret?\"\nif 0 2 \"trust Ada\" \"no trust\"\n"
+                                 "node 3 change 0 0 1 -1 \"\" \"trust Ada\"\nway 0 \"\"\nnode 4 say 0 0 0 0 \"Ada\" \"It is mine.\"\nway 2 \"\"\n";
+        const auto ada = Story::parse(text);
+        CHECK(ada.text() == text && ada.find(2)->ways[1].number == "read Letter" && ada.find(2)->ways[2].reason == "no trust" && storyProblem(ada, *ada.find(2), l).empty())
+        CHECK(unreachable(ada) == std::vector<std::string>{"nobody can give the answer \"Your secret?\" of step 2"} && unreachable(ada, {"trust Ada"}).empty())
+        auto kind = ada;
+        kind.find(3)->value = 1; // It adds up when the player comes again.
+        CHECK(unreachable(kind) == std::vector<std::string>{"nobody gets to step 6: You again."})
+        kind.find(2)->ways[0].need = 2;
+        CHECK(!storyProblem(kind, *kind.find(2), l).empty())
+        CHECK(rejects([&] { Story::parse(text + "if 0 1 \"x\" \"\"\n"); }) && rejects([&] { Story::parse("story 1\nnode 1 start 0 0 0 0 \"\" \"\"\nway 2 \"\"\nnode 2 choose 0 0 0 0 \"\" \"\"\nway 0 \"a\"\nif 3 1 \"x\" \"\"\n"); }))
+        const auto file = fs::absolute("feature-ada.story").string();
+        ada.save(file);
+        Level talk{.objects = {flatFloor(40), holder("Ada", {{"Story", {{"once", 0}, {"channel", 7}}, file}})}};
+        Page page(talk);
+        page.parts.send(7, true), page.play(3);
+        CHECK(says(page, "Well?") && says(page, "Go away.") && !says(page, "The letter?") && says(page, "Your secret? (no trust)") && !says(page, "Earlier"))
+        page.play(3, {.accept = true}), page.parts.send(7, false), page.play(3);
+        CHECK(!page.view.menu() && page.parts.kept("trust Ada") == -1)
+        page.parts.keep("read Letter", 1);
+        Page later(talk, page.parts.kept()); // A saved game.
+        later.parts.send(7, true), later.play(3);
+        CHECK(says(later, "You again."))
+        later.play(3, {.accept = true});
+        CHECK(says(later, "The letter?") && says(later, "Earlier"))
+        const auto shades = [&] {
+            std::vector<float> out;
+            for (auto& p : later.view.places())
+                if (p.control->settings.type == "Button" && p.control->settings.text != "Earlier")
+                    out.push_back(p.control->of("red"));
+            return out;
+        }();
+        CHECK(shades.size() == 2 && shades[0] != shades[1]) // One was given before.
+        later.play(2, {.along = 1});
+        later.play(3, {.accept = true});
+        CHECK(says(later, "It is mine."))
+        for (auto& [object, c] : later.parts.controls())
+            if (c->settings.text == "Earlier")
+                c->clicks++;
+        later.play(3);
+        CHECK(later.view.focused() != SIZE_MAX)
+        CHECK(says(later, "Ada: You again.\nAda: Well?\n> The letter?") && says(later, "It is mine."))
+        for (auto& p : later.view.places())
+            CHECK(p.x >= 0 && p.y >= 0 && p.x + p.w <= 1280 && p.y + p.h <= 720)
+        fs::remove(file);
+    }
     Components::Memory memory;
     std::map<std::string, float> kept;
     {
@@ -1660,8 +1709,8 @@ static void words() {
                  holder("Tale", {{"Story", {}, tale}}), holder("Words", {{"Language", {{"first", 1}}, file}})}};
     l.objects[1].parent = 0;
     l.validate();
-    CHECK(wordsOf(l) == std::vector<std::string>({"Hello", "Mira", "Hello", "Continue"}))
-    CHECK(table.add(wordsOf(l)) == 2 && table.add(wordsOf(l)) == 0 && table.rows[1][1] == "Hej" && table.rows.back() == std::vector<std::string>({"Continue", "", ""}))
+    CHECK(wordsOf(l) == std::vector<std::string>({"Hello", "Mira", "Hello", "Continue", "Earlier"}))
+    CHECK(table.add(wordsOf(l)) == 3 && table.add(wordsOf(l)) == 0 && table.rows[1][1] == "Hej" && table.rows.back() == std::vector<std::string>({"Earlier", "", ""}))
     Page page(l);
     auto& parts = page.parts;
     auto sees = [&](const char* words) { return page.play(4), page.count(words); };

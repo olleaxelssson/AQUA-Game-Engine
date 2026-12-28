@@ -228,11 +228,11 @@ std::vector<std::string> wordsOf(const Level& level) {
                         out.insert(out.end(), {n.object, n.text});
                     if (n.kind == Kind::Choose)
                         for (auto& w : n.ways)
-                            out.push_back(w.text);
+                            out.insert(out.end(), {w.text, w.reason});
                     if (n.kind == Kind::Goal)
                         out.push_back(n.text);
                 }
-                out.push_back("Continue");
+                out.insert(out.end(), {"Continue", "Earlier"});
             }
             if (c.type == "Cutscene")
                 for (auto& line : Sequence::load(c.file).lines)

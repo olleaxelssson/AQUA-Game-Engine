@@ -4,6 +4,7 @@
 #include <engine/log.hpp>
 #include <engine/playtest.hpp>
 #include <engine/shading.hpp>
+#include <engine/story.hpp>
 #include <algorithm>
 #include <chrono>
 #include <iomanip>
@@ -117,9 +118,10 @@ std::vector<ProjectProblem> checkProject(const Project& project, bool play) {
         if (it->is_directory(none)) {
             if (it->path().filename().string().starts_with("."))
                 it.disable_recursion_pending();
-        } else if (const auto ext = it->path().extension(); ext == ".level" || ext == ".prefab" || ext == ".material" || ext == ".surface" || ext == ".effect")
+        } else if (const auto ext = it->path().extension(); ext == ".level" || ext == ".prefab" || ext == ".material" || ext == ".surface" || ext == ".effect" || ext == ".story")
             files.push_back(it->path());
     std::ranges::sort(files);
+    std::map<std::string, std::pair<fs::path, fs::path>> tellers; // Of each object with a story: its story, and the level.
     if (!fs::exists(project.folder / project.level))
         out.push_back({true, project.level, "", "the game begins in this level, and the file is missing"});
     for (auto& path : files) {
@@ -143,13 +145,39 @@ std::vector<ProjectProblem> checkProject(const Project& project, bool play) {
                         out.push_back({true, file, "", "the picture " + fs::path(*key).filename().string() + " is missing"});
                 continue;
             }
+            if (path.extension() == ".story")
+                continue; // Below, with all others.
             const auto level = Level::load(path);
+            for (auto& o : level.objects)
+                for (auto& c : o.components)
+                    if (c.type == "Story" && !c.file.empty() && path.extension() == ".level") {
+                        const auto story = fs::weakly_canonical(c.file, none);
+                        if (auto& first = tellers.try_emplace(o.name, story, file).first->second; first.first != story)
+                            out.push_back({true, file, o.name, "it has another story than the object with the same name in " + first.second.filename().string() + ". Both would keep their place under one name: give one another name"});
+                    }
             checkLevel(project, level, file, path.extension() == ".prefab", out);
             if (play && path.extension() == ".level")
                 playLevel(level, file, out);
         } catch (const std::exception& e) {
             out.push_back({true, file, "", e.what()});
         }
+    }
+    std::vector<std::pair<fs::path, Story>> stories;
+    for (auto& path : files)
+        if (path.extension() == ".story")
+            try {
+                stories.emplace_back(path.lexically_relative(project.folder), Story::load(path));
+            } catch (const std::exception& e) {
+                out.push_back({true, path.lexically_relative(project.folder), "", e.what()});
+            }
+    for (auto& [file, story] : stories) {
+        std::set<std::string> elsewhere;
+        for (auto& [other, its] : stories)
+            for (auto& n : its.nodes)
+                if (&its != &story && n.kind == Story::Kind::Change && n.mode < 2)
+                    elsewhere.insert(n.text);
+        for (auto& text : unreachable(story, elsewhere))
+            out.push_back({false, file, "", text});
     }
     return out;
 }

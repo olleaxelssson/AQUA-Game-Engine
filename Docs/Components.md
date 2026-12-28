@@ -732,7 +732,7 @@ A story is a graph of steps in a `.story` file. The example is the level `Story`
 | Step | Use |
 |---|---|
 | Say | A person says something. `{coins}` shows the kept number coins |
-| Choose | A question with one to six answers. Each answer has its own next step |
+| Choose | A question with one to six answers. Each answer has its own next step, and can have a condition: a kept number, or a channel |
 | Goal | The player must go to a place. The screen shows the words and the distance. **Checkpoint**: the player comes back here after a fall |
 | Wait | Some seconds, or until a channel is on or off: a Switch, a CollectibleComponent, a Button |
 | Check | Goes to **Yes** or **No**: a kept number, or a channel |
@@ -745,6 +745,11 @@ A story is a graph of steps in a `.story` file. The example is the level `Story`
 - `once`: the story does not run again after its end. Turn it off and set a channel for a person who talks each time.
 - The player answers with the mouse, or with the arrow keys and Enter, or with a gamepad. The player stands still during dialogue. The game does not pause.
 - Each change saves the file at once. The window has its own **Undo** and **Redo**, also Ctrl+Z and Ctrl+Y while you work in it. A new place belongs to the level, so the usual Undo removes it.
+- To show an answer only sometimes, select the **Choose** step and set **Is there** below the answer. Write a reason at **Else, why not** to show the answer in gray with that reason. Without a reason it is hidden. One answer must always be there.
+- **NoteComponent** sets the kept number `read` and the name of its object to 1 when the player reads it. For the object `Letter`, use the number `read Letter`.
+- An answer that the player gave before is gray-blue. The game keeps this in the number `story`, the name of the object, `said`, and the words of the answer. If you change the words, the answer is new again.
+- **Earlier** shows the last lines of the talk again.
+- The check of the project goes through all ways of each story. It warns about steps that nobody gets to and answers that nobody can give. It also finds two objects with the same name and different stories: they would keep their place under one name.
 - A red step has a problem, such as an object that is not in this level. Steps find objects by name: if you rename an object, choose it again.
 - Drag the background to move the graph, and turn the wheel to zoom.
 - To show the face of a person beside the words, add **Portrait** to the object of that person and choose a picture. This works for each step that names the object at **Who speaks**.

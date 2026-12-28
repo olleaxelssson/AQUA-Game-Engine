@@ -432,6 +432,23 @@
             for (int k = 0; k < int(n.ways.size()); k++) {
                 ui::PushID(k);
                 storyText(("Answer " + std::to_string(k + 1)).c_str(), n.ways[k].text);
+                auto& w = n.ways[k];
+                int need = w.need + 1;
+                field("Is there");
+                if (ui::Combo("##need", &need, "Always\0When a number is at least\0When a number is less than\0When a channel is on\0"))
+                    storyChange(), w.need = need - 1, w.value = need == 3 ? std::clamp(std::round(w.value), 1.f, 64.f) : w.value;
+                check.mark(std::format("story need {}", k + 1));
+                if (w.need == 2)
+                    storyNumber("Channel", w.value, 1, 64, "%.0f");
+                else if (w.need >= 0) {
+                    storyText("Number", w.number);
+                    ui::SetItemTooltip("Such as trust Mira, or read Letter: NoteComponent sets it when the player reads the object Letter");
+                    storyNumber("Value", w.value, -1e6f, 1e6f, "%.2f");
+                }
+                if (w.need >= 0) {
+                    storyText("Else, why not", w.reason);
+                    ui::SetItemTooltip("The answer is gray with this reason. Without words it is hidden");
+                }
                 if (n.ways.size() > 1 && flatButton("Remove"))
                     gone = k;
                 ui::PopID();

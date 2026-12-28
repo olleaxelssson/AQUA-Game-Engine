@@ -580,6 +580,9 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
         active = nullptr;
     if (!has(focus))
         focus = list.empty() ? nullptr : list.front()->control;
+    for (auto* p : list)
+        if (std::exchange(p->control->begins, false))
+            focus = p->control;
     if (over && !active && (in.x != lastX || in.y != lastY || in.down))
         focus = over->control;
     lastX = in.x, lastY = in.y;

@@ -188,7 +188,7 @@ if($features.name -contains 'States'){ # What the mouse did to the graph. Undo t
 if($features.name -contains 'Story'){ # What the mouse did to the graph, and the exported story to its end with the keys and with the mouse.
     Assert-File "$root/Story-clicks/Game/Stories/Gate.story" 'node 5 goal \S+ \S+ 1 1\.5 "Place 1"','node 7 .*\nway 15 ""','node 15 say \S+ \S+ 0 0 "Mira" "Hello\n?"\nway 9 ""\n\z'
     Set-Content "$root/route.txt" '0 13 3','0 40 0.001' -Encoding ascii
-    $cases=@{api='d3d11';press='Enter|Down|Enter|Enter'},@{api='vk';press='0.777,0.918|0.5,0.918|0.777,0.918'}
+    $cases=@{api='d3d11';press='Enter|Down|Enter|Enter'},@{api='vk';press='0.777,0.918|0.5,0.871|0.777,0.918'}
     Invoke-Cases Story $cases 560 '--route ../route.txt'
     foreach($c in $cases){
         $gate=$c.poses['Gate'][1]

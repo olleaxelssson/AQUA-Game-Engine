@@ -7,7 +7,9 @@
 //   voice "Guard voice"                                  for say and choose: the object whose sound plays with the words
 //   size 480 260                                          for group: how wide and high it is
 //   way 3 ""                                               the next step, 0 for the end; an answer has its words
+//   if 0 2 "trust Guard" "He does not trust you"           after a way of choose: mode and value as in check, the number, the reason
 #include "studio.hpp"
+#include <set>
 namespace engine {
 struct Story {
     // object, text, mode and value mean, for each kind:
@@ -27,6 +29,10 @@ struct Story {
     struct Way {
         std::string text;
         int to = 0;
+        int need = -1; // An answer that is only there when this is so: the mode of a Check. -1: always there.
+        float value = 1;
+        std::string number, reason; // With a reason, the answer shows in gray with it when it cannot be chosen. Else it is hidden.
+        bool operator==(const Way&) const = default;
     };
     struct Node {
         int id = 0;
@@ -54,4 +60,7 @@ struct Story {
 };
 // Why a step cannot do its work in this level. Empty when it can.
 std::string storyProblem(const Story& story, const Story::Node& node, const Level& level);
+// Goes through all ways of a story, again and again as with a person who talks each time, and tells which steps and answers nobody can
+// reach. elsewhere: numbers that something else changes also; those, the channels, and numbers that the story only reads can be anything.
+std::vector<std::string> unreachable(const Story& story, const std::set<std::string>& elsewhere = {});
 } // namespace engine
