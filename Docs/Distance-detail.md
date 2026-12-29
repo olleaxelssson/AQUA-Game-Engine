@@ -83,6 +83,41 @@ From high above, most of the difference stays with both settings: impostors of l
 
 Vulkan is a little softer than the other APIs, also for a mesh. That is older than this change, and its cause is not known.
 
+**A shorter distance (measured 2026-12-29, not changed).** `Forest.level`, 1920 x 1080, Direct3D 11, RTX 3050 OEM: GPU time in ms, the mean of two runs, for the width at which an object changes to an impostor. Now it is 144 pixels (`stretch` = 2 in `lighting.cpp`).
+
+| Camera | No impostors | 108 px | 144 px | 180 px | 216 px | 288 px |
+|---|---|---|---|---|---|---|
+| Walking | 15.5 | 7.10 | 6.66 | 6.38 | 6.22 | 6.19 |
+| 7 m high | 15.5 | 7.03 | 6.53 | 6.20 | 6.08 | 6.05 |
+| 30 m high | 16.8 | 7.40 | 7.01 | 6.67 | 6.65 | 6.10 |
+| 60 m high | 16.7 | 6.18 | 5.63 | 5.40 | 5.36 | 5.36 |
+| 110 m high | 9.5 | 4.90 | 4.63 | 4.63 | 4.63 | 4.63 |
+
+At 180 pixels the difference from the mesh grows by 55 % for walking, 94 % at 7 m and 37 % at 30 m. From 60 m on nearly all trees are impostors already.
+
+**Where the GPU time goes (measured 2026-12-29).** The same level, size and graphics card, in ms. The passes are from the profiler of bgfx, as in the window Performance.
+
+| Pass | Walking | 30 m high | 60 m high | 110 m high |
+|---|---|---|---|---|
+| Depth prepass | 1.98 | 2.11 | 1.45 | 0.82 |
+| Color and light (`Metallic roughness`) | 2.36 | 3.04 | 2.69 | 2.24 |
+| Shadows of the sun | 1.08 | 0.67 | 0.39 | 0.23 |
+| FXAA, tone mapping, bloom | 0.49 | 0.51 | 0.51 | 0.51 |
+| Ambient occlusion, copies, water | 0.39 | 0.37 | 0.38 | 0.57 |
+| Sum | 6.30 | 6.71 | 5.42 | 4.37 |
+
+What a frame loses when a part is left out (the mean of two runs):
+
+| Part | Walking | 30 m high | 60 m high |
+|---|---|---|---|
+| Near trees, as meshes | 3.2 | 2.4 | 0.9 |
+| Far trees, as impostors | 1.2 | 2.8 | 3.1 |
+| Shadows of trees (a part of the two above) | 0.6 | 0.5 | 0.1 |
+| Grass | 0.5 | 0.5 | 0.1 |
+| All that is left without trees | 2.2 | 2.2 | 1.9 |
+
+With half as many pixels a frame takes 4.0, 4.0 and 2.9 ms. Without the depth prepass and ambient occlusion it takes 1.0 to 2.5 ms more, so the prepass pays for itself.
+
 Measure the time after each change of the impostor part of `lit.sh`. With Direct3D 11 and Vulkan on an RTX 3050 OEM, the same calculation in another line made it 7 % slower.
 
 ## Hidden objects
