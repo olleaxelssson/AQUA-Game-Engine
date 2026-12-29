@@ -1216,6 +1216,8 @@ static void stories() {
         Page normal(talk);
         normal.parts.send(7, true), normal.play(3);
         CHECK(room(normal) == 30 && std::abs(room(large) - 52.5f) < .1f)
+        normal.parts.letters(1.75f), normal.play(3); // Chosen during the talk.
+        CHECK(std::abs(room(normal) - 52.5f) < .1f)
         for (auto& [object, c] : later.parts.controls())
             if (c->settings.text == "Earlier")
                 c->clicks++;

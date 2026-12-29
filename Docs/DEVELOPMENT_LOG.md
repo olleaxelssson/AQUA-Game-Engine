@@ -7,7 +7,7 @@ Newest entry first. Each entry states what changed, how it was verified, and wha
 
 - **Fault:** the menu of a game (Start) did not hear a controller, because the program did not tell Dear ImGui that there is one. Now the D-pad and the left stick go through it, A chooses and B goes back.
 - **Fault:** the D-pad did nothing in talks and in menus made of a Canvas. It now does the same as the left stick, and it walks.
-- **Fault:** the size of texts in **Settings** made the buttons of a talk larger, but hardly the words, because their box had no room. `Components::letters()` tells a screen how large the letters are, and a **Story** makes its box higher. The program sets it.
+- **Fault:** the size of texts in **Settings** made the buttons of a talk larger, but hardly the words, because their box had no room. `Components::letters()` tells a screen how large the letters are, and a **Story** makes its box higher, also when the player changes the size during a talk. The program sets it.
 - **SurveyComponent:** while the drawing is up and a place to mark is within a meter, **Use** marks it before it reads a note. The sheet is below the line that tells what to do.
 - `--press` of the Player takes the buttons of a controller and `stick:x,y`.
 - Check: new parts in `features.cpp` and `scripts.cpp`, and in `Scripts/TestFeatures.ps1` a talk and the settings used with a controller.

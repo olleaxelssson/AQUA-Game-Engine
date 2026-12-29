@@ -226,6 +226,7 @@ struct Teller : Behaviour { // Runs a Story.
     std::vector<int> open;        // For each answer on the screen, its place in the step.
     std::vector<std::string> before; // The last lines, for the player who wants to read them again.
     bool reading = false;
+    float letters = 1; // The size that the screen was made for.
     explicit Teller(const Component& c) : channel(int(c.values.at("channel"))), once(c.values.at("once") > 0) {
         if (c.file.empty())
             throw std::runtime_error("Choose the .story file, or make one in Tools > Story.");
@@ -246,6 +247,11 @@ struct Teller : Behaviour { // Runs a Story.
             if (!once && channel && !world->on(channel))
                 begun = false; // Again when the channel goes on the next time: somebody to talk to.
             return;
+        }
+        if (letters != world->letters()) { // The player chose another size, or a saved game goes on.
+            letters = world->letters();
+            if (!shown.empty())
+                shown.clear(), n->kind == Kind::Say || n->kind == Kind::Choose ? talk(*n) : banner(n->text);
         }
         switch (n->kind) {
         case Kind::Say:

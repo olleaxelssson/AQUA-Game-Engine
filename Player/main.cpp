@@ -915,7 +915,6 @@ class Player : public host::App {
         spoken.reset();
         came = {feet, look, kept};
         parts.emplace(*physics, std::move(kept), from ? &from->own.memory : nullptr);
-        parts->letters(settings.text);
         parts->shaking(settings.shake);
         parts->apart(bool(match));
         if (match)
