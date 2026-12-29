@@ -683,7 +683,7 @@ class Player : public host::App {
                 try {
                     if (p.own.rows.empty())
                         throw std::runtime_error("The saved game is of an older version of AQUA");
-                    resume(p), makeRoom(true);
+                    resume(p, true);
                     info("player", "The levels are new since the last time. Going on in {}", p.level);
                     return true;
                 } catch (const std::exception& e) {
@@ -691,7 +691,7 @@ class Player : public host::App {
                     begin(std::move(p.kept), first);
                     return true;
                 }
-            resume(p), makeRoom(false);
+            resume(p, true);
             info("player", "Going on in {}", p.level);
             return true;
         } catch (const std::exception& e) {
@@ -702,20 +702,6 @@ class Player : public host::App {
             error("player", "{}. The game begins at the start. The old file is now {}", e.what(), aside.string());
             return false;
         }
-    }
-    void makeRoom(bool changed) { // Where the player stood can be a wall now, or have no ground below it. A game that was saved in a fall falls without an end.
-        const auto free_ = [&](Vec3 feet) {
-            return (!changed || !physics->filled(feet + Vec3{0, 1, 0}, {.4f, 1.2f, .4f})) &&
-                (level.plane != Plane::None || physics->raycast(feet + Vec3{0, .3f, 0}, {0, -1, 0}, 1000));
-        };
-        if (free_(body->feet()))
-            return;
-        if (!free_(home)) {
-            auto first = Level::load(here() / "data" / levelFile);
-            const auto start = playerStart(first);
-            home = start ? start->position : game.start;
-        }
-        body->place(home);
     }
     std::string said(const std::string& words) const { return parts ? parts->say(words) : words; } // In the language of the game, see menuWords.
     static constexpr int slots = 3;
@@ -841,7 +827,7 @@ class Player : public host::App {
         p.game = game.stamp, p.feet = body->feet(), p.home = home, p.yaw = yaw, p.kept = parts->kept(), p.left = left;
         return p;
     }
-    void resume(Progress p) {
+    void resume(Progress p, bool room = false) { // room: see below. Not for players who play together, who must be in the same place.
         if (fs::path(p.level).filename() != p.level)
             throw std::runtime_error("Not a level of this game: " + p.level);
         if (title && p.level == "game.level") // Before the game had a title screen, its first level had this name.
@@ -853,8 +839,30 @@ class Player : public host::App {
             return enter(std::move(next), start->position, start->yaw, p.kept);
         }
         p = fit(next, std::move(p));
+        const Level fresh = next;
         addCopies(next, p);
         levelFile = p.level, left = p.left;
+        enter(std::move(next), p.feet, p.yaw, p.kept, &p);
+        home = p.home;
+        if (!room)
+            return;
+        // Where the player stood can be a wall now, or have no ground below it. A game that was saved in a fall falls without an end.
+        const auto free_ = [&](Vec3 feet) {
+            return (p.game == game.stamp || !physics->filled(feet + Vec3{0, 1, 0}, {.4f, 1.2f, .4f})) &&
+                (level.plane != Plane::None || physics->raycast(feet + Vec3{0, .3f, 0}, {0, -1, 0}, 1000));
+        };
+        if (free_(p.feet))
+            return;
+        const Vec3 begins = start ? start->position : game.start;
+        p.feet = p.home = free_(home) ? home : begins;
+        for (size_t i = 0; i < fresh.objects.size(); i++) // The cameras come along, as far away as at the start of the level.
+            if (auto* c = findComponent(fresh.objects[i], "Camera"); c && c->text == "player" && valueOf(*c, "follow", 0) > 0) {
+                auto at = fresh.objects[i].transform;
+                at.position = at.position + p.feet - begins;
+                p.own.memory.moved[i] = at;
+            }
+        next = fresh;
+        addCopies(next, p);
         enter(std::move(next), p.feet, p.yaw, p.kept, &p);
         home = p.home;
     }
