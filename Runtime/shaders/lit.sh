@@ -44,9 +44,12 @@ uniform vec4 u_sea[3];
 #if defined(CUT)||(defined(FADE)&&!defined(IMPOSTOR))
 #include "cut.sh"
 #endif
+#ifndef WETGROUND
 SAMPLER2D(s_tracks,14); // Marks in the snow, see Tracks in studio.hpp. x depth, y height.
+#endif
 uniform vec4 u_tracks;  // xy the middle of the map, z on, w glass colors the light: 1 of the sun, 2 also of lamps
-#ifdef GROUND
+#ifdef WETGROUND // It mirrors what is around it. For that it has no marks in the snow and no colors of glass: all 16 places are in use.
+#elif defined(GROUND)
 SAMPLER2D(s_panes,0); // All 16 are in use, and the ground has no s_base.
 #else
 SAMPLER2D(s_panes,10); // As s_depth: the color of the glass that the sun shines through, and w its depth.
@@ -57,9 +60,13 @@ uniform vec4 u_roomLow[4]; // xyz the lowest corner, w the first slice
 uniform vec4 u_roomHigh[4]; // xyz the highest corner, w 1: reflections, 2: outdoors
 uniform vec4 u_roomGrid[4]; // xyz points
 float trackAt(vec2 p,float height){
+#ifdef WETGROUND
+    return 0.0;
+#else
     vec2 t=texture2DLod(s_tracks,p/64.0,0.0).xy;
     float away=abs(fract((height+16.0)/32.0)-(t.y*255.0+0.5)/256.0);
     return t.x*(1.0-smoothstep(0.3,0.5,min(away,1.0-away)*32.0)); // Not on a table over the marks.
+#endif
 }
 #ifdef IMPOSTOR
 #include "impostor_sample.sh"
@@ -86,9 +93,13 @@ uniform mat4 u_normalMtx; // From the world to its box.
 SAMPLER2D(s_last,9);  // The scene behind it.
 uniform vec4 u_glass; // x how clear, y how much it bends the light, in meters
 #endif
-#if !defined(OVER)&&!defined(GROUND)&&!defined(IMPOSTOR)
+#if !defined(OVER)&&(!defined(GROUND)||defined(WETGROUND))&&!defined(IMPOSTOR)
 #define MIRROR 1 // Smooth things show what else is in the picture.
+#ifdef WETGROUND
+SAMPLER2D(s_last,0);
+#else
 SAMPLER2D(s_last,9);      // The picture before.
+#endif
 uniform mat4 u_before;    // From the world to it.
 uniform vec4 u_mirror;    // x how much
 #endif
@@ -97,7 +108,11 @@ SAMPLER2D(s_last,9);      // The scene as the water mirrors it, see Lighting::mi
 uniform mat4 u_before;    // From the world to it.
 #endif
 #if defined(OVER)||defined(MIRROR) // OVER: drawn after the scene. For water, s_base is the scene.
+#ifdef WETGROUND
+SAMPLER2D(s_visible,14);
+#else
 SAMPLER2D(s_visible,8);   // The depth of the scene.
+#endif
 uniform vec4 u_depthProj; // z P22, w P32
 float ahead(float d){return u_depthProj.w/((u_shadowInfo.y>0.5?d*2.0-1.0:d)-u_depthProj.z);}
 #endif
@@ -393,10 +408,11 @@ float sunShadow(vec3 world,vec3 n,vec3 l,int c,float turn){
         bias*=min((2.0/length(mul(u_cascadeVP[c],vec4(side_,0.0)).xy)+60.0)/deep,1.0);
         float soft=u_graphics[0].w;
         if(soft<0.5) return 1.0-step(texture2DLod(s_depth,uv,0.0).r+bias,z);
-        if(soft<1.5){
-            for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
-                vec2 o=vec2(float(i)*u_shadowInfo.w/3.0,float(j)*u_shadowInfo.w);
-                vis-=step(texture2DLod(s_depth,uv+o,0.0).r+bias,z)/9.0;
+        if(soft<1.5){ // A square of 3 x 3 texels that moves smoothly over the 4 x 4 below it: each texel counts by how much of it is inside. Else the edge has steps.
+            vec2 one_=vec2(u_shadowInfo.w/3.0,u_shadowInfo.w),at_=uv/one_-0.5,low=floor(at_),part=at_-low;
+            for(int i=-1;i<=2;i++)for(int j=-1;j<=2;j++){
+                float w=(i<0?1.0-part.x:i>1?part.x:1.0)*(j<0?1.0-part.y:j>1?part.y:1.0);
+                vis-=w*step(texture2DLod(s_depth,(low+vec2(float(i),float(j))+0.5)*one_,0.0).r+bias,z)/9.0;
             }
             return vis;
         }
@@ -419,6 +435,10 @@ float sunShadow(vec3 world,vec3 n,vec3 l,int c,float turn){
     }
     return vis;
 }
+#ifdef WETGROUND
+vec3 paneLight(vec3 world,int c){return vec3_splat(1.0);}
+vec3 lampPane(vec3 world,vec3 n,vec4 P,vec4 D,vec4 K){return vec3_splat(1.0);}
+#else
 // What glass between the sun and here leaves of its light.
 vec3 paneLight(vec3 world,int c){
     vec4 p=mul(u_cascadeVP[c],vec4(world,1.0));
@@ -446,6 +466,7 @@ vec3 lampPane(vec3 world,vec3 n,vec4 P,vec4 D,vec4 K){
     }
     return sum*0.25;
 }
+#endif
 #ifndef MIST
 // How many meters the sun's light goes through a thing before it comes out here.
 float thickness(vec3 world,vec3 l,int c){
@@ -552,11 +573,14 @@ void main(){
     vec4 from=farClip(eye,v_col0,v_col1,v_col2),to=farClip(v_world,v_col0,v_col1,v_col2);
     float seen=texture2DLod(s_visible,gl_FragCoord.xy*u_viewTexel.xy,0.0).r;
     float seenZ=mix(seen,seen*2.0-1.0,u_shadowInfo.y);
-    vec3 there=eye+v_norm*((from.z-seenZ*from.w)/((from.z-to.z)-seenZ*(from.w-to.w)));
+    float part=(from.z-seenZ*from.w)/((from.z-to.z)-seenZ*(from.w-to.w)),more_=seenZ-0.0000003;
+    vec3 there=eye+v_norm*part;
+    // Far away, a few steps of the depth are more than a whole bush. Without this room for them, a bush there is a hole with the sky in it.
+    float room=1.01+length(v_norm)*abs((from.z-more_*from.w)/((from.z-to.z)-more_*(from.w-to.w))-part);
 #if BGFX_SHADER_LANGUAGE_HLSL
-    if(dot(there,there)>1.02) discard; // Already here: a forest from above takes 0.7 ms less than with the other way.
+    if(dot(there,there)>room*room) discard; // Already here: a forest from above takes 0.7 ms less than with the other way.
 #else
-    gone=dot(there,there)>1.02;
+    gone=dot(there,there)>room*room;
 #endif
 #endif
     Far far=impostor(v_grid,v_world,v_norm,gone);
@@ -725,7 +749,7 @@ void main(){
         float wet=u_env.y*open*smoothstep(-0.3,0.6,n.y);
         // Water darkens rough things that take it up, and makes them smoother (Lagarde, "Water drop 3a", 2013).
         base*=1.0-0.45*wet*(1.0-metal)*saturate((rough-0.2)/0.5);
-        rough=mix(rough,min(rough,0.3),wet*0.75);
+        rough=mix(rough,min(rough,0.25),wet*0.85);
         float pool=wet*smoothstep(0.93,0.99,n.y)*smoothstep(0.54,0.68,0.7*spot(world.xz*0.45)+0.3*spot(world.xz*1.9))*saturate(u_env.y*2.0-1.0);
         n=normalize(mix(n,vec3(0.0,1.0,0.0),pool));
         rough=mix(rough,0.04,pool);

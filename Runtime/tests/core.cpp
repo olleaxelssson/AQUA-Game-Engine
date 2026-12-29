@@ -3311,7 +3311,16 @@ static void days() { // A day of 24 seconds: the sun rises at +X, the moon follo
     weather = {{"rain", 0}, {"snow", 1}};
     CHECK(startAir(l).white == 1 && startAir(l).wet == 0)
     weather = {{"rain", 0}, {"clouds", 1}};
-    CHECK(startAir(l).clouds == 1 && startAir(l).rain == 0)
+    CHECK(startAir(l).clouds == 1 && startAir(l).rain == 0 && startAir(l).wind == .6f)
+    auto cloudWay = [&] { // Of 10 seconds.
+        Physics windy(l);
+        Components sky(l, windy);
+        run(sky, 600);
+        return sky.light(now)->cloudWay();
+    };
+    CHECK(std::abs(cloudWay() - 6) < .1)
+    weather["wind"] = 5;
+    CHECK(std::abs(cloudWay() - 50) < .2 && startAir(l).wind == 5)
     auto clear = l;
     setAir(now, l, startAir(l)), setAir(clear, l, {.hour = 12});
     CHECK(now.sunlight == clear.sunlight && now.look.fog == clear.look.fog)

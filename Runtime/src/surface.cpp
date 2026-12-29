@@ -1012,7 +1012,7 @@ struct VoxelGround : Behaviour {
 };
 struct Cloth : Behaviour {
     int hangs;
-    float wind, turn, stiff, weight, time = 0;
+    float wind, turn, stiff, weight, time = 0, run = 0; // run: meters of the wind.
     std::optional<SoftBody> body;
     uint32_t wide, high;
     std::vector<uint32_t> held;
@@ -1060,17 +1060,19 @@ struct Cloth : Behaviour {
         for (auto k : held)
             body->velocity(k, (rest(k, m) - points[k].at) * (1 / dt));
         const uint32_t row = wide + 1;
-        const Vec3 way = heading(turn);
+        const float breeze = world->air().breeze, blows = breeze > 0 ? breeze : wind; // The weather has the word, when there is some.
+        const Vec3 way = breeze > 0 ? windWay : heading(turn);
+        run += blows * dt;
         auto* walker = world->hidden().contains(self) ? nullptr : world->walker();
         for (uint32_t k = 0; k < points.size(); k++) {
             if (std::ranges::binary_search(held, k))
                 continue;
             auto v = points[k].velocity;
-            if (wind > 0) { // It pushes what stands across it. Gusts run along it.
+            if (blows > 0) { // It pushes what stands across it. Gusts run along it.
                 const uint32_t i = k % row, j = k / row;
                 const auto n = unit(cross(points[i < wide ? k + 1 : k].at - points[i ? k - 1 : k].at, points[j < high ? k + row : k].at - points[j ? k - row : k].at));
-                const float along = dot(points[k].at, way), gust = .7f + .3f * std::sin(along * 1.7f - time * wind * 1.1f) + .25f * std::sin(along * .6f + points[k].at.y * 2.3f - time * 2.9f);
-                v += n * (dot(way * (wind * gust) - v, n) * std::min(1.f, dt * .6f / std::max(.05f, weight)));
+                const float along = dot(points[k].at, way), gust = .7f + .3f * std::sin(along * 1.7f - run * 1.1f) + .25f * std::sin(along * .6f + points[k].at.y * 2.3f - time * 2.9f);
+                v += n * (dot(way * (blows * gust) - v, n) * std::min(1.f, dt * .6f / std::max(.05f, weight)));
             }
             if (walker) {
                 const auto feet = walker->feet();
@@ -1574,7 +1576,7 @@ std::vector<ComponentType> surfaceTypes() {
         {"Cloth",
          "A flag, a curtain or a banner: a Square with this hangs, blows in the wind and lies on bodies. The player walks through it",
          {{"hangs", 0, 0, 2, true, "The part that stays at the object, also when that moves", "Top side\0Left side\0Top corners\0"},
-          {"wind", 2, 0, 60, false, "Meters per second. 0: still air"},
+          {"wind", 2, 0, 60, false, "Meters per second. 0: still air. A Climate sets its own"},
           {"turn", 0, -360, 360, false, "Where the wind goes, in degrees. 0: along the blue axis of the level"},
           {"weight", .3f, .02f, 20, false, "Kilogram for each square meter. Silk .05, canvas .5"},
           {"stiff", .3f, 0, 1, false, "1: it hardly folds"},

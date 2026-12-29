@@ -56,7 +56,7 @@ void main(){
     if(size<=0.0) return;
     float c=turn.x*size,s=turn.y*size;
     vec3 center=placed(u_plants[7].xyz,c,s,size)+at;
-    float wide=u_plants[8].x*size+u_plants[6].y*u_plants[6].z*size,scale=u_plants[7].w*size,radius=u_plants[8].z;
+    float wide=u_plants[8].x*size+u_plants[6].y*u_plants[6].z*u_plants[6].w*size,scale=u_plants[7].w*size,radius=u_plants[8].z;
     bool view=(seen&1u)!=0u&&sees(18,center,wide);
     bool sun0=(seen&2u)!=0u&&sees(24,center,wide)&&reaches(0,center,wide);
     bool sun1=(seen&4u)!=0u&&sees(30,center,wide)&&reaches(1,center,wide);

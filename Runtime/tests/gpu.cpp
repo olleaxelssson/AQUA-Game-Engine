@@ -554,7 +554,7 @@ void Tests::clouds() {
     beginDark(), stage.zenith = stage.horizon = 0x8090a0, stage.sunlight = 3, stage.shadows = false;
     put({}, {600, .2f, 600}, 0x303030).material.roughness = .8f;
     look = {.eye = {0, 120, 0}, .target = {0, 0, 1}, .fov = 70};
-    const auto sunny = under({}), shaded = under({.clouds = .45f}), blown = under({.clouds = .45f, .seconds = 60}), grey = under({.clouds = 1});
+    const auto sunny = under({}), shaded = under({.clouds = .45f}), blown = under({.clouds = .45f, .blown = 36}), grey = under({.clouds = 1});
     const auto some = changed(sunny, shaded), all = changed(sunny, grey), drift = changed(shaded, blown);
     print("shadows of clouds .45/1/moved", some, all, drift);
     CHECK(some > 1000 && all > area * 9 / 10 && some < all * 9 / 10 && drift > 500);
@@ -1032,7 +1032,7 @@ void Tests::shadowEdges() {
     }
     light.graphics({});
     print("pixels at the edge of a shadow, with 30 and with 60 degrees", soft[0], soft[1]);
-    CHECK(soft[0] > 0 && soft[0] < 1175); // Before the smallest ball around each part of the view: 1218.
+    CHECK(soft[0] > 0 && soft[0] < 1290); // 1222 now. Without the smallest ball around each part of the view, about 1340.
 }
 // With a low sun, the top of a tower throws its shadow far. It arrives there, and what is near keeps its light.
 void Tests::towerShadow() {

@@ -207,10 +207,17 @@ DetailedMesh keptMesh(const char* kind, const std::string& key, const std::funct
 DetailedMesh loadDetailed(const std::string& key) {
     return key.empty() || key[0] == '@' ? makeDetailed(key) : keptMesh("detail", key, [&] { return makeDetailed(key); });
 }
-struct Instance { // i_data0 to 4 of the shaders.
+struct Instance { // i_data0 to 4 of the shaders. Numbers 3, 7 and 11 of the matrix hold other things, see alone.
     float matrix[16], tint[4]; // matrix[3]: fade of fade.sh.
     Instance() {} // Not cleared: a batch grows first, and then several threads fill it.
 };
+// The matrix for a draw of one copy, without the fade and the wind that are beside it.
+Matrix alone(const Instance& copy) {
+    Matrix out;
+    std::copy(copy.matrix, copy.matrix + 16, out.m);
+    out.m[3] = out.m[7] = out.m[11] = 0;
+    return out;
+}
 Instance instance(const float* matrix, const Material& m, float shade = 1) {
     Instance out;
     std::copy(matrix, matrix + 16, out.matrix);
@@ -341,7 +348,7 @@ struct Lighting::Data : Kept {
     GeometrySample* sample = nullptr;
     uint64_t skinBytes = 0;
     bgfx::ProgramHandle lit = BGFX_INVALID_HANDLE, depth = BGFX_INVALID_HANDLE;
-    bgfx::ProgramHandle prepass = BGFX_INVALID_HANDLE, sky = BGFX_INVALID_HANDLE, ground = BGFX_INVALID_HANDLE, falling = BGFX_INVALID_HANDLE;
+    bgfx::ProgramHandle prepass = BGFX_INVALID_HANDLE, sky = BGFX_INVALID_HANDLE, ground = BGFX_INVALID_HANDLE, wetGround = BGFX_INVALID_HANDLE, falling = BGFX_INVALID_HANDLE;
     // Image-based lighting. envKey names the uploaded environment; envJobKey the one being built.
     bgfx::TextureHandle env = BGFX_INVALID_HANDLE, flatEnv = BGFX_INVALID_HANDLE, stops = BGFX_INVALID_HANDLE; // stops: see Light::stops, a row for each light.
     float sh[9][4]{};
@@ -2368,7 +2375,7 @@ struct Lighting::Data : Kept {
                         continue;
                     job.numbers[4 * 96] = 0, job.numbers[4 * (96 + 11 * (pieces - 1)) + 1] = 1e30f; // Rounding must not lose one at the ends.
                     set(job, 0, float(ground.roots.size()), float(k), float(plantLimit), float(pieces));
-                    set(job, 6, kind.distance, kind.sway, reach[k]), set(job, 7, p.center.x, p.center.y, p.center.z, p.scale), set(job, 8, p.radius, o.material.roughness, p.shape->radius, float(part));
+                    set(job, 6, kind.distance, kind.sway, reach[k], bending()), set(job, 7, p.center.x, p.center.y, p.center.z, p.scale), set(job, 8, p.radius, o.material.roughness, p.shape->radius, float(part));
                     for (size_t i = 0; i < 4; i++)
                         set(job, 9 + i, p.matrix.m[4 * i], p.matrix.m[4 * i + 1], p.matrix.m[4 * i + 2]);
                     set(job, 13, o.material.color.r, o.material.color.g, o.material.color.b);
@@ -2474,7 +2481,7 @@ struct Lighting::Data : Kept {
                 const float shade = ground.shadeOf(r);
                 for (auto& p : parts[r.kind]) {
                     auto center = bx::add(place(p.center.x, p.center.y, p.center.z), at);
-                    const float wide = p.radius * size + kind.sway * reach[r.kind] * size;
+                    const float wide = p.radius * size + kind.sway * reach[r.kind] * size * bending();
                     const bool shown = inView && camera.sees(center, wide);
                     auto& o = level.objects[p.object];
                     bool sun[3]{}, any = false;
@@ -2525,8 +2532,10 @@ struct Lighting::Data : Kept {
         }
     }
     float pushes[8][4]{}; // See Lighting::push.
+    float swing() const { return air.breeze > 0 ? .3f + .12f * air.breeze : 1; } // Times as far as with no weather.
+    float bending() const { return swing() + .0063f * air.breeze * air.breeze; }  // With the lean, for what the camera can see.
     void setSway() const {
-        const float v[4]{float(std::fmod(air.seconds, 2 * 3.14159265358979 * 100))};
+        const float v[4]{float(std::fmod(air.seconds + air.swayed, 2 * 3.14159265358979 * 100)), swing(), air.breeze > 0 ? .0045f * air.breeze * air.breeze : 0};
         bgfx::setUniform(uniform.at("u_sway"), v);
         bgfx::setUniform(uniform.at("u_push"), pushes, 8);
     }
@@ -3409,7 +3418,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     d.sky = program(root, "sky");
     d.deepClouds = program(root, "deepclouds", "sky");
     d.falling = program(root, "falling");
-    d.ground = program(root, "ground", "lit");
+    d.ground = program(root, "ground", "lit"), d.wetGround = program(root, "groundwet", "lit");
     uint16_t flat[4] = {bx::halfFromFloat(.237f), bx::halfFromFloat(.237f), bx::halfFromFloat(.237f),
                         bx::halfFromFloat(1)};
     d.flatEnv = bgfx::createTexture2D(1, 1, false, 1, bgfx::TextureFormat::RGBA16F, 0, bgfx::copy(flat, sizeof(flat)));
@@ -4527,7 +4536,7 @@ uint32_t Lighting::drawCasters(const Level& level, std::span<const Matrix> poses
         }
         const bool one = copies.size() == 1 && !blades && !copies[0].matrix[7] && !look.material;
         if (one)
-            bgfx::setTransform(copies[0].matrix);
+            bgfx::setTransform(alone(copies[0]).m);
         const auto count = one ? 1u : d.setCopies(batch);
         if (map < 3 && batch.copies && count != copies.size())
             d.completeSun = false;
@@ -4580,12 +4589,12 @@ void Lighting::drawFalling(const Level& level, const Camera& cam, uint16_t view,
         const auto count = uint32_t(std::clamp(amount, 0.f, 1.f) * Data::mostDrops);
         if (!count)
             continue;
-        const Vec3 speed = snow ? Vec3{.5f, -1.3f, .2f} : Vec3{1, -9, .4f};
-        auto part = [&](float v, float eye) { // In doubles, so that the drops stay smooth after hours of play.
-            double x = (v * d.air.seconds - eye) / Data::rainWidth;
+        const Vec3 calm = snow ? Vec3{.5f, -1.3f, .2f} : Vec3{1, -9, .4f}, speed = calm + windWay * d.air.breeze;
+        auto part = [&](float v, float eye, float way = 0) { // In doubles, so that the drops stay smooth after hours of play.
+            double x = (v * d.air.seconds + way * d.air.carried - eye) / Data::rainWidth;
             return float(x - std::floor(x));
         };
-        set("u_drop", part(speed.x, cam.eye.x), part(speed.y, cam.eye.y), part(speed.z, cam.eye.z), snow ? 1.f : 0.f);
+        set("u_drop", part(calm.x, cam.eye.x, windWay.x), part(calm.y, cam.eye.y), part(calm.z, cam.eye.z, windWay.z), snow ? 1.f : 0.f);
         set("u_fall", speed.x, speed.y, speed.z, float(std::fmod(d.air.seconds, 2 * 3.14159265358979 * 100)));
         set("u_eyeRough", cam.eye.x, cam.eye.y, cam.eye.z, Data::rainWidth);
         // Drops have the light of the sky around them, and a little of the sun.
@@ -4673,7 +4682,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         bgfx::setUniform(u.at("u_blocks"), d.blocks, 4);
         bgfx::setTexture(12, u.at("s_lampList"), d.blocks[3][3] > 0 ? d.lists[d.listNow] : d.images.at(""));
     };
-    auto clouds = [&] { vec4("u_clouds", d.cloudy(), float(std::fmod(d.air.seconds * .006, 4096.)), level.sunlight, d.graphics.clouds > 1 ? 1.f : 0.f); };
+    auto clouds = [&] { vec4("u_clouds", d.cloudy(), float(std::fmod(d.air.cloudWay() * .01, 4096.)), level.sunlight, d.graphics.clouds > 1 ? 1.f : 0.f); };
     // What every lit draw needs, apart from the object's own values.
     auto lighting = [&](const Material& m) {
         bgfx::setUniform(u.at("u_cascadeVP"), d.cascadeVP, 3);
@@ -4718,7 +4727,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         bgfx::setTexture(10, u.at("s_panes"), d.tinted ? bgfx::getTexture(d.paneMap) : d.images.at(""));
         vec4("u_env", level.ambient, d.roof >= 0 ? std::clamp(d.air.wet, 0.f, 1.f) : 0.f, d.roof >= 0 ? std::clamp(d.air.white, 0.f, 1.f) : 0.f, 0);
         vec4("u_fog", d.fog[0], d.fog[1], d.fog[2], d.fog[3]);
-        vec4("u_fogStart", d.fogStart, 0, 0, 0);
+        vec4("u_fogStart", d.fogStart, std::clamp(d.air.gloom, 0.f, 1.f), 0, 0);
     };
     auto image = [&](const std::string& key, const char* fallback) {
         auto it = d.images.find(key);
@@ -4958,6 +4967,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             textures(m);
             if (far)
                 bgfx::setTexture(0, u.at("s_base"), own->second.colors);
+            const bool wetGround = o.terrain && !other && d.mirrored && mode == Mode::AfterDepth && behind != UINT16_MAX && d.roof >= 0 && d.air.wet > 0 && d.air.white <= 0;
             if (o.terrain && !other) {
                 auto& t = *o.terrain;
                 constexpr uint32_t sharp = BGFX_SAMPLER_MIN_ANISOTROPIC | BGFX_SAMPLER_MAG_ANISOTROPIC;
@@ -4970,14 +4980,17 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
                     bgfx::setTexture(uint8_t(9 + k), u.at("s_layer" + std::to_string(k)), image(l.texture, ""), sharp);
                 }
                 bgfx::setTexture(8, u.at("s_weights"), d.grounds.at(i).weights);
-                bgfx::setTexture(0, u.at("s_panes"), d.tinted ? bgfx::getTexture(d.paneMap) : d.images.at(""));
+                if (wetGround) // As in textures(), at the places of the colored glass and the marks in the snow.
+                    bgfx::setTexture(0, u.at("s_last"), d.past, BGFX_SAMPLER_UVW_CLAMP), bgfx::setTexture(14, u.at("s_visible"), {behind}, BGFX_SAMPLER_POINT | BGFX_SAMPLER_UVW_CLAMP);
+                else
+                    bgfx::setTexture(0, u.at("s_panes"), d.tinted ? bgfx::getTexture(d.paneMap) : d.images.at(""));
                 // Without lists, this slot has the picture of the material that glows.
                 bgfx::setTexture(5, u.at("s_lampList"), d.blocks[3][3] > 0 ? d.lists[d.listNow] : image(m.emission, ""));
                 bgfx::setUniform(u.at("u_layer"), layers, 5);
                 vec4("u_ground", float(t.cells), t.size, t.blend, 0);
             }
             const int fur = skinned && !other && !made ? layers(m, pose, box) : 0;
-            bgfx::submit(color, made ? made->programs.at(kind) : holes ? d.extra.at(cut) : other ? d.lit : o.terrain ? d.ground : skinned ? d.extra.at("skin") : d.lit, 0, fur ? BGFX_DISCARD_NONE : BGFX_DISCARD_ALL);
+            bgfx::submit(color, made ? made->programs.at(kind) : holes ? d.extra.at(cut) : other ? d.lit : wetGround ? d.wetGround : o.terrain ? d.ground : skinned ? d.extra.at("skin") : d.lit, 0, fur ? BGFX_DISCARD_NONE : BGFX_DISCARD_ALL);
             if (fur)
                 drawFur(m, fur, vertices / 3, [&](uint8_t discard) { bgfx::submit(color, d.extra.at("skin fur"), 0, discard); });
             stats.draws++;
@@ -5059,9 +5072,9 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             if (!depth)
                 textures(m);
             if (one) {
-                bgfx::setTransform(copies[0].matrix);
+                bgfx::setTransform(alone(copies[0]).m);
                 Matrix inverse, normal;
-                bx::mtxInverse(inverse.m, copies[0].matrix);
+                bx::mtxInverse(inverse.m, alone(copies[0]).m);
                 bx::mtxTranspose(normal.m, inverse.m);
                 bgfx::setUniform(u.at("u_normalMtx"), normal.m);
             }
@@ -5203,7 +5216,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             }
             vec4("u_sunPower", sun.x, sun.y, sun.z, 0);
             vec4("u_fog", d.fog[0], d.fog[1], d.fog[2], d.fog[3]);
-            vec4("u_fogStart", d.fogStart, 0, 0, 0);
+            vec4("u_fogStart", d.fogStart, std::clamp(d.air.gloom, 0.f, 1.f), 0, 0);
             bgfx::setTexture(7, u.at("s_env"), environment);
             lamplight();
         };
@@ -5603,8 +5616,8 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
             vec4("u_sunPower", sun.x, sun.y, sun.z, 0);
             vec4("u_sunColor", level.sunColor.r, level.sunColor.g, level.sunColor.b, 0);
             vec4("u_eyeRough", cam.eye.x, cam.eye.y, cam.eye.z, 0);
-            vec4("u_clouds", d.cloudy(), float(std::fmod(d.air.seconds * .006, 4096.)), level.sunlight, 1);
-            vec4("u_steps", fine ? 40.f : 32.f, 0, 0, 0);
+            vec4("u_clouds", d.cloudy(), float(std::fmod(d.air.cloudWay() * .01, 4096.)), level.sunlight, 1);
+            vec4("u_steps", fine ? 40.f : 32.f, std::clamp(d.air.gloom, 0.f, 1.f), 0, 0);
             bgfx::setTexture(0, u.at("s_env"), bgfx::isValid(d.env) ? d.env : d.flatEnv);
             bgfx::setTexture(1, u.at("s_tex1"), d.cloudNumbers);
             bgfx::setTexture(2, u.at("s_puffs"), d.puffs);

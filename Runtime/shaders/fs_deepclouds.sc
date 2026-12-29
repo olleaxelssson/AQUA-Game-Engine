@@ -5,7 +5,7 @@ $input v_world
 SAMPLER2D(s_env,0);
 SAMPLER3D(s_puffs,2);
 uniform vec4 u_sunPower,u_sunColor,u_eyeRough;
-uniform vec4 u_steps; // x steps through the layer
+uniform vec4 u_steps; // x steps through the layer, y how dark the day is: then the light comes from all clouds, also from below
 #define CLOUD_NOISE 1
 #include "clouds.sh"
 vec2 equirect(vec3 d){return vec2(atan2(d.z,d.x)*0.1591549+0.5,acos(clamp(d.y,-1.0,1.0))*0.3183099);}
@@ -45,7 +45,7 @@ void main(){
             }
             // Light that is thrown on many times goes deeper, and to all sides.
             float lit=0.7*exp(-before*9.0)*min(ahead,6.0)+0.22*exp(-before*2.0),keeps=exp(-full*length_*9.0);
-            light+=through_*(1.0-keeps)*(sun*lit+around*mix(0.42,1.1,t));
+            light+=through_*(1.0-keeps)*(sun*lit+around*mix(mix(0.42,0.85,u_steps.y),1.1,t));
             through_*=keeps;
         }
         gl_FragColor=vec4(light*fade,mix(1.0,through_,fade));

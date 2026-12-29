@@ -311,18 +311,18 @@ void setAir(Level& level, const Level& base, const Air& air) {
     if (air.hour >= 0) {
         const float height = sunHeight(air.hour), along = std::cos((air.hour - 6) / 12 * pi), side = height < 0 ? -1.f : 1.f;
         const float day = smooth(-.15f, .3f, height), dusk = 1 - smooth(0, .4f, std::abs(height));
-        level.sun = {along * side, std::max(height * side, .03f), .35f}; // At night the moon stands across from the sun.
+        level.sun = {along * side, std::max(height * side, .03f), air.lean}; // At night the moon stands across from the sun.
         // Neither shines when it touches the horizon, so the change from one to the other does not show.
-        level.sunlight *= smooth(0, .2f, height * side) * (height < 0 ? .06f : 1.f);
+        level.sunlight *= smooth(0, .2f, height * side) * (height < 0 ? .06f * air.moon : 1.f);
         level.sunColor = height < 0 ? Color(0x9fb8ff) : mix(base.sunColor, Color(0xff8a3c), dusk);
-        level.zenith = mix(mix(Color(0x0c1226), base.zenith, day), Color(0x3b4a86), dusk * .35f);
-        level.horizon = mix(mix(Color(0x1b2440), base.horizon, day), Color(0xf0894a), dusk * .65f);
-        level.ground = mix(Color(0x0d0f16), base.ground, day);
+        level.zenith = mix(mix(Color(0x0c1226) * air.moon, base.zenith, day), Color(0x3b4a86), dusk * .35f);
+        level.horizon = mix(mix(Color(0x1b2440) * air.moon, base.horizon, day), Color(0xf0894a), dusk * .65f);
+        level.ground = mix(Color(0x0d0f16) * air.moon, base.ground, day);
         if (air.haze > 0) {
             Level real;
-            real.sun = {along, std::max(height, .02f), .35f}; // Also a little below the horizon the sky has its light.
+            real.sun = {along, std::max(height, .02f), air.lean}; // Also a little below the horizon the sky has its light.
             realSky(real, std::clamp(air.haze, 2.f, 10.f));
-            level.zenith = mix(Color(0x0c1226), real.zenith, day), level.horizon = mix(Color(0x1b2440), real.horizon, day);
+            level.zenith = mix(Color(0x0c1226) * air.moon, real.zenith, day), level.horizon = mix(Color(0x1b2440) * air.moon, real.horizon, day);
             if (height >= 0)
                 level.sunColor = real.sunColor;
         }
@@ -337,6 +337,13 @@ void setAir(Level& level, const Level& base, const Air& air) {
         level.sunlight *= 1 - .85f * cloud;
         level.look.fogSun *= 1 - cloud;
         level.look.fog = std::min(10.f, level.look.fog + .004f * air.rain + .01f * air.snow);
+    }
+    if (const float dark = std::clamp(air.gloom, 0.f, 1.f); dark > 0) { // Heavy clouds, also without rain.
+        const float grey = (level.zenith.r + level.zenith.g + level.zenith.b + level.horizon.r + level.horizon.g + level.horizon.b) / 6 * (1 - .2f * dark);
+        // The bottoms of the clouds get less than half of this light. So the clear sky under them must be darker, or it shines, and all fog and pools with it.
+        const auto under = [&](Color& c, float share) { c = mix(c, Color{grey * share * .97f, grey * share, grey * share * 1.05f}, dark * .85f); };
+        under(level.zenith, 1 + .3f * dark), under(level.horizon, 1 - .3f * dark), under(level.ground, .3f); // The ground throws back less light too.
+        level.sunlight *= 1 - .9f * dark, level.look.fogSun *= 1 - dark;
     }
     if (air.flash > 0) {
         level.sunColor = mix(level.sunColor, Color{.75f, .85f, 1}, air.flash / (air.flash + level.sunlight));

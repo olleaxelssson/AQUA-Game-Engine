@@ -1,3 +1,4 @@
+#include "engine/climate.hpp"
 #include <engine/animation.hpp>
 #include <engine/course.hpp>
 #include <engine/flat.hpp>
@@ -26,6 +27,7 @@ std::vector<ComponentType> storyTypes();                    // story.cpp
 std::vector<ComponentType> wordTypes();                     // words.cpp
 std::vector<ComponentType> surfaceTypes();                  // surface.cpp
 std::vector<ComponentType> elementTypes();                  // elements.cpp
+std::vector<ComponentType> climateTypes();                  // climate.cpp
 std::vector<ComponentType> bodyTypes();                     // ragdoll.cpp
 std::vector<ComponentType> togetherTypes();                 // together.cpp
 std::vector<ComponentType> scatterTypes();                  // scatter.cpp
@@ -310,8 +312,12 @@ struct Clip : Behaviour {
 struct Lamp : Behaviour { // lamps() reads the values, so a script can change them.
     int channel;
     float fade, lit = -1;
-    explicit Lamp(const Component& c) : channel(channelOf(c)), fade(c.values.at("fade")) {}
+    bool hides;
+    explicit Lamp(const Component& c) : channel(channelOf(c)), fade(c.values.at("fade")), hides(c.values.at("hides") > 0) {}
+    void start() override { update(0); }
     void update(float dt) override {
+        if (channel && hides && world->on(channel) == world->hidden().contains(self))
+            world->show(self, world->on(channel));
         if (!channel || fade <= 0)
             return;
         const float goal = world->on(channel) ? 1.f : 0.f;
@@ -613,17 +619,17 @@ struct Exit : Behaviour {
     }
 };
 struct Day : Behaviour {
-    float hour, minutes, haze;
+    float hour, minutes, haze, lean, moon;
     int channel;
     bool night = false;
-    explicit Day(const Component& c) : hour(c.values.at("hour")), minutes(c.values.at("minutes")), haze(c.values.at("haze")), channel(channelOf(c)) {}
+    explicit Day(const Component& c) : hour(c.values.at("hour")), minutes(c.values.at("minutes")), haze(c.values.at("haze")), lean(c.values.at("lean")), moon(c.values.at("moon")), channel(channelOf(c)) {}
     void start() override { update(0); }
     void update(float dt) override {
         if (dt > 0) // Another component can set the time, such as a bed.
             hour = std::fmod(std::max(world->air().hour, 0.f), 24.f);
         if (minutes > 0)
             hour = std::fmod(hour + dt * 24 / (minutes * 60), 24.f);
-        world->air().hour = hour, world->air().haze = haze;
+        world->air().hour = hour, world->air().haze = haze, world->air().lean = lean, world->air().moon = moon;
         if (bool dark = sunHeight(hour) < 0; channel && dark != night)
             world->send(channel, night = dark);
     }
@@ -662,15 +668,16 @@ struct Muffle : Behaviour {
     void update(float) override { world->air().walls = through; }
 };
 struct Weather : Behaviour {
-    float rain, snow, clouds, fade, part = 0;
+    float rain, snow, clouds, wind, fade, part = 0;
     int channel;
-    explicit Weather(const Component& c) : rain(c.values.at("rain")), snow(c.values.at("snow")), clouds(c.values.at("clouds")), fade(c.values.at("fade")), channel(channelOf(c)) {}
+    explicit Weather(const Component& c) : rain(c.values.at("rain")), snow(c.values.at("snow")), clouds(c.values.at("clouds")), wind(c.values.at("wind")), fade(c.values.at("fade")), channel(channelOf(c)) {}
     void start() override { part = !channel, update(0); }
     void update(float dt) override {
         const bool on = !channel || world->on(channel);
         part = fade > 0 ? std::clamp(part + (on ? dt : -dt) / fade, 0.f, 1.f) : float(on);
         auto& air = world->air();
         air.rain = std::max(air.rain, rain * part), air.snow = std::max(air.snow, snow * part), air.clouds = std::max(air.clouds, clouds * part);
+        air.wind = std::lerp(air.wind, wind, part);
     }
     void inspect(Values& v) override { v("part", part); }
 };
@@ -1212,7 +1219,9 @@ std::vector<ComponentType>& types() {
          {{"hour", 9, 0, 24, false, "The time when play starts"},
           {"minutes", 20, 0, 1440, false, "Length of 24 hours. 0: the time stands still"},
           {"channel", 0, 0, 64, true, "On from 18 to 6 o'clock, for lights and sounds of the night. 0: none"},
-          {"haze", 0, 0, 10, false, "The colors of a real sky for each time: 2 is clear mountain air, 10 thick haze. 0: the colors of the level, which get orange in the evening"}},
+          {"haze", 0, 0, 10, false, "The colors of a real sky for each time: 2 is clear mountain air, 10 thick haze. 0: the colors of the level, which get orange in the evening"},
+          {"lean", .35f, -2, 2, false, "How far to +Z the sun and the moon pass at noon and midnight. Below 0: to -Z. 0: straight above. North of the tropics the sun passes in the south"},
+          {"moon", 1, 0, 10, false, "Times the light of the night, of the moon and the sky"}},
          Needs::Nothing,
          makeBehaviour<Day>},
         {"Weather",
@@ -1221,7 +1230,8 @@ std::vector<ComponentType>& types() {
           {"snow", 0, 0, 1, false, "How much"},
           {"channel", 0, 0, 64, true, "Only while this channel is on. 0: always"},
           {"fade", 8, 0, 600, false, "Seconds to come and to go"},
-          {"clouds", 0, 0, 1, false, "The part of the sky that they cover. For clouds without rain, set rain to 0"}},
+          {"clouds", 0, 0, 1, false, "The part of the sky that they cover. For clouds without rain, set rain to 0"},
+          {"wind", .6f, 0, 30, false, "Meters that the clouds move in a second. 5: one sees them move"}},
          Needs::Nothing,
          makeBehaviour<Weather>},
         {.name = "ExtraSound",
@@ -1252,6 +1262,7 @@ std::vector<ComponentType>& types() {
           {"shadows", 0, 0, 1, true, "Not for a Sun: objects block the light. In a 2D level bodies do, while it plays"},
           {"channel", 0, 0, 64, true, "Only while this channel is on. 0: always"},
           {"fade", 0, 0, 60, false, "Seconds to go on or off with the channel. One Lamp of an object can do this"},
+          {"hides", 0, 0, 1, true, "The object itself shows only while the channel is on. For the flame or the glass that shines"},
           {"wide", 1, .01f, 100, false, "Area: meters along its red axis"}, {"high", 1, .01f, 100, false, "Area: meters along its green axis"}},
          Needs::Nothing,
          makeBehaviour<Lamp>,
@@ -1264,7 +1275,8 @@ std::vector<ComponentType>& types() {
           {"blend", 0, 0, 30, false, "Seconds in which the view goes over from the one before, and back to the player. 0: at once"},
           {"follow", 0, 0, 2, true, "What it does with the object of the name below", "Looks at it\0Goes along with it\0Goes along and looks at it\0"},
           {"soft", .4f, 0, 10, false, "Seconds that it is behind when it follows. 0: exactly"},
-          {"flat", 0, 0, 1000, false, "A view without perspective, as in an isometric game: the meters from its lower to its upper edge. 0: with perspective"}},
+          {"flat", 0, 0, 1000, false, "A view without perspective, as in an isometric game: the meters from its lower to its upper edge. 0: with perspective"},
+          {"far", 1800, 10, 30000, false, "Meters that it sees. More than 1800 is for large islands and mountains"}},
          Needs::Nothing,
          makeBehaviour<Eye>,
          "",
@@ -1386,7 +1398,7 @@ std::vector<ComponentType>& types() {
          Needs::Nothing,
          makeBoneFollow},
     };
-    static const bool more = (std::ranges::move(walkTypes(), std::back_inserter(list)), std::ranges::move(mindTypes(), std::back_inserter(list)), std::ranges::move(screenTypes(), std::back_inserter(list)), std::ranges::move(flatTypes(), std::back_inserter(list)), std::ranges::move(storyTypes(), std::back_inserter(list)), std::ranges::move(wordTypes(), std::back_inserter(list)), std::ranges::move(surfaceTypes(), std::back_inserter(list)), std::ranges::move(bodyTypes(), std::back_inserter(list)), std::ranges::move(elementTypes(), std::back_inserter(list)), std::ranges::move(togetherTypes(), std::back_inserter(list)), std::ranges::move(scatterTypes(), std::back_inserter(list)), true);
+    static const bool more = (std::ranges::move(walkTypes(), std::back_inserter(list)), std::ranges::move(mindTypes(), std::back_inserter(list)), std::ranges::move(screenTypes(), std::back_inserter(list)), std::ranges::move(flatTypes(), std::back_inserter(list)), std::ranges::move(storyTypes(), std::back_inserter(list)), std::ranges::move(wordTypes(), std::back_inserter(list)), std::ranges::move(surfaceTypes(), std::back_inserter(list)), std::ranges::move(bodyTypes(), std::back_inserter(list)), std::ranges::move(elementTypes(), std::back_inserter(list)), std::ranges::move(climateTypes(), std::back_inserter(list)), std::ranges::move(togetherTypes(), std::back_inserter(list)), std::ranges::move(scatterTypes(), std::back_inserter(list)), true);
     (void)more;
     return list;
 }
@@ -1551,15 +1563,23 @@ Air startAir(const Level& level) {
     Air out;
     for (auto& o : level.objects)
         for (auto& c : o.components) {
+            if (c.type == "Climate" && !c.file.empty())
+                try { // The middle of its first weather.
+                    const auto first = WeatherPlan::load(c.file).states[0].values;
+                    auto middle = [&](size_t q) { return (first[q].low + first[q].high) / 2; };
+                    out.rain = std::max(out.rain, middle(WeatherPlan::Rain)), out.clouds = std::max(out.clouds, middle(WeatherPlan::Clouds));
+                    out.gloom = middle(WeatherPlan::Gloom), out.breeze = middle(WeatherPlan::Wind);
+                } catch (const std::exception&) { // Play says what is wrong with the file.
+                }
             if (c.type != "Day" && c.type != "Weather")
                 continue;
             std::map<std::string, float> v = c.values;
             for (auto& f : findComponent(c.type)->fields)
                 v.try_emplace(f.name, f.value);
             if (c.type == "Day")
-                out.hour = v["hour"], out.haze = v["haze"];
+                out.hour = v["hour"], out.haze = v["haze"], out.lean = v["lean"], out.moon = v["moon"];
             else if (v["channel"] == 0)
-                out.rain = std::max(out.rain, v["rain"]), out.snow = std::max(out.snow, v["snow"]), out.clouds = std::max(out.clouds, v["clouds"]);
+                out.rain = std::max(out.rain, v["rain"]), out.snow = std::max(out.snow, v["snow"]), out.clouds = std::max(out.clouds, v["clouds"]), out.wind = v["wind"];
         }
     out.wet = out.rain, out.white = out.snow;
     return out;
@@ -1678,6 +1698,7 @@ bool Legs::go(Components& world, size_t self, Vec3 to, float speed, float dt) {
 struct Components::Data {
     Level& level;
     Physics& physics;
+    float sight = sightOf(level); // Of a walking player.
     struct Part {
         std::string type;
         size_t object;
@@ -2375,7 +2396,9 @@ void Components::step(float dt, const Character* walker) {
     ENGINE_PROFILE("Components");
     auto& d = *data;
     d.air.lastRain = std::exchange(d.air.rain, 0.f), d.air.lastSnow = std::exchange(d.air.snow, 0.f);
-    d.air.clouds = d.air.flash = 0, d.air.walls = 1, d.air.doppler = 0, d.air.seconds += dt, d.steps++, d.minds->now += dt;
+    d.air.blown += (d.air.wind - .6) * dt, d.air.wind = .6f;
+    d.air.carried += d.air.breeze * dt, d.air.swayed += d.air.breeze * dt * .06;
+    d.air.clouds = d.air.flash = d.air.gloom = d.air.breeze = 0, d.air.walls = 1, d.air.doppler = 0, d.air.seconds += dt, d.steps++, d.minds->now += dt;
     d.cursor = false, d.going = {}, d.taps = 0, d.picked = std::exchange(d.pick, {}), d.rumble = {}, d.boost = {1, 1, 1, 1}, d.carry = {}, d.shake = 0, d.last = dt, d.safe = false, d.zoom = 1;
     d.rode = std::exchange(d.ride, {}), d.crouch.reset();
     d.concealed = std::exchange(d.conceal, 1.f), d.slowing = d.exposure = d.colorful = d.contrast = 1, d.fog = d.warmth = d.corners = 0;
@@ -2444,7 +2467,7 @@ void Components::step(float dt, const Character* walker) {
                 d.run(p, [&](Behaviour& b) { b.blocked(h.amount, h.from); });
     d.slow = d.slowing, std::copy(std::begin(d.acts), std::end(d.acts), d.before.begin()), d.partnersBefore = d.partners;
     d.walker = nullptr, d.skip = false;
-    d.air.wet = std::clamp(d.air.wet + (d.air.rain > 0 ? dt * d.air.rain / 10 : -dt / 60), 0.f, std::max(d.air.wet, d.air.rain)); // Wet in 10 seconds, dry in 60.
+    d.air.wet = std::clamp(d.air.wet + (d.air.rain > 0 ? dt * d.air.rain / 10 : -dt / 60), 0.f, std::max(d.air.wet, std::min(1.f, d.air.rain * d.air.soak))); // Wet in 10 seconds, dry in 60.
     d.air.white = std::clamp(d.air.white + (d.air.snow > 0 ? dt * d.air.snow / 60 : d.air.rain > 0 ? -dt / 30 : -dt / 120), 0.f, std::max(d.air.white, d.air.snow)); // White in 60 seconds, gone in 120.
     d.since += dt;
     if (const auto now = plane() == Plane::None ? lens() : std::nullopt; now != d.lens) {
@@ -3340,7 +3363,7 @@ std::optional<Camera> Components::eye() const {
     Camera out;
     out.eye = Vec3{m.m[12], m.m[13], m.m[14]} + (right * std::sin(t) + up * std::sin(t * 1.37f + 1)) * data->shake;
     out.target = out.eye + unit(Vec3{m.m[8], m.m[9], m.m[10]}), out.up = up;
-    out.fov = std::clamp(angle / data->zoom, 1.f, 150.f), out.nearPlane = .05f;
+    out.fov = std::clamp(angle / data->zoom, 1.f, 150.f), out.nearPlane = .05f, out.farPlane = std::clamp(valueOf(lens, "far", 1800), 10.f, 30000.f);
     if (tall > 0) { // Without perspective, all rays go one way, so the sky is one color.
         const auto part = [](float v) { return uint32_t(std::lround(std::clamp(v, 0.f, 1.f) * 255)); };
         const Color sky = data->level.horizon;
@@ -3353,6 +3376,13 @@ std::optional<Camera> Components::eye() const {
         out.ortho = tall / data->zoom, out.clear = part(sky.r) << 24 | part(sky.g) << 16 | part(sky.b) << 8 | 255;
     }
     return out;
+}
+float sightOf(const Level& level) {
+    float far_ = 1800;
+    for (auto& o : level.objects)
+        if (auto* c = o.components.empty() ? nullptr : findComponent(o, "Camera"))
+            far_ = std::max(far_, valueOf(*c, "far", 1800));
+    return std::min(far_, 30000.f);
 }
 std::optional<Camera> Components::Data::view(const Character* walker, float yaw, float pitch, float fov, float aspect) const {
     auto& d = *this;
@@ -3379,7 +3409,7 @@ std::optional<Camera> Components::Data::view(const Character* walker, float yaw,
     auto look = heading(yaw) * std::cos(pitch) + Vec3{0, std::sin(pitch), 0};
     Camera out;
     out.eye = walker->feet() + Vec3{0, std::max(.4f, (d.follow ? d.follow->height : 1.6f) - 1.75f + walker->height()), 0};
-    out.target = out.eye + look, out.fov = fov, out.nearPlane = .05f;
+    out.target = out.eye + look, out.fov = fov, out.nearPlane = .05f, out.farPlane = d.sight;
     if (const float back = d.ride && d.ride->distance > 0 ? d.ride->distance : d.follow ? d.follow->distance : 0; back > 0) {
         auto wall = d.physics.raycast(out.eye, look * -1.f, back + .25f, 0xffff, d.ride ? d.ride->object : SIZE_MAX);
         out.eye = out.eye - look * (wall ? std::max(.1f, wall->distance - .25f) : back);

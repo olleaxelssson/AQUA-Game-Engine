@@ -86,7 +86,7 @@ struct Fire : Behaviour {
     void load(const std::vector<float>& v) override { age = v.at(1), over = v.at(2) > 0, burn(v[0]); }
 };
 struct Storm : Behaviour {
-    float every, reach, harm, bright, wait = 0, since = 100;
+    float every, reach, harm, bright, wait = 0, since = 100; // wait: in times of every.
     int channel;
     std::vector<std::pair<float, float>> thunder; // Seconds until one hears it, and how loud.
     Particles bolt{.glow = 6, .stretch = 1};
@@ -94,7 +94,7 @@ struct Storm : Behaviour {
     void start() override {
         if (world->plane() != Plane::None)
             throw std::runtime_error("It is for 3D levels");
-        wait = every * any(.3f, 1);
+        wait = any(.3f, 1);
     }
     void strike() {
         const bool there = world->walker();
@@ -131,8 +131,9 @@ struct Storm : Behaviour {
     }
     void update(float dt) override {
         since += dt;
-        if ((!channel || world->on(channel)) && (wait -= dt) <= 0)
-            strike(), wait = every * any(.4f, 1.6f);
+        every = valueOf(*findComponent(world->object(self), "Storm"), "every", every); // Climate changes it.
+        if (every > 0 && (!channel || world->on(channel)) && (wait -= dt / every) <= 0)
+            strike(), wait = any(.4f, 1.6f);
         world->air().flash += bright * (since < .08f ? 1.f : since < .14f ? .15f : since < .22f ? .8f : std::exp(-(since - .22f) * 9) * .8f);
         for (auto& t : thunder)
             if ((t.first -= dt) <= 0 && !world->object(self).sound.file.empty())
@@ -207,7 +208,7 @@ std::vector<ComponentType> elementTypes() {
          makeBehaviour<Fire>},
         {"Storm",
          "Lightning around the player. The flash lights the level, and the thunder comes later: the sound of this object, with a reach of 0. What it strikes is hurt, or burns when it has Fire. Use it with Weather",
-         {{"every", 8, .1f, 600, false, "Seconds from one to the next, about"},
+         {{"every", 8, 0, 1200, false, "Seconds from one to the next, about. 0: none"},
           {"reach", 120, 1, 1000, false, "Meters around the player, or around this object when nobody walks"},
           {"harm", 60, 0, 10000, false, "Damage to what is less than 2.5 m from where it strikes. 0: it does nothing to them"},
           {"bright", 3, 0, 20, false, "Of the flash, next to a sun of 1"},

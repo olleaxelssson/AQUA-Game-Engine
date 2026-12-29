@@ -4,6 +4,7 @@
 #include <engine/animation.hpp>
 #include <engine/bounce.hpp>
 #include <engine/brain.hpp>
+#include <engine/climate.hpp>
 #include <engine/course.hpp>
 #include <engine/flat.hpp>
 #include <engine/interface.hpp>
@@ -2120,7 +2121,12 @@ static void viewsAndLooks() {
         l.horizon = 0xff8000;
         auto [sim, parts] = Playing(l);
         const auto seen = parts.view(nullptr, 0, 0, 90);
-        CHECK(seen && seen->ortho == 14 && seen->clear == 0xff8000ff && length(seen->target - Vec3{0, 5, 20}) < .001f)
+        CHECK(seen && seen->ortho == 14 && seen->clear == 0xff8000ff && length(seen->target - Vec3{0, 5, 20}) < .001f && seen->farPlane == 1800)
+        parts.set(0, "Camera", "far", 12000);
+        CHECK(parts.view(nullptr, 0, 0, 90)->farPlane == 12000)
+        CHECK(sightOf(l) == 1800)
+        l.objects[0].components[0].values["far"] = 12000;
+        CHECK(sightOf(l) == 12000)
     }
     { // A lamp in a 2D level: a wall to its right stops the light, and its own body does not.
         Level l = flatLevel(Plane::Side);
@@ -5475,11 +5481,195 @@ static void expandedMotion() { // 18, 77, 79 and 82.
         }
     }
 }
+static void weatherOf(const WeatherPlan& plan) { // Every state, and the way from each one to each other.
+    using P = WeatherPlan;
+    const size_t many = plan.states.size();
+    float steepest = 0;
+    for (size_t a = 0; a < many; a++)
+        for (size_t b = 0; b < many; b++) {
+            WeatherCycle sky(plan, uint32_t(1 + a * many + b));
+            sky.hold(a, 0);
+            for (size_t q = 0; q < P::Count; q++)
+                CHECK(sky.values()[q] >= plan.states[a].values[q].low - 1e-5f && sky.values()[q] <= plan.states[a].values[q].high + 1e-5f)
+            if (a == b)
+                continue;
+            const auto from = sky.values();
+            sky.hold(b);
+            CHECK(sky.values() == from && sky.state() == b) // No jump.
+            auto last = from;
+            for (int i = 0; sky.arrived() < 1; i++) {
+                sky.step(.25f);
+                const auto now = sky.values();
+                for (size_t q = 0; q < P::Count; q++)
+                    steepest = std::max(steepest, std::abs(now[q] - last[q]) / (weatherQuantities[q].high - weatherQuantities[q].low));
+                last = now;
+                CHECK(i < 20000)
+            }
+            for (size_t q = 0; q < P::Count; q++)
+                CHECK(sky.values()[q] >= plan.states[b].values[q].low - 1e-5f && sky.values()[q] <= plan.states[b].values[q].high + 1e-5f)
+        }
+    const float shortest = std::ranges::min(plan.states, {}, [](auto& s) { return s.fade.low; }).fade.low;
+    CHECK(steepest < 1.51f * .25f / (.6f * shortest)) // The top of a smooth step, for what comes late.
+    std::vector<double> time(many); // Two weeks by itself: only what the file allows, and all of it comes.
+    WeatherCycle sky(plan, 5);
+    size_t was = sky.state(), changes = 0;
+    for (int i = 0; i < 14 * 24 * 3600; i++) {
+        sky.step(1);
+        time[sky.state()]++;
+        if (sky.state() == was)
+            continue;
+        auto& next = plan.states[was].next;
+        CHECK(std::ranges::any_of(next, [&](auto& n) { return n.first == sky.state(); }))
+        was = sky.state(), changes++;
+    }
+    std::cout << changes << " changes in two weeks, steepest " << steepest << " in a quarter of a second:";
+    for (size_t s = 0; s < many; s++) {
+        std::cout << " " << plan.states[s].name << " " << int(100 * time[s] / (14 * 24 * 3600) + .5) << "%";
+        CHECK(time[s] > 0)
+    }
+    std::cout << "\n";
+}
+static void weather() {
+    using P = WeatherPlan;
+    const std::string text = "# A test\n[normal]\nminutes = 1\nfade = 10\nwind = 4\ngusts = 0\n[dry]\nclouds = .2 to .4\nnext = wet 3, storm\n[wet]\nclouds = 1\ngloom = .5\nrain = .8\nsea = 2\nnext = dry\n"
+                             "[storm]\nclouds = 1\nrain = 1\nwind = 24\ngusts = 0\nlightning = 30\nsea = 4\nnext = wet 2, dry 1\n[sounds]\nDrops = rain 0 0, 1 .5\nDrops = wind 4 1, 24 .5\n";
+    const auto plan = P::parse(text);
+    CHECK(plan.states.size() == 3 && plan.find("storm") == 2 && plan.states[0].next == (std::vector<std::pair<size_t, float>>{{1, 3.f}, {2, 1.f}}))
+    CHECK(plan.states[1].values[P::Wind] == (P::Range{4, 4}) && plan.states[0].values[P::Clouds] == (P::Range{.2f, .4f}) && plan.states[0].fade == (P::Range{10, 10}))
+    CHECK(same(plan.sounds[0].at(.5f), .25f) && same(plan.sounds[0].at(-1), 0) && same(plan.sounds[1].at(99), .5f))
+    auto said = [](const std::string& bad) {
+        try {
+            P::parse(bad);
+        } catch (const std::exception& e) {
+            return std::string(e.what());
+        }
+        return std::string("nothing");
+    };
+    for (auto [bad, why] : {std::pair{"", "no weather"}, {"rain = 1", "line 1"}, {"[a]\nrain = 2", "line 2: it must be from 0 to 1"}, {"[a]\nrain = .5 to .2", "line 2"}, {"[a]\nrain = x", "not a number"}, {"[a]\nhail = 1", "no hail"},
+                            {"[a]\nnext = b", "line 2: there is no weather b"}, {"[a]\nnext = a\n[b]", "b has no next"}, {"[a]\n[a]", "two of a"}, {"[a]\nnext = a -1", "more than 0"}, {"[a\n", "between"}, {"[a]\nrain", "name = value"},
+                            {"[sounds]\nx = rain", "amounts"}, {"[sounds]\nx = mud 0 1", "mud"}, {"[sounds]\nx = rain 1 0, 0 1", "more than the one before"}, {"[sounds]\nx = rain 0 7", "from 0 to 1"}, {"[a]\nrain = nan", "not a number"}})
+        CHECK(said(bad).find(why) != std::string::npos)
+    weatherOf(plan);
+    if (auto* file = std::getenv("WEATHER_FILE")) // The one of a game.
+        weatherOf(P::load(file));
+    { // Clouds come before the rain, and the rain goes before the clouds.
+        WeatherCycle sky(plan, 1);
+        sky.hold(1);
+        for (int i = 0; i < 35; i++)
+            sky.step(.1f);
+        CHECK(sky.values()[P::Rain] == 0 && sky.values()[P::Clouds] > .4f)
+        for (int i = 0; i < 100; i++)
+            sky.step(.1f);
+        CHECK(same(sky.values()[P::Rain], .8f))
+        sky.hold(0);
+        for (int i = 0; i < 65; i++)
+            sky.step(.1f);
+        CHECK(sky.values()[P::Rain] == 0 && sky.values()[P::Clouds] > .5f)
+        const float before = sky.values()[P::Clouds]; // Another one in the middle of the way.
+        sky.hold(2, 5);
+        CHECK(same(sky.values()[P::Clouds], before))
+        for (int i = 0; i < 2000; i++)
+            sky.step(1);
+        CHECK(sky.state() == 2 && sky.holds()) // It stays.
+        sky.release(); // It has its own time first.
+        for (int i = 0; i < 70; i++)
+            sky.step(1);
+        CHECK(sky.state() != 2)
+    }
+    { // A saved one goes on in the same way. One of another file does not load.
+        WeatherCycle a(plan, 77), b(plan, 3);
+        for (int i = 0; i < 1003; i++)
+            a.step(.5f);
+        CHECK(b.load(a.save()))
+        for (int i = 0; i < 5000; i++) {
+            a.step(.5f), b.step(.5f);
+            CHECK(a.state() == b.state() && a.values() == b.values())
+        }
+        auto wrong = a.save();
+        wrong[3] = 9;
+        CHECK(!b.load(wrong) && !b.load({}) && !b.load({1, 2, 3}))
+    }
+    const auto file = std::filesystem::temp_directory_path() / "aqua-test.weather";
+    std::ofstream(file) << text;
+    auto sea = thing("Sea", {0, -2, 0}, {200, 4, 200}, Body::None, {{"Water", {{"height", .2f}, {"rings", 0}}}});
+    auto drops = holder("Drops", {});
+    drops.sound = {.file = "drops.wav", .start = SoundSource::Start::Script, .loop = true, .volume = 1, .reach = 0};
+    auto sky = holder("Sky", {{"Climate", {{"seed", 4}}}, {"Storm", {{"reach", 50}, {"harm", 0}}}});
+    sky.components[0].file = file.string();
+    Level l{.objects = {sea, drops, sky, holder("Ship", {{"Afloat"}}, {10, 0, 10}), flatFloor(4)}};
+    {
+        auto [sim, parts] = Playing(l, {{"weather", 3.f}}); // The storm, at once.
+        float most = 0, turned = 0, flash = 0;
+        std::vector<Components::Heard> heard = parts.sounds();
+        CHECK(std::ranges::any_of(heard, [](auto& h) { return h.object == 1 && !h.keep && same(h.volume, .25f); })) // Half for the rain, and half of that for the wind.
+        for (int i = 0; i < 1200; i++) {
+            parts.step(1 / 60.f);
+            most = std::max(most, parts.air().breeze), flash = std::max(flash, parts.air().flash);
+            turned = std::max(turned, std::abs(parts.object(3).transform.rotation.z));
+        }
+        CHECK(parts.running() == 4 && same(most, 24) && parts.air().rain == 1 && parts.air().clouds == 1 && parts.air().wet == 1 && parts.air().soak > 1 && flash > 1 && turned > .05f)
+        CHECK(same(valueOf(parts.object(0).components[0], "height", 0), .8f))
+        parts.keep("weather", 1), parts.keep("weather.fade", 2);
+        frames(parts, 200);
+        CHECK(parts.air().rain == 0 && same(parts.air().breeze, 4) && same(valueOf(parts.object(0).components[0], "height", 0), .2f) && valueOf(parts.object(2).components[1], "every", 9) == 0)
+        parts.sounds();
+        frames(parts, 60);
+        CHECK(parts.sounds().empty()) // What does not change says nothing.
+        parts.keep("weather", 0);
+        const auto memory = parts.memory({0, 1, 2, 3, 4});
+        auto [sim2, again] = Playing(l, parts.kept(), &memory); // A saved game.
+        for (int i = 0; i < 9000; i++) {
+            parts.step(1 / 60.f), again.step(1 / 60.f);
+            CHECK(same(parts.air().rain, again.air().rain) && same(parts.air().breeze, again.air().breeze))
+        }
+        CHECK(again.running() == 4)
+    }
+    { // The wind takes the player along, but not behind a wall.
+        for (bool wall : {false, true}) {
+            auto open = l;
+            open.objects = {flatFloor(60), sky};
+            if (wall)
+                open.objects.push_back(thing("Wall", {3, 2, 0}, {.5f, 6, 20}, Body::Fixed));
+            auto [sim, parts] = Playing(open, {{"weather", 3.f}});
+            Character body(sim, {0, .1f, 0});
+            Vec3 velocity, home;
+            for (int i = 0; i < 120; i++) {
+                parts.step(1 / 60.f, &body);
+                velocity = walk(body, velocity, {}, false, 1 / 60.f), parts.settle(body, velocity, home);
+            }
+            std::cout << "wind took the player " << body.feet().x << " m\n";
+            CHECK(wall ? std::abs(body.feet().x) < .05f : body.feet().x < -.8f)
+        }
+    }
+    { // Dark clouds without rain, and the look of AQUA before play.
+        Level grey = l;
+        Air air;
+        air.gloom = 1, setAir(grey, l, air);
+        CHECK(grey.sunlight < .2f * l.sunlight && grey.zenith.b - grey.zenith.r < .3f * (l.zenith.b - l.zenith.r) && grey.horizon.b < l.horizon.b && grey.ground.g < l.ground.g && grey.look.fog == l.look.fog)
+        CHECK(same(startAir(l).clouds, .3f) && same(startAir(l).breeze, 4) && startAir(l).rain == 0)
+    }
+    { // The time of the day: a lamp whose glass shows only at night, a sun that passes in the south, and a sound of the hour.
+        Level l{.objects = {holder("Time", {{"Day", {{"hour", 17.9f}, {"minutes", 1}, {"channel", 7}, {"lean", -.5f}}}}), holder("Glass", {{"Lamp", {{"channel", 7}, {"hides", 1}}}})}};
+        auto [sim, parts] = Playing(l);
+        parts.step(1 / 60.f);
+        CHECK(parts.hidden().contains(1))
+        for (int i = 0; i < 60; i++) // .4 hours.
+            parts.step(1 / 60.f);
+        CHECK(!parts.hidden().contains(1) && parts.air().lean == -.5f)
+        Level noon = l;
+        Air air;
+        air.hour = 12, air.lean = -.5f, setAir(noon, l, air);
+        CHECK(noon.sun.z < 0 && noon.sun.y > .9f)
+        const auto plan = WeatherPlan::parse("[a]\n[sounds]\nBirds = hour 5 0, 6 1");
+        CHECK(plan.sounds[0].quantity == WeatherPlan::Hour && same(plan.sounds[0].at(5.5f), .5f))
+    }
+    std::filesystem::remove(file);
+}
 int main(int argc, char** argv) { // The assets, then the names of the tests to run. None: all of them.
     const std::string assets = argc > 1 ? argv[1] : "Runtime/assets";
     return runTests(argc, argv, 2, {
         {"voices", [&] { voices(assets); }}, {"mixer", mixer}, {"recorder", [&] { recorder(assets); }}, {"rooms", rooms}, {"paths", paths},
-        {"shapes", shapes}, {"elements", elements}, {"makers", [&] { makers(assets); }}, {"limbs", [&] { limbs(assets); }},
+        {"shapes", shapes}, {"elements", elements}, {"weather", weather}, {"makers", [&] { makers(assets); }}, {"limbs", [&] { limbs(assets); }},
         {"waterClothAndWheels", waterClothAndWheels}, {"viewsAndLooks", viewsAndLooks}, {"physicsMaterials", physicsMaterials},
         {"detailGroups", detailGroups}, {"particles", particles}, {"configurableJoints", configurableJoints}, {"ragdoll", [&] { ragdoll(assets); }},
         {"screens", screens}, {"speech", speech}, {"navigation", navigation}, {"leaps", leaps}, {"timeTrial", timeTrial}, {"brains", brains}, {"together", together}, {"scatters", scatters},

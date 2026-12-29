@@ -3000,7 +3000,7 @@ struct Studio : host::App {
             return flatView();
         if (flatLook)
             return sideView();
-        camera.ortho = 0, camera.light = 1, camera.up = {0, 1, 0}, camera.clear = 0x172230ff;
+        camera.ortho = 0, camera.light = 1, camera.up = {0, 1, 0}, camera.clear = 0x172230ff, camera.farPlane = sightOf(level);
         if (!io.WantCaptureMouse) {
             if (ui::IsMouseDragging(1)) {
                 angle -= io.MouseDelta.x * .009f;
@@ -3560,7 +3560,7 @@ struct Studio : host::App {
             setAir(morning.own, level, {});
             morning.level = &level;
             setAir(level, morning.own, air);
-            air.seconds = ui::GetTime();
+            air.seconds = ui::GetTime(), air.blown = (air.wind - .6) * air.seconds;
         }
         if (!sim && surfaceOpen) // Surfaces that move.
             air.seconds = ui::GetTime();

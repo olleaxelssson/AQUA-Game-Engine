@@ -652,6 +652,24 @@ void Tests::plants() {
     const auto same = shoot(1, true, "as-plants", 5);
     print("trees as objects and as plants: mean difference", differ(one, same));
     CHECK(same.stats.objects >= one.stats.objects && same.stats.objects <= one.stats.objects + 10 && differ(one, same) < .1 && differ(one, flat) > 1);
+    // A plant that is alone in its draw goes another way through the renderer.
+    const auto highest = *std::ranges::max_element(t.plants, {}, [&](auto& p) { return t.height(p.x, p.z); });
+    CHECK(t.height(highest.x, highest.z) > 1);
+    cam.target = {highest.x, t.height(highest.x, highest.z) + 3, highest.z}, cam.eye = cam.target + Vec3{0, 3, -18};
+    Object lone = pattern;
+    lone.visible = true, lone.transform.position = {highest.x, t.height(highest.x, highest.z), highest.z};
+    lone.transform.rotation.y += highest.turn, lone.transform.scale = lone.transform.scale * highest.size;
+    top.parent = 3;
+    objects.objects.resize(3), objects.objects.push_back(lone), objects.objects.push_back(top);
+    t.plants = {highest};
+    plants.objects[0].terrain = std::make_shared<Terrain>(t);
+    use(objects);
+    const auto object = shoot(1, true, "one-object", 5);
+    use(plants);
+    const auto plant = shoot(1, true, "one-plant", 5);
+    print("one tree as an object and as a plant: mean difference", differ(object, plant));
+    CHECK(differ(object, plant) < .1);
+    cam = old;
     light.show(View::Shaded);
     // A forest with undergrowth.
     t.plants.clear();

@@ -3,6 +3,36 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2026-12-29 (192) — Weather that changes by itself
+
+- **Climate**, a new component, plays the kinds of weather of a `.weather` file: limits, how long, what can follow, and which sound follows which quantity. See [Weather](Weather.md). `WeatherPlan` reads the file and `WeatherCycle` is the clock, without a level (`climate.hpp`).
+- **Afloat**, a new component, rolls and heaves a ship with the waves of its Water.
+- `Air` has `gloom` (dark clouds without rain) and `breeze` (wind over the ground). The breeze slants the rain, and moves plants and each Cloth. With no breeze, all of this is as before.
+- **Storm** reads `every` in each step, so that Climate can change it. 0: no lightning.
+- **Player** has `--keep <name> <value> <seconds>`: a kept number for tests.
+- **Wet ground mirrors the picture.** With `mirrors` in the look, wet terrain uses the new shader `fs_groundwet`: pools and wet soil show houses and things. It has no marks in the snow and no light through colored glass, because all 16 places for textures are in use. All wet things are a little smoother than before.
+- **Shadows of the sun, "Low":** each of the 4 x 4 texels counts by the part of it that is in the filter. The edges had square steps. An edge is about 10 % wider (`shadowEdges`: 1112 to 1222).
+- **Far plants:** more than about 1 km away, a bush could be a hole with the sky in it. The test for "is this pixel in the ball of the object" now has room for the steps of the depth.
+- With `gloom`, the light comes from all clouds, the ground throws back less, and the fog has one color. Before, fog and pools shone brighter than the sky.
+- **Day** has `lean`: how far to +Z the sun and the moon pass. Below 0, they pass in the south. Its `moon` makes the night brighter. **Lamp** has `hides`: the object shows only while the channel is on, for a flame or a glass that shines. A sound of Climate can follow `hour`.
+- **Hidden objects:** the Player does not copy the level any more when objects are only hidden. In a level with 23,779 objects, a frame went from 63.6 ms to 53.4 ms (median, 1920 x 1080, RTX 3050). With a Motion or a Tint it still makes the copy. Studio also still makes it.
+- **Wet ground:** with Climate, steady rain makes the ground 1.6 times as wet as the rain is strong, up to 1. Before, rain of .6 made almost no pools.
+- **Checks:** all 16 test programs. Saint-Barthelemy at 1920 x 1080 on an RTX 3050, 66 m on foot in the town, median of a frame: 48.6 ms without the new components, 50.6 fair, 51.0 gale, 52.5 in a change to thunder. The processor sets this speed, not the graphics card (13 to 16 ms).
+- **Left:** a Water that Regions brings later keeps its own waves. Climate has no seasons and does not use the time of day.
+
+## 2026-12-29 (191) — The wind of the clouds
+
+- **Weather** has the field `wind`: meters that the clouds move in a second, 0 to 30. The default is .6, as before, so old levels look the same. The shadows on the ground go along.
+- The way of the clouds is added up in each step (`Air::blown`), so they do not jump when another Weather with another wind starts.
+- Check: `days()` in `core.cpp` (6 m and 50 m in 10 s), and the cloud shadows in `gpu.cpp` move with the wind. All 16 test programs pass.
+
+## 2026-12-29 (190) — A camera sees as far as it says, and a lone plant stands straight
+
+- `far` of the component Camera can be up to 30,000 m. A game with a walking player and the view in the editor use the largest `far` of the cameras in the level (`sightOf`), and at least 1,800 m as before. An island of 10 km was cut off at 1,800 m.
+- Check: `features.cpp` tests the limits and `sightOf`. All 16 test programs pass. The map Saint-Barthelemy, with `far` 14,000, shows its whole island.
+- **Fixed:** a plant without wind that was the only copy in its draw became a bar of hundreds of meters. A draw of one copy uses the matrix of the copy, and the height of the root of the plant is in that matrix (`alone`). Check: `plants()` in `detail.cpp` compares one tree as an object and as a plant. Mean difference 14.0 before, and less than 0.00001 after.
+- Left: flicker of surfaces that are close together, far away, was not measured.
+
 ## 2026-12-29 (189) — Far shadows of the sun in every second picture
 
 - `Lighting::reuseFarSun`: the third shadow map of the sun stays for a second picture. Its things are then not searched either. The player uses it, but not for films, and Studio only while a level plays. In the editor, each picture has its own shadows.

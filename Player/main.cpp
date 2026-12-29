@@ -395,6 +395,11 @@ class Player : public host::App {
     Interface screens;                // Of the level.
     std::vector<ScreenShape> shapes;
     float along = 0, across = 0;      // The movement keys in the frame before.
+    struct Given {
+        std::string name;
+        float value, after; // Seconds of play.
+    };
+    std::vector<Given> given; // --keep, for tests: kept numbers.
     std::vector<std::string> presses; // --press, for tests: keys, controller buttons, x,y to click there in parts of the window, and stick:x,y to hold the left stick. 20 frames apart.
     std::map<std::string, ImVec2> where; // The centre of each button, for --ui-test.
 
@@ -413,6 +418,8 @@ class Player : public host::App {
             if (std::string(argv[i]) == "--press" && i + 1 < argc)
                 for (std::istringstream list(argv[i + 1]); list.good();)
                     std::getline(list, presses.emplace_back(), '|');
+            if (std::string(argv[i]) == "--keep" && i + 3 < argc) // A name, a value and when, in seconds of play.
+                given.push_back({argv[i + 1], float(std::atof(argv[i + 2])), float(std::atof(argv[i + 3]))});
             if (std::string(argv[i]) == "--movie" && i + 2 < argc) // A file and seconds.
                 filming.emplace(), filming->file = argv[i + 1], filming->most = size_t(std::max(1., std::atof(argv[i + 2]) * Movie::rate)), automated = true, flags = 0;
             if (std::string(argv[i]) == "--film" && i + 1 < argc) // With --movie and --play.
@@ -929,6 +936,9 @@ class Player : public host::App {
             if (value == &settings.language ? settings.language >= 0 : hasSlider(level, name)) // Each level has words.
                 kept[name] = *value;
         spoken.reset();
+        for (auto& g : given)
+            if (g.after <= 0)
+                kept[g.name] = g.value;
         came = {feet, look, kept};
         parts.emplace(*physics, std::move(kept), from ? &from->own.memory : nullptr);
         parts->shaking(settings.shake);
@@ -1207,6 +1217,9 @@ class Player : public host::App {
     void step(float dt) {
         if (auto* run = parts->course(); run && (run->over() || run->saves)) // courseFrame() goes on.
             return;
+        for (auto& g : given) // Those of 0 were there when the level began.
+            if (g.after > 0 && (g.after -= dt) <= 0)
+                parts->keep(g.name, g.value);
         auto extra = keyNames();
         if (playedAt < played.moments.size()) {
             const auto turn = played.turn(playedAt);
@@ -1929,10 +1942,19 @@ class Player : public host::App {
             writePoses("poses.txt", level, places);
         if (ready)
             sounds->update(*parts, places, camera, paused);
-        auto shown = animations->shown(*gpu, level, filmsNow ? take.motions : parts->motions(), parts->hidden(), parts->tints());
+        const auto& motions = filmsNow ? take.motions : parts->motions();
+        const bool hidesOnly = motions.empty() && parts->tints().empty(); // Then the level itself hides them for this picture: a copy of 24,000 objects takes 10 ms.
+        std::vector<size_t> unseen;
+        if (hidesOnly)
+            for (auto i : parts->hidden())
+                if (std::exchange(level.objects[i].visible, false))
+                    unseen.push_back(i);
+        auto shown = hidesOnly ? std::nullopt : animations->shown(*gpu, level, motions, parts->hidden(), parts->tints());
         if (const int now = filmsNow ? filmFrame.shot : parts->film() ? parts->film()->shot : -1; now != std::exchange(shotSeen, now))
             gpu->cut();
         renderAll(*gpu, photo ? nullptr : &*parts, shown ? *shown : level, places, camera, uint16_t(width), uint16_t(height), look());
+        for (auto i : unseen)
+            level.objects[i].visible = true;
         taken &= pointer.buttons[host::MouseButton::Left] != 0;
         auto forMenu = pointer;
         forMenu.buttons[host::MouseButton::Left] &= paused && !taken;

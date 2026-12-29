@@ -35,6 +35,7 @@ struct SolidTiles {
 // The object's Tiles or Sprite component, or null. Such an object shows pictures in place of its model.
 const Component* findPicture(const Object& object);
 const Component* findComponent(const Object& object, const char* type);
+float sightOf(const Level& level); // How many meters the player sees: `far` of the farthest Camera, and 1800 or more.
 // From the player's feet up to the middle of its object.
 float overFeet(const Object& object, const Component& player, Plane plane);
 float valueOf(const Component& component, const char* field, float otherwise);

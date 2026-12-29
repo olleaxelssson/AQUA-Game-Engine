@@ -450,9 +450,12 @@ class Tracks {
     int tileX = 0, tileZ = 0;
     float owed = 0;
 };
-// Time of day and weather while a scene plays. The components Day and Weather set it.
+constexpr Vec3 windWay{-1, 0, 0}; // Where the wind goes, for the clouds and all below them.
+// Time of day and weather while a scene plays. The components Day, Weather and Climate set it.
 struct Air {
     float hour = -1;          // 0 to 24. Negative: the level's own sun and sky stay.
+    float moon = 1;           // With hour: times the light of the night.
+    float lean = .35f;        // With hour: how far to +Z the sun and the moon pass. Below 0: to -Z.
     float haze = 0;           // With hour: the colors of a real sky, see realSky. 0: those of the level.
     float rain = 0, snow = 0; // 0 to 1.
     float clouds = 0;         // The part of the sky that they cover, 0 to 1.
@@ -461,8 +464,16 @@ struct Air {
     float walls = 1;          // The volume of a sound behind a wall, see the component Muffle. 1: walls do nothing.
     float doppler = 0;        // How much sounds that come nearer are higher, see the component Doppler. 1: as in air.
     float wet = 0;            // What lies open, 0 to 1. Rain makes it wet, and it dries after that.
+    float soak = 1;           // Times as wet as the rain is strong, when it goes on.
     float white = 0;          // The snow that lies there, 0 to 1. It melts after the snowfall, and faster in rain.
     double seconds = 0;       // Moves the drops and the clouds.
+    float wind = .6f;         // Meters that the clouds move in a second.
+    double blown = 0;         // Meters that they moved more than with a wind of .6.
+    double cloudWay() const { return seconds * .6 + blown; }
+    float gloom = 0;          // How much heavy clouds darken the day without rain, 0 to 1.
+    float breeze = 0;         // Wind over the ground, in meters per second: it blows rain, plants and cloths. 0: they are as with no weather.
+    double carried = 0;       // Meters that it carried the drops, along windWay.
+    double swayed = 0;        // Seconds that plants moved more than with no breeze.
     std::shared_ptr<const Tracks> tracks; // Empty: nothing walked in the snow.
     std::vector<std::shared_ptr<const class Ripples>> ripples; // Of the Water components, see surface.hpp.
 };
