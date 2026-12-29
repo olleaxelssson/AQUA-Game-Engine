@@ -297,6 +297,30 @@ struct Tests {
         print("without the copy of the depth", other, "values differ, by at most", most);
         CHECK(other < 20 && most <= 3);
     }
+    // The depth prepass saves light on hidden leaves, so it must stay when the player turns AO off.
+    void checkPrepass() {
+        PostSettings post;
+        post.antialias = false, post.aoStrength = 0; // The AO passes run, and change nothing.
+        auto draw = [&] {
+            for (int i = 0; i < 4; i++) {
+                if (i)
+                    bgfx::frame();
+                levels.stats = light.render(forest, poses, cam, W, H, post, 0, target.buffer.idx);
+            }
+            return Shot{target.read(), levels.stats};
+        };
+        const auto kept = levels.stats;
+        const auto with = draw();
+        light.graphics({.occlusion = 0});
+        const auto off = draw();
+        light.graphics({});
+        post.ssao = false;
+        const auto none = draw();
+        levels.stats = kept;
+        print("AO off:", off.stats.passes, "of", with.stats.passes, "passes, mean difference", differ(with, off));
+        CHECK(off.stats.passes + 2 == with.stats.passes && off.stats.draws == with.stats.draws && differ(with, off) < .01);
+        CHECK(none.stats.passes == off.stats.passes && none.stats.draws == off.stats.draws && differ(with, none) < .01);
+    }
     void plantLimits(), grassAndWind(), textureSizes(), onCard(), plants(), newTextures(), fades(), above();
 };
 void Tests::plantLimits() {
@@ -313,6 +337,7 @@ void Tests::plantLimits() {
     light.plantLimit(10000);
     const auto dense = shoot(1, true, "10000-trees");
     checkOcclusion(dense);
+    checkPrepass();
     CHECK(!half.stats.dropped && !dense.stats.dropped);
     CHECK(bare.stats.objects < flat.stats.objects && flat.stats.objects < half.stats.objects && half.stats.objects < dense.stats.objects);
     CHECK(differ(bare, flat) > 1 && differ(flat, dense) > .01);

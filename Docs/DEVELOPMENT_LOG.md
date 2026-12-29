@@ -3,6 +3,23 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2026-12-29 (187) — A forest is faster, most of all with low graphics
+
+- **The depth prepass stays when ambient occlusion is off.** It was a part of AO, so a player who chose "Off" got full lighting on all hidden leaves, and a lower FPS. The AO passes themselves are still left out.
+- **Impostors cost less.** The prepass tells the graphics card that their depth is never nearer than their card (`SV_DepthGreaterEqual`), and draws near things first. The card is as large as the box of the object, not as its ball. The color pass leaves out a pixel before it reads the pictures, when the prepass found something else there.
+- Frame time at 1920 x 1080, Direct3D 11, RTX 3050, before and after:
+
+| Scene | High | Low |
+| --- | --- | --- |
+| Forest, eye height | 6.45 to 5.48 ms (155 to 183 FPS) | 8.00 to 4.97 ms (125 to 201 FPS) |
+| Forest, from 60 m | 6.44 to 5.87 ms | 7.12 to 5.50 ms |
+| Canopy, eye height | 6.29 to 5.21 ms (159 to 192 FPS) | 7.69 to 4.71 ms (130 to 212 FPS) |
+
+- Forest on the other APIs, eye height: Vulkan 16 % less, Direct3D 12 14 % less, OpenGL about 4 % less.
+- Check: `checkPrepass()` in `detail.cpp` compares AO off with an AO of strength 0, and it failed before. The number of passes in `gpu.cpp` without AO is one more. All render tests pass on the four APIs. The pictures of before and after have a PSNR of 55 to 65 dB.
+- The place of the early `discard` in `lit.sh` counts: after the derivatives, the forest from 60 m took 0.7 ms more on Direct3D 11. OpenGL needs it after them.
+- Left: a level of 25,600 boxes with AO off takes up to 0.1 ms more GPU time, but the CPU is its limit. Only one NVIDIA card was measured. When three copies run at the same time, `gpu-d3d11` often fails at `other(plain, shot()) == 0` in `materials()`: 8 of 12 runs, and 4 of 12 with the renderer before this change. In the runs that were looked at, one color value of one pixel changed by 1 of 255, once, some frames after the start. The cause is not known. Alone, the test passed 9 of 9 times. The study with the next steps: [Polygon-performance](Polygon-performance/README.md).
+
 ## 2026-12-29 (186) — The waits of both threads in the Performance panel
 
 - The panel shows how long the main thread waits for the render thread, and the render thread for the main thread (`waitRender` and `waitSubmit` of bgfx). With GPU time, they show if the CPU or the graphics card is the limit.

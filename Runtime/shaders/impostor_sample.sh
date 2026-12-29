@@ -30,13 +30,15 @@ void addFrame(inout Far s,vec2 cell,float weight,vec3 p,vec3 ray,float lod){
 #endif
 }
 // Values are stored times their coverage, so empty pixels do not darken the edges.
-Far impostor(vec4 grid,vec3 p,vec3 toward){
+// gone: leave this pixel out. After the derivatives, as only Direct3D has them after a discard.
+Far impostor(vec4 grid,vec3 p,vec3 toward,bool gone){
     Far s;
     s.base=s.normal=s.surface=s.emission=vec4_splat(0.0);
     s.at=vec3_splat(0.0);
     vec3 dx=dFdx(p),dy=dFdy(p);
     // The empty border of a picture is wide enough for two mipmap steps.
     float lod=clamp(0.5*log2(max(max(dot(dx,dx),dot(dy,dy))*u_atlas.w*u_atlas.w,0.0001)),0.0,2.0);
+    if(gone) discard;
     vec3 ray=normalize(toward);
     vec2 cell=floor(grid.xy+0.5);
     vec2 k=grid.zw;
@@ -65,10 +67,12 @@ Far impostor(vec4 grid,vec3 p,vec3 toward){
     s.at*=scale;
     return s;
 }
-vec3 farWorld(Far s,vec4 a,vec4 b,vec4 c){
-    vec3 o=u_impostor.xyz+s.at*u_impostor.w;
+vec3 inWorld(vec3 p,vec4 a,vec4 b,vec4 c){
+    vec3 o=u_impostor.xyz+p*u_impostor.w;
     return a.xyz*o.x+b.xyz*o.y+c.xyz*o.z+vec3(a.w,b.w,c.w);
 }
+vec3 farWorld(Far s,vec4 a,vec4 b,vec4 c){return inWorld(s.at,a,b,c);}
+vec4 farClip(vec3 p,vec4 a,vec4 b,vec4 c){return mul(u_viewProj,vec4(inWorld(p,a,b,c),1.0));}
 // The real depth, so the ground cuts a half buried rock where it cuts the mesh.
 float farDepth(vec3 world){
     vec4 q=mul(u_viewProj,vec4(world,1.0));

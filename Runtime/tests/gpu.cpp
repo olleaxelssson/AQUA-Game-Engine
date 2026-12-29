@@ -303,7 +303,7 @@ void Tests::lampShadows() {
             stage.lights = {lamp, first};
             look = {.eye = at + way * 2.8f, .target = at + way * 4, .up = std::abs(way.y) > .7f ? Vec3{0, 0, 1} : Vec3{0, 1, 0}, .fov = 100};
             const auto on = newShot();
-            CHECK(stats.passes == 4 && stats.views == 5 + (spot ? 7 : 12));
+            CHECK(stats.passes == 5 && stats.views == 6 + (spot ? 7 : 12));
             stage.lights[0].shadows = false;
             const auto off = newShot();
             const int middle = pixel(on, 0), before = pixel(off, 0), edge = ::at(on, .04f, .04f), edgeBefore = ::at(off, .04f, .04f);
@@ -715,18 +715,18 @@ void Tests::frameGraph() {
     beginBeacon();
     post.threshold = .5f, post.bloom = .6f, post.antialias = true;
     const auto bloomed = newShot();
-    CHECK(stats.objects == 3 && stats.passes == 11 && stats.views == 13 && stats.targets >= 5);
+    CHECK(stats.objects == 3 && stats.passes == 12 && stats.views == 14 && stats.targets >= 5);
     post.bloom = 0;
     const auto noBloom = shot();
-    CHECK(stats.passes == 4 && stats.views == 6 && stats.targets == 3);
+    CHECK(stats.passes == 5 && stats.views == 7 && stats.targets == 3);
     post.exposure = 2;
     const auto brighter = shot();
     post.exposure = 1, post.antialias = false;
     const auto aliased = shot();
-    CHECK(stats.passes == 3);
+    CHECK(stats.passes == 4);
     print("changed pixels bloom/exposure/fxaa", changed(bloomed, noBloom), changed(noBloom, brighter), changed(noBloom, aliased));
     CHECK(changed(bloomed, noBloom) > 200 && changed(noBloom, brighter) > 1000 && changed(noBloom, aliased) > 20);
-    // SSAO only darkens: it adds three passes, and no pixel gets brighter.
+    // SSAO only darkens: it adds two passes, and no pixel gets brighter.
     post.ssao = true;
     const auto withAo = shot();
     auto brighterBy = [](auto* a, auto* b) { return a[0] + a[1] + a[2] - b[0] - b[1] - b[2] > 6; };

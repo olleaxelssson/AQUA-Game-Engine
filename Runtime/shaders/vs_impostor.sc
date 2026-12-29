@@ -13,9 +13,20 @@ void main(){
     float dist=max(length(eye),1.5);
     vec3 f=normalize(eye);
     vec3 r=rightOf(f);
-    vec3 p=(r*a_position.x+cross(f,r)*a_position.y)*(dist/sqrt(dist*dist-1.0));
+    vec3 up=cross(f,r);
+    float away=length(eye),full=dist/sqrt(dist*dist-1.0);
+    // Only as large as the box of the object looks from here, with a border for the filter. All of the ball when a corner is too close.
+    vec2 low=vec2_splat(full),high=vec2_splat(-full);
+    for(int i=0;i<8;i++){
+        vec3 q=u_upper.yzw*vec3(mod(float(i),2.0)*2.0-1.0,mod(floor(float(i)*0.5),2.0)*2.0-1.0,i<4?-1.0:1.0);
+        float left=away-dot(q,f);
+        vec2 at=vec2(dot(q,r),dot(q,up))*away/max(left,0.05);
+        low=left>0.05?min(low,at-0.04):vec2_splat(-full);
+        high=left>0.05?max(high,at+0.04):vec2_splat(full);
+    }
+    vec2 corner=mix(max(low,vec2_splat(-full)),min(high,vec2_splat(full)),a_position.xy*0.5+0.5);
+    vec3 p=r*corner.x+up*corner.y;
     // The quad stands before the whole object, on the same view rays, so its own depth can hide it but never too early.
-    float away=length(eye);
     vec3 o=u_impostor.xyz+(eye+(p-eye)*max(1.0-1.1/away,0.1))*u_impostor.w;
     vec2 g=octGrid(f)*(u_atlas.x-1.0);
     vec2 cell=min(floor(g),vec2_splat(u_atlas.x-2.0));

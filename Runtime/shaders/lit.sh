@@ -545,14 +545,28 @@ void main(){
     float rough=mix(v_tint.w,0.9,foam);
     vec3 glow=vec3_splat(0.0);
 #elif defined(IMPOSTOR)
-    Far far=impostor(v_grid,v_world,v_norm);
+    bool gone=false;
+#ifdef AFTER_DEPTH
+    // What the prepass found here must be in the ball of this object. If not, something hides it or the picture is empty here.
+    vec3 eye=v_world-v_norm;
+    vec4 from=farClip(eye,v_col0,v_col1,v_col2),to=farClip(v_world,v_col0,v_col1,v_col2);
+    float seen=texture2DLod(s_visible,gl_FragCoord.xy*u_viewTexel.xy,0.0).r;
+    float seenZ=mix(seen,seen*2.0-1.0,u_shadowInfo.y);
+    vec3 there=eye+v_norm*((from.z-seenZ*from.w)/((from.z-to.z)-seenZ*(from.w-to.w)));
+#if BGFX_SHADER_LANGUAGE_HLSL
+    if(dot(there,there)>1.02) discard; // Already here: a forest from above takes 0.7 ms less than with the other way.
+#else
+    gone=dot(there,there)>1.02;
+#endif
+#endif
+    Far far=impostor(v_grid,v_world,v_norm,gone);
     if(fadedOut(v_fade,gl_FragCoord.xy)) discard;
     vec3 world=farWorld(far,v_col0,v_col1,v_col2);
     // Ten steps of a float closer than the prepass wrote, because two shaders can round differently.
     float near=farDepth(world)-0.0000006;
 #ifdef AFTER_DEPTH
     // Not written to the depth buffer: then the GPU rejects a quad behind other things before it runs this shader.
-    if(near>texture2DLod(s_visible,gl_FragCoord.xy*u_viewTexel.xy,0.0).r) discard;
+    if(near>seen) discard;
 #else
     gl_FragDepth=near;
 #endif

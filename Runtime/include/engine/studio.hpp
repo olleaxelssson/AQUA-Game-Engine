@@ -400,7 +400,7 @@ struct PostSettings {
     float bloom = .06f;    // Bloom strength. 0 removes the bloom passes from the frame graph.
     float threshold = 1.2f; // Linear brightness where bloom starts.
     bool antialias = true; // FXAA after tone mapping.
-    bool ssao = true;      // Screen-space ambient occlusion. Adds a depth prepass, an AO pass and a blur.
+    bool ssao = true;      // Screen-space ambient occlusion. Adds an AO pass and a blur.
     float aoRadius = .6f;  // Sample radius in meters.
     float aoStrength = 1.2f;
     // Fog takes the environment's colour in the view direction. Density per meter at fogBase; it thins out upwards

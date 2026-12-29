@@ -4458,6 +4458,8 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
                           : mode == Mode::Depth      ? BGFX_CLEAR_DEPTH
                           : mode == Mode::AfterDepth ? BGFX_CLEAR_COLOR
                                                      : BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH;
+    if (mode == Mode::Depth)
+        bgfx::setViewMode(color, bgfx::ViewMode::Sequential);
     bgfx::setViewRect(color, 0, 0, w, h);
     if (framebuffer != UINT16_MAX)
         bgfx::setViewFrameBuffer(color, {framebuffer});
@@ -4832,6 +4834,8 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
     const bool depth = mode == Mode::Depth, over = mode >= Mode::Decals;
     static const std::vector<Instance> none;
     auto batches = over ? std::vector<Data::Batch>{} : d.batches(d.seen, 0);
+    if (depth) // Near things first, so that they hide the many impostors behind them. The view keeps this order.
+        std::ranges::stable_sort(batches, {}, [](auto& b) { return std::pair(b.look->impostor != nullptr, b.look->level); });
     // bgfx sorts by program. Switch the whole group together to preserve the order at equal depth.
     const bool simple = mode == Mode::AfterDepth && d.cardPicks && d.extra.contains("plant") &&
                         std::all_of(batches.begin(), batches.end(), [](const auto& b) {
@@ -4861,7 +4865,9 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             bgfx::setVertexBuffer(0, d.quad);
             vec4("u_impostor", box[0], box[1], box[2], d.shapes.at(picked.model).radius);
             vec4("u_atlas", pictures, used, caps->originBottomLeft ? 1.f : -1.f, used * picture / 2);
-            vec4("u_upper", picked.upper, 0, 0, 0);
+            auto& half = d.bounds.at(picked.model).extent;
+            const float radius = d.shapes.at(picked.model).radius;
+            vec4("u_upper", picked.upper, half[0] / radius, half[1] / radius, half[2] / radius);
             vec4("u_eyeRough", cam.eye.x, cam.eye.y, cam.eye.z, 0);
             vec4("u_shadowInfo", caps->originBottomLeft ? 1.f : -1.f, caps->homogeneousDepth ? 1.f : 0.f, 0, 1.f / resolution);
             bgfx::setTexture(0, u.at("s_base"), picked.maps[0]);
@@ -5263,8 +5269,10 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
         post.focus = post.shafts = 0;
     if (!level.shadows || level.sunlight <= 0)
         post.shafts = post.contact = 0; // Nothing would stop the light, so there is nothing to see.
-    if (data->view == View::Wireframe || cam.ortho > 0)
-        post.ssao = false; // Its depth prepass would hide the edges.
+    // Also without AO: light on hidden leaves costs more than drawing the depth first. A prepass would hide the edges of a wireframe.
+    const bool depthFirst = data->view != View::Wireframe && cam.ortho <= 0;
+    if (!depthFirst)
+        post.ssao = false;
     if (raw || cam.ortho > 0)
         post.steady = false, post.motion = post.mirrors = post.contact = post.ink = 0;
     if (raw)
@@ -5443,44 +5451,48 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
         d.deepSkySize[0] = skySize.width, d.deepSkySize[1] = skySize.height;
     };
     Stats prepass; // Outlives the branch: passes run after compile().
-    if (post.ssao) {
+    if (depthFirst) {
         g.pass("Depth prepass", {}, {depth}, [&](const FrameGraph::Context& c) {
             prepass = drawColor(level, poses, cam, w, h, c.view, true, true, c.framebuffer, Mode::Depth);
         });
-        const bool sharp = levels.occlusion > 2;
-        const TextureDesc half{sharp ? w : measured.width, sharp ? h : measured.height, F::RGBA8}; // At the full size when it is high.
-        auto raw = g.create("AO", {half.width, half.height, post.contact > 0 ? F::RGBA16F : F::RG16F}), blurred = g.create("AO blurred", half);
-        g.pass("SSAO", {depth}, {raw}, [&, half, depth, sharp](const FrameGraph::Context& c) {
-            auto caps = bgfx::getCaps();
-            Matrix proj;
-            bx::mtxProj(proj.m, cam.fov, float(w) / h, cam.nearPlane, cam.farPlane, caps->homogeneousDepth);
-            vec4("u_depthProj", 1 / proj.m[0], 1 / proj.m[5], proj.m[10], proj.m[14]);
-            vec4("u_steps", levels.occlusion < 2 ? 6.f : sharp ? 20.f : 12.f, sharp ? 50.f : 25.f, sharp ? 120.f : 60.f, 0);
-            vec4("u_ssao", post.aoRadius, post.aoStrength, caps->homogeneousDepth ? 1.f : 0.f,
-                 caps->originBottomLeft ? 1.f : -1.f);
-            const auto sun = bx::mulXyz0(bx::normalize(vec(level.sun)), look.m); // As the camera sees it.
-            vec4("u_contact", sun.x, sun.y, sun.z, post.contact);
-            screen(c, "SSAO", "ssao", half.width, half.height, {depth}, {w, h},
-                   clamp | BGFX_SAMPLER_MIN_POINT | BGFX_SAMPLER_MAG_POINT);
-        });
-        g.pass("AO blur", {raw}, {blurred}, [&, half, raw](const FrameGraph::Context& c) {
-            screen(c, "AO blur", "blur", half.width, half.height, {raw}, half);
-        });
         // Impostors and particles compare with a copy of the depth, because the depth buffer itself is in use.
-        std::vector<FrameGraph::Resource> inputs{atlas, lamps, blurred, depth};
+        std::vector<FrameGraph::Resource> inputs{atlas, lamps, depth};
+        std::optional<FrameGraph::Resource> shade;
+        if (post.ssao) {
+            const bool sharp = levels.occlusion > 2;
+            const TextureDesc half{sharp ? w : measured.width, sharp ? h : measured.height, F::RGBA8}; // At the full size when it is high.
+            auto raw = g.create("AO", {half.width, half.height, post.contact > 0 ? F::RGBA16F : F::RG16F}), blurred = g.create("AO blurred", half);
+            g.pass("SSAO", {depth}, {raw}, [&, half, depth, sharp](const FrameGraph::Context& c) {
+                auto caps = bgfx::getCaps();
+                Matrix proj;
+                bx::mtxProj(proj.m, cam.fov, float(w) / h, cam.nearPlane, cam.farPlane, caps->homogeneousDepth);
+                vec4("u_depthProj", 1 / proj.m[0], 1 / proj.m[5], proj.m[10], proj.m[14]);
+                vec4("u_steps", levels.occlusion < 2 ? 6.f : sharp ? 20.f : 12.f, sharp ? 50.f : 25.f, sharp ? 120.f : 60.f, 0);
+                vec4("u_ssao", post.aoRadius, post.aoStrength, caps->homogeneousDepth ? 1.f : 0.f,
+                     caps->originBottomLeft ? 1.f : -1.f);
+                const auto sun = bx::mulXyz0(bx::normalize(vec(level.sun)), look.m); // As the camera sees it.
+                vec4("u_contact", sun.x, sun.y, sun.z, post.contact);
+                screen(c, "SSAO", "ssao", half.width, half.height, {depth}, {w, h},
+                       clamp | BGFX_SAMPLER_MIN_POINT | BGFX_SAMPLER_MAG_POINT);
+            });
+            g.pass("AO blur", {raw}, {blurred}, [&, half, raw](const FrameGraph::Context& c) {
+                screen(c, "AO blur", "blur", half.width, half.height, {raw}, half);
+            });
+            shade = blurred, inputs.push_back(blurred);
+        }
         const bool far = d.occludeImpostors && (std::any_of(d.seen.begin(), d.seen.end(), [](auto& batch) { return batch.first.impostor; }) || std::ranges::any_of(d.cardLists, [](auto& l) { return l.look.impostor; }));
-        const bool soft = std::any_of(d.particles.begin(), d.particles.end(), [](auto& p) { return !p.cord && (!p.all.empty() || p.cloud); });
+        const bool soft = post.ssao && std::any_of(d.particles.begin(), d.particles.end(), [](auto& p) { return !p.cord && (!p.all.empty() || p.cloud); });
         const bool shows = d.mirrored;
         if (far || soft || shows)
             copyDepth(), inputs.push_back(*copied);
         moveClouds();
-        const auto nearest = inputs.back();
+        const auto nearest = copied.value_or(depth);
         if (deepSky)
             inputs.push_back(*deepSky);
-        g.pass("Scene", inputs, {hdr, depth}, [&, blurred, far, soft, shows, nearest](const FrameGraph::Context& c) {
+        g.pass("Scene", inputs, {hdr, depth}, [&, shade, far, soft, shows, nearest](const FrameGraph::Context& c) {
             showClouds(c);
             stats = drawColor(level, poses, cam, w, h, c.view, true, true, c.framebuffer, Mode::AfterDepth,
-                              c.texture(blurred), far ? c.texture(nearest) : UINT16_MAX, soft || shows ? c.texture(nearest) : UINT16_MAX);
+                              shade ? c.texture(*shade) : UINT16_MAX, far ? c.texture(nearest) : UINT16_MAX, soft || shows ? c.texture(nearest) : UINT16_MAX);
             stats.draws += prepass.draws;
         });
     } else {
@@ -5883,6 +5895,8 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
                          .first;
             fb = it->second.idx;
         }
+        for (uint16_t i = 0; i < pass.views; i++)
+            bgfx::setViewMode(uint16_t(view + i), bgfx::ViewMode::Default); // The view can have been the depth prepass before.
         pass.execute({view, fb, [&](FrameGraph::Resource r) {
                           if (plan.slot.at(r) < 0)
                               throw std::logic_error(pass.name + " reads " + g.resources().at(r).name +

@@ -4,7 +4,7 @@
 // Lighting::Data::bake writes the pictures with the same octDir and basis.
 uniform vec4 u_impostor; // xyz center, w radius, in the object's own space
 uniform vec4 u_atlas;    // x pictures along a side, y used part of a picture, z y sign, w pixels of a radius
-uniform vec4 u_upper;    // x 1: only the upper half of the directions
+uniform vec4 u_upper;    // x 1: only the upper half of the directions, yzw half the size of the object's box, in radii
 vec2 signs(vec2 v){return vec2(v.x>=0.0?1.0:-1.0,v.y>=0.0?1.0:-1.0);}
 vec3 octDir(vec2 g){
     vec2 p=g*2.0-1.0;
