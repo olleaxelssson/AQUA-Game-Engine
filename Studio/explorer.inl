@@ -68,7 +68,7 @@
             } else if (value.choices) {
                 int chosen = int(value.now.x);
                 ui::SetNextItemWidth(-1);
-                changed = ui::Combo("##choice", &chosen, value.choices), value.now.x = float(chosen);
+                changed = combo("##choice", &chosen, value.choices), value.now.x = float(chosen);
             } else if (value.kind == Value::Kind::Switch) {
                 bool on = value.now.x != 0;
                 changed = ui::Checkbox("##on", &on), value.now.x = on;

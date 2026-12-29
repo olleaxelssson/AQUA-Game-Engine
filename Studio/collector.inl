@@ -84,7 +84,7 @@
         if (!dialog)
             return;
         field("Script");
-        if (ui::BeginCombo("##script", saveName.c_str())) {
+        if (beginCombo("##script", saveName.c_str())) {
             for (auto& name : scriptFiles) {
                 if (ui::Selectable(name.c_str(), name == saveName))
                     saveName = name;
@@ -98,7 +98,7 @@
         ui::InputText("##category", saveCategory, sizeof(saveCategory));
         check.mark("category to save in");
         ui::SameLine(0, 0);
-        if (ui::BeginCombo("##categories", nullptr, ImGuiComboFlags_NoPreview | ImGuiComboFlags_PopupAlignLeft)) {
+        if (beginCombo("##categories", nullptr, ImGuiComboFlags_NoPreview | ImGuiComboFlags_PopupAlignLeft)) {
             for (auto& [category, all] : collection)
                 if (ui::Selectable(category.c_str(), category == saveCategory))
                     snprintf(saveCategory, sizeof(saveCategory), "%s", category.c_str());

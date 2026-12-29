@@ -42,7 +42,7 @@
         check.mark("project version");
         ui::SetItemTooltip("The menu of the game shows it");
         field("Begins in");
-        if (ui::BeginCombo("##start", p.level.c_str())) {
+        if (beginCombo("##start", p.level.c_str())) {
             for (auto& l : projectLevels) {
                 if (ui::Selectable(l.c_str(), l == p.level))
                     p.level = l;

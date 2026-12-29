@@ -14,7 +14,7 @@
         const float s = scaleFactor(), side = 92 * s, reach = 31 * s, r = 9.5f * s;
         if (!showCube || walker || level.plane != Plane::None || vw < 3 * side || vh < 2 * side)
             return;
-        ui::SetNextWindowPos({vx + vw - side - 8 * s, vy + 8 * s});
+        ui::SetNextWindowPos({vx + 8 * s, vy + vh - side - 8 * s});
         ui::SetNextWindowSize({side, side});
         ui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{});
         ui::Begin("##cube", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav |
@@ -69,6 +69,35 @@
             static constexpr float turns[]{pi / 2, 0, pi, -pi / 2, 0, 0};
             turnTo = {under % 3 == 1 ? angle : turns[under], under == 1 ? 1.47f : under == 4 ? -1.47f : 0.f};
         }
+        ui::End();
+    }
+    // --- Tools beside the 3D view. The menu Tools has them all.
+    std::optional<ImVec2> stripAt;
+    float stripWide() const { return std::floor(34 * scaleFactor()); }
+    void toolStrip() {
+        if (!stripAt)
+            return;
+        const float s = scaleFactor(), wide = stripWide(), inset = std::floor((wide - ui::GetFrameHeight()) / 2);
+        ui::SetNextWindowPos(*stripAt);
+        ui::SetNextWindowSize({wide, vh});
+        ui::PushStyleVar(ImGuiStyleVar_WindowPadding, {inset, 6 * s});
+        ui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0);
+        ui::PushStyleColor(ImGuiCol_WindowBg, rgb(0x10151c));
+        ui::Begin("##strip", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoMove |
+                                          ImGuiWindowFlags_NoBringToFrontOnFocus);
+        ui::PopStyleColor();
+        ui::PopStyleVar(2);
+        ui::BeginDisabled(sim.has_value());
+        const std::tuple<const char*, const char*, bool*> tools[]{{"Place objects", "tree", &placeOpen}, {"Terrain", "mountain", &terrainOpen}, {"Tiles", "tiles", &tilesOpen}, {"Surface", "layers", &surfaceOpen},
+                                                                  {"Effect", "star", &effectOpen}, {"Texture maker", "image", &texturesOpen}, {"Pixel art", "brush", &artOpen}, {"Sound maker", "sound", &soundsOpen},
+                                                                  {"Cutscene editor", "camera", &cutOpen}, {"Animator", "person", &animOpen}, {"Story", "list", &storyOpen}, {"Scripts", "script", &scriptsOpen}};
+        for (auto [name, picture, open] : tools) {
+            if (button(std::string("##") + name, picture, *open ? Look::On : Look::Flat))
+                *open = !*open;
+            check.mark(std::string("strip ") + name);
+            ui::SetItemTooltip("%s", name);
+        }
+        ui::EndDisabled();
         ui::End();
     }
     // --- A box that selects: everything that is completely in it.

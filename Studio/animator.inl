@@ -331,7 +331,7 @@
         constexpr const char* names[]{"Smooth", "Straight", "Hold, then jump", "Slow start", "Slow end", "Too far, then back", "Bounce", "Own curve", "Springs into place"};
         static_assert(std::size(names) == size_t(Keyframes::Way::Count));
         bool draws = false; // The curve.
-        if (ui::BeginCombo("##way", names[size_t(k.way)])) {
+        if (beginCombo("##way", names[size_t(k.way)])) {
             for (int i = 0; i < int(std::size(names)); i++) {
                 if (ui::Selectable(names[i], i == int(k.way)))
                     k.way = Keyframes::Way(i), edited = true, draws = k.way == Keyframes::Way::Curve;
@@ -386,7 +386,7 @@
                 if (primary(("Animate " + level.objects[selected].name).c_str()))
                     attempt([&] { newAnimation(); });
                 check.mark("animate object");
-                ui::TextDisabled("Or drag an .anim file from Content to the 3D view to use it again. Clips of imported characters play with the component Animate.");
+                ui::TextDisabled("Or drag an .anim file from Project to the 3D view to use it again. Clips of imported characters play with the component Animate.");
             } else if (anim.keys.empty()) // Editing would write over a file that has an error.
                 ui::TextWrapped("%s has no keys, or it cannot be read. See the Console.", animPath.c_str());
             else {

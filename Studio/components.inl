@@ -516,7 +516,7 @@
         if (c.type == "Shape" || c.type == "Lips" || c.type == "Clip" || c.type == "BoneLimit" || c.type == "BoneFollow") {
             const bool shape = c.type == "Shape" || c.type == "Lips", whole = c.type == "Clip";
             const char* none = whole ? "Whole body" : c.type == "Lips" ? "By its name" : "Choose...";
-            if (ui::BeginCombo("##value", c.text.empty() ? none : c.text.c_str())) {
+            if (beginCombo("##value", c.text.empty() ? none : c.text.c_str())) {
                 auto* names = rigBelow(selected);
                 for (int k = selected; c.type == "BoneFollow" && !names && k >= 0; k = level.objects[size_t(k)].parent)
                     names = rigBelow(k);
@@ -560,7 +560,7 @@
         ui::SameLine(label);
         ui::SetNextItemWidth(-1);
         const bool mixed = sharedComponent(c, std::string{}, fieldList | fieldPath, [](auto& x) { return x.file; }, [](auto& x, auto& v) { x.file = std::get<std::string>(v); });
-        if (ui::BeginCombo("##file", mixed ? "-" : c.file.empty() ? "Choose..." : fs::path(c.file).filename().string().c_str())) {
+        if (beginCombo("##file", mixed ? "-" : c.file.empty() ? "Choose..." : fs::path(c.file).filename().string().c_str())) {
             const auto base = filesBase();
             if (ui::IsWindowAppearing())
                 findFiles(type);
@@ -766,7 +766,7 @@
             int chosen = int(value);
             ui::SetNextItemWidth(-1);
             edited = false;
-            if (ui::BeginCombo("##value", mixed ? "-" : chosen < 0 ? "None" : chosen < int(clips->size()) ? (*clips)[chosen].c_str() : "Missing clip")) {
+            if (beginCombo("##value", mixed ? "-" : chosen < 0 ? "None" : chosen < int(clips->size()) ? (*clips)[chosen].c_str() : "Missing clip")) {
                 for (int i = int(f.low); i < int(clips->size()); i++) {
                     ui::PushID(i);
                     if (ui::Selectable(i < 0 ? "None" : (*clips)[i].c_str(), i == chosen) && i != chosen) {
@@ -784,7 +784,7 @@
         } else if (f.choices) {
             int chosen = int(value);
             ui::SetNextItemWidth(-1);
-            edited = ui::Combo("##value", &chosen, f.choices);
+            edited = combo("##value", &chosen, f.choices);
             value = float(chosen);
         } else {
             ui::SetNextItemWidth(-1);
@@ -846,7 +846,7 @@
         ui::SetNextItemWidth(-1);
         int start = int(s.start);
         field("Plays");
-        if (ui::Combo("##start", &start, "From the start\0When something hits it\0With a channel\0When a script says so\0")) {
+        if (combo("##start", &start, "From the start\0When something hits it\0With a channel\0When a script says so\0")) {
             history(level);
             s.start = SoundSource::Start(start);
         }
@@ -875,7 +875,7 @@
         check.mark("vary");
         ui::SetItemTooltip("Each start is a little higher or lower, so that steps and hits do not sound the same.");
         field("Mixer");
-        if (int bus = s.bus; ui::Combo("##bus", &bus, "By itself\0Effects\0Music\0Voices\0Surroundings\0"))
+        if (int bus = s.bus; combo("##bus", &bus, "By itself\0Effects\0Music\0Voices\0Surroundings\0"))
             history(level), s.bus = bus;
         check.mark("sound bus");
         ui::SetItemTooltip("The channel of the window Mixer. By itself: %s", soundBusNames[int(busOf(level.objects[selected], SoundSource{s.file, s.start, s.loop, s.channel, s.volume, s.reach}))]);

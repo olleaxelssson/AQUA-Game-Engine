@@ -13,7 +13,7 @@
             return; // Course roles require the original automatic shape.
         int role = int(o.role);
         field("Gameplay role");
-        if (ui::Combo("##gameRole", &role,
+        if (combo("##gameRole", &role,
                       "None\0Player\0Pickup\0Hazard\0Finish\0Sweeper\0Shield\0Boost\0Checkpoint\0")) {
             history(level);
             o.role = GameRole(role);

@@ -237,7 +237,7 @@
                             ui::TextUnformatted(arcade::names[i]);
                             ui::TableNextColumn();
                             ui::SetNextItemWidth(-1);
-                            ui::Combo("##tone", &c.tone, arcade::tones, 9);
+                            combo("##tone", &c.tone, arcade::tones, 9);
                             ui::TableNextColumn();
                             ui::SetNextItemWidth(-1);
                             slider("##pitch", &c.pitch, .5f, 2, "%.2f", ImGuiSliderFlags_AlwaysClamp);

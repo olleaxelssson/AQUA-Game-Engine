@@ -22,7 +22,7 @@ $at='goto 0 1.7 -9','turn 0'
 Wait-Runs @((Start-Aqua before -Game $game -Commands $at),(Start-Aqua after -Game $nested -Commands $at),
     (Start-Aqua play -Game $nested -Commands ($at+'walk') -Frame 200),(Start-Aqua export -Game $nested -Commands 'export "../out/Room" "Room"'))
 Wait-Runs @(foreach($api in $apis){Start-Game "game-$api" "$root/export/out/Room/Room.exe" -Frame 200 -Api $api};Start-Game apart "$root/exportapart/out/Room/Room.exe" -Frame 200)
-$before,$after,$view=foreach($run in 'before','after','play'){,[Picture]::Middle("$root/$run/$run.tga",232,112,763,328)} # The 3D view of AQUA.
+$before,$after,$view=foreach($run in 'before','after','play'){,[Picture]::Middle("$root/$run/$run.tga",280,134,692,298)} # The 3D view of AQUA.
 $d3d11,$vk,$gl,$single=foreach($run in 'game-d3d11','game-vk','game-gl','apart'){,[Picture]::Middle("$root/$run/picture.tga")}
 $still=[Picture]::Differ($before,$after)
 $play,$vk,$gl,$apart=foreach($other in $view,$vk,$gl,$single){[Picture]::Differ($d3d11,$other)}

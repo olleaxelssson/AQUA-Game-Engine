@@ -34,6 +34,7 @@ if($renamed -notmatch '(?m)^"[^"]*" "[^"]*" "[^"]*" (?:\S+ ){14}1 0\.1'){$bad+="
 if($log -notmatch 'Not changed: Invalid object'){$bad+='An endless position was accepted, or not typed'}
 if((Read-Saved "$game/Untitled 1.level") -notmatch 'An earlier scene'){$bad+='A new scene was saved over an earlier one'}
 foreach($n in 2,3){if(!(Test-Path "$game/Untitled $n.level")){$bad+="No Untitled $n.level"}}
+if($log -notmatch 'Rendered preview M\.material'){$bad+='No picture of the material'}
 if($log -match 'Unsaved changes in the'){$bad+='AQUA asks about a campaign without edits'}
 # A level that is opened over another one.
 $d="$game/Assets/d.level"

@@ -186,6 +186,8 @@ struct EditorCheck {
             host::setKey(k, 0, false);
         [[maybe_unused]] auto ctrl = uint8_t(host::Modifier::LeftCtrl), shift = uint8_t(host::Modifier::LeftShift);
         auto click = [&](int at, const char* name, bool twice = false, uint8_t mods = 0, host::MouseButton::Enum button = host::MouseButton::Left) {
+            if (frame >= at - 4 && frame < at)
+                wanted = name;
             press(m, frame - at, name, twice, mods, button);
         };
         auto make = [&](int at, const char* shape) { // With the menu below the list of objects. Takes 16 frames.
@@ -308,6 +310,8 @@ struct EditorCheck {
             return;
         }
         auto drag = [&](int from, const char* what, ImVec2 to) {
+            if (frame >= from - 4 && frame < from)
+                wanted = what;
             if (frame < from || frame > from + 30 || !where.contains(what))
                 return;
             if (frame == from)

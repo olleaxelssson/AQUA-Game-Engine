@@ -202,7 +202,7 @@
                 ui::BeginDisabled(!count);
                 ui::SetNextItemWidth(-1);
                 const int now = count ? shape.faces[size_t(*shapeFaces.begin())].part : 0;
-                if (ui::BeginCombo("##material", ("Material: " + (count ? name(now) : "")).c_str())) {
+                if (beginCombo("##material", ("Material: " + (count ? name(now) : "")).c_str())) {
                     std::set<int> parts{0};
                     for (auto& o : level.objects)
                         if (o.parent == shaping && HandShape::part(o) > 0)

@@ -308,7 +308,7 @@
             hint(b.kind->help);
         if (!b.kind->choices.empty()) {
             field(key == "math" ? "How" : key == "dial" ? "Which" : "Kind");
-            if (ui::BeginCombo("##choice", b.kind->choices[size_t(b.choice)], ImGuiComboFlags_HeightLarge)) {
+            if (beginCombo("##choice", b.kind->choices[size_t(b.choice)], ImGuiComboFlags_HeightLarge)) {
                 for (int k = 0; k < int(b.kind->choices.size()); k++) {
                     if (ui::Selectable(b.kind->choices[size_t(k)], k == b.choice))
                         surfaceFile.change(), b.choice = k;

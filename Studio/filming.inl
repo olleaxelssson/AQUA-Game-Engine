@@ -166,7 +166,7 @@
         else if (cutTake && cutTake->walks.size() <= cutTake->record.moments.size())
             hint(std::format("Plays it once: {:.0f} of {:.0f} s", double(cutTake->walks.size()) / PlayRecord::rate, double(cutTake->record.moments.size()) / PlayRecord::rate));
         field("Recording");
-        if (ui::BeginCombo("##Recording", fs::path(cut->play).stem().string().c_str())) {
+        if (beginCombo("##Recording", fs::path(cut->play).stem().string().c_str())) {
             for (auto& f : playFiles())
                 if (const auto name = f.lexically_proximate(projectRoot()).generic_string(); ui::Selectable(f.stem().string().c_str(), name == cut->play) && name != cut->play)
                     cutHistory(start), cut->play = name;

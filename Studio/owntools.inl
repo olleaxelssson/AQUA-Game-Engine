@@ -44,7 +44,7 @@
         bool choice(const std::string& label, int& value, const std::vector<std::string>& names) override {
             return part(label, [&] {
                 bool edited = false;
-                if (ui::BeginCombo("##value", value >= 0 && value < int(names.size()) ? names[size_t(value)].c_str() : "")) {
+                if (beginCombo("##value", value >= 0 && value < int(names.size()) ? names[size_t(value)].c_str() : "")) {
                     for (int k = 0; k < int(names.size()); k++) {
                         ui::PushID(k);
                         if (ui::Selectable(names[size_t(k)].c_str(), k == value) && k != value)
@@ -109,7 +109,7 @@
     };
     bool objectChoice(std::string& value, bool mixed = false, const char* also = "") { // A list with the names of the scene. also: one more.
         bool edited = false;
-        if (!ui::BeginCombo("##value", mixed ? "-" : value.empty() ? "None" : value.c_str()))
+        if (!beginCombo("##value", mixed ? "-" : value.empty() ? "None" : value.c_str()))
             return false;
         if (ui::IsWindowAppearing())
             objectQuery[0] = 0, ui::SetKeyboardFocusHere();

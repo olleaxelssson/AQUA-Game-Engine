@@ -404,7 +404,7 @@
             brushKind = std::max(0, brushKind - (gone <= brushKind));
             return; // t is the old terrain.
         }
-        if (ui::BeginCombo("##add plant", "Add a plant...")) {
+        if (beginCombo("##add plant", "Add a plant...")) {
             for (int i = 0; i < int(level.objects.size()); i++) {
                 auto& o = level.objects[i];
                 if (o.terrain)
@@ -479,7 +479,7 @@
                 title("No terrain is selected");
                 ui::TextWrapped("Add one, then raise hills and plant trees with a brush.");
                 field("Cells");
-                if (ui::BeginCombo("##cells", std::format("{} x {} cells", newCells, newCells).c_str())) {
+                if (beginCombo("##cells", std::format("{} x {} cells", newCells, newCells).c_str())) {
                     for (int n = 32; n <= Terrain::mostCells; n *= 2)
                         if (ui::Selectable(std::format("{} x {} cells", n, n).c_str(), n == newCells))
                             newCells = n;

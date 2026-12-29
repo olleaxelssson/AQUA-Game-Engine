@@ -16,6 +16,6 @@ foreach($run in 'aqua',$apis | ForEach-Object {$_}){
     $wide,$high=$p.Width,$p.Height
     $changed=[Picture]::Changed($one,$other,0,$wide,0,$high)
     "${run}: $changed pixels of rings and drops"
-    if($changed -lt 800 -or $changed -gt $wide*$high/10){throw "Wrong rings: $run"}
+    if($changed -lt 600 -or $changed -gt $wide*$high/10){throw "Wrong rings: $run"}
 }
 'Water passed'

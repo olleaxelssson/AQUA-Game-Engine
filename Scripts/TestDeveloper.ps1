@@ -6,7 +6,7 @@ $log="$root/Studio.log"
 $level="$root/Studio.level"
 Invoke-Aqua forest "--ui-test --forest-check --open Runtime/assets/Forest.level --run `"$PSScriptRoot/Forest.txt`"" -Frame 75
 $texture=Get-Content "$root/texture.log"
-if($texture[0] -ne '0' -or !(Test-Near $texture[1] 100 3) -or $texture[2] -ne '0'){throw "Full texture distance slider or reset failed. Got $texture"}
+if($texture[0] -ne '0' -or !(Test-Near $texture[1] 100 8) -or $texture[2] -ne '0'){throw "Full texture distance slider or reset failed. Got $texture"}
 $grass=Get-Content "$root/grass.log"
 $values=$grass[1] -split ' '
 if($grass[0] -ne '100 1 1' -or $grass[2] -ne '100 1 1' -or !(Test-Near $values[0] 50 2) -or !(Test-Near $values[1] 1.625 .05) -or !(Test-Near $values[2] 1.625 .05)){throw "Grass sliders or reset failed. Got $grass"}

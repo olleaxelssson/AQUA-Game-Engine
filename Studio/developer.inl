@@ -1053,7 +1053,7 @@
         out["big_view"] = {[this] { return float(bigView); }, [this](float v) { setBigView(v > 0); }, "Small panels and a big 3D view, 0 or 1"};
         session("fov", &camera.fov, 15, 110, "Editor camera field of view");
         session("time_scale", &timeScale, .05f, 4, "Simulation speed");
-        session("theme", &theme, 0, float(std::size(themeNames) - 1), "Colors of the editor: 0 night, 1 black, 2 grey, 3 light");
+        session("theme", &theme, 0, float(std::size(themeNames) - 1), "Colors of the editor: 0 night, 1 black, 2 grey, 3 light, 4 graphite");
         session("accent", &accent, 0, float(std::size(accents) - 1), "Accent color of the editor");
         session("view_cube", &showCube, 0, 1, "Cube of directions over the 3D view");
         session("notices", &showNotices, 0, 1, "Show new messages over the 3D view");

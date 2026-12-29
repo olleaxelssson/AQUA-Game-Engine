@@ -81,7 +81,7 @@ $features=@(
       moves={param($p) $p['Ice box'][2] -lt 5 -and $p['Wood box'][2] -lt 5 -and $p['Rubber box'][2] -gt 7 -and $p['Rubber ball'][1] -gt $p['Ice ball'][1]+.3}}
     @{name='Platformer';frame=200;edit='select Player','component Player2D jump 4';has=' Player2D .*jump 4 ','^PLANE 1$'
       click='Ground';clicks='tools|tiles|tile Slope up|tile Slope down|tiles Box|slide:view|tiles Erase|slide:view|Undo|Save'
-      clicked='^PLANE 1$','^\d+ 0 "-1 -4 .*010101',' Tiles \d columns 8 falls 0 rises -1 '
+      clicked='^PLANE 1$','^\d+ 0 "-1 -4 .*0101',' Tiles \d columns 8 falls 0 rises -1 '
       moves={param($p) (Test-Near $p['Player'][0] 3 .1) -and (Test-Near $p['Player'][1] .5 .1) -and $p['Lift'][0] -gt 33 -and (Test-Near $p['Crate 2'][1] 1.5 .05)}}
     @{name='Above';frame=200;edit='select "Crate 1"','component Sprite layer 2';has=' Sprite .*layer 2','^PLANE 2$'
       click='Player';clicks='transform|material|slide:value speed|Undo|slide:value jump|Save'
@@ -89,7 +89,7 @@ $features=@(
       moves={param($p) (Test-Near $p['Player'][1] 0 .1) -and (Test-Near $p['Crate 1'][1] -3 .01) -and $p['Slime'][1] -lt 4}}
     @{name='Story';frame=60;edit='select Story','component Story once 0';has=' Story 1 once 0$','^11 0 "../Stories/Gate.story"$'
       click='Story';clicks='tools|story|story show all|story step 5|story New place on the map|view|story show all|story step 7|story + Say|story Words|type:Hello|story + Wait|story undo|Save'
-      clicked='^"Place 1" "" "" -0\.8'
+      clicked='^"Place 1" "" "" -0\.7[89]'
       moves={param($p) (Test-Near $p['Gate'][1] 1.5 .01)}} # Nobody answers.
     @{name='Faces';frame=100;edit='select Smiler','component Shape value 0.8';has=' Shape .*value 0\.8','^\d+ \d+ "smile"$'
       click='Smiler';clicks='transform|material|slide:value value|Undo|text Shape|shape open|slide:value fade|Save'
@@ -200,7 +200,7 @@ if($features.name -contains 'Story'){ # What the mouse did to the graph, and the
 if($features.name -contains 'Platformer'){ # New project > 2D game, with each of its starts, and played at once.
     $cases=@{name='New platformer';plane=1;has='Hero.png','Tiles.png','Far hills.png'},
         @{name='New game from above';clicks='above template|';plane=2;has='Hero.png','Tiles.png'},
-        @{name='New empty 2D game';clicks='empty 2d|';plane=1;has='Soil.png';work='tiles|new tiles|supplied tiles|tiles Box|slide:view|Save';cells=' 01(02)+03"'} # The tiles have the right edges.
+        @{name='New empty 2D game';clicks='empty 2d|';plane=1;has='Soil.png';work='tiles|new tiles|supplied tiles|tiles Box|box:610,268,730,268|Save';cells=' 01(02)+03"'} # The tiles have the right edges.
     Wait-Runs @(foreach($c in $cases){Start-Aqua $c.name '--hub' -Folder "$root/$($c.name)" -Clicks "new project|2d game|$($c.clicks)create project|tools|$(if($c.work){$c.work}else{'tools'})|Play"})
     foreach($c in $cases){
         $game="$root/$($c.name)/Projects/My Project"

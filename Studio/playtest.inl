@@ -204,7 +204,7 @@
             }
             ui::Separator();
             ui::SetNextItemWidth(110 * s);
-            if (ui::BeginCombo("##size", std::format("{} x {}", movieSizes[size_t(movieSize)].first, movieSizes[size_t(movieSize)].second).c_str())) {
+            if (beginCombo("##size", std::format("{} x {}", movieSizes[size_t(movieSize)].first, movieSizes[size_t(movieSize)].second).c_str())) {
                 for (int i = 0; i < int(movieSizes.size()); i++)
                     if (ui::Selectable(std::format("{} x {}", movieSizes[size_t(i)].first, movieSizes[size_t(i)].second).c_str(), i == movieSize))
                         movieSize = i;

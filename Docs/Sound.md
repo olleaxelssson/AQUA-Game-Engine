@@ -5,7 +5,7 @@ An object can make a sound while the scene plays. The sound is quieter far away,
 ## Add a sound
 
 1. Select an object.
-2. Click **Add component** and select **Sound**. Choose a `.wav`, `.ogg`, `.mp3`, `.m4a` or `.flac` file. You can also double-click the file in **Content**.
+2. Click **Add component** and select **Sound**. Choose a `.wav`, `.ogg`, `.mp3`, `.m4a` or `.flac` file. You can also double-click the file in **Project**.
 3. In the **Sound** section, select when it plays.
 4. Click **Listen** to hear the file.
 5. Click **Play** to hear it in the scene.

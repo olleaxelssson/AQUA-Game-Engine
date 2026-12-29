@@ -12,13 +12,13 @@ Assert-File "$root/Highland.scene" '^HIGHLAND2 '
 Assert-Lines ray.log '1 1' # A physics hit and contacts.
 Assert-Lines tools.log '125 1 1 0 14' # Settings, the physics debugger, and the scene is back.
 Assert-Lines workspace.log '312 0 14 2 0,332 1 14 2 1,342 0 14 2 0,360 0 1 2 0,370 0 14 2 0'
-# The Content panel shows every asset in the folder.
+# The Project panel shows every asset in the folder.
 $assets=@(Get-ChildItem "$EngineRoot/Runtime/assets" -File | Where-Object {$_.Extension -in '.level','.glb','.gltf','.obj','.ppm','.png','.wav','.mp3','.prefab','.material'}).Count
 Assert-Lines ui.log "10 11 0 0 1 $assets 0,16 10 0 0 1 $assets 0,22 11 0 0 1 $assets 0,28 11 1 0 1 $assets 0,34 11 1 0 1 $assets 0,40 11 1 1 1 $assets 0,70 11 1 0 1 $assets 0,85 12 1 0 1 $assets 0,96 12 1 0 2 $assets 0,102 14 1 0 2 $assets 0,108 12 1 0 1 $assets 0,120 12 1 0 4 $assets 0,127 12 1 0 3 $assets 0,150 12 1 0 3 2 3,160 12 1 0 3 2 3,175 14 1 0 1 2 5,215 14 1 0 1 1 5,245 14 1 0 1 0 5,256 0 1 0 1 0 0,272 1 1 0 1 0 0,277 14 1 0 1 0 5,290 14 1 0 1 0 5"
 Assert-File "$root/Studio.level" 'steel.material','"Runtime/assets/crate\.prefab"','Copper copy','beacon.glb#mesh1.0' 'steel-crate' # The prefab has its new name.
 if(!(Test-Path "$root/Runtime/assets/crate.prefab.meta") -or (Test-Path "$root/Runtime/assets/steel-crate.prefab.meta")){throw 'Asset ID did not move with the prefab'}
 if((Test-Path "$root/Runtime/assets/steel.material") -or (Test-Path "$root/Runtime/assets/steel.material.meta")){throw 'Deleted material is still there'}
-Assert-File $log 'Deleted steel\.material, used by: Runtime/assets/crate\.prefab, Studio\.level, the open level','Closed Untitled 1\.level','Rendered preview crystal\.obj','Rendered preview steel\.material'
+Assert-File $log 'Deleted steel\.material, used by: Runtime/assets/crate\.prefab, Studio\.level, the open level','Closed Untitled 1\.level','Rendered preview crystal\.obj','Rendered preview steel-crate\.prefab'
 # Project hub: create "Test Game" from the sample, return to the hub, reopen it, close the window, remove it from the list.
 Remove-Item "$root/ui.log"
 Invoke-Aqua hub '--ui-test --hub' -Frame 90

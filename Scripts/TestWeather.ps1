@@ -32,7 +32,7 @@ Wait-Runs @((Start-Game noon $street -Frame 5),(Start-Game dusk $street -Frame 1
 $noon,$dusk,$night,$vk,$gl=foreach($run in 'noon','dusk','night-d3d11','night-vk','night-gl'){,[Picture]::Middle("$root/$run/picture.tga")}
 $light=foreach($view in $noon,$dusk,$night){($view | Measure-Object -Average).Average}
 if($light[0] -le $light[1]*1.5 -or $light[1] -le $light[2]*1.3){throw "Evening does not get darker: $light"}
-$others=[ordered]@{Vulkan=$vk;OpenGL=$gl;AQUA=[Picture]::Middle("$root/play/play.tga",232,112,763,328)}
+$others=[ordered]@{Vulkan=$vk;OpenGL=$gl;AQUA=[Picture]::Middle("$root/play/play.tga",280,134,692,298)}
 $differences=foreach($name in $others.Keys){
     $by=[Picture]::Differ($night,$others[$name])
     if($by -gt 4){throw "$name shows another night: $by"}

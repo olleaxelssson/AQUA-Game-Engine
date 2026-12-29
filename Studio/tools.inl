@@ -104,7 +104,7 @@
             slider("##far", &camera.farPlane, 10, 5000, "Far plane  %.0f m", ImGuiSliderFlags_AlwaysClamp);
             head("Scripts");
             field("Code editor");
-            if (ui::BeginCombo("##code editor", editorName(codeEditor).c_str())) {
+            if (beginCombo("##code editor", editorName(codeEditor).c_str())) {
                 if (auto program = editorItems(true))
                     setCodeEditor(*program);
                 ui::EndCombo();
@@ -121,7 +121,7 @@
             if (tick("VSync", &vsync))
                 resetFlags ^= BGFX_RESET_VSYNC; // processEvents applies the new swap chain flags next frame.
             field("Renderer");
-            if (ui::Combo("##backend", &preferredApi, [](void*, int i) { return graphicsApis[i].first; }, nullptr, int(std::size(graphicsApis))) && !automated)
+            if (combo("##backend", &preferredApi, [](void*, int i) { return graphicsApis[i].first; }, nullptr, int(std::size(graphicsApis))) && !automated)
                 std::ofstream(engineRoot / "Studio.renderer") << preferredApi;
             smallText("A new renderer starts the next time AQUA opens.");
             if (button(filesLinked.empty() ? "Open .aqua files with AQUA" : filesLinked, "file", Look::Filled, ui::GetContentRegionAvail().x / s) && !automated)
@@ -218,7 +218,7 @@
             if (ui::TreeNode("##part", "%s %d  /  %s", p.trigger ? "Trigger" : "Collider", int(i + 1), shapeNames[int(p.kind)])) {
                 shapeButton(int(i + 1));
                 int type = int(p.kind) - 1;
-                if (ui::Combo("##type", &type, "Box\0Sphere\0Capsule\0")) {
+                if (combo("##type", &type, "Box\0Sphere\0Capsule\0")) {
                     history(level);
                     p.kind = Collider(type + 1);
                     p.size = fittedPart(o, p.kind).size;
@@ -282,7 +282,7 @@
         const char* shapes[] = {"Automatic shape", "Box", "Sphere", "Capsule", "Convex hull", "Exact mesh", "Parts"};
         if (!o.terrain)
             field("Shape");
-        if (!o.terrain && ui::BeginCombo("##collider", shapes[int(o.collider)])) {
+        if (!o.terrain && beginCombo("##collider", shapes[int(o.collider)])) {
             for (int i = 0; i < int(Collider::Count); i++) {
                 bool exact = Collider(i) == Collider::Mesh, allowed = (!exact || (o.body == Body::Fixed && !o.trigger)) && (!o.model.empty() || Collider(i) == Collider::Parts);
                 if (ui::Selectable(shapes[i], i == int(o.collider), allowed ? 0 : ImGuiSelectableFlags_Disabled) && i != int(o.collider)) {
@@ -363,7 +363,7 @@
             ui::PushID(100 + k);
             field(names[k]);
             int mode = int(a.mode);
-            if (ui::Combo("##mode", &mode, "Locked\0Limited\0Free\0")) {
+            if (combo("##mode", &mode, "Locked\0Limited\0Free\0")) {
                 history(level);
                 a.mode = JointAxis::Mode(mode);
                 if (a.mode == JointAxis::Mode::Limited && a.low >= a.high)
@@ -382,7 +382,7 @@
             }
             if (a.mode != JointAxis::Mode::Locked) {
                 int drive = int(a.drive);
-                if (ui::Combo("##drive", &drive, "No drive\0Pull to a place\0Keep a speed\0")) {
+                if (combo("##drive", &drive, "No drive\0Pull to a place\0Keep a speed\0")) {
                     history(level);
                     a.drive = JointAxis::Drive(drive);
                 }
@@ -417,13 +417,13 @@
             ui::PushID(int(k));
             int type = int(j.type);
             field("Type");
-            if (ui::Combo("##type", &type, "Weld\0Ball\0Hinge\0Slider\0Rope\0Configurable\0")) {
+            if (combo("##type", &type, "Weld\0Ball\0Hinge\0Slider\0Rope\0Configurable\0")) {
                 history(level);
                 j.type = Type(type);
                 j.limited = false, j.low = j.high = 0; // Radians and meters do not mix.
             }
             field("Connects to");
-            if (ui::BeginCombo("##to", j.to < 0 ? "The world" : level.objects[j.to].name.c_str())) {
+            if (beginCombo("##to", j.to < 0 ? "The world" : level.objects[j.to].name.c_str())) {
                 for (int i = -1; i < int(level.objects.size()); i++) {
                     if (i == selected || (i >= 0 && (level.objects[i].body == Body::None || level.objects[i].trigger)))
                         continue;
@@ -595,7 +595,7 @@
             }
             if (inspectAsset.empty()) {
                 if (section("Dependencies", true))
-                    hint("Right-click a file in Content and select Inspect dependencies.");
+                    hint("Right-click a file in Project and select Inspect dependencies.");
             } else {
                 const auto name = fs::path(inspectAsset).filename().string();
                 if (section((name + "###inspected").c_str(), true)) {
@@ -655,7 +655,7 @@
             std::optional<std::string> next;
             const float room = ui::GetContentRegionAvail().x;
             ui::SetNextItemWidth(m.graph.empty() ? room : room - wideOf("Clear") - ui::GetStyle().ItemSpacing.x);
-            if (ui::BeginCombo("##own surface", now.c_str())) {
+            if (beginCombo("##own surface", now.c_str())) {
                 if (ui::IsWindowAppearing())
                     findFiles(".surface");
                 if (ui::Selectable("New surface"))
@@ -956,7 +956,7 @@
                 enterRoad();
             check.mark("drive");
             ui::Separator();
-            if (ui::MenuItem("Content grid", nullptr, thumbnails))
+            if (ui::MenuItem("Project grid", nullptr, thumbnails))
                 thumbnails = !thumbnails;
             if (ui::MenuItem("World axes", nullptr, worldAxes))
                 worldAxes = !worldAxes;

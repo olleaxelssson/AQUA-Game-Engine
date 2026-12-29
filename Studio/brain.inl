@@ -221,7 +221,7 @@
         ui::SetItemTooltip("%s", brainNamed(n) ? "Only for you: what this part is for" : k.text);
         if (clip || object || other) {
             ui::SameLine();
-            if (ui::BeginCombo("##names", nullptr, ImGuiComboFlags_NoPreview | ImGuiComboFlags_PopupAlignLeft)) {
+            if (beginCombo("##names", nullptr, ImGuiComboFlags_NoPreview | ImGuiComboFlags_PopupAlignLeft)) {
                 std::vector<std::string> names;
                 if (clip) {
                     if (auto* clips = clipsBelow(placeOf(brainOwner)))
@@ -258,7 +258,7 @@
             if (one.choices) {
                 field(label.c_str());
                 int at = int(value);
-                if (ui::Combo("##choice", &at, one.choices, 14))
+                if (combo("##choice", &at, one.choices, 14))
                     brainFile.change(), value = float(at);
             } else if (one.whole && one.low == 0 && one.high == 1) {
                 bool on = value > 0;

@@ -27,6 +27,17 @@ This review compared published editor documentation with Studio's working interf
 4. Press **Ctrl+Space** to expand the view. Press it again or click Restore. Use Play, Pause, Step and Stop for simulation. Inspect the mode text in the lower left.
 5. Click the number of messages in Console to hide them and see only warnings and errors. Click it again to see them. On a smaller window, hover an asset to read the full path and type.
 
+## Look and arrangement since 2026-12-28
+
+Olle chose the colors of a Unity 2020 concept picture and the arrangement of four pictures of Unity. The colors come from its pixels: black bars (`000000`), tab bars `141516`, panels `2b2c2f`, fields `1a1b1c`, buttons and lists `3e3d41`, and the accent `258fe1`. They are the theme **Graphite** with the accent **Azure**, which is the default. The other themes stay.
+
+- The first row has the menus, Save and history, Play, Pause and Step in the middle, and the search at the right. The second row has the workspaces.
+- The Hierarchy is at the left of the 3D view, and the Inspector is at the right over the whole height. Below are Project (Content before) and Console as tabs.
+- Project shows large pictures, with a tree of the folders at the left when there is room.
+- A strip beside the 3D view opens the tools that people use most.
+- What is chosen is grey. The accent marks values, ticks and the tab in use. Sliders are a line with a knob, and their number has a field of its own.
+- A saved layout from before this change goes to `Studio.layout.ini.old`, because its panels have other places.
+
 ## Engineering and validation
 
 Studio/main.cpp owns scene data, panel drawing and the render rectangle. Studio/workspace.inl groups the shared style, vector artwork, workspace bars and command dispatch within the existing editor class. The UI uses Dear ImGui and the existing bgfx renderer. No additional runtime library, image assets, project schema changes or renderer changes were needed.

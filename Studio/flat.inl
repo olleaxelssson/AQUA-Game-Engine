@@ -5,7 +5,7 @@
         int plane = int(level.plane);
         field("Kind");
         setting(FIELD(plane));
-        if (ui::Combo("##plane", &plane, "3D level\0002D level, from the side\0002D level, from above\0")) {
+        if (combo("##plane", &plane, "3D level\0002D level, from the side\0002D level, from above\0")) {
             history(level);
             level.plane = Plane(plane);
         }

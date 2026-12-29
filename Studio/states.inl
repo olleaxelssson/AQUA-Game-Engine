@@ -265,7 +265,7 @@
     }
     void clipField(std::string& value, bool graphs = false) {
         field("Clip");
-        if (ui::BeginCombo("##clip", value.empty() ? "Choose..." : value.c_str())) {
+        if (beginCombo("##clip", value.empty() ? "Choose..." : value.c_str())) {
             for (auto& clip : stateClips())
                 if (ui::Selectable(clip.c_str(), clip == value))
                     statesFile.change(), value = clip;
@@ -390,7 +390,7 @@
             ui::Separator();
             int when = int(c.when);
             ui::SetNextItemWidth(-1);
-            if (ui::Combo("##when", &when, stateWhens)) {
+            if (combo("##when", &when, stateWhens)) {
                 statesFile.change();
                 const bool was = StateGraph::channel(c.when);
                 c.when = StateGraph::When(when);

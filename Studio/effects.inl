@@ -230,7 +230,7 @@
     void effectFileField(const char* name, std::string& value, const char* types, bool sound) {
         field(name);
         const auto now = value.empty() ? sound ? "None" : "Soft dot" : value == "@puffs" ? "Puffs of the engine" : value[0] == '@' ? value.substr(1) : fs::path(value).filename().string();
-        if (ui::BeginCombo((std::string("##") + name).c_str(), now.c_str())) {
+        if (beginCombo((std::string("##") + name).c_str(), now.c_str())) {
             if (ui::IsWindowAppearing())
                 findFiles(types);
             auto one = [&](const std::string& words, const std::string& to) {
@@ -417,7 +417,7 @@
         if (p.kind == Kind::Sound)
             effectFileField("Sound", p.file, ".wav.ogg.mp3.m4a.flac", true);
         field("Made by");
-        if (ui::BeginCombo("##maker", p.parent < 0 ? effectBorn[0] : parts[size_t(p.parent)].name.c_str())) {
+        if (beginCombo("##maker", p.parent < 0 ? effectBorn[0] : parts[size_t(p.parent)].name.c_str())) {
             if (ui::Selectable("the effect", p.parent < 0))
                 effectFile.change(), p.parent = -1, p.born = Born::Effect;
             check.mark("by the effect");
@@ -439,7 +439,7 @@
         if (p.parent >= 0) {
             field("When");
             int born = int(p.born) - 1;
-            if (ui::Combo("##born", &born, effectBorn + 1, 4)) {
+            if (combo("##born", &born, effectBorn + 1, 4)) {
                 effectFile.change(), p.born = Born(born + 1);
                 if (p.born == Born::Way && p.rate <= 0)
                     p.rate = 10;
@@ -452,7 +452,7 @@
         }
         field("Begins in a");
         int start = int(p.start);
-        if (ui::Combo("##start", &start, effectStarts, int(std::size(effectStarts))))
+        if (combo("##start", &start, effectStarts, int(std::size(effectStarts))))
             effectFile.change(), p.start = Start(start);
         check.mark("effect start");
         if (p.start == Start::Model)

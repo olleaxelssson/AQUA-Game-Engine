@@ -9,7 +9,7 @@
         s.ItemSpacing = {6, 5};
         s.FontSizeBase = 15.2f; // Letters of 13 pixels. The size of ImGui counts the space above and below them.
         s.WindowMenuButtonPosition = ImGuiDir_None;
-        s.DockingSeparatorSize = 1;
+        s.DockingSeparatorSize = 4;
         s.GrabMinSize = 3;
         s.FrameRounding = s.GrabRounding = s.TabRounding = 3;
         s.PopupRounding = s.WindowRounding = 6;
@@ -19,24 +19,24 @@
         c[ImGuiCol_ScrollbarBg] = {};
         c[ImGuiCol_ModalWindowDimBg] = {.04f, .05f, .07f, .65f};
         c[ImGuiCol_NavCursor] = rgb(0x63e1cf);
-        c[ImGuiCol_ScrollbarGrab] = rgb(0x34404e);
-        c[ImGuiCol_ScrollbarGrabHovered] = rgb(0x385566);
-        c[ImGuiCol_ScrollbarGrabActive] = rgb(0x21696d);
+        c[ImGuiCol_ScrollbarGrab] = rgb(0x385566);
+        c[ImGuiCol_ScrollbarGrabHovered] = c[ImGuiCol_ScrollbarGrabActive] = rgb(0x6b7a8c);
         c[ImGuiCol_TextDisabled] = rgb(0xa1afbf);
         c[ImGuiCol_WindowBg] = rgb(0x191f28);
         c[ImGuiCol_PopupBg] = rgb(0x222b37);
         c[ImGuiCol_Border] = c[ImGuiCol_Separator] = rgb(0x34404e);
-        c[ImGuiCol_DockingEmptyBg] = c[ImGuiCol_TitleBg] = c[ImGuiCol_TitleBgActive] = c[ImGuiCol_FrameBg] =
-            c[ImGuiCol_Tab] = c[ImGuiCol_TabDimmed] = rgb(0x10151c);
+        c[ImGuiCol_FrameBg] = rgb(0x10151c);
+        c[ImGuiCol_DockingEmptyBg] = c[ImGuiCol_TitleBg] = c[ImGuiCol_TitleBgActive] = c[ImGuiCol_Tab] = c[ImGuiCol_TabDimmed] = rgb(0x0f141b);
         c[ImGuiCol_TabSelected] = c[ImGuiCol_TabDimmedSelected] = rgb(0x191f28); // As the panel below it.
         c[ImGuiCol_UnsavedMarker] = rgb(0xffcb76);
         c[ImGuiCol_Button] = c[ImGuiCol_TableHeaderBg] = rgb(0x303b4b);
-        c[ImGuiCol_Header] = c[ImGuiCol_CheckboxSelectedBg] = c[ImGuiCol_ResizeGrip] = rgb(0x215157);
+        c[ImGuiCol_Header] = c[ImGuiCol_ResizeGrip] = rgb(0x215157);
         c[ImGuiCol_ResizeGripHovered] = rgb(0x385566), c[ImGuiCol_ResizeGripActive] = rgb(0x21696d);
         c[ImGuiCol_ButtonHovered] = c[ImGuiCol_HeaderHovered] = c[ImGuiCol_TabHovered] = c[ImGuiCol_FrameBgHovered] =
             rgb(0x385566);
         c[ImGuiCol_ButtonActive] = c[ImGuiCol_HeaderActive] = c[ImGuiCol_FrameBgActive] = rgb(0x21696d);
-        c[ImGuiCol_TabSelectedOverline] = c[ImGuiCol_TabDimmedSelectedOverline] = c[ImGuiCol_SliderGrab] = c[ImGuiCol_CheckMark] =
+        c[ImGuiCol_TabDimmedSelectedOverline] = {}; // Only the panel in use has the line.
+        c[ImGuiCol_TabSelectedOverline] = c[ImGuiCol_CheckboxSelectedBg] = c[ImGuiCol_SliderGrab] = c[ImGuiCol_CheckMark] =
             c[ImGuiCol_SeparatorHovered] = rgb(0x63e1cf);
         c[ImGuiCol_SliderGrabActive] = rgb(0xb2fff1);
     }
@@ -351,13 +351,13 @@
         auto vp = ui::GetMainViewport();
         auto flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking;
         const float s = scaleFactor();
-        ui::PushStyleVar(ImGuiStyleVar_WindowPadding, {12 * s, 9 * s});
-        ui::PushStyleColor(ImGuiCol_WindowBg, rgb(0x10151c));
-        bool twoRows = vp->Size.x < 900 * s;
+        ui::PushStyleVar(ImGuiStyleVar_WindowPadding, {12 * s, 3 * s});
+        ui::PushStyleColor(ImGuiCol_WindowBg, rgb(0x0d1117));
+        const bool narrow = vp->Size.x < 740 * s; // Then the second row has the buttons that have no room in the first.
         if (ui::BeginViewportSideBar("##workspace", vp, ImGuiDir_Up,
-                                     ui::GetFrameHeight() + 18 * s + (twoRows ? ui::GetFrameHeightWithSpacing() : 0),
+                                     2 * ui::GetFrameHeight() + ui::GetStyle().ItemSpacing.y + 7 * s,
                                      flags)) {
-            bool compact = vp->Size.x < 1120 * s;
+            bool compact = vp->Size.x < 1180 * s;
             auto p = ui::GetCursorScreenPos();
             cube(ui::GetWindowDrawList(), p.x + 10 * s, p.y + ui::GetFrameHeight() / 2, 9 * s);
             ui::Dummy({20 * s, 1});
@@ -370,7 +370,8 @@
                 ui::SameLine(0, 16 * s);
             }
             try {
-                ui::BeginDisabled(sim.has_value() || dragging);
+                ui::BeginDisabled(dragging);
+                ui::BeginDisabled(sim.has_value());
                 if (flatButton("File"))
                     ui::OpenPopup("File actions");
                 check.mark("file menu");
@@ -458,7 +459,15 @@
                 if (flatButton("Projects"))
                     pending = [this] { showHub(); };
                 check.mark("projects");
+                ui::EndDisabled();
                 ui::SameLine();
+                toolMenu();
+                ui::SameLine();
+                windowMenu();
+                ui::SameLine();
+                developerMenu();
+                barLine();
+                ui::BeginDisabled(sim.has_value());
                 if (button("##save", "save"))
                     pending = [this] { save(file); };
                 check.mark("Save");
@@ -478,44 +487,34 @@
                 ui::SetItemTooltip("%s", withKey("Redo", "redo").c_str());
                 ui::EndDisabled();
                 ui::EndDisabled();
-                // The width of the group at the right end, to keep Play clear of it.
-                const float right = vp->Size.x - 12 * s - ui::CalcTextSize("ToolsWindowDeveloper").x - 5 * ui::GetFrameHeight() - (compact ? 72 : 236) * s;
-                if (!twoRows)
-                    ui::SameLine(std::max(ui::GetItemRectMax().x + 12,
-                                          std::min(vp->Size.x / 2 - (sim ? 110.f : 44.f) * s, right - (sim ? 232.f : 100.f) * s)));
-                else if (vp->Size.x > 750 * scaleFactor())
-                    ui::SameLine(0, 20);
-                ui::BeginDisabled(dragging);
-                if (button(sim ? "Stop" : "Play", sim ? "stop" : "play", Look::Primary, 88))
+                const float side = ui::GetFrameHeight() + ui::GetStyle().ItemSpacing.x;
+                if (!narrow) // In the middle.
+                    ui::SameLine(std::max(ui::GetItemRectMax().x - vp->Pos.x + 12 * s, std::floor((vp->Size.x - 3 * side) / 2)));
+                if (button("##play", sim ? "stop" : "play", sim ? Look::On : Look::Flat))
                     pending = [this] { togglePlay(); };
                 check.mark("Play");
+                ui::SetItemTooltip("%s", withKey(sim ? "Stop" : "Play", "play").c_str());
+                ui::SameLine();
+                ui::BeginDisabled(!sim);
+                if (button("##pause", paused ? "play" : "pause", paused ? Look::On : Look::Flat))
+                    paused = !paused;
+                ui::SetItemTooltip(paused ? "Continue" : "Pause");
+                ui::SameLine();
+                if (button("##step", "step"))
+                    pending = [this] {
+                        paused = true;
+                        playStep(), followAir();
+                    };
+                ui::SetItemTooltip("One step");
+                ui::EndDisabled();
                 if (sim) {
                     ui::SameLine();
-                    if (button(paused ? "Continue" : "Pause", paused ? "play" : "pause", Look::Filled, 96))
-                        paused = !paused;
-                    ui::SameLine();
-                    if (button("##step", "step", Look::Filled))
-                        pending = [this] {
-                            paused = true;
-                            playStep(), followAir();
-                        };
-                    ui::SetItemTooltip("One step");
-                    ui::SameLine();
-                    if (button("##look", "undo", lookOpen ? Look::On : Look::Filled))
+                    if (button("##look", "undo", lookOpen ? Look::On : Look::Flat))
                         lookOpen = !lookOpen;
                     check.mark("look back");
                     ui::SetItemTooltip("Look back in time");
                 }
-                if (!twoRows)
-                    ui::SameLine(std::max(ui::GetItemRectMax().x - vp->Pos.x + 12 * s, right));
-                else if (vp->Size.x <= 750 * scaleFactor())
-                    ui::SameLine();
-                toolMenu();
-                ui::SameLine();
-                windowMenu();
-                ui::SameLine();
-                developerMenu();
-                barLine();
+                ui::SameLine(std::max(ui::GetItemRectMax().x - vp->Pos.x + 12 * s, vp->Size.x - 12 * s - 3 * side - (compact ? ui::GetFrameHeight() : 190 * s)));
                 if (compact ? button("##find", "search") : searchCommand())
                     requestCommands = true;
                 check.mark("commands");
@@ -536,6 +535,11 @@
                 check.mark("maximize");
                 ui::SetItemTooltip("%s", withKey("Only the 3D view", "maximize").c_str());
                 ui::EndDisabled();
+                if (!narrow) {
+                    ui::BeginDisabled(sim.has_value() || dragging);
+                    askWorkspace |= workspaceTabs();
+                    ui::EndDisabled();
+                }
                 if (pending)
                     pending();
                 commands();
@@ -617,7 +621,7 @@
     // A button that looks like a search box: it opens the list of commands.
     bool searchCommand() {
         const float s = scaleFactor();
-        ui::PushStyleColor(ImGuiCol_Button, rgb(0x191f28));
+        ui::PushStyleColor(ImGuiCol_Button, rgb(0x10151c));
         ui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1);
         const bool hit = ui::Button("##commands", {190 * s, 0});
         ui::PopStyleVar();

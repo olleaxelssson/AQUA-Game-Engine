@@ -51,7 +51,7 @@
         ui::Begin("##shapePalette", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
                   ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing);
         ui::SetNextItemWidth(200 * scaleFactor());
-        if (ui::BeginCombo("##shapeTarget", label(shapeSlot).c_str())) {
+        if (beginCombo("##shapeTarget", label(shapeSlot).c_str())) {
             if (!o.customShape && o.collider <= Collider::Capsule) {
                 if (ui::Selectable("Edit primary shape"))
                     editPrimary(o);

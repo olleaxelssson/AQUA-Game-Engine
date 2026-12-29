@@ -128,7 +128,7 @@
             else {
                 hint("Puts copies of an object on the ground, on walls and on other objects.");
                 field("Object");
-                if (ui::BeginCombo("##placed", placeReady() ? placeName.c_str() : "Choose...")) {
+                if (beginCombo("##placed", placeReady() ? placeName.c_str() : "Choose...")) {
                     for (int i = 0; i < int(level.objects.size()); i++) {
                         auto& o = level.objects[size_t(i)];
                         if (o.terrain || o.parent >= 0 || o.name.ends_with(" copy"))

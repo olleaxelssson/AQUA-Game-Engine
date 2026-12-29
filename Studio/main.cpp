@@ -374,6 +374,8 @@ struct Studio : host::App {
             }
         // Users keep their panel layout. Automated runs always start from the default layout.
         ui::GetIO().IniFilename = automated ? nullptr : layoutFile.c_str();
+        if (!automated && fs::exists(layoutFile) && oldLayout(readText(layoutFile))) // Kept beside the new one.
+            fs::rename(layoutFile, layoutFile + ".old");
         loadPersonal();
         showNotices = showCube = !automated; // Tests compare pictures. A command turns them on.
         check.log = (engineRoot / "ui.log").string();
@@ -598,7 +600,7 @@ struct Studio : host::App {
         selectTab = 2;
     }
     void sceneTabs() {
-        if (!ui::BeginTabBar("Scenes", ImGuiTabBarFlags_FittingPolicyScroll))
+        if (!ui::BeginTabBar("Scenes", ImGuiTabBarFlags_FittingPolicyScroll | ImGuiTabBarFlags_DrawSelectedOverline))
             return;
         ui::BeginDisabled(sim.has_value() || dragging);
         std::optional<int> chosen, close;
@@ -1214,8 +1216,10 @@ struct Studio : host::App {
                     tool = index;
     }
     void dialogs() {
-        if (!recovery.empty() && !ui::IsPopupOpen("Recover autosave"))
+        if (!recovery.empty() && !ui::IsPopupOpen("Recover autosave") && ui::FindWindowByName("Project")) {
+            ui::SetWindowFocus("Project"); // The focus comes back here after the answer. Without this, Console gets it and comes in front.
             ui::OpenPopup("Recover autosave");
+        }
         if (Dialog dialog("Recover autosave", strong, 400, false); dialog) { // Without an X: Discard deletes the file.
             ui::TextWrapped("%s has changes newer than its last save.", fs::path(file).filename().string().c_str());
             ui::TextDisabled("AQUA keeps them unsaved until you save.");
@@ -1292,7 +1296,8 @@ struct Studio : host::App {
     double logFrom = 0; // Clear hides what is older.
     bool logOnce = true;
     void console() {
-        ui::Begin("Console", nullptr, ImGuiWindowFlags_NoCollapse);
+        ui::Begin("Console", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoFocusOnAppearing); // Project is in front at the start.
+        markTab("Console");
         if (page("Log", showConsole))
             showConsole = true, showProfiler = false;
         ui::SameLine();
@@ -1455,6 +1460,7 @@ struct Studio : host::App {
     float tabHeight() const { return std::floor(30 * scaleFactor()); }
     float barHeight() const { return tabHeight() + std::floor(38 * scaleFactor()); }
     void layout() {
+        stripAt.reset();
         vx = vy = 0;
         vw = float(width);
         vh = float(height);
@@ -1477,23 +1483,24 @@ struct Studio : host::App {
             ImGuiID centre = id;
             // Panels have a size in letters and a largest share, so the 3D view gets the rest of a large window.
             const float s = scaleFactor(), w = vp->WorkSize.x, h = vp->WorkSize.y;
-            auto left = ui::DockBuilderSplitNode(centre, ImGuiDir_Left, std::min(.18f, 256 * s / w), nullptr, &centre);
-            auto right = ui::DockBuilderSplitNode(centre, ImGuiDir_Right, std::min(.27f, 304 * s / (w - std::min(.18f * w, 256 * s))), nullptr, &centre);
-            ImGuiID browser = 0, console = 0;
+            // The Inspector at the right over the whole height, Project and Console as tabs below the rest, and the Hierarchy beside the 3D view.
+            auto right = ui::DockBuilderSplitNode(centre, ImGuiDir_Right, std::min(.27f, 304 * s / w), nullptr, &centre);
+            ImGuiID left = 0, below = 0;
+            if (!bigView)
+                below = ui::DockBuilderSplitNode(centre, ImGuiDir_Down, std::min(.36f, 300 * s / h), nullptr, &centre);
+            left = ui::DockBuilderSplitNode(centre, ImGuiDir_Left, std::min(.25f, 256 * s / (w - std::min(.27f * w, 304 * s))), nullptr, &centre);
             if (bigView)
-                console = browser = ui::DockBuilderSplitNode(left, ImGuiDir_Down, .45f, nullptr, &left);
-            else {
-                auto bottom = ui::DockBuilderSplitNode(centre, ImGuiDir_Down, std::min(.35f, 260 * s / h), nullptr, &centre);
-                browser = ui::DockBuilderSplitNode(bottom, ImGuiDir_Left, .5f, nullptr, &console);
-            }
+                below = ui::DockBuilderSplitNode(left, ImGuiDir_Down, .45f, nullptr, &left);
             auto top = ui::DockBuilderSplitNode(centre, ImGuiDir_Up, .1f, nullptr, &centre);
-            ui::DockBuilderDockWindow("Scene", left);
+            ui::DockBuilderDockWindow("Hierarchy", left);
             ui::DockBuilderDockWindow("Inspector", right);
-            ui::DockBuilderDockWindow("Content", browser);
-            ui::DockBuilderDockWindow("Console", console);
+            ui::DockBuilderDockWindow("Project", below);
+            ui::DockBuilderDockWindow("Console", below);
             ui::DockBuilderDockWindow("Toolbar", top);
             if (auto node = ui::DockBuilderGetNode(top))
                 node->LocalFlags |= ImGuiDockNodeFlags_NoTabBar;
+            if (auto node = ui::DockBuilderGetNode(below))
+                node->SelectedTabId = ImHashStr("#TAB", 4, ImHashStr("Project")); // In front, also when a question opens at the start.
             ui::DockBuilderFinish(id);
         }
         if (auto* bar = ui::FindWindowByName("Toolbar"); bar && bar->DockNode) { // Always as high as its two rows, also with a saved layout.
@@ -1501,14 +1508,19 @@ struct Studio : host::App {
             bar->DockNode->SetLocalFlags(bar->DockNode->LocalFlags | ImGuiDockNodeFlags_NoResizeY);
         }
         ui::PushStyleVar(ImGuiStyleVar_FramePadding, {12 * scaleFactor(), (tabHeight() - ui::GetTextLineHeight()) / 2});
+        ui::PushStyleColor(ImGuiCol_Separator, rgb(0x0d1117)); // The gaps between the panels.
         ui::DockSpaceOverViewport(id, vp, ImGuiDockNodeFlags_PassthruCentralNode);
+        ui::PopStyleColor();
         ui::PopStyleVar();
         if (auto* centre = ui::DockBuilderGetCentralNode(id); centre && centre->Size.x >= 16 && centre->Size.y >= 16) {
             vx = std::floor(centre->Pos.x - vp->Pos.x);
             vy = std::floor(centre->Pos.y - vp->Pos.y);
             vw = std::min(std::floor(centre->Size.x), float(width) - vx);
             vh = std::min(std::floor(centre->Size.y), float(height) - vy);
+            if (vw > 10 * stripWide())
+                stripAt = {vp->Pos.x + vx, vp->Pos.y + vy}, vx += stripWide(), vw -= stripWide();
         }
+        toolStrip();
         fitShape();
     }
     // Folders and supported files below the working folder. Double click imports; drag onto the view or a
@@ -1865,7 +1877,7 @@ struct Studio : host::App {
             previewing.clear();
         }
     }
-    bool thumbnails = false;
+    bool thumbnails = true;
     static constexpr std::pair<const char*, std::string_view> assetGroups[]{{"All files", ""}, {"Models", " model prefab "}, {"Pictures", " image environment "}, {"Materials", " material surface physics "},
                                                                             {"Sounds", " sound "}, {"Levels", " level "}, {"Animation and story", " cutscene animation story states effect "}};
     int assetGroup = 0;
@@ -1903,6 +1915,87 @@ struct Studio : host::App {
             }
         }
     }
+    void markTab(const char* name) { // Of a docked panel, also while another one is in front.
+        if (const auto& tab = ui::GetCurrentWindow()->DC.DockTabItemRect; check.on() && tab.GetWidth() > 0)
+            check.area(std::string("panel ") + name, tab.Min, tab.Max);
+    }
+    static void folderPicture(ImDrawList* d, ImVec2 at, float size, ImU32 color) {
+        const float w = size / 2, h = size * .38f, round = size * .06f;
+        d->AddRectFilled({at.x - w, at.y - h}, {at.x - w * .1f, at.y}, color, round);
+        d->AddRectFilled({at.x - w, at.y - h * .65f}, {at.x + w, at.y + h}, color, round);
+    }
+    static void pictureName(ImDrawList* d, ImVec2 a, ImVec2 b, float y, const std::string& name) { // In the middle, and cut with dots when it is long.
+        const float wide = ui::CalcTextSize(name.c_str()).x, x = std::max(a.x + 3, std::floor((a.x + b.x - wide) / 2));
+        ui::RenderTextEllipsis(d, {x, y}, {b.x - 2, y + ui::GetTextLineHeight()}, b.x - 2, name.c_str(), nullptr, nullptr);
+    }
+    // The folders at the left of the files. A folder is read when it shows, and again after two seconds.
+    std::map<fs::path, std::pair<double, std::vector<fs::path>>> knownFolders;
+    fs::path treeAt; // Where the tree opened its folders for.
+    const std::vector<fs::path>& foldersIn(const fs::path& folder) {
+        auto& [until, inside] = knownFolders[folder];
+        if (ui::GetTime() >= until) {
+            inside.clear();
+            std::error_code ec;
+            for (auto it = fs::directory_iterator(folder, fs::directory_options::skip_permission_denied, ec); !ec && it != fs::directory_iterator() && inside.size() < 1000; it.increment(ec))
+                if (std::error_code unread; it->is_directory(unread) && !it->path().filename().string().starts_with("."))
+                    inside.push_back(it->path());
+            std::ranges::sort(inside);
+            until = ui::GetTime() + 2;
+        }
+        return inside;
+    }
+    void folderTree(const fs::path& root, std::optional<fs::path>& enter) {
+        const auto here = browseDir.lexically_normal();
+        const bool moved = std::exchange(treeAt, here) != here;
+        const float s = scaleFactor();
+        ui::PushStyleVar(ImGuiStyleVar_IndentSpacing, 14 * s);
+        ui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
+        ui::PushStyleVar(ImGuiStyleVar_FramePadding, {2 * s, 3 * s});
+        auto row = [&](const char* id, const std::string& name, const char* picture, ImGuiTreeNodeFlags flags) {
+            ui::PushStyleColor(ImGuiCol_Text, ImVec4{}); // The arrow and the name are drawn as in the Hierarchy.
+            const bool open = ui::TreeNodeEx(id, flags | ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick | ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_FramePadding, "      %s", name.c_str());
+            ui::PopStyleColor();
+            const auto a = ui::GetItemRectMin(), b = ui::GetItemRectMax();
+            const ImVec2 at{a.x + ui::GetTreeNodeToLabelSpacing() + 7 * s, (a.y + b.y) / 2};
+            const auto color = ui::GetColorU32(ImGuiCol_TextDisabled);
+            *picture ? icon(ui::GetWindowDrawList(), at, picture, color, 14 * s) : folderPicture(ui::GetWindowDrawList(), at, 13 * s, color);
+            auto* d = ui::GetWindowDrawList();
+            if (!(flags & ImGuiTreeNodeFlags_Leaf))
+                foldArrow(d, {at.x - 15 * s, at.y}, open, color, s);
+            d->AddText({at.x + 11 * s, std::floor(at.y - ui::GetTextLineHeight() / 2)}, ui::GetColorU32(ImGuiCol_Text), name.c_str());
+            return open;
+        };
+        constexpr auto leaf = ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
+        std::vector<std::pair<std::string, fs::path>> liked; // Those of this project.
+        for (auto& f : favorites)
+            if (const auto to = fs::path(f).lexically_relative(root); !to.empty() && *to.begin() != "..")
+                liked.push_back({to == "." ? "Project" : to.generic_string(), f});
+        if (!liked.empty() && row("favorites", "Favorites", "star", ImGuiTreeNodeFlags_DefaultOpen)) {
+            for (auto& [name, folder] : liked) {
+                row(name.c_str(), name, "", leaf);
+                if (ui::IsItemClicked())
+                    enter = folder;
+            }
+            ui::TreePop();
+        }
+        auto show = [&](auto& self, const fs::path& folder, const std::string& name) -> void {
+            const auto& inside = foldersIn(folder);
+            const auto rest = here.lexically_relative(folder);
+            if (moved && folder != here && !rest.empty() && *rest.begin() != "..")
+                ui::SetNextItemOpen(true);
+            const bool open = row(name.c_str(), name, "", (inside.empty() ? leaf : 0) | (folder == root ? ImGuiTreeNodeFlags_DefaultOpen : 0) | (folder == here ? ImGuiTreeNodeFlags_Selected : 0));
+            check.mark("tree " + name);
+            if (ui::IsItemClicked() && !ui::IsItemToggledOpen())
+                enter = folder;
+            if (open && !inside.empty()) {
+                for (auto& f : inside)
+                    self(self, f, f.filename().string());
+                ui::TreePop();
+            }
+        };
+        show(show, root, "Project");
+        ui::PopStyleVar(3);
+    }
     void content() {
         auto root = fs::current_path();
         std::error_code ec;
@@ -1917,13 +2010,20 @@ struct Studio : host::App {
         ui::SameLine();
         const float searchWide = std::clamp(ui::GetContentRegionAvail().x * .45f, 90 * scaleFactor(), 220 * scaleFactor());
         const float searchAt = ui::GetCursorPosX() + ui::GetContentRegionAvail().x - searchWide - 3 * (ui::GetFrameHeight() + ui::GetStyle().ItemSpacing.x);
-        pathBar(root.lexically_normal(), searchAt - ui::GetCursorPosX());
-        ui::SetCursorPosX(std::max(ui::GetCursorPosX(), searchAt));
-        ui::SetNextItemWidth(searchWide);
-        searchBox("##search", "Search assets...", search, sizeof(search));
-        check.mark("search");
-        ui::SetItemTooltip("Search %s and subfolders", browseDir.string().c_str());
-        ui::SameLine();
+        const bool narrow = ui::GetContentRegionAvail().x < 330 * scaleFactor(); // Then the search has a row of its own.
+        auto searchField = [&](float wide) {
+            ui::SetNextItemWidth(wide);
+            searchBox("##search", "Search assets...", search, sizeof(search));
+            check.mark("search");
+            ui::SetItemTooltip("Search %s and subfolders", browseDir.string().c_str());
+        };
+        const float buttonsAt = searchAt + searchWide + ui::GetStyle().ItemSpacing.x;
+        pathBar(root.lexically_normal(), (narrow ? buttonsAt : searchAt) - ui::GetCursorPosX());
+        ui::SetCursorPosX(std::max(ui::GetCursorPosX(), narrow ? buttonsAt : searchAt));
+        if (!narrow) {
+            searchField(searchWide);
+            ui::SameLine();
+        }
         const auto folder = browseDir.lexically_normal().string();
         const bool marked = std::ranges::find(favorites, folder) != favorites.end();
         if (button("##favorites", "star", marked ? Look::On : Look::Filled))
@@ -1964,6 +2064,8 @@ struct Studio : host::App {
         if (button("##grid", thumbnails ? "list" : "tiles", Look::Filled))
             thumbnails = !thumbnails;
         ui::SetItemTooltip(thumbnails ? "Show a list" : "Show large pictures");
+        if (narrow)
+            searchField(-1);
         // Case-insensitive match on the file name. A query searches subfolders too.
         std::string query = search;
         auto lower = [](std::string v) {
@@ -2007,19 +2109,33 @@ struct Studio : host::App {
         std::sort(folders.begin(), folders.end());
         std::sort(files.begin(), files.end());
         contentShown = int(files.size());
-        ui::BeginChild("##assets");
         std::optional<fs::path> enter;
+        if (ui::GetContentRegionAvail().x > 520 * scaleFactor()) {
+            ui::BeginChild("##folders", {190 * scaleFactor(), 0});
+            folderTree(root.lexically_normal(), enter);
+            ui::EndChild();
+            ui::SameLine();
+        }
+        ui::BeginChild("##assets");
         const float s = scaleFactor(), icon = (thumbnails ? pictureSide : 28.f) * s;
         float cell = std::max(112.f, pictureSide + 16) * scaleFactor();
         int column = 0, columns = std::max(1, int(ui::GetContentRegionAvail().x / cell));
         for (auto& f : folders) {
             auto name = f.filename().string();
-            ui::Selectable(("##folder" + name).c_str(), false, ImGuiSelectableFlags_AllowDoubleClick, {0, 28 * s});
+            if (thumbnails && column++ % columns)
+                ui::SameLine();
+            ui::Selectable(("##folder" + name).c_str(), false, ImGuiSelectableFlags_AllowDoubleClick,
+                           thumbnails ? ImVec2{cell - ui::GetStyle().ItemSpacing.x, icon + ui::GetTextLineHeight() + 10} : ImVec2{0, 28 * s});
             const auto a = ui::GetItemRectMin(), b = ui::GetItemRectMax();
             const float middle = (a.y + b.y) / 2, y = std::floor(middle - ui::GetTextLineHeight() / 2);
             auto* draw = ui::GetWindowDrawList();
-            this->icon(draw, {a.x + 18 * s, middle}, "folder", ui::GetColorU32(ImGuiCol_TextDisabled), 16 * s);
-            draw->AddText({a.x + 36 * s, y}, ui::GetColorU32(ImGuiCol_Text), name.c_str());
+            if (thumbnails) {
+                folderPicture(draw, {(a.x + b.x) / 2, a.y + 3 + icon / 2}, icon * .75f, ui::GetColorU32(ImGuiCol_TextDisabled));
+                pictureName(draw, a, b, a.y + icon + 5, name);
+            } else {
+                folderPicture(draw, {a.x + 18 * s, middle}, 15 * s, ui::GetColorU32(ImGuiCol_TextDisabled));
+                draw->AddText({a.x + 36 * s, y}, ui::GetColorU32(ImGuiCol_Text), name.c_str());
+            }
             check.mark("folder:" + name);
             if (ui::IsItemHovered() && ui::IsMouseDoubleClicked(0))
                 enter = f;
@@ -2085,7 +2201,7 @@ struct Studio : host::App {
             auto* draw = ui::GetWindowDrawList();
             auto origin = thumbnails ? ImVec2{(a.x + b.x - icon) * .5f, a.y + 3} : a;
             if (thumbnails)
-                draw->AddRectFilled(origin, {origin.x + icon, origin.y + icon}, IM_COL32(13, 17, 26, 160), 4);
+                draw->AddRectFilled(origin, {origin.x + icon, origin.y + icon}, ui::GetColorU32(rgb(0x242b38)), 4);
             const float inset = thumbnails ? 0 : 3 * s; // Rows of a list touch, so their pictures are smaller.
             if (!bgfx::isValid(texture))
                 this->icon(draw, {origin.x + icon / 2 + (thumbnails ? 0 : 4 * s), origin.y + icon / 2}, image ? "image" : type == "sound" ? "sound" : type == "material" || type == "surface" ? "layers" : type == "model" || type == "prefab" ? "cube" : "file", ui::GetColorU32(ImGuiCol_TextDisabled), (thumbnails ? 28 : 16) * s);
@@ -2102,10 +2218,13 @@ struct Studio : host::App {
             if (!showKind)
                 kindX = b.x;
             ui::SetItemTooltip("%s  /  %s", path.c_str(), kind);
-            draw->PushClipRect(a, {kindX - 8, b.y}, true);
-            draw->AddText({thumbnails ? a.x + 4 : a.x + 36 * s, textY}, ui::GetColorU32(ImGuiCol_Text),
-                          name.c_str());
-            draw->PopClipRect();
+            if (thumbnails)
+                pictureName(draw, a, b, textY, name);
+            else {
+                draw->PushClipRect(a, {kindX - 8, b.y}, true);
+                draw->AddText({a.x + 36 * s, textY}, ui::GetColorU32(ImGuiCol_Text), name.c_str());
+                draw->PopClipRect();
+            }
             if (showKind)
                 draw->AddText({kindX, textY}, ui::GetColorU32(ImGuiCol_TextDisabled), kind);
             ui::PopID();
@@ -2530,7 +2649,7 @@ struct Studio : host::App {
                         int body = int(o.body);
                         field("Body");
                         shared(FIELD(body), fieldNoMenu);
-                        if (ui::Combo("##body", &body, o.terrain ? "No body\0Static\0" : "No body\0Static\0Dynamic\0")) {
+                        if (combo("##body", &body, o.terrain ? "No body\0Static\0" : "No body\0Static\0Dynamic\0")) {
                             history(level);
                             setBody(o, Body(body));
                             dropJoints();
@@ -2557,7 +2676,7 @@ struct Studio : host::App {
                     if(o.role!=GameRole::None)ui::TextWrapped("Gameplay roles manage collision settings. Select None to edit the body.");
                     if (o.body == Body::None)
                         field("Parent");
-                    bool parents = o.body == Body::None && ui::BeginCombo("##parent", o.parent == -1 ? "Root" : level.objects[o.parent].name.c_str());
+                    bool parents = o.body == Body::None && beginCombo("##parent", o.parent == -1 ? "Root" : level.objects[o.parent].name.c_str());
                     check.mark("parent");
                     if (parents) {
                         std::optional<int> wanted;
@@ -2614,7 +2733,7 @@ struct Studio : host::App {
                 int type = int(l.type);
                 ui::SetNextItemWidth(ui::GetContentRegionAvail().x - 70);
                 lightSetting(i, FIELD(type));
-                if (ui::Combo("##type", &type, types, 3)) {
+                if (combo("##type", &type, types, 3)) {
                     history(level);
                     l.type = Light::Type(type);
                 }
@@ -3203,7 +3322,7 @@ struct Studio : host::App {
         if (!immersive) {
             ENGINE_PROFILE("Panels");
             constexpr auto docked = ImGuiWindowFlags_NoCollapse;
-            ui::Begin("Scene", nullptr, docked);
+            ui::Begin("Hierarchy", nullptr, docked);
             try {
                 ENGINE_PROFILE("Object list");
                 hierarchy();
@@ -3255,7 +3374,8 @@ struct Studio : host::App {
             ui::SetCursorPos({10 * scaleFactor(), tabHeight() + 6 * scaleFactor()});
             toolsRow();
             ui::End();
-            ui::Begin("Content", nullptr, docked);
+            ui::Begin("Project", nullptr, docked);
+            markTab("Project");
             try {
                 content();
             } catch (const std::exception& e) {

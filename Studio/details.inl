@@ -55,7 +55,7 @@
                 changed();
                 int kind = int(s.show);
                 field("Draws");
-                if (ui::Combo("##show", &kind, "Mesh\0Impostor\0Nothing\0")) {
+                if (combo("##show", &kind, "Mesh\0Impostor\0Nothing\0")) {
                     history(level);
                     s.show = DetailStep::Show(kind);
                     if (s.show != DetailStep::Show::Mesh)
@@ -66,7 +66,7 @@
                 if (s.show == DetailStep::Show::Mesh) {
                     std::string model = s.model;
                     field("Mesh");
-                    if (ui::BeginCombo("##model", model.empty() ? "Own mesh" : fs::path(model).filename().string().c_str())) {
+                    if (beginCombo("##model", model.empty() ? "Own mesh" : fs::path(model).filename().string().c_str())) {
                         if (ui::Selectable("Own mesh", model.empty()))
                             model.clear();
                         for (auto& shape : builtInShapes)
@@ -82,7 +82,7 @@
                                 model = file;
                         ui::EndCombo();
                     }
-                    ui::SetItemTooltip("Or drop an .obj or .stl file from Content here");
+                    ui::SetItemTooltip("Or drop an .obj or .stl file from Project here");
                     if (ui::BeginDragDropTarget()) {
                         if (auto asset = droppedAsset(true); asset && (extension(*asset) == ".obj" || extension(*asset) == ".stl"))
                             model = *asset;

@@ -1,10 +1,10 @@
     // What each person sets for themself: colors, keys and workspaces. The files are beside AQUA and are not in the project.
     // --- Colors. The editor names its colors by those of the theme Night, and rgb changes them to those of the chosen theme.
-    static inline int theme = 0, accent = 0;
-    int shownTheme = 0, shownAccent = 0;
-    static constexpr const char* themeNames[]{"Night", "Black", "Grey", "Light"};
+    static inline int theme = 4, accent = 8;
+    int shownTheme = theme, shownAccent = accent;
+    static constexpr const char* themeNames[]{"Night", "Black", "Grey", "Light", "Graphite"};
     static constexpr std::pair<const char*, unsigned> accents[]{{"Teal", 0x63e1cf}, {"Blue", 0x6fb3ff}, {"Violet", 0xb49bff}, {"Pink", 0xff9bd2},
-                                                                {"Red", 0xff8f87}, {"Orange", 0xffb074}, {"Yellow", 0xf5d76e}, {"Green", 0x8fdc8a}};
+                                                                {"Red", 0xff8f87}, {"Orange", 0xffb074}, {"Yellow", 0xf5d76e}, {"Green", 0x8fdc8a}, {"Azure", 0x258fe1}};
     static ImVec4 plain(unsigned c) { return {float(c >> 16) / 255, float((c >> 8) & 255) / 255, float(c & 255) / 255, 1}; }
     static unsigned blend(unsigned a, unsigned b, float part) {
         unsigned out = 0;
@@ -16,16 +16,22 @@
     static unsigned themed(unsigned c) {
         if (!theme && !accent)
             return c;
-        // From the back to the front: window, bars and fields, panels, menus, empty pictures, buttons, lines, quiet text, dim text, text.
-        static constexpr unsigned greys[][4]{{0x0d1117, 0x000000, 0x1a1a1a, 0xc9d0d8}, {0x10151c, 0x050607, 0x202020, 0xdfe4ea}, {0x191f28, 0x0e1013, 0x2d2d2d, 0xf5f7f9},
-                                             {0x1d2530, 0x15181c, 0x343434, 0xe8ecf0}, {0x222b37, 0x181b20, 0x383838, 0xffffff}, {0x242b38, 0x181b20, 0x3a3a3a, 0xe3e8ee},
-                                             {0x303b4b, 0x272b32, 0x484848, 0xcfd7e0}, {0x34404e, 0x2e333a, 0x4a4a4a, 0xb9c3ce}, {0x6b7a8c, 0x7a828c, 0x8a8a8a, 0x748090},
-                                             {0xa1afbf, 0xadb5be, 0xb4b4b4, 0x4d5968}, {0xe4eaf2, 0xf4f6f8, 0xe6e6e6, 0x18202a}};
+        // From the back to the front: window, tab bars, fields, panels, menus, empty pictures, buttons, lines, quiet text, dim text, text.
+        static constexpr unsigned greys[][5]{{0x0d1117, 0x000000, 0x1a1a1a, 0xc9d0d8, 0x000000}, {0x0f141b, 0x050607, 0x202020, 0xdfe4ea, 0x141516}, {0x10151c, 0x050607, 0x202020, 0xdfe4ea, 0x1a1b1c},
+                                             {0x191f28, 0x0e1013, 0x2d2d2d, 0xf5f7f9, 0x2b2c2f}, {0x1d2530, 0x15181c, 0x343434, 0xe8ecf0, 0x333337}, {0x222b37, 0x181b20, 0x383838, 0xffffff, 0x333337},
+                                             {0x242b38, 0x181b20, 0x3a3a3a, 0xe3e8ee, 0x1f2023}, {0x303b4b, 0x272b32, 0x484848, 0xcfd7e0, 0x3e3d41}, {0x34404e, 0x2e333a, 0x4a4a4a, 0xb9c3ce, 0x1d1d20},
+                                             {0x6b7a8c, 0x7a828c, 0x8a8a8a, 0x748090, 0x8c8d91}, {0xa1afbf, 0xadb5be, 0xb4b4b4, 0x4d5968, 0xbcbdc1}, {0xe4eaf2, 0xf4f6f8, 0xe6e6e6, 0x18202a, 0xe6e6e7}};
         for (auto& g : greys)
             if (g[0] == c)
                 return g[theme];
         const bool light = theme == 3;
-        const unsigned own = accents[accent].second, main = light ? blend(own, 0, .52f) : own, panel = greys[2][theme];
+        const unsigned own = accents[accent].second, main = light ? blend(own, 0, .52f) : own, panel = greys[3][theme];
+        if (theme == 4) // What is chosen is grey here, and the accent marks only values and the tab in use.
+            switch (c) {
+            case 0x215157: return 0x46464b;
+            case 0x385566: return 0x4f4f54;
+            case 0x21696d: return 0x5b5b61;
+            }
         switch (c) {
         case 0x63e1cf: return main;
         case 0x75ecda: return blend(main, 0xffffff, .1f);
@@ -34,7 +40,7 @@
         case 0xb2fff1: return blend(main, light ? 0 : 0xffffff, .5f);
         case 0x215157: return blend(panel, main, light ? .22f : .28f);
         case 0x21696d: return blend(panel, main, light ? .34f : .4f);
-        case 0x385566: return blend(greys[6][theme], main, .22f);
+        case 0x385566: return blend(greys[7][theme], main, .22f);
         case 0x092527: return light ? 0xffffff : blend(own, 0, .88f);
         }
         return !light ? c : brightness(c) > .45f ? blend(c, 0, .5f) : blend(c, 0xffffff, .72f); // Signs and marks: dark on light.
@@ -54,7 +60,7 @@
     void themeSettings() {
         const float s = scaleFactor();
         field("Theme");
-        ui::Combo("##theme", &theme, themeNames, int(std::size(themeNames)));
+        combo("##theme", &theme, themeNames, int(std::size(themeNames)));
         check.mark("theme");
         field("Accent");
         const float side = ui::GetFrameHeight();
@@ -224,6 +230,7 @@
     static constexpr std::pair<const char*, const char*> readyWorkspaces[]{
         {"Normal", ""}, {"Build a world", " terrain place "}, {"Animate", " animator clips cutscene states "}, {"Write a story", " story "}, {"Draw and record", " pixels sounds textures "}, {"Script", " scripts commands "}};
     char workspaceName[41]{};
+    bool askWorkspace = false;
     fs::path workspaceFolder() const { return engineRoot / "Studio.workspaces"; }
     void openTools(const std::string& names) { // " a b "
         for (auto [name, on] : toolFlags())
@@ -241,8 +248,10 @@
         out << " \n" << ui::SaveIniSettingsToMemory();
         if (!out.flush())
             throw std::runtime_error("Could not save the workspace " + name);
+        workspace = name;
         message = "Saved the workspace " + name;
     }
+    std::string workspace = "Normal"; // The one in use.
     void useWorkspace(const std::string& name) {
         immersive = false;
         if (bigView)
@@ -250,7 +259,7 @@
         for (auto [ready, tools] : readyWorkspaces)
             if (name == ready) {
                 openTools(tools);
-                restoreLayout.clear(), resetLayout = true;
+                restoreLayout.clear(), resetLayout = true, workspace = name;
                 return;
             }
         const auto text = readText(workspaceFolder() / (name + ".ini"));
@@ -258,10 +267,32 @@
         if (!text.starts_with("tools") || line == text.npos)
             throw std::runtime_error("This is not a workspace: " + name);
         openTools(text.substr(5, line - 5));
-        restoreLayout = text.substr(line + 1), resetLayout = false;
+        restoreLayout = text.substr(line + 1), resetLayout = false, workspace = name;
+        if (oldLayout(restoreLayout)) // Its tools open, and the panels go to their usual places.
+            restoreLayout.clear(), resetLayout = true;
+    }
+    static bool oldLayout(std::string_view ini) { return ini.find("[Window][Scene]") != ini.npos; } // Before the Hierarchy had its own name.
+    // The workspaces as tabs below the menus. True: the button that keeps a new one.
+    bool workspaceTabs() {
+        std::string wanted;
+        auto tab = [&](const std::string& name) {
+            if (page(name.c_str(), workspace == name))
+                wanted = name;
+            check.mark("tab workspace " + name);
+            ui::SameLine(0, 2 * scaleFactor());
+        };
+        for (auto [name, tools] : readyWorkspaces)
+            tab(name);
+        if (std::ranges::none_of(readyWorkspaces, [&](auto& w) { return workspace == w.first; }))
+            tab(workspace);
+        if (!wanted.empty())
+            attempt([&] { useWorkspace(wanted); });
+        const bool more = button("##new workspace", "plus");
+        ui::SetItemTooltip("Keep the panels that you see as a workspace");
+        return more;
     }
     void windowMenu() {
-        if (flatButton("Window"))
+        if (flatButton("Window") || std::exchange(askWorkspace, false))
             ui::OpenPopup("Window menu"), workspaceName[0] = 0;
         check.mark("window");
         std::function<void()> run;

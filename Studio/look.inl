@@ -64,7 +64,7 @@
         const bool hit = ui::Button((bare ? label : "##" + label).c_str(), {wide ? wide * s : bare ? high : inside + 16 * s, high});
         ui::PopStyleColor(3);
         const auto a = ui::GetItemRectMin(), b = ui::GetItemRectMax();
-        const auto ink = ui::GetColorU32(rgb(look == Look::Primary ? 0x092527 : look == Look::On ? 0x63e1cf : 0xe4eaf2));
+        const auto ink = ui::GetColorU32(rgb(look == Look::Primary ? 0x092527 : 0xe4eaf2));
         const float x = std::floor((a.x + b.x - inside) / 2), y = (a.y + b.y) / 2;
         icon(ui::GetWindowDrawList(), {x + 8 * s, y}, picture, ink, 16 * s);
         if (!bare)
@@ -77,12 +77,11 @@
         ui::PopStyleColor();
         return hit;
     }
-    // One of some pages or tools: teal when it is chosen.
+    // One of some pages or tools: filled when it is chosen.
     static bool page(const char* label, bool on, ImVec4 off = {}) {
         ui::PushStyleColor(ImGuiCol_Button, on ? rgb(0x215157) : off);
-        ui::PushStyleColor(ImGuiCol_Text, rgb(on ? 0x63e1cf : 0xe4eaf2));
         const bool hit = ui::Button(label);
-        ui::PopStyleColor(2);
+        ui::PopStyleColor();
         return hit;
     }
     static bool choice(const char* label, bool on) { return page(label, on, rgb(0x303b4b)); }
@@ -144,7 +143,7 @@
         ui::SameLine(0, 6 * scaleFactor());
         const auto p = ui::GetCursorScreenPos();
         const float high = ui::GetFrameHeight(), inset = high * .18f;
-        ui::GetWindowDrawList()->AddLine({p.x, p.y + inset}, {p.x, p.y + high - inset}, ui::GetColorU32(ImGuiCol_Border));
+        ui::GetWindowDrawList()->AddLine({p.x, p.y + inset}, {p.x, p.y + high - inset}, ui::GetColorU32(ImGuiCol_Button));
         ui::Dummy({1, high});
         ui::SameLine(0, 6 * scaleFactor());
     }
@@ -187,27 +186,30 @@
         ui::SameLine(column);
         ui::SetNextItemWidth(-1);
     }
-    // A row of three numbers with the colors of the axes. first and each: before and after every number.
+    // A row of three numbers, each after the letter of its axis. first and each: before and after every number.
     static bool axes(const char* name, float* v, float speed, float low = 0, float high = 0, const char* format = "%.2f", const std::function<void(int)>& each = {}, const std::function<void(int)>& first = {}) {
         field(name);
         ui::PushID(name);
         bool edited = false;
-        const float width = std::floor((ui::GetContentRegionAvail().x - 2 * ui::GetStyle().ItemSpacing.x) / 3);
+        const float s = ui::GetStyle().FontScaleMain, letter = ui::CalcTextSize("X").x + 4 * s;
+        const float width = std::floor((ui::GetContentRegionAvail().x - 2 * ui::GetStyle().ItemSpacing.x) / 3) - letter;
+        ui::PushStyleVar(ImGuiStyleVar_FramePadding, {4 * s, ui::GetStyle().FramePadding.y});
         for (int i = 0; i < 3; i++) {
             if (i)
                 ui::SameLine();
             ui::PushID(i);
+            ui::AlignTextToFramePadding();
+            ui::TextDisabled("%c", "XYZ"[i]);
+            ui::SameLine(0, 4 * s);
             ui::SetNextItemWidth(width);
             if (first)
                 first(i);
             edited |= ui::DragFloat("##value", v + i, speed, low, high, format, low < high ? ImGuiSliderFlags_AlwaysClamp : 0);
-            const auto a = ui::GetItemRectMin(), b = ui::GetItemRectMax();
-            static constexpr unsigned colors[]{0xff9090, 0x82ddb1, 0x87beff};
-            ui::GetWindowDrawList()->AddLine({a.x + 2, a.y + 3}, {a.x + 2, b.y - 3}, ui::GetColorU32(rgb(colors[i])), 2);
             if (each)
                 each(i);
             ui::PopID();
         }
+        ui::PopStyleVar();
         ui::PopID();
         return edited;
     }
@@ -227,7 +229,7 @@
         ui::SetCursorPosY(ui::GetCursorPosY() + drop);
         ui::PushStyleVar(ImGuiStyleVar_FramePadding, {3 * s, s});
         ui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1);
-        ui::PushStyleColor(ImGuiCol_FrameBg, rgb(*on ? 0x215157 : 0x10151c));
+        ui::PushStyleColor(ImGuiCol_CheckMark, rgb(0x092527));
         ui::PushStyleColor(ImGuiCol_Border, rgb(*on ? 0x63e1cf : 0x34404e));
         const bool edited = ui::Checkbox(label, on);
         if (first) // The next item of the row starts at the top of the row.
@@ -236,9 +238,54 @@
         ui::PopStyleVar(2);
         return edited;
     }
-    // A slider that fills up to its value.
+    // A line with a knob, and the number in a field beside it. Without room for both, a field that fills up to its value.
     static bool filled(const char* id, ImGuiDataType type, void* value, const void* low, const void* high, const char* format, ImGuiSliderFlags flags) {
-        format = named(format);
+        const char* numbers = named(format);
+        const float s = ui::GetStyle().FontScaleMain, whole = ui::CalcItemWidth(), box = std::max(48 * s, ui::CalcTextSize(numberOf(type, high, numbers).c_str()).x + 10 * s), gap = 8 * s;
+        if (whole - box - gap < 60 * s)
+            return bar(id, type, value, low, high, numbers, flags);
+        const bool typing = ui::TempInputIsActive(ui::GetID(id));
+        const float end = ui::GetCursorScreenPos().x + whole - box - gap;
+        ui::BeginGroup();
+        ui::SetNextItemWidth(whole - box - gap);
+        for (auto c : {ImGuiCol_FrameBg, ImGuiCol_FrameBgHovered, ImGuiCol_FrameBgActive, ImGuiCol_SliderGrab, ImGuiCol_SliderGrabActive, ImGuiCol_Text})
+            ui::PushStyleColor(c, typing ? ui::GetStyleColorVec4(c) : ImVec4{});
+        bool edited = ui::SliderScalar(id, type, value, low, high, numbers, flags);
+        ui::PopStyleColor(6);
+        if (!typing && ui::IsItemVisible()) {
+            const auto a = ui::GetItemRectMin(), b = ui::GetItemRectMax();
+            const bool lit = ui::IsItemHovered() || ui::IsItemActive();
+            ImRect grab;
+            ui::SliderBehavior({a, b}, 1, type, value, low, high, numbers, flags, &grab); // Item 1 is never active: only the place of the grab.
+            const float knob = (lit ? 6 : 5) * s, y = std::floor((a.y + b.y) / 2), x = std::clamp((grab.Min.x + grab.Max.x) / 2, a.x + knob, b.x - knob);
+            auto* d = ui::GetWindowDrawList();
+            d->AddRectFilled({a.x, y - s}, {b.x, y + s}, ui::GetColorU32(rgb(0x10151c)), s);
+            if (!(ui::GetCurrentContext()->CurrentItemFlags & ImGuiItemFlags_MixedValue)) {
+                d->AddRectFilled({a.x, y - 1.5f * s}, {x, y + 1.5f * s}, ui::GetColorU32(rgb(0x63e1cf)), s);
+                d->AddCircleFilled({x, y}, knob, ui::GetColorU32(rgb(0xa1afbf)));
+            }
+        }
+        ui::SameLine(0, gap);
+        ui::SetNextItemWidth(box);
+        ui::PushStyleVar(ImGuiStyleVar_FramePadding, {5 * s, ui::GetStyle().FramePadding.y});
+        ui::PushID(id);
+        if (ui::InputScalar("##number", type, value, nullptr, nullptr, numbers)) {
+            if (flags & ImGuiSliderFlags_ClampOnInput)
+                ui::DataTypeClamp(type, value, low, high);
+            edited = true;
+        }
+        ui::PopID();
+        ui::PopStyleVar();
+        ui::EndGroup();
+        ui::GetCurrentContext()->LastItemData.Rect.Max.x = end; // A test or a lesson that uses the slider goes to its line, not to the number.
+        return edited;
+    }
+    static std::string numberOf(ImGuiDataType type, const void* value, const char* format) {
+        char text[64];
+        ui::DataTypeFormatString(text, sizeof(text), type, value, format);
+        return text;
+    }
+    static bool bar(const char* id, ImGuiDataType type, void* value, const void* low, const void* high, const char* format, ImGuiSliderFlags flags) {
         const bool typing = ui::TempInputIsActive(ui::GetID(id)) || ui::GetCurrentContext()->CurrentItemFlags & ImGuiItemFlags_MixedValue; // Then "-" is all there is to show.
         for (auto c : {ImGuiCol_SliderGrab, ImGuiCol_SliderGrabActive, ImGuiCol_Text})
             ui::PushStyleColor(c, c == ImGuiCol_Text && typing ? ui::GetStyleColorVec4(c) : ImVec4{});
@@ -254,13 +301,12 @@
         auto* d = ui::GetWindowDrawList();
         d->AddRectFilled(a, {x + edge, b.y}, ui::GetColorU32(rgb(0x215157)), round);
         d->AddRectFilled({x, a.y}, {x + edge, b.y}, ui::GetColorU32(rgb(0x63e1cf)), round / 2);
-        char text[64];
-        ui::DataTypeFormatString(text, sizeof(text), type, value, format);
-        const float wide = ui::CalcTextSize(text).x, gap = 8 * ui::GetStyle().FontScaleMain;
+        const auto text = numberOf(type, value, format);
+        const float wide = ui::CalcTextSize(text.c_str()).x, gap = 8 * ui::GetStyle().FontScaleMain;
         float left = b.x - wide - gap;
         if (x + edge > left - gap / 2 && x < b.x - gap / 2) // The edge would go through the number.
             left = x - wide - gap;
-        d->AddText({std::max(left, a.x + 6), a.y + ui::GetStyle().FramePadding.y}, ui::GetColorU32(ImGuiCol_Text), text);
+        d->AddText({std::max(left, a.x + 6), a.y + ui::GetStyle().FramePadding.y}, ui::GetColorU32(ImGuiCol_Text), text.c_str());
         return edited;
     }
     static bool slider(const char* id, float* v, float low, float high, const char* format, ImGuiSliderFlags flags = 0) {
@@ -272,6 +318,25 @@
     static bool drag(const char* id, float* v, float speed, float low, float high, const char* format, ImGuiSliderFlags flags = 0) {
         format = named(format);
         return ui::DragFloat(id, v, speed, low, high, format, flags);
+    }
+    static void foldArrow(ImDrawList* d, ImVec2 at, bool open, ImU32 color, float s) {
+        if (open)
+            d->AddTriangleFilled({at.x - 4 * s, at.y - 2 * s}, {at.x + 4 * s, at.y - 2 * s}, {at.x, at.y + 2.5f * s}, color);
+        else
+            d->AddTriangleFilled({at.x - 2 * s, at.y - 4 * s}, {at.x + 2.5f * s, at.y}, {at.x - 2 * s, at.y + 4 * s}, color);
+    }
+    // Lists to choose from look like buttons, and fields to type in are dark.
+    static bool beginCombo(const char* label, const char* shown, ImGuiComboFlags flags = 0) {
+        ui::PushStyleColor(ImGuiCol_FrameBg, ui::GetStyleColorVec4(ImGuiCol_Button));
+        const bool open = ui::BeginCombo(label, shown, flags);
+        ui::PopStyleColor();
+        return open;
+    }
+    template <class... A> static bool combo(const char* label, int* now, A... all) {
+        ui::PushStyleColor(ImGuiCol_FrameBg, ui::GetStyleColorVec4(ImGuiCol_Button));
+        const bool edited = ui::Combo(label, now, all...);
+        ui::PopStyleColor();
+        return edited;
     }
     // A header that folds what is below it, with a line above.
     bool section(const char* name, bool open = false, ImGuiTreeNodeFlags flags = 0) {
@@ -294,7 +359,7 @@
         ui::PopStyleColor(4);
         const float middle = p.y + ui::GetFrameHeight() / 2;
         const bool lit = shown || ui::IsItemHovered();
-        icon(d, {p.x + 6 * s, middle}, shown ? "down" : "right", ui::GetColorU32(rgb(lit ? 0x63e1cf : 0xa1afbf)), 12 * s);
+        foldArrow(d, {p.x + 6 * s, middle}, shown, ui::GetColorU32(rgb(lit ? 0xe4eaf2 : 0xa1afbf)), s);
         d->AddText(strong, ui::GetFontSize(), {p.x + 20 * s, std::floor(middle - ui::GetTextLineHeight() / 2)}, ui::GetColorU32(ImGuiCol_Text), name, ui::FindRenderedTextEnd(name));
         return shown;
     }

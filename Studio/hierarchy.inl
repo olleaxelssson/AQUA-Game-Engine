@@ -11,12 +11,12 @@
         immersive = false;
         renamingRow = selected, renameStarts = true, rowSeen = -1, sceneFilter[0] = 0;
         std::snprintf(rowName, sizeof(rowName), "%s", level.objects[selected].name.c_str());
-        ui::SetWindowFocus("Scene");
+        ui::SetWindowFocus("Hierarchy");
     }
     static const char* shapeIcon(std::string_view model) { return model == "@box" ? "cube" : model == "@circle" ? "disc" : model == "@square" || model == "@sheet" ? "plane" : model.data() + 1; }
-    // The icon of an object, and its color: teal for things, yellow for groups, pink for flat pictures.
+    // The icon of an object, and its color: pink for flat pictures, and grey for the rest.
     static std::pair<std::string_view, unsigned> kindOf(const Object& o) {
-        constexpr unsigned thing = 0x63e1cf, flatThing = 0xe58ae0;
+        constexpr unsigned thing = 0xa1afbf, flatThing = 0xe58ae0;
         if (auto* c = findPicture(o))
             return {c->type == "Tiles" ? "tiles" : findComponent(o, "Player2D") ? "person" : "sprite", flatThing};
         if (o.terrain)
@@ -29,7 +29,7 @@
             return {isRigModel(o.model) ? "person" : "cube", thing};
         if (o.name.starts_with("Player start"))
             return {"person", thing};
-        return !o.sound.file.empty() ? std::pair{"sound", thing} : std::pair{"folder", 0xe0b85cu};
+        return !o.sound.file.empty() ? std::pair{"sound", thing} : std::pair{"folder", thing};
     }
     // The search of the list: a part of the name, or t: and a part of a component's type.
     static bool fits(const Object& o, const char* filter) {
@@ -80,12 +80,24 @@
     }
     void hierarchy() {
         const float s = scaleFactor();
-        if (!sim) {
+        if (!sim) { // The scene, above its objects.
+            const auto p = ui::GetCursorScreenPos();
+            const float high = ui::GetFrameHeight();
+            auto* d = ui::GetWindowDrawList();
+            d->AddRectFilled({ui::GetWindowPos().x, p.y}, {ui::GetWindowPos().x + ui::GetWindowWidth(), p.y + high}, ui::GetColorU32(rgb(0x1d2530)));
+            icon(d, {p.x + 8 * s, p.y + high / 2}, "layers", ui::GetColorU32(ImGuiCol_Text), 15 * s);
+            ui::SetCursorPosX(ui::GetCursorPosX() + 22 * s);
+            ui::AlignTextToFramePadding();
+            const auto count = std::to_string(level.objects.size());
+            const float room = ui::GetContentRegionAvail().x - ui::CalcTextSize(count.c_str()).x - 2 * high - 16 * s;
             ui::PushFont(strong, 0);
-            ui::TextUnformatted("Hierarchy");
+            ui::PushClipRect(p, {p.x + 22 * s + std::max(room, 40 * s), p.y + high}, true);
+            ui::TextUnformatted((fs::path(file).stem().string() + (dirty() ? "*" : "")).c_str());
+            ui::PopClipRect();
             ui::PopFont();
-            ui::SameLine();
-            ui::TextDisabled("%zu", level.objects.size());
+            ui::SameLine(0, 0);
+            ui::SetCursorPosX(std::min(ui::GetCursorPosX(), ui::GetCursorStartPos().x + 22 * s + std::max(room, 40 * s)) + 8 * s);
+            ui::TextDisabled("%s", count.c_str());
             if (std::ranges::any_of(level.objects, [](auto& o) { return o.parent >= 0; })) {
                 atRight(2 * ui::GetFrameHeight() + 4 * s);
                 if (button("##close all", "right"))
@@ -150,6 +162,14 @@
                     ui::SetScrollY(std::max(0.f, y - page * .4f));
             }
         }
+        if (const auto mark = check.wanted.find("row:"); check.on() && mark != std::string::npos) // A test or a lesson goes to a row that does not show.
+            for (size_t k = 0; k < rows.size(); k++)
+                if (const auto to = check.wanted.substr(mark + 4); to == std::to_string(rows[k].object) || to == level.objects[size_t(rows[k].object)].name) {
+                    const float high = std::floor(24 * s), y = float(k) * high;
+                    if (y < ui::GetScrollY() || y + high > ui::GetScrollY() + ui::GetWindowHeight())
+                        ui::SetScrollY(std::max(0.f, y - ui::GetWindowHeight() * .4f));
+                    break;
+                }
         std::optional<std::pair<int, int>> dropped; // The object and its new parent.
         std::function<void()> run;                  // From the menu of a row, after the list.
         int shown = int(rows.size());
@@ -248,7 +268,7 @@
                 if (ui::InvisibleButton("fold", {14 * s, high}))
                     if (!folded.erase(i))
                         folded.insert(i);
-                icon(d, {x + 7 * s, middle}, folded.contains(i) ? "right" : "down", ui::GetColorU32(rgb(ui::IsItemHovered() ? 0x63e1cf : 0x6b7a8c)), 10 * s);
+                foldArrow(d, {x + 7 * s, middle}, !folded.contains(i), ui::GetColorU32(rgb(ui::IsItemHovered() ? 0xe4eaf2 : 0xa1afbf)), s);
             }
             const auto [picture, color] = kindOf(o);
             icon(d, {x + 22 * s, middle}, picture, ui::GetColorU32(rgb(o.visible ? color : 0x6b7a8c)), 15 * s);
@@ -257,8 +277,8 @@
                 auto text = std::to_string(count);
                 const float wide = ui::CalcTextSize(text.c_str()).x + 12 * s;
                 if (right - wide > x + 90 * s) {
-                    d->AddRectFilled({right - wide, p.y + 2 * s}, {right, p.y + high - 2 * s}, ui::GetColorU32(rgb(0x2b3a63)), 9 * s);
-                    d->AddText({right - wide + 6 * s, middle - letter / 2}, ui::GetColorU32(rgb(0xb3c4f7)), text.c_str());
+                    d->AddRectFilled({right - wide, p.y + 2 * s}, {right, p.y + high - 2 * s}, ui::GetColorU32(rgb(0x303b4b)), 9 * s);
+                    d->AddText({right - wide + 6 * s, middle - letter / 2}, ui::GetColorU32(rgb(0xa1afbf)), text.c_str());
                     right -= wide + 4 * s;
                 }
             }

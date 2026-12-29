@@ -19,6 +19,14 @@ Newest entry first. Each entry states what changed, how it was verified, and wha
 - `Components::inside(object, at)` tells if a point is in the box of an object. Echo, OpenForPlayerComponent and the steps use it. Before, two of them had their own copy.
 - Check: a new part of `scripts.cpp` walks over two grounds. It fails without the change.
 
+## 2026-12-28 (180) — A new look for the editor
+
+- **Look.** The theme Graphite with the accent Azure is the default, with the colors of a picture that Olle chose. See [Editor-UI.md](Editor-UI.md#look-and-arrangement-since-2026-12-28).
+- **Arrangement.** Workspaces are tabs below the menus. Play, Pause and Step are in the middle. Project and Console are tabs below the view, Project has a tree of the folders, and a strip beside the view opens tools. The panel "Scene" is now "Hierarchy", and "Content" is "Project".
+- **Controls.** Sliders have a knob and a field for the number, lists look like buttons, and the axes have letters.
+- An earlier `Studio.layout.ini` is kept as `Studio.layout.ini.old`. Own workspaces from before open their tools in the normal arrangement.
+- Checks: all 46 editor suites passed, the last ones after corrections of their own positions. Pictures at 1280 x 720 and 960 x 600, in play, in the big view, in the project hub and with the themes Light and Night.
+
 ## 2026-12-28 (179) — People go away with the floor above
 
 - **Fault:** OpenForPlayerComponent did not hide an object with Walk or another animation. A person on the third floor stood in the air above the lobby. Objects with bones are drawn in a loop of their own, and it did not read `open`. It does now. They go at the middle of the fade and do not fade themselves.

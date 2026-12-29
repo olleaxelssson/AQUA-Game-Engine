@@ -86,7 +86,7 @@
             }
             ui::SetNextItemWidth(-1);
             const auto& ready = sounds::nature();
-            if (ui::BeginCombo("##nature", natureKind < 0 ? "Steps, animals, weather, tools..." : ready[size_t(natureKind)].name.c_str(), ImGuiComboFlags_HeightLarge)) {
+            if (beginCombo("##nature", natureKind < 0 ? "Steps, animals, weather, tools..." : ready[size_t(natureKind)].name.c_str(), ImGuiComboFlags_HeightLarge)) {
                 for (int i = 0; i < int(ready.size()); i++) {
                     if (ui::Selectable((ready[size_t(i)].name + (ready[size_t(i)].loop ? " (loop)" : "")).c_str(), i == natureKind))
                         playNature(i, 0);
@@ -118,7 +118,7 @@
             field("Wave", .42f);
             int wave = int(tone.wave);
             ui::SetNextItemWidth(-1);
-            if (ui::Combo("##wave kind", &wave, "Square\0Saw\0Sine\0Triangle\0Noise\0"))
+            if (combo("##wave kind", &wave, "Square\0Saw\0Sine\0Triangle\0Noise\0"))
                 tone.wave = sounds::Wave(wave), playTone();
             ui::BeginChild("sound fields", {0, -3 * ui::GetFrameHeightWithSpacing()});
             makerFields(sounds::fields, tone.values);
@@ -199,7 +199,7 @@
             const char* names[]{"Bricks", "Tiles", "Planks", "Cobbles", "Plaster"};
             field("Pattern", .42f);
             ui::SetNextItemWidth(-1);
-            if (int kind = int(pattern.pattern); ui::Combo("##pattern", &kind, names, IM_ARRAYSIZE(names))) {
+            if (int kind = int(pattern.pattern); combo("##pattern", &kind, names, IM_ARRAYSIZE(names))) {
                 pattern.pattern = textures::Pattern(kind), snprintf(patternName, sizeof(patternName), "%s", names[kind]);
                 if (kind == 2)
                     pattern.values[textures::Across] = 1;

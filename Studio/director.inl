@@ -59,7 +59,7 @@
         if (!campaign.musicEnabled && audition)
             silence();
         ui::SetNextItemWidth(154 * scaleFactor());
-        if (ui::Combo("##score", &scoreIndex, arcade::tracks, 4))
+        if (combo("##score", &scoreIndex, arcade::tracks, 4))
             silence();
         ui::SameLine();
         if (button(audition ? "Stop" : "Listen", audition ? "stop" : "sound", Look::Filled)) {
@@ -153,7 +153,7 @@
             auto& stage = campaign.stages[i];
             ui::PushID(i);
             field(stage.name.c_str());
-            if (ui::BeginCombo("##assignment", stage.track < 0 ? "Off" : arcade::tracks[stage.track])) {
+            if (beginCombo("##assignment", stage.track < 0 ? "Off" : arcade::tracks[stage.track])) {
                 for (int j = -1; j < 4; j++)
                     if (ui::Selectable(j < 0 ? "Off" : arcade::tracks[j], j == stage.track))
                         stage.track = j;

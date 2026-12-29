@@ -321,7 +321,7 @@
             if (v.hold) {
                 field("How");
                 int how = v.hold - 1;
-                if (ui::Combo("##how", &how, "Looks at it\0Goes along with it\0Goes along and turns\0"))
+                if (combo("##how", &how, "Looks at it\0Goes along with it\0Goes along and turns\0"))
                     cutHistory(start), holdView(v, Sequence::View::Hold(how + 1), std::string(v.on));
                 check.mark("cut how");
                 ui::SetItemTooltip("Camera and Look at then count from the object");
@@ -374,7 +374,7 @@
             field("Comes and goes");
             constexpr const char* names[]{"All at once", "As a circle", "From a side", "In strips"};
             static_assert(std::size(names) == Sequence::Shapes);
-            if (ui::BeginCombo("##Shape", names[f.shape])) {
+            if (beginCombo("##Shape", names[f.shape])) {
                 for (int i = 0; i < Sequence::Shapes; i++) {
                     if (ui::Selectable(names[i], i == f.shape))
                         cutHistory(start), f.shape = Sequence::Shape(i);
@@ -393,7 +393,7 @@
             } else if (f.shape) {
                 field("Comes from");
                 static constexpr const char* sides[]{"The left", "The right", "The top", "The bottom"};
-                if (ui::BeginCombo("##side", sides[f.side])) {
+                if (beginCombo("##side", sides[f.side])) {
                     for (int i = 0; i < Sequence::Sides; i++) {
                         if (ui::Selectable(sides[i], f.side == i) && f.side != i)
                             cutHistory(start), f.side = Sequence::Side(i);

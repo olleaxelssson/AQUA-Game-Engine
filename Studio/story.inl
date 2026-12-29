@@ -310,7 +310,7 @@
     }
     void storyObject(const char* label, std::string& name, bool place) { // A list of the names, and the mouse in the 3D view.
         field(label);
-        if (ui::BeginCombo("##object", name.empty() ? "Choose..." : name.c_str(), ImGuiComboFlags_HeightLarge)) {
+        if (beginCombo("##object", name.empty() ? "Choose..." : name.c_str(), ImGuiComboFlags_HeightLarge)) {
             std::set<std::string> all;
             for (auto& o : level.objects)
                 if (!o.name.empty())
@@ -348,7 +348,7 @@
     }
     void storyVoice(Story::Node& n) { // An object with a sound, or a new one from a file.
         field("Voice");
-        if (ui::BeginCombo("##voice", n.voice.empty() ? "None" : n.voice.c_str(), ImGuiComboFlags_HeightLarge)) {
+        if (beginCombo("##voice", n.voice.empty() ? "None" : n.voice.c_str(), ImGuiComboFlags_HeightLarge)) {
             if (ui::IsWindowAppearing())
                 findFiles(".wav.ogg.mp3.m4a.flac");
             if (ui::Selectable("None", n.voice.empty()))
@@ -435,7 +435,7 @@
                 auto& w = n.ways[k];
                 int need = w.need + 1;
                 field("Is there");
-                if (ui::Combo("##need", &need, "Always\0When a number is at least\0When a number is less than\0When a channel is on\0"))
+                if (combo("##need", &need, "Always\0When a number is at least\0When a number is less than\0When a channel is on\0"))
                     storyChange(), w.need = need - 1, w.value = need == 3 ? std::clamp(std::round(w.value), 1.f, 64.f) : w.value;
                 check.mark(std::format("story need {}", k + 1));
                 if (w.need == 2)
@@ -475,7 +475,7 @@
         if (auto* modes = Story::modes(n.kind)) {
             ui::SetNextItemWidth(-1);
             int mode = n.mode;
-            if (ui::Combo("##mode", &mode, modes)) {
+            if (combo("##mode", &mode, modes)) {
                 storyChange(), n.mode = mode;
                 if (Story::channel(n))
                     n.value = std::clamp(std::round(n.value), 1.f, 64.f);
@@ -537,7 +537,7 @@
                     attempt([&] { newStory(); });
                 check.mark("new story");
                 ui::EndDisabled();
-                ui::TextDisabled("Or open a .story file from Content.");
+                ui::TextDisabled("Or open a .story file from Project.");
             } else if (story.nodes.empty()) // Editing would write over a file that has an error.
                 ui::TextWrapped("%s cannot be read. See the Console.", storyPath.c_str());
             else {

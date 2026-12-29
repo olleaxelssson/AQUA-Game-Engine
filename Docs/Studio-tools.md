@@ -10,7 +10,7 @@ Start AQUA.exe from D:\Github\Engine. Open Settings in the project library or on
 | Arrange panels | Drag tabs and panel borders. Use Ctrl+Space to maximize or restore the viewport. Tools → Reset layout restores the default dock positions. Use Ctrl+K to find commands on narrow screens. |
 | Select many objects | Drag a box in the 3D view, from an empty place. It takes what is completely in it. Hold Ctrl to add to the selection. Ctrl+A selects all. |
 | Work on a few objects | Press Shift+H to show only the selection, and again to show all. The scene does not change. H hides the selection in the scene itself. |
-| Turn the view | Click an axis of the cube at the upper right, or drag the cube. The eye button hides it. |
+| Turn the view | Click an axis of the cube at the lower left, or drag the cube. The eye button hides it. |
 | Rename an object | Press Ctrl+R, or right-click it and select **Rename**. |
 | Go back many steps | Press Ctrl+H for the list of steps. Click one. |
 | Edit what a character decides | Open **Tools > Brain**. See [Give a character a brain](Components.md#give-a-character-a-brain). |
@@ -25,7 +25,7 @@ Start AQUA.exe from D:\Github\Engine. Open Settings in the project library or on
 | Put corner to corner | Select the Move tool. Hold V, drag a corner of the selection, and let go on a corner of another object. |
 | Organize objects | Create a Group. Drag an object onto it in the hierarchy, or select the parent under Body and parent. The object stays where it is. To take it out, drag it below the last row or select Root. An object with a physics body cannot have a parent. If you add an object to a copy of a prefab, only that copy has it. Click Apply to prefab to give it to all copies. Expand and collapse branches with the arrow. Use the eye to change visibility. These edits change the saved objects and support Undo. |
 | Transform an object | Use Q, W, E and R for selection, movement, rotation and scaling. Switch between Local and World for movement and rotation. Scale uses local axes. Click the step beside the magnet to edit increments. |
-| Browse assets | The button at the right of the search box in Content switches between a list and large pictures. The button with layers chooses the kinds of files and the size of the pictures. The star keeps folders. Click a folder in the path to go there. Drag a model into the viewport. Right-click a file and select Inspect dependencies. The Asset inspector shows the file, the objects of this level that use it, and the files that it uses. It also shows pending loads and failures. Click **Load changes** to load changed files again. |
+| Browse assets | The button at the right of the search box in the Project panel switches between a list and large pictures. The button with layers chooses the kinds of files and the size of the pictures. The star keeps folders. Click a folder in the path to go there. Drag a model into the viewport. Right-click a file and select Inspect dependencies. The Asset inspector shows the file, the objects of this level that use it, and the files that it uses. It also shows pending loads and failures. Click **Load changes** to load changed files again. |
 | Choose a startup level | Save a level in the open project. Use File → Set as startup scene. The choice changes the .aqua-proj file. |
 | Edit surfaces | Expand Material → PBR maps. Choose or drop a normal, packed metallic/roughness, occlusion or emission image. Edit the strengths and emissive color. The packed map uses green for roughness and blue for metallic. Save the scene to save linked material changes. |
 | Give an animal, a toy or a carpet fur | Expand Material → Surface effects and set **Fur** to the length of the hairs in meters. Start with 0.02. The hairs have the color of the material. Fur costs much where it fills the picture, and nothing far away |
@@ -40,9 +40,10 @@ Start AQUA.exe from D:\Github\Engine. Open Settings in the project library or on
 
 These choices are for you, not for the project. The files `Studio.theme`, `Studio.keys`, `Studio.favorites` and the folder `Studio.workspaces` beside AQUA keep them.
 
-- **Colors:** open **Editor settings** (the sliders at the upper right). Choose a **Theme** (Night, Black, Grey or Light) and an **Accent**.
+- **Colors:** open **Editor settings** (the sliders at the upper right). Choose a **Theme** (Night, Black, Grey, Light or Graphite) and an **Accent**. AQUA starts with Graphite and Azure.
 - **Keys:** select **Window → Shortcut keys**. Click a key and press the new one. If another action has this key, that action loses it.
-- **Workspaces:** select **Window** and choose one of the ready ones, such as **Animate**. To keep your own, arrange the panels, write a name in the **Window** menu and click **Save**.
+- **Workspaces:** click one of the tabs below the menus, such as **Animate**. To keep your own, arrange the panels, click **+** after the tabs, write a name and click **Save**. The **Window** menu has all workspaces.
+- **Tools beside the 3D view:** the buttons at the left of the view open and close the tools that you use most. The **Tools** menu has all of them.
 - **Notices:** new messages show for a moment at the lower right of the 3D view. Errors stay longer. Click one to close it. The eye button turns them off.
 
 ## See a game on other screens
@@ -61,7 +62,7 @@ These choices are for you, not for the project. The files `Studio.theme`, `Studi
 - One file can move a group. Select an object inside the animated one: its keys go in the same file, and blue dots show the keys of the others. The file finds the objects by their names, so do not change a name after that.
 - To select more keys, click them with Ctrl. Drag one to move them all. **Ctrl+C** and **Ctrl+V** copy them to the white line, and **Delete** removes them. One key must stay.
 - Each change is saved in the file at once. The panel has its own Undo and Redo.
-- The values in a key are relative to the object's place, so more objects can use one file. Drag the `.anim` file from Content to the 3D view to give it to the selected object. A copy of an object uses the same file. When more objects of the scene use it, **Own copy** gives the selected object a file of its own.
+- The values in a key are relative to the object's place, so more objects can use one file. Drag the `.anim` file from the Project panel to the 3D view to give it to the selected object. A copy of an object uses the same file. When more objects of the scene use it, **Own copy** gives the selected object a file of its own.
 - An object with a Dynamic body cannot have an Animator. The size of a collision shape does not change with the scale.
 - The format is in Runtime/include/engine/keyframes.hpp. The curves are the easing functions of Robert Penner (BSD license). The code is our own.
 
@@ -154,7 +155,7 @@ Each change is saved at once, in the file `<model>.clips` beside the model. The 
 3. Click **Add to scene** to make an object: each pixel becomes a small block, and clear pixels are left out. Click **Use on selected object** to use the picture as a texture.
 
 - Each stroke is saved at once, and the scene shows it after about a second.
-- To change a picture that you have, right-click it in Content and select **Edit pixels**. It can have 64 × 64 pixels at most. A picture that is not a PNG opens as a new PNG copy.
+- To change a picture that you have, right-click it in the Project panel and select **Edit pixels**. It can have 64 × 64 pixels at most. A picture that is not a PNG opens as a new PNG copy.
 
 For the Developer menu, walk mode, fog and the cutscene editor, see [Studio-developer.md](Studio-developer.md).
 
@@ -177,7 +178,7 @@ The method is that of sfxr by Tomas Pettersson (MIT license). The code is our ow
 
 ## Change a sound or a texture again
 
-1. In **Content**, right-click the file and select **Open in its maker**. You can also click **Open...** in the maker.
+1. In **Project**, right-click the file and select **Open in its maker**. You can also click **Open...** in the maker.
 2. Move the sliders.
 3. Click **Save over**. Everything that uses the file gets the change.
 
@@ -197,7 +198,7 @@ The numbers are in the `.meta` file beside it, so they go along when you move th
 
 ## Import FBX
 
-Drop an `.fbx` file into the 3D view or Content, as a glTF file. Meshes, materials, pictures, bones and clips come along. It must be a binary file of version 7.1 to 7.7, as Blender and most stores make. Lights, cameras and face shapes of the file do not come along.
+Drop an `.fbx` file into the 3D view or the Project panel, as a glTF file. Meshes, materials, pictures, bones and clips come along. It must be a binary file of version 7.1 to 7.7, as Blender and most stores make. Lights, cameras and face shapes of the file do not come along.
 
 Older glTF files say how much a material shines, and in which color, and not how much of a metal it is (`KHR_materials_pbrSpecularGlossiness`). AQUA changes these materials and their pictures to its own kind. The files stay as they are.
 

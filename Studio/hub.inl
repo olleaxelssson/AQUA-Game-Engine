@@ -119,7 +119,7 @@
                       ImGuiWindowFlags_NoBringToFrontOnFocus);
         ui::PopStyleVar(3);
         auto* d = ui::GetWindowDrawList();
-        d->AddRectFilled({0, 0}, {size.x, bar}, ui::GetColorU32(rgb(0x10151c)));
+        d->AddRectFilled({0, 0}, {size.x, bar}, ui::GetColorU32(rgb(0x0f141b)));
         d->AddLine({0, bar}, {size.x, bar}, ui::GetColorU32(ImGuiCol_Border));
         cube(d, 22 * s, bar / 2, 9 * s);
         d->AddText(strong, ui::GetFontSize(), {38 * s, std::floor((bar - ui::GetTextLineHeight()) / 2)}, ui::GetColorU32(rgb(0x63e1cf)), "AQUA");
