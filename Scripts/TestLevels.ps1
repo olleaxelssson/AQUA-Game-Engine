@@ -111,16 +111,20 @@ try{
     # But a saved game that knows its objects goes on in the changed level: at its place, and with the gate gone.
     New-Item "$root/later" -ItemType Directory | Out-Null
     Copy-Item $kept "$root/later/Progress.txt"
+    # Where there is no ground now, the player would fall without an end. Such a game goes on at the start of its level.
+    New-Item "$root/void" -ItemType Directory | Out-Null
+    $rows=(Read-Text $kept) -split "`n";$rows[2]='500 -30 500 500 0 500 0';[IO.File]::WriteAllText("$root/void/Progress.txt",$rows -join "`n")
     # The saved game that was played last goes on.
     Copy-Item $kept "$root/gl/Progress 2.txt"
     (Get-Item "$root/gl/Progress 2.txt").LastWriteTime=(Get-Date).AddMinutes(1)
-    Wait-Runs @((Start-Level d3d11),(Start-Level vk),(Start-Level gl),(Start-Level d3d11 -Game "$root/out/Later/Two Levels.exe" -Folder later))
-    $cut,$other,$last,$later=foreach($run in 'd3d11','vk','gl','later'){,(Read-Game $run)[20]}
+    Wait-Runs @((Start-Level d3d11),(Start-Level vk),(Start-Level gl),(Start-Level d3d11 -Game "$root/out/Later/Two Levels.exe" -Folder later),(Start-Level d3d11 -Folder void))
+    $cut,$other,$last,$later,$void=foreach($run in 'd3d11','vk','gl','later','void'){,(Read-Game $run)[20]}
     $place=Read-Place $kept
     if($cut[3] -ne '-6' -or $cut[6] -ne '0' -or !(Test-Path "$root/d3d11/Progress.txt.broken")){throw "A damaged file: $cut"}
     if($other[3] -ne '-6' -or $other[6] -ne '1'){throw "Other levels: $other"}
     if(!(Test-Near $last[3] $place[3] .05) -or $last[6] -ne '1'){throw "The last saved game did not go on: $last"}
     if(!(Test-Place $later $place) -or $later[6] -ne '1' -or $later[8] -ne '1'){throw "The later version did not go on at $place : $later"}
+    if(!(Test-Place $void (0,0,0,-6)) -or $void[6] -ne '1'){throw "A saved game without ground did not go on at the start: $void"}
     # The key stays after a restart, so W does nothing. A broken file gives the default keys.
     Set-Content "$root/vk/Controls.txt" 'jump Banana'
     Wait-Runs @((Start-Level d3d11 400 ''),(Start-Level vk 400 ''))
@@ -130,4 +134,4 @@ try{
 }finally{
     Remove-Item -LiteralPath $away -Recurse -Force
 }
-'Exits in AQUA, Stop, saving, an export with two levels from the startup scene, a missing start, a remembered channel, a changed key that stays after a restart, a broken controls file, going on after a restart, New game, two saved games, damaged progress, progress of other levels, the settings menu and the icon passed on Direct3D 11, Vulkan and OpenGL'
+'Exits in AQUA, Stop, saving, an export with two levels from the startup scene, a missing start, a remembered channel, a changed key that stays after a restart, a broken controls file, going on after a restart, New game, two saved games, damaged progress, progress of other levels, a place without ground, the settings menu and the icon passed on Direct3D 11, Vulkan and OpenGL'

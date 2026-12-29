@@ -683,15 +683,15 @@ class Player : public host::App {
                 try {
                     if (p.own.rows.empty())
                         throw std::runtime_error("The saved game is of an older version of AQUA");
-                    resume(p), makeRoom();
+                    resume(p), makeRoom(true);
                     info("player", "The levels are new since the last time. Going on in {}", p.level);
                     return true;
                 } catch (const std::exception& e) {
                     info("player", "The levels are new since the last time. The game begins at the start, with the kept values. {}", e.what());
-                    begin(std::move(p.kept));
+                    begin(std::move(p.kept), first);
                     return true;
                 }
-            resume(p);
+            resume(p), makeRoom(false);
             info("player", "Going on in {}", p.level);
             return true;
         } catch (const std::exception& e) {
@@ -703,8 +703,11 @@ class Player : public host::App {
             return false;
         }
     }
-    void makeRoom() { // Where the player stood can be a wall now.
-        const auto free_ = [&](Vec3 feet) { return !physics->filled(feet + Vec3{0, 1, 0}, {.4f, 1.2f, .4f}); };
+    void makeRoom(bool changed) { // Where the player stood can be a wall now, or have no ground below it. A game that was saved in a fall falls without an end.
+        const auto free_ = [&](Vec3 feet) {
+            return (!changed || !physics->filled(feet + Vec3{0, 1, 0}, {.4f, 1.2f, .4f})) &&
+                (level.plane != Plane::None || physics->raycast(feet + Vec3{0, .3f, 0}, {0, -1, 0}, 1000));
+        };
         if (free_(body->feet()))
             return;
         if (!free_(home)) {
@@ -841,6 +844,8 @@ class Player : public host::App {
     void resume(Progress p) {
         if (fs::path(p.level).filename() != p.level)
             throw std::runtime_error("Not a level of this game: " + p.level);
+        if (title && p.level == "game.level") // Before the game had a title screen, its first level had this name.
+            throw std::runtime_error("The saved game is of the title screen");
         auto next = Level::load(here() / "data" / p.level);
         const auto start = playerStart(next);
         if (Course::in(next)) { // A time trial has no saved half. It begins again.
