@@ -335,6 +335,8 @@ struct Object {
     // Far away, Lighting::render draws pictures of the object made from many directions. All such objects with the same
     // mesh and textures are one draw. For trees, rocks and buildings that are seen from a distance.
     bool impostor = false;
+    // Its pictures are only from above and from the side, and so closer together. Seen from more than 10 degrees below, it is a mesh.
+    bool impostorAbove = false;
     // A detail group, at most 7 steps. With steps, they decide instead of `impostor`.
     std::vector<DetailStep> details;
     float detailBand = .1f; // 0 to 0.5. See pickDetail.

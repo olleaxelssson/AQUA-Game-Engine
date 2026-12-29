@@ -26,6 +26,36 @@ For many objects, select them and run `impostor 1` in the command line. In code,
 - Each combination of mesh and textures uses about 12 MB of graphics memory. A surface or occlusion texture adds 6 MB, and an emission texture adds 6 MB. Do not use impostors for objects that occur one time.
 - The engine makes one set of pictures in each frame. It makes the set again when the mesh or a texture changes.
 
+### Pictures from above only
+
+Normally, half of the pictures show the object from below. For trees, rocks and houses that stand on the ground, select **Pictures from above only** in the Inspector, or run `impostor above`. In code, set `Object::impostorAbove`. All 169 pictures then show the object from above and from the side. They are closer together, and the graphics memory stays the same.
+
+- If the camera is not more than 10 degrees below the middle of the object, the engine uses the pictures from the side.
+- If the camera is lower than that, the engine draws the mesh. This change is at once, without a soft change.
+- Do not use this for objects above the player, such as bridges and arches. They would be meshes most of the time.
+- Objects with the same mesh, but with different settings, use two sets of pictures.
+
+`DetailTests` compares both sets with the full mesh, for one tree from 24 directions in each row (mean difference of a channel in the normals view, 2026-12-29, Direct3D 11):
+
+| Camera above the horizon | From all sides | From above only | Less |
+|---|---|---|---|
+| 0 to 30 degrees | 0.100 | 0.086 | 14 % |
+| 30 to 60 degrees | 0.102 | 0.083 | 18 % |
+| 60 to 90 degrees | 0.083 | 0.067 | 20 % |
+
+In `Forest.level` (10,000 trees with leaves, 1920 x 1080, Direct3D 11, RTX 3050 OEM) the gain is smaller. The table shows the mean difference from the same picture without impostors, for eight places of the camera in each row, and the middle GPU time:
+
+| Camera | From all sides | From above only | Less | GPU time |
+|---|---|---|---|---|
+| Walking, 1.7 m | 0.418 | 0.395 | 5 % | 6.49 to 6.56 ms |
+| 7 m high | 0.151 | 0.133 | 12 % | 6.26 to 6.41 ms |
+| 60 m high, at a slant | 9.36 | 9.11 | 3 % | 5.50 to 5.54 ms |
+| 110 m high, straight down | 8.32 | 7.99 | 4 % | 4.47 to 4.53 ms |
+
+From high above, most of the difference stays with both settings: impostors of leaves are softer and about 4 % brighter than the mesh. Compared with a mesh that has 3 x 3 samples in each pixel, they are about 2 % brighter.
+
+**Larger pictures do not help (tried 2026-12-29, not kept).** A grid of 9 x 9 pictures of 116 pixels from above uses the same memory as 13 x 13 of 80. From high above, the leaves were as soft as before and about 2 % brighter still. The difference from the mesh with 3 x 3 samples was 1 % less, and that from the normal mesh changed by 1 % or less. GPU time stayed within 2 %. The limits for one picture and for mipmaps made no clear difference.
+
 ## Hidden objects
 
 The engine leaves out detailed objects that are fully behind large solid ones, such as houses, walls and hills. It also leaves out a shadow of the sun when all of that shadow is behind such things. The picture does not change.
@@ -56,6 +86,7 @@ Press **F4** to open **Performance**. Drag **LOD error** left for more detail or
 | `detail 2` | Use fewer triangles. Impostors start nearer |
 | `detail 0` | Draw all meshes in full |
 | `impostor 1` | Turn on impostors for the selected objects. `0` turns them off |
+| `impostor above` | Turn them on, with pictures from above only |
 
 **Developer → Performance** shows the number of impostors and triangles. The wireframe view shows levels of detail but not impostors. In code, use `Lighting::detail` and `Stats`.
 

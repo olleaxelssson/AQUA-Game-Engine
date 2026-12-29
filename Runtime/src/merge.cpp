@@ -74,6 +74,7 @@ template <class Fn, class... I> void fields(Fn fn, I&... i) {
     fn("visible", i.o.visible...);
     fn("shadow", i.o.cast...);
     fn("impostor", i.o.impostor...);
+    fn("impostor from above", i.o.impostorAbove...);
     fn("details", i.o.details...);
     fn("detail band", i.o.detailBand...);
     fn("role", i.o.role...);

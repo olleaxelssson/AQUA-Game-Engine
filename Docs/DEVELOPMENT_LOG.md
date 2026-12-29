@@ -3,6 +3,15 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2026-12-29 (184) — Impostors with pictures from above only
+
+- **Pictures from above only** (`Object::impostorAbove`, command `impostor above`): the 13 x 13 pictures cover the upper half of the directions. Same memory, and 14 to 20 % nearer to the full mesh for a tree in `DetailTests`. See [Distance-detail.md](Distance-detail.md#pictures-from-above-only).
+- Seen from more than 10 degrees below, the object is a mesh. Plants on the graphics card do the same: a part with this setting has a second job for the plants seen from below, and only for squares that can have them.
+- **Level format.** An optional `ABOVE` section after `IMPOSTORS`. Other files do not change. An older build cannot open a level that has it.
+- Check: new parts of `core.cpp` and `detail.cpp` (Direct3D 11, Vulkan, OpenGL) and of `Scripts/TestDeveloper.ps1`.
+- `Forest.level` uses it for its trees, branches and stones: 3 to 12 % nearer to the picture without impostors, for 1 to 2 % more GPU time.
+- Left: the change to the mesh at 10 degrees is at once. From high above, impostors of leaves are softer and about 4 % brighter than the mesh, with both settings. Fewer and larger pictures (9 x 9 of 116 pixels, the same memory) were tried and not kept: the leaves stay as soft and become brighter.
+
 ## 2026-12-29 (183) — A notebook with papers
 
 - **NotebookComponent** shows a book with people, places, papers and entries from a `.book` text file. The player looks closer at a part of a paper, reads it as text, puts another beside it or on top of it, marks papers that do not belong, and finds the places that an entry means. All is kept with the saved game.

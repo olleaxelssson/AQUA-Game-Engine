@@ -273,7 +273,7 @@ struct Tests {
         CHECK(culled.stats.triangles == reference.stats.triangles);
         CHECK(culled.pixels == reference.pixels);
     }
-    void plantLimits(), grassAndWind(), textureSizes(), onCard(), plants(), newTextures(), fades();
+    void plantLimits(), grassAndWind(), textureSizes(), onCard(), plants(), newTextures(), fades(), above();
 };
 void Tests::plantLimits() {
     light.fullTextureDistance(1);
@@ -560,6 +560,16 @@ void Tests::onCard() { // The graphics card picks the same plants, from near and
     compare("a limit");
     light.plantLimit(Terrain::mostPlants);
     forest = keep, poses = forest.matrices();
+    const auto all = shoot(1, true, "all-pictures", 5);
+    for (auto& o : forest.objects)
+        o.impostorAbove = true;
+    compare("pictures from above");
+    const auto some = shoot(1, true, "from-above", 5); // The trees on the hill are meshes.
+    CHECK(some.stats.objects == all.stats.objects && some.stats.impostors < all.stats.impostors && some.stats.impostors > all.stats.impostors / 2);
+    cam.eye = {40, 30, -120}, cam.target = {20, 0, 0};
+    compare("pictures from above, seen from above");
+    cam = was;
+    forest = keep, poses = forest.matrices();
 }
 void Tests::plants() {
     const auto keep = forest;
@@ -715,6 +725,54 @@ void Tests::fades() {
     CHECK(person > 1000 && !gone);
     object.open = 0;
 }
+// Pictures only from above are nearer to the mesh than those from all sides, and from below the mesh shows.
+void Tests::above() {
+    const auto keep = forest;
+    const auto old = cam;
+    auto& object = forest.objects[1];
+    for (auto& o : forest.objects)
+        o.visible = &o == &object;
+    object.details.clear(), object.model = "@tree", object.transform = {}, object.impostor = true;
+    poses = forest.matrices();
+    light.prepare(forest, jobs);
+    smooth = false, cam.clear = nothing, cam.target = {0, 3.2f, 0};
+    light.show(View::Normals);
+    auto at = [&](float turn, float up, float away) { cam.eye = cam.target + Vec3{std::cos(up) * std::cos(turn), std::sin(up), std::cos(up) * std::sin(turn)} * away; };
+    at(0, 0, 100);
+    shoot(1, true, "above-size", 3);
+    const float away = 100 * light.detailOf(1).size * H / 130; // Smaller than where the pictures begin.
+    auto drawn = [&](bool pictures, bool upper) {
+        object.impostor = pictures, object.impostorAbove = upper;
+        Shot s;
+        for (int i = 0; i < 3; i++) // The first one makes the pictures.
+            s.stats = light.render(forest, poses, cam, W, H, {.antialias = false}, 0, target.buffer.idx), bgfx::frame();
+        s.pixels = target.read();
+        return s;
+    };
+    light.detail(1);
+    double sums[3][2]{};
+    for (int band = 0; band < 3; band++) // From the side, between, and from high above.
+        for (int i = 0; i < 24; i++) {
+            at(float(i) * 2.399963f, (float(band) * 30 + 2 + 26 * (float(i) + .5f) / 24) * pi / 180, away);
+            const auto mesh = drawn(false, false), whole = drawn(true, false), upper = drawn(true, true);
+            CHECK(!mesh.stats.impostors && whole.stats.impostors == 1 && upper.stats.impostors == 1 && upper.stats.triangles == 2);
+            sums[band][0] += differ(mesh, whole) / 24, sums[band][1] += differ(mesh, upper) / 24;
+        }
+    for (int band = 0; band < 3; band++) {
+        print("from", band * 30, "to", band * 30 + 30, "degrees above: pictures from all sides differ", sums[band][0], "only from above", sums[band][1]);
+        CHECK(sums[band][1] < sums[band][0]);
+    }
+    for (float up : {-6.f, -14.f, -60.f}) {
+        at(1, up * pi / 180, away);
+        const auto mesh = drawn(false, false), whole = drawn(true, false), upper = drawn(true, true);
+        print(-up, "degrees below:", differ(mesh, whole), differ(mesh, upper));
+        CHECK(whole.stats.impostors == 1 && upper.stats.impostors == (up > -10));
+        CHECK(up > -10 ? differ(mesh, upper) < 2 * differ(mesh, whole) : mesh.pixels == upper.pixels);
+    }
+    light.show(View::Shaded);
+    smooth = true, cam = old;
+    use(keep);
+}
 int main(int argc, char** argv) {
     if (argc < 3 || argc > 5)
         return 1;
@@ -754,6 +812,6 @@ int main(int argc, char** argv) {
             }
             t.cam = old;
         }
-        t.fades();
+        t.above(), t.fades(); // The last one leaves a mesh that cannot be loaded again.
     });
 }

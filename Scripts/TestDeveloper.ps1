@@ -43,7 +43,7 @@ component Move x 1 y 0 channel 2
 component Move y 0.5
 component Spin
 uncomponent Spin
-impostor 1
+impostor above
 sound Runtime/assets/hum.wav channel 0.5 12 1 2
 detail 2
 select ceramic
@@ -56,9 +56,9 @@ undo
 screenshot proof
 cutscene opening.sequence
 '@
-Assert-File $log 'fog = 0\.02','fog_height = 12','view = 2','time_scale = 0\.5','Selected Copper','Added Box','Dropped 1 objects','14 objects','Added 1 joints','Removed 1 joints','Move on 1 objects','Removed 1 components','Impostors on for 1 objects','detail = 2','Copied 1 objects','15 objects','New cutscene opening\.sequence','Saved cutscene','Recording finished' '\[command\].*(Unknown|Usage|Not a number)'
+Assert-File $log 'fog = 0\.02','fog_height = 12','view = 2','time_scale = 0\.5','Selected Copper','Added Box','Dropped 1 objects','14 objects','Added 1 joints','Removed 1 joints','Move on 1 objects','Removed 1 components','Impostors from above on for 1 objects','detail = 2','Copied 1 objects','15 objects','New cutscene opening\.sequence','Saved cutscene','Recording finished' '\[command\].*(Unknown|Usage|Not a number)'
 Assert-File $level '^LOOK 1 .* 0\.0(2|1999999\d*) 0 12 0','^JOINTS 1$','^4 4 1 0 0\.5 0 0 1 0 0 0 0 0 2 0\s*$','^COLLIDERS 2 \d+ 5 \d+ 3\s*$','^COMPONENTS 1$','^\d+ Move 3 channel 2 x 1 y 0\.5\s*$',
-    '^SOUNDS 1$','^\d+ "Runtime/assets/hum\.wav" 2 1 2 0\.5 12\s*$','^IMPOSTORS 1 \d+\s*$'
+    '^SOUNDS 1$','^\d+ "Runtime/assets/hum\.wav" 2 1 2 0\.5 12\s*$','^IMPOSTORS 1 \d+\s*$','^ABOVE 1 \d+\s*$'
 if((Select-String '"Box' $level).Count -ne 4){throw 'Repeat, undo and redo did not leave four boxes'}
 if((Get-Content "$root/Studio.performance.csv").Count -ne 21){throw 'Expected 20 recorded frames'}
 if((Get-Item "$root/Screenshots/proof.tga").Length -lt 1000000){throw 'No screenshot'}

@@ -40,7 +40,7 @@
             return "Change the body of";
         if (a.joints != b.joints)
             return "Change the joints of";
-        if (a.cast != b.cast || a.impostor != b.impostor || a.details != b.details || a.detailBand != b.detailBand || a.prefab != b.prefab || a.role != b.role || a.driveSpeed != b.driveSpeed ||
+        if (a.cast != b.cast || a.impostor != b.impostor || a.impostorAbove != b.impostorAbove || a.details != b.details || a.detailBand != b.detailBand || a.prefab != b.prefab || a.role != b.role || a.driveSpeed != b.driveSpeed ||
             a.response != b.response || a.travel != b.travel || a.period != b.period || a.phase != b.phase || a.duration != b.duration || a.boost != b.boost || a.penalty != b.penalty)
             return "Change";
         return {};

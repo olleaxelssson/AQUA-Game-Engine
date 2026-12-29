@@ -4408,6 +4408,10 @@ static void terrain() {
     world.objects[2].impostor = true;
     auto back = saved(world);
     CHECK(back.objects.size() == 3 && back.objects[2].impostor && !back.objects[1].impostor && !back.objects[0].impostor)
+    CHECK(!back.objects[2].impostorAbove)
+    world.objects[1].impostorAbove = true;
+    back = saved(world);
+    CHECK(back.objects[2].impostor && back.objects[1].impostorAbove && !back.objects[1].impostor && !back.objects[2].impostorAbove)
     auto& r = *back.objects[0].terrain;
     const fs::path texture = r.layers[1].texture;
     CHECK(r.heights == t.heights && r.weights == t.weights && r.size == t.size && r.blend == .625f && r.layers[1].vary && !r.layers[2].vary && texture.filename() == "missing-ground.ppm" &&

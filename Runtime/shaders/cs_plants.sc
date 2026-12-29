@@ -65,6 +65,11 @@ void main(){
     float away=max(length(center-eye)-radius*scale,u_plants[1].w)/scale+radius; // For a plant of scale 1.
     vec3 x=placed(u_plants[9].xyz,c,s,size),y=placed(u_plants[10].xyz,c,s,size),z=placed(u_plants[11].xyz,c,s,size),w=placed(u_plants[12].xyz,c,s,size)+at;
     float bend=u_plants[6].y>0.0?u_plants[6].y/(u_plants[6].z*size):0.0;
+    if(u_plants[8].w!=0.0){ // Two jobs share these plants: 1 has those with pictures from above, -1 those seen from below. As fromUnder.
+        vec3 d=eye-center,a=cross(y,z),b=cross(z,x),e=cross(x,y);
+        vec3 from=vec3(dot(a,d),dot(b,d),dot(e,d))*(dot(x,a)<0.0?-1.0:1.0);
+        if((from.y< -u_plants[14].w*length(from))!=(u_plants[8].w<0.0)) return;
+    }
     vec4 tint=vec4(u_plants[13].xyz*turn.z,u_plants[8].y);
     int pieces=int(u_plants[0].w);
     for(int i=0;i<pieces;i++){

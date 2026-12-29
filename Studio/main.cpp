@@ -2369,7 +2369,7 @@ struct Studio : host::App {
             for (auto& v : materialValues)
                 each([&](auto& x) -> auto& { return x.material.*v.value; });
             if (!o.terrain && !now.terrain)
-                each(FIELD(impostor), FIELD(body), FIELD(trigger), FIELD(collider));
+                each(FIELD(impostor), FIELD(impostorAbove), FIELD(body), FIELD(trigger), FIELD(collider));
             each(FIELD(physicsFile), FIELD(mass), FIELD(friction), FIELD(bounce), FIELD(layer), FIELD(collides));
             if (!o.sound.file.empty())
                 each(FIELD(sound.start), FIELD(sound.loop), FIELD(sound.channel), FIELD(sound.volume), FIELD(sound.reach), FIELD(sound.vary), FIELD(sound.bus));
@@ -2541,6 +2541,12 @@ struct Studio : host::App {
                     tick("Impostor when far", &o.impostor);
                     if (ui::IsItemHovered())
                         ui::SetTooltip("Far away, draw pictures of the object in place of its mesh.\nFor trees and rocks that repeat. Uses about 23 MB for each model.");
+                    changed();
+                }
+                if (!o.terrain && !o.model.empty() && (o.details.empty() ? o.impostor : std::ranges::any_of(o.details, [](auto& s) { return s.show == DetailStep::Show::Impostor; }))) {
+                    shared(FIELD(impostorAbove));
+                    tick("Pictures from above only", &o.impostorAbove);
+                    ui::SetItemTooltip("Sharper from above and from the side, with the same memory.\nFrom more than 10 degrees below, the mesh shows.\nNot for things that hang over the player.");
                     changed();
                 }
                 bool placing = section("Transform", true);

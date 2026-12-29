@@ -57,18 +57,27 @@ constexpr int pictures = 13, picture = 80, border = 4;
 constexpr float used = 1 - 2.f * border / picture;
 constexpr float fadeBand = .15f; // From this much larger than the switch down to it, an object changes from mesh to impostor.
 constexpr float stretch = 2; // Screen pixels for each pixel of a picture. At 3, trees look blurred.
-bx::Vec3 octDir(float x, float y) { // As in impostor.sh.
+bx::Vec3 octDir(float x, float y, bool upper) { // As in impostor.sh.
     x = x * 2 - 1, y = y * 2 - 1;
+    if (upper)
+        std::tie(x, y) = std::pair{(x + y) / 2, (y - x) / 2};
     bx::Vec3 d{x, 1 - std::abs(x) - std::abs(y), y};
-    if (d.y < 0) {
+    if (!upper && d.y < 0) {
         d.x = (1 - std::abs(y)) * (x >= 0 ? 1 : -1);
         d.z = (1 - std::abs(x)) * (y >= 0 ? 1 : -1);
     }
     return bx::normalize(d);
 }
+// Whether the eye is so far under a thing that pictures from above cannot show it. m: its matrix, center: its middle in the world.
+constexpr float under = .1736f; // The sine of 10 degrees: about the way from one picture to the next.
+bool fromUnder(const float* m, bx::Vec3 center, bx::Vec3 eye) { // As in cs_plants.sc.
+    const bx::Vec3 x{m[0], m[1], m[2]}, y{m[4], m[5], m[6]}, z{m[8], m[9], m[10]}, d = bx::sub(eye, center), a = bx::cross(y, z);
+    const auto from = bx::mul(bx::Vec3{bx::dot(a, d), bx::dot(bx::cross(z, x), d), bx::dot(bx::cross(x, y), d)}, bx::dot(x, a) < 0 ? -1.f : 1.f);
+    return from.y < -under * bx::length(from);
+}
 std::string impostorKey(const Object& o) {
     auto& m = o.material;
-    return std::format("{}|{}|{}|{}|{}|{}|{}|{}", o.model, m.texture, m.surface, m.normal, m.occlusion, m.emission, m.normalScale, m.cutout);
+    return std::format("{}|{}|{}|{}|{}|{}|{}|{}|{}", o.impostorAbove, o.model, m.texture, m.surface, m.normal, m.occlusion, m.emission, m.normalScale, m.cutout);
 }
 // The six sides of a view, pointing in. For a quick test of many spheres.
 struct Sides {
@@ -553,6 +562,7 @@ struct Lighting::Data : Kept {
         std::vector<std::string> images;
         bgfx::TextureHandle maps[4]; // Base color and coverage, normal and depth, surface, emission. The last two can be missing: all white.
         bgfx::FrameBufferHandle target;
+        bool upper; // See Object::impostorAbove.
     };
     std::map<std::string, Impostor> impostors;
     bgfx::TextureHandle bakeDepth = BGFX_INVALID_HANDLE; // Shared by the targets of all impostors.
@@ -1578,9 +1588,9 @@ struct Lighting::Data : Kept {
         auto pickShadow = [&](const Shape& s, int n, float scale, int c) { return coarser(s, n, texel[c] / scale); };
         std::vector<bool> known(poses.size());
         std::vector<const Impostor*> made(poses.size());
-        auto pickImpostor = [&](size_t i, const Shape& s, float scale, float distance, bool wants = false) -> const Impostor* {
+        auto pickImpostor = [&](size_t i, const Shape& s, float scale, float distance, bool below, bool wants = false) -> const Impostor* {
             auto& o = level.objects[i];
-            if (!s.grassCounts.empty() || !far || s.radius <= 0 || !o.material.graph.empty()) // Its pictures would not have the surface.
+            if (below || !s.grassCounts.empty() || !far || s.radius <= 0 || !o.material.graph.empty()) // Its pictures would not have the surface.
                 return nullptr;
             if (!wants && (!o.impostor || detail <= 0 || 2 * s.radius * scale * perMeter > (1 + fadeBand) * detail * stretch * used * picture * distance))
                 return nullptr;
@@ -1599,7 +1609,7 @@ struct Lighting::Data : Kept {
         };
         details.resize(poses.size());
         // What to draw for an object, or for a plant that copies it.
-        auto choose = [&](size_t i, const std::string* model, const Shape* shape, float scale, float distance, Detail* told = nullptr) -> Picked {
+        auto choose = [&](size_t i, const std::string* model, const Shape* shape, float scale, float distance, bool below, Detail* told = nullptr) -> Picked { // below: see fromUnder.
             auto& o = level.objects[i];
             auto high = [&] { return 2 * shape->radius * scale * perMeter / (height * std::max(distance, cam.nearPlane)); };
             if (told)
@@ -1607,7 +1617,7 @@ struct Lighting::Data : Kept {
             const bool fixed = forced && forced->first == i;
             if (o.details.empty() || (detail <= 0 && !fixed)) {
                 Choice mesh{model, shape, pickLevel(*shape, scale, distance)}, flat = mesh;
-                flat.flat = o.details.empty() ? pickImpostor(i, *shape, scale, distance) : nullptr;
+                flat.flat = o.details.empty() ? pickImpostor(i, *shape, scale, distance, below) : nullptr;
                 const float left = flat.flat ? (high() * height / (detail * stretch * used * picture) - 1) / fadeBand : 0;
                 return left > 0 ? Picked::change(mesh, flat, std::min(left, 1.f)) : Picked{flat};
             }
@@ -1616,7 +1626,7 @@ struct Lighting::Data : Kept {
                 auto* s = step ? &o.details[step - 1] : nullptr;
                 c.none = s && s->show == DetailStep::Show::Nothing;
                 if (s && s->show == DetailStep::Show::Impostor)
-                    c.flat = pickImpostor(i, *shape, scale, distance, true);
+                    c.flat = pickImpostor(i, *shape, scale, distance, below, true);
                 else if (s && !s->model.empty())
                     if (auto other = shapes.find(s->model); other != shapes.end()) // Until it has loaded: the object's own mesh.
                         c.model = &other->first, c.shape = &other->second;
@@ -1800,7 +1810,7 @@ struct Lighting::Data : Kept {
             const float scale = known.plain ? known.scale : largestScale(poses[i]);
             const auto center = known.plain ? known.center : bx::mul(bx::Vec3{box.center[0], box.center[1], box.center[2]}, poses[i].m);
             float distance = bx::length(bx::sub(center, vec(cam.eye)));
-            const auto picked = choose(i, &s->first, &s->second, scale, distance, &details[i]);
+            const auto picked = choose(i, &s->first, &s->second, scale, distance, o.impostorAbove && fromUnder(poses[i].m, center, vec(cam.eye)), &details[i]);
             auto& pick = picked.main;
             if ((pick.none && picked.other.none) || (!pick.shape->grassCounts.empty() && !grass.density))
                 continue;
@@ -2093,7 +2103,7 @@ struct Lighting::Data : Kept {
         for (size_t i = 0; i < 4; i++)
             set(base, 2 + i, pose.m[4 * i], pose.m[4 * i + 1], pose.m[4 * i + 2]);
         const auto sun = bx::normalize(vec(level.sun));
-        set(base, 14, sun.x, sun.y, sun.z);
+        set(base, 14, sun.x, sun.y, sun.z, under);
         sides(18, camera);
         for (size_t c = 0; c < 3; c++)
             set(base, 15 + c, lens.texel[c], receivers[c].padding), sides(24 + 6 * c, suns[c]), sides(42 + 6 * c, receivers[c].slice);
@@ -2103,95 +2113,106 @@ struct Lighting::Data : Kept {
             auto& kind = kinds[k];
             for (auto& p : parts[k]) {
                 auto& o = level.objects[p.object];
-                // How far the plants of each square are, counted for scale 1.
-                struct Span {
-                    float from, to, smallest, largest;
-                    const PlantSquare* square = nullptr;
-                    uint32_t count = 0;
+                // Pictures from above need a second job for the plants that are seen from below. It only gets the squares that can have such.
+                const auto* m = p.matrix.m;
+                const bool upright = m[5] > 0 && !m[1] && !m[4] && !m[6] && !m[9];
+                const float slim = upright ? std::max(std::hypot(m[0], m[2]), std::hypot(m[8], m[10])) / m[5] : 0;
+                auto lower = [&](const PlantSquare& s) {
+                    const auto to = bx::sub(bx::mul(ground.squares[s.index].center, pose.m), eye);
+                    return !upright || (to.y + s.radius) * slim > under * std::max(std::hypot(to.x, to.z) - s.radius, 0.f);
                 };
-                std::vector<Span> spans;
-                spans.reserve(squares.size());
-                Span whole{INFINITY, 0, 0, 0};
-                for (auto& s : squares) {
-                    const float least = s.away - s.radius, most = s.away + s.radius;
-                    const auto count = ground.squares[s.index].kinds[k];
-                    if (!count || least > kind.distance)
-                        continue;
-                    const float largest = p.scale * ground.sizes[k].second, smallest = p.scale * ground.sizes[k].first * std::clamp((kind.distance - most) / (kind.distance * .15f), 0.f, 1.f), r = p.shape->radius;
-                    spans.push_back({(std::max(least - r * largest, lens.nearest) / largest + r) * .999f, smallest > 0 ? (std::max(most, lens.nearest) / smallest + r) * 1.001f : 1e30f, smallest * .999f, largest * 1.001f, &s, count});
-                    whole.from = std::min(whole.from, spans.back().from), whole.to = std::max(whole.to, spans.back().to);
-                }
-                if (whole.from >= whole.to)
-                    continue;
-                auto edges = changes(o, *p.shape, lens);
-                std::erase_if(edges, [&](float e) { return !(e > whole.from && e < whole.to); });
-                edges.push_back(whole.from), edges.push_back(whole.to), std::ranges::sort(edges);
-                CardJob job = base;
-                size_t pieces = 0;
-                std::optional<std::array<Choice, 2>> before;
-                for (size_t e = 0; e + 1 < edges.size(); e++) {
-                    const float from = edges[e], to = edges[e + 1];
-                    if (!(to > from * 1.000001f))
-                        continue;
-                    // A soft change goes with the size on the screen, so with 1 / distance. Two places in the piece give its line.
-                    const float one = 1 / (.75f / from + .25f / to), two = 1 / (.25f / from + .75f / to);
-                    const Picked a = choose(p.object, p.model, p.shape, 1.f, one), b = choose(p.object, p.model, p.shape, 1.f, two);
-                    auto line = [&](const Choice& x, const Choice& y) {
-                        const float slope = (x.fade - y.fade) / (1 / one - 1 / two);
-                        return std::pair{x.fade - slope / one, slope};
+                const bool halves = o.impostorAbove && (o.impostor || !o.details.empty());
+                for (int part : halves ? std::vector{1, -1} : std::vector{0}) {
+                    // How far the plants of each square are, counted for scale 1.
+                    struct Span {
+                        float from, to, smallest, largest;
+                        const PlantSquare* square = nullptr;
+                        uint32_t count = 0;
                     };
-                    auto same = [](const Choice& x, const Choice& y) { return x.none == y.none && (x.none || (x.model == y.model && x.level == y.level && x.flat == y.flat && x.fade == 0 && y.fade == 0)); };
-                    if (before && same((*before)[0], a.main) && same((*before)[1], a.other)) {
-                        job.numbers[4 * (96 + 11 * (pieces - 1)) + 1] = to;
-                    } else {
-                        if (pieces == mostPieces)
-                            return false;
-                        const size_t row = 96 + 11 * pieces++;
-                        const auto [mainAt, mainBy] = line(a.main, b.main);
-                        const auto [otherAt, otherBy] = line(a.other, b.other);
-                        set(job, row, from, to, a.main.none ? 0.f : float(a.main.shape->levels.size()), float(a.main.level));
-                        set(job, row + 1, mainAt, mainBy, -1, -1), set(job, row + 2, otherAt, otherBy);
-                        for (size_t i = 0; i < 8; i++)
-                            job.numbers[4 * (row + 3) + i] = !a.main.none && i < a.main.shape->levels.size() ? a.main.shape->levels[i].error : 1e30f;
-                        std::fill_n(&job.numbers[4 * (row + 5)], 24, -1.f);
-                    }
-                    before = {a.main, a.other};
-                    const size_t row = 96 + 11 * (pieces - 1);
-                    for (auto& span : spans) {
-                        if (span.from >= to || span.to <= from)
+                    std::vector<Span> spans;
+                    spans.reserve(squares.size());
+                    Span whole{INFINITY, 0, 0, 0};
+                    for (auto& s : squares) {
+                        const float least = s.away - s.radius, most = s.away + s.radius;
+                        const auto count = ground.squares[s.index].kinds[k];
+                        if (!count || least > kind.distance || (part < 0 && !lower(s)))
                             continue;
-                        auto add = [&](int target, const Look& look, float& list) {
-                            if (list < 0)
-                                list = float(listOf(target, look));
-                            newLists[size_t(list)].room += span.count;
+                        const float largest = p.scale * ground.sizes[k].second, smallest = p.scale * ground.sizes[k].first * std::clamp((kind.distance - most) / (kind.distance * .15f), 0.f, 1.f), r = p.shape->radius;
+                        spans.push_back({(std::max(least - r * largest, lens.nearest) / largest + r) * .999f, smallest > 0 ? (std::max(most, lens.nearest) / smallest + r) * 1.001f : 1e30f, smallest * .999f, largest * 1.001f, &s, count});
+                        whole.from = std::min(whole.from, spans.back().from), whole.to = std::max(whole.to, spans.back().to);
+                    }
+                    if (whole.from >= whole.to)
+                        continue;
+                    auto edges = changes(o, *p.shape, lens);
+                    std::erase_if(edges, [&](float e) { return !(e > whole.from && e < whole.to); });
+                    edges.push_back(whole.from), edges.push_back(whole.to), std::ranges::sort(edges);
+                    CardJob job = base;
+                    size_t pieces = 0;
+                    std::optional<std::array<Choice, 2>> before;
+                    for (size_t e = 0; e + 1 < edges.size(); e++) {
+                        const float from = edges[e], to = edges[e + 1];
+                        if (!(to > from * 1.000001f))
+                            continue;
+                        // A soft change goes with the size on the screen, so with 1 / distance. Two places in the piece give its line.
+                        const float one = 1 / (.75f / from + .25f / to), two = 1 / (.25f / from + .75f / to);
+                        const Picked a = choose(p.object, p.model, p.shape, 1.f, one, part < 0), b = choose(p.object, p.model, p.shape, 1.f, two, part < 0);
+                        auto line = [&](const Choice& x, const Choice& y) {
+                            const float slope = (x.fade - y.fade) / (1 / one - 1 / two);
+                            return std::pair{x.fade - slope / one, slope};
                         };
-                        if (span.square->inView) {
-                            if (!a.main.none)
-                                add(0, lookOf(a.main, *p.material), job.numbers[4 * (row + 1) + 2]);
-                            if (!a.other.none)
-                                add(0, lookOf(a.other, *p.material), job.numbers[4 * (row + 1) + 3]);
+                        auto same = [](const Choice& x, const Choice& y) { return x.none == y.none && (x.none || (x.model == y.model && x.level == y.level && x.flat == y.flat && x.fade == 0 && y.fade == 0)); };
+                        if (before && same((*before)[0], a.main) && same((*before)[1], a.other)) {
+                            job.numbers[4 * (96 + 11 * (pieces - 1)) + 1] = to;
+                        } else {
+                            if (pieces == mostPieces)
+                                return false;
+                            const size_t row = 96 + 11 * pieces++;
+                            const auto [mainAt, mainBy] = line(a.main, b.main);
+                            const auto [otherAt, otherBy] = line(a.other, b.other);
+                            set(job, row, from, to, a.main.none ? 0.f : float(a.main.shape->levels.size()), float(a.main.level));
+                            set(job, row + 1, mainAt, mainBy, -1, -1), set(job, row + 2, otherAt, otherBy);
+                            for (size_t i = 0; i < 8; i++)
+                                job.numbers[4 * (row + 3) + i] = !a.main.none && i < a.main.shape->levels.size() ? a.main.shape->levels[i].error : 1e30f;
+                            std::fill_n(&job.numbers[4 * (row + 5)], 24, -1.f);
                         }
-                        for (int c = 0; c < 3 && o.cast && !a.main.none; c++) {
-                            if (!span.square->inSun[c])
+                        before = {a.main, a.other};
+                        const size_t row = 96 + 11 * (pieces - 1);
+                        for (auto& span : spans) {
+                            if (span.from >= to || span.to <= from)
                                 continue;
-                            auto& all = a.main.shape->levels;
-                            for (int m = a.main.level; m < int(all.size()); m++) // Those that pickShadow can give for one of the sizes.
-                                if ((m == a.main.level || all[size_t(m)].error * span.smallest <= lens.texel[c]) && (m + 1 == int(all.size()) || all[size_t(m) + 1].error * span.largest > lens.texel[c]))
-                                    add(1 + c, {a.main.model, m, nullptr, holesOf(*p.material)}, job.numbers[4 * (row + 5 + 2 * size_t(c)) + size_t(m)]);
+                            auto add = [&](int target, const Look& look, float& list) {
+                                if (list < 0)
+                                    list = float(listOf(target, look));
+                                newLists[size_t(list)].room += span.count;
+                            };
+                            if (span.square->inView) {
+                                if (!a.main.none)
+                                    add(0, lookOf(a.main, *p.material), job.numbers[4 * (row + 1) + 2]);
+                                if (!a.other.none)
+                                    add(0, lookOf(a.other, *p.material), job.numbers[4 * (row + 1) + 3]);
+                            }
+                            for (int c = 0; c < 3 && o.cast && !a.main.none; c++) {
+                                if (!span.square->inSun[c])
+                                    continue;
+                                auto& all = a.main.shape->levels;
+                                for (int m = a.main.level; m < int(all.size()); m++) // Those that pickShadow can give for one of the sizes.
+                                    if ((m == a.main.level || all[size_t(m)].error * span.smallest <= lens.texel[c]) && (m + 1 == int(all.size()) || all[size_t(m) + 1].error * span.largest > lens.texel[c]))
+                                        add(1 + c, {a.main.model, m, nullptr, holesOf(*p.material)}, job.numbers[4 * (row + 5 + 2 * size_t(c)) + size_t(m)]);
+                            }
                         }
                     }
+                    if (!pieces)
+                        continue;
+                    job.numbers[4 * 96] = 0, job.numbers[4 * (96 + 11 * (pieces - 1)) + 1] = 1e30f; // Rounding must not lose one at the ends.
+                    set(job, 0, float(ground.roots.size()), float(k), float(plantLimit), float(pieces));
+                    set(job, 6, kind.distance, kind.sway, reach[k]), set(job, 7, p.center.x, p.center.y, p.center.z, p.scale), set(job, 8, p.radius, o.material.roughness, p.shape->radius, float(part));
+                    for (size_t i = 0; i < 4; i++)
+                        set(job, 9 + i, p.matrix.m[4 * i], p.matrix.m[4 * i + 1], p.matrix.m[4 * i + 2]);
+                    set(job, 13, o.material.color.r, o.material.color.g, o.material.color.b);
+                    newJobs.push_back(std::move(job));
+                    for (auto& s : squares)
+                        picks += part < 0 ? 0 : ground.squares[s.index].kinds[k];
                 }
-                if (!pieces)
-                    continue;
-                job.numbers[4 * 96] = 0, job.numbers[4 * (96 + 11 * (pieces - 1)) + 1] = 1e30f; // Rounding must not lose one at the ends.
-                set(job, 0, float(ground.roots.size()), float(k), float(plantLimit), float(pieces));
-                set(job, 6, kind.distance, kind.sway, reach[k]), set(job, 7, p.center.x, p.center.y, p.center.z, p.scale), set(job, 8, p.radius, o.material.roughness, p.shape->radius);
-                for (size_t i = 0; i < 4; i++)
-                    set(job, 9 + i, p.matrix.m[4 * i], p.matrix.m[4 * i + 1], p.matrix.m[4 * i + 2]);
-                set(job, 13, o.material.color.r, o.material.color.g, o.material.color.b);
-                newJobs.push_back(std::move(job));
-                for (auto& s : squares)
-                    picks += ground.squares[s.index].kinds[k];
             }
         }
         size_t room = 0;
@@ -2302,15 +2323,15 @@ struct Lighting::Data : Kept {
                     if (!shown && !any)
                         continue;
                     float distance = bx::length(bx::sub(center, eye));
-                    const auto picked = choose(p.object, p.model, p.shape, p.scale * size, distance);
-                    auto& pick = picked.main;
-                    if (pick.none && picked.other.none)
-                        continue;
                     float matrix[16];
                     for (int k = 0; k < 4; k++) {
                         auto v = place(p.matrix.m[4 * k], p.matrix.m[4 * k + 1], p.matrix.m[4 * k + 2]);
                         matrix[4 * k] = v.x, matrix[4 * k + 1] = v.y, matrix[4 * k + 2] = v.z, matrix[4 * k + 3] = k == 3;
                     }
+                    const auto picked = choose(p.object, p.model, p.shape, p.scale * size, distance, o.impostorAbove && fromUnder(matrix, center, eye));
+                    auto& pick = picked.main;
+                    if (pick.none && picked.other.none)
+                        continue;
                     matrix[12] += at.x, matrix[13] += at.y, matrix[14] += at.z;
                     matrix[7] = kind.sway > 0 ? kind.sway / (reach[r.kind] * size) : 0, matrix[11] = at.y; // See sway.sh.
                     auto drawn = instance(matrix, o.material, shade);
@@ -2364,7 +2385,7 @@ struct Lighting::Data : Kept {
         constexpr uint32_t clamp = BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;
         if (!bgfx::isValid(bakeDepth))
             bakeDepth = bgfx::createTexture2D(side, side, false, 1, bgfx::TextureFormat::D32F, BGFX_TEXTURE_RT | clamp);
-        Impostor made{o.model, {m.texture, m.surface, m.normal, m.occlusion, m.emission}, {}, BGFX_INVALID_HANDLE};
+        Impostor made{o.model, {m.texture, m.surface, m.normal, m.occlusion, m.emission}, {}, BGFX_INVALID_HANDLE, o.impostorAbove};
         bgfx::TextureHandle all[5];
         const uint8_t count = !m.emission.empty() ? 4 : !m.surface.empty() || !m.occlusion.empty() ? 3 : 2;
         for (int i = 0; i < 4; i++)
@@ -2390,7 +2411,7 @@ struct Lighting::Data : Kept {
         };
         for (int y = 0; y < pictures; y++)
             for (int x = 0; x < pictures; x++) {
-                auto f = octDir(float(x) / (pictures - 1), float(y) / (pictures - 1));
+                auto f = octDir(float(x) / (pictures - 1), float(y) / (pictures - 1), made.upper);
                 auto r = bx::normalize(bx::cross(std::abs(f.y) > .999f ? bx::Vec3{1, 0, 0} : bx::Vec3{0, 1, 0}, f));
                 auto u = bx::cross(f, r);
                 const float depth = -.495f / shape.radius;
@@ -3329,7 +3350,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     for (auto key : {"u_lightPos", "u_lightDir", "u_lightColor", "u_lightCone"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4, 16);
     for (auto key : {"u_tintMetal", "u_eyeRough", "u_sunPower", "u_clouds", "u_flat", "u_lightCount", "u_cascade", "u_camForward", "u_shadowInfo", "u_emissive",
-                     "u_rings", "u_maps", "u_open", "u_openWay", "u_post", "u_texel", "u_depthProj", "u_ssao", "u_contact", "u_env", "u_fog", "u_fogStart", "u_ground", "u_grass", "u_impostor", "u_atlas", "u_frame", "u_sunColor", "u_drop", "u_fall", "u_tracks", "u_grade", "u_gradeTint", "u_sway", "u_water", "u_waterMore", "u_waves", "u_flow", "u_decal", "u_decalWay", "u_shafts", "u_dof", "u_adapt", "u_rooms", "u_steady", "u_mirror", "u_mist", "u_glass", "u_film", "u_screen", "u_ink", "u_steps", "u_sky", "u_cut", "u_fur"})
+                     "u_rings", "u_maps", "u_open", "u_openWay", "u_post", "u_texel", "u_depthProj", "u_ssao", "u_contact", "u_env", "u_fog", "u_fogStart", "u_ground", "u_grass", "u_impostor", "u_atlas", "u_upper", "u_frame", "u_sunColor", "u_drop", "u_fall", "u_tracks", "u_grade", "u_gradeTint", "u_sway", "u_water", "u_waterMore", "u_waves", "u_flow", "u_decal", "u_decalWay", "u_shafts", "u_dof", "u_adapt", "u_rooms", "u_steady", "u_mirror", "u_mist", "u_glass", "u_film", "u_screen", "u_ink", "u_steps", "u_sky", "u_cut", "u_fur"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4);
     auto flags = BGFX_TEXTURE_RT | BGFX_SAMPLER_MIN_POINT | BGFX_SAMPLER_MAG_POINT | BGFX_SAMPLER_U_CLAMP |
                  BGFX_SAMPLER_V_CLAMP;
@@ -4822,6 +4843,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             bgfx::setVertexBuffer(0, d.quad);
             vec4("u_impostor", box[0], box[1], box[2], d.shapes.at(picked.model).radius);
             vec4("u_atlas", pictures, used, caps->originBottomLeft ? 1.f : -1.f, used * picture / 2);
+            vec4("u_upper", picked.upper, 0, 0, 0);
             vec4("u_eyeRough", cam.eye.x, cam.eye.y, cam.eye.z, 0);
             vec4("u_shadowInfo", caps->originBottomLeft ? 1.f : -1.f, caps->homogeneousDepth ? 1.f : 0.f, 0, 1.f / resolution);
             bgfx::setTexture(0, u.at("s_base"), picked.maps[0]);
