@@ -1,0 +1,153 @@
+--- shaders/cs_plants.sc
++++ shaders/cs_plants.sc
+@@ -57,7 +57,7 @@
+     float c=turn.x*size,s=turn.y*size;
+     vec3 center=placed(u_plants[7].xyz,c,s,size)+at;
+     float wide=u_plants[8].x*size+u_plants[6].y*u_plants[6].z*size,scale=u_plants[7].w*size,radius=u_plants[8].z;
+-    bool view=(seen&1u)!=0u&&sees(18,center,wide);
++    bool view=where_.z<0.5&&(seen&1u)!=0u&&sees(18,center,wide);
+     bool sun0=(seen&2u)!=0u&&sees(24,center,wide)&&reaches(0,center,wide);
+     bool sun1=(seen&4u)!=0u&&sees(30,center,wide)&&reaches(1,center,wide);
+     bool sun2=(seen&8u)!=0u&&sees(36,center,wide)&&reaches(2,center,wide);
+--- shaders/impostor_sample.sh
++++ shaders/impostor_sample.sh
+@@ -1,4 +1,7 @@
+ #include "impostor.sh"
++#ifdef KNOWN
++static vec3 known;
++#endif
+ struct Far { vec4 base; vec4 normal; vec4 surface; vec4 emission; vec3 at; };
+ vec2 frameUv(vec2 cell,vec2 q){return (cell+0.5+clamp(q,-1.0,1.0)*vec2(1.0,u_atlas.z)*0.5*u_atlas.y)/u_atlas.x;}
+ void addFrame(inout Far s,vec2 cell,float weight,vec3 p,vec3 ray,float lod){
+@@ -7,6 +10,10 @@
+     vec3 u=cross(f,r);
+     float along=min(dot(ray,f),-0.2);
+     vec3 q=p-ray*(dot(p,f)/along);
++#ifdef KNOWN
++    q=known;
++    vec2 uv;
++#else
+     vec2 uv=frameUv(cell,vec2(dot(q,r),dot(q,u)));
+     float cover=texture2DLod(s_base,uv,lod).a;
+ #ifdef COVER_ONLY
+@@ -15,6 +22,7 @@
+     if(cover==0.0) return;
+ #endif
+     if(cover>0.02) q+=ray*((texture2DLod(s_normal,uv,lod).a/cover*2.0-1.0)/along);
++#endif
+     vec2 xy=vec2(dot(q,r),dot(q,u));
+     if(max(abs(xy.x),abs(xy.y))>1.0) return;
+     uv=frameUv(cell,xy);
+--- shaders/lit.sh
++++ shaders/lit.sh
+@@ -490,6 +490,9 @@
+     }
+     return vec3_splat(1.0);
+ }
++#ifdef REJECT
++vec4 clipOf(vec3 p,vec4 a,vec4 b,vec4 c){vec3 o=u_impostor.xyz+p*u_impostor.w;return mul(u_viewProj,vec4(a.xyz*o.x+b.xyz*o.y+c.xyz*o.z+vec3(a.w,b.w,c.w),1.0));}
++#endif
+ void main(){
+     float cover=1.0;
+ #ifdef OVER
+@@ -545,6 +548,18 @@
+     float rough=mix(v_tint.w,0.9,foam);
+     vec3 glow=vec3_splat(0.0);
+ #elif defined(IMPOSTOR)
++#ifdef REJECT
++    // Where on this ray the picture is, in the space of the object: 1 is its radius.
++    vec3 eyeAt=v_world-v_norm;
++    vec4 c0=clipOf(eyeAt,v_col0,v_col1,v_col2),c1=clipOf(v_world,v_col0,v_col1,v_col2);
++    float seenAt=texture2DLod(s_visible,gl_FragCoord.xy*u_viewTexel.xy,0.0).r;
++    float t_=(c0.z-seenAt*c0.w)/((c0.z-c1.z)-seenAt*(c0.w-c1.w));
++    vec3 there=eyeAt+v_norm*t_;
++    if(dot(there,there)>1.02) discard;
++#ifdef KNOWN
++    known=there;
++#endif
++#endif
+     Far far=impostor(v_grid,v_world,v_norm);
+     if(fadedOut(v_fade,gl_FragCoord.xy)) discard;
+     vec3 world=farWorld(far,v_col0,v_col1,v_col2);
+@@ -557,6 +572,10 @@
+     gl_FragDepth=near;
+ #endif
+     vec3 base=pow(far.base.rgb,vec3_splat(2.2))*v_tint.rgb;
++#ifdef UNLIT
++    gl_FragColor=vec4(base,1.0);
++    return;
++#endif
+     vec3 orm=far.surface.rgb;
+     float rough=v_tint.w*orm.g;
+     vec3 glow=far.emission.rgb;
+--- shaders/vs_impostor.sc
++++ shaders/vs_impostor.sc
+@@ -13,7 +13,23 @@
+     float dist=max(length(eye),1.5);
+     vec3 f=normalize(eye);
+     vec3 r=rightOf(f);
+-    vec3 p=(r*a_position.x+cross(f,r)*a_position.y)*(dist/sqrt(dist*dist-1.0));
++    float full=dist/sqrt(dist*dist-1.0);
++    vec2 corner=a_position.xy*full;
++    if(u_upper.y>0.0){ // Only as large as the box of the object, seen along the view rays.
++        vec2 lo=vec2_splat(1e9),hi=-lo;
++        float along=length(eye);
++        vec3 up=cross(f,r);
++        for(int i=0;i<8;i++){
++            vec3 q=u_upper.yzw*vec3(mod(float(i),2.0)*2.0-1.0,mod(floor(float(i)*0.5),2.0)*2.0-1.0,i<4?-1.0:1.0);
++            float left=along-dot(q,f);
++            vec2 at=left>0.05?vec2(dot(q,r),dot(q,up))*along/left:vec2_splat(0.0);
++            if(left<=0.05){lo=vec2_splat(-full);hi=vec2_splat(full);}
++            lo=min(lo,at);hi=max(hi,at);
++        }
++        lo=max(lo-0.04,vec2_splat(-full));hi=min(hi+0.04,vec2_splat(full));
++        corner=mix(lo,hi,a_position.xy*0.5+0.5);
++    }
++    vec3 p=r*corner.x+cross(f,r)*corner.y;
+     // The quad stands before the whole object, on the same view rays, so its own depth can hide it but never too early.
+     float away=length(eye);
+     vec3 o=u_impostor.xyz+(eye+(p-eye)*max(1.0-1.1/away,0.1))*u_impostor.w;
+--- shaders/fs_farlit2.sc
++++ shaders/fs_farlit2.sc
+@@ -0,0 +1,5 @@
++$input v_world, v_norm, v_grid, v_tint, v_col0, v_col1, v_col2, v_fade
++#define IMPOSTOR 1
++#define REJECT 1
++#define AFTER_DEPTH 1
++#include "lit.sh"
+--- shaders/fs_farlit3.sc
++++ shaders/fs_farlit3.sc
+@@ -0,0 +1,6 @@
++$input v_world, v_norm, v_grid, v_tint, v_col0, v_col1, v_col2, v_fade
++#define IMPOSTOR 1
++#define REJECT 1
++#define KNOWN 1
++#define AFTER_DEPTH 1
++#include "lit.sh"
+--- shaders/fs_farlit4.sc
++++ shaders/fs_farlit4.sc
+@@ -0,0 +1,6 @@
++$input v_world, v_norm, v_grid, v_tint, v_col0, v_col1, v_col2, v_fade
++#define IMPOSTOR 1
++#define REJECT 1
++#define UNLIT 1
++#define AFTER_DEPTH 1
++#include "lit.sh"
+--- shaders/fs_farpassge.sc
++++ shaders/fs_farpassge.sc
+@@ -0,0 +1,15 @@
++$input v_world, v_norm, v_grid, v_tint, v_col0, v_col1, v_col2, v_fade
++#define SV_DEPTH SV_DepthGreaterEqual
++#include <bgfx_shader.sh>
++#define COVER_ONLY 1
++SAMPLER2D(s_base,0);
++SAMPLER2D(s_normal,2);
++uniform vec4 u_shadowInfo;
++#include "impostor_sample.sh"
++#include "fade.sh"
++void main(){
++    Far far=impostor(v_grid,v_world,v_norm);
++    if(fadedOut(v_fade,gl_FragCoord.xy)) discard;
++    gl_FragDepth=farDepth(farWorld(far,v_col0,v_col1,v_col2));
++    gl_FragColor=vec4_splat(0.0);
++}
