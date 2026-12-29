@@ -1492,6 +1492,8 @@ Limits: only the largest flat Water has the mirror and caustics. In Slipline the
 
 ## 2026-12-23 (68) — The 33 FPS limit: found and removed
 
+**Status: closed.** Do not search for this limit again. Older entries that call the cause unknown are out of date. The FPS below are from 2026-12-23, so do not compare new results with them. For the current speed, see [Triangle-rendering](Triangle-rendering/README.md).
+
 - Cause: `WaitForInputIdle(GetCurrentProcess(), 16)` in the window loop of bgfx's example code (`examples/common/entry/entry_windows.cpp`). The render thread called it one time per frame. It returns immediately when Windows sees the process as idle. If not, it waits for the full 16 ms. AQUA, the Player, the games and Canopy all use this loop.
 - Why 33 FPS: the default Windows timer ticks each 15.6 ms, so a wait of 16 ms takes two ticks, about 31 ms. With a 1 ms timer it takes 16 ms, which gives 60 FPS.
 - Why only sometimes: Windows decides the state when the window starts. Windows without focus, and windows that lose the focus to another new window, stay "not idle" most often. The same start can give both results. A resize or a new focus can release it, also in the middle of a run. What exactly in Windows decides this is not known.
@@ -1515,7 +1517,7 @@ Limits: only the largest flat Water has the mirror and caustics. In Slipline the
 
 - `Scripts/TestCanopy.ps1` also fails when Grove is less than 1.05 times as fast as Canopy. One run at 33 FPS passed before, because its last stage stalled. In 153 stored runs, limited runs reached a ratio of 1.04 and sound runs start at 1.06.
 - Direct3D 11, 1920 x 1080, RTX 3050 OEM, three valid runs each in turns. Average FPS with the forest meshes from before 98dedea and with the current code: Grove 141 to 231, Woodland 128 to 207, Canopy (10,000 trees) 116 to 185, Full mesh 66 to 130.
-- Not solved: the runs near 33 FPS on Direct3D 11. They did not occur in this test, so the cause is not proven. The old logs show a 60 FPS limit that waits with the 15.6 ms Windows timer (two ticks give 33 FPS, a 1 ms timer gave 60). It also occurs without a window, and one run became free in its last stage.
+- **Solved later, see entry 68: `WaitForInputIdle` in the window loop, removed.** Written before that: not solved: the runs near 33 FPS on Direct3D 11. They did not occur in this test, so the cause is not proven. The old logs show a 60 FPS limit that waits with the 15.6 ms Windows timer (two ticks give 33 FPS, a 1 ms timer gave 60). It also occurs without a window, and one run became free in its last stage.
 - These did not cause it in tests: no focus, a covered window, efficiency mode, low priority, a simulated idle user, a second 3D program. The NVIDIA settings have no frame limit.
 
 ## 2026-12-23 (66) — Less work for each frame in large levels
@@ -1725,7 +1727,7 @@ The new core test reproduced a stale child transform after `Physics::drive` and 
 - A job reads the level and makes the collision shapes and sounds. Only the last step runs between two frames, for one region in each frame. If the player is too fast, the game waits at half the distance, so nobody falls through the world.
 - A region keeps body poses and speeds, hidden objects, channels, and what `Behaviour::save` gives. Spin, Move, Switch and Vanish use it. Objects from elsewhere that stand in a region stop until it is back.
 - Measured in a visible window, 1280 x 720, Release, 9 regions of 161 objects with a model and a texture of 1024 x 1024 each: 0.4 to 0.5 ms for most frames. While a region comes or goes 0.6 ms, and at most 2.4 ms, on Direct3D 11, Vulkan and OpenGL. Memory after the trip is the same as before. A region with a terrain of 256 x 256 cells takes one frame of 7.7 ms, because its mesh is made on the main thread. Vulkan had one frame of 183 ms at the start of the game and OpenGL one of 88 ms, not at a region change.
-- **Hidden windows.** Windows gives hidden test windows about 40 frames each second, also without VSync. In a visible window the same game had 2,000. Frame times from hidden windows are not valid now, so `TestRegions.ps1 -Visible` measures. This can explain the runs of about 33 FPS with Canopy.
+- **Hidden windows.** Windows gives hidden test windows about 40 frames each second, also without VSync. In a visible window the same game had 2,000. Frame times from hidden windows are not valid now, so `TestRegions.ps1 -Visible` measures. (It was thought that this explains the runs of about 33 FPS with Canopy. **Solved later, see entry 68: `WaitForInputIdle` in the window loop, removed.**)
 - `Player.exe --route <file>` takes the player from point to point and writes `route.log`.
 - Verified: a core test changes a region, unloads it, loads another in its place and comes back. TestRegions plays the world in AQUA and walks 1.8 km in an export on the three APIs. TestLevels, TestStudio, TestTabs, TestExport, TestDeveloper, TestCharacter and TestAssets pass.
 - Not verified: regions with animated characters or many plants, and a slow disk.
@@ -1789,7 +1791,7 @@ The new core test reproduced a stale child transform after `Physics::drive` and 
 
 - An impostor replaces a mesh at twice the earlier size on screen (`stretch` in lighting.cpp). At three times, trees looked blurred.
 - A shadow uses the mesh level that fits one texel of its cascade, not only the level that the camera needs.
-- Canopy writes `passes.csv` with the GPU time of each pass. TestCanopy fails when Grove is less than 1.3 times as fast as Full mesh, because then something held the run back. The cause of the runs near 33 FPS on Direct3D 11 is not known.
+- Canopy writes `passes.csv` with the GPU time of each pass. TestCanopy fails when Grove is less than 1.3 times as fast as Full mesh, because then something held the run back. The cause of the runs near 33 FPS on Direct3D 11 was not known then. **Solved later, see entry 68: `WaitForInputIdle` in the window loop, removed.**
 - Verified on an RTX 3050 OEM at 1280 × 720 with 10,000 trees: 100 to 151 FPS on Direct3D 11, 92 to 130 on Vulkan. In 60 moving frames, 0.6% of the pixels differ by more than 16 of 255 from before. DetailTests and RenderTests on all three graphics APIs, the core tests, TestStudio, TestDeveloper, TestExport and TestCanopy.
 - Left: the 300 FPS target. With only impostors and no shadows, the same card reached 270. The shadow level has no test that counts its triangles.
 
@@ -1797,7 +1799,7 @@ The new core test reproduced a stale child transform after `Physics::drive` and 
 
 The renderer shares identical vertices and reuses positions across seams for rigid depth draws. Each sun cascade skips casters whose projected shadows cannot reach its camera slice. The scene, LOD settings and camera path are unchanged.
 
-All six GPU and detail tests passed on Direct3D 11, Vulkan and OpenGL, including the new offscreen caster and wireframe checks. Canopy frame 735 matched the original Direct3D 11 image outside the live overlay. On an RTX 3050 OEM at 1280 × 720, the paired 10,000-tree Vulkan run went from 49.2 to 88.4 FPS. The paired Direct3D 11 runs stayed near 33 FPS across all loads. The 300 FPS target remains open.
+All six GPU and detail tests passed on Direct3D 11, Vulkan and OpenGL, including the new offscreen caster and wireframe checks. Canopy frame 735 matched the original Direct3D 11 image outside the live overlay. On an RTX 3050 OEM at 1280 × 720, the paired 10,000-tree Vulkan run went from 49.2 to 88.4 FPS. The paired Direct3D 11 runs stayed near 33 FPS across all loads, so they do not show the speed. **Solved later, see entry 68: `WaitForInputIdle` in the window loop, removed.** The 300 FPS target remains open.
 
 ## 2026-12-22 (41) — The other findings of the second review
 
