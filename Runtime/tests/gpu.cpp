@@ -134,7 +134,7 @@ struct Tests { // The parts share one renderer, because starting it is slow.
     }
     void firstRenderer(), shadowCasters(), crystal(), beaconMaps(), lampShadows(), beams(), plantShadows(), grading(), water(), flatLamp();
     void weather(), clouds(), deepClouds(), cloudsInMirror(), particles(), frameGraph(), culling(), wall(), hills(), character(), faces(), shadowEnd(), shadowEdges(), towerShadow(), corners(), mirror();
-    void voxels(), showroom(), graphics(), materials(), surfaces(), bounces(), manyLamps(), rebuilt(), cardParticles(), steady(), cleanBlur();
+    void voxels(), showroom(), graphics(), materials(), manyParts(), surfaces(), bounces(), manyLamps(), rebuilt(), cardParticles(), steady(), cleanBlur();
     void contactShadows(), twoFaces(), shinyFloor(), mist(), sight(), glass(), shadedSmoke(), redLight(), drawing(), fringes(), whites(), splitColors(), fogStart(), oldScreens(), underwater(), plants(), cutOut(), fur();
     void loading(), terrain(), largeLand(), layers(), sharpness(), outline();
 };
@@ -1221,6 +1221,36 @@ void Tests::materials() {
     CHECK(other(plain, shot()) == 0);
     light.air({});
 }
+// Several threads look through a large level. The picture is the same as with only the objects in view.
+void Tests::manyParts() {
+    showroom();
+    put({0, 2, 5}, {.6f, .6f, .6f}, 0xff0000).visible = false;
+    const int hidden = int(stage.objects.size()) - 1;
+    put({0, 0, 0}, {1, 1, 1}, 0xff0000).parent = hidden;
+    for (Color c : {0xff0000u, 0x00ff00u, 0x0000ffu}) // In the same place: the last one shows.
+        put({-1, 2.5f, 5}, {.5f, .5f, .5f}, c);
+    const auto few = stage.objects;
+    const auto plain = newShot();
+    const auto once = stats;
+    stage.objects.pop_back(), stage.objects.pop_back();
+    CHECK(other(plain, newShot()) > 50); // The order counts.
+    stage.objects.clear();
+    std::vector<int> moved;
+    for (auto o : few) {
+        if (o.parent >= 0)
+            o.parent = moved.at(size_t(o.parent));
+        moved.push_back(int(stage.objects.size())), stage.objects.push_back(std::move(o));
+        for (int k = 0; k < 1500; k++) // Behind the camera, and a part of them not there at all.
+            put({float(k % 50) - 25, 1, -300 - float(k / 50)}, {.5f, .5f, .5f}, 0xffffff).cast = false, stage.objects.back().visible = k % 3 > 0;
+    }
+    for (int turn = 0; turn < 3; turn++) { // The next pictures use the memory of the first.
+        const auto many = other(plain, newShot());
+        print("objects", few.size(), "among", stage.objects.size(), "values that differ", many, "drawn", once.objects, stats.objects);
+        CHECK(many == 0 && stats.objects == once.objects);
+        CHECK(stats.queued == once.queued + few.size() * 1000 && stats.culled == once.culled + few.size() * 1000);
+    }
+    light.air({});
+}
 // Surfaces that somebody made look the same as a material with the same values.
 void Tests::surfaces() {
     const auto simple = (folder / "simple.surface").string(), full = (folder / "full.surface").string();
@@ -2238,7 +2268,7 @@ int main(int argc, char** argv) {
         Tests tests(argv[2], argv[3]);
         for (auto part : {&Tests::firstRenderer, &Tests::shadowCasters, &Tests::crystal, &Tests::beaconMaps, &Tests::lampShadows, &Tests::beams, &Tests::plantShadows, &Tests::grading, &Tests::water, &Tests::flatLamp,
                           &Tests::weather, &Tests::clouds, &Tests::deepClouds, &Tests::cloudsInMirror, &Tests::particles, &Tests::frameGraph, &Tests::culling, &Tests::wall, &Tests::hills, &Tests::character, &Tests::faces, &Tests::shadowEnd, &Tests::shadowEdges, &Tests::towerShadow, &Tests::corners,
-                          &Tests::mirror, &Tests::voxels, &Tests::graphics, &Tests::materials, &Tests::surfaces, &Tests::bounces, &Tests::manyLamps, &Tests::rebuilt, &Tests::cardParticles, &Tests::steady, &Tests::cleanBlur,
+                          &Tests::mirror, &Tests::voxels, &Tests::graphics, &Tests::materials, &Tests::manyParts, &Tests::surfaces, &Tests::bounces, &Tests::manyLamps, &Tests::rebuilt, &Tests::cardParticles, &Tests::steady, &Tests::cleanBlur,
                           &Tests::contactShadows, &Tests::twoFaces, &Tests::shinyFloor, &Tests::mist, &Tests::sight, &Tests::glass, &Tests::shadedSmoke, &Tests::redLight, &Tests::drawing, &Tests::fringes, &Tests::whites, &Tests::splitColors, &Tests::fogStart, &Tests::oldScreens, &Tests::underwater, &Tests::plants,
                           &Tests::cutOut, &Tests::fur, &Tests::loading, &Tests::terrain, &Tests::largeLand, &Tests::layers, &Tests::sharpness, &Tests::outline})
             (tests.*part)();

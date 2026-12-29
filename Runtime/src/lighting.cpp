@@ -1,6 +1,7 @@
 #include "internal.hpp"
 #include "pictures.hpp"
 #include "occlusion.hpp"
+#include <atomic>
 #include <execution>
 #include <engine/animation.hpp>
 #include <engine/bounce.hpp>
@@ -208,6 +209,7 @@ DetailedMesh loadDetailed(const std::string& key) {
 }
 struct Instance { // i_data0 to 4 of the shaders.
     float matrix[16], tint[4]; // matrix[3]: fade of fade.sh.
+    Instance() {} // Not cleared: a batch grows first, and then several threads fill it.
 };
 Instance instance(const float* matrix, const Material& m, float shade = 1) {
     Instance out;
@@ -875,6 +877,58 @@ struct Lighting::Data : Kept {
     }
     // The frame being rendered: what the camera sees and what casts into each cascade. Without terrain and dynamic meshes.
     Batches seen, casters[3];
+    std::multimap<size_t, std::vector<Instance>> spare; // The memory of the last picture's batches, by its size.
+    void clear(Batches& all) {
+        for (auto& [look, copies] : all) {
+            copies.clear();
+            const size_t room = copies.capacity(); // Before the move.
+            spare.emplace(room, std::move(copies));
+        }
+        all.clear();
+    }
+    void room(std::vector<Instance>& copies, size_t size) { // For a new batch, from the last picture when it fits.
+        if (auto it = spare.lower_bound(size); it != spare.end())
+            copies = std::move(it->second), spare.erase(it);
+        copies.reserve(size);
+    }
+    struct Copy { // Of an object, in a batch.
+        uint32_t object;
+        float fade;
+    };
+    using Copies = std::map<Look, std::vector<Copy>>;
+    struct Seen {
+        size_t object;
+        Picked picked;
+        const Bounds* box;
+    };
+    struct Shade {
+        size_t object;
+        const std::string* model;
+        uint8_t level[3];
+        uint32_t by;
+    };
+    struct Wall { // A large solid object in view, for what it hides.
+        float size, distance;
+        size_t object;
+        const std::vector<LitVertex>* mesh; // Or none, and the boxes in it.
+        const std::vector<DetailedMesh::Box>* solid = nullptr;
+        float smaller = 0; // How much of each box may be missing.
+    };
+    using Marks = std::vector<std::pair<size_t, const Component*>>;
+    // What gather() finds in a part of the objects. Each part has its own, so that threads do not wait for each other.
+    struct Part {
+        Copies seen, casters[3];
+        std::vector<Copies> lampCasters;
+        std::vector<Seen> inView;  // Until all walls are known.
+        std::vector<Shade> shades; // Casters whose shadow may be behind a wall as well.
+        std::vector<Wall> walls;
+        std::vector<size_t> others, ownCasters;
+        Marks water, decals, mists, glass, panes;
+        Stats counted;
+        size_t twice = 0, testable = 0;
+        float lowest = INFINITY; // Below this there is nothing that a shadow can fall on.
+    };
+    static constexpr size_t partOf = 2048; // Objects. Under some 0.1 ms of work, other threads do not help.
     std::vector<size_t> ownCasters; // Terrain, roads and meshes that move: each on its own.
     // Shadow maps of lights beside the sun, and the view from above that keeps rain out of buildings: squares in one atlas.
     static constexpr int lampSide = 4, lampMaps = lampSide * lampSide;
@@ -1521,15 +1575,19 @@ struct Lighting::Data : Kept {
         ENGINE_PROFILE("Collect draws");
         if (poses.size() != level.objects.size())
             throw std::invalid_argument("Invalid transform count");
-        seen.clear(), others.clear(), ownCasters.clear(), water.clear(), decals.clear(), mists.clear(), glass.clear(), panes.clear(), tinted = false;
+        spare.clear();
+        clear(seen);
         for (auto& c : casters)
-            c.clear();
+            clear(c);
+        for (auto& c : lampCasters)
+            clear(c);
+        others.clear(), ownCasters.clear(), water.clear(), decals.clear(), mists.clear(), glass.clear(), panes.clear(), tinted = false;
         counted = {}, twice = 0, watcher = vec(cam.eye);
         cardLists.clear(), cardJobs.clear(), cardPicks = 0;
         for (auto& o : level.objects)
             if (!o.material.graph.empty())
                 loadOwn(o.material.graph);
-        std::optional<size_t> wanted;
+        std::atomic<size_t> wanted = SIZE_MAX; // The first one, whichever thread is faster.
         const bool homogeneous = bgfx::getCaps()->homogeneousDepth;
         float top = 0;
         if (level.shadows) {
@@ -1592,7 +1650,7 @@ struct Lighting::Data : Kept {
         for (int c = 0; c < 3; c++)
             texel[c] = 2.f / (resolution * bx::length({cascadeVP[c].m[0], cascadeVP[c].m[4], cascadeVP[c].m[8]}));
         auto pickShadow = [&](const Shape& s, int n, float scale, int c) { return coarser(s, n, texel[c] / scale); };
-        std::vector<bool> known(poses.size());
+        std::vector<uint8_t> known(poses.size()); // Not bool: threads would write in the same byte.
         std::vector<const Impostor*> made(poses.size());
         auto pickImpostor = [&](size_t i, const Shape& s, float scale, float distance, bool below, bool wants = false) -> const Impostor* {
             auto& o = level.objects[i];
@@ -1601,7 +1659,7 @@ struct Lighting::Data : Kept {
             if (!wants && (!o.impostor || detail <= 0 || 2 * s.radius * scale * perMeter > (1 + fadeBand) * detail * stretch * used * picture * distance))
                 return nullptr;
             if (!known[i]) { // Thousands of plants ask for the same object.
-                known[i] = true;
+                known[i] = 1;
                 auto it = impostors.find(impostorKey(o));
                 made[i] = it != impostors.end() ? &it->second : nullptr;
             }
@@ -1609,8 +1667,9 @@ struct Lighting::Data : Kept {
                 return made[i];
             auto& m = o.material;
             auto ready = [&](const std::string& image) { return images.contains(image) || failed.contains(image); };
-            if (!wanted && ready(m.texture) && ready(m.surface) && ready(m.normal) && ready(m.occlusion) && ready(m.emission))
-                wanted = i;
+            auto first = wanted.load();
+            if (i < first && ready(m.texture) && ready(m.surface) && ready(m.normal) && ready(m.occlusion) && ready(m.emission))
+                while (i < first && !wanted.compare_exchange_weak(first, i)) {}
             return nullptr;
         };
         details.resize(poses.size());
@@ -1664,25 +1723,8 @@ struct Lighting::Data : Kept {
             }
         }
         const bool hiding = occlude && cam.ortho <= 0 && this->view != View::Wireframe;
-        struct Seen {
-            size_t object;
-            Picked picked;
-            const Bounds* box;
-            bool hidden = false;
-        };
-        std::vector<Seen> inView; // Until all walls are known.
-        struct Shade {
-            size_t object;
-            const std::string* model;
-            uint8_t level[3];
-            uint32_t by;
-        };
-        std::vector<Shade> shades; // Casters whose shadow may be behind a wall as well.
-        float lowest = INFINITY;   // Below this there is nothing that a shadow can fall on.
         // A test costs as much as some 200 triangles, and all walls as some 200,000. Simple objects are drawn faster than tested.
         constexpr uint32_t worthAll = 3 * 300'000;
-        size_t testable = 0;
-        std::vector<Wall> walls;
         const Sides suns[3] = {{cascadeVP[0], homogeneous}, {cascadeVP[1], homogeneous}, {cascadeVP[2], homogeneous}};
         // Who sees it: bit 0 the camera, 1 to 3 the cascades of the sun, and the lamps from bit 4.
         auto seers = [&](const Object& o, const Bounds& box, const Matrix& pose, bx::Vec3 center, float round) {
@@ -1694,6 +1736,17 @@ struct Lighting::Data : Kept {
                 out |= uint32_t(bx::length(bx::sub(center, lampAt[k].first)) - round <= lampAt[k].second && !outside(box, pose, lampVP[k], homogeneous)) << (4 + k);
             return out;
         };
+        std::vector<bool> visible;
+        for (size_t i = 0; i < poses.size(); i++) {
+            auto& o = level.objects[i];
+            visible.push_back(o.visible && (o.parent < 0 || visible.at(o.parent)));
+            // Here, as objects can share a mesh that moves.
+            if (auto p = visible.back() && !posed.empty() ? posed.find(o.model) : posed.end(); p != posed.end()) {
+                auto& b = bounds.at(o.model);
+                const float scale = largestScale(poses[i]), away = bx::length(bx::sub(bx::mul(bx::Vec3{b.center[0], b.center[1], b.center[2]}, poses[i].m), vec(cam.eye)));
+                p->second.level = coarser(*p->second.skin, 0, detail * std::max(away - radiusOf(b, poses[i]), cam.nearPlane) / (perMeter * scale));
+            }
+        }
         // Most objects of a large level are plain, and nobody sees them now.
         struct Plain {
             decltype(shapes)::const_iterator shape;
@@ -1701,97 +1754,79 @@ struct Lighting::Data : Kept {
             float scale = 0, round = 0;
             uint32_t seers = 0;
             bool plain = false;
-            bool own = false; // It is not in a batch, see drawCasters.
         };
-        std::vector<Plain> plains(poses.size());
-        inParts(poses.size(), [&](size_t from, size_t to) {
-            for (size_t i = from; i < to; i++) {
-                auto& o = level.objects[i];
-                if (o.terrain || worn.contains(i) || laid.contains(i) || moves(o.model)) {
-                    plains[i].own = o.cast;
-                    continue;
-                }
-                auto s = o.components.empty() ? shapes.find(o.model) : shapes.end();
-                if (s == shapes.end())
-                    continue;
-                auto& box = bounds.at(o.model);
-                auto& p = plains[i];
-                p.shape = s, p.plain = true;
-                p.center = bx::mul(bx::Vec3{box.center[0], box.center[1], box.center[2]}, poses[i].m);
-                p.scale = largestScale(poses[i]), p.round = radiusOf(box, poses[i]);
-                p.seers = seers(o, box, poses[i], p.center, p.round);
-            }
-        });
-        std::vector<bool> visible;
-        for (size_t i = 0; i < poses.size(); i++) {
+        auto file = [](Copies& to, const Look& look, size_t i, float fade = 0) { to[look].push_back({uint32_t(i), fade}); };
+        // Writes into nothing that another part uses, apart from `wanted` and the wanted sizes of images.
+        auto find = [&](size_t i, Part& part) {
             auto& o = level.objects[i];
-            visible.push_back(o.visible && (o.parent < 0 || visible.at(o.parent)));
-            auto& known = plains[i];
-            if (visible.back() && known.own)
-                ownCasters.push_back(i);
-            if (known.plain && !visible.back())
-                continue;
+            const bool here = visible[i];
+            Plain known;
+            if (o.terrain || worn.contains(i) || laid.contains(i) || moves(o.model)) {
+                if (here && o.cast) // It is not in a batch, see drawCasters.
+                    part.ownCasters.push_back(i);
+            } else if (auto s = o.components.empty() ? shapes.find(o.model) : shapes.end(); s != shapes.end()) {
+                if (!here)
+                    return;
+                auto& box = bounds.at(o.model);
+                known = {s, bx::mul(bx::Vec3{box.center[0], box.center[1], box.center[2]}, poses[i].m), largestScale(poses[i]), radiusOf(box, poses[i]), 0, true};
+                known.seers = seers(o, box, poses[i], known.center, known.round);
+            }
             if (known.plain && !known.seers && o.details.empty() && !o.impostor) {
                 auto& shape = known.shape->second;
                 const float distance = bx::length(bx::sub(known.center, vec(cam.eye)));
                 want(o.material, sharpest(shape.radius * known.scale, distance) * known.scale, shape.uv); // The camera can turn fast.
                 details[i].size = 2 * shape.radius * known.scale * perMeter / (height * std::max(distance, cam.nearPlane));
-                counted.queued++, counted.culled++;
-                lowest = std::min(lowest, known.center.y - known.round);
-                continue;
+                part.counted.queued++, part.counted.culled++;
+                part.lowest = std::min(part.lowest, known.center.y - known.round);
+                return;
             }
-            if (visible.back() && !o.terrain)
+            if (here && !o.terrain)
                 if (auto b = bounds.find(o.model); known.plain || b != bounds.end())
-                    lowest = std::min(lowest, known.plain ? known.center.y - known.round : bx::mul(bx::Vec3{b->second.center[0], b->second.center[1], b->second.center[2]}, poses[i].m).y - radiusOf(b->second, poses[i]));
+                    part.lowest = std::min(part.lowest, known.plain ? known.center.y - known.round : bx::mul(bx::Vec3{b->second.center[0], b->second.center[1], b->second.center[2]}, poses[i].m).y - radiusOf(b->second, poses[i]));
             auto s = known.plain ? known.shape : shapes.find(o.model);
-            const bool lies = visible.back() && !o.components.empty() && far && cam.ortho <= 0; // Else its box shows.
+            const bool lies = here && !o.components.empty() && far && cam.ortho <= 0; // Else its box shows.
             auto *pool = lies ? findComponent(o, "Water") : nullptr, *mark = lies ? findComponent(o, "Decal") : nullptr;
             if (pool || mark) {
                 const float tall = pool ? valueOf(*pool, "height", .25f) / std::max(1e-3f, largestScale(poses[i])) : 0;
                 if (!outside({{0, 0, 0}, {.5f, .5f + tall, .5f}}, poses[i], cameraVP, homogeneous))
-                    (pool ? water : decals).emplace_back(i, pool ? pool : mark);
+                    (pool ? part.water : part.decals).emplace_back(i, pool ? pool : mark);
                 want(o.material, 1, 0);
-                continue;
+                return;
             }
-            if (visible.back() && far && cam.ortho <= 0 && isHole(level, i))
-                continue;
+            if (here && far && cam.ortho <= 0 && isHole(level, i))
+                return;
             if (auto* river = lies ? findComponent(o, "River") : nullptr) {
                 if (auto l = laid.find(i); l != laid.end() && bgfx::isValid(l->second.buffer) && !outside(l->second.bounds, l->second.place, cameraVP, homogeneous))
-                    water.emplace_back(i, river);
+                    part.water.emplace_back(i, river);
                 want(o.material, 1, 0);
-                continue;
+                return;
             }
             if (lies && onlyPlace(o)) {
                 if (auto* mist = findComponent(o, "Mist"); mist && !outside({{0, 0, 0}, {.5f, .5f, .5f}}, poses[i], cameraVP, homogeneous))
-                    mists.emplace_back(i, mist);
-                continue;
+                    part.mists.emplace_back(i, mist);
+                return;
             }
             if (!known.plain && worn.contains(i)) {
-                if (visible.back())
-                    others.push_back(i), want(o.material, 1, 0);
-                continue;
+                if (here)
+                    part.others.push_back(i), want(o.material, 1, 0);
+                return;
             }
-            if (auto l = known.plain ? laid.end() : laid.find(i); visible.back() && l != laid.end() && l->second.shows()) {
+            if (auto l = known.plain ? laid.end() : laid.find(i); here && l != laid.end() && l->second.shows()) {
                 auto* region = l->second.file.empty() ? nullptr : farOf(o);
                 if (!region || (valueOf(*region, "loaded", 0) == 0 && length(flat(Vec3{poses[i].m[12], 0, poses[i].m[14]} - cam.eye)) < valueOf(*region, "far", 0))) {
-                    others.push_back(i);
+                    part.others.push_back(i);
                     if (!region) {
                         want(o.material, 1, 0);
-                        continue;
+                        return;
                     }
                 }
             }
-            if (visible.back() && !o.model.empty() && (o.terrain || s == shapes.end()) && (others.empty() || others.back() != i))
-                others.push_back(i);
-            if (auto p = visible.back() && !known.plain ? posed.find(o.model) : posed.end(); p != posed.end()) {
-                auto& b = bounds.at(o.model);
-                const float scale = largestScale(poses[i]), away = bx::length(bx::sub(bx::mul(bx::Vec3{b.center[0], b.center[1], b.center[2]}, poses[i].m), vec(cam.eye)));
-                p->second.level = coarser(*p->second.skin, 0, detail * std::max(away - radiusOf(b, poses[i]), cam.nearPlane) / (perMeter * scale));
-            }
-            if (!visible.back() || o.terrain || s == shapes.end() || findPicture(o)) {
-                if (visible.back() && !o.terrain)
+            if (here && !o.model.empty() && (o.terrain || s == shapes.end()) && (part.others.empty() || part.others.back() != i))
+                part.others.push_back(i);
+            if (!here || o.terrain || s == shapes.end() || findPicture(o)) {
+                if (here && !o.terrain)
                     want(o.material, 1, 0);
-                if (visible.back() && o.terrain) { // How high the camera is above it, and half of that, as a slope can be nearer.
+                if (here && o.terrain) { // How high the camera is above it, and half of that, as a slope can be nearer.
                     auto& t = *o.terrain;
                     Matrix inverse;
                     bx::mtxInverse(inverse.m, poses[i].m);
@@ -1802,15 +1837,15 @@ struct Lighting::Data : Kept {
                     for (auto& l : t.layers)
                         want(l.texture, sharpest(0, away / 2) * scale, 1 / l.tile);
                 }
-                continue;
+                return;
             }
             if (auto* pane = lies && (this->view == View::Shaded || this->view == View::Clay) ? findComponent(o, "Glass") : nullptr) { // Light goes through it, so it casts no shadow, only color.
                 want(o.material, 1, 0);
                 if (o.cast)
-                    panes.emplace_back(i, pane);
+                    part.panes.emplace_back(i, pane);
                 if (!outside(bounds.at(o.model), poses[i], cameraVP, homogeneous))
-                    glass.emplace_back(i, pane);
-                continue;
+                    part.glass.emplace_back(i, pane);
+                return;
             }
             auto& box = bounds.at(o.model);
             const float scale = known.plain ? known.scale : largestScale(poses[i]);
@@ -1819,17 +1854,17 @@ struct Lighting::Data : Kept {
             const auto picked = choose(i, &s->first, &s->second, scale, distance, o.impostorAbove && fromUnder(poses[i].m, center, vec(cam.eye)), &details[i]);
             auto& pick = picked.main;
             if ((pick.none && picked.other.none) || (!pick.shape->grassCounts.empty() && !grass.density))
-                continue;
+                return;
             // Also behind the camera, which can turn fast.
             for (auto& c : {pick, picked.other})
                 if (!c.none && !c.flat)
                     want(o.material, sharpest(c.shape->radius * scale, distance) * scale, c.shape->uv);
-            counted.queued++;
+            part.counted.queued++;
             const float round = known.plain ? known.round : radiusOf(box, poses[i]);
             const uint32_t by = known.plain ? known.seers : seers(o, box, poses[i], center, round);
             const bool blades = !pick.shape->grassCounts.empty(); // They move out of their box.
             if (!(by & 1))
-                counted.culled++;
+                part.counted.culled++;
             else {
                 auto cost = [](const Choice& c) { return c.none ? 0 : c.flat ? 6 : c.shape->levels[c.level].count; };
                 const auto count = cost(pick) + cost(picked.other);
@@ -1838,22 +1873,22 @@ struct Lighting::Data : Kept {
                 const bool rigid = !pick.flat && picked.other.none && o.details.empty() &&
                                    o.material.graph.empty() && o.material.fur <= 0;
                 const bool test = hiding && !blades && (count >= worth || (count >= 3 * 256 && rigid));
-                testable += test ? count : 0;
+                part.testable += test ? count : 0;
                 auto view = picked;
                 if (o.open != 0)
                     view.other = {.none = true}, view.main.none |= o.open >= 1, view.main.fade = o.open > 0 ? o.open - 1 : view.main.flat ? 0 : 2;
-                inView.push_back({i, view, test ? &box : nullptr});
+                part.inView.push_back({i, view, test ? &box : nullptr});
                 // A wall is drawn with all its triangles, and with few. Or it has boxes in it.
                 const float size = 2 * round * perMeter / (height * std::max(distance - round, cam.nearPlane));
                 if (hiding && size > .3f && o.open == 0 && !blades && !pick.flat && picked.other.none && o.details.empty() && !hasHoles(o.material) && o.material.graph.empty()) {
                     if (auto mesh = triangles.find(o.model); !pick.level && mesh != triangles.end() && mesh->second.size() <= 3 * 256)
-                        walls.push_back({size, distance, i, &mesh->second});
+                        part.walls.push_back({size, distance, i, &mesh->second});
                     else if (!pick.shape->solid.empty()) // The simpler mesh can be that much smaller.
-                        walls.push_back({size, distance, i, nullptr, &pick.shape->solid, 2 * pick.shape->levels[size_t(pick.level)].error});
+                        part.walls.push_back({size, distance, i, nullptr, &pick.shape->solid, 2 * pick.shape->levels[size_t(pick.level)].error});
                 }
             }
             if (pick.none)
-                continue;
+                return;
             uint8_t steps[3]{};
             uint32_t drawnBy = 0;
             for (int c = 0; c < 3; c++)
@@ -1861,13 +1896,27 @@ struct Lighting::Data : Kept {
                     steps[c] = uint8_t(pickShadow(*pick.shape, pick.level, scale, c)), drawnBy += pick.shape->levels[steps[c]].count;
             const bool wait = hiding && !blades && drawnBy >= worth;
             if (wait)
-                shades.push_back({i, pick.model, {steps[0], steps[1], steps[2]}, by}), testable += drawnBy;
+                part.shades.push_back({i, pick.model, {steps[0], steps[1], steps[2]}, by}), part.testable += drawnBy;
             for (int c = 0; c < 3 && !wait; c++)
                 if (by >> (1 + c) & 1)
-                    casters[c][{pick.model, steps[c], nullptr, holesOf(o.material)}].push_back(instance(poses[i].m, o.material));
+                    file(part.casters[c], {pick.model, steps[c], nullptr, holesOf(o.material)}, i);
             for (size_t k = 0; k < lampVP.size(); k++)
                 if (by >> (4 + k) & 1)
-                    lampCasters[k][{pick.model, pick.level, nullptr, holesOf(o.material)}].push_back(instance(poses[i].m, o.material));
+                    file(part.lampCasters[k], {pick.model, pick.level, nullptr, holesOf(o.material)}, i);
+        };
+        std::vector<Part> parts((poses.size() + partOf - 1) / partOf);
+        eachAtOnce(parts.size(), [&](size_t k) {
+            parts[k].lampCasters.resize(lampVP.size());
+            for (size_t i = k * partOf; i < std::min(poses.size(), (k + 1) * partOf); i++)
+                find(i, parts[k]);
+        });
+        float lowest = INFINITY;
+        size_t testable = 0;
+        std::vector<Wall> walls;
+        for (auto& p : parts) {
+            auto join = [](auto& all, auto& some) { all.insert(all.end(), some.begin(), some.end()); };
+            join(others, p.others), join(ownCasters, p.ownCasters), join(water, p.water), join(decals, p.decals), join(mists, p.mists), join(glass, p.glass), join(panes, p.panes), join(walls, p.walls);
+            lowest = std::min(lowest, p.lowest), testable += p.testable;
         }
         for (auto& [i, ground] : grounds)
             if (visible[i])
@@ -1903,44 +1952,86 @@ struct Lighting::Data : Kept {
                 } else if (!bounds.contains(level.objects[i].model))
                     lowest = -INFINITY; // It still loads.
             }
-        for (auto& s : shades) {
-            auto& o = level.objects[s.object];
-            auto& box = bounds.at(*s.model);
-            const auto center = bx::mul(bx::Vec3{box.center[0], box.center[1], box.center[2]}, poses[s.object].m);
-            const bool gone = shadowHidden(center, radiusOf(box, poses[s.object]), sun, lowest, receivers[s.by & 8 ? 2 : s.by & 4 ? 1 : 0].padding);
-            counted.shadows += gone;
-            for (int c = 0; c < 3 && !gone; c++)
-                if (s.by >> (1 + c) & 1)
-                    casters[c][{s.model, s.level[c], nullptr, holesOf(o.material)}].push_back(instance(poses[s.object].m, o.material));
-        }
-        // The coverage grid is complete. Test read-only bounds in parallel, then
-        // submit in the original order, including coplanar and fading surfaces.
-        if (!occlusion.empty())
-            inParts(inView.size(), [&](size_t from, size_t to) {
-                for (size_t i = from; i < to; i++) {
-                    auto& s = inView[i];
-                    s.hidden = s.box && hides(*s.box, poses[s.object]);
+        // The coverage grid is complete, and only read from here.
+        eachAtOnce(parts.size(), [&](size_t k) {
+            auto& p = parts[k];
+            for (auto& s : p.inView)
+                if (s.box && !occlusion.empty() && hides(*s.box, poses[s.object]))
+                    p.counted.culled++, p.counted.hidden++;
+                else {
+                    for (auto& c : {s.picked.main, s.picked.other})
+                        if (!c.none)
+                            file(p.seen, lookOf(c, level.objects[s.object].material), s.object, c.fade);
+                    p.twice += !s.picked.main.none && !s.picked.other.none;
                 }
-            });
-        for (auto& s : inView)
-            if (s.hidden)
-                counted.culled++, counted.hidden++;
-            else {
-                auto& m = level.objects[s.object].material;
-                auto one = instance(poses[s.object].m, m);
-                if (m.roots > 0) { // Plants have their foot here already.
-                    auto& b = bounds.at(level.objects[s.object].model);
-                    auto& p = poses[s.object].m;
-                    one.matrix[11] = p[1] * b.center[0] + p[5] * b.center[1] + p[9] * b.center[2] + p[13] - std::abs(p[1]) * b.extent[0] - std::abs(p[5]) * b.extent[1] - std::abs(p[9]) * b.extent[2];
+        });
+        // The order of the objects stays, as it decides between surfaces with the same depth.
+        struct Fill {
+            std::vector<Instance>* to;
+            size_t at;
+            const std::vector<Copy>* from;
+            bool view;
+        };
+        std::vector<Fill> fills;
+        size_t copied = 0;
+        auto join = [&](Batches& all, auto some, bool view) {
+            std::map<Look, size_t> sizes;
+            for (auto& p : parts)
+                for (auto& [look, copies] : some(p))
+                    sizes[look] += copies.size();
+            for (auto& [look, size] : sizes)
+                room(all[look], size);
+            for (auto& p : parts)
+                for (auto& [look, copies] : some(p)) {
+                    auto& to = all.at(look);
+                    fills.push_back({&to, to.size(), &copies, view});
+                    to.resize(to.size() + copies.size()), copied += copies.size();
                 }
-                queue(s.picked.main, m, one), queue(s.picked.other, m, one);
-                twice += !s.picked.main.none && !s.picked.other.none;
+        };
+        join(seen, [](Part& p) -> auto& { return p.seen; }, true);
+        for (size_t c = 0; c < 3; c++)
+            join(casters[c], [c](Part& p) -> auto& { return p.casters[c]; }, false);
+        for (size_t k = 0; k < lampCasters.size(); k++)
+            join(lampCasters[k], [k](Part& p) -> auto& { return p.lampCasters[k]; }, false);
+        auto fill = [&](size_t k) {
+            auto& f = fills[k];
+            auto* to = f.to->data() + f.at;
+            for (auto& c : *f.from) {
+                auto& o = level.objects[c.object];
+                auto& p = poses[c.object].m;
+                *to = instance(p, o.material);
+                if (f.view)
+                    to->matrix[3] = c.fade;
+                if (f.view && o.material.roots > 0) { // Plants have their foot here already.
+                    auto& b = bounds.at(o.model);
+                    to->matrix[11] = p[1] * b.center[0] + p[5] * b.center[1] + p[9] * b.center[2] + p[13] - std::abs(p[1]) * b.extent[0] - std::abs(p[5]) * b.extent[1] - std::abs(p[9]) * b.extent[2];
+                }
+                to++;
             }
+        };
+        if (copied > partOf)
+            eachAtOnce(fills.size(), fill);
+        else
+            for (size_t k = 0; k < fills.size(); k++)
+                fill(k);
+        for (auto& p : parts) {
+            counted.queued += p.counted.queued, counted.culled += p.counted.culled, counted.hidden += p.counted.hidden, twice += p.twice;
+            for (auto& s : p.shades) {
+                auto& o = level.objects[s.object];
+                auto& box = bounds.at(*s.model);
+                const auto center = bx::mul(bx::Vec3{box.center[0], box.center[1], box.center[2]}, poses[s.object].m);
+                const bool gone = shadowHidden(center, radiusOf(box, poses[s.object]), sun, lowest, receivers[s.by & 8 ? 2 : s.by & 4 ? 1 : 0].padding);
+                counted.shadows += gone;
+                for (int c = 0; c < 3 && !gone; c++)
+                    if (s.by >> (1 + c) & 1)
+                        casters[c][{s.model, s.level[c], nullptr, holesOf(o.material)}].push_back(instance(poses[s.object].m, o.material));
+            }
+        }
         shown = visible;
         for (auto& [i, ground] : grounds)
             if (visible[i] && !ground.roots.empty())
                 gatherPlants(level, poses, i, ground, lowest, vec(cam.eye), camera, suns, receivers, choose, pickShadow, sharpest, {perMeter, float(height), cam.nearPlane, texel[0], texel[1], texel[2]}, far);
-        return wanted;
+        return wanted < SIZE_MAX ? std::optional(wanted.load()) : std::nullopt;
     }
     static Look lookOf(const Choice& c, const Material& m) { return {c.model, c.level, c.flat, &m, !c.flat && c.fade != 0 && m.graph.empty()}; }
     void queue(const Choice& c, const Material& m, Instance one) {
@@ -1949,13 +2040,6 @@ struct Lighting::Data : Kept {
             return;
         seen[lookOf(c, m)].push_back(one);
     }
-    struct Wall { // A large solid object in view, for what it hides.
-        float size, distance;
-        size_t object;
-        const std::vector<LitVertex>* mesh; // Or none, and the boxes in it.
-        const std::vector<DetailedMesh::Box>* solid = nullptr;
-        float smaller = 0; // How much of each box may be missing.
-    };
     static constexpr uint32_t worth = 3 * 500; // Vertices for general mesh, terrain and shadow queries.
     bool hides(const Bounds& b, const Matrix& pose) const { return occlusion.hides({b.center[0], b.center[1], b.center[2]}, {b.extent[0], b.extent[1], b.extent[2]}, pose); }
     static bool holds(const Bounds& b, const Matrix& pose, bx::Vec3 at) {
@@ -2944,8 +3028,11 @@ struct Lighting::Data : Kept {
     void want(const std::string& key, float pixels, float uv) {
         if (key.empty())
             return;
-        if (auto s = sized.find(key); s != sized.end())
-            s->second.wanted = std::max(s->second.wanted, uv > 0 ? pixels / uv : 1e9f);
+        if (auto s = sized.find(key); s != sized.end()) {
+            const float now = uv > 0 ? pixels / uv : 1e9f;
+            std::atomic_ref most(s->second.wanted); // Of several threads, see gather().
+            for (float old = most.load(std::memory_order_relaxed); old < now && !most.compare_exchange_weak(old, now, std::memory_order_relaxed);) {}
+        }
     }
     void want(const Material& m, float pixels, float uv) {
         for (auto* key : {&m.texture, &m.surface, &m.normal, &m.occlusion, &m.emission})

@@ -3,6 +3,21 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2026-12-29 (188) — Several threads look through the objects of a level
+
+- `gather()` went through all objects on one thread. Now it does so in parts of 2,048 objects (`Part`), each with its own lists, and joins them in the order of the objects. The order decides between surfaces with the same depth. A level with fewer objects has one part, and works as before.
+- The memory of the batches goes to the next picture (`spare`).
+- Frame time at 1920 x 1080, Direct3D 11, i5-13400F, medians, the mean of the runs:
+
+| Scene | Before | After |
+| --- | ---: | ---: |
+| 25,600 boxes | 7.06 ms (142 FPS) | 4.24 ms (236 FPS) |
+| The same behind a wall | 7.00 ms (143 FPS) | 4.18 ms (239 FPS) |
+
+- No change in Forest and in a crowd of 400, where the graphics card is the limit.
+- Check: `manyParts()` in `gpu.cpp` compares a small scene with the same scene among 18,000 objects. It fails when the parts are joined in another order. The pictures of boxes, wall, Forest, crowd and Canopy are the same as before, byte for byte. All 16 test programs pass.
+- Left: the boxes all have one mesh and one material. A level with thousands of different materials was not measured. The shadows of large meshes that can be behind a wall (`shades`) and the plants of a field are still on one thread. The processor is still the limit for the boxes.
+
 ## 2026-12-29 (187) — A forest is faster, most of all with low graphics
 
 - **The depth prepass stays when ambient occlusion is off.** It was a part of AO, so a player who chose "Off" got full lighting on all hidden leaves, and a lower FPS. The AO passes themselves are still left out.

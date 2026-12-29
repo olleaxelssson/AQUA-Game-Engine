@@ -12,7 +12,9 @@ Measured 2026-12-29 on commit `5c3902b`. No engine code is changed. All prototyp
 - Item 2 is now measured on all four APIs: −14 to −16 % at eye height, but about −4 % on OpenGL.
 - In the color pass, the place of the early `discard` changes the time by up to .7 ms (Direct3D 11, 60 m).
 
-The rest of this report describes the engine **before** the change.
+**Item 3 is in the engine since 2026-12-29** (log entry 188), both steps at once. 25,600 boxes went from 142 to 236 FPS, or −2.8 ms, where the estimate was 4.0–4.4 ms for a frame. Its "Later" part, instance data that stays on the card, is not built.
+
+The rest of this report describes the engine **before** these changes.
 
 ## 1. Conclusions
 
