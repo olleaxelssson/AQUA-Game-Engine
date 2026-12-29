@@ -123,8 +123,8 @@ struct Receivers {
         // Three texels cover the shadow filter footprint and rounding.
         padding = 6.f / (resolution * bx::length({vp.m[0], vp.m[4], vp.m[8]}));
     }
-    bool reaches(bx::Vec3 center, float radius) const {
-        float enter = 0, leave = INFINITY;
+    bool reaches(bx::Vec3 center, float radius, float leave = INFINITY) const { // leave: how far the shadow goes at most.
+        float enter = 0;
         for (int i = 0; i < 6; ++i) {
             auto& p = slice.side[i];
             float gap = bx::dot(center, {p[0], p[1], p[2]}) + p[3] + radius + padding;
@@ -227,6 +227,13 @@ float largestScale(const Matrix& m) {
 float radiusOf(const Bounds& b, const Matrix& m) {
     const bx::Vec3 x = bx::mul(bx::Vec3{m.m[0], m.m[1], m.m[2]}, b.extent[0]), y = bx::mul(bx::Vec3{m.m[4], m.m[5], m.m[6]}, b.extent[1]), z = bx::mul(bx::Vec3{m.m[8], m.m[9], m.m[10]}, b.extent[2]);
     return std::sqrt(bx::dot(x, x) + bx::dot(y, y) + bx::dot(z, z) + 2 * (std::abs(bx::dot(x, y)) + std::abs(bx::dot(y, z)) + std::abs(bx::dot(z, x))));
+}
+// The lowest point of a placed box.
+float bottomOf(const Bounds& b, const Matrix& m) {
+    float y = m.m[13];
+    for (int k = 0; k < 3; k++)
+        y += m.m[4 * k + 1] * b.center[k] - std::abs(m.m[4 * k + 1]) * b.extent[k];
+    return y;
 }
 } // namespace
 namespace {
@@ -454,6 +461,61 @@ struct Lighting::Data : Kept {
     bgfx::FrameBufferHandle shadow = BGFX_INVALID_HANDLE; // Atlas of three cascades side by side.
     Matrix cascadeVP[3];
     float splits[3]{};
+    // The far shadow map of the sun stays for a second picture, see Lighting::reuseFarSun.
+    struct FarSun {
+        Matrix vp;
+        Receivers slice; // What its casters were found for.
+        float margin;    // Meters around that.
+        bx::Vec3 sun;
+        uint64_t uploads;
+        float lowest = -INFINITY; // Below this there is nothing that a shadow can fall on.
+    };
+    std::optional<FarSun> farDrawn, farNext;
+    std::vector<Matrix> farPoses; // Of its things.
+    bool reuseFar = false, keepFar = false; // In this picture.
+    // Whether the last far map still has all that this view shows of it. A turn soon needs casters that were left out.
+    bool farCovers(const Level& level, std::span<const Matrix> poses, const Camera& cam, float aspect) const {
+        if (!reuseFar || !farDrawn || farDrawn->uploads != uploads || farPoses.size() != poses.size() || !level.shadows || current || reuseSun || cam.ortho > 0)
+            return false;
+        if (bx::length(bx::sub(bx::normalize(vec(level.sun)), farDrawn->sun)) > .002f)
+            return false;
+        const auto ahead = bx::normalize(bx::sub(vec(cam.target), vec(cam.eye))), right = bx::normalize(bx::cross(vec(cam.up), ahead)), up = bx::cross(ahead, right);
+        const float tall = std::tan(bx::toRad(cam.fov) / 2);
+        for (int i = 0; i < 8; i++) {
+            const float away = i & 4 ? splits[2] * .98f : splits[1] * .9f; // From 0.9 on, the shadow goes over into light.
+            const auto at = bx::add(vec(cam.eye), bx::mul(bx::add(ahead, bx::add(bx::mul(right, i & 1 ? tall * aspect : -tall * aspect), bx::mul(up, i & 2 ? tall : -tall))), away));
+            for (auto& s : farDrawn->slice.slice.side)
+                if (s[0] * at.x + s[1] * at.y + s[2] * at.z + s[3] < -farDrawn->margin)
+                    return false;
+            const auto p = bx::mul(at, farDrawn->vp.m);
+            if (std::max(std::abs(p.x), std::abs(p.y)) > 1 - 6.f / resolution)
+                return false;
+        }
+        // A shadow that moves would jump in every second picture. Less than half a texel does not show.
+        const auto& vp = farDrawn->vp.m;
+        const float half = 1 / (resolution * bx::length({vp[0], vp[4], vp[8]}));
+        std::atomic<bool> still = true;
+        inParts(poses.size(), [&](size_t from, size_t to) {
+            for (size_t i = from; i < to && still; i++) {
+                auto& o = level.objects[i];
+                const bool shapes = o.cast && (moves(o.model) || worn.contains(i));
+                if (!o.visible || !o.cast || (!shapes && !std::memcmp(&poses[i], &farPoses[i], sizeof(Matrix))))
+                    continue;
+                const auto b = bounds.find(o.model);
+                if (b == bounds.end())
+                    continue;
+                const float *now = poses[i].m, *old = farPoses[i].m, *c = b->second.center, *e = b->second.extent;
+                const bx::Vec3 middle{c[0], c[1], c[2]}, at = bx::mul(middle, now);
+                float moved = bx::length(bx::sub(at, bx::mul(middle, old)));
+                for (int k = 0; k < 3; k++)
+                    moved += e[k] * bx::length({now[4 * k] - old[4 * k], now[4 * k + 1] - old[4 * k + 1], now[4 * k + 2] - old[4 * k + 2]});
+                const float round = radiusOf(b->second, poses[i]) + moved;
+                if ((shapes || moved > half) && farDrawn->slice.reaches(at, round, std::max(0.f, at.y + round - farDrawn->lowest) / std::max(farDrawn->sun.y, .001f)))
+                    still = false;
+            }
+        });
+        return still;
+    }
     View show = View::Shaded; // Set by show().
     View view = View::Shaded; // Of the frame being rendered. draw() is always shaded.
     bgfx::IndexBufferHandle edges = BGFX_INVALID_HANDLE; // Triangle list to line list, shared by all meshes.
@@ -1618,6 +1680,8 @@ struct Lighting::Data : Kept {
             });
         }
         cascades(level, cam, float(width) / height, homogeneous, std::min(top, 5000.f), cascadeVP, splits);
+        if (keepFar = far && farCovers(level, poses, cam, float(width) / height); keepFar)
+            cascadeVP[2] = farDrawn->vp, farDrawn.reset(); // The next picture draws it again.
         Matrix view, proj, cameraVP;
         bx::mtxLookAt(view.m, vec(cam.eye), vec(cam.target), vec(cam.up));
         lens(proj.m, cam, float(width) / height, homogeneous);
@@ -1634,6 +1698,13 @@ struct Lighting::Data : Kept {
         Receivers receivers[3] = {{camera, cam, sun, cam.nearPlane, splits[0], cascadeVP[0]},
                                   {camera, cam, sun, splits[0] * .9f, splits[1], cascadeVP[1]},
                                   {camera, cam, sun, splits[1] * .9f, splits[2], cascadeVP[2]}};
+        if (!keepFar) {
+            const float margin = reuseFar ? splits[2] * .04f : 0;
+            farNext.reset();
+            if (reuseFar && far && level.shadows)
+                farNext = {cascadeVP[2], receivers[2], margin, sun, uploads}, farPoses.assign(poses.begin(), poses.end());
+            receivers[2].padding += margin;
+        }
         auto coarser = [&](const auto& s, int n, float allowed) { // Error in the mesh's own units.
             while (detail > 0 && n + 1u < s.levels.size() && s.levels[n + 1].error <= allowed)
                 n++;
@@ -1729,7 +1800,7 @@ struct Lighting::Data : Kept {
         // Who sees it: bit 0 the camera, 1 to 3 the cascades of the sun, and the lamps from bit 4.
         auto seers = [&](const Object& o, const Bounds& box, const Matrix& pose, bx::Vec3 center, float round) {
             uint32_t out = camera.sees(center, round) && !outside(box, pose, cameraVP, homogeneous); // The sphere is a quick first check.
-            for (int c = 0; c < 3 && level.shadows && o.cast; c++)
+            for (int c = 0; c < 3 - keepFar && level.shadows && o.cast; c++)
                 out |= uint32_t(suns[c].sees(center, round) && receivers[c].reaches(center, round) && !outside(box, pose, cascadeVP[c], homogeneous)) << (1 + c);
             static_assert(lampMaps <= 28);
             for (size_t k = 0; k < lampVP.size() && o.cast; k++)
@@ -1777,12 +1848,12 @@ struct Lighting::Data : Kept {
                 want(o.material, sharpest(shape.radius * known.scale, distance) * known.scale, shape.uv); // The camera can turn fast.
                 details[i].size = 2 * shape.radius * known.scale * perMeter / (height * std::max(distance, cam.nearPlane));
                 part.counted.queued++, part.counted.culled++;
-                part.lowest = std::min(part.lowest, known.center.y - known.round);
+                part.lowest = std::min(part.lowest, bottomOf(bounds.at(o.model), poses[i]));
                 return;
             }
             if (here && !o.terrain)
                 if (auto b = bounds.find(o.model); known.plain || b != bounds.end())
-                    part.lowest = std::min(part.lowest, known.plain ? known.center.y - known.round : bx::mul(bx::Vec3{b->second.center[0], b->second.center[1], b->second.center[2]}, poses[i].m).y - radiusOf(b->second, poses[i]));
+                    part.lowest = std::min(part.lowest, known.plain ? bottomOf(b->second, poses[i]) : bx::mul(bx::Vec3{b->second.center[0], b->second.center[1], b->second.center[2]}, poses[i].m).y - radiusOf(b->second, poses[i]));
             auto s = known.plain ? known.shape : shapes.find(o.model);
             const bool lies = here && !o.components.empty() && far && cam.ortho <= 0; // Else its box shows.
             auto *pool = lies ? findComponent(o, "Water") : nullptr, *mark = lies ? findComponent(o, "Decal") : nullptr;
@@ -1939,7 +2010,7 @@ struct Lighting::Data : Kept {
         for (auto& [i, ground] : grounds)
             if (visible[i])
                 for (auto& p : ground.parts)
-                    lowest = std::min(lowest, bx::mul(bx::Vec3{p.bounds.center[0], p.bounds.center[1], p.bounds.center[2]}, poses[i].m).y - radiusOf(p.bounds, poses[i]));
+                    lowest = std::min(lowest, bottomOf(p.bounds, poses[i]));
         for (size_t i : others)
             if (!level.objects[i].terrain) {
                 auto reach = [&](const Bounds& b, const Matrix& m) { lowest = std::min(lowest, bx::mul(bx::Vec3{b.center[0], b.center[1], b.center[2]}, m.m).y - radiusOf(b, m)); };
@@ -1952,6 +2023,8 @@ struct Lighting::Data : Kept {
                 } else if (!bounds.contains(level.objects[i].model))
                     lowest = -INFINITY; // It still loads.
             }
+        if (farNext && std::isfinite(lowest))
+            farNext->lowest = lowest;
         // The coverage grid is complete, and only read from here.
         eachAtOnce(parts.size(), [&](size_t k) {
             auto& p = parts[k];
@@ -2367,7 +2440,7 @@ struct Lighting::Data : Kept {
             const Matrix still = Transform{}.matrix();
             const bool inView = camera.sees(middle, radius) && !occlusion.hides({middle.x, middle.y, middle.z}, {radius, radius, radius}, still);
             bool inSun[3]{}, casts = false;
-            for (int c = 0; c < 3; c++)
+            for (int c = 0; c < 3 - keepFar; c++)
                 casts |= inSun[c] = level.shadows && suns[c].sees(middle, radius);
             if (casts && !inView && shadowHidden(middle, radius, bx::normalize(vec(level.sun)), lowest, receivers[2].padding))
                 casts = inSun[0] = inSun[1] = inSun[2] = false;
@@ -3158,6 +3231,7 @@ struct Lighting::Data : Kept {
         if (which == current)
             return;
         invalidate();
+        farDrawn.reset();
         std::swap(kepts[current], static_cast<Kept&>(*this)); // Nothing is there yet, or an empty one.
         if (auto it = kepts.find(which); it != kepts.end())
             std::swap(it->second, static_cast<Kept&>(*this)), kepts.erase(it);
@@ -3951,6 +4025,7 @@ void Lighting::reusePlants(bool enabled) {
         data->invalidate();
     data->reusePlants = enabled;
 }
+void Lighting::reuseFarSun(bool enabled) { data->reuseFar = enabled; }
 void Lighting::reuseSun(bool enabled) {
     if (enabled != data->reuseSun)
         data->invalidate();
@@ -4182,7 +4257,12 @@ uint32_t Lighting::drawShadows(const Level& level, std::span<const Matrix> poses
             return 0;
         }
     }
-    for (uint16_t c = 0; c < 3; c++) {
+    const auto maps = uint16_t(d.keepFar ? 2 : 3);
+    if (d.keepFar)
+        bgfx::setViewClear(uint16_t(first + 2), BGFX_CLEAR_NONE);
+    else
+        d.farDrawn = d.farNext;
+    for (uint16_t c = 0; c < maps; c++) {
         auto view = uint16_t(first + c);
         bgfx::setViewName(view, c == 0 ? "Sun cascade 0" : c == 1 ? "Sun cascade 1" : "Sun cascade 2");
         bgfx::setViewRect(view, uint16_t(c * resolution), 0, resolution, resolution);
@@ -4193,7 +4273,7 @@ uint32_t Lighting::drawShadows(const Level& level, std::span<const Matrix> poses
         bgfx::touch(view);
     }
     if (level.shadows)
-        for (uint16_t c = 0; c < 3; c++)
+        for (uint16_t c = 0; c < maps; c++)
             draws += drawCasters(level, poses, uint16_t(first + c), c);
     return draws;
 }
@@ -5202,7 +5282,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
     return stats;
 }
 void Lighting::choose(size_t which) { data->choose(which); }
-void Lighting::cut() { data->invalidate(), data->pastVP.reset(), data->pastKept = false, data->pastPoses.clear(); }
+void Lighting::cut() { data->invalidate(), data->farDrawn.reset(), data->pastVP.reset(), data->pastKept = false, data->pastPoses.clear(); }
 float balance(PostSettings& look, Color seen) {
     if (!(std::min({seen.r, seen.g, seen.b}) >= 0 && std::max({seen.r, seen.g, seen.b}) >= .02f))
         throw std::invalid_argument("Give the color of something white or grey that is not black");

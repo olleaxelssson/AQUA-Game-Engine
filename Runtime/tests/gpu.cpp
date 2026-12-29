@@ -134,7 +134,7 @@ struct Tests { // The parts share one renderer, because starting it is slow.
     }
     void firstRenderer(), shadowCasters(), crystal(), beaconMaps(), lampShadows(), beams(), plantShadows(), grading(), water(), flatLamp();
     void weather(), clouds(), deepClouds(), cloudsInMirror(), particles(), frameGraph(), culling(), wall(), hills(), character(), faces(), shadowEnd(), shadowEdges(), towerShadow(), corners(), mirror();
-    void voxels(), showroom(), graphics(), materials(), manyParts(), surfaces(), bounces(), manyLamps(), rebuilt(), cardParticles(), steady(), cleanBlur();
+    void voxels(), showroom(), graphics(), materials(), manyParts(), farSun(), surfaces(), bounces(), manyLamps(), rebuilt(), cardParticles(), steady(), cleanBlur();
     void contactShadows(), twoFaces(), shinyFloor(), mist(), sight(), glass(), shadedSmoke(), redLight(), drawing(), fringes(), whites(), splitColors(), fogStart(), oldScreens(), underwater(), plants(), cutOut(), fur();
     void loading(), terrain(), largeLand(), layers(), sharpness(), outline();
 };
@@ -1251,6 +1251,45 @@ void Tests::manyParts() {
     }
     light.air({});
 }
+// A game draws the far shadows in every second picture, but in each one when the view or a thing there changes.
+void Tests::farSun() {
+    begin(3, .2f);
+    stage.sun = {.4f, .5f, -.3f}, look = {.eye = {0, 12, -10}, .target = {0, 0, 50}, .farPlane = 300};
+    put({0, -.5f, 0}, {400, 1, 400}, 0xffffff);
+    for (int k = 0; k < 60; k++)
+        put({float(k % 10) * 12 - 54, 2, float(k / 10) * 14 - 20}, {2, 4, 2}, 0xffffff);
+    const size_t moving = stage.objects.size() - 5; // 50 m away.
+    put({6, 5, -7}, {.5f, .5f, .5f}, 0xffffff);
+    auto right = [&] { // As if each picture had its own.
+        light.reuseFarSun(false);
+        return newShot();
+    };
+    auto test = [&](const char* what, auto change, bool kept, int most) {
+        light.reuseFarSun(false), newShot(), light.reuseFarSun(true);
+        light.cut(), shot();
+        const auto all = stats.draws;
+        change();
+        const auto second = newShot();
+        const bool less = stats.draws < all;
+        const auto third = newShot();
+        const auto good = right();
+        const int late = other(second, good);
+        print("far shadows:", what, "draws", all, "kept", less, "values that differ", late, "and then", other(third, good));
+        CHECK(less == kept && late <= most && other(third, good) == 0);
+    };
+    test("still", [] {}, true, 0);
+    test("a thing moves", [&] { stage.objects[moving].transform.position.x += .1f; }, false, 0);
+    test("a thing turns", [&] { stage.objects[moving].transform.rotation.y += .3f; }, false, 0);
+    test("a thing hardly moves", [&] { stage.objects[moving].transform.position.x += .005f; }, true, 60);
+    test("a thing near the camera moves", [&] { stage.objects.back().transform.position.x += .5f; }, true, 0);
+    test("the view goes on", [&] { look.eye.z += .1f, look.target.z += .1f; }, true, 60);
+    test("the view turns", [&] { look.target.x += 60; }, false, 0);
+    look.target.x -= 60;
+    test("the sun moves", [&] { stage.sun.x += .1f; }, false, 0);
+    test("cut", [&] { light.cut(); }, false, 0);
+    test("a new thing", [&] { put({10, 2, 60}, {2, 4, 2}, 0xffffff); }, false, 0);
+    light.reuseFarSun(false);
+}
 // Surfaces that somebody made look the same as a material with the same values.
 void Tests::surfaces() {
     const auto simple = (folder / "simple.surface").string(), full = (folder / "full.surface").string();
@@ -2268,7 +2307,7 @@ int main(int argc, char** argv) {
         Tests tests(argv[2], argv[3]);
         for (auto part : {&Tests::firstRenderer, &Tests::shadowCasters, &Tests::crystal, &Tests::beaconMaps, &Tests::lampShadows, &Tests::beams, &Tests::plantShadows, &Tests::grading, &Tests::water, &Tests::flatLamp,
                           &Tests::weather, &Tests::clouds, &Tests::deepClouds, &Tests::cloudsInMirror, &Tests::particles, &Tests::frameGraph, &Tests::culling, &Tests::wall, &Tests::hills, &Tests::character, &Tests::faces, &Tests::shadowEnd, &Tests::shadowEdges, &Tests::towerShadow, &Tests::corners,
-                          &Tests::mirror, &Tests::voxels, &Tests::graphics, &Tests::materials, &Tests::manyParts, &Tests::surfaces, &Tests::bounces, &Tests::manyLamps, &Tests::rebuilt, &Tests::cardParticles, &Tests::steady, &Tests::cleanBlur,
+                          &Tests::mirror, &Tests::voxels, &Tests::graphics, &Tests::materials, &Tests::manyParts, &Tests::farSun, &Tests::surfaces, &Tests::bounces, &Tests::manyLamps, &Tests::rebuilt, &Tests::cardParticles, &Tests::steady, &Tests::cleanBlur,
                           &Tests::contactShadows, &Tests::twoFaces, &Tests::shinyFloor, &Tests::mist, &Tests::sight, &Tests::glass, &Tests::shadedSmoke, &Tests::redLight, &Tests::drawing, &Tests::fringes, &Tests::whites, &Tests::splitColors, &Tests::fogStart, &Tests::oldScreens, &Tests::underwater, &Tests::plants,
                           &Tests::cutOut, &Tests::fur, &Tests::loading, &Tests::terrain, &Tests::largeLand, &Tests::layers, &Tests::sharpness, &Tests::outline})
             (tests.*part)();

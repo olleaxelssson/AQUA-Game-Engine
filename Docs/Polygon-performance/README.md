@@ -14,6 +14,8 @@ Measured 2026-12-29 on commit `5c3902b`. No engine code is changed. All prototyp
 
 **Item 3 is in the engine since 2026-12-29** (log entry 188), both steps at once. 25,600 boxes went from 142 to 236 FPS, or −2.8 ms, where the estimate was 4.0–4.4 ms for a frame. Its "Later" part, instance data that stays on the card, is not built.
 
+**Item 4 is in the engine since 2026-12-29** (log entry 189), for games that run: −3 to −6 % GPU time in forests at eye height, as measured before. The report did not say that the "far" map starts at only 15 m, so a late shadow of a moving thing would show. The engine now draws the map in each frame when something moves there or when the view turns fast.
+
 The rest of this report describes the engine **before** these changes.
 
 ## 1. Conclusions

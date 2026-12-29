@@ -544,6 +544,7 @@ class Player : public host::App {
         if (filming || !route.empty())
             graphics.size = 0;
         gpu->graphics(graphics);
+        gpu->reuseFarSun(!filming); // A film is exact.
         DEVMODEW screen{.dmSize = sizeof(DEVMODEW)};
         if (EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &screen))
             gpu->hold(std::clamp(float(screen.dmDisplayFrequency), 30.f, 360.f));
@@ -904,6 +905,8 @@ class Player : public host::App {
         parts.reset();
         physics.reset();
         level = std::move(next);
+        if (gpu)
+            gpu->cut();
         animations.emplace();
         physics.emplace(level);
         own = level.objects.size();

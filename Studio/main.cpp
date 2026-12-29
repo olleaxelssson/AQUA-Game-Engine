@@ -3579,6 +3579,7 @@ struct Studio : host::App {
         gpu->show(Lighting::View(renderView));
         gpu->detail(detailError);
         gpu->occlusion(occlusion);
+        gpu->reuseFarSun(sim && !paused);
         gpu->forceDetail(sim || shownDetail < 0 ? std::nullopt : std::optional{std::pair{size_t(selected), shownDetail}});
         std::vector<size_t> marked; // The selection, with what is below it.
         if (!sim && showOutline && !cutNow)

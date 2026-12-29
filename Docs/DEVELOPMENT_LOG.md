@@ -3,6 +3,17 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2026-12-29 (189) — Far shadows of the sun in every second picture
+
+- `Lighting::reuseFarSun`: the third shadow map of the sun stays for a second picture. Its things are then not searched either. The player uses it, but not for films, and Studio only while a level plays. In the editor, each picture has its own shadows.
+- The map is drawn again at once when the view needs more than the map has (at 60 FPS: a turn faster than somewhere between 60 and 120 degrees per second), when the sun or the list of things changes, after `cut()`, and when a thing moves whose shadow can fall there. With the usual 60 m of shadows, this map starts 15 m from the camera, so a late shadow of a runner would be seen to jump. Less than half a texel (4 cm) does not count.
+- A character or another mesh that changes its shape, and whose shadow can fall there, also stops it. A level with many people in the distance gains nothing.
+- The lowest point where a shadow can fall comes from the box of a solid thing, not from the ball around it. A wide floor gave a point far below it.
+- GPU time at 1920 x 1080, Direct3D 11, RTX 3050, still camera: Forest at eye height −3.4 % (−0.20 ms), with Low −6.1 %, Canopy −3.9 %, Forest from 60 m −1.3 %. The boxes (188) did not change beyond the noise. Single slow frames are not faster.
+- Check: `farSun()` in `gpu.cpp` has ten cases, each compared with a picture that has its own shadows. A camera that walks at 5 m/s and turns through Forest and Canopy: at most 0.002 % of the pixels change visibly. A box that runs 2 to 8 m before the camera there does not stop the saving, and one 20 m away does.
+- All 16 test programs pass, and `TestExport`, `TestLevels` and `TestDeveloper`. `core` failed once at a time limit for sounds (`soundWays`) with three other tests beside it, and passed alone.
+- Left: in both levels, wind did not change the pictures of the comparison, so late shadows of leaves in strong wind were not seen. Only one graphics card was measured. No gain with more than one eye or monitor.
+
 ## 2026-12-29 (188) — Several threads look through the objects of a level
 
 - `gather()` went through all objects on one thread. Now it does so in parts of 2,048 objects (`Part`), each with its own lists, and joins them in the order of the objects. The order decides between surfaces with the same depth. A level with fewer objects has one part, and works as before.
