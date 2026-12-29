@@ -132,7 +132,7 @@ struct Tests { // The parts share one renderer, because starting it is slow.
         light.air({});
         return p;
     }
-    void firstRenderer(), shadowCasters(), crystal(), beaconMaps(), lampShadows(), beams(), plantShadows(), grading(), water(), flatLamp();
+    void firstRenderer(), dressed(), shadowCasters(), crystal(), beaconMaps(), lampShadows(), beams(), plantShadows(), grading(), water(), flatLamp();
     void weather(), clouds(), deepClouds(), cloudsInMirror(), particles(), frameGraph(), culling(), wall(), hills(), character(), faces(), shadowEnd(), shadowEdges(), towerShadow(), corners(), mirror();
     void voxels(), showroom(), graphics(), materials(), manyParts(), farSun(), surfaces(), bounces(), manyLamps(), rebuilt(), cardParticles(), steady(), cleanBlur();
     void contactShadows(), twoFaces(), shinyFloor(), mist(), sight(), glass(), shadedSmoke(), redLight(), drawing(), fringes(), whites(), splitColors(), fogStart(), oldScreens(), underwater(), plants(), cutOut(), fur();
@@ -179,6 +179,20 @@ void Tests::firstRenderer() {
     const int green = count([](auto* c) { return c[1] > 200 && c[0] < 80; }, p), red = count([](auto* c) { return c[0] > 110 && c[1] < 50; }, p);
     print(bgfx::getRendererName(bgfx::getRendererType()), "green", green, "red", red);
     CHECK(green > 300 && red > 300);
+}
+void Tests::dressed() { // Animations::dress changes the level for one picture only.
+    begin(1, 1);
+    for (float x : {-1.f, 0.f, 1.f})
+        put({x, 0, 0}, {1, 1, 1}, 0x808080u);
+    stage.objects[2].parent = 1; // The tint reaches it.
+    const Color was = stage.objects[1].material.color, red{1, 0, 0};
+    Animations animations;
+    auto worn = animations.dress(light, stage, {}, {0, 1}, {{1, {.color = red, .part = 1, .hole = {{}, 2}}}});
+    CHECK(worn.was.size() == 3 && !stage.objects[0].visible && !stage.objects[1].visible && stage.objects[2].visible && stage.hole.radius == 2);
+    CHECK(stage.objects[1].material.color.r == 1 && stage.objects[2].material.color.g == 0);
+    worn.undress(stage);
+    CHECK(stage.objects[0].visible && stage.objects[1].visible && stage.hole.radius == 0 && stage.objects[2].open == 0);
+    CHECK(stage.objects[1].material.color.r == was.r && stage.objects[2].material.color.g == was.g);
 }
 // A box above the camera can still shadow the floor ahead. Behind the camera it remains inside the atlas, but its shadow
 // misses every slice.
@@ -2305,7 +2319,7 @@ int main(int argc, char** argv) {
         return 1;
     return withGraphics(argv[1], [&] {
         Tests tests(argv[2], argv[3]);
-        for (auto part : {&Tests::firstRenderer, &Tests::shadowCasters, &Tests::crystal, &Tests::beaconMaps, &Tests::lampShadows, &Tests::beams, &Tests::plantShadows, &Tests::grading, &Tests::water, &Tests::flatLamp,
+        for (auto part : {&Tests::firstRenderer, &Tests::dressed, &Tests::shadowCasters, &Tests::crystal, &Tests::beaconMaps, &Tests::lampShadows, &Tests::beams, &Tests::plantShadows, &Tests::grading, &Tests::water, &Tests::flatLamp,
                           &Tests::weather, &Tests::clouds, &Tests::deepClouds, &Tests::cloudsInMirror, &Tests::particles, &Tests::frameGraph, &Tests::culling, &Tests::wall, &Tests::hills, &Tests::character, &Tests::faces, &Tests::shadowEnd, &Tests::shadowEdges, &Tests::towerShadow, &Tests::corners,
                           &Tests::mirror, &Tests::voxels, &Tests::graphics, &Tests::materials, &Tests::manyParts, &Tests::farSun, &Tests::surfaces, &Tests::bounces, &Tests::manyLamps, &Tests::rebuilt, &Tests::cardParticles, &Tests::steady, &Tests::cleanBlur,
                           &Tests::contactShadows, &Tests::twoFaces, &Tests::shinyFloor, &Tests::mist, &Tests::sight, &Tests::glass, &Tests::shadedSmoke, &Tests::redLight, &Tests::drawing, &Tests::fringes, &Tests::whites, &Tests::splitColors, &Tests::fogStart, &Tests::oldScreens, &Tests::underwater, &Tests::plants,

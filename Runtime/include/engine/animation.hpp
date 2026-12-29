@@ -167,6 +167,13 @@ class Animations {
     // Once each frame. The level to draw instead of this one: an object with a motion, and those below it, have their
     // mesh in that pose, and hidden objects are invisible. Nothing when there is no difference.
     // The GPU moves the vertices, and the CPU those of a mesh with more than Lighting::mostBones or mostShapes.
+    struct Worn { // What dress changed in the level.
+        std::vector<std::pair<size_t, Object>> was;
+        Level::Hole hole{};
+        void undress(Level& level);
+    };
+    // The same in the level itself, without a copy of all its objects. Undress it when the picture is made.
+    [[nodiscard]] Worn dress(Lighting& gpu, Level& level, const std::map<size_t, Motion>& motions, const std::set<size_t>& hidden = {}, const std::map<size_t, Components::Tint>& tints = {});
     std::optional<Level> shown(Lighting& gpu, const Level& level, const std::map<size_t, Motion>& motions, const std::set<size_t>& hidden = {}, const std::map<size_t, Components::Tint>& tints = {});
 };
 } // namespace engine

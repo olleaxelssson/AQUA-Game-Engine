@@ -3,6 +3,12 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2026-12-30 (193) — A character with clips does not copy the level
+
+- **Animations** has `dress`: it puts the poses, the tints and the hidden objects in the level itself, and `Worn::undress` puts back only the objects that changed. The Player uses it for each picture. Before, one character with clips copied all objects in each frame. `shown`, for Studio, still makes the copy.
+- The special case for hidden objects in the Player (entry 192) is gone, because `dress` does the same.
+- **Checks:** Saint-Barthelemy, 23,851 objects, 1920 x 1080, RTX 3050, on foot in the town, median of a frame with the character: 66.1 ms before, 57.3 ms after. All 16 test programs pass; `Tests::dressed` in `gpu.cpp` is new.
+
 ## 2026-12-29 (192) — Weather that changes by itself
 
 - **Climate**, a new component, plays the kinds of weather of a `.weather` file: limits, how long, what can follow, and which sound follows which quantity. See [Weather](Weather.md). `WeatherPlan` reads the file and `WeatherCycle` is the clock, without a level (`climate.hpp`).

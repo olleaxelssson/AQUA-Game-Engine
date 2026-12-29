@@ -992,11 +992,29 @@ Animations::~Animations() = default;
 std::optional<Level> Animations::shown(Lighting& gpu, const Level& level, const std::map<size_t, Motion>& motions, const std::set<size_t>& hidden, const std::map<size_t, Components::Tint>& tints) {
     if (motions.empty() && hidden.empty() && tints.empty())
         return {};
-    ENGINE_PROFILE("Animate");
     std::optional<Level> out = level;
-    auto& shown = *out;
+    static_cast<void>(dress(gpu, *out, motions, hidden, tints));
+    return out;
+}
+void Animations::Worn::undress(Level& level) {
+    for (auto& [i, o] : was)
+        level.objects[i] = std::move(o);
+    level.hole = hole;
+    was.clear();
+}
+Animations::Worn Animations::dress(Lighting& gpu, Level& shown, const std::map<size_t, Motion>& motions, const std::set<size_t>& hidden, const std::map<size_t, Components::Tint>& tints) {
+    Worn out{.was = {}, .hole = shown.hole};
+    if (motions.empty() && hidden.empty() && tints.empty())
+        return out;
+    ENGINE_PROFILE("Animate");
+    std::set<size_t> kept;
+    auto keep = [&](size_t i) { // Before its first change.
+        if (kept.insert(i).second)
+            out.was.emplace_back(i, shown.objects[i]);
+    };
     for (auto i : hidden)
-        shown.objects[i].visible = false;
+        if (shown.objects[i].visible)
+            keep(i), shown.objects[i].visible = false;
     if (!tints.empty())
         for (size_t i = 0; i < shown.objects.size(); i++) {
             auto& m = shown.objects[i].material;
@@ -1005,6 +1023,7 @@ std::optional<Level> Animations::shown(Lighting& gpu, const Level& level, const 
             float open = 0;
             for (int k = int(i); k >= 0; k = shown.objects[k].parent)
                 if (auto it = tints.find(size_t(k)); it != tints.end()) {
+                    keep(i);
                     auto& t = it->second;
                     if (t.paints && !std::exchange(painted, true))
                         m.color = mix(m.color, t.color, t.part), m.emissive = m.emissive + t.color * t.glow;
@@ -1078,7 +1097,7 @@ std::optional<Level> Animations::shown(Lighting& gpu, const Level& level, const 
                 gpu.setSkin(o.model, skin);
             gpu.poseMesh(key, o.model, skinBones(skin, pose->second.nodes), amounts);
         }
-        o.model = key;
+        keep(i), o.model = key;
         o.impostor = false;
     }
     if (loaded)

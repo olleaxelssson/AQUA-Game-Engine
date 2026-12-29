@@ -1943,18 +1943,11 @@ class Player : public host::App {
         if (ready)
             sounds->update(*parts, places, camera, paused);
         const auto& motions = filmsNow ? take.motions : parts->motions();
-        const bool hidesOnly = motions.empty() && parts->tints().empty(); // Then the level itself hides them for this picture: a copy of 24,000 objects takes 10 ms.
-        std::vector<size_t> unseen;
-        if (hidesOnly)
-            for (auto i : parts->hidden())
-                if (std::exchange(level.objects[i].visible, false))
-                    unseen.push_back(i);
-        auto shown = hidesOnly ? std::nullopt : animations->shown(*gpu, level, motions, parts->hidden(), parts->tints());
+        auto worn = animations->dress(*gpu, level, motions, parts->hidden(), parts->tints());
         if (const int now = filmsNow ? filmFrame.shot : parts->film() ? parts->film()->shot : -1; now != std::exchange(shotSeen, now))
             gpu->cut();
-        renderAll(*gpu, photo ? nullptr : &*parts, shown ? *shown : level, places, camera, uint16_t(width), uint16_t(height), look());
-        for (auto i : unseen)
-            level.objects[i].visible = true;
+        renderAll(*gpu, photo ? nullptr : &*parts, level, places, camera, uint16_t(width), uint16_t(height), look());
+        worn.undress(level);
         taken &= pointer.buttons[host::MouseButton::Left] != 0;
         auto forMenu = pointer;
         forMenu.buttons[host::MouseButton::Left] &= paused && !taken;
