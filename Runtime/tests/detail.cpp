@@ -249,6 +249,24 @@ struct Tests {
         print(file, s.stats.draws, "draws", s.stats.triangles, "triangles", s.stats.impostors, "impostors", middle(gpu), "ms GPU", middle(submit), "ms to submit");
         return s;
     }
+    // Leaves in impostors are as bright and about as crisp as those of meshes. The mixed normals and FXAA would change that.
+    void fromHigh() {
+        const Camera old = cam;
+        cam.eye = {0, 60, -90}, cam.target = {0, 0, 20};
+        light.plantLimit(10000);
+        const auto look = [&](bool pictures) {
+            const auto pixels = shoot(1, pictures, pictures ? "high-impostors" : "high-levels", 3).pixels;
+            double mean = 0, edges = 0;
+            for (size_t i = 0; i + 4 < pixels.size(); i++)
+                if (i % 4 != 3)
+                    mean += pixels[i], edges += std::abs(pixels[i] - pixels[i + 4]);
+            return std::pair{mean / (3. * W * H), edges / (3. * W * H)};
+        };
+        const auto mesh = look(false), flat = look(true);
+        print("from high: brightness", mesh.first, flat.first, "edges", mesh.second, flat.second);
+        CHECK(std::abs(flat.first / mesh.first - 1) < .02 && flat.second > .7 * mesh.second); // Vulkan shows all pictures a little softer.
+        cam = old, light.plantLimit(390);
+    }
     void compareModes() {
         full = shoot(0, true, "full"), levels = shoot(1, false, "levels"), flat = shoot(1, true, "impostors");
         const double a = differ(full, levels), b = differ(full, flat);
@@ -271,7 +289,13 @@ struct Tests {
         light.impostorOcclusion(true);
         CHECK(culled.stats.passes == reference.stats.passes + (waters() ? 0 : 1)); // Water needs the copy of the depth anyway.
         CHECK(culled.stats.triangles == reference.stats.triangles);
-        CHECK(culled.pixels == reference.pixels);
+        // The two shaders can round a few values differently. A lost pixel of a tree would change much more.
+        int other = 0, most = 0;
+        for (size_t i = 0; i < culled.pixels.size(); i++)
+            if (const int by = std::abs(culled.pixels[i] - reference.pixels[i]))
+                other++, most = std::max(most, by);
+        print("without the copy of the depth", other, "values differ, by at most", most);
+        CHECK(other < 20 && most <= 3);
     }
     void plantLimits(), grassAndWind(), textureSizes(), onCard(), plants(), newTextures(), fades(), above();
 };
@@ -785,7 +809,7 @@ int main(int argc, char** argv) {
             CHECK(std::ranges::any_of(t.forest.objects, [&](auto& o) { return o.model.ends_with("tree.glb#mesh0.0") && t.light.mesh(o.model); }));
             t.compareModes();
             CHECK(t.flat.stats.impostors > 0 && t.levels.stats.triangles < t.full.stats.triangles && t.flat.stats.triangles < t.levels.stats.triangles);
-            t.plantLimits(), t.grassAndWind(), t.textureSizes();
+            t.fromHigh(), t.plantLimits(), t.grassAndWind(), t.textureSizes();
             return;
         }
         const Level forest = syntheticForest();

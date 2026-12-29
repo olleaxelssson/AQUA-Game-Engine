@@ -3,6 +3,14 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2026-12-29 (185) — Crisper leaves in impostors, with the correct brightness
+
+- FXAA does half as much on impostors, whose pixels are smooth already. The alpha of the scene tells it where they are.
+- Impostors get less sun where leaves with different normals are mixed. From 60 m high, `Forest.level` was 4 % too bright, and now it is less than 1 %.
+- Cost: 0.1 ms of GPU time at 1920 x 1080, 2 %, where impostors fill the picture.
+- Check: `fromHigh()` in `detail.cpp` compares brightness and edges with meshes, and it failed before. The check of the copied depth now lets less than 20 values differ by 3 at most, because two shaders can round differently.
+- Left: the leaves are still softer than those of a mesh, because three pictures are mixed.
+
 ## 2026-12-29 (184) — Impostors with pictures from above only
 
 - **Pictures from above only** (`Object::impostorAbove`, command `impostor above`): the 13 x 13 pictures cover the upper half of the directions. Same memory, and 14 to 20 % nearer to the full mesh for a tree in `DetailTests`. See [Distance-detail.md](Distance-detail.md#pictures-from-above-only).

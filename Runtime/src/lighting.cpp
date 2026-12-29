@@ -5785,8 +5785,8 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
     });
     const auto smooth = !post.antialias ? ldr : sharpen ? g.create("Smooth edges", {shownWide, shownHigh, F::RGBA16F}) : out;
     if (post.antialias)
-        g.pass("FXAA", {ldr}, {smooth}, [&](const FrameGraph::Context& c) {
-            screen(c, "FXAA", "fxaa", shownWide, shownHigh, {ldr}, {shownWide, shownHigh}, BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP, smooth == out);
+        g.pass("FXAA", {ldr, hdr}, {smooth}, [&](const FrameGraph::Context& c) {
+            screen(c, "FXAA", "fxaa", shownWide, shownHigh, {ldr, hdr}, {shownWide, shownHigh}, BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP, smooth == out);
         });
     if (sharpen)
         g.pass("Sharpness", {smooth}, {out}, [&](const FrameGraph::Context& c) {

@@ -732,6 +732,11 @@ void main(){
     vec3 l=normalize(u_sunPower.xyz);
     float vis=1.0;
     vec3 sunLight=u_sunColor.rgb;
+#ifdef IMPOSTOR
+    // A mixed normal is shorter the more the leaves in it differ. They get less sun than one smooth surface. Written here and not
+    // with the brdf: there the drivers of Nvidia for Direct3D 11 made this shader 7 % slower.
+    sunLight*=0.25+0.75*min(length(far.normal.rgb*2.0-1.0),1.0);
+#endif
     float depth=dot(world-u_eyeRough.xyz,u_camForward.xyz);
     float inside=u_graphics[1].x>0.5?u_emissive.w:0.0,through_=u_graphics[1].x>1.5?0.35:0.0;
     if(u_cascade.w>0.0 && depth<u_cascade.z){
@@ -943,7 +948,11 @@ void main(){
         else rgb=mix(vec3(0.45,0.9,0.85),pow(base,vec3_splat(1.0/2.2)),0.35);
     }
     if(u_maps.z>0.0)
+#ifdef IMPOSTOR
+        gl_FragColor=vec4(rgb,cover*0.5); // Its pixels are smooth already, so fs_fxaa does half as much.
+#else
         gl_FragColor=vec4(rgb,cover); // Linear HDR for the post-processing chain.
+#endif
     else
         gl_FragColor=vec4(pow(rgb/(rgb+1.0),vec3_splat(1.0/2.2)),1.0);
 }

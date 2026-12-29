@@ -56,6 +56,35 @@ From high above, most of the difference stays with both settings: impostors of l
 
 **Larger pictures do not help (tried 2026-12-29, not kept).** A grid of 9 x 9 pictures of 116 pixels from above uses the same memory as 13 x 13 of 80. From high above, the leaves were as soft as before and about 2 % brighter still. The difference from the mesh with 3 x 3 samples was 1 % less, and that from the normal mesh changed by 1 % or less. GPU time stayed within 2 %. The limits for one picture and for mipmaps made no clear difference.
 
+**Why the leaves were soft (traced 2026-12-29).** `Forest.level`, 1920 x 1080, Direct3D 11, camera 60 m high. "Edges" is the mean difference between two pixels side by side. The reference is a mesh with 3 x 3 samples in each pixel.
+
+| Picture | Edges | Mean brightness |
+|---|---|---|
+| Reference | 10.7 | 94.5 |
+| Mesh before / after FXAA | 18.2 / 8.7 | 94.0 / 94.3 |
+| Impostor before / after FXAA | 9.9 / 6.1 | 98.2 / 98.4 |
+| Impostor, sun times the length of the mixed normal, after FXAA | 6.0 | 93.2 |
+
+- **FXAA is the largest step.** The pixels of a mesh are jagged and need it. Those of an impostor are already mixed, and `fs_fxaa.sc` has no lower limit of contrast, so it blurs them again.
+- **Mixing of pictures and mipmaps** takes a part of the color detail before that (4.2, reference 5.7).
+- **The brightness comes from the normals.** Many leaves become one mean normal, which is made 1 long and then lit as one smooth surface. The color itself has the correct mean.
+- Pictures 3 times as large, 4 times as many pictures, an exact search in the depth, and the full mesh in the pictures each gave little or nothing after FXAA.
+
+**What changed after that.** Two changes are in the shaders, for all impostors:
+
+- `lit.sh` gives an impostor less sun where its mixed normal is short: 0.25 + 0.75 x the length. Lamps do not have this.
+- An impostor writes 0.5 to the alpha of the scene, and other things write 1. `fs_fxaa.sc` mixes its result by the largest alpha of the pixel and its four diagonal neighbors. Thus an outline before other things gets all of it. Without any FXAA, impostors show dark single pixels, and the difference from the reference is larger.
+
+| Camera 60 m high, 1920 x 1080 | Before | After | Mesh |
+|---|---|---|---|
+| Edges after FXAA | 6.1 | 7.1 | 8.7 |
+| Mean brightness | 98.4 | 94.4 | 94.2 |
+| GPU time, Direct3D 11 | 5.52 ms | 5.63 ms | |
+
+Vulkan is a little softer than the other APIs, also for a mesh. That is older than this change, and its cause is not known.
+
+Measure the time after each change of the impostor part of `lit.sh`. With Direct3D 11 and Vulkan on an RTX 3050 OEM, the same calculation in another line made it 7 % slower.
+
 ## Hidden objects
 
 The engine leaves out detailed objects that are fully behind large solid ones, such as houses, walls and hills. It also leaves out a shadow of the sun when all of that shadow is behind such things. The picture does not change.
