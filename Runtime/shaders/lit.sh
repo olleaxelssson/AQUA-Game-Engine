@@ -588,6 +588,14 @@ void main(){
 #endif
     if(u_cut.x>0.0&&dot(n,u_eyeRough.xyz-world)<0.0) n=-n; // The back of a leaf.
 #endif
+#ifdef SIMPLE_PLANT
+    // See simplePlant in lighting.cpp. The three absent maps bind white.
+    // Keep the normal sample below, even the default normal has a small slope.
+    vec3 base=pow(texture2DGrad(s_base,uv,dx,dy).rgb,vec3_splat(2.2))*v_tint.rgb;
+    vec3 orm=vec3_splat(1.0),glow=vec3_splat(1.0);
+    float rough=v_tint.w,coarse;
+    vec2 sx,sy;
+#else
 #ifndef GROUND
     if(u_more[1].w>0.0){
         share=pow(abs(n),vec3_splat(6.0)),share/=share.x+share.y+share.z;
@@ -626,8 +634,9 @@ void main(){
 #ifdef GROUND
     if(u_blocks[3].w>0.5) glow=vec3_splat(1.0);
 #endif
+#endif
     vec3 t=v_tangent.xyz-n*dot(n,v_tangent.xyz);
-#ifndef GROUND
+#if !defined(GROUND)&&!defined(SIMPLE_PLANT)
     if(share.x>=0.0&&u_graphics[0].y>0.5){ // Each side adds its slope to the two axes that it shows.
         vec2 tx=texture2DGrad(s_normal,vec2(p.z,-p.y),vec2(px.z,-px.y),vec2(py.z,-py.y)).xy*2.0-1.0;
         vec2 ty=texture2DGrad(s_normal,vec2(p.x,-p.z),vec2(px.x,-px.z),vec2(py.x,-py.z)).xy*2.0-1.0;
@@ -641,7 +650,7 @@ void main(){
         coarse=u_graphics[0].y<1.5?4.0:u_graphics[0].y<2.5?1.0:0.5;
         sx=coarse>1.0?dFdx(v_uv)*coarse:dx*coarse,sy=coarse>1.0?dFdy(v_uv)*coarse:dy*coarse;
         vec3 tn=texture2DGrad(s_normal,uv,sx,sy).xyz*2.0-1.0;
-#ifndef GROUND
+#if !defined(GROUND)&&!defined(SIMPLE_PLANT)
         if(fine>0.0) tn.xy+=(texture2DGrad(s_normal,uv*times,sx*times,sy*times).xy*2.0-1.0)*0.6*fine;
 #endif
         tn.xy*=u_maps.x;
@@ -755,7 +764,7 @@ void main(){
     if(u_graphics[1].z>0.5&&u_sea[0].w>0.5) sunLight*=underSea(world,n,l,length(world-u_eyeRough.xyz));
 #endif
     vec3 f0=mix(vec3_splat(0.04),base,metal),smooth_=n;
-#if !defined(OVER)&&!defined(GROUND)
+#if !defined(OVER)&&!defined(GROUND)&&!defined(SIMPLE_PLANT)
 #define MORE 1
     vec3 lines=vec3_splat(0.0);
 #ifndef IMPOSTOR

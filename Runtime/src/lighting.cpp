@@ -602,6 +602,12 @@ struct Lighting::Data : Kept {
         }
     };
     static bool hasHoles(const Material& m) { return m.cutout > 0 && !m.texture.empty(); }
+    // SIMPLE_PLANT in lit.sh still reads base color and normals and uses the full lighting model.
+    static bool simplePlant(const Material& m) {
+        return m.graph.empty() && !hasHoles(m) && m.fur == 0 && m.surface.empty() && m.occlusion.empty() && m.emission.empty() &&
+               m.depth == 0 && m.detail == 0 && m.sides == 0 &&
+               m.specular == 1 && m.coat == 0 && m.sheen == 0 && m.grain == 0 && m.film == 0 && m.capture == 0;
+    }
     // The shaders of a surface that somebody made, see shading.hpp.
     struct Own {
         std::map<std::string, bgfx::ProgramHandle> programs; // lit, many and skin, and the same with " depth".
@@ -3283,6 +3289,12 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     d.extra["fade"] = program(root, "litfade", "manyfade");
     d.extra["fade depth"] = program(root, "prepassfade", "manyfade");
     d.extra["grass"] = program(root, "lit", "grass");
+    // The smaller material shaders improved GPU time on Vulkan and OpenGL.
+    if (type == bgfx::RendererType::Vulkan || type == bgfx::RendererType::OpenGL) {
+        d.extra["plant"] = program(root, "plant", "many");
+        d.extra["plant fade"] = program(root, "plantfade", "manyfade");
+        d.extra["plant grass"] = program(root, "plant", "grass");
+    }
     d.extra["grass depth"] = program(root, "prepass", "grass");
     d.extra["grass shadow"] = program(root, "", "grassdepth");
     d.extra["many shadow"] = program(root, "", "manydepth");
@@ -4819,7 +4831,13 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
     }
     const bool depth = mode == Mode::Depth, over = mode >= Mode::Decals;
     static const std::vector<Instance> none;
-    for (auto& batch : over ? std::vector<Data::Batch>{} : d.batches(d.seen, 0)) {
+    auto batches = over ? std::vector<Data::Batch>{} : d.batches(d.seen, 0);
+    // bgfx sorts by program. Switch the whole group together to preserve the order at equal depth.
+    const bool simple = mode == Mode::AfterDepth && d.cardPicks && d.extra.contains("plant") &&
+                        std::all_of(batches.begin(), batches.end(), [](const auto& b) {
+                            return b.look->impostor || Data::simplePlant(*b.look->material);
+                        });
+    for (auto& batch : batches) {
         auto& look = *batch.look;
         auto& copies = batch.copies ? *batch.copies : none;
         auto& m = *look.material;
@@ -4885,8 +4903,11 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         }
         bgfx::setState(depth ? BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS : lit | (wire ? BGFX_STATE_PT_LINES : 0));
         d.setSway();
-        if (blades) {
+        if (blades)
             bgfx::setUniform(u.at("u_grass"), d.grassUniform);
+        if (simple && !flat && !one) {
+            d.submit(color, d.extra.at(blades ? "plant grass" : look.fading ? "plant fade" : "plant"), batch);
+        } else if (blades) {
             d.submit(color, d.extra.at(Data::hasHoles(m) ? (depth ? "grass cut depth" : "grass cut") : depth ? "grass depth" : "grass"), batch);
         } else {
             int fur = 0;
