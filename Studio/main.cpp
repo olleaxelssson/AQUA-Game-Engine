@@ -45,6 +45,7 @@
 #include <array>
 #include <future>
 #include <map>
+#include <numeric>
 #include <set>
 #include <cctype>
 #include <functional>

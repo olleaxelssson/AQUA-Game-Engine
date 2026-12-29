@@ -2267,14 +2267,14 @@
     }
 
     // --- Performance.
-    std::array<float, 240> frameTimes{}, gpuTimes{};
+    std::array<float, 240> frameTimes{}, gpuTimes{}, renderWaits{}, submitWaits{};
     int frameAt = 0;
     std::ofstream recording;
     int recordingLeft = 0;
     void startRecording(int frames) {
         auto path = engineRoot / "Studio.performance.csv";
         recording = std::ofstream(path);
-        recording << "frame_ms,gpu_ms,draws,objects,culled\n";
+        recording << "frame_ms,gpu_ms,draws,objects,culled,wait_render_ms,wait_submit_ms\n";
         if (!recording)
             throw std::runtime_error("Cannot write " + path.string());
         recordingLeft = frames;
@@ -2286,9 +2286,11 @@
         float gpuMs = s->gpuTimerFreq > 0 && s->gpuTimeEnd > s->gpuTimeBegin ? float(double(s->gpuTimeEnd - s->gpuTimeBegin) * 1000 / double(s->gpuTimerFreq)) : 0;
         frameTimes[frameAt] = cpu;
         gpuTimes[frameAt] = gpuMs;
+        const float renderWait = renderWaits[frameAt] = float(double(s->waitRender) * 1000 / double(s->cpuTimerFreq));
+        const float submitWait = submitWaits[frameAt] = float(double(s->waitSubmit) * 1000 / double(s->cpuTimerFreq));
         frameAt = (frameAt + 1) % int(frameTimes.size());
         if (recordingLeft > 0) {
-            recording << cpu << "," << gpuMs << "," << stats.draws << "," << stats.objects << "," << stats.culled << "\n";
+            recording << cpu << "," << gpuMs << "," << stats.draws << "," << stats.objects << "," << stats.culled << "," << renderWait << "," << submitWait << "\n";
             if (--recordingLeft == 0) {
                 recording.close();
                 print("Recording finished");
@@ -2323,6 +2325,9 @@
             if (section("Frame", true)) {
                 graph("##cpu", "Frame", frameTimes, 0x63e1cf);
                 graph("##gpu", "GPU", gpuTimes, 0xffcb76);
+                auto mean = [](const std::array<float, 240>& values) { return std::accumulate(values.begin(), values.end(), 0.f) / float(values.size()); };
+                hint(std::format("Main thread waits {:.2f} ms, render thread waits {:.2f} ms", mean(renderWaits), mean(submitWaits)));
+                ui::SetItemTooltip("Turn VSync off first.\nThe main thread waits and GPU time is near the frame time: the graphics card is the limit.\nThe render thread waits and GPU time is far below the frame time: the CPU is the limit.");
                 hint(std::format("{} draws, {} triangles, {} objects, {} culled, {} impostors", b->numDraw, b->numPrims[bgfx::Topology::TriList], stats.objects, stats.culled, stats.impostors));
                 if (stats.plants)
                     hint(std::format("The graphics card picks from {} plants", stats.plants));

@@ -1,0 +1,36 @@
+Materials.level                    objects    11 step mean 0.052 p95 0.060 max 0.160 ms  top: - x0 0.000
+Detail.level                       objects    20 step mean 0.002 p95 0.002 max 0.009 ms  top: - x0 0.000
+Particles.level                    objects     9 step mean 0.006 p95 0.007 max 0.020 ms  top: Particles x3 0.004
+Joints.level                       objects    10 step mean 0.057 p95 0.070 max 0.150 ms  top: Cord x1 0.000
+Ragdoll.level                      objects    20 step mean 0.102 p95 0.129 max 1.041 ms  top: Ragdoll x2 0.007
+Settings.level                     objects    23 step mean 0.004 p95 0.004 max 0.012 ms  top: Canvas x2 0.000
+Story.level                        objects    12 step mean 0.002 p95 0.002 max 0.011 ms  top: Story x1 0.000
+Keys.level                         objects     7 step mean 0.004 p95 0.005 max 0.045 ms  top: Press x2 0.000
+Faces.level                        objects    14 step mean 0.002 p95 0.002 max 0.012 ms  top: Press x1 0.000
+States.level                       objects     9 step mean 0.003 p95 0.003 max 0.013 ms  top: StateGraph x2 0.001
+Navigation.level                   objects    24 step mean 0.005 p95 0.005 max 0.010 ms  top: Agent x2 0.002
+Wave.level                         objects    10 step mean 0.003 p95 0.003 max 0.004 ms  top: Walk x2 0.000
+Movement.level                     objects    17 step mean 0.003 p95 0.004 max 0.010 ms  top: CollectibleComponent x2 0.000
+Actions.level                      objects    36 step mean 0.054 p95 0.081 max 0.108 ms  top: ProjectileComponent x9 0.000
+Adventure.level                    objects    46 step mean 0.078 p95 0.103 max 0.154 ms  top: FlockingComponent x8 0.005
+Playground.level                   objects    95 step mean 0.126 p95 0.161 max 0.326 ms  top: FormationSlotComponent x5 0.013
+Copies.level                       objects    10 step mean 0.012 p95 0.053 max 0.083 ms  top: GridPlacementComponent x1 0.000
+Crowd.level                        objects    11 step mean 0.010 p95 0.013 max 0.087 ms  top: Agent x2 0.007
+Prefabs.level                      objects    11 step mean 0.002 p95 0.002 max 0.013 ms  top: Move x3 0.000
+Above.level                        objects    18 step mean 0.058 p95 0.072 max 0.195 ms  top: Sprite x11 0.001
+Platformer.level                   objects    29 step mean 0.061 p95 0.077 max 0.124 ms  top: Sprite x21 0.002
+Minds.level                        objects    27 step mean 0.161 p95 0.357 max 1.610 ms  top: Brain x10 0.102
+Rules.level                        objects    56 step mean 0.079 p95 0.105 max 0.376 ms  top: Vehicle x3 0.007
+Together.level                     objects    16 step mean 0.004 p95 0.005 max 0.015 ms  top: SecondPlayer x1 0.001
+Forest.level                       objects   402 step mean 0.020 p95 0.027 max 0.182 ms  top: Water x3 0.019
+Above.level                        objects    18 step mean 0.063 p95 0.082 max 0.120 ms  top: Sprite x11 0.001
+Platformer.level                   objects    29 step mean 0.060 p95 0.077 max 0.163 ms  top: Sprite x21 0.002
+Main.level                         objects   527 step mean 0.002 p95 0.002 max 0.015 ms  top: - x0 0.000
+Canopy.level                       objects   386 step mean 0.005 p95 0.005 max 0.017 ms  top: WindSwayComponent x24 0.002
+Main.level                         objects   657 step mean 0.053 p95 0.066 max 0.127 ms  top: - x0 0.000
+Solar Rift.level                   objects   558 step mean 0.054 p95 0.070 max 0.137 ms  top: - x0 0.000
+Glacial Drift.level                objects   579 step mean 0.054 p95 0.071 max 0.135 ms  top: - x0 0.000
+Violet Orbit.level                 objects   720 step mean 0.053 p95 0.066 max 0.128 ms  top: - x0 0.000
+Main.level                         objects    29 step mean 0.060 p95 0.078 max 0.139 ms  top: Sprite x21 0.002
+Main.level                         objects    18 step mean 0.059 p95 0.077 max 0.118 ms  top: Sprite x11 0.002
+Main.level                         objects     3 step mean 0.055 p95 0.082 max 0.176 ms  top: DoubleJumpComponent x1 0.000

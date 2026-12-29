@@ -7,7 +7,7 @@ Start AQUA.exe and open a project. The **Developer** button is in the top bar. T
 | Task | Control |
 | --- | --- |
 | Run commands | Press **F2**. Type **help** and press Enter. While you type, a list shows the commands that fit, with their values and what they do, and then the words that a command takes. Tab completes, or click a row. Up and Down show earlier commands. |
-| Measure the frame | Press **F4**. The panel shows frame and GPU time, the GPU time of each pass and the CPU sections. **Record 600 frames** writes Studio.performance.csv in the engine folder. |
+| Measure the frame | Press **F4**. The panel shows frame and GPU time, the waits of the main and render threads, the GPU time of each pass and the CPU sections. Turn VSync off to find the limit. If the main thread waits and GPU time is near the frame time, the graphics card is the limit. If the render thread waits and GPU time is far below the frame time, the CPU is the limit. **Record 600 frames** writes Studio.performance.csv in the engine folder. |
 | Find problems in a scene | Select **Scene report**. Click a problem to select its object. The report lists missing files, assets that did not load, duplicates in one place, empty groups and the triangles of each model. |
 | See one input of the lighting | Select **Render view**: base color, normals, roughness, metallic, occlusion, clay, shadow cascades, depth or wireframe. A label in the view shows the active mode. |
 | See hidden things | Select **Overlays**: floor grid, colliders, bounding boxes, regions, lights and names. Overlays draw on top of the scene. |

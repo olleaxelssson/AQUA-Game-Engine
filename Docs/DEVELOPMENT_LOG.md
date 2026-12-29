@@ -3,6 +3,13 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2026-12-29 (186) — The waits of both threads in the Performance panel
+
+- The panel shows how long the main thread waits for the render thread, and the render thread for the main thread (`waitRender` and `waitSubmit` of bgfx). With GPU time, they show if the CPU or the graphics card is the limit.
+- **Record 600 frames** has two new columns at the end: `wait_render_ms` and `wait_submit_ms`.
+- Check: Studio at 1280 x 720, Direct3D 11, medians. Forest with full detail: frame 22.4, GPU 22.5, main thread waits 20.3 ms. A level with 25,600 boxes: frame 12.2, GPU 1.0, render thread waits 11.4 ms. `Scripts/TestDeveloper.ps1` checks the new columns.
+- Left: tests run with a fixed clock, so `frame_ms` is always 16.67 there. The frame times above come from the times in the log.
+
 ## 2026-12-29 (185) — Crisper leaves in impostors, with the correct brightness
 
 - FXAA does half as much on impostors, whose pixels are smooth already. The alpha of the scene tells it where they are.

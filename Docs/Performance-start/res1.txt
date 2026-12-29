@@ -1,0 +1,22 @@
+forest 640x360 normal                     wall 2.04 submit 2.01 gpuTimer 1.95 waitRender 0.00 waitSubmit 1.24 allocs 1083 tris 176414
+forest 640x360 +15ms CPU work             wall 16.58 submit 16.57 gpuTimer 2.04 waitRender 0.00 waitSubmit 16.22 allocs 1083 tris 176414
+forest 640x360 +15ms Sleep app            wall 31.16 submit 31.11 gpuTimer 2.12 waitRender 0.00 waitSubmit 30.69 allocs 1083 tris 176414
+forest 640x360 +16ms Sleep render thread  wall 30.99 submit 1.70 gpuTimer 2.12 waitRender 29.26 waitSubmit 0.00 allocs 1083 tris 176414
+forest 1280x720 normal                     wall 3.79 submit 1.57 gpuTimer 3.76 waitRender 2.21 waitSubmit 0.00 allocs 1075 tris 260238
+forest 1920x1080 normal                     wall 6.38 submit 1.52 gpuTimer 6.33 waitRender 4.83 waitSubmit 0.00 allocs 1063 tris 313458
+forest 1920x1080 +15ms CPU work             wall 16.62 submit 16.59 gpuTimer 6.52 waitRender 0.00 waitSubmit 16.23 allocs 1063 tris 313458
+forest 1920x1080 +15ms Sleep app            wall 31.12 submit 31.09 gpuTimer 7.64 waitRender 0.00 waitSubmit 30.62 allocs 1063 tris 313458
+forest 1920x1080 +16ms Sleep render thread  wall 31.00 submit 1.62 gpuTimer 7.17 waitRender 29.38 waitSubmit 0.00 allocs 1063 tris 313458
+forest 2560x1440 normal                     wall 9.93 submit 1.58 gpuTimer 9.90 waitRender 8.30 waitSubmit 0.00 allocs 1060 tris 336260
+forest 2560x1440 normal                     wall 9.88 submit 1.59 gpuTimer 9.76 waitRender 8.21 waitSubmit 0.00 allocs 1060 tris 336260
+forest 1920x1080 normal                     wall 6.40 submit 1.55 gpuTimer 6.38 waitRender 4.81 waitSubmit 0.00 allocs 1063 tris 313458
+forest 1280x720 normal                     wall 3.77 submit 1.56 gpuTimer 3.72 waitRender 2.18 waitSubmit 0.00 allocs 1075 tris 260238
+forest 640x360 normal                     wall 1.89 submit 1.58 gpuTimer 1.88 waitRender 0.30 waitSubmit 0.00 allocs 1083 tris 176414
+boxes 640x360 normal                     wall 7.46 submit 7.44 gpuTimer 0.53 waitRender 0.00 waitSubmit 7.01 allocs 287 tris 73884
+boxes 1280x720 normal                     wall 7.01 submit 6.99 gpuTimer 1.04 waitRender 0.00 waitSubmit 6.65 allocs 287 tris 73884
+boxes 1920x1080 normal                     wall 6.41 submit 6.38 gpuTimer 1.76 waitRender 0.00 waitSubmit 5.97 allocs 287 tris 73884
+boxes 2560x1440 normal                     wall 6.39 submit 6.36 gpuTimer 2.40 waitRender 0.00 waitSubmit 5.93 allocs 287 tris 73884
+boxes 2560x1440 normal                     wall 9.91 submit 9.87 gpuTimer 2.43 waitRender 0.00 waitSubmit 9.35 allocs 287 tris 73884
+boxes 1920x1080 normal                     wall 8.15 submit 8.13 gpuTimer 1.78 waitRender 0.00 waitSubmit 7.57 allocs 287 tris 73884
+boxes 1280x720 normal                     wall 7.16 submit 7.12 gpuTimer 1.06 waitRender 0.00 waitSubmit 6.71 allocs 287 tris 73884
+boxes 640x360 normal                     wall 6.50 submit 6.47 gpuTimer 0.62 waitRender 0.00 waitSubmit 6.09 allocs 287 tris 73884

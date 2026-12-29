@@ -61,6 +61,7 @@ Assert-File $level '^LOOK 1 .* 0\.0(2|1999999\d*) 0 12 0','^JOINTS 1$','^4 4 1 0
     '^SOUNDS 1$','^\d+ "Runtime/assets/hum\.wav" 2 1 2 0\.5 12\s*$','^IMPOSTORS 1 \d+\s*$','^ABOVE 1 \d+\s*$'
 if((Select-String '"Box' $level).Count -ne 4){throw 'Repeat, undo and redo did not leave four boxes'}
 if((Get-Content "$root/Studio.performance.csv").Count -ne 21){throw 'Expected 20 recorded frames'}
+if(Import-Csv "$root/Studio.performance.csv" | Where-Object {!($_.wait_render_ms -match '^[\d.e-]+$' -and $_.wait_submit_ms -match '^[\d.e-]+$')}){throw 'The recording has no waits'}
 if((Get-Item "$root/Screenshots/proof.tga").Length -lt 1000000){throw 'No screenshot'}
 $cut="$root/opening.sequence"
 Assert-File $cut 'length 10','shot 0 eye','fade 0 0','mark 0 actor at'
