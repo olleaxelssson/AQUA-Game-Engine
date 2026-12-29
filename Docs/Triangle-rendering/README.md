@@ -10,6 +10,8 @@
 
 [Forest GPU profile](Forest.md) identifies the expensive passes in the moving Forest view and measures the two impostor depth optimizations.
 
+[Nearby vegetation shading](Vegetation.md) compares the simpler material shaders on Vulkan and OpenGL, with repeated FPS tests and image comparisons.
+
 ## Decision
 
 **Keep the current 1 px detail setting, impostors and their depth rejection. Start with accurate counters, then prototype reuse of unchanged sun shadow maps and plant draw lists.** This is the best measured opportunity for a stationary view. For moving play, test a cheaper way to select plants on small fields and avoid expensive impostor samples that cannot contribute. Defer a commercial reducer until a production asset fails a documented quality or authoring-time target.
