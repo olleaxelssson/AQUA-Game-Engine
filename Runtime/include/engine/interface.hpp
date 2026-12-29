@@ -22,6 +22,7 @@ struct Control {
     bool open = false, powered = false, closed = false;
     float seen = 0; // Of a Canvas with fade: how much of it shows now.
     float scrolled = 0, longer = 0; // Image with scroll, in units of the Canvas: how far, and how far it can go.
+    std::array<float, 4> from{0, 0, 1, 1}; // Of an Image: the part of its picture that fills it, as ScreenShape::from.
     bool loose = false; // Not of an object in the level. It belongs to the loose Canvas before it.
     explicit Control(const Component& full);
     float of(const char* field) const { return settings.values.at(field); }

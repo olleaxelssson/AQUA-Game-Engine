@@ -1,4 +1,5 @@
 #include "pictures.hpp"
+#include <engine/book.hpp>
 #include <engine/effect.hpp>
 #include "internal.hpp"
 #include <atomic>
@@ -249,6 +250,12 @@ std::set<std::string> picturesOf(const Level& level) {
         for (auto& c : o.components)
             if (c.file.ends_with(".png"))
                 all.insert(c.file);
+            else if (c.file.ends_with(".book"))
+                try {
+                    for (auto& p : Book::load(c.file).pictures())
+                        all.insert(p);
+                } catch (const std::exception&) { // The component says it when it starts.
+                }
             else if (c.type == "Effect" && !c.file.empty())
                 try {
                     for (auto& p : Effect::of(c.file).parts)

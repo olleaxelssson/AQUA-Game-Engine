@@ -1,6 +1,7 @@
 #include "internal.hpp"
 #include "pictures.hpp"
 #include <engine/animation.hpp>
+#include <engine/book.hpp>
 #include <engine/brain.hpp>
 #include <engine/component.hpp>
 #include <engine/log.hpp>
@@ -2366,6 +2367,8 @@ size_t packLevels(std::vector<std::pair<std::string, Level>> levels, const std::
                     *key = mapFile(*key, pack);
                 effect.save(place);
             }
+            if (ext == ".book")
+                Book::copy(from, place, pack);
             if (const auto clips = Rig::borrowedFile(from.string()); fs::exists(clips))
                 copy(clips, Rig::borrowedFile(place.string()));
             if (ext == ".surface") {
@@ -2441,6 +2444,9 @@ static std::vector<std::filesystem::path> readDependencies(const std::filesystem
         auto e = Effect::load(file);
         for (auto* key : e.files())
             mapFile(*key, add);
+    } else if (ext == ".book") {
+        for (auto& picture : Book::load(file).pictures())
+            add(picture);
     } else if (ext == ".material") {
         auto m = loadMaterial(file);
         mapFiles(m, add);
@@ -2479,7 +2485,7 @@ static std::vector<std::filesystem::path> readDependencies(const std::filesystem
     }
     return found;
 }
-static const std::set<std::string> usesOthers{".level", ".prefab", ".material", ".gltf", ".states", ".brain", ".effect", ".fnt"};
+static const std::set<std::string> usesOthers{".level", ".prefab", ".material", ".gltf", ".states", ".brain", ".effect", ".book", ".fnt"};
 std::vector<std::filesystem::path> assetDependencies(const std::filesystem::path& file) {
     if (!usesOthers.contains(extensionOf(file)))
         return {};

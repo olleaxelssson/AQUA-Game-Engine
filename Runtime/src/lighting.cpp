@@ -3377,7 +3377,7 @@ void Lighting::request(const Level& level, Jobs& jobs) {
         for (auto& c : o.components)
             if (c.file.ends_with(".png"))
                 d.alwaysLarge.insert(c.file); // Of particles and screens.
-            else if (c.type == "Effect")
+            else if (c.type == "Effect" || c.file.ends_with(".book"))
                 d.alwaysLarge.merge(picturesOf(Level{.objects = {{.components = {c}}}}));
         for (auto* key : {&o.material.texture, &o.material.surface, &o.material.normal, &o.material.occlusion, &o.material.emission})
             if (key->starts_with('@'))

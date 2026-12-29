@@ -608,6 +608,28 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
         if (it != list.end())
             focus = list[size_t(it - list.begin() + by + int(list.size())) % list.size()]->control;
     };
+    auto move = [&](int along, int across) { // To the nearest one in that direction. Without one, to the next in the order of reading.
+        const auto it = std::find_if(list.begin(), list.end(), [&](auto* p) { return p->control == focus; });
+        if (it == list.end())
+            return;
+        // For a direction: where one begins and ends in it, and across it.
+        const auto sides = [&](const auto& p) {
+            const float a = along ? p.y : p.x, l = along ? p.h : p.w, by = float(along ? along : across);
+            return std::array{by > 0 ? a : -a - l, by > 0 ? a + l : -a, along ? p.x : p.y, along ? p.x + p.w : p.y + p.h};
+        };
+        const auto from = sides(**it);
+        Control* best = nullptr;
+        float least = 0;
+        for (auto* p : list) {
+            const auto to = sides(*p);
+            if (p == *it || (to[0] + to[1]) / 2 <= from[1] || to[0] <= (from[0] + from[1]) / 2)
+                continue;
+            const float far = std::max(0.f, to[0] - from[1]) + 3 * std::max({0.f, to[2] - from[3], from[2] - to[3]}) + .1f * std::abs(to[2] + to[3] - from[2] - from[3]);
+            if (!best || far < least)
+                best = p->control, least = far;
+        }
+        best ? void(focus = best) : step(along + across);
+    };
     if (active && active->kind == Kind::Slider && in.down)
         for (auto* p : list)
             if (p->control == active && p->w > 0)
@@ -621,9 +643,9 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
     if (focus && focus->kind == Kind::Entry)
         focus->type(in.typed);
     if (in.along)
-        step(in.along);
+        move(in.along, 0);
     if (in.across && focus)
-        focus->kind == Kind::Slider ? slide(*focus, focus->value + float(in.across) * (whole(*focus) ? 1.f : (focus->of("high") - focus->of("low")) * .05f)) : step(in.across);
+        focus->kind == Kind::Slider ? slide(*focus, focus->value + float(in.across) * (whole(*focus) ? 1.f : (focus->of("high") - focus->of("low")) * .05f)) : move(0, in.across);
     if (in.accept && focus)
         focus->kind == Kind::Entry ? step(1) : click(*focus);
     // Lists show their new place in the next frame.
@@ -684,7 +706,7 @@ std::vector<ScreenShape> Interface::frame(const Controls& controls, const std::f
             if (c.settings.file.empty())
                 box(p.x, p.y, p.w, p.h, color, opacity, c.of("corner"));
             else
-                framed(out, {ScreenShape::Kind::Picture, p.x, p.y, p.w, p.h, color, opacity, 0, 0, c.settings.file}, c.of("border"), p.scale);
+                framed(out, {.kind = ScreenShape::Kind::Picture, .x = p.x, .y = p.y, .w = p.w, .h = p.h, .color = color, .opacity = opacity, .text = c.settings.file, .from = c.from}, c.of("border"), p.scale);
             if (c.longer > 0) { // Where the list is.
                 const float whole = p.h / p.scale + c.longer, wide = 5 * p.scale;
                 box(p.x + p.w - wide - 2 * p.scale, p.y + p.h * c.scrolled / whole, wide, p.h * p.h / p.scale / whole, {1, 1, 1}, .5f, 2);

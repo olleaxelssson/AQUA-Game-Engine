@@ -4,6 +4,7 @@
 #include <engine/course.hpp>
 #include "occlusion.hpp"
 #include <engine/animation.hpp>
+#include <engine/book.hpp>
 #include <engine/graph.hpp>
 #include <engine/input.hpp>
 #include <engine/interface.hpp>
@@ -1915,6 +1916,15 @@ static void effects(const std::filesystem::path& assets) {
     const auto game = Level::load(folder / "Out/game.level");
     const auto packed = Effect::load(game.objects[0].components[0].file);
     CHECK(fs::exists(packed.parts[0].file) && fs::path(packed.parts[0].file).generic_string().find("/Out/") != std::string::npos && fs::exists(packed.parts.back().file))
+    // A book is a text, and names its pictures.
+    std::ofstream(folder / "Papers.book") << "paper Map\npicture Sounds/puff.png\nwords A map\nspot Plot = 10 10 20 20\n";
+    CHECK(assetDependencies(folder / "Papers.book") == std::vector<fs::path>{folder / "Sounds" / "puff.png"})
+    Level reading;
+    reading.objects = {{.name = "Book", .model = "", .components = {{"NotebookComponent", {}, {}}}}};
+    reading.objects[0].components[0].file = (folder / "Papers.book").string();
+    packLevel(reading, folder / "Read");
+    const auto book = Book::load(Level::load(folder / "Read/game.level").objects[0].components[0].file);
+    CHECK(fs::exists(book.items.at(0).picture) && book.items[0].picture.find("/Read/") != std::string::npos && book.items[0].words == "A map" && book.items[0].spots.size() == 1)
     CHECK(game.objects[1].components[0].file == "@Fire" && loadSounds(game).contains(packed.parts.back().file))
     // In a level: by its component, and from a script.
     auto playing = game;

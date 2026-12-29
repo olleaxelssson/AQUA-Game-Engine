@@ -1,3 +1,4 @@
+#include <engine/book.hpp>
 #include <engine/flat.hpp>
 #include <engine/interface.hpp>
 #include <engine/log.hpp>
@@ -233,6 +234,10 @@ std::vector<std::string> wordsOf(const Level& level) {
                         out.push_back(n.text);
                 }
                 out.insert(out.end(), {"Continue", "Earlier"});
+            }
+            if (c.file.ends_with(".book")) {
+                const auto book = Book::load(c.file).texts();
+                out.insert(out.end(), book.begin(), book.end());
             }
             if (c.type == "Cutscene")
                 for (auto& line : Sequence::load(c.file).lines)

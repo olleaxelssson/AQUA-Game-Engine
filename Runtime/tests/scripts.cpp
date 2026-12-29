@@ -6,6 +6,8 @@ static int faults = 0;
     if (!(x))                                                       \
         faults++, std::cerr << "Failed line " << __LINE__ << " " << #x << "\n"
 #include "check.hpp"
+#include "../src/pictures.hpp"
+#include <engine/book.hpp>
 #include <engine/flat.hpp>
 #include <engine/interface.hpp>
 #include <engine/playtest.hpp>
@@ -244,6 +246,89 @@ void moves() {
         std::cout << (same.empty() ? "" : same + "\n");
         CHECK(same.empty() && again.clicks.size() == 1);
         std::filesystem::remove("survey.play"), std::filesystem::remove("survey.txt");
+    }
+    { // A book: papers to mark, to compare and to read as text, and an entry that leads to a place on two maps.
+        std::ofstream("book.book") << "\xef\xbb\xbf# Pages\r\nperson Vag\nwhen knows Vag\nwords The chief\n\npaper One\nin Tube\nwords " << [] { std::string s = "First"; for (int i = 0; i < 400; i++) s += " word"; return s + " last"; }() << "\n"
+            "paper Two\nin Tube\nwrong\nwords A sheet of 1994\npaper Old map\nwhen has maps\npicture old.png\nwords Streets\nspot Plot 8 = 10 10 20 20\nspot Plot 9 = 40 10 20 20\n"
+            "paper New map\nwhen has maps\npicture new.png\nwords Blocks\nspot Core A = 10 50 20 20\nspot Core B = 40 25 20 20\n"
+            "entry Row IX\nwhen has maps\nwords Ferryman's Row, IX\nstep Old map / Plot 9 = Find the plot | Count again\nstep New map / Core B = What is there now? | Not there\nfound It is core B\nentry 2\nwhen has maps\n"
+            "group Tube\nask Mark what does not belong\nmiss Look at the dates\nright Three men, one year\n";
+        const auto book = Book::load("book.book");
+        CHECK(book.items.size() == 7 && book.pictures() == (std::vector<std::string>{"old.png", "new.png"}) && std::ranges::count(book.texts(), "Count again") == 1);
+        const auto fails = [](const char* text) {
+            std::ofstream("bad.book") << text;
+            try {
+                Book::load("bad.book");
+            } catch (const std::exception& e) {
+                return std::string(e.what());
+            }
+            return std::string();
+        };
+        CHECK(fails("paper A\npaper A\n").find("line 2") != std::string::npos && !fails("words Lost\n").empty() && !fails("paper A\nin Nothing\n").empty() && !fails("paper A\nspot B = 1 2 3\n").empty());
+        CHECK(!fails("paper A\nspot B = 1 2 3 4\nentry C\nstep A / D = Where | No\n").empty() && fails("paper A\nspot B = 1 2 3 4\nentry C\nstep A / B = Where | No\n").empty());
+        const auto notebook = spot("Notebook", {}, {Component{.type = "NotebookComponent", .values = {{"channel", 7.f}, {"during", 8.f}}, .file = "book.book"}});
+        CHECK(picturesOf({.objects = {notebook}}).contains("old.png"));
+        Game g({notebook});
+        const auto screens = [&] { // As the program does it.
+            std::vector<Control*> out;
+            for (auto& [object, c] : g.parts->controls())
+                out.push_back(c);
+            return out;
+        };
+        const auto click = [&](const std::string& words, int which = 0) {
+            for (auto* c : screens())
+                if (c->kind == Control::Kind::Button && c->settings.text.find(words) != words.npos && which-- == 0) {
+                    c->clicks++, g.play(2);
+                    return true;
+                }
+            return false;
+        };
+        const auto fits = [&] { // Nothing goes over the edge of the screen.
+            return std::ranges::all_of(screens(), [](auto* c) { return c->kind == Control::Kind::Canvas || (std::abs(c->of("x")) + c->of("width") / 2 <= 640 && std::abs(c->of("y")) + c->of("height") / 2 <= 360); });
+        };
+        g.play(3);
+        CHECK(!g.shows("Papers") && !g.parts->on(8));
+        g.parts->send(7, true), g.play(3);
+        CHECK(g.parts->on(8));
+        CHECK(g.shows("First word") && !g.shows("last") && !g.shows("People") && !g.shows("Old map") && g.shows("Mark what does not") && g.kept("read One") == 1 && !g.kept("read Two") && fits());
+        for (int i = 0; i < 9 && !g.shows("last"); i++)
+            click("More");
+        CHECK(g.shows("last"));
+        click("It does not belong");
+        CHECK(g.kept("mark One") == 1 && g.shows("Look at the dates") && !g.kept("sorted Tube"));
+        click("It belongs"), click("Put another");
+        CHECK(!g.kept("mark One") && g.shows("First word") && g.shows("A sheet of 1994") && g.kept("read Two") == 1 && fits());
+        click("It does not belong", 1);
+        CHECK(g.kept("mark Two") == 1 && g.kept("sorted Tube") == 1 && g.shows("Three men") && !g.shows("It belongs"));
+        g.parts->keep("has maps", 1), g.parts->keep("knows Vag", 1), g.play(2);
+        CHECK(g.shows("People") && click("Entries") && g.shows("Lines that you cannot read yet: 1"));
+        click("Core B"), click("Plot 8");
+        CHECK(!g.kept("entry Row IX") && g.shows("Count again") && !g.shows("Core A"));
+        click("Plot 9");
+        CHECK(g.kept("entry Row IX") == 1 && g.shows("What is there now?") && g.shows("Core A") && !g.shows("Plot 8"));
+        const auto pictures = [&] { return std::ranges::count_if(screens(), [](auto* c) { return !c->settings.file.empty(); }); };
+        CHECK(pictures() == 1 && click("Lay on top") && pictures() == 2 && !click("Lay on top") && click("Put it away") && pictures() == 1);
+        screens()[0]->open = false, g.play(2); // Esc, as Interface does it.
+        CHECK(!g.parts->on(8) && !g.shows("Entries"));
+        g.parts->send(7, false), g.play(2), g.parts->send(7, true), g.play(3);
+        CHECK(g.parts->on(8) && !g.shows("What is there now?") && g.kept("read Old map") == 1); // The new paper first,
+        click("Entries"), screens()[0]->open = false, g.play(2), g.parts->send(7, false), g.play(2), g.parts->send(7, true), g.play(3);
+        CHECK(g.shows("What is there now?")); // and then the page where the player was.
+        const auto saved = g.leave();
+        g.goOn(g.level, saved), g.parts->letters(1.75f), g.play(2), g.parts->send(7, true), g.play(3);
+        CHECK(g.kept("mark Two") == 1 && click("Entries") && g.shows("What is there now?") && fits());
+        click("Core B");
+        CHECK(g.kept("entry Row IX") == 2 && g.shows("It is core B") && !g.shows("Core A") && fits());
+        click("Papers"), click("Old map"), click("See the paper"); // Large letters began with the text.
+        CHECK(pictures() == 1 && screens().back()->kind == Control::Kind::Button);
+        click("One"), click("Old map");
+        for (auto* c : screens())
+            if (c->kind == Control::Kind::Button && c->settings.text.empty()) {
+                c->clicks++, g.play(2); // The upper left part of it becomes large.
+                break;
+            }
+        CHECK(std::ranges::any_of(screens(), [](auto* c) { return !c->settings.file.empty() && c->from == std::array{0.f, 0.f, .5f, .5f}; }) && click("Whole paper"));
+        std::filesystem::remove("book.book"), std::filesystem::remove("bad.book");
     }
     { // A click on a thing goes there and uses it, once. Another thing that is nearer to the way does not get it.
         auto eye = spot("Eye", {0, 20, -20}, {part("Camera", {{"flat", 20}})});

@@ -3,6 +3,14 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2026-12-29 (183) — A notebook with papers
+
+- **NotebookComponent** shows a book with people, places, papers and entries from a `.book` text file. The player looks closer at a part of a paper, reads it as text, puts another beside it or on top of it, marks papers that do not belong, and finds the places that an entry means. All is kept with the saved game.
+- `Runtime/src/book.cpp` reads the file and names the line of a fault. Its pictures are exported and its words can be translated, as those of a story.
+- In a menu, the arrow keys and the D-pad go to the nearest control in that direction, such as from a list to the map beside it. Without one there, they go to the next as before.
+- An **Image** of an interface can show a part of its picture (`Control::from`).
+- Check: a new part of `scripts.cpp` plays both puzzles, closes the book, and loads the kept numbers again. New parts of `core.cpp` (the pictures go along into a game) and `features.cpp` (the directions).
+
 ## 2026-12-29 (182) — A game that can be played with only a controller, and larger talks
 
 - **Fault:** the menu of a game (Start) did not hear a controller, because the program did not tell Dear ImGui that there is one. Now the D-pad and the left stick go through it, A chooses and B goes back.

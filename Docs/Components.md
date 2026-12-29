@@ -262,6 +262,7 @@ A level can have 32,768 objects. A large world is one level that loads others ar
 | WalkAlongCameraComponent | The player goes along the view of the **Camera** component, and the mouse does not turn: for a fixed camera, or one from above that follows the player | |
 | ClickToWalkComponent | The player walks to the place on the ground that you click, around what is in the way, and after the pointer while the button stays down. A click on an object with **HighlightComponent** goes there and presses Use for it. The Q key, or LB on a controller, goes to the next such object within 12 m. The mouse pointer shows. The keys also walk, and stop it. For a **Camera** that is fixed or from above. The level needs **Navigation** | |
 | SurveyComponent | The player holds up an old drawing with R, and marks where the place is different. A click within `reach` marks a place, and E marks the one beside the player. A click that is farther away walks there. See **An old drawing** below | the `.txt` file, `reach` |
+| NotebookComponent | A book on the screen with people, places, papers and entries. Tab opens it, or a channel. The player reads papers, compares two, marks those that do not belong, and finds places on them. See **A notebook with papers** below | the `.book` file, `channel`, `during` |
 | StatusEffectComponent | Poison, fire, ice or healing that stays for some time | `seconds`, `damage`, `speed`, `text` |
 | KnockbackComponent | Hits push this object, or the player, away | `push`, `up`, `seconds` |
 | HitFlashComponent | Lights up when something hurts it | `red`, `green`, `blue`, `seconds` |
@@ -740,6 +741,44 @@ agree = Here the drawing and the building agree.
 - `find`: the drawing is wrong here. `look`: it is not, but the place has its own answer. If two places are as near, the first line counts.
 - `first`: what the player reads the first time. `agree`: the answer for all other places.
 
+## A notebook with papers
+
+1. Write a text file with the end `.book`. Put it in the project, such as in `Stories`.
+2. Add **NotebookComponent** to an object and choose the file.
+3. Set `channel` to open the book from a **Press** or a story. Set `during` to a channel that is on while the book is open, so that a story can wait.
+
+Each line begins with one word. A line that begins with `#` is a comment.
+
+```
+paper Foundations, 02 A
+when has Sheets of D4
+in Tube of D4
+wrong
+picture ../Assets/Textures/Papers/sheet_02a.png
+shape 3 2
+words SHEET 02 A. Revision 1994.
+spot Core B = 25 40 10 20
+
+group Tube of D4
+ask Mark the sheets that somebody put in later.
+miss One of these belongs here.
+right Three sheets from 1994.
+
+entry Ferryman's Row IX
+words Ferryman's Row, IX
+step Map of 1961 / Plot IX = Find plot IX on the map. | That is not it.
+found Block D4, core B.
+```
+
+- `person`, `place`, `paper` and `entry` begin a new page, and `group` begins a group of papers. The rest of the line is the name. It must be different from the others of its kind.
+- `when` names a kept number. The page is in the book when the number is more than 0. Without `when` it is always there.
+- `picture` is a file, relative to the `.book` file. `shape` is its width and height, 3 to 2 if you do not write it.
+- `words` is the text. Write it again for a new line. For a paper it is the plain version: write all that the picture shows. The book begins with it when the player chose large letters, and it can be translated.
+- `in` puts a paper into a group, and `wrong` says that it does not belong there. The game answers when the player marked as many papers as there are wrong ones.
+- `spot` is a part of the picture that a click finds: left, top, width and height in percent.
+- `step` is a paper, a spot on it, what to ask, and the answer to a wrong spot. The player finds the steps of an entry one after the other. When both places lie on each other, as on two maps with the same edges, the player can lay the paper of the step before on top.
+- An entry without `words` is only counted: "Lines that you cannot read yet".
+
 ## Write a story
 
 A story is a graph of steps in a `.story` file. The example is the level `Story` in `Projects/Examples`.
@@ -770,6 +809,7 @@ A story is a graph of steps in a `.story` file. The example is the level `Story`
 - To show an answer only sometimes, select the **Choose** step and set **Is there** below the answer. Write a reason at **Else, why not** to show the answer in gray with that reason. Without a reason it is hidden. One answer must always be there.
 - **NoteComponent** sets the kept number `read` and the name of its object to 1 when the player reads it. For the object `Letter`, use the number `read Letter`.
 - **SurveyComponent** sets the kept number `mark` and the name of the object to 1 when the player marks a place where the drawing is wrong, such as `mark Old door`.
+- **NotebookComponent** sets `read` and the name of a paper to 1 when the player opens it, `mark` and the name to 1 while it is marked, `sorted` and the name of a group to 1 when the right papers are marked, and `entry` and the name of an entry to the number of steps that the player found.
 - An answer that the player gave before is gray-blue. The game keeps this in the number `story`, the name of the object, `said`, and the words of the answer. If you change the words, the answer is new again.
 - **Earlier** shows the last lines of the talk again.
 - `StoryWalk.exe` in `build/engine/Runtime` plays the story of a level without a window, and goes on to the next levels. It walks to the goals with clicks, uses things and climbs, and reports each goal that it cannot get to. Example: `StoryWalk "Levels/Landing.level" --answers 1,2 --visit "Dog"`. `--one` stops after the first level.

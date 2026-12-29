@@ -670,6 +670,21 @@ static void screens() {
             CHECK(fadeOf() == 0)
         }
     }
+    { // A list at the left, and a tall button beside it: the keys go to what is in that direction, and else to the next.
+        Level rows;
+        control(rows, noParent, {"Canvas", {{"menu", 1}}});
+        const auto button = [&](const char* name, float x, float y, float high = 40) { return control(rows, 0, {"Button", {{"x", x}, {"y", y}, {"width", 100}, {"height", high}}, "", name}); };
+        const auto one = button("One", -200, -50), two = button("Two", -200, 0), three = button("Three", -200, 50), side = button("Side", 0, 0, 140);
+        Page page(rows);
+        auto goes = [&](int along, int across) { ScreenInput in; in.along = along, in.across = across; return page.look(in), page.look({}), page.view.focused(); };
+        page.look({}), page.look({});
+        CHECK(page.view.focused() == one)
+        CHECK(goes(1, 0) == two && goes(0, 1) == side && goes(0, -1) == two && goes(1, 0) == three)
+        CHECK(goes(-1, 0) == two && goes(-1, 0) == one)
+        for (int i = 0; i < 2; i++)
+            goes(1, 0);
+        CHECK(page.view.focused() == three && goes(1, 0) == one) // Nothing is below: the order of reading begins again.
+    }
     { // A list of 10 buttons in a box for 4. The third column of the test: wheel, keys, and what is cut.
         Level rows;
         control(rows, noParent, {"Canvas", {{"menu", 1}}}), control(rows, 0, {"Image", {{"width", 300}, {"height", 200}, {"scroll", 1}}});
