@@ -2982,6 +2982,10 @@ struct Studio : host::App {
                 drag("##fogStart", &look.fogStart, .1f, 0, 10000, look.fogStart > 0 ? "Fog from  %.1f m" : "Fog from the eye on", ImGuiSliderFlags_AlwaysClamp);
                 changed();
                 ui::SetItemTooltip("What is nearer stays clear. The fog is whole at twice as far.");
+                setting(FIELD(look.fogLight));
+                slider("##fogLight", &look.fogLight, 0, 20, look.fogLight > 0 ? "Light in fog  %.2f" : "Light in fog  off", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+                changed();
+                ui::SetItemTooltip("The sun and the lamps shine into the fog, with their shadows and those of clouds. 1: as in real air.");
                 setting(FIELD(look.fogSun));
                 slider("##fogSun", &look.fogSun, 0, 4, "Sun glow in fog  %.2f", ImGuiSliderFlags_AlwaysClamp);
                 changed();

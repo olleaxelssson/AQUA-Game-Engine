@@ -17,8 +17,9 @@ struct Terrain {
         std::string texture; // Multiplies the color. Empty: the color alone.
         float tile = 4;      // Meters that one copy of the texture covers.
         bool vary = false;   // Hides that the texture repeats. Not for bricks or stones with clear edges: they get blurry where two parts join.
+        bool soft = false;   // Mud, sand or loose earth: it keeps the marks of feet, wheels and things, see Tracks in studio.hpp.
         bool operator==(const Layer& o) const {
-            return color.r == o.color.r && color.g == o.color.g && color.b == o.color.b && texture == o.texture && tile == o.tile && vary == o.vary;
+            return color.r == o.color.r && color.g == o.color.g && color.b == o.color.b && texture == o.texture && tile == o.tile && vary == o.vary && soft == o.soft;
         }
     };
     static constexpr int mostCells = 2048;

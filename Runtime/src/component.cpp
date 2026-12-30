@@ -1774,14 +1774,18 @@ struct Components::Data {
     std::optional<Vec3> feet;       // Of the player, after the last step.
     bool leftFoot = false;
     int trackWait = 0;
+    size_t searched = 0; // The objects that softGround knows. Regions add more.
+    bool softGround = false;
     void leaveTracks(float dt, const Character* who) {
-        if (air.white < .05f || level.plane != Plane::None) {
+        if (std::exchange(searched, level.objects.size()) != level.objects.size())
+            softGround = std::ranges::any_of(level.objects, [](auto& o) { return o.terrain && std::ranges::any_of(o.terrain->layers, &Terrain::Layer::soft); });
+        if ((air.white < .05f && !softGround) || level.plane != Plane::None) {
             tracks.reset(), air.tracks.reset(), trackAt.clear(), stepAt.reset();
             return;
         }
         if (!tracks)
             air.tracks = tracks = std::make_shared<Tracks>();
-        tracks->fill(dt * air.snow / 60);
+        tracks->fill(dt * (air.snow / 60 + (softGround ? air.rain / 300 : 0))); // Rain washes mud flat in five minutes.
         if (who) {
             const auto feet = who->feet();
             tracks->center(feet);
@@ -2383,7 +2387,7 @@ Air& Components::air() {
 }
 std::optional<Air> Components::light(Level& level) const {
     auto& base = data->level; // The scene's own values.
-    if (!data->aired && std::none_of(base.lights.begin(), base.lights.end(), [](auto& l) { return l.channel; }))
+    if (!data->aired && !data->tracks && std::none_of(base.lights.begin(), base.lights.end(), [](auto& l) { return l.channel; }))
         return {};
     setAir(level, base, data->air);
     level.lights = base.lights;

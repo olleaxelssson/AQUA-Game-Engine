@@ -1015,6 +1015,7 @@
         stored("fog_base", [](Level& l) -> auto& { return l.look.fogBase; }, "Height of the densest fog");
         stored("fog_height", [](Level& l) -> auto& { return l.look.fogHeight; }, "Meters until fog thins out");
         stored("fog_start", [](Level& l) -> auto& { return l.look.fogStart; }, "Meters without fog");
+        stored("fog_light", [](Level& l) -> auto& { return l.look.fogLight; }, "How much the sun and lamps shine into the fog. 1: as in real air, 0 is off");
         stored("contrast", [](Level& l) -> auto& { return l.look.contrast; }, "Contrast of the picture. 1: as it is");
         stored("saturation", [](Level& l) -> auto& { return l.look.saturation; }, "How strong the colors are. 0: gray, 1: as they are");
         stored("vignette", [](Level& l) -> auto& { return l.look.vignette; }, "How dark the corners are, 0 to 1");
@@ -1770,6 +1771,14 @@
                              throw std::runtime_error("Use layer 1 to 4");
                          editTerrain([&](Terrain& t) { t.layers[size_t(n) - 1].vary = number(a[1]) != 0; });
                          print("Layer {} hides its repeats: {}", int(n), a[1]);
+                     }};
+        c["soft"] = {"soft <1-4> <0|1>", "Let a terrain layer keep the tracks of feet, wheels and things, as mud does", 2, [this, editing](Words a) {
+                         editing();
+                         const float n = number(a[0]);
+                         if (!(n >= 1 && n <= 4))
+                             throw std::runtime_error("Use layer 1 to 4");
+                         editTerrain([&](Terrain& t) { t.layers[size_t(n) - 1].soft = number(a[1]) != 0; });
+                         print("Layer {} keeps tracks: {}", int(n), a[1]);
                      }};
         c["meet"] = {"meet <0-1>", "How much the terrain layers meet by height", 1, [this, editing](Words a) {
                          editing();

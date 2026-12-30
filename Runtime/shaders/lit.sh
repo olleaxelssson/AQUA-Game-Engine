@@ -1,5 +1,7 @@
 #include <bgfx_shader.sh>
+#ifndef AIR // It writes to this place.
 SAMPLER2D(s_base,0);
+#endif
 SAMPLER2D(s_depth,1);
 #ifndef WATER // It has its rings there.
 SAMPLER2D(s_normal,2);
@@ -45,7 +47,7 @@ uniform vec4 u_sea[3];
 #include "cut.sh"
 #endif
 #ifndef WETGROUND
-SAMPLER2D(s_tracks,14); // Marks in the snow, see Tracks in studio.hpp. x depth, y height.
+SAMPLER2D(s_tracks,14); // Marks in snow and mud, see Tracks in studio.hpp. x depth, y height.
 #endif
 uniform vec4 u_tracks;  // xy the middle of the map, z on, w glass colors the light: 1 of the sun, 2 also of lamps
 #ifdef WETGROUND // It mirrors what is around it. For that it has no marks in the snow and no colors of glass: all 16 places are in use.
@@ -150,7 +152,7 @@ SAMPLER2D(s_layer1,10);
 SAMPLER2D(s_layer2,11);
 SAMPLER2D(s_layer3,12);
 uniform vec4 u_ground;   // x cells, y meters, z how much the layers meet by height
-uniform vec4 u_layer[5]; // rgb color, w copies of the texture over the field. [4]: which layers hide their repeats
+uniform vec4 u_layer[6]; // rgb color, w copies of the texture over the field. [4]: which layers hide their repeats. [5]: which keep tracks
 // How high a point of a layer is, 0 to 1: the alpha of its picture, or without alpha its brightness beside the mean of the picture.
 float rise(vec4 c,vec4 mean){
     vec3 gray=vec3(0.299,0.587,0.114);
@@ -164,7 +166,7 @@ vec4 layer(sampler2D s,vec2 uv,vec2 dx,vec2 dy,float hide){
     vec4 a=texture2DGrad(s,uv+sin(vec2(3.0,7.0)*at),dx,dy),b=texture2DGrad(s,uv+sin(vec2(3.0,7.0)*(at+1.0)),dx,dy);
     return mix(a,b,smoothstep(0.3,0.7,place-at));
 }
-vec3 ground(vec2 uv, vec2 dx, vec2 dy){
+vec3 ground(vec2 uv, vec2 dx, vec2 dy, out float soft){
     vec4 w=texture2D(s_weights,(uv*u_ground.x+0.5)/(u_ground.x+1.0));
     float shade=w.w; // Under plants with dark roots.
     w.w=saturate(1.0-w.x-w.y-w.z);
@@ -177,6 +179,7 @@ vec3 ground(vec2 uv, vec2 dx, vec2 dy){
         w*=exp2(12.0*u_ground.z*vec4(rise(c0,texture2DLod(s_layer0,uv,12.0)),rise(c1,texture2DLod(s_layer1,uv,12.0)),rise(c2,texture2DLod(s_layer2,uv,12.0)),rise(c3,texture2DLod(s_layer3,uv,12.0))));
         w/=max(dot(w,vec4_splat(1.0)),0.001);
     }
+    soft=dot(w,u_layer[5]);
     vec3 c=pow(c0.rgb,vec3_splat(2.2))*u_layer[0].rgb*w.x+pow(c1.rgb,vec3_splat(2.2))*u_layer[1].rgb*w.y
           +pow(c2.rgb,vec3_splat(2.2))*u_layer[2].rgb*w.z+pow(c3.rgb,vec3_splat(2.2))*u_layer[3].rgb*w.w;
     // Uneven brightness at three sizes hides the repeats and gives plain colors some texture.
@@ -658,7 +661,8 @@ void main(){
     }
 #endif
 #ifdef GROUND
-    vec3 base=ground(v_uv,dx,dy)*v_tint.rgb;
+    float soft;
+    vec3 base=ground(v_uv,dx,dy,soft)*v_tint.rgb;
 #else
     vec3 base=pow(mapped(s_base,uv,dx,dy,share,p,px,py).rgb,vec3_splat(2.2))*v_tint.rgb;
     float fine=u_more[1].z>0.0?1.0-smoothstep(6.0,25.0,length(u_eyeRough.xyz-world)):0.0,times=u_more[1].z;
@@ -738,6 +742,23 @@ void main(){
     }
 #endif
 #ifndef WATER
+#ifndef GROUND
+    float soft=0.0;
+#endif
+    float track=0.0,apart=max(abs(world.x-u_tracks.x),abs(world.z-u_tracks.y));
+    vec2 slope_=vec2(0.0,0.0);
+    if(u_tracks.z>0.0&&u_env.z+soft>0.0&&apart<30.0){
+        float keep=1.0-smoothstep(26.0,30.0,apart);
+        track=trackAt(world.xz,world.y)*keep;
+        slope_=vec2(trackAt(world.xz+vec2(0.0625,0.0),world.y),trackAt(world.xz+vec2(0.0,0.0625),world.y))*keep-track;
+    }
+#ifdef GROUND
+    // Feet press the water out of mud: a mark is darker and smoother than what is around it, and has steep sides.
+    float mud=track*soft;
+    n=normalize(n+vec3(slope_.x,0.0,slope_.y)*1.2*soft);
+    base*=1.0-0.45*mud;
+    rough=mix(rough,min(rough,0.45),mud);
+#endif
     if(u_env.y+u_env.z>0.0){
         // The first lamp map looks down from above. A point a little outside the surface, so that a wall is open too.
         vec4 q=mul(u_lampVP[0],vec4(world+n*0.25+vec3(0.0,0.1,0.0),1.0));
@@ -751,21 +772,16 @@ void main(){
         base*=1.0-0.45*wet*(1.0-metal)*saturate((rough-0.2)/0.5);
         rough=mix(rough,min(rough,0.25),wet*0.85);
         float pool=wet*smoothstep(0.93,0.99,n.y)*smoothstep(0.54,0.68,0.7*spot(world.xz*0.45)+0.3*spot(world.xz*1.9))*saturate(u_env.y*2.0-1.0);
+#ifdef GROUND
+        pool=max(pool,wet*smoothstep(0.6,0.95,mud)*saturate(u_env.y*2.0-1.0)); // Water stands in the marks.
+#endif
         n=normalize(mix(n,vec3(0.0,1.0,0.0),pool));
         rough=mix(rough,0.04,pool);
         base*=1.0-0.35*pool*(1.0-metal);
         // Snow lies on what faces up. It begins in patches and closes to a whole cover.
         float patches=0.6*spot(world.xz*0.8)+0.25*spot(world.zx*2.7)+0.15*spot(world.xz*9.0);
-        float track=0.0;
-        vec2 slope=vec2(0.0,0.0);
-        float apart=max(abs(world.x-u_tracks.x),abs(world.z-u_tracks.y));
-        if(u_tracks.z>0.0&&u_env.z>0.0&&apart<30.0){
-            float keep=1.0-smoothstep(26.0,30.0,apart);
-            track=trackAt(world.xz,world.y)*keep;
-            slope=vec2(trackAt(world.xz+vec2(0.0625,0.0),world.y),trackAt(world.xz+vec2(0.0,0.0625),world.y))*keep-track;
-        }
         float snow=smoothstep(0.0,0.3,u_env.z*open*(1.3-0.6*track)-patches)*smoothstep(0.35,0.7,n.y);
-        n=normalize(n+vec3(slope.x,0.0,slope.y)*1.2*snow); // A mark is about 8 cm deep.
+        n=normalize(n+vec3(slope_.x,0.0,slope_.y)*1.2*snow*(1.0-soft)); // A mark is about 8 cm deep.
         base=mix(base,0.92*mix(vec3_splat(1.0),vec3(0.72,0.77,0.84),track),snow);
         rough=mix(rough,0.9,snow);
         metal*=1.0-snow;

@@ -2462,6 +2462,33 @@ static void snowTracks() { // Depth, height, new snow, and a map that goes along
         }
         CHECK(left > 2 && left < 20 && right > 2 && right < 20 && middle == 0 && slid > 36 && under == 0)
     }
+    // Soft ground keeps marks without snow, also when nothing else uses the air. Rain washes them away.
+    Terrain mud(32, 64);
+    mud.layers[0].soft = true;
+    for (bool rains : {false, true}) {
+        l.objects[1].components.clear();
+        if (rains)
+            l.objects[1].components = {{"Weather", {{"rain", 1}, {"fade", 0}}}};
+        l.objects[0] = thing("Mud"), l.objects[0].model = "@terrain", l.objects[0].body = Body::Fixed, l.objects[0].terrain = std::make_shared<Terrain>(mud);
+        Physics sim(l);
+        Components act(l, sim);
+        Character who(sim, {0, .1f, 0});
+        for (int i = 0; i < 120; i++)
+            walk(who, {0, 0, 3}, {0, 0, 3}, false, 1 / 120.f), act.step(1 / 120.f, &who);
+        auto now = l;
+        auto deepest = [&] {
+            float most = 0;
+            auto air = act.light(now);
+            CHECK(air && air->tracks)
+            for (float z = .5f; z < 2.4f; z += .05f)
+                most = std::max(most, air->tracks->depth({-.11f, 0, z}));
+            return most;
+        };
+        CHECK(deepest() > .9f)
+        for (int i = 0; i < 60 * 150; i++)
+            act.step(1 / 60.f, nullptr);
+        CHECK(near(deepest(), rains ? .5f : 1.f, .1f))
+    }
 }
 static void stateGraphs() { // The speed, a channel from any state, the end of a clip, a kept number, and more ways in one step.
     using When = StateGraph::When;
@@ -4388,7 +4415,7 @@ static void terrain() {
     t.hills(7, 12, 40), t.paintBySlope(), t.validate();
     CHECK(hills().heights == t.heights && *std::max_element(t.heights.begin(), t.heights.end()) > 4)
     // The ray, the height, the triangles and the physics shape must agree.
-    t.layers[1].texture = "missing-ground.ppm", t.blend = .625f, t.layers[1].vary = true;
+    t.layers[1].texture = "missing-ground.ppm", t.blend = .625f, t.layers[1].vary = true, t.layers[2].soft = true;
     Level world;
     world.objects = {land(t), {}, {}};
     Physics physics(world);
@@ -4423,7 +4450,7 @@ static void terrain() {
     CHECK(back.objects[2].impostor && back.objects[1].impostorAbove && !back.objects[1].impostor && !back.objects[2].impostorAbove)
     auto& r = *back.objects[0].terrain;
     const fs::path texture = r.layers[1].texture;
-    CHECK(r.heights == t.heights && r.weights == t.weights && r.size == t.size && r.blend == .625f && r.layers[1].vary && !r.layers[2].vary && texture.filename() == "missing-ground.ppm" &&
+    CHECK(r.heights == t.heights && r.weights == t.weights && r.size == t.size && r.blend == .625f && r.layers[1].vary && !r.layers[2].vary && r.layers[2].soft && !r.layers[1].soft && texture.filename() == "missing-ground.ppm" &&
           texture.is_absolute() && r.layers[0] == t.layers[0])
     CHECK(rejects([] { Terrain(33, 64); }) && rejects([] { Terrain(32, 1); }))
     for (int i = 0; i < 5; i++) {

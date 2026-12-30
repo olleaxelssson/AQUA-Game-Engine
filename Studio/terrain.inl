@@ -315,7 +315,7 @@
             changed();
             ui::SetItemTooltip("Color. It multiplies the texture.");
             rowItem(side + gap);
-            const float tools = 60 * scaleFactor() + (layer.texture.empty() ? 2 : 3) * (side + gap);
+            const float tools = 60 * scaleFactor() + (layer.texture.empty() ? 2 : 4) * (side + gap);
             ui::AlignTextToFramePadding();
             const auto name = layer.texture.empty() ? "Layer " + std::string(layerNames[i]) : fs::path(layer.texture).stem().string();
             ui::PushClipRect(ui::GetCursorScreenPos(), {ui::GetCursorScreenPos().x + ui::GetContentRegionAvail().x - tools - 6 * scaleFactor(), ui::GetCursorScreenPos().y + side}, true);
@@ -336,6 +336,12 @@
                 ui::SetItemTooltip("Hide that the texture repeats. For grass, earth and sand. Not for bricks or stones with clear edges: they get blurry where two parts join.");
                 ui::SameLine();
             }
+            if (button("##soft", "person", layer.soft ? Look::On : Look::Flat)) {
+                layer.soft = !layer.soft;
+                editTerrain([&](Terrain& next) { next.layers[i] = layer; });
+            }
+            ui::SetItemTooltip("Keep the tracks of feet, wheels and things. For mud, sand and loose earth.");
+            ui::SameLine();
             std::optional<std::string> file;
             bool browse = button("##texture", "image");
             ui::SetItemTooltip("%s", layer.texture.empty() ? "Choose a texture, or drag one here" : layer.texture.c_str());

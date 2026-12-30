@@ -735,7 +735,7 @@ class Components {
     std::string say(const std::string& words) const;
     // The time of day and the weather. rain, snow and clouds are 0 again before each step; set them in update.
     Air& air();
-    // A mark in lying snow, on the ground from one place to another. Feet, dynamic bodies and bodies that components move make their own.
+    // A mark in lying snow and in soft ground, on the ground from one place to another. Feet, dynamic bodies and bodies that components move make their own.
     void track(Vec3 from, Vec3 to, float radius);
     // Channels connect components. A channel is on while at least one sender has it on. 0 is not a channel.
     void send(int channel, bool on); // Each true needs one false later.

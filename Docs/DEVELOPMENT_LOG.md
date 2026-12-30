@@ -3,6 +3,27 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2026-12-30 (198) — Mud that keeps tracks, and light in the fog in water and mirrors
+
+- **Soft layers of terrain** (`Terrain::Layer::soft`, `SOFTGROUND` in a level): the button with a person in **Layers**, or the command `soft 2 1`. Feet, wheels and things leave marks there, as in snow. Marks are darker and smoother than the ground and have sides. In rain, water stands in them, and full rain washes them flat in five minutes. No layer is soft in old levels.
+- The marks are those of the snow (`Tracks`), 6 cm fine and up to 32 m from the player. They change the light on the ground, not its shape.
+- **Light in fog** now also shows in monitors, mirrors and the largest flat water. Each has its own small grid, 80 x 45 x 32. The lens of the water picture is oblique, so `fs_airover.sc` takes that out of the depth.
+- **Tried in a copy of Saint-Barthelemy**, whose level did not change. With its own thin fog, `fog_light 4` gives rays of the sun over the hills in the morning. Its lanterns get no glow, because its fog starts at 250 m. With `fog .004`, `fog_start 1` and `fog_light 1.5` they do. Thick fog of .002 with 4 is too bright toward the sun.
+- **Checks:** all 16 test programs of the engine pass, on Direct3D 11 and 12, Vulkan and OpenGL. New ones: marks in mud, in rain and on hard ground, a lamp in the fog in a mirror and in water at its right place, and rain that washes marks away. Of the Studio checks, TestDeveloper, TestInterface, TestWater, TestWeather and TestStudio pass.
+- **Cost:** forest, 1920 x 1080, Direct3D 11, median of the graphics card. Soft ground: about 0.1 ms. The light in the fog with a lake: about 0.6 ms, and the measurement moves by as much.
+- **Left:** wet ground with a soft layer does not mirror what is around it (`mirrors`), because its shader has no free place for the picture. The picture in water shows the light in the fog, but not the fog itself, as before.
+
+## 2026-12-30 (197) — Light in the fog
+
+- **Light in fog** in Rendering, and the command `fog_light` (`PostSettings::fogLight`, `FOGLIGHT` in a level). The sun and all lamps shine into the fog of the level, with their shadows and those of the clouds. It is 0 in old levels, so they look as before.
+- It is the main idea of "Creating the Atmospheric World of Red Dead Redemption 2" (Bauer, SIGGRAPH 2019). The view is cut into 160 x 90 x 64 blocks out to 1,000 m. `cs_air.sc` finds the light in each block, `cs_airsum.sc` adds them up from the eye outwards, and `fs_airover.sc` adds the sum to the picture. The places move in their blocks from picture to picture (Halton), and nine tenths come from the pictures before. See `Lighting::Data::fillAir`.
+- **Volumetric fog** in the graphics levels also sets the blocks: 80 x 45 x 32, 160 x 90 x 64 or 240 x 135 x 96.
+- The component Mist and this share the light of the lamps (`air.sh`).
+- **Already there** from the same list of techniques: GGX and split-sum light from around, blocks of lamps, shadow cascades, clouds with depth, probes, SSAO, bloom, ACES, and antialiasing over several pictures.
+- **Checks:** `Tests::fogLight` in `gpu.cpp` (a lamp, a thing beside it, a turn of the camera, a roof in the sun) passes on Direct3D 11 and 12, Vulkan and OpenGL. All other test programs of the engine pass. Seen by eye in the start scene of AQUA.
+- **Cost:** forest, clouds, 1920 x 1080, Direct3D 11, median of the graphics card: 7.0 ms without, 7.2 Low, 7.6 Medium, 8.6 High. With 100 lamps: 8.9, 9.2, 9.7 and 11.1. AQUA was open at the same time.
+- **Left:** monitors and the scene in water did not show this light until entry 198. The light behind glass and water is that of what lies behind them. Not seen in a whole game.
+
 ## 2026-12-30 (196) — "Powered by AQUA" while a game loads
 
 - **An exported game** shows the Cube Q logo, "Powered by AQUA" and a bar when it starts, for two seconds at least, and then fades to the level. It is there before the first level is read. A later level that loads shows it too, in place of the text "Loading..." over a level with missing parts.

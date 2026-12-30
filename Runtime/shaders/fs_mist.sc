@@ -4,6 +4,7 @@ $input v_uv
 // The component Mist: the light that a box of mist throws to the eye (rgb), and how much of what is behind it shows (a).
 uniform vec4 u_mist; // x how thick per meter, y how uneven, z how far it went, w steps
 float dust(vec3 p){return 0.5*(spot(p.xz*0.45+vec2(u_mist.z,p.y*0.3))+spot(p.zy*0.6-vec2(u_mist.z*0.7,p.x*0.3)));}
+#include "air.sh"
 #include "reaches.sh" // One look for each step: the steps make it soft.
 void main(){
     float seen=texture2DLod(s_visible,v_uv,0.0).r;
@@ -29,23 +30,7 @@ void main(){
         float thick=u_mist.x*smoothstep(0.0,0.12,min(q.x,min(q.y,q.z)));
         thick*=mix(1.0,smoothstep(0.3,0.7,dust(p))*2.0,u_mist.y);
         vec3 light=sky*0.3183099+sun*sunReaches(p);
-        vec2 list=lampsAt(p);
-        LOOP for(int k=0;k<80;k++){
-            if(float(k)>=list.y) break;
-            Lamp lamp=lampOf(k,list);
-            vec4 P=lamp.pos,D=lamp.dir,K=lamp.cone;
-            float att=1.0;
-            if(P.w>0.5){
-                vec3 way=P.xyz-p;
-                float d2=max(dot(way,way),0.0001);
-                att=1.0/max(d2,0.25);
-                if(D.w>0.0){float f=saturate(1.0-pow(sqrt(d2)/D.w,4.0));att*=f*f;}
-                if(P.w>1.5) att*=saturate((dot(-way*inversesqrt(d2),normalize(D.xyz))-K.y)/max(K.x-K.y,0.0001));
-                att*=beamOf(lamp,k,-way*inversesqrt(d2));
-                if(K.z>0.5&&att>0.0001) att*=lampShadow(p,vec3_splat(0.0),P,D,K);
-            }
-            light+=lamp.color.rgb*att*0.16;
-        }
+        light+=lampsInAir(p,ray,0.0)*0.16;
         float now=exp(-thick*size);
         sum+=left*(1.0-now)*light;
         left*=now;

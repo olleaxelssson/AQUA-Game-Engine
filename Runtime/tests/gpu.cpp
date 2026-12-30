@@ -25,6 +25,7 @@ int count(auto fits, const Picture& first, const auto&... others) {
         n += fits(&first[i], &others[i]...);
     return n;
 }
+Object ground(const Terrain& t);
 int changed(const Picture& a, const Picture& b, int by = 4) { // In red.
     return count([&](auto* x, auto* y) { return std::abs(x[0] - y[0]) > by; }, a, b);
 }
@@ -135,7 +136,7 @@ struct Tests { // The parts share one renderer, because starting it is slow.
     void firstRenderer(), dressed(), shadowCasters(), crystal(), beaconMaps(), lampShadows(), beams(), plantShadows(), grading(), water(), flatLamp();
     void weather(), clouds(), deepClouds(), cloudsInMirror(), particles(), frameGraph(), culling(), wall(), hills(), character(), faces(), shadowEnd(), shadowEdges(), towerShadow(), corners(), mirror();
     void voxels(), showroom(), graphics(), materials(), manyParts(), farSun(), surfaces(), bounces(), manyLamps(), rebuilt(), cardParticles(), steady(), cleanBlur();
-    void contactShadows(), twoFaces(), shinyFloor(), mist(), sight(), glass(), shadedSmoke(), redLight(), drawing(), fringes(), whites(), splitColors(), fogStart(), oldScreens(), underwater(), plants(), cutOut(), fur();
+    void contactShadows(), twoFaces(), shinyFloor(), mist(), sight(), glass(), shadedSmoke(), redLight(), drawing(), fringes(), whites(), splitColors(), fogStart(), fogLight(), fogLightMirrored(), oldScreens(), underwater(), plants(), cutOut(), fur();
     void loading(), terrain(), largeLand(), layers(), sharpness(), outline();
 };
 void Tests::firstRenderer() {
@@ -555,6 +556,24 @@ void Tests::weather() {
     const auto above = trodden();
     print("marks in the snow/of another height", marks, above);
     CHECK(marks > 500 && marks < area / 2 && above == 0);
+    // Marks in a soft layer of terrain show without snow. A layer that is not soft has none.
+    Terrain field(32, 64);
+    field.layers[0].color = 0xffffff;
+    auto pressed = [&](bool soft, const Air& air) {
+        field.layers[0].soft = soft, stage.objects[1] = ground(field), stage.objects[0].transform.position.y = -9;
+        light.prepare(stage, jobs);
+        auto with = air;
+        with.tracks = std::make_shared<Tracks>();
+        const auto before = under(with);
+        auto feet = std::make_shared<Tracks>();
+        feet->press({-1, 0, 1.5f}, {1, 0, 1.5f}, .3f), with.tracks = feet;
+        return changed(before, under(with));
+    };
+    const auto mud = pressed(true, {}), puddles = pressed(true, {.wet = 1}), hard = pressed(false, {});
+    print("marks in mud/in the rain/on hard ground", mud, puddles, hard);
+    CHECK(mud > 300 && mud < area / 2 && puddles > 300 && hard == 0);
+    stage.objects[0].transform.position.y = 0, stage.objects[1] = stage.objects[0], stage.objects[1].transform.position.y = 6;
+    light.prepare(stage, jobs);
     // Clouds: more of them cover more of the sky, the wind moves them, and nothing changes below the horizon.
     look.target = {0, 5, 5};
     const auto few = change(-9, {.clouds = .3f}), many = change(-9, {.clouds = .7f}), full = change(-9, {.clouds = 1});
@@ -1869,6 +1888,94 @@ void Tests::fogStart() {
     print("near/far box without fog", pixel(clear, a), pixel(clear, b), "with", pixel(all, a), pixel(all, b), "from 20 m on", pixel(from, a), pixel(from, b));
     CHECK(pixel(all, a) > pixel(clear, a) + 20 && pixel(from, a) == pixel(clear, a) && pixel(from, b) == pixel(all, b) && pixel(from, b) > pixel(clear, b) + 60);
 }
+// A lamp shines into the fog of the level, and a thing beside it keeps its light from the fog behind. So does a roof with the light of the sun.
+void Tests::fogLight() {
+    begin(0, 0), stage.zenith = stage.horizon = stage.ground = 0x000000;
+    put({0, 0, 8}, {40, 40, 1}, 0x000000u);
+    stage.lights = {{.position = {0, 0, 3}, .intensity = 60, .range = 20, .shadows = true}};
+    post.fog = .05f;
+    const auto without = newShot();
+    CHECK(changed(without, shot(2)) == 0);
+    post.fogLight = 1;
+    const auto lit = shot(20);
+    put({.6f, 0, 3}, {.1f, 3, 3}, 0x000000u);
+    const auto shaded = newShot(40);
+    print("fog without light", pixel(without, 0), pixel(without, .5f), pixel(without, -.5f), "at the lamp/beside it/in a shadow", pixel(lit, 0), pixel(lit, .5f), pixel(shaded, .5f), "other side", pixel(lit, -.5f), pixel(shaded, -.5f));
+    CHECK(pixel(lit, 0) > pixel(lit, .5f) + 20 && pixel(lit, .5f) > pixel(without, .5f) + 20 && pixel(shaded, .5f) - pixel(without, .5f) < (pixel(lit, .5f) - pixel(without, .5f)) * 4 / 5 && std::abs(pixel(shaded, -.5f) - pixel(lit, -.5f)) < 8);
+    CHECK(std::abs(pixel(lit, .5f) - pixel(lit, -.5f)) < 8 && std::abs(at(lit, .5f, .25f) - at(lit, .5f, .75f)) < 8);
+    // The camera turns: what the picture before knew comes along, so the lamp is where it was in the world.
+    look.target = {1.5f, 0, 0};
+    light.prepare(stage, jobs);
+    const auto turned = shot(), later_ = shot(20);
+    print("pixels that change after a turn", changed(turned, later_, 12));
+    CHECK(changed(turned, later_, 12) < area / 50);
+    begin(4, 0), stage.sun = {0, 1, .01f}, stage.zenith = stage.horizon = stage.ground = 0x000000;
+    put({0, 0, 12}, {60, 60, 1}, 0x000000u);
+    post.fog = .05f, post.fogLight = 1;
+    const auto open = newShot(20);
+    put({-10, 12, 0}, {20, 1, 40}, 0x000000u);
+    const auto roof = newShot(40);
+    print("fog in the sun", pixel(open, -.5f), pixel(open, .5f), "with a roof to the left", pixel(roof, -.5f), pixel(roof, .5f));
+    CHECK(pixel(open, -.5f) > pixel(without, -.5f) + 20 && pixel(roof, -.5f) - pixel(without, -.5f) < (pixel(open, -.5f) - pixel(without, -.5f)) / 2 && std::abs(pixel(roof, .5f) - pixel(open, .5f)) < 12);
+}
+// The light in the fog also shows in a monitor and in flat water. In both, the lamp is where its mirror image is.
+void Tests::fogLightMirrored() {
+    begin(0, 0), stage.zenith = stage.horizon = stage.ground = 0x000000;
+    put({0, 0, 4}, {4, 3, .1f}, 0u).transform.rotation.y = pi;
+    stage.objects[0].components = {{.type = "Monitor", .values = {{"kind", 1}, {"pixels", 1024}}}};
+    put({0, 0, -12}, {60, 60, 1}, 0x000000u);
+    stage.lights = {{.position = {.8f, 0, -3}, .intensity = 60, .range = 4}};
+    look = {.eye = {0, 0, 0}, .target = {0, 0, 4}, .fov = 50};
+    post.fog = .05f;
+    Physics physics(stage);
+    Components parts(physics);
+    light.prepare(stage, jobs);
+    auto picture = [&](float shine) {
+        post.fogLight = shine;
+        Picture p;
+        for (int i = 0; i < 20; i++) {
+            light.meshes(parts.meshes());
+            uint16_t view = 10;
+            const auto poses = stage.matrices();
+            for (auto& s : parts.screens(look, 1))
+                view = light.monitor(s.image, stage, poses, s.camera, s.width, s.height, post, view);
+            light.render(stage, poses, look, sizePx, sizePx, post, view, target.buffer.idx);
+            p = target.read();
+        }
+        light.meshes({});
+        return p;
+    };
+    auto brightest = [](const Picture& a, const Picture& b) { // Where the light adds the most.
+        int most = 0, x = 0, y = 0;
+        for (int i = 0; i < area; i++)
+            if (const int more = a[size_t(i) * 4] - b[size_t(i) * 4]; more > most)
+                most = more, x = i % sizePx, y = i / sizePx;
+        return std::array{most, x, y};
+    };
+    const auto none = picture(0), glow = picture(1);
+    const auto seen = brightest(glow, none);
+    const float across = .8f / 10.9f / std::tan(25 * pi / 180); // The lamp seems to be 10.9 m away.
+    print("light of the fog in a mirror", seen[0], "at", seen[1], seen[2], "and not", (1 + across) * half);
+    CHECK(seen[0] > 30 && std::abs(seen[1] - (1 + across) * half) < 14 && std::abs(seen[2] - half) < 14);
+    // Water, with the lamp over it and behind the upper edge of the picture.
+    begin(0, .5f), stage.zenith = stage.horizon = stage.ground = 0x000000;
+    auto& lake = put({0, -2, 10}, {60, 2, 60}, 0x000000u);
+    lake.material.roughness = .03f, lake.cast = false, lake.components = {{"Water", {{"height", 0}, {"length", 4}}}};
+    stage.lights = {{.position = {0, 6, 14}, .intensity = 200, .range = 4}};
+    look = {.eye = {0, 2, 0}, .target = {0, -1, 7}, .fov = 40};
+    post.fog = .05f;
+    light.graphics({.reflections = 3});
+    auto over = [&](float shine) {
+        post.fogLight = shine;
+        light.prepare(stage, jobs);
+        return newShot(20);
+    };
+    const auto dark = over(0), bright = over(1);
+    const auto wet = brightest(bright, dark);
+    print("light of the fog in water", wet[0], "at", wet[1], wet[2]);
+    CHECK(wet[0] > 15 && std::abs(wet[1] - half) < 8 && std::abs((bgfx::getCaps()->originBottomLeft ? sizePx - 1 - wet[2] : wet[2]) - 103) < 8);
+    light.graphics({});
+}
 // Big pixels are squares of one color. An old television has black corners and lines.
 void Tests::oldScreens() {
     begin(3.4f, 1, false);
@@ -2322,7 +2429,7 @@ int main(int argc, char** argv) {
         for (auto part : {&Tests::firstRenderer, &Tests::dressed, &Tests::shadowCasters, &Tests::crystal, &Tests::beaconMaps, &Tests::lampShadows, &Tests::beams, &Tests::plantShadows, &Tests::grading, &Tests::water, &Tests::flatLamp,
                           &Tests::weather, &Tests::clouds, &Tests::deepClouds, &Tests::cloudsInMirror, &Tests::particles, &Tests::frameGraph, &Tests::culling, &Tests::wall, &Tests::hills, &Tests::character, &Tests::faces, &Tests::shadowEnd, &Tests::shadowEdges, &Tests::towerShadow, &Tests::corners,
                           &Tests::mirror, &Tests::voxels, &Tests::graphics, &Tests::materials, &Tests::manyParts, &Tests::farSun, &Tests::surfaces, &Tests::bounces, &Tests::manyLamps, &Tests::rebuilt, &Tests::cardParticles, &Tests::steady, &Tests::cleanBlur,
-                          &Tests::contactShadows, &Tests::twoFaces, &Tests::shinyFloor, &Tests::mist, &Tests::sight, &Tests::glass, &Tests::shadedSmoke, &Tests::redLight, &Tests::drawing, &Tests::fringes, &Tests::whites, &Tests::splitColors, &Tests::fogStart, &Tests::oldScreens, &Tests::underwater, &Tests::plants,
+                          &Tests::contactShadows, &Tests::twoFaces, &Tests::shinyFloor, &Tests::mist, &Tests::sight, &Tests::glass, &Tests::shadedSmoke, &Tests::redLight, &Tests::drawing, &Tests::fringes, &Tests::whites, &Tests::splitColors, &Tests::fogStart, &Tests::fogLight, &Tests::fogLightMirrored, &Tests::oldScreens, &Tests::underwater, &Tests::plants,
                           &Tests::cutOut, &Tests::fur, &Tests::loading, &Tests::terrain, &Tests::largeLand, &Tests::layers, &Tests::sharpness, &Tests::outline})
             (tests.*part)();
     });

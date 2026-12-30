@@ -115,7 +115,7 @@ inline constexpr GraphicsOption graphicsOptions[]{
     {"reflections", "Water reflections", &GraphicsSettings::reflections, {"Off", "Low", "Medium", "High"}, "Off: the sky. Low: what the picture shows. Medium: the scene drawn again at half the size, High: at the full size"},
     {"caustics", "Water caustics", &GraphicsSettings::caustics, {"Off", "Low", "Medium", "High"}, "Moving lines of light under water. High: also above it, and in colors"},
     {"rim", "Rim light", &GraphicsSettings::rim, {"Off", "Low", "Medium", "High"}, "Light of the sky on edges that turn away. High: also of the sun behind them"},
-    {"air", "Volumetric fog", &GraphicsSettings::air, {"Off", "Low", "Medium", "High"}, "The component Mist, with the light and the shadows in it. Higher: more steps through it"},
+    {"air", "Volumetric fog", &GraphicsSettings::air, {"Off", "Low", "Medium", "High"}, "Light in the fog, and the component Mist, with the shadows in them. Higher: finer"},
     {"bloom", "Bloom", &GraphicsSettings::bloom, {"Off", "Low", "Medium", "High"}, "Glow around bright things. Higher: wider"},
     {"tones", "Tone mapping", &GraphicsSettings::tones, {"Off", "Simple", "Film", "Film, rich"}, "How bright light fits the screen. Off: it is cut. Rich: bright colors turn white, as on film"},
     {"sky", "Procedural sky", &GraphicsSettings::sky, {"Off", "Low", "Medium", "High"}, "Off: only its colors. Low: sun, stars and clouds. Medium: the air shines around the sun. High: also redder and hazier at the horizon, and deeper clouds"},
@@ -421,6 +421,7 @@ struct PostSettings {
     float fog = 0, fogBase = 0, fogHeight = 30;
     float fogSun = 0; // Extra glow around the sun.
     float fogStart = 0; // Meters without fog. It is whole at twice as far.
+    float fogLight = 0; // How much the sun and the lamps shine into the fog, with their shadows and those of clouds. 1: as in real air. 0: none, and no pass.
     float contrast = 1, saturation = 1; // Of the finished picture. 1: as it is.
     float vignette = 0;                 // 0 to 1: how dark the corners are.
     Color tint = 0xffffff;              // Multiplies the finished picture.
@@ -442,7 +443,7 @@ struct PostSettings {
     void validate() const; // Throws when a value is out of range.
     bool operator==(const PostSettings&) const = default;
 };
-// Marks in lying snow, in a square around the player. Components presses them, and Lighting draws them. The map repeats: a place
+// Marks in lying snow and in soft layers of terrain, in a square around the player. Components presses them, and Lighting draws them. The map repeats: a place
 // in the world always has the same cell, so nothing moves in it when the player walks.
 class Tracks {
   public:
@@ -487,7 +488,7 @@ struct Air {
     float breeze = 0;         // Wind over the ground, in meters per second: it blows rain, plants and cloths. 0: they are as with no weather.
     double carried = 0;       // Meters that it carried the drops, along windWay.
     double swayed = 0;        // Seconds that plants moved more than with no breeze.
-    std::shared_ptr<const Tracks> tracks; // Empty: nothing walked in the snow.
+    std::shared_ptr<const Tracks> tracks; // Empty: no snow and no soft ground.
     std::vector<std::shared_ptr<const class Ripples>> ripples; // Of the Water components, see surface.hpp.
 };
 // What one emitter shows, see Emitter in component.hpp.
@@ -994,9 +995,9 @@ class Lighting {
     // sign: draws nothing, and gives a number that changes when the picture would.
     uint32_t drawCasters(const Level& level, std::span<const Matrix> poses, uint16_t view, size_t map, uint64_t* sign = nullptr);
     uint16_t drawInto(const std::string& name, const Level& level, std::span<const Matrix> poses, const Camera& camera, uint16_t width, uint16_t height, const PostSettings& post, uint16_t firstView);
-    std::optional<uint16_t> mirrorWater(const Level& level, std::span<const Matrix> poses, const Camera& camera, uint16_t width, uint16_t height, uint16_t firstView); // The next free view.
+    std::optional<uint16_t> mirrorWater(const Level& level, std::span<const Matrix> poses, const Camera& camera, uint16_t width, uint16_t height, const PostSettings& shown, uint16_t firstView); // The next free view.
     void drawFalling(const Level& level, const Camera& camera, uint16_t view, const std::function<void()>& lights);
-    enum class Mode : uint8_t { Color, Depth, AfterDepth, Decals, Over, Mist, Glass }; // AfterDepth: color over a prepass's depth. The last three: over the finished scene.
+    enum class Mode : uint8_t { Color, Depth, AfterDepth, Decals, Over, Mist, Glass, Air }; // AfterDepth: color over a prepass's depth. Over, Mist and Glass: over the finished scene. Air: only computes, see fillAir.
     Stats drawColor(const Level& level, std::span<const Matrix> poses, const Camera& camera, uint16_t width,
                     uint16_t height, uint16_t view, bool clear, bool linear, uint16_t framebuffer,
                     Mode mode = Mode::Color, uint16_t ao = UINT16_MAX, uint16_t nearest = UINT16_MAX, uint16_t behind = UINT16_MAX); // behind: the depth, for particles.

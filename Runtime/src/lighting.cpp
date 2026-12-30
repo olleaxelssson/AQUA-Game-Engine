@@ -321,6 +321,19 @@ struct Kept { // What a picture needs of the one before it. Each eye and each mo
     uint32_t turns = 0;
     bgfx::FrameBufferHandle eyeUsed[2]{BGFX_INVALID_HANDLE, BGFX_INVALID_HANDLE}; // What the eye is used to, in this picture and in the one before. See fs_adapt.sc.
     std::optional<std::chrono::steady_clock::time_point> adapted;
+    struct FogAir { // The light in the fog, in blocks of the view. See airgrid.sh.
+        bgfx::TextureHandle light[2]{BGFX_INVALID_HANDLE, BGFX_INVALID_HANDLE}, sum = BGFX_INVALID_HANDLE; // light: of this picture and of the one before.
+        int level = 0;
+        float past[4][4]{}; // How the picture before was seen: u_air[4] to [7].
+        bool kept = false;
+        uint32_t turns = 0;
+    } fogAir;
+    void releaseAir() {
+        for (auto t : {fogAir.light[0], fogAir.light[1], fogAir.sum})
+            if (bgfx::isValid(t))
+                bgfx::destroy(t);
+        fogAir = {};
+    }
     std::vector<std::pair<TextureDesc, bgfx::TextureHandle>> targets; // By graph slot, kept while the slot's size matches.
     std::map<std::vector<uint16_t>, bgfx::FrameBufferHandle> framebuffers;
     void releaseTargets() {
@@ -332,7 +345,7 @@ struct Kept { // What a picture needs of the one before it. Each eye and each mo
         targets.clear();
     }
     void drop() {
-        releaseTargets();
+        releaseTargets(), releaseAir();
         for (auto h : eyeUsed)
             if (bgfx::isValid(h))
                 bgfx::destroy(h);
@@ -527,7 +540,7 @@ struct Lighting::Data : Kept {
     View view = View::Shaded; // Of the frame being rendered. draw() is always shaded.
     bgfx::IndexBufferHandle edges = BGFX_INVALID_HANDLE; // Triangle list to line list, shared by all meshes.
     uint32_t edgeVertices = 0;
-    float fog[4]{0, 0, 1, 0}, fogStart = 0; // Of the frame being rendered. draw() has none.
+    float fog[4]{0, 0, 1, 0}, fogStart = 0, fogLight = 0; // Of the frame being rendered. draw() has none.
     bgfx::VertexLayout layout;
     std::map<std::string, bgfx::UniformHandle> uniform;
     std::map<std::string, bgfx::VertexBufferHandle> models;
@@ -3325,6 +3338,47 @@ struct Lighting::Data : Kept {
         }
     }
     size_t nextPicture = 100;
+    static bool canFillAir() {
+        auto* caps = bgfx::getCaps();
+        return caps->supported & BGFX_CAPS_COMPUTE && caps->formats[bgfx::TextureFormat::RGBA16F] & BGFX_CAPS_FORMAT_TEXTURE_IMAGE_WRITE;
+    }
+    // Two dispatches: what each block of air sends to the eye, then their sums from the eye outwards. The caller has set the light.
+    void fillAir(uint16_t view, const Camera& cam, float aspect) {
+        const int level = plain ? 1 : std::clamp(graphics.air, 1, 3); // Monitors and water are small or in motion.
+        const uint16_t size[]{uint16_t(80 * level), uint16_t(45 * level), uint16_t(32 * level)};
+        if (fogAir.level != level) {
+            releaseAir(), fogAir.level = level;
+            for (auto* t : {&fogAir.light[0], &fogAir.light[1], &fogAir.sum})
+                *t = bgfx::createTexture3D(size[0], size[1], size[2], false, bgfx::TextureFormat::RGBA16F, BGFX_TEXTURE_COMPUTE_WRITE | BGFX_SAMPLER_UVW_CLAMP);
+        }
+        auto& a = fogAir;
+        const float high = std::tan(bx::toRad(cam.fov) / 2), wide = high * aspect;
+        const auto ahead = bx::normalize(bx::sub(vec(cam.target), vec(cam.eye))), right = bx::normalize(bx::cross(vec(cam.up), ahead)), up = bx::cross(ahead, right);
+        auto part = [&](uint32_t base) { // Halton's numbers.
+            float f = 1, sum = 0;
+            for (uint32_t n = a.turns % 16 + 1; n; n /= base)
+                f /= float(base), sum += f * float(n % base);
+            return sum - .5f;
+        };
+        const float now[4][4]{{right.x / wide, right.y / wide, right.z / wide, 0}, {up.x / high, up.y / high, up.z / high, 0}, {ahead.x, ahead.y, ahead.z, 0}, {cam.eye.x, cam.eye.y, cam.eye.z, 0}};
+        float air[9][4]{{right.x * wide, right.y * wide, right.z * wide, 2}, {up.x * high, up.y * high, up.z * high, std::min(cam.farPlane, 1000.f)}, {ahead.x, ahead.y, ahead.z, fogLight},
+                        {float(size[0]), float(size[1]), float(size[2]), a.kept ? .1f : 1.f}, {}, {}, {}, {}, {part(2), part(3), part(5), 0}};
+        std::memcpy(air[4], a.past, sizeof(a.past)), std::memcpy(a.past, now, sizeof(now));
+        air[6][3] = cam.above.value_or(-1e9f);
+        std::swap(a.light[0], a.light[1]), a.turns++, a.kept = true;
+        const float hard[8]{}; // One look at each shadow map: the blocks and the pictures before make it soft.
+        bgfx::setUniform(uniform.at("u_graphics"), hard, 2);
+        bgfx::setUniform(uniform.at("u_air"), air, 9);
+        bgfx::setTexture(9, uniform.at("s_airPast"), a.light[1]);
+        bgfx::setImage(0, a.light[0], 0, bgfx::Access::Write, bgfx::TextureFormat::RGBA16F);
+        bgfx::dispatch(view, extra.at("air"), (size[0] + 3u) / 4, (size[1] + 3u) / 4, (size[2] + 3u) / 4);
+        bgfx::setUniform(uniform.at("u_air"), air, 9);
+        bgfx::setTexture(1, uniform.at("s_air"), a.light[0]);
+        bgfx::setImage(0, a.sum, 0, bgfx::Access::Write, bgfx::TextureFormat::RGBA16F);
+        bgfx::dispatch(view, extra.at("airsum"), (size[0] + 7u) / 8, (size[1] + 7u) / 8);
+        std::memcpy(shownAir, air, sizeof(air));
+    }
+    float shownAir[9][4]{}; // For fs_airover.
     // Clouds with depth. See fs_deepclouds.sc.
     bgfx::ProgramHandle deepClouds = BGFX_INVALID_HANDLE;
     bgfx::TextureHandle cloudNumbers = BGFX_INVALID_HANDLE, puffs = BGFX_INVALID_HANDLE;
@@ -3474,7 +3528,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     d.rooms = bgfx::createTexture3D(1, 1, 1, false, bgfx::TextureFormat::RGBA16F, 0, bgfx::copy(flat, sizeof(flat)));
     d.stops = bgfx::createTexture2D(256, 16, false, 1, bgfx::TextureFormat::R32F, BGFX_SAMPLER_POINT | BGFX_SAMPLER_V_CLAMP);
     d.flatLighting();
-    for (auto name : {"bright", "down", "up", "tonemap", "fxaa", "ssao", "blur", "copy", "same", "shafts", "dof", "adapt", "steady", "motion", "mistover", "ink", "under", "cloud", "sharp", "outline"})
+    for (auto name : {"bright", "down", "up", "tonemap", "fxaa", "ssao", "blur", "copy", "same", "shafts", "dof", "adapt", "steady", "motion", "mistover", "ink", "under", "cloud", "sharp", "outline", "airover"})
         d.post[name] = program(root, name, "screen");
     d.extra["particles"] = program(root, "particles");
     d.extra["cloud"] = program(root, "particles", "cloud");
@@ -3496,6 +3550,12 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     plantsOnCard();
     if (d.cardFrom != SIZE_MAX)
         for (auto name : {"plants", "orders"}) {
+            d.extra[name] = bgfx::createProgram(shader(root / std::format("cs_{}.bin", name)), true);
+            if (!bgfx::isValid(d.extra[name]))
+                throw std::runtime_error("Shader link failed");
+        }
+    if (Data::canFillAir())
+        for (auto name : {"air", "airsum"}) {
             d.extra[name] = bgfx::createProgram(shader(root / std::format("cs_{}.bin", name)), true);
             if (!bgfx::isValid(d.extra[name]))
                 throw std::runtime_error("Shader link failed");
@@ -3553,7 +3613,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     for (auto name : {"u_shapes", "u_shapesWas"})
         d.uniform[name] = bgfx::createUniform(name, bgfx::UniformType::Vec4, uint16_t(mostShapes / 4));
     d.uniform["u_bonesWas"] = bgfx::createUniform("u_bonesWas", bgfx::UniformType::Vec4, uint16_t(3 * mostBones));
-    for (auto key : {"s_shapes", "s_base", "s_depth", "s_panes", "s_normal", "s_surface", "s_occlusion", "s_emission", "s_tex0", "s_tex1", "s_visible", "s_ao", "s_env", "s_weights", "s_layer0", "s_layer1", "s_layer2", "s_layer3", "s_lamps", "s_tracks", "s_rooms", "s_last", "s_moves", "s_flow", "s_lampList", "s_rings", "s_puffs"})
+    for (auto key : {"s_shapes", "s_base", "s_depth", "s_panes", "s_normal", "s_surface", "s_occlusion", "s_emission", "s_tex0", "s_tex1", "s_visible", "s_ao", "s_env", "s_weights", "s_layer0", "s_layer1", "s_layer2", "s_layer3", "s_lamps", "s_tracks", "s_rooms", "s_last", "s_moves", "s_flow", "s_lampList", "s_rings", "s_puffs", "s_air", "s_airPast"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Sampler);
     d.uniform["u_normalMtx"] = bgfx::createUniform("u_normalMtx", bgfx::UniformType::Mat4);
     d.uniform["u_cascadeVP"] = bgfx::createUniform("u_cascadeVP", bgfx::UniformType::Mat4, 3);
@@ -3569,7 +3629,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     d.uniform["u_more"] = bgfx::createUniform("u_more", bgfx::UniformType::Vec4, 3);
     d.uniform["u_graphics"] = bgfx::createUniform("u_graphics", bgfx::UniformType::Vec4, 2);
     d.uniform["u_sea"] = bgfx::createUniform("u_sea", bgfx::UniformType::Vec4, 3);
-    d.uniform["u_layer"] = bgfx::createUniform("u_layer", bgfx::UniformType::Vec4, 5);
+    d.uniform["u_layer"] = bgfx::createUniform("u_layer", bgfx::UniformType::Vec4, 6);
     d.uniform["u_split"] = bgfx::createUniform("u_split", bgfx::UniformType::Vec4, 2);
     d.uniform["u_white"] = bgfx::createUniform("u_white", bgfx::UniformType::Vec4, 3);
     d.uniform["u_lightSide"] = bgfx::createUniform("u_lightSide", bgfx::UniformType::Vec4, 32);
@@ -3578,6 +3638,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     d.uniform["u_blocks"] = bgfx::createUniform("u_blocks", bgfx::UniformType::Vec4, 4);
     d.uniform["u_push"] = bgfx::createUniform("u_push", bgfx::UniformType::Vec4, 8);
     d.uniform["u_sh"] = bgfx::createUniform("u_sh", bgfx::UniformType::Vec4, 9);
+    d.uniform["u_air"] = bgfx::createUniform("u_air", bgfx::UniformType::Vec4, 9);
     for (auto key : {"u_lightPos", "u_lightDir", "u_lightColor", "u_lightCone"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4, 16);
     for (auto key : {"u_tintMetal", "u_eyeRough", "u_sunPower", "u_clouds", "u_flat", "u_lightCount", "u_cascade", "u_camForward", "u_shadowInfo", "u_emissive",
@@ -4677,7 +4738,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
     lens(proj.m, cam, float(w) / h, caps->homogeneousDepth);
     Matrix cameraVP;
     bx::mtxMul(cameraVP.m, view.m, proj.m);
-    bgfx::setViewName(color, mode == Mode::Depth ? "Depth prepass" : mode == Mode::Decals ? "Decals" : mode == Mode::Over ? "Water and air" : mode == Mode::Mist ? "Mist" : mode == Mode::Glass ? "Glass" : "Metallic roughness");
+    bgfx::setViewName(color, mode == Mode::Depth ? "Depth prepass" : mode == Mode::Decals ? "Decals" : mode == Mode::Over ? "Water and air" : mode == Mode::Mist ? "Mist" : mode == Mode::Glass ? "Glass" : mode == Mode::Air ? "Light in the fog" : "Metallic roughness");
     // After a prepass the depth buffer is complete, so only color is cleared.
     uint16_t clearFlags = !clear ? BGFX_CLEAR_NONE
                           : mode == Mode::Depth      ? BGFX_CLEAR_DEPTH
@@ -4686,7 +4747,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
     if (mode == Mode::Depth)
         bgfx::setViewMode(color, bgfx::ViewMode::Sequential);
     bgfx::setViewRect(color, 0, 0, w, h);
-    if (framebuffer != UINT16_MAX)
+    if (framebuffer != UINT16_MAX || mode == Mode::Air)
         bgfx::setViewFrameBuffer(color, {framebuffer});
     if (linear && clear) { // With a palette bgfx always clears.
         // Clear to the linear value that tone mapping turns back into the camera's sRGB clear color.
@@ -4810,6 +4871,11 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             bgfx::setTransform(m.m), bgfx::setUniform(u.at("u_normalMtx"), inverse.m);
         };
         auto side = [](const Matrix& m, int row) { return Vec3{m.m[row * 4], m.m[row * 4 + 1], m.m[row * 4 + 2]}; };
+        if (mode == Mode::Air) {
+            lighting({});
+            d.fillAir(color, cam, float(w) / h);
+            return;
+        }
         if (mode == Mode::Mist) {
             std::ranges::sort(d.mists, std::greater{}, [&](auto& w) { return length(Vec3{poses[w.first].m[12], poses[w.first].m[13], poses[w.first].m[14]} - cam.eye); });
             for (auto [i, c] : d.mists) {
@@ -5016,16 +5082,17 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             textures(m);
             if (far)
                 bgfx::setTexture(0, u.at("s_base"), own->second.colors);
-            const bool wetGround = o.terrain && !other && d.mirrored && mode == Mode::AfterDepth && behind != UINT16_MAX && d.roof >= 0 && d.air.wet > 0 && d.air.white <= 0;
+            const bool wetGround = o.terrain && !other && d.mirrored && mode == Mode::AfterDepth && behind != UINT16_MAX && d.roof >= 0 && d.air.wet > 0 && d.air.white <= 0 &&
+                                   !(d.air.tracks && std::ranges::any_of(o.terrain->layers, &Terrain::Layer::soft)); // shortcut: soft ground does not mirror what is around it, because it has no free place for both. When a shader can have more than 16 pictures.
             if (o.terrain && !other) {
                 auto& t = *o.terrain;
                 constexpr uint32_t sharp = BGFX_SAMPLER_MIN_ANISOTROPIC | BGFX_SAMPLER_MAG_ANISOTROPIC;
-                float layers[5][4];
+                float layers[6][4];
                 for (int k = 0; k < 4; k++) {
                     auto& l = t.layers[k];
                     float v[4] = {l.color.r, l.color.g, l.color.b, t.size / l.tile};
                     std::copy(v, v + 4, layers[k]);
-                    layers[4][k] = l.vary;
+                    layers[4][k] = l.vary, layers[5][k] = l.soft;
                     bgfx::setTexture(uint8_t(9 + k), u.at("s_layer" + std::to_string(k)), image(l.texture, ""), sharp);
                 }
                 bgfx::setTexture(8, u.at("s_weights"), d.grounds.at(i).weights);
@@ -5035,7 +5102,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
                     bgfx::setTexture(0, u.at("s_panes"), d.tinted ? bgfx::getTexture(d.paneMap) : d.images.at(""));
                 // Without lists, this slot has the picture of the material that glows.
                 bgfx::setTexture(5, u.at("s_lampList"), d.blocks[3][3] > 0 ? d.lists[d.listNow] : image(m.emission, ""));
-                bgfx::setUniform(u.at("u_layer"), layers, 5);
+                bgfx::setUniform(u.at("u_layer"), layers, 6);
                 vec4("u_ground", float(t.cells), t.size, t.blend, 0);
             }
             const int fur = skinned && !other && !made ? layers(m, pose, box) : 0;
@@ -5164,7 +5231,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         stats.triangles += vertices / 3 * count;
     }
     stats.objects -= std::min<uint32_t>(stats.objects, uint32_t(d.twice));
-    if (linear && mode != Mode::Depth && mode != Mode::Decals && mode != Mode::Mist && mode != Mode::Glass && (d.view == View::Shaded || d.view == View::Clay)) {
+    if (linear && mode != Mode::Depth && mode != Mode::Decals && mode != Mode::Mist && mode != Mode::Glass && mode != Mode::Air && (d.view == View::Shaded || d.view == View::Clay)) {
         if (cam.ortho <= 0 && !over) { // The environment behind everything: drawn on the far plane where nothing else wrote depth.
             bgfx::setVertexBuffer(0, d.screen);
             bgfx::setTexture(0, u.at("s_env"), environment);
@@ -5344,7 +5411,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
     return stats;
 }
 void Lighting::choose(size_t which) { data->choose(which); }
-void Lighting::cut() { data->invalidate(), data->farDrawn.reset(), data->pastVP.reset(), data->pastKept = false, data->pastPoses.clear(); }
+void Lighting::cut() { data->invalidate(), data->farDrawn.reset(), data->pastVP.reset(), data->pastKept = data->fogAir.kept = false, data->pastPoses.clear(); }
 float balance(PostSettings& look, Color seen) {
     if (!(std::min({seen.r, seen.g, seen.b}) >= 0 && std::max({seen.r, seen.g, seen.b}) >= .02f))
         throw std::invalid_argument("Give the color of something white or grey that is not black");
@@ -5380,7 +5447,7 @@ static PostSettings bare(PostSettings post) { // What needs the lens in its midd
 uint16_t Lighting::monitor(const std::string& image, const Level& level, std::span<const Matrix> poses, const Camera& camera, uint16_t w, uint16_t h, PostSettings post, uint16_t first) {
     return drawInto(image, level, poses, camera, w, h, bare(post), first);
 }
-std::optional<uint16_t> Lighting::mirrorWater(const Level& level, std::span<const Matrix> poses, const Camera& cam, uint16_t w, uint16_t h, uint16_t first) {
+std::optional<uint16_t> Lighting::mirrorWater(const Level& level, std::span<const Matrix> poses, const Camera& cam, uint16_t w, uint16_t h, const PostSettings& shown, uint16_t first) {
     auto& d = *data;
     const auto sea = *d.sea;
     const float top = sea.place.m[13];
@@ -5400,6 +5467,8 @@ std::optional<uint16_t> Lighting::mirrorWater(const Level& level, std::span<cons
     d.sea->mirrored = toPicture(under);
     under.above = top - .02f; // What is in the water does not hide what is over it.
     PostSettings post = bare({});
+    if (shown.fogLight > 0)
+        post.fog = shown.fog, post.fogBase = shown.fogBase, post.fogHeight = shown.fogHeight, post.fogStart = shown.fogStart, post.fogLight = shown.fogLight;
     post.antialias = false, post.exposure = .125f; // So that bright light fits. lit.sh takes it back.
     const auto levels = d.graphics;
     struct Back {
@@ -5475,7 +5544,7 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
     const uint16_t begin = first;
     data->findSea(level, poses);
     if (data->sea && levels.reflections > 1 && cam.ortho <= 0 && !data->plain && data->show == View::Shaded)
-        first = mirrorWater(level, poses, cam, w, h, first).value_or(first);
+        first = mirrorWater(level, poses, cam, w, h, settings, first).value_or(first);
     struct Sampling {
         Data& d;
         ~Sampling() { d.sample = nullptr; }
@@ -5550,7 +5619,9 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
     d.mirrors = post.mirrors, d.mirrored = post.mirrors > 0 && d.pastKept;
     d.pastVP = nowVP;
     const float fog[] = {post.fog, post.fogBase, 1 / post.fogHeight, post.fogSun};
-    std::copy(fog, fog + 4, d.fog), d.fogStart = post.fogStart;
+    std::copy(fog, fog + 4, d.fog), d.fogStart = post.fogStart, d.fogLight = post.fogLight;
+    if (cam.above) // The eye is below the water, where fog has no meaning. Only its light shows in the water, see below.
+        d.fog[0] = 0;
     FrameGraph g;
     using F = TextureFormat;
     auto out = g.import("Output");
@@ -5792,6 +5863,25 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
             screen(c, "Mist over the scene", "mistover", w, h, {mist, *copied}, small, clamp | BGFX_SAMPLER_POINT, false, BGFX_STATE_WRITE_RGB | BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_ONE, BGFX_STATE_BLEND_SRC_ALPHA));
         });
     }
+    if (!raw && levels.air && post.fog > 0 && post.fogLight > 0 && cam.ortho <= 0 && Data::canFillAir()) {
+        auto air = g.import("Light in the fog");
+        g.pass("Light in the fog", {atlas, lamps}, {air}, [&](const FrameGraph::Context& c) {
+            const float thick = std::exchange(d.fog[0], post.fog);
+            drawColor(level, poses, cam, w, h, c.view, false, true, UINT16_MAX, Mode::Air);
+            d.fog[0] = thick;
+        });
+        g.pass("Fog light over the scene", {air, depth, hdr}, {hdr}, [&](const FrameGraph::Context& c) {
+            Matrix proj;
+            lens(proj.m, cam, float(w) / h, bgfx::getCaps()->homogeneousDepth);
+            vec4("u_depthProj", bgfx::getCaps()->homogeneousDepth, 0, proj.m[10], proj.m[14]);
+            vec4("u_shadowInfo", bgfx::getCaps()->originBottomLeft ? 1.f : -1.f, 0, 0, 0);
+            d.shownAir[4][3] = proj.m[2] / proj.m[0], d.shownAir[5][3] = proj.m[6] / proj.m[5]; // Not 0 for the lens of the water, which cuts at its surface.
+            bgfx::setUniform(u.at("u_air"), d.shownAir, 9);
+            bgfx::setTexture(1, u.at("s_air"), d.fogAir.sum);
+            screen(c, "Fog light over the scene", "airover", w, h, {depth}, {w, h}, clamp | BGFX_SAMPLER_POINT, false, BGFX_STATE_WRITE_RGB | BGFX_STATE_BLEND_ADD);
+        });
+    } else
+        d.fogAir.kept = false;
     if (!raw && !d.glass.empty()) {
         if (!copied)
             copyDepth();

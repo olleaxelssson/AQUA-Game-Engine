@@ -569,7 +569,7 @@ void PostSettings::validate() const {
         throw std::invalid_argument("Invalid post settings");
     if (!(aoRadius > 0 && in(aoRadius, 0, 10) && in(aoStrength, 0, 4)))
         throw std::invalid_argument("Invalid ambient occlusion settings");
-    if (!(in(fog, 0, 10) && in(fogBase, -1e5f, 1e5f) && fogHeight > 0 && in(fogHeight, 0, 1e5f) && in(fogSun, 0, 100) && in(fogStart, 0, 1e5f)))
+    if (!(in(fog, 0, 10) && in(fogBase, -1e5f, 1e5f) && fogHeight > 0 && in(fogHeight, 0, 1e5f) && in(fogSun, 0, 100) && in(fogStart, 0, 1e5f) && in(fogLight, 0, 100)))
         throw std::invalid_argument("Invalid fog");
     if (!(in(contrast, 0, 4) && in(saturation, 0, 4) && in(vignette, 0, 1) && in(warmth, -1, 1) && in(magenta, -1, 1) && in(shade.r, 0, 4) && in(shade.g, 0, 4) && in(shade.b, 0, 4) && in(shine.r, 0, 4) && in(shine.g, 0, 4) && in(shine.b, 0, 4) && in(tint.r, 0, 4) && in(tint.g, 0, 4) && in(tint.b, 0, 4)))
         throw std::invalid_argument("Invalid color grading");
@@ -1399,6 +1399,8 @@ void Level::save(const std::filesystem::path& path) const {
         f << "SCREEN " << look.screen << " " << look.rows << "\n";
     if (look.fogStart > 0)
         f << "FOGSTART " << look.fogStart << "\n";
+    if (look.fogLight > 0)
+        f << "FOGLIGHT " << look.fogLight << "\n";
     if (PostSettings plain; !(look.shade == plain.shade && look.shine == plain.shine))
         f << "SPLIT " << look.shade << " " << look.shine << "\n";
     if (auto n = std::count_if(objects.begin(), objects.end(), [](auto& o) { return o.sound.vary > 0 && !o.sound.file.empty(); })) {
@@ -1440,6 +1442,17 @@ void Level::save(const std::filesystem::path& path) const {
                 f << i;
                 for (auto& l : objects[i].terrain->layers)
                     f << " " << l.vary;
+                f << "\n";
+            }
+    }
+    auto softens = [](auto& o) { return o.terrain && std::ranges::any_of(o.terrain->layers, &Terrain::Layer::soft); };
+    if (auto n = std::ranges::count_if(objects, softens)) {
+        f << "SOFTGROUND " << n << "\n"; // The object, then 0 or 1 for each layer.
+        for (size_t i = 0; i < objects.size(); i++)
+            if (softens(objects[i])) {
+                f << i;
+                for (auto& l : objects[i].terrain->layers)
+                    f << " " << l.soft;
                 f << "\n";
             }
     }
@@ -1906,6 +1919,11 @@ Level Level::load(const std::filesystem::path& path, bool asSaved) {
             throw std::runtime_error("Invalid start of the fog");
         more = bool(f >> magic);
     }
+    if (more && magic == "FOGLIGHT") {
+        if (!(f >> level.look.fogLight))
+            throw std::runtime_error("Invalid light in the fog");
+        more = bool(f >> magic);
+    }
     if (more && magic == "SPLIT") {
         if (!(f >> level.look.shade >> level.look.shine))
             throw std::runtime_error("Invalid colors of dark and bright");
@@ -1976,6 +1994,21 @@ Level Level::load(const std::filesystem::path& path, bool asSaved) {
             for (auto& l : t->layers)
                 if (!(f >> l.vary))
                     throw std::runtime_error("Invalid layers that hide their repeats");
+            level.objects[index].terrain = std::move(t);
+        }
+        more = bool(f >> magic);
+    }
+    if (more && magic == "SOFTGROUND") {
+        size_t n = 0, index = 0;
+        if (!(f >> n) || n > level.objects.size())
+            throw std::runtime_error("Invalid layers that keep tracks");
+        while (n--) {
+            if (!(f >> index) || index >= level.objects.size() || !level.objects[index].terrain)
+                throw std::runtime_error("Invalid layers that keep tracks");
+            auto t = std::make_shared<Terrain>(*level.objects[index].terrain);
+            for (auto& l : t->layers)
+                if (!(f >> l.soft))
+                    throw std::runtime_error("Invalid layers that keep tracks");
             level.objects[index].terrain = std::move(t);
         }
         more = bool(f >> magic);
