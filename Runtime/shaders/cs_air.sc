@@ -9,6 +9,7 @@
 // and "Creating the Atmospheric World of Red Dead Redemption 2" (Bauer, 2019).
 SAMPLER3D(s_airPast,9);
 IMAGE3D_WO(i_air,rgba16f,0);
+uniform vec4 u_airChanged[16]; // See airChanges in lighting.cpp.
 NUM_THREADS(4,4,4)
 void main(){
     ivec3 at=ivec3(gl_GlobalInvocationID.xyz),size=ivec3(u_air[3].xyz);
@@ -29,7 +30,14 @@ void main(){
         vec3 mid=(vec3(at)+0.5)/u_air[3].xyz,from=u_eyeRough.xyz+airWay(mid.xy)*airDepth(mid.z)-u_air[7].xyz;
         float ahead_=dot(from,u_air[6].xyz);
         vec3 was=vec3(vec2(dot(from,u_air[4].xyz),dot(from,u_air[5].xyz))/max(ahead_,0.0001)*0.5+0.5,airPlace(ahead_));
-        if(ahead_>0.0&&min(was.x,min(was.y,1.0-max(was.x,max(was.y,was.z))))>=0.0) mine=mix(texture3DLod(s_airPast,was,0.0),mine,u_air[3].w);
+        if(ahead_>0.0&&min(was.x,min(was.y,1.0-max(was.x,max(was.y,was.z))))>=0.0){
+            float fresh=u_air[3].w;
+            for(int i=0;i<8;i++){
+                vec4 lamp=u_airChanged[i];
+                if(lamp.w>0.0&&length(p-lamp.xyz)<lamp.w) fresh=max(fresh,u_airChanged[i+8].x);
+            }
+            mine=mix(texture3DLod(s_airPast,was,0.0),mine,fresh);
+        }
     }
     imageStore(i_air,at,min(mine,vec4_splat(60000.0)));
 }

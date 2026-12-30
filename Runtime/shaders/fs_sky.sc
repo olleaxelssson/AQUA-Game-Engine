@@ -6,14 +6,23 @@ uniform vec4 u_sunPower; // xyz toward the sun or the moon, w its brightness in 
 uniform vec4 u_sunColor; // w stars
 uniform vec4 u_eyeRough; // xyz the camera
 uniform vec4 u_sky;      // x how much the air scatters the sun, y 1: also with the length of the way through the air, zw half of a pixel of s_tex0
+uniform vec4 u_skyColors[3]; // The zenith, the horizon and the ground of the level. x.w 1: the sky comes from these, as in environment.cpp
 #include "clouds.sh"
 vec2 equirect(vec3 d){return vec2(atan2(d.z,d.x)*0.1591549+0.5,acos(clamp(d.y,-1.0,1.0))*0.3183099);}
 // Light that the air sends on from the sun. turn: the cosine of the angle to the sun. Rayleigh by gas (blue goes to all sides) and
 // Henyey-Greenstein by haze (g 0.76, most of it goes on ahead).
 vec3 scattered(float turn,float haze){return vec3(0.046,0.108,0.265)*0.75*(1.0+turn*turn)+vec3_splat(haze*0.4224/pow(1.5776-1.52*turn,1.5));}
+vec3 skyRow(float row){ // As sky() in environment.cpp.
+    float y=cos((clamp(row,0.0,127.0)+0.5)/128.0*3.141593);
+    return pow(clamp(mix(u_skyColors[1].rgb,y>=0.0?u_skyColors[0].rgb:u_skyColors[2].rgb,pow(abs(y),y>=0.0?0.6:0.3)),0.0,1.0),vec3_splat(2.2));
+}
 void main(){
     vec3 d=normalize(v_world);
     vec3 c=texture2DLod(s_env,equirect(d),0.0).rgb;
+    if(u_skyColors[0].w>0.5){
+        float row=acos(clamp(d.y,-1.0,1.0))*0.3183099*128.0-0.5;
+        c=mix(skyRow(floor(row)),skyRow(floor(row)+1.0),fract(row)); // As between two rows of s_env, so that the horizon has no hard edge.
+    }
     if(u_sky.x>0.0){ // The colors of the level are those at a right angle to the sun. The air makes them brighter or darker from there.
         vec3 l=normalize(u_sunPower.xyz);
         float turn=dot(d,l),high=max(d.y,0.0),haze=0.006;

@@ -327,6 +327,9 @@ struct Kept { // What a picture needs of the one before it. Each eye and each mo
         float past[4][4]{}; // How the picture before was seen: u_air[4] to [7].
         bool kept = false;
         uint32_t turns = 0;
+        std::vector<Light> lights; // Of the picture before, and its sun.
+        Color sunlight{0, 0, 0};
+        Vec3 sun{};
     } fogAir;
     void releaseAir() {
         for (auto t : {fogAir.light[0], fogAir.light[1], fogAir.sum})
@@ -372,6 +375,7 @@ struct Lighting::Data : Kept {
         Room of{};
         RoomLight light;
         uint64_t state = 0, made = 0; // made: another number for each new light
+        std::map<size_t, GroundState> grounds;
         std::chrono::steady_clock::time_point when{};
     };
     std::map<size_t, LitRoom> litRooms;
@@ -379,7 +383,9 @@ struct Lighting::Data : Kept {
     std::shared_ptr<RoomFiles> roomFiles = std::make_shared<RoomFiles>(); // Only the job uses it.
     bgfx::TextureHandle rooms = BGFX_INVALID_HANDLE; // For each room in the picture its points, with red, green, blue and the walls side by side, and then its mirror.
     std::vector<std::pair<size_t, uint64_t>> roomsIn; // What is in the texture.
-    float roomLow[4][4]{}, roomHigh[4][4]{}, roomGrid[4][4]{}, roomSlices = 1;
+    float roomLow[mostRooms + 1][4]{}, roomHigh[mostRooms + 1][4]{}, roomGrid[mostRooms + 1][4]{}, roomSlices = 1;
+    std::optional<Vec3> walker; // The eye of the player. Boxes outdoors go along with it, and not with monitors and water. shortcut: also not with the other players of a split screen.
+    uint64_t roomsRead = 0;     // Another number when a file changed.
     uint64_t roomsMade = 0;
     unsigned roomTurn = 0;
     void updateRooms(const Level& level, std::span<const Matrix> poses, const Camera& cam) {
@@ -393,7 +399,9 @@ struct Lighting::Data : Kept {
                 error("assets", "No light in a room: {}", e.what());
             }
         }
-        const auto nearRooms = roomsOf(level, poses, cam.eye);
+        if (!current && !plain)
+            walker = cam.eye;
+        const auto nearRooms = roomsOf(level, poses, cam.eye, walker);
         auto same = [](const Room& a, const Room& b) { return length(a.low - b.low) + length(a.high - b.high) < .01f; };
         for (auto& r : nearRooms)
             if (auto it = litRooms.find(r.object); it != litRooms.end() && !same(it->second.of, r) && !(r.outdoors && it->second.of.outdoors)) // That one stays until the next is ready.
@@ -404,7 +412,15 @@ struct Lighting::Data : Kept {
                 if (auto it = litRooms.find(r.object); !next && (it == litRooms.end() || !same(it->second.of, r)))
                     next = &r;
             uint64_t state = 0;
-            auto stateOf = [&](const Room& r) { return roomState(r, level, poses, lights) ^ std::hash<std::string>{}(envKey); };
+            std::map<size_t, GroundState> grounds;
+            auto stateOf = [&](const Room& r) {
+                auto it = litRooms.find(r.object);
+                const bool here = it != litRooms.end() && same(it->second.of, r);
+                const auto state = roomState(r, level, poses, lights, plantLimit, here ? &it->second.grounds : &grounds);
+                if (here)
+                    grounds = it->second.grounds;
+                return state ^ std::hash<std::string>{}(envKey) ^ roomsRead;
+            };
             if (next)
                 state = stateOf(*next);
             else if (++roomTurn % 8 == 0) { // It looks at all objects, so not in each picture.
@@ -414,9 +430,9 @@ struct Lighting::Data : Kept {
                     next = &r;
             }
             if (next)
-                roomJob = jobs->run([room = *next, state, level = level, places = std::vector<Matrix>(poses.begin(), poses.end()), lamps = lights, sky = envMade, files = roomFiles] {
+                roomJob = jobs->run([room = *next, state, level = level, places = std::vector<Matrix>(poses.begin(), poses.end()), lamps = lights, sky = envMade, files = roomFiles, limit = plantLimit, grounds] {
                     static const Environment plain{{{1, 1, {.237f, .237f, .237f, 1}}}, {{.746f, .746f, .746f}}}; // As flatLighting.
-                    return LitRoom{room, lightRoom(room, level, places, lamps, sky ? *sky : plain, *files), state};
+                    return LitRoom{room, lightRoom(room, level, places, lamps, sky ? *sky : plain, *files, limit), state, 0, grounds};
                 });
         }
         std::vector<std::pair<size_t, uint64_t>> wanted;
@@ -434,9 +450,9 @@ struct Lighting::Data : Kept {
                 texels[((z * h + y) * w + x) * 4 + k] = bx::halfFromFloat(v[k]);
         };
         for (size_t k = 0; k < roomsIn.size(); k++) {
-            auto& [room, light, a, b, c] = litRooms.at(roomsIn[k].first);
+            auto& [room, light, a, b, c, e] = litRooms.at(roomsIn[k].first);
             const size_t nx = size_t(light.size[0]), ny = size_t(light.size[1]), nz = size_t(light.size[2]);
-            const float low[]{room.low.x, room.low.y, room.low.z, float(slice)}, high[]{room.high.x, room.high.y, room.high.z, room.outdoors ? 2.f : light.mirror.empty() ? 0.f : 1.f}, grid[]{float(nx), float(ny), float(nz), 0};
+            const float low[]{room.low.x, room.low.y, room.low.z, float(slice)}, high[]{room.high.x, room.high.y, room.high.z, room.object == naturalRoom ? 3.f : room.outdoors ? 2.f : light.mirror.empty() ? 0.f : 1.f}, grid[]{float(nx), float(ny), float(nz), 0};
             std::copy(low, low + 4, roomLow[k]), std::copy(high, high + 4, roomHigh[k]), std::copy(grid, grid + 4, roomGrid[k]);
             const size_t blurs = light.mirror.empty() ? 0 : RoomLight::blurs;
             texels.resize((slice + nz + blurs) * w * h * 4);
@@ -1342,23 +1358,49 @@ struct Lighting::Data : Kept {
         std::error_code gone;
         return std::filesystem::last_write_time(file, gone);
     }
-    static std::string skyKey(const Level& level) {
+    // How much the sun shows in the sky, 0 to 1. Clouds of rain hide it, and the moon is too weak.
+    float shines(const Level& level) const {
+        const bool on = graphics.sky > 1 || (graphics.sky && level.look.natural > 0);
+        if (!on || !level.environment.empty() || level.sunlight <= 0 || (air.hour >= 0 && sunHeight(air.hour) <= 0))
+            return 0;
+        return (1 - std::max(air.rain, air.snow)) * std::clamp((air.hour < 0 ? unit(level.sun).y : sunHeight(air.hour)) * 8, 0.f, 1.f);
+    }
+    // In steps, because each one is another sky to build, and then other light in the rooms.
+    SkySide sideOf(const Level& level) const {
+        SkySide s;
+        if (level.look.natural <= 0 || !level.environment.empty())
+            return s;
+        auto step = [](float v, float steps) { return std::round(v * steps) / steps; };
+        const Vec3 sun = unit(level.sun);
+        s.sun = {step(sun.x, 40), step(sun.y, 40), step(sun.z, 40)};
+        s.shines = step(shines(level), 20), s.hazy = graphics.sky > 2, s.clouds = step(cloudy(), 20);
+        if (s.clouds > 0)
+            s.light = {step(level.sunColor.r * level.sunlight, 10), step(level.sunColor.g * level.sunlight, 10), step(level.sunColor.b * level.sunlight, 10)};
+        if (s.shines <= 0)
+            s.sun = {0, 1, 0};
+        return s;
+    }
+    static std::string skyKey(const Level& level, const SkySide& s) {
         if (!level.environment.empty())
             return level.turn ? std::format("{} turned {:.2f}", level.environment, level.turn) : level.environment;
         auto c = [](Color k) { return std::format("{:.3f} {:.3f} {:.3f} ", k.r, k.g, k.b); };
-        return "@sky " + c(level.zenith) + c(level.horizon) + c(level.ground);
+        auto key = "@sky " + c(level.zenith) + c(level.horizon) + c(level.ground);
+        if (s.shines > 0 || s.clouds > 0)
+            key += std::format("{:.3f} {:.3f} {:.3f} {:.2f} {} {:.2f} ", s.sun.x, s.sun.y, s.sun.z, s.shines, s.hazy, s.clouds) + c(s.light);
+        return key;
     }
     void startSky(const Level& level) {
         if (!level.environment.empty())
             envTime = timeOf(level.environment);
         failed.erase(wantedEnv);
         envJobKey = wantedEnv;
-        envJob = jobs->run([file = level.environment, z = level.zenith, h = level.horizon, g = level.ground, turn = level.turn] { return buildEnvironment(file, z, h, g, turn); });
+        envJob = jobs->run([file = level.environment, z = level.zenith, h = level.horizon, g = level.ground, turn = level.turn, side = wantedSide] { return buildEnvironment(file, z, h, g, turn, side); });
         nextSky.reset();
     }
     float held = 60, drawn = 1; // Frames per second to hold, and the part of the width and height that is drawn.
     DrawnSize pace;
     int64_t paced = 0;
+    SkySide wantedSide; // Goes with wantedEnv.
     std::optional<Level> nextSky; // Waits for the sky that is being built. Only its environment and colors are set.
     bool builds() const { return envJob.valid() && !(envJobKey.starts_with("@sky") && bgfx::isValid(env)); } // Something to wait for.
     void gatherLights(const Level& level, const Camera& cam) {
@@ -1575,6 +1617,8 @@ struct Lighting::Data : Kept {
             release(p.second);
             return true;
         });
+        if (!litRooms.empty()) // It can show there. The job that runs keeps the old ones.
+            roomFiles = std::make_shared<RoomFiles>(), roomsRead += 0x9e3779b97f4a7c15u;
     }
     void upload(const std::string& key, DetailedMesh mesh) {
         auto& v = mesh.vertices;
@@ -3343,7 +3387,45 @@ struct Lighting::Data : Kept {
         return caps->supported & BGFX_CAPS_COMPUTE && caps->formats[bgfx::TextureFormat::RGBA16F] & BGFX_CAPS_FORMAT_TEXTURE_IMAGE_WRITE;
     }
     // Two dispatches: what each block of air sends to the eye, then their sums from the eye outwards. The caller has set the light.
-    void fillAir(uint16_t view, const Camera& cam, float aspect) {
+    // Where the light changed since the picture before, the fog must not keep the old light: it would glow on for half a second. changed: a
+    // place and meters around it for each lamp, and then in x how much of the new picture it gets. What stays as it was keeps all that makes it smooth.
+    void airChanges(float changed[16][4], float& all, const Level& level) {
+        auto& a = fogAir;
+        auto bright = [](Color c) { return std::max({c.r, c.g, c.b}); };
+        const Color light = level.sunColor * level.sunlight;
+        const Vec3 sun = unit(level.sun);
+        const float more = std::max({std::abs(light.r - a.sunlight.r), std::abs(light.g - a.sunlight.g), std::abs(light.b - a.sunlight.b)}) / std::max({bright(light), bright(a.sunlight), .01f});
+        all = std::max(more, bright(light) > 0 ? length(sun - a.sun) * 5 : 0.f), a.sunlight = light, a.sun = sun;
+        size_t count = 0;
+        auto add = [&](const Light& l, float part) {
+            if (part < .1f || l.type == Light::Type::Directional)
+                return;
+            if (count == 8) // shortcut: with so many at once, all fog follows. Use more places when that flickers.
+                return void(all = std::max(all, part));
+            const float to[]{l.position.x, l.position.y, l.position.z, l.range > 0 ? l.range : std::sqrt(std::max(l.intensity * bright(l.color), 0.f)) * 7};
+            std::copy(to, to + 4, changed[count]), changed[8 + count++][0] = std::min(part, 1.f);
+        };
+        auto same = [](const Light& x, const Light& y) { return x.type == y.type && length(x.position - y.position) < 1; };
+        std::vector<bool> met(a.lights.size());
+        for (auto& l : lights) {
+            size_t k = 0;
+            while (k < met.size() && (met[k] || !same(l, a.lights[k])))
+                k++;
+            if (k == met.size()) {
+                add(l, 1);
+                continue;
+            }
+            met[k] = true;
+            auto& old = a.lights[k];
+            const float now = l.intensity * bright(l.color), was = old.intensity * bright(old.color);
+            add(l, std::abs(now - was) / std::max({now, was, .001f}) + 4 * length(l.position - old.position) + 5 * length(l.direction - old.direction));
+        }
+        for (size_t k = 0; k < met.size(); k++)
+            if (!met[k])
+                add(a.lights[k], 1);
+        a.lights = lights;
+    }
+    void fillAir(uint16_t view, const Camera& cam, float aspect, const Level& scene) {
         const int level = plain ? 1 : std::clamp(graphics.air, 1, 3); // Monitors and water are small or in motion.
         const uint16_t size[]{uint16_t(80 * level), uint16_t(45 * level), uint16_t(32 * level)};
         if (fogAir.level != level) {
@@ -3364,11 +3446,16 @@ struct Lighting::Data : Kept {
         float air[9][4]{{right.x * wide, right.y * wide, right.z * wide, 2}, {up.x * high, up.y * high, up.z * high, std::min(cam.farPlane, 1000.f)}, {ahead.x, ahead.y, ahead.z, fogLight},
                         {float(size[0]), float(size[1]), float(size[2]), a.kept ? .1f : 1.f}, {}, {}, {}, {}, {part(2), part(3), part(5), 0}};
         std::memcpy(air[4], a.past, sizeof(a.past)), std::memcpy(a.past, now, sizeof(now));
+        float changed[16][4]{}, all = 0;
+        airChanges(changed, all, scene);
+        if (all > .1f)
+            air[3][3] = std::max(air[3][3], std::min(all, 1.f));
         air[6][3] = cam.above.value_or(-1e9f);
         std::swap(a.light[0], a.light[1]), a.turns++, a.kept = true;
         const float hard[8]{}; // One look at each shadow map: the blocks and the pictures before make it soft.
         bgfx::setUniform(uniform.at("u_graphics"), hard, 2);
         bgfx::setUniform(uniform.at("u_air"), air, 9);
+        bgfx::setUniform(uniform.at("u_airChanged"), changed, 16);
         bgfx::setTexture(9, uniform.at("s_airPast"), a.light[1]);
         bgfx::setImage(0, a.light[0], 0, bgfx::Access::Write, bgfx::TextureFormat::RGBA16F);
         bgfx::dispatch(view, extra.at("air"), (size[0] + 3u) / 4, (size[1] + 3u) / 4, (size[2] + 3u) / 4);
@@ -3621,7 +3708,8 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     for (auto key : {"u_before", "u_now", "u_was"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Mat4);
     for (auto key : {"u_roomLow", "u_roomHigh", "u_roomGrid"})
-        d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4, 4);
+        d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4, mostRooms + 1);
+    d.uniform["u_skyColors"] = bgfx::createUniform("u_skyColors", bgfx::UniformType::Vec4, 3);
     d.uniform["u_own"] = bgfx::createUniform("u_own", bgfx::UniformType::Vec4, 2);
     d.uniform["u_plants"] = bgfx::createUniform("u_plants", bgfx::UniformType::Vec4, 272);
     d.uniform["u_slots"] = bgfx::createUniform("u_slots", bgfx::UniformType::Vec4, Data::mostLists / 2);
@@ -3638,6 +3726,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     d.uniform["u_blocks"] = bgfx::createUniform("u_blocks", bgfx::UniformType::Vec4, 4);
     d.uniform["u_push"] = bgfx::createUniform("u_push", bgfx::UniformType::Vec4, 8);
     d.uniform["u_sh"] = bgfx::createUniform("u_sh", bgfx::UniformType::Vec4, 9);
+    d.uniform["u_airChanged"] = bgfx::createUniform("u_airChanged", bgfx::UniformType::Vec4, 16);
     d.uniform["u_air"] = bgfx::createUniform("u_air", bgfx::UniformType::Vec4, 9);
     for (auto key : {"u_lightPos", "u_lightDir", "u_lightColor", "u_lightCone"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4, 16);
@@ -3766,10 +3855,11 @@ void Lighting::request(const Level& level, Jobs& jobs) {
 void Lighting::sky(const Level& level, Jobs& jobs) {
     auto& d = *data;
     d.jobs = &jobs;
-    const auto key = d.skyKey(level);
+    const auto side = d.sideOf(level);
+    const auto key = d.skyKey(level, side);
     if (key == d.wantedEnv && (key == d.envKey || d.envJob.valid()))
         return;
-    d.wantedEnv = key;
+    d.wantedEnv = key, d.wantedSide = side;
     d.nextSky.reset();
     if (key == d.envKey || key == d.envJobKey)
         return;
@@ -4042,7 +4132,7 @@ size_t Lighting::reload(const Level& level, Jobs& jobs) {
         if (!file.empty())
             forgetSurface(file);
     }
-    if (!level.environment.empty() && d.wantedEnv == d.skyKey(level) && !d.envJob.valid() && d.timeOf(level.environment) != d.envTime) {
+    if (!level.environment.empty() && d.wantedEnv == d.skyKey(level, d.sideOf(level)) && !d.envJob.valid() && d.timeOf(level.environment) != d.envTime) {
         info("assets", "Reloading {}", level.environment);
         d.jobs = &jobs, d.startSky(level), changed++;
     }
@@ -4831,7 +4921,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         bgfx::setUniform(u.at("u_sh"), d.sh, 9);
         bgfx::setTexture(15, u.at("s_rooms"), d.rooms);
         vec4("u_rooms", linear ? float(d.roomsIn.size()) : 0.f, d.roomSlices, 0, 0);
-        bgfx::setUniform(u.at("u_roomLow"), d.roomLow, 4), bgfx::setUniform(u.at("u_roomHigh"), d.roomHigh, 4), bgfx::setUniform(u.at("u_roomGrid"), d.roomGrid, 4);
+        bgfx::setUniform(u.at("u_roomLow"), d.roomLow, mostRooms + 1), bgfx::setUniform(u.at("u_roomHigh"), d.roomHigh, mostRooms + 1), bgfx::setUniform(u.at("u_roomGrid"), d.roomGrid, mostRooms + 1);
         bgfx::setTexture(14, u.at("s_tracks"), d.air.tracks ? d.tracks : d.images.at(""));
         vec4("u_tracks", d.air.tracks ? d.air.tracks->middleX() : 0, d.air.tracks ? d.air.tracks->middleZ() : 0, d.air.tracks ? 1.f : 0.f, !d.tinted ? 0.f : d.lampPanes ? 2.f : 1.f);
         bgfx::setTexture(10, u.at("s_panes"), d.tinted ? bgfx::getTexture(d.paneMap) : d.images.at(""));
@@ -4873,7 +4963,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         auto side = [](const Matrix& m, int row) { return Vec3{m.m[row * 4], m.m[row * 4 + 1], m.m[row * 4 + 2]}; };
         if (mode == Mode::Air) {
             lighting({});
-            d.fillAir(color, cam, float(w) / h);
+            d.fillAir(color, cam, float(w) / h, level);
             return;
         }
         if (mode == Mode::Mist) {
@@ -5239,11 +5329,15 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             // The sun or the moon, then the stars. Clouds hide both.
             const float clear = 1 - std::max(d.air.rain, d.air.snow), height = d.air.hour < 0 ? 1.f : sunHeight(d.air.hour);
             // An environment image has its own sun. Without Day, the sun of the level shows from the level Medium.
-            const float shines = d.graphics.sky > 1 && level.environment.empty() && level.sunlight > 0 && height > 0 ? clear * std::clamp((d.air.hour < 0 ? sun.y : height) * 8, 0.f, 1.f) : 0.f;
+            const float shines = d.shines(level);
             vec4("u_sunPower", sun.x, sun.y, sun.z, !d.graphics.sky ? 0.f : d.air.hour < 0 ? shines * 40 : clear * std::clamp(std::abs(height) * 12, 0.f, 1.f) * (height < 0 ? 2.f : 40.f));
             vec4("u_sunColor", level.sunColor.r, level.sunColor.g, level.sunColor.b, d.graphics.sky ? clear * std::clamp(-height * 4, 0.f, 1.f) : 0.f);
             const bool deep = bgfx::isValid(d.deepSky);
             vec4("u_sky", shines, d.graphics.sky > 2 ? 1.f : 0.f, deep ? .5f / d.deepSkySize[0] : 0, deep ? .5f / d.deepSkySize[1] : 0);
+            // With light of the sky from its sides, s_env already has them, and only in steps. So the sky is drawn from its own colors.
+            const bool own = level.look.natural > 0 && level.environment.empty();
+            const float colors[3][4]{{level.zenith.r, level.zenith.g, level.zenith.b, own ? 1.f : 0.f}, {level.horizon.r, level.horizon.g, level.horizon.b, 0}, {level.ground.r, level.ground.g, level.ground.b, 0}};
+            bgfx::setUniform(u.at("u_skyColors"), colors, 3);
             bgfx::setTexture(1, u.at("s_tex0"), deep ? d.deepSky : d.images.at(""), BGFX_SAMPLER_UVW_CLAMP);
             vec4("u_eyeRough", cam.eye.x, cam.eye.y, cam.eye.z, 0);
             clouds();

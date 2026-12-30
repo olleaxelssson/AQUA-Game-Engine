@@ -788,6 +788,21 @@ static void environment() {
     float up = sh[0][2] + sh[1][2] - sh[8][2], down = sh[0][2] - sh[1][2] - sh[8][2]; // n = (0, +-1, 0), blue
     CHECK(sky.mips.size() == 9 && sky.mips[0].width == 256 && sky.mips[8].width == 1 &&
           sky.mips[0].rgba.size() == 256 * 128 * 4 && up > 2 * down && down > 0)
+    // With the sun at one side, that side of the sky is brighter, in the light on walls too, and it turns with the sun. Clouds that cover all make it even.
+    for (const Vec3 sun : {Vec3{.9f, .3f, 0}, Vec3{0, .3f, .9f}, Vec3{-.9f, .3f, 0}}) {
+        const auto one = buildEnvironment("", level.zenith, level.horizon, level.ground, 0, {.sun = sun, .shines = 1}), grey = buildEnvironment("", level.zenith, level.horizon, level.ground, 0, {.sun = sun, .shines = 0, .clouds = 1, .light = {1, 1, 1}});
+        auto wall = [&](const Environment& e, float side) { return e.sh[0][1] + side * (sun.x * e.sh[3][1] + sun.z * e.sh[2][1]) / .9f - e.sh[6][1] * (sun.z != 0 ? -2.f : 1.f) + e.sh[8][1] * (sun.x != 0 ? 1.f : 0.f); };
+        CHECK(wall(one, 1) > 1.15f * wall(one, -1) && std::abs(wall(grey, 1) / wall(grey, -1) - 1) < .01f)
+        // Rough reflections agree with it, the mean of the sky stays near, and no level has the disc of the sun.
+        auto seen = [&](const Environment& e, size_t mip, float side) {
+            auto& m = e.mips[mip];
+            const float turn = std::atan2(sun.z * side, sun.x * side) / (2 * pi) + .5f;
+            return m.rgba[(size_t(m.height * 3 / 8) * size_t(m.width) + size_t(turn * float(m.width)) % size_t(m.width)) * 4 + 1];
+        };
+        CHECK(seen(one, 3, 1) > 1.15f * seen(one, 3, -1) && seen(one, 0, 1) < 8 * seen(one, 0, -1) && one.sh[0][1] > .8f * sh[0][1] && one.sh[0][1] < 1.6f * sh[0][1])
+    }
+    const auto off = buildEnvironment("", level.zenith, level.horizon, level.ground, 0, {.sun = {1, 1, 0}});
+    CHECK(off.mips[3].rgba == sky.mips[3].rgba)
     // A uniform Radiance HDR file of radiance L gives irradiance pi L and radiance L at every level.
     std::string hdr = "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 2 +X 4\n";
     for (int i = 0; i < 8; i++)

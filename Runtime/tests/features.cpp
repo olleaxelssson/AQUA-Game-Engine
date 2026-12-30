@@ -2147,7 +2147,7 @@ static void viewsAndLooks() {
         l.objects[1].terrain = ground;
         l.objects[0].sound = {"step.wav"}, l.objects[0].sound.vary = .1f;
         l.look.contrast = 1.2f, l.look.saturation = .5f, l.look.vignette = .3f, l.look.tint = {1, .9f, .8f}, l.look.shafts = 2, l.look.focus = 7.5f, l.look.adapt = .5f;
-        l.look.grain = .2f, l.look.fringe = .3f, l.look.flare = .4f, l.look.ink = .5f, l.look.tones = 3, l.look.warmth = .25f, l.look.magenta = -.5f, l.look.shade = {.5f, .75f, 1}, l.look.shine = {1, .75f, .5f}, l.look.fogStart = 12, l.look.fogLight = 2, l.look.screen = .5f, l.look.rows = 240;
+        l.look.grain = .2f, l.look.fringe = .3f, l.look.flare = .4f, l.look.ink = .5f, l.look.tones = 3, l.look.warmth = .25f, l.look.magenta = -.5f, l.look.shade = {.5f, .75f, 1}, l.look.shine = {1, .75f, .5f}, l.look.fogStart = 12, l.look.fogLight = 2, l.look.natural = 24, l.look.screen = .5f, l.look.rows = 240;
         l.save(file);
         const auto back = Level::load(file);
         CHECK(back.look == l.look && back.objects[0].sound.vary == .1f && back.objects[1].terrain->kinds == ground->kinds)
@@ -2550,6 +2550,95 @@ static void rooms() {
         return r.points[i] / r.points[i + 4];
     };
     CHECK(street.size[0] == 12 && redness(street, 4) > 1.3f && redness(street, 11) < 1.15f && std::abs(redness(field, 4) - 1) < .02f)
+}
+// Plants of a terrain hold back a part of the sky, and a roof all of it. Only sky light, and a crown of leaves is no wall.
+static void leafShade() {
+    Level l;
+    l.lights.clear(), l.sunlight = 0, l.ambient = 1;
+    auto field = std::make_shared<Terrain>(32, 64.f);
+    l.objects = {thing("Ground"), thing("Tree", {100, 0, 100}), thing("Crown", {100, 3, 100}, {4, 2, 4})}; // The tree that is copied stands far away.
+    l.objects[0].model = "@terrain", l.objects[1].model = "@cylinder", l.objects[1].transform.scale = {.3f, 3, .3f}, l.objects[2].model = "@sphere", l.objects[2].parent = 1;
+    l.objects[2].transform = {{0, .7f, 0}, {}, {13, .7f, 13}};
+    l.objects[1].visible = false;
+    field->kinds = {{.object = 1}};
+    const auto sky = buildEnvironment("", {1, 1, 1}, {1, 1, 1}, {0, 0, 0});
+    RoomFiles files;
+    const Room box{0, {-12, 0, -12}, {12, 8, 12}, 2, false, 1, true};
+    auto grow = [&](std::vector<Terrain::Plant> plants) {
+        field = std::make_shared<Terrain>(*field), field->plants = std::move(plants), l.objects[0].terrain = field;
+    };
+    auto light = [&](size_t limit = Terrain::mostPlants) { return lightRoom(box, l, l.matrices(), l.lights, sky, files, limit); };
+    auto state = [&](size_t limit = Terrain::mostPlants) { return roomState(box, l, l.matrices(), l.lights, limit); };
+    auto up = [](const RoomLight& r, int x, int z) { // On ground that lies flat, 1 m up.
+        auto* p = &r.points[size_t(z * r.size[1] * r.size[0] + x) * 12 + 4];
+        return p[0] + p[2];
+    };
+    grow({});
+    const auto bare = light();
+    const auto bareState = state();
+    const float open = up(bare, 5, 5);
+    grow({{-1, -1, 0, 1, 0}});
+    const auto tree = light();
+    const auto treeState = state();
+    CHECK(tree.walls == bare.walls && tree.sees == bare.sees) // Leaves are no wall between two points of the light.
+    CHECK(up(tree, 5, 5) < .75f * open && up(tree, 5, 5) > .02f * open && up(tree, 11, 11) > .93f * up(bare, 11, 11))
+    CHECK(light().points == tree.points && light(0).points == bare.points && state(0) != treeState && bareState != treeState)
+    // The limit counts in the order that they are saved in.
+    grow({{-1, -1, 0, 1, 0}, {1, 1, 0, 1, 0}});
+    CHECK(light(1).points == tree.points && state(1) != state(2))
+    // Fewer leaves let more light through.
+    grow({{-1, -1, 0, 1, 0}}), l.objects[2].cast = false;
+    const float trunk = up(light(), 5, 5);
+    CHECK(trunk > up(tree, 5, 5) * 1.2f && trunk < open && state() != treeState)
+    l.objects[2].cast = true;
+    CHECK(state() == treeState)
+    l.objects[2].transform.scale = {4, .7f, 4}; // A smaller crown on the hidden, far tree.
+    CHECK(state() != treeState && up(light(), 5, 5) > up(tree, 5, 5))
+    l.objects[2].transform.scale = {13, .7f, 13};
+    // A plant far away changes nothing, and one that goes brings the light back.
+    grow({{-1, -1, 0, 1, 0}, {31, 31, 0, .1f, 0}});
+    const auto far_ = state();
+    grow({});
+    CHECK(light().points == bare.points && state() == bareState && far_ != bareState)
+    l.objects.push_back(thing("Roof", {0, 5, 0}, {16, .4f, 16}));
+    const auto roof = light();
+    std::cout << "sky on the ground: open " << open << ", trunk " << trunk << ", tree " << up(tree, 5, 5) << ", roof " << up(roof, 5, 5) << "\n";
+    CHECK(up(roof, 5, 5) < up(tree, 5, 5) && up(roof, 5, 5) < .5f * open)
+    l.objects.pop_back();
+    // In the sun, leaves throw on their color.
+    l.sunlight = 3, l.sun = {0, 1, 0}, l.objects[2].material.color = {0, 1, 0}, l.objects[2].material.metallic = 0, l.ambient = 0;
+    grow({{-1, -1, 0, 1, 0}});
+    const auto green = light();
+    auto* p = &green.points[size_t((5 * green.size[1] + 2) * green.size[0] + 7) * 12];
+    CHECK(p[4] > p[0] * 1.05f)
+    // The box that a level can have without an object goes along with the eye, after those that somebody made.
+    l.look.natural = 40;
+    l.objects.push_back(thing("Room", {0, 1.5f, 0}, {4, 3, 4}, Body::None, {{"RoomLight"}}));
+    auto rooms = roomsOf(l, l.matrices(), {1, 2, 1}, Vec3{200, 2, 0});
+    CHECK(rooms.size() == 2 && rooms[0].object == 3 && rooms[1].object == naturalRoom && rooms[1].outdoors && near((rooms[1].low + rooms[1].high) * .5f, {200, 2, 0}, 8))
+    for (int i = 0; i < 6; i++)
+        l.objects.push_back(l.objects.back());
+    CHECK(roomsOf(l, l.matrices(), {}).size() == mostRooms + 1 && roomsOf(l, l.matrices(), {}).back().object == naturalRoom)
+    l.objects.back().components[0].values["outdoors"] = 1;
+    CHECK(std::ranges::none_of(roomsOf(l, l.matrices(), {}), [](auto& r) { return r.object == naturalRoom; }))
+    // In that box, a small sign lights a wall 14 m away the same all along it, and a crate is no wall between two points.
+    Level night;
+    night.lights.clear(), night.sunlight = 0, night.look.natural = 32;
+    const auto dark = buildEnvironment("", {0, 0, 0}, {0, 0, 0}, {0, 0, 0});
+    night.objects.push_back(thing("Sign", {-7, 1.5f, 0}, {.1f, 1, 1})), night.objects.back().material.emissive = {8, 8, 8};
+    night.objects.push_back(thing("Crate", {1, 1, 9}, {1.2f, 1.2f, 1.2f}));
+    const auto box_ = roomsOf(night, night.matrices(), {}).at(0);
+    const auto lit = lightRoom(box_, night, night.matrices(), night.lights, dark, files);
+    CHECK(std::ranges::all_of(lit.walls, [](float w) { return w == 1; }))
+    auto facing = [&](int z) { // 7 m before the sign.
+        const Vec3 cell = {(box_.high.x - box_.low.x) / float(lit.size[0]), (box_.high.y - box_.low.y) / float(lit.size[1]), 0};
+        const int x = int((7 - box_.low.x) / cell.x), y = int((1.5f - box_.low.y) / cell.y);
+        auto* p = &lit.points[size_t((z * lit.size[1] + y) * lit.size[0] + x) * 12];
+        return p[0] - p[1]; // On a wall that looks to -X.
+    };
+    const int middle = lit.size[2] / 2;
+    std::cout << "a sign at 14 m: " << facing(middle - 1) << " " << facing(middle) << " " << facing(middle + 1) << "\n";
+    CHECK(facing(middle) > .02f && facing(middle) < .08f && std::abs(facing(middle - 1) / facing(middle) - 1) < .15f && std::abs(facing(middle + 1) / facing(middle) - 1) < .15f)
 }
 static void limbs(const fs::path& assets) {
     const auto file = (assets / "walker.glb").string();
@@ -5682,7 +5771,7 @@ static void weather() {
 int main(int argc, char** argv) { // The assets, then the names of the tests to run. None: all of them.
     const std::string assets = argc > 1 ? argv[1] : "Runtime/assets";
     return runTests(argc, argv, 2, {
-        {"voices", [&] { voices(assets); }}, {"mixer", mixer}, {"recorder", [&] { recorder(assets); }}, {"rooms", rooms}, {"paths", paths},
+        {"voices", [&] { voices(assets); }}, {"mixer", mixer}, {"recorder", [&] { recorder(assets); }}, {"rooms", rooms}, {"leafShade", leafShade}, {"paths", paths},
         {"shapes", shapes}, {"elements", elements}, {"weather", weather}, {"makers", [&] { makers(assets); }}, {"limbs", [&] { limbs(assets); }},
         {"waterClothAndWheels", waterClothAndWheels}, {"viewsAndLooks", viewsAndLooks}, {"physicsMaterials", physicsMaterials},
         {"detailGroups", detailGroups}, {"particles", particles}, {"configurableJoints", configurableJoints}, {"ragdoll", [&] { ragdoll(assets); }},

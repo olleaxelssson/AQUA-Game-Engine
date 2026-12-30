@@ -386,8 +386,16 @@ struct Environment {
     std::vector<Mip> mips;
     float sh[9][3]{};
 };
+// What makes one side of a procedural sky brighter than the other. fs_sky.sc draws the same. The disc of the sun is not in it: that light has its shadows.
+struct SkySide {
+    Vec3 sun{0, 1, 0};
+    float shines = 0;    // 0 to 1: how much the air scatters the sun. 0: all sides are the same.
+    bool hazy = false;   // Also with the length of the way through the air.
+    float clouds = 0;    // The part of the sky that they cover, 0 to 1. Their mean, not their places.
+    Color light{0, 0, 0}; // Of the sun, on the clouds.
+};
 // file: an image path, or empty for a procedural sky. Takes about 0.1 to 0.3 s. Run it on a job.
-Environment buildEnvironment(const std::string& file, Color zenith, Color horizon, Color ground, float turn = 0); // See Level::turn.
+Environment buildEnvironment(const std::string& file, Color zenith, Color horizon, Color ground, float turn = 0, const SkySide& side = {}); // turn: see Level::turn.
 // A light beside the sun. Point and spot lights fall off with inverse square distance. A positive range
 // fades them smoothly to zero at that distance. Cone angles are half-angles in radians.
 struct Light {
@@ -422,6 +430,9 @@ struct PostSettings {
     float fogSun = 0; // Extra glow around the sun.
     float fogStart = 0; // Meters without fog. It is whole at twice as far.
     float fogLight = 0; // How much the sun and the lamps shine into the fog, with their shadows and those of clouds. 1: as in real air. 0: none, and no pass.
+    // Meters around the camera with natural light: the ground under trees and roofs gets only the part of the sky that is open there, and
+    // the light that things nearby throw on. The sky and what it lights are brighter on the side of the sun. 0: as in old levels.
+    float natural = 0;
     float contrast = 1, saturation = 1; // Of the finished picture. 1: as it is.
     float vignette = 0;                 // 0 to 1: how dark the corners are.
     Color tint = 0xffffff;              // Multiplies the finished picture.

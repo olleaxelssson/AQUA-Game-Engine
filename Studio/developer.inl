@@ -1016,6 +1016,7 @@
         stored("fog_height", [](Level& l) -> auto& { return l.look.fogHeight; }, "Meters until fog thins out");
         stored("fog_start", [](Level& l) -> auto& { return l.look.fogStart; }, "Meters without fog");
         stored("fog_light", [](Level& l) -> auto& { return l.look.fogLight; }, "How much the sun and lamps shine into the fog. 1: as in real air, 0 is off");
+        stored("natural_light", [](Level& l) -> auto& { return l.look.natural; }, "Meters around the camera with shade of trees and roofs, light from things, and a sky with a bright side. 32 fits most levels, 0 is off");
         stored("contrast", [](Level& l) -> auto& { return l.look.contrast; }, "Contrast of the picture. 1: as it is");
         stored("saturation", [](Level& l) -> auto& { return l.look.saturation; }, "How strong the colors are. 0: gray, 1: as they are");
         stored("vignette", [](Level& l) -> auto& { return l.look.vignette; }, "How dark the corners are, 0 to 1");

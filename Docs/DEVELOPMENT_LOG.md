@@ -3,6 +3,17 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2026-12-30 (199) — Natural light: shade under trees, a sky with a bright side
+
+- **Natural light** in Rendering, and the command `natural_light` (`PostSettings::natural`, `NATURAL` in a level). It is 0 in old levels, and the picture is then the same to the last pixel. 32 m fits most levels. [Results, pictures and measurements](Lighting-study/RESULTS.md).
+- **Plants hold back the light from the sky** and throw on their own color (`leaves.hpp`). This is also in RoomLight with `outdoors`. Before, the plants of a terrain did nothing there.
+- **A box of light goes along with the camera**, without an object in the level. A RoomLight that somebody made wins. Bright signs light what is near.
+- **The sky has a bright side** (`SkySide`), in the light on things and in reflections. Clouds take it away.
+- **The fog follows its lamps.** Where a lamp goes out or moves, the old light no longer stays for many pictures (`airChanges`). This is for all levels with Light in fog.
+- **Checks:** all 16 test programs of the engine pass. New: `leafShade`, `Tests::naturalLight`, sides of the sky, and `Scripts/TestNaturalLight.ps1`. TestDeveloper, TestWeather and TestExport pass.
+- **Cost:** forest with 10,000 plants, 1920 x 1080, Direct3D 11, RTX 3050: 6.19 ms before, 6.21 off, 6.59 on. An update takes 0.6 s on a job.
+- **Left:** fog over dark ground has the light of the open sky. In a split screen the box goes along with the first player. Not seen in a whole game.
+
 ## 2026-12-30 (198) — Mud that keeps tracks, and light in the fog in water and mirrors
 
 - **Soft layers of terrain** (`Terrain::Layer::soft`, `SOFTGROUND` in a level): the button with a person in **Layers**, or the command `soft 2 1`. Feet, wheels and things leave marks there, as in snow. Marks are darker and smoother than the ground and have sides. In rain, water stands in them, and full rain washes them flat in five minutes. No layer is soft in old levels.

@@ -48,6 +48,44 @@ Map resample(const Map& src, int w, int h) {
     return out;
 }
 float linear(float srgb) { return std::pow(std::clamp(srgb, 0.f, 1.f), 2.2f); }
+float eased(float a, float b, float x) {
+    x = std::clamp((x - a) / (b - a), 0.f, 1.f);
+    return x * x * (3 - 2 * x);
+}
+// The same as in fs_sky.sc, without the disc of the sun, the stars and the places of the clouds.
+void shine(Map& m, const SkySide& s) {
+    const Vec3 sun = unit(s.sun);
+    const float gas[]{.046f, .108f, .265f};
+    auto scattered = [&](float turn, float haze, int c) { return gas[c] * .75f * (1 + turn * turn) + haze * .4224f / std::pow(1.5776f - 1.52f * turn, 1.5f); };
+    auto clear = [&](Vec3 d, const float* base, float* out) {
+        const float turn = dot(d, sun), high = std::max(d.y, 0.f), haze = .006f * (s.hazy ? .6f + .25f / (high + .1f) : 1), part = s.shines * eased(-.1f, .02f, d.y);
+        for (int c = 0; c < 3; c++) {
+            const float tint = s.hazy ? std::exp(-gas[c] * std::max(1 / (std::max(sun.y, 0.f) + .12f) - 1, 0.f) * (.5f + .5f * turn) * .35f / (high + .35f)) : 1;
+            out[c] = base[c] * (1 + (scattered(turn, haze, c) / scattered(high * sun.y, haze, c) * tint - 1) * part);
+        }
+    };
+    float cover = 0; // The mean of cloud() in clouds.sh, whose noise is near .5 with a spread of .13.
+    for (int i = -3; s.clouds > 0 && i <= 3; i++) {
+        const float edge = .72f - .77f * s.clouds, share[]{.383f, .242f, .061f, .006f};
+        cover += share[std::abs(i)] * eased(edge, edge + .24f, .5f + .13f * float(i));
+    }
+    const Map base = m;
+    const int up = int(std::acos(.35f) / pi * float(m.height));
+    for (int y = 0; y < m.height; y++)
+        for (int x = 0; x < m.width; x++) {
+            float d[3], *out = &m.rgb[(size_t(y) * size_t(m.width) + size_t(x)) * 3];
+            direction((float(x) + .5f) / float(m.width), (float(y) + .5f) / float(m.height), d);
+            clear({d[0], d[1], d[2]}, base.at(x, y), out);
+            const float covers = cover * eased(.02f, .22f, d[1]) * std::min(1.f, s.clouds * 8) * .95f;
+            if (covers <= 0)
+                continue;
+            float around[3];
+            clear(unit(Vec3{d[0], .35f * std::sqrt(d[0] * d[0] + d[2] * d[2]), d[2]}), base.at(x, up), around);
+            const float grey = (around[0] + around[1] + around[2]) / 3;
+            for (int c = 0; c < 3; c++)
+                out[c] += ((grey + (around[c] - grey) * .35f) * (1.05f - .35f * cover) + (&s.light.r)[c] * .2f * (1 - .65f * cover) - out[c]) * covers;
+        }
+}
 Map sky(Color zenith, Color horizon, Color ground) {
     Map m{256, 128, std::vector<float>(256 * 128 * 3)};
     for (int y = 0; y < m.height; y++) {
@@ -192,7 +230,7 @@ Map load(const std::string& file) {
     return m;
 }
 } // namespace
-Environment buildEnvironment(const std::string& file, Color zenith, Color horizon, Color ground, float turn) {
+Environment buildEnvironment(const std::string& file, Color zenith, Color horizon, Color ground, float turn, const SkySide& side) {
     ENGINE_PROFILE("Build environment");
     auto source = file.empty() ? sky(zenith, horizon, ground) : load(file);
     if (const int by = ((int(std::lround(turn / 360 * float(source.width))) % source.width) + source.width) % source.width)
@@ -200,6 +238,9 @@ Environment buildEnvironment(const std::string& file, Color zenith, Color horizo
             auto row = source.rgb.begin() + ptrdiff_t(y) * source.width * 3;
             std::rotate(row, row + ptrdiff_t(source.width - by) * 3, row + ptrdiff_t(source.width) * 3);
         }
+    const bool even = file.empty() && side.shines <= 0 && side.clouds <= 0; // The same all the way round.
+    if (file.empty() && !even)
+        shine(source, side);
     Environment env;
     // Convolution source: 64 x 32, with each texel's solid angle.
     auto small = resample(source, 64, 32);
@@ -247,7 +288,7 @@ Environment buildEnvironment(const std::string& file, Color zenith, Color horizo
                 float centre = (y + .5f) / h * pi;
                 int first = std::max(0, int((centre - reach) / pi * small.height) - 1);
                 int last = std::min(small.height - 1, int((centre + reach) / pi * small.height) + 1);
-                for (int x = 0; x < (file.empty() ? 1 : w); x++) { // The sky colors are the same all the way round.
+                for (int x = 0; x < (even ? 1 : w); x++) {
                     float r[3];
                     direction((x + .5f) / w, (y + .5f) / h, r);
                     double sum[3]{}, total = 0;
@@ -265,7 +306,7 @@ Environment buildEnvironment(const std::string& file, Color zenith, Color horizo
                     for (int k = 0; k < 3; k++)
                         out.rgb[(size_t(y) * w + x) * 3 + k] = total > 0 ? float(sum[k] / total) : 0;
                 }
-                for (int i = 3; file.empty() && i < w * 3; i++)
+                for (int i = 3; even && i < w * 3; i++)
                     out.rgb[size_t(y) * w * 3 + i] = out.rgb[size_t(y) * w * 3 + i - 3];
             }
         }

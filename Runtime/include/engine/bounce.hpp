@@ -1,8 +1,10 @@
 #pragma once
 // Light that bounces in a room: the component RoomLight. The CPU follows rays from points in the box, so the walls light each other
-// and the sky only comes in through openings. Lighting runs it on a job, again when something near the room changes.
+// and the sky only comes in through openings and between leaves. Lighting runs it on a job, again when something near the room changes.
 #include "studio.hpp"
+#include "terrain.hpp"
 #include <map>
+#include <optional>
 namespace engine {
 struct Room {
     size_t object;
@@ -12,8 +14,9 @@ struct Room {
     float strength;
     bool outdoors = false; // The box goes along with the camera, and its edge is soft.
 };
-std::vector<Room> roomsOf(const Level& level, std::span<const Matrix> poses, Vec3 eye); // The nearest, at most mostRooms.
-constexpr size_t mostRooms = 4;
+constexpr size_t mostRooms = 4, naturalRoom = SIZE_MAX; // naturalRoom: the object of the box that PostSettings::natural makes.
+// The nearest, at most mostRooms, and then the one of PostSettings::natural. follow: what boxes outdoors go along with, or the eye.
+std::vector<Room> roomsOf(const Level& level, std::span<const Matrix> poses, Vec3 eye, std::optional<Vec3> follow = {});
 struct RoomLight {
     static constexpr int wide = 126, tall = 64, blurs = 6; // Of the mirror. Blur k is for roughness k / 5.
     int size[3];
@@ -21,14 +24,29 @@ struct RoomLight {
     std::vector<float> points;
     // For each point: how far a wall is on the way to the next one, in parts of that way. To less x, y and z, and to more. 1: none.
     std::vector<float> walls;
-    std::vector<float> sees; // For each point: 1 when it sees the middle, so that the mirror is right there.
+    std::vector<float> sees; // For each point: 1 when it sees the middle, so that the mirror is right there. Of naturalRoom: 1 when walls make a corner near it.
     std::vector<float> mirror; // rgb, seen from the middle, with the directions of Environment. Empty: none.
 };
+struct PlantShape { // The surface of a model that plants show, in up to 10 parts along its longest side.
+    struct Clump {
+        Vec3 at;
+        float area; // Square meters, one side.
+    };
+    std::vector<Clump> clumps;
+};
 struct RoomFiles { // What was read, for the next time.
+    std::map<std::string, PlantShape> plants;
     std::map<std::string, std::vector<LitVertex>> meshes;
     std::map<std::string, Color> means;
 };
-RoomLight lightRoom(const Room& room, const Level& level, std::span<const Matrix> poses, std::span<const Light> lights, const Environment& sky, RoomFiles& files);
-// A number that changes when the light in the room can change.
-uint64_t roomState(const Room& room, const Level& level, std::span<const Matrix> poses, std::span<const Light> lights);
+// plantLimit: as Lighting::plantLimit.
+RoomLight lightRoom(const Room& room, const Level& level, std::span<const Matrix> poses, std::span<const Light> lights, const Environment& sky, RoomFiles& files, size_t plantLimit = Terrain::mostPlants);
+struct GroundState { // Of one terrain near a room. It takes a while, so it is kept until the terrain is another one.
+    std::shared_ptr<const Terrain> of;
+    Matrix pose;
+    size_t limit = 0;
+    uint64_t state = 0;
+};
+// A number that changes when the light in the room can change. known: by the object, for the next time with the same room.
+uint64_t roomState(const Room& room, const Level& level, std::span<const Matrix> poses, std::span<const Light> lights, size_t plantLimit = Terrain::mostPlants, std::map<size_t, GroundState>* known = nullptr);
 } // namespace engine

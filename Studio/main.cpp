@@ -2955,6 +2955,17 @@ struct Studio : host::App {
             setting(FIELD(look.antialias));
             tick("FXAA", &look.antialias);
             changed();
+            setting(FIELD(look.natural));
+            if (bool on = look.natural > 0; tick("Natural light", &on))
+                look.natural = on ? 32.f : 0.f;
+            changed();
+            ui::SetItemTooltip("It is darker under trees and roofs, bright things light what is near, and the sky is brighter on the side of the sun.");
+            if (look.natural > 0) {
+                setting(FIELD(look.natural));
+                slider("##natural", &look.natural, 8, 96, "Natural light  %.0f m around", ImGuiSliderFlags_AlwaysClamp);
+                changed();
+                ui::SetItemTooltip("Farther: also distant shade, but coarser near the camera. 32 fits most levels.");
+            }
             setting(FIELD(look.ssao));
             tick("Ambient occlusion", &look.ssao);
             changed();

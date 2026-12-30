@@ -1,16 +1,19 @@
 // After "Dynamic Diffuse Global Illumination with Ray-Traced Irradiance Fields" (Majercik and others, 2019), on the CPU and with
 // two bands of spherical harmonics for each point in place of small pictures.
 #include "internal.hpp"
+#include "leaves.hpp"
 #include <engine/bounce.hpp>
 #include <engine/flat.hpp>
 #include <engine/log.hpp>
 #include <engine/math.hpp>
 #include <engine/surface.hpp>
 #include <array>
+#include <bit>
 namespace engine {
 namespace {
 constexpr int rays = 160;
 constexpr float nearby = 10; // Meters around a room where a change counts.
+constexpr float leafy = 40;  // The same for plants. What is behind so many leaves gives hardly any light.
 Vec3 through(Vec3 p, const Matrix& m) {
     return {p.x * m.m[0] + p.y * m.m[4] + p.z * m.m[8] + m.m[12], p.x * m.m[1] + p.y * m.m[5] + p.z * m.m[9] + m.m[13], p.x * m.m[2] + p.y * m.m[6] + p.z * m.m[10] + m.m[14]};
 }
@@ -39,9 +42,22 @@ struct Scenery {
     std::vector<Triangle> triangles;
     std::vector<Look> looks;
     std::vector<Node> nodes;
-    Scenery(const Level& level, std::span<const Matrix> poses, RoomFiles& files, const Room& room) {
+    Leaves leaves;
+    struct Loose {
+        Vec3 at;
+        float area;
+        Color color;
+    };
+    struct Shining {
+        Vec3 a, b, c, normal;
+        Color glow;
+    };
+    std::vector<Shining> shining; // Signs and the like. So few rays meet them that each point looks at them on its own.
+    std::vector<Loose> loose; // Of things that are too small for the points of a room.
+    Scenery(const Level& level, std::span<const Matrix> poses, RoomFiles& files, const Room& room, size_t plantLimit) {
         const float reach = room.outdoors ? 100 : INFINITY; // What is farther away shades and lights hardly anything there.
-        auto& [meshes, means] = files;
+        auto& meshes = files.meshes;
+        auto& means = files.means;
         auto mean = [&](const std::string& texture) {
             auto [it, fresh] = means.try_emplace(texture, Color{1, 1, 1});
             if (fresh)
@@ -75,7 +91,39 @@ struct Scenery {
             } catch (const std::exception&) { // Lighting tells about a missing file.
                 continue;
             }
-            looks.push_back({base, o.material.emissive * mean(o.material.emission)});
+            // The points outdoors lie so far apart that a crate or a post would be a wall between two of them, with a hard edge in the light. So
+            // it holds back a part of the light, as leaves do. A wall is wide in two directions, and stays one.
+            Color shine = o.material.emissive * mean(o.material.emission);
+            if (room.object == naturalRoom && !o.terrain && !path && mesh->size() > 2) {
+                const auto box = boundsOf(*mesh);
+                std::array<float, 3> wide{};
+                for (size_t k = 0; k < 3; k++)
+                    wide[k] = 2 * box.extent[k] * length(Vec3{pose.m[k * 4], pose.m[k * 4 + 1], pose.m[k * 4 + 2]});
+                std::ranges::sort(wide);
+                const bool seldom = shine.r + shine.g + shine.b > 0 && mesh->size() <= 3 * 64 && shining.size() < 1024;
+                for (size_t k = 0; seldom && k + 2 < mesh->size(); k += 3) {
+                    auto* v = &(*mesh)[k];
+                    const Vec3 a = through(v[0].pos, pose), b = through(v[1].pos, pose), c = through(v[2].pos, pose), n = cross(b - a, c - a);
+                    if (!(dot(n, n) > 1e-16f))
+                        continue;
+                    const bool turned = dot(through(v[0].normal + v[1].normal + v[2].normal, pose) - through({}, pose), n) < 0;
+                    shining.push_back({a, b, c, unit(n) * (turned ? -1.f : 1.f), shine});
+                }
+                if (seldom)
+                    shine = {0, 0, 0};
+                if (wide[1] < room.spacing * .75f && shine.r + shine.g + shine.b <= 0) {
+                    const Vec3 at{pose.m[12], pose.m[13], pose.m[14]};
+                    if (at.x < room.low.x - leafy || at.x > room.high.x + leafy || at.y < room.low.y - leafy || at.y > room.high.y + leafy || at.z < room.low.z - leafy || at.z > room.high.z + leafy)
+                        continue;
+                    ground = *mesh;
+                    for (auto& v : ground)
+                        v.pos = through(v.pos, pose);
+                    for (auto& c : plantShape(ground, o.material.texture, o.material.texture.empty() ? 0 : o.material.cutout).clumps)
+                        loose.push_back({c.at, c.area, base});
+                    continue;
+                }
+            }
+            looks.push_back({base, shine});
             for (size_t k = 0; k + 2 < mesh->size(); k += 3) {
                 auto* v = &(*mesh)[k];
                 const Vec3 a = through(v[0].pos, pose), b = through(v[1].pos, pose), c = through(v[2].pos, pose);
@@ -98,6 +146,114 @@ struct Scenery {
         }
         if (!triangles.empty())
             nodes.push_back({}), split(0, 0, uint32_t(triangles.size()));
+        plant(level, poses, files, room, plantLimit, visible, mean);
+    }
+    // The plants near the room, with the places, sizes and parts that Lighting::Data::gatherPlants draws. The object that is copied
+    // can be hidden, and a part that throws no shadow lets all light through.
+    void plant(const Level& level, std::span<const Matrix> poses, RoomFiles& files, const Room& room, size_t limit, const std::vector<bool>& visible, auto& mean) {
+        struct Part {
+            const PlantShape* shape;
+            Matrix pose; // From the model to the place where the plant stands.
+            float area;
+            Color color;
+        };
+        struct Kind {
+            std::vector<Part> parts;
+            float reach = 0; // Meters from its place, for a plant of size 1.
+        };
+        struct Standing {
+            Vec3 at;
+            float turn, size;
+            const Kind* kind;
+        };
+        std::map<size_t, Kind> kinds;
+        std::vector<Standing> all;
+        float least = INFINITY, most = -INFINITY;
+        for (size_t g = 0; g < level.objects.size(); g++) {
+            auto* t = level.objects[g].terrain.get();
+            if (!t || !visible[g] || t->plants.empty())
+                continue;
+            for (auto& k : t->kinds) {
+                if (k.object < 0 || size_t(k.object) >= poses.size())
+                    continue;
+                const auto root = size_t(k.object);
+                auto [it, fresh] = kinds.try_emplace(root);
+                std::vector<bool> inside(fresh ? poses.size() : 0);
+                for (size_t i = root; i < inside.size(); i++) {
+                    auto& o = level.objects[i];
+                    inside[i] = i == root || (o.parent >= int(root) && inside[size_t(o.parent)]);
+                    if (!inside[i] || o.terrain || o.model.empty() || !o.cast)
+                        continue;
+                    try {
+                        const float cut = o.material.texture.empty() ? 0 : o.material.cutout;
+                        auto [shape, first] = files.plants.try_emplace(o.model + (cut > 0 ? "|" + o.material.texture + "|" + std::to_string(cut) : ""));
+                        if (first) {
+                            auto [mesh, unread] = files.meshes.try_emplace(o.model);
+                            if (unread)
+                                mesh->second = readModel(o.model);
+                            shape->second = plantShape(mesh->second, o.material.texture, cut);
+                        }
+                        Part p{&shape->second, poses[i], 0, o.material.color * ((1 - o.material.metallic) * (1 + o.material.scatter)) * mean(o.material.texture)}; // Light inside: as much goes through a leaf as comes back.
+                        for (int c = 0; c < 3; c++)
+                            p.pose.m[12 + c] -= poses[root].m[12 + c];
+                        auto& m = p.pose.m;
+                        p.area = std::pow(std::abs(dot({m[0], m[1], m[2]}, cross({m[4], m[5], m[6]}, {m[8], m[9], m[10]}))), 2 / 3.f); // For sides that face all ways.
+                        for (auto& c : p.shape->clumps)
+                            it->second.reach = std::max(it->second.reach, length(through(c.at, p.pose)));
+                        it->second.parts.push_back(std::move(p));
+                    } catch (const std::exception&) { // Lighting tells about a missing file.
+                    }
+                }
+            }
+            for (size_t i = 0; i < std::min(limit, t->plants.size()); i++) {
+                auto& p = t->plants[i];
+                const auto kind = kinds.find(size_t(t->kinds[size_t(p.kind)].object));
+                if (kind == kinds.end() || kind->second.parts.empty())
+                    continue;
+                const float reach = kind->second.reach * p.size;
+                const Vec3 flat_ = through({p.x, 0, p.z}, poses[g]); // Its height is found only for those that are near.
+                const float tilt = std::abs(poses[g].m[4]) + std::abs(poses[g].m[6]) > 1e-4f ? INFINITY : leafy + reach;
+                if (flat_.x < room.low.x - tilt || flat_.x > room.high.x + tilt || flat_.z < room.low.z - tilt || flat_.z > room.high.z + tilt)
+                    continue;
+                const Vec3 at = through({p.x, t->height(p.x, p.z), p.z}, poses[g]);
+                if (at.y + reach < room.low.y - leafy || at.y - reach > room.high.y + leafy || std::abs(at.x) > 1e6f || std::abs(at.z) > 1e6f)
+                    continue;
+                all.push_back({at, p.turn, p.size, &kind->second});
+                least = std::min(least, at.y - reach), most = std::max(most, at.y + reach);
+            }
+        }
+        for (auto& c : loose)
+            least = std::min(least, c.at.y - 1), most = std::max(most, c.at.y + 1);
+        if (all.empty() && loose.empty())
+            return;
+        auto& l = leaves;
+        l.cell = std::clamp(room.spacing / 2, .5f, 1.f);
+        const float from[]{room.low.x - leafy, std::max(least, room.low.y - leafy), room.low.z - leafy}, to[]{room.high.x + leafy, std::min(most, room.high.y + leafy), room.high.z + leafy};
+        while ((to[0] - from[0]) / l.cell * ((to[1] - from[1]) / l.cell) * ((to[2] - from[2]) / l.cell) > 4e6f)
+            l.cell *= 2;
+        for (int k = 0; k < 3; k++)
+            l.low[k] = int(std::floor(from[k] / l.cell)), l.size[k] = std::max(1, int(std::ceil(to[k] / l.cell)) - l.low[k]);
+        l.dense.assign(size_t(l.size[0]) * size_t(l.size[1]) * size_t(l.size[2]), 0), l.glow.assign(l.dense.size(), Color{0, 0, 0});
+        auto add = [&](Vec3 at, float area, Color color) {
+            const int x = int(std::floor(at.x / l.cell)) - l.low[0], y = int(std::floor(at.y / l.cell)) - l.low[1], z = int(std::floor(at.z / l.cell)) - l.low[2];
+            if (x < 0 || y < 0 || z < 0 || x >= l.size[0] || y >= l.size[1] || z >= l.size[2])
+                return;
+            l.dense[l.index(x, y, z)] += area, l.glow[l.index(x, y, z)] += color * area;
+        };
+        for (auto& c : loose)
+            add(c.at, c.area, c.color);
+        for (auto& s : all) {
+            const float c = std::cos(s.turn) * s.size, n = std::sin(s.turn) * s.size;
+            for (auto& part : s.kind->parts)
+                for (auto& clump : part.shape->clumps) {
+                    const Vec3 p = through(clump.at, part.pose);
+                    add(s.at + Vec3{p.x * c - p.z * n, p.y * s.size, p.z * c + p.x * n}, clump.area * part.area * s.size * s.size, part.color); // As gatherPlants turns them.
+                }
+        }
+        const float cube = l.cell * l.cell * l.cell;
+        for (size_t i = 0; i < l.dense.size(); i++)
+            if (l.dense[i] > 0)
+                l.glow[i] = l.glow[i] * (1 / l.dense[i]), l.dense[i] *= .5f / cube; // A side that faces any way hides half of its area.
     }
     // From pbrt-v4, BVHAggregate::buildRecursive (SplitMethod::SAH) and the order of BVHAggregate::Intersect, Apache License 2.0,
     // Copyright(c) 1998-2020 Matt Pharr, Wenzel Jakob, and Greg Humphreys. Changed: on the triangles in place, with one thread, and
@@ -215,10 +371,20 @@ Vec3 directionOf(float u, float v) { // As equirect() in lit.sh.
     return {std::sin(down) * std::cos(turn), std::cos(down), std::sin(down) * std::sin(turn)};
 }
 } // namespace
-std::vector<Room> roomsOf(const Level& level, std::span<const Matrix> poses, Vec3 eye) {
+std::vector<Room> roomsOf(const Level& level, std::span<const Matrix> poses, Vec3 eye, std::optional<Vec3> follow) {
     std::vector<Room> rooms;
     if (level.plane != Plane::None)
         return rooms;
+    auto along = [&](Vec3 half, float spacing) { // In steps, so that the light is made again only now and then.
+        Vec3 at = follow.value_or(eye);
+        for (int k = 0; k < 3; k++) {
+            const int cells = cellsOf(2 * (&half.x)[k], spacing, k);
+            const float step = 2 * (&half.x)[k] / float(cells) * float(std::max(1, cells / 8)); // The points stay in place.
+            (&at.x)[k] = std::round((&at.x)[k] / step) * step;
+        }
+        return at;
+    };
+    bool any = false;
     for (size_t i = 0; i < level.objects.size(); i++)
         if (auto* c = findComponent(level.objects[i], "RoomLight")) {
             auto& m = poses[i].m;
@@ -226,13 +392,8 @@ std::vector<Room> roomsOf(const Level& level, std::span<const Matrix> poses, Vec
             if (std::min({half.x, half.y, half.z}) <= .01f)
                 continue;
             const bool outdoors = valueOf(*c, "outdoors", 0) > 0;
-            Vec3 at = middle;
-            if (outdoors) // In steps, so that the light is made again only now and then.
-                for (int k = 0; k < 3; k++) {
-                    const int cells = cellsOf(2 * (&half.x)[k], valueOf(*c, "spacing", 1), k);
-                    const float step = 2 * (&half.x)[k] / float(cells) * float(std::max(1, cells / 8)); // The points stay in place.
-                    (&at.x)[k] = std::round((&eye.x)[k] / step) * step;
-                }
+            any |= outdoors;
+            const Vec3 at = outdoors ? along(half, valueOf(*c, "spacing", 1)) : middle;
             rooms.push_back({i, at - half, at + half, valueOf(*c, "spacing", 1), !outdoors && valueOf(*c, "reflections", 1) > 0, valueOf(*c, "strength", 1), outdoors});
         }
     auto away = [&](const Room& r) {
@@ -242,11 +403,47 @@ std::vector<Room> roomsOf(const Level& level, std::span<const Matrix> poses, Vec
     std::ranges::stable_sort(rooms, {}, away);
     if (rooms.size() > mostRooms)
         rooms.resize(mostRooms);
+    if (level.look.natural > 0 && !any) { // One that somebody made wins.
+        const float spacing = std::max(2.f, level.look.natural / 12); // As cellsOf allows.
+        const Vec3 half{level.look.natural, 12, level.look.natural}, at = along(half, spacing) + Vec3{.37f, .37f, .37f}; // Walls and floors often lie at whole meters, and a point in one is on both sides.
+        rooms.push_back({naturalRoom, at - half, at + half, spacing, false, 1, true});
+    }
     // The smallest first: it wins inside a larger one.
     std::ranges::stable_sort(rooms, {}, [](auto& r) { const auto s = r.high - r.low; return s.x * s.y * s.z; });
     return rooms;
 }
-uint64_t roomState(const Room& room, const Level& level, std::span<const Matrix> poses, std::span<const Light> lights) {
+// The ground and the plants of a terrain, as far as they count for the light in a room.
+static uint64_t groundState(const Room& room, const Terrain& t, const Matrix& pose, size_t limit) {
+    uint64_t state = 14695981039346656037u;
+    auto add = [&](auto... values) { ((state = (state ^ std::bit_cast<uint32_t>(values)) * 1099511628211u), ...); };
+    add(t.size, t.cells, t.layers[0].color.r, t.layers[0].color.g, t.layers[0].color.b);
+    for (char c : t.layers[0].texture)
+        add(int(c));
+    float low[2]{-INFINITY, -INFINITY}, high[2]{INFINITY, INFINITY}; // The land around the room, in local meters.
+    if (const float a = pose.m[0], b = pose.m[8], c = pose.m[2], d = pose.m[10], det = a * d - b * c; std::abs(det) > 1e-6f && std::abs(pose.m[4]) + std::abs(pose.m[6]) < 1e-4f) {
+        low[0] = low[1] = INFINITY, high[0] = high[1] = -INFINITY;
+        for (int k = 0; k < 4; k++) {
+            const float x = (k & 1 ? room.high.x + 100 : room.low.x - 100) - pose.m[12], z = (k & 2 ? room.high.z + 100 : room.low.z - 100) - pose.m[14];
+            const float at[]{(d * x - b * z) / det, (a * z - c * x) / det};
+            for (int n = 0; n < 2; n++)
+                low[n] = std::min(low[n], at[n]), high[n] = std::max(high[n], at[n]);
+        }
+    }
+    auto cell = [&](float v, float edge) { return int(std::clamp((v / t.size + .5f) * float(t.cells) + edge, 0.f, float(t.cells))); };
+    const int x0 = cell(low[0], -1), x1 = cell(high[0], 1), z0 = cell(low[1], -1), z1 = cell(high[1], 1);
+    for (int z = z0; z <= z1; z++)
+        for (int x = x0; x <= x1; x++) {
+            const size_t i = size_t(z) * size_t(t.cells + 1) + size_t(x);
+            add(t.heights[i]);
+            if (!t.holes.empty())
+                add(int(t.holes[i]));
+        }
+    for (size_t i = 0; i < std::min(limit, t.plants.size()); i++)
+        if (auto& p = t.plants[i]; p.x > low[0] && p.x < high[0] && p.z > low[1] && p.z < high[1])
+            add(p.x, p.z, p.turn, p.size, t.kinds[size_t(p.kind)].object);
+    return state;
+}
+uint64_t roomState(const Room& room, const Level& level, std::span<const Matrix> poses, std::span<const Light> lights, size_t plantLimit, std::map<size_t, GroundState>* known) {
     uint64_t state = 14695981039346656037u;
     auto add = [&](const void* data, size_t bytes) {
         for (auto* p = static_cast<const uint8_t*>(data); bytes--; p++)
@@ -266,19 +463,36 @@ uint64_t roomState(const Room& room, const Level& level, std::span<const Matrix>
             number(int(l.type), l.position.x, l.position.y, l.position.z, l.direction.x, l.direction.y, l.direction.z, l.intensity, l.range, l.inner, l.outer);
             color(l.color);
         }
+    std::vector<uint8_t> copied(level.objects.size()); // What plants show, which can be far away and hidden.
+    for (auto& o : level.objects)
+        if (o.terrain && !o.terrain->plants.empty())
+            for (auto& k : o.terrain->kinds)
+                if (k.object >= 0 && size_t(k.object) < copied.size())
+                    copied[size_t(k.object)] = 1;
     for (size_t i = 0; i < level.objects.size(); i++) {
         auto& o = level.objects[i];
         auto& m = poses[i].m;
+        if (copied[i] || (o.parent >= 0 && size_t(o.parent) < i && copied[size_t(o.parent)])) {
+            copied[i] = 1;
+            add(m, sizeof(m)), add(o.model.data(), o.model.size()), add(o.material.texture.data(), o.material.texture.size());
+            number(o.cast, o.material.cutout, o.material.metallic, o.material.scatter), color(o.material.color);
+        }
         if (!stands(o) || !(o.terrain || touches({m[12], m[13], m[14]}, nearby + length(Vec3{m[0], m[1], m[2]}) + length(Vec3{m[4], m[5], m[6]}) + length(Vec3{m[8], m[9], m[10]}))))
             continue;
         add(m, sizeof(m)), add(o.model.data(), o.model.size()), add(o.material.texture.data(), o.material.texture.size());
-        number(o.terrain.get(), o.visible, o.material.metallic), color(o.material.color), color(o.material.emissive);
+        number(o.visible, o.material.metallic), color(o.material.color), color(o.material.emissive);
+        if (o.terrain) {
+            GroundState fresh, &g = known ? (*known)[i] : fresh;
+            if (g.of != o.terrain || g.limit != plantLimit || std::memcmp(g.pose.m, m, sizeof(m)))
+                g = {o.terrain, poses[i], plantLimit, groundState(room, *o.terrain, poses[i], plantLimit)};
+            number(g.state);
+        }
     }
     return state;
 }
-RoomLight lightRoom(const Room& room, const Level& level, std::span<const Matrix> poses, std::span<const Light> lights, const Environment& sky, RoomFiles& files) {
+RoomLight lightRoom(const Room& room, const Level& level, std::span<const Matrix> poses, std::span<const Light> lights, const Environment& sky, RoomFiles& files, size_t plantLimit) {
     ENGINE_PROFILE("Light in a room");
-    const Scenery scene(level, poses, files, room);
+    Scenery scene(level, poses, files, room, plantLimit);
     RoomLight out;
     const Vec3 size = room.high - room.low;
     size_t count = 1;
@@ -296,7 +510,7 @@ RoomLight lightRoom(const Room& room, const Level& level, std::span<const Matrix
         Color sum{0, 0, 0};
         p += n * .005f;
         if (const float c = dot(n, sun); c > 0 && level.sunlight > 0 && open(p, sun))
-            sum += level.sunColor * (level.sunlight * c);
+            sum += level.sunColor * (level.sunlight * c * scene.leaves.through(p, sun, INFINITY));
         for (auto& l : lights) {
             Vec3 way = -unit(l.direction);
             float part = l.intensity, away = INFINITY;
@@ -316,7 +530,7 @@ RoomLight lightRoom(const Room& room, const Level& level, std::span<const Matrix
                 }
             }
             if (const float c = dot(n, way); c > 0 && part * c > 1e-4f && open(p, way, away - .02f)) // The lamp's own shade can be there.
-                sum += l.color * (part * c);
+                sum += l.color * (part * c * scene.leaves.through(p, way, away));
         }
         return sum;
     };
@@ -334,16 +548,17 @@ RoomLight lightRoom(const Room& room, const Level& level, std::span<const Matrix
         auto* p = &m.rgba[(size_t(y) * size_t(m.width) + size_t(x)) * 4];
         return Color{p[0], p[1], p[2]} * level.ambient;
     };
-    auto around = [&](const std::vector<float>& points, Vec3 p, Vec3 n) { // The bounced light on a surface.
+    auto around = [&](const std::vector<float>& points, Vec3 p, Vec3 n, float open) { // The bounced light on a surface. open: what the leaves over it let through.
         const Vec3 q = p + n * .1f - room.low;
         if (q.x < 0 || q.y < 0 || q.z < 0 || q.x > size.x || q.y > size.y || q.z > size.z)
-            return outdoors(n);
+            return outdoors(n) * open;
         int low[3];
         float part[3];
         for (int k = 0; k < 3; k++) {
             const float at = std::clamp((&q.x)[k] / (&cell.x)[k] - .5f, 0.f, float(out.size[k] - 1));
             low[k] = std::min(int(at), std::max(0, out.size[k] - 2)), part[k] = at - float(low[k]);
         }
+        const std::array<float, 3> whole{part[0], part[1], part[2]};
         // As inRoom in lit.sh: nothing from behind a wall.
         const int close[]{low[0] + (part[0] > .5f), low[1] + (part[1] > .5f), low[2] + (part[2] > .5f)};
         const float* walls = &out.walls[((size_t(close[2]) * size_t(out.size[1]) + size_t(close[1])) * size_t(out.size[0]) + size_t(close[0])) * 6];
@@ -351,6 +566,26 @@ RoomLight lightRoom(const Room& room, const Level& level, std::span<const Matrix
             const bool above = close[k] > low[k];
             if (const float wall = walls[above ? k : k + 3]; wall < 1)
                 part[k] = ((above ? 1 - part[k] : part[k]) > wall) == above ? 0.f : 1.f;
+        }
+        if (room.object == naturalRoom && out.sees[(size_t(close[2]) * size_t(out.size[1]) + size_t(close[1])) * size_t(out.size[0]) + size_t(close[0])] > 0) {
+            int most = 0;
+            const std::array<float, 3> in = whole;
+            for (int c = 0; c < 8; c++) {
+                int seen = 0;
+                bool here = true;
+                std::array<float, 3> to = in;
+                size_t at[3];
+                for (int k = 0; k < 3; k++)
+                    at[k] = size_t(std::min(low[k] + (c >> k & 1), out.size[k] - 1));
+                const float* near_ = &out.walls[((at[2] * size_t(out.size[1]) + at[1]) * size_t(out.size[0]) + at[0]) * 6];
+                for (int k = 0; k < 3; k++) {
+                    const bool above = c >> k & 1;
+                    if (const float wall = near_[above ? k : k + 3]; wall < 1)
+                        seen++, here &= (above ? 1 - in[size_t(k)] : in[size_t(k)]) < wall, to[size_t(k)] = above ? 1.f : 0.f;
+                }
+                if (here && seen > most)
+                    most = seen, std::copy(to.begin(), to.end(), part);
+            }
         }
         float sum[12]{};
         for (int c = 0; c < 8; c++) {
@@ -364,6 +599,24 @@ RoomLight lightRoom(const Room& room, const Level& level, std::span<const Matrix
             (&light.r)[k] = std::max(0.f, sum[k * 4] + sum[k * 4 + 1] * n.x + sum[k * 4 + 2] * n.y + sum[k * 4 + 3] * n.z);
         return light;
     };
+    // Leaves throw on the light of the sun and the sky that reaches them. A side that faces any way gets half of the sun.
+    std::vector<size_t> leafy_;
+    for (size_t i = 0; i < scene.leaves.dense.size(); i++)
+        if (scene.leaves.dense[i] > 0)
+            leafy_.push_back(i);
+    std::vector<Color> thrown(leafy_.size(), Color{0, 0, 0});
+    const Color dome = Color{sky.sh[0][0], sky.sh[0][1], sky.sh[0][2]} * level.ambient;
+    inParts(leafy_.size(), [&](size_t from, size_t to) {
+        for (size_t i = from; i < to; i++) {
+            const Vec3 at = scene.leaves.middle(leafy_[i]);
+            Color light = dome * scene.leaves.through(at, {0, 1, 0}, INFINITY);
+            if (level.sunlight > 0 && open(at, sun))
+                light += level.sunColor * (level.sunlight * .5f * scene.leaves.through(at, sun, INFINITY));
+            thrown[i] = scene.leaves.glow[leafy_[i]] * light * (1 / pi);
+        }
+    });
+    for (size_t i = 0; i < leafy_.size(); i++)
+        scene.leaves.glow[leafy_[i]] = thrown[i];
     out.walls.assign(count * 6, 1);
     const Vec3 middle = (room.low + room.high) * .5f;
     for (size_t i = 0; i < count; i++) {
@@ -374,6 +627,20 @@ RoomLight lightRoom(const Room& room, const Level& level, std::span<const Matrix
             out.walls[i * 6 + size_t(k)] = std::min(1.f, scene.cast(place(i), way, 1).distance);
         }
     }
+    if (room.object == naturalRoom) // It has no mirror, so sees tells if walls make a corner in one of the eight cells around the point. The ground alone makes none.
+        for (size_t i = 0; i < count; i++) {
+            const int at[]{int(i) % out.size[0], int(i) / out.size[0] % out.size[1], int(i) / out.size[0] / out.size[1]};
+            bool walls[3]{};
+            for (int c = 0; c < 27; c++) {
+                const int x = at[0] + c % 3 - 1, y = at[1] + c / 3 % 3 - 1, z = at[2] + c / 9 - 1;
+                if (x < 0 || y < 0 || z < 0 || x >= out.size[0] || y >= out.size[1] || z >= out.size[2])
+                    continue;
+                const float* w = &out.walls[((size_t(z) * size_t(out.size[1]) + size_t(y)) * size_t(out.size[0]) + size_t(x)) * 6];
+                for (int k = 0; k < 6; k++)
+                    walls[k % 3] |= w[k] < 1;
+            }
+            out.sees[i] = walls[0] + walls[1] + walls[2] > 1 ? 1.f : 0.f;
+        }
     // The same ways for each point, so that the light has no noise.
     std::array<Vec3, rays> ways;
     for (int i = 0; i < rays; i++) {
@@ -383,19 +650,24 @@ RoomLight lightRoom(const Room& room, const Level& level, std::span<const Matrix
     struct Seen {
         Vec3 at, normal;
         Color first{0, 0, 0}, base{0, 0, 0}; // first: what it sends without bounces.
+        float open = 1;
     };
     std::vector<Seen> seen(count * rays);
     std::vector<bool> stuck(count);
     auto look = [&](Vec3 from, Vec3 way, bool* back = nullptr) {
         const auto hit = scene.cast(from, way);
+        Color green{0, 0, 0};
+        const float left = scene.leaves.through(from, way, hit.distance, &green);
         if (!hit.of)
-            return Seen{{}, {}, above(way), {0, 0, 0}};
+            return Seen{{}, {}, above(way) * left + green, {0, 0, 0}};
         auto& of = scene.looks[hit.of->look];
         const bool behind = dot(hit.of->normal, way) > 0;
         if (back)
             *back = behind;
         Seen s{from + way * hit.distance, behind ? -hit.of->normal : hit.of->normal, of.glow, of.base * (1 / pi)};
         s.first += direct(s.at, s.normal) * s.base;
+        s.first = s.first * left + green, s.base = s.base * left;
+        s.open = scene.leaves.through(s.at + s.normal * .1f, unit(s.normal + Vec3{0, 1.01f, 0}), INFINITY);
         return s;
     };
     for (size_t i = 0; i < count; i++) {
@@ -406,16 +678,36 @@ RoomLight lightRoom(const Room& room, const Level& level, std::span<const Matrix
         }
         stuck[i] = backs > rays * 3 / 5; // Inside of something.
     }
+    std::vector<float> signs(scene.shining.empty() ? 0 : count * 12);
+    for (size_t i = 0; i < count && !signs.empty(); i++)
+        for (auto& s : scene.shining) {
+            const Vec3 p = place(i), a = s.a - p, b = s.b - p, c = s.c - p, to = (a + b + c) * (1 / 3.f);
+            const float far_ = length(to), la = length(a), lb = length(b), lc = length(c);
+            if (dot(to, s.normal) >= 0 || far_ < .01f)
+                continue;
+            // Van Oosterom and Strackee, "The Solid Angle of a Plane Triangle", 1983.
+            const float wide = 2 * std::abs(std::atan2(dot(a, cross(b, c)), la * lb * lc + dot(a, b) * lc + dot(a, c) * lb + dot(b, c) * la));
+            const Vec3 way = to * (1 / far_);
+            if (wide * std::max({s.glow.r, s.glow.g, s.glow.b}) < 1e-4f || !open(p, way, far_ - .03f))
+                continue;
+            const float left = wide / 4 * scene.leaves.through(p, way, far_ - 1.5f * scene.leaves.cell); // Not what the sign itself holds back.
+            for (size_t k = 0; k < 3; k++) {
+                const float v = (&s.glow.r)[k] * left;
+                float* q = &signs[i * 12 + k * 4];
+                q[0] += v, q[1] += 2 * v * way.x, q[2] += 2 * v * way.y, q[3] += 2 * v * way.z;
+            }
+        }
     if (std::ranges::all_of(stuck, [](bool s) { return s; }))
         std::fill(stuck.begin(), stuck.end(), false);
     for (int bounce = 0; bounce < 12; bounce++) { // White walls all around would never end.
-        std::vector<float> next(out.points.size());
+        std::vector<float> next = signs;
+        next.resize(out.points.size());
         for (size_t i = 0; i < count; i++)
             for (size_t k = 0; k < rays; k++) {
                 auto& s = seen[i * rays + k];
                 Color light = s.first;
                 if (bounce && s.base.r + s.base.g + s.base.b > 0)
-                    light += around(out.points, s.at, s.normal) * s.base;
+                    light += around(out.points, s.at, s.normal, s.open) * s.base;
                 for (size_t c = 0; c < 3; c++) {
                     const float v = (&light.r)[c] * pi / rays;
                     float* p = &next[i * 12 + c * 4];
@@ -470,7 +762,7 @@ RoomLight lightRoom(const Room& room, const Level& level, std::span<const Matrix
                 const auto s = look(middle, directionOf((float(x) + .5f) / w, (float(y) + .5f) / h));
                 Color c = s.first;
                 if (s.base.r + s.base.g + s.base.b > 0)
-                    c += around(out.points, s.at, s.normal) * s.base;
+                    c += around(out.points, s.at, s.normal, s.open) * s.base;
                 std::copy(&c.r, &c.r + 3, &out.mirror[(size_t(y) * w + size_t(x)) * 3]);
                 small[size_t(y / 2) * sw + size_t(x / 2)] += c * .25f;
             }

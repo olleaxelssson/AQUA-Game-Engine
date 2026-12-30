@@ -136,7 +136,7 @@ struct Tests { // The parts share one renderer, because starting it is slow.
     void firstRenderer(), dressed(), shadowCasters(), crystal(), beaconMaps(), lampShadows(), beams(), plantShadows(), grading(), water(), flatLamp();
     void weather(), clouds(), deepClouds(), cloudsInMirror(), particles(), frameGraph(), culling(), wall(), hills(), character(), faces(), shadowEnd(), shadowEdges(), towerShadow(), corners(), mirror();
     void voxels(), showroom(), graphics(), materials(), manyParts(), farSun(), surfaces(), bounces(), manyLamps(), rebuilt(), cardParticles(), steady(), cleanBlur();
-    void contactShadows(), twoFaces(), shinyFloor(), mist(), sight(), glass(), shadedSmoke(), redLight(), drawing(), fringes(), whites(), splitColors(), fogStart(), fogLight(), fogLightMirrored(), oldScreens(), underwater(), plants(), cutOut(), fur();
+    void contactShadows(), twoFaces(), shinyFloor(), mist(), sight(), glass(), shadedSmoke(), redLight(), drawing(), fringes(), whites(), splitColors(), fogStart(), fogLight(), fogLightMirrored(), oldScreens(), underwater(), plants(), naturalLight(), cutOut(), fur();
     void loading(), terrain(), largeLand(), layers(), sharpness(), outline();
 };
 void Tests::firstRenderer() {
@@ -2006,6 +2006,67 @@ void Tests::underwater() {
     print("red and blue of a wall in air/in water", pixel(dry, 0, 0), pixel(dry, 0, 2), "/", pixel(wet, 0, 0), pixel(wet, 0, 2));
     CHECK(pixel(dry, 0, 0) > pixel(dry, 0, 2) + 60 && pixel(wet, 0, 2) > pixel(wet, 0, 0) + 40);
 }
+// The ground under the plants of a terrain gets less of the sky, and all of it again when they go.
+void Tests::naturalLight() {
+    begin(0, 1, false), look = {.eye = {0, 1.5f, -6}, .target = {0, .4f, 0}};
+    put({0, -100, 0}, {5, .3f, 5}, 0x303030u); // A crown 3 m over its foot, and hidden far below.
+    stage.objects[0].visible = false;
+    auto& foot = stage.objects[0];
+    foot.model.clear(), foot.transform.scale = {1, 1, 1};
+    for (float x : {-1.f, 0.f, 1.f})
+        put({x, 3.5f, 0}, {.9f, 1, 4}, 0x303030u).parent = 0;
+    auto land = std::make_shared<Terrain>(32, 64.f);
+    land->kinds.push_back({.object = 0});
+    auto& ground = put({}, {1, 1, 1}, 0xffffff);
+    ground.model = "@terrain", ground.terrain = land;
+    auto grow = [&](std::vector<Terrain::Plant> plants) {
+        auto next = std::make_shared<Terrain>(*land);
+        next->plants = std::move(plants), stage.objects.back().terrain = next;
+    };
+    auto mean = [&](const Picture& p) { // Of the ground in the middle.
+        double sum = 0;
+        for (int y = sizePx * 45 / 100; y < sizePx * 55 / 100; y++)
+            for (int x = sizePx * 2 / 5; x < sizePx * 3 / 5; x++)
+                sum += p[size_t(y * sizePx + x) * 4 + 1];
+        return sum / (sizePx / 5 * (sizePx * 55 / 100 - sizePx * 45 / 100));
+    };
+    auto settled = [&] { // The light comes some pictures later. It is there when nothing changed for a second.
+        auto last = newShot();
+        for (int still = 0, i = 0; still < 60 && i < 1500; i++) {
+            Sleep(16);
+            auto next = shot();
+            still = changed(last, next, 0) ? 0 : still + 1, last = std::move(next);
+        }
+        return last;
+    };
+    const std::vector<Terrain::Plant> wood{{0, 0, 0, 1, 0}, {0, 4, 0, 1, 0}, {4, 0, 0, 1, 0}, {-4, 0, 0, 1, 0}, {0, -4, 0, 1, 0}};
+    grow(wood);
+    const double old = mean(settled());
+    stage.look.natural = 32;
+    const double shade = mean(settled());
+    light.plantLimit(1);
+    const double one = mean(settled());
+    light.plantLimit(Terrain::mostPlants);
+    look.eye = {6, 1.5f, 0}; // From the side, the same place is as dark.
+    const double side = mean(settled());
+    look.eye = {0, 1.5f, -6};
+    grow({});
+    const double open = mean(settled());
+    stage.look.natural = 0;
+    const double bare = mean(settled());
+    print("ground under plants without/with natural light, one plant, from the side, no plants with/without", old, shade, one, side, open, bare);
+    CHECK(std::pow(shade / old, 2.2) < .8 && one > shade + 4 && one < open - 4 && std::abs(side - shade) < 6 && std::abs(open - bare) < .1 * bare);
+    // A closed room with thin walls is dark up to its corners, where the nearest point of the light is outside.
+    begin(0, 1, false), look = {.eye = {1, 1.6f, 2.5f}, .target = {4, 1.2f, -3}, .fov = 70};
+    for (auto& [at, size] : std::initializer_list<std::pair<Vec3, Vec3>>{{{3, -.1f, 0}, {6.2f, .2f, 6.2f}}, {{3, 3, 0}, {6.2f, .1f, 6.2f}}, {{0, 1.5f, 0}, {.1f, 3, 6}}, {{6, 1.5f, 0}, {.1f, 3, 6}}, {{3, 1.5f, -3}, {6, 3, .1f}}, {{3, 1.5f, 3}, {6, 3, .1f}}})
+        put(at, size, 0xffffffu);
+    auto lit = [](const Picture& p) { return count([](auto* c) { return c[1] > 30; }, p); };
+    const int before = lit(settled());
+    stage.look.natural = 32;
+    const int closed = lit(settled());
+    print("pixels with light in a closed room without/with natural light", before, closed);
+    CHECK(before > sizePx * sizePx / 2 && closed < sizePx * sizePx / 50);
+}
 // Plants bend away from who stands between them.
 void Tests::plants() {
     begin(3.4f, 1, false), look = {.eye = {0, 1.2f, -6}, .target = {0, 1, 0}};
@@ -2429,7 +2490,7 @@ int main(int argc, char** argv) {
         for (auto part : {&Tests::firstRenderer, &Tests::dressed, &Tests::shadowCasters, &Tests::crystal, &Tests::beaconMaps, &Tests::lampShadows, &Tests::beams, &Tests::plantShadows, &Tests::grading, &Tests::water, &Tests::flatLamp,
                           &Tests::weather, &Tests::clouds, &Tests::deepClouds, &Tests::cloudsInMirror, &Tests::particles, &Tests::frameGraph, &Tests::culling, &Tests::wall, &Tests::hills, &Tests::character, &Tests::faces, &Tests::shadowEnd, &Tests::shadowEdges, &Tests::towerShadow, &Tests::corners,
                           &Tests::mirror, &Tests::voxels, &Tests::graphics, &Tests::materials, &Tests::manyParts, &Tests::farSun, &Tests::surfaces, &Tests::bounces, &Tests::manyLamps, &Tests::rebuilt, &Tests::cardParticles, &Tests::steady, &Tests::cleanBlur,
-                          &Tests::contactShadows, &Tests::twoFaces, &Tests::shinyFloor, &Tests::mist, &Tests::sight, &Tests::glass, &Tests::shadedSmoke, &Tests::redLight, &Tests::drawing, &Tests::fringes, &Tests::whites, &Tests::splitColors, &Tests::fogStart, &Tests::fogLight, &Tests::fogLightMirrored, &Tests::oldScreens, &Tests::underwater, &Tests::plants,
+                          &Tests::contactShadows, &Tests::twoFaces, &Tests::shinyFloor, &Tests::mist, &Tests::sight, &Tests::glass, &Tests::shadedSmoke, &Tests::redLight, &Tests::drawing, &Tests::fringes, &Tests::whites, &Tests::splitColors, &Tests::fogStart, &Tests::fogLight, &Tests::fogLightMirrored, &Tests::oldScreens, &Tests::underwater, &Tests::plants, &Tests::naturalLight,
                           &Tests::cutOut, &Tests::fur, &Tests::loading, &Tests::terrain, &Tests::largeLand, &Tests::layers, &Tests::sharpness, &Tests::outline})
             (tests.*part)();
     });

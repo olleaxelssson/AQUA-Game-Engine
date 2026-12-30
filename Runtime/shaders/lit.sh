@@ -58,9 +58,9 @@ SAMPLER2D(s_panes,10); // As s_depth: the color of the glass that the sun shines
 #endif
 SAMPLER3D(s_rooms,15);     // The light in rooms, see bounce.hpp and Lighting::Data::rooms.
 uniform vec4 u_rooms;      // x rooms, y slices of the texture
-uniform vec4 u_roomLow[4]; // xyz the lowest corner, w the first slice
-uniform vec4 u_roomHigh[4]; // xyz the highest corner, w 1: reflections, 2: outdoors
-uniform vec4 u_roomGrid[4]; // xyz points
+uniform vec4 u_roomLow[5]; // xyz the lowest corner, w the first slice
+uniform vec4 u_roomHigh[5]; // xyz the highest corner, w 1: reflections, 2: outdoors, 3: the one of the level
+uniform vec4 u_roomGrid[5]; // xyz points
 float trackAt(vec2 p,float height){
 #ifdef WETGROUND
     return 0.0;
@@ -323,10 +323,11 @@ vec3 irradiance(vec3 n){
 // Changes the light from around to that of the room, and gives how much it is in one.
 float inRoom(vec3 world,vec3 n,vec3 back,float rough,inout vec3 light,inout vec3 mirror){
     vec3 p=world+n*0.1;
-    for(int i=0;i<4;i++){
+    for(int i=0;i<5;i++){
         if(float(i)>=u_rooms.x) break;
         vec3 low=u_roomLow[i].xyz,high=u_roomHigh[i].xyz,grid=u_roomGrid[i].xyz,off=max(low-p,p-high);
         bool open_=u_roomHigh[i].w>1.5; // Outdoors it ends softly, and smooth things show the sky.
+        if(u_roomHigh[i].w>2.5) p+=vec3(n.x,max(n.y,0.0),n.z)*0.4*(high.x-low.x)/grid.x,off=max(low-p,p-high); // Its points lie far apart: look well before a wall, not at those behind it.
         vec3 border=(high-low)*0.12;
         float part=1.0-smoothstep(0.0,0.3,max(off.x,max(off.y,off.z)));
         if(open_) off=1.0+off/border,part=1.0-saturate(max(off.x,max(off.y,off.z)));
@@ -337,13 +338,28 @@ float inRoom(vec3 world,vec3 n,vec3 back,float rough,inout vec3 light,inout vec3
         ivec3 of=ivec3(int(close.x+grid.x*3.0),int(close.y),int(u_roomLow[i].w+close.z));
         vec3 stop=mix(texelFetch(s_rooms,of,0).xyz,texelFetch(s_rooms,of+ivec3(int(grid.x),0,0),0).xyz,step(vec3_splat(0.0),d));
         g=close+0.5+sign(d)*mix(far,step(stop,far),step(stop,vec3_splat(0.999)));
+        if(u_roomHigh[i].w>2.5&&texelFetch(s_rooms,of,0).w>0.5){ // Walls near. In a corner the nearest point can be past both walls, and see none.
+            vec3 first=min(close,close+sign(d)),in_=close+0.5+d-first-0.5;
+            float most=0.0;
+            for(int c=0;c<8;c++){ // The point with the most walls that has this place on its side of all of them.
+                vec3 k=vec3(mod(float(c),2.0),mod(floor(float(c)*0.5),2.0),floor(float(c)*0.25)),to=abs(in_-k),at_=clamp(first+k,vec3_splat(0.0),grid-1.0);
+                ivec3 o=ivec3(int(at_.x+grid.x*3.0),int(at_.y),int(u_roomLow[i].w+at_.z));
+                vec3 wall=mix(texelFetch(s_rooms,o+ivec3(int(grid.x),0,0),0).xyz,texelFetch(s_rooms,o,0).xyz,k),is=step(wall,vec3_splat(0.999));
+                float walls=dot(is,vec3_splat(1.0));
+                if(walls>most&&dot(is,step(wall,to))<0.5) most=walls,g=first+0.5+mix(in_,k,is);
+            }
+        }
         vec3 size=vec3(128.0,64.0,u_rooms.y),at=vec3(g.xy,u_roomLow[i].w+g.z)/size;
         vec4 way=vec4(1.0,n);
         vec3 own=max(vec3(dot(texture3DLod(s_rooms,at,0.0),way),
                           dot(texture3DLod(s_rooms,at+vec3(grid.x/size.x,0.0,0.0),0.0),way),
                           dot(texture3DLod(s_rooms,at+vec3(2.0*grid.x/size.x,0.0,0.0),0.0),way)),vec3_splat(0.0));
+        if(open_){ // Rough things show as much less of the sky as reaches this place. Smooth ones show what is there, or the sky.
+            if(u_roomHigh[i].w>2.5) mirror*=mix(1.0,min(dot(own,vec3_splat(1.0))/max(dot(light,vec3_splat(1.0)),0.0001),1.0),part*smoothstep(0.15,0.6,rough));
+            light=mix(light,own,part);
+            return part;
+        }
         light=mix(light,own,part);
-        if(open_) return part;
         if(u_roomHigh[i].w>0.5){
             // Where the ray leaves the box, seen from the middle.
             vec3 b=back+vec3_splat(0.00001),wall=max((low-p)/b,(high-p)/b);
