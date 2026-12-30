@@ -46,6 +46,8 @@ From 300 m above the Forest level, the textures use 5 MB and not 28 MB. A color 
 
 Particles, screens and sprites always use the largest size. **Full textures** in the Performance panel does the same for all.
 
+With **True distance** and **Living plants**, the smaller sizes of a leaf picture keep the area that is solid, so far crowns do not get thin.
+
 ## Speed
 
 The size changes the memory, not the speed. Canopy benchmark, 10,000 trees, Direct3D 11, RTX 3050 OEM, 2026-12-23. Each number is the median FPS of three runs. The size stays the same for the whole run.

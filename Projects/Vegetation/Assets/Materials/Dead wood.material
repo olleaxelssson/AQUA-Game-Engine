@@ -1,0 +1,6 @@
+MATERIAL3
+"../Textures/beech-bark-color.jpg" 1 1 1 0 1 "../Textures/beech-bark-surface.jpg" "../Textures/beech-bark-normal.png" "" "" 0 0 0 1 1 2 shades 0.349999994 soak 0.800000012
+ASSETS 3
+"../Textures/beech-bark-color.jpg" 4a11db5dc31c637ca46ee105e75d3356
+"../Textures/beech-bark-normal.png" 1ed66133943e18488f0e8fc759964c42
+"../Textures/beech-bark-surface.jpg" db52bd5c2d647979db1812e4ba1d2e10

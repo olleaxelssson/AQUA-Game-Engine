@@ -1,0 +1,6 @@
+MATERIAL3
+"../Textures/needles-color.png" 1 1 1 0 1 "../Textures/needles-surface.jpg" "../Textures/needles-normal.png" "" "" 0 0 0 1 1 4 thin 0.400000006 shades 0.349999994 cutout 0.5 soak 0.150000006
+ASSETS 3
+"../Textures/needles-color.png" 5eb3096b90f978602f6cbcc8744ba53e
+"../Textures/needles-normal.png" ca534b9046dc661366ee7585ac4b70f1
+"../Textures/needles-surface.jpg" 929df53281582d2912e059a9a1802fb6

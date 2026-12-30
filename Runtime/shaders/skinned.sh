@@ -1,5 +1,6 @@
 // vs_skin and vs_skinfur.
 #include "skin.sh"
+#include "paint.sh"
 #ifdef FUR
 #include "fur.sh"
 #endif
@@ -26,9 +27,9 @@ void main(){
     vec3 lengths=vec3(length(mul(u_model[0],vec4(1.0,0.0,0.0,0.0)).xyz),length(mul(u_model[0],vec4(0.0,1.0,0.0,0.0)).xyz),length(mul(u_model[0],vec4(0.0,0.0,1.0,0.0)).xyz));
 #endif
     v_norm=mul(u_normalMtx,vec4(n,0.0)).xyz;
-    v_tangent=vec4(mul(u_model[0],vec4(t,0.0)).xyz,a_tangent.w);
+    v_tangent=vec4(mul(u_model[0],vec4(t,0.0)).xyz,signed_(a_tangent.w,a_color0));
     v_uv=a_texcoord0;
-    v_tint=vec4(u_tintMetal.rgb,u_eyeRough.w);
+    v_tint=vec4(painted(u_tintMetal.rgb,a_color0),u_eyeRough.w);
 #ifdef SURFACE
     v_norm=normalize(v_norm);
     ownCorner(v_world,v_norm,v_uv);

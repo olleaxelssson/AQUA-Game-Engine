@@ -1,0 +1,117 @@
+{
+ "forest_floor": {
+  "authors": [
+   "eye-candy.xyz"
+  ],
+  "files": {
+   "Diffuse": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/forest_floor/forest_floor_diff_2k.png",
+    "md5": "ea908c7f5af9a73708c5fbac2087da50"
+   },
+   "nor_dx": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/forest_floor/forest_floor_nor_dx_2k.png",
+    "md5": "a3f841f7c230f71ed657d93768cb28c7"
+   },
+   "Rough": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/forest_floor/forest_floor_rough_2k.png",
+    "md5": "2c0541d9f67b4e6e2b5be7dad7f668c5"
+   },
+   "AO": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/forest_floor/forest_floor_ao_2k.png",
+    "md5": "5aa14e8a01d5a2d2aaa50f8ef50ec88e"
+   },
+   "Displacement": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/forest_floor/forest_floor_disp_2k.png",
+    "md5": "e466bdb1b2cb48286086b4e95c9374ed"
+   }
+  },
+  "page": "https://polyhaven.com/a/forest_floor",
+  "license": "CC0 1.0",
+  "meters": 2.14,
+  "relief": 0.0085,
+  "source": "2048 x 2048 PNG",
+  "result": "1024 x 1024",
+  "maps": {
+   "color": "Diffuse, sRGB, alpha: height",
+   "normal": "nor_dx with green turned over (OpenGL, +Y up), alpha: Displacement, 1% to 99% of it stretched to 0 to 1",
+   "surface": "red: AO, green: Rough, blue: 0 (no metal), linear"
+  }
+ },
+ "asphalt_02": {
+  "authors": [
+   "Rob Tuytel"
+  ],
+  "files": {
+   "Diffuse": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/asphalt_02/asphalt_02_diff_2k.png",
+    "md5": "fefc3f8f46ac2cf1d701380d67616c33"
+   },
+   "nor_dx": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/asphalt_02/asphalt_02_nor_dx_2k.png",
+    "md5": "8efb99b8fc265ced7728974d9bfb0acd"
+   },
+   "Rough": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/asphalt_02/asphalt_02_rough_2k.png",
+    "md5": "abe845088afbcbfd05b8f103488df6b6"
+   },
+   "AO": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/asphalt_02/asphalt_02_ao_2k.png",
+    "md5": "8abc9a1544d501a778b631a0295ca286"
+   },
+   "Displacement": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/asphalt_02/asphalt_02_disp_2k.png",
+    "md5": "b1168067aaea6baf587248f925ed74e5"
+   }
+  },
+  "page": "https://polyhaven.com/a/asphalt_02",
+  "license": "CC0 1.0",
+  "meters": 3.0,
+  "relief": 0.0074,
+  "source": "2048 x 2048 PNG",
+  "result": "1024 x 1024",
+  "maps": {
+   "color": "Diffuse, sRGB, alpha: height",
+   "normal": "nor_dx with green turned over (OpenGL, +Y up), alpha: Displacement, 1% to 99% of it stretched to 0 to 1",
+   "surface": "red: AO, green: Rough, blue: 0 (no metal), linear"
+  }
+ },
+ "rock_face": {
+  "authors": [
+   "Dario Barresi",
+   "Greg Zaal"
+  ],
+  "files": {
+   "Diffuse": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/rock_face/rock_face_diff_2k.png",
+    "md5": "d8334d2cb99c80fc63c5c7ea5c6fd97e"
+   },
+   "nor_dx": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/rock_face/rock_face_nor_dx_2k.png",
+    "md5": "b2c7f3d8996571cfdf22e31aabc41ba5"
+   },
+   "Rough": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/rock_face/rock_face_rough_2k.png",
+    "md5": "2dd77b420fc89087c9c0a46de03bfd8f"
+   },
+   "AO": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/rock_face/rock_face_ao_2k.png",
+    "md5": "1caa0a843a4226da70883655f0053b5d"
+   },
+   "Displacement": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/rock_face/rock_face_disp_2k.png",
+    "md5": "f50e98f517da57e6c448d05f39d2fed2"
+   }
+  },
+  "page": "https://polyhaven.com/a/rock_face",
+  "license": "CC0 1.0",
+  "meters": 2.38,
+  "relief": 0.0459,
+  "source": "2048 x 2048 PNG",
+  "result": "1024 x 1024",
+  "maps": {
+   "color": "Diffuse, sRGB, 80% of the way to gray and 1.5 times as bright, alpha: height",
+   "normal": "nor_dx with green turned over (OpenGL, +Y up), alpha: Displacement, 1% to 99% of it stretched to 0 to 1",
+   "surface": "red: AO, green: Rough, blue: 0 (no metal), linear"
+  }
+ }
+}

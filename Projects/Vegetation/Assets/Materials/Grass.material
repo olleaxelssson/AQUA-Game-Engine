@@ -1,0 +1,5 @@
+MATERIAL3
+"../Textures/blade-color.png" 1 1 1 0 0.620000005 "" "../Textures/blade-normal.png" "" "" 0 0 0 1 1 3 thin 0.649999976 shades 0.349999994 soak 0.150000006
+ASSETS 2
+"../Textures/blade-color.png" ebc15d2b93a4f5790efe051ade3e8fca
+"../Textures/blade-normal.png" c07ca6e1842f3c6ae6e32258a467b05e

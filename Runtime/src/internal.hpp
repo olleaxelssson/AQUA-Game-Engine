@@ -10,6 +10,7 @@
 #include <cctype>
 #include <cmath>
 namespace engine {
+bool gltfSays(const std::string& key, const std::string& what); // The mesh says in its extras that it is a plant, {"aqua_vegetation": what}: "blades" or "leaves". key: a file with "#mesh0.0".
 struct VorbisSound {
     uint32_t channels = 0, rate = 0;
     std::vector<short> samples; // The channels in turn.

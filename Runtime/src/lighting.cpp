@@ -1,3 +1,5 @@
+#include "bend.hpp"
+#include <engine/cover.hpp>
 #include "internal.hpp"
 #include "pictures.hpp"
 #include "occlusion.hpp"
@@ -78,7 +80,7 @@ bool fromUnder(const float* m, bx::Vec3 center, bx::Vec3 eye) { // As in cs_plan
 }
 std::string impostorKey(const Object& o) {
     auto& m = o.material;
-    return std::format("{}|{}|{}|{}|{}|{}|{}|{}|{}", o.impostorAbove, o.model, m.texture, m.surface, m.normal, m.occlusion, m.emission, m.normalScale, m.cutout);
+    return std::format("{}|{}|{}|{}|{}|{}|{}|{}|{}|{}", m.thin > 0, o.impostorAbove, o.model, m.texture, m.surface, m.normal, m.occlusion, m.emission, m.normalScale, m.cutout);
 }
 // The six sides of a view, pointing in. For a quick test of many spheres.
 struct Sides {
@@ -140,10 +142,11 @@ struct Receivers {
         return true;
     }
 };
+// Blades of grass have this name, or their mesh says it, see gltfSays. Then their shape must be right too.
 // Validate the two-triangle blade and older strips with one or two quads after
 // glTF winding conversion before using the tangent channel for blade data.
 size_t bladeStride(const std::string& key, std::span<const LitVertex> v) {
-    if (std::filesystem::path(key).filename() != "grass.glb#mesh0.0" || v.empty())
+    if (v.empty() || (std::filesystem::path(key).filename() != "grass.glb#mesh0.0" && (key.find(".glb#mesh") == std::string::npos || !gltfSays(key, "blades"))))
         return 0;
     if (v.size() % 6 == 0) {
         bool valid = true;
@@ -175,7 +178,7 @@ static DetailedMesh makeDetailed(const std::string& key) {
     auto v = readModel(key);
     auto stride = bladeStride(key, v);
     if (!stride)
-        return withDetail(std::move(v));
+        return key.find("#mesh") != std::string::npos && !v.empty() && gltfSays(key, "leaves") ? withFewerLeaves(std::move(v)) : withDetail(std::move(v));
     for (size_t i = 0; i < v.size(); i += stride) {
         auto b = v.data() + i;
         // Pair each corner with the opposite edge. The tip has zero width.
@@ -680,7 +683,7 @@ struct Lighting::Data : Kept {
     struct ByLook { // Materials that look the same are equal. The numbers come first: they are faster to compare than names.
         bool operator()(const Material* a, const Material* b) const {
             auto all = [](const Material& m) {
-                return std::tie(m.metallic, m.emissive.r, m.emissive.g, m.emissive.b, m.normalScale, m.occlusionStrength, m.uneven, m.scatter, m.specular, m.coat, m.sheen, m.grain,
+                return std::tie(m.metallic, m.emissive.r, m.emissive.g, m.emissive.b, m.normalScale, m.occlusionStrength, m.uneven, m.scatter, m.thin, m.specular, m.coat, m.sheen, m.grain,
                                 m.film, m.depth, m.detail, m.sides, m.capture, m.roots, m.moss, m.shades, m.cutout, m.fur, m.soak, m.dial1, m.dial2, m.dial3, m.dial4, m.texture, m.surface, m.normal, m.occlusion, m.emission, m.graph);
             };
             return a != b && all(*a) < all(*b);
@@ -788,20 +791,20 @@ struct Lighting::Data : Kept {
     }
     void setCut(const Material& m) const { // For the shaders with cut.sh.
         const bool holes = hasHoles(m);
-        const float v[4]{holes ? m.cutout : 0};
+        const float v[4]{holes ? m.cutout : 0, exact && lively ? 1.f : 0.f};
         bgfx::setUniform(uniform.at("u_cut"), v);
         if (holes)
             bgfx::setTexture(0, uniform.at("s_base"), cutImage(m));
     }
     // The key of a color picture, see PostSettings::exact. The text is there until the next call on this thread.
-    bool exact = false;
+    bool exact = false, lively = false; // See PostSettings.
     const std::string& named(const std::string& key, Role role = Role::Color) const {
         thread_local std::string name;
         return exact && !key.empty() && key[0] != '@' ? name = withRole(key, role) : key;
     }
     const std::string& named(const Material& m) const {
-        auto& right = named(m.texture, m.cutout > 0 ? Role::Cut : Role::Color);
-        return !exact || wantedImages.contains(right) ? right : named(m.texture, m.cutout > 0 ? Role::Color : Role::Cut); // Its number changed since the last request.
+        auto& right = named(m.texture, m.cutout > 0 ? (lively ? Role::Leaf : Role::Cut) : Role::Color);
+        return !exact || wantedImages.contains(right) ? right : named(m.texture, m.cutout > 0 ? Role::Color : lively ? Role::Leaf : Role::Cut); // Its number changed since the last request.
     }
     bgfx::TextureHandle cutImage(const Material& m) const {
         auto it = images.find(named(m));
@@ -2191,9 +2194,11 @@ struct Lighting::Data : Kept {
         PlantKinds plants;
         for (size_t i = 0; i < poses.size() && !grounds.empty(); i++)
             plants.parents.push_back(level.objects[i].visible ? level.objects[i].parent : -1);
+        stepBend(cam.eye);
         for (auto& [i, ground] : grounds)
-            if (visible[i] && !ground.roots.empty())
-                gatherPlants(level, poses, plants, i, ground, lowest, vec(cam.eye), camera, suns, receivers, choose, pickShadow, sharpest, {perMeter, float(height), cam.nearPlane, texel[0], texel[1], texel[2]}, far);
+            for (auto* some : {&ground, visible[i] ? growCover(level, poses, i, cam.eye) : nullptr})
+                if (some && visible[i] && !some->roots.empty())
+                    gatherPlants(level, poses, plants, i, *some, lowest, vec(cam.eye), camera, suns, receivers, choose, pickShadow, sharpest, {perMeter, float(height), cam.nearPlane, texel[0], texel[1], texel[2]}, far);
         return wanted < SIZE_MAX ? std::optional(wanted.load()) : std::nullopt;
     }
     static Look lookOf(const Choice& c, const Material& m) { return {c.model, c.level, c.flat, &m, !c.flat && c.fade != 0 && m.graph.empty()}; }
@@ -2354,6 +2359,7 @@ struct Lighting::Data : Kept {
     bool pickOnCard(const Level& level, const Matrix& pose, auto& ground, const std::vector<std::vector<PlantPart>>& parts, const std::vector<float>& reach,
                     const std::vector<PlantSquare>& squares, bx::Vec3 eye, const Sides& camera, const Sides (&suns)[3], const Receivers (&receivers)[3], auto& choose, const Lens& lens) {
         auto& kinds = ground.shown->kinds;
+        const float least_ = ground.byRules ? leastReach : 1;
         auto newLists = cardLists;
         const size_t jobs = cardJobs.size(); // These grow in place, as a copy of them for each field takes longer than the rest.
         auto tooMuch = [&] { cardJobs.erase(cardJobs.begin() + ptrdiff_t(jobs), cardJobs.end()); return false; };
@@ -2408,7 +2414,7 @@ struct Lighting::Data : Kept {
                         const auto count = ground.squares[s.index].kinds[k];
                         if (!count || least > kind.distance || (part < 0 && !lower(s)))
                             continue;
-                        const float largest = p.scale * ground.sizes[k].second, smallest = p.scale * ground.sizes[k].first * std::clamp((kind.distance - most) / (kind.distance * .15f), 0.f, 1.f), r = p.shape->radius;
+                        const float largest = p.scale * ground.sizes[k].second, smallest = p.scale * ground.sizes[k].first * std::clamp((kind.distance * least_ - most) / (kind.distance * least_ * .15f), 0.f, 1.f), r = p.shape->radius;
                         spans.push_back({(std::max(least - r * largest, lens.nearest) / largest + r) * .999f, smallest > 0 ? (std::max(most, lens.nearest) / smallest + r) * 1.001f : 1e30f, smallest * .999f, largest * 1.001f, &s, count});
                         whole.from = std::min(whole.from, spans.back().from), whole.to = std::max(whole.to, spans.back().to);
                     }
@@ -2513,6 +2519,8 @@ struct Lighting::Data : Kept {
         std::vector<float> reach(kinds.size());
         float farthest = 0, widest = 0;
         for (size_t k = 0; k < kinds.size(); k++) {
+            if ((kinds[k].density > 0) != ground.byRules)
+                continue;
             auto root = size_t(kinds[k].object);
             auto [known, fresh] = plants.kinds.try_emplace(root);
             for (size_t i = root; fresh && i < poses.size(); i++) {
@@ -2589,7 +2597,7 @@ struct Lighting::Data : Kept {
                     continue;
                 auto& kind = kinds[r.kind];
                 auto at = bx::mul(vec(r.at), pose.m);
-                float away = bx::length(bx::sub(at, eye)), size = r.size * std::min(1.f, (kind.distance - away) / (kind.distance * .15f));
+                float away = bx::length(bx::sub(at, eye)), size = r.size * std::min(1.f, (kind.distance * r.reach - away) / (kind.distance * r.reach * .15f));
                 if (size <= 0)
                     continue;
                 const float c = std::cos(r.turn) * size, s = std::sin(r.turn) * size;
@@ -2650,10 +2658,33 @@ struct Lighting::Data : Kept {
     float pushes[8][4]{}; // See Lighting::push.
     float swing() const { return air.breeze > 0 ? .3f + .12f * air.breeze : 1; } // Times as far as with no weather.
     float bending() const { return swing() + .0063f * air.breeze * air.breeze; }  // With the lean, for what the camera can see.
+    std::vector<std::array<float, 4>> feet; // All of them, for the plants that get up slowly.
+    BendField trodden;
+    double troddenAt = 0;
+    bgfx::TextureHandle bendMap = BGFX_INVALID_HANDLE;
+    void stepBend(Vec3 eye) { // Once for each picture.
+        if (!lively || (air.seconds == troddenAt && !std::exchange(newFeet, false)))
+            return;
+        const auto dt = air.seconds - std::exchange(troddenAt, air.seconds);
+        const bool was = trodden.any;
+        trodden.step(feet, eye, dt > 0 && dt < 1 ? float(dt) : 0);
+        if (!trodden.any && !was)
+            return;
+        const auto bytes = trodden.bytes();
+        if (!bgfx::isValid(bendMap))
+            bendMap = bgfx::createTexture2D(BendField::cells, BendField::cells, false, 1, bgfx::TextureFormat::RGBA8);
+        bgfx::updateTexture2D(bendMap, 0, 0, 0, 0, BendField::cells, BendField::cells, bgfx::copy(bytes.data(), uint32_t(bytes.size())));
+    }
+    bool newFeet = false;
+    // The strength of the wind is that of the weather. With no weather there is a light wind. The meters that it went repeat after 256 gusts.
     void setSway() const {
-        const float v[4]{float(std::fmod(air.seconds + air.swayed, 2 * 3.14159265358979 * 100)), swing(), air.breeze > 0 ? .0045f * air.breeze * air.breeze : 0};
+        const float v[4]{float(std::fmod(air.seconds + air.swayed, 2 * 3.14159265358979 * 100)), swing(), air.breeze > 0 ? .0045f * air.breeze * air.breeze : 0,
+                         lively ? 1 + float(std::fmod(air.carried + air.seconds * 1.6, 14. * 256)) : 0.f};
+        const float bend[4]{(float(trodden.middleX) + .5f) * BendField::cell, (float(trodden.middleZ) + .5f) * BendField::cell, trodden.any && bgfx::isValid(bendMap) ? 1.f : 0.f};
         bgfx::setUniform(uniform.at("u_sway"), v);
         bgfx::setUniform(uniform.at("u_push"), pushes, 8);
+        bgfx::setUniform(uniform.at("u_bend"), bend);
+        bgfx::setTexture(11, uniform.at("s_bend"), bgfx::isValid(bendMap) ? bendMap : images.at(""));
     }
     // Sets the instances of a draw. Returns how many fit in this frame's memory.
     static uint32_t setInstances(const std::vector<Instance>& all) {
@@ -2710,7 +2741,7 @@ struct Lighting::Data : Kept {
                 bgfx::setTransform(place);
                 bind(o.model, uint8_t(level));
                 float frame[4] = {f.x / shape.radius, f.y / shape.radius, f.z / shape.radius, -bx::dot(center, f) / shape.radius};
-                float maps[4] = {m.normalScale, 0, 0, 0};
+                float maps[4] = {m.normalScale, m.thin, 0, 0};
                 bgfx::setUniform(uniform.at("u_frame"), frame);
                 bgfx::setUniform(uniform.at("u_maps"), maps);
                 bgfx::setTexture(0, uniform.at("s_base"), image(named(m), ""));
@@ -2873,6 +2904,7 @@ struct Lighting::Data : Kept {
             float turn, size;
             int kind;
             uint32_t index; // Original placement order, before spatial sorting.
+            float reach = 1; // How far it shows, as a part of the distance of its kind.
         };
         struct Square {
             uint32_t first, count;
@@ -2890,7 +2922,7 @@ struct Lighting::Data : Kept {
                 for (size_t s = 0; s < squares.size(); s++)
                     for (size_t i = squares[s].first; i < squares[s].first + squares[s].count; i++, out += 12) {
                         auto& r = roots[i];
-                        const float row[12]{r.at.x, r.at.y, r.at.z, r.size, std::cos(r.turn), std::sin(r.turn), shadeOf(r), float(r.index), float(r.kind), float(s)};
+                        const float row[12]{r.at.x, r.at.y, r.at.z, r.size, std::cos(r.turn), std::sin(r.turn), shadeOf(r), float(r.index), float(r.kind), float(s), r.reach};
                         std::copy(row, row + 12, out);
                     }
                 bgfx::VertexLayout four;
@@ -2904,6 +2936,7 @@ struct Lighting::Data : Kept {
         std::vector<LitVertex> under; // What it hides, see underTerrain.
         std::vector<Root> roots;
         std::vector<Square> squares;
+        bool byRules = false;    // Its plants are those of growCover.
         std::vector<float> dark; // Of each kind of plant, see darkness.
         struct Foot { // Grass that stands here as an object. Local meters.
             float x, z, half;
@@ -2969,6 +3002,7 @@ struct Lighting::Data : Kept {
         }
     };
     std::map<size_t, Ground> grounds;
+#include "grown.inl"
     static void release(Ground& g) {
         for (auto& p : g.parts)
             if (g.nodes.empty())
@@ -3041,7 +3075,7 @@ struct Lighting::Data : Kept {
         std::erase_if(grounds, [&](auto& g) {
             if (g.first < level.objects.size() && level.objects[g.first].terrain)
                 return false;
-            release(g.second);
+            release(g.second), dropCover(g.first);
             return true;
         });
         std::vector<float> dark; // Of each object with its children.
@@ -3063,6 +3097,7 @@ struct Lighting::Data : Kept {
             std::vector<Ground::Foot> feet;
             float in[16];
             bx::mtxInverse(in, poses[i].m);
+            blockCover(level, poses, i, in);
             for (size_t k = 0; k < level.objects.size(); k++) {
                 auto& o = level.objects[k];
                 bool seen = o.material.roots > 0;
@@ -3554,6 +3589,10 @@ struct Lighting::Data : Kept {
             bgfx::destroy(p);
         for (auto& [key, g] : grounds)
             release(g);
+        for (auto& [key, g] : grown)
+            release(g.field);
+        if (bgfx::isValid(bendMap))
+            bgfx::destroy(bendMap);
         for (auto& [key, m] : layerPictures)
             if (bgfx::isValid(m.texture))
                 bgfx::destroy(m.texture);
@@ -3726,14 +3765,15 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
         .add(bgfx::Attrib::Normal, 3, bgfx::AttribType::Float)
         .add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float)
         .add(bgfx::Attrib::Tangent, 4, bgfx::AttribType::Float)
+        .add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Uint8, true)
         .end();
-    static_assert(sizeof(LitVertex) == 12 * sizeof(float));
+    static_assert(sizeof(LitVertex) == 13 * sizeof(float));
     d.weightLayout.begin().add(bgfx::Attrib::Indices, 4, bgfx::AttribType::Float).add(bgfx::Attrib::Weight, 4, bgfx::AttribType::Float).add(bgfx::Attrib::TexCoord1, 2, bgfx::AttribType::Float).end();
     d.uniform["u_bones"] = bgfx::createUniform("u_bones", bgfx::UniformType::Vec4, uint16_t(3 * mostBones));
     for (auto name : {"u_shapes", "u_shapesWas"})
         d.uniform[name] = bgfx::createUniform(name, bgfx::UniformType::Vec4, uint16_t(mostShapes / 4));
     d.uniform["u_bonesWas"] = bgfx::createUniform("u_bonesWas", bgfx::UniformType::Vec4, uint16_t(3 * mostBones));
-    for (auto key : {"s_shapes", "s_base", "s_depth", "s_panes", "s_normal", "s_surface", "s_occlusion", "s_emission", "s_tex0", "s_tex1", "s_visible", "s_ao", "s_env", "s_weights", "s_layerMaps", "s_layer0", "s_layer1", "s_layer2", "s_layer3", "s_lamps", "s_tracks", "s_rooms", "s_last", "s_moves", "s_flow", "s_lampList", "s_rings", "s_puffs", "s_air", "s_airPast"})
+    for (auto key : {"s_shapes", "s_bend", "s_base", "s_depth", "s_panes", "s_normal", "s_surface", "s_occlusion", "s_emission", "s_tex0", "s_tex1", "s_visible", "s_ao", "s_env", "s_weights", "s_layerMaps", "s_layer0", "s_layer1", "s_layer2", "s_layer3", "s_lamps", "s_tracks", "s_rooms", "s_last", "s_moves", "s_flow", "s_lampList", "s_rings", "s_puffs", "s_air", "s_airPast"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Sampler);
     d.uniform["u_normalMtx"] = bgfx::createUniform("u_normalMtx", bgfx::UniformType::Mat4);
     d.uniform["u_cascadeVP"] = bgfx::createUniform("u_cascadeVP", bgfx::UniformType::Mat4, 3);
@@ -3764,7 +3804,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     for (auto key : {"u_lightPos", "u_lightDir", "u_lightColor", "u_lightCone"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4, 16);
     for (auto key : {"u_tintMetal", "u_eyeRough", "u_sunPower", "u_clouds", "u_flat", "u_lightCount", "u_cascade", "u_camForward", "u_shadowInfo", "u_emissive",
-                     "u_rings", "u_maps", "u_open", "u_openWay", "u_post", "u_texel", "u_depthProj", "u_ssao", "u_contact", "u_env", "u_fog", "u_fogStart", "u_ground", "u_grass", "u_impostor", "u_atlas", "u_upper", "u_frame", "u_sunColor", "u_drop", "u_fall", "u_tracks", "u_grade", "u_gradeTint", "u_sway", "u_water", "u_waterMore", "u_waves", "u_flow", "u_decal", "u_decalWay", "u_shafts", "u_dof", "u_adapt", "u_rooms", "u_steady", "u_mirror", "u_mist", "u_glass", "u_film", "u_screen", "u_ink", "u_steps", "u_sky", "u_cut", "u_fur"})
+                     "u_rings", "u_bend", "u_maps", "u_open", "u_openWay", "u_post", "u_texel", "u_depthProj", "u_ssao", "u_contact", "u_env", "u_fog", "u_fogStart", "u_ground", "u_grass", "u_impostor", "u_atlas", "u_upper", "u_frame", "u_sunColor", "u_drop", "u_fall", "u_tracks", "u_grade", "u_gradeTint", "u_sway", "u_water", "u_waterMore", "u_waves", "u_flow", "u_decal", "u_decalWay", "u_shafts", "u_dof", "u_adapt", "u_rooms", "u_steady", "u_mirror", "u_mist", "u_glass", "u_film", "u_screen", "u_ink", "u_steps", "u_sky", "u_cut", "u_fur"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4);
     auto flags = BGFX_TEXTURE_RT | BGFX_SAMPLER_MIN_POINT | BGFX_SAMPLER_MAG_POINT | BGFX_SAMPLER_U_CLAMP |
                  BGFX_SAMPLER_V_CLAMP;
@@ -3809,7 +3849,7 @@ void Lighting::request(const Level& level, Jobs& jobs) {
     ENGINE_PROFILE("Request assets");
     level.validate();
     auto& d = *data;
-    d.jobs = &jobs, d.exact = level.look.exact;
+    d.jobs = &jobs, d.exact = level.look.exact, d.lively = level.look.lively;
     std::set<std::string> grounds;
     for (auto& o : level.objects)
         if (o.terrain && hasMaps(*o.terrain)) {
@@ -4248,6 +4288,8 @@ void Lighting::voxels(std::map<size_t, std::shared_ptr<const Voxels>> objects) {
 void Lighting::push(std::vector<std::array<float, 4>> places) {
     for (size_t i = 0; i < 8; i++)
         std::ranges::copy(i < places.size() ? places[i] : std::array<float, 4>{}, data->pushes[i]);
+    data->newFeet |= data->feet != places;
+    data->feet = std::move(places);
 }
 void Lighting::occlusion(bool enabled) { data->occlude = enabled; }
 void Lighting::impostorOcclusion(bool enabled) {
@@ -4270,6 +4312,13 @@ void Lighting::grass(GrassSettings settings, float seconds, bool wind) {
     data->grassUniform[1] = settings.width;
     data->grassUniform[2] = seconds;
     data->grassUniform[3] = wind ? 1.f : 0.f;
+}
+Lighting::CoverStats Lighting::coverStats() const {
+    CoverStats out;
+    for (auto& [i, g] : data->grown)
+        out.plants += g.field.roots.size(), out.tiles += g.tiles.size(), out.made += g.made, out.growMs = std::max(out.growMs, g.growMs), out.joinMs = std::max(out.joinMs, g.joinMs),
+            out.bytes += g.field.roots.size() * (sizeof(Data::Ground::Root) + 48 + sizeof(CoverPlant));
+    return out;
 }
 bool Lighting::hasGrass() const {
     return std::any_of(data->shapes.begin(), data->shapes.end(), [](auto& p) { return !p.second.grassCounts.empty(); });
@@ -4846,6 +4895,10 @@ uint32_t Lighting::drawCasters(const Level& level, std::span<const Matrix> poses
         const auto* made = look.material && !blades ? d.ownOf(*look.material) : nullptr;
         if (look.material)
             d.setCut(*look.material);
+        else if (d.lively) {
+            const float none_[4]{};
+            bgfx::setUniform(d.uniform.at("u_cut"), none_); // Else it flutters as the leaves before it.
+        }
         if (made)
             d.setOwn(*look.material, true);
         bgfx::setState(state);
@@ -5003,7 +5056,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         vec4("u_sunColor", level.sunColor.r * level.sunlight, level.sunColor.g * level.sunlight, level.sunColor.b * level.sunlight, m.soak);
         vec4("u_shadowInfo", caps->originBottomLeft ? 1.f : -1.f, caps->homogeneousDepth ? 1.f : 0.f, 0,
              1.f / resolution);
-        vec4("u_emissive", m.emissive.r, m.emissive.g, m.emissive.b, m.scatter);
+        vec4("u_emissive", m.emissive.r, m.emissive.g, m.emissive.b, m.thin > 0 ? -m.thin : m.scatter);
         vec4("u_maps", m.normalScale, m.occlusionStrength, linear ? 1.f : 0.f, d.textureDistance);
         bgfx::setTexture(1, u.at("s_depth"), bgfx::getTexture(d.shadow));
         bgfx::setTexture(6, u.at("s_ao"), ao == UINT16_MAX || mode >= Mode::Over ? d.images.at("") : bgfx::TextureHandle{ao});
@@ -5367,7 +5420,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
                 const auto back = bx::normalize(bx::sub(vec(cam.eye), vec(cam.target)));
                 vec4("u_open", level.hole.feet.x, level.hole.feet.y, level.hole.feet.z, level.hole.radius), vec4("u_openWay", back.x, back.y, back.z, 0);
             }
-            if (holes || look.fading || made) // Without holes, the shaders of things that change must know it too.
+            if (holes || look.fading || made || d.lively) // Without holes, the shaders of things that change must know it too.
                 d.setCut(m);
             if (made)
                 d.setOwn(m, depth && holes);

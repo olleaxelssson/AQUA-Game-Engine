@@ -120,6 +120,10 @@ With half as many pixels a frame takes 4.0, 4.0 and 2.9 ms. Without the depth pr
 
 Measure the time after each change of the impostor part of `lit.sh`. With Direct3D 11 and Vulkan on an RTX 3050 OEM, the same calculation in another line made it 7 % slower.
 
+### Loose leaves
+
+A mesh with `"aqua_vegetation": "leaves"` in its glTF `extras` keeps half of its leaves in each level, and those get larger. The usual method removes corners and makes a crown thin. See [Vegetation](Vegetation/README.md).
+
 ## Hidden objects
 
 The engine leaves out detailed objects that are fully behind large solid ones, such as houses, walls and hills. It also leaves out a shadow of the sun when all of that shadow is behind such things. The picture does not change.

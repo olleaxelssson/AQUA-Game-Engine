@@ -1019,6 +1019,7 @@
         stored("natural_light", [](Level& l) -> auto& { return l.look.natural; }, "Meters around the camera with shade of trees and roofs, light from things, and a sky with a bright side. 32 fits most levels, 0 is off");
         stored("fog_shade", [](Level& l) -> auto& { return l.look.fogShade; }, "How much of the shade of natural light the fog has, 0 to 1");
         stored("exact", [](Level& l) -> auto& { return l.look.exact; }, "Textures keep their light far away, and far bumps turn into roughness, 0 or 1");
+        stored("lively", [](Level& l) -> auto& { return l.look.lively; }, "Plants bend in one wind and get up slowly after a walk, 0 or 1");
         stored("contrast", [](Level& l) -> auto& { return l.look.contrast; }, "Contrast of the picture. 1: as it is");
         stored("saturation", [](Level& l) -> auto& { return l.look.saturation; }, "How strong the colors are. 0: gray, 1: as they are");
         stored("vignette", [](Level& l) -> auto& { return l.look.vignette; }, "How dark the corners are, 0 to 1");
@@ -1730,6 +1731,36 @@
                                *fields[i - 1] = number(a[i]);
                            addKind(k);
                            print("Plant {} is {}", brushKind + 1, a[0]);
+                       }};
+        c["cover"] = {"cover <plant> <density> [clump] [gather] [shade] [lowest] [highest] [layer 1-4]", "Let a plant cover the ground by rules. Density 0: it is planted again", 2, [this, editing](Words a) {
+                          editing();
+                          const float n = number(a[0]);
+                          if (!(n >= 1 && n <= 16))
+                              throw std::runtime_error("Use a plant from 1 to 16");
+                          editTerrain([&](Terrain& t) {
+                              auto& k = t.kinds.at(size_t(n) - 1);
+                              float* fields[] = {&k.density, &k.clump, &k.gather, &k.shade, &k.lowest, &k.highest, &k.layers[0], &k.layers[1], &k.layers[2], &k.layers[3]};
+                              for (size_t i = 1; i < a.size() && i < 11; i++)
+                                  *fields[i - 1] = number(a[i]);
+                              t.clear(int(n) - 1, 0, 0, t.size), t.validate();
+                          });
+                      }};
+        c["canopy"] = {"canopy <plant> <meters>", "How far the crown of a plant shades the ground, for what covers it", 2, [this, editing](Words a) {
+                           editing();
+                           editTerrain([&](Terrain& t) { t.kinds.at(size_t(std::max(number(a[0]), 1.f)) - 1).canopy = number(a[1]), t.validate(); });
+                       }};
+        c["grow"] = {"grow <x> <z> <radius> <amount>", "More or less of what covers the ground, -1 to 1, in the terrain's own meters", 4, [this, editing](Words a) {
+                         editing();
+                         editTerrain([&](Terrain& t) { t.apply({.kind = Terrain::Brush::Kind::Grow, .x = number(a[0]), .z = number(a[1]), .radius = number(a[2]), .amount = number(a[3])}); });
+                     }};
+        c["growth"] = {"growth <plant> <x> <z>", "How much of a plant covers the ground at a place, and why", 3, [this](Words a) {
+                           if (!selectedTerrain())
+                               throw std::runtime_error("Select a terrain");
+                           const float n = number(a[0]);
+                           if (!(n >= 1 && n <= float(selectedTerrain()->kinds.size())))
+                               throw std::runtime_error("No such plant");
+                           const auto [part, says] = Cover(level.objects[selected].terrain).at(int(n) - 1, number(a[1]), number(a[2]));
+                           print("{:.0f} %: {}", part * 100, coverSays[size_t(says)]);
                        }};
         c["plant"] = {"plant <number> <x> <z> <radius> [density] [seed]", "Plant in a circle, in the terrain's own meters", 4, [this, editing](Words a) {
                           editing();

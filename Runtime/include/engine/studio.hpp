@@ -43,6 +43,7 @@ struct LitVertex {
     Vec3 pos, normal;
     float u = 0, v = 0;
     float tangent[4]{}; // xyz and handedness. Computed from UVs when the source has none.
+    std::array<uint8_t, 4> color{255, 255, 255, 255}; // Multiplies the material: red, green and blue as in a color picture, and how solid it is, for Cut out.
 };
 // For bgfx::Init::callback. Says in the log why the graphics driver stopped. Without it bgfx ends the program without a reason.
 bgfx::CallbackI& graphicsCallback();
@@ -163,6 +164,7 @@ struct Material {
     float normalScale = 1, occlusionStrength = 1;
     float uneven = 0;  // 0 to 1: spots in the color. They stay in the world, so this is for things that stand still.
     float scatter = 0; // 0 to 1: how much light goes through it, as in leaves, wax and ice.
+    float thin = 0;    // 0 to 1: a leaf. Both sides have a front, and light comes through to the side in the shade, but not when something stands before the sun.
     float specular = 1, coat = 0, sheen = 0, grain = 0, film = 0, depth = 0, detail = 0, sides = 0, capture = 0, shades = 0, roots = 0, moss = 0, cutout = 0, fur = 0, soak = 0; // See materialValues.
     std::string graph;                              // A surface of your own, see shading.hpp.
     float dial1 = 0, dial2 = 0, dial3 = 0, dial4 = 0; // Its numbers.
@@ -178,6 +180,7 @@ struct MaterialValue { // For the Inspector, for files and for checks. Files kee
 inline constexpr MaterialValue materialValues[]{
     {"uneven", "Uneven", &Material::uneven, 0, 1, "Spots in the color, without a picture. They stay in the world: for things that stand still"},
     {"scatter", "Light inside", &Material::scatter, 0, 1, "Light goes through it, as in leaves, wax and ice (subsurface scattering)"},
+    {"thin", "Thin leaf", &Material::thin, 0, 1, "A leaf or a blade: both sides have a front, and the sun shines through to the side in the shade. In the shadow of a trunk it is dark. It takes the place of Light inside"},
     {"specular", "Shine", &Material::specular, 0, 2, "How much things that are not metal reflect. 1: as most things do"},
     {"coat", "Lacquer", &Material::coat, 0, 1, "A clear layer over it, as on the paint of a car (clearcoat)"},
     {"sheen", "Velvet", &Material::sheen, 0, 1, "A soft light at the edges, as on cloth and dust (sheen)"},
@@ -438,6 +441,8 @@ struct PostSettings {
     float fogShade = 1;
     // Smaller sizes of colors keep their light, holes do not bleed into leaves, and far bumps turn into roughness. false: as in old levels.
     bool exact = false;
+    // Plants bend in one wind over the whole land and get up slowly after somebody walked there, and far leaves stay as dense as near ones. false: as in old levels.
+    bool lively = false;
     float contrast = 1, saturation = 1; // Of the finished picture. 1: as it is.
     float vignette = 0;                 // 0 to 1: how dark the corners are.
     Color tint = 0xffffff;              // Multiplies the finished picture.
@@ -997,6 +1002,8 @@ struct DetailedMesh {
 };
 // follow: for each vertex, a point that it moves with, such as its bone. Vertices with distant ones stay apart.
 DetailedMesh withDetail(std::vector<LitVertex> mesh, std::span<const Vec3> follow = {});
+// For leaves that hang loose: each level has half as many of them, the same ones at each start, and they are larger. So a crown keeps its shape and its gaps.
+DetailedMesh withFewerLeaves(std::vector<LitVertex> mesh);
 struct RigSkin; // animation.hpp
 struct GrassSettings {
     int density = 100; // Percent of authored blades.
@@ -1064,6 +1071,13 @@ class Lighting {
     // The graphics card chooses what to draw of fields with this many plants or more, where it can. SIZE_MAX: never.
     void plantsOnCard(size_t from = 2000);
     void grass(GrassSettings settings, float seconds, bool wind);
+    // What grows by rules around the camera, see cover.hpp.
+    struct CoverStats {
+        size_t plants = 0, tiles = 0, made = 0; // Now, and the tiles that were made since the start.
+        double growMs = 0, joinMs = 0;          // The last time that tiles were made in a picture, and that they were put together.
+        size_t bytes = 0;
+    };
+    CoverStats coverStats() const;
     // For render: the sun or moon and the stars in the sky, and falling rain and snow. Objects that cast shadows keep it out.
     void air(const Air& air);
     static constexpr size_t mostParticles = 16384; // In a picture. The nearest stay; Stats::dropped has the others.

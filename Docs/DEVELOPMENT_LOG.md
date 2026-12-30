@@ -3,6 +3,18 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2026-12-30 (201) — Vegetation: ground that grows by rules, one wind, light through leaves
+
+- **Colors in the corners of models** (glTF `COLOR_0`). The engine ignored them before. Old levels with such models change.
+- **Plants cover the ground by rules** (`Terrain::Kind::density`, `cover.hpp`, `COVER` in a level, command `cover`): density, groups, layers, heights, slope and shade. The level keeps only the rules, the seed and the strokes of the brush (`Brush::Kind::Grow`, command `grow`).
+- **Living plants** (`PostSettings::lively`, command `lively`): one wind over the land, plants that keep their length, and grass that lies after a walk (`bend.hpp`). Off in old levels.
+- **Light through leaves** (`Material::thin`), leaf pictures that keep their area far away, and loose leaves that become fewer with distance (`withFewerLeaves`).
+- **Importer:** a glTF material with `alphaMode` MASK and no other values keeps its holes.
+- **Examples:** `Projects/Vegetation`, a woodland trail, a wetland and a library of plants from `Scripts/MakePlants.py`. [Guide](Vegetation/README.md), [results](Vegetation/RESULTS.md).
+- **Checks:** all 16 test programs of the engine pass. TestVegetation (new), TestNaturalLight, TestWeather, TestWater, TestSurfaces, TestDeveloper and TestExport pass.
+- **Cost:** woodland trail 4.5 to 10.2 ms, wetland 4.1 to 5.7 ms (1920 x 1080, Direct3D 11, RTX 3050). Old forest with all of it off: 0.15 to 0.2 ms more, from the larger corners.
+- **Left:** no roots or bark with real depth, few needles on the spruce near the camera, and corners show on leaves on the ground below 0.5 m.
+
 ## 2026-12-30 (200) — Realistic surfaces: scanned materials, bumps on the ground, wetness for each material
 
 - **Layers of a terrain have bumps, roughness and shade** (`Layer::normal`, `Layer::surface`, `GROUNDMAPS` in a level, command `layer_maps`). Before, a normal map on a terrain did nothing, as a terrain has no tangents.

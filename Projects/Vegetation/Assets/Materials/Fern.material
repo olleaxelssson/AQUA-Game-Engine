@@ -1,0 +1,6 @@
+MATERIAL3
+"../Textures/fern-color.png" 1 1 1 0 1 "../Textures/fern-surface.jpg" "../Textures/fern-normal.png" "" "" 0 0 0 1 1 4 thin 0.600000024 shades 0.349999994 cutout 0.5 soak 0.150000006
+ASSETS 3
+"../Textures/fern-color.png" 310c6a8b6ff4420119b6e64889760e11
+"../Textures/fern-normal.png" c2d6dd79383b1f524c1eaca56ff1cf5e
+"../Textures/fern-surface.jpg" e8f1d41f057f8b421b62d5a912830267

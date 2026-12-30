@@ -54,9 +54,9 @@ struct Terrain {
     std::vector<LitVertex> tile(int x, int z, int width, int step, float skirt) const;
 
     struct Brush {
-        enum class Kind : uint8_t { Raise, Smooth, Flatten, Paint, Hole } kind = Kind::Raise;
+        enum class Kind : uint8_t { Raise, Smooth, Flatten, Paint, Hole, Grow } kind = Kind::Raise;
         float x = 0, z = 0, radius = 5; // Local meters. The effect fades towards the radius.
-        float amount = 1; // Raise: meters, negative to lower. Hole: cut, or 0 and less to fill. The others: 0 to 1, the part of the way in one call.
+        float amount = 1; // Raise: meters, negative to lower. Hole: cut, or 0 and less to fill. Grow: -1 to 1, less or more of what covers the ground. The others: 0 to 1, the part of the way in one call.
         float height = 0; // Flatten: the height to reach.
         int layer = 0;    // Paint.
     };
@@ -85,6 +85,14 @@ struct Terrain {
         float distance = 400;          // Not drawn farther away. Plants shrink in the last part.
         float trunk = 0;               // Meters: the radius of the solid part, for plants of size 1, as high as the object. 0: nothing collides.
         float sway = 0;                // 0 to 0.5: how far the wind moves the top, as a part of the plant's height.
+        float canopy = 0;              // Meters: how far its crown shades the ground around it, for plants of size 1. For the kinds below.
+        // Above 0, the kind covers the ground by rules: so many for each square meter. It then has no plants in the list, see cover.hpp.
+        float density = 0;
+        float clump = 3, gather = .5f; // Meters of a group, and 0 to 1: how empty it is between two groups.
+        std::array<float, 4> layers{1, 0, 0, 0}; // 0 to 1: how well it grows on each layer.
+        float lowest = -4000, highest = 4000;    // Meters: the lowest and the highest ground, such as the shore for reeds.
+        float shade = 0;               // -1: only in the open. 0: everywhere. 1: only under trees.
+        uint32_t seed = 1;             // Another one gives other places.
         bool operator==(const Kind&) const = default;
     };
     struct Plant {
@@ -95,6 +103,7 @@ struct Terrain {
     static constexpr size_t mostKinds = 16, mostPlants = 200000;
     std::vector<Kind> kinds;
     std::vector<Plant> plants;
+    Field<uint8_t> cover; // Empty, or how much the kinds that cover the ground grow at each point: 0 not at all, 128 as their rules say, 255 twice.
     // Adds plants inside a circle where the ground and the spacing permit. tries is 1 for a natural density and about 4 to
     // fill all gaps. The same seed on the same terrain gives the same plants. Returns the number added.
     size_t plant(int kind, float x, float z, float radius, float tries, uint32_t seed);

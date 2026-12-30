@@ -1,0 +1,6 @@
+MATERIAL3
+"../Textures/leaves-color.png" 1 1 1 0 1 "../Textures/leaves-surface.jpg" "../Textures/leaves-normal.png" "" "" 0 0 0 1 1 4 thin 0.600000024 shades 0.349999994 cutout 0.5 soak 0.150000006
+ASSETS 3
+"../Textures/leaves-color.png" 087c43581d1b9b5a0935b0a016c047e4
+"../Textures/leaves-normal.png" 079894350ef291b7e4e854cd64709035
+"../Textures/leaves-surface.jpg" 51b668db2ebcbdffa47f10b9c612cb82

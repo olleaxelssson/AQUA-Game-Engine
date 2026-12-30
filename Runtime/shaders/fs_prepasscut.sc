@@ -8,7 +8,7 @@ SAMPLER2D(s_base,0);
 #endif
 // Depth prepass and shadow of a material with holes.
 void main(){
-    if(cutOut(v_uv)) discard;
+    if(cutOut(v_uv,v_tangent.w)) discard;
 #ifdef SURFACE
     if(ownHole(v_world,normalize(v_norm),v_uv)) discard;
 #endif

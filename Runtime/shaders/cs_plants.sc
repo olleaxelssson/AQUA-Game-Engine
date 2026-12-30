@@ -52,7 +52,7 @@ void main(){
     uint seen=(four>>uint((square-(square/4)*4)*4))&15u; // Bit 0: the view. 1 to 3: the shadow maps of the sun.
     if(seen==0u) return;
     vec3 at=u_plants[2].xyz*root.x+u_plants[3].xyz*root.y+u_plants[4].xyz*root.z+u_plants[5].xyz,eye=u_plants[1].xyz;
-    float reach=u_plants[6].x,size=root.w*min(1.0,(reach-length(at-eye))/(reach*0.15));
+    float reach=u_plants[6].x*where_.z,size=root.w*min(1.0,(reach-length(at-eye))/(reach*0.15));
     if(size<=0.0) return;
     float c=turn.x*size,s=turn.y*size;
     vec3 center=placed(u_plants[7].xyz,c,s,size)+at;

@@ -51,6 +51,10 @@ A terrain can have up to 200,000 plants: copies of a few objects that stand on t
 - If you delete the object, its plants also go away. Undo brings them back.
 - To save time, clear **Cast shadow** on small plants.
 
+### Plants that cover the ground
+
+For grass, ferns and reeds, turn on **Covers the ground by rules**. They then grow around the camera where layer, height, slope and shade permit, and the level keeps only the rules. The brush gives more or less of them. See [Vegetation](Vegetation/README.md).
+
 ## Commands
 
 | Command | Use |
@@ -71,6 +75,10 @@ A terrain can have up to 200,000 plants: copies of a few objects that stand on t
 | `plants Tree 4 0.7 1.4 0.5 600 0.3 0.03` | Use the object Tree as a plant: 4 m apart, 0.7 to 1.4 times its size, on slopes to 0.5, drawn to 600 m, with a solid trunk of 0.3 m, and a sway of 0.03 |
 | `plant 1 0 0 50 2 7` | Plant number 1 in a circle of 50 m, with density 2 and seed 7 |
 | `unplant all 0 0 10` | Remove all plants in a circle of 10 m |
+| `cover 1 6 3 0.5 -1` | Plant 1 covers the ground: 6 on a square meter, in groups of 3 m, half gathered, only in the open. Density 0: it is planted again |
+| `canopy 2 5` | The crown of plant 2 shades 5 m around it |
+| `grow 0 0 4 -1` | Less cover in a circle of 4 m. 1: more |
+| `growth 1 0 0` | How much of plant 1 grows at a place, and why |
 | `layer 1 grass.png 4` | Set the texture of layer 1. `none` removes it |
 | `vary 1 1` | Hide that the texture of layer 1 repeats. `vary 1 0` shows it as it is |
 | `meet 0.5` | Let the layers meet by height, 0 to 1 |

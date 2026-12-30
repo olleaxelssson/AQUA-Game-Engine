@@ -69,7 +69,7 @@ Terrain::Terrain(int n, float meters) : cells(n), size(meters) {
 }
 void Terrain::validate(const Terrain* known) const {
     if (!allowed(cells) || !(size >= 8 && size <= 4096) ||
-        heights.size() != size_t(cells + 1) * (cells + 1) || weights.size() != heights.size() || (!holes.empty() && holes.size() != heights.size()))
+        heights.size() != size_t(cells + 1) * (cells + 1) || weights.size() != heights.size() || (!holes.empty() && holes.size() != heights.size()) || (!cover.empty() && cover.size() != heights.size()))
         throw std::runtime_error("Invalid terrain size");
     for (size_t k = 0; k < heights.parts(); k++)
         if (!(known && heights.shares(known->heights, k)) && !std::ranges::all_of(heights.part(k), [](float h) { return std::abs(h) <= highest; }))
@@ -86,10 +86,12 @@ void Terrain::validate(const Terrain* known) const {
         throw std::runtime_error("A terrain has at most 16 kinds of plants and 200000 plants");
     for (auto& k : kinds)
         if (k.object < 0 || !(k.spacing >= .05f && k.spacing <= 1000) || !(k.smallest >= .01f && k.smallest <= k.largest && k.largest <= 100) ||
-            !(k.steep >= 0 && k.steep <= 100) || !(k.distance >= 1 && k.distance <= 10000) || !(k.trunk >= 0 && k.trunk <= 50) || !(k.sway >= 0 && k.sway <= .5f))
+            !(k.steep >= 0 && k.steep <= 100) || !(k.distance >= 1 && k.distance <= 10000) || !(k.trunk >= 0 && k.trunk <= 50) || !(k.sway >= 0 && k.sway <= .5f) ||
+            !(k.canopy >= 0 && k.canopy <= 100) || !(k.density >= 0 && k.density <= 40) || !(k.clump >= .1f && k.clump <= 1000) || !(k.gather >= 0 && k.gather <= 1) || !(k.shade >= -1 && k.shade <= 1) ||
+            !(k.lowest <= k.highest) || !std::isfinite(k.lowest + k.highest) || !std::ranges::all_of(k.layers, [](float v) { return v >= 0 && v <= 1; }) || (k.density > 0 && k.distance > 1000))
             throw std::runtime_error("Invalid kind of plant");
     for (auto& p : plants)
-        if (p.kind < 0 || p.kind >= int(kinds.size()) || !(std::abs(p.x) <= size && std::abs(p.z) <= size) || !(p.size > 0 && p.size <= 100) || !std::isfinite(p.turn))
+        if (p.kind < 0 || p.kind >= int(kinds.size()) || kinds[size_t(p.kind)].density > 0 || !(std::abs(p.x) <= size && std::abs(p.z) <= size) || !(p.size > 0 && p.size <= 100) || !std::isfinite(p.turn))
             throw std::runtime_error("Invalid plant");
 }
 std::pair<float, float> Terrain::extent() const {
@@ -118,7 +120,7 @@ Terrain Terrain::coarse(int most) const {
     return out;
 }
 size_t Terrain::plant(int kind, float x, float z, float radius, float tries, uint32_t seed) {
-    if (kind < 0 || kind >= int(kinds.size()) || !(radius > 0) || !(tries > 0 && tries <= 100) || !std::isfinite(x + z + radius))
+    if (kind < 0 || kind >= int(kinds.size()) || kinds[size_t(kind)].density > 0 || !(radius > 0) || !(tries > 0 && tries <= 100) || !std::isfinite(x + z + radius))
         throw std::invalid_argument("Invalid planting");
     auto& k = kinds[kind];
     // The part of the circle's square that is on the terrain.
@@ -354,6 +356,8 @@ void Terrain::apply(const Brush& b) {
     const float radius = cuts ? std::max(b.radius, step * .71f) : b.radius; // Always reaches a point.
     if (cuts && holes.empty())
         holes.assign(heights.size(), 0);
+    if (b.kind == Brush::Kind::Grow && cover.empty())
+        cover.assign(heights.size(), 128);
     auto low = [&](float p) { return std::clamp(int(std::ceil((p - radius + size / 2) / step)), 0, cells); };
     auto high = [&](float p) { return std::clamp(int(std::floor((p + radius + size / 2) / step)), 0, cells); };
     auto old = b.kind == Brush::Kind::Smooth ? heights : Field<float>{};
@@ -377,6 +381,9 @@ void Terrain::apply(const Brush& b) {
                     for (int k = -1; k <= 1; k++)
                         sum += before[size_t(std::clamp(z + j, 0, cells)) * (cells + 1) + std::clamp(x + k, 0, cells)];
                 heights[i] = mix(heights[i], sum / 9, part);
+            } else if (b.kind == Brush::Kind::Grow) {
+                const float to = b.amount < 0 ? 0.f : 255.f, way = 1 - std::pow(1 - std::min(std::abs(force) * 1.5f, 1.f), 2.f);
+                cover[i] = uint8_t(b.amount < 0 ? std::floor(mix(float(cover[i]), to, way)) : std::ceil(mix(float(cover[i]), to, way)));
             } else {
                 auto& w = weights[i];
                 int rest = 0;

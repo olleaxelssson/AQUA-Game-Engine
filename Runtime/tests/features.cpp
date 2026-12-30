@@ -6,6 +6,7 @@
 #include <engine/brain.hpp>
 #include <engine/climate.hpp>
 #include <engine/course.hpp>
+#include <engine/cover.hpp>
 #include <engine/flat.hpp>
 #include <engine/interface.hpp>
 #include <engine/keyframes.hpp>
@@ -26,6 +27,8 @@
 #include <engine/voxels.hpp>
 #include <engine/words.hpp>
 #include <engine/world.hpp>
+#include "../src/bend.hpp"
+#include "../src/pictures.hpp"
 #include <numeric>
 #include <thread>
 #include <ranges>
@@ -5768,10 +5771,148 @@ static void weather() {
     }
     std::filesystem::remove(file);
 }
+// Plants that cover the ground by rules, see cover.hpp.
+static void groundCover() {
+    Terrain t(64, 64.f);
+    for (int z = 0; z <= 64; z++)
+        for (int x = 0; x <= 64; x++) {
+            const size_t at = size_t(z) * 65 + size_t(x);
+            t.heights[at] = x > 48 ? float(x - 48) * 1.5f : 0; // Steep at the right side.
+            t.weights[at] = x < 12 ? std::array<uint8_t, 4>{0, 255, 0, 0} : std::array<uint8_t, 4>{255, 0, 0, 0};
+        }
+    t.kinds = {{.object = 1, .trunk = .3f, .canopy = 5}, {.object = 2, .steep = .7f, .distance = 40, .density = 4, .gather = 0}, {.object = 2, .distance = 40, .density = 1, .gather = 0, .layers = {1, 1, 1, 1}, .shade = 1, .seed = 9}};
+    t.plants = {{8, 8, 0, 1, 0}};
+    t.validate();
+    auto of = [](const Terrain& t) { return Cover(std::make_shared<Terrain>(t)); };
+    const auto rules = of(t);
+    std::vector<CoverPlant> all, again, parts;
+    rules.grow(1, -32, -32, 32, 32, {}, all), of(t).grow(1, -32, -32, 32, 32, {}, again);
+    CHECK(all.size() > 5000 && all == again)
+    for (float z = -32; z < 32; z += 6.4f) // Parts have each plant once, also where x and z are below 0.
+        for (float x = -32; x < 32; x += 6.4f)
+            rules.grow(1, x, z, x + 6.4f, z + 6.4f, {}, parts);
+    auto order = [](std::vector<CoverPlant>& v) { std::ranges::sort(v, {}, [](auto& p) { return std::pair{p.x, p.z}; }); };
+    order(all), order(parts);
+    CHECK(all == parts)
+    float nearest = 100;
+    for (size_t i = 0; i < 600; i++)
+        for (size_t k = i + 1; k < all.size() && all[k].x - all[i].x < .5f; k++)
+            nearest = std::min(nearest, std::hypot(all[i].x - all[k].x, all[i].z - all[k].z));
+    CHECK(nearest > .16f)
+    // Not on the other layer, the steep part and the trunk, and less in the shade for what likes it.
+    CHECK(std::ranges::none_of(all, [](auto& p) { return p.x < -21 || p.x > 17 || std::hypot(p.x - 8, p.z - 8) < .2f; }))
+    CHECK(rules.at(1, -28, 0).second == CoverSays::Layer && rules.at(1, 25, 0).second == CoverSays::Steep && rules.at(1, 40, 0).second == CoverSays::Outside && rules.at(1, 8, 8).second == CoverSays::Trunk && rules.at(1, 0, 0).second == CoverSays::Grows)
+    CHECK(rules.shade(8, 9) > .7f && rules.shade(-8, -9) == 0 && rules.at(2, -8, -9).second == CoverSays::Shade && rules.at(2, 9, 10).first > .5f)
+    // 30 of 100 are all among 60 of 100.
+    size_t few = 0, some = 0;
+    for (auto& p : all)
+        few += p.rank < .3f, some += p.rank < .6f;
+    CHECK(std::abs(double(few) / double(all.size()) - .3) < .03 && std::abs(double(some) / double(all.size()) - .6) < .03)
+    // A stroke changes only the plants under it. Another tree changes only its shade.
+    auto less = t;
+    less.apply({.kind = Terrain::Brush::Kind::Grow, .x = -10, .z = -10, .radius = 4, .amount = -4});
+    std::vector<CoverPlant> left, kept;
+    of(less).grow(1, -32, -32, 32, 32, {}, left);
+    order(left);
+    std::ranges::copy_if(all, std::back_inserter(kept), [](auto& p) { return std::hypot(p.x + 10, p.z + 10) > 6; });
+    std::erase_if(left, [](auto& p) { return std::hypot(p.x + 10, p.z + 10) <= 6; });
+    CHECK(kept == left && of(less).at(1, -10, -10).second == CoverSays::Erased)
+    auto shaded = t;
+    shaded.plants.push_back({-20, 20, 0, 1, 0});
+    CHECK(of(shaded).shadesChanged(rules, -24, 16, -16, 24) && !of(shaded).shadesChanged(rules, 0, -20, 20, 0))
+    // Nothing in a rock that is turned.
+    const CoverBlock rock{0, 0, 3, .5f, .6f};
+    left.clear(), rules.grow(1, -4, -4, 4, 4, std::span(&rock, 1), left);
+    CHECK(!left.empty() && std::ranges::none_of(left, [](auto& p) { return std::abs(p.x * std::cos(.6f) - p.z * std::sin(.6f)) < 1.5f && std::abs(p.x * std::sin(.6f) + p.z * std::cos(.6f)) < .3f; }))
+    // Files keep the rules and the strokes. A level without them has neither word.
+    Level l;
+    l.objects = {thing("Ground"), thing("Tree"), thing("Grass")};
+    l.objects[0].model = "@terrain", l.objects[0].terrain = std::make_shared<Terrain>(less), l.look.lively = true;
+    const auto file = std::filesystem::temp_directory_path() / "aqua-cover.level";
+    l.save(file);
+    const auto back = Level::load(file);
+    CHECK(back.look.lively && back.objects[0].terrain->kinds == less.kinds && back.objects[0].terrain->cover == less.cover)
+    CHECK(std::filesystem::file_size(file) < 200000)
+    l.look.lively = false, l.objects[0].terrain = std::make_shared<Terrain>(32, 32.f), l.save(file);
+    std::ifstream in(file);
+    const std::string text{std::istreambuf_iterator<char>(in), {}};
+    CHECK(text.find("COVER") == text.npos && text.find("LIVELY") == text.npos)
+    in.close(), std::filesystem::remove(file);
+    auto wrong = [&](auto change) {
+        auto bad = t;
+        change(bad);
+        try {
+            bad.validate();
+        } catch (const std::exception&) {
+            return true;
+        }
+        return false;
+    };
+    CHECK(wrong([](auto& b) { b.kinds[1].density = 41; }) && wrong([](auto& b) { b.kinds[1].lowest = 5, b.kinds[1].highest = 4; }) && wrong([](auto& b) { b.cover.assign(5, 1); }) && wrong([](auto& b) { b.plants.push_back({0, 0, 0, 1, 1}); }))
+}
+// Colors of corners, loose leaves with fewer in each level, holes that stay as large in smaller pictures, and grass that lies after a walk.
+static void leavesAndColors(const std::string& assets) {
+    const auto file = assets + "/painted.glb#mesh0.";
+    const auto one = readModel(file + "0"), two = readModel(file + "1"), plain = readModel(file + "2");
+    auto count = [](const std::vector<LitVertex>& v, std::array<uint8_t, 4> c) { return std::ranges::count(v, c, &LitVertex::color); };
+    CHECK(one.size() == 6 && count(one, {255, 0, 0, 255}) == 2 && count(one, {0, 255, 0, 255}) == 1 && count(one, {0, 0, 255, 255}) == 2 && count(one, {186, 186, 186, 255}) == 1)
+    CHECK(count(two, {255, 186, 0, 0}) == 1 && count(two, {255, 186, 0, 128}) == 2 && count(plain, {255, 255, 255, 255}) == 6)
+    const auto parts = importGltf(assets + "/painted.glb");
+    CHECK(std::ranges::any_of(parts, [](auto& o) { return o.material.cutout > 0; }))
+    std::vector<LitVertex> crown;
+    for (int i = 0; i < 1000; i++) {
+        const Vec3 at{std::sin(float(i)) * 3, float(i % 40) * .1f, std::cos(float(i) * 1.7f) * 3};
+        for (auto [x, y] : {std::pair{0.f, 0.f}, {.2f, 0.f}, {.2f, .3f}, {0.f, 0.f}, {.2f, .3f}, {0.f, .3f}})
+            crown.push_back({at + Vec3{x, y, 0}, {0, 0, 1}, x * 5, y, {1, 0, 0, 1}, {uint8_t(i % 200), 90, 20, 255}});
+    }
+    const auto less = withFewerLeaves(crown);
+    CHECK(less.levels.size() >= 4 && less.from.size() == less.vertices.size() - crown.size())
+    for (size_t l = 1; l < less.levels.size(); l++) {
+        auto &a = less.levels[l], &b = less.levels[l - 1];
+        CHECK(b.count - a.count * 2 <= 6 && a.count % 6 == 0 && a.error > b.error)
+        for (uint32_t i = 0; i < a.count; i++) // Whole leaves, with their colors. Those of a level are among those of the one before.
+            CHECK(less.vertices[a.first + i].color == crown[less.from[a.first + i - crown.size()]].color && (l == 1 || less.from[a.first + i - crown.size()] == less.from[b.first + i - crown.size()]))
+    }
+    Image leaves{256, 256, std::vector<uint8_t>(256 * 256 * 4)};
+    for (size_t i = 0; i < 256 * 256; i++)
+        leaves.pixels[i * 4 + 3] = std::sin(float(i % 256) * .23f + 2 * std::sin(float(i / 256) * .05f)) * std::sin(float(i / 256) * .31f) > .35f ? 255 : 0; // Some 100 leaves of 9 pixels.
+    auto solid = [](const Image& m, int level) {
+        size_t from = 0, side = 256;
+        for (int i = 0; i < level; i++)
+            from += side * side, side /= 2;
+        double n = 0;
+        for (size_t i = from; i < from + side * side; i++)
+            n += m.pixels[i * 4 + 3] > 127;
+        return n / double(side * side);
+    };
+    const auto kept = mipmaps(leaves, Role::Leaf), lost = mipmaps(leaves, Role::Cut);
+    std::cout << "solid part of a leaf picture " << solid(kept, 0) << ", an eighth of its size " << solid(kept, 3) << ", without care " << solid(lost, 3) << "\n";
+    CHECK(std::abs(solid(kept, 2) - solid(kept, 0)) < .03 && std::abs(solid(kept, 3) - solid(kept, 0)) < .05 && solid(lost, 3) < .8 * solid(kept, 0))
+    for (int level = 1; level < 7; level++)
+        CHECK(solid(kept, level) < 2 * solid(kept, 0))
+    BendField f;
+    auto walk = [&](float from, float to) {
+        for (float x = from; x <= to; x += .1f)
+            f.step({{x, 0, 0, .4f}}, {x, 1, 0}, 1 / 60.f);
+    };
+    walk(-3, 0);
+    CHECK(f.at(-.5f, .3f).much > .5f && f.at(-.5f, .3f).z > .3f && f.at(-.5f, .3f).x > .5f && f.at(-.5f, 1).much == 0)
+    const auto still = f.bytes();
+    f.step({{0, 0, 0, .4f}}, {.3f, 1, 0}, 0); // The camera moves, and nothing in the field does.
+    CHECK(f.at(-1.5f, .1f).much > .4f)
+    f.step({{5, 0, 0, .4f}}, {5, 1, 0}, 1 / 60.f); // A jump leaves no line.
+    CHECK(f.at(2.5f, 0).much == 0 && f.at(5, .1f).much > 0)
+    for (int i = 0; i < 60 * 12; i++)
+        f.step({}, {5, 1, 0}, 1 / 60.f);
+    CHECK(!f.any && f.at(5, .1f).much == 0)
+    walk(5, 60); // Far away, then back: the old cells are gone.
+    f.step({}, {0, 1, 0}, 1 / 60.f);
+    CHECK(f.at(-1.5f, .1f).much == 0)
+}
 int main(int argc, char** argv) { // The assets, then the names of the tests to run. None: all of them.
     const std::string assets = argc > 1 ? argv[1] : "Runtime/assets";
     return runTests(argc, argv, 2, {
-        {"voices", [&] { voices(assets); }}, {"mixer", mixer}, {"recorder", [&] { recorder(assets); }}, {"rooms", rooms}, {"leafShade", leafShade}, {"paths", paths},
+        {"voices", [&] { voices(assets); }}, {"mixer", mixer}, {"recorder", [&] { recorder(assets); }}, {"rooms", rooms}, {"leafShade", leafShade}, {"groundCover", groundCover}, {"leavesAndColors", [&] { leavesAndColors(assets); }}, {"paths", paths},
         {"shapes", shapes}, {"elements", elements}, {"weather", weather}, {"makers", [&] { makers(assets); }}, {"limbs", [&] { limbs(assets); }},
         {"waterClothAndWheels", waterClothAndWheels}, {"viewsAndLooks", viewsAndLooks}, {"physicsMaterials", physicsMaterials},
         {"detailGroups", detailGroups}, {"particles", particles}, {"configurableJoints", configurableJoints}, {"ragdoll", [&] { ragdoll(assets); }},

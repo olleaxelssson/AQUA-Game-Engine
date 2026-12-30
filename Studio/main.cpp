@@ -3,6 +3,7 @@
 #include <charconv>
 #include <variant>
 #include <format>
+#include <engine/cover.hpp>
 #include <engine/studio.hpp>
 #include "../Runtime/host/graphics_api.hpp"
 #include <engine/component.hpp>
@@ -2976,6 +2977,10 @@ struct Studio : host::App {
             tick("True distance", &look.exact);
             changed();
             ui::SetItemTooltip("Textures keep their brightness far away, leaves have no dark edges, and far bumps look rough in place of smooth.\nOff in old levels, as their colors were chosen without it.");
+            setting(FIELD(look.lively));
+            tick("Living plants", &look.lively);
+            changed();
+            ui::SetItemTooltip("Plants bend in one wind over the whole land and get up slowly after somebody walked there. With True distance, far leaves stay as dense as near ones.\nOff in old levels.");
             setting(FIELD(look.ssao));
             tick("Ambient occlusion", &look.ssao);
             changed();

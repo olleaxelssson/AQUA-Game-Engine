@@ -795,7 +795,7 @@ static uint32_t ownFields(const Object& o, const PrefabParts& parts) {
         auto kinds = a.kinds;
         for (size_t k = 0; k < kinds.size() && k < b.kinds.size(); k++)
             kinds[k].object = b.kinds[k].object; // One counts in the level, the other in the file.
-        if (a.cells != b.cells || a.size != b.size || a.heights != b.heights || a.holes != b.holes || a.weights != b.weights || a.layers != b.layers || a.blend != b.blend || a.plants != b.plants || kinds != b.kinds)
+        if (a.cells != b.cells || a.size != b.size || a.heights != b.heights || a.holes != b.holes || a.weights != b.weights || a.layers != b.layers || a.blend != b.blend || a.cover != b.cover || a.plants != b.plants || kinds != b.kinds)
             own |= ownModel;
     }
     return own & ~ownParent;
@@ -1415,6 +1415,8 @@ void Level::save(const std::filesystem::path& path) const {
         f << "NATURAL " << look.natural << "\n";
     if (look.exact || look.fogShade != 1)
         f << "EXACT " << look.exact << " " << look.fogShade << "\n";
+    if (look.lively)
+        f << "LIVELY 1\n";
     if (PostSettings plain; !(look.shade == plain.shade && look.shine == plain.shine))
         f << "SPLIT " << look.shade << " " << look.shine << "\n";
     if (auto n = std::count_if(objects.begin(), objects.end(), [](auto& o) { return o.sound.vary > 0 && !o.sound.file.empty(); })) {
@@ -1490,6 +1492,33 @@ void Level::save(const std::filesystem::path& path) const {
                 swaying << i << " " << k << " " << s << "\n", sways++;
     if (sways)
         f << "SWAY " << sways << "\n" << swaying.str();
+    std::ostringstream growing;
+    size_t grows = 0;
+    for (size_t i = 0; i < objects.size(); i++)
+        for (size_t k = 0; objects[i].terrain && k < objects[i].terrain->kinds.size(); k++)
+            if (auto& kind = objects[i].terrain->kinds[k]; kind.density > 0 || kind.canopy > 0) {
+                growing << i << " " << k << " " << kind.canopy << " " << kind.density << " " << kind.clump << " " << kind.gather;
+                for (float l : kind.layers)
+                    growing << " " << l;
+                growing << " " << kind.lowest << " " << kind.highest << " " << kind.shade << " " << kind.seed << "\n", grows++;
+            }
+    if (grows)
+        f << "COVER " << grows << "\n" << growing.str();
+    if (auto n = std::ranges::count_if(objects, [](auto& o) { return o.terrain && !o.terrain->cover.empty(); })) {
+        f << "COVERMASK " << n << "\n"; // The object, then how many points in a row have which value.
+        for (size_t i = 0; i < objects.size(); i++) {
+            if (!objects[i].terrain || objects[i].terrain->cover.empty())
+                continue;
+            f << i;
+            auto& all = objects[i].terrain->cover;
+            for (size_t from = 0, to = 0; from < all.size(); from = to) {
+                while (to < all.size() && all[to] == all[from])
+                    to++;
+                f << " " << to - from << " " << int(all[from]);
+            }
+            f << "\n";
+        }
+    }
     if (auto n = std::ranges::count_if(objects, [](auto& o) { return hasMore(o.material); })) {
         f << "SURFACES " << n << "\n";
         for (size_t i = 0; i < objects.size(); i++)
@@ -1960,6 +1989,11 @@ Level Level::load(const std::filesystem::path& path, bool asSaved) {
             throw std::runtime_error("Invalid small sizes of pictures");
         more = bool(f >> magic);
     }
+    if (more && magic == "LIVELY") {
+        if (!(f >> level.look.lively))
+            throw std::runtime_error("Invalid lively plants");
+        more = bool(f >> magic);
+    }
     if (more && magic == "SPLIT") {
         if (!(f >> level.look.shade >> level.look.shine))
             throw std::runtime_error("Invalid colors of dark and bright");
@@ -2078,6 +2112,45 @@ Level Level::load(const std::filesystem::path& path, bool asSaved) {
             auto t = std::make_shared<Terrain>(*level.objects[index].terrain);
             t->kinds[kind].sway = sway;
             t->validate();
+            level.objects[index].terrain = std::move(t);
+        }
+        more = bool(f >> magic);
+    }
+    if (more && magic == "COVER") {
+        size_t n = 0, index = 0, kind = 0;
+        if (!(f >> n) || n > level.objects.size() * Terrain::mostKinds)
+            throw std::runtime_error("Invalid cover of the ground");
+        while (n--) {
+            if (!(f >> index >> kind) || index >= level.objects.size() || !level.objects[index].terrain || kind >= level.objects[index].terrain->kinds.size())
+                throw std::runtime_error("Invalid cover of the ground");
+            auto t = std::make_shared<Terrain>(*level.objects[index].terrain);
+            auto& k = t->kinds[kind];
+            f >> k.canopy >> k.density >> k.clump >> k.gather;
+            for (float& l : k.layers)
+                f >> l;
+            if (!(f >> k.lowest >> k.highest >> k.shade >> k.seed))
+                throw std::runtime_error("Invalid cover of the ground");
+            t->validate();
+            level.objects[index].terrain = std::move(t);
+        }
+        more = bool(f >> magic);
+    }
+    if (more && magic == "COVERMASK") {
+        size_t n = 0, index = 0;
+        if (!(f >> n) || n > level.objects.size())
+            throw std::runtime_error("Invalid brush of the cover");
+        while (n--) {
+            if (!(f >> index) || index >= level.objects.size() || !level.objects[index].terrain)
+                throw std::runtime_error("Invalid brush of the cover");
+            auto t = std::make_shared<Terrain>(*level.objects[index].terrain);
+            t->cover.assign(t->heights.size(), 128);
+            for (size_t from = 0, count = 0; from < t->cover.size(); from += count) {
+                int value = 0;
+                if (!(f >> count >> value) || !count || count > t->cover.size() - from || value < 0 || value > 255)
+                    throw std::runtime_error("Invalid brush of the cover");
+                for (size_t k = from; value != 128 && k < from + count; k++)
+                    t->cover[k] = uint8_t(value);
+            }
             level.objects[index].terrain = std::move(t);
         }
         more = bool(f >> magic);

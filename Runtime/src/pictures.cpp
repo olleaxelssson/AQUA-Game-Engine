@@ -118,7 +118,7 @@ std::string prepare(const std::string& named) {
     const auto [key, role] = roleOf(named);
     std::vector<uint8_t> source;
     const bool inModel = fileEnd(key) != key.size();
-    const auto name = !inModel ? nameOf(source = imageSource(key), role) : kept(role == Role::Plain ? "picture" : role == Role::Color ? "color" : "cut", key, [&, &key = key, role = role](auto& from) { return buffersOf(key, from), nameOf(source = imageSource(key), role); });
+    const auto name = !inModel ? nameOf(source = imageSource(key), role) : kept(role == Role::Plain ? "picture" : role == Role::Color ? "color" : role == Role::Cut ? "cut" : "leaf", key, [&, &key = key, role = role](auto& from) { return buffersOf(key, from), nameOf(source = imageSource(key), role); });
     const auto file = keptAt(name);
     auto fits = [](const std::string& bytes) {
         Header h;
@@ -243,7 +243,7 @@ Image mipmaps(Image image, Role role) {
                         for (int sy : ys)
                             for (int sx : xs) {
                                 auto* q = p + from + (size_t(sy) * size_t(w) + size_t(sx)) * 4;
-                                const float share = role == Role::Cut ? q[3] : 1.f;
+                                const float share = role == Role::Cut || role == Role::Leaf ? q[3] : 1.f;
                                 sum += light[q[c]] * share, all += share, plain += light[q[c]] / 4;
                             }
                         p[to + (size_t(y) * size_t(nw) + size_t(x)) * 4 + size_t(c)] = uint8_t(std::pow(all > 0 ? sum / all : plain, 1 / 2.2f) * 255 + .5f);
@@ -254,6 +254,30 @@ Image mipmaps(Image image, Role role) {
                     p[to + (size_t(y) * nw + x) * 4 + c] = uint8_t((at(2 * x * (w > 1), 2 * y * (h > 1)) + at(x1, 2 * y * (h > 1)) + at(2 * x * (w > 1), y1) + at(x1, y1) + 2) / 4);
                 }
         from = to, w = nw, h = nh;
+    }
+    if (role == Role::Leaf) { // As many pixels of each size are more solid than one half as in the first (Castano, "Computing Alpha Mipmaps", 2010).
+        const size_t first = size_t(image.width) * size_t(image.height);
+        auto solid = [&](size_t from, size_t count, float times) {
+            size_t n = 0;
+            for (size_t i = 0; i < count; i++)
+                n += float(image.pixels[(from + i) * 4 + 3]) * times >= 127.5f;
+            return float(n) / float(count);
+        };
+        const float want = solid(0, first, 1);
+        for (size_t from = first, count = 0; from < image.pixels.size() / 4; from += count) {
+            w = std::max(1, (from == first ? image.width : w) / 2), h = std::max(1, (from == first ? image.height : h) / 2), count = size_t(w) * size_t(h);
+            float low = 1, high = 8;
+            if (count < 16 || want <= 0 || want >= 1)
+                continue;
+            for (int i = 0; i < 12; i++) {
+                const float middle = (low + high) / 2;
+                (solid(from, count, middle) < want ? low : high) = middle;
+            }
+            if (want - solid(from, count, low) < solid(from, count, high) - want) // One even gray is all or nothing: take what is nearer.
+                high = low;
+            for (size_t i = from; i < from + count; i++)
+                image.pixels[i * 4 + 3] = uint8_t(std::min(float(image.pixels[i * 4 + 3]) * high, 255.f));
+        }
     }
     return image;
 }
@@ -276,7 +300,7 @@ std::set<std::string> picturesOf(const Level& level) {
         auto& m = o.material;
         for (auto* key : {&m.surface, &m.normal, &m.occlusion})
             all.insert(*key);
-        all.insert(withRole(m.texture, m.cutout > 0 && level.look.exact ? Role::Cut : color)), all.insert(withRole(m.emission, color));
+        all.insert(withRole(m.texture, m.cutout > 0 && level.look.exact ? (level.look.lively ? Role::Leaf : Role::Cut) : color)), all.insert(withRole(m.emission, color));
         for (auto& c : o.components)
             if (c.file.ends_with(".png"))
                 all.insert(c.file);

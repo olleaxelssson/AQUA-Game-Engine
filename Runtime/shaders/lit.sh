@@ -38,7 +38,7 @@ uniform vec4 u_shadowInfo;   // x: y sign, y: homogeneous depth, w: 1 / cascade 
 uniform vec4 u_cascade;      // xyz: far depth of each cascade, w: shadows on
 uniform vec4 u_camForward;
 uniform mat4 u_cascadeVP[3];
-uniform vec4 u_emissive; // w how much light goes through the material
+uniform vec4 u_emissive; // w how much light goes through the material, below 0: it is a thin leaf
 uniform vec4 u_maps; // w: full texture radius in meters, zero uses automatic mip selection
 // Levels of GraphicsSettings, 0 to 3. [0]: noise, normal maps, roughness maps, shadows. [1]: scattering, reflections, caustics, rim light.
 uniform vec4 u_graphics[2];
@@ -49,6 +49,9 @@ uniform vec4 u_sea[3];
 #include "clouds.sh"
 #ifdef FUR
 #include "fur.sh"
+#endif
+#if !defined(OVER)&&!defined(GROUND)&&!defined(AIR)
+#include "leaf.sh"
 #endif
 #include "fade.sh"
 #if defined(CUT)||(defined(FADE)&&!defined(IMPOSTOR))
@@ -677,7 +680,7 @@ void main(){
     vec2 uv=v_uv;
     vec3 n=normalize(v_norm),share=vec3_splat(-1.0),p=world,px=vec3_splat(0.0),py=vec3_splat(0.0);
 #if defined(CUT)||defined(FADE)
-    if(cutOut(v_uv)) discard;
+    if(cutOut(v_uv,v_tangent.w)) discard;
 #ifdef SURFACE
     if(ownHole(world,n,v_uv)) discard;
     if(dot(n,u_eyeRough.xyz-world)<0.0) n=-n;
@@ -745,7 +748,7 @@ void main(){
     vec4 along_=vec4(mul(u_normalMtx,vec4(1.0,0.0,0.0,0.0)).xyz,0.0);
     along_.w=dot(cross(n,along_.xyz),mul(u_normalMtx,vec4(0.0,0.0,1.0,0.0)).xyz)<0.0?1.0:-1.0; // Green points up in the picture, which is against v.
 #else
-    vec4 along_=v_tangent;
+    vec4 along_=vec4(v_tangent.xyz,sign(v_tangent.w)); // See paint.sh.
 #endif
     vec3 t=along_.xyz-n*dot(n,along_.xyz);
 #if !defined(GROUND)&&!defined(SIMPLE_PLANT)
@@ -882,6 +885,9 @@ void main(){
 #ifdef GROUND
         pool=max(pool,wet*smoothstep(0.6,0.95,mud)*saturate(u_env.y*2.0-1.0)); // Water stands in the marks.
 #endif
+#ifndef GROUND
+        if(u_emissive.w<0.0) pool=0.0,rough=max(rough,0.6); // Drops lie on a leaf, and no water stands there: it glints, but mirrors no cloud.
+#endif
         n=normalize(mix(n,vec3(0.0,1.0,0.0),pool));
         rough=mix(rough,0.04,pool);
         base*=1.0-0.35*pool*(1.0-metal);
@@ -900,6 +906,16 @@ void main(){
     if(dot(n,v)<0.0) n=-n; // Its far side.
 #endif
     vec3 l=normalize(u_sunPower.xyz);
+#if !defined(OVER)&&!defined(GROUND)
+#define THIN 1
+    float thin=u_graphics[1].x>0.5?saturate(-u_emissive.w):0.0;
+#ifndef IMPOSTOR // Its pictures have the sides that they show.
+    if(thin>0.0) n=facing(n,normalize(v_norm),world,v);
+#endif
+    vec3 lit_=thin>0.0&&dot(n,l)<0.0?-n:n; // The side that the sun meets, so that a leaf does not shade itself.
+#else
+#define lit_ n
+#endif
     float vis=1.0;
     vec3 sunLight=u_sunColor.rgb;
 #ifdef IMPOSTOR
@@ -908,16 +924,16 @@ void main(){
     sunLight*=0.25+0.75*min(length(far.normal.rgb*2.0-1.0),1.0);
 #endif
     float depth=dot(world-u_eyeRough.xyz,u_camForward.xyz);
-    float inside=u_graphics[1].x>0.5?u_emissive.w:0.0,through_=u_graphics[1].x>1.5?0.35:0.0;
+    float inside=u_graphics[1].x>0.5?max(u_emissive.w,0.0):0.0,through_=u_graphics[1].x>1.5?0.35:0.0;
     if(u_cascade.w>0.0 && depth<u_cascade.z){
         int c=depth<u_cascade.x?0:(depth<u_cascade.y?1:2);
         if(inside>0.0&&u_graphics[1].x>2.5) through_=exp(-thickness(world-n*0.02,l,c)*5.0);
         float turn=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))))*6.283185;
-        vis=sunShadow(world,n,l,c,turn);
+        vis=sunShadow(world,lit_,l,c,turn);
         if(u_tracks.w>0.5) sunLight*=paneLight(world,c);
         // The last tenth of a cascade goes over into the next one, and the last one into light. See cascades() in lighting.cpp.
         float over=smoothstep(0.9,1.0,depth/(c==0?u_cascade.x:(c==1?u_cascade.y:u_cascade.z)));
-        if(over>0.0) vis=mix(vis,c<2?sunShadow(world,n,l,c+1,turn):1.0,over);
+        if(over>0.0) vis=mix(vis,c<2?sunShadow(world,lit_,l,c+1,turn):1.0,over);
     }
     vis*=texture2D(s_ao,gl_FragCoord.xy*u_viewTexel.xy).a;
     if(u_clouds.x>0.0) vis*=cloudLight(l,world);
@@ -1003,6 +1019,15 @@ void main(){
     vec3 rgb=ambient+brdf(n,v,l,base,metal,rough)*sunLight*vis;
 #endif
 #if !defined(WATER)&&!defined(GLASS)&&!defined(DECAL)
+#ifdef THIN
+    if(thin>0.0){ // Less goes back than on a wall, and the rest comes out on the other side, yellower. Together never more than what came.
+        vec3 inner=pow(max(base,vec3_splat(0.0)),vec3(0.8,0.75,1.1));
+        rgb-=0.3*thin*base*(1.0-metal)*max(dot(n,l),0.0)*sunLight*vis/3.141593;
+        float against=saturate(dot(v,-l)); // Seen against the sun, some of the leaves in a pixel are lit from behind, whatever the mean normal says.
+        rgb+=thin*inner*max(max(-dot(n,l),0.0)*(0.5+0.5*against),0.55*against*against)*sunLight*vis/3.141593;
+        rgb+=0.35*thin*(max(irradiance(-n),vec3_splat(0.0))*u_env.x*inner-diffuse)*ao*texture2D(s_ao,gl_FragCoord.xy*u_viewTexel.xy).r;
+    }
+#endif
     if(inside>0.0){ // After Barre-Brisebois and Bouchard, "Approximating Translucency", 2011.
         float back_=0.25+pow(saturate(dot(v,-normalize(l+n*0.4))),4.0);
         rgb+=inside*sunLight*(base*around_(n,l)*(dot(n,l)>0.0?vis:max(vis,through_))+sqrt(base)*back_*through_*saturate(0.6-dot(n,l)))/3.141593;

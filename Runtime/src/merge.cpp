@@ -30,7 +30,7 @@ bool same(const Ground& a, const Ground& b) {
     auto kinds = x.kinds;
     for (size_t k = 0; k < kinds.size() && k < y.kinds.size(); k++)
         kinds[k].object = y.kinds[k].object;
-    return a.second == b.second && x.cells == y.cells && x.size == y.size && x.heights == y.heights && x.weights == y.weights && x.holes == y.holes && x.layers == y.layers && x.blend == y.blend &&
+    return a.second == b.second && x.cells == y.cells && x.size == y.size && x.heights == y.heights && x.weights == y.weights && x.holes == y.holes && x.layers == y.layers && x.blend == y.blend && x.cover == y.cover &&
            x.plants == y.plants && kinds == y.kinds;
 }
 template <class T> bool same(const T& a, const T& b) { return a == b; }

@@ -609,9 +609,9 @@ static void gltf() {
     for (auto [name, most] : {std::pair{"tree", 12188}, {"branch", 714}, {"grass", 2304}, {"stone", 306}})
         CHECK(readModel((assets / name).string() + ".glb#mesh0.0").size() <= size_t(most) * 3)
     const auto smooth = readModel((assets / "tree.glb#mesh0.0").string());
-    std::set<std::array<float, 12>> corners;
+    std::set<std::array<uint32_t, 13>> corners;
     for (auto& v : smooth)
-        corners.insert(std::bit_cast<std::array<float, 12>>(v));
+        corners.insert(std::bit_cast<std::array<uint32_t, 13>>(v));
     CHECK(corners.size() < smooth.size() * 2 / 3)
     for (auto name : {"beacon.gltf", "beacon.glb"}) {
         auto parts = importGltf((assets / name).string());

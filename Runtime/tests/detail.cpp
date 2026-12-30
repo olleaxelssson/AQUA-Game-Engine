@@ -2,6 +2,7 @@
 // the work drops, and prints the times. DetailTests <d3d11|vk|gl> <Runtime folder> [folder for pictures] [Forest.level]
 #include "window.hpp"
 #include <engine/animation.hpp>
+#include <engine/cover.hpp>
 constexpr uint16_t W = 1280, H = 720;
 constexpr auto now = std::chrono::steady_clock::now;
 double since(std::chrono::steady_clock::time_point begin) { return std::chrono::duration<double, std::milli>(now() - begin).count(); }
@@ -204,6 +205,96 @@ double differ(const Shot& a, const Shot& b) { // Mean difference of a channel, 0
         if (i % 4 != 3)
             sum += std::abs(a.pixels[i] - b.pixels[i]);
     return sum / (double(W) * H * 3);
+}
+// PostSettings::lively and Material::thin: ground that grows by rules, wind, feet, and light through leaves.
+void living(Lighting& light, Jobs& jobs) {
+    Target target(W / 2, H / 2);
+    std::vector<LitVertex> tuft;
+    for (int i = 0; i < 24; i++) { // Blades of four triangles.
+        const float a = float(i) * 2.4f, x = std::cos(a * 1.7f) * .2f, z = std::sin(a * 3.1f) * .2f, c = std::cos(a) * .02f, s = std::sin(a) * .02f;
+        for (auto [w0, y0, w1, y1] : {std::array{1.f, 0.f, .7f, .35f}, {.7f, .35f, 0.f, .7f}}) {
+            const LitVertex p{{x - c * w0, y0, z - s * w0}, {0, 1, 0}, 0, 0, {1, 0, 0, 1}, {150, 190, 90, 255}};
+            auto q = p, r = p, t = p;
+            q.pos = {x + c * w0, y0, z + s * w0}, r.pos = {x + c * w1, y1, z + s * w1}, t.pos = {x - c * w1, y1, z - s * w1};
+            tuft.insert(tuft.end(), {p, q, r, p, r, t});
+        }
+    }
+    light.setMesh("@tuft", tuft, false);
+    Level l;
+    l.lights.clear(), l.sun = {.3f, .8f, .5f};
+    auto ground = thing("Ground"), grass = thing("Grass");
+    ground.model = "@terrain", ground.material.color = {.2f, .15f, .1f}, ground.material.roughness = grass.material.roughness = 1, ground.material.metallic = grass.material.metallic = 0;
+    grass.model = "@tuft", grass.visible = grass.cast = false, grass.material.thin = .5f;
+    Terrain t(64, 64);
+    t.kinds = {{.object = 1, .distance = 25, .sway = .2f, .density = 5, .gather = 0}};
+    ground.terrain = std::make_shared<Terrain>(t), l.objects = {ground, grass}, l.look.lively = true, l.look.antialias = false;
+    const Camera cam{.eye = {0, 1.6f, -5}, .target = {0, .3f, 0}, .farPlane = 100};
+    Air air{.seconds = 3, .breeze = 0};
+    Stats stats;
+    auto shoot = [&](int frames = 3) {
+        light.air(air);
+        for (int i = 0; i < frames; i++)
+            stats = light.render(l, l.matrices(), cam, target.width, target.height, l.look, 0, target.buffer.idx), i + 1 < frames ? void(bgfx::frame()) : void();
+        return target.read();
+    };
+    auto off = [](const Picture& a, const Picture& b) {
+        double sum = 0;
+        for (size_t i = 0; i < a.size(); i++)
+            sum += i % 4 != 3 ? std::abs(a[i] - b[i]) : 0;
+        return sum / double(a.size()) * 4 / 3;
+    };
+    light.plantsOnCard(SIZE_MAX), light.prepare(l, jobs);
+    const auto still = shoot();
+    const auto many = light.coverStats();
+    CHECK(many.plants > 5000 && off(still, shoot()) < .01);
+    light.plantsOnCard(1); // The graphics card and the processor choose the same.
+    const double chosen = off(still, shoot(6));
+    l.look.ssao = false; // Without the depth pass, whose plants must stand in the same place.
+    const double flat = off(still, shoot());
+    l.look.ssao = true, l.look.aoStrength = 0;
+    const auto deep = shoot();
+    l.look.ssao = false;
+    const double same = off(deep, shoot());
+    l.look.ssao = true, l.look.aoStrength = 1.2f;
+    air.seconds = 4, air.carried = 9, air.breeze = 9;
+    const double blown = off(still, shoot());
+    air = {.seconds = 3, .breeze = 0};
+    CHECK(off(still, shoot()) < .3);
+    light.push({{0, 0, 0, .6f}});
+    const auto stood = shoot(2);
+    light.push({}); // They still lie, and then they do not.
+    const double lying = off(still, shoot(1));
+    for (int i = 0; i < 40; i++)
+        air.seconds += .5f, light.air(air), light.render(l, l.matrices(), cam, target.width, target.height, l.look, 0, target.buffer.idx), bgfx::frame();
+    air.seconds = 3;
+    const double after = off(still, shoot());
+    print("cover:", many.plants, "plants, card", chosen, "without depth", flat, same, "wind", blown, "feet", off(still, stood), lying, "later", after);
+    CHECK(chosen < .4 && same < .05 && blown > 1 && off(still, stood) > .15 && lying > .1 && after < .3);
+    // Less of it: those that stay are where they were, and a stroke takes the rest.
+    light.grass({.density = 40}, 0, false), shoot();
+    CHECK(std::abs(double(light.coverStats().plants) / double(many.plants) - .4) < .05);
+    light.grass({}, 0, false);
+    t.apply({.kind = Terrain::Brush::Kind::Grow, .radius = 90, .amount = -8}), t.apply({.kind = Terrain::Brush::Kind::Grow, .radius = 90, .amount = -8}), l.objects[0].terrain = std::make_shared<Terrain>(t);
+    light.prepare(l, jobs), shoot();
+    CHECK(light.coverStats().plants < many.plants / 20);
+    // A leaf before the sun: light comes through, but not through a wall behind it, and never more than white.
+    Level leaf;
+    leaf.lights.clear(), leaf.sun = {0, .25f, 1}, leaf.sunlight = 3, leaf.ambient = 0, leaf.zenith = leaf.horizon = leaf.ground = 0x000000;
+    auto card = thing("Leaf", {0, 1.2f, 0}, {1.5f, 1.5f, .01f}), wall = thing("Wall", {0, 3, 4}, {20, 14, .5f}, Body::Fixed);
+    card.model = "@box", card.material.color = {.5f, .8f, .3f}, card.material.metallic = 0, card.material.roughness = 1, card.cast = false, wall.visible = false;
+    leaf.objects = {card, wall}, leaf.look.bloom = 0, leaf.look.ssao = false;
+    light.prepare(leaf, jobs);
+    auto bright = [&](float thin, bool behind) {
+        leaf.objects[0].material.thin = thin, leaf.objects[1].visible = behind;
+        const Camera at{.eye = {0, 1.2f, -3}, .target = {0, 1.2f, 0}};
+        for (int i = 0; i < 2; i++)
+            light.render(leaf, leaf.matrices(), at, target.width, target.height, leaf.look, 0, target.buffer.idx), i ? void() : void(bgfx::frame());
+        const auto p = target.read();
+        return int(p[(size_t(H / 4) * W / 2 + W / 4) * 4 + 1]);
+    };
+    const int dark = bright(0, false), through = bright(1, false), shut = bright(1, true);
+    print("a leaf before the sun", dark, "thin", through, "with a wall behind", shut);
+    CHECK(dark < 12 && through > 60 && through < 250 && shut < 12);
 }
 struct Tests {
     fs::path runtime;
@@ -859,7 +950,7 @@ int main(int argc, char** argv) {
         {
             Lighting light(runtime / "shaders");
             Jobs jobs;
-            terrainChange(light, jobs, forest), groups(light, jobs, forest);
+            terrainChange(light, jobs, forest), groups(light, jobs, forest), living(light, jobs);
         }
         ownPictures(runtime, argv[1]);
         Tests t{.runtime = runtime, .name = argv[1], .folder = argc > 3 ? argv[3] : "", .cam = {.eye = {0, 12, -225}, .target = {0, 8, -100}, .farPlane = 900}};

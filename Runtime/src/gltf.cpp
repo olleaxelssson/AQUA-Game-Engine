@@ -205,6 +205,8 @@ Material material(const Gltf& g, const cgltf_material* m) {
         }
         if (m->alpha_mode == cgltf_alpha_mode_mask)
             out.cutout = std::clamp(m->alpha_cutoff / std::max(p.diffuse_factor[3], .001f), 0.f, 1.f);
+    } else if (m->alpha_mode == cgltf_alpha_mode_mask) {
+        out.cutout = std::clamp(m->alpha_cutoff, 0.f, 1.f);
     }
     auto part = [](float v) { return std::clamp(v, 0.f, 1.f); };
     if (m->has_clearcoat)
@@ -235,7 +237,7 @@ Matrix mirrored(Matrix m) { // Mirror Z: S * M * S with S = diag(1, 1, -1).
 std::vector<LitVertex> geometry(const cgltf_primitive& prim, const std::string& key, RigSkin* skin = nullptr) {
     if (prim.type != cgltf_primitive_type_triangles)
         throw std::runtime_error("Only triangle primitives are supported: " + key);
-    const cgltf_accessor *pos = nullptr, *nrm = nullptr, *uv = nullptr, *tan = nullptr, *joints[2]{}, *weights[2]{}; // Two sets are eight bones.
+    const cgltf_accessor *pos = nullptr, *nrm = nullptr, *uv = nullptr, *tan = nullptr, *paint = nullptr, *joints[2]{}, *weights[2]{}; // Two sets are eight bones.
     for (size_t i = 0; i < prim.attributes_count; i++) {
         auto& a = prim.attributes[i];
         if (a.type == cgltf_attribute_type_position)
@@ -246,6 +248,8 @@ std::vector<LitVertex> geometry(const cgltf_primitive& prim, const std::string& 
             uv = a.data;
         else if (a.type == cgltf_attribute_type_tangent)
             tan = a.data;
+        else if (a.type == cgltf_attribute_type_color && a.index == 0)
+            paint = a.data;
         else if (a.type == cgltf_attribute_type_joints && a.index >= 0 && a.index < 2)
             joints[a.index] = a.data;
         else if (a.type == cgltf_attribute_type_weights && a.index >= 0 && a.index < 2)
@@ -275,6 +279,12 @@ std::vector<LitVertex> geometry(const cgltf_primitive& prim, const std::string& 
         }
         if (tan)
             cgltf_accessor_read_float(tan, index, v.tangent, 4);
+        if (paint) { // Linear. Kept as the bytes of a color picture, so that dark greens have enough steps.
+            float c[4]{1, 1, 1, 1};
+            cgltf_accessor_read_float(paint, index, c, cgltf_num_components(paint->type));
+            for (size_t k = 0; k < 4; k++)
+                v.color[k] = uint8_t(std::pow(std::isfinite(c[k]) ? std::clamp(c[k], 0.f, 1.f) : 1.f, k < 3 ? 1 / 2.2f : 1.f) * 255 + .5f);
+        }
         // glTF is right-handed. The engine uses bx's left-handed space, so mirror Z.
         v.pos.z = -v.pos.z;
         v.normal.z = -v.normal.z;
@@ -332,6 +342,18 @@ std::vector<LitVertex> geometry(const cgltf_primitive& prim, const std::string& 
 }
 } // namespace
 
+bool gltfSays(const std::string& key, const std::string& what) {
+    const auto [file, part] = split(key);
+    unsigned n = 0, p = 0;
+    if (std::sscanf(part.c_str(), "mesh%u.%u", &n, &p) != 2)
+        return false;
+    const auto g = open(file);
+    if (n >= g->data->meshes_count || !g->data->meshes[n].extras.data)
+        return false;
+    std::string said = g->data->meshes[n].extras.data;
+    std::erase_if(said, [](char c) { return c == ' ' || c == '\n' || c == '\t' || c == '\r'; });
+    return said.find("\"aqua_vegetation\":\"" + what + "\"") != std::string::npos;
+}
 static RigSkin makeSkin(const std::string& key) {
     auto [file, part] = split(key);
     unsigned n = 0, p = 0;

@@ -5,6 +5,8 @@
     static constexpr const char* toolNames[] = {"Raise", "Lower", "Smooth", "Flatten", "Hole", "Fill", "Paint", "Plant", "Remove"};
     static constexpr const char* layerNames[] = {"1", "2", "3", "4"};
     Tool brushTool = Tool::Raise;
+    std::unique_ptr<Cover> coverRules; // Of the selected terrain, for the reason under the brush.
+    std::string coverSaid;
     float brushSize = 8, brushForce = .5f, brushLevel = 0;
     int brushLayer = 1, newCells = 128, hillSeed = 1;
     int brushKind = 0;
@@ -261,7 +263,19 @@
         const bool plants = tool == Tool::Plant || tool == Tool::Unplant;
         if (ui::GetIO().KeyShift && plants)
             tool = tool == Tool::Plant ? Tool::Unplant : Tool::Plant;
-        if (strokeStart && plants) {
+        const bool grows = plants && brushKind < int(t->kinds.size()) && t->kinds[size_t(brushKind)].density > 0;
+        if (grows) {
+            if (!coverRules || coverRules->terrain() != level.objects[selected].terrain)
+                coverRules = std::make_unique<Cover>(level.objects[selected].terrain);
+            const auto [part, says] = coverRules->at(brushKind, at.x, at.z);
+            coverSaid = part > .02f ? std::format("Under the brush: {:.0f} % grow", part * 100) : std::format("Under the brush: {}", coverSays[size_t(says)]);
+        }
+        if (strokeStart && grows) {
+            auto next = std::make_shared<Terrain>(*t);
+            next->apply({.kind = Terrain::Brush::Kind::Grow, .x = at.x, .z = at.z, .radius = brushSize, .amount = (tool == Tool::Plant ? 1 : -1) * approach(brushForce * 12, dt)});
+            level.objects[selected].terrain = std::move(next);
+            t = selectedTerrain();
+        } else if (strokeStart && plants) {
             if (brushKind < int(t->kinds.size())) {
                 auto next = std::make_shared<Terrain>(*t);
                 if (tool == Tool::Plant)
@@ -469,7 +483,51 @@
             changed();
             ui::SetItemTooltip("%s", help);
         };
-        row("##spacing", kind.spacing, .1f, 100, "Space between  %.1f m", "The shortest distance between two of these plants. It applies to new ones.");
+        bool covers = kind.density > 0;
+        if (tick("Covers the ground by rules", &covers)) {
+            kind.density = covers ? 4.f : 0.f, kind.distance = covers ? std::min(kind.distance, 60.f) : kind.distance;
+            attempt([&] {
+                editTerrain([&](Terrain& next) {
+                    next.clear(brushKind, 0, 0, next.size);
+                    next.kinds[size_t(brushKind)] = kind;
+                });
+            });
+            return;
+        }
+        check.mark("plant covers");
+        ui::SetItemTooltip("For grass, ferns and reeds: it grows by itself where the rules below permit, around the camera. The level keeps only the rules.\nPlant and Remove then give more or less of it. This takes away the copies that you planted.");
+        auto exact = [&](const char* id, float& v, float low, float high, const char* format, const char* help) {
+            if (slider(id, &v, low, high, format, ImGuiSliderFlags_AlwaysClamp))
+                store();
+            changed();
+            ui::SetItemTooltip("%s", help);
+        };
+        if (covers) {
+            row("##density", kind.density, .01f, 40, "Plants  %.2f per square meter", "Where nothing holds it back");
+            exact("##gather", kind.gather, 0, 1, "Grows in groups  %.2f", "0: everywhere. 1: nothing between the groups.");
+            row("##clump", kind.clump, .1f, 1000, "Size of a group  %.1f m", "");
+            exact("##shade", kind.shade, -1, 1, "Sun or shade  %.2f", "-1: only in the open. 0: everywhere. 1: only under the trees of this terrain that have a crown, see Shade of the crown.");
+            field("On layers");
+            if (ui::DragFloat4("##layers", kind.layers.data(), .01f, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp))
+                store();
+            changed();
+            ui::SetItemTooltip("How well it grows on each of the four layers, 0 to 1");
+            field("Heights");
+            if (ui::DragFloatRange2("##heights", &kind.lowest, &kind.highest, .05f, -4000, 4000, "%.2f m", "to %.2f m", ImGuiSliderFlags_AlwaysClamp))
+                store();
+            changed();
+            ui::SetItemTooltip("Of the ground. For reeds: from a little below the water to a little above it.");
+            field("Other places");
+            int seed = int(kind.seed);
+            if (ui::DragInt("##seed", &seed, .2f, 0, 1000000, "%d", ImGuiSliderFlags_AlwaysClamp))
+                kind.seed = uint32_t(seed), store();
+            changed();
+            if (!coverSaid.empty())
+                hint(coverSaid);
+        } else {
+            row("##spacing", kind.spacing, .1f, 100, "Space between  %.1f m", "The shortest distance between two of these plants. It applies to new ones.");
+            exact("##canopy", kind.canopy, 0, 30, kind.canopy > 0 ? "Shade of the crown  %.1f m" : "Its crown gives no shade", "How far the crown reaches, for a plant of size 1. What covers the ground by rules grows more or less there.");
+        }
         field("Size");
         if (ui::DragFloatRange2("##sizes", &kind.smallest, &kind.largest, .01f, .05f, 20, "%.2f", "to %.2f", ImGuiSliderFlags_AlwaysClamp))
             store();
@@ -488,6 +546,13 @@
             store();
         changed();
         ui::SetItemTooltip("Radius of the part that stops players and objects, for a plant of size 1. It is as high as the plant. 0: they go through.");
+        if (covers) {
+            if (ui::Button("Forget the brush"))
+                attempt([&] { editTerrain([&](Terrain& next) { next.cover = {}; }); });
+            check.mark("forget cover");
+            ui::SetItemTooltip("Everything that covers the ground grows as its rules say again");
+            return;
+        }
         if (ui::Button("Fill terrain"))
             attempt([&] { editTerrain([&](Terrain& next) { next.plant(brushKind, 0, 0, next.size, 2, plantSeed++); }); });
         check.mark("fill plants");

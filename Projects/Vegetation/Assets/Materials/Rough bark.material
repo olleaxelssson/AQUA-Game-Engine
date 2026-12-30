@@ -1,0 +1,6 @@
+MATERIAL3
+"../Textures/pine-bark-color.jpg" 1 1 1 0 1 "../Textures/pine-bark-surface.jpg" "../Textures/pine-bark-normal.png" "" "" 0 0 0 1 1 2 shades 0.349999994 soak 0.699999988
+ASSETS 3
+"../Textures/pine-bark-color.jpg" a43f751e89abfbb06b6f06159491af31
+"../Textures/pine-bark-normal.png" a0911fdc62a1dd399d094d8f15a1a3db
+"../Textures/pine-bark-surface.jpg" ade9fd0a626c232c4f4681657d56327a

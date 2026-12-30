@@ -14,7 +14,7 @@ std::vector<uint8_t> compress(const Image& image, double* error = nullptr);
 std::vector<uint8_t> compressTwo(const Image& image);
 // What a picture is for, which decides how its smaller sizes are made. Plain: the mean of the bytes, right for roughness and other numbers.
 // Color: the mean of the light, as a checker of black and white looks from afar. Cut: the same without what is see-through.
-enum class Role : char { Plain = 0, Color = 'c', Cut = 'a' };
+enum class Role : char { Plain = 0, Color = 'c', Cut = 'a', Leaf = 'l' }; // Leaf: as Cut, and as much of it is there in each size, see PostSettings::lively.
 Image mipmaps(Image image, Role role = Role::Plain); // Followed by all smaller sizes, each half of the one before, as bgfx expects them.
 // A key can end with its role, so that one file can be both a color and numbers. Keys of files never have a new line.
 std::string withRole(const std::string& key, Role role); // Those of pictures made in code stay.

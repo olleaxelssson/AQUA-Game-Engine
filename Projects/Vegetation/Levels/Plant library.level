@@ -1,0 +1,184 @@
+LEVEL9 35 -0.600000024 0.75 -0.600000024 4 60 1 0 0.899999976 0.239215687 0.427450985 0.709803939 0.725490212 0.80392158 0.90196079 0.290196091 0.270588249 0.250980407 ""
+"Ground" "@terrain" "" 0 0 0 0 0 0 1 1 1 1 1 1 0 0.949999988 1 1 0.600000024 0.200000003 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"beech" "../Assets/Models/beech.glb#mesh0.0" "../Assets/Textures/beech-bark-color.jpg" -22 0 0 0 0 0 1 1 1 1 1 1 0 1 0 1 0.600000024 0.200000003 1 1 -1 "../Assets/Textures/beech-bark-surface.jpg" "../Assets/Textures/beech-bark-normal.png" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Leaves" "../Assets/Models/beech.glb#mesh1.0" "../Assets/Textures/leaves-color.png" 0 0 0 0 0 0 1 1 1 1 1 1 0 1 0 1 0.600000024 0.200000003 1 1 1 "../Assets/Textures/leaves-surface.jpg" "../Assets/Textures/leaves-normal.png" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"birch" "../Assets/Models/birch.glb#mesh0.0" "../Assets/Textures/beech-bark-color.jpg" -15 0 0 0 0 0 1 1 1 1 1 1 0 1 0 1 0.600000024 0.200000003 1 1 -1 "../Assets/Textures/beech-bark-surface.jpg" "../Assets/Textures/beech-bark-normal.png" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Leaves" "../Assets/Models/birch.glb#mesh1.0" "../Assets/Textures/leaves-color.png" 0 0 0 0 0 0 1 1 1 1 1 1 0 1 0 1 0.600000024 0.200000003 1 1 3 "../Assets/Textures/leaves-surface.jpg" "../Assets/Textures/leaves-normal.png" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"oak" "../Assets/Models/oak.glb#mesh0.0" "../Assets/Textures/pine-bark-color.jpg" -7 0 0 0 0 0 1 1 1 1 1 1 0 1 0 1 0.600000024 0.200000003 1 1 -1 "../Assets/Textures/pine-bark-surface.jpg" "../Assets/Textures/pine-bark-normal.png" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Leaves" "../Assets/Models/oak.glb#mesh1.0" "../Assets/Textures/leaves-color.png" 0 0 0 0 0 0 1 1 1 1 1 1 0 1 0 1 0.600000024 0.200000003 1 1 5 "../Assets/Textures/leaves-surface.jpg" "../Assets/Textures/leaves-normal.png" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"spruce" "../Assets/Models/spruce.glb#mesh0.0" "../Assets/Textures/pine-bark-color.jpg" 1.25 0 0 0 0 0 1 1 1 1 1 1 0 1 0 1 0.600000024 0.200000003 1 1 -1 "../Assets/Textures/pine-bark-surface.jpg" "../Assets/Textures/pine-bark-normal.png" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Leaves" "../Assets/Models/spruce.glb#mesh1.0" "../Assets/Textures/needles-color.png" 0 0 0 0 0 0 1 1 1 1 1 1 0 1 0 1 0.600000024 0.200000003 1 1 7 "../Assets/Textures/needles-surface.jpg" "../Assets/Textures/needles-normal.png" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"palm" "../Assets/Models/palm.glb#mesh0.0" "../Assets/Textures/pine-bark-color.jpg" 7.5 0 0 0 0 0 1 1 1 1 1 1 0 1 0 1 0.600000024 0.200000003 1 1 -1 "../Assets/Textures/pine-bark-surface.jpg" "../Assets/Textures/pine-bark-normal.png" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Leaves" "../Assets/Models/palm.glb#mesh1.0" "../Assets/Textures/blade-color.png" 0 0 0 0 0 0 1 1 1 1 1 1 0 0.449999988 0 1 0.600000024 0.200000003 1 1 9 "" "../Assets/Textures/blade-normal.png" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"leaning palm" "../Assets/Models/leaning palm.glb#mesh0.0" "../Assets/Textures/pine-bark-color.jpg" 13.5 0 0 0 0 0 1 1 1 1 1 1 0 1 0 1 0.600000024 0.200000003 1 1 -1 "../Assets/Textures/pine-bark-surface.jpg" "../Assets/Textures/pine-bark-normal.png" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Leaves" "../Assets/Models/leaning palm.glb#mesh1.0" "../Assets/Textures/blade-color.png" 0 0 0 0 0 0 1 1 1 1 1 1 0 0.449999988 0 1 0.600000024 0.200000003 1 1 11 "" "../Assets/Textures/blade-normal.png" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"young spruce" "../Assets/Models/young spruce.glb#mesh0.0" "../Assets/Textures/pine-bark-color.jpg" 18 0 0 0 0 0 1 1 1 1 1 1 0 1 0 1 0.600000024 0.200000003 1 1 -1 "../Assets/Textures/pine-bark-surface.jpg" "../Assets/Textures/pine-bark-normal.png" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Leaves" "../Assets/Models/young spruce.glb#mesh1.0" "../Assets/Textures/needles-color.png" 0 0 0 0 0 0 1 1 1 1 1 1 0 1 0 1 0.600000024 0.200000003 1 1 13 "../Assets/Textures/needles-surface.jpg" "../Assets/Textures/needles-normal.png" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"sapling" "../Assets/Models/sapling.glb#mesh0.0" "../Assets/Textures/beech-bark-color.jpg" 20.7000008 0 0 0 0 0 1 1 1 1 1 1 0 1 0 1 0.600000024 0.200000003 1 1 -1 "../Assets/Textures/beech-bark-surface.jpg" "../Assets/Textures/beech-bark-normal.png" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Leaves" "../Assets/Models/sapling.glb#mesh1.0" "../Assets/Textures/leaves-color.png" 0 0 0 0 0 0 1 1 1 1 1 1 0 1 0 1 0.600000024 0.200000003 1 1 15 "../Assets/Textures/leaves-surface.jpg" "../Assets/Textures/leaves-normal.png" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"young palm" "../Assets/Models/young palm.glb#mesh0.0" "../Assets/Textures/pine-bark-color.jpg" -6.5 0 -12 0 0 0 1 1 1 1 1 1 0 1 0 1 0.600000024 0.200000003 1 1 -1 "../Assets/Textures/pine-bark-surface.jpg" "../Assets/Textures/pine-bark-normal.png" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Leaves" "../Assets/Models/young palm.glb#mesh1.0" "../Assets/Textures/blade-color.png" 0 0 0 0 0 0 1 1 1 1 1 1 0 0.449999988 0 1 0.600000024 0.200000003 1 1 17 "" "../Assets/Textures/blade-normal.png" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"shrub" "../Assets/Models/shrub.glb#mesh0.0" "../Assets/Textures/beech-bark-color.jpg" -4 0 -12 0 0 0 1 1 1 1 1 1 0 1 0 1 0.600000024 0.200000003 1 1 -1 "../Assets/Textures/beech-bark-surface.jpg" "../Assets/Textures/beech-bark-normal.png" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Leaves" "../Assets/Models/shrub.glb#mesh1.0" "../Assets/Textures/leaves-color.png" 0 0 0 0 0 0 1 1 1 1 1 1 0 1 0 1 0.600000024 0.200000003 1 1 19 "../Assets/Textures/leaves-surface.jpg" "../Assets/Textures/leaves-normal.png" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"low shrub" "../Assets/Models/low shrub.glb#mesh0.0" "../Assets/Textures/beech-bark-color.jpg" -2.3499999 0 -12 0 0 0 1 1 1 1 1 1 0 1 0 1 0.600000024 0.200000003 1 1 -1 "../Assets/Textures/beech-bark-surface.jpg" "../Assets/Textures/beech-bark-normal.png" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Leaves" "../Assets/Models/low shrub.glb#mesh1.0" "../Assets/Textures/leaves-color.png" 0 0 0 0 0 0 1 1 1 1 1 1 0 1 0 1 0.600000024 0.200000003 1 1 21 "../Assets/Textures/leaves-surface.jpg" "../Assets/Textures/leaves-normal.png" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"fern" "../Assets/Models/fern.glb#mesh0.0" "../Assets/Textures/fern-color.png" -0.849999905 0 -12 0 0 0 1 1 1 1 1 1 0 1 0 1 0.600000024 0.200000003 1 1 -1 "../Assets/Textures/fern-surface.jpg" "../Assets/Textures/fern-normal.png" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"small fern" "../Assets/Models/small fern.glb#mesh0.0" "../Assets/Textures/fern-color.png" 0.600000143 0 -12 0 0 0 1 1 1 1 1 1 0 1 0 1 0.600000024 0.200000003 1 1 -1 "../Assets/Textures/fern-surface.jpg" "../Assets/Textures/fern-normal.png" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"log" "../Assets/Models/log.glb#mesh0.0" "../Assets/Textures/beech-bark-color.jpg" 3.10000014 0 -12 0 0 0 1 1 1 1 1 1 0 1 0 1 0.600000024 0.200000003 1 1 -1 "../Assets/Textures/beech-bark-surface.jpg" "../Assets/Textures/beech-bark-normal.png" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"sticks" "../Assets/Models/sticks.glb#mesh0.0" "../Assets/Textures/beech-bark-color.jpg" 5.69999981 0 -12 0 0 0 1 1 1 1 1 1 0 1 0 1 0.600000024 0.200000003 1 1 -1 "../Assets/Textures/beech-bark-surface.jpg" "../Assets/Textures/beech-bark-normal.png" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"litter" "../Assets/Models/litter.glb#mesh0.0" "../Assets/Textures/blade-color.png" 7.19999981 0 -12 0 0 0 1 1 1 1 1 1 0 0.850000024 0 1 0.600000024 0.200000003 1 1 -1 "" "../Assets/Textures/blade-normal.png" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"meadow grass" "../Assets/Models/meadow grass.glb#mesh0.0" "../Assets/Textures/blade-color.png" -2.4749999 0 -18 0 0 0 1 1 1 1 1 1 0 0.620000005 0 1 0.600000024 0.200000003 1 1 -1 "" "../Assets/Textures/blade-normal.png" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"arching grass" "../Assets/Models/arching grass.glb#mesh0.0" "../Assets/Textures/blade-color.png" -1.42499995 0 -18 0 0 0 1 1 1 1 1 1 0 0.620000005 0 1 0.600000024 0.200000003 1 1 -1 "" "../Assets/Textures/blade-normal.png" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"clover grass" "../Assets/Models/clover grass.glb#mesh0.0" "../Assets/Textures/blade-color.png" -0.375 0 -18 0 0 0 1 1 1 1 1 1 0 0.620000005 0 1 0.600000024 0.200000003 1 1 -1 "" "../Assets/Textures/blade-normal.png" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"verge grass" "../Assets/Models/verge grass.glb#mesh0.0" "../Assets/Textures/blade-color.png" 0.674999952 0 -18 0 0 0 1 1 1 1 1 1 0 0.620000005 0 1 0.600000024 0.200000003 1 1 -1 "" "../Assets/Textures/blade-normal.png" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"wet grass" "../Assets/Models/wet grass.glb#mesh0.0" "../Assets/Textures/blade-color.png" 1.7249999 0 -18 0 0 0 1 1 1 1 1 1 0 0.620000005 0 1 0.600000024 0.200000003 1 1 -1 "" "../Assets/Textures/blade-normal.png" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"reed" "../Assets/Models/reed.glb#mesh0.0" "../Assets/Textures/blade-color.png" 2.7750001 0 -18 0 0 0 1 1 1 1 1 1 0 0.620000005 0 1 0.600000024 0.200000003 1 1 -1 "" "../Assets/Textures/blade-normal.png" "" "" 0 0 0 1 1 "" "" 0 65535 0
+"Player start" "" "" 0 0.100000001 -24 0 0 0 1 1 1 1 1 1 0.100000001 0.449999988 0 1 0.600000024 0.200000003 1 1 -1 "" "" "" "" 0 0 0 1 1 "" "" 0 65535 0
+ASSETS 39
+"../Assets/Models/arching grass.glb" a6622cf5bd40663b03f3d2deee8c977e
+"../Assets/Models/beech.glb" 57eef9980e2a7422dd7eda6beddb5e74
+"../Assets/Models/birch.glb" 5c2c6acf5d11c605daefcb6b2456b077
+"../Assets/Models/clover grass.glb" 1a97a78342a0cda6da36bb3dc091c2fd
+"../Assets/Models/fern.glb" bf975722205909eb1b63105410851684
+"../Assets/Models/leaning palm.glb" 95b9e6aed0355da70ecd83d66ef70f25
+"../Assets/Models/litter.glb" 58a8b38388142fb8b9193d3878a854b7
+"../Assets/Models/log.glb" a90cebd9e0914fc92aa3af49a2ef289e
+"../Assets/Models/low shrub.glb" e2d50d9db3b1e1e86d8aeaf4b7ea5843
+"../Assets/Models/meadow grass.glb" bdb36771424fa1ed85cdd3b618cb8dd2
+"../Assets/Models/oak.glb" ac026910bb4305b483a78ddc7583e886
+"../Assets/Models/palm.glb" e7b4642f0ebbc60dfec2a93e743352d2
+"../Assets/Models/reed.glb" e4c1e30e0fc555f1680c6753ed36c958
+"../Assets/Models/sapling.glb" 53e215a370323345b0aea899fe490bd3
+"../Assets/Models/shrub.glb" c1fb834ade7d8f07da2b881dad48c56a
+"../Assets/Models/small fern.glb" 0f79e30d7deebb157a5cfb547859709f
+"../Assets/Models/spruce.glb" d9257506138f0d32629784e2f8de7f6c
+"../Assets/Models/sticks.glb" 23c9bb287f4a59b0477eef837a0d9436
+"../Assets/Models/verge grass.glb" c549b27de070ad215fc3ccda743cf825
+"../Assets/Models/wet grass.glb" 1169a3df1345fc37df81be49d2581bb5
+"../Assets/Models/young palm.glb" 10a6b81209361e49fc53c6876b80d294
+"../Assets/Models/young spruce.glb" 3ce98192ae180bbea05f6ce67bafd34a
+"../Assets/Textures/beech-bark-color.jpg" 4a11db5dc31c637ca46ee105e75d3356
+"../Assets/Textures/beech-bark-normal.png" 1ed66133943e18488f0e8fc759964c42
+"../Assets/Textures/beech-bark-surface.jpg" db52bd5c2d647979db1812e4ba1d2e10
+"../Assets/Textures/blade-color.png" ebc15d2b93a4f5790efe051ade3e8fca
+"../Assets/Textures/blade-normal.png" c07ca6e1842f3c6ae6e32258a467b05e
+"../Assets/Textures/fern-color.png" 310c6a8b6ff4420119b6e64889760e11
+"../Assets/Textures/fern-normal.png" c2d6dd79383b1f524c1eaca56ff1cf5e
+"../Assets/Textures/fern-surface.jpg" e8f1d41f057f8b421b62d5a912830267
+"../Assets/Textures/leaves-color.png" 087c43581d1b9b5a0935b0a016c047e4
+"../Assets/Textures/leaves-normal.png" 079894350ef291b7e4e854cd64709035
+"../Assets/Textures/leaves-surface.jpg" 51b668db2ebcbdffa47f10b9c612cb82
+"../Assets/Textures/needles-color.png" 5eb3096b90f978602f6cbcc8744ba53e
+"../Assets/Textures/needles-normal.png" ca534b9046dc661366ee7585ac4b70f1
+"../Assets/Textures/needles-surface.jpg" 929df53281582d2912e059a9a1802fb6
+"../Assets/Textures/pine-bark-color.jpg" a43f751e89abfbb06b6f06159491af31
+"../Assets/Textures/pine-bark-normal.png" a0911fdc62a1dd399d094d8f15a1a3db
+"../Assets/Textures/pine-bark-surface.jpg" ade9fd0a626c232c4f4681657d56327a
+LOOK 1 0.0599999987 1.20000005 1 1 0.600000024 1.20000005 0 0 30 0
+TERRAIN 1
+0 32 64 0.319999993 0.319999993 0.319999993 "" 4 0.319999993 0.319999993 0.319999993 "" 4 0.319999993 0.319999993 0.319999993 "" 4 0.319999993 0.319999993 0.319999993 "" 4
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+MOTION 1 0
+NATURAL 32
+EXACT 1 1
+LIVELY 1
+SURFACES 34
+0 1 soak 0.449999988
+1 2 shades 0.349999994 soak 0.699999988
+2 4 thin 0.600000024 shades 0.349999994 cutout 0.5 soak 0.150000006
+3 2 shades 0.349999994 soak 0.699999988
+4 4 thin 0.600000024 shades 0.349999994 cutout 0.5 soak 0.150000006
+5 2 shades 0.349999994 soak 0.699999988
+6 4 thin 0.600000024 shades 0.349999994 cutout 0.5 soak 0.150000006
+7 2 shades 0.349999994 soak 0.699999988
+8 4 thin 0.400000006 shades 0.349999994 cutout 0.5 soak 0.150000006
+9 2 shades 0.349999994 soak 0.699999988
+10 3 thin 0.400000006 shades 0.349999994 soak 0.100000001
+11 2 shades 0.349999994 soak 0.699999988
+12 3 thin 0.400000006 shades 0.349999994 soak 0.100000001
+13 2 shades 0.349999994 soak 0.699999988
+14 4 thin 0.400000006 shades 0.349999994 cutout 0.5 soak 0.150000006
+15 2 shades 0.349999994 soak 0.699999988
+16 4 thin 0.600000024 shades 0.349999994 cutout 0.5 soak 0.150000006
+17 2 shades 0.349999994 soak 0.699999988
+18 3 thin 0.400000006 shades 0.349999994 soak 0.100000001
+19 2 shades 0.349999994 soak 0.699999988
+20 4 thin 0.600000024 shades 0.349999994 cutout 0.5 soak 0.150000006
+21 2 shades 0.349999994 soak 0.699999988
+22 4 thin 0.600000024 shades 0.349999994 cutout 0.5 soak 0.150000006
+23 4 thin 0.600000024 shades 0.349999994 cutout 0.5 soak 0.150000006
+24 4 thin 0.600000024 shades 0.349999994 cutout 0.5 soak 0.150000006
+25 2 shades 0.349999994 soak 0.800000012
+26 2 shades 0.349999994 soak 0.800000012
+27 3 thin 0.100000001 shades 0.349999994 soak 0.5
+28 3 thin 0.649999976 shades 0.349999994 soak 0.150000006
+29 3 thin 0.649999976 shades 0.349999994 soak 0.150000006
+30 3 thin 0.649999976 shades 0.349999994 soak 0.150000006
+31 3 thin 0.649999976 shades 0.349999994 soak 0.150000006
+32 3 thin 0.649999976 shades 0.349999994 soak 0.150000006
+33 3 thin 0.649999976 shades 0.349999994 soak 0.150000006
