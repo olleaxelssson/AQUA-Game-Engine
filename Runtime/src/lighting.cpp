@@ -785,7 +785,7 @@ struct Lighting::Data : Kept {
     };
     using Batches = std::map<Look, std::vector<Instance>>;
     // --- Plants of large fields: the graphics card tests each one, and picks how to draw it. See pickOnCard and cs_plants.sc.
-    static constexpr size_t mostLists = 256, mostPieces = 16, mostPicked = 1'000'000;
+    static constexpr size_t mostLists = 384, mostPieces = 16, mostPicked = 1'000'000;
     struct List { // The copies of one draw.
         int target; // 0: the view. 1 to 3: the shadow maps of the sun.
         Look look;
@@ -997,7 +997,7 @@ struct Lighting::Data : Kept {
         size_t twice = 0, testable = 0;
         float lowest = INFINITY; // Below this there is nothing that a shadow can fall on.
     };
-    static constexpr size_t partOf = 2048; // Objects. Under some 0.1 ms of work, other threads do not help.
+    static constexpr size_t partOf = 512; // Objects, some 0.25 ms. Under some 0.1 ms of work, other threads do not help.
     std::vector<size_t> ownCasters; // Terrain, roads and meshes that move: each on its own.
     // Shadow maps of lights beside the sun, and the view from above that keeps rain out of buildings: squares in one atlas.
     static constexpr int lampSide = 4, lampMaps = lampSide * lampSide;
@@ -2013,9 +2013,18 @@ struct Lighting::Data : Kept {
                     count(bounds.at(level.objects[i].model), vertices(level.objects[i].model, 0));
             }
         if (hiding && testable >= worthAll) {
+            std::vector<std::pair<size_t, const std::vector<LitVertex>*>> seenGrounds;
             for (auto& [i, ground] : grounds)
                 if (visible[i])
-                    placeGround(*level.objects[i].terrain, ground.under, poses[i], cam);
+                    seenGrounds.emplace_back(i, &ground.under);
+            std::vector<std::vector<uint32_t>> found(seenGrounds.size());
+            eachAtOnce(found.size(), [&](size_t k) {
+                auto& [i, under] = seenGrounds[k];
+                found[k] = hidingGround(*level.objects[i].terrain, *under, poses[i], cam, cameraVP);
+            });
+            for (size_t k = 0; k < found.size(); k++)
+                for (auto at : found[k])
+                    occlusion.add({&(*seenGrounds[k].second)[at], 3}, poses[seenGrounds[k].first]);
             placeWalls(level, poses, walls);
         }
         for (auto& [i, ground] : grounds)
@@ -2112,9 +2121,12 @@ struct Lighting::Data : Kept {
             }
         }
         shown = visible;
+        PlantKinds plants;
+        for (size_t i = 0; i < poses.size() && !grounds.empty(); i++)
+            plants.parents.push_back(level.objects[i].visible ? level.objects[i].parent : -1);
         for (auto& [i, ground] : grounds)
             if (visible[i] && !ground.roots.empty())
-                gatherPlants(level, poses, i, ground, lowest, vec(cam.eye), camera, suns, receivers, choose, pickShadow, sharpest, {perMeter, float(height), cam.nearPlane, texel[0], texel[1], texel[2]}, far);
+                gatherPlants(level, poses, plants, i, ground, lowest, vec(cam.eye), camera, suns, receivers, choose, pickShadow, sharpest, {perMeter, float(height), cam.nearPlane, texel[0], texel[1], texel[2]}, far);
         return wanted < SIZE_MAX ? std::optional(wanted.load()) : std::nullopt;
     }
     static Look lookOf(const Choice& c, const Material& m) { return {c.model, c.level, c.flat, &m, !c.flat && c.fade != 0 && m.graph.empty()}; }
@@ -2152,7 +2164,9 @@ struct Lighting::Data : Kept {
         }
         return true;
     }
-    void placeGround(const Terrain& t, const std::vector<LitVertex>& under, const Matrix& pose, const Camera& cam) {
+    // Which triangles of a ground can hide something, by their first corner.
+    static std::vector<uint32_t> hidingGround(const Terrain& t, const std::vector<LitVertex>& under, const Matrix& pose, const Camera& cam, const Matrix& cameraVP) {
+        std::vector<uint32_t> found;
         Matrix inverse;
         bx::mtxInverse(inverse.m, pose.m);
         auto eye = bx::mul(vec(cam.eye), inverse.m);
@@ -2160,7 +2174,7 @@ struct Lighting::Data : Kept {
         const float clear = 4 * cam.nearPlane * largestScale(inverse);
         const float half = t.size / 2, out = std::max(std::abs(eye.x), std::abs(eye.z)) - half;
         if (std::abs(out) < clear || (out < 0 && eye.y <= t.height(eye.x, eye.z) + clear))
-            return;
+            return found;
         // From beside the field, only what one sees through a place over its edge is behind it.
         auto overEdge = [&](const LitVertex* v) {
             for (int axis : {0, 2}) {
@@ -2185,11 +2199,26 @@ struct Lighting::Data : Kept {
             }
             return true;
         };
+        Matrix toPicture;
+        bx::mtxMul(toPicture.m, pose.m, cameraVP.m);
+        auto unseen = [&](const LitVertex* v) { // All of it is past one edge of the picture. Most of a large ground is.
+            bool left = true, right = true, below = true, above = true;
+            for (int k = 0; k < 3; k++) {
+                auto& p = v[k].pos;
+                auto* m = toPicture.m;
+                const float x = p.x * m[0] + p.y * m[4] + p.z * m[8] + m[12], y = p.x * m[1] + p.y * m[5] + p.z * m[9] + m[13], w = (p.x * m[3] + p.y * m[7] + p.z * m[11] + m[15]) * 1.001f;
+                left &= x < -w, right &= x > w, below &= y < -w, above &= y > w;
+            }
+            return left || right || below || above;
+        };
         for (size_t i = 0; i < under.size(); i += 3) { // Without the slopes that face away: the others are in front of them.
+            if (unseen(&under[i]))
+                continue;
             auto &a = under[i].pos, &b = under[i + 1].pos, &c = under[i + 2].pos;
             if (dot(cross(b - a, c - a), Vec3{eye.x, eye.y, eye.z} - a) > 0 && (out < 0 || overEdge(&under[i])))
-                occlusion.add({&under[i], 3}, pose);
+                found.push_back(uint32_t(i));
         }
+        return found;
     }
     void placeWalls(const Level& level, std::span<const Matrix> poses, std::vector<Wall>& walls) {
         ENGINE_PROFILE("Occlusion");
@@ -2259,7 +2288,8 @@ struct Lighting::Data : Kept {
                     const std::vector<PlantSquare>& squares, bx::Vec3 eye, const Sides& camera, const Sides (&suns)[3], const Receivers (&receivers)[3], auto& choose, const Lens& lens) {
         auto& kinds = ground.shown->kinds;
         auto newLists = cardLists;
-        auto newJobs = cardJobs;
+        const size_t jobs = cardJobs.size(); // These grow in place, as a copy of them for each field takes longer than the rest.
+        auto tooMuch = [&] { cardJobs.erase(cardJobs.begin() + ptrdiff_t(jobs), cardJobs.end()); return false; };
         size_t picks = 0;
         auto listOf = [&](int target, const Look& look) {
             const auto at = size_t(std::ranges::find_if(newLists, [&](auto& l) { return l.target == target && !(l.look < look) && !(look < l.look); }) - newLists.begin());
@@ -2339,7 +2369,7 @@ struct Lighting::Data : Kept {
                             job.numbers[4 * (96 + 11 * (pieces - 1)) + 1] = to;
                         } else {
                             if (pieces == mostPieces)
-                                return false;
+                                return tooMuch();
                             const size_t row = 96 + 11 * pieces++;
                             const auto [mainAt, mainBy] = line(a.main, b.main);
                             const auto [otherAt, otherBy] = line(a.other, b.other);
@@ -2383,7 +2413,7 @@ struct Lighting::Data : Kept {
                     for (size_t i = 0; i < 4; i++)
                         set(job, 9 + i, p.matrix.m[4 * i], p.matrix.m[4 * i + 1], p.matrix.m[4 * i + 2]);
                     set(job, 13, o.material.color.r, o.material.color.g, o.material.color.b);
-                    newJobs.push_back(std::move(job));
+                    cardJobs.push_back(std::move(job));
                     for (auto& s : squares)
                         picks += part < 0 ? 0 : ground.squares[s.index].kinds[k];
                 }
@@ -2393,36 +2423,51 @@ struct Lighting::Data : Kept {
         for (auto& l : newLists)
             room += l.room;
         if (newLists.size() > mostLists || room > mostPicked)
-            return false;
-        cardLists = std::move(newLists), cardJobs = std::move(newJobs), cardPicks += picks;
+            return tooMuch();
+        cardLists = std::move(newLists), cardPicks += picks;
         return true;
     }
-    void gatherPlants(const Level& level, std::span<const Matrix> poses, size_t terrain, auto& ground, float lowest, bx::Vec3 eye, const Sides& camera,
+    // The parts of the plants of this picture. The grounds of a large level share them.
+    struct PlantKinds {
+        struct Kind {
+            std::vector<PlantPart> parts;
+            float reach = 0;
+        };
+        std::vector<int> parents; // Of what shows.
+        std::vector<uint8_t> inside;
+        std::set<const Material*, ByLook> materials;
+        std::map<size_t, Kind> kinds; // By the first object.
+    };
+    void gatherPlants(const Level& level, std::span<const Matrix> poses, PlantKinds& plants, size_t terrain, auto& ground, float lowest, bx::Vec3 eye, const Sides& camera,
                       const Sides (&suns)[3], const Receivers (&receivers)[3], auto& choose, auto& pickShadow, auto& sharpest, const Lens& lens, bool far) {
         using Part = PlantPart;
         auto& kinds = level.objects[terrain].terrain->kinds;
-        std::set<const Material*, ByLook> materials;
         std::vector<std::vector<Part>> parts(kinds.size());
         std::vector<float> reach(kinds.size());
         float farthest = 0, widest = 0;
         for (size_t k = 0; k < kinds.size(); k++) {
             auto root = size_t(kinds[k].object);
-            std::vector<bool> inside(poses.size());
-            for (size_t i = root; i < poses.size(); i++) {
+            auto [known, fresh] = plants.kinds.try_emplace(root);
+            for (size_t i = root; fresh && i < poses.size(); i++) {
+                auto& inside = plants.inside;
+                inside.resize(poses.size());
+                inside[i] = i == root || (plants.parents[i] >= int(root) && inside[size_t(plants.parents[i])]); // A hidden root still has plants.
+                if (!inside[i])
+                    continue;
                 auto& o = level.objects[i];
-                inside[i] = i == root || (o.parent >= 0 && inside[o.parent] && o.visible); // A hidden root still has plants.
-                auto s = inside[i] && !o.terrain ? shapes.find(o.model) : shapes.end();
+                auto s = !o.terrain ? shapes.find(o.model) : shapes.end();
                 if (s == shapes.end())
                     continue;
-                Part p{i, &s->first, &s->second, poses[i], *materials.insert(&o.material).first};
+                Part p{i, &s->first, &s->second, poses[i], *plants.materials.insert(&o.material).first};
                 for (int c = 0; c < 3; c++)
                     p.matrix.m[12 + c] -= poses[root].m[12 + c];
                 auto& c = bounds.at(o.model).center;
                 p.center = bx::mul(bx::Vec3{c[0], c[1], c[2]}, p.matrix.m);
                 p.scale = largestScale(p.matrix), p.radius = p.scale * s->second.radius;
-                reach[k] = std::max(reach[k], (bx::length(p.center) + p.radius));
-                parts[k].push_back(std::move(p));
+                known->second.reach = std::max(known->second.reach, (bx::length(p.center) + p.radius));
+                known->second.parts.push_back(std::move(p));
             }
+            parts[k] = known->second.parts, reach[k] = known->second.reach;
             farthest = std::max(farthest, kinds[k].distance);
             widest = std::max(widest, reach[k] * kinds[k].largest);
         }

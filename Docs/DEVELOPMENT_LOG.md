@@ -3,6 +3,14 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2026-12-30 (195) — Twice the frames on a large map, and clouds that do not jump
+
+- **Plants on the graphics card:** a level can have 384 different draws of plants, not 256 (`mostLists`, `cs_plants.sc`, `cs_orders.sc`). Saint-Barthelemy has 281, so the processor did all its plants in one thread.
+- **Collect draws** does less work again and again. The parts of a plant are looked up once for all grounds (`PlantKinds`). The tables for the card grow in place. Grounds find at the same time which of their triangles hide something, without those outside the picture (`hidingGround`). Objects go to the threads in parts of 512, not 2,048.
+- **Clouds** jumped up to 26 pixels from picture to picture. `vs_sky.sc` took the direction of a pixel from `u_invViewProj`. Far from the middle of a level that has too few digits, and each small move of "Steady edges" gave another direction. Now it comes from `u_invProj` and `u_invView`.
+- **Checks:** Saint-Barthelemy, 1920 x 1080, High, RTX 3050, on foot in the town: median 41.2 ms before, 20.5 ms after; 95 % of frames under 45 ms before, 23 ms after. Collect draws at the start place: 24 ms before, about 11 ms after. Five pictures of the same moments, with and without the second change: no visible difference. A film of a camera that turns: a cloud moves 1.3 to 1.9 pixels in each picture.
+- Not done: no automatic test looks at the clouds far from the middle of a level.
+
 ## 2026-12-30 (194) — A debug menu, one choice for graphics, and fast regions
 
 - **Debug menu.** F8 in an exported game shows frame times, the use of the processor and of the graphics card, memory, draw calls, regions, and the longest passes and parts (`Runtime/host/debug_panel.hpp`).

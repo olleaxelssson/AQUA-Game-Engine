@@ -5,7 +5,7 @@ BUFFER_RO(b_roots, vec4, 0); // Three for each plant: place and size; cosine and
 BUFFER_RW(b_counts, uint, 1);
 BUFFER_WO(b_picked, vec4, 2); // Five for each copy: i_data0 to 4 of vs_many.sc.
 uniform vec4 u_plants[272];
-uniform vec4 u_slots[128]; // For each list its first copy and its room. Two in one.
+uniform vec4 u_slots[192]; // For each list its first copy and its room. Two in one.
 bool sees(int first,vec3 p,float r){
     bool all_=true;
     for(int i=0;i<6;i++)

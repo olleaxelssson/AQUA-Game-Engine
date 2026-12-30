@@ -177,7 +177,7 @@ A terrain with 2,000 plants or more gives them to a compute shader (`cs_plants.s
 - The card has no compute shaders or no indirect draws.
 - The wireframe view, and `Lighting::draw`.
 - Shadows of lamps, for the squares near them.
-- A field that needs more than 256 different draws, 16 forms for one part, or a million copies.
+- A field that needs more than 384 different draws, 16 forms for one part, or a million copies.
 
 Only the card knows how many plants it drew. So **Performance** shows how many it looked through, and its numbers of objects, triangles and impostors do not include them. In code, `Lighting::plantsOnCard(SIZE_MAX)` turns it off.
 
