@@ -3,6 +3,17 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2026-12-30 (200) — Realistic surfaces: scanned materials, bumps on the ground, wetness for each material
+
+- **Layers of a terrain have bumps, roughness and shade** (`Layer::normal`, `Layer::surface`, `GROUNDMAPS` in a level, command `layer_maps`). Before, a normal map on a terrain did nothing, as a terrain has no tangents.
+- **True distance** (`PostSettings::exact`, command `exact`): smaller sizes of pictures keep their light, cut-out leaves have no dark edges, and far bumps look rough. Off in old levels.
+- **Shade in the fog** (`PostSettings::fogShade`, command `fog_shade`): fog under trees and roofs gets less light. It is on where Natural light is on. This closes the first open point of entry 199.
+- **Takes up water** (`Material::soak`): each material gets dark or shiny in its own way in rain. Water stands in the low parts of its height.
+- **Examples:** `Projects/Surfaces`, a forest path and a wet street, each with a level from before. `Scripts/MakeSurfaces.py` gets the six CC0 materials of Poly Haven. [Guide](Surfaces/README.md), [results](Surfaces/RESULTS.md).
+- **Checks:** all 16 test programs of the engine pass on Direct3D 11, Direct3D 12, Vulkan and OpenGL. TestNaturalLight, TestWeather, TestWater, TestDeveloper, TestStudio, TestExport and the new TestSurfaces pass.
+- **Cost:** forest path 6.57 to 6.81 ms, wet street 4.71 to 5.02 ms (1920 x 1080, Direct3D 11, RTX 3050).
+- **Left:** on Vulkan a frame takes about 3 ms longer than the graphics card needs when the fog has light or shade. The engine from before does this too. The cause is not known.
+
 ## 2026-12-30 (199) — Natural light: shade under trees, a sky with a bright side
 
 - **Natural light** in Rendering, and the command `natural_light` (`PostSettings::natural`, `NATURAL` in a level). It is 0 in old levels, and the picture is then the same to the last pixel. 32 m fits most levels. [Results, pictures and measurements](Lighting-study/RESULTS.md).

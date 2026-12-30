@@ -110,6 +110,12 @@ Image decodeImage(std::span<const uint8_t> source, const std::string& path) {
         throw std::runtime_error("Cannot decode " + path);
     return {w, h, {ptr.get(), ptr.get() + size_t(w) * h * 4}};
 }
+void imageExtent(const std::string& key, int& width, int& height) {
+    const auto source = imageSource(key);
+    int n;
+    if (source.size() > INT32_MAX || !stbi_info_from_memory(source.data(), int(source.size()), &width, &height, &n))
+        throw std::runtime_error("Cannot decode " + key);
+}
 // Without the size and the type.
 static std::string sizesOf(const std::filesystem::path& file, const std::string& name) {
     if (name.empty() || name.find_first_of("/\\:") != name.npos) // From a file that somebody else can have made.
@@ -571,6 +577,8 @@ void PostSettings::validate() const {
         throw std::invalid_argument("Invalid ambient occlusion settings");
     if (!(in(fog, 0, 10) && in(fogBase, -1e5f, 1e5f) && fogHeight > 0 && in(fogHeight, 0, 1e5f) && in(fogSun, 0, 100) && in(fogStart, 0, 1e5f) && in(fogLight, 0, 100)))
         throw std::invalid_argument("Invalid fog");
+    if (!in(fogShade, 0, 1))
+        throw std::invalid_argument("The shade in the fog goes from 0 to 1");
     if (natural != 0 && !in(natural, 8, 200))
         throw std::invalid_argument("Natural light goes from 8 to 200 meters, or is 0");
     if (!(in(contrast, 0, 4) && in(saturation, 0, 4) && in(vignette, 0, 1) && in(warmth, -1, 1) && in(magenta, -1, 1) && in(shade.r, 0, 4) && in(shade.g, 0, 4) && in(shade.b, 0, 4) && in(shine.r, 0, 4) && in(shine.g, 0, 4) && in(shine.b, 0, 4) && in(tint.r, 0, 4) && in(tint.g, 0, 4) && in(tint.b, 0, 4)))
@@ -715,7 +723,7 @@ template <class Fn> static void mapTerrain(Object& o, Fn fn) {
         return;
     auto copy = std::make_shared<Terrain>(*o.terrain);
     for (auto& l : copy->layers)
-        l.texture = mapFile(l.texture, fn);
+        l.texture = mapFile(l.texture, fn), l.normal = mapFile(l.normal, fn), l.surface = mapFile(l.surface, fn);
     if (copy->layers != o.terrain->layers)
         o.terrain = std::move(copy);
 }
@@ -1405,6 +1413,8 @@ void Level::save(const std::filesystem::path& path) const {
         f << "FOGLIGHT " << look.fogLight << "\n";
     if (look.natural > 0)
         f << "NATURAL " << look.natural << "\n";
+    if (look.exact || look.fogShade != 1)
+        f << "EXACT " << look.exact << " " << look.fogShade << "\n";
     if (PostSettings plain; !(look.shade == plain.shade && look.shine == plain.shine))
         f << "SPLIT " << look.shade << " " << look.shine << "\n";
     if (auto n = std::count_if(objects.begin(), objects.end(), [](auto& o) { return o.sound.vary > 0 && !o.sound.file.empty(); })) {
@@ -1457,6 +1467,18 @@ void Level::save(const std::filesystem::path& path) const {
                 f << i;
                 for (auto& l : objects[i].terrain->layers)
                     f << " " << l.soft;
+                f << "\n";
+            }
+    }
+    if (auto n = std::ranges::count_if(objects, [](auto& o) { return o.terrain && hasMaps(*o.terrain); })) {
+        f << "GROUNDMAPS " << n << "\n"; // The object, then the bumps and the roughness of each layer.
+        for (size_t i = 0; i < objects.size(); i++)
+            if (objects[i].terrain && hasMaps(*objects[i].terrain)) {
+                auto stored = objects[i];
+                mapTerrain(stored, relative);
+                f << i;
+                for (auto& l : stored.terrain->layers)
+                    f << " " << std::quoted(l.normal) << " " << std::quoted(l.surface);
                 f << "\n";
             }
     }
@@ -1933,6 +1955,11 @@ Level Level::load(const std::filesystem::path& path, bool asSaved) {
             throw std::runtime_error("Invalid natural light");
         more = bool(f >> magic);
     }
+    if (more && magic == "EXACT") {
+        if (!(f >> level.look.exact >> level.look.fogShade))
+            throw std::runtime_error("Invalid small sizes of pictures");
+        more = bool(f >> magic);
+    }
     if (more && magic == "SPLIT") {
         if (!(f >> level.look.shade >> level.look.shine))
             throw std::runtime_error("Invalid colors of dark and bright");
@@ -2018,6 +2045,24 @@ Level Level::load(const std::filesystem::path& path, bool asSaved) {
             for (auto& l : t->layers)
                 if (!(f >> l.soft))
                     throw std::runtime_error("Invalid layers that keep tracks");
+            level.objects[index].terrain = std::move(t);
+        }
+        more = bool(f >> magic);
+    }
+    if (more && magic == "GROUNDMAPS") {
+        size_t n = 0, index = 0;
+        if (!(f >> n) || n > level.objects.size())
+            throw std::runtime_error("Invalid maps of terrain layers");
+        while (n--) {
+            if (!(f >> index) || index >= level.objects.size() || !level.objects[index].terrain)
+                throw std::runtime_error("Invalid maps of terrain layers");
+            auto t = std::make_shared<Terrain>(*level.objects[index].terrain);
+            for (auto& l : t->layers)
+                if (!(f >> std::quoted(l.normal) >> std::quoted(l.surface)))
+                    throw std::runtime_error("Invalid maps of terrain layers");
+                else
+                    for (auto* key : {&l.normal, &l.surface})
+                        *key = mapFile(mapFile(*key, local), links.relinker(local, path));
             level.objects[index].terrain = std::move(t);
         }
         more = bool(f >> magic);
@@ -2451,13 +2496,17 @@ size_t packLevels(std::vector<std::pair<std::string, Level>> levels, const std::
     std::set<std::string> pictures; // Ready for the graphics card, see pictureFolder.
     for (auto& [name, level] : levels)
         for (auto& key : picturesOf(level))
-            if (auto sizes = imageSizes(key); sizes.empty())
+            if (auto [plain, role] = roleOf(key); imageSizes(plain).empty())
                 pictures.insert(key);
             else
-                for (auto& [_, file] : sizes)
-                    pictures.insert(file);
+                for (auto& [_, file] : imageSizes(plain))
+                    pictures.insert(withRole(file, role));
     for (auto& key : pictures)
         packPicture(key, folder / ".pictures");
+    for (auto& [name, level] : levels)
+        for (auto& o : level.objects)
+            if (o.terrain && hasMaps(*o.terrain))
+                packLayerMaps(o.terrain->layers, folder / ".pictures");
     releaseImports();
     for (auto& [from, to] : packed) // Saving gives IDs to files, for editors.
         fs::remove(to + ".meta");

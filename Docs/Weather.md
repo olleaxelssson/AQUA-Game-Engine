@@ -49,6 +49,8 @@ A value is one number, or `low to high`. Each time a weather comes, it gets a va
 | `colors` | 0 to 2 | Strength of the colors of the picture |
 | `warmth` | -1 to 1 | Cold to warm |
 
+To make a material get wet in its own way, set **Takes up water** in the material, under **Surface effects**: 0.1 for asphalt, 0.8 for old wood. At 0, all materials look the same in rain.
+
 The wind always goes to -x, as the clouds do (`windWay` in `studio.hpp`).
 
 Each line in `[sounds]` has the name of an object, one quantity from the table, and amounts with their volumes. Between two amounts, the volume changes evenly. The quantity `height` is the height of the player over y = 0. The quantity `hour` is the time of the component Day, from 0 to 24. Two lines for one object multiply. The sound follows the picture, because it follows the same numbers.

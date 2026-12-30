@@ -163,7 +163,7 @@ struct Material {
     float normalScale = 1, occlusionStrength = 1;
     float uneven = 0;  // 0 to 1: spots in the color. They stay in the world, so this is for things that stand still.
     float scatter = 0; // 0 to 1: how much light goes through it, as in leaves, wax and ice.
-    float specular = 1, coat = 0, sheen = 0, grain = 0, film = 0, depth = 0, detail = 0, sides = 0, capture = 0, shades = 0, roots = 0, moss = 0, cutout = 0, fur = 0; // See materialValues.
+    float specular = 1, coat = 0, sheen = 0, grain = 0, film = 0, depth = 0, detail = 0, sides = 0, capture = 0, shades = 0, roots = 0, moss = 0, cutout = 0, fur = 0, soak = 0; // See materialValues.
     std::string graph;                              // A surface of your own, see shading.hpp.
     float dial1 = 0, dial2 = 0, dial3 = 0, dial4 = 0; // Its numbers.
     bool operator==(const Material&) const = default;
@@ -192,6 +192,7 @@ inline constexpr MaterialValue materialValues[]{
     {"moss", "Moss", &Material::moss, 0, 1, "Moss on what faces up and in corners. It stays in the world: for things that stand still"},
     {"cutout", "Cut out", &Material::cutout, 0, 1, "Nothing is there where the color picture is more see-through than this: for leaves, fences and nets. 0: off, and 0.5 is usual. Use the shape Sheet for one flat picture. Not with From three sides"},
     {"fur", "Fur", &Material::fur, 0, .3f, "Meters. Hairs of this length in the color of the material: for animals, carpets and toys. It costs much where it fills the picture. Not on cloth, on terrain, on an impostor and on a surface of your own"},
+    {"soak", "Takes up water", &Material::soak, 0, 1, "In rain. High: it gets dark and stays dull for long, as wood and plaster. Low: it is soon smooth and shines, as asphalt. Water stands in the low parts of its height map. 0: one look for all"},
     {"dial1", "Number 1", &Material::dial1, -10000, 10000, "A number of the surface that you made"},
     {"dial2", "Number 2", &Material::dial2, -10000, 10000, "A number of the surface that you made"},
     {"dial3", "Number 3", &Material::dial3, -10000, 10000, "A number of the surface that you made"},
@@ -433,6 +434,10 @@ struct PostSettings {
     // Meters around the camera with natural light: the ground under trees and roofs gets only the part of the sky that is open there, and
     // the light that things nearby throw on. The sky and what it lights are brighter on the side of the sun. 0: as in old levels.
     float natural = 0;
+    // 0 to 1: how much of that shade the fog has too. Without it, fog under trees is as bright as in the open.
+    float fogShade = 1;
+    // Smaller sizes of colors keep their light, holes do not bleed into leaves, and far bumps turn into roughness. false: as in old levels.
+    bool exact = false;
     float contrast = 1, saturation = 1; // Of the finished picture. 1: as it is.
     float vignette = 0;                 // 0 to 1: how dark the corners are.
     Color tint = 0xffffff;              // Multiplies the finished picture.

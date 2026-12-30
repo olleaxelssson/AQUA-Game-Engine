@@ -137,7 +137,7 @@ struct Tests { // The parts share one renderer, because starting it is slow.
     void weather(), clouds(), deepClouds(), cloudsInMirror(), particles(), frameGraph(), culling(), wall(), hills(), character(), faces(), shadowEnd(), shadowEdges(), towerShadow(), corners(), mirror();
     void voxels(), showroom(), graphics(), materials(), manyParts(), farSun(), surfaces(), bounces(), manyLamps(), rebuilt(), cardParticles(), steady(), cleanBlur();
     void contactShadows(), twoFaces(), shinyFloor(), mist(), sight(), glass(), shadedSmoke(), redLight(), drawing(), fringes(), whites(), splitColors(), fogStart(), fogLight(), fogLightMirrored(), oldScreens(), underwater(), plants(), naturalLight(), cutOut(), fur();
-    void loading(), terrain(), largeLand(), layers(), sharpness(), outline();
+    void loading(), terrain(), largeLand(), layers(), layerBumps(), trueDistance(), soaking(), fogShade(), exposureCut(), sharpness(), outline();
 };
 void Tests::firstRenderer() {
     Vertex triangles[] = {{-1, -1, 0, ~0u}, {1, -1, 0, ~0u}, {0, 1, 0, ~0u}};
@@ -1237,13 +1237,18 @@ void Tests::materials() {
     for (auto& v : materialValues) {
         if (v.value == &Material::cutout || std::string_view(v.key).starts_with("dial")) // It needs a picture with holes, or a surface, see cutOut and surfaces.
             continue;
+        const bool rain = v.value == &Material::soak; // It shows only what is wet.
+        auto air = Air{.clouds = .4f, .seconds = 5};
+        if (rain)
+            air.wet = 1;
+        light.air(air);
         m.*v.value = v.usual();
         const auto without = shot();
         m.*v.value = v.key == std::string("depth") ? .3f : v.key == std::string("detail") ? 5.f : v.high > 1 ? std::min(v.high, 2.f) : v.high;
         const auto n = other(without, shot());
         print("material", v.key, "changes", n);
         CHECK(n > 200);
-        m = before;
+        m = before, air.wet = 0, light.air(air);
     }
     // Black and without shine: there is nothing that roughness could change, also not at the edges.
     m = {.color = 0u, .metallic = 0, .roughness = .2f, .specular = 0};
@@ -2407,6 +2412,159 @@ void Tests::layers() {
     CHECK(same < 100 && other > 2000 && std::abs(brightness(first) - brightness(one)) < brightness(first) * .05);
     light.graphics({});
 }
+// Layers of terrain with their own bumps and roughness. What is raised is bright on the side of the sun, as on a box.
+void Tests::layerBumps() {
+    // A dome in the middle of the picture. Green points up in the picture, as in glTF.
+    const auto dome = file("dome.png", paint([](int x, int y) {
+        const float dx = (float(x) - 31.5f) / 24, dy = (float(y) - 31.5f) / 24, r = dx * dx + dy * dy;
+        const float nx = r < 1 ? dx * .8f : 0, ny = r < 1 ? -dy * .8f : 0, nz = std::sqrt(1 - nx * nx - ny * ny);
+        return std::array{nx * .498f + .502f, ny * .498f + .502f, nz * .498f + .502f, 1.f};
+    }));
+    begin(3, .1f, false), light.graphics({.noise = 0}), look = {.eye = {0, 9, 0}, .target = {0, 0, 0}, .up = {0, 0, 1}, .fov = 50};
+    Terrain t(32, 32);
+    for (auto& l : t.layers)
+        l.color = 0x808080, l.tile = 8;
+    auto show = [&](Vec3 sun, bool box) {
+        stage.sun = unit(sun), stage.objects.clear();
+        if (box) {
+            auto& o = put({4, -.5f, 4}, {8, 1, 8}, 0x808080);
+            o.material.normal = dome, o.material.roughness = .9f, o.material.metallic = 0;
+        } else {
+            auto o = ground(t);
+            o.material.roughness = .9f, o.material.metallic = 0, stage.objects.push_back(o);
+        }
+        light.prepare(stage, jobs);
+        return shot(2);
+    };
+    t.layers[0].normal = dome;
+    look.eye.x = look.target.x = 4, look.eye.z = look.target.z = 4; // The middle of a copy.
+    for (bool box : {false, true})
+        for (Vec3 sun : {Vec3{1, .7f, 0}, Vec3{-1, .7f, 0}, Vec3{0, .7f, 1}, Vec3{0, .7f, -1}}) {
+            const auto p = show(sun, box);
+            // Where the sides are in the picture, from the camera.
+            const auto view = [&](Vec3 place) {
+                const Vec3 ahead{0, -1, 0}, up{0, 0, 1}, right = cross(up, ahead);
+                const Vec3 to = place - look.eye;
+                const float away = dot(to, ahead) * std::tan(25 * 3.14159f / 180);
+                return at(p, .5f + dot(to, right) / away / 2, .5f + (bgfx::getCaps()->originBottomLeft ? 1 : -1) * dot(to, up) / away / 2);
+            };
+            const Vec3 side{sun.x * 1.8f, 0, sun.z * 1.8f}, middle{4, 0, 4};
+            const int toward = view(middle + side), from = view(middle - side);
+            print(box ? "box" : "terrain", "sun", sun.x, sun.z, "toward it", toward, "away", from);
+            CHECK(toward > from + 40);
+        }
+    // Even maps change nothing.
+    t.layers[0].normal.clear();
+    const auto none = show({.5f, 1, 0}, false);
+    t.layers[0].normal = file("even.png", paint([](int, int) { return std::array{.502f, .502f, 1.f, 1.f}; }));
+    t.layers[0].surface = file("white.png", paint([](int, int) { return std::array{1.f, 1.f, 1.f, 1.f}; }));
+    CHECK(changed(none, show({.5f, 1, 0}, false), 2) == 0);
+    // Two layers of one color, and only their roughness differs: one of them has a bright spot where the sun mirrors.
+    for (size_t i = 0; i < t.weights.size(); i++)
+        t.weights[i] = i % 33 > 16 ? std::array<uint8_t, 4>{0, 255, 0, 0} : std::array<uint8_t, 4>{255, 0, 0, 0};
+    t.layers[0].normal.clear(), t.layers[1].surface = file("smooth.png", paint([](int, int) { return std::array{1.f, .25f, 0.f, 1.f}; }));
+    look = {.eye = {0, 4, -6}, .target = {0, 0, 0}};
+    auto brightestOf = [&](const Picture& p, int from, int to) { return brightest(columns(p, from, to), green); };
+    auto differ = [&] { // Between the two halves.
+        const auto p = show({0, 4, 6}, false);
+        return std::abs(brightestOf(p, 0, sizePx * 45 / 100) - brightestOf(p, sizePx * 55 / 100, sizePx));
+    };
+    const int with = differ();
+    t.layers[1].surface.clear();
+    const int without = differ();
+    print("two layers of one color differ by, with/without the roughness of one of them", with, without);
+    CHECK(with > 30 && without < 4);
+    light.graphics({});
+}
+// PostSettings::exact: a fine checker of black and white is as bright far away as near, and off it is as before.
+void Tests::trueDistance() {
+    begin(3, 0, false), stage.sun = {0, 1, 0}, light.graphics({.noise = 0}), look = {.eye = {0, 40, -.1f}, .target = {0, 0, 0}, .fov = 20};
+    auto& floor = put({0, -.5f, 0}, {40, 1, 40}, 0xffffffu);
+    floor.material.roughness = 1, floor.material.metallic = 0, floor.material.detail = 0;
+    floor.material.sides = .5f, floor.material.texture = file("checker.png", paint([](int x, int y) { const float v = float((x + y) % 2); return std::array{v, v, v, 1.f}; }));
+    const int old = pixel(newShot(2), 0);
+    stage.look.exact = true;
+    const int far_ = pixel(newShot(2), 0);
+    stage.objects[0].material.texture.clear(), stage.objects[0].material.color = {.5f, .5f, .5f}; // Half of the light.
+    const int half = pixel(newShot(2), 0);
+    print("a checker from afar before/now, and half of the light", old, far_, half);
+    CHECK(std::abs(far_ - half) <= 2 && old < half - 15);
+    // A mirror with bumps too small to see is dull. Even ones, and an even map, stay as smooth.
+    begin(0, 1, false), stage.zenith = {0, 0, 0}, stage.ground = {0, 0, 0}, stage.horizon = {1, 1, 1}, look = {.eye = {0, 6, -.1f}, .target = {0, 0, 0}, .fov = 40};
+    auto& plate = put({0, -.5f, 0}, {40, 1, 40}, 0xffffffu);
+    plate.material.metallic = 1, plate.material.roughness = .1f, plate.material.normalScale = 1;
+    auto shine = [&](const std::string& map, bool exact) {
+        stage.objects[0].material.normal = map, stage.objects[0].material.sides = 0, stage.look.exact = exact;
+        return pixel(newShot(2), 0);
+    };
+    const auto even = file("flat.png", paint([](int, int) { return std::array{.502f, .502f, 1.f, 1.f}; }));
+    CHECK(shine(even, true) == shine(even, false));
+    light.graphics({});
+}
+// Material::soak: what takes up water gets dark and stays dull, the other gets smooth. Walls have no pools, and nothing is wet under a roof.
+void Tests::soaking() {
+    begin(2, .4f), stage.sun = {1, .8f, -.6f}, look = {.eye = {0, 1.7f, 0}, .target = {0, -1, 3}, .fov = 70}; // Only what the map from above has.
+    put({}, {40, .2f, 40}, 0x808080).material.roughness = .8f;
+    put({0, 60, 0}, {60, .2f, 60}, 0x808080);
+    auto show = [&](float soak, float wet, bool roof = false, float roughness = .8f) {
+        stage.objects[0].material.soak = soak, stage.objects[0].material.roughness = roughness, stage.objects[0].material.metallic = 0;
+        stage.objects[1].transform.position.y = roof ? 6.f : -60.f;
+        return under({.wet = wet});
+    };
+    auto mean = [](const Picture& p) { return count([](auto* c) { return c[1]; }, columns(p, sizePx / 3, sizePx * 2 / 3)) / double(area / 3); };
+    CHECK(changed(show(.8f, 0), show(0, 0), 0) == 0); // Dry: no difference.
+    const double dry = mean(show(.8f, 0)), wood = mean(show(.9f, .3f)), road = mean(show(.1f, .3f));
+    print("dry/a little rain on wood/on asphalt", dry, wood, road);
+    CHECK(wood < road - 4 && road < dry);
+    const int covered = changed(show(.8f, 1, true), show(.8f, 0, true)), coveredOld = changed(show(0, 1, true), show(0, 0, true)), apart = changed(show(.8f, 1), show(0, 1));
+    print("pixels that rain changes under a roof with/without soak", covered, coveredOld, "and that soak changes in the open", apart);
+    CHECK(covered == 0 && coveredOld == 0 && apart > 500);
+    stage.objects.clear();
+    put({0, 0, 4}, {40, 40, 1}, 0x808080).material.roughness = .8f, put({0, -90, 0}, {1, 1, 1}, 0x808080);
+    look = {.eye = {0, 0, -6}};
+    const auto wall = show(.1f, 1), wallMore = show(.1f, .99f);
+    CHECK(changed(wall, wallMore, 3) == 0); // A pool would begin here and there.
+}
+// PostSettings::fogShade: fog below a wide roof is darker than in the open, by as much as the light of the sky that is missing there.
+void Tests::fogShade() {
+    begin(0, 1, false), stage.zenith = stage.horizon = stage.ground = 0xa0a0a0, look = {.eye = {0, 1.5f, -14}, .target = {0, 1.5f, 20}, .farPlane = 200};
+    put({0, -.5f, 0}, {80, 1, 80}, 0x303030);
+    put({0, 4, 8}, {24, .5f, 30}, 0x303030), put({0, 2, 23}, {24, 4, .5f}, 0x303030);
+    post.fog = .06f, post.fogHeight = 60, stage.look.natural = 32;
+    auto settled = [&](float part) {
+        post.fogShade = part;
+        auto last = newShot();
+        for (int still = 0, i = 0; still < 40 && i < 900; i++) {
+            Sleep(16);
+            auto next = shot();
+            still = changed(last, next, 1) ? 0 : still + 1, last = std::move(next);
+        }
+        return pixel(last, 0);
+    };
+    const int bright = settled(0), shaded = settled(1);
+    stage.look.natural = 0;
+    const int old = settled(1);
+    print("fog in a deep porch without/with its shade, and without natural light", bright, shaded, old);
+    CHECK(shaded < bright - 25 && shaded > 0 && old >= bright);
+}
+// PostSettings::adapt: the exposure follows slowly, and after a cut it is right at once.
+void Tests::exposureCut() {
+    begin(3, .3f), put({0, 0, 3}, {40, 40, 1}, 0xffffffu);
+    post.adapt = 1;
+    auto wait = [&] {
+        for (int i = 0; i < 60; i++)
+            Sleep(33), shot();
+        return pixel(shot(), 0);
+    };
+    light.prepare(stage, jobs);
+    wait();
+    stage.sunlight = .1f, stage.ambient = .02f;
+    const int slow = pixel(newShot(3), 0);
+    light.cut();
+    const int cut = pixel(shot(3), 0), settled = wait();
+    print("a dark place at once/after a cut/after 2 s", slow, cut, settled);
+    CHECK(std::abs(cut - settled) <= 4 && slow < settled - 10);
+}
 // Fine lines stand out more with each level, also after FXAA, and what is even stays as it is.
 void Tests::sharpness() {
     begin(0, 1, false), stage.zenith = stage.horizon = stage.ground = 0x808080;
@@ -2491,7 +2649,7 @@ int main(int argc, char** argv) {
                           &Tests::weather, &Tests::clouds, &Tests::deepClouds, &Tests::cloudsInMirror, &Tests::particles, &Tests::frameGraph, &Tests::culling, &Tests::wall, &Tests::hills, &Tests::character, &Tests::faces, &Tests::shadowEnd, &Tests::shadowEdges, &Tests::towerShadow, &Tests::corners,
                           &Tests::mirror, &Tests::voxels, &Tests::graphics, &Tests::materials, &Tests::manyParts, &Tests::farSun, &Tests::surfaces, &Tests::bounces, &Tests::manyLamps, &Tests::rebuilt, &Tests::cardParticles, &Tests::steady, &Tests::cleanBlur,
                           &Tests::contactShadows, &Tests::twoFaces, &Tests::shinyFloor, &Tests::mist, &Tests::sight, &Tests::glass, &Tests::shadedSmoke, &Tests::redLight, &Tests::drawing, &Tests::fringes, &Tests::whites, &Tests::splitColors, &Tests::fogStart, &Tests::fogLight, &Tests::fogLightMirrored, &Tests::oldScreens, &Tests::underwater, &Tests::plants, &Tests::naturalLight,
-                          &Tests::cutOut, &Tests::fur, &Tests::loading, &Tests::terrain, &Tests::largeLand, &Tests::layers, &Tests::sharpness, &Tests::outline})
+                          &Tests::cutOut, &Tests::fur, &Tests::loading, &Tests::terrain, &Tests::largeLand, &Tests::layers, &Tests::layerBumps, &Tests::trueDistance, &Tests::soaking, &Tests::fogShade, &Tests::exposureCut, &Tests::sharpness, &Tests::outline})
             (tests.*part)();
     });
 }

@@ -367,6 +367,36 @@
             }
             ui::PopID();
         }
+        // The maps of the selected layer. A button in its row would leave no room for its name.
+        auto layer = t.layers[size_t(brushLayer)];
+        ui::TextDisabled("Bumps and roughness of layer %d", brushLayer + 1);
+        for (auto [label, help, map] : {std::tuple{"Bumps...", "A normal map, OpenGL", &layer.normal}, std::tuple{"Roughness and shade...", "Roughness in green, and shade in red", &layer.surface}}) {
+            ui::PushID(label);
+            std::optional<std::string> file;
+            if (ui::Button(map->empty() ? label : fs::path(*map).filename().string().c_str(), {map->empty() ? -1 : -side - gap, 0}))
+                if (auto f = pickFile(images); !f.empty())
+                    file = f;
+            check.mark(label);
+            ui::SetItemTooltip("%s", map->empty() ? help : map->c_str());
+            if (ui::BeginDragDropTarget()) {
+                auto tex = droppedAsset(true);
+                ui::EndDragDropTarget();
+                if (tex && assetKind(extension(*tex)) && std::string(assetKind(extension(*tex))) == "image")
+                    file = *tex;
+            }
+            if (!map->empty()) {
+                ui::SameLine();
+                if (button("##no map", "close"))
+                    file = "";
+                ui::SetItemTooltip("Remove the map");
+            }
+            if (file) {
+                *map = *file;
+                editTerrain([&](Terrain& next) { next.layers[size_t(brushLayer)] = layer; });
+                gpu->request(level, jobs);
+            }
+            ui::PopID();
+        }
         float blend = t.blend;
         if (slider("##blend", &blend, 0, 1, "Meet by height  %.2f", ImGuiSliderFlags_AlwaysClamp)) {
             auto next = std::make_shared<Terrain>(*selectedTerrain());

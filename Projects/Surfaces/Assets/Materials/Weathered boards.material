@@ -1,0 +1,6 @@
+MATERIAL3
+"../Textures/weathered_planks-color.jpg" 1 1 1 0 1 "../Textures/weathered_planks-surface.jpg" "../Textures/weathered_planks-normal.png" "../Textures/weathered_planks-surface.jpg" "" 0 0 0 1 1 1 soak 0.800000012
+ASSETS 3
+"../Textures/weathered_planks-color.jpg" 8fb6bd28e4db8ebe0bfedf7723b61ffc
+"../Textures/weathered_planks-normal.png" 4ee02f022501318013673441e4723130
+"../Textures/weathered_planks-surface.jpg" 6b656ab81ace5c195da74017aa2b6507

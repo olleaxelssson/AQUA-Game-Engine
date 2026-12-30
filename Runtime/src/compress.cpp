@@ -161,4 +161,31 @@ std::vector<uint8_t> compress(const Image& image, double* error) {
     }
     return out;
 }
+// BC5: for each of the two channels its highest and lowest value in a block, and for each pixel one of 8 places between them.
+std::vector<uint8_t> compressTwo(const Image& image) {
+    std::vector<uint8_t> out;
+    int w = image.width, h = image.height;
+    for (size_t from = 0; from < image.pixels.size();) {
+        const int across = (w + 3) / 4, down = (h + 3) / 4;
+        for (int y = 0; y < down; y++)
+            for (int x = 0; x < across; x++)
+                for (int c = 0; c < 2; c++) {
+                    int px[16], high = 0, low = 255;
+                    for (int i = 0; i < 16; i++) {
+                        px[i] = image.pixels[from + (size_t(std::min(y * 4 + i / 4, h - 1)) * size_t(w) + size_t(std::min(x * 4 + i % 4, w - 1))) * 4 + size_t(c)];
+                        high = std::max(high, px[i]), low = std::min(low, px[i]);
+                    }
+                    uint64_t bits = 0;
+                    for (int i = 0; i < 16 && high > low; i++) {
+                        const int step = ((high - px[i]) * 14 + (high - low)) / (2 * (high - low)); // 0 to 7 from the highest.
+                        bits |= uint64_t(step == 0 ? 0 : step == 7 ? 1 : step + 1) << i * 3;
+                    }
+                    out.push_back(uint8_t(high)), out.push_back(uint8_t(low));
+                    for (int i = 0; i < 6; i++)
+                        out.push_back(uint8_t(bits >> i * 8));
+                }
+        from += size_t(w) * size_t(h) * 4, w = std::max(1, w / 2), h = std::max(1, h / 2);
+    }
+    return out;
+}
 } // namespace engine

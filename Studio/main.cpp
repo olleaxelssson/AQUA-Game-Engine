@@ -2966,6 +2966,16 @@ struct Studio : host::App {
                 changed();
                 ui::SetItemTooltip("Farther: also distant shade, but coarser near the camera. 32 fits most levels.");
             }
+            if (look.natural > 0 && look.fog > 0) {
+                setting(FIELD(look.fogShade));
+                slider("##fogShade", &look.fogShade, 0, 1, "Shade in the fog  %.2f", ImGuiSliderFlags_AlwaysClamp);
+                changed();
+                ui::SetItemTooltip("Fog under trees and roofs gets as much less light as the ground there. It needs Volumetric fog.");
+            }
+            setting(FIELD(look.exact));
+            tick("True distance", &look.exact);
+            changed();
+            ui::SetItemTooltip("Textures keep their brightness far away, leaves have no dark edges, and far bumps look rough in place of smooth.\nOff in old levels, as their colors were chosen without it.");
             setting(FIELD(look.ssao));
             tick("Ambient occlusion", &look.ssao);
             changed();

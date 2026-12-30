@@ -18,6 +18,7 @@ To make hills look natural, click **Let it rain**. Water cuts valleys and fills 
 - Hold Shift to swap Raise and Lower. Flatten uses the height where you press the button.
 - One stroke is one undo step.
 - A layer has a color and an optional texture. The meters show how much ground one copy of the texture covers.
+- To give a layer bumps and its own roughness, click the layer, then **Bumps...** and **Roughness and shade...** below the layers. See [what is in these pictures](Surfaces/README.md).
 - To make stones stick out of the grass where two layers meet, set **Meet by height** below the layers. Start with 0.5. The height is the alpha of the texture. Without alpha, bright parts are high.
 - To hide that a texture repeats, click the button with the tiles in the row of the layer. Use it for grass, earth and sand. Do not use it for bricks or for stones with clear edges: they get blurry in some places.
 - To select and move objects, clear **Brush in the 3D view**, or show another tab in front of Terrain.
@@ -58,6 +59,7 @@ A terrain can have up to 200,000 plants: copies of a few objects that stand on t
 | `hills 3 20 60` | Make hills with seed 3, 20 m high and 60 m wide |
 | `mountains 3 120 200` | Make mountains with seed 3, about 120 m high and 200 m wide |
 | `slopes` | Paint by slope |
+| `layer_maps 1 bumps.png surface.jpg` | Set the bumps of layer 1, and its roughness and shade. `none` removes one |
 | `heightmap island.png 80` | Heights from a gray picture. White is 80 m high |
 | `erode 100000 1` | Let 100,000 drops of rain fall, with seed 1 |
 | `slump 50 35` | Let soil slide down slopes steeper than 35 degrees, in 50 passes |

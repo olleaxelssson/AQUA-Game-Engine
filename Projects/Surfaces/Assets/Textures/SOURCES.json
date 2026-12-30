@@ -1,0 +1,232 @@
+{
+ "forest_floor": {
+  "authors": [
+   "eye-candy.xyz"
+  ],
+  "files": {
+   "Diffuse": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/forest_floor/forest_floor_diff_2k.png",
+    "md5": "ea908c7f5af9a73708c5fbac2087da50"
+   },
+   "nor_dx": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/forest_floor/forest_floor_nor_dx_2k.png",
+    "md5": "a3f841f7c230f71ed657d93768cb28c7"
+   },
+   "Rough": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/forest_floor/forest_floor_rough_2k.png",
+    "md5": "2c0541d9f67b4e6e2b5be7dad7f668c5"
+   },
+   "AO": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/forest_floor/forest_floor_ao_2k.png",
+    "md5": "5aa14e8a01d5a2d2aaa50f8ef50ec88e"
+   },
+   "Displacement": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/forest_floor/forest_floor_disp_2k.png",
+    "md5": "e466bdb1b2cb48286086b4e95c9374ed"
+   }
+  },
+  "page": "https://polyhaven.com/a/forest_floor",
+  "license": "CC0 1.0",
+  "meters": 2.14,
+  "relief": 0.0085,
+  "source": "2048 x 2048 PNG",
+  "result": "1024 x 1024",
+  "maps": {
+   "color": "Diffuse, sRGB, alpha: height",
+   "normal": "nor_dx with green turned over (OpenGL, +Y up), alpha: Displacement, 1% to 99% of it stretched to 0 to 1",
+   "surface": "red: AO, green: Rough, blue: 0 (no metal), linear"
+  }
+ },
+ "rock_face": {
+  "authors": [
+   "Dario Barresi",
+   "Greg Zaal"
+  ],
+  "files": {
+   "Diffuse": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/rock_face/rock_face_diff_2k.png",
+    "md5": "d8334d2cb99c80fc63c5c7ea5c6fd97e"
+   },
+   "nor_dx": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/rock_face/rock_face_nor_dx_2k.png",
+    "md5": "b2c7f3d8996571cfdf22e31aabc41ba5"
+   },
+   "Rough": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/rock_face/rock_face_rough_2k.png",
+    "md5": "2dd77b420fc89087c9c0a46de03bfd8f"
+   },
+   "AO": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/rock_face/rock_face_ao_2k.png",
+    "md5": "1caa0a843a4226da70883655f0053b5d"
+   },
+   "Displacement": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/rock_face/rock_face_disp_2k.png",
+    "md5": "f50e98f517da57e6c448d05f39d2fed2"
+   }
+  },
+  "page": "https://polyhaven.com/a/rock_face",
+  "license": "CC0 1.0",
+  "meters": 2.38,
+  "relief": 0.0459,
+  "source": "2048 x 2048 PNG",
+  "result": "1024 x 1024",
+  "maps": {
+   "color": "Diffuse, sRGB, 80% of the way to gray and 1.5 times as bright, alpha: height",
+   "normal": "nor_dx with green turned over (OpenGL, +Y up), alpha: Displacement, 1% to 99% of it stretched to 0 to 1",
+   "surface": "red: AO, green: Rough, blue: 0 (no metal), linear"
+  }
+ },
+ "tree_bark_03": {
+  "authors": [
+   "Rob Tuytel"
+  ],
+  "files": {
+   "Diffuse": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/tree_bark_03/tree_bark_03_diff_2k.png",
+    "md5": "9420f8191b8555c8ea8547ea539b017e"
+   },
+   "nor_dx": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/tree_bark_03/tree_bark_03_nor_dx_2k.png",
+    "md5": "5b44a3d25a6c936c102e203320631f92"
+   },
+   "Rough": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/tree_bark_03/tree_bark_03_rough_2k.png",
+    "md5": "52a6e110edb03f175fc968749803d731"
+   },
+   "AO": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/tree_bark_03/tree_bark_03_ao_2k.png",
+    "md5": "d803e9af50d8d8ff34281d269b867a8e"
+   },
+   "Displacement": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/tree_bark_03/tree_bark_03_disp_2k.png",
+    "md5": "774077f3ec95e88b9778bf971909fa82"
+   }
+  },
+  "page": "https://polyhaven.com/a/tree_bark_03",
+  "license": "CC0 1.0",
+  "meters": 1.0,
+  "relief": 0.0115,
+  "source": "2048 x 2048 PNG",
+  "result": "1024 x 1024",
+  "maps": {
+   "color": "Diffuse, sRGB",
+   "normal": "nor_dx with green turned over (OpenGL, +Y up), alpha: Displacement, 1% to 99% of it stretched to 0 to 1",
+   "surface": "red: AO, green: Rough, blue: 0 (no metal), linear"
+  }
+ },
+ "weathered_planks": {
+  "authors": [
+   "Dario Barresi",
+   "Dimitrios Savva"
+  ],
+  "files": {
+   "Diffuse": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/weathered_planks/weathered_planks_diff_2k.png",
+    "md5": "be9a6262d4a3b4e1f355979e2a8af375"
+   },
+   "nor_dx": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/weathered_planks/weathered_planks_nor_dx_2k.png",
+    "md5": "545b0f93b27678637b017d2bbb73e022"
+   },
+   "Rough": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/weathered_planks/weathered_planks_rough_2k.png",
+    "md5": "04c8adce4576d21c426333ad9640a0e2"
+   },
+   "AO": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/weathered_planks/weathered_planks_ao_2k.png",
+    "md5": "d07467a1750687dd01ad14ab0f10861b"
+   },
+   "Displacement": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/weathered_planks/weathered_planks_disp_2k.png",
+    "md5": "2a1b7b1b0f3ee550ae83ed2d6478a5b0"
+   }
+  },
+  "page": "https://polyhaven.com/a/weathered_planks",
+  "license": "CC0 1.0",
+  "meters": 2.0,
+  "relief": 0.0122,
+  "source": "2048 x 2048 PNG",
+  "result": "1024 x 1024",
+  "maps": {
+   "color": "Diffuse, sRGB",
+   "normal": "nor_dx with green turned over (OpenGL, +Y up), alpha: Displacement, 1% to 99% of it stretched to 0 to 1",
+   "surface": "red: AO, green: Rough, blue: 0 (no metal), linear"
+  }
+ },
+ "asphalt_02": {
+  "authors": [
+   "Rob Tuytel"
+  ],
+  "files": {
+   "Diffuse": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/asphalt_02/asphalt_02_diff_2k.png",
+    "md5": "fefc3f8f46ac2cf1d701380d67616c33"
+   },
+   "nor_dx": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/asphalt_02/asphalt_02_nor_dx_2k.png",
+    "md5": "8efb99b8fc265ced7728974d9bfb0acd"
+   },
+   "Rough": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/asphalt_02/asphalt_02_rough_2k.png",
+    "md5": "abe845088afbcbfd05b8f103488df6b6"
+   },
+   "AO": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/asphalt_02/asphalt_02_ao_2k.png",
+    "md5": "8abc9a1544d501a778b631a0295ca286"
+   },
+   "Displacement": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/asphalt_02/asphalt_02_disp_2k.png",
+    "md5": "b1168067aaea6baf587248f925ed74e5"
+   }
+  },
+  "page": "https://polyhaven.com/a/asphalt_02",
+  "license": "CC0 1.0",
+  "meters": 3.0,
+  "relief": 0.0074,
+  "source": "2048 x 2048 PNG",
+  "result": "1024 x 1024",
+  "maps": {
+   "color": "Diffuse, sRGB, alpha: height",
+   "normal": "nor_dx with green turned over (OpenGL, +Y up), alpha: Displacement, 1% to 99% of it stretched to 0 to 1",
+   "surface": "red: AO, green: Rough, blue: 0 (no metal), linear"
+  }
+ },
+ "damaged_plaster": {
+  "authors": [
+   "Amal Kumar"
+  ],
+  "files": {
+   "Diffuse": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/damaged_plaster/damaged_plaster_diff_2k.png",
+    "md5": "31fceb8224935a7c65a0d9da8e269ba8"
+   },
+   "nor_dx": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/damaged_plaster/damaged_plaster_nor_dx_2k.png",
+    "md5": "6a0fdf8d4910d409d109e28dc4ad882a"
+   },
+   "Rough": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/damaged_plaster/damaged_plaster_rough_2k.png",
+    "md5": "6893a16c66ae8dca46e1357e69a3da4e"
+   },
+   "AO": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/damaged_plaster/damaged_plaster_ao_2k.png",
+    "md5": "719484d72e0e8a9821864480867db7ab"
+   },
+   "Displacement": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/damaged_plaster/damaged_plaster_disp_2k.png",
+    "md5": "e04ec83cb2088f647a57d75d01a073a3"
+   }
+  },
+  "page": "https://polyhaven.com/a/damaged_plaster",
+  "license": "CC0 1.0",
+  "meters": 1.85,
+  "relief": 0.0098,
+  "source": "2048 x 2048 PNG",
+  "result": "1024 x 1024",
+  "maps": {
+   "color": "Diffuse, sRGB",
+   "normal": "nor_dx with green turned over (OpenGL, +Y up), alpha: Displacement, 1% to 99% of it stretched to 0 to 1",
+   "surface": "red: AO, green: Rough, blue: 0 (no metal), linear"
+  }
+ }
+}

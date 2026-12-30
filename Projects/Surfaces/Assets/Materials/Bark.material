@@ -1,0 +1,6 @@
+MATERIAL3
+"../Textures/tree_bark_03-color.jpg" 0.620000005 0.600000024 0.560000002 0 1 "../Textures/tree_bark_03-surface.jpg" "../Textures/tree_bark_03-normal.png" "../Textures/tree_bark_03-surface.jpg" "" 0 0 0 1 1 1 soak 0.699999988
+ASSETS 3
+"../Textures/tree_bark_03-color.jpg" d3e73cb24ff9da7027b2f5bbff809b87
+"../Textures/tree_bark_03-normal.png" f07ced15e83052af82919b331c6537c3
+"../Textures/tree_bark_03-surface.jpg" acc1a04d13e1686fc4180b235ea174c7

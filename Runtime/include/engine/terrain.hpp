@@ -18,8 +18,10 @@ struct Terrain {
         float tile = 4;      // Meters that one copy of the texture covers.
         bool vary = false;   // Hides that the texture repeats. Not for bricks or stones with clear edges: they get blurry where two parts join.
         bool soft = false;   // Mud, sand or loose earth: it keeps the marks of feet, wheels and things, see Tracks in studio.hpp.
+        std::string normal;  // Its bumps, as the normal map of a material. The terrain itself has no tangents, so the normal map of its material does not show.
+        std::string surface; // Roughness in green and shade in red, linear. Metal is not used.
         bool operator==(const Layer& o) const {
-            return color.r == o.color.r && color.g == o.color.g && color.b == o.color.b && texture == o.texture && tile == o.tile && vary == o.vary && soft == o.soft;
+            return color.r == o.color.r && color.g == o.color.g && color.b == o.color.b && texture == o.texture && tile == o.tile && vary == o.vary && soft == o.soft && normal == o.normal && surface == o.surface;
         }
     };
     static constexpr int mostCells = 2048;

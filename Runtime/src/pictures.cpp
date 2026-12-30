@@ -3,6 +3,7 @@
 #include <engine/effect.hpp>
 #include "internal.hpp"
 #include <atomic>
+#include <bit>
 #include <cstring>
 #include <engine/log.hpp>
 #include <mutex>
@@ -95,7 +96,10 @@ std::string stampOf(const fs::path& file) { // Another text after a change. Also
     const auto size = ec ? 0 : fs::file_size(file, ec);
     return std::format("{}|{}|{}\n", file.string(), ec ? 0 : size, ec ? 0 : time);
 }
-std::string nameOf(std::span<const uint8_t> source) { return std::format("{:016x}.picture", hashOf(source)); }
+// The role is in the name, with the number of the way that its smaller sizes are made: another way needs another number.
+std::string nameOf(std::span<const uint8_t> source, Role role = Role::Plain) {
+    return std::format("{:016x}{}.picture", hashOf(source), role == Role::Plain ? "" : std::string(1, char(role)) + "1");
+}
 Image wholeBlocks(const Image& from) { // Up to 3 pixels wider and higher, as compressed pictures are made of blocks of 4 x 4.
     Image to{(from.width + 3) / 4 * 4, (from.height + 3) / 4 * 4, {}};
     to.pixels.resize(size_t(to.width) * size_t(to.height) * 4);
@@ -110,10 +114,11 @@ Image wholeBlocks(const Image& from) { // Up to 3 pixels wider and higher, as co
     return to;
 }
 // The whole file: from the folder, or made.
-std::string prepare(const std::string& key) {
+std::string prepare(const std::string& named) {
+    const auto [key, role] = roleOf(named);
     std::vector<uint8_t> source;
     const bool inModel = fileEnd(key) != key.size();
-    const auto name = !inModel ? nameOf(source = imageSource(key)) : kept("picture", key, [&](auto& from) { return buffersOf(key, from), nameOf(source = imageSource(key)); });
+    const auto name = !inModel ? nameOf(source = imageSource(key), role) : kept(role == Role::Plain ? "picture" : role == Role::Color ? "color" : "cut", key, [&, &key = key, role = role](auto& from) { return buffersOf(key, from), nameOf(source = imageSource(key), role); });
     const auto file = keptAt(name);
     auto fits = [](const std::string& bytes) {
         Header h;
@@ -138,7 +143,7 @@ std::string prepare(const std::string& key) {
     auto image = decodeImage(source, key);
     if (std::max(image.width, image.height) >= smallestCompressed && (image.width % 4 || image.height % 4))
         image = wholeBlocks(image);
-    image = mipmaps(std::move(image));
+    image = mipmaps(std::move(image), role);
     Header h{{}, image.width, image.height, 0, 0};
     std::memcpy(h.magic, magic, 8);
     double error = 0;
@@ -211,8 +216,19 @@ std::string kept(const char* kind, const std::string& asset, const std::function
     keep(file, bytes, true);
     return made;
 }
-Image mipmaps(Image image) {
+std::string withRole(const std::string& key, Role role) { return key.empty() || key[0] == '@' || role == Role::Plain ? key : key + '\n' + char(role); }
+std::pair<std::string, Role> roleOf(const std::string& key) {
+    const auto at = key.size() < 2 ? std::string::npos : key.size() - 2;
+    return at != std::string::npos && key[at] == '\n' ? std::pair{key.substr(0, at), Role(key.back())} : std::pair{key, Role::Plain};
+}
+Image mipmaps(Image image, Role role) {
     int w = image.width, h = image.height;
+    static const auto light = [] { // As the shaders read a color.
+        std::array<float, 256> all;
+        for (int i = 0; i < 256; i++)
+            all[size_t(i)] = std::pow(float(i) / 255, 2.2f);
+        return all;
+    }();
     for (size_t from = 0; w > 1 || h > 1;) {
         int nw = std::max(1, w / 2), nh = std::max(1, h / 2);
         size_t to = image.pixels.size();
@@ -221,6 +237,18 @@ Image mipmaps(Image image) {
         for (int y = 0; y < nh; y++)
             for (int x = 0; x < nw; x++)
                 for (int c = 0; c < 4; c++) {
+                    if (role != Role::Plain && c < 3) { // The same four places as below.
+                        const int xs[2]{2 * x * (w > 1), std::min(2 * x + 1, w - 1)}, ys[2]{2 * y * (h > 1), std::min(2 * y + 1, h - 1)};
+                        float sum = 0, all = 0, plain = 0;
+                        for (int sy : ys)
+                            for (int sx : xs) {
+                                auto* q = p + from + (size_t(sy) * size_t(w) + size_t(sx)) * 4;
+                                const float share = role == Role::Cut ? q[3] : 1.f;
+                                sum += light[q[c]] * share, all += share, plain += light[q[c]] / 4;
+                            }
+                        p[to + (size_t(y) * size_t(nw) + size_t(x)) * 4 + size_t(c)] = uint8_t(std::pow(all > 0 ? sum / all : plain, 1 / 2.2f) * 255 + .5f);
+                        continue;
+                    }
                     int x1 = std::min(2 * x + 1, w - 1), y1 = std::min(2 * y + 1, h - 1);
                     auto at = [&](int sx, int sy) { return int(p[from + (size_t(sy) * w + sx) * 4 + c]); };
                     p[to + (size_t(y) * nw + x) * 4 + c] = uint8_t((at(2 * x * (w > 1), 2 * y * (h > 1)) + at(x1, 2 * y * (h > 1)) + at(2 * x * (w > 1), y1) + at(x1, y1) + 2) / 4);
@@ -240,13 +268,15 @@ void pictureFolder(const fs::path& folder, uint64_t limit) {
 }
 std::set<std::string> picturesOf(const Level& level) {
     std::set<std::string> all;
+    const auto color = level.look.exact ? Role::Color : Role::Plain;
     for (auto& o : level.objects) {
         if (o.terrain)
             for (auto& l : o.terrain->layers)
-                all.insert(l.texture);
+                all.insert(withRole(l.texture, color));
         auto& m = o.material;
-        for (auto* key : {&m.texture, &m.surface, &m.normal, &m.occlusion, &m.emission})
+        for (auto* key : {&m.surface, &m.normal, &m.occlusion})
             all.insert(*key);
+        all.insert(withRole(m.texture, m.cutout > 0 && level.look.exact ? Role::Cut : color)), all.insert(withRole(m.emission, color));
         for (auto& c : o.components)
             if (c.file.ends_with(".png"))
                 all.insert(c.file);
@@ -277,7 +307,7 @@ void packPicture(const std::string& key, const fs::path& folder) {
     Header h;
     std::memcpy(&h, bytes.data(), sizeof(h));
     if (std::max(h.width, h.height) > 64)
-        fs::create_directories(folder), writeFile(folder / nameOf(imageSource(key)), bytes);
+        fs::create_directories(folder), writeFile(folder / nameOf(imageSource(roleOf(key).first), roleOf(key).second), bytes);
 }
 Picture readPicture(const std::string& key, int most, bool canCompress) {
     if (key.empty() || key[0] == '@')
@@ -288,7 +318,8 @@ Picture readPicture(const std::string& key, int most, bool canCompress) {
     Picture out;
     out.blocks = h.blocks, out.pixelArt = std::max(h.width, h.height) <= 64;
     if (h.blocks && !canCompress) { // A graphics card without BC7, which AQUA does not know: all cards for Direct3D 11 have it.
-        out.image = mipmaps(decodeImage(imageSource(key), key)), out.blocks = false;
+        const auto [file, role] = roleOf(key);
+        out.image = mipmaps(decodeImage(imageSource(file), file), role), out.blocks = false;
         return out;
     }
     int w = h.width, tall = h.height;
@@ -305,5 +336,170 @@ Picture readPicture(const std::string& key, int most, bool canCompress) {
     }
     out.image.pixels.assign(bytes.begin() + ptrdiff_t(chosen), bytes.end());
     return out;
+}
+// --- The maps of terrain layers.
+bool hasMaps(const Terrain& t) { return std::ranges::any_of(t.layers, [](auto& l) { return !l.normal.empty() || !l.surface.empty(); }); }
+size_t LayerMaps::bytes() const {
+    size_t all = 0;
+    for (auto& s : slices)
+        all += s.size();
+    return all;
+}
+namespace {
+constexpr int largestLayer = 2048;
+size_t twoBytes(int side) { return size_t((side + 3) / 4) * size_t((side + 3) / 4) * 16; }
+size_t twoWhole(int side) {
+    size_t all = twoBytes(side);
+    while (side > 1)
+        side /= 2, all += twoBytes(side);
+    return all;
+}
+Image square(const Image& from, int side) { // The picture repeats, so the last pixel is beside the first.
+    auto all = mipmaps(from);
+    int w = all.width, h = all.height;
+    size_t at = 0;
+    while (std::min(w, h) >= side * 2)
+        at += size_t(w) * size_t(h) * 4, w /= 2, h /= 2;
+    if (w == side && h == side)
+        return {side, side, {all.pixels.begin() + ptrdiff_t(at), all.pixels.begin() + ptrdiff_t(at + size_t(side) * size_t(side) * 4)}};
+    Image to{side, side, {}};
+    to.pixels.resize(size_t(side) * size_t(side) * 4);
+    for (int y = 0; y < side; y++)
+        for (int x = 0; x < side; x++) {
+            const float u = (x + .5f) * w / side - .5f + w, v = (y + .5f) * h / side - .5f + h;
+            const int x0 = int(u), y0 = int(v);
+            auto one = [&](int i, int j, int c) { return float(all.pixels[at + (size_t(j % h) * size_t(w) + size_t(i % w)) * 4 + size_t(c)]); };
+            for (int c = 0; c < 4; c++)
+                to.pixels[(size_t(y) * size_t(side) + size_t(x)) * 4 + size_t(c)] =
+                    uint8_t(std::lerp(std::lerp(one(x0, y0, c), one(x0 + 1, y0, c), u - x0), std::lerp(one(x0, y0 + 1, c), one(x0 + 1, y0 + 1, c), u - x0), v - y0) + .5f);
+        }
+    return to;
+}
+// One size of all, so that they fit in one texture: that of the largest one, as a power of two.
+int layerSide(const std::array<Terrain::Layer, 4>& layers) {
+    int most = 64;
+    for (auto& l : layers)
+        for (auto* key : {&l.normal, &l.surface})
+            if (!key->empty()) {
+                int w = 0, h = 0;
+                imageExtent(*key, w, h);
+                most = std::max({most, w, h});
+            }
+    return int(std::bit_ceil(unsigned(std::min(most, largestLayer))));
+}
+// The normals of a layer and then its roughness and shade, both with all sizes. A normal that is the mean of different ones makes the
+// ground rougher (Toksvig, "Mipmapping Normal Maps", 2005): what is lost in the smaller normal map goes into the roughness.
+std::string prepareLayer(const Terrain::Layer& l, int side, fs::path* place = nullptr) {
+    std::vector<uint8_t> sources[2];
+    uint64_t name = 0x4c41594552u;
+    for (auto* key : {&l.normal, &l.surface}) {
+        auto& bytes = sources[key == &l.surface];
+        if (!key->empty())
+            bytes = imageSource(*key);
+        name = (name ^ hashOf(bytes)) * 0x9E3779B97F4A7C15u;
+    }
+    const auto file = std::format("{:016x}g{}v1.picture", name, side);
+    if (place)
+        *place = file;
+    const auto kept_ = keptAt(file);
+    if (!kept_.empty() && hasFile(kept_))
+        try {
+            auto bytes = readFile(kept_);
+            if (bytes.size() == 2 * twoWhole(side)) {
+                inUse(kept_);
+                return bytes;
+            }
+        } catch (const std::exception&) { // Another program cleaned the folder.
+        }
+    const size_t count = size_t(side) * size_t(side);
+    std::vector<std::array<float, 5>> now(count, {0, 0, 1, 1, 1}); // The normal, the roughness to the power of 4, the shade.
+    if (!l.normal.empty()) {
+        const auto image = square(decodeImage(sources[0], l.normal), side);
+        for (size_t i = 0; i < count; i++) {
+            auto* p = &image.pixels[i * 4];
+            float x = (p[0] - 128.f) / 127, y = (p[1] - 128.f) / 127, z = std::max((p[2] - 128.f) / 127, .01f), long_ = std::sqrt(x * x + y * y + z * z);
+            now[i][0] = x / long_, now[i][1] = y / long_, now[i][2] = z / long_;
+        }
+    }
+    if (!l.surface.empty()) {
+        const auto image = square(decodeImage(sources[1], l.surface), side);
+        for (size_t i = 0; i < count; i++)
+            now[i][3] = std::pow(image.pixels[i * 4 + 1] / 255.f, 4.f), now[i][4] = image.pixels[i * 4] / 255.f;
+    }
+    Image maps[2]{{side, side, {}}, {side, side, {}}};
+    auto byte = [](float v) { return uint8_t(std::clamp(v, 0.f, 255.f) + .5f); };
+    for (int s = side;; s /= 2) {
+        for (auto& v : now) {
+            const float long_ = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]), lost = std::max(0.f, 1 - long_) / std::max(long_, .1f);
+            maps[0].pixels.insert(maps[0].pixels.end(), {byte(v[0] / long_ * 127 + 128), byte(v[1] / long_ * 127 + 128), 0, 255});
+            maps[1].pixels.insert(maps[1].pixels.end(), {byte(std::sqrt(std::sqrt(std::min(v[3] + 2 * lost, 1.f))) * 255), byte(v[4] * 255), 0, 255});
+        }
+        if (s == 1)
+            break;
+        std::vector<std::array<float, 5>> next(now.size() / 4);
+        for (size_t y = 0; y < size_t(s / 2); y++)
+            for (size_t x = 0; x < size_t(s / 2); x++)
+                for (size_t k = 0; k < 5; k++)
+                    next[y * size_t(s / 2) + x][k] = (now[y * 2 * size_t(s) + x * 2][k] + now[y * 2 * size_t(s) + x * 2 + 1][k] + now[(y * 2 + 1) * size_t(s) + x * 2][k] + now[(y * 2 + 1) * size_t(s) + x * 2 + 1][k]) / 4;
+        now = std::move(next);
+    }
+    std::string bytes;
+    for (auto& m : maps) {
+        const auto blocks = compressTwo(m);
+        bytes.append(reinterpret_cast<const char*>(blocks.data()), blocks.size());
+    }
+    if (!kept_.empty())
+        keep(kept_, bytes);
+    return bytes;
+}
+// Back to red and green, for a graphics card without these blocks.
+std::vector<uint8_t> twoFrom(std::span<const uint8_t> blocks, int side) {
+    std::vector<uint8_t> out;
+    for (size_t at = 0;; side /= 2) {
+        const size_t first = out.size(), wide = size_t(side + 3) / 4;
+        out.resize(first + size_t(side) * size_t(side) * 2);
+        for (size_t b = 0; b < wide * wide; b++)
+            for (size_t c = 0; c < 2; c++, at += 8) {
+                const int a = blocks[at], z = blocks[at + 1];
+                uint64_t bits = 0;
+                std::memcpy(&bits, &blocks[at + 2], 6);
+                for (size_t i = 0; i < 16; i++) {
+                    const int k = int(bits >> i * 3 & 7), v = k == 0 ? a : k == 1 ? z : a > z ? ((8 - k) * a + (k - 1) * z) / 7 : k == 6 ? 0 : k == 7 ? 255 : ((6 - k) * a + (k - 1) * z) / 5;
+                    if (const size_t x = b % wide * 4 + i % 4, y = b / wide * 4 + i / 4; x < size_t(side) && y < size_t(side))
+                        out[first + (y * size_t(side) + x) * 2 + c] = uint8_t(v);
+                }
+            }
+        if (side == 1)
+            return out;
+    }
+}
+} // namespace
+LayerMaps layerMaps(const std::array<Terrain::Layer, 4>& layers, int most, bool canCompress) {
+    const int whole = layerSide(layers);
+    LayerMaps out{.size = whole, .blocks = canCompress};
+    size_t skip = 0;
+    for (; out.size > std::max(most, 64); out.size /= 2)
+        skip += twoBytes(out.size);
+    for (size_t k = 0; k < 4; k++) {
+        const auto bytes = prepareLayer(layers[k], whole);
+        const std::span all(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size());
+        for (size_t map = 0; map < 2; map++) {
+            const auto part = all.subspan(map * bytes.size() / 2 + skip, bytes.size() / 2 - skip);
+            out.slices[map * 4 + k] = canCompress ? std::vector<uint8_t>(part.begin(), part.end()) : twoFrom(part, out.size);
+        }
+    }
+    return out;
+}
+void packLayerMaps(const std::array<Terrain::Layer, 4>& layers, const fs::path& folder) {
+    try {
+        const int side = layerSide(layers);
+        for (auto& l : layers) {
+            fs::path name;
+            const auto bytes = prepareLayer(l, side, &name);
+            fs::create_directories(folder), writeFile(folder / name, bytes);
+        }
+    } catch (const std::exception& e) { // The game shows it as AQUA does: as missing.
+        warn("assets", "{}", e.what());
+    }
 }
 } // namespace engine

@@ -25,6 +25,17 @@ void main(){
         if(sun>0.0&&u_clouds.x>0.0) sun*=cloudLight(l,p);
         light=(u_sunColor.rgb*sun*henyey(dot(ray,l),0.6)+lampsInAir(p,ray,0.6))*0.0795775*thick*u_air[2].w;
     }
+    // fog.sh gives all fog the light of the open sky. Under trees and roofs less of it arrives: this takes back what is too much.
+    if(thick>0.0000001&&u_air[8].w>0.0&&u_rooms.x>0.0){
+        int i=int(u_rooms.x)-1; // The one of the level is the last one.
+        if(u_roomHigh[i].w>2.5){
+            float cell=(u_roomHigh[i].x-u_roomLow[i].x)/u_roomGrid[i].x;
+            vec3 open_=max(u_sh[0].rgb,vec3_splat(0.0001))*u_env.x,here=open_,unused=vec3_splat(0.0);
+            inRoom(p+vec3(0.0,0.4*cell,0.0),vec3_splat(0.0),ray,1.0,here,unused);
+            vec3 sky=texture2DLod(s_env,equirect(normalize(vec3(ray.x,mix(max(ray.y,0.02),0.02,u_fogStart.y),ray.z))),2.0).rgb;
+            light-=sky*(1.0-min(here/open_,vec3_splat(1.0)))*u_air[8].w*thick;
+        }
+    }
     vec4 mine=vec4(light,thick);
     if(u_air[3].w<0.99){ // The middle of the block in the picture before.
         vec3 mid=(vec3(at)+0.5)/u_air[3].xyz,from=u_eyeRough.xyz+airWay(mid.xy)*airDepth(mid.z)-u_air[7].xyz;

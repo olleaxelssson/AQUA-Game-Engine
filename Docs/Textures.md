@@ -33,6 +33,8 @@ The quality sets the largest size that the engine uses.
 
 Pictures of 512 pixels and more are compressed. Smaller ones save little, so they stay as they are.
 
+**Rendering > True distance** makes the smaller sizes from the real light of a color and not from its stored numbers. Fine patterns then keep their brightness far away. See [Surfaces](Surfaces/README.md).
+
 - In a game: open **Settings** and select **Graphics**. Each of its levels has a size of the textures. The game saves the choice in `Settings.txt`.
 - In AQUA: press F4 and move **Texture quality**. The command `textures 0` to `textures 3` does the same. AQUA does not save this choice, and it does not change the exported game.
 

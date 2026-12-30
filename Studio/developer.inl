@@ -1017,6 +1017,8 @@
         stored("fog_start", [](Level& l) -> auto& { return l.look.fogStart; }, "Meters without fog");
         stored("fog_light", [](Level& l) -> auto& { return l.look.fogLight; }, "How much the sun and lamps shine into the fog. 1: as in real air, 0 is off");
         stored("natural_light", [](Level& l) -> auto& { return l.look.natural; }, "Meters around the camera with shade of trees and roofs, light from things, and a sky with a bright side. 32 fits most levels, 0 is off");
+        stored("fog_shade", [](Level& l) -> auto& { return l.look.fogShade; }, "How much of the shade of natural light the fog has, 0 to 1");
+        stored("exact", [](Level& l) -> auto& { return l.look.exact; }, "Textures keep their light far away, and far bumps turn into roughness, 0 or 1");
         stored("contrast", [](Level& l) -> auto& { return l.look.contrast; }, "Contrast of the picture. 1: as it is");
         stored("saturation", [](Level& l) -> auto& { return l.look.saturation; }, "How strong the colors are. 0: gray, 1: as they are");
         stored("vignette", [](Level& l) -> auto& { return l.look.vignette; }, "How dark the corners are, 0 to 1");
@@ -1765,6 +1767,21 @@
                           gpu->request(level, jobs);
                           print("Layer {} uses {}", int(n), a[1]);
                       }};
+        c["layer_maps"] = {"layer_maps <1-4> <normal|none> <surface|none>", "Set the bumps of a terrain layer, and its roughness (green) with shade (red)", 3, [this, editing](Words a) {
+                               editing();
+                               const float n = number(a[0]);
+                               if (!(n >= 1 && n <= 4))
+                                   throw std::runtime_error("Use layer 1 to 4");
+                               for (size_t k : {1, 2})
+                                   if (a[k] != "none" && !fs::is_regular_file(a[k]))
+                                       throw std::runtime_error("No file " + a[k]);
+                               editTerrain([&](Terrain& t) {
+                                   auto& l = t.layers[size_t(n) - 1];
+                                   l.normal = a[1] == "none" ? "" : a[1], l.surface = a[2] == "none" ? "" : a[2];
+                               });
+                               gpu->request(level, jobs);
+                               print("Layer {} uses {} and {}", int(n), a[1], a[2]);
+                           }};
         c["vary"] = {"vary <1-4> <0|1>", "Hide that the texture of a terrain layer repeats", 2, [this, editing](Words a) {
                          editing();
                          const float n = number(a[0]);

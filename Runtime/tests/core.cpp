@@ -3,6 +3,7 @@
 #include <engine/surface.hpp>
 #include <engine/course.hpp>
 #include "occlusion.hpp"
+#include "pictures.hpp"
 #include <engine/animation.hpp>
 #include <engine/book.hpp>
 #include <engine/graph.hpp>
@@ -4430,7 +4431,7 @@ static void terrain() {
     t.hills(7, 12, 40), t.paintBySlope(), t.validate();
     CHECK(hills().heights == t.heights && *std::max_element(t.heights.begin(), t.heights.end()) > 4)
     // The ray, the height, the triangles and the physics shape must agree.
-    t.layers[1].texture = "missing-ground.ppm", t.blend = .625f, t.layers[1].vary = true, t.layers[2].soft = true;
+    t.layers[1].texture = "missing-ground.ppm", t.blend = .625f, t.layers[1].vary = true, t.layers[2].soft = true, t.layers[3].normal = "missing-bumps.png", t.layers[3].surface = "missing-rough.png";
     Level world;
     world.objects = {land(t), {}, {}};
     Physics physics(world);
@@ -4467,6 +4468,7 @@ static void terrain() {
     const fs::path texture = r.layers[1].texture;
     CHECK(r.heights == t.heights && r.weights == t.weights && r.size == t.size && r.blend == .625f && r.layers[1].vary && !r.layers[2].vary && r.layers[2].soft && !r.layers[1].soft && texture.filename() == "missing-ground.ppm" &&
           texture.is_absolute() && r.layers[0] == t.layers[0])
+    CHECK(fs::path(r.layers[3].normal).is_absolute() && fs::path(r.layers[3].normal).filename() == "missing-bumps.png" && fs::path(r.layers[3].surface).filename() == "missing-rough.png" && r.layers[2].normal.empty())
     CHECK(rejects([] { Terrain(33, 64); }) && rejects([] { Terrain(32, 1); }))
     for (int i = 0; i < 5; i++) {
         auto bad = world;
@@ -4871,6 +4873,74 @@ static void profiler() {
     std::cout << "A measured scope costs " << best << " ns\n";
     CHECK(best < 200)
 }
+// The smaller sizes of a picture, by what it is for, and that no size of one kind is taken for another.
+static void smallerSizes() {
+    auto image = [](int w, int h, auto pixel) {
+        Image made{w, h, {}};
+        for (int i = 0; i < w * h; i++)
+            for (int v : pixel(i % w, i / w))
+                made.pixels.push_back(uint8_t(v));
+        return made;
+    };
+    auto last = [](const Image& from, Role role) { // The one pixel at the end.
+        const auto all = mipmaps(from, role).pixels;
+        return std::array<int, 4>{all[all.size() - 4], all[all.size() - 3], all[all.size() - 2], all[all.size() - 1]};
+    };
+    auto checker = [](int x, int y) { const int v = (x + y) % 2 * 255; return std::array{v, v, v, 255}; };
+    // Half of the light of white is 186 with the gamma of the shaders. The mean of the bytes, 128, has less than half of that light.
+    CHECK(last(image(2, 2, checker), Role::Color)[0] == 186 && last(image(2, 2, checker), Role::Plain)[0] == 128 && last(image(2, 2, checker), Role::Cut)[0] == 186)
+    CHECK(last(image(1, 2, checker), Role::Color)[0] == 186 && last(image(2, 1, checker), Role::Color)[0] == 186 && last(image(3, 1, checker), Role::Color)[0] == 186)
+    CHECK(last(image(4, 1, checker), Role::Plain)[0] == 128 && last(image(8, 2, checker), Role::Color)[0] == 186)
+    for (int v : {0, 1, 7, 128, 254, 255})
+        CHECK(last(image(4, 4, [&](int, int) { return std::array{v, v, v, v}; }), Role::Color)[0] == v && last(image(4, 4, [&](int, int) { return std::array{v, v, v, v}; }), Role::Cut)[2] == v)
+    // A red leaf with a green ground that nobody sees. The green comes in only without the weight of the alpha.
+    const auto leaf = image(2, 2, [](int x, int) { return x ? std::array{200, 0, 0, 255} : std::array{0, 200, 0, 0}; });
+    CHECK((last(leaf, Role::Cut) == std::array<int, 4>{200, 0, 0, 128}) && last(leaf, Role::Color)[1] > 100 && last(leaf, Role::Plain)[1] == 100)
+    CHECK(last(image(2, 2, [](int, int) { return std::array{90, 90, 90, 0}; }), Role::Cut)[0] == 90)
+    CHECK((roleOf(withRole("a.png", Role::Color)) == std::pair{std::string("a.png"), Role::Color}) && withRole("@normal", Role::Color) == "@normal" && withRole("", Role::Cut).empty() && roleOf("a").second == Role::Plain)
+    // One file as a color and as numbers, in both orders, each time from the folder too.
+    const auto folder = freshFolder("smaller-sizes");
+    for (int size : {128, 1024}) // As bytes, and as blocks.
+        for (bool colorFirst : {true, false}) {
+            pictureFolder(folder / std::format("kept{}{}", size, colorFirst), 1 << 28);
+            const auto file = (folder / "both.png").string();
+            savePng(image(size, size, checker), file);
+            for (int round = 0; round < 4; round++) {
+                const auto role = (round % 2 == 0) == colorFirst ? Role::Color : Role::Plain;
+                const auto p = readPicture(withRole(file, role), 64, true);
+                CHECK(p.image.width == 64 && p.sizes.begin()->second.key == withRole(file, role))
+                if (!p.blocks)
+                    CHECK(std::abs(p.image.pixels[0] - (role == Role::Color ? 186 : 128)) <= 1)
+            }
+            CHECK(readPicture(withRole(file, Role::Color), 64, true).image.pixels != readPicture(file, 64, true).image.pixels)
+            CHECK(readPicture(withRole(file, Role::Color), 64, false).image.pixels[0] == (size == 128 ? 186 : checker(0, 0)[0]))
+        }
+    // A level asks for the kinds that it needs.
+    Level level;
+    Object cut, whole;
+    cut.material.texture = whole.material.texture = whole.material.surface = "one.png", cut.material.cutout = .5f;
+    level.objects = {cut, whole};
+    CHECK(picturesOf(level).size() == 1)
+    level.look.exact = true;
+    CHECK((picturesOf(level) == std::set<std::string>{"one.png", withRole("one.png", Role::Color), withRole("one.png", Role::Cut)}) && saved(level).look.exact)
+    // The maps of layers: what is not there is even and does not change the roughness, and bumps that get too small to see make it rougher.
+    std::array<Terrain::Layer, 4> layers;
+    const auto bumps = (folder / "bumps.png").string(), rough = (folder / "rough.png").string();
+    savePng(image(128, 128, [](int x, int) { return x % 2 ? std::array{218, 128, 218, 255} : std::array{38, 128, 218, 255}; }), bumps);
+    savePng(image(64, 32, [](int, int) { return std::array{102, 51, 0, 255}; }), rough);
+    layers[1].normal = bumps, layers[1].surface = rough, layers[2].surface = rough;
+    for (int round = 0; round < 2; round++) { // The second time from the folder.
+        const auto maps = layerMaps(layers, 2048, false);
+        auto one = [&](size_t slice, bool small) { auto& s = maps.slices[slice]; return small ? std::pair<int, int>{s[s.size() - 2], s.back()} : std::pair<int, int>{s[2], s[3]}; };
+        CHECK(maps.size == 128 && maps.slices[0].size() == maps.slices[7].size())
+        CHECK((one(0, false) == std::pair{128, 128}) && (one(0, true) == std::pair{128, 128}) && (one(4, true) == std::pair{255, 255}))
+        CHECK(std::abs(one(1, false).first - 218) <= 2 && std::abs(one(1, true).first - 128) <= 1)
+        CHECK(std::abs(one(5, false).first - 51) <= 1 && std::abs(one(5, false).second - 102) <= 1 && one(5, true).first > 200 && std::abs(one(6, true).first - 51) <= 1)
+        CHECK(layerMaps(layers, 64, true).size == 64 && layerMaps(layers, 2048, true).bytes() * 2 >= maps.bytes() && layerMaps(layers, 2048, true).bytes() < maps.bytes())
+    }
+    pictureFolder({}, 0);
+    fs::remove_all(folder);
+}
 int main(int argc, char** argv) {
     if (argc < 2)
         return std::cerr << "Which folder has the assets?\n", 1;
@@ -4896,5 +4966,5 @@ int main(int argc, char** argv) {
                      {"echoes", echoes}, {"wideSounds", wideSounds}, {"muffledSounds", muffledSounds}, {"effects", [&] { effects(assets); }}, {"clipsByHand", clipsByHand}, {"headphones", headphones}, {"soundWays", soundWays}, {"knocks", knocks}, {"manySounds", manySounds},
                      {"soundsInLevels", soundsInLevels}, {"actions", actions}, {"terrain", terrain}, {"holes", holes},
                      {"largeTerrain", largeTerrain}, {"plants", plants}, {"solidPlants", solidPlants}, {"detailLevels", detailLevels},
-                     {"occlusion", occlusion}, {"logs", logs}, {"profiler", profiler}});
+                     {"occlusion", occlusion}, {"smallerSizes", smallerSizes}, {"logs", logs}, {"profiler", profiler}});
 }

@@ -1,0 +1,6 @@
+MATERIAL3
+"../Textures/damaged_plaster-color.jpg" 1 1 1 0 1 "../Textures/damaged_plaster-surface.jpg" "../Textures/damaged_plaster-normal.png" "../Textures/damaged_plaster-surface.jpg" "" 0 0 0 1 1 2 sides 1.85000002 soak 0.649999976
+ASSETS 3
+"../Textures/damaged_plaster-color.jpg" 559c81a369aa3d35bd935995756ce09d
+"../Textures/damaged_plaster-normal.png" 33c24f210054ad3cbfb43a93d36689d1
+"../Textures/damaged_plaster-surface.jpg" a17b720c9d17cfde7775b1d5cc517389

@@ -3,7 +3,15 @@
 SAMPLER2D(s_base,0);
 #endif
 SAMPLER2D(s_depth,1);
-#ifndef WATER // It has its rings there.
+#ifdef LAYERED // The bumps of the four layers of the ground, then their roughness and shade. In place of the normal map of the whole field.
+SAMPLER2DARRAY(s_layerMaps,2);
+uniform mat4 u_normalMtx; // From the field to the world: its corners have no tangents.
+#if BGFX_SHADER_LANGUAGE_HLSL||BGFX_SHADER_LANGUAGE_SPIRV||BGFX_SHADER_LANGUAGE_PSSL||BGFX_SHADER_LANGUAGE_METAL
+vec2 layerMap(vec2 uv,float slice,vec2 dx,vec2 dy){return s_layerMaps.m_texture.SampleGrad(s_layerMaps.m_sampler,vec3(uv,slice),dx,dy).xy;}
+#else
+vec2 layerMap(vec2 uv,float slice,vec2 dx,vec2 dy){return textureGrad(s_layerMaps,vec3(uv,slice),dx,dy).xy;}
+#endif
+#elif !defined(WATER) // It has its rings there.
 SAMPLER2D(s_normal,2);
 #endif
 SAMPLER2D(s_surface,3);
@@ -19,11 +27,11 @@ SAMPLER2D(s_lampList,12);
 SAMPLER2D(s_ao,6); // Screen-space AO, and in a the short shadows of the sun. White when off.
 SAMPLER2D(s_env,7); // Prefiltered equirectangular radiance. Mip k is roughness k/5.
 uniform vec4 u_sh[9]; // Irradiance spherical harmonics (see Environment in studio.hpp).
-uniform vec4 u_env;   // x ambient scale, y how wet the rain made what lies open, z the snow that lies there
+uniform vec4 u_env;   // x ambient scale, y how wet the rain made what lies open, z the snow that lies there, w far bumps turn into roughness
 uniform vec4 u_tintMetal;
 uniform vec4 u_eyeRough;
 uniform vec4 u_sunPower; // xyz toward the sun, w how uneven the material is
-uniform vec4 u_sunColor; // rgb times intensity
+uniform vec4 u_sunColor; // rgb times intensity, w how much water the material takes up
 SAMPLER2D(s_lamps,13);    // 4 x 4 shadow maps of the lights below.
 uniform mat4 u_lampVP[16];
 uniform vec4 u_shadowInfo;   // x: y sign, y: homogeneous depth, w: 1 / cascade resolution
@@ -166,7 +174,25 @@ vec4 layer(sampler2D s,vec2 uv,vec2 dx,vec2 dy,float hide){
     vec4 a=texture2DGrad(s,uv+sin(vec2(3.0,7.0)*at),dx,dy),b=texture2DGrad(s,uv+sin(vec2(3.0,7.0)*(at+1.0)),dx,dy);
     return mix(a,b,smoothstep(0.3,0.7,place-at));
 }
-vec3 ground(vec2 uv, vec2 dx, vec2 dy, out float soft){
+#ifdef LAYERED
+// Adds what one layer has: its bumps to n, and its shade and roughness to orm. The places are those of layer().
+void layerMore(float k,vec2 uv,vec2 dx,vec2 dy,float hide,float part,inout vec3 n,inout vec2 orm){
+    if(part<0.004) return;
+    vec2 bump,rest;
+    if(hide<=0.0) bump=layerMap(uv,k,dx,dy),rest=layerMap(uv,k+4.0,dx,dy);
+    else{
+        float place=spot(uv*0.35)*8.0,at=floor(place),t=smoothstep(0.3,0.7,place-at);
+        vec2 a=uv+sin(vec2(3.0,7.0)*at),b=uv+sin(vec2(3.0,7.0)*(at+1.0));
+        bump=mix(layerMap(a,k,dx,dy),layerMap(b,k,dx,dy),t),rest=mix(layerMap(a,k+4.0,dx,dy),layerMap(b,k+4.0,dx,dy),t);
+    }
+    bump=(bump*255.0-128.0)/127.0;
+    n+=part*vec3(bump,sqrt(max(1.0-dot(bump,bump),0.0)));
+    orm+=part*rest.yx;
+}
+vec3 ground(vec2 uv, vec2 dx, vec2 dy, out float soft, out float high, out vec3 bumps, out vec2 orm){
+#else
+vec3 ground(vec2 uv, vec2 dx, vec2 dy, out float soft, out float high){
+#endif
     vec4 w=texture2D(s_weights,(uv*u_ground.x+0.5)/(u_ground.x+1.0));
     float shade=w.w; // Under plants with dark roots.
     w.w=saturate(1.0-w.x-w.y-w.z);
@@ -180,6 +206,16 @@ vec3 ground(vec2 uv, vec2 dx, vec2 dy, out float soft){
         w/=max(dot(w,vec4_splat(1.0)),0.001);
     }
     soft=dot(w,u_layer[5]);
+    high=1.0;
+    if(u_sunColor.w>0.0&&u_env.y>0.0) // Only then the shader asks for it.
+        high=dot(w,vec4(rise(c0,texture2DLod(s_layer0,uv,12.0)),rise(c1,texture2DLod(s_layer1,uv,12.0)),rise(c2,texture2DLod(s_layer2,uv,12.0)),rise(c3,texture2DLod(s_layer3,uv,12.0))));
+#ifdef LAYERED
+    bumps=vec3_splat(0.0),orm=vec2_splat(0.0);
+    layerMore(0.0,uv*u_layer[0].w,dx*u_layer[0].w,dy*u_layer[0].w,u_layer[4].x,w.x,bumps,orm);
+    layerMore(1.0,uv*u_layer[1].w,dx*u_layer[1].w,dy*u_layer[1].w,u_layer[4].y,w.y,bumps,orm);
+    layerMore(2.0,uv*u_layer[2].w,dx*u_layer[2].w,dy*u_layer[2].w,u_layer[4].z,w.z,bumps,orm);
+    layerMore(3.0,uv*u_layer[3].w,dx*u_layer[3].w,dy*u_layer[3].w,u_layer[4].w,w.w,bumps,orm);
+#endif
     vec3 c=pow(c0.rgb,vec3_splat(2.2))*u_layer[0].rgb*w.x+pow(c1.rgb,vec3_splat(2.2))*u_layer[1].rgb*w.y
           +pow(c2.rgb,vec3_splat(2.2))*u_layer[2].rgb*w.z+pow(c3.rgb,vec3_splat(2.2))*u_layer[3].rgb*w.w;
     // Uneven brightness at three sizes hides the repeats and gives plain colors some texture.
@@ -505,6 +541,9 @@ vec4 mapped(sampler2D map,vec2 uv,vec2 dx,vec2 dy,vec3 share,vec3 p,vec3 px,vec3
     if(share.z>0.01) c+=share.z*texture2DGrad(map,vec2(p.x,-p.y),vec2(px.x,-px.y),vec2(py.x,-py.y));
     return c;
 }
+// The mean of bumps that differ is short. What the smaller sizes of the map lost makes the surface rougher (Toksvig, "Mipmapping Normal
+// Maps", 2005). A hundredth is what eight bits and blocks are off.
+float lostBumps(float long_){return u_env.w>0.0?2.0*max(0.99-long_,0.0)/max(long_,0.2)*u_maps.x*u_maps.x:0.0;}
 // Bright lines, where two pictures of noise that move are the same.
 float web(vec2 p){
     float t=u_sea[0].y;
@@ -677,8 +716,14 @@ void main(){
     }
 #endif
 #ifdef GROUND
-    float soft;
-    vec3 base=ground(v_uv,dx,dy,soft)*v_tint.rgb;
+    float soft,high;
+#ifdef LAYERED
+    vec3 bumps;
+    vec2 layerOrm;
+    vec3 base=ground(v_uv,dx,dy,soft,high,bumps,layerOrm)*v_tint.rgb;
+#else
+    vec3 base=ground(v_uv,dx,dy,soft,high)*v_tint.rgb;
+#endif
 #else
     vec3 base=pow(mapped(s_base,uv,dx,dy,share,p,px,py).rgb,vec3_splat(2.2))*v_tint.rgb;
     float fine=u_more[1].z>0.0?1.0-smoothstep(6.0,25.0,length(u_eyeRough.xyz-world)):0.0,times=u_more[1].z;
@@ -687,27 +732,42 @@ void main(){
     float coarse=u_graphics[0].z<0.5?1024.0:u_graphics[0].z<1.5?4.0:1.0; // Of the roughness map.
     vec2 sx=coarse>1.0?dFdx(v_uv)*coarse:dx,sy=coarse>1.0?dFdy(v_uv)*coarse:dy;
     vec3 orm=vec3(mapped(s_occlusion,uv,dx,dy,share,p,px,py).r,mapped(s_surface,uv,sx,sy,share,p,px*coarse,py*coarse).gb);
+#ifdef LAYERED
+    orm.rg*=layerOrm;
+#endif
     float rough=v_tint.w*orm.g;
     vec3 glow=mapped(s_emission,uv,dx,dy,share,p,px,py).rgb;
 #ifdef GROUND
     if(u_blocks[3].w>0.5) glow=vec3_splat(1.0);
 #endif
 #endif
-    vec3 t=v_tangent.xyz-n*dot(n,v_tangent.xyz);
+#ifdef LAYERED
+    vec4 along_=vec4(mul(u_normalMtx,vec4(1.0,0.0,0.0,0.0)).xyz,0.0);
+    along_.w=dot(cross(n,along_.xyz),mul(u_normalMtx,vec4(0.0,0.0,1.0,0.0)).xyz)<0.0?1.0:-1.0; // Green points up in the picture, which is against v.
+#else
+    vec4 along_=v_tangent;
+#endif
+    vec3 t=along_.xyz-n*dot(n,along_.xyz);
 #if !defined(GROUND)&&!defined(SIMPLE_PLANT)
     if(share.x>=0.0&&u_graphics[0].y>0.5){ // Each side adds its slope to the two axes that it shows.
-        vec2 tx=texture2DGrad(s_normal,vec2(p.z,-p.y),vec2(px.z,-px.y),vec2(py.z,-py.y)).xy*2.0-1.0;
-        vec2 ty=texture2DGrad(s_normal,vec2(p.x,-p.z),vec2(px.x,-px.z),vec2(py.x,-py.z)).xy*2.0-1.0;
-        vec2 tz=texture2DGrad(s_normal,vec2(p.x,-p.y),vec2(px.x,-px.y),vec2(py.x,-py.y)).xy*2.0-1.0;
+        vec3 tx=texture2DGrad(s_normal,vec2(p.z,-p.y),vec2(px.z,-px.y),vec2(py.z,-py.y)).xyz*2.0-1.0;
+        vec3 ty=texture2DGrad(s_normal,vec2(p.x,-p.z),vec2(px.x,-px.z),vec2(py.x,-py.z)).xyz*2.0-1.0;
+        vec3 tz=texture2DGrad(s_normal,vec2(p.x,-p.y),vec2(px.x,-px.y),vec2(py.x,-py.y)).xyz*2.0-1.0;
         n=normalize(n+u_maps.x*(share.x*vec3(0.0,tx.y,tx.x)+share.y*vec3(ty.x,0.0,ty.y)+share.z*vec3(tz.x,tz.y,0.0)));
+        rough=sqrt(sqrt(saturate(rough*rough*rough*rough+lostBumps(share.x*length(tx)+share.y*length(ty)+share.z*length(tz)))));
     }else
 #endif
     if(dot(t,t)>1e-8&&u_graphics[0].y>0.5){
         t=normalize(t);
-        vec3 b=cross(n,t)*v_tangent.w;
+        vec3 b=cross(n,t)*along_.w;
+#ifdef LAYERED
+        vec3 tn=bumps;
+#else
         coarse=u_graphics[0].y<1.5?4.0:u_graphics[0].y<2.5?1.0:0.5;
         sx=coarse>1.0?dFdx(v_uv)*coarse:dx*coarse,sy=coarse>1.0?dFdy(v_uv)*coarse:dy*coarse;
         vec3 tn=texture2DGrad(s_normal,uv,sx,sy).xyz*2.0-1.0;
+        float lost=lostBumps(length(tn));
+#endif
 #if !defined(GROUND)&&!defined(SIMPLE_PLANT)
         if(fine>0.0) tn.xy+=(texture2DGrad(s_normal,uv*times,sx*times,sy*times).xy*2.0-1.0)*0.6*fine;
 #endif
@@ -715,8 +775,17 @@ void main(){
         n=normalize(t*tn.x+b*tn.y+n*tn.z);
         if(u_graphics[0].z>2.5){ // Bumps smaller than a pixel make it rougher (Tokuyoshi and Kaplanyan, "Improved Geometric Specular Antialiasing", 2019).
             vec3 nx=dFdx(n),ny=dFdy(n);
-            rough=sqrt(sqrt(saturate(rough*rough*rough*rough+min(0.5*(dot(nx,nx)+dot(ny,ny)),0.18))));
+            float turns=min(0.5*(dot(nx,nx)+dot(ny,ny)),0.18);
+#ifdef LAYERED
+            turns=0.0; // The roughness of the layers has it.
+#else
+            turns=max(turns,lost); // Both are from the same bumps.
+#endif
+            rough=sqrt(sqrt(saturate(rough*rough*rough*rough+turns)));
         }
+#ifndef LAYERED
+        else if(lost>0.0) rough=sqrt(sqrt(saturate(rough*rough*rough*rough+lost)));
+#endif
     }
 #ifndef GROUND
     if(u_sunPower.w>0.0&&u_graphics[0].x>0.5){
@@ -784,10 +853,32 @@ void main(){
         for(int i=0;i<4;i++) open+=step(z,texture2DLod(s_lamps,uv+(vec2(i==1||i==3?1.0:0.0,i>1?1.0:0.0)-0.5)*0.00075,0.0).r)*0.25;
         open=mix(open,1.0,smoothstep(0.85,0.95,max(abs(q.x),abs(q.y)))); // Outside the map nothing is known.
         float wet=u_env.y*open*smoothstep(-0.3,0.6,n.y);
+        float pool=0.0;
+#if !defined(OVER)&&!defined(IMPOSTOR)
+        if(u_sunColor.w>0.0){
+            // What takes up water gets dark first and stays so while it dries. A film that shines comes only when it is full.
+            float soak=u_sunColor.w,face=normalize(v_norm).y,in_=saturate(wet*1.6),film=smoothstep(0.65*soak,0.4+0.6*soak,wet);
+#ifndef GROUND
+#ifdef SIMPLE_PLANT
+            float high=1.0;
+#else
+            float high=texture2DLod(s_normal,uv,12.0).a<0.99?mapped(s_normal,uv,dx,dy,share,p,px,py).a:1.0;
+#endif
+#endif
+            base*=1.0-(0.2+0.45*soak)*in_*(1.0-metal);
+            rough=mix(rough,min(rough,0.22+0.3*soak),film*(1.0-0.4*soak));
+            // Water stands in low places: first between the stones, and in the middle of a hollow also over them.
+            float low=0.7*spot(world.xz*0.45)+0.3*spot(world.xz*1.9),level=1.2*smoothstep(0.42,0.74,low)*saturate(u_env.y*2.0-1.0)*(1.0-0.6*soak);
+            // Whole, so that no bump is left in it: a trace of them tears the mirror image of a sign.
+            pool=open*smoothstep(0.93,0.99,face)*smoothstep(-0.04,0.12,level-high*0.9);
+        }else
+#endif
+        {
         // Water darkens rough things that take it up, and makes them smoother (Lagarde, "Water drop 3a", 2013).
         base*=1.0-0.45*wet*(1.0-metal)*saturate((rough-0.2)/0.5);
         rough=mix(rough,min(rough,0.25),wet*0.85);
-        float pool=wet*smoothstep(0.93,0.99,n.y)*smoothstep(0.54,0.68,0.7*spot(world.xz*0.45)+0.3*spot(world.xz*1.9))*saturate(u_env.y*2.0-1.0);
+        pool=wet*smoothstep(0.93,0.99,n.y)*smoothstep(0.54,0.68,0.7*spot(world.xz*0.45)+0.3*spot(world.xz*1.9))*saturate(u_env.y*2.0-1.0);
+        }
 #ifdef GROUND
         pool=max(pool,wet*smoothstep(0.6,0.95,mud)*saturate(u_env.y*2.0-1.0)); // Water stands in the marks.
 #endif
