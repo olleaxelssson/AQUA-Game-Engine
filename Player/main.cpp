@@ -17,6 +17,7 @@
 #include <engine/world.hpp>
 #include "../Runtime/host/entry_input.hpp"
 #include "../Runtime/host/course_hud.hpp"
+#include "../Runtime/host/debug_panel.hpp"
 #include "../Runtime/host/film.hpp"
 #include "../Runtime/host/fonts.hpp"
 #include "../Runtime/host/graphics_api.hpp"
@@ -78,6 +79,13 @@ struct Settings { // Of the player, in Settings.txt.
     bool speak = false, speakLines = false;      // The menus, and the lines of cutscenes too.
     GraphicsSettings graphics;
     int api = 0; // Of graphicsApis. For the next start.
+    int level() const { // Of graphicsLevels. -1: none of them, as when a game or a file sets its own.
+        for (int i = 0; i < int(std::size(graphicsLevels)); i++)
+            if (auto& l = graphicsLevels[i]; l.best == best && l.textures == textures && l.graphics == graphics)
+                return i;
+        return -1;
+    }
+    void choose(int i) { best = graphicsLevels[i].best, textures = graphicsLevels[i].textures, graphics = graphicsLevels[i].graphics; }
     void load(const fs::path& file) {
         std::ifstream f(file);
         float v;
@@ -366,7 +374,8 @@ class Player : public host::App {
     Settings settings;
     bool choosing = false;            // The Controls menu is open.
     bool setting = false;             // The Settings menu is open.
-    bool detailed = false;            // And its page Graphics.
+    DebugPanel debug;
+    Stats drawn;                      // Of the last picture.
     bool helping = false;             // And its page with help for eyes and hands.
     const Choice* waiting = nullptr;  // For the next key.
     bool clickTaken = false;
@@ -1380,23 +1389,6 @@ class Player : public host::App {
             tell(problem);
             return;
         }
-        if (detailed) {
-            for (auto& o : graphicsOptions)
-                if (int& now = settings.graphics.*o.value; button((std::string(o.label) + ": " + o.levels[now]).c_str(), o.key, 270))
-                    now = (now + 1) % (o.highest() + 1);
-            if (!(old.graphics == settings.graphics)) {
-                apply();
-                problem = settings.save(controls.parent_path() / "Settings.txt") ? "" : "These settings are not saved.";
-            }
-            if (button((std::string("Graphics API: ") + graphicsApis[settings.api].first).c_str(), "API", 270)) {
-                settings.api = (settings.api + 1) % int(std::size(graphicsApis));
-                problem = settings.save(controls.parent_path() / "Settings.txt") ? said("The new API starts the next time.") : "These settings are not saved.";
-            }
-            if (button("Back", "Close graphics", 270))
-                detailed = false;
-            tell(problem);
-            return;
-        }
         done |= slider("Sound", "Sound", settings.sound, 0, 1);
         done |= slider("Music", "Music", settings.music, 0, 1);
         done |= slider("Effects", "Effects", settings.effects, 0, 1);
@@ -1410,12 +1402,9 @@ class Player : public host::App {
             helping = true;
         if (button(settings.blur ? "Motion blur: On" : "Motion blur: Off", "Blur"))
             settings.blur = !settings.blur;
-        if (button(settings.best ? "Quality: High" : "Quality: Low", "Quality"))
-            settings.best = !settings.best;
-        if (button((std::string("Textures: ") + textureQualities[settings.textures].name).c_str(), "Textures"))
-            settings.textures = (settings.textures + 1) % int(std::size(textureQualities));
-        if (button("Graphics", "Graphics"))
-            detailed = true;
+        const int level = settings.level();
+        if (button((std::string("Graphics: ") + (level < 0 ? "Custom" : graphicsLevels[level].name)).c_str(), "Graphics"))
+            settings.choose((level + 1) % int(std::size(graphicsLevels)));
         if (button(settings.sync ? "Follow the screen's rate: On" : "Follow the screen's rate: Off", "Sync"))
             settings.sync = !settings.sync;
         if (button(settings.full ? "Full screen: On" : "Full screen: Off", "Full")) {
@@ -1425,10 +1414,14 @@ class Player : public host::App {
         for (auto [name, value] : levelSettings())
             if (parts->kept().contains(name))
                 parts->keep(name, *value);
-        done |= old.headphones != settings.headphones || old.best != settings.best || old.textures != settings.textures || old.sync != settings.sync || old.full != settings.full || old.blur != settings.blur;
+        done |= old.headphones != settings.headphones || level != settings.level() || old.sync != settings.sync || old.full != settings.full || old.blur != settings.blur;
         apply();
         if (done)
             problem = settings.save(controls.parent_path() / "Settings.txt") ? "" : "These settings are not saved.";
+        if (button((std::string("Graphics API: ") + graphicsApis[settings.api].first).c_str(), "API")) {
+            settings.api = (settings.api + 1) % int(std::size(graphicsApis));
+            problem = settings.save(controls.parent_path() / "Settings.txt") ? said("The new API starts the next time.") : "These settings are not saved.";
+        }
         if (button("Back", "Close settings"))
             setting = false;
         tell(problem);
@@ -1629,7 +1622,7 @@ class Player : public host::App {
     void menuRows() {
         ui::SetNextWindowPos({width * .5f, height * .5f}, 0, {.5f, .5f});
         ui::Begin(game.name.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
-        const auto title = choosing ? said("Controls") : setting ? said(helping ? "Easier to see and play" : detailed ? "Graphics" : "Settings") : together_ ? said("Play together") : modding ? said("Mods") : asking ? said("New game") : !games.empty() ? said("Saved games") : game.name;
+        const auto title = choosing ? said("Controls") : setting ? said(helping ? "Easier to see and play" : "Settings") : together_ ? said("Play together") : modding ? said("Mods") : asking ? said("New game") : !games.empty() ? said("Saved games") : game.name;
         rows = {title, {title}};
         if (title != page && !page.empty())
             ui::NavInitWindow(ui::GetCurrentWindow(), true), pointed = 0; // The keys begin with the first part of the new page.
@@ -1778,7 +1771,7 @@ class Player : public host::App {
             host::setKey(host::Key::Esc, 0, frame == 150 || frame == 230 || frame == 350 || frame == 430 || frame == 620 || frame == 710 || frame == 770 || frame == 900);
             host::setKey(host::Key::KeyI, 0, frame == 210 || (frame >= 240 && frame < 350) || (frame >= 402 && frame < 425) || (frame >= 540 && frame < 600) || (frame >= 780 && frame < 870));
             pointer.buttons[host::MouseButton::Left] = false;
-            for (auto [at, name] : {std::pair{170, "Controls"}, {190, "Forward"}, {220, "Close controls"}, {360, "New game"}, {372, "Begin again"}, {440, "Settings"}, {446, "Sound"}, {451, "Quality"}, {456, "Sync"}, {461, "Textures"}, {466, "Graphics"}, {472, "bloom"}, {477, "API"}, {482, "Close graphics"}, {488, "Music"}, {493, "Close settings"}, {500, "Saved games"}, {512, "Saved game 2"}, {630, "Saved games"}, {642, "Saved game 1"}, {720, "Saved games"}, {730, "Save this place"}, {910, "Saved games"}, {920, "Save 1"}})
+            for (auto [at, name] : {std::pair{170, "Controls"}, {190, "Forward"}, {220, "Close controls"}, {360, "New game"}, {372, "Begin again"}, {440, "Settings"}, {446, "Sound"}, {456, "Sync"}, {466, "Graphics"}, {477, "API"}, {488, "Music"}, {493, "Close settings"}, {500, "Saved games"}, {512, "Saved game 2"}, {630, "Saved games"}, {642, "Saved game 1"}, {720, "Saved games"}, {730, "Save this place"}, {910, "Saved games"}, {920, "Save 1"}})
                 if (frame >= at && frame < at + 5 && where.contains(name)) {
                     pointer.x = int32_t(where[name].x), pointer.y = int32_t(where[name].y);
                     pointer.buttons[host::MouseButton::Left] = frame == at + 2 || frame == at + 3;
@@ -1793,7 +1786,7 @@ class Player : public host::App {
         if (!presses.empty() && ready) {
             const int at = (frame - 30) / 20, part = (frame - 30) % 20;
             using K = host::Key;
-            const std::pair<const char*, K::Enum> keys[]{{"Tab", K::Tab}, {"Up", K::Up}, {"Down", K::Down}, {"Left", K::Left}, {"Right", K::Right}, {"Enter", K::Return}, {"Esc", K::Esc}, {"E", K::KeyE}, {"R", K::KeyR}, {"F2", K::F2},
+            const std::pair<const char*, K::Enum> keys[]{{"Tab", K::Tab}, {"Up", K::Up}, {"Down", K::Down}, {"Left", K::Left}, {"Right", K::Right}, {"Enter", K::Return}, {"Esc", K::Esc}, {"E", K::KeyE}, {"R", K::KeyR}, {"F2", K::F2}, {"F8", K::F8},
                 {"PadA", K::GamepadA}, {"PadB", K::GamepadB}, {"PadX", K::GamepadX}, {"PadY", K::GamepadY}, {"PadShoulderL", K::GamepadShoulderL}, {"PadUp", K::GamepadUp}, {"PadDown", K::GamepadDown},
                 {"PadLeft", K::GamepadLeft}, {"PadRight", K::GamepadRight}, {"PadBack", K::GamepadBack}, {"PadStart", K::GamepadStart}};
             for (auto [name, key] : keys)
@@ -1872,7 +1865,7 @@ class Player : public host::App {
             screens = {};
         }
         if (!rebind() && actions.pressed("menu") && !screenClosed && roundAt < 0)
-            photo ? photo.reset() : void(paused = !paused), choosing = setting = detailed = asking = together_ = modding = false, beginIn = first, finder.reset(), closeGames();
+            photo ? photo.reset() : void(paused = !paused), choosing = setting = asking = together_ = modding = false, beginIn = first, finder.reset(), closeGames();
         if ((paused && !std::exchange(wasPaused, paused)) || unsaved > 60)
             saveProgress();
         if (saving.valid() && saving.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
@@ -1946,7 +1939,7 @@ class Player : public host::App {
         auto worn = animations->dress(*gpu, level, motions, parts->hidden(), parts->tints());
         if (const int now = filmsNow ? filmFrame.shot : parts->film() ? parts->film()->shot : -1; now != std::exchange(shotSeen, now))
             gpu->cut();
-        renderAll(*gpu, photo ? nullptr : &*parts, level, places, camera, uint16_t(width), uint16_t(height), look());
+        drawn = renderAll(*gpu, photo ? nullptr : &*parts, level, places, camera, uint16_t(width), uint16_t(height), look());
         worn.undress(level);
         taken &= pointer.buttons[host::MouseButton::Left] != 0;
         auto forMenu = pointer;
@@ -1972,8 +1965,13 @@ class Player : public host::App {
         else if (paused)
             menu();
         speak(ready);
-        host::uiEnd();
         const float spent = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - began).count();
+        debug.draw(drawn, width, height, std::clamp(height / 1080.f, .65f, 2.f), spent, [&] {
+            const auto at = body->feet();
+            return std::vector{std::format("Objects in the level  {}   sectors loaded {}   waits {}", level.objects.size(), regions->loaded(), regions->waits()),
+                               std::format("Place  {:.1f}  {:.1f}  {:.1f}   sounds {}   hour {:.1f}   rain {:.0f} %", at.x, at.y, at.z, sounds->playing(), air.hour, air.rain * 100)};
+        });
+        host::uiEnd();
         if (filming && ready && filmWaits)
             filming->sound(*sounds, 1, false);
         else if (filming && ready) {

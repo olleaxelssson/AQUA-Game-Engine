@@ -1198,6 +1198,7 @@ struct Lighting::Data : Kept {
         auto* c = o.components.empty() ? nullptr : findComponent(o, "Region");
         return c && !c->file.empty() && valueOf(*c, "far", 0) > 0 ? c : nullptr;
     }
+    std::weak_ptr<StandInParts> standInParts;
     void updateStandIn(Laid& l, const std::string& file, const Matrix& at) {
         l.place = pose({at.m[12], at.m[13], at.m[14]});
         if (l.file != file) {
@@ -1206,7 +1207,10 @@ struct Lighting::Data : Kept {
             const auto place = l.place;
             release(l);
             l.file = file, l.place = place;
-            l.job = jobs->run([file = std::filesystem::absolute(file).string()] { return standIn(Level::load(file)); });
+            auto parts = standInParts.lock(); // Goes with the last job that uses it.
+            if (!parts)
+                standInParts = parts = std::make_shared<StandInParts>();
+            l.job = jobs->run([file = std::filesystem::absolute(file).string(), parts] { return standIn(Level::load(file), *parts); });
         }
         if (!l.job.valid() || l.job.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
             return;

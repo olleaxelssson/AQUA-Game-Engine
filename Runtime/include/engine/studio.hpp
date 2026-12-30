@@ -131,6 +131,19 @@ struct DrawnSize {
     int wait = 0, calm = 0;
     float next(double ms, double goal); // Once for each frame. ms 0: not known.
 };
+// What a player chooses in a game: all of the above at once, with the size of textures. High is how levels are made.
+struct GraphicsLevel {
+    const char* name;
+    bool best;    // False: no smoothing, and distant models have fewer triangles.
+    int textures; // Of textureQualities.
+    GraphicsSettings graphics;
+};
+inline constexpr GraphicsLevel graphicsLevels[]{
+    {"Low", false, 0, {.noise = 0, .normals = 1, .roughness = 1, .occlusion = 0, .scattering = 0, .reflections = 0, .air = 1, .bloom = 0, .clouds = 1, .rays = 0, .lamps = 1, .size = 2, .sharp = 1}},
+    {"Medium", true, 1, {.noise = 1, .occlusion = 1, .scattering = 1, .air = 1, .bloom = 1, .clouds = 1, .rays = 1, .size = 1, .sharp = 1}},
+    {"High", true, normalTextures, {}},
+    {"Ultra", true, 3, {.noise = 3, .normals = 3, .roughness = 3, .occlusion = 3, .shadows = 3, .scattering = 3, .caustics = 2, .air = 3, .bloom = 3, .sky = 3, .clouds = 3, .rays = 3, .lamps = 3}},
+};
 // Box-filtered copy whose longer side is at most size pixels. Smaller images are returned unchanged.
 Image thumbnail(const Image& image, int size);
 // A picture of everything around a place: from its left to its right all the way round, from its top to its bottom from up to down.

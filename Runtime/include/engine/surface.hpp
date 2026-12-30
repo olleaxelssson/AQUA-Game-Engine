@@ -3,6 +3,9 @@
 #include "studio.hpp"
 #include <functional>
 #include <future>
+#include <map>
+#include <memory>
+#include <mutex>
 namespace engine {
 // The waves of a Water component. water.sh has the same sum.
 struct Waves {
@@ -94,5 +97,18 @@ struct StandIn {
     Image colors;                // One pixel for each color.
 };
 bool onlyPlace(const Object& object); // Its box says where something is, and does not show: RoomLight, Echo and Mist.
-StandIn standIn(const Level& level); // Few triangles, without small things. Empty when nothing is large.
+// What the stand-ins of many levels have in common, so that it is read and made only once. For all threads.
+class StandInParts {
+    std::mutex lock;
+    std::map<std::string, std::shared_future<Color>> means;
+    std::map<std::string, std::shared_future<std::pair<DetailedMesh, float>>> meshes;
+    const std::shared_future<Color>& startMean(const std::string& texture); // Makes it, unless a thread did or does.
+    const std::shared_future<std::pair<DetailedMesh, float>>& startMesh(const std::string& model);
+
+  public:
+    void prepare(const Object& object) { startMean(object.material.texture), startMesh(object.model); } // Without waiting for other threads.
+    Color mean(const std::string& texture) { return startMean(texture).get(); }
+    const std::pair<DetailedMesh, float>& mesh(const std::string& model) { return startMesh(model).get(); } // And how far it reaches from its middle.
+};
+StandIn standIn(const Level& level, StandInParts& parts); // Few triangles, without small things. Empty when nothing is large.
 } // namespace engine

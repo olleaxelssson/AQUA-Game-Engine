@@ -683,9 +683,13 @@ size_t levelGround(Level& level, size_t road) {
 bool onlyPlace(const Object& o) { return !o.components.empty() && (findComponent(o, "RoomLight") || findComponent(o, "Echo") || findComponent(o, "Mist")); }
 static Color meanOf(const Image& image) {
     double sum[3]{};
+    size_t many[3][256]{}; // How many pixels have each value.
     for (size_t k = 0; k < image.pixels.size(); k += 4)
         for (size_t i = 0; i < 3; i++)
-            sum[i] += std::pow(image.pixels[k + i] / 255., 2.2);
+            many[i][image.pixels[k + i]]++;
+    for (size_t i = 0; i < 3; i++)
+        for (size_t v = 0; v < 256; v++)
+            sum[i] += double(many[i][v]) * std::pow(double(v) / 255, 2.2);
     const double all = std::max<double>(1, double(image.pixels.size() / 4));
     return {float(sum[0] / all), float(sum[1] / all), float(sum[2] / all)};
 }
@@ -705,7 +709,35 @@ Color meanColor(const std::string& texture) {
     }
     return meanOf(readImage(key));
 }
-StandIn standIn(const Level& level) {
+// Makes a value once. Who gets it while another thread makes it waits: that thread never waits for this one.
+template <class T, class Make> static const std::shared_future<T>& once(std::mutex& lock, std::map<std::string, std::shared_future<T>>& all, const std::string& key, Make&& make) {
+    std::promise<T> made;
+    std::unique_lock guard(lock);
+    auto [it, fresh] = all.try_emplace(key);
+    if (fresh)
+        it->second = made.get_future().share();
+    auto& value = it->second; // Stays there, as nothing leaves the map.
+    guard.unlock();
+    if (fresh)
+        try {
+            made.set_value(make());
+        } catch (...) {
+            made.set_exception(std::current_exception());
+        }
+    return value;
+}
+const std::shared_future<Color>& StandInParts::startMean(const std::string& texture) {
+    return once(lock, means, texture, [&] { return meanColor(texture); });
+}
+const std::shared_future<std::pair<DetailedMesh, float>>& StandInParts::startMesh(const std::string& model) {
+    return once(lock, meshes, model, [&] {
+        std::pair<DetailedMesh, float> out{withDetail(readModel(model)), 0.f};
+        for (auto& v : out.first.vertices)
+            out.second = std::max(out.second, engine::length(v.pos));
+        return out;
+    });
+}
+StandIn standIn(const Level& level, StandInParts& parts) {
     StandIn out;
     const auto poses = level.matrices();
     std::vector<uint8_t> colors;
@@ -719,14 +751,10 @@ StandIn standIn(const Level& level) {
         colors.insert(colors.end(), {rgb[0], rgb[1], rgb[2], 255});
         return colors.size() / 4 - 1;
     };
-    std::map<std::string, Color> means;
-    auto mean = [&](const std::string& texture) {
-        auto [it, fresh] = means.try_emplace(texture, Color{1, 1, 1});
-        if (fresh)
-            it->second = meanColor(texture);
-        return it->second;
-    };
-    std::map<std::string, DetailedMesh> meshes;
+    auto mean = [&](const std::string& texture) { return parts.mean(texture); };
+    for (auto& o : level.objects) // Else the threads of similar levels wait for each other at each model.
+        if (o.visible && !o.model.empty() && !o.terrain)
+            parts.prepare(o);
     std::vector<bool> visible;
     std::vector<size_t> of; // The color of each triangle.
     auto add = [&](const LitVertex* t, const Matrix& pose, size_t kind) {
@@ -779,15 +807,11 @@ StandIn standIn(const Level& level) {
         }
         if (o.model.empty())
             continue;
-        auto [it, fresh] = meshes.try_emplace(o.model);
-        if (fresh)
-            it->second = withDetail(readModel(o.model));
-        auto& mesh = it->second;
-        float scale = 0, radius = 0;
+        auto& [mesh, reach] = parts.mesh(o.model);
+        float scale = 0;
         for (int k : {0, 4, 8})
             scale = std::max(scale, engine::length(Vec3{poses[i].m[k], poses[i].m[k + 1], poses[i].m[k + 2]}));
-        for (auto& v : mesh.vertices)
-            radius = std::max(radius, engine::length(v.pos) * scale);
+        const float radius = reach * scale;
         if (radius < 1) // Nobody sees it from there.
             continue;
         size_t pick = 0;

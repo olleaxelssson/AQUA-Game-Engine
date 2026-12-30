@@ -200,7 +200,8 @@ A level can have 32,768 objects. A large world is one level that loads others ar
 2. Make the world level. Set its sun, sky and lights. Add the `Player start`.
 3. For each part, click **Group** and move the group to the place of the part. Add a **Region** and set `level`.
 4. Set `distance`. It must be more than half the size of the part plus the distance that the player can see.
-5. Save. Select **Developer → Walk in scene**. **Export game...** includes all the regions.
+5. Set `far` to show the part in low poly, up to that distance in meters, while it is not loaded. 0 shows nothing.
+6. Save. Select **Developer → Walk in scene**. **Export game...** includes all the regions.
 
 - To see what each region loads while you edit, select **Overlays → Regions**: boxes around the objects of its level, at most 500, and a circle at its `distance`.
 - A region goes when the player is 1.25 times the distance away. When it comes back, objects are where they were, and what vanished or was switched on stays so. An exported game saves this too. When the player goes to another level, it forgets it, unless `stay` of that **Exit** is 1.

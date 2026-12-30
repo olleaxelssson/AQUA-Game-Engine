@@ -3,6 +3,15 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2026-12-30 (194) — A debug menu, one choice for graphics, and fast regions
+
+- **Debug menu.** F8 in an exported game shows frame times, the use of the processor and of the graphics card, memory, draw calls, regions, and the longest passes and parts (`Runtime/host/debug_panel.hpp`).
+- **Graphics** in the settings is one choice: Low, Medium, High, Ultra (`graphicsLevels`). The page with 18 effects, **Quality** and **Textures** are gone from the menu. `Settings.txt` keeps its lines, so old files still work.
+- **Levels load faster.** `Level::load` looked for the files of each object on disk again, and copied the table of files for each object. Now it looks once for each file. A region of 933 objects: 1.6 s before, 0.07 s after.
+- **Stand-ins** of regions share their models and mean colors (`StandInParts`). 117 regions: 61 s of work in the background before, about 2 s after.
+- **Checks:** Saint-Barthelemy with 117 regions, 1920 x 1080, RTX 3050, on foot in the town: median 57.3 ms as one level, 41.2 ms with regions; 95 % of frames under 61 ms before, 45 ms after; no waits. First picture after 56 s before, 13 s after. Stand-ins seen by eye for the first time. `TestLevels.ps1` presses the new buttons, and all 16 test programs pass.
+- Not done: most of a frame is still "Collect draws" in one thread (24 of 40 ms there). The graphics card works 31 % of the time.
+
 ## 2026-12-30 (193) — A character with clips does not copy the level
 
 - **Animations** has `dress`: it puts the poses, the tints and the hidden objects in the level itself, and `Worn::undress` puts back only the objects that changed. The Player uses it for each picture. Before, one character with clips copied all objects in each frame. `shown`, for Studio, still makes the copy.

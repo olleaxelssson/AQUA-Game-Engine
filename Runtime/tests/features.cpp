@@ -2264,7 +2264,21 @@ static void waterClothAndWheels() {
         CHECK(field->detailed(32, 0, 32).levels.size() == 1)
         Level far_{.objects = {thing("House", {5, 2, 0}, {4, 4, 4}, Body::Fixed), thing("Cup", {0, 0, 0}, {.1f, .1f, .1f}, Body::Fixed), thing("Hidden", {0, 9, 0}, {4, 4, 4}, Body::Fixed)}};
         far_.objects[0].material.color = 0xff0000, far_.objects[2].visible = false;
-        const auto stand = standIn(far_);
+        StandInParts shared; // Levels in more threads give the same as one alone.
+        std::vector<std::future<StandIn>> others;
+        for (int k = 0; k < 4; k++)
+            others.push_back(std::async(std::launch::async, [&] { return standIn(far_, shared); }));
+        const auto stand = standIn(far_, shared);
+        for (auto& other : others)
+            CHECK(other.get().mesh.size() == stand.mesh.size())
+        Level lost = far_; // What cannot be read fails for each level that asks for it, and holds nobody up.
+        lost.objects[0].model = "no such.obj";
+        for (int k = 0; k < 2; k++)
+            CHECK(rejects([&] { standIn(lost, shared); }))
+        CHECK(graphicsLevels[2].graphics == GraphicsSettings{} && graphicsLevels[2].textures == normalTextures)
+        for (auto& g : graphicsLevels)
+            for (auto& o : graphicsOptions)
+                CHECK(g.graphics.*o.value >= 0 && g.graphics.*o.value <= o.highest())
         CHECK(stand.mesh.size() == 36 && stand.colors.width == 1 && stand.colors.pixels[0] == 255 && stand.colors.pixels[1] == 0)
         for (auto& v : stand.mesh)
             CHECK(std::abs(v.pos.x - 5) <= 2.01f && std::abs(v.pos.y - 2) <= 2.01f)

@@ -103,7 +103,7 @@ try{
         if($wide -ne 320 -or !(Test-Path "$root/$api/Saves/Save 1.txt")){throw "The picture of the save is $wide wide in $api"}
         Assert-File "$root/$api/Progress.txt" '\A.*\n"\d+" "game\.level"$'
         Assert-File "$root/$api/Progress 2.txt" '\A.*\n"\d+" "level1\.level"$'
-        Assert-File "$root/$api/Settings.txt" 'sound 0\.(49|5)','music 0\.(49|5)','effects 1','quality 0','sync 0','textures 3','graphics.bloom 3','api 1'
+        Assert-File "$root/$api/Settings.txt" 'sound 0\.(49|5)','music 0\.(49|5)','effects 1','quality 1','sync 0','textures 3','graphics.bloom 3','graphics.shadows 3','api 1'
     }
     # A damaged file is set aside. A game with other levels begins at the start, with the kept value.
     Set-Content "$root/d3d11/Progress.txt" (Get-Content $kept -Raw).Substring(0,200)

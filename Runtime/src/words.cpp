@@ -250,16 +250,14 @@ std::vector<std::string> menuWords() {
     std::vector<std::string> out{"Resume", "Controls", "Settings", "Saved games", "New game", "Main menu", "Quit", "Back", "Begin again", "Begin again? This game's progress is lost.",
                                  "Empty: begin a new game", "First level", "(now)", "Save this place", "Remove", "There is no more room. Remove a save first.",
                                  "Default controls", "Press a key", "None", "Forward", "Left", "Right", "Run", "Jump", "Use", "Attack", "Dash", "Reload", "Aim", "Crouch",
-                                 "Sound", "Mouse speed", "Field of view", "Vibration", "Quality: High", "Quality: Low", "Follow the screen's rate: On", "Follow the screen's rate: Off", "Full screen: On", "Full screen: Off",
+                                 "Sound", "Mouse speed", "Field of view", "Vibration", "Follow the screen's rate: On", "Follow the screen's rate: Off", "Full screen: On", "Full screen: Off",
                                  "Easier to see and play", "Size of texts", "Size of subtitles", "Dark behind subtitles", "Run, aim, crouch: Hold the key", "Run, aim, crouch: Press once", "Camera shake", "Listen with: Speakers", "Listen with: Headphones", "Motion blur: On", "Motion blur: Off", "Colors: As made", "Colors: Help for red", "Colors: Help for green", "Colors: Help for blue",
                                  "Graphics", "Graphics API: Direct3D 11", "Graphics API: Vulkan", "Graphics API: OpenGL", "Graphics API: Direct3D 12", "The new API starts the next time.", "Photo mode", "Save a picture", "Save a picture all around", "The picture is saved", "The picture is not saved",
                                  "Play together", "Host this game", "Join", "Address", "Leave", "Players", "The others can join at", "Looking for games in this network",
                                  "Music", "Effects", "Voices", "Motion blur", "Colors", "Quality", "Textures", "On", "Off", "button", "slider", "switch", "line to write", "of", "Mods", "Up", "Play its level", "Open the folder", "Put files with the ending .mod in this folder", "Start the game again to use what you changed", "Start again now", "Speak menus: On", "Speak menus: Off", "Speak subtitles: On", "Speak subtitles: Off"};
-    for (auto& t : textureQualities)
-        out.push_back(std::string("Textures: ") + t.name);
-    for (auto& o : graphicsOptions)
-        for (auto* level : std::span(o.levels).first(size_t(o.highest()) + 1))
-            out.push_back(std::string(o.label) + ": " + level);
+    for (auto& l : graphicsLevels)
+        out.push_back(std::string("Graphics: ") + l.name);
+    out.push_back("Graphics: Custom");
     return out;
 }
 namespace {

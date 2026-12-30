@@ -1016,18 +1016,19 @@ struct AssetLinks {
             ids[stored] = id;
         }
     }
+    std::map<std::string, std::string> answers; // Of relinker, by path.
     // Load-side mapper for resolved paths: a missing file is looked up by ID under the nearest folder that
     // holds both the referencing file and the old location. Not a whole drive: then only the folder of the file.
     template <class Fn> auto relinker(Fn resolve, const std::filesystem::path& owner) {
-        std::map<std::string, std::string> byPath;
+        auto byPath = std::make_shared<std::map<std::string, std::string>>(); // Shared, as each object gets a copy of the function.
         for (auto& [stored, id] : ids)
-            byPath[std::filesystem::path(resolve(stored)).lexically_normal().string()] = id;
+            (*byPath)[std::filesystem::path(resolve(stored)).lexically_normal().string()] = id;
         auto home = std::filesystem::absolute(owner).parent_path();
-        return [this, byPath, home](const std::filesystem::path& p) -> std::string {
+        auto find = [this, byPath, home](const std::filesystem::path& p) -> std::string {
             namespace fs = std::filesystem;
             std::error_code ec;
-            auto it = byPath.find(p.lexically_normal().string());
-            if (it == byPath.end() || fs::exists(p, ec))
+            auto it = byPath->find(p.lexically_normal().string());
+            if (it == byPath->end() || fs::exists(p, ec))
                 return p.string();
             auto root = home;
             while (root.has_relative_path() && p.lexically_normal().lexically_relative(root).string().starts_with(".."))
@@ -1043,6 +1044,12 @@ struct AssetLinks {
                 return p.string();
             info("assets", "Found moved asset {} at {}", p.filename().string(), found->second.string());
             return found->second.string();
+        };
+        return [this, find](const std::filesystem::path& p) -> std::string { // Thousands of objects have the same few files.
+            auto [it, fresh] = answers.try_emplace(p.string());
+            if (fresh)
+                it->second = find(p);
+            return it->second;
         };
     }
 };
