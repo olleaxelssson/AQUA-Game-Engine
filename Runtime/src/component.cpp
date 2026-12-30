@@ -3102,7 +3102,9 @@ std::map<size_t, std::vector<LitVertex>> Components::meshes() const {
 std::vector<std::array<float, 4>> Components::pushing(Vec3 eye) const {
     auto& d = *data;
     std::vector<std::pair<float, std::array<float, 4>>> all;
-    if (d.level.plane != Plane::None || std::ranges::none_of(d.level.objects, [](auto& o) { return o.terrain && !o.terrain->plants.empty(); }))
+    if (d.level.plane != Plane::None || std::ranges::none_of(d.level.objects, [](auto& o) {
+            return o.terrain && (!o.terrain->plants.empty() || std::ranges::any_of(o.terrain->kinds, [](auto& k) { return k.density > 0; }));
+        }))
         return {};
     if (d.feet)
         all.push_back({0, {d.feet->x, d.feet->y, d.feet->z, .9f}});

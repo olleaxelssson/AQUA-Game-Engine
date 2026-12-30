@@ -100,7 +100,7 @@ struct Terrain {
         int kind;
         bool operator==(const Plant&) const = default;
     };
-    static constexpr size_t mostKinds = 16, mostPlants = 200000;
+    static constexpr size_t mostKinds = 32, mostPlants = 200000;
     std::vector<Kind> kinds;
     std::vector<Plant> plants;
     Field<uint8_t> cover; // Empty, or how much the kinds that cover the ground grow at each point: 0 not at all, 128 as their rules say, 255 twice.

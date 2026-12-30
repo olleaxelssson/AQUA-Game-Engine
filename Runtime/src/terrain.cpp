@@ -83,7 +83,7 @@ void Terrain::validate(const Terrain* known) const {
     if (!(blend >= 0 && blend <= 1))
         throw std::runtime_error("The layers of a terrain meet by height from 0 to 1");
     if (kinds.size() > mostKinds || plants.size() > mostPlants)
-        throw std::runtime_error("A terrain has at most 16 kinds of plants and 200000 plants");
+        throw std::runtime_error("A terrain has at most " + std::to_string(mostKinds) + " kinds of plants and " + std::to_string(mostPlants) + " plants");
     for (auto& k : kinds)
         if (k.object < 0 || !(k.spacing >= .05f && k.spacing <= 1000) || !(k.smallest >= .01f && k.smallest <= k.largest && k.largest <= 100) ||
             !(k.steep >= 0 && k.steep <= 100) || !(k.distance >= 1 && k.distance <= 10000) || !(k.trunk >= 0 && k.trunk <= 50) || !(k.sway >= 0 && k.sway <= .5f) ||

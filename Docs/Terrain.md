@@ -31,7 +31,7 @@ To make hills look natural, click **Let it rain**. Water cuts valleys and fills 
 A terrain can have up to 200,000 plants: copies of a few objects that stand on the ground. They follow the heights when you change them. They do not count against the limit of 32,768 objects in a level.
 
 1. Add an object, for example a tree. Set its material. Turn on **Impostor when far** in the Inspector if it is large.
-2. Select the terrain. In the Terrain window, open **Add a plant...** and select the object. A terrain has at most 16 different plants.
+2. Select the terrain. In the Terrain window, open **Add a plant...** and select the object. A terrain has at most 32 different plants.
 3. Set the spacing, the sizes and the steepest ground.
 4. To make the plants stop players and objects, set **Solid trunk** to the radius of the trunk in meters. 0: everything goes through.
 5. To make the plants move in the wind, set **Sways in the wind**: how far the top moves, as a part of the height. Use 0.03 for a tree and 0.15 for a bush.

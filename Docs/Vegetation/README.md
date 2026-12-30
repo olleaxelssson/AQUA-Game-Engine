@@ -6,6 +6,8 @@ Left: the engine and the plants from before. Right: now. The cameras, the sun an
 
 ## Open the examples
 
+See [Grass trials](Grass/README.md) for the playable comparison of current, geometry and hybrid grass with four or 15 types.
+
 1. In AQUA, open `Projects/Vegetation/Vegetation.aqua-proj`.
 2. Open `Levels/Woodland trail.level` or `Levels/Wetland road.level`.
 3. Click **Play** and walk.
@@ -66,6 +68,6 @@ For your own models, add one of these to `extras` of the mesh in the glTF file:
 
 - Plants that cover the ground have no solid trunks.
 - The wind always blows to -X, as in the rest of AQUA. Only its strength changes.
-- 16 kinds of plants for each terrain.
+- 32 kinds of plants for each terrain.
 - A walk stays visible only within 7.5 m of the camera.
 - An older build of Studio cannot open a level with these rules.

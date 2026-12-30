@@ -3,6 +3,13 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2026-12-30 (202) — Grass mesh and card comparison
+
+- [Grass trials](Vegetation/Grass/README.md) compares unchanged, geometry and hybrid levels with four and 15 grass types. The original project stays unchanged. Build VegetationBench and run Scripts/CompareGrass.ps1 to make a playable copy.
+- The new meshes have 48 triangles at middle distance and 12 far away. The hybrid combines masked cards with real blades. The separate color and normal atlases are shared. Young, old, dry and trampled forms use the same detail steps as healthy plants. The limit per terrain is now 32 types, including trees.
+- Fixed a missing gameplay contact on terrain with only procedural ground cover. A character supplied zero contacts in the reproduction and one after the fix. Feature tests cover that path and the new limit. Scripts/TestGrass.ps1 and Scripts/TestVegetation.ps1 passed. The fixed-camera checks found wind, folding and recovery in 27 groups.
+- At the meadow edge, two 1080p Direct3D 11 runs gave 10.77 ms GPU with the original grass, 9.39 ms with 15 geometry types and 10.00 ms with 15 hybrid types. The extra types cost about 0.9 ms of CPU submission. No other GPU or API was timed.
+
 ## 2026-12-30 (201) — Vegetation: ground that grows by rules, one wind, light through leaves
 
 - **Colors in the corners of models** (glTF `COLOR_0`). The engine ignored them before. Old levels with such models change.

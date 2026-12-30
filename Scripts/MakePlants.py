@@ -174,16 +174,21 @@ def cards(folder, out):
         c, n, s = (half(source(folder, name, p)) for p in ("color", "normal", "surface"))
         save(f"{out}/{to}-bark-color.jpg", c), save(f"{out}/{to}-bark-normal.png", n)
         save(f"{out}/{to}-bark-surface.jpg", np.concatenate([s[..., :2], np.zeros_like(s[..., :1])], 2))
+    color, normal = blade_maps()
+    save(f"{out}/blade-color.png", color)
+    save(f"{out}/blade-normal.png", normal)
+
+
+def blade_maps():
     # A blade: veins along it and a middle rib. Its colors come from the corners.
     x = (np.arange(64) + .5) / 64
     r = np.random.default_rng(2)
     veins = .5 + .5 * np.sin(x * 2 * math.pi * 9)
     along = np.repeat(np.repeat(r.uniform(.9, 1, 32), 8)[:, None], 64, 1)
     tone = (.84 + .10 * veins + .12 * np.exp(-((x - .5) / .05) ** 2))[None] * along
-    save(f"{out}/blade-color.png", np.repeat(tone[..., None], 3, 2))
     slope = np.cos(x * 2 * math.pi * 9) * .22 + (x - .5) * -.9 + np.sign(x - .5) * np.exp(-((x - .5) / .06) ** 2) * .5
     n = np.stack([-slope, np.zeros(64), np.ones(64)], 1); n /= np.linalg.norm(n, axis=1, keepdims=True)
-    save(f"{out}/blade-normal.png", np.repeat((n * .5 + .5)[None], 256, 0))
+    return np.repeat(tone[..., None], 3, 2), np.repeat((n * .5 + .5)[None], 256, 0)
 
 
 # ---------------------------------------------------------------- shapes
@@ -472,10 +477,10 @@ def fern(seed, fronds, long_, tone):
     return {"leaves": m}
 
 
-def grass(seed, blades, spread_, tall, wide, tone, segments, arch=.9, dry=.12, heads=0, stiff=.6, broad=1.0, ends=None):
+def grass(seed, blades, spread_, tall, wide, tone, segments, arch=.9, dry=.12, heads=0, stiff=.6, broad=1.0, ends=None, indices=None):
     """Tapered ribbons on a quadratic curve, in fans. The first blades are the same in each step, so a farther one is a part of the nearer."""
     m = Mesh()
-    for k in range(blades):
+    for k in range(blades) if indices is None else indices:
         r = np.random.default_rng(seed * 1009 + k)
         fan = np.random.default_rng(seed * 917 + k // 7)  # Seven blades share a foot.
         foot = np.array([fan.normal(), 0, fan.normal()]) * spread_ * .5 + np.array([r.normal(), 0, r.normal()]) * .03
@@ -577,6 +582,16 @@ def log(seed, long_, thick):
     return {"wood": m}
 
 
+def grass_kinds():
+    meadow, verge, wet = (.20, .29, .075), (.15, .26, .06), (.135, .235, .06)
+    return {
+        "meadow grass": lambda b, s, w, indices=None: grass(1, b, .30, .74, .0085, meadow, s, heads=7 * b // 60, indices=indices, broad=w, ends=7 if w == 1 else 3),
+        "arching grass": lambda b, s, w, indices=None: grass(2, b, .30, .52, .0095, (.165, .275, .065), s, 1.45, .10, stiff=.25, indices=indices, broad=w),
+        "clover grass": lambda b, s, w, indices=None: grass(3, b, .36, .34, .0105, (.215, .30, .085), s, .8, .22, heads=4 * b // 60, indices=indices, broad=w, ends=4),
+        "verge grass": lambda b, s, w, indices=None: grass(4, b, .34, .155, .0065, verge, s, .9, .16, indices=indices, broad=w),
+        "wet grass": lambda b, s, w, indices=None: grass(5, b, .26, .92, .0105, wet, s, .75, .18, stiff=.75, indices=indices, broad=w)}
+
+
 def main():
     folder, out = sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "Projects", "Vegetation", "Assets")
     only = sys.argv[3].split(",") if len(sys.argv) > 3 else None
@@ -586,7 +601,6 @@ def main():
         about = download(folder)
         twigs(folder, pictures); cards(folder, pictures)
         json.dump(about, open(os.path.join(pictures, "SOURCES.json"), "w", newline="\n"), indent=1)
-    meadow, verge, wet = (.20, .29, .075), (.15, .26, .06), (.135, .235, .06)
     plants = {
         "beech": lambda: broadleaf(11, 11.5, .25, 3.7, .27, tone=(.62, .82, .52)),
         "birch": lambda: broadleaf(23, 12.5, .145, 2.2, .34, lean=.09, leaf=.5, many=27, tone=(.80, .92, .50), bark=(1, .98, .93), hang=.05, gaps=.08),
@@ -597,13 +611,7 @@ def main():
         "shrub": lambda: shrub(6, 1.35, 11, (.50, .74, .44)), "low shrub": lambda: shrub(12, .62, 9, (.62, .8, .42), (0, 1), .3),
         "fern": lambda: fern(3, 17, .95, (.80, 1, .66)), "small fern": lambda: fern(7, 11, .52, (.88, 1, .62)),
         "litter": lambda: litter(1, 60, .95), "sticks": lambda: sticks(2, 7, .8), "log": lambda: log(5, 3.4, .19)}
-    kinds = {  # Near, middle and far. Fewer blades that are wider hide about as much of the ground.
-        "meadow grass": lambda b, s, w: grass(1, b, .30, .74, .0085, meadow, s, heads=7 * b // 60, broad=w, ends=7 if w == 1 else 3),
-        "arching grass": lambda b, s, w: grass(2, b, .30, .52, .0095, (.165, .275, .065), s, 1.45, .10, stiff=.25, broad=w),
-        "clover grass": lambda b, s, w: grass(3, b, .36, .34, .0105, (.215, .30, .085), s, .8, .22, heads=4 * b // 60, broad=w, ends=4),
-        "verge grass": lambda b, s, w: grass(4, b, .34, .155, .0065, verge, s, .9, .16, broad=w),
-        "wet grass": lambda b, s, w: grass(5, b, .26, .92, .0105, wet, s, .75, .18, stiff=.75, broad=w)}
-    for name, make in kinds.items():
+    for name, make in grass_kinds().items():
         for step, (b, s, w) in enumerate(((60, 4, 1), (25, 2, 1.9), (11, 2, 3.4))):
             plants[name + ("", " middle", " far")[step]] = lambda make=make, b=b, s=s, w=w: make(b, s, w)
     for step in range(2):

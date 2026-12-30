@@ -1735,8 +1735,8 @@
         c["cover"] = {"cover <plant> <density> [clump] [gather] [shade] [lowest] [highest] [layer 1-4]", "Let a plant cover the ground by rules. Density 0: it is planted again", 2, [this, editing](Words a) {
                           editing();
                           const float n = number(a[0]);
-                          if (!(n >= 1 && n <= 16))
-                              throw std::runtime_error("Use a plant from 1 to 16");
+                          if (!(n >= 1 && n <= float(Terrain::mostKinds)))
+                              throw std::runtime_error(std::format("Use a plant from 1 to {}", Terrain::mostKinds));
                           editTerrain([&](Terrain& t) {
                               auto& k = t.kinds.at(size_t(n) - 1);
                               float* fields[] = {&k.density, &k.clump, &k.gather, &k.shade, &k.lowest, &k.highest, &k.layers[0], &k.layers[1], &k.layers[2], &k.layers[3]};
@@ -1765,8 +1765,8 @@
         c["plant"] = {"plant <number> <x> <z> <radius> [density] [seed]", "Plant in a circle, in the terrain's own meters", 4, [this, editing](Words a) {
                           editing();
                           float seed = a.size() > 5 ? number(a[5]) : 1, n = number(a[0]);
-                          if (!(seed >= 0 && seed <= 1e6f) || !(n >= 1 && n <= 16))
-                              throw std::runtime_error("Use a plant from 1 to 16 and a seed from 0 to 1000000");
+                          if (!(seed >= 0 && seed <= 1e6f) || !(n >= 1 && n <= float(Terrain::mostKinds)))
+                              throw std::runtime_error(std::format("Use a plant from 1 to {} and a seed from 0 to 1000000", Terrain::mostKinds));
                           size_t added = 0;
                           editTerrain([&](Terrain& t) {
                               added = t.plant(int(n) - 1, number(a[1]), number(a[2]), number(a[3]), a.size() > 4 ? number(a[4]) : 2, uint32_t(seed));
@@ -1776,8 +1776,8 @@
         c["unplant"] = {"unplant <number|all> <x> <z> <radius>", "Remove plants in a circle", 4, [this, editing](Words a) {
                             editing();
                             float n = a[0] == "all" ? 0 : number(a[0]);
-                            if (a[0] != "all" && !(n >= 1 && n <= 16))
-                                throw std::runtime_error("Use a plant from 1 to 16, or all");
+                            if (a[0] != "all" && !(n >= 1 && n <= float(Terrain::mostKinds)))
+                                throw std::runtime_error(std::format("Use a plant from 1 to {}, or all", Terrain::mostKinds));
                             size_t removed = 0;
                             editTerrain([&](Terrain& t) { removed = t.clear(int(n) - 1, number(a[1]), number(a[2]), number(a[3])); });
                             print("Removed {} plants", removed);

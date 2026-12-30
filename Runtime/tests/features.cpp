@@ -3842,7 +3842,17 @@ static void elements() {
             Physics sim(l);
             CHECK(Components(sim).pushing({}).empty())
         }
-        land->kinds.push_back({.object = 1}), land->plants.push_back({0, 0, 0, 1, 0});
+        // A field with only procedural ground cover still receives the player's feet.
+        land->kinds.push_back({.object = 1, .distance = 40, .sway = .15f, .density = 3});
+        {
+            auto [sim, parts] = Playing(l);
+            Character person(sim, {-5, 0, 0});
+            parts.step(1 / 60.f, &person);
+            const auto contacts = parts.pushing({});
+            CHECK(contacts.size() == 2 && std::abs(contacts.front()[0] + 5) < .01f)
+        }
+        land->kinds.front().density = 0;
+        land->plants.push_back({0, 0, 0, 1, 0});
         auto [sim, parts] = Playing(l);
         Character person(sim, {-5, 0, 0});
         parts.step(1 / 60.f, &person);
@@ -5784,6 +5794,14 @@ static void groundCover() {
     t.plants = {{8, 8, 0, 1, 0}};
     t.validate();
     auto of = [](const Terrain& t) { return Cover(std::make_shared<Terrain>(t)); };
+    auto varied = t;
+    varied.kinds.resize(32, t.kinds[1]);
+    varied.validate();
+    std::vector<CoverPlant> last;
+    of(varied).grow(31, -2, -2, 2, 2, {}, last);
+    CHECK(!last.empty() && last.front().kind == 31)
+    varied.kinds.push_back(t.kinds[1]);
+    CHECK(rejects([&] { varied.validate(); }))
     const auto rules = of(t);
     std::vector<CoverPlant> all, again, parts;
     rules.grow(1, -32, -32, 32, 32, {}, all), of(t).grow(1, -32, -32, 32, 32, {}, again);
