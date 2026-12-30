@@ -67,6 +67,8 @@ The player sees through the eyes of the character. To show the character from be
 
 With a controller, the D-pad or the left stick goes through a menu and the answers of a talk, A chooses, and B goes back.
 
+When a game starts, it shows "Powered by AQUA" for two seconds, or longer while the first level loads. Later levels show it only while they load. To show a screen of your own there, turn on `loading` of a Canvas, see [Components](Components.md). At the start, yours comes after the two seconds.
+
 Players can choose other keys in the menu, under **Controls**. The game saves them in `%APPDATA%\<name>\Controls.txt`, in the format of [Input.md](Input.md).
 
 **Play together** is in the menu of a level with SecondPlayer, see [below](#play-together-over-a-network).

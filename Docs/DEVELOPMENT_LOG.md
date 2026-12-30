@@ -3,6 +3,14 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2026-12-30 (196) — "Powered by AQUA" while a game loads
+
+- **An exported game** shows the Cube Q logo, "Powered by AQUA" and a bar when it starts, for two seconds at least, and then fades to the level. It is there before the first level is read. A later level that loads shows it too, in place of the text "Loading..." over a level with missing parts.
+- **A loading screen of the creator** (`loading` of a Canvas) comes after the two seconds at the start, and in place of it for later levels.
+- `Runtime/host/powered_by.hpp` draws the logo from points, so it is sharp at each size and needs no file. Tests with `--screenshot`, `--ui-test` or `--route` do not wait for it, except with `--brand`.
+- **Checks:** `TestBrand.ps1` (new) looks at the first picture, the logo, the fade and the level on Direct3D 11, Vulkan and OpenGL. TestLevels, TestExport, TestMatch, TestInterface and TestMovie pass.
+- Not checked: a level that loads for more than two seconds, and the change to a creator's loading screen. Tests load all files before the first picture.
+
 ## 2026-12-30 (195) — Twice the frames on a large map, and clouds that do not jump
 
 - **Plants on the graphics card:** a level can have 384 different draws of plants, not 256 (`mostLists`, `cs_plants.sc`, `cs_orders.sc`). Saint-Barthelemy has 281, so the processor did all its plants in one thread.

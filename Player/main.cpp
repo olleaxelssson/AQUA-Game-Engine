@@ -18,6 +18,7 @@
 #include "../Runtime/host/entry_input.hpp"
 #include "../Runtime/host/course_hud.hpp"
 #include "../Runtime/host/debug_panel.hpp"
+#include "../Runtime/host/powered_by.hpp"
 #include "../Runtime/host/film.hpp"
 #include "../Runtime/host/fonts.hpp"
 #include "../Runtime/host/graphics_api.hpp"
@@ -290,6 +291,8 @@ class Player : public host::App {
     std::optional<Regions> regions;
     bool loading = true;
     size_t toLoad = 0; // Files that this level waited for, at most. // Everything that the start of a level needs. Regions load while the game goes on.
+    static constexpr float markLeaves = .2f, coverLeaves = .3f; // Seconds.
+    float brandLeast = 2, brandTime = 0, brandLeft = 0; // "Powered by AQUA": how long it shows at the start at least, how long it did, and how long it still goes away.
     std::vector<Vec3> route; // For --route: the player goes from point to point, and route.log gets the time of each frame.
     size_t routeAt = 0;
     float spacing = 0; // For --places with --movie: the player stands on each place of a grid that Navigation reaches, in meters.
@@ -417,10 +420,11 @@ class Player : public host::App {
         nameProfileThread("Main");
         host::GraphicsArguments args(argc, argv);
         width = w, height = h;
-        bool keeps = false;
+        bool keeps = false, brand = false;
         for (int i = 1; i < argc; i++) {
             automated |= std::string(argv[i]) == "--screenshot";
             test |= std::string(argv[i]) == "--ui-test";
+            brand |= std::string(argv[i]) == "--brand"; // For tests: "Powered by AQUA", also with --screenshot.
             keeps |= std::string(argv[i]) == "--progress"; // For tests: also with --screenshot.
             if (std::string(argv[i]) == "--poses" && i + 1 < argc)
                 posesAt = std::atoi(argv[i + 1]);
@@ -457,6 +461,8 @@ class Player : public host::App {
                 flags = 0; // No waiting for the screen.
             }
         }
+        if ((automated || test || !route.empty()) && !brand)
+            brandLeast = 0;
         std::exception_ptr missing; // attempt shows it, when there is a window to draw in.
         const auto data = here() / "data";
         try {
@@ -493,6 +499,12 @@ class Player : public host::App {
             if (missing)
                 std::rethrow_exception(missing);
             host::setWindowTitle(game.name.c_str());
+            if (brandLeast > 0) { // The level is not read yet, and that can take seconds.
+                host::uiBegin(pointer, w, h);
+                drawPoweredBy(*ui::GetBackgroundDrawList(), float(w), float(h), 0);
+                host::uiEnd();
+                bgfx::frame();
+            }
             for (auto& problem : scriptProblems())
                 error("player", "{}", problem);
             for (auto& note : notes)
@@ -1762,8 +1774,10 @@ class Player : public host::App {
             dt = float(evenTime.filter(dt));
         const auto began = std::chrono::steady_clock::now();
         const size_t waits = gpu->poll();
-        loading &= waits > 0, toLoad = std::max(toLoad, waits);
+        loading &= waits > 0 || brandTime < brandLeast, toLoad = std::max(toLoad, waits);
         const bool ready = !loading;
+        const bool starts = brandTime < brandLeast; // The game's own loading screen comes after it.
+        brandTime += dt;
         if (match)
             followMatch();
         if (test && ready) { // Forward from the start, then the menu, a new key for Forward, on with that key, a new game, the settings, and another saved game and back.
@@ -1854,11 +1868,12 @@ class Player : public host::App {
                     touches.push_back(std::move(t)), touchedAt = seconds();
         }
         bool covered = false;
+        const float loaded = toLoad ? 1 - float(waits) / float(toLoad) : 1;
         if (!ready && !paused) {
             const auto parent = [&](size_t i) { return level.objects[i].parent; };
             const auto list = loadingScreen(parts->controls(), parent);
             auto numbers = parts->kept();
-            numbers["loading"] = toLoad ? 1 - float(waits) / float(toLoad) : 1;
+            numbers["loading"] = loaded;
             covered = !list.empty();
             screens = {};
             shapes = covered ? screens.frame(list, parent, numbers, {}, float(width), float(height)) : std::vector<ScreenShape>{};
@@ -1946,8 +1961,8 @@ class Player : public host::App {
         forMenu.buttons[host::MouseButton::Left] &= paused && !taken;
         forMenu.buttons[host::MouseButton::Right] = forMenu.buttons[host::MouseButton::Middle] = 0;
         host::uiBegin(forMenu, width, height);
-        if ((!ready && !covered) || joining)
-            ui::GetForegroundDrawList()->AddText({24, height - 40.f}, IM_COL32(255, 255, 255, 220), joining ? "Joining..." : "Loading...");
+        if (joining)
+            ui::GetForegroundDrawList()->AddText({24, height - 40.f}, IM_COL32(255, 255, 255, 220), "Joining...");
         if (!photo && !(filmsNow && filmFrame.camera))
             drawInterface(*ui::GetBackgroundDrawList(), shapes, *gpu, 0, 0, settings.text);
         if (auto* run = parts->course(); run && !photo && !filming)
@@ -1958,6 +1973,14 @@ class Player : public host::App {
             drawFilm(*ui::GetBackgroundDrawList(), *parts->film(), 0, 0, float(width), float(height), filming ? "" : "Skip: " + actions.label("jump", 1), settings.text * settings.captions, settings.plate);
         if (filmsNow)
             drawFilm(*ui::GetBackgroundDrawList(), filmFrame, 0, 0, float(width), float(height), "", settings.text * settings.captions, settings.plate);
+        if (!ready && !joining && (!covered || starts)) {
+            brandLeft = brandLeast > 0 ? markLeaves + coverLeaves : 0;
+            drawPoweredBy(*ui::GetBackgroundDrawList(), float(width), float(height), starts ? std::min(loaded, brandTime / brandLeast) : loaded);
+        } else if (ready && brandLeft > 0) {
+            brandLeft -= dt;
+            drawPoweredBy(*ui::GetBackgroundDrawList(), float(width), float(height), 1, std::max(0.f, (brandLeft - coverLeaves) / markLeaves), std::clamp(brandLeft / coverLeaves, 0.f, 1.f));
+        } else
+            brandLeft = 0;
         if (photo)
             photoWords();
         else if (saveHere) // Without the menu in its picture.
