@@ -293,6 +293,36 @@ class Player : public host::App {
     size_t toLoad = 0; // Files that this level waited for, at most. // Everything that the start of a level needs. Regions load while the game goes on.
     static constexpr float markLeaves = .2f, coverLeaves = .3f; // Seconds.
     float brandLeast = 2, brandTime = 0, brandLeft = 0; // "Powered by AQUA": how long it shows at the start at least, how long it did, and how long it still goes away.
+    bool starting = false;                     // The game reads its first level.
+    double brandBegan = 0;
+    float brandShown = 0; // The bar.
+    float brandRead = 0;                       // The part of the bar that this took.
+    std::optional<Level> opening;              // game.level, which the start reads to know if it is a title screen.
+    // At the start, another thread does the work and the bar moves. work must not use bgfx.
+    template <class Fn> auto behindBrand(Fn work) {
+        if (!starting)
+            return work();
+        auto done = std::async(std::launch::async, std::move(work));
+        while (done.wait_for(std::chrono::milliseconds(8)) != std::future_status::ready) {
+            quit |= host::processEvents(width, height, flags, &pointer);
+            if (!width || !height) // Minimized.
+                continue;
+            brandRead = .6f * float(1 - std::exp((brandBegan - seconds()) / 4)); // Nothing knows how far it is, so the bar gets slower and does not end.
+            drawBrand(brandShown = brandRead);
+        }
+        return done.get();
+    }
+    void drawBrand(float loaded) {
+        host::uiBegin(pointer, width, height);
+        drawPoweredBy(*ui::GetBackgroundDrawList(), float(width), float(height), loaded);
+        host::uiEnd();
+        bgfx::frame();
+    }
+    Level readLevel(const std::string& name) { // Of the game's own folder.
+        if (name == "game.level" && opening)
+            return *std::exchange(opening, {});
+        return behindBrand([file = here() / "data" / name] { return Level::load(file); });
+    }
     std::vector<Vec3> route; // For --route: the player goes from point to point, and route.log gets the time of each frame.
     size_t routeAt = 0;
     float spacing = 0; // For --places with --movie: the player stands on each place of a grid that Navigation reaches, in meters.
@@ -500,10 +530,8 @@ class Player : public host::App {
                 std::rethrow_exception(missing);
             host::setWindowTitle(game.name.c_str());
             if (brandLeast > 0) { // The level is not read yet, and that can take seconds.
-                host::uiBegin(pointer, w, h);
-                drawPoweredBy(*ui::GetBackgroundDrawList(), float(w), float(h), 0);
-                host::uiEnd();
-                bgfx::frame();
+                drawBrand(0), brandBegan = seconds();
+                starting = host::fixedStep() <= 0; // A test must have the same pictures each time.
             }
             for (auto& problem : scriptProblems())
                 error("player", "{}", problem);
@@ -535,7 +563,8 @@ class Player : public host::App {
             if (!playFile.empty())
                 played = PlayRecord::load(playFile), playByNumbers();
             try {
-                title = std::ranges::any_of(Level::load(here() / "data/game.level").objects, [](auto& o) { auto* c = findComponent(o, "Canvas"); return c && valueOf(*c, "title", 0) > 0; });
+                opening = readLevel("game.level");
+                title = std::ranges::any_of(opening->objects, [](auto& o) { auto* c = findComponent(o, "Canvas"); return c && valueOf(*c, "title", 0) > 0; });
                 if (title || progress.empty() || !fs::exists(progress) || !goOn()) // A title screen comes first, also when there is a saved game.
                     begin({});
             } catch (const std::exception& e) {
@@ -554,6 +583,7 @@ class Player : public host::App {
                 if (film)
                     figure = TakeFigure(level, film->figure, [&](size_t i) { return parts->clips(i); });
             }
+            starting = false, opening.reset();
             mouse.open();
             if (hostNow)
                 hostMatch();
@@ -604,7 +634,7 @@ class Player : public host::App {
     std::vector<Progress> left; // Levels that stay as the player left them.
     void begin(std::map<std::string, float> kept, const std::string& name = "game.level") { // name: that of the first level, or of a mod.
         left.clear();
-        auto first = Level::load(here() / "data" / name);
+        auto first = readLevel(name);
         const auto start = playerStart(first); // Hides the marks.
         levelFile = name;
         if (name == "game.level" || !start)
@@ -860,7 +890,7 @@ class Player : public host::App {
             throw std::runtime_error("Not a level of this game: " + p.level);
         if (title && p.level == "game.level") // Before the game had a title screen, its first level had this name.
             throw std::runtime_error("The saved game is of the title screen");
-        auto next = Level::load(here() / "data" / p.level);
+        auto next = readLevel(p.level);
         const auto start = playerStart(next);
         if (Course::in(next)) { // A time trial has no saved half. It begins again.
             levelFile = p.level, left = p.left;
@@ -949,7 +979,7 @@ class Player : public host::App {
         if (gpu)
             gpu->cut();
         animations.emplace();
-        physics.emplace(level);
+        behindBrand([&] { physics.emplace(level); });
         own = level.objects.size();
         if (from)
             placeBodies(*physics, level, *from);
@@ -971,7 +1001,7 @@ class Player : public host::App {
         regions.emplace(level, *physics, *parts, *sounds, *jobs);
         if (from)
             regions->restoreCopies(from->copies), regions->restore(from->regions);
-        regions->update(feet, true);
+        behindBrand([&] { regions->update(feet, true); });
         if (automated)
             gpu->prepare(level, *jobs);
         else
@@ -1777,7 +1807,7 @@ class Player : public host::App {
         loading &= waits > 0 || brandTime < brandLeast, toLoad = std::max(toLoad, waits);
         const bool ready = !loading;
         const bool starts = brandTime < brandLeast; // The game's own loading screen comes after it.
-        brandTime += dt;
+        brandTime += float(timer.delta()); // Not dt: that is at most a tenth of a second, and frames are slow while files load.
         if (match)
             followMatch();
         if (test && ready) { // Forward from the start, then the menu, a new key for Forward, on with that key, a new game, the settings, and another saved game and back.
@@ -1975,9 +2005,11 @@ class Player : public host::App {
             drawFilm(*ui::GetBackgroundDrawList(), filmFrame, 0, 0, float(width), float(height), "", settings.text * settings.captions, settings.plate);
         if (!ready && !joining && (!covered || starts)) {
             brandLeft = brandLeast > 0 ? markLeaves + coverLeaves : 0;
-            drawPoweredBy(*ui::GetBackgroundDrawList(), float(width), float(height), starts ? std::min(loaded, brandTime / brandLeast) : loaded);
+            const float files = std::pow(loaded, 8.f); // The small files, which are most of them, come first. The last ones take the time.
+            brandShown = std::min(brandShown + .6f * dt, brandRead + (1 - brandRead) * (starts ? std::min(files, brandTime / brandLeast) : files));
+            drawPoweredBy(*ui::GetBackgroundDrawList(), float(width), float(height), brandShown);
         } else if (ready && brandLeft > 0) {
-            brandLeft -= dt;
+            brandLeft -= dt, brandRead = brandShown = 0;
             drawPoweredBy(*ui::GetBackgroundDrawList(), float(width), float(height), 1, std::max(0.f, (brandLeft - coverLeaves) / markLeaves), std::clamp(brandLeft / coverLeaves, 0.f, 1.f));
         } else
             brandLeft = 0;

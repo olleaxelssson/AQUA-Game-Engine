@@ -9,7 +9,10 @@ Newest entry first. Each entry states what changed, how it was verified, and wha
 - **A loading screen of the creator** (`loading` of a Canvas) comes after the two seconds at the start, and in place of it for later levels.
 - `Runtime/host/powered_by.hpp` draws the logo from points, so it is sharp at each size and needs no file. Tests with `--screenshot`, `--ui-test` or `--route` do not wait for it, except with `--brand`.
 - **Checks:** `TestBrand.ps1` (new) looks at the first picture, the logo, the fade and the level on Direct3D 11, Vulkan and OpenGL. TestLevels, TestExport, TestMatch, TestInterface and TestMovie pass.
-- Not checked: a level that loads for more than two seconds, and the change to a creator's loading screen. Tests load all files before the first picture.
+- **The bar moves while the level is read.** At the start, another thread reads the level, makes its physics and loads the first regions, and the player draws (`behindBrand`). Nothing knows how far that is, so this part of the bar goes by time. After it, the bar counts files, and the last ones count for more: they are the large ones.
+- **The first level is read once.** The start read `game.level` two times, the first time only to know if it is a title screen.
+- **A slow load**, seen in a normal window: Saint-Barthelemy, 1280 x 720, RTX 3050. The game shows after about 16 s, before after about 18 s (one or two runs each). Before, the bar was empty for 10 s. Now it stands still for 1 to 3 s at two places at most.
+- Found there and fixed: the two seconds were counted with the time step of the game, at most 0.1 s for a frame, so a slow load kept a creator's loading screen away for too long. Now it is the real time.
 
 ## 2026-12-30 (195) — Twice the frames on a large map, and clouds that do not jump
 

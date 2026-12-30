@@ -6,6 +6,7 @@ Invoke-Aqua export '--project Game --open Levels/Room.level' -Commands 'export "
 $frames=@{first=1;shows=60;fades=138;over=200} # At 60 frames a second.
 $runs=foreach($api in $apis){
     foreach($name in $frames.Keys){Start-Game "$api-$name" "$root/out/Room/Room.exe" '--brand --fixed-fps 60' $frames[$name] $api}
+    Start-Game "$api-thread" "$root/out/Room/Room.exe" '--brand --fixed-fps 0' 1 $api # In real time another thread reads the level.
     Start-Game "$api-without" "$root/out/Room/Room.exe" '--fixed-fps 60' 60 $api
 }
 Wait-Runs $runs
@@ -23,7 +24,7 @@ function Test-Color($name,$x,$y,$color){
 }
 $ground=9,23,26;$paper=255,248,234
 foreach($api in $apis){
-    foreach($name in 'first','shows'){
+    foreach($name in 'first','shows','thread'){
         if(!(Test-Color "$api-$name" .02 .02 $ground)){throw "$api, ${name}: the ground is $(Get-Color "$api-$name" .02 .02)"}
         if(!(Test-Color "$api-$name" .5 .26 $paper)){throw "$api, ${name}: the mark is $(Get-Color "$api-$name" .5 .26)"}
         if(!(Test-Color "$api-$name" .5 .33 $ground)){throw "$api, ${name}: the mark has no hole: $(Get-Color "$api-$name" .5 .33)"}
