@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AQUA | Edge decals</title>
+<style>
+*{box-sizing:border-box}body{max-width:1120px;padding:24px;margin:2vw auto;background:#101719;color:#ecf0e9;font:16px/1.5 system-ui}header{font-weight:600;letter-spacing:3px;font-size:12px;color:#88d6cb}h1{font-size:clamp(34px,5vw,56px);letter-spacing:-.05em;line-height:1;margin:20px 0}p{color:#c0d0d1}figure{position:relative;aspect-ratio:16/9;overflow:hidden;border-radius:12px;cursor:ew-resize;margin:25px 0 0;touch-action:pan-y}img{position:absolute;width:100%;height:100%;pointer-events:none}img+img{clip-path:inset(0 0 0 var(--at,50%))}i{position:absolute;left:var(--at,50%);width:2px;height:100%;background:#fff}b{position:absolute;top:14px;left:14px;padding:6px 12px;border-radius:6px;background:#0e1618dc;font-size:13px}b+b{left:auto;right:14px}input{width:100%;margin:16px 0;accent-color:#88d6cb}a{color:#88d6cb}
+</style>
+<header>AQUA &nbsp; / &nbsp; MATERIALS</header>
+<h1>Edge wear</h1>
+<p>Drag the divider across the top and front corners. Twelve projected strips follow the mesh edges. The underlying cabinet and lighting stay fixed.</p>
+<figure><img src="Before.png" alt="Unmarked cabinet"><img src="After.png" alt="Wear wrapping around the cabinet edges"><i></i><b>Before</b><b>Edge decals</b></figure>
+<input type="range" aria-label="Compare edge wear" value="50">
+<a href="Before.png">Before</a> &nbsp; <a href="After.png">After</a> &nbsp; <a href="README.md">Studio guide</a>
+<script>
+const fig=document.querySelector('figure'),slider=document.querySelector('input');
+slider.oninput=()=>fig.style.setProperty('--at',slider.value+'%');
+function drag(e){slider.value=100*(e.clientX-fig.getBoundingClientRect().left)/fig.clientWidth;slider.oninput()}
+fig.onpointerdown=e=>{fig.setPointerCapture(e.pointerId);drag(e)};
+fig.onpointermove=e=>{if(fig.hasPointerCapture(e.pointerId))drag(e)};
+</script></html>

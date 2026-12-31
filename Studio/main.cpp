@@ -4,6 +4,7 @@
 #include <variant>
 #include <format>
 #include <engine/vertexpaint.hpp>
+#include <engine/edgedecals.hpp>
 #include <engine/cover.hpp>
 #include <engine/studio.hpp>
 #include "../Runtime/host/graphics_api.hpp"
@@ -492,6 +493,7 @@ struct Studio : host::App {
         }
         timer.reset();
     }
+    #include "edgedecals.inl"
     void history(Level old) {
         auto cost = [](const Level& l, const Level& next) { // About kilobytes: the objects, and the ground that the next step does not share.
             size_t all = l.objects.size();
@@ -2574,6 +2576,8 @@ struct Studio : host::App {
                     ui::OpenPopup("Material menu");
                 check.mark("material menu");
                 if (Menu menu("Material menu"); menu) {
+                    if (edgeMenu())
+                        run = [this] { addEdgeDecals(); };
                     if (o.materialFile.empty()) {
                         if (ui::MenuItem("Save as material..."))
                             run = [this] {

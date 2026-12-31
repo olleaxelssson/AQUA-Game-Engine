@@ -2780,7 +2780,12 @@ struct Lighting::Data : Kept {
     bgfx::VertexBufferHandle box = BGFX_INVALID_HANDLE;
     void bindBox() {
         if (!bgfx::isValid(box)) {
-            const auto v = readModel("@box");
+            auto v = readModel("@box");
+            // Opposite faces of the built-in box share UV winding. A decal
+            // volume needs exactly one back face at every covered pixel.
+            for (size_t i = 0; i < v.size(); i += 3)
+                if (dot(cross(v[i+1].pos-v[i].pos, v[i+2].pos-v[i].pos), v[i].normal) < 0)
+                    std::swap(v[i+1], v[i+2]);
             box = bgfx::createVertexBuffer(bgfx::copy(v.data(), uint32_t(v.size() * sizeof(LitVertex))), layout);
         }
         bgfx::setVertexBuffer(0, box);
@@ -3865,7 +3870,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     for (auto key : {"u_lightPos", "u_lightDir", "u_lightColor", "u_lightCone"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4, 16);
     for (auto key : {"u_tintMetal", "u_eyeRough", "u_sunPower", "u_clouds", "u_flat", "u_lightCount", "u_cascade", "u_camForward", "u_shadowInfo", "u_emissive",
-                     "u_spectrum", "u_coast", "u_rings", "u_bend", "u_maps", "u_open", "u_openWay", "u_post", "u_texel", "u_depthProj", "u_ssao", "u_contact", "u_env", "u_fog", "u_fogStart", "u_ground", "u_grass", "u_impostor", "u_atlas", "u_upper", "u_frame", "u_sunColor", "u_drop", "u_fall", "u_tracks", "u_grade", "u_gradeTint", "u_sway", "u_water", "u_waterMore", "u_waves", "u_flow", "u_decal", "u_decalWay", "u_shafts", "u_dof", "u_adapt", "u_rooms", "u_steady", "u_mirror", "u_mist", "u_glass", "u_film", "u_screen", "u_ink", "u_steps", "u_sky", "u_cut", "u_fur"})
+                     "u_spectrum", "u_coast", "u_rings", "u_bend", "u_maps", "u_open", "u_openWay", "u_post", "u_texel", "u_depthProj", "u_ssao", "u_contact", "u_env", "u_fog", "u_fogStart", "u_ground", "u_grass", "u_impostor", "u_atlas", "u_upper", "u_frame", "u_sunColor", "u_drop", "u_fall", "u_tracks", "u_grade", "u_gradeTint", "u_sway", "u_water", "u_waterMore", "u_waves", "u_flow", "u_decal", "u_decalWay", "u_edgeStrip", "u_shafts", "u_dof", "u_adapt", "u_rooms", "u_steady", "u_mirror", "u_mist", "u_glass", "u_film", "u_screen", "u_ink", "u_steps", "u_sky", "u_cut", "u_fur"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4);
     auto flags = BGFX_TEXTURE_RT | BGFX_SAMPLER_MIN_POINT | BGFX_SAMPLER_MAG_POINT | BGFX_SAMPLER_U_CLAMP |
                  BGFX_SAMPLER_V_CLAMP;
@@ -5213,9 +5218,12 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
                 auto& m = level.objects[i].material;
                 place(poses[i]), lighting(m);
                 scene(*c, {length(side(poses[i], 0)), length(side(poses[i], 1)), 0});
-                const auto way = unit(side(poses[i], 2));
-                vec4("u_decalWay", way.x, way.y, way.z, 0);
-                bgfx::setTexture(0, u.at("s_base"), image(d.named(m), ""), BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP);
+                const bool edge = valueOf(*c, "edge", 0) > .5f;
+                const auto way = unit(side(poses[i], edge ? 0 : 2));
+                vec4("u_decalWay", way.x, way.y, way.z, edge ? 1.f : 0.f);
+                const float repeat = edge ? valueOf(*c, "repeat", 0) : 0;
+                vec4("u_edgeStrip", valueOf(*c, "feather", .45f), valueOf(*c, "breakup", .55f), repeat, valueOf(*c, "seed", 0));
+                bgfx::setTexture(0, u.at("s_base"), image(d.named(m), ""), (repeat > 0 ? 0u : BGFX_SAMPLER_U_CLAMP) | BGFX_SAMPLER_V_CLAMP);
                 bgfx::setTexture(6, u.at("s_ao"), d.images.at(""));
                 d.bindBox();
                 // The far sides of the box, so that it also works with the eye in it. The surface decides, not the depth.

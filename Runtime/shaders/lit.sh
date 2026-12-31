@@ -96,7 +96,8 @@ uniform vec4 u_spectrum;
 #ifdef DECAL
 #define OVER 1
 uniform mat4 u_normalMtx; // From the world to the decal.
-uniform vec4 u_decalWay;  // The way that it is thrown.
+uniform vec4 u_decalWay;  // Flat projection direction or edge tangent, w selects edge mode.
+uniform vec4 u_edgeStrip; // feather, breakup, repeat length, pattern seed
 uniform vec4 u_decal;     // xy its size in meters, z the size of a pixel one meter away, w how much covers
 #endif
 #ifdef MIST
@@ -590,8 +591,36 @@ void main(){
     vec3 local=mul(u_normalMtx,vec4(world,1.0)).xyz;
     if(seen>=1.0||max(abs(local.x),max(abs(local.y),abs(local.z)))>0.5) discard;
     vec2 foot=u_decal.z*length(world-u_eyeRough.xyz)/u_decal.xy;
-    vec4 picture=texture2DGrad(s_base,vec2(local.x+0.5,0.5-local.y),vec2(foot.x,0.0),vec2(0.0,foot.y));
-    cover=picture.a*u_decal.w*smoothstep(0.15,0.45,-dot(n,u_decalWay.xyz)); // Not on the sides of things, and not on their backs.
+    vec2 uv=vec2(local.x+0.5,0.5-local.y);
+    float mask=smoothstep(0.15,0.45,-dot(n,u_decalWay.xyz));
+    if(u_decalWay.w>0.5){
+        // Unfold both faces around the red axis. Distance in world space keeps
+        // the strip equally wide on either side under nonuniform parent scales.
+        vec3 delta=world-v_world;
+        float along=dot(delta,u_decalWay.xyz);
+        vec3 radial=delta-u_decalWay.xyz*along;
+        float radius=0.5/max(length(mul(vec4(0.0,1.0,0.0,0.0),u_normalMtx).xyz),
+                             length(mul(vec4(0.0,0.0,1.0,0.0),u_normalMtx).xyz));
+        float pixel=max(0.00001,u_decal.z*length(world-u_eyeRough.xyz));
+        float d=length(radial)/max(radius,0.00001);
+        float aa=min(1.0,pixel/max(radius,0.00001));
+        float x=along+0.5*u_decal.x;
+        float size=u_edgeStrip.z>0.0?u_edgeStrip.z:u_decal.x;
+        uv=vec2(x/size,0.5-0.5*d*sign(local.y));
+        foot=vec2(pixel/size,0.5*aa);
+        // Reject end caps and nearby parallel faces whose plane misses the seam.
+        float miss=abs(dot(n,radial))/max(radius,pixel);
+        mask=(1.0-smoothstep(0.2,0.55,abs(dot(n,u_decalWay.xyz))))*(1.0-smoothstep(0.08,0.28,miss));
+        vec2 q=vec2(x/max(radius,0.001),uv.y*2.0)+u_edgeStrip.w*vec2(0.37,0.71);
+        float wear=mix(noise(q*vec2(0.7,2.1)),noise(q*5.0),0.38*(1.0-smoothstep(0.08,0.4,aa)));
+        float grain=noise(q*vec2(13.0,17.0));
+        wear+=(grain-0.5)*0.46*(1.0-smoothstep(0.035,0.12,aa));
+        float boundary=1.0-u_edgeStrip.y*(1.0-saturate(wear))*1.48;
+        mask*=1.0-smoothstep(boundary-max(u_edgeStrip.x,aa),boundary,d);
+        mask*=smoothstep(0.0,max(pixel,radius*0.22),min(x,u_decal.x-x));
+    }
+    vec4 picture=texture2DGrad(s_base,uv,vec2(foot.x,0.0),vec2(0.0,foot.y));
+    cover=picture.a*u_decal.w*mask;
     vec3 base=pow(picture.rgb,vec3_splat(2.2))*v_tint.rgb;
     vec3 orm=vec3_splat(1.0);
     float rough=v_tint.w;

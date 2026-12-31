@@ -1,0 +1,18 @@
+# EdgeBench creates the rigid test mesh, then Studio adds and serializes the strips.
+. "$PSScriptRoot/Testing.ps1"
+$limit=120
+$bench="$EngineRoot/build/engine/Runtime/EdgeBench.exe"
+if(!(Test-Path $bench)){throw "Build EdgeBench in build/engine first"}
+& $bench d3d11 "$EngineRoot/Runtime/shaders" "$root/fixture"
+if($LASTEXITCODE){throw 'EdgeBench failed'}
+New-Home $root
+Copy-Item "$root/fixture/Before.level" "$root/Corner.level"
+Invoke-Aqua generate '--open Corner.level' -Commands 'select Cabinet','edgedecals 0.06 45 0.1','undo','save' -Then @(45,@('redo','save')) -Frame 90
+if((Select-String "$root/Corner.level" -Pattern ' Decal .*edge 1').Count -ne 12){throw 'Expected twelve saved edge strips'}
+Invoke-Aqua reopen '--open Corner.level' -Commands 'select Cabinet','focus','play','step 30' -Frame 75
+if(Select-String "$root/Studio.log" -Pattern ' error '){throw 'Error reopening edge decals'}
+'Studio edge generation, undo/redo and reload passed'
+Copy-Item "$root/fixture/Before.level" "$root/Inspector.level"
+Invoke-Aqua menu '--open Inspector.level' -Commands 'select Cabinet','focus' -Clicks 'material menu|edge menu|create edge decals|Save' -Frame 95
+if((Select-String "$root/Inspector.level" -Pattern ' Decal .*edge 1').Count -ne 12){throw 'Inspector did not create twelve edge strips'}
+'Material menu created twelve edge decals'

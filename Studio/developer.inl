@@ -1605,6 +1605,21 @@
                                     history(std::move(old));
                                 print("Removed {} components", n);
                             }};
+        c["edgedecals"] = {"edgedecals [width] [angle] [minimum]", "Create editable strips on the selected mesh", 0,
+            [this, editing](Words a) {
+                editing();
+                if (a.size() > 3) throw std::runtime_error("Expected width, angle and minimum length");
+                const auto saved = edgeSettings;
+                try {
+                    if (!a.empty()) edgeSettings.width = number(a[0]);
+                    if (a.size() > 1) edgeSettings.angle = number(a[1]);
+                    if (a.size() > 2) edgeSettings.shortest = number(a[2]);
+                    addEdgeDecals();
+                } catch (...) {
+                    edgeSettings = saved;
+                    throw;
+                }
+            }};
         c["terrain"] = {"terrain [cells] [meters]", "Add a flat terrain", 0, [this, editing](Words a) {
                             editing();
                             addTerrain(a.empty() ? 128 : int(number(a[0])), a.size() > 1 ? number(a[1]) : 128);
