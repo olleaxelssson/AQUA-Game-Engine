@@ -4,6 +4,7 @@
 #include "internal.hpp"
 #include "pictures.hpp"
 #include "occlusion.hpp"
+#include "horizon.hpp"
 #include <atomic>
 #include <execution>
 #include <engine/animation.hpp>
@@ -671,7 +672,7 @@ struct Lighting::Data : Kept {
     std::map<std::string, Impostor> impostors;
     bgfx::TextureHandle bakeDepth = BGFX_INVALID_HANDLE; // Shared by the targets of all impostors.
     bgfx::VertexBufferHandle quad = BGFX_INVALID_HANDLE;
-    bool occludeImpostors = true, occlude = true;
+    bool useHorizon = true, occludeImpostors = true, occlude = true;
     Occlusion occlusion;
     float detail = 1; // Set by detail().
     std::vector<Detail> details; // Of the last frame, for objects with a detail group.
@@ -1900,6 +1901,19 @@ struct Lighting::Data : Kept {
                 p->second.level = coarser(*p->second.skin, 0, detail * std::max(away - radiusOf(b, poses[i]), cam.nearPlane) / (perMeter * scale));
             }
         }
+        TerrainHorizon ridge;
+        bool haveRidge = false;
+        if (hiding && useHorizon)
+            for (auto& [i, ground] : grounds) {
+                auto& o = level.objects[i];
+                if (!visible[i] || ground.under.empty() || ground.late || o.open != 0 || hasHoles(o.material) || !o.material.graph.empty()) continue;
+                float error = 0;
+                for (auto& p : ground.parts) error = std::max(error, p.levels[size_t(p.level)].error);
+                if (ridge.build(*o.terrain, poses[i], cam, error)) {
+                    haveRidge = true;
+                    break;
+                }
+            }
         // Most objects of a large level are plain, and nobody sees them now.
         struct Plain {
             decltype(shapes)::const_iterator shape;
@@ -1923,6 +1937,10 @@ struct Lighting::Data : Kept {
                 auto& box = bounds.at(o.model);
                 known = {s, bx::mul(bx::Vec3{box.center[0], box.center[1], box.center[2]}, poses[i].m), largestScale(poses[i]), radiusOf(box, poses[i]), 0, true};
                 known.seers = seers(o, box, poses[i], known.center, known.round);
+                if (haveRidge && (known.seers & 1) && o.details.empty() && !o.impostor && o.material.graph.empty() &&
+                    !o.material.fur && s->second.grassCounts.empty() && !posed.contains(o.model) &&
+                    ridge.hides(known.center.x, known.center.y, known.center.z, known.round))
+                    known.seers &= ~1u; // Keep all light and shadow passes.
             }
             if (known.plain && !known.seers && o.details.empty() && !o.impostor) {
                 auto& shape = known.shape->second;
@@ -4320,6 +4338,7 @@ void Lighting::push(std::vector<std::array<float, 4>> places) {
     data->newFeet |= data->feet != places;
     data->feet = std::move(places);
 }
+void Lighting::horizon(bool enabled) { data->useHorizon = enabled; }
 void Lighting::occlusion(bool enabled) { data->occlude = enabled; }
 void Lighting::impostorOcclusion(bool enabled) {
     data->occludeImpostors = enabled;

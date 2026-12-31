@@ -1,5 +1,6 @@
     // Where agents can walk, over the scene. Part of class Studio, see navigation.hpp.
     bool showWalkable = false;
+    bool terrainHorizon = true;
     bool occlusion = true; // Of the view, see Lighting::occlusion.
     std::vector<std::shared_ptr<WalkMap>> walkable; // While nothing plays.
     size_t walkableOf = 0;                          // The scene that they are of.

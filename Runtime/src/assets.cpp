@@ -428,6 +428,20 @@ static void readStl(std::vector<LitVertex>& out, const std::string& bytes, const
     }
 }
 static std::vector<LitVertex> makeModel(const std::string& path) {
+    if (path.ends_with(".vpaint")) {
+        static_assert(sizeof(LitVertex) == 52);
+        auto bytes = readFile(path);
+        if (!bytes.starts_with("AQUAVP01") || bytes.size() <= 8 || (bytes.size()-8) % (3*sizeof(LitVertex)) ||
+            (bytes.size()-8)/sizeof(LitVertex) > 12000000)
+            throw std::runtime_error("Invalid painted mesh: " + path);
+        std::vector<LitVertex> mesh((bytes.size()-8)/sizeof(LitVertex));
+        std::memcpy(mesh.data(), bytes.data()+8, bytes.size()-8);
+        for (auto& v : mesh)
+            if (!std::isfinite(v.pos.x+v.pos.y+v.pos.z+v.normal.x+v.normal.y+v.normal.z+v.u+v.v+
+                               v.tangent[0]+v.tangent[1]+v.tangent[2]+v.tangent[3]))
+                throw std::runtime_error("Invalid painted vertex: " + path);
+        return mesh;
+    }
     std::vector<LitVertex> out;
     if (path.find('#') != path.npos) {
         out = readGltfPrimitive(path);

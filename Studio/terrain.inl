@@ -232,8 +232,10 @@
             history(std::move(*strokeStart));
         strokeStart.reset();
     }
+    #include "vertexpaint.inl"
     // The brush in the 3D view. True while it takes the place of picking and the gizmo.
     bool sculpt(const std::vector<Matrix>& poses, float dt) {
+        if (paintVertices(poses, dt)) return true;
         auto* t = selectedTerrain();
         if (sim || !terrainShown || !sculpting || !t || !level.objects[selected].visible) {
             endStroke();
@@ -570,6 +572,7 @@
         openBeside("Inspector");
         if (ui::Begin("Terrain", &terrainOpen)) {
             terrainShown = true;
+            vertexPanel();
             ui::PushItemWidth(-1);
             auto* t = selectedTerrain();
             if (sim)

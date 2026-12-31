@@ -1,0 +1,9 @@
+brush 1080 corners, ms/dab 0.00545775
+PaintBefore 0 gpu 1.40595 cpu 0.1217 frame 1.4064 p95 1.4854 objects 18 triangles 3528 culled 7
+PaintAfter 1 gpu 1.40486 cpu 0.1418 frame 1.4042 p95 1.4917 objects 18 triangles 3528 culled 7
+PaintAfter 2 gpu 1.41619 cpu 0.1318 frame 1.4154 p95 1.4982 objects 18 triangles 3528 culled 7
+PaintBefore 3 gpu 1.40794 cpu 0.1327 frame 1.405 p95 1.4973 objects 18 triangles 3528 culled 7
+RidgeBefore 0 gpu 1.60736 cpu 2.7094 frame 3.1343 p95 3.8971 objects 12013 triangles 161160 culled 28
+RidgeAfter 1 gpu 1.27763 cpu 1.5127 frame 1.7415 p95 2.3017 objects 55 triangles 17664 culled 11986
+RidgeAfter 2 gpu 1.28189 cpu 1.3351 frame 1.4902 p95 2.0015 objects 55 triangles 17664 culled 11986
+RidgeBefore 3 gpu 1.77869 cpu 2.761 frame 3.1989 p95 4.0049 objects 12013 triangles 161160 culled 28

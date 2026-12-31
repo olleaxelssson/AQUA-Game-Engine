@@ -1049,6 +1049,7 @@ class Lighting {
     // Use the depth prepass to skip hidden impostor pixels. On by default. The picture is the same when off.
     void impostorOcclusion(bool enabled);
     // Leave out objects and plants that are behind large solid ones. On by default. The picture is the same when off.
+    void horizon(bool enabled);
     void occlusion(bool enabled);
     // Keep material and terrain maps at mip zero within this radius. Zero restores automatic filtering.
     void fullTextureDistance(float meters);

@@ -1070,6 +1070,7 @@
         session("texture_memory", &textureMemory, 0, 65536, "MB that the pictures of materials may take. 0: half of the graphics card");
         for (auto& o : graphicsOptions)
             session((std::string("graphics_") + o.key).c_str(), &(graphics.*o.value), 0, o.highest(), o.help);
+        session("horizonCull", &terrainHorizon, 0, 1, "Cull rigid objects behind terrain ridges when occlusion is on");
         session("occlusion", &occlusion, 0, 1, "Leave out objects that are hidden behind others");
         session("plant_limit", &plantLimit, 0, float(Terrain::mostPlants), "Maximum plants per terrain for this view");
         session("grid", &showGrid, 0, 1, "Floor grid overlay");

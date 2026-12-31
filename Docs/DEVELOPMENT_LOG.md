@@ -3,6 +3,11 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2026-12-31 (206) - Vertex paint and terrain horizon culling
+
+- Studio Tools > Terrain now paints rigid meshes into separate .vpaint snapshots. TestVertexPaint.ps1 exercised a stroke, Undo, Redo, save and reopen. Only RGB changed on 12 of 1,080 corners in the UI fixture.
+- [Comparisons and measurements](Ridge/README.md) cover the D3D11 RidgeBench runs. Frame time averaged 3.167 to 1.616 ms behind a ridge with identical captures. The 12,000-box layout is a stress test. Ordinary meshes use vertex tint and cutout alpha. Skins and explicit LOD groups are excluded.
+
 ## 2026-12-31 (205) - Spectral wind sea and breaking crests
 
 - [Wave comparisons](Water/Breakers/README.md) include a new Cove terrain, four paired clips and two 1080p trials per setting. The new options add 0.12 to 0.54 ms to average median frame time on the RTX 3050 OEM.

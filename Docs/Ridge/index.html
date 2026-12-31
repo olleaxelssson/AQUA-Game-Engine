@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AQUA | Vertex paint and terrain visibility</title>
+<style>
+*{box-sizing:border-box}body{background:#101718;color:#f1f4ec;font:16px/1.5 system-ui;margin:4vw auto;max-width:1160px;padding:0 24px}header{color:#8edfc7;letter-spacing:.16em;font-size:13px;font-weight:650}h1{font-size:clamp(28px,4vw,48px);letter-spacing:-.04em;margin:8px 0}h2{font-size:24px;margin-top:42px}p{color:#bac9c6;max-width:78ch}figure{position:relative;aspect-ratio:16/9;margin:0;border-radius:12px;overflow:hidden}img{position:absolute;width:100%;height:100%}img+img{clip-path:inset(0 0 0 var(--split,50%))}i{position:absolute;left:var(--split,50%);height:100%;width:2px;background:white}b{position:absolute;left:14px;top:14px;background:#0b1417de;padding:5px 12px;border-radius:6px;font-size:13px}b+b{left:auto;right:14px}input{width:100%;margin:16px 0;accent-color:#86ddbf}a{color:#8edfc7}table{width:100%;text-align:right;font-variant-numeric:tabular-nums}th,td{padding:10px 4px;border-bottom:1px solid #304040}th:first-child,td:first-child{text-align:left}
+</style>
+<header>AQUA &nbsp; / &nbsp; RENDERING TESTS</header>
+<h1>Vertex paint and terrain visibility</h1>
+<p>Drag the slider below each image to compare the same camera at 1920 × 1080. The left side shows the control.</p>
+<h2>01 &nbsp; Vertex paint</h2>
+<p>The same brush used in Studio applies green and brown tints to nine stones. Geometry, material settings and lighting stay fixed.</p>
+<figure><img src="PaintBefore.png" alt="Unpainted stones"><img src="PaintAfter.png" alt="Painted stones"><i></i><b>Before</b><b>Painted</b></figure>
+<input aria-label="Paint comparison" type="range" oninput="this.previousElementSibling.style.setProperty('--split',this.value+'%')">
+<h2>02 &nbsp; Terrain horizon</h2>
+<p>Small boxes sit in a valley behind the ridge. Tall markers should remain visible. The two captures match byte for byte while the renderer submits 11,958 fewer objects.</p>
+<figure><img src="RidgeBefore.png" alt="Ridge with horizon culling disabled"><img src="RidgeAfter.png" alt="Ridge with horizon culling enabled"><i></i><b>Before · 12,013 objects</b><b>After · 55 objects</b></figure>
+<input aria-label="Ridge comparison" type="range" oninput="this.previousElementSibling.style.setProperty('--split',this.value+'%')">
+<h2>Frame timings</h2>
+<p>Direct3D 11 · RTX 3050 OEM · milliseconds · two 360-frame runs per setting. The ridge is a synthetic stress test.</p>
+<table><tr><th>Scene</th><th>GPU</th><th>CPU submit</th><th>Frame</th><th>Frame p95</th></tr>
+<tr><td>Paint · before</td><td>1.407</td><td>0.127</td><td>1.406</td><td>1.491</td></tr>
+<tr><td>Paint · after</td><td>1.411</td><td>0.137</td><td>1.410</td><td>1.495</td></tr>
+<tr><td>Ridge · before</td><td>1.693</td><td>2.735</td><td>3.167</td><td>3.951</td></tr>
+<tr><td>Ridge · after</td><td>1.280</td><td>1.424</td><td>1.616</td><td>2.152</td></tr>
+
+</table><p><a href="timings.txt">Raw measurements</a> &nbsp; <a href="README.md">Test notes</a></p>
+</html>

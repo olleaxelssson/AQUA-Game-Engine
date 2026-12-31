@@ -3,6 +3,7 @@
 #include <charconv>
 #include <variant>
 #include <format>
+#include <engine/vertexpaint.hpp>
 #include <engine/cover.hpp>
 #include <engine/studio.hpp>
 #include "../Runtime/host/graphics_api.hpp"
@@ -3609,6 +3610,7 @@ struct Studio : host::App {
         gpu->show(Lighting::View(renderView));
         gpu->detail(detailError);
         gpu->occlusion(occlusion);
+        gpu->horizon(terrainHorizon);
         gpu->reuseFarSun(sim && !paused);
         gpu->forceDetail(sim || shownDetail < 0 ? std::nullopt : std::optional{std::pair{size_t(selected), shownDetail}});
         std::vector<size_t> marked; // The selection, with what is below it.
@@ -3653,7 +3655,10 @@ struct Studio : host::App {
         gpu->lamps(std::move(shining));
         gpu->push(parts ? parts->pushing(camera.eye) : std::vector<std::array<float, 4>>{});
         gpu->voxels(parts ? parts->voxels() : digging ? std::map<size_t, std::shared_ptr<const Voxels>>{{size_t(diggingAt), digging}} : std::map<size_t, std::shared_ptr<const Voxels>>{});
-        gpu->meshes(parts && !lookStep ? parts->meshes() : std::map<size_t, std::vector<LitVertex>>{});
+        if (!sim && paintingObject == selected && selected >= 0 && size_t(selected) < poses.size() && !paintMesh.empty())
+            vertexPreview(poses[selected]);
+        else
+            gpu->meshes(parts && !lookStep ? parts->meshes() : std::map<size_t, std::vector<LitVertex>>{});
         if (const int now = shownShot(); now != std::exchange(shotSeen, now))
             gpu->cut();
         auto post = parts ? parts->mood(level.look) : level.look;
