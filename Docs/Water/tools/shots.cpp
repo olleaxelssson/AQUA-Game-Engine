@@ -33,12 +33,35 @@ int main(int argc, char** argv) {
         all.push_back({"Beach","Ocean",{.eye={18,3,14},.target={9,0,24},.fov=62,.farPlane=900},dry});
         all.push_back({"Cove","Cove",{.eye={19,8,8},.target={8,0,22},.fov=62,.farPlane=900},dry});
         all.push_back({"Lip","Ocean",{.eye={10,1.35f,8},.target={8,.9f,18},.fov=58,.farPlane=900},dry});
+        const bool atmosphere = off.find("atmosphere") != std::string::npos;
+        if (atmosphere) {
+            all.clear();
+            all.push_back({"Canopy","Forest path",{.eye={.9f,1.5f,5},.target={-8,3.2f,9.5f},.fov=62},dry});
+            all.push_back({"Trail","Forest path",{.eye={.1f,1.65f,-4},.target={.4f,1.45f,6},.fov=60},dry});
+            all.push_back({"Street","Wet street",{.eye={-.4f,1.65f,-7},.target={-.3f,1.35f,4},.fov=62},Air{.clouds=.3f,.wet=1,.seconds=5}});
+        }
         for (auto& v : all)
             for (char set : sets) {
                 if (only != "all" && ("," + only + ",").find("," + v.name + ",") == std::string::npos)
                     continue;
                 const auto began = Clock::now();
                 auto base = Level::load(home / "Levels" / (v.level + ".level"));
+                if (atmosphere) {
+                    const bool street = v.name=="Street";
+                    base.look.fog=street?.017f:.025f;
+                    base.look.fogHeight=street?14.f:9.f;
+                    base.look.fogLight=street?1.1f:1.55f;
+                    base.look.fogSun=0;
+                    base.look.shafts=0;
+                    base.look.bloom=.115f;
+                    base.look.threshold=1.15f;
+                    base.look.adapt=0;
+                    if(!street) {
+                        base.sun={-.8f,.36f,.56f};
+                        base.sunColor=0xffd69a;
+                        base.sunlight=4.2f;
+                    }
+                }
                 if (off.find("adapt") != std::string::npos)
                     base.look.adapt = 0;
                 light.plantLimit(v.plants), light.prepare(base, jobs);

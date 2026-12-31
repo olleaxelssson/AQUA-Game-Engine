@@ -1195,8 +1195,7 @@ void main(){
 #endif
     rgb=max(rgb,vec3_splat(0.0));
     if(u_fog.x>0.0){
-        vec4 fog=fogAt(world,u_eyeRough.xyz,l);
-        rgb=mix(rgb,fog.rgb,fog.a);
+        rgb=atmosphericPerspective(rgb,world,u_eyeRough.xyz,l,false);
     }
     if(view>0.5&&(view<5.5||view>6.5)){
         // One input of the lighting, written as it should appear on screen.

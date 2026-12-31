@@ -1,0 +1,17 @@
+River in the runner denotes the Sun hall fixture. Times in ms.
+A1 TIME d3d11 1920 1080 bench Canopy-A atmosphere gpu 7.03898 p95 8.39373 cpu 1.2458 frame 6.9486 p95 8.4659 worst 9.6191 load 804.422 MB 3865
+A1 TIME d3d11 1920 1080 bench Trail-A atmosphere gpu 7.21613 p95 9.13306 cpu 1.2135 frame 7.2284 p95 9.1813 worst 10.7616 load 94.1864 MB 3930.54
+A1 TIME d3d11 1920 1080 bench Street-A atmosphere gpu 4.7319 p95 5.50093 cpu 0.404 frame 4.7531 p95 5.5844 worst 6.0724 load 501.449 MB 3759.4
+A1 TIME d3d11 1920 1080 bench River-A - gpu 3.23994 p95 3.93114 cpu 0.305 frame 3.247 p95 3.9924 worst 5.6953 load 212.564 MB 3627.51
+B1 TIME d3d11 1920 1080 bench Canopy-B atmosphere gpu 6.76966 p95 8.14694 cpu 0.9216 frame 6.8361 p95 8.0974 worst 10.529 load 791.901 MB 3711.27
+B1 TIME d3d11 1920 1080 bench Trail-B atmosphere gpu 6.93146 p95 7.9575 cpu 1.1407 frame 6.9519 p95 8.0003 worst 11.0146 load 72.982 MB 3798.21
+B1 TIME d3d11 1920 1080 bench Street-B atmosphere gpu 4.89165 p95 5.74976 cpu 0.368 frame 4.9329 p95 5.7768 worst 6.6388 load 553.833 MB 3787.82
+B1 TIME d3d11 1920 1080 bench River-B - gpu 3.50413 p95 4.34176 cpu 0.3405 frame 3.5538 p95 4.3801 worst 5.5573 load 191.549 MB 3693.56
+B2 TIME d3d11 1920 1080 bench Canopy-B atmosphere gpu 6.95603 p95 7.84384 cpu 0.8894 frame 6.9849 p95 7.7344 worst 8.9017 load 764.857 MB 3754.78
+B2 TIME d3d11 1920 1080 bench Trail-B atmosphere gpu 7.6759 p95 9.24058 cpu 1.2098 frame 7.6953 p95 9.1598 worst 13.5906 load 74.8684 MB 4075.61
+B2 TIME d3d11 1920 1080 bench Street-B atmosphere gpu 4.98381 p95 5.78867 cpu 0.4033 frame 5.0036 p95 5.8467 worst 8.275 load 510.505 MB 4006.33
+B2 TIME d3d11 1920 1080 bench River-B - gpu 3.43757 p95 4.04787 cpu 0.3087 frame 3.4452 p95 4.1265 worst 4.6455 load 207.021 MB 3780.79
+A2 TIME d3d11 1920 1080 bench Canopy-A atmosphere gpu 6.9335 p95 8.41728 cpu 0.8881 frame 6.9919 p95 8.35 worst 9.9023 load 681.477 MB 3878.57
+A2 TIME d3d11 1920 1080 bench Trail-A atmosphere gpu 7.32877 p95 8.9897 cpu 1.2264 frame 7.3692 p95 8.8937 worst 10.709 load 71.006 MB 4093.24
+A2 TIME d3d11 1920 1080 bench Street-A atmosphere gpu 4.97766 p95 5.56339 cpu 0.388 frame 4.9949 p95 5.6065 worst 5.9548 load 453.124 MB 3817.98
+A2 TIME d3d11 1920 1080 bench River-A - gpu 3.7847 p95 4.35405 cpu 0.3393 frame 3.7965 p95 4.3717 worst 5.384 load 197.054 MB 3847.44

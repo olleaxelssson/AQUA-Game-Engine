@@ -3,6 +3,11 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2026-12-31 (207) - Shadowed air and HDR highlights
+
+- [Four lighting comparisons](Atmosphere/README.md) include a Sun Hall walk, raw D3D11 measurements, and a new level in Projects/Surfaces. The existing froxel grid now samples two depths, blends shadow splits and responds to camera and density changes. Surface and volume extinction share RGB coefficients. Bloom uses a soft luminance knee before downsampling.
+- Against 8cccffe, mean median frame times changed by -0.060 to +0.094 ms at 1080p on the RTX 3050 OEM. RenderTests passed on D3D11, D3D12, Vulkan and OpenGL and Studio stepped Sun hall 60 times. Thin shadows remain limited by froxel resolution and the sun shadow range.
+
 ## 2026-12-31 (206) - Vertex paint and terrain horizon culling
 
 - Studio Tools > Terrain now paints rigid meshes into separate .vpaint snapshots. TestVertexPaint.ps1 exercised a stroke, Undo, Redo, save and reopen. Only RGB changed on 12 of 1,080 corners in the UI fixture.

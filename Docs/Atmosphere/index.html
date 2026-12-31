@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AQUA | Light in the air</title>
+<style>
+*{box-sizing:border-box}body{background:#101618;color:#f5f4ed;font:16px/1.5 system-ui;margin:4vw auto;max-width:1220px;padding:0 24px}header{color:#ebc18e;letter-spacing:.18em;font-size:12px;font-weight:650}h1{font-size:clamp(34px,4vw,58px);letter-spacing:-.05em;line-height:1.04;margin:16px 0}h2{font-size:23px;margin-top:40px}p{color:#b4c3c6;max-width:77ch}figure{position:relative;aspect-ratio:16/9;margin:0;border-radius:10px;overflow:hidden;touch-action:pan-y;cursor:ew-resize}img{position:absolute;width:100%;height:100%;pointer-events:none}img+img{clip-path:inset(0 0 0 var(--split,50%))}i{position:absolute;left:var(--split,50%);height:100%;width:2px;background:#fff9}b{position:absolute;left:14px;top:14px;background:#0b1417de;padding:5px 12px;border-radius:6px;font-size:13px}b+b{left:auto;right:14px}input{width:100%;margin:16px 0;accent-color:#ebc18e}a{color:#efc38f}table{width:100%;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}th,td{padding:10px 6px;border-bottom:1px solid #304040}th:first-child,td:first-child{text-align:left}nav{display:flex;gap:8px;flex-wrap:wrap;margin:26px 0 14px}button{background:#243236;color:#e3edef;border:0;border-radius:6px;padding:10px 16px;font:inherit;cursor:pointer}button[aria-pressed=true]{color:#102126;background:#eac18b}video{width:100%;border-radius:8px}section{overflow:auto}#caption{min-height:3em}footer{margin:28px 0}
+</style>
+<header>AQUA &nbsp; / &nbsp; LIGHTING STUDY</header>
+<h1>Light in the air</h1>
+<p>Drag across the frame to compare the original renderer on the left with the updated renderer on the right. Each pair uses the same scene, camera and exposure.</p>
+<nav id="views"></nav>
+<figure id="pair"><img id="old" alt="Original renderer"><img id="updated" alt="Updated renderer"><i></i><b>Before</b><b>After</b></figure>
+<input id="split" aria-label="Before and after divider" type="range" min="0" max="100" value="50">
+<div><a id="openA">Full resolution before</a> &nbsp; <a id="openB">Full resolution after</a></div>
+<p id="caption"></p>
+<h2>Walking through Sun Hall</h2>
+<p>Before on the left, after on the right. Watch the broken bands of sunlight cross the floor as the camera moves past the openings.</p>
+<video controls muted loop playsinline preload="metadata" src="Hall.mp4"></video>
+<h2>Frame timings</h2>
+<p>1920 × 1080 · Direct3D 11 · RTX 3050 OEM · milliseconds, before → after. Lower is faster.</p>
+<section><table><tr><th>View</th><th>GPU</th><th>CPU submit</th><th>Frame</th><th>Frame p95</th></tr>
+<tr><td>Sun Hall</td><td>3.512 → 3.471</td><td>0.322 → 0.325</td><td>3.522 → 3.499</td><td>4.182 → 4.253</td></tr>
+<tr><td>Canopy</td><td>6.986 → 6.863</td><td>1.067 → 0.905</td><td>6.970 → 6.910</td><td>8.408 → 7.916</td></tr>
+<tr><td>Forest trail</td><td>7.272 → 7.304</td><td>1.220 → 1.175</td><td>7.299 → 7.324</td><td>9.038 → 8.580</td></tr>
+<tr><td>Wet street</td><td>4.855 → 4.938</td><td>0.396 → 0.386</td><td>4.874 → 4.968</td><td>5.595 → 5.812</td></tr>
+
+</table></section>
+<p>Each result averages two 360-frame runs per version. The original renderer already included fog, bloom and shadowed lighting. The comparison measures the incremental cost of this update.</p>
+<footer><a href="timings.txt">Raw measurements</a> &nbsp; <a href="README.md">Implementation notes</a></footer>
+<script>
+const el=id=>document.getElementById(id);
+const pair=el('pair'),split=el('split');
+function move(){pair.style.setProperty('--split',split.value+'%')}
+split.oninput=move;
+function drag(e){split.value=100*(e.clientX-pair.getBoundingClientRect().left)/pair.clientWidth;move()}
+pair.onpointerdown=e=>{pair.setPointerCapture(e.pointerId);drag(e)};
+pair.onpointermove=e=>{if(pair.hasPointerCapture(e.pointerId))drag(e)};
+for(const [id,title,caption] of [
+['Hall','Sun Hall','Look at the edges of the shafts from the window bars and the floor between the pools of light.'],
+['Canopy','Canopy','Compare the low sun behind the leaves and the color of the haze between distant trunks.'],
+['Trail','Forest trail','Look for the transition from shadow into the warmer air through the trees on the left.'],
+['Street','Wet street','Compare the luminous sign and its glow against the plaster, then the light in the doorway.']
+]){
+ const button=document.createElement('button');button.textContent=title;
+ button.onclick=()=>{
+ for(const b of el('views').children)b.setAttribute('aria-pressed',String(b===button));
+ el('openA').href=el('old').src=id+'-A.png';el('openB').href=el('updated').src=id+'-B.png';
+ el('caption').textContent=caption;
+ };
+ el('views').appendChild(button);
+}
+el('views').firstChild.click();
+</script>
+</html>

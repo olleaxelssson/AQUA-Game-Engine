@@ -329,6 +329,8 @@ struct Kept { // What a picture needs of the one before it. Each eye and each mo
     struct FogAir { // The light in the fog, in blocks of the view. See airgrid.sh.
         bgfx::TextureHandle light[2]{BGFX_INVALID_HANDLE, BGFX_INVALID_HANDLE}, sum = BGFX_INVALID_HANDLE; // light: of this picture and of the one before.
         int level = 0;
+        float range = 0, intensity = 0, shade = 0;
+        bool shadows = false;
         float past[4][4]{}; // How the picture before was seen: u_air[4] to [7].
         bool kept = false;
         uint32_t turns = 0;
@@ -3554,12 +3556,24 @@ struct Lighting::Data : Kept {
         const float now[4][4]{{right.x / wide, right.y / wide, right.z / wide, 0}, {up.x / high, up.y / high, up.z / high, 0}, {ahead.x, ahead.y, ahead.z, 0}, {cam.eye.x, cam.eye.y, cam.eye.z, 0}};
         float air[9][4]{{right.x * wide, right.y * wide, right.z * wide, 2}, {up.x * high, up.y * high, up.z * high, std::min(cam.farPlane, 1000.f)}, {ahead.x, ahead.y, ahead.z, fogLight},
                         {float(size[0]), float(size[1]), float(size[2]), a.kept ? .1f : 1.f}, {}, {}, {}, {}, {part(2), part(3), part(5), fogShade}};
+        // The reprojection uses this frame's logarithmic depth mapping. Never decode
+        // a different mapping or a reflection from another side of the water with it.
+        const float clip = cam.above.value_or(-1e9f);
+        const float turn = ahead.x*a.past[2][0] + ahead.y*a.past[2][1] + ahead.z*a.past[2][2];
+        const float travel = length(cam.eye - Vec3{a.past[3][0], a.past[3][1], a.past[3][2]});
+        if (a.range != air[1][3] || a.past[2][3] != clip || a.shadows != scene.shadows || travel > 8 || turn < .8f)
+            air[3][3] = 1;
+        else {
+            const float lighting = std::abs(a.intensity-fogLight)/std::max({.01f,a.intensity,fogLight}) + std::abs(a.shade-fogShade);
+            air[3][3] = std::max(air[3][3], std::clamp(lighting + (1-turn)*8 + travel*.1f, 0.f, 1.f));
+        }
+        a.range = air[1][3], a.shadows = scene.shadows, a.intensity = fogLight, a.shade = fogShade;
         std::memcpy(air[4], a.past, sizeof(a.past)), std::memcpy(a.past, now, sizeof(now));
         float changed[16][4]{}, all = 0;
         airChanges(changed, all, scene);
         if (all > .1f)
             air[3][3] = std::max(air[3][3], std::min(all, 1.f));
-        air[6][3] = cam.above.value_or(-1e9f);
+        air[6][3] = a.past[2][3] = clip;
         std::swap(a.light[0], a.light[1]), a.turns++, a.kept = true;
         const float hard[8]{}; // One look at each shadow map: the blocks and the pictures before make it soft.
         bgfx::setUniform(uniform.at("u_graphics"), hard, 2);

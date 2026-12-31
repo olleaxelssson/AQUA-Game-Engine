@@ -21,8 +21,7 @@ void main(){
     if(u_drop.z>0.5) a*=saturate((ahead(texture2DLod(s_visible,gl_FragCoord.xy*u_viewTexel.xy,0.0).r)-ahead(gl_FragCoord.z))/max(abs(v_fade),0.001));
     vec3 rgb=pow(c.rgb,vec3_splat(2.2))*v_light.rgb;
     if(u_fog.x>0.0){
-        vec4 fog=fogAt(v_world,u_eyeRough.xyz,normalize(u_sunPower.xyz));
-        rgb=mix(rgb,v_fade<0.0?vec3_splat(0.0):fog.rgb,fog.a); // The fog in front of a light is there already.
+        rgb=atmosphericPerspective(rgb,v_world,u_eyeRough.xyz,normalize(u_sunPower.xyz),v_fade<0.0);
     }
     gl_FragColor=vec4(rgb*a,v_fade<0.0?0.0:a); // What glows adds its light and covers nothing.
 }
