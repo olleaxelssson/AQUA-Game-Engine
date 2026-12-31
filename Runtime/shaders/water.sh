@@ -2,7 +2,7 @@
 uniform vec4 u_water;     // x height of the waves, y length of the longest, z how much foam, w meters that the eye sees into it
 uniform vec4 u_waterMore; // x seconds, y the size in meters, z the speed of a river, w: there is a picture of what it mirrors
 uniform vec4 u_waves;     // The phase of each wave.
-uniform vec4 u_rings;     // xy the middle of the map of rings, z is there one
+uniform vec4 u_rings;     // xy the middle of the map of rings, z is there one, w surface detail
 SAMPLER2D(s_rings,2);     // Their height, see Ripples in surface.hpp. The map repeats.
 float rings(vec2 p){
     vec2 off=abs(p-u_rings.xy);
@@ -16,5 +16,7 @@ vec4 wavePhase(vec2 p){
     return along*6.283185/waveLength()-u_waves;
 }
 float waterHeight(vec2 p,float cell){ // cell: meters between the points of the mesh. Shorter waves only show in the normal.
-    return dot(waveHeight()*saturate((waveLength()/max(cell,0.001)-2.0)*0.5),sin(wavePhase(p)));
+    float y=dot(waveHeight()*saturate((waveLength()/max(cell,0.001)-2.0)*0.5),sin(wavePhase(p)));
+    float q=y/max(u_water.x,0.001);
+    return y+u_rings.w*saturate(u_water.x*2.0)*u_water.x*0.32*(q*q-0.1741);
 }

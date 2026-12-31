@@ -1,0 +1,19 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AQUA | Water trials</title>
+<style>
+body{background:#101d24;color:#eef6fa;font:16px/1.5 system-ui;margin:4vw auto;max-width:1130px;padding:0 3vw}h1{font-size:clamp(28px,5vw,58px);letter-spacing:-.04em;margin:8px 0}small,a{color:#89dbcd}select,input{font:inherit;accent-color:#72e1cc}select{background:#193440;color:white;padding:8px;border:1px solid #508182;border-radius:6px}figure{position:relative;margin:12px 0}img{width:100%;display:block}figure :nth-child(2){position:absolute;inset:0;clip-path:inset(0 0 0 var(--x,50%))}figure:after{content:"";position:absolute;inset:0 auto 0 var(--x,50%);border-left:2px solid white}input{width:100%}section{margin:40px 0}header{display:flex;align-items:baseline;justify-content:space-between}
+</style>
+<small>AQUA ENGINE &nbsp; / &nbsp; WATER TRIALS</small><h1>From river to open sea</h1>
+<p>Drag the slider below each frame. The original is on the left. Choose the version on the right.</p>
+<select aria-label="Comparison version"><option value="F">Final scene</option><option value="C">Water changes only</option><option value="D">Water and textured bed, before boat</option></select>
+<p><a href="Surf/index.html">New coastal pass · Compare breaking waves and wet sand ↗</a></p><main></main>
+<script>
+for(const scene of ['River','Lake','Ocean']){
+ const el=document.createElement('section')
+ el.innerHTML='<header><h2>'+scene+'</h2><a href="'+scene+'.mp4">Watch camera pass ↗</a></header><figure><img alt="Original" src="images/'+scene+'-A.png"><img alt="Updated" src="images/'+scene+'-F.png"></figure><input aria-label="'+scene+' divider" type="range" min="0" max="100" value="50">'
+ el.querySelector('input').oninput=e=>el.style.setProperty('--x',e.target.value+'%')
+ document.querySelector('select').addEventListener('change',e=>el.querySelector('img:last-child').src='images/'+scene+'-'+e.target.value+'.png')
+ document.querySelector('main').append(el)
+}
+</script></html>
+

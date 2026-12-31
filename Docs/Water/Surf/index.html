@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AQUA · Surf trials</title>
+<style>
+body{background:#101d24;color:#eef6fa;font:16px/1.5 system-ui;margin:4vw auto;max-width:1130px;padding:0 3vw}h1{font-size:clamp(28px,5vw,58px);letter-spacing:-.04em;margin:8px 0}small,a{color:#89dbcd}input{font:inherit;accent-color:#72e1cc}figure{position:relative;margin:12px 0}img,video{width:100%;display:block}figure :nth-child(2){position:absolute;inset:0;clip-path:inset(0 0 0 var(--x,50%))}figure:after{content:"";position:absolute;inset:0 auto 0 var(--x,50%);border-left:2px solid white}input{width:100%}section{margin:40px 0}header{display:flex;align-items:baseline;justify-content:space-between}video{margin:15px 0 40px}summary{cursor:pointer;color:#89dbcd}
+</style>
+<small>AQUA ENGINE &nbsp; / &nbsp; COASTAL WATER</small><h1>Breaking surf</h1>
+<p>Drag the divider. The previous water model appears on the left. The right shows the same beach with breaking waves, foam and wet sand.</p>
+<main></main>
+<script>
+for(const scene of ['Beach','Ocean']){
+ const el=document.createElement('section')
+ el.innerHTML='<header><h2>'+scene+'</h2><a href="'+scene+'.png">Full pair ↗</a></header><figure><img alt="Previous" src="'+scene+'-B.png"><img alt="Surf enabled" src="'+scene+'-N.png"></figure><input aria-label="'+scene+' divider" type="range" min="0" max="100" value="50"><details open><summary>Watch both passes</summary><video muted controls loop playsinline src="'+scene+'.mp4"></video></details>'
+ el.querySelector('input').oninput=e=>el.style.setProperty('--x',e.target.value+'%')
+ document.querySelector('main').append(el)
+}
+</script><section><h2>1080p performance</h2><p>RTX 3050 OEM · Direct3D 11 · Two 360-frame runs per version</p><p>Median frame time changed from 3.24 to 3.30 ms on the beach and 3.47 to 3.48 ms on the jetty. The surf field added about 1 ms of CPU work. GPU timing differences were small.</p><a href="README.md">Measurements, setup and limits ↗</a></section></html>
+

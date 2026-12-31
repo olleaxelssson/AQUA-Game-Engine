@@ -1,0 +1,3 @@
+TIME d3d11 1920 1080 bench River-D - gpu 6.77581 p95 8.6825 cpu 1.9583 frame 6.7863 p95 8.7015 worst 9.7912 load 190.875 MB 2963.02 
+TIME d3d11 1920 1080 bench Lake-D - gpu 5.56237 p95 7.33594 cpu 1.4197 frame 5.6293 p95 7.3228 worst 7.9567 load 68.8284 MB 2920.68 
+TIME d3d11 1920 1080 bench Ocean-D - gpu 3.58195 p95 4.95002 cpu 0.3032 frame 3.608 p95 4.9684 worst 5.3887 load 60.4844 MB 2887.4 

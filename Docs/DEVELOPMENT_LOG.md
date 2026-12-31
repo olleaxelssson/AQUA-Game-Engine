@@ -3,6 +3,17 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2026-12-31 (204) — Breaking waves, persistent foam and drying sand
+
+- [Surf trials](Water/Surf/README.md) includes paired images and movies, raw timings and settings for the 1-in-8 beach. New entry levels are Beach and Depth steps. The Water component accepts surf, beach_x and beach_z.
+- All 16 engine tests passed after a separate run of gpu-gl, which initially timed out. TestWaterScenes played five levels and ran a clean Ocean export on four backends. Direct CPU field evaluation and incremental sampling agree to 0.000008 m at cell centers in the test.
+- About 1 ms more CPU time on the two 1080p D3D11 views. The simulation covers one local strip. Arbitrary coastlines and overhanging waves are still open.
+
+## 2026-12-31 (203) — Water detail and three playable examples
+
+- [Water trials](Water/README.md) includes captures, camera passes, timings and remaining work. Added optional detail, crest shaping shared with buoyancy, river mesh clearance and flow fixes, and frustum checks for reflection selection.
+- All 16 engine tests, TestWater and TestWaterScenes passed. Studio played each level for 60 steps. The new scenes were measured on D3D11 only.
+
 ## 2026-12-30 (202) â€” Grass mesh and card comparison
 
 - [Grass trials](Vegetation/Grass/README.md) compares unchanged, geometry and hybrid levels with four and 15 grass types. The original project stays unchanged. Build VegetationBench and run Scripts/CompareGrass.ps1 to make a playable copy.

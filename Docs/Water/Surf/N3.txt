@@ -1,0 +1,2 @@
+TIME d3d11 1920 1080 bench Ocean-N - gpu 3.40099 p95 4.41642 cpu 1.4913 frame 3.4952 p95 4.5645 worst 12.1666 load 140.95 MB 1732.37 
+TIME d3d11 1920 1080 bench Beach-N - gpu 3.20029 p95 3.86416 cpu 1.3423 frame 3.2974 p95 3.9842 worst 4.6304 load 2.9726 MB 1711.73 

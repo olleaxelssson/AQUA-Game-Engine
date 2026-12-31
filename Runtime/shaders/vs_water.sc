@@ -2,6 +2,8 @@ $input a_position
 $output v_world, v_uv, v_tint
 #include <bgfx_shader.sh>
 #include "water.sh"
+#include "coast.sh"
+SAMPLER2D(s_surface,3);
 uniform mat4 u_normalMtx; // From the world to the water.
 uniform vec4 u_tintMetal;
 uniform vec4 u_eyeRough;
@@ -13,7 +15,10 @@ void main(){
     v_uv=vec2(p.x+0.5,0.5-p.y);
     v_world=mul(u_model[0],vec4(p.x,0.0,p.y,1.0)).xyz;
     float cell=max(abs(g.x),abs(g.y))*max(abs(g.x),abs(g.y))*u_waterMore.y*3.0/64.0;
-    v_world.y+=waterHeight(v_world.xz,cell)+rings(v_world.xz)*saturate(2.0-cell*2.0);
+    float y=waterHeight(v_world.xz,cell);
+    if(u_coast.z>0.0)
+        y=mix(y,texture2DLod(s_surface,beachUV(v_world.xz),0.0).r,surfWeight(v_world.xz));
+    v_world.y+=y+rings(v_world.xz)*saturate(2.0-cell*2.0);
     v_tint=vec4(u_tintMetal.rgb,u_eyeRough.w);
     gl_Position=mul(u_viewProj,vec4(v_world,1.0));
 }

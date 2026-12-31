@@ -1,4 +1,5 @@
 #include <bgfx_shader.sh>
+#include "coast.sh"
 #ifndef AIR // It writes to this place.
 SAMPLER2D(s_base,0);
 #endif
@@ -259,10 +260,12 @@ float streaks(vec2 p,vec2 flow){
 vec3 waterNormal(vec2 p,float far,vec2 flow){
     vec4 slope=waveHeight()*cos(wavePhase(p))*6.283185/waveLength()*saturate(waveLength()*40.0/max(far,0.1));
     vec2 s=vec2(dot(slope,vec4(0.9553,0.6216,0.3624,-0.4161)),dot(slope,vec4(0.2955,-0.7833,0.9320,0.9093)));
+    float crest=dot(waveHeight(),sin(wavePhase(p)));
+    s*=1.0+0.64*u_rings.w*saturate(u_water.x*2.0)*crest/max(u_water.x,0.001);
     s+=ringSlope(p);
     vec2 q=p*2.3;
     float r=ripple(q,flow);
-    s+=vec2(ripple(q+vec2(0.1,0.0),flow)-r,ripple(q+vec2(0.0,0.1),flow)-r)*(0.35+saturate(u_water.x*4.0)*0.65)*(1.0-smoothstep(20.0,90.0,far));
+    s+=vec2(ripple(q+vec2(0.1,0.0),flow)-r,ripple(q+vec2(0.0,0.1),flow)-r)*mix(0.35+saturate(u_water.x*4.0)*0.65,0.42*saturate(u_water.x*6.0+length(flow)),u_rings.w)*(1.0-smoothstep(20.0,90.0,far));
     return normalize(vec3(-s.x,1.0,-s.y));
 }
 #endif
@@ -596,16 +599,29 @@ void main(){
     vec3 world=v_world;
     float away=length(u_eyeRough.xyz-world);
 #ifdef RIVER
-    vec2 flow=v_tangent.xy*2.3;
+    vec2 flow=v_tangent.xy*(1.0-0.6*v_tangent.w*v_tangent.w)*2.3;
     vec3 up=normalize(v_norm),n=normalize(up+waterNormal(world.xz,away,flow)*vec3(1.0,0.0,1.0));
     bool under=dot(up,u_eyeRough.xyz-world)<0.0;
 #else
     vec2 way=max((texture2D(s_flow,v_uv).xy*255.0-128.0)/127.0,-vec2_splat(1.0)),flow=(way.x*u_flow.xy+way.y*u_flow.zw)*2.3;
     vec3 n=waterNormal(world.xz,away,flow);
+    float surf=surfWeight(world.xz);
+    vec4 tide=vec4_splat(0.0);
+    if(surf>0.0){
+        vec2 uv=beachUV(world.xz);
+        tide=texture2DLod(s_surface,uv,0.0);
+        vec2 dx=vec2(1.0/192.0,0.0),dz=vec2(0.0,1.0/256.0);
+        float sx=texture2DLod(s_surface,uv-dx,0.0).r-texture2DLod(s_surface,uv+dx,0.0).r;
+        float sz=texture2DLod(s_surface,uv-dz,0.0).r-texture2DLod(s_surface,uv+dz,0.0).r;
+        vec2 slope=vec2(sx,sz)*2.0-ringSlope(world.xz)+n.xz*0.32;
+        n=normalize(mix(n,normalize(vec3(slope.x,1.0,slope.y)),surf));
+    }
     bool under=u_eyeRough.y<world.y;
 #endif
     float mine=ahead(gl_FragCoord.z),deep=ahead(seen)-mine;
     vec2 bent=here+n.xz*0.12*saturate(deep*0.5)/(1.0+mine*0.15);
+    vec2 margin=min(bent,1.0-bent);
+    bent=mix(here,bent,smoothstep(0.0,0.035,min(margin.x,margin.y)));
     float other=ahead(texture2DLod(s_visible,bent,0.0).r)-mine;
     if(other<0.0) bent=here; // That is in front of the water.
     else deep=other;
@@ -620,11 +636,38 @@ void main(){
     foam=max(foam,u_water.z*v_tangent.z*smoothstep(0.3,0.7,0.5*ripple(world.xz*2.9,flow*1.26)+0.1)); // Rapids.
 #endif
     foam=saturate(foam+u_water.z*smoothstep(0.35,0.9,length(ringSlope(world.xz))));
+    float detail=u_rings.w;
+    if(detail>0.0){
+        // Keep vertical contact separate from the distance seen through the medium.
+        float depth=max(0.0,deep)*max(0.03,abs(normalize(u_eyeRough.xyz-world).y));
+        vec3 extinction=vec3(3.2,1.5,1.35)-body*0.76;
+        clear=mix(clear,exp(-max(deep,0.0)*extinction/u_water.w),detail);
+        float bubbles=ripple(world.xz*6.9,flow*3.0)*0.35+noise(world.xz*24.0)*0.3;
+        float contact=(1.0-smoothstep(0.0,0.32,depth))*smoothstep(0.34,0.72,bubbles);
+#ifdef RIVER
+        float seams=ripple(world.xz*1.15,flow*0.5);
+        float white=smoothstep(1.23,1.72,seams)*smoothstep(0.39,0.68,bubbles)*saturate(length(flow)*0.2+v_tangent.z);
+#else
+        float ridge=dot(waveHeight(),sin(wavePhase(world.xz)))/max(0.001,u_water.x);
+        float white=smoothstep(0.38,0.78,ridge+0.34*(bubbles-0.5))*smoothstep(0.16,0.9,u_water.x);
+        contact*=saturate(u_water.x*2.0+length(flow));
+        if(surf>0.0){
+            // Stretch the foam down the moving front and leave small holes as it drains.
+            vec2 drift=world.xz-vec2(u_waterMore.x*1.5,0.0);
+            float froth=noise(drift*vec2(2.4,1.1))*0.56+noise(drift*8.0)*0.44;
+            float lace=smoothstep(0.52,0.99,tide.g*0.67+bubbles*0.48+froth*0.32);
+            lace*=0.46+0.54*smoothstep(0.23,0.72,froth);
+            white=mix(white,max(lace,tide.a*(0.34+0.52*bubbles)),surf);
+            contact*=1.0-0.65*surf;
+        }
+#endif
+        foam=mix(foam,saturate(u_water.z*(white+contact+smoothstep(0.25,0.8,length(ringSlope(world.xz))))),detail);
+    }
     if(under){n=-n;clear=vec3_splat(1.0);foam=0.0;} // From below: the air is behind it.
     clear*=1.0-foam;
-    vec3 base=mix(v_tint.rgb,vec3_splat(0.9),foam)*(1.0-clear);
+    vec3 base=mix(v_tint.rgb*mix(1.0,0.34,detail),vec3_splat(0.84),foam)*(1.0-clear);
     vec3 orm=vec3(1.0,1.0,0.0);
-    float rough=mix(v_tint.w,0.9,foam);
+    float rough=mix(v_tint.w+detail*0.11*smoothstep(12.0,100.0,away),0.9,foam);
     vec3 glow=vec3_splat(0.0);
 #elif defined(IMPOSTOR)
     bool gone=false;
@@ -832,6 +875,18 @@ void main(){
 #ifndef WATER
 #ifndef GROUND
     float soft=0.0;
+#endif
+#if !defined(WETGROUND) && !defined(OVER) && !defined(IMPOSTOR)
+    // Recently covered sand stays darker as the water draws back.
+    if(u_coast.w>0.0 && u_sunColor.w>0.0){
+        vec2 uvBeach=beachUV(world.xz);
+        float bed=(world.x-u_coast.x)*0.125+u_sea[0].x;
+        float band=1.0-smoothstep(0.08,0.3,abs(world.y-bed));
+        float wetSand=texture2DLod(s_tracks,uvBeach,0.0).b*surfWeight(world.xz)*band;
+        wetSand*=smoothstep(-0.15,0.1,world.y-u_sea[0].x)*(1.0-smoothstep(0.91,1.0,uvBeach.x));
+        base*=1.0-0.58*wetSand;
+        rough=mix(rough,0.19,wetSand*wetSand);
+    }
 #endif
     float track=0.0,apart=max(abs(world.x-u_tracks.x),abs(world.z-u_tracks.y));
     vec2 slope_=vec2(0.0,0.0);
@@ -1088,7 +1143,10 @@ void main(){
         rgb+=(brdf(n,v,L,base,metal,rough)+inside*base*around_(n,L)/3.141593)*light*att;
     }
 #ifdef WATER
-    rgb+=through*clear*(1.0-ab.y);
+    if(under && detail>0.0 && dot(n,v)<0.6614)
+        rgb=mix(rgb,mirror*strength,detail);
+    else
+        rgb+=through*clear*(1.0-ab.y);
 #endif
 #ifdef GLASS
     // The way of the light in the glass, and where that is in the picture. Rough glass takes more places around it.

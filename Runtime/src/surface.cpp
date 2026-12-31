@@ -1,4 +1,5 @@
 #include "internal.hpp"
+#include "coast.hpp"
 #include <engine/flat.hpp>
 #include <engine/math.hpp>
 #include <engine/handshape.hpp>
@@ -11,13 +12,13 @@
 namespace engine {
 namespace {
 constexpr float part[]{.5f, .26f, .15f, .09f}, longer[]{1, .62f, .41f, .27f}, wayX[]{.9553f, .6216f, .3624f, -.4161f}, wayZ[]{.2955f, -.7833f, .9320f, .9093f};
-constexpr float lift = .03f; // Of a road over the ground.
+
 Vec3 through(Vec3 p, const Matrix& m) {
     auto v = bx::mul(bx::Vec3{p.x, p.y, p.z}, m.m);
     return {v.x, v.y, v.z};
 }
 } // namespace
-Waves::Waves(const Component& c) : height(valueOf(c, "height", .25f)), length(std::max(.1f, valueOf(c, "length", 9))), speed(valueOf(c, "speed", 1)) {}
+Waves::Waves(const Component& c) : height(valueOf(c, "height", .25f)), length(std::max(.1f, valueOf(c, "length", 9))), speed(valueOf(c, "speed", 1)), chop(valueOf(c, "detail", 0) * std::min(1.f, height * 2)), surf(valueOf(c,"surf",0)), beachX(valueOf(c,"beach_x",0)), beachZ(valueOf(c,"beach_z",0)) {}
 std::array<float, 4> Waves::phases(double seconds) const {
     std::array<float, 4> out;
     for (int i = 0; i < 4; i++) // Longer waves are faster, as on deep water.
@@ -29,7 +30,12 @@ float Waves::at(float x, float z, double seconds) const {
     float sum = 0;
     for (int i = 0; i < 4; i++)
         sum += height * part[i] * std::sin((x * wayX[i] + z * wayZ[i]) * 2 * pi / (length * longer[i]) - phase[size_t(i)]);
-    return sum;
+    // Sharpen crests and compensate for the mean square of the four sinusoids.
+    const float q = sum / std::max(height, .001f);
+    const float open = sum + chop * height * .32f * (q * q - .1741f);
+    if (surf <= 0) return open;
+    const float d = beachX-x, mix = surf*coast::blend(d,z-beachZ);
+    return mix > 0 ? std::lerp(open, coast::Train(height,length,seconds*speed).at(d,z).height,mix) : open;
 }
 static int slotOf(int cell) { return ((cell % Ripples::cells) + Ripples::cells) % Ripples::cells; }
 Ripples::Ripples(size_t object, Vec3 middle)
@@ -288,7 +294,7 @@ std::vector<Vec3> pathThrough(std::span<const Vec3> points, bool loop, float ste
     }
     return way;
 }
-std::vector<LitVertex> roadMesh(std::span<const Vec3> points, float width, bool loop, const Ground& ground, bool bridges) {
+std::vector<LitVertex> roadMesh(std::span<const Vec3> points, float width, bool loop, const Ground& ground, bool bridges, float clearance) {
     if (!(width > 0))
         return {};
     const auto way = pathThrough(points, loop, std::min(1.f, width / 2));
@@ -305,7 +311,7 @@ std::vector<LitVertex> roadMesh(std::span<const Vec3> points, float width, bool 
             v.u = float(k) / across, v.v = along / width;
             v.pos = way[size_t(i)] + right * ((v.u - .5f) * width);
             const float under = ground(v.pos.x, v.pos.z).value_or(v.pos.y);
-            v.pos.y = (bridges ? std::max(under, v.pos.y) : under) + lift;
+            v.pos.y = (bridges ? std::max(under, v.pos.y) : under) + clearance;
             v.tangent[0] = right.x, v.tangent[1] = right.y, v.tangent[2] = right.z, v.tangent[3] = 1;
             grid.push_back(v);
         }
@@ -325,7 +331,7 @@ std::vector<LitVertex> roadMesh(std::span<const Vec3> points, float width, bool 
     auto high = [&](int i) { // Of the road over the ground, at the side where it is highest.
         float most = 0;
         for (int k : {0, across / 2, across})
-            most = std::max(most, place(i, k).pos.y - lift - ground(place(i, k).pos.x, place(i, k).pos.z).value_or(-INFINITY));
+            most = std::max(most, place(i, k).pos.y - clearance - ground(place(i, k).pos.x, place(i, k).pos.z).value_or(-INFINITY));
         return most > .1f;
     };
     auto wall = [&](LitVertex a, LitVertex b, LitVertex c, LitVertex d) {
@@ -609,7 +615,7 @@ std::vector<LitVertex> pathMesh(const Level& level, std::span<const Matrix> pose
     }
     const auto points = pointsOf(level, poses, object);
     if (auto* c = findComponent(o, "River"))
-        return roadMesh(points, valueOf(*c, "width", 8), false, [](float, float) { return std::optional<float>{}; });
+        return roadMesh(points, valueOf(*c, "width", 8), false, [](float, float) { return std::optional<float>{}; }, false, 0);
     if (auto* c = findComponent(o, "Road"))
         return roadMesh(points, valueOf(*c, "width", 6), valueOf(*c, "loop", 0) > 0, ground, valueOf(*c, "bridges", 0) > 0);
     auto& c = *findComponent(o, "Row");
@@ -988,7 +994,7 @@ struct Water : Behaviour { // Lighting reads the values.
             if (!box)
                 continue;
             const float half = std::max(.05f, std::abs(box->axes[0].y) + std::abs(box->axes[1].y) + std::abs(box->axes[2].y));
-            if (const auto p = through(box->center, inverse); std::abs(p.x) > .5f || std::abs(p.z) > .5f || p.y < -1.5f || box->center.y - half > place.m[13] + waves.height) {
+            if (const auto p = through(box->center, inverse); std::abs(p.x) > .5f || std::abs(p.z) > .5f || p.y < -1.5f || box->center.y - half > place.m[13] + waves.height * (1 + .27f * waves.chop + 1.2f * waves.surf)) {
                 wasIn[i] = false;
                 continue;
             }
@@ -1419,6 +1425,10 @@ std::vector<ComponentType> surfaceTypes() {
           {"length", 9, .5f, 1000, false, "Meters between the largest waves. At least 10 times the height looks right"},
           {"speed", 1, 0, 10, false, "1: as real water"},
           {"clear", 5, .05f, 1000, false, "Meters that one can see into it"},
+          {"detail", 0, 0, 1, false, "Depth color, small waves and crest foam. 0 keeps the original shading"},
+          {"surf", 0, 0, 1, false, "Breaking waves on a beach that rises 1 in 8 toward positive X"},
+          {"beach_x", 0, -100000, 100000, false, "World X at the still shoreline in meters"},
+          {"beach_z", 0, -100000, 100000, false, "Center Z of the 64 meter surf strip"},
           {"foam", .6f, 0, 1, false, "White where it meets the shore and other things"},
           {"lift", 1.6f, 0, 20, false, "More than 1: things float. Less: they sink slowly. 0: they fall through"},
           {"drag", 2, 0, 20, false, "How fast things come to rest in it"},
@@ -1435,6 +1445,7 @@ std::vector<ComponentType> surfaceTypes() {
           {"depth", 2, .1f, 50, false, "Meters under the surface that are still water"},
           {"speed", 1.5f, 0, 20, false, "Meters per second in the middle. Faster where it is steep"},
           {"clear", 3, .05f, 1000, false, "Meters that one can see into it"},
+          {"detail", 0, 0, 1, false, "Depth color, small waves and crest foam. 0 keeps the original shading"},
           {"foam", .7f, 0, 1, false, "White at the banks and where it is steep"},
           {"lift", 1.6f, 0, 20, false, "More than 1: things float. 0: they fall through"},
           {"drag", 2, 0, 20, false, "How fast things take on its speed"}},

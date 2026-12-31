@@ -1,5 +1,6 @@
 // The parts of the engine that need no graphics card. Arguments: the assets, then the names of the tests to run. None: all of them.
 #include "check.hpp"
+#include "coast.hpp"
 #include <engine/surface.hpp>
 #include <engine/course.hpp>
 #include "occlusion.hpp"
@@ -2382,6 +2383,31 @@ static void rings() { // One push: how fast the ring goes, a wall, rest at last,
     CHECK(spent < .5)
 }
 static void waterAnswers() { // A box falls into a lake 3 m from a cork. A wall, a bank of land and settings of 0 hold the rings back.
+    coast::Field beach;
+    CHECK(beach.advance(3,14,15,1.15f,19,1))
+    CHECK(!beach.advance(3,14,15,1.15f,19,1))
+    bool trail=false, drying=false;
+    for(int frame=1; frame<=120; frame++){
+        const double time=3+frame/30.;
+        beach.advance(time,14,15,1.15f,19,1);
+        const coast::Train swell(1.15f,19,time);
+        for(int i=115;i<178;i++){
+            const auto p=beach.pixels[128*192+i];
+            const float d=40-(i+.5f)*.25f;
+            CHECK(std::abs(p.height-swell.at(d,15.125f).height)<.0001f)
+            trail |= d>3 && p.crest==0 && p.foam>.1f;
+            drying |= d<0 && p.height+d*.125f<-.05f && p.wet>.1f && p.wet<1;
+        }
+    }
+    CHECK(trail && drying)
+    const Component creek{"River", {{"width", 1}, {"speed", 2}}};
+    const std::vector<Vec3> path{{0, 1, 0}, {0, 1, 10}};
+    const auto sample = riverAt(creek, riverWay(creek, path), {0, 1, 5});
+    CHECK(sample && sample->height == 1 && sample->flow.z == 2)
+    const auto mesh = roadMesh(path, 1, false, [](float, float) { return std::optional<float>{}; }, false, 0);
+    CHECK(!mesh.empty() && mesh.front().pos.y == 1)
+    const Waves calm(Component{"Water", {{"height", 0}, {"detail", 1}}});
+    CHECK(calm.at(1, 2, 4096) == 0)
     auto run = [](std::vector<Object> more, float rings, float splash, auto each) {
         Level l;
         l.objects = {thing("Lake", {0, -2, 0}, {40, 4, 40}, Body::None, {{"Water", {{"height", 0}, {"rings", rings}, {"splash", splash}}}}),
