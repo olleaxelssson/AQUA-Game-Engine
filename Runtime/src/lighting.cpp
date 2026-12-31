@@ -3871,7 +3871,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     for (auto key : {"u_lightPos", "u_lightDir", "u_lightColor", "u_lightCone"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4, 16);
     for (auto key : {"u_tintMetal", "u_eyeRough", "u_sunPower", "u_clouds", "u_flat", "u_lightCount", "u_cascade", "u_camForward", "u_shadowInfo", "u_emissive",
-                     "u_spectrum", "u_coast", "u_rings", "u_bend", "u_maps", "u_open", "u_openWay", "u_post", "u_texel", "u_depthProj", "u_ssao", "u_contact", "u_env", "u_fog", "u_fogStart", "u_ground", "u_grass", "u_impostor", "u_atlas", "u_upper", "u_frame", "u_sunColor", "u_drop", "u_fall", "u_tracks", "u_grade", "u_gradeTint", "u_sway", "u_water", "u_waterMore", "u_waves", "u_flow", "u_decal", "u_decalWay", "u_edgeStrip", "u_shafts", "u_dof", "u_adapt", "u_rooms", "u_steady", "u_mirror", "u_mist", "u_glass", "u_film", "u_screen", "u_ink", "u_steps", "u_sky", "u_cut", "u_fur"})
+                     "u_spectrum", "u_coast", "u_rings", "u_bend", "u_maps", "u_open", "u_openWay", "u_post", "u_texel", "u_depthProj", "u_ssao", "u_contact", "u_env", "u_fog", "u_fogStart", "u_ground", "u_grass", "u_impostor", "u_atlas", "u_upper", "u_frame", "u_sunColor", "u_drop", "u_fall", "u_tracks", "u_grade", "u_gradeTint", "u_sway", "u_water", "u_waterMore", "u_waves", "u_flow", "u_decal", "u_decalWay", "u_edgeStrip", "u_relief", "u_receiver", "u_shafts", "u_dof", "u_adapt", "u_rooms", "u_steady", "u_mirror", "u_mist", "u_glass", "u_film", "u_screen", "u_ink", "u_steps", "u_sky", "u_cut", "u_fur"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4);
     auto flags = BGFX_TEXTURE_RT | BGFX_SAMPLER_MIN_POINT | BGFX_SAMPLER_MAG_POINT | BGFX_SAMPLER_U_CLAMP |
                  BGFX_SAMPLER_V_CLAMP;
@@ -5219,6 +5219,15 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             auto positive = [&](size_t i) {
                 return bx::dot(bx::cross(vec(side(poses[i], 0)), vec(side(poses[i], 1))), vec(side(poses[i], 2))) > 0;
             };
+            auto receiver = [&](size_t i) -> const Material& {
+                int parent = level.objects[i].parent;
+                return level.objects[parent < 0 ? i : size_t(parent)].material;
+            };
+            // Negative values encode the stone profile without increasing instance stride.
+            auto breakup = [](const Component& c) {
+                float b = valueOf(c, "breakup", .55f);
+                return valueOf(c, "spall", 0) > .5f ? -1.f-b : b;
+            };
             bool available = batch != d.extra.end();
             // Only join consecutive compatible projectors. Alpha blending depends on order.
             for (size_t first = 0; first < d.decals.size();) {
@@ -5230,7 +5239,9 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
                     const bool wrap = valueOf(*c, "repeat", 0) > 0;
                     while (first + count < d.decals.size() && count < 1024) {
                         auto [j, next] = d.decals[first + count];
-                        if (level.objects[j].material != m || positive(j) != positive(i) ||
+                        if (level.objects[j].material != m ||
+                            ((valueOf(*c, "rounding", 0) > 0 || valueOf(*next, "rounding", 0) > 0) &&
+                             receiver(j) != receiver(i)) || positive(j) != positive(i) ||
                             valueOf(*next, "edge", 0) <= .5f || (valueOf(*next, "repeat", 0) > 0) != wrap)
                             break;
                         ++count;
@@ -5248,8 +5259,9 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
                         const auto& t = poses[j].m;
                         const float data[20] = {
                             t[0], t[1], t[2], t[12], t[4], t[5], t[6], t[13], t[8], t[9], t[10], t[14],
-                            valueOf(*strip, "feather", .45f), valueOf(*strip, "breakup", .55f),
-                            valueOf(*strip, "repeat", 0), valueOf(*strip, "seed", 0), valueOf(*strip, "opacity", 1)};
+                            valueOf(*strip, "feather", .45f), breakup(*strip),
+                            valueOf(*strip, "repeat", 0), valueOf(*strip, "seed", 0), valueOf(*strip, "opacity", 1),
+                            valueOf(*strip, "damage", .5f), valueOf(*strip, "rounding", 0), valueOf(*strip, "parallax", 0)};
                         std::memcpy(instances.data + k * stride, data, stride);
                     }
                     bgfx::setInstanceDataBuffer(&instances);
@@ -5261,7 +5273,10 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
                 const auto way = unit(side(poses[i], edge ? 0 : 2));
                 vec4("u_decalWay", way.x, way.y, way.z, edge ? 1.f : 0.f);
                 const float repeat = edge ? valueOf(*c, "repeat", 0) : 0;
-                vec4("u_edgeStrip", valueOf(*c, "feather", .45f), valueOf(*c, "breakup", .55f), repeat, valueOf(*c, "seed", 0));
+                const auto& under = receiver(i);
+                vec4("u_receiver", under.color.r, under.color.g, under.color.b, under.roughness);
+                vec4("u_relief", under.metallic, valueOf(*c, "damage", .5f), valueOf(*c, "rounding", 0), valueOf(*c, "parallax", 0));
+                vec4("u_edgeStrip", valueOf(*c, "feather", .45f), breakup(*c), repeat, valueOf(*c, "seed", 0));
                 bgfx::setTexture(0, u.at("s_base"), image(d.named(m), ""), (repeat > 0 ? 0u : BGFX_SAMPLER_U_CLAMP) | BGFX_SAMPLER_V_CLAMP);
                 bgfx::setTexture(6, u.at("s_ao"), d.images.at(""));
                 d.bindBox();

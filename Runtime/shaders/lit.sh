@@ -97,6 +97,8 @@ uniform vec4 u_spectrum;
 #define OVER 1
 uniform mat4 u_normalMtx; // From the world to the decal.
 uniform vec4 u_decalWay;  // Flat projection direction or edge tangent, w selects edge mode.
+uniform vec4 u_receiver;
+uniform vec4 u_relief;
 uniform vec4 u_edgeStrip; // feather, breakup, repeat length, pattern seed
 uniform vec4 u_decal;     // xy its size in meters, z the size of a pixel one meter away, w how much covers
 #endif
@@ -577,6 +579,26 @@ vec3 underSea(vec3 world,vec3 n,vec3 l,float away){
     }
     return vec3_splat(1.0);
 }
+#ifdef DECAL
+// Signed cross-edge coordinates join both faces. Coarse fractures define
+// the footprint, finer bands expose aggregate and small pores inside it.
+vec3 stoneField(vec2 p,float damage,float breakup,float aa){
+    float wide=noise(p*vec2(1.63,1.34));
+    float shard=abs(noise(p*3.1+11.7)-0.5)*2.0;
+    float grit=noise(p*10.7+shard*0.68);
+    float rock=abs(noise(p*24.0+grit*1.1)-0.46)*1.85;
+    float pores=mix(noise(p*73.0),0.5,smoothstep(0.006,0.027,aa));
+    float cracks=1.0-smoothstep(0.01,0.16,rock);
+    float reach=damage*1.22-0.27+breakup*((wide-0.5)*1.33+(shard-0.5)*0.46+
+        (grit-0.5)*0.35+(rock-0.5)*0.13+(pores-0.5)*0.12);
+    float rubble=0.068*shard+0.048*grit+0.016*rock+0.026*pores;
+    return vec3(reach,rubble,cracks*0.53+0.47*pores);
+}
+float stonePit(vec3 field,float d,float aa){
+    float inside=smoothstep(-aa,0.095+aa,field.x-d);
+    return inside*(0.175-field.y+0.045*field.z+0.092*saturate(field.x-d));
+}
+#endif
 void main(){
     float cover=1.0;
 #ifdef OVER
@@ -603,6 +625,9 @@ void main(){
     if(seen>=1.0||max(abs(local.x),max(abs(local.y),abs(local.z)))>0.5) discard;
     vec2 foot=projector.z*length(world-u_eyeRough.xyz)/projector.xy;
     vec2 uv=vec2(local.x+0.5,0.5-local.y);
+    float roundedCover=0.0;
+    float cleanWeight=0.0;
+    float stoneShade=1.0;
     float mask=smoothstep(0.15,0.45,-dot(n,axis.xyz));
     if(axis.w>0.5){
         // Unfold both faces around the red axis. Distance in world space keeps
@@ -626,19 +651,91 @@ void main(){
         // Reject end caps and nearby parallel faces whose plane misses the seam.
         float miss=abs(dot(n,radial))/max(radius,pixel);
         mask=(1.0-smoothstep(0.2,0.55,abs(dot(n,axis.xyz))))*(1.0-smoothstep(0.08,0.28,miss));
-        vec2 q=vec2(x/max(radius,0.001),uv.y*2.0)+strip.w*vec2(0.37,0.71);
-        float wear=mix(noise(q*vec2(0.7,2.1)),noise(q*5.0),0.38*(1.0-smoothstep(0.08,0.4,aa)));
-        float grain=noise(q*vec2(13.0,17.0));
-        wear+=(grain-0.5)*0.46*(1.0-smoothstep(0.035,0.12,aa));
-        float boundary=1.0-strip.y*(1.0-saturate(wear))*1.48;
-        mask*=1.0-smoothstep(boundary-max(strip.x,aa),boundary,d);
-        mask*=smoothstep(0.0,max(pixel,radius*0.22),min(x,projector.x-x));
+#ifdef EDGE_BATCH
+        vec3 controls=v_grid.yzw;
+#else
+        vec3 controls=u_relief.yzw;
+#endif
+        float damage=controls.x;
+        float bevelWidth=controls.y;
+        float relief=controls.z;
+        float ends=smoothstep(0.0,max(pixel,radius*0.22),min(x,projector.x-x));
+        vec2 seedOffset=strip.w*vec2(0.37,0.71);
+        vec2 q=vec2(x/max(radius,0.001),uv.y*2.0)+seedOffset;
+        if(strip.y<0.0){
+            float breakup=-strip.y-1.0;
+            float sideSign=local.y<0.0?-1.0:1.0;
+            vec3 inward=radial-n*dot(n,radial);
+            inward/=max(length(inward),0.000001);
+            vec3 eye=normalize(u_eyeRough.xyz-world);
+            float fade=1.0-smoothstep(0.065,0.32,aa);
+            vec2 p=vec2(q.x,d*sideSign+seedOffset.y);
+            float pit=stonePit(stoneField(p,damage,breakup,aa),d,aa);
+            vec2 shift=vec2(dot(eye,axis.xyz),dot(eye,inward))*
+                (relief*fade*pit/max(0.42,dot(n,eye)));
+            float dist=max(0.0,d-shift.y);
+            p+=vec2(-shift.x,(dist-d)*sideSign);
+            uv+=vec2(-shift.x*radius/size,0.5*(d-dist)*sideSign);
+            vec3 field=stoneField(p,damage,breakup,aa);
+            float cell=max(0.004,aa);
+            float depth=stonePit(field,dist,aa);
+            float dx=stonePit(stoneField(p+vec2(cell,0.0),damage,breakup,aa),dist,aa)-depth;
+            float dy=stonePit(stoneField(p+vec2(0.0,cell*sideSign),damage,breakup,aa),dist+cell,aa)-depth;
+            float lip=field.x-dist;
+            float edgeAA=max(0.012,aa);
+            float footprint=smoothstep(-edgeAA,edgeAA,lip)*(1.0-smoothstep(0.84,1.0,d));
+            float bevel=bevelWidth*saturate(1.0-dist/max(0.001,bevelWidth));
+            vec3 slope=clamp(vec3(dx,dy,0.0)/cell,vec3_splat(-2.2),vec3_splat(2.2));
+            n=normalize(n+fade*(0.64*slope.x*axis.xyz+(0.64*slope.y-bevel)*inward));
+            float rim=1.0-smoothstep(0.0,0.065+aa,abs(lip));
+            stoneShade=clamp(0.47+field.y*6.8-field.z*0.65-depth*2.15+0.42*rim,0.09,1.35);
+            mask*=smoothstep(0.0,pixel,min(x,projector.x-x))*footprint*smoothstep(0.0,0.12,damage);
+        }else{
+            if(bevelWidth>0.0 || relief>0.0){
+                // Project the direction from the seam onto the receiving face.
+                vec3 inward=radial-n*dot(n,radial);
+                inward/=max(length(inward),0.000001);
+                float fade=1.0-smoothstep(0.12,0.55,aa);
+                float r=max(bevelWidth,0.0001);
+                float slope=saturate(1.0-d/r);
+                float offset=r*(1.0-sqrt(max(0.0,1.0-0.5*slope*slope)));
+                vec3 eye=normalize(u_eyeRough.xyz-world);
+                // One bounded height-field parallax step in the unfolded strip.
+                float pit=smoothstep(0.25,0.8,noise(q*5.0))*damage*0.12;
+                vec2 shift=vec2(dot(eye,axis.xyz),dot(eye,inward))*
+                    (relief*fade*(offset+pit)/max(0.35,dot(n,eye)));
+                float displaced=max(0.0,d-shift.y);
+                uv+=vec2(-shift.x*radius/size,0.5*(d-displaced)*sign(local.y));
+                q=vec2(q.x-shift.x,uv.y*2.0+seedOffset.y);
+                if(bevelWidth>0.0){
+                    float bend=0.707107*saturate(1.0-displaced/r);
+                    vec3 curved=n*sqrt(max(0.0,1.0-bend*bend))-inward*bend;
+                    roundedCover=mask*ends*fade*(1.0-smoothstep(0.65*r,r+aa,d));
+                    n=normalize(mix(n,curved,fade));
+                }
+                d=displaced;
+            }
+            float wear=mix(noise(q*vec2(0.7,2.1)),noise(q*5.0),0.38*(1.0-smoothstep(0.08,0.4,aa)));
+            float grain=noise(q*vec2(13.0,17.0));
+            wear+=(grain-0.5)*0.46*(1.0-smoothstep(0.035,0.12,aa));
+            float boundary=1.0-strip.y*(1.0-saturate(wear))*1.48;
+            // Preserve the original pattern at 50%. Move the chip boundary,
+            // rather than fading the same pixels as an opacity control would.
+            boundary=min(1.0,boundary+2.0*damage-1.0);
+            mask*=smoothstep(0.0,0.04,damage)*(1.0-smoothstep(boundary-max(strip.x,aa),boundary,d));
+            mask*=ends;
+        }
     }
     vec4 picture=texture2DGrad(s_base,uv,vec2(foot.x,0.0),vec2(0.0,foot.y));
     cover=picture.a*projector.w*mask;
-    vec3 base=pow(picture.rgb,vec3_splat(2.2))*v_tint.rgb;
+    vec3 base=pow(picture.rgb,vec3_splat(2.2))*v_tint.rgb*stoneShade;
     vec3 orm=vec3_splat(1.0);
     float rough=v_tint.w;
+    float combined=cover+(1.0-cover)*roundedCover;
+    cleanWeight=(combined-cover)/max(combined,0.00001);
+    base=mix(base,u_receiver.rgb,cleanWeight);
+    rough=mix(rough,u_receiver.w,cleanWeight);
+    cover=combined;
     vec3 glow=picture.rgb;
 #elif defined(WATER)
     vec3 world=v_world;
@@ -907,6 +1004,9 @@ void main(){
     base*=mix(0.25,1.0,u_fur.x)*mix(0.7,1.15,hair_.y); // Less light comes to the feet of the hairs.
 #endif
     float metal=u_tintMetal.w*orm.b;
+#ifdef DECAL
+    metal=mix(metal,u_relief.x,cleanWeight);
+#endif
     float ao=mix(1.0,orm.r,u_maps.y);
     float view=u_lightCount.y;
 #ifdef SURFACE

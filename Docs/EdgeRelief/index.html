@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AQUA | Edge decals</title>
+<style>
+*{box-sizing:border-box}body{max-width:1120px;padding:24px;margin:2vw auto;background:#101719;color:#ecf0e9;font:16px/1.5 system-ui}header{font-weight:600;letter-spacing:3px;font-size:12px;color:#88d6cb}h1{font-size:clamp(34px,5vw,56px);letter-spacing:-.05em;line-height:1;margin:20px 0}p{color:#c0d0d1}figure{position:relative;aspect-ratio:16/9;overflow:hidden;border-radius:12px;cursor:ew-resize;margin:25px 0 0;touch-action:pan-y}img{position:absolute;width:100%;height:100%;pointer-events:none}img+img{clip-path:inset(0 0 0 var(--at,50%))}i{position:absolute;left:var(--at,50%);width:2px;height:100%;background:#fff}b{position:absolute;top:14px;left:14px;padding:6px 12px;border-radius:6px;background:#0e1618dc;font-size:13px}b+b{left:auto;right:14px}input{width:100%;margin:16px 0;accent-color:#88d6cb}a{color:#88d6cb}
+</style>
+<header>AQUA &nbsp; / &nbsp; MATERIALS</header>
+<h1>Edge relief on twelve triangles</h1>
+<p>Choose two captures, then drag across the highlight. All images use the same camera, lighting and twelve wear strips.</p>
+<style>select{background:#1d3337;color:white;padding:10px;border:1px solid #47716d;border-radius:6px;max-width:48%}select+select{float:right}b{pointer-events:none}</style>
+<select aria-label="Left image"></select><select aria-label="Right image"></select>
+<figure><img alt="Left capture"><img alt="Right capture"><i></i><b></b><b></b></figure>
+<script>
+const views={Before:"Original decals",Shader:"Shader · 50% damage",After:"Real mesh bevel",Clean:"Shader · clean",Heavy:"Shader · 100% damage",NoParallax:"Shader · parallax off"};
+document.querySelectorAll("select").forEach((el,i)=>{
+ Object.entries(views).forEach(([file,label])=>el.add(new Option(label,file)));
+ el.value=i?"After":"Shader";
+ el.onchange=()=>{document.images[i].src=el.value+".png";document.querySelectorAll("b")[i].textContent=views[el.value]};
+ el.onchange();
+});
+</script>
+<input type="range" aria-label="Compare edge wear" value="50">
+<style>table{width:100%;text-align:right;font-variant-numeric:tabular-nums}td,th{padding:9px;border-bottom:1px solid #354449}td:first-child,th:first-child{text-align:left}</style>
+<table><tr><th>Direct3D 11</th><th>Original</th><th>Shader</th><th>Mesh</th></tr>
+<tr><td>Cabinet triangles</td><td>12</td><td>12</td><td>444</td></tr>
+<tr><td>Scene draws</td><td>8</td><td>8</td><td>10</td></tr><tr><td>GPU</td><td>0.7685 ms</td><td>0.7951 ms</td><td>0.7997 ms</td></tr><tr><td>CPU submission</td><td>0.0706 ms</td><td>0.0651 ms</td><td>0.0707 ms</td></tr><tr><td>Frame</td><td>0.7787 ms</td><td>0.7947 ms</td><td>0.7988 ms</td></tr><tr><td>Frame p95</td><td>1.0813 ms</td><td>1.0701 ms</td><td>0.9918 ms</td></tr></table>
+<p>RTX 3050 OEM · 1280 × 720 · Median of six 300-frame pass medians per version, or pass percentiles for p95. CPU and GPU overlap. Small timing differences can reflect run variation.</p>
+<a href="runs.txt">Raw runs</a> &nbsp; <a href="Before.png">Original</a> &nbsp; <a href="Shader.png">Shader</a> &nbsp; <a href="After.png">Mesh</a> &nbsp; <a href="README.md">Studio guide</a>
+<script>
+const fig=document.querySelector('figure'),slider=document.querySelector('input');
+slider.oninput=()=>fig.style.setProperty('--at',slider.value+'%');
+function drag(e){slider.value=100*(e.clientX-fig.getBoundingClientRect().left)/fig.clientWidth;slider.oninput()}
+fig.onpointerdown=e=>{fig.setPointerCapture(e.pointerId);drag(e)};
+fig.onpointermove=e=>{if(fig.hasPointerCapture(e.pointerId))drag(e)};
+</script></html>

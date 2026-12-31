@@ -15,7 +15,11 @@ if(Select-String "$root/Studio.log" -Pattern ' error '){throw 'Error reopening e
 Copy-Item "$root/fixture/Before.level" "$root/Inspector.level"
 Invoke-Aqua menu '--open Inspector.level' -Commands 'select Cabinet','focus' -Clicks 'material menu|edge menu|create edge decals|Save' -Frame 95
 if((Select-String "$root/Inspector.level" -Pattern ' Decal .*edge 1').Count -ne 12){throw 'Inspector did not create twelve edge strips'}
-'Material menu created twelve edge decals'
+if((Select-String "$root/Inspector.level" -Pattern ' Decal .*damage .*parallax .*rounding ').Count -ne 12){throw 'Missing edge relief controls'}
+Invoke-Aqua update '--open Inspector.level' -Commands 'select Cabinet','focus' -Clicks 'material menu|edge menu|stone wear|create edge decals|Save' -Frame 95
+if((Select-String "$root/Inspector.level" -Pattern ' Decal .*edge 1').Count -ne 12){throw 'Updating relief duplicated edge strips'}
+if((Select-String "$root/Inspector.level" -Pattern ' Decal .*spall 1').Count -ne 12){throw 'Stone profile was not saved'}
+'Material menu created and updated twelve edge decals'
 Invoke-Aqua packer '--open Inspector.level' -Clicks 'tools|channel packer' -Frame 80
 'Opened the channel packer from Tools'
 Copy-Item "$root/fixture/Before.level" "$root/Bevel.level"

@@ -1,0 +1,8 @@
+d3d11 PierPaint gpu ms 1.0281 draws 8 triangles 24
+d3d11 PierLight gpu ms 1.19296 draws 8 triangles 24
+d3d11 PierStone gpu ms 1.19158 draws 8 triangles 24
+d3d11 PierHeavy gpu ms 1.15805 draws 8 triangles 24
+d3d11 StepsPaint gpu ms 0.942848 draws 8 triangles 72
+d3d11 StepsLight gpu ms 1.08442 draws 8 triangles 72
+d3d11 StepsStone gpu ms 1.08326 draws 8 triangles 72
+d3d11 StepsHeavy gpu ms 1.0832 draws 8 triangles 72

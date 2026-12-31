@@ -1,5 +1,6 @@
     EdgeDecalSettings edgeSettings;
-    bool bakeBevel = false;
+    float edgeDamage = .5f, edgeRound = .55f, edgeDepth = .45f;
+    bool bakeBevel = false, edgeSpall = false;
     float bevelRadius = .012f;
     int bevelSteps = 4;
     void addEdgeDecals() {
@@ -13,8 +14,7 @@
                 auto* mark = child.parent == selected ? findComponent(child,"Decal") : nullptr;
                 return mark && child.name.starts_with("Edge wear ") && valueOf(*mark,"edge",0) > .5f;
             });
-        if (existing && !bakeBevel)
-            throw std::runtime_error("This mesh already has edge wear. Edit its children or undo the previous batch.");
+
         auto mesh = readModel(o.model);
         auto pose = level.matrices()[selected];
         auto marks = existing ? std::vector<Object>{} : edgeDecals(mesh,pose,selected,edgeSettings);
@@ -33,9 +33,18 @@
         }
         for (auto& mark : marks)
             next.objects.push_back(std::move(mark));
+        for (auto& child : next.objects)
+            if (child.parent == selected && child.name.starts_with("Edge wear "))
+                for (auto& c : child.components)
+                    if (c.type == "Decal" && valueOf(c,"edge",0) > .5f) {
+                        c.values["spall"] = edgeSpall ? 1.f : 0.f;
+                        c.values["damage"] = edgeDamage;
+                        c.values["rounding"] = bakeBevel ? 0.f : edgeRound;
+                        c.values["parallax"] = edgeDepth;
+                    }
         next.validate();
         replace(std::move(next),selected);
-        message = existing ? "Baked bevel and kept existing wear strips." : std::format("Created {} edge decals. Expand the object to edit the strips.", marks.size());
+        message = existing ? "Updated edge damage and relief." : std::format("Created {} edge decals. Expand the object to edit the strips.", marks.size());
     }
     bool edgeMenu() {
         if (!ui::BeginMenu("Edge decals", !sim && selected >= 0)) {
@@ -49,6 +58,14 @@
         ui::ColorEdit3("Wear color", &edgeSettings.color.r);
         ui::SliderFloat("Opacity", &edgeSettings.opacity, 0, 1);
         ui::SliderFloat("Breakup", &edgeSettings.breakup, 0, 1);
+        ui::Checkbox("Chipped stone / concrete", &edgeSpall);
+        check.mark("stone wear");
+        if (edgeSpall)
+            ui::TextDisabled("Width sets the maximum chip reach. Damage controls coverage.");
+        ui::SliderFloat("Damage", &edgeDamage, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+        ui::SliderFloat("Parallax depth", &edgeDepth, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+        if (!bakeBevel)
+            ui::SliderFloat("Bevel normals", &edgeRound, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
         ui::Checkbox("Bake bevel and weighted normals", &bakeBevel);
         check.mark("bake bevel");
         if (bakeBevel) {
@@ -58,8 +75,8 @@
             ui::TextDisabled("Use wear width at least twice the radius.");
         }
         ui::PopItemWidth();
-        ui::TextDisabled("One child per sharp edge. Undo removes the batch.");
-        bool create = ui::MenuItem("Create edge decals");
+        ui::TextDisabled("Existing strips keep their layout. Apply to update damage and relief.");
+        bool create = ui::MenuItem("Create or update edge decals");
         check.mark("create edge decals");
         ui::EndMenu();
         return create;

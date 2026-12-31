@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AQUA | Edge decals</title>
+<style>
+*{box-sizing:border-box}body{max-width:1120px;padding:24px;margin:2vw auto;background:#101719;color:#ecf0e9;font:16px/1.5 system-ui}header{font-weight:600;letter-spacing:3px;font-size:12px;color:#88d6cb}h1{font-size:clamp(34px,5vw,56px);letter-spacing:-.05em;line-height:1;margin:20px 0}p{color:#c0d0d1}figure{position:relative;aspect-ratio:16/9;overflow:hidden;border-radius:12px;cursor:ew-resize;margin:25px 0 0;touch-action:pan-y}img{position:absolute;width:100%;height:100%;pointer-events:none}img+img{clip-path:inset(0 0 0 var(--at,50%))}i{position:absolute;left:var(--at,50%);width:2px;height:100%;background:#fff}b{position:absolute;top:14px;left:14px;padding:6px 12px;border-radius:6px;background:#0e1618dc;font-size:13px}b+b{left:auto;right:14px}input{width:100%;margin:16px 0;accent-color:#88d6cb}a{color:#88d6cb}
+</style>
+<header>AQUA &nbsp; / &nbsp; MATERIALS</header>
+<h1>Chipped stone and concrete</h1>
+<p>Choose a scene and damage amount. Drag the divider to compare against the original paint profile at 55%.</p>
+<style>select{background:#1d3337;color:white;padding:10px;border:1px solid #47716d;border-radius:6px;max-width:48%}select+select{float:right}b{pointer-events:none}</style>
+<select id="scene" aria-label="Scene"><option value="Pier">Concrete pier</option><option value="Steps">Stone steps</option></select>
+<select id="damage" aria-label="Damage"><option value="Light">27% damage</option><option value="Stone">55% damage</option><option selected value="Heavy">84% damage</option></select>
+<figure><img alt="Paint"><img alt="Stone"><i></i><b>Paint</b><b>Chipped stone</b></figure>
+<script>
+const scene=document.querySelector('#scene'),damage=document.querySelector('#damage');
+function refresh(){document.images[0].src=scene.value+'Paint.png';document.images[1].src=scene.value+damage.value+'.png'}
+scene.onchange=damage.onchange=refresh; refresh();
+</script>
+<input type="range" aria-label="Compare edge wear" value="50">
+<style>table{width:100%;text-align:right;font-variant-numeric:tabular-nums}td,th{padding:9px;border-bottom:1px solid #354449}td:first-child,th:first-child{text-align:left}</style>
+<p>Median GPU time at 1280 × 720, 180 frames after a 500 ms warmup, Direct3D 11. At 55% damage the pier went from 1.028 to 1.192 ms and the steps from 0.943 to 1.083 ms. Both scenes held at eight draws.</p>
+<p>In Studio, open Material → Edge decals, enable Chipped stone / concrete and apply. Width sets the maximum reach when creating strips. On existing strips adjust the projector scale for reach. Damage changes coverage. Use a dark warm grey wear colour, 0.96 opacity, 0.84 breakup, 0.18 rounding and 0.65 parallax to match these captures. These effects change shading only.</p>
+<a href="runs.txt">Timings</a> · <a href="PierHeavy.level">Pier level</a> · <a href="StepsStone.level">Steps level</a>
+<script>
+const fig=document.querySelector('figure'),slider=document.querySelector('input');
+slider.oninput=()=>fig.style.setProperty('--at',slider.value+'%');
+function drag(e){slider.value=100*(e.clientX-fig.getBoundingClientRect().left)/fig.clientWidth;slider.oninput()}
+fig.onpointerdown=e=>{fig.setPointerCapture(e.pointerId);drag(e)};
+fig.onpointermove=e=>{if(fig.hasPointerCapture(e.pointerId))drag(e)};
+</script></html>

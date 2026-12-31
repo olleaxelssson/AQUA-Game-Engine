@@ -33,8 +33,114 @@ static Level sample() {
     return l;
 }
 
+static Level masonry(bool steps, float damage, bool stone) {
+    auto l=sample();
+    l.objects.erase(l.objects.begin());
+    l.sun={-.65f,1,-.38f};
+    l.sunlight=3.8f;
+    l.ambient=.46f;
+    for(int j=0;j<(steps?5:1);j++){
+        int id=int(l.objects.size());
+        auto& o=l.objects.emplace_back();
+        o.name="Limestone "+std::to_string(j);
+        if(steps) o.transform={{0,.11f*(j+1),.38f*j},{},{3.2f,.22f*(j+1),.38f}};
+        else o.transform={{0,1.1f,0},{},{1.35f,2.2f,1.35f}};
+        o.material.color=0xb6a897;
+        o.material.metallic=0;
+        o.material.roughness=.86f;
+        o.material.uneven=.22f;
+        auto strips=edgeDecals(readModel("@box"),l.matrices()[id],id,
+            {.width=steps?.112f:.55f,.opacity=.96f,.breakup=.84f,.color=0x796c61});
+        for(auto& child:strips){
+            auto p=child.transform.position;
+            if(steps && !(p.y>.49f && p.z<-.49f)) continue;
+            if(!steps && !(p.z<-.49f && (p.x>.49f || p.y>.49f))) continue;
+            if(!steps && p.y>.49f){
+                child.transform.position.x=0;
+                child.transform.scale.x=1;
+                child.transform.scale.y*=.62f;
+                child.transform.scale.z*=.62f;
+            }
+            auto& v=child.components[0].values;
+            v["seed"]=float((p.y>.49f?33:17)+j*31);
+            v["spall"]=stone?1.f:0.f;
+            v["damage"]=damage;
+            v["rounding"]=.18f;
+            v["parallax"]=.65f;
+            l.objects.push_back(std::move(child));
+        }
+    }
+    return l;
+}
+
+static int stoneTest(char** argv, const fs::path& out){
+    // A repeatable, slightly porous limestone finish, shared by every variant.
+    Image surface{768,768,{}};
+    unsigned state=1729;
+    for(int i=0;i<surface.width*surface.height;i++){
+        state=state*1664525u+1013904223u;
+        int grain=int(state>>24);
+        auto shade=uint8_t(grain<8?90+grain*10:181+grain/5);
+        surface.pixels.insert(surface.pixels.end(),{shade,shade,shade,255});
+    }
+    savePng(surface,out/"Limestone.png");
+    return withGraphics(argv[1],[&]{
+        constexpr int w=1280,h=720;
+        Jobs jobs{};
+        Target dst{w,h};
+        Lighting light(argv[2]);
+        for(bool steps:{false,true}){
+            Camera cam=steps?Camera{.eye={1.6f,1.75f,-2.1f},.target={0,.57f,.6f},.fov=36}:
+                Camera{.eye={1.47f,2.74f,-2.02f},.target={.39f,1.85f,-.53f},.fov=34};
+            Picture first;
+            for(int i=0;i<4;i++){
+                float amount=std::array{.55f,.27f,.55f,.84f}[i];
+                auto stage=masonry(steps,amount,i!=0);
+                CHECK(stage.objects.size()==(steps?11:4));
+                auto name=std::string(steps?"Steps":"Pier")+std::array{"Paint","Light","Stone","Heavy"}[i];
+                for(size_t j=1;j<stage.objects.size();++j)
+                    if(stage.objects[j].parent<0)
+                        stage.objects[j].material.texture=fs::absolute(out/"Limestone.png").string();
+                stage.save(out/(name+".level"));
+                light.prepare(stage,jobs);
+                auto poses=stage.matrices();
+                light.cut();
+                Stats stats;
+                auto frame=[&]{light.poll();stats=light.render(stage,poses,cam,w,h,stage.look,0,dst.buffer.idx);};
+                for(auto start=Clock::now();ms(start)<500;) frame(),bgfx::frame();
+                frame();
+                Image image{w,h,dst.read()};
+                if(bgfx::getCaps()->originBottomLeft)
+                    for(int y=0;y<h/2;y++)
+                        std::swap_ranges(image.pixels.begin()+y*w*4,image.pixels.begin()+(y+1)*w*4,image.pixels.end()-(y+1)*w*4);
+                for(size_t p=3;p<image.pixels.size();p+=4) image.pixels[p]=255;
+                savePng(image,out/(name+".png"));
+                if(!i) first=image.pixels;
+                else {
+                    size_t changes=0;
+                    for(size_t p=0;p<first.size();p+=4) changes+=std::abs(int(first[p])-image.pixels[p])>12;
+                    CHECK(changes>500);
+                }
+                std::vector<double> gpu;
+                for(int k=0;k<180;k++){
+                    frame();bgfx::frame();
+                    auto st=bgfx::getStats();
+                    gpu.push_back(1000.*(st->gpuTimeEnd-st->gpuTimeBegin)/st->gpuTimerFreq);
+                }
+                std::ranges::sort(gpu);
+                print(argv[1],name,"gpu ms",gpu[90],"draws",stats.draws,"triangles",stats.triangles);
+            }
+        }
+    });
+}
+
 int main(int argc, char** argv) {
-    bool bevel=argc==5 && std::string(argv[4])=="bevel";
+    if(argc==5 && std::string(argv[4])=="stone"){
+        fs::create_directories(argv[3]);
+        return stoneTest(argv,argv[3]);
+    }
+    bool relief=argc==5 && std::string(argv[4])=="relief";
+    bool bevel=relief || argc==5 && std::string(argv[4])=="bevel";
     if(argc != 4 && !bevel) return 1;
     const fs::path out=argv[3];
     fs::create_directories(out);
@@ -108,9 +214,25 @@ int main(int argc, char** argv) {
         if(bevel) camera.fov=36;
         Picture before;
         unsigned baseDraws=0;
-        for(int pass=0;pass<4;pass++){
+        constexpr int sequence[]{0,1,2,2,1,0,3,4,5};
+        const char* names[]{"Before","Shader","After","Clean","Heavy","NoParallax"};
+        for(int pass=0;pass<(relief?9:4);pass++){
             bool on=pass==1 || pass==2;
-            auto stage=on?loaded:bevel?sharp:sample();
+            int mode=relief?sequence[pass]:on?2:0;
+            auto stage=mode==2?loaded:bevel?sharp:sample();
+            if(relief && mode!=0 && mode!=2){
+                for(auto& obj:stage.objects) for(auto& c:obj.components) if(c.type=="Decal"){
+                    c.values["rounding"]=.55f;
+                    c.values["damage"]=mode==3?0.f:mode==4?1.f:.5f;
+                    c.values["parallax"]=mode==5?0.f:.45f;
+                }
+                if(pass==1){
+                    stage.save(out/"Shader.level");
+                    stage=Level::load(out/"Shader.level");
+                    CHECK(stage.objects[0].model=="@box");
+                    CHECK(valueOf(*findComponent(stage.objects.back(),"Decal"),"parallax",0)>.44f);
+                }
+            }
             light.prepare(stage,jobs);
             auto poses=stage.matrices();
             Stats stats;
@@ -120,15 +242,15 @@ int main(int argc, char** argv) {
             };
             light.cut();
             for(auto start=Clock::now();ms(start)<800;) frame(),bgfx::frame();
-            if(pass<2){
+            if(relief?(pass<3 || pass>=6):pass<2){
                 frame();
                 Image image{w,h,dst.read()};
                 if(bgfx::getCaps()->originBottomLeft)
                     for(int y=0;y<h/2;y++)
                         std::swap_ranges(image.pixels.begin()+y*w*4,image.pixels.begin()+(y+1)*w*4,image.pixels.end()-(y+1)*w*4);
                 for(size_t i=3;i<image.pixels.size();i+=4) image.pixels[i]=255;
-                savePng(image,out/(on?"After.png":"Before.png"));
-                if(!on) before=image.pixels;
+                savePng(image,out/(std::string(names[mode])+".png"));
+                if(!mode) before=image.pixels;
                 else {
                     size_t changes=0;
                     for(size_t i=0;i<before.size();i+=4) changes+=std::abs(int(before[i])-image.pixels[i])>16;
@@ -136,6 +258,8 @@ int main(int argc, char** argv) {
                     CHECK(changes>1000 && changes<w*h/5);
                 }
             }
+            if(relief && mode!=2) CHECK(stats.triangles==24 && stats.draws==8);
+            if(relief && pass>=6) continue;
             std::vector<double> gpu,cpu,whole;
             for(int i=0;i<300;i++){
                 auto start=Clock::now();
@@ -149,7 +273,7 @@ int main(int argc, char** argv) {
             if(!on) baseDraws=stats.draws;
             else if(!bevel) CHECK(stats.draws==baseDraws+1);
             for(auto p:{&gpu,&cpu,&whole}) std::ranges::sort(*p);
-            print(argv[1],on?"After":"Before","gpu",gpu[150],"cpu",cpu[150],"frame",whole[150],"p95",whole[285],"draws",stats.draws,"triangles",stats.triangles);
+            print(argv[1],names[mode],"gpu",gpu[150],"cpu",cpu[150],"frame",whole[150],"p95",whole[285],"draws",stats.draws,"triangles",stats.triangles);
         }
     });
 }

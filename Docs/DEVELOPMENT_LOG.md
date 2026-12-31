@@ -3,6 +3,16 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2026-12-31 (212) - Chipped stone and concrete
+
+- [Compare the pier and steps](Spall/index.html). The optional spall profile derives chip coverage, cavity shading and normal slopes from a procedural height field. It keeps existing geometry and does not change silhouettes. The demos use selected edge strips.
+- EdgeBench d3d11 Runtime/shaders build/spall/test stone measured 8 draws in both scenes. Studio saved the profile on 12 existing strips without duplication. Shader compilation passed for DXBC, GLSL and SPIR-V.
+
+## 2026-12-31 (211) - Procedural edge relief and adjustable damage
+
+- [Compare six captures](EdgeRelief/index.html). Studio creates or updates wear coverage, procedural bevel normals and one-step parallax on the existing edge strips. Relief keeps the original mesh and does not change depth or silhouettes. Receiver shading approximates the parent material with its constant tint, roughness and metallic.
+- Studio created and updated 12 strips without duplication. EdgeBench passed on D3D11/12, Vulkan and OpenGL. The D3D11 shader cabinet used 12 triangles and 8 scene draws versus 444 and 10 for real bevels. Frame times were close at 0.795 and 0.799 ms.
+
 ## 2026-12-31 (210) - Rounded meshes with edge wear
 
 - [Compare the captures](Bevel/index.html). Studio can bake a world-space radius into an immutable mesh with area and angle weighted normals and rebuilt tangents. The original creases guide editable edge strips. Limited to closed convex solids with three planes meeting at each vertex.
