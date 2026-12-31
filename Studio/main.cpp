@@ -5,6 +5,7 @@
 #include <format>
 #include <engine/vertexpaint.hpp>
 #include <engine/edgedecals.hpp>
+#include <engine/bevel.hpp>
 #include <engine/cover.hpp>
 #include <engine/studio.hpp>
 #include <engine/channelpack.hpp>

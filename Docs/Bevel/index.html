@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AQUA | Edge decals</title>
+<style>
+*{box-sizing:border-box}body{max-width:1120px;padding:24px;margin:2vw auto;background:#101719;color:#ecf0e9;font:16px/1.5 system-ui}header{font-weight:600;letter-spacing:3px;font-size:12px;color:#88d6cb}h1{font-size:clamp(34px,5vw,56px);letter-spacing:-.05em;line-height:1;margin:20px 0}p{color:#c0d0d1}figure{position:relative;aspect-ratio:16/9;overflow:hidden;border-radius:12px;cursor:ew-resize;margin:25px 0 0;touch-action:pan-y}img{position:absolute;width:100%;height:100%;pointer-events:none}img+img{clip-path:inset(0 0 0 var(--at,50%))}i{position:absolute;left:var(--at,50%);width:2px;height:100%;background:#fff}b{position:absolute;top:14px;left:14px;padding:6px 12px;border-radius:6px;background:#0e1618dc;font-size:13px}b+b{left:auto;right:14px}input{width:100%;margin:16px 0;accent-color:#88d6cb}a{color:#88d6cb}
+</style>
+<header>AQUA &nbsp; / &nbsp; MATERIALS</header>
+<h1>Rounded mesh edges</h1>
+<p>Drag across the sunlit top rim and right corner. Both images have the same twelve wear strips. The rounded mesh uses an 80 mm radius, six segments and weighted normals.</p>
+<figure><img src="Before.png" alt="Sharp edges with wear"><img src="After.png" alt="Rounded edges with wear"><i></i><b>Sharp · 12 triangles</b><b>Rounded · 444 triangles</b></figure>
+<input type="range" aria-label="Compare edge wear" value="50">
+<style>table{width:100%;text-align:right;font-variant-numeric:tabular-nums}td,th{padding:9px;border-bottom:1px solid #354449}td:first-child,th:first-child{text-align:left}</style>
+<table><tr><th>Direct3D 11</th><th>Before</th><th>After</th><th>Change</th></tr><tr><td>Scene draws</td><td>8</td><td>10</td><td>+2</td></tr><tr><td>GPU</td><td>0.7908 ms</td><td>0.8044 ms</td><td>+1.7%</td></tr><tr><td>CPU render submission</td><td>0.1117 ms</td><td>0.1232 ms</td><td>+10.3%</td></tr><tr><td>Frame</td><td>0.7891 ms</td><td>0.8021 ms</td><td>+1.7%</td></tr><tr><td>Frame p95</td><td>1.0111 ms</td><td>1.0532 ms</td><td>+4.2%</td></tr></table>
+<p>RTX 3050 OEM · 1280 × 720 · Median of six 300-frame pass medians per version, or pass percentiles for p95. CPU and GPU overlap. Small timing differences can reflect run variation.</p>
+<a href="runs.txt">Raw runs</a> &nbsp; <a href="Before.png">Before</a> &nbsp; <a href="After.png">After</a> &nbsp; <a href="README.md">Studio guide</a>
+<script>
+const fig=document.querySelector('figure'),slider=document.querySelector('input');
+slider.oninput=()=>fig.style.setProperty('--at',slider.value+'%');
+function drag(e){slider.value=100*(e.clientX-fig.getBoundingClientRect().left)/fig.clientWidth;slider.oninput()}
+fig.onpointerdown=e=>{fig.setPointerCapture(e.pointerId);drag(e)};
+fig.onpointermove=e=>{if(fig.hasPointerCapture(e.pointerId))drag(e)};
+</script></html>

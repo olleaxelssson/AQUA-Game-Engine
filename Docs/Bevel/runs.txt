@@ -1,0 +1,36 @@
+edge retreat metres 0.033137
+vk Before gpu 0.866304 cpu 0.0915 frame 0.8925 p95 1.2417 draws 8 triangles 24
+changed red pixels 37887
+vk After gpu 0.874784 cpu 0.074 frame 0.8981 p95 1.1438 draws 10 triangles 456
+vk After gpu 0.875968 cpu 0.1157 frame 0.8998 p95 1.1448 draws 10 triangles 456
+vk Before gpu 0.860192 cpu 0.0776 frame 0.8848 p95 1.2251 draws 8 triangles 24
+edge retreat metres 0.033137
+gl Before gpu 1.70086 cpu 0.1727 frame 1.8516 p95 2.2454 draws 8 triangles 24
+changed red pixels 37973
+gl After gpu 1.67731 cpu 0.1657 frame 1.8254 p95 2.2479 draws 10 triangles 456
+gl After gpu 1.64966 cpu 0.1505 frame 1.7795 p95 2.086 draws 10 triangles 456
+gl Before gpu 1.66195 cpu 0.1559 frame 1.8106 p95 2.1732 draws 8 triangles 24
+edge retreat metres 0.033137
+d3d12 Before gpu 1.05341 cpu 0.1389 frame 1.2463 p95 1.4541 draws 8 triangles 24
+changed red pixels 38019
+d3d12 After gpu 1.10429 cpu 0.1785 frame 1.3523 p95 1.8859 draws 10 triangles 456
+d3d12 After gpu 1.0783 cpu 0.1472 frame 1.2873 p95 1.5374 draws 10 triangles 456
+d3d12 Before gpu 1.10307 cpu 0.1838 frame 1.3667 p95 2.2271 draws 8 triangles 24
+edge retreat metres 0.033137
+d3d11 Before gpu 0.791552 cpu 0.14 frame 0.7905 p95 0.9418 draws 8 triangles 24
+changed red pixels 37991
+d3d11 After gpu 0.805888 cpu 0.1552 frame 0.8006 p95 1.1942 draws 10 triangles 456
+d3d11 After gpu 0.80384 cpu 0.1589 frame 0.8037 p95 1.0736 draws 10 triangles 456
+d3d11 Before gpu 0.793504 cpu 0.1562 frame 0.7883 p95 1.0073 draws 8 triangles 24
+edge retreat metres 0.033137
+d3d11 Before gpu 0.791168 cpu 0.1351 frame 0.7899 p95 1.0264 draws 8 triangles 24
+changed red pixels 37991
+d3d11 After gpu 0.805888 cpu 0.1553 frame 0.7977 p95 1.0292 draws 10 triangles 456
+d3d11 After gpu 0.802688 cpu 0.0726 frame 0.8048 p95 1.154 draws 10 triangles 456
+d3d11 Before gpu 0.78832 cpu 0.0883 frame 0.7836 p95 1.0148 draws 8 triangles 24
+edge retreat metres 0.033137
+d3d11 Before gpu 0.790528 cpu 0.0661 frame 0.7933 p95 0.9925 draws 8 triangles 24
+changed red pixels 37991
+d3d11 After gpu 0.7616 cpu 0.0762 frame 0.7642 p95 0.8787 draws 10 triangles 456
+d3d11 After gpu 0.804864 cpu 0.0913 frame 0.8083 p95 1.0327 draws 10 triangles 456
+d3d11 Before gpu 0.789504 cpu 0.0787 frame 0.788 p95 1.1455 draws 8 triangles 24

@@ -3,6 +3,11 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2026-12-31 (210) - Rounded meshes with edge wear
+
+- [Compare the captures](Bevel/index.html). Studio can bake a world-space radius into an immutable mesh with area and angle weighted normals and rebuilt tangents. The original creases guide editable edge strips. Limited to closed convex solids with three planes meeting at each vertex.
+- Studio baked, saved and reopened the fixture with 12 strips. EdgeBench passed on D3D11, D3D12, Vulkan and OpenGL. The 80 mm six-segment example moved the edge inward 33.137 mm on its bisector. D3D11 median frame time rose from 0.7891 to 0.8021 ms. Studio compilation overlapped some runs, so CPU measurements are noisy.
+
 ## 2026-12-31 (209) - Edge decal instancing and channel packing
 
 - [Comparison and timings](DecalBatch/index.html) show 12 compatible strips in one draw. Direct3D 11 CPU render submission averaged 0.0635 ms after batching versus 0.1015 ms before. The projection still reads depth and writes shaded RGB only.
