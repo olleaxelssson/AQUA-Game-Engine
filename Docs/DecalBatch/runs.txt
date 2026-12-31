@@ -1,0 +1,24 @@
+Version old
+d3d11 Before gpu 0.651264 cpu 0.0644 frame 0.6537 p95 1.0596 draws 7
+changed red pixels 17444
+d3d11 After gpu 0.730048 cpu 0.1045 frame 0.7314 p95 1.063 draws 19
+d3d11 After gpu 0.733184 cpu 0.1075 frame 0.7474 p95 1.1121 draws 19
+d3d11 Before gpu 0.65024 cpu 0.0455 frame 0.6442 p95 0.7806 draws 7
+Version new
+d3d11 Before gpu 0.653312 cpu 0.0407 frame 0.6553 p95 0.7083 draws 7
+changed red pixels 17444
+d3d11 After gpu 0.726688 cpu 0.0696 frame 0.7267 p95 1.0359 draws 8
+d3d11 After gpu 0.725888 cpu 0.06 frame 0.7235 p95 0.844 draws 8
+d3d11 Before gpu 0.650208 cpu 0.0385 frame 0.6477 p95 0.7174 draws 7
+Version new
+d3d11 Before gpu 0.652288 cpu 0.0423 frame 0.6557 p95 0.7191 draws 7
+changed red pixels 17444
+d3d11 After gpu 0.726016 cpu 0.0614 frame 0.7265 p95 0.7862 draws 8
+d3d11 After gpu 0.726016 cpu 0.063 frame 0.7274 p95 1.0468 draws 8
+d3d11 Before gpu 0.649216 cpu 0.042 frame 0.6452 p95 0.7232 draws 7
+Version old
+d3d11 Before gpu 0.653216 cpu 0.0464 frame 0.6554 p95 0.7672 draws 7
+changed red pixels 17444
+d3d11 After gpu 0.73216 cpu 0.0976 frame 0.7334 p95 1.0684 draws 19
+d3d11 After gpu 0.731136 cpu 0.0964 frame 0.7329 p95 0.9447 draws 19
+d3d11 Before gpu 0.649216 cpu 0.0409 frame 0.6457 p95 0.7354 draws 7

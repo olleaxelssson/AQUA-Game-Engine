@@ -3761,6 +3761,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     d.extra["water"] = program(root, "water");
     d.extra["river"] = program(root, "river");
     d.extra["decal"] = program(root, "decal");
+    d.extra["edgebatch"] = program(root, "edgebatch");
     d.extra["pane"] = program(root, "pane", "lit");
     d.extra["glass"] = program(root, "glass", "lit");
     d.extra["mist"] = program(root, "mist", "screen");
@@ -5049,7 +5050,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
                           : mode == Mode::Depth      ? BGFX_CLEAR_DEPTH
                           : mode == Mode::AfterDepth ? BGFX_CLEAR_COLOR
                                                      : BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH;
-    if (mode == Mode::Depth)
+    if (mode == Mode::Depth || mode == Mode::Decals)
         bgfx::setViewMode(color, bgfx::ViewMode::Sequential);
     bgfx::setViewRect(color, 0, 0, w, h);
     if (framebuffer != UINT16_MAX || mode == Mode::Air)
@@ -5214,8 +5215,46 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             return;
         }
         if (mode == Mode::Decals) {
-            for (auto [i, c] : d.decals) {
+            const auto batch = d.extra.find("edgebatch");
+            auto positive = [&](size_t i) {
+                return bx::dot(bx::cross(vec(side(poses[i], 0)), vec(side(poses[i], 1))), vec(side(poses[i], 2))) > 0;
+            };
+            bool available = batch != d.extra.end();
+            // Only join consecutive compatible projectors. Alpha blending depends on order.
+            for (size_t first = 0; first < d.decals.size();) {
+                auto [i, c] = d.decals[first];
                 auto& m = level.objects[i].material;
+                uint32_t count = 1;
+                constexpr uint16_t stride = 20 * sizeof(float);
+                if (available && valueOf(*c, "edge", 0) > .5f) {
+                    const bool wrap = valueOf(*c, "repeat", 0) > 0;
+                    while (first + count < d.decals.size() && count < 1024) {
+                        auto [j, next] = d.decals[first + count];
+                        if (level.objects[j].material != m || positive(j) != positive(i) ||
+                            valueOf(*next, "edge", 0) <= .5f || (valueOf(*next, "repeat", 0) > 0) != wrap)
+                            break;
+                        ++count;
+                    }
+                    if (count > 1) {
+                        count = std::max(1u, bgfx::getAvailInstanceDataBuffer(count, stride));
+                        available = count > 1;
+                    }
+                }
+                if (count > 1) {
+                    bgfx::InstanceDataBuffer instances;
+                    bgfx::allocInstanceDataBuffer(&instances, count, stride);
+                    for (uint32_t k = 0; k < count; ++k) {
+                        auto [j, strip] = d.decals[first + k];
+                        const auto& t = poses[j].m;
+                        const float data[20] = {
+                            t[0], t[1], t[2], t[12], t[4], t[5], t[6], t[13], t[8], t[9], t[10], t[14],
+                            valueOf(*strip, "feather", .45f), valueOf(*strip, "breakup", .55f),
+                            valueOf(*strip, "repeat", 0), valueOf(*strip, "seed", 0), valueOf(*strip, "opacity", 1)};
+                        std::memcpy(instances.data + k * stride, data, stride);
+                    }
+                    bgfx::setInstanceDataBuffer(&instances);
+                }
+                first += count;
                 place(poses[i]), lighting(m);
                 scene(*c, {length(side(poses[i], 0)), length(side(poses[i], 1)), 0});
                 const bool edge = valueOf(*c, "edge", 0) > .5f;
@@ -5228,8 +5267,8 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
                 d.bindBox();
                 // The far sides of the box, so that it also works with the eye in it. The surface decides, not the depth.
                 bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_BLEND_ALPHA | (bx::dot(bx::cross(vec(side(poses[i], 0)), vec(side(poses[i], 1))), vec(side(poses[i], 2))) > 0 ? BGFX_STATE_CULL_CW : BGFX_STATE_CULL_CCW));
-                bgfx::submit(color, d.extra.at("decal"));
-                stats.draws++, stats.objects++, stats.triangles += 12;
+                bgfx::submit(color, count > 1 ? batch->second : d.extra.at("decal"));
+                stats.draws++, stats.objects += count, stats.triangles += 12 * count;
             }
             return;
         }

@@ -22,14 +22,14 @@ A strip texture runs along U. The image folds at V = 0.5. Use an RGBA texture wi
 
 The generator matches identical mesh positions across UV and normal seams, tests the dihedral angle in world space, and sizes the projectors for the current parent transform. It ignores open boundaries, nonmanifold edges and coplanar diagonals. It does not merge consecutive segments. The generator stops above 256 strips or 500,000 candidate edges. Raise the minimum length for dense meshes.
 
-The shader reconstructs the surface from depth and unfolds the two sides by signed radial distance. A plane-distance and normal test reduces spill onto nearby geometry. This is a volume projection, so intersecting surfaces can still pick up the mark. The effect changes shaded color and roughness without changing silhouettes or colliders. Each visible projector adds one box draw. As with ordinary decals, orthographic, raw and water reflection views do not resolve the effect.
+The shader reconstructs the surface from depth and unfolds the two sides by signed radial distance. A plane-distance and normal test reduces spill onto nearby geometry. This is a volume projection, so intersecting surfaces can still pick up the mark. The effect changes shaded color and roughness without changing silhouettes or colliders. Compatible consecutive edge projectors share a [batched draw](../DecalBatch/index.html). As with ordinary decals, orthographic, raw and water reflection views do not resolve the effect.
 
 ## Repeat the checks
 
 Build EdgeBench in build/engine and Studio with Scripts/BuildStudio.cmd. Run Scripts/TestEdgeDecals.ps1 from the engine root for the editor and rendering checks. The benchmark takes an API name, shader folder and output directory, for example `build/engine/Runtime/EdgeBench.exe d3d11 Runtime/shaders build/edges/images`. It generates a nonuniformly scaled rigid box with and without twelve edge strips, checks the projected image, and writes both levels and PNGs.
 
 
-## Results
+## Original results before batching
 
 AQUA Studio created twelve strips using the Material menu and separately exercised the command, undo, redo, save and reload. The D3D11 flat decal test detected 890 green pixels and zero other changed pixels. The edge fixture passed on D3D11, D3D12, Vulkan and OpenGL.
 

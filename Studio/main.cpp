@@ -7,6 +7,7 @@
 #include <engine/edgedecals.hpp>
 #include <engine/cover.hpp>
 #include <engine/studio.hpp>
+#include <engine/channelpack.hpp>
 #include "../Runtime/host/graphics_api.hpp"
 #include <engine/component.hpp>
 #include <engine/flat.hpp>
@@ -2311,6 +2312,7 @@ struct Studio : host::App {
 #include "components.inl"
 #include "collector.inl"
 #include "maker.inl"
+#include "channelpack.inl"
 #include "playtest.inl"
 #include "explorer.inl"
 #include "details.inl"
@@ -3458,6 +3460,7 @@ struct Studio : host::App {
         pixelPanel();
         soundPanel();
         texturePanel();
+        packerPanel();
         playtestPanel();
         explorerPanel();
         scriptPanel();

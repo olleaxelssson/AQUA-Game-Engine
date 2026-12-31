@@ -588,39 +588,54 @@ void main(){
     vec3 world=place.xyz/place.w;
     vec3 n=normalize(cross(dFdx(world),dFdy(world))+vec3(0.0,1e-9,0.0));
     if(dot(n,u_eyeRough.xyz-world)<0.0) n=-n;
+#ifdef EDGE_BATCH
+    vec3 offset=world-v_world;
+    vec3 local=vec3(dot(v_col0.xyz,offset),dot(v_col1.xyz,offset),dot(v_col2.xyz,offset));
+    vec4 projector=vec4(v_col0.w,v_col1.w,u_decal.z,v_col2.w);
+    vec4 axis=v_tangent;
+    vec4 strip=v_light;
+#else
+    vec4 projector=u_decal;
+    vec4 axis=u_decalWay;
+    vec4 strip=u_edgeStrip;
     vec3 local=mul(u_normalMtx,vec4(world,1.0)).xyz;
+#endif
     if(seen>=1.0||max(abs(local.x),max(abs(local.y),abs(local.z)))>0.5) discard;
-    vec2 foot=u_decal.z*length(world-u_eyeRough.xyz)/u_decal.xy;
+    vec2 foot=projector.z*length(world-u_eyeRough.xyz)/projector.xy;
     vec2 uv=vec2(local.x+0.5,0.5-local.y);
-    float mask=smoothstep(0.15,0.45,-dot(n,u_decalWay.xyz));
-    if(u_decalWay.w>0.5){
+    float mask=smoothstep(0.15,0.45,-dot(n,axis.xyz));
+    if(axis.w>0.5){
         // Unfold both faces around the red axis. Distance in world space keeps
         // the strip equally wide on either side under nonuniform parent scales.
         vec3 delta=world-v_world;
-        float along=dot(delta,u_decalWay.xyz);
-        vec3 radial=delta-u_decalWay.xyz*along;
+        float along=dot(delta,axis.xyz);
+        vec3 radial=delta-axis.xyz*along;
+#ifdef EDGE_BATCH
+        float radius=0.5/max(length(v_col1.xyz),length(v_col2.xyz));
+#else
         float radius=0.5/max(length(mul(vec4(0.0,1.0,0.0,0.0),u_normalMtx).xyz),
                              length(mul(vec4(0.0,0.0,1.0,0.0),u_normalMtx).xyz));
-        float pixel=max(0.00001,u_decal.z*length(world-u_eyeRough.xyz));
+#endif
+        float pixel=max(0.00001,projector.z*length(world-u_eyeRough.xyz));
         float d=length(radial)/max(radius,0.00001);
         float aa=min(1.0,pixel/max(radius,0.00001));
-        float x=along+0.5*u_decal.x;
-        float size=u_edgeStrip.z>0.0?u_edgeStrip.z:u_decal.x;
+        float x=along+0.5*projector.x;
+        float size=strip.z>0.0?strip.z:projector.x;
         uv=vec2(x/size,0.5-0.5*d*sign(local.y));
         foot=vec2(pixel/size,0.5*aa);
         // Reject end caps and nearby parallel faces whose plane misses the seam.
         float miss=abs(dot(n,radial))/max(radius,pixel);
-        mask=(1.0-smoothstep(0.2,0.55,abs(dot(n,u_decalWay.xyz))))*(1.0-smoothstep(0.08,0.28,miss));
-        vec2 q=vec2(x/max(radius,0.001),uv.y*2.0)+u_edgeStrip.w*vec2(0.37,0.71);
+        mask=(1.0-smoothstep(0.2,0.55,abs(dot(n,axis.xyz))))*(1.0-smoothstep(0.08,0.28,miss));
+        vec2 q=vec2(x/max(radius,0.001),uv.y*2.0)+strip.w*vec2(0.37,0.71);
         float wear=mix(noise(q*vec2(0.7,2.1)),noise(q*5.0),0.38*(1.0-smoothstep(0.08,0.4,aa)));
         float grain=noise(q*vec2(13.0,17.0));
         wear+=(grain-0.5)*0.46*(1.0-smoothstep(0.035,0.12,aa));
-        float boundary=1.0-u_edgeStrip.y*(1.0-saturate(wear))*1.48;
-        mask*=1.0-smoothstep(boundary-max(u_edgeStrip.x,aa),boundary,d);
-        mask*=smoothstep(0.0,max(pixel,radius*0.22),min(x,u_decal.x-x));
+        float boundary=1.0-strip.y*(1.0-saturate(wear))*1.48;
+        mask*=1.0-smoothstep(boundary-max(strip.x,aa),boundary,d);
+        mask*=smoothstep(0.0,max(pixel,radius*0.22),min(x,projector.x-x));
     }
     vec4 picture=texture2DGrad(s_base,uv,vec2(foot.x,0.0),vec2(0.0,foot.y));
-    cover=picture.a*u_decal.w*mask;
+    cover=picture.a*projector.w*mask;
     vec3 base=pow(picture.rgb,vec3_splat(2.2))*v_tint.rgb;
     vec3 orm=vec3_splat(1.0);
     float rough=v_tint.w;

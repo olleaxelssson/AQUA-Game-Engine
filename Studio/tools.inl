@@ -928,6 +928,9 @@
             if (ui::MenuItem("Texture maker", nullptr, texturesOpen))
                 texturesOpen = !texturesOpen;
             check.mark("texture maker");
+            if (ui::MenuItem("Channel packer", nullptr, packerOpen))
+                packerOpen = !packerOpen;
+            check.mark("channel packer");
             if (ui::MenuItem("Scripts", nullptr, scriptsOpen))
                 scriptsOpen = !scriptsOpen;
             check.mark("scripts");

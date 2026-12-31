@@ -3,6 +3,11 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2026-12-31 (209) - Edge decal instancing and channel packing
+
+- [Comparison and timings](DecalBatch/index.html) show 12 compatible strips in one draw. Direct3D 11 CPU render submission averaged 0.0635 ms after batching versus 0.1015 ms before. The projection still reads depth and writes shaded RGB only.
+- EdgeBench checked visibility and draw counts on Direct3D 11/12, OpenGL and Vulkan. It also checks mixed-resolution mask packing and a PNG round trip. [Tools / Channel packer](DecalBatch/README.md) exports linear RGBA masks. Packing runs synchronously and the user assigns the resulting PNG to material slots.
+
 ## 2026-12-31 (208) - Edge decals
 
 - [Edge wear](EdgeDecals/README.md) folds decal UVs onto both faces of a crease. Studio can generate a batch of editable child decals from the Material menu or the edgedecals command. Projector boxes now use consistent triangle winding.

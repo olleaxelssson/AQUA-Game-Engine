@@ -16,3 +16,5 @@ Copy-Item "$root/fixture/Before.level" "$root/Inspector.level"
 Invoke-Aqua menu '--open Inspector.level' -Commands 'select Cabinet','focus' -Clicks 'material menu|edge menu|create edge decals|Save' -Frame 95
 if((Select-String "$root/Inspector.level" -Pattern ' Decal .*edge 1').Count -ne 12){throw 'Inspector did not create twelve edge strips'}
 'Material menu created twelve edge decals'
+Invoke-Aqua packer '--open Inspector.level' -Clicks 'tools|channel packer' -Frame 80
+'Opened the channel packer from Tools'

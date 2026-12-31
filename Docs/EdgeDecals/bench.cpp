@@ -2,6 +2,7 @@
 #include "window.hpp"
 #include <engine/edgedecals.hpp>
 #include <engine/flat.hpp>
+#include <engine/channelpack.hpp>
 
 using Clock = std::chrono::steady_clock;
 static double ms(Clock::time_point from) {
@@ -34,6 +35,15 @@ int main(int argc, char** argv) {
     if(argc != 4) return 1;
     const fs::path out=argv[3];
     fs::create_directories(out);
+    // Channel packing with mixed sizes, swizzles, inverted alpha and a constant.
+    const auto rgb=(out/"rgb.png").string(), mask=(out/"mask.png").string();
+    savePng({3,1,{10,20,30,40, 50,60,70,80, 90,100,110,120}},rgb);
+    savePng({2,1,{0,0,0,255, 200,0,0,255}},mask);
+    std::array<MaskChannel,4> slots{{{rgb,2},{mask},{rgb,3,0,true},{"",0,231}}};
+    savePng(packChannels(slots),out/"packed.png");
+    auto packed=readImage((out/"packed.png").string());
+    const Picture expected{30,0,215,231, 70,100,175,231, 110,200,135,231};
+    CHECK(packed.width==3 && packed.height==1 && packed.pixels==expected);
     auto l=sample();
     auto mesh=readModel("@box");
     auto pose=l.matrices()[0];
@@ -55,6 +65,7 @@ int main(int argc, char** argv) {
         Lighting light(argv[2]);
         Camera camera{.eye={2.9f,2.4f,-3.6f},.target={0,.9f,0},.fov=41};
         Picture before;
+        unsigned baseDraws=0;
         for(int pass=0;pass<4;pass++){
             bool on=pass==1 || pass==2;
             auto stage=on?loaded:sample();
@@ -93,6 +104,8 @@ int main(int argc, char** argv) {
                 auto st=bgfx::getStats();
                 gpu.push_back(1000.*(st->gpuTimeEnd-st->gpuTimeBegin)/st->gpuTimerFreq);
             }
+            if(!on) baseDraws=stats.draws;
+            else CHECK(stats.draws==baseDraws+1);
             for(auto p:{&gpu,&cpu,&whole}) std::ranges::sort(*p);
             print(argv[1],on?"After":"Before","gpu",gpu[150],"cpu",cpu[150],"frame",whole[150],"p95",whole[285],"draws",stats.draws);
         }

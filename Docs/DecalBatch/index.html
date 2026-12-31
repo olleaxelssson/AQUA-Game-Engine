@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AQUA | Edge decals</title>
+<style>
+*{box-sizing:border-box}body{max-width:1120px;padding:24px;margin:2vw auto;background:#101719;color:#ecf0e9;font:16px/1.5 system-ui}header{font-weight:600;letter-spacing:3px;font-size:12px;color:#88d6cb}h1{font-size:clamp(34px,5vw,56px);letter-spacing:-.05em;line-height:1;margin:20px 0}p{color:#c0d0d1}figure{position:relative;aspect-ratio:16/9;overflow:hidden;border-radius:12px;cursor:ew-resize;margin:25px 0 0;touch-action:pan-y}img{position:absolute;width:100%;height:100%;pointer-events:none}img+img{clip-path:inset(0 0 0 var(--at,50%))}i{position:absolute;left:var(--at,50%);width:2px;height:100%;background:#fff}b{position:absolute;top:14px;left:14px;padding:6px 12px;border-radius:6px;background:#0e1618dc;font-size:13px}b+b{left:auto;right:14px}input{width:100%;margin:16px 0;accent-color:#88d6cb}a{color:#88d6cb}
+</style>
+<header>AQUA &nbsp; / &nbsp; MATERIALS</header>
+<h1>12 strips in one draw</h1>
+<p>Drag to compare the same wear on both sides. Of 921,600 pixels, 40 changed by at most two channel levels.</p>
+<figure><img src="Before.png" alt="Twelve separate draws"><img src="After.png" alt="Wear wrapping around the cabinet edges"><i></i><b>Before · 19 total draws</b><b>After · 8 total draws</b></figure>
+<input type="range" aria-label="Compare edge wear" value="50">
+<style>table{width:100%;text-align:right;font-variant-numeric:tabular-nums}td,th{padding:9px;border-bottom:1px solid #354449}td:first-child,th:first-child{text-align:left}</style>
+<table><tr><th>Direct3D 11</th><th>Before</th><th>After</th><th>Change</th></tr><tr><td>GPU</td><td>0.7316 ms</td><td>0.7262 ms</td><td>-0.7%</td></tr><tr><td>CPU render submission</td><td>0.1015 ms</td><td>0.0635 ms</td><td>-37.4%</td></tr><tr><td>Frame</td><td>0.7363 ms</td><td>0.7260 ms</td><td>-1.4%</td></tr><tr><td>Frame p95</td><td>1.0471 ms</td><td>0.9282 ms</td><td>-11.3%</td></tr></table>
+<p>RTX 3050 OEM · 1280 × 720 · Mean of four 300-frame pass medians per version, or pass percentiles for p95. CPU and GPU overlap. Small timing differences can reflect run variation.</p>
+<a href="runs.txt">Raw runs</a> &nbsp; <a href="Before.png">Before</a> &nbsp; <a href="After.png">After</a> &nbsp; <a href="README.md">Studio guide</a>
+<script>
+const fig=document.querySelector('figure'),slider=document.querySelector('input');
+slider.oninput=()=>fig.style.setProperty('--at',slider.value+'%');
+function drag(e){slider.value=100*(e.clientX-fig.getBoundingClientRect().left)/fig.clientWidth;slider.oninput()}
+fig.onpointerdown=e=>{fig.setPointerCapture(e.pointerId);drag(e)};
+fig.onpointermove=e=>{if(fig.hasPointerCapture(e.pointerId))drag(e)};
+</script></html>
