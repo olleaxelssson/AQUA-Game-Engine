@@ -1,0 +1,102 @@
+[Window][Scene]
+Pos=0,34
+Size=204,1314
+Collapsed=0
+DockId=0x00000001,0
+LastUsed=20261228
+
+[Window][Inspector]
+Pos=2316,34
+Size=244,1314
+Collapsed=0
+DockId=0x00000004,0
+LastUsed=20261228
+
+[Window][Content]
+Pos=204,1140
+Size=1056,208
+Collapsed=0
+DockId=0x00000007,0
+LastUsed=20261228
+
+[Window][Console]
+Pos=1260,1140
+Size=1056,208
+Collapsed=0
+DockId=0x00000008,0
+LastUsed=20261228
+
+[Window][Toolbar]
+Pos=204,34
+Size=2112,53
+Collapsed=0
+DockId=0x00000009
+LastUsed=20261228
+
+[Window][WindowOverViewport_11111111]
+Pos=0,34
+Size=2560,1314
+Collapsed=0
+LastUsed=20261228
+
+[Window][Debug##Default]
+Pos=60,60
+Size=400,400
+Collapsed=0
+LastUsed=20261228
+
+[Window][Mission]
+Pos=1153,615
+Size=254,138
+Collapsed=0
+LastUsed=20261228
+
+[Window][Performance]
+Pos=659,43
+Size=621,651
+Collapsed=0
+LastUsed=20261228
+
+[Window][Command line]
+Pos=0,751
+Size=149,595
+Collapsed=0
+LastUsed=20261222
+
+[Window][New project]
+Pos=960,497
+Size=640,375
+Collapsed=0
+LastUsed=20261223
+
+[Window][Unsaved changes]
+Pos=1080,628
+Size=400,113
+Collapsed=0
+LastUsed=20261223
+
+[Window][Terrain]
+Pos=1939,43
+Size=621,1300
+Collapsed=0
+LastUsed=20261223
+
+[Window][Recover autosave]
+Pos=747,479
+Size=400,133
+Collapsed=0
+LastUsed=20261228
+
+[Docking][Data]
+DockSpace         ID=0x1556398A Window=0x1BBC0F80 Pos=0,34 Size=2560,1314 Split=X
+  DockNode        ID=0x00000001 Parent=0x1556398A SizeRef=204,1300 Selected=0xE601B12F
+  DockNode        ID=0x00000002 Parent=0x1556398A SizeRef=2356,1300 Split=X
+    DockNode      ID=0x00000003 Parent=0x00000002 SizeRef=2112,1300 Split=Y
+      DockNode    ID=0x00000005 Parent=0x00000003 SizeRef=2112,1092 Split=Y
+        DockNode  ID=0x00000009 Parent=0x00000005 SizeRef=2112,53 NoTabBar=1 Selected=0x0C01D6D5
+        DockNode  ID=0x0000000A Parent=0x00000005 SizeRef=2112,983 CentralNode=1
+      DockNode    ID=0x00000006 Parent=0x00000003 SizeRef=2112,208 Split=X
+        DockNode  ID=0x00000007 Parent=0x00000006 SizeRef=1056,208 Selected=0xE24ED91D
+        DockNode  ID=0x00000008 Parent=0x00000006 SizeRef=1056,208 Selected=0xEA83D666
+    DockNode      ID=0x00000004 Parent=0x00000002 SizeRef=244,1300 Selected=0x36DC96AB
+
