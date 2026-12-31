@@ -1,6 +1,7 @@
 // The parts of the engine that need no graphics card. Arguments: the assets, then the names of the tests to run. None: all of them.
 #include "check.hpp"
 #include "coast.hpp"
+#include "spectrum.hpp"
 #include <engine/surface.hpp>
 #include <engine/course.hpp>
 #include "occlusion.hpp"
@@ -2383,6 +2384,18 @@ static void rings() { // One push: how fast the ring goes, a wall, rest at last,
     CHECK(spent < .5)
 }
 static void waterAnswers() { // A box falls into a lake 3 m from a cork. A wall, a bank of land and settings of 0 hold the rings back.
+    auto& sea=coast::ocean(4.0);
+    float mean=0, power=0;
+    for(const auto& pixel:sea.map){
+        mean+=pixel.height;
+        power+=pixel.height*pixel.height;
+        CHECK(std::isfinite(pixel.dx) && std::isfinite(pixel.dz))
+    }
+    CHECK(std::abs(mean)<.01f && power>1)
+    CHECK(std::abs(sea.at(-2,1)-sea.at(46,49))<.0001f)
+    const float earlier=sea.at(3,8);
+    CHECK(std::abs(coast::ocean(5.0).at(3,8)-earlier)>.0001f)
+    CHECK(coast::ocean(4.0).at(3,8)==earlier)
     coast::Field beach;
     CHECK(beach.advance(3,14,15,1.15f,19,1))
     CHECK(!beach.advance(3,14,15,1.15f,19,1))

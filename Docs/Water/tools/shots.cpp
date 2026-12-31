@@ -31,6 +31,8 @@ int main(int argc, char** argv) {
         for(auto name : {"River","Lake","Ocean"})
             all.push_back({name,name,{.eye={0,1.65f,-4},.target={0,.12f,6},.fov=62,.farPlane=900},dry});
         all.push_back({"Beach","Ocean",{.eye={18,3,14},.target={9,0,24},.fov=62,.farPlane=900},dry});
+        all.push_back({"Cove","Cove",{.eye={19,8,8},.target={8,0,22},.fov=62,.farPlane=900},dry});
+        all.push_back({"Lip","Ocean",{.eye={10,1.35f,8},.target={8,.9f,18},.fov=58,.farPlane=900},dry});
         for (auto& v : all)
             for (char set : sets) {
                 if (only != "all" && ("," + only + ",").find("," + v.name + ",") == std::string::npos)
@@ -59,7 +61,7 @@ int main(int argc, char** argv) {
                 };
                 light.cut();
                 // Give a still frame four seconds of actual wetting and foam history.
-                if (mode == "shots" && v.level == "Ocean") {
+                if (mode == "shots" && (v.level == "Ocean" || v.level=="Cove")) {
                     for(int i=0;i<120;i++){
                         air.seconds=1+i/30.;
                         frame(v.cam); bgfx::frame();

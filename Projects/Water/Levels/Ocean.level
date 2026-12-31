@@ -216,7 +216,7 @@ LEVEL9 214 -.42 .55 .8 5 60 1 0 1.1 .18 .32 .62 .62 .7 .76 .12 .1 .07 ""
 ASSETS 0
 LOOK 1 .04 1.2 1 1 .6 1.2 .008 0 14 0
 COMPONENTS 4
-19 Water 11 detail 1 height 1.15 length 19 speed 1 clear 6 foam .85 rings 1 splash 1 surf 1 beach_x 14 beach_z 15
+19 Water 15 detail 1 height 1.15 length 19 speed 1 clear 6 foam .85 rings 1 splash 1 surf 1 beach_x 14 beach_z 15 spectrum .85 detect 1 curl 1 spray .85
 19 WaterVolumeComponent 0
 20 BoatHullComponent 2 speed 10 power 25
 20 MountRiderComponent 3 reach 5 up .26 distance 6

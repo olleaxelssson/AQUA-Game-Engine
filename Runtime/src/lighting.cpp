@@ -1,5 +1,5 @@
 #include "bend.hpp"
-#include "coast.hpp"
+#include "breakers.hpp"
 #include <engine/cover.hpp>
 #include "internal.hpp"
 #include "pictures.hpp"
@@ -3435,12 +3435,23 @@ struct Lighting::Data : Kept {
     coast::Field beach;
     bgfx::TextureHandle surfMap = BGFX_INVALID_HANDLE;
     float surfStrength = 0;
-    void updateBeach(const Level& level) {
+    coast::Breakers lips;
+    bgfx::TextureHandle oceanMap = BGFX_INVALID_HANDLE;
+    double fftTime = -1;
+    size_t shoreObject = SIZE_MAX;
+    void updateBeach(const Level& level,std::span<const Matrix> poses) {
         const auto* water = sea ? findComponent(level.objects[sea->object],"Water") : nullptr;
         surfStrength = water ? valueOf(*water,"surf",0) : 0;
         if (surfStrength <= 0) { beach.last = -1; return; }
         const Waves train(*water);
+        const bool detect = valueOf(*water,"detect",0)>0;
+        if(!detect) beach.depths.clear();
+        else if(beach.depths.empty() || shoreObject!=sea->object || beach.x!=train.beachX || beach.z!=train.beachZ || beach.last<0){
+            beach.depths=coast::depths(level,poses,train.beachX,train.beachZ,sea->place.m[13]);
+            shoreObject=sea->object;
+        }
         if (!beach.advance(air.seconds,train.beachX,train.beachZ,train.height,train.length,train.speed)) return;
+        lips.generate(beach,sea->place.m[13],valueOf(*water,"curl",0),valueOf(*water,"spray",0));
         constexpr auto w = coast::Field::width, h = coast::Field::rows;
         if (!bgfx::isValid(surfMap))
             surfMap = bgfx::createTexture2D(w,h,false,1,bgfx::TextureFormat::RGBA32F,BGFX_SAMPLER_UVW_CLAMP);
@@ -3659,6 +3670,7 @@ struct Lighting::Data : Kept {
             bgfx::destroy(lampShadow);
         if (bgfx::isValid(paneMap))
             bgfx::destroy(paneMap);
+        if (bgfx::isValid(oceanMap)) bgfx::destroy(oceanMap);
         if (bgfx::isValid(surfMap)) bgfx::destroy(surfMap);
         if (bgfx::isValid(tracks))
             bgfx::destroy(tracks);
@@ -3708,6 +3720,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     d.extra["particles"] = program(root, "particles");
     d.extra["cloud"] = program(root, "particles", "cloud");
     d.extra["sprite"] = program(root, "sprite");
+    d.extra["breaker"] = program(root,"breaker");
     d.extra["water"] = program(root, "water");
     d.extra["river"] = program(root, "river");
     d.extra["decal"] = program(root, "decal");
@@ -3820,7 +3833,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     for (auto key : {"u_lightPos", "u_lightDir", "u_lightColor", "u_lightCone"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4, 16);
     for (auto key : {"u_tintMetal", "u_eyeRough", "u_sunPower", "u_clouds", "u_flat", "u_lightCount", "u_cascade", "u_camForward", "u_shadowInfo", "u_emissive",
-                     "u_coast", "u_rings", "u_bend", "u_maps", "u_open", "u_openWay", "u_post", "u_texel", "u_depthProj", "u_ssao", "u_contact", "u_env", "u_fog", "u_fogStart", "u_ground", "u_grass", "u_impostor", "u_atlas", "u_upper", "u_frame", "u_sunColor", "u_drop", "u_fall", "u_tracks", "u_grade", "u_gradeTint", "u_sway", "u_water", "u_waterMore", "u_waves", "u_flow", "u_decal", "u_decalWay", "u_shafts", "u_dof", "u_adapt", "u_rooms", "u_steady", "u_mirror", "u_mist", "u_glass", "u_film", "u_screen", "u_ink", "u_steps", "u_sky", "u_cut", "u_fur"})
+                     "u_spectrum", "u_coast", "u_rings", "u_bend", "u_maps", "u_open", "u_openWay", "u_post", "u_texel", "u_depthProj", "u_ssao", "u_contact", "u_env", "u_fog", "u_fogStart", "u_ground", "u_grass", "u_impostor", "u_atlas", "u_upper", "u_frame", "u_sunColor", "u_drop", "u_fall", "u_tracks", "u_grade", "u_gradeTint", "u_sway", "u_water", "u_waterMore", "u_waves", "u_flow", "u_decal", "u_decalWay", "u_shafts", "u_dof", "u_adapt", "u_rooms", "u_steady", "u_mirror", "u_mist", "u_glass", "u_film", "u_screen", "u_ink", "u_steps", "u_sky", "u_cut", "u_fur"})
         d.uniform[key] = bgfx::createUniform(key, bgfx::UniformType::Vec4);
     auto flags = BGFX_TEXTURE_RT | BGFX_SAMPLER_MIN_POINT | BGFX_SAMPLER_MAG_POINT | BGFX_SAMPLER_U_CLAMP |
                  BGFX_SAMPLER_V_CLAMP;
@@ -4434,6 +4447,7 @@ std::vector<MemoryUse> Lighting::memory() const {
 std::map<std::string, std::string> Lighting::failures() const { return data->failed; }
 void Lighting::prepare(const Level& level, Jobs& jobs) {
     data->invalidate();
+    data->beach.last=-1;
     ENGINE_PROFILE("Prepare assets");
     request(level, jobs);
     for (auto& [key, job] : data->meshJobs)
@@ -5086,7 +5100,7 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
         vec4("u_rooms", linear ? float(d.roomsIn.size()) : 0.f, d.roomSlices, 0, 0);
         bgfx::setUniform(u.at("u_roomLow"), d.roomLow, mostRooms + 1), bgfx::setUniform(u.at("u_roomHigh"), d.roomHigh, mostRooms + 1), bgfx::setUniform(u.at("u_roomGrid"), d.roomGrid, mostRooms + 1);
         bgfx::setTexture(14, u.at("s_tracks"), d.air.tracks ? d.tracks : d.surfStrength > 0 ? d.surfMap : d.images.at(""));
-        vec4("u_coast",d.beach.x,d.beach.z,d.surfStrength,d.air.tracks ? 0.f : d.surfStrength);
+        vec4("u_coast",d.beach.x,d.beach.z,d.surfStrength,d.air.tracks ? 0.f : d.beach.depths.empty() ? d.surfStrength : -d.surfStrength);
         vec4("u_tracks", d.air.tracks ? d.air.tracks->middleX() : 0, d.air.tracks ? d.air.tracks->middleZ() : 0, d.air.tracks ? 1.f : 0.f, !d.tinted ? 0.f : d.lampPanes ? 2.f : 1.f);
         bgfx::setTexture(10, u.at("s_panes"), d.tinted ? bgfx::getTexture(d.paneMap) : d.images.at(""));
         vec4("u_env", level.ambient, d.roof >= 0 ? std::clamp(d.air.wet, 0.f, 1.f) : 0.f, d.roof >= 0 ? std::clamp(d.air.white, 0.f, 1.f) : 0.f, d.exact ? 1.f : 0.f);
@@ -5228,6 +5242,19 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
                             order.push_back(z * (cells + 1) + x + k);
                 d.waveOrder = Data::Indices::make(order, size_t(cells + 1) * (cells + 1));
             }
+            if(waves.spectrum>0){
+                constexpr int n=coast::Spectrum::n;
+                if(!bgfx::isValid(d.oceanMap))
+                    d.oceanMap=bgfx::createTexture2D(n,n,false,1,bgfx::TextureFormat::RGBA32F);
+                const double time=d.air.seconds*waves.speed;
+                if(d.fftTime!=time){
+                    const auto& fft=coast::ocean(time);
+                    bgfx::updateTexture2D(d.oceanMap,0,0,0,0,n,n,bgfx::copy(fft.map.data(),sizeof(fft.map)));
+                    d.fftTime=time;
+                }
+            }
+            vec4("u_spectrum",waves.spectrum*waves.height,0,0,0);
+            bgfx::setTexture(4,u.at("s_occlusion"),waves.spectrum>0?d.oceanMap:d.images.at(""));
             const bool breaks = d.sea && d.sea->object == i && d.surfStrength > 0;
             vec4("u_coast",d.beach.x,d.beach.z,breaks ? d.surfStrength : 0.f,0.f);
             bgfx::setTexture(3,u.at("s_surface"),breaks ? d.surfMap : d.images.at(""),BGFX_SAMPLER_UVW_CLAMP);
@@ -5240,6 +5267,23 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS);
             bgfx::submit(color, d.extra.at("water"));
             stats.draws++, stats.objects++, stats.triangles += Data::waveCells * Data::waveCells * 2;
+            if(breaks){
+                auto submitLip=[&](const std::vector<LitVertex>& mesh,bool spray){
+                    const auto count=uint32_t(mesh.size());
+                    if(!count || bgfx::getAvailTransientVertexBuffer(count,d.layout)<count) return;
+                    bgfx::TransientVertexBuffer buffer;
+                    bgfx::allocTransientVertexBuffer(&buffer,count,d.layout);
+                    std::memcpy(buffer.data,mesh.data(),mesh.size()*sizeof(LitVertex));
+                    bgfx::setVertexBuffer(0,&buffer);
+                    vec4("u_eyeRough",cam.eye.x,cam.eye.y,cam.eye.z,0);
+                    vec4("u_spectrum",spray?1.f:0.f,float(std::fmod(d.air.seconds,4096.)),level.sunlight,level.ambient);
+                    bgfx::setState(BGFX_STATE_WRITE_RGB|BGFX_STATE_DEPTH_TEST_LEQUAL|BGFX_STATE_BLEND_ALPHA);
+                    bgfx::submit(color,d.extra.at("breaker"));
+                    stats.draws++; stats.triangles+=count/3;
+                };
+                submitLip(d.lips.sheet,false);
+                submitLip(d.lips.mist,true);
+            }
         }
         if (ao != UINT16_MAX) {
             vec4("u_tintMetal", level.sunColor.r * level.sunlight, level.sunColor.g * level.sunlight, level.sunColor.b * level.sunlight, 0);
@@ -5814,7 +5858,7 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
     lens(waterProj.m, cam, float(w) / std::max(1, int(h)), waterDepth);
     bx::mtxMul(waterClip.m, waterView.m, waterProj.m);
     data->findSea(level, poses, waterClip, waterDepth);
-    data->updateBeach(level);
+    data->updateBeach(level,poses);
     if (data->sea && levels.reflections > 1 && cam.ortho <= 0 && !data->plain && data->show == View::Shaded)
         first = mirrorWater(level, poses, cam, w, h, settings, first).value_or(first);
     struct Sampling {

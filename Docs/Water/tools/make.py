@@ -44,7 +44,7 @@ for scene in ['River','Lake','Ocean']:
   a=obj(scene,0,-5,300,1000,10,1000,'.03 .21 .27' if sea else '.08 .18 .14',rough=.075)
   comps.append(f'{a} Water 8 detail 1 height {1.15 if sea else .07} length {19 if sea else 5} speed 1 clear {6 if sea else 3} foam .85 rings 1 splash 1')
  if not river:
-  if sea: comps[-1]=comps[-1].replace('Water 8','Water 11')+' surf 1 beach_x 14 beach_z 15'
+  if sea: comps[-1]=comps[-1].replace('Water 8','Water 15')+' surf 1 beach_x 14 beach_z 15 spectrum .85 detect 1 curl 1 spray .85'
   rows[a]=rows[a].replace(' 0 1 .6 .2 1 1 -1',' 1 1 .6 .2 1 0 -1')[:-1]+'1'
   comps.append(f'{a} WaterVolumeComponent 0')
   b=obj('Skiff',-2.6,.18,-4,1.58,.48,3.8,wood,body=2)
@@ -106,3 +106,23 @@ for i,depth in enumerate([.1,.5,1,2,5]):
 obj('Red pole',2,-.25,4,.2,3,.2,'.8 .02 .01',body=1)
 head=head.replace('LEVEL9 '+head.split()[1]+' ',f'LEVEL9 {len(rows)} ')
 (levels/'Depth steps.level').write_text('\n'.join([head]+rows+['ASSETS 0','COMPONENTS 1']+comps)+'\n')
+# Curved sand spit and an island. Geometry determines wet cells and the breaking band.
+rows=[]; comps=[]; surfaces=[]
+sea=True
+obj('Player start',20,1.7,14,1,1,1,'1 1 1','')
+obj('Sandbars',0,0,15,1,1,1,'1 1 1','@terrain',body=1)
+a=obj('Cove',0,-5,300,1000,10,1000,'.03 .21 .27',body=1,rough=.075)
+rows[a]=rows[a].replace(' 1 1 .6 .2 1 1 -1',' 1 1 .6 .2 1 0 -1')[:-1]+'1'
+comps=[f'{a} Water 15 detail 1 height 1.15 length 19 speed 1 clear 6 foam .85 rings 1 splash 1 surf 1 beach_x 14 beach_z 15 spectrum .85 detect 1 curl 1 spray .85',f'{a} WaterVolumeComponent 0']
+def elevation(x,z):
+ line=12+3.1*math.sin(z*.32)+1.4*math.cos(z*.59)
+ beach=(x-line)*.14
+ island=1.28-.31*math.hypot((x-3)*1.25,z-24)
+ return max(-4,beach,island)+.05*math.sin(1.7*z+.7*x)
+for j in range(24):
+ x=r(1,5);z=r(21,27);size=r(.12,.48)
+ obj('Rock',x,elevation(x,z)-.15,z,size,size,size,'1 1 1','stone')
+height=[' '.join(f'{elevation(i-64,j-49):.4f}' for i in range(129)) for j in range(129)]
+layers='1 128 128'+(' 1 1 1 "../Assets/coast_sand_03Diffuse.jpg" 3'*4)
+head=head.replace('LEVEL9 '+head.split()[1]+' ',f'LEVEL9 {len(rows)} ')
+(levels/'Cove.level').write_text('\n'.join([head]+rows+['ASSETS 0','COMPONENTS 2']+comps+['TERRAIN 1',layers]+height+['0 0 0 '*129]*129+['MIRRORS 1','CONTACT .6'])+'\n')

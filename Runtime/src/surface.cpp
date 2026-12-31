@@ -1,5 +1,6 @@
 #include "internal.hpp"
 #include "coast.hpp"
+#include "spectrum.hpp"
 #include <engine/flat.hpp>
 #include <engine/math.hpp>
 #include <engine/handshape.hpp>
@@ -18,7 +19,7 @@ Vec3 through(Vec3 p, const Matrix& m) {
     return {v.x, v.y, v.z};
 }
 } // namespace
-Waves::Waves(const Component& c) : height(valueOf(c, "height", .25f)), length(std::max(.1f, valueOf(c, "length", 9))), speed(valueOf(c, "speed", 1)), chop(valueOf(c, "detail", 0) * std::min(1.f, height * 2)), surf(valueOf(c,"surf",0)), beachX(valueOf(c,"beach_x",0)), beachZ(valueOf(c,"beach_z",0)) {}
+Waves::Waves(const Component& c) : height(valueOf(c, "height", .25f)), length(std::max(.1f, valueOf(c, "length", 9))), speed(valueOf(c, "speed", 1)), chop(valueOf(c, "detail", 0) * std::min(1.f, height * 2)), surf(valueOf(c,"surf",0)), beachX(valueOf(c,"beach_x",0)), beachZ(valueOf(c,"beach_z",0)), spectrum(valueOf(c,"spectrum",0)) {}
 std::array<float, 4> Waves::phases(double seconds) const {
     std::array<float, 4> out;
     for (int i = 0; i < 4; i++) // Longer waves are faster, as on deep water.
@@ -33,9 +34,9 @@ float Waves::at(float x, float z, double seconds) const {
     // Sharpen crests and compensate for the mean square of the four sinusoids.
     const float q = sum / std::max(height, .001f);
     const float open = sum + chop * height * .32f * (q * q - .1741f);
-    if (surf <= 0) return open;
     const float d = beachX-x, mix = surf*coast::blend(d,z-beachZ);
-    return mix > 0 ? std::lerp(open, coast::Train(height,length,seconds*speed).at(d,z).height,mix) : open;
+    const float base = mix > 0 ? std::lerp(open, coast::Train(height,length,seconds*speed).at(d,z).height,mix) : open;
+    return spectrum > 0 ? base + coast::ocean(seconds*speed).at(x,z)*height*spectrum*(1-.72f*mix) : base;
 }
 static int slotOf(int cell) { return ((cell % Ripples::cells) + Ripples::cells) % Ripples::cells; }
 Ripples::Ripples(size_t object, Vec3 middle)
@@ -1426,6 +1427,10 @@ std::vector<ComponentType> surfaceTypes() {
           {"speed", 1, 0, 10, false, "1: as real water"},
           {"clear", 5, .05f, 1000, false, "Meters that one can see into it"},
           {"detail", 0, 0, 1, false, "Depth color, small waves and crest foam. 0 keeps the original shading"},
+          {"spectrum",0,0,1,false,"Strength of the periodic FFT wind sea"},
+          {"detect",0,0,1,true,"Detect banks from terrain and fixed boxes inside the surf strip"},
+          {"curl",0,0,1,false,"Size of the overturning lip at breaking crests"},
+          {"spray",0,0,1,false,"Density of airborne spray at breaking crests"},
           {"surf", 0, 0, 1, false, "Breaking waves on a beach that rises 1 in 8 toward positive X"},
           {"beach_x", 0, -100000, 100000, false, "World X at the still shoreline in meters"},
           {"beach_z", 0, -100000, 100000, false, "Center Z of the 64 meter surf strip"},

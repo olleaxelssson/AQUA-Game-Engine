@@ -52,6 +52,7 @@ struct Field {
     static constexpr int width=192, rows=256;
     static constexpr float step=.25f;
     std::vector<Pixel> pixels;
+    std::vector<float> depths;
     double last=-1;
     float x=0,z=0;
     bool advance(double now,float shoreX,float centerZ,float height,float length,float speed) {
@@ -82,12 +83,18 @@ struct Field {
                     const float next=sn[n]*dc[n]+cs[n]*ds[n];
                     cs[n]=cs[n]*dc[n]-sn[n]*ds[n]; sn[n]=next;
                 }
-                const auto a=waves.shape(d,wave);
-                const float depth=a.height+d*.125f;
+                auto a=waves.shape(d,wave);
+                const float bed=depths.empty()?d*.125f:depths[j*width+i];
+                if(!depths.empty()){
+                    // Use the detected bed to place breakers, retaining the gameplay height.
+                    const float near=ramp(1.7f,.65f,bed)*ramp(-.18f,.28f,bed);
+                    a.breaking=near*ramp(.22f,.72f,wave)*ramp(.04f,.6f,height);
+                }
+                const float depth=a.height+bed;
                 const float back=std::max(0.f,i-dt*speed*(1.2f+1.6f*a.breaking)/step);
                 const int b=int(back);
                 const float old=std::lerp(row[b].foam,row[std::min(b+1,width-1)].foam,back-b);
-                const float edge=ramp(.36f,.02f,depth)*ramp(5,0,d)*ramp(.02f,.3f,height);
+                const float edge=ramp(.36f,.02f,depth)*ramp(.625f,0,bed)*ramp(.02f,.3f,height);
                 const float foam=std::max(old*fade,std::max(a.breaking,edge*.8f))*ramp(-.08f,.015f,depth);
                 row[i]={a.height,foam,std::max(row[i].wet*dry,ramp(-.025f,.02f,depth)),a.breaking};
             }

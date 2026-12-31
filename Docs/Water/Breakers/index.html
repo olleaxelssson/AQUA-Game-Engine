@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AQUA · Ocean trials</title>
+<style>
+body{background:#101d24;color:#eef6fa;font:16px/1.5 system-ui;margin:4vw auto;max-width:1130px;padding:0 3vw}h1{font-size:clamp(28px,5vw,58px);letter-spacing:-.04em;margin:8px 0}small,a{color:#89dbcd}input{font:inherit;accent-color:#72e1cc}figure{position:relative;margin:12px 0}img,video{width:100%;display:block}figure :nth-child(2){position:absolute;inset:0;clip-path:inset(0 0 0 var(--x,50%))}figure:after{content:"";position:absolute;inset:0 auto 0 var(--x,50%);border-left:2px solid white}input{width:100%}section{margin:40px 0}header{display:flex;align-items:baseline;justify-content:space-between}video{margin:15px 0 40px}summary{cursor:pointer;color:#89dbcd}
+</style>
+<small>AQUA ENGINE &nbsp; / &nbsp; COASTAL WATER</small><h1>Cove and open ocean</h1>
+<p>Drag the divider. Left shows the previous surf model. Right adds the FFT ocean, detected banks, curling lips and spray. Play a clip to see both in motion.</p>
+<section><h2>Performance</h2><p>RTX 3050 OEM · 1080p D3D11 · Before → after in milliseconds</p><div style="overflow:auto"><table style="width:100%;text-align:left;white-space:nowrap;border-spacing:12px"><tr><td>Camera</td><td>GPU median</td><td>CPU submission</td><td>Frame median</td><td>Frame p95</td><td>Frame change</td></tr><tr><td>Beach</td><td>3.87 → 4.03</td><td>1.50 → 2.01</td><td>3.98 → 4.26</td><td>5.34 → 5.50</td><td>+0.28</td></tr><tr><td>Cove</td><td>4.29 → 4.36</td><td>1.49 → 1.89</td><td>4.45 → 4.57</td><td>5.47 → 5.57</td><td>+0.12</td></tr><tr><td>Crest</td><td>3.57 → 4.08</td><td>1.64 → 2.11</td><td>3.72 → 4.26</td><td>4.97 → 5.78</td><td>+0.54</td></tr><tr><td>Jetty</td><td>3.81 → 4.34</td><td>1.58 → 2.15</td><td>3.99 → 4.52</td><td>5.25 → 6.01</td><td>+0.53</td></tr></table></div><a href="README.md">Setup, limits and raw trials</a></section><main></main>
+<script>
+for(const scene of ['Cove','Beach','Lip','Ocean']){
+ const el=document.createElement('section')
+ el.innerHTML='<header><h2>'+scene+'</h2><a href="'+scene+'.png">Full pair ↗</a></header><figure><img alt="Previous" src="'+scene+'-P.png"><img alt="New breakers" src="'+scene+'-N.png"></figure><input aria-label="'+scene+' divider" type="range" min="0" max="100" value="50"><details open><summary>Watch both passes</summary><video muted controls loop playsinline src="'+scene+'.mp4"></video></details>'
+ el.querySelector('input').oninput=e=>el.style.setProperty('--x',e.target.value+'%')
+ document.querySelector('main').append(el)
+}
+</script></html>

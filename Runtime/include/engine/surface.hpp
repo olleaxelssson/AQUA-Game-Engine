@@ -9,7 +9,7 @@
 namespace engine {
 // The waves of a Water component. water.sh has the same sum.
 struct Waves {
-    float height, length, speed, chop, surf, beachX, beachZ;
+    float height, length, speed, chop, surf, beachX, beachZ, spectrum;
     explicit Waves(const Component& water);
     std::array<float, 4> phases(double seconds) const;
     float at(float x, float z, double seconds) const; // Over the surface at rest.

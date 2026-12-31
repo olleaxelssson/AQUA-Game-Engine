@@ -91,6 +91,7 @@ SAMPLER2D(s_visible,8); // The depth that the prepass wrote.
 #ifdef WATER
 #define OVER 1
 #include "water.sh"
+uniform vec4 u_spectrum;
 #endif
 #ifdef DECAL
 #define OVER 1
@@ -616,6 +617,13 @@ void main(){
         vec2 slope=vec2(sx,sz)*2.0-ringSlope(world.xz)+n.xz*0.32;
         n=normalize(mix(n,normalize(vec3(slope.x,1.0,slope.y)),surf));
     }
+    float cap=0.0;
+    if(u_spectrum.x>0.0){
+        vec4 spectrum=texture2DLod(s_occlusion,world.xz/48.0+0.0078125,0.0);
+        float amplitude=u_spectrum.x*(1.0-0.72*surf)*(1.0-smoothstep(85.0,260.0,away));
+        n=normalize(n-vec3(spectrum.g,0.0,spectrum.b)*amplitude);
+        cap=smoothstep(0.28,0.64,spectrum.a*amplitude);
+    }
     bool under=u_eyeRough.y<world.y;
 #endif
     float mine=ahead(gl_FragCoord.z),deep=ahead(seen)-mine;
@@ -650,6 +658,7 @@ void main(){
 #else
         float ridge=dot(waveHeight(),sin(wavePhase(world.xz)))/max(0.001,u_water.x);
         float white=smoothstep(0.38,0.78,ridge+0.34*(bubbles-0.5))*smoothstep(0.16,0.9,u_water.x);
+        white=max(white,cap*bubbles);
         contact*=saturate(u_water.x*2.0+length(flow));
         if(surf>0.0){
             // Stretch the foam down the moving front and leave small holes as it drains.
@@ -878,10 +887,14 @@ void main(){
 #endif
 #if !defined(WETGROUND) && !defined(OVER) && !defined(IMPOSTOR)
     // Recently covered sand stays darker as the water draws back.
-    if(u_coast.w>0.0 && u_sunColor.w>0.0){
+    #ifdef GROUND
+    if(abs(u_coast.w)>0.0 && (u_sunColor.w>0.0 || u_coast.w<0.0)){
+#else
+    if(abs(u_coast.w)>0.0 && u_sunColor.w>0.0){
+#endif
         vec2 uvBeach=beachUV(world.xz);
         float bed=(world.x-u_coast.x)*0.125+u_sea[0].x;
-        float band=1.0-smoothstep(0.08,0.3,abs(world.y-bed));
+        float band=u_coast.w<0.0 ? 1.0-smoothstep(1.2,1.6,abs(world.y-u_sea[0].x)) : 1.0-smoothstep(0.08,0.3,abs(world.y-bed));
         float wetSand=texture2DLod(s_tracks,uvBeach,0.0).b*surfWeight(world.xz)*band;
         wetSand*=smoothstep(-0.15,0.1,world.y-u_sea[0].x)*(1.0-smoothstep(0.91,1.0,uvBeach.x));
         base*=1.0-0.58*wetSand;

@@ -3,6 +3,11 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2026-12-31 (205) - Spectral wind sea and breaking crests
+
+- [Wave comparisons](Water/Breakers/README.md) include a new Cove terrain, four paired clips and two 1080p trials per setting. The new options add 0.12 to 0.54 ms to average median frame time on the RTX 3050 OEM.
+- The waterAnswers test, six Studio play checks and Ocean exports on D3D11, D3D12, Vulkan and OpenGL passed. The active surf strip supports terrain and fixed boxes. Curl and spray are visual. The FFT uses one periodic tile.
+
 ## 2026-12-31 (204) — Breaking waves, persistent foam and drying sand
 
 - [Surf trials](Water/Surf/README.md) includes paired images and movies, raw timings and settings for the 1-in-8 beach. New entry levels are Beach and Depth steps. The Water component accepts surf, beach_x and beach_z.
