@@ -1657,6 +1657,7 @@ std::vector<ComponentType> surfaceTypes() {
          {{"opacity", 1, 0, 1, false, "1: it covers what is under it"},
           {"edge", 0, 0, 1, true, "Edge wraps around a crease along the red axis. Center the box on the seam. The smaller cross section sets the width", "Flat\0Edge\0"},
           {"feather", .45f, .01f, 1, false, "Fraction of the edge strip that fades into the surface"},
+          {"fractured", 0, 0, 1, true, "Allow stone detail on recessed faces of displaced edges"},
           {"spall", 0, 0, 1, true, "Fractured stone and concrete with exposed aggregate"},
           {"damage", .5f, 0, 1, false, "Coverage of chipped paint. Zero keeps the edge clean"},
           {"rounding", 0, 0, 1, false, "Virtual bevel radius as a fraction of strip width"},

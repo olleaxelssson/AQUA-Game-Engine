@@ -5226,7 +5226,8 @@ Stats Lighting::drawColor(const Level& level, std::span<const Matrix> poses, con
             // Negative values encode the stone profile without increasing instance stride.
             auto breakup = [](const Component& c) {
                 float b = valueOf(c, "breakup", .55f);
-                return valueOf(c, "spall", 0) > .5f ? -1.f-b : b;
+                if (valueOf(c, "spall", 0) <= .5f) return b;
+                return (valueOf(c, "fractured", 0) > .5f ? -3.f : -1.f)-b;
             };
             bool available = batch != d.extra.end();
             // Only join consecutive compatible projectors. Alpha blending depends on order.

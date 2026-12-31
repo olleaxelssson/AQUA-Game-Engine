@@ -3,6 +3,9 @@
     bool bakeBevel = false, edgeSpall = false;
     float bevelRadius = .012f;
     int bevelSteps = 4;
+    bool fractureBake = false;
+    float fractureDepth = .025f;
+    int fractureSeed = 7;
     void addEdgeDecals() {
         if (sim || selected < 0 || size_t(selected) >= level.objects.size())
             throw std::runtime_error("Select a mesh in edit mode first");
@@ -37,11 +40,22 @@
             if (child.parent == selected && child.name.starts_with("Edge wear "))
                 for (auto& c : child.components)
                     if (c.type == "Decal" && valueOf(c,"edge",0) > .5f) {
+                        if (edgeSpall && fractureBake) c.values["fractured"] = 1.f;
                         c.values["spall"] = edgeSpall ? 1.f : 0.f;
                         c.values["damage"] = edgeDamage;
                         c.values["rounding"] = bakeBevel ? 0.f : edgeRound;
                         c.values["parallax"] = edgeDepth;
                     }
+        if (edgeSpall && fractureBake) {
+            if (bakeBevel) throw std::runtime_error("Choose one geometry bake at a time");
+            auto broken = fractureMesh(mesh,next,selected,fractureDepth,fractureSeed);
+            auto dir = fs::absolute("Content/Fractures");
+            fs::create_directories(dir);
+            auto path = dir / ("Fracture-" + std::to_string(std::chrono::system_clock::now().time_since_epoch().count()) + ".vpaint");
+            savePaint(path,broken);
+            next.objects[selected].model = path.string();
+            fractureBake = false;
+        }
         next.validate();
         replace(std::move(next),selected);
         message = existing ? "Updated edge damage and relief." : std::format("Created {} edge decals. Expand the object to edit the strips.", marks.size());
@@ -60,13 +74,22 @@
         ui::SliderFloat("Breakup", &edgeSettings.breakup, 0, 1);
         ui::Checkbox("Chipped stone / concrete", &edgeSpall);
         check.mark("stone wear");
-        if (edgeSpall)
-            ui::TextDisabled("Width sets the maximum chip reach. Damage controls coverage.");
+        if (edgeSpall) {
+            if (ui::Checkbox("Bake missing chunks", &fractureBake) && fractureBake)
+                bakeBevel = false;
+            check.mark("bake chunks");
+            if (fractureBake) {
+                ui::SliderFloat("Cut depth (m)", &fractureDepth, .001f, .5f, "%.3f", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+                ui::SliderInt("Fracture seed", &fractureSeed, 0, 999, "%d", ImGuiSliderFlags_AlwaysClamp);
+                ui::TextDisabled("Closed convex solids. Undo before rebaking.");
+            }
+        }
         ui::SliderFloat("Damage", &edgeDamage, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
         ui::SliderFloat("Parallax depth", &edgeDepth, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
         if (!bakeBevel)
             ui::SliderFloat("Bevel normals", &edgeRound, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-        ui::Checkbox("Bake bevel and weighted normals", &bakeBevel);
+        if (ui::Checkbox("Bake bevel and weighted normals", &bakeBevel) && bakeBevel)
+            fractureBake = false;
         check.mark("bake bevel");
         if (bakeBevel) {
             ui::SliderFloat("Radius (m)", &bevelRadius, .001f, .5f, "%.3f", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);

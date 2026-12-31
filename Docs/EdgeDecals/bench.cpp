@@ -3,6 +3,7 @@
 #include <engine/edgedecals.hpp>
 #include <engine/flat.hpp>
 #include <engine/bevel.hpp>
+#include <engine/fracture.hpp>
 #include <engine/vertexpaint.hpp>
 #include <engine/channelpack.hpp>
 
@@ -74,6 +75,7 @@ static Level masonry(bool steps, float damage, bool stone) {
 }
 
 static int stoneTest(char** argv, const fs::path& out){
+    bool fracture=std::string(argv[4])=="fracture";
     // A repeatable, slightly porous limestone finish, shared by every variant.
     Image surface{768,768,{}};
     unsigned state=1729;
@@ -95,13 +97,47 @@ static int stoneTest(char** argv, const fs::path& out){
             Picture first;
             for(int i=0;i<4;i++){
                 float amount=std::array{.55f,.27f,.55f,.84f}[i];
-                auto stage=masonry(steps,amount,i!=0);
+                if(fracture) amount=steps?.69f:.78f;
+                auto stage=masonry(steps,amount,fracture || i!=0);
                 CHECK(stage.objects.size()==(steps?11:4));
                 auto name=std::string(steps?"Steps":"Pier")+std::array{"Paint","Light","Stone","Heavy"}[i];
+                if(fracture){
+                    name=std::string(steps?"Steps":"Pier")+std::array{"Before","After","Alternate","Control"}[i];
+                    if(i==1 || i==2){
+                        for(auto& child:stage.objects) for(auto& c:child.components)
+                            if(c.type=="Decal") c.values["fractured"]=1;
+                        for(size_t j=1;j<stage.objects.size();j++){
+                            auto& o=stage.objects[j];
+                            if(o.parent>=0) continue;
+                            auto start=Clock::now();
+                            auto broken=fractureMesh(readModel(o.model),stage,int(j),steps?.076f:.34f,i==1?7:29);
+                            auto elapsed=ms(start);
+                            using Point=std::array<float,3>;
+                            auto key=[](Vec3 p)->Point{return {p.x,p.y,p.z};};
+                            std::map<std::pair<Point,Point>,int> counts;
+                            float retreat=0;
+                            for(size_t k=0;k<broken.size();k+=3) for(int r=0;r<3;r++){
+                                auto& v=broken[k+r];
+                                auto p=v.pos;
+                                CHECK(std::abs(length(v.normal)-1)<1e-4f);
+                                ++counts[std::minmax(key(p),key(broken[k+(r+1)%3].pos))];
+                                auto scale=o.transform.scale;
+                                retreat=std::max(retreat,std::min({(.5f-std::abs(p.x))*scale.x,(.5f-std::abs(p.y))*scale.y,(.5f-std::abs(p.z))*scale.z}));
+                            }
+                            for(auto& e:counts) CHECK(e.second==2);
+                            CHECK(retreat>.001f);
+                            print(name,j,"bake ms",elapsed,"inset m",retreat,"triangles",broken.size()/3);
+                            auto path=fs::absolute(out)/(name+std::to_string(j)+"-"+std::to_string(Clock::now().time_since_epoch().count())+".vpaint");
+                            savePaint(path,broken);
+                            o.model=path.string();
+                        }
+                    }
+                }
                 for(size_t j=1;j<stage.objects.size();++j)
                     if(stage.objects[j].parent<0)
                         stage.objects[j].material.texture=fs::absolute(out/"Limestone.png").string();
                 stage.save(out/(name+".level"));
+                if(fracture) stage=Level::load(out/(name+".level"));
                 light.prepare(stage,jobs);
                 auto poses=stage.matrices();
                 light.cut();
@@ -119,7 +155,7 @@ static int stoneTest(char** argv, const fs::path& out){
                 else {
                     size_t changes=0;
                     for(size_t p=0;p<first.size();p+=4) changes+=std::abs(int(first[p])-image.pixels[p])>12;
-                    CHECK(changes>500);
+                    if(!fracture || i!=3) CHECK(changes>500);
                 }
                 std::vector<double> gpu;
                 for(int k=0;k<180;k++){
@@ -135,7 +171,7 @@ static int stoneTest(char** argv, const fs::path& out){
 }
 
 int main(int argc, char** argv) {
-    if(argc==5 && std::string(argv[4])=="stone"){
+    if(argc==5 && (std::string(argv[4])=="stone" || std::string(argv[4])=="fracture")){
         fs::create_directories(argv[3]);
         return stoneTest(argv,argv[3]);
     }

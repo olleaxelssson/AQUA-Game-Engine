@@ -663,13 +663,21 @@ void main(){
         vec2 seedOffset=strip.w*vec2(0.37,0.71);
         vec2 q=vec2(x/max(radius,0.001),uv.y*2.0)+seedOffset;
         if(strip.y<0.0){
-            float breakup=-strip.y-1.0;
+            bool chipped=strip.y < -2.5;
+            float breakup=-strip.y-(chipped?3.0:1.0);
+            if(chipped){
+                // Displaced facets can face away from the original seam and
+                // sit behind both original planes. Keep the end cap rejection.
+                mask=(1.0-smoothstep(0.75,0.98,abs(dot(n,axis.xyz))))*
+                     (1.0-smoothstep(0.61,0.96,miss));
+            }
             float sideSign=local.y<0.0?-1.0:1.0;
             vec3 inward=radial-n*dot(n,radial);
             inward/=max(length(inward),0.000001);
             vec3 eye=normalize(u_eyeRough.xyz-world);
             float fade=1.0-smoothstep(0.065,0.32,aa);
-            vec2 p=vec2(q.x,d*sideSign+seedOffset.y);
+            vec2 p=vec2(q.x,(chipped?local.y*2.0:d*sideSign)+seedOffset.y);
+            if(chipped) p+=vec2(dot(radial,n),length(radial))*0.16/max(radius,0.001);
             float pit=stonePit(stoneField(p,damage,breakup,aa),d,aa);
             vec2 shift=vec2(dot(eye,axis.xyz),dot(eye,inward))*
                 (relief*fade*pit/max(0.42,dot(n,eye)));
@@ -684,6 +692,7 @@ void main(){
             float lip=field.x-dist;
             float edgeAA=max(0.012,aa);
             float footprint=smoothstep(-edgeAA,edgeAA,lip)*(1.0-smoothstep(0.84,1.0,d));
+            if(chipped) footprint=max(footprint,smoothstep(0.04,0.22,miss)*(1.0-smoothstep(0.55,0.94,d)));
             float bevel=bevelWidth*saturate(1.0-dist/max(0.001,bevelWidth));
             vec3 slope=clamp(vec3(dx,dy,0.0)/cell,vec3_splat(-2.2),vec3_splat(2.2));
             n=normalize(n+fade*(0.64*slope.x*axis.xyz+(0.64*slope.y-bevel)*inward));

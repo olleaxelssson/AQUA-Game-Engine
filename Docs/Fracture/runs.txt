@@ -1,0 +1,60 @@
+d3d11 PierBefore gpu ms 1.19808 draws 8 triangles 24
+PierAfter 1 bake ms 6.9009 inset m 0.14545 triangles 3948
+d3d11 PierAfter gpu ms 1.26566 draws 10 triangles 3960
+PierAlternate 1 bake ms 6.6954 inset m 0.154672 triangles 3948
+d3d11 PierAlternate gpu ms 1.25645 draws 10 triangles 3960
+d3d11 PierControl gpu ms 1.20422 draws 8 triangles 24
+d3d11 StepsBefore gpu ms 1.09261 draws 8 triangles 72
+StepsAfter 1 bake ms 12.2731 inset m 0.0359592 triangles 6940
+StepsAfter 3 bake ms 10.8434 inset m 0.027656 triangles 6048
+StepsAfter 5 bake ms 13.4265 inset m 0.031041 triangles 6318
+StepsAfter 7 bake ms 11.7816 inset m 0.0362824 triangles 5634
+StepsAfter 9 bake ms 9.53 inset m 0.0387812 triangles 5938
+d3d11 StepsAfter gpu ms 1.38138 draws 26 triangles 30890
+StepsAlternate 1 bake ms 14.1164 inset m 0.0369306 triangles 6940
+StepsAlternate 3 bake ms 11.2086 inset m 0.0372073 triangles 6048
+StepsAlternate 5 bake ms 10.747 inset m 0.0401769 triangles 6318
+StepsAlternate 7 bake ms 11.4787 inset m 0.0403347 triangles 5634
+StepsAlternate 9 bake ms 9.4821 inset m 0.0392942 triangles 5938
+d3d11 StepsAlternate gpu ms 1.3824 draws 26 triangles 30890
+d3d11 StepsControl gpu ms 1.12538 draws 8 triangles 72
+d3d11 PierBefore gpu ms 1.2032 draws 8 triangles 24
+PierAfter 1 bake ms 7.9196 inset m 0.14545 triangles 3948
+d3d11 PierAfter gpu ms 1.27152 draws 10 triangles 3960
+PierAlternate 1 bake ms 10.6743 inset m 0.154672 triangles 3948
+d3d11 PierAlternate gpu ms 1.26125 draws 10 triangles 3960
+d3d11 PierControl gpu ms 1.16838 draws 8 triangles 24
+d3d11 StepsBefore gpu ms 1.10285 draws 8 triangles 72
+StepsAfter 1 bake ms 14.0665 inset m 0.0359592 triangles 6940
+StepsAfter 3 bake ms 12.0696 inset m 0.027656 triangles 6048
+StepsAfter 5 bake ms 16.4493 inset m 0.031041 triangles 6318
+StepsAfter 7 bake ms 13.1115 inset m 0.0362824 triangles 5634
+StepsAfter 9 bake ms 11.2604 inset m 0.0387812 triangles 5938
+d3d11 StepsAfter gpu ms 1.37914 draws 26 triangles 30890
+StepsAlternate 1 bake ms 16.4645 inset m 0.0369306 triangles 6940
+StepsAlternate 3 bake ms 11.468 inset m 0.0372073 triangles 6048
+StepsAlternate 5 bake ms 16.4278 inset m 0.0401769 triangles 6318
+StepsAlternate 7 bake ms 9.3356 inset m 0.0403347 triangles 5634
+StepsAlternate 9 bake ms 15.0037 inset m 0.0392942 triangles 5938
+d3d11 StepsAlternate gpu ms 1.38854 draws 26 triangles 30890
+d3d11 StepsControl gpu ms 1.13152 draws 8 triangles 72
+d3d11 PierBefore gpu ms 1.20627 draws 8 triangles 24
+PierAfter 1 bake ms 8.8403 inset m 0.14545 triangles 3948
+d3d11 PierAfter gpu ms 1.27795 draws 10 triangles 3960
+PierAlternate 1 bake ms 9.8757 inset m 0.154672 triangles 3948
+d3d11 PierAlternate gpu ms 1.26362 draws 10 triangles 3960
+d3d11 PierControl gpu ms 1.17146 draws 8 triangles 24
+d3d11 StepsBefore gpu ms 1.09978 draws 8 triangles 72
+StepsAfter 1 bake ms 17.1791 inset m 0.0359592 triangles 6940
+StepsAfter 3 bake ms 16.4723 inset m 0.027656 triangles 6048
+StepsAfter 5 bake ms 13.8322 inset m 0.031041 triangles 6318
+StepsAfter 7 bake ms 16.2243 inset m 0.0362824 triangles 5634
+StepsAfter 9 bake ms 11.7716 inset m 0.0387812 triangles 5938
+d3d11 StepsAfter gpu ms 1.38138 draws 26 triangles 30890
+StepsAlternate 1 bake ms 16.5996 inset m 0.0369306 triangles 6940
+StepsAlternate 3 bake ms 16.2732 inset m 0.0372073 triangles 6048
+StepsAlternate 5 bake ms 11.3974 inset m 0.0401769 triangles 6318
+StepsAlternate 7 bake ms 10.6515 inset m 0.0403347 triangles 5634
+StepsAlternate 9 bake ms 11.5457 inset m 0.0392942 triangles 5938
+d3d11 StepsAlternate gpu ms 1.39059 draws 26 triangles 30890
+d3d11 StepsControl gpu ms 1.12538 draws 8 triangles 72

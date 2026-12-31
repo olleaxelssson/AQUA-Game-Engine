@@ -28,3 +28,9 @@ if(!(Select-String "$root/Bevel.level" -Pattern 'Bevel-.*vpaint') -or (Select-St
 Invoke-Aqua rounded '--open Bevel.level' -Commands 'select Cabinet','focus' -Frame 70
 if(Select-String "$root/Studio.log" -Pattern ' error '){throw 'Error reopening bevel'}
 'Baked and reopened a weighted bevel with twelve strips'
+Copy-Item "$root/fixture/Before.level" "$root/Fracture.level"
+Invoke-Aqua fracture '--open Fracture.level' -Commands 'select Cabinet','focus' -Clicks 'material menu|edge menu|stone wear|bake chunks|create edge decals|Save' -Frame 125
+if(!(Select-String "$root/Fracture.level" -Pattern 'Fracture-.*vpaint') -or (Select-String "$root/Fracture.level" -Pattern ' Decal .*edge 1').Count -ne 12){throw 'Expected displaced mesh with twelve wear strips'}
+Invoke-Aqua fractured '--open Fracture.level' -Commands 'select Cabinet','focus' -Frame 70
+if(Select-String "$root/Studio.log" -Pattern ' error '){throw 'Error reopening displaced mesh'}
+'Baked and reopened structural edge damage'

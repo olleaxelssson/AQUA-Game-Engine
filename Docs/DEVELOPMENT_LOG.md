@@ -3,6 +3,11 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2026-12-31 (213) - Displaced structural damage
+
+- [Compare the pier and steps](Fracture/index.html). Studio can bake missing chunks into a separate mesh using adaptive edge subdivision and seeded inward displacement. Use closed convex rigid meshes. Custom collision shapes and LODs are unchanged.
+- Studio baked, saved and reopened a fractured box. EdgeBench checked mesh closure and depth, then measured D3D11 GPU medians of 1.203 to 1.272 ms on the pier and 1.100 to 1.381 ms on the five steps. Unique stair meshes increased scene draws from 8 to 26.
+
 ## 2026-12-31 (212) - Chipped stone and concrete
 
 - [Compare the pier and steps](Spall/index.html). The optional spall profile derives chip coverage, cavity shading and normal slopes from a procedural height field. It keeps existing geometry and does not change silhouettes. The demos use selected edge strips.
