@@ -228,6 +228,17 @@ void Tests::shadowCasters() {
     CHECK(!sample.reusedSun && moved != cached);
     light.cut();
     CHECK(capture() == moved && !sample.reusedSun);
+    stage.objects[1].body = Body::Dynamic;
+    capture();
+    capture();
+    stage.objects[1].transform.position.x = -1;
+    auto moving = capture();
+    auto sunDraws = [&] { return sample.sun[0].draws + sample.sun[1].draws + sample.sun[2].draws; };
+    auto mixed = sunDraws();
+    CHECK(sample.sun[0].triangles == 12); // Only the moving box, without the floor.
+    light.cut();
+    CHECK(capture() == moving);
+    CHECK(mixed > 0 && mixed < sunDraws());
 }
 void Tests::crystal() {
     stage = {}, look = {.eye = {1, 3, -5}, .target = {0, 1, 0}};

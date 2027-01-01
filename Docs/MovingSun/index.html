@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AQUA · Saint-Barthélemy GPU comparison</title>
+<style>
+*{box-sizing:border-box}body{margin:4vh auto;padding:0 3vw;max-width:1280px;background:#0d1619;color:#edf4ed;font:16px/1.55 system-ui}header,nav,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+small,a,strong{color:#a7e5c4}small{letter-spacing:.14em}h1{font-size:clamp(26px,4vw,48px);margin:6px 0;letter-spacing:-.04em}
+select,span{padding:7px 14px;background:#0d1619dc;border:1px solid #57756a;color:white;border-radius:6px;font:inherit}
+figure{margin:16px 0;position:relative;aspect-ratio:16/9;overflow:hidden;border-radius:10px}img,input,figure div{position:absolute;inset:0;width:100%;height:100%;margin:0}figure div{width:2px;left:50%;background:white}input{opacity:0;cursor:ew-resize}figure:focus-within{outline:2px solid #a7e5c4}span{position:absolute;top:3%;left:2%}span+span{left:auto;right:2%}
+table{min-width:620px;width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{text-align:right;border-bottom:1px solid #344945;padding:10px 0}th:first-child,td:first-child{text-align:left}p,footer{color:#bdd0c9}footer{margin-top:24px}
+</style>
+<header><div><small>AQUA &nbsp; / &nbsp; SAINT-BARTHÉLEMY &nbsp; / &nbsp; D3D11</small><h1>Shadows in motion</h1></div>
+<select aria-label="Resolution"><option value="1920">1920 × 1080</option><option value="2560">2560 × 1440</option><option value="3840">3840 × 2160</option></select></header>
+<nav><strong>15 matched camera pairs · 7 streamed sectors</strong> <div>Drag the divider or use the arrow keys</div></nav>
+<figure><img alt="After"><img alt="Before"><div></div><span>Before</span><span>After</span><input aria-label="Before image width" type="range" min="0" max="100" value="50"></figure>
+<nav><a id="old">Open original</a>Sample 32 · Wind at 4 m/s<a id="fresh">Open optimized</a></nav>
+<h2>Animated foliage · before → after</h2><div style="overflow:auto"><table><thead><tr><th>Native size</th><th>GPU median ms</th><th>Saved</th><th>GPU p95 ms</th><th>Median draws</th><th>GPU samples</th></tr></thead><tbody><tr><td>1080p</td><td>18.34 → 17.75</td><td>3.2%</td><td>20.85 → 19.00</td><td>3329 → 2223</td><td>150 → 136</td></tr><tr><td>1440p</td><td>19.16 → 18.75</td><td>2.2%</td><td>20.17 → 20.85</td><td>3342 → 2197</td><td>150 → 125</td></tr><tr><td>4K</td><td>21.29 → 20.57</td><td>3.4%</td><td>22.51 → 21.53</td><td>3340 → 2142</td><td>149 → 150</td></tr></tbody></table></div><p>One run each with a stationary camera. Moving the camera can force full shadow redraws. The additional depth atlas uses 12 MiB.</p><h2>Camera motion · before → after</h2><p>Separate moving-camera run with fixed animation time and a lateral camera shift of up to 0.6 m. B ran first. Positive changes mean longer frame times.</p><div style="overflow:auto"><table><thead><tr><th>Native size</th><th>GPU median ms</th><th>Change</th><th>GPU p95 ms</th><th>Median draws</th><th>GPU samples</th></tr></thead><tbody><tr><td>1080p</td><td>18.37 → 18.28</td><td>-0.5%</td><td>23.95 → 20.72</td><td>3318 → 3318</td><td>150 → 150</td></tr><tr><td>1440p</td><td>18.92 → 19.07</td><td>+0.8%</td><td>19.90 → 21.59</td><td>3335 → 3335</td><td>136 → 139</td></tr><tr><td>4K</td><td>22.53 → 22.56</td><td>+0.1%</td><td>23.56 → 24.68</td><td>3334 → 3333</td><td>148 → 149</td></tr></tbody></table></div><footer><a href="README.md">Method and variability</a><a href="frames.csv">GPU samples</a><a href="passes.txt">Pass timings</a><a href="pixels.txt">Pixel checks</a></footer>
+<script>
+const [after,before]=document.images, size=document.querySelector('select'),slider=document.querySelector('input');
+size.onchange=()=>{
+ document.querySelector('#old').href=before.src='A'+size.value+'.png';
+ document.querySelector('#fresh').href=after.src='B'+size.value+'.png';
+};
+slider.oninput=()=>{
+ before.style.clipPath='inset(0 '+(100-slider.value)+'% 0 0)';
+ document.querySelector('figure div').style.left=slider.value+'%';
+};
+size.onchange();slider.oninput();
+</script></html>
+

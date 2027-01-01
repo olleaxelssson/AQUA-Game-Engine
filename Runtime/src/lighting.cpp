@@ -502,6 +502,8 @@ struct Lighting::Data : Kept {
         std::fill(sh[0], sh[0] + 3, .746f);
     }
     bgfx::FrameBufferHandle shadow = BGFX_INVALID_HANDLE; // Atlas of three cascades side by side.
+    bgfx::FrameBufferHandle fixedSun = BGFX_INVALID_HANDLE;
+    bool layered = false, drawingMoving = false;
     Matrix cascadeVP[3];
     float splits[3]{};
     // The far shadow map of the sun stays for a second picture, see Lighting::reuseFarSun.
@@ -715,8 +717,9 @@ struct Lighting::Data : Kept {
         const Impostor* impostor = nullptr;
         const Material* material = nullptr; // Not set for shadows, apart from those with holes.
         bool fading = false; // A mesh that comes or goes.
+        bool moving = false; // Keep rigid bodies apart from fixed copies of the same mesh.
         bool operator<(const Look& o) const {
-            auto first = [](const Look& l) { return std::tie(*l.model, l.level, l.impostor, l.fading); };
+            auto first = [](const Look& l) { return std::tie(*l.model, l.level, l.impostor, l.fading, l.moving); };
             if (material == o.material || first(*this) != first(o))
                 return first(*this) < first(o);
             if (!material || !o.material)
@@ -899,6 +902,7 @@ struct Lighting::Data : Kept {
     uint16_t lastWidth = 0, lastHeight = 0;
     void invalidate() {
         clearTiles();
+        layered = false;
         previousPlants.bytes.clear();
         previousSun.bytes.clear();
         scratch.bytes.clear();
@@ -1790,7 +1794,7 @@ struct Lighting::Data : Kept {
             });
         }
         cascades(level, cam, float(width) / height, homogeneous, std::min(top, 5000.f), cascadeVP, splits);
-        if (keepFar = far && farCovers(level, poses, cam, float(width) / height); keepFar)
+        if (keepFar = far && !layered && farCovers(level, poses, cam, float(width) / height); keepFar)
             cascadeVP[2] = farDrawn->vp, farDrawn.reset(); // The next picture draws it again.
         Matrix view, proj, cameraVP;
         bx::mtxLookAt(view.m, vec(cam.eye), vec(cam.target), vec(cam.up));
@@ -2113,7 +2117,7 @@ struct Lighting::Data : Kept {
                 part.shades.push_back({i, pick.model, {steps[0], steps[1], steps[2]}, by}), part.testable += drawnBy;
             for (int c = 0; c < 3 && !wait; c++)
                 if (by >> (1 + c) & 1)
-                    file(part.casters[c], {pick.model, steps[c], nullptr, holesOf(o.material)}, i);
+                    file(part.casters[c], {pick.model, steps[c], nullptr, holesOf(o.material), false, o.body == Body::Dynamic}, i);
             for (size_t k = 0; k < lampVP.size(); k++)
                 if (by >> (4 + k) & 1)
                     file(part.lampCasters[k], {pick.model, pick.level, nullptr, holesOf(o.material)}, i);
@@ -2249,7 +2253,7 @@ struct Lighting::Data : Kept {
                 counted.shadows += gone;
                 for (int c = 0; c < 3 && !gone; c++)
                     if (s.by >> (1 + c) & 1)
-                        casters[c][{s.model, s.level[c], nullptr, holesOf(o.material)}].push_back(instance(poses[s.object].m, o.material));
+                        casters[c][{s.model, s.level[c], nullptr, holesOf(o.material), false, o.body == Body::Dynamic}].push_back(instance(poses[s.object].m, o.material));
             }
         }
         shown = visible;
@@ -3424,6 +3428,34 @@ struct Lighting::Data : Kept {
     bgfx::VertexLayout screenLayout;
     std::map<size_t, Kept> kepts; // Of the pictures that are not drawn now, see choose().
     size_t current = 0;
+    bool movingBatch(const Look& look, const std::vector<Instance>& copies) const {
+        return look.moving || (look.material && (ownOf(*look.material) || look.material->texture.starts_with(monitorImage))) ||
+               !shapes.at(*look.model).grassCounts.empty() ||
+               std::ranges::any_of(copies, [](const auto& copy) { return copy.matrix[7] != 0; });
+    }
+    bool movingOwn(const Level& level, size_t i) const {
+        const auto& o = level.objects[i];
+        return o.body == Body::Dynamic || worn.contains(i) || moves(o.model) || laid.contains(i);
+    }
+    // A depth copy must cover the whole atlas on D3D11. Use the original
+    // path on camera cuts, travelling views and alternate far-map frames.
+    static bool canCopyDepth() {
+        const auto api = bgfx::getRendererType();
+        return api == bgfx::RendererType::Direct3D11 || api == bgfx::RendererType::Direct3D12 ||
+               api == bgfx::RendererType::Vulkan || api == bgfx::RendererType::OpenGL;
+    }
+    bool wantsLayers(const Level& level) const {
+        if (!level.shadows || current || plain || reuseSun || keepFar ||
+            !canCopyDepth() ||
+            !tiles[0].tracked || std::memcmp(tiles[0].projection.m, cascadeVP[0].m, sizeof(cascadeVP[0].m)))
+            return false;
+        if (std::ranges::any_of(ownCasters, [&](auto i) { return movingOwn(level, i); })) return true;
+        if (air.seconds && !cardJobs.empty()) return true;
+        for (auto& groups : casters)
+            for (auto& [look, copies] : groups)
+                if (!copies.empty() && (look.moving || (air.seconds && movingBatch(look, copies)))) return true;
+        return false;
+    }
     // Keep an atlas tile only if the projection and every depth-producing
     // input are identical. Avoid constructing a key for a moving camera.
     bool sameTile(int c, const Level& level, std::span<const Matrix> poses) {
@@ -3446,8 +3478,13 @@ struct Lighting::Data : Kept {
             key.add(cutImage(m).idx);
             return true;
         };
-        key.add(ownCasters.size());
+        key.add(layered ? fixedSun.idx : shadow.idx);
+        size_t fixedCount = 0;
+        for (auto i : ownCasters)
+            if (!layered || !movingOwn(level, i)) ++fixedCount;
+        key.add(fixedCount);
         for (auto i : ownCasters) {
+            if (layered && movingOwn(level, i)) continue;
             auto& o = level.objects[i];
             key.add(i);
             key.add(poses[i].m);
@@ -3482,8 +3519,12 @@ struct Lighting::Data : Kept {
             else key.add(uint8_t(0));
         }
         bool wind = false;
-        key.add(casters[c].size());
+        const auto countAt = key.bytes.size();
+        size_t groups = 0;
+        key.add(groups);
         for (auto& [look, copies] : casters[c]) {
+            if (layered && (copies.empty() || movingBatch(look, copies))) continue;
+            ++groups;
             if (copies.empty()) { key.add(false); continue; }
             key.add(true);
             key.sequence(*look.model);
@@ -3494,6 +3535,8 @@ struct Lighting::Data : Kept {
             wind |= !shapes.at(*look.model).grassCounts.empty() ||
                     std::ranges::any_of(copies, [](auto& copy) { return copy.matrix[7] != 0; });
         }
+        std::memcpy(key.bytes.data() + countAt, &groups, sizeof(groups));
+        if (layered) return tile.inputs.replace(key);
         key.add(cardLists.size());
         for (auto& list : cardLists) if (list.target == c + 1) {
             if (!samePlants) return miss();
@@ -3832,6 +3875,8 @@ struct Lighting::Data : Kept {
         for (auto& [key, v] : uniform)
             if (bgfx::isValid(v))
                 bgfx::destroy(v);
+        if (bgfx::isValid(fixedSun))
+            bgfx::destroy(fixedSun);
         if (bgfx::isValid(shadow))
             bgfx::destroy(shadow);
         if (bgfx::isValid(lampShadow))
@@ -4031,6 +4076,8 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     };
     auto flags = BGFX_TEXTURE_RT | BGFX_SAMPLER_MIN_POINT | BGFX_SAMPLER_MAG_POINT | BGFX_SAMPLER_U_CLAMP |
                  BGFX_SAMPLER_V_CLAMP;
+    if (Data::canCopyDepth())
+        flags |= BGFX_TEXTURE_BLIT_DST;
     auto atlas = bgfx::createTexture2D(3 * resolution, resolution, false, 1, bgfx::TextureFormat::D32F, flags);
     d.shadow = bgfx::createFrameBuffer(1, &atlas, true);
     if (!bgfx::isValid(d.shadow))
@@ -4885,17 +4932,34 @@ uint32_t Lighting::drawShadows(const Level& level, std::span<const Matrix> poses
         }
         bgfx::setViewName(view, c == 0 ? "Sun cascade 0" : c == 1 ? "Sun cascade 1" : "Sun cascade 2");
         bgfx::setViewRect(view, uint16_t(c * resolution), 0, resolution, resolution);
-        bgfx::setViewFrameBuffer(view, d.shadow);
+        bgfx::setViewFrameBuffer(view, d.layered ? d.fixedSun : d.shadow);
         bgfx::setViewClear(view, BGFX_CLEAR_DEPTH, 0u, 1.f);
         Matrix identity;
         bgfx::setViewTransform(view, identity.m, d.cascadeVP[c].m);
         bgfx::touch(view);
     }
-    if (d.sample && retained[0] && retained[1] && (d.keepFar || retained[2]))
+    if (d.sample && !d.layered && retained[0] && retained[1] && (d.keepFar || retained[2]))
         d.sample->reusedSun = true;
     if (level.shadows)
         for (uint16_t c = 0; c < maps; c++)
             if (!retained[c]) draws += drawCasters(level, poses, uint16_t(first + c), c);
+    if (d.layered) {
+        // Restore pristine depth every frame so a moving caster leaves no trail.
+        bgfx::blit(uint16_t(first + 3), {.handle = bgfx::getTexture(d.shadow)}, {.handle = bgfx::getTexture(d.fixedSun)});
+        d.drawingMoving = true;
+        for (uint16_t c = 0; c < 3; ++c) {
+            auto view = uint16_t(first + 3 + c);
+            bgfx::setViewName(view, "Moving sun casters");
+            bgfx::setViewRect(view, uint16_t(c * resolution), 0, resolution, resolution);
+            bgfx::setViewFrameBuffer(view, d.shadow);
+            bgfx::setViewClear(view, BGFX_CLEAR_NONE);
+            Matrix identity;
+            bgfx::setViewTransform(view, identity.m, d.cascadeVP[c].m);
+            bgfx::touch(view);
+            draws += drawCasters(level, poses, view, c);
+        }
+        d.drawingMoving = false;
+    }
     return draws;
 }
 void Lighting::drawPanes(const Level& level, std::span<const Matrix> poses, uint16_t view, size_t map) {
@@ -5067,6 +5131,7 @@ uint32_t Lighting::drawCasters(const Level& level, std::span<const Matrix> poses
             add(&d.air.seconds, sizeof(d.air.seconds)), add(&m.dial1, 4 * sizeof(float)), add(&d.watcher, sizeof(d.watcher));
     };
     for (size_t i : d.ownCasters) { // The others are in casters.
+        if (map < 3 && d.layered && d.movingOwn(level, i) != d.drawingMoving) continue;
         auto& o = level.objects[i];
         const auto own = d.worn.find(i);
         const bool wears = own != d.worn.end();
@@ -5130,6 +5195,7 @@ uint32_t Lighting::drawCasters(const Level& level, std::span<const Matrix> poses
         auto& copies = batch.copies ? *batch.copies : none;
         if (batch.copies && copies.empty()) // A plant looked this draw up but does not cast here.
             continue;
+        if (map < 3 && d.layered && (!batch.copies || d.movingBatch(look, copies)) != d.drawingMoving) continue;
         const bool blades = !d.shapes.at(*look.model).grassCounts.empty();
         if (blades && !d.vertices(*look.model, uint8_t(look.level)))
             continue;
@@ -6283,12 +6349,22 @@ Stats Lighting::render(const Level& level, std::span<const Matrix> poses, const 
     });
     const bool sunPanes = !d.panes.empty() && level.shadows && level.sunlight > 0;
     d.tinted = sunPanes || d.lampPanes;
+    bool split = d.wantsLayers(level);
+    if (split && !bgfx::isValid(d.fixedSun)) {
+        d.fixedSun = bgfx::createFrameBuffer(3 * resolution, resolution, bgfx::TextureFormat::D32F, BGFX_TEXTURE_RT);
+        split = bgfx::isValid(d.fixedSun);
+    }
+    if (split != d.layered) {
+        d.clearTiles();
+        d.layered = split;
+    }
+    const uint16_t sunViews = split ? 6 : 3;
     g.pass("Sun cascades", {}, {atlas}, [&](const FrameGraph::Context& c) {
         casters += drawShadows(level, poses, c.view);
         if (sunPanes)
             for (uint16_t k = 0; k < 3; k++)
-                drawPanes(level, poses, uint16_t(c.view + 3 + k), k);
-    }, sunPanes ? 6 : 3);
+                drawPanes(level, poses, uint16_t(c.view + sunViews + k), k);
+    }, uint16_t(sunViews + (sunPanes ? 3 : 0)));
     auto lamps = g.import("Lamp shadow atlas");
     if (!d.lampVP.empty())
         g.pass("Lamp shadows", {}, {lamps}, [&](const FrameGraph::Context& c) {

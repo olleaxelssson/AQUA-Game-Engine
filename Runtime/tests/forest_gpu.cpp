@@ -91,7 +91,14 @@ int main(int argc, char** argv) {
                 Target target(uint16_t(w),h);
                 auto draw=[&](int i){
                     light.poll();
-                    camera.eye.x=route=="still"?178.f:island?178+0.6f*std::sin(i*.025f):8*std::sin(i*.025f);
+                    if(route=="wind"){
+                        Air air;
+                        air.seconds=10.+i/60.;
+                        air.breeze=4;
+                        air.swayed=air.seconds;
+                        light.air(air);
+                    }
+                    camera.eye.x=(route=="still" || route=="wind")?178.f:island?178+0.6f*std::sin(i*.025f):8*std::sin(i*.025f);
                     return light.render(level,poses,camera,uint16_t(w),h,post,0,target.buffer.idx);
                 };
                 light.cut();

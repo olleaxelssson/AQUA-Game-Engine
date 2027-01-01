@@ -3,6 +3,12 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2027-01-01 (219) - Separate fixed and moving sun shadow casters
+
+- Added an on-demand 12 MiB static depth atlas. Retain fixed casters per cascade, restore the depth map and draw moving bodies and foliage over it. Camera projection changes can still force full shadow draws.
+- [Comparison](MovingSun/index.html) and [report](MovingSun/README.md) against f41a592. Median GPU time fell 2.2–3.4% in one wind replay. The 1440p p95 increased. The separate camera-motion replay is in the report.
+- The moving-box test first reproduced redundant near-cascade triangles on the old path. Verified cached output against fresh depth and checked that only 12 box triangles remain. D3D11, D3D12, Vulkan and OpenGL renderer suites passed. Built Player and Studio. No game export.
+
 ## 2027-01-01 (218) - Incremental sector loading and sun cascade caching
 
 - Prefetch region data privately, build matching rows on workers, collect large update dependencies in parallel and slice subsequent mesh and texture uploads. Physics and scripts still attach together.
