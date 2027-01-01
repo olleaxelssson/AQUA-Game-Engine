@@ -4,7 +4,7 @@ $ErrorActionPreference='Stop'
 $EngineRoot=Split-Path $PSScriptRoot -Parent
 $aqua=if($env:AQUA_EXE){$env:AQUA_EXE}else{"$EngineRoot/AQUA.exe"}
 $player=if($env:AQUA_PLAYER){$env:AQUA_PLAYER}else{"$EngineRoot/build/cmake/bgfx/Player.exe"}
-$apis='d3d11','vk','gl'
+$apis=@('d3d12')
 $limit=60 # Seconds that Wait-Runs gives its programs.
 $window='Hidden'
 $started=[Collections.ArrayList]::new()
@@ -54,7 +54,7 @@ function New-Home($folder,[switch]$Export){
 }
 # AQUA in $Folder, which becomes a home. -Game: a copy of this project, in a folder for this run, and -Level is where it begins.
 # -Commands run at the start, and -Then is a frame and the commands from there on. -Clicks has a step for each ten frames.
-function Start-Aqua($name,$flags,$Clicks,$Frame=50+10*($Clicks -split '\|').Count,$Game,$Level,$Folder=$(if($Game){"$root/$name"}else{$root}),$Commands,$Then,$Api='d3d11'){
+function Start-Aqua($name,$flags,$Clicks,$Frame=50+10*($Clicks -split '\|').Count,$Game,$Level,$Folder=$(if($Game){"$root/$name"}else{$root}),$Commands,$Then,$Api='d3d12'){
     if(!(Test-Path "$Folder/Runtime")){New-Home $Folder -Export:("$Commands" -match 'export ')}
     if($Game){Copy-Item $Game "$Folder/Game" -Recurse;$flags="--project Game $flags"}
     if($Level){Write-Project "$Folder/Game" $Level}
@@ -73,7 +73,7 @@ function Invoke-Build($project,$out,$more='--no-play'){
     Read-Text "$out.txt"
 }
 # An exported game in a folder of its own. It ends at the frame, which leaves picture.tga, or before that by itself.
-function Start-Game($name,$program,$flags,$Frame=1000000,$Api='d3d11',$Folder="$root/$name"){
+function Start-Game($name,$program,$flags,$Frame=1000000,$Api='d3d12',$Folder="$root/$name"){
     $picture=if($Frame -lt 1000000){"$Folder/picture.tga"}
     Start-Run $name $program $Folder "--$Api --screenshot picture --screenshot-frame $Frame $flags" "$Folder/player-error.txt" $picture
 }

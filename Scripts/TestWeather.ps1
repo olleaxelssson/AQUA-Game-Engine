@@ -1,4 +1,4 @@
-# A street with a lamp, a shelter, sounds of the night and rain. One day takes 24 seconds. AQUA and an exported game on each graphics API
+# A street with a lamp, a shelter, sounds of the night and rain. One day takes 24 seconds. AQUA and an exported game on Direct3D 12
 # must show the same evening. -Visible measures the graphics card with and without the lamp's shadows and the rain.
 param([switch]$Visible)
 . "$PSScriptRoot/Testing.ps1"
@@ -29,10 +29,10 @@ if(!(Test-Near $sun[3] 1 .001) -or !(Test-Near $sun[5] 3.4 .001)){throw "Playing
 $street="$root/export/out/Street/Street.exe"
 if($Visible){$window='Normal'}
 Wait-Runs @((Start-Game noon $street -Frame 5),(Start-Game dusk $street -Frame 100);foreach($api in $apis){Start-Game "night-$api" $street -Frame 360 -Api $api})
-$noon,$dusk,$night,$vk,$gl=foreach($run in 'noon','dusk','night-d3d11','night-vk','night-gl'){,[Picture]::Middle("$root/$run/picture.tga")}
+$noon,$dusk,$night=foreach($run in 'noon','dusk','night-d3d12'){,[Picture]::Middle("$root/$run/picture.tga")}
 $light=foreach($view in $noon,$dusk,$night){($view | Measure-Object -Average).Average}
 if($light[0] -le $light[1]*1.5 -or $light[1] -le $light[2]*1.3){throw "Evening does not get darker: $light"}
-$others=[ordered]@{Vulkan=$vk;OpenGL=$gl;AQUA=[Picture]::Middle("$root/play/play.tga",280,134,692,298)}
+$others=[ordered]@{AQUA=[Picture]::Middle("$root/play/play.tga",280,134,692,298)}
 $differences=foreach($name in $others.Keys){
     $by=[Picture]::Differ($night,$others[$name])
     if($by -gt 4){throw "$name shows another night: $by"}
@@ -66,4 +66,4 @@ foreach($api in $apis){
     }
     '{0}: graphics card {1:n3} ms, {2:n3} ms without lamp shadows and rain; program {3:n2} and {4:n2} ms; worst frame {5:n1} ms' -f $api,$cost.Street,$cost.Plain,$cost['Street program'],$cost['Plain program'],$cost['Street worst']
 }
-"Day, night, lamp shadows, rain and sounds passed in AQUA and on Direct3D 11, Vulkan and OpenGL. Differences from Direct3D 11, 0 to 255: $($differences -join ', ')"
+"Day, night, lamp shadows, rain and sounds passed in AQUA and on Direct3D 12. Differences from Direct3D 12, 0 to 255: $($differences -join ', ')"

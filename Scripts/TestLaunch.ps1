@@ -8,7 +8,7 @@ Copy-Item "$PSScriptRoot/Data/Flux Run" $old -Recurse
 Copy-Item "$EngineRoot/Forest.aqua" $root
 Copy-Item "$PSScriptRoot/Forest.txt" "$root/Scripts"
 function Open-File($file,$name,$code=0){
-    Wait-Runs (Start-Run $file $aqua $root "`"$file`" --d3d11 --screenshot `"$root/$name`" --screenshot-frame 60" "$root/Studio.log" "$root/$name.tga") $code
+    Wait-Runs (Start-Run $file $aqua $root "`"$file`" --d3d12 --screenshot `"$root/$name`" --screenshot-frame 60" "$root/Studio.log" "$root/$name.tga") $code
 }
 function Open-Launcher($name,$lines,$code=0){
     "AQUA1`n$lines" | Set-Content "$root/$name.aqua" -Encoding ascii
@@ -32,7 +32,7 @@ if((Test-Path "$old/project.engine") -or (Read-Text "$old/Flux Run.aqua-proj") -
 $said="$EngineRoot/build/cmake/bgfx/player-error.txt"
 Remove-Item $said -ErrorAction SilentlyContinue
 "AQUA1`ngame `"Player`"" | Set-Content "$root/Game.aqua" -Encoding ascii
-Wait-Runs (Start-Run 'The game file' $aqua $root 'Game.aqua --d3d11 --screenshot launch --screenshot-frame 30') -Seconds 10
+Wait-Runs (Start-Run 'The game file' $aqua $root 'Game.aqua --d3d12 --screenshot launch --screenshot-frame 30') -Seconds 10
 for($i=0;$i -lt 100 -and !(Test-Path $said);$i++){Start-Sleep -Milliseconds 200}
 if(!(Test-Path $said)){throw 'The game did not start'}
 Start-Sleep -Milliseconds 500

@@ -29,4 +29,4 @@ foreach($api in $apis){
     if($blue -lt 300){throw "The words of the line have no color on $api`: $blue pixels"}
 }
 "AQUA changed pixels from day to evening: $evening"
-'A cutscene, a player seen from behind and the evening of Day in AQUA passed; the exported game passed on Direct3D 11, Vulkan and OpenGL'
+'A cutscene, a player seen from behind and the evening of Day in AQUA passed; the exported game passed on Direct3D 12'

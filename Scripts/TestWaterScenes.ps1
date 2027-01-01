@@ -8,7 +8,7 @@ foreach($level in 'River','Lake','Cove','Beach','Depth steps','Ocean'){
     Select-String -Path $log -SimpleMatch 'components run'
 }
 $null=Invoke-Build "$root/Ocean/Game" "$root/Export" ''
-foreach($api in 'd3d11','d3d12','vk','gl'){
+foreach($api in 'd3d12'){
     Wait-Runs (Start-Game "surf-$api" "$root/Export/Ocean.exe" -Frame 90 -Api $api)
     "Ocean export passed on $api"
 }

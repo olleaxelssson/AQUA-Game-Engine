@@ -463,8 +463,7 @@ void exportGame(Level level, const Game& game, const fs::path& engine, const fs:
                     makeSurface(graph, engine / "Runtime/shaders", engine);
         packLevels(std::move(levels), fresh);
         fs::create_directories(fresh / "shaders");
-        for (auto api : {"dxbc", "glsl", "spirv"})
-            fs::copy(engine / "Runtime/shaders" / api, fresh / "shaders" / api, fs::copy_options::recursive);
+        fs::copy(engine / "Runtime/shaders/dxil", fresh / "shaders/dxil", fs::copy_options::recursive);
         uint64_t stamp = 14695981039346656037u; // FNV-1a. Not for safety: only to notice other levels.
         for (auto& name : files)
             for (unsigned char c : readText(fresh / name))

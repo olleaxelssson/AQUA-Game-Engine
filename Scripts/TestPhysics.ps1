@@ -31,4 +31,4 @@ foreach($g in $games){
     if(!(Test-Near ([Math]::Abs([double]$arm[11])) .785 .05)){Stop-Test "The motor does not turn the arm: $arm"}
     if([double]$lamp[1] -gt 1){Stop-Test "The rope did not break: $lamp"}
 }
-'Solid and soft plants, a motor and a breaking joint from AQUA to the exported game passed on Direct3D 11, Vulkan and OpenGL'
+'Solid and soft plants, a motor and a breaking joint from AQUA to the exported game passed on Direct3D 12'

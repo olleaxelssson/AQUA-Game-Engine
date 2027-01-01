@@ -1,5 +1,5 @@
 # Maps of terrain layers and the other settings of Docs/Surfaces: the commands and their limits, undo, save, load, a file that moved, and an
-# exported game without the folder Cache on each graphics API. A rough and a smooth layer of one color differ there.
+# exported game without the folder Cache on Direct3D 12. A rough and a smooth layer of one color differ there.
 . "$PSScriptRoot/Testing.ps1"
 Add-Type -AssemblyName System.Drawing
 Write-Game "$root/Game" (,(Format-Object 'Player start' '0 0.1 0')) @() Field

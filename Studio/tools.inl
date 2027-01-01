@@ -120,10 +120,7 @@
             bool vsync = (resetFlags & BGFX_RESET_VSYNC) != 0;
             if (tick("VSync", &vsync))
                 resetFlags ^= BGFX_RESET_VSYNC; // processEvents applies the new swap chain flags next frame.
-            field("Renderer");
-            if (combo("##backend", &preferredApi, [](void*, int i) { return graphicsApis[i].first; }, nullptr, int(std::size(graphicsApis))) && !automated)
-                std::ofstream(engineRoot / "Studio.renderer") << preferredApi;
-            smallText("A new renderer starts the next time AQUA opens.");
+            smallText("Renderer: Direct3D 12");
             if (button(filesLinked.empty() ? "Open .aqua files with AQUA" : filesLinked, "file", Look::Filled, ui::GetContentRegionAvail().x / s) && !automated)
                 try {
                     launch::linkFiles();

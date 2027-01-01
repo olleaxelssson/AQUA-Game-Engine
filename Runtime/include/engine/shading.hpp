@@ -62,13 +62,13 @@ struct SurfaceGraph {
 };
 struct Material;
 void useSurface(Material& material, const std::filesystem::path& file); // With the first values of its numbers. An empty file takes it away.
-// The shaders of a .surface file are in the folder .surfaces beside it, for each graphics API. An exported game has only them.
+// The shaders of a .surface file are in the folder .surfaces beside it, in DXIL. An exported game has only them.
 std::filesystem::path madeSurface(const std::filesystem::path& file);
 struct MadeSurface {
     bool holes = false, moves = false; // It leaves out pixels, or moves the corners.
     bool now = false;                  // Of the graph as it is.
     std::map<std::string, std::string> shaders; // fs, fs_depth, and with moves also vs_lit, vs_many and vs_skin.
-    // api: dxbc, glsl or spirv, a folder in shaders. Without shaders when they are not there, or are for another engine.
+    // Use the dxil folder in shaders. Without shaders when they are not there, or are for another engine.
     static MadeSurface load(const std::filesystem::path& file, const std::filesystem::path& shaders, const std::string& api);
 };
 bool surfaceReady(const std::filesystem::path& file, const std::filesystem::path& shaders); // For all APIs.

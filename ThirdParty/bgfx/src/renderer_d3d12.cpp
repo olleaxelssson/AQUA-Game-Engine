@@ -3345,7 +3345,8 @@ namespace bgfx { namespace d3d12
 			}
 			else if (NULL != mainFrameBuffer().m_swapChain)
 			{
-				uint32_t idx = (m_backBufferColorIdx-1) % m_scd.bufferCount;
+				// AQUA: screenShot runs after submit and before present. Read this frame.
+				const uint32_t idx = m_backBufferColorIdx;
 				m_cmd.finish(m_backBufferColorFence[idx]);
 				backBuffer = mainFrameBuffer().m_backBufferColor[idx];
 			}

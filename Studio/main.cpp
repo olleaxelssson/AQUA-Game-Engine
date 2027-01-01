@@ -10,7 +10,6 @@
 #include <engine/cover.hpp>
 #include <engine/studio.hpp>
 #include <engine/channelpack.hpp>
-#include "../Runtime/host/graphics_api.hpp"
 #include <engine/component.hpp>
 #include <engine/flat.hpp>
 #include <engine/shading.hpp>
@@ -332,7 +331,6 @@ struct Studio : host::App {
     Camera camera;
     float angle = .32f, elevation = .38f, distance = 10;
     Stats stats;
-    int preferredApi = 0;
     void init(int, const char* const*, uint32_t w, uint32_t h) override {
         nameProfileThread("Main");
         std::vector<const char*> words;
@@ -343,24 +341,21 @@ struct Studio : host::App {
         width = w;
         height = h;
         host::GraphicsArguments args(argc, argv);
-        int api = 0;
-        if (std::ifstream(engineRoot / "Studio.renderer") >> api)
-            preferredApi = knownApi(api);
-        if (argc == 1 || args.api == bgfx::RendererType::Count)
-            args.api = graphicsApis[preferredApi].second;
         logToFile("Studio.log");
         reportCrashes("Crashes", "AQUA", std::ranges::none_of(arguments, [](auto& a) { return a == "--screenshot" || a == "--simulate" || a == "--ui-test"; }));
-        info("studio", "Starting on {}", bgfx::getRendererName(args.api));
+        info("studio", "Starting on {}", bgfx::getRendererName(bgfx::RendererType::Direct3D12));
         bgfx::Init init;
-        init.type = args.api;
-        init.callback = &graphicsCallback(init.type == bgfx::RendererType::Direct3D12);
+        init.type = bgfx::RendererType::Direct3D12;
+        init.callback = &graphicsCallback(true);
         init.vendorId = args.vendor;
         init.swapChain.nwh = host::window();
         init.swapChain.width = w;
         init.swapChain.height = h;
         init.reset = resetFlags;
-        if (!bgfx::init(init))
+        if (!bgfx::init(init) || bgfx::getRendererType() != bgfx::RendererType::Direct3D12) {
+            error("studio", "AQUA requires Direct3D 12.");
             std::abort();
+        }
         host::uiCreate();
         addStrongFont();
         pictureFolder(engineRoot / "Cache");

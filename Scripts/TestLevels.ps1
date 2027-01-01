@@ -83,7 +83,7 @@ try{
         $ends[$api]=Read-Place "$root/$api/Progress.txt"
     }
     $kept="$root/kept.txt"
-    Copy-Item "$root/vk/Progress.txt" $kept
+    Copy-Item "$root/d3d12/Progress.txt" $kept
     # After a restart the player stands where the game ended, with the kept value. Then New game in the menu.
     Wait-Runs @(foreach($api in $apis){Start-Level $api 1000})
     foreach($api in $apis){
@@ -103,11 +103,12 @@ try{
         if($wide -ne 320 -or !(Test-Path "$root/$api/Saves/Save 1.txt")){throw "The picture of the save is $wide wide in $api"}
         Assert-File "$root/$api/Progress.txt" '\A.*\n"\d+" "game\.level"$'
         Assert-File "$root/$api/Progress 2.txt" '\A.*\n"\d+" "level1\.level"$'
-        Assert-File "$root/$api/Settings.txt" 'sound 0\.(49|5)','music 0\.(49|5)','effects 1','quality 1','sync 0','textures 3','graphics.bloom 3','graphics.shadows 3','api 1'
+        Assert-File "$root/$api/Settings.txt" 'sound 0\.(49|5)','music 0\.(49|5)','effects 1','quality 1','sync 0','textures 3','graphics.bloom 3','graphics.shadows 3'
     }
     # A damaged file is set aside. A game with other levels begins at the start, with the kept value.
-    Set-Content "$root/d3d11/Progress.txt" (Get-Content $kept -Raw).Substring(0,200)
-    [IO.File]::WriteAllText("$root/vk/Progress.txt",((Read-Text $kept) -replace '(?m)^(ROWS|\d+) ".*\n','' -replace '(?<=^PROGRESS1\s+)"\d+"','"1"'))
+    New-Item "$root/legacy","$root/recent" -ItemType Directory -Force | Out-Null
+    Set-Content "$root/d3d12/Progress.txt" (Get-Content $kept -Raw).Substring(0,200)
+    [IO.File]::WriteAllText("$root/legacy/Progress.txt",((Read-Text $kept) -replace '(?m)^(ROWS|\d+) ".*\n','' -replace '(?<=^PROGRESS1\s+)"\d+"','"1"'))
     # But a saved game that knows its objects goes on in the changed level: at its place, and with the gate gone.
     New-Item "$root/later" -ItemType Directory | Out-Null
     Copy-Item $kept "$root/later/Progress.txt"
@@ -115,23 +116,23 @@ try{
     New-Item "$root/void" -ItemType Directory | Out-Null
     $rows=(Read-Text $kept) -split "`n";$rows[2]='500 -30 500 500 0 500 0';[IO.File]::WriteAllText("$root/void/Progress.txt",$rows -join "`n")
     # The saved game that was played last goes on.
-    Copy-Item $kept "$root/gl/Progress 2.txt"
-    (Get-Item "$root/gl/Progress 2.txt").LastWriteTime=(Get-Date).AddMinutes(1)
-    Wait-Runs @((Start-Level d3d11),(Start-Level vk),(Start-Level gl),(Start-Level d3d11 -Game "$root/out/Later/Two Levels.exe" -Folder later),(Start-Level d3d11 -Folder void))
-    $cut,$other,$last,$later,$void=foreach($run in 'd3d11','vk','gl','later','void'){,(Read-Game $run)[20]}
+    Copy-Item $kept "$root/recent/Progress 2.txt"
+    (Get-Item "$root/recent/Progress 2.txt").LastWriteTime=(Get-Date).AddMinutes(1)
+    Wait-Runs @((Start-Level d3d12),(Start-Level d3d12 -Folder legacy),(Start-Level d3d12 -Folder recent),(Start-Level d3d12 -Game "$root/out/Later/Two Levels.exe" -Folder later),(Start-Level d3d12 -Folder void))
+    $cut,$other,$last,$later,$void=foreach($run in 'd3d12','legacy','recent','later','void'){,(Read-Game $run)[20]}
     $place=Read-Place $kept
-    if($cut[3] -ne '-6' -or $cut[6] -ne '0' -or !(Test-Path "$root/d3d11/Progress.txt.broken")){throw "A damaged file: $cut"}
+    if($cut[3] -ne '-6' -or $cut[6] -ne '0' -or !(Test-Path "$root/d3d12/Progress.txt.broken")){throw "A damaged file: $cut"}
     if($other[3] -ne '-6' -or $other[6] -ne '1'){throw "Other levels: $other"}
     if(!(Test-Near $last[3] $place[3] .05) -or $last[6] -ne '1'){throw "The last saved game did not go on: $last"}
     if(!(Test-Place $later $place) -or $later[6] -ne '1' -or $later[8] -ne '1'){throw "The later version did not go on at $place : $later"}
     if(!(Test-Place $void (0,0,0,-6)) -or $void[6] -ne '1'){throw "A saved game without ground did not go on at the start: $void"}
     # The key stays after a restart, so W does nothing. A broken file gives the default keys.
-    Set-Content "$root/vk/Controls.txt" 'jump Banana'
-    Wait-Runs @((Start-Level d3d11 400 ''),(Start-Level vk 400 ''))
-    $rows=Read-Game d3d11
+    Set-Content "$root/legacy/Controls.txt" 'jump Banana'
+    Wait-Runs @((Start-Level d3d12 400 ''),(Start-Level d3d12 400 '' -Folder legacy))
+    $rows=Read-Game d3d12
     if($rows[20][7] -ne 'I' -or $rows[140][5] -ne '5' -or !(Test-Near $rows[140][3] -6 .1)){throw "The new key did not stay: $($rows[140])"}
-    if((Read-Game vk)[20][7] -ne 'W'){throw 'A broken controls file did not give the default keys'}
+    if((Read-Game legacy)[20][7] -ne 'W'){throw 'A broken controls file did not give the default keys'}
 }finally{
     Remove-Item -LiteralPath $away -Recurse -Force
 }
-'Exits in AQUA, Stop, saving, an export with two levels from the startup scene, a missing start, a remembered channel, a changed key that stays after a restart, a broken controls file, going on after a restart, New game, two saved games, damaged progress, progress of other levels, a place without ground, the settings menu and the icon passed on Direct3D 11, Vulkan and OpenGL'
+'Exits in AQUA, Stop, saving, an export with two levels from the startup scene, a missing start, a remembered channel, a changed key that stays after a restart, a broken controls file, going on after a restart, New game, two saved games, damaged progress, progress of other levels, a place without ground, the settings menu and the icon passed on Direct3D 12'

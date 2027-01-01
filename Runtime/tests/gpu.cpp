@@ -1,5 +1,5 @@
 // Draws small stages with each part of the renderer, and compares the pictures.
-// RenderTests <d3d11|vk|gl|d3d12> <shaders of the first renderer> <Runtime folder>
+// RenderTests d3d12 <shaders of the first renderer> <Runtime folder>
 #include "window.hpp"
 #include <engine/surface.hpp>
 #include <bx/math.h>
@@ -2683,6 +2683,12 @@ int main(int argc, char** argv) {
     if (argc != 4)
         return 1;
     return withGraphics(argv[1], [&] {
+        bgfx::RendererType::Enum available[bgfx::RendererType::Count];
+        const auto count = bgfx::getSupportedRenderers(bgfx::RendererType::Count, available);
+        for (uint8_t i = 0; i < count; ++i) {
+            // Noop is bgfx's internal null device, never an AQUA renderer.
+            CHECK(available[i] == bgfx::RendererType::Noop || available[i] == bgfx::RendererType::Direct3D12);
+        }
         Tests tests(argv[2], argv[3]);
         for (auto part : {&Tests::firstRenderer, &Tests::dressed, &Tests::shadowCasters, &Tests::crystal, &Tests::beaconMaps, &Tests::lampShadows, &Tests::beams, &Tests::plantShadows, &Tests::grading, &Tests::water, &Tests::flatLamp,
                           &Tests::weather, &Tests::clouds, &Tests::deepClouds, &Tests::cloudsInMirror, &Tests::particles, &Tests::frameGraph, &Tests::culling, &Tests::wall, &Tests::hills, &Tests::character, &Tests::faces, &Tests::shadowEnd, &Tests::shadowEdges, &Tests::towerShadow, &Tests::corners,

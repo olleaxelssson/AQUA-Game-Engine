@@ -1,7 +1,7 @@
 # Supply a WaterBench with the same camera fixture linked against the previous runtime.
 param([string]$Before='build/atmo/old.exe',[string]$OldShaders='build/atmo/old',
       [string]$After='build/engine/Runtime/WaterBench.exe',[string]$Output='build/atmo/results',
-      [string]$Api='d3d11',[switch]$Walk,[switch]$Stills)
+      [string]$Api='d3d12',[switch]$Walk,[switch]$Stills)
 $ErrorActionPreference='Stop'
 Push-Location (Split-Path $PSScriptRoot -Parent)
 try {

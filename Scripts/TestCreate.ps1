@@ -1,5 +1,5 @@
 # Makes things as a creator does, with the mouse: spawns shapes, drops scripts on them, records an animation and draws a picture.
-# Then an exported game must show the same scene on each graphics API, and the eleven shapes must all load.
+# Then an exported game must show the same scene on Direct3D 12, and the eleven shapes must all load.
 . "$PSScriptRoot/Testing.ps1"
 $game="$root/Game"
 $rows=(Format-Object Ground '0 -0.5 0' '40 1 40' 1),(Format-Object 'Player start' '1.3 0.1 -6' -Visible 0)
@@ -64,10 +64,10 @@ $row=foreach($shape in $shapes){"goto $x 1 3";"spawn $shape";$x+=1.3} # Behind w
 Invoke-Aqua export -Game "$root/make/Game" -Commands ($row+'save','export "../out/Room" "Room"')
 $names=Get-Content "$root/export/Game/Levels/Room.level" | Select-Object -Skip 6 -First $shapes.Count | ForEach-Object {($_ -split '"')[1].ToLower()}
 if("$names" -ne "$shapes"){throw "Wrong shapes: $names"}
-$games=foreach($run in @('d3d11',100),@('vk',100),@('gl',100),@('d3d11',160)){Start-Game "game-$($run -join '-')" "$root/export/out/Room/Room.exe" -Frame $run[1] -Api $run[0]}
+$games=foreach($run in @('d3d12',100),@('d3d12',160)){Start-Game "game-$($run -join '-')" "$root/export/out/Room/Room.exe" -Frame $run[1] -Api $run[0]}
 Wait-Runs $games
 $views=foreach($g in $games){,[Picture]::Middle($g.picture)}
-$vk,$gl,$moved=foreach($k in 1..3){[Picture]::Differ($views[0],$views[$k])}
+$moved=[Picture]::Differ($views[0],$views[1])
 if($moved -lt .1){throw "Nothing moves in the game: $moved"}
-if($vk -gt .5 -or $gl -gt .5){throw "The games do not agree: $vk $gl"}
-'Eleven shapes, scripts by dragging, a recorded animation, pixel art and the exported game passed. Differences, 0 to 255: Vulkan {0:n2}, OpenGL {1:n2}, later {2:n2}' -f $vk,$gl,$moved
+
+'Eleven shapes, scripts by dragging, a recorded animation, pixel art and the exported game passed. Differences, 0 to 255: later {0:n2}' -f $moved

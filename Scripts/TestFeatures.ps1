@@ -1,5 +1,5 @@
 # Runs the levels of Projects/Examples. For each one: AQUA edits it, undoes, redoes, saves and exports it, then plays a
-# fixed number of steps. The exported game must have its objects in the same places after the same steps, on each graphics API.
+# fixed number of steps. The exported game must have its objects in the same places after the same steps, on Direct3D 12.
 param([string[]]$Only)
 . "$PSScriptRoot/Testing.ps1"
 # clicks: what the mouse does in the Inspector for the object `click`, after which the saved level needs clicked.
@@ -136,21 +136,21 @@ foreach($f in $features){
         if($far -gt .01){throw "$($f.name) on $api does not agree with AQUA: $far m"}
         ,[Picture]::Middle("$root/$($f.name)-$api/picture.tga")
     }
-    $vk,$gl=[Picture]::Differ($views[0],$views[1]),[Picture]::Differ($views[0],$views[2])
-    if($vk -gt 1 -or $gl -gt 1){throw "$($f.name): the pictures do not agree: $vk $gl"}
-    '{0}: AQUA and the game agree to {1:n4} m. Picture differences, 0 to 255: Vulkan {2:n2}, OpenGL {3:n2}' -f $f.name,$far,$vk,$gl
+    '{0}: AQUA and the game agree to {1:n4} m' -f $f.name,$far
 }
 # Plays an exported level with keys and the mouse, once for each case, and gives its poses in it.
 function Invoke-Cases($level,$cases,$at,$flags){
+    $caseIndex=0
     Wait-Runs @(foreach($c in $cases){
+        $caseIndex++
         $c.name="$level with $($c.press.Replace('|',' ')) on $($c.api)"
-        $c.run=Start-Game "$level-press-$($c.api)" "$root/$level/out/$level.exe" "$flags $($c.size) --press `"$($c.press)`" --poses $(if($c.at){$c.at}else{$at})" -Frame ($at+20) -Api $c.api
+        $c.run=Start-Game "$level-press-$caseIndex" "$root/$level/out/$level.exe" "$flags $($c.size) --press `"$($c.press)`" --poses $(if($c.at){$c.at}else{$at})" -Frame ($at+20) -Api $c.api
         $c.run
     })
     foreach($c in $cases){$c.poses=Read-Poses "$($c.run.cwd)/poses.txt"}
 }
 if($features.name -contains 'Keys'){ # E at the lever opens the door until the next press. A click only moves the target while it is down.
-    $cases=@{api='d3d11';press='E|0.5,0.5';door=4.5},@{api='vk';press='E|Up|E';door=1.5},@{api='gl';press='0.5,0.5';door=1.5;at=38;up=$true}
+    $cases=@{api='d3d12';press='E|0.5,0.5';door=4.5},@{api='d3d12';press='E|Up|E';door=1.5},@{api='d3d12';press='0.5,0.5';door=1.5;at=38;up=$true}
     Invoke-Cases Keys $cases 160
     foreach($c in $cases){
         $door,$target=foreach($name in 'Door','Target'){$c.poses[$name][1]}
@@ -165,10 +165,10 @@ if($features.name -contains 'Keys'){ # E at the lever opens the door until the n
     'Keys in AQUA passed'
 }
 if($features.name -contains 'Settings'){ # The menu with the keys, and with the mouse in windows of other shapes.
-    $cases=@{api='d3d11';w=1280;h=720;press='Tab|Left|Left|Down|Down|Down|Enter|Esc';sound=.9},
+    $cases=@{api='d3d12';w=1280;h=720;press='Tab|Left|Left|Down|Down|Down|Enter|Esc';sound=.9},
         @{api='d3d12';w=1280;h=720;press='PadBack|stick:-1,0|-|PadLeft|PadDown|PadDown|PadDown|PadA|PadB';sound=.9},
-        @{api='vk';w=1600;h=900;click=@(35,-109),@(-232,60),@(0,166);sound=.5},
-        @{api='gl';w=700;h=850;click=@(35,-109),@(-232,60);sound=.5}
+        @{api='d3d12';w=1600;h=900;click=@(35,-109),@(-232,60),@(0,166);sound=.5},
+        @{api='d3d12';w=700;h=850;click=@(35,-109),@(-232,60);sound=.5}
     foreach($c in $cases){
         $c.size="--size $($c.w) $($c.h)"
         $scale=[Math]::Min($c.w/1280,$c.h/720)
@@ -189,7 +189,7 @@ if($features.name -contains 'States'){ # What the mouse did to the graph. Undo t
 if($features.name -contains 'Story'){ # What the mouse did to the graph, and the exported story to its end with the keys and with the mouse.
     Assert-File "$root/Story-clicks/Game/Stories/Gate.story" 'node 5 goal \S+ \S+ 1 1\.5 "Place 1"','node 7 .*\nway 15 ""','node 15 say \S+ \S+ 0 0 "Mira" "Hello\n?"\nway 9 ""\n\z'
     Set-Content "$root/route.txt" '0 13 3','0 40 0.001' -Encoding ascii
-    $cases=@{api='d3d11';press='Enter|Down|Enter|Enter'},@{api='vk';press='0.777,0.918|0.5,0.871|0.777,0.918'},@{api='gl';press='PadA|PadDown|PadA|PadA'}
+    $cases=@{api='d3d12';press='Enter|Down|Enter|Enter'},@{api='d3d12';press='0.777,0.918|0.5,0.871|0.777,0.918'},@{api='d3d12';press='PadA|PadDown|PadA|PadA'}
     Invoke-Cases Story $cases 560 '--route ../route.txt'
     foreach($c in $cases){
         $gate=$c.poses['Gate'][1]
@@ -210,4 +210,4 @@ if($features.name -contains 'Platformer'){ # New project > 2D game, with each of
         "$($c.name) passed"
     }
 }
-"$($features.Count) example levels passed in AQUA and in exported games on Direct3D 11, Vulkan and OpenGL"
+"$($features.Count) example levels passed in AQUA and in exported games on Direct3D 12"

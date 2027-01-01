@@ -1,4 +1,4 @@
-# Natural light: the command, its limits, undo, save, play and stop, and an exported game on each graphics API. A wide roof holds back the sky only
+# Natural light: the command, its limits, undo, save, play and stop, and an exported game on Direct3D 12. A wide roof holds back the sky only
 # with it, and a level without it does not change.
 . "$PSScriptRoot/Testing.ps1"
 $stone=@{Body=1;Color='0.7 0.7 0.7'}

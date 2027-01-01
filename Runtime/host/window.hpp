@@ -85,9 +85,8 @@ class FrameClock {
     }
     double delta() const { return seconds; } // Seconds between the last two frames.
 };
-// --d3d11, --d3d12, --vk or --gl, and --amd, --intel, --nvidia or --sw. Without one: Count and BGFX_PCI_ID_NONE.
+// The adapter can be selected with --amd, --intel, --nvidia or --sw.
 struct GraphicsArguments {
-    bgfx::RendererType::Enum api = bgfx::RendererType::Count;
     uint16_t vendor = BGFX_PCI_ID_NONE;
     GraphicsArguments(int argc, const char* const* argv);
 };

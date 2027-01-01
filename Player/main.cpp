@@ -21,7 +21,6 @@
 #include "../Runtime/host/powered_by.hpp"
 #include "../Runtime/host/film.hpp"
 #include "../Runtime/host/fonts.hpp"
-#include "../Runtime/host/graphics_api.hpp"
 #include "../Runtime/host/interface.hpp"
 #include "../Runtime/host/partner.hpp"
 #include "../Runtime/host/poses.hpp"
@@ -79,7 +78,6 @@ struct Settings { // Of the player, in Settings.txt.
     bool headphones = false;                     // Sounds have a direction for ears.
     bool speak = false, speakLines = false;      // The menus, and the lines of cutscenes too.
     GraphicsSettings graphics;
-    int api = 0; // Of graphicsApis. For the next start.
     int level() const { // Of graphicsLevels. -1: none of them, as when a game or a file sets its own.
         for (int i = 0; i < int(std::size(graphicsLevels)); i++)
             if (auto& l = graphicsLevels[i]; l.best == best && l.textures == textures && l.graphics == graphics)
@@ -135,8 +133,6 @@ struct Settings { // Of the player, in Settings.txt.
                 speak = v != 0;
             else if (name == "lines")
                 speakLines = v != 0;
-            else if (name == "api")
-                api = knownApi(int(std::clamp(v, -1.f, 99.f)));
             else
                 for (auto& o : graphicsOptions)
                     if (name == std::string("graphics.") + o.key)
@@ -148,7 +144,7 @@ struct Settings { // Of the player, in Settings.txt.
             fs::create_directories(file.parent_path(), ignored);
         std::ofstream f(file);
         f << "sound " << sound << "\nmusic " << music << "\neffects " << effects << "\nvoices " << voices << "\nmouse " << mouse << "\nview " << view << "\nvibration " << vibration << "\nlanguage " << language << "\nquality " << best << "\ntextures " << textures << "\nsync " << sync << "\nfull " << full << "\n";
-        f << "text " << text << "\nshake " << shake << "\nsight " << sight << "\nblur " << blur << "\ncaptions " << captions << "\nplate " << plate << "\nonce " << once << "\nheadphones " << headphones << "\nspeak " << speak << "\nlines " << speakLines << "\napi " << api << "\n";
+        f << "text " << text << "\nshake " << shake << "\nsight " << sight << "\nblur " << blur << "\ncaptions " << captions << "\nplate " << plate << "\nonce " << once << "\nheadphones " << headphones << "\nspeak " << speak << "\nlines " << speakLines << "\n";
         for (auto& o : graphicsOptions)
             f << "graphics." << o.key << " " << graphics.*o.value << "\n";
         return bool(f.flush());
@@ -216,7 +212,7 @@ struct Filming : bgfx::CallbackI {
             if (movie && (w != wide || h != high))
                 throw std::runtime_error("The window got another size during the movie");
             if (format != bgfx::TextureFormat::BGRA8)
-                throw std::runtime_error("This graphics API cannot make movies. Use Direct3D 11");
+                throw std::runtime_error("Unexpected D3D12 movie color format");
             wide = w, high = h, pitch = bytes, flipped = flip;
             if (!movie)
                 movie.emplace(file, w & ~1u, h & ~1u);
@@ -276,7 +272,12 @@ struct Filming : bgfx::CallbackI {
         std::abort();
     }
     void traceVargs(const char*, uint16_t, const char*, va_list) override {}
-    void screenShot(const char*, uint32_t, uint32_t, uint32_t, bgfx::TextureFormat::Enum, const void*, uint32_t, bool) override {}
+    void screenShot(const char* name, uint32_t w, uint32_t h, uint32_t stride, bgfx::TextureFormat::Enum format,
+                    const void* data, uint32_t size, bool flip) override {
+        if (std::string_view(name) != "movie") return;
+        captureBegin(w, h, stride, format, flip);
+        captureFrame(data, size);
+    }
 };
 class Player : public host::App {
     std::optional<Lighting> gpu;
@@ -351,7 +352,7 @@ class Player : public host::App {
     std::optional<Filming> filming; // For --movie: each frame is 1/60 s.
     PlayRecord played;              // For --play: what the player does in it.
     size_t playedAt = 0;
-    bool filmed = false; // It has begun.
+    size_t requestedPictures = 0;
     std::optional<Sequence> film; // For --film: this shows the recorded play, in place of the player's eyes.
     std::string filmFile;
     TakeFigure figure;
@@ -511,17 +512,21 @@ class Player : public host::App {
             missing = std::current_exception();
         }
         bgfx::Init init;
-        init.type = args.api == bgfx::RendererType::Count ? graphicsApis[settings.api].second : args.api;
-        init.callback = &graphicsCallback(init.type == bgfx::RendererType::Direct3D12);
-        if (filming)
-            init.type = bgfx::RendererType::Direct3D11, init.callback = &*filming, init.swapChain.formatColor = bgfx::TextureFormat::RGBA8; // bgfx swaps red and blue of any window that it captures.
+        init.type = bgfx::RendererType::Direct3D12;
+        init.callback = &graphicsCallback(true);
+        if (filming) {
+            init.callback = &*filming;
+            init.swapChain.formatColor = bgfx::TextureFormat::BGRA8;
+        }
         init.vendorId = args.vendor;
         init.swapChain.nwh = host::window();
         init.swapChain.width = w;
         init.swapChain.height = h;
         init.reset = flags;
-        if (!bgfx::init(init)) // It uses another API when the computer does not have this one.
+        if (!bgfx::init(init) || bgfx::getRendererType() != bgfx::RendererType::Direct3D12) {
+            std::ofstream("player-error.txt") << "AQUA requires Direct3D 12.";
             std::abort();
+        }
         host::uiCreate();
         ui::GetIO().BackendFlags |= ImGuiBackendFlags_HasGamepad; // Else the menu does not hear a controller.
         addWindowsLetters(ui::GetIO().Fonts->Fonts[0], ui::GetIO().Fonts->Sources[0].SizePixels);
@@ -1460,10 +1465,6 @@ class Player : public host::App {
         apply();
         if (done)
             problem = settings.save(controls.parent_path() / "Settings.txt") ? "" : "These settings are not saved.";
-        if (button((std::string("Graphics API: ") + graphicsApis[settings.api].first).c_str(), "API")) {
-            settings.api = (settings.api + 1) % int(std::size(graphicsApis));
-            problem = settings.save(controls.parent_path() / "Settings.txt") ? said("The new API starts the next time.") : "These settings are not saved.";
-        }
         if (button("Back", "Close settings"))
             setting = false;
         tell(problem);
@@ -1815,7 +1816,7 @@ class Player : public host::App {
             host::setKey(host::Key::Esc, 0, frame == 150 || frame == 230 || frame == 350 || frame == 430 || frame == 620 || frame == 710 || frame == 770 || frame == 900);
             host::setKey(host::Key::KeyI, 0, frame == 210 || (frame >= 240 && frame < 350) || (frame >= 402 && frame < 425) || (frame >= 540 && frame < 600) || (frame >= 780 && frame < 870));
             pointer.buttons[host::MouseButton::Left] = false;
-            for (auto [at, name] : {std::pair{170, "Controls"}, {190, "Forward"}, {220, "Close controls"}, {360, "New game"}, {372, "Begin again"}, {440, "Settings"}, {446, "Sound"}, {456, "Sync"}, {466, "Graphics"}, {477, "API"}, {488, "Music"}, {493, "Close settings"}, {500, "Saved games"}, {512, "Saved game 2"}, {630, "Saved games"}, {642, "Saved game 1"}, {720, "Saved games"}, {730, "Save this place"}, {910, "Saved games"}, {920, "Save 1"}})
+            for (auto [at, name] : {std::pair{170, "Controls"}, {190, "Forward"}, {220, "Close controls"}, {360, "New game"}, {372, "Begin again"}, {440, "Settings"}, {446, "Sound"}, {456, "Sync"}, {466, "Graphics"}, {488, "Music"}, {493, "Close settings"}, {500, "Saved games"}, {512, "Saved game 2"}, {630, "Saved games"}, {642, "Saved game 1"}, {720, "Saved games"}, {730, "Save this place"}, {910, "Saved games"}, {920, "Save 1"}})
                 if (frame >= at && frame < at + 5 && where.contains(name)) {
                     pointer.x = int32_t(where[name].x), pointer.y = int32_t(where[name].y);
                     pointer.buttons[host::MouseButton::Left] = frame == at + 2 || frame == at + 3;
@@ -2030,13 +2031,14 @@ class Player : public host::App {
         if (filming && ready && filmWaits)
             filming->sound(*sounds, 1, false);
         else if (filming && ready) {
-            if (!std::exchange(filmed, true)) { // Not with flags: processEvents only looks at them when there is an event.
-                bgfx::SwapChain same;
-                same.nwh = host::window(), same.width = width, same.height = height, same.formatColor = bgfx::TextureFormat::RGBA8;
-                bgfx::reset(BGFX_RESET_CAPTURE, &same);
+            // D3D12 delivers the back buffer through screenShot on the render thread.
+            // Queue exactly one sound block per request, including the last frame.
+            if (requestedPictures < filming->most) {
+                filming->sound(*sounds, film ? std::max(filmSpeed, 0.f) : 1);
+                bgfx::requestScreenShot(BGFX_INVALID_HANDLE, "movie");
+                ++requestedPictures;
+                placeFrame++;
             }
-            filming->sound(*sounds, film ? std::max(filmSpeed, 0.f) : 1);
-            placeFrame++;
             quit |= filming->done();
         }
         bgfx::frame();

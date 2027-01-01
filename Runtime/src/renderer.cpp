@@ -25,24 +25,7 @@ struct Geometry {
     Bounds bounds{};
     std::array<std::vector<Instance>, layers> batches;
 };
-const char* format() {
-    switch (bgfx::getRendererType()) {
-    case bgfx::RendererType::Direct3D11:
-        return "dxbc";
-    case bgfx::RendererType::Direct3D12:
-        return "dxil";
-    case bgfx::RendererType::OpenGL:
-        return "glsl";
-    case bgfx::RendererType::Vulkan:
-        return "spirv";
-    case bgfx::RendererType::Metal:
-        return "metal";
-    case bgfx::RendererType::OpenGLES:
-        return "essl";
-    default:
-        throw std::runtime_error("No instancing shaders for this backend");
-    }
-}
+const char* format() { return "dxil"; }
 std::string readShader(const std::filesystem::path& file) {
     auto bytes = readFile(file);
     if (bytes.empty() || bytes.size() > 16 * 1024 * 1024)

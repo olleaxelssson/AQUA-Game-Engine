@@ -3,7 +3,7 @@
 $limit=120
 $bench="$EngineRoot/build/engine/Runtime/EdgeBench.exe"
 if(!(Test-Path $bench)){throw "Build EdgeBench in build/engine first"}
-& $bench d3d11 "$EngineRoot/Runtime/shaders" "$root/fixture"
+& $bench d3d12 "$EngineRoot/Runtime/shaders" "$root/fixture"
 if($LASTEXITCODE){throw 'EdgeBench failed'}
 New-Home $root
 Copy-Item "$root/fixture/Before.level" "$root/Corner.level"

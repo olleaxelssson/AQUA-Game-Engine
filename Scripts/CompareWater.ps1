@@ -1,6 +1,6 @@
 # Compare the current implementation with the surf setting off and on.
 # Build the WaterBench CMake target in build/engine before running this file.
-param([switch]$Breakers,[int]$Width=1920,[int]$Height=1080,[string]$Api='d3d11')
+param([switch]$Breakers,[int]$Width=1920,[int]$Height=1080,[string]$Api='d3d12')
 $ErrorActionPreference='Stop'
 Push-Location (Split-Path $PSScriptRoot -Parent)
 try {

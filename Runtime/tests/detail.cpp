@@ -1,5 +1,5 @@
 // A forest on a hill, drawn in full, with levels of detail, and with impostors. Checks that the pictures agree and that
-// the work drops, and prints the times. DetailTests <d3d11|vk|gl> <Runtime folder> [folder for pictures] [Forest.level]
+// the work drops, and prints the times. DetailTests d3d12 <Runtime folder> [folder for pictures] [Forest.level]
 #include "window.hpp"
 #include <engine/animation.hpp>
 #include <engine/cover.hpp>

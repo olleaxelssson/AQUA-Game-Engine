@@ -16,7 +16,7 @@ Wait-Runs @((Start-Aqua movie '--project Game' -Commands 'movie Film.sequence' -
 $stills='30,89,90,120,121,122,200,230'
 $film="--play `"$game/Playtests/Play.play`" --film `"$game/Film.sequence`" --movie Movie.mp4 4 --size 1280 720 --stills $stills"
 $runs=@(foreach($n in 1,2){Start-Run "film$n" "$root/out/Room/Room.exe" "$root/film$n" $film "$root/film$n/player-error.txt"})
-$runs+=@(foreach($frame in 90,135,150){Start-Run "play$frame" "$root/out/Room/Room.exe" "$root/play$frame" "--d3d11 --play `"$game/Playtests/Play.play`" --poses $frame --screenshot picture --screenshot-frame $($frame+5)" "$root/play$frame/player-error.txt"})
+$runs+=@(foreach($frame in 90,135,150){Start-Run "play$frame" "$root/out/Room/Room.exe" "$root/play$frame" "--d3d12 --play `"$game/Playtests/Play.play`" --poses $frame --screenshot picture --screenshot-frame $($frame+5)" "$root/play$frame/player-error.txt"})
 Wait-Runs $runs
 foreach($n in $stills -split ','){
     if((Get-FileHash "$root/film1/still-$n.tga").Hash -ne (Get-FileHash "$root/film2/still-$n.tga").Hash){throw "Picture $n is not the same in the second film"}

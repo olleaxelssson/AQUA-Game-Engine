@@ -442,7 +442,7 @@ static void surfaces() {
             for (int k = 0; k < 20; k++)
                 broken[random() % 200] = char(random());
         writeFile(madeSurface(file), broken);
-        MadeSurface::load(file, shaders, "dxbc");
+        MadeSurface::load(file, shaders, "dxil");
     }
     fs::remove_all(folder);
 }
@@ -622,7 +622,7 @@ static void addons() { // A released game, a patch for it, and a mod from a play
         forge("mods/bad/a.png", "x");
         CHECK(fault(true).empty())
         open("two"), keepInside({root}), addMod(mod);
-        for (auto [name, reason] : {std::pair{"../x.png", "outside"}, {"mods/bad/run.exe", "program"}, {"shaders/dxbc/fs_lit.bin", "cannot have"}, {"game.level", "cannot have"}, {"mods/other/a.png", "cannot have"}, {"replace/a/b.png", "cannot have"}}) {
+        for (auto [name, reason] : {std::pair{"../x.png", "outside"}, {"mods/bad/run.exe", "program"}, {"shaders/dxil/fs_lit.bin", "cannot have"}, {"game.level", "cannot have"}, {"mods/other/a.png", "cannot have"}, {"replace/a/b.png", "cannot have"}}) {
             forge(name, "x");
             CHECK(has(fault(), reason))
         }

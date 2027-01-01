@@ -88,8 +88,8 @@ Color warmth(float kelvin) {
     return {std::max(c.r, 0.f) / most, std::max(c.g, 0.f) / most, std::max(c.b, 0.f) / most};
 }
 namespace {
-constexpr const char* apis[]{"dxbc", "glsl", "spirv"};
-constexpr const char* profiles[]{"s_5_0", "330", "spirv"};
+constexpr const char* apis[]{"dxil"};
+constexpr const char* profiles[]{"s_6_0"};
 uint64_t sumOf(const std::string& bytes) { // FNV-1a: the same in every build of the engine.
     uint64_t h = 14695981039346656037u;
     for (unsigned char c : bytes)

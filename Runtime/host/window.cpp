@@ -523,13 +523,8 @@ void setPadAxis(int pad, GamepadAxis::Enum axis, int32_t value) { seen.axes[pad]
 float fixedStep() { return seen.step; }
 
 GraphicsArguments::GraphicsArguments(int argc, const char* const* argv) {
-    static constexpr std::pair<std::string_view, bgfx::RendererType::Enum> apis[]{{"--d3d11", bgfx::RendererType::Direct3D11}, {"--d3d12", bgfx::RendererType::Direct3D12},
-                                                                                 {"--vk", bgfx::RendererType::Vulkan}, {"--gl", bgfx::RendererType::OpenGL}};
     static constexpr std::pair<std::string_view, uint16_t> vendors[]{{"--amd", BGFX_PCI_ID_AMD}, {"--intel", BGFX_PCI_ID_INTEL}, {"--nvidia", BGFX_PCI_ID_NVIDIA}, {"--sw", BGFX_PCI_ID_SOFTWARE_RASTERIZER}};
     for (int i = 1; i < argc; i++) {
-        for (auto [name, value] : apis)
-            if (argv[i] == name)
-                api = value;
         for (auto [name, value] : vendors)
             if (argv[i] == name)
                 vendor = value;

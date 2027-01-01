@@ -29,4 +29,4 @@ Small levels that show one feature each. Open `Examples.aqua-proj` in AQUA, open
 | Together | Two players at one screen | W, A, S and D for the one, the arrow keys or a controller for the other |
 | Story | A story with dialogue, answers, two goals on the map, a gate and a number | Open **Tools > Story** and add a step, then **Play** |
 
-`Scripts\TestFeatures.ps1` opens each level in AQUA, changes it with commands and with the mouse, exports it, and compares the game with AQUA on Direct3D 11, Vulkan and OpenGL. `-Only Joints,Settings` selects levels.
+`Scripts\TestFeatures.ps1` opens each level in AQUA, changes it with commands and with the mouse, exports it, and compares the game with AQUA on Direct3D 12. `-Only Joints,Settings` selects levels.

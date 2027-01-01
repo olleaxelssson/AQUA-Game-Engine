@@ -36,7 +36,7 @@ The clock accepts elapsed seconds. It caps each advance at 250 ms and exposes th
 
 ## Render a frame
 
-1. Initialize bgfx in the host. Construct engine::Renderer with the path to bgfx/examples/runtime/shaders or a deployed copy. Supply vs_instancing.bin and fs_instancing.bin in dxbc for Direct3D 11, spirv for Vulkan or glsl for OpenGL.
+1. Initialize bgfx in the host. Construct engine::Renderer with the path to bgfx/examples/runtime/shaders or a deployed copy. Supply vs_instancing.bin and fs_instancing.bin in dxil for Direct3D 12.
 2. Create a Scene and entities. Set each visible object's surface to an engine::Surface. Use rotation angles in radians and camera field of view in degrees. The default camera looks along positive Z.
 3. Call scene.enqueue(renderer). For temporary objects, call renderer.enqueue(surface, matrix) directly. Pass a model matrix with translation at indices 12 through 14.
 4. Call renderer.submit(width, height, camera). Reserve four consecutive bgfx view IDs starting at firstView. The first view clears color and depth. The remaining layers share depth. Set the framebuffer for all four views if rendering offscreen.

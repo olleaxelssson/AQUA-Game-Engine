@@ -2,7 +2,7 @@
 
 Studio is the level editor for [AQUA Engine](../README.md) (Axelsson Quantum Unified Architecture).
 
-Double-click **AQUA.exe** in D:\Github\Engine. This is the program of Studio. Make a shortcut to it if you want one, but keep the file there: it uses the folders beside it. The default backend is Direct3D 11. Run **AQUA.exe --vk** or **AQUA.exe --gl** to select another backend. Save first and reopen the same level. Use **BuildAQUA.exe** to rebuild the editor. **BuildEngine.cmd** builds and tests the reusable library independently.
+Double-click **AQUA.exe** in D:\Github\Engine. This is the program of Studio. Make a shortcut to it if you want one, but keep the file there: it uses the folders beside it. Studio, exported games and movie capture require Direct3D 12. Earlier renderer preferences are ignored. Re-export existing games to include the new Player and DXIL shaders. Use **BuildAQUA.exe** to rebuild the editor. **BuildEngine.cmd** builds and tests the reusable library independently.
 
 ## Learn AQUA
 

@@ -1,4 +1,4 @@
-# Exports a level with Studio, moves the result to a folder with an unusual name, and plays it there on each graphics API.
+# Exports a level with Studio, moves the result to a folder with an unusual name, and plays it there on Direct3D 12.
 . "$PSScriptRoot/Testing.ps1"
 $limit=40
 New-Home $root -Export
@@ -23,9 +23,13 @@ try{
     if(!@($made | Where-Object Extension -eq '.picture').Count){throw 'The game has no prepared pictures'}
     Assert-File "$root/out/$name/Licenses.txt" 'Morten S\. Mikkelsen','Mikulas Florek','Advanced Micro Devices','2016 MJP','Omar Cornut','Eduardo Doria'
     if(Test-Path "$root/out/$name/data*" -Exclude data.pack){throw 'The export left its working folder'}
+    $formats=@(Get-ChildItem "$root/unpacked/shaders" -Directory)
+    if($formats.Count -ne 1 -or $formats[0].Name -ne 'dxil' -or !(Test-Path "$root/unpacked/shaders/dxil/fs_lit.bin")){
+        throw 'Expected only the Direct3D 12 shader pack'
+    }
     Assert-File "$root/unpacked/game.level" $null ':[/\\]' # A folder of this computer.
     Move-Item "$root/out/$name" $away
-    $runs=foreach($api in $apis){Start-Game $api "$away/$name.exe" '--ui-test' -Frame 140 -Api $api}
+    $runs=@(foreach($api in $apis){Start-Game $api "$away/$name.exe" '--ui-test' -Frame 140 -Api $api})
     $dll=$null
     for($i=0;$i -lt 60 -and !$dll -and !$runs[0].process.HasExited;$i++){
         Start-Sleep -Milliseconds 50
@@ -49,4 +53,4 @@ try{
 }finally{
     if(Test-Path $away){Remove-Item -LiteralPath $away -Recurse -Force}
 }
-'Export from Studio, replace an export, refuse a folder in use, own C++ runtime, folder with another alphabet, start point, walking, a script and a sound passed on Direct3D 11, Vulkan and OpenGL'
+'Export from Studio, replace an export, refuse a folder in use, own C++ runtime, folder with another alphabet, start point, walking, a script and a sound passed on Direct3D 12'

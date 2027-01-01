@@ -1,4 +1,4 @@
-# A world of nine regions in a line, 1 km long. Plays it in AQUA, exports it, and lets the player go to the end and back on each graphics API.
+# A world of nine regions in a line, 1 km long. Plays it in AQUA, exports it, and lets the player go to the end and back on Direct3D 12.
 # Windows slows down programs in hidden windows. Use -Visible to measure the time of whole frames.
 param([switch]$Visible)
 . "$PSScriptRoot/Testing.ps1"
@@ -62,4 +62,4 @@ foreach($api in $apis){
     $c=$calm | Sort-Object; $b=$changes | Sort-Object
     "$(if($Visible){'Whole frames'}else{'Program only'}), "+'{0}: calm {1:n2} ms (99%: {2:n2}), at a change {3:n2} ms (worst {4:n1}), {5} waits, {6} and {7} MB' -f $api,$c[[int]($c.Count/2)],$c[[int]($c.Count*.99)],$b[[int]($b.Count/2)],$b[-1],$end[7],$before[9],$again[9]
 }
-'Regions in AQUA, Stop, export, 1.8 km of walking without a hole, a remembered change and steady memory passed on Direct3D 11, Vulkan and OpenGL'
+'Regions in AQUA, Stop, export, 1.8 km of walking without a hole, a remembered change and steady memory passed on Direct3D 12'

@@ -796,8 +796,7 @@ struct Lighting::Data : Kept {
         auto& own = it->second;
         const auto times = ownTimes(file);
         own.times[0] = times[0], own.times[1] = times[1];
-        const auto type = bgfx::getRendererType();
-        const std::string api = type == bgfx::RendererType::Vulkan ? "spirv" : type == bgfx::RendererType::OpenGL ? "glsl" : "dxbc";
+        const std::string api = "dxil";
         try {
             const auto made = MadeSurface::load(file, shaderFolder, api);
             if (!made.now)
@@ -3484,16 +3483,8 @@ struct Lighting::Data : Kept {
         const auto& o = level.objects[i];
         return o.body == Body::Dynamic || worn.contains(i) || moves(o.model) || laid.contains(i);
     }
-    // A depth copy must cover the whole atlas on D3D11. Use the original
-    // path on camera cuts, travelling views and alternate far-map frames.
-    static bool canCopyDepth() {
-        const auto api = bgfx::getRendererType();
-        return api == bgfx::RendererType::Direct3D11 || api == bgfx::RendererType::Direct3D12 ||
-               api == bgfx::RendererType::Vulkan || api == bgfx::RendererType::OpenGL;
-    }
     bool wantsLayers(const Level& level) const {
         if (!level.shadows || current || plain || reuseSun || keepFar ||
-            !canCopyDepth() ||
             !tiles[0].tracked)
             return false;
         bool overlap = false;
@@ -3962,10 +3953,7 @@ struct Lighting::Data : Kept {
 Lighting::~Lighting() = default;
 Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique<Data>()) {
     auto& d = *data;
-    auto type = bgfx::getRendererType();
-    auto root =
-        shaders /
-        (type == bgfx::RendererType::Vulkan ? "spirv" : type == bgfx::RendererType::OpenGL ? "glsl" : "dxbc");
+    auto root = shaders / "dxil";
     d.shaderFolder = shaders;
     d.lit = program(root, "lit");
     d.depth = program(root, "", "depth");
@@ -4025,12 +4013,6 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     d.extra["fade"] = program(root, "litfade", "manyfade");
     d.extra["fade depth"] = program(root, "prepassfade", "manyfade");
     d.extra["grass"] = program(root, "lit", "grass");
-    // The smaller material shaders improved GPU time on Vulkan and OpenGL.
-    if (type == bgfx::RendererType::Vulkan || type == bgfx::RendererType::OpenGL) {
-        d.extra["plant"] = program(root, "plant", "many");
-        d.extra["plant fade"] = program(root, "plantfade", "manyfade");
-        d.extra["plant grass"] = program(root, "plant", "grass");
-    }
     d.extra["grass depth"] = program(root, "prepass", "grass");
     d.extra["grass shadow"] = program(root, "", "grassdepth");
     d.extra["many shadow"] = program(root, "", "manydepth");
@@ -4128,8 +4110,7 @@ Lighting::Lighting(const std::filesystem::path& shaders) : data(std::make_unique
     };
     auto flags = BGFX_TEXTURE_RT | BGFX_SAMPLER_MIN_POINT | BGFX_SAMPLER_MAG_POINT | BGFX_SAMPLER_U_CLAMP |
                  BGFX_SAMPLER_V_CLAMP;
-    if (Data::canCopyDepth())
-        flags |= BGFX_TEXTURE_BLIT_DST;
+    flags |= BGFX_TEXTURE_BLIT_DST;
     auto atlas = bgfx::createTexture2D(3 * resolution, resolution, false, 1, bgfx::TextureFormat::D32F, flags);
     d.shadow = bgfx::createFrameBuffer(1, &atlas, true);
     if (!bgfx::isValid(d.shadow))

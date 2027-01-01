@@ -1,4 +1,4 @@
-# Studio's developer tools and cutscene editor, driven through the UI, then render views on each graphics API.
+# Studio's developer tools and cutscene editor, driven through the UI, then render views on Direct3D 12.
 . "$PSScriptRoot/Testing.ps1"
 $limit=40
 New-Home $root

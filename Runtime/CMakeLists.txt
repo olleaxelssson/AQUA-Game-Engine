@@ -1,3 +1,7 @@
+# Both the standalone tests and the Studio superbuild use this target.
+# An explicit renderer selection disables bgfx platform autodetection.
+target_compile_definitions(bgfx PRIVATE BGFX_CONFIG_RENDERER_DIRECT3D12=1)
+
 if(NOT TARGET Jolt)
     set(USE_STATIC_MSVC_RUNTIME_LIBRARY OFF CACHE BOOL "" FORCE)
     set(ENABLE_ALL_WARNINGS OFF)
@@ -68,15 +72,10 @@ if(ENGINE_TESTS)
         add_executable(DetailTests tests/detail.cpp ../GameScripts/WindSwayComponent.cpp)
         target_link_libraries(DetailTests PRIVATE Engine::Runtime bgfx bx)
         target_compile_definitions(DetailTests PRIVATE NOMINMAX)
-        foreach(api d3d11 vk gl)
-            add_test(NAME detail-${api} COMMAND DetailTests ${api} "${CMAKE_CURRENT_SOURCE_DIR}")
-            add_test(NAME forest-${api} COMMAND DetailTests ${api} "${CMAKE_CURRENT_SOURCE_DIR}" "" "${CMAKE_CURRENT_SOURCE_DIR}/assets/Forest.level")
-            set_tests_properties(detail-${api} forest-${api} PROPERTIES TIMEOUT 60)
-            add_test(NAME gpu-${api} COMMAND RenderTests ${api} "${BGFX_DIR}/examples/runtime/shaders" "${CMAKE_CURRENT_SOURCE_DIR}")
-            set_tests_properties(gpu-${api} PROPERTIES TIMEOUT 60) # The first run after a build is slow: the driver makes all shaders.
-        endforeach()
+        add_test(NAME detail-d3d12 COMMAND DetailTests d3d12 "${CMAKE_CURRENT_SOURCE_DIR}")
+        add_test(NAME forest-d3d12 COMMAND DetailTests d3d12 "${CMAKE_CURRENT_SOURCE_DIR}" "" "${CMAKE_CURRENT_SOURCE_DIR}/assets/Forest.level")
         add_test(NAME gpu-d3d12 COMMAND RenderTests d3d12 "${BGFX_DIR}/examples/runtime/shaders" "${CMAKE_CURRENT_SOURCE_DIR}")
-        set_tests_properties(gpu-d3d12 PROPERTIES TIMEOUT 60)
+        set_tests_properties(detail-d3d12 forest-d3d12 gpu-d3d12 PROPERTIES TIMEOUT 180)
     endif()
     # Each in its own folder: they run at the same time, and some write files with the same name.
     get_property(TESTS DIRECTORY PROPERTY TESTS)

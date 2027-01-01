@@ -5,7 +5,7 @@ $dir="$EngineRoot/build/cmake/bgfx"
 foreach($test in @('Run','01-cubes'),@('Lighting','18-ibl')){
     $name,$program=$test
     $file="$root/$name.tga"
-    Wait-Runs (Start-Run $name "$dir/example-$program.exe" $dir "--d3d11 --screenshot `"$root/$name`"" '' $file)
+    Wait-Runs (Start-Run $name "$dir/example-$program.exe" $dir "--d3d12 --screenshot `"$root/$name`"" '' $file)
     $picture=[Picture]::new($file)
     $data=[IO.File]::ReadAllBytes($file)
     if($data[16] -ne 32){throw 'Invalid frame'}

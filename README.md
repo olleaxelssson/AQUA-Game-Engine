@@ -2,6 +2,8 @@
 
 **AQUA** stands for **Axelsson Quantum Unified Architecture**. This C++20 game engine includes a [reusable runtime](Runtime/README.md) and the [Studio editor](Docs/Studio.md).
 
+AQUA Studio, Player and movie recording require Direct3D 12 and Shader Model 6. Re-export older games to package the DXIL shaders. Legacy renderer preferences are ignored. See the [shader build script](Runtime/shaders/compile.ps1) and the [13 supplied research and design documents](Docs/Research/AQUA/).
+
 ## Status and history
 
 See [Docs/ROADMAP.md](Docs/ROADMAP.md) for the status of every engine system and [Docs/DEVELOPMENT_LOG.md](Docs/DEVELOPMENT_LOG.md) for what each session changed and verified.
@@ -43,7 +45,7 @@ Open **Scripts\Cubes.aqua** to see the rotating cubes and the CPU render. Open *
 
 1. Run **Scripts\build.cmd** from a command prompt. It uses the installed Visual Studio 2026 Build Tools, CMake, Ninja and the x64 compiler. The first build copies the example assets. Keep the build folder beside the sources.
 2. Run **Scripts\render.cmd** if you only want to refresh the CPU image. Restart the cubes demo to load the new image.
-3. In PowerShell, run **.\Scripts\Test.ps1**. It starts both programs with Direct3D 11, checks frame size and color variation, and looks for the CPU image background in the combined frame. It needs a Windows graphics session.
+3. In PowerShell, run **.\Scripts\Test.ps1**. It starts both programs with Direct3D 12, checks frame size and color variation, and looks for the CPU image background in the combined frame. It needs a Windows graphics session.
 
 Validated on 2026-12-21 at 1280 × 720 on NVIDIA hardware. Other backends and Debug builds are untested. The shaders are precompiled. After a change to a shader in Runtime/shaders, run **Runtime\shaders\compile.ps1**. It uses the included `build/bgfx.cmake/bin/shaderc.exe`.
 

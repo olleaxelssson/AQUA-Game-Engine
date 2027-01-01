@@ -1,5 +1,5 @@
 # Plants that cover the ground by rules, see Docs/Vegetation: the commands and their limits, undo, save, load, the reason at a place, and an exported
-# game on each graphics API, where it shows and the brush took a part away. Then both levels of the example start.
+# game on Direct3D 12, where it shows and the brush took a part away. Then both levels of the example start.
 . "$PSScriptRoot/Testing.ps1"
 Write-Game "$root/Game" (,(Format-Object 'Player start' '0 0.1 0')) @() Field
 New-Item "$root/Game/Assets" -ItemType Directory -Force | Out-Null

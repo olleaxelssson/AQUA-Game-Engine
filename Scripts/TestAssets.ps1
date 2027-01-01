@@ -23,12 +23,12 @@ foreach($api in $apis){ # The log has both runs: one picture in the first, and f
     }
     Assert-File "$root/$api/Studio.log" 'No thumbnail|failed|Cannot' 'Reloading .*U\.ppm' # The missing picture is reported, and an unchanged one not loaded again.
 }
-$game="$root/d3d11/Game"
+$game="$root/d3d12/Game"
 Move-Item "$game/Assets/T.ppm" "$game/next.ppm"
 Write-Picture "$game/Assets/T.ppm" '255 0 0'
-Invoke-Aqua dropped $check -Frame 1330 -Folder "$root/d3d11"
+Invoke-Aqua dropped $check -Frame 1330 -Folder "$root/d3d12"
 Assert-File "$game/Levels/Room.level" '"\.\./Assets/B\.prefab"','"Box" "@box" "\.\./Assets/U\.ppm"'
-Invoke-Aqua again '--project Game' -Folder "$root/d3d11"
-$red,$blue=foreach($color in 2,0){[Picture]::Mostly("$root/d3d11/again.tga",$color)}
+Invoke-Aqua again '--project Game' -Folder "$root/d3d12"
+$red,$blue=foreach($color in 2,0){[Picture]::Mostly("$root/d3d12/again.tga",$color)}
 if($blue -lt 2000 -or $red -gt 500){throw "A restart shows the old picture: red $red, blue $blue"}
-'Changed, missing and returned textures in Content and the scene, dragged assets and restart passed on Direct3D 11, Vulkan and OpenGL'
+'Changed, missing and returned textures in Content and the scene, dragged assets and restart passed on Direct3D 12'

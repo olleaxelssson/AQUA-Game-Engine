@@ -1,4 +1,4 @@
-// ForestGpuBench d3d11 old/shaders Runtime/shaders output frames ABBA [profile|plain] [Saint-Barthelemy.level]
+// ForestGpuBench d3d12 old/shaders Runtime/shaders output frames ABBA [profile|plain] [Saint-Barthelemy.level]
 #include "window.hpp"
 #include <engine/math.hpp>
 #include <engine/world.hpp>

@@ -1,36 +1,10 @@
 // TriangleBench API Runtime limit frames pairs output-prefix [mode] [motion]
 // Each pair reverses the order of baseline and trial. Readbacks are outside timed frames.
 #include "window.hpp"
-#define near
-#define far
-#include <d3d11.h>
-#undef near
-#undef far
 
 using Clock = std::chrono::steady_clock;
 static double ms(Clock::duration d) { return std::chrono::duration<double, std::milli>(d).count(); }
 
-static void pipeline(auto draw) {
-    auto* device = static_cast<ID3D11Device*>(bgfx::getInternalData()->context);
-    ID3D11DeviceContext* context;
-    ID3D11Query* query;
-    D3D11_QUERY_DESC desc{D3D11_QUERY_PIPELINE_STATISTICS};
-    CHECK(SUCCEEDED(device->CreateQuery(&desc, &query)));
-    device->GetImmediateContext(&context);
-    context->Begin(query);
-    draw();
-    bgfx::frame();
-    context->End(query);
-    D3D11_QUERY_DATA_PIPELINE_STATISTICS data{};
-    HRESULT status;
-    do {
-        status = context->GetData(query, &data, sizeof(data), 0);
-    } while (status == S_FALSE);
-    query->Release();
-    context->Release();
-    CHECK(status == S_OK);
-    print("IA VS PS CS", data.IAPrimitives, data.VSInvocations, data.PSInvocations, data.CSInvocations);
-}
 
 // One diagnostic frame, outside the timer. The tool owns this memory through completion.
 static void report(const GeometrySample& s) {
@@ -169,8 +143,6 @@ int main(int argc, char** argv) {
             set(pass != 0);
             for (int i = 0; i < 5; i++)
                 draw(0), bgfx::frame();
-            if (std::string(argv[1]) == "d3d11")
-                pipeline([&] { draw(0); });
             measure = true;
             draw(0);
             report(sample);

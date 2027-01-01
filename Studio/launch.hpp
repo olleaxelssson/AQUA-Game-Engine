@@ -24,14 +24,14 @@ inline fs::path program() {
 }
 // A path as one word for another program. The backslash at the end of D:\ would take the quote with it.
 inline std::wstring quoted(const fs::path& p) { return L"\"" + p.wstring() + (p.wstring().ends_with(L'\\') ? L".\"" : L"\""); }
-// Starts a game from the engine's build folder. Without options it uses Direct3D 11, as the games expect.
+// Starts a game from the engine's build folder. The default is Direct3D 12.
 inline void startGame(const std::string& name, const std::vector<std::string>& options) {
     auto folder = program().parent_path() / "build/cmake/bgfx";
     auto exe = folder / (name + ".exe");
     if (!fs::exists(exe))
         throw std::runtime_error(name + " is not built. Run Scripts/BuildGames.cmd in Engine-My-Games, or Scripts/build.cmd for the original demos.");
     auto line = L"\"" + exe.wstring() + L"\"";
-    for (auto& o : options.empty() ? std::vector<std::string>{"--d3d11"} : options)
+    for (auto& o : options.empty() ? std::vector<std::string>{"--d3d12"} : options)
         line += L" \"" + fs::path(o).wstring() + L"\"";
     STARTUPINFOW start{sizeof(start)};
     PROCESS_INFORMATION process{};

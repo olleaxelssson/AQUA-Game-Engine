@@ -3,6 +3,13 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2027-01-01 (221) - Direct3D 12 throughout AQUA
+
+- Studio, Player, filming, material compilation and exported games use D3D12 through bgfx. Ship 82 DXIL shaders. Re-export older games. Other platform implementations remain in upstream source and are disabled in AQUA builds.
+- Record the current back buffer before presentation. The 1080p60 H.264 and AAC test film passed the cut, timing and repeatability checks. Export, levels and surfaces passed. All six selected runtime tests passed, including renderer enumeration. Saint Bert's moving harbor ran at 1080p, 1440p and 4K. This smoke run overlapped testing and is unsuitable for performance comparisons.
+- DXC required dropping the conservative depth hint on distant impostors. They still write computed depth. The old D3D11 pipeline statistics query was retired.
+- Added [13 research and design documents](Research/AQUA/) as supplied.
+
 ## 2027-01-01 (220) - Retain sun cascades as the camera travels
 
 - Keep each light projection while all eight receiver corners, overlap and the filter margins fit. Check caster height and the original texel size. Use the fixed depth layer during camera motion and revalidate the geometry of each cascade.

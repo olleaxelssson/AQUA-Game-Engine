@@ -23,7 +23,7 @@ if (!$Reuse) {
 }
 Push-Location $work
 try {
-    $base = 'd3d11', "$root/Runtime/shaders", $project, '.'
+    $base = 'd3d12', "$root/Runtime/shaders", $project, '.'
     if ($Measure) {
         foreach ($order in 'DEFGHI','IHGFED') {
             Invoke-GrassBench @base timing walk 'trail,edge,wet' $order 1920 1080 |

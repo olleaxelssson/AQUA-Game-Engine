@@ -23,9 +23,9 @@ Wait-Runs @((Start-Aqua before -Game $game -Commands $at),(Start-Aqua after -Gam
     (Start-Aqua play -Game $nested -Commands ($at+'walk') -Frame 200),(Start-Aqua export -Game $nested -Commands 'export "../out/Room" "Room"'))
 Wait-Runs @(foreach($api in $apis){Start-Game "game-$api" "$root/export/out/Room/Room.exe" -Frame 200 -Api $api};Start-Game apart "$root/exportapart/out/Room/Room.exe" -Frame 200)
 $before,$after,$view=foreach($run in 'before','after','play'){,[Picture]::Middle("$root/$run/$run.tga",280,134,692,298)} # The 3D view of AQUA.
-$d3d11,$vk,$gl,$single=foreach($run in 'game-d3d11','game-vk','game-gl','apart'){,[Picture]::Middle("$root/$run/picture.tga")}
+$d3d12,$single=foreach($run in 'game-d3d12','apart'){,[Picture]::Middle("$root/$run/picture.tga")}
 $still=[Picture]::Differ($before,$after)
-$play,$vk,$gl,$apart=foreach($other in $view,$vk,$gl,$single){[Picture]::Differ($d3d11,$other)}
-$numbers='unchanged by new parents {0:n2}, AQUA and game {1:n2}, Vulkan {2:n2}, OpenGL {3:n2}, without parents {4:n2}' -f $still,$play,$vk,$gl,$apart
-if($still -gt .5 -or $play*2 -gt $apart -or $vk -gt .5 -or $gl -gt .5){throw "The pictures do not agree: $numbers"}
+$play,$apart=foreach($other in $view,$single){[Picture]::Differ($d3d12,$other)}
+$numbers='unchanged by new parents {0:n2}, AQUA and game {1:n2}, without parents {2:n2}' -f $still,$play,$apart
+if($still -gt .5 -or $play*2 -gt $apart){throw "The pictures do not agree: $numbers"}
 "Parents by dragging, menu and commands, a new child, undo, reload, play and export passed. Differences, 0 to 255: $numbers"

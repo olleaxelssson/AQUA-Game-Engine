@@ -1,4 +1,4 @@
-# The editor with the built-in steps of --ui-test, the project hub, closing with unsaved work, and a picture on each graphics API.
+# The editor with the built-in steps of --ui-test, the project hub, closing with unsaved work, and a picture on Direct3D 12.
 . "$PSScriptRoot/Testing.ps1"
 $limit=20
 function Assert-Lines($file,$want){
@@ -6,7 +6,7 @@ function Assert-Lines($file,$want){
     if($have -ne $want){throw "$file is not as expected: $have"}
 }
 $log="$root/Studio.log"
-Invoke-Aqua d3d11 '--ui-test' -Frame 532
+Invoke-Aqua d3d12 '--ui-test' -Frame 532
 Assert-Lines Studio.scale '125'
 Assert-File "$root/Highland.scene" '^HIGHLAND2 '
 Assert-Lines ray.log '1 1' # A physics hit and contacts.
@@ -44,7 +44,7 @@ foreach($c in $cases){
 # Without the hub the same questions come before the program ends. It ends by itself, or goes on to its picture.
 $answers=@{name='save';click='save changes';saved=$true;stays=$false},@{name='drop';click="Don't save";saved=$false;stays=$false},@{name='cancel';click='keep open';saved=$false;stays=$true}
 foreach($a in $answers){New-Home "$root/leave-$($a.name)"}
-Wait-Runs @(foreach($a in $answers){$at="$root/leave-$($a.name)";Start-Run "leave-$($a.name)" $aqua $at "--d3d11 --screenshot `"$at/end`" --screenshot-frame 400 --ui-test --clicks `"$box|close window|$($a.click)`"" "$at/Studio.log" $(if($a.stays){"$at/end.tga"})}) -Seconds 30
+Wait-Runs @(foreach($a in $answers){$at="$root/leave-$($a.name)";Start-Run "leave-$($a.name)" $aqua $at "--d3d12 --screenshot `"$at/end`" --screenshot-frame 400 --ui-test --clicks `"$box|close window|$($a.click)`"" "$at/Studio.log" $(if($a.stays){"$at/end.tga"})}) -Seconds 30
 foreach($a in $answers){
     $at="$root/leave-$($a.name)"
     if((Test-Path "$at/end.tga") -ne $a.stays){throw "Leave, $($a.name): it $(if($a.stays){'ended'}else{'went on'})"}
@@ -54,6 +54,6 @@ foreach($a in $answers){
 Add-Content "$root/save/Studio.projects" "`"$root/gone`" `"Gone`" 1"
 Wait-Runs (Start-Aqua hub '--hub' -Folder "$root/save" -Clicks 'settings|settings done' -Frame 300) -Seconds 30
 Assert-File "$root/save/Studio.log" 'Rendered preview My Project' ' (error|warn) .*'
-Invoke-Aqua vk -Api vk -Frame 290
-Invoke-Aqua gl '--simulate' -Api gl -Frame 290
+Invoke-Aqua edit -Frame 290
+Invoke-Aqua simulate '--simulate' -Frame 290
 'Studio edit, undo, redo, move tool, save, play, stop, content import, multiple selection, shortcuts, content search, shared material, prefab placement, asset rename, asset delete, scene tabs, UI scaling, Highland round trip, raycast, contacts, command palette, viewport restore, hierarchy search, project hub, previews, reload and simulation passed'

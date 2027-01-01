@@ -59,4 +59,4 @@ foreach($r in $photos){
     if(!(Select-String -Path $made[0].FullName -Pattern "GPano:FullPanoWidthPixels=`"$($picture.Width)`"" -SimpleMatch -Quiet)){throw "$($r.name) does not say that it shows all directions"}
     $picture.Dispose()
 }
-'An imported character, its clips in play, a blend on the cutscene timeline and an exported game passed on Direct3D 11, Vulkan and OpenGL'
+'An imported character, its clips in play, a blend on the cutscene timeline and an exported game passed on Direct3D 12'
