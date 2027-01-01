@@ -3,7 +3,12 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
-## 2026-12-31 (214) - GPU frame time research
+## 2027-01-01 (215) - Forest GPU comparison
+
+- Added ForestGpuBench, earlier rejection for single-view impostors and two FXAA shortcuts. Rebuilt DXBC, GLSL and SPIR-V.
+- [Comparison](ForestGPU/index.html) and [measurements](ForestGPU/README.md) against af8cdac on D3D11, RTX 3050 OEM. All 15 RGBA pairs matched. Median total GPU time fell 0.79-1.09% across three sizes. FXAA was consistently cheaper. Foliage savings remain uncertain and 4K p95 was slightly higher. Other backends still need runtime checks.
+
+ - GPU frame time research
 
 - [Research report](GPU-Performance/index.html) and [Markdown edition](GPU-Performance/README.md) connect 48 external references with archived AQUA profiles and a ranked experiment plan. All GPU timings are historical. No renderer changes.
 - The standalone C++20 timestamp helper passed synthetic tests with MSVC against the vendored bgfx header. Checked local report links, chapter anchors, reference count and the three calculator defaults. Rebaseline current scenes before acting on older profiles.

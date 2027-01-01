@@ -1,7 +1,7 @@
 #include "impostor.sh"
 struct Far { vec4 base; vec4 normal; vec4 surface; vec4 emission; vec3 at; };
 vec2 frameUv(vec2 cell,vec2 q){return (cell+0.5+clamp(q,-1.0,1.0)*vec2(1.0,u_atlas.z)*0.5*u_atlas.y)/u_atlas.x;}
-void addFrame(inout Far s,vec2 cell,float weight,vec3 p,vec3 ray,float lod){
+void addFrame(inout Far s,vec2 cell,float weight,vec3 p,vec3 ray,float lod,bool singleFrame){
     vec3 f=octDir(cell/(u_atlas.x-1.0));
     vec3 r=rightOf(f);
     vec3 u=cross(f,r);
@@ -9,6 +9,9 @@ void addFrame(inout Far s,vec2 cell,float weight,vec3 p,vec3 ray,float lod){
     vec3 q=p-ray*(dot(p,f)/along);
     vec2 uv=frameUv(cell,vec2(dot(q,r),dot(q,u)));
     float cover=texture2DLod(s_base,uv,lod).a;
+    // Below the depth-correction threshold q stays fixed, so the
+    // second lookup has the same alpha. No other frame can fill the gap.
+    if(singleFrame && cover<=0.02) discard;
 #ifdef COVER_ONLY
     // Zero coverage leaves q unchanged. The second sample would contribute
     // zero to both accumulated coverage and position in the depth pass.
@@ -45,18 +48,18 @@ Far impostor(vec4 grid,vec3 p,vec3 toward,bool gone){
     vec3 share=vec3(min(1.0-k.x,1.0-k.y),abs(k.x-k.y),min(k.x,k.y));
     vec2 side=k.x>k.y?vec2(1.0,0.0):vec2(0.0,1.0);
     if(lod>0.7) // Under about 45 pixels wide, the nearest picture alone looks the same and costs a third.
-        addFrame(s,cell+(share.x>=max(share.y,share.z)?vec2_splat(0.0):share.y>=share.z?side:vec2_splat(1.0)),1.0,p,ray,lod);
+        addFrame(s,cell+(share.x>=max(share.y,share.z)?vec2_splat(0.0):share.y>=share.z?side:vec2_splat(1.0)),1.0,p,ray,lod,true);
     else {
-        addFrame(s,cell,share.x,p,ray,lod);
+        addFrame(s,cell,share.x,p,ray,lod,false);
 #ifdef COVER_ONLY
         // Remaining samples are at most opaque. Leave room for rounding.
         if(s.base.a+share.y+share.z<0.499) discard;
 #endif
-        addFrame(s,cell+side,share.y,p,ray,lod);
+        addFrame(s,cell+side,share.y,p,ray,lod,false);
 #ifdef COVER_ONLY
         if(s.base.a+share.z<0.499) discard;
 #endif
-        addFrame(s,cell+vec2(1.0,1.0),share.z,p,ray,lod);
+        addFrame(s,cell+vec2(1.0,1.0),share.z,p,ray,lod,false);
     }
     if(s.base.a<0.5) discard;
     float scale=1.0/s.base.a;
