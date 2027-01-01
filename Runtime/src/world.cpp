@@ -9,13 +9,15 @@
 #include <unordered_map>
 namespace engine {
 namespace {
+std::vector<Progress::Part::Row> rowsOf(const Level&);
 struct Loaded { // Made by a job: the slow parts.
     Level level;
     Physics::Shapes shapes;
     SoundClips clips;
+    std::vector<Progress::Part::Row> rows;
 };
 Loaded load(const std::string& file, Vec3 offset) {
-    Loaded out{Level::load(file), {}, {}};
+    Loaded out{Level::load(file), {}, {}, {}};
     playerStart(out.level); // Hides the marks.
     for (auto& o : out.level.objects) {
         o.role = GameRole::None;
@@ -26,6 +28,7 @@ Loaded load(const std::string& file, Vec3 offset) {
     }
     out.shapes = Physics::shapes(out.level);
     out.clips = loadSounds(out.level);
+    out.rows = rowsOf(out.level);
     return out;
 }
 } // namespace
@@ -254,7 +257,7 @@ struct Regions::Data {
                 r.slots.push_back(level.objects.size()), level.objects.emplace_back();
             else
                 r.slots.push_back(open.extract(open.begin()).value());
-        auto now = rowsOf(fresh.level);
+        auto now = std::move(fresh.rows);
         for (size_t i = 0; i < count; i++) {
             auto& o = level.objects[r.slots[i]] = std::move(fresh.level.objects[i]);
             mapReferences(o, [&](int k) { return int(r.slots[size_t(k)]); });
@@ -339,19 +342,23 @@ bool Regions::update(Vec3 at, bool wait) {
                 d.leave(r), changed = true;
             continue;
         }
-        if (away <= r.distance && !r.job.valid())
+        // Prepare just outside the boundary. Keep the result private until the
+        // normal activation distance so gameplay and stand-ins change together.
+        const float lead = wait ? 0.f : std::min(16.f, r.distance * .2f);
+        if (away <= r.distance + lead && !r.job.valid())
             r.job = d.jobs.run([file = r.file, at = r.at] { return load(file, at); });
         if (!r.job.valid())
             continue;
         const bool ready = r.job.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+        if (away > r.distance) {
+            if (ready && away > r.distance * 1.25f)
+                r.job = {};
+            continue;
+        }
         const bool late = !ready && !wait && away < r.distance / 2; // The player could fall through the world.
         d.waits += late;
         if ((!ready && !late && !wait) || (changed && !wait && !late)) // One in each frame.
             continue;
-        if (away > r.distance * 1.25f) { // The player turned around.
-            r.job = {};
-            continue;
-        }
         try {
             d.enter(r);
             changed = true;

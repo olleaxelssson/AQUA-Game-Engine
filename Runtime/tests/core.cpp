@@ -3263,6 +3263,9 @@ static void regions() { // A region comes, is changed, goes, and is the same whe
     Sounds sounds(l, false);
     Regions world(l, sim, parts, sounds, jobs);
     CHECK(hasRegions(l) && !world.update({}, true) && world.loaded() == 0 && l.objects.size() == 5)
+    // A speculative load must not publish the region or allocate live slots.
+    CHECK(!world.update({56, 0, 0}) && world.loaded() == 0)
+    CHECK(!world.update({56, 0, 0}, true) && l.objects.size() == 5)
     CHECK(world.update({70, 0, 0}, true) && world.loaded() == 1 && l.objects.size() == 15 && l.objects[9].parent == 8)
     const size_t crate = 6, coin = 8, lift = 10, lamp = 11, fan = 14;
     CHECK(near(sim.position(crate), {100, .5f, 0}))

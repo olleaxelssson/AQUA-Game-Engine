@@ -3,6 +3,13 @@
 Newest entry first. Each entry states what changed, how it was verified, and what is left. Plan and status live in [ROADMAP.md](ROADMAP.md).
 
 <!-- engines -->
+## 2027-01-01 (218) - Incremental sector loading and sun cascade caching
+
+- Prefetch region data privately, build matching rows on workers, collect large update dependencies in parallel and slice subsequent mesh and texture uploads. Physics and scripts still attach together.
+- Retain matching sun tiles, stabilize TAA receiver and plant bounds and reuse unchanged indirect plant commands. Projection changes, moving casters or wind can require full redraws.
+- [Comparison](StreamingSun/index.html) and [report](StreamingSun/README.md) against 4767580. Stationary 1440p GPU time fell 3.2–5.9%. Stationary 4K drew about 40% fewer batches but frame times varied. Moving 4K regressed. Median CPU work on the 11 sector transitions went from 7.71 to 8.77 ms.
+- Built Player and Studio. Core and projects passed. Renderer tests passed on D3D11, D3D12, Vulkan and OpenGL before the final parallel request scan. Measured that scan in the separate travel replay. No game export.
+
 ## 2027-01-01 (217) - Harbor material submission and D3D12 pipeline cache
 
 - Cached lit uniform bindings, checked small rigid parts against existing occlusion coverage, added benchmark CPU submission and p99 output, and enabled a bounded D3D12 pipeline cache in Studio and Player.

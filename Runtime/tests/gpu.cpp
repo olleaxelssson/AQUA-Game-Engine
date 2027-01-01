@@ -208,6 +208,26 @@ void Tests::shadowCasters() {
     };
     CHECK(cast(0) > 0);
     CHECK(cast(-10) == 0);
+
+    begin(1, .2f);
+    stage.sun = {1, 2, -1};
+    put({0, -1, 0}, {8, .2f, 8}, 0xffffff);
+    put({0, 0, 0}, {1, 1, 1}, 0xffffff);
+    light.prepare(stage, jobs);
+    GeometrySample sample;
+    auto capture = [&] {
+        light.render(stage, stage.matrices(), look, sizePx, sizePx, post, 10, target.buffer.idx, 0, 0, &sample);
+        return target.read();
+    };
+    capture();
+    const auto fresh = capture();
+    const auto cached = capture();
+    CHECK(sample.reusedSun && fresh == cached);
+    stage.objects[1].transform.position.x = 1;
+    const auto moved = capture();
+    CHECK(!sample.reusedSun && moved != cached);
+    light.cut();
+    CHECK(capture() == moved && !sample.reusedSun);
 }
 void Tests::crystal() {
     stage = {}, look = {.eye = {1, 3, -5}, .target = {0, 1, 0}};

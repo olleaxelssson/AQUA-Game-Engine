@@ -605,6 +605,7 @@ struct Lighting::Data : Kept {
     std::map<std::string, Posed> posed; // Meshes from poseMesh. They come before one with the same key in dynamics.
     bgfx::VertexLayout weightLayout;
     void upload(SkinMesh& to, const RigSkin& skin, const DetailedMesh& mesh) {
+        clearTiles();
         std::vector<uint32_t> first(skin.vertices.size() + 1); // Of the moves of each vertex.
         for (auto& shape : skin.shapes)
             for (auto& m : shape)
@@ -886,9 +887,18 @@ struct Lighting::Data : Kept {
         }
     };
     Inputs previousPlants, previousSun, scratch;
+    struct SunTile {
+        Matrix projection{};
+        Inputs inputs;
+        bool tracked = false;
+    } tiles[3];
+    void clearTiles() {
+        for (auto& tile : tiles) tile.tracked = false, tile.inputs.bytes.clear();
+    }
     bool reusePlants = false, reuseSun = false, samePlants = false, completeSun = false;
     uint16_t lastWidth = 0, lastHeight = 0;
     void invalidate() {
+        clearTiles();
         previousPlants.bytes.clear();
         previousSun.bytes.clear();
         scratch.bytes.clear();
@@ -928,7 +938,7 @@ struct Lighting::Data : Kept {
             orders[4 * i + 6] = float(l.room);
             slots[2 * i] = float(l.first), slots[2 * i + 1] = float(l.room);
         }
-        if ((reusePlants || reuseSun) && !current && !plain) {
+        if (!current && !plain) {
             const auto start = sample ? Clock::now() : Clock::time_point{};
             auto& key = scratch;
             key.bytes.clear();
@@ -951,7 +961,7 @@ struct Lighting::Data : Kept {
             samePlants = previousPlants.replace(key);
             if (sample)
                 sample->validationMs += elapsed(start);
-            if (reusePlants && samePlants) {
+            if ((reusePlants || (!reuseSun && !reuseFar)) && samePlants) {
                 if (sample)
                     sample->reusedPlants = true;
                 return;
@@ -1795,9 +1805,21 @@ struct Lighting::Data : Kept {
         const float perMeter = cam.ortho > 0 ? height * length(cam.target - cam.eye) / cam.ortho : height / (2 * std::tan(bx::toRad(cam.fov) / 2));
         const Sides camera(cameraVP, homogeneous);
         auto sun = bx::normalize(vec(level.sun));
-        Receivers receivers[3] = {{camera, cam, sun, cam.nearPlane, splits[0], cascadeVP[0]},
-                                  {camera, cam, sun, splits[0] * .9f, splits[1], cascadeVP[1]},
-                                  {camera, cam, sun, splits[1] * .9f, splits[2], cascadeVP[2]}};
+        // Include all subpixel TAA samples in one conservative receiver frustum.
+        // Keep the jittered projection for visibility and color.
+        Matrix stable = cameraVP;
+        if ((cam.shift[0] || cam.shift[1]) && cam.ortho <= 0 && std::abs(cam.shift[0]) <= 1.f / width && std::abs(cam.shift[1]) <= 1.f / height) {
+            Camera centered = cam;
+            centered.shift[0] = centered.shift[1] = 0;
+            lens(proj.m, centered, float(width) / height, homogeneous);
+            proj.m[0] /= 1.f + 1.f / width;
+            proj.m[5] /= 1.f + 1.f / height;
+            bx::mtxMul(stable.m, view.m, proj.m);
+        }
+        const Sides receiver(stable, homogeneous);
+        Receivers receivers[3] = {{receiver, cam, sun, cam.nearPlane, splits[0], cascadeVP[0]},
+                                  {receiver, cam, sun, splits[0] * .9f, splits[1], cascadeVP[1]},
+                                  {receiver, cam, sun, splits[1] * .9f, splits[2], cascadeVP[2]}};
         if (!keepFar) {
             const float margin = reuseFar ? splits[2] * .04f : 0;
             farNext.reset();
@@ -2238,7 +2260,7 @@ struct Lighting::Data : Kept {
         for (auto& [i, ground] : grounds)
             for (auto* some : {&ground, visible[i] ? growCover(level, poses, i, cam.eye) : nullptr})
                 if (some && visible[i] && !some->roots.empty())
-                    gatherPlants(level, poses, plants, i, *some, lowest, vec(cam.eye), camera, suns, receivers, choose, pickShadow, sharpest, {perMeter, float(height), cam.nearPlane, texel[0], texel[1], texel[2]}, far);
+                    gatherPlants(level, poses, plants, i, *some, lowest, vec(cam.eye), receiver, suns, receivers, choose, pickShadow, sharpest, {perMeter, float(height), cam.nearPlane, texel[0], texel[1], texel[2]}, far);
         return wanted < SIZE_MAX ? std::optional(wanted.load()) : std::nullopt;
     }
     static Look lookOf(const Choice& c, const Material& m) { return {c.model, c.level, c.flat, &m, !c.flat && c.fade != 0 && m.graph.empty()}; }
@@ -3261,6 +3283,7 @@ struct Lighting::Data : Kept {
     std::map<std::string, bgfx::TextureHandle> images;
     std::map<std::string, size_t> imageBytes, meshBytes; // In the graphics card.
     size_t envBytes = 0;
+    bool sliceUploads = false;
     std::map<std::string, std::future<DetailedMesh>> meshJobs;
     std::map<std::string, std::future<Picture>> imageJobs;
     struct Sized {
@@ -3401,8 +3424,97 @@ struct Lighting::Data : Kept {
     bgfx::VertexLayout screenLayout;
     std::map<size_t, Kept> kepts; // Of the pictures that are not drawn now, see choose().
     size_t current = 0;
-    // Only opaque, fixed geometry. A change to the animation clock, wind or grass
-    // invalidates even a view whose camera and selected instances stayed identical.
+    // Keep an atlas tile only if the projection and every depth-producing
+    // input are identical. Avoid constructing a key for a moving camera.
+    bool sameTile(int c, const Level& level, std::span<const Matrix> poses) {
+        auto& tile = tiles[c];
+        auto miss = [&] { tile.inputs.bytes.clear(); return false; };
+        if (!tile.tracked || std::memcmp(tile.projection.m, cascadeVP[c].m, sizeof(tile.projection.m))) {
+            tile.projection = cascadeVP[c];
+            tile.tracked = true;
+            return miss();
+        }
+        auto& key = scratch;
+        key.bytes.clear();
+        key.add(uploads);
+        key.add(exact);
+        key.add(lively);
+        key.add(shadow.idx);
+        auto cut = [&](const Material& m) {
+            if (ownOf(m) || m.texture.starts_with(monitorImage)) return false;
+            key.add(m.cutout);
+            key.add(cutImage(m).idx);
+            return true;
+        };
+        key.add(ownCasters.size());
+        for (auto i : ownCasters) {
+            auto& o = level.objects[i];
+            key.add(i);
+            key.add(poses[i].m);
+            key.sequence(o.model);
+            if (worn.contains(i)) return miss();
+            auto l = o.components.empty() ? laid.end() : laid.find(i);
+            if (l != laid.end() && l->second.file.empty() && l->second.shows()) {
+                key.add(uint8_t(1));
+                key.add(l->second.place.m);
+                key.add(l->second.buffer.idx);
+                key.add(l->second.chunks.size());
+                for (auto& chunk : l->second.chunks) key.add(chunk.buffer.idx);
+                if (!cut(o.material)) return miss();
+            } else if (o.terrain) {
+                key.add(uint8_t(2));
+                auto& parts = grounds.at(i).parts;
+                key.add(parts.size());
+                for (auto& part : parts) {
+                    auto& range = part.levels.at(part.level);
+                    key.add(part.buffer.idx);
+                    key.add(range.first);
+                    key.add(range.count);
+                    key.add(part.bounds);
+                }
+            } else if (auto p = posed.find(o.model); p != posed.end()) {
+                key.add(uint8_t(3));
+                key.add(p->second.skin->vertices.idx);
+                key.add(p->second.level);
+                key.sequence(p->second.bones);
+                if (!cut(o.material)) return miss();
+            } else if (moves(o.model)) return miss();
+            else key.add(uint8_t(0));
+        }
+        bool wind = false;
+        key.add(casters[c].size());
+        for (auto& [look, copies] : casters[c]) {
+            if (copies.empty()) { key.add(false); continue; }
+            key.add(true);
+            key.sequence(*look.model);
+            key.add(look.level);
+            key.sequence(copies);
+            key.add(look.material != nullptr);
+            if (look.material && !cut(*look.material)) return miss();
+            wind |= !shapes.at(*look.model).grassCounts.empty() ||
+                    std::ranges::any_of(copies, [](auto& copy) { return copy.matrix[7] != 0; });
+        }
+        key.add(cardLists.size());
+        for (auto& list : cardLists) if (list.target == c + 1) {
+            if (!samePlants) return miss();
+            key.add(list.first);
+            key.add(list.room);
+            key.add(list.look.material != nullptr);
+            if (list.look.material && !cut(*list.look.material)) return miss();
+            wind = true;
+        }
+        if (wind) {
+            if (trodden.any) return miss();
+            key.add(air.seconds);
+            key.add(air.breeze);
+            key.add(air.carried);
+            key.add(air.swayed);
+            key.add(pushes);
+            key.add(grassUniform);
+            key.add(grass.density);
+        }
+        return tile.inputs.replace(key);
+    }
     bool sameSun(const Level& level, std::span<const Matrix> poses) {
         const bool valid = completeSun;
         completeSun = false;
@@ -3958,8 +4070,52 @@ void Lighting::Data::startMaps(const std::string& key, const std::array<Terrain:
 }
 void Lighting::request(const Level& level, Jobs& jobs) {
     ENGINE_PROFILE("Request assets");
-    level.validate();
+    // Independent read-only passes. Join before mutating renderer state or
+    // launching asset jobs, including when validation rejects the level.
+    std::set<std::string> pictures, large;
+    std::set<std::string> meshes, images{"", "@normal", "@puffs"};
+    auto collect = [&] {
+        for (size_t i = 0; i < level.objects.size(); i++)
+            if (!level.objects[i].components.empty() && findComponent(level.objects[i], "Monitor"))
+                images.insert(monitorImage + std::to_string(i));
+        for (auto& o : level.objects) {
+            if (!o.terrain && !o.model.empty())
+                meshes.insert(o.model);
+            for (auto& s : o.details)
+                if (!s.model.empty())
+                    meshes.insert(s.model);
+            for (auto& c : o.components)
+                if (c.file.ends_with(".png"))
+                    large.insert(c.file); // Of particles and screens.
+                else if (c.type == "Effect" || c.file.ends_with(".book"))
+                    large.merge(picturesOf(Level{.objects = {{.components = {c}}}}));
+            for (auto* key : {&o.material.texture, &o.material.surface, &o.material.normal, &o.material.occlusion, &o.material.emission})
+                if (key->starts_with('@'))
+                    images.insert(*key);
+        }
+    };
+    if (level.objects.size() >= 2048 && data->jobs) {
+        std::exception_ptr errors[3]{};
+        eachAtOnce(3, [&](size_t pass) {
+            try {
+                if (pass == 0) level.validate();
+                else if (pass == 1) pictures = picturesOf(level);
+                else collect();
+            } catch (...) {
+                errors[pass] = std::current_exception();
+            }
+        });
+        for (auto& failure : errors)
+            if (failure) std::rethrow_exception(failure);
+    } else {
+        level.validate();
+        collect();
+        pictures = picturesOf(level);
+    }
+    images.merge(pictures);
     auto& d = *data;
+    d.clearTiles();
+    d.sliceUploads = d.jobs != nullptr;
     d.jobs = &jobs, d.exact = level.look.exact, d.lively = level.look.lively;
     std::set<std::string> grounds;
     for (auto& o : level.objects)
@@ -3976,27 +4132,7 @@ void Lighting::request(const Level& level, Jobs& jobs) {
         d.failed.erase(m.first);
         return true;
     });
-    d.alwaysLarge.clear();
-    std::set<std::string> meshes, images{"", "@normal", "@puffs"};
-    for (size_t i = 0; i < level.objects.size(); i++)
-        if (!level.objects[i].components.empty() && findComponent(level.objects[i], "Monitor"))
-            images.insert(monitorImage + std::to_string(i));
-    for (auto& o : level.objects) {
-        if (!o.terrain && !o.model.empty())
-            meshes.insert(o.model);
-        for (auto& s : o.details)
-            if (!s.model.empty())
-                meshes.insert(s.model);
-        for (auto& c : o.components)
-            if (c.file.ends_with(".png"))
-                d.alwaysLarge.insert(c.file); // Of particles and screens.
-            else if (c.type == "Effect" || c.file.ends_with(".book"))
-                d.alwaysLarge.merge(picturesOf(Level{.objects = {{.components = {c}}}}));
-        for (auto* key : {&o.material.texture, &o.material.surface, &o.material.normal, &o.material.occlusion, &o.material.emission})
-            if (key->starts_with('@'))
-                images.insert(*key);
-    }
-    images.merge(picturesOf(level));
+    d.alwaysLarge = std::move(large);
     // AQUA changes its working folder when a project opens, maybe before a job starts.
     auto whole = [](const std::string& key) { return key.empty() || key[0] == '@' ? key : withRole(std::filesystem::absolute(roleOf(key).first).string(), roleOf(key).second); };
     for (auto& key : meshes)
@@ -4186,6 +4322,7 @@ void Lighting::setImage(const std::string& key, const Image& image) {
         throw std::runtime_error("Texture upload failed: " + key);
     if (auto old = data->images.find(key); old != data->images.end())
         bgfx::destroy(old->second);
+    data->clearTiles();
     data->images[key] = h, data->imageBytes[key] = bytes.size();
     data->forget(key);
 }
@@ -4195,7 +4332,12 @@ size_t Lighting::poll() {
     auto ready = [](auto& job) { return job.wait_for(std::chrono::seconds(0)) == std::future_status::ready; };
     size_t meshes = 0, images = 0;
     bool finished = false;
-    for (auto it = d.meshJobs.begin(); it != d.meshJobs.end();) {
+    // Finish at least one ready resource. Individual GPU uploads cannot be preempted.
+    const auto start = Data::Clock::now();
+    const auto full = [&] {
+        return d.sliceUploads && finished && (meshes + images >= 12 || Data::elapsed(start) >= 1.5);
+    };
+    for (auto it = d.meshJobs.begin(); it != d.meshJobs.end() && !full();) {
         if (!ready(it->second)) {
             ++it;
             continue;
@@ -4217,7 +4359,7 @@ size_t Lighting::poll() {
     }
     auto limit = bgfx::getCaps()->limits.maxTextureSize;
     bool resized = false;
-    for (auto it = d.imageJobs.begin(); it != d.imageJobs.end();) {
+    for (auto it = d.imageJobs.begin(); it != d.imageJobs.end() && !full();) {
         if (!ready(it->second) || (resized && d.images.contains(it->first))) { // One new size in a frame, as large ones take long.
             ++it;
             continue;
@@ -4262,6 +4404,7 @@ size_t Lighting::poll() {
         }
     }
     for (auto& [key, m] : d.layerPictures) {
+        if (full()) break;
         if (!m.job.valid() || !ready(m.job))
             continue;
         finished = true;
@@ -4328,6 +4471,7 @@ size_t Lighting::poll() {
         if (d.nextSky)
             d.startSky(Level(*d.nextSky));
     }
+    if (finished) d.clearTiles();
     if (meshes || images)
         info("assets", "Uploaded {} meshes and {} images", meshes, images);
     if (finished && d.meshJobs.empty() && d.imageJobs.empty())
@@ -4533,6 +4677,7 @@ void Lighting::prepare(const Level& level, Jobs& jobs) {
     data->beach.last=-1;
     ENGINE_PROFILE("Prepare assets");
     request(level, jobs);
+    data->sliceUploads = false; // Synchronous loading must drain the whole batch.
     for (auto& [key, job] : data->meshJobs)
         job.wait();
     for (auto& [key, job] : data->imageJobs)
@@ -4722,6 +4867,10 @@ uint32_t Lighting::drawShadows(const Level& level, std::span<const Matrix> poses
             return 0;
         }
     }
+    const bool cache = level.shadows && !d.reuseSun && !d.current && !d.plain;
+    if (!cache) d.clearTiles();
+    if (d.keepFar) d.tiles[2].tracked = false;
+    bool retained[3]{};
     const auto maps = uint16_t(d.keepFar ? 2 : 3);
     if (d.keepFar)
         bgfx::setViewClear(uint16_t(first + 2), BGFX_CLEAR_NONE);
@@ -4729,6 +4878,11 @@ uint32_t Lighting::drawShadows(const Level& level, std::span<const Matrix> poses
         d.farDrawn = d.farNext;
     for (uint16_t c = 0; c < maps; c++) {
         auto view = uint16_t(first + c);
+        if (cache && d.sameTile(c, level, poses)) {
+            retained[c] = true;
+            bgfx::setViewClear(view, BGFX_CLEAR_NONE);
+            continue;
+        }
         bgfx::setViewName(view, c == 0 ? "Sun cascade 0" : c == 1 ? "Sun cascade 1" : "Sun cascade 2");
         bgfx::setViewRect(view, uint16_t(c * resolution), 0, resolution, resolution);
         bgfx::setViewFrameBuffer(view, d.shadow);
@@ -4737,9 +4891,11 @@ uint32_t Lighting::drawShadows(const Level& level, std::span<const Matrix> poses
         bgfx::setViewTransform(view, identity.m, d.cascadeVP[c].m);
         bgfx::touch(view);
     }
+    if (d.sample && retained[0] && retained[1] && (d.keepFar || retained[2]))
+        d.sample->reusedSun = true;
     if (level.shadows)
         for (uint16_t c = 0; c < maps; c++)
-            draws += drawCasters(level, poses, uint16_t(first + c), c);
+            if (!retained[c]) draws += drawCasters(level, poses, uint16_t(first + c), c);
     return draws;
 }
 void Lighting::drawPanes(const Level& level, std::span<const Matrix> poses, uint16_t view, size_t map) {
@@ -4994,8 +5150,10 @@ uint32_t Lighting::drawCasters(const Level& level, std::span<const Matrix> poses
         if (one)
             bgfx::setTransform(alone(copies[0]).m);
         const auto count = one ? 1u : d.setCopies(batch);
-        if (map < 3 && batch.copies && count != copies.size())
+        if (map < 3 && batch.copies && count != copies.size()) {
             d.completeSun = false;
+            d.tiles[map].inputs.bytes.clear();
+        }
         if (!count)
             continue;
         if (pass) {

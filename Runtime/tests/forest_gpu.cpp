@@ -1,6 +1,8 @@
 // ForestGpuBench d3d11 old/shaders Runtime/shaders output frames ABBA [profile|plain] [Saint-Barthelemy.level]
 #include "window.hpp"
 #include <engine/math.hpp>
+#include <engine/world.hpp>
+#include <thread>
 #include <algorithm>
 #include <chrono>
 #include <set>
@@ -12,6 +14,7 @@ int main(int argc, char** argv) {
     const int frames=std::stoi(argv[5]);
     const bool profile=argc>7 && std::string(argv[7])=="profile";
     const bool island=argc>8;
+    const std::string route=argc>9?argv[9]:"moving";
     const fs::path out=argv[4];
     fs::create_directories(out);
     std::ofstream csv(out/"frames.csv");
@@ -19,6 +22,38 @@ int main(int argc, char** argv) {
     return withGraphics(argv[1],[&]{
         if(profile) bgfx::setDebug(BGFX_DEBUG_PROFILER);
         auto level=Level::load(island?argv[8]:"Runtime/assets/Forest.level");
+        if(route=="stream"){
+            Physics physics(level);
+            Components parts(physics);
+            Sounds sounds(level,false);
+            Jobs jobs;
+            Regions world(level,physics,parts,sounds,jobs);
+            Lighting light(argv[3]);
+            Vec3 start{178,1.45f,60};
+            world.update(start,true);
+            light.prepare(level,jobs);
+            std::ofstream rows(out/"stream.csv");
+            rows<<"step,x,z,sectors,waits,world_ms,request_ms,poll_ms,pending,changed\n";
+            using Clock=std::chrono::steady_clock;
+            auto ms=[](auto t){return std::chrono::duration<double,std::milli>(t).count();};
+            // Follow the waterfront and return. Replay at 10 m/s, 60 simulated ticks/s.
+            for(int i=0;i<frames;i++){
+                float walk=std::min(i,frames-i)/60.f;
+                Vec3 at{178-7*walk,1.45f,60+7*walk};
+                auto t=Clock::now();
+                bool changed=world.update(at);
+                auto u=Clock::now();
+                if(changed) light.request(level,jobs);
+                auto v=Clock::now();
+                auto pending=light.poll();
+                auto end=Clock::now();
+                rows<<i<<','<<at.x<<','<<at.z<<','<<world.loaded()<<','<<world.waits()<<','<<ms(u-t)<<','<<ms(v-u)<<','<<ms(end-v)<<','<<pending<<','<<changed<<'\n';
+                bgfx::frame();
+                std::this_thread::sleep_until(t+std::chrono::microseconds(16667));
+            }
+            print("sectors",world.loaded(),"waits",world.waits(),"pending",light.pending());
+            return;
+        }
         if(island){
             // Freeze the spawn sectors and omit gameplay, audio and physics.
             std::vector<std::pair<std::string,Vec3>> sectors;
@@ -56,7 +91,7 @@ int main(int argc, char** argv) {
                 Target target(uint16_t(w),h);
                 auto draw=[&](int i){
                     light.poll();
-                    camera.eye.x=island?178+0.6f*std::sin(i*.025f):8*std::sin(i*.025f);
+                    camera.eye.x=route=="still"?178.f:island?178+0.6f*std::sin(i*.025f):8*std::sin(i*.025f);
                     return light.render(level,poses,camera,uint16_t(w),h,post,0,target.buffer.idx);
                 };
                 light.cut();
@@ -66,6 +101,7 @@ int main(int argc, char** argv) {
                     for(int i:{0,32,63,94,126}){
                         light.cut();
                         for(int j=3;j>0;j--) draw(i-j),bgfx::frame();
+                        if(route=="hold") for(int j=0;j<6;j++) draw(i),bgfx::frame();
                         auto counts=draw(i);
                         auto pixels=target.read();
                         if(bgfx::getCaps()->originBottomLeft)
